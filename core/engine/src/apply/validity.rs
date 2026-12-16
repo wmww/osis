@@ -12,6 +12,7 @@ use osis_commit::{Decoded, Header, Kind};
 use osis_base::{Ak, CommitId, CreationRecord, Actor, Role, KeyActorId, Tid, Value};
 use osis_crdt::{Dot, Fragment};
 use osis_perm::paths::{Content, Delta, DeltaClass, Part, PartKind};
+use osis_perm::types::End;
 use osis_perm::{At, Grant, GrantOp, Frontier, Point, RoleCommit, WriteId};
 use osis_schema::core_types as ct;
 use osis_schema::{Codec, Type, typed_read};
@@ -272,51 +273,20 @@ fn note_keys(core: &mut Core, id: &CommitId, target: &Tid, es: &[Entry], own: Op
     new
 }
 
-/// The held role commits creating the entries a reset of `id`'s grant parts `parts` names, each
-/// but `id`: what its grant writes are read through (`grant_ops`). A reset beside a put of a live
-/// grant for its key decides nothing (spec/permissions.md §2.1) and reads through nothing; every
-/// other names a creation not held while `id` is unresolved, so it is read again once one is. And what
-/// its header names (spec/commits.md §2), which a node hands on with it.
-fn reads_of(core: &Core, h: &View, id: &CommitId, parts: &PermParts) -> BTreeSet<CommitId> {
-    let mut out: BTreeSet<CommitId> = h.names.iter().copied().collect();
-    for (ai, es) in &parts.grants {
-        let (Some(a), Some(own)) = (h.aspects.get(*ai), Owned::of_view(h, id, *ai)) else { continue };
-        if !grant_ak(a.ak.as_str()) {
-            continue;
-        }
-        let live_puts: BTreeSet<&Actor> = es.iter().filter(|(d, _, v)| own.owns(d.origin()) && v.is_some_and(|e| !e.says_retain())).filter_map(|(_, m, _)| m.as_ref()).collect();
-        for (d, _, _) in es.iter().filter(|(d, k, v)| v.is_none() && !own.owns(d.origin()) && !k.as_ref().is_some_and(|k| live_puts.contains(k))) {
-            if let Some((_, by)) = core.ix.entry_actors.get(&(a.tid, d.clone())).filter(|(_, by)| by != id) {
-                out.insert(*by);
-            }
+/// Notes that role commit `id`, held or held no more, names `names` (`Indexes::read_by`): what each gives
+/// may turn on it (`Core::judge_gives`).
+pub(crate) fn note_names(core: &mut Core, id: &CommitId, names: &[CommitId], held: bool) {
+    for x in names {
+        match held {
+            true => drop(core.ix.read_by.insert(*x, *id)),
+            false => drop(core.ix.read_by.remove(x, id)),
         }
     }
-    out
-}
-
-/// Records that held role commit `id` reads its grant writes through the commits `from`
-/// (`Indexes::reads_from`); each whose readers moved is judged again (`Core::judge_gives`).
-fn note_reads(core: &mut Core, id: &CommitId, from: BTreeSet<CommitId>) {
-    let old: BTreeSet<CommitId> = core.ix.reads_from.get(id).map(|s| s.iter().copied().collect()).unwrap_or_default();
-    for x in old.difference(&from) {
-        core.ix.reads_from.remove(id, x);
-        core.ix.read_by.remove(x, id);
-    }
-    for x in from.difference(&old) {
-        core.ix.reads_from.insert(*id, *x);
-        core.ix.read_by.insert(*x, *id);
-    }
-    core.judge_gives(old.symmetric_difference(&from).copied().collect::<Vec<_>>());
-}
-
-/// Held role commit `id` leaves: what it read through no longer gives by it.
-pub(crate) fn forget_reads(core: &mut Core, id: &CommitId) {
-    note_reads(core, id, BTreeSet::new());
+    core.judge_gives(names.iter().copied());
 }
 
 /// The holders held role commit `id`'s `roles.0` entries on the things `on` takes keyed
-/// (`note_keys`) go: those parts leave, or the commit does. The role commits reading through
-/// its entries are read again (`resolve`): none reads through what this node forgot.
+/// (`note_keys`) go: those parts leave, or the commit does.
 pub(crate) fn unkey_holders(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Tid) -> bool) -> Result<()> {
     let Some(view) = tx.core.ix.commits.get(id).filter(|m| m.view.kind.is_role()).map(|m| m.view.clone()) else { return Ok(()) };
     let parts = super::perm_parts(tx, id)?;
@@ -327,62 +297,36 @@ pub(crate) fn unkey_holders(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Tid) ->
             tx.core.ix.entry_actors.remove(&(a.tid, d.clone()));
         }
     }
-    let readers: BTreeSet<CommitId> = tx.core.ix.read_by.get(id).map(|s| s.iter().copied().collect()).unwrap_or_default();
-    resolve(tx, readers)
+    Ok(())
 }
 
-/// The grant writes of one `roles.0` delta of a role commit, per holder: an entry the
-/// delta creates sets the grant it reads; an entry reset removes the grant its entry's creation
-/// keyed, when the reset carries that key or none (a record acts only on the entry of its key,
-/// spec/crdt.md §5.6; a grant change is remove + put, spec/permissions.md §2.1). With whether the
-/// delta is resolved here: a removal (no grant left for keys: none, or `until` 0) names the writes
-/// it ends by the entries it resets, so each such reset's creation must be held; if not, the
-/// commit applies nothing yet (`add_role_commit`). A reset beside a put of a live grant for its
-/// key decides nothing: the put sets the grant whatever it replaces. Not resolved: the commits that would
-/// create the entries lacking.
-fn grant_ops(core: &crate::engine::State, target: &Tid, es: &[Entry], own: Option<&Owned>) -> (Vec<GrantOp>, Option<BTreeSet<CommitId>>) {
-    let mut per: BTreeMap<Actor, Option<Grant>> = BTreeMap::new();
-    for (d, k, v) in es {
+/// The grant writes of a role commit on `target`, per actor, whose header names `ends`: each actor its
+/// `roles.0` delta puts a grant of, and each it ends and puts none of. `es`: that delta's entries, `None`
+/// where it is not held: then its ends alone are known (spec/commits.md §2), each as leaving nothing.
+fn grant_ops(target: &Tid, ends: &[Actor], es: Option<&[Entry]>, own: Option<&Owned>) -> Vec<GrantOp> {
+    let gone = if es.is_some() { End::Named } else { End::Withheld };
+    let mut per: BTreeMap<Actor, (Option<Grant>, End)> = ends.iter().map(|a| (*a, (None, gone))).collect();
+    for (d, k, v) in es.into_iter().flatten() {
         if let (Some(m), Some(e)) = (k, v)
             && own.is_some_and(|o| o.owns(d.origin()))
         {
-            per.insert(*m, Some(*e));
+            let end = if ends.contains(m) { End::Named } else { End::No };
+            per.insert(*m, (Some(*e), end));
         }
     }
-    let live_put = |m: &Actor| per.get(m).is_some_and(|e| e.is_some_and(|e| !e.says_retain()));
-    let mut lacks: Option<BTreeSet<CommitId>> = None;
-    let mut removed: BTreeSet<Actor> = BTreeSet::new();
-    for (d, k, v) in es {
-        // a nested write into another's entry is no grant write (bad input on receipt)
-        if v.is_some() {
-            continue;
-        }
-        // the entry's creation: one held, else this delta's own (`note_keys` records it so once
-        // the commit is held)
-        let own_key = || es.iter().find(|(x, m, _)| x == d && m.is_some() && own.is_some_and(|o| o.owns(x.origin()))).and_then(|x| x.1);
-        match core.ix.entry_actors.get(&(*target, d.clone())).map(|(m, _)| *m).or_else(own_key) {
-            Some(m) if k.is_some_and(|k| k != m) => {}
-            Some(m) => {
-                removed.insert(m);
-            }
-            None if k.as_ref().is_some_and(live_put) => {}
-            None => lacks.get_or_insert_default().extend(match d.origin().src.kind() {
-                osis_crdt::SourceKind::Commit(c) => Some(*c),
-                _ => None,
-            }),
-        }
-    }
-    for m in removed {
-        per.entry(m).or_insert(None);
-    }
-    (per.into_iter().map(|(actor, grant)| GrantOp { target: *target, actor, grant }).collect(), lacks)
+    per.into_iter().map(|(actor, (grant, end))| GrantOp { target: *target, actor, grant, end }).collect()
+}
+
+/// Whether grant `g` gives more than plain read (spec/commits.md §2): its header says so.
+pub(crate) fn raises(g: &Grant) -> bool {
+    g.role > Role::Read || g.may_grant
 }
 
 /// A `roles.0` delta writing inside an entry it did not create is
 /// bad input (a grant change is remove + put, spec/permissions.md §2.1), and so is one holding a
 /// value that is no well-formed grant for its holder, or an entry it creates keyed by no holder
-/// (spec/data-model.md §9): judged from the delta and its header alone, the
-/// one judgment of a grant's shape; perm never sees another.
+/// (spec/data-model.md §9), or doing otherwise than its header says (spec/commits.md §2): judged from the
+/// delta and its header alone, the one judgment of a grant's shape; perm never sees another.
 pub(crate) fn check_holders_parts(h: &Header, id: &CommitId, parts: &[(usize, Decoded)]) -> Result<()> {
     for (ai, d) in parts {
         let Some(a) = h.aspects.get(*ai) else { continue };
@@ -402,18 +346,22 @@ pub(crate) fn check_holders_parts(h: &Header, id: &CommitId, parts: &[(usize, De
                 return Err(Error::BadInput("a grant aspect's write inside an entry the delta did not create"));
             }
         }
+        let Some(head) = &h.role else { continue };
+        let of = |put: bool| -> BTreeSet<Actor> { es.iter().filter(|e| e.2.is_some() == put).filter_map(|e| holder_of(e.1.as_ref()?)).collect() };
+        let (put, reset) = (of(true), of(false));
+        if reset.iter().any(|a| !put.contains(a) && !head.ends.contains(a)) || head.ends.iter().any(|a| !put.contains(a) && !reset.contains(a)) {
+            return Err(Error::BadInput("a grant aspect's part that ends others than its header names"));
+        }
+        if !head.raises && es.iter().any(|e| e.2.as_ref().and_then(|f| grant_of(&f.read()?)).is_some_and(|g| raises(&g))) {
+            return Err(Error::BadInput("a grant of more than read its header does not tell"));
+        }
     }
     Ok(())
 }
 
 /// Sets what perm's held set reads of a held role commit (its grant writes) from
 /// `parts`, its held role parts, replacing whatever it read of the commit before: a late part, a drop or a forget calls it again with what stays
-/// held, so it is a function of the parts held. A commit's grant writes apply together or
-/// not at all (spec/permissions.md §2.1): one whose removal resets an entry of unknown creation
-/// names a write this node lacks, so it applies none of them and stays in `unresolved` until keys
-/// arrive. Invariant: an applied commit is the whole departure its author applied, which a name of
-/// it stands for (spec/keys.md §6 Met): a finalize held without the write it ends removes nobody
-/// here, and one partly applied would let its name cover a holder it left in place.
+/// held, so it is a function of the parts held and the header, whose ends stand without them.
 pub(crate) fn add_role_commit(core: &mut Core, h: &View, path: &osis_commit::Paths, id: &CommitId, parts: &PermParts) {
     hold_role_commit(core, h, path, id, parts);
     core.update_timelines();
@@ -428,33 +376,16 @@ pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Pa
             note_keys(core, id, &a.tid, es, Owned::of_view(h, id, *ai).as_ref());
         }
     }
-    let mut ops = Vec::new();
-    let mut lacks: Option<BTreeSet<CommitId>> = None;
-    for (_, v, l) in grant_writes_of(core, h, id, parts) {
-        ops.extend(v);
-        if let Some(l) = l {
-            lacks.get_or_insert_default().extend(l);
-        }
-    }
-    match lacks {
-        None => drop(core.ix.unresolved.remove(id)),
-        Some(l) => {
-            if core.ix.unresolved.get(id) != Some(&l) {
-                core.ix.unresolved.insert(*id, l);
-            }
-            ops.clear();
-        }
-    }
-    let from = reads_of(core, h, id, parts);
-    note_reads(core, id, from);
+    let at = h.aspects.iter().enumerate().find(|(_, a)| grant_ak(a.ak.as_str()));
+    let ops = at.map_or_else(Vec::new, |(ai, a)| grant_ops(&a.tid, &h.ends, parts.grants.iter().find(|x| x.0 == ai).map(|x| x.1.as_slice()), Owned::of_view(h, id, ai).as_ref()));
+    note_names(core, id, &h.names, true);
     match core.ix.held.grant_commit(id) {
         Some(c) if c.ops == ops => return,
         None if ops.is_empty() => return,
         _ => {}
     }
     if ops.is_empty() {
-        // its grant writes leave the walk, the commit staying held (a creation they read through
-        // forgotten)
+        // its grant writes leave the walk, the commit staying held
         core.st.ix.held.remove(id);
     } else {
         // a role commit states one path (spec/wire.md §4); a split one's grant writes rest on none
@@ -465,21 +396,6 @@ pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Pa
         let keys = ops.iter().filter_map(|o| if let Actor::Key(k) = o.actor { parts.keys.get(&k).cloned() } else { None }).collect();
         core.st.ix.held.add_commit(RoleCommit { id: *id, ts: h.ts, author: h.author, key: signing_key(core, h), listed, direct, frontier: h.frontier.clone(), ops }, keys);
     }
-}
-
-/// The grant writes the grant parts `parts` of commit `id` (view `h`) make, per thing they are on,
-/// whatever the keys it lists, and what a reset there lacks (`grant_ops`).
-pub(crate) fn grant_writes_of(core: &Core, h: &View, id: &CommitId, parts: &PermParts) -> Vec<(Tid, Vec<GrantOp>, Option<BTreeSet<CommitId>>)> {
-    let mut out = Vec::new();
-    for (ai, es) in &parts.grants {
-        let Some(a) = h.aspects.get(*ai) else { continue };
-        if !grant_ak(a.ak.as_str()) {
-            continue;
-        }
-        let (v, k) = grant_ops(core, &a.tid, es, Owned::of_view(h, id, *ai).as_ref());
-        out.push((a.tid, v, k));
-    }
-    out
 }
 
 /// Where a part sits in the order its path wait reads (spec/validity.md §1.2, §2.1
@@ -649,18 +565,15 @@ impl<'a> Reach<'a> {
 /// Whether every grant write the `roles.0` part of aspect `ai` of commit `id` makes is unjudgeable
 /// (spec/commits.md §4): a grant of its path (to its holder, for a self-removal: the last thing
 /// listed or the author) has no held grant write ordered before it (`unreached`). `es` its
-/// entries, `known`: every grant part held of the commit resolved (`resolved`). A part making no
-/// write yet (a reset whose creation is not held, or not all known) is read as one write after
-/// every grant write of its commit, along the whole path.
-pub(crate) fn writes_unreached(core: &State, h: &Header, id: &CommitId, ai: usize, es: &[Entry], known: bool, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> bool {
+/// entries. A part making no write is read as one after every grant write of its commit, along the whole
+/// path.
+pub(crate) fn writes_unreached(core: &State, h: &Header, id: &CommitId, ai: usize, es: &[Entry], record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> bool {
     let (Some(a), osis_commit::Paths::One(p)) = (h.aspects.get(ai), &h.path) else { return false };
     let along = p.to(&a.tid);
     let end = along.last().copied().unwrap_or(h.author);
     let point = Point { ts: h.ts, node: h.author, commit: *id };
-    let ops = match grant_ak(a.ak.as_str()) && known {
-        true => grant_ops(core, &a.tid, es, Owned::of(h, id, ai).as_ref()).0,
-        false => Vec::new(),
-    };
+    let ends = h.role.as_ref().map_or(&[][..], |r| &r.ends);
+    let ops = grant_ops(&a.tid, ends, Some(es), Owned::of(h, id, ai).as_ref());
     // the key its signature verified with (`apply::commit_key`)
     let key = h.key.or_else(|| record(&h.author).and_then(|r| r.key_actor().map(osis_base::ActorKeys::id))).unwrap_or(KeyActorId([0; 32]));
     let mut reach = Reach::new(core, record);
@@ -672,12 +585,6 @@ pub(crate) fn writes_unreached(core: &State, h: &Header, id: &CommitId, ai: usiz
         let at = Place::Write(point, Some(write_place(&mint, key, h.author, along, p.direct, a.tid, o.actor)));
         reach.unreached(key, h.author, along, p.direct, a.tid, true, Reach::leaving(key, h.author, &end, along, &o.actor), at)
     })
-}
-
-/// Whether every reset of the `roles.0` entries `es` of aspect `ai` of commit `id` names a write
-/// held here (`grant_ops`).
-pub(crate) fn resolved(core: &State, h: &Header, id: &CommitId, ai: usize, es: &[Entry]) -> bool {
-    h.aspects.get(ai).is_none_or(|a| !grant_ak(a.ak.as_str()) || grant_ops(core, &a.tid, es, Owned::of(h, id, ai).as_ref()).1.is_none())
 }
 
 /// Notes what the parts of role commit `id` held whole say of keys and of being an actor
@@ -719,23 +626,6 @@ pub(crate) fn forget_setting(core: &mut Core, t: &Tid, id: &CommitId) {
     for p in &gone {
         core.ix.retention.own(Setting(())).remove(t, p);
     }
-}
-
-/// Re-derives the grant writes of commits whose removed keys were unknown.
-pub(crate) fn resolve_unresolved(tx: &mut Tx<'_>) -> Result<()> {
-    let ids: BTreeSet<CommitId> = tx.core.ix.unresolved.keys().copied().collect();
-    resolve(tx, ids)
-}
-
-/// Reads the grant writes of held role commits `ids` again from their held parts.
-fn resolve(tx: &mut Tx<'_>, ids: BTreeSet<CommitId>) -> Result<()> {
-    for id in ids {
-        let Some(v) = tx.core.ix.commits.get(&id).map(|m| m.view.clone()) else { continue };
-        let parts = super::perm_parts(tx, &id)?;
-        let Some(path) = tx.core.ix.commits.get(&id).map(|m| m.header.path.clone()) else { continue };
-        add_role_commit(tx.core, &v, &path, &id, &parts);
-    }
-    Ok(())
 }
 
 /// Is aspect `ai` of a held commit whose view is `view` (its purge author, the paths known here)
@@ -819,9 +709,9 @@ pub(crate) fn reading_of(core: &State, id: &CommitId, h: &Header, view: &View) -
 }
 
 
-/// Whether part `a` of commit `id` is an un-making (`Indexes::said`).
-pub(crate) fn unmaking(core: &crate::engine::State, id: &CommitId, a: &osis_commit::AspectEntry) -> bool {
-    a.ak.as_str() == "actor.0" && core.ix.said.get(id).is_some_and(|p| p.actor == Some(false))
+/// Whether part `a` of commit `h` is an un-making, held or not (spec/commits.md §2).
+pub(crate) fn unmaking(h: &Header, a: &osis_commit::AspectEntry) -> bool {
+    a.ak.as_str() == osis_commit::retention::ACTOR && h.role.as_ref().is_some_and(|r| r.closes)
 }
 
 /// `reading_of`; without `carries`, what a snapshot carries and what carries the commit are left
@@ -839,7 +729,7 @@ fn read(core: &crate::engine::State, id: &CommitId, h: &Header, view: &View, car
             continue;
         };
         // an un-making is a closing part, grant-class (spec/permissions.md §1.5 Close)
-        if unmaking(core, id, a) {
+        if unmaking(h, a) {
             parts.push(Part { on: a.tid, path, direct, kind: PartKind::Close });
             continue;
         }
@@ -952,7 +842,7 @@ impl<'a> Judge<'a> {
         }
         // a closing part holds where the walk applies it (spec/permissions.md §1.5 Close): its
         // body joins `actor.0` then alone
-        if unmaking(core, id, a) {
+        if unmaking(h, a) {
             return core.timelines().verdicts(id).paths().status(&WriteId(*id, ai as u32)) == Some(osis_perm::paths::Status::Applied);
         }
         // a point query over what is held, the commit itself held yet or not: a commit is judged
@@ -967,16 +857,38 @@ impl<'a> Judge<'a> {
     }
 }
 
-/// Whether the path held commit `id` states for the thing of its part `ai` gives any role there: where it
-/// gives none, no write of that part applies, whatever it is.
-pub(crate) fn path_gives(core: &State, h: &Header, view: &View, id: &CommitId, ai: usize) -> bool {
-    let Some(a) = h.aspects.get(ai) else { return false };
-    let Some((path, direct, purge_author)) = stated(h, view, &a.tid) else { return false };
-    let mut c = read(core, id, h, view, false).deltas();
-    let Some(p) = c.parts.get_mut(ai) else { return false };
-    let delta = Delta { aspect: a.ak.clone(), needs: Role::Sync, purge_author, class: DeltaClass::RoleClass };
-    *p = Part { on: a.tid, path, direct, kind: PartKind::Delta(delta) };
-    matches!(core.timelines().verdicts(id).judge(&c, ai as u32), Some(Content::Valid(_)))
+/// Whether what makes held commit `id` invalid on `t`, or an end of its fall, may be evidence held without
+/// its part (spec/commits.md §4 Undecided), `tl` the reading: an end that left a grant of its path nobody
+/// knows what, or a commit that may have given its author a grant.
+///
+/// Invariant: it is asked of what fails alone, and only held signed commits whose own path could do so
+/// answer it: a party with no say on a thing of the path makes nothing undecided.
+pub(crate) fn undecided(core: &State, tl: &osis_perm::Timeline, id: &CommitId, h: &Header, view: &View, t: &Tid) -> bool {
+    // a finalize turns on the grant it ends besides, and any grant write may have changed that
+    let finalizes = h.role.as_ref().is_some_and(|r| !r.ends.is_empty()) && h.frontier.is_none();
+    rests_on(core, tl, id, h, view, t).is_some_and(|(hops, at)| may_hide(core, tl, &hops, &at, finalizes.then_some(t), &mut BTreeSet::new()))
+}
+
+/// The grants what commit `id` writes on `t` rests on, and its place; none where its path is badly stated.
+fn rests_on(core: &State, tl: &osis_perm::Timeline, id: &CommitId, h: &Header, view: &View, t: &Tid) -> Option<(Vec<(Actor, Tid)>, osis_perm::paths::Key)> {
+    let (along, direct, _) = stated(h, view, t)?;
+    let hops = tl.path_hops(signing_key(core, view), h.author, &along, direct, *t)?;
+    Some((hops, osis_perm::timeline::key_of(Point { ts: h.ts, node: h.author, commit: *id })))
+}
+
+fn may_hide(core: &State, tl: &osis_perm::Timeline, hops: &[(Actor, Tid)], at: &osis_perm::paths::Key, any: Option<&Tid>, seen: &mut BTreeSet<CommitId>) -> bool {
+    if tl.any_withheld(hops) {
+        return true;
+    }
+    hops.iter().any(|(_, q)| {
+        core.role_commits(q).any(|(c, m)| {
+            let lacks = m.view.aspect(q, osis_commit::retention::ROLES).is_some_and(|ai| m.missing(ai));
+            if !lacks || !(any == Some(q) || m.header.role.as_ref().is_some_and(|r| r.raises)) {
+                return false;
+            }
+            rests_on(core, tl, &c, &m.header, &m.view, q).is_some_and(|(hops, k)| k < *at && seen.insert(c) && (tl.lets_grant(&hops, &k) || may_hide(core, tl, &hops, &k, None, seen)))
+        })
+    })
 }
 
 /// The validity table's place in the fixed order (`memo::Verdicts`): after pend, before drops.
@@ -1045,7 +957,6 @@ fn misjudged_one(core: &Core, id: &CommitId, m: &Meta) -> Option<String> {
 
 /// One pass of `rejudge_all`.
 fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>) -> Result<Vec<(Tid, Ak)>> {
-    resolve_unresolved(tx)?;
     let mut flipped: BTreeSet<(Tid, Ak)> = BTreeSet::new();
     // aspects where something became valid again: re-merging needs the held bodies
     let mut rose: BTreeSet<(Tid, Ak)> = BTreeSet::new();

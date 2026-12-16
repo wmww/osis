@@ -689,7 +689,8 @@ impl crate::engine::State {
     /// Whether some side of the forks reaching `a` applies end `c` on it.
     pub(crate) fn sides_stand(&self, a: &Tid, c: &CommitId) -> bool {
         let forks = self.forks_reaching(a);
-        !forks.is_empty() && self.side_walks(&forks).iter().any(|w| w.tl.end(c, &[]) == Some(true))
+        let Some(m) = self.ix.commits.get(c).filter(|_| !forks.is_empty()) else { return false };
+        self.side_walks(&forks).iter().any(|w| self.ends_stand(Some(w), a, c, m))
     }
 
     /// The best role a side of the forks reaching `a` gives this node there (`State::role_here_in` on each

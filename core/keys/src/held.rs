@@ -29,6 +29,8 @@ pub struct ThingKeys {
     pub boxes: BTreeMap<KeyId, BTreeSet<(Actor, BTreeSet<KeyId>)>>,
     /// Per key, the keys whose secrets its history entries hold.
     pub carries: BTreeMap<KeyId, BTreeSet<KeyId>>,
+    /// The keys with a held record that neither count nor fail (spec/keys.md §1 Frozen).
+    pub frozen: BTreeSet<KeyId>,
 }
 
 /// What a node holds of every thing whose keys a judgement may reach.
@@ -42,13 +44,13 @@ impl ThingKeys {
             self.superseded.extend(&said.supersedes);
             self.records.extend(said.records.iter().map(|(k, r)| (*k, r.clone())));
         }
-        for (k, a, to) in &said.boxes {
+        for (k, a, to) in said.boxes.iter().filter(|(k, a, _)| !said.untrue.boxed(k, a)) {
             if a.thing().is_none_or(|m| to.iter().all(|k| actor(&m, k))) {
                 self.boxes.entry(*k).or_default().insert((*a, to.clone()));
             }
         }
         for (k, c) in &said.carries {
-            self.carries.entry(*k).or_default().extend(c);
+            self.carries.entry(*k).or_default().extend(c.iter().filter(|c| !said.untrue.lacks(k, c)));
         }
     }
 

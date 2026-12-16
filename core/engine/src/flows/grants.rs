@@ -10,6 +10,7 @@ use crate::keys::act::{self, KeyWrite};
 use crate::Mutation;
 use osis_base::{Actor, CommitId, Role, Tid};
 use osis_keys::Readers;
+use osis_perm::types::End;
 use osis_perm::{At, Grant as PermGrant};
 use osis_schema::core_types::{self as ct, Grant};
 use std::collections::BTreeSet;
@@ -331,7 +332,7 @@ impl Engine {
         let refused = || Error::Permission { tid: target, needs: Role::Admin };
         let f = frontier.as_ref().ok_or_else(refused)?;
         let new = written(&self.core, &target, old.as_ref(), d)?;
-        let ops = std::iter::once((d.actor, new.as_ref().map(perm_grant))).chain(others.iter().map(|x| (*x, None))).map(|(actor, grant)| osis_perm::GrantOp { target, actor, grant }).collect();
+        let ops = std::iter::once((d.actor, new.as_ref().map(perm_grant))).chain(others.iter().map(|x| (*x, None))).map(|(actor, grant)| osis_perm::GrantOp { target, actor, grant, end: End::Named }).collect();
         let Actor::Key(key) = who else { return Err(refused()) };
         let r = osis_perm::RoleCommit { id: CommitId([0; 32]), ts, author: author.unwrap_or(self.core.tid()), key, listed: Vec::new(), direct: 0, frontier: Some(std::sync::Arc::new(f.clone())), ops };
         let (things, direct, _) = self.core.trusting_path(r).ok_or_else(refused)?;
@@ -348,7 +349,7 @@ impl Engine {
             if !admin(&tx.core.st) {
                 return Err(Error::Permission { tid: target, needs: Role::Admin });
             }
-            let head = tx.core.role_head_of(&target, |c| held.contains(c));
+            let head = Some(tx.core.role_head_of(&target, |c| held.contains(c)));
             let keys = match gone.is_empty() || !tx.core.writes_keys(&target) {
                 true => None,
                 false => {
@@ -438,7 +439,7 @@ impl Engine {
         let audits = self.core.role_now(who, &target) == Some(Role::Admin) && self.needs_frontier(&target, actor, Some(grant));
         let (frontier, covers) = match audits {
             true => {
-                let ops = std::iter::once((actor, Some(perm_grant(grant)))).chain(leave.map(|l| (l, None))).map(|(actor, grant)| osis_perm::GrantOp { target, actor, grant }).collect();
+                let ops = std::iter::once((actor, Some(perm_grant(grant)))).chain(leave.map(|l| (l, None))).map(|(actor, grant)| osis_perm::GrantOp { target, actor, grant, end: End::Named }).collect();
                 self.lowering_frontier(target, ops)?
             }
             false => (None, Vec::new()),
@@ -518,7 +519,7 @@ impl Engine {
         let t = *target;
         let old = self.core.timelines().get(&t).and_then(|tl| tl.edges_at(None).get(&d.actor, &t).copied());
         let new = written(&self.core, &t, old.as_ref(), d)?;
-        let ops = std::iter::once((d.actor, new.as_ref().map(perm_grant))).chain(others.iter().map(|x| (*x, None))).map(|(actor, grant)| osis_perm::GrantOp { target: t, actor, grant }).collect();
+        let ops = std::iter::once((d.actor, new.as_ref().map(perm_grant))).chain(others.iter().map(|x| (*x, None))).map(|(actor, grant)| osis_perm::GrantOp { target: t, actor, grant, end: End::Named }).collect();
         let (frontier, covers) = if self.needs_frontier(&t, d.actor, new.as_ref()) { self.lowering_frontier(t, ops)? } else { (None, Vec::new()) };
         let trusting = self.trusting(author, t, d, others, &frontier)?;
         let d = d.clone();

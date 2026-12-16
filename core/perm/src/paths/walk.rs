@@ -215,6 +215,8 @@ struct Item {
     /// A self-removal: its path ends at the actor of the grant it sets.
     leave: bool,
     finalize: bool,
+    /// Its commit's header names its actor (`GrantWrite::ends`).
+    ends: bool,
     /// A closing part (spec/permissions.md §1.5 Close): `e` is its thing's close (`GrantInfo::close`).
     close: bool,
     /// The closes of the actors of its hops (and of the grant a self-removal lowers): it rests
@@ -252,7 +254,7 @@ impl Item {
     /// The item of a slot not in use.
     fn nil() -> Item {
         let none = Tid::from_bytes([0; 15]);
-        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), ts: Ts::ZERO, author: none, on: none, e: E::MAX, value: None, frontier: None, hops: vec![], well: false, leave: false, finalize: false, close: false, under: vec![], live: false, verdict: None, dropped: None, seeded: false, pressed: false, how: None, ran: 0, before: false, was: None, pending: false, judged: 0, reads: Arc::from([]) }
+        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), ts: Ts::ZERO, author: none, on: none, e: E::MAX, value: None, frontier: None, hops: vec![], well: false, leave: false, finalize: false, ends: false, close: false, under: vec![], live: false, verdict: None, dropped: None, seeded: false, pressed: false, how: None, ran: 0, before: false, was: None, pending: false, judged: 0, reads: Arc::from([]) }
     }
     fn after(&self) -> Lvl {
         alive(self.value.as_ref(), self.ts)
@@ -266,7 +268,13 @@ impl Item {
     }
     /// A lowering (spec/validity.md §1.1).
     fn lowering(&self) -> bool {
-        self.lowering_shape() && !self.leave
+        self.lowering_shape() && !self.leave && self.lowers()
+    }
+    /// Whether it may take a grant down by admin: its commit's header names its actor and carries a list.
+    /// Invariant: the header alone reads so, part held or not: a write it does not name, or that carries no
+    /// list and so reads as a finalize, takes nobody down.
+    fn lowers(&self) -> bool {
+        self.ends && self.frontier.is_some()
     }
     /// The role of a grant write that may apply as a may-grant grant (spec/permissions.md §2.3 May-grant grant): one adding a grant.
     fn flag_grant(&self) -> Lvl {
@@ -640,6 +648,7 @@ impl Walk {
                 leave: sh.leave,
                 // a removal (or its saying-retain form, `until` 0) of another actor's grant carrying no frontier, no self-removal (spec/permissions.md §2.2, §2.3 Finalize)
                 finalize: w.value.is_none_or(|v| v.says_retain()) && w.frontier.is_none() && !sh.leave && actor != Actor::Thing(c.author),
+                ends: w.ends,
                 close: false,
                 under,
                 live: true,
@@ -1459,7 +1468,7 @@ impl Walk {
                 }
                 How::Admin
             }
-            None if !it.well => return,
+            None if !it.well || (it.leave || it.finalize) && !it.ends => return,
             // a closing part applies by admin on its thing and closes it (spec/permissions.md §1.5 Close)
             None if it.close => {
                 if !self.admin(&it) {
@@ -1493,6 +1502,9 @@ impl Walk {
         let explicit = how == How::Admin && !it.leave;
         let mut drops = vec![];
         if verdict.is_none() && explicit && (restored > after || rgrant > after_grant) {
+            if !it.lowers() {
+                return;
+            }
             // Void again where nothing its judgment read moved since. Invariant: a void verdict
             // reads h's history and the statuses of the parts resting on h (the audit), and the
             // histories `keeps` reads with which of their entries are gone; within a run each
@@ -1785,13 +1797,13 @@ impl Walk {
     /// part applies nowhere).
     pub(super) fn would_apply(&self, id: &WriteId, old: Option<Grant>) -> bool {
         let Some(it) = self.ids.get(id).map(|&s| self.it(s)) else { return false };
-        if !it.well || it.dropped.is_some() || it.seeded || it.verdict == Some(Verdict::Void) {
+        if !it.well || !it.ends || it.dropped.is_some() || it.seeded || it.verdict == Some(Verdict::Void) {
             return false;
         }
         let by = if it.finalize {
             old.filter(|g| g.until.is_some() && !g.alive_at(Some(it.ts))).is_some_and(|g| it.hops.iter().all(|&h| self.at(h, it.key, it.ts) >= Some(g.role.max(Role::Write))))
         } else {
-            self.admin(it) || alive(old.as_ref(), it.ts).is_none() && self.may_grant(it)
+            self.admin(it) && (it.leave || it.lowers()) || alive(old.as_ref(), it.ts).is_none() && self.may_grant(it)
         };
         let cur = alive(old.as_ref(), it.ts);
         by && !(it.leave && (it.value.is_some_and(|n| !old.is_some_and(|o| leaves(&n, &o))) || !it.leave_need().met(cur, grantable(cur, flag(old.as_ref())))))
@@ -1976,14 +1988,14 @@ impl Walk {
     /// The parts of `commits` that are lowerings of another actor's grant carrying a frontier:
     /// what a trust set may hold (spec/validity.md §5.1).
     pub(super) fn contested_of(&self, commits: &BTreeSet<CommitId>) -> BTreeSet<WriteId> {
-        commits.iter().flat_map(|c| self.commits.get(c).into_iter().flat_map(|v| v.iter())).copied().filter(|&s| self.contested(s) && self.it(s).frontier.is_some()).map(|s| self.it(s).id).collect()
+        commits.iter().flat_map(|c| self.commits.get(c).into_iter().flat_map(|v| v.iter())).copied().filter(|&s| self.contested(s)).map(|s| self.it(s).id).collect()
     }
 
     /// The seeds of held part `id` were it trusted (spec/validity.md §5.1 Seeds) that a trust set
     /// may hold: its counter-removals (§5.2 The counter-removal is a side).
     pub(super) fn seed_lowerings(&mut self, id: &WriteId) -> Vec<WriteId> {
         let Some(&r) = self.ids.get(id) else { return Vec::new() };
-        self.seeds_of(r).into_iter().filter(|&j| self.contested(j) && self.it(j).frontier.is_some()).map(|j| self.it(j).id).collect()
+        self.seeds_of(r).into_iter().filter(|&j| self.contested(j)).map(|j| self.it(j).id).collect()
     }
 
     /// The commits of the seeds of held part `id` were it trusted (spec/validity.md §5.1 Seeds).

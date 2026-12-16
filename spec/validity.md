@@ -18,7 +18,7 @@ The walk orders every held grant-class part, applies each where its path allows 
 - A grant write is **on** the grant (actor, target) it writes: its **hop**.
 - A value **gives** at a `ts` its role, or none where its `until` is at or before that `ts`. It **lets grant** what it gives where that is admin or the value carries the may-grant flag, else nothing (spec/permissions.md §2.3 Path's may-grant).
 - **Rests on**: a grant-class part rests on each grant of its stated path, the key hop first (spec/permissions.md §1.4); a self-removal also on the hop it lowers.
-- **Lowering**: a grant write, no self-removal and no finalize (spec/permissions.md §2.3), whose value gives below admin at its own `ts`: no grant, a role below admin, or an `until` at or before its `ts`.
+- **Lowering**: a grant write of an actor its commit's header names, in a commit with a list, no self-removal and no finalize (spec/permissions.md §2.3), whose value gives below admin at its own `ts`: no grant, a role below admin, or an `until` at or before its `ts`.
 - **Grant as restored**, of hop h at a point of a pass: what h gives and lets grant there, each raised to the highest that the values h took in the pass since the last explicit write on it give and let grant (that write's value and the may-grant grants' since), each read with its `until` disregarded. A self-removal or a finalize leaves it as it was. A record grant (spec/permissions.md §1.3) that no explicit write in the pass has set is admin in both.
 - A write **takes h down** where what its value gives or lets grant at its `ts` is below what h as restored gives or lets grant; it **would raise** h where either is above.
 - A lowering's **list** (§1.7) **names** a part whose commit's ID is in it. Nothing else speaks for a grant-class part a list does not name.
@@ -35,7 +35,7 @@ The walk is a run of passes, each taking the parts in key order and skipping the
 - A commit's parts take effect one at a time, each judged with the earlier ones in effect.
 - A part whose members name a thing twice, or whose marks are invalid (spec/permissions.md §1.4 Direct mark), applies nowhere.
 - Any other part, a lowering with no verdict or a void one, **applies** at its point where, each hop read as it gives at the part's `ts`:
-  - never, where it is a write on a grant its commit's header does not name as an end and would take that grant as restored down (spec/commits.md §2);
+  - never, where it is a self-removal or a finalize of an actor its commit's header does not name (spec/commits.md §2), or would apply as explicit, take the grant as restored down and is no lowering (§1.1);
   - **by admin**: every grant of its path, the key hop included, gives admin. A grant write that is no self-removal and no finalize then applies as **explicit**; a self-removal applies where it lowers (spec/permissions.md §2.3 Self-removal); a closing part closes its thing;
   - **as a may-grant grant**: a grant write that does not apply by admin, where spec/permissions.md §2.3 May-grant grant holds;
   - **as a finalize**: where spec/permissions.md §2.3 Finalize holds.
@@ -161,10 +161,9 @@ An invalid delta influences nothing; a node keeps of invalid content only what t
 - A record carrying no `ts` (a tombstone) carries no write.
 - One dot names one write: two commits of one session with overlapping ranges on one aspect are both invalid (spec/commits.md §4).
 - A signal's deltas join no state, so a validity change on one changes only which of them count (spec/history.md §7 Signals).
-- **What gives**: of grant writes, the least set holding those some pass applies of a walk a node's reading reads (the settled walk, §1.3, §1.6; each walk redone before it and each with the other failing writes untrusted, §5.1 Seeds) and the contested writes of other sides (§5.2 Another side's writes), closed under what the kept writes are read through and what it holds names:
-  - a role commit creating an entry whose creation a kept role commit's grant writes wait for (spec/permissions.md §2.1 Waiting) gives with it;
+- **What gives**: of grant writes, the least set holding those some pass applies of a walk a node's reading reads (the settled walk, §1.3, §1.6; each walk redone before it and each with the other failing writes untrusted, §5.1 Seeds) and the contested writes of other sides (§5.2 Another side's writes), closed under what it holds names:
   - on a thing T, a role commit that a giving one reaches by what it names (spec/commits.md §2 Basis, Held beside), and one whose `keys.0` or `secrets.0` part is valid and not spent (spec/keys.md §9).
-- Every other role commit gives nothing. A node holds every role commit brought to it whole, whatever it gives (spec/history.md §12 Kept); a reader logs a role commit only where it gives (spec/sync-judgement.md §3 may-hold), so what a reader logs carries what its giving writes are read through.
+- Every other role commit gives nothing. A node holds every role commit brought to it whole, whatever it gives (spec/history.md §12 Kept); a reader logs a role commit only where it gives (spec/sync-judgement.md §3 may-hold), so what a reader logs carries what its giving writes name.
 
 ## 5. Forks
 A fork is two lowerings each cutting the other off, neither author having seen the other. Nothing signed orders them, so each node reads by its own **trust set**: roles come from the walk with the trust set (§5.1), which keys are current from what that reading finds valid (§5.4), and nothing below the walk feeds back into it. Sides are never merged and no side is picked for everyone: each node reports its forks (§5.3) and its user may choose a side (§5.2).

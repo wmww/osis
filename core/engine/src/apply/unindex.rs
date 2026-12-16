@@ -114,8 +114,7 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     super::atomic::unvoid(core, id);
     super::set_pending(tx, id, None);
     let core = &mut *tx.core;
-    core.ix.unresolved.remove(id);
-    super::validity::forget_reads(core, id);
+    super::validity::note_names(core, id, &m.view.names, false);
     // perm reads nothing of a commit not held: its grant writes
     core.ix.held.remove(id);
     // its writes off the gone list: a copy arriving again applies as new (a batched

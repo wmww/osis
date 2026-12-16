@@ -130,12 +130,23 @@ impl Engine {
         })
     }
 
-    /// Signs a removal of `actor`'s grant on `t` that ends an entry no commit made, as a hostile admin would.
+    /// Signs a role commit on `t` as a hostile node would: its header names `ends` and says whether it
+    /// `raises`, with an empty list where `list`; its `roles.0` writes `grants`, a removal ending an entry no
+    /// commit made.
     #[doc(hidden)]
-    pub fn remove_nowhere(&mut self, t: &Tid, actor: &osis_base::Actor) -> Result<Option<CommitId>> {
+    pub fn sign_role(&mut self, t: &Tid, ends: &[osis_base::Actor], raises: bool, list: bool, grants: &[(osis_base::Actor, Option<osis_schema::core_types::Grant>)]) -> Result<Option<CommitId>> {
         let mut m = crate::Mutation::new();
         let dot = osis_crdt::Dot::new(osis_crdt::Source::commit(CommitId([9; 32])), 1);
-        m.dead_resets.insert((*t, crate::flows::ak("roles.0")?), vec![(dot, crate::apply::validity::actor_key(actor))]);
+        for (a, g) in grants {
+            match g {
+                Some(g) => crate::flows::put_grant(&mut m, *t, *a, g)?,
+                None => m.dead_resets.entry((*t, crate::flows::ak("roles.0")?)).or_default().push((dot.clone(), crate::apply::validity::actor_key(a))),
+            }
+        }
+        (m.ends, m.raises) = (ends.to_vec(), raises);
+        if list {
+            m.frontier(osis_perm::Frontier::default());
+        }
         self.commit_hostile(m)
     }
 
@@ -249,13 +260,6 @@ impl Engine {
     pub fn part_valid(&self, c: &CommitId, ai: usize) -> Option<bool> {
         let m = self.core.ix.commits.get(c)?;
         Some(m.valid().get(ai).copied().unwrap_or(true))
-    }
-
-    /// Whether held commit `c` is a role commit whose removal resets an entry of unknown
-    /// creation, so none of its grant writes applies (`apply::validity::add_role_commit`; tests).
-    #[doc(hidden)]
-    pub fn unresolved(&self, c: &CommitId) -> bool {
-        self.core.ix.unresolved.contains_key(c)
     }
 
     /// The (target, AK) of each reference of `kind` `source`'s held history holds (`refs::kept`;

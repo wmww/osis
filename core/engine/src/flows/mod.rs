@@ -79,6 +79,7 @@ pub(crate) fn ak(s: &str) -> Result<Ak> {
 pub(crate) fn put_grant(m: &mut Mutation, target: Tid, actor: impl Into<Actor>, e: &ct::Grant) -> Result<()> {
     let path = vec![PathSeg::Key(crate::apply::validity::actor_key(&actor.into()))];
     m.op(target, &ct::ROLES, PathOp { path, op: Op::Put(e.to_value()) })?;
+    m.raises |= crate::apply::validity::raises(&crate::apply::validity::perm_grant(e));
     Ok(())
 }
 

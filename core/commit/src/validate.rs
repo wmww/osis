@@ -29,8 +29,8 @@ impl Header {
                 return Err(Error::Invalid("superseded keys without a new one"));
             }
             let writes = |ak: &str| self.aspects.iter().any(|a| a.ak.as_str() == ak);
-            if !r.ends.is_empty() && !writes(ROLES) || r.closes && !writes(ACTOR) {
-                return Err(Error::Invalid("an end without the part that makes it"));
+            if (!r.ends.is_empty() || r.raises) && !writes(ROLES) || r.closes && !writes(ACTOR) {
+                return Err(Error::Invalid("an end or a grant without the part that makes it"));
             }
         }
         // one path in the clear for every thing, or the split form: an entry per thing written,

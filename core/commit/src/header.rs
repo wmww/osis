@@ -152,6 +152,9 @@ pub struct RoleHead {
     /// it ends.
     pub ends: Vec<Actor>,
     pub closes: bool,
+    /// Whether it gives anyone more than plain read. Invariant: so a commit that may have let its later
+    /// author write is told from one that only adds a reader, which a log leaves out by rule.
+    pub raises: bool,
 }
 
 impl RoleHead {
@@ -185,7 +188,7 @@ impl RoleHead {
     }
 
     fn put(&self, out: &mut Vec<u8>) {
-        put_array(out, 5);
+        put_array(out, 6);
         put_array(out, self.basis.len());
         self.basis.iter().for_each(|c| put_bytes(out, &c.0));
         put_array(out, self.supersedes.len());
@@ -195,17 +198,18 @@ impl RoleHead {
         put_array(out, self.ends.len());
         self.ends.iter().for_each(|a| out.extend(actor_bytes(a)));
         put_bool(out, self.closes);
+        put_bool(out, self.raises);
     }
 
     fn read(r: &mut Reader<'_>) -> Result<RoleHead, Error> {
-        if r.array()? != 5 {
+        if r.array()? != 6 {
             return Err(Error::Malformed("role head arity"));
         }
         let basis = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
         let supersedes = read_items(r, MIN_ID, |r| Ok(KeyId(r.fixed::<32>()?)))?;
         let beside = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
         let ends = read_items(r, MIN_ACTOR, read_actor)?;
-        Ok(RoleHead { basis, supersedes, beside, ends, closes: read_bool(r)? })
+        Ok(RoleHead { basis, supersedes, beside, ends, closes: read_bool(r)?, raises: read_bool(r)? })
     }
 }
 

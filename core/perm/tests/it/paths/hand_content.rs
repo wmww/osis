@@ -399,7 +399,7 @@ fn role_class(on: u32, path: &[u32]) -> Part {
 
 fn grant(on: u32, path: &[u32], actor: u32, value: Option<Grant>, listing: Option<&[u64]>) -> Part {
     let frontier = listing.map(|l| Frontier::new(l.iter().map(|&i| cid(i))));
-    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { actor: Actor::Thing(t(actor)), value, frontier }) }
+    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { actor: Actor::Thing(t(actor)), value, frontier, ends: true }) }
 }
 
 const KH: u32 = 1;
@@ -448,7 +448,7 @@ fn a_late_record_reaches_every_part_resting_on_its_grant() {
 }
 
 fn key_grant(on: u32, key: KeyActorId, value: Option<Grant>) -> Part {
-    Part { on: t(on), path: vec![], direct: 0, kind: PartKind::Grant(GrantWrite { actor: Actor::Key(key), value, frontier: Some(Frontier::default()) }) }
+    Part { on: t(on), path: vec![], direct: 0, kind: PartKind::Grant(GrantWrite { actor: Actor::Key(key), value, frontier: Some(Frontier::default()), ends: true }) }
 }
 
 /// A plain delta on `on` by `on` itself, nothing listed.

@@ -41,7 +41,7 @@ fn records() -> BTreeMap<Tid, Actor> {
 /// `actor`'s grant to `role` (none: a removal listing nothing).
 fn write(id: u64, author: u32, ts: u64, path: &[u32], on: u32, actor: u32, role: Option<Role>) -> Commit {
     let frontier = Some(Frontier::default());
-    let ew = GrantWrite { actor: Actor::Thing(t(actor)), value: role.map(Grant::new), frontier };
+    let ew = GrantWrite { actor: Actor::Thing(t(actor)), value: role.map(Grant::new), frontier, ends: true };
     Commit { id: cid(id), ts: Ts::make(Time(ts), 0).unwrap(), author: t(author), key: own(t(author)), parts: vec![Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(ew) }] }
 }
 

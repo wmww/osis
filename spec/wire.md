@@ -88,7 +88,7 @@ Paths     := Path | Split                  ; one Path for every thing written, o
 Split     := [Opt(tid), [bytes+]]          ; the purge author (absent: the author), one sealed path per thing written
 PathKey   := [index, bytes]                ; a thing's place among the things written, its path key
 Group     := [tid, Role?, Aspect+]         ; what a role commit says of keys and earlier ones, and the thing's aspects, each its seven items in turn
-Role      := [[commit_id*], [key_id*], [commit_id*], [actor*], closes]   ; its basis; the keys it supersedes; what it holds beside its basis; its ends
+Role      := [[commit_id*], [key_id*], [commit_id*], [actor*], closes, raises]   ; its basis; the keys it supersedes; what it holds beside its basis; its ends; whether it raises anyone
 Aspect    := ak, lo, hi, by, expires, hash, replaces   ; replaces := [] | [commit_id] | [commit_id, floor]
 PurgeItem := [tid, ak] | [tid, ak, author] | [tid, ak, ts, source]
 CommitBlobPlaintext := [Header, sig, [Section*]]
@@ -108,7 +108,7 @@ Header fields by position:
 4. `ts` (spec/crdt.md §2.2).
 5. `form`: 0 commit form, or `[1, nonce]` session form with the session's 16-byte nonce (spec/commits.md §3).
 6. `aspects`: `[Group+]`, one group per thing written, ascending by tid, distinct; each its thing's aspects ascending by the canonical bytes of `ak`, distinct. The header's aspect order is the groups' aspects in turn.
-   - A role commit has one group, which holds, after its tid, `Role`: its **basis** (spec/commits.md §2), empty for the thing's first commit, and the keys of the thing its new key supersedes (spec/keys.md §1), empty where it writes no record without a `base`, and the role commits it holds beside its basis (spec/commits.md §2 Held beside), none of them in the basis; each ascending, distinct. Then its ends (spec/commits.md §2): the actors whose grants it may take down, as `roles.0` keys them, ascending by canonical bytes, distinct, and `closes`, a bool. Any other commit's groups have none. Anything else is bad input.
+   - A role commit has one group, which holds, after its tid, `Role`: its **basis** (spec/commits.md §2), empty for the thing's first commit, and the keys of the thing its new key supersedes (spec/keys.md §1), empty where it writes no record without a `base`, and the role commits it holds beside its basis (spec/commits.md §2 Held beside), none of them in the basis; each ascending, distinct. Then its ends (spec/commits.md §2): the actors whose grants it may take down, as `roles.0` keys them, ascending by canonical bytes, distinct, `closes` and `raises`, bools. Any other commit's groups have none. Anything else is bad input.
 7. `purge`: the purge request (spec/history.md §8), `[PurgeItem*]` sorted by canonical bytes, distinct, empty when there is none: `[tid, ak]` the whole aspect, `[tid, ak, ts, source]` by commit, `source` the commit's own writes' source (spec/crdt.md §2.1: 31 bytes, a session; 32, a commit-form commit's ID; else bad input).
 8. `undoes`: `Opt(commit_id)` (spec/history.md §14).
 9. `blind`: 16 random bytes (spec/crypto.md §4 Path entry).

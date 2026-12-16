@@ -331,11 +331,11 @@ fn goes_invalid(core: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize) 
 
 /// Whether part `ai` of `m` is judged invalid here and so is not held, nor missing: invalid,
 /// judgeable (a part judged on missing evidence is never judged invalid, spec/commits.md §4
-/// Unjudgeable: `apply::unjudgeable`), and neither a role commit's nor this node's own
+/// Unjudgeable, Undecided: `apply::judged_invalid`), and neither a role commit's nor this node's own
 /// (`goes_invalid`); so a party removed here, on a
 /// side or not, has its writes dropped as a removed writer's, not held whole.
 pub(super) fn drops_invalid(core: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
-    !m.valid_at(ai) && m.view.author != core.tid() && !m.view.kind.is_role() && !crate::apply::unjudgeable(core, c, &m.header, &m.view, ai)
+    !m.valid_at(ai) && m.view.author != core.tid() && !m.view.kind.is_role() && crate::apply::judged_invalid(core, c, &m.header, &m.view, ai)
 }
 
 /// Whether commit `m` holds no part and is known only for a part dropped while invalid (its

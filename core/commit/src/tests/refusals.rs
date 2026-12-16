@@ -93,7 +93,7 @@ const GROUP: Error = Malformed("aspect group arity");
 const UNSORTED: Error = Malformed("list items not sorted and distinct");
 
 const ONE_THING: Error = Malformed("a role commit of other than one thing");
-const NO_END_PART: Error = Invalid("an end without the part that makes it");
+const NO_END_PART: Error = Invalid("an end or a grant without the part that makes it");
 const FRONTIER: Error = Invalid("frontier outside a role commit");
 const RELAY: Error = Invalid("relay-only commit not a snapshot, or with an expiry or an undo");
 const UNPLACED: Error = Invalid("purge item on a thing without its purge.0");
@@ -148,6 +148,7 @@ fn other_kinds_of_header() {
         ("another purge-by than the fixed one", &|h| h.aspects[0].purge_by = PurgeBy::Writer, Err(FIXED)),
         ("purged on replace", &|h| h.aspects[0].purge_on_replace = true, Err(REPLACE)),
         ("ends, each kind of actor", &|h| says(h).ends = vec![Actor::Key(KeyActorId([9; 32])), Actor::PUBLIC, t(7).into()], Ok(())),
+        ("raising", &|h| says(h).raises = true, Ok(())),
         ("an end twice", &|h| says(h).ends = vec![t(7).into(); 2], Err(UNSORTED)),
         ("ends out of order", &|h| says(h).ends = vec![t(7).into(), Actor::Key(KeyActorId([9; 32]))], Err(UNSORTED)),
         ("closing with no actor.0", &|h| says(h).closes = true, Err(NO_END_PART)),
@@ -163,6 +164,7 @@ fn other_kinds_of_header() {
     table(&role("keys.0"), &received, &[
         ("superseding", &|h| says(h).supersedes = vec![KeyId([1; 32]), KeyId([2; 32])], Ok(())),
         ("an end with no roles.0", &|h| says(h).ends = vec![t(7).into()], Err(NO_END_PART)),
+        ("a grant with no roles.0", &|h| says(h).raises = true, Err(NO_END_PART)),
         ("a key superseded twice", &|h| says(h).supersedes = vec![KeyId([1; 32]); 2], Err(UNSORTED)),
         ("ephemeral", &|h| h.ephemeral = Some(EphClass::Plain), Err(Invalid("ephemeral commit neither a content commit nor a snapshot"))),
     ]);

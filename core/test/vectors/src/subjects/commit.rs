@@ -242,7 +242,7 @@ fn more_accepted() -> Vec<Record> {
     let mut a = AspectWrite::new(THING, Ak::new("roles.0").unwrap(), 1, 2, core_delta("roles.0", Form::Commit, Kind::Role, at, 1, grant(0x41, 0), 9));
     a.purge_by = retention::ROLE_PURGE_BY;
     b.aspects.push(a);
-    b.role = Some(RoleHead { basis: vec![CommitId([0x53; 32]), CommitId([0x54; 32])], supersedes: vec![], beside: vec![CommitId([0x55; 32])], ends: vec![Tid::from_bytes([0x41; 15]).into()], closes: false });
+    b.role = Some(RoleHead { basis: vec![CommitId([0x53; 32]), CommitId([0x54; 32])], supersedes: vec![], beside: vec![CommitId([0x55; 32])], ends: vec![Tid::from_bytes([0x41; 15]).into()], closes: false, raises: false });
     b.frontier = Some(std::sync::Arc::from([CommitId([0x51; 32]), CommitId([0x52; 32])]));
     out.push(record("role lowering with its basis and list", "spec/wire.md §4; spec/commits.md §2; spec/validity.md §1.7", &built(b)));
     // a linked aspect list (above CHUNK_THRESHOLD)

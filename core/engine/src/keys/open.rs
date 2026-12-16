@@ -4,7 +4,7 @@
 //! or the node comes to read it.
 
 use super::act::Duties;
-use super::{Opened, Secret};
+use super::{Founds, Opened, Secret};
 use crate::engine::{State, Tx};
 use crate::error::Result;
 use osis_base::{Actor, CommitId, KeyId, Role, Tid};
@@ -13,21 +13,21 @@ use osis_schema::core_types::{Keys, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl State {
-    /// The held role commits on `t` with a box or history entry that may open a key this node lacks by
-    /// those it holds: none where its role gives it no key.
+    /// The held role commits on `t` with a box or history entry not opened yet that the keys held here may
+    /// open: none where its role gives it no key.
     fn may_open(&self, t: &Tid) -> Vec<CommitId> {
         if self.role_here(t) < Some(Role::Read) {
             return Vec::new();
         }
-        let lacks = |k: &KeyId| !matches!(self.ix.opened.get(&(*t, *k)), Some(Secret::Key(..)));
         let opens = |c: &&CommitId| {
             let Some(p) = self.ix.said.get(c) else { return false };
-            let boxed = p.boxes.iter().filter(|b| lacks(&b.key)).any(|b| match &b.actor {
+            let found = self.ix.found.get(c);
+            let boxed = p.boxes.iter().filter(|b| !found.is_some_and(|f| f.boxes.contains_key(b))).any(|b| match &b.actor {
                 a if *a == Actor::PUBLIC => true,
                 Actor::Key(_) => self.acts_as(&b.actor),
                 Actor::Thing(m) => p.keys.sealed_to.get(b).is_some_and(|to| to.iter().all(|k| self.read_key(m, k).is_some())),
             });
-            boxed || p.history.iter().any(|at| self.read_key(t, at).is_some())
+            boxed || p.history.iter().any(|at| !found.is_some_and(|f| f.history.contains_key(at)) && self.read_key(t, at).is_some())
         };
         self.ix.said.by().get(t).into_iter().flatten().filter(opens).copied().collect()
     }
@@ -86,10 +86,11 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
     }
 }
 
-/// The parts of role commit `id` on keys, as held.
+/// The parts of role commit `id` on keys, each it has held.
 fn parts(tx: &mut Tx<'_>, id: &CommitId, t: &Tid) -> Result<Option<(Keys, Secrets)>> {
     let Some(keys) = tx.core.ix.said.get(id).map(|p| p.keys.clone()) else { return Ok(None) };
-    let ai = tx.core.ix.commits.get(id).and_then(|m| m.view.aspect(t, "secrets.0").filter(|ai| m.holds(*ai)));
+    let whole = |m: &&crate::engine::Meta| m.view.aspect(t, "keys.0").is_none_or(|ai| m.holds(ai));
+    let ai = tx.core.ix.commits.get(id).filter(whole).and_then(|m| m.view.aspect(t, "secrets.0").filter(|ai| m.holds(*ai)));
     let Some(ai) = ai else { return Ok(None) };
     let secrets = crate::apply::held_part(tx, id, ai)?.and_then(|d| super::secrets_body(d.fragment()));
     Ok(secrets.map(|s| (keys, s)))
@@ -98,11 +99,16 @@ fn parts(tx: &mut Tx<'_>, id: &CommitId, t: &Tid) -> Result<Option<(Keys, Secret
 fn open(tx: &mut Tx<'_>, t: &Tid, commits: &[CommitId]) -> Result<bool> {
     let mut held = Vec::new();
     for c in commits {
-        held.extend(parts(tx, c, t)?);
+        if let Some((k, s)) = parts(tx, c, t)? {
+            held.push((*c, k, s, tx.core.ix.found.get(c).cloned().unwrap_or_default()));
+        }
     }
     let rests: BTreeMap<KeyId, [u8; 32]> = tx.core.ix.said.by().get(t).into_iter().flatten().filter_map(|c| tx.core.ix.said.get(c)).flat_map(|p| &p.keys.records).map(|(id, r)| (*id, osis_keys::rest(t, r))).collect();
     let mut ring = tx.core.ring_for(t);
-    while held.iter().any(|(k, s)| ring.open(t, k, s, |id| rests.get(id).copied())) {}
+    while held.iter_mut().any(|(_, k, s, f)| ring.open(t, k, s, |id| rests.get(id).copied(), f)) {}
+    for (c, _, _, f) in held {
+        tx.core.ix.found.put(Founds(()), c, f);
+    }
     Ok(hold(tx, t, &ring))
 }
 

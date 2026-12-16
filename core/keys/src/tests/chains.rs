@@ -1,7 +1,7 @@
 //! Real keys, from the writer that makes them to a reader that holds only what is kept.
 
 use super::{commit, take, tid};
-use crate::{Earlier, Made, KeyWriter, Readers, Ring, Rotation, Seal, ThingKeys, World, due, granted, missing, unspent};
+use crate::{Earlier, Found, Heard, Made, Said, KeyWriter, Readers, Ring, Rotation, Seal, ThingKeys, World, due, granted, missing, unspent};
 use crate::{Roster, derived_id, rest, well_formed};
 use osis_base::{Actor, ActorKeys, KeyActorId, KeyId, Tid};
 use osis_crypto::{KeyActor, SeededRng, Secret32};
@@ -58,7 +58,9 @@ impl Scene {
         ring.act_as(who.clone());
         let rests: BTreeMap<KeyId, [u8; 32]> = self.parts.iter().flat_map(|(t, k, _)| k.records.iter().map(|(id, r)| (*id, rest(t, r)))).collect();
         let parts: Vec<_> = self.parts.iter().filter(|(t, k, s)| at(k, s).iter().any(|k| kept[t].contains(k))).collect();
-        while parts.iter().any(|(t, k, s)| ring.open(t, k, s, |id| rests.get(id).filter(|_| kept[t].contains(id)).copied())) {}
+        let mut found = vec![Found::default(); parts.len()];
+        while parts.iter().zip(&mut found).any(|((t, k, s), f)| ring.open(t, k, s, |id| rests.get(id).filter(|_| kept[t].contains(id)).copied(), f)) {}
+        assert!(found.iter().all(|f| f.boxes.values().all(|b| *b) && f.history.values().all(BTreeSet::is_empty)), "an honest part's word holds");
         ring
     }
 }
@@ -182,19 +184,50 @@ fn a_false_secret_is_not_taken() {
     // the second key's box, put where the first one's goes
     let mut swapped = Secrets::default();
     swapped.boxes.insert(BoxKey { key: k1, actor: guest }, secrets.boxes[&BoxKey { key: k2, actor: guest }].clone());
-    let mut ring = Ring::default();
-    ring.act_as(person(5));
-    assert!(!ring.open(&X, &Keys::default(), &swapped, rests));
-    assert!(ring.open(&X, &keys, &secrets, rests));
+    // one is told false by whoever opens it, and no other
+    let open = |keys: &Keys, secrets: &Secrets, ring: &mut Ring| {
+        let mut found = Found::default();
+        while ring.open(&X, keys, secrets, rests, &mut found) {}
+        found
+    };
+    let of = |k| BoxKey { key: k, actor: guest };
+    let new = || { let mut r = Ring::default(); r.act_as(person(5)); r };
+    let mut ring = new();
+    assert_eq!(open(&Keys::default(), &swapped, &mut ring), Found { boxes: [(of(k1), false)].into(), history: BTreeMap::new() });
+    assert_eq!(open(&keys, &secrets, &mut ring), Found { boxes: [(of(k2), true)].into(), history: [(k2, BTreeSet::new())].into() });
     assert!(ring.holds(&X, &k2) && ring.holds(&X, &k1), "by the second's history");
-    // an entry naming another key than it holds
-    let mut lying = keys.clone();
-    lying.carries.insert(k2, BTreeSet::from([super::key(77)]));
-    let mut ring = Ring::default();
-    ring.act_as(person(5));
-    assert!(ring.open(&X, &lying, &secrets, rests));
-    assert!(ring.holds(&X, &k2) && !ring.holds(&X, &super::key(77)) && !ring.holds(&X, &k1));
-    assert!(ring.open(&X, &keys, &secrets, rests) && ring.holds(&X, &k1));
+    let mut other = Ring::default();
+    other.act_as(person(6));
+    assert_eq!(open(&keys, &secrets, &mut other), Found::default());
+    // an entry naming another key than it holds, or naming one besides
+    for (named, opens) in [(vec![super::key(77)], false), (vec![k1, super::key(77)], false), (vec![k1], true)] {
+        let mut lying = keys.clone();
+        lying.carries.insert(k2, named.iter().copied().collect());
+        let mut ring = new();
+        let found = open(&lying, &secrets, &mut ring);
+        assert!(ring.holds(&X, &k2) && !ring.holds(&X, &super::key(77)) && ring.holds(&X, &k1) == opens);
+        assert_eq!(found.history[&k2], if opens { BTreeSet::new() } else { named.into_iter().collect() });
+    }
+}
+
+// spec/keys.md §1: what is found false is not there, so it is missing and added again, and a key its entry
+// lacks is carried by nothing; a box so read makes no key fail
+#[test]
+fn what_is_found_false_is_missing() {
+    let mut s = Scene::new();
+    let guest = Actor::Key(person(5).id());
+    let readers = Readers::from([(Actor::Key(person(0).id()), 0), (guest, 0)]);
+    let (k1, k2) = (s.rotate(X, &readers, false), s.rotate(X, &readers, false));
+    let heard = |untrue: Found| {
+        let said = |i: usize, found: Found, old: &[KeyId]| Said { untrue: found, ..Said::of(commit(i as u8), old, &s.parts[i].1, s.parts[i].2.boxes.keys()) };
+        crate::world(&BTreeMap::from([(X, std::sync::Arc::new(Heard { said: vec![said(0, Found::default(), &[]), said(1, untrue, &[k1])], ..Heard::default() }))]))
+    };
+    let owed = |w: &World| missing(w, &Roster { thing: &X, readers: &readers, author_reads: &|_| true, passed: true }, |_| true);
+    let w = heard(Found::default());
+    assert_eq!((owed(&w), w[&X].tips()), (vec![], BTreeSet::from([k2])));
+    let w = heard(Found { boxes: [(BoxKey { key: k2, actor: guest }, false)].into(), history: [(k2, BTreeSet::from([k1]))].into() });
+    assert_eq!(owed(&w), vec![Seal { key: k2, actor: guest, to: BTreeSet::new() }]);
+    assert_eq!((w[&X].current(), w[&X].tips()), (BTreeSet::from([k2]), BTreeSet::from([k1, k2])));
 }
 
 // spec/keys.md §7: a key made beside another, or under a commit that is valid no more, is handed on by
@@ -236,7 +269,7 @@ fn an_actor_with_two_keys_takes_both() {
     let b = s.rotate(M, &Readers::from([(me, 0), (member, 0)]), false);
     let second = s.world.remove(&M).unwrap();
     let mut both = ThingKeys::clone(&first);
-    let ThingKeys { superseded: _, records, boxes, carries } = ThingKeys::clone(&second);
+    let ThingKeys { superseded: _, records, boxes, carries, .. } = ThingKeys::clone(&second);
     both.records.extend(records);
     both.boxes.extend(boxes);
     both.carries.extend(carries);

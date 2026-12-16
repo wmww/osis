@@ -22,6 +22,10 @@ use Role::*;
 
 mod finalize;
 mod peers;
+mod withheld;
+
+/// A commit's parts on the keys of a thing, and what each eavesdropper found of them.
+type Heard = (Tid, ct::Keys, ct::Secrets, Vec<osis_keys::Found>);
 
 struct World {
     nodes: Vec<Peer>,
@@ -32,6 +36,8 @@ struct World {
     rng: osis_crypto::SeededRng,
     /// Per node, what one who was it ever opens.
     ears: Vec<Ring>,
+    /// The key parts made, by commit, with what each of those found of them.
+    heard: BTreeMap<CommitId, Option<Heard>>,
     things: BTreeMap<&'static str, Tid>,
     /// The nodes that are gone: they make and take nothing.
     gone: BTreeSet<usize>,
@@ -45,7 +51,7 @@ impl World {
             r.act_as(p.engine.identity().actor().clone());
             r
         });
-        let mut w = World { ears: ears.collect(), nodes, made: Vec::new(), sealed: BTreeMap::new(), rng: osis_crypto::SeededRng::from_u64(7), things: BTreeMap::new(), gone: BTreeSet::new() };
+        let mut w = World { ears: ears.collect(), heard: BTreeMap::new(), nodes, made: Vec::new(), sealed: BTreeMap::new(), rng: osis_crypto::SeededRng::from_u64(7), things: BTreeMap::new(), gone: BTreeSet::new() };
         w.tell();
         w
     }
@@ -225,20 +231,20 @@ impl World {
         self.listen();
     }
 
-    /// The eavesdroppers open what they can: of every key part ever made.
+    /// The eavesdroppers open what they can: of every key part ever made, each once.
     fn listen(&mut self) {
-        let mut parts = Vec::new();
-        for pack in &self.made {
+        for pack in self.made.iter().filter(|p| !self.heard.contains_key(&p.id)).collect::<Vec<_>>() {
             let b = CommitBlob::decode(&pack.bytes).unwrap();
-            let on = b.header.aspects.first().unwrap().tid;
             let read = |ak: &str| b.parts.iter().find(|p| b.header.aspects[p.ai].ak.as_str() == ak).and_then(|p| part(&b, p.ai));
-            if let (Some(k), Some(x)) = (read("keys.0"), read("secrets.0")) {
-                parts.push((on, ct::KEYS.decode(&k).unwrap(), ct::SECRETS.decode(&x).unwrap()));
-            }
+            let parts = read("keys.0").zip(read("secrets.0")).map(|(k, x)| {
+                let t = b.header.aspects[0].tid;
+                (t, ct::KEYS.decode(&k).unwrap(), ct::SECRETS.decode(&x).unwrap(), vec![osis_keys::Found::default(); self.ears.len()])
+            });
+            self.heard.insert(pack.id, parts);
         }
-        let rests: BTreeMap<KeyId, [u8; 32]> = parts.iter().flat_map(|(t, k, _)| k.records.iter().map(|(id, r)| (*id, osis_keys::rest(t, r)))).collect();
-        for r in &mut self.ears {
-            while parts.iter().any(|(t, k, x)| r.open(t, k, x, |id| rests.get(id).copied())) {}
+        let rests: BTreeMap<KeyId, [u8; 32]> = self.heard.values().flatten().flat_map(|(t, k, ..)| k.records.iter().map(|(id, r)| (*id, osis_keys::rest(t, r)))).collect();
+        for (i, r) in self.ears.iter_mut().enumerate() {
+            while self.heard.values_mut().flatten().any(|(t, k, x, f)| r.open(t, k, x, |id| rests.get(id).copied(), &mut f[i])) {}
         }
     }
 
@@ -548,41 +554,6 @@ fn role_commits_arriving_one_by_one() {
         assert_eq!(&shown, want.get_or_insert(shown.clone()));
         assert_eq!(shown[2].as_deref(), Some("two"));
     }
-}
-
-// spec/sync-judgement.md §2 Logs: a follower told of an end and not of the grant it ends cannot tell what it
-// ended. It seals nothing to that actor's keys until it can.
-#[test]
-fn a_log_lacking_the_grant_an_end_ends() {
-    let mut w = World::new(4);
-    w.make(&["M", "t"]);
-    for (on, to, role) in [("t", "M", Read), ("t", "#3", Write)] {
-        w.grants(0, on, to, role);
-    }
-    w.grants(0, "M", "#2", Read);
-    let before = w.made.len();
-    w.grants_with(0, "M", "#1", Read, History::All);
-    w.removes(0, "M", "#1");
-    w.note();
-    // what it has of the grant is its header, as the log showed it before the end
-    let late = w.made.split_off(before);
-    let (grant, end) = (late[0].clone(), late[late.len() - 1].clone());
-    let m = w.things["M"];
-    let pass = w.nodes[3].engine.open_pass();
-    let mut bare = grant.clone();
-    let mut b = CommitBlob::decode(&grant.bytes).unwrap();
-    b.parts.clear();
-    bare.bytes = b.encode();
-    w.nodes[3].receive(&bare).unwrap();
-    assert!(!w.nodes[3].engine.closure_holds(&m) && w.nodes[3].engine.follows_log(&m));
-    w.nodes[3].receive(&end).unwrap();
-    w.nodes[3].engine.close_pass(pass).unwrap();
-    assert!(w.writes(3, "t", "two").is_err(), "it seals to keys it cannot judge");
-    w.made.extend(late);
-    w.tell();
-    let c = w.writes(3, "t", "two").unwrap();
-    w.tell();
-    assert!(!w.hears(1, &c) && w.hears(2, &c));
 }
 
 // spec/sync-judgement.md §2 Logs: through which actors, and for which things, a node may hand on a log.
@@ -899,38 +870,6 @@ fn a_key_actor_that_nothing_seals_to() {
     assert_eq!(w.reads(0, "t").as_deref(), Some("two"));
 }
 
-// spec/permissions.md §2.1: a removal of an entry nobody ever made. One about to be removed signs it, so that
-// nobody could tell what an end ended: the rotation of its removal is made all the same.
-#[test]
-fn a_removal_of_what_never_was() {
-    for on in ["t", "M"] {
-        let mut w = World::new(4);
-        w.make(&["M", "t"]);
-        for (on, to, role) in [("M", "#1", Admin), ("M", "#2", Read), ("t", "M", Read), ("t", "#1", Admin), ("t", "#3", Write)] {
-            w.grants(0, on, to, role);
-        }
-        let (t, two) = (w.things[on], w.actor("#2"));
-        let c = w.nodes[1].engine.remove_nowhere(&t, &two).unwrap().unwrap();
-        w.tell();
-        // its own copy keeps no part of it
-        let bytes = w.nodes[1].engine.take_forged(&c).unwrap();
-        w.made.iter_mut().find(|x| x.id == c).unwrap().bytes = bytes;
-        for i in [0, 2, 3] {
-            let p = w.made.iter().find(|x| x.id == c).unwrap().clone();
-            w.nodes[i].receive(&p).unwrap();
-            assert!(w.nodes[i].engine.unresolved(&c), "{on}: node {i}");
-        }
-        w.tell();
-        w.removes(0, "t", "#1");
-        w.removes(0, "M", "#1");
-        w.tell();
-        let c = w.writes(3, "t", "two").unwrap();
-        w.tell();
-        assert!(!w.hears(1, &c), "{on}");
-        assert_eq!(w.reads(2, "t").as_deref(), Some("two"), "{on}");
-    }
-}
-
 // §2 Freezing, §8: a grant without history on a thing still derived makes one key that counts at once.
 #[test]
 fn a_grant_without_history_on_a_derived_thing() {
@@ -945,41 +884,4 @@ fn a_grant_without_history_on_a_derived_thing() {
     assert_eq!(w.reads(1, "t").as_deref(), Some("one"));
     let roles = w.made[was..].iter().filter(|p| CommitBlob::decode(&p.bytes).unwrap().header.role.is_some()).count();
     assert_eq!(roles, 1, "one role commit");
-}
-
-impl World {
-    /// Every node but `by` is given the header alone of a role commit `by` signs on `on`.
-    fn withholds(&mut self, by: usize, on: &str) {
-        let (t, a) = (self.things[on], self.actor("#2"));
-        let c = self.nodes[by].engine.remove_nowhere(&t, &a).unwrap().unwrap();
-        self.nodes.iter().for_each(|p| p.clock.advance(1_000));
-        let mut pack = self.nodes[by].engine.package(&c).unwrap().unwrap();
-        let mut b = CommitBlob::decode(&pack.bytes).unwrap();
-        b.parts.clear();
-        pack.bytes = b.encode();
-        self.gone.insert(by);
-        for i in (0..self.nodes.len()).filter(|i| *i != by).collect::<Vec<_>>() {
-            self.nodes[i].receive(&pack).unwrap();
-            assert!(self.nodes[i].engine.header(&c).is_some(), "node {i}");
-        }
-    }
-}
-
-// spec/commits.md §2, §4: a commit whose grant writes are kept back may say anything its path lets it. One whose
-// path gives nothing says nothing: a party removed stops no writer by it.
-#[test]
-fn a_removed_party_keeps_back_what_it_signs() {
-    let mut w = World::new(4);
-    w.make(&["t"]);
-    for (to, role) in [("#1", Admin), ("#2", Read), ("#3", Write)] {
-        w.grants(0, "t", to, role);
-    }
-    w.removes(0, "t", "#1");
-    w.tell();
-    w.withholds(1, "t");
-    w.removes(0, "t", "#2");
-    w.tell();
-    let c = w.writes(3, "t", "two").unwrap();
-    w.tell();
-    assert!(!w.hears(2, &c));
 }

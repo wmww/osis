@@ -1,7 +1,7 @@
 //! Each judgement and each refusal alone.
 
 use super::{commit, key, of, person, take, thing, tid};
-use crate::{Error, Readers, Record, RoleLog, Roster, Said, Seal, Sealing, ThingKeys, Why, World, closed, due, key_id, may_carry, missing, needs_write, plan, seal_at, unspent, well_formed};
+use crate::{Counts, Error, Heard, Readers, Record, RoleLog, Roster, Said, Seal, Sealing, ThingKeys, Why, World, world, closed, due, key_id, may_carry, missing, needs_write, plan, seal_at, unspent, well_formed};
 use osis_base::{Actor, CommitId, KeyId, Tid};
 use osis_schema::core_types::{BoxKey, HistoryBox, KemKey, KeyRecord, Keys, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
@@ -98,22 +98,6 @@ fn a_skipped_record_leaves_no_old_key_current() {
     assert_eq!(w[&tid(2)].known(), ids(&[20, 21, 22]));
 }
 
-// spec/commits.md §2 Basis (KRC_noclosed): a key whose writer knew of a removal is not taken in before
-// the removal: a node holding the one without the other would box the removed party again
-#[test]
-fn a_key_waits_for_its_basis() {
-    let mut log = RoleLog::default();
-    log.add(commit(1), Vec::new(), Vec::new(), false);
-    let basis = [commit(2)];
-    assert!(!log.arrived(&basis));
-    let w = plain();
-    let (gone, unheard) = (Readers::from([(person(ME), 0), (thing(2), 0)]), Readers::from([(person(ME), 0), (thing(2), 0), (person(9), 0)]));
-    let owed = |r: &Readers| missing(&w, &Roster { thing: &tid(1), readers: r, author_reads: &|_| true, passed: true }, |_| true).len();
-    assert_eq!((owed(&gone), owed(&unheard)), (0, 1));
-    log.add(commit(2), vec![commit(1)], Vec::new(), true);
-    assert!(log.arrived(&basis));
-}
-
 // spec/commits.md §2 Held beside: a commit names every applied role commit it rests on nothing of, the
 // newest of them, so whoever holds it holds the removal its writer read by
 #[test]
@@ -125,12 +109,11 @@ fn what_a_writer_read_by_is_held_beside_its_basis() {
         log.add(commit(c), names(basis), names(beside), ends);
     }
     let applied = |c: &CommitId| *c != commit(2);
-    let basis = log.newest(applied, |c| *c != commit(2)).unwrap();
+    let basis = log.newest(applied, |c| *c != commit(2));
     assert_eq!((basis.clone(), log.beside(&basis, applied)), (names(&[1]), names(&[4])));
     log.add(commit(5), names(&[1]), names(&[4]), false);
     assert_eq!(log.ends(&commit(5)), Some(BTreeSet::new()), "it rests on nothing held beside");
-    assert!(!RoleLog::default().arrived(&names(&[4])));
-    let basis = log.newest(applied, |c| *c != commit(2)).unwrap();
+    let basis = log.newest(applied, |c| *c != commit(2));
     assert_eq!((basis.clone(), log.beside(&basis, applied)), (names(&[5]), Vec::new()));
 }
 
@@ -143,30 +126,53 @@ fn what_rests_on_a_fallen_end_does_not_count() {
     for (c, basis, ends) in [(1, vec![], false), (2, vec![1], true), (3, vec![2], false), (4, vec![1], false)] {
         log.add(commit(c), basis.into_iter().map(commit).collect(), Vec::new(), ends);
     }
-    assert_eq!(log.newest(all, all), Some(vec![commit(3), commit(4)]));
+    assert_eq!(log.newest(all, all), vec![commit(3), commit(4)]);
     let without = |c: &CommitId| *c != commit(2);
-    assert_eq!((log.counts(&commit(3), all), log.counts(&commit(3), without), log.counts(&commit(4), without)), (Some(true), Some(false), Some(true)));
-    assert_eq!(log.newest(all, without), Some(vec![commit(4)]));
-    assert_eq!(log.newest(|c| *c != commit(4), without), Some(vec![commit(1)]));
+    assert_eq!((log.counts(&commit(3), all), log.counts(&commit(3), without), log.counts(&commit(4), without)), (Counts::Yes, Counts::No, Counts::Yes));
+    assert_eq!(log.newest(all, without), vec![commit(4)]);
+    assert_eq!(log.newest(|c| *c != commit(4), without), vec![commit(1)]);
     assert_eq!(log.ends(&commit(3)), Some(BTreeSet::from([commit(2)])));
     let (one, none) = (BTreeSet::from([commit(2)]), BTreeSet::new());
     assert!(may_carry(&none, &one, |_| false) && !may_carry(&one, &none, |_| false) && may_carry(&one, &none, |c| *c == commit(2)));
 }
 
-// spec/commits.md §2 Basis: a commit whose basis is not held whole may rest on more ends than are seen: it is
-// not said to count, though one seen to fall is enough to say it does not, and no basis is made
-// beside it
+// spec/keys.md §1 Frozen: a commit resting on one not held, or on one that cannot be judged yet, may rest on
+// more ends than are seen: its keys neither count nor fail, whatever else is seen to fall, and a new commit
+// rests on what is left
 #[test]
-fn a_gap_in_the_basis_is_not_passed_over() {
-    let mut log = RoleLog::default();
+fn what_rests_on_what_cannot_be_judged_is_frozen() {
     let all = |_: &CommitId| true;
+    let mut log = RoleLog::default();
     log.add(commit(2), vec![commit(1)], Vec::new(), true);
     log.add(commit(3), vec![commit(2)], Vec::new(), false);
-    assert_eq!((log.ends(&commit(3)), log.counts(&commit(3), all), log.newest(all, all)), (None, None, None));
-    assert_eq!(log.counts(&commit(3), |_| false), Some(false));
-    assert_eq!(log.counts(&commit(9), all), None, "itself not held");
+    log.add(commit(4), vec![], Vec::new(), false);
+    assert_eq!((log.ends(&commit(3)), log.counts(&commit(3), all), log.newest(all, all)), (None, Counts::Frozen, vec![commit(4)]));
+    assert_eq!((log.counts(&commit(3), |_| false), log.counts(&commit(9), all)), (Counts::Frozen, Counts::Frozen));
     log.add(commit(1), vec![], Vec::new(), false);
-    assert_eq!((log.ends(&commit(3)), log.counts(&commit(3), all)), (Some(BTreeSet::from([commit(2)])), Some(true)));
+    assert_eq!((log.ends(&commit(3)), log.counts(&commit(3), all)), (Some(BTreeSet::from([commit(2)])), Counts::Yes));
+    log.freeze(&commit(2));
+    assert_eq!([1, 2, 3, 4].map(|c| log.counts(&commit(c), all)), [Counts::Yes, Counts::Frozen, Counts::Frozen, Counts::Yes]);
+    assert_eq!((log.ends(&commit(3)), log.newest(all, all)), (None, vec![commit(1), commit(4)]));
+}
+
+// spec/keys.md §1 Frozen: a key sealed to a frozen one is frozen, at any height, also where another of its
+// boxes makes it fail; it supersedes nothing
+#[test]
+fn a_key_above_a_frozen_one_is_frozen() {
+    let made = |k: u8, old: &[u8], to: &[(u8, u8)]| Said {
+        supersedes: old.iter().map(|k| key(*k)).collect(),
+        records: [(key(k), Record { n: 1, floor: 0, kem: KemKey::X25519MlKem768(Vec::new()), commit: commit(k) })].into(),
+        boxes: to.iter().map(|(m, j)| (key(k), thing(*m), ids(&[*j]))).collect(),
+        ..Said::default()
+    };
+    let heard = |said: Vec<Said>, void: &[u8], frozen: &[u8]| std::sync::Arc::new(Heard { said, void: ids(void), frozen: ids(frozen) });
+    let w = world(&BTreeMap::from([
+        (tid(1), heard(vec![made(10, &[], &[]), made(11, &[10], &[(2, 20)]), made(12, &[10], &[(2, 21)])], &[], &[])),
+        (tid(2), heard(vec![made(22, &[], &[])], &[21], &[20])),
+        (tid(3), heard(vec![made(30, &[], &[(1, 11), (1, 12)]), made(31, &[], &[(1, 12)])], &[], &[])),
+    ]));
+    let of = |x: u8| (w[&tid(x)].current(), w[&tid(x)].frozen.clone());
+    assert_eq!([1, 2, 3].map(of), [(ids(&[10]), ids(&[11])), (ids(&[22]), ids(&[20])), (ids(&[]), ids(&[30]))]);
 }
 
 // spec/keys.md §1: a record's `n` is at most one above the number of role commits its basis reaches, each
@@ -174,11 +180,10 @@ fn a_gap_in_the_basis_is_not_passed_over() {
 #[test]
 fn a_keys_number_is_bounded_by_its_basis() {
     let mut log = RoleLog::default();
-    for (c, basis) in [(1, vec![]), (2, vec![1]), (3, vec![1]), (4, vec![2, 3]), (6, vec![5])] {
+    for (c, basis) in [(1, vec![]), (2, vec![1]), (3, vec![1]), (4, vec![2, 3])] {
         log.add(commit(c), basis.into_iter().map(commit).collect(), Vec::new(), false);
     }
-    assert_eq!([(1, 1), (1, 2), (4, 4), (4, 5)].map(|(c, n)| log.bounds(&commit(c), n)), [Some(true), Some(false), Some(true), Some(false)]);
-    assert_eq!([2, 3].map(|n| log.bounds(&commit(6), n)), [Some(true), None], "its basis not held whole");
+    assert_eq!([(1, 1), (1, 2), (4, 4), (4, 5)].map(|(c, n)| log.bounds(&commit(c), n)), [true, false, true, false]);
 }
 
 // spec/keys.md §9: what is kept is the tips and what their boxes are sealed to

@@ -85,6 +85,8 @@ pub struct GrantWrite {
     /// Its list, naming commits whole (spec/validity.md §1.1 Terms). A removal of another
     /// actor's grant with none that is no self-removal is a finalize.
     pub frontier: Option<Frontier>,
+    /// Its commit's header names its actor (spec/commits.md §2): else it never takes the grant down.
+    pub ends: bool,
 }
 
 /// A delta judged as content (spec/validity.md §2).

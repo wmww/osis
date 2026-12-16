@@ -9,7 +9,7 @@
 
 use crate::graph::{Edges, EdgesAt, Need, Records, View, RECORD_GRANT};
 use crate::paths::{self, Key, MemStore, Paths, Status, Store, Way};
-use crate::types::{Grant, GrantOp, Point, RoleCommit, WriteId, takes_down};
+use crate::types::{End, Grant, GrantOp, Point, RoleCommit, WriteId, takes_down};
 use osis_base::{record_chain, ChainStep, CommitId, CreationRecord, Actor, Role, KeyActorId, Tid, Ts, Time};
 use osis_base::flat::{Map, Set, SetMap};
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,7 +48,7 @@ impl Held {
         let mut parts = self.parts.clone();
         if let Some(r) = &self.role {
             let list = r.frontier.as_ref().map(|f| (**f).clone());
-            parts.extend(r.ops.iter().map(|o| paths::Part { on: o.target, path: r.path_to(&o.target).to_vec(), direct: r.direct, kind: paths::PartKind::Grant(paths::GrantWrite { actor: o.actor, value: o.grant, frontier: list.clone() }) }));
+            parts.extend(r.ops.iter().map(|o| paths::Part { on: o.target, path: r.path_to(&o.target).to_vec(), direct: r.direct, kind: paths::PartKind::Grant(paths::GrantWrite { actor: o.actor, value: o.grant, frontier: list.clone(), ends: o.end != End::No }) }));
         }
         paths::Commit { id: self.id, ts: self.ts, author: self.author, key: self.key, parts }
     }
@@ -521,35 +521,51 @@ impl<S: Store> Timeline<S> {
         self.paths.deciding(&parts).iter().filter_map(|w| self.op_of(w)).collect()
     }
 
-    /// Whether grant write `w`, one that takes its actor down, stands (spec/commits.md §2 Basis): it
-    /// applies, or applies nothing only because another such write took the grant down before it: it
-    /// would over a value the grant had. One the walk drops or refuses does not.
-    pub fn stands(&self, w: &WriteId) -> bool {
-        let (Some(p), Some((_, actor, target))) = (self.part_of(w), self.grant_op(w)) else { return false };
-        if self.is_applied(w) {
-            return true;
-        }
-        let Some(k) = self.paths.key(&p).filter(|_| self.status(w) != Some(Status::Dropped)) else { return false };
-        self.had(&actor, &target, &k).any(|v| self.paths.would_apply(&p, Some(v)))
+    /// Whether held commit `id`'s ends stand, its closing parts `closes` (spec/commits.md §2 Basis): each
+    /// applies, or applies nothing only because the grant gave no more than it leaves already. One the
+    /// walk drops or refuses does not stand.
+    pub fn stands(&self, id: &CommitId, closes: &[u32]) -> bool {
+        let ops = self.role_commit(id).map_or(&[][..], |c| &c.ops);
+        (0u32..).zip(ops).filter(|(_, o)| o.end != End::No).all(|(k, o)| self.end_stands(&WriteId(*id, k), o)) && closes.iter().all(|i| self.paths.status(&WriteId(*id, *i)) == Some(Status::Applied))
     }
 
-    /// Whether held commit `id`, its parts `closes` closing ones, is an end (spec/commits.md §2 Basis),
-    /// and then whether it stands here. `None`: it took nobody down from anything they had, and
-    /// closes nothing.
-    pub fn end(&self, id: &CommitId, closes: &[u32]) -> Option<bool> {
-        let ops = self.role_commit(id).map_or(0, |c| c.ops.len());
-        let writes = (0u32..).take(ops).map(|k| WriteId(*id, k)).filter(|w| self.ends(w)).map(|w| self.stands(&w));
-        let closing = closes.iter().map(|i| self.paths.status(&WriteId(*id, *i)) == Some(Status::Applied));
-        writes.chain(closing).reduce(|a, b| a && b)
+    fn end_stands(&self, w: &WriteId, op: &GrantOp) -> bool {
+        let Some((p, k)) = self.part_of(w).and_then(|p| Some((p, self.paths.key(&p)?))) else { return false };
+        let had: Vec<Grant> = self.had(&op.actor, &op.target, &k).collect();
+        self.is_applied(w) || !had.iter().any(|v| takes_down(op.grant.as_ref(), Some(v))) || self.status(w) != Some(Status::Dropped) && had.into_iter().any(|v| self.paths.would_apply(&p, Some(v)))
     }
 
-    /// Whether held grant write `w` gives its actor less than an applied write before it, or its record
-    /// grant, gave. A grant the walk drops is no end: the box of the actor it named makes a rotation
-    /// due (spec/keys.md §4).
-    fn ends(&self, w: &WriteId) -> bool {
-        let op = || self.role_commit(&w.0)?.ops.get(usize::try_from(w.1).ok()?);
-        let (Some(op), Some(k)) = (op(), self.part_of(w).and_then(|p| self.paths.key(&p))) else { return false };
-        self.had(&op.actor, &op.target, &k).any(|v| takes_down(op.grant.as_ref(), Some(&v)))
+    /// Whether a path resting on `hops` lets a write at `at` grant anyone anything (spec/permissions.md §2.3).
+    pub fn lets_grant(&self, hops: &[(Actor, Tid)], at: &Key) -> bool {
+        hops.iter().all(|(h, t)| {
+            let v = match self.paths.last_before(h, t, at) {
+                Some((_, a)) => a.value,
+                None => self.records.is_record_grant(h, t).then_some(RECORD_GRANT),
+            };
+            self.closed_value(h, v, Some((at, at.ts))).is_some_and(|v| v.alive_at(Some(at.ts)) && v.lets_grant())
+        })
+    }
+
+    /// Whether some end of one of `hops` applies with its part not held: what is invalid along them may be
+    /// so for want of it.
+    pub fn any_withheld(&self, hops: &[(Actor, Tid)]) -> bool {
+        hops.iter().any(|(h, t)| {
+            let mut at = self.paths.last(h, t);
+            while let Some((w, a)) = at {
+                if self.is_withheld(&w) {
+                    return true;
+                }
+                at = self.paths.last_before(h, t, &a.key);
+            }
+            false
+        })
+    }
+
+    /// Whether the part of applied write `p` is not held, so that what it leaves is not known: a finalize
+    /// leaves nothing, whatever it says.
+    fn is_withheld(&self, p: &WriteId) -> bool {
+        let end = self.op_of(p).and_then(|w| Some(self.role_commit(&w.0)?.ops.get(usize::try_from(w.1).ok()?)?.end));
+        end == Some(End::Withheld) && self.paths.way(p) != Some(Way::Finalize)
     }
 
     /// The values the grant of `actor` on `target` had before key `k`.
@@ -753,6 +769,10 @@ impl<S: Store> Timeline<S> {
             }
         }
         out.retain(|m, _| !self.now.get(&self.records, m, thing).is_some_and(|e| e.alive_at(Some(ts))));
+        // what it says is not known: nothing is erased on it
+        for (m, x) in &mut out {
+            x.0 |= self.paths.last(m, thing).is_some_and(|(p, _)| self.is_withheld(&p));
+        }
         out
     }
 

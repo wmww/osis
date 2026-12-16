@@ -120,7 +120,7 @@ impl Engine {
                 f.dropped = parts.iter().find_map(|ai| m.dropped(*ai).map(|d| d.why));
             }
             // invariant: a part that could not be judged is never counted invalid (spec/commits.md §4)
-            let bad = |ai: usize| m.dropped_invalid(ai) || m.holds(ai) && !m.valid_at(ai) && !crate::apply::unjudgeable(&self.core, c, &h, &m.view, ai);
+            let bad = |ai: usize| m.dropped_invalid(ai) || m.holds(ai) && !m.valid_at(ai) && crate::apply::judged_invalid(&self.core, c, &h, &m.view, ai);
             let covered = |ai: usize| m.dropped(ai).is_some_and(|d| d.why == DropFor::Cover);
             let none = !role && parts.iter().any(|ai| bad(*ai)) && parts.iter().all(|ai| bad(*ai) || covered(*ai));
             f.invalid = none && (!m.view.purges || crate::retention::purge::drops_nothing(&self.core, c, &h));

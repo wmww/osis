@@ -227,7 +227,7 @@ fn any_lookup_order_reads_alike() {
 /// listing `list`.
 fn ew(on: u32, path: &[u32], actor: u32, role: Option<Role>, list: &[u64]) -> Part {
     let frontier = Some(Frontier::new(list.iter().map(|&c| cid(c))));
-    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { actor: Actor::Thing(t(actor)), value: role.map(Grant::new), frontier }) }
+    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { actor: Actor::Thing(t(actor)), value: role.map(Grant::new), frontier, ends: true }) }
 }
 
 fn role_delta(on: u32, path: &[u32]) -> Part {

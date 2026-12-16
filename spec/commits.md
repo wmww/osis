@@ -17,7 +17,7 @@ A commit is a signed header listing one delta per aspect it touches. Encoding: s
   - kind, content or role (§2), and whether it is a snapshot;
   - `ts` (spec/crdt.md §2.2) and the dot form, commit or session (§3);
   - the aspect list: per touched `(tid, ak)`, its counter range `[lo, hi)`, purge-by (spec/history.md §2), optional `expires` (spec/history.md §9), the delta hash of its one delta and, for a durable signal's delta, optionally the fire it `replaces` (spec/history.md §7);
-  - for a role commit, its basis and what it holds beside it (§2), the keys it supersedes (spec/keys.md §1), and its ends: the actors whose grants it may take down, and whether it closes its thing (§2);
+  - for a role commit, its basis and what it holds beside it (§2), the keys it supersedes (spec/keys.md §1), its ends: the actors whose grants it may take down, and whether it closes its thing, and whether it raises anyone (§2);
   - optional purge request (spec/history.md §8) and optional `undoes: commit ID` (spec/history.md §14);
   - a 16-byte random blind (spec/crypto.md §4 Path entry);
   - for a role commit lowering by an explicit write, its list (spec/validity.md §1.7 List);
@@ -38,10 +38,12 @@ A commit is of one kind; a commit spanning several is bad input (§4 Header faul
   - A role commit writes **one thing**. Role changes on several things are several commits, made together in one transaction at the writer and arriving one by one; each stands without the others. A node holding only some of them reads the roles those give.
   - It carries any number of grant writes, each judged alone (spec/validity.md §1), and at most one list, that of every lowering it makes (spec/validity.md §1.7 List).
   - **Basis**: it names role commits of its thing that its writer held: those valid in the writer's reading, and resting on ends that all stand there, that no other such commit's basis reaches.
-    - A commit **rests on** the ends among itself and the commits its basis reaches. An **end** is a commit with a lowering, a self-removal, a finalize or a closing part. It **stands** in a reading that applies each of these, or in which one applies nothing only because the grant it ends gives no more than it leaves already: two ends of one grant both stand.
+    - A commit **rests on** the ends among itself and the commits its basis reaches. An **end** is a commit whose header names an end or says it closes. It **stands** in a reading that applies each of these, or in which one applies nothing only because the grant gave no more than it leaves already: two ends of one grant both stand.
     - **Held beside**: it also names the role commits of its thing with a grant-class part applied in its writer's reading that its basis may not reach, one of them resting on an end that fell: those that nothing it names, in either list, reaches by either list. A commit rests on nothing through this list.
-    - **Its ends are in its header**: the header names each actor whose grant the commit may take down (a removal, a lowering, a finalize, a self-removal) and says whether it closes its thing. The header ends them, with or without the `roles.0` part: each is judged as its kind (spec/validity.md §1.3) from the header, its path and the grants held: a self-removal where the path ends at the actor, explicit where the commit carries a list, else a finalize. The part says only what a lowering leaves: while it is missing the actor holds nothing known, and whatever rests on that grant after it is unjudgeable (§4).
-    - A write on the grant of an actor the header does not name ends nothing: where it would take that grant down in a reading, it applies nothing there. A `roles.0` part removing an actor its header does not name, writing no grant of one it names, or an `actor.0` part closing where the header does not say so, is bad input; the header's ends stand all the same.
+    - **Its ends are in its header**: the header names each actor whose grant the commit may take down (a removal, a lowering, a finalize, a self-removal) and says whether it closes its thing. The header ends them, with or without the `roles.0` part: each is judged as its kind (spec/validity.md §1.3) from the header, its path and the grants held: a self-removal where the path ends at the actor, explicit where the commit carries a list, else a finalize. The part says only what a lowering leaves: while it is not held the actor is read as holding nothing, and nothing is erased on it (spec/keys.md §13).
+    - A write on the grant of an actor the header does not name ends nothing: where it would take that grant down in a reading, it applies nothing there.
+    - **Raises**: the header says whether a grant write of it gives more than plain read: a role above read, or the may-grant flag.
+    - A `roles.0` part that removes an actor its header does not name, that writes nothing of one it names, or that raises where the header does not say so, and an `actor.0` part that writes false where the header does not say it closes, or true where it does, is bad input; the header's ends stand all the same.
     - So a role commit held without its part stops nobody. One naming no end is known to end nobody: it grants, and whom it grants is not boxed yet. One naming ends says whom.
     - A node hands a role commit on only with what both lists name (spec/sync-judgement.md §2), and one received, whatever carries it, is pending until that is held. So whoever holds a key record holds every removal its writer held applied, whatever that removal rests on.
   - A grant of read or above carries the grantee's boxes; a write taking an actor below read carries a rotation where its author may make one (spec/keys.md §5). Other rotations and re-seals change no grant.
@@ -79,7 +81,7 @@ A fault of the header or signature refuses the commit, in any copy; each delta i
   - a role aspect in a content commit, or any other but `created.0` in a role commit (§2);
   - `created.0` in a snapshot, an ephemeral or a relay-only commit;
   - a snapshot of a role aspect;
-  - a role commit writing more than one thing;
+  - a role commit writing more than one thing, or naming an end or raising without a `roles.0` aspect, or a close without an `actor.0` one;
   - a role, `addenda.0` or `purge.0` aspect whose purge-by is not its fixed one (spec/history.md §2 Fixed retention), or `expires` on one;
   - an `expires` not after the commit's `ts`;
   - a content snapshot's delta without fixed retention whose purge-by is not `writer`;
@@ -99,7 +101,7 @@ A fault of the header or signature refuses the commit, in any copy; each delta i
   - a value held unchunked that spec/data-model.md §6 chunks;
   - a page not framed for the delta: another salt than its link bears, another expiry than the delta's or another class than its commit's (spec/wire.md §5);
   - a carried write stamped after its commit.
-- A blob holding only such deltas, none of its parts waiting for a page or parked, is bad input. A delta waiting for a page or parked, or whose commit pends, is judged when that wait ends.
+- A blob holding only such deltas, none of its parts waiting for a page or parked, is bad input, but for a role commit naming an end: it is taken as its header alone. A delta waiting for a page or parked, or whose commit pends, is judged when that wait ends.
 
 ### Pending
 A commit is **pending**, not applied and counted as not received, while it cannot yet be judged as a whole.
@@ -129,8 +131,13 @@ A pending commit, or a held part that waits, is kept exactly while a carrier the
 ### Unjudgeable
 A commit or part is **unjudgeable** while its evidence (spec/validity.md §3 Evidence of a commit) has not arrived; it is never judged invalid for missing evidence.
 - A commit is unjudgeable while: the `created.0` record of the thing it is signed as is unknown; its key hop (spec/permissions.md §1) is neither that record's nor has a held grant write on it ordered before the commit (spec/validity.md §1); or every held part of it is unjudgeable.
-- A held part is unjudgeable while a grant of its stated path is one that a held end took down and whose `roles.0` part, saying what it leaves, is not held (§2). It is unjudgeable while its thing's path entry (a split commit's) opens under no key the node holds; while its thing's record, a record on its thing's chain (spec/permissions.md §1), or the record of a thing its stated path lists or one up that thing's record chain is unknown; or while a grant of its stated path is no record grant and no held grant write on it, not itself unjudgeable, is ordered before the part.
+- A held part is unjudgeable while its thing's path entry (a split commit's) opens under no key the node holds; while its thing's record, a record on its thing's chain (spec/permissions.md §1), or the record of a thing its stated path lists or one up that thing's record chain is unknown; or while a grant of its stated path is no record grant and no held grant write on it, not itself unjudgeable, is ordered before the part.
 - An unjudgeable commit pends with its unjudgeable parts and its signature's verdict, and is judged again when what it awaits arrives; it may then await the next. A part of an applied commit that is unjudgeable waits alone, under Pending storage, counted as not received.
+- **Undecided**: a part, or an end, that fails here is undecided while a role commit held without its `roles.0` part may be why:
+  - an end, no finalize, that applies on a grant of its path;
+  - one on a thing of its path, ordered before it, that raises, where every grant of that one's own path lets grant just before it (spec/validity.md §1.1), or is itself undecided so. A finalize is undecided also by one on its thing that does not raise: it may have changed the `until` of the grant it ends.
+
+  It applies nothing meanwhile, but is not judged invalid: its body is kept and no entry of it deleted, and the keys its commit makes are frozen (spec/keys.md §1).
 - The node opens the boxes of a role commit whatever its verdict, for reading alone (spec/keys.md §12).
 
 ### Outside the node closure

@@ -3,7 +3,7 @@
 //! break the invariant they name for it.
 
 use super::{commit, key, of, person, thing, tid};
-use crate::{Heard, Readers, Record, RoleLog, Roster, Said, Seal, ThingKeys, World, due, may_carry, missing, plan, world};
+use crate::{Counts, Heard, Readers, Record, RoleLog, Roster, Said, Seal, ThingKeys, World, due, may_carry, missing, plan, world};
 use osis_base::{Actor, CommitId, KeyId};
 use osis_schema::core_types::KemKey;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -397,7 +397,7 @@ impl Fork {
         let (log, reading) = (self.log(n), self.reading(n));
         let mut t = ThingKeys::default();
         for k in &self.holds[n].0 {
-            if rule == ForkRule::AllCount || log.counts(&self.commit_of(*k), |c| reading.contains(&c.0[0])).unwrap() {
+            if rule == ForkRule::AllCount || log.counts(&self.commit_of(*k), |c| reading.contains(&c.0[0])) == Counts::Yes {
                 let x = &self.keys[usize::from(*k)];
                 t.records.insert(key(*k), Record { commit: self.commit_of(*k), ..record(1, 0) });
                 t.superseded.extend(&x.supersedes);
@@ -438,7 +438,7 @@ impl Fork {
         let reading = s.reading(n);
         let t = self.counting(n, rule);
         let id = self.keys.len() as u8;
-        let basis = self.log(n).newest(|_| true, |c| reading.contains(&c.0[0])).unwrap();
+        let basis = self.log(n).newest(|_| true, |c| reading.contains(&c.0[0]));
         let rests: BTreeSet<CommitId> = reading.iter().map(|e| commit(*e)).collect();
         s.keys.push(ForkKey { supersedes: t.current(), boxes: (0..3).filter(|p| !Self::out(&reading, usize::from(*p))).collect(), basis, end, history: self.carried(n, &rests, rule) });
         s.holds[n].0.insert(id);
@@ -668,7 +668,7 @@ struct Over {
 impl Over {
     fn world(&self, n: usize, held: &BTreeSet<Put>) -> World {
         let m = |k: u8, old: &[u8]| Said { supersedes: old.iter().map(|k| key(*k)).collect(), records: [(key(k), record(u64::from(k), k))].into(), ..Said::default() };
-        let mut actor = Heard { said: vec![m(K0, &[]), if n == 0 { m(KA, &[K0]) } else { m(KB, &[K0]) }], void: [key(if n == 0 { KB } else { KA })].into() };
+        let mut actor = Heard { said: vec![m(K0, &[]), if n == 0 { m(KA, &[K0]) } else { m(KB, &[K0]) }], void: [key(if n == 0 { KB } else { KA })].into(), ..Heard::default() };
         if self.blind && n == 1 {
             actor.void.clear();
         }
@@ -679,7 +679,7 @@ impl Over {
                 let records = p.made.iter().map(|(k, n, _, _)| (*k, record(*n, 0))).collect();
                 said.push(Said { supersedes: p.made.iter().flat_map(|m| &m.3).copied().collect(), records, boxes: p.boxes.iter().cloned().collect(), ..Said::default() });
             }
-            heard.insert(tid(*x), Arc::new(Heard { said, void: BTreeSet::new() }));
+            heard.insert(tid(*x), Arc::new(Heard { said, ..Heard::default() }));
         }
         let mut w = world(&heard);
         if self.own {

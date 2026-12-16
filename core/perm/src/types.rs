@@ -130,6 +130,20 @@ pub struct GrantOp {
     /// A thing or a key.
     pub actor: Actor,
     pub grant: Option<Grant>,
+    pub end: End,
+}
+
+/// What a commit's header says of a grant write's actor (spec/commits.md §2).
+///
+/// Invariant: whom a commit ends is read from its signed header alone, so whoever holds a part back, its
+/// signer among them, leaves nobody unable to tell whom it ended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum End {
+    /// Not named: the write never takes the grant down.
+    No,
+    Named,
+    /// Named, and the part saying what a lowering leaves is not held: read as leaving nothing.
+    Withheld,
 }
 
 /// The grant writes of a role commit (spec/commits.md §2).

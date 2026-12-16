@@ -753,8 +753,10 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         {
             return Ok(Exam::Awaits(Reason::UnknownCreated(t)));
         }
-        // only bad parts: refused, nothing stored
-        if rules && out.ais().is_empty() && aside.keys.is_empty() && unjudged.is_empty() {
+        // only bad parts: refused, nothing stored, but for a role commit whose header ends someone: that
+        // stands whatever its parts are (spec/commits.md §2), as where the header came alone
+        let ends = h.role.as_ref().is_some_and(osis_commit::RoleHead::is_end);
+        if rules && !ends && out.ais().is_empty() && aside.keys.is_empty() && unjudged.is_empty() {
             return Err(out.bad.take().unwrap_or(Error::BadInput("a bad part")));
         }
         blob.parts.retain(|p| !bad.contains(&p.ai));
@@ -955,17 +957,15 @@ fn thing_wait(
 }
 
 /// The decoded `roles.0` parts among `whole` whose every grant write is unjudgeable
-/// (spec/commits.md §4, `validity::writes_unreached`). `skip`: parts held before, read by what the
-/// index holds of them (`Indexes::unresolved`).
+/// (spec/commits.md §4, `validity::writes_unreached`).
 pub(crate) fn grant_unreached(core: &crate::engine::State, h: &Header, id: &CommitId, whole: &[(usize, Decoded)], chain_rec: &dyn Fn(&Tid, &crate::engine::State) -> Option<CreationRecord>) -> Vec<usize> {
     if !matches!(h.path, osis_commit::Paths::One(_)) {
         return Vec::new();
     }
     let whole: Vec<(usize, Decoded)> = whole.iter().filter(|(ai, _)| h.aspects.get(*ai).is_some_and(|a| validity::grant_ak(a.ak.as_str()))).cloned().collect();
     let perm = validity::PermParts::of(h, &whole);
-    let known = !core.ix.unresolved.contains_key(id) && perm.grants.iter().all(|(ai, es)| validity::resolved(core, h, id, *ai, es));
     let record = |t: &Tid| chain_rec(t, core);
-    perm.grants.iter().filter(|(ai, es)| validity::writes_unreached(core, h, id, *ai, es, known, &record)).map(|x| x.0).collect()
+    perm.grants.iter().filter(|(ai, es)| validity::writes_unreached(core, h, id, *ai, es, &record)).map(|x| x.0).collect()
 }
 
 /// Whether part `ai` of an applied commit (`h`, its view `view`), held or not, cannot be judged
@@ -981,6 +981,12 @@ pub(crate) fn unjudgeable(core: &crate::engine::State, id: &CommitId, h: &Header
     header_wait(h, &held).is_err()
         || view.paths.as_deref().is_some_and(|p| !p.contains_key(&a.tid))
         || thing_wait(core, h, id, a, path.as_ref().map(|p| (p.0.as_slice(), p.1)), &held, &|t, core| core.created(t).cloned()).is_some()
+}
+
+/// Whether held commit `id`'s part `ai`, invalid here, is judged so (spec/commits.md §4): not while it is
+/// unjudgeable, nor while what would decide it is held without its part (`validity::undecided`).
+pub(crate) fn judged_invalid(core: &crate::engine::State, id: &CommitId, h: &Header, view: &crate::engine::View, ai: usize) -> bool {
+    !unjudgeable(core, id, h, view, ai) && !h.aspects.get(ai).is_some_and(|a| validity::undecided(core, core.timelines(), id, h, view, &a.tid))
 }
 
 /// Applies or stores one decoded commit blob.
@@ -2120,9 +2126,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     // the role commits given to the walk at once (held one by one, each update would judge the
     // grants anew)
     tx.core.update_timelines();
-    // a commit read before the record it needs (a nested grant write `ts`-ordered before its
-    // grant: another node's clock) is derived now, as it was when that record arrived
-    validity::resolve_unresolved(tx)?;
     if fast {
         let _s = osis_base::costs::span("open: walks");
         crate::engine::index::update_timelines_loaded(tx)?;

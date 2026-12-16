@@ -75,10 +75,10 @@ A grant write sets one actor's grant on a thing; an explicit write needs admin a
 - A **grant write** grants, changes or removes a grant: a write to the target's `roles.0`, in a role commit (spec/commits.md §2).
 - Every grant write resets the actor's **current entry**: the entry created by the grant write in force on that grant in its writer's walk (spec/validity.md §1: the last applied write on it, where that put an entry), whatever the `roles.0` state holds of it.
 - A grant or change also writes a new entry holding the whole grant (spec/crdt.md §5.6 `put_new`).
-- A removal of an actor with no current entry (a record grant, or a grant already removed) resets an entry of its own delta: a record keyed by the actor at a fresh counter of the delta, holding the reset alone (spec/crdt.md §5.6). Its creation is that delta, so it is never waited for. A removal of an absent grant is a grant write too.
+- A removal of an actor with no current entry (a record grant, or a grant already removed) resets an entry of its own delta: a record keyed by the actor at a fresh counter of the delta, holding the reset alone (spec/crdt.md §5.6). A removal of an absent grant is a grant write too.
 - A `roles.0` delta writing inside an entry it does not create is bad input (judged from the delta and its header: the entry's dot is outside the delta's own dots). One putting a value that reads as no grant is bad input too (spec/commits.md §4 Judged alone): it applies nothing, its entry resets included.
 - A reset names the write it ends: its entry's creation. A reset carrying another key than its entry's creation removes no grant (spec/crdt.md §5.6).
-- **Waiting**: a role commit with a removal (a write leaving the actor no grant: none, or `until` 0) resetting an entry whose creation the reader does not hold applies none of its grant writes until that creation is held; where the creation never arrives, it never applies there. A reset beside a put of a live grant for its key decides nothing (the put sets the grant) and is not waited for. A commit's grant writes apply together or not at all.
+- Whom a commit ends is its header's to say (spec/commits.md §2), so a grant write is judged without the entry its reset names.
 
 ### 2.2 Values
 - A grant's value is a role and the fields below; the timeline reads them (spec/validity.md §1).

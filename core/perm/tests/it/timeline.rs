@@ -2,6 +2,7 @@
 //! lowered actors, audits, key actors, floors, what stands, the earliest `until`.
 
 use osis_base::{Actor, ActorKeys, CommitId, CreationRecord, KEM_KEY_LEN, KeyActorId, Role, Tid, Time, Ts};
+use osis_perm::types::End;
 use osis_perm::{At, Frontier, Grant, GrantOp, Held, HeldSet, Point, RoleCommit, Timeline, WriteId};
 use osis_perm::paths::{Part, PartKind};
 use std::collections::{BTreeMap, BTreeSet};
@@ -75,7 +76,7 @@ impl World {
 }
 
 fn op(target: Tid, actor: Tid, grant: Option<Grant>) -> GrantOp {
-    GrantOp { target, actor: Actor::Thing(actor), grant }
+    GrantOp { target, actor: Actor::Thing(actor), grant, end: End::Named }
 }
 
 /// `a` (mint admin of `t`), `b` and `c`, each rooted in its own key.
@@ -140,7 +141,7 @@ fn a_key_actor_holds_roles_like_any() {
     let (mut w, a, b, _, t) = three();
     let k = KeyActorId([7; 32]);
     let timed = Grant { until: Some(Time(100)), ..Grant::new(Role::Write) };
-    w.write(1, 10, a, vec![GrantOp { target: t, actor: k.into(), grant: Some(timed) }, op(t, b, Some(Grant::new(Role::Read)))], false);
+    w.write(1, 10, a, vec![GrantOp { target: t, actor: k.into(), grant: Some(timed), end: End::Named }, op(t, b, Some(Grant::new(Role::Read)))], false);
     let tl = w.timeline();
     let on = |ts| tl.roster(&t, At::now(ms(ts))).contains_key(&k.into());
     assert!(on(50) && !on(200), "past its until");
@@ -150,7 +151,7 @@ fn a_key_actor_holds_roles_like_any() {
     assert_eq!((tl.role(&of_a, &a, At::END), tl.role(&of_a, &t, At::END)), (Some(Role::Admin), Some(Role::Admin)));
     assert_eq!(tl.role(&of_b, &t, At::END), Some(Role::Read), "at the least role of its path");
     assert_eq!(tl.roster(&a, At::END).keys().copied().collect::<Vec<_>>(), vec![of_a]);
-    w.write(2, 20, b, vec![GrantOp { target: b, actor: of_b, grant: None }], false);
+    w.write(2, 20, b, vec![GrantOp { target: b, actor: of_b, grant: None, end: End::Named }], false);
     assert_eq!(w.timeline().role(&of_b, &t, At::END), None, "its own leave of the thing it was minted with");
 }
 
@@ -163,7 +164,7 @@ fn a_grant_gives_no_more_history_than_its_author_has() {
     w.write(1, 10, a, vec![op(t, b, Some(admin(Some(5))))], false);
     let by_b = (b, keys(2).id(), &[][..]);
     w.write_by(2, 20, by_b, vec![op(t, c, Some(admin(None)))], false);
-    w.write_by(3, 30, (c, keys(3).id(), &[]), vec![GrantOp { target: t, actor: KeyActorId([7; 32]).into(), grant: Some(admin(Some(2))) }], false);
+    w.write_by(3, 30, (c, keys(3).id(), &[]), vec![GrantOp { target: t, actor: KeyActorId([7; 32]).into(), grant: Some(admin(Some(2))), end: End::Named }], false);
     let floors = |w: &World| [a, b, c].map(|x| w.timeline().floor(&x.into(), &t));
     assert_eq!(floors(&w), [0, 5, 5]);
     assert_eq!(w.timeline().floor(&KeyActorId([7; 32]).into(), &t), 5, "two grants on");
@@ -184,7 +185,7 @@ fn what_stands() {
     let leaves = w.write_by(2, 20, (c, keys(3).id(), &[]), vec![op(t, c, None)], false);
     // made elsewhere just before it was heard, so ordered first
     let removes = w.write(3, 15, a, vec![op(t, c, None)], true);
-    let stands = |w: &World, id| w.timeline().stands(&WriteId(id, 0));
+    let stands = |w: &World, id| w.timeline().stands(&id, &[]);
     assert!(w.timeline().is_applied(&WriteId(removes, 0)));
     assert!(!w.timeline().is_applied(&WriteId(leaves, 0)), "its grant gone before");
     assert!(stands(&w, leaves) && stands(&w, removes));
@@ -202,27 +203,96 @@ fn what_stands() {
     assert!(!stands(&w, forged));
 }
 
-// spec/commits.md §2 Basis: an end takes down an actor from what it had, or closes; a grant is none, so a
-// key made beside one that falls goes on counting
+// spec/commits.md §2 Basis: an end of what its actor never had stands, and a closing part where it applies
 #[test]
-fn what_is_an_end() {
+fn ends_of_nothing_and_closes() {
     let (mut w, a, b, c, t) = three();
-    let grants = w.write(1, 10, a, vec![op(t, b, Some(Grant::new(Role::Admin))), op(t, c, Some(Grant::new(Role::Write)))], false);
-    let again = w.write(2, 20, a, vec![op(t, c, Some(Grant::new(Role::Write)))], false);
-    let lowers = w.write(3, 30, a, vec![op(t, c, Some(Grant::new(Role::Read)))], true);
-    let absent = w.write(4, 35, a, vec![op(t, a, Some(Grant::new(Role::Admin))), op(t, t, None)], false);
-    let retains = w.write(5, 40, a, vec![op(t, c, Some(Grant::kept_end()))], true);
-    let closes = w.write(6, 50, a, vec![], false);
+    let absent = w.write(1, 10, a, vec![op(t, b, None)], true);
+    let closes = w.write(2, 20, a, vec![], false);
     w.closes.insert(closes, vec![t]);
-    let not_its = w.write(7, 60, c, vec![], false);
+    let not_its = w.write(3, 30, c, vec![], false);
     w.closes.insert(not_its, vec![t]);
-    let tl = w.timeline();
-    let end = |id| tl.end(&id, if [closes, not_its].contains(&id) { &[0] } else { &[] });
-    assert_eq!([grants, again, absent].map(end), [None; 3]);
-    assert_eq!([lowers, retains, closes, not_its].map(end), [Some(true), Some(true), Some(true), Some(false)]);
     // the mint admin has its record grant, which no write gave
-    let gone = w.write(8, 70, a, vec![op(t, a, None)], true);
-    assert_eq!(w.timeline().end(&gone, &[]), Some(true));
+    let gone = w.write(4, 40, a, vec![op(t, a, None)], true);
+    let tl = w.timeline();
+    assert!(tl.stands(&absent, &[]) && tl.stands(&closes, &[0]) && tl.stands(&gone, &[]));
+    assert!(!tl.stands(&not_its, &[0]));
+}
+
+/// `o` as a commit's header alone shows it: whom it ends, or nothing of one it does not name.
+fn seen(o: &GrantOp) -> Option<GrantOp> {
+    (o.end != End::No).then(|| GrantOp { grant: None, end: End::Withheld, ..o.clone() })
+}
+
+// spec/commits.md §2 Its ends are in its header: an unnamed write takes nobody down, by any kind, trusted or
+// not, and neither does a lowering with no list, which a header alone reads as a finalize; what
+// takes nobody down goes on unnamed.
+#[test]
+fn an_unnamed_write_takes_nobody_down() {
+    let write = |r| Some(Grant::new(r));
+    let unnamed = |o: GrantOp| GrantOp { end: End::No, ..o };
+    // who writes, of whom, what, with a list; whether it applies named, and unnamed
+    type Case = (&'static str, char, char, Option<Grant>, bool, [bool; 2]);
+    let timed = Grant { until: Some(Time(12)), ..Grant::new(Role::Read) };
+    let cases: [Case; 8] = [
+        ("a removal", 'a', 'c', None, true, [true, false]),
+        ("a lowering", 'a', 'c', write(Role::Read), true, [true, false]),
+        ("a removal saying retain", 'a', 'c', Some(Grant::kept_end()), true, [true, false]),
+        ("a lowering with no list", 'a', 'c', write(Role::Read), false, [false, false]),
+        ("a finalize", 'b', 'd', None, false, [true, false]),
+        ("a self-removal", 'c', 'c', None, false, [true, false]),
+        ("a raise", 'a', 'c', write(Role::Admin), false, [true, true]),
+        ("the same again", 'a', 'c', write(Role::Write), false, [true, true]),
+    ];
+    for (name, by, of, grant, list, want) in cases {
+        for (named, want) in [true, false].into_iter().zip(want) {
+            let (mut w, a, b, c, t) = three();
+            let d = w.keyed(4);
+            let at = |x| match x { 'a' => a, 'b' => b, 'c' => c, _ => d };
+            w.write(1, 10, a, vec![op(t, b, write(Role::Write)), op(t, c, write(Role::Write)), op(t, d, Some(timed))], false);
+            let o = op(t, at(of), grant);
+            let o = if named { o } else { unnamed(o) };
+            let id = w.write(2, 20, at(by), vec![o.clone()], list);
+            let on = WriteId(id, 0);
+            let mut tl = w.timeline();
+            assert_eq!(tl.is_applied(&on), want, "{name}, named {named}");
+            let before = tl.edges_at(None).get(&at(of).into(), &t).copied();
+            tl.set_trust(&[on].into());
+            assert_eq!(tl.edges_at(None).get(&at(of).into(), &t).copied(), before, "{name}, named {named}, trusted");
+            // its header alone never ends more than with its part, nor less
+            let ops = seen(&o).into_iter().collect();
+            let full = w.commits[&id].clone();
+            w.commits.insert(id, Arc::new(RoleCommit { ops, ..(*full).clone() }));
+            let ends = !matches!(name, "a raise" | "the same again");
+            assert_eq!(w.timeline().is_applied(&on), named && ends && want, "{name}, its header alone");
+        }
+    }
+}
+
+// spec/commits.md §4 Undecided: what a grant gives is not known once an end of it is held without its part, a
+// finalize's aside; nothing is erased on one
+#[test]
+fn what_a_withheld_part_leaves_unknown() {
+    let (mut w, a, b, c, t) = three();
+    let timed = Grant { until: Some(Time(12)), ..Grant::new(Role::Read) };
+    w.write(1, 10, a, vec![op(t, b, Some(Grant::new(Role::Admin))), op(t, c, Some(timed))], false);
+    let lowers = w.write(2, 20, a, vec![op(t, b, None)], true);
+    let finalizes = w.write(3, 21, a, vec![op(t, c, None)], false);
+    let on = |x: Tid| [(Actor::Thing(x), t)];
+    assert!(!w.timeline().any_withheld(&on(b)));
+    for id in [lowers, finalizes] {
+        let c = w.commits[&id].clone();
+        w.commits.insert(id, Arc::new(RoleCommit { ops: c.ops.iter().filter_map(seen).collect(), ..(*c).clone() }));
+    }
+    let tl = w.timeline();
+    assert_eq!(tl.role(&b.into(), &t, At::now(ms(30))), None, "nothing known is nothing held");
+    assert!(tl.any_withheld(&on(b)) && !tl.any_withheld(&on(c)));
+    let ended = tl.ended(&t, ms(30));
+    assert_eq!((ended[&b.into()].0, ended[&c.into()].0), (true, false), "whether it retains");
+    // who may grant: an admin before it, nobody after
+    let key = |at| osis_perm::paths::Key::start(ms(at));
+    assert!(tl.lets_grant(&on(b), &key(15)) && !tl.lets_grant(&on(b), &key(25)) && !tl.lets_grant(&on(c), &key(11)));
+    assert!(tl.lets_grant(&on(a), &key(25)), "by its record");
 }
 
 // `Timeline::roles_on_now`: the answer holds until the earliest `until` the walk followed.

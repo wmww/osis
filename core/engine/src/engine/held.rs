@@ -887,9 +887,9 @@ impl<'a> On<'a> {
     }
     /// Whether held commit `id`, its parts `closes` closing ones, is an end, and whether it stands
     /// (`Timeline::end`).
-    pub fn end(&self, id: &CommitId, closes: &[u32]) -> Option<bool> {
+    pub fn stands(&self, id: &CommitId, closes: &[u32]) -> bool {
         self.stamps.read(&Read::Held(self.thing));
-        self.tl.end(id, closes)
+        self.tl.stands(id, closes)
     }
 }
 

@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 fn grant(on: u32, path: &[u32], actor: u32, value: Option<Grant>, frontier: Option<&[u64]>) -> Part {
     let frontier = frontier.map(|f| Frontier::new(f.iter().map(|&c| cid(c))));
-    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { actor: Actor::Thing(t(actor)), value, frontier }) }
+    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { actor: Actor::Thing(t(actor)), value, frontier, ends: true }) }
 }
 
 /// Commits arriving one at a time in `order`: each `Changed` equals the readings' difference, and
@@ -108,10 +108,10 @@ fn a_part_is_taken_before_its_commits_own_path_part() {
 
 // spec/permissions.md §2.3 Finalize: a finalize is a frontier-less removal of ANOTHER actor's grant.
 // Z, admin on A, holding admin on T1 until 3, grants N5 write on T1 at 2, then removes its own
-// ended grant along [A] carrying no frontier: an explicit removal listing nothing, which drops
-// N5's grant (as a finalize it would drop nothing).
+// ended grant along [A] carrying no frontier: no finalize, and an explicit one takes nobody down without its
+// list (spec/commits.md §2), so N5's grant stands.
 #[test]
-fn a_frontier_less_removal_of_the_authors_own_grant_is_explicit() {
+fn a_frontier_less_removal_of_the_authors_own_grant_applies_nothing() {
     const N5: u32 = 4;
     let timed = Some(Grant { until: Some(Time(3)), ..Grant::new(Role::Admin) });
     let commits = [
@@ -121,8 +121,8 @@ fn a_frontier_less_removal_of_the_authors_own_grant_is_explicit() {
         commit(4, ms(5), Z, vec![grant(T1, &[A], Z, None, None)]),
     ];
     let p = robust(&records(), &commits, &mut Rng(1));
-    assert_eq!(p.status(&WriteId(cid(4), 0)), Some(Status::Applied));
-    assert_eq!(p.status(&WriteId(cid(3), 0)), Some(Status::Dropped));
+    assert_eq!(p.status(&WriteId(cid(4), 0)), Some(Status::Unapplied));
+    assert_eq!(p.status(&WriteId(cid(3), 0)), Some(Status::Applied));
 }
 
 // spec/permissions.md §1.4 Path, §2: hostile shapes judge without panicking, read alike
@@ -231,7 +231,7 @@ pub(super) fn soup(i: u64) -> (BTreeMap<Tid, Actor>, Vec<Commit>) {
                 });
                 let frontier = (r.below(4) > 0).then(|| Frontier::new((0..r.below(4)).map(|_| cid(r.below(40) as u64))));
                 let actor = if r.below(4) == 0 { Actor::Key(key(&mut r)) } else { Actor::Thing(t(thing(&mut r))) };
-                PartKind::Grant(GrantWrite { actor, value, frontier })
+                PartKind::Grant(GrantWrite { actor, value, frontier, ends: true })
             };
             parts.push(Part { on, path, direct: 0, kind });
         }

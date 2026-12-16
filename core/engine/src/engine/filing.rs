@@ -42,15 +42,15 @@ impl Core {
         self.touches.note(&id, &m);
         let addenda: Vec<Tid> = m.view.aspects.iter().enumerate().filter(|(ai, a)| osis_schema::core_types::is_addenda(a.ak.as_str()) && self.ix.commits.get(&id).is_some_and(|o| o.valid_at(*ai)) != m.valid_at(*ai)).map(|(_, a)| a.tid).collect();
         self.ix.held.touch_commit(id);
-        // what it reads through gives with it (`judge_gives`), its parts' verdicts among the reasons
+        // what it names gives with it (`judge_gives`), its parts' verdicts among the reasons
         let parts_moved = self.ix.commits.get(&id).map_or(m.parts_give(), |o| o.parts_give() != m.parts_give());
         let parts = m.parts();
+        let names = m.view.names.clone();
         self.ix.commits.insert(id, m);
         crate::retention::drops::follow(&mut self.st.ix, &id, parts);
         self.index_kept_settings(&id);
         if parts_moved {
-            let from: Vec<CommitId> = self.ix.reads_from.get(&id).into_iter().flatten().copied().collect();
-            self.judge_gives(from);
+            self.judge_gives(names);
         }
         self.addenda_moved(&id, &addenda);
         self.update_timelines();

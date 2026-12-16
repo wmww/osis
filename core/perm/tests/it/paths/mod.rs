@@ -154,7 +154,7 @@ pub fn input(w: &World, v: &View) -> Input {
                 Kind::Grant { holder: actor, role: r, until, frontier, may_grant, finalize } => {
                     let value = role(*r).map(|v| Grant { role: v, until: until.map(|u| Time(u as u64)), may_grant: *may_grant, retain: false, floor: None });
                     let frontier = (!finalize).then(|| Frontier::new(frontier.iter().map(|&j| model_cid(w, j))));
-                    PartKind::Grant(GrantWrite { actor: self::actor(*actor), value, frontier })
+                    PartKind::Grant(GrantWrite { actor: self::actor(*actor), value, frontier, ends: true })
                 }
                 Kind::Close => PartKind::Close,
                 _ => PartKind::Delta(delta(w, i)),

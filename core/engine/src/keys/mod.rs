@@ -1,8 +1,9 @@
 //! Things' read keys at this node (spec/keys.md): osis-keys has the rules, this module the facts they
 //! read and the acts their answers ask for.
 //!
-//! - **Stored facts** (`Said`, `Opened`): what each held role commit says of keys in the clear, and
-//!   the secrets this node opened. Nothing else about keys is kept.
+//! - **Stored facts** (`Said`, `Founds`, `Opened`): what each held role commit says of keys in the clear,
+//!   what of that this node found true opening it, and the secrets that gave. Nothing else about keys is
+//!   kept.
 //! - **Derived** (`read`): per thing, its keys as what counts leaves them, its roster as keys read it,
 //!   whether a rotation is due, what boxes and history are missing.
 //! - **Acts**: `open` opens what the boxes held give; `act` writes rotations, boxes and history, at a
@@ -20,6 +21,7 @@ use crate::engine::{Indexes, thing_run};
 use osis_base::{Actor, CommitId, KeyId, Tid, Value};
 use osis_crdt::{Encoding, Fragment, SlotRef};
 use osis_crypto::{ReadKey, Secret32};
+use osis_keys::Found;
 use osis_schema::{Codec, RawKey};
 use osis_schema::core_types::{self as ct, BoxKey, Keys, Secrets};
 use std::collections::BTreeSet;
@@ -117,8 +119,8 @@ pub(crate) fn secrets_body(f: &Fragment) -> Option<Secrets> {
 }
 
 /// Refuses a `keys.0` or `secrets.0` part that breaks a rule of its layout or does more than add
-/// (spec/keys.md §1, spec/wire.md §7), judged alone: what the two say of each other is not
-/// checked (issues/simple-keys-build.md).
+/// (spec/keys.md §1, spec/wire.md §7), judged alone: what the two say of each other is checked by whoever
+/// opens them (`Founds`). An `actor.0` part closes as its header says (spec/commits.md §2).
 pub(crate) fn check_part(h: &osis_commit::Header, (ai, d): &(usize, osis_commit::Decoded)) -> crate::error::Result<()> {
     let (Some(a), Some(r)) = (h.aspects.get(*ai), &h.role) else { return Ok(()) };
     match a.ak.as_str() {
@@ -127,6 +129,10 @@ pub(crate) fn check_part(h: &osis_commit::Header, (ai, d): &(usize, osis_commit:
             Ok(osis_keys::well_formed(&a.tid, &r.supersedes, &keys, None)?)
         }
         "secrets.0" => secrets_body(d.fragment()).map(drop).ok_or(crate::error::Error::BadInput("secrets.0 does more than add")),
+        "actor.0" => match (d.fragment().read().and_then(|v| ct::ACTOR.decode(&v).ok()) == Some(false)) == r.closes {
+            true => Ok(()),
+            false => Err(crate::error::Error::BadInput("actor.0 does otherwise than its header says")),
+        },
         _ => Ok(()),
     }
 }
@@ -152,6 +158,9 @@ pub(crate) fn note(ix: &mut Indexes, id: &CommitId, thing: Tid, bodies: &[(&str,
 
 /// Part `ak` of commit `id` is held no more.
 pub(crate) fn forget_part(ix: &mut Indexes, id: &CommitId, ak: &str) {
+    if only_added(ak) {
+        ix.found.take(Founds(()), id);
+    }
     let Some(mut p) = ix.said.get(id).cloned() else { return };
     match ak {
         "keys.0" => p.keys = Keys::default(),
@@ -169,6 +178,28 @@ pub(crate) fn forget_part(ix: &mut Indexes, id: &CommitId, ak: &str) {
 /// Commit `id` is held no more.
 pub(crate) fn forget_commit(ix: &mut Indexes, id: &CommitId) {
     ix.said.take(Said(()), id);
+    ix.found.take(Founds(()), id);
+}
+
+/// What this node found of the boxes and history entries of each held role commit it opened any of
+/// (`osis_keys::Found`): each is opened once.
+pub struct Founds(());
+
+impl Rec for Found {
+    fn to(&self) -> Value {
+        Value::List(vec![self.boxes.to_value(), self.history.to_value()])
+    }
+    fn from(v: &Value) -> Option<Found> {
+        let Value::List(x) = v else { return None };
+        let [boxes, history] = x.as_slice() else { return None };
+        Some(Found { boxes: Codec::from_value(boxes).ok()?, history: Codec::from_value(history).ok()? })
+    }
+}
+
+impl Fact for Founds {
+    const PREFIX: &'static [u8] = b"kf/";
+    type Map = JMap<CommitId, Found>;
+    type By = ();
 }
 
 // ---- the secrets held ----

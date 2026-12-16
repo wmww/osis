@@ -39,8 +39,6 @@ They compile and pass 194 module tests over fakes. `src/lib.rs` and `tests/it/ma
 
 **Not proven yet**: `NodeHolds` and streams' `EngineGround`, the two that join these modules to the engine, have never run. Neither has anything between whole nodes.
 
-**Not checked**: that a commit's `keys.0` and `secrets.0` agree (`osis_keys::well_formed` with both): each part is judged alone. A box named and absent opens for nobody, and the next writer rotates.
-
 **Left for later steps**: the rest of §5's step 4, and step 5. The notes that cite deleted ones (`tools/policy.py`, about 60 lines) are rewritten with the code they explain. Of core/test/tla, `CutEpoch`, `NeverHeld` and forks/ still model the old rules, as do roles-model's `fork_lowerings` and exclusion.
 
 ### Decided while building
@@ -94,7 +92,8 @@ From each deleted file of main's core/engine, the properties not about the old k
 - Every rotation of an actor M makes each connection of its members stop until they answer for the new keys. A member that has not the rotation yet answers out of date, so all it has through M is taken back and named again a moment later, one statement per thing.
 - A refusal cannot be told from a thing not taken up, so a peer granted a role on many things it never took is shown the grants of each, once.
 - `served` gives an actor its greatest role over a fork's sides, and `peer_actors` a path's over them, apart: at a store a path one side gives may meet a grant another gives.
-- A follower that cannot tell what an end ended, or lacks the grant a role commit's path rests on, seals nothing to that actor's keys, so what the actor reads may not be written while a box there is stale. Whoever serves a log can so stop a writer by leaving a grant out, until another peer brings it; its signer can for good (issues/withheld-grant-stops-writers.md).
+- A lowering of one's own grant that leaves write, its part held back for good, freezes what its author writes after. Its own doing, and it stops nobody else.
+- A frozen key lasts while the part is held back: content under it is read by whom it boxes and handed to nobody else. Its signer can hold it back for good.
 - A basis leaves out every commit resting on an end that fell. Such a commit, valid on its own, may then reach a node after a key made by a writer that held it.
 - A wanted thing's address goes to every peer, as today.
 - A unit of a thing minted by a busy account carries that account's keys and ends: rows grow with things times the account's unspent keys and ends.
