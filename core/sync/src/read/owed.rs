@@ -1,11 +1,11 @@
 //! What read owes each source (spec/sync-judgement.md §4 Deletes, §5): the acts its
 //! judgements hold toward it (`Act::toward`), keyed by (S, commit, act) under the source's record,
 //! never by connection. A judgement reads the record's facts alone (what its stream showed, its
-//! head and class, its membership of S), so a reconnect moves none; an act goes on the record's
+//! class, its membership of S), so a reconnect moves none; an act goes on the record's
 //! connection once its digests agree (`Ground::connected`), and again on the next one while it
 //! is not done: a request once taken (a Delete answered 0; refused, it goes on the next
-//! connection), anything else once carried out (a deposit,
-//! a logging again; a Fetch, whose answer is streams', goes on each connection while the body
+//! connection), anything else once carried out (a logging
+//! again; a Fetch, whose answer is streams', goes on each connection while the body
 //! is still missing there). One owed only while the source is full (`Act::needs_full`) goes only
 //! on a connection the source told so. A restart judges every body again.
 //!

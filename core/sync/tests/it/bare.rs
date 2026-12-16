@@ -138,7 +138,7 @@ fn a_bare_name_learns_what_a_random_tid_learns() {
         let (known, unknown) = (ask(&mut w, i, s), ask(&mut w, i, random));
         assert_eq!(mask(&known), mask(&unknown), "node {i} answers T's tid as a random one");
     }
-    w.write(0, |e| e.grant(&s, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.write(0, |e| e.grant(&s, Tid::PUBLIC, &grant(Role::Read))).unwrap();
     w.run();
     for i in [0, 1] {
         let (known, unknown) = (ask(&mut w, i, s), ask(&mut w, i, random));

@@ -373,7 +373,7 @@ pub struct Status {
     /// after it ended with it still so (spec/sync-status.md §4).
     strandings: Stamped<Unit, (BTreeSet<StrandedBy>, u64)>,
     told: BTreeSet<Unit>,
-    /// Per S held, the place (`Ground::pass_seq`) of its last complete pass here: what read
+    /// Per S held, the place (`Engine::pass_place`) of its last complete pass here: what read
     /// waits on. Goes with S.
     done: Stamped<Unit, u64>,
     /// The passes read wants (`Ground::module_passes`), whole.
@@ -861,7 +861,7 @@ impl Status {
         }
     }
 
-    /// Complete passes (§1, spec/keys.md §14 Complete pass): begun for each unit the
+    /// Complete passes (§1): begun for each unit the
     /// engine wants one of, each pass's end told.
     fn passes(&mut self, g: &mut impl Ground, pulls: &mut Vec<ConnId>) -> Result<bool> {
         let mut acted = false;

@@ -2,7 +2,7 @@
 //! what a blind store serves a reader, and what waits for a clock.
 
 use crate::harness::World;
-use osis_base::{Role, Value};
+use osis_base::Value;
 use osis_engine::sync::Holding;
 
 // spec/sync-opens.md §6 Telling, Passing it on: node 1 keeps t in a blind store and node 2 reads it. Node 0 removes

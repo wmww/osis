@@ -678,7 +678,7 @@ fn later_reader_reads_nothing(to: Option<Role>) {
     w.told(1, t0, alice, &grant(Role::Read)).unwrap();
     w.run();
     let t2 = make_in(&mut w, 2, t0, "t2");
-    w.write(2, |e| e.grant(&t2, &alice, &grant(Role::Sync))).unwrap();
+    w.write(2, |e| e.grant(&t2, alice, &grant(Role::Sync))).unwrap();
     lower_record_grant(&mut w, 2, t2, t0, to);
     w.run();
     strong(&mut w, 0, None, t0, true);
@@ -714,7 +714,7 @@ fn a_blind_stores_naming_founds_the_kept_unit_once_the_reader_comes_to_read() {
     strong(&mut w, 0, None, t0, true);
     w.run();
     let t = make_in(&mut w, 1, t0, "t");
-    w.write(1, |e| e.grant(&t, &alice, &grant(Role::Read))).unwrap();
+    w.write(1, |e| e.grant(&t, alice, &grant(Role::Read))).unwrap();
     lower_record_grant(&mut w, 1, t, t0, Some(Role::Sync));
     w.run();
     assert_eq!(holding(&mut w, 1, &t), Some(Holding::Kept), "Bob keeps T in a blind store");
@@ -1061,7 +1061,7 @@ fn one_who_may_grant_and_not_write_grants() {
     strong(&mut w, 1, None, t, true);
     w.run();
     assert_eq!(value(&mut w, 2, &t), Some(Value::Str("hi".into())), "node 2 reads T");
-    w.write(1, |e| e.grant(&t, &profile, &grant(Role::Read))).unwrap();
+    w.write(1, |e| e.grant(&t, profile, &grant(Role::Read))).unwrap();
     w.run();
     for i in [0, 1, 2] {
         assert!(w.engine(i).roster(&t).contains_key(&osis_base::Actor::Thing(profile)), "node {i} reads Bob's grant");
@@ -1079,7 +1079,7 @@ fn a_thing_read_through_an_actor_not_held_is_read_once_it_is() {
     w.expect_stranded(1);
     crate::harness::play(&mut w, &[New(0), Rotate(0, 0), NewIn(0, 0)]);
     let (t0, alice) = (w.history.things[0].0, w.node(1).account.unwrap());
-    w.write(0, |e| e.grant(&t0, &alice, &grant(Role::Write))).unwrap();
+    w.write(0, |e| e.grant(&t0, alice, &grant(Role::Write))).unwrap();
     crate::harness::play(&mut w, &[New(1), Strong(1, Some(2), 1), Run]);
     let t1 = w.history.things[1].0;
     let bobs = crate::harness::history::reads(w.engine(0), &t1).value;

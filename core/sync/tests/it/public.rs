@@ -4,7 +4,7 @@
 //! unit, and opened by anyone holding a locator.
 
 use crate::harness::history::{self, Gives, value_ak};
-use crate::harness::{World, contacts, grant, two_nodes};
+use crate::harness::{World, grant, two_nodes};
 use osis_base::{Role, Tid, Value};
 use osis_engine::Mutation;
 use osis_schema::core_types as ct;
@@ -51,7 +51,7 @@ fn reaching_public() -> (World, Tid, Tid, Tid) {
     let x = make_actor(&mut w, 0, a, "x1");
     let d = make(&mut w, 0, x, "d1");
     for g in [p, x] {
-        w.write(0, |e| e.grant(&g, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+        w.write(0, |e| e.grant(&g, Tid::PUBLIC, &grant(Role::Read))).unwrap();
     }
     w.write(0, |e| {
         let mut m = Mutation::new();
@@ -95,7 +95,7 @@ fn a_public_redeem_goes_on_across_a_restart() {
     let mut w = two_nodes();
     let a = w.node(0).account.unwrap();
     let p = make(&mut w, 0, a, "p1");
-    w.write(0, |e| e.grant(&p, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.write(0, |e| e.grant(&p, Tid::PUBLIC, &grant(Role::Read))).unwrap();
     w.run();
     let link = w.locator(0, p).expect("P is public");
     w.partition(0, 1);
@@ -123,7 +123,7 @@ fn a_stranger_opens_a_public_thing_by_a_locator() {
     let mut w = two_nodes();
     let a = w.node(0).account.unwrap();
     let p = make(&mut w, 0, a, "p1");
-    w.write(0, |e| e.grant(&p, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.write(0, |e| e.grant(&p, Tid::PUBLIC, &grant(Role::Read))).unwrap();
     w.run();
     let link = w.locator(0, p).expect("P is public");
     assert_eq!(reads(&mut w, 1, &p), None, "a stranger to P");
@@ -145,7 +145,7 @@ fn a_stranger_redeeming_a_locator_of_a_public_actor_reads_what_it_holds() {
     let a = w.node(0).account.unwrap();
     let x = make_actor(&mut w, 0, a, "x1");
     let d = make(&mut w, 0, x, "d1");
-    w.write(0, |e| e.grant(&x, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.write(0, |e| e.grant(&x, Tid::PUBLIC, &grant(Role::Read))).unwrap();
     w.run();
     let link = w.locator(0, x).expect("X is public");
     assert_eq!(w.redeem_any(1, &link), osis_sync::types::Waiting::Pending);
@@ -169,9 +169,9 @@ fn a_stranger_redeems_a_locator_after_a_rotation() {
     let mut w = two_nodes();
     let a = w.node(0).account.unwrap();
     let p = make(&mut w, 0, a, "p1");
-    w.write(0, |e| e.grant(&p, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.write(0, |e| e.grant(&p, Tid::PUBLIC, &grant(Role::Read))).unwrap();
     let q = make(&mut w, 0, a, "q");
-    w.write(0, |e| e.set_actor(&q, true).and_then(|_| e.grant(&p, &q, &grant(Role::Read)))).unwrap();
+    w.write(0, |e| e.set_actor(&q, true).and_then(|_| e.grant(&p, q, &grant(Role::Read)))).unwrap();
     w.write(0, |e| e.lower(&p, &osis_engine::flows::Lowering { actor: q.into(), new: None, retain: None })).unwrap();
     w.run();
     let link = w.locator(0, p).expect("P is public");
@@ -214,8 +214,8 @@ fn one_given_sync_reads_by_the_publics_read_past_a_rotation() {
     let a = w.node(0).account.unwrap();
     let x = make(&mut w, 0, a, "x");
     let y = make(&mut w, 0, a, "y");
-    w.write(0, |e| e.grant(&x, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
-    w.write(0, |e| e.set_actor(&x, true).and_then(|_| e.grant(&y, &x, &grant(Role::Read)))).unwrap();
+    w.write(0, |e| e.grant(&x, Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.write(0, |e| e.set_actor(&x, true).and_then(|_| e.grant(&y, x, &grant(Role::Read)))).unwrap();
     give(&mut w, x, Role::Sync);
     hold(&mut w, x);
     w.run();
@@ -233,7 +233,7 @@ fn the_publics_removal_ends_what_it_alone_gave() {
     let a = w.node(0).account.unwrap();
     let [p, q] = ["p", "q"].map(|v| make(&mut w, 0, a, v));
     for t in [p, q] {
-        w.write(0, |e| e.grant(&t, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+        w.write(0, |e| e.grant(&t, Tid::PUBLIC, &grant(Role::Read))).unwrap();
     }
     give(&mut w, q, Role::Read);
     hold(&mut w, q);
@@ -264,14 +264,14 @@ fn the_public_granted_again_is_read_again() {
     });
     give(&mut w, u, Role::Read);
     hold(&mut w, u);
-    w.write(0, |e| e.grant(&p, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.write(0, |e| e.grant(&p, Tid::PUBLIC, &grant(Role::Read))).unwrap();
     w.run();
     assert_eq!(reads(&mut w, 1, &p), Some(Value::Str("p".into())), "control: P read by the public");
     remove(&mut w, p, Tid::PUBLIC);
     w.run();
     assert_eq!(reads(&mut w, 1, &p), None, "control: P lost with the public");
     w.set_value(0, p, "p2");
-    w.write(0, |e| e.grant(&p, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.write(0, |e| e.grant(&p, Tid::PUBLIC, &grant(Role::Read))).unwrap();
     w.run();
     assert_eq!(reads(&mut w, 1, &p), Some(Value::Str("p2".into())), "P read again, its write since");
 }
@@ -285,14 +285,14 @@ fn one_given_sync_reads_again_once_the_public_does() {
     w.expect_lost(1);
     let a = w.node(0).account.unwrap();
     let x = make(&mut w, 0, a, "x");
-    w.write(0, |e| e.grant(&x, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.write(0, |e| e.grant(&x, Tid::PUBLIC, &grant(Role::Read))).unwrap();
     remove(&mut w, x, Tid::PUBLIC);
     give(&mut w, x, Role::Sync);
     hold(&mut w, x);
     w.run();
     assert_eq!(holding(&mut w, &x), Some(osis_engine::sync::Holding::Kept), "X kept in a blind store");
     assert_eq!(reads(&mut w, 1, &x), None, "X read by a key the public had");
-    w.write(0, |e| e.grant(&x, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.write(0, |e| e.grant(&x, Tid::PUBLIC, &grant(Role::Read))).unwrap();
     w.run();
     assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x".into())), "X read by the public's read");
 }

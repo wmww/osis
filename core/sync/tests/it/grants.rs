@@ -289,7 +289,7 @@ fn remove_bob(w: &mut World, t: Tid) {
 /// Node 0 grants node 1's account `role` on `t`, telling nobody.
 fn give_bob(w: &mut World, t: Tid, role: Role) {
     let bob = w.node(1).account.unwrap();
-    w.write(0, |e| e.grant(&t, &bob, &grant(role))).unwrap();
+    w.write(0, |e| e.grant(&t, bob, &grant(role))).unwrap();
 }
 
 /// Run, then node 0 tells node 1 of `t` (its locator, which writes the strong once it reaches
@@ -365,7 +365,7 @@ fn a_grantee_judges_a_thing_minted_in_another() {
         m.op(t1, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t0)) }).unwrap();
         e.commit(m).unwrap();
     });
-    w.write(1, |e| e.grant(&t0, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
+    w.write(1, |e| e.grant(&t0, Tid::PUBLIC, &grant(Role::Read))).unwrap();
     w.run();
     assert_eq!(w.engine(0).get(&t1, &ak()).unwrap(), Some(Value::Str("t1".into())), "Alice reads T1 by her grant");
 }

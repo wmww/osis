@@ -116,7 +116,7 @@ fn a_joiner_leaves_k_once_its_grant_on_the_target_expired() {
     let a1 = w.node(1).account.unwrap();
     let until = osis_base::Time(w.now().0 + 60_000);
     let grant = osis_schema::core_types::Grant { role: Role::Read, until: Some(until), may_grant: false, retain: false, floor: None, keys: None };
-    w.write(0, |e| e.grant(&link.target, &link.k, &grant)).unwrap();
+    w.write(0, |e| e.grant(&link.target, link.k, &grant)).unwrap();
     w.run();
     assert!(w.now() >= until, "the run reached the expiry");
     for i in 0..2 {
@@ -134,7 +134,7 @@ fn a_joiner_stays_when_k_was_granted_again_before_it_heard() {
     let a1 = w.node(1).account.unwrap();
     w.partition(0, 1);
     w.write(0, |e| e.lower(&link.target, &osis_engine::flows::Lowering { actor: link.k.into(), new: None, retain: None })).unwrap();
-    w.write(0, |e| e.grant(&link.target, &link.k, &grant(Role::Read))).unwrap();
+    w.write(0, |e| e.grant(&link.target, link.k, &grant(Role::Read))).unwrap();
     w.heal();
     w.run();
     assert!(w.engine(1).roster(&link.target).contains_key(&osis_base::Actor::Thing(link.k)), "K on the target at node 1");
@@ -152,7 +152,7 @@ fn a_joiner_leaves_k_by_its_clock_alone() {
     let a1 = w.node(1).account.unwrap();
     let until = osis_base::Time(w.now().0 + 60_000);
     let grant = osis_schema::core_types::Grant { role: Role::Read, until: Some(until), may_grant: false, retain: false, floor: None, keys: None };
-    w.write(0, |e| e.grant(&link.target, &link.k, &grant)).unwrap();
+    w.write(0, |e| e.grant(&link.target, link.k, &grant)).unwrap();
     w.advance(1000);
     assert!(w.engine(1).roster(&link.target).contains_key(&osis_base::Actor::Thing(link.k)) && w.engine(1).roster(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "node 1 holds the grant, joined");
     w.partition(0, 1);

@@ -23,7 +23,7 @@ fn switching_sides_fetches_what_the_new_side_makes_valid() {
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let (a, b) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
-    w.write(0, |e| e.grant(&t, &b, &grant(Role::Admin))).unwrap();
+    w.write(0, |e| e.grant(&t, b, &grant(Role::Admin))).unwrap();
     crate::harness::play(&mut w, &[Run, Partition(0, 1), Partition(0, 2), Run]);
     w.write(1, |e| e.lower(&t, &Lowering { actor: a.into(), new: None, retain: None })).unwrap();
     w.write(0, |e| e.lower(&t, &Lowering { actor: b.into(), new: None, retain: None })).unwrap();
@@ -79,7 +79,7 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_epoch() {
     let t = w.history.things[0].0;
     let s = osis_engine::sync::Unit::thing(t);
     let (a, b) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
-    w.write(0, |e| e.grant(&t, &b, &grant(Role::Admin))).unwrap();
+    w.write(0, |e| e.grant(&t, b, &grant(Role::Admin))).unwrap();
     let x = write_own(&mut w, 2, t, 0);
     crate::harness::play(&mut w, &[Run, Partition(0, 1), Partition(1, 2), Run]);
     w.write(1, |e| e.lower(&t, &Lowering { actor: a.into(), new: None, retain: None })).unwrap();
@@ -158,7 +158,7 @@ fn fork() -> (World, (Tid, Tid, Tid)) {
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Syncs), Run]);
     let t = w.history.things[0].0;
     let (a, b) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
-    w.write(0, |e| e.grant(&t, &b, &grant(Role::Admin))).unwrap();
+    w.write(0, |e| e.grant(&t, b, &grant(Role::Admin))).unwrap();
     w.run();
     // each side apart, the store with neither
     for (x, y) in [(0, 1), (0, 4), (1, 3), (3, 4), (0, 2), (1, 2), (2, 3), (2, 4)] {

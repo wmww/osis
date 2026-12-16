@@ -171,16 +171,6 @@ fn holder_tid(w: &World, h: Holder) -> Option<Tid> {
     }
 }
 
-/// Node `i` redeems a locator of thing `k` for its account (spec/links.md §5 Redeeming a locator): the link
-/// made at an online node where the public reads `k`, its minting node first.
-fn redeem(w: &mut World, i: usize, k: usize) -> Result<String, String> {
-    let Some(t) = thing(w, k) else { return Ok("skipped: no such thing".into()) };
-    let minting = w.history.things[k].1;
-    let at = std::iter::once(minting).chain(0..w.len()).find(|&m| m < w.len() && w.online(m) && w.engine(m).public_reads(&t));
-    let Some(link) = at.and_then(|m| w.locator(m, t)) else { return Ok("skipped: the public reads it at no online node".into()) };
-    Ok(format!("{:?}", w.redeem_any(i, &link)))
-}
-
 /// Node `i` mints a thing with its account (`None`) or thing `k` as admin, held there by a
 /// strong in the same commit, a value written.
 fn make(w: &mut World, i: usize, mint_admin: Option<usize>) -> Result<String, String> {

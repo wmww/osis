@@ -83,9 +83,9 @@ fn sum(costs: &[(&'static str, u64)], named: &[&str]) -> u64 {
 // spec/sync-streams.md §4 (Joining: a connection that takes a record pulls its members from where
 // the record holds them, with no join for a member at the stream's cursor; Costs),
 // spec/sync-judgement.md §4 (what is owed at a source is judged from `known` alone, connected or
-// not), spec/sync-status.md §1 (sources), spec/sync-deposits.md §1 (Sending): the same reconnects
+// not), spec/sync-status.md §1 (sources): the same reconnects
 // read no row per member in streams (the place and what the source showed are the record's),
-// read, status or deposits (what each keeps is the record's, a take moving only its connection): as
+// read or status (what each keeps is the record's, a take moving only its connection): as
 // many store rows by each at n as at 10n shared units, but for a settle round more or fewer
 // (streams: past the log's bounds it reads each round, a crossed dial taking rounds more or fewer
 // by the order its messages come in).
