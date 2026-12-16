@@ -201,14 +201,14 @@ pub struct Waits {
     /// Things outside the node closure waiting to be judged for what a held thing needs, each
     /// with when (`Since`): an arrival, a lost need, a release. Kept by the
     /// needed table and the arrivals; memory only (an open judges every held thing).
-    judged: JMap<Tid, Since> = apart,
+    judged: JMap<Tid, Since> = session,
     /// Things a minting of arrived while the node held none, by the pass place it arrived at
     /// (`Core::note_brought`), nothing of them forgotten since: a strong newly reaching one pulls
     /// nothing anew (`closure::refetch`). One goes once every pass in flight as it arrived
     /// ended (`retention::needed::Since`), or once content on it counts as never received
     /// (`Core::unreceived_on`). In memory only: an open starts it empty, so a strong then pulls
     /// anew.
-    brought: JMap<Tid, u64> = apart,
+    brought: JMap<Tid, u64> = session,
 }
 }
 

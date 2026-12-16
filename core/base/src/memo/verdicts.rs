@@ -116,6 +116,14 @@ impl<K: Ord + Hash + Clone + std::fmt::Debug + 'static, V: Clone + PartialEq + s
         self.effects.value(k)
     }
 
+    /// Every subject with its verdict as last judged, and whether the held state disagrees with it, as text in key
+    /// order (tests: an open's table against the one that went on).
+    pub fn standing(&self) -> Vec<(String, String)> {
+        let mut out: Vec<(&K, Option<&V>)> = self.effects.values().collect();
+        out.sort_by(|a, b| a.0.cmp(b.0));
+        out.into_iter().map(|(k, v)| (format!("{k:?}"), format!("{v:?}{}", if self.open.contains(k) { ", not acted on" } else { "" }))).collect()
+    }
+
     /// How many subjects are followed (scale checks).
     pub fn len(&self) -> usize {
         self.effects.len()

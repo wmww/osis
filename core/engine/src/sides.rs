@@ -101,7 +101,7 @@ impl Sides {
         Ok(Sides { map, untold })
     }
 
-    fn encode(&self) -> Vec<u8> {
+    pub(crate) fn encode(&self) -> Vec<u8> {
         let flags = |k: &(WriteId, Actor), s: &Option<Side>| s.map_or(4, |s| i64::from(s.trust) | i64::from(s.chosen) << 1) | i64::from(self.untold.contains_key(k)) << 3 | i64::from(self.untold.get(k) == Some(&true)) << 4;
         let items: Vec<Value> = self.map.iter().map(|(k @ (w, m), s)| Value::List(vec![Value::Bytes(w.0 .0.to_vec()), Value::Int(i64::from(w.1)), m.to(), Value::Int(flags(k, s))])).collect();
         Value::List(items).to_bytes()

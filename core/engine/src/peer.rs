@@ -241,6 +241,16 @@ impl Peer {
 
     /// `restart` under `cfg`.
     pub fn restart_with(&mut self, seed: u64, cfg: Config) -> Result<()> {
+        self.reopen(seed, cfg)?;
+        self.fetch_discarded()
+    }
+
+    /// The engine alone dropped and opened again, as it was configured: nothing is given it.
+    pub fn reopen_alone(&mut self, seed: u64) -> Result<()> {
+        self.reopen(seed, self.engine.cfg.clone())
+    }
+
+    fn reopen(&mut self, seed: u64, cfg: Config) -> Result<()> {
         let c: Arc<dyn Clock> = self.clock.clone();
         self.restarts += 1;
         let seed = seed.wrapping_add(self.restarts.wrapping_mul(0x9e37_79b9_7f4a_7c15));
@@ -248,7 +258,7 @@ impl Peer {
         self.events = engine.subscribe();
         engine.take_pulled_anew();
         self.engine = engine;
-        self.fetch_discarded()
+        Ok(())
     }
 
     /// An independent copy of this node as it is now, opened over a copy of its durable state on

@@ -318,6 +318,11 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         self.get(k).and_then(|f| f.value.clone())
     }
 
+    /// Every followed key with its value as last settled, in no order (tests).
+    pub fn values(&self) -> impl Iterator<Item = (&K, Option<&V>)> {
+        self.followed.values().map(|f| (&f.key, f.value.as_ref()))
+    }
+
     /// How many keys are followed.
     pub fn len(&self) -> usize {
         self.followed.len()

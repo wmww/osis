@@ -42,13 +42,15 @@ struct World {
     things: BTreeMap<&'static str, Tid>,
     /// The nodes that are gone: they make and take nothing.
     gone: BTreeSet<usize>,
+    /// How often all came to rest.
+    rests: usize,
 }
 
 impl World {
     fn new(n: usize) -> World {
         let nodes = Nodes::new(n, 2).peers;
         let ears = Ears::new(nodes.iter().map(|p| (p.engine.tid(), p.engine.identity().actor())));
-        let mut w = World { ears, nodes, made: Vec::new(), sealed: BTreeMap::new(), rng: osis_crypto::SeededRng::from_u64(7), things: BTreeMap::new(), gone: BTreeSet::new() };
+        let mut w = World { ears, nodes, made: Vec::new(), sealed: BTreeMap::new(), rng: osis_crypto::SeededRng::from_u64(7), things: BTreeMap::new(), gone: BTreeSet::new(), rests: 0 };
         w.tell();
         w
     }
@@ -56,7 +58,7 @@ impl World {
     /// A copy of it as it stands.
     fn copy(&mut self) -> World {
         let nodes = osis_base::copying::copying(|| self.nodes.iter_mut().map(|p| p.copy().unwrap()).collect());
-        World { nodes, made: self.made.clone(), sealed: self.sealed.clone(), rng: osis_crypto::SeededRng::from_u64(7), ears: self.ears.clone(), things: self.things.clone(), gone: self.gone.clone() }
+        World { nodes, made: self.made.clone(), sealed: self.sealed.clone(), rng: osis_crypto::SeededRng::from_u64(7), ears: self.ears.clone(), things: self.things.clone(), gone: self.gone.clone(), rests: self.rests }
     }
 
     fn node(&self, i: usize) -> Tid {
@@ -299,6 +301,13 @@ impl World {
         let links = here.iter().flat_map(|i| here.iter().filter(move |j| *j != i).map(move |j| (*i, *j))).collect();
         let now = self.nodes.iter().map(|p| osis_base::Clock::now_wall_ms(&*p.clock)).max().unwrap();
         self.ears.rests(&links, osis_base::Ts::make(now, 0xffff).unwrap());
+        // one of them opened again is as it was, another each time; but one that follows a link, which sync holds
+        // for it and says again at a start
+        self.rests += 1;
+        let p = &mut self.nodes[self.rests % here.len().max(1)];
+        if p.engine.core.link_actors.is_empty() {
+            reopened(&mut p.copy().unwrap(), 5);
+        }
     }
 
     /// `said`, its things by their names.

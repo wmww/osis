@@ -443,7 +443,7 @@ pub struct Indexes {
     /// Per pending commit, when it came to pend (`retention::needed::Since`): the passes in
     /// flight then, whose end ends its unjudged entries' wait (`Engine::pend_passes_ended`).
     /// Memory only: an open's examinations set it again, under the open's standing pass.
-    pub pend_since: Sole<crate::apply::waits::Pending, JMap<CommitId, crate::retention::needed::Since>> = apart,
+    pub pend_since: Sole<crate::apply::waits::Pending, JMap<CommitId, crate::retention::needed::Since>> = session,
     /// The blob waits (`apply::walks`): each waiting slot's walk, kept while it lacks a blob and
     /// its commit keeps it (the keeps table). Memory only: an open's examinations walk again.
     pub walks: Sole<crate::apply::walks::Walking, JMap<(CommitId, crate::apply::walks::Slot), crate::apply::walks::Walk>> = apart,
@@ -499,7 +499,7 @@ pub struct Indexes {
     pub asks: Facts<crate::waits::missing::Asks>,
     /// Per commit owed redelivery, what it was owed for when last named (`waits::redeliver`):
     /// memory only, an open names every owed commit again.
-    pub redeliver_found: Sole<crate::waits::redeliver::Naming, JMap<CommitId, Arc<crate::waits::redeliver::Owed>>> = apart,
+    pub redeliver_found: Sole<crate::waits::redeliver::Naming, JMap<CommitId, Arc<crate::waits::redeliver::Owed>>> = session,
     /// Deltas whose value-carrying writes are gone (expired, purged).
     pub gone: crate::retention::gone::Gone,
     /// What each held role commit says of keys in the clear (`keys`).

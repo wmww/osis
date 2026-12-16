@@ -26,6 +26,11 @@ macro_rules! tables {
                 false $(|| self.$f.as_ref().is_some_and(|t| t.may_be_due()))*
             }
 
+            /// What each table says of each subject (`Verdicts::standing`), by its name (tests).
+            pub(crate) fn standing(&self) -> Vec<(&'static str, Vec<(String, String)>)> {
+                vec![$((stringify!($f), self.$f.as_ref().map(|t| t.standing()).unwrap_or_default()),)*]
+            }
+
             /// The tables a verdict of which read something that moved since it was judged
             /// (`Verdicts::moved`): the transaction's end runs again while any is
             /// (`Engine::run`), so no step's order leaves a key due for a later transaction.

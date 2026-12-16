@@ -183,7 +183,7 @@ impl World {
     }
 
     fn with(&self, nodes: Vec<Peer>) -> World {
-        World { nodes, made: self.made.clone(), sealed: BTreeMap::new(), rng: osis_crypto::SeededRng::from_u64(8), ears: self.ears.clone(), things: self.things.clone(), gone: self.gone.clone() }
+        World { nodes, made: self.made.clone(), sealed: BTreeMap::new(), rng: osis_crypto::SeededRng::from_u64(8), ears: self.ears.clone(), things: self.things.clone(), gone: self.gone.clone(), rests: self.rests }
     }
 }
 

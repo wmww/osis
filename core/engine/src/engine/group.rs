@@ -4,8 +4,9 @@
 /// Declares a group of indexes (`maps`, `facts::Facts`) and its `Indexed` impl, so none is left
 /// out of a commit, the write count or the index check. An index marked `= apart` differs from
 /// one loaded afresh by design (an event, a work list, a table's output judged again at an
-/// open), or is compared on its own: the check does not compare it entry by entry. `=> value` is an index's
-/// first value where not its default.
+/// open), or is compared on its own: the check does not compare it entry by entry, and a node opened again is
+/// held to it (`Engine::standing`). One marked `= session` is this run's alone, as its doc says why: no open gives
+/// it. `=> value` is an index's first value where not its default.
 macro_rules! indexes {
     ($(#[$o:meta])* $v:vis struct $name:ident { $($(#[$a:meta])* $fv:vis $f:ident: $t:ty $(= $apart:ident)? $(=> $init:expr)?,)* }) => {
         $(#[$o])*
@@ -51,6 +52,9 @@ macro_rules! indexes {
             fn tables<'a>(&'a self, _: &'static str, out: &mut Vec<(&'static str, &'a dyn $crate::engine::maps::Table)>) {
                 $($crate::engine::group::compared!(self, $f, out $(, $apart)?);)*
             }
+            fn apart<'a>(&'a self, out: &mut Vec<(&'static str, &'a dyn $crate::engine::maps::Table)>) {
+                $($crate::engine::group::reopened!(self, $f, out $(, $apart)?);)*
+            }
         }
     };
 }
@@ -72,11 +76,26 @@ macro_rules! compared {
     ($s:ident, $f:ident, $out:ident) => {
         $s.$f.tables(stringify!($f), $out)
     };
-    ($s:ident, $f:ident, $out:ident, apart) => {
+    ($s:ident, $f:ident, $out:ident, $how:ident) => {
         let _ = (&$s.$f, &$out);
     };
 }
 pub(crate) use compared;
+
+/// One index of a group as a node opened again is held to it (`indexes`).
+macro_rules! reopened {
+    ($s:ident, $f:ident, $out:ident) => {
+        $s.$f.apart($out)
+    };
+    ($s:ident, $f:ident, $out:ident, apart) => {
+        $s.$f.tables(stringify!($f), $out);
+        $s.$f.apart($out)
+    };
+    ($s:ident, $f:ident, $out:ident, session) => {
+        let _ = (&$s.$f, &$out);
+    };
+}
+pub(crate) use reopened;
 
 /// Declares a group of memos and cutoffs (`osis_base::memo`), each with the name its costs go by
 /// (`= "name"`), and of what is kept in memory beside them.

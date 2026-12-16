@@ -41,6 +41,9 @@ pub trait Indexed {
     /// Its entries for the index check (`Core::same_index`), by name; a stored fact's are
     /// compared with the store's rows themselves (`checked`).
     fn tables<'a>(&'a self, _name: &'static str, _out: &mut Vec<(&'static str, &'a dyn Table)>) {}
+    /// The indexes within it that the index check leaves out and an open gives all the same (`group::indexes`,
+    /// `= apart`), by name: compared with a node opened again (`Engine::standing`).
+    fn apart<'a>(&'a self, _out: &mut Vec<(&'static str, &'a dyn Table)>) {}
     /// Panics unless the store's rows are these, each in its class.
     fn checked(&self, _ix: &super::Indexes, _txn: &mut Transaction<'_>) -> Result<()> {
         Ok(())

@@ -122,6 +122,22 @@ impl Nodes {
     }
 }
 
+/// Opens `p` again and holds it to what it was (`Engine::standing`): a restart is no event.
+pub fn reopened(p: &mut Peer, seed: u64) {
+    let was = p.engine.standing().unwrap();
+    p.reopen_alone(seed).unwrap();
+    let is = p.engine.standing().unwrap();
+    let mut out = String::new();
+    for (kind, was) in &was {
+        let is = &is[kind];
+        for k in was.keys().chain(is.keys()).collect::<std::collections::BTreeSet<_>>().into_iter().filter(|k| was.get(*k) != is.get(*k)) {
+            out += &format!("{kind} {k}:\n  before {:?}\n  opened {:?}\n", was.get(k), is.get(k));
+        }
+    }
+    assert!(out.is_empty(), "opened again, it differs:\n{out}");
+    p.fetch_discarded().unwrap();
+}
+
 /// The role commits on node `p`'s own thing: what another grants it by.
 pub fn shown(p: &mut Peer) -> Vec<Package> {
     let n = p.engine.tid();

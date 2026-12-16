@@ -308,7 +308,11 @@ impl<'a> Node<'a> {
                     n.give(&[i]);
                     n.settle();
                     if way == Way::Restarted {
-                        n.peer.restart(0).unwrap();
+                        // what it holds in memory alone goes
+                        match h.made[..=i].iter().any(|x| is_ephemeral(&x.pack)) {
+                            false => reopened(&mut n.peer, 0),
+                            true => n.peer.restart(0).unwrap(),
+                        }
                         n.fell = n.peer.engine.fell_feed();
                         // what it held in memory alone, from those still up
                         (0..=i).filter(|j| is_ephemeral(&h.made[*j].pack)).for_each(|j| n.give(&[j]));

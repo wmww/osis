@@ -62,6 +62,7 @@ impl State {
 /// anything did.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
     let mut any = false;
+    let mut guard = osis_base::loop_guard::LoopGuard::new("keys::open::settle");
     loop {
         let new: Vec<Tid> = match &mut tx.core.duties.keyed {
             Some(f) => f.added(),
@@ -75,11 +76,19 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
         if due.is_empty() {
             return Ok(any);
         }
+        // each round past the first follows a box or an entry opened, each once, or a role that came by one
+        guard.round(due.len(), || {
+            let said = tx.core.ix.said.iter();
+            let n = said.map(|(_, p)| 2 + p.boxes.len() + p.history.len()).sum::<usize>() as u64;
+            (n + 4, format!("{n} boxes and entries"))
+        })?;
         for t in due {
             let mut fx = std::mem::replace(&mut tx.core.duties.opens, Duties::opens());
-            let moved = fx.settle(&t, || tx.core.st.may_open(&t));
+            // the same commits as before may open more than they did: a key came since
+            fx.settle(&t, || tx.core.st.may_open(&t));
+            let commits = fx.value(&t).unwrap_or_default();
             tx.core.duties.opens = fx;
-            if let Some((_, commits)) = moved {
+            if !commits.is_empty() {
                 any |= open(tx, &t, &commits)?;
             }
         }

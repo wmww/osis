@@ -509,6 +509,16 @@ impl Engine {
         self.core.index_digest()
     }
 
+    /// What this node derives and what it owes, by kind and then by key, as text: what a node opened again over the
+    /// same store must come to as well. Every index but those declared this run's alone (`group::indexes`,
+    /// `= session`), every table's verdicts, and what sync is asked for. Empty transactions settle it first.
+    #[doc(hidden)]
+    pub fn standing(&mut self) -> Result<BTreeMap<&'static str, BTreeMap<String, String>>> {
+        self.reexamine()?;
+        self.run(|_| Ok(()))?;
+        Ok(self.core.standing())
+    }
+
     /// Damages the persisted index (tests): `garble` a commit's parts row, else mislabel its tag.
     #[doc(hidden)]
     pub fn damage_index(&mut self, garble: bool) -> Result<()> {
@@ -660,6 +670,51 @@ impl super::Core {
         }
         let tables: BTreeMap<&'static str, Vec<(String, String)>> = tables(ix).into_iter().map(|(n, t)| (n, t.entries())).collect();
         IndexDigest { commits, held: self.held_digest(), snapshots, tables }
+    }
+
+    /// `Engine::standing`.
+    fn standing(&self) -> BTreeMap<&'static str, BTreeMap<String, String>> {
+        let d = self.index_digest();
+        let mut out: BTreeMap<&'static str, BTreeMap<String, String>> = BTreeMap::new();
+        let mut put = |n: &'static str, of: Vec<(String, String)>| out.entry(n).or_default().extend(of);
+        put("commits", d.commits.iter().map(|(c, x)| (format!("{c:?}"), format!("{x:?}"))).collect());
+        put("held", d.held.iter().map(|(t, x)| (format!("{t:?}"), format!("{x:?}"))).collect());
+        put("snapshots", d.snapshots.iter().map(|(c, x)| (format!("{c:?}"), format!("{x:?}"))).collect());
+        put("grants", self.perm_digest(false).lines().map(|l| (l.to_string(), String::new())).collect());
+        d.tables.into_iter().for_each(|(n, of)| put(n, of));
+        let mut apart = Vec::new();
+        self.ix.apart(&mut apart);
+        apart.into_iter().for_each(|(n, t)| put(n, t.entries()));
+        // destructured: a new field fails to compile until it is compared, or said here to be none of this
+        let super::Core {
+            st,
+            tables,
+            pend,
+            duties,
+            // the clock, and who this run is
+            hlc: _, mono: _, place: _, session: _, expiring: _, later_sessions: _, took: _, batch: _, alone: _, detect: _,
+            // caches of the store and of what is compared here
+            states: _, store_rows: _, pages: _, decoded: _, touches: _, bounds: _, tree_roots: _, units: _, facade: _, closure: _,
+            // a transaction's work, empty between them
+            work: _, own_owed: _, own_partway: _,
+            // who listens, and what a read of this run missed
+            events: _, listeners: _, refs_watched: _, missed: _, fell: _,
+            // what faulted, tried again at an open
+            drops_aside: _, covers_aside: _,
+            // each with memos, and waits of this run's passes
+            flows: _, asked: _, applying: _, addenda_owed: _, compaction: _,
+            faults: _,
+            #[cfg(debug_assertions)]
+            unchecked: _,
+        } = self;
+        // the redelivery table says what is still to be named again, and an open names it all
+        // (issues/redeliver-reopens-at-every-open.md)
+        tables.standing().into_iter().filter(|(n, _)| *n != "redeliver").for_each(|(n, of)| put(n, of));
+        put("pend", pend.as_ref().map(|t| t.standing()).unwrap_or_default());
+        put("keys owed", duties.standing());
+        put("sides", vec![(String::new(), osis_base::hex::encode(&st.sides.encode()))]);
+        put("schemas", st.schemas.iter().map(|(k, _)| (k.clone(), String::new())).collect());
+        out
     }
 
     /// `IndexDigest::held`.

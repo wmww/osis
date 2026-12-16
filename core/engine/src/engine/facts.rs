@@ -231,6 +231,11 @@ impl<F: Fact> Indexed for Facts<F> {
             self.map.tables(name, out);
         }
     }
+    fn apart<'a>(&'a self, out: &mut Vec<(&'static str, &'a dyn super::maps::Table)>) {
+        if !F::REBUILT {
+            self.map.tables(std::str::from_utf8(F::PREFIX).unwrap_or_default(), out);
+        }
+    }
     fn unstored(&self) -> bool {
         !self.map.moved().is_empty()
     }

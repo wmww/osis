@@ -52,6 +52,10 @@ impl Duties {
     pub(crate) fn opens() -> Effects<Tid, Vec<CommitId>> {
         Effects::new("keys: may open")
     }
+    /// What is owed of each thing's keys, as last judged (tests).
+    pub(crate) fn standing(&self) -> Vec<(String, String)> {
+        self.owed.as_ref().map(Verdicts::standing).unwrap_or_default()
+    }
     fn table(read: &JSet<Tid>) -> Verdicts<Tid, Owed> {
         Verdicts::new("keys: owed", STRATUM, read.feed(), read.removals()).with(read.iter().copied())
     }

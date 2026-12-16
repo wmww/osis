@@ -176,6 +176,16 @@ pub(crate) fn write_owed(tx: &mut Tx<'_>) -> Result<()> {
     out
 }
 
+/// Commit `r` is forgotten here: what it gathered as a removal goes with it.
+pub(crate) fn forget(core: &mut crate::engine::Core, r: &CommitId) {
+    if core.ix.addenda_gathered.contains_key(r) {
+        let mut ds = std::mem::take(&mut core.addenda_owed);
+        ds.unwant(core, r);
+        core.addenda_owed = ds;
+        core.ix.addenda_gathered.own(Gathering(())).remove(r);
+    }
+}
+
 /// Keeps each removal's gathering as the gather table judges it (`Indexes::addenda_gathered`),
 /// following its decide while it has one. Whether a gathering changed.
 fn gather_due(tx: &mut Tx<'_>, ds: &mut Decides) -> bool {
