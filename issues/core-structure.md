@@ -32,7 +32,7 @@ About a third of engine and sync (21,000 of 65,000 lines, by file) is shaped by 
   - *The transaction's end*: about 40 settle calls placed by hand in 150 lines **m** (issues/verdict-remnants.md, One driver).
 - **Store rows**: one system for facts held whole in memory (`engine/facts.rs`; notes/engine-store.md, Local records). Still written by hand: the keys tables (`k/`, `ou/`, `cs/`, `b/`, `T/`, `K/`, `cl/`, `bs/`, `g/`), which the rethink replaces; the gone list (`v/`: a row holds an aspect's whole list, since one entry may name more counters than a key holds); schemas (`d/`: one parse shared by a schema's AKs); and records with no copy in memory (`c/`, `t/`, `w/`, `p/`, `pn/`, `z/`, `pi/`). The `node/*` tables are written from memory the same way, by a list in `engine/index.rs`; most are the keys'.
 - **Paging** (store B+tree, crdt pages and packed rows, engine paged states, chunk trees): each read only at its module doc; no duplication seen. Not examined in depth.
-- **Test harnesses**: notes/test-design.md owns the plan (one world harness in place of `LocalPeer` and the sync `World`). Nothing to add but item 6.
+- **Test harnesses**: notes/test-design.md owns the plan (history tests on one engine in place of `LocalPeer`; the world in place of the sync `World`). Nothing to add but item 6.
 
 ## Proposals, by value for cost
 **2. Split `Core` by owner and lifetime.** *After the purge build, which has retention/ and undo/.* The rule and its means are in notes/engine.md (Where state lives). Left:
@@ -53,8 +53,8 @@ What still keeps an agent from working on one part alone, worst first **r**:
 **5. Followed keys bound to a feed.** *Little left to gain in the engine.*
 Its 14 `unfollow` calls outside tests sit beside the rows they drop, most in `per_unit/rows.rs` and `per_unit/blobs.rs`. Half of them drop a key when sync says it is read no more, which no container's removals say, so binding them needs a stamped set of what sync reads first (item 7). Only the three per-thing rows (`unfollow_thing_rows`) could follow a feed now, and that saves fewer lines than the mechanism costs.
 
-**6. Test support out of product code.** *With notes/test-design.md step 3.*
-`LocalPeer` (1,303 lines, a second copy of how sync delivers), 23 fault fields, at least 83 functions only tests name (about 900 lines) **m**, 96 `doc(hidden)` items. As the world harness takes over, these go or move under `cfg(test)`: about −2,000 implementation lines **g**.
+**6. Test support out of product code.** *With notes/test-design.md, Path, step 4.*
+`LocalPeer` (1,303 lines, a second copy of how sync delivers), 23 fault fields, at least 83 functions only tests name (about 900 lines) **m**, 96 `doc(hidden)` items. As history tests take over, these go or move under `cfg(test)`: about −2,000 implementation lines **g**.
 
 **7. The engine and sync boundary.** *After the keys rethink.*
 Its width (205 methods) is the keys design's, not the crate layout's: claims, certificates, stubs, step keys. When the new design is known: define the facade as the sync modules' own `Ground` traits, each implemented in one engine file; turn the 5 pushed facts and 3 drained lists into stamped rows one side writes and the other reads; then decide whether "what a unit carries" is a crate of its own between engine and sync. What to hold to under any design: the engine owns plaintext and judgement, sync never sees a read secret, and the node closure belongs to the engine.

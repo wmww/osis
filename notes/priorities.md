@@ -42,7 +42,7 @@ Toward an alpha candidate: every big design decision made, built in roughly its 
 13. **Dogfood on main** (notes/dogfood.md: no channel runs; contact add no longer strands), then **the adversarial review** across keys, forks and convergence (begun: issues/leaving-node-trusts-one-reader.md).
 
 ## Tests
-Beside the work above: move what the sync `World` and `LocalPeer` still hold onto the world harness (notes/test-design.md, The world), and plant faults as an audit of a rewritten module. Ask of each gate check on tests what it has caught. Slow tests are fixed, never turned down; the gate is CPU-bound (issues/test-time.md).
+Beside the work above: the path in notes/test-design.md (Path): the history harness now, an area's tests replaced as it is rewritten, the keys design's tests deleted when the rethink's build starts, the sync `World` after it. Plant faults as an audit of a rewritten module. Ask of each gate check on tests what it has caught. Slow tests are fixed, never turned down; the gate is CPU-bound (issues/test-time.md).
 - **Debug checks proportional to change**: the whole index check is not yet (issues/index-check-not-per-transaction.md).
 - **Models earn their keep**: the fork TLA models go as their designs are built; crdt-model and roles-model stay.
 - **Over-complex machinery**: the memo extension behind chain costs (issues/record-chain-depth-cost.md), the order gaps (issues/order-gaps.md).

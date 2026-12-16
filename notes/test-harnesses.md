@@ -22,6 +22,17 @@ A setup many tests share is built once per process (`osis_base::copying::cached`
 - Commit listeners and watchers are not copied. Reopening a store is not a copy.
 - A test that passes fresh and fails on a copy has found a copy unlike its original. Rerun it fresh before suspecting your edit. A product path such as a rollback may reach the same gap.
 
+## The world harness
+`core/osis/tests/it/world/` (notes/test-design.md, The world).
+- **Nodes**: real `Osis` nodes over in-memory stores on one `internals::ManualNet`, with one manual clock and a skew per node. A world is a function of its seed and the calls on it. `World::new` has every contact, `strangers` none, `sharing` one shared thing; all are copied from one built per process.
+- **Doing**: public calls only (`mint`, `grant`, `hand`, `share`, `remove`, `lower`, `write`, `clear`). The exception is a hostile node's commit (`forge`, `take`), since no honest node makes or serves one.
+- **Faults**: `online(i, false)`, `restart`, `power_loss`, `run_failing` (the n-th durable write fails), `skew`, `hold` (a slow link), lost bytes. `quiet()` brings every node online and delivers until nothing is due.
+- **`World::check`**, after a quiet, judges from the world's log alone, never from what a node says of itself: readers reached by one another read alike; nobody reads what it was never given or what was written after its removal; overwritten values are gone; standing values are read; nothing pends without a reason.
+- **Named tests** build a short history, call `check` and assert their promise. Grants through things and to the public are outside the log (`mint_unlogged`). State probes (`read_secrets`, `opened_by`, `record`, `forensic`) are for a test whose promise no read shows, never for `check`.
+- **Removed is never held** (`World::removed_never_held`): a node that lost a role is compared with a twin that never had it. Off in the driver until issues/removed-holds-what-never-held-lacks.md closes.
+- **The driver** (`promises_hold_of_any_history_plain`) plays seeded histories on three or four nodes, forks included, and checks at each quiet. Replaying and shrinking: notes/test-harnesses.md, Env vars and seeds.
+- **It cannot state**: hostile peers beyond forged commits; boxes sealed to a removed holder; in the driver, grants through things, two forks of one thing, a party switching sides, clocks drifting at a rate; a device failing inside a call (issues/sync-tests-owed.md); a purged part stripped from a stored blob, which osis-sync `deletes::` and engine `sync::tests_facts` check.
+
 ## Hand worlds
 A rule judged by order of arrival (a verdict, a keep bound, a purge) is tested in the engine's `common::hand`. Peers write on one thing, `hand::pack` takes a commit's package, and `Base::fresh(d, order, at)` makes a node handed the packages in the order and at the time given. Named whole histories in named orders: tests/it/order.rs.
 
