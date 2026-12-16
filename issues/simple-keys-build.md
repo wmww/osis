@@ -212,16 +212,22 @@ Rough lines are non-test Rust, from `tools/loc.py`.
 ## 8. Found by review (keys-attack)
 Fixed in the spec, each its own commit: a thing above a forked actor rotating without end (a key counts only where the keys its own commit seals to count; `fork_above.py`); a basis that could not name an applied removal (held beside); Carried, now one log unit per actor, served only for a thing the actor is used on (spec/sync-judgement.md §2 Logs); a close on one side of a fork (the mark); signatures passing a grant above sync; `n` bounded; a reader's boxes needing its grant applied; derived keys under a due base; expired grants on actors; eager rotation for actors only.
 
-**Open, to decide**
-- **Deletes at a store in a fork**: spec/sync-store.md §4 takes a delete whose path gives write in one reading. Any removed admin makes a side by a backdated lowering and deletes every entry at every store, again after each logging again. §6 above argues "on every side on which the entry's stamp holds"; then a fork blocks one side's purges of what a both-sides writer stamped, until such a writer deletes. Recommended: §6's rule.
-- **What following costs in privacy**: a thing reaches the readers of its actors' actors (boxes), so a party with sync on one thing follows the log of every actor below it: for a company actor, each member account's device history. Counting exactly needs it; cutting reach at plain readers makes a follower count a key a holder does not (it ends, argued).
-- **No route**: C was the only member of M that ever took T up. C is removed from M. Nobody left uses M on T, so T's holders never get M's new key, challenge the old one and serve C for good, until a member of M holds T or an admin of T acts.
-- **Un-making an actor**: it is the one way an actor's admin gives up every role it was granted, known to it or not, without destroying it; a leave per thing needs knowing each. Cutting it removes two sentences (spec/permissions.md §1.1, §1.5) and "or was" in spec/keys.md §2; closes, and the mark, stay for destruction. Recommended: keep, and name it in vision-inconsistencies.
-- **Unspent is per node**: a key of M stays unspent while a box of a thing above is sealed to it, which no holder of M can know; and a thing nobody writes keeps M's old rotation, with its box per reader, for good. Only the record is needed above. Not fixed.
-- **Floors stop at one thing**: an actor granted M without history reads all history of every boxed thing M reads, none of a derived one, and all of a derived one once anybody freezes it (the frozen record has floor 0). Derived and boxed differ (issues/history-less-grant.md).
-- **Smaller**: a reader with may-grant forces a rotation per grant by sealing to a stale key; a second holder of a used single-use link reads through K until a sharer node rotates it; with every writer gone a reader holding a key cannot re-seal a reader that lacks it.
-- **Argued, not modelled**: the mark for closes, who is served a log, a follower counting from its log, held beside.
-- **Code**: `osis_keys::plan` saturates `n` and takes it over every held record; `RoleLog::ends` passes over commits it does not hold.
+Also fixed: a store takes a delete only where it is valid on every side its entry's stamp holds on; the keys that do not count are a least set. Models beside the others: `fork_above.py`, `held_beside.py`, `log_counts.py`, `log_served.py` (core/test/tla/keys/README.md).
+
+**For Tess**
+- **What following costs in privacy**: a thing reaches the readers of its actors' actors (boxes), so a party with sync on one thing follows the log of every actor below it: for a company actor, each member account's device history, every party that left or was removed with its former grant, and the count, time and signer of every other role change. Never who reads an actor now by a key. Counting exactly needs it (`log_counts.py`: a plain reader's end hidden, follower and holder differ).
+- **No route**: C was the only member of M that ever took T up. C is removed from M. No node holding M has T by M, so nobody may name M's log for T: T's holders never get M's new key, challenge the old one and serve C for good, until a member of M takes T up or an admin of T acts.
+- **A fork holds up a purge at a store**: no side deletes there what a writer of the other stamped (spec/sync-store.md, Properties).
+- **Un-making an actor** stays: it is the one way an actor's admin gives up every role it was granted, known to it or not, without destroying it. Vision does not name it (issues/vision-inconsistencies.md should).
+
+**Not fixed; each can wait until the branch has landed**
+- **Unspent is per node**: a key of M stays unspent while a box of a thing above is sealed to it, which no holder of M can know, and a thing nobody writes keeps M's old rotation with its box per reader. Storage only: nothing reads wrongly.
+- **Floors stop at one thing**: an actor granted M without history reads all history of every boxed thing M reads, none of a derived one, and all of a derived one once anybody freezes it. As on main (issues/history-less-grant.md); a decision on what "without history" means through an actor.
+- **A reader with may-grant forces a rotation** by granting a fresh actor with a box sealed to a stale key. No one-clause fix: a box born stale and one that went stale look alike, and the second must rotate. It costs one rotation a pass however many it writes, and an admin ends it by removing the flag.
+- **A used single-use link**: a second holder of its text reads through K until a sharer node next syncs and rotates K. A window like any leave's.
+- With every writer gone, a reader holding a key cannot re-seal a reader that lacks it (left out of the first build, §3).
+- **Argued, not modelled**: `log_counts.py` has a simplified walk and one actor; a follower's judging through a chain of logs, and "cannot tell" while evidence is on its way, rest on a log copy pending as any role commit.
+- **Code**: `osis_keys::plan` saturates `n` and takes it over every held record.
 
 ## 7. For Tess
 1. Ends of sync-only members travel in the clear to everything above (one rule). Or only once the party acts there: private, and one window of ciphertext at a time of its choosing.

@@ -49,7 +49,7 @@ An actor's role commits reach the nodes that judge by them and do not hold it as
 - **Log unit**: M's log is synced under M's address as its log unit (spec/wire.md §8). Its entries are certificates, taken on their own signature (spec/sync-store.md §3) and kept only while the log holds them, as the node judges it.
   - A node holding M logs it from M's role commits as it comes to hold them; a follower logs what it holds.
   - A log is named to a peer **for** a thing T that reaches M, a unit of which is shared with that peer (spec/sync-opens.md §4), the statement naming T. A node may name M's log for T where one of these holds:
-    - it holds M and every way it has to T runs through M;
+    - it holds M, and every way it has to T runs through M or it has itself written T along a path through M (a commit, a stamp): its own act, which no grant made for it;
     - a peer named it M's log for T;
     - it may name for T the log of a thing Y that reaches M, and M's log for Y (Y standing for T in this rule).
   - A node keeps, per log, the things it was named it for, while it holds them. A grant is unilateral, so M's grant on T shows nothing by itself: whoever administers a thing that a holder or follower of M also holds would else grant M a role there and be served M's log, and those of all M reaches.

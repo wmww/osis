@@ -129,7 +129,7 @@ Not modelled: blind stores (opens: `OpenKem`), a ring of three removals, default
 
 **`held_beside.py`**: a rotation whose basis may not reach an applied removal. `basis` **fails** `NoReseal`, naming it in the basis **fails** `Counts`, `beside` passes.
 
-**`log_counts.py`** (`python3 log_counts.py [LEN]`): a follower judging an actor's keys from what its log shows against a holder, over every run of LEN role commits (3: 98,304 readings; 4 by hand, 30 s: 3,047,424) in three readings, a fork among them, by a simplified walk. `shown` passes `Same`; a plain reader's end as a header alone, or a writer's grant, **fails**.
+**`log_counts.py`** (`python3 log_counts.py [LEN]`): a follower judging an actor's keys from what its log shows against a holder, over every run of LEN role commits (3: 98,304 readings; 4 by hand, 30 s: 3,145,728) in three readings, a fork among them, by a simplified walk. `shown` passes `Same`; a plain reader's end as a header alone, or a writer's grant, **fails**.
 
 **`log_served.py`**: who is served a log. Any shared thing reaching the actor (`reach`) and followers relaying for any thing (`relay`) **fail** `NoLeak` to the admin of a trap thing; only holders that act through the actor (`used`) **fails** `Live` two hops from a member; `for` passes, a removed member served only by a peer not holding its removal.
 
