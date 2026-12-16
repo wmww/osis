@@ -23,7 +23,7 @@
 - The **commit of** a key is the role commit that wrote its record. Its header names the keys it **supersedes**, every current key of X (§4) its writer held. Headers are kept for good, so a key is known to be superseded however few records are left.
 - A key **counts** at a node where its commit's `keys.0` part is valid (spec/validity.md §2) and every end that commit rests on stands in the node's reading (spec/commits.md §2 Basis). What is said below of records, boxes, history and what a header supersedes is said of those that count. So a key made on one side of a fork is nothing on the other.
 - **`keys.0` and `secrets.0` are only added to**: a part writes records, boxes and history entries, changes and removes none, and is read by itself, never as a merged state; anything else in one is bad input. Nothing is ever overwritten: an opener tries every box and entry there.
-- **Who adds**: a part on them needs write, but one needs only read where all it adds is boxes to actors its own commit grants read or above, with what Freezing (§2) adds for them.
+- **Who adds**: a part on them needs write, but one needs only read where all it adds is boxes to actors that grant writes of its own commit, applied in the timeline, give read or above, with what Freezing (§2) adds for them. What an invalid part adds is not there: no box of it is compared (§4), opened for anything but reading, or sealed to.
 
 ## 2. Derived keys
 A thing read only through its mint admin needs no boxes: its key follows its mint admin's.
