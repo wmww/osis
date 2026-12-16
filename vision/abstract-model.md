@@ -68,7 +68,10 @@ Each role has a superset of the capabilities of previous roles. The roles are:
 - `admin`: allows editing permissions and other admin-only data.
 
 ### `Grant`
-The act of giving an actor a `role` on a thing is called a `grant`. Admin is required to make a thing an actor, but granting to an actor requires no role on it. A grant may include the `may_grant` property, which allows the granted-to actor to grant other actors up to the same role as itself. Admins of a thing may always grant up to and including admin. A thing may have any number of grants with the same or different roles. Things are minted with one actor granted admin, and often require no additional direct grants.
+The act of giving an actor a `role` on a thing is called a `grant`. Admin is required to make a thing an actor, but granting to an actor requires no role on it. Admins of a thing may grant up to and including admin. A thing may have any number of grants with the same or different roles. Things are minted with one actor granted admin, and often require no additional direct grants.
+
+### `Deputize`
+A grant has a deputation level of `none`, `limited` or `viral`. A deputized grant allows the granted-to actor to grant other actors up to the same role as itself. Limited allows granting with deputize: none, and viral allows granting with none, limited or viral.
 
 ### `Revoke`/`Lower`
 Grants may be revoked or lowered (changed so the same actor has a less powerful role). Admins of a thing may revoke/lower any grant up to and including admin. Having admin on an actor allows revoking/lowering grants to that actor of any role (called a `self-revoke`/`self-lower`).
