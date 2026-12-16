@@ -639,3 +639,37 @@ fn each_side_of_a_fork_has_its_own_keys_above() {
     assert!(w.hears(4, &a));
     assert_eq!(w.reads(4, "T"), w.reads(2, "T"));
 }
+
+// spec/sync-judgement.md §1, §2 Inside a kept unit: a reader of `A` gets all it reads through `A` from `A`'s
+// kept unit and the logs `A` reaches, as from a blind store, whose eyes open no content there.
+#[test]
+fn a_kept_unit_gives_its_readers_all_they_read() {
+    let mut w = World::new(3);
+    w.make(&["A", "B", "t"]);
+    let [a, b, t] = ["A", "B", "t"].map(|n| w.things[n]);
+    for (on, to, role) in [("t", "A", Read), ("t", "B", Write), ("B", "#2", Read)] {
+        w.grants(0, on, to, role);
+    }
+    let mut m = Mutation::new();
+    m.op(a, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
+    w.nodes[0].engine.commit(m).unwrap();
+    w.writes(0, "t", "one").unwrap();
+    w.grants_with(0, "A", "#1", Read, History::All);
+    w.note();
+    let kept = Unit::kept(a);
+    let logs = [w.node(0), w.node(1)].map(Unit::log);
+    for _ in 0..4 {
+        logs.iter().chain([&kept]).for_each(|u| w.serve(0, 1, u));
+        let (_, sealed) = w.nodes[0].engine.unit_records(&kept).unwrap();
+        assert!(sealed.iter().any(|r| r.tid() == b), "t names B, whom A reaches nowhere");
+        let m = w.nodes[0].engine.seal_records(&kept, &sealed, false, &mut w.rng).unwrap().unwrap();
+        w.nodes[1].engine.open_entry(&kept, &m.wrap, &m.bytes).unwrap();
+        assert!(matches!(w.nodes[2].engine.open_entry(&kept, &m.wrap, &m.bytes).unwrap(), Opened::Shut), "no reader of A");
+    }
+    assert_eq!(w.reads(1, "t").as_deref(), Some("one"));
+    for ((u, e), m) in &w.sealed {
+        if *u == kept && !m.wrap.is_open() {
+            assert!(matches!(w.nodes[2].engine.open_entry(u, &m.wrap, &m.bytes).unwrap(), Opened::Shut), "{e:?}");
+        }
+    }
+}

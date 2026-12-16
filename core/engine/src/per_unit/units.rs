@@ -71,7 +71,8 @@ impl State {
         if m.view.kind.is_role() {
             let Some(t) = m.view.aspects.first().map(|a| a.tid) else { return Vec::new() };
             let own = t == u.tid && u.kind != UnitKind::Log;
-            let parts = match own {
+            // a thing of the scope: whole, as its boxes are how the unit's readers open it
+            let parts = match own || u.kind == UnitKind::Kept && scope.contains(&t) {
                 true => self.gives(c).then(|| (0..m.parts()).filter(|ai| m.holds(*ai)).collect()),
                 false if t == u.tid || u.kind == UnitKind::Kept && self.judged_under(u, scope, &t) => self.log_parts(&t, c),
                 false => None,
