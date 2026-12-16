@@ -78,7 +78,7 @@ pub enum Event {
     Began,
 }
 
-/// A record position (spec/sync-opens.md §3 Record position): `[incarnation, count]`.
+/// A record position (spec/sync-opens.md §5 Record position): `[incarnation, count]`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecordAt {
     pub inc: [u8; 16],

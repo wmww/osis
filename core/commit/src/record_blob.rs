@@ -1,4 +1,4 @@
-//! Record blobs (spec/wire.md §3, spec/sync-judgement.md §2 Logging certificates): `RecordBlobPlaintext := ["records",
+//! Record blobs (spec/wire.md §3, spec/sync-judgement.md §2 Records): `RecordBlobPlaintext := ["records",
 //! [creation+]]`, raw creation records a thing's record chain needs. A record proves itself by its
 //! hash (its tid), so a record blob carries no header, signature or commitments.
 

@@ -3,7 +3,7 @@
 //! Only the per-peer records' `acked_pos` (record.rs, the same store) compares
 //! with it; it shares no positions with the node log, which may live in another store.
 //!
-//! The held-set log (spec/sync-opens.md §4 Held-set log) lives here too, a sequence of its own:
+//! The held-set log (spec/sync-opens.md §5 Held-set log) lives here too, a sequence of its own:
 //! per unit the position of its latest change and the fingerprint of how it was held then.
 //!
 //! Rows, catalog rows under `kind::CHANGED`: `n` the sequence's end; `c tid` a sharing point's
