@@ -3,7 +3,7 @@
 use crate::cbor::strictly_ascending;
 use crate::header::{EphClass, FOREVER, Form, Header, Kind, Links, PurgeItem, aspect_order, purge_bytes};
 use crate::path::{Path, Paths};
-use crate::retention::{CREATED, KEYS, PURGE, EPHEMERAL_PURGE_BY, fixed_purge_by};
+use crate::retention::{ACTOR, CREATED, KEYS, ROLES, PURGE, EPHEMERAL_PURGE_BY, fixed_purge_by};
 use crate::Error;
 use osis_schema::PurgeBy;
 use osis_schema::core_types::is_role_class;
@@ -27,6 +27,10 @@ impl Header {
             ord(r.ordered(), "a role head's lists not sorted and distinct")?;
             if !r.supersedes.is_empty() && !self.aspects.iter().any(|a| a.ak.as_str() == KEYS) {
                 return Err(Error::Invalid("superseded keys without a new one"));
+            }
+            let writes = |ak: &str| self.aspects.iter().any(|a| a.ak.as_str() == ak);
+            if !r.ends.is_empty() && !writes(ROLES) || r.closes && !writes(ACTOR) {
+                return Err(Error::Invalid("an end without the part that makes it"));
             }
         }
         // one path in the clear for every thing, or the split form: an entry per thing written,

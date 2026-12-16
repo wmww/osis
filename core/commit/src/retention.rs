@@ -20,6 +20,12 @@ pub const CREATED: &str = osis_schema::core_types::CREATED.as_str();
 /// The AK of what a role commit writes of its thing's keys in the clear.
 pub const KEYS: &str = osis_schema::core_types::KEYS.as_str();
 
+/// The AK of a thing's grants.
+pub const ROLES: &str = osis_schema::core_types::ROLES.as_str();
+
+/// The AK of whether a thing is an actor.
+pub const ACTOR: &str = osis_schema::core_types::ACTOR.as_str();
+
 /// The AK of a thing's history setting (spec/history.md §3 The setting).
 pub const RETENTION: &str = osis_schema::core_types::RETENTION.as_str();
 

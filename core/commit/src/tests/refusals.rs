@@ -11,7 +11,7 @@ use crate::*;
 use osis_base::DecodeError::Shape;
 use osis_base::cbor::Item;
 use osis_base::format::{CHUNK_THRESHOLD, MAX_PATH_THINGS};
-use osis_base::{Ak, CommitId, KeyId, Link, Tid, Value, encode};
+use osis_base::{Actor, Ak, CommitId, KeyActorId, KeyId, Link, Tid, Value, encode};
 use osis_crdt::{AnyView, Delta, Interner, Writer, create, encode_delta};
 use osis_crypto::{Secret32, delta_hash};
 use osis_schema::PurgeBy;
@@ -93,6 +93,7 @@ const GROUP: Error = Malformed("aspect group arity");
 const UNSORTED: Error = Malformed("list items not sorted and distinct");
 
 const ONE_THING: Error = Malformed("a role commit of other than one thing");
+const NO_END_PART: Error = Invalid("an end without the part that makes it");
 const FRONTIER: Error = Invalid("frontier outside a role commit");
 const RELAY: Error = Invalid("relay-only commit not a snapshot, or with an expiry or an undo");
 const UNPLACED: Error = Invalid("purge item on a thing without its purge.0");
@@ -146,6 +147,10 @@ fn other_kinds_of_header() {
         ("purging", &|h| h.purge = vec![PurgeItem::Aspect { tid: t(3), ak: ak("app:title.0") }], Err(Invalid("purge request on a role commit"))),
         ("another purge-by than the fixed one", &|h| h.aspects[0].purge_by = PurgeBy::Writer, Err(FIXED)),
         ("purged on replace", &|h| h.aspects[0].purge_on_replace = true, Err(REPLACE)),
+        ("ends, each kind of actor", &|h| says(h).ends = vec![Actor::Key(KeyActorId([9; 32])), Actor::PUBLIC, t(7).into()], Ok(())),
+        ("an end twice", &|h| says(h).ends = vec![t(7).into(); 2], Err(UNSORTED)),
+        ("ends out of order", &|h| says(h).ends = vec![t(7).into(), Actor::Key(KeyActorId([9; 32]))], Err(UNSORTED)),
+        ("closing with no actor.0", &|h| says(h).closes = true, Err(NO_END_PART)),
         ("a lowering's frontier", &|h| h.frontier = Some([].into()), Ok(())),
         ("superseded keys with no keys.0", &|h| says(h).supersedes = vec![KeyId([1; 32])], Err(Invalid("superseded keys without a new one"))),
         ("a commit twice in its basis", &|h| says(h).basis = vec![CommitId([1; 32]); 2], Err(UNSORTED)),
@@ -157,9 +162,11 @@ fn other_kinds_of_header() {
     ]);
     table(&role("keys.0"), &received, &[
         ("superseding", &|h| says(h).supersedes = vec![KeyId([1; 32]), KeyId([2; 32])], Ok(())),
+        ("an end with no roles.0", &|h| says(h).ends = vec![t(7).into()], Err(NO_END_PART)),
         ("a key superseded twice", &|h| says(h).supersedes = vec![KeyId([1; 32]); 2], Err(UNSORTED)),
         ("ephemeral", &|h| h.ephemeral = Some(EphClass::Plain), Err(Invalid("ephemeral commit neither a content commit nor a snapshot"))),
     ]);
+    table(&role("actor.0"), &received, &[("closing", &|h| says(h).closes = true, Ok(()))]);
     table(&snapshot(), &received, &[
         ("a first counter", &|h| h.aspects[0].lo = 1, Err(NO_COUNTERS)),
         ("a last counter", &|h| h.aspects[0].hi = 1, Err(NO_COUNTERS)),

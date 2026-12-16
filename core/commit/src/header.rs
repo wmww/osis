@@ -4,13 +4,13 @@
 use crate::Error;
 use crate::cbor::item;
 use crate::path::{Paths, Split, ThingPath};
-use osis_base::cbor::{Item, MAJOR_TAG, head, put_array, put_bytes, put_link, put_map, put_text, put_uint};
+use osis_base::cbor::{Item, MAJOR_TAG, head, put_array, put_bool, put_bytes, put_link, put_map, put_text, put_uint};
 use osis_base::format::{CHUNK_THRESHOLD, FORMAT_VERSION, MAX_BLOB, MAX_OBJECT_DEPTH, TAG_SET, TID_LEN};
-use osis_base::{Ak, CommitId, Limits, Link, Reader, KeyActorId, KeyId, Tid, Ts};
+use osis_base::{Actor, Ak, CommitId, Limits, Link, Reader, KeyActorId, KeyId, Tid, Ts};
 use std::sync::Arc;
 use osis_crdt::DeltaKind;
 use osis_crypto::{Domain, Secret32, VerifyingKey};
-use osis_schema::{PurgeBy};
+use osis_schema::{Codec, PurgeBy};
 
 /// Decoder limits of commit structures (spec/wire.md §12).
 pub(crate) const LIMITS: Limits = Limits::new(MAX_OBJECT_DEPTH, MAX_BLOB);
@@ -147,6 +147,11 @@ pub struct RoleHead {
     /// The role commits its writer held applied that its basis may not reach (spec/commits.md §2
     /// Held beside), none of them in the basis.
     pub beside: Vec<CommitId>,
+    /// The actors whose grants it may take down, and whether it closes its thing (spec/commits.md §2):
+    /// known with no part held. Invariant: so a part held back hides whom a commit grants, never whom
+    /// it ends.
+    pub ends: Vec<Actor>,
+    pub closes: bool,
 }
 
 impl RoleHead {
@@ -156,31 +161,65 @@ impl RoleHead {
         self.basis.iter().chain(&self.beside)
     }
 
+    /// Whether it is an end (spec/commits.md §2 Basis).
+    pub fn is_end(&self) -> bool {
+        !self.ends.is_empty() || self.closes
+    }
+
+    /// Puts each list in order, for a writer.
+    pub fn sort(&mut self) {
+        for l in [&mut self.basis, &mut self.beside] {
+            l.sort();
+            l.dedup();
+        }
+        self.supersedes.sort();
+        self.supersedes.dedup();
+        self.ends.sort_by_cached_key(actor_bytes);
+        self.ends.dedup();
+    }
+
     /// Whether each list is ascending and distinct, and no commit in both.
     pub(crate) fn ordered(&self) -> bool {
         let sorted = |x: &[CommitId]| x.is_sorted_by(|a, b| a < b);
-        sorted(&self.basis) && sorted(&self.beside) && self.supersedes.is_sorted_by(|a, b| a < b) && !self.beside.iter().any(|c| self.basis.binary_search(c).is_ok())
+        sorted(&self.basis) && sorted(&self.beside) && self.supersedes.is_sorted_by(|a, b| a < b) && self.ends.is_sorted_by(|a, b| actor_bytes(a) < actor_bytes(b)) && !self.beside.iter().any(|c| self.basis.binary_search(c).is_ok())
     }
 
     fn put(&self, out: &mut Vec<u8>) {
-        put_array(out, 3);
+        put_array(out, 5);
         put_array(out, self.basis.len());
         self.basis.iter().for_each(|c| put_bytes(out, &c.0));
         put_array(out, self.supersedes.len());
         self.supersedes.iter().for_each(|k| put_bytes(out, &k.0));
         put_array(out, self.beside.len());
         self.beside.iter().for_each(|c| put_bytes(out, &c.0));
+        put_array(out, self.ends.len());
+        self.ends.iter().for_each(|a| out.extend(actor_bytes(a)));
+        put_bool(out, self.closes);
     }
 
     fn read(r: &mut Reader<'_>) -> Result<RoleHead, Error> {
-        if r.array()? != 3 {
+        if r.array()? != 5 {
             return Err(Error::Malformed("role head arity"));
         }
         let basis = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
         let supersedes = read_items(r, MIN_ID, |r| Ok(KeyId(r.fixed::<32>()?)))?;
         let beside = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
-        Ok(RoleHead { basis, supersedes, beside })
+        let ends = read_items(r, MIN_ACTOR, read_actor)?;
+        Ok(RoleHead { basis, supersedes, beside, ends, closes: read_bool(r)? })
     }
+}
+
+fn read_bool(r: &mut Reader<'_>) -> Result<bool, Error> {
+    Item::parse(r.item()?, &LIMITS)?.as_bool().ok_or(Error::Malformed("a bool"))
+}
+
+/// An actor as `roles.0` keys it (spec/data-model.md §9).
+fn actor_bytes(a: &Actor) -> Vec<u8> {
+    osis_base::encode(&a.to_value())
+}
+
+fn read_actor(r: &mut Reader<'_>) -> Result<Actor, Error> {
+    Actor::from_value(&osis_base::decode(r.item()?, &LIMITS)?).map_err(|_| Error::Malformed("an actor"))
 }
 
 /// A purge request item (spec/wire.md §4).
@@ -603,6 +642,7 @@ impl Signed {
 const MIN_GROUP: usize = 58;
 const MIN_PURGE: usize = 20;
 const MIN_ID: usize = 33;
+const MIN_ACTOR: usize = 16;
 
 /// An array of items in strictly ascending bytes, a rule every list of a header keeps. So a repeated
 /// chunk of a list ends the read where it starts.

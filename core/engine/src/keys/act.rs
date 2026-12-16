@@ -363,6 +363,7 @@ impl Engine {
             }
             let mut m = Mutation::new();
             m.op(t, &ct::ACTOR, PathOp { path: Vec::new(), op: Op::Replace(false.to_value()) })?;
+            m.closes = true;
             done.add(Engine::commit_tx(tx, m)?);
             Ok(done)
         })

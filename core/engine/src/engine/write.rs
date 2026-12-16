@@ -79,6 +79,10 @@ pub struct Mutation {
     /// What a role commit names of its thing's others, where its flow read it (as `path`); none: what
     /// is held as it is made (`State::role_head`).
     pub(crate) head: Option<osis_commit::RoleHead>,
+    /// The actors whose grants a role commit may take down, and whether it closes its thing
+    /// (spec/commits.md §2).
+    pub(crate) ends: Vec<Actor>,
+    pub(crate) closes: bool,
     /// The path a role commit states, where its flow read it (a lowering by an admin its own
     /// reading has lowered: the path in the walk trusting it, `Core::trusting_path`).
     pub(crate) path: Option<osis_commit::Path>,
@@ -96,7 +100,7 @@ fn ak_of<K: RawKey>(key: &K) -> Result<Ak> {
 
 impl Mutation {
     pub fn new() -> Mutation {
-        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), acts_for: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, author: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, path: None, supersedes: Vec::new(), head: None }
+        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), acts_for: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, author: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, path: None, supersedes: Vec::new(), head: None, ends: Vec::new(), closes: false }
     }
 
     /// The thing this node acts for (header field 2); default the node itself.
@@ -1088,12 +1092,8 @@ fn role_head(tx: &Tx<'_>, m: &mut Mutation) -> Result<osis_commit::RoleHead> {
         None => tx.core.role_head(&t).ok_or(Error::NotHeld(t))?,
     };
     head.supersedes = std::mem::take(&mut m.supersedes);
-    for l in [&mut head.basis, &mut head.beside] {
-        l.sort();
-        l.dedup();
-    }
-    head.supersedes.sort();
-    head.supersedes.dedup();
+    (head.ends, head.closes) = (std::mem::take(&mut m.ends), m.closes);
+    head.sort();
     Ok(head)
 }
 

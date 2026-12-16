@@ -76,7 +76,7 @@ prop_compose! {
                 h.kind = Kind::Content;
             }
         }
-        h.role = h.kind.is_role().then(|| RoleHead { basis: says.0.clone().into_iter().map(CommitId).collect(), supersedes: says.1.into_iter().map(KeyId).collect(), beside: says.2.into_iter().filter(|c| !says.0.contains(c)).map(CommitId).collect() });
+        h.role = h.kind.is_role().then(|| RoleHead { basis: says.0.clone().into_iter().map(CommitId).collect(), supersedes: says.1.into_iter().map(KeyId).collect(), beside: says.2.into_iter().filter(|c| !says.0.contains(c)).map(CommitId).collect(), ..RoleHead::default() });
         h.purge.sort_by_key(crate::header::purge_bytes);
         h.purge.dedup();
         // a linked list's items are not in the header bytes

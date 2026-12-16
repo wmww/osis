@@ -139,6 +139,8 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
         removal(tx, &mut m, target, l)?;
     }
     if let Some(f) = frontier {
+        // it audits: below the grant as restored (spec/validity.md §1.1)
+        m.ends.push(actor);
         m.frontier(f);
     }
     if !admin {
@@ -198,6 +200,7 @@ pub(crate) fn reset_current(tx: &Tx<'_>, m: &mut Mutation, target: Tid, actor: i
 /// holds (spec/permissions.md §2.1), so it applies in any arrival order.
 pub(crate) fn removal(tx: &Tx<'_>, m: &mut Mutation, target: Tid, actor: impl Into<Actor>) -> Result<()> {
     let actor = actor.into();
+    m.ends.push(actor);
     if !reset_current(tx, m, target, actor)? {
         m.fresh_resets.entry((target, super::ak("roles.0")?)).or_default().push(actor_key(&actor));
     }

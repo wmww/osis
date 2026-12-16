@@ -484,7 +484,7 @@ impl State {
         };
         let basis = r.log.newest(valid, |e| !r.fallen.contains(e))?;
         let beside = r.log.beside(&basis, applied);
-        Some(RoleHead { basis, beside, supersedes: Vec::new() })
+        Some(RoleHead { basis, beside, ..RoleHead::default() })
     }
 
     /// Whether this node holds every role commit `h` names (spec/commits.md §4 Pending): those it lacks.
