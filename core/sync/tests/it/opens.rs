@@ -114,7 +114,7 @@ impl Facts {
                     }
                     out.insert(Unit::thing(*x), of(SourceClass::Reader, to, BTreeSet::new()));
                 }
-                None if self.writes.get(x).is_none_or(|w| w.is_empty()) => drop(out.insert(Unit::thing(*x), of(SourceClass::Wanted, BTreeMap::from([(Actor::PUBLIC, Role::Sync)]), BTreeSet::new()))),
+                None if self.writes.get(x).is_none_or(|w| w.is_empty()) => drop(out.insert(Unit::thing(*x), of(SourceClass::Wanted, BTreeMap::new(), BTreeSet::new()))),
                 // its role ended: held as it was until let go
                 None => drop(out.insert(Unit::thing(*x), of(SourceClass::Reader, to, BTreeSet::new()))),
             }
@@ -1014,6 +1014,29 @@ fn a_log_goes_with_the_thing_it_is_for() {
     w.run();
     assert_eq!(w.both(1, 2), []);
     assert_eq!(w.both(0, 1), [Unit::thing(x), Unit::log(m)]);
+}
+
+// §4 Wanted: what this node wants, and a log for it, is pulled from whoever repeats the name it was told and says it
+// holds it, and served to none but whom the roster gives a role
+#[test]
+fn a_wanted_thing_and_its_logs_are_served_by_the_roster_alone() {
+    let (x, m) = (t(1), t(9));
+    let mut w = Nodes::new(2);
+    w.nodes[0].facts.strongs.insert(x);
+    w.nodes[0].facts.logs.insert(m, BTreeSet::from([x]));
+    let (c0, _) = w.connect(0, 1);
+    let says = |unit: Unit, class, fors| Incoming::Push(Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units: vec![osis_proto::Named { unit: unit.name(), class: Some(class), fors }], more: false, at: None });
+    w.nodes[0].took(c0, says(Unit::thing(x), Reader, vec![]));
+    w.nodes[0].took(c0, says(Unit::log(m), Follower, vec![*blake_address(&x)]));
+    let given = |w: &Nodes| [Unit::thing(x), Unit::log(m)].map(|s| w.shares(0, 1).contains_key(&s).then(|| w.nodes[0].opens.gives(c0, &s)));
+    assert_eq!(given(&w), [Some(false); 2]);
+    // its roster came and gives it a role: the log is one it follows
+    w.writes(&[0], x, 1, (a(0), Some(Read)));
+    w.writes(&[0], x, 2, (a(1), Some(Read)));
+    w.nodes[0].settle();
+    w.nodes[0].took(c0, says(Unit::thing(x), Reader, vec![]));
+    w.nodes[0].took(c0, says(Unit::log(m), Follower, vec![*blake_address(&x)]));
+    assert_eq!(given(&w), [Some(true); 2]);
 }
 
 // ---- §6 ----

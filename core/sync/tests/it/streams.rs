@@ -206,6 +206,9 @@ impl Shared for Open {
         self.members(c).get(s)?;
         self.positions.get(&c)?.get(s).map(|(p, _)| *p)
     }
+    fn gives(&self, c: ConnId, s: &Unit) -> bool {
+        self.members(c).get(s).is_some_and(|m| m.own != SourceClass::Wanted)
+    }
 }
 
 fn member() -> Member {
@@ -3978,6 +3981,25 @@ fn a_wanter_is_served_the_roster_alone() {
     p.b.join_as(p.now, C, k, m);
     p.run();
     assert!(holds(&p, k, x));
+}
+
+// spec/sync-opens.md §4 Wanted: one that wants a thing serves nothing of it, listed or pushed, to a peer that says it
+// holds it and that no roster here gives a role (`Shared::gives`)
+#[test]
+fn a_wanter_serves_nothing_of_what_it_wants() {
+    let (mut p, k) = Pair::kept();
+    let role = p.a.takes(&k, 400, None);
+    p.a.hold(k, Holding::Wanted);
+    p.a.join_as(p.now, C, k, Member { class: SourceClass::Store, own: SourceClass::Wanted });
+    p.b.join_as(p.now, C, k, Member { class: SourceClass::Wanted, own: SourceClass::Store });
+    let y = p.b.takes(&k, 401, None);
+    p.run();
+    let pushed = p.a.takes(&k, 402, None);
+    p.run();
+    assert!(p.a.store.entry(&k, &y).unwrap().is_some(), "it pulls what it wants");
+    for b in [role, pushed] {
+        assert!(!holds(&p, k, b) && !knows(&p.b, p.b.src(), k, b));
+    }
 }
 
 // spec/sync-opens.md §2: nothing is pushed on a connection whose peer owes a proof, and what was held back goes

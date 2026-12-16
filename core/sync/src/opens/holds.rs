@@ -14,8 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Naming {
     pub class: SourceClass,
-    /// The actors its thing's roster gives a role, with it. Of a wanted thing, the public alone: it is named
-    /// to anyone.
+    /// The actors its thing's roster gives a role, with it: of a wanted thing, as far as it is held.
     pub to: BTreeMap<Actor, Role>,
     /// Of a log, the things it may be named for.
     pub fors: BTreeSet<Tid>,
@@ -145,7 +144,7 @@ fn naming(cx: &Cx, s: &Unit) -> Option<Naming> {
     match cx.store.synced(s).filter(|h| *h != Holding::Wanted) {
         Some(h) if s.kind == UnitKind::Log => Some(Naming { fors: cx.engine.log_for(&s.tid), ..of(class_of(h)) }),
         Some(h) => Some(Naming { to: cx.engine.served(&s.tid), ..of(class_of(h)) }),
-        None if s.kind == UnitKind::Thing && cx.engine.wants(&s.tid) => Some(Naming { to: BTreeMap::from([(Actor::PUBLIC, Role::Sync)]), ..of(SourceClass::Wanted) }),
+        None if s.kind == UnitKind::Thing && cx.engine.wants(&s.tid) => Some(Naming { to: cx.engine.served(&s.tid), ..of(SourceClass::Wanted) }),
         None => None,
     }
 }

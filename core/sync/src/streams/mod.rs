@@ -180,6 +180,8 @@ pub trait Shared {
     fn record(&self, c: ConnId) -> Option<RecordId>;
     /// Member S's reported position (spec/sync-opens.md §6), as opens folded streams' reports.
     fn reported(&self, c: ConnId, s: &Unit) -> Option<Position>;
+    /// Whether member S is served on `c`, not only pulled (`Opens::gives`).
+    fn gives(&self, c: ConnId, s: &Unit) -> bool;
 }
 
 /// What one step gives streams.
@@ -900,6 +902,9 @@ impl Shared for Opens {
     }
     fn reported(&self, c: ConnId, s: &Unit) -> Option<Position> {
         self.reported_at(c, s).map(|(p, _)| *p)
+    }
+    fn gives(&self, c: ConnId, s: &Unit) -> bool {
+        Opens::gives(self, c, s)
     }
 }
 

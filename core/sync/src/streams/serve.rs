@@ -268,8 +268,10 @@ impl Page {
 
 /// Whether entry `e` of S is shown the peer on `conn`: one that wants S's thing reads its roster alone, and
 /// is served the rest from the start once it holds it.
+///
+/// Invariant: sharing S is no leave to read it where this node wants S's thing (`Opens::gives`).
 fn shown(ctx: &Ctx, conn: ConnId, s: &Unit, e: &Entry) -> bool {
-    e.role() || ctx.shared.members(conn).get(s).is_some_and(|m| m.class != SourceClass::Wanted)
+    ctx.shared.members(conn).get(s).is_some_and(|m| e.role() || m.class != SourceClass::Wanted) && ctx.shared.gives(conn, s)
 }
 
 /// Where a read of the log stopped.

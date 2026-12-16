@@ -20,6 +20,8 @@ pub(super) struct Set {
     /// The things of `naming`, by address.
     things: BTreeMap<[u8; 32], Tid>,
     by_actor: BTreeMap<Actor, BTreeSet<Unit>>,
+    /// The things wanted.
+    wants: BTreeSet<Tid>,
     /// The held-set log: each unit's position, and the units by it. Logs have none.
     at: BTreeMap<Unit, u64>,
     log: BTreeMap<u64, Unit>,
@@ -31,7 +33,7 @@ pub(super) struct Set {
 
 impl Default for Set {
     fn default() -> Set {
-        Set { naming: Stamped::new("opens: naming"), things: BTreeMap::new(), by_actor: BTreeMap::new(), at: BTreeMap::new(), log: BTreeMap::new(), end: 0, log_on: BTreeMap::new(), loaded: false }
+        Set { naming: Stamped::new("opens: naming"), things: BTreeMap::new(), by_actor: BTreeMap::new(), wants: BTreeSet::new(), at: BTreeMap::new(), log: BTreeMap::new(), end: 0, log_on: BTreeMap::new(), loaded: false }
     }
 }
 
@@ -83,6 +85,12 @@ impl Set {
         }
         for x in g.difference(&f) {
             self.log_on.entry(*x).or_default().insert(s);
+        }
+        if s.kind == UnitKind::Thing {
+            match now.as_ref().is_some_and(|n| n.class == SourceClass::Wanted) {
+                true => drop(self.wants.insert(s.tid)),
+                false => drop(self.wants.remove(&s.tid)),
+            }
         }
         let address = split(&s.name()).1;
         if now.is_some() {
@@ -230,6 +238,20 @@ impl Opens {
     /// This side's class for S toward record `rid`'s peer.
     pub(super) fn own(&self, rid: RecordId, s: &Unit) -> Option<SourceClass> {
         named_to(self.set.naming.get(s), s, self.actors_of(rid)?)
+    }
+
+    /// Whether `conn`'s peer is served S, not only pulled from: where this node wants S's thing, only a peer the
+    /// roster gives a role as far as it is held here; a log, where it is so of a thing it is shared for.
+    ///
+    /// Invariant: a wanted thing is named to every peer and taken from whoever says it holds it, so that the two
+    /// share it says nothing of the peer.
+    pub fn gives(&self, conn: ConnId, s: &Unit) -> bool {
+        let Some((c, rid)) = self.conns.get(&conn).and_then(|c| Some((c, c.rec?))) else { return false };
+        let gives = |t: &Tid| !self.set.wanted(t) || self.set.naming.get(&Unit::thing(*t)).is_some_and(|n| role_of(n, &c.actors).is_some());
+        match s.kind {
+            UnitKind::Log => self.log_fors(rid, s).iter().any(gives),
+            _ => gives(&s.tid),
+        }
     }
 
     /// Whether what `rid` shares of S stands by the roster held here now.
@@ -398,7 +420,7 @@ impl Opens {
             self.dirty(rid).core = true;
         }
         // wanted things are in no list; stated first, the peer takes none for refused
-        let wants = self.set.by_actor.get(&Actor::PUBLIC).into_iter().flatten().filter(|s| self.set.wanted(&s.tid));
+        let wants = self.set.wants.iter().map(|t| Unit::thing(*t));
         let wants: Vec<Named> = wants.map(|s| Named::new(s.name(), Some(SourceClass::Wanted))).collect();
         self.send_pages(ctx, conn, wants, None);
         ctx.wire.push(conn, Msg::Units { kind: UnitsKind::Size, n, round, units: Vec::new(), more: false, at: None });
