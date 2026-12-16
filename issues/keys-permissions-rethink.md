@@ -31,6 +31,7 @@ Agents filled these in with rules in the spec. About half of a sample of past pr
 8. **Who sees what**: issues/roster-shown-past-promise.md, issues/blind-store-learns-past-promise.md.
 
 ## What any design must face
+- A removal that cancels writes others already took in cannot go with dropping replaced data, unless what users see depends on compaction (issues/content-rules.md, What waits for the keys rethink).
 - Equal admins, no coordinator and final removals cannot all hold with everyone able to read: that is the fork. Ranking admins does not avoid it.
 - A node cannot tell "no removal exists" from "nobody has told me".
 - Keys flow through holders. When a party leaves a holder, every thing that holder reads needs new keys, and whoever makes them must learn of the departure.

@@ -61,7 +61,7 @@ A snapshot does two jobs: it carries the live writes, and it vouches for them, s
 - **Own replaces (§6)**: delete. Goes with them: their index, their part in must-hold and uncovering (34 uses), untested validity paths (issues/untested-rules.md), work growing with held commits (issues/zero-growth.md). Their first reason, a writer without the purge right could not drop covered bodies, went when any valid writer's cover came to drop a body out of history (read). **Cost**: an aspect one author rewrites whole gets a snapshot about every second write, about 1.5 times the commits (counted from the trigger and `ENTRY_CHARGE`). Storage stays flat (run: with own replaces off, osis-sync's `growth::` tests pass, `single_writer_replace_grows_nothing` among them; 21 of osis-engine's 1,524 tests fail, each a test of own replaces or a fixture dropping bodies by them). If 1.5 is unwelcome, one own replace covering (issues/spec-rewrite.md, 21) is sound: a remover holds what its list names (argued).
 - **Superseded parts**: delete. Goes with them: `retention/memory.rs` (406 lines), `osis_crdt::supersede` (125), the model's (146); issues/keep-alive-never-sheds.md and issues/superseded-entries-at-blind-stores.md close as designed. **A user notices** memory: a value rewritten faster than it expires holds one commit per rewrite until each expires (`keep_alive`: two or three). That already holds at blind stores and at an aspect's root. Tess's connection-lived design (issues/connection-lived-data.md) replaces the rule anyway.
 
-### 3. One carrier rule in place of the re-snapshot duty. Safe now, after one sync-level check.
+### 3. One carrier rule in place of the re-snapshot duty. Waits: what a purge leaves is in question (below).
 A purge may let older content read again, so every writer owes a snapshot of the aspect (§8 Re-snapshot), a duty kept across restarts. Two general rules already give its result: a cover that lost a copy to a purge carries nothing dropped under it, so that body is fetched from any holder (§5, validity §2.6); and a body with live writes leaves a unit only with a carrier (sync-compaction §1).
 - **Proposal**: a writer holding a leftover whose live writes no loggable body carries writes a snapshot. No duty where the purged write was in no snapshot.
 - **Deletes**: §8 Re-snapshot, the purge half of `retention/resnapshots.rs` and its rows, and a whole-aspect snapshot per writer per purge of a live write, which costs the aspect's size, not the change's.
@@ -94,12 +94,20 @@ A dropped part keeps 9 to 17 bytes so a setting heard late can fetch it back (§
 
 ## What waits for the keys rethink
 - **May a write that a held valid snapshot carries be taken back?** This decides the first group of the map. Today it may: the rules then try to get the bodies back and still lose writes (issues/covered-drop-final.md). While a removal reaches back and validity is a function of what is held, I found nothing smaller. Content wants either "a snapshot's copy stands once written by a party then holding the role", or today's answer with the author's own bodies and the own cover kept as what lowers the loss. issues/snapshot-keeps-late-removed-write.md pulls the other way.
-- **Compaction is final** (Tess: once the old commits are dropped for a snapshot, what it merged cannot be taken apart again; a rule that needs them back is a mess). Today's rules accept this in one place and work against it in another:
-  - A removal never reaches a removed writer's write inside another writer's valid snapshot. Accepted.
-  - A purge or expiry works inside a snapshot, because live writes are kept apart there, each with its commit. Not affected. What the purged write had replaced is gone.
-  - **Not accepted**: a snapshot turns invalid when its own author is removed by a lowering that does not list it. Everyone's writes in it then fall, the honest ones included, and nodes ask each other for commits they have all dropped (issues/covered-drop-final.md has a case where the value is lost everywhere).
-  - Candidate rule: a snapshot under which a node dropped commits stands at that node whatever its author loses later, and a writer holding one passes it on by its next snapshot. Costs: a removed writer's backdated snapshot counts at nodes that had not heard of the removal, and spreads from them. What is unwanted inside goes by a purge, an ordinary new act. Not modelled: whether nodes that rejected the snapshot and nodes that took it come to read alike, above all where only readers took it.
-  - Re-judging from the old commits where a node still has them (history kept) must not change what that node reads, or it reads unlike a node without them.
+- **What a user sees depends on compaction** (Tess). Compaction is neither controlled by nor shown to a user, so no result may depend on whether or when it ran. Three things cannot all hold:
+  1. a write others already took in can be cancelled later, leaving things as if it had never been made;
+  2. replaced data is dropped, so rewriting does not grow storage;
+  3. what a user sees does not depend on when 2 happened.
+
+  Why: B replaces A, A is dropped, B is cancelled. Reading as if B had never been made takes A. A cancelling can always still come, since a node may be offline for any time, so no moment is safe for dropping A. Vision asks for 2 (Scale) and for predictable behaviour (Arbitrary values). It does not mention 1.
+
+  Today all three are attempted, and 3 gives way (read, not run):
+  - A removed writer's late write is cancelled, unless a writer that had not heard of the removal compacted it first (issues/snapshot-keeps-late-removed-write.md).
+  - Removing a snapshot's author can cancel other people's writes in it, or not, by who still holds the old commits (issues/covered-drop-final.md).
+  - Purging an edit brings back the value it replaced where that is still held, and nothing where it is not.
+  - A purge naming a commit works only where its header was kept (proposal 4).
+
+  No rule is proposed here: which of the three gives way is a question about the model. Proposal 3 waits for it.
 - **One dot form**: commit form alone deletes sessions, `Frontiers`, the overlap rule and its hole (issues/overlap-among-valid-commits.md). It costs about 80 bytes per commit leaving a write or tombstone in a snapshot, against 31 per session: too much for text unless the rethink puts most things on commit form anyway (guessed).
 - **Snapshots with an expiry** (crdt §8 Values) serve purge on replace over expiring bodies and a grant without history. If that grant goes, "no snapshot carries a write with an end" deletes them; an expiring body with other live writes then stays until its expiry (guessed).
 - Proposals 1 to 6 do not depend on the rethink.
