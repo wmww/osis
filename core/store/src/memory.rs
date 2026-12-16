@@ -37,9 +37,10 @@ struct FaultState {
     dead: bool,
     /// A planned `Fail` happened since the last `take_failed`.
     failed: bool,
-    /// Reads since `fail_read`, and the one to fail (0: none).
+    /// Reads since `fail_read`, the one to fail (0: none), and whether all after it fail too.
     reads: u64,
     bad_read: u64,
+    bad_stays: bool,
     /// `forbid_writes`: on, and the writes refused so far.
     forbid: bool,
     forbidden: u64,
@@ -60,18 +61,19 @@ impl Faults {
         s.writes = 0;
         s.plan = Some((n, fault));
     }
-    /// Fails read number `n` from now on (from 1; 0: none), once: a row, scan or blob read of a
-    /// backend or its views. The reads counted since the last call.
-    pub fn fail_read(&self, n: u64) -> u64 {
+    /// Fails read number `n` from now on (from 1; 0: none), once or with every later one
+    /// (`stays`): a row, scan or blob read of a backend or its views. The reads counted since the
+    /// last call.
+    pub fn fail_read(&self, n: u64, stays: bool) -> u64 {
         let mut s = self.lock();
-        s.bad_read = n;
+        (s.bad_read, s.bad_stays) = (n, stays);
         std::mem::take(&mut s.reads)
     }
     /// Called before a read (`fail_read`).
     fn read(&self) -> Result<(), BackendError> {
         let mut s = self.lock();
         s.reads += 1;
-        if s.reads == s.bad_read { Err(BackendError::Fault) } else { Ok(()) }
+        if s.reads == s.bad_read || s.bad_stays && s.reads > s.bad_read { Err(BackendError::Fault) } else { Ok(()) }
     }
     /// Clears the plan and the crash: the device is powered up again.
     pub fn revive(&self) {

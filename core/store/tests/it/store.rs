@@ -944,7 +944,7 @@ fn a_transaction_over_a_failed_read_commits_nothing() {
     commit(&mut s, &mut rng, |t| t.put_local(b"a", b"1", Shred::No).unwrap());
     let mut t = s.transaction(&mut rng).unwrap();
     let sp = t.savepoint();
-    backend.faults().fail_read(1);
+    backend.faults().fail_read(1, false);
     assert!(t.get_local(b"a").is_err());
     t.rollback_to(sp);
     t.put_local(b"b", b"2", Shred::No).unwrap();

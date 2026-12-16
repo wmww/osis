@@ -659,7 +659,7 @@ impl Engine {
             let e = match self.relink_field(&tid, &ak, &held, me, now) {
                 Ok(Some(e)) => e,
                 Ok(None) => continue,
-                Err(e @ Error::Store(_)) => return Err(e),
+                Err(e) if e.is_store() => return Err(e),
                 Err(_) => continue,
             };
             m.aspects.insert((tid, ak), e);

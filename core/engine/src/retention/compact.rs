@@ -757,7 +757,7 @@ impl Engine {
                 Ok(()) => {}
                 // a failed store, however the error came back (a store or blob write that failed
                 // closed the node, `Engine::closed`): the step fails, which closes the node
-                Err(e) if matches!(e, Error::Store(_)) || self.closed() => return Err(e),
+                Err(e) if e.is_store() || self.closed() => return Err(e),
                 // a snapshot this node cannot write (its own data, not its store) costs that aspect
                 // its compaction alone: it is weighed again once its estimate grows `FACTOR`-fold
                 // (`Trigger::failed`), and the step goes on to the others. Failing the step would

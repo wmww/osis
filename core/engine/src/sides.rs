@@ -1150,9 +1150,9 @@ impl crate::engine::Engine {
         self.core.tables.drops = drops;
         self.core.ix.held.requeue(queues);
         match (out, r) {
-            (Some(v), _) => v,
-            (None, Err(e)) => Err(e),
-            (None, Ok(())) => Err(Error::Misuse("trial")),
+            (Some(v), Err(e)) if !e.is_store() => v,
+            // it never ran, or a read it made failed
+            (_, r) => r.and(Err(Error::Misuse("trial"))),
         }
     }
 
@@ -1785,5 +1785,34 @@ mod tests {
         let defeated: std::collections::BTreeSet<osis_base::CommitId> = e.core.ix.defeated.iter().copied().collect();
         assert_eq!(defeated, l.iter().copied().collect(), "L alone is defeated");
     }
-}
 
+    // notes/local-store.md, Failed reads: a trial gives the failure of a read made in it, not
+    // what its code made of the failure.
+    #[test]
+    fn a_trial_over_a_failed_read_fails() {
+        let mut lp = synced(1);
+        let p = &mut lp.peers[0];
+        p.blob_disk.0.faults().fail_read(1, false);
+        let r = p.engine.undone(|tx| Ok(tx.blobs.get(&osis_base::BlobId([7; 32])).is_ok()));
+        assert!(matches!(r, Err(crate::Error::Store(_))), "{r:?}");
+        assert!(p.engine.undone(|tx| Ok(tx.blobs.get(&osis_base::BlobId([7; 32])).is_ok())).unwrap());
+    }
+
+    // spec/sync-compaction.md §2 Superseded parts: peers are asked again for what fell, never for
+    // what fell in a trial alone.
+    #[test]
+    fn what_falls_in_a_trial_asks_no_peer() {
+        let mut lp = synced(1);
+        let e = &mut lp.peers[0].engine;
+        let (t, ak) = (e.tid(), osis_base::Ak::new("x:v.0").unwrap());
+        let mut feed = e.fell_feed();
+        let mut fall = |tx: &mut crate::engine::Tx<'_>| {
+            crate::retention::memory::fell(tx, &t, &ak);
+            Ok(())
+        };
+        e.undone(&mut fall).unwrap();
+        assert_eq!(feed.added(), []);
+        e.run(&mut fall).unwrap();
+        assert_eq!(feed.added(), [t]);
+    }
+}

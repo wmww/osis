@@ -50,8 +50,7 @@ pub(crate) fn fell(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) {
         }
         tx.core.put_meta(c, m);
     }
-    tx.core.fell.insert(*tid);
-    tx.core.fell.remove(tid);
+    tx.core.work.fell.insert(*tid);
 }
 
 /// Forgets memory commit `c` once no part of it is held (each dropped or never received) and

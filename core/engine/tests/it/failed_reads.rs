@@ -1,6 +1,7 @@
-//! A store read that fails, once, at any read of an operation (`Faults::fail_read`): the
-//! operation gives the right answer, or the failure and an unchanged state; given again, it ends
-//! where a node no read failed at ends (notes/local-store.md, Failed reads).
+//! A store read that fails, once or with every later one, at any read of an operation
+//! (`Faults::fail_read`): the operation gives the right answer, or the failure and an unchanged
+//! state; given again, it ends where a node no read failed at ends (notes/local-store.md, Failed
+//! reads).
 
 use crate::common::*;
 use osis_base::{Role, Tid, Value};
@@ -67,20 +68,21 @@ impl Sweep {
         for disk in 0..2 {
             let faults = |p: &Peer| [&p.backend, &p.blob_disk.0][disk].faults().clone();
             let mut p = here.copy().unwrap();
-            faults(&p).fail_read(0);
+            faults(&p).fail_read(0, false);
             op(&mut p).unwrap();
-            let reads = faults(&p).fail_read(0);
+            let reads = faults(&p).fail_read(0, false);
             p.tick().unwrap();
             let want = seen(&mut p, &self.things);
             let step = reads / self.most + 1;
             // a copy's end checks its index against its store
-            for n in (step.div_ceil(2)..=reads).step_by(step as usize) {
-                let what = format!("{name}, disk {disk}, read {n} of {reads}");
+            for (i, n) in (step.div_ceil(2)..=reads).step_by(step as usize).enumerate() {
+                let stays = i % 2 == 1;
+                let what = format!("{name}, disk {disk}, read {n} of {reads}{}", if stays { " and all after" } else { "" });
                 let mut p = here.copy().unwrap();
                 let f = faults(&p);
-                f.fail_read(n);
+                f.fail_read(n, stays);
                 let r = op(&mut p);
-                f.fail_read(0);
+                f.fail_read(0, false);
                 let closed = p.engine.closed();
                 if closed {
                     p.restart_with(n, cold()).unwrap();

@@ -860,8 +860,7 @@ pub struct Core {
     /// Things a held memory part fell on (turned invalid or purged, `retention::memory::fell`):
     /// node-sync asks its peers for their live ephemeral entries of the units holding them again
     /// (`Engine::fell_feed`, spec/sync-compaction.md §1 A snapshot turning invalid). Each is told
-    /// to the feed and goes (`fell`): the set holds none. One told in a transaction rolled back
-    /// is asked for needlessly.
+    /// to the feed and goes once its transaction committed (`Work::fell`): the set holds none.
     pub fell: memo::StampedSet<Tid>,
     /// Drop table subjects whose act faulted alone (`retention::drops::act_steps`): taken as
     /// agreeing with their verdict until the next open, which starts it empty.
@@ -1757,10 +1756,7 @@ fn then<T, U>(r: Result<T>, f: impl FnOnce() -> Result<U>) -> Result<T> {
 /// `r`, the outcome of work that rests on the store and blob reads since `reads`: a read that
 /// failed in it is the outcome, whatever the work made of the failure (an answer, a fault).
 pub(crate) fn sound<T>(reads: &osis_store::Reads, r: Result<T>) -> Result<T> {
-    match r {
-        Err(e) if e.is_store() => Err(e),
-        r => reads.sound().map_err(Error::from).and(r),
-    }
+    reads.sound().map_err(Error::from).and(r)
 }
 
 /// The transaction's end, steps 1 and 2 (notes/engine.md): the flows while their writes bring
@@ -2497,6 +2493,10 @@ impl Engine {
                 undoable.end(false);
                 self.core.committed();
                 let work = std::mem::take(&mut self.core.work);
+                for t in work.fell {
+                    self.core.fell.insert(t);
+                    self.core.fell.remove(&t);
+                }
                 if work.own_wait {
                     self.core.own_partway += work.own_made;
                 }
@@ -2548,7 +2548,6 @@ impl Engine {
         // the trigger's estimates and due aspects (in memory, an open starts them empty): a write
         // that failed counted more than landed, which costs a weighing at most
         fresh.compaction = std::mem::take(&mut self.core.compaction);
-        fresh.fell = self.core.fell.clone();
         fresh.faults.pulled_anew = self.core.faults.pulled_anew.take();
         fresh.kept_at_readers = std::mem::take(&mut self.core.kept_at_readers);
         for t in fresh.kept_at_readers.iter().copied().collect::<Vec<_>>() {

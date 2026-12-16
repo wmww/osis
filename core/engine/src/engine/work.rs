@@ -45,6 +45,8 @@ pub(crate) struct Work {
     /// The commits on durable signal aspects `edits::settle` refolds besides those the changed
     /// commits name: a keep bound passed with no meta changing (`edits::time_passed`).
     pub(crate) refold: OrdSet<(Tid, Ak, CommitId)>,
+    /// The things a held memory part fell on, told once it commits (`Core::fell`).
+    pub(crate) fell: OrdSet<Tid>,
     /// It writes states no held body gives (`Engine::damage_index`: another build's rules), so
     /// the rebuild check (`apply::check_rebuilt`) skips it.
     #[cfg(debug_assertions)]
@@ -55,9 +57,9 @@ impl Work {
     /// Whether anything but a count was noted since `m` (a read counts).
     #[cfg(debug_assertions)]
     pub(super) fn moved_since(&self, m: &Work) -> bool {
-        let Work { written, dirty, counted: _, listed, dating, gone, batched, own_wait, own_made, wrote_on, names_moved, learned, refold, unchecked } = self;
+        let Work { written, dirty, counted: _, listed, dating, gone, batched, own_wait, own_made, wrote_on, names_moved, learned, refold, fell, unchecked } = self;
         dating.moved_since(&m.dating)
             || (written, dirty, listed, gone, batched) != (&m.written, &m.dirty, &m.listed, &m.gone, &m.batched)
-            || (own_wait, own_made, wrote_on, names_moved, learned, refold, unchecked) != (&m.own_wait, &m.own_made, &m.wrote_on, &m.names_moved, &m.learned, &m.refold, &m.unchecked)
+            || (own_wait, own_made, wrote_on, names_moved, learned, refold, fell, unchecked) != (&m.own_wait, &m.own_made, &m.wrote_on, &m.names_moved, &m.learned, &m.refold, &m.fell, &m.unchecked)
     }
 }
