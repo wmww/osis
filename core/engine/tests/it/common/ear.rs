@@ -437,13 +437,24 @@ struct Act {
     /// Whether it makes a key.
     rotates: bool,
     names: Vec<CommitId>,
+    /// The grants of the path it states, each by its actor and the thing it is on.
+    hops: Vec<(Actor, Tid)>,
+    /// Of a removal that keeps what its writer had received: what it names so.
+    list: Option<BTreeSet<CommitId>>,
     after: usize,
 }
 
 impl Act {
     fn of(h: &Header, on: Tid, after: usize) -> Act {
         let r = h.role.clone().unwrap_or_default();
-        Act { ts: h.ts, by: h.author, key: h.key, on, names: r.names().copied().collect(), ends: r.ends, closes: r.closes, gives: BTreeMap::new(), rotates: false, after }
+        let mut way = vec![h.author];
+        if let osis_commit::Paths::One(p) = &h.path {
+            way.extend(p.to(&on));
+        }
+        way.push(on);
+        let hops = way.windows(2).map(|w| (Actor::Thing(w[0]), w[1])).chain(h.key.map(|k| (Actor::Key(k), h.author))).collect();
+        let list = h.frontier.as_ref().map(|f| f.iter().copied().collect());
+        Act { ts: h.ts, by: h.author, key: h.key, on, names: r.names().copied().collect(), hops, list, ends: r.ends, closes: r.closes, gives: BTreeMap::new(), rotates: false, after }
     }
 }
 
@@ -550,25 +561,40 @@ impl Log {
     }
 
     /// The rosters in the reading that trusts `side`, after each act that stands, oldest first, up to `to`.
-    fn replay(&self, side: Option<Tid>, to: Ts, each: impl FnMut(Ts, &Roster)) -> Roster {
+    fn replay(&self, side: Option<Tid>, to: Ts, each: impl FnMut(&(&CommitId, &Act), &Roster)) -> Roster {
         self.walk(side, to, true, each)
     }
 
     /// `replay`, or where not `ends` as if nothing given had ever ended.
-    fn walk(&self, side: Option<Tid>, to: Ts, ends: bool, each: impl FnMut(Ts, &Roster)) -> Roster {
+    fn walk(&self, side: Option<Tid>, to: Ts, ends: bool, each: impl FnMut(&(&CommitId, &Act), &Roster)) -> Roster {
         let fallen: BTreeSet<CommitId> = side.iter().flat_map(|s| self.crossed().into_iter().filter_map(|(a, b)| if self.acts[&a].by == *s { Some(b) } else { (self.acts[&b].by == *s).then_some(a) })).collect();
         self.walk_but(&fallen, to, ends, each)
     }
 
+    /// Whether `a`, the `n`th of `acts`, by which its author ends `e` as an admin, takes its own power with it: it has
+    /// it by what rests on `e`'s grant and its list does not keep (spec/validity.md §1.5). Such a one ends nothing.
+    fn unmakes_itself(&self, acts: &[(&CommitId, &Act)], n: usize, a: &Act, e: &Actor) -> bool {
+        let Some(list) = &a.list else { return false };
+        let goes = |(c, x): &(&CommitId, &Act)| x.hops.contains(&(*e, a.on)) && !list.contains(c) && !(x.gives.is_empty() && x.ends.is_empty());
+        let gone: BTreeSet<CommitId> = acts[..n].iter().filter(|x| goes(x)).map(|x| *x.0).collect();
+        if gone.is_empty() {
+            return false;
+        }
+        let before: BTreeSet<CommitId> = acts[..n].iter().map(|x| *x.0).filter(|c| !gone.contains(c)).collect();
+        let but = self.acts.keys().filter(|c| !before.contains(c)).copied().collect();
+        let by: BTreeSet<Actor> = [Actor::Thing(a.by)].into_iter().chain(a.key.map(Actor::Key)).collect();
+        self.walk_but(&but, a.ts, true, |_, _| ()).role(&by, &a.on, a.ts).is_none_or(|x| x.role < Role::Admin)
+    }
+
     /// `walk` of all acts but `fallen`.
-    fn walk_but(&self, fallen: &BTreeSet<CommitId>, to: Ts, ends: bool, mut each: impl FnMut(Ts, &Roster)) -> Roster {
+    fn walk_but(&self, fallen: &BTreeSet<CommitId>, to: Ts, ends: bool, mut each: impl FnMut(&(&CommitId, &Act), &Roster)) -> Roster {
         let mut r = Roster::default();
         for (t, a) in &self.admins {
             r.on.entry(*t).or_default().insert(*a, Given { role: Role::Admin, until: None, may_grant: false, since: None });
         }
         let mut acts: Vec<(&CommitId, &Act)> = self.acts.iter().filter(|(c, a)| a.ts <= to && !fallen.contains(c)).collect();
         acts.sort_by_key(|(c, a)| (a.ts, a.by, **c));
-        for (_, a) in acts {
+        for (n, (_, a)) in acts.iter().enumerate() {
             let by: BTreeSet<Actor> = [Actor::Thing(a.by)].into_iter().chain(a.key.map(Actor::Key)).collect();
             let has = r.role(&by, &a.on, a.ts);
             let admin = has.is_some_and(|x| x.role == Role::Admin);
@@ -578,7 +604,7 @@ impl Log {
             let own: BTreeMap<Actor, bool> = a.ends.iter().filter(|e| !admin && by.contains(e)).map(|e| (*e, a.gives.get(e).is_none_or(|g| on.get(e).is_some_and(|o| g.role < o.role)))).collect();
             for e in &a.ends {
                 // an admin's, one's own, or one that ran out
-                if ends && (admin || own.get(e) == Some(&true) || writes && on.get(e).is_some_and(|g| g.over(a.ts))) {
+                if ends && (admin && !self.unmakes_itself(&acts, n, a, e) || own.get(e) == Some(&true) || writes && on.get(e).is_some_and(|g| g.over(a.ts))) {
                     on.remove(e);
                 }
             }
@@ -597,7 +623,7 @@ impl Log {
             if a.rotates && writes {
                 r.keyed.insert(a.on);
             }
-            each(a.ts, &r);
+            each(&acts[n], &r);
         }
         r
     }
@@ -631,7 +657,7 @@ impl Log {
             let reads = |r: &Roster, at: Ts| r.ways(who, &o.on, at).iter().any(|(_, x)| x.role >= Role::Read && x.since.is_none_or(|s| s <= o.ts));
             let then = self.replay(side, o.ts, |_, _| ());
             may |= reads(&then, o.ts);
-            self.replay(side, Ts::MAX, |at, r| may |= at >= o.ts && reads(r, at));
+            self.replay(side, Ts::MAX, |(_, a), r| may |= a.ts >= o.ts && reads(r, a.ts));
             if may || self.excused(side, who, o) {
                 return None;
             }
@@ -652,7 +678,7 @@ impl Log {
     /// Whether `who` had `need` by a way it lost, each loss on it one that `o`'s author had not heard of.
     fn unheard(&self, side: Option<Tid>, who: &BTreeSet<Actor>, o: &Origin, need: Role) -> bool {
         self.lost_ways(side, who, o, need).iter().any(|(way, _, lost)| {
-            lost.iter().all(|(i, a)| self.ended_by(&way[*i], a, o.ts).is_some_and(|x| self.party(&o.by).is_some_and(|w| !self.heard_by(side, way, *i, Some(x), o.ts, o.after).contains(&w))))
+            lost.iter().all(|(i, a)| self.ended_by(side, &way[*i], a, o.ts).is_some_and(|x| self.party(&o.by).is_some_and(|w| !self.heard_by(side, way, *i, Some(x), o.ts, o.after).contains(&w))))
         })
     }
 
@@ -677,17 +703,25 @@ impl Log {
         self.parties.iter().position(|p| p.contains(&Actor::Thing(*by)))
     }
 
-    /// The last act by `to` that took `a`'s grant on `t` down, or closed `a`.
-    fn ended_by(&self, t: &Tid, a: &Actor, to: Ts) -> Option<(&CommitId, &Act)> {
-        self.acts.iter().filter(|(_, x)| x.ts <= to && (x.on == *t && x.ends.contains(a) || x.closes && Some(x.on) == a.thing())).max_by_key(|(_, x)| x.ts)
+    /// The last act by `to` that took `a`'s grant on `t` down, or closed `a`: not one that came to nothing.
+    fn ended_by(&self, side: Option<Tid>, t: &Tid, a: &Actor, to: Ts) -> Option<(&CommitId, &Act)> {
+        let (mut was, mut by) = (self.admins.get(t).filter(|x| *x == a).map(|_| Role::Admin), None);
+        self.replay(side, to, |(c, _), r| {
+            let is = r.on.get(t).and_then(|g| g.get(a)).filter(|_| a.thing().is_none_or(|m| !r.closed.contains(&m))).map(|g| g.role);
+            if is < was {
+                by = Some(**c);
+            }
+            was = is;
+        });
+        self.acts.get_key_value(&by?)
     }
 
-    /// Who had heard by `at`, the `to`th quiet past, of `act` on the `i`th thing of `way`: its author, whoever was given
-    /// it, and at each quiet whoever is linked to one who had, both holding that thing or one above it. What ran
-    /// out by the clock is known to all.
+    /// Who had heard by `at`, the `to`th quiet past, of `act` on the `i`th thing of `way`: its author, unless hostile
+    /// (what it signs its node may never take), whoever was given it, and at each quiet whoever is linked to one who had,
+    /// both holding that thing or one above it. What ran out by the clock is known to all.
     fn heard_by(&self, side: Option<Tid>, way: &[Tid], i: usize, act: Option<(&CommitId, &Act)>, at: Ts, to: usize) -> BTreeSet<usize> {
         let Some((id, act)) = act else { return (0..self.parties.len()).collect() };
-        let mut heard: BTreeSet<usize> = self.party(&act.by).into_iter().collect();
+        let mut heard: BTreeSet<usize> = self.party(&act.by).filter(|_| !self.hostile.contains(&act.by)).into_iter().collect();
         heard.extend((0..self.parties.len()).filter(|n| self.given.get(&(*n, *id)).is_some_and(|t| *t < at)));
         for q in self.quiets.get(act.after..to).unwrap_or_default() {
             let r = self.replay(side, q.now, |_, _| ());
@@ -710,7 +744,7 @@ impl Log {
         let then = self.replay(side, o.ts, |_, _| ());
         let ran_out = then.on.get(t).and_then(|g| g.get(a)).filter(|g| g.over(o.ts)).copied();
         let ender = if ran_out.is_some_and(|g| g.role == Role::Admin) { Role::Admin } else { Role::Write };
-        let act = self.ended_by(t, a, o.ts).filter(|_| ran_out.is_none());
+        let act = self.ended_by(side, t, a, o.ts).filter(|_| ran_out.is_none());
         if i == 0 && ran_out.is_some() {
             // whoever writes next and may end it does
             let over = |x: &&Origin| ran_out.is_some_and(|g| g.over(x.ts));

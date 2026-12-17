@@ -103,9 +103,13 @@ fn swapped(p: &mut Peer, b: &CommitBlob, x: &[u8], y: &[u8]) -> Option<Package> 
         r.basis.iter_mut().chain(&mut r.beside).for_each(|c| c.0 = id(c.0));
         r.supersedes.iter_mut().for_each(|k| k.0 = id(k.0));
         r.ends.iter_mut().for_each(|a| *a = actor(*a));
+        // a header marks the grants its part puts, under its own blind
+        r.marks.clear();
         r.sort();
         r
     });
+    let puts = b.parts.iter().filter(|p| h.aspects[p.ai].ak.as_str() == "roles.0").filter_map(|p| part(b, p.ai)).flat_map(|v| ct::ROLES.decode(&v).unwrap_or_default());
+    cb.puts = puts.filter_map(|(a, g)| Some((actor(a), g.secret?))).collect();
     // a thing it writes whose record it lacks it cannot sign for
     if cb.aspects.iter().any(|a| !p.engine.closure_reads(&a.tid)) {
         return None;
@@ -149,19 +153,24 @@ fn names_every_id(hostile: Role, act: impl Fn(&mut World)) {
     assert_eq!(made.header.author, w.node(2));
     let (ids, t) = (w.ids(), w.things["t"]);
     let mut taken = 0;
+    let at = osis_base::Ts::make(osis_base::Clock::now_wall_ms(&*w.nodes[2].clock), 0).unwrap();
     for kind in [&ids.keys, &ids.commits, &ids.things, &ids.key_actors] {
         for (x, y) in kind.iter().flat_map(|x| kind.iter().filter(move |y| *y != x).map(move |y| (x, y))) {
             let Some(p) = swapped(&mut w.nodes[2], &made, x, y) else { continue };
-            for n in [0, 3, 4, 5] {
+            for n in [0, 2, 3, 4, 5] {
                 let _ = w.nodes[n].receive(&p);
-                taken += usize::from(w.nodes[n].engine.header(&p.id).is_some());
+                if w.nodes[n].engine.header(&p.id).is_some() {
+                    w.ears.log.gave(n, p.id, at);
+                    taken += 1;
+                }
             }
         }
     }
     assert!(taken > 20, "{taken} taken");
     w.tell();
     let all = w.makes_of(0, &t);
-    for n in [3, 5] {
+    // of those it did not remove
+    for n in [(3, "#3"), (5, "M")].into_iter().filter(|x| w.role(0, "t", x.1) >= Some(Read)).map(|x| x.0).collect::<Vec<_>>() {
         let its = w.makes_of(n, &t);
         let (a, b): (Vec<_>, Vec<_>) = (all.iter().filter(|x| !its.contains(x)).collect(), its.iter().filter(|x| !all.contains(x)).collect());
         assert!(a.is_empty() && b.is_empty(), "node 0 makes of t\n{a:#?}\nand node {n}\n{b:#?}");
@@ -205,7 +214,6 @@ fn in_a_grant() {
 }
 
 #[test]
-#[ignore = "issues/swapped-removal-test-by-seed.md"]
 fn in_a_removal() {
     names_every_id(Admin, |w| w.removes(2, "t", "#4"));
 }
@@ -283,4 +291,51 @@ fn in_an_addendum() {
         let op = osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(Value::Bytes(of(g, true).0.to_vec()))], op: osis_crdt::Op::Put(list.to_value()) };
         m.op(t, &ct::ADDENDA, op).unwrap();
     });
+}
+
+// spec/sync-judgement.md §2 Logs: a statement is in its thing's log where one that gives names it, also where that one
+// gives only as another names it, and leaves it with them. Whichever of them has the lower ID, who takes them is as one
+// opened with them.
+#[test]
+fn a_statement_named_by_what_is_named() {
+    let mut w = World::new(5);
+    w.make(&["M"]);
+    w.given(&[("M", "#1", Read), ("M", "#2", Read), ("M", "#3", Admin), ("M", "#4", Read)]);
+    let m = w.things["M"];
+    let stated = w.made.iter().find(|p| {
+        let h = CommitBlob::decode(&p.bytes).unwrap().header;
+        h.role.is_some() && h.aspects[0].tid == m && h.author == w.node(1)
+    });
+    let stated = stated.unwrap().id;
+    let mut lower = BTreeSet::new();
+    for n in 0..8 {
+        let mut w = w.copy();
+        w.nodes.iter().for_each(|p| p.clock.advance(1_000 * n));
+        // a reader's key counts for nothing
+        w.nodes[2].engine.rotate_naming(&m, stated).unwrap();
+        let names = |p: &Peer, c: &CommitId| p.engine.header(c).unwrap().role.as_ref().is_some_and(|r| r.basis.contains(&stated));
+        let idle = w.nodes[2].engine.commit_ids().into_iter().find(|c| names(&w.nodes[2], c)).unwrap();
+        let p = w.nodes[2].engine.package(&idle).unwrap().unwrap();
+        w.nodes[4].receive(&p).unwrap();
+        assert!(!w.nodes[4].engine.gives(&idle));
+        w.nodes.iter().for_each(|p| p.clock.advance(1_000));
+        let mut before = w.copy();
+        before.removes(0, "M", "#3");
+        before.note();
+        w.nodes.iter().for_each(|p| p.clock.advance(1_000));
+        w.nodes[3].receive(&p).unwrap();
+        w.removes(3, "M", "#2");
+        w.note();
+        let end = w.made.iter().map(|p| CommitBlob::decode(&p.bytes).unwrap()).find(|b| b.header.role.as_ref().is_some_and(|r| r.is_end())).unwrap();
+        let p = swapped(&mut w.nodes[3], &end, &end.header.role.as_ref().unwrap().basis[0].0, &idle.0).unwrap();
+        w.nodes[4].receive(&p).unwrap();
+        assert!(w.nodes[4].engine.gives(&idle) && w.nodes[4].engine.gives(&stated));
+        reopened(&mut w.nodes[4].copy().unwrap(), 5);
+        // who signed it was removed before
+        before.made.iter().for_each(|p| drop(w.nodes[4].receive(p).unwrap()));
+        assert!(!w.nodes[4].engine.gives(&p.id) && !w.nodes[4].engine.gives(&idle));
+        reopened(&mut w.nodes[4].copy().unwrap(), 5);
+        lower.insert(stated < idle);
+    }
+    assert_eq!(lower.len(), 2, "both orders");
 }
