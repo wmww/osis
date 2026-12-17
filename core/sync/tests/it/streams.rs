@@ -3969,6 +3969,44 @@ fn a_role_entry_never_given_holds_back_no_stamp() {
     assert!(holds(&p, k, x));
 }
 
+// spec/sync-judgement.md §4 (What a source holds: each row's want judged again when what it reads moves): an
+// entry shown before its source went, and judged again while no source was up, is fetched once one is. Fails
+// where who shares the unit is read and not followed.
+#[test]
+fn an_entry_judged_with_no_source_up_is_fetched_once_one_is() {
+    let (mut p, k) = Pair::kept();
+    let x = p.a.stamped(&k, INLINE_LIMIT as usize + 500, true);
+    p.join(k);
+    p.run_with(|ab, m| ab && m.kind() == 20);
+    assert!(knows(&p.b, p.b.src(), k, x) && !holds(&p, k, x), "shown, its fetch unanswered");
+    p.held.clear();
+    for side in [&mut p.a, &mut p.b] {
+        side.streams.closed(C);
+    }
+    // what its stamp is judged by moves, and stands as it did
+    p.b.table.writers.remove(&1);
+    p.b.table.writers.insert(1);
+    p.b.with(p.now, |s, c| s.tick(c)).unwrap();
+    p.take_again();
+    p.run();
+    assert!(holds(&p, k, x));
+}
+
+// spec/sync-status.md §1 (Sources and caught up): S is busy while a body of it is asked for: a source is caught up on S only once it
+// answered what it was asked for by commit ID, so no pass ends before.
+#[test]
+fn a_body_asked_by_id_keeps_s_busy_until_answered() {
+    let (mut p, s, _) = Pair::read_one();
+    assert!(p.b.streams.caught_up(C, &s));
+    let id = osis_engine::sync::BodyId::of(osis_base::CommitId([7; 32]), None);
+    p.b.with(p.now, |st, ctx| st.ask_in(ctx, C, s, Ask::Body(id)));
+    p.run_with(|ab, m| ab && matches!(m, Msg::Wanted { .. }));
+    assert!(!p.b.streams.caught_up(C, &s), "asked and not answered");
+    p.release();
+    p.run();
+    assert!(p.b.streams.caught_up(C, &s));
+}
+
 // A stamp a store takes goes on an entry held with none, or in place of one no store takes now, and replaces no
 // other (spec/sync-streams.md §4 Applying), at a reader and a store
 #[test]

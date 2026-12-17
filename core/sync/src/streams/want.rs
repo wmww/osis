@@ -202,20 +202,18 @@ fn judge_one(ctx: &mut Ctx, roles_in: &mut dyn FnMut(&mut Ctx) -> bool, s: &Unit
 fn roles_in(ctx: &mut Ctx, at: &Roles, s: &Unit, b: &BlobId) -> bool {
     let mut units = ctx.ground.logs(s);
     units.push(*s);
-    at.holders.get(s).into_iter().flatten().any(|c| {
-        let Some(src) = at.pull.get(c).map(|p| p.src) else { return false };
-        let shows = |u: &Unit, b: &BlobId| at.known.knows(src, u, b) || at.known.knows(crate::store::Source::Conn(*c), u, b);
+    at.holders.get(s).into_iter().flatten().any(|(c, src)| {
+        let shows = |u: &Unit, b: &BlobId| at.known.knows(*src, u, b) || at.known.knows(crate::store::Source::Conn(*c), u, b);
         units.iter().all(|u| !at.listing.contains(&(*c, *u)) && !at.roles.get(u).is_some_and(|rs| rs.iter().any(|r| shows(u, r) || !at.known.present(u, r)))) && (shows(s, b) || !at.known.present(s, b))
     })
 }
 
-/// What `roles_in` reads of streams.
+/// What `roles_in` reads of streams: stamped, each of them, as a want rests on it.
 pub(super) struct Roles<'a> {
     roles: &'a Stamped<Unit, BTreeSet<BlobId>>,
     known: &'a super::Known,
     listing: &'a StampedSet<(crate::types::ConnId, Unit)>,
-    holders: &'a BTreeMap<Unit, BTreeSet<crate::types::ConnId>>,
-    pull: &'a BTreeMap<crate::types::ConnId, super::pull::Pulling>,
+    holders: &'a Stamped<Unit, BTreeMap<crate::types::ConnId, crate::store::Source>>,
 }
 
 impl Streams {
@@ -231,7 +229,7 @@ impl Streams {
                 self.wants.retry.insert(k);
             }
         }
-        let Streams { wants, known, listing, holders, pull, .. } = self;
+        let Streams { wants, known, listing, holders, .. } = self;
         let mut refused = Vec::new();
         for k in wants.fx.due() {
             // one held now is wanted no more (`Known::settle` tells it too, later in the step)
@@ -239,7 +237,7 @@ impl Streams {
                 wants.held(k.0, k.1);
                 continue;
             }
-            if let Some((_, now)) = wants.fx.settle(&k, || judge(ctx, known, |ctx| roles_in(ctx, &Roles { roles: &wants.roles, known, listing: &listing.set, holders, pull }, &k.0, &k.1), &k.0, &k.1)) {
+            if let Some((_, now)) = wants.fx.settle(&k, || judge(ctx, known, |ctx| roles_in(ctx, &Roles { roles: &wants.roles, known, listing: &listing.set, holders }, &k.0, &k.1), &k.0, &k.1)) {
                 wants.note(k.0, k.1, now);
                 wants.role(k.0, k.1, matches!(now, Want::Fetch((0, _)) | Want::Take) && known.announcements(&k.0, &k.1).iter().any(|(_, (w, _))| w.is_open()));
                 if now == Want::Refused {
@@ -266,13 +264,13 @@ impl Streams {
 
     /// `roles_in`, as the wants stand.
     pub(super) fn roles_in(&self, ctx: &mut Ctx, s: &Unit, b: &BlobId) -> bool {
-        let at = Roles { roles: &self.wants.roles, known: &self.known, listing: &self.listing.set, holders: &self.holders, pull: &self.pull };
+        let at = Roles { roles: &self.wants.roles, known: &self.known, listing: &self.listing.set, holders: &self.holders };
         roles_in(ctx, &at, s, b)
     }
 
     /// Entry `b` of S, refused for its stamp, told to every connection showing it.
     fn tell_refused(&mut self, s: Unit, b: BlobId) {
-        let conns: Vec<_> = self.holders.get(&s).into_iter().flatten().copied().filter(|c| self.pull.get(c).is_some_and(|p| self.known.knows(p.src, &s, &b) || self.known.knows(crate::store::Source::Conn(*c), &s, &b))).collect();
+        let conns: Vec<_> = self.holders.get(&s).into_iter().flatten().filter(|(c, src)| self.known.knows(**src, &s, &b) || self.known.knows(crate::store::Source::Conn(**c), &s, &b)).map(|x| *x.0).collect();
         for c in conns {
             self.refused(c, s, b, Code::NO_STAMP);
         }
@@ -291,14 +289,14 @@ impl Streams {
 
     /// `k`'s want as it holds now.
     fn want_of(&mut self, ctx: &mut Ctx, k: (Unit, BlobId)) -> Want {
-        let Streams { wants, known, listing, holders, pull, .. } = self;
+        let Streams { wants, known, listing, holders, .. } = self;
         if !wants.fx.wants(&k) {
             return Want::No;
         }
         if let Some(v) = wants.fx.current(&k) {
             return v;
         }
-        match wants.fx.settle(&k, || judge(ctx, known, |ctx| roles_in(ctx, &Roles { roles: &wants.roles, known, listing: &listing.set, holders, pull }, &k.0, &k.1), &k.0, &k.1)) {
+        match wants.fx.settle(&k, || judge(ctx, known, |ctx| roles_in(ctx, &Roles { roles: &wants.roles, known, listing: &listing.set, holders }, &k.0, &k.1), &k.0, &k.1)) {
             Some((_, v)) => {
                 wants.note(k.0, k.1, v);
                 v
@@ -314,7 +312,7 @@ impl Streams {
         if !matches!(v, Want::Take | Want::Fetch(_)) || self.pull.values().any(|p| p.has(&s, &b)) {
             return None;
         }
-        let shows: Vec<(crate::types::ConnId, (Wrap, Option<Stamp>))> = self.holders.get(&s).into_iter().flatten().filter_map(|c| {
+        let shows: Vec<(crate::types::ConnId, (Wrap, Option<Stamp>))> = self.holders.get(&s).into_iter().flat_map(BTreeMap::keys).filter_map(|c| {
             let p = self.pull.get(c).filter(|p| !p.failed(&s, &b))?;
             Some((*c, [p.src, crate::store::Source::Conn(*c)].into_iter().find_map(|src| self.known.announced(src, &s, &b))?))
         }).collect();

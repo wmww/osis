@@ -582,10 +582,11 @@ impl Pulling {
         self.queue.at.keys().copied().chain(self.fetches.values().flat_map(|(v, ..)| v.iter().copied())).collect()
     }
 
-    /// The units of `under_way`.
+    /// The units of `under_way`, and of what is asked by commit ID here: a pass ends with each answer in.
     pub(super) fn units_under_way(&self) -> BTreeSet<Unit> {
         let mut out = self.queue.units();
         out.extend(self.fetches.values().flat_map(|(v, ..)| v.iter().map(|x| x.0)));
+        out.extend(self.wants.values().flat_map(|(v, _)| v.iter().map(|x| x.0)));
         out
     }
 
@@ -741,6 +742,7 @@ impl Streams {
         let src = self.source(ctx.shared, conn);
         let cursor = self.place(ctx.store, src).cursor.clone();
         self.pull.entry(conn).or_insert_with(|| Pulling::new(src, cursor, self.wants.failed_at()));
+        self.held_on(s, conn, Some(src));
         // whether it keeps S in a blind store, as it opened: the record's, kept with what its stream shows
         // (read judges what is owed there by it while the source is away); it moves only with an
         // open, and the same class again writes nothing
@@ -761,7 +763,7 @@ impl Streams {
         self.pull.insert(conn, Pulling::new(src, cursor, self.wants.failed_at()));
         let members: Vec<Unit> = ctx.shared.members(conn).keys().copied().collect();
         for s in members {
-            self.holders.entry(s).or_default().insert(conn);
+            self.held_on(s, conn, Some(src));
             self.first.joined(conn, s);
             self.served_joined(conn, s);
             self.join_member(ctx, conn, s, false);
@@ -1368,7 +1370,7 @@ impl Streams {
 
     /// The sources of the connections S is shared on.
     pub(super) fn holding_sources(&self, s: Unit) -> Vec<Source> {
-        let srcs: BTreeSet<Source> = self.holders.get(&s).into_iter().flatten().filter_map(|c| self.pull.get(c).map(|p| p.src)).collect();
+        let srcs: BTreeSet<Source> = self.holders.get(&s).into_iter().flat_map(BTreeMap::values).copied().collect();
         srcs.into_iter().collect()
     }
 
@@ -1473,7 +1475,7 @@ impl Streams {
             },
             _ => {}
         }
-        for c in self.holders.get(&s).into_iter().flatten().chain(std::iter::once(&conn)) {
+        for c in self.holders.get(&s).into_iter().flat_map(BTreeMap::keys).chain(std::iter::once(&conn)) {
             if let Some(p) = self.pull.get_mut(c) {
                 p.queue.drop(&s, &b);
             }
@@ -1559,7 +1561,7 @@ impl Streams {
     /// is owed (`Store::room_marks`). A place it loaded (its record not in memory) goes once
     /// written. O(the sources holding a place or a mark of S, and the connections).
     fn pull_anew(&mut self, ctx: &mut Ctx, s: Unit) {
-        let pulling: BTreeMap<Source, ConnId> = self.holders.get(&s).into_iter().flatten().filter_map(|c| self.pull.get(c).map(|p| (p.src, *c))).collect();
+        let pulling: BTreeMap<Source, ConnId> = self.holders.get(&s).into_iter().flatten().map(|(c, src)| (*src, *c)).collect();
         let held: BTreeSet<Source> = self.places.keys().copied().collect();
         let read = ctx.store.with_read(|t| {
             let everywhere = Store::anew_everywhere(t, &s)?;
@@ -1603,7 +1605,7 @@ impl Streams {
         });
         self.failed(r);
         // S's first sync starts anew where the store's mark went with the places (a raise)
-        self.first.again(s, self.holders.get(&s).into_iter().flatten());
+        self.first.again(s, self.holders.get(&s).into_iter().flat_map(BTreeMap::keys));
         // a place loaded here alone (its record not in memory) is in its rows
         for src in read.iter().filter(|src| !held.contains(src)) {
             self.places.remove(src);
