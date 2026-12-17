@@ -236,8 +236,9 @@ fn a_guessed_path_tells_nothing() {
         (1..5).map(|i| {
             let e = w.engine(i);
             assert!(commits.iter().all(|c| e.gives(c) && !e.pends(c)) && e.pending().is_empty(), "node {i}");
-            // T reaches M, so its holders follow M's log, which shows no grant of X's
-            assert!(!e.core.ix.held.actors_of(&m).any(|a| *a == osis_base::Actor::Thing(x)) && e.core.created(&x).is_none(), "node {i}");
+            // T reaches M, so its holders follow M's log, which shows no grant of X's; Mallory keeps the grant on X her
+            // roles came by, and X's record with it
+            assert!(!e.core.ix.held.actors_of(&m).any(|a| *a == osis_base::Actor::Thing(x)) && (i == 1 || e.core.created(&x).is_none()), "node {i}");
             let c = e.package(&commits[0]).unwrap().map(|p| osis_commit::CommitBlob::decode(&p.bytes).unwrap().parts.len());
             (c, e.core.on_thing(&t).count())
         }).collect::<Vec<_>>()

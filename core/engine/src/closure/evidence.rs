@@ -144,11 +144,16 @@ impl State {
         crate::apply::validity::path_judged(self, h.author, h.key, along, direct, t, role, leaver(self, h, t, along).is_some(), at, &|t| self.created(t).cloned())
     }
 
-    /// `Acts::cuts` of held commit `c`: none where a part of it is valid, as its path gives then; nor of a header alone
-    /// on a thing this node does not hold, which its log shows by what it rests on.
+    /// `Acts::cuts` of held commit `c`: none where a part of it other than a grant write is valid, as its path gives
+    /// then; nor of a header alone on a thing this node does not hold, which its log shows by what it rests on.
+    ///
+    /// Invariant: a grant write's part reads valid whatever its path (the timeline judges it), so it says nothing of
+    /// where the path ends: else one signed along a path through an actor its signer was removed from rests on that
+    /// actor's grants, and who holds the actor shows them with it.
     fn cut(&self, c: &CommitId) -> Arc<Cuts> {
         let Some(m) = self.ix.commits.get(c) else { return Arc::default() };
-        if m.valid().is_empty() || m.valid().contains(&true) || m.header.role.as_ref().is_some_and(|r| r.opens.is_some()) {
+        let valid = m.view.aspects.iter().zip(m.valid()).any(|(a, v)| *v && !crate::apply::validity::grant_ak(a.ak.as_str()));
+        if m.valid().is_empty() || valid || m.header.role.as_ref().is_some_and(|r| r.opens.is_some()) {
             return Arc::default();
         }
         let parts = (0..m.parts()).any(|ai| m.holds(ai));
