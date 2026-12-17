@@ -283,10 +283,7 @@ fn pair_through(s: &S, held: &osis::Osis, d: &std::path::Path) {
         let mut joined = None;
         if let Ok(offer) = offer.trim().parse() {
             let joiner = Store::Dir(d.with_extension("joiner"));
-            let mut cfg = osis::Config::default();
-            cfg.lan = osis::Lan::Off;
-            cfg.dial = at;
-            cfg.runtime = osis::Runtime::Own;
+            let cfg = osis::Config { lan: osis::Lan::Off, dial: at, runtime: osis::Runtime::Own, ..Default::default() };
             let join = osis_account::pair(joiner, &offer, cfg).unwrap();
             std::io::Write::write_all(&mut in_w, format!("{}\n", join.request()).as_bytes()).unwrap();
             joined = Some(block_on(join.finish()).unwrap().0);
