@@ -411,17 +411,7 @@ impl State {
     /// it would share `t` with none of them.
     pub(crate) fn records_on(&self, t: &Tid, by: &[By]) -> BTreeSet<Tid> {
         let hops = self.ix.acts.on.get(t).into_iter().flatten().filter(|x| by.contains(&x.1)).flat_map(|((a, x), _)| a.thing().into_iter().chain([*x]));
-        self.with_chains(t, hops.filter(|x| !x.is_public()).collect())
-    }
-
-    /// The other things on the rings through `x`, whose records go with the grants on them: whose grant one is shows by
-    /// the record of its thing, so one that came ahead of that thing's log is asked for again by it.
-    pub(crate) fn ring_records(&self, x: &Tid) -> BTreeSet<Tid> {
-        self.with_chains(x, self.read_through(x).iter().filter(|b| *b != x && self.read_through(b).contains(x) && self.shows_used(x, b)).copied().collect())
-    }
-
-    /// `on` with what is up the record chain of each, but for `t` and what is up its own.
-    fn with_chains(&self, t: &Tid, on: BTreeSet<Tid>) -> BTreeSet<Tid> {
+        let on: BTreeSet<Tid> = hops.filter(|x| !x.is_public()).collect();
         let chain = |x: &Tid| std::iter::successors(self.mint_admin(x), |m| self.mint_admin(m));
         let own: BTreeSet<Tid> = chain(t).chain([*t]).collect();
         on.iter().flat_map(|x| chain(x).chain([*x])).filter(|x| !own.contains(x)).collect()
@@ -462,8 +452,8 @@ impl State {
         // what gives this node its own roles, through an actor it does not hold; and what judges a thing it holds, or
         // whose log it follows
         let rests = |a: &Actor| self.ix.acts.by.get(&(*a, *on)).into_iter().flatten().any(|(t, by)| !matches!(by, By::States | By::Body) || cl.holds(t) || cl.left().contains_key(t));
-        let ring = || self.rings(on, of).iter().any(|x| self.ix.closure.reads_now(x));
-        of.iter().any(|a| self.its_own(a) || rests(a) || self.divides(on).contains(a)) || self.may_divide(on, of) || ring()
+        // the grants on a ring through a thing it reads are of actors it reads, so its own
+        of.iter().any(|a| self.its_own(a) || rests(a) || self.divides(on).contains(a)) || self.may_divide(on, of)
     }
 }
 

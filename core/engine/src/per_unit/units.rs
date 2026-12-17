@@ -317,11 +317,9 @@ impl Engine {
     pub fn unit_records(&mut self, u: &Unit) -> Result<(Vec<CreationRecord>, Vec<CreationRecord>)> {
         let things = self.things_of(u)?;
         Ok(self.judged(|st| {
-            let ring = if u.kind == UnitKind::Log { BTreeSet::new() } else { st.ring_records(&u.tid) };
-            let (open, shut) = if u.kind == UnitKind::Thing { (ring, BTreeSet::new()) } else { (BTreeSet::new(), ring) };
-            let clear: BTreeSet<Tid> = st.records_on(&u.tid, judged_open(u.kind)).into_iter().chain([u.tid]).chain(open).collect();
+            let clear: BTreeSet<Tid> = st.records_on(&u.tid, judged_open(u.kind)).into_iter().chain([u.tid]).collect();
             let of_readers = things.iter().filter(|x| u.kind == UnitKind::Kept && *x.1).flat_map(|(t, _)| st.records_on(t, &By::READERS));
-            let sealed: BTreeSet<Tid> = things.keys().copied().chain(of_readers).chain(shut).filter(|t| !clear.contains(t)).collect();
+            let sealed: BTreeSet<Tid> = things.keys().copied().chain(of_readers).filter(|t| !clear.contains(t)).collect();
             let held = |ts: BTreeSet<Tid>| ts.iter().filter_map(|t| st.created(t).cloned()).collect();
             (held(clear), held(sealed))
         }))
