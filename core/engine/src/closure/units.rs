@@ -109,7 +109,7 @@ impl State {
         self.reached_by(m, &mut |x| self.brings_logs(x))
     }
 
-    pub(crate) fn brings_logs(&self, t: &Tid) -> bool {
+    fn brings_logs(&self, t: &Tid) -> bool {
         self.ix.closure.reaches(t) || self.followed.contains(t)
     }
 
