@@ -52,7 +52,7 @@ A link ends when nobody but K's admins may add actors to it; a sharer node's exp
 - A removal from S does not end a link: the removed party reads through L until the link ends. An implementation MUST tell whoever removes an actor of S which of S's links still work, and let any node acting as S end them.
 
 ## 5. Locators and shown keys
-- A **locator** (spec/wire.md §10) names a thing and where to find it; it holds no secret. **Redeeming** it dials its peers and wants the target (spec/sync-opens.md §4 Wanted).
+- A **locator** (spec/wire.md §10) names a thing and where to find it; it holds no secret. **Redeeming** it dials its peers and wants the target (spec/sync-opens.md §4 Wanted). One of a target the node closure holds already is dialed alike and wants nothing more.
 - It **reaches** the target once the node holds a role on it, the public's counting. The node then writes a strong to it in the joiner's `holds.0` unless the node closure holds it, and nothing else.
 - Once the node closure holds the target, the node keeps the locator's peers as a link's (§2 Kept peers), the target in K's place.
 - A locator is followed as a redeemer not joined is (§2), except one to the thing its node thing's `settings^.0` names (spec/sync-set.md §1 Settings): that one is followed until the node closure holds it.

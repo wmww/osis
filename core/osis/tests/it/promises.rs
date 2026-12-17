@@ -256,6 +256,52 @@ fn promises_hold_of_any_history_plain() {
     }
 }
 
+// spec/links.md §5 (Redeeming a locator): a locator of a thing the node holds already is redeemed at once, and its
+// peers are asked then too, one whose connection closed sharing nothing among them: a new grant waiting there may be
+// what it was handed for.
+#[test]
+fn a_locator_of_a_held_thing_asks_its_peers() {
+    let mut w = World::strangers(28, 2);
+    let t = w.mint(1).unwrap();
+    w.share(1, t, 0, Role::Read).unwrap();
+    let link = w.db(0).locator(t).unwrap();
+    let me = w.party(1);
+    let redeem = |w: &World| assert_eq!(w.net.drive(w.db(1).clone().redeem(&link, me)).0.unwrap(), t);
+    redeem(&w);
+    w.remove(1, t, 0).unwrap();
+    w.run();
+    w.run();
+    let ups = |w: &World| w.net.ups(w.nodes[1].fab_index());
+    let was = ups(&w);
+    redeem(&w);
+    while w.net.step() {}
+    assert_eq!(ups(&w), was + 1);
+}
+
+// The world's word on a node without a key (`World::may_strand`): a reader that hears of a removal from the one
+// removed, which has no box for it, the remover then going, is told that one left it stranded, and reads on once
+// it is back.
+#[test]
+fn a_reader_whose_box_went_with_its_writer_is_stranded_until_it_is_back() {
+    let (mut w, t) = World::sharing(28, 3, &[Role::Read, Role::Read]);
+    w.quiet();
+    w.hold(0, 43, Some(t));
+    w.remove(0, t, 2).unwrap();
+    while osis::internals::with_engine(w.db(1), |e| e.keys_stand(&t)).1 > 0 {
+        assert!(w.net.step(), "the one removed tells of its removal");
+    }
+    w.online(0, false);
+    // an hour each: the pass it asks for the box through, and the one after
+    (0..3).for_each(|_| w.run());
+    let told = |w: &World| crate::common::notified(w.db(1)).iter().filter(|k| matches!(&k.0, N::Stranded(x) if x.by == [osis::Weak(w.party(0))].into())).count();
+    assert_eq!(told(&w), 1);
+    w.quiet();
+    let v = w.write(0, t, 0).unwrap();
+    w.quiet();
+    w.check();
+    assert_eq!((w.read(1, t, 0), told(&w)), (Some(v), 1));
+}
+
 // By hand: the script a failing world history printed (`OSIS_WORLD_SCRIPT`, as printed, parsed
 // by `driver::parse`) played on its seed's world (`OSIS_WORLD_START`), then quiet and checked;
 // `OSIS_WORLD_DUMP=1` prints each node's `World::dump` after each step.
@@ -276,6 +322,9 @@ fn replay_a_world_script_by_hand() {
             }
         }
     }
+    for i in 0..w.nodes.len() { w.online(i, true); }
+    w.run();
+    for i in 0..w.nodes.len() { eprint!("PROBE {}", w.dump(i)); }
     w.quiet();
     w.check();
 }

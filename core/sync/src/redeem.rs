@@ -301,6 +301,8 @@ impl Redemptions {
         if h.cx.engine.holds_by_strong(&t).local()? {
             if !link.peers.is_empty() && peers_kept(h.cx.engine, &t)? {
                 self.keep_peers(h, t, &link.peers)?;
+                // they are asked now, as any locator's: a new grant there may be what it was handed for
+                self.follows += 1;
             }
             return Ok(Waiting::Done);
         }
