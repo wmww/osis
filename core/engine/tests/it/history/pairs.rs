@@ -1,7 +1,7 @@
 //! Every two features together: half the wrong rules found in osis were where two rules met.
 //!
 //! A feature is a few steps in two halves. A pair plays both first halves, then both second
-//! halves, under `check`, in either order. Most features write the register; one that writes
+//! halves, under `check_reordered`, in either order. Most features write the register; one that writes
 //! elsewhere brings the other's writes there (`meet_at`). A pair here claims nothing of its own:
 //! that every node shows the same and holds nothing purged or expired is the test.
 
@@ -104,7 +104,7 @@ fn with_every(name: &str) {
             }
             let h = play_allowing(&steps);
             assert_eq!(h.refused.len(), refused, "refused: {:#?}", h.refused);
-            check(&h, |_| {});
+            check_reordered(&h, |_| {});
         });
         match (r, issue) {
             (Ok(()), None) | (Err(_), Some(_)) => {}

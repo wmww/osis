@@ -33,6 +33,9 @@ enum Way {
 
 const WAYS: [Way; 11] = [Way::Live, Way::Restarted, Way::Reversed, Way::Fetched, Way::Junk, Way::Split { last: false }, Way::Split { last: true }, Way::PagesLate, Way::Stored, Way::SecondHand, Way::Writer];
 
+/// The ways that reorder what arrives alone.
+const REORDERED: [Way; 2] = [Way::Reversed, Way::Fetched];
+
 /// Past every bound a history sets.
 const LATER: u64 = 1_000 * DAY;
 
@@ -73,12 +76,18 @@ type Shown = BTreeMap<String, String>;
 /// Gives the history to a node in each `Way`. Each shows what a node keeping every body shows,
 /// now and long after, holds no value that is purged or expired, and satisfies `claim`.
 pub fn check(h: &Played, claim: impl FnMut(&mut Node)) {
-    checked(h, &[], claim);
+    checked(h, &[], &WAYS, claim);
+}
+
+/// `check` by the ways that reorder what arrives alone (`Way::Reversed`, `Way::Fetched`): what tests rules meeting
+/// in many histories runs on. Planted faults the other ways caught there, other tests caught too.
+pub fn check_reordered(h: &Played, claim: impl FnMut(&mut Node)) {
+    checked(h, &[], &REORDERED, claim);
 }
 
 /// `check`, but that the values `left` are gone and left in stores, as an issue says: fails once they are not.
 pub fn check_leaving(h: &Played, left: &[&str], claim: impl FnMut(&mut Node)) {
-    checked(h, left, claim);
+    checked(h, left, &WAYS, claim);
 }
 
 // The control of `Node::holds_none_of`: a node the purge never reached, or whose purge did nothing, fails it.
@@ -101,7 +110,7 @@ fn the_search_finds_what_a_purge_left() {
 }
 
 /// `check`, and what the node keeping every body shows.
-fn checked(h: &Played, left: &[&str], mut claim: impl FnMut(&mut Node)) -> Shown {
+fn checked(h: &Played, left: &[&str], ways: &[Way], mut claim: impl FnMut(&mut Node)) -> Shown {
     let mut whole = Node::new(h, h.made.iter().map(|x| x.pack.clone()).collect());
     whole.peer.engine.keep_bodies();
     whole.keeps_every_body = true;
@@ -127,7 +136,7 @@ fn checked(h: &Played, left: &[&str], mut claim: impl FnMut(&mut Node)) -> Shown
     let mut gone_later = h.gone(&mut whole, Time(h.now.0 + LATER));
     leave(&mut gone_later);
     let mut live = Relayed::default();
-    for way in WAYS {
+    for &way in ways {
         let Some(mut n) = Node::given(h, way, &live, &gone) else { continue };
         let same = |want: &Shown, got: Shown, when: &str| {
             for k in want.keys().chain(got.keys()) {
@@ -154,14 +163,14 @@ fn checked(h: &Played, left: &[&str], mut claim: impl FnMut(&mut Node)) -> Shown
 
 /// `check` of `steps` as they are and with every collection of a few entries in pages: both read alike.
 pub fn check_in_pages(steps: &[Step], mut claim: impl FnMut(&mut Node)) {
-    let plain = checked(&play(steps), &[], &mut claim);
+    let plain = checked(&play(steps), &[], &WAYS, &mut claim);
     let params = osis_crdt::PageParams { target: 2_000, cut: osis_base::ChunkParams { min: 32, max: 512, mask_bits: 6 }, fanout: 3, ..osis_crdt::PageParams::FORMAT };
     // made before: an actor's record is larger than such a page
     drop(stage());
     let _small = osis_crdt::PageParams::set_test(Some(params));
     let h = play(steps);
     assert!(h.paged(), "no pages");
-    let paged = checked(&h, &[], claim);
+    let paged = checked(&h, &[], &WAYS, claim);
     for k in plain.keys().chain(paged.keys()) {
         assert_eq!(paged.get(k), plain.get(k), "{k} (left: in pages, right: without)");
     }

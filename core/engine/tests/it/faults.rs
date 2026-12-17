@@ -312,7 +312,8 @@ enum Part {
     Leaving,
 }
 
-/// Every operation of a node, those of `part` each failing as `how` says: the kinds of step met.
+/// Every operation of a node up to the end of `part`, those of `part` each failing as `how` says: the kinds of step
+/// met. What follows is as in every sweep: a failing copy is let go, and the node goes on as one nothing failed at.
 fn sweep(how: How, part: Part) -> BTreeSet<Step> {
     let mut w = Sweep::new();
     let of = |p: Part| if p == part { how } else { How::Nothing };
@@ -379,6 +380,9 @@ fn sweep(how: How, part: Part) -> BTreeSet<Step> {
         w.op("a grant", 0, false, |p| p.engine.grant(&x, who[3], &grant(role)).map(drop));
     }
 
+    if part == Part::Writing {
+        return w.kinds;
+    }
     // everything node 0 wrote, the last first: most waits for what it rests on
     w.how = of(Part::Hearing);
     let mut late = w.note();
@@ -389,6 +393,9 @@ fn sweep(how: How, part: Part) -> BTreeSet<Step> {
     }
     w.tell();
 
+    if part == Part::Hearing {
+        return w.kinds;
+    }
     w.how = of(Part::Removing);
     // a write of one removed since, which node 1 has: it owes an addendum
     set(&mut w.nodes[2], t, &REG, "unseen").unwrap();
@@ -407,6 +414,9 @@ fn sweep(how: How, part: Part) -> BTreeSet<Step> {
     assert!(new.len() >= 3, "{}", new.len());
     for (i, pk) in new.iter().enumerate() {
         w.take(&format!("the removal's commit {i} at another admin"), 0, pk);
+    }
+    if part == Part::Removing {
+        return w.kinds;
     }
     w.how = of(Part::Told);
     for (i, pk) in new.iter().enumerate() {
@@ -430,6 +440,9 @@ fn sweep(how: How, part: Part) -> BTreeSet<Step> {
     w.tell();
     for i in [0, 1, 3] {
         assert_eq!(w.nodes[i].engine.get(&t, &REG.name()).unwrap(), Some(s("by three")), "node {i}");
+    }
+    if part == Part::Told {
+        return w.kinds;
     }
     w.how = of(Part::Leaving);
     w.op("a thing let go", 1, true, |p| {
