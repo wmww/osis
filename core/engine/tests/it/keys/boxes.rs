@@ -25,18 +25,23 @@ impl World {
         k
     }
 
-    /// Each of `to` is given the last key of `on` made by lies, by who made it, whole.
-    fn hands(&mut self, on: &str, k: &KeyId, to: &[usize]) {
+    /// The commit as made of key `k` of `on`, whole.
+    fn made_with(&self, on: &str, k: &KeyId) -> Package {
         let t = self.things[on];
         let made = |p: &&Package| {
             let b = CommitBlob::decode(&p.bytes).unwrap();
             let ai = b.header.aspects.iter().position(|a| a.ak.as_str() == "keys.0" && a.tid == t);
             ai.and_then(|ai| part(&b, ai)).is_some_and(|v| ct::KEYS.decode(&v).unwrap().records.contains_key(k))
         };
-        let p = self.made.iter().find(made).expect("made whole").clone();
+        self.made.iter().find(made).expect("made whole").clone()
+    }
+
+    /// Each of `to` is given key `k` of `on` as it was made, whole.
+    fn hands(&mut self, on: &str, k: &KeyId, to: &[usize]) {
+        let p = self.made_with(on, k);
         for i in to {
             let _ = self.serves(*i, &p);
-            assert!(self.nodes[*i].engine.core.ix.commits.get(&p.id).is_some() || self.nodes[*i].engine.pends(&p.id), "node {i}");
+            assert!(self.nodes[*i].engine.holds_commit(&p.id) || self.nodes[*i].engine.pends(&p.id), "node {i}");
         }
     }
 
@@ -316,7 +321,8 @@ fn a_key_not_judged_yet_shows_nobody() {
         let _ = w.serves(5, &if p.id == lowers { header_of(&p) } else { p });
     }
     w.nodes[5].engine.close_pass(pass).unwrap();
-    assert!(w.nodes[5].engine.core.ix.said.iter().any(|(_, p)| p.keys.records.contains_key(&k)), "kept");
+    let lie = w.made_with("M", &k).id;
+    assert!(w.nodes[5].engine.package(&lie).unwrap().is_some_and(|p| !CommitBlob::decode(&p.bytes).unwrap().parts.is_empty()), "kept");
     let (m, n) = (w.things["M"], w.grants_of("M", "N")[0].clone());
     let roles = CommitBlob::decode(&n.bytes).unwrap().header.aspects.iter().position(|a| a.ak.as_str() == "roles.0").unwrap();
     assert!(!w.nodes[5].engine.log_parts(&m, &n.id).unwrap().contains(&roles), "in M's log");
