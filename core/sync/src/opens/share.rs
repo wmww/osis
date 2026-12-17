@@ -256,12 +256,13 @@ impl Opens {
     }
 
     /// This side's class for log S toward `rid`'s peer: a follower where a thing the two share reaches S's actor, as
-    /// the peer's class of that thing reads it (spec/sync-opens.md §4 Naming).
+    /// the peer's class of that thing reads it (spec/sync-opens.md §4 Naming). One shared for a thing this node wants
+    /// alone it pulls and does not serve (`gives`).
     ///
     /// Invariant: nothing the peer says of a log enters it, nor what this node holds of the actor.
     fn log_class(&self, rid: RecordId, s: &Unit) -> Option<SourceClass> {
         self.set.naming.get(s)?;
-        self.above(s, |x, by| self.may_show(rid, x) && self.peer_reads(rid, x, by)).map(|_| SourceClass::Follower)
+        self.above(s, |x, by| self.shares(rid, x) && self.peer_reads(rid, x, by)).map(|_| SourceClass::Follower)
     }
 
     /// Whether `rid`'s peer, as it shares T, reads T as reaching what `by` says: a store by T's role entries alone.
@@ -305,7 +306,7 @@ impl Opens {
     pub fn gives(&self, conn: ConnId, s: &Unit) -> bool {
         let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return false };
         match s.kind {
-            UnitKind::Log => self.own(rid, s) == Some(SourceClass::Follower),
+            UnitKind::Log => self.own(rid, s).is_some() && self.above(s, |x, by| self.may_show(rid, x) && self.peer_reads(rid, x, by)).is_some(),
             _ => self.may_show(rid, &s.tid),
         }
     }

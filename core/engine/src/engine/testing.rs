@@ -269,6 +269,21 @@ impl Engine {
         self.commit_hostile(m)
     }
 
+    /// Signs a role commit on `t` granting `actor` `grant` along `path`, whatever gives it, as a hostile writer.
+    #[doc(hidden)]
+    pub fn grant_along(&mut self, t: &Tid, actor: osis_base::Actor, grant: &osis_schema::core_types::Grant, path: osis_commit::Path) -> Result<Option<CommitId>> {
+        let mut m = crate::Mutation::new();
+        self.run(|tx| crate::flows::put_grant(tx, &mut m, *t, actor, grant))?;
+        m.path = Some(path);
+        self.commit_hostile(m)
+    }
+
+    /// Whether the path held commit `c` states for `t` gives nothing on the way there (`State::path_ends`).
+    #[doc(hidden)]
+    pub fn path_ends(&self, c: &CommitId, t: &Tid) -> bool {
+        self.core.st.path_ends(c, t)
+    }
+
     /// The secrets held here of `actor`'s grant on `t`.
     #[doc(hidden)]
     pub fn grant_secrets(&self, t: &Tid, actor: &osis_base::Actor) -> Vec<[u8; 32]> {

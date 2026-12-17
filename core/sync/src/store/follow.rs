@@ -2,7 +2,8 @@
 //! caps, each an `Effects` value, so a step costs what moved; the entries whose wrap opened by no key held,
 //! opened again as a key of their unit's thing comes (`Shut`); and the entries carrying a commit that pends
 //! here (`Carriers`). A section of an opened entry left shut is the engine's to ask for again
-//! (`Engine::redeliver_feed`).
+//! (`Engine::redeliver_feed`). And the stamps each thing's entries bear, which the engine carries the evidence of
+//! (`Stamps`).
 
 use super::Store;
 use crate::types::FromEngine;
@@ -34,6 +35,69 @@ pub struct Follow {
     carriers: Carriers,
     /// The blobs waiting commits come to want (`Engine::wants_feed`).
     wants: Option<Feed<BlobId>>,
+    stamps: Stamps,
+}
+
+/// Per thing, the stamps the entries of its units bear, each with how many do: told to the engine as they come and
+/// go (`Engine::set_stamped`), which carries what their paths rest on under those units
+/// (spec/sync-judgement.md §2 Evidence).
+#[derive(Clone, Default)]
+struct Stamps {
+    of: BTreeMap<(Unit, BlobId), [u8; 32]>,
+    on: BTreeMap<osis_base::Tid, BTreeMap<[u8; 32], (u32, Arc<osis_blob::Along>)>>,
+    moved: BTreeSet<osis_base::Tid>,
+}
+
+impl Stamps {
+    /// Entry `b` of S bears `now`.
+    fn note(&mut self, s: Unit, b: BlobId, now: Option<&osis_blob::Stamp>) {
+        if s.kind == osis_blob::UnitKind::Log {
+            return;
+        }
+        let id = now.map(|x| x.by.id());
+        let was = match id {
+            Some(id) => self.of.insert((s, b), id),
+            None => self.of.remove(&(s, b)),
+        };
+        if was == id {
+            return;
+        }
+        if let Some(w) = was
+            && let Some(on) = self.on.get_mut(&s.tid)
+            && let Some(x) = on.get_mut(&w)
+        {
+            x.0 -= 1;
+            if x.0 == 0 {
+                on.remove(&w);
+                self.moved.insert(s.tid);
+            }
+        }
+        if let (Some(id), Some(st)) = (id, now) {
+            let x = self.on.entry(s.tid).or_default().entry(id).or_insert_with(|| (0, st.by.clone()));
+            x.0 += 1;
+            if x.0 == 1 {
+                self.moved.insert(s.tid);
+            }
+        }
+    }
+
+    /// S is held no more: its entries bear nothing here.
+    fn gone(&mut self, s: &Unit) {
+        let held: Vec<BlobId> = self.of.range((*s, BlobId([0; 32]))..=(*s, BlobId([0xff; 32]))).map(|x| x.0.1).collect();
+        held.into_iter().for_each(|b| self.note(*s, b, None));
+    }
+
+    fn tell(&mut self, engine: &mut Engine) -> Result<bool> {
+        let moved = std::mem::take(&mut self.moved);
+        for t in &moved {
+            let by: Vec<Arc<osis_blob::Along>> = self.on.get(t).into_iter().flat_map(|x| x.values()).map(|x| x.1.clone()).collect();
+            if by.is_empty() {
+                self.on.remove(t);
+            }
+            engine.set_stamped(t, &by).local()?;
+        }
+        Ok(!moved.is_empty())
+    }
 }
 
 /// The engine's cursors over what makes a blob row no entry names change its fate
@@ -255,7 +319,7 @@ impl Default for Follow {
     fn default() -> Follow {
         let mut caps = Effects::new("store: caps");
         caps.want(());
-        Follow { set: SyncsFollow::default(), caps, keys: Effects::new("store: unit keys"), shut: Shut::new(), entries: None, unnamed: None, anew: None, carriers: Carriers::default(), wants: None }
+        Follow { set: SyncsFollow::default(), caps, keys: Effects::new("store: unit keys"), shut: Shut::new(), entries: None, unnamed: None, anew: None, carriers: Carriers::default(), wants: None, stamps: Stamps::default() }
     }
 }
 
@@ -275,6 +339,7 @@ impl Follow {
             Some(f) => {
                 for (s, b) in f.added() {
                     note(engine, store, &mut self.shut, s, b)?;
+                    self.stamps.note(s, b, store.entry(&s, &b)?.and_then(|e| e.stamp).as_ref());
                 }
             }
             None => self.entries = Some(store.entry_feed()),
@@ -295,6 +360,7 @@ impl Follow {
             if now.is_none() {
                 self.keys.unwant(s);
                 self.shut.remove(s);
+                self.stamps.gone(s);
                 // its complete passes go with it (a pass of it again when held again)
                 engine.forget_pass(s).local()?;
             }
@@ -303,6 +369,7 @@ impl Follow {
                 // opened (what one opened before may still bring is redelivery's)
                 for e in store.entries(s)? {
                     note(engine, store, &mut self.shut, *s, e.blob)?;
+                    self.stamps.note(*s, e.blob, e.stamp.as_ref());
                 }
                 self.keys.want(*s);
                 acted |= open_shut(engine, store, &mut self.shut, s)?;
@@ -355,6 +422,7 @@ impl Follow {
         }
         acted |= self.carriers.settle(engine, store)?;
         acted |= self.carriers.unnamed(engine, store)?;
+        acted |= self.stamps.tell(engine)?;
         acted |= store.settle_at(now)?;
         Ok(acted)
     }

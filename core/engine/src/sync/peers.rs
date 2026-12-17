@@ -335,27 +335,18 @@ impl Engine {
         let signed: BTreeSet<Tid> = self.provers().into_iter().flat_map(|p| p.path).collect();
         self.judged(|st| {
             let me = st.tid();
-            let (mut out, mut own) = (BTreeSet::new(), BTreeSet::new());
-            let Some(role) = st.node_role(t) else { return (out, own) };
             let ts = crate::flows::ts_at(st.time.now());
-            let Some((things, direct, _)) = st.timelines().path_now(&me, t, Need::Role(role), ts) else { return (out, own) };
-            let hops = st.timelines().path_hops(st.id.actor().id(), me, &things, direct, *t).unwrap_or_default();
-            for (a, x) in hops.iter().filter(|(_, x)| *x != me) {
-                let Some(on) = st.timelines().on(x) else { continue };
-                out.extend(on.in_force(a));
-                if x == t {
-                    out.extend(st.defends(x, &[*a]));
-                    continue;
-                }
-                // whoever holds `t` and never heard of the actor counts this node as it by what makes it one, and its keys
-                let keys = st.thing_keys(x).current();
-                out.extend(st.role_commits(x).filter(|(c, m)| st.gives(c) && (m.view.aspect(x, "actor.0").is_some() || st.ix.said.get(c).is_some_and(|p| p.keys.records.keys().any(|k| keys.contains(k))))).map(|x| x.0));
-                if st.acts_as(a) && signed.contains(x) {
-                    own.insert((*a, *x));
-                }
-            }
-            (out, own)
+            let path = st.node_role(t).and_then(|role| st.timelines().path_now(&me, t, Need::Role(role), ts));
+            let Some((things, direct, _)) = path else { return Default::default() };
+            st.given_along(t, &things, direct, |x| signed.contains(x))
         })
+    }
+
+    /// What this node shows a store before it deletes there along `by` (spec/sync-opens.md §6 Show, Before a delete):
+    /// as `role_given_by`, along that path, with its own grant on its first hop, which the delete rests on.
+    pub fn signature_shown(&mut self, t: &Tid, by: &Along) -> Result<Certificates> {
+        let (seeds, own) = self.judged(|st| st.given_along(t, &by.path.things, by.path.direct, |_| true));
+        self.shown(Some(t), &seeds, &own)
     }
 
     /// Held role commits `seeds` as another is shown them: each after the role commits it names, with the grants
@@ -564,6 +555,29 @@ impl Engine {
 }
 
 impl State {
+    /// The role commits that give this node a role on `t` along the path through `things` (`role_given_by`), and its
+    /// own grants among them on a thing `signs` is true of.
+    fn given_along(&self, t: &Tid, things: &[Tid], direct: osis_base::format::PathMarks, signs: impl Fn(&Tid) -> bool) -> (BTreeSet<CommitId>, BTreeSet<(Actor, Tid)>) {
+        let me = self.tid();
+        let (mut out, mut own) = (BTreeSet::new(), BTreeSet::new());
+        let hops = self.timelines().path_hops(self.id.actor().id(), me, things, direct, *t).unwrap_or_default();
+        for (a, x) in hops.iter().filter(|(_, x)| *x != me) {
+            let Some(on) = self.timelines().on(x) else { continue };
+            out.extend(on.in_force(a));
+            if x == t {
+                out.extend(self.defends(x, &[*a]));
+                continue;
+            }
+            // whoever holds `t` and never heard of the actor counts this node as it by what makes it one, and its keys
+            let keys = self.thing_keys(x).current();
+            out.extend(self.role_commits(x).filter(|(c, m)| self.gives(c) && (m.view.aspect(x, "actor.0").is_some() || self.ix.said.get(c).is_some_and(|p| p.keys.records.keys().any(|k| keys.contains(k))))).map(|x| x.0));
+            if self.acts_as(a) && signs(x) {
+                own.insert((*a, *x));
+            }
+        }
+        (out, own)
+    }
+
     fn others_may(&self, t: &Tid, least: Role, seen: &mut BTreeSet<Tid>) -> bool {
         if !seen.insert(*t) {
             return false;

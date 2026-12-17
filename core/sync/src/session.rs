@@ -251,6 +251,9 @@ pub struct Session {
     quiet: Option<u64>,
     /// A client connection (`client`): the dialer proves nothing.
     client: bool,
+    /// The things whose grants this side showed before a delete here (spec/sync-opens.md §6 Show, Before a delete):
+    /// the peer holds them while the connection is up.
+    pub shown: std::collections::BTreeSet<osis_base::Tid>,
 }
 
 impl Session {
@@ -291,6 +294,7 @@ impl Session {
             unanswered_bytes: 0,
             bytes: Vec::new(),
             closing: None,
+            shown: Default::default(),
             written: 0,
             taken: 0,
             clock: ClockSamples::default(),

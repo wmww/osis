@@ -901,8 +901,8 @@ impl World {
             if let Some(j) = from {
                 let e = self.engine(j);
                 let on: BTreeSet<_> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.kind.is_role() && h.things().contains(&holder))).collect();
-                let shown = e.shown(None, &on)?;
-                self.write(i, |e| e.take_shown(&shown))?;
+                let shown = e.shown(None, &on, &BTreeSet::new())?;
+                self.write(i, |e| e.take_shown(&shown, None))?;
             }
         }
         let done = self.write(i, |e| {

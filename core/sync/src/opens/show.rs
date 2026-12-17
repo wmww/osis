@@ -67,7 +67,7 @@ impl Passing {
 }
 
 /// `shown` in messages, each commit after those it names: a receiver takes each as it comes.
-fn pages(shown: Certificates) -> Vec<Certificates> {
+pub(crate) fn pages(shown: Certificates) -> Vec<Certificates> {
     let mut out = vec![Certificates { commits: Vec::new(), records: shown.records }];
     let len = |v: &osis_base::Value| osis_base::cbor::encode(v).len();
     // the records of what is shown go first, and no more than a thing named has: small beside a page
@@ -87,7 +87,7 @@ fn pages(shown: Certificates) -> Vec<Certificates> {
     out
 }
 
-fn address(t: &Tid) -> [u8; 32] {
+pub(crate) fn address(t: &Tid) -> [u8; 32] {
     super::share::split(&Unit::thing(*t).name()).1
 }
 

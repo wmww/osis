@@ -22,7 +22,7 @@ mod positions;
 mod prove;
 mod records;
 mod share;
-mod show;
+pub(crate) mod show;
 
 pub use holds::{Asked, Due, Holds, Naming, NodeHolds};
 pub use positions::{Positions, Reported};

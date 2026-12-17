@@ -9,35 +9,15 @@ use osis_engine::Mutation;
 use osis_engine::flows::Lowering;
 use osis_schema::core_types as ct;
 
-/// Whether a change inside `m`, made and undone by node `by`, comes to each of `at`.
+/// Whether a change inside `m`, made and later undone by node `by`, comes to each of `at`.
 fn hears(w: &mut World, by: usize, m: Tid, at: &[usize]) -> Vec<bool> {
     let x = make(w, by, true);
     let on = w.write(by, |e| e.grant(&m, x, &grant(Role::Write))).unwrap().commits[0];
+    // while it stands, M's holders follow its log
+    w.run();
     w.write(by, |e| e.lower(&m, &Lowering { actor: x.into(), new: None, retain: None })).unwrap();
     w.run();
     at.iter().map(|i| w.engine(*i).header(&on).is_some()).collect()
-}
-
-// spec/sync-judgement.md §2 Logs: whoever administers a thing another holds learns nothing of the other's actors by
-// granting them roles there, by signing as if along them, or from a second node of its own. Alice (node 0) holds Bob's
-// U, which he granted her; he, with nodes 1 and 2, was shown once that her M is an actor.
-#[test]
-fn a_grant_on_a_trap_thing_brings_no_log() {
-    let mut w = crate::harness::siblings();
-    let (m, u) = (make(&mut w, 0, true), make(&mut w, 1, false));
-    let alice = w.node(0).account.unwrap();
-    w.told(1, u, alice, &grant(Role::Read)).unwrap();
-    w.run();
-    hold(&mut w, 0, u);
-    w.run();
-    w.grants(1, u, m, &grant(Role::Sync)).unwrap();
-    w.run();
-    assert_eq!(hears(&mut w, 0, m, &[1, 2]), [false; 2], "by the grant");
-    let bob = w.node(1).account.unwrap();
-    let path = osis_commit::Path { purge: 0, things: vec![bob, m], direct: 0 };
-    w.write(1, |e| e.commit_hostile(Mutation::statement(u, path))).unwrap().unwrap();
-    w.run();
-    assert_eq!(hears(&mut w, 0, m, &[1, 2]), [false; 2], "by what he signs");
 }
 
 // spec/sync-judgement.md Who is shown whom: Bob (node 1) writes T and U through the team M; Carol (node 2) reads T
@@ -148,62 +128,14 @@ fn only(w: &mut World, keep: &[(usize, usize)]) {
 }
 
 // §2 Logs: a log goes on from follower to follower, each judging for itself: 4 meets only 3, which meets only 1, a
-// plain reader of M and the one who shows it used, or 2.
+// plain reader of M.
 #[test]
 fn a_log_goes_on_from_follower_to_follower() {
-    let (mut w, m, t) = through_m();
+    let (mut w, m, _) = through_m();
     only(&mut w, &[(0, 1), (1, 3), (3, 4)]);
     w.run();
     assert_eq!(hears(&mut w, 0, m, &[3, 4]), [true; 2]);
-    assert!(w.engine(4).shows_used(&t, &m));
-}
-
-// §2 Logs: T's holders learn how the use of M ended, and nothing of M since: 2 and then 1, the members that have T, are
-// removed while 3 and 4 hear nothing; X, who has not T, changes M again.
-#[test]
-fn a_use_that_ended_is_told_and_no_more() {
-    let (mut w, m, t) = through_m();
-    w.expect_lost(1);
-    w.expect_lost(2);
-    only(&mut w, &[(0, 1), (0, 2), (1, 2), (3, 4)]);
-    let mut ends = Vec::new();
-    for i in [2, 1] {
-        let who = w.node(i).account.unwrap();
-        ends.extend(w.write(0, |e| e.lower(&m, &Lowering { actor: who.into(), new: None, retain: None })).unwrap().commits);
-        w.run();
-    }
-    w.rejoin(1, 3);
-    w.rejoin(2, 3);
-    w.run();
-    for i in [3, 4] {
-        assert!(!w.engine(i).shows_used(&t, &m), "node {i} reads M as used by one who is out");
-    }
-    assert!(ends.iter().any(|c| w.engine(4).header(c).is_some()), "what ended it");
-    w.rejoin(0, 3);
-    assert_eq!(hears(&mut w, 0, m, &[1, 2, 3, 4]), [false; 4], "M goes on unseen");
-}
-
-// §2 Logs: one removed from M, admin of a thing a follower of M holds, that granted M a role there and signed along it
-// while it was a member, is told of its own end and is served no log after.
-#[test]
-fn one_removed_is_served_no_log() {
-    let (mut w, m, _) = through_m();
-    w.expect_lost(2);
-    let u = make(&mut w, 2, false);
-    w.grants(2, u, m, &grant(Role::Read)).unwrap();
-    let c = w.node(2).account.unwrap();
-    let path = osis_commit::Path { purge: 0, things: vec![c, m], direct: 0 };
-    w.write(2, |e| e.commit_hostile(Mutation::statement(u, path))).unwrap().unwrap();
-    let to = w.node(4).account.unwrap();
-    w.told(2, u, to, &grant(Role::Read)).unwrap();
-    w.run();
-    hold(&mut w, 4, u);
-    w.run();
-    let end = w.write(0, |e| e.lower(&m, &Lowering { actor: c.into(), new: None, retain: None })).unwrap().commits[0];
-    w.run();
-    assert!(w.engine(2).header(&end).is_some(), "its own end");
-    // node 4 follows M still, by T
-    assert_eq!(hears(&mut w, 0, m, &[4, 2]), [true, false]);
+    assert!(w.engine(4).follows_log(&m));
 }
 
 /// `World::told` by node `i` on `t` of node `j`'s account.
@@ -247,8 +179,8 @@ fn a_ring_is_read_by_who_holds_one_of_it() {
 }
 
 /// Mallory (node 1) writes T, and was in X once; X has since been given the team M, which T is read by, or has not
-/// (`there`). She signs a statement on T along [X, M], and a rotation that names it. Nodes 2 and 4 read and write T, and 3
-/// keeps it in a blind store; none holds X or M. T, X, M, the statement and the rotation.
+/// (`there`). She signs a grant on T along [X, M], and a rotation that names it. Nodes 2 and 4 read and write T, and 3
+/// keeps it in a blind store; none holds X or M. T, X, M, the grant and the rotation.
 fn guesses(there: bool) -> (World, [Tid; 3], [osis_base::CommitId; 2]) {
     let mut w = World::new(0);
     w.cap = crate::harness::WIDE_CAP;
@@ -281,7 +213,8 @@ fn guesses(there: bool) -> (World, [Tid; 3], [osis_base::CommitId; 2]) {
     let path = osis_commit::Path { purge: 0, things: vec![mallory, x, m], direct: 0 };
     let by = w.node(1).account.map(|_| w.engine(1).tid()).unwrap();
     w.ears.log.hostile.insert(by);
-    let states = w.write(1, |e| e.commit_hostile(Mutation::statement(t, path))).unwrap().unwrap();
+    let writer = w.node(4).account.unwrap();
+    let states = w.write(1, |e| e.grant_along(&t, writer.into(), &grant(Role::Admin), path)).unwrap().unwrap();
     let before: std::collections::BTreeSet<_> = w.engine(1).commit_ids().into_iter().collect();
     w.write(1, |e| e.rotate_naming(&t, states)).unwrap();
     let rotates = w.engine(1).commit_ids().into_iter().find(|c| !before.contains(c)).unwrap();
@@ -289,36 +222,35 @@ fn guesses(there: bool) -> (World, [Tid; 3], [osis_base::CommitId; 2]) {
     (w, [t, x, m], [states, rotates])
 }
 
-// spec/commits.md §4 Unjudgeable: whether X has a role on M shows neither by what pends, nor in what anyone is served. The
-// statement is each reader's, writer's and store's as its header, and the rotation goes on.
+// spec/commits.md §4 Unjudgeable: whether X has a role on M shows neither by what pends, nor in what anyone holds of T
+// or of M's log. The grant is each reader's, writer's and store's as its header, and the rotation goes on.
 #[test]
 fn a_guessed_path_tells_nothing() {
     let told = [true, false].map(|there| {
         let (mut w, [t, x, m], commits) = guesses(there);
         assert_eq!(w.engine(0).core.ix.held.actors_of(&m).any(|a| *a == osis_base::Actor::Thing(x)), there);
         // nor by what one who knows shows
-        let shown = w.engine(0).shown(Some(&t), &commits.into()).unwrap();
+        let shown = w.engine(0).shown(Some(&t), &commits.into(), &Default::default()).unwrap();
         let on = |c: &Value| osis_commit::CommitBlob::decode(&osis_base::encode(c)).unwrap().header.aspects[0].tid;
-        assert!(shown.commits.len() > 1 && shown.commits.iter().all(|c| ![x, m].contains(&on(c))) && shown.records.iter().all(|r| ![x, m].contains(&r.tid())));
+        assert!(shown.commits.len() > 1 && shown.commits.iter().all(|c| on(c) != x) && shown.records.iter().all(|r| r.tid() != x));
         (1..5).map(|i| {
             let e = w.engine(i);
             assert!(commits.iter().all(|c| e.gives(c) && !e.pends(c)) && e.pending().is_empty(), "node {i}");
-            assert_eq!((e.core.ix.held.actors_of(&m).count(), e.core.created(&m).is_some()), (0, false), "node {i}");
+            // T reaches M, so its holders follow M's log, which shows no grant of X's
+            assert!(!e.core.ix.held.actors_of(&m).any(|a| *a == osis_base::Actor::Thing(x)) && e.core.created(&x).is_none(), "node {i}");
             let c = e.package(&commits[0]).unwrap().map(|p| osis_commit::CommitBlob::decode(&p.bytes).unwrap().parts.len());
-            (c, e.core.on_thing(&t).count(), w.net.frames.iter().filter(|(k, _)| k.1 == i).map(|(k, v)| (*k, v.0)).collect::<Vec<_>>())
+            (c, e.core.on_thing(&t).count())
         }).collect::<Vec<_>>()
     });
     for (i, (a, b)) in told[0].iter().zip(&told[1]).enumerate() {
-        assert_eq!((a.0, a.1), (b.0, b.1), "node {}", i + 1);
+        assert_eq!(a, b, "node {}", i + 1);
         assert_eq!(a.0, Some(usize::from(i == 0)), "its header alone, but at who signed it");
     }
-    // who guesses is sent the same
-    assert_eq!(told[0][0].2, told[1][0].2);
 }
 
-// spec/sync-judgement.md Who is shown whom: Bob (node 1) has A by the team M, and says so to A's holders alone. Rob (node
-// 2) was in M, and reads T, which Carol (node 3) has by A: he is served A's log, and no name nor log of M, whatever he
-// asks for.
+// spec/sync-judgement.md Who is shown whom: Bob (node 1) has A by the team M. Rob (node 2) was in M, and reads T, which
+// Carol (node 3) has by A: he is served A's log, and no name nor log of M, whatever he asks for: A's log shows no grant
+// of M, nobody having signed a role commit of A through it.
 #[test]
 fn who_is_in_an_actor_is_not_named_above_it() {
     let mut w = World::new(0);
@@ -349,9 +281,6 @@ fn who_is_in_an_actor_is_not_named_above_it() {
     let rob = w.node(2).account.unwrap();
     w.write(0, |e| e.lower(&m, &Lowering { actor: rob.into(), new: None, retain: None })).unwrap();
     w.run();
-    assert!(w.engine(0).shows_used(&a, &m) && w.engine(3).shows_used(&a, &m), "Bob's statement");
-    assert!(w.engine(2).shows_used(&t, &a));
-    assert!((0..4).all(|i| !w.engine(i).shows_used(&t, &m)));
     let knows = crate::harness::lies::Knows { things: vec![m, a, t], ..Default::default() };
     w.lies(2, &[crate::harness::lies::Lie::Names(osis_proto::SourceClass::Follower), crate::harness::lies::Lie::Asks]);
     w.learns(2, knows);

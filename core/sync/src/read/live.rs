@@ -554,6 +554,13 @@ impl Ground for Live<'_, '_> {
     fn delete(&mut self, conn: ConnId, s: &Unit, b: &BlobId, salt: Option<[u8; 16]>) -> Result<Option<RequestId>> {
         let Some(w) = self.cx.engine.signs_as(&s.tid) else { return Ok(None) };
         let Some((x, to)) = self.sessions.get_mut(conn).and_then(|x| x.binding().map(|b| b.said(!x.dialer)).map(|to| (x, to))) else { return Ok(None) };
+        // what the delete rests on goes first: no unit carries it (spec/sync-opens.md §6 Show, Before a delete)
+        if !w.by.path.things.is_empty() && x.shown.insert(s.tid) {
+            let shown = self.cx.engine.signature_shown(&s.tid, &w.by).local()?;
+            for shown in crate::opens::show::pages(shown) {
+                x.push_now(Msg::Show { address: crate::opens::show::address(&s.tid), shown });
+            }
+        }
         let item = DeleteItem::sign(&w.key, (*w.by).clone(), &s.name(), &to, *b, salt);
         Ok(Some(x.request(To::Read, Msg::Delete { id: 0, unit: s.name(), items: vec![item] })))
     }

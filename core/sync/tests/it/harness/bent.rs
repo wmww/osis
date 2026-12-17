@@ -294,7 +294,7 @@ impl World {
                 for t in self.knows().things.into_iter().filter(|t| *t != x.trap && *t != eve) {
                     let _ = self.grants(EVE, x.trap, t, &Grant { may_grant: true, ..grant(Role::Sync) });
                     let path = osis_commit::Path { purge: 0, things: vec![eve, t], direct: 0 };
-                    let _ = self.write(EVE, |e| e.commit_hostile(Mutation::statement(x.trap, path)));
+                    let _ = self.write(EVE, |e| e.grant_along(&x.trap, eve.into(), &grant(Role::Sync), path));
                 }
             }
             Sign::Swaps => {
@@ -373,7 +373,7 @@ impl World {
         made.into_iter().map(|b| {
             self.ears.forged(&b, now);
             let c = shown(std::slice::from_ref(&b), &records);
-            self.write(EVE, |e| e.take_shown(&c)).unwrap();
+            self.write(EVE, |e| e.take_shown(&c, None)).unwrap();
             (b.header.aspects[0].tid, c)
         }).collect()
     }
