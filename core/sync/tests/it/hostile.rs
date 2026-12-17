@@ -245,3 +245,69 @@ fn a_ring_is_read_by_who_holds_one_of_it() {
         assert!(w.engine(1).pending().is_empty());
     }
 }
+
+/// Mallory (node 1) writes T, and was in X once; X has since been given the team M, which T is read by, or has not
+/// (`there`). She signs a statement on T along [X, M], and a rotation that names it. Nodes 2 and 4 read and write T, and 3
+/// keeps it in a blind store; none holds X or M. T, X, M, the statement and the rotation.
+fn guesses(there: bool) -> (World, [Tid; 3], [osis_base::CommitId; 2]) {
+    let mut w = World::new(0);
+    w.cap = crate::harness::WIDE_CAP;
+    w.expect_lost(1);
+    for _ in 0..5 {
+        w.add_node();
+    }
+    w.run();
+    for (i, j) in (0..5).flat_map(|i| (0..5).map(move |j| (i, j))).filter(|(i, j)| i != j) {
+        w.discover(i, j);
+    }
+    w.run();
+    let [x, m] = [0; 2].map(|_| make(&mut w, 0, true));
+    let t = make(&mut w, 0, false);
+    w.run();
+    let mallory = w.node(1).account.unwrap();
+    gives(&mut w, 0, x, 1, Role::Write);
+    for (j, role) in [(1, Role::Write), (2, Role::Read), (3, Role::Sync), (4, Role::Write)] {
+        gives(&mut w, 0, t, j, role);
+    }
+    w.told(0, t, m, &grant(Role::Write)).unwrap();
+    w.run();
+    (1..5).for_each(|i| hold(&mut w, i, t));
+    w.run();
+    w.write(0, |e| e.lower(&x, &Lowering { actor: mallory.into(), new: None, retain: None })).unwrap();
+    if there {
+        w.told(0, m, x, &grant(Role::Write)).unwrap();
+    }
+    w.run();
+    let path = osis_commit::Path { purge: 0, things: vec![mallory, x, m], direct: 0 };
+    let by = w.node(1).account.map(|_| w.engine(1).tid()).unwrap();
+    w.ears.log.hostile.insert(by);
+    let states = w.write(1, |e| e.commit_hostile(Mutation::statement(t, path))).unwrap().unwrap();
+    let before: std::collections::BTreeSet<_> = w.engine(1).commit_ids().into_iter().collect();
+    w.write(1, |e| e.rotate_naming(&t, states)).unwrap();
+    let rotates = w.engine(1).commit_ids().into_iter().find(|c| !before.contains(c)).unwrap();
+    w.run();
+    (w, [t, x, m], [states, rotates])
+}
+
+// spec/commits.md §4 Unjudgeable: whether X has a role on M shows neither by what pends, nor in what anyone is served. The
+// statement is each reader's, writer's and store's as its header, and the rotation goes on.
+#[test]
+fn a_guessed_path_tells_nothing() {
+    let told = [true, false].map(|there| {
+        let (mut w, [t, x, m], commits) = guesses(there);
+        assert_eq!(w.engine(0).core.ix.held.actors_of(&m).any(|a| *a == osis_base::Actor::Thing(x)), there);
+        (1..5).map(|i| {
+            let e = w.engine(i);
+            assert!(commits.iter().all(|c| e.gives(c) && !e.pends(c)) && e.pending().is_empty(), "node {i}");
+            assert_eq!((e.core.ix.held.actors_of(&m).count(), e.core.created(&m).is_some()), (0, false), "node {i}");
+            let c = e.package(&commits[0]).unwrap().map(|p| osis_commit::CommitBlob::decode(&p.bytes).unwrap().parts.len());
+            (c, e.core.on_thing(&t).count(), w.net.frames.iter().filter(|(k, _)| k.1 == i).map(|(k, v)| (*k, v.0)).collect::<Vec<_>>())
+        }).collect::<Vec<_>>()
+    });
+    for (i, (a, b)) in told[0].iter().zip(&told[1]).enumerate() {
+        assert_eq!((a.0, a.1), (b.0, b.1), "node {}", i + 1);
+        assert_eq!(a.0, Some(usize::from(i == 0)), "its header alone, but at who signed it");
+    }
+    // who guesses is sent the same
+    assert_eq!(told[0][0].2, told[1][0].2);
+}

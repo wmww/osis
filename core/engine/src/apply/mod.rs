@@ -945,23 +945,16 @@ fn thing_wait(
     // self-removal after every grant write of its commit, the least any grant write needs (its path
     // to the holder it ends at): `examine` reads its writes once decoded (`grant_unreached`)
     let (along, direct) = path?;
-    // every listed thing's record and those up its chain first (spec/commits.md §4
+    // each listed thing's record and those up its chain before the grants to it (spec/commits.md §4
     // Unjudgeable): a wait by record wakes, and learns, the record a record blob brings
-    for m in along {
-        if chain_rec(m, core).is_none() {
-            return Some(Reason::UnknownCreated(*m));
-        }
-        for step in osis_base::record_chain(*m, |t| chain_rec(t, core).map(|r| r.record_link())) {
-            match step {
-                ChainStep::Unknown(t) => return Some(Reason::UnknownCreated(t)),
-                ChainStep::Cycle => return None,
-                ChainStep::Up { .. } | ChainStep::Key(_) => {}
-            }
-        }
-    }
     let grant = validity::grant_ak(a.ak.as_str());
-    let at = if grant { validity::Place::Write(osis_perm::Point { ts: h.ts, node: h.author, commit: *id }, None) } else { validity::Place::Start(h.ts) };
-    validity::unreached(core, h.author, h.key, along, direct, &a.tid, grant, grant, at, &|t| chain_rec(t, core)).then_some(Reason::MissingChain(h.author))
+    let point = osis_perm::Point { ts: h.ts, node: h.author, commit: *id };
+    let at = if grant { validity::Place::Write(point, None) } else { validity::Place::Start(point) };
+    match validity::path_judged(core, h.author, h.key, along, direct, &a.tid, grant, grant, at, &|t| chain_rec(t, core)) {
+        validity::Along::Record(_, t) => Some(Reason::UnknownCreated(t)),
+        validity::Along::Grant(_) => Some(Reason::MissingChain(h.author)),
+        validity::Along::Ends(_) | validity::Along::Whole => None,
+    }
 }
 
 /// The decoded `roles.0` parts among `whole` whose every grant write is unjudgeable

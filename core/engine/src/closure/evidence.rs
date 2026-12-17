@@ -6,7 +6,7 @@
 //! for T (and a finalize on the grant it ends), so T's units show who writes those grants and nobody else's;
 //! everywhere else a role commit is its header, which marks whom it grants for those shown one of their grants.
 
-use crate::apply::validity::{finalized, grant_before, leaver, may_put, place, key_signing};
+use crate::apply::validity::{Along, Place, finalized, grant_before, leaver, may_put, place, key_signing};
 use crate::engine::{Core, Meta, State, Tx};
 use crate::engine::maps::{JMap, JSetMap};
 use crate::error::Result;
@@ -45,6 +45,9 @@ impl By {
 /// What one commit rests on, per thing it writes.
 pub(crate) type Rests = Arc<Vec<(Tid, By, Vec<Hop>)>>;
 
+/// Per thing a commit writes, how far the path it states for it can be judged.
+pub(crate) type Cuts = Vec<(Tid, Along)>;
+
 crate::engine::group::indexes! {
 /// Which grants the commits held and pending on each thing rest on, kept by edits: a commit stating a path another
 /// states moves nothing.
@@ -52,6 +55,8 @@ pub struct Acts {
     /// Per commit, as held and, apart, as a copy of it waits.
     of: JMap<(CommitId, bool), Rests> = apart,
     counts: JMap<(Tid, Hop, By), u32> = apart,
+    /// Per held commit no part of which is valid, how far each path it states can be judged, where not whole (`cut`).
+    cuts: JMap<CommitId, Arc<Cuts>> = apart,
     /// The grant parts that came on things not held, each with when it is judged (`retention::needed::Since`): the
     /// entries a unit judges come ahead of what rests on them.
     came: JMap<CommitId, crate::retention::needed::Since> = session,
@@ -105,10 +110,56 @@ struct Grants {
 }
 
 impl State {
+    /// `grants_stated`, as far as `far` says the path is judged. One that ends on the way gives nothing whatever follows:
+    /// its header says all, and is taken by the grant of the key that signs it.
+    ///
+    /// Invariant: so whoever states a path it has no role along is neither shown the rest of it nor has others shown.
+    fn rests_on(&self, h: &Header, t: &Tid, along: &[Tid], direct: osis_base::format::PathMarks, far: Along) -> Vec<Hop> {
+        let n = match far {
+            Along::Whole => return self.grants_stated(h, t, along, direct),
+            Along::Grant(n) if n > along.len() => return self.grants_stated(h, t, along, direct),
+            Along::Ends(_) => 0,
+            Along::Grant(n) | Along::Record(n, _) => n,
+        };
+        let record = |t: &Tid| self.created(t).cloned();
+        let mint = crate::apply::validity::chains([h.author, *t].into_iter().chain(along.iter().copied()), &record);
+        key_signing(self, h).map(|key| crate::apply::validity::hops_to(&mint, key, h.author, along, direct, n)).unwrap_or_default()
+    }
+
+    /// How far the path commit `id` of header `h` states for `t` can be judged.
+    fn path_judged(&self, h: &Header, id: &CommitId, t: &Tid, along: &[Tid], direct: osis_base::format::PathMarks) -> Along {
+        let p = osis_perm::Point { ts: h.ts, node: h.author, commit: *id };
+        let role = h.role.is_some();
+        let at = if role { Place::Write(p, None) } else { Place::Start(p) };
+        crate::apply::validity::path_judged(self, h.author, h.key, along, direct, t, role, leaver(self, h, t, along).is_some(), at, &|t| self.created(t).cloned())
+    }
+
+    /// `Acts::cuts` of held commit `c`: none where a part of it is valid, as its path gives then; nor of a header alone
+    /// on a thing this node does not hold, which its log shows by what it rests on.
+    fn cut(&self, c: &CommitId) -> Arc<Cuts> {
+        let Some(m) = self.ix.commits.get(c) else { return Arc::default() };
+        if m.valid().is_empty() || m.valid().contains(&true) || m.header.role.as_ref().is_some_and(|r| r.opens.is_some()) {
+            return Arc::default();
+        }
+        let parts = (0..m.parts()).any(|ai| m.holds(ai));
+        let on = m.header.things().into_iter().filter(|t| parts || self.ix.closure.holds(t));
+        let far = |t: Tid| crate::apply::validity::stated(&m.header, &m.view, &t).map(|(along, direct, _)| (t, self.path_judged(&m.header, c, &t, &along, direct)));
+        Arc::new(on.filter_map(far).filter(|x| x.1 != Along::Whole).collect())
+    }
+
+    fn far(&self, c: &CommitId, t: &Tid) -> Along {
+        self.ix.acts.cuts.get(c).and_then(|x| x.iter().find(|x| x.0 == *t)).map_or(Along::Whole, |x| x.1)
+    }
+
+    /// Whether the path held commit `c` states for `t` gives nothing on the way there: it goes as its header alone.
+    pub(crate) fn path_ends(&self, c: &CommitId, t: &Tid) -> bool {
+        matches!(self.far(c, t), Along::Ends(_))
+    }
+
     /// The grants that what commit `h` writes on `t` along `along` rests on (spec/validity.md §3): those of its
     /// path, and the grant a finalize ends, which its `until` judges. Whom another end ends is no evidence: a
     /// removed party is its ID and nothing else.
-    fn rests_on(&self, h: &Header, t: &Tid, along: &[Tid], direct: osis_base::format::PathMarks) -> Vec<Hop> {
+    fn grants_stated(&self, h: &Header, t: &Tid, along: &[Tid], direct: osis_base::format::PathMarks) -> Vec<Hop> {
         let record = |t: &Tid| self.created(t).cloned();
         let mint = crate::apply::validity::chains([h.author, *t].into_iter().chain(along.iter().copied()), &record);
         let (key, leaves) = (key_signing(self, h), leaver(self, h, t, along));
@@ -136,11 +187,12 @@ impl State {
         let mut out = Vec::new();
         for t in m.header.things() {
             let Some(by) = by(&t) else { continue };
-            // a path is fixed by the header and the records it names: read once
+            let far = self.far(id, &t);
+            // a path is fixed by the header and the records it names: read once, while it is judged whole
             let hops = match was.and_then(|w| w.iter().find(|x| x.0 == t)).filter(|_| m.view.paths.is_none()) {
                 Some(x) => x.2.clone(),
                 None => match crate::apply::validity::stated(&m.header, &m.view, &t) {
-                    Some((along, direct, _)) => self.rests_on(&m.header, &t, &along, direct),
+                    Some((along, direct, _)) => self.rests_on(&m.header, &t, &along, direct, far),
                     None => continue,
                 },
             };
@@ -203,7 +255,7 @@ impl State {
         let [actor] = r.ends.as_slice() else { return Some((false, false)) };
         let at = place(h, c);
         let osis_commit::Paths::One(p) = &h.path else { return Some((false, false)) };
-        let path = self.rests_on(h, t, p.to(t), p.direct);
+        let path = self.grants_stated(h, t, p.to(t), p.direct);
         let dropped = tl.status(&osis_perm::WriteId(*c, 0)) == Some(osis_perm::paths::Status::Dropped);
         let left = self.grants_left(c);
         let Some((put, by)) = left.iter().filter(|_| !dropped && tl.admin_along(&path, &at)).find(|(_, p)| self.ix.commits.get(p).is_some_and(|m| may_put(self, tl, p, m, t))) else { return Some((false, false)) };
@@ -413,6 +465,7 @@ impl Core {
         }
         self.st.ix.acts.set(&(*id, false), now);
         if m.is_none() {
+            self.st.ix.acts.cuts.remove(id);
             self.st.ix.acts.came.remove(id);
         }
     }
@@ -455,8 +508,40 @@ impl Core {
 
 /// What pending copy `copy` rests on, as far as its paths and the records here tell.
 pub(crate) fn rests_pending(st: &State, copy: &osis_commit::CommitBlob) -> Vec<(Tid, Vec<Hop>)> {
+    let id = copy.id();
+    // one that waits asks for its whole path: the log of an actor on it is found by the grants past that actor
+    let far = |t: &Tid, along: &[Tid], direct| match st.path_judged(&copy.header, &id, t, along, direct) {
+        Along::Ends(n) => Along::Ends(n),
+        _ => Along::Whole,
+    };
     let path = |t: &Tid| if let Some(osis_commit::ThingPath::Known(p)) = copy.path(t) { Some((p.to(t).to_vec(), p.direct)) } else { None };
-    copy.header.things().into_iter().filter_map(|t| path(&t).map(|(along, direct)| (t, st.rests_on(&copy.header, &t, &along, direct)))).collect()
+    copy.header.things().into_iter().filter_map(|t| path(&t).map(|(along, direct)| (t, st.rests_on(&copy.header, &t, &along, direct, far(&t, &along, direct))))).collect()
+}
+
+/// The table of how far the paths held commits state can be judged (`State::cut`), its subjects the held commits.
+pub(crate) type CutTable = Verdicts<CommitId, Arc<Cuts>>;
+
+pub(crate) fn cut_table(st: &State) -> CutTable {
+    Verdicts::new("evidence: paths judged", crate::apply::validity::STRATUM, st.ix.commits.feed(), st.ix.commits.removals())
+}
+
+/// Brings what each held commit rests on into line with how far its paths are judged: the commits where that moved.
+pub(crate) fn settle_cuts(tx: &mut Tx<'_>) -> Vec<CommitId> {
+    let Some(mut t) = tx.core.tables.cuts.take() else { return Vec::new() };
+    let now = |tx: &mut Tx<'_>, c: &CommitId| tx.core.ix.acts.cuts.get(c).cloned().unwrap_or_default();
+    let due = t.due(tx, |tx, c| tx.core.ix.commits.get(c).is_some(), |tx, c| tx.core.st.cut(c), |tx, c, v| now(tx, c) == *v);
+    let news: Vec<(CommitId, Arc<Cuts>)> = due.into_iter().filter_map(|c| Some((c, t.verdict(&c)?))).collect();
+    tx.core.tables.cuts = Some(t);
+    for (c, cuts) in &news {
+        match cuts.is_empty() {
+            true => drop(tx.core.st.ix.acts.cuts.remove(c)),
+            false => drop(tx.core.st.ix.acts.cuts.insert(*c, cuts.clone())),
+        }
+        tx.core.st.ix.acts.set(&(*c, false), Rests::default());
+        let m = tx.core.ix.commits.get(c).cloned();
+        tx.core.note_rests(c, m.as_ref());
+    }
+    news.into_iter().map(|x| x.0).collect()
 }
 
 /// The table of which grant parts stay (`State::keeps_grants`), its subjects the held commits.

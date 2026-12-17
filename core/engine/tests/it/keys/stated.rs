@@ -135,3 +135,45 @@ fn a_forged_entry_of_a_split_path_harms_its_own_thing() {
         }
     }
 }
+
+// spec/commits.md §4 Unjudgeable: a path is judged, and waited for, no further than the first grant that gives nothing
+// there. #2 knows of #1's removal from X and not that it was granted again, nor of X's grant on M: what #1 states along
+// both gives nothing, and waits for nothing. The second grant come, it waits for the rest of the path; that come, it gives.
+#[test]
+fn a_path_that_ends_is_judged_again() {
+    let mut w = World::new(3);
+    w.make(&["X", "M", "t"]);
+    let (m, t) = (w.things["M"], w.things["t"]);
+    w.nodes[2].engine.unhold(Strong(m)).unwrap();
+    w.given(&[("X", "#1", Write), ("X", "#2", Read), ("t", "M", Write), ("t", "#2", Read)]);
+    w.removes(0, "X", "#1");
+    w.tell();
+    w.gone.insert(2);
+    let before = w.made.len();
+    w.grants(0, "X", "#1", Write);
+    w.grants(0, "M", "X", Write);
+    let path = w.path(&["X", "M"], &[], 0);
+    let stated = w.nodes[1].engine.commit(Mutation::statement(t, path)).unwrap().unwrap();
+    w.nodes.iter().for_each(|p| p.clock.advance(1_000));
+    w.note();
+    let of = |w: &World, on: &str| w.made[before..].iter().filter(|p| CommitBlob::decode(&p.bytes).unwrap().header.aspects[0].tid == w.things[on]).cloned().collect::<Vec<_>>();
+    let stands = |w: &mut World| (w.nodes[2].engine.holds_commit(&stated), w.nodes[2].engine.pends(&stated), w.nodes[2].engine.gives(&stated));
+    let serves = |w: &mut World, on: &str, only: Option<CommitId>| {
+        let pass = w.nodes[2].engine.open_pass();
+        for p in of(w, on).into_iter().filter(|p| only.is_none_or(|c| p.id == c)) {
+            let _ = w.serves(2, &p);
+        }
+        w.nodes[2].engine.close_pass(pass).unwrap();
+    };
+    serves(&mut w, "t", None);
+    assert_eq!(stands(&mut w), (true, false, false), "its path ends at X");
+    assert!(w.nodes[2].engine.pending().is_empty());
+    serves(&mut w, "X", None);
+    // it counts as one that has not come, and waits as it comes again
+    assert_eq!(stands(&mut w), (false, false, false));
+    serves(&mut w, "t", Some(stated));
+    assert_eq!(stands(&mut w), (false, true, false), "it waits for X's grant on M");
+    w.gone.clear();
+    w.tell();
+    assert_eq!(stands(&mut w), (true, false, true));
+}

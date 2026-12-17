@@ -614,6 +614,13 @@ impl crate::engine::State {
         self.fork_views.forks_of.get(a, || Arc::new(self.forks_held().iter().filter(|f| self.ix.held.reach(&std::iter::once(f.2).collect()).contains(a)).copied().collect()))
     }
 
+    /// Whether `is` of the timeline of a side of a fork that reaches `a`. With none nothing walks: a walk reads the
+    /// timeline whole.
+    pub(crate) fn any_side(&self, a: &Tid, is: impl Fn(&osis_perm::Timeline) -> bool) -> bool {
+        let forks = self.forks_reaching(a);
+        !forks.is_empty() && self.side_walks(&forks).iter().any(|w| is(&w.tl))
+    }
+
     /// Whether this node holds `a` pending (spec/validity.md §5.2 Pending): an open fork on a thing
     /// it reads (`shows_fork`), with no side recorded here, reaches `a` (`pending_reach`), and
     /// `a` is no own thing (the node itself, read through nobody's role). It keeps `a` as one kept

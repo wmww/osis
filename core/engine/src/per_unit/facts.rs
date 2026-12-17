@@ -268,8 +268,8 @@ impl Engine {
     /// The entry blob `b` is of under `u`: none for one not opened or sealed here.
     pub fn blob_body(&self, u: &Unit, b: &BlobId) -> Option<BodyId> {
         self.core.ix.blob_parts.get(b).map(|x| {
-            // a log has one entry per role commit, whatever it shows of it
-            let logged = x.role.is_some_and(|t| t != u.tid || u.kind == crate::sync::UnitKind::Log);
+            // one entry per role commit, whatever it shows of it
+            let logged = x.role.is_some();
             BodyId { commit: x.commit, ends: x.ends, header: x.ais.is_empty() && !logged, grants: x.alone && x.role != Some(u.tid) }
         })
     }

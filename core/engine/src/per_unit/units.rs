@@ -45,7 +45,7 @@ pub struct Entry {
     pub grants: bool,
     /// That part is wanted under the unit and not held here: what stands on it waits.
     pub lacks: bool,
-    /// What a log shows of a role commit: one entry, its header alone too.
+    /// Of a role commit: one entry, its header alone too.
     pub logged: bool,
 }
 
@@ -183,11 +183,13 @@ impl State {
         if m.view.kind.is_role() {
             let Some(t) = m.view.aspects.first().map(|a| a.tid) else { return Vec::new() };
             let own = t == u.tid && u.kind != UnitKind::Log;
-            let whole = || (0..m.parts()).filter(|ai| m.holds(*ai)).collect();
+            // one whose path gives nothing on the way goes as its header, if at all
+            let ends = self.gives(c) && self.path_ends(c, &t);
+            let whole = || (0..m.parts()).filter(|ai| m.holds(*ai) && !ends).collect();
             // a thing of the scope: whole, as its boxes are how the unit's readers open it
             if own {
                 // a reader keeps one that gives nothing as it came (spec/sync-judgement.md §3)
-                return (h == Holding::Read || self.gives(c)).then(|| entry(None, whole(), Form::Role)).into_iter().collect();
+                return (h == Holding::Read || self.gives(c)).then(|| Entry { logged: true, ..entry(None, whole(), Form::Role) }).into_iter().collect();
             }
             let base = match (u.kind, things.get(&t)) {
                 (UnitKind::Kept, Some(true)) => self.gives(c).then(|| (whole(), false)),

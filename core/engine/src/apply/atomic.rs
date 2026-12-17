@@ -620,9 +620,10 @@ pub(crate) fn rejudged(tx: &mut Tx<'_>, held_changed: bool) -> Result<Vec<(Tid, 
         let mut judged = BTreeSet::new();
         let flipped = validity::rejudge_all(tx, true, &mut judged)?;
         all.extend(flipped);
+        judged.extend(crate::closure::evidence::settle_cuts(tx));
         // a commit whose held parts all turned unjudgeable pends again: what it gave moves
         pend_again(tx, &judged)?;
-        due = tx.core.moved_again();
+        due = tx.core.moved_again() || tx.core.tables.cuts.as_ref().is_some_and(|t| t.moved());
     }
     Ok(all)
 }
@@ -640,7 +641,6 @@ pub(crate) fn rejudged(tx: &mut Tx<'_>, held_changed: bool) -> Result<Vec<(Tid, 
 /// commit holding no valid one.
 fn pend_again(tx: &mut Tx<'_>, judged: &BTreeSet<CommitId>) -> Result<()> {
     let me = tx.core.tid();
-    let mut gone = false;
     for id in judged {
         let Some(m) = tx.core.ix.commits.get(id).cloned() else { continue };
         let n = m.view.aspects.len();
@@ -660,9 +660,7 @@ fn pend_again(tx: &mut Tx<'_>, judged: &BTreeSet<CommitId>) -> Result<()> {
         }
         super::carriers::forget(tx, id)?;
         super::unindex_unreceived(tx, id)?;
-        gone = true;
-    }
-    if gone {
+        // the next is judged by what is held then
         tx.core.update_timelines();
     }
     Ok(())

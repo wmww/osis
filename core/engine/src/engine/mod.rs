@@ -960,10 +960,10 @@ impl Core {
         }
     }
 
-    /// Whether a validity verdict or a purge right may be due for `rejudge_all`
-    /// (`apply::validity::Table`, `retention::purge::Rights`).
+    /// Whether a validity verdict, a purge right or how far a path is judged may be due for `rejudged`
+    /// (`apply::validity::Table`, `retention::purge::Rights`, `closure::evidence::CutTable`).
     pub fn stale(&self) -> bool {
-        self.tables.validity.as_ref().is_some_and(|t| t.may_be_due()) || self.tables.rights.as_ref().is_some_and(|t| t.may_be_due())
+        self.tables.validity.as_ref().is_some_and(|t| t.may_be_due()) || self.tables.rights.as_ref().is_some_and(|t| t.may_be_due()) || self.tables.cuts.as_ref().is_some_and(|t| t.may_be_due())
     }
 
     /// `stale`, but for verdicts that read a thing's keys as they wait to be read again (`memo::Cutoff`),

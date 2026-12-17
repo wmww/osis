@@ -144,7 +144,8 @@ impl State {
             osis_commit::retention::ROLES => grants.is_some_and(|g| g.0 == ai),
             _ => true,
         };
-        Some((x.view.aspects.iter().enumerate().filter(|(ai, a)| x.holds(*ai) && of(*ai, a.ak.as_str())).map(|x| x.0).collect(), grants.is_some_and(|g| !g.1)))
+        let ends = self.path_ends(c, m);
+        Some((x.view.aspects.iter().enumerate().filter(|(ai, a)| x.holds(*ai) && !ends && of(*ai, a.ak.as_str())).map(|x| x.0).collect(), grants.is_some_and(|g| !g.1)))
     }
 }
 

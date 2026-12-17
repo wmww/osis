@@ -148,7 +148,7 @@ A commit's evidence is what a node needs to judge its paths: the grant writes an
   - every closing part of the actor of each grant above, each with the other grant-class parts of its commit on that thing;
   - the creation records of the thing signed as, of every member of that path and of T, and those up their record chains (record blobs, spec/wire.md §3; never a copy of the minting commit);
   - and closed: the evidence of each grant-class part in the set, for the thing it writes, along the path its own commit states.
-- Nothing else: no `keys.0` or `secrets.0` part, and no grant of a path the commit does not state.
+- Nothing else: no `keys.0` or `secrets.0` part, no grant of a path the commit does not state, and of a path that ends on the way (spec/commits.md §4 Unjudgeable) its key hop alone.
 - A commit whose evidence has not arrived is pending (spec/commits.md §4 Unjudgeable).
 - A node that does not hold a thing reads it from the thing's log and from the evidence that the units it holds carry (spec/sync-judgement.md §2 Evidence, Logs); its timeline for that thing runs over the grant writes it holds so, and reads an actor none of whose grant parts it holds as it reads a stranger. "Every grant write" on a grant is every role commit carrying a mark of that actor's secrets (spec/commits.md §2 Marks): one held without its part leaves what turns on it undecided (spec/commits.md §4).
 - A key actor's public keys come with the grant or record that names it, so the evidence of a commit holds what its signature is checked with.

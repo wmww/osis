@@ -29,7 +29,7 @@ pub struct Held {
     /// Thing -> actors named on it (the same pairs as `actors`).
     named: OrdMap<Tid, OrdSet<Actor>>,
     /// Thing -> actor -> the points of the commits writing that grant (grants and removals), with
-    /// counts: what a part's path wait reads (`validity::unreached`).
+    /// counts: what a part's path wait reads (`validity::path_judged`).
     writes: OrdMap<Tid, OrdMap<Actor, OrdMap<Point, usize>>>,
     /// The public keys of each key actor a held record or grant names, with how many do.
     keys: OrdMap<KeyActorId, (ActorKeys, usize)>,
