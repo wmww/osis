@@ -102,7 +102,7 @@ A write is judged by its own path: it falls with that path's removal unless name
 - **E4. A removal's list is in the removal**, whole in every copy. So whoever holds a removal holds what it keeps, and one carried far judges as at home. Cost: 32 B per listed commit. Rejected: a list leaf per thing: the removal then arrives where its leaf does not.
 
 ### How a removal reaches a far thing
-A removal inside an actor reaches a thing above it in the actor's log, through every node that holds both, at any number of hops, while the thing shows the actor used (spec/sync-judgement.md §2 Used).
+A removal inside an actor reaches a thing above it in the actor's log, through every node that holds both, at any number of hops, while the thing reaches the actor (spec/sync-judgement.md §2 Logs).
 - **Why only then**: a grant is one side's act, and a peer's word is free. Either alone would let anyone who administers a thing you hold ask you for the log of any actor you follow (`log_served.py`).
 - **Why ends travel at once, in the clear**: told only when the removed party acts, a thing above accepts it once more, after nodes that knew had synced (`ActorRemovals`).
 - **The gap**: where no node holds both, the thing's readers go on counting the removed party's later writes (issues/removed-key-writes-show-far.md).

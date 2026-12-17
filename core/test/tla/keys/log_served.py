@@ -58,7 +58,7 @@ import sys
 
 MEMBERS = {"A", "W", "X", "N", "N2", "Al", "Acct", "B", "R"}
 BEFORE = MEMBERS - {"N2"}                    # whom R knew at its removal
-SIGNED_M = {"A"}                             # signers of M's role commits
+SIGNED_M = {"A"}                             # who signed M's role commits
 READS = {"A", "W", "X", "N", "N2", "Al"}     # hold M whole (B holds its roster too: sync shows a roster)
 HOLD_M = READS | {"B"}
 # thing -> node -> class of holding ("read" or "store")
@@ -69,9 +69,9 @@ HOLDS = {
     "D2": {"R": "read", "Al": "read"},
 }
 GRANTED = {"T": {"M"}, "D": {"M"}, "D2": {"M"}}         # actors on each roster
-# (thing, signer, through M, kind): what was signed on each thing. "role" is a role commit of the thing.
+# (thing, who signed, through M, kind): what was signed on each thing. "role" is a role commit of the thing.
 ACTS = [("T", "W", True, "body"), ("T", "X", True, "body"), ("T", "D1", False, "body"), ("T", "R", True, "late body")]
-STAMPS = [("T", "W", True, "W's"), ("T", "D1", False, "X's"), ("T", "R", True, "late")]   # (thing, signer, through M, entry)
+STAMPS = [("T", "W", True, "W's"), ("T", "D1", False, "X's"), ("T", "R", True, "late")]   # (thing, who signed, through M, entry)
 PROOFS = [("B", "F")]                        # by signature along a path through M, to a holder of T
 LINKS = [("A", "W"), ("W", "F"), ("X", "F"), ("N", "F"), ("N2", "F"), ("D1", "F"), ("F", "F2"), ("W", "S"), ("D1", "S"), ("R", "S"),
          ("W", "H"), ("B", "F"), ("Al", "Eve"), ("Al", "R"), ("A", "Al"), ("S", "F")]
@@ -177,7 +177,7 @@ def check(rule):
         shown_n = [n for n in know if n not in HOLD_M and n != "R" and ("member", "N") in know[n]]
         if shown_n and "R" not in band:
             fails.append(f"Quiet: N is shown to {sorted(shown_n)}")
-        # a follower judges a commit signed through M by the signer's grant and the ends its log names
+        # a follower judges a commit signed through M by the grant of whoever signed it and the ends its log names
         def judges(n, who):
             if ("member", who) not in know[n] or ("log", "M") not in know[n]:
                 return None
