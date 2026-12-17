@@ -108,6 +108,44 @@ fn visibility_is_who_may_read() {
     assert_eq!(who(), "You, anyone with the link, everyone");
 }
 
+/// What a reader opens offers nothing that would change it: no field to type in, nothing to add
+/// and no undo. Once he may write, it does.
+#[test]
+fn a_reader_is_offered_no_change() {
+    use osis_kit::view::Block;
+    let (a, b) = two_people();
+    let account = crate::common::account(&b.db).unwrap();
+    for kind in ["note", "event", "person"] {
+        let t = osis_kit::facets::create(&a, kind).unwrap();
+        a.commit(|w| {
+            w.at(t, NAME).set(&"Plan".to_string())?;
+            w.at(t, osis::core::BODY).set(&"text".to_string())
+        })
+        .unwrap();
+        // what would change the thing (a tag is the viewer's own)
+        let changes = || {
+            let w = WindowState::default();
+            let n = osis_kit::views::page(&Cx::new(&b, &w, false), t).unwrap();
+            let blocks = n.blocks();
+            let of = |x: &Block| match x {
+                Block::Editor { ak, .. } => vec![ak.clone()],
+                Block::Form { rows, .. } => rows.iter().filter(|r| r.save.is_some()).map(|r| r.label.clone()).collect(),
+                Block::Chips(c) => c.iter().filter(|c| c.press.is_some() && c.label != "Tag").map(|c| c.label.clone()).collect(),
+                _ => Vec::new(),
+            };
+            blocks.iter().flat_map(|x| of(x)).collect::<Vec<_>>()
+        };
+        a.db.grant(t, account, Role::Read, GrantOpts::default()).unwrap();
+        sync(&a, &b);
+        accept(&b, &a, t);
+        assert_eq!(b.db.role_on(t).unwrap(), Some(Role::Read));
+        assert_eq!(changes(), Vec::<String>::new(), "{kind}");
+        a.db.grant(t, account, Role::Write, GrantOpts::default()).unwrap();
+        sync(&a, &b);
+        assert!(changes().iter().any(|c| c == "Add"), "{kind}: {:?}", changes());
+    }
+}
+
 /// Undo takes back only my own changes: not a thing's creation (that would release it as a
 /// side effect), and never Bob's edit of a thing we share.
 #[test]

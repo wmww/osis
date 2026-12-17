@@ -36,7 +36,7 @@ impl Facet for NameFacet {
         if cfg.flag("compact") || cfg.flag("read_only") {
             return Ok(Section::of(vec![Block::Label(s.name)]));
         }
-        if !cx.has(t, NAME.name().as_str())? {
+        if !cx.has(t, NAME.name().as_str())? || !cx.may_write(t)? {
             return Ok(Section::of(vec![Block::Heading(s.name)]));
         }
         let lead = match s.mark {

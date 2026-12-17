@@ -221,6 +221,7 @@ impl Builder<'_> {
         let look = self.look.clone();
         Some(match b {
             Block::Heading(s) => style::heading(&look, s, Text::Title),
+            Block::Text(s) => style::prose(&look, s, Text::Body).erased(),
             Block::Line(s) => style::prose(&look, s, Text::Muted).erased(),
             Block::Label(s) => style::heading(&look, s, Text::Section),
             Block::Chips(c) => self.chips(c),

@@ -112,7 +112,12 @@ impl Facet for ContactFacet {
         Ok(())
     }
     fn show(&self, cx: &Cx, t: Tid) -> Result<Section> {
-        Ok(Section::of(vec![Block::Form { rows: contact_form(cx, t)?, wide: false }]))
+        let mut rows = contact_form(cx, t)?;
+        if !cx.may_write(t)? {
+            rows.retain(|r| !r.value.is_empty());
+            rows.iter_mut().for_each(|r| r.save = None);
+        }
+        Ok(Section::of(vec![Block::Form { rows, wide: false }]))
     }
     fn search(&self, cx: &Reader, t: Tid) -> Result<Vec<String>> {
         let mut parts = Vec::new();

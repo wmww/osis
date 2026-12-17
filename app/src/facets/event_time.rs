@@ -124,6 +124,9 @@ impl Facet for EventTimeFacet {
         let Some(s) = cx.db.at(t, START).get()? else { return Ok(Section::default()) };
         let d = |by, longer| Do::new(Nudge(t, by, longer));
         let mut blocks = vec![Block::Line(fmt_when(&s, cx.db.at(t, END).get()?.as_ref()))];
+        if !cx.may_write(t)? {
+            return Ok(Section::of(blocks));
+        }
         let mut chips = vec![Chip::action(Icon::Back, "Day earlier", d(-DAY, 0)), Chip::action(Icon::Plus, "Day later", d(DAY, 0))];
         if matches!(s, Start::At(_)) {
             chips.extend([Chip::action(Icon::Clock, "−1 h", d(-HOUR, 0)), Chip::action(Icon::Clock, "+1 h", d(HOUR, 0)), Chip::action(Icon::Clock, "Shorter", d(0, -30 * MINUTE)), Chip::action(Icon::Clock, "Longer", d(0, 30 * MINUTE))]);

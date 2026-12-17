@@ -12,6 +12,9 @@ impl Facet for AddFacet {
         "add"
     }
     fn show(&self, cx: &Cx, t: Tid) -> Result<Section> {
+        if !cx.may_write(t)? {
+            return Ok(Section::default());
+        }
         let open = cx.flag(ADDING, &cx.path())?;
         let mut blocks = vec![Block::Chips(vec![Chip::action(Icon::Plus, if open { "Done" } else { "Add" }, Do::new(Toggle(ADDING, cx.path())))])];
         if open {

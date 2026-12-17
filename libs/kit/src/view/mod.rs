@@ -282,6 +282,8 @@ pub struct Tab {
 pub enum Block {
     /// A title that cannot be edited here.
     Heading(String),
+    /// Running text that cannot be edited here.
+    Text(String),
     /// Secondary text.
     Line(String),
     /// A section heading.

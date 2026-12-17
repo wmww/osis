@@ -385,6 +385,11 @@ impl Reader {
         Ok(*self.memo(("changed", t), |r, &(_, t)| Ok(r.db.changed(t)?.map(|c| c.shown().0)))?)
     }
 
+    /// Whether this node may write `t`: a facet shows one it may not without what would change it.
+    pub fn may_write(&self, t: Tid) -> Result<bool> {
+        Ok(*self.memo(("may write", t), |r, &(_, t)| Ok(r.db.role_on(t)? >= Some(osis::Role::Write)))?)
+    }
+
     fn sort_by_name(&self, v: &mut [Tid]) -> Result<()> {
         sort_by(v, |t| Ok(self.name(t)?.to_lowercase()))
     }

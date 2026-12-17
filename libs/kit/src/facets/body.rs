@@ -41,8 +41,8 @@ impl Facet for BodyFacet {
         Ok(())
     }
     fn show(&self, cx: &Cx, t: Tid) -> Result<Section> {
-        if cx.config().flag("read_only") {
-            return Ok(Section::of(vec![Block::Line(cx.db.at(t, BODY).get()?.unwrap_or_default())]));
+        if cx.config().flag("read_only") || !cx.may_write(t)? {
+            return Ok(Section::of(vec![Block::Text(cx.db.at(t, BODY).get()?.unwrap_or_default())]));
         }
         Ok(Section::of(vec![Block::Editor { thing: t, ak: BODY.name().as_str().into(), key: None, placeholder: "Write something…".into(), role: TextRole::Body, multiline: true, lead: None }]))
     }

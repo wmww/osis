@@ -234,7 +234,7 @@ impl Facet for LogFacet {
         }
         blocks.push(list);
         let mut foot = Vec::new();
-        let composing = cx.config().get("composer") != Some("none");
+        let composing = cx.config().get("composer") != Some("none") && cx.may_write(t)?;
         if let Some(r) = reply.filter(|_| composing) {
             let quoted = (*quote_memo(cx, t, r)?).clone();
             let what = format!("Replying to {}", quoted.unwrap_or_else(|| r.to_string()));

@@ -237,6 +237,7 @@ impl Facet for FieldsFacet {
         "fields"
     }
     fn show(&self, cx: &Cx, t: Tid) -> Result<Section> {
+        let write = cx.may_write(t)?;
         let rows = (**cx).field_rows(t)?;
         let rows = rows
             .into_iter()
@@ -246,9 +247,9 @@ impl Facet for FieldsFacet {
                 depth: r.depth,
                 value: r.value.clone(),
                 placeholder: if r.optional { "none".into() } else { String::new() },
-                save: (r.edit != Edit::None).then(|| Do::new(SaveRow(t, r))),
+                save: (write && r.edit != Edit::None).then(|| Do::new(SaveRow(t, r))),
             })
             .collect();
-        Ok(Section::of(vec![Block::Label("All fields".into()), Block::Line("Every aspect from its schema type. Enter saves a field; an empty optional field becomes none.".into()), Block::Form { rows, wide: true }]))
+        Ok(Section::of(vec![Block::Label("All fields".into()), Block::Line(if write { "Every aspect from its schema type. Enter saves a field; an empty optional field becomes none." } else { "Every aspect from its schema type." }.into()), Block::Form { rows, wide: true }]))
     }
 }

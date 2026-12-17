@@ -25,7 +25,10 @@ impl Facet for PlaceFacet {
         }
         Ok(())
     }
-    fn show(&self, _cx: &Cx, t: Tid) -> Result<Section> {
+    fn show(&self, cx: &Cx, t: Tid) -> Result<Section> {
+        if !cx.may_write(t)? {
+            return Ok(Section::of(vec![Block::Line(cx.db.at(t, LOCATION).get()?.unwrap_or_default())]));
+        }
         Ok(Section::of(vec![Block::Editor { thing: t, ak: "event:location.0".into(), key: None, placeholder: "Where".into(), role: TextRole::Muted, multiline: false, lead: None }]))
     }
     fn search(&self, cx: &Reader, t: Tid) -> Result<Vec<String>> {
