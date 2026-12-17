@@ -231,6 +231,12 @@ impl Ears {
         }
     }
 
+    /// A stamp `by` on an entry of a unit of `t` was given: `t` reaches the things of its path, as by a commit
+    /// written along it (spec/sync-judgement.md §2 Evidence, Reach).
+    pub fn stamped(&mut self, t: Tid, by: &osis_blob::Along) {
+        self.log.written.entry(t).or_default().extend(by.path.to(&t).iter().copied().chain([by.author]));
+    }
+
     /// A commit as its writer made it, or what is held of it: what it says in the clear goes to the log, and
     /// what it has for the holders of secrets to the rest.
     pub fn made(&mut self, b: &CommitBlob) {
@@ -515,9 +521,15 @@ impl Ears {
         }
     }
 
-    /// The role party `p` has on `t` at `now`, in the reading that trusts `side`.
+    /// The role party `p` has on `t` at `now`, in the reading that trusts `side`. Of a role commit one that lies signs,
+    /// what it grants counts only where `p` holds its grants (`Log::granted`): it is the liar's to hand over or keep,
+    /// and a header alone grants nobody (spec/sync-judgement.md §2 Logs, Judged).
     pub fn role(&self, p: usize, t: &Tid, side: Option<Tid>, now: Ts) -> Option<Role> {
-        self.log.replay(side, now, |_, _| ()).role(&self.parties[p].actors, t, now).map(|g| g.role)
+        let mut log = self.log.clone();
+        for (_, a) in log.acts.iter_mut().filter(|(c, a)| self.log.hostile.contains(&a.by) && !self.log.granted.contains(&(p, **c))) {
+            a.gives.clear();
+        }
+        log.replay(side, now, |_, _| ()).role(&self.parties[p].actors, t, now).map(|g| g.role)
     }
 
     /// Whether `by` could ever write `t`.
@@ -623,6 +635,8 @@ pub struct Log {
     pub raced: bool,
     /// Whose side a node took in every fork, by its thing.
     pub sides: BTreeMap<Tid, Tid>,
+    /// Of the role commits the hostile sign, those whose grants each party holds.
+    pub granted: BTreeSet<(usize, CommitId)>,
 }
 
 impl Log {

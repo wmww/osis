@@ -56,7 +56,8 @@ Do not sample the checks by transaction count: no small test then sees a fault t
 ## The ears
 `core/engine/tests/it/common/ear.rs`, in the engine's keys `World` and, by path, osis-sync's `World`. One party a node, and one that is nobody.
 - Every party is taken to have every ciphertext made. So a failure "party 2 opens Part(..)" says its secrets open it, not that it was sent it. What it was sent or served by is judged apart (`Ears::served`).
-- The judge is a small replay of the role commits (`Log`), by stamps. Each way to a thing is judged alone. A commit whose author is marked `hostile` is its own to give away. A log served is judged by reach, replayed from the log as far as the server had heard (`reaches`).
+- The judge is a small replay of the role commits (`Log`), by stamps. Each way to a thing is judged alone. A commit whose author is marked `hostile` is its own to give away, and what it grants counts for a party only where that party holds its grants part (`Log::granted`): a header grants nobody.
+- What a node gives is judged at the millisecond it was sent, before whatever the sender made or applied after (`Engine::clock_last`): a grant and its removal often share one. A log served is judged by reach, replayed from the log as far as the server had heard (`reaches`); a stamp given on an entry reaches the things of its path, as a commit's path does. A log named back to a peer that named it first tells it nothing; its entries are still judged.
 - Excuses are the windows of issues/removed-party-reads-until-actors-rotate.md, computed from who was linked to whom at each quiet. A new one is written there first.
 - A world that acts as a party outside its node (a seed seen, a key slipped) says so: `acts_as`, `holds`.
 - After a change to the ear, plant the faults issues/structural-guards.md (1) names and see them found.

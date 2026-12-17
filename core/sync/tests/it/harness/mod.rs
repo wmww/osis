@@ -273,7 +273,9 @@ pub struct Net {
     /// Every entry sent since the ears last heard, and each thing one node gave another sealed entries of, with the
     /// role that takes and when.
     tapped: Vec<(osis_blob::Wrap, Vec<u8>)>,
-    given: BTreeSet<(usize, usize, Gives, Time)>,
+    /// Each stamp sent since, by its sender, on an entry of a unit of the thing named.
+    stamps: Vec<(usize, Tid, Arc<osis_blob::Along>)>,
+    given: BTreeSet<(usize, usize, Gives, osis_base::Ts)>,
     /// Every log each node named to each other, in any class.
     logs_named: BTreeMap<(usize, usize), BTreeSet<osis_blob::UnitName>>,
     /// What each Fetch and Want out asks, under which unit, by its asker's end and ID.
@@ -400,7 +402,7 @@ impl Net {
         self.queue.push_back((target, Input::Up { conn: accepted, peer: eph, rank, dialed: false, listener: NodeKey(to.key) }));
     }
 
-    fn send(&mut self, from: usize, conn: ConnId, bytes: &[u8], store: &Store) {
+    fn send(&mut self, from: usize, conn: ConnId, bytes: &[u8], store: &Store, clock: osis_base::Ts) {
         // bytes on a connection the peer already closed are lost, as on a transport
         let Some((to, tc)) = self.links.get(&(from, conn)).copied() else { return };
         self.bytes += bytes.len() as u64;
@@ -441,7 +443,7 @@ impl Net {
                 }
             }
         }
-        told.iter().for_each(|b| self.tap(from, to, tc, b, store));
+        told.iter().for_each(|b| self.tap(from, to, tc, b, store, clock));
         let w = self.written.entry((from, conn)).or_default();
         *w += bytes.len() as u64;
         let total = *w;
@@ -452,12 +454,14 @@ impl Net {
     }
 
     /// Keeps the entries message `body` of node `from` gives node `to`, for the ears, and what it names.
-    fn tap(&mut self, from: usize, to: usize, conn: ConnId, body: &[u8], store: &Store) {
+    fn tap(&mut self, from: usize, to: usize, conn: ConnId, body: &[u8], store: &Store, clock: osis_base::Ts) {
         use osis_blob::{UnitKind, UnitName, Wrap};
         use osis_proto::{Msg, SourceClass};
         let mut gives = BTreeSet::new();
-        let mut entry = |s: &UnitName, wrap: &Wrap| {
+        let mut stamps = Vec::new();
+        let mut entry = |s: &UnitName, wrap: &Wrap, stamp: Option<&osis_blob::Stamp>| {
             let u = store.unit_named(s);
+            stamps.extend(u.zip(stamp).map(|(u, x)| (from, u.tid, x.by.clone())));
             gives.extend(u.map(|u| if wrap.is_open() || u.kind == UnitKind::Log { Gives::Name(u) } else { Gives::Entries(u) }));
         };
         match Msg::decode(body) {
@@ -465,25 +469,29 @@ impl Net {
             Ok(Msg::PullReply(x)) => self.tap_events(x.events, &mut entry),
             Ok(Msg::FetchReply { id, items }) => {
                 let asked = self.asked_under.remove(&(to, conn, id)).unwrap_or_default();
-                for (n, (b, w, _)) in items.into_iter().filter_map(|i| Some((i.blob_id.0, i.entry?))) {
-                    asked.get(&n).into_iter().for_each(|s| entry(s, &w));
+                for (n, (b, w, x)) in items.into_iter().filter_map(|i| Some((i.blob_id.0, i.entry?))) {
+                    asked.get(&n).into_iter().for_each(|s| entry(s, &w, x.as_ref()));
                     self.tapped.push((w, b));
                 }
             }
             Ok(Msg::Wanted { id, items }) => {
                 let asked = self.asked_under.remove(&(to, conn, id)).unwrap_or_default();
-                for (n, (b, w, _)) in items.into_iter().filter_map(|i| Some((i.commit.0, i.entry?))) {
-                    asked.get(&n).into_iter().for_each(|s| entry(s, &w));
+                for (n, (b, w, x)) in items.into_iter().filter_map(|i| Some((i.commit.0, i.entry?))) {
+                    asked.get(&n).into_iter().for_each(|s| entry(s, &w, x.as_ref()));
                     self.tapped.push((w, b));
                 }
             }
             Ok(Msg::Units { units, .. }) => {
                 let logs = units.iter().filter(|n| n.class.is_some() && n.unit.0[0] == 2).map(|n| n.unit);
+                // a log the peer named first is no news to it named back (spec/sync-opens.md §4 Naming, a wanted
+                // thing's): what is served of it is judged as its entries go
+                let echoes = self.logs_named.get(&(to, from)).cloned().unwrap_or_default();
                 self.logs_named.entry((from, to)).or_default().extend(logs);
                 for (class, u) in units.iter().filter_map(|n| Some((n.class?, store.unit_named(&n.unit)?))) {
                     match class {
                         SourceClass::Wanted if u.kind == UnitKind::Log => drop(gives.insert(Gives::Asks(u.tid))),
                         SourceClass::Wanted => {}
+                        _ if u.kind == UnitKind::Log && echoes.contains(&u.name()) => {}
                         _ => drop(gives.insert(Gives::Name(u))),
                     }
                 }
@@ -496,14 +504,17 @@ impl Net {
             }
             _ => {}
         }
-        let now = self.now;
+        // when it was given: this millisecond, but before whatever the sender made or took after it
+        let at = |l| osis_base::Ts::make(self.now, l).unwrap();
+        let now = clock.clamp(at(0), at(0xffff));
+        self.stamps.extend(stamps);
         self.given.extend(gives.into_iter().map(|g| (from, to, g, now)));
     }
 
-    fn tap_events(&mut self, events: Vec<(osis_blob::UnitName, osis_proto::Event)>, entry: &mut dyn FnMut(&osis_blob::UnitName, &osis_blob::Wrap)) {
+    fn tap_events(&mut self, events: Vec<(osis_blob::UnitName, osis_proto::Event)>, entry: &mut dyn FnMut(&osis_blob::UnitName, &osis_blob::Wrap, Option<&osis_blob::Stamp>)) {
         for (s, e) in events {
-            let osis_proto::Event::Added { blob, wrap, .. } = e else { continue };
-            entry(&s, &wrap);
+            let osis_proto::Event::Added { blob, wrap, stamp, .. } = e else { continue };
+            entry(&s, &wrap, stamp.as_ref());
             self.tapped.extend(blob.map(|b| (wrap, b)));
         }
     }
@@ -598,6 +609,8 @@ struct NodeLinks<'a> {
     store: &'a Store,
     /// The node's `NodeClock::boot`: its monotonic clock plus this is the world's.
     boot: u64,
+    /// The latest `ts` the node made or applied (`Engine::clock_last`).
+    clock: osis_base::Ts,
 }
 
 impl Links for NodeLinks<'_> {
@@ -606,7 +619,7 @@ impl Links for NodeLinks<'_> {
     }
 
     fn send(&mut self, conn: ConnId, bytes: &[u8]) {
-        self.net.send(self.node, conn, bytes, self.store);
+        self.net.send(self.node, conn, bytes, self.store, self.clock);
     }
 
     fn close(&mut self, conn: ConnId) {
@@ -1248,9 +1261,9 @@ impl World {
             let links = &self.net.links;
             t.sent(i, &out, |c| links.get(&(i, c)).map(|x| x.0));
         }
-        let boot = self.node(i).clock.boot();
+        let (boot, clock) = (self.node(i).clock.boot(), self.nodes[i].node.engine().clock_last());
         let store = &self.nodes[i].store;
-        apply(out, &mut NodeLinks { net: &mut self.net, node: i, store, boot });
+        apply(out, &mut NodeLinks { net: &mut self.net, node: i, store, boot, clock });
         self.reopen_closed(i);
         if traced {
             self.traced(i);
@@ -1336,9 +1349,9 @@ impl World {
 
     /// Tests of the harness only: carries out `out` as node `i`'s outputs.
     pub fn apply_as(&mut self, i: usize, out: Vec<Out>) {
-        let boot = self.node(i).clock.boot();
+        let (boot, clock) = (self.node(i).clock.boot(), self.nodes[i].node.engine().clock_last());
         let store = &self.nodes[i].store;
-        apply(out, &mut NodeLinks { net: &mut self.net, node: i, store, boot });
+        apply(out, &mut NodeLinks { net: &mut self.net, node: i, store, boot, clock });
     }
 
     /// Steps node `i` with `input` from a scripted peer outside the network (a hostile probe):
@@ -1442,6 +1455,12 @@ impl World {
         std::mem::take(&mut self.net.tapped).iter().for_each(|(w, b)| self.ears.hears(w, b));
         let on: Vec<usize> = (0..self.nodes.len()).filter(|i| self.online(*i)).collect();
         self.parties();
+        // what one that lies stamps is no reach of an honest node's
+        for (from, t, by) in std::mem::take(&mut self.net.stamps) {
+            if !self.ears.log.hostile.contains(&self.ears.node(from)) {
+                self.ears.stamped(t, &by);
+            }
+        }
         for &i in &on {
             let new: Vec<_> = self.engine(i).commit_ids().into_iter().filter(|c| !self.known.contains(c)).collect();
             for c in new {
@@ -1455,27 +1474,33 @@ impl World {
                 }
             }
             // who has had a write has heard of it, whoever brought it
+            let now = osis_base::Ts::make(self.now(), 0xffff).unwrap();
+            let hostile = self.ears.log.hostile.clone();
             let e = self.engine(i);
             let ids: Vec<_> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.kind.is_role()) && !e.pends(c)).collect();
-            let now = osis_base::Ts::make(self.now(), 0xffff).unwrap();
+            // of what the hostile sign, whether it holds whom they grant
+            let theirs: Vec<_> = ids.iter().filter(|c| e.header(c).is_some_and(|h| hostile.contains(&h.author))).copied().collect();
+            let granted: Vec<_> = theirs.into_iter().filter(|c| {
+                let b = e.package(c).ok().flatten().and_then(|p| osis_commit::CommitBlob::decode(&p.bytes).ok());
+                b.is_some_and(|b| b.parts.iter().any(|p| b.header.aspects[p.ai].ak.as_str() == "roles.0"))
+            }).map(|c| (i, c)).collect();
+            self.ears.log.granted.extend(granted);
             ids.into_iter().for_each(|c| self.ears.log.gave(i, c, now));
             let (keys, roles) = self.engine(i).all_secrets_held();
             self.ears.holds(i, &keys, &roles);
         }
-        let ts = |t: Time| osis_base::Ts::make(t, 0xffff).unwrap();
         let mut wrong = self.ears.listen();
         use osis_base::Role::{Read, Sync};
         // what one that lies gives is its own to give
         let given = std::mem::take(&mut self.net.given).into_iter().filter(|g| !self.ears.log.hostile.contains(&self.ears.node(g.0)));
         wrong.extend(given.filter_map(|(from, to, g, at)| match g {
-            Gives::Entries(u) => self.ears.served(from, to, &u.tid, if u.kind == osis_blob::UnitKind::Thing { Read } else { Sync }, ts(at)),
-            Gives::Name(u) => self.ears.named(from, to, &u, Sync, ts(at)),
-            Gives::Asks(m) => self.ears.asked(from, to, &m, ts(at)),
-            Gives::Shown(t, c) => self.ears.shown(from, to, &t, &c, ts(at)),
-        }.map(|why| format!("{why}, {} ms in", at.0 - START.0))));
+            Gives::Entries(u) => self.ears.served(from, to, &u.tid, if u.kind == osis_blob::UnitKind::Thing { Read } else { Sync }, at),
+            Gives::Name(u) => self.ears.named(from, to, &u, Sync, at),
+            Gives::Asks(m) => self.ears.asked(from, to, &m, at),
+            Gives::Shown(t, c) => self.ears.shown(from, to, &t, &c, at),
+        }.map(|why| format!("{why}, {} ms in", at.wall_ms().0 - START.0))));
         let links = self.net.links.iter().map(|((a, _), (b, _))| (*a, *b)).collect();
-        let now = ts(self.now());
-        self.ears.rests(&links, now);
+        self.ears.rests(&links, osis_base::Ts::make(self.now(), 0xffff).unwrap());
         let names: Vec<_> = (0..self.nodes.len()).map(|i| (format!("{:?}", self.ears.node(i)), format!("#{i}"))).collect();
         let said = names.iter().fold(wrong.join("\n"), |s, (t, n)| s.replace(t, n));
         assert!(wrong.is_empty(), "heard at quiet:\n{said}");

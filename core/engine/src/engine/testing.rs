@@ -330,6 +330,13 @@ impl Engine {
         Ok(self.read(|tx| tx.state(tid, ak)?.map(crate::engine::state::encode).transpose())?.unwrap_or_default())
     }
 
+    /// The latest `ts` this node made or applied: no commit it made or took since is at or before it (tests
+    /// telling what a node had heard when it sent something).
+    #[doc(hidden)]
+    pub fn clock_last(&self) -> osis_base::Ts {
+        self.core.hlc.last()
+    }
+
     /// Commits this node made itself among those it holds (tests capping a node's own writes:
     /// a loop of duties writing without end).
     #[doc(hidden)]
