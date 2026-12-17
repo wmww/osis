@@ -142,6 +142,9 @@ impl State {
                 w.tl.edges_at(None).actors(t).filter_map(|(a, _)| a.thing()).for_each(|m| put(m, unit));
             }
             self.own_boxes(t).into_iter().for_each(|(m, _)| put(m, unit));
+            // the grants on a ring through it, sealed for its readers (spec/sync-judgement.md §2 Evidence, Rings)
+            let rings = self.read_through(t).iter().filter(|b| self.read_through(b).contains(t)).copied().collect::<Vec<_>>();
+            rings.into_iter().for_each(|b| put(b, SeenBy { reader: true, ..SeenBy::default() }));
         }
         out
     }
