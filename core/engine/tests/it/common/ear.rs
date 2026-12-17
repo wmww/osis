@@ -706,12 +706,14 @@ impl Log {
     /// The last act by `to` that took `a`'s grant on `t` down, or closed `a`: not one that came to nothing.
     fn ended_by(&self, side: Option<Tid>, t: &Tid, a: &Actor, to: Ts) -> Option<(&CommitId, &Act)> {
         let (mut was, mut by) = (self.admins.get(t).filter(|x| *x == a).map(|_| Role::Admin), None);
-        self.replay(side, to, |(c, _), r| {
-            let is = r.on.get(t).and_then(|g| g.get(a)).filter(|_| a.thing().is_none_or(|m| !r.closed.contains(&m))).map(|g| g.role);
-            if is < was {
+        self.replay(side, to, |(c, x), r| {
+            let is = r.on.get(t).and_then(|g| g.get(a)).filter(|_| a.thing().is_none_or(|m| !r.closed.contains(&m)));
+            // a removal that says retain leaves one that is over
+            let left = is.filter(|g| !g.over(x.ts)).map(|g| g.role);
+            if left < was && (x.on == *t && x.ends.contains(a) || x.closes && Some(x.on) == a.thing()) {
                 by = Some(**c);
             }
-            was = is;
+            was = is.map(|g| g.role);
         });
         self.acts.get_key_value(&by?)
     }
