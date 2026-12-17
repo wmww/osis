@@ -38,13 +38,16 @@ pub struct Follow {
     stamps: Stamps,
 }
 
+/// A stamp's path, by how many entries bear it.
+type Borne = (u32, Arc<osis_blob::Along>);
+
 /// Per thing, the stamps the entries of its units bear, each with how many do: told to the engine as they come and
 /// go (`Engine::set_stamped`), which carries what their paths rest on under those units
 /// (spec/sync-judgement.md §2 Evidence).
 #[derive(Clone, Default)]
 struct Stamps {
     of: BTreeMap<(Unit, BlobId), [u8; 32]>,
-    on: BTreeMap<osis_base::Tid, BTreeMap<[u8; 32], (u32, Arc<osis_blob::Along>)>>,
+    on: BTreeMap<osis_base::Tid, BTreeMap<[u8; 32], Borne>>,
     moved: BTreeSet<osis_base::Tid>,
 }
 

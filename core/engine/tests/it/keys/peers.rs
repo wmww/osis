@@ -10,11 +10,11 @@ impl World {
     pub(super) fn will_sign(&mut self, i: usize, on: &str) {
         let t = self.things[on];
         let by = self.nodes[i].engine.signs_as(&t).unwrap().by;
-        self.nodes[i].engine.set_stamped(&t, &[by.clone()]).unwrap();
+        self.nodes[i].engine.set_stamped(&t, std::slice::from_ref(&by)).unwrap();
         self.tell();
         let holders: Vec<usize> = (0..self.nodes.len()).filter(|n| *n != i && self.nodes[*n].engine.closure_holds(&t)).collect();
         for n in holders {
-            self.nodes[n].engine.set_stamped(&t, &[by.clone()]).unwrap();
+            self.nodes[n].engine.set_stamped(&t, std::slice::from_ref(&by)).unwrap();
         }
         self.tell();
     }

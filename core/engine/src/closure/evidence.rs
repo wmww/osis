@@ -22,6 +22,9 @@ use std::sync::Arc;
 /// A grant: its actor and the thing it is on.
 pub(crate) type Hop = (Actor, Tid);
 
+/// A stamp borne under a thing's units: its `Along::id`, its path, and the grants that rest it (none: a record awaited).
+type StampRests = ([u8; 32], Arc<Signed>, Option<Vec<Hop>>);
+
 /// What kind of commit rests on a grant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum By {
@@ -67,7 +70,7 @@ pub struct Acts {
     by: JSetMap<Hop, (Tid, By)> = apart,
     /// Per thing, the stamps its units' entries bear, by `Along::id`, each with the grants its path rests on: none
     /// where a record on the way is not held yet. As sync's rows gave them, so this run's alone.
-    stamps: JMap<Tid, Arc<Vec<([u8; 32], Arc<Signed>, Option<Vec<Hop>>)>>> = session,
+    stamps: JMap<Tid, Arc<Vec<StampRests>>> = session,
     stamp_by: JSetMap<Hop, Tid> = session,
     /// The things whose stamps wait for the record of each thing named.
     stamp_waits: JSetMap<Tid, Tid> = session,
@@ -523,7 +526,7 @@ impl Core {
     /// The stamps borne under `t`'s units are `by` (`Engine::set_stamped`), each judged by what its path rests on.
     pub(crate) fn note_stamps(&mut self, t: &Tid, by: &[Arc<Signed>]) {
         let was = self.ix.acts.stamps.get(t).cloned().unwrap_or_default();
-        let mut now: Vec<([u8; 32], Arc<Signed>, Option<Vec<Hop>>)> = Vec::new();
+        let mut now: Vec<StampRests> = Vec::new();
         for a in by {
             let id = a.id();
             if now.iter().any(|x| x.0 == id) {
@@ -543,7 +546,7 @@ impl Core {
             };
             now.push((id, a.clone(), rests));
         }
-        let hops = |v: &[([u8; 32], Arc<Signed>, Option<Vec<Hop>>)]| v.iter().flat_map(|x| x.2.iter().flatten()).copied().collect::<BTreeSet<Hop>>();
+        let hops = |v: &[StampRests]| v.iter().flat_map(|x| x.2.iter().flatten()).copied().collect::<BTreeSet<Hop>>();
         let (old, new) = (hops(&was), hops(&now));
         for h in old.difference(&new) {
             self.st.ix.acts.stamp_by.remove(h, t);
