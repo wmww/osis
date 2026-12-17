@@ -67,6 +67,10 @@ pub struct SignsAs {
 }
 
 /// One reading of a thing at a store (spec/sync-store.md §3): this node's own, or a side's.
+/// Whom a peer counts as (`State::counts_as`) per reading: a side's by the trust set its walk is the timeline with
+/// (a side's timeline is this node's with that set), this node's own by none.
+type Counted = BTreeMap<Option<BTreeSet<osis_perm::WriteId>>, BTreeMap<Actor, Role>>;
+
 pub(super) enum Reading<'a> {
     Own,
     Side(&'a crate::sides::SideWalk),
@@ -105,7 +109,21 @@ impl State {
     /// Invariant: no role joins two sides: one removed from an actor on one side, the actor from the thing on the
     /// other, has none.
     fn peer_role_now(&self, t: &Tid, p: &Presented) -> Option<Role> {
-        self.readings(t, |r| self.role_in(r, t, p)).into_iter().flatten().max()
+        self.peer_role_counted(t, p, &mut Counted::new())
+    }
+
+    /// `peer_role_now`, whom the peer counts as in each reading (`counts_as`, which reads no `t`) taken from
+    /// `counted` or put there: asked of every thing forks reach, it is read once per reading, not per thing.
+    fn peer_role_counted(&self, t: &Tid, p: &Presented, counted: &mut Counted) -> Option<Role> {
+        let roles = self.readings(t, |r| {
+            let key = match r {
+                Reading::Own => None,
+                Reading::Side(w) => Some(w.tl.trusted()),
+            };
+            let counts = counted.entry(key).or_insert_with(|| self.counts_as(r, p));
+            self.role_in(r, t, counts)
+        });
+        roles.into_iter().flatten().max()
     }
 
     /// Whether `t` is answered for by more readings than this node's own.
@@ -118,8 +136,9 @@ impl State {
     fn peer_actors_now(&self, p: &Presented) -> Roles {
         let mut out = self.counts_here(p);
         if !self.forks_held().is_empty() {
+            let mut counted = Counted::new();
             for t in self.ix.closure.things().copied().filter(|t| self.read_by_sides(t)).collect::<Vec<_>>() {
-                out.extend(self.peer_role_now(&t, p).map(|r| (By::Sides(t), r)));
+                out.extend(self.peer_role_counted(&t, p, &mut counted).map(|r| (By::Sides(t), r)));
             }
         }
         out

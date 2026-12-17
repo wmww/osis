@@ -59,9 +59,9 @@ impl Presented {
 }
 
 impl State {
-    /// The role a peer that presented `p` has on `t` in reading `r`.
-    pub(super) fn role_in(&self, r: &Reading<'_>, t: &Tid, p: &Presented) -> Option<Role> {
-        self.counts_as(r, p).iter().filter_map(|(a, most)| self.grant_in(r, t, a).map(|g| g.role.min(*most))).max()
+    /// The role on `t` in reading `r` of a peer counting there as `counts` (`counts_as`).
+    pub(super) fn role_in(&self, r: &Reading<'_>, t: &Tid, counts: &BTreeMap<Actor, Role>) -> Option<Role> {
+        counts.iter().filter_map(|(a, most)| self.grant_in(r, t, a).map(|g| g.role.min(*most))).max()
     }
 
     /// Whom a peer that presented `p` counts as in this node's own reading, each with the most it gets by one.
@@ -80,7 +80,7 @@ impl State {
     /// Invariant: a thing is proven by signature only along grants of sync, whose ends the actors' logs show. One
     /// removed from an actor it read is known to the things above by the actor's new key alone, and would pass by
     /// its signature.
-    fn counts_as(&self, r: &Reading<'_>, p: &Presented) -> BTreeMap<Actor, Role> {
+    pub(super) fn counts_as(&self, r: &Reading<'_>, p: &Presented) -> BTreeMap<Actor, Role> {
         let keyed = p.keyed.iter().filter(|(m, mark)| match r {
             _ if self.forks_reaching(m).is_empty() => true,
             Reading::Own => key_mark(self.thing_keys(m).current()) == **mark,

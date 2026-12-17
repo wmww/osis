@@ -126,6 +126,10 @@ fn a_member_that_never_acted_is_named_nowhere() {
 /// N, with admins #1 and #2, reads M, which #0 and #5 write and t is read by; #4 writes t and holds no more. #1 and #2
 /// removed each other: #0 heard the one and #5 the other, and each rotated M. #4 has heard nothing.
 fn forked() -> World {
+    osis_base::copying::cached("boxes forked", build_forked, World::copy)
+}
+
+fn build_forked() -> World {
     let mut w = World::new(6);
     w.make(&["N", "M"]);
     w.given(&[("N", "#1", Admin), ("N", "#2", Admin), ("M", "N", Read), ("M", "#5", Write), ("M", "#3", Read)]);
