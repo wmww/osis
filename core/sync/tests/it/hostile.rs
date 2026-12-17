@@ -291,3 +291,61 @@ fn who_is_in_an_actor_is_not_named_above_it() {
         assert_eq!(named, [names, false], "by node {i}");
     }
 }
+
+// spec/sync-judgement.md Who is shown whom, spec/sync-opens.md §2 Key proof: Mia (node 1) is in the team M, which Alice
+// (node 0) made, and holds D through it alone. Eve (node 2) made D and granted M a role there: she follows M as anyone who
+// knows its tid may, and learns nothing of who is in it. Rob (node 3) reads D and Sam (node 4) keeps it in a blind
+// store. Mia never writes D: she is served it as M, by her key proof, and none of them holds or is sent anything naming
+// her.
+#[test]
+fn a_member_that_signs_nothing_is_shown_to_nobody() {
+    let mut w = World::new(0);
+    w.cap = crate::harness::RULE_CAP * 5;
+    for _ in 0..5 {
+        w.add_node();
+    }
+    w.run();
+    for (i, j) in (0..5).flat_map(|i| (0..5).map(move |j| (i, j))).filter(|(i, j)| i != j) {
+        w.discover(i, j);
+    }
+    w.run();
+    let (m, d) = (make(&mut w, 0, true), make(&mut w, 2, false));
+    let mia = w.node(1).account.unwrap();
+    w.told(0, m, mia, &grant(Role::Read)).unwrap();
+    w.grants(2, d, m, &grant(Role::Read)).unwrap();
+    for (i, role) in [(3, Role::Read), (4, Role::Sync)] {
+        let to = w.node(i).account.unwrap();
+        w.told(2, d, to, &grant(role)).unwrap();
+    }
+    w.run();
+    for i in [1, 3, 4] {
+        hold(&mut w, i, d);
+    }
+    w.run();
+    let v = crate::harness::history::value_ak();
+    assert_eq!(w.engine(1).get(&d, &v).unwrap(), Some(Value::Str("v".into())), "Mia reads D by M");
+    for i in [2, 3, 4] {
+        let e = w.engine(i);
+        assert!(e.follows_log(&m), "node {i} follows M");
+        assert!(!e.core.ix.held.actors_of(&m).any(|a| *a == osis_base::Actor::Thing(mia)) && e.core.created(&mia).is_none(), "node {i} holds Mia's grant");
+        let packs: Vec<_> = e.commit_ids().into_iter().filter_map(|c| e.package(&c).unwrap()).collect();
+        assert!(!packs.iter().any(|p| p.bytes.windows(15).any(|x| x == mia.as_bytes())), "node {i} holds a commit naming Mia");
+    }
+    // M's log, as its holders serve it, shows her grant as its header alone, and no entry any of them was given
+    // carries its part
+    let e0 = w.engine(0);
+    let grant_of_mia = e0.commit_ids().into_iter().find(|c| e0.core.ix.held.grant_commit(c).is_some_and(|r| r.ops.iter().any(|o| o.actor == osis_base::Actor::Thing(mia)))).unwrap();
+    let roles = w.engine(0).header(&grant_of_mia).unwrap().aspects.iter().position(|a| a.ak.as_str() == "roles.0").unwrap();
+    for i in [0, 1] {
+        assert!(w.engine(i).log_parts(&m, &grant_of_mia).is_none_or(|p| !p.contains(&roles)), "node {i}'s log of M shows Mia's grant");
+    }
+    for i in [2, 3, 4] {
+        for u in w.store(i).held_ids().unwrap() {
+            for e in w.store(i).entries(&u).unwrap() {
+                let row = w.engine(i).core.ix.blob_parts.get(&e.blob).cloned();
+                let carries = row.is_some_and(|r| r.commit == grant_of_mia && (r.parts.contains(&roles) || r.grants.contains(&osis_base::Actor::Thing(mia))));
+                assert!(!carries, "node {i} was sent Mia's grant under {u:?}");
+            }
+        }
+    }
+}
