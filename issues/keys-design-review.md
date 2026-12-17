@@ -72,7 +72,7 @@ Sizes are rough: spec lines (long lines) and non-test source lines. "Main" is or
 - Why: a hostile writer signing the greatest `n` gave every later key the same floor, so grants without history protected nothing (8319b69198).
 - Size: spec 1, code ~20.
 
-**12. Every key has a public half** (keys.md §1 `kem`). Vision gives one only to thing actors. A writer that had not heard a thing became an actor must still be able to box to its next key (notes/keys.md). It is small, and not in issues/vision-inconsistencies.md.
+**12. Every key has a public half** (keys.md §1 `kem`). Vision gives one only to thing actors. A writer that had not heard a thing became an actor must still be able to box to its next key (notes/keys.md). It is small; listed in issues/vision-inconsistencies.md.
 
 Smaller rules kept from main, in neither source: the loss waits (`LOST_HEARD_WAIT_MS`, a self-removal waits until it is "out", keys.md §12) and spent keys and tips (keys.md §9).
 
