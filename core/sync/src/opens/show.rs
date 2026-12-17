@@ -127,7 +127,7 @@ impl Opens {
             if self.own(rid, &s) == Some(SourceClass::Follower) {
                 continue;
             }
-            let ends: BTreeSet<CommitId> = self.used_on(rid, &s).iter().flat_map(|t| ctx.holds.use_ends(t, &m)).collect();
+            let ends: BTreeSet<CommitId> = self.used_on(rid, &s).iter().flat_map(|(t, logged)| ctx.holds.use_ends(t, &m, *logged)).collect();
             let mark = osis_base::hash::hash(&ends.iter().flat_map(|c| c.0).collect::<Vec<u8>>());
             let (Some(t), Some(r)) = (self.shown_for(rid, &s), self.records.get_mut(&rid)) else { continue };
             if !ends.is_empty() && r.shown.insert(m, mark) != Some(mark) {

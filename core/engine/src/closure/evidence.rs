@@ -359,6 +359,16 @@ impl State {
         sure(Cutoff::get_in(&mut &*self, |s| &s.keys.reach, t, |s, t| Ok(Arc::new(s.reached_from([*t])))))
     }
 
+    /// The grants that what is on `t` rests on, each with what kind rests on it.
+    pub(super) fn acts_on(&self, t: &Tid) -> Vec<(Hop, By)> {
+        self.ix.acts.on.get(t).into_iter().flatten().copied().collect()
+    }
+
+    /// Whether something on a thing other than the one it is on rests on grant `hop`.
+    pub(super) fn rested_elsewhere(&self, hop: &Hop) -> bool {
+        self.ix.acts.by.get(hop).into_iter().flatten().any(|x| x.0 != hop.1)
+    }
+
     /// The things whose rings a grant to one of `of` on `on` lies on (spec/keys.md §6 Left out): each is read by `on`, and
     /// reads one of `of` or is it. Read without the grant itself, as one not held yet is asked for by it. Only a thing
     /// that shows `on` used: its readers are served the log of no other actor, so they have no key of it to box to.

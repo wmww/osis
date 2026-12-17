@@ -47,6 +47,11 @@ fn kid(k: u8) -> KeyId {
 
 /// What a node holds, as the engine would say it. A roster is the writes held: the latest of each actor
 /// counts, a write's number being its time.
+fn seen(used: bool) -> osis_engine::sync::SeenBy {
+    let s = if used { osis_engine::sync::Seen::Used } else { osis_engine::sync::Seen::Named };
+    osis_engine::sync::SeenBy { holders: s, log: s }
+}
+
 struct Facts {
     me: usize,
     rng: SeededRng,
@@ -121,7 +126,7 @@ impl Facts {
                 None => drop(out.insert(Unit::thing(*x), of(SourceClass::Reader, to, BTreeMap::new()))),
             }
         }
-        out.extend(self.logs.iter().map(|(m, (holds, on))| (Unit::log(*m), of(if *holds { SourceClass::Follower } else { SourceClass::Wanted }, Roles::new(), on.clone()))));
+        out.extend(self.logs.iter().map(|(m, (holds, on))| (Unit::log(*m), of(if *holds { SourceClass::Follower } else { SourceClass::Wanted }, Roles::new(), on.iter().map(|(x, used)| (*x, seen(*used))).collect()))));
         out
     }
 }
@@ -239,7 +244,7 @@ impl Holds for Facts {
         Ok(())
     }
 
-    fn use_ends(&mut self, _: &Tid, m: &Tid) -> BTreeSet<CommitId> {
+    fn use_ends(&mut self, _: &Tid, m: &Tid, _: bool) -> BTreeSet<CommitId> {
         self.use_ends.get(m).cloned().unwrap_or_default()
     }
 }

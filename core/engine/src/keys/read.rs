@@ -47,7 +47,7 @@ pub(crate) struct Views {
     /// `State::role_there`.
     pub(crate) roles: Cutoff<Tid, Option<Role>> = "used: own role",
     /// `State::uses`.
-    pub(crate) uses: Cutoff<Tid, Arc<BTreeSet<Actor>>> = "used: by a thing",
+    pub(crate) uses: Cutoff<Tid, Arc<BTreeMap<Actor, bool>>> = "used: by a thing",
 }
 }
 

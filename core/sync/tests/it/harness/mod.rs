@@ -230,6 +230,8 @@ enum Gives {
     Entries(Unit),
     /// Entries of it all may read, or its name as held.
     Name(Unit),
+    /// The name of an actor, as one whose log is wanted.
+    Asks(Tid),
     /// A role commit, shown for the thing.
     Shown(Tid, osis_base::CommitId),
 }
@@ -272,6 +274,8 @@ pub struct Net {
     /// role that takes and when.
     tapped: Vec<(osis_blob::Wrap, Vec<u8>)>,
     given: BTreeSet<(usize, usize, Gives, Time)>,
+    /// Every log each node named to each other, in any class.
+    logs_named: BTreeMap<(usize, usize), BTreeSet<osis_blob::UnitName>>,
     /// What each Fetch and Want out asks, under which unit, by its asker's end and ID.
     #[allow(clippy::type_complexity)]
     asked_under: BTreeMap<(usize, ConnId, u32), BTreeMap<[u8; 32], osis_blob::UnitName>>,
@@ -330,6 +334,11 @@ impl Net {
     fn draw(&mut self) -> u64 {
         self.draws += 1;
         mix(self.rng_seed ^ self.draws.wrapping_mul(0x2545_f491_4f6c_dd1d)) % 1000
+    }
+
+    /// The logs node `from` named to node `to` so far.
+    pub fn named(&self, from: usize, to: usize) -> BTreeSet<osis_blob::UnitName> {
+        self.logs_named.get(&(from, to)).cloned().unwrap_or_default()
     }
 
     /// `input` to `to`'s end `tc`, `delay` ms from now and never before what that end already
@@ -469,8 +478,14 @@ impl Net {
                 }
             }
             Ok(Msg::Units { units, .. }) => {
-                for n in units.iter().filter(|n| !matches!(n.class, None | Some(SourceClass::Wanted))) {
-                    gives.extend(store.unit_named(&n.unit).map(Gives::Name));
+                let logs = units.iter().filter(|n| n.class.is_some() && n.unit.0[0] == 2).map(|n| n.unit);
+                self.logs_named.entry((from, to)).or_default().extend(logs);
+                for (class, u) in units.iter().filter_map(|n| Some((n.class?, store.unit_named(&n.unit)?))) {
+                    match class {
+                        SourceClass::Wanted if u.kind == UnitKind::Log => drop(gives.insert(Gives::Asks(u.tid))),
+                        SourceClass::Wanted => {}
+                        _ => drop(gives.insert(Gives::Name(u))),
+                    }
                 }
             }
             Ok(Msg::Ended { address, shown } | Msg::Show { address, shown }) => {
@@ -1455,6 +1470,7 @@ impl World {
         wrong.extend(given.filter_map(|(from, to, g, at)| match g {
             Gives::Entries(u) => self.ears.served(from, to, &u.tid, if u.kind == osis_blob::UnitKind::Thing { Read } else { Sync }, ts(at)),
             Gives::Name(u) => self.ears.named(from, to, &u, Sync, ts(at)),
+            Gives::Asks(m) => self.ears.asked(from, to, &m, ts(at)),
             Gives::Shown(t, c) => self.ears.shown(from, to, &t, &c, ts(at)),
         }.map(|why| format!("{why}, {} ms in", at.0 - START.0))));
         let links = self.net.links.iter().map(|((a, _), (b, _))| (*a, *b)).collect();
@@ -1650,6 +1666,11 @@ impl World {
         let mut l = Liar::new(lies.to_vec());
         self.links_of(i).into_iter().for_each(|(c, p)| l.met(c, p, None));
         self.liars.insert(i, l);
+    }
+
+    /// Node `i`, which lies, knows `k`.
+    pub fn learns(&mut self, i: usize, k: lies::Knows) {
+        self.liars.get_mut(&i).expect("a liar").learns(k);
     }
 
     /// Node `i` loses power: its connections are cut (peers told), its wake and inputs in flight

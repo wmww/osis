@@ -71,7 +71,7 @@ fn one_statement_stands_for_an_actor() {
     w.removes(if i == 1 { 0 } else { 1 }, "M", who);
     w.tell();
     let m = w.things["M"];
-    let ends = w.nodes[5].engine.use_ends(&t, &m);
+    let ends = w.nodes[5].engine.use_ends(&t, &m, false);
     assert!(!w.shows(5, "t", "M") && ends.contains(&stated) && ends.len() == 2, "the statement and what ended it, {ends:?}");
     w.settles();
     assert_eq!(w.statements("t"), 2);
@@ -88,7 +88,7 @@ fn a_path_no_grant_joins_shows_nothing() {
     w.nodes[1].engine.commit_hostile(Mutation::statement(u, osis_commit::Path { purge: 0, things: vec![m], direct: 0 })).unwrap().unwrap();
     w.settles();
     assert!((0..2).all(|i| !w.shows(i, "u", "M")));
-    assert!(w.nodes[0].engine.use_ends(&u, &m).is_empty());
+    assert!(w.nodes[0].engine.use_ends(&u, &m, false).is_empty());
 }
 
 // Ended use: nor one whose grants stood each at its time and never at once. Node 1, out of `M`, grants it a role on a
@@ -108,12 +108,12 @@ fn one_out_of_an_actor_signs_along_it_for_nothing() {
     let shown = w.nodes[1].engine.shown(None, &[c].into()).unwrap();
     w.nodes[0].engine.take_shown(&shown).unwrap();
     assert!(w.nodes[0].engine.header(&c).is_some() && !w.shows(0, "u", "M"));
-    assert_eq!(w.nodes[0].engine.use_ends(&u, &m), BTreeSet::new());
+    assert_eq!(w.nodes[0].engine.use_ends(&u, &m, false), BTreeSet::new());
     // nor where a key of hers names it, by which it gives as what is named does
     w.nodes[1].engine.rotate_naming(&u, c).unwrap();
     w.tell();
     assert!(w.nodes[0].engine.gives(&c));
-    assert_eq!(w.nodes[0].engine.use_ends(&u, &m), BTreeSet::new());
+    assert_eq!(w.nodes[0].engine.use_ends(&u, &m, false), BTreeSet::new());
 }
 
 // What it costs an actor with many things: one statement a thing and no more, and a change inside the actor judges
@@ -165,7 +165,7 @@ fn what_ended_a_use_shows_nothing_since() {
     w.grants(0, "M", "#2", Read);
     let since = w.nodes[0].engine.lower(&m, &Lowering { actor: Actor::Thing(one), new: Some(grant(Read)), retain: None }).unwrap().commits;
     let e = &mut w.nodes[0].engine;
-    let ends = e.use_ends(&t, &m);
+    let ends = e.use_ends(&t, &m, false);
     assert!(ends.contains(&stated) && ends.len() == 2, "{ends:?}");
     let shown: BTreeSet<CommitId> = e.shown(Some(&t), &ends).unwrap().commits.iter().map(|c| CommitBlob::decode(&osis_base::encode(c)).unwrap().id()).collect();
     assert!(shown.is_superset(&ends) && since.iter().all(|c| !shown.contains(c)), "what M did since");

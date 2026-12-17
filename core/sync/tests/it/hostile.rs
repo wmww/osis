@@ -311,3 +311,49 @@ fn a_guessed_path_tells_nothing() {
     // who guesses is sent the same
     assert_eq!(told[0][0].2, told[1][0].2);
 }
+
+// spec/sync-judgement.md Who is shown whom: Bob (node 1) has A by the team M, and says so to A's holders alone. Rob (node
+// 2) was in M, and reads T, which Carol (node 3) has by A: he is served A's log, and no name nor log of M, whatever he
+// asks for.
+#[test]
+fn who_is_in_an_actor_is_not_named_above_it() {
+    let mut w = World::new(0);
+    w.cap = crate::harness::WIDE_CAP;
+    w.expect_lost(2);
+    for _ in 0..4 {
+        w.add_node();
+    }
+    w.run();
+    for (i, j) in (0..4).flat_map(|i| (0..4).map(move |j| (i, j))).filter(|(i, j)| i != j) {
+        w.discover(i, j);
+    }
+    w.run();
+    let [m, a] = [0; 2].map(|_| make(&mut w, 0, true));
+    let t = make(&mut w, 0, false);
+    w.run();
+    gives(&mut w, 0, m, 1, Role::Read);
+    gives(&mut w, 0, m, 2, Role::Read);
+    gives(&mut w, 0, a, 3, Role::Write);
+    w.told(0, a, m, &grant(Role::Read)).unwrap();
+    w.told(0, t, a, &grant(Role::Write)).unwrap();
+    gives(&mut w, 0, t, 2, Role::Read);
+    w.run();
+    for (i, x) in [(1, m), (1, a), (2, t), (3, a), (3, t)] {
+        hold(&mut w, i, x);
+    }
+    w.run();
+    let rob = w.node(2).account.unwrap();
+    w.write(0, |e| e.lower(&m, &Lowering { actor: rob.into(), new: None, retain: None })).unwrap();
+    w.run();
+    assert!(w.engine(0).shows_used(&a, &m) && w.engine(3).shows_used(&a, &m), "Bob's statement");
+    assert!(w.engine(2).shows_used(&t, &a));
+    assert!((0..4).all(|i| !w.engine(i).shows_used(&t, &m)));
+    let knows = crate::harness::lies::Knows { things: vec![m, a, t], ..Default::default() };
+    w.lies(2, &[crate::harness::lies::Lie::Names(osis_proto::SourceClass::Follower), crate::harness::lies::Lie::Asks]);
+    w.learns(2, knows);
+    assert_eq!(hears(&mut w, 0, m, &[2]), [false]);
+    for (i, names) in [(0, true), (1, false), (3, true)] {
+        let named = [a, m].map(|x| w.net.named(i, 2).contains(&osis_engine::sync::Unit::log(x).name()));
+        assert_eq!(named, [names, false], "by node {i}");
+    }
+}

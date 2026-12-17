@@ -94,6 +94,29 @@ impl State {
         self.ix.held.actors_of(t).filter_map(Actor::thing).chain(self.mint_admin(t)).filter(|m| !m.is_public() && m != t).collect()
     }
 
+    /// The actors seen by `t`.
+    fn seen_by(&self, t: &Tid) -> BTreeMap<Tid, SeenBy> {
+        // who follows `t` has a grant on it by its log, but where another thing rests on it
+        let by_log = |m: &Tid| !self.ix.closure.holds(t) && !self.rested_elsewhere(&(Actor::Thing(*m), *t));
+        let named = |m: Tid| (m, SeenBy { holders: Seen::Named, log: if by_log(&m) { Seen::Named } else { Seen::No } });
+        let mut out: BTreeMap<Tid, SeenBy> = self.reaches(t).into_iter().map(named).collect();
+        for ((a, x), by) in self.acts_on(t) {
+            let Some(m) = a.thing().filter(|m| !m.is_public() && m != t) else { continue };
+            let s = out.entry(m).or_default();
+            s.holders = s.holders.max(Seen::Named);
+            if x == *t && by == By::Role {
+                s.log = s.log.max(Seen::Named);
+            }
+        }
+        for (a, logged) in self.uses(t).iter() {
+            let Some(m) = a.thing() else { continue };
+            let s = out.entry(m).or_default();
+            s.holders = Seen::Used;
+            s.log = if *logged { Seen::Used } else { s.log };
+        }
+        out
+    }
+
     /// What the things of `from` reach.
     pub(crate) fn reached_from(&self, from: impl IntoIterator<Item = Tid>) -> BTreeSet<Tid> {
         let (mut out, mut go) = (BTreeSet::new(), from.into_iter().collect::<Vec<_>>());
@@ -149,6 +172,27 @@ impl State {
     }
 }
 
+/// Whether an actor is seen by a thing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Seen {
+    #[default]
+    No,
+    /// Named: its grant is on the roster, or on a path that something there states.
+    Named,
+    /// Shown used (spec/sync-judgement.md §2 Used).
+    Used,
+}
+
+/// How an actor is seen by a thing: by who holds the thing, and by who has its log alone.
+///
+/// Invariant: what is said of the actor to one that only follows the thing goes by the second, so nobody learns above
+/// an actor who is in it and did nothing there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SeenBy {
+    pub holders: Seen,
+    pub log: Seen,
+}
+
 /// The sync set as rows, followed per thing: a change re-judges the things it moved.
 #[derive(Clone)]
 pub(crate) struct SyncRows {
@@ -156,17 +200,17 @@ pub(crate) struct SyncRows {
     units: BTreeMap<Tid, Vec<(Unit, Holding)>>,
     pub(crate) held: Stamped<Unit, Holding>,
     ids: StampedSet<Unit>,
-    /// Per actor, the things judged here that name it or show it used, with whether they show it.
-    on: Stamped<Tid, BTreeMap<Tid, bool>>,
+    /// Per actor, the things judged here by which it is seen.
+    on: Stamped<Tid, BTreeMap<Tid, SeenBy>>,
     /// The actors wanted for what they give (`State::on_way`).
     pub(crate) ways: StampedSet<Tid>,
     /// The things newly reached by strongs, held, redeemed, and kept for stores.
     feeds: Option<[Feed<Tid>; 4]>,
 }
 
-/// A thing's units, and, while the logs it reaches are followed, the actors it names or shows used, with whether
-/// it shows each; none while they are not. And whether it is wanted for what it gives.
-type Judged = (Vec<(Unit, Holding)>, Option<BTreeMap<Tid, bool>>, bool);
+/// A thing's units, and, while the logs it reaches are followed, the actors seen by it; none while they are not. And
+/// whether it is wanted for what it gives.
+type Judged = (Vec<(Unit, Holding)>, Option<BTreeMap<Tid, SeenBy>>, bool);
 
 impl Default for SyncRows {
     fn default() -> SyncRows {
@@ -194,12 +238,7 @@ impl SyncRows {
                 let judge = || {
                     let units = st.holdings(&t);
                     let follows = !units.is_empty() || st.brings_logs(&t);
-                    let on = follows.then(|| {
-                        let uses = st.uses(&t);
-                        let named = st.reaches(&t).into_iter().map(|m| (m, false));
-                        named.chain(uses.iter().filter_map(Actor::thing).map(|m| (m, true))).collect()
-                    });
-                    (units, on, st.on_way(&t))
+                    (units, follows.then(|| st.seen_by(&t)), st.on_way(&t))
                 };
                 let Some((was, (units, on, way))) = self.things.settle(&t, judge) else { continue };
                 match way {
@@ -213,9 +252,9 @@ impl SyncRows {
                 for m in was.keys().filter(|m| !on.contains_key(*m)) {
                     self.on.update(*m, |x| x.map(|mut x| { x.remove(&t); x }).filter(|x| !x.is_empty()));
                 }
-                for (m, shows) in on {
-                    if was.get(&m) != Some(&shows) {
-                        self.on.update(m, |x| { let mut x = x.unwrap_or_default(); x.insert(t, shows); Some(x) });
+                for (m, seen) in on {
+                    if was.get(&m) != Some(&seen) {
+                        self.on.update(m, |x| { let mut x = x.unwrap_or_default(); x.insert(t, seen); Some(x) });
                     }
                     self.things.want(m);
                 }
@@ -365,16 +404,16 @@ impl Engine {
         [self.core.ix.closure.reached_feed(), self.core.followed.feed(), self.core.closure.sync_rows.ways.feed()]
     }
 
-    /// The things held, wanted or followed here that name actor `m` or show it used, each with whether it shows it
-    /// (spec/sync-judgement.md §2 Used).
-    pub fn log_on(&mut self, m: &Tid) -> Result<BTreeMap<Tid, bool>> {
+    /// The things held, wanted or followed here by which actor `m` is seen.
+    pub fn log_on(&mut self, m: &Tid) -> Result<BTreeMap<Tid, SeenBy>> {
         self.follow_units();
         Ok(self.core.closure.sync_rows.on.get(m).cloned().unwrap_or_default())
     }
 
-    /// The writes by which `t` came to show actor `m` used no more (`State::use_ends`).
-    pub fn use_ends(&self, t: &Tid, m: &Tid) -> BTreeSet<CommitId> {
-        self.judged(|st| st.use_ends(t, m))
+    /// The writes by which `t` came to show actor `m` used no more, to its holders or to who has its log alone
+    /// (`State::use_ends`).
+    pub fn use_ends(&self, t: &Tid, m: &Tid, logged: bool) -> BTreeSet<CommitId> {
+        self.judged(|st| st.use_ends(t, m, logged))
     }
 
     /// What the log of actor `m` shows of held role commit `c`, by part index (`State::log_parts`).

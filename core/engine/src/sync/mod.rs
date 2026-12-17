@@ -6,6 +6,7 @@ pub(crate) mod dial;
 pub(crate) mod peers;
 mod presented;
 
+pub use crate::closure::units::{Seen, SeenBy};
 pub use crate::per_unit::pieces::PieceLink;
 pub use crate::per_unit::facts::BodyFacts;
 pub use crate::per_unit::own::OwnFeed;

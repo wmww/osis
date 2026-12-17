@@ -417,17 +417,26 @@ fn evidence_goes_with_what_it_judged() {
         }
         assert!(w.knows(i, "M", &MEMBERS).is_empty(), "node {i}");
     }
-    w.writes(1, "t", "one").unwrap();
-    w.tell();
-    assert_eq!(w.knows(4, "M", &MEMBERS), ["#1"]);
     let part = w.grants_of("M", "#1").pop().unwrap();
+    // the body alone: the statement written with it stays, and what judges that
+    let body = w.writes(1, "t", "one").unwrap();
+    w.note();
+    let body = w.made.iter().find(|p| p.id == body).unwrap().clone();
+    let pass = w.nodes[4].engine.open_pass();
+    w.show(4, w.node(1));
+    w.serves(4, &part).unwrap();
+    w.serves(4, &body).unwrap();
+    w.nodes[4].engine.close_pass(pass).unwrap();
+    assert_eq!(w.reads(4, "t").as_deref(), Some("one"));
+    assert_eq!(w.knows(4, "M", &MEMBERS), ["#1"]);
     assert!(!w.carried(4, "t", &part.id).is_empty());
     // its body was all of it there: purged, nothing rests on the grant
     let t = w.things["t"];
     let mut m = Mutation::new();
     m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: REG.name() });
-    w.nodes[0].engine.commit(m).unwrap();
-    w.tell();
+    let purge = w.nodes[0].engine.commit(m).unwrap().unwrap();
+    w.note();
+    w.serves(4, &w.made.iter().find(|p| p.id == purge).unwrap().clone()).unwrap();
     assert!(w.knows(4, "M", &MEMBERS).is_empty());
     assert!(w.carried(4, "t", &part.id).is_empty());
 }

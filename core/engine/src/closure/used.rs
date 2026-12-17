@@ -15,7 +15,7 @@ use osis_base::memo::{Cutoff, Verdicts};
 use osis_base::{Actor, CommitId, Role, Tid};
 use osis_commit::Path;
 use osis_perm::Need;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// The time over which the members of an actor spread the statement each could write, so that the first one
@@ -52,45 +52,59 @@ impl State {
     }
 
     /// The actors `t` itself shows used: the things on its record chain, and whom each path that a role commit of
-    /// it states, and that gives a role on it now, runs through.
-    pub(crate) fn uses(&self, t: &Tid) -> Arc<BTreeSet<Actor>> {
+    /// it states, and that gives a role on it now, runs through. With whether its log shows it too.
+    pub(crate) fn uses(&self, t: &Tid) -> Arc<BTreeMap<Actor, bool>> {
         sure(Cutoff::get_in(&mut &*self, |s| &s.keys.uses, t, |s, t| Ok(Arc::new(s.read_uses(t)))))
     }
 
-    pub(crate) fn read_uses(&self, t: &Tid) -> BTreeSet<Actor> {
+    pub(crate) fn read_uses(&self, t: &Tid) -> BTreeMap<Actor, bool> {
         osis_base::costs::count("used: things judged", 1);
-        let mut out: BTreeSet<Actor> = std::iter::successors(self.mint_admin(t), |m| self.mint_admin(m)).map(Actor::Thing).collect();
         // many are signed along one path
-        let paths: BTreeSet<Vec<(Actor, Tid)>> = self.role_commits(t).filter_map(|(_, m)| self.hops_stated(m, t)).collect();
-        out.extend(paths.into_iter().filter(|p| self.path_gives(t, p)).flatten().map(|h| h.0));
+        let mut paths: BTreeMap<Vec<(Actor, Tid)>, bool> = BTreeMap::new();
+        for (c, m) in self.role_commits(t) {
+            if let Some(p) = self.hops_stated(m, t) {
+                *paths.entry(p).or_default() |= !self.unlogged(&c);
+            }
+        }
+        let mut out = BTreeMap::new();
+        for (p, logged) in paths.into_iter().filter(|(p, _)| self.path_gives(t, p)) {
+            p.into_iter().for_each(|h| *out.entry(h.0).or_default() |= logged);
+        }
         // and what divides its keys, whose logs tell which count
-        out.extend(self.divides(t).iter());
+        let chain = std::iter::successors(self.mint_admin(t), |m| self.mint_admin(m)).map(Actor::Thing);
+        out.extend(chain.chain(self.divides(t).iter().copied()).map(|a| (a, true)));
         out.remove(&Actor::Thing(*t));
         out
     }
 
-    /// Whether `t` shows actor `m` used: itself, or by an actor it shows used that does.
+    /// Whether `t` shows actor `m` used: itself, or by an actor it shows used whose log does.
+    ///
+    /// Invariant: so a holder of that actor and who follows it read it alike, and who states on an actor that it has it
+    /// is shown to the actor's holders and to nobody above.
     pub(crate) fn shows_used(&self, t: &Tid, m: &Tid) -> bool {
         let (mut seen, mut go) = (BTreeSet::from([*t]), vec![*t]);
         while let Some(x) = go.pop() {
             let uses = self.uses(&x);
-            if uses.contains(&Actor::Thing(*m)) {
-                return true;
+            let shown = uses.iter().filter(|(_, logged)| x == *t || **logged).filter_map(|(a, _)| a.thing());
+            for y in shown {
+                if y == *m {
+                    return true;
+                }
+                go.extend(Some(y).filter(|y| seen.insert(*y)));
             }
-            go.extend(uses.iter().filter_map(Actor::thing).filter(|y| seen.insert(*y)));
         }
         false
     }
 
     /// The role commits of `t` that state a path through `m` that gave a role on it once and gives none now, and the
-    /// writes that ended each: none of a path that never gave one.
+    /// writes that ended each: none of a path that never gave one. `logged`: as `t`'s log has them alone.
     ///
     /// Invariant: each grant having ended is not enough, they must have stood at once, just before the commit, whatever names it: one out
     /// of `m`, admin of `t`, would state a path through `m` now, and its stamp would let what is shown reach past its
     /// end.
-    pub(crate) fn use_ends(&self, t: &Tid, m: &Tid) -> BTreeSet<CommitId> {
+    pub(crate) fn use_ends(&self, t: &Tid, m: &Tid, logged: bool) -> BTreeSet<CommitId> {
         let mut out = BTreeSet::new();
-        for ((c, at), p) in self.role_commits(t).filter_map(|(c, x)| Some(((c, crate::apply::validity::place(&x.header, &c)), self.hops_stated(x, t)?))) {
+        for ((c, at), p) in self.role_commits(t).filter(|(c, _)| !logged || !self.unlogged(c)).filter_map(|(c, x)| Some(((c, crate::apply::validity::place(&x.header, &c)), self.hops_stated(x, t)?))) {
             if p.iter().any(|h| h.0 == Actor::Thing(*m)) && self.timelines().gave_along(&p, &at) && !self.path_gives(t, &p) {
                 let ends: Option<Vec<CommitId>> = p.iter().filter(|h| !self.hop_gives(h)).map(|h| self.hop_end(h)).collect();
                 out.extend(ends.into_iter().flat_map(|e| e.into_iter().chain([c])));
@@ -236,7 +250,8 @@ pub(crate) fn settle(tx: &mut Tx<'_>, done: &mut crate::flows::Done) -> Result<(
 /// so `t` shows each used (spec/sync-judgement.md §2 Statement).
 pub(crate) fn wrote(tx: &mut Tx<'_>, t: &Tid, things: Vec<Tid>, marks: PathMarks) -> Result<()> {
     let me = tx.core.tid();
-    if *t == me || things.iter().chain([&me]).all(|x| x == t || tx.core.st.shows_used(t, x)) {
+    // nor is there anything to state on what it destroyed
+    if *t == me || tx.core.destroyed(t) || things.iter().chain([&me]).all(|x| x == t || tx.core.st.shows_used(t, x)) {
         return Ok(());
     }
     state(tx, t, Path { purge: 0, things, direct: marks }).map(drop)

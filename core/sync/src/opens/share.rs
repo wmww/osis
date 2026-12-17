@@ -8,7 +8,7 @@ use super::{Ctx, Due, Member, Moved, LeftAt, Naming, Opens};
 use crate::types::{ConnId, RecordId, SourceClass, Unit, UnitName};
 use osis_base::memo::Stamped;
 use osis_base::{Role, Tid};
-use osis_engine::sync::{By, Roles};
+use osis_engine::sync::{By, Roles, Seen};
 use osis_blob::UnitKind;
 use osis_proto::limits::{MAX_UNITS, REPLY_BUDGET};
 use osis_proto::{Msg, Named, RecordAt, UnitsKind};
@@ -261,22 +261,21 @@ impl Opens {
     /// Invariant: nothing the peer says of a log enters it.
     fn log_class(&self, rid: RecordId, s: &Unit) -> Option<SourceClass> {
         let most = self.set.naming.get(s)?.class;
-        match self.above(s, true, |x| self.may_show(rid, x)) {
+        match self.above(s, Seen::Used, |x| self.may_show(rid, x)) {
             Some(_) => Some(SourceClass::Follower),
-            None => Some(most).filter(|c| *c == SourceClass::Wanted && self.above(s, false, |x| self.shares(rid, x)).is_some()),
+            None => Some(most).filter(|c| *c == SourceClass::Wanted && self.above(s, Seen::Named, |x| self.shares(rid, x)).is_some()),
         }
     }
 
-    /// The first thing `at` is true of that reaches log S's actor; `shows`: that shows it used, itself or by the
-    /// actors it shows used.
-    fn above(&self, s: &Unit, shows: bool, at: impl Fn(&Tid) -> bool) -> Option<Tid> {
+    /// The first thing `at` is true of by which log S's actor is seen so, or by the logs of the actors seen so by it.
+    fn above(&self, s: &Unit, so: Seen, at: impl Fn(&Tid) -> bool) -> Option<Tid> {
         let (mut seen, mut go) = (BTreeSet::from([s.tid]), vec![s.tid]);
         while let Some(m) = go.pop() {
-            for x in self.set.naming.get(&Unit::log(m)).into_iter().flat_map(|n| &n.on).filter(|x| *x.1 || !shows).map(|x| *x.0) {
-                if at(&x) {
-                    return Some(x);
+            for (x, by) in self.set.naming.get(&Unit::log(m)).into_iter().flat_map(|n| &n.on) {
+                if by.holders >= so && at(x) {
+                    return Some(*x);
                 }
-                go.extend(Some(x).filter(|x| seen.insert(*x)));
+                go.extend(Some(*x).filter(|x| by.log >= so && seen.insert(*x)));
             }
         }
         None
@@ -292,7 +291,7 @@ impl Opens {
 
     /// A thing shared with `rid`'s peer for which it is shown how the use of log S's actor ended.
     pub(super) fn shown_for(&self, rid: RecordId, s: &Unit) -> Option<Tid> {
-        self.above(s, false, |x| self.may_show(rid, x))
+        self.above(s, Seen::Named, |x| self.may_show(rid, x))
     }
 
     /// Whether `conn`'s peer is served S, not only pulled from: where this node wants S's thing, only a peer the
@@ -673,11 +672,12 @@ impl Opens {
         }
     }
 
-    /// The things by which log S may be shown ended to `rid`'s peer: those the two share, and the actors whose logs
-    /// it is served, that name S's actor or showed it used.
-    pub(super) fn used_on(&self, rid: RecordId, s: &Unit) -> Vec<Tid> {
-        let on = self.set.naming.get(s).into_iter().flat_map(|n| n.on.keys());
-        on.filter(|x| self.may_show(rid, x) || self.own(rid, &Unit::log(**x)) == Some(SourceClass::Follower)).copied().collect()
+    /// The things by which log S may be shown ended to `rid`'s peer, S's actor seen by them: those the two share, and
+    /// those whose log alone it is served (true).
+    pub(super) fn used_on(&self, rid: RecordId, s: &Unit) -> Vec<(Tid, bool)> {
+        let on = self.set.naming.get(s).into_iter().flat_map(|n| &n.on);
+        let as_log = |x: &Tid| !self.may_show(rid, x);
+        on.map(|(x, by)| (*x, as_log(x), by)).filter(|(x, log, by)| !log || by.log > Seen::No && self.own(rid, &Unit::log(*x)) == Some(SourceClass::Follower)).map(|x| (x.0, x.1)).collect()
     }
 
     // ---- what the peer states ----

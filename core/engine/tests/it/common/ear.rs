@@ -251,6 +251,9 @@ impl Ears {
             }
         }
         if h.kind != Kind::Role {
+            if let osis_commit::Paths::One(p) = &h.path {
+                h.things().into_iter().for_each(|t| self.log.written.entry(t).or_default().extend(p.to(&t).iter().copied().chain([h.author])));
+            }
             for (ai, a) in h.aspects.iter().enumerate().filter(|(_, a)| !ct::is_role_class(a.ak.as_str()) && !matches!(a.ak.as_str(), "created.0" | "addenda.0" | "purge.0")) {
                 let o = Origin { on: a.tid, ts: h.ts, by: h.author, after };
                 self.origins.entry(Item::Part(id, ai)).or_insert_with(|| {
@@ -269,6 +272,7 @@ impl Ears {
             self.grants.extend(act.gives.iter().filter_map(|(a, g)| Some((on, *a, g.secret?))));
         }
         let keys = part("keys.0").and_then(|v| ct::KEYS.decode(&v).ok());
+        act.states |= h.aspects.len() == 1 && h.aspects[0].ak.as_str() == "keys.0" && !new.is_empty() && keys.is_none();
         for (k, r) in keys.iter().flat_map(|k| &k.records) {
             let ct::KemKey::X25519MlKem768(kem) = &r.kem;
             self.kems.insert(*k, kem.clone());
@@ -475,9 +479,18 @@ impl Ears {
         let served = |t: &Tid, need| self.served(from, to, t, need, now).filter(|_| self.served(from, to, t, need, before).is_some());
         let wrong = served(&u.tid, need)?;
         let by = self.parties[from].node?;
-        let shows = |t: &Tid, ts| self.log.uses(t, &u.tid, &Origin { on: *t, ts, by, after: self.log.quiets.len() }, &mut BTreeSet::new());
+        let shows = |t: &Tid, ts| self.log.uses(t, &u.tid, &Origin { on: *t, ts, by, after: self.log.quiets.len() }, &mut BTreeSet::new(), false);
         let used = || self.log.admins.keys().any(|t| *t != u.tid && (shows(t, now) || shows(t, before)) && served(t, Role::Sync).is_none());
         (u.kind != osis_blob::UnitKind::Log || !used()).then(|| format!("{wrong}: {:?}", u.kind))
+    }
+
+    /// Party `from` asks party `to` for the log of `m` at `now`: what is wrong with that. Only for a thing `to` has a role
+    /// on which names `m`, or something whose log does (spec/sync-opens.md §4 Naming).
+    pub fn asked(&self, from: usize, to: usize, m: &Tid, now: Ts) -> Option<String> {
+        let before = Ts::make(osis_base::Time(now.wall_ms().0.saturating_sub(1)), 0xffff).unwrap_or(now);
+        let served = |t: &Tid| [now, before].iter().any(|at| self.served(from, to, t, Role::Sync, *at).is_none());
+        let of = self.log.admins.keys().any(|t| self.log.names(t, m, now) && served(t));
+        (!of && !served(m)).then(|| format!("party {from} asks party {to} for the log of {m:?}, which nothing it has names"))
     }
 
     /// Party `from` shows party `to` role commit `c` for `t`, as what ended a role there or gives one: what is wrong
@@ -541,6 +554,8 @@ struct Act {
     list: Option<BTreeSet<CommitId>>,
     /// The things the path it states goes through.
     path: Vec<Tid>,
+    /// It adds nothing: a statement.
+    states: bool,
     after: usize,
 }
 
@@ -558,7 +573,7 @@ impl Act {
             osis_commit::Paths::One(p) => p.things.clone(),
             _ => Vec::new(),
         };
-        Act { path, ts: h.ts, by: h.author, key: h.key, on, names: r.names().copied().collect(), hops, list, ends: r.ends, closes: r.closes, gives: BTreeMap::new(), rotates: false, after }
+        Act { path, ts: h.ts, by: h.author, key: h.key, on, names: r.names().copied().collect(), hops, list, ends: r.ends, closes: r.closes, gives: BTreeMap::new(), rotates: false, states: false, after }
     }
 }
 
@@ -597,8 +612,9 @@ pub struct Log {
     admins: BTreeMap<Tid, Actor>,
     /// The things minted with a thing.
     derived: Vec<Tid>,
-    /// The content written.
+    /// The content written; and per thing whom its paths go through.
     wrote: Vec<Origin>,
+    written: BTreeMap<Tid, BTreeSet<Tid>>,
     quiets: Vec<Quiet>,
     /// When each party was given each role commit, where the world says.
     given: BTreeMap<(usize, CommitId), Ts>,
@@ -812,8 +828,9 @@ impl Log {
     }
 
     /// Whether `t` shows `m` used, as far as `o`'s author had heard: `m` is on its record chain, a role commit of it
-    /// states a path through `m` by which its author has a role there, or it so shows a thing that shows `m` used.
-    fn uses(&self, t: &Tid, m: &Tid, o: &Origin, seen: &mut BTreeSet<Tid>) -> bool {
+    /// states a path through `m` by which its author has a role there, or it so shows a thing whose `log` shows `m`
+    /// used: a statement is in none, unless another role commit names it.
+    fn uses(&self, t: &Tid, m: &Tid, o: &Origin, seen: &mut BTreeSet<Tid>, log: bool) -> bool {
         if t == m {
             return true;
         }
@@ -824,7 +841,7 @@ impl Log {
         // a store serves every side of a fork
         let sides: BTreeSet<Option<Tid>> = [None].into_iter().chain(self.readings(&o.by)).collect();
         let now: Vec<(Option<Tid>, Roster)> = sides.into_iter().map(|s| (s, self.replay(s, o.ts, |_, _| ()))).collect();
-        for a in self.acts.values().filter(|a| a.on == *t) {
+        for (_, a) in self.acts.iter().filter(|(c, a)| a.on == *t && !(log && self.unlogged(c, a))) {
             let who = self.signs_as(a);
             let at = Origin { on: *t, ..o.clone() };
             for (side, now) in &now {
@@ -834,19 +851,45 @@ impl Log {
                 next.extend(gives.flat_map(|way| way.into_iter().filter(|x| a.path.contains(x)).chain([a.by])));
             }
         }
-        // and each actor that a fork in it, or in one it reads through, gives two sides: they divide the keys of `t`
-        let ever = self.walk(None, o.ts, false, |_, _| ());
+        next.extend(self.divide(t, o.ts));
+        next.remove(t);
+        next.iter().any(|y| self.uses(y, m, o, seen, true))
+    }
+
+    /// Whether `t` names `m` by `now`, on its roster or in a path of what is written there, or so names a thing whose log
+    /// does.
+    fn names(&self, t: &Tid, m: &Tid, now: Ts) -> bool {
+        let (mut seen, mut go) = (BTreeSet::from([*t]), vec![*t]);
+        while let Some(x) = go.pop() {
+            let acts = self.acts.iter().filter(|(c, a)| a.on == x && (x == *t || !self.unlogged(c, a))).map(|x| x.1);
+            let mut next: BTreeSet<Tid> = acts.clone().flat_map(|a| a.path.iter().copied().chain([a.by])).chain(self.admins.get(&x).and_then(Actor::thing)).collect();
+            next.extend(acts.clone().flat_map(|a| &a.ends).filter_map(Actor::thing));
+            if x == *t {
+                next.extend(acts.flat_map(|a| a.gives.keys()).filter_map(Actor::thing).chain(self.written.get(t).into_iter().flatten().copied()));
+            }
+            next.extend(self.divide(&x, now));
+            go.extend(next.into_iter().filter(|y| seen.insert(*y)));
+        }
+        seen.contains(m)
+    }
+
+    /// Each actor of `t` that a fork in it, or in one it reads through, gives two sides: they divide the keys of `t`.
+    fn divide(&self, t: &Tid, now: Ts) -> Vec<Tid> {
+        let ever = self.walk(None, now, false, |_, _| ());
         let on = |x: &Tid| ever.on.get(x).into_iter().flat_map(|g| g.keys()).filter_map(Actor::thing).collect::<Vec<_>>();
         let forked: BTreeSet<Tid> = self.crossed().into_iter().map(|(a, _)| self.acts[&a].on).collect();
-        next.extend(on(t).into_iter().filter(|y| {
+        on(t).into_iter().filter(|y| {
             let (mut known, mut go) = (BTreeSet::from([*y]), vec![*y]);
             while let Some(x) = go.pop() {
                 go.extend(on(&x).into_iter().filter(|z| known.insert(*z)));
             }
             !known.is_disjoint(&forked)
-        }));
-        next.remove(t);
-        next.iter().any(|y| self.uses(y, m, o, seen))
+        }).collect()
+    }
+
+    /// Whether role commit `a`, whose ID is `c`, is in the log of no thing.
+    fn unlogged(&self, c: &CommitId, a: &Act) -> bool {
+        a.states && !self.acts.values().any(|b| b.names.contains(c))
     }
 
     /// Whether `o`'s author had heard that `a`'s grant on the `i`th thing of `way` ended.

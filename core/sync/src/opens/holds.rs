@@ -6,7 +6,7 @@ use osis_base::memo::{Effects, Feed};
 use osis_base::{CommitId, KeyId, Tid, Value};
 use osis_blob::{Certificates, UnitKind};
 use osis_crypto::{KeyProof, NodeRng};
-use osis_engine::sync::{Presented, Roles, key_mark};
+use osis_engine::sync::{Presented, Roles, SeenBy, key_mark};
 use osis_proto::ChallengeSet;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,9 +16,8 @@ pub struct Naming {
     pub class: SourceClass,
     /// The actors its thing's roster gives a role, with it: of a wanted thing, as far as it is held.
     pub to: Roles,
-    /// Of a log, the things that name its actor or show it used, with whether each shows it
-    /// (spec/sync-judgement.md §2 Used).
-    pub on: BTreeMap<Tid, bool>,
+    /// Of a log, the things by which its actor is seen.
+    pub on: BTreeMap<Tid, SeenBy>,
 }
 
 impl Naming {
@@ -86,8 +85,8 @@ pub trait Holds {
     fn shown(&mut self, t: &Tid, seeds: &BTreeSet<CommitId>) -> Certificates;
     /// Takes role commits a peer showed.
     fn take(&mut self, shown: &Certificates) -> Result<()>;
-    /// The writes by which `t` came to show actor `m` used no more.
-    fn use_ends(&mut self, t: &Tid, m: &Tid) -> BTreeSet<CommitId>;
+    /// The writes by which `t` came to show actor `m` used no more; `logged`: as its log has them.
+    fn use_ends(&mut self, t: &Tid, m: &Tid, logged: bool) -> BTreeSet<CommitId>;
 }
 
 /// The actors this node reads, each with a mark of the keys it opens, and those it knows.
@@ -299,7 +298,7 @@ impl Holds for NodeHolds<'_, '_> {
         self.cx.engine.take_shown(shown).local()
     }
 
-    fn use_ends(&mut self, t: &Tid, m: &Tid) -> BTreeSet<CommitId> {
-        self.cx.engine.use_ends(t, m)
+    fn use_ends(&mut self, t: &Tid, m: &Tid, logged: bool) -> BTreeSet<CommitId> {
+        self.cx.engine.use_ends(t, m, logged)
     }
 }
