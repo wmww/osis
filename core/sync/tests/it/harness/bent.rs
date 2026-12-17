@@ -212,11 +212,14 @@ fn scene(part: Part) -> (World, Things) {
     }
     let eve = w.node(EVE).account.unwrap();
     for (t, _, _) in gives.iter().filter(|g| g.1 == EVE && !part.stays()) {
-        lowers(&mut w, ALICE, *t, eve);
+        // her removal of Alice first, so that Alice's is the fork's lowering, and a node that held Alice's first
+        // stands on her side (spec/validity.md §5.2 Held first): not by the clocks' order within one millisecond
         if part.sides() {
             let alice = w.node(ALICE).account.unwrap();
             lowers(&mut w, EVE, *t, alice);
+            w.advance(1);
         }
+        lowers(&mut w, ALICE, *t, eve);
     }
     if part == Part::Split {
         w.run();
