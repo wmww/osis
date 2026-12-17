@@ -26,6 +26,7 @@ Millions of small things under one account must cost about their content, and a 
 - **Only a key's own commit decides about it.** If a box added later could, a hostile writer could unmake honest keys.
 - **Due is a comparison**, the boxes there against those the roster asks for, never a list of causes. It reads no clock: nodes whose clocks differ would rotate against each other. So a role that runs out ends for keys only with a written finalize (notes/timed-ends.md).
 - **A box missing is added; a box too many needs a new key.**
+- **A box is named by its actor's grant's secret** (spec/keys.md §3 Box names), so a follower of the thing reads only those of actors it is shown. It must know more only where a box decides which keys count: then, and only then, whoever sees that shows the actor's grant. Showing whom every key is boxed for at that point would give a follower the whole list of a team at the first fork inside it.
 - What nobody can judge yet (a part held back) freezes a key: it neither counts nor stops anyone.
 
 ## History

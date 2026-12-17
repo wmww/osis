@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A fork inside an actor nobody used, seen from above (issues/fork-inside-an-unused-actor.md; spec/keys.md §1,
+"""A fork inside an actor nobody used, seen from above (spec/keys.md §1,
 spec/sync-judgement.md §2 Logs).
 
 N holds a role on M, M on T. Two admins of N remove each other: side a removes R, side b removes Q. A writer
