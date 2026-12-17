@@ -6,7 +6,7 @@ use super::*;
 use osis_commit::{Opens, grant_mark, mark_secret};
 
 /// `pack` without its `roles.0` part.
-fn header_of(pack: &Package) -> Package {
+pub(super) fn header_of(pack: &Package) -> Package {
     let mut b = CommitBlob::decode(&pack.bytes).unwrap();
     let h = b.header.clone();
     b.parts.retain(|p| h.aspects[p.ai].ak.as_str() != "roles.0");
