@@ -32,6 +32,8 @@ pub(crate) struct Views {
     forks_of: Memo<Tid, Arc<Vec<crate::sides::Fork>>> = "forks of",
     /// Per list of forks, a walk per side of them (`State::side_walks`).
     side_walks: Memo<Arc<Vec<crate::sides::Fork>>, Arc<Vec<crate::sides::SideWalk>>> = "side walks",
+    /// Per side (its forks and assignment) and actor, the actor's keys as that side reads them (`State::keys_on`).
+    side_keys: Memo<(Arc<Vec<crate::sides::Fork>>, Vec<bool>, Tid), Arc<osis_keys::ThingKeys>> = "side keys",
     /// Per thing, the best role a side gives this node there (`State::side_role`).
     side_roles: Memo<Tid, Option<osis_base::Role>> = "side roles",
     /// Per thing forks reach, the role commits on it that give on some side (`State::gives_on_sides`).
@@ -545,6 +547,8 @@ pub(crate) type Fork = (WriteId, Actor, Tid);
 /// whole timeline, so it holds exactly while that does.
 #[derive(Clone)]
 pub(crate) struct SideWalk {
+    /// The forks listed.
+    forks: Arc<Vec<Fork>>,
     /// The assignment: per fork listed, whether it is trusted.
     trust: Vec<bool>,
     pub(crate) tl: osis_perm::Timeline,
@@ -673,6 +677,15 @@ impl crate::engine::State {
     /// trust set, skipping one whose trusted writes the walk does not all apply (they cannot stand
     /// beside one another: a subset of them reads it). Cost: a timeline copy and walk per side,
     /// once per change of the timeline, only under forks.
+    /// `m`'s keys as side `w` reads them, `read` of its walk, kept per side and `m` (`Views::side_keys`): the walk is
+    /// read again through its memo, so the answer holds while that walk does.
+    pub(crate) fn keys_of_side(&self, w: &SideWalk, m: &Tid, read: impl Fn(&SideWalk) -> Arc<osis_keys::ThingKeys>) -> Arc<osis_keys::ThingKeys> {
+        self.fork_views.side_keys.get(&(w.forks.clone(), w.trust.clone(), *m), || {
+            let walks = self.side_walks(&w.forks);
+            walks.iter().find(|x| x.trust == w.trust).map(&read).unwrap_or_default()
+        })
+    }
+
     pub(crate) fn side_walks(&self, forks: &Arc<Vec<Fork>>) -> Arc<Vec<SideWalk>> {
         self.fork_views.side_walks.get(forks, || {
             let base: osis_perm::Timeline = (**self.timelines()).clone();
@@ -694,7 +707,7 @@ impl crate::engine::State {
                 if forks.iter().zip(&a).any(|((w, _, _), t)| *t && !tl.is_applied(w)) {
                     continue;
                 }
-                out.push(SideWalk { trust: a, tl });
+                out.push(SideWalk { forks: forks.clone(), trust: a, tl });
             }
             Arc::new(out)
         })

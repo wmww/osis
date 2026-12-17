@@ -163,7 +163,7 @@ impl State {
 
     /// `m`'s keys as side `w` of a fork reads them.
     pub(crate) fn keys_on(&self, w: &crate::sides::SideWalk, m: &Tid) -> Arc<ThingKeys> {
-        self.keys_by(m, |x| self.read_roles(Some(w), x).heard)
+        self.keys_of_side(w, m, |w| self.keys_by(m, |x| self.read_roles(Some(w), x).heard))
     }
 
     /// What this node reads of `t`'s role commits.
