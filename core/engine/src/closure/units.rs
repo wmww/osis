@@ -145,8 +145,12 @@ impl State {
             // its roster, every `until` disregarded, on any side of a fork held
             let unit = SeenBy { reader: true, store: true, log: false };
             self.standing(t).into_iter().filter_map(|(a, _)| a.thing()).for_each(|m| put(m, unit));
-            for w in self.side_walks(&self.forks_reaching(t)).iter() {
-                w.tl.edges_at(None).actors(t).filter_map(|(a, _)| a.thing()).for_each(|m| put(m, unit));
+            // a walk per side reads every timeline: only where a fork reaches `t`
+            let forks = self.forks_reaching(t);
+            if !forks.is_empty() {
+                for w in self.side_walks(&forks).iter() {
+                    w.tl.edges_at(None).actors(t).filter_map(|(a, _)| a.thing()).for_each(|m| put(m, unit));
+                }
             }
             // the grants on a ring through it, sealed for its readers (spec/sync-judgement.md §2 Evidence, Rings)
             let rings = self.read_through(t).iter().filter(|b| self.read_through(b).contains(t)).copied().collect::<Vec<_>>();

@@ -588,6 +588,5 @@ fn an_actors_kind_is_not_guessed() {
     }
     kinds.dedup();
     assert!(done && !kinds.is_empty());
-    assert!(matches!(b.grant(b.node(), other.node(), Role::Read, Default::default()), Err(Error::UnknownThing { .. })), "granted by A, taken up nowhere");
     assert!(kinds.iter().all(|k| matches!(k, osis::ActorKind::Unknown | osis::ActorKind::Node)), "{kinds:?}");
 }

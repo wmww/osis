@@ -839,12 +839,13 @@ impl World {
     }
 
     /// The entries node `i` holds under `t`'s units (its own, and its blind stores' bag), and of
-    /// them those whose wrap one of `secrets` opens (a test-only probe of state, never of a
+    /// them those whose sealed wrap one of `secrets` opens (a test-only probe of state, never of a
     /// hostile reader's acts).
     pub fn opened_by(&self, i: usize, t: Tid, secrets: &[osis::internals::Secret32]) -> (BTreeSet<osis::internals::base::BlobId>, BTreeSet<osis::internals::base::BlobId>) {
         use osis::internals::engine::sync::Unit;
         let held: Vec<_> = [Unit::thing(t), Unit::kept(t)].iter().flat_map(|s| osis::internals::held_entries(self.db(i), s).unwrap()).collect();
-        let opened = held.iter().filter(|(b, w)| osis::internals::blob::unwrap_any(secrets, b, w).is_some()).map(|(b, _)| *b).collect();
+        // a role entry goes in the clear to every node holding the unit: no key opens it
+        let opened = held.iter().filter(|(b, w)| !w.is_open() && osis::internals::blob::unwrap_any(secrets, b, w).is_some()).map(|(b, _)| *b).collect();
         (held.into_iter().map(|(b, _)| b).collect(), opened)
     }
 
