@@ -87,8 +87,8 @@ fn rest(p: &mut Peer, made: &[Package]) {
     fetch(p, made).unwrap();
 }
 
-/// The parts missing of commits held, from those who have `made`: the grants of who signed what came are among them,
-/// shown once used.
+/// The parts missing of commits held, from those who have `made`: whole, so grant parts nothing here rests on come
+/// too, and leave once their pass ends.
 fn fetch(p: &mut Peer, made: &[Package]) -> Result<()> {
     let missing = p.engine.commit_parts_missing();
     for pk in made.iter().filter(|x| missing.get(&x.id).is_some_and(|m| !m.is_empty())) {
@@ -184,6 +184,13 @@ impl Sweep {
             here.restart_with(0, cold).unwrap();
         }
         let before = here.engine.index_digest();
+        // what a start alone moves (sync's entries fetched again bring parts let go back for a pass): whether an
+        // operation landed reads against it
+        let started = {
+            let mut q = here.copy().unwrap();
+            q.restart(0).unwrap();
+            q.engine.index_digest()
+        };
         let mut p = here.copy().unwrap();
         let faults = |p: &Peer| p.backend.faults().clone();
         faults(&p).at(u64::MAX, Fault::Fail);
@@ -259,7 +266,7 @@ impl Sweep {
             }
             p.restart(n).unwrap_or_else(|e| panic!("{what}: opening again: {e}"));
             p.engine.check_index();
-            let landed = p.engine.index_digest().first_diff(&before).is_some();
+            let landed = p.engine.index_digest().first_diff(&started).is_some();
             if !again && self.how != How::Steps {
                 assert!(landed || r.is_err(), "{what}: answered done, and is not");
                 assert!(!landed || r.is_ok() || crashed || matches!(r, Err(Error::Store(Store::Unknown))), "{what}: answered {r:?}, and is done");

@@ -436,6 +436,11 @@ impl Engine {
         [self.core.ix.closure.reached_feed(), self.core.followed.feed(), self.core.closure.sync_rows.ways.feed()]
     }
 
+    /// The actors whose logs this node follows, as the sync set was last followed (`Engine::follow_units`).
+    pub(crate) fn logs_followed(&self) -> Vec<Tid> {
+        self.core.closure.sync_rows.held.iter().filter(|(u, _)| u.kind == osis_blob::UnitKind::Log).map(|(u, _)| u.tid).collect()
+    }
+
     /// The things held, wanted or followed here by which actor `m` is seen.
     pub fn log_on(&mut self, m: &Tid) -> Result<BTreeMap<Tid, SeenBy>> {
         self.follow_units();

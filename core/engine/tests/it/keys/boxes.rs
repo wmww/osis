@@ -404,7 +404,7 @@ fn a_ring_through_a_writer_that_holds_one_thing() {
             w.nodes[3].engine.set_kept_at_readers(x, true).unwrap();
             for c in w.grants_of(on, to).iter().map(|p| p.id).collect::<Vec<_>>() {
                 let kept = w.nodes[3].engine.unit_bodies(&Unit::kept(x), &c).unwrap();
-                // #4's statement rests on the others', which go open by it
+                // the grants of the ring go to a blind store of X sealed, as certificates
                 assert!(*to != "X" || kept.iter().any(|e| !e.parts.is_empty()) && kept.iter().all(|e| e.form == osis_engine::sync::Form::Certificate || e.parts.is_empty()), "{ring:?}: sealed to a blind store of X");
             }
             assert!(!w.nodes[1].engine.closure_holds(&w.things[on]));

@@ -243,11 +243,18 @@ impl Engine {
     }
 
     /// The thing actors this node reads, whose keys it can show (spec/sync-opens.md §2 Key proof), each with a
-    /// mark that moves as it opens other current keys of it.
-    pub fn actors_read(&self) -> BTreeMap<Tid, [u8; 32]> {
+    /// mark that moves as it opens other current keys of it: those it holds read, and those whose log it follows
+    /// that it reads.
+    ///
+    /// Invariant: a member that holds a thing through an actor and signs nothing is served it by its key proof of
+    /// that actor alone, as nobody that follows the actor's log knows it is a member.
+    pub fn actors_read(&mut self) -> BTreeMap<Tid, [u8; 32]> {
+        self.follow_units();
+        let followed = self.logs_followed();
         self.judged(|st| {
             let opened = |t: &Tid| st.thing_keys(t).current().iter().filter(|k| st.read_key(t, k).is_some()).flat_map(|k| k.0).collect::<Vec<u8>>();
-            st.ix.closure.read_set().iter().filter(|t| st.is_actor(t)).map(|t| (*t, opened(t))).filter(|x| !x.1.is_empty()).map(|(t, ks)| (t, osis_base::hash::hash(&ks))).collect()
+            let reads = followed.iter().filter(|t| st.role_here(t) >= Some(osis_base::Role::Read));
+            st.ix.closure.read_set().iter().chain(reads).filter(|t| st.is_actor(t)).map(|t| (*t, opened(t))).filter(|x| !x.1.is_empty()).map(|(t, ks)| (t, osis_base::hash::hash(&ks))).collect()
         })
     }
 
