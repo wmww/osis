@@ -322,9 +322,6 @@ fn replay_a_world_script_by_hand() {
             }
         }
     }
-    for i in 0..w.nodes.len() { w.online(i, true); }
-    w.run();
-    for i in 0..w.nodes.len() { eprint!("PROBE {}", w.dump(i)); }
     w.quiet();
     w.check();
 }
