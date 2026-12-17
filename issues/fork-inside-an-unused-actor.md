@@ -7,4 +7,4 @@ N holds a role on M, and M one on t. Two admins of N remove each other; M's writ
 
 Seen in an engine world: node 0 and node 5 hold M on a side each with one current key, node 4 above with both. The same with the statements of M in its log, so leaving those out is not the cause: it follows from a grant being shown once used.
 
-**Direction**: in the spec, not built: issues/simple-keys-build.md §2 (whom a key is boxed for is a part of its own, shown to a follower only where it divides the keys).
+**Direction**: in the spec, not built: issues/simple-keys-build.md §2 (a box names nobody but to who holds its actor's grant, and that grant is shown where the box divides the keys).

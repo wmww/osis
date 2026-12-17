@@ -7,6 +7,7 @@
 - **A removed party gets nothing new**: a node holding a removal serves the removed party nothing made since but the write that ended its role. A node not holding it yet serves as before.
 - **A member is never locked out for long**: a node reading an actor is served what the actor reads by every peer whose keys of that actor it holds, however far behind the peer is. One behind the peer's keys catches up at any node sharing the actor with it.
 - **What a stranger learns**: a party with no role on a thing learns from a node holding it only what a node not holding it would answer. A peer learns the node thing and accounts this node proves to it, how many actors it reads, and the address of each thing it wants. Names and addresses mean something only to a party that knows the thing's tid.
+- **What a peer learns**: a node names to every peer it proves to, once the signed proofs are made, each thing actor it reads (§2 Key proof), so that a peer serving a thing through one can challenge it: a node that syncs a thing has to show its peer a right to it. So a peer that knows an actor's tid, as whoever holds or follows it does, learns that this node reads it, whether or not that member ever acted there and whatever the two come to share.
 - **Public values open nothing**: nothing a node may read of a thing without a role proves anything.
 
 ## 1. Connections

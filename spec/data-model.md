@@ -109,8 +109,8 @@ Values are CBOR (RFC 8949) in this profile. A decoder MUST reject anything outsi
 The core aspects form the core schema, evolving under spec/versioning.md. `schema/core.osis` (normative, in the DSL of notes/data-model.md) gives their exact types and default purge-by; `creation`, `signing_key`, `signature`, `kem_key` and `sealed` are laid out in spec/wire.md §3. Core aspects are durable; `notification~0` is the one signal among them.
 - Every thing a core aspect's value names is named by a weak, but `holds.0` holds refs. The zero tid in `roles.0` names the public (spec/permissions.md §1).
 - `creation` holds exactly one of fields 0 and 1 (spec/wire.md §3): `created.0` is typed by that rule, not by the missing-field rule of spec/versioning.md §5.
-- `keys.0`, `seals.0` and `secrets.0` are only added to and read per delta, never as state (spec/keys.md §1).
-- **Role aspects** are `roles.0`, `keys.0`, `seals.0`, `secrets.0` and `actor.0`: their writes go in role commits (spec/commits.md §2). Role aspects, `addenda.0` and `purge.0` have fixed retention (spec/history.md §2 Fixed retention).
+- `keys.0` and `secrets.0` are only added to and read per delta, never as state (spec/keys.md §1).
+- **Role aspects** are `roles.0`, `keys.0`, `secrets.0` and `actor.0`: their writes go in role commits (spec/commits.md §2). Role aspects, `addenda.0` and `purge.0` have fixed retention (spec/history.md §2 Fixed retention).
 - A grant in `roles.0` is keyed by its actor, a weak naming a thing (the zero tid, the public) or a 32-byte blob, a key actor's ID, and holds its role, its may-grant flag (`may_grant`), its `secret` and optionally `until`, `retain`, `floor` and, for a key actor only and always, its public keys (`keys`) (spec/permissions.md §2).
 
 | aspect | owner |
@@ -120,7 +120,7 @@ The core aspects form the core schema, evolving under spec/versioning.md. `schem
 | `holds.0`, `tag.0` | §8 |
 | `roles.0` | read as the role timeline's roster, key actors included (spec/permissions.md §1, §2, spec/validity.md §1), not as the join of its deltas |
 | `addenda.0` | spec/validity.md §2.3 Addenda; read per delta, never as state, and never compacted |
-| `keys.0`, `seals.0`, `secrets.0` | spec/keys.md §1, §3, §7; layouts spec/wire.md §7 |
+| `keys.0`, `secrets.0` | spec/keys.md §1, §3, §7; layouts spec/wire.md §7 |
 | `actor.0` | whether the thing is an actor, spec/permissions.md §1.1 |
 | `dial.0` | each node's dial entry by node thing, each node writing its own (spec/sync-set.md §1, spec/sync-opens.md §1) |
 | `settings^.0`, `dial_on^.0` | on the node thing (spec/sync-set.md §1) |

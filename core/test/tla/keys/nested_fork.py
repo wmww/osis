@@ -11,8 +11,8 @@ order: Ka, Kb, and by rule:
   hidden   nothing more: whom a key of M is boxed for is shown to no follower
   named    a writer of M that learns of the fork makes a key naming N (Ka2 over Ka, Kb2 over Kb), which shows
            N's grant; F then follows N's log
-  divides  whoever holds M and N's fork shows, of M's keys, what the boxes are sealed to where a key so sealed
-           does not count on a side it holds; nothing is written. F then follows N's log
+  divides  whoever holds M and N's fork shows N's grant on M, which names N's boxes at M's keys, where a key
+           so sealed does not count on a side it holds; nothing is written. F then follows N's log
 With `liar`, one of F's two sources of M shows it nothing but the keys.
   Rest   once all is brought, T's box is sealed to side a's current key of M alone: R, removed there, does not
          open it, and a's members do

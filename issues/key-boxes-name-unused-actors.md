@@ -7,4 +7,4 @@ Bob's account has write on the team M, and M on the document T. Carol reads T al
 
 A follower needs no box of another: it seals to M's keys alone, and judges them by who signed the commit making them. It does follow the log of each actor a box is sealed to (spec/sync-judgement.md §2 Reach).
 
-**Direction**: in the spec, not built: issues/simple-keys-build.md §2 (whom a key is boxed for is a part of its own, shown to a follower only where it divides the keys). Hiding them from a thing's own readers: issues/readers-see-readers.md.
+**Direction**: in the spec, not built: issues/simple-keys-build.md §2 (a box names nobody but to who holds its actor's grant, and that grant is shown where the box divides the keys). Hiding them from a thing's own readers: issues/readers-see-readers.md.

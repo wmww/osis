@@ -26,14 +26,14 @@
   - the commit's `keys.0` part is invalid (spec/validity.md §2);
   - an end the commit rests on does not stand (spec/commits.md §2 Basis);
   - an actor the commit marks closed (§6) is not closed (spec/permissions.md §1.5);
-  - a key that a box of the commit is sealed to does not count. A node that does not hold the commit's `seals.0` part reads none of its boxes: it is shown the part where this decides (spec/sync-judgement.md §2 Logs).
+  - a key that a box of the commit is sealed to does not count. A node reads the boxes it can name (§3 Box names); where this decides, a follower is shown what names them (spec/sync-judgement.md §2 Logs).
 - A key **counts** where a commit of it makes it count. Anyone can sign a record again, and a commit that does not make its key count takes nothing from one that does. What is said of a key's commit, its author (§4) and what it rests on (§7), is said of each that makes it count.
 - The keys that do not count are the least set these give: each fails for a reason that ends at an invalid part, a fallen end or a false mark. So keys sealed to each other, in a ring of readers or by a writer of both on purpose, count, and such a pair's boxes to each other open for nobody. A key whose record the node does not hold counts: nothing held says it does not.
 - **Frozen**: while no commit of a key makes it count and one of them, or one it rests on, pends, is not held, or has an undecided part or end (spec/commits.md §4), the key neither counts nor fails, and neither does one a box of whose own commit is sealed to it, or one derived from it: it supersedes nothing, no box is added at it and no history carries it, whatever names it. It opens what was written under it. So a commit that cannot be judged yet, its evidence held back or never made, gives nobody a key and stops nobody: the node rotates and writes as if it had not come.
 - A box or history entry that a later part adds at a key is **there** where that part is valid and every key the box is sealed to counts. It never decides whether its key counts: no later writer unmakes a key.
 - What is said below of records, boxes, history and what a header supersedes is said of keys that count and of boxes and entries that are there. So a key made on one side of a fork is nothing on the other, and neither is a key of a thing above that is sealed to it, at any height: each side has its own current keys of everything the forked actor reads, and supersedes only its own.
-- **`keys.0`, `seals.0` and `secrets.0` are only added to**: a part writes records, boxes and history entries, changes and removes none, and is read by itself, never as a merged state; anything else in one is bad input. Nothing is ever overwritten: an opener tries every box and entry there.
-- **What `seals.0` and `keys.0` say of `secrets.0`**, the keys a box is sealed to and the keys an entry carries, is its writer's word. A node that opens the key checks it: a box that does not open by the keys named, or to another key than its record's, and a secret an entry names and does not hold, are not there, and whoever may adds them as any missing one (§6 Re-seal, §7). A node that cannot open reads what is said. So a false word costs its readers a wait for the next writer's pass; a writer it keeps from a current key rotates, as for any it does not open (§4 Due).
+- **`keys.0` and `secrets.0` are only added to**: a part writes records, boxes and history entries, changes and removes none, and is read by itself, never as a merged state; anything else in one is bad input. Nothing is ever overwritten: an opener tries every box and entry there.
+- **What `keys.0` says of `secrets.0`**, the keys a box is sealed to and the keys an entry carries, is its writer's word. A node that opens the key checks it: a box that does not open by the keys named, or to another key than its record's, and a secret an entry names and does not hold, are not there, and whoever may adds them as any missing one (§6 Re-seal, §7). A node that cannot open reads what is said. So a false word costs its readers a wait for the next writer's pass; a writer it keeps from a current key rotates, as for any it does not open (§4 Due).
 - **Who adds**: a part on them needs write, but one needs only read where all it adds is boxes to actors that grant writes of its own commit, applied in the timeline, give read or above, with what Freezing (§2) adds for them, and one that adds nothing (a statement, spec/commits.md §2) any role.
 
 ## 2. Derived keys
@@ -48,11 +48,15 @@ A thing read only through its mint admin needs no boxes: its key follows its min
 - **Freezing**: a grant of read or above on a derived D records D's newest current derived key, its record naming the base, with boxes to the grantee and to M at that base and a history box; it needs no more than the grant does. From then that key is a key of D as any other. A record whose `check` or `kem` is not the derived key's counts for nothing at a node that can derive it. A grant without history (§8) on a derived D freezes too, then supersedes: the earlier content stays in reach of those granted with history later.
 
 ## 3. Boxes
-- A **box** gives one key of X to one actor of X. A box to a thing actor M names the keys of M it is **sealed to**, in `seals.0`, in the clear; its bytes are in `secrets.0`. Whom a key is boxed for is so no part of `keys.0`, which every follower of X holds: `seals.0` goes to who holds X, and to a follower only where a key's counting turns on it. Forms (bytes: spec/wire.md §7):
+- A **box** gives one key of X to one actor of X. A box to a thing actor M names the keys of M it is **sealed to**, in `keys.0`; its bytes are in `secrets.0`. Forms (bytes: spec/wire.md §7):
   - to a thing actor, sealed to the `kem` of each key named, one inside the other, so that only all of them together open it: a **joint** box where there are several;
   - to a key actor, sealed to its KEM key;
   - to the public, the key itself.
 - A box whose content does not match the record's `check` gives nothing.
+- **Box names**: a part names no actor a box is for and no key it is sealed to. With `b = kdf("box secret", s)`, s a secret of the actor's grant on X (spec/permissions.md §2.2), a box at key k of X to actor A is filed under `kdf("box name", b, k, A)`, and each key j of A it is sealed to is given as `kdf("box key", b, k, j)`. A mint admin's record grant has `s = kdf("record grant", the creation nonce)`.
+  - Whoever holds a grant part of A on X reads A's boxes there, trying each secret of A and each key of A it knows; nobody else does, and the names of one actor at two keys do not link. Who holds X holds every grant part, so reads them all.
+  - A box that no secret of a reading actor names is one not asked for (§4 Due). A closed mark (§6) is named the same way.
+  - What opens a leave (spec/commits.md §2 Opens) is `kdf("mark secret", s)`, of which a mark is made: a leave shows none of the leaver's boxes.
 
 ## 4. Current keys and what the roster asks
 Everything here is judged by each node in its own reading, from the role commits it holds.
@@ -108,7 +112,7 @@ A floor keeps earlier keys from an actor granted without history.
 - A key is **unspent** while it is a tip, or a box at an unspent key, of X or of another thing, is sealed to it; else it is **spent**.
 - A key is unspent while it is on any side of a fork the node holds (spec/validity.md §5.2): a blind store serves every side, and a reader may take another.
 - A frozen key is unspent. A key that does not count is spent unless a held section names it and no tip carries it.
-- A node drops a role commit's `keys.0`, `seals.0` and `secrets.0` parts once every key they write at is spent, keeps its header and its grant writes, and hands it on so.
+- A node drops a role commit's `keys.0` and `secrets.0` parts once every key they write at is spent, keeps its header and its grant writes, and hands it on so.
 - So a reading actor reads all it may from the tips alone: each is boxed to it, or its floor forbids it.
 - A spent key needed again, because the rotation that spent it counts no more, is not looked for: no current key is left, or one is lacking, and the next writer rotates (§4 Due). Its nodes still hold its secret, so its history goes on.
 

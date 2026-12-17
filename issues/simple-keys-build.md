@@ -54,47 +54,53 @@ From each deleted file of main's core/engine, the properties not about the old k
 - Of the rest missed on both, most skip or repeat work. Not checked by any engine test and worth a look: the entries sync asks the engine about (`per_unit/facts.rs` `holds_entry`, `unit_body`; `per_unit/own.rs`; whether an ask that ended stays so, `waits/missing.rs`), left to osis-sync's tests.
 - In `keys/` the misses are guards another check repeats, or turn on a commit only a hostile writer signs: a key added at one that does not rest on its ends, a removal saying retain counted as a grant of read (`granted_by`). No engine test signs either.
 
-## 2. To build before landing: whom a key is boxed for is shown only where it divides
-The spec has it (spec/keys.md §1, §3; spec/sync-judgement.md Who is shown whom, §2 Reach, Evidence, Logs; spec/wire.md §7 `keys.0`, `seals.0`). The code does not. Closes issues/key-boxes-name-unused-actors.md and issues/fork-inside-an-unused-actor.md. Model: core/test/tla/keys/nested_fork.py.
+## 2. To build before landing: a box names nobody but to who holds its actor's grant
+The spec has it (spec/keys.md §1, §3 Box names; spec/commits.md §2 Marks, Opens; spec/sync-judgement.md Who is shown whom, What is shown of a party that never acted, §2 Reach, Evidence, Logs; spec/wire.md §7). The code does not. Closes issues/key-boxes-name-unused-actors.md and issues/fork-inside-an-unused-actor.md. Model: core/test/tla/keys/nested_fork.py (`divides`).
 
-**One rule**: what a key's boxes are sealed to is a part of its own, `seals.0`. Who holds a thing holds it. An actor's log shows it only where a key so sealed does not count, or is frozen, in a reading the node holds; the follower then follows the log of the thing named and counts as a holder does. Nothing is written for it.
+**One rule**: a box is filed under a name, and names the keys it is sealed to, by hashes that the secret of its actor's grant opens. Who holds the thing holds every grant, so nothing changes for it. A follower reads none, until a key's counting turns on a box: then that actor's grant is evidence of the key's commit, shown by the rule that shows any grant.
 
 **To change**
-- osis-schema, osis-keys: `Keys.sealed_to` becomes the aspect `seals.0`; closed marks become `Keys.closed` (they were `sealed_to` entries with no key). `well_formed`, `Said::of`, `closed`, `needs_write`, `KeyWriter` (what it writes), `Ring::open` (reads seals beside secrets). A box with no seal, or a seal with no box, where both parts are held, is not there (it was bad input of one part).
-- engine keys/mod.rs `Part`: the seals; `read_roles`, `rests`, `stranded_by` read them from there. A commit held without `seals.0` is read with no box.
-- closure/units.rs `log_parts`: `seals.0` by the one test (a key it names does not count or is frozen in a reading held, any side of a held fork). Reach (`reached_by`, `key_world`) goes by seals held. A log named in a shown seal is served as the log that shows it.
-- per_unit `carried`: under the units of a thing X that reads M and is read by it, M's unspent `seals.0` parts, sealed for X's readers.
-- Drop: the property text and tests that say a follower sees the thing actors boxed at an actor's keys.
+- osis-crypto, osis-keys: `box name`, `box key`, `box secret`, `mark secret`, `record grant` derivations. `BoxKey.actor` is the 32-byte name; `sealed_to` holds blinded key IDs. `KeyWriter::boxed` writes them; `Said::of` and `Ring::open` are given the secrets held of each actor and the keys known of it, and name what they can; `well_formed` no longer judges whom a box is for. A box no reading actor's secret names is not asked for (`judge::asked`).
+- osis-commit, apply: a mark is made of `kdf("mark secret", secret)`, and a leave's `Opens` carries that, not the secret.
+- engine keys/read.rs: `read_roles` builds `Said` with the secrets of the grant parts held; `rests`, `stranded_by`, `key_world` read named boxes only.
+- evidence.rs: of a commit that makes a key, the grant of each actor whose box there is sealed to a key that does not count or is frozen, or which it marks closed and is not, in a reading held.
+- per_unit `carried`: under X's units, sealed for its readers, the grants X holds on the actors it reads.
 
-**What a follower or store reads the seals for today, and what replaces each**
-| read for | after |
-|---|---|
-| whether a key of M counts or is frozen by what it is sealed to (keys §1) | the seals, shown exactly where that is so |
-| Reach, and so which logs it follows | grants shown as evidence, and shown seals |
-| leads back, when sealing X to M (keys §6) | only a writer of an X that itself reads M needs it; it reads M, and is given the seals under X's units |
-| a rotation owed of M (keys §4) | nothing: only M's writers owe one, and they hold M |
-| what is unspent of N's keys (keys §9) | per node, as today: a follower keeps what a seal it holds names |
-| bad input of `keys.0` against `secrets.0` | judged where both parts are held; a follower never held `secrets.0` |
-| a challenge to M's keys (sync-opens §2) | M's current keys, by `keys.0`; one set per side once the fork is held |
+**What each case does**
+- *Closed actors*: the mark is named as a box is; a follower reads it once that actor's grant is shown, which is where it is not closed in some reading.
+- *The public*: its box is the key itself, in `secrets.0`, which no log carries; unchanged.
+- *Two secrets for one actor*: a box is its actor's where any of its secrets names it; a writer names by the one it holds.
+- *A grant removed and given again*: the new grant repeats the secret, so old and new boxes read alike.
+- *A grant in the same commit as the key, or later*: the secret is the grant's, held by the writer either way; a later box is named at the key it is added to.
+- *A removed actor's box at an old key*: unread by followers, as before its removal; its leave opens marks, not boxes.
+- *A mint admin*: named by a secret from the creation record, which every follower holds: it is shown, as its record shows it.
+
+**Liars**
+- A name no secret opens (a box for nobody, or for a removed party under a junk secret): holders read a box not asked for, and one honest rotation ends it; followers read no names, so the two do not differ.
+- A box said sealed to a key that does not count: holders read the key as not counting, show the actor's grant, and followers agree; one honest rotation.
+- A box named with another member's secret: that member finds a box it cannot open, reads it as not there, and waits for the next writer, as today.
+- A holder that holds the grant back: the follower is as one that has not heard, until any honest holder. One that shows a grant nothing divides tells who reads the actor, which a member always can.
+- None makes a holder and a follower differ for good.
 
 **Tests, by property** (each hostile case fails with its rule undone)
-1. *Not named*: a thing actor boxed at M's keys that never acted is named in nothing a follower or a store of T holds; the world of `hostile::a_member_is_shown_where_it_acts`, asserting on bytes held.
-2. *The fork inside* (the issue's engine world): N in M forked, M rotated on each side by its own writers; the writer of T above, once it met a holder of M that holds the fork, holds N's fork, counts its side's key of M alone, rotates T once, and whom its side removed opens no key of T made after. Before it met one it counts both, as a node that has not heard.
-3. *A liar holding back* (hostile): one of two holders of M shows the keys and never the seals; the follower rests as in 2 through the other.
-4. *A false seal* (hostile): a writer of M seals its key, by its word, to a key of a thing that does not count; holders and followers count alike (the part is shown), and one honest rotation of M ends it.
-5. *A needless showing* (hostile): a holder of M offers `seals.0` of keys nothing divides; a follower does not take it, and no store does.
-6. *A ring through a follower*: X reads M and M reads X, a writer of X that does not hold M; after a removal in M it leaves M out of X's new key until M has moved on (keys §6), as a holder of both does.
-7. *Counts alike*, again: follower and holder of M hold the same current keys after every step, with seals hidden.
+1. *Not named*: a thing actor boxed at M's keys that never acted is named in nothing a follower or a store of T holds (the world of `hostile::a_member_is_shown_where_it_acts`, on bytes held), and its names at two keys differ.
+2. *The fork inside* (the issue's engine world): the writer of T above, once it met a holder of M that holds N's fork, holds N's grant on M and N's fork, counts its side's key of M alone, rotates T once, and whom its side removed opens no key of T made after. No other member of M is shown by it.
+3. *Held back* (hostile): one of two holders of M never shows the grant; the follower rests as in 2 through the other.
+4. *Junk names and false keys* (hostile): each liar above; holder and follower count the same keys after every step, and one rotation ends each.
+5. *A leave opens no box*: after a thing actor leaves, a follower names none of its boxes and follows no log of it.
+6. *A ring through a writer that holds no M*: X reads M and M reads X; after a removal in M the writer leaves M out of X's new key until M has moved on (keys §6), as a holder of both does.
+7. *Counts alike*: follower and holder of M hold the same current keys after every step.
 
-**Cost**: one aspect more in a rotation's commit (a header entry, about 50 bytes, and a section); no commit and no rotation more than today. `named` (a writer of M names N once it knows of the fork) costs a role commit of M per side and a third rotation of T in the worst order, and shows N to every follower for good.
+**Against `seals.0`** (what the boxes are sealed to as a part of its own, shown where it divides; the form this replaced)
+| | blinded names | `seals.0` |
+|---|---|---|
+| rules added | names by the grant's secret; a key's evidence where it divides; a thing's units carry its grants | a part of its own; a log rule for it; a thing's units carry an actor's seals; closed marks moved |
+| wire | two fields become hashes; no aspect | a role aspect more; `keys.0` changes shape |
+| lines, guessed from the code read | about +250/-60 | about +400/-150 |
+| a follower learns, always | how many thing actors each key is boxed for, and to how many keys of each | nothing |
+| a follower learns, where a fork divides | the forked actor's grant | every thing actor boxed at that key |
+| unmodelled | the ring; the liars; a holder lacking a grant part | the ring; the liars |
 
-**Argued, not modelled**: 4 to 6. nested_fork.py has one follower and fixed sides.
+Blinded names win on the second leak: `seals.0` shows a team's whole list of accounts to every follower the first time an actor inside it forks.
 
-**Also found, not designed** (what else names or lets one test for a member that never acted):
-- **Actor names at connection** (spec/sync-opens.md §2): a node sends, hashed with the peer's challenge, the name of every thing actor it reads. A peer that knows M's tid, as every follower of M does, learns that this node, whose node thing it was just shown, reads M. This is the largest hole left.
-- **A removal names an ID** whether or not that ID ever held a grant: an admin can show any key or thing as "ended in M".
-- **A leave opens its secrets**: followers then see which earlier headers granted the leaver, when and signed by whom.
-- **A thing's creation record names its mint admin**, shown to every follower, acted or not.
-- **A statement** is written unasked by one member that takes a thing up through an actor, and by a node that proves itself or stamps: it is shown without its user doing anything.
-- **Marks** show how many grants a commit wrote; `floor` in a key record shows that a grant without history was made.
-- Looked at and found to show only who signed: header author and path, stamps and deletes, Show, Ended. A wanted thing's address goes to every peer and means something only to who knows the tid. `carries`, `check` and `kem` name no one. `secrets.0` goes in no log.
+**Argued, not modelled**: everything here but test 2's shape. nested_fork.py has one follower and fixed sides.
