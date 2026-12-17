@@ -195,14 +195,17 @@ impl Engine {
     #[doc(hidden)]
     pub fn rotate_naming(&mut self, t: &Tid, c: CommitId) -> Result<()> {
         let t = *t;
-        self.run(|tx| {
+        let was = std::mem::replace(&mut self.core.faults.skip_writer_rules, true);
+        let r = self.run(|tx| {
             let mut w = crate::keys::act::KeyWrite::new(&tx.core.st, t, |_| ());
             w.rotate(tx, false)?;
             let mut head = tx.core.role_head(&t);
             head.basis.push(c);
-            let m = crate::Mutation { head: Some(head), ..crate::Mutation::new() };
+            let m = crate::Mutation { head: Some(head), unchecked: true, ..crate::Mutation::new() };
             crate::keys::act::commit(tx, m, w, &mut crate::flows::Done::default())
-        })
+        });
+        self.core.faults.skip_writer_rules = was;
+        r
     }
 
     /// Grants as thing `author`, by a key held for it (a link's), which no flow does with a grant of its choosing.

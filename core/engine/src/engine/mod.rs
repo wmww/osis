@@ -837,11 +837,12 @@ impl Core {
             // a role commit reads through its thing's whole role history: write what moved alone
             if self.ix.commits.get(c).is_some_and(|m| m.kept() != g) {
                 self.change_meta(c, |m| m.set_kept(g));
-            } else if self.ix.said.get(c).is_some_and(|p| p.states) {
-                // a statement's place in its thing's log turns on what names it
-                let m = self.ix.commits.get(c).cloned();
-                self.note_rests(c, m.as_ref());
             }
+        }
+        // a statement's place in its thing's log turns on whether what names it gives: read once all of those are judged
+        for c in down.iter().filter(|c| self.ix.said.get(c).is_some_and(|p| p.states)).copied().collect::<Vec<_>>() {
+            let m = self.ix.commits.get(&c).cloned();
+            self.note_rests(&c, m.as_ref());
         }
     }
 
