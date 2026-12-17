@@ -1089,6 +1089,24 @@ fn a_thing_read_through_an_actor_not_held_is_read() {
     assert!(!w.engine(1).wants(&t0) && !w.engine(1).keyed_things().contains(&t0), "let go with T1");
 }
 
+// The same two actors deep: T1 by T0, T0 by S, S by Alice's account. Nothing in T0's log says S has a role there, nor
+// in S's that she has: she asks for each in turn, and reads T1.
+#[test]
+fn a_thing_read_through_two_actors_not_held_is_read() {
+    use crate::harness::script::*;
+    let mut w = contacts();
+    crate::harness::play(&mut w, &[New(0), Rotate(0, 0), NewIn(0, 0), New(0), Rotate(0, 2)]);
+    let [t0, t1, s] = [0, 1, 2].map(|i| w.history.things[i].0);
+    let alice = w.node(1).account.unwrap();
+    w.write(0, |e| e.grant(&t0, s, &grant(Role::Read))).unwrap();
+    w.write(0, |e| e.grant(&s, alice, &grant(Role::Read))).unwrap();
+    crate::harness::play(&mut w, &[New(1), Strong(1, Some(3), 1), Run]);
+    let bobs = crate::harness::history::reads(w.engine(0), &t1).value;
+    assert!(bobs.is_some(), "Bob reads T1");
+    assert_eq!(crate::harness::history::reads(w.engine(1), &t1).value, bobs, "Alice reads T1");
+    assert!([t0, s].iter().all(|a| w.engine(1).wants(a) && !w.engine(1).closure_holds(a)));
+}
+
 // spec/sync-opens.md §6 Telling: Bob's node 1 mints T0 and grants Alice read; his node 2, whose record Alice lacks,
 // removes her. She judges the removal from what she is told, and reads T0 no more.
 #[test]
