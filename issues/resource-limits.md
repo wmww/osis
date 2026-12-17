@@ -18,6 +18,7 @@ Fix: charge a record to who pays for it, so that one sharing nothing competes on
 - A share of a relay's rate per connection: opening more takes more of it.
 - Keys that never counted but that a held write names, carried in honest history entries.
 - Role commits no pass applies, held whole.
+- The log of every actor that whoever may grant on a held thing names there (spec/sync-judgement.md, What a granter brings): one grant write, of many in a role commit, has each holder fetch a log of any size that a node sharing the thing serves, ahead of the thing's other entries, and again each time the grant is removed and written anew.
 
 ## A removed admin's backdated role commits
 It can sign any number dated before its removal. Every one the remover did not list is applied by some pass, so each reader logs it whole, and nothing after the removal stops the flood. Each lowering of the remover among them is also a fork.

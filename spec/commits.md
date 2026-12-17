@@ -35,7 +35,6 @@ A commit is of one kind; a commit spanning several is bad input (§4 Header faul
 - **Content commit**: no delta on a role aspect (spec/data-model.md §9).
 - **Role commit**: deltas on role aspects only.
   - No delta of a role commit has an `expires`; their retention is fixed (spec/history.md §2), and no purge request names them.
-  - A role commit whose one part is a `keys.0` that adds nothing is a **statement**: it changes nothing and shows that the things of its path are used on its thing (spec/sync-judgement.md §2 Logs). It names no role commit, in either list below, and none names it.
   - A role commit writes **one thing**. Role changes on several things are several commits, made together in one transaction at the writer and arriving one by one; each stands without the others. A node holding only some of them reads the roles those give.
   - It carries any number of grant writes, each judged alone (spec/validity.md §1), and at most one list, that of every lowering it makes (spec/validity.md §1.7 List).
   - **Basis**: it names role commits of its thing that its writer held: those valid in the writer's reading, and resting on ends that all stand there, that no other such commit's basis reaches.
@@ -104,7 +103,7 @@ A fault of the header or signature refuses the commit, in any copy; each delta i
 - A delta that matches may itself be bad input. It never applies, and nothing marks it, so it is judged again if it comes again. It is bad input when:
   - it does not decode;
   - a `created.0` delta that is not one minting of its record, or that does not expire at its record's `expires` (spec/history.md §11);
-  - a `roles.0` write inside an entry it did not create, or an entry it creates that is no grant of the form spec/data-model.md §9 gives; a `keys.0` or `secrets.0` part that does anything but add (spec/keys.md §1);
+  - a `roles.0` write inside an entry it did not create, or an entry it creates that is no grant of the form spec/data-model.md §9 gives; a `keys.0` or `secrets.0` part that does anything but add, or that adds nothing (spec/keys.md §1);
   - a value held unchunked that spec/data-model.md §6 chunks;
   - a page not framed for the delta: another salt than its link bears, another expiry than the delta's or another class than its commit's (spec/wire.md §5);
   - a carried write stamped after its commit.

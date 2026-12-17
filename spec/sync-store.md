@@ -6,7 +6,7 @@
 ## Properties
 - **Forgeries teach nothing**: a store takes a role commit, a stamp or a delete only on a signature and a path that its own roster bears out.
 - **A removed writer stops**: once a store holds a writer's removal, at any depth of its path, it takes no new stamp or delete of it, whatever time it claims. What it held stays, and a current writer stamps again whatever honest readers still need.
-- **What a store learns**: the thing's roster, the logs of the actors it reaches (spec/sync-judgement.md, Who is shown whom), which actor opens it, which node stamped or deleted each entry, and the number, size, timing and expiry of entries. It learns no content, and nothing of the things its kept unit carries besides: no tid, roster or structure.
+- **What a store learns**: the thing's roster, the logs of the actors it reaches (spec/sync-judgement.md, Who is shown whom), which actor opens it, which node stamped or deleted each entry and the grants of the path it signed along, and the number, size, timing and expiry of entries. It learns no content, and nothing of the things its kept unit carries besides: no tid, roster or structure.
 - **Writers at stores**: a current writer of a thing can stamp and delete any entry of its units at a store until the store holds its removal; honest nodes holding it log each back once per change of ground (spec/sync-judgement.md §5), and what a reader holds is not lost.
 - **Stores serve every side** of a fork: a store takes, keeps and serves for each side that gives it a role, for as long as the fork stands. No side deletes there what a writer of the other stamped: a purge reaches a store's copy of an entry only by a writer of every side its stamp holds on, so a fork can hold one side's purge up there until it ends.
 
@@ -39,8 +39,8 @@
 ## 2. Units and wraps
 - A thing's **units** (spec/sync.md §1: its thing unit and its kept unit) are named by its address, for its life. Actors come and go; a unit is never replaced or retired.
 - **Wraps**: under a unit of thing T, a blob's key goes (spec/crypto.md §4):
-  - **open**, for a **role entry**: what every node holding T's units reads, a store included: T's role commits, the record blobs, T's purge-request commits' headers (spec/history.md §8), and every entry of a log unit (spec/sync-judgement.md §2 Logs);
-  - sealed under the **roles secret** of a key of T, for a blob of the kept unit that carries role parts of other things, and for every certificate that judges content (spec/sync-judgement.md §2): an actor granted T without history opens these from before its grant, and no content;
+  - **open**, for a **role entry**: what every node holding T's units reads, a store included: T's role commits, their evidence and that of its entries' stamps (spec/sync-judgement.md §2 Evidence), the record blobs, T's purge-request commits' headers (spec/history.md §8), and every entry of a log unit (spec/sync-judgement.md §2 Logs);
+  - sealed under the **roles secret** of a key of T, for a blob of the kept unit that carries role parts of other things, and for every certificate there that judges content (spec/sync-judgement.md §2): an actor granted T without history opens these from before its grant, and no content;
   - sealed under a key of T, for everything else;
   - as random filler, for a chunk, tree node or page, which its link opens.
 - The key sealed under is T's newest current one (spec/keys.md §10).
@@ -55,7 +55,7 @@
 ## 4. Stamps and deletes
 - A **stamp** vouches for one entry (a blob and its wrap) under one unit. It names, as a commit does, the thing and key actor it is signed as, and the path to the unit's thing T, and is signed by that key actor (spec/wire.md §9).
 - A **delete** names one entry the same way, whom it is said to, and the piece salt it expects where it deletes a freed link (spec/sync-compaction.md §1).
-- **Judged**: a store takes a stamp only where its path gives write on T in one of its readings, at its own clock, by the roles it holds now; a delete only where its path gives write in every reading in which the path of the entry's stamp does, and in one at least. The time it was made is neither stated nor asked. The grants of the path are read from T's roster and the logs the store follows.
+- **Judged**: a store takes a stamp only where its path gives write on T in one of its readings, at its own clock, by the roles it holds now; a delete only where its path gives write in every reading in which the path of the entry's stamp does, and in one at least. The time it was made is neither stated nor asked. The grants of the path are read from T's roster, from the logs the store follows, and from the signature's evidence: a stamp's goes under the unit with its entry, as role entries, and a delete's is shown on its connection (spec/sync-judgement.md §2 Evidence). A signature whose evidence the store lacks is not taken.
 - **Said to one store**: a writer deletes an entry at a store for what that store holds beside it (spec/sync-judgement.md §4 Deletes), so signs the delete for that store on that connection (spec/wire.md §9), and no other takes it. A stamp says that the unit needs the entry, which is so wherever it is held: it is good at every store.
 - A stamp once taken stays good; its entry leaves only by a delete, expiry or caps.
 - A reader keeps the stamp an entry came with, so any holder passes a stamped entry on.

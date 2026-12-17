@@ -13,7 +13,7 @@ A model goes once the design it checks is built and default tests carry its cont
 | `withheld.py` | | role commits held without their `roles.0` part |
 | `ActorRemovals.tla` | `../run.sh actorremovals` | how an end inside an actor that makes no key reaches a thing above |
 | `log_counts.py` | | what an actor's log must show for a follower to judge as a holder |
-| `log_served.py` | | who is served an actor's log |
+| `log_served.py` | | whom an actor's log is served to, and what shows a member that never acted |
 | `OpenKem.tla` | `../run.sh openkem` | whom a challenge to an actor's keys lets in |
 | `RosterServed.tla` | `../run.sh rosterserved` | one roster held in parts, served by what each node holds |
 | `StoreStamps.tla` | `../run.sh storestamps` | blind stores around a writer's removal |
@@ -98,7 +98,7 @@ The same file, a grant shown where it is used (spec/sync-judgement.md §2 Eviden
 
 **`withheld.py`**: role commits held without their `roles.0` part, with a hostile reader and a hostile server, over five stories of who ended C. Stopping every writer (`untold`) **fails** `Live`; reading the part as absent **fails** `NoGain` (the removed party is boxed at the key made after its removal); ends named in the header, the key frozen only while its commit pends (`named`), **fails** `NoGain` where a reader's junk header names the admin whose grant is held back; freezing also what fails while a held-back part may be why (`undecided`) passes 9,126 showings, and without the freeze **fails** `NoGain`.
 
-**`log_served.py`**: who is served a log, with parties that name logs they do not hold, a second node of the same party, and a removed member showing the log as it had it. Taking a peer's word that a log is named for a thing (`word`) **fails** `NoLeak` to all three; counting the word only of a peer that shows the log (`given`) **fails** it to the removed member; the thing itself showing the actor used, by a role commit signed along a path through it that gives a role now (`shown`), passes, and reaches a follower three hops from any member.
+**`log_served.py`**: who learns which member of an actor M, as a table of who is shown which fact, with an admin of a thing that grants M a role there, a removed member that kept M as it held it and does the same, a store that tells her all, members that sign nothing, and one that proves itself by signature. The rule (`spec`: a log goes wherever a shared thing reaches its actor; a stamp's evidence goes with its entry, a proof's is held for the connection) passes `Private`, `Quiet`, `Agree`, `NoLate` and `Live`. The granter is shown who signed M's role commits and whom they ended; with the removed member, which of those it knew a later key is boxed for. Each other rule fails: whoever takes a thing up signing a role commit there (`statement`) **fails** `Quiet`; a log with every grant part, a holder of M naming the logs of its roster, a Show of every grant the shower has, a body's evidence open under the kept unit, and a proof's evidence kept under the unit each **fail** `Private`; a stamp judged with no evidence **fails** `Live`, and by the grant shown without the log's ends `NoLate`. Not modelled: the walk, forks, the order things arrive in, a ring.
 
 `fork_above.py` also checks `NoHand`: carrying a key by the ends of its own thing alone hands one side's key of T to the admin that side removed; by the ends of what it is sealed to as well (spec/keys.md §7) it passes every world.
 
