@@ -43,7 +43,7 @@
 ## 4. LAN discovery
 LAN discovery announces nothing stable across networks or meaningful to strangers: a transport key fresh per network join, never the dialable key.
 - **Joining**: a node joins anew (a fresh transport key and listener, announced at once and a few more times in its first seconds) whenever its network may have changed.
-- **Announcement**: a UDP datagram to port 47380 on each address family the node has, as an IPv4 broadcast (255.255.255.255) and an IPv6 multicast to the link-local all-nodes group ff02::1 on each up interface with a link-local address, and to any further addresses configured, of exactly 44 bytes:
+- **Announcement**: a UDP datagram to port 47380 on each address family the node has, as an IPv4 broadcast (255.255.255.255) and an IPv6 multicast to the link-local all-nodes group ff02::1 on each up interface with a link-local address, and to any further addresses configured, from a port of the node's own, where it also hears announcements, of exactly 44 bytes:
 
   | offset | size | field |
   |---|---|---|
@@ -55,6 +55,7 @@ LAN discovery announces nothing stable across networks or meaningful to stranger
   - any other datagram;
   - one from a source address that cannot be on its LAN (only IPv4 loopback 127/8, private 10/8, 172.16/12, 192.168/16 and link-local 169.254/16, and IPv6 loopback, unique-local fc00::/7 and link-local fe80::/10 count; shared address space 100.64/10 does not);
   - one announcing its own transport key.
+- **Answering**: a node hearing a transport key it does not remember from its own join sends its own announcement once to the datagram's source address and port, so that each of the two can dial the other, whichever joined first.
 - **Dialing**: it dials every announcer, paced (local policy), at the datagram's source address (an IPv6 link-local one on the interface it arrived on) and the announced port. It need not dial a key again that it dialed earlier in its own join and still remembers; what it remembers is bounded (local policy). The address is a route to the node only once a connection through it is up (the transport authenticated the announced key). What the connection then shares is decided above this layer (spec/sync-opens.md).
 
 ## 5. One key and served connections

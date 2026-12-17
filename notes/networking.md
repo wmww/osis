@@ -41,7 +41,7 @@ A link names where to look: its sharer's key with its relays, and up to three no
 - **A relay never waits on a target**: it opens a forwarded stream at once or answers busy. Each forwarded stream has its own window, so one nobody reads holds up no other in that direction. The other direction shares one window (issues/p2p-own.md).
 - **A node lists an address only if it is global**, on a route out, as of when the listener started. Nothing checks it from outside, as that would need a relay. So a node behind NAT lists none.
 - **Two nodes behind one NAT** meet by LAN discovery: local addresses are never offered for punching. A target behind a symmetric NAT stays relayed.
-- **A LAN join** announces a few times and stops: everyone dials a newcomer. Network changes are seen by polling local addresses, so a move to another network with the same addresses goes unseen.
+- **A LAN join** announces a few times and stops: everyone dials a newcomer and answers it with an announcement, else it could dial nobody: a link pasted into an app opened last named a node it had no way to reach. Network changes are seen by polling local addresses, so a move to another network with the same addresses goes unseen.
 - **In tests** the in-process net runs on model time, so a seed gives the same interleaving, and real relay and punching code runs over a model of NATs. It has no loss or delay.
 
 ## Not checked

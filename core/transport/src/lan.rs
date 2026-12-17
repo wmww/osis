@@ -113,26 +113,31 @@ impl Announce {
     }
 }
 
-/// One network join's state (spec/sync-transport.md §4): its listener's key (none while it has
+/// One network join's state (spec/sync-transport.md §4): its own announcement (none while it has
 /// no listener) and the last `cap` keys it handed up (`LanConfig::recent`), so the repeats of
 /// one announcer's join are dialed once. Bounded whatever a LAN sends.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Joined {
-    own: Option<PublicKey>,
+    own: Option<Announce>,
     recent: VecDeque<PublicKey>,
     cap: usize,
 }
 
 impl Joined {
-    /// A join listening under `own`, nothing heard yet, remembering `cap` keys.
-    pub fn new(own: Option<PublicKey>, cap: usize) -> Joined {
+    /// A join announcing `own`, nothing heard yet, remembering `cap` keys.
+    pub fn new(own: Option<Announce>, cap: usize) -> Joined {
         Joined { own, recent: VecDeque::new(), cap }
+    }
+
+    /// What this join announces, and answers a key it had not heard with.
+    pub fn own(&self) -> Option<Announce> {
+        self.own
     }
 
     /// An announcement heard from `from`: where to dial its key; none for a source that cannot
     /// be on the LAN (`is_local`), this join's own key, or a key among the last `cap` handed up.
     pub fn heard(&mut self, a: &Announce, from: SocketAddr) -> Option<Address> {
-        if !is_local(from.ip()) || self.own == Some(a.key) || self.recent.contains(&a.key) {
+        if !is_local(from.ip()) || self.own.is_some_and(|o| o.key == a.key) || self.recent.contains(&a.key) {
             return None;
         }
         if self.cap > 0 {
@@ -147,7 +152,7 @@ impl Joined {
 
 /// Announcements after the first in a join (minor: more ride out more loss; 0: one datagram,
 /// lost now and then; unbounded: announcing forever, which nothing needs, since every node
-/// dials every announcer).
+/// dials and answers every announcer).
 pub const JOIN_REPEATS: u32 = 3;
 /// Milliseconds between a join's announcements (minor: its first seconds, spec/sync-transport.md
 /// §4; 0: a burst one loss event takes whole).
@@ -249,11 +254,16 @@ pub trait LanSocket: Send + Sync + 'static {
 /// UDP sockets sending and receiving announcements: IPv4 (broadcast) and, where
 /// the machine has IPv6, IPv6 (all-nodes multicast).
 pub struct Lan {
+    /// At the announcement port, shared with the machine's other nodes: what is sent to all.
     v4: tokio::net::UdpSocket,
     v6: Option<tokio::net::UdpSocket>,
+    /// At ports of this node's own: announcements leave from here, and answers come back to this
+    /// node alone.
+    own4: tokio::net::UdpSocket,
+    own6: Option<tokio::net::UdpSocket>,
     port: u16,
-    /// Which socket `recv` looks at first (alternates, so a flood on one starves neither).
-    turn: std::sync::atomic::AtomicBool,
+    /// Which socket `recv` looks at first (they take turns, so a flood on one starves no other).
+    turn: std::sync::atomic::AtomicUsize,
     /// The routes' networks as `changed` last saw them (`route_networks`).
     route: std::sync::Mutex<(Option<IpAddr>, Option<IpAddr>)>,
 }
@@ -293,7 +303,9 @@ impl Lan {
     pub async fn bind(port: u16) -> Result<Lan, Error> {
         let v4 = bind_v4(port)?;
         let port = v4.local_addr()?.port();
-        Ok(Lan { v4, v6: bind_v6(port).ok(), port, turn: Default::default(), route: std::sync::Mutex::new(route_networks().await) })
+        let v6 = bind_v6(port).ok();
+        let own6 = if v6.is_some() { bind_v6(0).ok() } else { None };
+        Ok(Lan { v4, v6, own4: bind_v4(0)?, own6, port, turn: Default::default(), route: std::sync::Mutex::new(route_networks().await) })
     }
 
     pub fn port(&self) -> u16 {
@@ -303,27 +315,29 @@ impl Lan {
 
 impl LanSocket for Lan {
     fn has_v6(&self) -> bool {
-        self.v6.is_some()
+        self.own6.is_some()
     }
 
     /// Sends an announcement to `to` (the broadcast address or the all-nodes group at the
-    /// announcement port, or one address) on the socket of its family. The all-nodes group with no
+    /// announcement port, or one address) on this node's own socket of its family. The all-nodes group with no
     /// interface named goes out every up interface with IPv6, each with its scope (`targets`,
     /// `v6_scopes`, looked up at each call: interfaces come and go); if every one of those
-    /// sends fails, it goes out the default multicast interface. The socket joins the group on
+    /// sends fails, it goes out the default multicast interface. The hearing socket joins the group on
     /// each of those interfaces at each call ("already joined" ignored): Linux delivers to it
     /// anyway (`IPV6_MULTICAST_ALL`), BSD stacks only on interfaces it joined, and interfaces
     /// come and go under one socket.
     fn announce<'a>(&'a self, a: &'a Announce, to: SocketAddr) -> LanFuture<'a, ()> {
         Box::pin(async move {
-            let s = match (to, &self.v6) {
-                (SocketAddr::V4(_), _) => &self.v4,
+            let s = match (to, &self.own6) {
+                (SocketAddr::V4(_), _) => &self.own4,
                 (SocketAddr::V6(_), Some(s)) => s,
                 (SocketAddr::V6(_), None) => return Err(Error::Unreachable("no IPv6 socket".into())),
             };
             let scopes = if to == multicast(to.port()) { v6_scopes().await } else { Vec::new() };
             for sc in &scopes {
-                let _ = s.join_multicast_v6(&ALL_NODES, *sc);
+                if let Some(v6) = &self.v6 {
+                    let _ = v6.join_multicast_v6(&ALL_NODES, *sc);
+                }
             }
             let bytes = a.encode();
             let mut res = Ok(());
@@ -342,21 +356,19 @@ impl LanSocket for Lan {
         })
     }
 
-    /// The next announcement heard on either socket and its sender's address. Other datagrams
+    /// The next announcement heard on any socket and its sender's address. Other datagrams
     /// are skipped.
     fn recv(&self) -> LanFuture<'_, (Announce, SocketAddr)> {
         Box::pin(async move {
-            let mut b4 = [0u8; LEN + 1];
-            let mut b6 = [0u8; LEN + 1];
+            let socks: Vec<&tokio::net::UdpSocket> = [Some(&self.v4), self.v6.as_ref(), Some(&self.own4), self.own6.as_ref()].into_iter().flatten().collect();
+            let mut buf = [0u8; LEN + 1];
             loop {
-                let v6_first = self.turn.fetch_xor(true, std::sync::atomic::Ordering::Relaxed);
+                let turn = self.turn.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % socks.len().max(1);
                 let got = std::future::poll_fn(|cx| {
-                    for v6 in [v6_first, !v6_first] {
-                        let (sock, buf) = if v6 { (self.v6.as_ref(), &mut b6) } else { (Some(&self.v4), &mut b4) };
-                        let Some(sock) = sock else { continue };
-                        let mut r = tokio::io::ReadBuf::new(buf);
+                    for sock in socks.iter().cycle().skip(turn).take(socks.len()) {
+                        let mut r = tokio::io::ReadBuf::new(&mut buf);
                         if let Poll::Ready(x) = sock.poll_recv_from(cx, &mut r) {
-                            return Poll::Ready(x.map(|from| (r.filled().len(), from, v6)));
+                            return Poll::Ready(x.map(|from| (r.filled().len(), from)));
                         }
                     }
                     Poll::Pending
@@ -364,12 +376,11 @@ impl LanSocket for Lan {
                 .await;
                 // an error one datagram caused (an ICMP answer to an announcement, an oversized
                 // datagram where the OS reports it) is skipped; any other ends the loop
-                let (n, from, v6) = match got {
+                let (n, from) = match got {
                     Ok(x) => x,
                     Err(e) if datagram_error(&e) => continue,
                     Err(e) => return Err(e.into()),
                 };
-                let buf = if v6 { &b6[..] } else { &b4[..] };
                 if let Some(a) = buf.get(..n).and_then(Announce::decode) {
                     return Ok((a, from));
                 }
@@ -499,14 +510,14 @@ mod tests {
     // join dials it again; a join with nothing to remember dials every announcement.
     #[test]
     fn heard_once_per_join() {
-        let mut j = Joined::new(Some([1; 32]), 4);
+        let mut j = Joined::new(Some(Announce { key: [1; 32], port: 9 }), 4);
         let other = Announce { key: [2; 32], port: 9 };
         let from: SocketAddr = "192.168.1.5:47380".parse().unwrap();
         assert_eq!(j.heard(&Announce { key: [1; 32], port: 9 }, from), None, "own key");
         assert_eq!(j.heard(&other, "8.8.8.8:47380".parse().unwrap()), None, "not on the LAN");
         assert_eq!(j.heard(&other, from), Some(Address { url: "peer://192.168.1.5:9".into(), key: [2; 32] }));
         assert_eq!(j.heard(&other, "10.0.0.7:47380".parse().unwrap()), None, "once per join");
-        let mut j = Joined::new(Some([4; 32]), 4);
+        let mut j = Joined::new(Some(Announce { key: [4; 32], port: 9 }), 4);
         assert!(j.heard(&other, from).is_some(), "a new join dials it again");
         assert!(Joined::new(None, 4).heard(&other, from).is_some(), "a join without a listener still dials");
         let mut j = Joined::new(None, 0);

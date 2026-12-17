@@ -86,6 +86,24 @@ fn joins_are_dialed_once_per_key() {
     drop((da, db, dc));
 }
 
+// spec/sync-transport.md §4 (answering): a node that comes once the others stopped announcing hears
+// where each of them is, and they hear it.
+#[test]
+fn a_newcomer_learns_who_is_there() {
+    let net = Net::new(3);
+    let mut sched = Sched::new(3, Some(net.clone()));
+    let da = start(&mut sched, vec![node(on_lan(&net, "10.0.0.1", "home"))]).remove(0);
+    let (da, ea) = drain(&mut sched, da);
+    assert!(ea.is_empty(), "alone");
+    let db = start(&mut sched, vec![node(on_lan(&net, "10.0.0.2", "home"))]).remove(0);
+    let (db, eb) = drain(&mut sched, db);
+    let (da, ea) = drain(&mut sched, da);
+    let (to_b, to_a) = (dials(&ea), dials(&eb));
+    assert_eq!((to_a.len(), to_b.len()), (1, 1), "{to_a:?} {to_b:?}");
+    assert!(to_a[0].url.starts_with("peer://10.0.0.1:"), "{to_a:?}");
+    drop((da, db));
+}
+
 // spec/sync-transport.md §1 (route rank), §4: a connection to a LAN listener is rank 0 at both
 // ends; the same node's dialable listener is rank 1.
 #[test]
@@ -159,7 +177,7 @@ fn a_flood_of_keys_is_bounded() {
     let c = cfg();
     let cap = c.recent();
     assert_eq!(cap, (c.repeats as usize + 1) * (c.gap_ms / c.pace_ms) as usize + 1);
-    let mut j = lan::Joined::new(Some([0; 32]), cap);
+    let mut j = lan::Joined::new(Some(lan::Announce { key: [0; 32], port: 9 }), cap);
     let from: std::net::SocketAddr = "10.0.0.5:47380".parse().unwrap();
     let key = |i: u32| {
         let mut k = [1u8; 32];

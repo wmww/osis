@@ -1156,7 +1156,7 @@ impl<U: Udp> P2p<U> {
         for url in &self.lan.listen {
             match self.listen_on(ListenConfig { url: url.clone(), secret: secret.clone() }, true) {
                 Ok(l) => {
-                    *lock(joined) = Joined::new(Some(secret.public_key()), cap);
+                    *lock(joined) = Joined::new(Some(announcement(&l)), cap);
                     return Ok(l);
                 }
                 Err(e) => err = e,
@@ -1166,7 +1166,7 @@ impl<U: Udp> P2p<U> {
     }
 
     /// `Transport::discover`, its connections as `wrap` makes them (`Multi`'s own type). Two
-    /// tasks: one hears announcements and hands up each new key to dial, `pace_ms` apart; one
+    /// tasks: one hears announcements, answers each new key and hands it up to dial, `pace_ms` apart; one
     /// runs the joins, each announcing `1 + repeats` times and handing up its listener's
     /// connections until the next join. A join is asked for by `Discovery::rejoin` (calls while
     /// one is pending make one) or a network change.
@@ -1186,8 +1186,17 @@ impl<U: Udp> P2p<U> {
                     () = st.closed() => return,
                 };
                 let Ok((a, from)) = heard else { return };
-                let found = lock(&j).heard(&a, from);
+                let (found, own) = {
+                    let mut j = lock(&j);
+                    (j.heard(&a, from), j.own())
+                };
                 if let Some(addr) = found {
+                    // a newcomer missed this join's announcements: without an answer only this
+                    // node could dial, and one that wants something of it later could not. An answer
+                    // is answered once at most, as its key is then known
+                    if let Some(own) = own {
+                        let _ = s.announce(&own, from).await;
+                    }
                     if t.send(Found::Dial(addr)).await.is_err() {
                         return;
                     }
