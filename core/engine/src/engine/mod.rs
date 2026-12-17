@@ -231,6 +231,8 @@ pub struct View {
     pub names: Vec<CommitId>,
     /// The actors whose grants it may take down.
     pub ends: Vec<osis_base::Actor>,
+    /// Whether it marks any grant it puts.
+    pub marks: bool,
 }
 
 /// One aspect entry as `View` keeps it.
@@ -264,6 +266,7 @@ impl View {
             frontier: if h.kind == osis_commit::Kind::Role { crate::apply::validity::header_frontier(h) } else { None },
             purges: !h.purge.is_empty(),
             own_cover: h.own_cover,
+            marks: h.role.as_ref().is_some_and(|r| !r.marks.is_empty()),
             names: h.role.iter().flat_map(|r| r.names()).copied().collect(),
             ends: h.role.iter().flat_map(|r| &r.ends).copied().collect(),
         }

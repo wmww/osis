@@ -199,20 +199,6 @@ impl State {
         osis_base::memo::unrecorded(find).or_else(find).unwrap_or_default()
     }
 
-    /// Whether the path commit `c` of `t` states lets grant, in reading `tl`, and nothing that ended it since left `c`
-    /// out: as far as its header says, it may have put the grants it marks.
-    fn may_put(&self, tl: &osis_perm::Timeline, t: &Tid, c: &CommitId, at: &osis_perm::paths::Key) -> bool {
-        let Some(m) = self.ix.commits.get(c) else { return false };
-        let h = &m.header;
-        let osis_commit::Paths::One(p) = &h.path else { return false };
-        let hops = self.rests_on(h, t, p.to(t), p.direct);
-        if !tl.lets_grant(&hops, at) {
-            return false;
-        }
-        let needs = if tl.admin_along(&hops, at) { osis_base::Role::Admin } else { osis_base::Role::Sync };
-        crate::apply::validity::stands_along(self, tl, c, h, &m.view, t, needs)
-    }
-
     /// Whether leave `c` of `t` stands in reading `tl` (spec/commits.md §2 Basis, Opens), and whether it gives: judged by
     /// the headers held alone, and a thing's by the path it states. Two leaves of one grant both stand, and one gives.
     /// None of any other commit.
@@ -229,7 +215,7 @@ impl State {
         let path = self.rests_on(h, t, p.to(t), p.direct);
         let dropped = tl.status(&osis_perm::WriteId(*c, 0)) == Some(osis_perm::paths::Status::Dropped);
         let left = self.grants_left(c);
-        let Some((put, by)) = left.iter().filter(|_| !dropped && tl.admin_along(&path, &at)).find(|(k, p)| self.may_put(tl, t, p, k)) else { return Some((false, false)) };
+        let Some((put, by)) = left.iter().filter(|_| !dropped && tl.admin_along(&path, &at)).find(|(_, p)| self.ix.commits.get(p).is_some_and(|m| crate::apply::validity::may_put(self, tl, p, m, t))) else { return Some((false, false)) };
         let ends = |x: &CommitId| self.ix.commits.get(x).is_some_and(|m| m.header.role.as_ref().is_some_and(|r| r.ends.contains(actor)));
         let ended = self.ix.held.writes_on(*actor, t, None).any(|x| (*put..at).contains(&osis_perm::timeline::key_of(*x)) && x.commit != *by && ends(&x.commit));
         Some((true, !ended))

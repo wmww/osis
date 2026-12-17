@@ -144,6 +144,8 @@ pub enum End {
     Named,
     /// Named, and the part saying what a lowering leaves is not held: read as leaving nothing.
     Withheld,
+    /// Named, its part not held, by a header that marks no grant: it leaves nothing, whatever the part says.
+    Gone,
 }
 
 /// The grant writes of a role commit (spec/commits.md §2).

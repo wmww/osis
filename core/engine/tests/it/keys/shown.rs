@@ -543,6 +543,31 @@ fn a_finalize_of_a_grant_nobody_was_shown() {
     assert_eq!(w.keys_at(4, "M"), now);
 }
 
+// A header that marks that grant, its part held back, dated back by an admin since removed (hostile): the removal
+// leaves it out, so it hides nothing, and who follows M counts the finalize's key as a holder does.
+#[test]
+fn a_finalize_past_a_header_dated_back() {
+    let mut w = team();
+    w.grants(0, "M", "#3", Admin);
+    w.times(0, "M", "#2");
+    w.tell();
+    let mut back = w.copy();
+    let secret = w.secrets("M", "#2")[0];
+    let who = w.actor("#2");
+    let hidden = back.signs_with(3, "M", &[], false, &[("#3", Some(Read))], &[], |puts, _| puts.push((who, secret)));
+    w.nodes.iter().for_each(|p| p.clock.advance(2_000));
+    w.removes(0, "M", "#3");
+    w.tell();
+    w.finalizes(1, "M");
+    w.tell();
+    let now = w.keys_at(0, "M");
+    for i in [0, 4, 6] {
+        w.serves(i, &hidden).unwrap();
+        assert_eq!(w.keys_at(i, "M"), now, "node {i}");
+        assert!(w.nodes[i].engine.frozen(&w.things["M"]).is_empty(), "node {i}");
+    }
+}
+
 // One of a grant that has not ended (hostile), and a key that names it: it ends nothing, for who holds M and who
 // follows it alike.
 #[test]
