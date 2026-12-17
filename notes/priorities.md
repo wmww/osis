@@ -12,7 +12,7 @@ It lands when all of this holds:
 5. **The rules are read once more to be cut**: what later fixes made needless in spec/keys.md, spec/commits.md §2 and spec/sync-judgement.md §2.
 6. **The engine's tests catch at least what main's do** for the same planted faults (they did when last measured), and the gate passes.
 
-It is worth landing only as a clear improvement: less code, fewer rules, and main's faults that it fixes: one nonce used for several history entries, and deleted content left in the store file (both filed on main as critical).
+It does not merge before Tess has reviewed the design changes (issues/keys-design-review.md) and said so. It is worth landing only as a clear improvement: less code, fewer rules, and main's faults that it fixes: one nonce used for several history entries, and deleted content left in the store file (both filed on main as critical).
 
 ## Next, in this order, each alone
 1. **Vision's words**, in one pass while nothing else is in flight: revoke (issues/rename-removal-to-revoke.md), seal (issues/rename-boxed-and-actor-key-to-seal.md), node root (issues/rename-node-thing-to-node-root.md).
