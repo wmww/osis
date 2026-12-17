@@ -582,7 +582,7 @@ impl Engine {
 
 impl State {
     /// The role commits that give this node a role on `t` along the path through `things` (`role_given_by`), and its
-    /// own grants among them on a thing `signs` is true of.
+    /// own grants among them: each hop onto a thing `signs` is true of, from itself or from another such thing.
     fn given_along(&self, t: &Tid, things: &[Tid], direct: osis_base::format::PathMarks, signs: impl Fn(&Tid) -> bool) -> (BTreeSet<CommitId>, BTreeSet<(Actor, Tid)>) {
         let me = self.tid();
         let (mut out, mut own) = (BTreeSet::new(), BTreeSet::new());
@@ -597,7 +597,7 @@ impl State {
             // whoever holds `t` and never heard of the actor counts this node as it by what makes it one, and its keys
             let keys = self.thing_keys(x).current();
             out.extend(self.role_commits(x).filter(|(c, m)| self.gives(c) && (m.view.aspect(x, "actor.0").is_some() || self.ix.said.get(c).is_some_and(|p| p.keys.records.keys().any(|k| keys.contains(k))))).map(|x| x.0));
-            if self.acts_as(a) && signs(x) {
+            if signs(x) && (self.acts_as(a) || a.thing().is_some_and(|m| signs(&m))) {
                 own.insert((*a, *x));
             }
         }

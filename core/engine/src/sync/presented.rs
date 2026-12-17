@@ -35,9 +35,10 @@ impl Presented {
         std::mem::replace(&mut self.signed, p.signed.clone()) != p.signed
     }
 
-    /// The actors it proved by signature: each key actor, and the thing each claims to be granted on.
+    /// The actors it signs as: each key actor, and each thing on a path it claims, whose grants on the next its
+    /// proof rests on.
     pub fn signers(&self) -> BTreeSet<Actor> {
-        self.signed.iter().flat_map(|(k, claims)| std::iter::once(Actor::Key(*k)).chain(claims.iter().filter_map(|c| c.first()).map(|t| Actor::Thing(*t)))).collect()
+        self.signed.iter().flat_map(|(k, claims)| std::iter::once(Actor::Key(*k)).chain(claims.iter().flatten().map(|t| Actor::Thing(*t)))).collect()
     }
 
     /// It answered a challenge on actor `m` by the keys of `mark`. Whether that is new.
