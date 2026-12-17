@@ -259,6 +259,9 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>) -> Result<()> {
         // a thing something needs keeps in its log, once destroyed, what destroyed it, by the header (spec/sync-judgement.md
         // §2 Logs): else the thing held its roles again here
         let keeps = keeps || matches!(scope, Scope::Local(_)) && m.view.aspects.iter().any(|a| super::destroy::judged_destroyed(tx.core, &a.tid, &id));
+        // a role commit of a thing lost stands by its header alone, its keys spent, for what names it
+        // (spec/commits.md §2 Basis): what nothing needs of it goes next (`retention::needed`)
+        let keeps = keeps || matches!(scope, Scope::Lost(_)) && m.view.kind.is_role();
         judged.push((id, ais, keeps));
     }
     for (id, ais, keeps) in judged {

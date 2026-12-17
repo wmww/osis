@@ -34,6 +34,8 @@ pub(crate) struct Views {
     side_walks: Memo<Arc<Vec<crate::sides::Fork>>, Arc<Vec<crate::sides::SideWalk>>> = "side walks",
     /// Per thing, the best role a side gives this node there (`State::side_role`).
     side_roles: Memo<Tid, Option<osis_base::Role>> = "side roles",
+    /// Per thing forks reach, the role commits on it that give on some side (`State::gives_on_sides`).
+    gives_on_sides: Memo<Tid, Arc<BTreeSet<CommitId>>> = "gives on sides",
     /// The things this node holds pending (`State::fork_pending`).
     fork_pending: Memo<(), Arc<std::collections::BTreeSet<Tid>>> = "fork pending",
 }
@@ -748,9 +750,32 @@ impl crate::engine::State {
     /// some reading of the things it is on.
     pub(crate) fn gives(&self, c: &CommitId) -> bool {
         let Some(m) = self.ix.commits.get(c) else { return false };
-        let ops = self.ix.held.grant_commit(c).map_or(0, |r| r.ops.len() as u32);
-        let applied = |w: &SideWalk| (0..ops).any(|i| w.tl.is_applied(&WriteId(*c, i)));
-        m.gives() || ops > 0 && m.view.aspects.first().is_some_and(|a| self.side_walks(&self.forks_reaching(&a.tid)).iter().any(applied))
+        m.gives() || m.header.role.is_some() && m.view.aspects.first().is_some_and(|a| self.gives_on_sides(&a.tid).contains(c))
+    }
+
+    /// The role commits on `t` that give on a side of the forks reaching it: those with a grant write its walk
+    /// applies, and what they name.
+    ///
+    /// Invariant: what gives is closed under what it names on every side, as in this node's own reading
+    /// (`Core::judge_gives`): else who pulls it from here lacks a commit it names, and holds it pending for good.
+    fn gives_on_sides(&self, t: &Tid) -> Arc<BTreeSet<CommitId>> {
+        let forks = self.forks_reaching(t);
+        if forks.is_empty() {
+            return Arc::default();
+        }
+        self.fork_views.gives_on_sides.get(t, || {
+            let walks = self.side_walks(&forks);
+            let ops = |c: &CommitId| self.ix.held.grant_commit(c).map_or(0, |r| r.ops.len() as u32);
+            let applied = |c: &CommitId| walks.iter().any(|w| (0..ops(c)).any(|i| w.tl.is_applied(&WriteId(*c, i))));
+            let mut go: Vec<CommitId> = self.role_commits(t).map(|x| x.0).filter(applied).collect();
+            let mut out = BTreeSet::new();
+            while let Some(c) = go.pop() {
+                if out.insert(c) {
+                    go.extend(self.ix.commits.get(&c).into_iter().flat_map(|m| &m.view.names).copied());
+                }
+            }
+            Arc::new(out)
+        })
     }
 }
 

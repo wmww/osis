@@ -62,6 +62,18 @@ fn a_signature_goes_no_further_than_sync() {
     assert_eq!(role(w.proves(2, &["B"], &["#2"])), None, "a path no grant joins");
 }
 
+// §2 Signed proof: a grant above sync proves nothing on a path, so one with sync on a reader of C is nobody on what C
+// has a role on: C's readers prove it by its key, which that one never had, and a reader removed would pass so too.
+#[test]
+fn a_signed_path_ends_before_a_grant_above_sync() {
+    let mut w = World::new(2);
+    w.make(&["B", "C", "t"]);
+    w.given(&[("B", "#1", Sync), ("C", "B", Read), ("t", "C", Write)]);
+    let role = |on: &str, path: &[&str]| w.nodes[0].engine.peer_role(&w.things[on], &w.proves(1, path, &[]));
+    assert_eq!(role("C", &["B"]), Some(Sync), "by a grant of sync");
+    assert_eq!(role("t", &["B", "C"]), None);
+}
+
 // §2 Key proof: once a removal's key is held by the peer, the removed party answers no challenge on it, and a
 // member that has not heard of the key is out of date, not locked out: it answers whoever is behind as it is.
 #[test]

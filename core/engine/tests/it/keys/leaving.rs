@@ -47,3 +47,25 @@ fn a_leave_takes_effect_once_it_is_out() {
     w.tell();
     assert!(w.nodes[1].engine.waiting_removals().is_empty());
 }
+
+// §12 Lost, spec/commits.md §2 Basis: one lowered to sync keeps every role commit another names, a rotation too whose
+// keys are spent and of which it holds the header alone: else what names it would pend there for good.
+#[test]
+fn one_lowered_to_sync_holds_what_its_lowering_names() {
+    let mut w = World::new(3);
+    w.make(&["t"]);
+    w.given(&[("t", "#1", Read), ("t", "#2", Read)]);
+    let t = w.things["t"];
+    let was = w.nodes[0].engine.commit_ids().into_iter().collect::<BTreeSet<_>>();
+    let all = ["#0", "#1", "#2"].map(|n| w.actor(n));
+    w.nodes[0].engine.rotate_boxing_only(&t, &all).unwrap();
+    let rotation = w.nodes[0].engine.commit_ids().into_iter().find(|c| !was.contains(c)).unwrap();
+    w.tell();
+    let who = w.actor("#1");
+    w.nodes[0].engine.lower(&t, &Lowering { actor: who, new: Some(grant(Sync)), retain: None }).unwrap();
+    w.tell();
+    let e = &mut w.nodes[1].engine;
+    e.role_duties().unwrap();
+    assert_eq!(e.keys_stand(&t).1, 0, "read is lost");
+    assert!(e.commit_ids().contains(&rotation) && e.pending().is_empty());
+}
