@@ -19,10 +19,10 @@ pub fn kit() -> [&'static dyn Facet; 8] {
     [&name::FACET, &holds::FACET, &body::FACET, &look::FACET, &places::FACET, &about::FACET, &fields::FACET, &add::FACET]
 }
 
-/// The offer with this id: facets offer the same set for new things and additions.
-pub fn offer(cx: &Reader, id: &str) -> Result<Option<Offer>> {
+/// The offer with this id, of those for `t` (`None`: for a new thing).
+pub fn offer(cx: &Reader, id: &str, t: Option<Tid>) -> Result<Option<Offer>> {
     for f in cx.registry.facets.iter() {
-        if let Some(o) = f.offers(cx, None)?.into_iter().find(|o| o.id == id) {
+        if let Some(o) = f.offers(cx, t)?.into_iter().find(|o| o.id == id) {
             return Ok(Some(o));
         }
     }
@@ -31,6 +31,6 @@ pub fn offer(cx: &Reader, id: &str) -> Result<Option<Offer>> {
 
 /// A new thing through the offer `id`, opened on this node.
 pub fn create(d: &Data, id: &str) -> Result<Tid> {
-    let o = offer(d, id)?.ok_or_else(|| osis::Error::Invalid(format!("no offer {id}")))?;
+    let o = offer(d, id, None)?.ok_or_else(|| osis::Error::Invalid(format!("no offer {id}")))?;
     d.create_with(o.set)
 }

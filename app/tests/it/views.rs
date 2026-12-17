@@ -7,7 +7,7 @@ use osis_kit::schema::{Arrange, COLLECTION, Collection, CollectionOrder, Collect
 use osis_kit::store::Data;
 use osis_kit::view::search::search;
 use osis_kit::view::sessions::Key;
-use osis_kit::view::{Act, Block, Chip, Composer, Config, Cx, Input, ViewSpec, WindowState};
+use osis_kit::view::{Act, Action, Block, Chip, Composer, Config, Cx, Input, UseOffer, ViewSpec, WindowState};
 use osis_kit::view::paged::Item;
 use osis_kit::views::{Node, expand, page};
 use std::collections::BTreeMap;
@@ -49,6 +49,22 @@ fn several_views_fit_with_tabs_and_a_kept_choice() {
     assert!(content(&n).out.blocks.iter().any(|b| matches!(b, Block::Form { .. })), "a person's form");
     d.set_viewed_as(t, "note").unwrap();
     assert!(content(&open(&d, t)).out.blocks.iter().any(|b| matches!(b, Block::Editor { ak, .. } if ak == "body.0")));
+}
+
+/// Each thing Add offers on a thing is added when pressed, and then no longer offered.
+#[test]
+fn everything_add_offers_is_added() {
+    let d = data();
+    let w = WindowState::default();
+    let t = d.create_with(|_, _, _| Ok(())).unwrap();
+    d.commit(|w| w.at(t, NAME).remove()).unwrap();
+    let offered = || d.registry.facets.iter().flat_map(|f| f.offers(&d, Some(t)).unwrap()).map(|o| o.id).collect::<Vec<_>>();
+    let ids = offered();
+    assert!(ids.contains(&"name") && ids.contains(&"time"), "{ids:?}");
+    for id in ids {
+        UseOffer(id, Some(t)).run(&Act::new(&d, &w), &Input::Press).unwrap();
+        assert!(!offered().contains(&id), "{id} was not added");
+    }
 }
 
 #[test]

@@ -583,7 +583,7 @@ pub struct UseOffer(pub &'static str, pub Option<Tid>);
 
 impl Action for UseOffer {
     fn run(&self, act: &Act, _: &Input) -> Result<()> {
-        let Some(o) = crate::facets::offer(act, self.0)? else { return Ok(()) };
+        let Some(o) = crate::facets::offer(act, self.0, self.1)? else { return Ok(()) };
         match self.1 {
             None => {
                 let t = act.create_with(o.set)?;
