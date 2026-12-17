@@ -426,8 +426,13 @@ impl World {
         w.told(ALICE, x.team, reader, &grant(Role::Read)).unwrap();
         sets(&mut w, ALICE, x.own, "two");
         sets(&mut w, BOB, x.thing, "two");
+        // the trap is Eve's: what she signs there, a swap of her own role commits included, may take Bob's role
         if part != Part::Stranger {
-            sets(&mut w, BOB, x.trap, "two");
+            let _ = w.write(BOB, |e| {
+                let mut m = Mutation::new();
+                m.set(x.trap, &value_ak(), &Value::Str("two".into()))?;
+                e.commit(m)
+            });
         }
         w.run();
         // what comes to the reader now, comes by the hostile one
