@@ -373,15 +373,12 @@ impl Engine {
             let st = &self.core.st;
             let Some(m) = st.ix.commits.get(&c) else { continue };
             go.extend(m.header.role.iter().flat_map(|r| r.names()).map(|x| (*x, false)));
-            for t in m.header.things() {
-                let Some((along, marks, _)) = crate::apply::validity::stated(&m.header, &m.view, &t) else { continue };
-                let key = crate::apply::validity::signing_key(st, &m.view);
-                for (a, x) in st.timelines().path_hops(key, m.header.author, &along, marks, t).into_iter().flatten().filter(|h| h.1 != t) {
-                    // its record too: where it was minted with the one before it, that is the grant
-                    things.insert(x);
-                    rests.insert((a, x));
-                    go.extend(st.ix.held.writes_on(a, &x, None).filter(|p| Some(p.ts) <= until).map(|p| (p.commit, false)));
-                }
+            // as the units of its thing show it (`closure::evidence`)
+            for (a, x) in st.rests_of_commit(&c).into_iter().filter(|h| !m.header.things().contains(&h.1)) {
+                // its record too: where it was minted with the one before it, that is the grant
+                things.insert(x);
+                rests.insert((a, x));
+                go.extend(st.ix.held.writes_on(a, &x, None).filter(|p| Some(p.ts) <= until).map(|p| (p.commit, false)));
             }
         }
         let mut out = Certificates::default();

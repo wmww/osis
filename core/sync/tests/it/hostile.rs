@@ -296,6 +296,10 @@ fn a_guessed_path_tells_nothing() {
     let told = [true, false].map(|there| {
         let (mut w, [t, x, m], commits) = guesses(there);
         assert_eq!(w.engine(0).core.ix.held.actors_of(&m).any(|a| *a == osis_base::Actor::Thing(x)), there);
+        // nor by what one who knows shows
+        let shown = w.engine(0).shown(Some(&t), &commits.into()).unwrap();
+        let on = |c: &Value| osis_commit::CommitBlob::decode(&osis_base::encode(c)).unwrap().header.aspects[0].tid;
+        assert!(shown.commits.len() > 1 && shown.commits.iter().all(|c| ![x, m].contains(&on(c))) && shown.records.iter().all(|r| ![x, m].contains(&r.tid())));
         (1..5).map(|i| {
             let e = w.engine(i);
             assert!(commits.iter().all(|c| e.gives(c) && !e.pends(c)) && e.pending().is_empty(), "node {i}");

@@ -364,6 +364,11 @@ impl State {
         self.ix.acts.on.get(t).into_iter().flatten().copied().collect()
     }
 
+    /// The grants held commit `c` rests on.
+    pub(crate) fn rests_of_commit(&self, c: &CommitId) -> BTreeSet<Hop> {
+        self.ix.acts.of.get(&(*c, false)).into_iter().flat_map(|r| r.iter()).flat_map(|x| &x.2).copied().collect()
+    }
+
     /// Whether something on a thing other than the one it is on rests on grant `hop`.
     pub(super) fn rested_elsewhere(&self, hop: &Hop) -> bool {
         self.ix.acts.by.get(hop).into_iter().flatten().any(|x| x.0 != hop.1)
