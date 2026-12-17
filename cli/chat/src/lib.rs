@@ -140,7 +140,7 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    osis_cli::invoke(args, io, |c: &Cli| c.g.json, |c, io| osis_cli::on_store(c.g, store, Network::Sync, io, |ctx| command(ctx, c.cmd)))
+    osis_cli::invoke(args, io, |c: &Cli| c.g.json, |c, io| osis_cli::on_store(c.g, store, Network::Node, io, |ctx| command(ctx, c.cmd)))
 }
 
 fn opt_str(s: Option<String>) -> J {

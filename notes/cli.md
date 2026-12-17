@@ -10,7 +10,7 @@ Commands and flags are documented in `cli/src/args.rs` (`osis --help`). The valu
   - It tries once. The holder may be an app that serves no socket, and retrying would make every such call wait.
   - `--timeout` does not cover reaching the daemon, so a loaded machine never turns a command into "in use".
   - `inspect`, `serve`, `init` and `pair join` cannot run this way.
-- **Network**: a command that talks to other nodes opens the store with sync on. Others stay local, and what they wrote goes out with the next networked one. Only a command that stays up looks for nodes on the LAN. `--dial ADDR` adds an address for that run.
+- **Network**: a command that talks to other nodes opens the store with sync on. Others stay local, and what they wrote goes out with the next networked one. One with sync on is on the LAN too (`--no-lan` keeps it off): whoever it waits for may be reachable only there. `--dial ADDR` adds an address for that run.
 - **Closing**: every command ends with `Osis::close`, which waits until the store is free.
 - **Futures**: a command that waits on other nodes races `--timeout`, 30 s by default, and exits 6. `--timeout 0` means no limit. A link that could not be checked in time says trying again is safe, since nothing says it is bad.
 - **Delivering commands**: a grant waits until what it wrote is held by a node that may hold the thing. Output comes first. On timeout the write is still durable and goes out later.

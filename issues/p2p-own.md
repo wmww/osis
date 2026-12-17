@@ -12,7 +12,7 @@ The design: notes/networking.md. A reachable node relays for its co-readers by d
 4. Port mapping: optional.
 
 ## A link names its sharer with no address
-With no relay, the sharer's address in a link is an empty `peer://` (a pairing offer's locator too). So someone with no LAN route, and no other node holding the link's thing, cannot redeem it while the sharer is up. `chat join` and `link redeem` run with the LAN off, so even on one network they fail ("could not confirm this link yet"); `--dial ADDR` helps. The sync harness builds links with addresses, so its tests redeem links the product never makes.
+With no relay, the sharer's address in a link is an empty `peer://` (a pairing offer's locator too). So someone with no LAN route, and no other node holding the link's thing, cannot redeem it while the sharer is up. `--dial ADDR` helps. The sync harness builds links with addresses, so its tests redeem links the product never makes.
 
 Direction: a link lists the sharer's whole `peer://` address, as its dial entry does. Making a link is already consent to show one's address (spec/sync-transport.md §3).
 

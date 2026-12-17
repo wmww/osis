@@ -204,7 +204,7 @@ fn needs_net(c: &Cmd) -> bool {
     ) || stays_up(c)
 }
 
-/// Commands that stay up until stopped, so they are on the local network (unless `--no-lan`).
+/// Commands that stay up until stopped.
 fn stays_up(c: &Cmd) -> bool {
     matches!(
         c,
@@ -220,14 +220,9 @@ fn stays_up(c: &Cmd) -> bool {
     )
 }
 
-/// What a command uses of the network: one that stays up is on the local network; the others that
-/// sync are gone too soon to be worth announcing.
+/// What a command uses of the network.
 fn network(c: &Cmd) -> crate::Network {
-    match c {
-        c if stays_up(c) => crate::Network::Node,
-        c if needs_net(c) => crate::Network::Sync,
-        _ => crate::Network::None,
-    }
+    if needs_net(c) { crate::Network::Node } else { crate::Network::None }
 }
 
 /// Runs one parsed command.
@@ -1452,26 +1447,26 @@ mod tests {
         assert!(line.contains("\"about\":{") && line.contains(&b.to_uri()), "{line}");
     }
 
-    // notes/cli.md Network: only a command that stays up is on the LAN; a short one never
-    // announces. The delivering commands sync (notes/cli.md Delivering commands): with no runtime
+    // notes/cli.md Network: a command that syncs is on the LAN, where whoever it waits for may be; any other
+    // stays local. The delivering commands sync (notes/cli.md Delivering commands): with no runtime
     // their wait would fail at once.
     #[test]
-    fn only_commands_that_stay_up_announce_notes_cli() {
-        use crate::Network::{Node, None, Sync};
+    fn only_commands_that_sync_announce_notes_cli() {
+        use crate::Network::{Node, None};
         use clap::Parser;
         for (args, want) in [
             (&["osis", "serve"][..], Node),
             (&["osis", "pair", "join", "x"], Node),
             (&["osis", "notifications", "--follow"], Node),
             (&["osis", "status", "--watch"], Node),
-            (&["osis", "status"], Sync),
+            (&["osis", "status"], Node),
             (&["osis", "notifications"], None),
-            (&["osis", "link", "make", "t", "read"], Sync),
-            (&["osis", "grant", "t", "h", "read"], Sync),
-            (&["osis", "set-role", "t", "h", "none"], Sync),
-            (&["osis", "contact", "link"], Sync),
+            (&["osis", "link", "make", "t", "read"], Node),
+            (&["osis", "grant", "t", "h", "read"], Node),
+            (&["osis", "set-role", "t", "h", "none"], Node),
+            (&["osis", "contact", "link"], Node),
             (&["osis", "leave", "t"], None),
-            (&["osis", "sync"], Sync),
+            (&["osis", "sync"], Node),
             (&["osis", "get", "t", "a:b.0"], None),
         ] {
             let cli = crate::args::Cli::try_parse_from(args).unwrap();
@@ -1479,7 +1474,7 @@ mod tests {
         }
     }
 
-    // notes/cli.md Network: `--no-lan`, on any command that stays up, keeps it off the LAN.
+    // notes/cli.md Network: `--no-lan`, on any command that syncs, keeps it off the LAN.
     #[test]
     fn no_lan_keeps_a_node_off_the_lan_notes_cli() {
         use clap::Parser;

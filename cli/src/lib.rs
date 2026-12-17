@@ -171,9 +171,7 @@ fn store_sel(g: &Global, given: Option<Store>) -> anyhow::Result<Store> {
 pub enum Network {
     /// Local: no runtime.
     None,
-    /// Sync runs (`Runtime::Own` over QUIC); a short command, so it does not announce itself.
-    Sync,
-    /// Sync runs and the node is on its local network: a command that stays up until stopped.
+    /// Sync runs (`Runtime::Own` over QUIC), and the node is on its local network.
     Node,
 }
 
@@ -303,7 +301,7 @@ fn create(sel: &Store, g: &Global) -> anyhow::Result<Osis> {
         return Err(exit(8, format!("{} is not empty", d.display())));
     }
     // `init` runs sync only to reach the nodes it is told to dial
-    let net = if g.dial.is_empty() { Network::None } else { Network::Sync };
+    let net = if g.dial.is_empty() { Network::None } else { Network::Node };
     let db = Osis::create(sel.clone(), config(g, net)?)?;
     osis_account::Account::make(&db)?;
     Ok(db)
