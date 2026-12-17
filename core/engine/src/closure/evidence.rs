@@ -6,6 +6,7 @@
 //! for T (and a finalize on the grant it ends), so T's units show who writes those grants and nobody else's;
 //! everywhere else a role commit is its header, which marks whom it grants for those shown one of their grants.
 
+use crate::apply::validity::{finalized, grant_before, leaver, may_put, place, signer};
 use crate::engine::{Core, Meta, State, Tx};
 use crate::engine::maps::{JMap, JSetMap};
 use crate::error::Result;
@@ -109,25 +110,15 @@ impl State {
     /// removed party is its ID and nothing else.
     fn rests_on(&self, h: &Header, t: &Tid, along: &[Tid], direct: osis_base::format::PathMarks) -> Vec<Hop> {
         let record = |t: &Tid| self.created(t).cloned();
-        let key = h.key.or_else(|| record(&h.author).and_then(|r| r.key_actor().map(osis_base::ActorKeys::id)));
         let mint = crate::apply::validity::chains([h.author, *t].into_iter().chain(along.iter().copied()), &record);
-        let end = along.last().copied().unwrap_or(h.author);
-        let ends = h.role.as_ref().map_or(&[][..], |r| &r.ends);
-        let leaves = |a: &&Actor| **a == Actor::Thing(end) || along.is_empty() && h.author == *t && a.thing().is_none() && Some(**a) == key.map(Actor::Key);
-        let leaver = ends.iter().find(leaves).copied();
+        let (key, leaves) = (signer(self, h), leaver(self, h, t, along));
         let no_key = osis_base::KeyActorId([0; 32]);
-        let mut out = osis_perm::paths::hops(&mint, key.unwrap_or(no_key), h.author, along, direct, *t, leaver, h.role.is_some());
-        if key.is_none() {
-            out.retain(|x| x.0 != Actor::Key(no_key));
-        }
+        let mut out = osis_perm::paths::hops(&mint, key.unwrap_or(no_key), h.author, along, direct, *t, leaves, h.role.is_some());
+        out.retain(|x| x.0 != Actor::Key(no_key));
         // a leave is judged by what it opens and shows nobody what its actor held (spec/commits.md §2 Opens); one
         // that leaves itself a grant is judged by that grant
-        if h.role.as_ref().is_some_and(|r| r.opens.is_none()) {
-            out.extend(leaver.map(|a| (a, *t)));
-        }
-        if h.frontier.is_none() {
-            out.extend(ends.iter().filter(|a| Some(**a) != leaver).map(|a| (*a, *t)));
-        }
+        let lowered = leaves.filter(|_| h.role.as_ref().is_some_and(|r| r.opens.is_none()));
+        out.extend(finalized(self, h, t).chain(lowered).map(|a| (a, *t)));
         out.sort();
         out.dedup();
         out
@@ -169,7 +160,7 @@ impl State {
         while let Some(c) = go.pop() {
             let Some(m) = self.ix.commits.get(&c).filter(|_| seen.insert(c)) else { continue };
             go.extend(m.view.names.iter().copied());
-            let key = osis_perm::timeline::key_of(osis_perm::Point { ts: m.header.ts, node: m.header.author, commit: c });
+            let key = place(&m.header, &c);
             marked.extend(m.header.role.as_ref().filter(|r| key < *at && !r.marks.is_empty()).map(|r| (key, c, r, &m.header.blind)));
         }
         let mut out = BTreeSet::new();
@@ -192,7 +183,7 @@ impl State {
         let find = || {
             let m = self.ix.commits.get(c)?;
             let r = m.header.role.as_ref()?;
-            let at = osis_perm::timeline::key_of(osis_perm::Point { ts: m.header.ts, node: m.header.author, commit: *c });
+            let at = place(&m.header, c);
             Some(self.find_opened(&m.view.names, r.opens.as_ref()?, r.ends.first()?, &at)).filter(|x| !x.is_empty())
         };
         // what it names is held before it and fixed: found, it stays so
@@ -210,12 +201,12 @@ impl State {
         let r = h.role.as_ref()?;
         r.opens.as_ref()?;
         let [actor] = r.ends.as_slice() else { return Some((false, false)) };
-        let at = osis_perm::timeline::key_of(osis_perm::Point { ts: h.ts, node: h.author, commit: *c });
+        let at = place(h, c);
         let osis_commit::Paths::One(p) = &h.path else { return Some((false, false)) };
         let path = self.rests_on(h, t, p.to(t), p.direct);
         let dropped = tl.status(&osis_perm::WriteId(*c, 0)) == Some(osis_perm::paths::Status::Dropped);
         let left = self.grants_left(c);
-        let Some((put, by)) = left.iter().filter(|_| !dropped && tl.admin_along(&path, &at)).find(|(_, p)| self.ix.commits.get(p).is_some_and(|m| crate::apply::validity::may_put(self, tl, p, m, t))) else { return Some((false, false)) };
+        let Some((put, by)) = left.iter().filter(|_| !dropped && tl.admin_along(&path, &at)).find(|(_, p)| self.ix.commits.get(p).is_some_and(|m| may_put(self, tl, p, m, t))) else { return Some((false, false)) };
         let ends = |x: &CommitId| self.ix.commits.get(x).is_some_and(|m| m.header.role.as_ref().is_some_and(|r| r.ends.contains(actor)));
         let ended = self.ix.held.writes_on(*actor, t, None).any(|x| (*put..at).contains(&osis_perm::timeline::key_of(*x)) && x.commit != *by && ends(&x.commit));
         Some((true, !ended))
@@ -234,18 +225,12 @@ impl State {
     pub(crate) fn grant_wait(&self, id: &CommitId, h: &Header) -> bool {
         let (Some(r), Some(t), osis_commit::Paths::One(p)) = (&h.role, h.aspects.first().map(|a| a.tid), &h.path) else { return false };
         let at = osis_perm::Point { ts: h.ts, node: h.author, commit: *id };
-        let along = p.to(&t);
-        let end = Actor::Thing(along.last().copied().unwrap_or(h.author));
-        let key = h.key.map(Actor::Key);
-        let itself = |a: &&Actor| **a == end || Some(**a) == key && along.is_empty() && h.author == t;
         let record = |a: &Actor, t: &Tid| self.created(t).is_some_and(|r| r.actor() == *a);
-        let written = |a: &Actor, t: &Tid| record(a, t) || crate::apply::validity::grant_before(self, a, t, &at);
-        let leaves = r.ends.iter().find(itself);
-        let names = |r: &osis_commit::RoleHead| r.names().copied().collect::<Vec<_>>();
-        match (leaves, &r.opens) {
-            (Some(a), Some(o)) if !record(a, &t) => self.find_opened(&names(r), o, a, &osis_perm::timeline::key_of(at)).is_empty(),
-            (Some(a), _) => !written(a, &t),
-            (None, _) => key.is_some_and(|k| !written(&k, &h.author)),
+        let written = |a: &Actor, t: &Tid| record(a, t) || grant_before(self, a, t, &at);
+        match (leaver(self, h, &t, p.to(&t)), &r.opens) {
+            (Some(a), Some(o)) if !record(&a, &t) => self.find_opened(&r.names().copied().collect::<Vec<_>>(), o, &a, &place(h, id)).is_empty(),
+            (Some(a), _) => !written(&a, &t),
+            (None, _) => h.key.is_some_and(|k| !written(&Actor::Key(k), &h.author)),
         }
     }
 

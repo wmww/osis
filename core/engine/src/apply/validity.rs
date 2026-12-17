@@ -910,18 +910,35 @@ pub(crate) fn turns_on(core: &State, id: &CommitId, h: &Header, t: &Tid, way: im
     finalized(core, h, t).chain(added).map(|a| (a, *t)).collect()
 }
 
-/// The actors whose grants on `t` a finalize `h` ends: those a commit with no list names but its own path's end.
-fn finalized<'a>(core: &State, h: &'a Header, t: &Tid) -> impl Iterator<Item = Actor> + use<'a> {
-    let end = if let osis_commit::Paths::One(p) = &h.path { p.to(t).last().copied() } else { None }.unwrap_or(h.author);
-    let key = h.key.or_else(|| core.created(&h.author).and_then(|r| r.key_actor().map(osis_base::ActorKeys::id))).map(Actor::Key);
-    h.role.iter().filter(|r| h.frontier.is_none() && r.opens.is_none()).flat_map(|r| r.ends.iter().copied()).filter(move |a| *a != Actor::Thing(end) && Some(*a) != key)
+/// The actors whose grants on `t` a finalize `h` ends: those a commit with no list names but who leaves by it.
+pub(crate) fn finalized<'a>(core: &State, h: &'a Header, t: &Tid) -> impl Iterator<Item = Actor> + use<'a> {
+    let leaver = if let osis_commit::Paths::One(p) = &h.path { leaver(core, h, t, p.to(t)) } else { None };
+    h.role.iter().filter(|_| h.frontier.is_none()).flat_map(|r| r.ends.iter().copied()).filter(move |a| Some(*a) != leaver)
+}
+
+/// Whom of those `h` ends on `t` lowers itself there: the end of the path `along`, or the key signing as `t` itself
+/// (spec/permissions.md §2.3 Self-removal).
+pub(crate) fn leaver(core: &State, h: &Header, t: &Tid, along: &[Tid]) -> Option<Actor> {
+    let end = Actor::Thing(along.last().copied().unwrap_or(h.author));
+    let key = signer(core, h).map(Actor::Key).filter(|_| along.is_empty() && h.author == *t);
+    h.role.as_ref()?.ends.iter().copied().find(|a| *a == end || Some(*a) == key)
+}
+
+/// The key actor that signs `h`, where the record saying so is held.
+pub(crate) fn signer(core: &State, h: &Header) -> Option<KeyActorId> {
+    h.key.or_else(|| core.created(&h.author)?.key_actor().map(osis_base::ActorKeys::id))
+}
+
+/// The place of commit `id` of header `h` among grant writes.
+pub(crate) fn place(h: &Header, id: &CommitId) -> osis_perm::paths::Key {
+    osis_perm::timeline::key_of(Point { ts: h.ts, node: h.author, commit: *id })
 }
 
 /// The grants what commit `id` writes on `t` rests on, and its place; none where its path is badly stated.
 fn rests_on(core: &State, tl: &osis_perm::Timeline, id: &CommitId, h: &Header, view: &View, t: &Tid) -> Option<(Vec<(Actor, Tid)>, osis_perm::paths::Key)> {
     let (along, direct, _) = stated(h, view, t)?;
     let hops = tl.path_hops(signing_key(core, view), h.author, &along, direct, *t)?;
-    Some((hops, osis_perm::timeline::key_of(Point { ts: h.ts, node: h.author, commit: *id })))
+    Some((hops, place(h, id)))
 }
 
 /// Whether role commit `id` may have put the grants its header marks on `t`, in reading `tl`: its path lets grant just

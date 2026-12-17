@@ -70,7 +70,6 @@ impl Views {
     /// The rows of what things show used, before what reads them is judged: a grant inside an actor that moves
     /// none of them then judges none of its things again.
     pub(crate) fn follow_used(st: &State) {
-        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.marked, |s, c| Ok(Arc::new(s.read_marked(c)))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.hops, |s, h| Ok(s.read_hop(h))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.roles, |s, t| Ok(s.read_role_there(t))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.uses, |s, t| Ok(Arc::new(s.read_uses(t)))));
