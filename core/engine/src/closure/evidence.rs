@@ -373,10 +373,11 @@ impl State {
         false
     }
 
-    /// Whether a node keeps the `roles.0` part of held role commit `c`: it holds its thing or is not done with it, the
+    /// Whether a node keeps the `roles.0` part of held role commit `c`: it holds or wants its thing or is not done with it, the
     /// part came in a pass under way, the grant is one it has its own roles by, or something held or pending rests on it.
     fn keeps_grants(&self, c: &CommitId) -> bool {
-        self.grants(c).is_none_or(|g| !g.held || self.keeps(&g.on, &g.of) || self.ix.acts.came.get(c).is_some_and(|s| !self.flights.over(s)))
+        // the roster of one wanted comes over several passes, and gives a role by it or is none of this node's
+        self.grants(c).is_none_or(|g| !g.held || self.keeps(&g.on, &g.of) || self.brings_logs(&g.on) && !self.flights.none() || self.ix.acts.came.get(c).is_some_and(|s| !self.flights.over(s)))
     }
 
     /// Whether the `roles.0` part of a copy of role commit `h` held here without it, which carries `parts`, is one this
