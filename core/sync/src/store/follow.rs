@@ -10,7 +10,7 @@ use crate::types::FromEngine;
 use crate::types::Unit;
 use crate::set::SyncsFollow;
 use crate::types::Result;
-use osis_base::memo::{Effects, Feed, Removals};
+use osis_base::memo::{Effects, Feed, Removals, Stamped};
 use osis_base::{BlobId, CommitId, KeyId, Time};
 use osis_engine::Engine;
 use osis_engine::sync::{Caps, Holding, Opened};
@@ -47,14 +47,14 @@ type Borne = (u32, Arc<osis_blob::Along>);
 #[derive(Clone)]
 struct StampPaths {
     of: BTreeMap<(Unit, BlobId), [u8; 32]>,
-    on: BTreeMap<osis_base::Tid, BTreeMap<[u8; 32], Borne>>,
+    on: Stamped<osis_base::Tid, BTreeMap<[u8; 32], Borne>>,
     /// Per thing, the paths last told.
     told: Effects<osis_base::Tid, BTreeSet<[u8; 32]>>,
 }
 
 impl Default for StampPaths {
     fn default() -> StampPaths {
-        StampPaths { of: BTreeMap::new(), on: BTreeMap::new(), told: Effects::new("store: stamp paths told") }
+        StampPaths { of: BTreeMap::new(), on: Stamped::new("store: stamp paths"), told: Effects::new("store: stamp paths told") }
     }
 }
 
@@ -72,23 +72,22 @@ impl StampPaths {
         if was == id {
             return;
         }
-        if let Some(w) = was
-            && let Some(on) = self.on.get_mut(&s.tid)
-            && let Some(x) = on.get_mut(&w)
-        {
-            x.0 -= 1;
-            if x.0 == 0 {
-                on.remove(&w);
-                self.told.want(s.tid);
+        self.on.update(s.tid, |on| {
+            let mut on = on.unwrap_or_default();
+            if let Some(w) = was
+                && let Some(x) = on.get_mut(&w)
+            {
+                x.0 -= 1;
+                if x.0 == 0 {
+                    on.remove(&w);
+                }
             }
-        }
-        if let (Some(id), Some(st)) = (id, now) {
-            let x = self.on.entry(s.tid).or_default().entry(id).or_insert_with(|| (0, st.by.clone()));
-            x.0 += 1;
-            if x.0 == 1 {
-                self.told.want(s.tid);
+            if let (Some(id), Some(st)) = (id, now) {
+                on.entry(id).or_insert_with(|| (0, st.by.clone())).0 += 1;
             }
-        }
+            (!on.is_empty()).then_some(on)
+        });
+        self.told.want(s.tid);
     }
 
     /// S is held no more: its entries bear nothing here.
@@ -100,13 +99,13 @@ impl StampPaths {
     fn tell(&mut self, engine: &mut Engine) -> Result<bool> {
         let mut acted = false;
         for t in self.told.due() {
-            let ids = || self.on.get(&t).map(|x| x.keys().copied().collect()).unwrap_or_default();
+            let on = &self.on;
+            let ids = || on.get(&t).map(|x| x.keys().copied().collect()).unwrap_or_default();
             if self.told.settle(&t, ids).is_none() {
                 continue;
             }
             let by: Vec<Arc<osis_blob::Along>> = self.on.get(&t).into_iter().flat_map(|x| x.values()).map(|x| x.1.clone()).collect();
             if by.is_empty() {
-                self.on.remove(&t);
                 self.told.unwant(&t);
             }
             engine.set_stamped(&t, &by).local()?;
