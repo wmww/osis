@@ -443,3 +443,26 @@ fn sync_that_may_grant_goes_along_a_signed_path() {
     w.removes(0, "A", "#1");
     assert_eq!(role(&w), None);
 }
+
+// §6 Taken, spec/sync-judgement.md §2 Evidence: a peer's own grant, shown for what it proved by signature, is held while
+// the connection it was shown on is up, and goes with it: held for good, it would show the member to every holder.
+#[test]
+fn a_proofs_grant_goes_with_its_connection() {
+    let mut w = World::new(3);
+    w.make(&["M", "t"]);
+    let (m, t) = (w.things["M"], w.things["t"]);
+    w.nodes[2].engine.unhold(Strong(m)).unwrap();
+    w.given(&[("M", "#1", Sync), ("t", "M", Sync), ("t", "#2", Read)]);
+    let p = w.proves(1, &["M"], &[]);
+    let one = w.actor("#1");
+    let named = |w: &World| w.nodes[2].engine.core.ix.held.actors_of(&m).any(|a| *a == one);
+    assert!(w.nodes[2].engine.follows_log(&m) && !w.nodes[2].engine.closure_holds(&m));
+    assert!(!named(&w), "M's log shows nobody's grant");
+    let given = w.nodes[1].engine.role_given_by(&t);
+    assert!(given.1.contains(&(one, m)), "its own grant on a hop it signs");
+    let shown = w.nodes[1].engine.shown(Some(&t), &given.0, &given.1).unwrap();
+    w.nodes[2].engine.take_shown(&shown, Some((7, &p))).unwrap();
+    assert!(named(&w), "while the connection is up");
+    w.nodes[2].engine.shown_gone(7).unwrap();
+    assert!(!named(&w), "gone with it");
+}
