@@ -6,7 +6,7 @@
 //! for T (and a finalize on the grant it ends), so T's units show who writes those grants and nobody else's;
 //! everywhere else a role commit is its header, which marks whom it grants for those shown one of their grants.
 
-use crate::apply::validity::{finalized, grant_before, leaver, may_put, place, signer};
+use crate::apply::validity::{finalized, grant_before, leaver, may_put, place, key_signing};
 use crate::engine::{Core, Meta, State, Tx};
 use crate::engine::maps::{JMap, JSetMap};
 use crate::error::Result;
@@ -111,7 +111,7 @@ impl State {
     fn rests_on(&self, h: &Header, t: &Tid, along: &[Tid], direct: osis_base::format::PathMarks) -> Vec<Hop> {
         let record = |t: &Tid| self.created(t).cloned();
         let mint = crate::apply::validity::chains([h.author, *t].into_iter().chain(along.iter().copied()), &record);
-        let (key, leaves) = (signer(self, h), leaver(self, h, t, along));
+        let (key, leaves) = (key_signing(self, h), leaver(self, h, t, along));
         let no_key = osis_base::KeyActorId([0; 32]);
         let mut out = osis_perm::paths::hops(&mint, key.unwrap_or(no_key), h.author, along, direct, *t, leaves, h.role.is_some());
         out.retain(|x| x.0 != Actor::Key(no_key));

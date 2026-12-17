@@ -920,12 +920,12 @@ pub(crate) fn finalized<'a>(core: &State, h: &'a Header, t: &Tid) -> impl Iterat
 /// (spec/permissions.md §2.3 Self-removal).
 pub(crate) fn leaver(core: &State, h: &Header, t: &Tid, along: &[Tid]) -> Option<Actor> {
     let end = Actor::Thing(along.last().copied().unwrap_or(h.author));
-    let key = signer(core, h).map(Actor::Key).filter(|_| along.is_empty() && h.author == *t);
+    let key = key_signing(core, h).map(Actor::Key).filter(|_| along.is_empty() && h.author == *t);
     h.role.as_ref()?.ends.iter().copied().find(|a| *a == end || Some(*a) == key)
 }
 
 /// The key actor that signs `h`, where the record saying so is held.
-pub(crate) fn signer(core: &State, h: &Header) -> Option<KeyActorId> {
+pub(crate) fn key_signing(core: &State, h: &Header) -> Option<KeyActorId> {
     h.key.or_else(|| core.created(&h.author)?.key_actor().map(osis_base::ActorKeys::id))
 }
 
