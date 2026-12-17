@@ -21,10 +21,11 @@ Inherent while the roster's history must be judged from scratch (spec/commits.md
 - **Rotations**: each stays as a header, about a hundred bytes in all, for good. Its records, boxes and history go once a newer key carries what they did (spec/keys.md §9), so a thing holds its last keys' boxes, over 1 KB per reading actor. A key stays while a box elsewhere is sealed to it, or a held write under a key that never counted names it.
 - **Secrets opened**: one row per key of a thing read.
 - **Role commits that give nothing** (written beside a lowering, or on a fork's losing side) are held whole, since a later arrival may make them count.
-- **Statements** (spec/sync-judgement.md §2 Logs): one per thing taken up through an actor, and one more each time the author of the standing one loses its role. The dead ones stay, as every role commit does.
+- **Statements** (spec/sync-judgement.md §2 Logs): one per thing taken up through an actor, one per node and path that signs stamps or proofs on a thing through an actor, and one more each time the author of the standing one loses its role. The dead ones stay, as every role commit does.
 
 ## Grows with something a user chose
 - Kept history: every body, plus a row of about 80 B per replaced one. Signals are history from the moment they are written.
+- **Grants**: 32 bytes of secret in each, 32 of mark in its header. A grant part held as evidence goes with what rests on it; whose grants a let-go copy wrote stays with its blob row, while a source shows it.
 - A removal that says retain: the copy at the removed node, and one dead grant.
 - A replaced setting (`retention^.0`), one body per change by an admin, while the aspect has had history since.
 - Lasting headers (spec/history.md §8): about 300 B per permanent delta purged.

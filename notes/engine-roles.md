@@ -17,6 +17,9 @@ Rules: spec/permissions.md, spec/keys.md; why: notes/keys.md, notes/permissions.
 - **A box is opened whatever its commit's verdict**, for reading alone, and once: what it gave or failed to give is kept. A new secret opens the thing's other boxes again, and those of the things whose keys derive from it.
 - A judgement about when a rotation is due never reads the clock (`State::reads_standing`).
 
+- **A grant part is held where it is used** (`closure/evidence.rs`). `Acts` keeps, by edits, which grants the commits on each thing rest on; `State::shown_on` is the one test by which a unit carries a `roles.0` part, a node not holding its thing keeps it, and one lacking is fetched. A copy nothing rests on is let go, and its blob row remembers whose grants it wrote, so it is taken again once something does.
+- **A node asks for actors it may have a role on** (`State::may_give`): its own grant on an actor is in no log, so for a thing it wants and knows no role on it names each actor of the roster, until it knows how it has or lost the thing.
+
 ## Writing
 - **Before encrypting** under a thing, the node finalizes what ran out and makes the rotation that is due (`keys::act::ready`). Where it may not, the write is refused: another must act first. An ephemeral write does the same first, as a durable commit ahead of it.
 - **At the end of a pass** it rotates the actors it writes, adds missing boxes and history entries, and goes on until nothing more is owed.
