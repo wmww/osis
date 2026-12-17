@@ -79,21 +79,24 @@ pub(crate) fn judge(j: &mut Judge<'_, '_>, id: &CommitId) -> Stands {
     judged(j, id).0
 }
 
-/// `judge`, with the things the copy's header writes on.
-fn judged(j: &mut Judge<'_, '_>, id: &CommitId) -> (Stands, Vec<Tid>) {
+/// What a pending copy rests on, per thing (`closure::evidence`).
+type Rests = Vec<(Tid, Vec<crate::closure::evidence::Hop>)>;
+
+/// `judge`, with the things the copy's header writes on and what it rests on.
+fn judged(j: &mut Judge<'_, '_>, id: &CommitId) -> (Stands, Vec<Tid>, Rests) {
     match j.pending(id) {
-        None => return (Stands::Open, Vec::new()),
+        None => return (Stands::Open, Vec::new(), Rests::new()),
         // what it writes on is needed while it pends, as any pending commit's (`retention::needed`)
-        Some(Reason::Fault) => return (Stands::Open, j.stored(id).map(|(_, b)| b.header.aspects.iter().map(|a| a.tid).collect()).unwrap_or_default()),
-        Some(Reason::Unexamined) => return (Stands::Unexamined, Vec::new()),
+        Some(Reason::Fault) => return (Stands::Open, j.stored(id).map(|(_, b)| b.header.aspects.iter().map(|a| a.tid).collect()).unwrap_or_default(), Rests::new()),
+        Some(Reason::Unexamined) => return (Stands::Unexamined, Vec::new(), Rests::new()),
         Some(_) => {}
     }
-    let Some((_, copy)) = j.stored(id) else { return (Stands::Open, Vec::new()) };
+    let Some((_, copy)) = j.stored(id) else { return (Stands::Open, Vec::new(), Rests::new()) };
     judged_copy(j, id, copy)
 }
 
 /// `judged` of `copy`, a copy of `id` (stored or being examined).
-fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::CommitBlob) -> (Stands, Vec<Tid>) {
+fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::CommitBlob) -> (Stands, Vec<Tid>, Rests) {
     let meta = j.commit(id).cloned();
     let mut h = meta.as_ref().map(|m| (*m.header).clone()).unwrap_or_else(|| copy.header.clone());
     let on: Vec<Tid> = h.aspects.iter().map(|a| a.tid).collect();
@@ -102,11 +105,11 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
             None => Reason::UnknownCreated(h.author),
             Some(_) => Reason::WaitBlobs,
         };
-        return (Stands::Waits { expired: false, head: vec![r], parts: Vec::new() }, on);
+        return (Stands::Waits { expired: false, head: vec![r], parts: Vec::new() }, on, Rests::new());
     }
     let on: Vec<Tid> = h.aspects.iter().map(|a| a.tid).collect();
     if copy.parts.iter().any(|p| h.ends(p.ai).is_some_and(|t| j.reached(t))) {
-        return (Stands::Waits { expired: true, head: Vec::new(), parts: Vec::new() }, on);
+        return (Stands::Waits { expired: true, head: Vec::new(), parts: Vec::new() }, on, Rests::new());
     }
     copy.header = h.clone();
     copy.settle_paths();
@@ -123,6 +126,9 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
         head.push(Reason::Drift);
     }
     head.extend(j.basis_wait(&h).map(Reason::Basis));
+    if j.st().grant_wait(id, &h) {
+        head.push(Reason::MissingChain(h.author));
+    }
     let mut parts = Vec::new();
     for p in &copy.parts {
         let Some(a) = h.aspects.get(p.ai) else { continue };
@@ -153,7 +159,8 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
         };
         parts.push((p.ai, state));
     }
-    (Stands::Waits { expired: false, head, parts }, on)
+    let rests = crate::closure::evidence::rests_pending(j.st(), &copy);
+    (Stands::Waits { expired: false, head, parts }, on, rests)
 }
 
 impl Stands {
@@ -195,7 +202,7 @@ impl Stands {
 /// An examination of `id` begins on `copy` (`examine`): its verdict now, which what it leaves
 /// stored is recorded as (`found`).
 pub(crate) fn examining(tx: &mut Tx<'_>, id: &CommitId, copy: &osis_commit::CommitBlob) {
-    let (stands, _) = osis_base::memo::unrecorded(|| judged_copy(&mut Judge::of(tx), id, copy.clone()));
+    let (stands, ..) = osis_base::memo::unrecorded(|| judged_copy(&mut Judge::of(tx), id, copy.clone()));
     tx.core.applying.pend_seen.insert(*id, stands);
 }
 
@@ -213,11 +220,13 @@ pub(crate) fn began(tx: &mut Tx<'_>, id: &CommitId) -> Option<Stands> {
 /// set (`waits::set_pending`), so the record follows it in every transaction and rollback.
 pub(crate) fn found(tx: &mut Tx<'_>, id: &CommitId) {
     let seen = tx.core.applying.pend_seen.remove(id);
+    let mut waits = None;
     let now = match tx.core.ix.pending.get(id) {
         None | Some(Reason::Unexamined) => None,
         Some(r) => {
             let fault = *r == Reason::Fault;
-            let (mut stands, on) = osis_base::memo::unrecorded(|| judged(&mut Judge::of(tx), id));
+            let (mut stands, on, rests) = osis_base::memo::unrecorded(|| judged(&mut Judge::of(tx), id));
+            waits = Some(rests);
             // an examination decided on its verdict as it began: what it left stored is recorded
             // as judged then, so an input its own acts moved since (a part applying, a role
             // moving) differs from it and the copy is judged again
@@ -229,6 +238,7 @@ pub(crate) fn found(tx: &mut Tx<'_>, id: &CommitId) {
             Some(Found { stands, awaits, on })
         }
     };
+    tx.core.note_waits(id, waits);
     let old = tx.core.ix.pend_found.get(id).cloned();
     if old.as_deref() == now.as_ref() {
         return;

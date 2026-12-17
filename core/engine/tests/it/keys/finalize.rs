@@ -110,7 +110,7 @@ fn an_ended_admin_is_an_admins_to_remove() {
 fn a_finalize_of_what_has_not_ended() {
     for (who, role) in [("#2", Read), ("#1", Read), ("#0", Admin)] {
         let mut w = timed(Read);
-        w.signs(3, "t", &[who], false, false, &[(who, None)], &["roles.0"]);
+        w.signs(3, "t", &[who], false, &[(who, None)], &["roles.0"]);
         w.note();
         w.tell();
         for i in [0, 2, 3] {

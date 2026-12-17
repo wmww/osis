@@ -332,7 +332,9 @@ impl Engine {
     pub fn role_given_by(&self, t: &Tid) -> BTreeSet<CommitId> {
         self.judged(|st| {
             let mine = |a: &Actor| *a == Actor::PUBLIC || st.acts_as(a) || a.thing().is_some_and(|m| st.role_here(&m).is_some());
-            let (mut out, mut seen, mut go) = (BTreeSet::new(), BTreeSet::from([*t]), vec![*t]);
+            // and what this node signed on `t` itself, which those rest on there once they are told
+            let signed = st.role_commits(t).filter(|(_, m)| m.header.author == st.tid() && m.gives()).map(|x| x.0);
+            let (mut out, mut seen, mut go) = (signed.collect::<BTreeSet<_>>(), BTreeSet::from([*t]), vec![*t]);
             while let Some(x) = go.pop() {
                 if let Some(on) = st.timelines().on(&x) {
                     let by: Vec<Actor> = on.actors().into_iter().map(|x| x.0).filter(mine).collect();
@@ -356,7 +358,7 @@ impl Engine {
     /// Invariant: nothing stamped after the last of `seeds`: a later write on a grant they rest on judges none of
     /// them, and names all of its thing's history to whoever is shown what ended before it.
     pub fn shown(&mut self, of: Option<&Tid>, seeds: &BTreeSet<CommitId>) -> Result<Certificates> {
-        let (mut order, mut seen, mut things) = (Vec::new(), BTreeSet::new(), BTreeSet::new());
+        let (mut order, mut seen, mut things, mut rests) = (Vec::new(), BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         let until = seeds.iter().filter_map(|c| self.core.ix.commits.get(c)).map(|m| m.header.ts).max();
         let mut go: Vec<(CommitId, bool)> = seeds.iter().map(|c| (*c, false)).collect();
         while let Some((c, named)) = go.pop() {
@@ -377,6 +379,7 @@ impl Engine {
                 for (a, x) in st.timelines().path_hops(key, m.header.author, &along, marks, t).into_iter().flatten().filter(|h| h.1 != t) {
                     // its record too: where it was minted with the one before it, that is the grant
                     things.insert(x);
+                    rests.insert((a, x));
                     go.extend(st.ix.held.writes_on(a, &x, None).filter(|p| Some(p.ts) <= until).map(|p| (p.commit, false)));
                 }
             }
@@ -389,7 +392,13 @@ impl Engine {
             things.insert(h.author);
             let mut blob = (*blob).clone();
             let logged = match (of, h.things().into_iter().next()) {
-                (Some(t), Some(x)) if x != *t => Some(self.core.log_parts(&x, &c).unwrap_or_default()),
+                // beside what its log has, the grants the paths here rest on (§2 Evidence)
+                (Some(t), Some(x)) if x != *t => {
+                    let mut parts = self.core.log_parts(&x, &c).map(|l| l.0).unwrap_or_default();
+                    let rested = self.core.ix.held.grant_commit(&c).is_some_and(|r| r.ops.iter().any(|o| rests.contains(&(o.actor, x))));
+                    parts.extend(h.aspects.iter().position(|a| rested && a.ak.as_str() == osis_commit::retention::ROLES));
+                    Some(parts)
+                }
                 _ => None,
             };
             blob.parts.retain(|p| h.aspects.get(p.ai).is_some_and(|a| a.ak.as_str() != "secrets.0") && logged.as_ref().is_none_or(|l| l.contains(&p.ai)));
@@ -402,6 +411,14 @@ impl Engine {
     /// Takes the role commits and records a peer showed, each as it would be from any unit: what is bad or cannot
     /// be judged gives nothing.
     pub fn take_shown(&mut self, shown: &Certificates) -> Result<()> {
+        // each grant comes ahead of what rests on it: judged once all are in
+        let pass = self.open_pass();
+        let r = self.take_shown_in(shown);
+        self.close_pass(pass)?;
+        r
+    }
+
+    fn take_shown_in(&mut self, shown: &Certificates) -> Result<()> {
         let take = |r: Result<()>| match r {
             Err(e) if e.is_store() => Err(e),
             _ => Ok(()),
@@ -410,11 +427,24 @@ impl Engine {
         if !new.is_empty() {
             take(self.learn_records(new).map(drop))?;
         }
+        let mut again = Vec::new();
         for v in &shown.commits {
             let bytes = osis_base::cbor::encode(v);
             let Ok(b) = osis_commit::CommitBlob::decode(&bytes) else { continue };
             // only what a roster is made of is taken in the clear
-            if b.header.kind.is_role() && !self.core.ix.commits.contains_key(&b.id()) {
+            if !b.header.kind.is_role() {
+                continue;
+            }
+            match self.core.ix.commits.get(&b.id()) {
+                None => take(self.ingest(&bytes, Vec::new()).map(drop))?,
+                Some(m) if b.parts.iter().any(|p| m.missing(p.ai)) => again.push((b, bytes)),
+                Some(_) => {}
+            }
+        }
+        // a grant held as a header, where what came rests on it. Invariant: one nothing here rests on is not taken, or
+        // each telling of it would move this node again
+        for (b, bytes) in again {
+            if self.judged(|st| st.takes_grants(&b.header, &b.id(), &b.parts)) {
                 take(self.ingest(&bytes, Vec::new()).map(drop))?;
             }
         }

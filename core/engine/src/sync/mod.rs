@@ -120,6 +120,12 @@ pub struct BlobOf {
     /// The things of the parts it opened (`parts`), from the header as opened: what its
     /// redelivery reads once the commit is neither held nor pending (`waits::redeliver`).
     pub things: BTreeSet<Tid>,
+    /// Whose grants the role commit's `roles.0` part it carries writes, where its thing is not held here
+    /// (`closure::evidence::said`): what the part is taken again by.
+    pub grants: BTreeSet<osis_base::Actor>,
+    /// The thing whose role commit it is of, if any, and whether it lists that one's `roles.0` part alone.
+    pub role: Option<Tid>,
+    pub alone: bool,
     /// What makes the blob again from the commit as held (`Engine::regenerate`): `None` for a blob
     /// that cannot be made again so.
     pub seal: Option<Arc<BlobSeal>>,

@@ -498,6 +498,7 @@ pub(crate) fn learn_record(tx: &mut Tx<'_>, rec: CreationRecord) -> Result<bool>
     let key = [records::CREATED, t.as_bytes()].concat();
     tx.txn.put_local(&key, &osis_base::encode(&rec.to_value()), Shred::No)?;
     tx.core.ix.held.create(rec);
+    tx.core.note_record_paths(&t);
     tx.core.update_timelines();
     // judged once the pass that brought it ends (`retention::needed`)
     tx.core.note_arrived(t);
@@ -768,7 +769,7 @@ fn judge_late(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &Parts, meta: &
     }
     if flipped {
         let v = meta.valid().to_vec();
-        tx.core.ix.commits.update(id, |m| m.set_valid(v));
+        tx.core.change_meta(id, |m| m.set_valid(v));
         tx.core.index_validity(id);
     }
     flipped

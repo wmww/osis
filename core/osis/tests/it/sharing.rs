@@ -142,7 +142,7 @@ fn holders_list_every_way_nearest_first() {
 // notes/api.md Sharing and roles (`leave`): leaving while holding no role there writes nothing; this node,
 // an admin of the target, leaving for another holder is `Invalid` (that is `set_role`'s) and
 // writes nothing, a link's join of the same holder included; a holder's own leave ends its role
-// at once, and a link it made goes on.
+// at once, and a link it made goes on, no longer listed by it.
 #[test]
 fn leave_ends_only_own_ways_and_refuses_before_writing() {
     let (alice, bob) = alice_knows_bob();
@@ -175,7 +175,10 @@ fn leave_ends_only_own_ways_and_refuses_before_writing() {
     assert_eq!(commits(&alice), n, "refused before anything is written");
     alice.leave(alice.author(), t, SetRoleOpts { leave_adminless: true, ..Default::default() }).unwrap();
     assert_eq!(alice.role_on(t).unwrap(), None, "no role is left");
-    assert_eq!(alice.links_of(t).unwrap().len(), 1, "a leave ends no link");
+    assert!(alice.links_of(t).unwrap().is_empty(), "she left the link's thing too");
+    deliver(&alice, &bob);
+    let on = bob.grants(t).unwrap();
+    assert!(!on.contains_key(&alice.author().into()) && on.contains_key(&k.into()), "a leave ends no link");
 }
 
 // spec/history.md §8 (a node does not sign a purge request): a purge request that would drop

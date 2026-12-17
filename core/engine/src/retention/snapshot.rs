@@ -1117,7 +1117,7 @@ pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, t
     absorbed.retain(|c, _| listed.contains(&osis_crdt::Source::commit(*c)));
     let facts = facts_of(tx, &tid, &ak, &st)?;
     let purge_by = osis_commit::retention::snapshot_purge_by(ak.as_str());
-    let plan = CommitPlan { kind, ts, acts_for: node, form: Form::Commit, creates: Default::default(), purge: Vec::new(), undoes: None, frontier: None, author: node, key: None, role: None, own_cover, frozen_on: Default::default(), path: None };
+    let plan = CommitPlan { kind, ts, acts_for: node, form: Form::Commit, creates: Default::default(), purge: Vec::new(), undoes: None, frontier: None, author: node, key: None, role: None, puts: Vec::new(), own_cover, frozen_on: Default::default(), path: None };
     let d = Resolved { tid, ak, fragment: Fragment::default(), lo: 0, hi: 0, settled: crate::engine::write::Settled { purge_by, purge_on_replace: false, expires }, replaces: None, original_floor: 0, snapshot: Some(crate::engine::write::SnapshotPart { state: st, frontiers, absorbed, facts }), chunks: Vec::new() };
     build_and_apply(tx, plan, vec![d])
 }

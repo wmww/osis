@@ -35,6 +35,11 @@ pub struct Held {
     keys: OrdMap<KeyActorId, (ActorKeys, usize)>,
     /// Those each held grant commit names.
     keys_of: OrdMap<CommitId, Arc<[ActorKeys]>>,
+    /// The secrets of the grants held, per (target, actor), each with how many held commits write it
+    /// (spec/permissions.md §2.2 `secret`).
+    secrets: OrdMap<(Tid, Actor), OrdMap<[u8; 32], usize>>,
+    /// Those each held grant commit writes.
+    secrets_in: OrdMap<CommitId, Arc<BTreeMap<Actor, [u8; 32]>>>,
     /// Mint admin -> the things whose creation record names it: the record chain's
     /// links down (spec/permissions.md §1.3 Mint admin).
     mint_admin_of: OrdMap<Tid, OrdSet<Tid>>,
@@ -95,6 +100,7 @@ enum Row<'a> {
     Actor(&'a Actor),
     Granted(&'a Actor),
     Keys(&'a KeyActorId),
+    Secrets(&'a Tid),
     Named(&'a Tid),
     Writes(&'a Tid),
     MintAdminOf(&'a Tid),
@@ -130,6 +136,36 @@ impl Held {
                 n => self.keys.insert(id, (k.clone(), n)),
             };
             self.rest.wrote(&Row::Keys(&id), n > 0);
+        }
+    }
+    /// The secrets held of `actor`'s grant on `t`, ascending.
+    pub(crate) fn secrets_of(&self, t: &Tid, actor: &Actor) -> impl Iterator<Item = [u8; 32]> + use<'_> {
+        self.rest.read(&Row::Secrets(t));
+        self.secrets.get(&(*t, *actor)).into_iter().flat_map(|m| m.keys().copied())
+    }
+    /// Every secret held of a grant on `t`, with its actor.
+    pub(crate) fn secrets_on(&self, t: &Tid) -> impl Iterator<Item = (Actor, [u8; 32])> + use<'_> {
+        self.rest.read(&Row::Secrets(t));
+        let t = *t;
+        self.secrets.range((t, Actor::Thing(Tid::from_bytes([0; 15])))..).take_while(move |x| x.0.0 == t).flat_map(|((_, a), m)| m.keys().map(move |s| (*a, *s)))
+    }
+    /// The secret of the grant of `actor` that held commit `id` puts.
+    pub(crate) fn secret_in(&self, id: &CommitId, actor: &Actor) -> Option<[u8; 32]> {
+        self.rest.read(&Row::Id(id));
+        self.secrets_in.get(id)?.get(actor).copied()
+    }
+    fn count_secrets(&mut self, t: &Tid, of: &BTreeMap<Actor, [u8; 32]>, add: bool) {
+        for (a, s) in of {
+            let m = self.secrets.entry((*t, *a)).or_default();
+            let n = m.get(s).copied().unwrap_or(0);
+            let now = if add { n + 1 } else { n.saturating_sub(1) };
+            if now == 0 { m.remove(s) } else { m.insert(*s, now) };
+            if m.is_empty() {
+                self.secrets.remove(&(*t, *a));
+            }
+            if (n == 0) != (now == 0) {
+                self.rest.wrote(&Row::Secrets(t), true);
+            }
         }
     }
     /// Every thing whose record is held.
@@ -448,10 +484,14 @@ impl Held {
         }
     }
 
-    fn put_commit(&mut self, c: Arc<RoleCommit>, keys: Arc<[ActorKeys]>) {
+    fn put_commit(&mut self, c: Arc<RoleCommit>, keys: Arc<[ActorKeys]>, secrets: BTreeMap<Actor, [u8; 32]>) {
         self.changes += 1;
         self.count_keys(&keys, true);
         self.keys_of.insert(c.id, keys);
+        if let Some(t) = c.ops.first().map(|o| o.target).filter(|_| !secrets.is_empty()) {
+            self.count_secrets(&t, &secrets, true);
+            self.secrets_in.insert(c.id, Arc::new(secrets));
+        }
         let targets: BTreeSet<Tid> = c.ops.iter().map(|o| o.target).collect();
         for t in &targets {
             self.commits.insert((*t, c.id), c.clone());
@@ -472,6 +512,9 @@ impl Held {
         let c = self.ids.remove(id)?;
         if let Some(keys) = self.keys_of.remove(id) {
             self.count_keys(&keys, false);
+        }
+        if let Some((of, t)) = self.secrets_in.remove(id).zip(c.ops.first().map(|o| o.target)) {
+            self.count_secrets(&t, &of, false);
         }
         self.touched_commits.insert(*id);
         self.rest.wrote(&Row::Id(id), false);
@@ -497,11 +540,11 @@ impl Held {
         self.set_created(*t, None);
     }
 
-    /// Holds grant commit `c`, its grants to key actors naming `keys`.
-    pub fn add_commit(&mut self, c: RoleCommit, keys: Vec<ActorKeys>) {
+    /// Holds grant commit `c`, its grants to key actors naming `keys`, each grant with its secret.
+    pub fn add_commit(&mut self, c: RoleCommit, keys: Vec<ActorKeys>, secrets: BTreeMap<Actor, [u8; 32]>) {
         // an ID is held once: a re-derived commit replaces the earlier
         self.take(&c.id);
-        self.put_commit(Arc::new(c), keys.into());
+        self.put_commit(Arc::new(c), keys.into(), secrets);
     }
 
     /// The grant commit held under this ID: what the timeline reads.

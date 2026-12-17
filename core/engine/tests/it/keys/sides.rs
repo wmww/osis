@@ -235,7 +235,7 @@ fn a_remover_stands_by_its_own() {
     let mut w = World::new(4);
     w.make(&["t"]);
     w.given(&[("t", "#1", Admin), ("t", "#2", Write), ("t", "#3", Read)]);
-    w.signs(2, "t", &["#0"], false, true, &[("#0", None)], &["roles.0"]);
+    w.signs(2, "t", &["#0"], true, &[("#0", None)], &["roles.0"]);
     let by = w.made_by(0, |w| w.removes(0, "t", "#2"));
     w.hears_of(3, &by);
     assert_eq!(w.admins(3), [true, true]);

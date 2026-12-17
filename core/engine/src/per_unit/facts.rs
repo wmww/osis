@@ -139,8 +139,9 @@ impl Engine {
         }
         // what judges others is required whatever covers its commit, and none of it drops but as spent
         if b.judges() || id.header {
+            f.missing = b.lacks;
             // what a log or a peer's showing left out of one of the thing's own
-            if u.kind != crate::sync::UnitKind::Log && h.kind.is_role() && b.form == Form::Role {
+            if !b.grants && u.kind != crate::sync::UnitKind::Log && h.kind.is_role() && b.form == Form::Role {
                 let all: Vec<usize> = (0..h.aspects.len()).collect();
                 f.missing = self.lacks(c, &all)?;
                 // a holder met later may have it, and nothing waits for it: asked of each source, on every
@@ -264,9 +265,13 @@ impl Engine {
         Ok(Some(out))
     }
 
-    /// The entry blob `b` is of wherever it is held: none for one not opened or sealed here.
-    pub fn blob_body(&self, b: &BlobId) -> Option<BodyId> {
-        self.core.ix.blob_parts.get(b).map(|x| BodyId { commit: x.commit, ends: x.ends, header: x.ais.is_empty() })
+    /// The entry blob `b` is of under `u`: none for one not opened or sealed here.
+    pub fn blob_body(&self, u: &Unit, b: &BlobId) -> Option<BodyId> {
+        self.core.ix.blob_parts.get(b).map(|x| {
+            // a log has one entry per role commit, whatever it shows of it
+            let logged = x.role.is_some_and(|t| t != u.tid || u.kind == crate::sync::UnitKind::Log);
+            BodyId { commit: x.commit, ends: x.ends, header: x.ais.is_empty() && !logged, grants: x.alone && x.role != Some(u.tid) }
+        })
     }
 
     /// Whether blob `b` is a log of `e`, an entry of its commit: of its kind, and holding each part of it that does
@@ -400,6 +405,9 @@ impl Engine {
     /// passed on, or afresh. `held`: the blobs of its commit whose bytes are held.
     pub fn may_log(&mut self, u: &Unit, id: &BodyId, held: &[BlobId]) -> Result<bool> {
         let Some(e) = self.unit_body(u, id)? else { return Ok(false) };
+        if e.grants && e.lacks {
+            return Ok(false);
+        }
         if e.form == Form::Role {
             return Ok(true);
         }

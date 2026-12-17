@@ -574,9 +574,11 @@ impl Log {
             let admin = has.is_some_and(|x| x.role == Role::Admin);
             let writes = has.is_some_and(|x| x.role >= Role::Write);
             let on = r.on.entry(a.on).or_default();
+            // one's own that leaves a lower role; one that leaves no less does nothing (spec/permissions.md §2.3)
+            let own: BTreeMap<Actor, bool> = a.ends.iter().filter(|e| !admin && by.contains(e)).map(|e| (*e, a.gives.get(e).is_none_or(|g| on.get(e).is_some_and(|o| g.role < o.role)))).collect();
             for e in &a.ends {
                 // an admin's, one's own, or one that ran out
-                if ends && (admin || by.contains(e) || writes && on.get(e).is_some_and(|g| g.over(a.ts))) {
+                if ends && (admin || own.get(e) == Some(&true) || writes && on.get(e).is_some_and(|g| g.over(a.ts))) {
                     on.remove(e);
                 }
             }
@@ -585,7 +587,7 @@ impl Log {
                 let new = Given { role: g.role, until: g.until.filter(|_| ends), may_grant: g.may_grant, since: if g.floor.is_some_and(|f| f > 0) { Some(a.ts) } else { from } };
                 let old = on.get(who).copied().filter(|g| !g.over(a.ts));
                 // a grant takes nothing away that its header does not say it ends
-                if (admin || has.is_some_and(|x| x.may_grant && g.role <= x.role)) && old.is_none_or(|o| o.role <= g.role) {
+                if (admin || ends && own.get(who) == Some(&true) || has.is_some_and(|x| x.may_grant && g.role <= x.role)) && old.is_none_or(|o| o.role <= g.role) {
                     on.insert(*who, Given { since: old.map_or(new.since, |o| o.since.and(new.since).map(|s| s.min(o.since.unwrap_or(s)))), ..new });
                 }
             }

@@ -515,6 +515,8 @@ pub struct Indexes {
     pub entry_actors: JMap<(Tid, Dot), (osis_base::Actor, CommitId)>,
     /// Per role commit, the held ones naming it (`validity::note_names`).
     pub read_by: JSetMap<CommitId, CommitId>,
+    /// What the commits held and pending rest on (`closure::evidence`).
+    pub(crate) acts: crate::closure::evidence::Acts,
     /// Per value aspect whose bodies leave history in order (`retention::leaving`): each held
     /// valid part replaced there, by (replaced-at, commit), in history or not.
     pub leaving: Facts<crate::retention::leaving::Leaving>,
@@ -818,7 +820,8 @@ impl Core {
                 todo.extend(self.ix.commits.get(&c).into_iter().flat_map(|m| &m.view.names).copied());
             }
         }
-        let own = |core: &Core, c: &CommitId| core.sides.names(c) || core.timelines.role_commit(c).is_some_and(|rc| (0..rc.ops.len()).any(|i| core.timelines.gives(&osis_perm::WriteId(*c, i as u32))));
+        let leaves = |core: &Core, c: &CommitId| core.ix.commits.get(c).and_then(|m| m.view.aspects.first().map(|a| a.tid)).is_some_and(|t| core.leave(&core.timelines, &t, c).is_some_and(|l| l.1));
+        let own = |core: &Core, c: &CommitId| core.sides.names(c) || leaves(core, c) || core.timelines.role_commit(c).is_some_and(|rc| (0..rc.ops.len()).any(|i| core.timelines.gives(&osis_perm::WriteId(*c, i as u32))));
         let readers = |core: &Core, c: &CommitId| core.ix.read_by.get(c).into_iter().flatten().copied().collect::<Vec<_>>();
         let outside = |core: &Core, y: &CommitId| !down.contains(y) && core.ix.commits.get(y).is_some_and(|m| m.gives());
         // the least fixed point over `down`, from what gives there by itself or by a reader outside
@@ -833,7 +836,11 @@ impl Core {
             let g = own(self, c) || readers(self, c).iter().any(|y| gives.contains(y) || outside(self, y));
             // a role commit reads through its thing's whole role history: write what moved alone
             if self.ix.commits.get(c).is_some_and(|m| m.kept() != g) {
-                self.ix.commits.update(c, |m| m.set_kept(g));
+                self.change_meta(c, |m| m.set_kept(g));
+            } else if self.ix.said.get(c).is_some_and(|p| p.states) {
+                // a statement's place in its thing's log turns on what names it
+                let m = self.ix.commits.get(c).cloned();
+                self.note_rests(c, m.as_ref());
             }
         }
     }
@@ -855,7 +862,10 @@ impl Core {
         // status moved (its body joins `actor.0` where the walk applies it); the deltas the walk's
         // change reaches (`osis_perm::paths::Changed`)
         let ops: BTreeSet<CommitId> = c.ops.iter().map(|w| w.0).collect();
-        self.judge_gives(ops.iter().copied());
+        // an end moves whether the leaves of its actor after it give (`State::leave`)
+        let ended: Vec<(osis_base::Actor, Tid)> = ops.iter().filter_map(|c| self.ix.held.grant_commit(c)).flat_map(|r| r.ops.iter().filter(|o| o.end != osis_perm::types::End::No).map(|o| (o.actor, o.target))).collect();
+        let leaves: BTreeSet<CommitId> = ended.iter().flat_map(|(a, t)| self.ix.held.writes_on(*a, t, None).map(|p| p.commit).collect::<Vec<_>>()).filter(|c| self.ix.commits.get(c).is_some_and(|m| m.header.role.as_ref().is_some_and(|r| r.opens.is_some()))).collect();
+        self.judge_gives(ops.iter().copied().chain(leaves));
         let unmakings = c.walk.parts.iter().filter(|w| self.ix.commits.get(&w.0).is_some_and(|m| m.header.aspects.get(w.1 as usize).is_some_and(|a| crate::apply::validity::unmaking(&m.header, a)))).map(|w| w.0);
         let moved: BTreeSet<CommitId> = ops.iter().copied().chain(unmakings).chain(c.reached.iter().map(|w| w.0)).collect();
         self.timelines.verdicts_moved(moved.into_iter());
@@ -1120,6 +1130,7 @@ impl Core {
                 followed: Default::default(),
                 reach: Default::default(),
                 kept_at_readers: memo::StampedSet::default(),
+                signs_on: memo::StampedSet::default(),
                 flights: Default::default(),
                 loose: Default::default(),
                 link_actors: Default::default(),
@@ -1448,6 +1459,7 @@ fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     r = then(r, || crate::retention::names::settle(tx));
     r = then(r, || crate::apply::settle_forgotten(tx));
     r = then(r, || crate::retention::handed::settle(tx));
+    r = then(r, || crate::closure::evidence::settle(tx));
     // the node closure follows every change above (spec/sync-set.md §2), and holds
     // what this transaction made
     r = then(r, || crate::closure::settle(tx).and_then(|()| crate::closure::check_written(tx)));
@@ -2109,6 +2121,7 @@ impl Engine {
         fresh.compaction = std::mem::take(&mut self.core.compaction);
         fresh.faults.pulled_anew = self.core.faults.pulled_anew.take();
         fresh.kept_at_readers = std::mem::take(&mut self.core.kept_at_readers);
+        fresh.signs_on = self.core.signs_on.clone();
         // the passes in flight are sync's, stated between transactions
         fresh.flights = std::mem::take(&mut self.core.flights);
         // loose records are carried by sync's entries, with the table judging them

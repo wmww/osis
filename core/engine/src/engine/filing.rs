@@ -47,6 +47,8 @@ impl Core {
         let parts = m.parts();
         let names = m.view.names.clone();
         self.ix.commits.insert(id, m);
+        let m = self.ix.commits.get(&id).cloned();
+        self.note_rests(&id, m.as_ref());
         crate::retention::drops::follow(&mut self.st.ix, &id, parts);
         self.index_kept_settings(&id);
         if parts_moved {
@@ -58,6 +60,7 @@ impl Core {
 
     pub(crate) fn take_meta(&mut self, id: &CommitId) -> Option<Meta> {
         let m = self.ix.commits.remove(id)?;
+        self.note_rests(id, None);
         crate::retention::drops::follow(&mut self.st.ix, id, m.parts());
         self.ix.held.touch_commit(*id);
         // the sides taken in its forks go with it

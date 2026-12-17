@@ -72,11 +72,9 @@ fn reads(g: Option<&PermGrant>) -> bool {
 
 /// A grant of `grant` to `actor` on `target`, or a raise of it, signed as `author` (none: the node
 /// thing), with its boxes at every tip this node holds (spec/keys.md §6). An admin's, or a may-grant
-/// grant where the path gives that (spec/permissions.md §2.3). `leave`: the key actor signing removes
-/// its own grant in the same commit (a single-use link's). `frontier`: the list a grant that audits
+/// grant where the path gives that (spec/permissions.md §2.3). `frontier`: the list a grant that audits
 /// carries.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, actor: Actor, grant: &Grant, leave: Option<Actor>, frontier: Option<osis_perm::Frontier>, history: History) -> Result<Done> {
+pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, actor: Actor, grant: &Grant, frontier: Option<osis_perm::Frontier>, history: History) -> Result<Done> {
     if grant.until == Some(osis_base::Time(0)) {
         return Err(Error::Misuse("`until` 0 is a removal's saying retain"));
     }
@@ -143,10 +141,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
             Some(w)
         }
     };
-    put_grant(&mut m, target, actor, &grant)?;
-    if let Some(l) = leave {
-        removal(tx, &mut m, target, l)?;
-    }
+    put_grant(tx, &mut m, target, actor, &grant)?;
     if let Some(f) = frontier {
         // it audits: below the grant as restored (spec/validity.md §1.1)
         m.ends.push(actor);
@@ -314,7 +309,11 @@ fn lowering(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, oth
         removal(tx, &mut m, target, *a)?;
     }
     if let Some(n) = &new {
-        put_grant(&mut m, target, d.actor, &naming(tx.core, &d.actor, n.clone())?)?;
+        let n = naming(tx.core, &d.actor, n.clone())?;
+        put_grant(tx, &mut m, target, d.actor, &n)?;
+    }
+    if selfr && new_p.is_none_or(|n| n.says_retain()) {
+        m.opens = opens(tx.core, &target, &d.actor);
     }
     if !selfr && let Some(f) = frontier {
         m.frontier(f);
@@ -371,7 +370,23 @@ impl Engine {
     }
 }
 
+/// What a leave of `actor` from `target` opens: every secret of its grant held here (spec/commits.md §2 Opens);
+/// none of a record grant, which no commit made.
+fn opens(core: &State, target: &Tid, actor: &Actor) -> Option<osis_commit::Opens> {
+    let secrets: Vec<[u8; 32]> = core.ix.held.secrets_of(target, actor).collect();
+    let keys = if let Actor::Key(k) = actor { core.keys_of(k).cloned() } else { None };
+    (!secrets.is_empty()).then_some(osis_commit::Opens { keys, secrets })
+}
+
 impl State {
+    /// The secret of the last applied write on `actor`'s grant on `target` held here that has one, else of the
+    /// last held (spec/permissions.md §2.2 `secret`).
+    pub(crate) fn grant_secret(&self, target: &Tid, actor: &Actor) -> Option<[u8; 32]> {
+        let on = self.timelines().on(target)?;
+        let held = on.held_by(*actor).filter_map(|(w, c, _)| Some(((on.is_applied(&w), c.point()), self.ix.held.secret_in(&c.id, actor)?)));
+        held.max_by_key(|x| x.0).map(|x| x.1)
+    }
+
     /// Whom a commit signed as `author` (none: the node thing) acts by: the key actor signing it.
     pub(crate) fn key_actor_of(&self, author: Option<Tid>) -> Result<Actor> {
         let s = author.unwrap_or(self.tid());
@@ -402,7 +417,8 @@ pub(crate) fn finalize_in(tx: &mut Tx<'_>, target: Tid, ended: &[(Actor, PermGra
     for (a, g) in ended {
         removal(tx, &mut m, target, *a)?;
         if g.retain {
-            put_grant(&mut m, target, *a, &naming(tx.core, a, kept_end())?)?;
+            let end = naming(tx.core, a, kept_end())?;
+            put_grant(tx, &mut m, target, *a, &end)?;
         }
     }
     // a writer's write on `roles.0`: judged by the finalize authority, not an admin's
@@ -434,26 +450,25 @@ impl Engine {
 
     /// `grant` handing `history` of what was written before it (spec/keys.md §8 Floors).
     pub fn grant_with(&mut self, target: &Tid, actor: impl Into<Actor>, grant: &Grant, history: History) -> Result<Done> {
-        self.grant_signed_then(None, *target, actor.into(), grant, None, history, |_| Ok(()))
+        self.grant_signed_then(None, *target, actor.into(), grant, history, |_| Ok(()))
     }
 
     /// `grant_history` with the list of what this node received where the grant audits: an admin's below
     /// the grant as restored (spec/validity.md §1.1). Invariant: an explicit write that audits
     /// carries its author's list, else every write of the actor's it puts in question drops,
     /// received or not. `then` runs in the same transaction.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn grant_signed_then(&mut self, author: Option<Tid>, target: Tid, actor: Actor, grant: &Grant, leave: Option<Actor>, history: History, then: impl FnOnce(&mut Tx<'_>) -> Result<()>) -> Result<Done> {
+    pub(crate) fn grant_signed_then(&mut self, author: Option<Tid>, target: Tid, actor: Actor, grant: &Grant, history: History, then: impl FnOnce(&mut Tx<'_>) -> Result<()>) -> Result<Done> {
         let who = self.core.key_actor_of(author)?;
         let audits = self.core.role_now(who, &target) == Some(Role::Admin) && self.needs_frontier(&target, actor, Some(grant));
         let (frontier, covers) = match audits {
             true => {
-                let ops = std::iter::once((actor, Some(perm_grant(grant)))).chain(leave.map(|l| (l, None))).map(|(actor, grant)| osis_perm::GrantOp { target, actor, grant, end: End::Named }).collect();
+                let ops = vec![osis_perm::GrantOp { target, actor, grant: Some(perm_grant(grant)), end: End::Named }];
                 self.lowering_frontier(target, ops)?
             }
             false => (None, Vec::new()),
         };
         let mut done = self.run(|tx| {
-            let done = grant_history(tx, author, target, actor, grant, leave, frontier, history)?;
+            let done = grant_history(tx, author, target, actor, grant, frontier, history)?;
             then(tx)?;
             Ok(done)
         })?;

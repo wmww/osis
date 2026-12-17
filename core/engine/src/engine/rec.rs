@@ -433,15 +433,20 @@ impl Rec for crate::apply::validity::PermParts {
                 Value::List(vec![Value::uint(*ai as u64), Value::List(es)])
             })
             .collect();
-        Value::List(vec![Value::List(grants), Value::List(self.keys.values().map(osis_base::ActorKeys::to_value).collect())])
+        Value::List(vec![Value::List(grants), Value::List(self.keys.values().map(osis_base::ActorKeys::to_value).collect()), Value::List(self.secrets.iter().map(|(a, s)| Value::List(vec![a.to(), Value::Bytes(s.to_vec())])).collect())])
     }
     fn from(v: &Value) -> Option<Self> {
         let Value::List(v) = v else { return None };
-        let [Value::List(grants), Value::List(keys)] = v.as_slice() else { return None };
+        let [Value::List(grants), Value::List(keys), Value::List(secrets)] = v.as_slice() else { return None };
         let mut out = crate::apply::validity::PermParts::default();
         for k in keys {
             let k = osis_base::ActorKeys::from_value(k)?;
             out.keys.insert(k.id(), k);
+        }
+        for s in secrets {
+            let Value::List(s) = s else { return None };
+            let [a, Value::Bytes(b)] = s.as_slice() else { return None };
+            out.secrets.insert(Rec::from(a)?, b.as_slice().try_into().ok()?);
         }
         for p in grants {
             let Value::List(p) = p else { return None };

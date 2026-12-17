@@ -653,7 +653,7 @@ pub(crate) fn records(g: &mut impl Ground, s: &Unit, open: bool, since: u64) -> 
 }
 
 /// What a source's stand of S's sealed records is kept by: no commit's ID.
-pub(crate) const RECORDS: BodyId = BodyId { commit: CommitId([0; 32]), ends: None, header: true };
+pub(crate) const RECORDS: BodyId = BodyId { commit: CommitId([0; 32]), ends: None, header: true, grants: false };
 
 /// A freed link's acts per unit, and whether an entry of it is still known here.
 pub(crate) type Freed = (BTreeSet<(Unit, Act)>, bool);

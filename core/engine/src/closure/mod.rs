@@ -16,6 +16,7 @@
 //! removal costs at most twice the smaller search, never the target's fan-in from outside.
 
 pub(crate) mod units;
+pub mod evidence;
 pub mod used;
 
 use crate::engine::maps::{Indexed, JMap, JSet, JSetMap};

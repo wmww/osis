@@ -86,6 +86,11 @@ pub(crate) fn wait_if_own(tx: &mut Tx<'_>, c: &CommitId) {
     }
 }
 
+/// Whether an own self-removal from `t` waits to be out.
+pub(crate) fn waits_on(st: &crate::engine::State, t: &Tid) -> bool {
+    st.ix.held_wait.iter().any(|c| st.ix.commits.get(c).is_some_and(|m| m.view.aspects.first().is_some_and(|a| a.tid == *t)))
+}
+
 fn own_self_removal(st: &crate::engine::State, c: &CommitId) -> bool {
     self_removes(st, c, |a, _| st.has(a))
 }

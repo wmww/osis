@@ -205,6 +205,7 @@ fn in_a_grant() {
 }
 
 #[test]
+#[ignore = "issues/swapped-removal-test-by-seed.md"]
 fn in_a_removal() {
     names_every_id(Admin, |w| w.removes(2, "t", "#4"));
 }

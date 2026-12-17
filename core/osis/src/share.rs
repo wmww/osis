@@ -290,7 +290,7 @@ fn grant(e: &osis_engine::Engine, t: &Tid, role: Role, o: GrantOpts) -> Result<c
         return Err(Error::Invalid("retain_copy is for a grant with an until".into()));
     }
     let retain = o.until.is_some() && o.retain_copy.unwrap_or_else(|| e.retains_by_default(t));
-    Ok(ct::Grant { role, until: o.until, may_grant: o.may_grant, retain, floor: None, keys: None })
+    Ok(ct::Grant { role, until: o.until, may_grant: o.may_grant, retain, floor: None, keys: None, secret: None })
 }
 
 /// Whether an admin's grant of `role` to `h` on `t` would lower `h`'s grant still in the state (a
@@ -520,7 +520,7 @@ impl Osis {
         let Some(role) = role else { return Ok(None) };
         let cur = self.grants(t)?.get(&m).copied().ok_or(Error::Invalid(format!("{m} holds no role on {t}")))?;
         let held = self.engine(|e| e.roster(&t).remove(&m));
-        Ok(Some(ct::Grant { role, until: cur.until, may_grant: cur.may_grant, retain: cur.until.is_some() && cur.retain_copy, floor: held.and_then(|x| x.floor), keys: None }))
+        Ok(Some(ct::Grant { role, until: cur.until, may_grant: cur.may_grant, retain: cur.until.is_some() && cur.retain_copy, floor: held.and_then(|x| x.floor), keys: None, secret: None }))
     }
 
     /// Lowers or removes the grant of `m` on `t`: the lowering with this node's frontier and the
@@ -724,7 +724,7 @@ impl Osis {
     }
 
     /// The links that still work made with an `admin` (`make_link`) this node holds, whichever
-    /// node made them: an admin of that `admin` ends them (`end_link`). Filter by
+    /// node made them: an admin of that `admin` ends them (`end_link`). None it left (`leave`). Filter by
     /// `LinkInfo::target`. `Unsupported` on a client with a thing of its own, which is also why a node
     /// connected with a client secret adds none.
     pub fn links(&self) -> Result<Vec<LinkInfo>> {
@@ -734,6 +734,7 @@ impl Osis {
         self.engine(|e| {
             let held = e.held_links()?.to_vec();
             Ok(held.into_iter().filter_map(|h| {
+                e.node_role(&h.k)?;
                 let g = e.roster(&h.k).remove(&Actor::Key(h.l))?;
                 // the least of what the link's thing holds on the target and what the link gives of it. With the
                 // target not here yet, what the link was made with

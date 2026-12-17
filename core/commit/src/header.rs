@@ -6,7 +6,7 @@ use crate::cbor::item;
 use crate::path::{Paths, Split, ThingPath};
 use osis_base::cbor::{Item, MAJOR_TAG, head, put_array, put_bool, put_bytes, put_link, put_map, put_text, put_uint};
 use osis_base::format::{CHUNK_THRESHOLD, FORMAT_VERSION, MAX_BLOB, MAX_OBJECT_DEPTH, TAG_SET, TID_LEN};
-use osis_base::{Actor, Ak, CommitId, Limits, Link, Reader, KeyActorId, KeyId, Tid, Ts};
+use osis_base::{Actor, ActorKeys, Ak, CommitId, Limits, Link, Reader, KeyActorId, KeyId, Tid, Ts};
 use std::sync::Arc;
 use osis_crdt::DeltaKind;
 use osis_crypto::{Domain, Secret32, VerifyingKey};
@@ -152,9 +152,31 @@ pub struct RoleHead {
     /// it ends.
     pub ends: Vec<Actor>,
     pub closes: bool,
-    /// Whether it gives anyone more than plain read. Invariant: so a commit that may have let its later
-    /// author write is told from one that only adds a reader, which a log leaves out by rule.
-    pub raises: bool,
+    /// A mark of each grant its `roles.0` part puts (`grant_mark`). Invariant: whoever is shown one grant of
+    /// an actor knows every commit that writes another, with its part or without, and nobody else does.
+    pub marks: Vec<[u8; 32]>,
+    /// What a leave opens (spec/commits.md §2 Opens).
+    pub opens: Option<Opens>,
+}
+
+/// What the header of a leave says of the grant it removes (spec/commits.md §2 Opens).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Opens {
+    /// The public keys of a key actor that leaves.
+    pub keys: Option<ActorKeys>,
+    /// The secrets of that grant, ascending.
+    pub secrets: Vec<[u8; 32]>,
+}
+
+/// The mark of a grant to `actor` whose secret is `secret`, in a header of blind `blind` (spec/commits.md §2
+/// Marks). Invariant: it binds the actor, as every reader of a thing knows every secret on it: none of them can
+/// claim a grant by another's.
+pub fn grant_mark(secret: &[u8; 32], blind: &[u8; 16], actor: &Actor) -> [u8; 32] {
+    let mut input = Vec::new();
+    put_array(&mut input, 2);
+    put_bytes(&mut input, blind);
+    input.extend(actor_bytes(actor));
+    *osis_crypto::kdf::kdf(osis_crypto::kdf::GRANT_MARK, secret, &input).expose()
 }
 
 impl RoleHead {
@@ -179,16 +201,21 @@ impl RoleHead {
         self.supersedes.dedup();
         self.ends.sort_by_cached_key(actor_bytes);
         self.ends.dedup();
+        for l in [Some(&mut self.marks), self.opens.as_mut().map(|o| &mut o.secrets)].into_iter().flatten() {
+            l.sort();
+            l.dedup();
+        }
     }
 
     /// Whether each list is ascending and distinct, and no commit in both.
     pub(crate) fn ordered(&self) -> bool {
         let sorted = |x: &[CommitId]| x.is_sorted_by(|a, b| a < b);
-        sorted(&self.basis) && sorted(&self.beside) && self.supersedes.is_sorted_by(|a, b| a < b) && self.ends.is_sorted_by(|a, b| actor_bytes(a) < actor_bytes(b)) && !self.beside.iter().any(|c| self.basis.binary_search(c).is_ok())
+        let rising = |x: &[[u8; 32]]| x.is_sorted_by(|a, b| a < b);
+        sorted(&self.basis) && sorted(&self.beside) && self.supersedes.is_sorted_by(|a, b| a < b) && self.ends.is_sorted_by(|a, b| actor_bytes(a) < actor_bytes(b)) && rising(&self.marks) && self.opens.as_ref().is_none_or(|o| rising(&o.secrets)) && !self.beside.iter().any(|c| self.basis.binary_search(c).is_ok())
     }
 
     fn put(&self, out: &mut Vec<u8>) {
-        put_array(out, 6);
+        put_array(out, 6 + usize::from(self.opens.is_some()));
         put_array(out, self.basis.len());
         self.basis.iter().for_each(|c| put_bytes(out, &c.0));
         put_array(out, self.supersedes.len());
@@ -198,18 +225,49 @@ impl RoleHead {
         put_array(out, self.ends.len());
         self.ends.iter().for_each(|a| out.extend(actor_bytes(a)));
         put_bool(out, self.closes);
-        put_bool(out, self.raises);
+        put_array(out, self.marks.len());
+        self.marks.iter().for_each(|m| put_bytes(out, m));
+        if let Some(o) = &self.opens {
+            put_array(out, 2);
+            match &o.keys {
+                Some(k) => out.extend(osis_base::encode(&k.to_value())),
+                None => put_array(out, 0),
+            }
+            put_array(out, o.secrets.len());
+            o.secrets.iter().for_each(|x| put_bytes(out, x));
+        }
     }
 
     fn read(r: &mut Reader<'_>) -> Result<RoleHead, Error> {
-        if r.array()? != 6 {
+        let n = r.array()?;
+        if !matches!(n, 6 | 7) {
             return Err(Error::Malformed("role head arity"));
         }
         let basis = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
         let supersedes = read_items(r, MIN_ID, |r| Ok(KeyId(r.fixed::<32>()?)))?;
         let beside = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
         let ends = read_items(r, MIN_ACTOR, read_actor)?;
-        Ok(RoleHead { basis, supersedes, beside, ends, closes: read_bool(r)?, raises: read_bool(r)? })
+        let closes = read_bool(r)?;
+        let marks = read_items(r, MIN_ID, |r| Ok(r.fixed::<32>()?))?;
+        let opens = if n == 7 { Some(Opens::read(r)?) } else { None };
+        Ok(RoleHead { basis, supersedes, beside, ends, closes, marks, opens })
+    }
+}
+
+impl Opens {
+    fn read(r: &mut Reader<'_>) -> Result<Opens, Error> {
+        if r.array()? != 2 {
+            return Err(Error::Malformed("what a leave opens"));
+        }
+        let keys = match osis_base::decode(r.item()?, &LIMITS)? {
+            osis_base::Value::List(l) if l.is_empty() => None,
+            v => Some(ActorKeys::from_value(&v).ok_or(Error::Malformed("a key actor's public keys"))?),
+        };
+        let secrets = read_items(r, MIN_ID, |r| Ok(r.fixed::<32>()?))?;
+        if secrets.is_empty() {
+            return Err(Error::Malformed("a leave that opens no grant"));
+        }
+        Ok(Opens { keys, secrets })
     }
 }
 

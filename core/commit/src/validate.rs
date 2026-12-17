@@ -29,8 +29,14 @@ impl Header {
                 return Err(Error::Invalid("superseded keys without a new one"));
             }
             let writes = |ak: &str| self.aspects.iter().any(|a| a.ak.as_str() == ak);
-            if (!r.ends.is_empty() || r.raises) && !writes(ROLES) || r.closes && !writes(ACTOR) {
+            if (!r.ends.is_empty() || !r.marks.is_empty()) && !writes(ROLES) || r.closes && !writes(ACTOR) {
                 return Err(Error::Invalid("an end or a grant without the part that makes it"));
+            }
+            if r.opens.as_ref().is_some_and(|o| r.ends.is_empty() || o.keys.as_ref().is_some_and(|k| !r.ends.contains(&osis_base::Actor::Key(k.id())))) {
+                return Err(Error::Invalid("opening a grant it does not end"));
+            }
+            if r.opens.is_some() && !r.marks.is_empty() {
+                return Err(Error::Invalid("a leave that puts a grant"));
             }
         }
         // one path in the clear for every thing, or the split form: an entry per thing written,

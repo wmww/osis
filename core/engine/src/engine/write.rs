@@ -83,8 +83,9 @@ pub struct Mutation {
     /// (spec/commits.md §2).
     pub(crate) ends: Vec<Actor>,
     pub(crate) closes: bool,
-    /// Whether it gives anyone more than plain read.
-    pub(crate) raises: bool,
+    /// The grants a role commit puts, each with its secret, and what a leave opens (spec/commits.md §2).
+    pub(crate) puts: Vec<(Actor, [u8; 32])>,
+    pub(crate) opens: Option<osis_commit::Opens>,
     /// A `keys.0` part that adds nothing goes out: a statement (spec/commits.md §2).
     pub(crate) states: bool,
     /// The path a role commit states, where its flow read it (a lowering by an admin its own
@@ -104,7 +105,7 @@ fn ak_of<K: RawKey>(key: &K) -> Result<Ak> {
 
 impl Mutation {
     pub fn new() -> Mutation {
-        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), acts_for: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, author: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, path: None, supersedes: Vec::new(), head: None, ends: Vec::new(), closes: false, raises: false, states: false }
+        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), acts_for: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, author: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, path: None, supersedes: Vec::new(), head: None, ends: Vec::new(), closes: false, puts: Vec::new(), opens: None, states: false }
     }
 
     /// A statement on `t` along `path`: it names no role commit, and none names it.
@@ -740,6 +741,8 @@ pub(crate) struct CommitPlan {
     pub key: Option<osis_base::KeyActorId>,
     /// What a role commit names of its thing's others (spec/commits.md §2 Basis).
     pub role: Option<osis_commit::RoleHead>,
+    /// The grants it puts, each with its secret.
+    pub puts: Vec<(Actor, [u8; 32])>,
     /// The own-cover marker (`retention::snapshot::write_own_cover`).
     pub own_cover: bool,
     /// The things whose derived key it records: their paths go through their mint admin
@@ -950,6 +953,7 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
     b.undoes = plan.undoes;
     b.frontier = plan.frontier.map(|f| f.ids());
     b.role = plan.role;
+    b.puts = plan.puts;
     b.own_cover = plan.own_cover;
     // a commit built in a memory transaction is a memory commit (spec/commits.md §2, §3)
     b.ephemeral = tx.txn.is_memory().then_some(osis_commit::EphClass::Plain);
@@ -1114,7 +1118,7 @@ fn role_head(tx: &Tx<'_>, m: &mut Mutation) -> Result<osis_commit::RoleHead> {
         None => tx.core.role_head(&t),
     };
     head.supersedes = std::mem::take(&mut m.supersedes);
-    (head.ends, head.closes, head.raises) = (std::mem::take(&mut m.ends), m.closes, m.raises);
+    (head.ends, head.closes, head.opens) = (std::mem::take(&mut m.ends), m.closes, m.opens.take());
     head.sort();
     Ok(head)
 }
@@ -1208,7 +1212,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         Kind::Role => Some(role_head(tx, &mut m)?),
         _ => None,
     };
-    let base = CommitPlan { kind, ts, acts_for: m.acts_for.unwrap_or(node), form: Form::Commit, creates: std::mem::take(&mut m.creates), purge: std::mem::take(&mut m.purge), undoes: None, frontier: m.frontier.take(), author: node, key, role, own_cover: false, frozen_on, path: m.path.take() };
+    let base = CommitPlan { kind, ts, acts_for: m.acts_for.unwrap_or(node), form: Form::Commit, creates: std::mem::take(&mut m.creates), purge: std::mem::take(&mut m.purge), undoes: None, frontier: m.frontier.take(), author: node, key, role, puts: std::mem::take(&mut m.puts), own_cover: false, frozen_on, path: m.path.take() };
     if !m.unchecked {
         check_acts(tx.core, node, &|t| base.creates.get(t), &base.acts_for, ts)?;
     }

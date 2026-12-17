@@ -115,6 +115,15 @@ impl State {
         }
         let mine = |a: &Tid| *a == me || self.role_there(a).is_some();
         let by: Vec<Tid> = self.standing(t).into_iter().filter_map(|(a, _)| a.thing()).filter(|a| !a.is_public() && mine(a)).collect();
+        // it can show the keys of no actor it has `t` by, so it signs
+        let syncs = !by.is_empty() && by.iter().all(|a| *a != me && self.role_there(a) == Some(Role::Sync));
+        if syncs && let Some(path) = self.signature_owed(t, Role::Sync) {
+            return Some(path);
+        }
+        // and its stamps and deletes are judged by what it signed there
+        if self.signs_on.contains(t) && let Some(path) = self.signature_owed(t, Role::Write) {
+            return Some(path);
+        }
         if by.is_empty() || by.iter().any(|a| self.shows_used(t, a)) || self.fork_pending(t) {
             return None;
         }
@@ -137,8 +146,24 @@ impl State {
         (alone || self.flights.none() || self.complete_pass(t)).then_some(path)
     }
 
+    /// Whether a role commit of this node's own along `path` stands on `t`: what its holders judge that path by.
+    fn states_along(&self, t: &Tid, path: &Path) -> bool {
+        let along = |m: &Meta| m.header.author == self.tid() && m.gives() && matches!(&m.header.path, osis_commit::Paths::One(p) if p.things == path.things && p.direct == path.direct);
+        self.role_commits(t).any(|(_, m)| along(m))
+    }
+
+    /// The path of the statement this node owes `t` for what it signs to its holders by `role` there, a proof
+    /// (spec/sync-opens.md §2 Signed proof) or a stamp: no role commit of its own along that path stands, and what it
+    /// signs rests on nothing else a unit carries.
+    fn signature_owed(&self, t: &Tid, role: Role) -> Option<Path> {
+        let me = self.tid();
+        let (things, direct) = self.time.at(|now| (self.timelines().path_now(&me, t, Need::Role(role), ts_at(now)).map(|x| (x.0, x.1)), None))?;
+        let path = Path { purge: 0, things, direct };
+        (!path.things.is_empty() && !self.fork_pending(t) && !self.states_along(t, &path)).then_some(path)
+    }
+
     /// This node's own thing's role on actor `a`, whether or not it counts here (`grants_count`).
-    fn role_there(&self, a: &Tid) -> Option<Role> {
+    pub(super) fn role_there(&self, a: &Tid) -> Option<Role> {
         sure(Cutoff::get_in(&mut &*self, |s| &s.keys.roles, a, |s, a| Ok(s.read_role_there(a))))
     }
 
@@ -156,6 +181,16 @@ impl State {
 }
 
 impl crate::Engine {
+    /// `signs_as`, for a stamp or a delete about to be signed: a blind store judges it by a role commit of this node's
+    /// along the path it states, so one is owed where none stands (spec/sync-judgement.md §2 Statement).
+    pub fn signs_for(&mut self, t: &Tid) -> Option<crate::sync::SignsAs> {
+        let w = self.signs_as(t)?;
+        if !w.by.path.things.is_empty() && !self.core.signs_on.contains(t) {
+            self.core.signs_on.insert(*t);
+        }
+        Some(w)
+    }
+
     /// Whether `t` shows actor `m` used (`State::shows_used`).
     pub fn shows_used(&self, t: &Tid, m: &Tid) -> bool {
         self.judged(|st| st.shows_used(t, m))

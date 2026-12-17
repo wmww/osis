@@ -1714,7 +1714,7 @@ fn make_account(e: &mut Engine) -> osis_engine::Result<(Tid, Tid)> {
 
 /// A plain grant of `role`: no `until`, may-grant flag, retain or floor.
 pub fn grant(role: osis_base::Role) -> osis_schema::core_types::Grant {
-    osis_schema::core_types::Grant { role, until: None, may_grant: false, retain: false, floor: None, keys: None }
+    osis_schema::core_types::Grant { role, until: None, may_grant: false, retain: false, floor: None, keys: None, secret: None }
 }
 
 /// Two nodes, each with an account of its own, quiet.

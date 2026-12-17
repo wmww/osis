@@ -77,13 +77,24 @@ fn seen(p: &mut Peer, things: &[Tid]) -> Vec<String> {
 /// missing fetched from those who have `made`.
 fn rest(p: &mut Peer, made: &[Package]) {
     p.tick().unwrap();
+    fetch(p, made).unwrap();
     p.engine.passes_in_flight(&BTreeSet::new()).unwrap();
     p.engine.role_duties().unwrap();
+    // as sync does once its entries went
+    let left = p.engine.left_closure();
+    p.engine.released(&left).unwrap();
     p.reexamine().unwrap();
+    fetch(p, made).unwrap();
+}
+
+/// The parts missing of commits held, from those who have `made`: the grants of who signed what came are among them,
+/// shown once used.
+fn fetch(p: &mut Peer, made: &[Package]) -> Result<()> {
     let missing = p.engine.commit_parts_missing();
     for pk in made.iter().filter(|x| missing.get(&x.id).is_some_and(|m| !m.is_empty())) {
-        p.receive(pk).unwrap();
+        p.receive(pk)?;
     }
+    Ok(())
 }
 
 impl Sweep {
@@ -407,9 +418,11 @@ fn sweep(how: How, part: Part) -> BTreeSet<Step> {
     });
     assert_eq!(w.nodes[2].engine.keys_stand(&m).1, 0, "nothing opens");
     // node 3 follows the actor's log, and boxes its new key when its pass ends
+    let made = w.made.clone();
     for pk in &new {
         w.op("a log followed", 3, true, |p| {
             p.receive(pk)?;
+            fetch(p, &made)?;
             p.engine.passes_in_flight(&BTreeSet::new())
         });
     }
@@ -475,7 +488,7 @@ sweeps! {
     writing: Writing [Step::Part, Step::Cover, Step::Resnapshot],
     hearing: Hearing [Step::Part, Step::Commit],
     removing: Removing [Step::Part, Step::Keys, Step::Addenda, Step::Drop],
-    told: Told [Step::Part, Step::Keys, Step::Drop],
+    told: Told [Step::Commit, Step::Part, Step::Keys, Step::Drop],
     leaving: Leaving [Step::Part, Step::Keys, Step::Drop],
 }
 

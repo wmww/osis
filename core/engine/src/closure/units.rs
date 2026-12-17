@@ -8,6 +8,7 @@
 //! held are held as any other's, kept while a held thing needs them (`retention::needed`) and read by
 //! `State::role_reading`; what its log left out reads as absent.
 
+use super::evidence::By;
 use crate::engine::{Engine, State};
 use crate::error::Result;
 use crate::sync::{Holding, Unit};
@@ -38,12 +39,32 @@ impl State {
         out
     }
 
-    /// Whether `m`, an actor not held, is wanted for what it gives: this node reads a thing by it and by no actor it
-    /// holds, so the keys it opens that thing with are in `m`'s role commits (spec/sync-set.md §2 Wanted).
+    /// Whether `m`, an actor not held, is wanted for what it gives, or may (`may_give`): this node reads a thing by it
+    /// and by no actor it holds, so the keys it opens that thing with are in `m`'s role commits (spec/sync-set.md §2 Wanted).
     ///
     /// Invariant: an actor held already gives the thing wants none, so a grant another makes on it brings the node to
     /// name no other actor it reads.
     pub(crate) fn on_way(&self, m: &Tid) -> bool {
+        self.gives_on_way(m) || !m.is_public() && !self.ix.closure.reaches(m) && self.may_give(m, &mut BTreeSet::from([*m]))
+    }
+
+    /// Whether a thing this node wants, and has no role on that it knows of, names actor `m`, not held: what `m` gives
+    /// it is shown to it by `m`'s own roster alone, as no log shows a grant nobody used (spec/sync-judgement.md §2
+    /// Logs). It asks for `m`, and whoever knows of its role there answers.
+    ///
+    /// Invariant: it asks for every such actor alike, so asking tells nobody which of them it has a role on.
+    fn may_give(&self, m: &Tid, seen: &mut BTreeSet<Tid>) -> bool {
+        let by: Vec<Tid> = self.ix.held.named_on(m).copied().filter(|x| self.grant_now(x, &Actor::Thing(*m)).is_some() || self.mint_admin(x) == Some(*m)).collect();
+        by.into_iter().any(|x| seen.insert(x) && self.role_there(&x).is_none() && !self.had_by(&x) && (self.ix.closure.wants(&x) || self.followed.contains(&x) && !self.ix.closure.holds(&x) || !self.ix.closure.reaches(&x) && self.may_give(&x, seen)))
+    }
+
+    /// Whether this node knows by what it has or had a role on `x`: a write on a grant of its own, there or on an actor
+    /// on the way to it. One that was removed asks nobody else.
+    fn had_by(&self, x: &Tid) -> bool {
+        self.ix.held.actors_of(x).any(|a| self.its_own(a))
+    }
+
+    fn gives_on_way(&self, m: &Tid) -> bool {
         let (mut seen, mut go) = (BTreeSet::from([*m]), vec![*m]);
         while let Some(y) = go.pop() {
             if m.is_public() || self.ix.closure.reaches(&y) || !self.has_read(&y) {
@@ -88,7 +109,7 @@ impl State {
         self.reached_by(m, &mut |x| self.brings_logs(x))
     }
 
-    fn brings_logs(&self, t: &Tid) -> bool {
+    pub(crate) fn brings_logs(&self, t: &Tid) -> bool {
         self.ix.closure.reaches(t) || self.followed.contains(t)
     }
 
@@ -110,21 +131,20 @@ impl State {
     }
 
     /// What the log of `m` shows of held commit `c`, by part (spec/sync-judgement.md §2 Logs): none where it
-    /// is no role commit of `m` that gives. Its header always goes.
-    ///
-    /// Invariant: no follower learns who plainly reads `m`: a grant giving that alone is shown once a commit
-    /// shown has it as evidence: a write that ends or raises it, or one signed along it.
-    pub(crate) fn log_parts(&self, m: &Tid, c: &CommitId) -> Option<BTreeSet<usize>> {
+    /// is no role commit of `m` that gives, or a statement nothing names. Its header always goes; its `roles.0` part, `evidence::shown_on`, where a
+    /// role commit of `m` rests on a grant it writes. And whether that part is wanted here and not held.
+    pub(crate) fn log_parts(&self, m: &Tid, c: &CommitId) -> Option<(BTreeSet<usize>, bool)> {
         let x = self.ix.commits.get(c).filter(|x| x.view.kind.is_role() && x.view.aspects.iter().all(|a| a.tid == *m))?;
-        if !self.gives(c) {
+        if !self.gives(c) || self.unlogged(c) {
             return None;
         }
-        let plain = |g: &Option<osis_perm::Grant>| g.is_some_and(|g| g.role == osis_base::Role::Read && !g.may_grant && !g.says_retain());
-        let used = self.uses(m);
-        let reads_plainly = |a: &Actor| !used.contains(a) && self.ix.held.writes_on(*a, m, None).all(|p| self.ix.held.grant_commit(&p.commit).is_some_and(|r| r.ops.iter().filter(|o| o.actor == *a && o.target == *m).all(|o| plain(&o.grant))));
-        let hidden = self.ix.held.grant_commit(c).is_some_and(|r| r.ops.iter().all(|o| reads_plainly(&o.actor)));
-        let shown = |ak: &str| ak != "secrets.0" && !(hidden && ak == "roles.0");
-        Some(x.view.aspects.iter().enumerate().filter(|(ai, a)| x.holds(*ai) && shown(a.ak.as_str())).map(|x| x.0).collect())
+        let grants = self.shown_on(m, &[By::Role], c).or_else(|| self.shown_on(m, &[By::Waits, By::Idle], c).filter(|g| !g.1));
+        let of = |ai: usize, ak: &str| match ak {
+            "secrets.0" => false,
+            osis_commit::retention::ROLES => grants.is_some_and(|g| g.0 == ai),
+            _ => true,
+        };
+        Some((x.view.aspects.iter().enumerate().filter(|(ai, a)| x.holds(*ai) && of(*ai, a.ak.as_str())).map(|x| x.0).collect(), grants.is_some_and(|g| !g.1)))
     }
 }
 
@@ -358,7 +378,7 @@ impl Engine {
 
     /// What the log of actor `m` shows of held role commit `c`, by part index (`State::log_parts`).
     pub fn log_parts(&self, m: &Tid, c: &CommitId) -> Option<BTreeSet<usize>> {
-        self.judged(|st| st.log_parts(m, c))
+        self.judged(|st| st.log_parts(m, c).map(|x| x.0))
     }
 
     /// The log units of the actors `t` reaches (spec/sync-judgement.md §2 Logs).

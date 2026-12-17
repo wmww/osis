@@ -21,7 +21,7 @@ fn fixed_lengths_and_unknown_cases() {
     let e = KemKey::from_value(&Value::Enum(2, Some(Box::new(Value::Bytes(vec![]))))).unwrap_err();
     assert_eq!((e.kind.clone(), e.class()), (PathErrorKind::UnknownCase(2), ErrorClass::Parked));
     // An unknown role case in a grant: parked, with the path.
-    let mut m = ROLES.encode(&BTreeMap::from([(tid(1).into(), Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None, keys: None })]));
+    let mut m = ROLES.encode(&BTreeMap::from([(tid(1).into(), Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None, keys: None, secret: None })]));
     if let Value::Map(mm) = &mut m {
         let e = mm.get_mut(&Value::Weak(tid(1))).unwrap();
         if let Value::Map(f) = e {

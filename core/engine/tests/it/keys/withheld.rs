@@ -13,12 +13,17 @@ fn showing(pack: &Package, keep: &[&str]) -> Package {
 
 impl World {
     /// Node `by` signs a role commit on `on`, which every other node gets `keep` of.
+    pub(super) fn signs(&mut self, by: usize, on: &str, ends: &[&str], list: bool, grants: &[(&str, Option<Role>)], keep: &[&str]) -> Package {
+        self.signs_with(by, on, ends, list, grants, keep, |_, _| ())
+    }
+
+    /// `signs`, its header marking the grants `head` leaves and opening what it says.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn signs(&mut self, by: usize, on: &str, ends: &[&str], raises: bool, list: bool, grants: &[(&str, Option<Role>)], keep: &[&str]) -> Package {
+    pub(super) fn signs_with(&mut self, by: usize, on: &str, ends: &[&str], list: bool, grants: &[(&str, Option<Role>)], keep: &[&str], head: impl FnOnce(&mut Vec<(Actor, [u8; 32])>, &mut Option<osis_commit::Opens>)) -> Package {
         let t = self.things[on];
         let ends: Vec<Actor> = ends.iter().map(|a| self.actor(a)).collect();
         let grants: Vec<_> = grants.iter().map(|(a, r)| (self.actor(a), r.map(grant))).collect();
-        let c = self.nodes[by].engine.sign_role(&t, &ends, raises, list, &grants).unwrap().unwrap();
+        let c = self.nodes[by].engine.sign_role(&t, &ends, list, &grants, head).unwrap().unwrap();
         self.nodes.iter().for_each(|p| p.clock.advance(1_000));
         let mut pack = self.nodes[by].engine.package(&c).unwrap().unwrap();
         pack.bytes = self.nodes[by].engine.take_forged(&c).unwrap();
@@ -27,6 +32,11 @@ impl World {
             let _ = self.nodes[i].receive(&pack);
         }
         pack
+    }
+
+    /// Node `i` is served `pack` as it is, by a server that may hold parts of it back.
+    pub(super) fn serves(&mut self, i: usize, pack: &Package) -> osis_engine::Result<osis_engine::Ingested> {
+        self.nodes[i].receive(pack)
     }
 
     pub(super) fn role(&self, i: usize, on: &str, who: &str) -> Option<Role> {
@@ -42,7 +52,7 @@ fn a_header_alone_stops_nobody() {
     let every = ["#0", "#1", "#2", "#3"];
     for on in ["t", "M"] {
         for removed in [false, true] {
-            for (ends, raises, list) in [(&[][..], false, false), (&[], true, false), (&every, true, true), (&every, false, false)] {
+            for (ends, gives, list) in [(&[][..], Read, false), (&[], Admin, false), (&every, Admin, true), (&every, Read, false)] {
                 let mut w = World::new(4);
                 w.make(&["M", "t"]);
                 w.given(&[("M", "#1", Read), ("M", "#2", Read), ("t", "M", Read), ("t", "#1", Read), ("t", "#3", Write)]);
@@ -55,8 +65,8 @@ fn a_header_alone_stops_nobody() {
                 }
                 w.gone.insert(1);
                 // its part ends them or gives itself admin: kept back
-                let says: Vec<(&str, Option<Role>)> = if ends.is_empty() { vec![("#1", Some(if raises { Admin } else { Read }))] } else { ends.iter().map(|a| (*a, None)).collect() };
-                w.signs(1, on, ends, raises, list, &says, &[]);
+                let says: Vec<(&str, Option<Role>)> = if ends.is_empty() { vec![("#1", Some(gives))] } else { ends.iter().map(|a| (*a, None)).collect() };
+                w.signs(1, on, ends, list, &says, &[]);
                 w.removes(0, "M", "#2");
                 let c = w.writes(3, "t", "one").expect(&case);
                 w.tell();
@@ -75,25 +85,29 @@ fn a_header_alone_stops_nobody() {
 #[test]
 fn a_part_that_does_otherwise_than_its_header() {
     let full = &["roles.0"][..];
-    type Case = (&'static str, &'static [&'static str], bool, &'static [(&'static str, Option<Role>)], [Option<Role>; 2]);
-    // #1's and #2's role after, both writers before
+    type Case = (&'static str, &'static [&'static str], Option<bool>, &'static [(&'static str, Option<Role>)], [Option<Role>; 2]);
+    // whether its header marks a grant none is put of, or none of those put; #1's and #2's role after, both writers before
     let cases: [Case; 7] = [
-        ("removes whom it does not name", &[], false, &[("#1", None)], [Some(Write), Some(Write)]),
-        ("removes one besides", &["#2"], false, &[("#1", None), ("#2", None)], [Some(Write), None]),
-        ("leaves out whom it names", &["#1", "#2"], false, &[("#1", None)], [None, None]),
-        ("makes an admin and does not say", &["#2"], false, &[("#1", Some(Admin)), ("#2", None)], [Some(Write), None]),
+        ("removes whom it does not name", &[], None, &[("#1", None)], [Some(Write), Some(Write)]),
+        ("removes one besides", &["#2"], None, &[("#1", None), ("#2", None)], [Some(Write), None]),
+        ("leaves out whom it names", &["#1", "#2"], None, &[("#1", None)], [None, None]),
+        ("puts a grant it does not mark", &["#2"], Some(false), &[("#1", Some(Admin)), ("#2", None)], [Some(Write), None]),
         // no fault, but it does nothing
-        ("lowers whom it does not name", &[], false, &[("#1", Some(Read))], [Some(Write), Some(Write)]),
-        ("lowers one besides", &["#2"], false, &[("#1", Some(Read)), ("#2", None)], [Some(Write), None]),
-        ("says it makes an admin, and does not", &["#2"], true, &[("#2", None)], [Some(Write), None]),
+        ("lowers whom it does not name", &[], None, &[("#1", Some(Read))], [Some(Write), Some(Write)]),
+        ("lowers one besides", &["#2"], None, &[("#1", Some(Read)), ("#2", None)], [Some(Write), None]),
+        ("marks a grant it does not put", &["#2"], Some(true), &[("#2", None)], [Some(Write), None]),
     ];
-    for (name, ends, raises, grants, want) in cases {
+    for (name, ends, marks, grants, want) in cases {
         let mut w = World::new(5);
         w.make(&["t"]);
         w.given(&[("t", "#1", Write), ("t", "#2", Write), ("t", "#3", Admin), ("t", "#4", Read)]);
         // one more hears of it by its header, then is offered the part
         let mut late = w.copy();
-        let pack = w.signs(3, "t", ends, raises, true, grants, full);
+        let pack = w.signs_with(3, "t", ends, true, grants, full, |puts, _| match marks {
+            Some(true) => puts.push((Actor::PUBLIC, [7; 32])),
+            Some(false) => puts.clear(),
+            None => {}
+        });
         late.nodes[0].receive(&showing(&pack, &[])).unwrap();
         let got = |w: &World, i| ["#1", "#2"].map(|a| w.role(i, "t", a));
         assert_eq!(got(&late, 0), want, "{name}: by its header");
@@ -136,14 +150,14 @@ const STORIES: [Story; 5] = [
 ];
 
 impl World {
-    fn lowers(&mut self, by: usize, on: &str, who: &str, role: Role) {
+    pub(super) fn lowers(&mut self, by: usize, on: &str, who: &str, role: Role) {
         let (t, a) = (self.things[on], self.actor(who));
         self.nodes[by].engine.lower(&t, &Lowering { actor: a, new: Some(grant(role)), retain: None }).unwrap();
         self.nodes.iter().for_each(|p| p.clock.advance(1_000));
     }
 
     /// `who`'s read ends by the clock, which passes it.
-    fn times(&mut self, by: usize, on: &str, who: &str) {
+    pub(super) fn times(&mut self, by: usize, on: &str, who: &str) {
         let (t, a) = (self.things[on], self.actor(who));
         let until = osis_base::Clock::now_wall_ms(&*self.nodes[by].clock).0 + 60_000;
         self.nodes[by].engine.lower(&t, &Lowering { actor: a, new: Some(ct::Grant { until: Some(osis_base::Time(until)), ..grant(Read) }), retain: None }).unwrap();
@@ -151,7 +165,7 @@ impl World {
     }
 
     /// The time of every grant passes, and node `by` alone acts on it.
-    fn finalizes(&mut self, by: usize, on: &str) {
+    pub(super) fn finalizes(&mut self, by: usize, on: &str) {
         self.nodes.iter().for_each(|p| p.clock.advance(120_000));
         let pass = self.nodes[by].engine.open_pass();
         self.nodes[by].engine.close_pass(pass).unwrap();
@@ -239,7 +253,7 @@ fn kept_back(on: &'static str, story: &str) {
             let at = header(&mine[0]).ts;
             h.clock.set(osis_base::Time(at.wall_ms().0 + 1));
             let ends = ["#0", "#1"].map(|a| w.actor(a));
-            let c = h.engine.sign_role(&t, &ends, true, true, &ends.map(|a| (a, None))).unwrap().unwrap();
+            let c = h.engine.sign_role(&t, &ends, true, &ends.map(|a| (a, None)), |_, _| ()).unwrap().unwrap();
             let junk = showing(&h.engine.package(&c).unwrap().unwrap(), &[]);
             assert!(header(&junk).ts > at && mine.get(1).is_none_or(|p| header(&junk).ts < header(p).ts));
             junk
@@ -265,17 +279,17 @@ fn kept_back(on: &'static str, story: &str) {
             // before the key it names: one that fails goes as spent unless a section names it
             if content {
                 for p in &rest {
-                    w.nodes[3].receive(p).unwrap();
+                    w.serves(3, p).unwrap();
                 }
             }
             for (i, p) in mine.iter().enumerate() {
                 if let Some(keep) = SHOWN[how[i]] {
                     // a log shows no secrets
                     let keep: Vec<&str> = keep.iter().copied().filter(|ak| on == "t" || *ak != "secrets.0").collect();
-                    w.nodes[3].receive(&showing(p, &keep)).unwrap();
+                    w.serves(3, &showing(p, &keep)).unwrap();
                 }
                 if hostile && i == 0 {
-                    w.nodes[3].receive(&junk).unwrap();
+                    w.serves(3, &junk).unwrap();
                 }
             }
             if how.iter().all(|h| *h == 2) {
@@ -318,7 +332,7 @@ fn a_key_resting_on_what_cannot_be_judged() {
     let pass = w.nodes[3].engine.open_pass();
     for p in mine.iter().filter(|p| p.id == hidden).chain(mine.iter().filter(|p| p.id != hidden)) {
         let bare = header(p).author == w.node(1);
-        w.nodes[3].receive(&if bare { showing(p, &[]) } else { p.clone() }).unwrap();
+        w.serves(3, &if bare { showing(p, &[]) } else { p.clone() }).unwrap();
     }
     w.nodes[3].engine.close_pass(pass).unwrap();
     w.writes(3, "t", "mine").unwrap();
@@ -347,7 +361,7 @@ fn a_frozen_key_is_kept() {
     let (raises, removes) = (raises.clone(), removes.clone());
     for p in [showing(&raises, &[]), removes] {
         let pass = w.nodes[3].engine.open_pass();
-        w.nodes[3].receive(&p).unwrap();
+        w.serves(3, &p).unwrap();
         w.nodes[3].engine.close_pass(pass).unwrap();
     }
     let under = |w: &mut World, v| {
@@ -355,7 +369,7 @@ fn a_frozen_key_is_kept() {
         w.nodes[3].engine.package(&c).unwrap().unwrap().under.into_iter().map(|x| x.2).collect::<Vec<_>>()
     };
     assert_ne!(under(&mut w, "meanwhile"), [key]);
-    w.nodes[3].receive(&raises).unwrap();
+    w.serves(3, &raises).unwrap();
     assert_eq!(under(&mut w, "after"), [key]);
 }
 
@@ -373,7 +387,7 @@ fn what_is_kept_until_it_can_be_judged() {
         let before = (case == "before").then(|| writes(&mut w));
         match case {
             "removed" => {
-                w.signs(2, "t", &[], true, true, &[("#1", Some(Admin))], &[]);
+                w.signs(2, "t", &[], true, &[("#1", Some(Admin))], &[]);
                 w.removes(0, "t", "#1");
             }
             _ => w.lowers(0, "t", "#1", Write),
@@ -382,19 +396,19 @@ fn what_is_kept_until_it_can_be_judged() {
         let [lowers] = role[..] else { panic!("{case}: one end") };
         let lowers = w.nodes[0].engine.package(&lowers).unwrap().unwrap();
         if case == "after" {
-            w.nodes[1].receive(&lowers).unwrap();
+            w.serves(1, &lowers).unwrap();
         }
         let c = before.unwrap_or_else(|| writes(&mut w));
         let content = w.nodes[1].engine.package(&c).unwrap().unwrap();
         let shown = if case == "removed" { lowers.clone() } else { showing(&lowers, &[]) };
-        w.nodes[3].receive(&shown).unwrap();
-        let _ = w.nodes[3].receive(&content);
+        w.serves(3, &shown).unwrap();
+        let _ = w.serves(3, &content);
         w.nodes[3].engine.passes_in_flight(&BTreeSet::new()).unwrap();
         assert_ne!(w.reads(3, "t").as_deref(), Some("later"), "{case}: it applies nothing meanwhile");
         let held = w.nodes[3].engine.package(&c).unwrap().is_some_and(|p| !CommitBlob::decode(&p.bytes).unwrap().parts.is_empty());
         assert_eq!(held, case != "removed", "{case}");
         if held {
-            w.nodes[3].receive(&lowers).unwrap();
+            w.serves(3, &lowers).unwrap();
             assert_eq!(w.reads(3, "t").as_deref(), Some("later"), "{case}");
         }
     }

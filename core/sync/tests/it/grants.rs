@@ -143,7 +143,7 @@ fn held(role: Role) -> (World, Tid) {
     let mut w = contacts();
     let t = make(&mut w, 0, "hi");
     let bob = w.node(1).account.unwrap();
-    w.told(0, t, bob, &ct::Grant { role, until: None, may_grant: false, retain: false, floor: None, keys: None }).unwrap();
+    w.told(0, t, bob, &ct::Grant { role, until: None, may_grant: false, retain: false, floor: None, keys: None, secret: None }).unwrap();
     w.run();
     root_strong(&mut w, 1, t, true);
     (w, t)

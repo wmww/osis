@@ -297,7 +297,7 @@ pub(crate) fn undo_in(tx: &mut Tx<'_>, target: CommitId, acts_for: Tid, ts: Opti
     if confined {
         crate::engine::acting::check_undo(tx, acts_for, &deltas, ts)?;
     }
-    let plan = CommitPlan { kind: Kind::Content, ts, acts_for, form, creates: Default::default(), purge: Vec::new(), undoes: Some(target), frontier: None, author: node, key: None, role: None, own_cover: false, frozen_on: BTreeSet::new(), path: None };
+    let plan = CommitPlan { kind: Kind::Content, ts, acts_for, form, creates: Default::default(), purge: Vec::new(), undoes: Some(target), frontier: None, author: node, key: None, role: None, puts: Vec::new(), own_cover: false, frozen_on: BTreeSet::new(), path: None };
     build_and_apply(tx, plan, deltas)
 }
 

@@ -138,7 +138,7 @@ impl Ground for Live<'_, '_> {
     fn body_entries(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BlobId>> {
         let mut out = Vec::new();
         for b in self.cx.engine.commit_blobs(&c.commit).local()?.iter() {
-            if self.cx.store.entry(s, b)?.is_some() && self.cx.engine.blob_body(b) == Some(*c) {
+            if self.cx.store.entry(s, b)?.is_some() && self.cx.engine.blob_body(s, b) == Some(*c) {
                 out.push(*b);
             }
         }
@@ -148,7 +148,7 @@ impl Ground for Live<'_, '_> {
         let mut out = Vec::new();
         let Some(body) = self.cx.engine.unit_body(s, c).local()? else { return Ok(out) };
         for b in self.cx.engine.commit_blobs(&c.commit).local()?.iter() {
-            if self.cx.store.entry(s, b)?.is_none() && self.cx.engine.blob_body(b) == Some(*c) && self.cx.engine.holds_entry(&body, b) {
+            if self.cx.store.entry(s, b)?.is_none() && self.cx.engine.blob_body(s, b) == Some(*c) && self.cx.engine.holds_entry(&body, b) {
                 out.push(*b);
             }
         }

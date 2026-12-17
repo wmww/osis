@@ -334,7 +334,7 @@ impl Ground for Fake {
     }
     fn bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Bodies> {
         let _ = self.bodies_read.get(c);
-        let of = |m: &Meta| Body { commit: *c, ends: None, parts: m.parts.clone(), form: m.form };
+        let of = |m: &Meta| Body { commit: *c, ends: None, parts: m.parts.clone(), form: m.form, grants: false, lacks: false, logged: false };
         Ok(self.bodies.get(c).and_then(|m| m.get(s)).map(of).into_iter().collect::<Vec<_>>().into())
     }
     fn units(&mut self, c: &CommitId) -> Result<Arc<BTreeSet<Unit>>> {

@@ -78,6 +78,8 @@ tables! {
     /// The needed table (`retention::needed`), its subjects the things whose record or secrets
     /// are held and `Waits::judged`.
     needed: crate::retention::needed::Table = crate::retention::needed::table;
+    /// The grant parts kept as evidence (`closure::evidence`), its subjects the held commits.
+    evidence: crate::closure::evidence::Table = crate::closure::evidence::table;
     /// The forgotten table (`apply::unindex`), its subjects `Indexes::forgotten`.
     forgotten: crate::apply::unindex::ForgottenTable = |st: &State| crate::apply::unindex::forgotten_table(&st.ix.forgotten);
     /// The names table (`retention::names`), its subjects the aspects of

@@ -30,6 +30,8 @@ pub(crate) struct Views {
     unspent: Cutoff<Tid, Arc<BTreeSet<KeyId>>> = "keys: unspent",
     /// `State::rotation_why`.
     whys: Cutoff<Tid, Option<Why>> = "keys: due",
+    /// `State::marked`.
+    pub(crate) marked: Cutoff<CommitId, Arc<BTreeSet<Actor>>> = "evidence: marked",
     /// `State::hop_gives`.
     pub(crate) hops: Cutoff<(Actor, Tid), bool> = "used: hops",
     /// `State::role_there`.
@@ -46,6 +48,7 @@ impl Views {
         self.readers.freeze(due);
         self.unspent.freeze(due);
         self.whys.freeze(due);
+        self.marked.freeze(due);
         self.hops.freeze(due);
         self.roles.freeze(due);
         self.uses.freeze(due);
@@ -64,6 +67,7 @@ impl Views {
     /// The rows of what things show used, before what reads them is judged: a grant inside an actor that moves
     /// none of them then judges none of its things again.
     pub(crate) fn follow_used(st: &State) {
+        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.marked, |s, c| Ok(Arc::new(s.read_marked(c)))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.hops, |s, h| Ok(s.read_hop(h))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.roles, |s, t| Ok(s.read_role_there(t))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.uses, |s, t| Ok(Arc::new(s.read_uses(t)))));
@@ -141,13 +145,18 @@ impl State {
         for (c, m) in &commits {
             let Some(r) = &m.header.role else { continue };
             out.log.add(*c, r.basis.clone(), r.beside.clone(), r.is_end());
-            let stands = !r.is_end() || self.ends_stand(by, t, c, m);
+            let tl = || by.map_or_else(|| &**self.timelines(), |w| &w.tl);
+            let stands = !r.is_end() || match r.opens {
+                Some(_) => self.leave(tl(), t, c).is_some_and(|l| l.0),
+                None => self.ends_stand(by, t, c, m),
+            };
             if !stands {
                 out.fallen.insert(*c);
             }
             let keyed = key_part(m).is_none_or(|ai| self.key_part_valid(by, c, m, ai));
-            let tl = || by.map_or_else(|| &**self.timelines(), |w| &w.tl);
-            if !(stands && keyed) && ((0..m.view.aspects.len()).any(|ai| crate::apply::unjudgeable(self, c, &m.header, &m.view, ai)) || crate::apply::validity::undecided(self, tl(), c, &m.header, &m.view, t)) {
+            let way = |i| by.map_or_else(|| self.timelines().verdicts(c), |w| &w.tl).way(&osis_perm::WriteId(*c, i));
+            let turns = crate::apply::validity::turns_on(self, c, &m.header, t, way);
+            if !turns.is_empty() && crate::apply::validity::applies_undecided(self, tl(), c, &m.header, &m.view, t, &turns) || !(stands && keyed) && ((0..m.view.aspects.len()).any(|ai| crate::apply::unjudgeable(self, c, &m.header, &m.view, ai)) || crate::apply::validity::undecided(self, tl(), c, &m.header, &m.view, t)) {
                 out.log.freeze(c);
             }
         }

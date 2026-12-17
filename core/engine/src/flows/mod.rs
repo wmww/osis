@@ -75,11 +75,19 @@ pub(crate) fn ak(s: &str) -> Result<Ak> {
 
 /// A new entry holding `actor`'s whole grant on `target` (spec/crdt.md §5.6 `put_new`): never written
 /// into a held entry. The reset of the actor's current entry is the caller's
-/// (`grants::reset_current`, spec/permissions.md §2.1).
-pub(crate) fn put_grant(m: &mut Mutation, target: Tid, actor: impl Into<Actor>, e: &ct::Grant) -> Result<()> {
-    let path = vec![PathSeg::Key(crate::apply::validity::actor_key(&actor.into()))];
+/// (`grants::reset_current`, spec/permissions.md §2.1). Its secret is that of the last grant of `actor` there,
+/// else a fresh one (spec/permissions.md §2.2 `secret`).
+pub(crate) fn put_grant(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, actor: impl Into<Actor>, e: &ct::Grant) -> Result<()> {
+    let actor = actor.into();
+    let mut e = e.clone();
+    let secret = e.secret.or_else(|| tx.core.grant_secret(&target, &actor)).unwrap_or_else(|| osis_crypto::aead::draw(&mut *tx.rng));
+    e.secret = Some(secret);
+    // a removal that says retain leaves no grant, so marks none
+    if !crate::apply::validity::perm_grant(&e).says_retain() {
+        m.puts.push((actor, secret));
+    }
+    let path = vec![PathSeg::Key(crate::apply::validity::actor_key(&actor))];
     m.op(target, &ct::ROLES, PathOp { path, op: Op::Put(e.to_value()) })?;
-    m.raises |= crate::apply::validity::raises(&crate::apply::validity::perm_grant(e));
     Ok(())
 }
 

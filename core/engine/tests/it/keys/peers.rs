@@ -5,6 +5,14 @@ use super::*;
 use osis_crypto::{KeyProof, SeededRng};
 
 impl World {
+    /// Node `i` is about to sign stamps on `on`: its stores are told along which path.
+    pub(super) fn will_sign(&mut self, i: usize, on: &str) {
+        let t = self.things[on];
+        self.nodes[i].engine.signs_for(&t).unwrap();
+        self.nodes[i].tick().unwrap();
+        self.tell();
+    }
+
     /// What node `i` proves: its key, claiming its node thing then `path`, and by key `keyed`.
     fn proves(&self, i: usize, path: &[&str], keyed: &[&str]) -> Presented {
         let tid = |n: &&str| self.actor(n).thing().unwrap();
@@ -147,6 +155,7 @@ fn a_store_takes_content_and_deletes_of_writers_alone() {
     w.make(&["A", "t"]);
     w.given(&[("A", "#1", Write), ("t", "A", Write), ("t", "#2", Read), ("t", "#3", Sync)]);
     w.sync(5);
+    w.will_sign(1, "t");
     let (t, store) = (w.things["t"], &w.nodes[3].engine);
     let u = osis_blob::Unit::kept(t);
     let signs_as = |i: usize| w.nodes[i].engine.signs_as(&t);
@@ -177,6 +186,7 @@ fn a_removed_writer_stamps_nothing() {
     let mut w = World::new(4);
     w.make(&["A", "t"]);
     w.given(&[("A", "#1", Write), ("t", "A", Write), ("t", "#2", Read), ("t", "#3", Sync)]);
+    w.will_sign(1, "t");
     let t = w.things["t"];
     let by = |w: &World, i: usize| w.nodes[i].engine.signs_as(&t).map(|s| s.by);
     assert!(by(&w, 2).is_none() && by(&w, 3).is_none(), "no writer");
@@ -218,6 +228,8 @@ fn a_role_joins_no_two_sides() {
     let mut w = World::new(4);
     w.make(&["M", "t"]);
     w.given(&[("M", "#1", Admin), ("t", "M", Admin), ("t", "#3", Sync)]);
+    // by name alone, for a store that was told of it
+    w.will_sign(1, "t");
     let t = w.things["t"];
     let role = |w: &World, i: usize| w.nodes[3].engine.peer_role(&t, &w.proves(i, &[], &[if i == 0 { "#0" } else { "#1" }]));
     assert_eq!(role(&w, 1), Some(Admin));

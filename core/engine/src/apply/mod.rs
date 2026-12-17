@@ -305,7 +305,8 @@ pub(crate) fn carried_records(h: &Header, blob: &CommitBlob, id: &CommitId) -> B
 pub(crate) fn commit_key(st: &crate::engine::State, h: &Header, author: &CreationRecord) -> Result<Option<VerifyingKey>> {
     let keys = match (h.key, author.key_actor()) {
         (Some(k), Some(r)) if k == r.id() => return Err(Error::BadInput("an author field's second form naming its record's key")),
-        (Some(k), _) => st.keys_of(&k).cloned(),
+        // a key actor's leave carries its own keys (spec/commits.md §2 Opens)
+        (Some(k), _) => h.role.as_ref().and_then(|r| r.opens.as_ref()?.keys.clone()).filter(|x| x.id() == k).or_else(|| st.keys_of(&k).cloned()),
         (None, Some(r)) => Some(r.clone()),
         (None, None) => return Err(Error::BadInput("an author field's first form on a thing whose record holds no key")),
     };
@@ -678,6 +679,9 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     }
     if let Some(c) = basis_wait(tx.core, &h) {
         return Ok(Exam::Pending(Reason::Basis(c)));
+    }
+    if !hostile && tx.core.grant_wait(id, &h) {
+        return Ok(Exam::Awaits(Reason::MissingChain(h.author)));
     }
     let mut interner = Interner::new();
     // tests let a local writer break the writer rules, to test receivers

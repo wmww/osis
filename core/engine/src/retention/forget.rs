@@ -170,6 +170,29 @@ fn unreceive(tx: &mut Tx<'_>, id: &CommitId, ais: &BTreeSet<usize>, rest: Option
     Ok(())
 }
 
+/// The `roles.0` part of held role commit `id` counts as never received: its header stands for it
+/// (`closure::evidence`). What each blob it came in says of whose grants it writes stays with the blob.
+pub(crate) fn grants(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
+    let Some((h, view, ai)) = tx.core.ix.commits.get(id).and_then(|m| Some((m.header.clone(), m.view.clone(), m.view.aspects.iter().position(|a| a.ak.as_str() == osis_commit::retention::ROLES)?))) else { return Ok(()) };
+    let Some(blob) = tx.get_commit(id)? else { return Ok(()) };
+    let said = crate::closure::evidence::said(&tx.core.st, &h, id, &blob.parts);
+    crate::per_unit::bodies::note_grants(tx, id, ai, &said)?;
+    crate::apply::validity::unkey_holders(tx, id, &|_| true)?;
+    let mut rest = (*blob).clone();
+    rest.parts.retain(|p| p.ai != ai);
+    unreceive(tx, id, &BTreeSet::from([ai]), Some(&rest))?;
+    let parts = crate::apply::perm_parts(tx, id)?;
+    crate::apply::validity::hold_role_commit(tx.core, &view, &h.path, id, &parts);
+    crate::engine::index::put_perm(tx, id, &parts, Shred::Yes)?;
+    tx.core.update_timelines();
+    tx.core.judge_gives([*id]);
+    if let Some(a) = h.aspects.get(ai) {
+        crate::apply::rebuild(tx, &a.tid, &a.ak)?;
+    }
+    crate::apply::rejudged(tx, true)?;
+    Ok(())
+}
+
 /// Forgets what `scope` names (lost: called after the lost secrets are dropped from the store;
 /// either way before the engine reloads its indexes).
 pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>) -> Result<()> {

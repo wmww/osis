@@ -28,7 +28,7 @@ impl Fact for BlobRows {
         Some(row.memory)
     }
 }
-rec!(BlobOf { commit, memory, parts, sealed, shut, copy, ends, unchecked, salt, ais, things, seal });
+rec!(BlobOf { commit, memory, parts, sealed, shut, copy, ends, unchecked, salt, ais, things, grants, role, alone, seal });
 
 /// Notes blob `b` as this node opened or sealed it (`row`), in place of what an earlier opening
 /// noted (opened again once more is checked, `BlobOf::unchecked`). A blob with a seal is the
@@ -148,6 +148,16 @@ fn kept_seal(tx: &mut Tx<'_>, c: &CommitId, s: &Arc<crate::sync::BlobSeal>, now:
     let env = osis_commit::regenerate(now, &resolved, &s.sections).ok()?;
     let sections = s.sections.iter().zip(env.sections).map(|(x, made)| if moves(x) { osis_commit::SectionSeal::Verbatim(made) } else { x.clone() }).collect();
     Some(Arc::new(crate::sync::BlobSeal { sections, ..(**s).clone() }))
+}
+
+/// The blobs of `c` that carry its `roles.0` part, `ai`, note that it writes the grants of `said`.
+pub(crate) fn note_grants(tx: &mut Tx<'_>, c: &CommitId, ai: usize, said: &BTreeSet<osis_base::Actor>) -> Result<()> {
+    let blobs: Vec<BlobId> = tx.core.ix.blob_parts.by().get(c).into_iter().flatten().copied().collect();
+    for b in blobs {
+        let Some(row) = tx.core.ix.blob_parts.get(&b).filter(|r| r.parts.contains(&ai) && r.grants != *said).cloned() else { continue };
+        note_blob(tx, &b, BlobOf { grants: said.clone(), ..(*row).clone() })?;
+    }
+    Ok(())
 }
 
 /// Commit `c`'s pending copy, decoded (a parked one as received).

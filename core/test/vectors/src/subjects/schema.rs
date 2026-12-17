@@ -17,7 +17,7 @@ fn tid(n: u8) -> Tid {
 /// (case, AK, value) per core aspect a commit writes; inputs are repeated bytes.
 fn samples() -> Vec<(&'static str, &'static str, Value)> {
     let actor = osis_base::ActorKeys::new([3; 32], [4; osis_base::KEM_KEY_LEN]);
-    let grant = |role| Grant { role, until: None, may_grant: false, retain: false, floor: None, keys: None };
+    let grant = |role| Grant { role, until: None, may_grant: false, retain: false, floor: None, keys: None, secret: None };
     let roster: Roster = BTreeMap::from([
         (Actor::Thing(tid(5)), Grant { until: Some(Time(1_700_000_000_000)), may_grant: true, floor: Some(3), ..grant(Role::Write) }),
         (Actor::PUBLIC, grant(Role::Read)),

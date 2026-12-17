@@ -546,6 +546,17 @@ impl<S: Store> Timeline<S> {
         })
     }
 
+    /// Whether each of `hops` gives admin just before `at`.
+    pub fn admin_along(&self, hops: &[(Actor, Tid)], at: &Key) -> bool {
+        hops.iter().all(|(h, t)| {
+            let v = match self.paths.last_before(h, t, at) {
+                Some((_, a)) => a.value,
+                None => self.records.is_record_grant(h, t).then_some(RECORD_GRANT),
+            };
+            self.closed_value(h, v, Some((at, at.ts))).is_some_and(|v| v.alive_at(Some(at.ts)) && v.role == Role::Admin)
+        })
+    }
+
     /// Whether some end of one of `hops` applies with its part not held: what is invalid along them may be
     /// so for want of it.
     pub fn any_withheld(&self, hops: &[(Actor, Tid)]) -> bool {

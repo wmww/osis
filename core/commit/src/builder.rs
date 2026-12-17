@@ -62,6 +62,8 @@ pub struct CommitBuilder {
     pub frontier: Option<std::sync::Arc<[CommitId]>>,
     /// What a role commit says besides (`Header::role`), set on one alone.
     pub role: Option<RoleHead>,
+    /// The grants a role commit puts, each with its secret: marked under the header's blind.
+    pub puts: Vec<(osis_base::Actor, [u8; 32])>,
     /// The ephemeral marker (an ephemeral commit, spec/commits.md §2).
     pub ephemeral: Option<crate::header::EphClass>,
     /// The own-cover marker (spec/wire.md §4 field 12).
@@ -101,7 +103,7 @@ fn build_err(e: Error) -> Error {
 
 impl CommitBuilder {
     pub fn new(kind: Kind, ts: Ts, author: Tid, path: Path, form: Form) -> CommitBuilder {
-        CommitBuilder { kind, ts, author, path, split: None, form, aspects: Vec::new(), purge: Vec::new(), undoes: None, frontier: None, role: (kind == Kind::Role).then(RoleHead::default), ephemeral: None, own_cover: false, key: None, max_blob: MAX_BLOB }
+        CommitBuilder { kind, ts, author, path, split: None, form, aspects: Vec::new(), purge: Vec::new(), undoes: None, frontier: None, role: (kind == Kind::Role).then(RoleHead::default), puts: Vec::new(), ephemeral: None, own_cover: false, key: None, max_blob: MAX_BLOB }
     }
 
     /// Builds the header (lists above `CHUNK_THRESHOLD` go by link through `sink`), signs it,
@@ -110,6 +112,11 @@ impl CommitBuilder {
     pub fn build(mut self, key: &SigningSecret, dedup: &dyn Fn(&Tid) -> Option<Secret32>, sink: &mut dyn BlobSink, rng: &mut dyn CryptoRngCore) -> Result<Built, Error> {
         let kind = self.kind;
         let blind = osis_crypto::aead::draw(rng);
+
+        if let Some(r) = &mut self.role {
+            r.marks.extend(self.puts.iter().map(|(a, s)| crate::header::grant_mark(s, &blind, a)));
+            r.sort();
+        }
 
         // parts in canonical order, with their delta hashes
         let mut hashed = Vec::with_capacity(self.aspects.len());

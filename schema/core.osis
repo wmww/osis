@@ -100,6 +100,9 @@ type grant = struct {
     floor 4: option<int>,
     /// A key actor's public keys: on every grant to one, on no other.
     keys 5: option<actor_keys>,
+    /// 32 random bytes: what the role commits writing this grant are marked by (spec/commits.md §2
+    /// Marks). On every grant.
+    secret 6: option<blob>,
 };
 
 /// Who holds which roles on the thing, by actor: a `weak` naming a thing (the zero tid, the

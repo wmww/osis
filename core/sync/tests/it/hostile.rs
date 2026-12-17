@@ -61,6 +61,65 @@ fn a_grant_on_a_trap_thing_brings_no_log() {
     assert_eq!(hears(&mut w, 0, m, &[1, 2]), [false; 2], "by what he signs");
 }
 
+// spec/sync-judgement.md Who is shown whom: Bob (node 1) writes T and U through the team M; Carol (node 2) reads T
+// alone. She is shown his grant on M once he writes T, not by what he writes on U. Dan (node 3), who keeps T in a blind
+// store, the same. The ID of his account they see before, at M's keys: issues/key-boxes-name-unused-actors.md.
+#[test]
+fn a_member_is_shown_where_it_acts() {
+    let mut w = World::new(0);
+    w.cap = crate::harness::RULE_CAP * 5;
+    for _ in 0..4 {
+        w.add_node();
+    }
+    w.run();
+    for (i, j) in (0..4).flat_map(|i| (0..4).map(move |j| (i, j))).filter(|(i, j)| i != j) {
+        w.discover(i, j);
+    }
+    w.run();
+    let m = make(&mut w, 0, true);
+    let alice = w.node(0).account.unwrap();
+    let [t, u] = [0, 1].map(|_| {
+        w.write(0, |e| {
+            let mut b = Mutation::new();
+            let t = e.new_thing(&mut b, m);
+            b.set(t, &Ak::new("x:v.0").unwrap(), &Value::Str("v".into())).unwrap();
+            b.op(alice, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
+            e.commit(b).unwrap();
+            t
+        })
+    });
+    let [bob, carol, dan] = [1, 2, 3].map(|i| w.node(i).account.unwrap());
+    w.told(0, m, bob, &grant(Role::Write)).unwrap();
+    w.told(0, t, carol, &grant(Role::Read)).unwrap();
+    w.told(0, t, dan, &grant(Role::Sync)).unwrap();
+    w.run();
+    for (i, x) in [(1, m), (1, t), (1, u), (2, t), (3, t)] {
+        hold(&mut w, i, x);
+    }
+    w.run();
+    let knows = |w: &mut World, i: usize| w.engine(i).core.ix.held.actors_of(&m).any(|a| *a == osis_base::Actor::Thing(bob));
+    let writes = |w: &mut World, x: Tid, v: &str| {
+        w.write(1, |e| {
+            let mut b = Mutation::new();
+            b.set(x, &Ak::new("x:v.0").unwrap(), &Value::Str(v.into())).unwrap();
+            e.commit(b).unwrap().unwrap()
+        })
+    };
+    assert!(w.engine(1).closure_reads(&t) && w.engine(1).closure_reads(&u));
+    writes(&mut w, u, "on U");
+    w.run();
+    assert_eq!([2, 3].map(|i| knows(&mut w, i)), [false; 2], "what he writes on U");
+    // so that nobody but him stamps it for Dan
+    w.power_off(0);
+    let body = writes(&mut w, t, "on T");
+    w.run();
+    assert_eq!([2, 3].map(|i| knows(&mut w, i)), [true; 2], "what he writes on T");
+    assert_eq!(w.engine(2).get(&t, &Ak::new("x:v.0").unwrap()).unwrap(), Some(Value::Str("on T".into())));
+    let s = osis_engine::sync::Unit::kept(t);
+    let blobs = w.engine(1).commit_blobs(&body).unwrap();
+    assert!(blobs.iter().any(|b| w.store(3).entry(&s, b).unwrap().is_some()), "Dan takes it on Bob's stamp");
+}
+
 /// X (node 0) made M, which A, C and T's admin D are in or grant: nodes 1 (A) and 2 (C) have M; node 3 (D) made T,
 /// read by M, and node 4 reads T by a grant of its own. A and C hold T.
 fn through_m() -> (World, Tid, Tid) {

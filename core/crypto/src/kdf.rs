@@ -65,9 +65,11 @@ pub const ACTOR_NAME: &str = "actor name";
 pub const KEY_PROOF: &str = "key proof";
 /// A thing's address (`address`).
 pub const ADDRESS: &str = "address";
+/// A grant's mark in a role commit's header (spec/commits.md §2 Marks).
+pub const GRANT_MARK: &str = "grant mark";
 
 /// Every kdf purpose, for distinctness checks and vectors.
-pub const PURPOSES: [&str; 19] = [SIGN, KEM, ACTOR_KEM, KEY_CHECK, THING_READ, ROLES, HISTORY, WRAP, SECTION, PATH, PATH_COMMIT, DELTA, LINK, LINK_TREE, PIECE_SALT, PAIR_KEY, ACTOR_NAME, KEY_PROOF, ADDRESS];
+pub const PURPOSES: [&str; 20] = [SIGN, KEM, ACTOR_KEM, KEY_CHECK, THING_READ, ROLES, HISTORY, WRAP, SECTION, PATH, PATH_COMMIT, DELTA, LINK, LINK_TREE, PIECE_SALT, PAIR_KEY, ACTOR_NAME, KEY_PROOF, ADDRESS, GRANT_MARK];
 
 // Full derive_key contexts used directly (not through `kdf`).
 /// Dedup secret from the creation nonce (spec/crypto.md §3).
