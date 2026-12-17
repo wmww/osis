@@ -551,6 +551,27 @@ fn a_grant_without_history() {
     assert!(!w.hears(1, &before), "and gives the first nothing of it");
 }
 
+// §8, §9: a key whose record went as spent keeps the floor of the key that carries it. Made after a grant without
+// history, it is carried whole by the next rotation, and one granted with history later holds it: what was written
+// under it opens as it was sealed, wherever nobody seals it again.
+#[test]
+fn a_spent_key_keeps_its_floor() {
+    let mut w = World::new(3);
+    w.make(&["G1", "G2", "G3", "t"]);
+    w.grants_with(0, "t", "#1", Read, History::None);
+    w.given(&[("t", "G1", Read), ("t", "G2", Read), ("t", "G3", Read)]);
+    w.removes(0, "t", "G1");
+    w.tell();
+    let under = w.current("t");
+    // it is carried by the next, and that by the one after: neither's record is left
+    for g in ["G2", "G3"] {
+        w.removes(0, "t", g);
+        w.tell();
+    }
+    w.grants(0, "t", "#2", Read);
+    assert!(w.nodes[2].engine.opens(&w.things["t"], &under));
+}
+
 // §11: what the granter had not heard of is in no snapshot of its: another writer writes one that has it.
 #[test]
 fn a_write_made_beside_a_grant_without_history() {
@@ -709,6 +730,31 @@ fn a_writer_that_opens_no_current_key() {
     }
 }
 
+// §4 Due: a box sealed to an actor's key whose record has not come is asked for until a pass of the thing and of
+// the actor's log ends without it. A write in the middle of the pass that brought the box makes no rotation.
+#[test]
+fn a_write_before_an_actors_new_key_comes() {
+    let mut w = World::new(3);
+    w.make(&["M", "t"]);
+    w.given(&[("t", "M", Read), ("M", "#1", Read), ("t", "#2", Write)]);
+    w.removes(0, "M", "#1");
+    // t's new key, boxed to M's new one
+    w.writes(0, "t", "one").unwrap();
+    w.note();
+    let t = w.things["t"];
+    let rotations = |w: &World| {
+        let e = &w.nodes[2].engine;
+        e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.kind == osis_commit::Kind::Role && h.author == w.node(2) && h.aspects[0].tid == t)).count()
+    };
+    let before = rotations(&w);
+    let pass = w.nodes[2].engine.open_pass();
+    w.serve(0, 2, &Unit::thing(t));
+    assert_eq!(w.reads(2, "t").as_deref(), Some("one"));
+    w.writes(2, "t", "two").unwrap();
+    assert_eq!(rotations(&w), before);
+    w.nodes[2].engine.close_pass(pass).unwrap();
+}
+
 // spec/commits.md §2: role changes on several things are several commits, each whole without the others. In any
 // order, and one at a time, they come to the same.
 #[test]
@@ -803,6 +849,20 @@ fn each_side_of_a_fork_has_its_own_keys() {
     w.tell();
     assert_eq!(w.reads(2, "t").as_deref(), Some("agreed"));
     assert!(!w.hears(1, &c));
+}
+
+// §1 Counts: a key resting on a removal that falls on a side is nothing there. A writer on one side rotates; a
+// writer on the other writes on with no rotation, though its part is valid there and its boxes open to it.
+#[test]
+fn the_other_sides_key_is_no_current_key() {
+    let mut w = forked();
+    let t = w.things["t"];
+    w.nodes[3].engine.rotate_now(&t).unwrap();
+    w.tell();
+    let before = w.made.len();
+    w.writes(2, "t", "by two").unwrap();
+    w.tell();
+    assert_eq!(w.made.len() - before, 1, "a write and no rotation");
 }
 
 // §1 Counts, at any height: the same of an actor the forked one reads, whose rotations wait for no write.
@@ -1045,6 +1105,35 @@ fn a_copied_key_record_unmakes_no_key() {
 fn record(t: &Tid, key: &osis_crypto::ReadKey, n: u64) -> (KeyId, ct::KeyRecord) {
     let r = ct::KeyRecord { suite: 1, n, check: key.check(t), kem: ct::KemKey::X25519MlKem768(key.actor_key().as_bytes().to_vec()), floor: 0, base: None };
     (osis_keys::key_id(t, &r), r)
+}
+
+// §2 Freezing: a record of a derived key that is not the key its holders derive counts for nothing there. A writer of
+// `t` through its mint admin records a false one: `t` stays derived, and is written with no rotation.
+#[test]
+fn a_false_record_of_a_derived_key() {
+    let mut w = World::new(2);
+    w.make(&["M"]);
+    w.grants(0, "M", "#1", Write);
+    let m = w.things["M"];
+    let e = &mut w.nodes[0].engine;
+    let mut mu = Mutation::new();
+    let t = e.new_thing(&mut mu, m);
+    e.commit(mu).unwrap();
+    w.things.insert("t", t);
+    w.nodes[1].engine.hold(Strong(t)).unwrap();
+    w.tell();
+    let base = *w.nodes[0].engine.current_keys(&m).first().unwrap();
+    let (_, mut r) = record(&t, &osis_crypto::ReadKey::new(osis_crypto::Secret32::from_bytes([5; 32])), 1);
+    r.base = Some(base);
+    let mut f = Forged::default();
+    f.keys.records.insert(osis_keys::key_id(&t, &r), r);
+    w.forges(1, "t", f);
+    w.tell();
+    let before = w.made.len();
+    w.writes(0, "t", "one").unwrap();
+    w.tell();
+    assert_eq!(w.made.len() - before, 1, "a write and no rotation");
+    assert_eq!(w.reads(1, "t").as_deref(), Some("one"));
 }
 
 // §4, §8: a grant's floor is its writer's word. One above every key's leaves nothing due for ever.

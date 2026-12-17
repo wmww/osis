@@ -81,6 +81,31 @@ impl World {
     }
 }
 
+// spec/keys.md §1, §8: a record's `n` is at most one above what its basis reaches. A hostile writer's at the greatest
+// number counts for nothing, or every later key would share it, and a grant without history would be handed what was
+// written after an earlier one.
+#[test]
+fn a_key_numbered_past_its_basis() {
+    let mut w = World::new(4);
+    w.make(&["t"]);
+    w.grants(0, "t", "#1", Write);
+    let t = w.things["t"];
+    w.lies(1, "t", |k, keys, _| {
+        let mut r = keys.records.remove(k).unwrap();
+        r.n = u64::MAX;
+        keys.records.insert(osis_keys::key_id(&t, &r), r);
+    });
+    w.tell();
+    w.grants_with(0, "t", "#2", Read, History::None);
+    w.tell();
+    let c = w.writes(0, "t", "between").unwrap();
+    w.tell();
+    w.grants_with(0, "t", "#3", Read, History::None);
+    w.tell();
+    assert!(w.hears(2, &c));
+    assert!(!w.hears(3, &c));
+}
+
 // Not named: nothing a follower of M or a store of t holds has the ID of a member that never acted, though every key of
 // M is boxed for it; and its names at two keys are two.
 #[test]

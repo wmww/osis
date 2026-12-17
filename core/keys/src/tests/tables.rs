@@ -199,6 +199,34 @@ fn a_copied_record_takes_nothing_from_its_key() {
     assert_eq!(w[&tid(1)].records[&key(10)].commits, BTreeSet::from([commit(1)]));
 }
 
+// spec/keys.md §1 There: a box a later part adds, sealed to an actor's key that does not count, is not there. A
+// hostile writer's box to an actor sealed to the other side's key costs this side no rotation: the box is added anew.
+#[test]
+fn a_box_sealed_to_a_key_that_does_not_count_is_not_there() {
+    let made = |k: u8, to: &[(u8, u8)]| Said {
+        records: [(key(k), Record { n: 1, floor: 0, derived: false, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(k)].into() })].into(),
+        boxes: to.iter().map(|(m, j)| BoxOf { key: key(10), actor: thing(*m), to: ids(&[*j]), untrue: false }).collect(),
+        ..Said::default()
+    };
+    let added = Said { boxes: vec![BoxOf { key: key(10), actor: thing(3), to: ids(&[30]), untrue: false }], ..Said::default() };
+    let heard = |said: Vec<Said>, void: &[u8]| std::sync::Arc::new(Heard { said, void: ids(void), frozen: BTreeSet::new() });
+    let w = world(&BTreeMap::from([(tid(1), heard(vec![made(10, &[(2, 20)]), added], &[])), (tid(2), heard(vec![made(20, &[])], &[])), (tid(3), heard(vec![made(31, &[])], &[30]))]));
+    let readers = Readers::from([(thing(2), 0), (thing(3), 0)]);
+    let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true, passed: true };
+    assert_eq!(due(&w, &roster, None), None);
+    assert_eq!(missing(&w, &roster, |_| true), vec![Seal { key: key(10), actor: thing(3), to: ids(&[31]) }]);
+}
+
+// spec/keys.md §8: a grant's floor counts as no more than the greatest `n` of a current key, so a grant with one
+// above every key is boxed at a key of that floor
+#[test]
+fn a_floor_above_every_key_is_boxed() {
+    let mut w = plain();
+    keyed(&mut w, 1, 11, 2, &[10], &[]);
+    assert_eq!(seal_at(&w, &tid(1), &key(11), &person(8), 1 << 40), Some(Sealing::To(BTreeSet::new())));
+    assert_eq!(seal_at(&w, &tid(1), &key(10), &person(8), 1), Some(Sealing::Floor));
+}
+
 // spec/keys.md §1: a record's `n` is at most one above the number of role commits its basis reaches, each
 // counted once
 #[test]

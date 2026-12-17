@@ -103,14 +103,6 @@ pub(crate) struct Reading {
     made: BTreeMap<KeyId, BTreeSet<CommitId>>,
 }
 
-impl Reading {
-    /// The keys shown that count for nothing by their own commit.
-    #[cfg(debug_assertions)]
-    pub(crate) fn void(&self) -> &BTreeSet<KeyId> {
-        &self.heard.void
-    }
-}
-
 /// Whose reading of the role commits: this node's (none), or a side's of a fork.
 type Side<'a> = Option<&'a crate::sides::SideWalk>;
 
@@ -254,12 +246,7 @@ impl State {
                 (false, _) => heard.void.extend(records.map(|x| *x.0)),
             }
         }
-        // Invariant: a key is as good as its best commit: a copy of its record in a commit that does not count,
-        // which anyone can sign, takes nothing from it
-        heard.void.retain(|k| !good.contains_key(k));
-        heard.frozen.retain(|k| !good.contains_key(k));
-        let frozen = heard.frozen.clone();
-        heard.void.retain(|k| !frozen.contains(k));
+        // a key is as good as its best commit (`osis_keys::world`)
         shown.extend(good);
         out.made = shown;
         out.heard = Arc::new(heard);
@@ -555,18 +542,15 @@ impl State {
     // ---- what rests on what ----
 
     /// What key `k` of `t` rests on, of `t` and of every thing below it (spec/keys.md §7): the ends its commit
-    /// does and the actors it marks closed, those of each key its commit's boxes seal it to, and of a derived key its base's. One whose record
-    /// went rests on what a key carrying it does. None where that cannot be told: one of them is frozen
-    /// (spec/keys.md §1), or no held commit says.
+    /// does and the actors it marks closed, those of each key its commit's boxes seal it to, and of a derived key its base's. None
+    /// where that cannot be told: one of them is frozen (spec/keys.md §1).
+    /// One whose record went rests on nothing: it is spent, so on no side of a fork held (spec/keys.md §9), and a key made
+    /// later on this side rests on all its carrier did.
     /// Invariant: whoever an end or a close inside an actor left out opens no key sealed to the actor's keys
     /// since, so those count as the thing's own do.
     fn rests(&self, t: &Tid, k: &KeyId) -> Option<BTreeSet<Ground>> {
         let (mut out, mut seen, mut go) = (BTreeSet::new(), BTreeSet::from([(*t, *k)]), vec![(*t, *k)]);
         while let Some((t, k)) = go.pop() {
-            let keys = self.thing_keys(&t);
-            if keys.frozen.contains(&k) {
-                return None;
-            }
             let r = self.role_reading(&t);
             let mut to: Vec<(Tid, KeyId)> = Vec::new();
             if let Some(cs) = r.made.get(&k) {
@@ -579,8 +563,6 @@ impl State {
                 }
             } else if let Some((base, _)) = self.derived_keys(&t).get(&k) {
                 to.push((self.mint_admin(&t)?, *base));
-            } else {
-                to.push((t, *keys.carries.iter().find(|(at, c)| c.contains(&k) && r.made.contains_key(*at))?.0));
             }
             go.extend(to.into_iter().filter(|x| seen.insert(*x)));
         }
