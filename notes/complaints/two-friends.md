@@ -1,0 +1,3 @@
+# Using osis by hand with two apps
+- The gui-testing plugin's `guibox start` sweeps every `/tmp/guibox.*` older than a minute whose tag it cannot find with `grep -lz ... /proc/[0-9]*/environ`, but that grep exits 2 when some environ files are unreadable, so it deletes live sessions too, other agents' included: windows lost their session (screenshots and input failed, the app kept running). A copy without the sweep worked. Fix in the plugin: `grep -qz` per file, or test the session's compositor pid.
+- Namespaces for cutting a node's network are denied in this sandbox; a hub node that is stopped and started, and closing an app, stood in for a cut connection.

@@ -8,7 +8,7 @@
 - **The shared node** is a node of its own account on a machine others can reach. It cannot read the channel. The channel's admin adds it as a contact and gives it sync on the channel and on the channel link's thing (`osis-chat relay`), and it redeems the locators of both. It needs the second one because members never meet: a joiner redeems the link there.
 - **Members** dial it with `--dial URL#KEY` on every command. Each store has a daemon as a systemd user unit, and other commands go through it. Start the daemon only after any direct command on that store has ended.
 - **`--no-lan` everywhere**, or the dogfood nodes meet the test nodes on the same machine.
-- **While the shared node is down** posts wait, and go out within about half a minute of its return.
+- **While the shared node is down** posts wait, and go out once a member dials it again: up to a minute and a half after its return (issues/silent-address-hides-a-good-one.md).
 
 ## Update the build
 Builds are not compatible. An update is a new shared node, new stores and a new channel beside the old. Nothing carries over.
