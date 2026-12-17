@@ -937,6 +937,46 @@ fn a_wanted_thing_is_found_by_the_role_the_peer_gives() {
     }
 }
 
+// spec/sync-set.md §2 Wanted: a thing a record still shares, held no more when this node stopped, is wanted
+// again with no connection up: what it syncs follows the pair again (`Opens::sources_feed`), else nothing of the
+// thing is taken from that peer
+#[test]
+fn a_thing_wanted_again_while_its_peer_is_away_is_followed() {
+    let mut w = Nodes::new(2);
+    w.reads(0, 1, 1);
+    w.connect(1, 0);
+    assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
+    w.cut(0, 1);
+    let f = &mut w.nodes[1].facts;
+    f.strongs.remove(&t(1));
+    f.writes.remove(&t(1));
+    w.restart(1);
+    let mut fed = w.nodes[1].opens.sources_feed();
+    w.nodes[1].facts.strongs.insert(t(1));
+    w.nodes[1].settle();
+    assert_eq!(fed.added().into_iter().map(|x| x.0).collect::<Vec<_>>(), [Unit::thing(t(1))]);
+}
+
+// §4 Statements, §5 Positions: a thing this side let go and took up again while the word of it was lost is shared
+// anew at both ends, or the other would read on from where it stood in a log that passed it meanwhile
+#[test]
+fn a_thing_named_again_after_a_lost_end_is_shared_anew_at_both() {
+    let mut w = Nodes::new(2);
+    w.reads(0, 1, 1);
+    w.connect(1, 0);
+    w.writes(&[0], t(1), 3, (a(1), None));
+    w.nodes[0].settle();
+    assert!(!w.shares(0, 1).contains_key(&Unit::thing(t(1))), "ended here, its word on the way");
+    w.cut(0, 1);
+    w.writes(&[0], t(1), 4, (a(1), Some(Read)));
+    w.nodes.iter_mut().for_each(|n| n.moved.clear());
+    w.connect(1, 0);
+    assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
+    for n in &w.nodes {
+        assert!(n.moved.iter().any(|m| matches!(m, Moved::Joined(_, s) if *s == Unit::thing(t(1)))));
+    }
+}
+
 // §4 Wanted, Statements: whatever message the connection ends after, with either side's memory lost or not, the
 // next finds the thing still wanted, and of one wanted no more nothing is left at the peer, which would hold its
 // kept unit for nobody
@@ -1097,6 +1137,23 @@ fn a_party_whose_role_ended_is_told_the_write() {
     w.connect(1, 0);
     assert_eq!(w.nodes[1].facts.roster(&t(1))[&a(1)], (3, None), "told as it comes back");
     assert_eq!(w.both(0, 1), []);
+}
+
+// §6 Telling: a store whose role ended, the word of it lost with its connection, is told as it comes back, though the
+// reader has let the kept unit go by then, as nobody else keeps one
+#[test]
+fn a_store_whose_role_ended_is_told_once_the_kept_unit_went() {
+    let mut w = Nodes::new(2);
+    w.writes(&[0, 1], t(1), 1, (a(0), Some(Writes)));
+    w.writes(&[0, 1], t(1), 2, (a(1), Some(Sync)));
+    w.connect(0, 1);
+    assert_eq!(w.both(0, 1), [Unit::kept(t(1))]);
+    w.writes(&[0], t(1), 3, (a(1), None));
+    w.nodes[0].facts.kept.remove(&t(1));
+    w.nodes[0].settle();
+    w.cut(0, 1);
+    w.connect(1, 0);
+    assert_eq!(w.nodes[1].facts.roster(&t(1))[&a(1)], (3, None));
 }
 
 // §6 Show: a party refused by a peer behind its newer grant shows it, whoever holds what: they meet again. One

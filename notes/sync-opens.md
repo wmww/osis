@@ -16,7 +16,7 @@ Spec: spec/sync-opens.md. State: the module docs of core/sync/src/opens/ (mod, p
 - **Show** is the other way round: whoever is refused by a peer that lacks its newer grant shows it. On a fork that takes the writes which void the one against it too, or a store holding one side's removal refuses that side's party for good.
 
 ## Records
-- What is stated and not answered is owed again on the next connection as it stands then, so a lost message costs one statement.
+- What is stated and not answered is owed again on the next connection as it stands then, so a lost message costs one statement. Where the unit is no longer shared here, the statement ends it first: the peer, which may not have heard of the end, would else read on from its old place in a log that went on without it.
 - Both sides name the latest position of the other's they hold. A store restored from a copy names one too old, and the pair finds again from the start.
 - Past the budget the record longest unused goes, whoever it belongs to (issues/resource-limits.md).
 

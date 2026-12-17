@@ -258,7 +258,7 @@ struct Read {
     record_members: Stamps,
     /// Per source as a connection takes or lets go its record, or its proofs come in or lapse.
     connected: Stamps,
-    /// Per unit as the records sharing it move; fed with each (unit, source).
+    /// Per unit as the records sharing it move; fed with each (unit, source) that comes or changes class.
     sources: Stamps,
     /// The records in memory sharing each unit.
     held: BTreeMap<Unit, BTreeSet<RecordId>>,
@@ -488,7 +488,7 @@ impl Opens {
         self.stamps.held.contains_key(s)
     }
 
-    /// A cursor over the (unit, source) pairs that come to be from now on.
+    /// A cursor over the (unit, source) pairs that come to be, or whose classes move, from now on.
     pub fn sources_feed(&self) -> osis_base::memo::Feed<(Unit, Source)> {
         self.stamps.sources.feed()
     }
@@ -571,9 +571,16 @@ impl Opens {
         let kept = Unit::kept(s.tid);
         let named = |id: &RecordId| self.on.contains_key(id) && self.records.get(id).is_some_and(|r| r.asks.contains(&kept.name()) && !r.members.contains_key(&kept) && !but(r.node, self.on.get(id).copied()));
         let asked = || s.kind != osis_blob::UnitKind::Log && self.askers.get(&share::split(&kept.name()).1).into_iter().flatten().any(named);
-        // one this side names S to, its answer not read: it may share it
-        let naming = |(id, c): (&ConnId, &Conn)| c.lost_to.is_none() && !but(c.node, Some(*id)) && c.rec.is_some_and(|r| (c.share.states(s) || self.records.get(&r).is_some_and(|x| x.owing.contains(&s.name()))) && self.own(r, s).is_some());
-        self.stamps.held.get(s).into_iter().flatten().any(shares) || asked() || self.conns.iter().any(unfound) || self.conns.iter().any(naming)
+        self.stamps.held.get(s).into_iter().flatten().any(shares) || asked() || self.conns.iter().any(unfound) || self.naming(s, but)
+    }
+
+    /// Whether this side names S to a connected peer whose answer was not read: it may share it.
+    pub fn naming(&self, s: &Unit, but: impl Fn(Option<Tid>, Option<ConnId>) -> bool) -> bool {
+        self.stamps.peers.read(s);
+        self.stamps.peers.read("conns");
+        self.set.read(s);
+        let names = |(id, c): (&ConnId, &Conn)| c.lost_to.is_none() && !but(c.node, Some(*id)) && c.rec.is_some_and(|r| (c.share.states(s) || self.records.get(&r).is_some_and(|x| x.owing.contains(&s.name()))) && self.own(r, s).is_some());
+        self.conns.iter().any(names)
     }
 
     /// Whether a connected peer shares S without a role there by the roster held here, so only by what is about

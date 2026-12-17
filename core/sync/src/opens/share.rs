@@ -584,7 +584,15 @@ impl Opens {
         // a name owed whose unit this side still names, or follows as a log, is judged with the rest
         owed.retain(|name| {
             let (kind, address) = split(name);
-            let Some(s) = self.set.thing_at(&address).map(|t| unit_of(kind, t)).filter(|s| self.set.naming.get(s).is_some()) else { return true };
+            let Some(t) = self.set.thing_at(&address) else { return true };
+            let s = unit_of(kind, t);
+            if self.set.naming.get(&s).is_none() {
+                // the unit is held no more, its thing is: what ended the peer's role there is told as for any other
+                if let Some(c) = self.conns.get_mut(&conn).filter(|_| kind < 2) {
+                    c.show.ended(t);
+                }
+                return true;
+            }
             if kind < 2 {
                 units.insert(s);
             } else if let Some(c) = self.conns.get_mut(&conn) {
@@ -595,6 +603,12 @@ impl Opens {
         let (mut gone, mut named): (Vec<Named>, Vec<Named>) = (owed.into_iter().map(|n| Named::new(n, None)).collect(), Vec::new());
         for s in units {
             if let Some(own) = self.own(rid, &s) {
+                // Invariant: a unit is shared anew at both ends or at neither, as each end's place in the other's log
+                // stands for as long as it is. One not shared here whose last statement was not answered may be
+                // shared there still: it ends there first
+                if self.records.get(&rid).is_some_and(|r| r.owing.contains(&s.name()) && !r.members.contains_key(&s)) {
+                    gone.push(Named::new(s.name(), None));
+                }
                 named.push(Named::new(s.name(), Some(own)));
                 continue;
             }
@@ -926,6 +940,9 @@ impl Opens {
         self.stamps.peers.wrote(&s, true);
         if was.is_none() != now.is_none() {
             self.share_index(s, rid, now.is_some());
+        } else {
+            // its holding rests on this side's class there (`leave`), whether a connection holds the record or none
+            self.stamps.sources.wrote_added(&(s, src), true, true);
         }
         if s.is_kept() {
             self.founds_due.insert(s.tid);
