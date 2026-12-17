@@ -231,6 +231,8 @@ pub trait Ground: Net {
     fn others_hold(&mut self, s: &Unit, c: &CommitId) -> bool;
     /// Some peer is to be waited for on S (`Opens::waited`): none the roster gives nothing. Stamped.
     fn waited(&mut self, s: &Unit) -> bool;
+    /// A connected peer was named S and did not answer yet (`Opens::naming`). Stamped.
+    fn naming(&mut self, s: &Unit) -> bool;
     /// The connections whose peer shares S by a role that ended, as a sibling's by the self-removal of what
     /// both hold it through (`Opens::leavers`). Stamped.
     fn leavers(&mut self, s: &Unit) -> Vec<ConnId>;
@@ -906,9 +908,11 @@ impl Status {
                 self.pass_fx.unwant(&s);
                 continue;
             };
-            let (members, up, passes, clock, work) = (&self.members, &self.up, &self.passes, &self.clock, &mut self.work);
+            let (members, up, passes, clock, work, strandings) = (&self.members, &self.up, &self.passes, &self.clock, &mut self.work, &self.strandings);
+            // with no current key opened, a pass that heard nobody says nothing: whoever has the key may be dialed yet
+            let keyless = || strandings.contains_key(&Unit::thing(s.tid)) && [Unit::thing(s.tid), Unit::kept(s.tid)].iter().all(|u| sources_of(members, up, u).is_empty());
             let Some((_, now)) = self.pass_fx.try_settle(&s, || match passes.get(&s) {
-                Some(p) => pass_now(&mut *g, clock, work, &s, p, &sources_of(members, up, &s)),
+                Some(p) => pass_now(&mut *g, clock, work, &s, p, &sources_of(members, up, &s), keyless),
                 None => Ok(PassNow::default()),
             })?
             else {
@@ -1220,8 +1224,9 @@ fn removal_done<'a>(g: &mut impl Ground, c: &CommitId, ids: impl Iterator<Item =
 /// A pass of S as its sources stand: every source waited on caught up from a Pull sent since it
 /// began, each recorded peer read at a connection since, or `PASS_WAIT_MS` past. With no source,
 /// not while some peer is to be waited for on S (`Opens::waited`: a unit just joined waits for
-/// its other holders as a leave does).
-fn pass_now(g: &mut impl Ground, clock: &Clock, work: &mut Work, s: &Unit, p: &Pass, sources: &BTreeMap<ConnId, Src>) -> Result<PassNow> {
+/// its other holders as a leave does), nor while `keyless`. Nor while a connected peer is to say whether it shares
+/// S, as one this node comes to share S with by a side it took.
+fn pass_now(g: &mut impl Ground, clock: &Clock, work: &mut Work, s: &Unit, p: &Pass, sources: &BTreeMap<ConnId, Src>, keyless: impl Fn() -> bool) -> Result<PassNow> {
     let mut read = BTreeSet::new();
     for (conn, src) in sources {
         if g.caught_since(*conn, s).is_some_and(|t| t > p.pulled)
@@ -1236,7 +1241,7 @@ fn pass_now(g: &mut impl Ground, clock: &Clock, work: &mut Work, s: &Unit, p: &P
     // a record that no longer holds S has nothing of S left to read
     let holding = g.records_holding(s)?;
     let records = p.waits.iter().all(|r| read.contains(r) || !holding.contains(r));
-    let done = timed_out || (fresh_all && records && !(sources.is_empty() && g.waited(s)));
+    let done = timed_out || (fresh_all && records && !g.naming(s) && !(sources.is_empty() && (g.waited(s) || keyless())));
     Ok(PassNow { read, done })
 }
 

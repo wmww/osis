@@ -12,7 +12,7 @@ A durable mark beside each entry, set when a source shows or reports it.
 - Not counted: a body a source dropped under a snapshot before showing it (issues/sync-unbuilt.md).
 
 ## Caught up and passes
-- **A complete pass**: every source caught up since it began. Peers with a record that are away are waited for up to `PASS_WAIT_MS`. With no source it waits only on those.
+- **A complete pass**: every source caught up since it began. Peers with a record that are away are waited for up to `PASS_WAIT_MS`. With no source it waits only on those; a thing with no current key opened waits for any source, since a pass that heard nobody says nothing of a box. A connected peer named the unit is waited for until it says whether it shares it.
 - A pass's place is in one order with arrivals, so one begun before an arrival never counts after it, whatever the clock says.
 - After a restart every pass begins again, with what was left of its wait.
 - Its end runs the engine's duties (re-seals) only where the engine wanted the pass.

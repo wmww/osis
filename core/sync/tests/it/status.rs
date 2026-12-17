@@ -86,6 +86,8 @@ struct Fake {
     /// Units some peer other than this account's own nodes is to be waited for on (opens'
     /// `waited`).
     shared: StampedSet<Unit>,
+    /// Units a connected peer was named and has not answered for.
+    naming: StampedSet<Unit>,
     /// Per unit, the connections of the peers leaving by a self-removal under it that share it.
     leavers: Stamped<Unit, BTreeSet<ConnId>>,
     told_held: Vec<CommitId>,
@@ -202,6 +204,9 @@ impl Ground for Fake {
     }
     fn waited(&mut self, s: &Unit) -> bool {
         self.shared.contains(s)
+    }
+    fn naming(&mut self, s: &Unit) -> bool {
+        self.naming.contains(s)
     }
     fn leavers(&mut self, s: &Unit) -> Vec<ConnId> {
         self.leavers.get(s).into_iter().flatten().copied().collect()
@@ -1141,6 +1146,46 @@ fn a_read_unit_is_stranded_once_settled() {
     t.settle();
     settle_pass(&mut t, 20);
     assert_eq!(t.g.stranded_told, vec![S, S], "stranded again: told again");
+}
+
+// spec/sync-status.md §1 (complete pass): a connected peer named S that has not answered may bring what no source of
+// it has, as the key of a side just taken: no pass ends before it did.
+#[test]
+fn a_pass_waits_for_a_peers_answer() {
+    let mut t = T::new(&[(S, Holding::Read)]);
+    t.at(1);
+    t.join(S, A, reader(RA, 1));
+    t.caught(A, S, 0);
+    t.g.naming.insert(S);
+    t.g.strandings.insert(S, stranding());
+    t.settle();
+    settle_pass(&mut t, 10);
+    assert!(t.g.stranded_told.is_empty(), "the peer may have the key");
+    t.g.naming.remove(&S);
+    t.settle();
+    assert_eq!(t.g.stranded_told, vec![S]);
+}
+
+// spec/sync-status.md §1, §4: with nobody sharing S, as on a side just taken, a pass of it hears nobody, so a
+// node opening no current key of S is told nothing before a source came and gave none, or `PASS_WAIT_MS` passed.
+#[test]
+fn nobody_heard_strands_nobody_yet() {
+    for heard in [true, false] {
+        let mut t = T::new(&[(S, Holding::Read), (Unit::kept(S.tid), Holding::Read)]);
+        t.at(1);
+        t.g.strandings.insert(S, stranding());
+        t.settle();
+        t.at(PASS_WAIT_MS);
+        assert!(t.g.stranded_told.is_empty() && t.st.of(&S, &t.g).unwrap().settling, "nobody was asked");
+        if heard {
+            t.join(S, A, reader(RA, 1));
+            assert!(t.g.stranded_told.is_empty(), "not heard yet");
+            settle_pass(&mut t, PASS_WAIT_MS);
+        } else {
+            t.at(PASS_WAIT_MS + 1);
+        }
+        assert_eq!(t.g.stranded_told, vec![S], "a source came: {heard}");
+    }
 }
 
 /// At `now`, S's source A catches up from a fresh Pull: the complete pass under way ends.

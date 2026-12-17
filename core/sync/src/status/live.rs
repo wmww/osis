@@ -166,6 +166,9 @@ impl Ground for Live<'_, '_> {
     fn waited(&mut self, s: &Unit) -> bool {
         self.opens.waited(s, |_, _| false)
     }
+    fn naming(&mut self, s: &Unit) -> bool {
+        self.opens.naming(s, |_, _| false)
+    }
     fn leavers(&mut self, s: &Unit) -> Vec<ConnId> {
         self.opens.leavers(s)
     }
