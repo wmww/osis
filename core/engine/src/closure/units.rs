@@ -135,14 +135,19 @@ impl State {
             };
             a.thing().into_iter().chain([x]).for_each(|m| put(m, if held { s } else { SeenBy::ALL.and(s.log) }));
         }
+        // whom the boxes of its key records name by a secret held: one that follows `t` holds such a secret where `t`'s
+        // log shows that grant, as it does a grant dividing `t`'s keys (spec/sync-judgement.md §2 Logs), or where the
+        // grant is its own, which reaches nothing of `t`'s log
+        let boxed = if held { SeenBy { reader: true, store: true, log: false } } else { SeenBy::ALL };
+        let shown = |m: &Tid| held || !self.its_own(&Actor::Thing(*m));
+        self.own_boxes(t).into_iter().filter(|(m, _)| shown(m)).for_each(|(m, _)| put(m, boxed));
         if held {
-            // its roster, every `until` disregarded, on any side of a fork held, and whom its boxes name
+            // its roster, every `until` disregarded, on any side of a fork held
             let unit = SeenBy { reader: true, store: true, log: false };
             self.standing(t).into_iter().filter_map(|(a, _)| a.thing()).for_each(|m| put(m, unit));
             for w in self.side_walks(&self.forks_reaching(t)).iter() {
                 w.tl.edges_at(None).actors(t).filter_map(|(a, _)| a.thing()).for_each(|m| put(m, unit));
             }
-            self.own_boxes(t).into_iter().for_each(|(m, _)| put(m, unit));
             // the grants on a ring through it, sealed for its readers (spec/sync-judgement.md §2 Evidence, Rings)
             let rings = self.read_through(t).iter().filter(|b| self.read_through(b).contains(t)).copied().collect::<Vec<_>>();
             rings.into_iter().for_each(|b| put(b, SeenBy { reader: true, ..SeenBy::default() }));
