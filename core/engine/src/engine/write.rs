@@ -88,8 +88,6 @@ pub struct Mutation {
     /// The grants a role commit puts, each with its secret, and what a leave opens (spec/commits.md §2).
     pub(crate) puts: Vec<(Actor, [u8; 32])>,
     pub(crate) opens: Option<osis_commit::Opens>,
-    /// A `keys.0` part that adds nothing goes out: a statement (spec/commits.md §2).
-    pub(crate) states: bool,
     /// The path a role commit states, where its flow read it (a lowering by an admin its own
     /// reading has lowered: the path in the walk trusting it, `Core::trusting_path`).
     pub(crate) path: Option<osis_commit::Path>,
@@ -107,14 +105,7 @@ fn ak_of<K: RawKey>(key: &K) -> Result<Ak> {
 
 impl Mutation {
     pub fn new() -> Mutation {
-        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), acts_for: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, author: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, path: None, supersedes: Vec::new(), head: None, ends: Vec::new(), retains: Vec::new(), closes: false, puts: Vec::new(), opens: None, states: false }
-    }
-
-    /// A statement on `t` along `path`: it names no role commit, and none names it.
-    pub fn statement(t: Tid, path: osis_commit::Path) -> Mutation {
-        let mut m = Mutation { states: true, unchecked: true, path: Some(path), head: Some(Default::default()), ..Mutation::new() };
-        m.aspects.insert((t, ct::KEYS.name()), AspectMut::default());
-        m
+        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), acts_for: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, author: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, path: None, supersedes: Vec::new(), head: None, ends: Vec::new(), retains: Vec::new(), closes: false, puts: Vec::new(), opens: None }
     }
 
     /// The thing this node acts for (header field 2); default the node itself.
@@ -1225,8 +1216,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     }).collect();
     let mut aspects = Vec::with_capacity(m.aspects.len());
     for ((tid, ak), mut am) in std::mem::take(&mut m.aspects) {
-        // a statement has no content and no key: whoever keeps the thing in a blind store writes it too
-        if !base.creates.contains_key(&tid) && !m.states && !tx.core.writable(&tid) {
+        if !base.creates.contains_key(&tid) && !tx.core.writable(&tid) {
             return Err(Error::UnknownThing(tid));
         }
         // a `keys.0` or `secrets.0` delta is checked by the role it needs, once built (below)
@@ -1386,7 +1376,6 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
             }
         };
         let out = if m.sweeps.contains(&(tid, ak.clone())) { sweep_of(tx, &tid, &ak, &w2.delta_stamp())?.map(|f| (f, w2.range())) } else { out };
-        let out = out.or_else(|| m.states.then(|| (Fragment::default(), osis_crdt::CounterRange { lo, hi: lo + 1 })));
         let Some((fragment, range)) = out else { continue };
         if form == Form::Commit {
             next_ctr = range.hi;
@@ -1401,14 +1390,6 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         return Ok(None);
     }
     let id = build_and_apply(tx, plan, deltas)?;
-    if kind == Kind::Content && !memory && node == tx.core.tid() && !tx.core.faults.skip_writer_rules {
-        let Some(x) = tx.core.ix.commits.get(&id).map(|x| (x.header.clone(), x.view.clone())) else { return Ok(Some(id)) };
-        for t in x.0.things() {
-            if let Some((things, marks, _)) = crate::apply::validity::stated(&x.0, &x.1, &t) {
-                crate::closure::used::wrote(tx, &t, things, marks)?;
-            }
-        }
-    }
     Ok(Some(id))
 }
 

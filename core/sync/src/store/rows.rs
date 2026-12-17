@@ -85,8 +85,8 @@ pub(crate) mod tag {
     pub(crate) const SEEN: u8 = b'd';
     pub(crate) const ROOM_AT: u8 = b'f';
     // opens (`opens::records`): the record's own state and position (record-wide); a unit it shares; a
-    // statement whose answer is unread (record-wide, by unit name); per log the things this side named it
-    // for, and the addresses the peer did (record-wide, by name); what the peer was last shown of a thing; a unit the
+    // statement whose answer is unread (record-wide, by unit name); per log this side's class, and the
+    // addresses the peer did (record-wide, by name); what the peer was last shown of a thing; a unit the
     // peer says it keeps in a blind store, or wants (record-wide, by name)
     pub(crate) const OPENS: u8 = b'R';
     pub(crate) const RECORD_AT: u8 = b'i';

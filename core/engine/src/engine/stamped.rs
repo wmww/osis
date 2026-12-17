@@ -53,8 +53,9 @@ pub struct State {
     /// The things whose kept unit this node holds while it reads them, as sync's records found
     /// it (spec/sync-set.md §2 Kept units at readers). `Engine::set_kept_at_readers` sets it.
     pub(crate) kept_at_readers: memo::StampedSet<Tid>,
-    /// The things this node signed a stamp or a delete on since it opened (`Engine::signs_for`).
-    pub(crate) signs_on: memo::StampedSet<Tid>,
+    /// Per role commit whose `roles.0` part a peer showed of its own grants, the connections it was shown on, while
+    /// up (spec/sync-opens.md §6 Show, Taken): its proofs and deletes there rest on it. In memory only.
+    pub(crate) shown_grants: memo::Stamped<osis_base::CommitId, std::collections::BTreeSet<u64>>,
     /// The sync passes in flight and how many ended (`retention::needed::Flights`): when a thing
     /// outside the node closure is judged. Set between transactions (`Engine::passes_in_flight`).
     pub(crate) flights: crate::retention::needed::Flights,
@@ -67,7 +68,7 @@ impl State {
     /// they stand (persistent maps: a pointer copy a field), the memos, cutoffs and clock shared
     /// with this state's, so a read at the view takes and keeps derived values by the view rule.
     pub(crate) fn view_copy(&self) -> State {
-        let State { ix, id, key_salt, timelines, sides, schemas, time, keys, link_actors, retained, kept_on, fork_views, followed, reach, kept_at_readers, signs_on, flights, loose } = self;
+        let State { ix, id, key_salt, timelines, sides, schemas, time, keys, link_actors, retained, kept_on, fork_views, followed, reach, kept_at_readers, shown_grants, flights, loose } = self;
         State {
             ix: ix.clone(),
             id: id.clone(),
@@ -84,7 +85,7 @@ impl State {
             followed: followed.clone(),
             reach: reach.clone(),
             kept_at_readers: kept_at_readers.clone(),
-            signs_on: signs_on.clone(),
+            shown_grants: shown_grants.clone(),
             flights: flights.clone(),
             loose: loose.clone(),
         }

@@ -845,11 +845,6 @@ impl Core {
                 self.change_meta(c, |m| m.set_kept(g));
             }
         }
-        // a statement's place in its thing's log turns on whether what names it gives: read once all of those are judged
-        for c in down.iter().filter(|c| self.ix.said.get(c).is_some_and(|p| p.states)).copied().collect::<Vec<_>>() {
-            let m = self.ix.commits.get(&c).cloned();
-            self.note_rests(&c, m.as_ref());
-        }
     }
 
     /// Notes what a timeline update changed (`osis_perm::Changed`): a role at any point moves
@@ -1136,7 +1131,7 @@ impl Core {
                 followed: Default::default(),
                 reach: Default::default(),
                 kept_at_readers: memo::StampedSet::default(),
-                signs_on: memo::StampedSet::default(),
+                shown_grants: memo::Stamped::new("sync: grants shown on connections"),
                 flights: Default::default(),
                 loose: Default::default(),
                 link_actors: Default::default(),
@@ -2127,7 +2122,7 @@ impl Engine {
         fresh.compaction = std::mem::take(&mut self.core.compaction);
         fresh.faults.pulled_anew = self.core.faults.pulled_anew.take();
         fresh.kept_at_readers = std::mem::take(&mut self.core.kept_at_readers);
-        fresh.signs_on = self.core.signs_on.clone();
+        fresh.shown_grants = std::mem::take(&mut self.core.shown_grants);
         // the passes in flight are sync's, stated between transactions
         fresh.flights = std::mem::take(&mut self.core.flights);
         // loose records are carried by sync's entries, with the table judging them

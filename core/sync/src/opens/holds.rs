@@ -3,7 +3,7 @@
 
 use crate::types::{ConnId, Cx, FromEngine, Holding, Result, SourceClass, Unit, class_of};
 use osis_base::memo::{Effects, Feed};
-use osis_base::{CommitId, KeyId, Tid, Value};
+use osis_base::{Actor, CommitId, KeyId, Tid, Value};
 use osis_blob::{Certificates, UnitKind};
 use osis_crypto::{KeyProof, NodeRng};
 use osis_engine::sync::{Presented, Roles, SeenBy, key_mark};
@@ -79,14 +79,12 @@ pub trait Holds {
 
     /// The write by which the role `p` gave on `t` ended, where one did and none stands.
     fn ended(&mut self, t: &Tid, p: &Presented) -> BTreeSet<(Tid, CommitId)>;
-    /// The role commits of `t` that give this node its role.
-    fn given(&mut self, t: &Tid) -> BTreeSet<CommitId>;
-    /// Held role commits as another is shown them for T, each after those it names.
-    fn shown(&mut self, t: &Tid, seeds: &BTreeSet<CommitId>) -> Certificates;
-    /// Takes role commits a peer showed.
-    fn take(&mut self, shown: &Certificates) -> Result<()>;
-    /// The writes by which `t` came to show actor `m` used no more; `logged`: as its log has them.
-    fn use_ends(&mut self, t: &Tid, m: &Tid, logged: bool) -> BTreeSet<CommitId>;
+    /// The role commits that give this node its role on `t`, and the grants of its own shown with them.
+    fn given(&mut self, t: &Tid) -> (BTreeSet<CommitId>, BTreeSet<(Actor, Tid)>);
+    /// Held role commits as another is shown them for T, each after those it names, with this node's grants `own`.
+    fn shown(&mut self, t: &Tid, seeds: &BTreeSet<CommitId>, own: &BTreeSet<(Actor, Tid)>) -> Certificates;
+    /// Takes role commits a peer showed; the peer's own grants among them while `conn`, which it proved `p` on, is up.
+    fn take(&mut self, shown: &Certificates, on: Option<(ConnId, &Presented)>) -> Result<()>;
 }
 
 /// The actors this node reads, each with a mark of the keys it opens, and those it knows.
@@ -139,11 +137,11 @@ pub struct NodeHolds<'a, 'c> {
 fn naming(cx: &mut Cx, s: &Unit) -> Option<Naming> {
     let of = |class| Naming { class, to: BTreeMap::new(), on: BTreeMap::new() };
     match cx.store.synced(s).filter(|h| *h != Holding::Wanted) {
-        // a log served where a thing shared shows its actor used; else wanted, where it comes by that alone
+        // a log served where a thing shared reaches its actor
         Some(_) if s.kind == UnitKind::Log => {
             let on = cx.engine.log_on(&s.tid).local();
             let on = crate::types::OrFail::or_fail(on, cx.engine, cx.store).unwrap_or_default();
-            Some(Naming { on, ..of(if cx.engine.closure_holds(&s.tid) { SourceClass::Follower } else { SourceClass::Wanted }) })
+            Some(Naming { on, ..of(SourceClass::Follower) })
         }
         Some(h) => Some(Naming { to: cx.engine.served(&s.tid), ..of(class_of(h)) }),
         None if s.kind == UnitKind::Thing && cx.engine.wants(&s.tid) => Some(Naming { to: cx.engine.served(&s.tid), ..of(SourceClass::Wanted) }),
@@ -285,20 +283,16 @@ impl Holds for NodeHolds<'_, '_> {
         self.cx.engine.roles_ended(t, p)
     }
 
-    fn given(&mut self, t: &Tid) -> BTreeSet<CommitId> {
+    fn given(&mut self, t: &Tid) -> (BTreeSet<CommitId>, BTreeSet<(Actor, Tid)>) {
         self.cx.engine.role_given_by(t)
     }
 
-    fn shown(&mut self, t: &Tid, seeds: &BTreeSet<CommitId>) -> Certificates {
-        let r = self.cx.engine.shown(Some(t), seeds).local();
+    fn shown(&mut self, t: &Tid, seeds: &BTreeSet<CommitId>, own: &BTreeSet<(Actor, Tid)>) -> Certificates {
+        let r = self.cx.engine.shown(Some(t), seeds, own).local();
         crate::types::OrFail::or_fail(r, self.cx.engine, self.cx.store).unwrap_or_default()
     }
 
-    fn take(&mut self, shown: &Certificates) -> Result<()> {
-        self.cx.engine.take_shown(shown).local()
-    }
-
-    fn use_ends(&mut self, t: &Tid, m: &Tid, logged: bool) -> BTreeSet<CommitId> {
-        self.cx.engine.use_ends(t, m, logged)
+    fn take(&mut self, shown: &Certificates, on: Option<(ConnId, &Presented)>) -> Result<()> {
+        self.cx.engine.take_shown(shown, on.map(|(c, p)| (c.0, p))).local()
     }
 }

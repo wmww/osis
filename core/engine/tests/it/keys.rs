@@ -31,7 +31,6 @@ mod shown;
 mod sides;
 mod stated;
 mod swapped;
-mod used;
 mod withheld;
 
 struct World {
@@ -212,8 +211,8 @@ impl World {
         }
         for t in self.things.values().filter(|t| e.closure_holds(t)).copied().collect::<Vec<_>>() {
             for (on, c) in self.nodes[from].engine.roles_ended(&t, &p) {
-                let shown = self.nodes[from].engine.shown(Some(&on), &[c].into()).unwrap();
-                self.nodes[to].engine.take_shown(&shown).unwrap();
+                let shown = self.nodes[from].engine.shown(Some(&on), &[c].into(), &BTreeSet::new()).unwrap();
+                self.nodes[to].engine.take_shown(&shown, None).unwrap();
             }
         }
     }
@@ -254,8 +253,9 @@ impl World {
             let (actors, given) = (a.peer_actors(&p), a.served(&t));
             let role = actors.iter().filter_map(|(by, most)| given.get(by).map(|r| *r.min(most))).max();
             assert!(!a.closure_holds(&t) || role == a.peer_role(&t, &p), "{t:?} at node {from}");
-            // a reader of an actor is served as the actor: what that gives it is read (spec/sync-opens.md §3)
-            if let Some(r) = role {
+            // a reader of an actor is served as the actor: what that gives it is read (spec/sync-opens.md §3). Only
+            // what `from` holds is served
+            if let Some(r) = role.filter(|_| a.closure_holds(&t)) {
                 let now = osis_base::Clock::now_wall_ms(&*self.nodes[from].clock);
                 let wrong = self.ears.served(from, to, &t, r.min(Read), osis_base::Ts::make(now, 0xffff).unwrap());
                 assert!(wrong.is_none(), "{}", self.named(wrong.unwrap()));
@@ -1206,6 +1206,6 @@ fn a_grant_without_history_on_a_derived_thing() {
     w.tell();
     assert!(!w.hears(1, &before));
     assert_eq!(w.reads(1, "t").as_deref(), Some("one"));
-    let keyed = |p: &&Package| w.nodes[0].engine.core.ix.said.get(&p.id).is_some_and(|s| !s.states);
-    assert_eq!(w.made[was..].iter().filter(keyed).count(), 1, "one role commit but statements");
+    let keyed = |p: &&Package| w.nodes[0].engine.core.ix.said.get(&p.id).is_some();
+    assert_eq!(w.made[was..].iter().filter(keyed).count(), 1, "one role commit");
 }

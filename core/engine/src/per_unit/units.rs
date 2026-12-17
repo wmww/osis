@@ -27,8 +27,8 @@ use std::sync::Arc;
 /// keeps the thing in a blind store judges its role commits alone, who follows it those its log has.
 fn judged_open(k: UnitKind) -> &'static [By] {
     match k {
-        UnitKind::Thing => &By::READERS,
-        UnitKind::Kept => &[By::Role, By::States],
+        UnitKind::Thing => &[By::Role, By::Body, By::Stamp],
+        UnitKind::Kept => &[By::Role, By::Stamp],
         UnitKind::Log => &[By::Role],
     }
 }

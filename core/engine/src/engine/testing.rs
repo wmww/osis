@@ -269,15 +269,6 @@ impl Engine {
         self.commit_hostile(m)
     }
 
-    /// Writes `m`, or where none a statement on `t`, along `path`, whatever gives it, as a hostile writer.
-    #[doc(hidden)]
-    pub fn sign_along(&mut self, t: &Tid, m: Option<crate::Mutation>, path: osis_commit::Path) -> Result<Option<CommitId>> {
-        self.commit_hostile(match m {
-            Some(m) => crate::Mutation { path: Some(path), ..m },
-            None => crate::Mutation::statement(*t, path),
-        })
-    }
-
     /// The secrets held here of `actor`'s grant on `t`.
     #[doc(hidden)]
     pub fn grant_secrets(&self, t: &Tid, actor: &osis_base::Actor) -> Vec<[u8; 32]> {

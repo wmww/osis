@@ -607,25 +607,6 @@ fn a_finalize_before_its_time() {
     }
 }
 
-// A statement nobody names is in no log, so who has a role and states it is shown to no follower. One that a hostile
-// writer's key names is, or who follows M would wait for good for what whoever holds it goes by.
-#[test]
-fn a_key_that_names_a_statement() {
-    let mut w = team();
-    let (m, two) = (w.things["M"], w.node(2));
-    let states = |w: &World, c: &CommitId| w.nodes[0].engine.header(c).is_some_and(|h| h.author == two && h.role.is_some() && h.aspects[0].tid == m);
-    let stated = w.made.iter().map(|p| p.id).find(|c| states(&w, c)).expect("what #2 states of its role on M");
-    assert!([4, 5, 6].iter().all(|i| !w.nodes[*i].engine.holds_commit(&stated)));
-    let was = w.keys_at(4, "M");
-    w.nodes[1].engine.rotate_naming(&m, stated).unwrap();
-    w.nodes.iter().for_each(|p| p.clock.advance(1_000));
-    w.tell();
-    for i in [4, 6] {
-        assert_eq!(w.keys_at(i, "M"), w.keys_at(0, "M"), "node {i}");
-        assert!(w.keys_at(i, "M").is_disjoint(&was) && w.nodes[i].engine.pending().is_empty(), "node {i}");
-    }
-}
-
 // A may-granter that only reads d records d's derived key beside its grant, while an admin makes d an actor: who
 // follows d counts that key as who holds d does, the grant shown to it or not.
 #[test]

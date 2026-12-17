@@ -5,11 +5,17 @@ use super::*;
 use osis_crypto::{KeyProof, SeededRng};
 
 impl World {
-    /// Node `i` is about to sign stamps on `on`: its stores are told along which path.
+    /// Node `i` signs a stamp on an entry of `on`: it bears it, and every other node holding `on` is shown it by a
+    /// source, as sync's rows would have it (spec/sync-judgement.md §2 Evidence).
     pub(super) fn will_sign(&mut self, i: usize, on: &str) {
         let t = self.things[on];
-        self.nodes[i].engine.signs_for(&t).unwrap();
-        self.nodes[i].tick().unwrap();
+        let by = self.nodes[i].engine.signs_as(&t).unwrap().by;
+        self.nodes[i].engine.set_stamped(&t, &[by.clone()]).unwrap();
+        self.tell();
+        let holders: Vec<usize> = (0..self.nodes.len()).filter(|n| *n != i && self.nodes[*n].engine.closure_holds(&t)).collect();
+        for n in holders {
+            self.nodes[n].engine.set_stamped(&t, &[by.clone()]).unwrap();
+        }
         self.tell();
     }
 
@@ -134,9 +140,9 @@ fn an_ended_role_is_told_and_a_newer_one_shown() {
     let (on, ended) = *w.nodes[2].engine.roles_ended(&t, &one).first().expect("it was removed");
     assert_eq!(on, t);
     assert_eq!(w.nodes[2].engine.roles_ended(&t, &w.proves(0, &[], &[])), [].into(), "one that never had a role by this");
-    let shown = w.nodes[2].engine.shown(Some(&t), &[ended].into()).unwrap();
+    let shown = w.nodes[2].engine.shown(Some(&t), &[ended].into(), &BTreeSet::new()).unwrap();
     let pass = w.nodes[1].engine.open_pass();
-    w.nodes[1].engine.take_shown(&shown).unwrap();
+    w.nodes[1].engine.take_shown(&shown, None).unwrap();
     assert_eq!(w.nodes[1].engine.acting_role(&w.node(1), &t), None);
     w.nodes[1].engine.close_pass(pass).unwrap();
 
@@ -145,14 +151,14 @@ fn an_ended_role_is_told_and_a_newer_one_shown() {
     w.sync(0);
     w.grants_with(0, "t", "#1", Read, History::All);
     let again = w.nodes[0].engine.role_given_by(&t);
-    assert!(again.is_empty() || !w.nodes[0].engine.shown(Some(&t), &again).unwrap().is_empty());
+    assert!(again.0.is_empty() || !w.nodes[0].engine.shown(Some(&t), &again.0, &again.1).unwrap().is_empty());
     w.note();
     w.sync(1);
     assert_eq!(w.nodes[2].engine.peer_role(&t, &one), None);
     let given = w.nodes[1].engine.role_given_by(&t);
-    let shown = w.nodes[1].engine.shown(Some(&t), &given).unwrap();
+    let shown = w.nodes[1].engine.shown(Some(&t), &given.0, &given.1).unwrap();
     let pass = w.nodes[2].engine.open_pass();
-    w.nodes[2].engine.take_shown(&shown).unwrap();
+    w.nodes[2].engine.take_shown(&shown, None).unwrap();
     assert_eq!(w.nodes[2].engine.peer_role(&t, &one), Some(Read), "shown the newer grant");
     w.nodes[2].engine.close_pass(pass).unwrap();
 }
@@ -308,8 +314,8 @@ fn what_gives_a_role_shows_no_actor_granted_beside_it() {
     let (m, u) = (w.things["M"], w.things["u"]);
     let e = &mut w.nodes[1].engine;
     let given = e.role_given_by(&u);
-    assert!(!given.is_empty());
-    let shown = e.shown(Some(&u), &given).unwrap();
+    assert!(!given.0.is_empty());
+    let shown = e.shown(Some(&u), &given.0, &given.1).unwrap();
     let on = |v: &osis_base::Value| osis_commit::CommitBlob::decode(&osis_base::encode(v)).unwrap().header.things();
     assert!(shown.commits.iter().all(|c| !on(c).contains(&m)), "M's role commits");
     assert!(shown.records.iter().all(|r| r.tid() != m), "M's record");

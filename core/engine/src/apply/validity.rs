@@ -1144,8 +1144,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
     for (id, now) in news {
         let Some(m) = tx.core.st.ix.commits.get(&id) else { continue };
         let h = m.header.clone();
-        // (a statement is no write of the user's: another is made where one is needed)
-        if h.author == me && h.kind.has_own_writes() && !tx.core.ix.said.get(&id).is_some_and(|p| p.states) && m.valid().iter().zip(&now).any(|(a, b)| *a && !*b) {
+        if h.author == me && h.kind.has_own_writes() && m.valid().iter().zip(&now).any(|(a, b)| *a && !*b) {
             fresh |= matches!(h.form, osis_commit::Form::Session(n) if current.contains(&n));
             // told only of a part on a thing still held here: one released or lost (its record
             // gone) is judged against nothing, so its fall says nothing of the write; nor of one that

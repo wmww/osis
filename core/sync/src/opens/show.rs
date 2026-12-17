@@ -19,8 +19,6 @@ pub(super) struct Shows {
     told: BTreeSet<(Tid, CommitId)>,
     /// The things the peer does not name back.
     refused: BTreeSet<Tid>,
-    /// The actors whose logs the peer names and is not served.
-    unused: BTreeSet<Tid>,
     /// Per thing shown on this connection, the digest of the grants shown.
     sent: BTreeMap<Tid, [u8; 32]>,
     /// The things the peer told this node its role ended on.
@@ -37,10 +35,6 @@ impl Shows {
 
     pub(super) fn refused(&mut self, t: Tid) {
         self.refused.insert(t);
-    }
-
-    pub(super) fn unused(&mut self, m: Tid) {
-        self.unused.insert(m);
     }
 }
 
@@ -105,35 +99,9 @@ impl Opens {
             for (on, write) in ctx.holds.ended(&t, &c.proven) {
                 // one on an actor ends a role on every thing had through it, and goes once
                 if c.show.told.insert((on, write)) {
-                    for shown in pages(ctx.holds.shown(&on, &BTreeSet::from([write]))) {
+                    for shown in pages(ctx.holds.shown(&on, &BTreeSet::from([write]), &BTreeSet::new())) {
                         ctx.wire.push(conn, Msg::Ended { address: address(&t), shown });
                     }
-                }
-            }
-        }
-    }
-
-    /// Shows `conn`'s peer the writes by which a thing the two share came to show an actor used no more, whose log
-    /// it names and is served no further (spec/sync-judgement.md §2 Logs).
-    ///
-    /// Invariant: it is shown what ended a path that gave a role, with what that names, and nothing since: one
-    /// out of the actor learns of its own end alone.
-    pub(super) fn show_unused(&mut self, ctx: &mut Ctx, conn: ConnId) {
-        let Some(c) = self.conns.get_mut(&conn) else { return };
-        let (unused, rid) = (std::mem::take(&mut c.show.unused), c.rec);
-        let Some(rid) = rid else { return };
-        for m in unused {
-            let s = Unit::log(m);
-            if self.own(rid, &s) == Some(SourceClass::Follower) {
-                continue;
-            }
-            let ends: BTreeSet<CommitId> = self.used_on(rid, &s).iter().flat_map(|(t, logged)| ctx.holds.use_ends(t, &m, *logged)).collect();
-            let mark = osis_base::hash::hash(&ends.iter().flat_map(|c| c.0).collect::<Vec<u8>>());
-            let (Some(t), Some(r)) = (self.shown_for(rid, &s), self.records.get_mut(&rid)) else { continue };
-            if !ends.is_empty() && r.shown.insert(m, mark) != Some(mark) {
-                self.dirty(rid).shown.insert(m);
-                for shown in pages(ctx.holds.shown(&t, &ends)) {
-                    ctx.wire.push(conn, Msg::Show { address: address(&t), shown });
                 }
             }
         }
@@ -149,12 +117,11 @@ impl Opens {
         for t in passing {
             self.pass.sent(&(conn, t));
             if let Some(write) = self.pass.ended.get(&t) {
-                for shown in pages(ctx.holds.shown(&t, &BTreeSet::from([*write]))) {
+                for shown in pages(ctx.holds.shown(&t, &BTreeSet::from([*write]), &BTreeSet::new())) {
                     ctx.wire.push(conn, Msg::Show { address: address(&t), shown });
                 }
             }
         }
-        self.show_unused(ctx, conn);
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let (refused, rid) = (std::mem::take(&mut c.show.refused), c.rec);
         let Some(rid) = rid else { return };
@@ -170,16 +137,17 @@ impl Opens {
             if !self.shows(conn, &t) {
                 continue;
             }
-            // once per grants: a peer that holds no such thing takes nothing of it
-            let given = ctx.holds.given(&t);
+            // once per grants: a peer that holds no such thing takes nothing of it. Its own grants go on each
+            // connection, as what it proves there rests on them
+            let (given, own) = ctx.holds.given(&t);
             let mark = osis_base::hash::hash(&given.iter().flat_map(|c| c.0).collect::<Vec<u8>>());
-            let Some(r) = self.records.get_mut(&rid).filter(|r| !given.is_empty() && r.shown.get(&t) != Some(&mark)) else { continue };
+            let Some(r) = self.records.get_mut(&rid).filter(|r| !given.is_empty() && (!own.is_empty() || r.shown.get(&t) != Some(&mark))) else { continue };
             if self.conns.get_mut(&conn).is_none_or(|c| c.show.sent.insert(t, mark) == Some(mark)) {
                 continue;
             }
             r.shown.insert(t, UNHEARD);
             self.dirty(rid).shown.insert(t);
-            for shown in pages(ctx.holds.shown(&t, &given)) {
+            for shown in pages(ctx.holds.shown(&t, &given, &own)) {
                 ctx.wire.push(conn, Msg::Show { address: address(&t), shown });
             }
             went.push((t, mark));
@@ -214,7 +182,7 @@ impl Opens {
     /// the role where one stands.
     pub(super) fn told_ended(&mut self, ctx: &mut Ctx, conn: ConnId, address: &[u8; 32], shown: &Certificates) {
         let Some(t) = self.set.thing_at(address) else { return };
-        let r = ctx.holds.take(shown);
+        let r = ctx.holds.take(shown, None);
         self.ok(r);
         if let Some(c) = self.conns.get_mut(&conn) {
             c.show.refused(t);
@@ -222,9 +190,12 @@ impl Opens {
         }
     }
 
-    pub(super) fn told_shown(&mut self, ctx: &mut Ctx, _conn: ConnId, address: &[u8; 32], shown: &Certificates) {
+    /// The peer shows what gives it a role: the grants of its own among it are held while `conn` is up, as what it
+    /// proves or deletes on it rests on them (spec/sync-opens.md §6 Show, Taken).
+    pub(super) fn told_shown(&mut self, ctx: &mut Ctx, conn: ConnId, address: &[u8; 32], shown: &Certificates) {
         if self.set.thing_at(address).is_some() {
-            let r = ctx.holds.take(shown);
+            let proven = self.conns.get(&conn).map(|c| c.proven.clone()).unwrap_or_default();
+            let r = ctx.holds.take(shown, Some((conn, &proven)));
             self.ok(r);
         }
     }

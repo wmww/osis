@@ -15,6 +15,7 @@ use osis_base::memo::{Cutoff, Verdicts};
 use osis_base::{Actor, CommitId, Tid};
 use osis_commit::retention::ROLES;
 use osis_commit::Header;
+use osis_blob::Along as Signed;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -26,11 +27,11 @@ pub(crate) type Hop = (Actor, Tid);
 pub enum By {
     /// A held role commit that gives: every unit of its thing carries it, its log too.
     Role,
-    /// A held statement that gives: the units of its thing carry it, and its log does not (`State::unlogged`), as it
-    /// says nothing of the thing's keys. Invariant: so one that only has an actor, and states so to its holders, is shown to no follower.
-    States,
     /// Content whose body is held: the units of its thing carry it for their readers.
     Body,
+    /// A stamp an entry of its thing's units bears, held or shown (sync's rows): those units carry it as role
+    /// entries, a blind store's too (spec/sync-judgement.md §2 Evidence).
+    Stamp,
     /// A held role commit that gives nothing as read now, which a grant part not held may be why of.
     Idle,
     /// A pending commit, or a part of a held one that waits.
@@ -39,7 +40,7 @@ pub enum By {
 
 impl By {
     /// What a reader of a thing judges on it.
-    pub(crate) const READERS: [By; 3] = [By::Role, By::States, By::Body];
+    pub(crate) const READERS: [By; 2] = [By::Role, By::Body];
 }
 
 /// What one commit rests on, per thing it writes.
@@ -64,6 +65,12 @@ pub struct Acts {
     /// The leaves held of each thing.
     leaves: JSetMap<Tid, CommitId>,
     by: JSetMap<Hop, (Tid, By)> = apart,
+    /// Per thing, the stamps its units' entries bear, by `Along::id`, each with the grants its path rests on: none
+    /// where a record on the way is not held yet. As sync's rows gave them, so this run's alone.
+    stamps: JMap<Tid, Arc<Vec<([u8; 32], Arc<Signed>, Option<Vec<Hop>>)>>> = session,
+    stamp_by: JSetMap<Hop, Tid> = session,
+    /// The things whose stamps wait for the record of each thing named.
+    stamp_waits: JSetMap<Tid, Tid> = session,
 }
 }
 
@@ -177,11 +184,10 @@ impl State {
 
     /// What held commit `m` rests on now.
     fn rests_by(&self, id: &CommitId, m: &Meta, was: Option<&Rests>) -> Rests {
-        let states = self.unlogged(id);
         let role = m.view.kind.is_role();
         let live = |t: &Tid| m.view.aspects.iter().enumerate().any(|(ai, a)| a.tid == *t && m.holds(ai));
         let by = |t: &Tid| match role {
-            true => Some(if !m.gives() { By::Idle } else if states { By::States } else { By::Role }),
+            true => Some(if !m.gives() { By::Idle } else { By::Role }),
             false => live(t).then_some(By::Body),
         };
         let mut out = Vec::new();
@@ -286,14 +292,6 @@ impl State {
         }
     }
 
-    /// Whether held role commit `c` is a statement (spec/commits.md §2) that its thing's log leaves out: it adds nothing,
-    /// and no role commit that gives names it. Invariant: else who follows the thing waits for good for what a hostile
-    /// writer named, while who holds it goes by that one's keys.
-    pub(crate) fn unlogged(&self, c: &CommitId) -> bool {
-        let states = self.ix.said.get(c).is_some_and(|p| p.states && !p.keyed());
-        states && !self.ix.read_by.get(c).into_iter().flatten().any(|y| self.ix.commits.get(y).is_some_and(|m| m.gives()))
-    }
-
     /// The `roles.0` part of role commit `c`, where its header is held and has one.
     ///
     /// Invariant: whose grant a part not held writes is known by a mark of a secret held, or as a copy of it opened
@@ -330,7 +328,8 @@ impl State {
     /// that writes it: its index and whether it is held.
     pub(crate) fn shown_on(&self, t: &Tid, by: &[By], c: &CommitId) -> Option<(usize, bool)> {
         let g = self.grants(c)?;
-        g.of.iter().any(|a| by.iter().any(|b| self.ix.acts.on.contains(t, &((*a, g.on), *b)))).then_some((g.ai, g.held))
+        let stamps = || by.contains(&By::Stamp) && g.of.iter().any(|a| self.ix.acts.stamp_by.contains(&(*a, g.on), t));
+        (g.of.iter().any(|a| by.iter().any(|b| self.ix.acts.on.contains(t, &((*a, g.on), *b)))) || stamps()).then_some((g.ai, g.held))
     }
 
     /// The actors whose boxes at a key of `t` decide, in a reading held here, a side of a fork among them, that the
@@ -361,7 +360,31 @@ impl State {
 
     /// The grants that what is on `t` rests on, each with what kind rests on it.
     pub(super) fn acts_on(&self, t: &Tid) -> Vec<(Hop, By)> {
-        self.ix.acts.on.get(t).into_iter().flatten().copied().collect()
+        let stamps = self.stamp_hops(t).into_iter().map(|h| (h, By::Stamp));
+        self.ix.acts.on.get(t).into_iter().flatten().copied().chain(stamps).collect()
+    }
+
+    /// The grants the stamps borne under `t`'s units rest on.
+    fn stamp_hops(&self, t: &Tid) -> BTreeSet<Hop> {
+        self.ix.acts.stamps.get(t).into_iter().flat_map(|x| x.iter()).flat_map(|x| x.2.iter().flatten()).copied().collect()
+    }
+
+    /// The grants a stamp signed along `by` on `t` rests on (spec/validity.md §3 Of a signature): those of a commit
+    /// stating its path. None while a record on the way is not held.
+    fn stamp_rests(&self, t: &Tid, by: &Signed) -> std::result::Result<Vec<Hop>, BTreeSet<Tid>> {
+        let path = by.path.to(t);
+        let lacks: BTreeSet<Tid> = path.iter().chain([&by.author, t]).filter(|x| self.created(x).is_none()).copied().collect();
+        if !lacks.is_empty() {
+            return Err(lacks);
+        }
+        let record = |t: &Tid| self.created(t).cloned();
+        let mint = crate::apply::validity::chains([by.author, *t].into_iter().chain(path.iter().copied()), &record);
+        let key = by.key.or_else(|| self.created(&by.author)?.key_actor().map(|k| k.id()));
+        let Some(key) = key else { return Err(BTreeSet::from([by.author])) };
+        let mut out = osis_perm::paths::hops(&mint, key, by.author, path, by.path.direct, *t, None, false);
+        out.sort();
+        out.dedup();
+        Ok(out)
     }
 
     /// The grants held commit `c` rests on.
@@ -369,17 +392,12 @@ impl State {
         self.ix.acts.of.get(&(*c, false)).into_iter().flat_map(|r| r.iter()).flat_map(|x| &x.2).copied().collect()
     }
 
-    /// Whether something on a thing other than the one it is on rests on grant `hop`.
-    pub(super) fn rested_elsewhere(&self, hop: &Hop) -> bool {
-        self.ix.acts.by.get(hop).into_iter().flatten().any(|x| x.0 != hop.1)
-    }
-
     /// The things whose rings a grant to one of `of` on `on` lies on (spec/keys.md §6 Left out): each is read by `on`, and
     /// reads one of `of` or is it. Read without the grant itself, as one not held yet is asked for by it. Only a thing
-    /// that shows `on` used: its readers are served the log of no other actor, so they have no key of it to box to.
+    /// that reaches `on`: its readers are served the log of no other actor, so they have no key of it to box to.
     pub(crate) fn rings(&self, on: &Tid, of: &BTreeSet<Actor>) -> BTreeSet<Tid> {
         let reads: BTreeSet<Tid> = of.iter().filter_map(Actor::thing).filter(|a| !a.is_public() && a != on).flat_map(|a| self.read_through(&a).iter().copied().chain([a]).collect::<Vec<_>>()).collect();
-        reads.into_iter().filter(|x| x != on && self.read_through(x).contains(on) && self.shows_used(x, on)).collect()
+        reads.into_iter().filter(|x| x != on && self.read_through(x).contains(on)).collect()
     }
 
     /// The things on whose rings role commit `c` writes a grant.
@@ -410,7 +428,8 @@ impl State {
     /// of `t`'s chain would come ahead of their logs, and let this node judge `t` before it can tell who else holds it:
     /// it would share `t` with none of them.
     pub(crate) fn records_on(&self, t: &Tid, by: &[By]) -> BTreeSet<Tid> {
-        let hops = self.ix.acts.on.get(t).into_iter().flatten().filter(|x| by.contains(&x.1)).flat_map(|((a, x), _)| a.thing().into_iter().chain([*x]));
+        let acts = self.acts_on(t);
+        let hops = acts.iter().filter(|x| by.contains(&x.1)).flat_map(|((a, x), _)| a.thing().into_iter().chain([*x]));
         let on: BTreeSet<Tid> = hops.filter(|x| !x.is_public()).collect();
         let chain = |x: &Tid| std::iter::successors(self.mint_admin(x), |m| self.mint_admin(m));
         let own: BTreeSet<Tid> = chain(t).chain([*t]).collect();
@@ -431,15 +450,16 @@ impl State {
     }
 
     /// Whether a node keeps the `roles.0` part of held role commit `c`: it holds or wants its thing or is not done with it, the
-    /// part came in a pass under way, the grant is one it has its own roles by, or something held or pending rests on it.
+    /// part came in a pass under way, the grant is one it has its own roles by, something held or pending rests on it, or a
+    /// peer showed it of itself on a connection up.
     fn keeps_grants(&self, c: &CommitId) -> bool {
-        self.grants(c).is_none_or(|g| !g.held || self.keeps(&g.on, &g.of) || self.ix.acts.came.get(c).is_some_and(|s| !self.flights.over(s)))
+        self.shown_grants.contains_key(c) || self.grants(c).is_none_or(|g| !g.held || self.keeps(&g.on, &g.of) || self.ix.acts.came.get(c).is_some_and(|s| !self.flights.over(s)))
     }
 
     /// Whether the `roles.0` part of a copy of role commit `h` held here without it, which carries `parts`, is one this
     /// node would keep.
     pub(crate) fn takes_grants(&self, h: &Header, id: &CommitId, parts: &[osis_commit::Part]) -> bool {
-        h.aspects.first().is_some_and(|a| self.keeps(&a.tid, &said(self, h, id, parts)))
+        self.shown_grants.contains_key(id) || h.aspects.first().is_some_and(|a| self.keeps(&a.tid, &said(self, h, id, parts)))
     }
 
     /// `keeps_grants` of a commit on `on` writing the grants of `of`.
@@ -457,7 +477,7 @@ impl State {
         }
         // what gives this node its own roles, through an actor it does not hold; and what judges a thing it holds, or
         // whose log it follows
-        let rests = |a: &Actor| self.ix.acts.by.get(&(*a, *on)).into_iter().flatten().any(|(t, by)| !matches!(by, By::States | By::Body) || cl.holds(t) || cl.left().contains_key(t));
+        let rests = |a: &Actor| self.ix.acts.by.get(&(*a, *on)).into_iter().flatten().any(|(t, by)| *by != By::Body || cl.holds(t) || cl.left().contains_key(t)) || self.ix.acts.stamp_by.get(&(*a, *on)).is_some_and(|x| !x.is_empty());
         // the grants on a ring through a thing it reads are of actors it reads, so its own
         of.iter().any(|a| self.its_own(a) || rests(a) || self.divides(on).contains(a)) || self.may_divide(on, of)
     }
@@ -500,8 +520,51 @@ impl Core {
         }
     }
 
+    /// The stamps borne under `t`'s units are `by` (`Engine::set_stamped`), each judged by what its path rests on.
+    pub(crate) fn note_stamps(&mut self, t: &Tid, by: &[Arc<Signed>]) {
+        let was = self.ix.acts.stamps.get(t).cloned().unwrap_or_default();
+        let mut now: Vec<([u8; 32], Arc<Signed>, Option<Vec<Hop>>)> = Vec::new();
+        for a in by {
+            let id = a.id();
+            if now.iter().any(|x| x.0 == id) {
+                continue;
+            }
+            let rests = match was.iter().find(|x| x.0 == id && x.2.is_some()) {
+                Some(x) => x.2.clone(),
+                None => match self.st.stamp_rests(t, a) {
+                    Ok(h) => Some(h),
+                    Err(lacks) => {
+                        for x in lacks {
+                            self.st.ix.acts.stamp_waits.insert(x, *t);
+                        }
+                        None
+                    }
+                },
+            };
+            now.push((id, a.clone(), rests));
+        }
+        let hops = |v: &[([u8; 32], Arc<Signed>, Option<Vec<Hop>>)]| v.iter().flat_map(|x| x.2.iter().flatten()).copied().collect::<BTreeSet<Hop>>();
+        let (old, new) = (hops(&was), hops(&now));
+        for h in old.difference(&new) {
+            self.st.ix.acts.stamp_by.remove(h, t);
+        }
+        for h in new.difference(&old) {
+            self.st.ix.acts.stamp_by.insert(*h, *t);
+        }
+        match now.is_empty() {
+            true => drop(self.st.ix.acts.stamps.remove(t)),
+            false => drop(self.st.ix.acts.stamps.insert(*t, Arc::new(now))),
+        }
+    }
+
     /// The record of `t` came: the paths through `t` and to it are read by it.
     pub(crate) fn note_record_paths(&mut self, t: &Tid) {
+        let waits: Vec<Tid> = self.ix.acts.stamp_waits.get(t).into_iter().flatten().copied().collect();
+        for x in waits {
+            self.st.ix.acts.stamp_waits.remove(t, &x);
+            let by: Vec<Arc<Signed>> = self.ix.acts.stamps.get(&x).into_iter().flat_map(|v| v.iter()).map(|v| v.1.clone()).collect();
+            self.note_stamps(&x, &by);
+        }
         for c in self.on_thing(t).collect::<Vec<_>>() {
             self.st.ix.acts.set(&(c, false), Rests::default());
             let m = self.ix.commits.get(&c).cloned();

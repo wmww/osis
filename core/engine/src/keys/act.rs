@@ -40,13 +40,11 @@ pub(crate) struct Duties {
     pub(super) keyed: Option<osis_base::memo::Feed<Tid>>,
     /// Per thing held read, what is owed; none before the first reading.
     owed: Option<Verdicts<Tid, Owed>>,
-    /// The statements owed (`closure::used`); none before the first reading.
-    pub(crate) stated: Option<crate::closure::used::Table>,
 }
 
 impl Default for Duties {
     fn default() -> Duties {
-        Duties { opens: Duties::opens(), keyed: None, owed: None, stated: None }
+        Duties { opens: Duties::opens(), keyed: None, owed: None }
     }
 }
 
@@ -342,7 +340,6 @@ fn add(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
 /// Invariant: all of it goes in the caller's one transaction, so a ring written through one of its own
 /// is never left half done.
 pub(crate) fn finish(tx: &mut Tx<'_>, done: &mut Done) -> Result<()> {
-    crate::closure::used::settle(tx, done)?;
     let mut failed: BTreeSet<Tid> = BTreeSet::new();
     let mut guards: BTreeMap<Tid, osis_base::loop_guard::LoopGuard<Owed>> = BTreeMap::new();
     loop {
@@ -387,7 +384,7 @@ fn owed(tx: &mut Tx<'_>) -> Vec<(Tid, Owed)> {
 
 /// Whether anything may be owed (`finish`).
 pub(crate) fn may_be_due(core: &crate::engine::Core) -> bool {
-    core.duties.owed.as_ref().is_none_or(Verdicts::may_be_due) || core.duties.stated.as_ref().is_none_or(Verdicts::may_be_due) || core.duties.opens.may_be_due()
+    core.duties.owed.as_ref().is_none_or(Verdicts::may_be_due) || core.duties.opens.may_be_due()
 }
 
 impl Engine {

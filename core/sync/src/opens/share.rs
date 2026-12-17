@@ -1,14 +1,14 @@
 //! What two nodes share (spec/sync-opens.md §4): what this side names, the statements of it, finding what is
 //! shared with a peer of no record, and the shared set computed from the two sides' statements.
 //!
-//! A log goes beside: it is named while a thing shared shows its actor used, so it is judged again as those come
+//! A log goes beside: it is named while a thing shared reaches its actor, so it is judged again as those come
 //! and go, and is no part of finding.
 
 use super::{Ctx, Due, Member, Moved, LeftAt, Naming, Opens};
 use crate::types::{ConnId, RecordId, SourceClass, Unit, UnitName};
 use osis_base::memo::Stamped;
 use osis_base::{Role, Tid};
-use osis_engine::sync::{By, Roles, Seen};
+use osis_engine::sync::{By, Roles, SeenBy};
 use osis_blob::UnitKind;
 use osis_proto::limits::{MAX_UNITS, REPLY_BUDGET};
 use osis_proto::{Msg, Named, RecordAt, UnitsKind};
@@ -27,7 +27,7 @@ pub(super) struct Set {
     at: BTreeMap<Unit, u64>,
     log: BTreeMap<u64, Unit>,
     end: u64,
-    /// Per thing, the logs of the actors it names or shows used.
+    /// Per thing, the logs of the actors it reaches.
     log_on: BTreeMap<Tid, BTreeSet<Unit>>,
     loaded: bool,
 }
@@ -102,8 +102,8 @@ impl Set {
         was
     }
 
-    /// The logs whose naming may turn on whether T is shared, or T's own log named: of the actors it names or
-    /// shows used, and so on up.
+    /// The logs whose naming may turn on whether T is shared, or T's own log named: of the actors it reaches,
+    /// and so on up.
     fn logs_from(&self, t: &Tid) -> BTreeSet<Unit> {
         let (mut out, mut go) = (BTreeSet::new(), vec![*t]);
         while let Some(x) = go.pop() {
@@ -160,7 +160,7 @@ fn fits(s: &Unit, a: SourceClass, b: SourceClass) -> bool {
     match s.kind {
         UnitKind::Thing => matches!((a, b), (Reader, Reader) | (Wanted, Reader) | (Reader, Wanted)),
         UnitKind::Kept => matches!((a, b), (Reader | Store, Reader | Store | Wanted) | (Wanted, Reader | Store)),
-        UnitKind::Log => matches!((a, b), (Follower, Follower | Wanted) | (Wanted, Follower)),
+        UnitKind::Log => matches!((a, b), (Follower, Follower)),
     }
 }
 
@@ -255,27 +255,35 @@ impl Opens {
         }
     }
 
-    /// This side's class for log S toward `rid`'s peer: it serves it where a thing the two share shows S's actor
-    /// used; where one only reaches it, it wants it, unless it holds the actor itself.
+    /// This side's class for log S toward `rid`'s peer: a follower where a thing the two share reaches S's actor, as
+    /// the peer's class of that thing reads it (spec/sync-opens.md §4 Naming).
     ///
-    /// Invariant: nothing the peer says of a log enters it.
+    /// Invariant: nothing the peer says of a log enters it, nor what this node holds of the actor.
     fn log_class(&self, rid: RecordId, s: &Unit) -> Option<SourceClass> {
-        let most = self.set.naming.get(s)?.class;
-        match self.above(s, Seen::Used, |x| self.may_show(rid, x)) {
-            Some(_) => Some(SourceClass::Follower),
-            None => Some(most).filter(|c| *c == SourceClass::Wanted && self.above(s, Seen::Named, |x| self.shares(rid, x)).is_some()),
+        self.set.naming.get(s)?;
+        self.above(s, |x, by| self.may_show(rid, x) && self.peer_reads(rid, x, by)).map(|_| SourceClass::Follower)
+    }
+
+    /// Whether `rid`'s peer, as it shares T, reads T as reaching what `by` says: a store by T's role entries alone.
+    fn peer_reads(&self, rid: RecordId, t: &Tid, by: &SeenBy) -> bool {
+        let Some(r) = self.records.get(&rid) else { return false };
+        let classes: Vec<SourceClass> = [Unit::thing(*t), Unit::kept(*t)].iter().filter_map(|u| r.members.get(u)).map(|m| m.class).collect();
+        // one that wants T is served its role entries alone
+        match classes.contains(&SourceClass::Reader) {
+            true => by.reader,
+            false => by.store && !classes.is_empty(),
         }
     }
 
-    /// The first thing `at` is true of by which log S's actor is seen so, or by the logs of the actors seen so by it.
-    fn above(&self, s: &Unit, so: Seen, at: impl Fn(&Tid) -> bool) -> Option<Tid> {
+    /// The first thing `at` is true of that reaches S's actor, directly or through the logs of what it reaches.
+    fn above(&self, s: &Unit, at: impl Fn(&Tid, &SeenBy) -> bool) -> Option<Tid> {
         let (mut seen, mut go) = (BTreeSet::from([s.tid]), vec![s.tid]);
         while let Some(m) = go.pop() {
             for (x, by) in self.set.naming.get(&Unit::log(m)).into_iter().flat_map(|n| &n.on) {
-                if by.holders >= so && at(x) {
+                if at(x, by) {
                     return Some(*x);
                 }
-                go.extend(Some(*x).filter(|x| by.log >= so && seen.insert(*x)));
+                go.extend(Some(*x).filter(|x| by.log && seen.insert(*x)));
             }
         }
         None
@@ -287,11 +295,6 @@ impl Opens {
     fn may_show(&self, rid: RecordId, t: &Tid) -> bool {
         let role = || self.set.naming.get(&Unit::thing(*t)).zip(self.actors_of(rid)).is_some_and(|(n, a)| role_of(n, a).is_some());
         self.shares(rid, t) && (!self.set.wanted(t) || role())
-    }
-
-    /// A thing shared with `rid`'s peer for which it is shown how the use of log S's actor ended.
-    pub(super) fn shown_for(&self, rid: RecordId, s: &Unit) -> Option<Tid> {
-        self.above(s, Seen::Named, |x| self.may_show(rid, x))
     }
 
     /// Whether `conn`'s peer is served S, not only pulled from: where this node wants S's thing, only a peer the
@@ -638,13 +641,11 @@ impl Opens {
                 named.push(Named::new(s.name(), own));
             }
             if let Some(m) = member {
-                self.unserved(conn, &s, own);
                 self.set_member(rid, s, own.filter(|c| fits(&s, *c, m.class)).map(|own| Member { own, ..m }), false, moved);
             }
         }
-        // the write that ended a role, or a use, goes before the statement that its thing is named no more
+        // the write that ended a role goes before the statement that its thing is named no more
         self.show_ended(ctx, conn);
-        self.show_unused(ctx, conn);
         gone.extend(named);
         self.send_pages(ctx, conn, gone, None);
         let ack = (self.set.end, stated);
@@ -660,24 +661,6 @@ impl Opens {
             (r.told, r.actors) = (at, actors);
             self.dirty(rid).core = true;
         }
-    }
-
-    /// The peer names log S, which this side serves it as `own`: where that is not at all, though its actor was used
-    /// on a thing the two share, it is shown the writes that ended that (spec/sync-judgement.md §2 Logs).
-    fn unserved(&mut self, conn: ConnId, s: &Unit, own: Option<SourceClass>) {
-        if own != Some(SourceClass::Follower)
-            && let Some(c) = self.conns.get_mut(&conn)
-        {
-            c.show.unused(s.tid);
-        }
-    }
-
-    /// The things by which log S may be shown ended to `rid`'s peer, S's actor seen by them: those the two share, and
-    /// those whose log alone it is served (true).
-    pub(super) fn used_on(&self, rid: RecordId, s: &Unit) -> Vec<(Tid, bool)> {
-        let on = self.set.naming.get(s).into_iter().flat_map(|n| &n.on);
-        let as_log = |x: &Tid| !self.may_show(rid, x);
-        on.map(|(x, by)| (*x, as_log(x), by)).filter(|(x, log, by)| !log || by.log > Seen::No && self.own(rid, &Unit::log(*x)) == Some(SourceClass::Follower)).map(|x| (x.0, x.1)).collect()
     }
 
     // ---- what the peer states ----
@@ -743,7 +726,6 @@ impl Opens {
         };
         if kind == 2 {
             let own = self.own(rid, &s);
-            self.unserved(conn, &s, own);
             if let (Some(c), Some(r)) = (own, self.records.get_mut(&rid))
                 && r.logs.insert(s, c) != own
             {
@@ -857,9 +839,6 @@ impl Opens {
             let class = theirs.iter().find(|x| x.unit == n.unit || kind < 2 && x.class == Some(SourceClass::Wanted)).and_then(|x| x.class);
             let own = self.own(rid, &s);
             let now = own.zip(class).filter(|(o, c)| fits(&s, *o, *c)).map(|(own, class)| Member { class, own });
-            if kind == 2 && class.is_some() {
-                self.unserved(conn, &s, own);
-            }
             if kind < 2 && n.class.is_some() && own.is_some() && now.is_none() && class.is_none()
                 && let Some(c) = self.conns.get_mut(&conn)
             {

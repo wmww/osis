@@ -324,40 +324,48 @@ impl Engine {
         })
     }
 
-    /// The role commits that give this node its role on `t` (spec/sync-opens.md §6 Show): those of `t`, and of
-    /// each actor it holds it through, those giving it that one, making it an actor and making its current keys,
-    /// so whoever holds `t` and never heard of that actor can count this node as it.
+    /// What this node shows a peer that refuses it `t` (spec/sync-opens.md §6 Show): the role commits that give it
+    /// its role there along the shortest path that does, those of `t` and of each actor on it, and those by which
+    /// writes held against it do not apply; and the grants of its own that go with them, on a hop it proves by
+    /// signature alone (`provers`).
     ///
-    /// Invariant: nothing of an actor `t` does not show used: whoever administers `t` grants a role there to any.
-    pub fn role_given_by(&self, t: &Tid) -> BTreeSet<CommitId> {
+    /// Invariant: it shows no actor it would hold `t` without, and of an actor on its path no member but itself,
+    /// and itself only where its proof rests on that grant: a hop proved by key names nobody.
+    pub fn role_given_by(&self, t: &Tid) -> (BTreeSet<CommitId>, BTreeSet<(Actor, Tid)>) {
+        let signed: BTreeSet<Tid> = self.provers().into_iter().flat_map(|p| p.path).collect();
         self.judged(|st| {
-            let mine = |a: &Actor| *a == Actor::PUBLIC || st.acts_as(a) || a.thing().is_some_and(|m| st.role_here(&m).is_some());
-            // and what this node signed on `t` itself, which those rest on there once they are told
-            let signed = st.role_commits(t).filter(|(_, m)| m.header.author == st.tid() && m.gives()).map(|x| x.0);
-            let (mut out, mut seen, mut go) = (signed.collect::<BTreeSet<_>>(), BTreeSet::from([*t]), vec![*t]);
-            while let Some(x) = go.pop() {
-                if let Some(on) = st.timelines().on(&x) {
-                    let by: Vec<Actor> = on.actors().into_iter().map(|x| x.0).filter(mine).collect();
-                    out.extend(by.iter().filter_map(|a| on.in_force(a)));
-                    out.extend(st.defends(&x, &by));
-                    go.extend(by.into_iter().filter_map(|a| a.thing()).filter(|m| !m.is_public() && st.shows_used(t, m) && seen.insert(*m)));
+            let me = st.tid();
+            let (mut out, mut own) = (BTreeSet::new(), BTreeSet::new());
+            let Some(role) = st.node_role(t) else { return (out, own) };
+            let ts = crate::flows::ts_at(st.time.now());
+            let Some((things, direct, _)) = st.timelines().path_now(&me, t, Need::Role(role), ts) else { return (out, own) };
+            let hops = st.timelines().path_hops(st.id.actor().id(), me, &things, direct, *t).unwrap_or_default();
+            for (a, x) in hops.iter().filter(|(_, x)| *x != me) {
+                let Some(on) = st.timelines().on(x) else { continue };
+                out.extend(on.in_force(a));
+                if x == t {
+                    out.extend(st.defends(x, &[*a]));
+                    continue;
                 }
-                if x != *t {
-                    let keys = st.thing_keys(&x).current();
-                    out.extend(st.role_commits(&x).filter(|(c, m)| st.gives(c) && (m.view.aspect(&x, "actor.0").is_some() || st.ix.said.get(c).is_some_and(|p| p.keys.records.keys().any(|k| keys.contains(k))))).map(|x| x.0));
+                // whoever holds `t` and never heard of the actor counts this node as it by what makes it one, and its keys
+                let keys = st.thing_keys(x).current();
+                out.extend(st.role_commits(x).filter(|(c, m)| st.gives(c) && (m.view.aspect(x, "actor.0").is_some() || st.ix.said.get(c).is_some_and(|p| p.keys.records.keys().any(|k| keys.contains(k))))).map(|x| x.0));
+                if st.acts_as(a) && signed.contains(x) {
+                    own.insert((*a, *x));
                 }
             }
-            out
+            (out, own)
         })
     }
 
     /// Held role commits `seeds` as another is shown them: each after the role commits it names, with the grants
     /// its path rests on, as copies without boxes, and the records of their things. `of`: the thing it is shown
-    /// for; a commit of any other goes as that one's log has it (spec/sync-judgement.md §2 Logs).
+    /// for; a commit of any other goes as that one's log has it (spec/sync-judgement.md §2 Logs), with the grants
+    /// of `own` this node shows of itself.
     ///
     /// Invariant: nothing stamped after the last of `seeds`: a later write on a grant they rest on judges none of
     /// them, and names all of its thing's history to whoever is shown what ended before it.
-    pub fn shown(&mut self, of: Option<&Tid>, seeds: &BTreeSet<CommitId>) -> Result<Certificates> {
+    pub fn shown(&mut self, of: Option<&Tid>, seeds: &BTreeSet<CommitId>, own: &BTreeSet<(Actor, Tid)>) -> Result<Certificates> {
         let (mut order, mut seen, mut things, mut rests) = (Vec::new(), BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         let until = seeds.iter().filter_map(|c| self.core.ix.commits.get(c)).map(|m| m.header.ts).max();
         let mut go: Vec<(CommitId, bool)> = seeds.iter().map(|c| (*c, false)).collect();
@@ -392,7 +400,7 @@ impl Engine {
                 // beside what its log has, the grants the paths here rest on (§2 Evidence)
                 (Some(t), Some(x)) if x != *t => {
                     let mut parts = self.core.log_parts(&x, &c).map(|l| l.0).unwrap_or_default();
-                    let rested = self.core.ix.held.grant_commit(&c).is_some_and(|r| r.ops.iter().any(|o| rests.contains(&(o.actor, x))));
+                    let rested = self.core.ix.held.grant_commit(&c).is_some_and(|r| r.ops.iter().any(|o| rests.contains(&(o.actor, x)) || own.contains(&(o.actor, x))));
                     parts.extend(h.aspects.iter().position(|a| rested && a.ak.as_str() == osis_commit::retention::ROLES));
                     Some(parts)
                 }
@@ -406,13 +414,39 @@ impl Engine {
     }
 
     /// Takes the role commits and records a peer showed, each as it would be from any unit: what is bad or cannot
-    /// be judged gives nothing.
-    pub fn take_shown(&mut self, shown: &Certificates) -> Result<()> {
+    /// be judged gives nothing. `on`: the connection it showed them on, and what it proved there: its own grants
+    /// among them, which no unit carries, are held while that connection is up (`shown_gone`).
+    ///
+    /// Invariant: a grant shown so is kept for no other connection, and leaves with its own: one held for good would
+    /// show it to every other holder of the thing.
+    pub fn take_shown(&mut self, shown: &Certificates, on: Option<(u64, &Presented)>) -> Result<()> {
+        if let Some((conn, p)) = on {
+            let signers = p.signers();
+            for v in &shown.commits {
+                let Ok(b) = osis_commit::CommitBlob::decode(&osis_base::cbor::encode(v)) else { continue };
+                let id = b.id();
+                if b.header.kind.is_role() && self.judged(|st| crate::closure::evidence::said(st, &b.header, &id, &b.parts)).iter().any(|a| signers.contains(a)) {
+                    self.core.shown_grants.update(id, |x| Some(x.unwrap_or_default().into_iter().chain([conn]).collect()));
+                }
+            }
+        }
         // each grant comes ahead of what rests on it: judged once all are in
         let pass = self.open_pass();
         let r = self.take_shown_in(shown);
         self.close_pass(pass)?;
         r
+    }
+
+    /// Connection `conn` closed: the grants shown on it alone go.
+    pub fn shown_gone(&mut self, conn: u64) -> Result<()> {
+        let on: Vec<CommitId> = self.core.shown_grants.iter().filter(|x| x.1.contains(&conn)).map(|x| *x.0).collect();
+        if on.is_empty() {
+            return Ok(());
+        }
+        for c in on {
+            self.core.shown_grants.update(c, |x| x.map(|mut x| { x.remove(&conn); x }).filter(|x| !x.is_empty()));
+        }
+        self.moved_between()
     }
 
     fn take_shown_in(&mut self, shown: &Certificates) -> Result<()> {
@@ -449,6 +483,14 @@ impl Engine {
     }
 
     // ---- stamps and deletes ----
+
+    /// The stamps the entries of `t`'s units bear, held here or shown by a source, as sync's rows have them: the
+    /// grants their paths rest on go under those units as role entries, and are kept while they do
+    /// (spec/sync-judgement.md §2 Evidence, spec/sync-store.md §4 Judged).
+    pub fn set_stamped(&mut self, t: &Tid, by: &[Arc<Along>]) -> Result<()> {
+        self.core.note_stamps(t, by);
+        self.moved_between()
+    }
 
     /// Whether this node writes `t` now, so signs stamps and deletes there (`signs_as`): it moves with its
     /// roles, not with the clock.

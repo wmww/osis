@@ -35,6 +35,11 @@ impl Presented {
         std::mem::replace(&mut self.signed, p.signed.clone()) != p.signed
     }
 
+    /// The actors it proved by signature: each key actor, and the thing each claims to be granted on.
+    pub fn signers(&self) -> BTreeSet<Actor> {
+        self.signed.iter().flat_map(|(k, claims)| std::iter::once(Actor::Key(*k)).chain(claims.iter().filter_map(|c| c.first()).map(|t| Actor::Thing(*t)))).collect()
+    }
+
     /// It answered a challenge on actor `m` by the keys of `mark`. Whether that is new.
     pub fn answer(&mut self, m: Tid, mark: [u8; 32]) -> bool {
         self.keyed.insert(m, mark) != Some(mark)

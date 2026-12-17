@@ -187,18 +187,6 @@ fn what_divides_comes_before_why() {
     assert!(w.nodes[4].engine.follows_log(&n));
 }
 
-// No grant of a ring is shown for X where X shows none of the ring used: its readers are served no log that judges it.
-#[test]
-fn a_ring_nobody_used_is_not_shown() {
-    let mut w = World::new(2);
-    w.make(&["X", "M"]);
-    w.given(&[("X", "M", Read), ("M", "X", Read), ("X", "#1", Write)]);
-    let (x, m) = (w.things["X"], w.things["M"]);
-    assert!(!w.nodes[0].engine.shows_used(&x, &m));
-    let c = w.grants_of("M", "X")[0].id;
-    assert!(w.nodes[0].engine.unit_bodies(&Unit::thing(x), &c).unwrap().is_empty());
-}
-
 // Held back (hostile): one that holds M shows its keys and not the grant that divides them. The follower is as one that
 // has not heard, until another shows it.
 #[test]
@@ -391,7 +379,6 @@ fn a_ring_through_a_writer_that_holds_one_thing() {
             }
         }
         w.given(&[("X", "#2", Read), ("X", "#3", Admin), ("M", "#4", Read)]);
-        // which states so
         w.nodes.iter_mut().for_each(|p| { p.clock.advance(20_000); p.tick().unwrap(); });
         w.tell();
         // the writer takes up X, whose copies come ahead of every log
@@ -401,7 +388,6 @@ fn a_ring_through_a_writer_that_holds_one_thing() {
         w.serve(0, 1, &Unit::thing(w.things["X"]));
         w.nodes[1].engine.close_pass(pass).unwrap();
         w.tell();
-        assert!(w.nodes[3].engine.shows_used(&w.things["X"], &w.things["M"]));
         // every key in the ring was made again, sealed to the one before
         for on in ring {
             let t = w.things[on];

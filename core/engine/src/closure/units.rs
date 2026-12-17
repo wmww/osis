@@ -58,6 +58,19 @@ impl State {
         by.into_iter().any(|x| seen.insert(x) && self.role_there(&x).is_none() && !self.had_by(&x) && (self.ix.closure.wants(&x) || self.followed.contains(&x) && !self.ix.closure.holds(&x) || !self.ix.closure.reaches(&x) && self.may_give(&x, seen)))
     }
 
+    /// This node's own thing's role on actor `a`, whether or not it counts here (`grants_count`).
+    pub(super) fn role_there(&self, a: &Tid) -> Option<osis_base::Role> {
+        crate::keys::read::sure(osis_base::memo::Cutoff::get_in(&mut &*self, |s| &s.keys.roles, a, |s, a| Ok(s.read_role_there(a))))
+    }
+
+    pub(crate) fn read_role_there(&self, a: &Tid) -> Option<osis_base::Role> {
+        self.role_now(self.tid(), a)
+    }
+
+    fn has_read(&self, a: &Tid) -> bool {
+        self.role_there(a) >= Some(osis_base::Role::Read)
+    }
+
     /// Whether this node knows by what it has or had a role on `x`: a write on a grant of its own, there or on an actor
     /// on the way to it. One that was removed asks nobody else.
     pub(super) fn had_by(&self, x: &Tid) -> bool {
@@ -94,25 +107,41 @@ impl State {
         self.ix.held.actors_of(t).filter_map(Actor::thing).chain(self.mint_admin(t)).filter(|m| !m.is_public() && m != t).collect()
     }
 
-    /// The actors seen by `t`.
+    /// The actors `t` reaches, each with by whom (spec/sync-judgement.md §2 Logs, Reach): read from what `t`'s
+    /// units and the logs carry, never from what this node holds of an actor besides.
+    ///
+    /// Invariant: so a node that holds an actor names nobody on its roster to a holder of `t`, and one that only
+    /// follows `t` reads it as its log shows it.
     fn seen_by(&self, t: &Tid) -> BTreeMap<Tid, SeenBy> {
-        // who follows `t` has a grant on it by its log, but where another thing rests on it
-        let by_log = |m: &Tid| !self.ix.closure.holds(t) && !self.rested_elsewhere(&(Actor::Thing(*m), *t));
-        let named = |m: Tid| (m, SeenBy { holders: Seen::Named, log: if by_log(&m) { Seen::Named } else { Seen::No } });
-        let mut out: BTreeMap<Tid, SeenBy> = self.reaches(t).into_iter().map(named).collect();
-        for ((a, x), by) in self.acts_on(t) {
-            let Some(m) = a.thing().filter(|m| !m.is_public() && m != t) else { continue };
-            let s = out.entry(m).or_default();
-            s.holders = s.holders.max(Seen::Named);
-            if x == *t && by == By::Role {
-                s.log = s.log.max(Seen::Named);
+        let held = self.ix.closure.holds(t);
+        let mut out: BTreeMap<Tid, SeenBy> = BTreeMap::new();
+        let mut put = |m: Tid, s: SeenBy| {
+            if !m.is_public() && m != *t {
+                let x = out.entry(m).or_default();
+                (x.reader, x.store, x.log) = (x.reader || s.reader, x.store || s.store, x.log || s.log);
             }
+        };
+        // its record chain, and what divides its keys, are in its log
+        let chain = std::iter::successors(self.mint_admin(t), |m| self.mint_admin(m));
+        chain.chain(self.divides(t).iter().filter_map(Actor::thing)).for_each(|m| put(m, SeenBy::ALL));
+        for ((a, x), by) in self.acts_on(t) {
+            // a role commit's evidence is in its log too; a body's goes to readers alone
+            let s = match by {
+                By::Role => SeenBy::ALL,
+                By::Body => SeenBy { reader: true, ..SeenBy::default() },
+                By::Stamp => SeenBy { reader: true, store: true, log: false },
+                By::Idle | By::Waits => SeenBy { reader: true, store: true, log: false },
+            };
+            a.thing().into_iter().chain([x]).for_each(|m| put(m, if held { s } else { SeenBy::ALL.and(s.log) }));
         }
-        for (a, logged) in self.uses(t).iter() {
-            let Some(m) = a.thing() else { continue };
-            let s = out.entry(m).or_default();
-            s.holders = Seen::Used;
-            s.log = if *logged { Seen::Used } else { s.log };
+        if held {
+            // its roster, every `until` disregarded, on any side of a fork held, and whom its boxes name
+            let unit = SeenBy { reader: true, store: true, log: false };
+            self.standing(t).into_iter().filter_map(|(a, _)| a.thing()).for_each(|m| put(m, unit));
+            for w in self.side_walks(&self.forks_reaching(t)).iter() {
+                w.tl.edges_at(None).actors(t).filter_map(|(a, _)| a.thing()).for_each(|m| put(m, unit));
+            }
+            self.own_boxes(t).into_iter().for_each(|(m, _)| put(m, unit));
         }
         out
     }
@@ -154,11 +183,11 @@ impl State {
     }
 
     /// What the log of `m` shows of held commit `c`, by part (spec/sync-judgement.md §2 Logs): none where it
-    /// is no role commit of `m` that gives, or a statement nothing names. Its header always goes; its `roles.0` part, `evidence::shown_on`, where a
+    /// is no role commit of `m` that gives. Its header always goes; its `roles.0` part, `evidence::shown_on`, where a
     /// role commit of `m` rests on a grant it writes. And whether that part is wanted here and not held.
     pub(crate) fn log_parts(&self, m: &Tid, c: &CommitId) -> Option<(BTreeSet<usize>, bool)> {
         let x = self.ix.commits.get(c).filter(|x| x.view.kind.is_role() && x.view.aspects.iter().all(|a| a.tid == *m))?;
-        if !self.gives(c) || self.unlogged(c) {
+        if !self.gives(c) {
             return None;
         }
         let grants = self.shown_on(m, &[By::Role], c).or_else(|| self.divides_shown(c)).or_else(|| self.shown_on(m, &[By::Waits, By::Idle], c).filter(|g| !g.1));
@@ -172,25 +201,24 @@ impl State {
     }
 }
 
-/// Whether an actor is seen by a thing.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Seen {
-    #[default]
-    No,
-    /// Named: its grant is on the roster, or on a path that something there states.
-    Named,
-    /// Shown used (spec/sync-judgement.md §2 Used).
-    Used,
-}
-
-/// How an actor is seen by a thing: by who holds the thing, and by who has its log alone.
+/// By whom a thing is taken to reach an actor (spec/sync-judgement.md §2 Logs, Reach): who holds the thing as a
+/// reader, as a store, and who follows its log alone.
 ///
-/// Invariant: what is said of the actor to one that only follows the thing goes by the second, so nobody learns above
-/// an actor who is in it and did nothing there.
+/// Invariant: a log is served by the class of what is shared, so nobody learns above an actor who is in it and did
+/// nothing there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SeenBy {
-    pub holders: Seen,
-    pub log: Seen,
+    pub reader: bool,
+    pub store: bool,
+    pub log: bool,
+}
+
+impl SeenBy {
+    pub const ALL: SeenBy = SeenBy { reader: true, store: true, log: true };
+
+    fn and(self, on: bool) -> SeenBy {
+        SeenBy { reader: self.reader && on, store: self.store && on, log: self.log && on }
+    }
 }
 
 /// The sync set as rows, followed per thing: a change re-judges the things it moved.
@@ -408,12 +436,6 @@ impl Engine {
     pub fn log_on(&mut self, m: &Tid) -> Result<BTreeMap<Tid, SeenBy>> {
         self.follow_units();
         Ok(self.core.closure.sync_rows.on.get(m).cloned().unwrap_or_default())
-    }
-
-    /// The writes by which `t` came to show actor `m` used no more, to its holders or to who has its log alone
-    /// (`State::use_ends`).
-    pub fn use_ends(&self, t: &Tid, m: &Tid, logged: bool) -> BTreeSet<CommitId> {
-        self.judged(|st| st.use_ends(t, m, logged))
     }
 
     /// What the log of actor `m` shows of held role commit `c`, by part index (`State::log_parts`).

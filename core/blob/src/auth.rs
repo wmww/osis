@@ -22,6 +22,11 @@ pub struct Along {
 }
 
 impl Along {
+    /// BLAKE3 of canonical `[author, path]`: one per signer and path.
+    pub fn id(&self) -> [u8; 32] {
+        osis_base::hash::hash(&encode(&Value::List(self.to_values().to_vec())))
+    }
+
     fn to_values(&self) -> [Value; 2] {
         let author = Value::bytes(self.author.as_bytes());
         let author = match &self.key {
