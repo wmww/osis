@@ -11,7 +11,7 @@ use osis::internals::core_types::{NotificationKind as N, StoreReport};
 use osis::internals::{Clock, Fault, Faults, ManualClock, ManualNet};
 use osis::{GrantOpts, MemStore, Osis, Role, SetRoleOpts, Tid, Value};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicI64, Ordering};
 
 /// The aspects the world writes: untyped, a register each.
@@ -83,8 +83,10 @@ pub struct Log {
     /// Writes and clears (thing, aspect, the value read before, whether a write, writer) not yet
     /// known to stand: one stands once a quiet passes with its writer still a writer (the admin
     /// then holds it, and a removal keeps what the remover received); one whose writer is removed
-    /// first may be undone (spec/validity.md §2.3 Addenda), so it supersedes nothing.
-    pending: Vec<(Tid, usize, Option<i64>, bool, usize)>,
+    /// first may be undone (spec/validity.md §2.3 Addenda), so it supersedes nothing. Nor does one whose writer
+    /// was told since that it lost access, more often than when it wrote (last, `losses`), as of a removal whose
+    /// re-grant came after it: it drops what nobody else holds yet (spec/keys.md §12 Lost).
+    pending: Vec<(Tid, usize, Option<i64>, bool, usize, u64)>,
     /// Aspects a standing write set: read as some value by every reader unless cleared.
     pub stood: BTreeSet<(Tid, usize)>,
     /// Aspects any node cleared, its clear standing or not.
@@ -160,6 +162,8 @@ pub struct World {
     /// Bytes were lost since the last quiet, or a loss is armed still (`lose`): a join or a
     /// catch-up may wait a redial more.
     lossy: bool,
+    /// The parties offline, or closed by a failed write, at some time since the last quiet, as `may_strand` reads them.
+    off: Arc<Mutex<BTreeSet<Tid>>>,
     /// Holds armed (`hold`) until `release`.
     holds: Vec<osis::internals::Hold>,
 }
@@ -221,7 +225,9 @@ impl World {
                     Node { db, store, faults: n.faults.test_copy(), skew, seed: n.seed, fab: n.fab, party: n.party, online: n.online }
                 })
                 .collect();
-            World { clock, net, nodes, log: self.log.clone(), homes: self.homes.clone(), joined: self.joined, back: self.back.clone(), lossy: self.lossy, holds: self.holds.clone() }
+            let w = World { clock, net, nodes, log: self.log.clone(), homes: self.homes.clone(), joined: self.joined, back: self.back.clone(), lossy: self.lossy, off: Arc::new(Mutex::new(self.off.lock().unwrap().clone())), holds: self.holds.clone() };
+            (0..w.nodes.len()).for_each(|i| w.may_strand(i));
+            w
         })
     }
 
@@ -230,7 +236,7 @@ impl World {
     pub fn strangers(seed: u64, n: usize) -> World {
         let clock = crate::common::clock();
         let net = ManualNet::new(clock.clone());
-        let mut w = World { clock, net, nodes: Vec::new(), log: Log::default(), homes: Vec::new(), joined: 0, back: BTreeSet::new(), lossy: false, holds: Vec::new() };
+        let mut w = World { clock, net, nodes: Vec::new(), log: Log::default(), homes: Vec::new(), joined: 0, back: BTreeSet::new(), lossy: false, off: Arc::default(), holds: Vec::new() };
         for i in 0..n {
             w.join(osis::internals::base::testenv::seed_at(&[seed, i as u64]));
         }
@@ -247,6 +253,7 @@ impl World {
         let party = db.node();
         self.nodes.push(Node { db: Some(db), store, faults, skew, seed: s, fab: self.joined - 1, party, online: true });
         let i = self.nodes.len() - 1;
+        self.may_strand(i);
         let home = crate::common::TestWrites::commit_with(self.db(i), |x| {
             let t = x.create(self.party(i), None)?;
             x.hold(self.party(i), t)?;
@@ -388,12 +395,13 @@ impl World {
         self.run();
         // a second round: what one node's settle wrote reaches the others
         self.run();
+        self.off.lock().unwrap().clear();
         let mut waiting = Vec::new();
-        for (t, k, before, set, i) in std::mem::take(&mut self.log.pending) {
+        for (t, k, before, set, i, losses) in std::mem::take(&mut self.log.pending) {
             if !self.reached(&t, i) {
                 // the admin may not hold it yet
-                waiting.push((t, k, before, set, i));
-            } else if self.log.roles.get(&t).and_then(|r| r.get(&i)).is_some_and(|r| *r >= Role::Write) {
+                waiting.push((t, k, before, set, i, losses));
+            } else if self.log.roles.get(&t).and_then(|r| r.get(&i)).is_some_and(|r| *r >= Role::Write) && self.losses(i, t) == losses {
                 if let Some(b) = before {
                     self.log.superseded.insert((t, k, b));
                 }
@@ -514,6 +522,10 @@ impl World {
         }
         assert_eq!(self.side_of(j, t, a, b), Some(side));
         self.log.sides.get_mut(&t).unwrap().insert(j, side);
+        // who reaches nobody on the side it takes has no key of it, and is told so
+        if !self.reached_on(&t, j, side) {
+            self.expect(j, move |k| matches!(k, N::Stranded(x) if x.thing.0 == t));
+        }
         self.run();
     }
 
@@ -522,7 +534,22 @@ impl World {
             self.back.insert(i);
         }
         self.nodes[i].online = on;
+        let p = self.party(i);
+        if !on {
+            self.off.lock().unwrap().insert(p);
+        }
         self.net.set_online(self.nodes[i].fab, on);
+    }
+
+    /// Node `i` may be told it is stranded where it was cut off, or one who made the key it lacks was: a peer
+    /// passing a removal on shows it without its boxes, and they come from who holds the key
+    /// (spec/sync-status.md §4).
+    fn may_strand(&self, i: usize) {
+        let (me, off) = (self.party(i), self.off.clone());
+        self.expect(i, move |k| {
+            let off = off.lock().unwrap();
+            matches!(k, N::Stranded(x) if off.contains(&me) || x.by.iter().any(|b| off.contains(&b.0)))
+        });
     }
 
     /// Node `i` stops (its connections cut, both ends told) and opens its store again.
@@ -572,6 +599,8 @@ impl World {
     /// cannot judge a call whose outcome is unknown.
     pub fn run_failing(&mut self, i: usize, n: u64, fault: Fault) {
         self.nodes[i].faults.at(n, fault);
+        // closed by the failed write, it is as one offline for the rest of the run
+        self.off.lock().unwrap().insert(self.party(i));
         self.run();
         let fired = self.nodes[i].faults.writes() > n;
         self.nodes[i].faults.revive();
@@ -877,13 +906,18 @@ impl World {
         Ok(())
     }
 
+    /// How often node `i` was told it lost access to `t`.
+    fn losses(&self, i: usize, t: Tid) -> u64 {
+        crate::common::notified(self.db(i)).into_iter().filter(|(k, _)| matches!(k, N::LostAccess(x) if x.thing.0 == t)).map(|x| x.1).sum()
+    }
+
     /// Node `i`'s write (`set`) or clear at aspect `k` of `t` replaced `before`: pending until it
     /// stands. A write the log gives no role for (made before its writer heard of its removal) may
     /// stand or not.
     fn replaced(&mut self, i: usize, t: Tid, k: usize, before: Option<i64>, set: bool) {
         let writer = self.log.roles.get(&t).and_then(|r| r.get(&i)).is_some_and(|r| *r >= Role::Write);
         if writer {
-            self.log.pending.push((t, k, before, set, i));
+            self.log.pending.push((t, k, before, set, i, self.losses(i, t)));
         } else {
             self.expect(i, move |k| matches!(k, N::OwnWriteInvalid(x) if x.things.iter().any(|w| w.0 == t)));
         }

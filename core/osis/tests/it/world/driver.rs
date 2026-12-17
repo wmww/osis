@@ -319,8 +319,9 @@ fn side_share(w: &mut World, p: usize, t: osis::Tid, j: usize, role: Role) {
     {
         w.log.fork_changed.insert((t, j));
         w.log.sides.get_mut(&t).unwrap().insert(j, p);
-        w.log.dropped.entry((t, p)).or_default().remove(&j);
-        if removed.is_some() {
+        // one with no role there shares nothing with the party and does not look for it: it is told where to
+        let dropped = w.log.dropped.entry((t, p)).or_default().remove(&j);
+        if removed.is_some() || dropped {
             let r = w.hand(p, t, j);
             assert!(r.is_ok(), "node {j} granted {role:?} on {t} by fork party {p} fails to redeem its locator: {r:?}");
         }
