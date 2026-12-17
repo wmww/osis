@@ -246,6 +246,14 @@ fn classify(mine: &Mine, f: &BodyFacts, c: &BodyId, body: &Body, later_held: boo
     if c.header {
         return (Verdict::Must, "a lasting header");
     }
+    // counting as never received and asked for through a complete pass unanswered (`asked` false;
+    // what judges others is asked for as long as it is missing): no node it can reach holds it, so
+    // it reads as at a node that never received it (spec/sync-judgement.md §4 Asked by ID), which
+    // holds nothing of it to keep or wait on. Unjudged or must-hold here, an own commit lost so would
+    // hold `wait_synced` for ever (spec/sync-status.md §2). A source showing an entry is still fetched.
+    if f.missing && !f.asked {
+        return (Verdict::May, "never received, asked for unanswered");
+    }
     if f.kept {
         return (Verdict::Must, "kept by retention");
     }

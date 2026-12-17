@@ -1093,6 +1093,25 @@ fn an_unanswered_body_is_fetched_where_shown_and_asked_no_more() {
     assert!(w.g.sent.iter().any(|m| matches!(m, Sent::Fetch(_, b) if *b == b1)), "fetched where shown");
 }
 
+// spec/sync-judgement.md §4 (Asked by ID), spec/sync-status.md §2: a body counting as never
+// received waits (unjudged while its coverage is not settled, must-hold uncovered) only while it is
+// asked for; unanswered, it reads as at a node that never received it, may-hold, so an own commit
+// lost so holds no `wait_synced`. Fails with an unanswered body judged on its coverage.
+#[test]
+fn an_unanswered_body_holds_no_wait() {
+    let mut w = W::new();
+    for (i, (covered, waiting)) in [(None, Verdict::Unjudged), (Some(false), Verdict::Must)].into_iter().enumerate() {
+        let c = cid(i as u8 + 1);
+        let mut f = uncovered();
+        (f.covered, f.missing, f.asked) = (covered, true, true);
+        w.hold(c, &[S], f.clone());
+        assert_eq!(w.read.verdict(&S, &BodyId::first(c)), Some(waiting), "asked, coverage {covered:?}");
+        f.asked = false;
+        w.judge(S, c, f);
+        assert_eq!(w.read.verdict(&S, &BodyId::first(c)), Some(Verdict::May), "unanswered, coverage {covered:?}");
+    }
+}
+
 // spec/sync-judgement.md §4 (Deletes: at a source full for S a carrier it lacks counts as held;
 // Role entries first: a full source is skipped), spec/sync-streams.md §4 (Full: a peer's `full`
 // lasts with the connection it was told on): a Delete owed only because K is full (HN_full) goes only on a
