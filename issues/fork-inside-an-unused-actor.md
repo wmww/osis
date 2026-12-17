@@ -1,7 +1,7 @@
 # A fork inside an actor that nobody used is unseen above
 > Summary: Who follows an actor M does not learn that an actor N inside it forked while nothing in M's log was signed through N; it counts both sides' keys of M, and a writer above seals to both, so whom either side removed reads on.
-> Priority: normal
-> Tags: security, keys, perm, sync, tess-call
+> Priority: critical
+> Tags: security, keys, perm, sync
 
 N holds a role on M, and M one on t. Two admins of N remove each other; M's writers, each on a side, rotate M, signing by their own grants on M. A holder of M counts its side's key alone. A writer of t that follows M for t counts both: N's grant on M is shown to nobody (nothing was signed through N, spec/sync-judgement.md §2 Logs), so it follows no log of N, holds no fork, is asked for no side, and seals t to both keys of M.
 
