@@ -260,9 +260,14 @@ impl Opens {
     /// alone it pulls and does not serve (`gives`).
     ///
     /// Invariant: nothing the peer says of a log enters it, nor what this node holds of the actor.
+    ///
+    /// Invariant: for a thing this node wants, only a log the peer named itself: what this node holds of the thing's
+    /// roster came from anyone, so it tells the peer of no actor the peer did not show it first. A peer serving the
+    /// roster follows every log it reaches (spec/sync-judgement.md §2 Follows), so a first pull still finds them.
     fn log_class(&self, rid: RecordId, s: &Unit) -> Option<SourceClass> {
         self.set.naming.get(s)?;
-        self.above(s, |x, by| self.shares(rid, x) && self.peer_reads(rid, x, by)).map(|_| SourceClass::Follower)
+        let named = || self.records.get(&rid).is_some_and(|r| r.asks.contains(&s.name()));
+        self.above(s, |x, by| self.shares(rid, x) && self.peer_reads(rid, x, by) && (!self.set.wanted(x) || named())).map(|_| SourceClass::Follower)
     }
 
     /// Whether `rid`'s peer, as it shares T, reads T as reaching what `by` says: a store by T's role entries alone.
@@ -704,9 +709,7 @@ impl Opens {
     /// it goes in `answer`.
     fn peer_names(&mut self, conn: ConnId, rid: RecordId, n: &Named, answer: &mut Vec<Named>, moved: &mut Vec<Moved>) {
         let (kind, address) = split(&n.unit);
-        if kind < 2 {
-            self.asks(rid, n.unit, n.class);
-        }
+        self.asks(rid, n.unit, n.class);
         // a thing not held, nor wanted: as it is answered wherever nothing is known of it
         let Some(t) = self.set.thing_at(&address) else { return };
         let s = unit_of(kind, t);
@@ -756,9 +759,14 @@ impl Opens {
         }
     }
 
-    /// The peer states `name` as `class`: kept where it asks for what this node would hold for it alone.
+    /// The peer states `name` as `class`: kept where it asks for what this node would hold for it alone, or names a
+    /// log (`log_class`).
     fn asks(&mut self, rid: RecordId, name: UnitName, class: Option<SourceClass>) {
-        let on = matches!(class, Some(SourceClass::Store | SourceClass::Wanted));
+        let log = split(&name).0 == 2;
+        let on = match log {
+            true => class == Some(SourceClass::Follower),
+            false => matches!(class, Some(SourceClass::Store | SourceClass::Wanted)),
+        };
         let Some(r) = self.records.get_mut(&rid) else { return };
         if !(if on { r.asks.insert(name) } else { r.asks.remove(&name) }) {
             return;
@@ -770,10 +778,16 @@ impl Opens {
             true => drop(self.askers.entry(address).or_default().insert(rid)),
             false => drop_from(&mut self.askers, &address, &rid),
         }
-        if let Some(t) = self.set.thing_at(&address) {
-            self.founds_due.insert(t);
-            [Unit::thing(t), Unit::kept(t)].iter().for_each(|s| self.stamps.peers.wrote(s, true));
+        let Some(t) = self.set.thing_at(&address) else { return };
+        if log {
+            // what this side names of it may turn on it
+            if let Some(c) = self.on.get(&rid).and_then(|c| self.conns.get_mut(c)) {
+                c.share.logs.insert(Unit::log(t));
+            }
+            return;
         }
+        self.founds_due.insert(t);
+        [Unit::thing(t), Unit::kept(t)].iter().for_each(|s| self.stamps.peers.wrote(s, true));
     }
 
     /// What `rid`'s peer asks for is looked at again: its record is in memory again, or its role may have moved.
@@ -821,6 +835,9 @@ impl Opens {
                 if kind == 1 || of(1).is_some() {
                     self.asks(rid, kept, of(1));
                 }
+            }
+            if kind == 2 && n.class.is_some() {
+                self.asks(rid, n.unit, theirs.iter().find(|x| x.unit == n.unit).and_then(|x| x.class));
             }
             let Some(t) = self.set.thing_at(&address) else { continue };
             if kind < 2 && n.class == Some(SourceClass::Wanted) {

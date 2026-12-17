@@ -163,8 +163,9 @@ struct Record {
     owing: BTreeSet<UnitName>,
     /// Per log, as what this side last stated it.
     logs: BTreeMap<Unit, SourceClass>,
-    /// The units the peer last stated it keeps in a blind store, or wants, whatever this node makes of it: what a
-    /// reader holds a kept unit for may come before it reads the thing.
+    /// The units the peer last stated it keeps in a blind store, or wants, or follows as logs, whatever this node
+    /// makes of it: what a reader holds a kept unit for may come before it reads the thing, and a log of a thing
+    /// wanted is named to a peer only once it named it.
     asks: BTreeSet<UnitName>,
     /// Per thing the peer refused, a digest of the grants it was last shown.
     shown: BTreeMap<Tid, [u8; 32]>,

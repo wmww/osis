@@ -1096,6 +1096,31 @@ fn a_wanted_thing_and_its_logs_are_served_by_the_roster_alone() {
     assert_eq!(given(&w), [Some(true); 2]);
 }
 
+// §4 Naming: a node wanting a thing names a peer a log only once the peer named it, whatever the roster held here
+// reaches: so it tells the peer of no actor the peer did not show it first. Node 1 keeps x in a blind store, the
+// only source, by an old roster that reaches m alone; node 0 learned elsewhere that x reaches n too
+#[test]
+fn a_wanted_thing_names_a_peer_only_the_logs_it_named() {
+    let (x, m, n) = (t(1), t(8), t(9));
+    let mut w = Nodes::new(2);
+    w.nodes[0].facts.strongs.insert(x);
+    w.writes(&[1], x, 1, (a(1), Some(Sync)));
+    w.writes(&[1], x, 2, (a(0), Some(Read)));
+    w.nodes[1].facts.logs.insert(m, BTreeMap::from([(x, true)]));
+    for l in [m, n] {
+        w.nodes[0].facts.logs.insert(l, BTreeMap::from([(x, true)]));
+    }
+    w.connect(0, 1);
+    assert_eq!(w.shares(0, 1).get(&Unit::kept(x)), Some(&(Blind, Wanted)));
+    assert_eq!(w.shares(0, 1).get(&Unit::log(m)), Some(&(Follower, Follower)), "a first pull finds what the peer names");
+    let named = |w: &Nodes, s: Unit| w.sent.iter().any(|(i, msg)| *i == 0 && matches!(msg, Msg::Units { units, .. } if units.iter().any(|u| u.unit == s.name() && u.class.is_some())));
+    assert!(!named(&w, Unit::log(n)), "n is named to nobody that did not name it");
+    // the peer comes to follow n too
+    w.nodes[1].facts.logs.insert(n, BTreeMap::from([(x, true)]));
+    w.run();
+    assert_eq!(w.shares(0, 1).get(&Unit::log(n)), Some(&(Follower, Follower)));
+}
+
 // ---- §6 ----
 
 /// Nodes 0 and 1 read thing 1 and share it; node 0 then holds the end of node 1's role.
