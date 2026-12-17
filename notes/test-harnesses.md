@@ -56,7 +56,7 @@ Do not sample the checks by transaction count: no small test then sees a fault t
 ## The ears
 `core/engine/tests/it/common/ear.rs`, in the engine's keys `World` and, by path, osis-sync's `World`. One party a node, and one that is nobody.
 - Every party is taken to have every ciphertext made. So a failure "party 2 opens Part(..)" says its secrets open it, not that it was sent it. What it was sent or served by is judged apart (`Ears::served`).
-- The judge is a small replay of the role commits (`Log`), by stamps. Each way to a thing is judged alone. A commit whose author is marked `hostile` is its own to give away.
+- The judge is a small replay of the role commits (`Log`), by stamps. Each way to a thing is judged alone. A commit whose author is marked `hostile` is its own to give away. A log served is judged by reach, replayed from the log as far as the server had heard (`reaches`).
 - Excuses are the windows of issues/removed-party-reads-until-actors-rotate.md, computed from who was linked to whom at each quiet. A new one is written there first.
 - A world that acts as a party outside its node (a seed seen, a key slipped) says so: `acts_as`, `holds`.
 - After a change to the ear, plant the faults issues/structural-guards.md (1) names and see them found.
@@ -67,7 +67,7 @@ osis-sync's `harness/bent.rs`, played by `tests/it/bent.rs` (`one_bend_plain`, `
 - One whose role ended does not hear of it (`Lie::Unhearing`), as an unmodified node would stop.
 - What she forges counts in the log from when it was made, whatever time it says (`Ears::forged`).
 - One case by hand: the line a failure prints.
-- **Controls**: put back, it finds a role joined from two sides of a fork; a key proof counting in another side's reading; a log served on a grant's word; an end told to who claims an actor; a link left open by a second key; a Show reaching past the end it tells of, or naming an actor not used; a wrong answer to a challenge taken. It does not find, as none shows in what a node opens, holds or is served here, what ordinary tests do: a grant of read passing by signature (the engine's `keys/peers.rs`), a wanted thing's roster shown to any (osis-sync's `opens.rs`), a Delete good at another store (`writer_deletes.rs`), a stamp of no writer's (`keys/peers.rs`), a basis of another thing and a key looked up by its ID alone (`keys/swapped.rs`).
+- **Controls**: put back, it finds a role joined from two sides of a fork; a key proof counting in another side's reading; a log served on a grant's word; an end told to who claims an actor; a link left open by a second key; a Show reaching past the end it tells of, or naming an actor the shower holds the thing without; a wrong answer to a challenge taken. It does not find, as none shows in what a node opens, holds or is served here, what ordinary tests do: a grant of read passing by signature (the engine's `keys/peers.rs`), a wanted thing's roster shown to any (osis-sync's `opens.rs`), a Delete good at another store (`writer_deletes.rs`), a stamp of no writer's (`keys/peers.rs`), a basis of another thing and a key looked up by its ID alone (`keys/swapped.rs`).
 
 ## Opened again
 `common::reopened` holds a node to `Engine::standing`, what it derives and owes, over an open. A difference names the index or table, the key, and both values. An index no open gives is declared `= session` in its group, with why in its doc. A new field of `Core` does not compile until `Core::standing` places it.
