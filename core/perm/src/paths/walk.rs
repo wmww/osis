@@ -647,7 +647,7 @@ impl Walk {
                 well,
                 leave: sh.leave,
                 // a removal (or its saying-retain form, `until` 0) of another actor's grant carrying no frontier, no self-removal (spec/permissions.md §2.2, §2.3 Finalize)
-                finalize: w.value.is_none_or(|v| v.says_retain()) && w.frontier.is_none() && !sh.leave && actor != Actor::Thing(c.author),
+                finalize: w.value.is_none() && w.frontier.is_none() && !sh.leave && actor != Actor::Thing(c.author),
                 ends: w.ends,
                 close: false,
                 under,

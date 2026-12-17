@@ -87,10 +87,7 @@ A grant write sets one actor's grant on a thing; an explicit write needs admin a
 - **`floor`**: a grant **without history** carries the `n` of the key its commit makes (spec/keys.md §8); its actor reads the current state (spec/keys.md §11) and is handed no commit written before it. A change of the grant keeps its `floor` unless its writer shows history (a grant with history, at its author's floor). A grant without history is written by an admin of the target, to an actor holding no role on it.
 - **`keys`**: a grant to a key actor holds its public keys (spec/wire.md §3), which hash to its ID, else it is bad input. A grant to any other actor holds none.
 - **`secret`**: 32 random bytes by which the role commits writing this actor's grant on this thing are known to whoever is shown one of them (spec/commits.md §2 Marks). A writer draws one for an actor of which it holds no grant write on the thing, and else repeats that of the last applied write on the grant it holds. Two writers that grant an actor apart give it two; both are its.
-- A removal says **retain or erase** (spec/keys.md §13 Retain):
-  - its plain entry reset says erase;
-  - its entry reset with the grant written anew with `until` 0 (role read, no may-grant flag), gone at every clock, says retain, and is a removal all the same (spec/validity.md §1), in one commit with its rotation. A client writes `until` 0 for nothing else.
-  - It says what its remover wants, else the thing's default (none erasing); a self-removal says what its author wants, whatever the default. A receiver reads what the removal says, never the default.
+- A removal says **retain or erase** (spec/keys.md §13 Retain) by its bit in the header beside the actor it ends (spec/commits.md §2); its `roles.0` part is the plain entry reset. A writer sets the bit only on a removal of a grant of read or above: what its remover wants, else the thing's default (none erasing); a self-removal says what its author wants, whatever the default; a finalize, what the grant's `retain` says. A receiver reads the bit, never the default, and reads no bit of a finalize or of a write that leaves a grant.
 
 ### 2.3 Kinds
 Every grant write is judged as one of four kinds (spec/validity.md §1.3 Passes): explicit, self-removal, finalize, may-grant grant.

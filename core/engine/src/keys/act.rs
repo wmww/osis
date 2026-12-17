@@ -118,7 +118,7 @@ impl State {
     /// The things granted read or above on `t` that are closed: a key made now says so.
     pub(super) fn closed_readers(&self, t: &Tid) -> BTreeSet<Tid> {
         let on = self.timelines().on(t).map(|on| on.grants_of_closed()).unwrap_or_default();
-        on.into_iter().filter(|(_, g)| g.role >= Role::Read && !g.says_retain()).map(|x| x.0).collect()
+        on.into_iter().filter(|(_, g)| g.role >= Role::Read).map(|x| x.0).collect()
     }
 
     /// The public keys of the key actors among `readers`.

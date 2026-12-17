@@ -4,7 +4,7 @@
 **Principle: the write that ends a role says whether the copy stays.** Only its writer reads the thing's default. Reading the default at the ending was rejected: a default changed later changed endings judged later, and nodes judging at different moments disagreed.
 
 - **The default** is `retain` in `retention^.0` (absent: erase). That aspect is already a current setting that admins alone write and every node reads. Two admins changing it and the retention rules at once lose one of the changes.
-- **A removal says erase by a plain reset, and retain by a grant with `until` 0**: gone at every clock, so no timer, and part of the signed grant, so it cannot arrive apart. Its cost is one dead grant until the next one. Rejected: a header bit, and a marker value that every decoder must learn.
+- **An end says retain by a bit in its commit's header beside the actor it ends**: signed, and held wherever the header is, so a follower that holds grants as headers alone reads it as a holder does, and no part held back changes what is erased. The part is a plain reset. A liar gains nothing by it: whoever signs an end chooses retain anyway, and a copy keeps only what its node already opened (spec/permissions.md, No taking back). A finalize reads the grant's `retain`, so another writer cannot choose for the grant's actor.
 - **A timed grant says it when written**, since an expiry has no remover; a finalize repeats it.
 - **A link's thing takes the target's default when made**, so joiners that leave read it too. A later change there does not reach it.
 - **Removing a node erases**, whatever the account's default. A copy held through the account goes with it.

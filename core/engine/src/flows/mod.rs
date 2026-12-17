@@ -90,10 +90,7 @@ pub(crate) fn put_grant(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, actor: i
         None => secret_for(tx, &target, &actor),
     };
     e.secret = Some(secret);
-    // a removal that says retain leaves no grant, so marks none
-    if !crate::apply::validity::perm_grant(&e).says_retain() {
-        m.puts.push((actor, secret));
-    }
+    m.puts.push((actor, secret));
     let path = vec![PathSeg::Key(crate::apply::validity::actor_key(&actor))];
     m.op(target, &ct::ROLES, PathOp { path, op: Op::Put(e.to_value()) })?;
     Ok(())

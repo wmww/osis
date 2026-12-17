@@ -307,7 +307,7 @@ pub(crate) fn unkey_holders(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Tid) ->
 /// `roles.0` delta puts a grant of, and each it ends and puts none of. `es`: that delta's entries, `None`
 /// where it is not held: then its ends alone are known (spec/commits.md §2), each as leaving nothing, for certain where
 /// the header `marks` no grant.
-fn grant_ops(target: &Tid, ends: &[Actor], marks: bool, es: Option<&[Entry]>, own: Option<&Owned>) -> Vec<GrantOp> {
+fn grant_ops(target: &Tid, (ends, retains): (&[Actor], &[Actor]), marks: bool, es: Option<&[Entry]>, own: Option<&Owned>) -> Vec<GrantOp> {
     let gone = match (es, marks) {
         (Some(_), _) => End::Named,
         (None, true) => End::Withheld,
@@ -322,7 +322,7 @@ fn grant_ops(target: &Tid, ends: &[Actor], marks: bool, es: Option<&[Entry]>, ow
             per.insert(*m, (Some(*e), end));
         }
     }
-    per.into_iter().map(|(actor, (grant, end))| GrantOp { target: *target, actor, grant, end }).collect()
+    per.into_iter().map(|(actor, (grant, end))| GrantOp { target: *target, actor, grant, end, retain: retains.contains(&actor) }).collect()
 }
 
 /// A `roles.0` delta writing inside an entry it did not create is
@@ -356,7 +356,7 @@ pub(crate) fn check_holders_parts(h: &Header, id: &CommitId, parts: &[(usize, De
             return Err(Error::BadInput("a grant aspect's part that ends others than its header names"));
         }
         // Invariant: so whoever was shown a grant of an actor knows by its mark every commit writing another
-        let marked = |a: &Actor, g: &ct::Grant| g.secret.is_some_and(|s| perm_grant(g).says_retain() || head.marks.binary_search(&osis_commit::grant_mark(&osis_commit::mark_secret(&s), &h.blind, a)).is_ok());
+        let marked = |a: &Actor, g: &ct::Grant| g.secret.is_some_and(|s| head.marks.binary_search(&osis_commit::grant_mark(&osis_commit::mark_secret(&s), &h.blind, a)).is_ok());
         let value = |f: &Fragment| f.read().and_then(|v| ct::Grant::from_value(&typed(&v, "grant")?).ok());
         if es.iter().any(|(_, k, f)| f.as_ref().is_some_and(|f| !k.as_ref().and_then(holder_of).zip(value(f)).is_some_and(|(a, g)| marked(&a, &g)))) {
             return Err(Error::BadInput("a grant its header does not mark"));
@@ -383,7 +383,7 @@ pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Pa
         }
     }
     let at = h.aspects.iter().enumerate().find(|(_, a)| grant_ak(a.ak.as_str()));
-    let ops = at.map_or_else(Vec::new, |(ai, a)| grant_ops(&a.tid, &h.ends, h.marks, parts.grants.iter().find(|x| x.0 == ai).map(|x| x.1.as_slice()), Owned::of_view(h, id, ai).as_ref()));
+    let ops = at.map_or_else(Vec::new, |(ai, a)| grant_ops(&a.tid, (&h.ends, &h.retains), h.marks, parts.grants.iter().find(|x| x.0 == ai).map(|x| x.1.as_slice()), Owned::of_view(h, id, ai).as_ref()));
     note_names(core, id, &h.names, true);
     match core.ix.held.grant_commit(id) {
         Some(c) if c.ops == ops => return,
@@ -673,7 +673,7 @@ pub(crate) fn writes_unreached(core: &State, h: &Header, id: &CommitId, ai: usiz
     let along = p.to(&a.tid);
     let end = along.last().copied().unwrap_or(h.author);
     let point = Point { ts: h.ts, node: h.author, commit: *id };
-    let ends = h.role.as_ref().map_or(&[][..], |r| &r.ends);
+    let ends = h.role.as_ref().map_or((&[][..], &[][..]), |r| (&r.ends, &r.retains));
     let ops = grant_ops(&a.tid, ends, true, Some(es), Owned::of(h, id, ai).as_ref());
     // the key its signature verified with (`apply::commit_key`)
     let key = h.key.or_else(|| record(&h.author).and_then(|r| r.key_actor().map(osis_base::ActorKeys::id))).unwrap_or(KeyActorId([0; 32]));
@@ -1345,12 +1345,12 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
             let Some(tl) = core.timelines().get(target) else { continue };
             let old = tl.edges_at(None).get(m, target).copied();
             let selfr = selfr(target, m);
-            let removes = *m != me && new.as_ref().is_none_or(|e| e.says_retain()) && !selfr;
+            let removes = *m != me && new.is_none() && !selfr;
             if removes && old.is_some_and(|o| o.until.is_none() || o.alive_at(Some(h.ts))) {
                 return Err(Error::BadInput("a removal with no frontier of a grant not past its until"));
             }
             let explicit = !selfr && tl.role(&me, target, At::now(h.ts)) == Some(Role::Admin);
-            if explicit && new.is_some_and(|e| !e.says_retain()) && tl.audits(m, target, *new, h.ts) {
+            if explicit && new.is_some() && tl.audits(m, target, *new, h.ts) {
                 return Err(Error::BadInput("an explicit write that audits with no frontier"));
             }
         }

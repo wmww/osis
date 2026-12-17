@@ -26,7 +26,7 @@ Inherent while the roster's history must be judged from scratch (spec/commits.md
 ## Grows with something a user chose
 - Kept history: every body, plus a row of about 80 B per replaced one. Signals are history from the moment they are written.
 - **Grants**: 32 bytes of secret in each, 32 of mark in its header. A grant part held as evidence goes with what rests on it; whose grants a let-go copy wrote stays with its blob row, while a source shows it.
-- A removal that says retain: the copy at the removed node, and one dead grant.
+- A removal that says retain: the copy at the removed node.
 - A replaced setting (`retention^.0`), one body per change by an admin, while the aspect has had history since.
 - Lasting headers (spec/history.md §8): about 300 B per permanent delta purged.
 - Purge requests: about 90 B per commit named, for good, also once what they name has ended (issues/zero-growth.md). A wide request is read by each later write of its aspect (issues/long-aspect-cost.md).

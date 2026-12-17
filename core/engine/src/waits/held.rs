@@ -106,7 +106,7 @@ pub(crate) fn self_removes(st: &crate::engine::State, c: &CommitId, of: impl Fn(
             Actor::Thing(t) => ends_at == Some(t) && op.target != t,
             Actor::Key(k) => op.target == m.header.author && crate::apply::validity::signing_key(st, &m.view) == k,
         };
-        let gone = op.grant.is_none_or(|g| g.says_retain() || g.role < Role::Read);
+        let gone = op.grant.is_none_or(|g| g.role < Role::Read);
         of_itself && gone && of(&op.actor, &op.target) && tl.is_applied(&osis_perm::WriteId(*c, i))
     })
 }

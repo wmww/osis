@@ -55,7 +55,6 @@ const ROWS: &[Row] = &[
     ("a grant that lowers", 0, |p, who, t| p.engine.grant(&t, who[1], &grant(Role::Read)).map(drop), |e| matches!(e, Error::Misuse(_))),
     ("a lowering that raises", 0, |p, who, t| lower(p, t, who[2], Some(grant(Role::Write)), None), |e| matches!(e, Error::Misuse(_))),
     ("a lowering that says retain", 0, |p, who, t| lower(p, t, who[1], Some(grant(Role::Read)), Some(true)), |e| matches!(e, Error::Misuse(_))),
-    ("a grant that says what a retaining removal does", 0, |p, who, t| lower(p, t, who[1], Some(ct::Grant { until: Some(Time(0)), ..grant(Role::Read) }), None), |e| matches!(e, Error::Misuse(_))),
     ("the last admin goes", 0, |p, who, t| lower(p, t, who[0], None, None), |e| matches!(e, Error::LeavesNoAdmin(_))),
     ("the last admin takes a time", 0, |p, who, t| lower(p, t, who[0], Some(ct::Grant { until: Some(Time(p.engine.wall().0 + 1_000)), ..grant(Role::Admin) }), None), |e| matches!(e, Error::LeavesNoAdmin(_))),
     ("a timed admin alone stays", 0, |p, who, t| { let g = ct::Grant { until: Some(Time(p.engine.wall().0 + 1_000)), ..grant(Role::Admin) }; let mut m = Mutation::new(); let a = p.engine.new_actor_in(&mut m, who[0]); p.commit(m)?; p.engine.grant(&t, a, &g)?; lower(p, t, who[0], None, None) }, |e| matches!(e, Error::LeavesNoAdmin(_))),

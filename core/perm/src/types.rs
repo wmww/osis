@@ -34,24 +34,14 @@ impl Grant {
     pub fn new(role: Role) -> Grant {
         Grant { role, until: None, may_grant: false, retain: false, floor: None }
     }
-    /// The value a removal saying retain writes (spec/keys.md §13 Retain): `until` 0, gone at every
-    /// clock.
-    pub fn kept_end() -> Grant {
-        Grant { until: Some(osis_base::Time(0)), ..Grant::new(osis_base::Role::Read) }
-    }
     /// Whether this value lets what it gives be granted (spec/validity.md §1.1): it gives
     /// admin or carries the may-grant flag.
     pub fn lets_grant(&self) -> bool {
         self.role == osis_base::Role::Admin || self.may_grant
     }
-    /// Whether this value is a removal's saying retain.
-    pub fn says_retain(&self) -> bool {
-        self.until == Some(osis_base::Time(0))
-    }
-    /// Whether this value, once it has no alive value after it, ended saying retain: a removal's
-    /// saying so, or one whose `until` passed written to retain (spec/keys.md §13 Retain).
+    /// Whether this value's `until` passing, or a finalize of it, says retain (spec/keys.md §13 Retain).
     pub fn ends_retaining(&self) -> bool {
-        self.says_retain() || self.until.is_some() && self.retain
+        self.until.is_some() && self.retain
     }
     /// Alive at `ts`; `None` is the end of time, where every grant with an `until` is gone.
     pub fn alive_at(&self, ts: Option<Ts>) -> bool {
@@ -80,9 +70,9 @@ pub fn lowers(new: Option<&Grant>, old: Option<&Grant>) -> bool {
     }
 }
 
-/// Whether `new` gives, or lets grant, less than `old`, every `until` disregarded but a removal's.
+/// Whether `new` gives, or lets grant, less than `old`, every `until` disregarded.
 pub(crate) fn takes_down(new: Option<&Grant>, old: Option<&Grant>) -> bool {
-    let role = |g: Option<&Grant>| g.filter(|g| !g.says_retain()).map(|g| g.role);
+    let role = |g: Option<&Grant>| g.map(|g| g.role);
     let lets = |g: Option<&Grant>| role(g.filter(|g| g.lets_grant()));
     role(new) < role(old) || lets(new) < lets(old)
 }
@@ -131,6 +121,8 @@ pub struct GrantOp {
     pub actor: Actor,
     pub grant: Option<Grant>,
     pub end: End,
+    /// Whether the header says its ending retains (spec/keys.md §13 Retain): read where it ends the grant.
+    pub retain: bool,
 }
 
 /// What a commit's header says of a grant write's actor (spec/commits.md §2).

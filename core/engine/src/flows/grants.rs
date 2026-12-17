@@ -25,11 +25,6 @@ pub struct Lowering {
     pub retain: Option<bool>,
 }
 
-/// The value a removal saying retain writes (spec/permissions.md §2.2).
-fn kept_end() -> Grant {
-    crate::apply::validity::schema_grant(&PermGrant::kept_end())
-}
-
 /// `g` as a grant entry of `a`: one of a key actor holds its public keys, whatever it says
 /// (spec/permissions.md §2.2 `keys`).
 fn naming(core: &State, a: &Actor, mut g: Grant) -> Result<Grant> {
@@ -40,19 +35,18 @@ fn naming(core: &State, a: &Actor, mut g: Grant) -> Result<Grant> {
     Ok(g)
 }
 
-/// What `d` writes on the actor's grant on `target`, standing at `old`: `d.new`, or for a removal
-/// saying retain the value that says so.
-fn written(core: &crate::engine::Core, target: &Tid, old: Option<&PermGrant>, d: &Lowering) -> Result<Option<Grant>> {
+/// What `d` writes on the actor's grant on `target`, standing at `old`: `d.new`, and whether a removal
+/// says retain (spec/permissions.md §2.2).
+fn written(core: &crate::engine::Core, target: &Tid, old: Option<&PermGrant>, d: &Lowering) -> Result<(Option<Grant>, bool)> {
     if d.new.is_some() {
-        return match d.retain.is_some() || d.new.as_ref().is_some_and(|n| n.until == Some(osis_base::Time(0))) {
+        return match d.retain.is_some() {
             true => Err(Error::Misuse("only a removal says retain or erase, by `retain`")),
-            false => Ok(d.new.clone()),
+            false => Ok((d.new.clone(), false)),
         };
     }
-    // only a grant at read or above retains a copy: a removal of a lower one is the plain reset
-    // whatever it says
+    // only a grant at read or above retains a copy: a removal of a lower one erases whatever it says
     let retain = old.is_some_and(|o| o.role >= Role::Read) && d.retain.unwrap_or_else(|| crate::apply::validity::retain_default(core, target));
-    Ok(retain.then(kept_end))
+    Ok((None, retain))
 }
 
 /// What a grant hands its actor of what was written before it (spec/keys.md §8 Floors).
@@ -64,10 +58,10 @@ pub enum History {
     None,
 }
 
-/// Whether `g` is a grant of read or above, every `until` disregarded but a removal's: whom keys are
-/// boxed to (spec/keys.md §4).
+/// Whether `g` is a grant of read or above, every `until` disregarded: whom keys are boxed to
+/// (spec/keys.md §4).
 fn reads(g: Option<&PermGrant>) -> bool {
-    g.is_some_and(|g| g.role >= Role::Read && !g.says_retain())
+    g.is_some_and(|g| g.role >= Role::Read)
 }
 
 /// A grant of `grant` to `actor` on `target`, or a raise of it, signed as `author` (none: the node
@@ -75,9 +69,6 @@ fn reads(g: Option<&PermGrant>) -> bool {
 /// grant where the path gives that (spec/permissions.md §2.3). `frontier`: the list a grant that audits
 /// carries.
 pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, actor: Actor, grant: &Grant, frontier: Option<osis_perm::Frontier>, history: History) -> Result<Done> {
-    if grant.until == Some(osis_base::Time(0)) {
-        return Err(Error::Misuse("`until` 0 is a removal's saying retain"));
-    }
     // the writer's check on a grant to the public (spec/permissions.md §2.4)
     if actor == Actor::PUBLIC && (grant.role > Role::Read || grant.may_grant) {
         return Err(Error::Misuse("the public is granted at most read, without may-grant"));
@@ -89,7 +80,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
         Some(tl) => (tl.roster(&target, At::now(ts)).get(&actor).copied(), tl.edges_at(None).get(&actor, &target).copied(), tl.may_grant(&who, &target, At::now(ts)), author_floor(tx.core, &who, &target)),
         None => (None, None, None, 0),
     };
-    let below = held.is_some_and(|g| !g.says_retain() && g.role > grant.role);
+    let below = held.is_some_and(|g| g.role > grant.role);
     let admin = role == Some(Role::Admin);
     if admin && below {
         return Err(Error::Misuse("a grant below the actor's grant lowers it (use lower)"));
@@ -98,7 +89,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
         return Err(Error::Permission { tid: target, needs: Role::Admin });
     }
     // one reading the target already holds its history: a grant without it withholds nothing
-    if history == History::None && (held.is_some_and(|g| !g.says_retain()) || grant.role < Role::Read) {
+    if history == History::None && (held.is_some() || grant.role < Role::Read) {
         return Err(Error::Misuse("a grant without history gives read to an actor that holds no role on the target"));
     }
     let mut grant = grant.clone();
@@ -282,7 +273,7 @@ fn lowering(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, oth
     let tl = tx.core.timelines().get(&target).ok_or(Error::UnknownThing(target))?;
     let grant_of = |a: &Actor| tl.edges_at(None).get(a, &target).copied();
     let old = grant_of(&d.actor);
-    let new = written(tx.core, &target, old.as_ref(), d)?;
+    let (new, retain) = written(tx.core, &target, old.as_ref(), d)?;
     let new_p = new.as_ref().map(perm_grant);
     if old.is_some() && !osis_perm::types::lowers(new_p.as_ref(), old.as_ref()) {
         return Err(Error::Misuse("not a lowering write (use grant)"));
@@ -311,11 +302,14 @@ fn lowering(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, oth
     for a in &all {
         removal(tx, &mut m, target, *a)?;
     }
+    if retain {
+        m.retains.push(d.actor);
+    }
     if let Some(n) = &new {
         let n = naming(tx.core, &d.actor, n.clone())?;
         put_grant(tx, &mut m, target, d.actor, &n)?;
     }
-    if selfr && new_p.is_none_or(|n| n.says_retain()) {
+    if selfr && new_p.is_none() {
         m.opens = opens(tx.core, &target, &d.actor);
     }
     if !selfr && let Some(f) = frontier {
@@ -341,8 +335,8 @@ impl Engine {
         }
         let refused = || Error::Permission { tid: target, needs: Role::Admin };
         let f = frontier.as_ref().ok_or_else(refused)?;
-        let new = written(&self.core, &target, old.as_ref(), d)?;
-        let ops = std::iter::once((d.actor, new.as_ref().map(perm_grant))).chain(others.iter().map(|x| (*x, None))).map(|(actor, grant)| osis_perm::GrantOp { target, actor, grant, end: End::Named }).collect();
+        let (new, retain) = written(&self.core, &target, old.as_ref(), d)?;
+        let ops = std::iter::once((d.actor, new.as_ref().map(perm_grant), retain)).chain(others.iter().map(|x| (*x, None, false))).map(|(actor, grant, retain)| osis_perm::GrantOp { target, actor, grant, end: End::Named, retain }).collect();
         let Actor::Key(key) = who else { return Err(refused()) };
         let r = osis_perm::RoleCommit { id: CommitId([0; 32]), ts, author: author.unwrap_or(self.core.tid()), key, listed: Vec::new(), direct: 0, frontier: Some(std::sync::Arc::new(f.clone())), ops };
         let (things, direct, _) = self.core.trusting_path(r).ok_or_else(refused)?;
@@ -407,7 +401,7 @@ impl State {
     /// actor's (that is a self-removal).
     pub(crate) fn finalizable(&self, target: &Tid) -> Vec<(Actor, PermGrant)> {
         let Some(on) = self.timelines().on(target) else { return Vec::new() };
-        let timed: Vec<(Actor, PermGrant)> = on.actors().into_iter().filter(|(a, g)| g.until.is_some() && !g.says_retain() && !self.acts_as(a)).collect();
+        let timed: Vec<(Actor, PermGrant)> = on.actors().into_iter().filter(|(a, g)| g.until.is_some() && !self.acts_as(a)).collect();
         let role = self.own_role(target).filter(|r| *r >= Role::Write && !timed.is_empty());
         self.time.at(|now| {
             let ts = super::ts_at(now);
@@ -418,14 +412,13 @@ impl State {
 }
 
 /// A finalize of the grants `ended` on `target` (`State::finalizable`): their removal with no list, each
-/// saying retain or erase as its expiry would, and the rotation.
+/// saying retain or erase as its expiry would (read from the grant, whatever the header says), and the rotation.
 pub(crate) fn finalize_in(tx: &mut Tx<'_>, target: Tid, ended: &[(Actor, PermGrant)], done: &mut Done) -> Result<()> {
     let mut m = Mutation::new();
     for (a, g) in ended {
         removal(tx, &mut m, target, *a)?;
         if g.retain {
-            let end = naming(tx.core, a, kept_end())?;
-            put_grant(tx, &mut m, target, *a, &end)?;
+            m.retains.push(*a);
         }
     }
     // a writer's write on `roles.0`: judged by the finalize authority, not an admin's
@@ -469,7 +462,7 @@ impl Engine {
         let audits = self.core.role_now(who, &target) == Some(Role::Admin) && self.needs_frontier(&target, actor, Some(grant));
         let (frontier, covers) = match audits {
             true => {
-                let ops = vec![osis_perm::GrantOp { target, actor, grant: Some(perm_grant(grant)), end: End::Named }];
+                let ops = vec![osis_perm::GrantOp { target, actor, grant: Some(perm_grant(grant)), end: End::Named, retain: false }];
                 self.lowering_frontier(target, ops)?
             }
             false => (None, Vec::new()),
@@ -548,8 +541,8 @@ impl Engine {
     pub(crate) fn remove_signed_then(&mut self, author: Option<Tid>, target: &Tid, d: &Lowering, others: &[Actor], then: impl FnOnce(&mut Tx<'_>) -> Result<()>) -> Result<Done> {
         let t = *target;
         let old = self.core.timelines().get(&t).and_then(|tl| tl.edges_at(None).get(&d.actor, &t).copied());
-        let new = written(&self.core, &t, old.as_ref(), d)?;
-        let ops = std::iter::once((d.actor, new.as_ref().map(perm_grant))).chain(others.iter().map(|x| (*x, None))).map(|(actor, grant)| osis_perm::GrantOp { target: t, actor, grant, end: End::Named }).collect();
+        let (new, retain) = written(&self.core, &t, old.as_ref(), d)?;
+        let ops = std::iter::once((d.actor, new.as_ref().map(perm_grant), retain)).chain(others.iter().map(|x| (*x, None, false))).map(|(actor, grant, retain)| osis_perm::GrantOp { target: t, actor, grant, end: End::Named, retain }).collect();
         let (frontier, covers) = if self.needs_frontier(&t, d.actor, new.as_ref()) { self.lowering_frontier(t, ops)? } else { (None, Vec::new()) };
         let trusting = self.trusting(author, t, d, others, &frontier)?;
         let d = d.clone();

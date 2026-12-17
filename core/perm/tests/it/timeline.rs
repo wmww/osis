@@ -76,7 +76,7 @@ impl World {
 }
 
 fn op(target: Tid, actor: Tid, grant: Option<Grant>) -> GrantOp {
-    GrantOp { target, actor: Actor::Thing(actor), grant, end: End::Named }
+    GrantOp { target, actor: Actor::Thing(actor), grant, end: End::Named, retain: false }
 }
 
 /// `a` (mint admin of `t`), `b` and `c`, each rooted in its own key.
@@ -141,7 +141,7 @@ fn a_key_actor_holds_roles_like_any() {
     let (mut w, a, b, _, t) = three();
     let k = KeyActorId([7; 32]);
     let timed = Grant { until: Some(Time(100)), ..Grant::new(Role::Write) };
-    w.write(1, 10, a, vec![GrantOp { target: t, actor: k.into(), grant: Some(timed), end: End::Named }, op(t, b, Some(Grant::new(Role::Read)))], false);
+    w.write(1, 10, a, vec![GrantOp { target: t, actor: k.into(), grant: Some(timed), end: End::Named, retain: false }, op(t, b, Some(Grant::new(Role::Read)))], false);
     let tl = w.timeline();
     let on = |ts| tl.roster(&t, At::now(ms(ts))).contains_key(&k.into());
     assert!(on(50) && !on(200), "past its until");
@@ -151,7 +151,7 @@ fn a_key_actor_holds_roles_like_any() {
     assert_eq!((tl.role(&of_a, &a, At::END), tl.role(&of_a, &t, At::END)), (Some(Role::Admin), Some(Role::Admin)));
     assert_eq!(tl.role(&of_b, &t, At::END), Some(Role::Read), "at the least role of its path");
     assert_eq!(tl.roster(&a, At::END).keys().copied().collect::<Vec<_>>(), vec![of_a]);
-    w.write(2, 20, b, vec![GrantOp { target: b, actor: of_b, grant: None, end: End::Named }], false);
+    w.write(2, 20, b, vec![GrantOp { target: b, actor: of_b, grant: None, end: End::Named, retain: false }], false);
     assert_eq!(w.timeline().role(&of_b, &t, At::END), None, "its own leave of the thing it was minted with");
 }
 
@@ -164,7 +164,7 @@ fn a_grant_gives_no_more_history_than_its_author_has() {
     w.write(1, 10, a, vec![op(t, b, Some(admin(Some(5))))], false);
     let by_b = (b, keys(2).id(), &[][..]);
     w.write_by(2, 20, by_b, vec![op(t, c, Some(admin(None)))], false);
-    w.write_by(3, 30, (c, keys(3).id(), &[]), vec![GrantOp { target: t, actor: KeyActorId([7; 32]).into(), grant: Some(admin(Some(2))), end: End::Named }], false);
+    w.write_by(3, 30, (c, keys(3).id(), &[]), vec![GrantOp { target: t, actor: KeyActorId([7; 32]).into(), grant: Some(admin(Some(2))), end: End::Named, retain: false }], false);
     let floors = |w: &World| [a, b, c].map(|x| w.timeline().floor(&x.into(), &t));
     assert_eq!(floors(&w), [0, 5, 5]);
     assert_eq!(w.timeline().floor(&KeyActorId([7; 32]).into(), &t), 5, "two grants on");
@@ -234,10 +234,9 @@ fn an_unnamed_write_takes_nobody_down() {
     // who writes, of whom, what, with a list; whether it applies named, and unnamed
     type Case = (&'static str, char, char, Option<Grant>, bool, [bool; 2]);
     let timed = Grant { until: Some(Time(12)), ..Grant::new(Role::Read) };
-    let cases: [Case; 8] = [
+    let cases: [Case; 7] = [
         ("a removal", 'a', 'c', None, true, [true, false]),
         ("a lowering", 'a', 'c', write(Role::Read), true, [true, false]),
-        ("a removal saying retain", 'a', 'c', Some(Grant::kept_end()), true, [true, false]),
         ("a lowering with no list", 'a', 'c', write(Role::Read), false, [false, false]),
         ("a finalize", 'b', 'd', None, false, [true, false]),
         ("a self-removal", 'c', 'c', None, false, [true, false]),
@@ -293,6 +292,24 @@ fn what_a_withheld_part_leaves_unknown() {
     let key = |at| osis_perm::paths::Key::start(ms(at));
     assert!(tl.lets_grant(&on(b), &key(15)) && !tl.lets_grant(&on(b), &key(25)) && !tl.lets_grant(&on(c), &key(11)));
     assert!(tl.lets_grant(&on(a), &key(25)), "by its record");
+}
+
+// spec/keys.md §13 Retain: a removal retains by its header's bit, its part a plain reset; a finalize by the grant's
+// `retain`, whatever its header says. Who holds the headers alone, which mark no grant, reads them alike.
+#[test]
+fn what_an_end_retains_is_its_headers() {
+    for whole in [true, false] {
+        let (mut w, a, b, c, t) = three();
+        let (d, e) = (w.keyed(4), w.keyed(5));
+        let timed = |retain| Some(Grant { until: Some(Time(12)), retain, ..Grant::new(Role::Read) });
+        let read = Some(Grant::new(Role::Read));
+        w.write(1, 10, a, vec![op(t, b, read), op(t, c, read), op(t, d, timed(true)), op(t, e, timed(false))], false);
+        let says = |o: GrantOp, retain| GrantOp { retain, end: if whole { End::Named } else { End::Gone }, ..o };
+        w.write(2, 20, a, vec![says(op(t, b, None), true), says(op(t, c, None), false)], true);
+        w.write(3, 21, a, vec![says(op(t, d, None), false), says(op(t, e, None), true)], false);
+        let ended = w.timeline().ended(&t, ms(30));
+        assert_eq!([b, c, d, e].map(|x| ended[&x.into()].0), [true, false, true, false], "whole {whole}");
+    }
 }
 
 // `Timeline::roles_on_now`: the answer holds until the earliest `until` the walk followed.

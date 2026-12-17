@@ -155,6 +155,7 @@ fn other_kinds_of_header() {
         ("opening and marking", &|h| (says(h).ends, says(h).marks, says(h).opens) = (vec![t(7).into()], vec![[2; 32]], Some(Opens { keys: None, secrets: vec![[1; 32]] })), Err(Invalid("a leave that puts a grant"))),
         ("opening with no end", &|h| says(h).opens = Some(Opens { keys: None, secrets: vec![[1; 32]] }), Err(OPENS)),
         ("opening with another's keys", &|h| (says(h).ends, says(h).opens) = (vec![t(7).into()], Some(Opens { keys: Some(osis_base::ActorKeys::new([4; 32], [5; osis_base::KEM_KEY_LEN])), secrets: vec![[1; 32]] })), Err(OPENS)),
+        ("an end saying retain", &|h| (says(h).ends, says(h).retains) = (vec![t(7).into(), t(8).into()], vec![t(8).into()]), Ok(())),
         ("an end twice", &|h| says(h).ends = vec![t(7).into(); 2], Err(UNSORTED)),
         ("ends out of order", &|h| says(h).ends = vec![t(7).into(), Actor::Key(KeyActorId([9; 32]))], Err(UNSORTED)),
         ("closing with no actor.0", &|h| says(h).closes = true, Err(NO_END_PART)),
@@ -575,4 +576,17 @@ fn deltas() {
     let f = create(&mut writer(), &osis_schema::core_schema().view("secrets.0").unwrap(), &osis_schema::Codec::to_value(&secrets)).unwrap();
     assert!(f.holds_unchunked());
     assert_eq!(crate::verify::check_fragment("secrets.0", &f), Ok(()));
+}
+
+// spec/wire.md §4: an end names its actor once, whatever its bit says
+#[test]
+fn an_end_twice_with_two_bits() {
+    let mut h = role("roles.0");
+    (says(&mut h).ends, says(&mut h).retains) = (vec![t(7).into(), t(8).into()], vec![t(8).into()]);
+    use osis_schema::Codec;
+    let (seven, eight) = (osis_base::encode(&Actor::from(t(7)).to_value()), osis_base::encode(&Actor::from(t(8)).to_value()));
+    let mut b = h.encode();
+    let at = b.windows(eight.len()).position(|w| w == eight.as_slice()).unwrap();
+    b[at..at + eight.len()].copy_from_slice(&seven);
+    assert_eq!(Header::decode(&b).map(|_| ()), Err(Malformed("an end twice")));
 }

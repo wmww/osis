@@ -82,6 +82,8 @@ pub struct Mutation {
     /// The actors whose grants a role commit may take down, and whether it closes its thing
     /// (spec/commits.md §2).
     pub(crate) ends: Vec<Actor>,
+    /// Those of `ends` whose ending says retain (spec/keys.md §13 Retain).
+    pub(crate) retains: Vec<Actor>,
     pub(crate) closes: bool,
     /// The grants a role commit puts, each with its secret, and what a leave opens (spec/commits.md §2).
     pub(crate) puts: Vec<(Actor, [u8; 32])>,
@@ -105,7 +107,7 @@ fn ak_of<K: RawKey>(key: &K) -> Result<Ak> {
 
 impl Mutation {
     pub fn new() -> Mutation {
-        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), acts_for: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, author: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, path: None, supersedes: Vec::new(), head: None, ends: Vec::new(), closes: false, puts: Vec::new(), opens: None, states: false }
+        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), acts_for: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, author: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, path: None, supersedes: Vec::new(), head: None, ends: Vec::new(), retains: Vec::new(), closes: false, puts: Vec::new(), opens: None, states: false }
     }
 
     /// A statement on `t` along `path`: it names no role commit, and none names it.
@@ -495,7 +497,7 @@ fn role_way(core: &Core, plan: &CommitPlan, t: &Tid, grants: &[(Tid, Actor, Opti
         return Some(RoleWay::Leave(m));
     }
     let records: Records<'_> = &|x| plan.creates.get(x);
-    let puts = on.iter().filter_map(|(_, e)| e.filter(|e| !e.says_retain()).map(|e| e.role)).max();
+    let puts = on.iter().filter_map(|(_, e)| e.map(|e| e.role)).max();
     match puts {
         Some(r) if role_with(core, node, records, t, plan.ts) < Some(Role::Admin) => Some(RoleWay::MayGrant(r)),
         _ => None,
@@ -1118,7 +1120,7 @@ fn role_head(tx: &Tx<'_>, m: &mut Mutation) -> Result<osis_commit::RoleHead> {
         None => tx.core.role_head(&t),
     };
     head.supersedes = std::mem::take(&mut m.supersedes);
-    (head.ends, head.closes, head.opens) = (std::mem::take(&mut m.ends), m.closes, m.opens.take());
+    (head.ends, head.retains, head.closes, head.opens) = (std::mem::take(&mut m.ends), std::mem::take(&mut m.retains), m.closes, m.opens.take());
     head.sort();
     Ok(head)
 }

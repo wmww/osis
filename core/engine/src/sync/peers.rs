@@ -526,7 +526,7 @@ impl State {
         if !seen.insert(*t) {
             return false;
         }
-        self.roster_of(t).into_iter().filter(|(_, g)| g.role >= least && !g.says_retain()).any(|(a, _)| match a {
+        self.roster_of(t).into_iter().filter(|(_, g)| g.role >= least).any(|(a, _)| match a {
             a if a == Actor::PUBLIC => true,
             Actor::Key(_) => !self.acts_as(&a),
             Actor::Thing(m) => !self.acts_as(&a) && self.others_may(&m, Role::Sync, seen),

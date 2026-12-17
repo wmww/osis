@@ -23,7 +23,6 @@ Today `spec/`, `core/`, `osis` API, port wire format, `cli/`, and tests still im
     Equivalently, a path's effective deputize is the minimum across hops (with `admin` counting as `viral`).
   - Deputized non-admin grants still only add grants for actors with no current grant on `T`, carry no list, and cannot change or revoke existing grants.
   - Self-lowering allows lowering `deputize` along `none < limited < viral` (`new.deputize <= old.deputize`).
-  - Retain-copy removal sentinel (`until: 0`) carries `deputize: none`.
 - **`spec/validity.md`**:
   - Split `lets grant` into two ceilings per hop: the highest role the hop lets grant with `deputize: none` (`limited` ceiling: role where `admin` or `deputize >= limited`) and with `deputize: limited | viral` (`viral` ceiling: role where `admin` or `deputize == viral`).
   - **Grant as restored** tracks both ceilings independently (e.g., an explicit `(write, limited, until)` followed after expiry by a deputized `(read, viral)` restores `gives = write`, `limited = write`, `viral = read`, not `(write, viral)`).

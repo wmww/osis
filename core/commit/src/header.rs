@@ -151,6 +151,9 @@ pub struct RoleHead {
     /// known with no part held. Invariant: so a part held back hides whom a commit grants, never whom
     /// it ends.
     pub ends: Vec<Actor>,
+    /// Those of `ends` whose ending says retain (spec/keys.md §13 Retain): a bit beside each on the wire, so whoever
+    /// holds the header reads it alike, its part held or not.
+    pub retains: Vec<Actor>,
     pub closes: bool,
     /// A mark of each grant its `roles.0` part puts (`grant_mark`). Invariant: whoever is shown one grant of
     /// an actor knows every commit that writes another, with its part or without, and nobody else does.
@@ -205,8 +208,10 @@ impl RoleHead {
         }
         self.supersedes.sort();
         self.supersedes.dedup();
-        self.ends.sort_by_cached_key(actor_bytes);
-        self.ends.dedup();
+        for l in [&mut self.ends, &mut self.retains] {
+            l.sort_by_cached_key(actor_bytes);
+            l.dedup();
+        }
         for l in [Some(&mut self.marks), self.opens.as_mut().map(|o| &mut o.secrets)].into_iter().flatten() {
             l.sort();
             l.dedup();
@@ -229,7 +234,11 @@ impl RoleHead {
         put_array(out, self.beside.len());
         self.beside.iter().for_each(|c| put_bytes(out, &c.0));
         put_array(out, self.ends.len());
-        self.ends.iter().for_each(|a| out.extend(actor_bytes(a)));
+        for a in &self.ends {
+            put_array(out, 2);
+            out.extend(actor_bytes(a));
+            put_bool(out, self.retains.contains(a));
+        }
         put_bool(out, self.closes);
         put_array(out, self.marks.len());
         self.marks.iter().for_each(|m| put_bytes(out, m));
@@ -252,11 +261,21 @@ impl RoleHead {
         let basis = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
         let supersedes = read_items(r, MIN_ID, |r| Ok(KeyId(r.fixed::<32>()?)))?;
         let beside = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
-        let ends = read_items(r, MIN_ACTOR, read_actor)?;
+        let ended = read_items(r, MIN_ACTOR + 2, |r| {
+            if r.array()? != 2 {
+                return Err(Error::Malformed("an end"));
+            }
+            Ok((read_actor(r)?, read_bool(r)?))
+        })?;
+        if ended.iter().zip(ended.iter().skip(1)).any(|(a, b)| a.0 == b.0) {
+            return Err(Error::Malformed("an end twice"));
+        }
+        let ends = ended.iter().map(|x| x.0).collect();
+        let retains = ended.iter().filter(|x| x.1).map(|x| x.0).collect();
         let closes = read_bool(r)?;
         let marks = read_items(r, MIN_ID, |r| Ok(r.fixed::<32>()?))?;
         let opens = if n == 7 { Some(Opens::read(r)?) } else { None };
-        Ok(RoleHead { basis, supersedes, beside, ends, closes, marks, opens })
+        Ok(RoleHead { basis, supersedes, beside, ends, retains, closes, marks, opens })
     }
 }
 

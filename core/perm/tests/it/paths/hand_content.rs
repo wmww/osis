@@ -505,23 +505,6 @@ fn an_grant_write_whose_actor_is_its_target_is_not_applied() {
     assert!(p.history(&Actor::Thing(t(KA)), &t(KA)).is_empty());
 }
 
-// spec/validity.md §1.1: a removal saying retain (`until` 0, role read) restores read in the
-// grant as restored, as the spec's words read it (issues/walk-open-readings.md 2, open):
-// a second explicit removal of the same actor then falls from read to none and is judged.
-#[test]
-fn a_retain_removal_restores_read_as_the_spec_reads_it() {
-    let commits = [
-        commit(1, ms(1), KH, vec![grant(KA, &[], KX, admin(), Some(&[]))]),
-        commit(2, ms(5), KH, vec![grant(KA, &[], KX, Some(Grant::kept_end()), Some(&[]))]),
-        commit(3, ms(6), KH, vec![grant(KA, &[], KX, None, Some(&[]))]),
-    ];
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &commits);
-    let w = p.writes(&Actor::Thing(t(KX)), &t(KA));
-    assert_eq!(w.len(), 3);
-    assert_eq!((w[2].restored, w[2].explicit), (Some(R::Read), true), "{w:?}");
-    assert!(!w[2].cuts(R::Write) && w[1].cuts(R::Write));
-}
-
 fn admin_only(on: u32, path: &[u32], class: DeltaClass) -> Part {
     let aspect = Ak::new(if matches!(class, DeltaClass::Addendum { .. }) { "addenda.0" } else { "doc^.0" }).unwrap();
     let d = Delta { aspect, needs: R::Admin, purge_author: 0, class };

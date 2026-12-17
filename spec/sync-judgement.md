@@ -14,7 +14,7 @@
   - a party removed from M, or that left it, is its ID and nothing else, unless shown before. One whose grant a commit without a list ends is shown with that grant: a finalize is judged by its `until`, and whoever follows M cannot tell an admin's write without a list from one. The ID is the hash of its public keys, or its tid: the same wherever it is named;
   - of everything else on M's roster, a follower learns that a role commit was made, when, signed by whom and along which path, how many grants it wrote, and how many thing actors each unspent key of M is boxed for and to how many keys of each. It does not learn who was granted or what, nor whom a key is boxed for, but where a fork or a false key inside an actor that reads M divides M's keys: that actor's grant on M is then shown (§2 Logs). A party that reads M and signs nothing is never shown.
 - **What is shown of a party that never acted**, and stands:
-  - an ID named as ended, by a removal, whether or not it ever held a grant: an admin can show any key or thing as ended in M;
+  - an ID named as ended, by a removal, whether or not it ever held a grant, and whether its ending says retain: an admin can show any key or thing as ended in M;
   - of a party that left: which earlier role commits granted it, when and signed by whom (its leave opens their marks), never what they gave or what it was boxed at;
   - a thing's mint admin, by its creation record;
   - the member that writes a statement, which a node does unasked when it takes a thing up through an actor, proves itself by signature or stamps (§2 Logs);

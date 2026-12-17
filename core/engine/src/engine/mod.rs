@@ -231,6 +231,8 @@ pub struct View {
     pub names: Vec<CommitId>,
     /// The actors whose grants it may take down.
     pub ends: Vec<osis_base::Actor>,
+    /// Those of `ends` whose ending says retain (spec/keys.md §13 Retain).
+    pub retains: Vec<osis_base::Actor>,
     /// Whether it marks any grant it puts.
     pub marks: bool,
 }
@@ -269,6 +271,7 @@ impl View {
             marks: h.role.as_ref().is_some_and(|r| !r.marks.is_empty()),
             names: h.role.iter().flat_map(|r| r.names()).copied().collect(),
             ends: h.role.iter().flat_map(|r| &r.ends).copied().collect(),
+            retains: h.role.iter().flat_map(|r| &r.retains).copied().collect(),
         }
     }
 

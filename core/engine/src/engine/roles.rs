@@ -167,8 +167,7 @@ impl crate::Engine {
 
     /// The role `actor`'s grant on `t` gives until a write ends it, every `until` disregarded.
     pub fn standing_role(&self, t: &Tid, actor: impl Into<Actor>) -> Option<Role> {
-        let g = self.core.timelines().get(t)?.edges_at(None).get(&actor.into(), t).copied()?;
-        (!g.says_retain()).then_some(g.role)
+        Some(self.core.timelines().get(t)?.edges_at(None).get(&actor.into(), t)?.role)
     }
 
     /// Whether `t`, a thing this node reads, is no actor.

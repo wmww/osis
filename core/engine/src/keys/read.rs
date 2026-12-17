@@ -350,7 +350,7 @@ impl State {
         let Some(on) = self.timelines().on(t) else {
             return self.created(t).map(|r| (r.actor(), Role::Admin)).into_iter().collect();
         };
-        on.actors().into_iter().filter(|(a, g)| !g.says_retain() && !a.thing().is_some_and(|m| self.unmade(&m))).map(|(a, g)| (a, g.role)).collect()
+        on.actors().into_iter().filter(|(a, _)| !a.thing().is_some_and(|m| self.unmade(&m))).map(|(a, g)| (a, g.role)).collect()
     }
 
     /// Whether `who` reads `t` by the grants that stand, as keys read a roster: with no clock
@@ -385,9 +385,9 @@ impl State {
         let m = self.mint_admin(t)?;
         let me = Actor::Thing(m);
         let on = self.timelines().on(t)?;
-        let given = |a: &Actor, g: &Option<osis_perm::Grant>| *a != me && g.is_some_and(|g| g.role >= Role::Read && !g.says_retain());
+        let given = |a: &Actor, g: &Option<osis_perm::Grant>| *a != me && g.is_some_and(|g| g.role >= Role::Read);
         let boxed = on.applied().any(|(_, o)| o.target == *t && given(&o.actor, &o.grant))
-            || !on.grant_at(&me, None).is_some_and(|g| g.role >= Role::Read && !g.says_retain())
+            || !on.grant_at(&me, None).is_some_and(|g| g.role >= Role::Read)
             || self.unmade(&m)
             || self.ix.said.by().get(t).into_iter().flatten().filter_map(|c| self.ix.said.get(c).map(|p| (c, p))).any(|(c, p)| p.actor == Some(true) && self.part_counts(c, t, "actor.0"))
             || !self.thing_keys(t).known().is_empty();
@@ -693,14 +693,14 @@ impl State {
     pub(crate) fn grants_apply(&self, c: &CommitId) -> bool {
         let tl = self.timelines().verdicts(c);
         let ops = self.ix.held.grant_commit(c).map(|r| r.ops.as_slice()).unwrap_or_default();
-        let gives = |g: &Option<osis_perm::Grant>| g.is_some_and(|g| g.role >= Role::Read && !g.says_retain());
+        let gives = |g: &Option<osis_perm::Grant>| g.is_some_and(|g| g.role >= Role::Read);
         (0u32..).zip(ops).filter(|(_, o)| gives(&o.grant)).all(|(i, _)| tl.is_applied(&osis_perm::WriteId(*c, i)))
     }
 
     /// The actors the grant writes of held commit `c` give read or above.
     pub(crate) fn granted_by(&self, c: &CommitId) -> BTreeSet<Actor> {
         let ops = self.ix.held.grant_commit(c).map(|r| r.ops.as_slice()).unwrap_or_default();
-        ops.iter().filter(|o| o.grant.is_some_and(|g| g.role >= Role::Read && !g.says_retain())).map(|o| o.actor).collect()
+        ops.iter().filter(|o| o.grant.is_some_and(|g| g.role >= Role::Read)).map(|o| o.actor).collect()
     }
 }
 

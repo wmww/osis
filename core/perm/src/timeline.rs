@@ -582,6 +582,13 @@ impl<S: Store> Timeline<S> {
         end == Some(End::Withheld) && self.paths.way(p) != Some(Way::Finalize)
     }
 
+    /// Whether the header of commit `c`'s removal of `actor` on `target` says retain (spec/keys.md §13 Retain); none
+    /// for a finalize, which says what the grant's `retain` does.
+    fn retains(&self, c: &CommitId, actor: &Actor, target: &Tid) -> Option<bool> {
+        let (i, op) = (0u32..).zip(&self.role_commit(c)?.ops).find(|(_, o)| o.actor == *actor && o.target == *target)?;
+        (self.paths.way(&self.part_of(&WriteId(*c, i))?) != Some(Way::Finalize)).then_some(op.retain)
+    }
+
     /// The values the grant of `actor` on `target` had before key `k`.
     fn had(&self, actor: &Actor, target: &Tid, k: &Key) -> impl Iterator<Item = Grant> {
         let record = self.records.is_record_grant(actor, target).then_some(RECORD_GRANT);
@@ -780,17 +787,16 @@ impl<S: Store> Timeline<S> {
 
     /// The actors with no grant alive on `thing` at `ts` that the walk saw one of: whether each
     /// one's grant ended saying retain (`Grant::ends_retaining`), the point of its last write
-    /// (`None`: its record grant, never written) and the role the grant last gave (a removal's
-    /// value saying retain gives none: the role before it).
+    /// (`None`: its record grant, never written) and the role the grant last gave.
     pub fn ended(&self, thing: &Tid, ts: Ts) -> BTreeMap<Actor, (bool, Option<Point>, Role)> {
         let mut out: BTreeMap<Actor, (bool, Option<Point>, Role)> = self.records.actor(thing).map(|a| (a, (RECORD_GRANT.ends_retaining(), None, RECORD_GRANT.role))).into_iter().collect();
         for (k, h, v) in self.writes_on(thing) {
             match (v, out.get_mut(&h)) {
-                (Some(e), x) => {
-                    let role = x.filter(|_| e.says_retain()).map_or(e.role, |x| x.2);
-                    out.insert(h, (e.ends_retaining(), Some(point_of(k)), role));
+                (Some(e), _) => {
+                    out.insert(h, (e.ends_retaining(), Some(point_of(k)), e.role));
                 }
-                (None, Some(x)) => (x.0, x.1) = (false, Some(point_of(k))),
+                // a finalize says what the grant's `retain` does, any other removal what its header's bit does
+                (None, Some(x)) => (x.0, x.1) = (self.retains(&k.commit, &h, thing).unwrap_or(x.0), Some(point_of(k))),
                 (None, None) => {}
             }
         }
@@ -808,7 +814,7 @@ impl<S: Store> Timeline<S> {
         let mut read: BTreeSet<Actor> = self.records.actor(thing).into_iter().collect();
         let mut out = BTreeMap::new();
         for (k, h, v) in self.writes_on(thing) {
-            if v.is_some_and(|e| e.role >= Role::Read && !e.says_retain()) {
+            if v.is_some_and(|e| e.role >= Role::Read) {
                 read.insert(h);
                 out.remove(&h);
             } else if read.contains(&h) {
@@ -872,7 +878,7 @@ impl<S: Store> Timeline<S> {
         let mut ever = Edges::default();
         for (t, hs) in self.into.iter() {
             for h in hs {
-                let best = self.paths.history(h, t).into_iter().filter_map(|(_, v)| v.filter(|e| !e.says_retain())).max_by_key(|e| e.role);
+                let best = self.paths.history(h, t).into_iter().filter_map(|(_, v)| v).max_by_key(|e| e.role);
                 if let Some(e) = best {
                     ever.set(&self.records, *h, *t, Some(Grant { until: None, ..e }));
                 }
