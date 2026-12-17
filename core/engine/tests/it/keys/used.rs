@@ -109,6 +109,11 @@ fn one_out_of_an_actor_signs_along_it_for_nothing() {
     w.nodes[0].engine.take_shown(&shown).unwrap();
     assert!(w.nodes[0].engine.header(&c).is_some() && !w.shows(0, "u", "M"));
     assert_eq!(w.nodes[0].engine.use_ends(&u, &m), BTreeSet::new());
+    // nor where a key of hers names it, by which it gives as what is named does
+    w.nodes[1].engine.rotate_naming(&u, c).unwrap();
+    w.tell();
+    assert!(w.nodes[0].engine.gives(&c));
+    assert_eq!(w.nodes[0].engine.use_ends(&u, &m), BTreeSet::new());
 }
 
 // What it costs an actor with many things: one statement a thing and no more, and a change inside the actor judges

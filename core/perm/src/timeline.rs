@@ -540,6 +540,11 @@ impl<S: Store> Timeline<S> {
         self.all_give(hops, at, Grant::lets_grant)
     }
 
+    /// Whether each of `hops` gives a role just before `at`.
+    pub fn gave_along(&self, hops: &[(Actor, Tid)], at: &Key) -> bool {
+        self.all_give(hops, at, |_| true)
+    }
+
     /// Whether each of `hops` gives admin just before `at`.
     pub fn admin_along(&self, hops: &[(Actor, Tid)], at: &Key) -> bool {
         self.all_give(hops, at, |v| v.role == Role::Admin)

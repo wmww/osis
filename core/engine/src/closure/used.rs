@@ -83,13 +83,13 @@ impl State {
     /// The role commits of `t` that state a path through `m` that gave a role on it once and gives none now, and the
     /// writes that ended each: none of a path that never gave one.
     ///
-    /// Invariant: each grant having ended is not enough, they must have stood at once, as the commit is judged: one out
+    /// Invariant: each grant having ended is not enough, they must have stood at once, just before the commit, whatever names it: one out
     /// of `m`, admin of `t`, would state a path through `m` now, and its stamp would let what is shown reach past its
     /// end.
     pub(crate) fn use_ends(&self, t: &Tid, m: &Tid) -> BTreeSet<CommitId> {
         let mut out = BTreeSet::new();
-        for (c, p) in self.role_commits(t).filter_map(|(c, x)| Some((c, self.hops_stated(x, t)?))) {
-            if p.iter().any(|h| h.0 == Actor::Thing(*m)) && self.gives(&c) && !self.path_gives(t, &p) {
+        for ((c, at), p) in self.role_commits(t).filter_map(|(c, x)| Some(((c, crate::apply::validity::place(&x.header, &c)), self.hops_stated(x, t)?))) {
+            if p.iter().any(|h| h.0 == Actor::Thing(*m)) && self.timelines().gave_along(&p, &at) && !self.path_gives(t, &p) {
                 let ends: Option<Vec<CommitId>> = p.iter().filter(|h| !self.hop_gives(h)).map(|h| self.hop_end(h)).collect();
                 out.extend(ends.into_iter().flat_map(|e| e.into_iter().chain([c])));
             }
