@@ -216,7 +216,12 @@ impl State {
             let alone = |(ai, held): (usize, bool), form| Entry { grants: true, lacks: !held, logged: true, ..entry(None, if held { PartSet::from([ai]) } else { PartSet::new() }, form) };
             return match (base, grants) {
                 (None, g) => g.map(|g| alone(g, at)).into_iter().collect(),
-                (Some((parts, lacks)), None) => vec![Entry { lacks, logged: true, ..entry(None, parts, form) }],
+                // a blob holding another thing's `roles.0` part and nothing else is that part alone, as its blob says
+                // (`Engine::blob_body`), however the unit came to carry it
+                (Some((parts, lacks)), None) => {
+                    let alone = t != u.tid && m.view.aspect(&t, osis_commit::retention::ROLES).is_some_and(|ai| parts == PartSet::from([ai]));
+                    vec![Entry { lacks, logged: true, grants: alone, ..entry(None, parts, form) }]
+                }
                 // the part alone, whichever asks for it, is one entry, open to all who do
                 (Some((parts, _)), Some(g)) if parts.is_empty() || parts == PartSet::from([g.0]) => vec![alone(g, at)],
                 (Some((mut parts, lacks)), Some(g)) if at == Form::Certificate => {
