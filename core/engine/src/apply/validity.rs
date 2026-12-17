@@ -356,7 +356,7 @@ pub(crate) fn check_holders_parts(h: &Header, id: &CommitId, parts: &[(usize, De
             return Err(Error::BadInput("a grant aspect's part that ends others than its header names"));
         }
         // Invariant: so whoever was shown a grant of an actor knows by its mark every commit writing another
-        let marked = |a: &Actor, g: &ct::Grant| g.secret.is_some_and(|s| perm_grant(g).says_retain() || head.marks.binary_search(&osis_commit::grant_mark(&s, &h.blind, a)).is_ok());
+        let marked = |a: &Actor, g: &ct::Grant| g.secret.is_some_and(|s| perm_grant(g).says_retain() || head.marks.binary_search(&osis_commit::grant_mark(&osis_commit::mark_secret(&s), &h.blind, a)).is_ok());
         let value = |f: &Fragment| f.read().and_then(|v| ct::Grant::from_value(&typed(&v, "grant")?).ok());
         if es.iter().any(|(_, k, f)| f.as_ref().is_some_and(|f| !k.as_ref().and_then(holder_of).zip(value(f)).is_some_and(|(a, g)| marked(&a, &g)))) {
             return Err(Error::BadInput("a grant its header does not mark"));

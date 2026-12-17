@@ -160,6 +160,15 @@ pub(crate) fn note_grants(tx: &mut Tx<'_>, c: &CommitId, ai: usize, said: &BTree
     Ok(())
 }
 
+/// Whose grants the pending copy of role commit `c` writes stays with its blobs as it goes: by now the record of its
+/// thing may be here, which it opened without.
+pub(crate) fn note_waited(tx: &mut Tx<'_>, c: &CommitId) -> Result<()> {
+    let Some(copy) = pending_copy(tx, c)?.filter(|x| x.header.kind.is_role()) else { return Ok(()) };
+    let Some(ai) = copy.header.aspects.iter().position(|a| a.ak.as_str() == osis_commit::retention::ROLES) else { return Ok(()) };
+    let said = crate::closure::evidence::said(&tx.core.st, &copy.header, c, &copy.parts);
+    if said.is_empty() { Ok(()) } else { note_grants(tx, c, ai, &said) }
+}
+
 /// Commit `c`'s pending copy, decoded (a parked one as received).
 fn pending_copy(tx: &mut Tx<'_>, c: &CommitId) -> Result<Option<osis_commit::CommitBlob>> {
     Ok(tx.txn.get_pending(c)?.and_then(|p| match p.kind {

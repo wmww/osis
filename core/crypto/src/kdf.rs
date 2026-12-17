@@ -67,9 +67,18 @@ pub const KEY_PROOF: &str = "key proof";
 pub const ADDRESS: &str = "address";
 /// A grant's mark in a role commit's header (spec/commits.md §2 Marks).
 pub const GRANT_MARK: &str = "grant mark";
+/// What marks are made of and a leave opens, and what box names are made of, each from a grant's secret
+/// (spec/commits.md §2, spec/keys.md §3 Box names): who has the one has not the other.
+pub const MARK_SECRET: &str = "mark secret";
+pub const BOX_SECRET: &str = "box secret";
+/// A box's name, and a key it is sealed to as its name gives it.
+pub const BOX_NAME: &str = "box name";
+pub const BOX_KEY: &str = "box key";
+/// The secret of a mint admin's record grant, from the creation nonce.
+pub const RECORD_GRANT: &str = "record grant";
 
 /// Every kdf purpose, for distinctness checks and vectors.
-pub const PURPOSES: [&str; 20] = [SIGN, KEM, ACTOR_KEM, KEY_CHECK, THING_READ, ROLES, HISTORY, WRAP, SECTION, PATH, PATH_COMMIT, DELTA, LINK, LINK_TREE, PIECE_SALT, PAIR_KEY, ACTOR_NAME, KEY_PROOF, ADDRESS, GRANT_MARK];
+pub const PURPOSES: [&str; 25] = [SIGN, KEM, ACTOR_KEM, KEY_CHECK, THING_READ, ROLES, HISTORY, WRAP, SECTION, PATH, PATH_COMMIT, DELTA, LINK, LINK_TREE, PIECE_SALT, PAIR_KEY, ACTOR_NAME, KEY_PROOF, ADDRESS, GRANT_MARK, MARK_SECRET, BOX_SECRET, BOX_NAME, BOX_KEY, RECORD_GRANT];
 
 // Full derive_key contexts used directly (not through `kdf`).
 /// Dedup secret from the creation nonce (spec/crypto.md §3).

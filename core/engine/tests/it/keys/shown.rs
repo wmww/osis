@@ -3,7 +3,7 @@
 //! thing's, and no longer than they hold what it did.
 
 use super::*;
-use osis_commit::{Opens, grant_mark};
+use osis_commit::{Opens, grant_mark, mark_secret};
 
 /// `pack` without its `roles.0` part.
 fn header_of(pack: &Package) -> Package {
@@ -15,7 +15,7 @@ fn header_of(pack: &Package) -> Package {
 
 impl World {
     /// A thing minted with the actor `with`, so that it shows it used.
-    fn mint(&mut self, name: &'static str, with: &str) {
+    pub(super) fn mint(&mut self, name: &'static str, with: &str) {
         let admin = self.things[with];
         let e = &mut self.nodes[0].engine;
         let mut m = Mutation::new();
@@ -27,12 +27,12 @@ impl World {
     }
 
     /// Which of `who` node `i` knows a grant of on `on`.
-    fn knows<'a>(&self, i: usize, on: &str, who: &[&'a str]) -> Vec<&'a str> {
+    pub(super) fn knows<'a>(&self, i: usize, on: &str, who: &[&'a str]) -> Vec<&'a str> {
         who.iter().copied().filter(|a| self.role(i, on, a).is_some()).collect()
     }
 
     /// The role commits of `on` as made, each writing a grant of `who`.
-    fn grants_of(&self, on: &str, who: &str) -> Vec<Package> {
+    pub(super) fn grants_of(&self, on: &str, who: &str) -> Vec<Package> {
         let (t, a) = (self.things[on], self.actor(who));
         let of = |p: &&Package| {
             let b = CommitBlob::decode(&p.bytes).unwrap();
@@ -54,7 +54,7 @@ impl World {
     }
 
     /// The current keys of actor `on` as node `i` reads them.
-    fn keys_at(&self, i: usize, on: &str) -> BTreeSet<KeyId> {
+    pub(super) fn keys_at(&self, i: usize, on: &str) -> BTreeSet<KeyId> {
         self.nodes[i].engine.challenge_keys(&self.things[on]).into_iter().flatten().map(|k| k.0).collect()
     }
 
@@ -67,7 +67,7 @@ impl World {
 
 /// M, with a writer #1, a reader #2 and a reader #3; t and u, minted with it. #4 reads t alone and #5 keeps it in
 /// a blind store; #6 reads u.
-fn team() -> World {
+pub(super) fn team() -> World {
     let mut w = World::new(7);
     w.make(&["M"]);
     w.given(&[("M", "#1", Write), ("M", "#2", Read), ("M", "#3", Read)]);
@@ -77,7 +77,7 @@ fn team() -> World {
     w
 }
 
-const MEMBERS: [&str; 3] = ["#1", "#2", "#3"];
+pub(super) const MEMBERS: [&str; 3] = ["#1", "#2", "#3"];
 
 // Shown where used: who writes t is shown to t's reader and its store, to nobody who holds u alone. Who signs
 // nothing is shown to nobody. Who signs a role commit of M is shown to all that follow it.
@@ -148,12 +148,19 @@ fn a_follower_counts_keys_as_a_holder_does() {
     }
 }
 
+/// What opens a grant of these secrets.
+fn opened(secrets: Vec<[u8; 32]>) -> Vec<[u8; 32]> {
+    let mut m: Vec<_> = secrets.iter().map(mark_secret).collect();
+    m.sort_unstable();
+    m
+}
+
 /// A leave from `on` by the key actor of node `by`, opening `secrets` and naming `names`, its grant written by nobody.
 fn leave_of(w: &mut World, by: usize, on: &str, secrets: Vec<[u8; 32]>, names: &[CommitId]) -> Package {
     let t = w.things[on];
     let actor = w.nodes[by].engine.identity().actor().clone();
     let a = Actor::Key(actor.id());
-    let p = w.nodes[by].engine.sign_leave(&t, &actor, Opens { keys: Some(actor.keys().clone()), secrets }, names).unwrap();
+    let p = w.nodes[by].engine.sign_leave(&t, &actor, Opens { keys: Some(actor.keys().clone()), secrets: opened(secrets) }, names).unwrap();
     w.nodes.iter().for_each(|p| p.clock.advance(1_000));
     assert_eq!(CommitBlob::decode(&p.bytes).unwrap().header.role.unwrap().ends, [a]);
     p
@@ -329,7 +336,7 @@ fn a_thing_never_granted_leaves() {
     w.given(&[("t", "#4", Read)]);
     let secrets = w.secrets("M", "#3");
     let before = w.keys_at(0, "M");
-    let p = w.signs_with(1, "M", &["P"], false, &[("P", None)], &[], |_, opens| *opens = Some(Opens { keys: None, secrets }));
+    let p = w.signs_with(1, "M", &["P"], false, &[("P", None)], &[], |_, opens| *opens = Some(Opens { keys: None, secrets: opened(secrets) }));
     for i in [0, 3, 4] {
         assert!(!w.nodes[i].engine.holds_commit(&p.id) && !w.nodes[i].engine.gives(&p.id), "node {i}");
     }
@@ -346,7 +353,7 @@ fn a_writer_in_a_thing_signs_its_leave() {
     w.mint("t", "M");
     w.given(&[("t", "#4", Read)]);
     let secrets = w.secrets("M", "P");
-    let p = w.signs_with(1, "M", &["P"], false, &[("P", None)], &[], |_, opens| *opens = Some(Opens { keys: None, secrets }));
+    let p = w.signs_with(1, "M", &["P"], false, &[("P", None)], &[], |_, opens| *opens = Some(Opens { keys: None, secrets: opened(secrets) }));
     w.tell();
     for i in [0, 3, 4] {
         assert!(!w.nodes[i].engine.gives(&p.id), "node {i}");
@@ -427,7 +434,7 @@ fn evidence_goes_with_what_it_judged() {
 
 /// Node `i`, which follows M for t alone, is shown every role commit made, in the order made, those of `hidden` as
 /// their headers.
-fn hides(w: &mut World, i: usize, hidden: &[CommitId]) {
+pub(super) fn hides(w: &mut World, i: usize, hidden: &[CommitId]) {
     let pass = w.nodes[i].engine.open_pass();
     let mut made: Vec<(CommitBlob, Package)> = w.made.iter().map(|p| (CommitBlob::decode(&p.bytes).unwrap(), p.clone())).collect();
     made.sort_by_key(|x| x.0.header.ts);
@@ -602,4 +609,38 @@ fn a_key_that_names_a_statement() {
         assert_eq!(w.keys_at(i, "M"), w.keys_at(0, "M"), "node {i}");
         assert!(w.keys_at(i, "M").is_disjoint(&was) && w.nodes[i].engine.pending().is_empty(), "node {i}");
     }
+}
+
+// A may-granter that only reads d records d's derived key beside its grant, while an admin makes d an actor: who
+// follows d counts that key as who holds d does, the grant shown to it or not.
+#[test]
+fn a_derived_key_recorded_beside_a_grant() {
+    let mut w = World::new(6);
+    w.make(&["M"]);
+    let (m, one) = (w.things["M"], w.actor("#1"));
+    let pass = w.nodes[0].engine.open_pass();
+    w.show(0, one.thing().unwrap());
+    w.nodes[0].engine.grant(&m, one, &ct::Grant { may_grant: true, ..grant(Read) }).unwrap();
+    w.nodes[0].engine.close_pass(pass).unwrap();
+    w.tell();
+    w.mint("d", "M");
+    let d = w.things["d"];
+    let before = w.writes(0, "d", "before").unwrap();
+    w.tell();
+    w.show(1, w.actor("#5").thing().unwrap());
+    w.gone.extend([0]);
+    w.grants_with(1, "d", "#5", Read, History::All);
+    w.nodes[0].engine.set_actor(&d, true).unwrap();
+    w.nodes.iter().for_each(|p| p.clock.advance(1_000));
+    w.gone.clear();
+    w.make(&["t"]);
+    w.given(&[("t", "d", Read), ("t", "#4", Read)]);
+    w.tell();
+    assert!(!w.nodes[4].engine.closure_holds(&d));
+    assert_eq!(w.keys_at(4, "d"), w.keys_at(0, "d"));
+    // whom the reader granted is boxed at d's own key, and reads what was written before
+    assert_eq!(w.nodes[0].engine.boxes_owed(&d), 0);
+    w.writes(0, "d", "after").unwrap();
+    w.tell();
+    assert!(w.hears(5, &before) && w.reads(5, "d").as_deref() == Some("after"));
 }

@@ -384,12 +384,15 @@ fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, seed: &Secret32
     let retains = crate::apply::validity::retain_default(tx.core, &spec.target);
     // K, an actor granting L, in one commit with its first key (spec/links.md §1)
     let mut m = Mutation::new();
-    m.create(rec);
+    m.create(rec.clone());
     m.op(k, &ct::ACTOR, PathOp { path: Vec::new(), op: Op::Replace(Value::Bool(true)) })?;
     let who = Actor::Key(l.id());
-    put_grant(tx, &mut m, k, who, &Grant { role: spec.role, until: spec.until, may_grant: true, retain: spec.until.is_some() && retains, floor: None, keys: Some(l.keys().clone()), secret: None })?;
+    let secret = super::secret_for(tx, &k, &who);
+    put_grant(tx, &mut m, k, who, &Grant { role: spec.role, until: spec.until, may_grant: true, retain: spec.until.is_some() && retains, floor: None, keys: Some(l.keys().clone()), secret: Some(secret) })?;
     let mut w = KeyWrite::new(&tx.core.st, k, |r| r.extend([(Actor::Thing(sharer), 0), (who, 0)]));
     w.knows(l.keys().clone());
+    w.mints(&rec);
+    w.grants(who, secret);
     w.rotate(tx, false)?;
     act::commit(tx, m, w, &mut done)?;
     // a joiner's removal from K reads K's default: the target's now

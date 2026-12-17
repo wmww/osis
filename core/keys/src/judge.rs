@@ -49,6 +49,8 @@ pub enum Why {
     /// A box there is not asked for: its actor does not read the thing, or a key it is sealed to is
     /// not current.
     NotAsked(Actor),
+    /// A box there that the secret of no grant on the thing names (spec/keys.md §3 Box names).
+    Unnamed,
     /// The key's author does not read the thing.
     Author,
     /// The key's floor forbids a reading actor's box.
@@ -107,6 +109,10 @@ pub fn due(world: &World, roster: &Roster, opens: Option<&dyn Fn(&KeyId) -> bool
             if !asked(world, roster, actor, to) {
                 return Some(Why::NotAsked(*actor));
             }
+        }
+        // at once: a commit names those that wrote the grants of whom it boxes, so they are held with it
+        if keys.unnamed.contains(k) {
+            return Some(Why::Unnamed);
         }
         if !r.commits.iter().all(roster.author_reads) {
             return Some(Why::Author);

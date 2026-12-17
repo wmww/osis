@@ -65,8 +65,8 @@ impl Part {
     }
     /// Whether what it adds needs write, its commit granting `granted` read or above (spec/keys.md §1
     /// Who adds). One whose parts went wrote a key of its own.
-    pub(crate) fn needs_write(&self, granted: &BTreeSet<Actor>, mint_admin: Option<Tid>) -> bool {
-        !self.keyed() || osis_keys::needs_write(&self.keys, &self.boxes, &self.history, granted, mint_admin)
+    pub(crate) fn needs_write(&self, names: &osis_keys::Names, granted: &BTreeSet<Actor>, mint_admin: Option<Tid>) -> bool {
+        !self.keyed() || osis_keys::needs_write(&self.keys, &self.boxes, &self.history, names, granted, mint_admin)
     }
 }
 

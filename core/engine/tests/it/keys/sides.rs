@@ -24,7 +24,7 @@ fn apart() -> (World, [Vec<Package>; 2]) {
 
 impl World {
     /// Node `i` hears `side`.
-    fn hears_of(&mut self, i: usize, side: &[Package]) {
+    pub(super) fn hears_of(&mut self, i: usize, side: &[Package]) {
         side.iter().for_each(|x| assert!(self.nodes[i].receive(x).is_ok()));
     }
 
@@ -80,7 +80,7 @@ fn a_side_chosen_stays_over_an_open_and_can_be_left_again() {
 
 impl World {
     /// What `does` writes at node `by`, told nobody.
-    fn made_by(&mut self, by: usize, does: impl FnOnce(&mut World)) -> Vec<Package> {
+    pub(super) fn made_by(&mut self, by: usize, does: impl FnOnce(&mut World)) -> Vec<Package> {
         let before = self.made.len();
         does(self);
         self.note();

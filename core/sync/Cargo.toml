@@ -33,5 +33,6 @@ driver = ["dep:tokio"]
 [dev-dependencies]
 mimalloc.workspace = true
 osis-commit.workspace = true
+osis-keys.workspace = true
 osis-crdt.workspace = true
 osis-transport.workspace = true

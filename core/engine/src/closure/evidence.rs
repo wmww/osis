@@ -10,7 +10,7 @@ use crate::apply::validity::{finalized, grant_before, leaver, may_put, place, ke
 use crate::engine::{Core, Meta, State, Tx};
 use crate::engine::maps::{JMap, JSetMap};
 use crate::error::Result;
-use crate::keys::read::sure;
+use crate::keys::read::{stands, sure};
 use osis_base::memo::{Cutoff, Verdicts};
 use osis_base::{Actor, CommitId, Tid};
 use osis_commit::retention::ROLES;
@@ -271,7 +271,7 @@ impl State {
         let Some((m, r)) = self.ix.commits.get(c).and_then(|m| Some((m, m.header.role.as_ref()?))) else { return BTreeSet::new() };
         let Some(t) = m.view.aspects.first().map(|a| a.tid).filter(|_| !r.marks.is_empty()) else { return BTreeSet::new() };
         osis_base::costs::count("evidence: marks read", 1);
-        self.ix.held.secrets_on(&t).filter(|(a, s)| r.marks.binary_search(&osis_commit::grant_mark(s, &m.header.blind, a)).is_ok()).map(|x| x.0).collect()
+        self.ix.held.secrets_on(&t).filter(|(a, s)| r.marks.binary_search(&osis_commit::grant_mark(&osis_commit::mark_secret(s), &m.header.blind, a)).is_ok()).map(|x| x.0).collect()
     }
 
     /// Whether something on `t`, of a kind in `by`, rests on a grant role commit `c` writes, and the part of `c`
@@ -279,6 +279,55 @@ impl State {
     pub(crate) fn shown_on(&self, t: &Tid, by: &[By], c: &CommitId) -> Option<(usize, bool)> {
         let g = self.grants(c)?;
         g.of.iter().any(|a| by.iter().any(|b| self.ix.acts.on.contains(t, &((*a, g.on), *b)))).then_some((g.ai, g.held))
+    }
+
+    /// The actors whose boxes at a key of `t` decide, in a reading held here, a side of a fork among them, that the
+    /// key does not count or cannot be judged yet, or that it wrongly marks closed (spec/sync-judgement.md §2 Logs):
+    /// `t`'s log shows their grants, so that who follows `t` names their boxes, follows their logs and counts `t`'s
+    /// keys as a holder does.
+    pub(crate) fn divides(&self, t: &Tid) -> Arc<BTreeSet<Actor>> {
+        sure(Cutoff::get_in(&mut &*self, |s| &s.keys.divides, t, |s, t| Ok(Arc::new(s.read_divides(t)))))
+    }
+
+    /// The `roles.0` part of role commit `c`, as `shown_on` gives it, where it is held and writes the grant of an actor
+    /// that divides the keys of its thing.
+    pub(super) fn divides_shown(&self, c: &CommitId) -> Option<(usize, bool)> {
+        let g = self.grants(c).filter(|g| g.held)?;
+        self.divides(&g.on).iter().any(|a| g.of.contains(a)).then_some((g.ai, true))
+    }
+
+    /// Whether a box of `t`'s keys to one of `of` is sealed to a key not heard of while the log of its actor may still
+    /// bring it: whether the box divides them shows then.
+    fn may_divide(&self, t: &Tid, of: &BTreeSet<Actor>) -> bool {
+        self.own_boxes(t).into_iter().any(|(m, to)| of.contains(&Actor::Thing(m)) && !self.complete_pass(&m) && { let k = self.thing_keys(&m); to.iter().any(|j| stands(&k, j) && !k.records.contains_key(j)) })
+    }
+
+    /// The things that read `t`, directly or through others, by the rosters held.
+    pub(crate) fn read_through(&self, t: &Tid) -> Arc<BTreeSet<Tid>> {
+        sure(Cutoff::get_in(&mut &*self, |s| &s.keys.reach, t, |s, t| Ok(Arc::new(s.reached_from([*t])))))
+    }
+
+    /// The things whose rings a grant to one of `of` on `on` lies on (spec/keys.md §6 Left out): each is read by `on`, and
+    /// reads one of `of` or is it. Read without the grant itself, as one not held yet is asked for by it. Only a thing
+    /// that shows `on` used: its readers are served the log of no other actor, so they have no key of it to box to.
+    pub(crate) fn rings(&self, on: &Tid, of: &BTreeSet<Actor>) -> BTreeSet<Tid> {
+        let reads: BTreeSet<Tid> = of.iter().filter_map(Actor::thing).filter(|a| !a.is_public() && a != on).flat_map(|a| self.read_through(&a).iter().copied().chain([a]).collect::<Vec<_>>()).collect();
+        reads.into_iter().filter(|x| x != on && self.read_through(x).contains(on) && self.shows_used(x, on)).collect()
+    }
+
+    /// The things on whose rings role commit `c` writes a grant.
+    pub(crate) fn rings_of(&self, c: &CommitId) -> BTreeSet<Tid> {
+        self.grants(c).map(|g| self.rings(&g.on, &g.of)).unwrap_or_default()
+    }
+
+    /// The `roles.0` part of role commit `c`, as `shown_on` gives it, where it writes a grant on a ring through `x`, on
+    /// another thing (spec/sync-judgement.md §2 Evidence).
+    ///
+    /// Invariant: so a writer of `x` that holds no other thing of the ring names the boxes its keys lead back by, and
+    /// boxes none whose current keys a party removed from `x` still opens.
+    pub(crate) fn ring_shown(&self, x: &Tid, c: &CommitId) -> Option<(usize, bool)> {
+        let g = self.grants(c)?;
+        self.rings(&g.on, &g.of).contains(x).then_some((g.ai, g.held))
     }
 
     /// The things something on which rests on a grant that role commit `c` writes, each with what kind.
@@ -294,10 +343,20 @@ impl State {
     /// of `t`'s chain would come ahead of their logs, and let this node judge `t` before it can tell who else holds it:
     /// it would share `t` with none of them.
     pub(crate) fn records_on(&self, t: &Tid, by: &[By]) -> BTreeSet<Tid> {
+        let hops = self.ix.acts.on.get(t).into_iter().flatten().filter(|x| by.contains(&x.1)).flat_map(|((a, x), _)| a.thing().into_iter().chain([*x]));
+        self.with_chains(t, hops.filter(|x| !x.is_public()).collect())
+    }
+
+    /// The other things on the rings through `x`, whose records go with the grants on them: whose grant one is shows by
+    /// the record of its thing, so one that came ahead of that thing's log is asked for again by it.
+    pub(crate) fn ring_records(&self, x: &Tid) -> BTreeSet<Tid> {
+        self.with_chains(x, self.read_through(x).iter().filter(|b| *b != x && self.read_through(b).contains(x) && self.shows_used(x, b)).copied().collect())
+    }
+
+    /// `on` with what is up the record chain of each, but for `t` and what is up its own.
+    fn with_chains(&self, t: &Tid, on: BTreeSet<Tid>) -> BTreeSet<Tid> {
         let chain = |x: &Tid| std::iter::successors(self.mint_admin(x), |m| self.mint_admin(m));
         let own: BTreeSet<Tid> = chain(t).chain([*t]).collect();
-        let hops = self.ix.acts.on.get(t).into_iter().flatten().filter(|x| by.contains(&x.1)).flat_map(|((a, x), _)| a.thing().into_iter().chain([*x]));
-        let on: BTreeSet<Tid> = hops.filter(|x| !x.is_public()).collect();
         on.iter().flat_map(|x| chain(x).chain([*x])).filter(|x| !own.contains(x)).collect()
     }
 
@@ -335,7 +394,8 @@ impl State {
         // what gives this node its own roles, through an actor it does not hold; and what judges a thing it holds, or
         // whose log it follows
         let rests = |a: &Actor| self.ix.acts.by.get(&(*a, *on)).into_iter().flatten().any(|(t, by)| !matches!(by, By::States | By::Body) || cl.holds(t) || cl.left().contains_key(t));
-        of.iter().any(|a| self.its_own(a) || rests(a))
+        let ring = || self.rings(on, of).iter().any(|x| self.ix.closure.reads_now(x));
+        of.iter().any(|a| self.its_own(a) || rests(a) || self.divides(on).contains(a)) || self.may_divide(on, of) || ring()
     }
 }
 

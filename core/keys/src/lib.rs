@@ -11,17 +11,19 @@ mod counts;
 mod held;
 mod judge;
 mod make;
+mod names;
 mod parts;
 mod ring;
 #[cfg(test)]
 mod tests;
 
 pub use basis::{Counts, Ground, RoleLog, may_carry};
-pub use counts::{Heard, Said, world};
+pub use counts::{BoxOf, Heard, Said, world};
 pub use held::{Record, ThingKeys, World, leads_back, unspent};
 pub use judge::{Plan, Roster, Seal, Sealing, Why, due, missing, plan, seal_at};
 pub use make::{Earlier, Made, KeyWriter, Rotation, granted};
-pub use parts::{Error, closed, derived_id, key_id, needs_write, rest, well_formed};
+pub use names::{BoxSecret, Names, record_secret};
+pub use parts::{Error, derived_id, key_id, needs_write, rest, well_formed};
 pub use ring::{Found, Ring};
 
 /// The roster a history entry's floor is judged by, by actor: every reading actor of a thing with its

@@ -4,10 +4,10 @@
 use crate::held::{ThingKeys, World};
 use crate::judge::{Plan, Seal, Sealing, plan, seal_at};
 use crate::parts::{Error, key_id, rest};
-use crate::{Readers, Ring};
+use crate::{BoxSecret, Readers, Ring};
 use osis_base::{Actor, ActorKeys, KeyActorId, KeyId, Tid};
 use osis_crypto::{BoxSlot, CryptoRngCore, KemPublicKey, ReadKey, SUITE_1, Secret32, public_box, seal_box, seal_history};
-use osis_schema::core_types::{BoxKey, HistoryBox, KemKey, KeyRecord, Keys, Secrets};
+use osis_schema::core_types::{HistoryBox, KemKey, KeyRecord, Keys, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What a commit adds to a thing's keys.
@@ -47,6 +47,8 @@ pub struct KeyWriter<'a> {
     pub ring: &'a mut Ring,
     /// Public keys of the key actors on the roster.
     pub key_actors: &'a BTreeMap<KeyActorId, ActorKeys>,
+    /// A secret of the grant of each actor on the roster, which names its boxes.
+    pub secrets: &'a BTreeMap<Actor, [u8; 32]>,
     pub earlier: Earlier<'a>,
     pub rng: &'a mut dyn CryptoRngCore,
 }
@@ -65,7 +67,10 @@ impl KeyWriter<'_> {
         for (actor, to) in boxes {
             self.boxed(&mut out, &key, Seal { key: id, actor, to })?;
         }
-        out.keys.sealed_to.extend(r.closed.iter().map(|m| (BoxKey { key: id, actor: Actor::Thing(*m) }, BTreeSet::new())));
+        for m in r.closed {
+            let at = self.names(&Actor::Thing(*m))?.name(&id, &Actor::Thing(*m));
+            out.keys.sealed_to.insert(at, BTreeSet::new());
+        }
         let earlier: BTreeSet<KeyId> = self.held().known().union(self.earlier.written).copied().collect();
         self.history(&mut out, &id, floor, &earlier)?;
         Ok((id, out))
@@ -121,8 +126,13 @@ impl KeyWriter<'_> {
         id
     }
 
+    fn names(&self, actor: &Actor) -> Result<BoxSecret, Error> {
+        Ok(BoxSecret::of(self.secrets.get(actor).ok_or(Error::Unable("the secret of an actor's grant not held"))?))
+    }
+
     fn boxed(&mut self, out: &mut Made, key: &ReadKey, s: Seal) -> Result<(), Error> {
-        let at = BoxKey { key: s.key, actor: s.actor };
+        let names = self.names(&s.actor)?;
+        let at = names.name(&s.key, &s.actor);
         let to: Vec<KeyId> = s.to.iter().copied().collect();
         let kems: Vec<KemPublicKey> = match &s.actor {
             a if *a == Actor::PUBLIC => {
@@ -139,7 +149,7 @@ impl KeyWriter<'_> {
         let v = seal_box(&slot, &kems.iter().collect::<Vec<_>>(), key.secret(), self.rng)?;
         out.secrets.boxes.insert(at, v);
         if !s.to.is_empty() {
-            out.keys.sealed_to.insert(at, s.to);
+            out.keys.sealed_to.insert(at, to.iter().map(|j| names.key(&s.key, j)).collect());
         }
         Ok(())
     }

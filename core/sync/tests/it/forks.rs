@@ -5,7 +5,9 @@
 use crate::harness::Step::*;
 use crate::harness::history::{Gives, Holder, value_ak, world_of};
 use crate::harness::{World, grant};
-use osis_base::{Role, Tid, Value};
+use crate::harness::bent::{hold, make};
+use crate::hostile::gives;
+use osis_base::{Ak, Role, Tid, Value};
 use osis_engine::Mutation;
 use osis_engine::flows::Lowering;
 
@@ -272,4 +274,58 @@ fn fork_store(seed: u64) {
             assert!(w.store(2).entry(&s, &e.blob).unwrap().is_some(), "seed {seed}: b deletes none of a's side's writes");
         }
     }
+}
+
+// spec/sync-judgement.md §2 Logs: the fork inside an actor that never acted, over streams. N, whose admins 1 and 2
+// removed each other, reads M; 0 and 3 write M and each heard one of them. 4 writes T by itself and follows M: it comes
+// to hold the fork of N by the grant that divides M's keys, no keys of M but its side's, and all come to rest.
+#[test]
+fn a_fork_inside_an_unused_actor_reaches_who_follows() {
+    let mut w = World::new(0);
+    w.cap = crate::harness::WIDE_CAP;
+    w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
+    for _ in 0..5 {
+        w.add_node();
+    }
+    w.run();
+    for (i, j) in (0..5).flat_map(|i| (0..5).map(move |j| (i, j))).filter(|(i, j)| i != j) {
+        w.discover(i, j);
+    }
+    w.run();
+    let n = make(&mut w, 0, true);
+    let m = make(&mut w, 0, true);
+    w.run();
+    gives(&mut w, 0, n, 1, Role::Admin);
+    gives(&mut w, 0, n, 2, Role::Admin);
+    gives(&mut w, 0, m, 3, Role::Write);
+    w.told(0, m, n, &grant(Role::Read)).unwrap();
+    let t = w.write(0, |e| {
+        let mut b = Mutation::new();
+        let t = e.new_thing(&mut b, m);
+        b.set(t, &Ak::new("x:v.0").unwrap(), &Value::Str("v".into())).unwrap();
+        e.commit(b).unwrap();
+        t
+    });
+    hold(&mut w, 0, t);
+    gives(&mut w, 0, t, 4, Role::Write);
+    w.run();
+    for (i, x) in [(1, n), (2, n), (3, m), (4, t)] {
+        hold(&mut w, i, x);
+    }
+    w.run();
+    let named = |w: &mut World| w.engine(4).core.ix.held.actors_of(&m).any(|a| *a == osis_base::Actor::Thing(n));
+    assert!(!named(&mut w));
+    for (by, gone, others) in [(1, 2, [2, 3, 4]), (2, 1, [0, 1, 4])] {
+        others.iter().for_each(|i| w.power_off(*i));
+        let a = w.node(gone).account.unwrap();
+        w.write(by, |e| e.lower(&n, &Lowering { actor: a.into(), new: None, retain: None })).unwrap();
+        w.run();
+        others.iter().for_each(|i| w.power_on(*i));
+        // the second goes off before it hears
+        if by == 1 {
+            [0, 1, 4].iter().for_each(|i| w.power_off(*i));
+        }
+    }
+    w.run();
+    assert!(named(&mut w) && !w.engine(4).forks(usize::MAX).0.is_empty());
 }

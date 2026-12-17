@@ -110,6 +110,8 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
         Actor::Thing(m) if !m.is_public() && !tx.core.is_actor(m) => return Err(Error::NotActor(*m)),
         Actor::Thing(_) => grant.keys = None,
     }
+    let secret = super::secret_for(tx, &target, &actor);
+    grant.secret = Some(secret);
     let mut m = Mutation::new();
     reset_current(tx, &mut m, target, actor)?;
     if let Some(s) = author {
@@ -125,6 +127,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
             if let Some(k) = &grant.keys {
                 w.knows(k.clone());
             }
+            w.grants(actor, secret);
             if let Some(a) = tx.core.derives_from(&target).filter(|a| Actor::Thing(*a) != actor) {
                 w.freeze(tx, &a)?;
             }
@@ -370,13 +373,14 @@ impl Engine {
     }
 }
 
-/// What a leave of `actor` from `target` opens: every secret of its grant that what the leave names marks (spec/commits.md
+/// What a leave of `actor` from `target` opens: the mark secret of each secret of its grant that what the leave names marks (spec/commits.md
 /// §2 Opens); none of a record grant, which no commit made.
 fn opens(core: &Core, target: &Tid, actor: &Actor) -> Option<osis_commit::Opens> {
     let names: Vec<_> = core.role_head(target).names().copied().collect();
     let now = osis_perm::timeline::key_of(osis_perm::Point { ts: core.peek_ts(), node: core.tid(), commit: CommitId([0; 32]) });
     let marks = |s: &[u8; 32]| !core.find_opened(&names, &osis_commit::Opens { keys: None, secrets: vec![*s] }, actor, &now).is_empty();
-    let secrets: Vec<[u8; 32]> = core.ix.held.secrets_of(target, actor).filter(marks).collect();
+    let mut secrets: Vec<[u8; 32]> = core.ix.held.secrets_of(target, actor).map(|s| osis_commit::mark_secret(&s)).filter(marks).collect();
+    secrets.sort_unstable();
     let keys = if let Actor::Key(k) = actor { core.keys_of(k).cloned() } else { None };
     (!secrets.is_empty()).then_some(osis_commit::Opens { keys, secrets })
 }

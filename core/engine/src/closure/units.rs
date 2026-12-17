@@ -95,7 +95,7 @@ impl State {
     }
 
     /// What the things of `from` reach.
-    fn reached_from(&self, from: impl IntoIterator<Item = Tid>) -> BTreeSet<Tid> {
+    pub(crate) fn reached_from(&self, from: impl IntoIterator<Item = Tid>) -> BTreeSet<Tid> {
         let (mut out, mut go) = (BTreeSet::new(), from.into_iter().collect::<Vec<_>>());
         while let Some(x) = go.pop() {
             go.extend(self.reaches(&x).into_iter().filter(|m| out.insert(*m)));
@@ -138,7 +138,7 @@ impl State {
         if !self.gives(c) || self.unlogged(c) {
             return None;
         }
-        let grants = self.shown_on(m, &[By::Role], c).or_else(|| self.shown_on(m, &[By::Waits, By::Idle], c).filter(|g| !g.1));
+        let grants = self.shown_on(m, &[By::Role], c).or_else(|| self.divides_shown(c)).or_else(|| self.shown_on(m, &[By::Waits, By::Idle], c).filter(|g| !g.1));
         let of = |ai: usize, ak: &str| match ak {
             "secrets.0" => false,
             osis_commit::retention::ROLES => grants.is_some_and(|g| g.0 == ai),

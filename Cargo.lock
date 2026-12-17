@@ -2967,6 +2967,7 @@ dependencies = [
  "osis-crdt",
  "osis-crypto",
  "osis-engine",
+ "osis-keys",
  "osis-proto",
  "osis-schema",
  "osis-store",

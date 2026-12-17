@@ -42,7 +42,7 @@ fn a_grant_on_a_trap_thing_brings_no_log() {
 
 // spec/sync-judgement.md Who is shown whom: Bob (node 1) writes T and U through the team M; Carol (node 2) reads T
 // alone. She is shown his grant on M once he writes T, not by what he writes on U. Dan (node 3), who keeps T in a blind
-// store, the same. The ID of his account they see before, at M's keys: issues/key-boxes-name-unused-actors.md.
+// store, the same. Till then nothing either holds names his account, though M's keys are boxed for it.
 #[test]
 fn a_member_is_shown_where_it_acts() {
     let mut w = World::new(0);
@@ -88,6 +88,12 @@ fn a_member_is_shown_where_it_acts() {
     writes(&mut w, u, "on U");
     w.run();
     assert_eq!([2, 3].map(|i| knows(&mut w, i)), [false; 2], "what he writes on U");
+    for (i, named) in [(0, true), (2, false), (3, false)] {
+        let e = w.engine(i);
+        let packs: Vec<_> = e.commit_ids().into_iter().filter_map(|c| e.package(&c).unwrap()).collect();
+        assert_eq!(packs.iter().any(|p| p.bytes.windows(15).any(|x| x == bob.as_bytes())), named, "node {i}");
+        assert!(i == 0 || e.core.created(&bob).is_none());
+    }
     // so that nobody but him stamps it for Dan
     w.power_off(0);
     let body = writes(&mut w, t, "on T");
@@ -198,4 +204,44 @@ fn one_removed_is_served_no_log() {
     assert!(w.engine(2).header(&end).is_some(), "its own end");
     // node 4 follows M still, by T
     assert_eq!(hears(&mut w, 0, m, &[4, 2]), [true, false]);
+}
+
+/// `World::told` by node `i` on `t` of node `j`'s account.
+pub(super) fn gives(w: &mut World, i: usize, t: Tid, j: usize, role: Role) {
+    let a = w.node(j).account.unwrap();
+    w.told(i, t, a, &grant(role)).unwrap();
+}
+
+// spec/sync-judgement.md §2 Evidence: X reads M, M reads N and N reads X. 1 writes X and holds neither other; 2 has X by
+// M alone. 1 comes to hold the grants of the ring, whichever comes first, and rests.
+#[test]
+fn a_ring_is_read_by_who_holds_one_of_it() {
+    let mut w = World::new(0);
+    w.cap = crate::harness::WIDE_CAP;
+    for _ in 0..3 {
+        w.add_node();
+    }
+    w.run();
+    for (i, j) in (0..3).flat_map(|i| (0..3).map(move |j| (i, j))).filter(|(i, j)| i != j) {
+        w.discover(i, j);
+    }
+    w.run();
+    let [x, m, n] = [0; 3].map(|_| make(&mut w, 0, true));
+    w.run();
+    for (on, to) in [(m, x), (n, m), (x, n)] {
+        w.told(0, on, to, &grant(Role::Read)).unwrap();
+    }
+    gives(&mut w, 0, x, 1, Role::Write);
+    gives(&mut w, 0, m, 2, Role::Read);
+    w.run();
+    hold(&mut w, 2, m);
+    w.run();
+    hold(&mut w, 2, x);
+    hold(&mut w, 1, x);
+    w.run();
+    for (on, to) in [(m, x), (n, m)] {
+        assert!(!w.engine(1).closure_holds(&on));
+        assert!(w.engine(1).core.ix.held.actors_of(&on).any(|a| *a == osis_base::Actor::Thing(to)), "{to:?} on {on:?} of {:?}", [x, m, n]);
+        assert!(w.engine(1).pending().is_empty());
+    }
 }

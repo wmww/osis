@@ -62,6 +62,9 @@ impl Engine {
                 }
             }
         }
+        for x in if role { self.core.st.rings_of(c) } else { BTreeSet::new() } {
+            out.extend(self.core.st.holdings(&x).into_iter().map(|x| x.0).filter(|u| u.kind != UnitKind::Log));
+        }
         for t in things {
             let st = &self.core.st;
             out.extend(st.holdings(&t).into_iter().map(|x| x.0).filter(|u| u.kind != UnitKind::Log || role || crate::retention::destroy::judged_destroyed(st, &t, c)));

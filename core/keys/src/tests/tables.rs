@@ -1,9 +1,9 @@
 //! Each judgement and each refusal alone.
 
-use super::{commit, key, of, person, take, thing, tid};
-use crate::{Counts, Error, Heard, Readers, Record, RoleLog, Roster, Said, Seal, Sealing, ThingKeys, Why, World, world, closed, due, key_id, may_carry, missing, needs_write, plan, seal_at, unspent, well_formed};
+use super::{at, commit, key, names, of, person, secret_of, take, thing, tid, to};
+use crate::{BoxOf, BoxSecret, Counts, Error, Heard, Readers, Record, RoleLog, Roster, Said, Seal, Sealing, ThingKeys, Why, World, world, due, key_id, may_carry, missing, needs_write, plan, seal_at, unspent, well_formed};
 use osis_base::{Actor, CommitId, KeyId, Tid};
-use osis_schema::core_types::{BoxKey, HistoryBox, KemKey, KeyRecord, Keys, Secrets};
+use osis_schema::core_types::{HistoryBox, KemKey, KeyRecord, Keys, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
 
 fn ids(ks: &[u8]) -> BTreeSet<KeyId> {
@@ -14,7 +14,7 @@ fn ids(ks: &[u8]) -> BTreeSet<KeyId> {
 fn keyed(w: &mut World, x: u8, k: u8, floor: u64, supersedes: &[u8], boxes: &[(Actor, &[u8])]) {
     let t = of(w, x);
     let n = 1 + supersedes.iter().filter_map(|s| t.records.get(&key(*s))).map(|r| r.n).max().unwrap_or(0);
-    t.records.insert(key(k), Record { n, floor, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(k)].into() });
+    t.records.insert(key(k), Record { n, floor, derived: false, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(k)].into() });
     t.superseded.extend(ids(supersedes));
     t.boxes.insert(key(k), boxes.iter().map(|(a, to)| (*a, ids(to))).collect());
 }
@@ -161,8 +161,8 @@ fn what_rests_on_what_cannot_be_judged_is_frozen() {
 fn a_key_above_a_frozen_one_is_frozen() {
     let made = |k: u8, old: &[u8], to: &[(u8, u8)]| Said {
         supersedes: old.iter().map(|k| key(*k)).collect(),
-        records: [(key(k), Record { n: 1, floor: 0, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(k)].into() })].into(),
-        boxes: to.iter().map(|(m, j)| (key(k), thing(*m), ids(&[*j]))).collect(),
+        records: [(key(k), Record { n: 1, floor: 0, derived: false, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(k)].into() })].into(),
+        boxes: to.iter().map(|(m, j)| BoxOf { key: key(k), actor: thing(*m), to: ids(&[*j]), untrue: false }).collect(),
         ..Said::default()
     };
     let heard = |said: Vec<Said>, void: &[u8], frozen: &[u8]| std::sync::Arc::new(Heard { said, void: ids(void), frozen: ids(frozen) });
@@ -181,8 +181,8 @@ fn a_key_above_a_frozen_one_is_frozen() {
 #[test]
 fn a_copied_record_takes_nothing_from_its_key() {
     let made = |k: u8, by: u8, to: &[(u8, u8)]| Said {
-        records: [(key(k), Record { n: 1, floor: 0, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(by)].into() })].into(),
-        boxes: to.iter().map(|(m, j)| (key(k), thing(*m), ids(&[*j]))).collect(),
+        records: [(key(k), Record { n: 1, floor: 0, derived: false, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(by)].into() })].into(),
+        boxes: to.iter().map(|(m, j)| BoxOf { key: key(k), actor: thing(*m), to: ids(&[*j]), untrue: false }).collect(),
         ..Said::default()
     };
     let heard = |said: Vec<Said>, void: &[u8], frozen: &[u8]| std::sync::Arc::new(Heard { said, void: ids(void), frozen: ids(frozen) });
@@ -240,10 +240,10 @@ fn spent_keys() {
 fn part() -> (Keys, Secrets, KeyId) {
     let r = KeyRecord { suite: 1, n: 2, check: [3; 32], kem: KemKey::X25519MlKem768(osis_crypto::KemSecret::derive(&osis_crypto::Secret32::from_bytes([1; 32])).public().as_bytes().to_vec()), floor: 0, base: None };
     let id = key_id(&tid(1), &r);
-    let to = BoxKey { key: id, actor: thing(2) };
-    let keys = Keys { records: BTreeMap::from([(id, r)]), sealed_to: BTreeMap::from([(to, ids(&[20]))]), carries: BTreeMap::from([(id, ids(&[5]))]) };
+    let boxed_to = at(id, thing(2));
+    let keys = Keys { records: BTreeMap::from([(id, r)]), sealed_to: BTreeMap::from([(boxed_to, to(id, thing(2), &ids(&[20])))]), carries: BTreeMap::from([(id, ids(&[5]))]) };
     let boxed = osis_base::Value::Bytes(Vec::new());
-    let boxes = BTreeMap::from([(to, boxed.clone()), (BoxKey { key: id, actor: person(7) }, boxed)]);
+    let boxes = BTreeMap::from([(boxed_to, boxed.clone()), (at(id, person(7)), boxed)]);
     let history = BTreeMap::from([(id, HistoryBox { nonce: [0; 16], roles: BTreeSet::new(), boxed: Vec::new() })]);
     (keys, Secrets { boxes, history }, id)
 }
@@ -267,12 +267,9 @@ fn refused_parts() {
         ("two new keys", |k, _| { let mut other = k.clone(); refiled(&mut other, |r| r.n = 7); k.records.extend(other.records) }),
         ("a derived key's record", |k, _| refiled(k, |r| r.base = Some(key(1)))),
         ("a derived key's record", |k, _| refiled(k, |r| (r.base, r.n, r.floor) = (Some(key(1)), 1, 1))),
-        ("what a box is sealed to", |k, _| drop(k.sealed_to.insert(BoxKey { key: key(1), actor: thing(3) }, BTreeSet::new()))),
+        ("what a box is sealed to", |k, _| drop(k.sealed_to.insert(at(key(1), thing(3)), BTreeSet::new()))),
         ("boxes and what they are sealed to", |k, _| k.sealed_to.values_mut().for_each(BTreeSet::clear)),
-        ("what a box is sealed to", |k, _| drop(k.sealed_to.insert(BoxKey { key: key(1), actor: person(7) }, ids(&[20])))),
-        ("what a box is sealed to", |k, _| drop(k.sealed_to.insert(BoxKey { key: key(1), actor: Actor::PUBLIC }, ids(&[20])))),
-        ("what a box is sealed to", |k, _| drop(k.sealed_to.insert(BoxKey { key: key(1), actor: thing(1) }, ids(&[20])))),
-        ("boxes and what they are sealed to", |k, _| k.sealed_to.clear()),
+        ("boxes and what they are sealed to", |k, _| drop(k.sealed_to.insert(at(key(1), thing(3)), ids(&[20])))),
         ("boxes and what they are sealed to", |_, s| s.boxes.clear()),
         ("history named and not held", |_, s| s.history.clear()),
     ];
@@ -290,16 +287,17 @@ fn refused_parts() {
     }
     // an actor left out as closed: named at the new key, with no box
     let (mut k, s, id) = part();
-    k.sealed_to.insert(BoxKey { key: id, actor: thing(3) }, BTreeSet::new());
-    assert_eq!((well_formed(&tid(1), &[], &k, Some(&s)), closed(&k).collect::<Vec<_>>()), (Ok(()), vec![tid(3)]));
-    assert!(Said::of(commit(1), &[], &k, &[]).boxes.iter().all(|b| b.1 != thing(3)), "no box");
+    k.sealed_to.insert(at(id, thing(3)), BTreeSet::new());
+    assert_eq!((well_formed(&tid(1), &[], &k, Some(&s)), names(&k, &BTreeSet::new(), ids(&[20])).closed(&k).collect::<Vec<_>>()), (Ok(()), vec![tid(3)]));
+    assert!(super::said(commit(1), &[], &k, None, ids(&[20]), Default::default()).boxes.iter().all(|b| b.actor != thing(3)), "no box");
     let (mut k, s, _) = part();
     refiled(&mut k, |r| r.suite = 2);
     assert_eq!(well_formed(&tid(1), &[], &k, Some(&s)), Err(Error::Suite(2)));
 }
 
 fn writes(k: &Keys, s: &Secrets, granted: &BTreeSet<Actor>, admin: Tid) -> bool {
-    needs_write(k, &s.boxes.keys().copied().collect(), &s.history.keys().copied().collect(), granted, Some(admin))
+    let boxes = s.boxes.keys().copied().collect();
+    needs_write(k, &boxes, &s.history.keys().copied().collect(), &names(k, &boxes, BTreeSet::new()), granted, Some(admin))
 }
 
 // spec/keys.md §1 Who adds: a part needs only read where all it adds is for actors its commit grants read
@@ -308,8 +306,8 @@ fn what_needs_write() {
     const ADMIN: Tid = Tid::from_bytes([2; 15]);
     let granted = BTreeSet::from([person(7)]);
     let one = |k: KeyId, a: Actor| {
-        let at = BoxKey { key: k, actor: a };
-        let sealed_to = a.thing().map(|_| (at, ids(&[20]))).into_iter().collect();
+        let at = at(k, a);
+        let sealed_to = a.thing().map(|_| (at, to(k, a, &ids(&[20])))).into_iter().collect();
         (Keys { sealed_to, ..Keys::default() }, Secrets { boxes: BTreeMap::from([(at, osis_base::Value::Bytes(Vec::new()))]), ..Secrets::default() })
     };
     let needs = |(k, s): &(Keys, Secrets), g: &BTreeSet<Actor>| writes(k, s, g, ADMIN);
@@ -324,9 +322,8 @@ fn what_needs_write() {
     let (mut keys, mut secrets, id) = part();
     refiled(&mut keys, |r| (r.base, r.n) = (Some(key(20)), 1));
     let frozen = *keys.records.keys().next().unwrap();
-    let moved = |k: &mut BoxKey| k.key = frozen;
-    keys.sealed_to = keys.sealed_to.into_iter().map(|(mut k, v)| { moved(&mut k); (k, v) }).collect();
-    secrets.boxes = secrets.boxes.into_iter().map(|(mut k, v)| { moved(&mut k); (k, v) }).collect();
+    keys.sealed_to = [(at(frozen, thing(2)), to(frozen, thing(2), &ids(&[20])))].into();
+    secrets.boxes = secrets.boxes.into_values().zip([thing(2), person(7)]).map(|(v, a)| (at(frozen, a), v)).collect();
     let (c, h) = (keys.carries.remove(&id).unwrap(), secrets.history.remove(&id).unwrap());
     (keys.carries, secrets.history) = (BTreeMap::from([(frozen, c.clone())]), BTreeMap::from([(frozen, h)]));
     assert!(!writes(&keys, &secrets, &granted, ADMIN));
@@ -340,7 +337,7 @@ fn what_needs_write() {
 fn parts_only_add() {
     let (k, s, id) = part();
     let (mut a, mut b) = (ThingKeys::default(), ThingKeys::default());
-    let reseal = Secrets { boxes: BTreeMap::from([(BoxKey { key: id, actor: Actor::PUBLIC }, osis_base::Value::Bytes(Vec::new()))]), ..Secrets::default() };
+    let reseal = Secrets { boxes: BTreeMap::from([(at(id, Actor::PUBLIC), osis_base::Value::Bytes(Vec::new()))]), ..Secrets::default() };
     take(&mut a, commit(1), &[], &k, Some(&s));
     take(&mut a, commit(2), &[key(5)], &Keys::default(), Some(&reseal));
     take(&mut b, commit(2), &[key(5)], &Keys::default(), Some(&reseal));
@@ -350,4 +347,46 @@ fn parts_only_add() {
     let mut copy = ThingKeys::default();
     take(&mut copy, commit(1), &[], &k, None);
     assert_eq!(copy.boxes[&id], BTreeSet::from([(thing(2), ids(&[20]))]), "a copy shows what leads back");
+}
+
+// spec/keys.md §3 Box names: only the secret of an actor's grant reads a box as that actor's, and no name of it at one
+// key tells of one at another
+#[test]
+fn a_box_named_by_its_actors_secret_alone() {
+    let (k, s, id) = part();
+    let boxes: BTreeSet<_> = s.boxes.keys().copied().collect();
+    let read = |of: &[(Actor, [u8; 32])], known: &[u8]| {
+        let known = std::sync::Arc::new(ids(known));
+        crate::Names::read(&k, &boxes, of.iter().copied(), |_| known.clone()).iter().map(|(_, a, to)| (*a, to.clone())).collect::<Vec<_>>()
+    };
+    let own = |a: Actor| (a, secret_of(&a));
+    assert_eq!(read(&[own(thing(2))], &[5, 20]), [(thing(2), ids(&[20]))]);
+    assert!(read(&[own(thing(3))], &[20]).is_empty() && read(&[(thing(3), secret_of(&thing(2)))], &[20]).is_empty(), "another's, or its secret as another's");
+    let unheard = read(&[own(thing(2))], &[5]);
+    assert!(unheard[0].1.len() == 1 && !unheard[0].1.contains(&key(20)), "a key not heard of is none known");
+    let b = BoxSecret::of(&secret_of(&thing(2)));
+    assert!(b.name(&id, &thing(2)).actor != b.name(&key(1), &thing(2)).actor && b.key(&id, &key(20)) != b.key(&key(1), &key(20)));
+}
+
+// spec/keys.md §4 Due: a box nobody's secret names is not asked for: one rotation ends it
+#[test]
+fn a_box_for_nobody_is_rotated_away() {
+    let mut w = plain();
+    let readers = Readers::from([(person(ME), 0), (thing(2), 0)]);
+    let judge = |w: &World| due(w, &Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true, passed: false }, None);
+    of(&mut w, 1).unnamed.insert(key(10));
+    assert_eq!(judge(&w), Some(Why::Unnamed));
+    keyed(&mut w, 1, 11, 0, &[10], &[(person(ME), &[]), (thing(2), &[20])]);
+    assert_eq!(judge(&w), None);
+}
+
+// spec/keys.md §4 Current keys: a derived key is current while its thing has no key of its own
+#[test]
+fn a_derived_key_beside_an_own_one() {
+    let mut w = World::new();
+    keyed(&mut w, 1, 10, 0, &[], &[]);
+    of(&mut w, 1).records.get_mut(&key(10)).unwrap().derived = true;
+    assert_eq!(w[&tid(1)].current(), ids(&[10]));
+    keyed(&mut w, 1, 11, 0, &[], &[]);
+    assert_eq!((w[&tid(1)].current(), w[&tid(1)].tips()), (ids(&[11]), ids(&[10, 11])));
 }

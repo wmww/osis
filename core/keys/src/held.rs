@@ -12,6 +12,8 @@ use std::sync::Arc;
 pub struct Record {
     pub n: u64,
     pub floor: u64,
+    /// Whether it is a derived key's (spec/keys.md §2 Freezing).
+    pub derived: bool,
     /// The key's public half, which other things' keys are boxed with.
     pub kem: KemKey,
     /// The role commits holding it that make it count: a copy in one that does not takes nothing from it.
@@ -27,10 +29,14 @@ pub struct ThingKeys {
     pub records: BTreeMap<KeyId, Record>,
     /// Per key, each box: its actor and, for a thing actor, the keys of it that it is sealed to.
     pub boxes: BTreeMap<KeyId, BTreeSet<(Actor, BTreeSet<KeyId>)>>,
+    /// The keys with a box or closed mark that no secret held names: all of them, nearly, to who follows the thing.
+    pub unnamed: BTreeSet<KeyId>,
     /// Per key, the keys whose secrets its history entries hold.
     pub carries: BTreeMap<KeyId, BTreeSet<KeyId>>,
     /// The keys with a held record that neither count nor fail (spec/keys.md §1 Frozen).
     pub frozen: BTreeSet<KeyId>,
+    /// Those with a held record that do not count.
+    pub failed: BTreeSet<KeyId>,
 }
 
 /// What a node holds of every thing whose keys a judgement may reach.
@@ -46,19 +52,23 @@ impl ThingKeys {
                 self.records.entry(*k).or_insert_with(|| r.clone()).commits.extend(&r.commits);
             }
         }
-        for (k, a, to) in said.boxes.iter().filter(|(k, a, _)| !said.untrue.boxed(k, a)) {
-            if a.thing().is_none_or(|m| to.iter().all(|k| actor(&m, k))) {
-                self.boxes.entry(*k).or_default().insert((*a, to.clone()));
+        for b in said.boxes.iter().filter(|b| !b.untrue) {
+            if b.actor.thing().is_none_or(|m| b.to.iter().all(|k| actor(&m, k))) {
+                self.boxes.entry(b.key).or_default().insert((b.actor, b.to.clone()));
             }
         }
+        self.unnamed.extend(&said.unnamed);
         for (k, c) in &said.carries {
             self.carries.entry(*k).or_default().extend(c.iter().filter(|c| !said.untrue.lacks(k, c)));
         }
     }
 
-    /// The keys nothing supersedes.
+    /// The keys nothing supersedes; a derived one, as long as the thing has no other.
+    /// Invariant: whoever follows an actor may be unable to judge the record of a derived key, made beside a grant
+    /// it is not shown; an actor has a key of its own, so it counts the same current keys as a holder.
     pub fn current(&self) -> BTreeSet<KeyId> {
-        self.records.keys().filter(|k| !self.superseded.contains(k)).copied().collect()
+        let own = self.records.values().any(|r| !r.derived);
+        self.records.iter().filter(|(k, r)| !self.superseded.contains(k) && !(own && r.derived)).map(|x| *x.0).collect()
     }
 
     /// The key written under: the current one of the greatest `n`, ties to the lowest ID.

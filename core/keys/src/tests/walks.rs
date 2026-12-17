@@ -3,7 +3,7 @@
 //! break the invariant they name for it.
 
 use super::{commit, key, of, person, thing, tid};
-use crate::{Counts, Heard, Readers, Record, RoleLog, Roster, Said, Seal, ThingKeys, World, due, may_carry, missing, plan, world};
+use crate::{BoxOf, Counts, Heard, Readers, Record, RoleLog, Roster, Said, Seal, ThingKeys, World, due, may_carry, missing, plan, world};
 use osis_base::{Actor, CommitId, KeyId};
 use osis_schema::core_types::KemKey;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -24,7 +24,7 @@ fn walk<S: Clone + Eq + Hash>(first: S, step: impl Fn(&S) -> Result<Vec<S>, &'st
 }
 
 fn record(n: u64, by: u8) -> Record {
-    Record { n, floor: 0, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(by)].into() }
+    Record { n, floor: 0, derived: false, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(by)].into() }
 }
 
 // ---- KeyRot ----
@@ -677,7 +677,7 @@ impl Over {
             let mut said: Vec<Said> = Vec::new();
             for p in held.iter().filter(|p| p.x == *x) {
                 let records = p.made.iter().map(|(k, n, _, _)| (*k, record(*n, 0))).collect();
-                said.push(Said { supersedes: p.made.iter().flat_map(|m| &m.3).copied().collect(), records, boxes: p.boxes.iter().cloned().collect(), ..Said::default() });
+                said.push(Said { supersedes: p.made.iter().flat_map(|m| &m.3).copied().collect(), records, boxes: p.boxes.iter().map(|(k, a, to)| BoxOf { key: *k, actor: *a, to: to.clone(), untrue: false }).collect(), ..Said::default() });
             }
             heard.insert(tid(*x), Arc::new(Heard { said, ..Heard::default() }));
         }

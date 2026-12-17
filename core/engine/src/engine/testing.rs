@@ -191,6 +191,40 @@ impl Engine {
         })
     }
 
+    /// Rotates `t` as a hostile writer would, `lies` made of what it writes at the new key, which is given.
+    #[doc(hidden)]
+    pub fn rotate_lying(&mut self, t: &Tid, lies: impl FnOnce(&osis_base::KeyId, &mut osis_schema::core_types::Keys, &mut osis_schema::core_types::Secrets)) -> Result<osis_base::KeyId> {
+        let t = *t;
+        let (k, m) = self.run(|tx| {
+            let mut w = crate::keys::act::KeyWrite::new(&tx.core.st, t, |_| ());
+            w.rotate(tx, false)?;
+            let k = w.made.keys.records.keys().next().copied().ok_or(Error::Misuse("no key made"))?;
+            lies(&k, &mut w.made.keys, &mut w.made.secrets);
+            let mut m = crate::Mutation::new();
+            w.put(&mut m)?;
+            Ok((k, m))
+        })?;
+        self.commit_hostile(m).map(|_| k)
+    }
+
+    /// The current keys of `t` in this node's reading.
+    #[doc(hidden)]
+    pub fn current_keys(&self, t: &Tid) -> BTreeSet<osis_base::KeyId> {
+        self.core.thing_keys(t).current()
+    }
+
+    /// Rotates `t`, whether or not that is due.
+    #[doc(hidden)]
+    pub fn rotate_now(&mut self, t: &Tid) -> Result<()> {
+        self.run(|tx| crate::keys::act::rotate(tx, *t, &mut crate::flows::Done::default()))
+    }
+
+    /// How many boxes are missing at `t`'s keys that this node may add.
+    #[doc(hidden)]
+    pub fn boxes_owed(&self, t: &Tid) -> usize {
+        self.core.boxes_missing(t).len()
+    }
+
     /// Rotates `t` in a commit whose basis names `c` too, as a hostile writer would.
     #[doc(hidden)]
     pub fn rotate_naming(&mut self, t: &Tid, c: CommitId) -> Result<()> {

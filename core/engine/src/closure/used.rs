@@ -63,6 +63,8 @@ impl State {
         // many are signed along one path
         let paths: BTreeSet<Vec<(Actor, Tid)>> = self.role_commits(t).filter_map(|(_, m)| self.hops_stated(m, t)).collect();
         out.extend(paths.into_iter().filter(|p| self.path_gives(t, p)).flatten().map(|h| h.0));
+        // and what divides its keys, whose logs tell which count
+        out.extend(self.divides(t).iter());
         out.remove(&Actor::Thing(*t));
         out
     }

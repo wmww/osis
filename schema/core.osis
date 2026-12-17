@@ -146,17 +146,18 @@ type key_record = struct {
     base 5: option<blob>,
 };
 
-/// One key of the thing, by ID, and the actor it is boxed to, as `roles.0` names it.
+/// One key of the thing, by ID, and the name of its box to an actor (spec/keys.md §3 Box names).
 type box_key = struct {
     key 0: blob,
-    actor 1: any,
+    actor 1: blob,
 };
 
 /// The thing's keys in the clear. Only ever added to, and read per delta (spec/keys.md §1).
 aspect keys.0: struct {
     /// By key ID.
     records 0: map<blob, key_record> = {},
-    /// Per box to a thing, the keys of that thing it is sealed to: it takes all of them to open.
+    /// Per box to a thing, the keys of that thing it is sealed to, each named as the box is: it takes all of them to
+    /// open.
     sealed_to 1: map<box_key, set<blob>> = {},
     /// Per key, the earlier keys its history entry in the same delta holds.
     carries 2: map<blob, set<blob>> = {},

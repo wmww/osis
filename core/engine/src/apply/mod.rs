@@ -1243,6 +1243,7 @@ fn unpend(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
 /// waited (read from it: first); its parts count as never received (`Core::unreceived_on`).
 /// Whether it was pending.
 pub(crate) fn drop_pending(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
+    crate::per_unit::bodies::note_waited(tx, id)?;
     let (was, things) = discard_pending(tx, id)?;
     for t in things {
         tx.core.unreceived_on(&t);

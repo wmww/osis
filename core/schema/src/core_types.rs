@@ -162,12 +162,14 @@ codec_struct! {
     pub struct KeyRecord { 0 suite: u64, 1 n: u64, 2 check: [u8; 32], 3 kem: KemKey, 4 floor: u64, 5 base: Option<KeyId> }
 }
 codec_struct! {
-    /// A key and the actor it is boxed to.
+    /// A key and the name its box to an actor goes by there: a hash only the secret of that actor's grant gives
+    /// (spec/keys.md §3 Box names).
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub struct BoxKey { 0 key: KeyId, 1 actor: Actor }
+    pub struct BoxKey { 0 key: KeyId, 1 actor: [u8; 32] }
 }
 codec_struct! {
-    /// `keys.0`: what a part adds to a thing's keys in the clear (spec/wire.md §7).
+    /// `keys.0`: what a part adds to a thing's keys in the clear (spec/wire.md §7). The keys a box is `sealed_to`
+    /// are named as it is: by hashes, no keys' IDs.
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Keys { 0 records: BTreeMap<KeyId, KeyRecord>, 1 sealed_to: BTreeMap<BoxKey, BTreeSet<KeyId>>, 2 carries: BTreeMap<KeyId, BTreeSet<KeyId>> }
 }

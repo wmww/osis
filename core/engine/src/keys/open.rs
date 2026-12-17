@@ -22,10 +22,10 @@ impl State {
         let opens = |c: &&CommitId| {
             let Some(p) = self.ix.said.get(c) else { return false };
             let found = self.ix.found.get(c);
-            let boxed = p.boxes.iter().filter(|b| !found.is_some_and(|f| f.boxes.contains_key(b))).any(|b| match &b.actor {
+            let boxed = self.names(c).iter().filter(|(b, ..)| p.boxes.contains(b) && !found.is_some_and(|f| f.boxes.contains_key(b))).any(|(_, a, to)| match a {
                 a if *a == Actor::PUBLIC => true,
-                Actor::Key(_) => self.acts_as(&b.actor),
-                Actor::Thing(m) => p.keys.sealed_to.get(b).is_some_and(|to| to.iter().all(|k| self.read_key(m, k).is_some())),
+                Actor::Key(_) => self.acts_as(a),
+                Actor::Thing(m) => !to.is_empty() && to.iter().all(|k| self.read_key(m, k).is_some()),
             });
             boxed || p.history.iter().any(|at| !found.is_some_and(|f| f.history.contains_key(at)) && self.read_key(t, at).is_some())
         };
@@ -46,7 +46,7 @@ impl State {
                 }
             }
         };
-        let actors: BTreeSet<Tid> = self.ix.said.by().get(t).into_iter().flatten().filter_map(|c| self.ix.said.get(c)).flat_map(|p| p.keys.sealed_to.keys()).filter_map(|b| b.actor.thing()).collect();
+        let actors: BTreeSet<Tid> = self.ix.said.by().get(t).into_iter().flatten().flat_map(|c| self.names(c).iter().filter_map(|x| x.1.thing()).collect::<Vec<_>>()).collect();
         actors.iter().chain([t]).for_each(&mut take);
         if let Some(m) = self.mint_admin(t) {
             take(&m);
@@ -109,13 +109,13 @@ fn open(tx: &mut Tx<'_>, t: &Tid, commits: &[CommitId]) -> Result<bool> {
     let mut held = Vec::new();
     for c in commits {
         if let Some((k, s)) = parts(tx, c, t)? {
-            held.push((*c, k, s, tx.core.ix.found.get(c).cloned().unwrap_or_default()));
+            held.push((*c, k, s, tx.core.names(c), tx.core.ix.found.get(c).cloned().unwrap_or_default()));
         }
     }
     let rests: BTreeMap<KeyId, [u8; 32]> = tx.core.ix.said.by().get(t).into_iter().flatten().filter_map(|c| tx.core.ix.said.get(c)).flat_map(|p| &p.keys.records).map(|(id, r)| (*id, osis_keys::rest(t, r))).collect();
     let mut ring = tx.core.ring_for(t);
-    while held.iter_mut().any(|(_, k, s, f)| ring.open(t, k, s, |id| rests.get(id).copied(), f)) {}
-    for (c, _, _, f) in held {
+    while held.iter_mut().any(|(_, k, s, n, f)| ring.open(t, k, s, n, |id| rests.get(id).copied(), f)) {}
+    for (c, _, _, _, f) in held {
         tx.core.ix.found.put(Founds(()), c, f);
     }
     Ok(hold(tx, t, &ring))

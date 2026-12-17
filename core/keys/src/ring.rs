@@ -2,6 +2,7 @@
 //! secrets that match their ID, so nothing anyone wrote in a box or a history entry puts a false one in.
 
 use crate::parts::{derived_rest, id_of};
+use crate::Names;
 use osis_base::{Actor, KeyActorId, KeyId, Tid};
 use osis_crypto::{BoxSlot, KemSecret, KeyActor, ReadKey, Secret32, open_box, open_history, open_public_box, roles_check};
 use osis_schema::core_types::{BoxKey, Keys, Secrets};
@@ -80,23 +81,23 @@ impl Ring {
         Some(id)
     }
 
-    /// Opens what it can of a part on `thing`, whose records `rest_of` gives the rest of the ID of, and
+    /// Opens what it can of a part on `thing`, whose boxes `names` names and whose records `rest_of` gives the rest of the ID of, and
     /// notes in `found` whether each is what the part says; whether it opened anything not in `found`. What
     /// opens turns on what is held, so a caller opens its parts again until none gives more. Both parts are
     /// its commit's whole: the word of one not held is none.
-    pub fn open(&mut self, thing: &Tid, keys: &Keys, secrets: &Secrets, rest_of: impl Fn(&KeyId) -> Option<[u8; 32]>, found: &mut Found) -> bool {
+    pub fn open(&mut self, thing: &Tid, keys: &Keys, secrets: &Secrets, names: &Names, rest_of: impl Fn(&KeyId) -> Option<[u8; 32]>, found: &mut Found) -> bool {
         let mut new = false;
         for (b, boxed) in &secrets.boxes {
-            let Some(rest) = rest_of(&b.key).filter(|_| !found.boxes.contains_key(b)) else { continue };
-            let opened = if b.actor == Actor::PUBLIC {
+            let (Some(rest), Some((actor, to))) = (rest_of(&b.key).filter(|_| !found.boxes.contains_key(b)), names.get(b)) else { continue };
+            let opened = if *actor == Actor::PUBLIC {
                 Some(open_public_box(boxed).ok())
             } else {
-                let to: Vec<KeyId> = keys.sealed_to.get(b).into_iter().flatten().copied().collect();
-                let with: Option<Vec<&KemSecret>> = match &b.actor {
+                let to: Vec<KeyId> = to.iter().copied().collect();
+                let with: Option<Vec<&KemSecret>> = match actor {
                     Actor::Key(a) => self.actors.get(a).map(|a| vec![a.kem()]),
                     Actor::Thing(m) => to.iter().map(|k| self.key(m, k).map(ReadKey::kem)).collect(),
                 };
-                with.map(|with| open_box(&BoxSlot { thing, key: &b.key, actor: &b.actor, to: &to }, &with, boxed).ok())
+                with.map(|with| open_box(&BoxSlot { thing, key: &b.key, actor, to: &to }, &with, boxed).ok())
             };
             let Some(opened) = opened else { continue };
             let s = opened.map(ReadKey::new).filter(|s| id_of(&s.check(thing), &rest) == b.key);
@@ -134,10 +135,6 @@ pub struct Found {
 }
 
 impl Found {
-    /// Whether the box of key `k` to `a` is false.
-    pub(crate) fn boxed(&self, k: &KeyId, a: &Actor) -> bool {
-        self.boxes.get(&BoxKey { key: *k, actor: *a }) == Some(&false)
-    }
     /// Whether the entry at `k` names `earlier` and does not hold it.
     pub(crate) fn lacks(&self, k: &KeyId, earlier: &KeyId) -> bool {
         self.history.get(k).is_some_and(|l| l.contains(earlier))

@@ -428,8 +428,9 @@ fn a_false_box_is_added_again() {
     w.note();
     let k = w.current("t");
     let mut f = Forged::default();
-    let at = ct::BoxKey { key: k, actor: m };
-    f.keys.sealed_to.insert(at, [of_m].into());
+    let secret = osis_keys::BoxSecret::of(&w.nodes[1].engine.grant_secrets(&t, &m)[0]);
+    let at = secret.name(&k, &m);
+    f.keys.sealed_to.insert(at, [secret.key(&k, &of_m)].into());
     f.secrets.boxes.insert(at, Value::Bytes(vec![7; 1200]));
     w.forges(1, "t", f);
     w.note();

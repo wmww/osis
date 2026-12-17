@@ -1,12 +1,23 @@
 //! Which keys count in a node's reading where things' keys are sealed to each other's (spec/keys.md
 //! §1 Counts), read over every thing at once from what each held role commit says.
 
-use crate::Found;
+use crate::{Found, Names};
 use crate::held::{Record, ThingKeys, World};
 use osis_base::{Actor, CommitId, KeyId, Tid};
 use osis_schema::core_types::{BoxKey, Keys};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+
+/// A box as its name reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BoxOf {
+    pub key: KeyId,
+    pub actor: Actor,
+    /// For a thing actor, the keys of it that it is sealed to.
+    pub to: BTreeSet<KeyId>,
+    /// The node opened it and it did not give its key: read as not there.
+    pub untrue: bool,
+}
 
 /// What one role commit says of its thing's keys, its part on them valid and every end it rests on
 /// standing.
@@ -15,8 +26,10 @@ pub struct Said {
     /// The keys its header supersedes: kept however much of its parts is gone.
     pub supersedes: Vec<KeyId>,
     pub records: BTreeMap<KeyId, Record>,
-    /// Each box: its key, its actor and, for a thing actor, the keys of it that it is sealed to.
-    pub boxes: Vec<(KeyId, Actor, BTreeSet<KeyId>)>,
+    /// The boxes the secrets held name.
+    pub boxes: Vec<BoxOf>,
+    /// The keys it has a box or closed mark at that none names.
+    pub unnamed: BTreeSet<KeyId>,
     /// Per key, the keys whose secrets its history entry holds.
     pub carries: BTreeMap<KeyId, BTreeSet<KeyId>>,
     /// What of it the node found false: read as not there.
@@ -25,16 +38,19 @@ pub struct Said {
 
 impl Said {
     /// Role commit `commit`'s, by its header and its parts as held: `keys`, and the boxes of
-    /// `secrets.0`, which alone show those to key actors and the public.
-    pub fn of<'b>(commit: CommitId, supersedes: &[KeyId], keys: &Keys, boxes: impl IntoIterator<Item = &'b BoxKey>) -> Said {
-        let record = |r: &osis_schema::core_types::KeyRecord| Record { n: r.n, floor: r.floor, kem: r.kem.clone(), commits: [commit].into() };
-        let plain = boxes.into_iter().filter(|b| b.actor.thing().is_none_or(|t| t.is_public()));
+    /// `secrets.0`, which alone show those to key actors and the public; `names` whom they are for.
+    pub fn of(commit: CommitId, supersedes: &[KeyId], keys: &Keys, boxes: &BTreeSet<BoxKey>, names: &Names, untrue: Found) -> Said {
+        let record = |r: &osis_schema::core_types::KeyRecord| Record { n: r.n, floor: r.floor, derived: r.base.is_some(), kem: r.kem.clone(), commits: [commit].into() };
+        // a box to a thing actor is there by what it is sealed to, any other by its bytes
+        let there = |b: &BoxKey, a: &Actor| keys.sealed_to.get(b).map_or(boxes.contains(b) && a.thing().is_none_or(|t| t.is_public()), |to| !to.is_empty());
+        let unnamed = keys.sealed_to.keys().chain(boxes).filter(|b| names.get(b).is_none()).map(|b| b.key).collect();
         Said {
             supersedes: supersedes.to_vec(),
             records: keys.records.iter().map(|(id, r)| (*id, record(r))).collect(),
-            boxes: keys.sealed_to.iter().filter(|b| !b.1.is_empty()).map(|(b, to)| (b.key, b.actor, to.clone())).chain(plain.map(|b| (b.key, b.actor, BTreeSet::new()))).collect(),
+            boxes: names.iter().filter(|(b, a, _)| there(b, a)).map(|(b, a, to)| BoxOf { key: b.key, actor: *a, to: to.clone(), untrue: untrue.boxes.get(b) == Some(&false) }).collect(),
+            unnamed,
             carries: keys.carries.clone(),
-            untrue: Found::default(),
+            untrue,
         }
     }
 }
@@ -53,7 +69,7 @@ pub struct Heard {
 impl Heard {
     /// The things whose keys its boxes are sealed to.
     pub fn sealed_things(&self) -> impl Iterator<Item = Tid> {
-        self.said.iter().flat_map(|s| &s.boxes).filter(|b| !b.2.is_empty()).filter_map(|b| b.1.thing())
+        self.said.iter().flat_map(|s| &s.boxes).filter(|b| !b.to.is_empty()).filter_map(|b| b.actor.thing())
     }
 }
 
@@ -89,7 +105,7 @@ pub fn world(heard: &BTreeMap<Tid, Arc<Heard>>) -> World {
         let mut next = said.clone();
         for (t, h) in heard {
             for (i, s) in h.said.iter().enumerate().filter(|(_, s)| !s.records.is_empty()) {
-                let to = s.boxes.iter().filter_map(|b| b.1.thing().map(|m| (m, &b.2))).flat_map(|(m, to)| to.iter().map(move |k| (m, *k)));
+                let to = s.boxes.iter().filter_map(|b| b.actor.thing().map(|m| (m, &b.to))).flat_map(|(m, to)| to.iter().map(move |k| (m, *k)));
                 // frozen before failed: what cannot be judged yet is kept
                 let to: BTreeSet<Stands> = to.map(|(m, k)| key(&said, &m, &k)).collect();
                 if let Some(x) = next.get_mut(t).and_then(|v| v.get_mut(i)) {
@@ -104,8 +120,8 @@ pub fn world(heard: &BTreeMap<Tid, Arc<Heard>>) -> World {
     }
     let counts = |t: &Tid, k: &KeyId| key(&said, t, k) == Stands::Yes;
     let read = |t: &Tid, h: &Heard| {
-        let shown = h.said.iter().flat_map(|s| s.records.keys()).chain(&h.frozen);
-        let mut out = ThingKeys { frozen: shown.filter(|k| key(&said, t, k) == Stands::Frozen).copied().collect(), ..ThingKeys::default() };
+        let shown = |stands: Stands| h.said.iter().flat_map(|s| s.records.keys()).chain(&h.frozen).chain(&h.void).filter(|k| key(&said, t, k) == stands).copied().collect();
+        let mut out = ThingKeys { frozen: shown(Stands::Frozen), failed: shown(Stands::No), ..ThingKeys::default() };
         for (s, stands) in h.said.iter().zip(said.get(t).into_iter().flatten()) {
             out.add(s, *stands == Stands::Yes, counts);
         }

@@ -203,9 +203,12 @@ impl State {
             let wanted = || self.shown_on(&u.tid, &[By::Waits, By::Idle], c).filter(|g| !g.1);
             let shown = if t == u.tid { None } else { self.shown_on(&u.tid, open, c).or_else(wanted) };
             let sealed = || (u.kind == UnitKind::Kept && h == Holding::Read).then(|| things.iter().filter(|x| *x.1).find_map(|(x, _)| self.shown_on(x, &By::READERS, c)))?;
+            // and what its readers judge by which of its boxes lead back: to no other, a blind store included
+            let ring = || (h == Holding::Read && u.kind != UnitKind::Log).then(|| self.ring_shown(&u.tid, c))?;
             let (grants, at) = match shown {
                 Some(g) => (Some(g), Form::Role),
-                None => (sealed(), Form::Certificate),
+                None if u.kind == UnitKind::Thing => (ring(), Form::Role),
+                None => (sealed().or_else(ring), Form::Certificate),
             };
             let grants = grants.filter(|g| !g.1 || self.gives(c));
             let alone = |(ai, held): (usize, bool), form| Entry { grants: true, lacks: !held, logged: true, ..entry(None, if held { PartSet::from([ai]) } else { PartSet::new() }, form) };
@@ -312,9 +315,11 @@ impl Engine {
     pub fn unit_records(&mut self, u: &Unit) -> Result<(Vec<CreationRecord>, Vec<CreationRecord>)> {
         let things = self.things_of(u)?;
         Ok(self.judged(|st| {
-            let clear: BTreeSet<Tid> = st.records_on(&u.tid, judged_open(u.kind)).into_iter().chain([u.tid]).collect();
+            let ring = if u.kind == UnitKind::Log { BTreeSet::new() } else { st.ring_records(&u.tid) };
+            let (open, shut) = if u.kind == UnitKind::Thing { (ring, BTreeSet::new()) } else { (BTreeSet::new(), ring) };
+            let clear: BTreeSet<Tid> = st.records_on(&u.tid, judged_open(u.kind)).into_iter().chain([u.tid]).chain(open).collect();
             let of_readers = things.iter().filter(|x| u.kind == UnitKind::Kept && *x.1).flat_map(|(t, _)| st.records_on(t, &By::READERS));
-            let sealed: BTreeSet<Tid> = things.keys().copied().chain(of_readers).filter(|t| !clear.contains(t)).collect();
+            let sealed: BTreeSet<Tid> = things.keys().copied().chain(of_readers).chain(shut).filter(|t| !clear.contains(t)).collect();
             let held = |ts: BTreeSet<Tid>| ts.iter().filter_map(|t| st.created(t).cloned()).collect();
             (held(clear), held(sealed))
         }))

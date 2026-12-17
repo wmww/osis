@@ -61,7 +61,7 @@ enum Shut {
     /// A section of a commit, in a blob whose key is the secret named.
     Section(usize, Arc<Header>, osis_commit::Section),
     /// The layers of a box still shut: its bytes, what opened the outer ones, the key it is of.
-    Box(Arc<(Tid, ct::BoxKey, BTreeSet<KeyId>)>, Value, Vec<usize>),
+    Box(Arc<(Tid, KeyId, Actor, BTreeSet<KeyId>)>, Value, Vec<usize>),
     History(Tid, KeyId, ct::HistoryBox),
 }
 
@@ -117,6 +117,9 @@ pub struct Ears {
     origins: BTreeMap<Item, Origin>,
     /// Every key recorded: its thing, its ID, its check; and by ID its public key.
     records: Vec<(Tid, KeyId, [u8; 32])>,
+    /// Every grant's secret, by its thing and actor; and the boxes none of them names yet.
+    grants: BTreeSet<(Tid, Actor, [u8; 32])>,
+    unnamed: Vec<(Tid, ct::BoxKey, BTreeSet<KeyId>, Value)>,
     kems: BTreeMap<KeyId, Vec<u8>>,
     /// Per secret, how many of the log's derived things and of the records it was taken to.
     taken_to: Vec<(usize, usize)>,
@@ -243,6 +246,7 @@ impl Ears {
                 // one filed under another thing is its writer's word
                 if r.tid() == h.aspects[*ai].tid {
                     self.log.minted(r.tid(), &r);
+                    self.grants.insert((r.tid(), r.actor(), osis_keys::record_secret(r.nonce())));
                 }
             }
         }
@@ -262,6 +266,7 @@ impl Ears {
         let act = self.log.acts.get_mut(&id).expect("put above");
         if let Some(Value::Map(m)) = part("roles.0") {
             act.gives.extend(m.iter().filter_map(|(a, g)| Some((Actor::from_value(a).ok()?, ct::Grant::from_value(g).ok()?))));
+            self.grants.extend(act.gives.iter().filter_map(|(a, g)| Some((on, *a, g.secret?))));
         }
         let keys = part("keys.0").and_then(|v| ct::KEYS.decode(&v).ok());
         for (k, r) in keys.iter().flat_map(|k| &k.records) {
@@ -277,16 +282,28 @@ impl Ears {
         let Some(secrets) = part("secrets.0").and_then(|v| ct::SECRETS.decode(&v).ok()) else { return };
         // what a box is sealed to is in the part beside
         let keys = keys.or_else(|| h.aspects.iter().position(|a| a.ak.as_str() == "keys.0").and_then(|ai| read(b, ai)).and_then(|v| ct::KEYS.decode(&v).ok())).unwrap_or_default();
-        for (b, v) in &secrets.boxes {
-            if let (Actor::PUBLIC, Ok(s)) = (b.actor, osis_crypto::open_public_box(v)) {
+        self.unnamed.extend(secrets.boxes.into_iter().map(|(b, v)| (on, b, keys.sealed_to.get(&b).cloned().unwrap_or_default(), v)));
+        self.name_boxes();
+        self.shut.extend(secrets.history.into_iter().map(|(k, h)| (Shut::History(on, k, h), 0)));
+    }
+
+    /// Reads whom each box not read yet is for, by the secrets of the grants made so far.
+    fn name_boxes(&mut self) {
+        for (on, b, to, v) in std::mem::take(&mut self.unnamed) {
+            let keys = ct::Keys { sealed_to: [(b, to.clone())].into(), ..ct::Keys::default() };
+            let known = |m: &Tid| Arc::new(self.records.iter().filter(|r| r.0 == *m).map(|r| r.1).collect());
+            let names = osis_keys::Names::read(&keys, &[b].into(), self.grants.iter().filter(|x| x.0 == on).map(|x| (x.1, x.2)), known);
+            let Some((actor, to)) = names.get(&b).cloned() else {
+                self.unnamed.push((on, b, to, v));
+                continue;
+            };
+            if let (Actor::PUBLIC, Ok(s)) = (actor, osis_crypto::open_public_box(&v)) {
                 let s = self.secret(*s.expose(), What::Read(ReadKey::new(s.clone())));
                 self.steps.push(Step { needs: vec![], gives: vec![s], items: vec![] });
                 continue;
             }
-            let slot = (on, *b, keys.sealed_to.get(b).cloned().unwrap_or_default());
-            self.shut.push((Shut::Box(Arc::new(slot), v.clone(), vec![]), 0));
+            self.shut.push((Shut::Box(Arc::new((on, b.key, actor, to)), v, vec![]), 0));
         }
-        self.shut.extend(secrets.history.into_iter().map(|(k, h)| (Shut::History(on, k, h), 0)));
     }
 
     /// A blob under its key `k`, which whoever has secret `by` has, or everyone.
@@ -302,6 +319,7 @@ impl Ears {
 
     /// Opens all that the secrets known open, each tried once on each ciphertext.
     fn try_all(&mut self) {
+        self.name_boxes();
         loop {
             let (known, left) = (self.secrets.len(), std::mem::take(&mut self.shut));
             let before = left.len();
@@ -350,9 +368,9 @@ impl Ears {
                 self.steps.push(Step { needs: vec![*blob, i], gives: vec![], items });
             }
             Shut::Box(slot, v, outer) => {
-                let (thing, b, to) = &**slot;
+                let (thing, key, actor, to) = &**slot;
                 let to: Vec<KeyId> = to.iter().copied().collect();
-                let ad = BoxSlot { thing, key: &b.key, actor: &b.actor, to: &to }.ad();
+                let ad = BoxSlot { thing, key, actor, to: &to }.ad();
                 let Some(Value::Bytes(bytes)) = osis_crypto::sealed_bytes(v).ok().map(Value::Bytes) else { return true };
                 // the keys it says it is sealed to first: a try is slow, and they are right but where somebody lied
                 let said = to.iter().filter_map(|k| self.publics.get(self.kems.get(k)?)).copied();
@@ -816,6 +834,17 @@ impl Log {
                 next.extend(gives.flat_map(|way| way.into_iter().filter(|x| a.path.contains(x)).chain([a.by])));
             }
         }
+        // and each actor that a fork in it, or in one it reads through, gives two sides: they divide the keys of `t`
+        let ever = self.walk(None, o.ts, false, |_, _| ());
+        let on = |x: &Tid| ever.on.get(x).into_iter().flat_map(|g| g.keys()).filter_map(Actor::thing).collect::<Vec<_>>();
+        let forked: BTreeSet<Tid> = self.crossed().into_iter().map(|(a, _)| self.acts[&a].on).collect();
+        next.extend(on(t).into_iter().filter(|y| {
+            let (mut known, mut go) = (BTreeSet::from([*y]), vec![*y]);
+            while let Some(x) = go.pop() {
+                go.extend(on(&x).into_iter().filter(|z| known.insert(*z)));
+            }
+            !known.is_disjoint(&forked)
+        }));
         next.remove(t);
         next.iter().any(|y| self.uses(y, m, o, seen))
     }
@@ -921,6 +950,8 @@ impl Roster {
 
     fn from(&self, who: &BTreeSet<Actor>, t: &Tid, at: Ts, on: &mut Vec<Tid>) -> Vec<(Vec<Tid>, Given)> {
         let mut out = Vec::new();
+        // every grant of the way lets grant: an admin's, or one that says so
+        let lets = |g: &Given| g.may_grant || g.role == Role::Admin;
         on.push(*t);
         if who.contains(&Actor::Thing(*t)) {
             out.push((on.clone(), Given { role: Role::Admin, until: None, may_grant: false, since: None }));
@@ -934,7 +965,7 @@ impl Roster {
                     // a thing with keys of its own gives its whole history to who reads what reads it
                     // (issues/history-less-grant.md)
                     let since = if self.keyed.contains(t) { g.since } else { x.since };
-                    out.push((way, Given { role: g.role.min(x.role), may_grant: g.may_grant && x.role >= Role::Read, since, until: None }));
+                    out.push((way, Given { role: g.role.min(x.role), may_grant: lets(g) && lets(&x), since, until: None }));
                 }
             }
         }

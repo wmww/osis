@@ -114,7 +114,7 @@ impl CommitBuilder {
         let blind = osis_crypto::aead::draw(rng);
 
         if let Some(r) = &mut self.role {
-            r.marks.extend(self.puts.iter().map(|(a, s)| crate::header::grant_mark(s, &blind, a)));
+            r.marks.extend(self.puts.iter().map(|(a, s)| crate::header::grant_mark(&crate::header::mark_secret(s), &blind, a)));
             r.sort();
         }
 

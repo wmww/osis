@@ -25,14 +25,14 @@ fn samples() -> Vec<(&'static str, &'static str, Value)> {
     ]);
     let key = |n| KeyId([n; 32]);
     let record = |n, floor, base| KeyRecord { suite: 1, n, check: [8; 32], kem: KemKey::X25519MlKem768(vec![9; 1216]), floor, base };
-    let box_to = |actor| BoxKey { key: key(1), actor };
+    let box_to = |n| BoxKey { key: key(1), actor: [n; 32] };
     let keys = Keys {
         records: BTreeMap::from([(key(1), record(2, 1, None)), (key(2), record(1, 0, Some(key(3))))]),
-        sealed_to: BTreeMap::from([(box_to(Actor::Thing(tid(13))), BTreeSet::from([key(4), key(5)]))]),
+        sealed_to: BTreeMap::from([(box_to(13), BTreeSet::from([key(4), key(5)]))]),
         carries: BTreeMap::from([(key(1), BTreeSet::from([key(6)]))]),
     };
     let secrets = Secrets {
-        boxes: BTreeMap::from([(box_to(Actor::Thing(tid(13))), Value::Enum(1, Some(Box::new(Value::Bytes(vec![15; 40]))))), (box_to(Actor::PUBLIC), Value::Bytes(vec![16; 32]))]),
+        boxes: BTreeMap::from([(box_to(13), Value::Enum(1, Some(Box::new(Value::Bytes(vec![15; 40]))))), (box_to(18), Value::Bytes(vec![16; 32]))]),
         history: BTreeMap::from([(key(1), HistoryBox { nonce: [7; 16], roles: BTreeSet::from([key(7)]), boxed: vec![17; 64] })]),
     };
     vec![

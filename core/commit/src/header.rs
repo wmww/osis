@@ -164,11 +164,17 @@ pub struct RoleHead {
 pub struct Opens {
     /// The public keys of a key actor that leaves.
     pub keys: Option<ActorKeys>,
-    /// The secrets of that grant, ascending.
+    /// The mark secrets of that grant (`mark_secret`), ascending. Invariant: they open no box name, so a leave shows
+    /// nobody what the leaver was boxed at.
     pub secrets: Vec<[u8; 32]>,
 }
 
-/// The mark of a grant to `actor` whose secret is `secret`, in a header of blind `blind` (spec/commits.md §2
+/// What the marks of a grant of secret `secret` are made of.
+pub fn mark_secret(secret: &[u8; 32]) -> [u8; 32] {
+    *osis_crypto::kdf::kdf(osis_crypto::kdf::MARK_SECRET, secret, &[]).expose()
+}
+
+/// The mark of a grant to `actor` whose mark secret is `secret`, in a header of blind `blind` (spec/commits.md §2
 /// Marks). Invariant: it binds the actor, as every reader of a thing knows every secret on it: none of them can
 /// claim a grant by another's.
 pub fn grant_mark(secret: &[u8; 32], blind: &[u8; 16], actor: &Actor) -> [u8; 32] {

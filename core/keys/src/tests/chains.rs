@@ -1,11 +1,11 @@
 //! Real keys, from the writer that makes them to a reader that holds only what is kept.
 
-use super::{commit, take, tid};
+use super::{at, commit, said, tid};
 use crate::{Earlier, Found, Heard, Made, Said, KeyWriter, Readers, Ring, Rotation, Seal, ThingKeys, World, due, granted, missing, unspent};
 use crate::{Roster, derived_id, rest, well_formed};
 use osis_base::{Actor, ActorKeys, KeyActorId, KeyId, Tid};
 use osis_crypto::{KeyActor, SeededRng, Secret32};
-use osis_schema::core_types::{BoxKey, Keys, Secrets};
+use osis_schema::core_types::{Keys, Secrets};
 use proptest::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,6 +24,7 @@ struct Scene {
     written: BTreeSet<KeyId>,
     ring: Ring,
     key_actors: BTreeMap<KeyActorId, ActorKeys>,
+    secrets: BTreeMap<Actor, [u8; 32]>,
     rng: SeededRng,
 }
 
@@ -31,15 +32,27 @@ impl Scene {
     fn new() -> Scene {
         let mut ring = Ring::default();
         ring.act_as(person(0));
-        Scene { parts: Vec::new(), world: World::new(), written: BTreeSet::new(), ring, key_actors: (0..12).map(|n| (person(n).id(), person(n).keys().clone())).collect(), rng: SeededRng::from_u64(1) }
+        let all = (0..12).map(|n| Actor::Key(person(n).id())).chain([X, M, tid(9)].map(Actor::Thing)).chain([Actor::PUBLIC]);
+        Scene { secrets: all.map(|a| (a, super::secret_of(&a))).collect(), parts: Vec::new(), world: World::new(), written: BTreeSet::new(), ring, key_actors: (0..12).map(|n| (person(n).id(), person(n).keys().clone())).collect(), rng: SeededRng::from_u64(1) }
     }
     fn writer(&mut self, thing: Tid) -> KeyWriter<'_> {
-        KeyWriter { thing, world: &self.world, ring: &mut self.ring, key_actors: &self.key_actors, earlier: Earlier { written: &self.written, allowed: &|_| true }, rng: &mut self.rng }
+        KeyWriter { thing, world: &self.world, ring: &mut self.ring, key_actors: &self.key_actors, secrets: &self.secrets, earlier: Earlier { written: &self.written, allowed: &|_| true }, rng: &mut self.rng }
     }
     fn add(&mut self, thing: Tid, m: Made) {
         assert_eq!(well_formed(&thing, &m.supersedes, &m.keys, Some(&m.secrets)), Ok(()));
-        take(std::sync::Arc::make_mut(self.world.entry(thing).or_default()), commit(self.parts.len() as u8), &m.supersedes, &m.keys, Some(&m.secrets));
+        let of = self.takes(commit(self.parts.len() as u8), &m);
+        std::sync::Arc::make_mut(self.world.entry(thing).or_default()).add(&of, true, |_, _| true);
         self.parts.push((thing, m.keys, m.secrets));
+    }
+    /// The keys every node knows of.
+    fn known(&self) -> BTreeSet<KeyId> {
+        self.parts.iter().flat_map(|p| p.1.records.keys()).copied().collect()
+    }
+    fn takes(&self, c: osis_base::CommitId, m: &Made) -> Said {
+        said(c, &m.supersedes, &m.keys, Some(&m.secrets), self.known(), Found::default())
+    }
+    fn names(&self, k: &Keys, s: &Secrets) -> crate::Names {
+        super::names(k, &s.boxes.keys().copied().collect(), self.known())
     }
     fn rotate(&mut self, thing: Tid, readers: &Readers, anew: bool) -> KeyId {
         let (id, made) = self.writer(thing).rotate(Rotation { readers, closed: &BTreeSet::new(), anew }).unwrap();
@@ -57,16 +70,17 @@ impl Scene {
         let mut ring = Ring::default();
         ring.act_as(who.clone());
         let rests: BTreeMap<KeyId, [u8; 32]> = self.parts.iter().flat_map(|(t, k, _)| k.records.iter().map(|(id, r)| (*id, rest(t, r)))).collect();
-        let parts: Vec<_> = self.parts.iter().filter(|(t, k, s)| at(k, s).iter().any(|k| kept[t].contains(k))).collect();
+        let parts: Vec<_> = self.parts.iter().filter(|(t, k, s)| written_at(k, s).iter().any(|k| kept[t].contains(k))).collect();
         let mut found = vec![Found::default(); parts.len()];
-        while parts.iter().zip(&mut found).any(|((t, k, s), f)| ring.open(t, k, s, |id| rests.get(id).filter(|_| kept[t].contains(id)).copied(), f)) {}
+        let names: Vec<_> = parts.iter().map(|(_, k, s)| self.names(k, s)).collect();
+        while parts.iter().zip(&names).zip(&mut found).any(|(((t, k, s), n), f)| ring.open(t, k, s, n, |id| rests.get(id).filter(|_| kept[t].contains(id)).copied(), f)) {}
         assert!(found.iter().all(|f| f.boxes.values().all(|b| *b) && f.history.values().all(BTreeSet::is_empty)), "an honest part's word holds");
         ring
     }
 }
 
 /// The keys a part writes at.
-fn at(k: &Keys, s: &Secrets) -> BTreeSet<KeyId> {
+fn written_at(k: &Keys, s: &Secrets) -> BTreeSet<KeyId> {
     k.records.keys().chain(s.boxes.keys().map(|b| &b.key)).chain(s.history.keys()).copied().collect()
 }
 
@@ -151,12 +165,12 @@ fn a_derived_key_becomes_an_ordinary_one() {
     assert_eq!(s.writer(X).freeze(&mut out, &M, &m2).unwrap(), d2, "the name it had");
     // the world its author then boxes the grantee in
     let mut after = s.world.clone();
-    take(std::sync::Arc::make_mut(after.entry(X).or_default()), commit(90), &[], &out.keys, Some(&out.secrets));
+    std::sync::Arc::make_mut(after.entry(X).or_default()).add(&s.takes(commit(90), &out), true, |_, _| true);
     let ring = s.ring.clone();
     let seals = granted(&after, &X, &guest, 0, |k| ring.holds(&X, k));
     s.world = after;
     s.writer(X).boxes(&mut out, seals).unwrap();
-    assert!(!crate::needs_write(&out.keys, &out.secrets.boxes.keys().copied().collect(), &out.secrets.history.keys().copied().collect(), &BTreeSet::from([guest]), Some(M)), "a grant is all it takes");
+    assert!(!crate::needs_write(&out.keys, &out.secrets.boxes.keys().copied().collect(), &out.secrets.history.keys().copied().collect(), &s.names(&out.keys, &out.secrets), &BTreeSet::from([guest]), Some(M)), "a grant is all it takes");
     s.world.remove(&X);
     s.add(X, out);
     let reads = s.opened_by(&person(5));
@@ -183,14 +197,14 @@ fn a_false_secret_is_not_taken() {
     let rests = |id: &KeyId| s.parts.iter().find_map(|(_, k, _)| k.records.get(id)).map(|r| rest(&X, r));
     // the second key's box, put where the first one's goes
     let mut swapped = Secrets::default();
-    swapped.boxes.insert(BoxKey { key: k1, actor: guest }, secrets.boxes[&BoxKey { key: k2, actor: guest }].clone());
+    swapped.boxes.insert(at(k1, guest), secrets.boxes[&at(k2, guest)].clone());
     // one is told false by whoever opens it, and no other
     let open = |keys: &Keys, secrets: &Secrets, ring: &mut Ring| {
-        let mut found = Found::default();
-        while ring.open(&X, keys, secrets, rests, &mut found) {}
+        let (mut found, names) = (Found::default(), s.names(keys, secrets));
+        while ring.open(&X, keys, secrets, &names, rests, &mut found) {}
         found
     };
-    let of = |k| BoxKey { key: k, actor: guest };
+    let of = |k| at(k, guest);
     let new = || { let mut r = Ring::default(); r.act_as(person(5)); r };
     let mut ring = new();
     assert_eq!(open(&Keys::default(), &swapped, &mut ring), Found { boxes: [(of(k1), false)].into(), history: BTreeMap::new() });
@@ -219,13 +233,13 @@ fn what_is_found_false_is_missing() {
     let readers = Readers::from([(Actor::Key(person(0).id()), 0), (guest, 0)]);
     let (k1, k2) = (s.rotate(X, &readers, false), s.rotate(X, &readers, false));
     let heard = |untrue: Found| {
-        let said = |i: usize, found: Found, old: &[KeyId]| Said { untrue: found, ..Said::of(commit(i as u8), old, &s.parts[i].1, s.parts[i].2.boxes.keys()) };
+        let said = |i: usize, found: Found, old: &[KeyId]| said(commit(i as u8), old, &s.parts[i].1, Some(&s.parts[i].2), s.known(), found);
         crate::world(&BTreeMap::from([(X, std::sync::Arc::new(Heard { said: vec![said(0, Found::default(), &[]), said(1, untrue, &[k1])], ..Heard::default() }))]))
     };
     let owed = |w: &World| missing(w, &Roster { thing: &X, readers: &readers, author_reads: &|_| true, passed: true }, |_| true);
     let w = heard(Found::default());
     assert_eq!((owed(&w), w[&X].tips()), (vec![], BTreeSet::from([k2])));
-    let w = heard(Found { boxes: [(BoxKey { key: k2, actor: guest }, false)].into(), history: [(k2, BTreeSet::from([k1]))].into() });
+    let w = heard(Found { boxes: [(at(k2, guest), false)].into(), history: [(k2, BTreeSet::from([k1]))].into() });
     assert_eq!(owed(&w), vec![Seal { key: k2, actor: guest, to: BTreeSet::new() }]);
     assert_eq!((w[&X].current(), w[&X].tips()), (BTreeSet::from([k2]), BTreeSet::from([k1, k2])));
 }

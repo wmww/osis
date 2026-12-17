@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use Role::*;
 
+mod boxes;
 mod carried;
 mod finalize;
 mod leaving;
@@ -185,7 +186,12 @@ impl World {
                 self.says_what_ended(from, i);
             }
         }
+        // all there is was asked of everyone there
+        let all: Vec<Tid> = self.things.values().copied().chain((0..self.nodes.len()).map(|n| self.node(n))).collect();
         let e = &mut self.nodes[i].engine;
+        for u in all.into_iter().flat_map(|t| [Unit::thing(t), Unit::kept(t), Unit::log(t)]) {
+            e.note_complete_pass(&u, pass).unwrap();
+        }
         e.close_pass(pass).unwrap();
         e.passes_in_flight(&BTreeSet::new()).unwrap();
         let left = e.left_closure();
@@ -687,7 +693,8 @@ fn a_writer_that_opens_no_current_key() {
     w.grants(0, "t", "#3", Write);
     let t = w.things["t"];
     let all = ["#1", "#3"].map(|a| w.actor(a));
-    // a pass that never ends: what it owes of boxes waits
+    // a pass that never ends, and none that did: what it owes of boxes waits
+    w.nodes[3].engine.forget_pass(&Unit::thing(t)).unwrap();
     w.nodes[3].engine.open_pass();
     w.nodes[3].engine.rotate_boxing_only(&t, &all).unwrap();
     w.writes(3, "t", "by three").unwrap();

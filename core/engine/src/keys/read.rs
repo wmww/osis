@@ -9,7 +9,7 @@ use osis_base::memo::{Cutoff, Memo};
 use osis_base::{Actor, CommitId, KeyId, Role, Tid};
 use osis_commit::RoleHead;
 use osis_crypto::{ReadKey, Secret32};
-use osis_keys::{Counts, Ground, Heard, Readers, RoleLog, Roster, Seal, ThingKeys, Why, World};
+use osis_keys::{Counts, Ground, Heard, Names, Readers, RoleLog, Roster, Seal, ThingKeys, Why, World};
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -30,6 +30,14 @@ pub(crate) struct Views {
     unspent: Cutoff<Tid, Arc<BTreeSet<KeyId>>> = "keys: unspent",
     /// `State::rotation_why`.
     whys: Cutoff<Tid, Option<Why>> = "keys: due",
+    /// `State::names`.
+    names: Cutoff<CommitId, Arc<Names>> = "keys: names",
+    /// `State::known_keys`.
+    known: Cutoff<Tid, Arc<BTreeSet<KeyId>>> = "keys: known",
+    /// `State::divides`.
+    pub(crate) divides: Cutoff<Tid, Arc<BTreeSet<Actor>>> = "evidence: divides",
+    /// `State::read_through`.
+    pub(crate) reach: Cutoff<Tid, Arc<BTreeSet<Tid>>> = "evidence: read through",
     /// `State::marked`.
     pub(crate) marked: Cutoff<CommitId, Arc<BTreeSet<Actor>>> = "evidence: marked",
     /// `State::grants_left`.
@@ -50,8 +58,12 @@ impl Views {
         self.readers.freeze(due);
         self.unspent.freeze(due);
         self.whys.freeze(due);
+        self.names.freeze(due);
+        self.known.freeze(due);
         self.marked.freeze(due);
         self.left.freeze(due);
+        self.divides.freeze(due);
+        self.reach.freeze(due);
         self.hops.freeze(due);
         self.roles.freeze(due);
         self.uses.freeze(due);
@@ -60,6 +72,8 @@ impl Views {
     /// Brings the rows up to date (`Engine::follow`): only to keep work small, as a read of one due
     /// refreshes it.
     pub(crate) fn follow(st: &State) {
+        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.known, |s, t| Ok(Arc::new(s.read_known(t)))));
+        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.names, |s, c| Ok(Arc::new(s.read_names(c)))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.readers, |s, t| Ok(Arc::new(s.read_readers(t)))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.rows, |s, t| Ok(s.read_keys(t))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.unspent, |s, t| Ok(Arc::new(s.read_unspent(t)))));
@@ -70,6 +84,7 @@ impl Views {
     /// The rows of what things show used, before what reads them is judged: a grant inside an actor that moves
     /// none of them then judges none of its things again.
     pub(crate) fn follow_used(st: &State) {
+        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.divides, |s, t| Ok(Arc::new(s.read_divides(t)))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.hops, |s, h| Ok(s.read_hop(h))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.roles, |s, t| Ok(s.read_role_there(t))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.uses, |s, t| Ok(Arc::new(s.read_uses(t)))));
@@ -130,6 +145,44 @@ impl State {
         }
     }
 
+    /// Whether the keys part of held role commit `c` is valid by itself, here or on one of `sides`.
+    fn makes_keys(&self, c: &CommitId, m: &crate::engine::Meta, sides: &[crate::sides::SideWalk]) -> bool {
+        let Some(ai) = m.view.aspects.iter().position(|a| a.ak.as_str() == "keys.0") else { return false };
+        m.valid_at(ai) || sides.iter().any(|w| self.key_part_valid(Some(w), c, m, ai))
+    }
+
+    /// `State::divides` afresh.
+    pub(crate) fn read_divides(&self, t: &Tid) -> BTreeSet<Actor> {
+        let sides = self.sides_of(t);
+        let boxes = self.own_boxes(t);
+        let void = |m: &Tid, j: &KeyId| !stands(&self.thing_keys(m), j) || sides.iter().any(|w| !stands(&self.keys_on(w, m), j));
+        let open = |m: &Tid| !self.closed(m) || sides.iter().any(|w| !w.tl.paths().closed(m, None) && !self.destroyed(m));
+        boxes.into_iter().filter(|(m, to)| if to.is_empty() { open(m) } else { to.iter().any(|j| void(m, j)) }).map(|x| Actor::Thing(x.0)).collect()
+    }
+
+    /// A walk per side of the forks that reach `t`. With none nothing walks: a walk reads the timeline whole.
+    fn sides_of(&self, t: &Tid) -> Arc<Vec<crate::sides::SideWalk>> {
+        let forks = self.forks_reaching(t);
+        if forks.is_empty() { Arc::default() } else { self.side_walks(&forks) }
+    }
+
+    /// The boxes to thing actors in the held role commits of `t` that make a key, at that key, that a secret held names:
+    /// each actor with the keys of it that it is sealed to, none where it is marked closed.
+    ///
+    /// Invariant: of a commit valid by itself alone, here or on a side: one that gives as another names it is anybody's,
+    /// who would learn by a box it makes up whether an actor has a grant.
+    pub(crate) fn own_boxes(&self, t: &Tid) -> Vec<(Tid, BTreeSet<KeyId>)> {
+        let sides = self.sides_of(t);
+        let mut out = Vec::new();
+        for (c, m) in self.role_commits(t) {
+            let Some(p) = self.ix.said.get(&c).filter(|p| !p.keys.records.is_empty() && self.makes_keys(&c, m, &sides)) else { continue };
+            let names = self.names(&c);
+            let own = names.iter().filter(|(b, ..)| p.keys.records.contains_key(&b.key) && p.keys.sealed_to.contains_key(b));
+            out.extend(own.filter_map(|(_, a, to)| Some((a.thing()?, to.clone()))));
+        }
+        out
+    }
+
     /// `m`'s keys as side `w` of a fork reads them.
     pub(crate) fn keys_on(&self, w: &crate::sides::SideWalk, m: &Tid) -> Arc<ThingKeys> {
         self.keys_by(m, |x| self.read_roles(Some(w), x).heard)
@@ -187,14 +240,15 @@ impl State {
             // one superseding a derived key recorded beside it is the thing's second at its first role commit
             let beside = u64::from(records.clone().any(|(_, r)| r.base.is_some()));
             let bounded = records.clone().filter(|(_, r)| r.base.is_none()).all(|(_, r)| out.log.bounds(c, r.n.saturating_sub(beside)));
-            let closed = part.is_none_or(|p| osis_keys::closed(&p.keys).all(|x| by.map_or_else(|| self.closed(&x), |w| w.tl.paths().closed(&x, None) || self.destroyed(&x))));
+            let names = self.names(c);
+            let closed = part.is_none_or(|p| names.closed(&p.keys).all(|x| by.map_or_else(|| self.closed(&x), |w| w.tl.paths().closed(&x, None) || self.destroyed(&x))));
             let counts = self.key_part_valid(by, c, m, ai) && closed && stands == Counts::Yes && bounded && !records.clone().any(false_one);
             match (counts, part) {
                 (true, Some(p)) => {
                     for k in p.keys.records.keys() {
                         good.entry(*k).or_default().insert(*c);
                     }
-                    heard.said.push(osis_keys::Said { untrue: self.ix.found.get(c).cloned().unwrap_or_default(), ..osis_keys::Said::of(*c, &r.supersedes, &p.keys, &p.boxes) })
+                    heard.said.push(osis_keys::Said::of(*c, &r.supersedes, &p.keys, &p.boxes, &names, self.ix.found.get(c).cloned().unwrap_or_default()))
                 }
                 (true, None) => heard.said.push(osis_keys::Said { supersedes: r.supersedes.clone(), ..Default::default() }),
                 (false, _) => heard.void.extend(records.map(|x| *x.0)),
@@ -209,6 +263,40 @@ impl State {
         shown.extend(good);
         out.made = shown;
         out.heard = Arc::new(heard);
+        out
+    }
+
+    /// The secrets held of the grants on `t`, by which its boxes are named (spec/keys.md §3 Box names): its mint
+    /// admin's from its record.
+    fn box_secrets(&self, t: &Tid) -> Vec<(Actor, [u8; 32])> {
+        let record = self.created(t).map(|r| (r.actor(), osis_keys::record_secret(r.nonce())));
+        self.ix.held.secrets_on(t).chain(record).collect()
+    }
+
+    /// The secret the boxes this node writes `actor` on `t` are named by.
+    pub(crate) fn box_secret(&self, t: &Tid, actor: &Actor) -> Option<[u8; 32]> {
+        let record = self.created(t).filter(|r| r.actor() == *actor).map(|r| osis_keys::record_secret(r.nonce()));
+        record.or_else(|| self.grant_secret(t, actor))
+    }
+
+    /// Whom the boxes of held role commit `c` are for, as far as a secret held here names them.
+    pub(crate) fn names(&self, c: &CommitId) -> Arc<Names> {
+        sure(Cutoff::get_in(&mut &*self, |s| &s.keys.names, c, |s, c| Ok(Arc::new(s.read_names(c)))))
+    }
+
+    fn read_names(&self, c: &CommitId) -> Names {
+        self.ix.said.get(c).map(|p| Names::read(&p.keys, &p.boxes, self.box_secrets(&p.thing), |m| self.known_keys(m))).unwrap_or_default()
+    }
+
+    /// Every key of `t` a held role commit tells of.
+    fn known_keys(&self, t: &Tid) -> Arc<BTreeSet<KeyId>> {
+        sure(Cutoff::get_in(&mut &*self, |s| &s.keys.known, t, |s, t| Ok(Arc::new(s.read_known(t)))))
+    }
+
+    fn read_known(&self, t: &Tid) -> BTreeSet<KeyId> {
+        let said = self.ix.said.by().get(t).into_iter().flatten().filter_map(|c| self.ix.said.get(c));
+        let mut out: BTreeSet<KeyId> = said.flat_map(|p| p.keys.records.keys().chain(p.keys.carries.values().flatten())).copied().collect();
+        out.extend(self.role_commits(t).filter_map(|(_, m)| m.header.role.as_ref()).flat_map(|r| &r.supersedes).copied());
         out
     }
 
@@ -484,10 +572,10 @@ impl State {
             if let Some(cs) = r.made.get(&k) {
                 for c in cs {
                     out.extend(r.log.ends(c)?.into_iter().map(Ground::End));
-                    let said = self.ix.said.get(c);
-                    let boxes = said.iter().flat_map(|p| &p.keys.sealed_to).filter(|(b, _)| b.key == k);
-                    out.extend(said.iter().filter(|p| p.keys.records.contains_key(&k)).flat_map(|p| osis_keys::closed(&p.keys)).map(Ground::Closed));
-                    to.extend(boxes.filter_map(|(b, ks)| Some((b.actor.thing().filter(|m| !m.is_public())?, ks))).flat_map(|(m, ks)| ks.iter().map(move |k| (m, *k))));
+                    let names = self.names(c);
+                    let boxes = names.iter().filter(|x| x.0.key == k);
+                    out.extend(self.ix.said.get(c).iter().filter(|p| p.keys.records.contains_key(&k)).flat_map(|p| names.closed(&p.keys)).map(Ground::Closed));
+                    to.extend(boxes.filter_map(|(_, a, ks)| Some((a.thing().filter(|m| !m.is_public())?, ks))).flat_map(|(m, ks)| ks.iter().map(move |k| (m, *k))));
                 }
             } else if let Some((base, _)) = self.derived_keys(&t).get(&k) {
                 to.push((self.mint_admin(&t)?, *base));
@@ -612,7 +700,11 @@ impl State {
             return Role::Sync;
         }
         let granted = self.granted_by(c);
-        if p.needs_write(&granted, self.mint_admin(&p.thing)) { Role::Write } else { Role::Read }
+        // by its own grants and the record: who reads it later reads it alike
+        let record = self.created(&p.thing).map(|r| (r.actor(), osis_keys::record_secret(r.nonce())));
+        let secrets = granted.iter().filter_map(|a| Some((*a, self.ix.held.secret_in(c, a)?))).chain(record);
+        let names = Names::read(&p.keys, &p.boxes, secrets, |_| Arc::default());
+        if p.needs_write(&names, &granted, self.mint_admin(&p.thing)) { Role::Write } else { Role::Read }
     }
 
     /// Whether every grant write of held commit `c` giving read or above applies.
@@ -628,6 +720,11 @@ impl State {
         let ops = self.ix.held.grant_commit(c).map(|r| r.ops.as_slice()).unwrap_or_default();
         ops.iter().filter(|o| o.grant.is_some_and(|g| g.role >= Role::Read && !g.says_retain())).map(|o| o.actor).collect()
     }
+}
+
+/// Whether key `j` counts in `keys`, as one no record is held of does.
+pub(crate) fn stands(keys: &ThingKeys, j: &KeyId) -> bool {
+    !keys.frozen.contains(j) && !keys.failed.contains(j)
 }
 
 /// How what a key rests on stands at this node (`State::ground`).
@@ -683,8 +780,8 @@ impl State {
                 if p.keys.records.contains_key(k) {
                     rotator = Some(m.header.author);
                 }
-                let sealed = |b: &osis_schema::core_types::BoxKey| b.actor.thing().is_none_or(|x| x.is_public() || p.keys.sealed_to.get(b).is_some_and(|to| to.iter().all(|k| self.read_key(&x, k).is_some())));
-                if p.boxes.iter().any(|b| b.key == *k && reads(&b.actor) && sealed(b)) {
+                let sealed = |a: &Actor, to: &BTreeSet<KeyId>| a.thing().is_none_or(|x| x.is_public() || to.iter().all(|k| self.read_key(&x, k).is_some()));
+                if self.names(&c).iter().any(|(b, a, to)| b.key == *k && p.boxes.contains(b) && reads(a) && sealed(a, to)) {
                     bad.insert(m.header.author);
                 }
             }
