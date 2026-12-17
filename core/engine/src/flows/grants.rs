@@ -4,7 +4,7 @@
 
 use super::{Done, now_ts, put_grant};
 use crate::apply::validity::{actor_key, perm_grant};
-use crate::engine::{Engine, State, Tx};
+use crate::engine::{Core, Engine, State, Tx};
 use crate::error::{Error, Result};
 use crate::keys::act::{self, KeyWrite};
 use crate::Mutation;
@@ -370,10 +370,13 @@ impl Engine {
     }
 }
 
-/// What a leave of `actor` from `target` opens: every secret of its grant held here (spec/commits.md §2 Opens);
-/// none of a record grant, which no commit made.
-fn opens(core: &State, target: &Tid, actor: &Actor) -> Option<osis_commit::Opens> {
-    let secrets: Vec<[u8; 32]> = core.ix.held.secrets_of(target, actor).collect();
+/// What a leave of `actor` from `target` opens: every secret of its grant that what the leave names marks (spec/commits.md
+/// §2 Opens); none of a record grant, which no commit made.
+fn opens(core: &Core, target: &Tid, actor: &Actor) -> Option<osis_commit::Opens> {
+    let names: Vec<_> = core.role_head(target).names().copied().collect();
+    let now = osis_perm::timeline::key_of(osis_perm::Point { ts: core.peek_ts(), node: core.tid(), commit: CommitId([0; 32]) });
+    let marks = |s: &[u8; 32]| !core.find_opened(&names, &osis_commit::Opens { keys: None, secrets: vec![*s] }, actor, &now).is_empty();
+    let secrets: Vec<[u8; 32]> = core.ix.held.secrets_of(target, actor).filter(marks).collect();
     let keys = if let Actor::Key(k) = actor { core.keys_of(k).cloned() } else { None };
     (!secrets.is_empty()).then_some(osis_commit::Opens { keys, secrets })
 }

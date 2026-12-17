@@ -55,6 +55,8 @@ pub struct Acts {
     /// entries a unit judges come ahead of what rests on them.
     came: JMap<CommitId, crate::retention::needed::Since> = session,
     on: JSetMap<Tid, (Hop, By)> = apart,
+    /// The leaves held of each thing.
+    leaves: JSetMap<Tid, CommitId>,
     by: JSetMap<Hop, (Tid, By)> = apart,
 }
 }
@@ -156,20 +158,59 @@ impl State {
         Arc::new(out)
     }
 
-    /// Of the held role commits on `t` before `at`, latest first, the first that carries a mark `opens` opens for
-    /// `actor` (spec/commits.md §2 Opens), and whether an end of `actor` lies after it.
-    fn leaves_by(&self, t: &Tid, opens: &osis_commit::Opens, actor: &Actor, at: &osis_perm::paths::Key) -> Option<bool> {
-        let key = |c: CommitId, m: &Meta| osis_perm::timeline::key_of(osis_perm::Point { ts: m.header.ts, node: m.header.author, commit: c });
-        let mut before: Vec<_> = self.role_commits(t).map(|(c, m)| (key(c, m), m)).filter(|x| x.0 < *at).collect();
-        before.sort_by_key(|x| std::cmp::Reverse(x.0));
-        let mut ended = false;
-        for r in before.iter().filter_map(|(_, m)| Some((m.header.role.as_ref()?, &m.header.blind))) {
-            if opens.secrets.iter().any(|s| r.0.marks.binary_search(&osis_commit::grant_mark(s, r.1, actor)).is_ok()) {
-                return Some(ended);
-            }
-            ended |= r.0.ends.contains(actor);
+    /// The role commits before `at` that a leave naming `names` reaches by what each names and that carry a mark `opens`
+    /// opens for `actor` (spec/commits.md §2 Opens), latest first: none where one of its secrets opens nothing there.
+    ///
+    /// Invariant: a leave that gives hands them on with what it names, so whoever holds the leave holds them. And a
+    /// secret made up costs whoever reads it one look at what is named, however many more follow.
+    pub(crate) fn find_opened(&self, names: &[CommitId], opens: &osis_commit::Opens, actor: &Actor, at: &osis_perm::paths::Key) -> Arc<Vec<(osis_perm::paths::Key, CommitId)>> {
+        osis_base::costs::count("evidence: leaves opened", 1);
+        let (mut seen, mut go, mut marked) = (BTreeSet::new(), names.to_vec(), Vec::new());
+        while let Some(c) = go.pop() {
+            let Some(m) = self.ix.commits.get(&c).filter(|_| seen.insert(c)) else { continue };
+            go.extend(m.view.names.iter().copied());
+            let key = osis_perm::timeline::key_of(osis_perm::Point { ts: m.header.ts, node: m.header.author, commit: c });
+            marked.extend(m.header.role.as_ref().filter(|r| key < *at && !r.marks.is_empty()).map(|r| (key, c, r, &m.header.blind)));
         }
-        None
+        let mut out = BTreeSet::new();
+        for s in &opens.secrets {
+            let before = out.len();
+            out.extend(marked.iter().filter(|x| x.2.marks.binary_search(&osis_commit::grant_mark(s, x.3, actor)).is_ok()).map(|x| (x.0, x.1)));
+            if out.len() == before {
+                return Arc::default();
+            }
+        }
+        Arc::new(out.into_iter().rev().collect())
+    }
+
+    /// The commits that held leave `c` opens a mark of (`find_opened`), each with its place.
+    fn grants_left(&self, c: &CommitId) -> Arc<Vec<(osis_perm::paths::Key, CommitId)>> {
+        sure(Cutoff::get_in(&mut &*self, |s| &s.keys.left, c, |s, c| Ok(s.read_grants_left(c))))
+    }
+
+    fn read_grants_left(&self, c: &CommitId) -> Arc<Vec<(osis_perm::paths::Key, CommitId)>> {
+        let find = || {
+            let m = self.ix.commits.get(c)?;
+            let r = m.header.role.as_ref()?;
+            let at = osis_perm::timeline::key_of(osis_perm::Point { ts: m.header.ts, node: m.header.author, commit: *c });
+            Some(self.find_opened(&m.view.names, r.opens.as_ref()?, r.ends.first()?, &at)).filter(|x| !x.is_empty())
+        };
+        // what it names is held before it and fixed: found, it stays so
+        osis_base::memo::unrecorded(find).or_else(find).unwrap_or_default()
+    }
+
+    /// Whether the path commit `c` of `t` states lets grant, in reading `tl`, and nothing that ended it since left `c`
+    /// out: as far as its header says, it may have put the grants it marks.
+    fn may_put(&self, tl: &osis_perm::Timeline, t: &Tid, c: &CommitId, at: &osis_perm::paths::Key) -> bool {
+        let Some(m) = self.ix.commits.get(c) else { return false };
+        let h = &m.header;
+        let osis_commit::Paths::One(p) = &h.path else { return false };
+        let hops = self.rests_on(h, t, p.to(t), p.direct);
+        if !tl.lets_grant(&hops, at) {
+            return false;
+        }
+        let needs = if tl.admin_along(&hops, at) { osis_base::Role::Admin } else { osis_base::Role::Sync };
+        crate::apply::validity::stands_along(self, tl, c, h, &m.view, t, needs)
     }
 
     /// Whether leave `c` of `t` stands in reading `tl` (spec/commits.md §2 Basis, Opens), and whether it gives: judged by
@@ -181,13 +222,24 @@ impl State {
     pub(crate) fn leave(&self, tl: &osis_perm::Timeline, t: &Tid, c: &CommitId) -> Option<(bool, bool)> {
         let h = &self.ix.commits.get(c)?.header;
         let r = h.role.as_ref()?;
-        let (o, [actor]) = (r.opens.as_ref()?, r.ends.as_slice()) else { return r.opens.as_ref().map(|_| (false, false)) };
+        r.opens.as_ref()?;
+        let [actor] = r.ends.as_slice() else { return Some((false, false)) };
         let at = osis_perm::timeline::key_of(osis_perm::Point { ts: h.ts, node: h.author, commit: *c });
         let osis_commit::Paths::One(p) = &h.path else { return Some((false, false)) };
         let path = self.rests_on(h, t, p.to(t), p.direct);
         let dropped = tl.status(&osis_perm::WriteId(*c, 0)) == Some(osis_perm::paths::Status::Dropped);
-        let opened = self.leaves_by(t, o, actor, &at).filter(|_| !dropped && tl.admin_along(&path, &at));
-        Some((opened.is_some(), opened == Some(false)))
+        let left = self.grants_left(c);
+        let Some((put, by)) = left.iter().filter(|_| !dropped && tl.admin_along(&path, &at)).find(|(k, p)| self.may_put(tl, t, p, k)) else { return Some((false, false)) };
+        let ends = |x: &CommitId| self.ix.commits.get(x).is_some_and(|m| m.header.role.as_ref().is_some_and(|r| r.ends.contains(actor)));
+        let ended = self.ix.held.writes_on(*actor, t, None).any(|x| (*put..at).contains(&osis_perm::timeline::key_of(*x)) && x.commit != *by && ends(&x.commit));
+        Some((true, !ended))
+    }
+
+    /// The held leaves whose verdict (`leave`) may turn on the grants `hops`: those of their actor, and those of every
+    /// thing something on which rests on one, as what they open may.
+    pub(crate) fn leaves_by(&self, hops: &BTreeSet<Hop>) -> BTreeSet<CommitId> {
+        let on: BTreeSet<Tid> = hops.iter().flat_map(|h| self.ix.acts.by.get(h).into_iter().flatten().map(|x| x.0).chain([h.1])).collect();
+        on.iter().filter_map(|t| self.ix.acts.leaves.get(t)).flatten().copied().collect()
     }
 
     /// The grant that role commit `id` of header `h` rests on as a whole and that has not arrived, on the thing it
@@ -203,8 +255,9 @@ impl State {
         let record = |a: &Actor, t: &Tid| self.created(t).is_some_and(|r| r.actor() == *a);
         let written = |a: &Actor, t: &Tid| record(a, t) || crate::apply::validity::grant_before(self, a, t, &at);
         let leaves = r.ends.iter().find(itself);
+        let names = |r: &osis_commit::RoleHead| r.names().copied().collect::<Vec<_>>();
         match (leaves, &r.opens) {
-            (Some(a), Some(o)) if !record(a, &t) => self.leaves_by(&t, o, a, &osis_perm::timeline::key_of(at)).is_none(),
+            (Some(a), Some(o)) if !record(a, &t) => self.find_opened(&names(r), o, a, &osis_perm::timeline::key_of(at)).is_empty(),
             (Some(a), _) => !written(a, &t),
             (None, _) => key.is_some_and(|k| !written(&k, &h.author)),
         }
@@ -321,6 +374,12 @@ impl Core {
     pub(crate) fn note_rests(&mut self, id: &CommitId, m: Option<&Meta>) {
         let was = self.ix.acts.of.get(&(*id, false)).cloned();
         let now = m.map(|m| self.st.rests_by(id, m, was.as_ref())).unwrap_or_default();
+        if let Some(t) = now.first().or_else(|| was.as_ref()?.first()).map(|x| x.0) {
+            match m.is_some_and(|m| m.header.role.as_ref().is_some_and(|r| r.opens.is_some())) {
+                true => drop(self.st.ix.acts.leaves.insert(t, *id)),
+                false => drop(self.st.ix.acts.leaves.remove(&t, id)),
+            }
+        }
         self.st.ix.acts.set(&(*id, false), now);
         if m.is_none() {
             self.st.ix.acts.came.remove(id);

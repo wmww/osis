@@ -863,9 +863,8 @@ impl Core {
         // status moved (its body joins `actor.0` where the walk applies it); the deltas the walk's
         // change reaches (`osis_perm::paths::Changed`)
         let ops: BTreeSet<CommitId> = c.ops.iter().map(|w| w.0).collect();
-        // an end moves whether the leaves of its actor after it give (`State::leave`)
-        let ended: Vec<(osis_base::Actor, Tid)> = ops.iter().filter_map(|c| self.ix.held.grant_commit(c)).flat_map(|r| r.ops.iter().filter(|o| o.end != osis_perm::types::End::No).map(|o| (o.actor, o.target))).collect();
-        let leaves: BTreeSet<CommitId> = ended.iter().flat_map(|(a, t)| self.ix.held.writes_on(*a, t, None).map(|p| p.commit).collect::<Vec<_>>()).filter(|c| self.ix.commits.get(c).is_some_and(|m| m.header.role.as_ref().is_some_and(|r| r.opens.is_some()))).collect();
+        let hops = ops.iter().filter_map(|c| self.ix.held.grant_commit(c)).flat_map(|r| r.ops.iter().map(|o| (o.actor, o.target))).collect();
+        let leaves = self.st.leaves_by(&hops);
         self.judge_gives(ops.iter().copied().chain(leaves));
         let unmakings = c.walk.parts.iter().filter(|w| self.ix.commits.get(&w.0).is_some_and(|m| m.header.aspects.get(w.1 as usize).is_some_and(|a| crate::apply::validity::unmaking(&m.header, a)))).map(|w| w.0);
         let moved: BTreeSet<CommitId> = ops.iter().copied().chain(unmakings).chain(c.reached.iter().map(|w| w.0)).collect();

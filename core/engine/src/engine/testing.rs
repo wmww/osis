@@ -235,6 +235,15 @@ impl Engine {
         self.commit_hostile(m)
     }
 
+    /// Writes `m`, or where none a statement on `t`, along `path`, whatever gives it, as a hostile writer.
+    #[doc(hidden)]
+    pub fn sign_along(&mut self, t: &Tid, m: Option<crate::Mutation>, path: osis_commit::Path) -> Result<Option<CommitId>> {
+        self.commit_hostile(match m {
+            Some(m) => crate::Mutation { path: Some(path), ..m },
+            None => crate::Mutation::statement(*t, path),
+        })
+    }
+
     /// The secrets held here of `actor`'s grant on `t`.
     #[doc(hidden)]
     pub fn grant_secrets(&self, t: &Tid, actor: &osis_base::Actor) -> Vec<[u8; 32]> {
@@ -247,9 +256,10 @@ impl Engine {
         self.core.thing_keys(t).frozen.iter().copied().collect()
     }
 
-    /// The header of a leave from `t` by key actor `by`, opening `opens`, whatever it holds there; held nowhere.
+    /// The header of a leave from `t` by key actor `by`, opening `opens`, whatever it holds there, naming
+    /// `names` too; held nowhere.
     #[doc(hidden)]
-    pub fn sign_leave(&mut self, t: &Tid, by: &osis_crypto::KeyActor, opens: osis_commit::Opens) -> Result<crate::peer::Package> {
+    pub fn sign_leave(&mut self, t: &Tid, by: &osis_crypto::KeyActor, opens: osis_commit::Opens, names: &[CommitId]) -> Result<crate::peer::Package> {
         use osis_commit::{AspectWrite, CommitBuilder, Form, Kind, Path, RoleHead};
         let ts = self.core.peek_ts();
         let mut b = CommitBuilder::new(Kind::Role, ts, *t, Path::default(), Form::Commit);
@@ -259,7 +269,12 @@ impl Engine {
         let mut a = AspectWrite::new(*t, crate::flows::ak("roles.0")?, 1, 2, vec![0x80]);
         a.purge_by = osis_commit::retention::ROLE_PURGE_BY;
         b.aspects.push(a);
-        b.role = Some(RoleHead { ends: vec![actor], opens: Some(opens), basis: self.core.role_head(t).basis, ..RoleHead::default() });
+        b.role = Some(RoleHead { ends: vec![actor], opens: Some(opens), ..self.core.role_head(t) });
+        b.role.iter_mut().for_each(|r| {
+            r.beside.retain(|c| !names.contains(c));
+            r.basis.extend(names);
+            r.sort();
+        });
         let dedup = self.core.dedup(t).ok_or(Error::UnknownThing(*t))?;
         let mut rng = osis_crypto::SeededRng::from_u64(ts.to_u64());
         let built = b.build(by.sign(), &|_| Some(dedup.clone()), &mut osis_commit::MemoryBlobs::default(), &mut rng)?.commit;

@@ -332,7 +332,9 @@ fn a_statement_named_by_what_is_named() {
         assert!(w.nodes[4].engine.gives(&idle) && w.nodes[4].engine.gives(&stated));
         reopened(&mut w.nodes[4].copy().unwrap(), 5);
         // who signed it was removed before
-        before.made.iter().for_each(|p| drop(w.nodes[4].receive(p).unwrap()));
+        for p in &before.made {
+            w.nodes[4].receive(p).unwrap();
+        }
         assert!(!w.nodes[4].engine.gives(&p.id) && !w.nodes[4].engine.gives(&idle));
         reopened(&mut w.nodes[4].copy().unwrap(), 5);
         lower.insert(stated < idle);

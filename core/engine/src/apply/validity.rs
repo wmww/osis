@@ -787,6 +787,16 @@ fn read(core: &crate::engine::State, id: &CommitId, h: &Header, view: &View, car
     osis_perm::Held { id: *id, ts: h.ts, author: h.author, key: signing_key(core, view), parts, role: core.ix.held.held_commit(id), carriers }
 }
 
+/// Whether what role commit `id` of header `h` writes on `t`, held or not, stands in reading `tl` as what needs `needs`
+/// along its path: given just before it, and left out by no later lowering's list.
+pub(crate) fn stands_along(core: &State, tl: &osis_perm::Timeline, id: &CommitId, h: &Header, view: &View, t: &Tid, needs: Role) -> bool {
+    let (Some((path, direct, _)), Some(aspect)) = (stated(h, view, t), h.aspects.first().map(|a| a.ak.clone())) else { return false };
+    let delta = Delta { aspect, needs, purge_author: 0, class: DeltaClass::RoleClass };
+    let parts = vec![Part { on: *t, path, direct, kind: PartKind::Delta(delta) }];
+    let c = osis_perm::paths::Commit { id: *id, ts: h.ts, author: h.author, key: signing_key(core, view), parts };
+    matches!(tl.judge(&c, 0), Some(osis_perm::paths::Content::Valid(_)))
+}
+
 /// [author, the things `t` is written along] of the path commit `h` states for `t` (`stated`).
 pub(crate) fn chain(h: &Header, view: &View, t: &Tid) -> Option<Vec<Tid>> {
     stated(h, view, t).map(|(along, _, _)| std::iter::once(h.author).chain(along).collect())

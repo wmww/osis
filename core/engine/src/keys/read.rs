@@ -32,6 +32,8 @@ pub(crate) struct Views {
     whys: Cutoff<Tid, Option<Why>> = "keys: due",
     /// `State::marked`.
     pub(crate) marked: Cutoff<CommitId, Arc<BTreeSet<Actor>>> = "evidence: marked",
+    /// `State::grants_left`.
+    pub(crate) left: Cutoff<CommitId, Arc<Vec<(osis_perm::paths::Key, CommitId)>>> = "evidence: grants left",
     /// `State::hop_gives`.
     pub(crate) hops: Cutoff<(Actor, Tid), bool> = "used: hops",
     /// `State::role_there`.
@@ -49,6 +51,7 @@ impl Views {
         self.unspent.freeze(due);
         self.whys.freeze(due);
         self.marked.freeze(due);
+        self.left.freeze(due);
         self.hops.freeze(due);
         self.roles.freeze(due);
         self.uses.freeze(due);

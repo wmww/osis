@@ -148,12 +148,12 @@ fn a_follower_counts_keys_as_a_holder_does() {
     }
 }
 
-/// A leave from `on` by the key actor of node `by`, opening `secrets`, its grant written by nobody.
-fn leave_of(w: &mut World, by: usize, on: &str, secrets: Vec<[u8; 32]>) -> Package {
+/// A leave from `on` by the key actor of node `by`, opening `secrets` and naming `names`, its grant written by nobody.
+fn leave_of(w: &mut World, by: usize, on: &str, secrets: Vec<[u8; 32]>, names: &[CommitId]) -> Package {
     let t = w.things[on];
     let actor = w.nodes[by].engine.identity().actor().clone();
     let a = Actor::Key(actor.id());
-    let p = w.nodes[by].engine.sign_leave(&t, &actor, Opens { keys: Some(actor.keys().clone()), secrets }).unwrap();
+    let p = w.nodes[by].engine.sign_leave(&t, &actor, Opens { keys: Some(actor.keys().clone()), secrets }, names).unwrap();
     w.nodes.iter().for_each(|p| p.clock.advance(1_000));
     assert_eq!(CommitBlob::decode(&p.bytes).unwrap().header.role.unwrap().ends, [a]);
     p
@@ -168,7 +168,7 @@ fn a_leave_of_who_was_never_granted_anything() {
     for secrets in [vec![[7; 32]], another] {
         let mut w = w.copy();
         let before = w.keys_at(0, "M");
-        let p = leave_of(&mut w, 2, "M", secrets);
+        let p = leave_of(&mut w, 2, "M", secrets, &[]);
         for i in [0, 4, 5, 6] {
             w.serves(i, &header_of(&p)).unwrap();
             assert!(w.nodes[i].engine.pends(&p.id), "node {i}");
@@ -193,8 +193,8 @@ fn one_leave_for_each_grant() {
         w.tell();
         let secrets = w.nodes[0].engine.grant_secrets(&m, &a);
         assert_eq!(secrets.len(), 1, "a grant again repeats the secret");
-        let first = leave_of(&mut w, 2, "M", secrets.clone());
-        let second = leave_of(&mut w, 2, "M", secrets);
+        let first = leave_of(&mut w, 2, "M", secrets.clone(), &[]);
+        let second = leave_of(&mut w, 2, "M", secrets, &[]);
         for p in [&first, &second] {
             for i in [0, 4, 6] {
                 w.serves(i, p).unwrap();
@@ -203,6 +203,13 @@ fn one_leave_for_each_grant() {
         assert_eq!((gives(&w, &first), gives(&w, &second)), ([true; 3], [false; 3]), "round {round}");
         w.tell();
         assert!([4, 6].iter().all(|i| w.keys_at(*i, "M") == w.keys_at(0, "M")));
+    }
+    // one made up beside it opens nothing: the leave waits
+    let secrets = [w.nodes[0].engine.grant_secrets(&m, &a)[0], [7; 32]].into();
+    let p = leave_of(&mut w, 2, "M", secrets, &[]);
+    for i in [0, 4, 6] {
+        w.serves(i, &p).unwrap();
+        assert!(w.nodes[i].engine.pends(&p.id), "node {i}");
     }
 }
 
@@ -247,7 +254,7 @@ fn a_leave_of_one_marked_and_not_granted() {
     let stranger = Actor::Key(w.nodes[2].engine.identity().actor().id());
     w.signs_with(3, "M", &[], false, &[("#5", Some(Read))], &["roles.0"], |puts, _| puts.push((stranger, [9; 32])));
     w.tell();
-    let leaves = [leave_of(&mut w, 2, "M", vec![[9; 32]]), leave_of(&mut w, 2, "M", vec![[9; 32]])];
+    let leaves = [leave_of(&mut w, 2, "M", vec![[9; 32]], &[]), leave_of(&mut w, 2, "M", vec![[9; 32]], &[])];
     for p in &leaves {
         for i in [0, 4, 6] {
             w.serves(i, p).unwrap();
@@ -256,6 +263,42 @@ fn a_leave_of_one_marked_and_not_granted() {
     assert_eq!(leaves.map(|p| [0, 4, 6].map(|i| w.nodes[i].engine.gives(&p.id))), [[true; 3], [false; 3]]);
     w.tell();
     assert!([4, 6].iter().all(|i| w.keys_at(*i, "M") == w.keys_at(0, "M")));
+}
+
+// Marked by one who may grant nothing (hostile), a reader or an admin removed that dates it back: the leave of who it
+// marked gives nowhere, so no junk of one removed stays with whoever holds M or follows it. One that does not name what
+// marked it waits: who is handed the leave would lack the mark.
+#[test]
+fn a_leave_of_one_marked_by_who_may_not() {
+    let mut w = team();
+    w.grants(0, "M", "#3", Admin);
+    let k = Actor::Key(w.nodes[2].engine.identity().actor().id());
+    for by in [2, 3] {
+        let (mut w, mut back) = (w.copy(), w.copy());
+        let me = format!("#{by}");
+        let marks = back.signs_with(by, "M", &[], false, &[(&me, Some(Read))], &[], |puts, _| puts.push((k, [9; 32])));
+        let (named, unnamed) = (leave_of(&mut back, 2, "M", vec![[9; 32]], &[marks.id]), leave_of(&mut back, 2, "M", vec![[9; 32]], &[]));
+        w.nodes.iter().for_each(|p| p.clock.advance(10_000));
+        if by == 3 {
+            w.removes(0, "M", "#3");
+            w.note();
+            // who hears of the removal last took the leave at first
+            for p in [&marks, &named] {
+                w.serves(1, p).unwrap();
+            }
+            assert!(w.nodes[1].engine.gives(&named.id));
+            w.tell();
+        }
+        for i in [0, 1, 4] {
+            for p in [&marks, &named, &unnamed] {
+                w.serves(i, p).unwrap();
+            }
+            let e = &mut w.nodes[i].engine;
+            assert_eq!(e.holds_commit(&named.id), i != 4 || by == 3, "{me} at node {i}");
+            assert!(!e.gives(&named.id) && !e.gives(&marks.id), "{me} at node {i}");
+            assert!(e.pends(&unnamed.id), "{me} at node {i}");
+        }
+    }
 }
 
 // A thing's leave: signed by a member of the thing that leaves. Those who follow M judge it, shown that member's
