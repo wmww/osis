@@ -53,16 +53,19 @@ fn a_header_alone_stops_nobody() {
     for on in ["t", "M"] {
         for removed in [false, true] {
             for (ends, gives, list) in [(&[][..], Read, false), (&[], Admin, false), (&every, Admin, true), (&every, Read, false)] {
-                let mut w = World::new(4);
-                w.make(&["M", "t"]);
-                w.given(&[("M", "#1", Read), ("M", "#2", Read), ("t", "M", Read), ("t", "#1", Read), ("t", "#3", Write)]);
+                let mut w = osis_base::copying::cached(&format!("a header alone, removed {removed}"), || {
+                    let mut w = World::new(4);
+                    w.make(&["M", "t"]);
+                    w.given(&[("M", "#1", Read), ("M", "#2", Read), ("t", "M", Read), ("t", "#1", Read), ("t", "#3", Write)]);
+                    if removed {
+                        w.removes(0, "t", "#1");
+                        w.removes(0, "M", "#1");
+                        w.note();
+                        [0, 2, 3].into_iter().for_each(|i| w.sync(i));
+                    }
+                    w
+                }, World::copy);
                 let case = format!("{on}, removed {removed}, {ends:?}");
-                if removed {
-                    w.removes(0, "t", "#1");
-                    w.removes(0, "M", "#1");
-                    w.note();
-                    [0, 2, 3].into_iter().for_each(|i| w.sync(i));
-                }
                 w.gone.insert(1);
                 // its part ends them or gives itself admin: kept back
                 let says: Vec<(&str, Option<Role>)> = if ends.is_empty() { vec![("#1", Some(gives))] } else { ends.iter().map(|a| (*a, None)).collect() };
@@ -226,12 +229,15 @@ keeps_back! {
 }
 
 fn kept_back(on: &'static str, story: &str) {
-    let mut base = World::new(5);
-    // by "u", W knows who #1 is
-    base.make(&["M", "t", "u"]);
-    for (on, to, role) in [("u", "#1", Read), ("u", "#3", Write), ("M", "#4", Read), ("t", "M", Read), ("t", "#4", Read), ("t", "#3", Write), (on, "#2", Read)] {
-        base.grants(0, on, to, role);
-    }
+    let mut base = osis_base::copying::cached(&format!("kept back on {on}"), || {
+        let mut base = World::new(5);
+        // by "u", W knows who #1 is
+        base.make(&["M", "t", "u"]);
+        for (on, to, role) in [("u", "#1", Read), ("u", "#3", Write), ("M", "#4", Read), ("t", "M", Read), ("t", "#4", Read), ("t", "#3", Write), (on, "#2", Read)] {
+            base.grants(0, on, to, role);
+        }
+        base
+    }, World::copy);
     let (name, story) = STORIES.into_iter().find(|x| x.0 == story).unwrap();
     {
         let mut w = base.twin();

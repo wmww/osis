@@ -68,6 +68,10 @@ impl World {
 /// M, with a writer #1, a reader #2 and a reader #3; t and u, minted with it. #4 reads t alone and #5 keeps it in
 /// a blind store; #6 reads u.
 pub(super) fn team() -> World {
+    osis_base::copying::cached("team", build_team, World::copy)
+}
+
+fn build_team() -> World {
     let mut w = World::new(7);
     w.make(&["M"]);
     w.given(&[("M", "#1", Write), ("M", "#2", Read), ("M", "#3", Read)]);
