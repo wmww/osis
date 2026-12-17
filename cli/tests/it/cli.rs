@@ -273,9 +273,9 @@ fn pair_through(s: &S, held: &osis::Osis, d: &std::path::Path) {
             let mut i = std::io::BufReader::new(in_r);
             let args = ["osis", "--no-lan", "--timeout", "60s", "pair", "offer"];
             let code = run(args, Some(s.sel.clone()), Io { stdin: &mut i, stdout: &mut out_w, stderr: &mut e, tty: false });
-            // it ends once the new node has the grant: run without a daemon, it was its only source
+            // it ends once the new node has paired: run without a daemon, it was its only source
             let a = osis_account::Account::of(held).unwrap().unwrap().thing();
-            (code, held.status().unwrap().things[&a].state, String::from_utf8(e).unwrap())
+            (code, held.at(a, osis::core::DIAL).get().unwrap().unwrap().len(), String::from_utf8(e).unwrap())
         });
         let mut offer = String::new();
         let mut r = std::io::BufReader::new(&mut out_r);
@@ -284,7 +284,6 @@ fn pair_through(s: &S, held: &osis::Osis, d: &std::path::Path) {
         if let Ok(offer) = offer.trim().parse() {
             let joiner = Store::Dir(d.with_extension("joiner"));
             let mut cfg = osis::Config::default();
-            cfg.app.internals.no_listen = true;
             cfg.lan = osis::Lan::Off;
             cfg.dial = at;
             cfg.runtime = osis::Runtime::Own;
@@ -295,9 +294,9 @@ fn pair_through(s: &S, held: &osis::Osis, d: &std::path::Path) {
         drop(in_w);
         let mut rest = String::new();
         std::io::Read::read_to_string(&mut r, &mut rest).unwrap();
-        let (code, state, err) = run.join().unwrap();
+        let (code, dials, err) = run.join().unwrap();
         assert_eq!(code, 0, "pair offer: {offer}{err}");
-        assert_eq!(state, osis::SyncState::Synced, "the grant reached the new node");
+        assert_eq!(dials, 2, "the new node's entry beside this one's, when the offer ended");
         let joined = joined.unwrap();
         assert_eq!(rest.trim(), joined.node().to_uri(), "the new node, once it came");
         assert!(matches!(joined.close().unwrap(), osis::Close::Closed));

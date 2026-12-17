@@ -122,6 +122,26 @@ pub(crate) fn confirm<T>(ctx: &Ctx<'_>, f: impl Future<Output = osis::Result<T>>
     race(ctx.timeout()?, f).unwrap_or_else(|| Err(Error::Network("could not confirm this link yet; trying again is safe".into()))).map_err(Into::into)
 }
 
+/// Waits within `--timeout` until `done`, asked now and whenever what `watch` subscribes to calls
+/// back: whether it came.
+fn until(ctx: &Ctx<'_>, watch: impl FnOnce(Box<dyn FnMut() + Send>) -> osis::Result<osis::Subscription>, done: impl Fn() -> osis::Result<bool>) -> anyhow::Result<bool> {
+    let end = deadline(ctx.timeout()?);
+    let (tx, rx) = mpsc::channel();
+    let _sub = watch(Box::new(move || {
+        let _ = tx.send(());
+    }))?;
+    while !done()? {
+        let moved = match end {
+            None => rx.recv().is_ok(),
+            Some(e) => rx.recv_timeout(e.saturating_duration_since(Instant::now())).is_ok(),
+        };
+        if !moved {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// `wait_synced` on each of `scopes` in turn, all within one `--timeout`: whether all were done
 /// in time. The one wait on other nodes' copies, for `sync` and the delivering commands.
 fn synced(ctx: &Ctx<'_>, scopes: &[SyncScope]) -> anyhow::Result<bool> {
@@ -320,7 +340,15 @@ fn one_write(ctx: &mut Ctx<'_>, c: ScriptCmd) -> anyhow::Result<()> {
 fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
     let db = ctx.db.clone();
     match cmd {
-        Cmd::Init | Cmd::Pair(PairCmd::Join { .. }) | Cmd::Whoami => whoami(ctx),
+        Cmd::Init | Cmd::Whoami => whoami(ctx),
+        Cmd::Pair(PairCmd::Join { .. }) => {
+            whoami(ctx)?;
+            // paired. The offering node stays until it has this node's dial entry on the account: so
+            // does this one, unless that node is gone
+            let a = ctx.account()?.thing();
+            until(ctx, |mut f| db.on_status_change(move |_, _| f()), || Ok(db.status()?.things.get(&a).is_none_or(|t| t.state != osis::SyncState::Syncing)))?;
+            Ok(())
+        }
         Cmd::Hold { ref t } | Cmd::Unhold { ref t } => {
             let (node, hold) = (db.node(), matches!(cmd, Cmd::Hold { .. }));
             let mut w = db.write();
@@ -333,7 +361,8 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
         }
         Cmd::Pair(PairCmd::Offer) => {
             // print the offer, read the new node's request, print its node once it came, and stay
-            // until it has the grant: it could get it from nobody else
+            // until its dial entry on the account, its last act of pairing, came back: it could get
+            // the account from nobody else
             let account = ctx.account()?;
             let o = account.offer_pairing(&db)?;
             ctx.one("offer", o.offer())?;
@@ -344,7 +373,9 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
                 e => e.into(),
             })?;
             ctx.one("node", node.to_uri())?;
-            delivered(ctx, &[account.thing()])
+            let dials = db.at(account.thing(), osis::core::DIAL);
+            let came = until(ctx, |mut f| dials.on_change(move |_, _| f()), || Ok(dials.get()?.is_some_and(|d| d.contains_key(&osis::Weak(node)))))?;
+            if came { Ok(()) } else { Err(Error::Network("the node is added and has not got the account yet: it goes on as both nodes sync".into()).into()) }
         }
         Cmd::Node(NodeCmd::Ls) => {
             let ds = ctx.account()?.nodes(&db)?;

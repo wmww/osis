@@ -3,7 +3,7 @@
 //! told as clean and a kill as unclean at the next open, and nothing written through the daemon is
 //! lost either way (notes/cli.md Streaming, notes/notifications.md Failed store).
 
-use std::io::BufRead;
+use std::io::{BufRead, Write};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::Duration;
 
@@ -15,9 +15,14 @@ struct Store {
 }
 
 impl Store {
-    fn new(name: &str) -> Store {
+    fn empty(name: &str) -> Store {
         let s = Store { dir: super::cli::tmp(name), xdg: super::cli::tmp(&format!("{name}-xdg")) };
         std::fs::create_dir_all(&*s.xdg).unwrap();
+        s
+    }
+
+    fn new(name: &str) -> Store {
+        let s = Store::empty(name);
         assert!(s.run(&["init"]).status.success());
         s
     }
@@ -114,4 +119,29 @@ fn a_watch_ended_by_sigint_closes_cleanly() {
     assert!(first.contains("true"), "{first}");
     assert!(stop(&mut w, "INT"), "watch exits 0");
     assert!(!s.unclosed(), "the next open tells a clean end");
+}
+
+/// Two processes pair through a daemon's listener: each pairing command ends, done, without
+/// waiting out its time for the other.
+#[test]
+fn two_processes_pair() {
+    let (a, b) = (Store::new("pair-a"), Store::empty("pair-b"));
+    let mut d = a.cmd(&["serve", "--listen", "quic://127.0.0.1:0"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut lines = std::io::BufReader::new(d.stdout.take().unwrap()).lines().map_while(Result::ok);
+    let at = lines.next().unwrap();
+    assert!(lines.next().unwrap().ends_with(".sock"), "serve takes clients");
+    std::thread::spawn(move || lines.for_each(drop));
+    let mut offer = a.cmd(&["pair", "offer"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut offered = String::new();
+    let mut offer_out = std::io::BufReader::new(offer.stdout.take().unwrap());
+    offer_out.read_line(&mut offered).unwrap();
+    std::thread::spawn(move || offer_out.lines().for_each(drop));
+    let mut join = b.cmd(&["--dial", &at, "pair", "join", offered.trim()]).stdout(Stdio::piped()).spawn().unwrap();
+    let mut out = std::io::BufReader::new(join.stdout.take().unwrap()).lines().map_while(Result::ok);
+    writeln!(offer.stdin.take().unwrap(), "{}", out.next().unwrap()).unwrap();
+    assert!(offer.wait().unwrap().success(), "the offer ends with the node paired");
+    out.for_each(drop);
+    assert!(join.wait().unwrap().success());
+    assert_eq!(a.ok(&["node", "ls"]).lines().count(), 2);
+    assert!(stop(&mut d, "TERM"));
 }
