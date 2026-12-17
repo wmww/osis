@@ -7,4 +7,4 @@ N holds a role on M, and M one on t. Two admins of N remove each other; M's writ
 
 Seen in an engine world: node 0 and node 5 hold M on a side each with one current key, node 4 above with both. The same with the statements of M in its log, so leaving those out is not the cause: it follows from a grant being shown once used.
 
-**Directions**: a rotation of M made for a change of N's keys names N as used; or a follower that finds two current keys of M, neither superseding the other, asks for what divides them before it seals to either.
+**Direction**: in the spec, not built: issues/simple-keys-build.md §2 (whom a key is boxed for is a part of its own, shown to a follower only where it divides the keys).

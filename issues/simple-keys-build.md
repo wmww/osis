@@ -54,3 +54,47 @@ From each deleted file of main's core/engine, the properties not about the old k
 - Of the rest missed on both, most skip or repeat work. Not checked by any engine test and worth a look: the entries sync asks the engine about (`per_unit/facts.rs` `holds_entry`, `unit_body`; `per_unit/own.rs`; whether an ask that ended stays so, `waits/missing.rs`), left to osis-sync's tests.
 - In `keys/` the misses are guards another check repeats, or turn on a commit only a hostile writer signs: a key added at one that does not rest on its ends, a removal saying retain counted as a grant of read (`granted_by`). No engine test signs either.
 
+## 2. To build before landing: whom a key is boxed for is shown only where it divides
+The spec has it (spec/keys.md §1, §3; spec/sync-judgement.md Who is shown whom, §2 Reach, Evidence, Logs; spec/wire.md §7 `keys.0`, `seals.0`). The code does not. Closes issues/key-boxes-name-unused-actors.md and issues/fork-inside-an-unused-actor.md. Model: core/test/tla/keys/nested_fork.py.
+
+**One rule**: what a key's boxes are sealed to is a part of its own, `seals.0`. Who holds a thing holds it. An actor's log shows it only where a key so sealed does not count, or is frozen, in a reading the node holds; the follower then follows the log of the thing named and counts as a holder does. Nothing is written for it.
+
+**To change**
+- osis-schema, osis-keys: `Keys.sealed_to` becomes the aspect `seals.0`; closed marks become `Keys.closed` (they were `sealed_to` entries with no key). `well_formed`, `Said::of`, `closed`, `needs_write`, `KeyWriter` (what it writes), `Ring::open` (reads seals beside secrets). A box with no seal, or a seal with no box, where both parts are held, is not there (it was bad input of one part).
+- engine keys/mod.rs `Part`: the seals; `read_roles`, `rests`, `stranded_by` read them from there. A commit held without `seals.0` is read with no box.
+- closure/units.rs `log_parts`: `seals.0` by the one test (a key it names does not count or is frozen in a reading held, any side of a held fork). Reach (`reached_by`, `key_world`) goes by seals held. A log named in a shown seal is served as the log that shows it.
+- per_unit `carried`: under the units of a thing X that reads M and is read by it, M's unspent `seals.0` parts, sealed for X's readers.
+- Drop: the property text and tests that say a follower sees the thing actors boxed at an actor's keys.
+
+**What a follower or store reads the seals for today, and what replaces each**
+| read for | after |
+|---|---|
+| whether a key of M counts or is frozen by what it is sealed to (keys §1) | the seals, shown exactly where that is so |
+| Reach, and so which logs it follows | grants shown as evidence, and shown seals |
+| leads back, when sealing X to M (keys §6) | only a writer of an X that itself reads M needs it; it reads M, and is given the seals under X's units |
+| a rotation owed of M (keys §4) | nothing: only M's writers owe one, and they hold M |
+| what is unspent of N's keys (keys §9) | per node, as today: a follower keeps what a seal it holds names |
+| bad input of `keys.0` against `secrets.0` | judged where both parts are held; a follower never held `secrets.0` |
+| a challenge to M's keys (sync-opens §2) | M's current keys, by `keys.0`; one set per side once the fork is held |
+
+**Tests, by property** (each hostile case fails with its rule undone)
+1. *Not named*: a thing actor boxed at M's keys that never acted is named in nothing a follower or a store of T holds; the world of `hostile::a_member_is_shown_where_it_acts`, asserting on bytes held.
+2. *The fork inside* (the issue's engine world): N in M forked, M rotated on each side by its own writers; the writer of T above, once it met a holder of M that holds the fork, holds N's fork, counts its side's key of M alone, rotates T once, and whom its side removed opens no key of T made after. Before it met one it counts both, as a node that has not heard.
+3. *A liar holding back* (hostile): one of two holders of M shows the keys and never the seals; the follower rests as in 2 through the other.
+4. *A false seal* (hostile): a writer of M seals its key, by its word, to a key of a thing that does not count; holders and followers count alike (the part is shown), and one honest rotation of M ends it.
+5. *A needless showing* (hostile): a holder of M offers `seals.0` of keys nothing divides; a follower does not take it, and no store does.
+6. *A ring through a follower*: X reads M and M reads X, a writer of X that does not hold M; after a removal in M it leaves M out of X's new key until M has moved on (keys §6), as a holder of both does.
+7. *Counts alike*, again: follower and holder of M hold the same current keys after every step, with seals hidden.
+
+**Cost**: one aspect more in a rotation's commit (a header entry, about 50 bytes, and a section); no commit and no rotation more than today. `named` (a writer of M names N once it knows of the fork) costs a role commit of M per side and a third rotation of T in the worst order, and shows N to every follower for good.
+
+**Argued, not modelled**: 4 to 6. nested_fork.py has one follower and fixed sides.
+
+**Also found, not designed** (what else names or lets one test for a member that never acted):
+- **Actor names at connection** (spec/sync-opens.md §2): a node sends, hashed with the peer's challenge, the name of every thing actor it reads. A peer that knows M's tid, as every follower of M does, learns that this node, whose node thing it was just shown, reads M. This is the largest hole left.
+- **A removal names an ID** whether or not that ID ever held a grant: an admin can show any key or thing as "ended in M".
+- **A leave opens its secrets**: followers then see which earlier headers granted the leaver, when and signed by whom.
+- **A thing's creation record names its mint admin**, shown to every follower, acted or not.
+- **A statement** is written unasked by one member that takes a thing up through an actor, and by a node that proves itself or stamps: it is shown without its user doing anything.
+- **Marks** show how many grants a commit wrote; `floor` in a key record shows that a grant without history was made.
+- Looked at and found to show only who signed: header author and path, stamps and deletes, Show, Ended. A wanted thing's address goes to every peer and means something only to who knows the tid. `carries`, `check` and `kem` name no one. `secrets.0` goes in no log.
