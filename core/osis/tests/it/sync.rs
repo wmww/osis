@@ -590,3 +590,22 @@ fn an_actors_kind_is_not_guessed() {
     assert!(done && !kinds.is_empty());
     assert!(kinds.iter().all(|k| matches!(k, osis::ActorKind::Unknown | osis::ActorKind::Node)), "{kinds:?}");
 }
+
+// spec/sync-opens.md §6 Show: a joiner of a single-use link holds K by its node thing alone once L leaves, and the
+// sharer has none of that thing's log, so K is refused it. Its Show carries what makes its node thing an actor and
+// its keys, so the sharer follows that log, takes its key proof and knows it: it may grant it.
+#[test]
+fn a_single_use_joiner_is_known_to_the_sharer() {
+    use osis::GrantOpts;
+    let c = clock();
+    let net = ManualNet::new(c.clone());
+    let a = on(&net, 50, &c);
+    a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
+    let b = on(&net, 51, &c);
+    let (p, t) = (a.commit_with(|w| w.create_held()).unwrap(), a.commit_with(|w| w.create_held()).unwrap());
+    let bn = b.node();
+    let link = a.make_link(p, Role::Read, a.node(), LinkOpts { until: None, single_use: true }).unwrap();
+    assert_eq!(drive(&net, b.redeem(&link, bn)).unwrap(), p);
+    drive(&net, a.wait_known(bn)).unwrap();
+    a.grant(t, bn, Role::Read, GrantOpts::default()).unwrap();
+}

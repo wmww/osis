@@ -587,16 +587,22 @@ impl State {
         let me = self.tid();
         let (mut out, mut own) = (BTreeSet::new(), BTreeSet::new());
         let hops = self.timelines().path_hops(self.id.actor().id(), me, things, direct, *t).unwrap_or_default();
-        for (a, x) in hops.iter().filter(|(_, x)| *x != me) {
+        for (a, x) in &hops {
+            // whoever holds `t` and never heard of an actor on the path, this node's own thing included, counts this
+            // node as it by what makes it one, and its keys: its key proof is checked against them
+            if let Some(m) = a.thing() {
+                let keys = self.thing_keys(&m).current();
+                out.extend(self.role_commits(&m).filter(|(c, v)| self.gives(c) && (v.view.aspect(&m, "actor.0").is_some() || self.ix.said.get(c).is_some_and(|p| p.keys.records.keys().any(|k| keys.contains(k))))).map(|x| x.0));
+            }
+            if *x == me {
+                continue;
+            }
             let Some(on) = self.timelines().on(x) else { continue };
             out.extend(on.in_force(a));
             if x == t {
                 out.extend(self.defends(x, &[*a]));
                 continue;
             }
-            // whoever holds `t` and never heard of the actor counts this node as it by what makes it one, and its keys
-            let keys = self.thing_keys(x).current();
-            out.extend(self.role_commits(x).filter(|(c, m)| self.gives(c) && (m.view.aspect(x, "actor.0").is_some() || self.ix.said.get(c).is_some_and(|p| p.keys.records.keys().any(|k| keys.contains(k))))).map(|x| x.0));
             if signs(x) && (self.acts_as(a) || a.thing().is_some_and(|m| signs(&m))) {
                 own.insert((*a, *x));
             }
