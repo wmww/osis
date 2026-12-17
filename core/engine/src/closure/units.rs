@@ -113,7 +113,8 @@ impl State {
     /// Invariant: so a node that holds an actor names nobody on its roster to a holder of `t`, and one that only
     /// follows `t` reads it as its log shows it.
     fn seen_by(&self, t: &Tid) -> BTreeMap<Tid, SeenBy> {
-        let held = self.ix.closure.holds(t);
+        // a wanted thing's roster is held too, and judged by the logs it reaches
+        let held = self.ix.closure.holds(t) || self.ix.closure.wants(t) || self.on_way(t);
         let mut out: BTreeMap<Tid, SeenBy> = BTreeMap::new();
         let mut put = |m: Tid, s: SeenBy| {
             if !m.is_public() && m != *t {
