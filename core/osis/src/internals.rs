@@ -134,11 +134,11 @@ pub fn introduced<R>(from: &Osis, t: crate::Tid, to: &Osis, f: impl FnOnce() -> 
     let shown = from.engine(|e| {
         let on: std::collections::BTreeSet<_> = e.core.on_thing(&t).collect();
         let roles = on.into_iter().filter(|c| e.header(c).is_some_and(|h| h.kind == osis_commit::Kind::Role)).collect();
-        e.shown(None, &roles)
+        e.shown(None, &roles, &Default::default())
     })?;
     let p = to.engine(|e| e.open_pass());
     to.engine(|e| e.core.faults.shown.insert(t));
-    let r = to.engine(|e| e.take_shown(&shown)).map(|()| f());
+    let r = to.engine(|e| e.take_shown(&shown, None)).map(|()| f());
     to.engine(|e| e.core.faults.shown.remove(&t));
     to.engine(|e| e.close_pass(p))?;
     r
