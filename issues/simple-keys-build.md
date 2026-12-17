@@ -18,9 +18,12 @@ Left:
 - **A stamp shown by a source** before it is held: not fed; evidence entries are kept while the pass they came in is under way.
 - "Where the store holds no stamp of its own along that path" before a delete: not checked; shown once per connection.
 - **Tests, by property**, still owed, each with its rule undone: a lying store; cost at n and 10n. Show names no actor held without: `keys::peers::what_gives_a_role_shows_no_actor_granted_beside_it` checks it, but no one-line fault of the path choice was found that it catches (the role's `Need` loosened to sync still picks the direct grant).
-- **An ear finding, untraced**: in `hostile::a_store_refuses_the_stamp_of_one_removed`'s world, with Alice and Dan partitioned before anyone meets (Dan takes T up through Bob and Carol alone) and all others discovered, the ear reports at quiet "party 1 serves party 2 by Sync on #1 [and on Bob's account], which it has in no reading: Log". Not caused by this branch's last changes (seen with each undone). Whether the log was served wrongly or the ear's reach misses a way is not known.
+- **Failing past the default seeds, untraced; all fail the same at `aaf249ff5b`, before the last changes:**
+  - `forks::a_store_serves_every_side_of_a_fork_plain` with OSIS_FULL=1: 36 of 40 seeds, each at quiet "party i serves party j by Sync on X, which it has in no reading: Log". The same is heard in `hostile::a_store_refuses_the_stamp_of_one_removed`'s world with Alice and Dan partitioned before anyone meets ("party 1 serves party 2 by Sync on #1 [and Bob's account] ... Log"). Whether the log is served wrongly or the ear's reach misses a way is not known.
+  - `bent::one_bend_plain` and `two_bends_plain`, seeds 10..60: the Split part fails `Result::unwrap()` on `Err(Pending(team))` (one: 12 16 20 24 28 32; two: 10 15 20 25); two's seed 21 (Store, `Says(Asks)`, `Signs(Grafts)`): "node 3 has None on team, where the log gives Some(Sync)".
 
 ### Before landing
+- Run by hand, passing: `forks::a_store_serves_every_side_of_a_fork_plain` (osis-sync) with OSIS_FULL=1, and the bent seeds past the default (above).
 - What each of main's sync tests was, and what checks its rule now, is in the commit messages by name.
 - Not tested in the engine: `take_unresolved`; that a challenge set lacking a key is not sent.
 
