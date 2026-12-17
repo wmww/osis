@@ -155,6 +155,11 @@ impl State {
             // the grants on a ring through it, sealed for its readers (spec/sync-judgement.md §2 Evidence, Rings)
             let rings = self.read_through(t).iter().filter(|b| self.read_through(b).contains(t)).copied().collect::<Vec<_>>();
             rings.into_iter().for_each(|b| put(b, SeenBy { reader: true, ..SeenBy::default() }));
+            // a role commit of another thing opened under its units that pends here, for a log not followed yet or a
+            // record not held: what it is on, and whom its grants are said to name. So the log that brings what it
+            // waits for is followed, where reading held grants alone would wait for the commit itself
+            let opened = SeenBy { reader: true, store: !self.ix.closure.reads_now(t), log: false };
+            self.opened_on(t).into_iter().filter(|_| self.opens_reach(t)).for_each(|on| put(on, opened));
         }
         out
     }
@@ -178,12 +183,29 @@ impl State {
         self.ix.closure.reaches(t) || self.followed.contains(t)
     }
 
+    /// Whether what is opened under `t`'s units counts for its reach: it is held or wanted.
+    fn opens_reach(&self, t: &Tid) -> bool {
+        self.ix.closure.holds(t) || self.ix.closure.wants(t)
+    }
+
+    /// The things the role commits of other things opened under `t`'s units and pending here are on.
+    fn opened_on(&self, t: &Tid) -> BTreeSet<Tid> {
+        self.ix.acts.opened.get(t).into_iter().flatten().filter(|x| self.ix.pending.contains_key(&x.0)).map(|x| x.1).collect()
+    }
+
+    /// The things under whose units a role commit on `m` was opened and pends here.
+    fn opened_at(&self, m: &Tid) -> BTreeSet<Tid> {
+        self.ix.acts.opened_at.get(m).into_iter().flatten().filter(|x| self.ix.pending.contains_key(&x.0)).map(|x| x.1).collect()
+    }
+
     /// Whether `at` is true of a thing that reaches `m`, nearest first.
     fn reached_by(&self, m: &Tid, at: &mut dyn FnMut(&Tid) -> bool) -> bool {
         let mut seen = BTreeSet::from([*m]);
         let mut go = vec![*m];
         while let Some(y) = go.pop() {
-            for x in self.ix.held.named_on(y) {
+            // a held thing reaches what is opened under its units (`seen_by`)
+            let opened: Vec<Tid> = self.opened_at(&y).into_iter().filter(|x| self.opens_reach(x)).collect();
+            for x in self.ix.held.named_on(y).chain(&opened) {
                 if seen.insert(*x) {
                     if at(x) {
                         return true;

@@ -445,7 +445,13 @@ impl Engine {
             return Ok(Opened::Records(self.learn_records(now)?));
         }
         let env = Envelope::decode(&plain)?;
-        let Some(h) = self.held_resolved(env.header.clone())? else { return self.take_unresolved(env, &prefix, id) };
+        // a role commit of another thing that pends: reach reads what it is on (`State::seen_by`)
+        let other = env.header.aspects.first().map(|a| a.tid).filter(|t| env.header.kind.is_role() && *t != u.tid && u.kind != UnitKind::Log);
+        let Some(h) = self.held_resolved(env.header.clone())? else {
+            let took = self.take_unresolved(env, &prefix, id)?;
+            self.opened_under(u, other, &took);
+            return Ok(took);
+        };
         let ais = env.ais();
         if ais.iter().any(|ai| *ai >= h.aspects.len()) {
             return Err(Error::BadInput("part index out of range"));
@@ -502,7 +508,18 @@ impl Engine {
         let c = env.id();
         let took = self.take_opened(&opened.commit)?;
         self.run(|tx| note_blob(tx, &id, row))?;
-        Ok(Opened::Commit(c, took))
+        let took = Opened::Commit(c, took);
+        self.opened_under(u, other, &took);
+        Ok(took)
+    }
+
+    /// What `took` opened under `u`, a role commit of thing `on`, where it pends.
+    fn opened_under(&mut self, u: &Unit, on: Option<Tid>, took: &Opened) {
+        if let (Some(on), Opened::Commit(c, _)) = (on, took)
+            && self.core.ix.pending.contains_key(c)
+        {
+            self.core.note_opened_under(&u.tid, c, &on);
+        }
     }
 
     fn note_records(&mut self, b: &BlobId, tids: BTreeSet<Tid>) -> Result<()> {

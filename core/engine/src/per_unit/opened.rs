@@ -83,6 +83,7 @@ pub(crate) fn forget_thing(tx: &mut Tx<'_>, t: &Tid) {
 /// Commit `c` is held and pends no more.
 pub(crate) fn forget(tx: &mut Tx<'_>, c: &CommitId) {
     tx.core.ix.opened_under.take(OpenedUnder(()), c);
+    tx.core.forget_opened_under(c);
 }
 
 impl State {

@@ -74,6 +74,12 @@ pub struct Acts {
     stamp_by: JSetMap<Hop, Tid> = session,
     /// The things whose stamps wait for the record of each thing named.
     stamp_waits: JSetMap<Tid, Tid> = session,
+    /// Per thing, the role commits of other things opened under its units that pend here, each with the thing it
+    /// is on, and the things each was opened under: what reach reads of them (spec/sync-judgement.md §2 Logs, Reach).
+    pub(crate) opened: JSetMap<Tid, (CommitId, Tid)> = session,
+    /// The same the other way: per thing a commit is on, the commit and the thing it was opened under.
+    pub(crate) opened_at: JSetMap<Tid, (CommitId, Tid)> = session,
+    opened_of: JSetMap<CommitId, Tid> = session,
 }
 }
 
@@ -492,6 +498,26 @@ impl State {
 }
 
 impl Core {
+    /// Role commit `id` of thing `on` was opened under a unit of `t` and pends here.
+    pub(crate) fn note_opened_under(&mut self, t: &Tid, id: &CommitId, on: &Tid) {
+        self.st.ix.acts.opened.insert(*t, (*id, *on));
+        self.st.ix.acts.opened_at.insert(*on, (*id, *t));
+        self.st.ix.acts.opened_of.insert(*id, *t);
+    }
+
+    /// Commit `id` is neither held nor pending here: what was opened of it under other things' units goes.
+    pub(crate) fn forget_opened_under(&mut self, id: &CommitId) {
+        let under: Vec<Tid> = self.st.ix.acts.opened_of.get(id).into_iter().flatten().copied().collect();
+        for t in under {
+            let of: Vec<(CommitId, Tid)> = self.st.ix.acts.opened.get(&t).into_iter().flatten().filter(|x| x.0 == *id).copied().collect();
+            for x in &of {
+                self.st.ix.acts.opened.remove(&t, x);
+                self.st.ix.acts.opened_at.remove(&x.1, &(*id, t));
+            }
+            self.st.ix.acts.opened_of.remove(id, &t);
+        }
+    }
+
     /// Commit `id`, held as `m` (`None`: no more), rests on what its path states.
     pub(crate) fn note_rests(&mut self, id: &CommitId, m: Option<&Meta>) {
         let was = self.ix.acts.of.get(&(*id, false)).cloned();
