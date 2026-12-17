@@ -60,7 +60,7 @@ impl State {
 
     /// Whether this node knows by what it has or had a role on `x`: a write on a grant of its own, there or on an actor
     /// on the way to it. One that was removed asks nobody else.
-    fn had_by(&self, x: &Tid) -> bool {
+    pub(super) fn had_by(&self, x: &Tid) -> bool {
         self.ix.held.actors_of(x).any(|a| self.its_own(a))
     }
 

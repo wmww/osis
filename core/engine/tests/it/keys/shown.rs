@@ -409,6 +409,12 @@ fn an_act_through_two_actors() {
 #[test]
 fn evidence_goes_with_what_it_judged() {
     let mut w = team();
+    // they hold no strong to M: M would be wanted, and its grants that come kept (spec/sync-set.md §2)
+    let m = w.things["M"];
+    for i in [4, 5, 6] {
+        w.nodes[i].engine.unhold(Strong(m)).unwrap();
+    }
+    w.tell();
     let all: Vec<Package> = MEMBERS.iter().flat_map(|a| w.grants_of("M", a)).collect();
     for i in [4, 5, 6] {
         for p in &all {

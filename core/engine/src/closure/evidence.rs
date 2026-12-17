@@ -433,8 +433,7 @@ impl State {
     /// Whether a node keeps the `roles.0` part of held role commit `c`: it holds or wants its thing or is not done with it, the
     /// part came in a pass under way, the grant is one it has its own roles by, or something held or pending rests on it.
     fn keeps_grants(&self, c: &CommitId) -> bool {
-        // the roster of one wanted comes over several passes, and gives a role by it or is none of this node's
-        self.grants(c).is_none_or(|g| !g.held || self.keeps(&g.on, &g.of) || self.brings_logs(&g.on) && !self.flights.none() || self.ix.acts.came.get(c).is_some_and(|s| !self.flights.over(s)))
+        self.grants(c).is_none_or(|g| !g.held || self.keeps(&g.on, &g.of) || self.ix.acts.came.get(c).is_some_and(|s| !self.flights.over(s)))
     }
 
     /// Whether the `roles.0` part of a copy of role commit `h` held here without it, which carries `parts`, is one this
@@ -447,6 +446,13 @@ impl State {
     fn keeps(&self, on: &Tid, of: &BTreeSet<Actor>) -> bool {
         let cl = &self.ix.closure;
         if cl.holds(on) || self.followed.contains(on) || cl.left().contains_key(on) || crate::retention::forget::is_copy(self, on) || self.ix.needed.since(on).is_some() || crate::waits::held::waits_on(self, on) {
+            return true;
+        }
+        // Invariant (spec/sync-set.md §2): the roster of a thing wanted, and of an actor wanted for what it gives, stays
+        // until it shows the node a role of its own, held or ended: the actors it names are what the node asks for
+        // next, in a later pass, and one that gives it a role there is found by no other way. A grant it lost names
+        // its own actor, so a removed node keeps none of it.
+        if (cl.wants(on) || self.on_way(on)) && !self.had_by(on) {
             return true;
         }
         // what gives this node its own roles, through an actor it does not hold; and what judges a thing it holds, or

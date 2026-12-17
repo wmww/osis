@@ -543,3 +543,73 @@ fn a_store_shows_the_path_its_peer_had_not_heard_of() {
     let blobs = w.engine(2).commit_blobs(&c).unwrap();
     assert!(blobs.iter().any(|b| w.store(1).entry(&s, b).unwrap().is_some()), "Bob's store has her write");
 }
+
+/// Node 0 mints thing D and `deep` teams, the first granted write on D, each next one write on the one
+/// before, and node `bob`'s account write on the last; run. D and the teams.
+fn through_teams(w: &mut World, bob: usize, deep: usize) -> (Tid, Vec<Tid>) {
+    let d = make(w, 0, "hi");
+    let teams: Vec<Tid> = (0..deep).map(|_| make_actor(w, 0, "team")).collect();
+    let mut on = d;
+    for g in &teams {
+        w.write(0, |e| e.grant(&on, *g, &grant(Role::Write))).unwrap();
+        on = *g;
+    }
+    let account = w.node(bob).account.unwrap();
+    w.grants(0, on, account, &grant(Role::Write)).unwrap();
+    w.run();
+    (d, teams)
+}
+
+/// Node `bob` holds `d` by a strong in its node thing. Once `d`'s roster is there, `from` is cut off from it until every
+/// pass under way ended, so the teams it names are asked for in a later pass; run. Whether it writes `d`.
+fn gets_with_a_gap(w: &mut World, bob: usize, from: usize, d: Tid, teams: &[Tid]) -> bool {
+    let n = w.engine(bob).tid();
+    w.write(bob, |e| {
+        let mut m = Mutation::new();
+        m.op(n, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(d)) }).unwrap();
+        e.commit(m).unwrap();
+    });
+    let g = teams[0];
+    while !w.engine(bob).core.ix.held.named_on(g).any(|x| *x == d) {
+        assert!(w.step_or_wake(), "D's roster reaches node {bob}");
+    }
+    w.partition(from, bob);
+    w.run();
+    w.heal();
+    w.run();
+    w.engine(bob).role_on(&d) == Some(Role::Write)
+}
+
+// spec/sync-set.md §2 (an actor with a role on a wanted thing is wanted): Bob's node holds D, which Alice granted team G,
+// on which Bob writes; nothing else is shared between them. D's roster comes in one pass and G's role commits in a later
+// one: Bob's node keeps the roster between, so G's show it its role on D. Through two teams (G on D, G1 on G) the same.
+#[test]
+fn a_member_through_a_team_gets_its_thing() {
+    for deep in [1, 2] {
+        let mut w = World::new(0);
+        w.add_node();
+        w.add_node();
+        w.discover(0, 1);
+        w.discover(1, 0);
+        w.run();
+        let (d, teams) = through_teams(&mut w, 1, deep);
+        assert!(gets_with_a_gap(&mut w, 1, 0, d, &teams), "{deep} deep: Bob writes D");
+    }
+}
+
+// spec/sync-store.md Properties (a reader gets in at a store): the same with Alice's node off, Bob's node meeting
+// Carol's alone, which keeps D and G in a blind store.
+#[test]
+fn a_member_through_a_team_gets_its_thing_at_a_store() {
+    let mut w = crate::harness::history::world_of(0, 3, 3);
+    let (d, teams) = through_teams(&mut w, 2, 1);
+    let carol = w.node(1).account.unwrap();
+    for t in [d, teams[0]] {
+        w.told(0, t, carol, &grant(Role::Sync)).unwrap();
+        w.run();
+        root_strong(&mut w, 1, t, true);
+        assert_eq!(w.store(1).synced(&Unit::kept(t)), Some(Holding::Kept), "Carol's node keeps it in a blind store");
+    }
+    w.power_off(0);
+    assert!(gets_with_a_gap(&mut w, 2, 1, d, &teams), "Bob writes D");
+}
