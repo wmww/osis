@@ -7,4 +7,4 @@ Seen by hand: Alice's `serve` (LAN on) stopped with SIGINT; a `status --watch` o
 
 Cause guessed: `shutdown_background` drops quinn's endpoint tasks right after the driver ends, before they send what `close` queued. Not reproduced with the LAN off: cli `lifecycle` tests over `quic://127.0.0.1` passed with and without the pause, so the pause was not kept (no failing test).
 
-Direction: close the transports in the driver before it returns and wait for each endpoint to have sent its close (quinn's `wait_idle`, bounded), rather than a picked pause. Test over the LAN or with a P2P listener, where it shows.
+Direction: close the transports in the driver before it returns and wait for each endpoint to have sent its close (quinn's endpoint idle wait, bounded), rather than a picked pause. Test over the LAN or with a P2P listener, where it shows.
