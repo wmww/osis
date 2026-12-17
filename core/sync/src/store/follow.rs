@@ -35,7 +35,7 @@ pub struct Follow {
     carriers: Carriers,
     /// The blobs waiting commits come to want (`Engine::wants_feed`).
     wants: Option<Feed<BlobId>>,
-    stamps: Stamps,
+    stamps: StampPaths,
 }
 
 /// A stamp's path, by how many entries bear it.
@@ -44,14 +44,21 @@ type Borne = (u32, Arc<osis_blob::Along>);
 /// Per thing, the stamps the entries of its units bear, each with how many do: told to the engine as they come and
 /// go (`Engine::set_stamped`), which carries what their paths rest on under those units
 /// (spec/sync-judgement.md §2 Evidence).
-#[derive(Clone, Default)]
-struct Stamps {
+#[derive(Clone)]
+struct StampPaths {
     of: BTreeMap<(Unit, BlobId), [u8; 32]>,
     on: BTreeMap<osis_base::Tid, BTreeMap<[u8; 32], Borne>>,
-    moved: BTreeSet<osis_base::Tid>,
+    /// Per thing, the paths last told.
+    told: Effects<osis_base::Tid, BTreeSet<[u8; 32]>>,
 }
 
-impl Stamps {
+impl Default for StampPaths {
+    fn default() -> StampPaths {
+        StampPaths { of: BTreeMap::new(), on: BTreeMap::new(), told: Effects::new("store: stamp paths told") }
+    }
+}
+
+impl StampPaths {
     /// Entry `b` of S bears `now`.
     fn note(&mut self, s: Unit, b: BlobId, now: Option<&osis_blob::Stamp>) {
         if s.kind == osis_blob::UnitKind::Log {
@@ -72,14 +79,14 @@ impl Stamps {
             x.0 -= 1;
             if x.0 == 0 {
                 on.remove(&w);
-                self.moved.insert(s.tid);
+                self.told.want(s.tid);
             }
         }
         if let (Some(id), Some(st)) = (id, now) {
             let x = self.on.entry(s.tid).or_default().entry(id).or_insert_with(|| (0, st.by.clone()));
             x.0 += 1;
             if x.0 == 1 {
-                self.moved.insert(s.tid);
+                self.told.want(s.tid);
             }
         }
     }
@@ -91,15 +98,21 @@ impl Stamps {
     }
 
     fn tell(&mut self, engine: &mut Engine) -> Result<bool> {
-        let moved = std::mem::take(&mut self.moved);
-        for t in &moved {
-            let by: Vec<Arc<osis_blob::Along>> = self.on.get(t).into_iter().flat_map(|x| x.values()).map(|x| x.1.clone()).collect();
-            if by.is_empty() {
-                self.on.remove(t);
+        let mut acted = false;
+        for t in self.told.due() {
+            let ids = || self.on.get(&t).map(|x| x.keys().copied().collect()).unwrap_or_default();
+            if self.told.settle(&t, ids).is_none() {
+                continue;
             }
-            engine.set_stamped(t, &by).local()?;
+            let by: Vec<Arc<osis_blob::Along>> = self.on.get(&t).into_iter().flat_map(|x| x.values()).map(|x| x.1.clone()).collect();
+            if by.is_empty() {
+                self.on.remove(&t);
+                self.told.unwant(&t);
+            }
+            engine.set_stamped(&t, &by).local()?;
+            acted = true;
         }
-        Ok(!moved.is_empty())
+        Ok(acted)
     }
 }
 
@@ -322,7 +335,7 @@ impl Default for Follow {
     fn default() -> Follow {
         let mut caps = Effects::new("store: caps");
         caps.want(());
-        Follow { set: SyncsFollow::default(), caps, keys: Effects::new("store: unit keys"), shut: Shut::new(), entries: None, unnamed: None, anew: None, carriers: Carriers::default(), wants: None, stamps: Stamps::default() }
+        Follow { set: SyncsFollow::default(), caps, keys: Effects::new("store: unit keys"), shut: Shut::new(), entries: None, unnamed: None, anew: None, carriers: Carriers::default(), wants: None, stamps: StampPaths::default() }
     }
 }
 

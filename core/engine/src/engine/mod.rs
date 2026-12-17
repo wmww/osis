@@ -2122,7 +2122,7 @@ impl Engine {
         fresh.compaction = std::mem::take(&mut self.core.compaction);
         fresh.faults.pulled_anew = self.core.faults.pulled_anew.take();
         fresh.kept_at_readers = std::mem::take(&mut self.core.kept_at_readers);
-        fresh.shown_grants = std::mem::take(&mut self.core.shown_grants);
+        fresh.shown_grants = self.core.shown_grants.clone();
         // the passes in flight are sync's, stated between transactions
         fresh.flights = std::mem::take(&mut self.core.flights);
         // loose records are carried by sync's entries, with the table judging them

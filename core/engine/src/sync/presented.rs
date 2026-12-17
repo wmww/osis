@@ -37,7 +37,7 @@ impl Presented {
 
     /// The actors it signs as: each key actor, and each thing on a path it claims, whose grants on the next its
     /// proof rests on.
-    pub fn signers(&self) -> BTreeSet<Actor> {
+    pub fn signed_as(&self) -> BTreeSet<Actor> {
         self.signed.iter().flat_map(|(k, claims)| std::iter::once(Actor::Key(*k)).chain(claims.iter().flatten().map(|t| Actor::Thing(*t)))).collect()
     }
 

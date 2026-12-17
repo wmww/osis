@@ -148,7 +148,7 @@ impl State {
     /// then; nor of a header alone on a thing this node does not hold, which its log shows by what it rests on.
     ///
     /// Invariant: a grant write's part reads valid whatever its path (the timeline judges it), so it says nothing of
-    /// where the path ends: else one signed along a path through an actor its signer was removed from rests on that
+    /// where the path ends: else one signed along a path through an actor its author was removed from rests on that
     /// actor's grants, and who holds the actor shows them with it.
     fn cut(&self, c: &CommitId) -> Arc<Cuts> {
         let Some(m) = self.ix.commits.get(c) else { return Arc::default() };

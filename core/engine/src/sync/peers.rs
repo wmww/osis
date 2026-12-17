@@ -438,11 +438,11 @@ impl Engine {
     /// show it to every other holder of the thing.
     pub fn take_shown(&mut self, shown: &Certificates, on: Option<(u64, &Presented)>) -> Result<()> {
         if let Some((conn, p)) = on {
-            let signers = p.signers();
+            let signed = p.signed_as();
             for v in &shown.commits {
                 let Ok(b) = osis_commit::CommitBlob::decode(&osis_base::cbor::encode(v)) else { continue };
                 let id = b.id();
-                if b.header.kind.is_role() && self.judged(|st| crate::closure::evidence::said(st, &b.header, &id, &b.parts)).iter().any(|a| signers.contains(a)) {
+                if b.header.kind.is_role() && self.judged(|st| crate::closure::evidence::said(st, &b.header, &id, &b.parts)).iter().any(|a| signed.contains(a)) {
                     self.core.shown_grants.update(id, |x| Some(x.unwrap_or_default().into_iter().chain([conn]).collect()));
                 }
             }
