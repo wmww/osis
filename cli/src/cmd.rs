@@ -332,8 +332,10 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             Ok(())
         }
         Cmd::Pair(PairCmd::Offer) => {
-            // print the offer, read the new node's request, print its node once it came
-            let o = ctx.account()?.offer_pairing(&db)?;
+            // print the offer, read the new node's request, print its node once it came, and stay
+            // until it has the grant: it could get it from nobody else
+            let account = ctx.account()?;
+            let o = account.offer_pairing(&db)?;
             ctx.one("offer", o.offer())?;
             let mut line = String::new();
             ctx.stdin.read_line(&mut line)?;
@@ -341,7 +343,8 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
                 Error::Network(_) => exit(6, "pairing did not finish: the new node did not come in time"),
                 e => e.into(),
             })?;
-            ctx.one("node", node.to_uri())
+            ctx.one("node", node.to_uri())?;
+            delivered(ctx, &[account.thing()])
         }
         Cmd::Node(NodeCmd::Ls) => {
             let ds = ctx.account()?.nodes(&db)?;

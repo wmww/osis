@@ -24,7 +24,7 @@ Commands and flags are documented in `cli/src/args.rs` (`osis --help`). The valu
 - **Paths**: without a schema `[n]` is a map key when writing, and is refused where the saved value is a list. It never silently writes a map over a list.
 - **`write` scripts**: one script is one commit. A line's token is one value. `create --as NAME` makes `$NAME` usable after it.
 - **`edit`**: the value goes to a new private temp file, removed whatever the editor does.
-- **Pairing** is two lines the user carries between nodes. Both commands wait, and an offer whose node never came adds no node.
+- **Pairing** is two lines the user carries between nodes. Both commands wait, the offer until the new node has its grant, and an offer whose node never came adds no node.
 - **Thin client**: `--node ADDR --client-secret FILE`, with no store. It must name an admin when creating (`create --admin G`).
 - **`-v`** prints the node's notifications to stderr while a networked command runs.
 

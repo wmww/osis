@@ -272,7 +272,10 @@ fn pair_through(s: &S, held: &osis::Osis, d: &std::path::Path) {
             let (mut out_w, mut e) = (out_w, Vec::new());
             let mut i = std::io::BufReader::new(in_r);
             let args = ["osis", "--no-lan", "--timeout", "60s", "pair", "offer"];
-            (run(args, Some(s.sel.clone()), Io { stdin: &mut i, stdout: &mut out_w, stderr: &mut e, tty: false }), String::from_utf8(e).unwrap())
+            let code = run(args, Some(s.sel.clone()), Io { stdin: &mut i, stdout: &mut out_w, stderr: &mut e, tty: false });
+            // it ends once the new node has the grant: run without a daemon, it was its only source
+            let a = osis_account::Account::of(held).unwrap().unwrap().thing();
+            (code, held.status().unwrap().things[&a].state, String::from_utf8(e).unwrap())
         });
         let mut offer = String::new();
         let mut r = std::io::BufReader::new(&mut out_r);
@@ -292,8 +295,9 @@ fn pair_through(s: &S, held: &osis::Osis, d: &std::path::Path) {
         drop(in_w);
         let mut rest = String::new();
         std::io::Read::read_to_string(&mut r, &mut rest).unwrap();
-        let (code, err) = run.join().unwrap();
+        let (code, state, err) = run.join().unwrap();
         assert_eq!(code, 0, "pair offer: {offer}{err}");
+        assert_eq!(state, osis::SyncState::Synced, "the grant reached the new node");
         let joined = joined.unwrap();
         assert_eq!(rest.trim(), joined.node().to_uri(), "the new node, once it came");
         assert!(matches!(joined.close().unwrap(), osis::Close::Closed));
