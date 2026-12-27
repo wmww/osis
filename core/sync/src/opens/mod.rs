@@ -574,9 +574,9 @@ impl Opens {
         let shares = |id: &RecordId| self.records.get(id).is_some_and(|r| !but(r.node, self.on.get(id).copied()) && self.serves(*id, s));
         let unfound = |(id, c): (&ConnId, &Conn)| c.lost_to.is_none() && !but(c.node, Some(*id)) && !(c.stated && c.rec.and_then(|r| self.records.get(&r)).is_some_and(|r| r.found));
         // a store that named the thing's kept unit and shares it once this node answered: what it holds stands as
-        // the log, and may bring what the thing unit lacks
+        // the log, and may bring what the thing unit lacks. One without a role there is given none, whatever it names
         let kept = Unit::kept(s.tid);
-        let named = |id: &RecordId| self.on.contains_key(id) && self.records.get(id).is_some_and(|r| r.asks.contains(&kept.name()) && !r.members.contains_key(&kept) && !but(r.node, self.on.get(id).copied()));
+        let named = |id: &RecordId| self.on.contains_key(id) && self.records.get(id).is_some_and(|r| r.asks.contains(&kept.name()) && !r.members.contains_key(&kept) && !but(r.node, self.on.get(id).copied())) && self.actors_of(*id).is_some_and(|a| [kept, Unit::thing(s.tid)].iter().filter_map(|u| self.set.naming(u)).any(|n| share::role_of(n, a).is_some()));
         let asked = || s.kind != UnitKind::Permissions && self.askers.get(&share::split(&kept.name()).1).into_iter().flatten().any(named);
         self.stamps.held.get(s).into_iter().flatten().any(shares) || asked() || self.conns.iter().any(unfound) || self.naming(s, but)
     }

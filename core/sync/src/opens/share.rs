@@ -166,7 +166,7 @@ fn named_to(n: Option<&Naming>, s: &Unit, actors: &Roles) -> Option<SourceClass>
 }
 
 /// The role a peer served as `actors` has by `n`'s roster.
-fn role_of(n: &Naming, actors: &Roles) -> Option<Role> {
+pub(super) fn role_of(n: &Naming, actors: &Roles) -> Option<Role> {
     actors.iter().filter_map(|(a, most)| n.to.get(a).map(|r| *r.min(most))).max()
 }
 

@@ -1531,3 +1531,22 @@ fn whatever_was_lost_two_share_what_stands() {
         assert_eq!(got, want, "seed {seed}: {did:?}");
     }
 }
+
+// promise: peer-word-bounded
+// §4: a stranger that says it keeps a thing in a blind store is waited for on nothing of it: not by a pass, nor by who
+// leaves the thing. One the roster gives a role is, until it is answered.
+#[test]
+fn a_stranger_naming_a_thing_is_not_waited_for() {
+    let mut w = Nodes::new(2);
+    w.writes(&[0], t(1), 1, (a(0), Some(Read)));
+    let (_, c0) = w.connect(1, 0);
+    w.nodes[0].opens.answered_a_pull(c0);
+    let units = vec![osis_proto::Named::new(Unit::kept(t(1)).name(), Some(Blind))];
+    w.nodes[0].took(c0, Incoming::Push(Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units, more: false, at: None }));
+    w.run();
+    let waited = |w: &Nodes| w.nodes[0].opens.waited(&Unit::thing(t(1)), |_, _| false);
+    assert!(!waited(&w));
+    w.nodes[0].facts.writes.entry(t(1)).or_default().insert(2, (a(1), Some(Sync)));
+    w.nodes[0].settle();
+    assert!(waited(&w));
+}
