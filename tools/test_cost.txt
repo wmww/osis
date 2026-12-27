@@ -12,3 +12,4 @@ osis-kit/it 150
 osis-perm/it 84
 osis-sync/it 1200
 osis/it 480
+roles-model/roles_model 320
