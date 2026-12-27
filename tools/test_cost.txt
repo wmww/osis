@@ -9,5 +9,6 @@ osis-crdt/osis_crdt 82
 osis-engine/it 2600
 osis-engine/osis_engine 130
 osis-kit/it 150
+osis-perm/it 84
 osis-sync/it 1200
 osis/it 480
