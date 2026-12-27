@@ -2,7 +2,7 @@
 //! fail, switches and counts. Nothing sets any of it in a product.
 
 use crate::sync::Unit;
-use osis_base::{Ak, CommitId, Tid};
+use osis_base::{CommitId, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The module doc.
@@ -10,11 +10,6 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Faults {
     /// Let local commits break the writer-side role rules (to test receivers).
     pub skip_writer_rules: bool,
-    /// This node answers no removal with addenda (an oracle checking that reads are a function of
-    /// the received commits: `Engine::write_addenda`).
-    pub no_addenda: bool,
-    /// Aspects whose deltas `Engine::commit_forged` replaces by bytes that do not decode.
-    pub forge_bad: BTreeSet<(Tid, Ak)>,
     /// Each commit built past the writer's rules, as sent, by ID (`Engine::take_forged`): one
     /// transaction may build more than the commit asked for (a writer's compaction after it).
     pub forged: BTreeMap<CommitId, Vec<u8>>,

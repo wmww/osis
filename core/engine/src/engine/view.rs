@@ -222,11 +222,6 @@ impl View {
         self.read(|j| super::large::read_value(j, tid, link, max_len, room))
     }
 
-    /// Whether blob `id` is held (`Engine::holds_blob`).
-    pub fn has_blob(&self, id: &osis_base::BlobId) -> Result<bool> {
-        self.read(|j| j.held_blob(id))
-    }
-
     /// The local state fragment of `(tid, ak)` (tests, simulator invariants).
     pub fn state(&self, tid: &Tid, ak: &Ak) -> Result<Option<Fragment>> {
         self.read(|j| j.state(tid, ak))

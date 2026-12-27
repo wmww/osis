@@ -869,12 +869,10 @@ pub(crate) fn build_and_apply(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Res
     let built = build(tx, plan, deltas)?;
     let id = built.commit.id();
     // rights are checked before anything leaves the node: a request dropping nothing is refused
-    if !tx.core.faults.skip_writer_rules {
-        crate::retention::check_request(tx.core, &built.commit.header, &id)?;
-    }
-    // hostile test authors: the blob as sent, whatever this node's own copy drops of it
-    if !tx.core.faults.forge_bad.is_empty() || tx.core.faults.skip_writer_rules {
-        tx.core.faults.forged.insert(id, built.commit.encode());
+    match tx.core.faults.skip_writer_rules {
+        false => crate::retention::check_request(tx.core, &built.commit.header, &id)?,
+        // hostile test authors: the blob as sent, whatever this node's own copy drops of it
+        true => drop(tx.core.faults.forged.insert(id, built.commit.encode())),
     }
     let received = tx.now();
     crate::apply::apply_local(tx, &built.commit, built.signed, received)?;
@@ -920,9 +918,6 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
                 return Err(Error::Misuse("counter moved under the writer"));
             }
         }
-        // hostile test authors only (`Engine::commit_forged`): the header hashes what is sent, one
-        // undecodable delta
-        let bytes = if tx.core.faults.forge_bad.contains(&(d.tid, d.ak.clone())) { osis_base::encode(&osis_base::Value::List(vec![osis_base::Value::Int(1)])) } else { bytes };
         writes.push(AspectWrite { tid: d.tid, ak: d.ak, lo: d.lo, hi: d.hi, delta: bytes, purge_by, purge_on_replace, expires, replaces: d.replaces, original_floor: d.original_floor });
     }
     let stated = stated_paths(tx.core, &plan, &writes, &grants)?;
@@ -985,15 +980,6 @@ impl Engine {
         t
     }
 
-    /// Tests: `new_actor_in`, committed.
-    #[doc(hidden)]
-    pub fn new_actor(&mut self, admin: Tid) -> Result<Tid> {
-        let mut m = Mutation::new();
-        let t = self.new_actor_in(&mut m, admin);
-        self.commit(m)?;
-        Ok(t)
-    }
-
     /// Tests: `new_thing` ending at `expires`, with every write of `m` so far.
     #[doc(hidden)]
     pub fn new_expiring_thing(&mut self, m: &mut Mutation, admin: Tid, expires: Option<Time>) -> Tid {
@@ -1003,17 +989,6 @@ impl Engine {
             m.expires_all(at);
         }
         t
-    }
-
-    /// Tests: the record of a new thing minted with admin `admin`, its holding strong (`hold_where_it_lives`)
-    /// committed first, so the commit that makes it can carry its creation alone.
-    #[doc(hidden)]
-    pub fn held_record(&mut self, admin: Tid) -> Result<CreationRecord> {
-        let rec = self.thing_record(admin, None);
-        let mut m = Mutation::new();
-        self.hold_where_it_lives(&mut m, rec.tid(), admin);
-        self.commit(m)?;
-        Ok(rec)
     }
 
     /// Tests: writes in `m` the strong that holds `t`, minted with admin `admin` (spec/sync-set.md §2

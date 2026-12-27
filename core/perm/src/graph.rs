@@ -366,12 +366,6 @@ impl<'a> View<'a> {
         self.roles_walk(x, false).0
     }
 
-    /// `roles_from`, and the earliest `until` of a grant it followed: the answer holds at any
-    /// later ts before it.
-    pub fn roles_from_until(&self, x: &Actor) -> (BTreeMap<Tid, Role>, Option<Time>) {
-        self.roles_walk(x, false)
-    }
-
     /// The highest role at which a path from `x` gives may-grant on each thing it reaches
     /// (spec/permissions.md §2.3 Path's may-grant): `roles_from` over the edges that let grant
     /// (giving admin or carrying the flag). Invariant: a may-grant grant's every hop lets

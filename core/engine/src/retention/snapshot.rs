@@ -75,10 +75,6 @@ impl Carried {
     pub(crate) fn meets<'a>(&self, own: impl IntoIterator<Item = &'a Owned>) -> bool {
         self.0.meets_owned(own)
     }
-    /// The runs of its writes (its memory).
-    pub(crate) fn len(&self) -> usize {
-        self.0.0.values().map(Vec::len).sum()
-    }
     pub(crate) fn spans(&self) -> &Spans {
         &self.0
     }

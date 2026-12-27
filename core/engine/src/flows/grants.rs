@@ -456,13 +456,6 @@ impl Engine {
         new.is_none() || self.core.timelines().get(target).is_some_and(|tl| tl.audits(&actor.into(), target, new, self.core.peek_ts()))
     }
 
-    /// The things a lowering of `actor` on `target` puts in question (spec/validity.md §1.4): what a
-    /// caller syncs first when it wants the removal to keep more (spec/validity.md §1.8).
-    pub fn removal_scope(&self, target: &Tid, actor: impl Into<Actor>) -> BTreeSet<Tid> {
-        let scope = crate::apply::receipt::scope_of(&self.core, &[(actor.into(), *target)]);
-        scope.roles.values().chain(scope.content.values()).flatten().copied().collect()
-    }
-
     /// The frontier grant writes `ops` on `target`, stamped now, carry (spec/validity.md §1.7
     /// List): what this node received of the commits resting on the grants they lower
     /// (`receipt::scope_of`), and its own cover of what it no longer holds the ID of

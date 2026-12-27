@@ -35,13 +35,6 @@ impl Engine {
         Ok(())
     }
 
-    /// The reads the rows hold per followed key, by container, for what a held commit keeps
-    /// (issues/memory-per-commit.md).
-    pub fn unit_rows_reads(&self) -> Vec<osis_base::memo::HeldReads> {
-        let r = &self.core.units.rows;
-        [r.units.held_reads(), r.bodies.held_reads(), r.facts.held_reads(), r.fates.held_reads()].into_iter().flatten().collect()
-    }
-
     /// The units held here under which commit `c` has an entry.
     pub fn body_units(&mut self, c: &CommitId) -> Result<Arc<BTreeSet<Unit>>> {
         self.follow_units();

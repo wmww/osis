@@ -849,33 +849,6 @@ impl Engine {
         self.core.purge_item(c, tid, ak)
     }
 
-    /// The held commits a held purge request drops a delta of on `(tid, ak)`, each with the earliest
-    /// such request by `(ts, ID)` (spec/history.md §8). Costs a walk of the aspect's views, then its
-    /// requests per dropped delta.
-    pub fn purged_on(&mut self, tid: &Tid, ak: &Ak) -> Result<BTreeMap<CommitId, CommitId>> {
-        let core = &self.core;
-        let dropped: Vec<CommitId> = core.ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten().map(|x| x.1).filter(|c| core.ix.commits.get(c).is_some_and(|m| m.aspect(tid, ak).is_some_and(|ai| m.body_gone(ai)))).collect();
-        self.read(|tx| {
-            let mut out = BTreeMap::new();
-            for c in dropped {
-                let Some((h, Some(ai))) = tx.core.ix.commits.get(&c).map(|m| (m.header.clone(), m.aspect(tid, ak))) else { continue };
-                if let Some(by) = purged_by(&mut Judge::of(tx), &h, &c, ai)? {
-                    out.insert(c, by);
-                }
-            }
-            Ok(out)
-        })
-    }
-
-    /// Whether request `pc` drops delta `(tid, ak)` of `c` as the node now judges it (spec/history.md
-    /// §8 Purge), held or not.
-    pub fn purge_stands(&self, pc: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
-        let core = &self.core;
-        let (Some(p), Some(m)) = (core.ix.commits.get(pc), core.ix.commits.get(c)) else { return false };
-        let Some(a) = m.aspect(tid, ak).and_then(|ai| m.header.aspects.get(ai)) else { return false };
-        stands(core, &p.header, pc, a, &m.header, c)
-    }
-
     /// Whether a held request names a delta of `parts` of `c` and does not drop it, signed by one
     /// that could ever hold the right: a delete that took the body at a peer may be that request's,
     /// not its keep bounds' (spec/sync-judgement.md §4). A request no author ever had the right for took

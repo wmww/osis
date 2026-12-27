@@ -151,11 +151,6 @@ impl State {
 }
 
 impl Core {
-    /// Current actors of `thing` with their role and `until` (alive grants), its record grant included
-    /// while it stands.
-    pub fn current_actors(&self, thing: &Tid) -> Vec<(Actor, Role, Option<osis_base::Time>)> {
-        self.roster_of(thing).into_iter().map(|(m, e)| (m, e.role, e.until)).collect()
-    }
 }
 
 impl crate::Engine {

@@ -294,7 +294,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         // partway through an input, while addenda wait (`engine::own`), a body judged invalid
         // stays till its end, where they vouch for what they list first
         let invalid = |v: &Option<DropFor>| *v == Some(DropFor::Invalid);
-        if !tx.core.faults.no_addenda && tx.core.addenda_owed.may_be_due() && !tx.core.writes_own(due.iter().any(|(_, v)| invalid(v))) {
+        if tx.core.addenda_owed.may_be_due() && !tx.core.writes_own(due.iter().any(|(_, v)| invalid(v))) {
             due.retain(|(_, v)| !invalid(v));
         }
         if due.is_empty() {

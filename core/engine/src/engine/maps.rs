@@ -168,8 +168,6 @@ pub struct JMap<K: Ord + Clone, V: Clone> {
     stamps: Stamps,
     /// Each key's run (`by_run`): a write stamps its run too, read by `run`.
     run: Option<fn(&K) -> u64>,
-    /// The keys committed transactions changed since `take_written` (`noting_writes`).
-    written: Option<OrdSet<K>>,
     writes: u64,
 }
 
@@ -183,7 +181,7 @@ struct Run(u64);
 
 impl<K: Ord + Clone + Hash + Send + Sync + 'static, V: Clone> Default for JMap<K, V> {
     fn default() -> Self {
-        JMap { map: OrdMap::new(), touched: OrdSet::new(), stamps: stamps::<Self>(), run: None, written: None, writes: 0 }
+        JMap { map: OrdMap::new(), touched: OrdSet::new(), stamps: stamps::<Self>(), run: None, writes: 0 }
     }
 }
 
@@ -207,17 +205,9 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, V: Clone> JMap<K, V> {
     pub fn by_run(run: fn(&K) -> u64) -> Self {
         JMap { run: Some(run), ..JMap::default() }
     }
-    /// A map noting the keys each committed transaction changed, for `take_written`.
-    pub fn noting_writes() -> Self {
-        JMap { written: Some(OrdSet::new()), ..JMap::default() }
-    }
     /// What it holds, read by no memo.
     pub(super) fn unread(&self) -> &OrdMap<K, V> {
         &self.map
-    }
-    /// The keys committed transactions changed since the last call (`noting_writes`).
-    pub fn take_written(&mut self) -> Vec<K> {
-        self.written.as_mut().map(|w| std::mem::take(w).iter().cloned().collect()).unwrap_or_default()
     }
     /// The entries in `range`, all of run `r` (`by_run`): a read of that run alone.
     pub fn run<R: std::ops::RangeBounds<K>>(&self, r: u64, range: R) -> impl DoubleEndedIterator<Item = (&K, &V)> + '_ {
@@ -289,21 +279,6 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, V: Clone> JMap<K, V> {
         self.wrote_also(k, false);
         self.map.get_mut(k)
     }
-    /// Changes the value of `k` (from `default` if absent) by `f`, written only if it changed.
-    pub fn upsert(&mut self, k: K, default: impl FnOnce() -> V, f: impl FnOnce(&mut V))
-    where
-        V: PartialEq,
-    {
-        let old = self.map.get(&k);
-        let mut v = old.cloned().unwrap_or_else(default);
-        f(&mut v);
-        if old != Some(&v) {
-            let added = old.is_none();
-            self.stamps.wrote_added(&k, true, added);
-            self.wrote_also(&k, added);
-            self.map.insert(k, v);
-        }
-    }
     pub fn extend(&mut self, it: impl IntoIterator<Item = (K, V)>) {
         for (k, v) in it {
             self.insert(k, v);
@@ -330,10 +305,7 @@ impl<K: std::fmt::Debug + Ord + Clone + Hash + Send + Sync + 'static, V: Clone +
         if self.touched.is_empty() {
             return;
         }
-        let touched = std::mem::take(&mut self.touched);
-        if let Some(w) = &mut self.written {
-            w.extend(touched.iter().cloned());
-        }
+        self.touched = OrdSet::new();
     }
     fn writes(&self) -> u64 {
         self.writes

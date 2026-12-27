@@ -53,7 +53,7 @@ pub(crate) mod handed;
 pub(crate) use snapshot::snapshot_state;
 
 pub(crate) use replace::settle_none;
-pub(crate) use pending::{carries_gone, emptied, forget_joined_leftovers, forget_waiting_leftovers, pending_drops, stripped_joined, take_parts, waiting_stripped};
+pub(crate) use pending::{carries_gone, emptied, forget_joined_leftovers, forget_waiting_leftovers, pending_drops, stripped_joined, take_parts};
 pub(crate) use gone::{SortedOwned, off_gone, persist_gone, sorted_owns};
 use gone::{list_gone, sorted_owner};
 use pending::strip_pending;

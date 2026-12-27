@@ -250,12 +250,6 @@ impl Tx<'_> {
         Ok(())
     }
 
-    /// Loads what reads at `paths` (op path segments) read: each position and all below it
-    /// (`pages::ensure_path`).
-    pub fn ensure_paths(&mut self, tid: &Tid, ak: &Ak, paths: &[Vec<osis_crdt::PathSeg>]) -> Result<()> {
-        self.ensure_at(tid, ak, paths.iter().map(|p| (p.as_slice(), true)))
-    }
-
     /// Loads what ops at `paths` (positions, and whether below each) read and write
     /// (`pages::ensure_path`).
     fn ensure_at<'p>(&mut self, tid: &Tid, ak: &Ak, paths: impl IntoIterator<Item = (&'p [osis_crdt::PathSeg], bool)>) -> Result<()> {

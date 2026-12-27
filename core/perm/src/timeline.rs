@@ -446,11 +446,6 @@ impl<S: Store> Timeline<S> {
         self.into.get(t).into_iter().flatten()
     }
 
-    /// The grant writes applied on `t`, each with its commit and op.
-    pub fn applied_on<'t>(&'t self, t: &'t Tid) -> impl Iterator<Item = (&'t RoleCommit, &'t GrantOp)> + 't {
-        self.held_on(t).filter(|(w, _, _)| self.is_applied(w)).map(|(_, c, o)| (c, o))
-    }
-
     /// What the settled walk did with held grant write `w`.
     pub fn status(&self, w: &WriteId) -> Option<Status> {
         self.paths.status(&self.part_of(w)?)
@@ -566,11 +561,6 @@ impl<S: Store> Timeline<S> {
         self.all_give(hops, at, |_| true)
     }
 
-    /// Whether each of `hops` gives admin just before `at`.
-    pub fn admin_along(&self, hops: &[(Actor, Tid)], at: &Key) -> bool {
-        self.all_give(hops, at, |v| v.role == Role::Admin)
-    }
-
     fn all_give(&self, hops: &[(Actor, Tid)], at: &Key, gives: impl Fn(&Grant) -> bool) -> bool {
         hops.iter().all(|(h, t)| {
             let v = match self.paths.last_before(h, t, at) {
@@ -600,26 +590,9 @@ impl<S: Store> Timeline<S> {
         self.paths.applied(&self.part_of(w)?).map(|x| x.1)
     }
 
-    /// Every held grant write the settled walk applies, with its commit's point.
-    pub fn applied_writes(&self) -> BTreeMap<WriteId, Point> {
-        self.ops().filter(|(w, _)| self.is_applied(w)).collect()
-    }
-
-    /// Every held grant write in the drop set, with the point of the lowering whose drops hold it
-    /// (a trusted write's seed: its own point).
-    pub fn dropped_writes(&self) -> BTreeMap<WriteId, Point> {
-        let by = |w: &WriteId| self.part_of(w).and_then(|p| self.paths.dropped_by(&p)).and_then(|d| self.paths.key(&d)).map(point_of);
-        self.ops().filter(|(w, _)| self.status(w) == Some(Status::Dropped)).map(|(w, p)| (w, by(&w).unwrap_or(p))).collect()
-    }
-
     /// The lowering whose drops hold grant write `w`, none where none does.
     pub fn dropped_by(&self, w: &WriteId) -> Option<CommitId> {
         self.part_of(w).and_then(|p| self.paths.dropped_by(&p)).map(|d| d.0)
-    }
-
-    /// Every held grant write with its commit's point.
-    fn ops(&self) -> impl Iterator<Item = (WriteId, Point)> + '_ {
-        self.roles.values().flat_map(|(c, _)| (0u32..).zip(&c.ops).map(move |(k, _)| (WriteId(c.id, k), c.point())))
     }
 
     /// The commit of the grant write in force on (`actor`, `target`): the last applied one, when
@@ -634,11 +607,6 @@ impl<S: Store> Timeline<S> {
         self.paths.judge(h, ix)
     }
 
-
-    /// Whether a held grant write names `t` as its actor.
-    pub fn holds_grant(&self, t: &Actor) -> bool {
-        self.actors.contains(t)
-    }
 
     /// Whether a thing's record or a grant write on it is held.
     pub fn knows(&self, t: &Tid) -> bool {
@@ -868,22 +836,5 @@ impl<S: Store> Timeline<S> {
     pub fn ways_now(&self, thing: &Tid, need: Need, ts: Ts) -> (crate::graph::Ways, Option<Time>) {
         let grants = self.edges_at(None);
         View::at(&grants, Some(ts)).ways_to(thing, need)
-    }
-
-    /// `actor`'s roles over every grant the walk applied, the ended ones included: what it
-    /// reached by the paths the held writes show (spec/keys.md §13 Retain: removals,
-    /// finalizes and a retain value end a path; `until` is disregarded). A path may join grants
-    /// that never stood at once. O(the applied writes).
-    pub fn roles_ever(&self, actor: &Actor) -> BTreeMap<Tid, Role> {
-        let mut ever = Edges::default();
-        for (t, hs) in self.into.iter() {
-            for h in hs {
-                let best = self.paths.history(h, t).into_iter().filter_map(|(_, v)| v).max_by_key(|e| e.role);
-                if let Some(e) = best {
-                    ever.set(&self.records, *h, *t, Some(Grant { until: None, ..e }));
-                }
-            }
-        }
-        View::new(&self.records, &ever, Some(Ts::ZERO)).roles_from(actor)
     }
 }

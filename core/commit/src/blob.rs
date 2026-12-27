@@ -396,11 +396,6 @@ impl Section {
         Ok(Some((Contents { parts, keys }, key)))
     }
 
-    /// Whether `secret`'s key opens it (a trial: one AEAD pass over the ciphertext).
-    pub fn opens_under(&self, commit: &CommitId, secret: &Secret32) -> bool {
-        osis_crypto::open_section(commit, &osis_crypto::section_key(secret, commit, &self.nonce), &self.ciphertext).is_ok()
-    }
-
     /// Seals `parts` (sorted), with the path keys `keys` where the commit states the split form,
     /// under `secret`: read key `under`, else the blob key.
     pub fn seal(commit: &CommitId, parts: &[impl Borrow<Part>], keys: Option<&BTreeMap<usize, [u8; 32]>>, under: Option<KeyId>, secret: &Secret32, rng: &mut dyn CryptoRngCore) -> Result<Section, Error> {

@@ -60,8 +60,3 @@ pub(crate) fn remove(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, c: &CommitId, ai: usiz
     tx.txn.remove_local(&records::leftover_key(tid, ak, c, ai), Shred::Yes)?;
     Ok(())
 }
-
-/// Whether a leftover of part `ai` of `c` is kept.
-pub(crate) fn has(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, c: &CommitId, ai: usize) -> Result<bool> {
-    Ok(tx.txn.get_local(&records::leftover_key(tid, ak, c, ai))?.is_some())
-}

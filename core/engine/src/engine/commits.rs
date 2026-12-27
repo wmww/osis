@@ -112,11 +112,6 @@ impl Meta {
         self.rec.read(Facet::Rest);
         self.signed
     }
-    /// Whether a part of it is valid here, or it has none to judge.
-    pub fn any_valid(&self) -> bool {
-        self.rec.read(Facet::Parts);
-        self.valid.is_empty() || self.valid.contains(&true)
-    }
     /// Validity per aspect, every part read.
     pub fn valid(&self) -> &[bool] {
         self.rec.read(Facet::Parts);

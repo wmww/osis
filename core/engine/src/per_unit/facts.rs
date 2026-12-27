@@ -85,14 +85,6 @@ impl Engine {
         self.read(|tx| Ok(crate::retention::leftover::get(tx, &a.tid, &a.ak, c, ai)?.is_some_and(|l| l.short(list.members()))))
     }
 
-    /// The parts of each held commit asked for that count as never received.
-    #[doc(hidden)]
-    pub fn parts_counting_missing(&mut self) -> BTreeMap<CommitId, BTreeSet<usize>> {
-        let asked: Vec<CommitId> = self.core.ix.asks.keys().copied().collect();
-        let of = |c: &CommitId| -> Vec<usize> { self.core.ix.commits.get(c).map(|m| m.missing_parts().collect()).unwrap_or_default() };
-        asked.into_iter().map(|c| (c, self.core.st.awaited_parts(&c, &of(&c)).into_iter().collect::<BTreeSet<_>>())).filter(|x| !x.1.is_empty()).collect()
-    }
-
     /// Whether blob `b`, as opened here, carries a part that counts as never received.
     pub fn blob_gives_missing(&mut self, b: &BlobId) -> Result<bool> {
         let Some(x) = self.blob_of(b) else { return Ok(false) };

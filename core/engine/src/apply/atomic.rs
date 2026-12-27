@@ -757,8 +757,7 @@ fn judge_late(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &Parts, meta: &
 /// valid whole joins or drops as covered (`shred_covered`, the state left as it was) touched
 /// joins `Unchecked::states`, checked at the end of the engine's history
 /// (`Engine::checked_states`): a check per change would cost O(the aspect) per commit, and a
-/// wrong state stays wrong until a rebuild of the aspect rewrites it (checked then). A
-/// transaction a test hook marks (`Work::unchecked`) checks none of what it touched. Whether
+/// wrong state stays wrong until a rebuild of the aspect rewrites it (checked then). Whether
 /// the transaction changed a state or a part.
 #[cfg(debug_assertions)]
 pub(crate) fn check_rebuilt(tx: &mut Tx<'_>) -> Result<bool> {
@@ -790,13 +789,6 @@ pub(crate) fn check_rebuilt(tx: &mut Tx<'_>) -> Result<bool> {
     now.extend(tx.core.work.written.iter().filter(|k| !later.contains(*k)).cloned());
     later.retain(|k| !now.contains(k));
     let changed = !now.is_empty() || !later.is_empty();
-    // a test hook wrote states no body gives (`Work::unchecked`): no check reads them
-    if tx.core.work.unchecked {
-        for k in now.iter().chain(&later) {
-            tx.core.unchecked.states.remove(k);
-        }
-        return Ok(changed);
-    }
     for k in &now {
         tx.core.unchecked.states.remove(k);
     }

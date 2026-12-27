@@ -449,32 +449,6 @@ impl Engine {
         self.read(|tx| Ok(Some(PartRow { tid, ak, valid, body: part_body(tx, &c, ai, budget)?, version: None })))
     }
 
-    /// What is here of each commit's part on `(tid, ak)`, listed or not: at most `limit` from
-    /// `from`, stopping early past `budget` bytes of bodies, and whether more lie that way. The
-    /// engine's own view of what it holds, under the listing rule.
-    pub fn held_parts(&mut self, tid: &Tid, ak: &Ak, from: CommitFrom, limit: usize, budget: usize) -> Result<(Vec<HeldPart>, bool)> {
-        let mut places = self.held_places(&[(*tid, ak.clone())], from, limit.saturating_add(1));
-        let mut more = places.len() > limit;
-        places.truncate(limit);
-        let mut out = Vec::with_capacity(places.len());
-        let mut used = 0usize;
-        for (n, p) in places.iter().enumerate() {
-            if used > budget {
-                more = more || n < places.len();
-                break;
-            }
-            if let Some(h) = self.held_part(tid, ak, &p.id, budget)? {
-                used = used.saturating_add(match &h.body {
-                    PartBody::Held(Some(v)) => osis_base::cbor::encoded_len(v),
-                    PartBody::TooLarge => usize::MAX,
-                    _ => 0,
-                });
-                out.push(h);
-            }
-        }
-        Ok((out, more))
-    }
-
     /// `held_parts` of one commit; `None` when it has no part there.
     pub fn held_part(&mut self, tid: &Tid, ak: &Ak, c: &CommitId, budget: usize) -> Result<Option<HeldPart>> {
         let Some(m) = self.core.ix.commits.get(c) else { return Ok(None) };
@@ -537,11 +511,6 @@ impl Engine {
     /// order: on a durable signal the honored versions' are not among them (`Indexes::originals`).
     pub fn places(&self, aspects: &[(Tid, Ak)], from: CommitFrom, n: usize) -> Vec<CommitPos> {
         self.places_in(aspects, from, n, &|k| if super::edits::durable_signal(&k.1) { self.core.ix.originals.get(k) } else { self.core.ix.by_aspect.get(k) })
-    }
-
-    /// `places` among every held commit on `aspects`, honored versions included.
-    fn held_places(&self, aspects: &[(Tid, Ak)], from: CommitFrom, n: usize) -> Vec<CommitPos> {
-        self.places_in(aspects, from, n, &|k| self.core.ix.by_aspect.get(k))
     }
 
     fn places_in<'a>(&'a self, aspects: &[(Tid, Ak)], from: CommitFrom, n: usize, of: &PlacesOf<'a>) -> Vec<CommitPos> {

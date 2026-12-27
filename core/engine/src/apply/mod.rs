@@ -1015,14 +1015,6 @@ fn ingest_blob_class(tx: &mut Tx<'_>, blob: CommitBlob, origin: Origin) -> Resul
     }
 }
 
-/// What a received commit came with (`Engine::set_aside_arrival`): its bytes, the blobs handed
-/// in with it, the records it carries sealed (`Engine::ingest_carrying`).
-struct Came<'a> {
-    bytes: &'a [u8],
-    blobs: Vec<(BlobId, Vec<u8>)>,
-    records: Vec<CreationRecord>,
-}
-
 /// Takes commit `blob` (ID `id`) as a carrier brings it, not as a re-examination: a copy that
 /// brings nothing (`rearrival`) costs a lookup, else `ingest_blob` judges it. `blobs`: blobs new
 /// here came with it (pages, header lists), which may be what it waits for.
@@ -1510,14 +1502,7 @@ impl Engine {
     /// chunk and header-list blobs it references (ciphertexts by ID). Bad input is reported as
     /// a notification and returned as an error; nothing of it is stored.
     pub fn ingest(&mut self, bytes: &[u8], blobs: Vec<(BlobId, Vec<u8>)>) -> Result<Ingested> {
-        self.ingest_class(bytes, blobs, Vec::new(), None, false)
-    }
-
-    /// `ingest` of an opened commit blob with `records`, the creation records it
-    /// carries in sections left sealed here, taken alone (spec/sync-judgement.md §1 Sealed
-    /// sections), in the same transaction: each a minting it brings (`Core::note_brought`).
-    pub fn ingest_carrying(&mut self, bytes: &[u8], blobs: Vec<(BlobId, Vec<u8>)>, records: Vec<CreationRecord>) -> Result<Ingested> {
-        self.ingest_class(bytes, blobs, records, None, false)
+        self.ingest_class(bytes, blobs, false)
     }
 
     /// Receives raw creation records (a record blob, spec/wire.md §3):
@@ -1546,46 +1531,22 @@ impl Engine {
         Ok(n.into_iter().sum::<usize>() > 0)
     }
 
-    /// The transaction taking received commit `id` (as it `came`) failed for fault `e` of this
+    /// The transaction taking received commit `id` (`bytes`, with the blobs `blobs`) failed for fault `e` of this
     /// node: one that only sets it aside (`set_aside`), its blobs stored (what it waits for at the
-    /// next open), with the records it carries, carried by `carrier` (`None`: a memory
-    /// commit, or by nothing). The commit and each record are its units (`take_units`): a record
-    /// whose learning faults is left unlearned, told; the commit's own setting aside faulting is a
-    /// fault of the node's, the error.
-    fn set_aside_arrival(&mut self, id: &CommitId, came: Came<'_>, carrier: Option<carriers::Carrier>, e: &Error) -> Result<Ingested> {
-        let Came { bytes, blobs, records } = came;
-        let blob = CommitBlob::decode(bytes)?;
-        let memory = blob.header.ephemeral.is_some();
-        // `None`: the commit; each record its own unit
-        let units: Vec<Option<CreationRecord>> = std::iter::once(None).chain(records.into_iter().map(Some)).collect();
-        let outs = self.take_units(
-            units,
-            false,
-            |tx, units| {
-                if memory {
-                    tx.set_memory();
-                }
-                let commit = units.iter().any(Option::is_none);
-                // the records it carries sealed are taken with it, set aside or not
-                learn_records_in(tx, units.into_iter().flatten().collect())?;
-                if !commit {
-                    return Ok(None);
-                }
-                let fresh = !memory && !tx.store_blobs(blobs.clone())?.is_empty();
-                let out = set_aside(tx, id, Some(bytes), e)?;
-                crate::per_unit::opened::persist(tx, id);
-                carriers::taken(tx, id, carrier);
-                Ok(Some((out, fresh)))
-            },
-            |eng, unit, err| match unit {
-                None => Err(err),
-                Some(r) => {
-                    tell_fault(&mut eng.core, Some(*id), vec![r.tid()], &err);
-                    Ok(())
-                }
-            },
-        )?;
-        let (out, fresh) = outs.into_iter().flatten().next().ok_or(Error::Misuse("set aside: no outcome"))?;
+    /// next open), carried by `carrier` (`None`: a memory commit).
+    fn set_aside_arrival(&mut self, id: &CommitId, bytes: &[u8], blobs: Vec<(BlobId, Vec<u8>)>, carrier: Option<carriers::Carrier>, e: &Error) -> Result<Ingested> {
+        // alone, so a fault of what it wakes is no fault of its setting aside
+        let (out, fresh) = self.alone(|eng| eng.run(|tx| {
+            let memory = carrier.is_none();
+            if memory {
+                tx.set_memory();
+            }
+            let fresh = !memory && !tx.store_blobs(blobs.clone())?.is_empty();
+            let out = set_aside(tx, id, Some(bytes), e)?;
+            crate::per_unit::opened::persist(tx, id);
+            carriers::taken(tx, id, carrier);
+            Ok((out, fresh))
+        }))?;
         if fresh {
             self.blobs_stored();
         }
@@ -1597,16 +1558,16 @@ impl Engine {
     /// roots are held (`memory::memory_gate`). Sync reaches it through `open_entry`; `ingest`
     /// refuses an ephemeral commit.
     pub fn ingest_memory(&mut self, bytes: &[u8]) -> Result<Ingested> {
-        self.ingest_class(bytes, Vec::new(), Vec::new(), None, true)
+        self.ingest_class(bytes, Vec::new(), true)
     }
 
-    /// `memory`: a memory commit's (`ingest_memory`). `records`: `ingest_carrying`'s.
-    fn ingest_class(&mut self, bytes: &[u8], blobs: Vec<(BlobId, Vec<u8>)>, records: Vec<CreationRecord>, peer: Option<Tid>, memory: bool) -> Result<Ingested> {
+    /// `memory`: a memory commit's (`ingest_memory`).
+    fn ingest_class(&mut self, bytes: &[u8], blobs: Vec<(BlobId, Vec<u8>)>, memory: bool) -> Result<Ingested> {
         // one step: a fault of its end is no fault of the commit's (`Engine::in_step`)
-        self.in_step(|e| e.ingest_class_in(bytes, blobs, records, peer, memory))
+        self.in_step(|e| e.ingest_class_in(bytes, blobs, memory))
     }
 
-    fn ingest_class_in(&mut self, bytes: &[u8], blobs: Vec<(BlobId, Vec<u8>)>, records: Vec<CreationRecord>, peer: Option<Tid>, memory: bool) -> Result<Ingested> {
+    fn ingest_class_in(&mut self, bytes: &[u8], blobs: Vec<(BlobId, Vec<u8>)>, memory: bool) -> Result<Ingested> {
         let _s = osis_base::costs::span("ingest");
         // (blobs new here, the commit's ID once decoded)
         let mut st: (bool, Option<CommitId>) = (false, None);
@@ -1625,11 +1586,6 @@ impl Engine {
                 // kept for a set-aside's transaction (`set_aside_arrival`)
                 *fresh = !tx.store_blobs(blobs.clone())?.is_empty();
             }
-            // each a minting the commit brings, its record held or not
-            for r in &records {
-                tx.core.note_brought(r.tid());
-            }
-            learn_records_in(tx, records.clone())?;
             match decoded {
                 Ok(blob) => {
                     let id = blob.id();
@@ -1645,7 +1601,7 @@ impl Engine {
                     let id = raw_id(bytes)?;
                     // the same bytes parked again bring nothing
                     if !tx.core.ix.pending.contains_key(&id) || tx.txn.get_pending(&id)?.is_none_or(|p| p.bytes != bytes) {
-                        park(tx, &id, bytes, Vec::new(), peer, None)?;
+                        park(tx, &id, bytes, Vec::new(), None, None)?;
                     }
                     if !memory {
                         carriers::taken(tx, &id, Some(carriers::Carrier::Entry));
@@ -1668,7 +1624,7 @@ impl Engine {
         }
         let r = match (r, seen) {
             // a memory commit's copy is the memory lane's
-            (Err(e), Some(id)) if e.is_fault() => self.set_aside_arrival(&id, Came { bytes, blobs, records }, (!memory).then_some(carriers::Carrier::Entry), &e),
+            (Err(e), Some(id)) if e.is_fault() => self.set_aside_arrival(&id, bytes, blobs, (!memory).then_some(carriers::Carrier::Entry), &e),
             (r, _) => r,
         };
         // written where kept, or nothing of it is kept (`per_unit::opened`)
@@ -1677,7 +1633,7 @@ impl Engine {
         }
         match &r {
             Err(e) if e.class() == ErrorClass::BadInput => {
-                self.core.events.notify(Note::refused(Refusal::Malformed, peer, Vec::new(), raw_id(bytes).ok(), e.to_string()), self.core.mono);
+                self.core.events.notify(Note::refused(Refusal::Malformed, None, Vec::new(), raw_id(bytes).ok(), e.to_string()), self.core.mono);
             }
             _ => {}
         }
@@ -1822,18 +1778,6 @@ impl Engine {
     /// Pending and parked commits with their reasons (`Unexamined` from a load until examined).
     pub fn pending(&self) -> Vec<(CommitId, Reason)> {
         self.core.ix.pending.iter().map(|(k, v)| (*k, v.clone())).collect()
-    }
-
-    /// The stored bytes of a held commit (applied: its current blob; pending or parked: as
-    /// received), for relaying.
-    pub fn commit_bytes(&mut self, id: &CommitId) -> Result<Option<Vec<u8>>> {
-        let id = *id;
-        self.read(|tx| {
-            if let Some(b) = tx.get_commit(&id)? {
-                return Ok(Some(b.encode()));
-            }
-            Ok(tx.txn.get_pending(&id)?.map(|p| p.bytes))
-        })
     }
 
     /// The blob ciphertext `id`, if held (pages, chunks, header-list trees).

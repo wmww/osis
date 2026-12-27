@@ -23,9 +23,6 @@ pub struct Held {
     created: OrdMap<Tid, CreationRecord>,
     /// Actor -> things it is named on (grant writes, a creation record naming its mint admin), with counts.
     actors: OrdMap<Actor, OrdMap<Tid, usize>>,
-    /// Actor -> things a grant write names it on, with counts (`actors` less the record
-    /// namings): `granted_on`.
-    granted: OrdMap<Actor, OrdMap<Tid, usize>>,
     /// Thing -> actors named on it (the same pairs as `actors`).
     named: OrdMap<Tid, OrdSet<Actor>>,
     /// Thing -> actor -> the points of the commits writing that grant (grants and removals), with
@@ -38,8 +35,6 @@ pub struct Held {
     /// Mint admin -> the things whose creation record names it: the record chain's
     /// links down (spec/permissions.md §1.3 Mint admin).
     mint_admin_of: OrdMap<Tid, OrdSet<Tid>>,
-    /// Mint admin -> the things whose record names it that are no leaf (`branches_of`).
-    branching: OrdMap<Tid, OrdSet<Tid>>,
     /// Commit -> its grant commit held here.
     ids: OrdMap<CommitId, Arc<RoleCommit>>,
     /// The things the running transaction touched (`touched`): moved again by a rollback
@@ -58,13 +53,11 @@ pub struct Held {
     records_read: HeldStamps,
     /// Stamps everything else, per key of each map (`Row`).
     rest: HeldStamps,
-    /// Stamps each (actor, thing) pair of `actors` as it comes or goes (`pairs_feed`).
-    pairs: HeldStamps,
 }
 
 impl std::fmt::Debug for Held {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}", self.commits, self.created, self.actors, self.granted, self.named, self.writes, self.mint_admin_of, self.branching, self.ids, self.keys)
+        write!(f, "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}", self.commits, self.created, self.actors, self.named, self.writes, self.mint_admin_of, self.ids, self.keys)
     }
 }
 
@@ -93,12 +86,10 @@ enum Row<'a> {
     Actors,
     Commits(&'a Tid),
     Actor(&'a Actor),
-    Granted(&'a Actor),
     Keys(&'a KeyActorId),
     Named(&'a Tid),
     Writes(&'a Tid),
     MintAdminOf(&'a Tid),
-    Branching(&'a Tid),
     Id(&'a CommitId),
 }
 
@@ -143,21 +134,6 @@ impl Held {
         self.rest.read(&Row::MintAdminOf(t));
         self.mint_admin_of.get(t).into_iter().flatten()
     }
-    /// The things whose record names `t` as mint admin that are no leaf: a leaf holds no grant
-    /// write naming it (`granted_on`), names no mint admin and holds no
-    /// grant write naming another than its mint admin, by any validity. A leaf reaches nothing and
-    /// is reached only through its mint admin, which holds admin there (`reach_branching`).
-    pub fn branches_of(&self, t: &Tid) -> impl Iterator<Item = &Tid> {
-        self.rest.read(&Row::Branching(t));
-        self.branching.get(t).into_iter().flatten()
-    }
-
-    /// `reach` over the things that are no leaf (`branches_of`): O(those reached), however many
-    /// leaves are minted below them.
-    pub fn reach_branching(&self, from: &BTreeSet<Tid>) -> BTreeSet<Tid> {
-        walk(from, |t, s| s.extend(self.branches_of(t).chain(self.granted_on(t))))
-    }
-
     /// The things named as a actor on some thing (grant writes, a creation record naming its
     /// mint admin).
     pub fn actors(&self) -> impl Iterator<Item = &Actor> {
@@ -180,14 +156,6 @@ impl Held {
         self.actors.get(&actor).into_iter().flat_map(|m| m.keys())
     }
 
-    /// Things a grant write names `actor` on (`named_on` less its mint admin namings): O(those),
-    /// however many things name it as mint admin.
-    pub fn granted_on(&self, actor: impl Into<Actor>) -> impl Iterator<Item = &Tid> {
-        let actor = actor.into();
-        self.rest.read(&Row::Granted(&actor));
-        self.granted.get(&actor).into_iter().flat_map(|m| m.keys())
-    }
-
     /// A cursor over the things whose record is held from now on (`created`).
     pub(crate) fn records_feed(&self) -> osis_base::memo::Feed<Tid> {
         self.records_read.feed()
@@ -196,12 +164,6 @@ impl Held {
     /// A cursor over the things whose record goes from now on.
     pub(crate) fn records_removals(&self) -> osis_base::memo::Removals<Tid> {
         self.records_read.removals()
-    }
-
-    /// A reader's cursor over the (actor, thing) pairs a naming is added to from now on: one
-    /// named and then undone is given too.
-    pub fn pairs_feed(&self) -> osis_base::memo::Feed<(Actor, Tid)> {
-        self.pairs.feed()
     }
 
     /// Actors named on `thing` (grant writes, a creation record naming its mint admin).
@@ -315,19 +277,6 @@ impl Held {
                 self.mint_admin_of.remove(&up);
             }
             self.rest.wrote(&Row::MintAdminOf(&up), self.mint_admin_of.contains_key(&up));
-            if let Some(b) = self.branching.get_mut(&up)
-                && b.remove(&t).is_some()
-            {
-                if b.is_empty() {
-                    self.branching.remove(&up);
-                }
-                self.rest.wrote(&Row::Branching(&up), self.branching.contains_key(&up));
-            }
-            self.rebranch(up);
-        }
-        self.rebranch(t);
-        if let Some(up) = self.created.get(&t).and_then(CreationRecord::mint_admin) {
-            self.rebranch(up);
         }
         if same {
             // the same record: nothing perm reads changed
@@ -340,35 +289,16 @@ impl Held {
         self.count_keys(&keys(self.created.get(&t).cloned().as_ref()), true);
         self.count_keys(&keys(old.as_ref()), false);
         if was != now {
-            self.count(was, false, false);
-            self.count(now, true, false);
+            self.count(was, false);
+            self.count(now, true);
         }
         self.touched.insert(t);
         old
     }
 
-    /// Adds or takes one naming of each pair, by a grant write where `grant` (else a record).
-    fn count(&mut self, pairs: Vec<(Actor, Tid)>, add: bool, grant: bool) {
+    /// Adds or takes one naming of each pair.
+    fn count(&mut self, pairs: Vec<(Actor, Tid)>, add: bool) {
         for (m, t) in pairs {
-            if grant {
-                let g = self.granted.entry(m).or_default();
-                let n = g.entry(t).or_default();
-                if add {
-                    *n += 1;
-                } else {
-                    *n = n.saturating_sub(1);
-                    if *n == 0 {
-                        g.remove(&t);
-                    }
-                }
-                if g.is_empty() {
-                    self.granted.remove(&m);
-                }
-                self.rest.wrote(&Row::Granted(&m), self.granted.contains_key(&m));
-                if let Some(m) = m.thing() {
-                    self.rebranch(m);
-                }
-            }
             if !self.actors.contains_key(&m) {
                 self.rest.wrote(&Row::Actors, true);
             }
@@ -376,18 +306,9 @@ impl Held {
             let n = e.entry(t).or_default();
             if add {
                 *n += 1;
-                // every naming added feeds the pair, not only its first
-                self.pairs.wrote_added(&(m, t), true, true);
                 self.named.entry(t).or_default().insert(m);
             } else {
                 *n = n.saturating_sub(1);
-                // stamped at every naming taken, as at every one added; a pair's last naming
-                // taken is a removal, which a rollback's undo logs again (`Stamps::restored`)
-                if *n > 0 {
-                    self.pairs.wrote(&(m, t), true);
-                } else {
-                    self.pairs.wrote_removed(&(m, t));
-                }
                 if *n == 0 {
                     e.remove(&t);
                     if let Some(x) = self.named.get_mut(&t) {
@@ -428,23 +349,6 @@ impl Held {
                 self.writes.remove(&o.target);
             }
             self.rest.wrote(&Row::Writes(&o.target), self.writes.contains_key(&o.target));
-            self.rebranch(o.target);
-        }
-    }
-
-    /// Lists `t` in `branching` under its mint admin where it is no leaf (`branches_of`), and
-    /// nowhere otherwise: called on each change of what that reads.
-    fn rebranch(&mut self, t: Tid) {
-        let Some(up) = self.created.get(&t).and_then(CreationRecord::mint_admin) else { return };
-        let shares = self.writes.get(&t).is_some_and(|w| w.keys().any(|h| *h != Actor::Thing(up)));
-        let branch = shares || self.granted.contains_key(&Actor::Thing(t)) || self.mint_admin_of.contains_key(&t);
-        let s = self.branching.entry(up).or_default();
-        let moved = if branch { s.insert(t).is_none() } else { s.remove(&t).is_some() };
-        if s.is_empty() {
-            self.branching.remove(&up);
-        }
-        if moved {
-            self.rest.wrote(&Row::Branching(&up), self.branching.contains_key(&up));
         }
     }
 
@@ -459,7 +363,7 @@ impl Held {
         }
         self.touched.extend(targets);
         self.touched.insert(c.author);
-        self.count(named(&c), true, true);
+        self.count(named(&c), true);
         self.count_writes(&c, true);
         self.rest.wrote(&Row::Id(&c.id), true);
         self.touched_commits.insert(c.id);
@@ -480,7 +384,7 @@ impl Held {
             self.rest.wrote(&Row::Commits(&o.target), self.commits_on_any(&o.target));
             self.touched.insert(o.target);
         }
-        self.count(named(&c), false, true);
+        self.count(named(&c), false);
         self.count_writes(&c, false);
         Some(c)
     }
@@ -523,12 +427,12 @@ impl Held {
         self.take(id);
     }
 
-    /// Things whose creation record was added since the last call.
     /// `t`'s record counts as arrived again: its destruction fell, and what awaited it is judged again.
     pub fn record_back(&mut self, t: Tid) {
         self.records.push(t);
     }
 
+    /// Things whose creation record was added since the last call.
     pub fn take_records(&mut self) -> Vec<Tid> {
         std::mem::take(&mut self.records)
     }
@@ -848,16 +752,6 @@ impl<'a> On<'a> {
     pub fn grant_at(&self, actor: &Actor, point: Option<osis_perm::Point>) -> Option<osis_perm::Grant> {
         self.tl.edges_at(point).get(actor, &self.thing).copied()
     }
-    /// `actor`'s grant on it as the commit at `point` leaves it, its own grant writes applied
-    /// (its record grant where nothing wrote it), none where a closing part closed `actor` there.
-    pub fn grant_after(&self, actor: &Actor, point: osis_perm::Point) -> Option<osis_perm::Grant> {
-        if let Some(a) = actor.thing() {
-            self.stamps.read(&Read::Closed(a));
-        }
-        let k = osis_perm::paths::Key { part: u32::MAX, ..osis_perm::timeline::key_of(point) };
-        let paths = self.tl.paths();
-        paths.value_before(actor, &self.thing, &k).filter(|_| !actor.thing().is_some_and(|a| paths.closed_by_part(&a, Some((&k, k.ts)))))
-    }
     /// Its actors by their current grants, its record grant included while it stands.
     pub fn actors(&self) -> Vec<(Actor, osis_perm::Grant)> {
         self.tl.edges_at(None).actors(&self.thing).map(|(m, e)| (*m, *e)).collect()
@@ -889,10 +783,6 @@ impl<'a> On<'a> {
     /// The actors whose grant on it fell below read by a write (`Timeline::fell_below_read`).
     pub fn actors_below_read(&self) -> BTreeMap<Actor, osis_perm::Point> {
         self.tl.fell_below_read(&self.thing)
-    }
-    /// The actors whose grant on it is lowered at `ts` (`Timeline::lowered`).
-    pub fn actors_lowered(&self, ts: osis_base::Ts) -> BTreeSet<Actor> {
-        self.tl.lowered(&self.thing, ts)
     }
     /// The floor of `actor`'s grant on it (`Timeline::floor`).
     pub fn floor(&self, actor: &Actor) -> u64 {

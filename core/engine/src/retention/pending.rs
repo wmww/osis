@@ -233,18 +233,6 @@ pub(crate) fn emptied() -> Vec<u8> {
     osis_base::encode(&osis_base::Value::List(Vec::new()))
 }
 
-/// Whether part `ai` of commit `id`, whose stored pending copy is `pending`, is gone
-/// while it waits (`strip_purged`): its slot there emptied, its leftover kept, the part not joined
-/// (`Hold::Leftover`). The emptied slot tells it from a leftover set aside at a fall for a missing
-/// part of the applied commit (`unstrip`), which no copy of the part replaces until one joins.
-pub(crate) fn waiting_stripped(tx: &mut Tx<'_>, pending: &osis_commit::CommitBlob, id: &CommitId, ai: usize) -> Result<bool> {
-    if tx.core.ix.commits.get(id).is_some_and(|m| m.stripped(ai)) || !pending.parts.iter().any(|p| p.ai == ai && p.delta == emptied()) {
-        return Ok(false);
-    }
-    let Some(a) = pending.header.aspects.get(ai) else { return Ok(false) };
-    leftover::has(tx, &a.tid, &a.ak, id, ai)
-}
-
 /// Forgets the leftover kept for waiting part `ai` of commit `id` (header `h`) not yet applied.
 /// An applied commit's goes only when a copy joins whole (`forget_joined_leftovers`): a stripped
 /// part's is its body, and a missing part's (set aside at its purge's fall, or what a waiting part

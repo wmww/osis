@@ -142,8 +142,7 @@ impl Decides {
     }
 }
 
-/// Writes every addendum owed: gathers the removals due (`Table`), then, while this node writes
-/// addenda (`Engine::write_addenda`), decides
+/// Writes every addendum owed: gathers the removals due (`Table`), then decides
 /// every followed removal whose reads moved (`Core::addenda_owed`) and writes what one owes, each
 /// removal's addenda in a step of its own (`Tx::step`): one that fails leaves nothing, is
 /// reported (an `uncommitted` notification) and is decided again at the next call. An addendum
@@ -159,11 +158,8 @@ pub(crate) fn write_owed(tx: &mut Tx<'_>) -> Result<()> {
     // so a round past the first follows an undone write (gathered as before) or a commit the
     // write brought in, once each (notes/engine.md, The transaction's end)
     let mut first = true;
-    while gather_due(tx, &mut ds) || first {
+    while (gather_due(tx, &mut ds) || first) && out.is_ok() {
         first = false;
-        if tx.core.faults.no_addenda || out.is_err() {
-            break;
-        }
         // partway through an input the decides wait for its end (`engine::own`)
         if !tx.core.writes_own(ds.fx.may_be_due()) {
             break;

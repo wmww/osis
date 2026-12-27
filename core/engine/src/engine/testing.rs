@@ -1,20 +1,10 @@
 //! Test hooks: `#[doc(hidden)] pub` because the crate's `tests/it` calls them.
 
-use super::index::*;
 use super::maps::{Indexed, Table};
 use super::Engine;
 use crate::error::{Error, Result};
 use osis_base::{Ak, CommitId, Tid};
-use osis_store::Shred;
 use std::collections::{BTreeMap, BTreeSet};
-
-/// One row of `Engine::body_page`.
-#[doc(hidden)]
-pub struct HeldBody {
-    pub id: CommitId,
-    pub valid: bool,
-    pub value: Option<osis_base::Value>,
-}
 
 /// What a node holds of a thing's secrets (`Engine::secrets_held`).
 #[doc(hidden)]
@@ -77,13 +67,6 @@ impl Engine {
         })
     }
 
-    /// Per held snapshot of `(tid, ak)`, the runs of counters of the writes it carries
-    /// (`retention::snapshot::Carried`).
-    #[doc(hidden)]
-    pub fn carried_bounds(&self, tid: &Tid, ak: &Ak) -> Vec<usize> {
-        self.core.held_snapshots(&(*tid, ak.clone())).map(|s| s.4.len()).collect()
-    }
-
     /// Commits `m` past the writer's rules, as a hostile node would: its role check, commit
     /// shape rules and refusal to emit a delta it judges invalid. A receiver's judgment of what
     /// no writer makes can be tested so.
@@ -102,16 +85,6 @@ impl Engine {
     #[doc(hidden)]
     pub fn take_forged(&mut self, id: &CommitId) -> Option<Vec<u8>> {
         self.core.faults.forged.remove(id)
-    }
-
-    /// `commit_hostile` with every delta on the aspects `bad` replaced by bytes that do not decode
-    /// (the header hashing them), and the blob as sent: this node's own copy drops them.
-    #[doc(hidden)]
-    pub fn commit_forged(&mut self, m: crate::Mutation, bad: std::collections::BTreeSet<(osis_base::Tid, osis_base::Ak)>) -> Result<Option<(CommitId, Vec<u8>)>> {
-        self.core.faults.forge_bad = bad;
-        let r = self.commit_hostile(m);
-        self.core.faults.forge_bad = Default::default();
-        Ok(r?.and_then(|id| Some((id, self.take_forged(&id)?))))
     }
 
     /// Every read key and every other roles secret this node opened, of any thing (tests).
@@ -288,13 +261,6 @@ impl Engine {
         self.core.thing_keys(t).frozen.iter().copied().collect()
     }
 
-    /// `(tid, ak)`'s state encoded as a snapshot fragment with its pages (empty: no state):
-    /// nodes holding the same bodies hold the same bytes (tests comparing nodes' states).
-    #[doc(hidden)]
-    pub fn state_bytes(&mut self, tid: &Tid, ak: &Ak) -> Result<Vec<u8>> {
-        Ok(self.read(|tx| tx.state(tid, ak)?.map(crate::engine::state::encode).transpose())?.unwrap_or_default())
-    }
-
     /// The latest `ts` this node made or applied: no commit it made or took since is at or before it (tests
     /// telling what a node had heard when it sent something).
     #[doc(hidden)]
@@ -332,12 +298,6 @@ impl Engine {
     }
 
 
-    /// What the store holds, decrypted (`Store::dump`): tests compare two nodes' stores.
-    #[doc(hidden)]
-    pub fn store_dump(&mut self) -> Result<Vec<(String, Vec<u8>)>> {
-        Ok(self.store.dump()?)
-    }
-
     /// What an attacker holding this node's device recovers from everything `backend` (the
     /// engine's store) and `blobs` (its ciphertext store's) recorded (`osis_store::attack`): the
     /// current tree's keys, the unit read secrets this node's code computes now, blobs and wraps
@@ -359,35 +319,11 @@ impl Engine {
         Ok(osis_store::attack(&ev, Some(&FORENSIC_CIPHERS)))
     }
 
-    /// How many parts of commit `id` are gone while they wait (`retention::strip_purged`).
-    #[doc(hidden)]
-    pub fn stripped_count(&mut self, id: &osis_base::CommitId) -> Result<usize> {
-        let id = *id;
-        self.read(|tx| {
-            let Some(b) = tx.txn.get_pending(&id)?.and_then(|p| osis_commit::CommitBlob::decode_stored(&p.bytes).ok()) else { return Ok(0) };
-            let mut n = 0;
-            for ai in 0..b.header.aspects.len() {
-                if crate::retention::waiting_stripped(tx, &b, &id, ai)? {
-                    n += 1;
-                }
-            }
-            Ok(n)
-        })
-    }
-
     /// Keeps every body: no purge-on-replace cover or drop, its table gone until a reload
     /// (tests: an oracle for the earliest superseder of each write, spec/crdt.md §4.8).
     #[doc(hidden)]
     pub fn keep_bodies(&mut self) {
         self.core.tables.none = None;
-    }
-
-    /// Whether this node answers removals with addenda (spec/validity.md §2.4 Writing addenda): off for an
-    /// oracle checking that reads are a function of the received commits alone (a witness's
-    /// addendum depends on what it had received when the removal came).
-    #[doc(hidden)]
-    pub fn write_addenda(&mut self, on: bool) {
-        self.core.faults.no_addenda = !on;
     }
 
 
@@ -407,14 +343,6 @@ impl Engine {
         Some(m.valid().get(ai).copied().unwrap_or(true))
     }
 
-    /// The (target, AK) of each reference of `kind` `source`'s held history holds (`refs::kept`;
-    /// tests: the reference index property).
-    #[doc(hidden)]
-    pub fn history_refs_from(&mut self, source: &Tid, kind: osis_base::RefKind) -> Result<Vec<(Tid, Ak)>> {
-        let s = *source;
-        self.read(|tx| Ok(super::refs::kept::from(tx, &s)?.into_iter().filter(|r| r.1 == kind).map(|r| (r.0, r.2)).collect()))
-    }
-
     /// How many bodies of `(tid, ak)` are held.
     #[doc(hidden)]
     pub fn held_bodies(&self, tid: &Tid, ak: &Ak) -> usize {
@@ -425,35 +353,6 @@ impl Engine {
     #[doc(hidden)]
     pub fn held_body_ids(&self, tid: &Tid, ak: &Ak) -> Vec<CommitId> {
         self.core.ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten().map(|(_, c)| *c).filter(|c| crate::retention::held_part(&self.core, c, tid, ak).is_some()).collect()
-    }
-
-    /// A page of `n` held bodies of `(tid, ak)` by `(ts, ID)`, read as a history read would:
-    /// `skip` from the newest or the oldest end, each with its validity and value (tests).
-    #[doc(hidden)]
-    pub fn body_page(&mut self, tid: &Tid, ak: &Ak, newest: bool, skip: usize, n: usize) -> Result<Vec<HeldBody>> {
-        let k = (*tid, ak.clone());
-        let set = self.core.ix.by_aspect.get(&k);
-        let page: Vec<CommitId> = match set {
-            Some(s) if newest => s.iter().rev().skip(skip).take(n).map(|(_, c)| *c).collect(),
-            Some(s) => s.iter().skip(skip).take(n).map(|(_, c)| *c).collect(),
-            None => Vec::new(),
-        };
-        let (tid, ak) = (*tid, ak.clone());
-        self.run(|tx| {
-            let mut out = Vec::new();
-            for c in &page {
-                let Some(m) = tx.core.ix.commits.get(c) else { continue };
-                let Some(ai) = m.aspect(&tid, &ak) else { continue };
-                let valid = m.valid_at(ai);
-                let mut v = None;
-                crate::apply::each_held_piece(tx, c, ai, &mut |_, f| {
-                    v = f.read();
-                    Ok(())
-                })?;
-                out.push(HeldBody { id: *c, valid, value: v });
-            }
-            Ok(out)
-        })
     }
 
     /// The held body of `c` on `(tid, ak)`, its pieces joined (diagnosis: what a commit carries,
@@ -526,40 +425,6 @@ impl Engine {
         })
     }
 
-    /// The part indexes of the parts waiting commit `c`'s stored copy holds, gone ones
-    /// included (`None`: not waiting).
-    #[doc(hidden)]
-    pub fn pending_parts(&mut self, c: &CommitId) -> Result<Option<std::collections::BTreeSet<usize>>> {
-        let c = *c;
-        self.read(|tx| {
-            let Some(osis_store::Pending { bytes, .. }) = tx.txn.get_pending(&c)? else { return Ok(None) };
-            let Ok(blob) = osis_commit::CommitBlob::decode_stored(&bytes) else { return Ok(None) };
-            Ok(Some(blob.parts.iter().map(|p| p.ai).collect()))
-        })
-    }
-
-    /// A part of waiting commit `c` whose stored copy still holds a value past its expiry at `now`,
-    /// or that a held purge request drops, its thing's record held so it could be stripped (spec/history.md §8).
-    #[doc(hidden)]
-    pub fn pending_value_past_end(&mut self, c: &CommitId, now: osis_base::Time) -> Result<Option<String>> {
-        let c = *c;
-        self.read(|tx| {
-            let Some(osis_store::Pending { bytes, .. }) = tx.txn.get_pending(&c)? else { return Ok(None) };
-            let Ok(blob) = osis_commit::CommitBlob::decode_stored(&bytes) else { return Ok(None) };
-            let emptied = crate::retention::emptied();
-            for p in blob.parts.iter().filter(|p| p.delta != emptied) {
-                let Some(a) = blob.header.aspects.get(p.ai) else { continue };
-                if a.expires.is_some_and(|t| t <= now.0) {
-                    return Ok(Some(format!("part {} on {:?} {} past its expiry", p.ai, a.tid, a.ak.as_str())));
-                }
-                if tx.core.dedup(&a.tid).is_some() && crate::retention::known_purged(&mut crate::engine::judge::Judge::of(tx), &blob.header, &c, p.ai)? {
-                    return Ok(Some(format!("part {} on {:?} {} purged", p.ai, a.tid, a.ak.as_str())));
-                }
-            }
-            Ok(None)
-        })
-    }
-
 
     /// Drops the cached state of `(tid, ak)` and its loaded pages: a new session holds neither.
     /// Tests of what an operation loads, each in a new session without a restart (each restart
@@ -602,51 +467,6 @@ impl Engine {
         Ok(self.core.standing())
     }
 
-    /// Damages the persisted index (tests): `garble` a commit's parts row, else mislabel its tag.
-    #[doc(hidden)]
-    pub fn damage_index(&mut self, garble: bool) -> Result<()> {
-        if !garble {
-            // another build's rules judged differently: every part valid, and the states
-            // joined so
-            return self.run(|tx| {
-                #[cfg(debug_assertions)]
-                {
-                    tx.core.work.unchecked = true;
-                }
-                let aspects: Vec<(Tid, osis_base::Ak)> = tx.core.ix.invalid.keys().cloned().collect();
-                for (tid, ak) in aspects {
-                    let held: Vec<CommitId> = tx.core.ix.by_aspect.get(&(tid, ak.clone())).into_iter().flatten().map(|x| x.1).collect();
-                    let mut st = osis_crdt::Fragment::default();
-                    for c in held {
-                        let Some(ai) = tx.core.ix.commits.get(&c).and_then(|m| m.aspect(&tid, &ak)) else { continue };
-                        crate::apply::each_held_piece(tx, &c, ai, &mut |_, f| {
-                            st.join(f);
-                            Ok(())
-                        })?;
-                    }
-                    tx.set_state(&tid, &ak, (!st.is_empty()).then_some(st), Shred::No)?;
-                }
-                let t = tx.txn.index(METAS)?;
-                let rows: Vec<(CommitId, Vec<u8>)> = tx.core.ix.commits.iter().map(|(id, m)| {
-                    let mut row = meta_row(tx.core, id, m);
-                    // every part valid, nothing else needed
-                    row.iter_mut().skip(4).take(m.parts()).for_each(|p| *p = 1);
-                    (*id, row)
-                }).collect();
-                for (id, row) in rows {
-                    tx.txn.table_put(t, &id.0, row, Shred::No)?;
-                }
-                tx.txn.put_local(VERSION_KEY, b"another build", Shred::No).map_err(Error::from)
-            });
-        }
-        self.run(|tx| {
-            let Some(id) = tx.core.ix.commits.keys().next().copied() else { return Ok(()) };
-            let t = tx.txn.index(METAS)?;
-            tx.txn.table_put(t, &id.0, vec![1; 300], Shred::No)?;
-            Ok(())
-        })
-    }
-
     /// The role timelines' verdicts per thing (rosters, applied and dropped grant writes): of the components as held (`false`) or of one from-scratch
     /// evaluation of the held set (tests: restored walks equal a from-scratch evaluation).
     #[doc(hidden)]
@@ -660,60 +480,12 @@ impl Engine {
         self.core.timelines().get(t).is_some_and(|tl| tl.held_on(t).any(|(w, mc, _)| mc.id == *c && tl.is_applied(&w)))
     }
 
-    /// Damages the role commits' `PERM_PARTS` rows (tests): 0 truncates one, 1 garbles one,
-    /// 2 removes one. Returns how many rows there were.
-    #[doc(hidden)]
-    pub fn damage_perm_rows(&mut self, how: u8) -> Result<usize> {
-        self.run(|tx| {
-            let t = tx.txn.index(PERM_PARTS)?;
-            let rows = tx.txn.table_range(t, &[], None, 1 << 20)?;
-            if let Some((k, v)) = rows.iter().max_by_key(|(_, v)| v.len()) {
-                match how {
-                    0 => tx.txn.table_put(t, k, v.get(..v.len() / 2).unwrap_or_default().to_vec(), Shred::No).map(|_| ())?,
-                    1 => tx.txn.table_put(t, k, vec![0xff; v.len()], Shred::No).map(|_| ())?,
-                    _ => tx.txn.table_remove(t, k, Shred::No).map(|_| ())?,
-                }
-            }
-            Ok(rows.len())
-        })
-    }
-
-    /// The `PERM_PARTS` rows as stored (tests: what a rebuild writes equals what the writes kept).
-    #[doc(hidden)]
-    pub fn perm_rows(&mut self) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
-        self.read(|tx| {
-            let t = tx.txn.index(PERM_PARTS)?;
-            Ok(tx.txn.table_range(t, &[], None, 1 << 20)?)
-        })
-    }
-
     /// The first held commit whose flags differ from what judging it now gives (tests: after an
     /// open from the persisted index, every judgment input a body gave is there). Decodes every
     /// header.
     #[doc(hidden)]
     pub fn misjudged(&self) -> Option<String> {
         crate::apply::validity::misjudged(&self.core)
-    }
-
-    /// Whether the persisted index is tagged as this build's (tests).
-    #[doc(hidden)]
-    pub fn index_current(&mut self) -> Result<bool> {
-        self.run(current)
-    }
-
-    /// Rebuilds the state of `(tid, ak)` from its held bodies and current state, as a validity
-    /// flip does (tests: equals the state kept incrementally).
-    #[doc(hidden)]
-    pub fn rebuild_state(&mut self, tid: &Tid, ak: &Ak) -> Result<()> {
-        self.run(|tx| crate::apply::rebuild(tx, tid, ak))
-    }
-
-    /// Rebuilds the in-memory indexes from the commit records (and the persisted index), as a
-    /// store written by another build would (tests).
-    #[doc(hidden)]
-    pub fn rebuild_index(&mut self) -> Result<()> {
-        self.run(invalidate)?;
-        self.reload()
     }
 }
 
@@ -948,12 +720,6 @@ impl IndexDigest {
         let f = self.diff(other).into_iter().next()?;
         let (want, got) = (self.show(&f).unwrap_or("<none>".into()), other.show(&f).unwrap_or("<none>".into()));
         Some(format!("index {f:?}:\n  want {want}\n  got  {got}"))
-    }
-
-    /// Without the held set (`held`): what validity tests compare.
-    pub fn without_held(mut self) -> Self {
-        self.held.clear();
-        self
     }
 }
 

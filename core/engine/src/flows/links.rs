@@ -343,11 +343,6 @@ impl Engine {
         let adders = self.link_adders(k).map(|x| x.1).unwrap_or_default();
         self.end_with(k, Lowering { actor: joiner.into(), new: None, retain }, adders)
     }
-
-    /// Bearer use (spec/links.md §1): acts as L, writing nothing.
-    pub fn bear(&mut self, link: &ShareLink) -> Result<KeyActorId> {
-        self.hold_link(&link.seed)
-    }
 }
 
 /// A link ends with L's removal from K: the things keeping its seed, which serve only a working

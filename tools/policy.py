@@ -335,7 +335,7 @@ def test_copies():
 
 # notes/test-harnesses.md (Forged writes): the hooks that commit past the writer's rules are
 # test-only; no product code calls them or sets `skip_writer_rules`.
-HOSTILE_HOOKS = re.compile(r"\.(?:commit_hostile|commit_forged|take_forged|rotate_boxing_only|rotate_boxing_junk|rotate_leaving_out)\(|\bskip_writer_rules\s*=[^=>]")
+HOSTILE_HOOKS = re.compile(r"\.(?:commit_hostile|take_forged|rotate_boxing_only|rotate_lying|rotate_naming|sign_role|grant_along)\(|\bskip_writer_rules\s*=[^=>]")
 HOSTILE_DEFS = {"core/engine/src/engine/testing.rs", "core/engine/src/peer.rs"}
 
 def hostile_hooks():

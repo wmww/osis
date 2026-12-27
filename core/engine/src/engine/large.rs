@@ -760,14 +760,6 @@ impl Engine {
         Ok(Some(super::write::AspectMut { ops, schema, purge_by, expires: Some(a.expires), ..Default::default() }))
     }
 
-    /// The blobs the deltas of a body (`plaintext`: its commit blob plaintext) link, through
-    /// held node and page blobs: the trees of its values and the pages of its fragments, listed
-    /// by its commit or not (spec/sync-set.md §2 closure). Complete when nothing is `missing`.
-    pub fn body_links(&mut self, plaintext: &[u8]) -> Result<Trees> {
-        let Ok(cb) = osis_commit::CommitBlob::decode(plaintext) else { return Ok(Trees::default()) };
-        self.body_links_of(&cb)
-    }
-
     /// `body_links` of a decoded body.
     pub(crate) fn body_links_of(&mut self, cb: &osis_commit::CommitBlob) -> Result<Trees> {
         let Some(h) = self.header(&cb.id()) else { return Ok(Trees::default()) };

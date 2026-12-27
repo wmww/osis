@@ -434,13 +434,6 @@ pub(crate) fn current(tx: &mut Tx<'_>) -> Result<bool> {
     Ok(tx.txn.get_local(VERSION_KEY)?.is_some_and(|v| v == VERSION.as_bytes()))
 }
 
-/// Marks the persisted index stale: the next open rebuilds it (commit records changed outside
-/// the in-memory indexes, e.g. by forgetting).
-pub(crate) fn invalidate(tx: &mut Tx<'_>) -> Result<()> {
-    tx.txn.remove_local(VERSION_KEY, Shred::No)?;
-    Ok(())
-}
-
 fn scan<T: Rec>(tx: &mut Tx<'_>, name: &[u8]) -> Result<Vec<(T, Vec<u8>)>> {
     let t = tx.txn.index(name)?;
     let mut out = Vec::new();
