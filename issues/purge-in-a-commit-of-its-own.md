@@ -1,7 +1,7 @@
 # A purge request in a commit of its own
 > Summary: Proposal, not built: a commit that purges writes nothing else. It would show a grantee without history the purge alone, where today it sees the whole header of every commit that ever carried one, and would take out the rule that a request is a body apart.
 > Priority: low
-> Tags: privacy, sync, api, tess-call
+> Tags: security, sync, api, tess-call
 
 A purge request goes to whoever holds the thing, an actor granted without history among them (spec/keys.md §10 A purge request). Its header goes with it whole, and names every other thing and aspect the commit wrote.
 
