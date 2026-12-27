@@ -29,8 +29,6 @@ pub struct ThingKeys {
     pub records: BTreeMap<KeyId, Record>,
     /// Per key, each box: its actor and, for a thing actor, the keys of it that it is sealed to.
     pub boxes: BTreeMap<KeyId, BTreeSet<(Actor, BTreeSet<KeyId>)>>,
-    /// The keys with a box or closed mark that no secret held names: all of them, nearly, to who follows the thing.
-    pub unnamed: BTreeSet<KeyId>,
     /// Per key, the keys whose secrets its history entries hold.
     pub carries: BTreeMap<KeyId, BTreeSet<KeyId>>,
     /// The keys with a held record that neither count nor fail (spec/keys.md §1 Frozen).
@@ -57,15 +55,13 @@ impl ThingKeys {
                 self.boxes.entry(b.key).or_default().insert((b.actor, b.to.clone()));
             }
         }
-        self.unnamed.extend(&said.unnamed);
         for (k, c) in &said.carries {
             self.carries.entry(*k).or_default().extend(c.iter().filter(|c| !said.untrue.lacks(k, c)));
         }
     }
 
     /// The keys nothing supersedes; a derived one, as long as the thing has no other.
-    /// Invariant: whoever follows an actor may be unable to judge the record of a derived key, made beside a grant
-    /// it is not shown; an actor has a key of its own, so it counts the same current keys as a holder.
+    /// Invariant: so a rotation made beside the recording of a derived key leaves one current key.
     pub fn current(&self) -> BTreeSet<KeyId> {
         let own = self.records.values().any(|r| !r.derived);
         self.records.iter().filter(|(k, r)| !self.superseded.contains(k) && !(own && r.derived)).map(|x| *x.0).collect()

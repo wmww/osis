@@ -83,14 +83,14 @@ fn sign_verify() {
     assert!(matches!(verify_signature(&h2.id(), &sigs, &k.verifying_key()), Err(Error::BadSignature)));
 }
 
-// spec/wire.md §4 `Role`: a basis, the keys superseded and the ends are in the commit ID, and round-trip
+// spec/wire.md §4 `Role`: its lists are in the commit ID, and round-trip
 #[test]
 fn what_a_role_commit_says_is_signed() {
-    let base = refusals::role("keys.0");
+    let base = refusals::role("roles.0");
     let says = [(vec![CommitId([1; 32]), CommitId([2; 32])], vec![], vec![]), (vec![], vec![KeyId([3; 32])], vec![]), (vec![], vec![], vec![CommitId([1; 32])]), (vec![CommitId([1; 32])], vec![], vec![CommitId([2; 32])])].map(|(basis, supersedes, beside)| RoleHead { basis, supersedes, beside, ..RoleHead::default() });
-    let ends = [RoleHead { ends: vec![t(7).into()], ..RoleHead::default() }, RoleHead { ends: vec![osis_base::KeyActorId([7; 32]).into()], ..RoleHead::default() }, RoleHead { closes: true, ..RoleHead::default() }, RoleHead { marks: vec![[1; 32], [2; 32]], ..RoleHead::default() }, RoleHead { opens: Some(crate::Opens { keys: None, secrets: vec![[1; 32]] }), ..RoleHead::default() }, RoleHead { opens: Some(crate::Opens { keys: Some(osis_base::ActorKeys::new([4; 32], [5; osis_base::KEM_KEY_LEN])), secrets: vec![[1; 32], [2; 32]] }), ..RoleHead::default() }];
+    let retains = [vec![t(7).into()], vec![osis_base::KeyActorId([7; 32]).into()]].map(|retains| RoleHead { retains, ..RoleHead::default() });
     let mut ids = std::collections::BTreeSet::from([base.id()]);
-    for r in says.into_iter().chain(ends) {
+    for r in says.into_iter().chain(retains) {
         let h = Header { role: Some(r), ..base.clone() };
         assert_eq!(Header::decode(&h.encode()).unwrap(), h);
         assert!(ids.insert(h.id()));

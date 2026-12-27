@@ -231,7 +231,7 @@ Want      [47, id, max_reply, [[unit, [[commit_id, Opt(T)]+]]+]] -> Wanted [48, 
 proof  := [key, sig, Opt(creation)]
 join   := [unit, Opt(cursor)]
 at     := [incarnation, count]
-named  := [unit, class] | [unit, 3, [address+]]
+named  := [unit, class]
 outcome := [0, value] | [1, code, detail*]
 payload := [0, value] | [1] | [2, value]
 event  := [0, blob_id, Opt(blob), wrap, Opt(stamp)] | [1, blob_id] | [2, full] | [4, blob_id, code] | [6]

@@ -8,7 +8,7 @@ use crate::api::{Outcome, Payload, value};
 use crate::dec::{self, Fields};
 use crate::limits::*;
 use crate::Proof;
-use osis_base::{BlobId, CommitId, KeyId, Limits, Value, cbor};
+use osis_base::{BlobId, CommitId, Limits, Value, cbor};
 use osis_blob::UnitName;
 pub use osis_blob::{Certificates, DeleteItem, Stamp, Wrap};
 
@@ -172,11 +172,10 @@ pub enum SourceClass {
     Reader,
     /// It keeps S in a blind store (1).
     Store,
-    /// It wants S's thing, whose roster it does not hold, by its thing unit; or S, an actor's log it follows and
-    /// serves nobody (2).
+    /// It wants S's thing, whose roster it does not hold, by its thing unit (2).
     Wanted,
-    /// It serves S, the log of an actor that a thing the two share shows used (3; a log unit's name only).
-    Follower,
+    /// It syncs S, an actor's permissions unit, which is anyone's (3).
+    Open,
 }
 
 /// A unit as a statement names it (spec/wire.md §11.2 Units).
@@ -206,8 +205,8 @@ impl Named {
             None => true,
             Some(SourceClass::Reader) => unit.0[0] != 2,
             Some(SourceClass::Store) => unit.0[0] == 1,
-            Some(SourceClass::Wanted) => unit.0[0] != 1,
-            Some(SourceClass::Follower) => unit.0[0] == 2,
+            Some(SourceClass::Wanted) => unit.0[0] == 0,
+            Some(SourceClass::Open) => unit.0[0] == 2,
         };
         if !fits {
             return Err(Error::Malformed("units"));
@@ -222,7 +221,7 @@ impl SourceClass {
             SourceClass::Reader => 0,
             SourceClass::Store => 1,
             SourceClass::Wanted => 2,
-            SourceClass::Follower => 3,
+            SourceClass::Open => 3,
         })
     }
 
@@ -231,7 +230,7 @@ impl SourceClass {
             0 => Ok(SourceClass::Reader),
             1 => Ok(SourceClass::Store),
             2 => Ok(SourceClass::Wanted),
-            3 => Ok(SourceClass::Follower),
+            3 => Ok(SourceClass::Open),
             _ => Err(Error::Malformed("class")),
         }
     }
@@ -249,10 +248,6 @@ pub enum UnitsKind {
     /// 3: of the page answered, the units the sender names there, with its class.
     Answer,
 }
-
-/// Per current key of an actor in one reading of the challenger's, ascending by ID, the key and a
-/// `sealed` value to it (`osis_crypto::KeyProof`).
-pub type ChallengeSet = Vec<(KeyId, Value)>;
 
 /// Every message after Hello (spec/wire.md §11.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -287,14 +282,6 @@ pub enum Msg {
     /// The tag of a listed record held, with the latest record position of the dialer's it was
     /// given.
     Resumed { id: Id, nonce: [u8; 32], tag: Option<[u8; 32]>, at: Option<RecordAt> },
-    /// The thing actors the sender reads, each by its name on this connection
-    /// (`osis_crypto::actor_name`).
-    Actors { names: Vec<[u8; 32]> },
-    /// Asks the receiver to show it reads the actor of one of its names: per reading of the
-    /// sender's, a fresh secret sealed to each current key of the actor.
-    Challenge { id: Id, name: [u8; 32], sets: Vec<ChallengeSet> },
-    /// The index of a set the answerer opened whole, with its MAC; none: out of date.
-    Answer { id: Id, shown: Option<(u64, [u8; 32])> },
     NoRecord { id: Id },
     Pull(Box<Pull>),
     PullReply(Box<PullReply>),
@@ -327,8 +314,8 @@ pub enum Flow {
 }
 
 /// Each request kind and the kind that answers it, beside Error (spec/wire.md §11.2).
-const REQUESTS: [(u64, u64); 13] = [(2, 3), (14, 11), (19, 20), (24, 26), (25, 26), (27, 26), (28, 1), (32, 33), (34, 35), (37, 39), (40, 1), (41, 42), (47, 48)];
-const PUSHES: [u64; 7] = [29, 36, 43, 44, 52, 53, 54];
+const REQUESTS: [(u64, u64); 12] = [(2, 3), (14, 11), (19, 20), (24, 26), (25, 26), (27, 26), (28, 1), (32, 33), (34, 35), (40, 1), (41, 42), (47, 48)];
+const PUSHES: [u64; 6] = [29, 43, 44, 52, 53, 54];
 
 /// The flow of a kind version 1 knows, `None` for any other.
 pub fn flow(kind: u64) -> Option<Flow> {
@@ -350,7 +337,7 @@ pub fn answers(request: u64, reply: u64) -> bool {
 /// Kinds whose id has its top bit set: the shared set's and the stream's requests and their
 /// answers, Fetch and FetchReply among them (spec/wire.md §11.2 Shared-set request ids).
 pub fn top_bit_kind(kind: u64) -> bool {
-    matches!(kind, 19 | 20 | 37 | 39..=42 | 47 | 48)
+    matches!(kind, 19 | 20 | 40..=42 | 47 | 48)
 }
 
 /// A frame body that is not a valid message: its kind and request id when readable (`read`;
@@ -430,9 +417,6 @@ impl Msg {
             Proved { .. } => 33,
             Resume { .. } => 34,
             Resumed { .. } => 35,
-            Actors { .. } => 36,
-            Challenge { .. } => 37,
-            Answer { .. } => 39,
             NoRecord { .. } => 40,
             Pull(_) => 41,
             PullReply(_) => 42,
@@ -450,10 +434,10 @@ impl Msg {
     pub fn id(&self) -> Id {
         use Msg::*;
         match self {
-            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Challenge { id, .. } | Answer { id, .. } | NoRecord { id } => *id,
+            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | NoRecord { id } => *id,
             Pull(p) => p.id,
             PullReply(r) => r.id,
-            Notify { .. } | Actors { .. } | Stream(_) | Applied { .. } | Units { .. } | Ended { .. } | Show { .. } => 0,
+            Notify { .. } | Stream(_) | Applied { .. } | Units { .. } | Ended { .. } | Show { .. } => 0,
         }
     }
 
@@ -465,10 +449,10 @@ impl Msg {
     pub fn set_id(&mut self, new: Id) {
         use Msg::*;
         match self {
-            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | Challenge { id, .. } | Answer { id, .. } | NoRecord { id } => *id = new,
+            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | NoRecord { id } => *id = new,
             Pull(p) => p.id = new,
             PullReply(r) => r.id = new,
-            Notify { .. } | Actors { .. } | Stream(_) | Applied { .. } | Units { .. } | Ended { .. } | Show { .. } => {}
+            Notify { .. } | Stream(_) | Applied { .. } | Units { .. } | Ended { .. } | Show { .. } => {}
         }
     }
 
@@ -496,12 +480,6 @@ impl Msg {
             M::Prove { proofs, .. } | M::Proved { proofs, .. } => vec![k, id, Value::List(proofs.iter().map(Proof::to_value).collect())],
             M::Resume { nonce, tags, .. } => vec![k, id, Value::bytes(nonce), Value::List(tags.iter().map(|(t, at)| Value::List(vec![Value::bytes(t), Value::opt(at.as_ref().map(RecordAt::value))])).collect())],
             M::Resumed { nonce, tag, at, .. } => vec![k, id, Value::bytes(nonce), Value::opt(tag.as_ref().map(|t| Value::bytes(t))), Value::opt(at.as_ref().map(RecordAt::value))],
-            M::Actors { names } => vec![k, id, Value::List(names.iter().map(|n| Value::bytes(n)).collect())],
-            M::Challenge { name, sets, .. } => {
-                let set = |s: &ChallengeSet| Value::List(s.iter().map(|(key, v)| Value::List(vec![Value::bytes(&key.0), v.clone()])).collect());
-                vec![k, id, Value::bytes(name), Value::List(sets.iter().map(set).collect())]
-            }
-            M::Answer { shown, .. } => vec![k, id, Value::opt(shown.as_ref().map(|(set, mac)| Value::List(vec![Value::uint(*set), Value::bytes(mac)])))],
             M::Pull(p) => vec![k, id, opt_cursor(&p.cursor), joins_value(&p.joins), Value::uint(p.inline_limit), Value::uint(p.max_reply), Value::Bool(p.follow), Value::Bool(p.ephemeral), opt_cursor(&p.anchor)],
             M::PullReply(r) => vec![k, id, events_value(&r.events), opt_cursor(&r.cursor), Value::Bool(r.whole), Value::Bool(r.trimmed), Value::Bool(r.more), Value::Bool(r.report), joins_value(&r.joins)],
             M::Stream(st) => vec![k, id, events_value(&st.events), opt_cursor(&st.cursor), Value::Bool(st.report), Value::uint(st.seq)],
@@ -607,9 +585,6 @@ fn message(kind: u64, id: Id, f: &mut Fields) -> Result<Msg, Error> {
             tags: f.tuples(0, MAX_RESUME_TAGS, "resume tags", |g| Ok((g.fixed()?, g.opt()?.map(RecordAt::of).transpose()?)))?,
         },
         35 => Msg::Resumed { id, nonce: f.fixed()?, tag: f.opt()?.map(|v| dec::fixed(v, "tag")).transpose()?, at: f.opt()?.map(RecordAt::of).transpose()? },
-        36 => Msg::Actors { names: f.list(0, MAX_UNITS, "actor names")?.into_iter().map(|v| dec::fixed(v, "actor name")).collect::<Result<_, _>>()? },
-        37 => Msg::Challenge { id, name: f.fixed()?, sets: f.list(1, usize::MAX, "challenge sets")?.into_iter().map(challenge_set).collect::<Result<_, _>>()? },
-        39 => Msg::Answer { id, shown: f.opt()?.map(|v| dec::tuple(v, "answer", |g| Ok((g.uint()?, g.fixed()?)))).transpose()? },
         40 => Msg::NoRecord { id },
         41 => Msg::Pull(Box::new(Pull {
             id,
@@ -686,21 +661,6 @@ fn cursorless_only(e: &Event) -> bool {
     matches!(e, Event::Full(_) | Event::Refused(..))
 }
 
-/// Keys ascending by ID, distinct, each with a `sealed` value.
-fn challenge_set(v: Value) -> Result<ChallengeSet, Error> {
-    let key = |v| {
-        dec::tuple(v, "challenge key", |g| match (KeyId(g.fixed()?), g.next()?) {
-            (k, v @ Value::Enum(..)) => Ok((k, v)),
-            _ => Err(Error::Malformed("challenge key")),
-        })
-    };
-    let set: ChallengeSet = dec::list(v, 1, usize::MAX, "challenge set")?.into_iter().map(key).collect::<Result<_, _>>()?;
-    if !set.is_sorted_by(|a, b| a.0 < b.0) {
-        return Err(Error::Malformed("challenge keys not ascending by ID"));
-    }
-    Ok(set)
-}
-
 /// `address, [copy+], [creation*]`.
 fn shown(f: &mut Fields) -> Result<([u8; 32], Certificates), Error> {
     let address = f.fixed()?;
@@ -712,9 +672,13 @@ fn shown(f: &mut Fields) -> Result<([u8; 32], Certificates), Error> {
     Ok((address, shown))
 }
 
-/// `[proof*]`: past `MAX_PROOFS` refused whole.
+/// `[proof*]`: past `MAX_PROOFS`, or of two node things, refused whole.
 fn proofs(f: &mut Fields) -> Result<Vec<Proof>, Error> {
-    f.list(0, MAX_PROOFS, "proofs")?.into_iter().map(Proof::from_value).collect()
+    let proofs: Vec<Proof> = f.list(0, MAX_PROOFS, "proofs")?.into_iter().map(Proof::from_value).collect::<Result<_, _>>()?;
+    if proofs.iter().filter(|p| p.record.is_some()).count() > 1 {
+        return Err(Error::Malformed("proofs of two node things"));
+    }
+    Ok(proofs)
 }
 
 /// A reply allowance: `SMALL_REPLY..=REPLY_BUDGET` (spec/wire.md §11.2).

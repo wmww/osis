@@ -4,7 +4,7 @@
 //! re-encodes to its bytes (spec/wire.md §1, §12). Embedded structures of other subsystems
 //! (creation records, `box` values, AKs, value depth) are read by their own crates' rules.
 
-use osis_base::format::{MAX_BLOB, MAX_MESSAGE, MAX_PATH_THINGS, MAX_VALUE_DEPTH};
+use osis_base::format::{MAX_BLOB, MAX_MESSAGE, MAX_VALUE_DEPTH};
 use osis_base::{CreationRecord, Limits, Value, cbor};
 use osis_proto::Msg;
 use osis_proto::examples::messages;
@@ -187,11 +187,11 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
     let a = &all[2..];
     // spec/wire.md §11.1, §11.2: pushes 0; requests and replies nonzero but an Error; the shared
     // set's and the stream's requests and answers (every Fetch, Want) top-bit; NoRecord 2^31
-    let push = matches!(kind, 29 | 36 | 43 | 44 | 52..=54);
+    let push = matches!(kind, 29 | 43 | 44 | 52..=54);
     let id_ok = match kind {
         0 => true,
         _ if push => id == 0,
-        19 | 20 | 37 | 39..=42 | 47 | 48 => id & TOP != 0 && (kind != 40 || id == TOP),
+        19 | 20 | 40..=42 | 47 | 48 => id & TOP != 0 && (kind != 40 || id == TOP),
         _ => id != 0,
     };
     let n = |k: usize| ok(a.len() == k, "arity");
@@ -253,15 +253,12 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         32 | 33 => {
             let proofs = |v: &Value| {
                 list(v, 0, 256, |p| {
-                    let p = tuple(p, 4)?;
-                    ok(osis_base::ActorKeys::from_value(&p[0]).is_some(), "key actor")?;
+                    let p = tuple(p, 3)?;
+                    let key = osis_base::ActorKeys::from_value(&p[0]).ok_or("key actor")?;
                     b(&p[1], 64)?;
-                    let me = opt(&p[2])?.map(|r| CreationRecord::from_value(r).ok_or("record").map(|r| r.tid())).transpose()?;
-                    list(&p[3], 0, MAX_PATH_THINGS, |t| b(t, 15))?;
-                    let path = arr(&p[3])?;
-                    let tids: std::collections::BTreeSet<&Value> = path.iter().collect();
-                    ok(tids.len() == path.len() && (me.is_some() || path.is_empty()) && !path.iter().any(|t| matches!((t, &me), (Value::Bytes(t), Some(me)) if t.as_slice() == me.as_bytes())), "path")
-                })
+                    opt_of(&p[2], |r| ok(CreationRecord::from_value(r).is_some_and(|r| r.key_actor() == Some(&key)), "record"))
+                })?;
+                ok(arr(v)?.iter().filter(|p| matches!(arr(p).map(|p| &p[2]), Ok(Value::List(r)) if !r.is_empty())).count() <= 1, "node things")
             };
             n(1).and_then(|_| proofs(&a[0]))
         }
@@ -273,25 +270,6 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
             })
         }),
         35 => n(3).and_then(|_| b(&a[0], 32)).and_then(|_| opt_of(&a[1], |t| b(t, 32))).and_then(|_| opt_of(&a[2], record_at)),
-        36 => n(1).and_then(|_| list(&a[0], 0, 4096, |x| b(x, 32))),
-        37 => n(2).and_then(|_| b(&a[0], 32)).and_then(|_| {
-            list(&a[1], 1, usize::MAX, |set| {
-                list(set, 1, usize::MAX, |k| {
-                    let k = tuple(k, 2)?;
-                    b(&k[0], 32)?;
-                    ok(matches!(k[1], Value::Enum(..)), "sealed")
-                })?;
-                let ids: Vec<&Value> = arr(set)?.iter().filter_map(|k| arr(k).ok()?.first()).collect();
-                ok(ids.windows(2).all(|w| w[0] < w[1]), "keys ascending")
-            })
-        }),
-        39 => n(1).and_then(|_| {
-            opt_of(&a[0], |x| {
-                let x = tuple(x, 2)?;
-                u(&x[0])?;
-                b(&x[1], 32)
-            })
-        }),
         41 => n(7).and_then(|_| opt_of(&a[0], cursor)).and_then(|_| list(&a[1], 0, usize::MAX, join)).and_then(|_| u(&a[2])).and_then(|_| max_reply(&a[3])).and_then(|_| boolean(&a[4])).and_then(|_| boolean(&a[5])).and_then(|_| opt_of(&a[6], cursor)),
         42 => n(7).and_then(|_| events(&a[0], false)).and_then(|_| opt_of(&a[1], cursor)).and_then(|_| a[2..6].iter().try_for_each(boolean)).and_then(|_| list(&a[6], 0, usize::MAX, join)),
         43 => n(4).and_then(|_| {
@@ -305,7 +283,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         }),
         44 => n(3).and_then(|_| cursor(&a[0])).and_then(|_| boolean(&a[1])).and_then(|_| opt_of(&a[2], cursor)),
         // Units: a size carries `n`, a round from 1 and no units; a list a round; only a name a gone
-        // class; a store's is a kept unit, a wanted one a thing unit, a follower's a log unit; only a list `more`; a size no
+        // class; a store's is a kept unit, a wanted one a thing unit, an open one a permissions unit; only a list `more`; a size no
         // record position
         52 => n(6).and_then(|_| {
             let kind = uint(&a[0]).filter(|k| *k <= 3).ok_or("units kind")?;
@@ -321,7 +299,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
                 ok(match uint(&x[1]) {
                     Some(0) => at != Some(2),
                     Some(1) => at == Some(1),
-                    Some(2) => at != Some(1),
+                    Some(2) => at == Some(0),
                     Some(3) => at == Some(2),
                     Some(255) => kind == 2,
                     _ => false,

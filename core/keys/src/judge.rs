@@ -15,9 +15,9 @@ pub struct Roster<'a> {
     /// Whether the author of a role commit that made a key reads the thing: it holds the key, whomever
     /// it boxed. Asked of each commit that makes the key count.
     pub author_reads: &'a dyn Fn(&CommitId) -> bool,
-    /// Whether a pass of the thing has ended since: a record a box is sealed to comes with it, so one
-    /// still not held is of no current key.
-    pub passed: bool,
+    /// Whether a pass of the thing and of that actor's permissions unit has ended since: the actor's records come
+    /// with it, so one still not held is of no current key.
+    pub passed: &'a dyn Fn(&Tid) -> bool,
 }
 
 /// How an actor is boxed at a key (spec/keys.md §6 Seal).
@@ -49,8 +49,6 @@ pub enum Why {
     /// A box there is not asked for: its actor does not read the thing, or a key it is sealed to is
     /// not current.
     NotAsked(Actor),
-    /// A box there that the secret of no grant on the thing names (spec/keys.md §3 Box names).
-    Unnamed,
     /// The key's author does not read the thing.
     Author,
     /// The key's floor forbids a reading actor's box.
@@ -90,7 +88,7 @@ pub fn seal_at(world: &World, x: &Tid, k: &KeyId, actor: &Actor, floor: u64) -> 
 fn asked(world: &World, roster: &Roster, actor: &Actor, to: &BTreeSet<KeyId>) -> bool {
     let m = actor.thing().and_then(|m| world.get(&m));
     let current = m.map(|m| m.current()).unwrap_or_default();
-    let unheard = |k: &KeyId| !roster.passed && m.is_none_or(|m| !m.records.contains_key(k) && !m.superseded.contains(k));
+    let unheard = |k: &KeyId| actor.thing().is_some_and(|m| !(roster.passed)(&m)) && m.is_none_or(|m| !m.records.contains_key(k) && !m.superseded.contains(k));
     roster.readers.contains_key(actor) && to.iter().all(|k| current.contains(k) || unheard(k))
 }
 
@@ -109,10 +107,6 @@ pub fn due(world: &World, roster: &Roster, opens: Option<&dyn Fn(&KeyId) -> bool
             if !asked(world, roster, actor, to) {
                 return Some(Why::NotAsked(*actor));
             }
-        }
-        // at once: a commit names those that wrote the grants of whom it boxes, so they are held with it
-        if keys.unnamed.contains(k) {
-            return Some(Why::Unnamed);
         }
         if !r.commits.iter().all(roster.author_reads) {
             return Some(Why::Author);

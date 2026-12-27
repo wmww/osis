@@ -21,7 +21,7 @@ pub use boxes::{BoxSlot, HISTORY_NONCE_LEN, open_box, open_history, open_public_
 pub use error::Error;
 pub use kem::{KEM_PUBLIC_LEN, KemPublicKey, KemSecret, MLKEM_CT_LEN, SEALED_OVERHEAD, open_sealed, seal};
 pub use keys::{KeyActor, ReadKey, dedup_secret, delta_hash, link_hash, link_tree_hash, piece_salt, roles_check};
-pub use proofs::{Challenge, KeyProof, actor_name, answers, proof_digest};
+pub use proofs::proof_digest;
 pub use rng::{NodeRng, SeededRng};
 pub use secret::Secret32;
 pub use sign::{Domain, Signature, SigningSecret, VerifyingKey};

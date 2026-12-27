@@ -3,11 +3,10 @@
 use super::*;
 use crate::examples::{messages, proof};
 use proptest::prelude::*;
-use osis_base::Tid;
 use std::collections::BTreeSet;
 
 /// Every kind version 1 names (spec/wire.md §11.2).
-const KINDS: [u64; 31] = [0, 1, 2, 3, 11, 14, 19, 20, 24, 25, 26, 27, 28, 29, 32, 33, 34, 35, 36, 37, 39, 40, 41, 42, 43, 44, 47, 48, 52, 53, 54];
+const KINDS: [u64; 28] = [0, 1, 2, 3, 11, 14, 19, 20, 24, 25, 26, 27, 28, 29, 32, 33, 34, 35, 40, 41, 42, 43, 44, 47, 48, 52, 53, 54];
 
 fn enc(v: Value) -> Vec<u8> {
     cbor::encode(&v)
@@ -68,17 +67,16 @@ fn rejections() {
     let deep = (0..70).fold(int(0), |v, _| list(&[v]));
     let (full, refused, at) = (list(&[int(2), yes.clone()]), |code| list(&[int(4), bytes(32), int(code)]), list(&[list(&[bytes(16), int(1)])]));
     let gone = list(&[list(&[unit.clone(), int(255)])]);
-    let me = proof(0x32);
-    let tid = |t: Tid| Value::bytes(t.as_bytes());
+    let nodes = |a: u8, b: u8| list(&[a, b].map(|n| proof(n).to_value()));
     let one = proof(1).record.map(|r| r.to_value()).unwrap();
-    let records = list(&[one.clone(), one]);
+    let records = list(&[one.clone(), one.clone()]);
     for (name, at, v, want) in [
         ("ok", &[1][..], int(0), ID),
         ("ping", &[1], int(0), ID),
         ("notify", &[1], int(27), ID),
-        ("challenge", &[1], int(37), ID),
-        ("actors", &[1], int(36), ID),
         ("no record", &[1], int(top | 1), ID),
+        ("prove", &[2], nodes(1, 2), Error::Malformed("proofs of two node things")),
+        ("prove", &[2, 1, 2], list(std::slice::from_ref(&one)), Error::Malformed("proof record")),
         ("status", &[2], none.clone(), Error::Malformed("status codes")),
         ("delete", &[2], bytes(32), Error::Malformed("message")),
         ("delete", &[2], Value::Bytes(vec![3; 33]), Error::Malformed("unit kind")),
@@ -97,17 +95,9 @@ fn rejections() {
         ("notify", &[3, 0], int(3), Error::Malformed("notify payload")),
         ("unsub", &[2], int(0), Error::Malformed("sub id 0")),
         ("unsub", &[2], int(1 << 32), Error::Malformed("sub id")),
-        ("prove", &[2, 0, 3], list(&[tid(me.node().unwrap())]), Error::Malformed("proof path")),
-        ("prove", &[2, 0, 3], list(&[bytes(15), bytes(15)]), Error::Malformed("proof path")),
         ("show", &[3], list(&[int(1)]), BLOB("certificate commits")),
         ("show", &[4], records, BLOB("creation records not sorted by tid")),
         ("resumed", &[3], list(&[bytes(32), bytes(32)]), Error::Malformed("message")),
-        ("challenge", &[2], bytes(31), Error::Malformed("message")),
-        ("challenge", &[3], none.clone(), Error::Malformed("challenge sets")),
-        ("challenge", &[3, 1], none.clone(), Error::Malformed("challenge set")),
-        ("challenge", &[3, 0, 1, 0], bytes(32), Error::Malformed("challenge keys not ascending by ID")),
-        ("challenge", &[3, 0, 1, 1], bytes(32), Error::Malformed("challenge key")),
-        ("answer", &[2], list(&[bytes(32)]), Error::Malformed("answer")),
         ("ended", &[3], none.clone(), Error::Malformed("no commit shown")),
         ("show", &[2], bytes(33), Error::Malformed("message")),
         ("pull", &[2], list(&[bytes(257)]), Error::Cap("cursor")),
@@ -132,6 +122,8 @@ fn rejections() {
         ("units list", &[5, 2, 0], unit.clone(), UNITS),
         ("units list", &[5, 0, 0], Value::Bytes(vec![2; 33]), UNITS),
         ("units list", &[5, 0, 1], int(1), UNITS),
+        ("units list", &[5, 0, 1], int(3), UNITS),
+        ("units list", &[5, 2, 1], int(2), UNITS),
         ("units list", &[5, 1, 1], int(2), UNITS),
         ("units answer", &[3], int(1), UNITS),
         ("units answer", &[4], int(1), UNITS),
@@ -181,7 +173,7 @@ fn ids() {
             Some(_) => assert_ne!(id, 0, "{name}"),
             None => panic!("{name}"),
         }
-        assert_eq!(top_bit_kind(kind), matches!(kind, 19 | 20 | 37 | 39..=42 | 47 | 48));
+        assert_eq!(top_bit_kind(kind), matches!(kind, 19 | 20 | 40..=42 | 47 | 48));
         if top_bit_kind(kind) {
             assert_ne!(id & crate::limits::TOP_BIT, 0, "{name}");
         }
@@ -213,19 +205,19 @@ fn grown(m: &Msg, pos: usize, n: usize) -> Value {
     Value::List(items)
 }
 
-// spec/wire.md §11.2 (per-message caps): Units, Actors, Prove, Resume, Fetch, Want: every list cap takes its cap and refuses one more
+// spec/wire.md §11.2 (per-message caps): Units, Prove, Resume, Fetch, Want: every list cap takes its cap and refuses one more
 #[test]
 fn list_caps() {
     use crate::limits::*;
     let mut ms: std::collections::BTreeMap<_, _> = messages().into_iter().collect();
     // the least item, so a message has room for one past the cap
+    ms.insert("prove", Msg::Prove { id: 32, proofs: vec![crate::Proof { record: None, ..proof(0x32) }] });
     ms.insert("resume", Msg::Resume { id: 34, nonce: [0x34; 32], tags: vec![([0x36; 32], None)] });
     let cases = [
         ("delete", 3, MAX_DELETE_ITEMS),
         ("status", 2, MAX_DELETE_ITEMS),
         ("fetch reply", 2, MAX_FETCH_IDS),
         ("wanted", 2, MAX_FETCH_IDS),
-        ("actors", 2, MAX_UNITS),
         ("prove", 2, MAX_PROOFS),
         ("resume", 3, MAX_RESUME_TAGS),
         ("units list", 5, MAX_UNITS),

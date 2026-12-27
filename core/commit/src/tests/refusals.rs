@@ -93,8 +93,6 @@ const GROUP: Error = Malformed("aspect group arity");
 const UNSORTED: Error = Malformed("list items not sorted and distinct");
 
 const ONE_THING: Error = Malformed("a role commit of other than one thing");
-const NO_END_PART: Error = Invalid("an end or a grant without the part that makes it");
-const OPENS: Error = Invalid("opening a grant it does not end");
 const FRONTIER: Error = Invalid("frontier outside a role commit");
 const RELAY: Error = Invalid("relay-only commit not a snapshot, or with an expiry or an undo");
 const UNPLACED: Error = Invalid("purge item on a thing without its purge.0");
@@ -148,17 +146,9 @@ fn other_kinds_of_header() {
         ("purging", &|h| h.purge = vec![PurgeItem::Aspect { tid: t(3), ak: ak("app:title.0") }], Err(Invalid("purge request on a role commit"))),
         ("another purge-by than the fixed one", &|h| h.aspects[0].purge_by = PurgeBy::Writer, Err(FIXED)),
         ("purged on replace", &|h| h.aspects[0].purge_on_replace = true, Err(REPLACE)),
-        ("ends, each kind of actor", &|h| says(h).ends = vec![Actor::Key(KeyActorId([9; 32])), Actor::PUBLIC, t(7).into()], Ok(())),
-        ("a mark", &|h| says(h).marks = vec![[1; 32]], Ok(())),
-        ("marks out of order", &|h| says(h).marks = vec![[2; 32], [1; 32]], Err(UNSORTED)),
-        ("opening a grant it ends", &|h| (says(h).ends, says(h).opens) = (vec![t(7).into()], Some(Opens { keys: None, secrets: vec![[1; 32]] })), Ok(())),
-        ("opening and marking", &|h| (says(h).ends, says(h).marks, says(h).opens) = (vec![t(7).into()], vec![[2; 32]], Some(Opens { keys: None, secrets: vec![[1; 32]] })), Err(Invalid("a leave that puts a grant"))),
-        ("opening with no end", &|h| says(h).opens = Some(Opens { keys: None, secrets: vec![[1; 32]] }), Err(OPENS)),
-        ("opening with another's keys", &|h| (says(h).ends, says(h).opens) = (vec![t(7).into()], Some(Opens { keys: Some(osis_base::ActorKeys::new([4; 32], [5; osis_base::KEM_KEY_LEN])), secrets: vec![[1; 32]] })), Err(OPENS)),
-        ("an end saying retain", &|h| (says(h).ends, says(h).retains) = (vec![t(7).into(), t(8).into()], vec![t(8).into()]), Ok(())),
-        ("an end twice", &|h| says(h).ends = vec![t(7).into(); 2], Err(UNSORTED)),
-        ("ends out of order", &|h| says(h).ends = vec![t(7).into(), Actor::Key(KeyActorId([9; 32]))], Err(UNSORTED)),
-        ("closing with no actor.0", &|h| says(h).closes = true, Err(NO_END_PART)),
+        ("removals saying retain, each kind of actor", &|h| says(h).retains = vec![Actor::Key(KeyActorId([9; 32])), Actor::PUBLIC, t(7).into()], Ok(())),
+        ("one twice", &|h| says(h).retains = vec![t(7).into(); 2], Err(UNSORTED)),
+        ("out of order", &|h| says(h).retains = vec![t(7).into(), Actor::Key(KeyActorId([9; 32]))], Err(UNSORTED)),
         ("a lowering's frontier", &|h| h.frontier = Some([].into()), Ok(())),
         ("superseded keys with no keys.0", &|h| says(h).supersedes = vec![KeyId([1; 32])], Err(Invalid("superseded keys without a new one"))),
         ("a commit twice in its basis", &|h| says(h).basis = vec![CommitId([1; 32]); 2], Err(UNSORTED)),
@@ -170,12 +160,10 @@ fn other_kinds_of_header() {
     ]);
     table(&role("keys.0"), &received, &[
         ("superseding", &|h| says(h).supersedes = vec![KeyId([1; 32]), KeyId([2; 32])], Ok(())),
-        ("an end with no roles.0", &|h| says(h).ends = vec![t(7).into()], Err(NO_END_PART)),
-        ("a grant with no roles.0", &|h| says(h).marks = vec![[1; 32]], Err(NO_END_PART)),
+        ("saying retain with no roles.0", &|h| says(h).retains = vec![t(7).into()], Err(Invalid("a removal said to retain without a grant write"))),
         ("a key superseded twice", &|h| says(h).supersedes = vec![KeyId([1; 32]); 2], Err(UNSORTED)),
         ("ephemeral", &|h| h.ephemeral = Some(EphClass::Plain), Err(Invalid("ephemeral commit neither a content commit nor a snapshot"))),
     ]);
-    table(&role("actor.0"), &received, &[("closing", &|h| says(h).closes = true, Ok(()))]);
     table(&snapshot(), &received, &[
         ("a first counter", &|h| h.aspects[0].lo = 1, Err(NO_COUNTERS)),
         ("a last counter", &|h| h.aspects[0].hi = 1, Err(NO_COUNTERS)),
@@ -576,17 +564,4 @@ fn deltas() {
     let f = create(&mut writer(), &osis_schema::core_schema().view("secrets.0").unwrap(), &osis_schema::Codec::to_value(&secrets)).unwrap();
     assert!(f.holds_unchunked());
     assert_eq!(crate::verify::check_fragment("secrets.0", &f), Ok(()));
-}
-
-// spec/wire.md §4: an end names its actor once, whatever its bit says
-#[test]
-fn an_end_twice_with_two_bits() {
-    let mut h = role("roles.0");
-    (says(&mut h).ends, says(&mut h).retains) = (vec![t(7).into(), t(8).into()], vec![t(8).into()]);
-    use osis_schema::Codec;
-    let (seven, eight) = (osis_base::encode(&Actor::from(t(7)).to_value()), osis_base::encode(&Actor::from(t(8)).to_value()));
-    let mut b = h.encode();
-    let at = b.windows(eight.len()).position(|w| w == eight.as_slice()).unwrap();
-    b[at..at + eight.len()].copy_from_slice(&seven);
-    assert_eq!(Header::decode(&b).map(|_| ()), Err(Malformed("an end twice")));
 }

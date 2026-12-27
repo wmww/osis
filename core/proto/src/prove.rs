@@ -1,57 +1,43 @@
-//! Connection proofs (spec/sync-opens.md §2, spec/wire.md §11.2 Prove): each proof is a signature
-//! by a key actor over this connection, standing for a thing (its creation record) and the path
-//! it claims through other things. The signature covers the prover's side, the verifier's Hello
-//! challenge and the listener's transport key (the one key both sides authenticated for the
-//! connection, whichever of them proves). Invariant: a proof made as one side cannot be accepted
-//! in the other, and is bound to one challenge and one listener. Whether the key holds a grant on
-//! the thing, and what the path gives, is the verifier's judgement (osis-engine), not this layer's.
+//! Connection proofs (spec/sync-opens.md §2, spec/wire.md §11.2 Prove): each a signature by a key actor
+//! over this connection: the prover's side, the verifier's Hello challenge and the listener's transport
+//! key (the one key both sides authenticated for the connection, whichever of them proves). Invariant: a
+//! proof made as one side cannot be accepted in the other, and is bound to one challenge and one listener.
+//! It claims no role: what the key actor may be served is read from the grants the verifier holds
+//! (osis-engine).
 
 use crate::Error;
 use crate::dec;
-use osis_base::format::MAX_PATH_THINGS;
 use osis_base::{ActorKeys, CreationRecord, Tid, Value};
 use osis_crypto::{Domain, KeyActor, Signature, VerifyingKey, proof_digest};
 
 /// A proof as the prover holds it, before the verifier's challenge is known.
 #[derive(Clone)]
 pub struct Prover {
-    /// A key actor holding a grant on the thing.
     pub key: KeyActor,
-    /// The creation record of the thing it is granted on; none where the prover holds none (a link's, spec/links.md
-    /// §2).
+    /// The creation record of the prover's node thing, for its own key actor.
     pub record: Option<CreationRecord>,
-    /// The things it claims to act through, in order.
-    pub path: Vec<Tid>,
 }
 
 impl Prover {
     pub fn sign(&self, by_listener: bool, challenge: &[u8; 32], listener_key: &[u8; 32]) -> Proof {
-        Proof { record: self.record.clone(), key: self.key.keys().clone(), sig: self.key.sign().sign(Domain::ConnectionProof, &proof_digest(by_listener, challenge, listener_key)), path: self.path.clone() }
+        Proof { record: self.record.clone(), key: self.key.keys().clone(), sig: self.key.sign().sign(Domain::ConnectionProof, &proof_digest(by_listener, challenge, listener_key)) }
     }
 }
 
-/// A proof `[key, sig, Opt(creation), [tid*]]`.
+/// A proof `[key, sig, Opt(creation)]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Proof {
-    /// Of the thing it is granted on: none claims no thing.
-    pub record: Option<CreationRecord>,
     /// The key actor that signed.
     pub key: ActorKeys,
     pub sig: Signature,
-    /// The things it claims to act through: at most `MAX_PATH_THINGS`, none twice, none the
-    /// proven thing.
-    pub path: Vec<Tid>,
+    /// The record of the prover's node thing, which names `key`.
+    pub record: Option<CreationRecord>,
 }
 
 impl Proof {
-    /// The things it claims: the one its key is granted on, then its path.
-    pub fn claims(&self) -> Vec<Tid> {
-        self.record.iter().map(CreationRecord::tid).chain(self.path.iter().copied()).collect()
-    }
-
-    /// The node thing it proves: one whose record names the key that signed.
+    /// The node thing it proves.
     pub fn node(&self) -> Option<Tid> {
-        self.record.as_ref().filter(|r| r.key_actor() == Some(&self.key)).map(CreationRecord::tid)
+        self.record.as_ref().map(CreationRecord::tid)
     }
 
     /// Whether `key` signed this connection's challenge, as made by `by_listener`.
@@ -60,20 +46,15 @@ impl Proof {
     }
 
     pub fn to_value(&self) -> Value {
-        Value::List(vec![self.key.to_value(), Value::bytes(&self.sig.0), Value::opt(self.record.as_ref().map(CreationRecord::to_value)), Value::List(self.path.iter().map(|t| Value::bytes(t.as_bytes())).collect())])
+        Value::List(vec![self.key.to_value(), Value::bytes(&self.sig.0), Value::opt(self.record.as_ref().map(CreationRecord::to_value))])
     }
 
     pub fn from_value(v: Value) -> Result<Proof, Error> {
         dec::tuple(v, "proof", |f| {
             let key = ActorKeys::from_value(&f.next()?).ok_or(Error::Malformed("proof key actor"))?;
             let sig = Signature(f.fixed()?);
-            let record = f.opt()?.map(|v| CreationRecord::from_value(&v).ok_or(Error::Malformed("proof record"))).transpose()?;
-            let path: Vec<Tid> = f.list(0, MAX_PATH_THINGS, "proof path")?.into_iter().map(|t| dec::fixed(t, "path tid").map(Tid::from_bytes)).collect::<Result<_, _>>()?;
-            let mut seen: std::collections::BTreeSet<Tid> = record.iter().map(CreationRecord::tid).collect();
-            if seen.is_empty() && !path.is_empty() || path.iter().any(|t| !seen.insert(*t)) {
-                return Err(Error::Malformed("proof path"));
-            }
-            Ok(Proof { record, key, sig, path })
+            let record = f.opt()?.map(|v| CreationRecord::from_value(&v).filter(|r| r.key_actor() == Some(&key)).ok_or(Error::Malformed("proof record"))).transpose()?;
+            Ok(Proof { key, sig, record })
         })
     }
 }
@@ -93,7 +74,7 @@ mod tests {
     fn prover(seed: u8) -> Prover {
         let key = KeyActor::from_seed(&Secret32::from_bytes([seed; 32]));
         let record = Some(CreationRecord::with_key(key.keys().clone(), [seed; 32]));
-        Prover { key, record, path: vec![Tid::from_bytes([seed; 15])] }
+        Prover { key, record }
     }
 
     // spec/wire.md §11.2 Prove: a proof verifies only with the challenge and listener key it
@@ -123,28 +104,23 @@ mod tests {
         assert_eq!(verified(vec![bad, good, also], false, &c, &l), Vec::new(), "a bad first proof ends it");
     }
 
-    // spec/wire.md §11.2 Prove: a path naming the proven thing or a thing twice is malformed
+    // spec/wire.md §11.2 Prove: a record is that of a node thing of the key that signs
     #[test]
-    fn a_path_is_a_paths_list() {
+    fn a_record_names_the_key_that_signs() {
         let mut p = prover(9).sign(false, &[1; 32], &[2; 32]);
-        p.path = vec![p.node().unwrap()];
-        assert!(Proof::from_value(p.to_value()).is_err(), "the proven thing");
-        p.path = vec![Tid::from_bytes([1; 15]); 2];
-        assert!(Proof::from_value(p.to_value()).is_err(), "a thing twice");
+        p.record = prover(8).record;
+        assert!(Proof::from_value(p.to_value()).is_err(), "another key's node thing");
+        p.record = Some(CreationRecord::with_admin(Tid::from_bytes([1; 15]), [9; 32]));
+        assert!(Proof::from_value(p.to_value()).is_err(), "a thing minted with a thing");
         p.record = None;
-        p.path = vec![Tid::from_bytes([1; 15])];
-        assert!(Proof::from_value(p.to_value()).is_err(), "a path from nothing");
-        p.path = Vec::new();
-        assert_eq!(Proof::from_value(p.to_value()).map(|p| p.claims()), Ok(Vec::new()), "a key alone");
-        p.record = prover(9).record;
-        p.path = (0..=MAX_PATH_THINGS as u8).map(|i| Tid::from_bytes([i; 15])).collect();
-        assert!(Proof::from_value(p.to_value()).is_err(), "past MAX_PATH_THINGS");
+        assert_eq!(Proof::from_value(p.to_value()).map(|p| p.node()), Ok(None), "a key alone");
     }
 
     // spec/wire.md §11.2 Prove: `MAX_PROOFS` proofs fit a frame
     #[test]
     fn caps_fit_a_frame() {
-        let proofs = vec![prover(8).sign(false, &[1; 32], &[2; 32]); crate::limits::MAX_PROOFS];
+        let mut proofs = vec![Prover { record: None, ..prover(8) }.sign(false, &[1; 32], &[2; 32]); crate::limits::MAX_PROOFS];
+        proofs[0] = prover(8).sign(false, &[1; 32], &[2; 32]);
         assert!(crate::encode_frame(&crate::Msg::Prove { id: 1, proofs }.encode()).len() <= osis_base::format::MAX_MESSAGE);
     }
 

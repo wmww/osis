@@ -1,14 +1,14 @@
 //! Which keys count in a node's reading where things' keys are sealed to each other's (spec/keys.md
 //! §1 Counts), read over every thing at once from what each held role commit says.
 
-use crate::{Found, Names};
+use crate::Found;
 use crate::held::{Record, ThingKeys, World};
 use osis_base::{Actor, CommitId, KeyId, Tid};
 use osis_schema::core_types::{BoxKey, Keys};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// A box as its name reads.
+/// A box as its part names it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BoxOf {
     pub key: KeyId,
@@ -26,10 +26,7 @@ pub struct Said {
     /// The keys its header supersedes: kept however much of its parts is gone.
     pub supersedes: Vec<KeyId>,
     pub records: BTreeMap<KeyId, Record>,
-    /// The boxes the secrets held name.
     pub boxes: Vec<BoxOf>,
-    /// The keys it has a box or closed mark at that none names.
-    pub unnamed: BTreeSet<KeyId>,
     /// Per key, the keys whose secrets its history entry holds.
     pub carries: BTreeMap<KeyId, BTreeSet<KeyId>>,
     /// What of it the node found false: read as not there.
@@ -38,17 +35,16 @@ pub struct Said {
 
 impl Said {
     /// Role commit `commit`'s, by its header and its parts as held: `keys`, and the boxes of
-    /// `secrets.0`, which alone show those to key actors and the public; `names` whom they are for.
-    pub fn of(commit: CommitId, supersedes: &[KeyId], keys: &Keys, boxes: &BTreeSet<BoxKey>, names: &Names, untrue: Found) -> Said {
+    /// `secrets.0`, which alone show those to key actors and the public.
+    pub fn of(commit: CommitId, supersedes: &[KeyId], keys: &Keys, boxes: &BTreeSet<BoxKey>, untrue: Found) -> Said {
         let record = |r: &osis_schema::core_types::KeyRecord| Record { n: r.n, floor: r.floor, derived: r.base.is_some(), kem: r.kem.clone(), commits: [commit].into() };
-        // a box to a thing actor is there by what it is sealed to, any other by its bytes
-        let there = |b: &BoxKey, a: &Actor| keys.sealed_to.get(b).map_or(boxes.contains(b) && a.thing().is_none_or(|t| t.is_public()), |to| !to.is_empty());
-        let unnamed = keys.sealed_to.keys().chain(boxes).filter(|b| names.get(b).is_none()).map(|b| b.key).collect();
+        // a box to a thing actor is there by what it is sealed to (a closed mark is none), any other by its bytes
+        let sealed = keys.sealed_to.iter().filter(|(_, to)| !to.is_empty()).map(|(b, to)| (b, to.clone()));
+        let others = boxes.iter().filter(|b| !keys.sealed_to.contains_key(b)).map(|b| (b, BTreeSet::new()));
         Said {
             supersedes: supersedes.to_vec(),
             records: keys.records.iter().map(|(id, r)| (*id, record(r))).collect(),
-            boxes: names.iter().filter(|(b, a, _)| there(b, a)).map(|(b, a, to)| BoxOf { key: b.key, actor: *a, to: to.clone(), untrue: untrue.boxes.get(b) == Some(&false) }).collect(),
-            unnamed,
+            boxes: sealed.chain(others).map(|(b, to)| BoxOf { key: b.key, actor: b.actor, to, untrue: untrue.boxes.get(b) == Some(&false) }).collect(),
             carries: keys.carries.clone(),
             untrue,
         }

@@ -151,9 +151,8 @@ codec_struct! {
     /// A role grant; `retain`: with `until`, its passing says retain (spec/keys.md §13);
     /// `floor`: the `n` of the key its actor reads from, granted without history (spec/keys.md
     /// §8); `keys`: a key actor's, on every grant to one (spec/permissions.md §2.2);
-    /// `secret`: what its commits are marked by, on every grant.
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Grant { 0 role: Role, 1 until: Option<Time>, 2 may_grant: bool, 3 retain: bool, 4 floor: Option<u64>, 5 keys: Option<ActorKeys>, 6 secret: Option<[u8; 32]> }
+    pub struct Grant { 0 role: Role, 1 until: Option<Time>, 2 may_grant: bool, 3 retain: bool, 4 floor: Option<u64>, 5 keys: Option<ActorKeys> }
 }
 codec_struct! {
     /// One read key as everyone holding the roster sees it (spec/keys.md §1); `base`: the mint
@@ -162,14 +161,12 @@ codec_struct! {
     pub struct KeyRecord { 0 suite: u64, 1 n: u64, 2 check: [u8; 32], 3 kem: KemKey, 4 floor: u64, 5 base: Option<KeyId> }
 }
 codec_struct! {
-    /// A key and the name its box to an actor goes by there: a hash only the secret of that actor's grant gives
-    /// (spec/keys.md §3 Box names).
+    /// A box, by the key it holds and its actor.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub struct BoxKey { 0 key: KeyId, 1 actor: [u8; 32] }
+    pub struct BoxKey { 0 key: KeyId, 1 actor: Actor }
 }
 codec_struct! {
-    /// `keys.0`: what a part adds to a thing's keys in the clear (spec/wire.md §7). The keys a box is `sealed_to`
-    /// are named as it is: by hashes, no keys' IDs.
+    /// `keys.0`: what a part adds to a thing's keys in the clear (spec/wire.md §7).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Keys { 0 records: BTreeMap<KeyId, KeyRecord>, 1 sealed_to: BTreeMap<BoxKey, BTreeSet<KeyId>>, 2 carries: BTreeMap<KeyId, BTreeSet<KeyId>> }
 }

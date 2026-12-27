@@ -4,9 +4,9 @@
 use crate::Error;
 use crate::cbor::item;
 use crate::path::{Paths, Split, ThingPath};
-use osis_base::cbor::{Item, MAJOR_TAG, head, put_array, put_bool, put_bytes, put_link, put_map, put_text, put_uint};
+use osis_base::cbor::{Item, MAJOR_TAG, head, put_array, put_bytes, put_link, put_map, put_text, put_uint};
 use osis_base::format::{CHUNK_THRESHOLD, FORMAT_VERSION, MAX_BLOB, MAX_OBJECT_DEPTH, TAG_SET, TID_LEN};
-use osis_base::{Actor, ActorKeys, Ak, CommitId, Limits, Link, Reader, KeyActorId, KeyId, Tid, Ts};
+use osis_base::{Actor, Ak, CommitId, Limits, Link, Reader, KeyActorId, KeyId, Tid, Ts};
 use std::sync::Arc;
 use osis_crdt::DeltaKind;
 use osis_crypto::{Domain, Secret32, VerifyingKey};
@@ -147,45 +147,8 @@ pub struct RoleHead {
     /// The role commits its writer held applied that its basis may not reach (spec/commits.md §2
     /// Held beside), none of them in the basis.
     pub beside: Vec<CommitId>,
-    /// The actors whose grants it may take down, and whether it closes its thing (spec/commits.md §2):
-    /// known with no part held. Invariant: so a part held back hides whom a commit grants, never whom
-    /// it ends.
-    pub ends: Vec<Actor>,
-    /// Those of `ends` whose ending says retain (spec/keys.md §13 Retain): a bit beside each on the wire, so whoever
-    /// holds the header reads it alike, its part held or not.
+    /// The actors whose removal in it says retain (spec/keys.md §13 Retain).
     pub retains: Vec<Actor>,
-    pub closes: bool,
-    /// A mark of each grant its `roles.0` part puts (`grant_mark`). Invariant: whoever is shown one grant of
-    /// an actor knows every commit that writes another, with its part or without, and nobody else does.
-    pub marks: Vec<[u8; 32]>,
-    /// What a leave opens (spec/commits.md §2 Opens).
-    pub opens: Option<Opens>,
-}
-
-/// What the header of a leave says of the grant it removes (spec/commits.md §2 Opens).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Opens {
-    /// The public keys of a key actor that leaves.
-    pub keys: Option<ActorKeys>,
-    /// The mark secrets of that grant (`mark_secret`), ascending. Invariant: they open no box name, so a leave shows
-    /// nobody what the leaver was boxed at.
-    pub secrets: Vec<[u8; 32]>,
-}
-
-/// What the marks of a grant of secret `secret` are made of.
-pub fn mark_secret(secret: &[u8; 32]) -> [u8; 32] {
-    *osis_crypto::kdf::kdf(osis_crypto::kdf::MARK_SECRET, secret, &[]).expose()
-}
-
-/// The mark of a grant to `actor` whose mark secret is `secret`, in a header of blind `blind` (spec/commits.md §2
-/// Marks). Invariant: it binds the actor, as every reader of a thing knows every secret on it: none of them can
-/// claim a grant by another's.
-pub fn grant_mark(secret: &[u8; 32], blind: &[u8; 16], actor: &Actor) -> [u8; 32] {
-    let mut input = Vec::new();
-    put_array(&mut input, 2);
-    put_bytes(&mut input, blind);
-    input.extend(actor_bytes(actor));
-    *osis_crypto::kdf::kdf(osis_crypto::kdf::GRANT_MARK, secret, &input).expose()
 }
 
 impl RoleHead {
@@ -193,11 +156,6 @@ impl RoleHead {
     /// (spec/commits.md §4 Pending).
     pub fn names(&self) -> impl Iterator<Item = &CommitId> {
         self.basis.iter().chain(&self.beside)
-    }
-
-    /// Whether it is an end (spec/commits.md §2 Basis).
-    pub fn is_end(&self) -> bool {
-        !self.ends.is_empty() || self.closes
     }
 
     /// Puts each list in order, for a writer.
@@ -208,96 +166,38 @@ impl RoleHead {
         }
         self.supersedes.sort();
         self.supersedes.dedup();
-        for l in [&mut self.ends, &mut self.retains] {
-            l.sort_by_cached_key(actor_bytes);
-            l.dedup();
-        }
-        for l in [Some(&mut self.marks), self.opens.as_mut().map(|o| &mut o.secrets)].into_iter().flatten() {
-            l.sort();
-            l.dedup();
-        }
+        self.retains.sort_by_cached_key(actor_bytes);
+        self.retains.dedup();
     }
 
     /// Whether each list is ascending and distinct, and no commit in both.
     pub(crate) fn ordered(&self) -> bool {
         let sorted = |x: &[CommitId]| x.is_sorted_by(|a, b| a < b);
-        let rising = |x: &[[u8; 32]]| x.is_sorted_by(|a, b| a < b);
-        sorted(&self.basis) && sorted(&self.beside) && self.supersedes.is_sorted_by(|a, b| a < b) && self.ends.is_sorted_by(|a, b| actor_bytes(a) < actor_bytes(b)) && rising(&self.marks) && self.opens.as_ref().is_none_or(|o| rising(&o.secrets)) && !self.beside.iter().any(|c| self.basis.binary_search(c).is_ok())
+        sorted(&self.basis) && sorted(&self.beside) && self.supersedes.is_sorted_by(|a, b| a < b) && self.retains.is_sorted_by(|a, b| actor_bytes(a) < actor_bytes(b)) && !self.beside.iter().any(|c| self.basis.binary_search(c).is_ok())
     }
 
     fn put(&self, out: &mut Vec<u8>) {
-        put_array(out, 6 + usize::from(self.opens.is_some()));
+        put_array(out, 4);
         put_array(out, self.basis.len());
         self.basis.iter().for_each(|c| put_bytes(out, &c.0));
         put_array(out, self.supersedes.len());
         self.supersedes.iter().for_each(|k| put_bytes(out, &k.0));
         put_array(out, self.beside.len());
         self.beside.iter().for_each(|c| put_bytes(out, &c.0));
-        put_array(out, self.ends.len());
-        for a in &self.ends {
-            put_array(out, 2);
-            out.extend(actor_bytes(a));
-            put_bool(out, self.retains.contains(a));
-        }
-        put_bool(out, self.closes);
-        put_array(out, self.marks.len());
-        self.marks.iter().for_each(|m| put_bytes(out, m));
-        if let Some(o) = &self.opens {
-            put_array(out, 2);
-            match &o.keys {
-                Some(k) => out.extend(osis_base::encode(&k.to_value())),
-                None => put_array(out, 0),
-            }
-            put_array(out, o.secrets.len());
-            o.secrets.iter().for_each(|x| put_bytes(out, x));
-        }
+        put_array(out, self.retains.len());
+        self.retains.iter().for_each(|a| out.extend(actor_bytes(a)));
     }
 
     fn read(r: &mut Reader<'_>) -> Result<RoleHead, Error> {
-        let n = r.array()?;
-        if !matches!(n, 6 | 7) {
+        if r.array()? != 4 {
             return Err(Error::Malformed("role head arity"));
         }
         let basis = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
         let supersedes = read_items(r, MIN_ID, |r| Ok(KeyId(r.fixed::<32>()?)))?;
         let beside = read_items(r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
-        let ended = read_items(r, MIN_ACTOR + 2, |r| {
-            if r.array()? != 2 {
-                return Err(Error::Malformed("an end"));
-            }
-            Ok((read_actor(r)?, read_bool(r)?))
-        })?;
-        if ended.iter().zip(ended.iter().skip(1)).any(|(a, b)| a.0 == b.0) {
-            return Err(Error::Malformed("an end twice"));
-        }
-        let ends = ended.iter().map(|x| x.0).collect();
-        let retains = ended.iter().filter(|x| x.1).map(|x| x.0).collect();
-        let closes = read_bool(r)?;
-        let marks = read_items(r, MIN_ID, |r| Ok(r.fixed::<32>()?))?;
-        let opens = if n == 7 { Some(Opens::read(r)?) } else { None };
-        Ok(RoleHead { basis, supersedes, beside, ends, retains, closes, marks, opens })
+        let retains = read_items(r, MIN_ACTOR, read_actor)?;
+        Ok(RoleHead { basis, supersedes, beside, retains })
     }
-}
-
-impl Opens {
-    fn read(r: &mut Reader<'_>) -> Result<Opens, Error> {
-        if r.array()? != 2 {
-            return Err(Error::Malformed("what a leave opens"));
-        }
-        let keys = match osis_base::decode(r.item()?, &LIMITS)? {
-            osis_base::Value::List(l) if l.is_empty() => None,
-            v => Some(ActorKeys::from_value(&v).ok_or(Error::Malformed("a key actor's public keys"))?),
-        };
-        let secrets = read_items(r, MIN_ID, |r| Ok(r.fixed::<32>()?))?;
-        if secrets.is_empty() {
-            return Err(Error::Malformed("a leave that opens no grant"));
-        }
-        Ok(Opens { keys, secrets })
-    }
-}
-
-fn read_bool(r: &mut Reader<'_>) -> Result<bool, Error> {
-    Item::parse(r.item()?, &LIMITS)?.as_bool().ok_or(Error::Malformed("a bool"))
 }
 
 /// An actor as `roles.0` keys it (spec/data-model.md §9).

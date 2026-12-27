@@ -17,7 +17,7 @@ fn tid(n: u8) -> Tid {
 /// (case, AK, value) per core aspect a commit writes; inputs are repeated bytes.
 fn samples() -> Vec<(&'static str, &'static str, Value)> {
     let actor = osis_base::ActorKeys::new([3; 32], [4; osis_base::KEM_KEY_LEN]);
-    let grant = |role| Grant { role, until: None, may_grant: false, retain: false, floor: None, keys: None, secret: None };
+    let grant = |role| Grant { role, until: None, may_grant: false, retain: false, floor: None, keys: None };
     let roster: Roster = BTreeMap::from([
         (Actor::Thing(tid(5)), Grant { until: Some(Time(1_700_000_000_000)), may_grant: true, floor: Some(3), ..grant(Role::Write) }),
         (Actor::PUBLIC, grant(Role::Read)),
@@ -25,14 +25,14 @@ fn samples() -> Vec<(&'static str, &'static str, Value)> {
     ]);
     let key = |n| KeyId([n; 32]);
     let record = |n, floor, base| KeyRecord { suite: 1, n, check: [8; 32], kem: KemKey::X25519MlKem768(vec![9; 1216]), floor, base };
-    let box_to = |n| BoxKey { key: key(1), actor: [n; 32] };
+    let box_to = |actor| BoxKey { key: key(1), actor };
     let keys = Keys {
         records: BTreeMap::from([(key(1), record(2, 1, None)), (key(2), record(1, 0, Some(key(3))))]),
-        sealed_to: BTreeMap::from([(box_to(13), BTreeSet::from([key(4), key(5)]))]),
+        sealed_to: BTreeMap::from([(box_to(Actor::Thing(tid(13))), BTreeSet::from([key(4), key(5)]))]),
         carries: BTreeMap::from([(key(1), BTreeSet::from([key(6)]))]),
     };
     let secrets = Secrets {
-        boxes: BTreeMap::from([(box_to(13), Value::Enum(1, Some(Box::new(Value::Bytes(vec![15; 40]))))), (box_to(18), Value::Bytes(vec![16; 32]))]),
+        boxes: BTreeMap::from([(box_to(Actor::Thing(tid(13))), Value::Enum(1, Some(Box::new(Value::Bytes(vec![15; 40]))))), (box_to(Actor::PUBLIC), Value::Bytes(vec![16; 32]))]),
         history: BTreeMap::from([(key(1), HistoryBox { nonce: [7; 16], roles: BTreeSet::from([key(7)]), boxed: vec![17; 64] })]),
     };
     vec![

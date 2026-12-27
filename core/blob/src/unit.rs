@@ -22,9 +22,8 @@ pub enum UnitKind {
     Thing,
     /// The thing's readable closure as one bag: held by its blind stores.
     Kept,
-    /// The thing's role log, where it is an actor (spec/sync-judgement.md §2 Logs): held by those that judge
-    /// by it and do not hold the thing, and by those that do.
-    Log,
+    /// The thing's permissions unit, where it is or was an actor (spec/sync-judgement.md §2 Permissions units).
+    Permissions,
 }
 
 /// A unit as a node knows it: its thing and kind.
@@ -43,8 +42,8 @@ impl Unit {
         Unit { tid, kind: UnitKind::Kept }
     }
 
-    pub fn log(tid: Tid) -> Unit {
-        Unit { tid, kind: UnitKind::Log }
+    pub fn permissions(tid: Tid) -> Unit {
+        Unit { tid, kind: UnitKind::Permissions }
     }
 
     pub fn is_kept(&self) -> bool {
@@ -55,7 +54,7 @@ impl Unit {
         match self.kind {
             UnitKind::Thing => 0,
             UnitKind::Kept => 1,
-            UnitKind::Log => 2,
+            UnitKind::Permissions => 2,
         }
     }
 
@@ -74,12 +73,12 @@ impl Unit {
         match k {
             [0] => Some(Unit::thing(tid)),
             [1] => Some(Unit::kept(tid)),
-            [2] => Some(Unit::log(tid)),
+            [2] => Some(Unit::permissions(tid)),
             _ => None,
         }
     }
 
-    /// Its name on the wire: kind byte (0 thing unit, 1 kept unit, 2 log unit), then `kdf("address", tid)`.
+    /// Its name on the wire: kind byte (0 thing unit, 1 kept unit, 2 permissions unit), then `kdf("address", tid)`.
     pub fn name(&self) -> UnitName {
         let mut out = [0; UNIT_NAME_LEN];
         out[0] = self.kind_byte();
@@ -95,7 +94,7 @@ mod tests {
     // a row's unit reads back from exactly its bytes
     #[test]
     fn row_bytes() {
-        for u in [Unit::thing(Tid::from_bytes([1; 15])), Unit::kept(Tid::from_bytes([1; 15])), Unit::log(Tid::from_bytes([1; 15]))] {
+        for u in [Unit::thing(Tid::from_bytes([1; 15])), Unit::kept(Tid::from_bytes([1; 15])), Unit::permissions(Tid::from_bytes([1; 15]))] {
             assert_eq!(Unit::from_bytes(&u.to_bytes()), Some(u));
         }
         for b in [vec![1; UNIT_LEN - 1], vec![0; UNIT_LEN + 1], vec![3; UNIT_LEN]] {

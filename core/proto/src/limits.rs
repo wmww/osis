@@ -45,7 +45,7 @@ pub const MAX_DELETE_ITEMS: usize = 1024;
 /// Blob IDs in one Fetch, and so items in its FetchReply; commit IDs in one Want, and so items in
 /// its Wanted (spec/wire.md §11.2).
 pub const MAX_FETCH_IDS: usize = 1024;
-/// Units in one Units page, names in one Actors (spec/wire.md §11.2).
+/// Units in one Units page (spec/wire.md §11.2).
 pub const MAX_UNITS: usize = 4096;
 /// An opaque node-log cursor (spec/wire.md §11.2 Pull).
 pub const MAX_CURSOR_BYTES: usize = 256;

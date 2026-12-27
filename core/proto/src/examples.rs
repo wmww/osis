@@ -6,10 +6,10 @@
 use crate::api::{Outcome, Payload};
 use crate::msg::*;
 use crate::{Proof, Prover};
-use osis_base::{BlobId, CreationRecord, KeyId, Tid, Value};
+use osis_base::{BlobId, CreationRecord, Tid, Value};
 use osis_blob::{Along, Prefix};
 use osis_commit::Path;
-use osis_crypto::{KemSecret, KeyActor, KeyProof, SeededRng, Secret32};
+use osis_crypto::{KeyActor, SeededRng, Secret32};
 
 /// The listener's transport key and the Hello challenge the examples' proofs are over.
 pub const TRANSPORT_KEY: [u8; 32] = [0x5e; 32];
@@ -70,12 +70,11 @@ fn cursor(b: u8) -> Cursor {
     Cursor::new(vec![b; 72]).expect("a short cursor")
 }
 
-/// A node thing's connection proof over the examples' challenge and transport key, claiming the
-/// path [account] (`b`'s account).
+/// A node's proof over the examples' challenge and transport key.
 pub fn proof(b: u8) -> Proof {
     let key = KeyActor::from_seed(&s32(b));
     let record = CreationRecord::with_key(key.keys().clone(), [b; 32]);
-    Prover { key, record: Some(record), path: vec![Tid::from_bytes([b; 15])] }.sign(false, &CHALLENGE, &TRANSPORT_KEY)
+    Prover { key, record: Some(record) }.sign(false, &CHALLENGE, &TRANSPORT_KEY)
 }
 
 /// `(name, message)` for every kind, in kind order, plus variants of the sum types.
@@ -83,16 +82,12 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
     let f = Fixture::new(0x10);
     let u = f.unit;
     let other = osis_blob::Unit::kept(Tid::from_bytes([0x0b; 15])).name();
-    let log = osis_blob::Unit::log(Tid::from_bytes([0x0c; 15])).name();
+    let perms = osis_blob::Unit::permissions(Tid::from_bytes([0x0c; 15])).name();
     let id = |b: u8| BlobId([b; 32]);
     let top = |n: u32| crate::limits::TOP_BIT | n;
     let entry = f.entry(Fixture::blob(1));
     let added = Event::Added { blob_id: osis_blob::blob_id(&entry.0), blob: Some(entry.0), wrap: entry.1, stamp: Some(entry.2) };
     let role_wrap = Wrap::Open(osis_crypto::open_wrap(&s32(0x79), 0));
-    let kem = |b: u8| (KeyId([b; 32]), KemSecret::derive(&s32(b)));
-    let proof_of = KeyProof { by_listener: false, actor: &Tid::from_bytes([0x25; 15]), dialer_challenge: &CHALLENGE, listener_challenge: &CHALLENGE, listener_key: &TRANSPORT_KEY };
-    let set = |keys: &[(KeyId, KemSecret)]| proof_of.challenge(&keys.iter().map(|(k, s)| (*k, s.public())).collect::<Vec<_>>(), &mut SeededRng::from_seed([0x25; 32])).expect("a set of keys");
-    let (both, one) = (set(&[kem(1), kem(2)]), set(&[kem(2)]));
     vec![
         ("error", Msg::Error { id: 1, code: Code::DECLINED }),
         ("error answering an unreadable id", Msg::Error { id: 0, code: Code::MALFORMED }),
@@ -115,14 +110,10 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("notify", Msg::Notify { sub_id: 27, payload: Payload::Delivery { value: Value::uint(9) } }),
         ("notify lapsed", Msg::Notify { sub_id: 27, payload: Payload::Lapsed }),
         ("notify too large", Msg::Notify { sub_id: 27, payload: Payload::TooLarge { source: Value::Str("t:reg.0".into()) } }),
-        ("prove", Msg::Prove { id: 32, proofs: vec![proof(0x32), proof(0x33)] }),
+        ("prove", Msg::Prove { id: 32, proofs: vec![proof(0x32), Proof { record: None, ..proof(0x33) }] }),
         ("proved", Msg::Proved { id: 32, proofs: vec![] }),
         ("resume", Msg::Resume { id: 34, nonce: [0x34; 32], tags: vec![([0x35; 32], Some(RecordAt { inc: [0x38; 16], count: i64::MAX as u64 })), ([0x36; 32], None)] }),
         ("resumed", Msg::Resumed { id: 34, nonce: [0x37; 32], tag: Some([0x35; 32]), at: Some(RecordAt { inc: [0x39; 16], count: 7 }) }),
-        ("actors", Msg::Actors { names: vec![osis_crypto::actor_name(&f.tid, &CHALLENGE), [0x24; 32]] }),
-        ("challenge", Msg::Challenge { id: top(37), name: [0x24; 32], sets: vec![both.0, one.0] }),
-        ("answer", Msg::Answer { id: top(37), shown: Some((1, one.1)) }),
-        ("answer out of date", Msg::Answer { id: top(37), shown: None }),
         ("no record", Msg::NoRecord { id: crate::limits::NO_RECORD_ID }),
         ("pull", Msg::Pull(Box::new(Pull { id: top(41), cursor: Some(cursor(0x2c)), joins: vec![(u, None), (other, Some(cursor(0x2d)))], inline_limit: 0, max_reply: 65_536, follow: true, ephemeral: true, anchor: Some(cursor(0x31)) }))),
         (
@@ -134,7 +125,7 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("stream with no cursor", Msg::Stream(Box::new(Stream { events: vec![(u, Event::Full(true)), (u, Event::Refused(id(0xb1), Code::NO_STAMP)), (u, added)], cursor: None, report: false, seq: 0 }))),
         ("applied", Msg::Applied { cursor: cursor(0x30), stored: true, anchor: Some(cursor(0x32)) }),
         ("units size", Msg::Units { kind: UnitsKind::Size, n: 2, round: 1, units: vec![], more: false, at: None }),
-        ("units list", Msg::Units { kind: UnitsKind::List, n: 0, round: 1, units: vec![Named::new(u, Some(SourceClass::Reader)), Named::new(other, Some(SourceClass::Store)), Named::new(log, Some(SourceClass::Follower))], more: false, at: None }),
+        ("units list", Msg::Units { kind: UnitsKind::List, n: 0, round: 1, units: vec![Named::new(u, Some(SourceClass::Reader)), Named::new(other, Some(SourceClass::Store)), Named::new(perms, Some(SourceClass::Open))], more: false, at: None }),
         ("units name", Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units: vec![Named::new(u, None), Named::new(u, Some(SourceClass::Wanted))], more: false, at: None }),
         ("units answer", Msg::Units { kind: UnitsKind::Answer, n: 0, round: 0, units: vec![Named::new(u, Some(SourceClass::Wanted))], more: false, at: Some(RecordAt { inc: [0x3a; 16], count: 3 }) }),
         ("ended", Msg::Ended { address: [0x53; 32], shown: certificates() }),

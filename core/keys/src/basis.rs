@@ -10,12 +10,11 @@ struct Said {
     basis: Vec<CommitId>,
     /// What its writer held applied beside its basis (spec/commits.md §2 Held beside).
     beside: Vec<CommitId>,
-    /// Whether its header names an end.
-    ends: bool,
-    frozen: bool,
+    /// Whether it is an end.
+    end: bool,
 }
 
-/// The held role commits of a thing.
+/// The held role commits of a thing, none that pends.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RoleLog {
     commits: BTreeMap<CommitId, Said>,
@@ -26,35 +25,29 @@ pub struct RoleLog {
 pub enum Counts {
     Yes,
     No,
-    /// What it rests on cannot be judged yet: it neither counts nor fails.
+    /// Its commit pends: it neither counts nor fails.
     Frozen,
 }
 
 impl RoleLog {
-    pub fn add(&mut self, id: CommitId, basis: Vec<CommitId>, beside: Vec<CommitId>, ends: bool) {
-        self.commits.insert(id, Said { basis, beside, ends, frozen: false });
-    }
-    /// Held commit `id` is undecided (spec/commits.md §4).
-    pub fn freeze(&mut self, id: &CommitId) {
-        if let Some(c) = self.commits.get_mut(id) {
-            c.frozen = true;
-        }
+    pub fn add(&mut self, id: CommitId, basis: Vec<CommitId>, beside: Vec<CommitId>, end: bool) {
+        self.commits.insert(id, Said { basis, beside, end });
     }
     /// The ends a commit rests on, its own and each its basis reaches, and how many commits its basis
-    /// reaches. `None`: one of them is not held or is undecided.
+    /// reaches. `None`: one of them is not held.
     fn reached(&self, id: &CommitId) -> Option<(BTreeSet<CommitId>, u64)> {
         let (mut seen, mut ends) = (BTreeSet::new(), BTreeSet::new());
         let mut go = vec![*id];
         while let Some(c) = go.pop() {
             if seen.insert(c) {
-                let x = self.commits.get(&c).filter(|x| !x.frozen)?;
+                let x = self.commits.get(&c)?;
                 go.extend(&x.basis);
-                ends.extend(x.ends.then_some(c));
+                ends.extend(x.end.then_some(c));
             }
         }
         Some((ends, (seen.len() as u64).saturating_sub(1)))
     }
-    /// The ends a commit rests on: its own and each its basis reaches. `None`: it is frozen.
+    /// The ends a commit rests on: its own and each its basis reaches. `None`: it pends.
     pub fn ends(&self, id: &CommitId) -> Option<BTreeSet<CommitId>> {
         Some(self.reached(id)?.0)
     }
