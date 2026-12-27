@@ -257,6 +257,17 @@ pub fn compare(w: &World, v: &View, inp: &Input, p: &Paths) -> Option<String> {
     if copied != p.copies() {
         return Some(format!("copies: model {copied:?}, here {:?}", p.copies()));
     }
+    // what a lowering made now along the path of one held would leave out of its list (spec/validity.md §1.8)
+    let lowers: Vec<Id> = v.held.iter().copied().filter(|&r| w.lowers(r).is_some() && w.well(r)).collect();
+    if let Some(&r) = lowers.get(v.held.len() % lowers.len().max(1)) {
+        let (hops, at) = (w.rests(r), w.commits.iter().map(|c| c.ts).max().unwrap() + 1);
+        let all: m::Set = v.held.iter().filter(|&&i| w.grant_class(i)).map(|&i| w.cid(i)).collect();
+        let model: BTreeSet<CommitId> = loops::left_out(w, rules, v, hops, at, &all).into_iter().map(|i| model_cid(w, i)).collect();
+        let here = p.unlisted(&all.iter().map(|&i| model_cid(w, i)).collect(), &hops.iter().map(|e| (actor(e.0), tid(e.1))).collect::<Vec<_>>(), ms(at as u64));
+        if model != here {
+            return Some(format!("left out along {hops:?} at {at}: model {model:?}, here {here:?}"));
+        }
+    }
     // each request's right (spec/history.md §2 Holding a role); which deltas it names is the engine's
     for (&i, id) in &inp.ids {
         if let Some(r) = rd.rights.get(&i) {

@@ -62,8 +62,9 @@ An act stands by its reasons, not by its place in a pass: notes/studies/removal-
 - A removed admin heard first keeps the nodes that heard it until their users choose. Meanwhile a cover such a node makes carries the removed party's late writes for good (the accepted window, as for a writer not yet holding a removal).
 
 ### The list is its writer's
-**Rule: nothing but its list decides what a removal keeps, every node reads the list as written, and its writer leaves out what fell and what the removed party aimed at the removal's own path** (spec/validity.md §1.8; `Engine::writers_list`).
+**Rule: nothing but its list decides what a removal keeps, every node reads the list as written, and its writer leaves out what fell and what would unmake the removal or end its path sooner** (spec/validity.md §1.8; `Engine::writers_list`).
 - Nothing is exempt and nothing is read as absent. Exempting what the removal's path rests on lets a backdated grant to a made-up key survive it. Reading an entry as absent where it lowers a grant the removal rests on lets a removed node strike entries with junk grants.
+- **It leaves out no more.** A lowering of the remover that a later grant stands over is named: left out, it falls, and with it the ground of every key made since, the removal's own among them. Model: roles-model `paths::loops::tests::writers`. What is left, a removal that its writer had to choose, or a hostile one, leaves at most a thing with no current key until its next rotation.
 - Readers check none of it. A list keeping what unmakes its removal makes a loop of it for every node; one leaving out an honest write takes it down.
 - **Smell**, stated: the writer asks what a kept write does to its own path, which no reader asks. It is the writer choosing its own statement, and only the writer knows what it received. Every reader-side rule for an entry that unmakes its removal was either uncheckable or unsafe.
 

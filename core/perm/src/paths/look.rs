@@ -69,6 +69,11 @@ impl<'a> Look<'a> {
         e.into_iter().flat_map(move |e| self.r.on(e, FIRST, k)).map(move |s| (s, self.p.it(s))).filter(move |(s, it)| self.gives(*s, it) || self.takes(*s, it))
     }
 
+    /// The grant writes on `grant` that apply, no finalize among them, in key order.
+    pub fn writes(self, grant: &(Actor, Tid)) -> impl Iterator<Item = (Slot, &'a Item)> {
+        self.applied(grant, END).filter(|x| !x.1.finalize)
+    }
+
     fn gives(&self, s: Slot, it: &Item) -> bool {
         it.gives().is_some() && self.helps(giving(s))
     }

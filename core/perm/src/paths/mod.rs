@@ -557,17 +557,44 @@ impl<S: Store> Paths<S> {
         self.acts_of(c).filter(|(_, it)| it.takes()).map(|(_, it)| it.id).collect()
     }
 
-    /// What a list of one resting on `hops` leaves out (spec/validity.md §1.8): whether held commit `c`'s acts all fell,
-    /// or one takes from a grant of `hops`.
-    pub fn unlisted(&self, c: &CommitId, hops: &[(Actor, Tid)]) -> bool {
-        let fell = |s, it: &Item| it.acts(s).all(|a| self.reading().verdict(a) == Verdict::Falls);
-        let mut acts = self.acts_of(c).peekable();
-        acts.peek().is_some() && (self.acts_of(c).all(|(s, it)| fell(s, it)) || acts.any(|(_, it)| it.takes() && self.takes_any(it, hops)))
+    /// Which of the commits `list` a lowering stamped `at` resting on `hops` leaves out (spec/validity.md §1.8): those
+    /// whose acts all fell, and those that would strike it or end sooner what its path rests on.
+    /// Invariant: no end that stands in the node's reading is left out where the lowering has its path there, or the
+    /// lowering would fell what its own basis rests on, and the key it makes would not count (spec/commits.md §2).
+    pub fn unlisted(&self, list: &BTreeSet<CommitId>, hops: &[(Actor, Tid)], at: Ts) -> BTreeSet<CommitId> {
+        let fell = |s, it: &Item| it.acts(s).all(|a| self.reading().verdict(a) == Verdict::Falls) && !(it.leave && self.end_stands(&it.id, Side::Own));
+        let mut out: BTreeSet<CommitId> = list.iter().filter(|c| self.acts_of(c).next().is_some() && self.acts_of(c).all(|(s, it)| fell(s, it))).copied().collect();
+        hops.iter().for_each(|h| self.against(h, at, list, &mut out));
+        out
     }
 
-    /// Whether taking `it` is on a grant of `hops`, or closes the actor of one.
-    fn takes_any(&self, it: &Item, hops: &[(Actor, Tid)]) -> bool {
-        hops.iter().any(|h| if it.close { h.0 == Actor::Thing(it.on) } else { self.parts.ed(it.e).name == *h })
+    /// Adds to `out` those of `list` that hold a standing taking on `hop` that would strike a lowering stamped `at`, no
+    /// giving after it giving admin then, or that ends sooner what the hop gave (but one that holds an end too: the
+    /// lowering's basis may reach it).
+    fn against(&self, hop: &(Actor, Tid), at: Ts, list: &BTreeSet<CommitId>, out: &mut BTreeSet<CommitId>) {
+        use judge::Sight;
+        let own = self.on(Side::Own);
+        // until when it gives admin (`None`: it does not), and what took that since
+        let mut until = own.values(hop, parts::FIRST).first().map(|_| osis_base::Time(u64::MAX));
+        let mut since: Vec<CommitId> = vec![];
+        for (s, it) in own.writes(hop) {
+            let took = it.takes() && own.helps(parts::taking(s));
+            let admin = parts::at(it.value.as_ref(), Some(at.max(it.ts()))).0 == parts::ADMIN;
+            if admin && own.helps(parts::giving(s)) {
+                let ends = it.value.and_then(|v| v.until).filter(|_| took).unwrap_or(osis_base::Time(u64::MAX));
+                if until.is_some_and(|had| ends < had) && list.contains(&it.id.0) && !self.acts_of(&it.id.0).any(|(_, x)| x.end()) {
+                    out.insert(it.id.0);
+                    continue;
+                }
+                until = Some(ends);
+                since.clear();
+            } else if took {
+                until = None;
+                since.push(it.id.0);
+            }
+        }
+        let closes = |c: &CommitId| self.acts_of(c).any(|(s, it)| it.close && hop.0 == Actor::Thing(it.on) && own.helps(parts::taking(s)));
+        out.extend(since.into_iter().filter(|c| list.contains(c)).chain(list.iter().filter(|c| closes(c)).copied()));
     }
 
     /// `applies`, read as `side`.

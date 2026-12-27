@@ -555,3 +555,53 @@ fn a_grant_that_changes_nothing_writes_nothing() {
     let (d, m) = (w.things["d"], w.actor("M"));
     assert!(w.nodes[0].engine.grant(&d, m, &grant(Admin)).unwrap().commits.is_empty());
 }
+
+/// Node 0 shares `t` with 1 at write, takes it back, and shares it at admin: node 1 holds the commits of each. Node 2
+/// reads it.
+fn lowered_and_raised() -> (World, Vec<CommitId>) {
+    let mut w = World::new(3);
+    w.make(&["t"]);
+    w.given(&[("t", "#2", Read), ("t", "#1", Write)]);
+    let of_t = |w: &World| w.nodes[1].engine.commit_ids().into_iter().filter(|c| w.nodes[1].engine.header(c).is_some_and(|h| h.kind.is_role() && h.author == w.node(0) && h.things().contains(&w.things["t"]))).collect::<Vec<_>>();
+    w.removes(0, "t", "#1");
+    w.tell();
+    w.grants(0, "t", "#1", Admin);
+    let all = of_t(&w);
+    (w, all)
+}
+
+// spec/validity.md §1.8: a list names a lowering of its writer that a later grant stands over. Left out it falls, and
+// with it all that rests on it, the key the removal makes among it.
+#[test]
+fn a_removal_by_one_lowered_before_makes_a_key_that_counts() {
+    let (mut w, _) = lowered_and_raised();
+    let t = w.things["t"];
+    w.removes(1, "t", "#0");
+    assert_eq!(w.nodes[1].engine.keys_stand(&t), (1, 1, false, 0));
+    w.tell();
+    w.writes(1, "t", "two").unwrap();
+    w.tell();
+    assert_eq!(w.reads(2, "t").as_deref(), Some("two"));
+}
+
+// spec/keys.md §9: a removal whose list leaves that lowering out, as no writer's does, voids every key since (here one that lowers node 0 to read). The thing
+// has none only until the next write, which rotates first (an actor's writer rotates unasked).
+#[test]
+fn a_thing_left_with_no_current_key_gets_one() {
+    let (mut w, all) = lowered_and_raised();
+    let (t, zero) = (w.things["t"], w.actor("#0"));
+    let lowering = |w: &World, c: &CommitId| w.nodes[1].engine.header(c).unwrap().frontier.is_some();
+    let list: BTreeSet<CommitId> = all.iter().filter(|c| !lowering(&w, c)).copied().collect();
+    assert_eq!(list.len() + 1, all.len());
+    let mut m = Mutation::new();
+    m.op(t, &ct::ROLES, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(osis_schema::Codec::to_value(&zero))], op: osis_crdt::Op::Put(osis_schema::Codec::to_value(&grant(Read))) }).unwrap();
+    m.frontier(osis_perm::Frontier::new(list));
+    w.nodes[1].engine.commit_hostile(m).unwrap().unwrap();
+    w.tell();
+    let stand = |w: &World| w.nodes[1].engine.keys_stand(&t);
+    assert_eq!(stand(&w), (0, 0, true, 0), "none counts, a rotation is due");
+    w.writes(1, "t", "two").unwrap();
+    assert_eq!(stand(&w), (1, 1, false, 0));
+    w.tell();
+    assert_eq!((w.reads(1, "t").as_deref(), w.reads(2, "t").as_deref()), (Some("two"), Some("two")));
+}

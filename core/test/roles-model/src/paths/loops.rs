@@ -621,7 +621,9 @@ pub fn end_stands(w: &World, rules: &Rules, v: &View, i: Id) -> bool {
     let p = as_walk(w, rules, v).pass;
     let st = p.stand.as_ref().expect("a pass of this rule");
     let named = |r: Id| w.key(r) > w.key(i) && w.in_frontier(r, i);
-    p.applied.contains(&i)
+    // (what gives nothing has an idle act here besides, which is no word)
+    let bare = w.leave(i) || matches!(w.commits[i].kind, Kind::Grant { role, until, finalize: false, .. } if alive((role, until), w.commits[i].ts) == Role::None);
+    p.applied.contains(&i) && (!bare || st.takes.contains(&i))
         || (w.leave(i)
             && upheld(w, &p, w.rests(i), w.key(i), w.commits[i].ts, Role::Admin, &named)
             && !st.takes.iter().any(|&r| w.sets(r) == w.sets(i) && w.lowers(r).is_some() && !w.leave(r) && w.key(r) > w.key(i) && !w.in_frontier(r, i)))
@@ -782,6 +784,71 @@ pub type Words = BTreeMap<Id, [(bool, bool); 2]>;
 pub fn verdicts(w: &World, rules: &Rules, v: &View) -> Words {
     let (b, s) = settled(w, rules, v);
     b.ids.iter().enumerate().map(|(k, &i)| (i, [b.act[k], b.word[k]].map(|a| (s.stands[a], s.open[a])))).collect()
+}
+
+/// Whether part `i` is an end (spec/commits.md §2 Basis).
+fn is_end(w: &World, i: Id) -> bool {
+    (w.lowers(i).is_some() && !only_gives(w, i)) || w.leave(i) || w.closes(i).is_some() || matches!(w.commits[i].kind, Kind::Grant { finalize: true, .. })
+}
+
+/// When what a write gives to one dated `at` ends, where that is admin.
+fn admin_until(w: &World, x: Id, at: u32) -> Option<u32> {
+    match w.commits[x].kind {
+        Kind::Grant { role: Role::Admin, until, finalize: false, .. } => Some(until.unwrap_or(u32::MAX)).filter(|&u| u > at),
+        _ => None,
+    }
+}
+
+/// The takings from grant `e` that would strike a removal dated `at` resting on it, or end its author's admin sooner,
+/// of those `may` leave out: `on` what stands of them in the writer's reading.
+fn against(w: &World, e: Grant, at: u32, on: &Words, may: &Set) -> Set {
+    let mut writes: Vec<Id> = on.keys().copied().filter(|&x| w.sets(x) == Some(e) && !matches!(w.commits[x].kind, Kind::Grant { finalize: true, .. })).collect();
+    writes.sort_by_key(|&x| w.key(x));
+    let mut until = w.is_record(e).then_some(u32::MAX);
+    let (mut out, mut since) = (Set::new(), vec![]);
+    for x in writes {
+        let took = takes(w, x) && on[&x][1].0;
+        match admin_until(w, x, at) {
+            Some(u) if on[&x][0].0 => {
+                // (one that holds an end too is named: the basis may reach it)
+                if took && may.contains(&w.cid(x)) && until.is_some_and(|had| u < had) && !w.part_ids(w.cid(x)).any(|i| is_end(w, i)) {
+                    out.insert(w.cid(x));
+                    continue;
+                }
+                until = Some(if took { u } else { u32::MAX });
+                since.clear();
+            }
+            _ if took => {
+                until = None;
+                since.push(w.cid(x));
+            }
+            _ => {}
+        }
+    }
+    // and a close of its actor
+    since.extend(on.iter().filter(|(x, a)| w.closes(**x) == Some(e.0) && a[1].0).map(|(x, _)| w.cid(*x)));
+    out.extend(since.into_iter().filter(|c| may.contains(c)));
+    out
+}
+
+/// Which of the commits `all` a lowering dated `at` resting on `hops` leaves out of its list, its writer reading `v`
+/// (spec/validity.md §1.8).
+pub fn left_out(w: &World, rules: &Rules, v: &View, hops: &[Grant], at: u32, all: &Set) -> Set {
+    let on = verdicts(w, rules, v);
+    let p = as_walk(w, rules, v).pass;
+    // (a part has an idle act here for each of the two it does not hold)
+    let acts_there = |i: Id, x: &[(bool, bool); 2]| match &w.commits[i].kind {
+        Kind::Grant { finalize: true, .. } => p.applied.contains(&i),
+        Kind::Grant { role, until, .. } if w.leave(i) || alive((*role, *until), w.commits[i].ts) == Role::None => !(only_gives(w, i)) && (x[1].0 || x[1].1),
+        _ => x.iter().any(|a| a.0 || a.1),
+    };
+    let fell = |c: Id| {
+        let acts: Vec<Id> = w.part_ids(c).filter(|&i| w.grant_class(i) && !matches!(w.commits[i].kind, Kind::Make)).collect();
+        !acts.is_empty() && acts.iter().all(|i| !on.get(i).is_some_and(|x| acts_there(*i, x)) && !(on.contains_key(i) && w.leave(*i) && end_stands(w, rules, v, *i)))
+    };
+    let mut out: Set = all.iter().copied().filter(|&c| fell(c)).collect();
+    hops.iter().for_each(|&e| out.extend(against(w, e, at, &on, all)));
+    out
 }
 
 /// The loops trust settled, each its takings.

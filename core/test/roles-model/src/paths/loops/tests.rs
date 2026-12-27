@@ -7,6 +7,7 @@ use Role::{Admin, None as Out};
 mod features;
 mod later;
 mod live;
+mod writers;
 
 const ALICE: Thing = 1;
 const BOB: Thing = 2;

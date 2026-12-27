@@ -79,8 +79,9 @@ A role commit with lowerings made as explicit writes (spec/permissions.md §2.3)
 
 ### 1.8 What a list leaves out
 Every node reads a list as written; what it names is its writer's choice, which no reader checks.
-- A writer names no commit whose acts all fell in its reading. So what fell there falls everywhere, and an admin on one side of a fork who removes a party of the other ends the fork at every node.
-- It names none with an act that takes from a grant its own path rests on: an `until` the removed party put on the remover.
+- A writer names no commit whose acts all fell in its reading, but a self-removal that stands as an end (spec/commits.md §2 Basis). So what fell there falls everywhere, and an admin on one side of a fork who removes a party of the other ends the fork at every node.
+- On each grant its own path rests on, it names no standing taking, and no close of the grant's actor, that would strike the lowering were it named: one with no standing giving after it that gives admin at the lowering's `ts`. Nor one that ends sooner what the grant gave before it, by an `until`, unless its commit is an end too.
+- Every other act it had received it names, one that once took from its path among them: a lowering of it that a later grant stands over.
 - A lowering is stamped at once with what its writer had received. A client that wants to keep more MAY first sync, for as long as it chooses, the units of the things the lowered grant gave write on.
 
 ### 1.9 What could have applied

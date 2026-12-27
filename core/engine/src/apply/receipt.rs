@@ -129,8 +129,7 @@ impl Engine {
 
 impl Engine {
     /// What of `list`, the commits this node received resting on the grants `ops` lower on `target`, the list names
-    /// (spec/validity.md §1.8 What a list leaves out): none whose acts all fell here, none that takes from a grant the
-    /// lowering's own path rests on.
+    /// (spec/validity.md §1.8 What a list leaves out).
     pub(crate) fn writers_list(&self, target: Tid, ops: &[osis_perm::GrantOp], mut list: BTreeSet<CommitId>) -> BTreeSet<CommitId> {
         let core = &self.core;
         let (who, ts, key) = (core.tid(), core.peek_ts(), core.id.actor().id());
@@ -138,7 +137,8 @@ impl Engine {
         let path = crate::engine::write::path_with(core, who, &|_| None, &target, osis_perm::Need::Role(osis_base::Role::Admin), ts).or_else(|| core.trusting_path(who, target, &grants, ts));
         let tl = core.timelines();
         let hops = path.and_then(|(things, direct, _)| tl.path_hops(key, who, &things, direct, target)).unwrap_or_default();
-        list.retain(|c| !tl.paths().unlisted(c, &hops));
+        let out = tl.paths().unlisted(&list, &hops, ts);
+        list.retain(|c| !out.contains(c));
         list
     }
 }
