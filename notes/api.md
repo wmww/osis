@@ -104,6 +104,7 @@ Engine errors become API errors in one place. Peer-caused problems are notificat
 - **A write's `Err` means it did not apply**, except `OutcomeUnknown`: it may have; read before repeating.
 - A call of several steps (`set_role`, `leave`, `remove_client`) may fail after its first ones landed. Its docs say so, and calling it again finishes it.
 - **A failed durable write closes the node.** Later calls fail `Closed`; open the store again.
+- `NoStore`, from `open`, is the one failure an app answers with `create`: nothing was ever there. A store missing a file, or damaged, is `Storage`, whose text names the file and what helps. Neither call writes over what is left.
 - `InUse` is apart from `Storage`: nothing is wrong with the store, so an app must not offer to replace it.
 
 ## Typed reads

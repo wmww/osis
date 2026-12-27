@@ -46,6 +46,9 @@ pub enum Error {
     /// Local storage failed (or a local record is corrupt). A write failing so did not apply.
     /// A failed write closes the node: every call from then on fails `Closed`.
     Storage(String),
+    /// Nothing to open: no store was made here, or its making was cut short before it held anything.
+    /// `Osis::create` makes one. A store that lost a file is `Storage`, never this.
+    NoStore,
     /// The store is open elsewhere: in another process, or in a node of this process not yet
     /// closed (`Osis::close` waits until it is free).
     InUse,
@@ -78,6 +81,7 @@ osis_base::impl_error!(Error {
     Pending { tid } => ("{tid} is pending on a fork: choose a side"),
     Invalid(m) => ("invalid: {m}"),
     Storage(m) => ("storage: {m}"),
+    NoStore => ("no store here"),
     InUse => ("store in use by another process or another open node"),
     Network(m) => ("network: {m}"),
     OutcomeUnknown => ("outcome unknown: the write may have applied, read before repeating it"),
@@ -109,6 +113,7 @@ impl From<osis_engine::Error> for Error {
             N::PastBound { bound } => Error::TooLarge { limit: bound },
             N::NotKept(commit) => Error::NotUndoable { commit: CommitId(commit), reason: NotUndoableReason::NotKept },
             N::Store(osis_store::Error::Backend(osis_store::BackendError::InUse)) => Error::InUse,
+            N::Store(osis_store::Error::NoStore) => Error::NoStore,
             N::Store(osis_store::Error::Broken) => Error::Closed,
             N::Store(osis_store::Error::Unknown) => Error::OutcomeUnknown,
             e if e.is_store() => Error::Storage(e.to_string()),

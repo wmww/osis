@@ -420,11 +420,51 @@ impl std::fmt::Debug for Inner {
     }
 }
 
-/// A store's backend and key root (`<store>/db.redb`, `<store>/root`).
-fn disk(store: &Store) -> Result<(Box<dyn osis_store::Backend>, Box<dyn osis_store::RootStorage>)> {
+/// What a store's directory is told as where it holds no whole store: which file, what is wrong
+/// with it, and what helps. Nothing is ever repaired or replaced for it.
+fn told(dir: &std::path::Path, e: osis_store::Error) -> Error {
+    use osis_store::{BackendError as B, Error as S};
+    let (db, root) = (dir.join("db.redb"), dir.join("root"));
+    let (db, root) = (db.display(), root.display());
+    const LEFT: &str = "Nothing was changed.";
+    const BACK: &str = "If you have a copy of the folder, put both files back from that one copy.";
+    Error::Storage(match e {
+        S::Exists => format!("{} holds a store already: open it, or make one elsewhere. {LEFT}", dir.display()),
+        S::RootGone => format!("{root} is missing or damaged. It is the only key to {db}, which holds a store's data and cannot be read without it. {LEFT} {BACK}"),
+        S::RowsGone => format!("{db} is missing or empty. The store's data was in it; {root} is only its key. {LEFT} {BACK}"),
+        S::Apart => format!("{db} and {root} are from different times, so the one does not open the other: one of them was replaced alone. {LEFT} {BACK}"),
+        S::Backend(B::Damaged(m)) => format!("{db} is damaged ({m}). Nothing was repaired. {BACK}"),
+        S::Corrupt(m) => format!("{db} or {root} is damaged ({m}). Nothing was repaired. {BACK}"),
+        e => return Error::from(osis_engine::Error::from(e)),
+    })
+}
+
+/// `e` of making or opening `store`'s file, told by its files where it has any (`told`).
+fn told_of(store: &Store, e: osis_store::Error) -> Error {
+    match store {
+        Store::Dir(p) => told(p, e),
+        Store::Memory(_) => osis_engine::Error::from(e).into(),
+    }
+}
+
+/// A store's backend and key root (`<store>/db.redb`, `<store>/root`), for `create` (`make`) or
+/// `open`. The files that show no store can be made, or opened, here are left untouched, and
+/// opening makes none.
+fn disk(store: &Store, make: bool) -> Result<(Box<dyn osis_store::Backend>, Box<dyn osis_store::RootStorage>)> {
     match store {
         Store::Memory(m) => Ok((Box::new(m.backend.lease().map_err(|_| Error::InUse)?), Box::new(m.root.clone()))),
         Store::Dir(p) => {
+            use osis_store::RootStorage;
+            let root = osis_store::FileRoot::new(p.join("root"));
+            let keyed = root.load().map_err(|e| told(p, osis_store::Error::Root(e)))?.is_some();
+            // an empty file is none: redb would make a database of it
+            let rows = std::fs::metadata(p.join("db.redb")).is_ok_and(|m| m.len() > 0);
+            match (keyed, rows) {
+                (true, false) => return Err(told(p, osis_store::Error::RowsGone)),
+                (true, true) if make => return Err(told(p, osis_store::Error::Exists)),
+                (false, false) if !make => return Err(Error::NoStore),
+                _ => {}
+            }
             let mut d = std::fs::DirBuilder::new();
             d.recursive(true);
             #[cfg(unix)]
@@ -432,10 +472,10 @@ fn disk(store: &Store) -> Result<(Box<dyn osis_store::Backend>, Box<dyn osis_sto
             let bad = |e: &dyn std::fmt::Display| Error::Storage(format!("{}: {e}", p.display()));
             d.create(p).map_err(|e| bad(&e))?;
             let b = osis_store::RedbBackend::open(&p.join("db.redb")).map_err(|e| match e {
-                osis_store::BackendError::InUse => Error::InUse,
-                e => bad(&e),
+                e @ osis_store::BackendError::Io(_) => bad(&e),
+                e => told(p, e.into()),
             })?;
-            Ok((Box::new(b), Box::new(osis_store::FileRoot::new(p.join("root")))))
+            Ok((Box::new(b), Box::new(root)))
         }
     }
 }
@@ -505,12 +545,14 @@ pub(crate) fn new_node_secret(e: &mut Engine, rng: &mut dyn osis_crypto::RngCore
 }
 
 impl Osis {
-    /// Creates a node: a new store, with the node's own thing (`node()`), which it writes as.
+    /// Creates a node: a new store, with the node's own thing (`node()`), which it writes as. Fails
+    /// `Storage` where the directory holds a store or a part of one, which it leaves as it is. One
+    /// cut short by a crash left nothing, and is run again.
     pub fn create(store: Store, cfg: Config) -> Result<Osis> {
         cfg.check()?;
-        let (b, r) = disk(&store)?;
+        let (b, r) = disk(&store, true)?;
         let clock = clock(&cfg);
-        let [part, sync] = osis_store::Store::create_parts(b, r, Default::default(), &mut *rng(&cfg, 4)).map_err(osis_engine::Error::from)?;
+        let [part, sync] = osis_store::Store::create_parts(b, r, Default::default(), &mut *rng(&cfg, 4)).map_err(|e| told_of(&store, e))?;
         let sync = osis_sync::Store::open(sync, rng(&cfg, 1)).map_err(sync_err)?;
         let mut engine = Engine::create(part, sync.cipher(), clock.clone(), rng(&cfg, 0))?;
         // the node thing keeps its notifications (spec/sync-set.md §1): an app may change it
@@ -521,13 +563,14 @@ impl Osis {
         Osis::start(engine, sync, clock, store, &cfg, 0)
     }
 
-    /// Opens an existing store.
+    /// Opens an existing store. `NoStore` where `create` never finished one. `Storage` says which of
+    /// its files is missing or damaged; nothing is repaired or made.
     pub fn open(store: Store, cfg: Config) -> Result<Osis> {
         cfg.check()?;
-        let (b, r) = disk(&store)?;
+        let (b, r) = disk(&store, false)?;
         let clock = clock(&cfg);
         let salt = open_salt(&store, &cfg)?;
-        let [part, sync] = osis_store::Store::open_parts(b, r, Default::default()).map_err(osis_engine::Error::from)?;
+        let [part, sync] = osis_store::Store::open_parts(b, r, Default::default()).map_err(|e| told_of(&store, e))?;
         let sync = osis_sync::Store::open(sync, rng(&cfg, salt ^ 1)).map_err(sync_err)?;
         let e = Engine::open(part, sync.cipher(), clock.clone(), rng(&cfg, salt))?;
         Osis::start(e, sync, clock, store, &cfg, salt)

@@ -118,6 +118,19 @@ fn a_store_that_cannot_open_shows_why_and_starts_fresh() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// A first start cut short before the store held anything is no store that cannot open: the app makes it again.
+#[test]
+fn a_first_start_cut_short_is_made_again() {
+    let base = scratch("cut-short");
+    let dir = base.join("store");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("db.redb"), b"").unwrap();
+    let w = Window::open(&dir);
+    assert_eq!(w.ui.error(), None);
+    drop(w);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// A file where the store's dir should be: start fresh never overwrites the name it showed when
 /// that was taken since, but names the next free one; with nothing at the path there is nothing
 /// to move and no button.

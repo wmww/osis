@@ -182,3 +182,55 @@ mod file {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
+
+// notes/architecture.md §3, no panics on data: a store file cut short, or with a sector zeroed anywhere, fails to open
+// or to read, or its rows read as written. Never a panic, never other rows. (A blob is ciphertext the store does not
+// check: who reads one checks it by its name. The panics redb makes of the file are printed.)
+#[test]
+fn a_damaged_file_fails_and_never_panics() {
+    use osis_store::{Error, FileRoot, RedbBackend, Shred, Store};
+    let dir = std::env::temp_dir().join(format!("osis-store-damaged-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (db, root) = (dir.join("db"), dir.join("root"));
+    let mut rng = osis_crypto::SeededRng::from_u64(0);
+    let mut s = Store::create(Box::new(RedbBackend::open(&db).unwrap()), Box::new(FileRoot::new(root.clone())), Default::default(), &mut rng).unwrap();
+    for round in 0..4u8 {
+        crate::common::commit(&mut s, &mut rng, |t| {
+            (0..200u8).for_each(|i| t.put_local(&[i], &[round; 600], Shred::No).unwrap());
+            t.put_blob(&osis_base::BlobId([round; 32]), vec![round; 100_000]).unwrap();
+        });
+    }
+    drop(s);
+    let (good, key) = (std::fs::read(&db).unwrap(), std::fs::read(&root).unwrap());
+    let whole = |rng: &mut osis_crypto::SeededRng| -> Result<bool, Error> {
+        let mut s = Store::open(Box::new(RedbBackend::open(&db)?), Box::new(FileRoot::new(root.clone())), Default::default())?;
+        // through a view too: its reads go to redb by themselves
+        s.view()?.read(|t| t.get_blob(&osis_base::BlobId([1; 32])))?;
+        let mut t = s.transaction(rng)?;
+        let rows = t.scan_local(b"", b"", usize::MAX)?;
+        t.put_local(b"new", b"row", Shred::Yes)?;
+        t.commit()?;
+        Ok(rows.len() == 200 && rows.iter().all(|(_, v)| v == &[3; 600]))
+    };
+    assert_eq!(whole(&mut rng), Ok(true));
+    let mut told = 0;
+    let cuts = [1, 100, 4096, 8192, good.len() / 4, good.len() / 2, good.len() - 4096].map(|n| good[..n].to_vec());
+    // each page of redb's its header's region first, then sectors all over
+    let zeroed = (0..60).map(|k| {
+        let (mut b, at) = (good.clone(), if k < 12 { k * 512 } else { k * 7919 * 512 % (good.len() - 512) });
+        b[at..at + 512].fill(0);
+        b
+    });
+    for (i, bytes) in cuts.into_iter().chain(zeroed).enumerate() {
+        std::fs::write(&db, &bytes).unwrap();
+        std::fs::write(&root, &key).unwrap();
+        match whole(&mut rng) {
+            Ok(as_written) => assert!(as_written && i >= 7, "damage {i} reads as other data"),
+            Err(Error::Backend(BackendError::Damaged(_))) => told += 1,
+            Err(e) => assert!(matches!(e, Error::Corrupt(_) | Error::RowsGone | Error::Backend(_)), "damage {i}: {e:?}"),
+        }
+    }
+    assert!(told > 7, "{told} told as damage by redb");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -16,6 +16,26 @@ fn io(e: impl std::fmt::Display) -> BackendError {
     BackendError::Io(e.to_string())
 }
 
+/// A failure of redb's: `Damaged` where what it read cannot be what was written.
+fn failed(e: impl Into<redb::Error>) -> BackendError {
+    use std::io::ErrorKind::{InvalidData, UnexpectedEof};
+    match e.into() {
+        redb::Error::Corrupted(m) => BackendError::Damaged(m),
+        redb::Error::Io(e) if matches!(e.kind(), InvalidData | UnexpectedEof) => BackendError::Damaged(e.to_string()),
+        e => io(e),
+    }
+}
+
+/// `f`, a call into redb, its panic a failure. redb checks its pages at no read, and panics on a
+/// file cut short or damaged (a bound, an unreachable type of page): all it is given to read is
+/// that file, so a panic of its is `Damaged`. What `f` had open drops inside it.
+fn guarded<T>(f: impl FnOnce() -> Result<T, BackendError>) -> Result<T, BackendError> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|p| {
+        let text = p.downcast_ref::<String>().map(String::as_str).or_else(|| p.downcast_ref::<&str>().copied());
+        Err(BackendError::Damaged(text.unwrap_or("unreadable").into()))
+    })
+}
+
 /// A failure to open the storage: `InUse` where it is redb's file lock (`FileBackend::new`'s
 /// error, carried as the io error's source).
 fn open_err(e: std::io::Error) -> BackendError {
@@ -29,7 +49,7 @@ fn open_err(e: std::io::Error) -> BackendError {
 /// since this backend first opened it.
 type Opener = Box<dyn Fn(bool) -> Result<Database, BackendError> + Send>;
 
-/// A redb database file. `commit` uses redb's immediate durability (fsync before returning).
+/// A redb database file. No call panics on a damaged one (`guarded`). `commit` uses redb's immediate durability (fsync before returning).
 /// redb refuses every call after an I/O error until opened again, so a failed call closes the
 /// database and the next call opens it again (redb repairs on open): it reads the file as an open
 /// would, and fails while the open does. A call during which a sync of the file failed fails
@@ -86,7 +106,7 @@ impl<S: StorageBackend> StorageBackend for Watched<S> {
 impl RedbBackend {
     /// Opens or creates the database at `path` (owner-only, an existing file made so).
     pub fn open(path: &Path) -> Result<RedbBackend, BackendError> {
-        crate::backend::owner_only().create(true).truncate(false).write(true).open(path).map_err(io)?;
+        crate::backend::owner_only().create(true).truncate(false).write(true).open(path).map_err(failed)?;
         // best effort; the `osis` handle reports what it could not tighten
         let _ = crate::backend::restrict_to_owner(path);
         let path = path.to_owned();
@@ -105,7 +125,7 @@ impl RedbBackend {
     pub fn with_storage<S: StorageBackend>(open: impl Fn(bool) -> std::io::Result<S> + Send + 'static) -> Result<RedbBackend, BackendError> {
         let unsynced = Arc::new(AtomicBool::new(false));
         let watch = unsynced.clone();
-        let open = move |sync_failed| Builder::new().create_with_backend(Watched { inner: open(sync_failed).map_err(open_err)?, unsynced: watch.clone() }).map_err(io);
+        let open = move |sync_failed| Builder::new().create_with_backend(Watched { inner: open(sync_failed).map_err(open_err)?, unsynced: watch.clone() }).map_err(failed);
         let b = RedbBackend { open: Box::new(open), db: RefCell::new(None), unsynced, sync_failed: std::cell::Cell::new(false) };
         b.call(|_| Ok(()))?;
         Ok(b)
@@ -113,10 +133,10 @@ impl RedbBackend {
 
     fn open_db(&self) -> Result<Database, BackendError> {
         let db = (self.open)(self.sync_failed.get())?;
-        let w = db.begin_write().map_err(io)?;
-        w.open_table(KV).map_err(io)?;
-        w.open_table(BLOBS).map_err(io)?;
-        w.commit().map_err(io)?;
+        let w = db.begin_write().map_err(failed)?;
+        w.open_table(KV).map_err(failed)?;
+        w.open_table(BLOBS).map_err(failed)?;
+        w.commit().map_err(failed)?;
         Ok(db)
     }
 
@@ -125,11 +145,15 @@ impl RedbBackend {
     fn call<T>(&self, f: impl FnOnce(&Database) -> Result<T, BackendError>) -> Result<T, BackendError> {
         self.unsynced.store(false, Ordering::SeqCst);
         let mut slot = self.db.borrow_mut();
-        let r = match slot.take() {
-            Some(db) => Ok(db),
-            None => self.open_db(),
-        }
-        .and_then(|db| f(&db).map(|v| (v, db)));
+        let db = slot.take();
+        let r = guarded(|| {
+            let db = match db {
+                Some(db) => db,
+                None => self.open_db()?,
+            };
+            let v = f(&db)?;
+            Ok((v, db))
+        });
         match r {
             Ok((v, db)) => {
                 *slot = Some(db);
@@ -145,9 +169,9 @@ impl RedbBackend {
 
     fn read<T>(&self, def: TableDefinition<&[u8], &[u8]>, f: impl FnOnce(&redb::ReadOnlyTable<&[u8], &[u8]>) -> Result<T, redb::StorageError>) -> Result<T, BackendError> {
         self.call(|db| {
-            let r = db.begin_read().map_err(io)?;
-            let t = r.open_table(def).map_err(io)?;
-            f(&t).map_err(io)
+            let r = db.begin_read().map_err(failed)?;
+            let t = r.open_table(def).map_err(failed)?;
+            f(&t).map_err(failed)
         })
     }
 }
@@ -183,24 +207,24 @@ struct RedbView {
 
 impl BackendView for RedbView {
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, BackendError> {
-        get(&self.kv, key).map_err(io)
+        guarded(|| get(&self.kv, key).map_err(failed))
     }
     fn scan(&self, start: &[u8], end: Option<&[u8]>, limit: usize) -> Result<Vec<KeyValue>, BackendError> {
-        scan(&self.kv, start, end, limit).map_err(io)
+        guarded(|| scan(&self.kv, start, end, limit).map_err(failed))
     }
     fn read_blob(&self, id: &BlobId, offset: u64, len: usize) -> Result<Option<Vec<u8>>, BackendError> {
-        Ok(self.blobs.get(id.0.as_slice()).map_err(io)?.map(|v| blob_slice(v.value(), offset, len)))
+        guarded(|| Ok(self.blobs.get(id.0.as_slice()).map_err(failed)?.map(|v| blob_slice(v.value(), offset, len))))
     }
     fn blob_len(&self, id: &BlobId) -> Result<Option<u64>, BackendError> {
-        Ok(self.blobs.get(id.0.as_slice()).map_err(io)?.map(|v| v.value().len() as u64))
+        guarded(|| Ok(self.blobs.get(id.0.as_slice()).map_err(failed)?.map(|v| v.value().len() as u64)))
     }
 }
 
 impl Backend for RedbBackend {
     fn view(&self) -> Result<std::sync::Arc<dyn BackendView>, BackendError> {
         self.call(|db| {
-            let r = db.begin_read().map_err(io)?;
-            Ok(std::sync::Arc::new(RedbView { kv: r.open_table(KV).map_err(io)?, blobs: r.open_table(BLOBS).map_err(io)? }) as std::sync::Arc<dyn BackendView>)
+            let r = db.begin_read().map_err(failed)?;
+            Ok(std::sync::Arc::new(RedbView { kv: r.open_table(KV).map_err(failed)?, blobs: r.open_table(BLOBS).map_err(failed)? }) as std::sync::Arc<dyn BackendView>)
         })
     }
 
@@ -214,29 +238,29 @@ impl Backend for RedbBackend {
 
     fn commit(&mut self, batch: WriteBatch) -> Result<(), BackendError> {
         self.call(|db| {
-            let mut w = db.begin_write().map_err(io)?;
+            let mut w = db.begin_write().map_err(failed)?;
             w.set_durability(redb::Durability::Immediate);
             {
-                let mut kv = w.open_table(KV).map_err(io)?;
-                let mut blobs = w.open_table(BLOBS).map_err(io)?;
+                let mut kv = w.open_table(KV).map_err(failed)?;
+                let mut blobs = w.open_table(BLOBS).map_err(failed)?;
                 for op in &batch.ops {
                     match op {
                         Op::Put(k, v) => {
-                            kv.insert(k.as_slice(), v.as_slice()).map_err(io)?;
+                            kv.insert(k.as_slice(), v.as_slice()).map_err(failed)?;
                         }
                         Op::Delete(k) => {
-                            kv.remove(k.as_slice()).map_err(io)?;
+                            kv.remove(k.as_slice()).map_err(failed)?;
                         }
                         Op::PutBlob(id, b) => {
-                            blobs.insert(id.0.as_slice(), b.as_slice()).map_err(io)?;
+                            blobs.insert(id.0.as_slice(), b.as_slice()).map_err(failed)?;
                         }
                         Op::DeleteBlob(id) => {
-                            blobs.remove(id.0.as_slice()).map_err(io)?;
+                            blobs.remove(id.0.as_slice()).map_err(failed)?;
                         }
                     }
                 }
             }
-            w.commit().map_err(io)
+            w.commit().map_err(failed)
         })
     }
 

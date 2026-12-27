@@ -399,7 +399,9 @@ impl Store {
 
     /// Creates an empty store over an empty backend and an empty root storage.
     pub fn create(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, rng: &mut dyn CryptoRngCore) -> Result<Store, Error> {
-        Store::create_parts(backend, root, cfg, rng).map(|[s]| s)
+        let [mut s] = Store::create_parts(backend, root, cfg, rng)?;
+        Store::land(&mut [&mut s], rng)?;
+        Ok(s)
     }
 
     /// Opens a store, finishing or rolling back a commit a crash interrupted.
@@ -407,8 +409,11 @@ impl Store {
         Store::open_parts(backend, root, cfg).map(|[s]| s)
     }
 
-    /// Creates a file of `N` empty stores. Each has rows of its own, but the blobs are one area.
-    /// What they commit while the file stages (`stage`) lands together (`land`).
+    /// A new file of `N` empty stores. Each has rows of its own, but the blobs are one area. What
+    /// they commit while the file stages (`stage`) lands together (`land`), and the file stages
+    /// from here: the first landing makes it a store, with whatever its owner needs in it from the
+    /// start. Until then a crash leaves nothing, and this can run again. A file that holds anybody's
+    /// data is refused (`Exists`, `RootGone`) and left as it was.
     pub fn create_parts<const N: usize>(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, rng: &mut dyn CryptoRngCore) -> Result<[Store; N], Error> {
         Ok(Pager::create(backend, root, cfg, btree::empty_page(), rng)?.map(Store::over))
     }

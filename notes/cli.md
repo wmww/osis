@@ -67,7 +67,7 @@ One JSON document per command; streaming commands print JSON lines. int → numb
 | 5 | `TooLarge`, `Type` |
 | 6 | `Network`, `Stranded`, `OutcomeUnknown`, timeout |
 | 7 | `Invalid`, `LeavesNoAdmin`, `NotActor` (also a schema that does not parse or check) |
-| 8 | store missing, `InUse`, or (on `init`) not empty |
+| 8 | store missing, `InUse`, or (on `init`) not empty or a store already |
 
 Every non-zero exit prints why on stderr, absent on `get` included (`error: absent: AK of TID`).
 

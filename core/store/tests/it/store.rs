@@ -280,25 +280,82 @@ fn rollback_keeps_committed_blob() {
     }
 }
 
-// A crash at any write of create leaves a store that opens or can be created again
+// notes/principles.md, Fast by construction: a commit's work follows what it changed, not what its step staged before
+// it: commits walk no staged row, and the landing each once, at n and 10n.
+#[test]
+fn a_staged_commit_walks_nothing_staged_before_it() {
+    let walked = || osis_base::costs::take().iter().filter(|x| x.0 == "store: staged rows walked").map(|x| x.2).sum::<u64>();
+    let run = |n: u32| {
+        let (_dev, mut rng, mut s) = fresh(cfg());
+        s.stage();
+        walked();
+        let decoded = s.pages_decoded();
+        for i in 0..n {
+            commit(&mut s, &mut rng, |t| t.put_local(&i.to_be_bytes(), &[1; 40], Shred::No).unwrap());
+        }
+        let commits = walked();
+        Store::land(&mut [&mut s], &mut rng).unwrap();
+        (commits, s.pages_decoded() - decoded, walked() > 0)
+    };
+    assert_eq!(run(100), run(1000));
+    assert_eq!(run(100).0, 0);
+}
+
+// notes/local-store.md, Making and opening: a crash at any write of the first landing leaves a store holding what
+// was staged for it, or nothing, where `create` runs again.
 #[test]
 fn crash_during_create() {
-    for n in 0..4 {
+    let mut again = 0;
+    for n in 0.. {
         let dev = MemDevice::new();
         let mut rng = SeededRng::from_u64(0);
         dev.faults.at(n, Fault::Crash);
-        let crashed = Store::create(dev.backend(), dev.root(), cfg(), &mut rng).is_err();
+        let make = |rng: &mut SeededRng| {
+            let [mut s] = Store::create_parts(dev.backend(), dev.root(), cfg(), rng)?;
+            commit(&mut s, rng, |t| t.put_local(b"first", b"v", Shred::No).unwrap());
+            Store::land(&mut [&mut s], rng).map(|()| s)
+        };
+        let crashed = make(&mut rng).map(drop);
         dev.faults.revive();
         let mut s = match Store::open(dev.backend(), dev.root(), cfg()) {
-            Ok(s) => s,
             Err(Error::NoStore) => {
-                assert!(crashed);
-                Store::create(dev.backend(), dev.root(), cfg(), &mut rng).unwrap()
+                assert!(crashed.is_err());
+                again += 1;
+                make(&mut rng).unwrap()
             }
-            Err(e) => panic!("crash at {n}: {e:?}"),
+            s => s.unwrap(),
         };
+        assert_eq!(s.transaction(&mut rng).unwrap().get_local(b"first").unwrap(), Some(b"v".to_vec()), "crash at {n}");
         commit(&mut s, &mut rng, |t| t.put_local(b"k", b"v", Shred::No).unwrap());
+        if crashed.is_ok() {
+            break;
+        }
     }
+    assert_eq!(again, 2, "before the rows, and before the root");
+}
+
+// notes/local-store.md, Making and opening: neither `create` nor `open` takes a store that lost its root or its
+// rows for none, nor a root and rows of two times for one, and neither writes anything there.
+#[test]
+fn a_store_missing_a_part_is_told_and_left() {
+    let (b, r) = (MemoryBackend::new(), MemoryRoot::new());
+    let mut rng = SeededRng::from_u64(0);
+    let mut s = Store::create(Box::new(b.clone()), Box::new(r.clone()), cfg(), &mut rng).unwrap();
+    let old = b.copy();
+    commit(&mut s, &mut rng, |t| t.put_local(b"k", b"v", Shred::Yes).unwrap());
+    commit(&mut s, &mut rng, |t| t.put_local(b"k", b"w", Shred::Yes).unwrap());
+    drop(s);
+    let rows = b.dump();
+    let open = |b: &MemoryBackend, r: &MemoryRoot| Store::open(Box::new(b.clone()), Box::new(r.clone()), cfg()).err();
+    let mut create = |b: &MemoryBackend, r: &MemoryRoot| Store::create(Box::new(b.clone()), Box::new(r.clone()), cfg(), &mut rng).err();
+    let none = MemoryRoot::new();
+    assert_eq!((open(&b, &none), create(&b, &none)), (Some(Error::RootGone), Some(Error::RootGone)));
+    assert!(b.dump() == rows && osis_store::RootStorage::load(&none).unwrap().is_none(), "left as it was");
+    let empty = MemoryBackend::new();
+    assert_eq!((open(&empty, &r), create(&empty, &r)), (Some(Error::RowsGone), Some(Error::Exists)));
+    assert!(empty.dump().is_empty());
+    assert_eq!(open(&old, &r), Some(Error::Apart));
+    assert_eq!(open(&b, &r), None, "whole again");
 }
 
 // notes/local-store.md, Memory overlay: rows written in memory mode, and every row of a memory-class

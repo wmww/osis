@@ -127,4 +127,6 @@ impl ApiCode {
     pub const NOT_ACTOR: u64 = 17;
     /// `[tid]`: the thing is pending on a fork here until a side is chosen.
     pub const PENDING: u64 = 18;
+    /// No detail: no store where one was to be opened.
+    pub const NO_STORE: u64 = 19;
 }

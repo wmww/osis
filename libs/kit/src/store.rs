@@ -28,12 +28,14 @@ pub fn open(dir: &Path, dial: Vec<Address>, wake: Arc<dyn Fn() + Send + Sync>) -
     let mut cfg = Config { runtime: Runtime::Own, dial, ..Config::default() };
     cfg.app.dispatch = osis::Dispatcher::Pump(wake);
     let store = Store::Dir(dir.to_path_buf());
-    if dir.join("db.redb").exists() {
-        return Osis::open(store, cfg);
+    match Osis::open(store.clone(), cfg.clone()) {
+        Err(osis::Error::NoStore) => {
+            let db = Osis::create(store, cfg)?;
+            osis_account::Account::make(&db)?;
+            Ok(db)
+        }
+        r => r,
     }
-    let db = Osis::create(store, cfg)?;
-    osis_account::Account::make(&db)?;
-    Ok(db)
 }
 
 /// Whether aspect `ak` is the system's, not the user's: a core aspect (`Ak::core`) but the content

@@ -55,7 +55,14 @@ A freed page keeps an old row's length, and a length difference across a drop wo
 - It does not close the store: one unreadable row would close the node at every read of it. A read that fails inside a commit does, as a failed write, and so does one in the work after a commit (a writer step's end) or in a sync step: what that work took out of memory only an open derives again, passing failure or not.
 
 ## Versions and rollback
-What stores nothing takes no version, so stored bytes depend only on what was stored. Large transactions write rows early, under a journal; the next `begin` rolls back what an aborted one left. A transaction on top of staged ones writes early only once it commits, as its abort must leave theirs. `Store::create` stores the root last.
+What stores nothing takes no version, so stored bytes depend only on what was stored. Large transactions write rows early, under a journal; the next `begin` rolls back what an aborted one left. A transaction on top of staged ones writes early only once it commits, as its abort must leave theirs.
+
+## Making and opening
+**Principle**: a store's data is never written over, and nothing about a damaged one is guessed.
+- A store is made by its first landing, whose commit point is the root, as of any landing that shreds. The node's first rows are in it, so a store has a node or is none.
+- So rows with a pointer row (`r`) once had a root. `create` refuses them, and a root with no rows. Only a file with neither is made anew: it is empty, or its making was cut short.
+- `open` makes no file. It tells a lost root, lost rows, and a root and rows of two times (`Error::RootGone`, `RowsGone`, `Apart`).
+- redb panics on a file cut short or damaged. `RedbBackend` answers each panic as `Damaged`. A row is authenticated, so damage never reads as other data; a blob is checked by its name where it is read. Not told: a whole file put back from an earlier moment of the same root.
 
 ## Savepoints
 Nested. What is not landed is kept in persistent maps, so a savepoint is a clone of them, and so is a view of what is staged. Nothing is written early while one is open.

@@ -178,6 +178,8 @@ fn a_crashed_commit_takes_only_the_blobs_it_added() {
 /// Two stores of one file, each holding `old`, and a blob.
 fn two(dev: &dyn Device, rng: &mut SeededRng) -> [Store; 2] {
     let mut parts = Store::create_parts::<2>(dev.backend(), dev.root(), crash_cfg(), rng).unwrap();
+    let [a, b] = &mut parts;
+    Store::land(&mut [a, b], rng).unwrap();
     for s in &mut parts {
         commit(s, rng, |t| t.put_local(b"old", b"value", Shred::No).unwrap());
     }

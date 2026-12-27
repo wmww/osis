@@ -1061,6 +1061,35 @@ fn a_panic_inside_a_step_closes_the_node() {
     assert_eq!(db.at(t, untyped(k)).get(), Ok(Some(s("one"))));
 }
 
+// notes/api.md Errors: storage failing at any durable write of `create` leaves a node that opens, or no store, where
+// `create` runs again: never a store with no node in it.
+#[test]
+fn a_create_cut_short_is_run_again() {
+    use osis::internals::{Fault, Faults};
+    let mut again = 0;
+    for n in 0.. {
+        let faults = Faults::new();
+        let (store, c) = (osis::internals::faulty_store(faults.clone()), clock());
+        faults.at(n, Fault::Crash);
+        let r = osis::internals::create(cfg(0, store.clone(), &c)).map(|db| drop(db.close()));
+        let crashed = faults.crashed();
+        faults.revive();
+        let db = match osis::internals::open(cfg(1, store.clone(), &c)) {
+            Err(Error::NoStore) => {
+                assert!(r.is_err(), "create {n} answered a node");
+                again += 1;
+                osis::internals::create(cfg(2, store, &c)).unwrap()
+            }
+            db => db.unwrap(),
+        };
+        assert!(db.write().create_held().is_ok(), "write {n}");
+        if !crashed {
+            break;
+        }
+    }
+    assert_eq!(again, 2, "before the rows, and before the root");
+}
+
 // notes/api.md Errors: `add_client` mints its thing and lists it as a client in one
 // commit, so storage failing at any of its durable writes leaves both or neither: a call that
 // failed minted nothing, and calling it again mints one thing.

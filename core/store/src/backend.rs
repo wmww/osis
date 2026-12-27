@@ -8,6 +8,8 @@ use osis_base::{BlobId, Classified, ErrorClass};
 pub enum BackendError {
     /// Underlying storage failed.
     Io(String),
+    /// What the storage holds is no longer what was written there.
+    Damaged(String),
     /// Injected by a `Faults` plan (tests, simulator).
     Fault,
     /// The simulated device crashed; nothing more is written until `Faults::revive`.
@@ -22,6 +24,7 @@ pub enum BackendError {
 
 osis_base::impl_error!(BackendError {
     Io(m) => ("storage: {m}"),
+    Damaged(m) => ("the file is damaged: {m}"),
     Fault => ("injected storage fault"),
     Crashed => ("storage crashed"),
     Unsynced => ("storage sync failed"),

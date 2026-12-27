@@ -352,6 +352,42 @@ impl DirtyUnit {
     }
 }
 
+/// A persistent map of what is staged. Its walks are counted ("store: staged rows walked"): a step
+/// stages thousands of commits over what it wrote before, so a commit walks none of it, only a
+/// spill and the landing do.
+#[derive(Clone)]
+struct Staged<K, V>(OrdMap<K, V>);
+
+impl<K, V> Default for Staged<K, V> {
+    fn default() -> Staged<K, V> {
+        Staged(OrdMap::new())
+    }
+}
+
+impl<K: Ord + Clone, V: Clone> Staged<K, V> {
+    fn get(&self, k: &K) -> Option<&V> {
+        self.0.get(k)
+    }
+    fn get_mut(&mut self, k: &K) -> Option<&mut V> {
+        self.0.get_mut(k)
+    }
+    fn insert(&mut self, k: K, v: V) -> Option<V> {
+        self.0.insert(k, v)
+    }
+    fn remove(&mut self, k: &K) -> Option<V> {
+        self.0.remove(k)
+    }
+    /// Every row, in key order.
+    fn walk(&self) -> impl Iterator<Item = (&K, &V)> {
+        osis_base::costs::count("store: staged rows walked", self.0.len() as u64);
+        self.0.iter()
+    }
+    fn take(self) -> impl Iterator<Item = (K, V)> {
+        osis_base::costs::count("store: staged rows walked", self.0.len() as u64);
+        self.0.into_iter()
+    }
+}
+
 /// Changes not landed: a transaction's, on top of what those before it staged. Persistent maps,
 /// so a clone costs a pointer copy: a savepoint is one, a rollback puts it back, and a view of
 /// what is staged holds one.
@@ -362,10 +398,10 @@ pub(crate) struct Dirty {
     /// what was stored, not of how many transactions ran.
     ver: Option<u64>,
     pub meta: Meta,
-    units: OrdMap<u64, DirtyUnit>,
+    units: Staged<u64, DirtyUnit>,
     plain_bytes: usize,
     /// Blobs written (`Some`) or deleted (`None`), the last change of each.
-    blobs: OrdMap<BlobId, Option<Arc<Vec<u8>>>>,
+    blobs: Staged<BlobId, Option<Arc<Vec<u8>>>>,
     /// Spill journal records written (`0..spills`).
     spills: u32,
     /// Slots changed after spilling: their spilled row is rewritten at the next spill or the
@@ -375,8 +411,7 @@ pub(crate) struct Dirty {
     changes: u64,
     /// Savepoints open: while any is, nothing spills (a rollback to one restores memory only).
     open: usize,
-    /// Pages out for change (`DirtyUnit::Taken`), counted: a commit looks at none of the units, as a
-    /// step stages thousands of commits over all it wrote before.
+    /// Pages out for change (`DirtyUnit::Taken`), counted, so that a commit walks no unit (`Staged`).
     taken: usize,
 }
 
@@ -435,7 +470,9 @@ impl Dirty {
 /// top version, tops). The stored shape overrides `cfg`'s.
 fn recover(backend: &mut dyn Backend, root: &mut dyn RootStorage, cfg: &mut StoreConfig) -> Result<(u64, Secret32, u64, Tops), Error> {
     root.repair().map_err(Error::Root)?;
-    let rec = root.load().map_err(Error::Root)?.ok_or(Error::NoStore)?;
+    let Some(rec) = root.load().map_err(Error::Root)? else {
+        return Err(if backend.get(ROW_R)?.is_some() { Error::RootGone } else { Error::NoStore });
+    };
     if let Some(p) = backend.get(ROW_P)? {
         let (p_epoch, p_ver) = read_pointer(&p)?;
         // the root record stored was the commit point: finish, else roll back
@@ -453,9 +490,9 @@ fn recover(backend: &mut dyn Backend, root: &mut dyn RootStorage, cfg: &mut Stor
     }
     // Journals left by spills that never landed (a landing deletes its own).
     rollback(backend, &[JOURNAL])?;
-    let (epoch, ver) = read_pointer(&backend.get(ROW_R)?.ok_or(Error::NoStore)?)?;
+    let (epoch, ver) = read_pointer(&backend.get(ROW_R)?.ok_or(Error::RowsGone)?)?;
     if epoch != rec.epoch {
-        return Err(Error::Corrupt("root epoch"));
+        return Err(Error::Apart);
     }
     let row = top_row(ver);
     let v = backend.get(&row)?.ok_or(Error::Corrupt("top node missing"))?;
@@ -685,15 +722,21 @@ impl Committed {
 }
 
 impl Pager {
-    /// Creates a store file of `N` parts, each with a catalog root (slot 0) holding `catalog`, in
-    /// one batch, then stores the root record: a crash before that leaves no root, and `create`
-    /// can run again. Refuses if the root storage already holds a root.
-    pub fn create<const N: usize>(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, catalog: Vec<u8>, rng: &mut dyn CryptoRngCore) -> Result<[Pager; N], Error> {
+    /// A new store file of `N` parts, each with a catalog root (slot 0) holding `catalog`, staged
+    /// (`File::stage`): the store comes to be with its first landing, whose commit point is the root
+    /// record as of any landing that erases. So a file with a pointer row `r` had a root, and one
+    /// with neither holds nobody's data: it is empty, or its making was cut short, and is made
+    /// again. Refuses any other, writing nothing.
+    pub fn create<const N: usize>(mut backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, catalog: Vec<u8>, rng: &mut dyn CryptoRngCore) -> Result<[Pager; N], Error> {
         cfg.validate()?;
         if root.load().map_err(Error::Root)?.is_some() {
             return Err(Error::Exists);
         }
-        let file = Landed { backend, root, epoch: 1, root_key: Secret32::random(rng), top_ver: 0, next_ver: 1, parts: vec![Default::default(); N] };
+        if backend.get(ROW_R)?.is_some() {
+            return Err(Error::RootGone);
+        }
+        rollback(&mut *backend, &[JOURNAL])?;
+        let file = Landed { backend, root, epoch: 0, root_key: Secret32::random(rng), top_ver: 0, next_ver: 1, parts: vec![Default::default(); N] };
         let mut parts = Pager::parts::<N>(file, cfg)?;
         for p in &mut parts {
             let mut d = p.begin()?;
@@ -702,11 +745,8 @@ impl Pager {
             d.meta.catalog = slot;
             p.stage(d, rng)?;
         }
-        Pager::land(&mut parts.each_mut(), rng)?;
-        if let Some(Rows::File(f)) = parts.first().map(|p| &p.rows) {
-            let mut at = f.at();
-            let record = RootRecord { epoch: at.epoch, key: at.root_key.clone() };
-            at.root.store(&record).map_err(Error::Root)?;
+        if let Some(p) = parts.first() {
+            p.file()?.stage(true);
         }
         Ok(parts)
     }
@@ -1107,7 +1147,7 @@ impl Pager {
         let mut j = Journal::default();
         // in slot order, as each draws a key: equal transactions write alike
         let mut spilled = Vec::new();
-        for (slot, u) in &d.units {
+        for (slot, u) in d.units.walk() {
             // a page out for change stays: the operation that took it writes it back
             let Some(data) = u.plain() else { continue };
             let key = Secret32::random(rng);
@@ -1117,8 +1157,10 @@ impl Pager {
             spilled.push((*slot, DirtyUnit::Spilled { key, shred: u.shred() }));
         }
         debug_assert!(d.open == 0, "a spill under a savepoint");
-        d.units.extend(spilled);
-        let puts: Vec<BlobId> = d.blobs.iter().filter(|(_, b)| b.is_some()).map(|(id, _)| *id).collect();
+        for (slot, u) in spilled {
+            d.units.insert(slot, u);
+        }
+        let puts: Vec<BlobId> = d.blobs.walk().filter(|(_, b)| b.is_some()).map(|(id, _)| *id).collect();
         for id in puts {
             let Some(Some(bytes)) = d.blobs.remove(&id) else { continue };
             // A blob already there (content-addressed re-put) survives a rollback.
@@ -1183,6 +1225,7 @@ impl Pager {
         // the newest version among the parts' names the landing
         let Some(ver) = staged.iter_mut().map(|(_, d)| file.ver(d)).max() else { return Ok(()) };
         osis_base::costs::count("store: landings", 1);
+        osis_base::costs::peak("store: most changes in a landing", staged.iter().map(|(_, d)| d.changes).sum());
         let Err(e) = Pager::land_inner(&file, staged, ver, rng) else { return Ok(()) };
         file.close();
         if unsynced(&e) {
@@ -1193,7 +1236,8 @@ impl Pager {
         let Landed { backend, root, .. } = &mut *at;
         match recover(&mut **backend, &mut **root, &mut StoreConfig::default()) {
             Ok((_, _, top, _)) if top == ver => Ok(()),
-            Ok(_) => Err(e),
+            // no root: the first landing, which did not reach it
+            Ok(_) | Err(Error::NoStore) => Err(e),
             Err(_) => Err(Error::Unknown),
         }
     }
@@ -1219,7 +1263,8 @@ impl Pager {
             let page_max = u32::try_from(cfg.page_max).map_err(|_| Error::Misuse("config"))?;
             (at.epoch, at.root_key.clone(), Tops { arity: cfg.arity, page_max, next_ver: at.next_ver, parts })
         };
-        let rotating = sealed.iter().any(|(_, s)| s.rotating);
+        // the first landing stores the root as one that erases does (`Pager::create`)
+        let rotating = epoch == 0 || sealed.iter().any(|(_, s)| s.rotating);
         if rotating {
             top_key = Secret32::random(rng);
         }
@@ -1292,7 +1337,7 @@ impl Pager {
         let mut changes: BTreeMap<u64, BTreeMap<u32, Option<Entry>>> = BTreeMap::new();
         let mut rotate: BTreeSet<u64> = BTreeSet::new();
         let mut cached: Vec<(u64, Option<CachedUnit>)> = Vec::new();
-        for (slot, u) in d.units {
+        for (slot, u) in d.units.take() {
             let old = self.unit_entry(slot)?;
             let row = unit_row(part, slot, ver);
             let shred = u.shred();
@@ -1401,7 +1446,7 @@ impl Pager {
                 None => top.entries.remove(&i),
             };
         }
-        for (id, b) in d.blobs {
+        for (id, b) in d.blobs.take() {
             match b {
                 Some(bytes) => {
                     if self.rows.blob_len(&id)?.is_none() {
@@ -1486,12 +1531,20 @@ mod tests {
     fn fresh(cfg: StoreConfig) -> (Pager, MemoryBackend, MemoryRoot, SeededRng) {
         let (b, r) = (MemoryBackend::new(), MemoryRoot::new());
         let mut rng = SeededRng::from_u64(0);
-        let [mut p] = Pager::create(Box::new(b.clone()), Box::new(r.clone()), cfg, Vec::new(), &mut rng).unwrap();
+        let [mut p] = created(Box::new(b.clone()), Box::new(r.clone()), cfg, Vec::new(), &mut rng).unwrap();
         // Free the catalog slot: these tests use units only (slots from 1).
         let mut d = p.begin().unwrap();
         p.txn_delete(&mut d, 0, false);
         p.commit(d, &mut rng).unwrap();
         (p, b, r, rng)
+    }
+
+    /// `Pager::create`, landed.
+    fn created(b: Box<dyn Backend>, r: Box<dyn RootStorage>, cfg: StoreConfig, catalog: Vec<u8>, rng: &mut SeededRng) -> Result<[Pager; 1], Error> {
+        let mut parts = Pager::create::<1>(b, r, cfg, catalog, rng)?;
+        parts[0].file()?.stage(false);
+        Pager::land(&mut parts.each_mut(), rng)?;
+        Ok(parts)
     }
 
     fn rows(b: &MemoryBackend, prefix: u8) -> usize {
@@ -1503,7 +1556,7 @@ mod tests {
     fn a_config_outside_its_shape_is_misuse() {
         let create = |arity, page_max| {
             let cfg = StoreConfig { arity, page_max, ..StoreConfig::default() };
-            Pager::create::<1>(Box::new(MemoryBackend::new()), Box::new(MemoryRoot::new()), cfg, Vec::new(), &mut SeededRng::from_u64(0)).err()
+            created(Box::new(MemoryBackend::new()), Box::new(MemoryRoot::new()), cfg, Vec::new(), &mut SeededRng::from_u64(0)).err()
         };
         for (arity, page_max) in [(1, 64), (65537, 64), (2, 63)] {
             assert!(matches!(create(arity, page_max), Some(Error::Misuse(_))), "{arity} {page_max}");
@@ -1545,14 +1598,14 @@ mod tests {
     }
 
     // notes/local-store.md: the pointer row and the root record name one epoch; a root record of
-    // another (one restored from elsewhere beside these rows) opens as corrupt.
+    // another (one restored from elsewhere beside these rows) is told as such.
     #[test]
-    fn a_root_record_of_another_epoch_is_corrupt() {
+    fn a_root_record_of_another_epoch_is_told() {
         let (p, b, mut r, _) = fresh(small());
         let rec = r.load().unwrap().unwrap();
         drop(p);
         r.store(&RootRecord { epoch: rec.epoch + 1, key: rec.key }).unwrap();
-        assert!(matches!(Pager::open::<1>(Box::new(b), Box::new(r), small()), Err(Error::Corrupt(_))));
+        assert!(matches!(Pager::open::<1>(Box::new(b), Box::new(r), small()), Err(Error::Apart)));
     }
 
     // notes/local-store.md: a spilled transaction rolled back takes the blobs it added, never one
@@ -1636,7 +1689,7 @@ mod tests {
         let faults = crate::Faults::new();
         let (b, r) = (MemoryBackend::with_faults(faults.clone()), MemoryRoot::with_faults(faults.clone()));
         let mut rng = SeededRng::from_u64(0);
-        let [mut p] = Pager::create(Box::new(b), Box::new(r), small(), b"catalog".to_vec(), &mut rng).unwrap();
+        let [mut p] = created(Box::new(b), Box::new(r), small(), b"catalog".to_vec(), &mut rng).unwrap();
         let mut d = p.begin().unwrap();
         p.txn_write(&mut d, 0, b"again".to_vec(), false, &mut rng).unwrap();
         faults.at(0, crate::Fault::Unsynced);
@@ -1723,7 +1776,7 @@ mod tests {
         b.record_history();
         let cfg = StoreConfig { arity: 2, ..StoreConfig::default() };
         let mut rng = SeededRng::from_u64(0);
-        let [mut p] = Pager::create(Box::new(b.clone()), Box::new(r), cfg, b"catalog".to_vec(), &mut rng).unwrap();
+        let [mut p] = created(Box::new(b.clone()), Box::new(r), cfg, b"catalog".to_vec(), &mut rng).unwrap();
         let mut d = p.begin().unwrap();
         let s = p.alloc(&mut d).unwrap();
         p.txn_write(&mut d, s, b"MARK-secret".to_vec(), false, &mut rng).unwrap();
@@ -1859,7 +1912,7 @@ mod tests {
             b.record_history();
             let cfg = StoreConfig { arity: 2, ..StoreConfig::default() };
             let mut rng = SeededRng::from_u64(0);
-            let [mut p] = Pager::create(Box::new(b.clone()), Box::new(r.clone()), cfg, b"catalog".to_vec(), &mut rng).unwrap();
+            let [mut p] = created(Box::new(b.clone()), Box::new(r.clone()), cfg, b"catalog".to_vec(), &mut rng).unwrap();
             let mark = |n: u64| format!("MARK{n:08}").into_bytes();
             let (mut marks, mut live) = (0u64, BTreeMap::from([(0u64, b"catalog".to_vec())]));
             // committed versions superseded without shredding, by slot; versions a shred erased

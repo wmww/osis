@@ -67,6 +67,7 @@ pub fn category(e: &Error) -> (i32, &'static str) {
         Error::Pending { .. } => (4, "Pending"),
         Error::NotUndoable { .. } => (1, "NotUndoable"),
         Error::Storage(_) => (1, "Storage"),
+        Error::NoStore => (8, "NoStore"),
         Error::InUse => (8, "InUse"),
         Error::Unsupported(_) => (1, "Unsupported"),
         Error::Closed => (1, "Closed"),
@@ -227,7 +228,7 @@ const SCHEMAS_FILE: &str = "cli-schemas";
 
 /// Exit 8 unless a store is at `d`.
 fn existing(d: &Path) -> anyhow::Result<()> {
-    if d.join("db.redb").exists() { Ok(()) } else { Err(exit(8, format!("no store at {} (run osis init)", d.display()))) }
+    if d.join("root").exists() { Ok(()) } else { Err(exit(8, format!("no store at {} (run osis init)", d.display()))) }
 }
 
 /// The name a schema registers under: its file name.
@@ -244,14 +245,14 @@ fn open(sel: &Store, g: &Global, net: Network, use_daemon: bool) -> anyhow::Resu
     }
     match sel {
         Store::Dir(d) => {
-            existing(d)?;
             match Osis::open(sel.clone(), config(g, net)?) {
+                Err(Error::NoStore) => Err(exit(8, format!("no store at {} (run osis init)", d.display()))),
                 Err(Error::InUse) if use_daemon => daemon(d, g),
                 r => Ok(r?),
             }
         }
         Store::Memory(_) => Osis::open(sel.clone(), config(g, net)?).map_err(|e| match e {
-            Error::Storage(m) if m.contains("not an osis store") => exit(8, "no store (run osis init)"),
+            Error::NoStore => exit(8, "no store (run osis init)"),
             e => e.into(),
         }),
     }
@@ -293,16 +294,20 @@ pub(crate) fn socket(sel: &Store) -> anyhow::Result<Option<osis::Url>> {
     }
 }
 
-/// Creates a store, its node and the account it acts for; refuses a non-empty directory.
+/// Creates a store, its node and the account it acts for; refuses a directory holding anything
+/// else than a store's files, of which `Osis::create` says what they are (an `init` cut short is run again).
 fn create(sel: &Store, g: &Global) -> anyhow::Result<Osis> {
     if let Store::Dir(d) = sel
-        && d.read_dir().is_ok_and(|mut r| r.next().is_some())
+        && d.read_dir().is_ok_and(|r| r.flatten().any(|f| !["db.redb", "root"].iter().any(|n| f.file_name() == *n)))
     {
         return Err(exit(8, format!("{} is not empty", d.display())));
     }
     // `init` runs sync only to reach the nodes it is told to dial
     let net = if g.dial.is_empty() { Network::None } else { Network::Node };
-    let db = Osis::create(sel.clone(), config(g, net)?)?;
+    let db = Osis::create(sel.clone(), config(g, net)?).map_err(|e| match e {
+        Error::Storage(m) => exit(8, m),
+        e => e.into(),
+    })?;
     osis_account::Account::make(&db)?;
     Ok(db)
 }

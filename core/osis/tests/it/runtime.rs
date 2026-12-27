@@ -24,6 +24,56 @@ fn a_store_it_cannot_write_names_the_path() {
     assert!(matches!(&e, Error::Storage(m) if m.contains(d.0.to_str().unwrap())), "{e:?}");
 }
 
+// notes/api.md Errors: a store that lost a file, or holds one of another time, is told by its files, and neither
+// `create` nor `open` writes over what is left; whole again, it reads. A directory with none is `NoStore`, and
+// opening it makes nothing.
+#[test]
+fn a_store_missing_a_file_is_told_and_never_replaced() {
+    let d = Dir::new("missing-file");
+    let (db_file, root) = (d.0.join("db.redb"), d.0.join("root"));
+    let open = || osis::internals::open(at(&d.0, Runtime::None));
+    let create = || osis::internals::create(at(&d.0, Runtime::None));
+    assert_eq!(open().map(drop), Err(Error::NoStore));
+    assert!(!d.0.exists() || d.0.read_dir().unwrap().next().is_none(), "opening makes nothing");
+    let db = create().unwrap();
+    let me = db.node();
+    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    let (rows, key) = (std::fs::read(&db_file).unwrap(), std::fs::read(&root).unwrap());
+    // what is wrong names the file it is wrong with
+    let told = |r: osis::Result<Osis>, says: &str| match r.map(drop) {
+        Err(Error::Storage(m)) => assert!(m.contains(says) && m.contains("Nothing was changed"), "{m}"),
+        r => panic!("{r:?}"),
+    };
+    let (no_root, no_rows) = (format!("{} is missing or damaged", root.display()), format!("{} is missing or empty", db_file.display()));
+    for torn in [None, Some(&key[..50])] {
+        match torn {
+            None => std::fs::remove_file(&root).unwrap(),
+            Some(b) => std::fs::write(&root, b).unwrap(),
+        }
+        told(create(), &no_root);
+        told(open(), &no_root);
+        assert_eq!(std::fs::read(&root).ok().as_deref(), torn, "no new root");
+    }
+    std::fs::write(&root, &key).unwrap();
+    for empty in [false, true] {
+        match empty {
+            false => std::fs::remove_file(&db_file).unwrap(),
+            true => std::fs::write(&db_file, b"").unwrap(),
+        }
+        told(create(), &no_rows);
+        told(open(), &no_rows);
+        assert_eq!((std::fs::read(&db_file).ok(), std::fs::read(&root).unwrap() == key), (empty.then(Vec::new), true));
+    }
+    std::fs::write(&db_file, &rows).unwrap();
+    told(create(), "holds a store already");
+    assert_eq!(open().unwrap().node(), me, "whole again");
+    // a file cut short is damage, not a panic
+    std::fs::write(&db_file, &rows[..rows.len() / 2]).unwrap();
+    std::fs::write(&root, &key).unwrap();
+    let e = open().map(drop).unwrap_err();
+    assert!(matches!(&e, Error::Storage(m) if m.contains(&format!("{} is damaged", db_file.display())) && m.contains("Nothing was repaired")), "{e:?}");
+}
+
 // notes/api.md Errors: a store open elsewhere, by a node of this process not yet closed or by
 // another process, fails `InUse` (nothing is wrong with it), and opens once closed.
 #[test]

@@ -624,6 +624,7 @@ error_codes! {
     LEAVES_NO_ADMIN => LeavesNoAdmin { tid },
     NOT_ACTOR => NotActor { tid },
     PENDING => Pending { tid },
+    NO_STORE => NoStore,
 }
 
 /// The API error a Reply's error outcome stands for; an unknown code, or a detail that does not

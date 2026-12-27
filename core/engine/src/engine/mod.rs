@@ -1557,7 +1557,8 @@ impl Engine {
     }
 
     /// A new node over an empty store, a part of the file `blobs` is in: a fresh signing key and
-    /// its node thing (`bootstrap`).
+    /// its node thing (`bootstrap`), landed with what the file staged before, its making among it
+    /// (`Store::create_parts`): a file that is a store has its node.
     pub fn create(store: Store, blobs: Arc<dyn osis_store::Ciphertext>, clock: Arc<dyn Clock>, mut rng: Box<dyn osis_crypto::NodeRng>) -> Result<Engine> {
         let mut seed = [0u8; 32];
         rng.fill_bytes(&mut seed);
@@ -1567,13 +1568,13 @@ impl Engine {
         // the signing seed, then the node thing's creation nonce
         let seed_bytes = [e.core.id.seed().expose().as_slice(), e.core.id.record().nonce()].concat();
         // a new store: its (empty) persisted index is current
-        e.landing(|e| {
-            e.run(|tx| {
-                tx.txn.put_local(records::SEED, &seed_bytes, Shred::No)?;
-                index::write_all(tx)
-            })?;
-            e.bootstrap()
+        e.stage();
+        e.run(|tx| {
+            tx.txn.put_local(records::SEED, &seed_bytes, Shred::No)?;
+            index::write_all(tx)
         })?;
+        e.bootstrap()?;
+        e.land()?;
         e.start_detection();
         Ok(e)
     }
