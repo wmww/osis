@@ -128,9 +128,11 @@ impl Core {
 impl State {
     /// The role every actor may have on `a` now (spec/validity.md §5.3): what a store answers by.
     pub(crate) fn roles_may(&self, a: &Tid) -> Arc<BTreeMap<Actor, Role>> {
-        let Some(tl) = self.timelines().unsettled() else { return self.roles_in(a) };
+        if self.timelines().unsettled().is_none() {
+            return self.roles_in(a);
+        }
         self.fork_views.roles.get(a, || self.time.at(|now| {
-            let (roles, until) = tl.roles_on_now(a, crate::flows::ts_at(now), Side::May);
+            let (roles, until) = self.timelines().unsettled().map(|tl| tl.roles_on_now(a, crate::flows::ts_at(now), Side::May)).unwrap_or_default();
             (roles, until.map(|u| u.0))
         }))
     }
@@ -149,10 +151,12 @@ impl State {
     /// Whether this node holds `a` pending (spec/validity.md §5.4). It keeps `a` as one kept in a blind store
     /// (`closure::class_of`), writes nothing there (`write::check_role`, `State::node_role`) and the API reads nothing of it.
     pub fn fork_pending(&self, a: &Tid) -> bool {
-        let Some(tl) = self.timelines().unsettled().filter(|_| *a != self.tid()) else { return false };
+        if *a == self.tid() || self.timelines().unsettled().is_none() {
+            return false;
+        }
         self.fork_views.pending.get(&(), || {
             let mut out = BTreeSet::new();
-            let mut stack: Vec<Tid> = tl.paths().undecided().into_iter().filter(|t| self.shows_fork(t)).collect();
+            let mut stack: Vec<Tid> = self.timelines().unsettled().map(|tl| tl.paths().undecided()).unwrap_or_default().into_iter().filter(|t| self.shows_fork(t)).collect();
             while let Some(x) = stack.pop() {
                 if out.insert(x) {
                     let next: Vec<Tid> = self.ix.held.mint_admin_of(&x).chain(self.ix.held.named_on(&x)).copied().collect();
@@ -172,14 +176,14 @@ impl State {
         fork.iter().filter_map(|w| self.timelines().taking(w)).any(|(_, _, t)| self.shows_fork(&t))
     }
 
-    /// The forks on what this node shows, those open and those its trust settled, each its takings; at most `max` takings,
-    /// and how many are left out. Whoever signs any number hides nobody else's: each author's first comes before
+    /// The forks held, those open and those its trust settled, each its takings; at most `max` takings, and how many are
+    /// left out. `shown`: those on what this node shows alone. Whoever signs any number hides nobody else's: each author's first comes before
     /// anyone's second.
-    pub(crate) fn forks(&self, max: usize) -> (Vec<Vec<Taking>>, usize) {
+    pub fn forks(&self, max: usize, shown: bool) -> (Vec<Vec<Taking>>, usize) {
         let forks = self.timelines().forks();
         let ts = crate::flows::ts_at(self.time.now());
         let (mut left, mut over, mut out) = (max, 0, Vec::new());
-        for f in forks.open.into_iter().chain(forks.settled).filter(|f| self.shows(f)) {
+        for f in forks.open.into_iter().chain(forks.settled).filter(|f| !shown || self.shows(f)) {
             let mut nth: BTreeMap<Tid, usize> = BTreeMap::new();
             // a commit's closing parts are one taking, as an answer names it
             let mut of: BTreeMap<(usize, CommitId, Option<Actor>), (Tid, Tid, bool)> = BTreeMap::new();
@@ -236,9 +240,9 @@ impl Core {
 }
 
 impl crate::engine::Engine {
-    /// `State::forks`.
+    /// The forks this node shows its user (`State::forks`).
     pub fn forks(&self, max: usize) -> (Vec<Vec<Taking>>, usize) {
-        self.core.forks(max)
+        self.core.forks(max, true)
     }
 
     /// Chooses the taking from `actor` (none: the close) in `commit`, one of a fork held (spec/validity.md §5.2);

@@ -871,12 +871,12 @@ impl Timelines {
         &self.of
     }
 
-    /// The held deltas stated through hop `e` (`osis_perm::paths::Paths::through`) received at
+    /// The held deltas stated through hop `e` (`osis_perm::paths::Paths::along`) received at
     /// or before `ms` (wall clock), as a range by receipt: one received later moves nothing
     /// here. The facts of each (its header, its stated path, its receipt) are its commit's own.
     pub fn stated_to(&self, e: &(Actor, Tid), ms: u64) -> BTreeSet<CommitId> {
         self.stamps.stated.read_range(e, 0, ms);
-        self.of.paths().through(&e.0, &e.1)
+        self.of.paths().along(&e.0, &e.1)
     }
 
     /// Commit `id`'s deltas came into the walk stated through `hops`, received at `ms`

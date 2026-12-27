@@ -802,9 +802,9 @@ impl World {
     fn sides(&mut self, i: usize, with: usize) {
         let with = self.node(with);
         self.ears.log.sides.insert(self.node(i), with);
-        assert!(!self.nodes[i].engine.forks(usize::MAX).0.is_empty(), "node {i} holds no fork");
+        assert!(!self.nodes[i].engine.core.forks(usize::MAX, false).0.is_empty(), "node {i} holds no fork");
         for _ in 0..4 {
-            for d in self.nodes[i].engine.forks(usize::MAX).0.into_iter().flatten() {
+            for d in self.nodes[i].engine.core.forks(usize::MAX, false).0.into_iter().flatten() {
                 // (an answer may end the fork the next was listed in)
                 if d.author == with && !d.stands {
                     let _ = self.nodes[i].engine.choose(d.commit, d.actor);

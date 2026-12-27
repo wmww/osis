@@ -215,18 +215,18 @@ impl Played {
     }
 }
 
-/// Chooses the same taking of each fork at every node holding the same, the least: a node's own side is of what it
+/// Chooses the same taking of each fork at every node holding the same, one of `with`'s where there is one: a node's own side is of what it
 /// received first, so orders differ until the sides agree. A choice may show another fork, which is then the same at all.
-pub fn one_side(p: &mut Peer) {
+fn one_side(p: &mut Peer, with: Tid) {
     let mut was = None;
     loop {
-        let forks = p.engine.forks(usize::MAX).0;
+        let forks = p.engine.core.forks(usize::MAX, false).0;
         if forks.is_empty() || was.as_ref() == Some(&forks) {
             return;
         }
         for f in &forks {
-            let least = f.iter().map(|t| (t.commit, t.actor)).min().unwrap();
-            let _ = p.engine.choose(least.0, least.1);
+            let least = f.iter().map(|t| (t.author != with, t.commit, t.actor)).min().unwrap();
+            let _ = p.engine.choose(least.1, least.2);
         }
         was = Some(forks);
     }
@@ -561,7 +561,7 @@ impl<'a> Node<'a> {
     /// snapshot covers.
     fn due(&mut self) {
         self.peer.tick().unwrap();
-        one_side(&mut self.peer);
+        one_side(&mut self.peer, self.of.people[&A]);
         if !self.keeps_every_body {
             compact(&mut self.peer);
         }

@@ -530,9 +530,11 @@ impl<S: Store> Paths<S> {
         self.parts.part(id).filter(|x| x.1.takes()).map(|x| self.reading().verdict(taking(x.0)) == Verdict::Stands)
     }
 
-    /// Whether `id` is a lowering that stands and leaves less than `role` (spec/validity.md §2.1 Cut).
+    /// Whether `id` is a lowering that stands and leaves less than `role` (spec/validity.md §2.1 Cut) of a grant that
+    /// once gave it.
     pub fn cuts(&self, id: &WriteId, role: Role) -> bool {
-        self.parts.part(id).is_some_and(|(_, it)| self.look().lowers(it) && it.after().0 < Some(role))
+        let l = self.look();
+        self.parts.part(id).is_some_and(|(_, it)| l.lowers(it) && it.after().0 < Some(role) && l.first(&self.parts.ed(it.e).name, role).is_some_and(|k| k < it.key))
     }
 
     /// The last lowering that strikes grant write `id` from after it.
@@ -661,6 +663,11 @@ impl<S: Store> Paths<S> {
         let mut out = self.parts.resting(actor, target);
         out.extend(self.facts.along(&(*actor, *target)));
         out
+    }
+
+    /// The held commits with a delta along (actor, target).
+    pub fn along(&self, actor: &Actor, target: &Tid) -> BTreeSet<CommitId> {
+        self.facts.along(&(*actor, *target)).into_iter().collect()
     }
 
     /// The held commits with a part on or resting on (actor, target), or a delta along it.

@@ -48,7 +48,7 @@ fn the_side_first_heard_stands_and_one_delivery_orders_nothing() {
     w.hears_of(2, &one);
     w.hears_of(2, &zero);
     w.nodes[2].engine.end_batch().unwrap();
-    let forks = w.nodes[2].engine.forks(usize::MAX).0;
+    let forks = w.nodes[2].engine.core.forks(usize::MAX, false).0;
     assert!(forks.len() == 1 && forks[0].len() == 2 && forks[0].iter().all(|f| !f.stands), "{forks:?}");
     let (t, zero, one) = (w.things["t"], w.actor("#0"), w.actor("#1"));
     for f in &forks[0] {
@@ -57,7 +57,8 @@ fn the_side_first_heard_stands_and_one_delivery_orders_nothing() {
     }
     let mut m = Mutation::new();
     m.set(w.things["t"], &REG, &s("no side")).unwrap();
-    assert!(matches!(w.nodes[2].engine.commit(m), Err(Error::Pending(_))), "it writes nothing of it until a side is taken");
+    let r = w.nodes[2].engine.commit(m);
+    assert!(matches!(r, Err(Error::Pending(_))), "it writes nothing of it until a side is taken: {r:?}");
 }
 
 #[test]
@@ -201,7 +202,7 @@ fn a_fork_lists_what_stands_in_it() {
         w.hears_of(3, x);
     }
     assert_eq!(w.admins(3), [false, true]);
-    let told = w.nodes[3].engine.forks(usize::MAX).0;
+    let told = w.nodes[3].engine.core.forks(usize::MAX, false).0;
     assert!(told.iter().flatten().any(|f| f.commit == second.last().unwrap().id && f.stands), "{told:?}");
 }
 
@@ -215,7 +216,7 @@ fn a_remover_stands_by_its_own() {
     for (i, want) in [(0, [true, false]), (1, [false, true])] {
         for _ in 0..2 {
             assert_eq!(w.admins(i), want);
-            let f = w.nodes[i].engine.forks(usize::MAX).0;
+            let f = w.nodes[i].engine.core.forks(usize::MAX, false).0;
             assert!(f.len() == 1 && f[0].iter().all(|t| t.stands == (t.author == w.node(i))), "{f:?}");
             w.nodes[i].restart(1).unwrap();
         }
@@ -227,7 +228,7 @@ fn a_remover_stands_by_its_own() {
     let by = w.made_by(0, |w| w.removes(0, "t", "#2"));
     w.hears_of(3, &by);
     assert_eq!(w.admins(3), [true, true]);
-    assert!(w.nodes[3].engine.forks(usize::MAX).0.is_empty());
+    assert!(w.nodes[3].engine.core.forks(usize::MAX, false).0.is_empty());
     assert!(w.reads(3, "t").is_none() && !w.nodes[3].engine.core.fork_pending(&w.things["t"]));
 }
 
@@ -345,7 +346,7 @@ fn a_write_under_a_key_of_no_side_is_read_by_all() {
             w.hears_of(i, x);
         }
     }
-    assert!(w.nodes[0].engine.forks(usize::MAX).0.is_empty(), "no fork");
+    assert!(w.nodes[0].engine.core.forks(usize::MAX, false).0.is_empty(), "no fork");
     assert!(w.on(0, "t", "#3").is_some() && w.on(0, "t", "#1").is_none(), "the removal fell with its author");
     assert_eq!([0, 2, 3].map(|i| w.reads(i, "t")), [0; 3].map(|_| Some("in good faith".to_string())));
 }

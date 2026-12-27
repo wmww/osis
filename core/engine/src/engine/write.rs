@@ -629,6 +629,9 @@ pub(crate) fn ready_to_write(tx: &mut Tx<'_>, creates: &Creates, things: &BTreeS
         if !creates.contains_key(t) && !tx.core.writable(t) {
             return Err(Error::UnknownThing(*t));
         }
+        if tx.core.fork_pending(t) {
+            return Err(Error::Pending(*t));
+        }
         // the first thing up its chain this commit does not mint: whose key it is written under
         let Some(top) = record_chain(*t, |y| creates.get(y).or_else(|| tx.core.created(y)).map(CreationRecord::record_link)).filter_map(|s| s.thing()).find(|x| !creates.contains_key(x)) else { continue };
         let keyed = tx.core.derives_from(&top).unwrap_or(top);
