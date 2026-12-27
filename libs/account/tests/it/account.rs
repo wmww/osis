@@ -145,6 +145,36 @@ fn a_contact_link_lets_both_grant_each_other() {
     assert!(alice.links().unwrap().is_empty(), "single use");
 }
 
+// notes/accounts.md Contacts: with another node of the redeemer's account connected, which reads the profile as
+// soon as its account has joined and holds nothing of it, the redemption still waits for what names the realm.
+#[test]
+fn a_contact_is_added_beside_another_node_of_the_account() {
+    let (net, c, (bob, ba, _), _phone) = paired();
+    let (alice, aa, _) = person(&net, 3, &c);
+    let link = aa.realm().contact_link(&alice, None).unwrap();
+    let realm = ba.realm();
+    let p = net.drive(bob.redeem(&link, ba.thing())).0.unwrap();
+    // Alice is slow from here on
+    let slow = net.hold(|m| (m.from, m.to) == (2, 0));
+    net.run();
+    assert!(!bob.has_content(p).unwrap(), "the profile has not come");
+    let mut add = std::pin::pin!(realm.add_contact(&bob, &link));
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(add.as_mut().poll(&mut cx).is_pending());
+    net.release(slow);
+    assert_eq!(net.drive(add).0.unwrap(), aa.thing());
+}
+
+// notes/accounts.md Contacts: a link to anything else is told so, once what it gives has come.
+#[test]
+fn a_link_to_no_profile_is_no_contact_link() {
+    let (net, c, (bob, ba, _), _phone) = paired();
+    let (alice, aa, _) = person(&net, 3, &c);
+    let link = alice.make_link(make(&alice, &aa, "a note"), Role::Read, aa.thing(), Default::default()).unwrap();
+    let (r, _) = net.drive(ba.realm().add_contact(&bob, &link));
+    assert!(matches!(&r, Err(Error::Invalid(m)) if m.contains("names no realm")), "{r:?}");
+}
+
 // notes/accounts.md, spec/permissions.md §2.4: Bob removes Alice as a contact: he leaves the
 // link's thing and the profile, so he reads nothing Alice holds a role on, and a grant to her
 // fails `UnknownThing` though he still holds what he knew of her.

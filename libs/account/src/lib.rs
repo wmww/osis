@@ -21,6 +21,8 @@ use osis_base as base;
 use osis_crypto as crypto;
 use osis::core::{CAPS, DIAL, NAME, RETENTION, RetentionSetting, SETTINGS};
 use osis::{ActorKind, Error, GrantOpts, Link, LinkId, LinkInfo, LinkOpts, Osis, ReadOnly, Result, Role, SetRoleOpts, Store, Tid, Value, Weak};
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
 
 /// Typed keys of schema/realm.osis.
 #[allow(dead_code, clippy::all)]
@@ -92,11 +94,25 @@ impl Realm {
     /// timeout).
     pub async fn add_contact(&self, db: &Osis, link: &Link) -> Result<Tid> {
         let p = db.redeem(link, self.thing).await?;
-        // the profile's content comes with its sync, once joined
-        if db.at(p, OF).get()?.is_none() {
-            db.wait_synced(osis::SyncScope::Thing(p)).await?;
-        }
-        let who = db.at(p, OF).get()?.ok_or_else(|| Error::Invalid("contact link: its profile names no realm".into()))?.0;
+        // the profile's content comes with its sync, once joined. Being synced alone says nothing: another node of
+        // this account reads the profile too by then, and may be the one source connected, holding nothing of it
+        let mut synced = std::pin::pin!(db.wait_synced(osis::SyncScope::Thing(p)));
+        let who = until(
+            |wake| db.on_thing_change(p, move |_, _| wake()),
+            |cx| {
+                if let Some(of) = db.at(p, OF).get()? {
+                    return Ok(Some(of.0));
+                }
+                if db.has_content(p)?
+                    && let Poll::Ready(r) = synced.as_mut().poll(cx)
+                {
+                    r?;
+                    return Err(Error::Invalid("contact link: its profile names no realm".into()));
+                }
+                Ok(None)
+            },
+        )
+        .await?;
         let admin = db.actors(p)?.into_iter().any(|h| h.actor == who && h.through.is_empty() && h.role == Role::Admin);
         if !admin {
             return Err(Error::Invalid("contact link: its profile names a realm that is no admin of it".into()));
@@ -362,6 +378,22 @@ impl std::fmt::Debug for Offering {
     }
 }
 
+/// Waits until `check` answers, asking it now and at each wake of the listener `listen` starts.
+async fn until<T>(listen: impl FnOnce(Box<dyn Fn() + Send>) -> Result<osis::Subscription>, mut check: impl FnMut(&mut Context<'_>) -> Result<Option<T>>) -> Result<T> {
+    let waker = Arc::new(Mutex::new(None::<Waker>));
+    let w = waker.clone();
+    let _sub = listen(Box::new(move || {
+        if let Some(w) = w.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            w.wake();
+        }
+    }))?;
+    std::future::poll_fn(|cx| {
+        *waker.lock().unwrap_or_else(|e| e.into_inner()) = Some(cx.waker().clone());
+        check(cx).transpose().map_or(Poll::Pending, Poll::Ready)
+    })
+    .await
+}
+
 impl Offering {
     /// The offer to carry to the new node.
     pub fn offer(&self) -> &PairOffer {
@@ -391,22 +423,7 @@ impl Offering {
         // the grant waits for the node's join of the link: only a holder of the offer writes
         // one, and the request, which only another holder of it could forge, names the node
         let k = self.link.thing();
-        let waker = std::sync::Arc::new(std::sync::Mutex::new(None::<std::task::Waker>));
-        let w = waker.clone();
-        let _sub = db.on_grants_change(k, move |_, _| {
-            if let Some(w) = w.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                w.wake();
-            }
-        })?;
-        std::future::poll_fn(|cx| {
-            *waker.lock().unwrap_or_else(|e| e.into_inner()) = Some(cx.waker().clone());
-            match db.grants(k) {
-                Ok(g) if g.contains_key(&node.into()) => std::task::Poll::Ready(Ok(())),
-                Ok(_) => std::task::Poll::Pending,
-                Err(e) => std::task::Poll::Ready(Err(e)),
-            }
-        })
-        .await?;
+        until(|wake| db.on_grants_change(k, move |_, _| wake()), |_| Ok(db.grants(k)?.contains_key(&node.into()).then_some(()))).await?;
         db.wait_known(node).await?;
         db.grant(a, node, Role::Admin, GrantOpts::default())?;
         Ok(node)
