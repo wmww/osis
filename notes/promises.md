@@ -17,7 +17,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [closure-synced] **The node root's closure is what a node stores and syncs** (spec/sync-set.md): holds.
 - [closure-collected] **A thing out of the closure is collected**: holds except told-grantee-storage (rows left), zero-growth (a tombstone each), timed-loss-wait. Syncing a thing again after its release is untested (sync-tests-owed).
 - [unknown-schemas] **Unknown schemas and wrong types are not refused at sync**: holds.
-- [any-holders] **A thing may have any number of actors: things, keys, the public**: holds; a rotation for many thousands is unchecked (holder-key-churn).
+- [any-holders] **A thing may have any number of actors: things, keys, the public**: holds; a rotation for many thousands is unchecked (actor-key-churn).
 - [roles-nest] **Roles nest; sync receives without decrypting**: holds.
 - [may-grant] **May-grant gives up to the actor's own role** (spec/permissions.md §2.3): holds where every hop of the path is admin or carries the flag.
 - [least-role] **A role through a chain is the least of the chain**: holds.

@@ -1331,7 +1331,7 @@ fn commits_and_bytes(w: &mut World, i: usize) -> (u64, u64) {
     (c, d.1 + d.3)
 }
 
-// spec/sync-set.md §1 (Node thing), notes/growth.md: what a hold and a release cost. Node 1 holds
+// spec/sync-set.md §1 (Node root), notes/growth.md: what a hold and a release cost. Node 1 holds
 // `K` things its account holds from its node thing, one write each, then releases each. Per hold
 // and per release: the commits node 1 writes and keeps, the bytes its disk grows by, and what its
 // sibling, node 2, grows by (nothing of node 1's strongs reaches it).

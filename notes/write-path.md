@@ -57,7 +57,7 @@ An actor's close (its destruction or un-making, spec/permissions.md §1.5 Close)
 - Model: roles-model `paths-close` (`src/paths/close.rs`): a close reads as self-revokes of every grant the closed thing has, by its author along its path, made final.
 
 ### What stands
-An act stands by its reasons, not by its place in a pass: notes/studies/removal-judgement.md has why, and what was tried before. What goes round in a loop is a fork, and each node settles it by what it read before (notes/forks.md, Trust and choosing).
+An act stands by its reasons, not by its place in a pass: notes/studies/what-stands.md has why, and what was tried before. What goes round in a loop is a fork, and each node settles it by what it read before (notes/forks.md, Trust and choosing).
 - **One side per party**: a party's writes belong to its side of a fork; no rule keeps a write valid on both sides because its writer holds roles on both. Where a rule would, the rule is the one to change.
 - A revoked admin heard first keeps the nodes that heard it until their users choose. Meanwhile a cover such a node makes carries the revoked party's late writes for good (the accepted window, as for a writer not yet holding a revoke).
 
@@ -77,10 +77,10 @@ A write is judged by its own path: it falls with that path's revoke unless named
 - **E3.** Copying evidence into every unit whose commits needed it was built before. Each grant in an account then cost work in every unit the account wrote.
 - **E4. A revoke's list is in the revoke**, whole in every copy. So whoever holds a revoke holds what it keeps, and one carried far judges as at home. Cost: 32 B per listed commit. Rejected: a list leaf per thing: the revoke then arrives where its leaf does not.
 
-### How a removal reaches a far thing
+### How a revoke reaches a far thing
 A revoke on an actor reaches a thing the actor has a role on in the actor's permissions unit, through every node that has both, at any number of hops (spec/sync-judgement.md §2 Permissions units).
 - **Why for ended grants too**: what was written through an actor is judged by its grants after its own role ended.
-- **The gap**: where no node holds both, the thing's readers go on counting the revoked party's later writes (issues/removed-key-writes-show-far.md).
+- **The gap**: where no node holds both, the thing's readers go on counting the revoked party's later writes (issues/revoked-key-writes-show-far.md).
 
 ### What follows
 - A part pends while a hop of its path has no held write or a record is missing, never invalid for it (spec/commits.md §4 Unjudgeable). No rule over the held set tells partial from complete evidence, so verdicts are final for a unit only after a complete pass (spec/sync-status.md §1): deletes at a store wait for one.
@@ -92,6 +92,6 @@ A revoke on an actor reaches a thing the actor has a role on in the actor's perm
 - An account is an ordinary thing A: its grants name its nodes, its private things those minted with it. A role on A reaches everything A holds a role on, so a space to share is another realm.
 - **The last admin is a writer's check only** (notes/api.md, The last admin; notes/permissions.md): a node does not revoke the last admin it sees without being told to. No reader judges it, so two sole admins leaving at once leave a thing adminless, as a deliberate leave would. Rejected: a last-admin rule every node judges: the one thing it did besides, keeping the revoker's own path against an end date the revoked party set, L3 does.
 - An adminless thing changes no admin grant or admin-only aspect again; its actors keep reading and writing as granted. Nothing recovers it.
-- What still acts as one thing: `author()` and `Write::act_as` (core/osis), thin clients' own things (notes/client-port.md). Not built: making a signing key and acting with one on a fresh key store, a session's default path and purge author (issues/act-as-several.md), a revoke's result (issues/removal-result.md).
+- What still acts as one thing: `author()` and `Write::act_as` (core/osis), thin clients' own things (notes/client-port.md). Not built: making a signing key and acting with one on a fresh key store, a session's default path and purge author (issues/act-as-several.md), a revoke's result (issues/revoke-result.md).
 
 The public: spec/permissions.md §1.1. Whose keys a granter needs: §2.4 there.

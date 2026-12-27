@@ -5,7 +5,7 @@ The gate runs once per reviewed change. Each tool's header has its exact rules. 
 
 ## Running it
 `tools/merge-branch gate <name>` rebases the branch on origin/main, refreshes a stale lockfile, runs policy and then `tools/gate.sh` in the worktree holding the branch. `tools/merge-branch land <name>` lands it. Never call gate.sh by hand, pipe it, or run it under `tools/heavy`: it takes the lock itself. Run it in the background and wait with `claudewait`.
-- It prints the diff of the union-merged lists: check it shows only your lines, since a union merge can bring back a revoked one.
+- It prints the diff of the union-merged lists: check it shows only your lines, since a union merge can bring back a removed one.
 - Fixes after a gate go as commits on top of the gated HEAD, never a rebase or squash of it: land refuses rewritten history.
 - Land needs a passing gate, or `--fixed` once the failure was fixed and its tests rerun by name. After a rebase that brings code under yours, land runs clippy and the tests of each crate both sides changed.
 - The branch is rebased in place: name commits by branch, not by a hash taken before the gate.

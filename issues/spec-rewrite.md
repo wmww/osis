@@ -6,7 +6,7 @@
 A simpler rule that changes behaviour is modelled first. Numbers are stable, since other files cite them.
 
 ## Open: a simpler rule to try
-- **7. A list over `MAX_LIST_BYTES` cannot be written.** The bound could go: a list in linked pages is looked up by seeking (issues/removal-list-cost.md).
+- **7. A list over `MAX_LIST_BYTES` cannot be written.** The bound could go: a list in linked pages is looked up by seeking (issues/revoke-list-cost.md).
 - **19. Retain** (spec/keys.md §13, a fixpoint over actors): keep a copy only through the node's own grant or an actor it reads directly. Tess: it is a promised property.
 - **20. Naming a forgotten commit** (spec/history.md §12): a purge names a delta by its stamp only.
 - **22. "Could hold the role"** (spec/commits.md §4): forgetting could use the request's validity as judged.

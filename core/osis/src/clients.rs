@@ -80,7 +80,7 @@ impl Osis {
         // Invariant: the node reaches the thing only through `admin` (its path to it, then the
         // thing's record grant: spec/permissions.md §1.4 Path), never by a grant of its own, so the
         // thing acts for `admin` no longer than the node may (a node removed from the account,
-        // notes/accounts.md Removing, loses its clients' roles there by the ordinary rules).
+        // notes/accounts.md Revoking, loses its clients' roles there by the ordinary rules).
         // `admin` holds the thing by a strong, as it does a link's: its readers may hold it, and what
         // only this node held of it would have no source, so no wait on everything would end. The node
         // thing lists it as a client. All in the transaction minting it (spec/sync-set.md §2 Minting a

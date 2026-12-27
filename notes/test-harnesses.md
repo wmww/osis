@@ -29,7 +29,7 @@ A setup many tests share is built once per process (`osis_base::copying::cached`
 - **Faults**: `online(i, false)`, `restart`, `power_loss`, `run_failing` (the n-th durable write fails), `skew`, `hold` (a slow link), lost bytes. `quiet()` brings every node online and delivers until nothing is due.
 - **`World::check`**, after a quiet, judges from the world's log alone, never from what a node says of itself: readers reached by one another read alike; nobody reads what it was never given or what was written after its revoke; overwritten values are gone; standing values are read; nothing pends without a reason. A node cut off from who made a key may be told it is stranded (`World::may_strand`).
 - **Named tests** build a short history, call `check` and assert their promise. Grants through things and to the public are outside the log (`mint_unlogged`). State probes (`read_secrets`, `opened_by`, `record`, `forensic`) are for a test whose promise no read shows, never for `check`.
-- **Revoked is never held** (`World::removed_never_held`): a node that lost a role is compared with a twin that never had it. Off in the driver until issues/removed-holds-what-never-held-lacks.md closes.
+- **Revoked is never held** (`World::removed_never_held`): a node that lost a role is compared with a twin that never had it. Off in the driver until issues/revoked-holds-what-never-held-lacks.md closes.
 - **The driver** (`promises_hold_of_any_history_plain`) plays seeded histories on three or four nodes, forks included, and checks at each quiet. Replaying and shrinking: notes/test-harnesses.md, Env vars and seeds.
 - **It cannot state**: hostile peers beyond forged commits; keys sealed to a revoked actor; in the driver, grants through things, two forks of one thing, a party switching sides, clocks drifting at a rate; a device failing inside a call (issues/sync-tests-owed.md); a purged part stripped from a stored blob, which osis-sync `deletes::` checks.
 
@@ -58,7 +58,7 @@ Do not sample the checks by transaction count: no small test then sees a fault t
 - Every party is taken to have every ciphertext made. So a failure "party 2 opens Part(..)" says its secrets open it, not that it was sent it. What it was sent or served by is judged apart (`Ears::served`).
 - The judge is a small replay of the role commits (`Log`), by stamps. Each way to a thing is judged alone. A commit whose author is marked `hostile` is its own to give away, and what it grants counts for a party only where that party holds its grants part (`Log::granted`): a header grants nobody.
 - What a node gives is judged at the millisecond it was sent, before whatever the sender made or applied after (`Engine::clock_last`): a grant and its revoke often share one. A stamp given on an entry reaches the things of its path, as a commit's path does. A permissions unit is anyone's: naming one is wrong only of what never was an actor.
-- Excuses are the windows of issues/removed-party-reads-until-actors-rotate.md, computed from who was linked to whom at each quiet. A new one is written there first.
+- Excuses are the windows of issues/revoked-party-reads-until-actors-rotate.md, computed from who was linked to whom at each quiet. A new one is written there first.
 - A world that acts as a party outside its node (a seed seen, a key slipped) says so: `acts_as`, `holds`.
 - After a change to the ear, plant the faults issues/structural-guards.md (1) names and see them found.
 

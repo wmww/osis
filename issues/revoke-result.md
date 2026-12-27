@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: api, perm, engine
 
-Nothing vouches for a role write that the revoker had not received (notes/removal.md). A node that holds such a write, received before it heard of the revoke, could report it in the revoke's result. Local only: nothing on the wire.
+Nothing vouches for a role write that the revoker had not received (notes/revoking.md). A node that holds such a write, received before it heard of the revoke, could report it in the revoke's result. Local only: nothing on the wire.
 
 Open (notes/reference-models.md, paths 19): should the result also name members dropped by a lowering the revoked party made and the list keeps? Naming all that the revoke's list changed is one comparison of two readings, and needs no spec change.
 

@@ -1,7 +1,7 @@
 # Forks
 > Summary: Why a fork between equal admins is settled by each node for itself, and how: the ground rules, where the code may ask about sides, trust and choosing, the pending state, keys and content on a side, blind stores, an end for everyone, the alternatives weighed.
 
-The rules: spec/validity.md §1.5, §5. Why a loop is the fork: notes/studies/removal-judgement.md. Code: osis-perm (notes/perm-paths.md), engine `sides.rs`.
+The rules: spec/validity.md §1.5, §5. Why a loop is the fork: notes/studies/what-stands.md. Code: osis-perm (notes/perm-paths.md), engine `sides.rs`.
 
 **Principle: a side is an ordinary view.** A node runs the ordinary rules over what it holds plus its **trust set**, the takings it believes. Its state follows from both. Forks are permanent, and no rule waits for one to settle.
 
@@ -42,7 +42,7 @@ What follows:
   - It is that wide on purpose. Counting only what the node reads through the forked thing lets a node with its own grant on Y act on Y by one side, and seal keys to the forked actor there.
   - Rejected: showing what every side agrees on. It needed three rules of its own.
   - The price: a revoked admin can blank a thing and what it holds roles on, at new and long-offline nodes, until their users choose. It never takes it. For a fork on an account that is everything the account reaches. A node with nobody to ask stays pending.
-- **An end for everyone**: a list names nothing that fell at its writer (spec/validity.md §1.8), so an admin of one side who revokes a party of the other ends the fork at every node, until somebody revoked dates back a revoke of that admin (issues/fork-ends-when-a-party-is-removed-everywhere.md).
+- **An end for everyone**: a list names nothing that fell at its writer (spec/validity.md §1.8), so an admin of one side who revokes a party of the other ends the fork at every node, until somebody revoked dates back a revoke of that admin (issues/fork-ends-when-a-party-is-revoked-everywhere.md).
 
 ## Keys and content on a side
 - **Keys follow the reading**: a key resting on a revoke this side does not apply counts for nothing here (spec/keys.md §1), for the forked thing and for all that reads through it. Each side makes its own, sealed to its own actors, so no write made on a side is read by the party that side revoked. `ForkKeys` and `fork_above.py` fail where a key counts wherever its writer does: the sides rotate against each other without end.

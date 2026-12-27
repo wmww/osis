@@ -3,7 +3,7 @@
 
 Principle: **a small set of concepts that compose**: things, actors, three kinds of them, four ordered roles. A changing set of people is managed in one place by making it an actor; nesting (a company, its departments, their people) follows and is not built in. Roles live on grants, never on references.
 
-Other permission notes: revoke and lists: notes/removal.md; what a write states and how it is judged: notes/write-path.md, notes/path-form.md; addenda: notes/addenda.md; mint admins: notes/mint-admins.md; links: notes/links.md; a revoked reader's copy: notes/retained-copy.md; who may purge: notes/deletion.md; timed ends: notes/timed-ends.md; the walk: notes/perm-paths.md; keys: notes/keys.md; forks: notes/forks.md.
+Other permission notes: revoke and lists: notes/revoking.md; what a write states and how it is judged: notes/write-path.md, notes/path-form.md; addenda: notes/addenda.md; mint admins: notes/mint-admins.md; links: notes/links.md; a revoked reader's copy: notes/retained-copy.md; who may purge: notes/deletion.md; timed ends: notes/timed-ends.md; the walk: notes/perm-paths.md; keys: notes/keys.md; forks: notes/forks.md.
 
 ## Concepts
 - **An actor is whoever may hold a role** (spec/permissions.md §1.1). A strong reference says a thing belongs to a closure and grants nothing (notes/node-closure.md, Design rules).
@@ -59,4 +59,4 @@ The `^` marker in the AK (spec/data-model.md §2): a delta of one needs admin, j
 - **No role aspect is snapshotted**: every role commit is held whole, and a node that starts holding a thing fetches and judges all of them (notes/test-scale.md Scale). What each says of keys goes once the keys are spent (spec/keys.md §9); its grants stay.
 - A chat of a thousand people after a few thousand joins and leaves has about 10^4 role writes of some 370 B, and 34 B per commit a list names. Joining does work linear in that. A write at the end of it and its arrival do not.
 - The `roles.0` state keeps a marker per ended entry and pages past 3 KB. Nothing reads that state (the grants are the timeline's), so dropping it is the fix if it ever matters.
-- **Rejected: grants snapshots.** A write anywhere below may rest on any grant of write ever made and its list, so those must stay for good: it saves 1.1 to 2.6 times for writers' grants, and a much-used grants' snapshot does not fit a blob. The list that does grow without bound is one revoke of a heavy writer (issues/removal-list-cost.md).
+- **Rejected: grants snapshots.** A write anywhere below may rest on any grant of write ever made and its list, so those must stay for good: it saves 1.1 to 2.6 times for writers' grants, and a much-used grants' snapshot does not fit a blob. The list that does grow without bound is one revoke of a heavy writer (issues/revoke-list-cost.md).

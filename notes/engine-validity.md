@@ -1,7 +1,7 @@
 # Engine: validity
 > Summary: How the engine keeps every delta's validity a function of the held commits: judging again, one rebuild path, what snapshots vouch for, bodies whose cover fell, and the reads that can still differ when data was dropped.
 
-**Principle** (spec/validity.md §1): validity is a function of the held set. An invalid delta changes no value, and a node that held one reads as one that never did. Why revoke works as it does: notes/removal.md.
+**Principle** (spec/validity.md §1): validity is a function of the held set. An invalid delta changes no value, and a node that held one reads as one that never did. Why revoke works as it does: notes/revoking.md.
 
 ## Re-judging
 - Validity is a verdict table (`apply::validity::Table`) keyed by held commit. The role walk reports the commits whose verdict moved, so a lowering costs nothing per delta it does not reach.
@@ -17,7 +17,7 @@ Every flip of validity, drop other than as covered, strip and re-arrival rebuild
 A snapshot is judged along its stated path like any delta. An invalid one gives nothing, dates nothing and covers nothing.
 
 ### Carried writes
-A valid snapshot vouches for every write it carries; nothing is judged by the author a copy claims. So a revoked writer's late write, compacted by an honest writer before it heard of the revoke, stays until an admin resets it (issues/snapshot-keeps-late-removed-write.md). Differing copies of one write settle by a fixed order. Rejected: dropping a write because some snapshot's copy differs, which acts on a writer's word about others.
+A valid snapshot vouches for every write it carries; nothing is judged by the author a copy claims. So a revoked writer's late write, compacted by an honest writer before it heard of the revoke, stays until an admin resets it (issues/snapshot-keeps-late-revoked-write.md). Differing copies of one write settle by a fixed order. Rejected: dropping a write because some snapshot's copy differs, which acts on a writer's word about others.
 
 ## Uncovering
 A body dropped as covered stays dropped while a held valid cover carries it. When a cover turns invalid, goes, or loses copies to a strip, what it alone carried is missing again and fetched. With no copy anywhere the write is gone at every node alike.

@@ -1,4 +1,4 @@
-//! Receipts (spec/validity.md §1.7 List, notes/removal.md): what a lowering's
+//! Receipts (spec/validity.md §1.7 List, notes/revoking.md): what a lowering's
 //! frontier lists, by commit ID only. A held commit counts as received at its meta's receipt
 //! time. Pending and parked commits are not received; snapshot frontiers and `Absorbed` are no
 //! receipts (spec/crdt.md §8).

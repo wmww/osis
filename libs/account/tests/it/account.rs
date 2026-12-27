@@ -232,7 +232,7 @@ fn a_realm_made_in_the_account() {
     assert!(db.at(r, osis::core::RETENTION).get().unwrap().unwrap().retain_copies);
 }
 
-// notes/accounts.md Removing: a node removing itself drops its own dial entries while it may
+// notes/accounts.md Revoking: a node removing itself drops its own dial entries while it may
 // still write the account, then its role (retaining a copy, read here).
 #[test]
 fn a_node_removing_itself_drops_its_entries() {
@@ -245,7 +245,7 @@ fn a_node_removing_itself_drops_its_entries() {
     assert_eq!(dials(&b, a.thing()), [Weak(db.node())], "its entry gone");
 }
 
-// notes/accounts.md Removing, notes/client-port.md §3: a client's thing is the account's
+// notes/accounts.md Revoking, notes/client-port.md §3: a client's thing is the account's
 // (`add_client` with the account as admin), so a removed node no longer acts for the account
 // through its client: what it writes as the client after the removal holds at no other node.
 // Minting the thing writes its keys and steps, so naming the account takes administering it: a
@@ -282,7 +282,7 @@ fn a_removed_node_no_longer_acts_through_its_client() {
     assert_eq!(db.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("by the client"), "the removed node's write as the client holds nowhere else");
 }
 
-// notes/accounts.md Removing: a node acts for the account its node thing holds a grant on;
+// notes/accounts.md Revoking: a node acts for the account its node thing holds a grant on;
 // removed (erasing), it acts for none, at a client of it alike, live and after a restart, and it
 // makes an account of its own.
 #[test]

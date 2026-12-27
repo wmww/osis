@@ -1,7 +1,7 @@
 # Keys
 > Summary: Why a thing has one read key and how that stays right: why derived and sealed keys, sealing to all current keys, leading back, what counts, when a rotation is made, history, floors, stamps without keys; what was tried and fails.
 
-Rules: spec/keys.md. Code: osis-keys holds the rules over plain facts, the engine's `keys/` applies them (notes/engine-roles.md). Models: core/test/tla/keys/README.md. Open: issues/keys-after-the-build.md, issues/removed-party-reads-until-actors-rotate.md.
+Rules: spec/keys.md. Code: osis-keys holds the rules over plain facts, the engine's `keys/` applies them (notes/engine-roles.md). Models: core/test/tla/keys/README.md. Open: issues/keys-after-the-build.md, issues/revoked-party-reads-until-actors-rotate.md.
 
 **Principle: one key per thing, sealed to every actor that reads it; whoever writes brings the sealed keys to what the grants ask.** Nothing else a role gives is secret: sync, write and admin are judged by the grants, which everyone with a role may read.
 
@@ -17,7 +17,7 @@ Millions of small things under one account must cost about their content, and a 
 ## Sealing to actors
 - **To every current key at once** (a joint sealed key). Two writers of an actor rotate apart, one of them revoking Bob: sealed to the other's key alone, the document would let Bob back in.
 - **Never to a key that leads back** to an old key of the thing. Two things that read each other would otherwise seal each to the other's current key, rotate against each other without end, and give a revoked party every key made. The price: after a rotation in such a loop, the others wait for one round of rotations.
-- **Never left out for anything else.** A writer that knows of a revoke further down still seals to the actor's current key. Leaving the actor out locks honest readers out until somebody of theirs acts; today's rule lets the revoked party read on until each actor above has rotated (issues/removed-party-reads-until-actors-rotate.md). Hence actors rotate at once and other things before their next write.
+- **Never left out for anything else.** A writer that knows of a revoke further down still seals to the actor's current key. Leaving the actor out locks honest readers out until somebody of theirs acts; today's rule lets the revoked party read on until each actor above has rotated (issues/revoked-party-reads-until-actors-rotate.md). Hence actors rotate at once and other things before their next write.
 
 - **Every key has a public half**, not only an actor's. A writer that had not heard that a thing became an actor makes its next key, and others must be able to seal to it.
 

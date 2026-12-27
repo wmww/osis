@@ -79,13 +79,13 @@ Each call is one role commit made locally.
 - **The public** is the actor `Actor::PUBLIC`, through the ordinary calls.
 - **Links**: `make_link` gives one with a secret, `locator` one without, which reaches only where the redeemer may already read. The link's thing is minted with an admin the caller names, so every node of the account can list and end it. `redeem` returns once this node holds the role. More: notes/links.md.
 - **Key actors** are granted by their `KeyActor`, shown as text. Making one, and acting by it, is not built (issues/recovery-design.md).
-- `actors` lists who holds a role, by every way; a node's own key actor is not listed behind its node root. What this node does not know of an actor reads `ActorKind::Unknown`, never a guess. That a grants are not shown it does not say (issues/roster-not-shown-reads-empty.md).
+- `actors` lists who holds a role, by every way; a node's own key actor is not listed behind its node root. What this node does not know of an actor reads `ActorKind::Unknown`, never a guess. That a grants are not shown it does not say (issues/grants-not-shown-read-empty.md).
 
 ### The last admin
 A call that would leave a thing with no **untimed admin** is refused (`LeavesNoAdmin`) unless it says that is meant. It is an option, not a second call. No reader judges it, so two admins leaving at once can still leave a thing with none (spec/permissions.md §1.6).
 
 ### Forks
-Settled per node, never as a data write. `forks()` lists the open ones, `choose_side` takes one, and a notification tells of each. With no side taken the thing is pending: every read or write of it, and of what it holds roles on, fails `Pending`, its own error so an app can offer the choice. Whether the list should be data: issues/fork-state-on-the-node-thing.md.
+Settled per node, never as a data write. `forks()` lists the open ones, `choose_side` takes one, and a notification tells of each. With no side taken the thing is pending: every read or write of it, and of what it holds roles on, fails `Pending`, its own error so an app can offer the choice. Whether the list should be data: issues/fork-state-on-the-node-root.md.
 
 ## Accounts and realms
 A library over this API (osis-account), not part of it: notes/accounts.md.

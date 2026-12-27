@@ -13,7 +13,7 @@
 //!   before it. Who made a key, or wrote, and by what right, is no matter.
 //! - **Served** (`Ears::served`): a party is taken to hold a role on a thing only while the log, as far as whoever
 //!   takes it so had heard it, gives it that role in one whole reading.
-//! - **Excused** (`Log::excused`): the windows of issues/removed-party-reads-until-actors-rotate.md, and no
+//! - **Excused** (`Log::excused`): the windows of issues/revoked-party-reads-until-actors-rotate.md, and no
 //!   others, each computed from the log and from who was linked to whom at each quiet.
 
 // osis-sync's World has one too, and each world asks what it needs
@@ -778,7 +778,7 @@ impl Log {
         why
     }
 
-    /// Whether `who` reads `o` through a window issues/removed-party-reads-until-actors-rotate.md names: by a way
+    /// Whether `who` reads `o` through a window issues/revoked-party-reads-until-actors-rotate.md names: by a way
     /// it lost, each loss on it one that had not reached whoever wrote `o`, or a later grant or key above it.
     fn excused(&self, side: Option<Tid>, who: &BTreeSet<Actor>, o: &Origin) -> bool {
         let later = self.acts.values().filter(|a| a.ts > o.ts && (a.rotates || !a.gives.is_empty())).map(|a| Origin { on: o.on, ts: a.ts, by: a.by, after: a.after });

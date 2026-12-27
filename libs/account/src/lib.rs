@@ -215,7 +215,7 @@ impl Account {
         Ok(direct.filter_map(|h| Some(AccountNode { node: h.actor.thing()?, role: h.role })).collect())
     }
 
-    /// Removes a node from the account (notes/accounts.md Removing): its role removed, erasing unless `o.retain_copy` says retain, and its dial and settings
+    /// Removes a node from the account (notes/accounts.md Revoking): its role removed, erasing unless `o.retain_copy` says retain, and its dial and settings
     /// entries on the account and its profile dropped. It returns what is easy to forget: the
     /// account's links still working. The removed node may have kept their text, so whoever holds it can
     /// read and join through each until `end_link`, and ending them is the caller's choice.

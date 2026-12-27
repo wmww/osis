@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Model for notes/studies/removal-reach.md: does what a node reads at quiet depend on compaction?
+"""Model for notes/studies/revoke-reach.md: does what a node reads at quiet depend on compaction?
 
 One slot (a value; with deletes, one key of a map), last write wins by stamp. Parties: Alice (A,
 admin), Dave (D, admin, optional), Carol (C, writer), Erin (E, reader, optional), Mallory (M, writer,
@@ -13,7 +13,7 @@ live honest node with every other, to a fixpoint) and compared:
   late   (counted, not a failure) a write Mallory first sent after her removal shows
 
 Variants: `vouch` is which of a removed writer's unlisted writes count, `drop` is when replaced data
-may go. The `witness` variants are judged by `judge_own`. Run: removal-reach-model.py [variant ...] [--depth N]. Sizes and results: the note's detail.
+may go. The `witness` variants are judged by `judge_own`. Run: revoke-reach-model.py [variant ...] [--depth N]. Sizes and results: the note's detail.
 """
 import sys, itertools, time
 

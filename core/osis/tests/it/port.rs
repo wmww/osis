@@ -917,7 +917,7 @@ fn notifications_through_a_socket_notes_client_port() {
     assert!(got.contains(&osis::core::NotificationKind::Callback), "{got:?}");
 }
 
-// spec/sync-set.md §1 (Node thing): a main session acts as its node, so it holds and lets go of
+// spec/sync-set.md §1 (Node root): a main session acts as its node, so it holds and lets go of
 // things by its node thing.
 #[test]
 fn a_main_session_holds_by_its_node_thing() {

@@ -1,5 +1,5 @@
 ---- MODULE ForkEnd ----
-\* issues/fork-ends-when-a-party-is-removed-everywhere.md: is "ended" well defined over nested and
+\* issues/fork-ends-when-a-party-is-revoked-everywhere.md: is "ended" well defined over nested and
 \* overlapping forks? Parties A, B, C of one account, each able to lower any
 \* other (admins). Candidate lowerings Cand, each [id, by, of, ts]: a
 \* self-removal has by = of. A node holds a set H of them (Deliver: any

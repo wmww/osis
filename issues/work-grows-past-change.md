@@ -5,8 +5,8 @@
 
 ## Question for Tess
 Which costs may grow with what is held rather than with what changed (notes/test-scale.md, Cost goals)? For each: allowed and stated, or a goal to build to?
-- **A revoke** keeps 34 bytes per listed commit of the revoked party for good, again for each revoke (issues/removal-list-cost.md).
-- **A rotation** writes one sealed key per actor, so a revoke from a thing with many costs the network the square (issues/holder-key-churn.md).
+- **A revoke** keeps 34 bytes per listed commit of the revoked party for good, again for each revoke (issues/revoke-list-cost.md).
+- **A rotation** writes one sealed key per actor, so a revoke from a thing with many costs the network the square (issues/actor-key-churn.md).
 
 vision/perf.md settles the rest. A thing with hundreds of role changes must work well, so a cost growing only with one thing's role changes is fine unless its constant is large. Tens of millions of things on a node must work, so a node start (issues/start-cost-grows-with-held.md) and everything else that grows with things held is a goal.
 

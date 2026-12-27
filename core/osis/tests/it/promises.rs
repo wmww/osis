@@ -1679,7 +1679,7 @@ fn a_commit_past_the_blob_bound_is_refused_whole() {
 // A reader removed holds, opens and lists of the thing nothing a node never given a role there
 // does, once it has heard of its removal (`World::removed_never_held`).
 #[test]
-#[ignore = "issues/removed-holds-what-never-held-lacks.md"]
+#[ignore = "issues/revoked-holds-what-never-held-lacks.md"]
 fn a_removed_reader_holds_what_a_node_never_granted_does() {
     let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
     w.write(0, t, 0).unwrap();
@@ -1732,7 +1732,7 @@ fn a_holder_lowered_holds_what_one_given_the_lower_role_does() {
 // promise: removed-never-held
 // A reader that leaves holds what a node never given a role there does.
 #[test]
-#[ignore = "issues/removed-holds-what-never-held-lacks.md"]
+#[ignore = "issues/revoked-holds-what-never-held-lacks.md"]
 fn a_reader_that_left_holds_what_a_node_never_granted_does() {
     let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
     w.write(1, t, 1).unwrap();
@@ -1750,7 +1750,7 @@ fn a_reader_that_left_holds_what_a_node_never_granted_does() {
 // Node 1 holds of x what a twin does that holds write on q, never granted on x, both holding x
 // by a strong: nothing of x's content or of its roster after p left.
 #[test]
-#[ignore = "issues/removed-holds-what-never-held-lacks.md"]
+#[ignore = "issues/revoked-holds-what-never-held-lacks.md"]
 fn a_holder_of_a_thing_removed_holds_what_one_never_granted_does() {
     let mut w = World::new(28, 3);
     let x = w.mint(0).unwrap();
@@ -1788,7 +1788,7 @@ fn a_holder_of_a_thing_removed_holds_what_one_never_granted_does() {
 // Node 1 reads p, which reads x; node 1 is removed from p, so loses x too. It then holds of x what a node never granted does, holding x by
 // a strong: nothing (spec/keys.md §12 Lost).
 #[test]
-#[ignore = "issues/removed-holds-what-never-held-lacks.md"]
+#[ignore = "issues/revoked-holds-what-never-held-lacks.md"]
 fn a_reader_of_a_holder_removed_holds_of_its_thing_what_one_never_granted_does() {
     let mut w = World::new(28, 3);
     let x = w.mint(0).unwrap();

@@ -55,7 +55,7 @@ Each control fails: a list that keeps for good what it names, a vouch that outli
 - **Two let in by the revoked one cannot vouch for each other.** Bob let Carol and Dave into D, and only they sync it: both fall. The same worlds as above.
 - **What cannot stand beside the revoke that took it, or beside its voucher's own role, falls** though an admin had it: Bob had revoked Alice, whose revoke of him it is.
 - **A vouch for a revoke may hang on its own list.** Carol revoked Alice, who had let Dave in, and her list names his grant. Erin revokes Carol without having heard of that. Dave cannot vouch for Carol's revoke: his own role would rest on a list that he himself keeps up. Somebody else has to.
-- **After a user's choice in a loop**, which nothing signed supports, a made-up act can still move a later reading: 3 of 200,000 worlds with choices. The rule has this without the two acts too (notes/studies/removal-judgement.md, Later batches).
+- **After a user's choice in a loop**, which nothing signed supports, a made-up act can still move a later reading: 3 of 200,000 worlds with choices. The rule has this without the two acts too (notes/studies/what-stands.md, Later batches).
 - **A made-up act can open a fork also at a node that held a side**, where a vouch names a revoke and not all that its list keeps: 11 of the 1.5 million worlds. It is shown, and moves nothing.
 - **One honest fork of two vouches**: Carol's node had Bob's revoke of Erin alone, and Erin's node his revoke of Carol alone. Somebody chooses.
 - **A list that names what had fallen** lets a revoked admin's later vouch for it count. §1.8 forbids writing one, and no reader can check it.
@@ -67,7 +67,7 @@ Each control fails: a list that keeps for good what it names, a vouch that outli
 
 ## What it replaces
 In spec/validity.md:
-- **The exception for roles** goes, and with it "Nothing vouches for a role write" (notes/removal.md). The property "what a revoker had received stands, what nobody had falls" is one sentence for grants and content.
+- **The exception for roles** goes, and with it "Nothing vouches for a role write" (notes/revoking.md). The property "what a revoker had received stands, what nobody had falls" is one sentence for grants and content.
 - **Addenda are the same rule**: whoever could write a thing may vouch for a write to it. Modelled for plain content judged as an act that needs write. These clauses of §2.3 then go: not signed as W, no addendum vouches for an addendum, a role commit's is none, and plain content alone, as far as purges are concerned (argued; issues/addenda-gaps.md).
 - **issues/a-grant-kept-back-and-named-counts.md** is closed by the clause on words, with no rule of its own.
 

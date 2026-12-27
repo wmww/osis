@@ -1,4 +1,4 @@
-//! Acts judged by their reasons (notes/studies/removal-judgement.md): a rule studied, not the
+//! Acts judged by their reasons (notes/studies/what-stands.md): a rule studied, not the
 //! design. An act stands iff each grant it rests on was given by a standing act dated before it that no
 //! standing later act strikes for it. What strikes an act: a write leaving that grant less than
 //! the act needs, unless the write came later and names it; a leave or a close, only for acts dated

@@ -7,4 +7,4 @@ Ended and Show (spec/sync-opens.md §6) carry a commit's linked blobs in the com
 
 By the units of a thing such a commit travels: each blob is an entry of its own.
 
-**Direction**: let blobs follow in later messages, the receiver keeping the commit pending until the Show ends. It needs a carrier for that time (spec/commits.md §4 Pending storage) and a bound on what a stranger can make a node keep so. Or drop the cap and read lists by seeking (issues/removal-list-cost.md).
+**Direction**: let blobs follow in later messages, the receiver keeping the commit pending until the Show ends. It needs a carrier for that time (spec/commits.md §4 Pending storage) and a bound on what a stranger can make a node keep so. Or drop the cap and read lists by seeking (issues/revoke-list-cost.md).

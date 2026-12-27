@@ -247,7 +247,7 @@ fn a_reader_lowered_to_sync_holds_what_a_load_reads() {
     w.engine(1).check_index();
 }
 
-// spec/sync-set.md §1 (Node thing: no thing holds a role on N, so a node reaching N follows
+// spec/sync-set.md §1 (Node root: no thing holds a role on N, so a node reaching N follows
 // its log alone): node 1, of an account, holds X (minted with its node
 // thing N as admin) by a strong from N, and its sibling's thing Y too. Its sibling, node 2, reads
 // the account, so follows N's log (on the account's roster): it never learns X, opens none of

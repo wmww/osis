@@ -1,7 +1,7 @@
 # osis-perm: acts judged by their reasons
 > Summary: How `osis_perm::paths` judges roles: acts and what they need, the two readings (nothing trusted; the node's own) and how each is kept as commits come and go, trust, content and purges as point queries, what it costs, the engine on it, where it reads less than the spec, how it is checked against roles-model.
 
-The rules: spec/validity.md §1, §2, §5, spec/permissions.md. Why: notes/studies/removal-judgement.md, notes/forks.md.
+The rules: spec/validity.md §1, §2, §5, spec/permissions.md. Why: notes/studies/what-stands.md, notes/forks.md.
 
 **Principle: an act stands if what it rests on was given by a standing act and no standing act since strikes it.** Nothing searches for another path, and no step on the way to a reading leaves a mark on it. Whether a delta is valid is asked along its path when needed, so a revoke costs nothing per delta it cuts.
 

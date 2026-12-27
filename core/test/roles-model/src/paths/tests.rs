@@ -125,7 +125,7 @@ fn a_removal_logged_only_where_the_node_wrote_leaves_a_window() {
     assert!(!judge(&w, &Rules::design(), &v).shows(first));
 }
 
-// ---- Role writes a removal does not list (notes/removal.md, Nothing vouches for a role write) ----
+// ---- Role writes a removal does not list (notes/revoking.md, Nothing vouches for a role write) ----
 
 /// X shares T1 with A2; K writes; H, who does not sync T1, removes X.
 fn shared_by_x() -> (World, Id, Id, Id, Id) {
@@ -384,7 +384,7 @@ fn a_removed_node_writing_a_grant_to_the_remover_stays_removed() {
     assert!(rd.applied.contains(&out) && !rd.shows(junk) && rd.role(N5, A) == Gone && rd.void.is_empty());
 }
 
-/// The pair no rule over the held set tells apart (notes/removal.md, Nothing vouches for a role
+/// The pair no rule over the held set tells apart (notes/revoking.md, Nothing vouches for a role
 /// write), read by the rule: X removed N5 at 3 and only B received it; H removes X listing
 /// nothing. X's removal of N5 is undone, so N5's key is an admin's: its grant of admin to a key Z
 /// after X turns hostile applies, at every node and trusted or not (the cost the issue accepts until
@@ -2329,7 +2329,7 @@ fn a_commit_whose_drops_together_take_its_path_applies_only_what_keeps_it() {
 }
 
 /// A commit of several grant writes is judged part by part like any, the part on a grant of its
-/// own stated path last (spec/commits.md §2; notes/studies/removal-judgement.md, Rejected). X removes B and
+/// own stated path last (spec/commits.md §2; notes/studies/what-stands.md, Rejected). X removes B and
 /// leaves A in one commit: both apply. H, along [A],
 /// takes T1's record grant off D1 (the grant its descent ends with) and grants N5 admin on D1: the
 /// grant applies by the path as it stood, then the removal, judged as any lowering, applies and
@@ -2360,7 +2360,7 @@ fn a_commit_of_several_writes_is_judged_part_by_part_its_own_path_last() {
     assert!(own.iter().chain(&rec).all(|i| !rd.applied.contains(i)) && (rd.role(X, A), rd.role(B, A), rd.role(T1, D1)) == (Admin, Admin, Admin));
 }
 
-// ---- The single-use link redemption (spec/links.md §1 Single use; notes/studies/removal-judgement.md, Rejected) ----
+// ---- The single-use link redemption (spec/links.md §1 Single use; notes/studies/what-stands.md, Rejected) ----
 
 /// The link thing (minted with A, the sharer's account), its link key, two redeemers and a key
 /// the hostile party makes up.
@@ -2470,7 +2470,7 @@ fn tiny_gates_under(w: &World, trust: &[Id], rules: &Rules) -> TinyStats {
 }
 
 /// A single-use link redeemed twice, the sharer H removing L at 6 listing what it received
-/// (notes/studies/removal-judgement.md, Rejected), under the rule and its control (`Drops`), trusting nothing and trusting the removal alike: who holds LK in the end,
+/// (notes/studies/what-stands.md, Rejected), under the rule and its control (`Drops`), trusting nothing and trusting the removal alike: who holds LK in the end,
 /// (R1, R2). R2 is the unseen redeemer, R1 the redeemer the sharer saw.
 /// - `unseen`: R2 redeems at 3, unseen by H; R1 at 4; H lists R1's redemption.
 /// - `backdated`: as `unseen`, R2's redemption stamped 2 (made after R1's).
@@ -2579,7 +2579,7 @@ fn views_differing(m: &Sim, rules: &Rules) -> u64 {
         .count() as u64
 }
 
-/// By hand (notes/studies/removal-judgement.md, Rejected): the story's worlds (no link in them) read alike under
+/// By hand (notes/studies/what-stands.md, Rejected): the story's worlds (no link in them) read alike under
 /// `fixed` (`Drops::Commit`) and `-part-drops`, at every honest node: the random worlds from `OSIS_ROLES_START` (`OSIS_ROLES_SEEDS`, 13,000) and
 /// every 367th family world, the gate's sizes. The rule meant for redemptions changes no other
 /// reading there (its reach elsewhere: `tiny`'s commits of several parts, the differentials).

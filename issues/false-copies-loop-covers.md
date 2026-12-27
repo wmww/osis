@@ -44,7 +44,7 @@ So whether the commit decides may not change during a write's life, and history'
 - Without history every node but the author's drops the original under an altered copy, so revoking H no longer heals the thing (the table above). With history every node holds the signed commits anyway.
 - An expired write's lasting copy stays as H's edit, where spec/crdt.md §4.7 takes it away at nodes holding the header. A node without the header reads it already.
 
-**Not chosen: it waits on which writes a revoke may cancel** (notes/studies/removal-reach.md). Keeping the original until every admin device has the replacement is ruled out: an admin that never returns would break zero growth.
+**Not chosen: it waits on which writes a revoke may cancel** (notes/studies/revoke-reach.md). Keeping the original until every admin device has the replacement is ruled out: an admin that never returns would break zero growth.
 
 **Wrong whatever is chosen**: with history kept, a user today reads H's `b` as the value while the listing shows W's `a`, with nothing saying H changed it (the table above, argued; not run through the listing).
 

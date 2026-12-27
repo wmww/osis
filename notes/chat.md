@@ -57,7 +57,7 @@ Check a new arrangement against these.
 
 ## Costs
 - A message is about 0.5 KB sent and 1.2 KB stored at every node, for good.
-- **A kick** sends 2.9 KB per remaining participant, plus 34 B per message the revoked one ever sent. Past about 2 million messages from one participant it cannot be written (issues/removal-list-cost.md). It rebuilds nothing.
+- **A kick** sends 2.9 KB per remaining participant, plus 34 B per message the revoked one ever sent. Past about 2 million messages from one participant it cannot be written (issues/revoke-list-cost.md). It rebuilds nothing.
 - Opening reads every commit (issues/long-aspect-cost.md).
 - A flood of ten million messages costs everyone about 5 GB until an admin purges them.
 

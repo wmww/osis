@@ -33,10 +33,10 @@ A new node gets no record of which commits its pairer saw first. One paired afte
 
 A node coming back after revoke is paired as a new thing with a new key. Granting the old one again would bring back every write its key made after the revoke.
 
-## Removing a node
+## Revoking a node
 `Account::remove_node` is one role commit R: the revoke with its list, and A's rotation. It says erase unless the user says otherwise, and drops the node's entries on A and the profile. It returns the account's links that still work, since the revoked node keeps their seeds.
 
-The rule is the same as for any actor (notes/removal.md). A write of the revoked node counts if the revoker's list names it or, for plain content, if an addendum says a remaining writer had received it. For an account this means:
+The rule is the same as for any actor (notes/revoking.md). A write of the revoked node counts if the revoker's list names it or, for plain content, if an addendum says a remaining writer had received it. For an account this means:
 - **The revoker's own standing is safe.** Its list leaves out every role write of the revoked node with which the revoke would not apply, or the revoker's path would end sooner.
 - **On a thing the revoker does not hold**, its list names nothing. There the revoked node's content stands only by addenda, and its role writes not at all.
 - **A write nobody had received** cannot be told from a backdated one. It is discarded, and the app is told. A node still in its owner's hands should be synced first; a lost one is revoked at once.
@@ -44,7 +44,7 @@ The rule is the same as for any actor (notes/removal.md). A write of the revoked
 
 ### What the revoked node X can still do
 H is the revoker, B another node of the account that was offline. X has its key and every thing's key it held.
-1. **Writes honestly stamped after R**: invalid wherever R is held. Until R arrives they count, and a writer that compacts meanwhile keeps them for good (issues/snapshot-keeps-late-removed-write.md).
+1. **Writes honestly stamped after R**: invalid wherever R is held. Until R arrives they count, and a writer that compacts meanwhile keeps them for good (issues/snapshot-keeps-late-revoked-write.md).
 2. **Writes backdated before R**: on no list, so invalid wherever R is held. A lying witness can make them count, within what it could write itself.
 3. **A backdated revoke of H and B**: nodes that held R first keep it. B, coming back, may hear X first and side with X until its user switches. X reads what B encrypts meanwhile.
 4. **A backdated grant to a made-up thing Z, which revokes H**: falls with the grant. If H had received that grant before R, Z has a role on A and has to be revoked too.

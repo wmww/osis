@@ -17,7 +17,7 @@ A deleted element leaves a record of a few bytes, since later elements take thei
 
 ## Also
 - A purge request stays for good, though one naming deltas by commit reaches nothing once each of them is past its `expires`. Proposed: forget it then, where the node held their headers as it applied (a node without them cannot tell). Not modelled.
-- A lowering's list outlives the commits it names (issues/removal-list-cost.md).
+- A lowering's list outlives the commits it names (issues/revoke-list-cost.md).
 - Rows kept per thing ever seen: learned schemas (`d/`), held snapshots (`cv/`). What bounds them is not checked.
 - A commit with one part nothing covers stays whole, and is judged again at every later replace of its other aspects.
 

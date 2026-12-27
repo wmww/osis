@@ -575,7 +575,7 @@ impl Reading {
 
     /// Takes in new acts `new` where that moves no act held: each settles by its reasons, and either none held reads one, or
     /// each falls and this is a reading `at_rest`, whose trusted takings are those that stand in it
-    /// (notes/studies/removal-judgement.md, Why it holds). Without this a removed admin has all that hangs on whomever
+    /// (notes/studies/what-stands.md, Why it holds). Without this a removed admin has all that hangs on whomever
     /// they strike read again at each act anybody makes. False: not so, and nothing is taken in.
     pub fn takes_in(&mut self, p: &Parts, new: &BTreeSet<Act>, at_rest: bool) -> bool {
         let mut next = self.clone();

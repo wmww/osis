@@ -426,7 +426,7 @@ pub struct Rules {
     /// (spec/validity.md §2.6 Own cover, *taken*), whatever cuts its path later. False:
     /// judged as any cover.
     pub own_cover: bool,
-    /// What a drop takes of the commit it drops a part of (notes/studies/removal-judgement.md, Rejected: a
+    /// What a drop takes of the commit it drops a part of (notes/studies/what-stands.md, Rejected: a
     /// single-use redemption's grant and its leave).
     pub drops: Drops,
     /// How a holder's close is read (spec/permissions.md §1.5 Close).
@@ -478,7 +478,7 @@ pub enum Answers {
     AnyCut,
 }
 
-/// What a drop (a lowering's audit, a trusted write's seeds) takes of a commit (notes/studies/removal-judgement.md, Rejected).
+/// What a drop (a lowering's audit, a trusted write's seeds) takes of a commit (notes/studies/what-stands.md, Rejected).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Drops {
     /// The rule (`fixed`): a commit's grant-class parts on one thing fall together. A part another

@@ -62,7 +62,7 @@ Not modelled: blind stores, a ring of three removals, default sides, the walk it
 
 `fork_above.py` also checks `NoHand`: carrying a key by the ends of its own thing alone hands one side's key of T to the admin that side removed; by the ends of what it is sealed to as well (spec/keys.md §7) it passes every world.
 
-**`told_of.py`** (about 12 CPU-minutes; `python3 told_of.py RULE WORLD` prints a failure's steps): things that read each other, role commits heard one by one or held back for good, each node acting at once on what it holds. A box is a leak (`Told`) where somebody its writer had something from knew that a removed party opens it. `Prompt`: all done and heard, a reader still waits for a pass. For issues/left-out-actor-boxed-at-an-old-key.md; it goes when that is built.
+**`told_of.py`** (about 12 CPU-minutes; `python3 told_of.py RULE WORLD` prints a failure's steps): things that read each other, role commits heard one by one or held back for good, each node acting at once on what it holds. A box is a leak (`Told`) where somebody its writer had something from knew that a removed party opens it. `Prompt`: all done and heard, a reader still waits for a pass. For issues/left-out-actor-sealed-to-an-old-key.md; it goes when that is built.
 
 | rule | leaks (`Told`) in | else |
 |---|---|---|

@@ -1,4 +1,4 @@
-//! How a removal reaches a far thing (notes/write-path.md §2, How a removal reaches a far thing): by the
+//! How a revoke reaches a far thing (notes/write-path.md §2, How a revoke reaches a far thing): by the
 //! permissions unit of the actor it was removed from, which every node holding a thing that actor has a role on, at
 //! any depth, syncs (spec/sync-judgement.md §2).
 
@@ -109,7 +109,7 @@ fn world(deep: bool) -> (World, Tid, Tid) {
     (w, a, t)
 }
 
-/// A removed key writes on (issues/removed-key-writes-show-far.md): the network splits (X meets only Eve,
+/// A removed key writes on (issues/revoked-key-writes-show-far.md): the network splits (X meets only Eve,
 /// Alice and Eve only Carol, K nobody); X removes K's account from A, and rotates A (and O); then K, unaware,
 /// writes T through A and meets Carol's store alone. Eve reads T through A alone, and holds the removal.
 /// Carol, keeping T in a blind store, syncs A's permissions unit, on T's roster or `deep`er, and takes the removal there

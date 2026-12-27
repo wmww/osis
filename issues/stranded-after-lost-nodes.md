@@ -20,7 +20,7 @@ Checked: the code does what the spec says, and two rules do not fit together.
 - spec/sync-status.md §4: the reader's own pass, with only that writer to hear, ends first.
 
 ## Direction
-Blocked by issues/left-out-actor-boxed-at-an-old-key.md, whose rule makes a sealed key safe whatever its writer has not heard. With it no wait is needed for safety: its model sealed keys at once.
+Blocked by issues/left-out-actor-sealed-to-an-old-key.md, whose rule makes a sealed key safe whatever its writer has not heard. With it no wait is needed for safety: its model sealed keys at once.
 
 Then a missing sealed key is added once a pass over the sources connected now has ended (what a leave waits on already, spec/sync-set.md §3 Release), at once with none. This wait only saves sealed keys that others are adding, or at keys being replaced. Two things go on waiting for the complete pass: rotations, history and snapshots; and a sealed key to an actor told of and not heard of.
 

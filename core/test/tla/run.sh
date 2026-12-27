@@ -24,7 +24,7 @@ if [ -n "${HEAVY_HELD:-}" ]; then workers=${TLC_WORKERS:-auto}; else workers=${T
 
 # module dir tla cfg expect
 instances=(
-  "forkend forks ForkEnd FE_all.cfg pass"                   # issues/fork-ends-when-a-party-is-removed-everywhere.md: ended forks a least fixpoint, any order
+  "forkend forks ForkEnd FE_all.cfg pass"                   # issues/fork-ends-when-a-party-is-revoked-everywhere.md: ended forks a least fixpoint, any order
   "forkend forks ForkEnd FE_probe.cfg fail:NeverEnds"       # probe: a fork ends
   "forkend forks ForkEnd FE_one.cfg fail:One"               # finding: both parties removed on every side, two winners
   "forkend forks ForkEnd FE_stays.cfg fail:Stays"           # finding: the loser's backdated removal of the ender reopens the fork

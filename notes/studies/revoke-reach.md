@@ -100,7 +100,7 @@ Quiet: every live honest node has exchanged all it holds. A reading is a functio
 **A4 Roles.** A role commit is never dropped, valid or not (spec/history.md §10), so a role reading at quiet is the reference's whatever the rule.
 
 ## B. The model
-notes/studies/removal-reach-model.py (Python, no dependencies; `removal-reach-model.py <variant> --<shape>`). A slot with puts and a delete, last write wins. A revoke lists what its writer had received from its target. Sync is whole and both ways. Mallory sends each write to whom she likes, always stamped before her revoke. Carol may write once. `two`: Alice, Carol. `reader`: plus Erin. `witness`: plus Dave, who may revoke Carol, and Carol, once revoked, may sign for all Mallory has sent. `admins`: Dave may also revoke Alice, and either may revoke Carol; a revoke falls with its writer's revoke unless listed. Every schedule runs with and without its compactions; checked at every prefix: each node reads as in the run without, and nodes read alike.
+notes/studies/revoke-reach-model.py (Python, no dependencies; `revoke-reach-model.py <variant> --<shape>`). A slot with puts and a delete, last write wins. A revoke lists what its writer had received from its target. Sync is whole and both ways. Mallory sends each write to whom she likes, always stamped before her revoke. Carol may write once. `two`: Alice, Carol. `reader`: plus Erin. `witness`: plus Dave, who may revoke Carol, and Carol, once revoked, may sign for all Mallory has sent. `admins`: Dave may also revoke Alice, and either may revoke Carol; a revoke falls with its writer's revoke unless listed. Every schedule runs with and without its compactions; checked at every prefix: each node reads as in the run without, and nodes read alike.
 
 | variant | survives a revoke | replaced data goes | two (8 steps) | reader (6) | witness (6) | admins (6) |
 |---|---|---|---|---|---|---|
@@ -130,7 +130,7 @@ Shortest failures:
 ## D. Other answers tried
 - **A cancelled write leaves a hole** (it still replaces what it replaced, and shows nothing; the purge design's idea, issues/purge-history-expiry.md). Reads then never need the dropped data. But a refused write must then act on every node, so a revoked Mallory can blank anything older than her revoke for ever. With receipts added it is First receipt with a smaller prize.
 - **A time bound** (a revoke reaches back at most T). Fails the razor of vision/arbitrary-values.md: nodes disagree on when a revoke arrived, and a device offline longer than T is either ignored or breaks it.
-- **A snapshot says when its writer received each write** (issues/snapshot-keeps-late-removed-write.md). Fixes S1, not S4 or the `now-*` failures.
+- **A snapshot says when its writer received each write** (issues/snapshot-keeps-late-revoked-write.md). Fixes S1, not S4 or the `now-*` failures.
 - **Only the author drops its own replaced writes.** The revoker may have received the older one alone.
 
 ## E. Not studied
