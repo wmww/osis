@@ -89,6 +89,10 @@ PLANTS = [
     # an old word in a file its entry's `ok` does not name; one it names (a near miss)
     ("notes/build.md", None, "\nBy a grant sig" "nal.\n"),
     ("issues/ephemeral-signals.md", None, "\nA kee" "per.\n"),
+    # a word refused in texts alone: a use, and near misses: the code's name, a file's, and the code itself
+    ("notes/fast.md", None, "\nIts ros" "ter.\n"),
+    ("notes/sync.md", None, "\nIts `ros" "ter`.\n"),
+    ("core/base/src/format.rs", None, "\n// a planted ros" "ter\n"),
     # role words: a CamelCase compound; crdt keeps its cycle-break sense; Tess's files are not read
     ("core/base/src/format.rs", None, "\nenum Dem" "oteLink {}\n"),
     ("core/crdt/src/lib.rs", None, "\n// a cycle's edge is de" "moted\n"),
@@ -134,6 +138,7 @@ EXPECT = [  # regexes the output must hold
     r'notes/testing\.md:\d+: uses "way in"',
     r'core/base/src/format\.rs:\d+: uses "Wall' 'Ms"',
     r'notes/build\.md:\d+: uses "grant sig' 'nal"',
+    r'notes/fast\.md:\d+: uses "ros' 'ter"',
     r'core/base/src/format\.rs:\d+: uses "dem' 'ote"',
     r'spec/overview\.md:\d+: uses "min' 'ter"',
     r'spec/overview\.md:\d+: uses "dem' 'ote"',
@@ -153,6 +158,7 @@ ABSENT = [  # near misses: what the plants show must not be reported
     r"planted.fresh",
     r'core/crdt/src/lib\.rs:\d+: uses "de' 'mote"',
     r'issues/ephemeral-signals\.md:\d+: uses "kee' 'per"',
+    r'(notes/sync\.md|format\.rs):\d+: uses "ros' 'ter"',
     r'vision/abstract-model\.md:\d+: uses "dem' 'ote"',
     r"engine-lost-access\.md:\d+: heading",
     r"issues/planted-tags\.md: tag `engine`",

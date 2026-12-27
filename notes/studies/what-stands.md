@@ -97,7 +97,7 @@ Each modelled by a hand world with a control (`loops/tests/features.rs`) and in 
 
 **Honest histories that read as they should** (modelled): an admin revoked and granted again, twice; a leave and a return; two admins who hand the role to and fro. An act dated between a leave and the return does not count.
 
-**What the user is asked.** Every loop is people who cut each other off, so it is a fork as vision/forks.md means it. But a loop can hold many revokes, and choosing one settles others: in the loop of three, trusting A's revoke of B leaves C's revoke of A standing, so A and B are out. So show who would be in and out by each choice, and group the choices by person.
+**What the user is asked.** Every loop is people who cut each other off, so it is a fork as vision/forks.md means it. But a loop can hold many revokes, and choosing one settles others: in the loop of three, trusting A's revoke of B leaves C's revoke of A standing, so A and B are out. So show who would be in and out by each choice, and show the choices by person.
 
 ## Content
 The same sentence judges content, needing write (spec/validity.md §2). It reads which acts stand, not an order in which they were applied. Compared in the random search with §2.1 read over the resulting timeline (581,000 deltas): 38 differ because a second revoke of somebody already out now asks too, 1,668 the other way, because the search lets lists name content dated after them (so in the few read by hand).

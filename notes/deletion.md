@@ -17,7 +17,7 @@ A write lives by its own delta. At its expiry or purge all the delta's writes go
 ## Who may purge
 - Each delta says who may purge it: admins only (the default), its author too, or any writer. **No set leaves out admins**: otherwise a writer could fill a thing with content nobody can remove.
 - **A purge request is an edit.** It counts exactly where a delta needing that role, along the path the request states, at its time, would be valid. So it stands and falls like any edit.
-- Keep-at-least binds compaction, never a purge.
+- A keep bound binds compaction, never a purge.
 - A purge also removes the write from every snapshot carrying it, or the compactor's copy would outlive it.
 - **The request stays whole** at every node and store for good, or one that was away reads the value on. **Lasting headers** (spec/history.md §8) are apart from that: a purged permanent delta keeps its own header for good, so that history lists it as purged at every node, new ones included.
 

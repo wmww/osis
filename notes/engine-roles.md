@@ -32,4 +32,4 @@ Rules: spec/permissions.md, spec/keys.md; why: notes/keys.md, notes/permissions.
 Written at each input's end (notes/addenda.md). Which commits a revoke left out is one table, and whether this node should write is another, so a role or a key arriving decides again with no trigger kept.
 
 ## Own self-revokes
-Applying one puts it in `held_wait`, at its author and at every node of the same actor, received or written. Until it is out, the node judges what it holds and shares as if it had not left, or it could not give the revoke to anyone (spec/keys.md §12 By its own self-removal).
+Applying one puts it in `held_wait`, at its author and at every node of the same actor, received or written. Until it is out, the node judges what it holds and shares as if it had not left, or it could not give the revoke to anyone (spec/keys.md §12).

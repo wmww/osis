@@ -7,7 +7,7 @@ By code and spec (spec/validity.md §1.7, issues/spec-rewrite.md item 7); nothin
 
 - **Writer**: `frontier_and_requests` walks every held commit by anyone on everything the target reaches, once per author in scope. It should look up by thing and author.
 - **Reader**: the list goes into memory whole, rebuilt at each open.
-- **Kept** whole and for good by every node holding the revoke, as evidence too. Each later revoke of the same holder lists everything again.
+- **Kept** whole and for good by every node holding the revoke, as evidence too. Each later revoke of the same actor lists everything again.
 
 **Direction.** A large list is already a chunk tree with fixed-size ids. So a reader can check once that it is sorted, then find a commit by seeking. Nothing changes on the wire. Gone with it: the cap, `receipt::fit`, and the leave-out of what does not fit.
 

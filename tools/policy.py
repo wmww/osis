@@ -294,12 +294,16 @@ def signer_idents():
             yield f"{rel}:{text.count(chr(10), 0, at) + 1}: identifier `{tok}`: the thing signed as is its author (notes/terms.md, What the project adds)"
 
 
+# What a text names as the code has it, and file names: no use of a word refused in texts alone.
+AS_NAMED = re.compile(r"`[^`\n]*`|[\w./-]+\.(?:md|rs|py|tla|toml)\b")
+
+
 def old_words():
-    words = []
+    words = []  # (old, now, pattern, prefilter, paths let through, paths it is refused in: none, everywhere)
     for old, e in load(os.path.join(ROOT, OLD_WORDS)).items():
         if "find" in e:
             pat = re.compile(e["find"], re.A)
-            words.append((old, e["now"], pat, prefilter(pat), tuple(e.get("ok", ())), tuple(e.get("in", ("",)))))
+            words.append((old, e["now"], pat, prefilter(pat), tuple(e.get("ok", ())), tuple(e.get("in", ()))))
     tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
     skip = ("docs/", "notes/complaints/", "libs/kit/patches/", "issues/deprecated-terms.md", "tools/policy.py", OLD_WORDS) + HUMAN_OWNED
     for rel in tracked:
@@ -308,11 +312,11 @@ def old_words():
         text = read(os.path.join(ROOT, rel))
         low = text.lower()
         # a file's lines are scanned only with the words its whole text may hold (one fast search each)
-        pats = [(old, now, p) for old, now, p, pre, ok, where in words
-                if rel.startswith(where) and not rel.startswith(ok) and (pre is None or pre.search(low))]
+        pats = [(old, now, p, where) for old, now, p, pre, ok, where in words
+                if (not where or rel.startswith(where)) and not rel.startswith(ok) and (pre is None or pre.search(low))]
         for n, line in enumerate(text.split("\n") if pats else [], 1):
-            for old, now, pat in pats:
-                if pat.search(line):
+            for old, now, pat, where in pats:
+                if pat.search(line) and (not where or pat.search(AS_NAMED.sub("``", line))):
                     yield f"{rel}:{n}: uses \"{old}\", an old word. Now: {now} ({OLD_WORDS})"
 
 

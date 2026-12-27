@@ -3,26 +3,27 @@
 #
 # "old" = { now = "what to write", find = 'regex', ok = ["path prefix it stays in"], in = ["path prefix it is refused in"] }
 # Without `find` nothing is refused: no search tells the old sense from another. Without `in`, refused everywhere.
-# A pattern is ASCII, line by line; `(?i)` in front ignores case.
+# A pattern is ASCII, line by line; `(?i)` in front ignores case. A word with `in` is no word of the code's in
+# backticks, nor part of a file's name: those are not read for it.
 
 # ---- refused in the texts, still in the code (issues/deprecated-terms.md) ----
-"actor key" = { now = "sealing key", find = '(?i)(?<!thing )(?<!key )\bactor keys?\b', in = [] }
-"box" = { now = "seal: one key sealed to one actor; boxed: sealed to, or a thing with a sealed key", find = '(?i)\bbox(es|ed|ing)?\b', in = [] }
-"compaction snapshot" = { now = "snapshot", find = '(?i)\bcompaction snapshots?\b', in = [] }
-"epoch, keyset" = { now = "key", find = '(?i)\b(epoch|keyset)s?\b', in = [] }
-"examined again" = { now = "judged again", find = '(?i)\bexamined again\b', in = [] }
-"frontier of a lowering" = { now = "its list", find = '\bfrontiers?\b', in = [] }
-"group" = { now = "thing; of a commit: its part on a thing", find = '\b[Gg]roups?\b', in = [] }
-"holder" = { now = "an actor with a role on it, or: whoever holds it", find = '(?i)\bholders?\b', in = [] }
+"actor key" = { now = "sealing key", find = '(?i)(?<!thing )(?<!key )\bactor keys?\b', in = ["notes/", "issues/"] }
+"box" = { now = "seal: one key sealed to one actor; boxed: sealed to, or a thing with a sealed key", find = '(?i)\bbox(es|ed|ing)?\b', in = ["notes/", "issues/"], ok = ["notes/app.md", "notes/theming.md", "notes/outpost.md", "notes/time-limits.md", "notes/explainer.md", "notes/build.md", "notes/promises.md", "issues/app-", "issues/untested-rules.md"] }
+"compaction snapshot" = { now = "snapshot", find = '(?i)\bcompaction snapshots?\b', in = ["spec/", "notes/", "issues/"] }
+"epoch, keyset" = { now = "key", find = '(?i)(?<!unix )\bepochs?\b|\bkeysets?\b', in = ["spec/", "notes/", "issues/"] }
+"examined again" = { now = "judged again", find = '(?i)\bexamined again\b', in = ["spec/", "notes/", "issues/"] }
+"frontier of a lowering" = { now = "its list", find = '\bfrontiers?\b', in = ["spec/", "notes/", "issues/"] }
+"group" = { now = "thing; of a commit: its part on a thing", find = '\b[Gg]roups?\b', in = ["spec/", "notes/", "issues/"], ok = ["spec/wire.md", "spec/sync-transport.md", "issues/crypto-crates-safety.md"] }
+"holder" = { now = "an actor with a role on it, or: whoever holds it", find = '(?i)\bholders?\b(?!-)', in = ["notes/", "issues/"], ok = ["notes/promises.md"] }
+"keep at least" = { now = "keep bound", find = '(?i)\bkeep[ -]at[ -]least\b', in = ["spec/", "notes/", "issues/"] }
+"kept history" = { now = "accessible history", find = '(?i)\bkept history\b', in = ["spec/", "notes/", "issues/"] }
+"node thing" = { now = "node root", find = '(?i)\bnode[ -]things?\b', in = ["notes/", "issues/"] }
+"purge right" = { now = "who may purge", find = '(?i)\bpurge rights?\b|\bright holders?\b', in = ["spec/", "notes/", "issues/"] }
+"removal of a grant" = { now = "revoke, revoker, revoked, self-revoke; removing is for elements, references and aspects", find = '(?i)\bself-remov\w+|\bremovers\b|\bremoved (admin|part(y|ies)|actor|writer|reader|node|member)s?\b|\bremovals? of an? (admin|actor|writer|reader|node)\b', in = ["notes/", "issues/"] }
+"role-class" = { now = "role aspect, role part", find = '(?i)\brole[ -]class\b', in = ["notes/", "issues/"] }
+"roster" = { now = "the thing's grants", find = '\brosters?\b', in = ["notes/", "issues/"], ok = ["notes/promises.md", "notes/write-path.md"] }
 "inside an actor" = { now = "with a role on it" }
-"keep at least" = { now = "keep bound", find = '(?i)\bkeep[ -]at[ -]least\b', in = [] }
-"kept history" = { now = "accessible history", find = '(?i)\bkept history\b', in = [] }
 "member of a thing or path" = { now = "actor with a role on it; thing of the path" }
-"node thing" = { now = "node root", find = '(?i)\bnode[ -]things?\b', in = [] }
-"purge right" = { now = "who may purge", find = '(?i)\bpurge rights?\b|\bright holders?\b', in = [] }
-"removal of a grant" = { now = "revoke", find = '(?i)\bself-remov\w+|\bremovers?\b|\bremoved (admin|part(y|ies)|actor|writer|reader|node)s?\b|\bremovals?\b', in = [] }
-"role-class" = { now = "role part", find = '(?i)\brole[ -]class\b', in = [] }
-"roster" = { now = "the thing's grants", find = '\brosters?\b', in = [] }
 "team" = { now = "thing; in an example: an organization, a shared space" }
 
 # ---- refused everywhere ----

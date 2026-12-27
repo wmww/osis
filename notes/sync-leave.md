@@ -3,7 +3,7 @@
 
 Spec: spec/sync-set.md §3.
 
-**Principle**: a thing goes when its last reference goes, after one pass over the sources connected then. Nothing waits for an absent peer, not even for the node's own writes to be held elsewhere: rows would stay for a peer that may never return. Only the node's own self-revoke keeps a unit synced until it is out (spec/keys.md §12 By its own self-removal).
+**Principle**: a thing goes when its last reference goes, after one pass over the sources connected then. Nothing waits for an absent peer, not even for the node's own writes to be held elsewhere: rows would stay for a peer that may never return. Only the node's own self-revoke keeps a unit synced until it is out (spec/keys.md §12).
 
 ## What this node syncs
 One value, written by `leave` alone: the sync set, and each unit that left it while it waits. Every other module follows that value, so a waiting unit is served and judged as before, with no case of its own anywhere. `leave` settles first in each round.

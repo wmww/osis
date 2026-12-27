@@ -1,4 +1,4 @@
-# A pair join through the daemon test found no holder once, under load
+# A pair join through the daemon test got no answer once, under load
 > Summary: `cli::commands_run_through_the_daemon_plan_cli` failed once in a gate (load 36): `osis_account::pair` in `pair_through` returned `Network("link: no holder answered")`; untraced, not reproduced in 12 runs (4 alone, 8 at once under `tools/heavy`).
 > Priority: normal
 > Tags: tests, cli

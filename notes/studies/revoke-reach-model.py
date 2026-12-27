@@ -12,7 +12,7 @@ live honest node with every other, to a fixpoint) and compared:
   alike  nodes read alike
   late   (counted, not a failure) a write Mallory first sent after her removal shows
 
-Variants: `vouch` is which of a removed writer's unlisted writes count, `drop` is when replaced data
+Variants: `vouch` is which of a revoked writer's unlisted writes count, `drop` is when replaced data
 may go. The `witness` variants are judged by `judge_own`. Run: revoke-reach-model.py [variant ...] [--depth N]. Sizes and results: the note's detail.
 """
 import sys, itertools, time

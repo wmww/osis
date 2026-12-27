@@ -24,6 +24,14 @@ An entry that needs a decision has its own issue.
 - "Node state converges once they sync the same set of commits" (abstract-model.md, Commit) is not so for nodes on different sides of a fork (forks.md).
 
 **Words**
+- Needed and without a word in vision, with the one the project uses:
+  - one read key sealed to one actor: a **seal**;
+  - lowering or revoking another's grant, as one act with a list of what its writer had received: a **lowering** and its **list**;
+  - what an act gives and what it takes away, judged apart, as only takings can fork: a **giving**, a **taking**;
+  - an actor that a new key is not sealed to, as its own keys open by an old one: **left out**;
+  - a thing's mint admin, that one's mint admin and so on: the **record chain**;
+  - the units beside the permissions unit: a thing's own, the **thing unit**, and what a blind store syncs, the **kept unit**.
+- *Revoke* and *revocation* are both used for the act. The project says *revoke*.
 - *Pending* is a forked thing awaiting a choice. The spec also uses it for a commit that cannot be judged yet.
 - Used and not defined: *minted*, *creation record*, *valid* and *invalid*, *preserved* against *accessible* deltas, *admin-only data*.
 - Two words for one thing: a thing *not accessible* and *pending*.

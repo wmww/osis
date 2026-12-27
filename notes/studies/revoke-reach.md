@@ -95,7 +95,7 @@ Quiet: every live honest node has exchanged all it holds. A reading is a functio
 
 **A2 Who must sign.** Let X be able to sign a cut of w's path. Run 1: X signs nothing more. Run 2: X had signed a cut not naming w before w was written, and it has not arrived. n's view is the same unless it holds something X signed after receiving w. If the rule keeps w valid in run 2, it does so on the signatures in n's view, none of them X's. The author and those witnesses can produce the same commits in run 2 with all of them already revoked (stamps and receipt claims are theirs to choose). So a rule that settles w without X lets its witnesses write after their revoke. The number of witnesses is the only knob: none (a revoke stops nothing new), one (First receipt), all cutters (Hold). A majority of admins sits between and needs an agreed count of admins, which is the fork problem again (guessed).
 
-**A3 Refusals.** The same argument with valid and invalid swapped: a refused body may be dropped only if it is invalid in every extension, or a holder is sure to have it when it turns valid. An addendum meets the second (its writer holds what it vouches for, as long as body and addendum travel together). A re-grant does not.
+**A3 Refusals.** The same argument with valid and invalid swapped: a refused body may be dropped only if it is invalid in every extension, or a node holding it is sure to have it when it turns valid. An addendum meets the second (its writer holds what it vouches for, as long as body and addendum travel together). A re-grant does not.
 
 **A4 Roles.** A role commit is never dropped, valid or not (spec/history.md §10), so a role reading at quiet is the reference's whatever the rule.
 
@@ -125,7 +125,7 @@ Shortest failures:
 - `witness` less: `a` at Alice; `m` to Carol; Alice revokes Mallory; `m` to Alice; Dave revokes Carol; Carol snapshots; Carol and Dave sync. And (admins): Alice revokes Mallory; Alice and Carol sync; `m` to Carol; Dave revokes Alice; Carol compacts.
 - `witness` rest: `a` at Erin; `m` to Erin; Alice revokes Mallory; Erin compacts.
 
-**Limits.** One slot: no merging types, text or sets. No forks (nobody revokes Dave), paths through holders, links, purge or expiry. One revoke per target. Honest admins. A node remembers when it first received a commit after dropping it. Whole sync. Mallory does not send again after her revoke falls. Bounds as in the table: a pass is "no failure this small".
+**Limits.** One slot: no merging types, text or sets. No forks (nobody revokes Dave), paths through actors, links, purge or expiry. One revoke per target. Honest admins. A node remembers when it first received a commit after dropping it. Whole sync. Mallory does not send again after her revoke falls. Bounds as in the table: a pass is "no failure this small".
 
 ## D. Other answers tried
 - **A cancelled write leaves a hole** (it still replaces what it replaced, and shows nothing; the purge design's idea, issues/purge-history-expiry.md). Reads then never need the dropped data. But a refused write must then act on every node, so a revoked Mallory can blank anything older than her revoke for ever. With receipts added it is First receipt with a smaller prize.

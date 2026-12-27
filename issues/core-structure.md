@@ -37,7 +37,7 @@ Lines that are neither blank nor a comment, now.
 
 ## Proposals, by value for cost
 **2. Split `Core` by owner and lifetime.** *After the purge build, which has retention/ and undo/.* The rule and its means are in notes/engine.md (Where state lives). Left:
-- `Core::pend` and `Core::addenda_owed` go to the groups of apply/ and flows/ once retention's two reads of them may change.
+- `Core::pend` and `Core::addenda_owed` go to apply/ and flows/ once retention's two reads of them may change.
 - `Core` still holds the open's own state (sessions, clock, place, events) and the state cache (`states`, `pages`), which apply/, undo/ and retention/ reach into.
 
 What still keeps an agent from working on one part alone, worst first **r**:
