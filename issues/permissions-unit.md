@@ -11,8 +11,7 @@ The model: vision/permissions.md. Today a node judging by an actor it does not h
 - **Who gets it**: any peer that asks for it by its address, with no proof. A node offers it unasked only to a peer it shares a thing with that reaches M.
 - **Who syncs it**: a node holding or wanting a thing that reaches M. A thing T **reaches**:
   - the things on its record chain;
-  - each actor with a standing grant on it;
-  - each actor on the path of something T's units carry, its grant standing or ended, as old writes are judged by it;
+  - each actor that has or had a role on it, as old writes are judged by ended grants;
   - what those reach in turn.
 - **Judging**: a node judges by M's permissions unit exactly as one that holds M does. One rule for both, no case for a party not shown.
 - **Serving**: a peer proves its key actors by signature, and the node reads the peer's role from the grants it holds.
