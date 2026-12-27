@@ -186,10 +186,11 @@ impl State {
         for f in forks.open.into_iter().chain(forks.settled).filter(|f| !shown || self.shows(f)) {
             let mut nth: BTreeMap<Tid, usize> = BTreeMap::new();
             // a commit's closing parts are one taking, as an answer names it
-            let mut of: BTreeMap<(usize, CommitId, Option<Actor>), (Tid, Tid, bool)> = BTreeMap::new();
+            let mut of = BTreeMap::new();
+            let mut seen = BTreeSet::new();
             for w in &f {
                 let Some((author, actor, thing)) = self.timelines().taking(w) else { continue };
-                if of.keys().any(|k| (k.1, k.2) == (w.0, actor)) {
+                if !seen.insert((w.0, actor)) {
                     continue;
                 }
                 let n = nth.entry(author).or_default();

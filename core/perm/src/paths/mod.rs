@@ -667,7 +667,7 @@ impl<S: Store> Paths<S> {
 
     /// The held commits with a delta along (actor, target).
     pub fn along(&self, actor: &Actor, target: &Tid) -> BTreeSet<CommitId> {
-        self.facts.along(&(*actor, *target)).into_iter().collect()
+        self.facts.along(&(*actor, *target)).collect()
     }
 
     /// The held commits with a part on or resting on (actor, target), or a delta along it.
