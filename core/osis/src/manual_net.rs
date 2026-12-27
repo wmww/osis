@@ -357,8 +357,11 @@ impl ManualNet {
                     && l == i
                 {
                     f.lose = None;
+                    let conn = *conn;
+                    // Invariant: a transport gives nothing past a gap: what followed on it is lost too
+                    f.queue.retain(|(n, x)| !(*n == i && matches!(x, Input::Bytes { conn: c, .. } if *c == conn)));
                     // the other end holds this end as its peer: cut from there
-                    let other = f.links.get(&(i, *conn)).copied();
+                    let other = f.links.get(&(i, conn)).copied();
                     if let Some((b, d)) = other {
                         f.cut(b, d);
                     }
