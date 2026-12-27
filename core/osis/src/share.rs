@@ -427,7 +427,7 @@ impl Osis {
     /// Makes `actor`'s role on `target` this one: raises, lowers, or with `None` removes. The usual
     /// way to change a role (`grant` says why both exist). A role that does not change writes
     /// nothing. Someone with no role gets a `grant` with default options, or with `None` nothing is
-    /// written. `until` and `may_grant` stay as they are: `grant`
+    /// written, unless another side of a fork gives it one: removing it ends that for every node. `until` and `may_grant` stay as they are: `grant`
     /// sets those.
     ///
     /// Lowering or removing a role writes at once, keeping what this node has received of the
@@ -483,7 +483,11 @@ impl Osis {
         // each round removes one way `actor` holds by; the bound only guards against grants that never settle
         for _ in 0..16 {
             let Some(way) = self.actors(target)?.into_iter().find(|h| h.actor == actor) else {
-                let Some(r) = role else { return Ok(()) };
+                let Some(r) = role else {
+                    // removed here, but another side of a fork gives it a role: this ends that everywhere
+                    let elsewhere = self.engine(|e| e.may_have(&target, &actor, Role::Sync));
+                    return if elsewhere { self.lower(target, actor, None, o) } else { Ok(()) };
+                };
                 // a grant ended above `r`, still on record: its removal first
                 if self.engine(|e| below_held(e, &target, &actor, r)) {
                     self.lower(target, actor, None, o)?;

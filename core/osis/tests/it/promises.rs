@@ -1592,16 +1592,18 @@ fn what_a_pending_actor_was_removed_from_is_not_pending() {
 }
 
 // promise: fork-resolves
-// Admins 0 and 1 of t fork; admin 2, on both sides, removes node 1: the fork ends at every node,
-// listed nowhere, and every reader reads node 0's side.
+// Admins 0 and 1 of t fork; admin 2, on both sides, takes node 0's and removes node 1: the fork ends at every node,
+// listed nowhere, and every reader reads node 0's side, node 3 that never chose among them.
 #[test]
-#[ignore = "issues/fork-ends-when-a-party-is-removed-everywhere.md"]
 fn a_fork_ends_once_a_party_is_removed_on_every_side() {
     let (mut w, t) = World::sharing(28, 4, &[Role::Admin, Role::Admin, Role::Read]);
     w.quiet();
     w.fork(t, 0, 1).unwrap();
     let (a, b) = (w.write(0, t, 0).unwrap(), w.write(1, t, 1).unwrap());
     w.quiet();
+    if w.log.sides[&t].get(&2) != Some(&0) {
+        w.choose_side(2, t, 0);
+    }
     w.db(2).set_role(t, w.party(1), None, osis::SetRoleOpts::default()).unwrap();
     w.quiet();
     for j in [0, 2, 3] {
