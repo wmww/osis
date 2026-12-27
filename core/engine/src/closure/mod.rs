@@ -418,7 +418,9 @@ fn settle_with(tx: &mut Tx<'_>, f: &mut Follow) -> Result<()> {
         f.class = Effects::new("closure: classes");
         tx.core.ix.closure.reached.iter().for_each(|t| f.class.want(*t));
     }
-    if !tx.core.ix.closure.reaches(&root) {
+    // walked from nothing: the store was opened
+    let afresh = !tx.core.ix.closure.reaches(&root);
+    if afresh {
         tx.core.ix.closure.reached.insert(root);
         f.class.want(root);
     }
@@ -445,6 +447,15 @@ fn settle_with(tx: &mut Tx<'_>, f: &mut Follow) -> Result<()> {
             // read before kept: the units it was read in wait too
             let c = cl.left_at(&t).map_or(c, |was| was.min(c));
             cl.left.insert(t, c);
+        }
+    }
+    // Invariant: content is held only of a thing the closure reads, or that left it, or a copy. So what an open
+    // finds held beside these left before the stop: it waits again, and goes as any that leaves, not at once
+    if afresh {
+        let core = &*tx.core;
+        let was: Vec<Tid> = core.ix.held.things().filter(|t| !crate::retention::needed::whole(core, t) && crate::retention::needed::holds_content(core, t)).copied().collect();
+        for t in was {
+            tx.core.ix.closure.left.insert(t, Class::Read);
         }
     }
     f.open = true;

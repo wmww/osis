@@ -20,6 +20,11 @@
 //! - a **unit** out of what this node syncs: its store's rows shredded. A wanted thing's goes at once, as does one
 //!   whose thing was just released.
 //!
+//! **One step lets go of so much** (`Policy::let_go`): what is over stays due, and the node wakes again at once
+//! (`next_wake`). So a landing does not grow with what a removal reaches. What stays is as what waits for its
+//! pass: held, in the sync set, served, judged. Invariant: a thing is released in the step that shreds its
+//! units, so no landing holds the one without the other, where the unit's entries would be fetched again.
+//!
 //! Nothing here is durable: the store's holdings are, with its rows, so a start judges again what a crash cut.
 
 use crate::opens::Opens;
@@ -28,6 +33,12 @@ use osis_base::Tid;
 use osis_base::memo::{Effects, Feed, Stamped};
 use osis_engine::sync::{Holding, Lost};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// `Policy::let_go` by default. A minor consequence: each costs
+/// a few rows, a landing a few syncs of the disk. At 0 a step lets go of one thing, and many take as many landings;
+/// at infinity one landing holds all a removal reaches, and a node stopped before its end each time never gets
+/// there (notes/sync-leave.md, So much a step).
+pub const LET_GO: u64 = 256;
 
 /// What leave reads and does (the product's is `Live`; a test's a table). Reads are stamped.
 pub trait Ground {
@@ -67,6 +78,8 @@ pub trait Ground {
     fn left(&mut self) -> Result<BTreeMap<Tid, BTreeSet<Unit>>>;
     /// Releases `ts` (`Engine::released`: those still outside the node closure).
     fn release(&mut self, ts: &BTreeSet<Tid>) -> Result<()>;
+    /// The entries S's store holds: what letting go of it costs.
+    fn entries(&mut self, s: &Unit) -> Result<u64>;
     /// Shreds S's rows (`Store::shred`), the engine's notes of S's copies first (`Engine::shredding`).
     fn shred(&mut self, s: &Unit) -> Result<()>;
 }
@@ -87,6 +100,12 @@ pub struct Leave {
     losing: Stamped<Tid, Going>,
     releasing: Stamped<Tid, Going>,
     copies: Effects<(), bool>,
+    /// How much this step may let go of (`Policy::let_go`), what it did, and whether more is over that waits for the next.
+    most: u64,
+    gone: u64,
+    more: bool,
+    /// The units of the things released in this step: they stop in it.
+    released: BTreeSet<Unit>,
     /// Judgements of a unit to be held no more (tests: what a change costs).
     judged: u64,
 }
@@ -95,7 +114,7 @@ impl Default for Leave {
     fn default() -> Leave {
         let mut copies = Effects::new("leave: kept copies");
         copies.want(());
-        Leave { set: Effects::new("leave: holdings"), started: false, out: Effects::new("leave: units to stop"), leaving: Stamped::default(), lost: Effects::new("leave: losses"), losing: Stamped::default(), releasing: Stamped::default(), copies, judged: 0 }
+        Leave { set: Effects::new("leave: holdings"), started: false, out: Effects::new("leave: units to stop"), leaving: Stamped::default(), lost: Effects::new("leave: losses"), losing: Stamped::default(), releasing: Stamped::default(), copies, most: LET_GO, gone: 0, more: false, released: BTreeSet::new(), judged: 0 }
     }
 }
 
@@ -111,6 +130,35 @@ fn heard(g: &mut impl Ground, units: &BTreeSet<Unit>, since: u64) -> bool {
 }
 
 impl Leave {
+    /// A step begins: it may let go of `most` (`Policy::let_go`).
+    pub fn begin(&mut self, most: u64) {
+        (self.most, self.gone, self.more) = (most, 0, false);
+        self.released.clear();
+    }
+
+    /// Whether more is over than the last step let go of: the node wakes at once.
+    pub fn more(&self) -> bool {
+        self.more
+    }
+
+    /// Whether this step may let go of another; none where not.
+    fn room(&mut self) -> bool {
+        let room = self.gone == 0 || self.gone < self.most;
+        self.more |= !room;
+        room
+    }
+
+    /// `t` goes, its units with it.
+    fn goes(&mut self, g: &mut impl Ground, t: &Tid) -> Result<()> {
+        self.gone += 1;
+        for s in [Unit::thing(*t), Unit::kept(*t)] {
+            if g.synced(&s).is_some() {
+                self.gone = self.gone.saturating_add(g.entries(&s)?);
+            }
+        }
+        Ok(())
+    }
+
     /// Whether it acted.
     pub fn settle(&mut self, g: &mut impl Ground) -> Result<bool> {
         let mut acted = self.hold(g)?;
@@ -165,9 +213,15 @@ impl Leave {
     fn lose(&mut self, g: &mut impl Ground) -> Result<bool> {
         let mut due = Vec::new();
         for t in self.lost.due() {
+            if !self.room() {
+                break;
+            }
             let losing = &mut self.losing;
             match self.lost.try_settle(&t, || loss_due(g, &t, losing))? {
-                Some((_, true)) => due.push(t),
+                Some((_, true)) => {
+                    self.goes(g, &t)?;
+                    due.push(t);
+                }
                 Some((_, false)) if !self.losing.contains_key(&t) && ![Unit::thing(t), Unit::kept(t)].iter().any(|s| self.set.wants(s)) => self.lost.unwant(&t),
                 _ => {}
             }
@@ -190,6 +244,10 @@ impl Leave {
 
     /// Releases each thing that left the node closure, once its wait is over.
     fn release(&mut self, g: &mut impl Ground) -> Result<bool> {
+        // what left is read whole: once a step where much did
+        if !self.room() {
+            return Ok(false);
+        }
         let left = g.left()?;
         for t in self.releasing.keys().copied().collect::<Vec<_>>() {
             if !left.contains_key(&t) {
@@ -210,14 +268,18 @@ impl Leave {
             // elsewhere or no peer is to be waited for there: the engine's own word, never a peer's
             // one whose loss waits still goes with it (`lose`)
             if heard(g, &units, since) && g.passed_on(&t) && !units.iter().any(|s| g.removal_waits(s)) && g.lost(&t)?.is_none() {
+                if !self.room() {
+                    continue;
+                }
+                self.goes(g, &t)?;
                 go.insert(t);
                 // its units had their pass: they stop as they leave
                 for s in units.iter().filter(|s| s.tid == t) {
                     self.leaving.insert(*s, 0);
+                    self.released.insert(*s);
                 }
             }
         }
-        // one release for every thing that goes
         if go.is_empty() {
             return Ok(false);
         }
@@ -232,6 +294,11 @@ impl Leave {
     fn stop(&mut self, g: &mut impl Ground) -> Result<bool> {
         let mut acted = false;
         for s in self.out.due() {
+            // a released thing's was counted with it
+            let counted = self.released.contains(&s);
+            if !counted && !self.room() {
+                continue;
+            }
             self.judged += 1;
             let leaving = &mut self.leaving;
             let settled = self.out.try_settle(&s, || {
@@ -247,6 +314,9 @@ impl Leave {
             })?;
             let Some((_, waits)) = settled else { continue };
             if !waits {
+                if !counted {
+                    self.gone = self.gone.saturating_add(1 + g.entries(&s)?);
+                }
                 g.shred(&s)?;
                 g.set_synced(&s, None)?;
                 self.leaving.remove(&s);
@@ -419,6 +489,10 @@ impl Ground for Live<'_, '_> {
     }
     fn release(&mut self, ts: &BTreeSet<Tid>) -> Result<()> {
         self.cx.engine.released(ts).local()
+    }
+    fn entries(&mut self, s: &Unit) -> Result<u64> {
+        let (d, m) = self.cx.store.usage(s)?;
+        Ok(d.entries + m.entries)
     }
     fn shred(&mut self, s: &Unit) -> Result<()> {
         let alone = self.cx.store.alone_under(s)?;

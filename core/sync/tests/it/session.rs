@@ -31,7 +31,7 @@ struct End {
 
 impl End {
     fn cx(&mut self) -> Cx<'_> {
-        Cx { engine: &mut self.engine, store: &mut self.store, now: self.now, mono: Mono(self.now.0), rng: &mut self.rng, out: &mut self.out, policy: &osis_sync::Policy {} }
+        Cx { engine: &mut self.engine, store: &mut self.store, now: self.now, mono: Mono(self.now.0), rng: &mut self.rng, out: &mut self.out, policy: &osis_sync::Policy { let_go: osis_sync::leave::LET_GO } }
     }
 
     fn node(&self) -> Option<Tid> {

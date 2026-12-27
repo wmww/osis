@@ -326,8 +326,17 @@ pub const FOLLOW_LINK_MS: u64 = 60 * 60 * 1000;
 /// default policy exists, every answer yes and `FOLLOW_LINK_MS`; a configuration adds
 /// its options here and answers from them (and from what the engine holds, e.g. the account's
 /// contacts, once it takes the engine).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Policy {}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Policy {
+    /// The entries, things and units one step lets go of, and at least one thing or unit: `LET_GO`.
+    pub let_go: u64,
+}
+
+impl Default for Policy {
+    fn default() -> Policy {
+        Policy { let_go: crate::leave::LET_GO }
+    }
+}
 
 impl Policy {
     /// Whether this node dials `to`, a dial candidate: a node that dials nobody still serves.

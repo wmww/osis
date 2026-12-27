@@ -283,6 +283,7 @@ impl Node {
         }
         self.read_clocks();
         self.rounds = 0;
+        self.leave.begin(self.cfg.policy.let_go);
         // one step, one commit: what it writes is durable, all or none, before any of its outputs
         // goes (notes/sync-driver.md, The step)
         self.engine.stage();
@@ -952,6 +953,9 @@ impl Node {
     /// every time a stamped value is judged by (on the wall clock, as far ahead of the wall
     /// clock's reading now: a wall clock moved before it comes is followed at the next step).
     fn next_wake(&mut self) -> Option<Mono> {
+        if self.leave.more() {
+            return Some(self.mono);
+        }
         let clock = self.engine.clock_next();
         let wall = [self.store.next_wake(), self.read.next_wake(), clock].into_iter().flatten().min();
         let (wall_now, mono) = (self.engine.wall(), self.engine.mono());

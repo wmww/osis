@@ -121,6 +121,9 @@ impl Ground for Fake {
         }
         Ok(())
     }
+    fn entries(&mut self, _: &Unit) -> Result<u64> {
+        Ok(1)
+    }
     fn shred(&mut self, s: &Unit) -> Result<()> {
         self.shredded.push(*s);
         Ok(())
@@ -323,4 +326,39 @@ fn a_start_finds_what_left_while_down() {
     g.passes.insert(kept(8), 11);
     settle(&mut l, &mut g);
     assert_eq!(g.shredded, vec![read(1), kept(8)]);
+}
+
+// notes/sync-leave.md, So much a step: a step lets go of so many entries, things and units, and at least one, and says
+// that more is over; what waits for its pass counts for nothing, and begins its wait at once. Each thing's unit is
+// shredded in the step that released it.
+#[test]
+fn a_step_lets_go_of_so_much_and_says_there_is_more() {
+    for (most, a_step) in [(0, 1), (3, 2), (100, 6)] {
+        let mut g = Fake { clock: 10, ..Fake::default() };
+        for i in 1..=8 {
+            g.held.insert(read(i), Holding::Read);
+            g.stored.insert(read(i));
+        }
+        let mut l = Leave::default();
+        settle(&mut l, &mut g);
+        g.left = (1..=8).map(|i| (tid(i), [read(i)].into())).collect();
+        // 1 and 2 wait for their pass, the rest have no source
+        (3..=8).for_each(|i| drop(g.unsourced.insert(read(i))));
+        let mut steps = 0;
+        loop {
+            let was = g.released.len();
+            l.begin(most);
+            settle(&mut l, &mut g);
+            steps += 1;
+            assert_eq!(g.released.iter().map(|t| Unit::thing(*t)).collect::<Vec<_>>(), g.shredded, "most {most}: a thing without its unit");
+            assert!(g.released.len() - was <= a_step, "most {most}: {:?}", g.released);
+            assert!([1, 2].iter().all(|i| l.passes_wanted().contains_key(&read(*i))), "both wait from the first step");
+            if !l.more() {
+                break;
+            }
+            assert!(g.released.len() > was, "most {most}: a step that lets go of nothing asks for another");
+        }
+        assert_eq!(g.released.len(), 6, "most {most}");
+        assert!(steps >= 6 / a_step, "most {most}: {steps} steps");
+    }
 }
