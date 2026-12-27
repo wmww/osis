@@ -168,7 +168,9 @@ pub fn close_check(cw: &CWorld, rules: &Rules, st: &mut CStats) {
         }
     }
     // as self-removals
-    if let Some((rw, rv)) = as_self_removals(w) {
+    // (at an open fork a self-removal on the forked thing is undecided, where the close is not)
+    let settled = rules.judging == loops::Judging::Walk || loops::open_loops(w, rules, &v).is_empty();
+    if let Some((rw, rv)) = as_self_removals(w).filter(|_| settled) {
         st.count("as self-removals", 1);
         let off = Rules { close: Close::Off, ..rules.clone() };
         let (a, b) = (rd.observed(w), judge(&rw, &off, &rv).observed(&rw));

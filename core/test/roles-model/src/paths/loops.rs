@@ -422,6 +422,7 @@ pub(super) fn as_walk(w: &World, rules: &Rules, v: &View) -> Walk {
         st.first = first_points(w, &st);
         st.records = p.records.clone();
         let on: BTreeSet<Grant> = b.ids.iter().filter_map(|&i| w.sets(i)).chain(p.records.iter().copied()).collect();
+        st.on = on.iter().map(|&e| (e, b.ids.iter().copied().filter(|&i| w.sets(i) == Some(e) || w.closes(i) == Some(e.0)).collect())).collect();
         st.finals = on.into_iter().map(|e| (e, st.role(w, e, (u32::MAX, 0, 0), None))).collect();
         p.stand = Some(st);
     }
@@ -566,6 +567,8 @@ pub(super) struct Standing {
     records: BTreeSet<Grant>,
     /// Per grant its standing givings, each its role and key.
     first: BTreeMap<Grant, Vec<(Role, Key)>>,
+    /// Per grant the parts on it, and those closing the thing that holds it.
+    on: BTreeMap<Grant, Vec<Id>>,
     /// Per grant what it gives in the end, every `until` counted as removed.
     pub finals: BTreeMap<Grant, Role>,
 }
@@ -583,7 +586,9 @@ fn first_points(w: &World, st: &Standing) -> BTreeMap<Grant, Vec<(Role, Key)>> {
 impl Standing {
     /// The role grant `e` gives at `pos` to a part stamped `ts` (none: every `until` as removed).
     pub fn role(&self, w: &World, e: Grant, pos: Key, ts: Option<u32>) -> Role {
-        let acts = Acts { w, ids: &self.ids, gives: &|x| self.gives.contains_key(&x), takes: &|x| self.takes.contains(&x) };
+        // (a grant nothing is on: its thing may be closed still)
+        let ids = self.on.get(&e).unwrap_or(&self.ids);
+        let acts = Acts { w, ids, gives: &|x| self.gives.contains_key(&x), takes: &|x| self.takes.contains(&x) };
         [Role::Admin, Role::Write, Role::Read].into_iter().find(|&r| acts.has(e, pos, ts, r, false, &|_| false)).unwrap_or(Role::None)
     }
     /// The first point of grant `e` for role `r`.

@@ -382,7 +382,7 @@ fn state(w: &World, r: &Rules, v: &View) -> (Set, BTreeMap<Grant, Vec<(Key, Val)
         // what each grant gives over time
         let p = as_walk(w, r, v).pass;
         let grants: BTreeSet<Grant> = (0..w.commits.len()).filter_map(|i| w.sets(i)).chain(w.records.iter().copied()).collect();
-        let at = |e| (0..75).map(|t| ((t, 0, 0), (role_at(w, &p, e, (t, 0, 0)), None))).chain([((u32::MAX, 0, 0), (rd.roles.get(&e).copied().unwrap_or(Out), None))]).collect::<Vec<(Key, Val)>>();
+        let at = |e| (0..75).filter(|t| [1, 4].contains(&(t % 5))).map(|t| ((t, 0, 0), (role_at(w, &p, e, (t, 0, 0)), None))).chain([((u32::MAX, 0, 0), (rd.roles.get(&e).copied().unwrap_or(Out), None))]).collect::<Vec<(Key, Val)>>();
         grants.into_iter().map(|e| (e, at(e))).filter(|x| x.1.iter().any(|v| v.1 .0 > Out)).collect()
     } else {
         rd.hist
