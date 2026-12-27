@@ -33,4 +33,4 @@ notes/studies/removed-acts.md: an admin of the thing who had the act before the 
 - **Where no admin but the removed one had the act**, it falls: no rule can tell it from one made up later. An admin may restore it by hand, and is told (issues/removal-result.md).
 - **A making that nobody vouches for** needs a rule of its own, there under Makings need a second rule: argued, not modelled. It covers this too: Eve, admin of T, acts on T through her thing P, whose making is then cut inside P. Nodes without P can never take her act, so an honest removal that names it pends there for good, and Eve stays admin.
 
-Tess's to confirm: that loss, and that a team is off its things until an admin of it vouches for its making (spec/permissions.md §1.5 now says the opposite). issues/addenda-gaps.md asks the same for purges.
+What no other admin had is lost, and an admin can restore it by hand. Tess's to confirm: that a team is off its things until an admin of it vouches for its making (spec/permissions.md §1.5 now says the opposite). issues/addenda-gaps.md asks the same for purges.

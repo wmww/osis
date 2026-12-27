@@ -33,7 +33,7 @@ No rule saves him (proved). World 1 is that story. World 2: Bob, after his remov
 **So a promise weakens: an act that no admin but its author had falls when that author is removed by one who had not received it.** The loss can be undone, by hand, by any admin of the thing. What users would face:
 - **An admin who opens D later**, Alice through Org: "Removing Bob undid 3 changes: Dave can write, ... Restore or leave." Restoring is a vouch by hand for acts received only after the removal, never automatic. Dave's writes return as far as some node kept them.
 - **Alice, when removing Bob**: "Bob may have shared things you do not sync. Those changes may be undone." Her node cannot say which things.
-- **For Tess**: is this enough, or may a plain writer of D (Wendy, who had seen Dave let in) vouch too? Vision's words allow it. Then a writer and a removed admin together can let anyone in, which a writer cannot do alone. I advise admins only.
+- **Admins alone vouch.** Wendy, a plain writer of D who had seen Dave let in, may not, though vision's words ("remaining writers") allow it: a writer and a removed admin together could then let anyone in, which a writer cannot do alone.
 
 ## Makings need a second rule
 A making is vouched for like any act (argued): an admin of M who had it does so, and M was an actor all along. What must be settled apart is what others see where no vouch comes, since M's permissions unit is open only because M is an actor. Not modelled; three ways, none free:
