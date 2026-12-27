@@ -1,7 +1,7 @@
 //! The readings kept current as commits come and go, against from scratch and against the model, after every move
 //! (spec/validity.md §1 Determined, §5.1).
 
-use super::{all, as_known, compare, input, model_cid, rules, Input};
+use super::{all, as_known, compare, input, made, model_cid, rules, Input};
 use crate::common::{seeded, sharded};
 use osis_perm::paths::{Commit, Content, Paths};
 use osis_perm::WriteId;
@@ -173,6 +173,38 @@ fn what_fell_by_trust_is_in_a_loop_all_the_same() {
         p.trust_what_stands();
     }
     assert_eq!(p.applies(&inp.ids[&second]), Some(true));
+}
+
+/// The commits of `batches` of `w` come, each batch by itself, trust moving after it: read as from scratch under the
+/// trust the last batch found.
+fn in_turn(w: &World, batches: &[&[Id]]) -> (Input, Paths) {
+    let inp = input(w, &all(w, &[]));
+    let of = |ids: &[Id]| inp.commits.iter().filter(|c| ids.iter().any(|&i| model_cid(w, i) == c.id)).cloned().collect::<Vec<_>>();
+    let made = made::makings(&inp.records);
+    let mut p = made::new(&inp.records, BTreeSet::new());
+    for b in batches {
+        p.trust_what_stands();
+        p.add(&of(b));
+    }
+    let anew = Paths::evaluate(&inp.records, p.trust().iter().copied().collect(), &[made, of(&batches.concat())].concat());
+    assert_eq!([p.verdicts(true), p.verdicts(false)], [anew.verdicts(true), anew.verdicts(false)]);
+    (inp, p)
+}
+
+// spec/validity.md §1.5: Bob and Carol removed each other, both heard at once, where Bob's earlier removal of Erin was trusted:
+// it waits on their fork. Erin's removal of Bob joins the two into one loop, and the trust settles that. Control: only
+// loops of what just came are worked out.
+#[test]
+fn a_new_act_joins_a_fork_with_what_waited_on_it() {
+    use roles_model::Role::{Admin, None as Gone};
+    let (bob, carol, erin) = (m::B, m::X, m::Z);
+    let mut w = World::new(&[(m::H, m::A)]);
+    let mut team: Vec<Id> = [bob, carol, erin].iter().map(|&x| w.grant(m::H, 1, &[], m::A, x, Admin, &[])).collect();
+    team.push(w.grant(bob, 9, &[], m::A, erin, Gone, &[]));
+    let fork = [w.grant(bob, 5, &[], m::A, carol, Gone, &[]), w.grant(carol, 6, &[], m::A, bob, Gone, &[])];
+    let joins = w.grant(erin, 10, &[], m::A, bob, Gone, &[]);
+    let (inp, p) = in_turn(&w, &[&team, &fork, &[joins]]);
+    assert_eq!([team[3], joins].map(|i| p.applies(&inp.ids[&i])), [Some(true), Some(false)]);
 }
 
 // spec/validity.md §1, §5.1: after every commit that comes or goes, every batch and every choice, what is kept reads as from

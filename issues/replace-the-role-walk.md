@@ -10,6 +10,8 @@ On the branch `grommet-judgement-spec`. Steps 1 to 4 are done for osis-perm; the
 
 **Done**: perm's judgement, content over it, both kept current, compared with the model after every update, batch and choice (notes/perm-paths.md; `core/perm/tests/it/paths/live.rs`). perm's tests pass, but `tools/policy.py` still lists code cites that name nothing now.
 
+**One fault left in what is kept**: of 100,000 random worlds (1.3 million updates) two read otherwise than from scratch, in the node's own reading alone: worlds 35952338309 (a trusted removal kept undecided that should stand) and 44542271501 (after a commit is forgotten, the other way round). Untraced. From scratch agrees with the model in all of them. Replay: `one(N, …)` in `live.rs`; the large test finds them with `OSIS_FULL=1`, and the gate's size does not. If the rule changes, look first whether they are still there. The control "a fallen reason of a higher rank passed over" (`let all = false` in `Reading::judge`) also fails the large run only, so it is owed a small world.
+
 **Perm's surface for the engine** (`Timeline`):
 | | |
 |---|---|
