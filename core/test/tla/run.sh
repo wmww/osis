@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs RosterServed.tla's TLC instances: run.sh [cfg...]   (no cfg: every one below, under 3 min at one
-# worker). Run by the branch that edits the model or its spec sections. TLC_WORKERS: default 1, inside
+# Runs RosterServed.tla's TLC instances: run.sh [cfg...]   (no cfg: every one below; RS_full alone is a
+# whole hold). Run by the branch that edits the model or its spec sections. TLC_WORKERS: default 1, inside
 # a tools/heavy hold every core. TLC_KEEP_LOGS=<dir> copies each log there. Downloads tla2tools.jar
 # into ~/.cache/tla/ if missing. Exits 1 on a TLC error or a result other than the one listed: a
 # `fail:<Name>` is a negative control or an open finding, and must fail on that property.
