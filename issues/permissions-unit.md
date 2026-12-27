@@ -48,7 +48,7 @@ Each looks part of the above and has another reason.
 ## Build order
 Delete first, each crate straight to its end state; main's gate is not run between.
 1. The formats and what reads them, judging, and units, in every crate below sync and in the engine: built.
-2. Sync: proofs, roles by the walk, Naming (what a wanted thing brings beside it too) and Answering, Ended and Show for things that are no actors. `UnitKind::Log` and class follower become the permissions unit and class open.
+2. Sync: proofs, roles by the walk, Naming (what a wanted thing brings beside it too) and Answering, Ended and Show for things that are no actors. Done.
 3. core/osis and above. Destroying a thing is a role commit, so it leaves `Write` and is a call of its own on the database, as `grant` is: a `Write` stays one commit, and never splits (notes/api.md). Then notes/sync-opens.md, notes/node-closure.md, notes/sync.md, notes/architecture.md, and every other note naming logs or followers.
 
 ## Where the build is

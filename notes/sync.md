@@ -28,7 +28,7 @@ There is one kind of node. For each unit, a node reads it, keeps it in a blind s
 ## Classes
 Each statement of a unit says how its side holds it: reader, store, follower of a log, or wanting it (`osis_proto::SourceClass`). Every rule reading a source goes by that. A change of class is a leave and a join, and the unit is read from the start.
 
-A log is named to a peer while a thing the two share reaches its actor as the peer's class of that thing reads it (`opens/share.rs` `log_class`, reach being the engine's `seen_by`); for a thing this node wants, only once the peer named that log itself, kept in the record's `asks`. So nothing this node learned of an actor elsewhere is told to a peer.
+A permissions unit is named to a peer to which this node names a thing that reaches its actor, to one to which it names a wanted thing where it acts through that actor itself, and in answer to a peer that names it (`opens/share.rs`; spec/sync-opens.md §4 Naming). One named in answer alone counts for nothing: nobody waits for it (`Record::asides`). So nothing this node learned elsewhere of the roster of a thing it wants is told to a peer.
 
 ## The sync notes
 - One per module: notes/sync-driver.md (and sessions), sync-opens.md, sync-store.md, sync-read.md, sync-leave.md, sync-streams.md, sync-status.md.
