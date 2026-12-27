@@ -1,5 +1,5 @@
 //! A holder's close (spec/permissions.md §1.5 Close): its un-making (`Kind::Close`), a request
-//! destroying it (`Names::Destroy`), both closing parts in the walk, or its record's `expires`.
+//! destroying it (`Names::Destroy`), both closing parts, or its record's `expires`.
 //!
 //! Random worlds: authors P1..P3 (own keys), actors G1 (P1's) and G2 (P2's), targets A1 (P3's) and
 //! A2 (minted with G1, so G1 holds a record grant). Grants at the start give P1..P3 roles on the
@@ -21,8 +21,7 @@
 //! - **order**: the reading does not depend on the order the commits were pushed (every `ts`
 //!   distinct).
 //!
-//! Controls (`Close`): `-close-off` fails after close, `-close-not-final` final, `-close-unfallen` as
-//! self-removals.
+//! Control: `Close::Off` fails after close.
 
 use super::*;
 use crate::Findings;
@@ -139,7 +138,7 @@ pub fn close_check(cw: &CWorld, rules: &Rules, st: &mut CStats) {
     let mut fails = vec![];
     let closed = closes(w, &rd);
     st.count("closed", closed.len() as u64);
-    st.count("closes dropped", rd.dropped.iter().filter(|&&i| w.closes(i).is_some()).count() as u64);
+    st.count("closes fallen", (0..w.commits.len()).filter(|i| w.closes(*i).is_some() && !rd.applied.contains(i)).count() as u64);
     // after close
     for &i in rd.applied.iter().chain(&rd.valid) {
         let ts = w.commits[i].ts;
@@ -169,18 +168,18 @@ pub fn close_check(cw: &CWorld, rules: &Rules, st: &mut CStats) {
     }
     // as self-removals
     // (at an open fork a self-removal on the forked thing is undecided, where the close is not)
-    let settled = rules.judging == loops::Judging::Walk || loops::open_loops(w, rules, &v).is_empty();
+    let settled = loops::open_loops(w, rules, &v).is_empty();
     if let Some((rw, rv)) = as_self_removals(w).filter(|_| settled) {
         st.count("as self-removals", 1);
-        let off = Rules { close: Close::Off, ..rules.clone() };
-        let (a, b) = (rd.observed(w), judge(&rw, &off, &rv).observed(&rw));
+        let off = Rules { close: Close::Off, ..*rules };
+        let (a, b) = (seen(w, rules, &v), seen(&rw, &off, &rv));
         if a != b {
             fails.push(format!("as self-removals: the readings differ: {a:?} / {b:?}"));
         }
     }
     // order
     let rev: Vec<Id> = (0..w.commits.len()).rev().collect();
-    let (rw, map) = rebuild(w, &rev);
+    let (rw, map) = pushed(w, &rev);
     let rd2 = judge(&rw, rules, &View::all(&rw));
     let back = |s: &Set| s.iter().map(|j| *map.iter().find(|(_, n)| *n == j).unwrap().0).collect::<Set>();
     let fin = |rd: &Reading| rd.roles.iter().filter(|(_, r)| **r > Role::None).map(|(e, r)| (*e, *r)).collect::<Vec<_>>();
@@ -188,6 +187,33 @@ pub fn close_check(cw: &CWorld, rules: &Rules, st: &mut CStats) {
         fails.push("order: the reading changes with the order the commits were pushed".to_string());
     }
     st.failed(fails, &cw.i);
+}
+
+/// What a reading gives over time and in the end, and which content counts.
+fn seen(w: &World, rules: &Rules, v: &View) -> (BTreeMap<(Grant, u32), Role>, Set, Set) {
+    let grants: BTreeSet<Grant> = (0..w.commits.len()).filter_map(|i| w.sets(i)).chain(w.records.iter().copied()).collect();
+    let last = w.commits.iter().map(|c| c.ts).max().unwrap_or(0) + 1;
+    let of: Vec<(Grant, Key)> = grants.iter().flat_map(|&e| (0..=last).chain([u32::MAX]).map(move |t| (e, (t, 0, 0)))).collect();
+    let roles = of.iter().map(|x| (x.0, x.1.0)).zip(loops::roles_at(w, rules, v, &of)).filter(|x| x.1 > Role::None).collect();
+    let rd = judge(w, rules, v);
+    (roles, rd.valid, rd.purged)
+}
+
+/// `w`'s commits pushed in the order `ids`, and each one's new number.
+fn pushed(w: &World, ids: &[Id]) -> (World, BTreeMap<Id, Id>) {
+    let map: BTreeMap<Id, Id> = ids.iter().enumerate().map(|(k, &i)| (i, k)).collect();
+    let mut out = World::new(&w.records);
+    out.expires = w.expires.clone();
+    for &i in ids {
+        let c = &w.commits[i];
+        let mut kind = c.kind.clone();
+        match &mut kind {
+            Kind::Grant { frontier: l, .. } | Kind::Addendum { list: l, .. } | Kind::Cover { carries: l } => *l = l.iter().map(|j| map[j]).collect(),
+            _ => {}
+        }
+        out.put(c.key, c.author, c.ts, &c.path, c.on, kind, &c.direct);
+    }
+    (out, map)
 }
 
 /// The reference world of `as self-removals` (the module doc) and its view, where the world has
@@ -242,18 +268,6 @@ pub fn close_run_from(start: u64, n: u64, rules: &Rules) -> CStats {
         for i in (start + th as u64..start + n).step_by(threads) {
             close_check(&close_world(i), rules, st);
         }
-    })
-}
-
-/// The rules of `paths-close[-control]`.
-pub fn close_rules(mode: &str) -> Option<Rules> {
-    let f = Rules::fixed();
-    Some(match mode.strip_prefix("paths-close")? {
-        "" => f,
-        "-off" => Rules { close: Close::Off, ..f },
-        "-not-final" => Rules { close: Close::NotFinal, ..f },
-        "-unfallen" => Rules { close: Close::Unfallen, ..f },
-        _ => return None,
     })
 }
 

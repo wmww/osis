@@ -1,6 +1,6 @@
 //! Text editing traces replayed through osis-crdt (notes/crdt.md, Text size): a seeded synthetic
 //! typist shaped like the automerge-paper trace, or that trace itself (`OSIS_TEXT_TRACE`, the
-//! `pos \t del \t "ins"` lines `core/test/crdt-model/src/bin/text_bench.rs` reads).
+//! `pos \t del \t "ins"` lines).
 
 use osis_base::{Tid, Ts, Value};
 use osis_crdt::{DeltaBuilder, DeltaCtx, DeltaKind, Fragment, Frontiers, Op, PathOp, Snapshot, Source, View, Writer, encode_snapshot};

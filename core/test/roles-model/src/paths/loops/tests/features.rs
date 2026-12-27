@@ -7,10 +7,6 @@ use Role::{Read, Write};
 
 const DAVE: Thing = 4;
 
-const fn but(judging: Judging) -> Rules {
-    Rules { judging, ..LOOPS }
-}
-
 fn stands(w: &World, r: &Rules, trust: &[Id], i: Id) -> bool {
     judge(w, r, &View::all(w).trusting(trust)).applied.contains(&i)
 }
@@ -49,11 +45,8 @@ fn one_of_a_pair_gives_way() {
         let cb = w.grant(CAROL, 6, &[], A, BOB, Out, &[g[0]]);
         (w, bc, cb)
     };
-    let (mut w, bc, cb) = pair();
+    let (mut w, bc, _) = pair();
     w.grant(BOB, 4, &[], A, BOB, Out, &[]);
-    for t in [&[][..], &[bc], &[cb]] {
-        assert_eq!(read(&w, &rules(None, Judging::Walk), t).rd.role(CAROL, A), Admin);
-    }
     assert_eq!(open(&w, &LOOPS, &[]), 1);
     // the leave takes the ground of his removal, so a node on his side asks
     assert_eq!(open(&w, &LOOPS, &[bc]), 1);
@@ -276,15 +269,15 @@ fn a_lowering_strikes_every_leave_it_does_not_name() {
 /// Every reading a node may come to of a world: what stands, the roles over time and the trust it is left with.
 fn state(w: &World, r: &Rules, v: &View) -> (Set, BTreeMap<Grant, Vec<(Key, Role)>>, bool) {
     let rd = judge(w, r, v);
-    let hist = if r.judging.spec() {
-        // what each grant gives over time
-        let p = as_walk(w, r, v).pass;
-        let grants: BTreeSet<Grant> = (0..w.commits.len()).filter_map(|i| w.sets(i)).chain(w.records.iter().copied()).collect();
-        let at = |e| (0..75).filter(|t| [1, 4].contains(&(t % 5))).map(|t| ((t, 0, 0), role_at(w, &p, e, (t, 0, 0)))).chain([((u32::MAX, 0, 0), rd.roles.get(&e).copied().unwrap_or(Out))]).collect::<Vec<(Key, Role)>>();
-        grants.into_iter().map(|e| (e, at(e))).filter(|x| x.1.iter().any(|v| v.1 > Out)).collect()
-    } else {
-        rd.hist
-    };
+    // what each grant gives over time
+    let grants: Vec<Grant> = (0..w.commits.len()).filter_map(|i| w.sets(i)).chain(w.records.iter().copied()).collect::<BTreeSet<_>>().into_iter().collect();
+    let times: Vec<u32> = (0..75).filter(|t| [1, 4].contains(&(t % 5))).chain([u32::MAX]).collect();
+    let of: Vec<(Grant, Key)> = grants.iter().flat_map(|&e| times.iter().map(move |&t| (e, (t, 0, 0)))).collect();
+    let mut hist: BTreeMap<Grant, Vec<(Key, Role)>> = BTreeMap::new();
+    for (&(e, k), role) in of.iter().zip(roles_at(w, r, v, &of)) {
+        hist.entry(e).or_default().push((k, role));
+    }
+    hist.retain(|_, x| x.iter().any(|v| v.1 > Out));
     (rd.applied, hist, open_loops(w, r, v).is_empty())
 }
 
@@ -362,8 +355,8 @@ fn any(from: u64, n: u64, r: &Rules, keeps: bool) -> crate::Findings<String> {
             f.failed(vec!["content: the sides do not enclose".into()], &format!("seed {}", from + i as u64));
         }
         // under the control, a leave of a grant that gives nothing then too
-        let p = as_walk(&w, r, &v).pass;
-        let idle = |y: &World, i: Id| r.judging == Judging::IdleLeaves && y.leave(i) && y.sets(i).is_some_and(|e| role_at(&w, &p, e, y.key(i)) == Out);
+        let p = standing(&w, r, &v);
+        let idle = |y: &World, i: Id| r.judging == Judging::IdleLeaves && y.leave(i) && y.sets(i).is_some_and(|e| p.role(&w, e, y.key(i)) == Out);
         for _ in 0..12 {
             let (mut x, mut made) = (w.clone(), 0);
             for _ in 0..6 {
@@ -396,14 +389,14 @@ fn any(from: u64, n: u64, r: &Rules, keeps: bool) -> crate::Findings<String> {
 /// A node on a side reads no role a store does not think may be held, and has every role it is
 /// sure of; and whatever stands could have applied.
 fn rosters(w: &World, r: &Rules, v: &View, seed: u64, f: &mut crate::Findings<String>) {
-    let p = as_walk(w, r, v).pass;
+    let p = standing(w, r, v);
     let s = sides_of(w, r, &v.held);
     let grants: BTreeSet<Grant> = (0..w.commits.len()).filter_map(|i| w.sets(i)).chain(w.records.iter().copied()).collect();
     for e in grants {
         for ts in (0..75).step_by(6) {
             for role in [Read, Write, Admin] {
                 let pos = (ts, 0, 0);
-                let here = role_at(w, &p, e, pos) >= role;
+                let here = p.role(w, e, pos) >= role;
                 let (sure, may) = some_side(w, &s, &[e], pos, role);
                 f.count("roles unsure", u64::from(sure != may));
                 if (sure && !here) || (here && !may) {
@@ -413,7 +406,7 @@ fn rosters(w: &World, r: &Rules, v: &View, seed: u64, f: &mut crate::Findings<St
             }
         }
     }
-    let could = signed::could(w, &v.held, signed::Could::Rule);
+    let could = could(w, &v.held);
     if p.applied.iter().any(|i| !could.contains(i)) {
         f.failed(vec!["could: what could not have applied stands".into()], &format!("seed {seed} {}", trace(w, r, v, &BTreeMap::new())));
     }
@@ -470,37 +463,6 @@ fn any_kind_of_write_holds() {
     for (what, w) in &f.fail {
         println!("{what}\n{w}");
     }
-}
-
-/// The worlds of purges, own covers and closes under this rule. A node stamps above all it holds (spec/crdt.md
-/// §2.2), so worlds with a list naming what is dated after it are passed over.
-fn other_worlds(n: u64, rules: &Rules) -> PStats {
-    let mut st = PStats::default();
-    for i in 0..n {
-        let m = purge_world(i, rules);
-        let w = &m.w;
-        if !(0..w.commits.len()).any(|r| (0..w.commits.len()).any(|j| w.in_frontier(r, j) && w.commits[j].ts > w.commits[r].ts)) {
-            purge_check(&m, rules, &mut st);
-        }
-    }
-    st
-}
-
-#[test]
-fn purges_covers_and_closes_hold_plain() {
-    let n = crate::env_u64("WORLDS").unwrap_or(400);
-    let r = Rules { judging: Judging::Spec, ..Rules::purging() };
-    let st = other_worlds(n, &r);
-    st.print("purges");
-    // a request that only a witness had falls, as today (issues/addenda-gaps.md)
-    assert!(st.worlds > n / 3 && st.failures() == st.fails.get("purge witnessed").copied().unwrap_or(0), "{:?}", st.first);
-    assert_eq!(other_worlds(n, &Rules { purge_addenda: true, ..r }).failures(), 0);
-    assert!(other_worlds(n, &Rules { own_cover: false, ..r }).fails.contains_key("own cover"));
-    assert!(other_worlds(n, &Rules { purge_at_key: true, ..r }).fails.contains_key("purge safety"));
-    let st = close_run_from(0, 5 * n, &LOOPS);
-    st.print("closes");
-    assert!(st.failures == 0, "{:?} {:?}", st.kinds, st.fail);
-    assert!(close_run_from(0, 5 * n, &Rules { close: Close::Off, ..LOOPS }).failures > 0);
 }
 
 /// Two ends of one grant both stand for keys (spec/commits.md §2 Basis): two leaves, a leave after a removal,
@@ -580,8 +542,8 @@ fn a_second_removal_asks_after_a_purge_too() {
     let q = w.request(BOB, 3, &[], A, Names::Aspect);
     w.grant(ALICE, 5, &[], A, BOB, Out, &[q]);
     w.grant(CAROL, 6, &[], A, BOB, Out, &[]);
-    let purged = |judging| judge(&w, &Rules { judging, ..Rules::purging() }, &View::all(&w)).purged.contains(&c);
-    assert!(purged(Judging::Walk) && !purged(Judging::Spec));
+    let purged = |judging| judge(&w, &Rules { judging, ..LOOPS }, &View::all(&w)).purged.contains(&c);
+    assert!(!purged(Judging::Spec));
 }
 
 /// Alice grants Bob write, with no list, not knowing that Carol made him an admin: he stays one, whichever came

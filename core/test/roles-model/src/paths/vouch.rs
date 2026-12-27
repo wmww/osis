@@ -91,7 +91,6 @@ struct Ask {
 struct Builder<'a> {
     f: &'a Facts,
     how: How,
-    rules: Rules,
     ids: Vec<Id>,
     vouches: Vec<Id>,
     give: BTreeMap<Id, usize>,
@@ -248,8 +247,7 @@ pub struct Built {
 
 pub fn build(f: &Facts, how: How, held: &Set) -> Built {
     let w = &f.w;
-    let rules = Rules::fixed();
-    let could = signed::could(w, held, signed::Could::Rule);
+    let could = loops::could(w, held);
     let mut ids: Vec<Id> = held.iter().copied().filter(|&i| w.grant_class(i) && w.well(i) && could.contains(&i)).collect();
     ids.sort_by_key(|&i| w.key(i));
     let on: Vec<Id> = held.iter().copied().filter(|&i| w.well(i) && on_removal(w, i).is_some()).collect();
@@ -257,7 +255,7 @@ pub fn build(f: &Facts, how: How, held: &Set) -> Built {
     let content: Vec<Id> = held.iter().copied().filter(|&i| w.well(i) && is_content(w, i)).collect();
     let flagged = |i: Id| flag_grant(w, i).is_some_and(|r| r < Role::Admin);
     let two = |i: Id| flagged(i) || (takes(w, i) && matches!(w.commits[i].kind, Kind::Grant { role, .. } if role > Role::None));
-    let mut b = Builder { f, how, rules, ids: ids.clone(), vouches, give: BTreeMap::new(), take: BTreeMap::new(), nodes: vec![], words: BTreeMap::new() };
+    let mut b = Builder { f, how, ids: ids.clone(), vouches, give: BTreeMap::new(), take: BTreeMap::new(), nodes: vec![], words: BTreeMap::new() };
     for &i in ids.iter().chain(&backs).chain(&content) {
         let n = b.node();
         b.give.insert(i, n);
@@ -272,7 +270,7 @@ pub fn build(f: &Facts, how: How, held: &Set) -> Built {
         }
         for (n, flag) in atoms {
             for e in w.rests(i).to_vec() {
-                let need = if w.grant_class(i) { need(w, &b.rules, i, e, flag) } else { Need::Role(if is_content(w, i) { Role::Write } else { Role::Admin }) };
+                let need = if w.grant_class(i) { need(w, i, e, flag) } else { Need::Role(if is_content(w, i) { Role::Write } else { Role::Admin }) };
                 let ways = b.ways(&Ask { i, key: key(w, i), need, names: vec![i], leaves: false }, e);
                 b.nodes[n].needs.push(ways);
             }
@@ -285,7 +283,7 @@ pub fn build(f: &Facts, how: How, held: &Set) -> Built {
             }
             if w.leave(i) && !w.rests(i).contains(&w.sets(i).unwrap()) {
                 let e = w.sets(i).unwrap();
-                let need = need(w, &b.rules, i, e, false);
+                let need = need(w, i, e, false);
                 let ways = b.ways(&Ask { i, key: key(w, i), need, names: vec![i], leaves: true }, e);
                 b.nodes[n].needs.push(ways);
             }

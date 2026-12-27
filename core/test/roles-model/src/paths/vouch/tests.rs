@@ -25,7 +25,7 @@ pub const TODAY: How = How { act: false, concede: false, ..RULE };
 #[test]
 #[ignore = "property"]
 fn the_rule_without_the_two_words_is_the_specs_plain() {
-    let rules = Rules { judging: loops::Judging::Spec, ..Rules::fixed() };
+    let rules = Rules::spec();
     let f = crate::family_on_every_core(9_000, 1, |seed, t: &mut Findings<String>| {
         let mut rng = Rng::thread(0x70a5, seed);
         let acts = 3 + rng.below(9);

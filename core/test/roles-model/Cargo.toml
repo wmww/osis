@@ -8,10 +8,6 @@ publish = false
 [lib]
 doctest = false
 
-[[bin]]
-name = "roles-model"
-test = false
-
 # Reference model: style lints off; correctness is checked by its tests.
 [lints.rust]
 unsafe_code = "forbid"

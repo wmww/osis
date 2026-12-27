@@ -124,7 +124,6 @@ Compare old and new code by instruction counts, never by wall time.
 **Oracles**
 - A differential counts and prints what it excludes over every world, never only over failing ones.
 - A `rejects` case asserting only the error class passes on any earlier rejection.
-- roles-model `family_run(stride)`: a stride sharing a factor with a dimension's size fixes that dimension.
 - An issue about a failure class keeps its script, not only its seed.
 
 ## Storms and oracle fixes

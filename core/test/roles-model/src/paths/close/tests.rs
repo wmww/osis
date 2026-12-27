@@ -7,7 +7,7 @@ fn read(w: &World, rules: &Rules) -> Reading {
 }
 
 fn with(close: Close) -> Rules {
-    Rules { close, ..Rules::fixed() }
+    Rules { close, ..Rules::spec() }
 }
 
 /// P2 writes G1 (P1's), G1 writes A1 (P3's); A2 is minted with G1.
@@ -26,13 +26,10 @@ fn an_un_made_holders_roles_end_at_its_close_record_grants_included() {
     w.push(P1, 5, &[], G1, Kind::Close);
     let after = w.content(P2, 7, &[G1], A1);
     let by_record = w.content(P2, 7, &[G1], A2);
-    let rd = read(&w, &Rules::fixed());
+    let rd = read(&w, &Rules::spec());
     assert!(rd.valid.contains(&before));
     assert!(!rd.valid.contains(&after) && !rd.valid.contains(&by_record));
     assert_eq!((rd.role(G1, A1), rd.role(G1, A2)), (Role::None, Role::None));
-    let off = read(&w, &with(Close::Off));
-    assert!(off.valid.contains(&after) && off.valid.contains(&by_record));
-    assert_eq!(off.role(G1, A1), Role::Write);
 }
 
 // spec: spec/permissions.md §1.5 Close (grant writes through the closed holder)
@@ -44,7 +41,7 @@ fn a_grant_through_a_closed_holder_stamped_after_its_close_does_not_apply() {
     let early = w.grant(P2, 3, &[G1], A1, P1, Role::Write, &[]);
     w.push(P1, 5, &[], G1, Kind::Close);
     let late = w.grant(P2, 7, &[G1], A1, P2, Role::Write, &[]);
-    let rd = read(&w, &Rules::fixed());
+    let rd = read(&w, &Rules::spec());
     assert!(rd.applied.contains(&early) && !rd.applied.contains(&late));
     assert_eq!((rd.role(P1, A1), rd.role(P2, A1)), (Role::Write, Role::None));
 }
@@ -56,11 +53,9 @@ fn a_close_is_final() {
     w.push(P1, 5, &[], G1, Kind::Close);
     let regrant = w.grant(P3, 8, &[], A1, G1, Role::Write, &[]);
     let c = w.content(P2, 9, &[G1], A1);
-    let rd = read(&w, &Rules::fixed());
+    let rd = read(&w, &Rules::spec());
     assert!(rd.applied.contains(&regrant));
     assert!(!rd.valid.contains(&c) && rd.role(G1, A1) == Role::None);
-    let nf = read(&w, &with(Close::NotFinal));
-    assert!(nf.valid.contains(&c) && nf.role(G1, A1) == Role::Write);
 }
 
 // spec: spec/validity.md §1.1 (Rests on)
@@ -73,11 +68,10 @@ fn a_close_falls_with_its_authors_removal_unless_listed() {
     let close = w.push(P2, 5, &[], G1, Kind::Close);
     let removal = w.grant(P1, 6, &[], G1, P2, Role::None, &[]);
     let c = w.content(P3, 7, &[G1], A1);
-    let rd = read(&w, &Rules::fixed());
-    assert!(rd.dropped.contains(&close) && rd.valid.contains(&c));
-    assert!(!read(&w, &with(Close::Unfallen)).valid.contains(&c));
+    let rd = read(&w, &Rules::spec());
+    assert!(!rd.applied.contains(&close) && rd.valid.contains(&c));
     w.edit(removal, |k| k.listing(Set::from([close])));
-    let rd = read(&w, &Rules::fixed());
+    let rd = read(&w, &Rules::spec());
     assert!(rd.applied.contains(&close) && !rd.valid.contains(&c));
 }
 
@@ -87,13 +81,12 @@ fn a_backdated_write_through_a_closed_holder_stands_until_the_targets_admin_cuts
     let mut w = base();
     w.push(P1, 5, &[], G1, Kind::Close);
     let backdated = w.content(P2, 4, &[G1], A1);
-    assert!(read(&w, &Rules::fixed()).valid.contains(&backdated));
+    assert!(read(&w, &Rules::spec()).valid.contains(&backdated));
     let removal = w.grant(P3, 8, &[], A1, G1, Role::None, &[]);
-    let rd = read(&w, &Rules::fixed());
-    assert!(rd.cuts.iter().any(|(e, _)| *e == (G1, A1)), "the removal takes G1's grant down as restored");
+    let rd = read(&w, &Rules::spec());
     assert!(!rd.valid.contains(&backdated));
     w.edit(removal, |k| k.listing(Set::from([backdated])));
-    assert!(read(&w, &Rules::fixed()).valid.contains(&backdated));
+    assert!(read(&w, &Rules::spec()).valid.contains(&backdated));
 }
 
 // spec: spec/permissions.md §1.5 Close, spec/history.md §11 Destruction; spec/history.md §11 Destruction (expiry)
@@ -102,13 +95,13 @@ fn a_destruction_closes_by_request_or_expiry() {
     let mut w = base();
     let q = w.request(P1, 5, &[], G1, Names::Destroy);
     let c = w.content(P2, 7, &[G1], A1);
-    let rd = read(&w, &Rules::fixed());
+    let rd = read(&w, &Rules::spec());
     assert!(rd.applied.contains(&q) && !rd.valid.contains(&c));
     let mut w = base();
     w.expires.insert(G1, 5);
     let before = w.content(P2, 4, &[G1], A1);
     let at = w.content(P2, 5, &[G1], A1);
-    let rd = read(&w, &Rules::fixed());
+    let rd = read(&w, &Rules::spec());
     assert!(rd.valid.contains(&before) && !rd.valid.contains(&at));
 }
 
@@ -123,7 +116,7 @@ fn of_two_groups_closing_each_other_the_earlier_close_stands() {
         let (t1, t2) = if first == G2 { (5, 6) } else { (6, 5) };
         let c2 = w.push(P1, t1, &[G1], G2, Kind::Close);
         let c1 = w.push(P2, t2, &[G2], G1, Kind::Close);
-        let rd = read(&w, &Rules::fixed());
+        let rd = read(&w, &Rules::spec());
         assert_eq!((rd.applied.contains(&c2), rd.applied.contains(&c1)), (first == G2, first == G1), "{first}");
     }
 }
@@ -133,25 +126,23 @@ fn of_two_groups_closing_each_other_the_earlier_close_stands() {
 #[test]
 #[ignore = "property"]
 fn close_worlds_hold_plain() {
-    let st = close_run_from(0, 3_000, &Rules::fixed());
+    let st = close_run_from(0, 3_000, &Rules::spec());
     st.print("paths-close");
     assert_eq!(st.failures, 0, "{:?}", st.fail.first());
-    assert!(st.get("closes dropped") > 0 && st.get("as self-removals") > 0 && st.get("re-grants after close") > 0);
+    assert!(st.get("closes fallen") > 0 && st.get("as self-removals") > 0 && st.get("re-grants after close") > 0);
 }
 
 // spec: spec/permissions.md §1.5 Close (the search, the gate's size)
 #[test]
 #[ignore = "property"]
 fn close_worlds_hold_large() {
-    let st = close_run_from(3_000, 30_000, &Rules::fixed());
+    let st = close_run_from(3_000, 30_000, &Rules::spec());
     assert_eq!(st.failures, 0, "{:?}", st.fail.first());
 }
 
+// (control: a close that ends no role)
 #[test]
 #[ignore = "property"]
-fn each_close_control_fails_plain() {
-    for (m, kind) in [("paths-close-off", "after close"), ("paths-close-not-final", "final"), ("paths-close-unfallen", "as self-removals")] {
-        let st = close_run_from(0, 3_000, &close_rules(m).unwrap());
-        assert!(st.kinds.get(kind).copied().unwrap_or(0) > 0, "{m} fails no {kind}");
-    }
+fn a_close_ending_nothing_fails_plain() {
+    assert!(close_run_from(0, 3_000, &with(Close::Off)).kinds.contains_key("after close"));
 }

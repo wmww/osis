@@ -600,26 +600,13 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
 pub fn purge_run_from(start: u64, n: u64, rules: &Rules) -> PStats {
     crate::on_every_core(|th, threads, st: &mut PStats| {
         for i in (start + th as u64..start + n).step_by(threads) {
-            purge_check(&purge_world(i, rules), rules, st);
+            // (a removal whose list names what is dated after it is no honest one)
+            let m = purge_world(i, rules);
+            let ids = || 0..m.w.commits.len();
+            if !ids().any(|r| ids().any(|j| m.w.in_frontier(r, j) && m.w.commits[j].ts > m.w.commits[r].ts)) {
+                purge_check(&m, rules, st);
+            }
         }
-    })
-}
-
-/// The rules of `paths-purge[-variant]`: the draft's (`Rules::purging`), `-fixed` (the `author`
-/// class alone), `-addenda` (an addendum vouches for a purge request: OPEN-proposed), `-at-key` (a
-/// request's right read at its key alone: "gone means gone"), `-no-copies`, `-no-own-cover`.
-pub fn purge_rules(mode: &str) -> Option<Rules> {
-    let p = Rules::purging();
-    Some(match mode.strip_prefix("paths-purge")? {
-        "" => p,
-        "-fixed" => Rules::fixed(),
-        "-addenda" => Rules { purge_addenda: true, ..p },
-        "-at-key" => Rules { purge_at_key: true, ..p },
-        "-no-copies" => Rules { purge_copies: false, ..p },
-        "-no-own-cover" => Rules { own_cover: false, ..p },
-        "-list-any-cut" => Rules { answers: Answers::AnyCut, ..p },
-        "-list-own-cut" => Rules { answers: Answers::PerCut, ..p },
-        _ => return None,
     })
 }
 

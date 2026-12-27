@@ -1172,7 +1172,7 @@ fn body_held_at(g: &mut impl Ground, s: &Unit, id: &BodyId, sources: &mut Option
             *srcs = f();
         }
         // a peer the roster gives nothing, as one that leaves by the same self-removal, holds nothing for those
-        // who stay (roles-model leave, control `-any-source`)
+        // who stay
         // (asked last: it moves with every connection)
         for &(conn, src, left) in srcs.iter() {
             if holds_entry(g, s, &b, first, conn, &src, left) && !g.leavers(s).contains(&conn) {

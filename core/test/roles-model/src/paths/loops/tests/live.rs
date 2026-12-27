@@ -267,7 +267,7 @@ fn agrees(from: u64, n: u64) -> (u64, u64, u64) {
             let before: Set = (0..k).filter(|&i| l.trust[i]).collect();
             opened += l.arrive(act(ts, by, to, out, names)) as u64;
             // (a leave by somebody who never had a grant could not have applied: it is not held)
-            let could = signed::could(&w, &(0..=k).collect(), signed::Could::Rule);
+            let could = could(&w, &(0..=k).collect());
             let kept: BTreeSet<Id> = (0..=k).filter(|&i| l.on[i] == Some(true) && could.contains(&i)).collect();
             let v = View { trust: (0..=k).filter(|&i| l.trust[i]).collect(), ..View::all(&w) };
             let (b, s) = settled(&w, &LOOPS, &v);

@@ -1,6 +1,5 @@
-//! Hand worlds: one counterpart per rule-naming hand test of roles-model `paths` (src/paths/tests.rs,
-//! same names), each read here and by the model at the views the model's test reads, so every
-//! rule has a small named world besides the random runs (`agree`).
+//! Hand worlds: one per rule, each read by `Paths` and by the model (`agree`), so every rule has a small named world
+//! besides the random ones.
 //! spec/permissions.md §1, §2, spec/validity.md §1.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -211,7 +210,7 @@ fn a_self_rewrite_keeps_no_admin_its_grant_lost() {
     }
 }
 
-// roles-model `a_marked_hop_under_a_removal_with_a_list`: a grant along a marked direct hop of a
+// A grant along a marked direct hop of a
 // detached thing, under a removal listing other writes, and the grant or not.
 #[test]
 fn a_marked_hop_under_a_removal_with_a_list() {
@@ -521,8 +520,7 @@ fn a_link_redemption_grants_once_and_ends_the_link() {
 }
 
 // spec/links.md §1 Single use: a single-use link redeemed twice, the sharer listing what it saw, at nodes
-// trusting nothing and trusting the removal; roles-model
-// `a_single_use_link_redeemed_twice_stays_with_the_redemption_the_sharer_listed`, its worlds.
+// trusting nothing and trusting the removal.
 #[test]
 fn a_single_use_link_redeemed_twice_stays_with_the_redemption_the_sharer_listed() {
     // (the unseen redeemer's ts, the seen redeemer's ts, the sharer lists the unseen one's too, single use)

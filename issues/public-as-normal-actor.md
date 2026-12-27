@@ -46,7 +46,7 @@ Core must not restrict sound, consistent actor behavior just because some grants
 - **`core/engine/src/keys/read.rs`**:
   - Update `derives_from` to return `None` when `mint_admin` is `Tid::PUBLIC` (sealed read key from first commit, like a key-actor mint admin).
 - **`core/engine/src/sync/peers.rs` and `core/sync/`**:
-  - Verify `path_role`, `stamps`, `deletes`, and `along_key` for writers acting through `Tid::PUBLIC`, including ensuring blind stores can verify the signing key of an author acting through `the public` even when that author is not on the target's grants.
+  - Verify `stamps`, `deletes`, and `along_key` for writers acting through `Tid::PUBLIC`, including ensuring blind stores can verify the signing key of an author acting through `the public` even when that author is not on the target's grants.
 - **`core/osis/src/share.rs`**:
   - Update doc comments on `ActorKind::Public` and `Osis::grant` (remove the read-only / no-`may_grant` restriction).
 

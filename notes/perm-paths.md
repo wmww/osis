@@ -66,5 +66,5 @@ Counted at n and 10n in `core/perm/tests/it/paths/counts.rs`, in parts read.
 
 ## The comparison
 - `core/perm/tests/it/paths/live.rs`: worlds of every kind of role write, of admins that mostly revoke each other, of content with addenda and covers, and of purges and own covers. Commits come and go in batches, with choices. After every update both readings are as from scratch; after every batch and choice all of it is as roles-model `Judging::Spec`, the trust set and the forks among it.
-- Tiny, story, content, purge and close worlds are read once each, from scratch. `hand*.rs`: a hand world per rule. `shapes.rs`: hostile shapes no generator makes.
+- Tiny, content, purge and close worlds are read once each, from scratch. `hand*.rs`: a hand world per rule. `shapes.rs`: hostile shapes no generator makes.
 - The model keeps an idle act for a self-revoke's and an ended value's giving, and one value per grant for what it lets grant; the comparison leaves those out.

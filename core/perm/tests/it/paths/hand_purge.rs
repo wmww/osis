@@ -1,10 +1,5 @@
-//! Hand worlds of purge requests' rights and own covers: counterparts of the rule-naming hand
-//! tests of roles-model `paths::purge` (src/paths/purge/tests.rs, same names; not the two of
-//! `purge_addenda`) that read a request's right or an own cover, read by the walk and the model
-//! at the model test's views (`agree`, under `Rules::purging`: every request's right compared),
-//! with the walk's reading asserted; then the walk's own worlds (a destruction by a writer, a
-//! backdated cut giving a right back, an own cover by another author's lowering). What a request
-//! names, and so what is purged, is the engine's (`retention::purge`).
+//! Hand worlds of purge requests' rights and own covers, each read by `Paths` and by the model (`agree`), with the
+//! reading asserted. What a request names, and so what is purged, is the engine's (`retention::purge`).
 //! spec/history.md §2 Holding a role, §11 Destruction; spec/validity.md §2.6 Own cover.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 

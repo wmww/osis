@@ -26,7 +26,7 @@ Layout: spec/wire.md §4 field 2, spec/crypto.md §4 Path entry. The purge autho
 ## Whom a write is by
 - One purge author per commit, on every thing's path: the author, a listed thing, or the thing written.
 - `act_as(X)` states the path to X, X, then X's path to each thing, X as purge author. Where some thing written is reached through no path naming X, the write is refused (`Error::Permission`, `engine::write::stated_paths`): a write acts only as things on its path. What it gives up: labelling a write as by an identity whose authority does not reach what it writes; granting X a role gives the same label with a checked path.
-- A write by the thing it writes (`[…, T]` on T) is purged by no request of its author as such: a request's path never lists the thing it is on (roles-model `a_write_by_the_thing_it_writes_is_purged_by_no_request_by_author`).
+- A write by the thing it writes (`[…, T]` on T) is purged by no request of its author as such: a request's path never lists the thing it is on.
 
 ## The engine's choice
 Each thing's own path with the fewest grants, then the fewest direct marks (`write::path_with`). So a far mint ancestor's own direct grant is stated before the descent, and the write rests on that one grant: a revoke further up the chain does not drop it. Through X where acting for X. The clear form where it serves and tells nothing, else split. Never a longer route for one thing so that one path serves all: a part rests on its stated path's grants alone.
@@ -51,7 +51,7 @@ An own thing's path costs 2 B; each listed thing 16 B more; a direct mark 2 B. A
 
 ## Rejected
 - **Refuse or split a multi-path write**: a write is one commit or refused, never split (spec/overview.md, Commits), and refusing one loses writes users make.
-- **Reading a hop as direct or descent by the direct grants held** (no mark): any admin of T, by granting the ancestor a lesser direct role, would turn its earlier writes by descent into writes through that grant (roles-model `a_hop_read_by_the_direct_grants_held_lets_another_admin_void_a_mint_ancestors_writes`).
+- **Reading a hop as direct or descent by the direct grants held** (no mark): any admin of T, by granting the ancestor a lesser direct role, would turn its earlier writes by descent into writes through that grant.
 - **Listing every thing on a path** (no descent): 16 B per nesting level on every commit.
 - **A salted hash per thing, each path in its sections**: a path is header data; in a section it is missing exactly where header readers need it.
 - **The key in the header alone**: a re-encryption under a later key reaches readers lacking the entry's.

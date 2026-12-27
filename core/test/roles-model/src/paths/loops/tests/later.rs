@@ -152,7 +152,7 @@ fn later(from: u64, n: u64, r: &Rules, choices: bool) -> Findings<String> {
 fn what_fell_moves_no_later_reading_plain() {
     let f = later(0, 3_000, &LOOPS, false);
     assert!(f.failures == 0 && f.get("made up") > 1_000, "{:?} {:?}", f.kinds, f.fail);
-    let f = later(0, 3_000, &rules(None, Judging::Forced), false);
+    let f = later(0, 3_000, &but(Judging::Forced), false);
     assert!(f.kinds.contains_key("later"), "{:?}", f.kinds);
 }
 
@@ -162,7 +162,7 @@ fn what_fell_moves_no_later_reading_plain() {
 fn what_fell_moves_no_later_reading() {
     let e = |k: &str, d: u64| crate::env_u64(k).unwrap_or(d);
     let judging = if std::env::var("JUDGING").as_deref() == Ok("forced") { Judging::Forced } else { Judging::Spec };
-    let f = later(e("FROM", 0), e("WORLDS", 100_000), &rules(None, judging), e("CHOICES", 0) == 1);
+    let f = later(e("FROM", 0), e("WORLDS", 100_000), &but(judging), e("CHOICES", 0) == 1);
     f.print(&format!("{judging:?}"));
     for (what, w) in &f.fail {
         println!("{what}\n{w}");

@@ -1,8 +1,5 @@
-//! Hand worlds of step 3b: one counterpart per rule-naming hand test of roles-model `paths` on
-//! content, addenda, covers and purges (src/paths/tests.rs, same names), read by the walk
-//! and the model at the views the model's test reads (`agree`: statuses, histories, roles, void
-//! trusted writes, every delta's validity, copies, purges, forks), with the walk's own reason
-//! where the rule is named; then the walk's own worlds for spec sentences no model test reaches.
+//! Hand worlds of content, addenda, snapshots and purges, each read by `Paths` and by the model (`agree`), with
+//! the reading asserted where the rule is named.
 //! spec/validity.md §1, §2, spec/history.md §2.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -13,7 +10,6 @@ use osis_perm::paths::{Commit, Content, Delta, DeltaClass, GrantWrite, Moves, Pa
 use osis_perm::{Grant, Frontier, WriteId};
 use roles_model::paths::*;
 use roles_model::Role::{Admin, None as Gone, Write};
-use roles_model::Rng;
 use std::collections::{BTreeMap, BTreeSet};
 
 // ---- Safety and liveness ----
@@ -318,14 +314,16 @@ fn a_removed_authors_backdated_purge_takes_nothing() {
 // for good (the accepted window).
 #[test]
 fn a_cover_by_a_writer_not_yet_holding_the_removal_carries_the_late_write() {
-    let s = Setup { x_a2: 0, ..Setup::default() };
-    let m = Sim::build(&s, &Rules::fixed(), &[Move { kind: 35, ts: 7, made: 7 }], &mut Rng(1));
-    let late = *m.hostile_moves.keys().next().unwrap();
-    for n in [B, K, RD, RD3] {
-        let v = m.view(n, &Rules::fixed());
-        agree(&m.w, &v);
-        let (_, p) = walk(&m.w, &v);
-        assert!(p.copies().contains(&model_cid(&m.w, late)), "node {n}");
+    let (mut w, ..) = paired();
+    w.push(H, 1, &[A], T1, Kind::set(A2, Write));
+    let r = w.grant(H, 6, &[], A, X, Gone, &[]);
+    let late = w.content(X, 7, &[A], T1);
+    w.push(K, 8, &[A2], T1, Kind::Cover { carries: Set::from([late]) });
+    for trust in [&[][..], &[r]] {
+        let v = all(&w, trust);
+        agree(&w, &v);
+        let (_, p) = walk(&w, &v);
+        assert!(p.copies().contains(&model_cid(&w, late)) && verdict(&w, &v, late) != Some(Content::Valid), "{trust:?}");
     }
 }
 
@@ -374,7 +372,7 @@ fn a_reader_holding_its_evidence_reads_as_a_member() {
     agree(&w, &View { held: evidence(&w, &unit, &held), trust: Set::from([r]) });
 }
 
-// ---- The walk's own: spec sentences no model test reaches ----
+// ---- What a small world does not reach ----
 
 fn role_class(on: u32, path: &[u32]) -> Part {
     let d = Delta { aspect: Ak::new("keys.0").unwrap(), needs: R::Admin, purge_author: 0, class: DeltaClass::RoleClass };

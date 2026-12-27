@@ -26,7 +26,6 @@ fn content(w: &mut World, n: Thing, t: u32, path: &[Thing], by: PurgeBy) -> Id {
 /// Each named delta is judged alone by the members of its purge-by set the request holds
 /// (draft §6): a writer's request by whole aspect takes the `writer` deltas and its own
 /// `author_or_admin` one, never an `admin` delta or another author's; an admin's takes them all.
-/// `fixed` reads requests by author alone.
 #[test]
 fn a_request_holds_each_class_of_its_named_deltas_alone() {
     let mut w = base();
@@ -34,11 +33,10 @@ fn a_request_holds_each_class_of_its_named_deltas_alone() {
     let other = content(&mut w, B, 2, &[A], PurgeBy::AuthorOrAdmin);
     let own = content(&mut w, W, 2, &[], PurgeBy::AuthorOrAdmin);
     let any = content(&mut w, B, 2, &[A], PurgeBy::Writer);
-    let by_w = w.request(W, 3, &[], T1, Names::Aspect);
-    assert_eq!(read(&w, &Rules::purging(), &[]).purged, Set::from([own, any]));
+    w.request(W, 3, &[], T1, Names::Aspect);
+    assert_eq!(read(&w, &Rules::spec(), &[]).purged, Set::from([own, any]));
     w.request(B, 4, &[A], T1, Names::Aspect);
-    assert_eq!(read(&w, &Rules::purging(), &[]).purged, Set::from([adm, other, own, any]));
-    assert!(read(&w, &Rules::fixed(), &[]).purged.is_empty(), "{by_w}");
+    assert_eq!(read(&w, &Rules::spec(), &[]).purged, Set::from([adm, other, own, any]));
 }
 
 /// A removed author's backdated request by whole aspect, and its backdated destruction, take
@@ -53,11 +51,11 @@ fn a_removed_authors_backdated_request_or_destruction_takes_nothing() {
         let q = w.request(X, 5, &[A], T1, names);
         let r = w.grant(H, 6, &[], A, X, Gone, &[]);
         for trust in [vec![], vec![r]] {
-            assert!(read(&w, &Rules::purging(), &trust).purged.is_empty(), "{names:?} {trust:?}");
+            assert!(read(&w, &Rules::spec(), &trust).purged.is_empty(), "{names:?} {trust:?}");
         }
-        assert_eq!(read(&w, &Rules { purge_at_key: true, ..Rules::purging() }, &[r]).purged.contains(&h), names == Names::Aspect, "{names:?}");
+        assert_eq!(read(&w, &Rules { purge_at_key: true, ..Rules::spec() }, &[r]).purged.contains(&h), names == Names::Aspect, "{names:?}");
         w.edit(r, |k| k.listing(Set::from([q])));
-        assert!(read(&w, &Rules::purging(), &[r]).purged.contains(&h), "{names:?}");
+        assert!(read(&w, &Rules::spec(), &[r]).purged.contains(&h), "{names:?}");
     }
 }
 
@@ -76,10 +74,10 @@ fn a_destruction_falls_with_a_later_cut_as_any_request() {
         let q = w.request(Z, 4, path, T1, Names::Destroy);
         let r = w.grant(H, 6, at, grant, Z, Gone, &[]);
         for trust in [vec![], vec![r]] {
-            assert!(!read(&w, &Rules::purging(), &trust).purged.contains(&h), "{on_thing} {trust:?}");
+            assert!(!read(&w, &Rules::spec(), &trust).purged.contains(&h), "{on_thing} {trust:?}");
         }
         w.edit(r, |k| k.listing(Set::from([q])));
-        assert!(read(&w, &Rules::purging(), &[r]).purged.contains(&h), "{on_thing}");
+        assert!(read(&w, &Rules::spec(), &[r]).purged.contains(&h), "{on_thing}");
     }
 }
 
@@ -91,7 +89,7 @@ fn a_destruction_falls_with_a_later_cut_as_any_request() {
 #[ignore = "issues/addenda-gaps.md"]
 fn repro_a_request_only_a_witness_received_stands() {
     let (w, h) = witnessed();
-    assert!(read(&w, &Rules::purging(), &[]).purged.contains(&h));
+    assert!(read(&w, &Rules::spec(), &[]).purged.contains(&h));
 }
 
 fn witnessed() -> (World, Id) {
@@ -108,7 +106,7 @@ fn witnessed() -> (World, Id) {
 /// write right, so H's admin delta stays.
 #[test]
 fn an_addendum_by_a_holder_of_the_class_keeps_a_request() {
-    let rules = Rules { purge_addenda: true, ..Rules::purging() };
+    let rules = Rules { purge_addenda: true, ..Rules::spec() };
     let (w, h) = witnessed();
     for trust in [vec![], vec![w.commits.len() - 2]] {
         assert!(read(&w, &rules, &trust).purged.contains(&h), "{trust:?}");
@@ -125,8 +123,7 @@ fn an_addendum_by_a_holder_of_the_class_keeps_a_request() {
 
 /// A request reaches a write a node holds only as a valid cover's copy (spec/history.md §8 Purge,
 /// Without the header): K compacts T1 carrying B's write; LJ holds the cover and B's later request,
-/// not the write. Under `purging` it reads the copy purged, as a node holding the write does;
-/// `fixed` (held deltas alone) leaves the copy showing at LJ.
+/// not the write. It reads the copy purged, as a node holding the write does.
 #[test]
 fn a_request_reaches_the_copy_of_a_write_the_node_does_not_hold() {
     let mut w = base();
@@ -135,17 +132,14 @@ fn a_request_reaches_the_copy_of_a_write_the_node_does_not_hold() {
     w.push(K, 3, &[A2], T1, Kind::Cover { carries: Set::from([d]) });
     w.purge(B, 4, &[A], T1, B);
     let late = View::all(&w).without(&[d]);
-    for (rules, copy) in [(Rules::purging(), true), (Rules::fixed(), false)] {
-        assert!(read(&w, &rules, &[]).purged.contains(&d));
-        let rd = judge(&w, &rules, &late);
-        assert!(rd.copied.contains(&d));
-        assert_eq!(rd.purged.contains(&d), copy);
-    }
+    assert!(read(&w, &Rules::spec(), &[]).purged.contains(&d));
+    let rd = judge(&w, &Rules::spec(), &late);
+    assert!(rd.copied.contains(&d) && rd.purged.contains(&d));
 }
 
 /// An own cover stands while the removal naming it applies (draft §5.2 Own cover): H forgot X's
 /// write under its own cover S and its removal of X names S; B later removes H listing the removal
-/// but not S (it had not received it). Under `purging` X's write shows at H by S's copy; judged as
+/// but not S (it had not received it). X's write shows at H by S's copy; judged as
 /// any cover, S falls with B's cut and the write H's removal kept is gone at H. B listing nothing,
 /// H's removal falls and S with it under both.
 #[test]
@@ -161,8 +155,8 @@ fn an_own_cover_stands_while_its_removal_applies() {
         let rh = w.grant(B, 9, &[], A, H, Gone, &got);
         let at_h = View::all(&w).without(&[x]).trusting(&[r, rh]);
         let shows = |rules: &Rules| judge(&w, rules, &at_h).shows(x);
-        assert_eq!(shows(&Rules::purging()), listed);
-        assert!(!shows(&Rules { own_cover: false, ..Rules::purging() }));
+        assert_eq!(shows(&Rules::spec()), listed);
+        assert!(!shows(&Rules { own_cover: false, ..Rules::spec() }));
     }
 }
 
@@ -182,7 +176,7 @@ fn an_own_cover_stands_while_its_removal_applies_whatever_it_takes_here() {
     let rh = w.grant(B, 9, &[], A, H, Gone, &got);
     // the grant of X (commit 0) not held: the removal applies and takes nothing
     let v = View::all(&w).without(&[0, x]).trusting(&[r, rh]);
-    let rd = judge(&w, &Rules::purging(), &v);
+    let rd = judge(&w, &Rules::spec(), &v);
     assert!(rd.applied.contains(&r) && rd.valid.contains(&s) && rd.shows(x));
 }
 
@@ -197,7 +191,7 @@ fn an_own_cover_whose_path_gave_no_role_stands_by_nothing() {
     w.own_cover(s);
     w.grant(H, 6, &[], A, Z, Admin, &[]);
     let r = w.grant(Z, 7, &[], A, B, Gone, &[s, d]);
-    let rd = read(&w, &Rules::purging(), &[r]);
+    let rd = read(&w, &Rules::spec(), &[r]);
     assert!(rd.applied.contains(&r) && !rd.valid.contains(&s));
 }
 
@@ -208,7 +202,7 @@ fn an_own_cover_whose_path_gave_no_role_stands_by_nothing() {
 /// request made after the removal is witnessed by no one.
 #[test]
 fn a_request_made_after_the_removal_is_kept_by_no_witness() {
-    let rules = Rules { purge_addenda: true, ..Rules::purging() };
+    let rules = Rules { purge_addenda: true, ..Rules::spec() };
     let mut w = base();
     let h = content(&mut w, H, 2, &[A], PurgeBy::Admin);
     let q = w.request(X, 4, &[A], T1, Names::Aspect);
@@ -220,27 +214,23 @@ fn a_request_made_after_the_removal_is_kept_by_no_witness() {
 }
 
 /// Purge worlds at small size: the draft's purge rules hold every
-/// required gate but `purge witnessed` (finding 41), which its fix closes; `fixed` (the `author`
-/// class alone) fails `purge kept` (classes, selectors, copies owed); `-purge-at-key` and
-/// `-list-any-cut` fail safety.
+/// required gate but `purge witnessed` (finding 41), which its fix closes; a right read at its key alone
+/// fails safety.
 #[test]
 #[ignore = "property"]
 fn purge_worlds_hold_plain() {
     let n = 400;
-    let st = purge_run_from(0, n, &Rules::purging());
+    let st = purge_run_from(0, n, &Rules::spec());
     st.print("paths-purge");
     let others: u64 = st.fails.iter().filter(|(k, _)| **k != "purge witnessed").map(|(_, n)| n).sum();
     assert!(others == 0 && st.fails.contains_key("purge witnessed"), "{:?} {:?}", st.fails, st.first);
     for k in ["purge kept", "purge safety", "alike", "could hold", "own cover", "bodies"] {
         assert!(st.checked.get(k).is_some_and(|n| *n > 0), "no {k} check ran");
     }
-    let st = purge_run_from(0, n, &Rules { purge_addenda: true, ..Rules::purging() });
+    let st = purge_run_from(0, n, &Rules { purge_addenda: true, ..Rules::spec() });
     assert!(st.failures() == 0, "{:?} {:?}", st.fails, st.first);
-    assert!(purge_run_from(0, n, &Rules::fixed()).fails.contains_key("purge kept"));
-    assert!(purge_run_from(0, n, &Rules { purge_at_key: true, ..Rules::purging() }).fails.contains_key("purge safety"));
-    assert!(purge_run_from(0, n, &Rules { own_cover: false, ..Rules::purging() }).fails.contains_key("own cover"));
-    // a cut's list answering every cut of the path: the hostile party's requests along [ORG] past B's cut
-    assert!(purge_run_from(0, n, &Rules { answers: Answers::AnyCut, ..Rules::purging() }).fails.contains_key("purge safety"));
+    assert!(purge_run_from(0, n, &Rules { purge_at_key: true, ..Rules::spec() }).fails.contains_key("purge safety"));
+    assert!(purge_run_from(0, n, &Rules { own_cover: false, ..Rules::spec() }).fails.contains_key("own cover"));
 }
 
 /// As `purge_worlds_hold_plain` at the gate's size (4,000 worlds a rule set, about 16 CPU-s each):
@@ -249,11 +239,11 @@ fn purge_worlds_hold_plain() {
 #[test]
 #[ignore = "property"]
 fn purge_worlds_hold_large() {
-    let st = purge_run_from(0, 4000, &Rules::purging());
+    let st = purge_run_from(0, 4000, &Rules::spec());
     // the noted counts are the run's to read
     st.print("paths-purge");
     let others: u64 = st.fails.iter().filter(|(k, _)| **k != "purge witnessed").map(|(_, n)| n).sum();
     assert!(others == 0 && st.fails.contains_key("purge witnessed"), "{:?} {:?}", st.fails, st.first);
-    let st = purge_run_from(0, 4000, &Rules { purge_addenda: true, ..Rules::purging() });
+    let st = purge_run_from(0, 4000, &Rules { purge_addenda: true, ..Rules::spec() });
     assert!(st.failures() == 0, "{:?} {:?}", st.fails, st.first);
 }

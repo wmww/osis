@@ -29,7 +29,7 @@ Two texts, carried by whatever means the users have (a QR code, the clipboard).
 
 Whoever holds an offer can pair a node of their own with it. It has no expiry: it is good once, while the `Offering` is kept.
 
-A new node gets no record of which commits its pairer saw first. One paired after a backdated fork takes the side the dates give, under which its pairer may have no role (roles-model: `a_node_paired_with_its_pairers_trust_entries_is_a_member_at_itself`).
+A new node gets no record of which commits its pairer saw first. One paired after a backdated fork takes the side the dates give, under which its pairer may have no role.
 
 A node coming back after revoke is paired as a new thing with a new key. Granting the old one again would bring back every write its key made after the revoke.
 
@@ -63,9 +63,9 @@ A copied key store is different from a lost node: grant the node root a new key 
 A reader of a thing sees which node root wrote each change, when each was granted and by whom. Where A has or had a role, it also sees A's permissions unit: every node A has or had, with which role and since when (spec/sync-judgement.md §2 Permissions units). So does whoever knows A's tid. Nothing links a node's activity across accounts.
 
 ## Models
-Each rule has a control: the model with the rule off fails. Searches: core/test/roles-model/README.md.
+Each rule has a control: the model with the rule off fails. It is in git (`git show db9ebab027:core/test/roles-model/src/leave.rs`).
 
-**Leaving** (`leave`; spec/keys.md §12). A leaves a thing T by a commit any of its nodes may make. One rule: a node of the leaver that may not rotate T judges T's keys as if the leave were not applied, until the leave is out. Each weaker rule fails:
+**Leaving** (spec/keys.md §12). A leaves a thing T by a commit any of its nodes may make. One rule: a node of the leaver that may not rotate T judges T's keys as if the leave were not applied, until the leave is out. Each weaker rule fails:
 - **Not rotating first where it may** (security): a node leaving T through A while it still writes T directly would go on under a key A's other nodes open.
 - **Counting the leaver's own nodes as holding the leave** (data loss): two nodes of A see each other hold it, drop T, and no node that stays ever gets it.
 - **Not waiting for the other leavers**: once a blind store has the leave the first node drops, and the second never learns of it.

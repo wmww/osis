@@ -19,11 +19,6 @@ libc.workspace = true
 bitflags.workspace = true
 num-traits.workspace = true
 
-[[bin]]
-name = "text-bench"
-test = false
-path = "src/bin/text_bench.rs"
-
 # Reference model: style lints off; correctness is checked by its tests.
 [lints.rust]
 unsafe_code = "forbid"

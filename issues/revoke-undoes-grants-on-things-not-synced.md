@@ -3,7 +3,7 @@
 > Priority: critical
 > Tags: perm, spec, security, tess-call
 
-Grants and revokes: roles-model `a_removal_far_away_keeps_what_an_admin_of_the_thing_signs` shows it and the direction. The making is read, not run.
+Grants and revokes: modelled once, with the direction (`git show db9ebab027:core/test/roles-model/src/paths/signed/tests.rs`). The making is read, not run.
 
 ## What happens
 Org has admin on a thing D. Alice syncs Org and not D. Bob, by his admin on Org, grants Dave write on D and revokes Mallory from D. Dave writes for months, and all who sync D have everything. Then Alice revokes Bob from Org.
@@ -26,7 +26,7 @@ A unit that holds M's role commits up to the revoke that cut the making is no an
 ## The rule is not vision's
 vision/permissions.md (Revocation) keeps what the remaining writers had synced, and makes no exception for grants and revokes.
 
-The reason for the exception (notes/revoking.md, Nothing vouches for a role write): a revoked admin and a revoked friend could vouch for each other's backdated role writes, and no node can tell that from an honest vouch. roles-model `a_removal_the_remover_did_not_hold_is_undone` holds the two worlds.
+The reason for the exception (notes/revoking.md, Nothing vouches for a role write): a revoked admin and a revoked friend could vouch for each other's backdated role writes, and no node can tell that from an honest vouch.
 
 ## Direction
 notes/studies/vouching.md: an admin of the thing who had the act before the revoke vouches for it, unasked, and it then stands on that admin's word. Modelled, a making included; not built.

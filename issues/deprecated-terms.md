@@ -26,4 +26,3 @@ One job, with nothing else in flight, no behaviour changed. The words: notes/ter
 ## Old concepts
 Still built, so their words stay until they change: never call one by a new name.
 - **May-grant**, one flag where vision has three levels: issues/deputize.md.
-- **Verdicts, seeds, drops, audits**: words of the old role walk, in notes/reference-models.md, Findings (paths). They go with it: issues/roles-model-old-walk.md.

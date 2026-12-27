@@ -20,13 +20,13 @@ use crate::common::{seeded, sharded};
 use osis_base::{Ak, CommitId, Actor, Role, KeyActorId, Tid, Ts, Time};
 use osis_perm::paths::{Commit, Content, Delta, DeltaClass, GrantWrite, Key, Part, PartKind, Paths, Right, Side, Verdict};
 use osis_perm::{Grant, Frontier, WriteId};
-use roles_model::paths::loops::{self, Judging};
-use roles_model::paths::{self as m, Honesty, Id, Kind, Rules, Thing, TinyMode, View, World};
+use roles_model::paths::loops;
+use roles_model::paths::{self as m, Id, Kind, Rules, Thing, TinyKind, View, World};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The model's rules: the spec's.
 pub fn rules() -> Rules {
-    Rules { judging: Judging::Spec, ..Rules::purging() }
+    Rules::spec()
 }
 
 pub fn tid(t: Thing) -> Tid {
@@ -370,8 +370,7 @@ pub fn every_order(w: &World) {
     });
 }
 
-/// A world named for the roles-model test it mirrors (or the walk's own, said so), and the trust
-/// sets that test reads it under, every commit held.
+/// A named world, and the trust sets it is read under, every commit held.
 pub type Row = (&'static str, fn() -> (World, Vec<Vec<Id>>));
 
 /// Each row's world read alike by the walk and the model under each of its trust sets
@@ -407,52 +406,16 @@ pub fn may_grant_world() -> World {
     w
 }
 
-const MODES: [TinyMode; 12] = [
-    TinyMode { flags: false, detached: false, keys: false, honest: Honesty::None },
-    TinyMode { flags: true, detached: false, keys: false, honest: Honesty::None },
-    TinyMode { flags: false, detached: true, keys: false, honest: Honesty::None },
-    TinyMode { flags: false, detached: false, keys: false, honest: Honesty::Lists },
-    TinyMode { flags: true, detached: false, keys: false, honest: Honesty::Lists },
-    TinyMode { flags: false, detached: true, keys: false, honest: Honesty::Lists },
-    TinyMode { flags: false, detached: false, keys: false, honest: Honesty::Writers },
-    TinyMode { flags: true, detached: false, keys: false, honest: Honesty::Writers },
-    TinyMode { flags: false, detached: true, keys: false, honest: Honesty::Writers },
-    TinyMode { flags: false, detached: false, keys: true, honest: Honesty::None },
-    TinyMode { flags: false, detached: false, keys: true, honest: Honesty::Lists },
-    TinyMode { flags: false, detached: false, keys: true, honest: Honesty::Writers },
-];
+const KINDS: [TinyKind; 4] = [TinyKind::Plain, TinyKind::Flags, TinyKind::Detached, TinyKind::Keys];
 
 /// Tiny worlds `start..start + n` of every kind; the failures, at most three.
 fn tiny_run(start: u64, n: u64) -> Vec<String> {
-    let rules = rules();
     let mut fails = vec![];
-    for mode in MODES {
+    for (kind, honest) in KINDS.into_iter().flat_map(|k| [(k, false), (k, true)]) {
         for i in start..start + n {
-            let t = m::tiny_world(i, mode, &rules);
-            if let Some(d) = diff(&t.w, &t.v) {
-                fails.push(format!("tiny {mode:?} world {i}: {d}\ntrust {:?}\n{}", t.v.trust, m::tiny_trace(&t.w)));
-                if fails.len() >= 3 {
-                    return fails;
-                }
-            }
-        }
-    }
-    fails
-}
-
-/// Story worlds `start..start + n`, at every node's view (honest nodes and those trusting
-/// nothing); the failures, at most three.
-fn story_run(start: u64, n: u64) -> Vec<String> {
-    let mut fails = vec![];
-    for i in start..start + n {
-        let s = m::random_world(i, &Rules::fixed());
-        for node in s.honest().into_iter().chain(s.untrusting()) {
-            if !s.sync.contains_key(&node) {
-                continue;
-            }
-            let v = s.view(node, &Rules::fixed());
-            if let Some(d) = diff(&s.w, &v) {
-                fails.push(format!("story world {i} node {node}: {d}"));
+            let (w, v) = m::tiny_world(i, kind, honest);
+            if let Some(d) = diff(&w, &v) {
+                fails.push(format!("tiny {kind:?} (honest {honest}) world {i}: {d}\ntrust {:?}\n{}", v.trust, m::tiny_trace(&w)));
                 if fails.len() >= 3 {
                     return fails;
                 }
@@ -471,26 +434,10 @@ fn paths_tiny_agree_plain() {
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
-// spec/validity.md §1: the removed-node story's worlds read at every node as the model reads them.
-#[test]
-#[ignore = "property"]
-fn paths_story_agree_plain() {
-    let f = story_run(0, 36);
-    assert!(f.is_empty(), "{}", f.join("\n"));
-}
-
 // spec/validity.md §1: as above, a sample of tiny worlds (a property).
 #[test]
 #[ignore = "property"]
 fn paths_tiny_agree_large() {
-    let f: Vec<String> = sharded(160_000, 0x5eed_0a1a, |n, seed| tiny_run(seeded(seed) % (1 << 40), n.div_ceil(MODES.len() as u64))).concat();
-    assert!(f.is_empty(), "{}", f.join("\n"));
-}
-
-// spec/validity.md §1: as above, a sample of story worlds at every node (a property).
-#[test]
-#[ignore = "property"]
-fn paths_story_agree_large() {
-    let f: Vec<String> = sharded(8_000, 0x5eed_0a1b, |n, seed| story_run(seeded(seed) % (1 << 40), n)).concat();
+    let f: Vec<String> = sharded(160_000, 0x5eed_0a1a, |n, seed| tiny_run(seeded(seed) % (1 << 40), n.div_ceil(2 * KINDS.len() as u64))).concat();
     assert!(f.is_empty(), "{}", f.join("\n"));
 }

@@ -62,7 +62,7 @@ This covers revoked ones because whatever they make up falls by W. It says nothi
 |---|---|
 | every small world of full admins and leaves, 3 or 4 people, at nodes that heard it in any order and chose either way; then 1 or 2 acts made up by the revoked | 4.3 million ends; 14,877 worlds whole, larger families sampled |
 | random worlds of every kind of write below, over an account, a thing it has a role on and another; then up to 6 acts that would fall | 700,000 worlds, 8.2 million ends |
-| honest admins and a revoked one's made-up acts, with an earlier form of vouching (roles-model `paths/signed.rs`) | 100,000 worlds |
+| honest admins and a revoked one's made-up acts, with an earlier form of vouching (not kept) | 100,000 worlds |
 | two nodes with one history, one of them given made-up acts, compared after every later batch until a user is asked (`loops/tests/later.rs`): every kind of write | 1 million worlds, 2.1 million made-up acts |
 | the same for admins, grants, revokes and lists alone, by a small program not kept | 30 million worlds |
 

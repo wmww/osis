@@ -54,7 +54,7 @@ An actor's close (its destruction or un-making, spec/permissions.md §1.5 Close)
 - **Why judged as an act**: the closing part (an `actor.0` false part, a request on `created.0`) is grant-class, so it is judged at its key and falls with its author's revoke as a self-revoke does; judged as content it would need the roles it changes. So a destruction is judged as an act, with no re-grant giving it back.
 - **Why no list**: the closing part is written by an admin of the closed thing (or nobody: an expiry), not the target's, so it can no more judge writes on the target than a self-revoke can. Writes stamped before the close stand by their stamps, so the target's admin cuts backdated writes by a lowering of the closed thing's grant with its list, and the closed thing's admin revokes a hostile party with its list before closing.
 - **Why final**: a close that a later grant undid would bring back every old grant of the closed thing without the targets' admins acting.
-- Model: roles-model `paths-close` (`src/paths/close.rs`): a close reads as self-revokes of every grant the closed thing has, by its author along its path, made final.
+- Model: roles-model `paths/close.rs`: a close reads as self-revokes of every grant the closed thing has, by its author along its path, made final.
 
 ### What stands
 An act stands by its reasons, not by its place in a pass: notes/studies/what-stands.md has why, and what was tried before. What goes round in a loop is a fork, and each node settles it by what it read before (notes/forks.md, Trust and choosing).

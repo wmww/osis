@@ -5,12 +5,9 @@
 //!   purge worlds (README.md, Paths; findings in notes/reference-models.md (roles-model paths)). osis-perm's
 //!   `paths::` differentials read it. Searches `paths`, `paths-exh`,
 //!   `paths-tiny*`, `paths-purge`.
-//! - `leave`: an own self-removal binding its author's node once out (spec/keys.md §12 By its
-//!   own self-removal). Searches `leave`, `leave-exh`.
 //! Binary: `cargo run --bin roles-model -- [samples] [mode]`; `cargo test` runs the hand worlds.
 
 pub mod idset;
-pub mod leave;
 pub mod paths;
 
 /// Roles, `None` below read. The build's sync role (below read) is not modelled: spec/validity.md §1 judges it as

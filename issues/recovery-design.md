@@ -9,7 +9,7 @@ Should a key written down be able to take a thing back from its admins? (1) No, 
 ## Why commits alone cannot decide
 The owner's story: node N adds a key, N turns hostile, the owner takes the thing back with the key. The hostile story: N turns hostile, adds a key, takes the thing over with it. The commits are the same, and dates are the writer's word. So whatever rule keeps the owner's key keeps the hostile one.
 
-The same holds for a key whose adding a later revoke does not list. Keeping it lets a revoked node backdate one of its own; dropping it undoes an honest owner's (roles-model `a_keys_grant_falls_with_its_grantor_where_the_removal_leaves_it_out`).
+The same holds for a key whose adding a later revoke does not list. Keeping it lets a revoked node backdate one of its own; dropping it undoes an honest owner's.
 
 ## The waiting period
 What differs is that in the owner's story the other admins' nodes saw the key and nobody objected.

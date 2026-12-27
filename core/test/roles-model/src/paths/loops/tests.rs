@@ -1,7 +1,6 @@
-//! Hand worlds of the rule of `loops`, each beside today's walk; then every small world.
+//! Hand worlds of the rule of `loops`; then every small world.
 
 use super::*;
-use signed::{judge_signed, How, Judged};
 use Role::{Admin, None as Out};
 
 mod features;
@@ -16,14 +15,24 @@ const CAROL: Thing = 3;
 const MALLORY: Thing = 5;
 const ERIN: Thing = 6;
 
-const LOOPS: Rules = rules(None, Judging::Spec);
+const LOOPS: Rules = Rules::spec();
 
-const fn rules(signed: Option<How>, judging: Judging) -> Rules {
-    Rules { signed, judging, ..Rules::fixed() }
+const fn but(judging: Judging) -> Rules {
+    Rules { judging, ..LOOPS }
+}
+
+/// A reading, and the acts of its open forks.
+struct Judged {
+    rd: Reading,
+    open: Vec<Id>,
+}
+
+fn judged(w: &World, r: &Rules, v: &View) -> Judged {
+    Judged { rd: judge(w, r, v), open: open_loops(w, r, v).concat() }
 }
 
 fn read(w: &World, r: &Rules, trust: &[Id]) -> Judged {
-    judge_signed(w, r, &View::all(w).trusting(trust))
+    judged(w, r, &View::all(w).trusting(trust))
 }
 
 /// Alice's team, everybody else an admin of it by her.
@@ -45,17 +54,13 @@ fn a_removal_whose_author_was_out_stands_nowhere() {
     let r2 = w.grant(ERIN, 55, &[], A, CAROL, Out, &[gb, gc, ge, r]);
     w.grant(CAROL, 12, &[], A, CAROL, Out, &[]);
     let x = w.grant(MALLORY, 43, &[], A, BOB, Out, &[]);
-    for how in [None, Some(How::Rule)] {
-        for t in [&[][..], &[r], &[r, r2]] {
-            let j = read(&w, &rules(how, Judging::Loops), t);
-            assert!(j.rd.role(BOB, A) == Admin && !j.acts().contains(&x) && j.forks().is_empty(), "{how:?} {t:?} {:?}\n{}", j.forks(), signed::trace_acts(&j));
-            assert_eq!(read(&w, &rules(how, Judging::Walk), t).rd.role(BOB, A), Out);
-        }
+    for t in [&[][..], &[r], &[r, r2]] {
+        let j = read(&w, &but(Judging::Loops), t);
+        assert!(j.rd.role(BOB, A) == Admin && !j.rd.applied.contains(&x) && j.open.is_empty(), "{t:?} {:?}", j.open);
     }
 }
 
-/// The same issue's ring: A removes B, B removes C, C removes A. One fork, whatever the dates;
-/// today dates decide and none is shown.
+/// The same issue's ring: A removes B, B removes C, C removes A. One fork, whatever the dates.
 #[test]
 fn a_ring_is_one_fork() {
     for (a, b, c) in [(5, 6, 7), (7, 6, 5), (6, 5, 7)] {
@@ -70,8 +75,8 @@ fn a_ring_is_one_fork() {
         // choosing one settles it: whom it removes is out, and so is what they did
         let v = choose_loop(&w, &LOOPS, &View::all(&w), ab);
         assert_eq!(v.trust, stood(&w, &LOOPS, &v));
-        let j = judge_signed(&w, &LOOPS, &v);
-        assert!(j.forks().is_empty() && j.rd.applied.contains(&ab) && !j.rd.applied.contains(&bc) && j.rd.applied.contains(&ca));
+        let j = judged(&w, &LOOPS, &v);
+        assert!(j.open.is_empty() && j.rd.applied.contains(&ab) && !j.rd.applied.contains(&bc) && j.rd.applied.contains(&ca));
     }
 }
 
@@ -87,9 +92,10 @@ fn an_idle_write_decides_nothing_unshown() {
     w.grant(z, 5, &[], A, n6, Admin, &[1, 2]);
     let r = w.grant(h, 10, &[], A, z, Out, &[]);
     w.grant(h, 2, &[], A, z, Admin, &[0, 2]);
+    let roles = |j: &Judged| j.rd.roles.iter().filter(|x| *x.1 > Out).map(|x| (*x.0, *x.1)).collect::<Vec<_>>();
     let all = read(&w, &LOOPS, &[]);
-    let less = judge_signed(&w, &LOOPS, &View::all(&w).without(&[again]));
-    assert!(all.rd.observed(&w) == less.rd.observed(&w) || !all.forks().is_empty(), "{again} {less_h} {r}");
+    let less = judged(&w, &LOOPS, &View::all(&w).without(&[again]));
+    assert!(roles(&all) == roles(&less) && all.rd.valid == less.rd.valid || !all.open.is_empty(), "{again} {less_h} {r}");
 }
 
 /// Two admins remove each other: one fork, and trust in either settles it.
@@ -104,21 +110,18 @@ fn a_pair_is_a_fork_and_trust_settles_it() {
     // Alice removing one, naming neither removal, ends it everywhere
     w.grant(ALICE, 9, &[], A, BOB, Out, &[g[0]]);
     let j = read(&w, &LOOPS, &[]);
-    assert!(j.forks().is_empty() && j.rd.role(CAROL, A) == Admin && j.rd.role(BOB, A) == Out);
+    assert!(j.open.is_empty() && j.rd.role(CAROL, A) == Admin && j.rd.role(BOB, A) == Out);
 }
 
 /// Bob, removed by Carol, dates a removal of her after it. Where Carol's is trusted nothing is
-/// open. Today a fork is, and Bob's is no seed of Carol's, being later, so nothing takes a side.
+/// open.
 #[test]
 fn a_removed_one_opens_no_fork_with_a_later_date() {
     let (mut w, g) = team(&[BOB, CAROL]);
     let cb = w.grant(CAROL, 6, &[], A, BOB, Out, &[g[0]]);
-    let x = w.grant(BOB, 9, &[], A, CAROL, Out, &[g[1]]);
+    w.grant(BOB, 9, &[], A, CAROL, Out, &[g[1]]);
     let j = read(&w, &LOOPS, &[cb]);
-    assert!(j.forks().is_empty() && j.rd.role(CAROL, A) == Admin && j.rd.role(BOB, A) == Out);
-    let today = Rules::fixed();
-    assert_eq!(read(&w, &today, &[cb]).forks(), [x]);
-    assert!(!seeds(&w, &today, &View::all(&w), &Set::from([cb])).contains_key(&x));
+    assert!(j.open.is_empty() && j.rd.role(CAROL, A) == Admin && j.rd.role(BOB, A) == Out);
 }
 
 /// Carol removes Bob, who had made her admin, and does not name it: her removal falls alone.
@@ -129,8 +132,8 @@ fn a_removal_taking_its_own_ground_falls() {
     let c = w.grant(BOB, 3, &[], A, CAROL, Admin, &[]);
     let r = w.grant(CAROL, 6, &[], A, BOB, Out, &[g[0]]);
     let j = read(&w, &LOOPS, &[]);
-    assert!(j.forks().is_empty() && !j.rd.applied.contains(&r) && j.rd.applied.contains(&c));
-    assert_eq!(read(&w, &rules(None, Judging::SelfForks), &[]).forks(), [r]);
+    assert!(j.open.is_empty() && !j.rd.applied.contains(&r) && j.rd.applied.contains(&c));
+    assert_eq!(read(&w, &but(Judging::SelfForks), &[]).open, [r]);
 }
 
 /// Bob made Carol admin, and she removes him, naming that. He dates a leave back to before it: as
@@ -143,11 +146,10 @@ fn a_leave_dated_back_under_its_remover_is_a_fork() {
     let l = w.grant(BOB, 2, &[], A, BOB, Out, &[]);
     assert_eq!(open_loops(&w, &LOOPS, &View::all(&w)), [vec![l, r]]);
     let j = read(&w, &LOOPS, &[r]);
-    assert!(j.forks().is_empty() && j.rd.role(CAROL, A) == Admin && j.rd.role(BOB, A) == Out && !j.rd.applied.contains(&l));
+    assert!(j.open.is_empty() && j.rd.role(CAROL, A) == Admin && j.rd.role(BOB, A) == Out && !j.rd.applied.contains(&l));
 }
 
-/// Two removals of Bob, one having his grant of Erin: no fork, and without vouching it falls.
-/// With it, it stands where the one who had it speaks for it.
+/// Two removals of Bob, one having his grant of Erin: no fork, and it falls.
 #[test]
 fn two_removals_of_one_are_no_fork() {
     for (first, second) in [(5, 6), (6, 5)] {
@@ -157,12 +159,7 @@ fn two_removals_of_one_are_no_fork() {
         let rc = w.grant(CAROL, second, &[], A, BOB, Out, &[g[0]]);
         for t in [&[][..], &[ra], &[rc], &[ra, rc]] {
             let j = read(&w, &LOOPS, t);
-            assert!(j.forks().is_empty() && !j.acts().contains(&e));
-        }
-        w.addendum(ALICE, 8, &[], A, rc, &[e]);
-        for t in [&[][..], &[ra], &[rc], &[ra, rc]] {
-            let j = read(&w, &rules(Some(How::Rule), Judging::Loops), t);
-            assert!(j.forks().is_empty() && j.acts().contains(&e), "{first} {t:?}");
+            assert!(j.open.is_empty() && !j.rd.applied.contains(&e));
         }
     }
 }
@@ -178,10 +175,10 @@ fn small(acts: &[(Thing, Thing, Role, Set)], dates: &[u32]) -> World {
 }
 
 /// (Of a leave only what it takes is compared: one by somebody who had no grant could not have applied.)
-fn standing(w: &World, r: &Rules, held: &Set, trust: &Set) -> (Set, bool, BTreeMap<Grant, Role>) {
+fn outcome(w: &World, r: &Rules, held: &Set, trust: &Set) -> (Set, bool, BTreeMap<Grant, Role>) {
     let v = View { held: held.clone(), trust: trust.clone() };
     let rd = judge(w, r, &v);
-    let open = !forks(w, r, &v).is_empty();
+    let open = !open_loops(w, r, &v).is_empty();
     let on = rd.applied.iter().copied().filter(|&i| !w.leave(i)).collect();
     (on, open, rd.roles.into_iter().filter(|x| x.1 > Out).collect())
 }
@@ -273,15 +270,15 @@ fn every(fam: &Family, r: &Rules) -> crate::Findings<String> {
         let old_n = w.commits.len();
         let held: Set = (0..old_n).collect();
         f.worlds += 1;
-        let (_, open, _) = standing(&w, r, &held, &Set::new());
+        let (_, open, _) = outcome(&w, r, &held, &Set::new());
         f.count("forks", u64::from(open));
-        if r.judging != Judging::Walk && open_loops(&w, r, &View::all(&w)).iter().any(|l| l.len() < 2) {
+        if open_loops(&w, r, &View::all(&w)).iter().any(|l| l.len() < 2) {
             f.failed(vec!["alone: a fork of one removal".into()], &format!("{:?}", worlds[i]));
         }
         let mut starts: Vec<(Set, Set, BTreeMap<Grant, Role>)> = vec![];
         let all: BTreeSet<Set> = if fam.sided { trusts(&w, r, fam.team, fam.keeps) } else { BTreeSet::from([Set::new()]) };
         for t in all {
-            let (base, open, roles) = standing(&w, r, &held, &t);
+            let (base, open, roles) = outcome(&w, r, &held, &t);
             let trust = if fam.sided { t } else { base.iter().copied().filter(|&i| w.lowers(i).is_some() && !w.leave(i)).collect() };
             if !open && !trust.is_empty() {
                 starts.push((base, trust, roles));
@@ -289,11 +286,11 @@ fn every(fam: &Family, r: &Rules) -> crate::Findings<String> {
         }
         let show = |x: &World| format!("{:?}", x.commits.iter().map(|c| match &c.kind { Kind::Grant { holder, role, frontier, .. } => (c.ts, c.author, *role, *holder, frontier.clone()), _ => unreachable!() }).collect::<Vec<_>>());
         for (base, trust, roles) in starts {
-        if standing(&w, r, &held, &trust).0 != base {
+        if outcome(&w, r, &held, &trust).0 != base {
             f.failed(vec!["still: trust in what stood moves the reading".into()], &format!("{trust:?} {}", show(&w)));
             continue;
         }
-        let settled = !standing(&w, r, &held, &Set::new()).1;
+        let settled = !outcome(&w, r, &held, &Set::new()).1;
         let mut stack = vec![(w.clone(), 0usize)];
         while let Some((x, k)) = stack.pop() {
             if k > 0 {
@@ -302,14 +299,14 @@ fn every(fam: &Family, r: &Rules) -> crate::Findings<String> {
                 let same = |s: &Set, now: &BTreeMap<Grant, Role>| *now == roles && s.iter().copied().filter(|&i| i < old_n).collect::<Set>() == base;
                 f.count("hostile ends", 1);
                 let mut fails = vec![];
-                let (now, open, has) = standing(&x, r, &all, &trust);
+                let (now, open, has) = outcome(&x, r, &all, &trust);
                 if open {
                     fails.push("asked: a fork is open at one trusting the removals".to_string());
                 }
                 if !same(&now, &has) {
                     fails.push("trusted: a removed one changes a reading that trusts the removals".to_string());
                 }
-                let (now, open, has) = standing(&x, r, &all, &Set::new());
+                let (now, open, has) = outcome(&x, r, &all, &Set::new());
                 if settled && !open && !same(&now, &has) {
                     fails.push("unshown: a removed one changes a reading and no fork is shown".to_string());
                 }
@@ -346,10 +343,10 @@ fn every_tiny_world_holds() {
     let f = every(&ANY, &LOOPS);
     assert!(f.failures == 0 && f.get("hostile ends") > 0 && f.get("hostile forks") > 0, "{:?}", f.fail);
     // the check finds a rule that lets one removal be a fork
-    assert!(every(&ANY, &rules(None, Judging::SelfForks)).kinds.contains_key("alone"));
+    assert!(every(&ANY, &but(Judging::SelfForks)).kinds.contains_key("alone"));
 }
 
-/// Two made up, and the controls: the check finds today's walk and a rule deaf to trust.
+/// Two made up, and the control: the check finds a rule deaf to trust.
 #[test]
 #[ignore = "by hand"]
 fn every_small_world_holds() {
@@ -357,11 +354,8 @@ fn every_small_world_holds() {
     f.print("loops");
     assert!(f.failures == 0, "{:?}", f.fail);
     let hole = Family { people: 4, team: 2, acts: 3, stand: true, made_up: 2, stride: 509, sided: false, ..ANY };
-    for (how, kind) in [(Judging::Walk, "unshown"), (Judging::Untrusted, "asked")] {
-        let f = every(&hole, &rules(None, how));
-        f.print(&format!("{how:?}"));
-        assert!(f.kinds.contains_key(kind), "{how:?}: {:?}", f.kinds);
-    }
+    let f = every(&hole, &but(Judging::Untrusted));
+    assert!(f.kinds.contains_key("asked"), "{:?}", f.kinds);
 }
 
 /// By hand: `PEOPLE TEAM ACTS ANY MADE STRIDE JUDGING`.
@@ -369,33 +363,8 @@ fn every_small_world_holds() {
 #[ignore = "by hand"]
 fn every_world() {
     let e = |k: &str, d: u64| crate::env_u64(k).unwrap_or(d) as usize;
-    let judging = match std::env::var("JUDGING").as_deref() { Ok("walk") => Judging::Walk, Ok("untrusted") => Judging::Untrusted, Ok("self") => Judging::SelfForks, Ok("yields") => Judging::Yields, Ok("raises") => Judging::Loops, _ => Judging::Spec };
-    let f = every(&Family { people: e("PEOPLE", 3) as Thing, team: e("TEAM", 1), acts: e("ACTS", 2), stand: e("ANY", 0) == 0, made_up: e("MADE", 2), stride: e("STRIDE", 1), sided: e("SIDED", 1) == 1, keeps: e("KEEPS", 0) == 1 }, &rules(None, judging));
+    let judging = match std::env::var("JUDGING").as_deref() { Ok("untrusted") => Judging::Untrusted, Ok("self") => Judging::SelfForks, Ok("yields") => Judging::Yields, Ok("raises") => Judging::Loops, _ => Judging::Spec };
+    let f = every(&Family { people: e("PEOPLE", 3) as Thing, team: e("TEAM", 1), acts: e("ACTS", 2), stand: e("ANY", 0) == 0, made_up: e("MADE", 2), stride: e("STRIDE", 1), sided: e("SIDED", 1) == 1, keeps: e("KEEPS", 0) == 1 }, &but(judging));
     f.print(&format!("{judging:?}"));
     println!("{:#?}", f.fail);
-}
-
-/// The search of `signed` under this rule, with and without vouching.
-/// By hand: `SIGNED_FROM SIGNED_WORLDS JUDGING HOW`.
-#[test]
-#[ignore = "by hand"]
-fn plays() {
-    let from = crate::env_u64("SIGNED_FROM").unwrap_or(0);
-    let n = crate::env_u64("SIGNED_WORLDS").unwrap_or(2_000);
-    let how = match std::env::var("HOW").as_deref() { Ok("none") => None, Ok("lists") => Some(How::ListsOnly), Ok("planted") => Some(How::Planted), Ok("anydate") => Some(How::AnyDate), Ok("actnamed") => Some(How::ActNamed), _ => Some(How::Rule) };
-    let judging = if std::env::var("JUDGING").as_deref() == Ok("walk") { Judging::Walk } else { Judging::Loops };
-    let f = signed::run_by(from..from + n, &rules(how, judging));
-    f.print(&format!("{how:?} {judging:?}"));
-    println!("{:#?}", f.fail);
-}
-
-/// World `SEED` of `plays`, whole.
-#[test]
-#[ignore = "by hand"]
-fn play_one() {
-    let how = if std::env::var("HOW").as_deref() == Ok("none") { None } else { Some(How::Rule) };
-    let r = rules(how, Judging::Loops);
-    let s = crate::env_u64("SEED").unwrap_or(0);
-    let j = read(&signed::play(s, &r).0.w, &r, &[]);
-    println!("{}forks {:?}", signed::trace_acts(&j), j.forks());
 }

@@ -3,7 +3,7 @@
 > Priority: critical
 > Tags: perm, spec, security
 
-Modelled: roles-model `a_grant_kept_back_and_named_by_a_friend_does_not_count` (its first part reads today's rules).
+Modelled: roles-model `a_grant_kept_back_and_named_by_a_friend_falls`.
 
 Bob makes Mallory admin and gives the grant to his friend Carol alone. Carol revokes Bob, naming it. Alice, who has Carol's revoke and never had the grant, revokes Carol, naming her revoke. Bob then sends the grant: Mallory is admin, at every node, also at one trusting both revokes.
 

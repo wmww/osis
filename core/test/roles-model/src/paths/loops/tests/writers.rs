@@ -95,8 +95,8 @@ fn honest(from: u64, n: u64, how: Lists) -> Findings<String> {
             }
             // its path gives it admin in its own reading and it stands there as it is, or it answers a taking: it stands
             // by being chosen, which may turn what else was trusted, so its basis is no longer the reading's before it
-            let p = as_walk(&x, &LOOPS, &v).pass;
-            let mut has = x.rests(was).iter().all(|&e| role_at(&x, &p, e, x.key(was)) == Admin);
+            let p = standing(&x, &LOOPS, &v);
+            let mut has = x.rests(was).iter().all(|&e| p.role(&x, e, x.key(was)) == Admin);
             let mut then = View { held: v.held.iter().chain(&new).copied().collect(), trust: v.trust.clone() };
             // (one along no path is no part here)
             if verdicts(&x, &LOOPS, &then).keys().filter(|i| new.contains(i)).count() < new.len() {
