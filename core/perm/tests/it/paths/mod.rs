@@ -302,10 +302,11 @@ pub fn compare(w: &World, v: &View, inp: &Input, p: &Paths) -> Option<String> {
     }
     // and what it may give, or surely does, on every side
     let undecided = p.verdicts(true).values().flatten().any(|v| *v == Some(Verdict::Open));
+    let parts = undecided.then(|| loops::sides_of(w, rules, &v.held));
     for &(e, k) in of.iter().filter(|_| undecided).step_by(7) {
         let (h, t, at) = (actor(e.0), tid(e.1), Key::start(ms(k.0 as u64)));
         for r in [roles_model::Role::Read, roles_model::Role::Write, roles_model::Role::Admin] {
-            let model = loops::some_side(w, rules, &v.held, e, k, r);
+            let model = loops::some_side(w, parts.as_ref().unwrap(), &[e], k, r);
             let sides = [Side::Surely, Side::May];
             let here = sides.map(|s| p.role_before(&h, &t, &at, s) >= role(r));
             if here != [model.0, model.1] {

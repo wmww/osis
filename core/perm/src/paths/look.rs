@@ -16,6 +16,8 @@ pub enum Side {
     May,
     /// Each as hinders it: whether it holds on every side.
     Surely,
+    /// `May` of some of the sides alone (`Paths::parts`).
+    Of(usize, usize),
 }
 
 /// What a grant gives at a point, over time: the values any of which gives a role while it is alive, the highest
@@ -28,13 +30,15 @@ pub(super) struct Look<'a> {
     pub p: &'a Parts,
     pub r: &'a Reading,
     pub side: Side,
+    /// Undecided takings of which one stands (none: not known).
+    pub one: &'a [Act],
 }
 
 impl Sight for Look<'_> {
     fn helps(&self, a: Act) -> bool {
         match self.r.verdict(a) {
             Verdict::Stands => true,
-            Verdict::Open => self.side == Side::May,
+            Verdict::Open => matches!(self.side, Side::May | Side::Of(..)),
             Verdict::Falls => false,
         }
     }
@@ -44,6 +48,9 @@ impl Sight for Look<'_> {
             Verdict::Open => self.side == Side::Surely,
             Verdict::Falls => false,
         }
+    }
+    fn sure_of(&self, cuts: &[Act]) -> bool {
+        !self.one.is_empty() && self.one.iter().all(|a| cuts.contains(a))
     }
 }
 
@@ -144,10 +151,18 @@ impl<'a> Look<'a> {
             }
             on.push((s, it));
         }
+        // one of some takings stands: past them all, what one of them leaves
+        let one: Vec<&Item> = self.one.iter().map(|&a| self.p.it(super::parts::slot(a))).filter(|it| Some(it.e) == self.e(grant) && it.key < k).collect();
+        let first = one.iter().map(|it| it.key).min().filter(|_| one.len() == self.one.len());
+        let past = |now: &Values| pruned(now.iter().flat_map(|g| one.iter().map(|it| it.value.map(|v| less(g, &v)))).flatten().collect());
+        let mut taken = first.is_none();
         for (s, it) in on.into_iter().rev() {
+            if !taken && first.is_some_and(|k| k <= it.key) {
+                (now, taken) = (past(&now), true);
+            }
             self.after(&mut now, s, it);
         }
-        now
+        if taken { now } else { past(&now) }
     }
 
     fn record(&self, grant: &(Actor, Tid)) -> Values {
@@ -166,15 +181,7 @@ impl<'a> Look<'a> {
                 (g.floor, g.retain) = (v.floor, v.retain);
             }
         }
-        now.sort_by_key(|g| Reverse((g.role, g.lets_grant(), g.until.is_none(), g.until)));
-        let mut most: Values = vec![];
-        for g in now.drain(..) {
-            let beside = |b: &Grant| b.role >= g.role && b.lets_grant() >= g.lets_grant() && b.until.is_none_or(|u| g.until.is_some_and(|x| x <= u));
-            if !most.iter().any(beside) {
-                most.push(g);
-            }
-        }
-        *now = most;
+        *now = pruned(std::mem::take(now));
     }
 
     /// Whether a part at the start of `pos` along `hops` holds `r` (spec/validity.md §2.1), `named` saying which lowerings
@@ -187,7 +194,12 @@ impl<'a> Look<'a> {
             // the last that took down a re-grant answers for all before it: its writer read the part valid by that
             let last = cuts.iter().rposition(|(s, it)| named(it) && self.helps(taking(*s)) && self.r.has(self.p, self, e, need, it.key.first(), None));
             let from = if last.is_some() { pos } else { FIRST };
-            self.r.acting(self.p, self, e, pos) && self.r.given(self.p, self, e, need, from, pos, Some(pos.ts)) && !cuts.iter().skip(last.unwrap_or(0)).any(|(s, it)| !named(it) && self.strikes(taking(*s)))
+            let mut cuts: Vec<Act> = cuts.iter().skip(last.unwrap_or(0)).filter(|(_, it)| !named(it)).map(|(s, _)| taking(*s)).collect();
+            if !self.r.acting(self.p, self, e, pos) || cuts.iter().any(|&a| self.strikes(a)) {
+                return false;
+            }
+            cuts.extend(self.r.closers(self.p, e, pos));
+            self.r.given(self.p, self, e, need, from, pos, Some(pos.ts), cuts)
         })
     }
 
@@ -207,8 +219,34 @@ impl<'a> Look<'a> {
 
     /// Whether a closing part closes thing `g`, for a part of `ts` where given.
     pub fn closed(&self, g: &Tid, ts: Option<Ts>) -> bool {
-        self.p.grant(&Actor::Thing(*g), g).is_some_and(|c| self.r.on(c, FIRST, ts.map_or(END, Key::start)).any(|x| self.strikes(taking(x))))
+        self.p.grant(&Actor::Thing(*g), g).is_some_and(|c| {
+            let on: Vec<Act> = self.r.on(c, FIRST, ts.map_or(END, Key::start)).map(taking).collect();
+            on.iter().any(|&a| self.strikes(a)) || self.sure_of(&on)
+        })
     }
+}
+
+/// `now` without what another value in it gives too, the highest first.
+fn pruned(mut now: Values) -> Values {
+    now.sort_by_key(|g| Reverse((g.role, g.lets_grant(), g.until.is_none(), g.until)));
+    let mut most: Values = vec![];
+    for g in now {
+        let beside = |b: &Grant| b.role >= g.role && b.lets_grant() >= g.lets_grant() && b.until.is_none_or(|u| g.until.is_some_and(|x| x <= u));
+        if !most.iter().any(beside) {
+            most.push(g);
+        }
+    }
+    most
+}
+
+/// What `a` or `b` gives, and what both do.
+pub(super) fn either(mut a: Values, b: Values) -> Values {
+    a.extend(b);
+    pruned(a)
+}
+
+pub(super) fn both(a: &Values, b: &Values) -> Values {
+    pruned(a.iter().flat_map(|g| b.iter().map(|v| less(g, v))).collect())
 }
 
 /// What `g` gives still, past a taking that leaves `v`.

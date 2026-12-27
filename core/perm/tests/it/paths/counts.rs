@@ -2,7 +2,7 @@
 
 use super::{cid, commit, made, ms, t};
 use osis_base::{Actor, Role, Tid};
-use osis_perm::paths::{Commit, Delta, DeltaClass, GrantWrite, Part, PartKind, Paths};
+use osis_perm::paths::{Commit, Delta, DeltaClass, GrantWrite, Part, PartKind, Paths, Side};
 use osis_perm::{Frontier, Grant, WriteId};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -118,4 +118,48 @@ fn what_takes_all_down_costs_one_pass() {
     let mut p = team(100).1;
     p.add(&[put(7, 6, CAROL, ALICE, None, Some(vec![3]))]);
     assert_eq!(p.applies(&WriteId(cid(1000), 0)), Some(false));
+}
+
+// What every side is owed, asked beside a fork (spec/validity.md §5.3): each grant costs what it comes from. Once of everybody,
+// n and 10n let in and removed by one side; once of the end of a chain, each let in twice by the one before.
+#[test]
+fn who_may_hold_a_role_costs_what_it_comes_from() {
+    let fork = [put(7, 200, CAROL, ALICE, None, Some(vec![2, 3, 4])), put(8, 201, ALICE, CAROL, None, Some(vec![]))];
+    let asked = |p: &Paths, whom: &mut dyn Iterator<Item = u32>| {
+        let was = osis_perm::commits_walked();
+        let some = whom.filter(|&x| !p.values(&Actor::Thing(t(x)), &t(A), None, Side::May).is_empty()).count();
+        (osis_perm::commits_walked() - was, some)
+    };
+    let [few, many] = [100u32, 1_000].map(|n| {
+        let mut p = team(1).1;
+        p.add(&fork);
+        p.add(&(0..n).flat_map(|k| [put(5_000 + 2 * u64::from(k), 300, ALICE, 5_000 + k, Some(Role::Read), None), put(5_001 + 2 * u64::from(k), 301, ALICE, 5_000 + k, None, Some(vec![]))]).collect::<Vec<_>>());
+        asked(&p, &mut (5_000..5_000 + n))
+    });
+    println!("{few:?}, {many:?}");
+    assert!((few.1, many.1) == (0, 0) && many.0 <= 11 * few.0);
+    let [short, long] = [30u32, 60].map(|n| {
+        let mut p = team(u64::from(n)).1;
+        p.add(&fork);
+        let by = |k: u32| if k == 0 { ALICE } else { 1_000 + k - 1 };
+        p.add(&(0..n).flat_map(|k| [0, 1].map(|j| put(6_000 + 2 * u64::from(k) + j, 9_000 + 2 * u64::from(k) + j, by(k), 1_000 + k, Some(Role::Admin), None))).collect::<Vec<_>>());
+        asked(&p, &mut std::iter::once(1_000 + n - 1))
+    });
+    println!("{short:?}, {long:?}");
+    assert!((short.1, long.1) == (1, 1) && long.0 <= 9 * short.0);
+}
+
+// A removed admin who takes from everybody tells no more sides apart: what its removals cost to read is what hangs on them.
+#[test]
+fn removals_of_everybody_split_nothing() {
+    let [few, many] = [100u32, 1_000].map(|n| {
+        let mut p = team(u64::from(n)).1;
+        p.add(&[put(7, 90, CAROL, ALICE, None, Some(vec![2, 3, 4])), put(8, 91, ALICE, CAROL, None, Some(vec![]))]);
+        p.add(&(0..n).map(|k| put(5_000 + u64::from(k), 50_000, CAROL, 1_000 + k, None, Some(vec![]))).collect::<Vec<_>>());
+        let was = osis_perm::commits_walked();
+        let parts = p.parts(Side::May).len();
+        (osis_perm::commits_walked() - was, parts)
+    });
+    println!("{few:?}, {many:?}");
+    assert!(few.1 == many.1 && many.0 <= 12 * few.0);
 }

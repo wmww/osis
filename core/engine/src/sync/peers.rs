@@ -10,6 +10,7 @@ use crate::Engine;
 use crate::closure::Class;
 use crate::engine::State;
 use crate::error::Result;
+use crate::sync::presented::proved;
 use crate::sync::{Holding, Proved, Unit, UnitKind};
 use osis_base::{Actor, CommitId, CreationRecord, KeyActorId, Role, Tid};
 use osis_blob::{Along, Certificates, Stamp};
@@ -76,27 +77,29 @@ impl State {
 
     /// The role a peer that proved `p` has on `t` here.
     fn peer_role_now(&self, t: &Tid, p: &Proved) -> Option<Role> {
-        let side = self.read_as(t);
-        self.counts_as(side, p).iter().filter_map(|(a, most)| self.grant_by(side, t, a).map(|g| g.role.min(*most))).max()
+        if self.read_as(t) == Side::May {
+            let roles = self.roles_may(t);
+            return proved(p).filter_map(|a| roles.get(&a).copied()).max();
+        }
+        self.counts_as(p).iter().filter_map(|(a, most)| self.grant_held(t, a).map(|g| g.role.min(*most))).max()
     }
 
     /// What `Engine::peer_actors` gives.
     fn peer_actors_now(&self, p: &Proved) -> Roles {
         let mut out = self.counts_here(p);
         if self.timelines().unsettled().is_some() {
-            out.extend(self.counts_as(Side::May, p).into_iter().map(|(a, r)| (By::May(a), r)));
+            // (what it is by its keys alone: a way from them must be of one side, whole)
+            out.extend(proved(p).map(|a| (By::May(a), Role::Admin)));
         }
         out
     }
 
-    /// Each actor `t`'s roster gives a role, with it.
+    /// Each actor `t`'s roster gives a role, with it; of what is read as what may be on some side, each that has one by any
+    /// way, whole.
     fn served_now(&self, t: &Tid) -> Roles {
-        match self.timelines().unsettled().filter(|_| self.read_as(t) == Side::May) {
-            Some(tl) => self.time.at(|now| {
-                let (g, until) = tl.grants_as(t, crate::flows::ts_at(now), Side::May);
-                (g.into_iter().map(|(a, r)| (By::May(a), r)).collect(), until.map(|u| u.0))
-            }),
-            None => self.roster_of(t).into_iter().map(|(a, g)| (By::Actor(a), g.role)).collect(),
+        match self.read_as(t) {
+            Side::May => self.roles_may(t).iter().map(|(a, r)| (By::May(*a), *r)).collect(),
+            _ => self.roster_of(t).into_iter().map(|(a, g)| (By::Actor(a), g.role)).collect(),
         }
     }
 
@@ -150,6 +153,14 @@ impl State {
     /// Whether `hop` gives write now, read as `side`.
     pub(crate) fn writes_by(&self, side: Side, hop: &(Actor, Tid)) -> bool {
         self.grant_by(side, &hop.1, &hop.0).is_some_and(|g| g.role >= Role::Write)
+    }
+
+    /// Whether every one of `hops` gives write now, read as `side`: on one side, where any will do (spec/validity.md §5.3).
+    fn writes_all(&self, side: Side, hops: &[(Actor, Tid)]) -> bool {
+        match self.timelines().unsettled().filter(|_| side != Side::Own) {
+            None => hops.iter().all(|h| self.writes_by(side, h)),
+            Some(tl) => tl.gives_along(hops, Role::Write, crate::flows::ts_at(self.time.now()), side),
+        }
     }
 
     fn along_key(&self, by: &Along) -> Option<KeyActorId> {
@@ -333,7 +344,7 @@ impl Engine {
     /// Whether a store of `t` takes a stamp signed along `by` (spec/sync-store.md §4 Judged): its path may give write on
     /// `t`, now.
     pub fn stamps(&self, t: &Tid, by: &Along) -> bool {
-        self.judged(|st| st.along_hops(by, t).is_some_and(|hops| hops.iter().all(|h| st.writes_by(st.read_as(t), h))))
+        self.judged(|st| st.along_hops(by, t).is_some_and(|hops| st.writes_all(st.read_as(t), &hops)))
     }
 
     /// Whether a store of `t` takes a delete signed along `by` of an entry stamped along `stamp` (spec/sync-store.md §4
@@ -345,7 +356,7 @@ impl Engine {
             let side = st.read_as(t);
             let sure = if side == Side::Own { Side::Own } else { Side::Surely };
             let of_stamp = stamp.and_then(|s| st.along_hops(s, t)).unwrap_or_default();
-            st.along_hops(by, t).is_some_and(|hops| hops.iter().all(|h| st.writes_by(side, h) && (of_stamp.contains(h) || st.writes_by(sure, h))))
+            st.along_hops(by, t).is_some_and(|hops| st.writes_all(side, &hops) && hops.iter().all(|h| of_stamp.contains(h) || st.writes_by(sure, h)))
         })
     }
 

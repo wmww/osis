@@ -19,6 +19,7 @@ use look::Look;
 use osis_base::flat::Set;
 use osis_base::{Actor, Ak, CommitId, KeyActorId, Role, Tid, Time, Ts};
 use parts::{giving, slot, taking, Act, Item, Parts, E, END, FIRST};
+use std::sync::Arc;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use content::{Fact, FactClass, MemStore, Pair, Store};
@@ -193,6 +194,8 @@ pub struct Paths<S: Store = MemStore> {
     /// undecided: else they are one.
     open: Reading,
     own: Option<Reading>,
+    /// What tells the sides apart, worked out when first asked (`Reading::parts`).
+    parted: std::sync::OnceLock<Arc<Vec<Vec<judge::Part>>>>,
     /// The trust set (spec/validity.md §5.1): takings, held or not yet.
     trust: Set<WriteId>,
     /// The takings whose verdict and trust differ: they stand untrusted, or are trusted and fell.
@@ -232,7 +235,7 @@ pub struct Moves<'a> {
 impl<S: Store> Paths<S> {
     /// An empty held set over `records` and `trust`, delta facts kept in `store`.
     pub fn with_store(records: &BTreeMap<Tid, Actor>, trust: BTreeSet<WriteId>, store: S) -> Paths<S> {
-        Paths { parts: Parts::new(records), open: Reading::default(), own: None, trust: trust.into_iter().collect(), loose: BTreeSet::new(), resuming: false, facts: content::Facts::new(records, store) }
+        Paths { parts: Parts::new(records), open: Reading::default(), own: None, parted: Default::default(), trust: trust.into_iter().collect(), loose: BTreeSet::new(), resuming: false, facts: content::Facts::new(records, store) }
     }
 
     /// Adds held commits (a commit already held is ignored).
@@ -289,6 +292,7 @@ impl<S: Store> Paths<S> {
     fn judge(&mut self) -> BTreeSet<Act> {
         let p = &self.parts;
         let before = self.open.clone();
+        self.parted = Default::default();
         let mut moved = self.open.update(p);
         if self.open.open.is_empty() {
             self.own = None;
@@ -313,22 +317,39 @@ impl<S: Store> Paths<S> {
     }
 
     fn look(&self) -> Look<'_> {
-        Look { p: &self.parts, r: self.reading(), side: Side::Own }
+        Look { p: &self.parts, r: self.reading(), side: Side::Own, one: &[] }
     }
 
     /// The reading asked as `side`.
     fn on(&self, side: Side) -> Look<'_> {
         match side {
             Side::Own => self.look(),
-            _ => Look { p: &self.parts, r: &self.open, side },
+            Side::Of(i, j) if let Some(x) = self.parted().get(i).and_then(|v| v.get(j)) => Look { p: &self.parts, r: &x.r, side, one: &x.one },
+            _ => Look { p: &self.parts, r: &self.open, side: if side == Side::Surely { side } else { Side::May }, one: &[] },
         }
+    }
+
+    fn parted(&self) -> &[Vec<judge::Part>] {
+        self.parted.get_or_init(|| Arc::new(self.open.parts(&self.parts)))
+    }
+
+    /// What may be on some side (spec/validity.md §5.3): every side is in one of each of these. So what a question needs
+    /// together, a whole path, must hold of one of each. Another `side` is itself alone.
+    pub fn parts(&self, side: Side) -> Vec<Vec<Side>> {
+        let of = |(i, v): (usize, &Vec<judge::Part>)| (0..v.len()).map(|j| Side::Of(i, j)).collect::<Vec<_>>();
+        if side == Side::May { std::iter::once(vec![Side::Of(usize::MAX, 0)]).chain(self.parted().iter().enumerate().map(of).filter(|v| !v.is_empty())).collect() } else { vec![vec![side]] }
+    }
+
+    /// Whether `ask` holds, asked as `side`.
+    fn holds_as(&self, side: Side, ask: impl Fn(&Look<'_>) -> bool) -> bool {
+        self.parts(side).iter().all(|v| v.iter().any(|&s| ask(&self.on(s))))
     }
 
     /// What moved from (`parts`, `was`), `acts` those whose verdict may have.
     fn finish(&mut self, parts: &Parts, was: &Reading, acts: BTreeSet<Act>, taken: content::Taken) -> Changed {
         let due = std::mem::take(&mut self.parts.due);
         let mut ch = Changed { could: due.coulds.iter().map(|&e| self.parts.ed(e).name).collect(), ..Changed::default() };
-        let (old, new) = (Look { p: parts, r: was, side: Side::Own }, self.look());
+        let (old, new) = (Look { p: parts, r: was, side: Side::Own, one: &[] }, self.look());
         // per grant, the earliest key it changed from, and the latest of a lowering that came or went
         let (mut from, mut cuts): (BTreeMap<E, Key>, BTreeMap<E, Key>) = (BTreeMap::new(), BTreeMap::new());
         let mut things = due.things;
@@ -719,7 +740,10 @@ impl<S: Store> Paths<S> {
     /// The verdict part `ix` of `c` has as a delta over what is held, read as `side`, whether `c` is held or not
     /// (`None`: no delta).
     pub fn judge_as(&self, c: &Commit, ix: u32, side: Side) -> Option<Content> {
-        self.facts.judge(&self.on(side), c, ix)
+        let of: Vec<Vec<Option<Content>>> = self.parts(side).iter().map(|v| v.iter().map(|&s| self.facts.judge(&self.on(s), c, ix)).collect()).collect();
+        // (valid where it is on one of each)
+        let best = |v: &Vec<Option<Content>>| v.iter().copied().find(|c| *c == Some(Content::Valid)).or(v.first().copied()).flatten();
+        of.iter().map(best).find(|c| *c != Some(Content::Valid)).unwrap_or(Some(Content::Valid))
     }
 
     /// The right part `ix` of `c`, a purge request, holds over what is held, whether `c` is held
@@ -763,7 +787,8 @@ impl<S: Store> Paths<S> {
     /// What (actor, target) gives just before `key` (`None`: in the end), read as `side`, the closes and makings of its
     /// actor aside.
     pub fn values(&self, actor: &Actor, target: &Tid, key: Option<&Key>, side: Side) -> Values {
-        self.on(side).values(&(*actor, *target), key.copied().unwrap_or(END))
+        let of = |s: &Side| self.on(*s).values(&(*actor, *target), key.copied().unwrap_or(END));
+        self.parts(side).iter().map(|v| v.iter().map(of).reduce(look::either).unwrap_or_default()).reduce(|a, b| look::both(&a, &b)).unwrap_or_default()
     }
 
     /// Whether `actor` is closed by a closing part that stands, for a part of `ts` where given.
@@ -796,7 +821,12 @@ impl<S: Store> Paths<S> {
 
     /// The role (actor, target) gives just before `key` read as `side`, its actor's makings and closes counted.
     pub fn role_before(&self, actor: &Actor, target: &Tid, key: &Key, side: Side) -> Option<Role> {
-        [Role::Admin, Role::Write, Role::Read].into_iter().find(|&r| self.on(side).has(&(*actor, *target), r, *key, Some(key.ts)))
+        [Role::Admin, Role::Write, Role::Read].into_iter().find(|&r| self.gave_along(&[(*actor, *target)], r, key, side))
+    }
+
+    /// Whether every one of `hops` gives `r` just before `key`, read as `side`: all on one side.
+    pub fn gave_along(&self, hops: &[(Actor, Tid)], r: Role, key: &Key, side: Side) -> bool {
+        self.holds_as(side, |l| hops.iter().all(|h| l.has(h, r, *key, Some(key.ts))))
     }
 
     /// The role (actor, target) gives in the end, every `until` counted removed, and what it lets grant.

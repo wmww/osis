@@ -135,10 +135,10 @@ fn a_side_deletes_only_what_its_writers_stamped() {
     assert!(!e.deletes(&t, &zero, Some(&one)) && !e.deletes(&t, &one, Some(&zero)), "the other side's");
 }
 
-// spec/sync-store.md §3 Readings: a store serves whoever may have a role on some side, each grant read by itself. So one
-// out of an actor on one side, whose actor is off the thing on the other, is served.
+// spec/sync-store.md §3 Readings: a store serves whoever may have a role on some side, by a way whole on that side. So one
+// out of an actor on one side, whose actor is off the thing on the other, is not served, though a side has each grant.
 #[test]
-fn a_store_serves_whom_it_may_on_some_side() {
+fn a_store_serves_by_ways_whole_on_a_side() {
     let mut w = World::new(4);
     w.make(&["M", "t"]);
     w.given(&[("M", "#1", Admin), ("t", "M", Admin), ("t", "#3", Sync)]);
@@ -153,10 +153,32 @@ fn a_store_serves_whom_it_may_on_some_side() {
     w.note();
     w.sync(3);
     let e = &w.nodes[3].engine;
-    assert_eq!((role(&w, 0), role(&w, 1)), (Some(Admin), Some(Admin)));
+    assert_eq!((role(&w, 0), role(&w, 1)), (Some(Admin), None));
+    let m = w.things["M"];
+    assert_eq!(e.peer_role(&m, &w.proven(1)), Some(Admin), "on its own side it is in the actor");
+    assert!(e.may_have(&t, &w.actor("M"), Admin), "and the actor on the thing on the other");
     // what sync matches says the same
     let (actors, served) = (e.peer_actors(&w.proven(1)), e.served(&t));
-    assert_eq!(actors.iter().filter_map(|(a, most)| served.get(a).map(|r| *r.min(most))).max(), Some(Admin));
+    assert_eq!(actors.iter().filter_map(|(a, most)| served.get(a).map(|r| *r.min(most))).max(), None);
+}
+
+// spec/validity.md §5.3: Alice and node 1 remove each other; she lets node 3 in and out again. No side has it, so no store serves
+// it, takes its stamp, or keeps it a role at its own node. One in from before whom one side removed is served.
+#[test]
+fn whom_one_side_let_in_and_out_no_store_serves() {
+    let mut w = World::new(5);
+    w.make(&["t"]);
+    w.given(&[("t", "#1", Admin), ("t", "#2", Sync), ("t", "#4", Read)]);
+    let t = w.things["t"];
+    w.removes(0, "t", "#1");
+    w.removes(1, "t", "#0");
+    w.grants(0, "t", "#3", Write);
+    w.removes(0, "t", "#3");
+    w.removes(0, "t", "#4");
+    w.note();
+    w.sync(2);
+    let role = |i: usize| w.nodes[2].engine.peer_role(&t, &w.proven(i));
+    assert_eq!([0, 1, 3, 4].map(role), [Some(Admin), Some(Admin), None, Some(Read)]);
 }
 
 // spec/sync-opens.md §3: a node that reads a thing serves it by its own reading alone, whatever role another side gives

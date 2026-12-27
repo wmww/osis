@@ -505,7 +505,7 @@ impl<S: Store> Timeline<S> {
 
     /// Whether each of `hops` gives a role just before `at`, read as `side`.
     pub fn gave_along(&self, hops: &[(Actor, Tid)], at: &Key, side: Side) -> bool {
-        hops.iter().all(|(h, t)| self.paths.role_before(h, t, at, side).is_some())
+        self.paths.gave_along(hops, Role::Read, at, side)
     }
 
     /// Whether the header of commit `c`'s removal of `actor` on `target` says retain (spec/keys.md §13 Retain); none
@@ -567,8 +567,9 @@ impl<S: Store> Timeline<S> {
         e
     }
 
-    /// The grant state at the end read as `side` (spec/validity.md §5.3). A role along it is one `side` gives.
-    pub fn edges_as(&self, side: Side) -> EdgesAt<'_> {
+    /// The grant state at the end read as `side`, one of `Paths::parts` where asked for some side: a path along it is then of
+    /// sides that belong together.
+    fn edges_as(&self, side: Side) -> EdgesAt<'_> {
         let mut e = self.edges_at(None);
         for (h, t) in if side == Side::Own { BTreeSet::new() } else { self.paths.unsure() } {
             e.set(h, t, self.values(&h, &t, None, side));
@@ -626,22 +627,36 @@ impl<S: Store> Timeline<S> {
         out
     }
 
+    /// Whether every one of `hops` gives `r` at `ts` in the end, read as `side`: all on one side.
+    pub fn gives_along(&self, hops: &[(Actor, Tid)], r: Role, ts: Ts, side: Side) -> bool {
+        let on = |s: Side| hops.iter().all(|(h, t)| self.values(h, t, None, s).iter().any(|g| g.role >= r && self.records.closing(h, g).alive_at(Some(ts))));
+        self.paths.parts(side).iter().all(|v| v.iter().any(|&s| on(s)))
+    }
+
     /// The highest value (`actor`, `target`) gives now that is alive at `ts`, read as `side`.
     pub fn grant_as(&self, actor: &Actor, target: &Tid, ts: Ts, side: Side) -> Option<Grant> {
         self.values(actor, target, None, side).into_iter().find(|g| self.records.closing(actor, g).alive_at(Some(ts)))
     }
 
-    /// The role each actor's grant on `thing` gives at `ts`, read as `side`, and the earliest `until` among them: the
-    /// answer holds at any later ts before it.
-    pub fn grants_as(&self, thing: &Tid, ts: Ts, side: Side) -> (BTreeMap<Actor, Role>, Option<Time>) {
-        let grants = self.edges_as(side);
-        let (mut out, mut until) = (BTreeMap::new(), None::<Time>);
-        for (a, g) in grants.actors(thing).map(|(a, g)| (*a, self.records.closing(a, g))).filter(|(_, g)| g.alive_at(Some(ts))) {
-            until = until.into_iter().chain(g.until).min();
-            let r = out.entry(a).or_insert(g.role);
-            *r = g.role.max(*r);
+    /// Roles read as `side`: the higher over the sides of each two, the lowest over those (`Paths::parts`), and the earliest
+    /// `until` met.
+    fn each_part(&self, side: Side, of: impl Fn(Side) -> (BTreeMap<Actor, Role>, Option<Time>)) -> (BTreeMap<Actor, Role>, Option<Time>) {
+        let (mut out, mut until) = (None::<BTreeMap<Actor, Role>>, None::<Time>);
+        for v in self.paths.parts(side) {
+            let mut some: BTreeMap<Actor, Role> = BTreeMap::new();
+            for (roles, u) in v.into_iter().map(&of) {
+                until = until.into_iter().chain(u).min();
+                for (a, r) in roles {
+                    let x = some.entry(a).or_insert(r);
+                    *x = r.max(*x);
+                }
+            }
+            out = Some(match out {
+                None => some,
+                Some(o) => o.into_iter().filter_map(|(a, r)| Some((a, r.min(*some.get(&a)?)))).collect(),
+            });
         }
-        (out, until)
+        (out.unwrap_or_default(), until)
     }
 
     /// The floor of `actor`'s grant on `thing` (spec/keys.md §8): what it says, at least that of the
@@ -730,8 +745,7 @@ impl<S: Store> Timeline<S> {
     /// `roles_on` on the current grants at `ts`, read as `side`, and the earliest `until` the walk followed: the
     /// answer holds at any later ts before it.
     pub fn roles_on_now(&self, thing: &Tid, ts: Ts, side: Side) -> (Arc<BTreeMap<Actor, Role>>, Option<Time>) {
-        let grants = self.edges_as(side);
-        let (r, u) = View::at(&grants, Some(ts)).roles_to(thing, &BTreeSet::new());
+        let (r, u) = self.each_part(side, |s| View::at(&self.edges_as(s), Some(ts)).roles_to(thing, &BTreeSet::new()));
         (Arc::new(r), u)
     }
 
