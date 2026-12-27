@@ -580,14 +580,21 @@ impl<S: Store> Paths<S> {
         for (s, it) in own.writes(hop) {
             let took = it.takes() && own.helps(parts::taking(s));
             let admin = parts::at(it.value.as_ref(), Some(at.max(it.ts()))).0 == parts::ADMIN;
-            if admin && own.helps(parts::giving(s)) {
-                let ends = it.value.and_then(|v| v.until).filter(|_| took).unwrap_or(osis_base::Time(u64::MAX));
-                if until.is_some_and(|had| ends < had) && list.contains(&it.id.0) && !self.acts_of(&it.id.0).any(|(_, x)| x.end()) {
+            let gives = it.gives().is_some() && own.helps(parts::giving(s));
+            if admin && (took || gives) {
+                let ends = it.value.and_then(|v| v.until).unwrap_or(osis_base::Time(u64::MAX));
+                if took && until.is_some_and(|had| ends < had) && list.contains(&it.id.0) && !self.acts_of(&it.id.0).any(|(_, x)| x.end()) {
                     out.insert(it.id.0);
                     continue;
                 }
-                until = Some(ends);
-                since.clear();
+                until = match (took, gives) {
+                    (true, true) => Some(ends),
+                    (true, false) => until.map(|had| had.min(ends)),
+                    _ => until.max(Some(ends)),
+                };
+                if gives {
+                    since.clear();
+                }
             } else if took {
                 until = None;
                 since.push(it.id.0);

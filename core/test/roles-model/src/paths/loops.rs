@@ -807,16 +807,22 @@ fn against(w: &World, e: Grant, at: u32, on: &Words, may: &Set) -> Set {
     let mut until = w.is_record(e).then_some(u32::MAX);
     let (mut out, mut since) = (Set::new(), vec![]);
     for x in writes {
-        let took = takes(w, x) && on[&x][1].0;
+        let (took, given) = (takes(w, x) && on[&x][1].0, gives(w, x) && on[&x][0].0);
         match admin_until(w, x, at) {
-            Some(u) if on[&x][0].0 => {
+            Some(u) if took || given => {
                 // (one that holds an end too is named: the basis may reach it)
                 if took && may.contains(&w.cid(x)) && until.is_some_and(|had| u < had) && !w.part_ids(w.cid(x)).any(|i| is_end(w, i)) {
                     out.insert(w.cid(x));
                     continue;
                 }
-                until = Some(if took { u } else { u32::MAX });
-                since.clear();
+                until = match (took, given) {
+                    (true, true) => Some(u),
+                    (true, false) => until.map(|had| had.min(u)),
+                    _ => until.max(Some(u)),
+                };
+                if given {
+                    since.clear();
+                }
             }
             _ if took => {
                 until = None;
@@ -838,7 +844,7 @@ pub fn left_out(w: &World, rules: &Rules, v: &View, hops: &[Grant], at: u32, all
     let p = as_walk(w, rules, v).pass;
     // (a part has an idle act here for each of the two it does not hold)
     let acts_there = |i: Id, x: &[(bool, bool); 2]| match &w.commits[i].kind {
-        Kind::Grant { finalize: true, .. } => p.applied.contains(&i),
+        Kind::Grant { finalize: true, .. } => p.applied.contains(&i) || x[0].1,
         Kind::Grant { role, until, .. } if w.leave(i) || alive((*role, *until), w.commits[i].ts) == Role::None => !(only_gives(w, i)) && (x[1].0 || x[1].1),
         _ => x.iter().any(|a| a.0 || a.1),
     };
