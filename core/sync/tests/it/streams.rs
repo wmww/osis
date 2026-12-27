@@ -3949,7 +3949,7 @@ fn bodies_are_asked_in_fill_order() {
     assert_eq!(fetches(&p).concat(), [role, z, h, l, u]);
 }
 
-// ---- stamps at a store (spec/sync-store.md §3-§4; the rules of the model StoreStamps) ----
+// ---- stamps at a store (spec/sync-store.md §3-§4) ----
 
 /// What `b` holds of `k`.
 fn holds(p: &Pair, k: Unit, b: BlobId) -> bool {

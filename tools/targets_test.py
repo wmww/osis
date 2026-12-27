@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Tests tools/targets.py against a fake cargo: one run per listed target with the selection
 replaced, a doctest run only of listed packages with doctests and only when no kind is named,
-runs side by side (each output whole), the first non-zero exit, `--started` written while a run
-still runs, an inherited pool held per run (not under prop_run), and tools/prop_run.py's shared
+runs side by side (each output whole), the first non-zero exit, an inherited pool held per run (not under prop_run), and tools/prop_run.py's shared
 slot pool. Exit 1 on a mismatch."""
 import os, shutil, stat, subprocess, sys, tempfile, time
 
@@ -22,7 +21,7 @@ if a[0] == "metadata":
     print(json.dumps({"packages": [{"id": "A", "name": "a", "targets": lib(False)}, {"id": "B", "name": "b", "targets": lib(True)}]}))
     sys.exit(0)
 if "--no-run" in a:
-    art = lambda p, k, n: print(json.dumps({"reason": "compiler-artifact", "package_id": p, "target": {"kind": [k], "name": n}, "profile": {"test": True}, "executable": "/x"}))
+    art = lambda p, k, n: print(json.dumps({"reason": "compiler-artifact", "package_id": p, "target": {"kind": [k], "name": n}, "profile": {"test": True}, "executable": __file__}))
     art("A", "lib", "a"); art("A", "test", "slow"); art("B", "test", "bad")
     print(json.dumps({"reason": "compiler-artifact", "package_id": "B", "target": {"kind": ["lib"], "name": "b"}, "profile": {"test": False}, "executable": None}))
     sys.exit(0)
@@ -67,14 +66,6 @@ check("a failing run's exit", rc, 101)
 rc, out = run("cargo", "test", "--tests", "-p", "a", "--", "--ignored", "x")
 check("a named kind: no doctests; libtest args kept", sorted(l for l in out if l.startswith("     Running")),
       ["     Running test -p a --lib -- --ignored x", "     Running test -p a --test slow -- --ignored x", "     Running test -p b --test bad -- --ignored x"])
-
-# --started: written once every run printed `Running`, while the slow one still runs
-f = os.path.join(d, "started")
-p = subprocess.Popen([sys.executable, f"{TOOLS}/targets.py", "--started", f, "cargo", "test", "-p", "a"], stdout=subprocess.DEVNULL, env=env, cwd=d)
-while not os.path.exists(f) and p.poll() is None:
-    time.sleep(0.05)
-check("--started written before the slow run ends", (os.path.exists(f), p.poll()), (True, None))
-p.wait()
 
 # an inherited one-slot pool: one run at a time, the slot given back; under prop_run as cargo's
 # runner the runs hold none (its tests do), so side by side

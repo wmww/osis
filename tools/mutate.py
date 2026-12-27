@@ -95,8 +95,7 @@ def caps(bins, base):
         return [float(os.environ["MUTATE_TIMEOUT"])] * len(bins)
     if base:
         return [max(TIMEOUT_FLOOR, TIMEOUT_FACTOR * r[3]) for r in base]
-    lim, _ = heavy.limits.limit("heavy")
-    return [lim[1] if lim else 3600.0] * len(bins)
+    return [heavy.limits.LIMITS["heavy"][1]] * len(bins)
 
 
 def run_bins(bins, mutants, timeouts):

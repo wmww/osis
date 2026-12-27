@@ -1,10 +1,7 @@
 #!/usr/bin/env python3
-"""Runs a `cargo test` command with a hang bound (notes/gate.md, Hung tests) and each test binary
-counted: it runs under cargo's runner tools/test_count.sh (its instructions, which
-tools/gate_failures.py holds to tools/test_cost.txt: notes/gate.md, The summary). Its output
-(stderr merged) passes through unchanged, and when no test of the running target has finished for HANG
-times the `test` wall limit (notes/time-limits.md, Limits), and at least twice libtest's 60-second
-notice, counted from the target's start or its last finished test, the target is stopped: every
+"""Runs a `cargo test` command with a hang bound (notes/gate.md, Steps). Its output
+(stderr merged) passes through unchanged, and when no test of the running target has finished for
+HANG_S, counted from the target's start or its last finished test, the target is stopped: every
 process below each `cargo` process in CMD's tree (the test binary or rustdoc and what they
 started) and every orphan of that tree (the watcher is their subreaper), by PID, never by name. It
 first prints
@@ -19,34 +16,13 @@ GATE_HANG_S, if set, is the bound in seconds instead (tools/gate_select_test.sh'
 """
 import ctypes, os, re, select, signal, subprocess, sys, time
 
-sys.dont_write_bytecode = True
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import limits, test_select
-
-TIMER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_count.sh")
-
-# R: a run-away bound. 0: every target is stopped before its first test ends; infinity: a hung test
-# holds the gate and the box-wide heavy lock until someone notices. Past it a test has run 10 times
-# its limit, five times the overrun that starts an investigation (notes/time-limits.md, Limits): a
-# hang, or a test so slow that failing it costs nothing. The wall limit shrinks with the box's
-# threads, a single test's wall does not: the floor, twice libtest's notice, keeps the bound past
-# it on any box, so the running tests are named (fastbox-0: 10 x 11 s, so 120 s).
-HANG = 10
-NOTICE = 60
+# R: a run-away bound, in seconds. 0: every target is stopped before its first test ends; infinity:
+# a hung test holds the gate and the box-wide heavy lock until someone notices. 150 is 10 times what
+# one test may take (tools/limits.py), and past the 60 s after which libtest names a running test.
+HANG_S = 150
 SEGMENT = re.compile(r"^\s+(Running |Doc-tests )")
 FINISHED = re.compile(r"^test (.+?) \.\.\. (ok|FAILED|ignored)")
 SLOW = re.compile(r"^test (.+) has been running for over 60 seconds$")
-
-
-def bound():
-    """The hang bound in seconds, or None with no `test` limit on this box."""
-    if os.environ.get("GATE_HANG_S"):
-        return float(os.environ["GATE_HANG_S"])
-    lim, why = limits.limit("test")
-    if lim is None:
-        print(f"gate: no hang bound: {why}", flush=True)
-        return None
-    return max(HANG * lim[1], 2 * NOTICE)
 
 
 def stat(pid):
@@ -119,11 +95,10 @@ def stop(child, everything=False):
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
-    hang = bound()
+    hang = float(os.environ.get("GATE_HANG_S") or HANG_S)
     # PR_SET_CHILD_SUBREAPER: a process orphaned below (its cargo killed) stays in this tree
     ctypes.CDLL(None).prctl(36, 1, 0, 0, 0)
-    env = dict(os.environ, **{test_select.runner_var(): TIMER})
-    child = subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+    child = subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
     def quit(sig, _):
         stop(child.pid, everything=True)
@@ -134,7 +109,7 @@ def main():
     # the clock runs inside a target: since its start or its last finished test
     last, slow, part = None, {}, b""
     while True:
-        wait = None if last is None or hang is None else max(0.0, last + hang - time.monotonic())
+        wait = None if last is None else max(0.0, last + hang - time.monotonic())
         ready, _, _ = select.select([fd], [], [], wait)
         if not ready:
             # libtest on one thread prints `test NAME ... ` when the test starts, and no notice

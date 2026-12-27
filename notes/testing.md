@@ -7,10 +7,10 @@
 | the gate: steps, selection, failures | notes/gate.md |
 | replaying a seed, env vars, dumps, debug checks, measuring, traps | notes/test-harnesses.md |
 | osis-sync's harness | notes/sync-test-harness.md |
-| the world harness, promise tests, what planted faults showed | notes/test-design.md |
+| the world harness, promise tests, kinds of test | notes/test-design.md |
 | scale checks, size budgets, memory checks | notes/test-scale.md |
 | forensic and negative tests | notes/test-security.md |
-| time limits | notes/time-limits.md |
+| time limits | notes/gate.md, Time limits |
 | rules no test catches; where test time goes | issues/untested-rules.md; issues/test-time.md |
 
 ## When tests run
@@ -32,6 +32,7 @@ Everything runs locally; there is no CI.
 ## Release checks
 They run when Tess asks, never on a coordinator's own initiative, and only while nobody else builds or tests. Draw every offset at random below 10^12. A bug only they find points at a subtle property: file it naming that property.
 - `nice -n 19 env OSIS_FULL=1 PROPTEST_CASES=256 cargo test -- --include-ignored --skip sweep --skip repro_ --skip _probe --skip memory:: --skip multi_gb_value_streams`
+- `cargo deny check`: a gate runs it only when a manifest changed.
 - Check each harness's printed seed range, not only `1 passed`.
 
 ## Conventions
@@ -60,8 +61,8 @@ Reading finds most: reviews, audits and simplification passes found several time
 Independent oracles in core/test/, written from spec/ and never from code; the implementation never depends on them and they are never patched to match it.
 - **crdt-model**: the reference CRDT (notes/crdt.md, Reference model), oracle of osis-crdt's default tests.
 - **roles-model**: the role rules along stated paths (its README; findings: notes/reference-models.md), oracle of osis-perm's `paths::` differentials. Its own searches run when it changes.
-- **TLA+** (core/test/tla/): built to settle a design question, and kept only while that question is open. Each module's README gives its instances, assumptions and results, and each keeps a negative control that must fail. Run `core/test/tla/run.sh <module> [cfg...]` when a model or its spec sections change; more than one worker goes through `tools/heavy`.
-- **Retired models** that notes cite by name are in git: held-model at `a3678cccca`, the TLA modules rotation, depcarry, depjoint and others at `c4f50a4a23^`, the Python key models served, withheld and taken at `6449c0e2a7`, OpensVerdict and OpensLevels at `5ddcce8e71`, NetStream, NetShared, OpensRestore, OpensWants, Converge, Incarnation and Routes at `296dcb546f`.
+- **TLA+** (core/test/tla/README.md): built to settle a design question, and gone once the design is built and tests carry its controls. Run `core/test/tla/run.sh` when the model or its spec sections change; more than one worker goes through `tools/heavy`.
+- **Retired models** that notes cite by name are in git: `Unjudged` and the other TLA and key models at `f8d353d9e2`, held-model at `a3678cccca`, others found with `git log --diff-filter=D -- core/test/tla`.
 
 A new TLA+ model is best written by a fresh agent given only spec/: tiny bounds, crypto as access, each property citing its spec sentence. Not modelled in TLA: clock skew, purge classes, timeouts, signals, write and admin rotation, leaves on an actor above, `until` in rotation, link keys, `secrets.0` compaction.
 

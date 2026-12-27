@@ -22,7 +22,7 @@
 - Stop only processes you started, by ID: every agent's test binary looks alike.
 - A command that may take more than a few minutes: start it with `run_in_background`, then `claudewait ID`, again while it still runs (exit 124). Never a sleep loop. A pipe hides a failing exit code: use `set -o pipefail` and read the `test result` lines.
 - Put throwaway files in the directory `tools/claim` names, never in the scratchpad root.
-- New integration tests go in the crate's one binary (`tests/it/`). A default test stays within the `test` limit (notes/time-limits.md) and never asserts on wall time.
+- New integration tests go in the crate's one binary (`tests/it/`). A default test stays within the `test` limit (notes/gate.md, Time limits) and never asserts on wall time.
 - GUI apps: test and screenshot them with the gui-testing skill.
 
 ## Issues

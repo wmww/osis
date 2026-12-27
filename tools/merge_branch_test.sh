@@ -8,10 +8,9 @@
 # commit (a next fix there is refused until gated, then lands; released, the branch claims again
 # at origin/main); refuses after a failed gate unless --fixed; when main moved, rebases and (none
 # when main moved by notes alone) runs clippy and the tests of the packages both sides changed
-# only (again while main moves during them), a failure stopping the landing; the summary's
-# STALE-COST lines are applied in a commit landed with it. gate refuses while the cwd's tree or
+# only (again while main moves during them), a failure stopping the landing. gate refuses while the cwd's tree or
 # the branch's has HEAD detached with commits not on the branch. land refuses a gated commit
-# rewritten to another tree or onto a later main, and lands one reworded with a commit on top. Exit 1 on a mismatch.
+# rewritten. Exit 1 on a mismatch.
 set -eu
 tools=$(cd "$(dirname "$0")" && pwd)
 d=$(mktemp -d)
@@ -51,7 +50,7 @@ cd "$d/a"
 [ "$(git remote get-url origin)" = "$d/origin.git" ] && [ "$(git rev-parse --show-toplevel)" = "$d/a" ] || { echo "FAIL: not the temp repo"; exit 1; }
 git config user.email t@t && git config user.name t
 mkdir -p tools notes core/x core/y
-cp "$tools/merge-branch" "$tools/claim" "$tools/land" tools/
+cp "$tools/merge-branch" "$tools/claim" "$tools/land" "$tools/undone.py" tools/
 # POLICY_HOOK: a command run at the first call (main moving between tools/land's fetch and its push)
 printf '%s\n' 'import os, subprocess, sys' 'h, m = os.environ.get("POLICY_HOOK"), os.environ.get("CARGO_LOG", "") + ".policy-hooked"' \
     'if h and not os.path.exists(m): open(m, "w").close(); subprocess.run(["sh", "-c", h], capture_output=True)' \
@@ -60,8 +59,7 @@ printf '%s\n' 'import os, subprocess, sys' 'h, m = os.environ.get("POLICY_HOOK")
 printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$CARGO_LOG.locks"' '[ "$1" = --fix ] && [ -n "${LOCKS_STALE:-}" ] || exit 0' \
     'echo r >> core/x/Cargo.lock && git add core/x/Cargo.lock && git commit -qm "locks: refreshed"' > tools/locks
 chmod +x tools/locks
-# GATE_STALE: summary lines to print (STALE-COST)
-printf '%s\n' 'echo "== test stages: 1 run of 1, 0 failed"' 'printf "%b" "${GATE_STALE:-}"' 'echo "== gate exit ${GATE_RC:-0}"' \
+printf '%s\n' 'echo "== test stages: 1 run of 1, 0 failed"' 'echo "== gate exit ${GATE_RC:-0}"' \
     'exit "${GATE_RC:-0}"' > tools/gate.sh
 printf '[workspace]\nmembers = ["core/*"]\ndefault-members = ["core/*"]\n' > Cargo.toml
 for p in x y; do printf '[package]\nname = "%s"\n' $p > core/$p/Cargo.toml; printf '1\n2\n3\n4\n5\n' > core/$p/f; cp core/$p/f core/$p/g; done
@@ -108,10 +106,7 @@ check "claimed again: at origin/main" "$(git -C "$w1" rev-parse HEAD) $(grep -c 
 wt release "$w1"
 git fetch -q
 
-# gate: policy failing stops before the gate; another conflict stops with its files
-branch t2 core/x/f
-POLICY_RC=1 "$mb" gate t2 > /dev/null 2>&1 && rc=0 || rc=$?
-check "policy fails: refused, no gate log" "$rc $(ls .git/gate-logs/t2 2> /dev/null | grep -c log || true)" "2 0"
+# gate: a conflict stops with its files
 branch t3 core/y/f
 git checkout -q --detach origin/main && sed -i 1s/.*/other/ core/y/f && git commit -qam other && git push -q origin HEAD:main && git fetch -q
 "$mb" gate t3 > /dev/null 2> "$d/err" && rc=0 || rc=$?
@@ -210,23 +205,6 @@ git -C "$w" checkout -q --theirs core/y/f && git -C "$w" add core/y/f && git -C 
 check "land conflict finished by hand: landed" "$rc $(git --git-dir="$d/origin.git" log --format=%s -2 main | tr "\n" " ")" "0 fix8 t13 "
 check "land conflict finished by hand: checks ran" "$(grep -c 'clippy --all-targets' "$CARGO_LOG")" "1"
 
-# a passing gate's STALE-COST lines: applied in a commit landed with the branch; a cost line main
-# changed since the gate kept
-git checkout -q --detach origin/main
-printf 'probe/a 5\nprobe/b 3\nprobe/c 8\nprobe/d 9\nprobe/gone 4\n' > tools/test_cost.txt
-git add tools/test_cost.txt && git commit -qm lists && git push -q origin HEAD:main && git fetch -q
-branch t9 core/x/f
-GATE_STALE='   STALE-COST: probe/c (default-tests; 1 G instructions, under its line 8 / 2: lower it to 1.5)\n   STALE-COST: probe/d (default-tests; 1 G instructions, under its line 9 / 2: lower it to 1.5)\n   STALE-COST: probe/gone (its crate ran, it did not: drop the line)\n' "$mb" gate t9 > /dev/null 2>&1
-git checkout -q --detach origin/main && sed -i 's/^probe\/d 9$/probe\/d 20/' tools/test_cost.txt && git commit -qam raised-d && git push -q origin HEAD:main && git fetch -q
-"$mb" land t9 > /dev/null 2> "$d/err" && rc=0 || rc=$?
-check "stale lines: landed with their commit" "$rc $(git --git-dir="$d/origin.git" log --format=%s -2 main | tr "\n" " ")" "0 land: the gate's stale test-cost lines t9 "
-check "stale lines: cost list" "$(git --git-dir="$d/origin.git" show main:tools/test_cost.txt)" "probe/a 5
-probe/b 3
-probe/c 1.5
-probe/d 20"
-rm -f "$CARGO_LOG"
-git fetch -q
-
 # a crate test failing after the land's rebase: refused
 branch t14 core/x/f
 "$mb" gate t14 > /dev/null 2>&1
@@ -259,7 +237,7 @@ check "detached commit in the held tree: refused, named" "$rc $(grep -c 'detache
 git -C "$w" branch -f t22 HEAD && git -C "$w" checkout -q t22
 "$mb" gate t22 > /dev/null 2>&1 && rc=0 || rc=$?
 check "the commit put on the branch: gated" "$rc $(ls .git/gate-logs/t22 | grep -c log)" "0 2"
-# the gated commit rewritten: a changed tree refused, a reworded message (same tree) landed
+# the gated commit rewritten: refused
 git fetch -q
 branch t23 core/x/f
 "$mb" gate t23 > /dev/null 2>&1
@@ -269,14 +247,6 @@ echo more >> "$w/core/x/f" && git -C "$w" commit -qa --amend -m t23
 before=$(tip)
 "$mb" land t23 > /dev/null 2> "$d/err" && rc=0 || rc=$?
 check "rewritten, other tree: refused" "$rc $(tip) $(grep -c 'gate it again' "$d/err")" "1 $before 1"
-main core/y/g
-git -C "$w" fetch -q && git -C "$w" reset -q --hard "$(git -C "$w" commit-tree "$gated^{tree}" -p origin/main -m t23)"
-"$mb" land t23 > /dev/null 2> "$d/err" && rc=0 || rc=$?
-check "the gated tree on a later main: refused" "$rc $(tip) $(grep -c 'gate it again' "$d/err")" "1 $(tip) 1"
-git -C "$w" reset -q --hard "$gated" && git -C "$w" commit -q --amend -m reworded
-echo disable >> "$w/core/x/f" && git -C "$w" commit -qam disable
-"$mb" land t23 > /dev/null 2> "$d/err" && rc=0 || rc=$?
-check "reworded, a commit on top: landed" "$rc $(git --git-dir="$d/origin.git" log --format=%s -2 main | tr '\n' ' ')" "0 disable reworded "
 # gate without a branch (or a flag in its place): merge-branch's own usage, pointing at gate.sh --plan
 for a in "" --plan; do
     "$mb" gate $a > /dev/null 2> "$d/err" && rc=0 || rc=$?

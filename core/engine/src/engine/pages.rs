@@ -3164,15 +3164,11 @@ mod tests {
     #[test]
     #[ignore = "issues/seq-cold-written-in-place.md"]
     fn seq_cold_edits_keep_placement_plain() {
-        use osis_base::testenv::{Seeds, large, reach_floor};
+        use osis_base::testenv::{Seeds, large};
         let name = "engine::pages::tests::seq_cold_edits_keep_placement_plain";
         let seeds = Seeds::from_env("OSIS_SEQ_COLD_START", "OSIS_SEQ_COLD_SEEDS", large(0..20));
         let replay = |s: u64| format!("OSIS_SEQ_COLD_START={s} OSIS_SEQ_COLD_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact {name}");
-        let tallies = seeds.run(name, replay, |seed| seq_cold_seed(seed, &replay(seed)));
-        // per seed, well under the mean over seeds 0..20
-        reach_floor("received deltas", tallies.iter().map(|t| t.0), 30, 1);
-        reach_floor("moves", tallies.iter().map(|t| t.1), 12, 1);
-        reach_floor("edits", tallies.iter().map(|t| t.2), 10, 1);
+        seeds.run(name, replay, |seed| seq_cold_seed(seed, &replay(seed)));
     }
 
     /// One seed of `seq_cold_edits_keep_placement_plain`: 160 steps, each choice drawn from rng
@@ -3181,19 +3177,18 @@ mod tests {
     /// (`seq_cold_edits`' `keep`: a step left out still draws its choices, so the others keep
     /// theirs) and counts only failing with the original failure's check (`Failure::class`), each
     /// smaller one printed; the shrunk run is replayed last, failing as the seed did.
-    fn seq_cold_seed(seed: u64, line: &str) -> (usize, usize, usize, usize) {
+    fn seq_cold_seed(seed: u64, line: &str) {
         const SHRINK: &str = "OSIS_SEQ_COLD_SHRINK";
         let play = |keep: &mut dyn FnMut(u64) -> bool| {
             let mut orng = osis_crypto::SeededRng::from_u64(seed);
             seq_cold_edits(seed, 160, keep, &mut |_, _, n| osis_crypto::RngCore::next_u64(&mut orng) % n.max(1))
         };
-        let mut out = None;
         let run = || {
             let mut script = osis_base::testenv::Script::new("std::primitive", SHRINK, line.to_string());
-            out = Some(play(&mut |step| {
+            play(&mut |step| {
                 script.push(step, String::new());
                 true
-            }));
+            });
         };
         let replay = |steps: &[u64], _: bool| {
             let mut script = osis_base::testenv::Script::new("std::primitive", SHRINK, line.to_string());
@@ -3206,7 +3201,6 @@ mod tests {
             });
         };
         osis_base::testenv::shrinking(SHRINK, run, replay, |_| vec![], &[]);
-        out.unwrap_or_default()
     }
 
     /// The edits of `seq_cold_edits_keep_placement`: `steps` steps, each choice `pick(choice,

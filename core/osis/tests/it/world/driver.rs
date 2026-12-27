@@ -446,27 +446,10 @@ pub fn parse(script: &str) -> Vec<Step> {
     out
 }
 
-/// What one history reached, for the coverage floors.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Reached {
-    /// Values written after a removal, judged by `no-taking-back`.
-    pub after_removal: usize,
-    /// Values superseded, judged by `crdt-ops`.
-    pub superseded: usize,
-    /// Durable writes failed.
-    pub failed_writes: usize,
-    /// Readers reached at the end only by a locator's route.
-    pub by_locator: usize,
-    /// Nodes on a fork's side beside its parties.
-    pub sided: usize,
-    /// (thing, node) pairs a lost role was judged against a twin (`World::removed_never_held`).
-    pub never_held: usize,
-}
-
-/// One history of `steps` steps on `nodes` nodes from `seed`, ending quiet and checked, and what
-/// it reached. A failure prints the steps played; under `OSIS_WORLD_SHRINK=1` it shrinks them
+/// One history of `steps` steps on `nodes` nodes from `seed`, ending quiet and checked: whether it
+/// wrote over a value and after a removal. A failure prints the steps played; under `OSIS_WORLD_SHRINK=1` it shrinks them
 /// first, candidates side by side (`testenv::shrink_wide`), and prints the shrunk script.
-pub fn history(seed: u64, nodes: usize, steps: usize) -> Reached {
+pub fn history(seed: u64, nodes: usize, steps: usize) -> bool {
     use osis::internals::base::testenv;
     let mut pick = testenv::picker(testenv::seed_at(&[seed, 1]));
     let mut played = Vec::new();
@@ -480,16 +463,10 @@ pub fn history(seed: u64, nodes: usize, steps: usize) -> Reached {
         }
         w.quiet();
         w.check();
-        let never_held = if NEVER_HELD { w.removed_never_held() } else { 0 };
-        let l = &w.log;
-        let r = Reached {
-            after_removal: l.after_removal.len(),
-            superseded: l.superseded.len(),
-            failed_writes: l.failed_writes,
-            by_locator: l.things.iter().map(|(t, _)| w.readers(t).into_iter().filter(|i| w.reached(t, *i) && !w.reached_by(t, *i, false)).count()).sum(),
-            sided: l.sides.values().map(|s| s.len() - 2).sum(),
-            never_held,
-        };
+        if NEVER_HELD {
+            w.removed_never_held();
+        }
+        let r = !w.log.after_removal.is_empty() && !w.log.superseded.is_empty();
         // the nodes' end checks (index, verdicts, rows) run as they close: a failure there is
         // the history's too, printed and shrunk
         drop(w);

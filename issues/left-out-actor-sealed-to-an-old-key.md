@@ -11,7 +11,7 @@ Nodes D (admin of T and M), B (writer of T), A (revoked). M reads T.
 A complete pass prevents neither: it ends after `PASS_WAIT_MS` whoever is away.
 
 ## The rule
-Model `kept` of core/test/tla/keys/told_of.py. Words for spec/keys.md, by section:
+Model `kept` of core/test/tla/told_of.py. Words for spec/keys.md, by section:
 - **§6, names.** A rotation of X writes, for each thing it leaves out, the keys on every way back from that thing's current keys to a key of X, each with the keys it is sealed to, by the records its author holds, never by names it was told. For a closed thing it writes that one's current keys, as sealed to the keys superseded.
 - **§6 Left out.** For X alone, a name is read as the seal it states. A thing M is left out of X also while a part on X seals to, or names for M, a key not heard of: no record held, and superseded by no held header. This last ends when a pass of X and of M's permissions unit has ended.
 - **§6, whose word.** Names, and what seals say here, are read from every held `keys.0` part on X whose author still may write X, on some side of a fork (spec/validity.md §5.3), whether or not its key counts or is current.

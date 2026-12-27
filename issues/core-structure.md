@@ -28,7 +28,7 @@ Lines that are neither blank nor a comment, now.
 
 ## The shared systems
 - **Memo** (`Memo`, `Cutoff`, `Effects`, `Verdicts`): fits. Engine and sync name them at about 175 places **m** and little goes round it: 30 `unrecorded` reads and 25 whole-container reads in the engine **m**. Three hand-kept edges are left:
-  - *Bare `Stamps` fields*, counted by file and only falling (tools/policy.py `bare_stamps`). The ones at risk of a write nobody stamps sit beside a plain map: `opens/mod.rs` and `engine/held.rs`. At least six others are pure feeds (`store/memory.rs` `fed`, `shreds`, `anew`, `syncs`, `unnamed`; `streams/known.rs`), where no value is kept beside them.
+  - *Bare `Stamps` fields*. The ones at risk of a write nobody stamps sit beside a plain map: `opens/mod.rs` and `engine/held.rs`. At least six others are pure feeds (`store/memory.rs` `fed`, `shreds`, `anew`, `syncs`, `unnamed`; `streams/known.rs`), where no value is kept beside them.
   - *Followed keys dropped by hand* (item 5). A `Verdicts` table bound to a feed needs none; `Cutoff` rows and plain `Effects` do.
   - *The transaction's end*: about 40 settle calls placed by hand in 150 lines **m** (issues/verdict-remnants.md, One driver).
 - **Store rows**: one system for facts held whole in memory (`engine/facts.rs`; notes/engine-store.md, Local records). Still written by hand: the gone list (`v/`: a row holds an aspect's whole list, since one entry may name more counters than a key holds); schemas (`d/`: one parse shared by a schema's AKs); and records with no copy in memory (`c/`, `t/`, `w/`, `p/`, `pn/`, `z/`, `pi/`). The `node/*` tables are written from memory the same way, by a list in `engine/index.rs`.
@@ -52,7 +52,7 @@ What still keeps an agent from working on one part alone, worst first **r**:
 **5. Followed keys bound to a feed.** *Little left to gain in the engine.*
 Its `unfollow` calls outside tests sit beside the rows they drop, most in `per_unit/rows.rs`. Half of them drop a key when sync says it is read no more, which no container's removals say, so binding them needs a stamped set of what sync reads first (item 7).
 
-**6. Test support out of product code.** *With notes/test-design.md, Path, step 4.*
+**6. Test support out of product code.**
 Left: `peer.rs`, through which the histories hand a node packages, the fields of `Faults`, and what only tests name in `engine/testing.rs`. They go or move under `cfg(test)` or a test crate; osis-sync's tests use some.
 
 **7. The engine and sync boundary.**

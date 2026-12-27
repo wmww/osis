@@ -1,78 +1,36 @@
 #!/usr/bin/env python3
 """Run a command that uses every core under the box-wide heavy lock, logging what it cost.
 
-  tools/heavy [--limit NAME] [--log FILE] CMD [ARGS...]   wait for the lock, run CMD, release; exits with CMD's code
-  tools/heavy --gate [--log FILE] CMD [ARGS...]   the gate's hold (limit `gate.hold`): ahead of waiting by-hand holds
-  tools/heavy --short [--log FILE] CMD [ARGS...]   run CMD in the short lane, beside any hold; past its caps, rerun in a hold
-  tools/heavy --report [--since HOURS]   the lock's use and the box's CPU from the log
-  tools/heavy --record BIN [ARGS...]   internal: cargo's runner while a cargo test/run builds
+  tools/heavy [--log FILE] CMD [ARGS...]           wait for the lock, run CMD, release; exits with CMD's code
+  tools/heavy --short [--log FILE] CMD [ARGS...]   run CMD beside any hold; past its caps, rerun it in a hold
+  tools/heavy --gate CMD [ARGS...]                 the gate's hold: ahead of waiting by-hand holds
+  tools/heavy --report [--since HOURS]             the holds and what each cost, from the log
 
-One all-core run at a time per box (notes/build.md): the gate's tests (one hold per gate),
-release checks, by-hand property and sim runs, TLC and roles-model runs. Builds and single-crate
-test runs stay unlocked. The lock is ${XDG_RUNTIME_DIR:-/tmp}/osis-gate.lock (flock(2), the same lock as
-flock(1)); the command inherits it, so it stays held while the command runs even if this wrapper
-dies. The command sees HEAVY_HELD=1; a tools/heavy inside it refuses (it would wait on itself).
---log FILE sends the command's stdout and stderr to FILE, making its directory first: a shell
-redirect into a missing directory fails before tools/heavy starts, so nothing runs (exit 1). A
-wait for the lock is written there too (since when, then how long), so the file is never silently
-empty while it queues.
+One all-core run at a time per box (notes/build.md, Heavy lock). The lock is an flock the command
+inherits, so it stays held while the command runs even if this wrapper dies. The command sees
+HEAVY_HELD=1; a tools/heavy inside it refuses (it would wait on itself). --log FILE sends the
+command's output to FILE, and the wait for the lock.
 
-A `cargo test` or `cargo run` (maybe after `env VAR=VAL...`) builds before queueing, with
-tools/heavy as cargo's runner (`--record`): cargo compiles and chooses each binary, its args, cwd
-and env as usual, and each is copied to a private dir instead of run (a killed run's dir is
-removed by the next cargo run: `sweep_records`). The hold then runs the
-copies in order, with cargo's `Running` lines, stopping at a failing test binary unless
---no-fail-fast (exit 101, as cargo). So the hold runs what was on disk at invocation and compiles
-nothing; a build failure exits with cargo's code without queueing. Not covered: doctests (cargo
-runs them itself, while building, unlocked; most crates set doctest = false), files and binaries a
-test reads from the tree at run time, and cargo inside a script or another program.
+A `cargo test` or `cargo run` (maybe after `env VAR=VAL...`) builds before queueing, with tools/heavy
+as cargo's runner (`--record`): each binary cargo would run is copied to a private dir, and the hold
+runs the copies in order with cargo's args, cwd and env, stopping at a failing test binary unless
+--no-fail-fast. So the hold runs what was on disk at invocation and compiles nothing. It does not
+cover files a test reads from the tree at run time, nor cargo inside a script.
 
-Log: ~/.cache/osis/heavy.log, one JSON object per line. Every line carries the box's cumulative
-CPU jiffies (`busy`, `all` from /proc/stat), so any two lines give the box's utilization between
-them, and its MemAvailable (`avail`, MB). Events: `acq` (lock taken: who, cmd, wait, and the box at
-the request), `smp` (every SAMPLE_S while held: the run's CPU-s so far, its processes' resident MB), `yld` (a quiet hold released the lock, run going on),
-`back` (a yielded run holds it again: wait, paused), `rel` (the command ended: held, its wall from
-the first acquisition less the waits to take it back, the command's CPU-s from its rusage, exit code).
-tools/agent-times.py charges each acquisition to the agent whose command ran it.
+The short lane (--short) takes a lock of its own (one short run at a time) and is stopped, its whole
+process tree killed, past limit `heavy.short` (tools/limits.py) or SHORT_RSS, then rerun at once in a
+hold: a cargo test from the binary it was stopped on. Never for a command that edits the tree
+(tools/mutate.py): a stop would leave its edit in place.
 
-The short lane (--short): a run small enough to cost a hold beside it little needs no wait for one.
-It takes only the lane's own lock (one short run at a time, so the lane adds at most one all-core run
-beside a hold) and is stopped, its whole process tree killed, once its CPU-s or wall pass
-limit `heavy.short` or its processes' resident memory passes SHORT_RSS, and then rerun at once in a
-hold (queueing for the heavy lock as a plain tools/heavy would): a cargo test from the binary the
-lane stopped on, with the binaries already run kept as they went. So --short never strands a run:
-past the lane it costs at most one cap's CPU-s of work redone. The run's CPU-s counts every process
-it started, finished or running; for a cargo test, only the copies' run (the build is unlocked
-anyway). Never for a command that edits the tree (tools/mutate.py): a stop leaves its edit in place
-and the rerun repeats it. Every hold prints whether it would have fit the lane.
+Gates first: a gate holds GATE_QUEUE shared while it waits; a by-hand run that takes the lock
+meanwhile hands it back and waits for the queue to empty. A running hold is not pre-empted, but a
+by-hand hold past limit `heavy` while a gate waits is stopped: SIGTERM to its tree, SIGKILL after
+STOP_GRACE_S, exit STOPPED_RC.
 
-Gates first (--gate, tools/gate.sh's hold): a gate waiting for the lock goes ahead of every
-by-hand hold that has not started; a running hold is never pre-empted. A gate holds GATE_QUEUE
-shared while it waits; a by-hand run that takes the lock while any gate holds it hands the lock
-back and waits for GATE_QUEUE to empty, then queues again; a by-hand hold made of several runs
-ends at the first boundary a gate waits at (`gate_waits`). Among gates, and among by-hand runs, the
-kernel's flock wake order (about first come, first served). A steady stream of gates waits out
-every by-hand run: intended, as a gate is what lands work. A by-hand hold past its limit while a
-gate waits is stopped (`stop_for_gate`): SIGTERM to its tree, SIGKILL after STOP_GRACE_S, a `gstop`
-event logged, and exit STOPPED_RC with a `heavy: stopped for the gate` line. A hold sized past
-`heavy` by design names a limit sized for it (--limit NAME) or is split into runs, so it ends at a
-boundary instead.
-
-A quiet hold yields (notes/build.md, Heavy lock): the lock keeps all-core runs apart, so a hold
-whose process tree has used under YIELD_CORES cores over the last YIELD_WINDOW_S, at most SHORT_RSS
-resident, while another run waits for the lock, releases it and runs on beside the next holder
-(one yielded run box-wide: its own lock). While yielded it must stay that small: a sample over
-YIELD_CORES or SHORT_RSS stops (SIGSTOP) its whole tree until it holds the lock again, then
-continues (SIGCONT); its next binary also waits for the lock. Nothing is killed and no work lost;
-a holder pays at most YIELD_CORES / cores of its wall for it.
-
-Time limits (notes/build.md): the hold's CPU-s and wall are checked against NAME's limits
-(default `heavy`, a hold's own; the gate's is `gate.hold`) by tools/limits.py, which prints an
-over-limit line and logs the hit. A hold also says when it passes them while it runs (an `over`
-event), and a run waiting for the lock names the holder from the log: its command, branch, minutes
-held, and whether it is past its limit. The waits are not part of the hold (the first acquisition's and a
-yielded run's to take the lock back): with HEAVY_WAIT_FILE set, their seconds are written there
-(the gate's own limit leaves them out).
+Log: ~/.cache/osis/heavy.log, a JSON object per line: `acq` (lock taken), `smp` (every SAMPLE_S: the
+run's CPU-s and resident MB), `gstop` (stopped for a gate), `rel` (ended). Each carries the box's CPU
+jiffies (`busy`, `all`) and free memory (`avail`, MB). With HEAVY_WAIT_FILE set, the seconds waited go
+there.
 """
 import errno, fcntl, glob, json, os, re, resource, shlex, shutil, signal, subprocess, sys, tempfile, time
 
@@ -81,16 +39,15 @@ import limits  # noqa: E402
 
 LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "osis-gate.lock")
 SHORT_LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "osis-short.lock")
-YIELD_LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "osis-yield.lock")
 GATE_QUEUE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "osis-gate-queue.lock")
 # The short lane's memory cap (its CPU and wall caps are limit `heavy.short`): the summed resident
 # memory of the run's processes. The heavy lock's other job is keeping two large runs out of one
 # 30 GB box; 0 would stop every run, infinity would let a 16 GB bench beside a gate push the box into
 # swap. 4 GB is 20-100x a roles-model search and leaves a gate its room.
 SHORT_RSS = 4 << 30
-# How often the lane measures its run: a run can pass a cap by this long's work (16 threads x 1 s);
-# 0 spins, infinity never stops anything.
-SHORT_POLL_S = 1
+# How often a run is measured: it can pass a cap by this long's work (16 threads x 1 s); 0 spins,
+# infinity never stops anything.
+POLL_S = 1
 LOG = os.path.expanduser("~/.cache/osis/heavy.log")
 # Minor consequence: past it the log moves to heavy.log.1 (one generation kept), so at most twice
 # this on disk; 0 would keep only the last line, infinity grows without bound. About 200 bytes a
@@ -99,15 +56,6 @@ LOG_CAP = 8 << 20
 # Minor consequence: the time resolution of utilization while held. 0 spins, infinity leaves
 # only the acq-to-rel average.
 SAMPLE_S = 10
-# A quiet hold yields (module doc). YIELD_CORES: the cores a run may use beside a holder, costing it
-# up to this / 16 of its wall; 0 never yields (a sleeping run holds the lock as today), infinity
-# yields every hold with a waiter and lets all-core runs overlap. 1.5 is over a single-threaded run
-# (100-106% of a core) and under any run worth the lock. YIELD_WINDOW_S: how long a hold must stay
-# quiet; 0 yields an all-core run at a pause between its phases, infinity never yields. 300 s is
-# past the gate's quiet spans (a binary's slow tail, about a minute; a sim storm seed, 2-3 min on one
-# core; a hung test is stopped at 150 s) and is the most a waiter loses to a one-core hold.
-YIELD_CORES = 1.5
-YIELD_WINDOW_S = 300
 # A by-hand hold past its limit while a gate waits is stopped (module doc). STOP_GRACE_S: its tree's
 # time to exit on SIGTERM before SIGKILL; 0 leaves it no cleanup (a TLC's states dir, a run's
 # temp files), infinity lets a run that ignores SIGTERM keep the gate waiting. STOPPED_RC: its exit,
@@ -272,50 +220,16 @@ def signal_tree(root, sig):
                 pass
 
 
-def waiters(fd):
-    """How many requests wait for the flock on fd's file (/proc/locks lists blocked ones with `->`)."""
-    st = os.fstat(fd)
-    key = f"{os.major(st.st_dev):02x}:{os.minor(st.st_dev):02x}:{st.st_ino}"
-    try:
-        with open("/proc/locks") as f:
-            return sum(1 for l in f if "->" in l.split()[:2] and l.split()[-3] == key)
-    except OSError:
-        return 0
-
-
 def holder():
-    """Who holds the heavy lock, from the log: its command, branch, minutes held and whether it
-    is past its limit; None when the log names no living holder."""
-    acq, held = {}, set()
-    for o in limits.jsonl((LOG,), time.time() - 86400):
-        if o["ev"] == "acq" and not o.get("lane"):
-            acq[o["pid"]] = o
-        if o["ev"] in ("acq", "back") and o["pid"] in acq:
-            held.add(o["pid"])
-        elif o["ev"] in ("rel", "yld"):
-            held.discard(o["pid"])
-        elif o["ev"] == "over" and o["pid"] in acq:
-            acq[o["pid"]]["over"] = True
-    for pid in sorted(held, key=lambda p: -acq[p]["t"]):
-        o = acq[pid]
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            continue
-        except PermissionError:
-            pass
-        what = f"`{o.get('cmd', '?')[:120]}` on {o.get('branch') or '?'}"
-        past = f", past its limit {o.get('limit', 'heavy')}" if o.get("over") else ""
-        return f"{what}, held {(time.time() - o['t']) / 60:.0f} min{past}"
-    return None
-
-
-def quiet(samples):
-    """samples: (time, CPU-s) of the run, oldest first. Whether it used under YIELD_CORES over the
-    last YIELD_WINDOW_S (False until it has run that long)."""
-    t, c = samples[-1]
-    old = [s for s in samples if t - s[0] >= YIELD_WINDOW_S]
-    return bool(old) and c - old[-1][1] < YIELD_CORES * (t - old[-1][0])
+    """Who holds the heavy lock, as it wrote in the lock's file: its command, branch and minutes held;
+    None when that is no living process."""
+    try:
+        with open(LOCK) as f:
+            o = json.load(f)
+        os.kill(o["pid"], 0)
+        return f"`{o['cmd'][:120]}` on {o['branch'] or '?'}, held {(time.time() - o['t']) / 60:.0f} min"
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def gate_waits():
@@ -381,7 +295,7 @@ def take(fd, gate, waiting):
         os.close(q)
 
 
-def run(cmd, name, out=None, short=False, gate=False):
+def run(cmd, out=None, short=False, gate=False):
     # the lock is per open file: a hold inside a hold would wait on itself forever
     if os.environ.get("HEAVY_HELD"):
         sys.exit("heavy: already inside a hold (HEAVY_HELD): run the command directly")
@@ -391,17 +305,13 @@ def run(cmd, name, out=None, short=False, gate=False):
     if out:
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
         out = open(out, "w")
-    lane = None
-    if short:
-        lane, why = limits.limit("heavy.short")
-        if lane is None:
-            sys.exit(f"heavy: --short: {why}; run it without --short")
+    lane = limits.LIMITS["heavy.short"] if short else None
     sub = cargo_sub(cmd)
     refused = sub and refusal(cmd, top)
     if refused:
         sys.exit(f"heavy: {refused}")
     if not sub:
-        return hold(cmd, name, out, who, [dict(argv=cmd, cwd=None, env=None)], sub, lane, gate=gate)
+        return hold(cmd, out, who, [dict(argv=cmd, cwd=None, env=None)], sub, lane, gate=gate)
     sweep_records()
     fd, lock = tempfile.mkstemp(prefix="osis-heavy-", suffix=".lock")
     fcntl.flock(fd, fcntl.LOCK_EX)  # held while the record lives (sweep_records)
@@ -412,7 +322,7 @@ def run(cmd, name, out=None, short=False, gate=False):
         if rc or not runs:
             return rc
         print(f"heavy: built; the hold runs copies of {len(runs)} binaries: later edits don't reach them", file=sys.stderr)
-        return hold(cmd, name, out, who, runs, sub, lane, gate=gate)
+        return hold(cmd, out, who, runs, sub, lane, gate=gate)
     finally:
         shutil.rmtree(rec, ignore_errors=True)
         try:
@@ -470,20 +380,17 @@ def note(out, msg):
     print(msg, file=sys.stderr, flush=True)
 
 
-def hold(cmd, name, out, who, runs, sub, lane=None, failed=False, gate=False):
-    """Take the lock (with lane, the short lane's: its (CPU-s, wall) caps; gate: a gate's, ahead of
-    by-hand holds) and run each of runs in
-    order. A cargo test stops at the first failing binary unless --no-fail-fast, and exits 101 when
-    any failed (failed: one did before a lane's stop), as cargo does. A run the lane stops goes on
-    in a hold from the stopped one."""
+def hold(cmd, out, who, runs, sub, lane=None, failed=False, gate=False):
+    """Take the lock (with lane, the short lane's: its (CPU-s, wall) caps; gate: ahead of by-hand
+    holds) and run each of runs in order. A cargo test stops at the first failing binary unless
+    --no-fail-fast, and exits 101 when any failed (failed: one did before a lane's stop), as cargo
+    does. A run the lane stops goes on in a hold from the stopped one."""
     path = SHORT_LOCK if lane else LOCK
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
-    t0, (b0, a0) = time.time(), stat()
+    t0 = time.time()
+
     # to --log's file too: a log empty for minutes otherwise reads as a hung run
     def waiting(why):
-        h = None if lane else holder()
-        if h:
-            why += f": {h}"
         note(out, f"heavy: waiting for {path} ({why}) since {time.strftime('%H:%M:%S')}")
     if lane:
         try:
@@ -492,63 +399,29 @@ def hold(cmd, name, out, who, runs, sub, lane=None, failed=False, gate=False):
             waiting("another short run")
             fcntl.flock(fd, fcntl.LOCK_EX)
     else:
-        take(fd, gate, waiting)
+        take(fd, gate, lambda why: waiting(": ".join(filter(None, (why, holder())))))
     t1 = time.time()
-    log("acq", wait=round(t1 - t0, 1), limit=name, busy0=b0, all0=a0, **(dict(lane="short") if lane else {}), **(dict(gate=True) if gate else {}), **who)
+    os.ftruncate(fd, 0)
+    os.pwrite(fd, json.dumps(dict(pid=os.getpid(), t=t1, cmd=who["cmd"], branch=who["branch"])).encode(), 0)
+    log("acq", wait=round(t1 - t0, 1), **(dict(lane="short") if lane else {}), **(dict(gate=True) if gate else {}), **who)
     if t1 - t0 >= 1:
         note(out, f"heavy: waited {t1 - t0:.0f} s for the lock")
-    waited = [t1 - t0, 0.0]  # the first acquisition's wait, a yielded run's waits to take it back
-
-    def wait_file():
-        if os.environ.get("HEAVY_WAIT_FILE"):
-            try:
-                with open(os.environ["HEAVY_WAIT_FILE"], "w") as f:
-                    f.write(f"{sum(waited):.0f}\n")
-            except OSError as e:
-                print(f"heavy: {e}", file=sys.stderr)
-    wait_file()
+    if os.environ.get("HEAVY_WAIT_FILE"):
+        with open(os.environ["HEAVY_WAIT_FILE"], "w") as f:
+            f.write(f"{t1 - t0:.0f}\n")
     ru0 = resource.getrusage(resource.RUSAGE_CHILDREN)
     cur = [None]
     # forward the usual stop signals; the child shares our process group, so a group kill reaches it anyway
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, lambda n, _f: cur[0] and cur[0].send_signal(n))
-    keep_going = "--no-fail-fast" in cmd[:cmd.index("--")] if "--" in cmd else "--no-fail-fast" in cmd
-    # a hold past its limit says so once, while it runs (the check at its end is too late for
-    # the runs waiting on it), and logs `over`; a waiter's line names it (`holder`)
-    lim, over = None if lane else limits.limit(name)[0], False
-    rc, stop = 0, None
-    yfd = None  # while yielded: the yield lock, held
+    keep_going = "--no-fail-fast" in (cmd[:cmd.index("--")] if "--" in cmd else cmd)
+    rc, stop, sampled = 0, None, t1
 
-    def say(msg):
-        print(f"heavy: {msg}", file=sys.stderr)
-        if out:
-            print(f"heavy: {msg}", file=out, flush=True)
-
-    def retake(pid=None):
-        """A yielded run takes the lock again; pid: its running tree, stopped while it waits."""
-        nonlocal yfd
-        if pid:
-            signal_tree(pid, signal.SIGSTOP)
-            say("the yielded run went over its share beside the hold: stopped until it holds the lock again")
-        tw = time.time()
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        waited[1] += time.time() - tw
-        wait_file()
-        log("back", wait=round(time.time() - tw, 1), paused=bool(pid))
-        if pid:
-            signal_tree(pid, signal.SIGCONT)
-            say(f"holds the lock again after {time.time() - tw:.0f} s: continued")
-        os.close(yfd)
-        yfd = None
-
-    def used():
+    def spent():
         ru = resource.getrusage(resource.RUSAGE_CHILDREN)
-        _, live, rss = tree(p.pid)
-        return ru.ru_utime + ru.ru_stime - ru0.ru_utime - ru0.ru_stime + live, rss
+        return ru.ru_utime + ru.ru_stime - ru0.ru_utime - ru0.ru_stime
 
     for at, r in enumerate(runs):
-        if yfd is not None:
-            retake()
         if r.get("line"):
             (out or sys.stderr).write(r["line"])
             (out or sys.stderr).flush()
@@ -564,59 +437,29 @@ def hold(cmd, name, out, who, runs, sub, lane=None, failed=False, gate=False):
             log("rel", held=round(time.time() - t1, 1), cpu=0, rc=127)
             sys.exit(f"heavy: {r['argv'][0]}: {e}")
         cur[0] = p
-        samples = [(time.time(), used()[0])]
-        while True:
+        while not stop:
             try:
-                rc = p.wait(SHORT_POLL_S if lane else SAMPLE_S)
+                rc = p.wait(POLL_S)
                 break
             except subprocess.TimeoutExpired:
-                cpu, rss = used()
-                if not lane:
-                    samples.append((time.time(), cpu))
+                _, live, rss = tree(p.pid)
+                cpu, held = spent() + live, time.time() - t1
+                if time.time() - sampled >= SAMPLE_S:
+                    sampled = time.time()
                     log("smp", cpu=round(cpu, 1), rss=rss >> 20)
-                    held = time.time() - t1 - waited[1]
-                    if lim and not over and (cpu > lim[0] or held > lim[1]):
-                        over = True
-                        log("over", cpu=round(cpu, 1), held=round(held, 1))
-                        say(f"past limit {name} (CPU {cpu:.0f}/{lim[0]:.0f} s, wall {held:.0f}/{lim[1]:.0f} s), "
-                            f"{waiters(fd)} run(s) waiting for the lock: stopped if a gate waits")
-                    if over and not gate and yfd is None and gate_waits():
-                        stop_for_gate(p)
-                        stop = f"for the gate: past limit {name} (CPU {cpu:.0f} s, wall {held:.0f} s)"
-                        log("gstop", cpu=round(cpu, 1), held=round(held, 1))
-                        note(out, f"heavy: stopped {stop} while a gate waits; rerun it once the gate is done, "
-                                  "split into runs or under a limit sized for it (--limit NAME)")
-                        break
-                    if yfd is None:
-                        if quiet(samples) and rss <= SHORT_RSS and waiters(fd):
-                            yfd = os.open(YIELD_LOCK, os.O_RDWR | os.O_CREAT, 0o666)
-                            try:
-                                fcntl.flock(yfd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                            except BlockingIOError:  # another run is yielded: keep holding
-                                os.close(yfd)
-                                yfd = None
-                                continue
-                            fcntl.flock(fd, fcntl.LOCK_UN)
-                            log("yld", cpu=round(cpu, 1))
-                            say(f"under {YIELD_CORES} cores for {YIELD_WINDOW_S} s while another run waits: "
-                                "lock released, this run goes on beside the next hold")
-                    else:
-                        (t0s, c0), (t1s, c1) = samples[-2:]
-                        if c1 - c0 > YIELD_CORES * (t1s - t0s) or rss > SHORT_RSS:
-                            retake(p.pid)
-                            samples = [(time.time(), used()[0])]
-                    del samples[:-(int(YIELD_WINDOW_S / SAMPLE_S) + 2)]
-                    continue
-                stop = next((f"{k} {v:.0f} past the lane's {c:.0f}" for k, v, c in (
-                    ("CPU-s", cpu, lane[0]), ("wall s", time.time() - t1, lane[1]), ("MB resident", rss / 1e6, SHORT_RSS / 1e6)) if v > c), None)
-                if stop:
+                lim = lane or limits.LIMITS["heavy"]
+                if lane and (cpu > lim[0] or held > lim[1] or rss > SHORT_RSS):
                     kill_tree(p.pid)
                     p.wait()
-                    note(out, f"heavy: --short run stopped, {stop} (limit heavy.short, SHORT_RSS) after {cpu:.0f} CPU-s in "
-                              f"{time.time() - t1:.0f} s; rerunning it in a hold")
-                    break
+                    stop = f"past the lane's caps at {cpu:.0f} CPU-s, {held:.0f} s, {rss >> 20} MB"
+                    note(out, f"heavy: --short run stopped, {stop} (limit heavy.short, SHORT_RSS); rerunning it in a hold")
+                elif not lane and not gate and (cpu > lim[0] or held > lim[1]) and gate_waits():
+                    stop_for_gate(p)
+                    stop = f"past limit heavy (CPU {cpu:.0f} s, wall {held:.0f} s) while a gate waits"
+                    log("gstop", cpu=round(cpu, 1), held=round(held, 1))
+                    note(out, f"heavy: stopped for the gate: {stop}; split it into runs")
         if stop:
-            rc = 137 if lane else STOPPED_RC
+            rc = STOPPED_RC
             break
         rc = 128 - rc if rc < 0 else rc
         if rc:
@@ -625,98 +468,36 @@ def hold(cmd, name, out, who, runs, sub, lane=None, failed=False, gate=False):
                 print(f"heavy: {r['bin']} failed (exit {rc})", file=out or sys.stderr)
             if not keep_going:
                 break
-    if yfd is not None:
-        os.close(yfd)
     if sub == "test" and not stop:
         rc = 101 if failed else 0
-    ru = resource.getrusage(resource.RUSAGE_CHILDREN)
-    cpu = ru.ru_utime + ru.ru_stime - ru0.ru_utime - ru0.ru_stime
-    held = time.time() - t1 - waited[1]
+    cpu, held = spent(), time.time() - t1
     log("rel", held=round(held, 1), cpu=round(cpu, 1), rc=rc, **(dict(stop=stop) if stop else {}))
+    os.ftruncate(fd, 0)
     if lane:
         os.close(fd)  # the lane is free while the rerun queues
-        return hold(cmd, name, out, who, runs[at:], sub, None, failed) if stop else rc
-    limits.safe_check(name, cpu, held)
-    fits, _ = limits.limit("heavy.short")
-    if fits and cpu <= fits[0] and held <= fits[1] and ru.ru_maxrss * 1024 <= SHORT_RSS:
-        print(f"heavy: {cpu:.0f} CPU-s in {held:.0f} s: this run fits the short lane (`tools/heavy --short`, "
-              f"under {fits[0]:.0f} CPU-s, {fits[1]:.0f} s, {SHORT_RSS >> 30} GB), which waits for no hold", file=sys.stderr)
+        return hold(cmd, out, who, runs[at:], sub, None, failed) if stop else rc
+    limits.check("gate.hold" if gate else "heavy", cpu, held)
     return rc
 
 
 def report(hours):
-    ev = limits.jsonl((LOG + ".1", LOG), time.time() - hours * 3600 if hours else 0)
-    if not ev:
-        sys.exit(f"no events in {LOG}")
-    ncpu = os.cpu_count()
-
-    def util(b0, a0, b1, a1):
-        return (b1 - b0) / (a1 - a0) if a1 > a0 and b1 >= b0 else None
-
-    def pct(u):
-        return f"{100 * u:3.0f}%" if u is not None else "   ?"
-
-    def gb(mb):
-        return f"{mb / 1024:4.1f}" if mb is not None else "   ?"
-
-    def yielded(a):
-        ys = [y for y in a["yld"] if y["ev"] == "yld"]
-        if not ys:
-            return ""
-        stops = sum(1 for y in a["yld"] if y["ev"] == "back" and y.get("paused"))
-        return f"  [yielded at {(ys[0]['t'] - a['t']) / 60:.0f} min" + (f", stopped {stops}x" if stops else "") + "]"
-
     acq, runs = {}, []
-    for o in ev:
+    for o in limits.jsonl((LOG + ".1", LOG), time.time() - hours * 3600 if hours else 0):
         if o["ev"] == "acq":
-            acq[o["pid"]] = dict(o, smp=[], yld=[])
-            if o.get("lane"):
-                acq[o["pid"]]["via"] = ("short lane " + o["via"]).strip()
-        elif o["ev"] == "smp" and o["pid"] in acq:
+            acq[o["pid"]] = dict(o, smp=[])
+        elif o["pid"] in acq and o["ev"] == "smp":
             acq[o["pid"]]["smp"].append(o)
-        elif o["ev"] in ("yld", "back") and o["pid"] in acq:
-            acq[o["pid"]]["yld"].append(o)
-        elif o["ev"] == "rel" and o["pid"] in acq:
-            a = acq.pop(o["pid"])
-            runs.append((a, o))
-    print(f"{len(runs)} locked runs, {sum(1 for a, _ in runs if a.get('lane'))} of them in the short lane ({len(acq)} unfinished or killed). wait/held in minutes; own = the run's CPU-s over held x "
-          f"{ncpu} cores; box = every process's CPU while held; waitbox = the box while it waited; min = lowest {SAMPLE_S} s sample; rss = the run's peak resident GB over the samples; free = the box's lowest MemAvailable GB while held; [yielded at N min]: released the lock as quiet N minutes in (stopped Kx: stopped K times to retake it)")
-    print(f"{'start':11s} {'wait':>5s} {'held':>5s} {'CPU-s':>7s} {'own':>4s} {'box':>4s} {'min':>4s} {'waitbox':>7s} {'rss':>4s} {'free':>4s} {'rc':>3s}  who: command")
+        elif o["pid"] in acq and o["ev"] == "rel":
+            runs.append((acq.pop(o["pid"]), o))
+    print("wait and held in minutes; box: the whole box's CPU while held; rss: the run's peak, free: the box's lowest free memory, in GB")
+    print(f"{'start':11s} {'wait':>5s} {'held':>5s} {'CPU-s':>7s} {'box':>4s} {'rss':>4s} {'free':>4s} {'rc':>3s}  who: command")
     for a, r in runs:
-        pts = [a] + a["smp"] + [r]
-        mins = [util(x["busy"], x["all"], y["busy"], y["all"]) for x, y in zip(pts, pts[1:])]
-        mins = [m for m in mins if m is not None]
-        own = r["cpu"] / (r["held"] * ncpu) if r["held"] else None
-        rss = max((x["rss"] for x in a["smp"] if "rss" in x), default=None)
-        free = min((x["avail"] for x in pts if x.get("avail") is not None), default=None)
-        print(f"{time.strftime('%d %H:%M:%S', time.localtime(a['t'])):11s} {a['wait']/60:5.1f} {r['held']/60:5.1f} {r['cpu']:7.0f} "
-              f"{pct(own)} {pct(util(a['busy'], a['all'], r['busy'], r['all']))} {pct(min(mins) if len(mins) > 1 else None)} "
-              f"{pct(util(a['busy0'], a['all0'], a['busy'], a['all'])):>7s} {gb(rss)} {gb(free)} {r['rc']:3d}  "
-              f"{os.path.basename(a['who'])} {a['branch']}{' ' + a['via'] if a['via'] else ''}: {a['cmd'][:70]}" + yielded(a))
-    # the box over the whole span, split by whether the lock was held (a reboot resets the counters: skipped)
-    pts = sorted(ev, key=lambda o: o["t"])
-    held_until, sums = {}, {"held": [0, 0], "free": [0, 0]}
-    for x, y in zip(pts, pts[1:]):
-        if x["ev"] in ("acq", "back") and not x.get("lane"):
-            held_until[x["pid"]] = True
-        if x["ev"] in ("rel", "yld"):
-            held_until.pop(x["pid"], None)
-        if y["all"] > x["all"] and y["busy"] >= x["busy"]:
-            s = sums["held" if held_until else "free"]
-            s[0] += y["busy"] - x["busy"]
-            s[1] += y["all"] - x["all"]
-    hz = os.sysconf("SC_CLK_TCK") * ncpu
-    low = min((o for o in ev if o.get("avail") is not None), key=lambda o: o["avail"], default=None)
-    if low:
-        print(f"\nbox MemAvailable: lowest {low['avail'] / 1024:.1f} GB at {time.strftime('%d %H:%M:%S', time.localtime(low['t']))} "
-              f"(of {os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE') / 2**30:.0f} GB)")
-    print("\nbox CPU between log events: " + ", ".join(
-        f"lock {k} {s[1] / hz / 60:.0f} min at {pct(s[0] / s[1])}" for k, s in sums.items() if s[1]))
-    for lane, rs in (("the heavy lock", [x for x in runs if not x[0].get("lane")]), ("the short lane", [x for x in runs if x[0].get("lane")])):
-        if rs:
-            print(f"{lane}: {len(rs)} runs waited {sum(a['wait'] for a, _ in rs)/60:.0f} min, held {sum(r['held'] for _, r in rs)/60:.0f} min, "
-                  f"{sum(r['cpu'] for _, r in rs):.0f} CPU-s" + (f", {sum(1 for _, r in rs if r.get('stop'))} stopped past a cap" if lane == "the short lane" else
-                     f", {sum(1 for a, _ in rs if any(y['ev'] == 'yld' for y in a['yld']))} yielded as quiet"))
+        pts = [a, *a["smp"], r]
+        box = (r["busy"] - a["busy"]) / max(1, r["all"] - a["all"])
+        print(f"{time.strftime('%d %H:%M:%S', time.localtime(a['t'])):11s} {a['wait'] / 60:5.1f} {r['held'] / 60:5.1f} {r['cpu']:7.0f} {100 * box:3.0f}% "
+              f"{max((x.get('rss', 0) for x in a['smp']), default=0) / 1024:4.1f} {min(x.get('avail') or 0 for x in pts) / 1024:4.1f} {r['rc']:3d}  "
+              f"{a['branch']}{' (short)' if a.get('lane') else ' (gate)' if a.get('gate') else ''}: {a['cmd'][:70]}")
+    print(f"{len(runs)} runs waited {sum(a['wait'] for a, _ in runs) / 60:.0f} min, held {sum(r['held'] for _, r in runs) / 60:.0f} min, {sum(r['cpu'] for _, r in runs):.0f} CPU-s")
 
 
 if __name__ == "__main__":
@@ -726,15 +507,16 @@ if __name__ == "__main__":
     if a[:1] == ["--report"]:
         report(float(a[2]) if a[1:2] == ["--since"] and len(a) > 2 else 0)
         sys.exit()
-    opts = {"--limit": None, "--log": None}
-    short = gate = False
-    while a[:1] in (["--short"], ["--gate"]) or a[:1] and a[0] in opts and len(a) > 2:
+    logf, short, gate = None, False, False
+    while a and a[0].startswith("-"):
         if a[0] == "--short":
             short, a = True, a[1:]
         elif a[0] == "--gate":
             gate, a = True, a[1:]
+        elif a[0] == "--log" and len(a) > 1:
+            logf, a = a[1], a[2:]
         else:
-            opts[a[0]], a = a[1], a[2:]
-    if not a or a[0].startswith("-") or short and (opts["--limit"] or gate) or gate and opts["--limit"]:
+            sys.exit(__doc__)
+    if not a or short and gate:
         sys.exit(__doc__)
-    sys.exit(run(a, "gate.hold" if gate else opts["--limit"] or "heavy", opts["--log"], short, gate))
+    sys.exit(run(a, logf, short, gate))

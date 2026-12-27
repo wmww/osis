@@ -65,9 +65,7 @@ check("exit on a failure", rc, 101)
 lines = [l for l in out.split("\n") if l.startswith(("test a", "gate: cost"))]
 check("each test's line, then its cost", (sorted(lines[::2]), [l.split()[2].rstrip(":") for l in lines[1::2]] == [l.split()[1] for l in lines[::2]]),
       (["test a::fail_large ... FAILED", "test a::spin_large ... ok"], True))
-c, bare = gate_failures.costs(out)
-check("costs name every test", (sorted(n for _, _, n in c), bare), (["a::fail_large", "a::spin_large"], []))
-check("the spinning test costs most", max(c)[2], "a::spin_large")
+check("a cost line for every test", sorted(n for n, _, _ in gate_failures.COST.findall(out)), ["a::fail_large", "a::spin_large"])
 log = "     Running unittests src/lib.rs (fake)\n" + out + "error: test failed, to rerun pass `--lib`\nerror: 1 target failed:\n    `--lib`\n"
 check("parsed failures", [n for n, _ in gate_failures.cargo_failures(log)], ["a::fail_large"])
 

@@ -14,11 +14,10 @@
 - Multi-seed runs go through `testenv::run_seeds`, `Seeds::run` or `run_jobs`. In a hand-rolled worker a panic skips every case after it.
 - A seed per iteration is `testenv::seed_at(&[seed, round, i])`, never `seed * k + i` or `seed | 1`, which collide.
 - **Hung seeds**: `OSIS_SEED_TIMEOUT_SECS` (default 600) is CPU time per run. A hung thread prints its backtrace at its next `testenv::checkpoint()`. A `ManualNet` fails as a storm past a cap of deliveries while the clock stands.
-- **Coverage floors** (`testenv::reach_floor`): a property over a range checks what its seeds reached, at every size. Set the rate at about a quarter of the mean, from runs at several offsets. One is for a case each seed reaches a little of. What comes in lumps, or in few seeds, gets a named test of its own and no floor: a floor there fails by the draw, and one of 0 never fails.
 
 ## Copied worlds
 A setup many tests share is built once per process (`osis_base::copying::cached`, the engine's `Peer::copy`, osis's `World::copy`), and each test gets an exact in-memory copy that goes on as the original would: same next ids, rng draws, connections.
-- The copy hooks are test-only (policy `test_copies`), since two live copies are one node twice.
+- The copy hooks are test-only, since two live copies are one node twice.
 - Commit listeners and watchers are not copied. Reopening a store is not a copy.
 - A test that passes fresh and fails on a copy has found a copy unlike its original. Rerun it fresh before suspecting your edit. A product path such as a rollback may reach the same gap.
 
@@ -91,11 +90,10 @@ Compare old and new code by instruction counts, never by wall time.
 - `tools/icount CMD...` repeats to under 0.1%, and does not say whether tests passed. Old binary: `tools/bin-at`. Threads: `OSIS_SEED_THREADS=1`. An `--exact` run counts its fixture too: compare module counts.
 - `tools/cpuprof` profiles by instructions; `tools/memprof` counts allocations by owner, and `--report A B --per N` gives the growth between n and 10n.
 - `tools/pertest.py` runs every default test or module alone, and compares with the last profile.
-- What a binary may cost: tools/test_cost.txt (notes/gate.md, The summary).
 - Why a judgement ran again: `osis_base::costs::take()` (notes/engine.md, Why a key went due).
 
 ## Forged writes
-`Engine::commit_hostile(m)` commits past the writer's rules, `take_forged(id)` gives the bytes as sent. They live in engine/testing.rs and are test-only (policy `hostile_hooks`); osis reaches them through `osis::internals`. `sign_role` signs a role commit whose header says what the test likes. `Faults` (engine/faults.rs) holds what else a test plants.
+`Engine::commit_hostile(m)` commits past the writer's rules, `take_forged(id)` gives the bytes as sent. They live in engine/testing.rs and are test-only; osis reaches them through `osis::internals`. `sign_role` signs a role commit whose header says what the test likes. `Faults` (engine/faults.rs) holds what else a test plants.
 
 ## Mutation probes
 `tools/mutate.py` plants faults, builds once and prints which tests fail under each. `tools/plant_sites.py` lists mechanical faults for a file. A hung test reads as a catch. Put several plants in one call. A rule read at two sites needs both planted as one, joined with `+`. A test of a change made while a peer is away passes with the in-place judgement removed, as the reconnect judges everything: plant with the peer away and back. Gaps found: issues/untested-rules.md.

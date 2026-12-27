@@ -3,7 +3,7 @@
 > Priority: low
 > Tags: security, keys, sync
 
-A bug by notes/principles.md (a revoked party reading new content), kept for now: it comes from the rule that honest members are never locked out (spec/keys.md §5, §6). The model shows it ends once the writers concerned have synced (core/test/tla/keys, `KeyRot`).
+A bug by notes/principles.md (a revoked party reading new content), kept for now: it comes from the rule that honest members are never locked out (spec/keys.md §5, §6). It ends once the writers concerned have synced (osis-keys `a_removal_settles_and_shuts_the_party_out`).
 
 ## When there is no gap
 Alice, an admin, revokes Bob from a thing or an actor. The revoke and the new key are one commit, so whoever hears of one hears of both. A node that has not heard goes on as before; no design avoids that.
@@ -11,7 +11,7 @@ Alice, an admin, revokes Bob from a thing or an actor. The revoke and the new ke
 ## When there is one
 1. **A revoke further down.** Bob is in Team, Team reads Company, Company reads a document. Team's admin revokes Bob and gives Team a new key, but may not write Company. Company's key is still sealed to Team's old key, which Bob has. Writers of the document that know of the revoke still write under a key Bob can reach.
 2. **An end that brings no key**: a reader leaves by itself, an actor with a role is destroyed, or a timed role runs out. Those wait for a writer of the thing; a timed admin's for an admin, as no writer may end it, and meanwhile everyone writes under keys it opens.
-3. **A loop** (things that read each other): also while a writer that has not heard seals to an old key (`KRC_cycle_race`).
+3. **A loop** (things that read each other): also while a writer that has not heard seals to an old key.
 4. **Nobody to tell.** Carol was the only member of Team that ever took a document up. Once she is revoked, no node has both Team and the document, so the document's other readers never learn of Team's new key.
 
 5. **A void grant that handed over the key.** Alice lowers Carol, an admin, while Carol, not having heard, grants Bob again and seals the key to him. The grant applies nowhere once the lowering is known, but Bob has opened the key, and nothing makes a new one until the next rotation. Carol, still a reader, could pass him the key anyway. Rejected: a rotation for each such grant, as any reader could force them.

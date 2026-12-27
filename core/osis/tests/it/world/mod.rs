@@ -272,13 +272,8 @@ impl World {
     /// one holding the other's locator of a thing it still holds a role on (spec/sync-opens.md §1
     /// Where to dial).
     pub fn reached(&self, t: &Tid, j: usize) -> bool {
-        self.reached_by(t, j, true)
-    }
-
-    /// `reached`, by contacts alone unless `locators`.
-    pub fn reached_by(&self, t: &Tid, j: usize, locators: bool) -> bool {
         let Some(&(_, admin)) = self.log.things.iter().find(|x| x.0 == *t) else { return false };
-        self.reach(t, admin, j, locators, |_| true)
+        self.reach(t, admin, j, |_| true)
     }
 
     /// Whether node `j`, on fork party `side`'s side of `t`, is reached from that party through
@@ -289,21 +284,21 @@ impl World {
         // a node lowered to sync on one side only keeps no store of the other's
         let store = |i: usize| self.log.roles.get(t).and_then(|r| r.get(&i)).is_some_and(|r| *r < Role::Read) && !self.log.side_removed.contains_key(&(*t, i));
         let on = |i: usize| self.log.sides.get(t).and_then(|s| s.get(&i)) == Some(&side) || store(i);
-        self.reach(t, side, j, true, on)
+        self.reach(t, side, j, on)
     }
 
     /// `reached_on`, through nodes on that side alone (no blind store).
     pub fn reached_on_sided(&self, t: &Tid, j: usize, side: usize) -> bool {
-        self.reach(t, side, j, true, |i| self.log.sides.get(t).and_then(|s| s.get(&i)) == Some(&side))
+        self.reach(t, side, j, |i| self.log.sides.get(t).and_then(|s| s.get(&i)) == Some(&side))
     }
 
     /// Whether `j` is reached on `t` from node `admin` through the holders `through` takes.
-    fn reach(&self, t: &Tid, admin: usize, j: usize, locators: bool, through: impl Fn(usize) -> bool) -> bool {
+    fn reach(&self, t: &Tid, admin: usize, j: usize, through: impl Fn(usize) -> bool) -> bool {
         // a fork's parties hold the thing still, each on its own side
         let parties = self.log.forks.get(t).map(|(a, b)| [*a, *b]).into_iter().flatten();
         let holders: BTreeSet<usize> = self.log.roles.get(t).into_iter().flatten().map(|(i, _)| *i).chain(parties).filter(|i| self.log.held.contains(&(*t, *i)) && through(*i)).collect();
         let holds = |u: &Tid, g: usize| self.log.roles.get(u).is_some_and(|r| r.contains_key(&g));
-        let told = |a: usize, b: usize| self.log.contacts.contains(&(a, b)) || locators && self.log.handed.iter().any(|(u, i, g)| (*i, *g) == (a, b) && holds(u, b));
+        let told = |a: usize, b: usize| self.log.contacts.contains(&(a, b)) || self.log.handed.iter().any(|(u, i, g)| (*i, *g) == (a, b) && holds(u, b));
         let linked = |a: usize, b: usize| told(a, b) || told(b, a);
         let (mut seen, mut todo) = (BTreeSet::from([admin]), vec![admin]);
         while let Some(a) = todo.pop() {

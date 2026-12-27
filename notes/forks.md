@@ -19,7 +19,7 @@ No rule names the other side or asks whether a fork is open, except in three pla
 2. **The trust set's moves and the API** (engine `sides.rs`): batches, choices, notifications, pending.
 3. **What is owed every side** asks the open reading (`Side::May`, `Side::Surely`): a store's roles, stamps and deletes, spent keys, whose side a key is of, how far a path is waited for. While nothing is undecided there, `Timelines::unsettled` is none and the node's own reading answers.
 
-`tools/policy.py` (`fork_types`) refuses fork queries elsewhere. A new corner case changes this list or the design. It is never a check where the case appeared.
+No fork query belongs elsewhere. A new corner case changes this list or the design. It is never a check where the case appeared.
 
 ## Trust and choosing
 - **Trust is what stood after the last batch**, so nothing records a default side: a side is what the node read before the fork came, or its own act.
@@ -45,7 +45,7 @@ What follows:
 - **An end for everyone**: a list names nothing that fell at its writer (spec/validity.md §1.8), so an admin of one side who revokes a party of the other ends the fork at every node, until somebody revoked dates back a revoke of that admin (issues/fork-ends-when-a-party-is-revoked-everywhere.md).
 
 ## Keys and content on a side
-- **Keys follow the reading**: a key resting on a revoke this side does not apply counts for nothing here (spec/keys.md §1), for the forked thing and for all that reads through it. Each side makes its own, sealed to its own actors, so no write made on a side is read by the party that side revoked. `ForkKeys` and `fork_above.py` fail where a key counts wherever its writer does: the sides rotate against each other without end.
+- **Keys follow the reading**: a key resting on a revoke this side does not apply counts for nothing here (spec/keys.md §1), for the forked thing and for all that reads through it. Each side makes its own, sealed to its own actors, so no write made on a side is read by the party that side revoked. Where a key counted wherever its writer does, the sides would rotate against each other without end (osis-keys `a_fork_keeps_its_sides_keys_apart`).
 - **Content follows its author's path**, whatever side made its key. A writer both sides know reads and writes on both. A part a node could open only by the other side's keys waits (spec/keys.md §10 Another side's), so switching back and forth never hands one side's writes to the other.
 - **What was made before the fork** is shared. Once a fork is over, the winner's keys carry the loser's, and what was written there is read.
 - Nothing below the judging of roles feeds back into it. Letting a defeated lowering's keys decide which grants count has cases with no answer.

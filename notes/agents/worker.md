@@ -26,8 +26,8 @@ A worker does one job from its brief and lands it on main. Read notes/agents/com
 ## Landing
 - Commit logical chunks. A commit deleting or replacing tests names them (old to new, or what covers them). Messages end with a Co-Authored-By line naming your model.
 - Code, tests included: `tools/merge-branch gate <branch>`, then `tools/merge-branch land <branch>` (notes/gate.md). Notes, issues or spec alone: `tools/land` in your worktree.
-- A branch several agents share is pushed to with `tools/share BRANCH` only: it rebases, and refuses a push that sets files back to older content.
-- To squash, reset onto the rebase base by hash, never onto a remote ref: it moves under you, and the commit would undo what landed meanwhile without a conflict.
+- A branch several agents share is pushed to with `tools/share BRANCH` only: it rebases first.
+- To squash, reset onto the rebase base by hash, never onto a remote ref: it moves under you, and the commit would undo what landed meanwhile without a conflict. Land and share refuse a commit that undoes a whole one of main; one meant to has a line `Undoes: <what, and why>` in its message.
 - A branch pushed for a reviewer is named `<name>` or `<coordinator>-<name>`.
 - Leave the worktree claimed for the reviewer. Release it yourself, last, when the job was notes, issues and spec only, or when the brief says so.
 

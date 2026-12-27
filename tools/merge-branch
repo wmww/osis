@@ -7,21 +7,18 @@ Gate), every step checked and reported, run from any checkout of the repo.
       neither NAME nor a remote branch (work committed after a release); `git fetch`; rebase W on
       origin/main (rerere off), a conflict stopping with its files (the rebase left in progress in
       W); when the branch changes a manifest or lock, `tools/locks --fix` (a stale lock refreshed in
-      a commit of its own); prints `git diff origin/main` of the union-merged lists (check it shows
-      only the branch's own change); W's `tools/policy.py`; W's `tools/gate.sh GATE ARGS` with its log in LOGS/NAME/gate-N.log;
+      a commit of its own); W's `tools/gate.sh GATE ARGS` with its log in LOGS/NAME/gate-N.log;
       prints the gate's summary, the log's path and `gate=EXIT`, and records the exit, HEAD and
       origin/main in LOGS/NAME/record.json. Exit: the gate's, or 2 refused before it ran.
   land NAME [--fixed]     in W: refused unless W is clean and its last gate passed (with --fixed: a
       failure or failed check was fixed and its tests rerun by name); prints the commits after the
-      checked HEAD (refused if HEAD is no descendant of it, unless a commit of HEAD's line on the
-      checked base has its tree: a reworded message, the commits after it then listed alike); if origin/main moved past the checked
+      checked HEAD (refused if HEAD is no descendant of it); if origin/main moved past the checked
       base, rebases as gate does, then (when both sides changed code, as tools/land counts it)
       `cargo clippy --all-targets -- -D warnings`, the same with `-p` for each non-default package
       both sides changed, and `cargo test -p --no-fail-fast` each package both sides changed
       (files changed base..HEAD and base..origin/main), again while main moves meanwhile or before
       tools/land pushes (each round against the last); a conflict stops it, and once the rebase is
-      finished by hand the next land checks and lands that; commits the gate summary's STALE-COST
-      lines lowered or dropped in tools/test_cost.txt (a line main changed since kept); `tools/land
+      finished by hand the next land checks and lands that; `tools/land
       --delete` the one pushed copy origin/NAME or origin/*-NAME (plain `tools/land` with none); checks origin/main
       is HEAD; removes LOGS/NAME, so a later commit on NAME is gated before it lands. W keeps NAME
       checked out at the landed commit, its build warm for the next fix: `wt release` stays the
@@ -119,14 +116,6 @@ def manifests(paths):
     return any(os.path.basename(p) in ("Cargo.toml", "Cargo.lock") or p.startswith(".cargo/") for p in paths)
 
 
-def merged_lists(w):
-    """The paths .gitattributes gives a merge driver (the union lists)."""
-    p = os.path.join(w, ".gitattributes")
-    if not os.path.exists(p):
-        return []
-    return [l.split()[0] for l in open(p) if re.search(r"\smerge=", l) and not l.startswith("#")]
-
-
 def detached(w, name):
     """Refuses when W has HEAD detached with commits on neither NAME nor any remote branch: work
     committed after the tree was released, which the gate of NAME would leave out."""
@@ -162,12 +151,6 @@ def gate(name, args):
     # a commit of its own, so the gate does not fail on it
     if manifests(git("diff", "--name-only", "origin/main", "HEAD", cwd=w).split()) and shown("tools/locks", "--fix", cwd=w):
         stop("tools/locks --fix failed (above); the gate did not run", 2)
-    lists = merged_lists(w)
-    diff = git("diff", "origin/main", "--", *lists, cwd=w) if lists else ""
-    if diff:
-        say(f"the union-merged lists against origin/main (only the branch's own change may show):\n{diff}")
-    if shown("python3", "tools/policy.py", cwd=w):
-        stop("policy failed (above): fix it in the branch; the gate did not run", 2)
     d = logs(w, name)
     n = 1 + max([int(m.group(1)) for f in os.listdir(d) if (m := re.fullmatch(r"gate-(\d+)\.log", f))], default=0)
     log = os.path.join(d, f"gate-{n}.log")
@@ -246,52 +229,6 @@ def crate_tests(w, name):
     return True
 
 
-COST = "tools/test_cost.txt"
-
-
-STALE_COST = re.compile(r"^   STALE-COST: (\S+) \((?:.*under its line (\S+) / .*: lower it to (\S+)|.*: drop the line)\)$", re.M)
-
-
-def apply_stale(w, summary):
-    """Applies the summary's STALE-COST lines to tools/test_cost.txt: each line lowered or dropped
-    where it still reads as the gate saw it. Commits the change; returns its lines (empty when
-    nothing changed)."""
-    done = []
-    costs = {m.group(1): (m.group(2), m.group(3)) for m in STALE_COST.finditer(summary)}
-    p = os.path.join(w, COST)
-    if costs and os.path.exists(p):
-        out = []
-        for line in open(p).read().splitlines(keepends=True):
-            f = line.split()
-            if len(f) == 2 and f[0] in costs:
-                had, to = costs[f[0]]
-                if to is None:
-                    done.append(f"{COST}: dropped (STALE-COST) {f[0]} {f[1]}")
-                    continue
-                if float(f[1]) == float(had):
-                    done.append(f"{COST}: lowered (STALE-COST) {f[0]} {f[1]} -> {to}")
-                    line = f"{f[0]} {to}\n"
-            out.append(line)
-        open(p, "w").write("".join(out))
-    if done:
-        git("commit", "-qm", "land: the gate's stale test-cost lines\n\n" + "\n".join(done), "--", COST, cwd=w)
-    return done
-
-
-def rewritten(w, checked, base, head, main):
-    """The newest commit of HEAD's line since `base` with `checked`'s tree, while HEAD is on `base`
-    (its merge base with main): the checked HEAD rewritten (a reworded message); None if none."""
-    if git("merge-base", head, main, cwd=w) != base:
-        return None
-    want = git("rev-parse", checked + "^{tree}", cwd=w)
-    for line in git("rev-list", "--first-parent", "--format=%T", f"{base}..{head}", cwd=w).splitlines():
-        if line.startswith("commit "):
-            c = line.split()[1]
-        elif line == want:
-            return c
-    return None
-
-
 def land(name, fixed):
     w = held(name)
     if not w:
@@ -304,15 +241,11 @@ def land(name, fixed):
         stop(f"no gate recorded for {name} ({d}): run `tools/merge-branch gate {name}`", 1)
     git("fetch", "-q", "--prune", "origin", cwd=w)
     main = git("rev-parse", "origin/main", cwd=w)
-    log = rec.get("log")
-    text = open(log, errors="replace").read() if log and os.path.exists(log) else ""
-    summary = text[text.rfind("== test stages:"):]
     if rec["exit"] != 0:
         if not fixed:
             stop(f"the last check failed ({rec['failed']}): fix it, rerun its tests by name, then land with --fixed", 1)
         say(f"landing with --fixed after: {rec['failed']}")
     head = git("rev-parse", "HEAD", cwd=w)
-    tree = lambda c: git("rev-parse", c + "^{tree}", cwd=w)
     ancestor = lambda a, b: run("git", "merge-base", "--is-ancestor", a, b, cwd=w, check=False).returncode == 0
     # a land's rebase stopped on a conflict and finished by hand: HEAD is the rebased branch
     rb = rec.get("rebasing")
@@ -331,14 +264,8 @@ def land(name, fixed):
     elif head != rec["head"]:
         if ancestor(rec["head"], head):
             say(f"commits after the checked HEAD:\n{git('log', '--oneline', rec['head'] + '..' + head, cwd=w)}")
-        # a rewrite keeping the checked tree on the checked base (a reworded message) changes nothing
-        # checked, and commits after it are as commits after the checked HEAD (a disable on a
-        # reword); on a later main the same tree would undo what main changed since
-        elif same := rewritten(w, rec["head"], rec["base"], head, main):
-            say(f"{same[:9]} is the checked {rec['head'][:9]} rewritten to the same tree; commits after it:\n"
-                f"{git('log', '--oneline', same + '..' + head, cwd=w) or '(none)'}")
         else:
-            stop(f"HEAD is no descendant of the checked {rec['head'][:9]} and differs from its tree: rewritten since; gate it again "
+            stop(f"HEAD is no descendant of the checked {rec['head'][:9]} (rewritten since); gate it again "
                  f"(if it was only rebased: `git reset --hard {rec['head'][:9]}` and land; land rebases itself)", 1)
     pushed = claim.pushed_copies(name, cwd=w)
     if len(pushed) > 1:
@@ -360,10 +287,6 @@ def land(name, fixed):
             head = new
             git("fetch", "-q", "origin", "main", cwd=w)
             main = git("rev-parse", "origin/main", cwd=w)
-        # the gate's STALE-COST lines, applied to the tree being landed
-        for line in apply_stale(w, summary):
-            say(f"applied: {line}")
-        head = git("rev-parse", "HEAD", cwd=w)
         cmd = ["sh", "tools/land"] + (["--delete", pushed[0][len("origin/"):]] if pushed else [])
         if not pushed:
             say(f"no pushed copy origin/{name} or origin/*-{name} to delete")

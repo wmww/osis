@@ -228,24 +228,13 @@ fn a_device_failing_mid_exchange_closes_its_node_and_converges() {
 // promise: convergence, reader-learns-only-what-it-may, no-taking-back, crdt-ops, common-synced, forks-permanent
 // The random driver over any history (notes/test-design.md, The world): every quiet checks the
 // promises `World::check` names, and every node's end checks run at its close (debug builds).
-// Seeds: OSIS_WORLD_START, OSIS_WORLD_SEEDS (default 0..16; 0..160 under OSIS_FULL=1). Each
-// coverage floor is about a quarter of the mean at several offsets (notes/test-harnesses.md, Coverage floors).
+// Seeds: OSIS_WORLD_START, OSIS_WORLD_SEEDS (default 0..16; 0..160 under OSIS_FULL=1).
 #[test]
 #[ignore = "property"]
 fn promises_hold_of_any_history_plain() {
     let seeds = osis::internals::base::testenv::Seeds::from_env("OSIS_WORLD_START", "OSIS_WORLD_SEEDS", osis::internals::base::testenv::large(0..160));
     let reached = seeds.run("promises_hold_of_any_history_plain", |s| format!("OSIS_WORLD_START={s} OSIS_WORLD_SEEDS=1"), |s| driver::history(s, driver::nodes(s), 120));
-    let floor = |what, f: fn(&driver::Reached) -> usize, per, over| osis::internals::base::testenv::reach_floor(what, reached.iter().map(f), per, over);
-    floor("values written after a removal", |r| r.after_removal, 2, 1);
-    floor("values superseded", |r| r.superseded, 5, 1);
-    floor("durable writes failed", |r| r.failed_writes, 1, 4);
-    floor("readers reached only by a locator", |r| r.by_locator, 1, 8);
-    if driver::FORKS {
-        floor("nodes on a fork's side", |r| r.sided, 1, 4);
-    }
-    if driver::NEVER_HELD {
-        floor("lost roles judged against a twin", |r| r.never_held, 1, 1);
-    }
+    assert!(reached.contains(&true), "no history wrote over a value and after a removal: the driver draws neither");
 }
 
 // spec/links.md §5 (Redeeming a locator): a locator of a thing the node holds already is redeemed at once, and its

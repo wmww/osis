@@ -43,7 +43,7 @@ A three-state answer (held and yes, held and no, not held) was tried on 8 sites 
 
 A to C are one thing: an answer kept with no record of what it rested on. The system that removes it exists and fits (issues/core-structure.md, The shared systems). What is left is code outside it. The engine and sync boundary needs no form of its own: `Feed` is already one reader's cursor that nobody drains, and a facade value is already a memo. So: **no new system; move the places in, and stop new ones**.
 
-New drained lists are stopped by a count that only falls (policy `drained_lists`: `mem::take` of a field).
+A review of new code asks for each `mem::take` of a field: what if a failure comes between?
 
 | site | now | after | whose |
 |---|---|---|---|

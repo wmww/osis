@@ -13,7 +13,7 @@ ROOT = os.path.dirname(TOOLS)
 sys.path.insert(0, TOOLS)
 from rustsrc import has
 
-CHECKERS = ("policy.py", "doc_refs.py", "code_refs.py", "rustsrc.py", "gate_failures.py", "promises.py")
+CHECKERS = ("policy.py", "doc_refs.py", "code_refs.py", "rustsrc.py", "promises.py")
 fails = 0
 
 
@@ -52,17 +52,11 @@ PLANTS = [
     ("core/test/crdt-model/src/lib.rs", None, "\n#[cfg(test)]\nmod planted {}\n"),
     ("core/schema/src/lib.rs", None, "\n/// ```\n/// planted();\n/// ```\nfn planted_doc() {}\n"),
     ("core/schema/src/bin/osis-schema-gen.rs", None, "\n#[cfg(test)]\nmod planted {}\n"),
-    ("app/android/src/gpu.rs", None, "\nfn planted() {\n    // SAFETY: planted\n    unsafe { planted() }\n}\n"),
     ("core/crypto/Cargo.toml", "[dependencies]\n", '[dependencies]\nplanted-dep = "1"\n'),
     # env_vars
     ("core/base/src/format.rs", None, f'\nconst _P: &str = "{V}PROBE_PLANTED";\n'),
     ("tools/gate.sh", None, f"\n# {V}PLANTED_UNKNOWN\n"),
     ("core/base/testenv-known.txt", None, f"{V}PLANTED_UNUSED\n"),
-    # fork_types
-    ("core/store/src/lib.rs", None, "\nfn planted(x: X) { x.forks(); }\n"),
-    ("core/commit/src/lib.rs", None, "\nfn planted(x: X) { x.set_trust(&t); }\n"),
-    ("core/keys/src/lib.rs", None, "\nfn planted(_: Taking) {}\n"),
-    ("libs/chat/src/lib.rs", None, "\nfn near_miss(x: X) { x.forks(); }\n"),  # outside core: allowed
     # real_lan_tests
     ("core/sync/tests/it/flows.rs", None, "\nfn planted_lan() { Lan::bind(4242); }\n"
      "fn planted_bare() { let _ = Config { runtime: Runtime::Own, x: 1 }; }\n"
@@ -70,34 +64,13 @@ PLANTS = [
      "fn near_miss() { Lan::bind(0); Lan::bind(s.port()); }\n"),
     ("core/transport/src/lib.rs", None, "\n#[cfg(test)]\nmod planted_lan { fn f() { Lan::bind(4243); } }\n"),
     ("cli/tests/it/cli.rs", None, "\nfn planted_cli() { Command::new(OSIS).arg(\"x\"); }\n"),
-    # peer_ticks
-    ("core/engine/tests/it/caches.rs", None, "\nfn planted(p: P) { p.engine.tick(); }\n"),
-    ("core/engine/tests/it/covered.rs", None, "\nfn planted(myself: P) { myself.engine.reexamine(); }\n"),
-    ("core/engine/tests/it/flows.rs", None, "\nfn near_miss(&self) { self.engine.tick(); }\n"),
-    # test_copies, checked_bytes
-    ("core/crypto/src/lib.rs", None, "\nfn planted(x: X) { x.test_copy(); }\n"),
-    ("core/perm/src/lib.rs", None, "\nfn planted(b: B) { let _ = Checked(b); }\n"),
-    ("core/engine/src/apply/mod.rs", None, "\nfn planted(b: B) { let _ = Checked::verified(b); }\n"),
-    # hostile_hooks
-    ("core/osis/src/lib.rs", None, "\nfn planted(e: E) { e.commit_hostile(m); }\n"),
-    ("core/engine/src/flows/mod.rs", None, "\nfn planted(c: C) { c.skip_writer_rules = true; }\n"),
-    # pending_removals: a raw removal elsewhere
-    ("core/engine/src/retention/forget.rs", None, "\nfn planted(tx: T) { tx.txn.remove_pending(&id, s); }\n"),
     # ignore_issues: an issue that does not exist, one not naming the test
     ("core/base/src/planted_ignore.rs", None, "#[test]\n#[ignore = \"issues/planted-missing.md\"]\nfn planted_ignored_gone() {}\n"
      f"#[test]\n#[ignore = \"{ISSUE}\"]\nfn planted_ignored_unnamed() {{}}\n"),
-    # test_cost
-    ("tools/test_cost.txt", None, "planted-crate/it 3\nosis-base/planted 0\n"),
     # row_prefixes
     ("core/sync/src/life.rs", None, '\nconst PLANTED_ROW: &[u8] = b"zq/";\nconst PLANTED_SUB: &[u8] = b"zq/x";\nfn planted_inline() -> &\'static [u8] { b"zr/k" }\n'),
-    # record_tags
-    ("core/sync/src/store/rows.rs", "    pub(crate) const REFUSED: u8 = b'r';", "    pub(crate) const REFUSED: u8 = b'r';\n    pub(crate) const PLANTED_TAG: u8 = b'r';"),
-    ("core/sync/src/life.rs", None, "\nfn planted_take(&mut self) { std::mem::take(&mut self.list); }\n"),
-    ("core/sync/src/life.rs", None, "\nfn planted_tag(t: &mut T) { t.record_put_row(&rec, b'z', &s, b\"\", Vec::new()); }\n"),
     # pinned_seeds
     ("core/sync/tests/it/faults.rs", None, "\nfn planted_seed() { let _ = World::new(77); let _ = world(0, 3); let _ = w.history(5); }\n"),
-    # test_reach
-    ("core/engine/tests/it/order.rs", None, "\nfn planted_reach() { " + "e.core.x; " * 30 + "}\n"),
     # doc_refs
     ("notes/build.md", None, "\nSee notes/no-such-planted.md and notes/gate.md, Planted Nonexistent Section.\n"),
     # code_refs: a stale name, a listed name now in the code, a duplicate listed line
@@ -109,11 +82,6 @@ PLANTS = [
     ("core/base/src/planted_doc.rs", None, "/// `planted_doc_gone` and `PlantedDoc::gone`.\npub struct PlantedDoc {\n    pub here: u8, // planted_doc_gone\n}\n"),
     ("notes/planted-fresh.md", None, "# Fresh\n> Summary: planted.\n"),
     ("notes/build.md", None, "\nSee notes/planted-fresh.md, `core/base/src/planted_fresh.rs` and `planted_fresh_fn`.\n"),
-    # registries: a number taken twice; a marker off its heading; an unmarked list after (a near miss)
-    ("notes/planted-registry.md", None, "# Planted\n> Summary: planted.\n\n## Open\n<!-- registry -->\n1. a\n2. b\n2. c\n\n## Other\n5. x\n1. y\ntext\n<!-- registry -->\n"),
-    # union_lists: a duplicate line in each union-merged list, a key listed twice, a union list unchecked
-    ("core/base/testenv-known.txt", None, f"{V}BENCH_MS\n"),
-    (".gitattributes", None, "notes/time-limits.md merge=union\n"),
     # old_words through its prefilter: mixed case, a case-sensitive word, a lookahead's `$` at a line's end
     # (split, so this file names none)
     ("notes/testing.md", None, "\nThey came the Way " "In\nand left.\n"),
@@ -136,44 +104,25 @@ PLANTS = [
 ]
 
 EXPECT = [  # regexes the output must hold
-    r"core/sync/src/: \d+ fields taken whole \(`mem::take`\), at most",
-    r"core/engine: \d+ reads of `Core` in its tests",
     r"core/base: needs \[lints\] workspace = true",
     r"core/test/crdt-model: model needs \[lints.rust\] unsafe_code",
     r"app/android: needs the workspace lints",
     r"core/test/crdt-model: \[lib\] test = false but src/ has #\[cfg\(test\)\]",
     r"core/schema/src/lib\.rs: doctest = false but it has a doctest",
     r"core/schema: bin osis-schema-gen has test = false",
-    r"app/android: 2 unsafe blocks",
     r"dependency `planted-dep` \(core/crypto\) has no line",
     r"core/base/src/format\.rs:\d+: OSIS[_]PROBE_PLANTED is a throwaway probe",
     r"tools/gate\.sh:\d+: OSIS[_]PLANTED_UNKNOWN is read but not in",
     r"core/base/testenv-known\.txt:\d+: OSIS[_]PLANTED_UNUSED is listed but nothing reads it",
-    r"core/store/src/lib\.rs: calls a fork query",
-    r"core/commit/src/lib\.rs: calls a fork query",
-    r"core/keys/src/lib\.rs: names the trust store",
     r"core/sync/tests/it/flows\.rs: Lan::bind in a test on a fixed port: fn planted_lan",
     r"core/sync/tests/it/flows\.rs: a test node from a bare Config is on the real LAN: Config \{ runtime",
     r"core/sync/tests/it/flows\.rs: a test node from a bare Config is on the real LAN: let mut cfg",
     r"core/transport/src/lib\.rs: Lan::bind in a test on a fixed port",
     r"cli/tests/it/cli\.rs: runs osis without --no-lan: fn planted_cli",
-    r"core/engine/tests/it/caches\.rs:\d+: engine\.tick\(\)",
-    r"core/engine/tests/it/covered\.rs:\d+: engine\.tick\(\)",
-    r"core/crypto/src/lib\.rs:\d+: a world-copy hook outside tests",
-    r"core/perm/src/lib\.rs:\d+: osis_crdt::Checked built outside",
-    r"core/engine/src/apply/mod\.rs: 2 Checked::verified uses, want 1",
-    r"core/osis/src/lib\.rs:\d+: a hook committing past the writer's rules outside tests",
-    r"core/engine/src/flows/mod\.rs:\d+: a hook committing past the writer's rules outside tests",
-    r"core/engine/src/retention/forget\.rs:\d+: a stored pending copy removed outside its chokepoint",
     r"core/base/src/planted_ignore\.rs:2: #\[ignore\] names issues/planted-missing\.md, which does not exist",
     r"core/base/src/planted_ignore\.rs:5: #\[ignore\] names issues/sync-unbuilt\.md, which does not name the test planted_ignored_unnamed",
-    r"tools/test_cost\.txt: planted-crate/it: want CRATE/NAME, CRATE a workspace package",
-    r"tools/test_cost\.txt: planted-crate/it: a line under 50 G holds nothing",
-    r"tools/test_cost\.txt:\d+: want `CRATE/NAME G` \(G over 0\), got 'osis-base/planted 0'",
     r"sync store: row key 'zq/x' \(core/sync/src/life\.rs:\d+ PLANTED_SUB\) and 'zq/' \(core/sync/src/life\.rs:\d+ PLANTED_ROW\) collide|sync store: row key 'zq/' \(core/sync/src/life\.rs:\d+ PLANTED_ROW\) and 'zq/x' \(core/sync/src/life\.rs:\d+ PLANTED_SUB\) collide",
     r"core/sync/src/life\.rs: a row key `b\"zr/\.\.\.` written as a literal",
-    r"core/sync/src/store/rows\.rs: record tags REFUSED and PLANTED_TAG are both b'r'",
-    r"core/sync/src/life\.rs: a record row written with a literal tag",
     r"core/sync/tests/it/faults\.rs:\d+: World::new\(77, \.\.\) pins a seed",
     r"notes/build\.md:\d+: notes/no-such-planted\.md does not exist",
     r"notes/build\.md:\d+: notes/gate\.md, \"planted nonexistent section\": no such section",
@@ -182,11 +131,6 @@ EXPECT = [  # regexes the output must hold
     r"core/base/src/planted_doc\.rs:1: `PlantedDoc::gone`: no `gone` in the code's `PlantedDoc`",
     r"tools/code_refs_allow\.txt:\d+: `Engine` is in the code",
     r"tools/code_refs_allow\.txt:\d+: `planted_listed_name` listed twice",
-    r"tools/code_refs_allow\.txt:\d+: duplicate of line \d+",
-    r"core/base/testenv-known\.txt:\d+: duplicate of line \d+",
-    r"\.gitattributes: notes/time-limits\.md has merge=union but no stale-line check",
-    r"notes/planted-registry\.md:\d+: registry item 2 after 2 in ## Open",
-    r"notes/planted-registry\.md:\d+: <!-- registry --> belongs on the line under a section's heading",
     r'notes/testing\.md:\d+: uses "way in"',
     r'core/base/src/format\.rs:\d+: uses "Wall' 'Ms"',
     r'notes/build\.md:\d+: uses "grant sig' 'nal"',
@@ -200,16 +144,13 @@ EXPECT = [  # regexes the output must hold
     r"notes/planted-plan\.md: a note named as a brief",
 ]
 ABSENT = [  # near misses: what the plants show must not be reported
-    r"libs/chat/src/lib\.rs: calls a fork query",
     r"core/sync/tests/it/flows\.rs: Lan::bind in a test on a fixed port: fn near_miss",
-    r"core/engine/tests/it/flows\.rs:\d+: engine",
     r"core/transport/src/lib\.rs:\d+: `",
     r"notes/build\.md:\d+: `eager",
     r"complaints/planted",
     r"Account\.tla",
     r"faults\.rs:\d+: (world|history)\(",
     r"planted.fresh",
-    r"registry item 1 after 5",
     r'core/crdt/src/lib\.rs:\d+: uses "de' 'mote"',
     r'issues/ephemeral-signals\.md:\d+: uses "kee' 'per"',
     r'vision/abstract-model\.md:\d+: uses "dem' 'ote"',

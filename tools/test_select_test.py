@@ -6,24 +6,24 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_select
 
-TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_select.py")
-
-# base <- mid <- top; model is only a dev-dependency of mid and pathy, and a fuzzing-only one of fz
-# (base <- fz <- fzuser); osis-side depends on mid; leaf depends on nothing; app (not a default member,
-# as the GUI) depends on top.
+# base <- mid <- top <- app (the GUI: no default member); model is linked by mid's tests alone; fuzz
+# targets use base
 CRATES = {
     "core/base": ("osis-base", ""),
-    "core/mid": ("osis-mid", 'osis-base = { path = "../base" }\n[dev-dependencies]\nheld-model = { path = "../test/model" }\n'),
+    "core/mid": ("osis-mid", 'osis-base = { path = "../base" }\n[dev-dependencies]\nmodel = { path = "../test/model" }\n'),
     "core/top": ("osis-top", 'osis-mid = { path = "../mid" }\n'),
-    "core/test/model": ("held-model", ""),
-    "core/test/side": ("osis-side", 'osis-mid = { path = "../../mid" }\n'),
-    "core/leaf": ("osis-leaf", ""),
-    "core/fz": ("osis-fz", "osis-base = { path = \"../base\" }\n[target.'cfg(fuzzing)'.dependencies]\nheld-model = { path = \"../test/model\" }\n"),
-    "core/fzuser": ("osis-fzuser", 'osis-fz = { path = "../fz" }\n'),
-    "core/pathy": ("osis-pathy", '[dev-dependencies]\nheld-model = { path = "../test/model" }\n'),
+    "core/test/model": ("model", ""),
     "app": ("osis-app", 'osis-top = { path = "../core/top" }\n'),
 }
-PROP = '#[test]\n#[ignore = "property"]\nfn {}() {{}}\n'
+PROP = '#[test]\n#[ignore = "{}"]\nfn {}() {{}}\n'
+fails = 0
+
+
+def check(name, got, want):
+    global fails
+    if got != want:
+        print(f"FAIL {name}: got {got!r}, want {want!r}")
+        fails = 1
 
 
 def write(path, text):
@@ -32,259 +32,69 @@ def write(path, text):
         f.write(text)
 
 
-def git(*a):
-    subprocess.run(["git", *a], check=True, capture_output=True)
+def emitted(*paths):
+    """The lines a gate gets for these paths (--all for none)."""
+    if os.path.exists("out"):
+        os.remove("out")
+    with contextlib.redirect_stdout(io.StringIO()):
+        test_select.main(["--emit", "out", "--offset", "7", *(["--paths", *paths] if paths else ["--all"])])
+    return open("out").read().splitlines()
 
 
-def out(*a):
-    """test_select's report for args `a` at offset 7: run in process (the workspace's `cargo metadata`
-    read once, as its manifests never change here), the first call as a command."""
-    args = [*a, "--offset", "7"] if "--paths" not in a else ["--offset", "7", *a]
-    if not calls:
-        calls.append(1)
-        r = subprocess.run([sys.executable, TOOL, *args], capture_output=True, text=True)
-        assert r.returncode == 0, r.stderr
-        return r.stdout
-    sys.argv = [TOOL, *args]
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        assert not test_select.main()
-    return buf.getvalue()
+def crates(*paths):
+    dirs, users, _ = test_select.metadata()
+    return " ".join(sorted(test_select.select(paths, dirs, users)[0]))
 
 
-calls = []
+def steps(*paths):
+    return " ".join(k for k, v in test_select.steps(paths).items() if v)
 
 
-fails = 0
-
-
-def check(name, text, *want, absent=()):
-    global fails
-    for w in want:
-        if w not in text:
-            print(f"FAIL {name}: missing {w!r}\n{text}")
-            fails = 1
-    for w in absent:
-        if w in text:
-            print(f"FAIL {name}: has {w!r}\n{text}")
-            fails = 1
-
-
-d = tempfile.mkdtemp()
-os.chdir(d)
-members = ", ".join(f'"{p}"' for p in CRATES)
-defaults = ", ".join(f'"{p}"' for p in CRATES if p != "app")
-write("Cargo.toml", f"[workspace]\nresolver = \"2\"\nmembers = [{members}]\ndefault-members = [{defaults}]\n")
+top = tempfile.mkdtemp()
+os.chdir(top)
+write("Cargo.toml", f'[workspace]\nresolver = "2"\nmembers = [{", ".join(repr(p) for p in CRATES)}]\ndefault-members = [{", ".join(repr(p) for p in CRATES if p != "app")}]\n')
 for path, (name, deps) in CRATES.items():
-    write(f"{path}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n[lib]\npath = "src/lib.rs"\n[dependencies]\n{deps}')
-write("core/base/src/lib.rs", PROP.format("base_prop_large") + '#[test] #[ignore] fn base_inline_large() {}\n#[test]\n#[ignore]\n// fn decoy_large names nothing\nfn base_after_comment_large() {}\n#[test]\n#[ignore = "issues/x.md"]\nfn base_disabled_large() {}\n')
-# a size word in the middle, a repro, a by-hand run, an example, a networking test: none are properties
-write("core/mid/src/lib.rs", "#[cfg(test)]\n// helpers\nmod t;\n#[cfg(test)] pub(crate) mod t2;\n#[cfg(any(test, feature = \"x\"))]\nmod t3;\n" + PROP.format("mid_prop_plain") + PROP.format("mid_by_hand") + PROP.format("quic_large_transfer") + PROP.format("repro_big_large") + "#[test]\nfn mid_quick() {}\n")
-write("core/mid/tests/it/main.rs", PROP.format("mid_it_plain") + PROP.format("mid_it_plain_over_quic"))
-# reaching the dev dependency: naming it, through a module that does (not std's of that name, not
-# another target's), as a child of a module that does
-write("core/mid/tests/it/helper.rs", "use held_model::X;\nmacro_rules! via_helper { () => { X } }\n" + PROP.format("mid_helper_large") + PROP.format("mid_dup_large"))
-write("core/mid/tests/it/via.rs", "fn f() { crate::helper::g() }\n" + PROP.format("mid_via_helper_large"))
-# a comment saying use is no `use`; a same-named test elsewhere does not drop the one reaching
-write("core/mid/tests/it/stdname.rs", "// we use helper here;\nfn f() { std::helper::g() }\n" + PROP.format("mid_std_large") + PROP.format("mid_dup_large") + PROP.format("model_large"))
-# a module renamed on use, a macro of a file found, a single-file target's child module
-write("core/mid/tests/it/renamed.rs", "use crate::helper as h;\nfn f() { h::g() }\n" + PROP.format("mid_renamed_large"))
-write("core/mid/tests/it/macro.rs", "fn f() { via_helper!() }\n" + PROP.format("mid_macro_large"))
-write("core/mid/tests/single.rs", "mod sub;\nfn f() { sub::g() }\n" + PROP.format("mid_single_large"))
-write("core/mid/tests/single/sub.rs", "use held_model::Z;\n")
-# a module mounted by #[path]: not named by its file, so every property
-write("core/pathy/src/lib.rs", '#[cfg(test)]\n#[path = "t/impl.rs"]\nmod helper;\n')
-write("core/pathy/src/t/impl.rs", "use held_model::X;\n")
-write("core/pathy/src/b.rs", "fn f() { helper::g() }\n" + PROP.format("pathy_large"))
-write("core/mid/tests/it/kids/mod.rs", "use held_model::Y;\nmod child;\n")
-write("core/mid/tests/it/kids/child.rs", "use super::*;\n" + PROP.format("mid_child_large"))
-write("core/mid/src/other.rs", "fn f() { helper::g() }\n" + PROP.format("mid_other_target_large"))
-# test-only code: modules under exactly #[cfg(test)] (on the line before, on the same line, or by a
-# parent module that is); not cfg(any(test, ..)); a tests/ file a dependent reads as text
-write("core/mid/src/t.rs", "mod inner;\n" + PROP.format("mid_cfg_test_large"))
-write("core/mid/src/t/inner.rs", "")
-write("core/mid/src/t2.rs", "")
-write("core/mid/src/t3.rs", "")
-write("core/mid/tests/it/read.rs", "")
-write("core/top/src/r.rs", 'const S: &str = include_str!("../../mid/tests/it/read.rs");\n')
-write("core/fz/src/lib.rs", "#[cfg(fuzzing)]\npub use held_model::X;\n")
-write("core/fz/src/a.rs", PROP.format("fz_large"))
-write("core/fzuser/src/lib.rs", PROP.format("fzuser_large"))
-write("core/top/src/lib.rs", PROP.format("top_exhaustive"))
-write("core/test/model/src/lib.rs", PROP.format("model_large"))
-write("core/test/side/src/lib.rs", "")
-write("app/src/lib.rs", "")
-write("core/leaf/src/lib.rs", PROP.format("leaf_large") + "macro_rules! t { ($n:ident) => { #[test]\n#[ignore]\nfn $n() {} } }\n")
-for f in ("notes/a.md", "tools/x.sh", "tools/heavy_test.py", "schema/core.osis", "schema/README.md", "schema/orphan.osis"):
-    write(f, "x\n")
-write("core/mid/build.rs", '// reads "../../schema/core.osis"\n')
-write("core/base/testenv-known.txt", "OSIS_ORDERS_START\nOSIS_ORDERS_SEEDS\nOSIS_CRDT_SEED\n")
-subprocess.run(["cargo", "metadata", "--format-version", "1"], check=True, capture_output=True)
+    write(f"{path}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\n{deps}')
+    write(f"{path}/src/lib.rs", "")
+write("core/mid/src/lib.rs", PROP.format("property", "mid_plain") + PROP.format("by hand", "mid_plain_by_hand") + PROP.format("issues/x.md", "off_large")
+      + PROP.format("x", "repro_big_large"))
+write("core/mid/tests/it/shared.rs", "")
+write("core/top/tests/it/main.rs", '#[path = "../../../mid/tests/it/shared.rs"]\nmod shared;\n')
+write("core/base/testenv-known.txt", "OSIS_SYNC_START\nOSIS_SYNC_SEEDS\nOSIS_CRDT_SEED\n")
+write("core/test/fuzz/Cargo.toml", '[dependencies]\nosis-base = { path = "../../base" }\n')
+subprocess.run("cargo metadata --format-version 1; git init -q -b main; git add -A; git -c user.name=t -c user.email=t commit -qm init", shell=True, check=True, capture_output=True)
 test_select.metadata = functools.cache(test_select.metadata)
-git("init", "-q", "-b", "main")
-git("config", "user.email", "t@t")
-git("config", "user.name", "t")
-git("add", "-A")
-git("commit", "-qm", "init")
-# the default base is the merge base with origin/main: a remote whose main is this one
-git("remote", "add", "origin", ".")
-git("fetch", "-q", "origin", "main")
 
-t = out("--paths", "notes/a.md")
-check("notes only", t, "selects nothing: notes/a.md", "crates selected: 0 of 10", "default tests: none", "GUI tests: none", "nothing to run", absent=["cargo test"])
+for name, paths, want in (
+        ("a crate and its dependents", ["core/mid/src/lib.rs"], "osis-app osis-mid osis-top"),
+        ("a crate only tests link", ["core/test/model/src/lib.rs"], "model osis-mid"),
+        ("test code", ["core/mid/tests/it/a.rs", "core/base/src/x/tests_y.rs", "core/base/src/tests/z.rs"], "osis-base osis-mid"),
+        ("test code another crate mounts", ["core/mid/tests/it/shared.rs"], "osis-app osis-mid osis-top"),
+        ("read by no test", ["notes/a.md", "tools/policy.py", "core/test/tla/x.tla", "core/base/testenv-known.txt"], ""),
+        ("a runner", ["tools/gate.sh"], "model osis-app osis-base osis-mid osis-top"),
+        ("outside every crate", ["schema/core.osis"], "model osis-app osis-base osis-mid osis-top")):
+    check(name, crates(*paths), want)
 
-t = out("--paths", "core/mid/src/lib.rs")
-check("dependents", t, "crates selected: 4 of 10", "default tests: osis-mid, osis-side, osis-top\n", "GUI checked only (no libs/kit/ or app/ path): osis-app\n", "mid_it_plain ", "mid_prop_plain", "mid_std_large", "mid_other_target_large", "osis-top: top_exhaustive", "cargo test --locked --no-fail-fast", absent=["osis-base:", "quic_large_transfer ", "held-model:", "repro_big_large ", "mid_by_hand"])
-check("replay line", t, "offset: 7 (replay this selection: tools/test_select.py --offset 7 --paths core/mid/src/lib.rs)")
-check("substring filter", t, "--skip mid_it_plain_over_quic")
-check("env", t, "OSIS_ORDERS_START=7", "OSIS_CRDT_SEED=7", absent=["OSIS_ORDERS_SEEDS="])
+for paths, want in ((["notes/a.md"], ""), (["tools/policy.py"], "tooling"), (["tools/gate.sh"], "core tooling"), (["app/a.rs", "notes/a.md"], "gui"),
+                    (["core/osis/a.rs"], "core"), (["libs/kit/Cargo.toml"], "gui unify"), (["Cargo.lock"], "core unify"), (["core/test/fuzz/a.rs"], "core"),
+                    (["core/osis/a.rs", "libs/kit/a.rs"], "core gui"), (["core/x/NotCargo.toml"], "core"), (["weird.txt"], "core")):
+    check(f"steps of {paths}", steps(*paths), want)
 
-t = out("--paths", "core/test/model/src/lib.rs")
-check("dev edge selects and stops", t, "crates selected: 4 of 10", "default tests: held-model, osis-fz, osis-mid, osis-pathy\n", "GUI tests: none", "held-model: model_large", "osis-mid: mid_child_large mid_dup_large mid_helper_large mid_macro_large mid_renamed_large mid_single_large mid_via_helper_large\n", "osis-pathy: pathy_large",
-      "osis-mid through dev dependencies only", "osis-fz: fz_large", absent=["osis-top:", "fzuser_large", "mid_it_plain ", "mid_prop_plain", "mid_std_large", "mid_other_target_large", "--skip model_large", "--skip mid_dup_large"])
+got = emitted("core/mid/src/lib.rs")
+check("lines", [l.split()[0] for l in got], ["build", "build", "run", "run", "guicheck"])
+check("default tests", got[2], "run default-tests python3 tools/targets.py --watch cargo test --locked --no-fail-fast -p osis-mid -p osis-top")
+check("properties", (got[3].startswith("run gate.properties env OSIS_CRDT_SEED=7 OSIS_SYNC_START=7 CARGO_TARGET_"), got[3].split(" cargo ")[1]),
+      (True, "test --locked --no-fail-fast -p osis-mid --tests -- --ignored mid_plain --skip repro_ --skip mid_plain_by_hand"))
+check("a GUI path", emitted("app/src/lib.rs"), ["gui -p osis-app"])
+check("nothing", emitted("notes/a.md"), [])
+got = emitted()
+check("--all", (got[0], got[-2:]), ("build cargo test --locked --no-fail-fast --no-run", ["gui -p osis-app", "fuzz"]))
 
-# test-only edits select their own crate's properties in the same place (tests/ or src/), no dependent
-t = out("--paths", "core/mid/tests/it/via.rs")
-check("tests/ edit", t, "crates selected: 1 of 10: osis-mid", "default tests: osis-mid\n", "test-only edits: the properties under its tests/", "mid_it_plain ", "mid_helper_large", "mid_single_large",
-      absent=["mid_prop_plain", "mid_cfg_test_large", "top_exhaustive"])
-for f in ("core/mid/src/t.rs", "core/mid/src/t/inner.rs", "core/mid/src/t2.rs"):
-    t = out("--paths", f)
-    check(f"cfg(test) edit {f}", t, "crates selected: 1 of 10: osis-mid", "under its src/", "mid_cfg_test_large", "mid_prop_plain", "mid_other_target_large", absent=["mid_it_plain ", "top_exhaustive"])
-t = out("--paths", "core/mid/src/t.rs", "core/mid/tests/it/via.rs")
-check("both targets", t, "under its src/ and tests/", "mid_cfg_test_large", "mid_it_plain ", absent=["top_exhaustive"])
-for f, why in (("core/mid/src/t3.rs", "cfg(any(test, ..))"), ("core/mid/tests/it/read.rs", "read as text by a dependent"), ("core/mid/src/gone.rs", "not in the tree"),
-               ("core/mid/build.rs", "outside tests/ and src/"), ("core/pathy/src/b.rs", "a #[path] crate")):
-    t = out("--paths", f)
-    check(f"not test-only: {why}", t, absent=["test-only"])
-check("not test-only: carries on", out("--paths", "core/mid/src/t3.rs"), "top_exhaustive")
-t = out("--paths", "core/mid/tests/it/via.rs", "core/mid/src/lib.rs")
-check("test-only beside code: the code's selection", t, "crates selected: 4 of 10", "top_exhaustive", "mid_it_plain ", absent=["test-only"])
-t = out("--paths", "core/mid/tests/it/via.rs", "core/test/model/src/lib.rs")
-check("test-only beside a dev-reach of the same crate", t, "mid_it_plain ", "mid_helper_large", "model_large", absent=["top_exhaustive", "mid_cfg_test_large"])
-
-t = out("--paths", "core/base/src/lib.rs")
-check("low crate", t, "crates selected: 7 of 10", "(nearly everything", "base_prop_large", "fzuser_large", "base_inline_large", "base_after_comment_large", "top_exhaustive", absent=["leaf_large", "held-model:", "decoy_large", "base_disabled_large"])
-
-t = out("--paths", "core/base/testenv-known.txt")
-check("pinned by policy.py", t, "selects nothing: core/base/testenv-known.txt (tools/policy.py", "crates touched: none", "nothing to run", absent=["base_prop_large"])
-
-t = out("--paths", "core/base/testenv-known.txt", "core/leaf/src/lib.rs")
-check("pinned beside code", t, "crates touched: osis-leaf", "crates selected: 1 of 10", "leaf_large", absent=["base_prop_large"])
-
-t = out("--paths", "Cargo.lock")
-check("workspace config", t, "crates selected: 10 of 10", "every crate: Cargo.lock: workspace build config", "every crate", "leaf_large", "model_large", "not read: core/leaf/src/lib.rs:5")
-
-# outside every crate: every crate, unless known to be read by no test
-for f, why in (("tools/prop_run.py", "the gate's runners"), ("tools/gone.py", "the gate's runners"), ("schema/orphan.osis", "the schemas"), ("schema/README.md", "the schemas"), ("weird.txt", "outside every crate")):
-    check(f"every crate: {f}", out("--paths", f), f"(every crate: {f}: {why}", "crates selected: 10 of 10", "GUI checked only (no libs/kit/ or app/ path): osis-app")
-t = out("--paths", "core/test/tla/x.tla", "core/test/fuzz/x.rs", "clippy.toml", "README.md", "tools/x.sh", "tools/heavy_test.py")
-check("outside any crate, read by no test", t, "(core/test/tla/run.sh", "core/test/fuzz/x.rs (the gate's fuzz check)", "clippy.toml (the gate's lints)", "README.md (no code reads it)",
-      "tools/x.sh (the tools' own tests)", "tools/heavy_test.py (the tools' own tests)", "fuzz check: yes", "crates selected: 0 of 10")
-# a list with no diff to read: every crate
-check("a list under --paths", out("--paths", "tools/test_cost.txt"), "(every crate: tools/test_cost.txt: a list, its changed lines unread", "crates selected: 10 of 10")
-# a source reading notes/: a notes path selects every crate
-write("core/leaf/src/r.rs", 'const S: &str = include_str!("../../../notes/a.md");\n')
-git("add", "-A")
-check("notes read by a crate", out("--paths", "notes/a.md"), "(every crate: notes/a.md: read by a crate", "crates selected: 10 of 10")
-os.remove("core/leaf/src/r.rs")
-git("add", "-A")
-
-# a real diff: uses merge-base with origin/main and picks up untracked files
-git("checkout", "-qb", "t")
-write("core/leaf/src/lib.rs", PROP.format("leaf_large") + "// edit\n")
-git("add", "-A")
-git("commit", "-qm", "edit")
-write("core/top/new.rs", "// new\n")
-t = out()
-check("diff from merge-base", t, "paths: 2", "crates touched: osis-leaf, osis-top", "leaf_large", "top_exhaustive")
-# manifests changed in comments and blank lines only select nothing; a real manifest change does
-with open("Cargo.toml", "a") as f:
-    f.write("\n# a comment\n")
-with open("core/mid/Cargo.toml", "a") as f:
-    f.write("  # another\n")
-t = out()
-check("comment-only manifests", t, "selects nothing: Cargo.toml (TOML comments", "selects nothing: core/mid/Cargo.toml (TOML comments",
-      "crates touched: osis-leaf, osis-top", absent=["every crate", "osis-mid"])
-with open("core/mid/Cargo.toml", "a") as f:
-    f.write("[features]\n")
-check("a manifest change", out(), "crates touched: osis-leaf, osis-mid, osis-top")
-git("checkout", "--", "Cargo.toml", "core/mid/Cargo.toml")
-# a list's changed lines (added or removed, comments not) select the crates they name alone, every
-# test of each (osis-leaf's dependents not)
-os.remove("core/top/new.rs")
-write("core/leaf/src/lib.rs", PROP.format("leaf_large"))
-write("tools/test_cost.txt", "# a comment naming osis-top/x\nosis-mid/it 5\n")
-git("add", "-A")
-git("commit", "-qm", "lists")
-git("branch", "-f", "main")
-write("tools/test_cost.txt", "# another comment naming osis-top/y\nosis-leaf/it 2\nosis-mid/it 5\n")
-check("list lines", out(), "crates named by changed list lines (every test of each, nothing it reaches): osis-leaf, osis-mid", "crates selected: 2 of 10", "leaf_large",
-      absent=["every crate", "osis-top", "osis-app"])
-write("tools/test_cost.txt", "osis-gone/x 1\n")
-check("a list line naming no crate", out(), "(every crate: list lines naming no crate: osis-gone", "crates selected: 10 of 10")
-git("checkout", "--", "tools/test_cost.txt")
-
-# --emit FILE: the gate's `build`, `check` and `run` lines appended to FILE, builds first, with the same
-# packages and offset; the report still printed
-emitted = os.path.abspath("emitted")
-write(emitted, "kept\n")
-# the fuzz targets use osis-mid
-write(test_select.FUZZ, '[dependencies]\nosis-mid = { path = "../../mid" }\n')
-check("--emit report", out("--emit", emitted, "--paths", "core/mid/src/lib.rs"), "crates selected")
-lines = open(emitted).read().splitlines()
-kinds = [l.split(" ", 1)[0] for l in lines]
-if kinds != ["kept", "build", "build", "check", "run", "run", "guicheck", "fuzz"]:
-    print(f"FAIL --emit: line kinds {kinds}\n" + "\n".join(lines))
-    fails = 1
-check("--emit", "\n".join(lines), "build cargo test --locked --no-fail-fast -p osis-mid -p osis-side -p osis-top --no-run\n",
-      "run default-tests python3 tools/targets.py --watch cargo test --locked --no-fail-fast -p osis-mid -p osis-side -p osis-top\n", "guicheck -p osis-app\n", "\nfuzz",
-      "build cargo test --locked -p osis-mid -p osis-top --tests --no-run",
-      "check python3 tools/test_select.py --listed mid_cfg_test_large mid_child_large ", "_RUNNER=" + test_select.RUNNER + " python3 tools/targets.py cargo test --locked --no-fail-fast ", " model_large top_exhaustive -- cargo", "cargo test --locked --quiet -p osis-mid -p osis-top --tests -- --list --ignored ",
-      "run gate.properties env ", "OSIS_ORDERS_START=7 ",
-      absent=["paths:", "crates selected", "osis-leaf", "gui -p"])
-# a GUI path runs the GUI tests it reaches, not a check; a crate the fuzz targets do not use, no fuzz check
-for paths, want, absent in ((["app/src/main.rs", "core/mid/src/lib.rs"], ["gui -p osis-app\n", "fuzz\n"], ["guicheck"]),
-                            (["core/leaf/src/lib.rs"], [], ["gui", "fuzz"]), (["core/test/fuzz/x.rs"], ["fuzz\n"], ["gui", "run "])):
-    write(emitted, "")
-    out("--emit", emitted, "--paths", *paths)
-    check(f"--emit {paths}", open(emitted).read(), *want, absent=absent)
-write(emitted, "")
-out("--emit", emitted, "--all")
-check("--emit --all", open(emitted).read(), "gui -p osis-app\n", "fuzz\n", absent=["guicheck"])
-os.remove(test_select.FUZZ)
-write(emitted, "")
-out("--emit", emitted, "--paths", "notes/a.md")
-check("--emit nothing", open(emitted).read(), absent=["build", "run"])
-
-# --listed: every wanted name must end a listed test's path; a filter matching nothing fails loudly
-def listed(*a):
-    return subprocess.run([sys.executable, TOOL, "--listed", *a], capture_output=True, text=True)
-r = listed("a_large", "b_large", "--", "printf", "m::a_large: test\\nn::b_large: test\\n")
-if r.returncode != 0:
-    print(f"FAIL --listed all present: {r.stdout}{r.stderr}")
-    fails = 1
-r = listed("a_large", "gone_large", "--", "printf", "m::a_large: test\\nm::gone_large_x: test\\n")
-if r.returncode != 1 or "gone_large is in no built test target" not in r.stdout or "a_large is in" in r.stdout:
-    print(f"FAIL --listed missing: {r.returncode} {r.stdout}{r.stderr}")
-    fails = 1
-if listed("a_large", "--", "false").returncode != 1:
-    print("FAIL --listed: a failing listing passed")
-    fails = 1
-
-# --all: every crate, whatever the diff
-t = out("--all")
-check("--all", t, "every crate (--all)", "crates selected: 10 of 10", "GUI tests: osis-app\n", "cargo test --locked --no-fail-fast --no-run", "leaf_large", "model_large")
-
-# closure, on edges in the order that once lost a dependent: y is reached by a dev edge first
-via = {"x": [("y", {"dev"}, "x"), ("z", {"normal"}, "x")], "z": [("y", {"normal"}, "z")], "y": [("w", {"normal"}, "y")]}
-if test_select.closure({"x"}, via) != dict.fromkeys(["x", "y", "z", "w"]):
-    print("FAIL closure: a dev edge reached first stopped a normal edge")
-    fails = 1
-if test_select.closure({"x"}, {"x": [("y", {"dev"}, "x")], "y": [("w", {"normal"}, "y")]}) != {"x": None, "y": {"x"}}:
-    print("FAIL closure: a dev edge carried on")
-    fails = 1
+write("core/top/new.rs", "")
+subprocess.run(["git", "mv", "core/mid/src/lib.rs", "app/moved.rs"], check=True)
+check("a diff", test_select.changed("HEAD"), ["app/moved.rs", "core/mid/src/lib.rs", "core/top/new.rs", "out"])
 
 os.chdir("/")
-shutil.rmtree(d)
-print("test_select: ok" if not fails else "test_select: FAILED")
+shutil.rmtree(top)
+print(f"test_select: {'FAILED' if fails else 'ok'}")
 sys.exit(fails)

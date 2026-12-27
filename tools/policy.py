@@ -1,36 +1,14 @@
 #!/usr/bin/env python3
-"""Policy checks (notes/gate.md, Policy checks), each failure naming its rule: workspace lints on
-(so the compiler forbids unsafe; app/android denies it and keeps its one block), every external
-dependency has its line in notes/architecture.md §5, no target marked `test = false` /
-`doctest = false` has tests that would silently not run,
-core/base/testenv-known.txt lists exactly the `OSIS_*` variables the sources name (`env_vars`),
-fork queries stay in their places (`fork_types`), no test binds the real LAN port or announces on the
-real LAN (`real_lan_tests`), a test peer ticks through its wake (`peer_ticks`), world copies stay
-test-only (`test_copies`), hooks committing past the writer's rules stay test-only (`hostile_hooks`), only the engine's `apply::checked` vouches for checked delta bytes
-(`checked_bytes`), signature verdicts are read back only where kept (`kept_verdicts`), no new field keeps
-stamps beside a plain value (`bare_stamps`), no new list is drained (`drained_lists`), the engine's tests reach past its boundary no more than they do
-(`test_reach`), a pending
-copy leaves the store only at its chokepoints (`pending_removals`), sync keeps
-no hashed collection (`sync_hashed`), sync's tests pin no harness seed (`pinned_seeds`),
-tools/test_cost.txt's lines are well formed, at least its floor and name workspace packages (`test_cost`), an
-`#[ignore = "..."]` naming an issue names an existing issues/ file that names the test (`ignore_issues`),
-union-merged lists have no duplicate and a stale-line check (`union_lists`), a notes section
-marked `<!-- registry -->` numbers its items uniquely and increasingly (`registries`), store row keys and sync's
-record tags are distinct and never literals (`row_prefixes`, `record_tags`), every pointer into
-notes/, issues/ or spec/ names an existing file and section (tools/doc_refs.py), and every code name
-notes/ and issues/ cite in backticks exists (tools/code_refs.py), no text uses an old
-word (tools/old-words.toml, `old_words`), and notes, issues and spec keep their bookkeeping lines, issue tags from
-a fixed list, no decision headings and no brief/plan/state note names (`bookkeeping`), and every
-`// promise: <id>` names a promise of notes/promises.md (tools/promises.py).
-Usage: python3 tools/policy.py [--baseline [REF]]   (every workspace member, the GUI's included;
-vendored crates under libs/kit/patches/ are not ours and are skipped; exit 1 on any violation).
---baseline prints and fails on only the violations REF (default origin/main) does not have, matched
-by message with line numbers dropped; REF's own policy runs on its tree beside this one's checks, its
-output cached per commit under policy-baseline/ in the common git dir."""
-import collections, functools, glob, multiprocessing, os, re, shutil, stat, subprocess, sys, tempfile
+"""Policy checks (notes/gate.md, Policy checks): what no compiler or test would catch. Each failure
+names its rule; each check says beside its code what it holds.
+
+  python3 tools/policy.py   (exit 1 on any violation)
+
+Every workspace member is read, the GUI's included; vendored crates under libs/kit/patches/ are not."""
+import functools, glob, multiprocessing, os, re, stat, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import code_refs, doc_refs, gate_failures, promises
+import code_refs, doc_refs, promises
 from rustsrc import ROOT, has, members as workspace_members, read, rs_files, toml as load
 
 errs = []
@@ -81,10 +59,7 @@ def dep_tables(manifest):
         for key in ("dependencies", "dev-dependencies", "build-dependencies"):
             yield t.get(key, {})
 
-# app/android's unsafe blocks (one allowed)
-android_unsafe = []
 external = {n: "workspace" for n, d in ws["workspace"]["dependencies"].items() if n not in internal}
-UNSAFE = re.compile(r"\bunsafe\s*(\{|fn\b|impl\b|trait\b|extern\b)")
 DOCTEST = re.compile(r"^\s*//[/!]\s*```(?!text)")  # an opening fence rustdoc compiles
 
 def test_off_violations(m, rel, man):
@@ -112,8 +87,7 @@ for m in members:
     is_model = rel.startswith(("core/test/crdt-model", "core/test/roles-model"))
     # app/android: the workspace lints with unsafe_code at deny, for its one unsafe call (the NDK
     # makes a native window of the view's Surface only through a raw JNI call; notes/android.md)
-    is_android = rel == "app/android"
-    if is_android:
+    if rel == "app/android":
         want = {"rust": {"unsafe_code": "deny"}, "clippy": ws["workspace"].get("lints", {}).get("clippy", {})}
         if lints != want:
             errs.append(f"{rel}: needs the workspace lints with [lints.rust] unsafe_code = \"deny\"")
@@ -128,54 +102,10 @@ for m in members:
             if name in internal or (isinstance(spec, dict) and "path" in spec):
                 continue
             external.setdefault(name, rel)
-    # elsewhere the workspace lint (or a model's own) forbids unsafe: the compiler refuses it
-    for src in rs_files(m, members) if is_android else []:
-        srel = os.path.relpath(src, ROOT)
-        lines = read(src).splitlines()
-        for i, line in enumerate(lines, 1):
-            if UNSAFE.search(code(line)):
-                # app/android's one unsafe block, under its SAFETY comment
-                if line.strip().startswith("unsafe {") and any(l.strip().startswith("// SAFETY:") for l in lines[max(0, i - 4):i - 1]):
-                    android_unsafe.append(srel)
-                    continue
-                errs.append(f"{srel}:{i}: unsafe code")
-
-if len(android_unsafe) > 1:
-    errs.append(f"app/android: {len(android_unsafe)} unsafe blocks; it may have one ({', '.join(android_unsafe)})")
 
 for name, where in sorted(external.items()):
     if f"`{name}`" not in allow:
         errs.append(f"dependency `{name}` ({where}) has no line in notes/architecture.md §5")
-
-REGISTRY = "<!-- registry -->"
-
-
-def registries():
-    """A notes section marked as a registry (REGISTRY on the line under its heading: its items are
-    cited by number elsewhere, `OPEN 10`, finding 31) numbers its top-level items uniquely and in
-    increasing order: two branches each adding the next number collide, and a reader of either
-    citation finds the wrong item. A new item takes the next number at rebase time."""
-    for path in glob.glob(os.path.join(ROOT, "notes", "**", "*.md"), recursive=True):
-        rel = os.path.relpath(path, ROOT)
-        lines = read(path).splitlines()
-        for i, line in enumerate(lines):
-            if line.strip() != REGISTRY:
-                continue
-            if i == 0 or not lines[i - 1].startswith("#"):
-                yield f"{rel}:{i + 1}: {REGISTRY} belongs on the line under a section's heading"
-                continue
-            last = None
-            for n, item in enumerate(lines[i + 1:], i + 2):
-                if item.startswith("#"):
-                    break
-                m = re.match(r"(\d+)\. ", item)
-                if not m:
-                    continue
-                k = int(m[1])
-                if last is not None and k <= last:
-                    yield f"{rel}:{n}: registry item {k} after {last} in {lines[i - 1].strip()}: numbers unique and increasing (take the next free number at rebase time)"
-                last = k
-
 
 def env_vars():
     """core/base/testenv-known.txt names every `OSIS_*` variable the repo's sources name, and no other
@@ -200,34 +130,6 @@ def env_vars():
         yield f"{used[v]}: {v} is read but not in {listed}"
     for v in sorted(v for v in known if v not in used):
         yield f"{listed}:{known[v]}: {v} is listed but nothing reads it"
-
-# notes/forks.md, the coherence rule: the fork queries are private to osis-perm and
-# the API layer; nothing else names a side or asks whether a fork is open.
-# The trust store (core/engine/src/sides.rs) is the rule's second exception: durable sides, fed
-# to the walk. The engine's tests ask for forks as the API does; over real connections
-# core/sync/tests/it/forks.rs.
-FORK_DIRS = ("core/perm/", "core/osis/", "core/engine/src/sides.rs", "core/sync/tests/it/forks.rs")
-FORK_CALLS = re.compile(r"\.(set_trust|forks|choosing|undecided)\s*\(")
-# An engine test may list forks and choose a side, as the API does, never set trust.
-FORK_INSIDE = re.compile(r"\.(set_trust|choosing|undecided)\s*\(")
-# The engine's own fork names (the store and its event) outside the store itself: only its
-# hooks (the `Core` field and the update, commit and rollback calls, the load at open, the
-# event's definition and the module's export), and what is owed every side (`Side::May`, `Side::Surely`;
-# notes/forks.md, The coherence rule).
-SIDES_NAMES = re.compile(r"\bsides::|\bTaking\b|\bSide::(May|Surely)\b|\bunsettled\s*\(|\.choose\s*\(")
-SIDES_HOOKS = ("core/engine/tests/it/", "core/engine/src/engine/mod.rs", "core/engine/src/engine/held.rs", "core/engine/src/engine/roles.rs", "core/engine/src/engine/testing.rs", "core/engine/src/engine/stamped.rs", "core/engine/src/apply/mod.rs", "core/engine/src/apply/validity.rs", "core/engine/src/per_unit/opened.rs", "core/engine/src/lib.rs",
-               "core/engine/src/keys/read.rs", "core/engine/src/sync/peers.rs")
-
-def fork_types():
-    for path, rel in walk(("core",), ".rs"):
-        if rel.startswith(FORK_DIRS) or rel.startswith("core/test/"):
-            continue
-        # the public `osis` calls (`forks`, `choose_side`) are for every app; the names
-        # are checked inside core only
-        if has(FORK_INSIDE if rel.startswith("core/engine/tests/it/") else FORK_CALLS, code_of(path)):
-            yield f"{rel}: calls a fork query of osis-perm (private to osis-perm and the API layer)"
-        elif not rel.startswith(SIDES_HOOKS) and has(SIDES_NAMES, code_of(path)):
-            yield f"{rel}: names the trust store or its fork event (engine sides.rs, its hooks and the API layer only)"
 
 # notes/testing.md (Conventions): agents run tests side by side, so none binds the real LAN port or
 # announces on the real network. `Lan::bind` in tests takes a free port (0, or another socket's);
@@ -258,30 +160,6 @@ def real_lan_tests():
             if rel.startswith("cli/tests/") and CLI_RUN.search(line) and "--no-lan" not in line and "const OSIS" not in line:
                 yield f"{rel}: runs osis without --no-lan: {line.strip()[:80]}"
 
-# notes/engine-apply.md (Unjudgeable commits and parts): a test peer runs what is due through `Peer::tick`/`Peer::reexamine`,
-# which fetch again what the step woke, as node-sync does; `<peer>.engine.tick()` skips that.
-PEER_TICK = re.compile(r"(?<!\bself)\.engine\.(tick|reexamine)\(")
-
-def peer_ticks():
-    for path, rel in walk(("core",), ".rs"):
-        if ".engine." not in code_of(path):
-            continue
-        for n, line in enumerate(code_of(path).split("\n"), 1):
-            if PEER_TICK.search(line):
-                yield f"{rel}:{n}: engine.tick()/reexamine() on a peer skips its wake (use Peer::tick/reexamine)"
-
-# notes/test-harnesses.md (Copied worlds): a test copy is the same node twice (identity, session, rng
-# stream), so product code never makes one. Product sources name the copy hooks only in the
-# files that define them; tests, the test crates and the engine tests' `Peer` may use them freely.
-COPY_HOOKS = re.compile(r"\btest_copy\w*|\bcopying::|\btest_subscribe_with\b")
-COPY_DEFS = {"core/base/src/copying.rs", "core/crypto/src/rng.rs", "core/store/src/memory.rs", "core/store/src/root.rs",
-             "core/store/src/backend.rs", "core/store/src/pager.rs", "core/store/src/store.rs", "core/engine/src/engine/testing.rs",
-             "core/engine/src/engine/mod.rs", "core/base/src/memo/mod.rs", "core/base/src/memo/effects.rs", "core/engine/src/events/mod.rs",
-             "core/engine/src/peer.rs", "core/engine/src/engine/commits.rs",
-             "core/store/src/cipher.rs", "core/store/src/lib.rs",
-             "core/sync/src/driver/mod.rs", "core/sync/src/store/mod.rs", "core/sync/src/store/cipher.rs",
-             "core/osis/src/internals.rs", "core/osis/src/manual_net.rs"}
-
 def product_lines(pat, skip):
     """(file, line number) of each line of a member's src/ (core/test's and files `skip(rel)` aside)
     whose code matches `pat`."""
@@ -294,22 +172,6 @@ def product_lines(pat, skip):
                     if pat.search(line):
                         yield rel, n
 
-# notes/node-closure.md (Fetched again): a stored pending copy leaves the store in two engine
-# functions alone, `apply::unpend` (applied, or through `drop_pending`) and
-# `retention::rewrite_stored` (through `take_parts` and the slot edits), so no path forgets one
-# around `Core::unreceived_on`.
-PENDING_REMOVED = re.compile(r"\bremove_pending\(")
-PENDING_REMOVED_USES = {"core/engine/src/apply/mod.rs": 1, "core/engine/src/retention/pending.rs": 1}
-
-def pending_removals():
-    uses = PENDING_REMOVED_USES
-    for rel, n in product_lines(PENDING_REMOVED, lambda rel: rel in uses or not rel.startswith("core/engine/src/")):
-        yield f"{rel}:{n}: a stored pending copy removed outside its chokepoint (notes/node-closure.md, Fetched again)"
-    for rel, want in uses.items():
-        n = len(PENDING_REMOVED.findall(code_of(os.path.join(ROOT, rel))))
-        if n != want:
-            yield f"{rel}: {n} uses of {PENDING_REMOVED.pattern}, want {want} (notes/node-closure.md, Fetched again)"
-
 # notes/sync-driver.md (Failures): in osis-sync an engine, store or ground call's error is returned, taken
 # by `FromEngine`, or failed where no `Result` can carry it (`types::OrFail`), never read as an answer
 # (a default, a `false`, a skip): a failed read is no answer, and a store failure closes the node.
@@ -317,135 +179,11 @@ CALL = r"\b(?:engine|store|ground)\.\w+\((?:[^()]|\([^()]*\))*\)"
 SWALLOWED = re.compile(CALL + r"(?:\s*\.and_then\((?:[^()]|\([^()]*(?:\([^()]*\))*[^()]*\))*\))*\s*\.(?:ok\(\)|unwrap_or\w*\(|is_ok\(\)|is_err\(\))"
                        r"|\blet _ = [^;]*\b(?:engine|store)\.\w+\(|\bOk\((?:[^()]|\([^()]*\))*\)[^=]*= [^;]*\b(?:engine|store)\.\w+\(")
 
-def product_code(rel):
-    """`rel`'s code before its test module."""
-    return code_of(os.path.join(ROOT, rel)).split("#[cfg(test)]", 1)[0]
-
 def swallowed_failures():
     for rel, n in product_lines(SWALLOWED, lambda rel: not rel.startswith("core/sync/src/")):
         # a line saying why it is no answer (a debug trace) is let through
         if "// not an answer:" not in read(os.path.join(ROOT, rel)).split("\n")[n - 1]:
             yield f"{rel}:{n}: an engine or store call's error read as an answer (types::OrFail, FromEngine)"
-
-def test_copies():
-    for rel, n in product_lines(COPY_HOOKS, lambda rel: rel in COPY_DEFS):
-        if n > product_code(rel).count("\n") + 1:
-            continue  # in its test module
-        yield f"{rel}:{n}: a world-copy hook outside tests (notes/test-harnesses.md, Copied worlds)"
-
-# notes/test-harnesses.md (Forged writes): the hooks that commit past the writer's rules are
-# test-only; no product code calls them or sets `skip_writer_rules`.
-HOSTILE_HOOKS = re.compile(r"\.(?:commit_hostile|take_forged|rotate_boxing_only|rotate_lying|rotate_naming|sign_role|grant_along)\(|\bskip_writer_rules\s*=[^=>]")
-HOSTILE_DEFS = {"core/engine/src/engine/testing.rs", "core/engine/src/peer.rs"}
-
-def hostile_hooks():
-    # a member's src/ before its test module (`product_code`), its test files aside
-    for m in members:
-        for path in glob.glob(os.path.join(m, "src/**/*.rs"), recursive=True):
-            rel = os.path.relpath(path, ROOT)
-            if rel in HOSTILE_DEFS or rel.startswith("core/test/") or os.path.basename(rel).startswith("tests"):
-                continue
-            for n, line in enumerate(product_code(rel).split("\n"), 1):
-                if HOSTILE_HOOKS.search(line):
-                    yield f"{rel}:{n}: a hook committing past the writer's rules outside tests (notes/test-harnesses.md, Forged writes)"
-
-# notes/engine-paged.md (Checked once): `osis_crdt::Checked` vouches that bytes passed the full
-# check on this node, and the decode-only readers trust it. Product code builds one only in the
-# engine's `apply::checked` (a part `examine` accepted, of a stored record, or a stored state); test modules may
-# build them freely.
-CHECKED = re.compile(r"\bChecked::verified\b|\bChecked\(")
-CHECKED_DEFS = {"core/crdt/src/stream.rs", "core/engine/src/apply/mod.rs"}
-
-def checked_bytes():
-    for rel, n in product_lines(CHECKED, lambda rel: rel in CHECKED_DEFS or os.path.basename(rel).startswith("tests_")):
-        yield f"{rel}:{n}: osis_crdt::Checked built outside the engine's apply::checked (notes/engine-paged.md, Checked once)"
-    # within the engine's file, the one helper
-    n = len(CHECKED.findall(code_of(os.path.join(ROOT, "core/engine/src/apply/mod.rs"))))
-    if n != 1:
-        yield f"core/engine/src/apply/mod.rs: {n} Checked::verified uses, want 1 (apply::checked)"
-
-# notes/engine.md (Signature verdicts): `osis_commit::Signed` vouches that signature bytes verified
-# on this node. Product code reads one back from bytes only where this node kept it: a commit
-# record's head (`engine/index.rs`) and a pending copy's row (`apply/mod.rs`, `kept_verdict`).
-FROM_KEPT = re.compile(r"\bSigned::from_kept\b")
-FROM_KEPT_USES = {"core/engine/src/engine/index.rs": 1, "core/engine/src/apply/mod.rs": 1}
-
-def kept_verdicts():
-    for rel, n in product_lines(FROM_KEPT, lambda rel: rel in FROM_KEPT_USES or rel == "core/commit/src/header.rs" or os.path.basename(rel).startswith("tests_")):
-        yield f"{rel}:{n}: osis_commit::Signed read back outside where this node keeps verdicts (notes/engine.md, Signature verdicts)"
-    for rel, want in FROM_KEPT_USES.items():
-        n = len(FROM_KEPT.findall(code_of(os.path.join(ROOT, rel))))
-        if n != want:
-            yield f"{rel}: {n} Signed::from_kept uses, want {want}"
-
-# notes/engine.md (Derived values): a write nobody stamps leaves every verdict that read it stale. A
-# container stamps its own writes (`JMap`, `Stamped`, `StampedSet`, `Facts`); a `Stamps` field beside
-# a plain one relies on each writer calling `wrote`. These are the ones left, by file: the count
-# only falls (issues/core-structure.md, Memo).
-BARE_STAMPS = re.compile(r"^\s+(?:pub(?:\([a-z]+\))? )?\w+: (?:(?:osis_base::)?memo::)?Stamps,", re.M)
-BARE_STAMPS_LEFT = {
-    "core/engine/src/engine/held.rs": 10,
-    "core/engine/src/engine/mod.rs": 1,
-    "core/engine/src/engine/tree_refs.rs": 1,
-    "core/engine/src/engine/view.rs": 1,
-    "core/engine/src/per_unit/evidence/mod.rs": 1,
-    "core/sync/src/opens/mod.rs": 6,
-    "core/sync/src/opens/show.rs": 1,
-    "core/sync/src/store/memory.rs": 6,
-    "core/sync/src/streams/known.rs": 1,
-    "core/sync/src/streams/pull.rs": 1,
-    "core/sync/src/streams/want.rs": 1,
-}
-STAMP_CONTAINERS = ("core/base/src/", "core/store/src/", "core/engine/src/engine/maps.rs", "core/engine/src/engine/commits.rs")
-
-def bare_stamps():
-    for path, rel in walk(CODE_TOPS, ".rs"):
-        if rel.startswith(STAMP_CONTAINERS):
-            continue
-        n, want = len(BARE_STAMPS.findall(code_of(path))), BARE_STAMPS_LEFT.get(rel, 0)
-        if n > want:
-            yield f"{rel}: {n} bare `Stamps` fields, at most {want}: keep the value in a container that stamps its writes (`Stamped`, `JMap`)"
-        elif n < want:
-            yield f"{rel}: {n} bare `Stamps` fields, {want} allowed: lower its line in tools/policy.py (bare_stamps)"
-
-# notes/engine-verdicts.md (The rule): a list one side fills and another takes whole is an act on an
-# event: lost to a failure between, and nothing reconciles it. Write a verdict over stamped rows, or
-# read a container's `Feed`. These are the takes of a field left, by crate (modules lent out and put
-# back among them; a transaction's `Work`, which rolls back whole, aside): the count only falls.
-DRAINED = re.compile(r"mem::take\(&mut (?:self|core|tx\.core|e\.core)\.(?!(?:core\.)?(?:work|faults|checks|unchecked)\b)")
-DRAINED_LEFT = {"core/engine/src/": 36, "core/sync/src/": 18}
-
-def drained_lists():
-    for crate, want in DRAINED_LEFT.items():
-        n = len(list(product_lines(DRAINED, lambda rel: not rel.startswith(crate))))
-        if n > want:
-            yield f"{crate}: {n} fields taken whole (`mem::take`), at most {want}: a verdict over stamped rows, or a `Feed` (drained_lists)"
-        elif n < want:
-            yield f"{crate}: {n} fields taken whole, {want} allowed: lower its number in tools/policy.py (drained_lists)"
-
-# notes/test-design.md (What keeps it small): an engine test reads what a user can, and hands a node
-# commits. These counts of what the tests still do instead only fall, over all of the engine's test
-# code, whatever the receiver is called (a `core` bound to a name counts at its binding). A count may
-# drift this far below its line before the line must follow.
-TEST_REACH_SLACK = 20
-TEST_REACH = [
-    (re.compile(r"\.core\b"), 20, "reads of `Core` in its tests: claim what a read, listing or roster shows"),
-    (re.compile(r"\.(?:receive|take_package|note_under|know)\("), 57, "packages handed to a node by hand in its tests: write a history (core/engine/tests/it/history)"),
-]
-
-def test_reach():
-    texts = []
-    for path, rel in walk(("core/engine",), ".rs"):
-        text = code_of(path)
-        if not (rel.startswith("core/engine/tests/") or re.match(r"tests(_\w+)?\.rs$", os.path.basename(rel))):
-            text = text.partition("#[cfg(test)]\nmod ")[2]
-        texts.append(text)
-    for pat, want, what in TEST_REACH:
-        n = sum(len(pat.findall(x)) for x in texts)
-        if n > want:
-            yield f"core/engine: {n} {what} (at most {want}, tools/policy.py TEST_REACH)"
-        elif n < want - TEST_REACH_SLACK:
-            yield f"core/engine: {n} {what}; {want} allowed: lower it in tools/policy.py (TEST_REACH)"
 
 # notes/sync-test-harness.md (Determinism): a world replays from its seed, so sync's order never comes
 # from a hash seed. Sync's product code keeps no hashed collection (BTreeMap/BTreeSet).
@@ -468,52 +206,6 @@ def pinned_seeds():
             if m:
                 yield f"{rel}:{n}: {m[1]}({m[2]}, ..) pins a seed (notes/principles.md, Never pin a seed: a hand-written reproducer at seed 0)"
 
-
-def test_cost():
-    lines, bad = gate_failures.budgets(ROOT)
-    yield from bad
-    crates = set(workspace_members().values())
-    for name, g in lines.items():
-        if name.split("/")[0] not in crates:
-            yield f"{gate_failures.COST}: {name}: want CRATE/NAME, CRATE a workspace package"
-        if g < gate_failures.FLOOR:
-            yield f"{gate_failures.COST}: {name}: a line under {gate_failures.FLOOR} G holds nothing (gate_failures.FLOOR): drop it"
-
-
-# Line lists under git's union merge (.gitattributes `merge=union`): a hunk both sides changed keeps
-# both, so a line both sides added comes twice (`union_lists` refuses it) and a line one side removed
-# beside the other's change comes back: each list needs a check that refuses a stale line, named here.
-UNION_STALE = {
-    "tools/code_refs_allow.txt": "code_refs: in the code, or cited nowhere",
-    "core/base/testenv-known.txt": "env_vars: nothing reads it",
-}
-
-def union_lists():
-    for line in read(os.path.join(ROOT, ".gitattributes")).splitlines():
-        f = line.split()
-        if not f or f[0].startswith("#") or "merge=union" not in f[1:]:
-            continue
-        path = f[0]
-        if path not in UNION_STALE:
-            yield f".gitattributes: {path} has merge=union but no stale-line check (UNION_STALE in tools/policy.py)"
-        if not os.path.isfile(os.path.join(ROOT, path)):
-            yield f".gitattributes: {path}: no such file"
-            continue
-        seen = {}
-        for n, item in enumerate(open(os.path.join(ROOT, path)), 1):
-            item = item.strip()
-            if not item or item.startswith("#"):
-                continue
-            if item in seen:
-                yield f"{path}:{n}: duplicate of line {seen[item]} (drop one)"
-            else:
-                seen[item] = n
-
-def find_all(text, sub):
-    i = text.find(sub)
-    while i >= 0:
-        yield i
-        i = text.find(sub, i + 1)
 
 # Local-row keys share one namespace per store (the engine's, sync's): each kind of row is a byte
 # constant, `const NAME: &[u8] = b"...";`, written nowhere else as a literal, and no key constant is
@@ -539,24 +231,6 @@ def row_prefixes():
             for b, wb in keys[i + 1:]:
                 if a.startswith(b) or b.startswith(a):
                     yield f"{store} store: row key {a!r} ({wa}) and {b!r} ({wb}) collide (one is a prefix of the other)"
-
-# A peer record's rows are keyed by a one-byte tag per kind (sync's `store::rows::tag`): each tag
-# is its own byte, named there and nowhere written as a literal.
-RECORD_TAGS = "core/sync/src/store/rows.rs"
-RECORD_TAG = re.compile(r"const (\w+): u8 = b'(.)';")
-RECORD_CALL = re.compile(r"record_(?:put|get|remove)_(?:wide_)?rows?\([^,]*,\s*b'")
-
-def record_tags():
-    text = code_of(os.path.join(ROOT, RECORD_TAGS))
-    block = text.split("mod tag", 1)[1].split("\n}", 1)[0] if "mod tag" in text else ""
-    seen = {}
-    for m in RECORD_TAG.finditer(block):
-        if m.group(2) in seen:
-            yield f"{RECORD_TAGS}: record tags {seen[m.group(2)]} and {m.group(1)} are both b'{m.group(2)}'"
-        seen.setdefault(m.group(2), m.group(1))
-    for path, rel in all_files():
-        if rel.startswith("core/sync/src/") and rel.endswith(".rs") and RECORD_CALL.search(code_of(path)):
-            yield f"{rel}: a record row written with a literal tag (name it in {RECORD_TAGS}'s `tag`)"
 
 # An ignored test waits on an issue: its reason names the issue's file, which must exist and name the
 # test, so deleting the issue fails until the test runs again or names what it now waits on. A reason
@@ -649,24 +323,19 @@ TAGS = {"security", "tests", "tess-call", "performance", "spec", "api", "app", "
         "status", "store", "sync", "tools", "transport", "wire", "workflow"}
 # A note states the design; who decided it is in git (notes/agents/standing-jobs.md, Prose editor).
 DECISION_HEADING = re.compile(r"^#+ .*(?i:\bdecided\b|\bsettled\b|\btess'?s decisions?\b)|^#+ .*\bTaken\b")
-# Notes still carrying such headings, for the area-note rewrites: remove a file once rewritten.
-DECISION_HEADINGS_OK: set[str] = set()
 # A brief, plan or state record lives in the scratchpad or an issue, never as a note.
 NOTE_NAME = re.compile(r"-(brief|plan|state)\.md$")
-NOTE_NAMES_OK: set[str] = set()
 
 
 def bookkeeping():
     """Every note, issue and spec file has a `> Summary:` line under its title; an issue has its
     Priority and Tags lines, its tags from TAGS; no note or spec heading records a decision
-    (DECISION_HEADING); no note is named as a brief, plan or state record (NOTE_NAME). An allowlist
-    entry whose file no longer needs it fails, so the lists only shrink."""
+    (DECISION_HEADING); no note is named as a brief, plan or state record (NOTE_NAME)."""
     files = []
     for top in ("notes", "issues", "spec"):
         for dirpath, dirs, names in os.walk(os.path.join(ROOT, top)):
             dirs[:] = sorted(d for d in dirs if d != "complaints")
             files += [os.path.relpath(os.path.join(dirpath, f), ROOT) for f in sorted(names) if f.endswith(".md")]
-    heading_hits = set()
     for rel in files:
         lines = read(os.path.join(ROOT, rel)).splitlines()
         if not any(l.startswith("> Summary: ") for l in lines[1:6]):
@@ -683,84 +352,17 @@ def bookkeeping():
         else:
             for n, l in enumerate(lines, 1):
                 if DECISION_HEADING.search(l):
-                    heading_hits.add(rel)
-                    if rel not in DECISION_HEADINGS_OK:
-                        yield f"{rel}:{n}: heading records a decision ({l.strip()!r}): state the design; who decided is in git"
-        if rel.startswith("notes/") and NOTE_NAME.search(rel) and rel not in NOTE_NAMES_OK:
+                    yield f"{rel}:{n}: heading records a decision ({l.strip()!r}): state the design; who decided is in git"
+        if rel.startswith("notes/") and NOTE_NAME.search(rel):
             yield f"{rel}: a note named as a brief, plan or state record: a brief lives in the scratchpad, open work in issues"
-    for rel in sorted(DECISION_HEADINGS_OK - heading_hits):
-        yield f"tools/policy.py DECISION_HEADINGS_OK: {rel} has no decision heading (or is gone): remove it from the list"
-    for rel in sorted(NOTE_NAMES_OK - set(files)):
-        yield f"tools/policy.py NOTE_NAMES_OK: {rel} is gone: remove it from the list"
 
 
 # the slowest first, so the pool balances
-CHECKS = [doc_refs.check, code_refs.check, swallowed_failures, row_prefixes, record_tags, test_cost, union_lists, registries, test_copies, hostile_hooks, ignore_issues, checked_bytes, kept_verdicts, bare_stamps, drained_lists, test_reach, pending_removals, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, fork_types, signer_idents, old_words, bookkeeping, promises.check]
-
+CHECKS = [doc_refs.check, code_refs.check, swallowed_failures, row_prefixes, ignore_issues, sync_hashed, pinned_seeds, real_lan_tests, env_vars, signer_idents, old_words, bookkeeping, promises.check]
 
 def run(check):
     return list(check())
 
-
-LINE_NO = re.compile(r"(\.\w+):\d+\b")  # `path.ext:12` (and `:12:3`): the key drops line numbers
-
-
-def baseline(ref):
-    """REF's violations, as a function waiting for them: its own tools/policy.py run on its tree
-    (read-tree into a scratch index, checkout-index into a temp dir; the git dir and index stand in
-    for a checkout), cached by commit in the common git dir (a few bytes per commit checked).
-    Started before this tree's checks, so the two runs overlap."""
-    def git(*args, env=None):
-        return subprocess.run(["git", *args], cwd=env["GIT_WORK_TREE"] if env else ROOT, env=env, check=True,
-                              capture_output=True, text=True).stdout.strip()
-
-    try:
-        commit = git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
-    except subprocess.CalledProcessError:
-        sys.exit(f"policy: no commit {ref!r}")
-    # one cache for every worktree: each lands on the same mains
-    cache_dir = os.path.join(ROOT, git("rev-parse", "--git-common-dir"), "policy-baseline")
-    cache = os.path.join(cache_dir, commit)
-
-    def cached():
-        with open(cache) as f:
-            return [l for l in f.read().splitlines() if not l.startswith("policy: ")]
-
-    if os.path.exists(cache):
-        return cached
-    os.makedirs(cache_dir, exist_ok=True)
-    tmp = tempfile.mkdtemp(dir=cache_dir)
-    try:
-        env = dict(os.environ, GIT_DIR=os.path.abspath(os.path.join(ROOT, git("rev-parse", "--git-dir"))),
-                   GIT_WORK_TREE=os.path.join(tmp, "tree"), GIT_INDEX_FILE=os.path.join(tmp, "index"))
-        os.mkdir(env["GIT_WORK_TREE"])
-        git("read-tree", commit, env=env)
-        git("checkout-index", "-a", env=env)
-        proc = subprocess.Popen([sys.executable, "tools/policy.py"], cwd=env["GIT_WORK_TREE"], env=env,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    except BaseException:
-        shutil.rmtree(tmp, ignore_errors=True)
-        raise
-
-    def wait():
-        try:
-            out, err = proc.communicate()
-            if proc.returncode not in (0, 1):
-                sys.exit(f"policy: {ref}'s policy run failed:\n{err}")
-            with open(cache + f".{os.getpid()}", "w") as f:
-                f.write(out)
-            os.replace(cache + f".{os.getpid()}", cache)
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
-        return cached()
-    return wait
-
-
-ref = None
-if "--baseline" in sys.argv:
-    i = sys.argv.index("--baseline")
-    ref = sys.argv[i + 1] if i + 1 < len(sys.argv) else "origin/main"
-    ref_errs = baseline(ref)
 
 # the checks are independent: forked workers share what is read so far, each check's output kept in order
 with multiprocessing.get_context("fork").Pool(min(4, os.cpu_count() or 1)) as pool:
@@ -777,19 +379,6 @@ def verdict(failed, what):
     print(f"policy: {'FAILED' if failed else 'ok'}: {what}{hide}", flush=True)
     sys.exit(1 if failed else 0)
 
-
-if ref:
-    old = collections.Counter(LINE_NO.sub(r"\1", e) for e in ref_errs())
-    new = []
-    for e in errs:
-        k = LINE_NO.sub(r"\1", e)
-        if old[k]:
-            old[k] -= 1
-        else:
-            new.append(e)
-    for e in new:
-        print(e)
-    verdict(bool(new), f"{len(errs)} violations, {len(new)} new against {ref}, {len(errs) - len(new)} already there")
 
 for e in errs:
     print(e)

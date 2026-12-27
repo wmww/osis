@@ -1,7 +1,7 @@
 # Keys
 > Summary: Why a thing has one read key and how that stays right: why derived and sealed keys, sealing to all current keys, leading back, what counts, when a rotation is made, history, floors, stamps without keys; what was tried and fails.
 
-Rules: spec/keys.md. Code: osis-keys holds the rules over plain facts, the engine's `keys/` applies them (notes/engine-roles.md). Models: core/test/tla/keys/README.md. Open: issues/keys-after-the-build.md, issues/revoked-party-reads-until-actors-rotate.md.
+Rules: spec/keys.md. Code: osis-keys holds the rules over plain facts, the engine's `keys/` applies them (notes/engine-roles.md). Models: core/keys/src/tests/walks.rs, core/test/tla/README.md. Open: issues/keys-after-the-build.md, issues/revoked-party-reads-until-actors-rotate.md.
 
 **Principle: one key per thing, sealed to every actor that reads it; whoever writes brings the seals to what the grants ask.** Nothing else a role gives is secret: sync, write and admin are judged by the grants, which everyone with a role may read.
 

@@ -1035,7 +1035,7 @@ fn a_released_things_forgotten_commits_leave_no_own_entry() {
 // of S's records at once, its own store holding no other (as each logs one before it holds
 // another's).
 #[test]
-#[ignore = "by hand: passes; 17 CPU-s alone, over a default test's limit (notes/time-limits.md)"]
+#[ignore = "by hand: passes; 17 CPU-s alone, over a default test's limit (notes/gate.md, Time limits)"]
 fn record_blobs_at_a_store_stay_flat() {
     let (mut w, t, _) = crate::deletes::four();
     let s = Unit::thing(t);
@@ -1311,7 +1311,7 @@ fn today_table() {
 // is new and synced from the start, so no unit is pulled anew (fails with A's pulled anew at the
 // strong). At 3 and 30 makes after 3 the frames (but what filter false positives add) and
 // PullReply bytes per make (the actor's unit's first sync) are the same at n and 10n.
-#[ignore = "by hand: passes; 16 CPU-s alone, over a default test's limit (notes/time-limits.md)"]
+#[ignore = "by hand: passes; 16 CPU-s alone, over a default test's limit (notes/gate.md, Time limits)"]
 #[test]
 fn an_actor_another_node_makes_pulls_nothing_anew() {
     let mut w = World::paired();

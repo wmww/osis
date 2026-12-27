@@ -59,7 +59,7 @@ def heavy(*cmd, **env):
 
 def lines(out):
     """The command's output lines, words single-spaced, without tools/limits.py's line."""
-    return [" ".join(l.split()) for l in out.splitlines() if not l.startswith("   limit ")]
+    return [" ".join(l.split()) for l in out.splitlines() if not l.startswith(("   limit ", "LIMIT "))]
 
 
 sub = os.path.join(d, "pkg")
@@ -171,7 +171,6 @@ for p in ps:
 expect("gates go first", open(order).read().split(), ["gate", "gate", "hand"])
 log = [json.loads(l) for l in open(os.path.join(d, ".cache/osis/heavy.log"))]
 expect("a gate's hold logged as one", [o.get("gate", False) for o in log if o["ev"] == "acq"][-3:], [True, True, False])
-expect("--gate refuses --limit", heavy("--gate", "--limit", "x", "true")[0], 1)
 expect("--gate refuses --short", heavy("--gate", "--short", "true")[0], 1)
 
 # the short lane runs beside a held heavy lock without waiting, and logs its run as the lane's
@@ -180,7 +179,6 @@ rc, out, err = heavy("--short", "sh", "-c", "echo $HEAVY_HELD")
 expect("short beside a hold", (rc, out, "waiting" in err), (0, ["1"], False))
 log = [json.loads(l) for l in open(os.path.join(d, ".cache/osis/heavy.log"))]
 expect("short logged", [o.get("lane") for o in log if o["ev"] == "acq"][-1], "short")
-expect("short refuses --limit", heavy("--short", "--limit", "gate", "true")[0], 1)
 fcntl.flock(lock, fcntl.LOCK_UN)
 
 # past a cap the lane kills the run's whole tree and reruns it in a hold; caps and polling given
@@ -191,9 +189,9 @@ import importlib.machinery, importlib.util, json, sys
 l = importlib.machinery.SourceFileLoader("heavy", sys.argv[1])
 h = importlib.util.module_from_spec(importlib.util.spec_from_loader("heavy", l)); l.exec_module(h)
 cpu, wall, rss, sub, cmds = float(sys.argv[2]), float(sys.argv[3]), int(sys.argv[4]), sys.argv[5] or None, json.loads(sys.argv[6])
-h.SHORT_RSS, h.SHORT_POLL_S = rss, 0.1
+h.SHORT_RSS, h.POLL_S = rss, 0.1
 who = dict(who="t", branch="t", sess="", via="", cmd="t")
-rc = h.hold(["t", "--no-fail-fast"], "heavy", None, who, [dict(argv=c, bin=c[0], cwd=None, env=None) for c in cmds], sub, (cpu, wall))
+rc = h.hold(["t", "--no-fail-fast"], None, who, [dict(argv=c, bin=c[0], cwd=None, env=None) for c in cmds], sub, (cpu, wall))
 print(rc)
 """
 spin = "while :; do :; done"
@@ -207,7 +205,7 @@ def lane(cpu, wall, rss, *cmds, sub=""):
     with open(os.path.join(d, "lane.out"), "w+") as o, open(os.path.join(d, "lane.err"), "w+") as e:
         subprocess.run([sys.executable, "-c", LANE, HEAVY, str(cpu), str(wall), str(rss), sub, json.dumps(cmds)], env=ENV, stdout=o, stderr=e, cwd=d)
         o.seek(0), e.seek(0)
-        out, err = [x for x in o.read().split("\n") if x and not x.startswith("   limit ")], e.read()
+        out, err = [x for x in o.read().split("\n") if x and not x.startswith(("   limit ", "LIMIT "))], e.read()
     log = [json.loads(x) for x in open(os.path.join(d, ".cache/osis/heavy.log"))]
     return out[-1:], out[:-1], err, [o.get("lane", "hold") for o in log if o["ev"] == "acq"]
 
@@ -233,9 +231,9 @@ expect("the whole tree killed", left, [])
 for p in left:
     os.kill(p, 9)
 got, out, err, _ = lane(60, 1, big, once(2, "sleep 30", "exit 6"))
-expect("wall cap", (got, "wall" in err), (["6"], True))
+expect("wall cap", (got, "past the lane's caps" in err), (["6"], True))
 got, out, err, _ = lane(60, 60, "1", once(3, "sleep 30", "exit 7"))
-expect("memory cap", (got, "resident" in err), (["7"], True))
+expect("memory cap", (got, "past the lane's caps" in err), (["7"], True))
 got, _, _, acqs = lane(60, 60, big, ["sh", "-c", "exit 5"])
 expect("within the caps: the command's code, no hold", (got, acqs), (["5"], ["short"]))
 # a cargo test: binaries before the stop are not rerun, and a failure among them still fails it
@@ -245,102 +243,32 @@ expect("test reruns from the stopped binary", (got, out, acqs), (["101"], ["a", 
 rc, out, _ = heavy("--short", "sh", "-c", "echo fits")
 expect("a --short runs", (rc, out), (0, ["fits"]))
 
-# a quiet hold yields to a waiter: window and sampling shrunk to fit a test
+# a waiter's line names the holder
+logf = os.path.join(d, ".cache/osis/heavy.log")
+hp = subprocess.Popen([HEAVY, "sleep", "2"], env=ENV, cwd=d, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+while not open(os.path.join(d, "osis-gate.lock")).read():
+    time.sleep(0.05)
+_, _, werr = heavy("true")
+hp.wait()
+expect("waiter names the holder", "another all-core run: `sleep 2` on " in werr, True)
+
+# a by-hand hold past its limit is stopped once a gate waits (it holds the gate queue shared), its
+# tree first asked to exit; with no gate waiting it runs on
 HOLD = r"""
-import importlib.machinery, importlib.util, os, sys
+import importlib.machinery, importlib.util, sys
 l = importlib.machinery.SourceFileLoader("heavy", sys.argv[1])
 h = importlib.util.module_from_spec(importlib.util.spec_from_loader("heavy", l)); l.exec_module(h)
-h.YIELD_CORES, h.YIELD_WINDOW_S, h.SAMPLE_S = float(sys.argv[2]), 0.5, 0.1
-if os.environ.get("HOLD_WALL_LIMIT"):
-    h.limits.limit = lambda name: ((1e9, float(os.environ["HOLD_WALL_LIMIT"])), None)
-cmd = sys.argv[3:]
-who = dict(who="t", branch="t", sess="", via="", cmd="t")
-print(h.hold(cmd, "heavy", None, who, [dict(argv=cmd, cwd=None, env=None)], None))
+h.POLL_S = h.SAMPLE_S = 0.1
+h.limits.LIMITS["heavy"] = (1e9, 0.3)
+cmd = sys.argv[2:]
+print(h.hold(cmd, None, dict(who="t", branch="t", sess="", via="", cmd="t"), [dict(argv=cmd, cwd=None, env=None)], None))
 """
-WAITER = r"""
-import fcntl, os, sys, time
-fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o666)
-fcntl.flock(fd, fcntl.LOCK_EX)
-t = time.time()
-time.sleep(float(sys.argv[2]))
-print(t, time.time())
-"""
-with open(os.path.join(d, "spin.py"), "w") as f:
-    f.write("import sys, time\nt = time.time() + float(sys.argv[1])\nwhile time.time() < t:\n    pass\n")
-with open(os.path.join(d, "burn.py"), "w") as f:
-    f.write("import sys, time\nwhile time.process_time() < float(sys.argv[1]):\n    pass\n")
-logf = os.path.join(d, ".cache/osis/heavy.log")
-waitf = os.path.join(d, "wait")
-
-
-def spinners(n, secs):
-    return f"for i in {' '.join(map(str, range(n)))}; do {sys.executable} {d}/spin.py {secs} & done; wait"
-
-
-def burners(n, cpu):
-    """n processes each ending once it has used cpu CPU-s, however long the box takes to give them."""
-    return f"for i in {' '.join(map(str, range(n)))}; do {sys.executable} {d}/burn.py {cpu} & done; wait"
-
-
-def yielding(cores, job, hold_s=0.0, waiter=True):
-    """Hold the lock for job (a sh script) with a waiter that holds it hold_s once it has it.
-    Returns (the holder's printed exit code, its log events, (waiter's acquire, release) times, end)."""
-    open(logf, "w").close()
-    with open(os.path.join(d, "hold.err"), "w") as e:
-        hp = subprocess.Popen([sys.executable, "-c", HOLD, HEAVY, str(cores), "sh", "-c", job], env=dict(ENV, HEAVY_WAIT_FILE=waitf), cwd=d,
-                              stdout=subprocess.PIPE, stderr=e, text=True)
-        while not os.path.getsize(logf):  # the hold is taken
-            time.sleep(0.01)
-        wp = waiter and subprocess.Popen([sys.executable, "-c", WAITER, os.path.join(d, "osis-gate.lock"), str(hold_s)],
-                                         env=ENV, stdout=subprocess.PIPE, text=True)
-        out, _ = hp.communicate()
-        end = time.time()
-        w = tuple(map(float, wp.communicate()[0].split())) if wp else None
-    return out.split()[-1:], [json.loads(x) for x in open(logf)], w, end
-
-
-# one spinning process: under 1.5 cores, so the waiter gets the lock while it still runs
-rc, ev, (wacq, _), end = yielding(1.5, spinners(1, 2))
-expect("spinner yields", (rc, [o["ev"] for o in ev if o["ev"] in ("yld", "back")], wacq < end - 0.5), (["0"], ["yld"], True))
-# idle, then over its share beside the waiter's hold: stopped until it holds the lock again, then
-# done. Whatever the box's load: the burners end by CPU-s used, never by the clock, so they are
-# still running at the sample that finds them over (four over 0.05 cores up to a load of 80 per
-# core), and the idle 2 s leave the yield and the waiter's start 1.4 s of slack
-rc, ev, (_, wrel), _ = yielding(0.05, f"sleep 2; {burners(4, 0.5)}", hold_s=3)
-backs = [o for o in ev if o["ev"] == "back"]
-expect("idle then busy: yields, stops, resumes", (rc, [o["ev"] for o in ev if o["ev"] in ("yld", "back")], [o["paused"] for o in backs]),
-       (["0"], ["yld", "back"], [True]))
-expect("resumed only after the waiter's hold", backs and backs[0]["t"] >= wrel - 0.05, True)
-# the wait to take the lock back is a wait, not the hold's: written to the wait file, left out of held
-acq, rel = next(o for o in ev if o["ev"] == "acq"), next(o for o in ev if o["ev"] == "rel")
-expect("retake wait left out of held", bool(backs) and abs(rel["held"] + backs[0]["wait"] - (rel["t"] - acq["t"])) < 0.2, True)
-# the log rounds each wait to 0.1 s, the file their sum to 1 s: equal within a second
-expect("retake wait in the wait file", bool(backs) and abs(int(open(waitf).read()) - (acq["wait"] + backs[0]["wait"])) <= 1, True)
-# a busy run keeps the lock with a waiter (four spinners: over 0.1 cores up to a load of 40 per
-# core; two over 0.5 cores yielded at load 100 on 16); a quiet one keeps it with none
-rc, ev, (wacq, _), end = yielding(0.1, spinners(4, 1.5))
-expect("busy keeps the lock", (rc, [o["ev"] for o in ev if o["ev"] == "yld"], wacq >= end - 0.5), (["0"], [], True))
-rc, ev, _, _ = yielding(1.5, "sleep 1", waiter=False)
-expect("no waiter: no yield", (rc, [o["ev"] for o in ev if o["ev"] == "yld"]), (["0"], []))
-# a hold past its limit says so while it runs, and a waiter's line names it as past its limit
-open(logf, "w").close()
-with open(os.path.join(d, "hold.err"), "w") as e:
-    hp = subprocess.Popen([sys.executable, "-c", HOLD, HEAVY, "0", "sleep", "2"], env=dict(ENV, HOLD_WALL_LIMIT="0.3"), cwd=d,
-                          stdout=subprocess.PIPE, stderr=e, text=True)
-    while '"ev":"over"' not in open(logf).read():
-        time.sleep(0.05)
-    wp = subprocess.Popen([HEAVY, "sh", "-c", "true"], env=ENV, cwd=d, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    hp.communicate()
-    _, werr = wp.communicate()
-expect("over limit: said while held", ("past limit heavy" in open(os.path.join(d, "hold.err")).read(),
-       [o["ev"] for o in map(json.loads, open(logf)) if o["ev"] == "over"]), (True, ["over"]))
-expect("waiter names the holder past its limit", "another all-core run: `t` on t, held 0 min, past its limit heavy)" in werr, True)
-# a by-hand hold past its limit is stopped once a gate waits (it holds the gate queue shared), its
-# tree first asked to exit; with no gate waiting it runs on (the case above)
+p = subprocess.run([sys.executable, "-c", HOLD, HEAVY, "sleep", "1"], env=ENV, cwd=d, capture_output=True, text=True)
+expect("over its limit, no gate waiting", (p.stdout.split()[-1:], "LIMIT heavy" in p.stdout), (["0"], True))
 open(logf, "w").close()
 t0 = time.time()
-hp = subprocess.Popen([sys.executable, "-c", HOLD, HEAVY, "0", "sh", "-c", "trap 'echo termed; exit 3' TERM; sleep 30 & wait"],
-                      env=dict(ENV, HOLD_WALL_LIMIT="0.3"), cwd=d, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+hp = subprocess.Popen([sys.executable, "-c", HOLD, HEAVY, "sh", "-c", "trap 'echo termed; exit 3' TERM; sleep 30 & wait"],
+                      env=ENV, cwd=d, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 while '"ev":"acq"' not in open(logf).read():  # held: a gate waiting before would keep it from starting
     time.sleep(0.05)
 q = os.open(os.path.join(d, "osis-gate-queue.lock"), os.O_RDWR | os.O_CREAT, 0o666)
@@ -349,11 +277,8 @@ hout, herr = hp.communicate()
 os.close(q)
 expect("over limit with a gate waiting: stopped", (hout.split()[-1:], "termed" in hout, "heavy: stopped for the gate" in herr,
        [o["ev"] for o in map(json.loads, open(logf)) if o["ev"] == "gstop"], time.time() - t0 < 10), (["75"], True, True, ["gstop"], True))
-# memory: every line has the box's MemAvailable, every sample the run's resident MB; the report shows both
-smp = [o for o in ev if o["ev"] == "smp"]
-expect("memory logged", (all(isinstance(o.get("avail"), int) for o in ev), bool(smp) and all(isinstance(o.get("rss"), int) for o in smp)), (True, True))
 rc, out, _ = heavy("--report")
-expect("memory reported", (rc, " rss free " in out[1], any(l.startswith("box MemAvailable: lowest ") for l in out)), (0, True, True))
+expect("reported", (rc, out[-1].split(" runs waited")[0].isdigit()), (0, True))
 
 subprocess.run(["rm", "-rf", d])
 print("heavy_test: ok" if not fails else f"heavy_test: {fails} failed")

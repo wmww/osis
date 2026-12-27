@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: tests, performance, sync, engine
 
-The gate is CPU-bound: the machine is busy throughout, so only less work shortens it. A full gate takes about 4,200 CPU-s (`tools/heavy --report` for today's), 60% of it default tests. Three binaries are 80% of those: osis-sync `it`, engine `it`, engine lib. Budgets: tools/test_cost.txt, notes/time-limits.md.
+The gate is CPU-bound: the machine is busy throughout, so only less work shortens it. A full gate takes about 4,200 CPU-s (`tools/heavy --report` for today's), 60% of it default tests. Three binaries are 80% of those: osis-sync `it`, engine `it`, engine lib. Limits: notes/gate.md, Time limits.
 
 ## Levers, by evidence
 1. **osis-sync's work per delivered message** (issues/derived-state-recomputed.md). Every step settles the node. The cost is flat in history and in things held, but most of it is the same whatever the message changed: read's settle a third, then taking streams in, following the engine, status. It is also most of osis's world tests and of every fixture that syncs.

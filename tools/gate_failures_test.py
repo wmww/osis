@@ -9,7 +9,6 @@ import gate_failures
 # `cargo test --no-fail-fast` (cargo 1.99's format): one target with a seed harness failure in
 # both seed formats and a plain one, then a passing doctest target
 FAILING = """     Running unittests src/lib.rs (target/debug/deps/probe-1)
-gate: binary probe/probe
 
 running 3 tests
 test ok ... ok
@@ -21,10 +20,10 @@ failures:
 ---- order::known_plain stdout ----
 panicked at x.rs:1:1:
 known_plain: 2 of 8 seeds failed or hung:
-seed 41 (replay: OSIS_ORDERS_START=41 cargo test x): order #3 reads Some
+seed 41 (replay: OSIS_SYNC_START=41 cargo test x): order #3 reads Some
 
-seed 42 (replay: OSIS_ORDERS_START=42 cargo test x): h = vec![]
-seed 42 (replay: OSIS_ORDERS_START=42 cargo test x): h = vec![]
+seed 42 (replay: OSIS_SYNC_START=42 cargo test x): h = vec![]
+seed 42 (replay: OSIS_SYNC_START=42 cargo test x): h = vec![]
 
 ---- other_large stdout ----
 assertion failed: floor
@@ -34,7 +33,6 @@ failures:
     other_large
 
 test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-INSTR 1000000000
 
 error: test failed, to rerun pass `--lib`
    Doc-tests probe
@@ -78,13 +76,11 @@ Caused by:
 """
 # its tests passed, then the process failed (a panic or abort after libtest's summary)
 LATE = """     Running tests/late.rs (target/debug/deps/late-4)
-gate: binary late/late
 
 running 1 test
 test fine ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-INSTR 1000000000
 
 error: test failed, to rerun pass `--test late`
 
@@ -124,7 +120,7 @@ def names(text):
 
 got = gate_failures.cargo_failures(FAILING + COUNT1)
 check("cargo names", [n for n, _ in got], ["order::known_plain", "other_large"])
-check("cargo seeds shown", got[0][1], ["seed 41 (replay: OSIS_ORDERS_START=41 cargo test x)", "seed 42 (replay: OSIS_ORDERS_START=42 cargo test x)"])
+check("cargo seeds shown", got[0][1], ["seed 41 (replay: OSIS_SYNC_START=41 cargo test x)", "seed 42 (replay: OSIS_SYNC_START=42 cargo test x)"])
 check("a panic without seeds", got[1][1], [])
 check("hung-seed exit", names(EXITED + COUNT1), [None])
 check("SIGKILL", names(KILLED + COUNT1), [None])
@@ -139,9 +135,6 @@ check("cargo error outside a target", names(FAILING + "error: could not compile 
 check("passing log", gate_failures.cargo_failures(FAILING.split("     Running")[0] + "   Doc-tests probe\n\nrunning 0 tests\n\ntest result: ok. 0 passed\n"), [])
 
 d = tempfile.mkdtemp()
-os.makedirs(f"{d}/tools")
-# the fixtures' binaries, each 1 G instructions: under the floor, so no line
-open(f"{d}/{gate_failures.COST}", "w").write("# comment\n")
 
 
 def summary(stages, expected=None):
@@ -150,14 +143,14 @@ def summary(stages, expected=None):
         open(f"{d}/{i}.log", "w").write(text)
     open(f"{d}/sel", "w").write("".join(f"run {s} cmd\n" for s in (expected or [s for s, _, _ in stages])))
     open(f"{d}/res", "w").write("".join(f"{s} {rc} {d}/{i}.log\n" for i, (s, rc, _) in enumerate(stages)))
-    r = subprocess.run([sys.executable, gate_failures.__file__, f"{d}/sel", f"{d}/res", d], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, gate_failures.__file__, f"{d}/sel", f"{d}/res"], capture_output=True, text=True)
     return r.returncode, r.stdout
 
 
 rc, out = summary([("default-tests", "101", FAILING + COUNT1), ("gate.properties", "101", FAILING)])
 check("failures listed", (rc, out.split("\n")[-2]), (1, "== gate FAILED: 5 failures"))
 check("a failure named", "FAILED gate.properties  " in out, True)
-check("seed lines shown", "seed 42 (replay: OSIS_ORDERS_START=42 cargo test x)\n" in out, True)
+check("seed lines shown", "seed 42 (replay: OSIS_SYNC_START=42 cargo test x)\n" in out, True)
 for what, text in [("hung-seed exit", EXITED), ("SIGKILL", KILLED), ("crash after summary", LATE), ("doctest", DOCTEST)]:
     rc, out = summary([("default-tests", "101", FAILING + text + "error: 2 targets failed:\n")])
     check(f"{what}: counted", (rc, out.split("\n")[-2]), (1, "== gate FAILED: 3 failures"))
@@ -177,87 +170,9 @@ rc, out = summary([], ["default-tests"])
 check("no results at all (the hold never ran)", (rc, "FAILED default-tests  did not run" in out), (1, True))
 rc, out = summary([("default-tests", "0", ""), ("gate.properties", "0", "")])
 check("pass", (rc, out), (0, "== test stages: 2 run of 2, 0 failed\n"))
-# the property stage's runs by CPU-s: runner summary lines (not progress lines), then tests
-# with no line
-PROPS = """a::p_large: 3 seeds from 0 (OSIS_ORDERS_START=0)
-a::p_large: 1 of 3 run, 0 failing, 0 hung, 16 threads, 60.0 s, 900.0 CPU-s (running)
-a::p_large: 3 of 3 run, 0 failing, 0 hung, 16 threads, 70.5 s, 1000.5 CPU-s
-test a::p_large ... ok
-c::s_plain: 8 of 8 run, 1 failing, 0 hung, 16 threads, 9.0 s, 120.0 CPU-s
-test c::s_plain ... ok
-test b::q_exhaustive ... ok
-"""
-check("costs", gate_failures.costs(PROPS), ([(1000.5, 70.5, "a::p_large"), (120.0, 9.0, "c::s_plain")], ["b::q_exhaustive"]))
-rc, out = summary([("default-tests", "0", "a::x: 1 of 1 run, 0 failing, 0 hung, 1 threads, 1.0 s, 5.0 CPU-s\n"), ("gate.properties", "0", PROPS)])
-check("cost table", (rc, out.split("== test stages")[0]), (0, "== property CPU-s, costliest first (1120 CPU-s measured)\n"
-      "     1000.5 CPU-s    70.5 s  a::p_large\n      120.0 CPU-s     9.0 s  c::s_plain\n          (no CPU line)  b::q_exhaustive\n"))
-# tools/prop_run.py's per-process lines replace the tests' own in that log; a test with none is listed
-PROCESS = PROPS + "gate: cost a::p_large: 71.0 s, 1010.0 CPU-s\ngate: cost c::s_plain: 9.5 s, 125.0 CPU-s\ngate: cost c::r_plain: 2.0 s, 30.0 CPU-s\ntest c::r_plain ... ok\n"
-check("process costs", gate_failures.costs(PROCESS), ([(1010.0, 71.0, "a::p_large"), (125.0, 9.5, "c::s_plain"), (30.0, 2.0, "c::r_plain")], ["b::q_exhaustive"]))
-
-# each default-test binary's instructions (tools/test_count.sh's lines) against tools/test_cost.txt
-COUNTED = """     Running unittests src/lib.rs (target/debug/deps/c-1)
-gate: binary c/c
-
-running 1 test
-test a ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
-INSTR 300000000000
-     Running tests/it/main.rs (target/debug/deps/it-2)
-gate: binary c/it
-
-running 1 test
-test b ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
-INSTR 100000000000
-   Doc-tests c
-gate: binary c/rust_out
-
-running 1 test
-INSTR 5
-test src/lib.rs - f (line 1) ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
-
-"""
-check("instructions", gate_failures.instructions(COUNTED), ({"c/c": 300000000000, "c/it": 100000000000}, []))
-check("a binary without a count", gate_failures.instructions(COUNTED.replace("INSTR 100000000000\n", "INSTR unavailable (kernel.perf_event_paranoid=4, needs <= 2)\n"))[1], ["Running tests/it/main.rs (target/debug/deps/it-2)"])
-check("lines written", [gate_failures.line_g(n) for n in (1592775257047, 34000000, 1000000000, 2000000000)], ["2400", "0.051", "1.5", "3"])
-
-
-def costed(lines, stages):
-    open(f"{d}/{gate_failures.COST}", "w").write(lines)
-    return summary(stages)
-
-
-rc, out = costed("c/c 400\nc/it 150\nother/x 100\n", [("default-tests", "0", COUNTED)])
-check("counts within their lines pass", (rc, out), (0, "== test cost: 2 binaries, 400 G instructions (tools/test_cost.txt)\n== test stages: 1 run of 1, 0 failed\n"))
-rc, out = costed("c/c 200\n", [("default-tests", "0", COUNTED)])
-check("over its line or with none: OVER-COST", (rc, [l for l in out.split("\n") if "COST" in l], out.split("\n")[-2]), (1, [
-    "   OVER-COST default-tests  c/c: 300 G instructions, 1.50x its line 200: slim it, or raise the line to 450 with the reason in the commit message",
-    "   OVER-COST default-tests  c/it: 100 G instructions, no line: add `c/it 150` to tools/test_cost.txt"], "== gate FAILED: 2 failures"))
-rc, out = costed("c/c 700\nc/it 200\nc/gone 100\n", [("default-tests", "0", COUNTED)])
-check("under half its line, or not run beside its crate: STALE-COST", (rc, out.split("\n")[-4:-1]), (0, [
-    "== STALE-COST (2): test-cost lines past their binaries' counts. tools/merge-branch land updates each in tools/test_cost.txt",
-    "   STALE-COST: c/c (default-tests; 300 G instructions, under its line 700 / 2: lower it to 450)",
-    "   STALE-COST: c/gone (its crate ran, it did not: drop the line)"]))
-rc, out = costed("c/c 400\nc/it 150\n", [("default-tests", "0", COUNTED.replace("INSTR 300000000000", "INSTR 100000000000")), ("gate.gui-tests", "0", COUNTED.replace("INSTR 300000000000", "INSTR 500000000000"))])
-check("a binary's largest count over the counted stages", (rc, "OVER-COST gate.gui-tests  c/c: 500 G" in out), (1, True))
-rc, out = costed("c/c 60\nc/it 150\n", [("default-tests", "0", COUNTED.replace("INSTR 300000000000", "INSTR 40000000000"))])
-check("under the floor: no line needed, a line there stale", (rc, [l for l in out.split("\n") if "COST" in l]), (0, [
-    "== STALE-COST (1): test-cost lines past their binaries' counts. tools/merge-branch land updates each in tools/test_cost.txt",
-    "   STALE-COST: c/c (default-tests; 40 G instructions, under 50: drop the line)"]))
-rc, out = costed("c/c 400\n", [("default-tests", "0", COUNTED.replace("INSTR 100000000000\n", ""))])
-check("a binary without a count fails (the runner did not apply)", (rc, "FAILED default-tests  Running tests/it/main.rs (target/debug/deps/it-2) ran without an instruction count" in out), (1, True))
-rc, out = costed("", [("default-tests", "101", HUNG + COUNT1)])
-check("a stopped target is its hang, not a missing count", (rc, "instruction count" in out), (1, False))
-rc, out = costed("", [("gate.properties", "0", COUNTED)])
-check("properties are not counted", (rc, "test cost" in out), (0, False))
-rc, out = costed("c/c 0\nc 3\nc/it x\nc/it 1.5\nc/it 2\n", [("default-tests", "0", COUNTED)])
-check("a bad test-cost list fails the gate", [l.split(": ", 1)[1][:30] for l in out.split("\n") if "test-cost list" in l], ["want `CRATE/NAME G` (G over 0)"] * 3 + ["c/it: a second line"])
-
+PROPS = "test a::p_large ... ok\ngate: cost a::p_large: 71.0 s, 1010.0 CPU-s\ntest c::s_plain ... ok\ngate: cost c::s_plain: 9.5 s, 125.0 CPU-s\n"
+rc, out = summary([("gate.properties", "0", PROPS)])
+check("the costliest properties", (rc, out.split("== test stages")[0]), (0, "== 2 properties took 1135 CPU-s; the costliest:\n     1010.0 CPU-s  a::p_large\n      125.0 CPU-s  c::s_plain\n"))
 
 shutil.rmtree(d)
 print(f"gate failures: {'ok' if not fails else 'FAILED'}")

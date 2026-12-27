@@ -42,4 +42,4 @@ A part a node opened only by another side's keys waits, so a change of side brin
 Faces still diverging: issues/diverged-while-held.md, issues/covered-drop-final.md, issues/sync-unbuilt.md.
 
 ## Models
-Retired but for `Unjudged` (notes/testing.md, Retired models): Converge (rows and judging again, against the old final refusals, each of which diverges), Incarnation, Routes, and `Unjudged` (notes/pending.md). Not modelled: several bodies or stores, asks by ID, forks.
+Retired (notes/testing.md, Models): Converge (rows and judging again, against the old final refusals, each of which diverges), Incarnation, Routes, and `Unjudged` (notes/pending.md). Not modelled: several bodies or stores, asks by ID, forks.

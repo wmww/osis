@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
-"""tools/share BRANCH [--meant PATH...]: push HEAD to origin's BRANCH, a branch several workers share.
+"""tools/share BRANCH: push HEAD to origin's BRANCH, a branch several workers share.
 
-Commits in hand, it fetches, rebases onto origin/BRANCH and looks at what the push would change there
-before pushing. It refuses a push that sets a file back to content the branch had before, or deletes a
-file it has, unless each is named after --meant: the mark of a commit made on an older tree (a reset or
-squash onto a branch that had moved), which undoes others' work without a conflict. It prints the tests
-the push removes. Exit 1 refused, nothing pushed."""
-import re, subprocess, sys
+Commits in hand, it fetches, rebases onto origin/BRANCH, refuses a commit made on an older tree
+(tools/undone.py), and prints the functions the push removes. Exit 1 refused, nothing pushed."""
+import os, re, subprocess, sys
 
 
 def git(*a, check=True):
@@ -17,39 +14,21 @@ def git(*a, check=True):
 
 
 def main():
-    args = sys.argv[1:]
-    if not args or args[0].startswith("-") or args[0] == "main":
+    if len(sys.argv) != 2 or sys.argv[1].startswith("-") or sys.argv[1] == "main":
         sys.exit(__doc__)
-    branch, meant = args[0], set(args[2:]) if args[1:2] == ["--meant"] else set()
+    branch = sys.argv[1]
     remote = f"origin/{branch}"
     if git("status", "--porcelain", "--untracked-files=no").strip():
         sys.exit("share: uncommitted changes: commit them first")
     git("fetch", "-q", "origin", branch)
     if subprocess.run(["git", "rebase", "-q", remote]).returncode:
         sys.exit("share: the rebase stopped: resolve it, or `git rebase --abort`")
-    back, gone = [], []
-    for line in git("diff", "--raw", "--no-abbrev", "--no-renames", remote, "HEAD").splitlines():
-        head, path = line.split("\t", 1)
-        _, _, _, new, kind = head.split()
-        if path in meant:
-            continue
-        if kind == "D":
-            gone.append(path)
-        elif kind == "M":
-            olds = git("log", "--format=", "--raw", "--no-abbrev", "--no-renames", remote, "--", path)
-            if any(f.split()[2] == new for f in olds.splitlines() if f.startswith(":")):
-                back.append(path)
+    if subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "undone.py"), remote]).returncode:
+        sys.exit("share: refused, nothing pushed")
     test = re.compile(r"^-\s*fn (\w+)\(", re.M)
     kept = re.compile(r"^\+\s*fn (\w+)\(", re.M)
     diff = git("diff", remote, "HEAD", "--", "*.rs")
     lost = sorted(set(test.findall(diff)) - set(kept.findall(diff)))
-    if back or gone:
-        print("share: refused, nothing pushed. Name what is meant after --meant.", file=sys.stderr)
-        for p in back:
-            print(f"  set back to what it was earlier: {p}", file=sys.stderr)
-        for p in gone:
-            print(f"  deleted: {p}", file=sys.stderr)
-        sys.exit(1)
     if lost:
         print(f"share: functions this push removes ({len(lost)}): {', '.join(lost[:40])}")
     git("push", "-q", "origin", f"HEAD:{branch}")

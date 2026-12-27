@@ -217,7 +217,7 @@ fn a_blind_store_serves_a_removed_holder_its_removal_alone() {
 // t with its clock a day ahead, cut off from readers 1 and 2, which are handed its entry and pend
 // the write. They show it to each other alone: each drops its entry after a pass, its pending
 // copy carried while the other shows it, so neither fetches it back from the other
-// (Unjudged.tla `UJC_pass`: passed round for good) and both let it go. Node 0 back, its showing
+// (else it is passed round for good) and both let it go. Node 0 back, its showing
 // carries the copy: fetched once, its entry gone after a pass, and it applies and is logged once
 // the clocks reach it.
 #[test]

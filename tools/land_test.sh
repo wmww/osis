@@ -5,8 +5,7 @@
 # moved) or brought code under the branch's code (stops, naming the files both sides changed); main
 # moving while policy runs rebases and reruns policy; a push changing a manifest is refused while
 # tools/locks (a stub exiting $LOCKS_RC) fails; `--delete BRANCH` deletes only after a push; a
-# commit undoing main's later change to a code file (a reset onto a moved main) is refused, unless
-# its message names the commit it undoes; one putting back a notes line is pushed.
+# commit made on an older tree is refused.
 # Exit 1 on a mismatch.
 set -eu
 land=$(cd "$(dirname "$0")" && pwd)/land
@@ -20,6 +19,7 @@ cd "$d/a"
 git config user.email t@t && git config user.name t
 mkdir tools notes
 printf 'import os, subprocess, sys\nopen(os.environ["RUNS"], "a").write("x\\n")\nif os.environ.get("POLICY_HOOK"): subprocess.run(os.environ["POLICY_HOOK"], shell=True, check=True)\nsys.exit(int(os.environ.get("POLICY_RC", "0")))\n' > tools/policy.py
+cp "$(dirname "$land")/undone.py" tools/
 printf 'echo x >> "$RUNS.locks"; exit "${LOCKS_RC:-0}"\n' > tools/locks
 printf '1\n2\n3\n4\n5\n' > c
 printf '1\n2\n3\n' > notes/n.md
@@ -81,26 +81,25 @@ LOCKS_RC=1 "$land" 2> "$d/err" && rc=0 || rc=$?
 check "manifest, stale lock: refused, names the fix" "$rc $(tip) $(grep -c 'tools/locks --fix' "$d/err")" "1 $(git rev-parse origin/main) 1"
 "$land" 2> /dev/null && rc=0 || rc=$?
 check "manifest, current locks: pushed" "$rc $(tip) $(locks)" "0 $(git rev-parse HEAD) 2"
-# a commit made on the older tree after a reset onto a moved main: refused, naming the file it
-# restores and the one it deletes; a revert (naming the commit) pushed, its code files printed
-echo w >> notes/n.md && git commit -qam wip
-other "sed -i 4s/4/vier/ c && echo z > m"
-git fetch -q && git reset -q --soft origin/main && git commit -qm squashed
-before=$(tip)
+# a commit made on the older tree after a reset onto a moved main: refused, text files alone too,
+# naming what it undoes; then pushed as meant; a deleted file, and a branch going back on its own
+# commit, are no undoing
+for f in c notes/n.md; do
+    echo "mine $f" > mine && git add mine && git commit -qm wip
+    other "echo theirs > $f"
+    git fetch -q && git reset -q --soft origin/main && git commit -qm squashed
+    before=$(tip)
+    "$land" 2> "$d/err" && rc=0 || rc=$?
+    check "reset onto a moved main, $f: refused" "$rc $(tip) $(grep -c "setting back $f" "$d/err")" "1 $before 1"
+    git commit -q --amend -m "squashed
+
+Undoes: theirs, on purpose"
+    "$land" 2> "$d/err" && rc=0 || rc=$?
+    check "$f, meant: pushed" "$rc $(tip)" "0 $(git rev-parse HEAD)"
+done
+other "echo i > issue"
+git pull -q --rebase origin main && git rm -q issue && git commit -qm solved
+echo v >> f && git commit -qam forth && git checkout -q HEAD^ -- f && git commit -qam back
 "$land" 2> "$d/err" && rc=0 || rc=$?
-check "reset onto a moved main: refused" "$rc $(tip)" "1 $before"
-check "reset onto a moved main: names what it undoes" "$(grep -c '^  restores c as before .* other$' "$d/err") $(grep -c '^  deletes m, changed since' "$d/err")" "1 1"
-git reset -q --hard origin/main && git revert --no-edit HEAD > /dev/null
-"$land" 2> "$d/err" && rc=0 || rc=$?
-check "a revert: pushed" "$rc $(tip)" "0 $(git rev-parse HEAD)"
-check "a revert: its code files printed" "$(sed -n '/^land: code files changed:/,/^land: main/p' "$d/err" | sed '1d;$d' | tr '\n' ' ')" "c m "
-# a branch going back on its own commit's code: main lost nothing, pushed
-cp f "$d/f0"; echo v >> f && git commit -qam forth && cp "$d/f0" f && git commit -qam back
-"$land" 2> "$d/err" && rc=0 || rc=$?
-check "a branch's own commit undone: pushed" "$rc $(tip)" "0 $(git rev-parse HEAD)"
-# a commit putting back a notes line main changed, naming no hash: not a code file, pushed
-other "sed -i 1s/.*/later/ notes/n.md"
-git pull -q --rebase origin main && sed -i 1s/.*/one/ notes/n.md && git commit -qam "notes line back"
-"$land" 2> "$d/err" && rc=0 || rc=$?
-check "a notes line put back: pushed" "$rc $(tip)" "0 $(git rev-parse HEAD)"
+check "a deletion, its own commit undone: pushed" "$rc $(tip)" "0 $(git rev-parse HEAD)"
 exit $fail

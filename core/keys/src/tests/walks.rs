@@ -1,6 +1,5 @@
-//! The models' worlds walked whole over the rules themselves (core/test/tla/keys: KeyRot, ForkKeys,
-//! HostileRot): every order in which a few nodes act and sync. Each weaker rule the models refuse must
-//! break the invariant they name for it.
+//! Small worlds walked whole over the rules themselves: every order in which a few nodes act and sync.
+//! Each weaker rule must break the invariant it is named for.
 
 use super::{commit, key, of, person, thing, tid};
 use crate::{BoxOf, Counts, Heard, Readers, Record, RoleLog, Roster, Said, Seal, ThingKeys, World, due, may_carry, missing, plan, world};
@@ -27,7 +26,7 @@ fn record(n: u64, by: u8) -> Record {
     Record { n, floor: 0, derived: false, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(by)].into() }
 }
 
-// ---- KeyRot ----
+// ---- a removal through actors and rings ----
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Rule {
@@ -324,7 +323,7 @@ fn a_weaker_rotation_fails() {
     assert_eq!(Case { stops: None, ..ring_written_through() }.walk(), Err("Bounded"));
 }
 
-// ---- ForkKeys ----
+// ---- one read key through a fork ----
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum ForkRule {
@@ -522,7 +521,7 @@ fn a_fork_keeps_its_sides_keys_apart() {
     assert_eq!(fork(ForkRule::CarryCounting), Err("EndKeeps"));
 }
 
-// ---- HostileRot ----
+// ---- a hostile writer of an actor ----
 
 /// A key: its thing, what it supersedes, its boxes.
 type Made = (u8, BTreeSet<KeyId>, Vec<(Actor, BTreeSet<KeyId>)>);
@@ -634,7 +633,7 @@ fn a_hostile_writers_keys_heal() {
     assert_eq!(hostile(true), Err("Live"));
 }
 
-// ---- fork_above ----
+// ---- a thing above a forked actor ----
 
 /// The forked actor M, which P reads on A's side and Q on B's; its keys K0 (before), KA (which A, P and Q
 /// open) and KB (B, P and Q), each side's counting on its side alone.

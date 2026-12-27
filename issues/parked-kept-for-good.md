@@ -7,6 +7,6 @@
 
 **At a blind store** (`Holding::Kept`, `Holding::Wanted`) an unreadable role entry of the thing's kept unit is refused as bad, so a store of an older build loses the thing's role commits of a newer one, against spec/versioning.md §2. A reader keeps the same entry.
 
-**Withdrawn commits.** Cause checked by reading: `read/ground.rs` judges no entry of a commit not held; `pends_unjudged` excludes `Reason::Parked`. Model: core/test/tla/converge `UJC_keep_local` fails `Grounded` (an input that never comes, kept until judged).
+**Withdrawn commits.** Cause checked by reading: `read/ground.rs` judges no entry of a commit not held; `pends_unjudged` excludes `Reason::Parked`. A model of it kept an entry for good wherever the input never comes.
 
 spec/versioning.md §2 asks a node to store and relay what it cannot read. Direction: relay it while a source standing by it shows it, as any pending commit (notes/pending.md, Where it is not followed): the parked carve-outs in `pends_unjudged`, `read/ground.rs` and the quiet oracles go. Needs Tess: whether an older build owes a longer relay than the writers' own.

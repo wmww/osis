@@ -290,7 +290,7 @@ impl Read {
         // passes in flight as its commit came to pend end with it still pending
         // (spec/sync-judgement.md §1 Unjudged blobs); the engine keeps the pending copy while a
         // source shows a blob of it (`store::follow`'s `Carriers`), so what it awaits still
-        // brings it, and readers holding it pending do not pass it round (Unjudged.tla)
+        // brings it, and readers holding it pending do not pass it round
         for k in g.unjudged_added()? {
             self.unjudged.want(k);
         }

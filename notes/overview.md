@@ -19,7 +19,7 @@ Crate graph and its rules: notes/architecture.md.
 
 ## Running
 - CLI: `cargo run --bin osis -- --help`; `osis -s DIR init`, writes, `osis serve`.
-- Models: `cargo run --bin roles-model`; `core/test/tla/run.sh <module>` (Java).
+- Models: `cargo run --bin roles-model`; `core/test/tla/run.sh` (Java).
 
 ## Finding a note
 Each note's second line is its summary: `grep '^> Summary' notes/*.md`. Start points:
