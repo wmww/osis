@@ -14,7 +14,7 @@
 The walk orders every held grant-class part, applies each where its path allows it, and lets a lowering drop the earlier parts resting on its hop that its list does not name.
 
 ### 1.1 Terms
-- **Grant-class parts**: grant writes (spec/permissions.md §2) and closing parts (spec/permissions.md §1.5 Close). The walk is one computation over every thing's grant-class parts. Every other role part (`secrets.0`, `keys.0`) is judged as content (§2), by the role it needs (spec/keys.md §1).
+- **Grant-class parts**: grant writes (spec/permissions.md §2) and closing parts (spec/permissions.md §1.5 Close). The walk is one computation over every thing's grant-class parts. Every other role part is judged as content (§2), by the role it needs: `secrets.0` and `keys.0` as spec/keys.md §1 says, `actor.0` written true admin.
 - A grant write is **on** the grant (actor, target) it writes: its **hop**.
 - A value **gives** at a `ts` its role, or none where its `until` is at or before that `ts`. It **lets grant** what it gives where that is admin or the value carries the may-grant flag, else nothing (spec/permissions.md §2.3 Path's may-grant).
 - **Rests on**: a grant-class part rests on each grant of its stated path, the key hop first (spec/permissions.md §1.4); a self-removal also on the hop it lowers.
@@ -86,7 +86,7 @@ Every node reads a list as written; what it names is its writer's choice, which 
 ### 1.9 What could have applied
 A part of a role commit, or of one carrying a purge request, **could have applied** where some held grant write once gave its author enough, whatever became of that grant since. Whatever a node reads as applied, in any pass and on any side, could have applied at every node holding as much.
 - A part whose members or marks are invalid (§1.3) could not. Any other could where each grant of its stated path, the key hop included, is a record grant or has a held grant write on it, ordered before the part, that could itself have applied and whose value alone, its `until` disregarded, meets the part's need.
-- **Need** is the least the part could apply by (§1.4): for a grant write adding a grant, that the hop let grant its role, or give admin; write for a finalize; admin for any other grant-class part. A part that is not grant-class needs the role it is judged by as content (§2, spec/keys.md §1), a `created.0` part write. A part whose path the node cannot read could not have applied there.
+- **Need** is the least the part could apply by (§1.4): for a grant write adding a grant, that the hop let grant its role, or give admin; write for a finalize; admin for any other grant-class part. A part that is not grant-class needs the role it is judged by as content (§1.1, §2), a `created.0` part write. A part whose path the node cannot read could not have applied there.
 - A self-removal needs besides that the grant it lowers is a record grant, or has such a write whose value gives and lets grant no less than the self-removal's own.
 - No list, lowering, close, clock or side is read, nor whether a grant stands already: holding more only adds to what could have applied.
 
