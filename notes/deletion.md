@@ -46,11 +46,9 @@ Purging or expiring every minting of a thing destroys it (spec/history.md §11).
 
 ### Things relying on a destroyed thing
 Authority that passed through it stands as its history says. Records are identity; `created.0` is existence.
-- So its role history travels with whatever relies on it, and so does proof of whether it lives: one agreed minting as a header, the **witness**, and every request that destroyed it.
+- So its role history travels with whatever relies on it, and so do its record, with its expiry, and every request to destroy it. No minting does: the first commit of a thing may name others it wrote, and a permissions unit is open to anyone.
 - Keys through it end at the next rotation of what it held roles on, as after a removal.
 - Cutting the authority as well was rejected: past writes need the same history anyway.
 - What only its references held is released without notice.
 
 There is no delete call. Undoing a creation removes the reference and leaves the thing live. `Write::purge` or an expiry destroys.
-
-Sync's gates for logging the witness again are not built (issues/sync-unbuilt.md).
