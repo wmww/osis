@@ -216,6 +216,13 @@ impl Closure {
     pub(crate) fn left_at(&self, t: &Tid) -> Option<Class> {
         self.left.get(t).copied()
     }
+    /// `t`, held as `c` before, left. Invariant: nothing held is noted as left. Such a one is never released
+    /// (`Engine::released`), so sync would ask for a pass of it again at the end of each, without end.
+    fn leaves(&mut self, t: Tid, c: Class) {
+        if !self.holds(&t) {
+            self.left.insert(t, c);
+        }
+    }
     /// `t` released: it is no longer noted as left.
     pub(crate) fn released(&mut self, t: &Tid) {
         self.left.remove(t);
@@ -448,19 +455,17 @@ fn settle_with(tx: &mut Tx<'_>, f: &mut Follow) -> Result<()> {
     }
     let cl = &mut tx.core.ix.closure;
     for (t, c) in std::mem::take(&mut f.gone) {
-        if !cl.holds(&t) {
-            // read before kept: the units it was read in wait too
-            let c = cl.left_at(&t).map_or(c, |was| was.min(c));
-            cl.left.insert(t, c);
-        }
+        // read before kept: the units it was read in wait too
+        let c = cl.left_at(&t).map_or(c, |was| was.min(c));
+        cl.leaves(t, c);
     }
-    // Invariant: content is held only of a thing the closure reads, or that left it, or a copy. So what an open
+    // Invariant: content is held only of a thing the closure holds, or that left it, or a copy. So what an open
     // finds held beside these left before the stop: it waits again, and goes as any that leaves, not at once
     if afresh {
         let core = &*tx.core;
         let was: Vec<Tid> = core.ix.held.things().filter(|t| !crate::retention::needed::whole(core, t) && crate::retention::needed::holds_content(core, t)).copied().collect();
         for t in was {
-            tx.core.ix.closure.left.insert(t, Class::Read);
+            tx.core.ix.closure.leaves(t, Class::Read);
         }
     }
     f.open = true;

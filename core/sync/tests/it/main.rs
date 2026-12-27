@@ -20,6 +20,7 @@ mod session;
 mod share;
 mod silent;
 mod read;
+mod rest;
 mod retention;
 mod rotation;
 mod status;
