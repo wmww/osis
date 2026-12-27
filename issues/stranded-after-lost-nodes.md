@@ -1,10 +1,25 @@
-# An honest history ends with a node stranded
-> Summary: `promises_hold_of_any_history_plain` fails at one seed: a node is told it cannot read new changes of a thing until someone with access is online, in a run where nobody did anything wrong. Untraced.
+# A reader is told it is stranded beside a writer that owes it a box
+> Summary: A writer holding a thing's key adds a reader's missing box only once its complete pass of the thing ends, up to `PASS_WAIT_MS` while another peer is away. Meanwhile the reader, connected to it, cannot read new changes and is told nobody who could help is online. Found by `promises_hold_of_any_history_plain`. Needs a change of rule.
 > Priority: normal
 > Tags: sync, keys
 
-Replay: `OSIS_WORLD_START=125196728380 OSIS_WORLD_SEEDS=1 cargo test -p osis --test it -- --ignored --exact promises::promises_hold_of_any_history_plain`. It fails alike on the commit before the store became one file (da03ea74b5), so the store is not the cause.
+Replay: `OSIS_WORLD_START=125196728380 OSIS_WORLD_SEEDS=1 cargo test -p osis --test it -- --ignored --exact promises::promises_hold_of_any_history_plain`. No device is lost there: `Lose(2)` cuts one connection. 30 s later the two meet again and the reader reads on.
 
-The steps end: party 2 shares its thing with 1 (write) and 0 (admin), two failed syncs of a device, party 0 clears the thing, a device of party 2 is lost, party 0 writes, party 0 shares its own thing with party 2 as admin, another device of 2 is lost, party 0 clears, quiet. The stranded node cannot open the thing's newest key, written by one author.
+## Smallest example
+Three nodes; 0 and 1 know only 2.
+1. Node 2 mints T, grants 1 read, then 0 admin. It goes offline once 0 opens T's key, before 0 has node 1's permissions unit.
+2. Node 0's passes end by `PASS_WAIT_MS`. To it, 1 does not read T (spec/keys.md §4 Due), so its next write rotates T without a box for 1.
+3. Node 1 is off. Node 2 comes back, takes the new key from 0 and owes 1 a box (`keys_stand` says one). Node 0 goes offline.
+4. Node 1 comes back and connects to 2. It gets the rotation without a box, its pass ends at once, and it is told it is stranded. Node 2 adds the box only when its own pass stops waiting for 0.
 
-Open: whether the lost node was the only holder of that key, so that the notification is right and the world should expect it, or whether a node at hand owed a box.
+## Cause
+Checked: the code does what the spec says, and two rules do not fit together.
+- spec/keys.md §6 Re-seal: a writer adds the box when a pass of the thing ends (`keys_owed` in core/engine/src/keys/act.rs), and that pass waits for every recorded peer away.
+- spec/sync-status.md §4: the reader's own pass, with only that writer to hear, ends first.
+
+## Direction
+A missing box is added once a pass over the sources connected now has ended (what a leave waits on already, spec/sync-set.md §3 Release), at once with none. Rotations, history and snapshots go on waiting for the complete pass. An away peer may hold the reader's removal: the box then gives it no more than spec/keys.md (Removed readers stop) allows already, as nobody acts on a removal it has not seen. Hearing the connected sources first keeps a node from boxing at a key that is being replaced, or at one whose boxes are still arriving.
+
+A trial that added boxes with no wait at all passed the seed's history and 16 others. It broke one test, engine `keys::a_writer_that_opens_no_current_key`, which counts on the wait. The direction itself is not built. A short race may be left, where the reader's pass ends before the writer's pass over its connected sources.
+
+Rejected: keeping the notice back while such a writer is connected. The reader would still wait up to `PASS_WAIT_MS` to read. Excusing it in the world (`World::may_strand`) hides that wait.
