@@ -515,7 +515,7 @@ impl ReadOnly {
     }
 
     /// When the thing was created: the oldest valid commit carrying its creation; `None` while it
-    /// is unknown here, or once it was destroyed (`Write::purge`, an expiry).
+    /// is unknown here, or once it was destroyed (`Osis::destroy`, an expiry).
     pub fn created(&self, tid: Tid) -> Result<Option<Stamp>> {
         self.thing_read(tid, "created", crate::port::method::CREATED, Filter::Due(Watch::CommitsOf(tid)), move |r| Ok(r.created(tid)))
     }

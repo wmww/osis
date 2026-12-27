@@ -772,9 +772,9 @@ fn writes_and_purge_commands_plan_cli() {
     assert!(w.code == 2 && w.err.contains("fired"), "{}", w.err);
     // --follow: what comes after it, until --count
     assert_eq!(s.code(&["--timeout", "1s", "writes", &t, "note:m.0", "--follow", "--count", "1"]), 6, "nothing new");
-    // with no AK, T is destroyed: nothing of it reads
-    assert_eq!(s.code(&["purge", &t, "--commit", one]), 2);
-    s.ok(&["purge", &t]);
+    // destroyed, nothing of it reads
+    assert_eq!(s.code(&["purge", &t]), 2, "a purge names an aspect");
+    s.ok(&["destroy", &t]);
     assert_eq!(s.code(&["get", &t, "note:m.0"]), 3);
 }
 

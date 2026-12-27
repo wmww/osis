@@ -51,4 +51,4 @@ Authority that passed through it stands as its history says. Records are identit
 - Cutting the authority as well was rejected: past writes need the same history anyway.
 - What only its references held is released without notice.
 
-There is no delete call. Undoing a creation removes the reference and leaves the thing live. `Write::purge` or an expiry destroys.
+There is no delete call. Undoing a creation removes the reference and leaves the thing live. `Osis::destroy` or an expiry destroys.

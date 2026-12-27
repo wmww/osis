@@ -466,14 +466,11 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let tid = ctx.tid(&t)?;
             let commit = commit.as_deref().map(parse_id).transpose()?;
             let mut w = db.write();
-            match (ak, commit) {
-                (None, None) => w.purge(tid)?,
-                (None, _) => return Err(usage("--commit purges an aspect's write: name the AK")),
-                (Some(ak), c) => w.at(tid, ctx.aspect_key(&ak)?).purge(c.map_or(osis::Purge::All, osis::Purge::Commit))?,
-            }
+            w.at(tid, ctx.aspect_key(&ak)?).purge(commit.map_or(osis::Purge::All, osis::Purge::Commit))?;
             let done = w.commit()?;
             emit_commit(ctx, done.map(|d| d.stamp.id))
         }
+        Cmd::Destroy { t } => Ok(db.destroy(ctx.tid(&t)?)?),
         Cmd::Undo { scope: s } => undo(ctx, &s, false),
         Cmd::Redo { scope: s } => undo(ctx, &s, true),
         Cmd::Revert { id } => {

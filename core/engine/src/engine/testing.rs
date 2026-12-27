@@ -25,6 +25,26 @@ pub(crate) fn family(k: &[u8]) -> &[u8] {
 }
 
 impl Engine {
+    /// Tests only: actor `t` as the permissions units it reaches would bring it to one that holds nothing of it, each
+    /// role commit after those it rests on (`take_shown`): `t`'s, those of whoever signed them or has a role there, and
+    /// so on.
+    #[doc(hidden)]
+    pub fn reached_shown(&mut self, t: &Tid) -> Result<Vec<osis_blob::Certificates>> {
+        let mut roles: Vec<_> = self.commit_ids().into_iter().filter_map(|c| Some((self.header(&c).filter(|h| h.kind.is_role())?, c))).collect();
+        roles.sort_by_key(|(h, _)| h.ts);
+        let (mut of, mut go) = (BTreeSet::new(), vec![*t]);
+        while let Some(x) = go.pop() {
+            if !of.insert(x) {
+                continue;
+            }
+            go.extend(self.core.created(&x).and_then(|r| r.actor().thing()));
+            go.extend(roles.iter().filter(|(h, _)| h.things().contains(&x)).map(|(h, _)| h.author));
+            go.extend(self.core.ix.held.actors_of(&x).filter_map(osis_base::Actor::thing));
+        }
+        let on = roles.into_iter().filter(|(h, _)| h.things().iter().any(|t| of.contains(t)));
+        on.map(|(_, c)| self.shown(&[c].into())).collect()
+    }
+
     /// Tests only: an exact copy of this engine as it stands, on `clock`, sharing no mutable
     /// state with it (notes/test-harnesses.md, Copied worlds): its store over test copies of the backend
     /// and root (`osis_store::Store::test_copy`), its indexes, caches and memos, its rngs

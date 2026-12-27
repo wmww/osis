@@ -887,23 +887,7 @@ impl World {
         if holder != Tid::PUBLIC && self.engine(i).current_keys(&holder).is_empty() {
             let from = (0..self.len()).find(|&j| j != i && self.engine(j).closure_holds(&holder));
             if let Some(j) = from {
-                let e = self.engine(j);
-                // what the permissions units it reaches hold: its role commits, those of whoever signed them or has a role there, and so on
-                let mut roles: Vec<_> = e.commit_ids().into_iter().filter_map(|c| Some((e.header(&c).filter(|h| h.kind.is_role())?, c))).collect();
-                roles.sort_by_key(|(h, _)| h.ts);
-                let (mut of, mut go) = (BTreeSet::new(), vec![holder]);
-                while let Some(x) = go.pop() {
-                    if !of.insert(x) {
-                        continue;
-                    }
-                    go.extend(e.core.created(&x).and_then(|r| r.actor().thing()));
-                    go.extend(roles.iter().filter(|(h, _)| h.things().contains(&x)).map(|(h, _)| h.author));
-                    go.extend(e.core.ix.held.actors_of(&x).filter_map(|a| a.thing()));
-                }
-                let mut shown = Vec::new();
-                for (_, c) in roles.iter().filter(|(h, _)| h.things().iter().any(|t| of.contains(t))) {
-                    shown.push(e.shown(&[*c].into())?);
-                }
+                let shown = self.engine(j).reached_shown(&holder)?;
                 for s in shown {
                     self.write(i, |e| e.take_shown(&s))?;
                 }

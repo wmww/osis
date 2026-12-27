@@ -375,6 +375,7 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
         method::SET_ROLE => on(args, |(t, actor, role, o): (Tid, crate::Actor, Option<crate::Role>, crate::SetRoleOpts)| h.set_role(t, actor, role, o)),
         method::LEAVE => on(args, |(actor, t, o): (Tid, Tid, crate::SetRoleOpts)| h.leave(actor, t, o)),
         method::SET_ACTOR => on(args, |(t, actor): (Tid, bool)| h.set_actor(t, actor)),
+        method::DESTROY => on(args, |(t,): (Tid,)| h.destroy(t)),
         method::LINKS => on(args, |()| h.links()),
         method::END_LINK => on(args, |(id,): (crate::LinkId,)| h.end_link(id)),
         method::PUBLISH_DIAL_ON => on(args, |(things,): (Vec<Tid>,)| h.publish_dial_on(&things)),

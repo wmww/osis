@@ -78,6 +78,8 @@ pub mod method {
     pub const LEAVE: u64 = 32;
     /// `[tid, bool] -> []` (`set_actor`)
     pub const SET_ACTOR: u64 = 35;
+    /// `[tid] -> []` (`destroy`)
+    pub const DESTROY: u64 = 36;
     /// `[] -> [link info*]` (`links`)
     pub const LINKS: u64 = 37;
     /// `[link id] -> []` (`end_link`)
@@ -113,7 +115,7 @@ pub mod method {
     /// (spec/wire.md §11.2), so a new row is main only unless listed here. A main session is the
     /// node: it calls every row.
     pub fn for_client(m: u64) -> bool {
-        m <= REDO_TARGET || matches!(m, SETTLE | NOW | STATUS | ACTORS | LISTING | LISTED_COMMIT | HOLDS | RETAINED_COPIES | LEAVE)
+        m <= REDO_TARGET || matches!(m, SETTLE | NOW | STATUS | ACTORS | LISTING | LISTED_COMMIT | HOLDS | RETAINED_COPIES | LEAVE | DESTROY)
     }
 }
 

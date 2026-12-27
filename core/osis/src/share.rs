@@ -290,7 +290,7 @@ fn grant(e: &osis_engine::Engine, t: &Tid, role: Role, o: GrantOpts) -> Result<c
         return Err(Error::Invalid("retain_copy is for a grant with an until".into()));
     }
     let retain = o.until.is_some() && o.retain_copy.unwrap_or_else(|| e.retains_by_default(t));
-    Ok(ct::Grant { role, until: o.until, may_grant: o.may_grant, retain, floor: None, keys: None, secret: None })
+    Ok(ct::Grant { role, until: o.until, may_grant: o.may_grant, retain, floor: None, keys: None })
 }
 
 /// Whether an admin's grant of `role` to `h` on `t` would lower `h`'s grant still in the state (a
@@ -520,7 +520,7 @@ impl Osis {
         let Some(role) = role else { return Ok(None) };
         let cur = self.grants(t)?.get(&m).copied().ok_or(Error::Invalid(format!("{m} holds no role on {t}")))?;
         let held = self.engine(|e| e.roster(&t).remove(&m));
-        Ok(Some(ct::Grant { role, until: cur.until, may_grant: cur.may_grant, retain: cur.until.is_some() && cur.retain_copy, floor: held.and_then(|x| x.floor), keys: None, secret: None }))
+        Ok(Some(ct::Grant { role, until: cur.until, may_grant: cur.may_grant, retain: cur.until.is_some() && cur.retain_copy, floor: held.and_then(|x| x.floor), keys: None }))
     }
 
     /// Lowers or removes the grant of `m` on `t`: the lowering with this node's frontier and the

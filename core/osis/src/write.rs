@@ -16,7 +16,6 @@ use osis_commit::PurgeItem;
 use osis_crdt::{AnyView, Op, PathOp, PathSeg, diff_values};
 use crate::commit_id::CommitId;
 use osis_engine::Mutation;
-use osis_schema::core_types::CREATED;
 use osis_schema::{AspectKey, SignalKey, ValueKey};
 use osis_schema::{RawKey, Codec, Path, PathError, PurgeBy, Schema, Step, type_at, validate_write};
 use crate::commits::Commit;
@@ -70,8 +69,6 @@ pub(crate) enum WriteOp {
     Purge { tid: Tid, key: u32 },
     /// Purges one commit's deltas on the aspect.
     PurgeCommit { tid: Tid, key: u32, commit: osis_base::CommitId },
-    /// Destroys the thing for everyone: purges its creation.
-    PurgeThing(Tid),
 }
 
 /// Writes that become one commit (two: below), all or nothing. Reads meanwhile do not see them. What cannot share
@@ -114,6 +111,31 @@ impl Osis {
     /// A new write acting as `author()`.
     pub fn write(&self) -> Write<'_> {
         Write { db: self, ops: Vec::new(), keys: Vec::new(), key_ix: BTreeMap::new(), acts_as: self.author(), created: Vec::new(), alive: None, kept: None, refused: None }
+    }
+
+    /// Destroys `tid` for everyone: every node drops the thing, whole, and ignores what is written on it later.
+    /// It cannot be undone. What depends on it lives on: roles others held through it stand as they were, and what
+    /// was signed as a destroyed thing still verifies. Only an admin of the thing may destroy it (`Permission`
+    /// otherwise); a thing destroys itself. A thing created with an expiry is destroyed the same way then.
+    pub fn destroy(&self, tid: Tid) -> Result<()> {
+        if !self.has_store() {
+            return self.forward(crate::port::method::DESTROY, (tid,));
+        }
+        let ra = self.read_as();
+        self.locked(|l| {
+            let e = l.engine();
+            if e.core.created(&tid).is_none() || ra.acting.is_some() && ra.on(e).hidden(tid) {
+                return Err(Error::UnknownThing { tid });
+            }
+            let mut m = Mutation::new();
+            m.destroy(tid)?;
+            m.act_as(self.author());
+            if let Some(a) = ra.acting {
+                m.confine(a);
+            }
+            e.write(m)?;
+            Ok(())
+        })
     }
 }
 
@@ -171,7 +193,6 @@ impl<'d> Write<'d> {
             .flat_map(|o| match o {
                 WriteOp::Create(r) | WriteOp::CreateActor(r) => std::iter::once(r.tid()).chain(r.mint_admin()).collect(),
                 WriteOp::Path { tid, .. } | WriteOp::Fire { tid, .. } | WriteOp::PurgeBy { tid, .. } | WriteOp::Expires { tid, .. } | WriteOp::PurgeOnReplace { tid, .. } | WriteOp::Purge { tid, .. } | WriteOp::PurgeCommit { tid, .. } => vec![*tid],
-                WriteOp::PurgeThing(t) => vec![*t],
             })
             .filter(|t| !self.created.contains(t))
             .collect();
@@ -312,17 +333,6 @@ impl<'d> Write<'d> {
         for r in [Ref::Strong(Strong(t)), Ref::Weak(Weak(t))] {
             self.at(holder, crate::core::HOLDS).path(Path(vec![Step::Elem(Codec::to_value(&r))])).remove()?;
         }
-        Ok(())
-    }
-
-    /// Destroys `tid` for everyone by purging its creation: every node drops the thing, whole, and
-    /// ignores what is written on it later. It cannot be undone. What depends on it
-    /// lives on: roles others held through it stand as they were, and what was signed as a
-    /// destroyed thing still verifies. Only an admin of the thing may purge it (`Permission` otherwise); a
-    /// thing purges itself. A thing created with an expiry is destroyed the same way then.
-    pub fn purge(&mut self, tid: Tid) -> Result<()> {
-        let t = self.known(tid)?;
-        self.ops.push(WriteOp::PurgeThing(t));
         Ok(())
     }
 
@@ -482,9 +492,6 @@ impl<'d> Write<'d> {
                         m.purge_commit(v, tid, ak.clone());
                     }
                     m.purge_commit(commit, tid, ak);
-                }
-                WriteOp::PurgeThing(tid) => {
-                    m.purge(PurgeItem::Aspect { tid, ak: CREATED.name() });
                 }
             }
         }

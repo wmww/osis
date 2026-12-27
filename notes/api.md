@@ -45,8 +45,8 @@ A `Write` gathers operations, and `commit()` makes one commit of them, of any si
 - `overwrite` always writes the whole value.
 - Path operations work at any depth. One into a missing map entry creates it, so two first reactions both count.
 - `create(admin, expires)` has no default admin, as where a thing lives decides its readers and its cost. The same write must hold the thing somewhere.
-- `purge(tid)` destroys a thing: later writes are ignored, and it cannot be undone.
 - **Roles are checked before signing**, so no write is made to be rejected elsewhere. `role_on` shares the rule.
+- `db.destroy(tid)` destroys a thing: later writes are ignored, and it cannot be undone. It is a role commit (spec/history.md §11), so a call of its own, as `grant` is.
 - Reads inside a write see committed state only. `act_as(X)` writes through a path naming X (notes/path-form.md).
 
 ## Text editing sessions

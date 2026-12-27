@@ -255,11 +255,12 @@ pub enum Cmd {
         #[arg(long, value_name = "C", conflicts_with = "follow")]
         versions_of: Option<String>,
     },
-    /// Purge an aspect's history, or one commit's write, each where this node
-    /// may; with no AK, destroy T for everyone (an admin; not undoable)
+    /// Destroy T for everyone (an admin; not undoable)
+    Destroy { t: String },
+    /// Purge an aspect's history, or one commit's write, each where this node may
     Purge {
         t: String,
-        ak: Option<String>,
+        ak: String,
         /// Only this commit's write
         #[arg(long, value_name = "C")]
         commit: Option<String>,
