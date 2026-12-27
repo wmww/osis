@@ -9,7 +9,7 @@
 
 use crate::graph::{Edges, EdgesAt, Need, Records, View, RECORD_GRANT};
 use crate::paths::{self, Key, MemStore, Paths, Status, Store, Way};
-use crate::types::{End, Grant, GrantOp, Point, RoleCommit, WriteId, takes_down};
+use crate::types::{Grant, GrantOp, Point, RoleCommit, WriteId, takes_down};
 use osis_base::{record_chain, ChainStep, CommitId, CreationRecord, Actor, Role, KeyActorId, Tid, Ts, Time};
 use osis_base::flat::{Map, Set, SetMap};
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,7 +48,7 @@ impl Held {
         let mut parts = self.parts.clone();
         if let Some(r) = &self.role {
             let list = r.frontier.as_ref().map(|f| (**f).clone());
-            parts.extend(r.ops.iter().map(|o| paths::Part { on: o.target, path: r.path_to(&o.target).to_vec(), direct: r.direct, kind: paths::PartKind::Grant(paths::GrantWrite { actor: o.actor, value: o.grant, frontier: list.clone(), ends: o.end != End::No }) }));
+            parts.extend(r.ops.iter().map(|o| paths::Part { on: o.target, path: r.path_to(&o.target).to_vec(), direct: r.direct, kind: paths::PartKind::Grant(paths::GrantWrite { actor: o.actor, value: o.grant, frontier: list.clone() }) }));
         }
         paths::Commit { id: self.id, ts: self.ts, author: self.author, key: self.key, parts }
     }
@@ -521,23 +521,29 @@ impl<S: Store> Timeline<S> {
         self.paths.deciding(&parts).iter().filter_map(|w| self.op_of(w)).collect()
     }
 
+    /// Whether held role commit `id`, its closing parts `closes`, is an end (spec/commits.md §2 Basis).
+    pub fn is_end(&self, id: &CommitId, closes: &[u32]) -> bool {
+        !closes.is_empty() || self.end_ops(id).next().is_some()
+    }
+
+    /// The grant writes of held commit `id` that make it an end.
+    fn end_ops(&self, id: &CommitId) -> impl Iterator<Item = (WriteId, &GrantOp)> {
+        let ops = self.role_commit(id).map_or(&[][..], |c| &c.ops);
+        let id = *id;
+        (0u32..).zip(ops).map(move |(k, o)| (WriteId(id, k), o)).filter(|(w, _)| self.part_of(w).is_some_and(|p| self.paths.end(&p)))
+    }
+
     /// Whether held commit `id`'s ends stand, its closing parts `closes` (spec/commits.md §2 Basis): each
     /// applies, or applies nothing only because the grant gave no more than it leaves already. One the
     /// walk drops or refuses does not stand.
     pub fn stands(&self, id: &CommitId, closes: &[u32]) -> bool {
-        let ops = self.role_commit(id).map_or(&[][..], |c| &c.ops);
-        (0u32..).zip(ops).filter(|(_, o)| o.end != End::No).all(|(k, o)| self.end_stands(&WriteId(*id, k), o)) && closes.iter().all(|i| self.paths.status(&WriteId(*id, *i)) == Some(Status::Applied))
+        self.end_ops(id).all(|(w, o)| self.end_stands(&w, o)) && closes.iter().all(|i| self.paths.status(&WriteId(*id, *i)) == Some(Status::Applied))
     }
 
     fn end_stands(&self, w: &WriteId, op: &GrantOp) -> bool {
         let Some((p, k)) = self.part_of(w).and_then(|p| Some((p, self.paths.key(&p)?))) else { return false };
         let had: Vec<Grant> = self.had(&op.actor, &op.target, &k).collect();
         self.is_applied(w) || !had.iter().any(|v| takes_down(op.grant.as_ref(), Some(v))) || self.status(w) != Some(Status::Dropped) && had.into_iter().any(|v| self.paths.would_apply(&p, Some(v)))
-    }
-
-    /// Whether a path resting on `hops` lets a write at `at` grant anyone anything (spec/permissions.md §2.3).
-    pub fn lets_grant(&self, hops: &[(Actor, Tid)], at: &Key) -> bool {
-        self.all_give(hops, at, Grant::lets_grant)
     }
 
     /// Whether each of `hops` gives a role just before `at`.
@@ -558,28 +564,6 @@ impl<S: Store> Timeline<S> {
             };
             self.closed_value(h, v, Some((at, at.ts))).is_some_and(|v| v.alive_at(Some(at.ts)) && gives(&v))
         })
-    }
-
-    /// Whether some end of one of `hops` applies with its part not held: what is invalid along them may be
-    /// so for want of it.
-    pub fn any_withheld(&self, hops: &[(Actor, Tid)]) -> bool {
-        hops.iter().any(|(h, t)| {
-            let mut at = self.paths.last(h, t);
-            while let Some((w, a)) = at {
-                if self.is_withheld(&w) {
-                    return true;
-                }
-                at = self.paths.last_before(h, t, &a.key);
-            }
-            false
-        })
-    }
-
-    /// Whether the part of applied write `p` is not held, so that what it leaves is not known: a finalize
-    /// leaves nothing, whatever it says.
-    fn is_withheld(&self, p: &WriteId) -> bool {
-        let end = self.op_of(p).and_then(|w| Some(self.role_commit(&w.0)?.ops.get(usize::try_from(w.1).ok()?)?.end));
-        end == Some(End::Withheld) && self.paths.way(p) != Some(Way::Finalize)
     }
 
     /// Whether the header of commit `c`'s removal of `actor` on `target` says retain (spec/keys.md §13 Retain); none
@@ -795,16 +779,12 @@ impl<S: Store> Timeline<S> {
                 (Some(e), _) => {
                     out.insert(h, (e.ends_retaining(), Some(point_of(k)), e.role));
                 }
-                // a finalize says what the grant's `retain` does, any other removal what its header's bit does
+                // a finalize says what the grant's `retain` does, any other removal what its header does
                 (None, Some(x)) => (x.0, x.1) = (self.retains(&k.commit, &h, thing).unwrap_or(x.0), Some(point_of(k))),
                 (None, None) => {}
             }
         }
         out.retain(|m, _| !self.now.get(&self.records, m, thing).is_some_and(|e| e.alive_at(Some(ts))));
-        // what it says is not known: nothing is erased on it
-        for (m, x) in &mut out {
-            x.0 |= self.paths.last(m, thing).is_some_and(|(p, _)| self.is_withheld(&p));
-        }
         out
     }
 

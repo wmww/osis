@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 fn grant(on: u32, path: &[u32], actor: u32, value: Option<Grant>, frontier: Option<&[u64]>) -> Part {
     let frontier = frontier.map(|f| Frontier::new(f.iter().map(|&c| cid(c))));
-    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { actor: Actor::Thing(t(actor)), value, frontier, ends: true }) }
+    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { actor: Actor::Thing(t(actor)), value, frontier }) }
 }
 
 /// Commits arriving one at a time in `order`: each `Changed` equals the readings' difference, and
@@ -231,7 +231,7 @@ pub(super) fn soup(i: u64) -> (BTreeMap<Tid, Actor>, Vec<Commit>) {
                 });
                 let frontier = (r.below(4) > 0).then(|| Frontier::new((0..r.below(4)).map(|_| cid(r.below(40) as u64))));
                 let actor = if r.below(4) == 0 { Actor::Key(key(&mut r)) } else { Actor::Thing(t(thing(&mut r))) };
-                PartKind::Grant(GrantWrite { actor, value, frontier, ends: true })
+                PartKind::Grant(GrantWrite { actor, value, frontier })
             };
             parts.push(Part { on, path, direct: 0, kind });
         }

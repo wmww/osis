@@ -85,8 +85,6 @@ pub struct GrantWrite {
     /// Its list, naming commits whole (spec/validity.md §1.1 Terms). A removal of another
     /// actor's grant with none that is no self-removal is a finalize.
     pub frontier: Option<Frontier>,
-    /// Its commit's header names its actor (spec/commits.md §2): else it never takes the grant down.
-    pub ends: bool,
 }
 
 /// A delta judged as content (spec/validity.md §2).
@@ -447,6 +445,12 @@ impl<S: Store> Paths<S> {
     /// there, the rest as the settled walk has it.
     pub fn would_apply(&self, id: &WriteId, old: Option<Grant>) -> bool {
         self.timeline.would_apply(id, old)
+    }
+
+    /// Whether held part `id` makes its commit an end (spec/commits.md §2 Basis): a lowering, a self-removal, a
+    /// finalize or a closing part.
+    pub fn end(&self, id: &WriteId) -> bool {
+        self.timeline.end(id)
     }
 
     /// The lowering whose drops hold grant-class part `id`.
