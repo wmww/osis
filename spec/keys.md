@@ -109,7 +109,7 @@ A floor keeps earlier keys from an actor granted without history.
 - A key is **unspent** while it is a tip, or a box at an unspent key, of X or of another thing, is sealed to it; else it is **spent**.
 - A key is unspent while it is on any side of a fork the node holds (spec/validity.md §5.2): a blind store serves every side, and a reader may take another.
 - A frozen key is unspent. A key that does not count is spent unless a held section names it and no tip carries it.
-- A node drops a role commit's `keys.0` and `secrets.0` parts once every key they write at is spent, keeps its header and its grant writes, and hands it on so.
+- A node drops a role commit's `keys.0` and `secrets.0` parts once every key they write at is spent, keeps its header and its other parts, and hands it on so.
 - So a reading actor reads all it may from the tips alone: each is boxed to it, or its floor forbids it.
 - A spent key needed again, because the rotation that spent it counts no more, is not looked for: no current key is left, or one is lacking, and the next writer rotates (§4 Due). Its nodes still hold its secret, so its history goes on.
 
