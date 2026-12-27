@@ -1,14 +1,11 @@
 //! The sync set (spec/sync-set.md §2): each thing held under its own unit, the kept units a reader
-//! holds for its stores, and the log of each actor a held thing reaches (spec/sync-judgement.md §2
-//! Logs).
+//! holds for its stores, and the permissions unit of each actor a held or wanted thing reaches
+//! (spec/sync-judgement.md §2 Permissions units).
 //!
-//! Logs: a thing reaches what its roster names as an actor and its mint admin, and what those reach; a
-//! box is sealed to none but these. The grants held say so both ways (`Held::named_on`), so whether a
-//! log is followed is walked up from the actor to the first thing held. The role commits of an actor not
-//! held are held as any other's, kept while a held thing needs them (`retention::needed`) and read by
-//! `State::role_reading`; what its log left out reads as absent.
+//! Reach: a thing reaches its mint admin, the actor of each grant a write on it that could have applied puts, and
+//! what those reach. It is read from the role commits held, the same of a thing held and of one held by its
+//! permissions unit alone.
 
-use super::evidence::By;
 use crate::engine::{Engine, State};
 use crate::error::Result;
 use crate::sync::{Holding, Unit};
@@ -33,33 +30,35 @@ impl State {
             Some(super::Class::Kept) => out.push((Unit::kept(*t), Holding::Kept)),
             None => {}
         }
-        if self.follows_log(t) {
-            out.push((Unit::log(*t), Holding::Log));
+        if self.syncs_permissions(t) {
+            out.push((Unit::permissions(*t), Holding::Open));
         }
         out
     }
 
-    /// Whether `m`, an actor not held, is wanted for what it gives, or may (`may_give`): this node reads a thing by it
-    /// and by no actor it holds, so the keys it opens that thing with are in `m`'s role commits (spec/sync-set.md §2 Wanted).
+    /// Whether `m` is or was an actor: a role commit of its own holds a valid part writing its `actor.0` true. Any
+    /// other thing has no permissions unit, whatever roster names it.
+    pub(crate) fn was_actor(&self, m: &Tid) -> bool {
+        self.ix.said.by().get(m).into_iter().flatten().any(|c| self.ix.said.get(c).is_some_and(|p| p.actor == Some(true)) && self.part_counts(c, m, "actor.0"))
+    }
+
+    /// Whether `m` counts as an actor for reach: not where this node holds it and it never was one. Of one it does not
+    /// hold the unit itself tells, so it is asked for.
+    fn may_have_unit(&self, m: &Tid) -> bool {
+        !m.is_public() && (!self.ix.closure.reaches(m) || self.was_actor(m))
+    }
+
+    /// Whether `m`, an actor not held, is wanted for its boxes: this node reads a thing by it and by no actor it holds,
+    /// and the permissions unit has no sealed key (spec/sync-set.md §2 Wanted).
     ///
     /// Invariant: an actor held already gives the thing wants none, so a grant another makes on it brings the node to
     /// name no other actor it reads.
     pub(crate) fn on_way(&self, m: &Tid) -> bool {
-        self.gives_on_way(m) || !m.is_public() && !self.ix.closure.reaches(m) && self.may_give(m, &mut BTreeSet::from([*m]))
+        self.gives_on_way(m)
     }
 
-    /// Whether a thing this node wants, and has no role on that it knows of, names actor `m`, not held: what `m` gives
-    /// it is shown to it by `m`'s own roster alone, as no log shows a grant nobody used (spec/sync-judgement.md §2
-    /// Logs). It asks for `m`, and whoever knows of its role there answers.
-    ///
-    /// Invariant: it asks for every such actor alike, so asking tells nobody which of them it has a role on.
-    fn may_give(&self, m: &Tid, seen: &mut BTreeSet<Tid>) -> bool {
-        let by: Vec<Tid> = self.ix.held.named_on(m).copied().filter(|x| self.grant_now(x, &Actor::Thing(*m)).is_some() || self.mint_admin(x) == Some(*m)).collect();
-        by.into_iter().any(|x| seen.insert(x) && self.role_there(&x).is_none() && !self.had_by(&x) && (self.ix.closure.wants(&x) || self.followed.contains(&x) && !self.ix.closure.holds(&x) || !self.ix.closure.reaches(&x) && self.may_give(&x, seen)))
-    }
-
-    /// This node's own thing's role on actor `a`, whether or not it counts here (`grants_count`).
-    pub(super) fn role_there(&self, a: &Tid) -> Option<osis_base::Role> {
+    /// This node's own thing's role on actor `a`, whether or not it counts here.
+    fn role_there(&self, a: &Tid) -> Option<osis_base::Role> {
         crate::keys::read::sure(osis_base::memo::Cutoff::get_in(&mut &*self, |s| &s.keys.roles, a, |s, a| Ok(s.read_role_there(a))))
     }
 
@@ -69,12 +68,6 @@ impl State {
 
     fn has_read(&self, a: &Tid) -> bool {
         self.role_there(a) >= Some(osis_base::Role::Read)
-    }
-
-    /// Whether this node knows by what it has or had a role on `x`: a write on a grant of its own, there or on an actor
-    /// on the way to it. One that was removed asks nobody else.
-    pub(super) fn had_by(&self, x: &Tid) -> bool {
-        self.ix.held.actors_of(x).any(|a| self.its_own(a))
     }
 
     fn gives_on_way(&self, m: &Tid) -> bool {
@@ -104,64 +97,8 @@ impl State {
 
     /// The things `t` reaches in one step.
     fn reaches(&self, t: &Tid) -> BTreeSet<Tid> {
-        self.ix.held.actors_of(t).filter_map(Actor::thing).chain(self.mint_admin(t)).filter(|m| !m.is_public() && m != t).collect()
-    }
-
-    /// The actors `t` reaches, each with by whom (spec/sync-judgement.md §2 Logs, Reach): read from what `t`'s
-    /// units and the logs carry, never from what this node holds of an actor besides.
-    ///
-    /// Invariant: so a node that holds an actor names nobody on its roster to a holder of `t`, and one that only
-    /// follows `t` reads it as its log shows it.
-    fn seen_by(&self, t: &Tid) -> BTreeMap<Tid, SeenBy> {
-        // a wanted thing's roster is held too, and judged by the logs it reaches
-        let held = self.ix.closure.holds(t) || self.ix.closure.wants(t) || self.on_way(t);
-        let mut out: BTreeMap<Tid, SeenBy> = BTreeMap::new();
-        let mut put = |m: Tid, s: SeenBy| {
-            if !m.is_public() && m != *t {
-                let x = out.entry(m).or_default();
-                (x.reader, x.store, x.log) = (x.reader || s.reader, x.store || s.store, x.log || s.log);
-            }
-        };
-        // its record chain, and what divides its keys, are in its log
-        let chain = std::iter::successors(self.mint_admin(t), |m| self.mint_admin(m));
-        chain.chain(self.divides(t).iter().filter_map(Actor::thing)).for_each(|m| put(m, SeenBy::ALL));
-        for ((a, x), by) in self.acts_on(t) {
-            // a role commit's evidence is in its log too; a body's goes to readers alone
-            let s = match by {
-                By::Role => SeenBy::ALL,
-                By::Body => SeenBy { reader: true, ..SeenBy::default() },
-                By::Stamp => SeenBy { reader: true, store: true, log: false },
-                By::Idle | By::Waits => SeenBy { reader: true, store: true, log: false },
-            };
-            a.thing().into_iter().chain([x]).for_each(|m| put(m, if held { s } else { SeenBy::ALL.and(s.log) }));
-        }
-        // whom the boxes of its key records name by a secret held: one that follows `t` holds such a secret where `t`'s
-        // log shows that grant, as it does a grant dividing `t`'s keys (spec/sync-judgement.md §2 Logs), or where the
-        // grant is its own, which reaches nothing of `t`'s log
-        let boxed = if held { SeenBy { reader: true, store: true, log: false } } else { SeenBy::ALL };
-        let shown = |m: &Tid| held || !self.its_own(&Actor::Thing(*m));
-        self.own_boxes(t).into_iter().filter(|(m, _)| shown(m)).for_each(|(m, _)| put(m, boxed));
-        if held {
-            // its roster, every `until` disregarded, on any side of a fork held
-            let unit = SeenBy { reader: true, store: true, log: false };
-            self.standing(t).into_iter().filter_map(|(a, _)| a.thing()).for_each(|m| put(m, unit));
-            // a walk per side reads every timeline: only where a fork reaches `t`
-            let forks = self.forks_reaching(t);
-            if !forks.is_empty() {
-                for w in self.side_walks(&forks).iter() {
-                    w.tl.edges_at(None).actors(t).filter_map(|(a, _)| a.thing()).for_each(|m| put(m, unit));
-                }
-            }
-            // the grants on a ring through it, sealed for its readers (spec/sync-judgement.md §2 Evidence, Rings)
-            let rings = self.read_through(t).iter().filter(|b| self.read_through(b).contains(t)).copied().collect::<Vec<_>>();
-            rings.into_iter().for_each(|b| put(b, SeenBy { reader: true, ..SeenBy::default() }));
-            // a role commit of another thing opened under its units that pends here, for a log not followed yet or a
-            // record not held: what it is on, and whom its grants are said to name. So the log that brings what it
-            // waits for is followed, where reading held grants alone would wait for the commit itself
-            let opened = SeenBy { reader: true, store: !self.ix.closure.reads_now(t), log: false };
-            self.opened_on(t).into_iter().filter(|_| self.opens_reach(t)).for_each(|on| put(on, opened));
-        }
-        out
+        let granted = self.timelines().on(t).map(|on| on.ever_granted()).unwrap_or_default();
+        granted.iter().filter_map(Actor::thing).chain(self.mint_admin(t)).filter(|m| m != t && self.may_have_unit(m)).collect()
     }
 
     /// What the things of `from` reach.
@@ -173,29 +110,15 @@ impl State {
         out
     }
 
-    /// Whether a thing this node holds or wants reaches `m`, so its log is in the sync set: a wanted thing's
-    /// roster is judged by the logs it reaches before it gives this node a role.
-    pub(crate) fn follows_log(&self, m: &Tid) -> bool {
-        self.reached_by(m, &mut |x| self.brings_logs(x))
+    /// Whether a thing this node holds or wants reaches `m`, so its permissions unit is in the sync set: a wanted
+    /// thing's roster is judged by those it reaches before it gives this node a role.
+    pub(crate) fn syncs_permissions(&self, m: &Tid) -> bool {
+        self.may_have_unit(m) && (self.brings_units(m) || self.reached_by(m, &mut |x| self.brings_units(x)))
     }
 
-    pub(crate) fn brings_logs(&self, t: &Tid) -> bool {
+    /// Whether the permissions units `t` reaches are synced for it.
+    pub(crate) fn brings_units(&self, t: &Tid) -> bool {
         self.ix.closure.reaches(t) || self.followed.contains(t)
-    }
-
-    /// Whether what is opened under `t`'s units counts for its reach: it is held or wanted.
-    fn opens_reach(&self, t: &Tid) -> bool {
-        self.ix.closure.holds(t) || self.ix.closure.wants(t)
-    }
-
-    /// The things the role commits of other things opened under `t`'s units and pending here are on.
-    fn opened_on(&self, t: &Tid) -> BTreeSet<Tid> {
-        self.ix.acts.opened.get(t).into_iter().flatten().filter(|x| self.ix.pending.contains_key(&x.0)).map(|x| x.1).collect()
-    }
-
-    /// The things under whose units a role commit on `m` was opened and pends here.
-    fn opened_at(&self, m: &Tid) -> BTreeSet<Tid> {
-        self.ix.acts.opened_at.get(m).into_iter().flatten().filter(|x| self.ix.pending.contains_key(&x.0)).map(|x| x.1).collect()
     }
 
     /// Whether `at` is true of a thing that reaches `m`, nearest first.
@@ -203,56 +126,24 @@ impl State {
         let mut seen = BTreeSet::from([*m]);
         let mut go = vec![*m];
         while let Some(y) = go.pop() {
-            // a held thing reaches what is opened under its units (`seen_by`)
-            let opened: Vec<Tid> = self.opened_at(&y).into_iter().filter(|x| self.opens_reach(x)).collect();
-            for x in self.ix.held.named_on(y).chain(&opened) {
-                if seen.insert(*x) {
-                    if at(x) {
+            for x in self.ix.held.named_on(y).copied().filter(|x| self.reaches(x).contains(&y)).collect::<Vec<_>>() {
+                if seen.insert(x) {
+                    if at(&x) {
                         return true;
                     }
-                    go.push(*x);
+                    go.push(x);
                 }
             }
         }
         false
     }
 
-    /// What the log of `m` shows of held commit `c`, by part (spec/sync-judgement.md §2 Logs): none where it
-    /// is no role commit of `m` that gives. Its header always goes; its `roles.0` part, `evidence::shown_on`, where a
-    /// role commit of `m` rests on a grant it writes. And whether that part is wanted here and not held.
-    pub(crate) fn log_parts(&self, m: &Tid, c: &CommitId) -> Option<(BTreeSet<usize>, bool)> {
+    /// What the permissions unit of `m` has of held commit `c`, by part: all held but its sealed keys. None where `c` is no
+    /// role commit of `m`, or `m` never was an actor.
+    pub(crate) fn permissions_parts(&self, m: &Tid, c: &CommitId) -> Option<BTreeSet<usize>> {
         let x = self.ix.commits.get(c).filter(|x| x.view.kind.is_role() && x.view.aspects.iter().all(|a| a.tid == *m))?;
-        if !self.gives(c) {
-            return None;
-        }
-        let grants = self.shown_on(m, &[By::Role], c).or_else(|| self.divides_shown(c)).or_else(|| self.shown_on(m, &[By::Waits, By::Idle], c).filter(|g| !g.1));
-        let of = |ai: usize, ak: &str| match ak {
-            "secrets.0" => false,
-            osis_commit::retention::ROLES => grants.is_some_and(|g| g.0 == ai),
-            _ => true,
-        };
-        let ends = self.path_ends(c, m);
-        Some((x.view.aspects.iter().enumerate().filter(|(ai, a)| x.holds(*ai) && !ends && of(*ai, a.ak.as_str())).map(|x| x.0).collect(), grants.is_some_and(|g| !g.1)))
-    }
-}
-
-/// By whom a thing is taken to reach an actor (spec/sync-judgement.md §2 Logs, Reach): who holds the thing as a
-/// reader, as a store, and who follows its log alone.
-///
-/// Invariant: a log is served by the class of what is shared, so nobody learns above an actor who is in it and did
-/// nothing there.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SeenBy {
-    pub reader: bool,
-    pub store: bool,
-    pub log: bool,
-}
-
-impl SeenBy {
-    pub const ALL: SeenBy = SeenBy { reader: true, store: true, log: true };
-
-    fn and(self, on: bool) -> SeenBy {
-        SeenBy { reader: self.reader && on, store: self.store && on, log: self.log && on }
+        let shown = || x.view.aspects.iter().enumerate().filter(|(ai, a)| x.holds(*ai) && a.ak.as_str() != "secrets.0").map(|x| x.0).collect();
+        self.was_actor(m).then(shown)
     }
 }
 
@@ -263,21 +154,21 @@ pub(crate) struct SyncRows {
     units: BTreeMap<Tid, Vec<(Unit, Holding)>>,
     pub(crate) held: Stamped<Unit, Holding>,
     ids: StampedSet<Unit>,
-    /// Per actor, the things judged here by which it is seen.
-    on: Stamped<Tid, BTreeMap<Tid, SeenBy>>,
+    /// Per actor, the things judged here that reach it in one step.
+    on: Stamped<Tid, BTreeSet<Tid>>,
     /// The actors wanted for what they give (`State::on_way`).
     pub(crate) ways: StampedSet<Tid>,
     /// The things newly reached by strongs, held, redeemed, and kept for stores.
     feeds: Option<[Feed<Tid>; 4]>,
 }
 
-/// A thing's units, and, while the logs it reaches are followed, the actors seen by it; none while they are not. And
-/// whether it is wanted for what it gives.
-type Judged = (Vec<(Unit, Holding)>, Option<BTreeMap<Tid, SeenBy>>, bool);
+/// A thing's units; while the units it reaches are synced, those it reaches in one step; and whether it is wanted for
+/// its boxes.
+type Judged = (Vec<(Unit, Holding)>, Option<BTreeSet<Tid>>, bool);
 
 impl Default for SyncRows {
     fn default() -> SyncRows {
-        SyncRows { things: Effects::new("sync: set rows"), units: BTreeMap::new(), held: Stamped::new("sync: held"), ids: StampedSet::default(), on: Stamped::new("sync: logs on"), ways: StampedSet::default(), feeds: None }
+        SyncRows { things: Effects::new("sync: set rows"), units: BTreeMap::new(), held: Stamped::new("sync: held"), ids: StampedSet::default(), on: Stamped::new("sync: reached by"), ways: StampedSet::default(), feeds: None }
     }
 }
 
@@ -300,8 +191,8 @@ impl SyncRows {
             for t in due {
                 let judge = || {
                     let units = st.holdings(&t);
-                    let follows = !units.is_empty() || st.brings_logs(&t);
-                    (units, follows.then(|| st.seen_by(&t)), st.on_way(&t))
+                    let brings = !units.is_empty() || st.brings_units(&t);
+                    (units, brings.then(|| st.reaches(&t)), st.on_way(&t))
                 };
                 let Some((was, (units, on, way))) = self.things.settle(&t, judge) else { continue };
                 match way {
@@ -312,12 +203,12 @@ impl SyncRows {
                     self.things.unwant(&t);
                 }
                 let (was, on) = (was.and_then(|w| w.1).unwrap_or_default(), on.unwrap_or_default());
-                for m in was.keys().filter(|m| !on.contains_key(*m)) {
+                for m in was.difference(&on) {
                     self.on.update(*m, |x| x.map(|mut x| { x.remove(&t); x }).filter(|x| !x.is_empty()));
                 }
-                for (m, seen) in on {
-                    if was.get(&m) != Some(&seen) {
-                        self.on.update(m, |x| { let mut x = x.unwrap_or_default(); x.insert(t, seen); Some(x) });
+                for m in on {
+                    if !was.contains(&m) {
+                        self.on.update(m, |x| { let mut x = x.unwrap_or_default(); x.insert(t); Some(x) });
                     }
                     self.things.want(m);
                 }
@@ -344,12 +235,12 @@ impl SyncRows {
 }
 
 /// What a kept unit read here covers: each thing of its scope (true), whose commits it carries whole, and
-/// each the scope reaches that its thing does not (false), whose log it carries sealed
+/// each the scope reaches that its thing does not (false), whose permissions unit it carries sealed
 /// (spec/sync-judgement.md §2 Inside a kept unit).
 pub(crate) type Covers = Arc<BTreeMap<Tid, bool>>;
 
-/// `Covers` of every kept unit read here, and the other way, followed per unit: one whose scope or logs
-/// move costs its own covers.
+/// `Covers` of every kept unit read here, and the other way, followed per unit: one whose scope or reach
+/// moves costs its own covers.
 #[derive(Clone)]
 pub(crate) struct Over {
     units: Effects<Tid, Covers>,
@@ -467,30 +358,25 @@ impl Engine {
         [self.core.ix.closure.reached_feed(), self.core.followed.feed(), self.core.closure.sync_rows.ways.feed()]
     }
 
-    /// The actors whose logs this node follows, as the sync set was last followed (`Engine::follow_units`).
-    pub(crate) fn logs_followed(&self) -> Vec<Tid> {
-        self.core.closure.sync_rows.held.iter().filter(|(u, _)| u.kind == osis_blob::UnitKind::Log).map(|(u, _)| u.tid).collect()
+    /// The actors whose permissions units this node syncs, as the sync set was last followed (`Engine::follow_units`).
+    pub(crate) fn permissions_synced(&self) -> Vec<Tid> {
+        self.core.closure.sync_rows.held.iter().filter(|(u, _)| u.kind == osis_blob::UnitKind::Permissions).map(|(u, _)| u.tid).collect()
     }
 
-    /// The things held, wanted or followed here by which actor `m` is seen.
-    pub fn log_on(&mut self, m: &Tid) -> Result<BTreeMap<Tid, SeenBy>> {
+    /// The things held, wanted or synced here that reach actor `m` in one step.
+    pub fn reached_through(&mut self, m: &Tid) -> Result<BTreeSet<Tid>> {
         self.follow_units();
         Ok(self.core.closure.sync_rows.on.get(m).cloned().unwrap_or_default())
     }
 
-    /// What the log of actor `m` shows of held role commit `c`, by part index (`State::log_parts`).
-    pub fn log_parts(&self, m: &Tid, c: &CommitId) -> Option<BTreeSet<usize>> {
-        self.judged(|st| st.log_parts(m, c).map(|x| x.0))
+    /// The permissions units of the actors `t` reaches.
+    pub fn permissions_of(&self, t: &Tid) -> Vec<Unit> {
+        self.judged(|st| st.reached_from([*t]).into_iter().map(Unit::permissions).collect())
     }
 
-    /// The log units of the actors `t` reaches (spec/sync-judgement.md §2 Logs).
-    pub fn logs_of(&self, t: &Tid) -> Vec<Unit> {
-        self.judged(|st| st.reached_from([*t]).into_iter().map(Unit::log).collect())
-    }
-
-    /// Whether this node follows actor `m`'s log (spec/sync-judgement.md §2 Logs).
-    pub fn follows_log(&self, m: &Tid) -> bool {
-        self.judged(|st| st.follows_log(m))
+    /// Whether this node syncs the permissions unit of `m`.
+    pub fn syncs_permissions(&self, m: &Tid) -> bool {
+        self.judged(|st| st.syncs_permissions(m))
     }
 
     /// Sets whether this node, reading `t`, holds its kept unit for a store that names it

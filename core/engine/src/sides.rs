@@ -36,8 +36,6 @@ pub(crate) struct Views {
     side_keys: Memo<(Arc<Vec<crate::sides::Fork>>, Vec<bool>, Tid), Arc<osis_keys::ThingKeys>> = "side keys",
     /// Per thing, the best role a side gives this node there (`State::side_role`).
     side_roles: Memo<Tid, Option<osis_base::Role>> = "side roles",
-    /// Per thing forks reach, the role commits on it that give on some side (`State::gives_on_sides`).
-    gives_on_sides: Memo<Tid, Arc<BTreeSet<CommitId>>> = "gives on sides",
     /// The things this node holds pending (`State::fork_pending`).
     fork_pending: Memo<(), Arc<std::collections::BTreeSet<Tid>>> = "fork pending",
 }
@@ -218,7 +216,6 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
             }
             let Some((_, holder, _)) = core.timelines().grant_op(&op) else { continue };
             dropped |= record(core, op, holder, Side { trust: true, chosen: false });
-            core.judge_gives([op.0]);
             add.insert(op);
         }
         feed_with(core, dropped, &add);
@@ -236,7 +233,6 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
     for &op in first.iter().filter(|op| !found_all.contains(op)) {
         let Some((_, holder, _)) = core.timelines().grant_op(&op) else { continue };
         core.sides.set(op, holder, Some(Side { trust: true, chosen: false }));
-        core.judge_gives([op.0]);
         add.insert(op);
     }
     for op in found_all.iter().copied() {
@@ -250,7 +246,6 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
         let against = !trust && core.timelines_mut().aside().seed_commits(&op).iter().any(|s| own(core, s));
         if trust || against {
             core.sides.set(op, holder, Some(Side { trust, chosen: false }));
-            core.judge_gives([op.0]);
         }
         if trust {
             add.insert(op);
@@ -283,7 +278,6 @@ fn tell(core: &mut Core, op: WriteId, holder: Actor) {
     let Some((author, _, target)) = core.timelines().grant_op(&op) else { return };
     let side = core.sides.get(op, holder);
     core.sides.tell(op, holder);
-    core.judge_gives([op.0]);
     if core.shows_fork(&target) {
         let side = side.map(|s| if s.trust { ForkSide::Author } else { ForkSide::Removed });
         let n = crate::Note::fork(ForkFound { target: Weak(target), author: Weak(author), actor: holder, commit: op.0, op: op.1 as u64, side });
@@ -520,7 +514,6 @@ pub(crate) fn choose_in(tx: &mut Tx<'_>, sides: &[(WriteId, Actor, bool)]) -> Re
     for (w, holder, trust) in sides {
         record(tx.core, *w, *holder, Side { trust: *trust, chosen: true });
     }
-    tx.core.judge_gives(sides.iter().map(|s| s.0 .0));
     feed(tx.core);
     tell_untold(tx.core);
     crate::apply::take_in(tx)
@@ -729,7 +722,7 @@ impl crate::engine::State {
         }
         let forks = self.forks_reaching(a);
         let Some(m) = self.ix.commits.get(c).filter(|_| !forks.is_empty()) else { return false };
-        self.side_walks(&forks).iter().any(|w| self.ends_stand(Some(w), a, c, m))
+        self.side_walks(&forks).iter().any(|w| self.end(Some(w), a, c, m).1)
     }
 
     /// The best role a side of the forks reaching `a` gives this node there (`State::role_here_in` on each
@@ -759,37 +752,6 @@ impl crate::engine::State {
         gives(roles_on(self, self.timelines(), g)) || self.side_walks(&self.forks_reaching(g)).iter().any(|w| gives(roles_on(self, w, g)))
     }
 
-    /// Whether held commit `c` gives anything held (`Meta::gives`; spec/validity.md §4 What gives), on
-    /// some reading of the things it is on.
-    pub(crate) fn gives(&self, c: &CommitId) -> bool {
-        let Some(m) = self.ix.commits.get(c) else { return false };
-        m.gives() || m.header.role.is_some() && m.view.aspects.first().is_some_and(|a| self.gives_on_sides(&a.tid).contains(c))
-    }
-
-    /// The role commits on `t` that give on a side of the forks reaching it: those with a grant write its walk
-    /// applies, and what they name.
-    ///
-    /// Invariant: what gives is closed under what it names on every side, as in this node's own reading
-    /// (`Core::judge_gives`): else who pulls it from here lacks a commit it names, and holds it pending for good.
-    fn gives_on_sides(&self, t: &Tid) -> Arc<BTreeSet<CommitId>> {
-        let forks = self.forks_reaching(t);
-        if forks.is_empty() {
-            return Arc::default();
-        }
-        self.fork_views.gives_on_sides.get(t, || {
-            let walks = self.side_walks(&forks);
-            let ops = |c: &CommitId| self.ix.held.grant_commit(c).map_or(0, |r| r.ops.len() as u32);
-            let applied = |c: &CommitId| walks.iter().any(|w| (0..ops(c)).any(|i| w.tl.is_applied(&WriteId(*c, i))));
-            let mut go: Vec<CommitId> = self.role_commits(t).map(|x| x.0).filter(applied).collect();
-            let mut out = BTreeSet::new();
-            while let Some(c) = go.pop() {
-                if out.insert(c) {
-                    go.extend(self.ix.commits.get(&c).into_iter().flat_map(|m| &m.view.names).copied());
-                }
-            }
-            Arc::new(out)
-        })
-    }
 }
 
 impl crate::engine::State {

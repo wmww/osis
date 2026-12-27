@@ -34,7 +34,7 @@ pub(crate) fn only_added(ak: &str) -> bool {
 
 // ---- what role commits say ----
 
-/// What a held role commit's parts say of its thing besides grants, in the clear, whatever their
+/// What the parts of a role commit held or pending say of its thing besides grants, in the clear, whatever their
 /// validity; empty once they went as spent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Part {
@@ -63,8 +63,8 @@ impl Part {
     }
     /// Whether what it adds needs write, its commit granting `granted` read or above (spec/keys.md §1
     /// Who adds). One whose parts went wrote a key of its own.
-    pub(crate) fn needs_write(&self, names: &osis_keys::Names, granted: &BTreeSet<Actor>, mint_admin: Option<Tid>) -> bool {
-        !self.keyed() || osis_keys::needs_write(&self.keys, &self.boxes, &self.history, names, granted, mint_admin)
+    pub(crate) fn needs_write(&self, granted: &BTreeSet<Actor>, mint_admin: Option<Tid>) -> bool {
+        !self.keyed() || osis_keys::needs_write(&self.keys, &self.boxes, &self.history, granted, mint_admin)
     }
 }
 
@@ -121,7 +121,7 @@ pub(crate) fn secrets_body(f: &Fragment) -> Option<Secrets> {
 
 /// Refuses a `keys.0` or `secrets.0` part that breaks a rule of its layout or does more than add
 /// (spec/keys.md §1, spec/wire.md §7), judged alone: what the two say of each other is checked by whoever
-/// opens them (`Founds`). An `actor.0` part closes as its header says (spec/commits.md §2).
+/// opens them (`Founds`).
 pub(crate) fn check_part(h: &osis_commit::Header, (ai, d): &(usize, osis_commit::Decoded)) -> crate::error::Result<()> {
     let (Some(a), Some(r)) = (h.aspects.get(*ai), &h.role) else { return Ok(()) };
     match a.ak.as_str() {
@@ -130,10 +130,6 @@ pub(crate) fn check_part(h: &osis_commit::Header, (ai, d): &(usize, osis_commit:
             Ok(osis_keys::well_formed(&a.tid, &r.supersedes, &keys, None)?)
         }
         "secrets.0" => secrets_body(d.fragment()).map(drop).ok_or(crate::error::Error::BadInput("secrets.0 does other than add")),
-        "actor.0" => match (d.fragment().read().and_then(|v| ct::ACTOR.decode(&v).ok()) == Some(false)) == r.closes {
-            true => Ok(()),
-            false => Err(crate::error::Error::BadInput("actor.0 does otherwise than its header says")),
-        },
         _ => Ok(()),
     }
 }

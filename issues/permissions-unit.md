@@ -61,6 +61,20 @@ Delete first, each crate straight to its end state; main's gate is not run betwe
 4. Sync: proofs, roles by the walk, Naming (what a wanted thing brings beside it too) and Answering, Ended and Show for things that are no actors. `UnitKind::Log` and class follower become the permissions unit and class open.
 5. core/osis and above. Then notes/sync-opens.md, notes/node-closure.md, notes/sync.md, notes/architecture.md, and every other note naming logs or followers.
 
+## Where the build is
+Step 1 is done and tested. Steps 2 and 3 are written in osis-engine for the most part and **nothing of it has been compiled through or run**: `cargo check -p osis-engine` still fails, in `sync/peers.rs`, `sync/presented.rs` and at `grant_wait` alone, and borrow errors may show once those are gone. Nothing in osis-sync, osis or above is touched. Engine tests are untouched and will not compile; `Engine::sign_role` lost its header arguments, and `sign_leave`, `path_ends` and `grant_secrets` are gone with what they tested.
+
+In place in the engine: `closure/evidence.rs`, `judge_gives`, `Meta::kept`, box names, secrets and undecided are gone. Reach (`closure/units.rs`), what a permissions unit has (`State::permissions_parts`), keys as counted (`keys/read.rs`: `Rests::unheard`, `State::named`) are the end state.
+
+Left in steps 2 and 3:
+- **Intake.** `grant_wait` (apply/mod.rs, apply/pend.rs) becomes `osis_perm::Timeline::takes`, over the commit's parts as decoded, for role commits and purge requests. It gives the grants that lacked a write; `Changed::walk.could` names those that came. A refused one is not held or pending: its want keeps those grants.
+- **Held whole.** A blob of a role commit without its `roles.0` or `actor.0` part, or with a bad one, is bad input; one waiting for a page makes the commit pend (spec/commits.md §2, §4).
+- **Frozen.** `State::read_roles` reads what a pending commit says of keys from `Indexes::said`, but nothing puts it there yet: `keys::note` as a copy pends, once its parts are checked against its hashes, and `forget_commit` as it goes. Every other reader of `said` must then pass over commits not held.
+- **Destruction.** A destroyed thing's role commits are held whatever their stamp (spec/history.md §11). `retention/needed.rs` and `retention/destroy.rs` have not been read against the spec.
+- `BodyFacts::idle` is never set: it goes, with what osis-sync `read/judge.rs` makes of it.
+- `sync/presented.rs`: a peer is the key actors it proved. `sync/peers.rs`: names, challenges, `shown_grants` and stamps' evidence go; what is left asks `roles` of those actors.
+- A pass of an actor's permissions unit must count in `State::complete_pass` (keys.md §4 Due): check `thing_passed_after`.
+
 ## Tests owed
 Each fails with its rule undone.
 - A node that syncs an actor's permissions unit judges as one that holds the actor: keys, a fork inside it, a destruction.

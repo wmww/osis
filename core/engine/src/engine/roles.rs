@@ -176,11 +176,11 @@ impl crate::Engine {
     }
 
     /// Whether a thing is an actor this node knows enough of to grant it a role
-    /// (spec/permissions.md §2.4): one it holds, or that holds a role on a thing it holds or follows,
-    /// so that its log comes here as it moves.
+    /// (spec/permissions.md §2.4): one it holds, or one that holds a role on a
+    /// thing it holds or whose permissions unit it syncs, so that its own comes here as it moves.
     pub fn grantable(&self, t: &Tid) -> bool {
         let shown = self.core.faults.shown.contains(t);
-        let comes = |st: &State| st.ix.closure.holds(t) || st.ix.held.named_on(*t).any(|x| (st.ix.closure.holds(x) || st.follows_log(x)) && st.grant_now(x, &Actor::Thing(*t)).is_some());
+        let comes = |st: &State| st.ix.closure.holds(t) || st.ix.held.named_on(*t).any(|x| (st.ix.closure.holds(x) || st.syncs_permissions(x)) && st.grant_now(x, &Actor::Thing(*t)).is_some());
         self.judged(|st| (shown || comes(st)) && st.is_actor(t) && crate::flows::grants::actor_keys_held(st, t))
     }
 

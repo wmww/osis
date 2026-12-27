@@ -229,12 +229,8 @@ pub struct View {
     pub own_cover: bool,
     /// The role commits a role commit names (spec/commits.md §2).
     pub names: Vec<CommitId>,
-    /// The actors whose grants it may take down.
-    pub ends: Vec<osis_base::Actor>,
-    /// Those of `ends` whose ending says retain (spec/keys.md §13 Retain).
+    /// The actors whose removal it says retains (spec/keys.md §13 Retain).
     pub retains: Vec<osis_base::Actor>,
-    /// Whether it marks any grant it puts.
-    pub marks: bool,
 }
 
 /// One aspect entry as `View` keeps it.
@@ -268,9 +264,7 @@ impl View {
             frontier: if h.kind == osis_commit::Kind::Role { crate::apply::validity::header_frontier(h) } else { None },
             purges: !h.purge.is_empty(),
             own_cover: h.own_cover,
-            marks: h.role.as_ref().is_some_and(|r| !r.marks.is_empty()),
             names: h.role.iter().flat_map(|r| r.names()).copied().collect(),
-            ends: h.role.iter().flat_map(|r| &r.ends).copied().collect(),
             retains: h.role.iter().flat_map(|r| &r.retains).copied().collect(),
         }
     }
@@ -519,10 +513,6 @@ pub struct Indexes {
     /// Keyed grant entries seen: (target, entry dot) -> (holder, the held role commit creating
     /// it).
     pub entry_actors: JMap<(Tid, Dot), (osis_base::Actor, CommitId)>,
-    /// Per role commit, the held ones naming it (`validity::note_names`).
-    pub read_by: JSetMap<CommitId, CommitId>,
-    /// What the commits held and pending rest on (`closure::evidence`).
-    pub(crate) acts: crate::closure::evidence::Acts,
     /// Per value aspect whose bodies leave history in order (`retention::leaving`): each held
     /// valid part replaced there, by (replaced-at, commit), in history or not.
     pub leaving: Facts<crate::retention::leaving::Leaving>,
@@ -802,51 +792,6 @@ impl Core {
         self.ix.by_aspect.get(k).into_iter().flatten().map(|x| x.1)
     }
 
-    /// Sets whether the held commits `ids`, and what they name, are kept beside what
-    /// their other parts give (`Meta::gives`): some pass of the walk applies a grant write of one
-    /// (a dropped lowering's drops stand, and a verdict reached in a pass stands past it), one is the
-    /// contested write of a fork told here (`sides`), kept on either side so the node can list
-    /// the fork and offer the choice (spec/validity.md §5.2 Sides), or a held role commit kept
-    /// names it (its basis, what it holds beside; `Indexes::read_by`). Every other grant write of the other side gives nothing here.
-    ///
-    /// Invariant: what gives is the least set closed under what its role commits name, so a reader logging
-    /// what gives logs all that a node pulling it needs to read those writes (spec/validity.md §4 What
-    /// gives; spec/sync-judgement.md §3 may-hold). Every
-    /// role commit brought is held whole whatever it gives. A name keeps a commit only while a
-    /// valid body naming it is held. Its inputs: the walk over held signed commits, what their headers
-    /// name, and the
-    /// sides, local and carried by nothing on the wire. Its cost: what `ids` read through,
-    /// transitively, and their readers.
-    pub(crate) fn judge_gives(&mut self, ids: impl IntoIterator<Item = CommitId>) {
-        // only a commit `ids` name can move with them: a reader outside stays as it is
-        let mut down = BTreeSet::new();
-        let mut todo: Vec<CommitId> = ids.into_iter().collect();
-        while let Some(c) = todo.pop() {
-            if self.ix.commits.get(&c).is_some() && down.insert(c) {
-                todo.extend(self.ix.commits.get(&c).into_iter().flat_map(|m| &m.view.names).copied());
-            }
-        }
-        let leaves = |core: &Core, c: &CommitId| core.ix.commits.get(c).and_then(|m| m.view.aspects.first().map(|a| a.tid)).is_some_and(|t| core.leave(&core.timelines, &t, c).is_some_and(|l| l.1));
-        let own = |core: &Core, c: &CommitId| core.sides.names(c) || leaves(core, c) || core.timelines.role_commit(c).is_some_and(|rc| (0..rc.ops.len()).any(|i| core.timelines.gives(&osis_perm::WriteId(*c, i as u32))));
-        let readers = |core: &Core, c: &CommitId| core.ix.read_by.get(c).into_iter().flatten().copied().collect::<Vec<_>>();
-        let outside = |core: &Core, y: &CommitId| !down.contains(y) && core.ix.commits.get(y).is_some_and(|m| m.gives());
-        // the least fixed point over `down`, from what gives there by itself or by a reader outside
-        let mut gives = BTreeSet::new();
-        let mut todo: Vec<CommitId> = down.iter().filter(|c| self.ix.commits.get(c).is_some_and(|m| m.parts_give()) || own(self, c) || readers(self, c).iter().any(|y| outside(self, y))).copied().collect();
-        while let Some(c) = todo.pop() {
-            if gives.insert(c) {
-                todo.extend(self.ix.commits.get(&c).into_iter().flat_map(|m| &m.view.names).filter(|x| down.contains(*x)).copied());
-            }
-        }
-        for c in &down {
-            let g = own(self, c) || readers(self, c).iter().any(|y| gives.contains(y) || outside(self, y));
-            // a role commit reads through its thing's whole role history: write what moved alone
-            if self.ix.commits.get(c).is_some_and(|m| m.kept() != g) {
-                self.change_meta(c, |m| m.set_kept(g));
-            }
-        }
-    }
-
     /// Notes what a timeline update changed (`osis_perm::Changed`): a role at any point moves
     /// only for those upstream of a changed grant's holder or a new record, and only down from
     /// its target or that record; what is below a new record has a new record chain.
@@ -864,10 +809,7 @@ impl Core {
         // status moved (its body joins `actor.0` where the walk applies it); the deltas the walk's
         // change reaches (`osis_perm::paths::Changed`)
         let ops: BTreeSet<CommitId> = c.ops.iter().map(|w| w.0).collect();
-        let hops = ops.iter().filter_map(|c| self.ix.held.grant_commit(c)).flat_map(|r| r.ops.iter().map(|o| (o.actor, o.target))).collect();
-        let leaves = self.st.leaves_by(&hops);
-        self.judge_gives(ops.iter().copied().chain(leaves));
-        let unmakings = c.walk.parts.iter().filter(|w| self.ix.commits.get(&w.0).is_some_and(|m| m.header.aspects.get(w.1 as usize).is_some_and(|a| crate::apply::validity::unmaking(&m.header, a)))).map(|w| w.0);
+        let unmakings = c.walk.parts.iter().filter(|w| self.ix.commits.get(&w.0).is_some_and(|m| m.header.aspects.get(w.1 as usize).is_some_and(|a| crate::apply::validity::unmaking(&self.st, &w.0, a)))).map(|w| w.0);
         let moved: BTreeSet<CommitId> = ops.iter().copied().chain(unmakings).chain(c.reached.iter().map(|w| w.0)).collect();
         self.timelines.verdicts_moved(moved.into_iter());
     }
@@ -959,9 +901,9 @@ impl Core {
     }
 
     /// Whether a validity verdict, a purge right or how far a path is judged may be due for `rejudged`
-    /// (`apply::validity::Table`, `retention::purge::Rights`, `closure::evidence::CutTable`).
+    /// (`apply::validity::Table`, `retention::purge::Rights`).
     pub fn stale(&self) -> bool {
-        self.tables.validity.as_ref().is_some_and(|t| t.may_be_due()) || self.tables.rights.as_ref().is_some_and(|t| t.may_be_due()) || self.tables.cuts.as_ref().is_some_and(|t| t.may_be_due())
+        self.tables.validity.as_ref().is_some_and(|t| t.may_be_due()) || self.tables.rights.as_ref().is_some_and(|t| t.may_be_due())
     }
 
     /// `stale`, but for verdicts that read a thing's keys as they wait to be read again (`memo::Cutoff`),
@@ -1460,7 +1402,6 @@ fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     r = then(r, || crate::retention::names::settle(tx));
     r = then(r, || crate::apply::settle_forgotten(tx));
     r = then(r, || crate::retention::handed::settle(tx));
-    r = then(r, || crate::closure::evidence::settle(tx));
     // the node closure follows every change above (spec/sync-set.md §2), and holds
     // what this transaction made
     r = then(r, || crate::closure::settle(tx).and_then(|()| crate::closure::check_written(tx)));

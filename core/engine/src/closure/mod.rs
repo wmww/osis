@@ -16,7 +16,6 @@
 //! removal costs at most twice the smaller search, never the target's fan-in from outside.
 
 pub(crate) mod units;
-pub mod evidence;
 
 use crate::engine::maps::{Indexed, JMap, JSet, JSetMap};
 use crate::engine::{Engine, Tx};
@@ -650,8 +649,8 @@ impl Engine {
         match u.kind {
             crate::sync::UnitKind::Thing => Ok(Arc::new(BTreeSet::from([u.tid]))),
             crate::sync::UnitKind::Kept => self.sync_unit(&u.tid),
-            // an actor's log holds no body (spec/sync-judgement.md §2 Logs)
-            crate::sync::UnitKind::Log => Ok(Arc::default()),
+            // a permissions unit holds no body
+            crate::sync::UnitKind::Permissions => Ok(Arc::default()),
         }
     }
 

@@ -23,11 +23,7 @@ fn covers_of(m: &Meta) -> BTreeSet<CommitId> {
 impl Core {
     /// Sets `id`'s meta: every change to what a part holds goes through here or `take_meta`, so
     /// the indexes derived from it stay exact.
-    pub(crate) fn put_meta(&mut self, id: CommitId, mut m: Meta) {
-        // whether it is kept is the keep rule's (`judge_gives`)
-        if let Some(o) = self.ix.commits.get(&id) {
-            m.set_kept(o.kept());
-        }
+    pub(crate) fn put_meta(&mut self, id: CommitId, m: Meta) {
         // scale checks: each call walks every part of the commit
         osis_base::costs::count("meta: parts indexed", m.view.aspects.len() as u64);
         let had = self.ix.commits.get(&id).map(missing_of).unwrap_or_default();
@@ -42,25 +38,16 @@ impl Core {
         self.touches.note(&id, &m);
         let addenda: Vec<Tid> = m.view.aspects.iter().enumerate().filter(|(ai, a)| osis_schema::core_types::is_addenda(a.ak.as_str()) && self.ix.commits.get(&id).is_some_and(|o| o.valid_at(*ai)) != m.valid_at(*ai)).map(|(_, a)| a.tid).collect();
         self.ix.held.touch_commit(id);
-        // what it names gives with it (`judge_gives`), its parts' verdicts among the reasons
-        let parts_moved = self.ix.commits.get(&id).map_or(m.parts_give(), |o| o.parts_give() != m.parts_give());
         let parts = m.parts();
-        let names = m.view.names.clone();
         self.ix.commits.insert(id, m);
-        let m = self.ix.commits.get(&id).cloned();
-        self.note_rests(&id, m.as_ref());
         crate::retention::drops::follow(&mut self.st.ix, &id, parts);
         self.index_kept_settings(&id);
-        if parts_moved {
-            self.judge_gives(names);
-        }
         self.addenda_moved(&id, &addenda);
         self.update_timelines();
     }
 
     pub(crate) fn take_meta(&mut self, id: &CommitId) -> Option<Meta> {
         let m = self.ix.commits.remove(id)?;
-        self.note_rests(id, None);
         crate::retention::drops::follow(&mut self.st.ix, id, m.parts());
         self.ix.held.touch_commit(*id);
         // the sides taken in its forks go with it

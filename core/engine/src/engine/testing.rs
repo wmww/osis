@@ -248,11 +248,10 @@ impl Engine {
         self.grant_signed_then(Some(author), target, actor, grant, crate::flows::grants::History::All, |_| Ok(()))
     }
 
-    /// Signs a role commit on `t` as a hostile node would: its header names `ends`, with an empty
-    /// list where `list`, and what `head` makes of it; its `roles.0` writes `grants`, a removal ending an entry no
-    /// commit made.
+    /// Signs a role commit on `t` as a hostile node would, with an empty list where `list`: its `roles.0` writes `grants`,
+    /// a removal ending an entry no commit made, and its header says `retains` retain.
     #[doc(hidden)]
-    pub fn sign_role(&mut self, t: &Tid, ends: &[osis_base::Actor], list: bool, grants: &[(osis_base::Actor, Option<osis_schema::core_types::Grant>)], head: impl FnOnce(&mut Vec<(osis_base::Actor, [u8; 32])>, &mut Option<osis_commit::Opens>)) -> Result<Option<CommitId>> {
+    pub fn sign_role(&mut self, t: &Tid, list: bool, grants: &[(osis_base::Actor, Option<osis_schema::core_types::Grant>)], retains: &[osis_base::Actor]) -> Result<Option<CommitId>> {
         let mut m = crate::Mutation::new();
         let dot = osis_crdt::Dot::new(osis_crdt::Source::commit(CommitId([9; 32])), 1);
         for (a, g) in grants {
@@ -261,8 +260,7 @@ impl Engine {
                 None => m.dead_resets.entry((*t, crate::flows::ak("roles.0")?)).or_default().push((dot.clone(), crate::apply::validity::actor_key(a))),
             }
         }
-        m.ends = ends.to_vec();
-        head(&mut m.puts, &mut m.opens);
+        m.retains = retains.to_vec();
         if list {
             m.frontier(osis_perm::Frontier::default());
         }
@@ -278,49 +276,10 @@ impl Engine {
         self.commit_hostile(m)
     }
 
-    /// Whether the path held commit `c` states for `t` gives nothing on the way there (`State::path_ends`).
-    #[doc(hidden)]
-    pub fn path_ends(&self, c: &CommitId, t: &Tid) -> bool {
-        self.core.st.path_ends(c, t)
-    }
-
-    /// The secrets held here of `actor`'s grant on `t`.
-    #[doc(hidden)]
-    pub fn grant_secrets(&self, t: &Tid, actor: &osis_base::Actor) -> Vec<[u8; 32]> {
-        self.core.ix.held.secrets_of(t, actor).collect()
-    }
-
     /// The keys of `t` that can not be judged here yet (spec/keys.md §1 Frozen).
     #[doc(hidden)]
     pub fn frozen(&self, t: &Tid) -> BTreeSet<osis_base::KeyId> {
         self.core.thing_keys(t).frozen.iter().copied().collect()
-    }
-
-    /// The header of a leave from `t` by key actor `by`, opening `opens`, whatever it holds there, naming
-    /// `names` too; held nowhere.
-    #[doc(hidden)]
-    pub fn sign_leave(&mut self, t: &Tid, by: &osis_crypto::KeyActor, opens: osis_commit::Opens, names: &[CommitId]) -> Result<crate::peer::Package> {
-        use osis_commit::{AspectWrite, CommitBuilder, Form, Kind, Path, RoleHead};
-        let ts = self.core.peek_ts();
-        let mut b = CommitBuilder::new(Kind::Role, ts, *t, Path::default(), Form::Commit);
-        b.key = Some(by.id());
-        let actor = osis_base::Actor::Key(by.id());
-        // nobody is handed the part: its header stands alone
-        let mut a = AspectWrite::new(*t, crate::flows::ak("roles.0")?, 1, 2, vec![0x80]);
-        a.purge_by = osis_commit::retention::ROLE_PURGE_BY;
-        b.aspects.push(a);
-        b.role = Some(RoleHead { ends: vec![actor], opens: Some(opens), ..self.core.role_head(t) });
-        b.role.iter_mut().for_each(|r| {
-            r.beside.retain(|c| !names.contains(c));
-            r.basis.extend(names);
-            r.sort();
-        });
-        let dedup = self.core.dedup(t).ok_or(Error::UnknownThing(*t))?;
-        let mut rng = osis_crypto::SeededRng::from_u64(ts.to_u64());
-        let built = b.build(by.sign(), &|_| Some(dedup.clone()), &mut osis_commit::MemoryBlobs::default(), &mut rng)?.commit;
-        let built = osis_commit::CommitBlob { parts: Vec::new(), ..built };
-        self.core.hlc.observe(ts);
-        Ok(crate::peer::Package { id: built.id(), bytes: built.encode(), blobs: Vec::new(), under: Default::default() })
     }
 
     /// `(tid, ak)`'s state encoded as a snapshot fragment with its pages (empty: no state):

@@ -89,9 +89,9 @@ impl OwnCommits {
 impl Engine {
 
     /// `s`'s scope, the authors this node itself and the links it redeems (spec/links.md §2 Redeem). None where
-    /// `s` is not held, or is a log: what a node made is held elsewhere by its thing's own units.
+    /// `s` is not held, or is a permissions unit: what a node made is held elsewhere by its thing's own units.
     fn own_scope(&mut self, s: &Unit) -> Result<Option<Scope>> {
-        if s.kind == UnitKind::Log || self.sync_held(s)?.is_none() {
+        if s.kind == UnitKind::Permissions || self.sync_held(s)?.is_none() {
             return Ok(None);
         }
         let members = self.things_of(s)?.iter().filter(|x| *x.1).map(|x| *x.0).collect();

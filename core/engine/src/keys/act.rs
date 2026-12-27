@@ -10,7 +10,7 @@ use crate::flows::Done;
 use osis_base::memo::{Effects, Verdicts};
 use osis_base::{Actor, ActorKeys, CommitId, CreationRecord, KeyActorId, KeyId, Role, Tid};
 use osis_crdt::{Op, PathOp, PathSeg};
-use osis_keys::{Earlier, Found, Ground, KeyWriter, Made, Readers, Ring, Rotation, Said, ThingKeys, World};
+use osis_keys::{Counts, Earlier, Found, Ground, KeyWriter, Made, Readers, Ring, Rotation, Said, ThingKeys, World};
 use osis_schema::Codec;
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
@@ -134,8 +134,6 @@ pub(crate) struct KeyWrite {
     world: World,
     ring: Ring,
     key_actors: BTreeMap<KeyActorId, ActorKeys>,
-    /// What each actor's boxes are named by (`osis_keys::BoxSecret`).
-    secrets: BTreeMap<Actor, [u8; 32]>,
     earlier: BTreeSet<KeyId>,
     /// Which of `earlier` a key of these ends may carry.
     allowed: BTreeSet<KeyId>,
@@ -156,19 +154,7 @@ impl KeyWrite {
         let earlier = st.earlier_keys(&t, &st.thing_keys(&t));
         let allowed = earlier.iter().filter(|k| st.may_carry(&t, k, ends)).copied().collect();
         let closed = st.closed_readers(&t);
-        let named = readers.keys().copied().chain(closed.iter().copied().chain(st.mint_admin(&t)).map(Actor::Thing));
-        let secrets = named.filter_map(|a| Some((a, st.box_secret(&t, &a)?))).collect();
-        KeyWrite { secrets, key_actors: st.public_keys(&readers), closed, ring: st.ring_for(&t), thing: t, readers, world, earlier, allowed, made: Made::default() }
-    }
-
-    /// `secret` is that of the grant of `actor` written beside.
-    pub(crate) fn grants(&mut self, actor: Actor, secret: [u8; 32]) {
-        self.secrets.entry(actor).or_insert(secret);
-    }
-
-    /// The thing is made here, by record `rec`.
-    pub(crate) fn mints(&mut self, rec: &CreationRecord) {
-        self.grants(rec.actor(), osis_keys::record_secret(rec.nonce()));
+        KeyWrite { key_actors: st.public_keys(&readers), closed, ring: st.ring_for(&t), thing: t, readers, world, earlier, allowed, made: Made::default() }
     }
 
     /// `keys` are those of a key actor granted here for the first time.
@@ -179,7 +165,7 @@ impl KeyWrite {
     fn with<T>(&mut self, tx: &mut Tx<'_>, f: impl FnOnce(&mut KeyWriter<'_>, &mut Made) -> std::result::Result<T, osis_keys::Error>) -> Result<T> {
         let allowed = &self.allowed;
         let allows = |k: &KeyId| allowed.contains(k);
-        let mut w = KeyWriter { thing: self.thing, world: &self.world, ring: &mut self.ring, key_actors: &self.key_actors, secrets: &self.secrets, earlier: Earlier { written: &self.earlier, allowed: &allows }, rng: &mut *tx.rng };
+        let mut w = KeyWriter { thing: self.thing, world: &self.world, ring: &mut self.ring, key_actors: &self.key_actors, earlier: Earlier { written: &self.earlier, allowed: &allows }, rng: &mut *tx.rng };
         Ok(f(&mut w, &mut self.made)?)
     }
 
@@ -198,17 +184,16 @@ impl KeyWrite {
         let base = self.world.get(m).and_then(|k| k.newest()).ok_or(Error::Misuse("the mint admin's keys are not held"))?;
         self.with(tx, |w, out| w.freeze(out, m, &base))?;
         let boxes = self.made.secrets.boxes.keys().copied().collect();
-        let names = osis_keys::Names::read(&self.made.keys, &boxes, self.secrets.iter().map(|(a, s)| (*a, *s)), |_| Arc::new([base].into()));
-        let said = Said::of(CommitId([0; 32]), &[], &self.made.keys, &boxes, &names, Found::default());
+        let said = Said::of(Counts::Yes, CommitId([0; 32]), &[], &self.made.keys, &boxes, Found::default());
         let keys = Arc::make_mut(self.world.entry(self.thing).or_default());
-        keys.add(&said, true, |_, _| true);
+        keys.add(&said, Counts::Yes, |_, _| Counts::Yes);
         Ok(())
     }
 
     /// Boxes `actor` at every tip held that lacks it, its floor permitting.
     pub(crate) fn box_at(&mut self, tx: &mut Tx<'_>, actor: &Actor) -> Result<()> {
         let floor = self.readers.get(actor).copied().unwrap_or(0);
-        let boxed = |k: &KeyId| self.world.get(&self.thing).is_some_and(|t| t.boxes.get(k).is_some_and(|b| b.iter().any(|b| b.0 == *actor)));
+        let boxed = |k: &KeyId| self.world.get(&self.thing).is_some_and(|t| t.boxed(k, actor));
         let seals: Vec<_> = osis_keys::granted(&self.world, &self.thing, actor, floor, |k| self.ring.holds(&self.thing, k)).into_iter().filter(|s| !boxed(&s.key)).collect();
         self.with(tx, |w, out| w.boxes(out, seals))
     }
@@ -281,9 +266,6 @@ pub(crate) fn make_actor(tx: &mut Tx<'_>, t: Tid, rec: Option<CreationRecord>, d
         return Ok(());
     }
     let mut w = KeyWrite::new(&tx.core.st, t, |r| r.extend(minted.iter().map(|r| (r.actor(), 0))));
-    if let Some(r) = &minted {
-        w.mints(r);
-    }
     w.rotate(tx, false)?;
     commit(tx, m, w, done)
 }
@@ -404,7 +386,6 @@ impl Engine {
             }
             let mut m = Mutation::new();
             m.op(t, &ct::ACTOR, PathOp { path: Vec::new(), op: Op::Replace(false.to_value()) })?;
-            m.closes = true;
             done.add(Engine::commit_tx(tx, m)?);
             Ok(done)
         })

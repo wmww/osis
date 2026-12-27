@@ -85,7 +85,7 @@ pub(crate) fn awaited(core: &crate::engine::State, t: &Tid) -> bool {
 /// link or locator being redeemed naming it, or its log followed (its mint admin, whose own log judges it, is
 /// named by its record alone): what names a loose record, so it is learned.
 pub(crate) fn awaits_record(core: &crate::engine::State, t: &Tid) -> bool {
-    pend::awaited(core, &Await::Record(*t)) || core.ix.closure.wants(t) || core.followed.contains(t) || core.follows_log(t)
+    pend::awaited(core, &Await::Record(*t)) || core.ix.closure.wants(t) || core.followed.contains(t) || core.syncs_permissions(t)
 }
 
 /// Records known here only from record blobs no awaiting commit named yet (spec/commits.md §4

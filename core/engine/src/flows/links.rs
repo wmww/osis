@@ -110,7 +110,7 @@ impl Engine {
     fn redeem_in(&mut self, l: KeyActorId, link: &ShareLink, joiner: Actor, single_use: bool) -> Result<Done> {
         let (k, target) = (link.k, link.target);
         let role = self.link_role(link).ok_or(Error::Misuse("the link has ended, or its grants are not held here"))?;
-        let grant = Grant { role, until: None, may_grant: false, retain: false, floor: None, keys: None, secret: None };
+        let grant = Grant { role, until: None, may_grant: false, retain: false, floor: None, keys: None };
         // strongs to K and the target in the joiner's `holds.0`, unless the node closure holds them
         self.grant_signed_then(Some(k), k, joiner, &grant, History::All, move |tx| {
             // a commit of its own: a leave puts no grant (spec/commits.md §2 Opens)
@@ -387,12 +387,9 @@ fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, seed: &Secret32
     m.create(rec.clone());
     m.op(k, &ct::ACTOR, PathOp { path: Vec::new(), op: Op::Replace(Value::Bool(true)) })?;
     let who = Actor::Key(l.id());
-    let secret = super::secret_for(tx, &k, &who);
-    put_grant(tx, &mut m, k, who, &Grant { role: spec.role, until: spec.until, may_grant: true, retain: spec.until.is_some() && retains, floor: None, keys: Some(l.keys().clone()), secret: Some(secret) })?;
+    put_grant(tx, &mut m, k, who, &Grant { role: spec.role, until: spec.until, may_grant: true, retain: spec.until.is_some() && retains, floor: None, keys: Some(l.keys().clone()) })?;
     let mut w = KeyWrite::new(&tx.core.st, k, |r| r.extend([(Actor::Thing(sharer), 0), (who, 0)]));
     w.knows(l.keys().clone());
-    w.mints(&rec);
-    w.grants(who, secret);
     w.rotate(tx, false)?;
     act::commit(tx, m, w, &mut done)?;
     // a joiner's removal from K reads K's default: the target's now
@@ -402,7 +399,7 @@ fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, seed: &Secret32
         done.add(Engine::commit_tx(tx, m)?);
     }
     // K is new: the grant lowers nobody, so it carries no list
-    let on_target = Grant { role: spec.role, until: None, may_grant: false, retain: false, floor: None, keys: None, secret: None };
+    let on_target = Grant { role: spec.role, until: None, may_grant: false, retain: false, floor: None, keys: None };
     done.extend(grant_history(tx, None, spec.target, Actor::Thing(k), &on_target, None, History::All)?);
     let mut m = Mutation::new();
     m.op(k, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(Value::Strong(spec.target)) })?;

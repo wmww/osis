@@ -54,8 +54,6 @@ tables! {
     addenda: crate::flows::addenda::Table = |st: &State| crate::flows::addenda::table(&st.ix.commits);
     /// The validity table (`apply::validity`), its subjects the held commits.
     validity: crate::apply::validity::Table = |st: &State| crate::apply::validity::table(&st.ix.commits);
-    /// How far the paths held commits state can be judged (`closure::evidence`), its subjects the held commits.
-    cuts: crate::closure::evidence::CutTable = crate::closure::evidence::cut_table;
     /// The purge rights table (`retention::purge`), its subjects the held commits.
     rights: crate::retention::purge::Rights = |st: &State| crate::retention::purge::rights_table(&st.ix.commits);
     /// The drop table (`retention::drops`), its subjects `Subjects::parts`.
@@ -80,8 +78,6 @@ tables! {
     /// The needed table (`retention::needed`), its subjects the things whose record or secrets
     /// are held and `Waits::judged`.
     needed: crate::retention::needed::Table = crate::retention::needed::table;
-    /// The grant parts kept as evidence (`closure::evidence`), its subjects the held commits.
-    evidence: crate::closure::evidence::Table = crate::closure::evidence::table;
     /// The forgotten table (`apply::unindex`), its subjects `Indexes::forgotten`.
     forgotten: crate::apply::unindex::ForgottenTable = |st: &State| crate::apply::unindex::forgotten_table(&st.ix.forgotten);
     /// The names table (`retention::names`), its subjects the aspects of

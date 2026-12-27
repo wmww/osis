@@ -305,8 +305,7 @@ pub(crate) fn carried_records(h: &Header, blob: &CommitBlob, id: &CommitId) -> B
 pub(crate) fn commit_key(st: &crate::engine::State, h: &Header, author: &CreationRecord) -> Result<Option<VerifyingKey>> {
     let keys = match (h.key, author.key_actor()) {
         (Some(k), Some(r)) if k == r.id() => return Err(Error::BadInput("an author field's second form naming its record's key")),
-        // a key actor's leave carries its own keys (spec/commits.md §2 Opens)
-        (Some(k), _) => h.role.as_ref().and_then(|r| r.opens.as_ref()?.keys.clone()).filter(|x| x.id() == k).or_else(|| st.keys_of(&k).cloned()),
+        (Some(k), _) => st.keys_of(&k).cloned(),
         (None, Some(r)) => Some(r.clone()),
         (None, None) => return Err(Error::BadInput("an author field's first form on a thing whose record holds no key")),
     };
@@ -757,10 +756,8 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         {
             return Ok(Exam::Awaits(Reason::UnknownCreated(t)));
         }
-        // only bad parts: refused, nothing stored, but for a role commit whose header ends someone: that
-        // stands whatever its parts are (spec/commits.md §2), as where the header came alone
-        let ends = h.role.as_ref().is_some_and(osis_commit::RoleHead::is_end);
-        if rules && !ends && out.ais().is_empty() && aside.keys.is_empty() && unjudged.is_empty() {
+        // only bad parts: refused, nothing stored
+        if rules && out.ais().is_empty() && aside.keys.is_empty() && unjudged.is_empty() {
             return Err(out.bad.take().unwrap_or(Error::BadInput("a bad part")));
         }
         blob.parts.retain(|p| !bad.contains(&p.ai));
@@ -985,9 +982,9 @@ pub(crate) fn unjudgeable(core: &crate::engine::State, id: &CommitId, h: &Header
 }
 
 /// Whether held commit `id`'s part `ai`, invalid here, is judged so (spec/commits.md §4): not while it is
-/// unjudgeable, nor while what would decide it is held without its part (`validity::undecided`).
+/// unjudgeable.
 pub(crate) fn judged_invalid(core: &crate::engine::State, id: &CommitId, h: &Header, view: &crate::engine::View, ai: usize) -> bool {
-    !unjudgeable(core, id, h, view, ai) && !h.aspects.get(ai).is_some_and(|a| validity::undecided(core, core.timelines(), id, h, view, &a.tid))
+    !unjudgeable(core, id, h, view, ai)
 }
 
 /// Applies or stores one decoded commit blob.
@@ -1236,7 +1233,6 @@ fn unpend(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
 /// waited (read from it: first); its parts count as never received (`Core::unreceived_on`).
 /// Whether it was pending.
 pub(crate) fn drop_pending(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
-    crate::per_unit::bodies::note_waited(tx, id)?;
     let (was, things) = discard_pending(tx, id)?;
     for t in things {
         tx.core.unreceived_on(&t);

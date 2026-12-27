@@ -498,7 +498,6 @@ pub(crate) fn learn_record(tx: &mut Tx<'_>, rec: CreationRecord) -> Result<bool>
     let key = [records::CREATED, t.as_bytes()].concat();
     tx.txn.put_local(&key, &osis_base::encode(&rec.to_value()), Shred::No)?;
     tx.core.ix.held.create(rec);
-    tx.core.note_record_paths(&t);
     tx.core.update_timelines();
     // judged once the pass that brought it ends (`retention::needed`)
     tx.core.note_arrived(t);
@@ -620,10 +619,9 @@ pub(crate) fn rejudged(tx: &mut Tx<'_>, held_changed: bool) -> Result<Vec<(Tid, 
         let mut judged = BTreeSet::new();
         let flipped = validity::rejudge_all(tx, true, &mut judged)?;
         all.extend(flipped);
-        judged.extend(crate::closure::evidence::settle_cuts(tx));
         // a commit whose held parts all turned unjudgeable pends again: what it gave moves
         pend_again(tx, &judged)?;
-        due = tx.core.moved_again() || tx.core.tables.cuts.as_ref().is_some_and(|t| t.moved());
+        due = tx.core.moved_again();
     }
     Ok(all)
 }
@@ -767,7 +765,7 @@ fn judge_late(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &Parts, meta: &
     }
     if flipped {
         let v = meta.valid().to_vec();
-        tx.core.change_meta(id, |m| m.set_valid(v));
+        tx.core.ix.commits.update(id, |m| m.set_valid(v));
         tx.core.index_validity(id);
     }
     flipped

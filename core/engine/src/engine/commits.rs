@@ -76,9 +76,6 @@ pub struct Meta {
     rights: Vec<crate::retention::purge::Grade>,
     /// What this node holds of each part, by part index (`Hold`).
     hold: Vec<Hold>,
-    /// Kept by the keep rule (`Core::judge_gives`): a grant write of it applies, which `valid`
-    /// leaves to the walk, or what is held names it.
-    kept: bool,
     rec: Rec,
 }
 
@@ -92,7 +89,7 @@ impl Meta {
     /// A meta of its fields.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn of(view: Arc<View>, header: Arc<Header>, received: Time, origin: Origin, repair: Option<Arc<BTreeSet<BlobId>>>, signed: osis_commit::Signed, valid: Vec<bool>, hold: Vec<Hold>) -> Meta {
-        Meta { view, header, received, origin, repair, signed, valid, rights: Vec::new(), hold, kept: false, rec: Rec::default() }
+        Meta { view, header, received, origin, repair, signed, valid, rights: Vec::new(), hold, rec: Rec::default() }
     }
     /// How many parts the commit has (fixed by its header).
     pub fn parts(&self) -> usize {
@@ -115,32 +112,10 @@ impl Meta {
         self.rec.read(Facet::Rest);
         self.signed
     }
-    /// Whether it gives anything held (spec/validity.md §4 What gives): a part valid here, kept
-    /// by the keep rule (`Core::judge_gives`: its grant parts, what names it); or no part to
-    /// judge.
-    pub fn gives(&self) -> bool {
+    /// Whether a part of it is valid here, or it has none to judge.
+    pub fn any_valid(&self) -> bool {
         self.rec.read(Facet::Parts);
-        self.gives_raw()
-    }
-    fn gives_raw(&self) -> bool {
-        self.kept || self.parts_give_raw()
-    }
-    /// Whether it gives by its parts other than grant parts: a valid one, not gone as spent, or none to
-    /// judge.
-    pub(crate) fn parts_give(&self) -> bool {
-        self.rec.read(Facet::Parts);
-        self.parts_give_raw()
-    }
-    fn parts_give_raw(&self) -> bool {
-        let grant = |ai: usize| self.view.aspects.get(ai).is_some_and(|a| crate::apply::validity::grant_ak(a.ak.as_str()));
-        self.valid.is_empty() || self.valid.iter().enumerate().any(|(ai, v)| *v && !grant(ai) && !matches!(self.hold.get(ai), Some(Hold::Dropped(d)) if d.why == DropFor::Spent))
-    }
-    pub(crate) fn kept(&self) -> bool {
-        self.rec.read(Facet::Parts);
-        self.kept
-    }
-    pub(crate) fn set_kept(&mut self, a: bool) {
-        self.kept = a;
+        self.valid.is_empty() || self.valid.contains(&true)
     }
     /// Validity per aspect, every part read.
     pub fn valid(&self) -> &[bool] {
@@ -345,7 +320,7 @@ impl Commits {
                         any = true;
                     }
                 }
-                if any || o.kept != n.kept {
+                if any {
                     self.stamps.wrote(&Facet::Parts(*c), true);
                 }
             }
@@ -447,7 +422,7 @@ impl Commits {
 impl Meta {
     /// A copy outside the index, reading nothing (the index's own upkeep).
     fn clone_raw(&self) -> Meta {
-        Meta { view: self.view.clone(), header: self.header.clone(), received: self.received, origin: self.origin, repair: self.repair.clone(), signed: self.signed, valid: self.valid.clone(), rights: self.rights.clone(), hold: self.hold.clone(), kept: self.kept, rec: Rec::default() }
+        Meta { view: self.view.clone(), header: self.header.clone(), received: self.received, origin: self.origin, repair: self.repair.clone(), signed: self.signed, valid: self.valid.clone(), rights: self.rights.clone(), hold: self.hold.clone(), rec: Rec::default() }
     }
 }
 

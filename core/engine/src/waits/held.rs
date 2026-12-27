@@ -167,7 +167,7 @@ impl Engine {
     pub fn pass_wanted(&self, s: &Unit) -> Option<u64> {
         self.judged(|st| {
             let a = s.tid;
-            let own = (s.kind != UnitKind::Log).then(|| [crate::waits::missing::wanted_since(st, &a), st.ix.finalize_from.get(&a).copied()]).into_iter().flatten().flatten();
+            let own = (s.kind != UnitKind::Permissions).then(|| [crate::waits::missing::wanted_since(st, &a), st.ix.finalize_from.get(&a).copied()]).into_iter().flatten().flatten();
             let since = own.chain(st.role_arrival(&a)).fold(0, u64::max);
             st.ix.passes.get(s).is_none_or(|b| *b <= since).then_some(since)
         })

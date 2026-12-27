@@ -108,14 +108,12 @@ impl Engine {
         let mut f = BodyFacts { covered: Some(false), ..BodyFacts::default() };
         let (Some(b), Some(h)) = (self.unit_body(u, id)?, self.header(c)) else { return Ok(f) };
         let keeps = self.part_keeps(c)?;
-        let gives = self.gives(c);
         let parts: Vec<usize> = b.parts.iter().copied().collect();
         {
             let Some(m) = self.core.ix.commits.get(c) else { return Ok(f) };
             let role = m.view.kind.is_role();
             f.own = m.origin == crate::events::Origin::Local;
             f.repair_fresh = m.repair().cloned().unwrap_or_default();
-            f.idle = role && !gives;
             if !parts.is_empty() && parts.iter().all(|ai| m.dropped(*ai).is_some()) {
                 f.dropped = parts.iter().find_map(|ai| m.dropped(*ai).map(|d| d.why));
             }
@@ -123,11 +121,9 @@ impl Engine {
             let bad = |ai: usize| m.dropped_invalid(ai) || m.holds(ai) && !m.valid_at(ai) && crate::apply::judged_invalid(&self.core, c, &h, &m.view, ai);
             let covered = |ai: usize| m.dropped(ai).is_some_and(|d| d.why == DropFor::Cover);
             let none = !role && parts.iter().any(|ai| bad(*ai)) && parts.iter().all(|ai| bad(*ai) || covered(*ai));
-            // a request's header is judged by its request alone, once nothing missing may be why it fails
-            let undecided = |t: &Tid| crate::apply::validity::undecided(&self.core, self.core.timelines(), c, &h, &m.view, t);
             let void = || crate::retention::purge::drops_nothing(&self.core, c, &h);
             f.invalid = match m.view.purges {
-                true if parts.is_empty() => !role && void() && !h.purge.iter().any(|i| undecided(i.tid())),
+                true if parts.is_empty() => !role && void(),
                 true => none && void(),
                 false => none,
             };
@@ -139,9 +135,8 @@ impl Engine {
         }
         // what judges others is required whatever covers its commit, and none of it drops but as spent
         if b.judges() || id.header {
-            f.missing = b.lacks;
-            // what a log or a peer's showing left out of one of the thing's own
-            if !b.grants && u.kind != crate::sync::UnitKind::Log && h.kind.is_role() && b.form == Form::Role {
+            // what a permissions unit left out of one of the thing's own
+            if u.kind != crate::sync::UnitKind::Permissions && h.kind.is_role() && b.form == Form::Role {
                 let all: Vec<usize> = (0..h.aspects.len()).collect();
                 f.missing = self.lacks(c, &all)?;
                 // a holder met later may have it, and nothing waits for it: asked of each source, on every
@@ -270,7 +265,7 @@ impl Engine {
         self.core.ix.blob_parts.get(b).map(|x| {
             // one entry per role commit, whatever it shows of it
             let logged = x.role.is_some();
-            BodyId { commit: x.commit, ends: x.ends, header: x.ais.is_empty() && !logged, grants: x.alone && x.role != Some(u.tid) }
+            BodyId { commit: x.commit, ends: x.ends, header: x.ais.is_empty() && !logged }
         })
     }
 
@@ -405,9 +400,6 @@ impl Engine {
     /// passed on, or afresh. `held`: the blobs of its commit whose bytes are held.
     pub fn may_log(&mut self, u: &Unit, id: &BodyId, held: &[BlobId]) -> Result<bool> {
         let Some(e) = self.unit_body(u, id)? else { return Ok(false) };
-        if e.grants && e.lacks {
-            return Ok(false);
-        }
         if e.form == Form::Role {
             return Ok(true);
         }

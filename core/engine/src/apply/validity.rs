@@ -12,7 +12,6 @@ use osis_commit::{Decoded, Header, Kind};
 use osis_base::{Ak, CommitId, CreationRecord, Actor, Role, KeyActorId, Tid, Value};
 use osis_crdt::{Dot, Fragment};
 use osis_perm::paths::{Content, Delta, DeltaClass, Part, PartKind};
-use osis_perm::types::End;
 use osis_perm::{At, Grant, GrantOp, Frontier, Point, RoleCommit, WriteId};
 use osis_schema::core_types as ct;
 use osis_schema::{Codec, Type, typed_read};
@@ -40,7 +39,7 @@ pub(crate) fn perm_grant(e: &ct::Grant) -> Grant {
 /// The value a walk's grant reads back as (`perm_grant`): a key actor's public keys aside, which the
 /// walk reads nothing of (`State::keys_of`).
 pub(crate) fn schema_grant(e: &Grant) -> ct::Grant {
-    ct::Grant { role: e.role, until: e.until, may_grant: e.may_grant, retain: e.retain, floor: e.floor, keys: None, secret: None }
+    ct::Grant { role: e.role, until: e.until, may_grant: e.may_grant, retain: e.retain, floor: e.floor, keys: None }
 }
 
 /// The header's frontier (inline, or resolved from its link), sharing its IDs.
@@ -220,8 +219,6 @@ pub(crate) struct PermParts {
     pub grants: Vec<(usize, Vec<Entry>)>,
     /// The public keys of the key actors they grant.
     pub keys: BTreeMap<KeyActorId, osis_base::ActorKeys>,
-    /// The secret of each grant they put (spec/permissions.md §2.2 `secret`).
-    pub secrets: BTreeMap<Actor, [u8; 32]>,
 }
 
 impl PermParts {
@@ -242,7 +239,6 @@ impl PermParts {
                         Some(x) => {
                             let v = x.read()?;
                             let g = typed(&v, "grant").and_then(|v| ct::Grant::from_value(&v).ok());
-                            out.secrets.extend(m.zip(g.as_ref().and_then(|g| g.secret)));
                             out.keys.extend(g.and_then(|g| g.keys).map(|k| (k.id(), k)));
                             Some(grant_of(&v)?)
                         }
@@ -276,18 +272,6 @@ fn note_keys(core: &mut Core, id: &CommitId, target: &Tid, es: &[Entry], own: Op
     new
 }
 
-/// Notes that role commit `id`, held or held no more, names `names` (`Indexes::read_by`): what each gives
-/// may turn on it (`Core::judge_gives`).
-pub(crate) fn note_names(core: &mut Core, id: &CommitId, names: &[CommitId], held: bool) {
-    for x in names {
-        match held {
-            true => drop(core.ix.read_by.insert(*x, *id)),
-            false => drop(core.ix.read_by.remove(x, id)),
-        }
-    }
-    core.judge_gives(names.iter().copied());
-}
-
 /// The holders held role commit `id`'s `roles.0` entries on the things `on` takes keyed
 /// (`note_keys`) go: those parts leave, or the commit does.
 pub(crate) fn unkey_holders(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Tid) -> bool) -> Result<()> {
@@ -303,26 +287,17 @@ pub(crate) fn unkey_holders(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Tid) ->
     Ok(())
 }
 
-/// The grant writes of a role commit on `target`, per actor, whose header names `ends`: each actor its
-/// `roles.0` delta puts a grant of, and each it ends and puts none of. `es`: that delta's entries, `None`
-/// where it is not held: then its ends alone are known (spec/commits.md §2), each as leaving nothing, for certain where
-/// the header `marks` no grant.
-fn grant_ops(target: &Tid, (ends, retains): (&[Actor], &[Actor]), marks: bool, es: Option<&[Entry]>, own: Option<&Owned>) -> Vec<GrantOp> {
-    let gone = match (es, marks) {
-        (Some(_), _) => End::Named,
-        (None, true) => End::Withheld,
-        (None, false) => End::Gone,
-    };
-    let mut per: BTreeMap<Actor, (Option<Grant>, End)> = ends.iter().map(|a| (*a, (None, gone))).collect();
-    for (d, k, v) in es.into_iter().flatten() {
-        if let (Some(m), Some(e)) = (k, v)
-            && own.is_some_and(|o| o.owns(d.origin()))
-        {
-            let end = if ends.contains(m) { End::Named } else { End::No };
-            per.insert(*m, (Some(*e), end));
-        }
+/// The grant writes of a role commit on `target`, one per actor, as the entries `es` of its `roles.0` delta say: a
+/// grant put, or else a removal, which `retains` where the header says so (spec/permissions.md §2.2).
+fn grant_ops(target: &Tid, retains: &[Actor], es: &[Entry], own: Option<&Owned>) -> Vec<GrantOp> {
+    let mut per: BTreeMap<Actor, Option<Grant>> = BTreeMap::new();
+    for (d, k, v) in es {
+        let Some(m) = k else { continue };
+        let put = v.filter(|_| own.is_some_and(|o| o.owns(d.origin())));
+        let at = per.entry(*m).or_default();
+        *at = put.or(*at);
     }
-    per.into_iter().map(|(actor, (grant, end))| GrantOp { target: *target, actor, grant, end, retain: retains.contains(&actor) }).collect()
+    per.into_iter().map(|(actor, grant)| GrantOp { target: *target, actor, grant, retain: retains.contains(&actor) }).collect()
 }
 
 /// A `roles.0` delta writing inside an entry it did not create is
@@ -352,14 +327,8 @@ pub(crate) fn check_holders_parts(h: &Header, id: &CommitId, parts: &[(usize, De
         let Some(head) = &h.role else { continue };
         let of = |put: bool| -> BTreeSet<Actor> { es.iter().filter(|e| e.2.is_some() == put).filter_map(|e| holder_of(e.1.as_ref()?)).collect() };
         let (put, reset) = (of(true), of(false));
-        if reset.iter().any(|a| !put.contains(a) && !head.ends.contains(a)) || head.ends.iter().any(|a| !put.contains(a) && !reset.contains(a)) {
-            return Err(Error::BadInput("a grant aspect's part that ends others than its header names"));
-        }
-        // Invariant: so whoever was shown a grant of an actor knows by its mark every commit writing another
-        let marked = |a: &Actor, g: &ct::Grant| g.secret.is_some_and(|s| head.marks.binary_search(&osis_commit::grant_mark(&osis_commit::mark_secret(&s), &h.blind, a)).is_ok());
-        let value = |f: &Fragment| f.read().and_then(|v| ct::Grant::from_value(&typed(&v, "grant")?).ok());
-        if es.iter().any(|(_, k, f)| f.as_ref().is_some_and(|f| !k.as_ref().and_then(holder_of).zip(value(f)).is_some_and(|(a, g)| marked(&a, &g)))) {
-            return Err(Error::BadInput("a grant its header does not mark"));
+        if head.retains.iter().any(|a| put.contains(a) || !reset.contains(a)) {
+            return Err(Error::BadInput("a removal said to retain that the grant writes do not make"));
         }
     }
     Ok(())
@@ -367,7 +336,7 @@ pub(crate) fn check_holders_parts(h: &Header, id: &CommitId, parts: &[(usize, De
 
 /// Sets what perm's held set reads of a held role commit (its grant writes) from
 /// `parts`, its held role parts, replacing whatever it read of the commit before: a late part, a drop or a forget calls it again with what stays
-/// held, so it is a function of the parts held and the header, whose ends stand without them.
+/// held, so it is a function of the parts held and the header.
 pub(crate) fn add_role_commit(core: &mut Core, h: &View, path: &osis_commit::Paths, id: &CommitId, parts: &PermParts) {
     hold_role_commit(core, h, path, id, parts);
     core.update_timelines();
@@ -383,8 +352,7 @@ pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Pa
         }
     }
     let at = h.aspects.iter().enumerate().find(|(_, a)| grant_ak(a.ak.as_str()));
-    let ops = at.map_or_else(Vec::new, |(ai, a)| grant_ops(&a.tid, (&h.ends, &h.retains), h.marks, parts.grants.iter().find(|x| x.0 == ai).map(|x| x.1.as_slice()), Owned::of_view(h, id, ai).as_ref()));
-    note_names(core, id, &h.names, true);
+    let ops = at.map_or_else(Vec::new, |(ai, a)| grant_ops(&a.tid, &h.retains, parts.grants.iter().find(|x| x.0 == ai).map_or(&[], |x| x.1.as_slice()), Owned::of_view(h, id, ai).as_ref()));
     match core.ix.held.grant_commit(id) {
         Some(c) if c.ops == ops => return,
         None if ops.is_empty() => return,
@@ -400,7 +368,7 @@ pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Pa
             osis_commit::Paths::Split(_) => return core.st.ix.held.remove(id),
         };
         let keys = ops.iter().filter_map(|o| if let Actor::Key(k) = o.actor { parts.keys.get(&k).cloned() } else { None }).collect();
-        core.st.ix.held.add_commit(RoleCommit { id: *id, ts: h.ts, author: h.author, key: signing_key(core, h), listed, direct, frontier: h.frontier.clone(), ops }, keys, parts.secrets.clone());
+        core.st.ix.held.add_commit(RoleCommit { id: *id, ts: h.ts, author: h.author, key: signing_key(core, h), listed, direct, frontier: h.frontier.clone(), ops }, keys);
     }
 }
 
@@ -572,7 +540,7 @@ impl<'a> Reach<'a> {
     }
 
     /// Whether the path to its `n`th thing, of the grants `hops`, all arrived, gives a role there at `at`, as this node or
-    /// a side of a fork it holds reads it; or may, for want of a part. What a list keeps or a later grant restores
+    /// a side of a fork it holds reads it. What a list keeps or a later grant restores
     /// counts as given (spec/validity.md §2).
     #[allow(clippy::too_many_arguments)]
     fn gives(&self, hops: &[(Actor, Tid)], key: KeyActorId, author: Tid, along: &[Tid], direct: osis_base::format::PathMarks, n: usize, at: Place) -> bool {
@@ -597,7 +565,7 @@ impl<'a> Reach<'a> {
             return true;
         }
         let by = |tl: &osis_perm::Timeline| tl.gave_along(hops, &place) || matches!(tl.judge(&one, 0), Some(osis_perm::paths::Content::Valid(_)));
-        by(held) || held.any_withheld(hops) || self.core.any_side(&on, by)
+        by(held) || self.core.any_side(&on, by)
     }
 
     /// Whether a held grant write on `p`'s grant on `q`, not itself unjudgeable, is ordered before
@@ -618,9 +586,7 @@ impl<'a> Reach<'a> {
             }
             osis_base::costs::count("path wait: write read", 1);
             // its judgment reads this grant only before `w`: judged, as `first` says
-            // its part held: whom a header ends says nothing of what it held
-            let shown = c.is_some_and(|c| c.ops.iter().any(|o| o.actor == p && o.target == q && !matches!(o.end, End::Withheld | End::Gone)));
-            let judgeable = shown && c.is_some_and(|c| !self.write_unreached(c, p, q));
+            let judgeable = c.is_some_and(|c| !self.write_unreached(c, p, q));
             self.first.insert((p, q), if judgeable { Ok(w) } else { Err(w) });
             if judgeable {
                 return true;
@@ -657,7 +623,7 @@ impl<'a> Reach<'a> {
     }
 }
 
-/// Whether a held grant write on `actor`'s grant on `t`, its part held, is ordered before `at`.
+/// Whether a held grant write on `actor`'s grant on `t` is ordered before `at`.
 pub(crate) fn grant_before(core: &State, actor: &Actor, t: &Tid, at: &Point) -> bool {
     let record = |t: &Tid| core.created(t).cloned();
     Reach::new(core, &record).arrived(*actor, *t, Place::Write(*at, None))
@@ -673,8 +639,8 @@ pub(crate) fn writes_unreached(core: &State, h: &Header, id: &CommitId, ai: usiz
     let along = p.to(&a.tid);
     let end = along.last().copied().unwrap_or(h.author);
     let point = Point { ts: h.ts, node: h.author, commit: *id };
-    let ends = h.role.as_ref().map_or((&[][..], &[][..]), |r| (&r.ends, &r.retains));
-    let ops = grant_ops(&a.tid, ends, true, Some(es), Owned::of(h, id, ai).as_ref());
+    let retains = h.role.as_ref().map_or(&[][..], |r| &r.retains);
+    let ops = grant_ops(&a.tid, retains, es, Owned::of(h, id, ai).as_ref());
     // the key its signature verified with (`apply::commit_key`)
     let key = h.key.or_else(|| record(&h.author).and_then(|r| r.key_actor().map(osis_base::ActorKeys::id))).unwrap_or(KeyActorId([0; 32]));
     let mut reach = Reach::new(core, record);
@@ -694,12 +660,6 @@ pub(crate) fn note_role_parts(core: &mut Core, h: &Header, id: &CommitId, parts:
     let Some(t) = h.aspects.first().map(|a| a.tid).filter(|_| h.role.is_some()) else { return };
     let bodies: Vec<(&str, &Fragment)> = parts.iter().filter_map(|(ai, d)| Some((h.aspects.get(*ai)?.ak.as_str(), d.fragment()))).collect();
     crate::keys::note(&mut core.st.ix, id, t, &bodies);
-    if bodies.iter().any(|b| grant_ak(b.0)) {
-        core.note_grants_came(id, &t);
-    }
-    if let Some(m) = core.ix.commits.get(id).cloned() {
-        core.note_rests(id, Some(&m));
-    }
     core.duties.opens.want(t);
     core.ix.held.touch_commit(*id);
 }
@@ -816,9 +776,9 @@ pub(crate) fn reading_of(core: &State, id: &CommitId, h: &Header, view: &View) -
 }
 
 
-/// Whether part `a` of commit `h` is an un-making, held or not (spec/commits.md §2).
-pub(crate) fn unmaking(h: &Header, a: &osis_commit::AspectEntry) -> bool {
-    a.ak.as_str() == osis_commit::retention::ACTOR && h.role.as_ref().is_some_and(|r| r.closes)
+/// Whether part `a` of role commit `id` is an un-making: it writes `actor.0` false (spec/permissions.md §1.5).
+pub(crate) fn unmaking(core: &State, id: &CommitId, a: &osis_commit::AspectEntry) -> bool {
+    a.ak.as_str() == osis_commit::retention::ACTOR && core.ix.said.get(id).is_some_and(|p| p.actor == Some(false))
 }
 
 /// `reading_of`; without `carries`, what a snapshot carries and what carries the commit are left
@@ -836,7 +796,7 @@ fn read(core: &crate::engine::State, id: &CommitId, h: &Header, view: &View, car
             continue;
         };
         // an un-making is a closing part, grant-class (spec/permissions.md §1.5 Close)
-        if unmaking(h, a) {
+        if unmaking(core, id, a) {
             parts.push(Part { on: a.tid, path, direct, kind: PartKind::Close });
             continue;
         }
@@ -949,7 +909,7 @@ impl<'a> Judge<'a> {
         }
         // a closing part holds where the walk applies it (spec/permissions.md §1.5 Close): its
         // body joins `actor.0` then alone
-        if unmaking(h, a) {
+        if unmaking(core, id, a) {
             return core.timelines().verdicts(id).paths().status(&WriteId(*id, ai as u32)) == Some(osis_perm::paths::Status::Applied);
         }
         // a point query over what is held, the commit itself held yet or not: a commit is judged
@@ -962,99 +922,6 @@ impl<'a> Judge<'a> {
         let c = self.readings.entry(*id).or_insert_with(|| read(core, id, h, view, false).deltas());
         matches!(core.timelines().verdicts(id).judge(c, ai as u32), Some(Content::Valid(_)))
     }
-}
-
-/// Whether what makes held commit `id` invalid on `t`, or an end of its fall, or one that lets it apply, may turn on evidence held without
-/// its part (spec/commits.md §4 Undecided), `tl` the reading: an end that left a grant of its path nobody knows what,
-/// or a commit marked as writing the grant of an actor it turns on.
-///
-/// Invariant: only held signed commits whose own path could do so answer it, and only those marked as of an actor
-/// concerned: a party with no say on a thing of the path makes nothing undecided, nor does a grant nobody was shown.
-pub(crate) fn undecided(core: &State, tl: &osis_perm::Timeline, id: &CommitId, h: &Header, view: &View, t: &Tid) -> bool {
-    let Some((hops, at)) = rests_on(core, tl, id, h, view, t) else { return false };
-    if tl.any_withheld(&hops) {
-        return true;
-    }
-    let mut turns = hops;
-    turns.extend(turns_on(core, id, h, t, |i| tl.way(&osis_perm::WriteId(*id, i))));
-    may_hide(core, tl, &turns, &at, &mut BTreeSet::new())
-}
-
-/// Whether what held role commit `id` ends or adds on `t` may be read wrong though it applies, for want of the part
-/// of another commit that writes one of the grants `turns` (`turns_on`).
-pub(crate) fn applies_undecided(core: &State, tl: &osis_perm::Timeline, id: &CommitId, h: &Header, view: &View, t: &Tid, turns: &[(Actor, Tid)]) -> bool {
-    let Some((_, at)) = rests_on(core, tl, id, h, view, t) else { return false };
-    // a finalize of a grant none of which is held here says nothing yet
-    let unknown = |a: &Actor| core.ix.held.secrets_of(t, a).next().is_none() && core.created(t).is_some_and(|r| r.actor() != *a);
-    finalized(core, h, t).any(|a| unknown(&a)) || may_hide(core, tl, turns, &at, &mut BTreeSet::new())
-}
-
-/// The grants on `t` that held role commit `id` turns on besides its path (spec/commits.md §4 Undecided): those a
-/// finalize ends, and those a may-grant path adds, whose actor must hold none. `way`: how its grant writes apply.
-pub(crate) fn turns_on(core: &State, id: &CommitId, h: &Header, t: &Tid, way: impl Fn(u32) -> Option<osis_perm::paths::Way>) -> Vec<(Actor, Tid)> {
-    let ops = core.ix.held.grant_commit(id).map(|r| r.ops.as_slice()).unwrap_or_default();
-    let added = (0u32..).zip(ops).filter(|(i, o)| o.grant.is_some() && way(*i) == Some(osis_perm::paths::Way::MayGrant)).map(|(_, o)| o.actor);
-    finalized(core, h, t).chain(added).map(|a| (a, *t)).collect()
-}
-
-/// The actors whose grants on `t` a finalize `h` ends: those a commit with no list names but who leaves by it.
-pub(crate) fn finalized<'a>(core: &State, h: &'a Header, t: &Tid) -> impl Iterator<Item = Actor> + use<'a> {
-    let leaver = if let osis_commit::Paths::One(p) = &h.path { leaver(core, h, t, p.to(t)) } else { None };
-    h.role.iter().filter(|_| h.frontier.is_none()).flat_map(|r| r.ends.iter().copied()).filter(move |a| Some(*a) != leaver)
-}
-
-/// Whom of those `h` ends on `t` lowers itself there: the end of the path `along`, or the key signing as `t` itself
-/// (spec/permissions.md §2.3 Self-removal).
-pub(crate) fn leaver(core: &State, h: &Header, t: &Tid, along: &[Tid]) -> Option<Actor> {
-    let end = Actor::Thing(along.last().copied().unwrap_or(h.author));
-    let key = key_signing(core, h).map(Actor::Key).filter(|_| along.is_empty() && h.author == *t);
-    h.role.as_ref()?.ends.iter().copied().find(|a| *a == end || Some(*a) == key)
-}
-
-/// The key actor that signs `h`, where the record saying so is held.
-pub(crate) fn key_signing(core: &State, h: &Header) -> Option<KeyActorId> {
-    h.key.or_else(|| core.created(&h.author)?.key_actor().map(osis_base::ActorKeys::id))
-}
-
-/// The place of commit `id` of header `h` among grant writes.
-pub(crate) fn place(h: &Header, id: &CommitId) -> osis_perm::paths::Key {
-    osis_perm::timeline::key_of(Point { ts: h.ts, node: h.author, commit: *id })
-}
-
-/// The grants what commit `id` writes on `t` rests on, and its place; none where its path is badly stated.
-fn rests_on(core: &State, tl: &osis_perm::Timeline, id: &CommitId, h: &Header, view: &View, t: &Tid) -> Option<(Vec<(Actor, Tid)>, osis_perm::paths::Key)> {
-    let (along, direct, _) = stated(h, view, t)?;
-    let hops = tl.path_hops(signing_key(core, view), h.author, &along, direct, *t)?;
-    Some((hops, place(h, id)))
-}
-
-/// Whether role commit `id` may have put the grants its header marks on `t`, in reading `tl`: its path lets grant just
-/// before it, and what its path gave is given still, or a list that ended it names the commit.
-///
-/// Invariant: so nothing that one removed dates back is taken for a grant, its part held or not.
-pub(crate) fn may_put(core: &State, tl: &osis_perm::Timeline, id: &CommitId, m: &crate::engine::Meta, t: &Tid) -> bool {
-    let h = &m.header;
-    let Some((hops, at)) = rests_on(core, tl, id, h, &m.view, t).filter(|(hops, at)| tl.lets_grant(hops, at)) else { return false };
-    let (Some((path, direct, _)), Some(aspect)) = (stated(h, &m.view, t), h.aspects.first().map(|a| a.ak.clone())) else { return false };
-    let needs = if tl.admin_along(&hops, &at) { Role::Admin } else { Role::Sync };
-    let parts = vec![Part { on: *t, path, direct, kind: PartKind::Delta(Delta { aspect, needs, purge_author: 0, class: DeltaClass::RoleClass }) }];
-    let as_content = osis_perm::paths::Commit { id: *id, ts: h.ts, author: h.author, key: signing_key(core, &m.view), parts };
-    matches!(tl.judge(&as_content, 0), Some(osis_perm::paths::Content::Valid(_)))
-}
-
-/// Whether a commit before `at`, held without its `roles.0` part, is marked as writing one of the grants `turns` and
-/// may have put it.
-fn may_hide(core: &State, tl: &osis_perm::Timeline, turns: &[(Actor, Tid)], at: &osis_perm::paths::Key, seen: &mut BTreeSet<CommitId>) -> bool {
-    let on: BTreeSet<&Tid> = turns.iter().map(|x| &x.1).collect();
-    on.into_iter().any(|q| {
-        core.role_commits(q).any(|(c, m)| {
-            let lacks = m.view.aspect(q, osis_commit::retention::ROLES).is_some_and(|ai| m.missing(ai));
-            if !lacks || !core.marked(&c).iter().any(|a| turns.contains(&(*a, *q))) {
-                return false;
-            }
-            rests_on(core, tl, &c, &m.header, &m.view, q).is_some_and(|(hops, k)| k < *at && seen.insert(c) && (may_put(core, tl, &c, m, q) || tl.any_withheld(&hops) || may_hide(core, tl, &hops, &k, seen)))
-        })
-    })
 }
 
 /// The validity table's place in the fixed order (`memo::Verdicts`): after pend, before drops.
@@ -1176,7 +1043,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
                 }
             }
         }
-        tx.core.change_meta(&id, |m| m.set_valid(now));
+        tx.core.ix.commits.update(&id, |m| m.set_valid(now));
         tx.core.index_validity(&id);
     }
     drop(judge_span);

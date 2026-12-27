@@ -3,7 +3,6 @@
 //! (`Engine::follow_rows`), and each is let go by whoever asked for it.
 
 use super::units::{Bodies, BodyId, Entry};
-use crate::closure::evidence::By;
 use crate::engine::Engine;
 use crate::error::Result;
 use crate::sync::{BodyFacts, HeldFate, Holding, Unit, UnitKind};
@@ -53,21 +52,9 @@ impl Engine {
     fn body_units_now(&mut self, c: &CommitId) -> Result<Arc<BTreeSet<Unit>>> {
         let Some((things, role)) = self.core.ix.commits.get(c).map(|m| (m.header.things(), m.view.kind.is_role())) else { return Ok(Arc::default()) };
         let mut out = BTreeSet::new();
-        if role {
-            for (t, by) in self.core.st.shown_at(c) {
-                let kinds = |k: UnitKind| by == By::Role || k != UnitKind::Log;
-                out.extend(self.core.st.holdings(&t).into_iter().map(|x| x.0).filter(|u| kinds(u.kind)));
-                if By::READERS.contains(&by) {
-                    out.extend(self.kept_over(&t).into_iter().filter(|x| x.1).map(|x| x.0));
-                }
-            }
-        }
-        for x in if role { self.core.st.rings_of(c) } else { BTreeSet::new() } {
-            out.extend(self.core.st.holdings(&x).into_iter().map(|x| x.0).filter(|u| u.kind != UnitKind::Log));
-        }
         for t in things {
             let st = &self.core.st;
-            out.extend(st.holdings(&t).into_iter().map(|x| x.0).filter(|u| u.kind != UnitKind::Log || role || crate::retention::destroy::judged_destroyed(st, &t, c)));
+            out.extend(st.holdings(&t).into_iter().map(|x| x.0).filter(|u| u.kind != UnitKind::Permissions || role || crate::retention::destroy::judged_destroyed(st, &t, c)));
             out.extend(self.kept_over(&t).into_iter().filter(|(_, whole)| role || *whole).map(|x| x.0));
         }
         Ok(Arc::new(out))
