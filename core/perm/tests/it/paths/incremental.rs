@@ -14,13 +14,13 @@ use roles_model::Rng;
 use std::collections::{BTreeMap, BTreeSet};
 
 type Finals = BTreeMap<(Actor, Tid), (Option<Role>, Option<Role>)>;
-/// Statuses each with whether the part gives (`Paths::gives`), histories, finals, verdicts,
+/// Statuses, histories, finals, verdicts,
 /// copies, first points, each request's right, each thing's closing parts and what could have applied.
-pub(super) type Reading = (BTreeMap<WriteId, (Status, bool)>, BTreeMap<(Actor, Tid), History>, Finals, BTreeMap<WriteId, Content>, BTreeSet<CommitId>, BTreeMap<(Actor, Tid), [Option<Key>; 2]>, BTreeMap<WriteId, Right>, BTreeMap<Tid, BTreeSet<Key>>, BTreeSet<WriteId>);
+pub(super) type Reading = (BTreeMap<WriteId, Status>, BTreeMap<(Actor, Tid), History>, Finals, BTreeMap<WriteId, Content>, BTreeSet<CommitId>, BTreeMap<(Actor, Tid), [Option<Key>; 2]>, BTreeMap<WriteId, Right>, BTreeMap<Tid, BTreeSet<Key>>, BTreeSet<WriteId>);
 
 pub(super) fn reading<S: Store>(p: &Paths<S>) -> Reading {
     let rights = p.store().all().into_iter().filter_map(|id| Some((id, p.right(&id)?))).collect();
-    (p.statuses().into_iter().map(|(id, st)| (id, (st, p.gives(&id)))).collect(), p.histories(), p.finals(), p.contents(), p.copies(), p.first_points(), rights, p.closings(), p.statuses().into_keys().filter(|id| p.could(id)).collect())
+    (p.statuses(), p.histories(), p.finals(), p.contents(), p.copies(), p.first_points(), rights, p.closings(), p.statuses().into_keys().filter(|id| p.could(id)).collect())
 }
 
 fn valid(c: Option<&Content>) -> bool {
@@ -372,22 +372,7 @@ fn a_trusted_write_takes_self_removals_afresh_each_update() {
     every_order_trusting(&w, &[r]);
 }
 
-// spec/validity.md §5.1 Seeds, the first round kept beside the settled walk (`Walk::plain`): N6's
-// trusted removal of H fails until H's self-removals are seeds, and H's earlier leave makes its
-// later one apply in no round, so that one stops giving where the settled walk never moved it.
-#[test]
-fn a_part_the_first_round_stops_applying_stops_giving() {
-    use m::{account, A, H, N6};
-    use roles_model::Role::{Admin, None as Gone};
-    let mut w = account();
-    let leave = w.grant(H, 7, &[], A, H, Gone, &[]);
-    let n6 = w.grant(H, 8, &[], A, N6, Admin, &[leave]);
-    let r = w.grant(N6, 11, &[], A, H, Gone, &[n6]);
-    w.grant(H, 6, &[], A, H, Gone, &[]);
-    every_order_trusting(&w, &[r]);
-}
-
-// The same on A and A2, each a trusted write needing its hop's self-removals: the second
+// spec/validity.md §5.1 Seeds, the first round kept beside the settled walk (`Walk::plain`): on A and A2, a trusted write needing its hop's self-removals: the second
 // component to press joins the first round kept for the first.
 #[test]
 fn a_second_pressed_component_joins_the_first_round_kept() {
@@ -404,7 +389,7 @@ fn a_second_pressed_component_joins_the_first_round_kept() {
 }
 
 // The first round kept beside the settled walk (`Walk::plain`) follows forgets and trust: in the
-// two worlds above, every subset forgotten from all held and added back, and the trust switched
+// world above, and with A alone, every subset forgotten from all held and added back, and the trust switched
 // off and on again, reads as from scratch, each `Changed` exact.
 #[test]
 fn a_pressed_component_forgotten_from_or_switched_reads_as_from_scratch() {

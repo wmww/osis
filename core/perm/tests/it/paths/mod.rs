@@ -222,13 +222,8 @@ fn compare(w: &World, v: &View, rules: &Rules, rd: &Reading, inp: &Input, p: &mu
         if Some(a) != b {
             return Some(format!("part {i}: model {a:?}, walk {b:?}"));
         }
-        // what gives: some pass applied it (spec/validity.md §4 What gives)
-        let (a, b) = (rd.ever.contains(&i), p.gives(id));
-        if a != b {
-            return Some(format!("part {i}: some pass applies it: model {a}, walk {b}"));
-        }
-        // (spec/validity.md §1.9)
-        if b && !p.could(id) {
+        // spec/validity.md §1.9: whatever some pass applies could have
+        if rd.ever.contains(&i) && !p.could(id) {
             return Some(format!("part {i}: some pass applies it, and it could not have applied"));
         }
     }

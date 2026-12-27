@@ -430,11 +430,6 @@ impl<S: Store> Paths<S> {
         self.timeline.status(id)
     }
 
-    /// Whether held part `id` gives: some pass of a walk the reading reads applies it (`Walk::gives`).
-    pub fn gives(&self, id: &WriteId) -> bool {
-        self.timeline.gives(id)
-    }
-
     /// Whether held grant-class part `id` could have applied (spec/validity.md §1.9).
     pub fn could(&self, id: &WriteId) -> bool {
         self.timeline.could(id)
