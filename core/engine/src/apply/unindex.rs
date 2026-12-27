@@ -109,19 +109,16 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     let core = &mut *tx.core;
     // perm reads nothing of a commit not held: its grant writes
     core.ix.held.remove(id);
-    // its writes off the gone list: a copy arriving again applies as new (a batched
-    // rebuild still to run strips their values first, `apply::run_batched`)
+    // its writes off the gone list: a copy arriving again applies as new (after a batched
+    // rebuild, which strips their values first: `apply::run_batched`)
     for (ai, a) in m.header.aspects.iter().enumerate() {
-        let owned = crate::retention::writes_of(&m.header, id, ai);
+        let owned = crate::retention::gone_of(tx.core, &m.header, id, ai);
         if owned.is_empty() {
             continue;
         }
         match &mut tx.core.work.batched {
             Some(b) => {
-                // a memory aspect's rebuild: in the memory class however it was asked
-                let e = b.entry((a.tid, a.ak.clone())).or_default();
-                e.unlist.extend(owned);
-                e.memory |= v.memory;
+                b.entry((a.tid, a.ak.clone())).or_default().unlist.extend(owned);
             }
             None => crate::retention::off_gone(tx, &a.tid, &a.ak, &owned),
         }

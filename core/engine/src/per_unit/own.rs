@@ -156,18 +156,21 @@ impl Engine {
         // holds one of their things
         let (held, waits) = o.feeds.as_mut().map(|(h, w)| (h.added(), w.added())).unwrap_or_default();
         if !held.is_empty() || !waits.is_empty() {
-            let ids: Vec<(Unit, BTreeSet<Tid>)> = o.candidates.iter().filter_map(|(s, (sc, _))| sc.as_ref().map(|sc| (*s, sc.members.clone()))).collect();
             for c in held {
-                let things: Vec<Tid> = self.core.ix.commits.get(&c).map(|m| m.view.aspects.iter().map(|a| a.tid).collect()).unwrap_or_default();
-                for (s, ms) in &ids {
-                    if things.iter().any(|x| ms.contains(x)) {
-                        o.want(*s, c);
+                let things: BTreeSet<Tid> = self.core.ix.commits.get(&c).map(|m| m.view.aspects.iter().map(|a| a.tid).collect()).unwrap_or_default();
+                for x in things {
+                    let units = self.carrying(&x)?;
+                    osis_base::costs::count("own: units asked", units.len() as u64);
+                    for s in units {
+                        if o.candidates.get(&s).is_some_and(|(sc, _)| sc.is_some()) {
+                            o.want(s, c);
+                        }
                     }
                 }
             }
             for c in waits {
-                for (s, _) in &ids {
-                    o.want(*s, c);
+                for s in o.candidates.iter().filter(|x| x.1.0.is_some()).map(|x| *x.0).collect::<Vec<_>>() {
+                    o.want(s, c);
                 }
             }
         }

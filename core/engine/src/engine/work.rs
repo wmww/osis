@@ -43,6 +43,11 @@ pub(crate) struct Work {
 }
 
 impl Work {
+    /// Whether the batch running rebuilds `k` at its end.
+    pub(crate) fn rebuild_asked(&self, k: &(Tid, Ak)) -> bool {
+        self.batched.as_ref().and_then(|b| b.get(k)).is_some_and(|b| b.rebuild)
+    }
+
     /// Whether anything but a count was noted since `m` (a read counts).
     #[cfg(debug_assertions)]
     pub(super) fn moved_since(&self, m: &Work) -> bool {

@@ -311,13 +311,14 @@ pub(crate) fn decode_stored_header(id: &CommitId, bytes: &[u8]) -> Option<Header
     Header::decode_stored(bytes).ok()
 }
 
-/// The rebuild of one aspect `apply::run_batched` runs.
+/// What `apply::run_batched` does on one aspect at its end.
 #[derive(Default, Clone, PartialEq)]
 pub(crate) struct Batched {
-    /// Asked in the memory class.
+    /// Whether it is rebuilt, and whether that was asked in the memory class.
+    pub rebuild: bool,
     pub memory: bool,
-    /// Writes of forgotten memory commits to take off the gone list once rebuilt
-    /// (`apply::unindex_commit`): until then the rebuild strips their values.
+    /// Writes of forgotten commits to take off the gone list, after the rebuild if any
+    /// (`apply::unindex_commit`): until then it strips their values.
     pub unlist: Vec<Owned>,
 }
 

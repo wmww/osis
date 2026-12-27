@@ -442,7 +442,7 @@ pub(crate) enum Need {
 /// Why `t` is kept for itself (the module doc), if it is.
 pub(crate) fn rooted(core: &State, t: &Tid) -> Option<Root> {
     let cl = &core.ix.closure;
-    if cl.holds(t) || cl.left().contains_key(t) {
+    if cl.holds(t) || cl.left_at(t).is_some() {
         return Some(Root::Held);
     }
     if super::forget::is_copy(core, t) {

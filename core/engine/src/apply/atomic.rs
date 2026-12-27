@@ -900,7 +900,9 @@ pub(crate) fn rebuild(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     if ak.signal() {
         let memory = tx.txn.is_memory();
         if let Some(b) = &mut tx.core.work.batched {
-            b.entry((*tid, ak.clone())).or_default().memory |= memory;
+            let e = b.entry((*tid, ak.clone())).or_default();
+            e.rebuild = true;
+            e.memory |= memory;
             return Ok(());
         }
         return crate::engine::refs::resync_fires(tx, tid, ak);
@@ -910,6 +912,7 @@ pub(crate) fn rebuild(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     let memory = tx.txn.is_memory();
     if let Some(b) = &mut tx.core.work.batched {
         let e = b.entry(k).or_default();
+        e.rebuild = true;
         e.memory |= memory;
         return Ok(());
     }
@@ -933,7 +936,7 @@ pub(crate) fn rebuild(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
 /// already reads the bodies without them.
 pub(crate) fn remove_in_place(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: &Fragment, own: &[Owned]) -> Result<()> {
     let k = (*tid, ak.clone());
-    if ak.signal() || crate::keys::only_added(ak.as_str()) || tx.core.work.batched.as_ref().is_some_and(|b| b.contains_key(&k)) {
+    if ak.signal() || crate::keys::only_added(ak.as_str()) || tx.core.work.rebuild_asked(&k) {
         return Ok(());
     }
     let _s = osis_base::costs::span("gone: in place");
@@ -969,7 +972,7 @@ pub(crate) fn remove_in_place(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: &Fragment
 /// still held. A rebuild asked in this batch already writes the aspect whole.
 pub(crate) fn shred_covered(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak) -> Result<()> {
     let k = (*tid, ak.clone());
-    if tx.core.work.batched.as_ref().is_some_and(|b| b.contains_key(&k)) {
+    if tx.core.work.rebuild_asked(&k) {
         return Ok(());
     }
     let _s = osis_base::costs::span("covered drop: shred");
@@ -1024,7 +1027,9 @@ pub(crate) fn run_batched<T>(tx: &mut Tx<'_>, f: impl FnOnce(&mut Tx<'_>) -> Res
     let r = r?;
     for ((tid, ak), b) in asked {
         tx.in_class(b.memory, |tx| {
-            rebuild(tx, &tid, &ak)?;
+            if b.rebuild {
+                rebuild(tx, &tid, &ak)?;
+            }
             crate::retention::off_gone(tx, &tid, &ak, &b.unlist);
             Ok(())
         })?;

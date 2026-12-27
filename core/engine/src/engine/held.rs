@@ -563,30 +563,33 @@ pub(crate) struct TlMark {
 /// A cache of reads of the current grants: each answer with the ts it was read at and the
 /// `until` it holds before, so it answers any ts between; dropped where a grant or record into
 /// a thing it reached changes (`moved`).
-struct Now<K, V>(std::sync::Mutex<BTreeMap<K, ReadAt<V>>>);
+/// Persistent: each committed view copies it (`State::view_copy`).
+struct Now<K: Ord + Clone, V: Clone>(std::sync::Mutex<OrdMap<K, ReadAt<V>>>);
 /// An answer, the ts it was read at, and the `until` it holds before.
 type ReadAt<V> = (V, osis_base::Ts, Option<osis_base::Time>);
 
-impl<K, V> Default for Now<K, V> {
+impl<K: Ord + Clone, V: Clone> Default for Now<K, V> {
     fn default() -> Self {
-        Now(std::sync::Mutex::new(BTreeMap::new()))
+        Now(std::sync::Mutex::new(OrdMap::new()))
     }
 }
 
-impl<K: Clone, V: Clone> Clone for Now<K, V> {
+impl<K: Ord + Clone, V: Clone> Clone for Now<K, V> {
     fn clone(&self) -> Self {
         Now(std::sync::Mutex::new(self.0.lock().map(|m| m.clone()).unwrap_or_default()))
     }
 }
 
-impl<K: Ord, V: Clone> Now<K, V> {
+impl<K: Ord + Clone, V: Clone> Now<K, V> {
     fn clear(&mut self) {
         *self = Now::default();
     }
     /// Keeps the answers `keep` says still hold.
     fn retain(&mut self, keep: impl Fn(&K, &V) -> bool) {
         if let Ok(m) = self.0.get_mut() {
-            m.retain(|k, e| keep(k, &e.0));
+            for k in m.iter().filter(|(k, e)| !keep(k, &e.0)).map(|x| x.0.clone()).collect::<Vec<_>>() {
+                m.remove(&k);
+            }
         }
     }
     /// The answer for `k` at `ts`, read by `read` (the answer and its `until`) unless one held
