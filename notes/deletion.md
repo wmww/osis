@@ -41,7 +41,7 @@ No purge case is harder than content: every pair of histories nobody can tell ap
 Purging or expiring every minting of a thing destroys it (spec/history.md §11).
 - **A minting never extends or restores a thing.** The expiry is in the record, and so in the tid, so all mintings end together. A disappearing message is a thing that expires.
 - **Only admins destroy**, judged like any purge. With the choice left to the minting's writer, a writer could destroy an admin's thing. The mint admin has no special right: a removed one could destroy it for everyone.
-- Nobody writes a thing after its destruction, except role commits. Those are held whatever their stamp, as they decide whether the destruction counts: dropping them would make the answer depend on arrival order.
+- Nobody writes a thing after its destruction, except role commits and further requests to destroy it. Those are held whatever their stamp, as they decide whether the thing is destroyed: dropping them would make the answer depend on arrival order. Alice destroys M; Bob, not having heard, destroys it later. When Alice's request falls with a removal, Bob's must still stand.
 - **What remains**: the record, the headers of its mintings, its role parts and the requests, for as long as the thing is held or needed. Releasing it releases them. Keeping a tid for good was rejected: it grows with what was destroyed.
 
 ### Things relying on a destroyed thing
