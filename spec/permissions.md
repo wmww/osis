@@ -15,7 +15,7 @@ An actor holds a role on a thing by a grant, and a commit acts on a thing only a
 
 ### 1.1 Actors
 Only an actor is granted a role.
-- **Thing actor**: a thing whose `actor.0` (spec/data-model.md §9) is true and that is not closed (§1.5). An admin of the thing makes it one (spec/keys.md §5 Making a thing an actor); an admin's write of `actor.0` false **un-makes** it, for good. Whoever holds a role on it acts through it.
+- **Thing actor**: a thing with a **making**, an admin's write of its `actor.0` (spec/data-model.md §9) true (spec/keys.md §5 Making a thing an actor), that is not closed (§1.5); an admin's write of `actor.0` false **un-makes** it, for good. Whoever holds a role on it acts through it.
 - **Key actor**: a signing key and a KEM key from one seed (spec/crypto.md §3), named by its **ID**, the hash of both. It is no thing: it has no aspects and no roster, and never changes. It signs commits, holds roles by grants like any actor, and is boxed like any. Its public keys stand in each grant to it and in the creation record of a thing minted with it.
 - **The public**: every party. It is named by the **zero tid**, 15 zero bytes, which no creation record hashes to. Nothing signs as it, no path lists it and nothing holds a role on it. It is boxed in the clear (spec/keys.md §3).
 - A node has one key actor of its own, with which it minted its node thing (spec/sync-set.md §1), and holds that of each link it is redeeming (spec/links.md §2). Its **own things** are those its key actors hold grants on. Every role this spec gives "a node" is the best that one of its key actors holds (§1.7).
@@ -53,12 +53,13 @@ Only an actor is granted a role.
 - A path **gives** role r at a point where every one of its grants gives at least r there (its value in the role timeline, spec/validity.md §1, each `until` judged at the part's `ts`). A path with no member gives admin.
 - Nothing but the stated path judges a part (spec/validity.md §1).
 
-### 1.5 Close
-A thing holds no role from its close on, and nothing gives it one again.
+### 1.5 Making and close
+A thing holds a role only from its making until its close, and nothing gives it one again after.
+- Every grant a thing holds, the record grants naming it mint admin among them, gives nothing before a held making of it that could have applied (spec/validity.md §1.9) and is ordered earlier, whatever became of that making since.
 - A thing G **closes** at its destruction (spec/history.md §11) or its un-making (§1.1), whichever is first: its record's `expires`, or the earliest **closing part** of G the timeline applies (spec/validity.md §1).
 - A **closing part** is a part on G writing `actor.0` false, or a request on `created.0` (spec/history.md §11 Destruction). It is grant-class (spec/validity.md §1): it rests on its path, applies where every grant of its path gives admin, and is put in question and dropped as any grant-class part; it carries no list and puts nothing in question. A closing part the settled walk drops closes nothing.
-- From its close G holds no role: every grant G holds, the record grants naming it mint admin among them, gives nothing at a `ts` after the close (`wall_ms(ts) >= expires`, or a `ts` greater than the closing part's), whatever is written on it later. Every rule reads a grant so: paths, the roster, effective roles, key boxes.
-- A close changes no grant's value: the next explicit write on such a grant is judged against the grant as restored (spec/validity.md §1), as after an `until` passing, so its list decides which writes stamped before the close stand.
+- From its close G holds no role: every grant G holds, record grants among them, gives nothing at a `ts` after the close (`wall_ms(ts) >= expires`, or a `ts` greater than the closing part's), whatever is written on it later. Every rule reads a grant by its holder's making and close: paths, the roster, effective roles, key boxes.
+- Neither changes a grant's value: the next explicit write on such a grant is judged against the grant as restored (spec/validity.md §1), as after an `until` passing, so its list decides which writes stamped before a close stand.
 
 ### 1.6 Admins
 - Admins are equal and may remove each other, the mint admin included.

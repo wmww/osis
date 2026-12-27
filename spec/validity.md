@@ -84,10 +84,10 @@ Every node reads a list as written; what it names is its writer's choice, which 
 - A lowering is stamped at once with what its writer had received. A client that wants to keep more MAY first sync, for as long as it chooses, the units of the things the lowered hop gave write on.
 
 ### 1.9 What could have applied
-A part of a role commit, or of one carrying a purge request, **could have applied** where some held grant write once gave its author enough, whatever became of that grant since. Whatever a node reads as applied, in any pass and on any side, could have applied at every node holding as much.
-- A part whose members or marks are invalid (§1.3) could not. Any other could where each grant of its stated path, the key hop included, is a record grant or has a held grant write on it, ordered before the part, that could itself have applied and whose value alone, its `until` disregarded, meets the part's need.
-- **Need** is the least the part could apply by (§1.4): for a grant write adding a grant, that the hop let grant its role, or give admin; write for a finalize; admin for any other grant-class part. A part that is not grant-class needs the role it is judged by as content (§1.1, §2), a `created.0` part write. A part whose path the node cannot read could not have applied there.
-- A self-removal needs besides that the grant it lowers is a record grant, or has such a write whose value gives and lets grant no less than the self-removal's own.
+A part of a role commit **could have applied** where some held grant write once gave its author enough, whatever became of that grant since. Whatever a node reads as applied, in any pass and on any side, could have applied at every node holding as much.
+- A part whose members or marks are invalid (§1.3) could not. Any other could where each grant of its stated path, the key hop included, and the one a self-removal lowers, is a record grant or has a held grant write on it whose value alone, its `until` disregarded, meets the part's need, and each thing holding one of these grants has a held making (spec/permissions.md §1.5). Each such write and making is ordered before the part and could itself have applied.
+- **Need** is the least the part could apply by (§1.4): for a grant write adding a grant, that the hop let grant its role, or give admin; write for a finalize; admin for any other grant-class part. A part that is not grant-class needs the role it is judged by as content (§1.1, §2), a `created.0` part write.
+- A self-removal's need at the grant it lowers is that it give and let grant no less than the self-removal's value.
 - No list, lowering, close, clock or side is read, nor whether a grant stands already: holding more only adds to what could have applied.
 
 ## 2. Content
@@ -152,7 +152,7 @@ A node writes addenda unasked, for what it had received before a cut that the cu
 A commit's evidence is what a node needs to judge its paths: the grant writes and records they rest on, a function of what the node holds now.
 - **Evidence of a commit** for a thing T it writes, at a node: the least set of what the node holds containing
   - every grant write on the commit's key hop, on each grant of the path it states for T (a descent's record grants included) and on the grant a finalize of it ends, whose `until` it is judged by: every kind, whatever its validity or order, each whole (its list inside it), each with the other grant writes of its commit on the same thing;
-  - every closing part of the actor of each grant above, each with the other grant-class parts of its commit on that thing;
+  - every making and closing part of the actor of each grant above, each with the other grant-class parts of its commit on that thing;
   - the creation records of the thing signed as, of every member of that path and of T, and those up their record chains (record blobs, spec/wire.md §3; never a copy of the minting commit);
   - and closed: the evidence of each grant-class part in the set, for the thing it writes, along the path its own commit states.
 - **Of a signature**: a stamp and a delete (spec/sync-store.md §4) each state a path, and the evidence of each is that of a commit stating it.

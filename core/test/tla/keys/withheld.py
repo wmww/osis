@@ -41,7 +41,21 @@ cannot tell the last two apart. L is granted Y later, by a grant of its own. Rul
   unproved  its commit goes with no unit once it fell: L cannot check the key its box holds
   NoGain  as above, for C and for S
   Reads   L reads what was written under KY, but where the other side made it
-Run: python3 withheld.py   (spec passes; untold fails Live; lost and unproved fail Reads; the others fail NoGain)
+
+Then a key whose record went as spent (`gone`). Rita removes Pat from team M (E). M's key j is made before E, or after
+it, or after it and E is in a thing that reads M, so j rests on E by a box alone. Rita's side makes j2, which rests on
+E, supersedes j and carries it. Wes keeps no record of j then. Pat's removal of Rita (E2) comes, a fork, and Wes takes
+Pat's side and rotates. Made apart, a key j3 on Pat's side may supersede and carry j too, or its header and part may
+say so falsely. Nell joins M later on Pat's side. X's key sealed to j goes as j does. What Wes takes j to rest on:
+  spec      all that each key carrying j rests on, by the records held
+  nothing   nothing
+  any       the ends of any commit whose header supersedes j
+  every     the ends that all of those rest on
+  NoGain  Pat comes to open j only where j does not rest on E
+  Alone   Nell opens j where it does not rest on E: spec fails it only where nobody on Pat's side holds j's record and no
+          j3 truly carries j (issues/keys-after-the-build.md)
+Run: python3 withheld.py   (spec passes all but Alone; untold fails Live; lost and unproved fail Reads; the others fail
+NoGain)
 """
 import itertools
 import sys
@@ -134,10 +148,34 @@ def tips(rule):
     return f"{rule:8} pass ({n} keys, {boxes} of them a box for each later reader)"
 
 
+def gone(rule):
+    n, alone = 0, None
+    for made, j3, held in itertools.product(("before", "after", "below"), (None, "true", "false"), (True, False)):
+        if j3 == "true" and made != "before":
+            continue  # nobody on Pat's side opens such a key
+        n += 1
+        where = f"j made {made} E, j3 {j3}, its record {'held elsewhere' if held else 'held by nobody'}"
+        # per key saying it supersedes and carries j: the ends its commit rests on, and those its boxes add
+        says = [({"E"} if made != "below" else set(), {"E"})] + ([({"E2"}, {"E2"})] if j3 else [])
+        heads = [h for h, _ in says]
+        rests = {"nothing": set(), "any": set().union(*heads), "every": set.intersection(*heads), "spec": set().union(*(a for _, a in says))}[rule]
+        carried = rests <= {"E2"}  # the ends Wes's new key rests on
+        if carried and made != "before":
+            return f"{rule:8} FAILS NoGain: {where}"
+        # j3 truly carries j, and is carried in turn; whoever holds the record knows what j rests on, and adds j
+        truth = set() if made == "before" else {"E"}
+        if truth <= {"E2"} and not (carried or j3 == "true" or held and truth <= {"E2"}):
+            alone = alone or where
+    return f"{rule:8} pass ({n} worlds); " + (f"FAILS Alone: {alone}" if alone else "Alone too")
+
+
 if __name__ == "__main__":
     want = {"spec": "pass", "untold": "Live", "absent": "NoGain", "thawed": "NoGain (K1)", "alone": "pending", "unheard": "not heard"}
     out = {r: run(r) for r in want}
     late = {"spec": "pass", "lost": "Reads", "reseal": "NoGain (C)", "anyside": "NoGain (S)", "unproved": "Reads"}
     outs = {r: tips(r) for r in late}
-    print("\n".join([*out.values(), "a key sealed to one not heard of:", *outs.values()]))
-    sys.exit(0 if all(w in out[r] for r, w in want.items()) and all(w in outs[r] for r, w in late.items()) else 1)
+    went = {"spec": "pass (14 worlds); FAILS Alone: j made before E, j3 None, its record held by nobody", "nothing": "NoGain: j made after E, j3 None",
+            "any": "NoGain: j made below", "every": "NoGain: j made after E, j3 false"}
+    outg = {r: gone(r) for r in went}
+    print("\n".join([*out.values(), "a key sealed to one not heard of:", *outs.values(), "a key whose record went:", *outg.values()]))
+    sys.exit(0 if all(w in o[r] for o, wants in ((out, want), (outs, late), (outg, went)) for r, w in wants.items()) else 1)

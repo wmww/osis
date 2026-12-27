@@ -99,7 +99,7 @@ The words of vision/abstract-model.md (thing, aspect, commit, delta, reference, 
 
 ### Permissions and validity
 - **Addendum**: a writer's entry vouching, against a cut, for content it had received (spec/validity.md §2.3).
-- **Close**: a thing's end, at its destruction or its un-making (spec/permissions.md §1.5).
+- **Making**, **close**: when a thing becomes an actor, and its end, at its destruction or its un-making (spec/permissions.md §1.5).
 - **Cut**: a lowering taking a hop of a delta's path below the role the delta needs (spec/validity.md §2.1).
 - **Effective role**: the best role an actor holds on a thing along any path of grants (spec/permissions.md §1.7).
 - **Evidence** of a commit: the role commits a node needs to judge its path (spec/validity.md §3).
@@ -143,7 +143,7 @@ The words of vision/abstract-model.md (thing, aspect, commit, delta, reference, 
 - **Address** of a thing: the name its units go by on the wire (spec/sync.md §1); of a node: a transport URL and its key (spec/sync-transport.md §1).
 - **Blob**: an encrypted commit, chunk, tree node, page or record blob (spec/sync-store.md §1). **Blob ID**: the BLAKE3 hash of a whole one (spec/wire.md §5). **Section**: a commit blob's parts on one thing (spec/crypto.md §4). **Wrap**: a blob's key per unit, sealed or open (spec/crypto.md §4).
 - **Caught up**, **complete pass**, **held elsewhere**: what a node knows of its sources' data (spec/sync-status.md §1, §2).
-- **Certificate**: an entry that carries a role commit or record and no body: a **copy**, a **header-only copy** or a **record blob** (spec/sync-judgement.md §2).
+- **Certificate**: an entry that carries a role commit or record and no body: a **copy** or a **record blob** (spec/sync-judgement.md §2).
 - **Class** of a blob: durable, ephemeral or relay-only (spec/sync-store.md §1); of a peer at a unit: reader, store, open or wanted (spec/sync-opens.md §4).
 - **Dialable key**: a node's P2P transport key, published in its `dial.0` entries (spec/sync-transport.md §1).
 - **Entry**: a blob held under a unit in a node's store; to **log** one is to write it there (spec/sync.md §1).
