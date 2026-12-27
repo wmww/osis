@@ -230,7 +230,7 @@ impl Waits {
 }
 
 impl Core {
-    /// `t`'s record arrives, held by none before: nothing of `t` was forgotten (content on a thing counts as never
+    /// `t`'s record arrives, not held before: nothing of `t` was forgotten (content on a thing counts as never
     /// received only while its record is held), nor is before every pass in flight as it arrives ends (content waiting
     /// on it counts as never received once they end, spec/commits.md §4 Outside the node closure) unless it is
     /// forgotten sooner (a release, lost access), so `t` is `brought` until then (spec/sync-judgement.md §4 Dropped
