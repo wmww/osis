@@ -301,7 +301,7 @@ fn share(w: &mut World, i: usize, t: osis::Tid, j: usize, role: Role) {
 /// Fork party `p` of `t` grants node `j` read or write (`role`, clamped) on its own side: `j` on
 /// `p`'s side, or removed there (`j` is then on `p`'s side), or removed on the other party's
 /// side. That last stays there: a node's side is the trust it recorded, which no grant on the
-/// other side moves (notes/forks.md, Detection and sides), so it reads nothing and the log gives
+/// other side moves (notes/forks.md, Trust and choosing), so it reads nothing and the log gives
 /// it nothing.
 fn side_share(w: &mut World, p: usize, t: osis::Tid, j: usize, role: Role) {
     let role = role.clamp(Role::Read, Role::Write);

@@ -204,12 +204,6 @@ impl Engine {
         self.core.thing_keys(t).current()
     }
 
-    /// Every fork held, shown to its user or not (`State::forks`).
-    #[doc(hidden)]
-    pub fn forks_held(&self) -> Vec<Vec<crate::Taking>> {
-        self.core.forks(usize::MAX, false).0
-    }
-
     /// Whether an act is undecided with nothing trusted (spec/validity.md §5.3).
     #[doc(hidden)]
     pub fn unsettled(&self) -> bool {

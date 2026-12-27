@@ -1,5 +1,5 @@
 //! The readings kept current as commits come and go, against from scratch and against the model, after every move
-//! (spec/validity.md §1 Determined, §5.1).
+//! (spec/validity.md, Determined; §5.1).
 
 use super::{all, as_known, compare, input, made, model_cid, rules, Input};
 use crate::common::{seeded, sharded};

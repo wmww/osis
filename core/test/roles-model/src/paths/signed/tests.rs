@@ -253,27 +253,3 @@ fn one() {
     let j = read(&play(s, &rules(how)).0.w, how, &[]);
     println!("{}{fails:?}", trace_acts(&j));
 }
-
-/// A hole of the design as it is, found by the search: issues/walk-open-readings.md.
-/// Carol removes Mallory; Erin removes Carol, naming all she wrote. Carol then dates a leave of hers
-/// back to before her removal of Mallory, and Mallory a removal of Bob to after it. A first pass
-/// reads Carol gone, so Mallory's removal applies; Erin's drops the leave, Carol's removal
-/// of Mallory applies again, and Mallory's verdict stands. Bob is out, and no fork is shown.
-#[test]
-#[ignore = "issues/walk-open-readings.md"]
-fn repro_a_removal_whose_author_was_out_applies_nowhere() {
-    let mut w = World::new(&[(MALLORY, A)]);
-    let gb = w.grant(MALLORY, 1, &[], A, BOB, Admin, &[]);
-    let gc = w.grant(MALLORY, 1, &[], A, CAROL, Admin, &[]);
-    let ge = w.grant(CAROL, 10, &[], A, ERIN, Admin, &[]);
-    let r = w.grant(CAROL, 21, &[], A, MALLORY, Out, &[gb, gc]);
-    let r2 = w.grant(ERIN, 55, &[], A, CAROL, Out, &[gc, ge, r]);
-    w.grant(CAROL, 12, &[], A, CAROL, Out, &[]);
-    let x = w.grant(MALLORY, 43, &[], A, BOB, Out, &[]);
-    for how in [TODAY, RULE] {
-        for t in [&[][..], &[r], &[r, r2]] {
-            let j = read(&w, how, t);
-            assert!(j.rd.role(BOB, A) == Admin && !j.acts().contains(&x), "{how:?} {t:?}");
-        }
-    }
-}

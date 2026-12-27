@@ -61,7 +61,7 @@ PLANTS = [
     # fork_types
     ("core/store/src/lib.rs", None, "\nfn planted(x: X) { x.forks(); }\n"),
     ("core/commit/src/lib.rs", None, "\nfn planted(x: X) { x.set_trust(&t); }\n"),
-    ("core/keys/src/lib.rs", None, "\nfn planted(_: ForkInfo) {}\n"),
+    ("core/keys/src/lib.rs", None, "\nfn planted(_: Taking) {}\n"),
     ("libs/chat/src/lib.rs", None, "\nfn near_miss(x: X) { x.forks(); }\n"),  # outside core: allowed
     # real_lan_tests
     ("core/sync/tests/it/flows.rs", None, "\nfn planted_lan() { Lan::bind(4242); }\n"

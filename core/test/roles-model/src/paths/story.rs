@@ -1015,7 +1015,7 @@ impl Sim {
         }
         v
     }
-    /// The sides `n` recorded by `t` (notes/write-path.md §1, First received), from its own
+    /// The sides `n` recorded by `t` (the old walk, First received), from its own
     /// history. F1: an explicit lowering it wrote, when it writes it. F2: an explicit lowering R
     /// its walk applied (over what it held and had recorded) just before an update bringing a
     /// write R leaves out, one of the seeds R would have trusted (`seeds`). F3: R and that write
@@ -1477,7 +1477,7 @@ pub fn idle(w: &World, v: &View, rd: &Reading) -> Vec<Vec<Id>> {
     by.into_values().filter(|ps| ps.iter().all(|&i| quiet(i))).collect()
 }
 
-/// What an idle commit may change (notes/write-path.md §1, Each lowering applies once): for
+/// What an idle commit may change (the old walk, Each lowering applies once): for
 /// each `idle` commit (`id` its first part, `parts` all), whether taking it out of the held set
 /// changes what users observe, whether the reading then shows a fork (`forks`, computed once
 /// and only where some commit has an effect), and whether it changes which writes apply (nobody
@@ -1662,7 +1662,7 @@ fn void_checks(w: &World, rules: &Rules, v: &View, rd: &Reading, n: Thing, t: bo
 /// names it, and nowhere else; its content also where a witness's addendum names it), computed
 /// from the story, never from a reading.
 ///
-/// The honest side is per node (notes/write-path.md §1, First received). A node that held
+/// The honest side is per node (the old walk, First received). A node that held
 /// every honest lowering it holds first (`Sim::held_first`, from the receipts: `held first`) is
 /// checked on its own reading: safety, liveness, own path, removal, purge, alike. Any other
 /// (`no order`: the hostile party's write came first or with the removal) has its user choose the honest

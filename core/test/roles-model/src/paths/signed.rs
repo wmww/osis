@@ -510,7 +510,7 @@ fn check_play(seed: u64, r: &Rules, f: &mut crate::Findings<u64>) -> Vec<String>
         return fails;
     }
     f.count("hostile ends", 1);
-    // each lowering held and applied first is trusted (spec/validity.md §5.2 Held first)
+    // each lowering held and applied first is trusted (the old walk's rule, Held first)
     let trust: Set = lows.iter().copied().filter(|&l| j.rd.applied.contains(&l)).collect();
     let calm = judge(&j.w, r, &View { held: j.v.held.clone(), trust: trust.clone() });
     let calm = Judged { rd: calm, w: j.w.clone(), v: j.v.clone(), rules: *r };

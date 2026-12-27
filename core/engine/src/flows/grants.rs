@@ -100,6 +100,10 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
         Actor::Thing(m) if !m.is_public() && !tx.core.is_actor(m) => return Err(Error::NotActor(*m)),
         Actor::Thing(_) => grant.keys = None,
     }
+    // by the actor's own grant it would take nothing, and so apply nowhere (spec/validity.md §1.3)
+    if held == Some(perm_grant(&grant)) {
+        return Ok(Done::default());
+    }
     let mut m = Mutation::new();
     reset_current(tx, &mut m, target, actor)?;
     if let Some(s) = author {

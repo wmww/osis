@@ -546,18 +546,12 @@ fn what_is_owed_covers_every_side() {
     assert!(sides > 10 && went > 10, "{sides} sides, {went} commits whose keys went");
 }
 
+// spec/validity.md §1.3: who grants itself what it has, by that very grant, would take nothing: nothing is written.
 #[test]
-fn probe_regrant() {
+fn a_grant_that_changes_nothing_writes_nothing() {
     let mut w = World::new(2);
     w.make(&["M"]);
     w.mint("d", "M");
-    let d = w.things["d"];
-    let m = w.actor("M");
-    for _ in 0..2 {
-        let r = w.nodes[0].engine.grant(&d, m, &grant(Admin));
-        eprintln!("PROBE {:?}", r.map(|x| x.commits.len()));
-        let tl = w.nodes[0].engine.core.timelines();
-        eprintln!("PROBE {:?}", tl.paths().history(&m, &d));
-        w.nodes.iter().for_each(|p| p.clock.advance(1_000));
-    }
+    let (d, m) = (w.things["d"], w.actor("M"));
+    assert!(w.nodes[0].engine.grant(&d, m, &grant(Admin)).unwrap().commits.is_empty());
 }

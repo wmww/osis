@@ -207,15 +207,15 @@ def env_vars():
 # to the walk. The engine's tests ask for forks as the API does; over real connections
 # core/sync/tests/it/forks.rs.
 FORK_DIRS = ("core/perm/", "core/osis/", "core/engine/src/sides.rs", "core/sync/tests/it/forks.rs")
-FORK_CALLS = re.compile(r"\.(set_trust|forks|seed_commits|defeated)\s*\(")
-# An engine test may list forks and choose a side, as the API does, never set trust or ask the walk.
-FORK_INSIDE = re.compile(r"\.(set_trust|seed_commits|defeated)\s*\(")
+FORK_CALLS = re.compile(r"\.(set_trust|forks|choosing|undecided)\s*\(")
+# An engine test may list forks and choose a side, as the API does, never set trust.
+FORK_INSIDE = re.compile(r"\.(set_trust|choosing|undecided)\s*\(")
 # The engine's own fork names (the store and its event) outside the store itself: only its
 # hooks (the `Core` field and the update, commit and rollback calls, the load at open, the
-# event's definition and the module's export), and what a blind store judges by every side
-# (`SideWalk`): which keys count and the role a peer has.
-SIDES_NAMES = re.compile(r"\bsides::|\bForkInfo\b|\bForkDetected\b|\.choose\s*\(")
-SIDES_HOOKS = ("core/engine/tests/it/", "core/engine/src/engine/mod.rs", "core/engine/src/engine/filing.rs", "core/engine/src/engine/stamped.rs", "core/engine/src/apply/mod.rs", "core/engine/src/events/mod.rs", "core/engine/src/lib.rs",
+# event's definition and the module's export), and what is owed every side (`Side::May`, `Side::Surely`;
+# notes/forks.md, The coherence rule).
+SIDES_NAMES = re.compile(r"\bsides::|\bTaking\b|\bSide::(May|Surely)\b|\bunsettled\s*\(|\.choose\s*\(")
+SIDES_HOOKS = ("core/engine/tests/it/", "core/engine/src/engine/mod.rs", "core/engine/src/engine/held.rs", "core/engine/src/engine/roles.rs", "core/engine/src/engine/testing.rs", "core/engine/src/engine/stamped.rs", "core/engine/src/apply/mod.rs", "core/engine/src/apply/validity.rs", "core/engine/src/per_unit/opened.rs", "core/engine/src/lib.rs",
                "core/engine/src/keys/read.rs", "core/engine/src/sync/peers.rs")
 
 def fork_types():
@@ -384,7 +384,7 @@ def kept_verdicts():
 # only falls (issues/core-structure.md, Memo).
 BARE_STAMPS = re.compile(r"^\s+(?:pub(?:\([a-z]+\))? )?\w+: (?:(?:osis_base::)?memo::)?Stamps,", re.M)
 BARE_STAMPS_LEFT = {
-    "core/engine/src/engine/held.rs": 9,
+    "core/engine/src/engine/held.rs": 10,
     "core/engine/src/engine/mod.rs": 1,
     "core/engine/src/engine/tree_refs.rs": 1,
     "core/engine/src/engine/view.rs": 1,

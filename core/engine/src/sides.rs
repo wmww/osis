@@ -179,7 +179,7 @@ impl State {
     /// The forks held, those open and those its trust settled, each its takings; at most `max` takings, and how many are
     /// left out. `shown`: those on what this node shows alone. Whoever signs any number hides nobody else's: each author's first comes before
     /// anyone's second.
-    pub fn forks(&self, max: usize, shown: bool) -> (Vec<Vec<Taking>>, usize) {
+    fn forks(&self, max: usize, shown: bool) -> (Vec<Vec<Taking>>, usize) {
         let forks = self.timelines().forks();
         let ts = crate::flows::ts_at(self.time.now());
         let (mut left, mut over, mut out) = (max, 0, Vec::new());
@@ -243,6 +243,12 @@ impl crate::engine::Engine {
     /// The forks this node shows its user (`State::forks`).
     pub fn forks(&self, max: usize) -> (Vec<Vec<Taking>>, usize) {
         self.core.forks(max, true)
+    }
+
+    /// Every fork held, shown to its user or not (tests).
+    #[doc(hidden)]
+    pub fn forks_held(&self) -> Vec<Vec<Taking>> {
+        self.core.forks(usize::MAX, false).0
     }
 
     /// Chooses the taking from `actor` (none: the close) in `commit`, one of a fork held (spec/validity.md §5.2);

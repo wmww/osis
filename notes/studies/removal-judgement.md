@@ -131,19 +131,6 @@ Three clauses stay content's own:
 - A settled loop costs its own size when touched. Only admins in good standing can make it large.
 - The walk replays its component from the earliest key touched, and once more for each fork candidate (read).
 
-## What it would replace
-Sizes are rough, by reading.
-
-| | goes | comes |
-|---|---|---|
-| spec/validity.md | §1.3 to §1.6 (passes, dropped set, verdicts, the void check, settling), §5.1 to §5.3 (seeds, failing and void trusted writes, what cannot stand beside, held first, sides deciding together, reach-back): 2,100 of 6,150 words. In §1.4 also that parts fall together; in §2.1 cuts read "as restored" | the rule, its three clauses, trust, open forks: 450 words |
-| spec/permissions.md §2.3 | the conditions of a finalize; the may-grant condition, if dropped | |
-| `core/perm` `paths/walk.rs` | seeds, rounds, passes, verdicts, `keeps`: 1,250 of 2,056 lines. Compiling commits, components and names stay in part | 500 lines: look up, open, settle |
-| `core/perm` `paths/mod.rs` | fork candidates and trial switches: 250 of 841 lines | 50 |
-| `core/engine` `sides.rs` | held first, telling, one walk per choice of sides: 300 of 851 lines | 80 |
-
-Paths, lists, needs, what could have applied (§1.9), evidence and the writer's rule for lists stay. Most of core/perm's hand worlds on verdicts and seeds go with the walk. Fork detection is free, as what is open is the fork, which makes issues/walk-open-readings.md 1 needless.
-
 ## Vouching (notes/studies/removed-acts.md)
 **It fits without a change to the rule.** A vouch is one more way for an act to stand: on its voucher's path, struck by removals of the voucher that do not name both the act and the vouch. What a removed one vouches for falls like what it does.
 

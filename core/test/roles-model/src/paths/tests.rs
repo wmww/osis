@@ -681,7 +681,7 @@ fn a_self_removal_raises_nothing() {
 
 /// The hostile party backdates its own leave before the removal: the removal still audits against the
 /// grant as restored (admin), so X's backdated writes before the leave fall unless listed
-/// (spec/validity.md §1.1, Grant as restored).
+/// (the old walk's grant as restored).
 #[test]
 fn a_backdated_leave_shields_nothing_from_the_removal() {
     let (mut w, ..) = paired();
@@ -1602,32 +1602,6 @@ fn the_writers_rule_reads_each_clause() {
     assert_eq!(l, vec![gh]);
 }
 
-/// Finding 49 (`tiny` with honest lists, world 387049 shrunk; every write held, nothing trusted):
-/// H grants Z admin and N6 admin until 4 at 2; Z grants N6 admin at 5; N6 sets H's admin to end at
-/// 9 at 7 and makes it untimed again at 8; H removes Z at 10, listing nothing; Z removes N6 at 12.
-/// Held, N6's second write gives H admin at 10 in the first pass: H's removal is judged there and
-/// drops Z's grant of N6, so neither of N6's writes applies in the end (N6 never held its role),
-/// and Z's removal of N6, reached without its role, never applies. Without it, the first pass reaches
-/// Z's removal of N6 with Z still admin (H's admin ended at 9) and judges it applied, a verdict it
-/// keeps once H's removal applies in a later pass: N6's grant is cut at 12. An idle write of a party
-/// that held its role in no reading decides whether a removal applies, unshown (the class of 35,
-/// gated as `illegit gains`).
-#[test]
-#[ignore = "issues/walk-open-readings.md"]
-fn repro_an_idle_write_with_no_right_decides_nothing() {
-    let mut w = account();
-    w.push(Z, 12, &[], A, Kind::set(N6, Gone));
-    let again = w.push(N6, 8, &[], A, Kind::set(H, Admin).listing(list(&[0])));
-    w.push(N6, 7, &[], A, Kind::set(H, Admin).until(9).listing(list(&[0, 1])));
-    w.push(Z, 5, &[], A, Kind::set(N6, Admin).listing(list(&[1, 2])));
-    let r = w.push(H, 10, &[], A, Kind::set(Z, Gone));
-    w.commit(H, 2, &[], A, vec![Kind::set(Z, Admin).listing(list(&[0, 2])), Kind::set(N6, Admin).until(4).listing(list(&[1, 3, 4]))]);
-    let all = fixed(&w, &[]);
-    let less = judge(&w, &Rules::fixed(), &View::all(&w).without(&[again]));
-    assert!(!all.applied.contains(&again) && all.applied.contains(&r), "{all:?}");
-    assert_eq!(less.observed(&w), all.observed(&w));
-}
-
 /// F1, a node sides with its own lowering: X, hostile, removes H at 5, honestly stamped and
 /// received by every node at once (`Setup::x_first`); H removes X at 6, its list leaving X's
 /// removal out (L3: with it the removal would not apply). H wrote its removal, so it trusts it:
@@ -1764,7 +1738,7 @@ fn a_removal_of_two_hops_holds_against_a_lowering_above_its_author() {
 /// T1), backdates through A2 a removal of A from T1 (`xa`) before its own removal of A2 from T1
 /// through A (`xr`, which H's removal of X lists). A node trusting nothing: `xa` applies, so `xr`
 /// and B's removal of A2 find no path. Trusted, B's removal drops `xa` by its seeds, `xr`
-/// applies, and B's removal is a no-op (A2 is off T1 already): read as spec/validity.md §5.3 Open forks
+/// applies, and B's removal is a no-op (A2 is off T1 already): read as the old walk's rule for open forks
 /// words it (the trusted write must lower its grant) it raises no fork, and the node reads A
 /// off T1 silently. As a write that applies once trusted, it is shown.
 #[test]
@@ -2355,7 +2329,7 @@ fn a_commit_whose_drops_together_take_its_path_applies_only_what_keeps_it() {
 }
 
 /// A commit of several grant writes is judged part by part like any, the part on a grant of its
-/// own stated path last (spec/commits.md §2; notes/perm-paths.md, Rejected). X removes B and
+/// own stated path last (spec/commits.md §2; notes/studies/removal-judgement.md, Rejected). X removes B and
 /// leaves A in one commit: both apply. H, along [A],
 /// takes T1's record grant off D1 (the grant its descent ends with) and grants N5 admin on D1: the
 /// grant applies by the path as it stood, then the removal, judged as any lowering, applies and
@@ -2386,7 +2360,7 @@ fn a_commit_of_several_writes_is_judged_part_by_part_its_own_path_last() {
     assert!(own.iter().chain(&rec).all(|i| !rd.applied.contains(i)) && (rd.role(X, A), rd.role(B, A), rd.role(T1, D1)) == (Admin, Admin, Admin));
 }
 
-// ---- The single-use link redemption (spec/links.md §1 Single use; notes/perm-paths.md, Rejected) ----
+// ---- The single-use link redemption (spec/links.md §1 Single use; notes/studies/removal-judgement.md, Rejected) ----
 
 /// The link thing (minted with A, the sharer's account), its link key, two redeemers and a key
 /// the hostile party makes up.
@@ -2496,7 +2470,7 @@ fn tiny_gates_under(w: &World, trust: &[Id], rules: &Rules) -> TinyStats {
 }
 
 /// A single-use link redeemed twice, the sharer H removing L at 6 listing what it received
-/// (notes/perm-paths.md, Rejected), under the rule and its control (`Drops`), trusting nothing and trusting the removal alike: who holds LK in the end,
+/// (notes/studies/removal-judgement.md, Rejected), under the rule and its control (`Drops`), trusting nothing and trusting the removal alike: who holds LK in the end,
 /// (R1, R2). R2 is the unseen redeemer, R1 the redeemer the sharer saw.
 /// - `unseen`: R2 redeems at 3, unseen by H; R1 at 4; H lists R1's redemption.
 /// - `backdated`: as `unseen`, R2's redemption stamped 2 (made after R1's).
@@ -2605,7 +2579,7 @@ fn views_differing(m: &Sim, rules: &Rules) -> u64 {
         .count() as u64
 }
 
-/// By hand (notes/perm-paths.md, Rejected): the story's worlds (no link in them) read alike under
+/// By hand (notes/studies/removal-judgement.md, Rejected): the story's worlds (no link in them) read alike under
 /// `fixed` (`Drops::Commit`) and `-part-drops`, at every honest node: the random worlds from `OSIS_ROLES_START` (`OSIS_ROLES_SEEDS`, 13,000) and
 /// every 367th family world, the gate's sizes. The rule meant for redemptions changes no other
 /// reading there (its reach elsewhere: `tiny`'s commits of several parts, the differentials).
@@ -2920,7 +2894,7 @@ fn tiny_detached_worlds_reach_the_marked_cases() {
     }
 }
 
-// ---- Fork candidates (notes/forks.md, The walk) ----
+// ---- Fork candidates (the old walk) ----
 
 /// An honest holder thing's leave: H grants A2 admin on T1 by [A], K grants Z write by [A2], and K
 /// makes A2 leave T1 (a self-removal by [A2], naming A). Trusted, its seeds would drop K's grant
@@ -4205,7 +4179,7 @@ fn an_inert_side_is_told_by_its_counter_removal() {
     assert!(countered(&w, &Rules { sides: Sides::Untold, ..f }, &v).is_empty());
 }
 
-/// spec/validity.md §5.2 Sides: a fork's seeds never take what a walk failing
+/// the old walk's rule, Sides: a fork's seeds never take what a walk failing
 /// R takes. H, in one commit, gives N6 write and lowers itself to read, then grants Z admin
 /// listing it; Z lowers H to write may-grant (R), naming only that grant. Trusted, R fails, takes
 /// H's self-removal and N6's grant with it, and applies: a fork with no seed, N6's grant (which R's

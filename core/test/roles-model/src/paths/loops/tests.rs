@@ -31,7 +31,7 @@ fn team(of: &[Thing]) -> (World, Vec<Id>) {
     (w, g)
 }
 
-/// issues/walk-open-readings.md 4, the critical one: two removed admins take out nobody.
+/// What the old walk got wrong: two removed admins take out nobody.
 #[test]
 fn a_removal_whose_author_was_out_stands_nowhere() {
     let mut w = World::new(&[(MALLORY, A)]);

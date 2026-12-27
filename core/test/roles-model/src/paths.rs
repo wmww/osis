@@ -235,7 +235,7 @@ pub struct Signed {
     pub against: Vec<Id>,
 }
 
-/// How a node records its sides (notes/write-path.md §1, First received).
+/// How a node records its sides (the old walk, First received).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Sides {
     /// The rule: its own lowerings, each a choice (F1, F4); a lowering its walk applied before a
@@ -286,7 +286,7 @@ pub enum Sides {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Rules {
-    /// Control (notes/write-path.md §1, Rejected): a lowering never puts in question the
+    /// Control (the old walk, Rejected): a lowering never puts in question the
     /// grants its own path rests on, read from the held writes, closed (`chain`).
     pub exempt_chain: bool,
     /// An addendum vouches for no commit of its own author (spec/validity.md §2.3 Addenda
@@ -327,7 +327,7 @@ pub struct Rules {
     /// role write only where its own path ends no sooner with it (`writers_keep`). False (control
     /// `-no-end`): only where the removal still applies with it.
     pub own_end: bool,
-    /// How a story node records its sides (`Sim::sides`; notes/write-path.md §1, First
+    /// How a story node records its sides (`Sim::sides`; the old walk, First
     /// received).
     pub sides: Sides,
     /// A may-grant grant needs each hop of its path it reads to give admin or carry the flag
@@ -426,7 +426,7 @@ pub struct Rules {
     /// (spec/validity.md §2.6 Own cover, *taken*), whatever cuts its path later. False:
     /// judged as any cover.
     pub own_cover: bool,
-    /// What a drop takes of the commit it drops a part of (notes/perm-paths.md, Rejected: a
+    /// What a drop takes of the commit it drops a part of (notes/studies/removal-judgement.md, Rejected: a
     /// single-use redemption's grant and its leave).
     pub drops: Drops,
     /// How a holder's close is read (spec/permissions.md §1.5 Close).
@@ -457,7 +457,7 @@ pub enum LeaveNeed {
 }
 
 /// What a cut's list, or a valid addendum against the cut, keeps of a delta it names
-/// (spec/validity.md §2.1 Content).
+/// (spec/validity.md §2.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Answers {
     /// The rule (`fixed`): it answers that cut and the earlier cuts of the same grant: the delta
@@ -478,7 +478,7 @@ pub enum Answers {
     AnyCut,
 }
 
-/// What a drop (a lowering's audit, a trusted write's seeds) takes of a commit (notes/perm-paths.md, Rejected).
+/// What a drop (a lowering's audit, a trusted write's seeds) takes of a commit (notes/studies/removal-judgement.md, Rejected).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Drops {
     /// The rule (`fixed`): a commit's grant-class parts on one thing fall together. A part another
@@ -1783,7 +1783,7 @@ fn role_at(w: &World, p: &Pass, e: Grant, pos: Key) -> Role {
 
 /// Whether a delta along `hops` positioned at `pos`, stamped `ts`, stands for role `r` against the
 /// cuts of its path (`cuts`: on its hops, below `r`), `answers` saying which cut its list or an
-/// addendum answers (spec/validity.md §2.1 Content; `Answers`).
+/// addendum answers (spec/validity.md §2.1; `Answers`).
 #[allow(clippy::too_many_arguments)]
 fn stands(w: &World, rules: &Rules, p: &Pass, hops: &[Grant], pos: Key, ts: u32, r: Role, cuts: &[&Low], answers: &dyn Fn(&Low) -> bool) -> bool {
     let after = |l: &&&Low| w.key(l.id) > pos;
@@ -2136,7 +2136,7 @@ fn judge_afresh(w: &World, rules: &Rules, v: &View) -> Reading {
             continue;
         }
         // void: each failing write the walk does not apply without the other failing writes'
-        // seeds either, or every failing one where none is (spec/validity.md §5.1 Seeds)
+        // seeds either, or every failing one where none is (the old walk's seeds)
         let mut gone: Vec<Id> = failing.clone();
         if rules.void_alone && failing.len() > 1 {
             gone.retain(|&r| {
@@ -2225,7 +2225,7 @@ fn unjustified(w: &World, rules: &Rules, v: &View, rd: &Reading) -> Set {
 /// applied as a may-grant grant where trusted), not trusted and not dropped by a trusted write's
 /// seeds, whose trust changes the reading (what applies, what is valid, the roles), or (`joint`)
 /// a reach-back candidate whose trust beside the others changes it from the others alone.
-/// spec/validity.md §5.3 Open forks asks instead that the walk not apply it, that it apply once trusted and
+/// the old walk's rule for open forks asks instead that the walk not apply it, that it apply once trusted and
 /// lower its grant (finding 21); a removal that applies but whose reach-back the walk cannot undo
 /// (its drops of a lowering that dropped in turn, or of a grant a lowering applied under) changes
 /// the reading once trusted and is shown only by this rule (finding 16). A grant at admin is never
