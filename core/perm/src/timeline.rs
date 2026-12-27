@@ -118,6 +118,8 @@ pub struct Changed {
     pub held: BTreeSet<Tid>,
     /// The things the timeline came to know or know no more (`Timeline::knows`).
     pub known: BTreeSet<Tid>,
+    /// An act was or is undecided with nothing trusted: what may be on some side (`Side`) may have moved.
+    pub unsettled: bool,
 }
 
 impl Changed {
@@ -294,7 +296,9 @@ impl<S: Store> Timeline<S> {
             return out;
         }
         osis_base::costs::count("timeline: commits given", given.len() as u64);
+        out.unsettled = self.paths.unsettled();
         out.walk = self.paths.sync(&Moves { records: &moved, expires: &expiries, gone: &gone, commits: &given }, &carriers);
+        out.unsettled |= self.paths.unsettled();
         self.follow(&mut out);
         out
     }
@@ -313,6 +317,11 @@ impl<S: Store> Timeline<S> {
     }
 
     // ---- trust (spec/validity.md §5): takings, each named as `paths` numbers the parts ----
+
+    /// `Paths::resume`, before anything is given.
+    pub fn resume(&mut self, answers: BTreeSet<WriteId>) {
+        self.paths.resume(answers);
+    }
 
     /// The end of a batch: `Paths::trust_what_stands`.
     pub fn trust_what_stands(&mut self) {
@@ -336,6 +345,11 @@ impl<S: Store> Timeline<S> {
     /// A timeline holding nothing under this one's trust set (tests: a from-scratch evaluation).
     pub fn emptied(&self) -> Timeline {
         Timeline::new(self.paths.trust().iter().copied().collect())
+    }
+
+    /// The takings of held commit `c` from `actor` (none: its closing parts).
+    pub fn takings_from(&self, c: &CommitId, actor: Option<Actor>) -> BTreeSet<WriteId> {
+        self.paths.takings(c).into_iter().filter(|w| self.taking(w).is_some_and(|x| x.1 == actor)).collect()
     }
 
     /// Whom part `w` takes from, with its author: the actor of a grant and its target, or the thing it closes.
@@ -448,7 +462,27 @@ impl<S: Store> Timeline<S> {
 
     /// Whether `w` applies: an act of it stands.
     pub fn is_applied(&self, w: &WriteId) -> bool {
-        self.part_of(w).and_then(|p| self.paths.applies(&p)) == Some(true)
+        self.applies_as(w, Side::Own)
+    }
+
+    /// `is_applied`, read as `side`.
+    pub fn applies_as(&self, w: &WriteId, side: Side) -> bool {
+        self.part_of(w).is_some_and(|p| self.paths.applies_as(&p, side))
+    }
+
+    /// Whether grant write `w` is a cut below `role` (`Paths::cuts`).
+    pub fn cuts(&self, w: &WriteId, role: Role) -> bool {
+        self.part_of(w).is_some_and(|p| self.paths.cuts(&p, role))
+    }
+
+    /// `Paths::cut_by` of grant write `w`.
+    pub fn cut_by(&self, w: &WriteId) -> Option<CommitId> {
+        self.paths.cut_by(&self.part_of(w)?)
+    }
+
+    /// Whether a write at `ts` on (`actor`, `target`) applies.
+    pub fn applied_at(&self, actor: &Actor, target: &Tid, ts: Ts) -> bool {
+        self.log.range(Key::start(ts)..).take_while(|(k, _)| k.ts == ts).any(|(_, g)| *g == (*actor, *target))
     }
 
     /// Whether held role commit `id`, its closing parts `closes`, is an end (spec/commits.md §2 Basis).
@@ -469,9 +503,9 @@ impl<S: Store> Timeline<S> {
         ops.into_iter().chain(closes.iter().map(|i| WriteId(*id, *i))).all(|w| self.paths.end_stands(&w, side))
     }
 
-    /// Whether each of `hops` gives a role just before `at`.
-    pub fn gave_along(&self, hops: &[(Actor, Tid)], at: &Key) -> bool {
-        hops.iter().all(|(h, t)| self.paths.role_before(h, t, at, Side::Own).is_some())
+    /// Whether each of `hops` gives a role just before `at`, read as `side`.
+    pub fn gave_along(&self, hops: &[(Actor, Tid)], at: &Key, side: Side) -> bool {
+        hops.iter().all(|(h, t)| self.paths.role_before(h, t, at, side).is_some())
     }
 
     /// Whether the header of commit `c`'s removal of `actor` on `target` says retain (spec/keys.md §13 Retain); none
@@ -510,8 +544,8 @@ impl<S: Store> Timeline<S> {
         self.paths.unanswered(actor, target)
     }
 
-    /// Whether a write of `new` on (`actor`, `target`) is to take anything it gives now or later, and so carries a
-    /// list (spec/validity.md §1.7).
+    /// Whether a write of `new` on (`actor`, `target`) is to take anything it gives now or later, and so, where it
+    /// gives below admin, carries a list (spec/validity.md §1.7).
     pub fn takes_from(&self, actor: &Actor, target: &Tid, new: Option<Grant>) -> bool {
         let covers = |g: &Grant| new.is_some_and(|n| n.role >= g.role && n.lets_grant() >= g.lets_grant() && n.until.is_none_or(|u| g.until.is_some_and(|x| x <= u)));
         !self.values(actor, target, None, Side::Own).iter().all(covers)
@@ -590,6 +624,24 @@ impl<S: Store> Timeline<S> {
             out.entry(*m).or_insert(*e);
         }
         out
+    }
+
+    /// The highest value (`actor`, `target`) gives now that is alive at `ts`, read as `side`.
+    pub fn grant_as(&self, actor: &Actor, target: &Tid, ts: Ts, side: Side) -> Option<Grant> {
+        self.values(actor, target, None, side).into_iter().find(|g| self.records.closing(actor, g).alive_at(Some(ts)))
+    }
+
+    /// The role each actor's grant on `thing` gives at `ts`, read as `side`, and the earliest `until` among them: the
+    /// answer holds at any later ts before it.
+    pub fn grants_as(&self, thing: &Tid, ts: Ts, side: Side) -> (BTreeMap<Actor, Role>, Option<Time>) {
+        let grants = self.edges_as(side);
+        let (mut out, mut until) = (BTreeMap::new(), None::<Time>);
+        for (a, g) in grants.actors(thing).map(|(a, g)| (*a, self.records.closing(a, g))).filter(|(_, g)| g.alive_at(Some(ts))) {
+            until = until.into_iter().chain(g.until).min();
+            let r = out.entry(a).or_insert(g.role);
+            *r = g.role.max(*r);
+        }
+        (out, until)
     }
 
     /// The floor of `actor`'s grant on `thing` (spec/keys.md §8): what it says, at least that of the
@@ -675,10 +727,10 @@ impl<S: Store> Timeline<S> {
         Arc::new(self.roles_on_without(thing, at, &BTreeSet::new()))
     }
 
-    /// `roles_on` on the current grants at `ts`, and the earliest `until` the walk followed: the
+    /// `roles_on` on the current grants at `ts`, read as `side`, and the earliest `until` the walk followed: the
     /// answer holds at any later ts before it.
-    pub fn roles_on_now(&self, thing: &Tid, ts: Ts) -> (Arc<BTreeMap<Actor, Role>>, Option<Time>) {
-        let grants = self.edges_at(None);
+    pub fn roles_on_now(&self, thing: &Tid, ts: Ts, side: Side) -> (Arc<BTreeMap<Actor, Role>>, Option<Time>) {
+        let grants = self.edges_as(side);
         let (r, u) = View::at(&grants, Some(ts)).roles_to(thing, &BTreeSet::new());
         (Arc::new(r), u)
     }

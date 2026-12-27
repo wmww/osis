@@ -215,11 +215,20 @@ impl Played {
     }
 }
 
-/// Takes the walk's side in every fork `p` holds where it trusts the author or has no side, as a user would:
-/// a node's own default side is of what it received first, so orders differ until the sides agree.
-fn walk_sides(p: &mut Peer) {
-    for d in p.engine.forks(usize::MAX).0.iter().filter(|d| d.side.is_none_or(|s| s.trust)) {
-        p.engine.choose(d.commit, d.op, d.holder, false).unwrap();
+/// Chooses the same taking of each fork at every node holding the same, the least: a node's own side is of what it
+/// received first, so orders differ until the sides agree. A choice may show another fork, which is then the same at all.
+pub fn one_side(p: &mut Peer) {
+    let mut was = None;
+    loop {
+        let forks = p.engine.forks(usize::MAX).0;
+        if forks.is_empty() || was.as_ref() == Some(&forks) {
+            return;
+        }
+        for f in &forks {
+            let least = f.iter().map(|t| (t.commit, t.actor)).min().unwrap();
+            let _ = p.engine.choose(least.0, least.1);
+        }
+        was = Some(forks);
     }
 }
 
@@ -552,7 +561,7 @@ impl<'a> Node<'a> {
     /// snapshot covers.
     fn due(&mut self) {
         self.peer.tick().unwrap();
-        walk_sides(&mut self.peer);
+        one_side(&mut self.peer);
         if !self.keeps_every_body {
             compact(&mut self.peer);
         }

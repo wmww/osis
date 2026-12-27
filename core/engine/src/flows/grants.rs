@@ -278,7 +278,7 @@ fn lowering(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, oth
     // the others removed in the same commit: distinct grants not removed explicitly yet, not the author's
     let mut all = vec![d.actor];
     for o in others {
-        if d.new.is_some() || *o == who || all.contains(o) || grant_of(o).is_none() && !tl.lowered_unaudited(o, &target) {
+        if d.new.is_some() || *o == who || all.contains(o) || grant_of(o).is_none() && !tl.unanswered(o, &target) {
             return Err(Error::Misuse("a removal of several actors removes distinct grants of others"));
         }
         all.push(*o);
@@ -311,8 +311,8 @@ fn lowering(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, oth
 }
 
 impl Engine {
-    /// A lowering by an author that holds admin on `target` only in its own walk trusting the lowering
-    /// (spec/validity.md §5.2 Its own: its own removal not yet answered, a counter-removal): the
+    /// A lowering by an author that holds admin on `target` only with the lowering chosen
+    /// (spec/validity.md §5.2 Its own: it answers its own removal): the
     /// path it states, the basis it names and the rotation it carries, read in a trial holding it
     /// trusted, undone after. `None` where its reading gives it admin, or for a self-removal;
     /// `Permission` where trusting it gives none.
@@ -325,12 +325,9 @@ impl Engine {
             return Ok(None);
         }
         let refused = || Error::Permission { tid: target, needs: Role::Admin };
-        let f = frontier.as_ref().ok_or_else(refused)?;
-        let (new, retain) = written(&self.core, &target, old.as_ref(), d)?;
-        let ops = std::iter::once((d.actor, new.as_ref().map(perm_grant), retain)).chain(others.iter().map(|x| (*x, None, false))).map(|(actor, grant, retain)| osis_perm::GrantOp { target, actor, grant, retain }).collect();
-        let Actor::Key(key) = who else { return Err(refused()) };
-        let r = osis_perm::RoleCommit { id: CommitId([0; 32]), ts, author: author.unwrap_or(self.core.tid()), key, listed: Vec::new(), direct: 0, frontier: Some(std::sync::Arc::new(f.clone())), ops };
-        let (things, direct, _) = self.core.trusting_path(r).ok_or_else(refused)?;
+        frontier.as_ref().ok_or_else(refused)?;
+        let grants: Vec<(Actor, Tid)> = std::iter::once(d.actor).chain(others.iter().copied()).map(|a| (a, target)).collect();
+        let (things, direct, _) = self.core.trusting_path(author.unwrap_or(self.core.tid()), target, &grants, ts).ok_or_else(refused)?;
         let path = osis_commit::Path { purge: 0, things, direct };
         let (d, frontier, others) = (d.clone(), frontier.clone(), others.to_vec());
         self.undone(|tx| {
@@ -450,10 +447,9 @@ impl Engine {
 
     /// Whether an explicit write of `grant` (`None`: a removal) on `actor`'s grant on `target`, stamped
     /// now, carries its author's list (spec/validity.md §1.7): a removal always (without one it is a
-    /// finalize), another write when the grant as restored exceeds it.
+    /// finalize), another write below admin when it takes anything.
     pub fn needs_frontier(&self, target: &Tid, actor: impl Into<Actor>, grant: Option<&Grant>) -> bool {
-        let new = grant.map(perm_grant);
-        new.is_none() || self.core.timelines().get(target).is_some_and(|tl| tl.audits(&actor.into(), target, new, self.core.peek_ts()))
+        crate::apply::validity::lists(&self.core, &actor.into(), target, grant.map(perm_grant), self.core.peek_ts())
     }
 
     /// The frontier grant writes `ops` on `target`, stamped now, carry (spec/validity.md §1.7

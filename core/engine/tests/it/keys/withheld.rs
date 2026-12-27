@@ -35,7 +35,7 @@ impl World {
 
     pub(super) fn role(&self, i: usize, on: &str, who: &str) -> Option<Role> {
         let (t, a) = (self.things[on], self.actor(who));
-        [Admin, Write, Read, Sync].into_iter().find(|r| self.nodes[i].engine.some_reading_gives(&t, &a, *r))
+        [Admin, Write, Read, Sync].into_iter().find(|r| self.nodes[i].engine.may_have(&t, &a, *r))
     }
 }
 

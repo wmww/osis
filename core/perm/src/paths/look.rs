@@ -102,6 +102,16 @@ impl<'a> Look<'a> {
         self.e(grant).is_some_and(|e| self.r.on(e, it.key.last(), END).any(|s| later(self.p.it(s)) && !self.p.it(s).names(&it.id.0) && self.strikes(taking(s))))
     }
 
+    /// The last lowering later than `it` that strikes it, for a grant it rests on.
+    pub fn cut_by(self, it: &Item) -> Option<osis_base::CommitId> {
+        let need = Need::Role(it.gives()?);
+        let cut = |s: &Slot| {
+            let x = self.p.it(*s);
+            x.lowering() && !need.met(x.after()) && !x.names(&it.id.0) && self.strikes(taking(*s))
+        };
+        it.hops.iter().flat_map(|&e| self.r.on(e, it.key.last(), END).rev().find(cut)).map(|s| self.p.it(s)).max_by_key(|x| x.key).map(|x| x.id.0)
+    }
+
     /// Whether `it` is a lowering that stands.
     pub fn lowers(&self, it: &Item) -> bool {
         it.lowering() && self.p.ids.get(&it.id).is_some_and(|&s| self.helps(taking(s)))

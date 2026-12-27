@@ -56,10 +56,8 @@ impl State {
     /// The node's role on `a` by the grants held, whether or not they count for it: a thing let go
     /// loses no role, its release drops it.
     fn role_given(&self, a: &Tid) -> Option<Role> {
-        let roles = self.roles_in(self.timelines(), a);
-        let own = self.key_actors().map(|k| Actor::Key(k.id()));
-        let role = own.chain([Actor::PUBLIC]).filter_map(|x| roles.get(&x).copied()).max();
-        if self.fork_pending(a) { role.max(self.side_role(a)) } else { role }
+        let roles = if self.fork_pending(a) { self.roles_may(a) } else { self.roles_in(a) };
+        self.key_actors().map(|k| Actor::Key(k.id())).chain([Actor::PUBLIC]).filter_map(|x| roles.get(&x).copied()).max()
     }
 
     /// The loss of read on `a`, while this node holds keys or content of it.
@@ -91,7 +89,7 @@ impl State {
             for h in self.ix.held.actors_of(&x) {
                 if !administers(h) {
                     go.extend(h.thing().filter(|t| !t.is_public() && seen.insert(*t)));
-                } else if let Some((w, _)) = tl.paths().last(h, &x) {
+                } else if let Some((w, _)) = tl.paths().last(h, &x, None) {
                     if !crate::waits::held::self_removes(self, &w.0, |m, on| m == h && *on == x) {
                         return false;
                     }

@@ -366,11 +366,6 @@ pub const HOLDS: Aspect<BTreeSet<Ref>> = Aspect::new("holds.0", &CORE);
 // ---- Notifications (`notification~0` on a node thing, spec/sync-set.md §1) ----
 
 codec_enum! {
-    /// The side of a fork a node takes: the removal's author's, or the removed holder's.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum ForkSide { 0 Author, 1 Removed }
-}
-codec_enum! {
     /// Why data from another node was refused.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Refusal { 0 Malformed, 1 DoubleSigned, 2 CollidingRecord }
@@ -382,10 +377,10 @@ codec_enum! {
     pub enum StoreReport { 0 Readable, 1 Fault, 2 Unclosed }
 }
 codec_struct! {
-    /// A fork found: `author` removed `actor` on `target` in write `op` of `commit`; `side`: the
-    /// side this node took.
+    /// A fork open here (spec/validity.md §5.2), one per taking in it: `author` took from `actor` on `thing`, or closed
+    /// `thing` (no `actor`), in `commit`.
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct ForkFound { 0 target: Weak, 1 author: Weak, 2 actor: Actor, 3 commit: CommitId, 4 op: u64, 5 side: Option<ForkSide> }
+    pub struct ForkFound { 0 thing: Weak, 1 author: Weak, 2 actor: Option<Actor>, 3 commit: CommitId }
 }
 codec_struct! {
     /// Stranded on `thing`; `by`: whose writes stranded it.

@@ -35,7 +35,7 @@ pub const PAGE_INDEX: &[u8] = b"pi/";
 pub const SCHEMAS: &[u8] = b"d/";
 /// Records the API layer keeps (identity choices, settings): `u/` + name.
 pub const APP: &[u8] = b"u/";
-/// The sides taken in forks (`crate::sides`), one record.
+/// What must be kept of the trust set (`crate::sides`), one record.
 pub const SIDES: &[u8] = b"sides";
 
 /// A dot as a value (local records).

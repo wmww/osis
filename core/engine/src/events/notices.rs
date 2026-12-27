@@ -80,7 +80,7 @@ impl Note {
 
     /// A fork found.
     pub fn fork(x: ForkFound) -> Note {
-        Note::new(K::Fork(x), "Two admins removed each other: this device took a side. Another side can be chosen.", "")
+        Note::new(K::Fork(x), "People removed each other from a thing, none having seen the other's removal. Choose whose removal stands on this device.", "")
     }
 
     /// Stranded on `thing`; `by`: whose writes stranded it.
@@ -128,7 +128,7 @@ impl Note {
     fn subject(&self) -> Option<Tid> {
         let first = |s: &BTreeSet<Weak>| s.first().map(|w| w.0);
         match &self.kind {
-            K::Fork(x) => Some(x.target.0),
+            K::Fork(x) => Some(x.thing.0),
             K::Stranded(x) => Some(x.thing.0),
             K::LostAccess(x) | K::Mismatch(x) | K::Unreadable(x) => Some(x.thing.0),
             K::Refused(x) => x.author.map(|a| a.0).or_else(|| first(&x.things)),

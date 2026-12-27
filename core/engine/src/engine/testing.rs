@@ -520,7 +520,7 @@ fn commit_digest(m: &super::Meta) -> (CommitDigest, (&osis_base::Time, &crate::e
 /// The role timelines' verdicts `Core::perm_digest` shows: per held thing its roster (`None`: no
 /// timeline), then every applied grant write and every held one not applied, and the keyless
 /// grants.
-type PermParts = (Vec<(Tid, Option<BTreeMap<osis_base::Actor, osis_perm::Grant>>)>, BTreeMap<osis_perm::WriteId, osis_perm::paths::Applied>, BTreeSet<osis_perm::WriteId>);
+type PermParts = (Vec<(Tid, Option<BTreeMap<osis_base::Actor, osis_perm::Grant>>)>, BTreeSet<osis_perm::WriteId>, BTreeSet<osis_perm::WriteId>);
 
 impl super::Core {
     /// `Engine::index_digest`.
@@ -561,7 +561,9 @@ impl super::Core {
             pend,
             duties,
             // the clock, and who this run is
-            hlc: _, mono: _, place: _, session: _, expiring: _, later_sessions: _, took: _, batch: _, alone: _, detect: _,
+            hlc: _, mono: _, place: _, session: _, expiring: _, later_sessions: _, batch: _, alone: _,
+            // its record is compared as the timeline's answers
+            trusted: _,
             // caches of the store and of what is compared here
             states: _, store_rows: _, pages: _, decoded: _, touches: _, bounds: _, tree_roots: _, units: _, facade: _, closure: _,
             // a transaction's work, empty between them
@@ -583,7 +585,7 @@ impl super::Core {
         tables.standing().into_iter().filter(|(n, _)| *n != "redeliver").for_each(|(n, of)| put(n, of.into_iter().filter(|x| acts(n, &x.1)).collect()));
         put("pend", pend.as_ref().map(|t| t.standing()).unwrap_or_default());
         put("keys owed", duties.standing());
-        put("sides", vec![(String::new(), osis_base::hex::encode(&st.sides.encode()))]);
+        put("trusted", st.timelines.answers().iter().map(|w| (format!("{w:?}"), String::new())).collect());
         put("schemas", st.schemas.iter().map(|(k, _)| (k.clone(), String::new())).collect());
         out
     }
@@ -624,7 +626,7 @@ impl super::Core {
             tl
         });
         let get = |t: &Tid| full.as_ref().or_else(|| self.timelines().get(t));
-        let (mut rosters, mut applied, mut dropped) = (Vec::new(), BTreeMap::new(), BTreeSet::new());
+        let (mut rosters, mut applied, mut dropped) = (Vec::new(), BTreeSet::new(), BTreeSet::new());
         for t in held.all_things() {
             let Some(tl) = get(&t) else {
                 rosters.push((t, None));
@@ -632,10 +634,7 @@ impl super::Core {
             };
             rosters.push((t, Some(tl.roster(&t, osis_perm::At::END))));
             for (w, _, _) in tl.held_on(&t) {
-                match tl.applied(&w) {
-                    Some(a) => drop(applied.insert(w, a)),
-                    None => drop(dropped.insert(w)),
-                }
+                if tl.is_applied(&w) { &mut applied } else { &mut dropped }.insert(w);
             }
         }
         (rosters, applied, dropped)

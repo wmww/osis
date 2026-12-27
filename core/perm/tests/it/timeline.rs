@@ -318,7 +318,7 @@ fn roles_now_hold_until_the_earliest_until() {
     let (mut w, a, b, c, t) = three();
     let until = |u| Grant { until: Some(Time(u)), ..Grant::new(Role::Read) };
     w.write(1, 10, a, vec![op(t, b, Some(until(300))), op(t, c, Some(until(200)))], false);
-    let (roles, u) = w.timeline().roles_on_now(&t, ms(20));
+    let (roles, u) = w.timeline().roles_on_now(&t, ms(20), osis_perm::paths::Side::Own);
     assert_eq!((roles.get(&b.into()), roles.get(&c.into())), (Some(&Role::Read), Some(&Role::Read)));
     assert_eq!(u, Some(Time(200)));
 }

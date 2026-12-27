@@ -8,6 +8,7 @@
 //! (`created`), everything else per key of each map. `Timelines` holds perm's timelines over
 //! it, its reads stamped by what they can see (`Read`).
 
+use osis_perm::paths::Side;
 use super::maps::Indexed;
 use osis_base::memo::Stamps;
 use imbl::{OrdMap, OrdSet};
@@ -612,6 +613,7 @@ struct TlStamps {
     things: Stamps,
     known: Stamps,
     closed: Stamps,
+    unsettled: Stamps,
     verdicts: Stamps,
     /// Each grant's history by key `ts` (`Timelines::history_to`), ordered range stamps.
     history: Stamps,
@@ -629,6 +631,7 @@ impl Default for TlStamps {
             things: Stamps::named("timelines: things").restored(),
             known: Stamps::named("timelines: known").restored(),
             closed: Stamps::named("timelines: closed").restored(),
+            unsettled: Stamps::named("timelines: unsettled").restored(),
             verdicts: Stamps::named("timelines: verdicts").restored(),
             history: Stamps::named("timelines: history").restored(),
             stated: Stamps::named("timelines: stated").restored(),
@@ -645,11 +648,12 @@ impl TlStamps {
             Read::Things => &self.things,
             Read::Known(_) => &self.known,
             Read::Closed(_) => &self.closed,
+            Read::Unsettled => &self.unsettled,
             Read::Verdicts(_) => &self.verdicts,
         }
     }
-    fn all(&self) -> [&Stamps; 9] {
-        [&self.whole, &self.into, &self.held, &self.things, &self.known, &self.closed, &self.verdicts, &self.history, &self.stated]
+    fn all(&self) -> [&Stamps; 10] {
+        [&self.whole, &self.into, &self.held, &self.things, &self.known, &self.closed, &self.unsettled, &self.verdicts, &self.history, &self.stated]
     }
     fn read(&self, r: &Read) {
         self.of(r).read(r);
@@ -684,6 +688,8 @@ enum Read {
     Things,
     /// Whether the timeline knows a thing (its record or a grant write on it held).
     Known(Tid),
+    /// What may be on some side, while an act is undecided with nothing trusted (`Timelines::unsettled`).
+    Unsettled,
     /// Whether a closing part closes a thing (`osis_perm::paths::Changed::closes`).
     Closed(Tid),
     /// The walk's verdicts on a held commit's parts: moved by what `Core::timelines_changed`
@@ -743,10 +749,10 @@ impl<'a> On<'a> {
         self.stamps.read(&Read::Held(self.thing));
         self.tl.is_applied(w)
     }
-    /// The lowering whose drops hold grant write `w` (`Timeline::dropped_by`).
-    pub fn dropped_by(&self, w: &osis_perm::WriteId) -> Option<osis_base::CommitId> {
+    /// The lowering that strikes grant write `w` from after it (`Timeline::cut_by`).
+    pub fn cut_by(&self, w: &osis_perm::WriteId) -> Option<osis_base::CommitId> {
         self.stamps.read(&Read::Held(self.thing));
-        self.tl.dropped_by(w)
+        self.tl.cut_by(w)
     }
     /// `actor`'s grant on it just before `point` (`None`: now).
     pub fn grant_at(&self, actor: &Actor, point: Option<osis_perm::Point>) -> Option<osis_perm::Grant> {
@@ -807,7 +813,7 @@ impl<'a> On<'a> {
     /// Whether those of a held commit's ends stand, `closes` its closing parts (`Timeline::stands`).
     pub fn stands(&self, id: &CommitId, closes: &[u32]) -> bool {
         self.stamps.read(&Read::Held(self.thing));
-        self.tl.stands(id, closes)
+        self.tl.stands(id, closes, Side::Own)
     }
 }
 
@@ -823,11 +829,29 @@ impl Timelines {
     /// read alone.
     pub fn closed(&self, thing: &Tid) -> bool {
         self.stamps.read(&Read::Closed(*thing));
-        self.of.paths().closed(thing, None)
+        self.of.paths().closed(thing, None, Side::Own)
+    }
+
+    /// The timeline to ask what may be on some side (`osis_perm::paths::Side`); none while nothing is undecided with
+    /// nothing trusted, so that this node's own reading says all.
+    pub fn unsettled(&self) -> Option<&osis_perm::Timeline> {
+        self.stamps.read(&Read::Unsettled);
+        self.of.paths().unsettled().then_some(&self.of)
+    }
+
+    /// What must be kept of the trust set (`osis_perm::paths::Paths::answers`), unstamped: no verdict reads it.
+    pub(crate) fn answers(&self) -> BTreeSet<osis_perm::WriteId> {
+        self.of.paths().answers()
+    }
+
+    /// The end of a batch (`osis_perm::Timeline::trust_what_stands`): it moves no reading.
+    pub(crate) fn trust_what_stands(&mut self) {
+        self.changes += 1;
+        self.of.trust_what_stands();
     }
 
     /// The timeline for the walk's verdicts on commit `id`'s parts (its deltas' `judge`, its
-    /// closing parts' `status`), read alone (`Read::Verdicts`) where the walk holds the commit;
+    /// closing parts), read alone (`Read::Verdicts`) where the walk holds the commit;
     /// one it does not hold yet is read whole too, as nothing names it before it comes.
     pub fn verdicts(&self, id: &CommitId) -> &osis_perm::Timeline {
         self.stamps.read(&Read::Verdicts(*id));
@@ -919,7 +943,7 @@ impl Timelines {
     /// those alone.
     pub fn roles_on(&self, thing: &Tid, at: osis_perm::At) -> Arc<BTreeMap<Actor, Role>> {
         let roles = match (at.point, at.ts) {
-            (None, Some(ts)) => self.roles.at(*thing, ts, || self.of.roles_on_now(thing, ts)).0,
+            (None, Some(ts)) => self.roles.at(*thing, ts, || self.of.roles_on_now(thing, ts, Side::Own)).0,
             _ => self.of.roles_on(thing, at),
         };
         self.read_into(thing, &roles);
@@ -956,7 +980,7 @@ impl Timelines {
     /// Every actor's effective role on `thing` on the current grants at `ts`, and the earliest
     /// `until` before which they hold, read as `roles_on` is.
     pub fn roles_now(&self, thing: &Tid, ts: osis_base::Ts) -> (Arc<BTreeMap<Actor, Role>>, Option<osis_base::Time>) {
-        let (roles, until) = self.roles.at(*thing, ts, || self.of.roles_on_now(thing, ts));
+        let (roles, until) = self.roles.at(*thing, ts, || self.of.roles_on_now(thing, ts, Side::Own));
         self.read_into(thing, &roles);
         (roles, until)
     }
@@ -989,6 +1013,9 @@ impl Timelines {
 
     /// Stamps what an update changed (`c`).
     fn moved(&mut self, c: &osis_perm::Changed) {
+        if c.unsettled && (!c.held.is_empty() || !c.created.is_empty() || !c.walk.could.is_empty() || !c.walk.closes.is_empty() || !c.walk.grants.is_empty() || c.walk.parts.iter().any(|w| self.of.taking(w).is_some())) {
+            self.stamps.wrote(&Read::Unsettled, true);
+        }
         // the whole of it as role state: a delta coming or going moves no grant write's
         // standing and no grant (what reads a delta's verdict is judged again by `Changed::reached`)
         let w = &c.walk;
@@ -1038,8 +1065,8 @@ impl Timelines {
     /// reports (`osis_perm::paths::Changed::grants`): it is stamped again, so an interval holding
     /// no place is stamped a removal and the stamps follow the places held (`Stamps::wrote_at`).
     fn placed(&mut self, e: &(Actor, Tid), ts: osis_base::Ts) {
-        let paths = self.of.paths();
-        let holds = |p: u64| osis_base::Ts::from_u64(p).is_some_and(|ts| paths.writes_at(&e.0, &e.1, ts));
+        let of = &self.of;
+        let holds = |p: u64| osis_base::Ts::from_u64(p).is_some_and(|ts| of.applied_at(&e.0, &e.1, ts));
         let at = ts.to_u64();
         let gone: Vec<u64> = self.placed.range((*e, at)..=(*e, u64::MAX)).map(|(_, p)| *p).filter(|p| *p != at && !holds(*p)).collect();
         for p in &gone {
@@ -1073,20 +1100,13 @@ impl Timelines {
         self.roles.clear();
         let out = f(&mut self.of);
         // any history may have changed: each place no write holds now goes
-        let paths = self.of.paths();
-        let gone: Vec<Placed> = self.placed.iter().filter(|(e, p)| !osis_base::Ts::from_u64(*p).is_some_and(|ts| paths.writes_at(&e.0, &e.1, ts))).copied().collect();
+        let gone: Vec<Placed> = self.placed.iter().filter(|(e, p)| !osis_base::Ts::from_u64(*p).is_some_and(|ts| self.of.applied_at(&e.0, &e.1, ts))).copied().collect();
         for (e, p) in gone {
             self.placed.remove(&(e, p));
             let placed = &self.placed;
             self.stamps.history.wrote_at(&e, p, |lo, hi| placed.range((e, lo)..=(e, hi)).next().is_none());
         }
         out
-    }
-
-    /// The timeline for a reading that changes it and puts it back (`Timeline::forks`).
-    pub fn aside(&mut self) -> &mut osis_perm::Timeline {
-        self.changes += 1;
-        &mut self.of
     }
 
     /// A point to put the timeline back to (`restore`): a clone of what it holds.
@@ -1117,19 +1137,4 @@ fn walk<T: Ord + Copy>(from: &BTreeSet<T>, next: impl Fn(&T, &mut Vec<T>)) -> BT
         }
     }
     out
-}
-
-/// What a role is read on (layer 1 of the view): this node's own walk (`Timelines`) or one
-/// side's (`SideWalk`). Roles depend on the walk and the trust set alone (notes/forks.md,
-/// Keys and content on a side: nothing below feeds the walk), so the same rules read either.
-pub(crate) trait Walk {
-    /// Every actor's effective role on `thing` on the current grants at `ts`, and the earliest
-    /// `until` before which they hold (`Timeline::roles_on_now`).
-    fn roles_now(&self, thing: &Tid, ts: osis_base::Ts) -> (Arc<BTreeMap<Actor, Role>>, Option<osis_base::Time>);
-}
-
-impl Walk for Timelines {
-    fn roles_now(&self, thing: &Tid, ts: osis_base::Ts) -> (Arc<BTreeMap<Actor, Role>>, Option<osis_base::Time>) {
-        Timelines::roles_now(self, thing, ts)
-    }
 }

@@ -197,7 +197,7 @@ impl Engine {
                     let mut out = String::new();
                     let core = &*tx.core;
                     let _ = write!(out, "{}: role {:?}, usable {:?}", label(core, &t), core.role_here(&t), core.node_role(&t));
-                    let _ = write!(out, "\n  roles now: {:?}", core.roles_in(core.timelines(), &t));
+                    let _ = write!(out, "\n  roles now: {:?}", core.roles_in(&t));
                     key_lines(core, &t, &mut out);
                     let _ = write!(out, "\n  loss: {:?}", core.loss(&t));
                     let cl = &tx.core.ix.closure;

@@ -135,10 +135,10 @@ fn a_side_deletes_only_what_its_writers_stamped() {
     assert!(!e.deletes(&t, &zero, Some(&one)) && !e.deletes(&t, &one, Some(&zero)), "the other side's");
 }
 
-// spec/sync-store.md §3 Readings: a role is asked of each side by itself. One that a side keeps on an actor, and
-// the other side keeps that actor on the thing, has a role on the thing on neither, and is served nothing.
+// spec/sync-store.md §3 Readings: a store serves whoever may have a role on some side, each grant read by itself. So one
+// out of an actor on one side, whose actor is off the thing on the other, is served.
 #[test]
-fn a_role_joins_no_two_sides() {
+fn a_store_serves_whom_it_may_on_some_side() {
     let mut w = World::new(4);
     w.make(&["M", "t"]);
     w.given(&[("M", "#1", Admin), ("t", "M", Admin), ("t", "#3", Sync)]);
@@ -152,10 +152,11 @@ fn a_role_joins_no_two_sides() {
     w.removes(1, "t", "M");
     w.note();
     w.sync(3);
-    assert!(!w.nodes[3].engine.forks(usize::MAX).0.is_empty(), "the store holds the fork");
-    assert!(role(&w, 0).is_some(), "node 0 made the thing");
-    assert_eq!(role(&w, 1), None, "out of the actor on one side, the actor off the thing on the other");
-    w.tell();
+    let e = &w.nodes[3].engine;
+    assert_eq!((role(&w, 0), role(&w, 1)), (Some(Admin), Some(Admin)));
+    // what sync matches says the same
+    let (actors, served) = (e.peer_actors(&w.proven(1)), e.served(&t));
+    assert_eq!(actors.iter().filter_map(|(a, most)| served.get(a).map(|r| *r.min(most))).max(), Some(Admin));
 }
 
 // spec/sync-opens.md §3: a node that reads a thing serves it by its own reading alone, whatever role another side gives
@@ -269,27 +270,22 @@ fn a_grant_that_fell_with_its_author_is_told() {
     }
 }
 
-// spec/sync-store.md §3 Readings, §4 Judged: a store holding more forks than it tries sides of takes of two writers
-// no fork names no delete of what the other stamped, as a side it did not try may have removed the one alone; each still
-// deletes its own.
+// spec/sync-store.md §4 Judged: forks, however many, hold up no delete of one whose own path none of them touches.
 #[test]
-fn a_store_that_tried_not_every_side_takes_no_delete_for_them() {
+fn a_store_takes_a_delete_no_fork_touches() {
+    let mut w = World::new(5);
     let actors = ["A", "B", "C", "D", "E", "F", "G"];
-    for (n, takes) in [(6, true), (7, false)] {
-        let mut w = World::new(5);
-        w.make(&[&actors[..n], &["t"]].concat());
-        let on_t = actors[..n].iter().map(|m| ("t", *m, Read)).chain([("t", "#2", Write), ("t", "#3", Write), ("t", "#4", Sync)]);
-        w.given(&actors[..n].iter().map(|m| (*m, "#1", Admin)).chain(on_t).collect::<Vec<_>>());
-        for m in &actors[..n] {
-            w.removes(0, m, "#1");
-            w.removes(1, m, "#0");
-        }
-        let by: Vec<_> = [2, 3].map(|i| w.nodes[i].engine.signs_as(&w.things["t"]).expect("a writer").by).into();
-        w.note();
-        w.sync(4);
-        let (t, e) = (w.things["t"], &w.nodes[4].engine);
-        assert_eq!(e.forks(usize::MAX).0.len(), n);
-        assert!(e.stamps(&t, &by[0]) && e.deletes(&t, &by[0], Some(&by[0])), "{n} forks: its own");
-        assert_eq!(e.deletes(&t, &by[0], Some(&by[1])), takes, "{n} forks: another's");
+    w.make(&[&actors[..], &["t"]].concat());
+    let on_t = actors.iter().map(|m| ("t", *m, Read)).chain([("t", "#2", Write), ("t", "#3", Write), ("t", "#4", Sync)]);
+    w.given(&actors.iter().map(|m| (*m, "#1", Admin)).chain(on_t).collect::<Vec<_>>());
+    for m in &actors {
+        w.removes(0, m, "#1");
+        w.removes(1, m, "#0");
     }
+    let by: Vec<_> = [2, 3].map(|i| w.nodes[i].engine.signs_as(&w.things["t"]).expect("a writer").by).into();
+    w.note();
+    w.sync(4);
+    let (t, e) = (w.things["t"], &w.nodes[4].engine);
+    assert!(e.core.timelines().unsettled().is_some(), "the store holds the forks");
+    assert!(e.stamps(&t, &by[0]) && e.deletes(&t, &by[0], Some(&by[0])) && e.deletes(&t, &by[0], Some(&by[1])));
 }

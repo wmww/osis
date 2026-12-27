@@ -36,6 +36,6 @@ pub use ephemeral::Written;
 pub use events::{Cause, Event, CommitChange, Origin};
 pub use events::notices::Note;
 pub use identity::Identity;
-pub use sides::{ForkInfo, Side};
+pub use sides::Taking;
 pub use closure::strongs_in;
 

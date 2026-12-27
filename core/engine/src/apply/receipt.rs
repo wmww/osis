@@ -128,63 +128,19 @@ impl Engine {
 }
 
 impl Engine {
-    /// The writers' rule (spec/validity.md §1.8 The list, notes/write-path.md §1 L3) over `list`,
-    /// what this node received resting on the grants `ops` lower on `target`: the commits with
-    /// no grant writes all named; those with grant writes all named where, so named, every
-    /// lowering of `ops` has an unbounded span; else each, in the order received, named where
-    /// no lowering's span with it named is nothing or shorter than without it. Spans are read in
-    /// this node's own walk over what it holds, trusting the lowering (`Core::own_spans`). Cost: a
-    /// timeline copy and walk per grant-class commit, only where a span is bounded.
-    pub(crate) fn writers_list(&self, target: Tid, ops: &[osis_perm::GrantOp], list: BTreeSet<CommitId>) -> BTreeSet<CommitId> {
+    /// What of `list`, the commits this node received resting on the grants `ops` lower on `target`, the list names
+    /// (spec/validity.md §1.8 What a list leaves out): none whose acts all fell here, none that takes from a grant the
+    /// lowering's own path rests on.
+    pub(crate) fn writers_list(&self, target: Tid, ops: &[osis_perm::GrantOp], mut list: BTreeSet<CommitId>) -> BTreeSet<CommitId> {
         let core = &self.core;
-        let who = core.tid();
-        // the lowerings: a self-removal beside them ends its own hop, so has no span to keep
-        let lowering: Vec<bool> = ops.iter().map(|o| !core.acts_as(&o.actor)).collect();
-        if !lowering.contains(&true) {
-            return list;
-        }
-        // as the lowering will be stamped: after everything held
-        let ts = core.peek_ts();
-        let none: crate::engine::write::Records<'_> = &|_| None;
-        let key = core.id.actor().id();
+        let (who, ts, key) = (core.tid(), core.peek_ts(), core.id.actor().id());
+        let grants: Vec<(osis_base::Actor, Tid)> = ops.iter().map(|o| (o.actor, o.target)).collect();
+        let path = crate::engine::write::path_with(core, who, &|_| None, &target, osis_perm::Need::Role(osis_base::Role::Admin), ts).or_else(|| core.trusting_path(who, target, &grants, ts));
         let tl = core.timelines();
-        let (mut classed, base): (Vec<CommitId>, Vec<CommitId>) = list.into_iter().partition(|c| tl.role_commit(c).is_some());
-        classed.sort_by_key(|c| (core.ix.commits.get(c).map(|m| m.received), *c));
-        let commit = |listed: Vec<Tid>, direct, l: &[CommitId]| osis_perm::RoleCommit { id: CommitId([0; 32]), ts, author: who, key, listed, direct, frontier: Some(std::sync::Arc::new(osis_perm::Frontier::new(l.iter().copied()))), ops: ops.to_vec() };
-        // the author's path in its own walk trusting the lowering: where its reading lowered it
-        // (a counter-removal), as that walk reads it with every grant write the list may leave out
-        // taken as a seed
-        let path = crate::engine::write::path_with(core, who, none, &target, osis_perm::Need::Role(osis_base::Role::Admin), ts).or_else(|| core.trusting_path(commit(Vec::new(), 0, &base)));
-        let Some((listed, direct, _)) = path else { return base.into_iter().chain(classed).collect() };
-        let spans = |l: &[CommitId]| {
-            core.own_spans(commit(listed.clone(), direct, l)).into_iter().zip(&lowering).filter(|(_, l)| **l).map(|(s, _)| s).collect::<Vec<_>>()
-        };
-        writers_keep(base, &classed, spans).into_iter().collect()
+        let hops = path.and_then(|(things, direct, _)| tl.path_hops(key, who, &things, direct, target)).unwrap_or_default();
+        list.retain(|c| !tl.paths().unlisted(c, &hops));
+        list
     }
-}
-
-/// L3's procedure (notes/write-path.md §1) over `base` (named whatever) and `classed` (in the order
-/// received), `spans(list)` the lowerings' spans with `list` named: everything where every span
-/// is unbounded with everything named; else `base`, then each of `classed` kept iff with it named
-/// no span is nothing or shorter than without it.
-fn writers_keep(base: Vec<CommitId>, classed: &[CommitId], mut spans: impl FnMut(&[CommitId]) -> Vec<osis_perm::paths::Span>) -> Vec<CommitId> {
-    use osis_perm::paths::Span;
-    let all: Vec<CommitId> = base.iter().chain(classed).copied().collect();
-    if classed.is_empty() || spans(&all).iter().all(|s| *s == Span::Never) {
-        return all;
-    }
-    let mut kept = base;
-    let mut now = spans(&kept);
-    for c in classed {
-        kept.push(*c);
-        let with = spans(&kept);
-        if with.iter().zip(&now).all(|(w, n)| *w != Span::Nothing && w >= n) {
-            now = with;
-        } else {
-            kept.pop();
-        }
-    }
-    kept
 }
 
 /// Leaves out of frontier `f` as many of `out` (in order) as it takes to fit `max` encoded bytes

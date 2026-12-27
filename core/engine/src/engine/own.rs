@@ -19,7 +19,7 @@ use std::collections::BTreeSet;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Owed {
     /// A transaction's end left an own write undone (`Core::writes_own`).
-    ends: bool,
+    pub(super) ends: bool,
     /// Lost blobs to repair, with the things to look for them among (`Engine::relink`).
     pub(crate) relinks: Vec<(BTreeSet<BlobId>, BTreeSet<Tid>)>,
 }

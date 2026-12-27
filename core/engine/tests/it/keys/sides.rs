@@ -1,4 +1,4 @@
-//! Which side of a fork a node is on (spec/validity.md §5.2): the one it heard first, none where one delivery
+//! Which side of a fork a node is on (spec/validity.md §5.1, §5.2): the one it heard first, none where one delivery
 //! brought both, or the one its user chose, for good until it chooses again.
 
 use super::*;
@@ -49,7 +49,12 @@ fn the_side_first_heard_stands_and_one_delivery_orders_nothing() {
     w.hears_of(2, &zero);
     w.nodes[2].engine.end_batch().unwrap();
     let forks = w.nodes[2].engine.forks(usize::MAX).0;
-    assert!(!forks.is_empty() && forks.iter().all(|f| f.side.is_none()), "{forks:?}");
+    assert!(forks.len() == 1 && forks[0].len() == 2 && forks[0].iter().all(|f| !f.stands), "{forks:?}");
+    let (t, zero, one) = (w.things["t"], w.actor("#0"), w.actor("#1"));
+    for f in &forks[0] {
+        assert!(f.thing == t && f.roles.contains_key(&zero) != f.roles.contains_key(&one), "who would hold a role: {f:?}");
+        assert_eq!(Some(f.author), [zero, one].iter().find(|a| f.roles.contains_key(a)).and_then(|a| a.thing()));
+    }
     let mut m = Mutation::new();
     m.set(w.things["t"], &REG, &s("no side")).unwrap();
     assert!(matches!(w.nodes[2].engine.commit(m), Err(Error::Pending(_))), "it writes nothing of it until a side is taken");
@@ -86,16 +91,6 @@ impl World {
         self.note();
         let who = self.node(by);
         self.made[before..].iter().filter(|x| CommitBlob::decode(&x.bytes).unwrap().header.author == who).cloned().collect()
-    }
-
-    /// Node `i` takes the walk's side, the one no choice was needed for, in every fork it is told of, until none
-    /// is left that it trusts its author in.
-    fn takes_the_walks_side(&mut self, i: usize) {
-        for _ in 0..8 {
-            let e = &mut self.nodes[i].engine;
-            let held: Vec<_> = e.forks(usize::MAX).0.into_iter().filter(|f| f.side.is_some_and(|s| s.trust)).collect();
-            held.iter().for_each(|f| e.choose(f.commit, f.op, f.holder, false).unwrap());
-        }
     }
 
     fn on(&self, i: usize, t: &str, who: &str) -> Option<Role> {
@@ -167,9 +162,14 @@ fn orders(n: usize) -> Vec<Vec<usize>> {
     orders(n - 1).into_iter().flat_map(|o| (0..n).map(move |at| { let mut o = o.clone(); o.insert(at, n - 1); o })).collect()
 }
 
-/// Node 3 hears `made` in every order, opened again before its sides are asked for in half of them: taking the
-/// walk's side in what it is told of, it comes to `want`.
-fn every_order_comes_to(w: &mut World, made: &[Vec<Package>], want: impl Fn(&World) -> bool) {
+// §5.1, §5.2: forks over forks. Admins 0, 1 and 2, none hearing another, cross their removals; whatever order a node hears
+// them in, opened again or not, the same choice reads the same.
+#[test]
+fn whatever_it_heard_first_one_choice_reads_alike() {
+    let mut w = World::new(4);
+    w.make(&["t"]);
+    w.given(&[("t", "#1", Admin), ("t", "#2", Admin), ("t", "#3", Read)]);
+    let made: Vec<_> = [(1, "#0"), (0, "#1"), (1, "#2"), (2, "#1")].map(|(by, who)| w.made_by(by, |w| w.removes(by, "t", who))).into();
     for (i, order) in orders(made.len()).iter().enumerate() {
         let mut x = w.copy();
         for k in order {
@@ -178,27 +178,15 @@ fn every_order_comes_to(w: &mut World, made: &[Vec<Package>], want: impl Fn(&Wor
         if i % 2 == 1 {
             x.nodes[3].restart(1).unwrap();
         }
-        x.takes_the_walks_side(3);
-        assert!(want(&x), "{order:?}: {:?} of {:?}", x.nodes[3].engine.roster(&x.things["t"]), x.nodes[3].engine.forks(usize::MAX).0);
+        x.sides(3, 1);
+        assert_eq!(["#0", "#1", "#2"].map(|n| x.on(3, "t", n).is_some()), [false, true, false], "{order:?}");
     }
 }
 
-// §5.2 Sides decide together, §5.3: forks over forks. Admins 0, 1 and 2, none hearing another, cross their removals;
-// whatever order a node hears them in, it is told of every side it was put on, and by those alone can come to the
-// reading of one that never took any.
+// §5.2 Choosing: 1 lowers 0, then removes it; 0, hearing neither, raises node 3 and removes 1 in between. All three are of
+// one fork, those that stand among them.
 #[test]
-fn every_side_a_node_was_put_on_is_told() {
-    let mut w = World::new(4);
-    w.make(&["t"]);
-    w.given(&[("t", "#1", Admin), ("t", "#2", Admin), ("t", "#3", Read)]);
-    let made: Vec<_> = [(1, "#0"), (0, "#1"), (1, "#2"), (2, "#1")].map(|(by, who)| w.made_by(by, |w| w.removes(by, "t", who))).into();
-    every_order_comes_to(&mut w, &made, |w| ["#0", "#1", "#2"].map(|n| w.on(3, "t", n).is_some()) == [false, true, false]);
-}
-
-// §5.2 The counter-removal is a side: 1 lowers 0, then removes it; 0, hearing neither, raises node 3 and removes 1 in
-// between. The second decides nothing beside the first, yet is told, as 0's removal of 1 is another reading.
-#[test]
-fn a_side_that_only_its_counter_removal_shows_is_told() {
+fn a_fork_lists_what_stands_in_it() {
     let mut w = World::new(4);
     w.make(&["t"]);
     w.given(&[("t", "#1", Admin), ("t", "#2", Admin), ("t", "#3", Read)]);
@@ -214,7 +202,7 @@ fn a_side_that_only_its_counter_removal_shows_is_told() {
     }
     assert_eq!(w.admins(3), [false, true]);
     let told = w.nodes[3].engine.forks(usize::MAX).0;
-    assert!(told.iter().any(|f| f.commit == second.last().unwrap().id && f.side.is_some_and(|s| s.trust)), "{told:?}");
+    assert!(told.iter().flatten().any(|f| f.commit == second.last().unwrap().id && f.stands), "{told:?}");
 }
 
 // §5.2 Its own: who made a lowering reads by it, whatever it hears after, opened again too; §5: nothing signed without
@@ -228,7 +216,7 @@ fn a_remover_stands_by_its_own() {
         for _ in 0..2 {
             assert_eq!(w.admins(i), want);
             let f = w.nodes[i].engine.forks(usize::MAX).0;
-            assert!(f.len() == 1 && f[0].side.is_some_and(|s| !s.chosen), "{f:?}");
+            assert!(f.len() == 1 && f[0].iter().all(|t| t.stands == (t.author == w.node(i))), "{f:?}");
             w.nodes[i].restart(1).unwrap();
         }
     }

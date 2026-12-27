@@ -4,6 +4,7 @@
 //! (un-merge or re-merge, spec/crdt.md §4.6). Also the role-commit content rules
 //! osis-commit cannot see (spec/commits.md §2).
 
+use osis_perm::paths::Side;
 use crate::engine::State;
 use crate::engine::write::required_role;
 use crate::engine::{Core, Meta, Owned, Tx, View};
@@ -486,8 +487,8 @@ pub(crate) fn chains(members: impl IntoIterator<Item = Tid>, record: &dyn Fn(&Ti
     mint
 }
 
-/// Whether the path to its `n`th thing, of the grants `hops`, all arrived, gives a role there at `at`, as this node or
-/// a side of a fork it holds reads it. What a list keeps or a later grant restores
+/// Whether the path to its `n`th thing, of the grants `hops`, all arrived, may give a role there at `at`
+/// (spec/validity.md §5.3). What a list keeps or a later grant restores
 /// counts as given (spec/validity.md §2).
 #[allow(clippy::too_many_arguments)]
 fn gives(core: &State, hops: &[(Actor, Tid)], key: KeyActorId, author: Tid, along: &[Tid], direct: osis_base::format::PathMarks, n: usize, at: Point) -> bool {
@@ -502,13 +503,12 @@ fn gives(core: &State, hops: &[(Actor, Tid)], key: KeyActorId, author: Tid, alon
     let held = core.timelines();
     let alone = |h: &(Actor, Tid)| {
         let closed = h.0.thing().is_some_and(|a| held.closed(&a));
-        held.history_to(h, place.ts).gave_along(std::slice::from_ref(h), &place) && !closed
+        held.history_to(h, place.ts).gave_along(std::slice::from_ref(h), &place, Side::Own) && !closed
     };
     if hops.iter().all(alone) {
         return true;
     }
-    let by = |tl: &osis_perm::Timeline| tl.gave_along(hops, &place) || matches!(tl.judge(&one, 0), Some(osis_perm::paths::Content::Valid(_)));
-    by(held) || core.any_side(&on, by)
+    held.gave_along(hops, &place, Side::May) || held.judge(&one, 0, Side::May) == Some(Content::Valid)
 }
 
 /// Notes what the parts of role commit `id` read whole say of keys and of being an actor (`keys::note`), the commit held or
@@ -645,11 +645,11 @@ pub(crate) fn unmaking(core: &State, id: &CommitId, a: &osis_commit::AspectEntry
     a.ak.as_str() == osis_commit::retention::ACTOR && core.ix.said.get(id).is_some_and(|p| p.actor == Some(false))
 }
 
-/// The deltas of commit `id` as they are judged in the reading `tl`: what adds boxes for the grants beside it alone needs
+/// The deltas of commit `id` as they are judged in `tl` read as `side`: what adds boxes for the grants beside it alone needs
 /// read where those apply (spec/keys.md §1 Who adds).
-pub(crate) fn judged_by(core: &State, tl: &osis_perm::Timeline, id: &CommitId, h: &Header, view: &View) -> osis_perm::paths::Commit {
+pub(crate) fn judged_by(core: &State, tl: &osis_perm::Timeline, side: Side, id: &CommitId, h: &Header, view: &View) -> osis_perm::paths::Commit {
     let mut c = read(core, id, h, view, false).deltas();
-    if core.boxes_its_grants(tl, id) {
+    if core.boxes_its_grants(tl, side, id) {
         for p in &mut c.parts {
             if let PartKind::Delta(d) = &mut p.kind && crate::keys::only_added(d.aspect.as_str()) {
                 d.needs = Role::Read;
@@ -783,13 +783,13 @@ impl<'a> Judge<'a> {
         // a closing part holds where the walk applies it (spec/permissions.md §1.5): its body joins then alone
         let closes = if unmaking(core, id, a) { Some(ai as u32) } else { h.destroys().map(|_| request_part(h, 0)) };
         if let Some(i) = closes {
-            return core.timelines().verdicts(id).paths().status(&WriteId(*id, i)) == Some(osis_perm::paths::Status::Applied);
+            return core.timelines().verdicts(id).paths().applies(&WriteId(*id, i)) == Some(true);
         }
         // a point query over what is held, the commit itself held yet or not: a commit is judged
         // as it applies, before the walk takes it
         let tl = core.timelines().verdicts(id);
-        let c = self.readings.entry(*id).or_insert_with(|| judged_by(core, tl, id, h, view));
-        matches!(tl.judge(c, ai as u32), Some(Content::Valid(_)))
+        let c = self.readings.entry(*id).or_insert_with(|| judged_by(core, tl, Side::Own, id, h, view));
+        tl.judge(c, ai as u32, Side::Own) == Some(Content::Valid)
     }
 }
 
@@ -989,9 +989,16 @@ pub(crate) fn self_removal(core: &crate::engine::State, who: &Actor, target: &Ti
     if tl.role(who, &m, At::now(ts)) != Some(Role::Admin) {
         return false;
     }
-    let grants = tl.edges_at(None);
-    let view = osis_perm::graph::View::at(&grants, Some(ts)).patched(*actor, *target, None);
-    view.roles_from(who).get(target).copied() != Some(Role::Admin)
+    let mut grants = tl.edges_at(None);
+    grants.set(*actor, *target, Vec::new());
+    osis_perm::graph::View::at(&grants, Some(ts)).roles_from(who).get(target).copied() != Some(Role::Admin)
+}
+
+/// Whether a write of `new` on (`actor`, `target`) at `ts`, no self-removal, carries its writer's list (spec/validity.md
+/// §1.7 List): a removal, or one giving below admin that takes anything of the grant.
+pub(crate) fn lists(core: &State, actor: &Actor, target: &Tid, new: Option<Grant>, ts: osis_base::Ts) -> bool {
+    let below = new.is_none_or(|g| g.role < Role::Admin || !g.alive_at(Some(ts)));
+    new.is_none() || below && core.timelines().get(target).is_some_and(|tl| tl.takes_from(actor, target, new))
 }
 
 /// The grant writes of a role commit's parts `(thing, ak, fragment)`, each `(target, holder, new
@@ -1067,9 +1074,8 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
     let selfr = |target: &Tid, m: &Actor| self_removal(core, &me, target, m, h.ts);
     // a frontier rides on an explicit write that audits (spec/validity.md §1.7): one
     // below the grant as restored, a removal (of an absent grant too, spec/permissions.md §2.1) included
-    let audits = changed.iter().any(|(target, m, new)| new.is_none() || core.timelines().get(target).is_some_and(|tl| tl.audits(m, target, *new, h.ts)));
-    if h.frontier.is_some() && !audits && !changed.is_empty() {
-        return Err(Error::BadInput("a frontier on a commit that audits nothing"));
+    if h.frontier.is_some() && !changed.iter().any(|(target, m, new)| lists(core, m, target, *new, h.ts)) && !changed.is_empty() {
+        return Err(Error::BadInput("a list on a commit that takes nothing"));
     }
     // a removal of another's grant with no frontier is a finalize (spec/permissions.md §2.3): of
     // a grant not past its `until` it would apply nothing, so a removal written so would cut off
@@ -1085,8 +1091,8 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
                 return Err(Error::BadInput("a removal with no frontier of a grant not past its until"));
             }
             let explicit = !selfr && tl.role(&me, target, At::now(h.ts)) == Some(Role::Admin);
-            if explicit && new.is_some() && tl.audits(m, target, *new, h.ts) {
-                return Err(Error::BadInput("an explicit write that audits with no frontier"));
+            if explicit && new.is_some() && lists(core, m, target, *new, h.ts) {
+                return Err(Error::BadInput("a write that takes from a grant with no list"));
             }
         }
     }

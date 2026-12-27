@@ -50,8 +50,6 @@ impl Core {
         let m = self.ix.commits.remove(id)?;
         crate::retention::drops::follow(&mut self.st.ix, id, m.parts());
         self.ix.held.touch_commit(*id);
-        // the sides taken in its forks go with it
-        crate::sides::forget_commit(self, id);
         osis_base::costs::count("meta: parts indexed", m.view.aspects.len() as u64);
         let had = missing_of(&m);
         self.index_missing(id, &had, &BTreeSet::new());

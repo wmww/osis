@@ -198,10 +198,9 @@ impl Engine {
         self.follow_own()
     }
 
-    /// Whether `who` has at least `role` on `t` on some reading a store of `t` has
-    /// (spec/sync-store.md §3 Readings).
-    pub fn some_reading_gives(&self, t: &Tid, who: &osis_base::Actor, role: osis_base::Role) -> bool {
-        self.judged(|st| st.some_reading_gives(t, who, role))
+    /// Whether `who` may have at least `role` on `t` on some side (spec/sync-store.md §3 Readings).
+    pub fn may_have(&self, t: &Tid, who: &osis_base::Actor, role: osis_base::Role) -> bool {
+        self.judged(|st| st.roles_may(t).get(who) >= Some(&role))
     }
 
     /// A cursor over the commits held from now on (`memo::Feed`; a start lists `commit_ids`).

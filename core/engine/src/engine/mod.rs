@@ -564,12 +564,10 @@ pub enum Step {
 pub(crate) struct CoreMark {
     ix: Indexes,
     timelines: held::TlMark,
-    sides: crate::sides::Sides,
+    trusted: crate::sides::Kept,
     schemas: JMap<String, Arc<osis_schema::Schema>>,
     events: (usize, usize),
     pub(crate) work: work::Work,
-    /// `took`'s length.
-    took: usize,
     /// `store_rows`: a row written alone (a commit record, a leftover) changes no index.
     records: u64,
 }
@@ -606,7 +604,8 @@ pub struct Core {
     pub place: u64,
     /// Page indexes of the cached states kept paged in the store.
     pub pages: HashMap<(Tid, Ak), pages::StatePages>,
-    pub detect: bool,
+    /// What is kept of the trust set, and the forks told of.
+    pub(crate) trusted: crate::sides::Kept,
     /// What the running transaction has yet to settle.
     pub(crate) work: work::Work,
     /// What the keys owed are judged by.
@@ -640,11 +639,8 @@ pub struct Core {
     pub(crate) listeners: listing::Listeners,
     /// Someone may listen to backlinks (`Engine::watch_references`).
     pub(crate) refs_watched: bool,
-    /// The commits the walk took fresh in the running batch (`Changed::fresh`): first held after
-    /// the same reading, in whatever turn the walk took them (spec/validity.md §5.2 No order, no
-    /// side). A batch is a delivery (`Engine::begin_batch`), else a writer step.
-    pub(crate) took: Vec<CommitId>,
-    /// A delivery's batch runs (`Engine::begin_batch`): its writer steps end no batch.
+    /// A delivery's batch (spec/validity.md §5.1) runs (`Engine::begin_batch`): its writer steps end no batch. Outside
+    /// one each writer step is a batch.
     pub(crate) batch: bool,
     /// What the node owes of its own, left for its input's end (`own::Owed`).
     pub(crate) own_owed: own::Owed,
@@ -884,12 +880,8 @@ impl Core {
     pub fn update_timelines(&mut self) {
         let _s = osis_base::costs::span("timelines");
         if let Some(changed) = self.walk_held() {
-            let detect = self.detect.then(|| changed.clone());
-            self.timelines_changed(changed);
-            if let Some(c) = detect {
-                crate::sides::after_update(self, &c);
-                self.took.extend(c.fresh);
-            }
+            self.timelines_changed(changed.clone());
+            crate::sides::after_update(self, &changed);
         }
     }
 
@@ -920,7 +912,6 @@ impl Core {
         self.closure.committed();
         self.ix.commit();
         self.schemas.commit();
-        self.sides.commit();
         self.work.written.clear();
         self.work.counted.clear();
         self.work.dirty = false;
@@ -942,11 +933,10 @@ impl Core {
         CoreMark {
             ix: self.ix.clone(),
             timelines: self.timelines.mark(),
-            sides: self.sides.clone(),
+            trusted: self.trusted.clone(),
             schemas: self.schemas.clone(),
             events: self.events.queued(),
             work: self.work.clone(),
-            took: self.took.len(),
             records: self.store_rows.get(),
         }
     }
@@ -963,7 +953,6 @@ impl Core {
     fn moved_since(&mut self, m: &CoreMark) -> Vec<&'static str> {
         [
             ("indexes", self.ix.writes() != m.ix.writes()),
-            ("sides", self.sides.writes() != m.sides.writes()),
             ("schemas", self.schemas.writes() != m.schemas.writes()),
             ("events", self.events.queued() != m.events),
             ("work", self.work.moved_since(&m.work)),
@@ -982,7 +971,7 @@ impl Core {
     /// puts back the stamps of what is put back here by value (`Stamps::restored`).
     pub(crate) fn rollback_to(&mut self, mut m: CoreMark) {
         let changed = self.changed_since(&m);
-        self.sides = std::mem::take(&mut m.sides);
+        self.trusted = std::mem::take(&mut m.trusted);
         if changed {
             // the node closure's follower, if it acted on what goes back (`closure::Follow`)
             self.closure.rolled_back();
@@ -993,8 +982,7 @@ impl Core {
             }
         }
         // the held set keeps its queues (`Held::restore`), and the timelines go back beside it:
-        // the walk at the mark took every change before it (`mark`), the sides' trust set
-        // included; validity flags are restored with `commits`
+        // the walk at the mark took every change before it (`mark`), its trust set included; validity flags are restored with `commits`
         let held = std::mem::take(&mut self.ix.held);
         let old_held = std::mem::replace(&mut m.ix.held, held);
         self.ix = m.ix;
@@ -1003,7 +991,6 @@ impl Core {
         self.schemas = m.schemas;
         self.events.truncate(m.events);
         self.work = m.work;
-        self.took.truncate(m.took);
     }
 
     /// Begins new plain and expiring sessions (spec/crdt.md §2.1), once an own session-form
@@ -1074,7 +1061,6 @@ impl Core {
                 kept_on: memo::Cutoff::new("history holds targets"),
                 id,
                 timelines: held::Timelines::default(),
-                sides: crate::sides::Sides::default(),
                 ix: Indexes::default(),
                 schemas: JMap::default(),
                 time: Default::default(),
@@ -1085,7 +1071,7 @@ impl Core {
             states: HashMap::new(),
             place: 0,
             pages: HashMap::new(),
-            detect: false,
+            trusted: Default::default(),
             duties: Default::default(),
             flows: Default::default(),
             units: Default::default(),
@@ -1103,7 +1089,6 @@ impl Core {
             events: Events::default(),
             listeners: Default::default(),
             refs_watched: false,
-            took: Vec::new(),
             batch: false,
             own_owed: Default::default(),
             own_partway: 0,
@@ -1575,7 +1560,6 @@ impl Engine {
         })?;
         e.bootstrap()?;
         e.land()?;
-        e.start_detection();
         Ok(e)
     }
 
@@ -1773,20 +1757,24 @@ impl Engine {
         r.and_then(|v| landed.map(|()| v))
     }
 
-    /// Begins a delivery's batch, one input: what the writer steps take until `end_batch` is
-    /// first held after the same reading (`Core::took`; spec/validity.md §5.2 No order, no side),
-    /// and this node writes nothing of its own until then (`own`).
+    /// Begins a delivery's batch, one input: this node trusts nothing of what the writer steps take until `end_batch`
+    /// (spec/validity.md §5.1), and writes nothing of its own until then (`own`).
     pub fn begin_batch(&mut self) {
         self.core.batch = true;
-        self.core.took.clear();
     }
 
-    /// Ends a delivery's batch (`begin_batch`): what this node owes of its own is written
+    /// Ends a delivery's batch (`begin_batch`): what stands is trusted, and what this node owes of its own is written
     /// (`write_own`). Whether anything ran.
     pub fn end_batch(&mut self) -> Result<bool> {
         self.core.batch = false;
-        self.core.took.clear();
-        self.landing(Engine::write_own)
+        self.landing(Engine::batch_ends)
+    }
+
+    /// The end of a batch (`Core::batch_ends`), then this node's own writes.
+    fn batch_ends(&mut self) -> Result<bool> {
+        let moved = !self.partway() && self.core.batch_ends();
+        self.core.own_owed.ends |= moved;
+        self.write_own()
     }
 
     /// `f` as one writer step: its transactions end no step of their own, the step ends once
@@ -1835,17 +1823,13 @@ impl Engine {
         if self.depth > 0 {
             return Ok(());
         }
-        if !self.core.batch {
-            self.core.took.clear();
-        }
         self.depth += 1;
         let was = std::mem::replace(&mut self.core.alone, false);
         let r = self.settle_outside();
         self.core.alone = was;
         self.depth -= 1;
-        // the step is an input of its own outside a batch: its own writes now (`own`)
-        
-        r.and_then(|()| self.write_own().map(drop))
+        // the step is a batch of its own outside a delivery's
+        r.and_then(|()| self.batch_ends().map(drop))
     }
 
     /// What sync states between transactions moved (`Engine::passes_in_flight`,
@@ -2073,13 +2057,6 @@ impl Engine {
             // continued at open saved for the next
             self.run(|_| Ok(()))?;
         }
-        self.start_detection();
         Ok(())
-    }
-
-    /// Fork detection on, once the store is loaded (`crate::sides`): what arrives from here
-    /// on may raise one.
-    fn start_detection(&mut self) {
-        self.core.detect = true;
     }
 }

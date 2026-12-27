@@ -14,7 +14,8 @@ use crate::sync::{Holding, Proved, Unit, UnitKind};
 use osis_base::{Actor, CommitId, CreationRecord, KeyActorId, Role, Tid};
 use osis_blob::{Along, Certificates, Stamp};
 use osis_crypto::{KeyActor, SigningSecret, VerifyingKey};
-use osis_perm::{At, Grant, Need};
+use osis_perm::Need;
+use osis_perm::paths::Side;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -25,27 +26,16 @@ pub struct Prover {
     pub record: Option<CreationRecord>,
 }
 
-/// By what a peer has a role on a thing here.
+/// By what a peer has a role on a thing here: an actor it counts as.
 ///
-/// Invariant: a role is had in one reading. What one reading gives a peer on an actor says nothing of another's
-/// grants to that actor, so a role on a thing that sides judge is the peer's own, and stands for no actor.
+/// Invariant: a role is had in one reading. What this node's own gives a peer on an actor says nothing of who may hold
+/// a role on some side, nor the other way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum By {
-    /// An actor it counts as, in this node's own reading.
+    /// In this node's own reading.
     Actor(Actor),
-    /// This thing, which forks reach: the greatest role a reading of it gives the peer, each judged whole.
-    Sides(Tid),
-}
-
-impl By {
-    /// Its kind and the ID it is of, as what keeps one writes it.
-    pub fn parts(&self) -> (u8, &[u8]) {
-        match self {
-            By::Actor(Actor::Thing(t)) => (0, t.as_bytes()),
-            By::Actor(Actor::Key(k)) => (1, &k.0),
-            By::Sides(t) => (2, t.as_bytes()),
-        }
-    }
+    /// On some side of the forks held (spec/validity.md §5.3): by what a thing kept in a blind store is served.
+    May(Actor),
 }
 
 /// What a peer is served as, and what a thing is served to (`Engine::peer_actors`, `Engine::served`): the peer's
@@ -59,90 +49,37 @@ pub struct SignsAs {
     pub key: SigningSecret,
 }
 
-/// Whom a peer counts as (`State::counts_as`) per reading: a side's by the trust set its walk is the timeline with
-/// (a side's timeline is this node's with that set), this node's own by none.
-type Counted = BTreeMap<Option<BTreeSet<osis_perm::WriteId>>, BTreeMap<Actor, Role>>;
-
-/// One reading of a thing at a store (spec/sync-store.md §3): this node's own, or a side's.
-pub(super) enum Reading<'a> {
-    Own,
-    Side(&'a crate::sides::SideWalk),
-}
-
 impl State {
-    /// `f` over each reading of `t` this node answers by: its own, and, kept in a blind store or held by no
-    /// side of a fork reaching it, each side's.
-    fn readings<T>(&self, t: &Tid, mut f: impl FnMut(&Reading<'_>) -> T) -> Vec<T> {
-        let mut out = vec![f(&Reading::Own)];
-        if self.ix.closure.class(t) != Some(Class::Read) {
-            out.extend(self.side_walks(&self.forks_reaching(t)).iter().map(|w| f(&Reading::Side(w))));
-        }
-        out
+    /// How a role on `t` is read for others here (spec/sync-store.md §3): by this node's own reading where it reads `t`,
+    /// else by what may be on some side.
+    fn read_as(&self, t: &Tid) -> Side {
+        let own = self.ix.closure.class(t) == Some(Class::Read) || self.timelines().unsettled().is_none();
+        if own { Side::Own } else { Side::May }
     }
 
-    /// `actor`'s grant on `t` alive now in reading `r`.
-    pub(super) fn grant_in(&self, r: &Reading<'_>, t: &Tid, actor: &Actor) -> Option<Grant> {
-        match r {
-            Reading::Own => self.grant_held(t, actor),
-            Reading::Side(w) => self.grant_on_side(w, t, actor),
-        }
-    }
-
-    /// `actor`'s grant on `t` alive now on side `w` of a fork.
-    pub(crate) fn grant_on_side(&self, w: &crate::sides::SideWalk, t: &Tid, actor: &Actor) -> Option<Grant> {
-        self.time.at(|now| {
-            let g = w.tl.roster(t, At::now(crate::flows::ts_at(now))).get(actor).copied();
-            (g, g.and_then(|g| g.until).map(|u| u.0).filter(|u| *u > now))
-        })
-    }
-
-    /// The role a peer that proved `p` has on `t` here: the greatest a reading of `t` gives, each judged whole by
-    /// itself.
-    ///
-    /// Invariant: no role joins two sides: one removed from an actor on one side, the actor from the thing on the
-    /// other, has none.
+    /// The role a peer that proved `p` has on `t` here.
     fn peer_role_now(&self, t: &Tid, p: &Proved) -> Option<Role> {
-        self.peer_role_counted(t, p, &mut Counted::new())
+        let side = self.read_as(t);
+        self.counts_as(side, p).iter().filter_map(|(a, most)| self.grant_by(side, t, a).map(|g| g.role.min(*most))).max()
     }
 
-    /// `peer_role_now`, whom the peer counts as in each reading (`counts_as`, which reads no `t`) taken from
-    /// `counted` or put there: asked of every thing forks reach, it is read once per reading, not per thing.
-    fn peer_role_counted(&self, t: &Tid, p: &Proved, counted: &mut Counted) -> Option<Role> {
-        let roles = self.readings(t, |r| {
-            let key = match r {
-                Reading::Own => None,
-                Reading::Side(w) => Some(w.tl.trusted()),
-            };
-            let counts = counted.entry(key).or_insert_with(|| self.counts_as(r, p));
-            self.role_in(r, t, counts)
-        });
-        roles.into_iter().flatten().max()
-    }
-
-    /// Whether `t` is answered for by more readings than this node's own.
-    fn read_by_sides(&self, t: &Tid) -> bool {
-        self.ix.closure.class(t) != Some(Class::Read) && !self.forks_reaching(t).is_empty()
-    }
-
-    /// What `Engine::peer_actors` gives: `counts_here`, and for each thing here that forks
-    /// reach the peer's role on it (`served_now`).
+    /// What `Engine::peer_actors` gives.
     fn peer_actors_now(&self, p: &Proved) -> Roles {
         let mut out = self.counts_here(p);
-        if !self.forks_held().is_empty() {
-            let mut counted = Counted::new();
-            for t in self.ix.closure.things().copied().filter(|t| self.read_by_sides(t)).collect::<Vec<_>>() {
-                out.extend(self.peer_role_counted(&t, p, &mut counted).map(|r| (By::Sides(t), r)));
-            }
+        if self.timelines().unsettled().is_some() {
+            out.extend(self.counts_as(Side::May, p).into_iter().map(|(a, r)| (By::May(a), r)));
         }
         out
     }
 
-    /// Each actor `t`'s roster gives a role, with it; where forks reach `t`, whoever a side of it gives one
-    /// (`peer_role_now`).
+    /// Each actor `t`'s roster gives a role, with it.
     fn served_now(&self, t: &Tid) -> Roles {
-        match self.read_by_sides(t) {
-            true => Roles::from([(By::Sides(*t), Role::Admin)]),
-            false => self.roster_of(t).into_iter().map(|(a, g)| (By::Actor(a), g.role)).collect(),
+        match self.timelines().unsettled().filter(|_| self.read_as(t) == Side::May) {
+            Some(tl) => self.time.at(|now| {
+                let (g, until) = tl.grants_as(t, crate::flows::ts_at(now), Side::May);
+                (g.into_iter().map(|(a, r)| (By::May(a), r)).collect(), until.map(|u| u.0))
+            }),
+            None => self.roster_of(t).into_iter().map(|(a, g)| (By::Actor(a), g.role)).collect(),
         }
     }
 
@@ -159,7 +96,7 @@ impl State {
         if let (Some(on), None) = (self.timelines().on(t), role) {
             let fell = on.actors_held().filter(|a| of(a)).flat_map(|a| on.held_by(*a)).filter(|(w, _, o)| o.grant.is_some() && !on.is_applied(w));
             for (w, c, _) in fell {
-                match on.dropped_by(&w) {
+                match on.cut_by(&w) {
                     Some(d) => drop(out.insert(d)),
                     None => out.extend(self.hops_ended(t, &on, &c.id)),
                 }
@@ -188,16 +125,14 @@ impl State {
         against.iter().flat_map(|c| self.hops_ended(t, &on, c)).collect()
     }
 
-    /// The least role of the grants the path `by` states to `t` rests on, in reading `r`; none where one gives
-    /// nothing.
-    fn path_role(&self, r: &Reading<'_>, by: &Along, t: &Tid) -> Option<Role> {
-        let key = self.along_key(by)?;
-        let path = by.path.to(t);
-        let hops = match r {
-            Reading::Own => self.timelines().path_hops(key, by.author, path, by.path.direct, *t)?,
-            Reading::Side(w) => w.tl.path_hops(key, by.author, path, by.path.direct, *t)?,
-        };
-        hops.iter().map(|(a, x)| self.grant_in(r, x, a).map(|g| g.role)).min().flatten()
+    /// The grants the path `by` states to `t` rests on.
+    fn along_hops(&self, by: &Along, t: &Tid) -> Option<Vec<(Actor, Tid)>> {
+        self.timelines().path_hops(self.along_key(by)?, by.author, by.path.to(t), by.path.direct, *t)
+    }
+
+    /// Whether `hop` gives write now, read as `side`.
+    fn writes_by(&self, side: Side, hop: &(Actor, Tid)) -> bool {
+        self.grant_by(side, &hop.1, &hop.0).is_some_and(|g| g.role >= Role::Write)
     }
 
     fn along_key(&self, by: &Along) -> Option<KeyActorId> {
@@ -378,25 +313,22 @@ impl Engine {
         self.judged(|st| VerifyingKey::from_slice(&st.keys_of(&st.along_key(by)?)?.sign).ok())
     }
 
-    /// Whether a store of `t` takes a stamp signed along `by` (spec/sync-store.md §4 Judged): its path gives write
-    /// on `t` in one of the readings here, now.
+    /// Whether a store of `t` takes a stamp signed along `by` (spec/sync-store.md §4 Judged): its path may give write on
+    /// `t`, now.
     pub fn stamps(&self, t: &Tid, by: &Along) -> bool {
-        self.judged(|st| st.readings(t, |r| st.path_role(r, by, t) >= Some(Role::Write)).contains(&true))
+        self.judged(|st| st.along_hops(by, t).is_some_and(|hops| hops.iter().all(|h| st.writes_by(st.read_as(t), h))))
     }
 
-    /// Whether a store of `t` takes a delete signed along `by` of an entry stamped along `stamp`: its path gives
-    /// write in every reading in which the stamp's does, and in one at least. Where not every side was tried, that
-    /// is known of one signed as the stamp is alone.
+    /// Whether a store of `t` takes a delete signed along `by` of an entry stamped along `stamp` (spec/sync-store.md §4
+    /// Judged): its path may give write, and each grant of it surely does or is one of the stamp's path.
     ///
-    /// Invariant: no side of a fork deletes what a writer of another alone stamped, be it one not tried.
+    /// Invariant: no side of a fork deletes what a writer of another alone stamped.
     pub fn deletes(&self, t: &Tid, by: &Along, stamp: Option<&Along>) -> bool {
         self.judged(|st| {
-            let writes = |r: &Reading<'_>, a: &Along| st.path_role(r, a, t) >= Some(Role::Write);
-            if stamp.is_some_and(|s| s != by) && st.read_by_sides(t) && !st.every_side_tried(t) {
-                return false;
-            }
-            let each = st.readings(t, |r| (writes(r, by), stamp.is_some_and(|s| writes(r, s))));
-            each.iter().any(|x| x.0) && each.iter().all(|(d, s)| *d || !*s)
+            let side = st.read_as(t);
+            let sure = if side == Side::Own { Side::Own } else { Side::Surely };
+            let of_stamp = stamp.and_then(|s| st.along_hops(s, t)).unwrap_or_default();
+            st.along_hops(by, t).is_some_and(|hops| hops.iter().all(|h| st.writes_by(side, h) && (of_stamp.contains(h) || st.writes_by(sure, h))))
         })
     }
 

@@ -20,9 +20,6 @@ pub struct State {
     /// for the node, so a reader opening a paged state reads it as the writer laid it out.
     pub key_salt: [u8; 32],
     pub(crate) timelines: held::Timelines,
-    /// The sides taken in forks (`crate::sides`), the walk's trust set; `detect`:
-    /// fork detection is on (after open: a held set loaded again has no arrivals).
-    pub sides: crate::sides::Sides,
     /// The local schema of each app AK, registered or written with here (`records::SCHEMAS`):
     /// typed views for undo and large-value write-back, also after a restart (snapshots need
     /// none). Never from the wire. Indexed: a failed transaction's registration goes with its
@@ -36,7 +33,7 @@ pub struct State {
     /// (`Mutation::sign_as`) and open what is boxed to them. Derived: each is held exactly while
     /// `Engine::hold_link` or a followed link names it. In memory only.
     pub link_actors: memo::Stamped<osis_base::KeyActorId, Arc<osis_crypto::KeyActor>>,
-    /// What the forks held give each thing.
+    /// What is derived of the forks held.
     pub(crate) fork_views: crate::sides::Views,
     /// What is derived of things' keys.
     pub(crate) keys: crate::keys::read::Views,
@@ -65,13 +62,12 @@ impl State {
     /// they stand (persistent maps: a pointer copy a field), the memos, cutoffs and clock shared
     /// with this state's, so a read at the view takes and keeps derived values by the view rule.
     pub(crate) fn view_copy(&self) -> State {
-        let State { ix, id, key_salt, timelines, sides, schemas, time, keys, link_actors, retained, kept_on, fork_views, followed, reach, kept_at_readers, flights, loose } = self;
+        let State { ix, id, key_salt, timelines, schemas, time, keys, link_actors, retained, kept_on, fork_views, followed, reach, kept_at_readers, flights, loose } = self;
         State {
             ix: ix.clone(),
             id: id.clone(),
             key_salt: *key_salt,
             timelines: timelines.clone(),
-            sides: sides.clone(),
             schemas: schemas.clone(),
             time: time.share(),
             keys: keys.share(),

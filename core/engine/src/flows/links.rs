@@ -229,7 +229,7 @@ impl Engine {
         let Some(tl) = core.timelines().get(k) else { return false };
         core.on_thing(k).filter_map(|c| tl.role_commit(&c)).any(|mc| {
             let l = Actor::Key(mc.key);
-            mc.author == *k && mc.ops.iter().any(|o| o.target == *k && o.grant.is_some() && o.actor != l && core.joins(&o.actor)) && tl.lowered_unaudited(&l, k)
+            mc.author == *k && mc.ops.iter().any(|o| o.target == *k && o.grant.is_some() && o.actor != l && core.joins(&o.actor)) && tl.unanswered(&l, k)
         })
     }
 
@@ -271,7 +271,7 @@ impl Engine {
         let tl = self.core.timelines().get(k)?;
         let named: BTreeSet<Actor> = tl.held_on(k).filter(|(_, _, o)| o.grant.is_some_and(|g| g.may_grant) && Some(o.actor) != mint).map(|x| x.2.actor).collect();
         let l = named.iter().copied().find(|a| a.thing().is_none())?;
-        Some((l, named.into_iter().filter(|a| tl.paths().restored(a, k).1.is_some()).collect()))
+        Some((l, named.into_iter().filter(|a| tl.unanswered(a, k) || tl.paths().values(a, k, None, osis_perm::paths::Side::Own).iter().any(|g| g.lets_grant())).collect()))
     }
 
     /// The links whose seed this node holds (a `link:seed.0` on a thing minted with K's mint admin
@@ -320,13 +320,13 @@ impl Engine {
         let due = match self.core.timelines().get(k) {
             Some(tl) if !ls.is_empty() && self.core.own_role(k) == Some(Role::Admin) => {
                 let edges: Vec<(KeyActorId, Option<osis_perm::Grant>)> = ls.iter().map(|l| (*l, tl.edges_at(None).get(&Actor::Key(*l), k).copied())).collect();
-                // the last write on L's grant not explicit: a self-removal, a finalize, or a
-                // may-grant grant over it once expired or removed (a seed holder's own, which
-                // would otherwise keep L live past its end)
-                let unaudited: Vec<KeyActorId> = ls.iter().filter(|l| tl.paths().last(&Actor::Key(**l), k).is_some_and(|(_, a)| !a.explicit)).copied().collect();
+                // no lowering answers for what L did: it left or was finalized, or a may-grant grant renewed it (a seed
+                // holder's own, which would otherwise keep L live past its end)
+                let renewed = |l: &Actor| tl.paths().last_giving(l, k, None).is_some_and(|(w, _)| !tl.paths().by_admin(&w));
+                let open: Vec<KeyActorId> = ls.iter().filter(|l| tl.unanswered(&Actor::Key(**l), k) || renewed(&Actor::Key(**l))).copied().collect();
                 self.core.time.at(|now| {
                     let ts = super::ts_at(now);
-                    let due = edges.iter().any(|(l, e)| unaudited.contains(l) || e.is_some_and(|e| !e.alive_at(Some(ts))));
+                    let due = edges.iter().any(|(l, e)| open.contains(l) || e.is_some_and(|e| !e.alive_at(Some(ts))));
                     (due, edges.iter().filter_map(|(_, e)| e.and_then(|e| e.until)).map(|u| u.0).filter(|u| *u > now).min())
                 })
             }

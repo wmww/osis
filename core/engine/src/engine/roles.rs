@@ -1,7 +1,6 @@
 //! Roles as the node reads them: the records it holds, who it acts as (spec/permissions.md §1.1) and
 //! the role that gives it on each thing (spec/sync-set.md §2 The node's role).
 
-use super::held::Walk;
 use super::{Core, State};
 use osis_base::{Actor, ActorKeys, CreationRecord, KeyActorId, Role, Tid};
 use osis_crypto::{KeyActor, Secret32, SigningSecret, dedup_secret};
@@ -60,44 +59,42 @@ impl State {
 
     // ---- roles ----
 
-    /// Every actor's effective role on `a` now in walk `w` (spec/permissions.md §1.7), read on the memo
-    /// clock up to the first `until` they depend on.
-    pub(crate) fn roles_in(&self, w: &impl Walk, a: &Tid) -> Arc<BTreeMap<Actor, Role>> {
+    /// Every actor's effective role on `a` now (spec/permissions.md §1.7), read on the memo clock up to the first
+    /// `until` they depend on.
+    pub(crate) fn roles_in(&self, a: &Tid) -> Arc<BTreeMap<Actor, Role>> {
         self.time.at(|now| {
-            let (roles, until) = w.roles_now(a, crate::flows::ts_at(now));
+            let (roles, until) = self.timelines().roles_now(a, crate::flows::ts_at(now));
             (roles, until.map(|u| u.0))
         })
     }
 
     /// Effective role of `who` on `tid` now.
     pub fn role_now(&self, who: impl Into<Actor>, tid: &Tid) -> Option<Role> {
-        self.roles_in(self.timelines(), tid).get(&who.into()).copied()
+        self.roles_in(tid).get(&who.into()).copied()
     }
 
     /// The node's own role on `a` by the grants held: the best of its key actors'.
     pub(crate) fn own_role(&self, a: &Tid) -> Option<Role> {
-        let roles = self.roles_in(self.timelines(), a);
+        let roles = self.roles_in(a);
         self.key_actors().filter_map(|k| roles.get(&Actor::Key(k.id())).copied()).max()
     }
 
-    /// The node's role on `a` (spec/sync-set.md §2 The node's role), on walk `w` alone: the best its key
+    /// The node's role on `a` (spec/sync-set.md §2 The node's role) where `roles` are had there: the best its key
     /// actors and the public hold, where `a`'s grants count.
-    pub(crate) fn role_here_in(&self, w: &impl Walk, a: &Tid) -> Option<Role> {
-        let roles = self.roles_in(w, a);
+    pub(crate) fn role_here_by(&self, roles: &BTreeMap<Actor, Role>, a: &Tid) -> Option<Role> {
         let own = self.key_actors().filter_map(|k| roles.get(&Actor::Key(k.id())).copied()).max().filter(|_| self.grants_count(a));
         own.max(roles.get(&Actor::PUBLIC).copied())
     }
 
-    /// The node's role on `a`: by its own reading, and where that gives none, sync where some side's
-    /// does, so a node that reads no side keeps serving every one. Of a thing pending on a fork, the
-    /// best of every side's: it is kept as in a blind store, with what any side lets the node hold
-    /// (spec/validity.md §5.2 Pending).
+    /// The node's role on `a`: by its own reading, and where that gives none, sync where it may have one, so a node
+    /// that reads no side keeps serving every one. Of a thing pending on a fork, the best it may have
+    /// (spec/validity.md §5.4).
     pub(crate) fn role_here(&self, a: &Tid) -> Option<Role> {
-        let own = self.role_here_in(self.timelines(), a);
+        let may = || self.timelines().unsettled().and_then(|_| self.role_here_by(&self.roles_may(a), a));
         if self.fork_pending(a) {
-            return own.max(self.side_role(a));
+            return may();
         }
-        own.or_else(|| self.side_role(a).map(|r| r.min(Role::Sync)))
+        self.role_here_by(&self.roles_in(a), a).or_else(|| may().map(|r| r.min(Role::Sync)))
     }
 
     /// The node's role on `a` as it may use it now: `role_here`'s, at most sync while `a` is pending on a

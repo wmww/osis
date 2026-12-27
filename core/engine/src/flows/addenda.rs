@@ -346,10 +346,10 @@ fn gather(st: &State, r: &CommitId, me: Tid) -> Option<Gathered> {
     let frontier = m.view.frontier.clone()?;
     let rc = st.ix.held.grant_commit(r)?;
     let tls = st.timelines();
-    let applied = |k: u32, op: &osis_perm::GrantOp| tls.history_to(&(op.actor, op.target), m.view.ts).applied(&osis_perm::WriteId(*r, k));
+    let on = |op: &osis_perm::GrantOp| tls.history_to(&(op.actor, op.target), m.view.ts);
     // R not applying (dropped, or its author's authority in fork) owes nothing; it may come
     // to apply, and then its grant's history moves at its key
-    out.applies = (0u32..).zip(&rc.ops).any(|(k, op)| applied(k, op).is_some());
+    out.applies = (0u32..).zip(&rc.ops).any(|(k, op)| on(op).is_applied(&osis_perm::WriteId(*r, k)));
     if !out.applies {
         return Some(out);
     }
@@ -358,9 +358,8 @@ fn gather(st: &State, r: &CommitId, me: Tid) -> Option<Gathered> {
     // each cut R makes (spec/validity.md §2.4 Writing): an applied write taking its hop
     // below write, or below admin
     for (k, op) in (0u32..).zip(&rc.ops) {
-        let Some(a) = applied(k, op) else { continue };
         // below write it cuts plain content, below admin admin-only content (a removal both)
-        let cuts: Vec<Role> = [Role::Write, Role::Admin].into_iter().filter(|r| a.cuts(*r)).collect();
+        let cuts: Vec<Role> = [Role::Write, Role::Admin].into_iter().filter(|role| on(op).cuts(&osis_perm::WriteId(*r, k), *role)).collect();
         if cuts.is_empty() {
             continue;
         }

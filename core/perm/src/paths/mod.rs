@@ -197,6 +197,8 @@ pub struct Paths<S: Store = MemStore> {
     trust: Set<WriteId>,
     /// The takings whose verdict and trust differ: they stand untrusted, or are trusted and fell.
     loose: BTreeSet<WriteId>,
+    /// What a node held is given again (`resume`): what stands with nothing trusted counts as trusted.
+    resuming: bool,
     facts: content::Facts<S>,
 }
 
@@ -230,7 +232,7 @@ pub struct Moves<'a> {
 impl<S: Store> Paths<S> {
     /// An empty held set over `records` and `trust`, delta facts kept in `store`.
     pub fn with_store(records: &BTreeMap<Tid, Actor>, trust: BTreeSet<WriteId>, store: S) -> Paths<S> {
-        Paths { parts: Parts::new(records), open: Reading::default(), own: None, trust: trust.into_iter().collect(), loose: BTreeSet::new(), facts: content::Facts::new(records, store) }
+        Paths { parts: Parts::new(records), open: Reading::default(), own: None, trust: trust.into_iter().collect(), loose: BTreeSet::new(), resuming: false, facts: content::Facts::new(records, store) }
     }
 
     /// Adds held commits (a commit already held is ignored).
@@ -420,8 +422,26 @@ impl<S: Store> Paths<S> {
         self.open.open.iter().filter(|&&a| a == taking(slot(a))).map(|&a| self.parts.it(slot(a)).id).filter(|w| self.trust.contains(w)).collect()
     }
 
+    /// Trusts `answers`, what a node kept (`answers`): it is given what it held next, up to the end of a batch, and all
+    /// that stands there with nothing trusted was trusted too.
+    pub fn resume(&mut self, answers: BTreeSet<WriteId>) {
+        self.trust = answers.into_iter().collect();
+        self.resuming = true;
+    }
+
+    /// Whether what a node held is still being given again.
+    pub fn resuming(&self) -> bool {
+        self.resuming
+    }
+
+    /// Whether an act is undecided with nothing trusted: else every reading is one.
+    pub fn unsettled(&self) -> bool {
+        !self.open.open.is_empty()
+    }
+
     /// The end of a batch: the trust set becomes the takings that stand.
     pub fn trust_what_stands(&mut self) {
+        self.resuming = false;
         for w in std::mem::take(&mut self.loose) {
             if word(&self.parts, self.reading(), &w) == Verdict::Stands {
                 self.trust.insert(w);
@@ -446,7 +466,7 @@ impl<S: Store> Paths<S> {
 
     /// The node's own reading worked out from the open one, and the loops its trust settled.
     fn settled(&self) -> (Reading, Vec<Vec<Act>>) {
-        self.settled_by(&|w| self.trust.contains(w), &|_| false)
+        self.settled_by(&|w| self.trust.contains(w) || self.resuming && word(&self.parts, &self.open, w) == Verdict::Stands, &|_| false)
     }
 
     /// `settled`, trusting what `trusts` holds and choosing what `picks` does.
@@ -503,6 +523,54 @@ impl<S: Store> Paths<S> {
     /// Whether held grant-class part `id` applies: an act of it stands (spec/validity.md §1.6). None for one not held.
     pub fn applies(&self, id: &WriteId) -> Option<bool> {
         self.parts.part(id).filter(|x| !x.1.make).map(|_| self.look().applies(id))
+    }
+
+    /// Whether taking `id` stands; none for a part that takes nothing.
+    pub fn taken(&self, id: &WriteId) -> Option<bool> {
+        self.parts.part(id).filter(|x| x.1.takes()).map(|x| self.reading().verdict(taking(x.0)) == Verdict::Stands)
+    }
+
+    /// Whether `id` is a lowering that stands and leaves less than `role` (spec/validity.md §2.1 Cut).
+    pub fn cuts(&self, id: &WriteId, role: Role) -> bool {
+        self.parts.part(id).is_some_and(|(_, it)| self.look().lowers(it) && it.after().0 < Some(role))
+    }
+
+    /// The last lowering that strikes grant write `id` from after it.
+    pub fn cut_by(&self, id: &WriteId) -> Option<CommitId> {
+        self.look().cut_by(self.parts.part(id)?.1)
+    }
+
+    /// Whether giving `id` stands as an admin's word, not a may-grant's (spec/validity.md §1.3).
+    pub fn by_admin(&self, id: &WriteId) -> bool {
+        self.parts.part(id).is_some_and(|(s, it)| !it.by_flag() || self.reading().verdict(taking(s)) == Verdict::Stands)
+    }
+
+    /// The grant-class parts of held commit `c`.
+    fn acts_of(&self, c: &CommitId) -> impl Iterator<Item = (parts::Slot, &Item)> {
+        self.parts.commits.get(c).into_iter().flat_map(|v| v.iter()).map(|&s| (s, self.parts.it(s))).filter(|(_, it)| !it.make)
+    }
+
+    /// The takings of held commit `c`.
+    pub fn takings(&self, c: &CommitId) -> BTreeSet<WriteId> {
+        self.acts_of(c).filter(|(_, it)| it.takes()).map(|(_, it)| it.id).collect()
+    }
+
+    /// What a list of one resting on `hops` leaves out (spec/validity.md §1.8): whether held commit `c`'s acts all fell,
+    /// or one takes from a grant of `hops`.
+    pub fn unlisted(&self, c: &CommitId, hops: &[(Actor, Tid)]) -> bool {
+        let fell = |s, it: &Item| it.acts(s).all(|a| self.reading().verdict(a) == Verdict::Falls);
+        let mut acts = self.acts_of(c).peekable();
+        acts.peek().is_some() && (self.acts_of(c).all(|(s, it)| fell(s, it)) || acts.any(|(_, it)| it.takes() && self.takes_any(it, hops)))
+    }
+
+    /// Whether taking `it` is on a grant of `hops`, or closes the actor of one.
+    fn takes_any(&self, it: &Item, hops: &[(Actor, Tid)]) -> bool {
+        hops.iter().any(|h| if it.close { h.0 == Actor::Thing(it.on) } else { self.parts.ed(it.e).name == *h })
+    }
+
+    /// `applies`, read as `side`.
+    pub fn applies_as(&self, id: &WriteId, side: Side) -> bool {
+        self.on(side).applies(id)
     }
 
     /// Per held grant-class part that could have applied, how what it gives and what it takes is read: in the node's own

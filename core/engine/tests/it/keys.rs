@@ -798,15 +798,16 @@ fn forked() -> World {
 }
 
 impl World {
-    /// Node `i` takes the side of what node `with` wrote in every fork.
+    /// Node `i` chooses what node `with` took in every fork.
     fn sides(&mut self, i: usize, with: usize) {
         let with = self.node(with);
         self.ears.log.sides.insert(self.node(i), with);
         assert!(!self.nodes[i].engine.forks(usize::MAX).0.is_empty(), "node {i} holds no fork");
         for _ in 0..4 {
-            for d in self.nodes[i].engine.forks(usize::MAX).0 {
-                if d.side.map(|s| s.trust) != Some(d.author == with) {
-                    self.nodes[i].engine.choose(d.commit, d.op, d.holder, d.author == with).unwrap();
+            for d in self.nodes[i].engine.forks(usize::MAX).0.into_iter().flatten() {
+                // (an answer may end the fork the next was listed in)
+                if d.author == with && !d.stands {
+                    let _ = self.nodes[i].engine.choose(d.commit, d.actor);
                 }
             }
         }
