@@ -114,7 +114,8 @@ fn the_pages_of_spent_keys_leave_every_node() {
 // his own stamp, or with its key in the clear as if it were a role commit: neither is taken.
 #[test]
 fn a_purge_request_is_content_to_a_store() {
-    for open in [false, true] {
+    // alone, or beside so much that its header's list goes by link
+    for (open, many) in [(false, 0u32), (true, 0), (true, 3_000)] {
         let (mut w, t, _) = three(Gives::Writes, 2);
         let s = Unit::kept(t);
         let old = w.write(2, |e| {
@@ -133,6 +134,9 @@ fn a_purge_request_is_content_to_a_store() {
             let mut m = Mutation::new();
             m.set(t, &value_ak(), &Value::Str("junk".into())).unwrap();
             m.purge_commit(old, t, value_ak());
+            for n in 0..many {
+                m.set(t, &osis_base::Ak::new(format!("u:a{n}.0")).unwrap(), &Value::Int(1)).unwrap();
+            }
             e.commit(m).unwrap().unwrap()
         });
         w.run();
@@ -140,8 +144,11 @@ fn a_purge_request_is_content_to_a_store() {
         assert!(!own.is_empty(), "Bob has it for the store");
         w.lies(2, if open { &[Lie::Unhearing, Lie::Bares] } else { &[Lie::Unhearing] });
         w.rejoin(1, 2);
-        w.run();
-        assert!(!w.engine(1).holds_commit(&c) && w.store(1).entries(&s).unwrap().iter().all(|e| !own.contains(&e.blob)), "open: {open}");
+        for _ in 0..300 {
+            w.step_or_wake();
+            assert!(!w.engine(1).pends(&c) && w.store(1).entries(&s).unwrap().iter().all(|e| !own.contains(&e.blob)), "open: {open}, many: {many}");
+        }
+        assert!(!w.engine(1).holds_commit(&c));
         assert!(w.engine(1).blob_commit(&own[0]).is_none());
     }
 }
@@ -165,10 +172,6 @@ fn a_store_keeps_one_blob_of_a_role_commit_whose_keys_are_spent() {
     for _ in 0..2 {
         w.write(0, |e| e.rotate_now(&t)).unwrap();
         w.run();
-    }
-    for i in [0, 1] {
-        let b = blobs(&mut w, i, &s, &first);
-        eprintln!("node {i}: {:?} parts {:?} header {:?}", b, w.engine(i).blob_of(&b[0]).map(|x| x.parts.clone()), w.engine(i).header(&first).unwrap().aspects.iter().map(|a| a.ak.as_str().to_string()).collect::<Vec<_>>());
     }
     let left = blobs(&mut w, 1, &s, &first);
     assert!(left.len() == 1 && left != whole, "its key went: {left:?}");

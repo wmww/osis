@@ -378,6 +378,10 @@ impl Engine {
             return Ok(Opened::Records(self.learn_records(now)?));
         }
         let env = Envelope::decode(&plain)?;
+        // what is in the clear is a role commit: content so is its sender's fault
+        if wrap.is_open() && !env.header.kind.is_role() {
+            return Err(Error::BadInput("content under an open wrap"));
+        }
         let Some(h) = self.held_resolved(env.header.clone())? else {
             return self.take_unresolved(env, &prefix, id, &key);
         };
@@ -387,10 +391,6 @@ impl Engine {
         }
         if !prefix.agrees(osis_commit::blob_end(&h, &ais)?.map(Time), osis_blob::Class::of_marker(h.ephemeral)) {
             return Err(Error::BadInput("blob prefix disagrees with its header"));
-        }
-        // what is in the clear is a role commit: content so is its sender's fault
-        if wrap.is_open() && !h.kind.is_role() {
-            return Err(Error::BadInput("content under an open wrap"));
         }
         let of = |s: &Section| s.ais.first().and_then(|ai| h.aspects.get(*ai)).map(|a| a.tid);
         let st = &self.core.st;
@@ -503,7 +503,10 @@ impl Engine {
             false => CommitBlob { header: env.header, sigs: env.sigs, parts: Vec::new(), keys: BTreeMap::new() },
         };
         let took = self.take_opened(&held)?;
-        self.run(|tx| note_blob(tx, &b, row))?;
+        // a blob of a commit refused is as never received
+        if !matches!(took, Ingested::Refused(..)) {
+            self.run(|tx| note_blob(tx, &b, row))?;
+        }
         Ok(Opened::Commit(c, took))
     }
 

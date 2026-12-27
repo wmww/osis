@@ -236,6 +236,16 @@ fn a_role_commit_that_never_could_have_applied_is_held_by_nobody() {
         assert!(matches!(w.serves(i, &c).unwrap(), Ingested::Refused(..)), "node {i}");
         w.nodes[i].engine.close_pass(pass).unwrap();
     }
+    // nor for a list it keeps back
+    let long: Vec<CommitId> = (0..5_000u32).map(|n| CommitId(osis_base::hash::hash(&n.to_be_bytes()))).collect();
+    let mut c = w.aside(6, |w| assert!(w.nodes[6].engine.sign_role(&m, Some(&long), &[(six, None)], &[]).unwrap().is_some())).remove(0);
+    assert!(!std::mem::take(&mut c.blobs).is_empty(), "a list by link");
+    for i in [0, 1, 4, 5] {
+        let pass = w.nodes[i].engine.open_pass();
+        let r = w.serves(i, &c).unwrap();
+        assert!(matches!(r, Ingested::Refused(_, ref l) if !l.is_empty()), "node {i}: {r:?}");
+        w.nodes[i].engine.close_pass(pass).unwrap();
+    }
     let c = paged(&mut w, 2, "M");
     assert!(matches!(w.serves(0, &c).unwrap(), Ingested::Pending(..)), "a reader's may be its leave");
     let leave = w.aside(2, |w| w.removes(2, "M", "#2"));

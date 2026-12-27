@@ -588,6 +588,7 @@ pub(crate) fn resolve_held(j: &mut crate::engine::judge::Judge<'_, '_>, h: &mut 
 pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, skip: &BTreeSet<usize>, origin: Origin, known: &mut Option<osis_commit::Signed>) -> Result<Exam> {
     // its blob waits taken on from what is held (this transaction's holds among them)
     walks::take_on(tx, id)?;
+    let hostile = origin == Origin::Local && tx.core.faults.skip_writer_rules;
     if !blob.header.is_resolved() {
         // a held author's signature first: a false one costs no list. An author's record carried
         // by this commit waits for the lists: only the aspects say which part holds it
@@ -598,6 +599,13 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         }
         let Some(dedup) = tx.core.dedup(&blob.header.author) else { return Ok(Exam::Awaits(Reason::UnknownCreated(blob.header.author))) };
         if !resolve_lists(tx, blob, id, &dedup)? {
+            // whoever never had a grant to sign a role commit by makes nothing pend: a grant part is read as one that waits
+            // for pages, and no list says whether it could have applied (spec/validity.md §1.9)
+            if blob.header.role.is_some() && blob.header.links.get(osis_commit::ListField::Aspects).is_none() && !hostile
+                && let Err(l) = validity::taken(tx.core, &blob.header, id, &[], &carried_records(&blob.header, blob, id))
+            {
+                return Ok(Exam::Refused(l));
+            }
             return Ok(Exam::Pending(Reason::WaitBlobs));
         }
     }
@@ -619,7 +627,6 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     // every held part such the commit is unjudgeable (spec/commits.md §4), found before a `ts` ahead
     // names another wait
     let mut unjudged: BTreeMap<usize, Reason> = BTreeMap::new();
-    let hostile = origin == Origin::Local && tx.core.faults.skip_writer_rules;
     for (ai, a) in h.aspects.iter().enumerate() {
         if skip.contains(&ai) || blob.part(ai).is_none() {
             continue;
