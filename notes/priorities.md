@@ -14,6 +14,7 @@ Main has the keys design and permissions units: one read key a thing, actors who
    - every promise in notes/promises.md is tested and passes, or is disabled on a named issue;
    - planted faults, against issues/untested-rules.md's last count.
 2. **Faults of keys and grants**:
+   - in an open fork a store still serves some who have a role on no side (issues/store-serves-by-no-side.md), critical;
    - a writer granted without history can write nearly nothing (issues/no-minting-without-history.md), which may take mintings out;
    - a writer that rotates without end (issues/left-out-actor-with-a-floor-rotates-for-ever.md);
    - two things that read each other: a removed party can be handed a new key (issues/left-out-actor-boxed-at-an-old-key.md), then a reader that waits an hour for its box (issues/stranded-after-lost-nodes.md).

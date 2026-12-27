@@ -214,6 +214,7 @@ fn a_lowering_beside_a_fork_leaves_what_it_says() {
 
 /// One side let Dave in and Eve, on hers, took out Frank, who removes Dave: a side may have Dave only where Frank's removal falls.
 /// No such side is, but that is found by more than one step, so he may be: wider than the sides, never narrower.
+/// This asserts a fault: issues/store-serves-by-no-side.md.
 #[test]
 fn what_takes_two_steps_is_read_as_may() {
     let may = after(|w| {
