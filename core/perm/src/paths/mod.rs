@@ -287,14 +287,13 @@ impl<S: Store> Paths<S> {
     fn judge(&mut self) -> BTreeSet<Act> {
         let p = &self.parts;
         let before = self.open.clone();
-        let whole = self.loose.iter().all(|w| word(p, self.own.as_ref().unwrap_or(&before), w) != Verdict::Stands);
         let mut moved = self.open.update(p, &|_| false, false);
         if self.open.open.is_empty() {
             moved.extend(before.open.iter());
             self.own = None;
         } else {
             let own = self.own.get_or_insert(before);
-            moved = own.update(p, &|a| self.trust.contains(&p.it(slot(a)).id), whole);
+            moved = own.update(p, &|a| self.trust.contains(&p.it(slot(a)).id), self.loose.is_empty());
         }
         moved
     }

@@ -748,6 +748,23 @@ fn a_list_answers_for_nothing_after_it() {
     assert_eq!(verdict(&w, &all(&w, &[]), c), Some(Content::Invalid));
 }
 
+// spec/validity.md §2.1 Answered: Z writes after one removal; let in again, the write is valid by that, and a second
+// removal names it. It stays, though the first was before it; where Z's return had run out, its remover did not have
+// it valid.
+#[test]
+fn a_write_after_a_cut_is_answered_by_the_removal_of_a_re_grant() {
+    for ran_out in [false, true] {
+        let mut w = World::new(&[(H, A)]);
+        w.grant(H, 1, &[], A, Z, Write, &[]);
+        w.grant(H, 3, &[], A, Z, Gone, &[]);
+        let c = w.content(Z, 4, &[], A);
+        w.push(H, 5, &[], A, if ran_out { Kind::set(Z, Write).until(6) } else { Kind::set(Z, Write) });
+        w.grant(H, 7, &[], A, Z, Gone, &[c]);
+        agree_all(&w, &[]);
+        assert_eq!(verdict(&w, &all(&w, &[]), c), Some(if ran_out { Content::Invalid } else { Content::Valid }));
+    }
+}
+
 // spec/validity.md §2.1 (content): two cuts of one grant after the write, the first listing it
 // or not: it stands only where each cut after it is answered, an addendum against the first cut
 // answering it alone, one against the second answering the first too. Mutations: an addendum

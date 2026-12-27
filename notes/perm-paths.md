@@ -1,93 +1,67 @@
-# osis-perm: the walk along stated paths
-> Summary: How `osis_perm::paths` judges roles, the one walk the engine judges by: the rule, content and purges as point queries, the walk replayed from the earliest key an update touches, components, trust for forks, what it costs, the engine on it, where it reads less than the spec, rejected rules, how it is checked against roles-model.
+# osis-perm: acts judged by their reasons
+> Summary: How `osis_perm::paths` judges roles: acts and what they need, the two readings (nothing trusted; the node's own) and how each is kept as commits come and go, trust, content and purges as point queries, what it costs, the engine on it, where it reads less than the spec, how it is checked against roles-model.
 
-The rules: spec/validity.md, spec/permissions.md. Why they are so: notes/write-path.md, notes/removal.md, notes/forks.md. Open questions in the walk: issues/walk-open-readings.md.
+The rules: spec/validity.md §1, §2, §5, spec/permissions.md. Why they are so: notes/studies/removal-judgement.md, notes/forks.md.
 
-**Principle: a part's role rests on the grants of the one path it states, read in key order. A lowering is judged where a pass reaches it holding its role. It applies, for the rest of the walk, if its drops leave its own authority standing; else it is void until a later pass judges it again.** Nothing searches for another path. The rest follows: what a part needs of each grant, what a lowering puts in question (the parts resting on its grant whose need it no longer meets), and which writes a trusted lowering takes out before the walk (its seeds).
+**Principle: an act stands if what it rests on was given by a standing act and no standing act since strikes it.** Nothing searches for another path, and no step on the way to a reading leaves a mark on it. Whether a delta is valid is asked along its path when needed, so a removal costs nothing per delta it cuts.
 
-**Content follows from it.** Whether a delta is valid is asked along its path when needed. Nothing is stored per delta but its facts, so a lowering costs nothing per delta it cuts.
+## The parts
+| file | holds |
+|---|---|
+| `paths/parts.rs` | the held grant-class parts, their acts, what each needs of which grant, and who reads an act |
+| `paths/could.rs` | what could have applied; a part that could not has no act |
+| `paths/judge.rs` | a `Reading`: verdicts, settling, loops, and keeping it |
+| `paths/look.rs` | a reading asked: what a grant gives when, and the clauses content shares |
+| `paths/content.rs` | deltas, lists, addenda, snapshots, purge rights |
+| `paths/mod.rs` | `Paths`: the two readings, the trust set, forks, `Changed` |
+| `timeline.rs` | rosters, effective roles, tenures over it |
 
-## Rules a fresh reader may not expect
-Each is the spec's.
-- A part rests on its stated path alone. Losing that is a fall even if another path keeps the role.
-- A cut's list answers that cut. Where the cut took down a re-grant it also answers the hop's earlier cuts, but no other hop's.
-- A void lowering drops nothing.
-- A commit's grant writes on one thing fall together.
-- An actor rewriting its own grant unchanged lowers.
-- **Order within a commit**: parts on no hop of a path the commit states come first, then those on one; in each group by thing, then actor.
-- **The key hop** (key actor, the thing signed as) is a grant like any, first on every path.
-- **A finalize** is not flagged. It is read off the part: a removal of another actor's grant with no list.
-- **Closes** (spec/permissions.md §1.5): closing thing G makes every grant G holds give nothing to a part dated after it. A record's expiry reads the same way. G's close is a pseudo-grant, so parts resting on G's grants share its component.
+- A part has at most two acts: what it gives and what it takes. A giving below admin with no list has a second that takes nothing: "an act needing admin in its place" (spec/validity.md §1.3). A finalize is one act nobody reads.
+- What a grant gives is a list of values (`Values`): a write below admin with no list only gives, so a grant may give write for a while and read after.
 
-## Content by point query
-- **Stored per grant**: its applied writes by key, each with the grant's state after it; its **cuts** at write and at admin (applied explicit writes that take the role below that level); its first point at each level, for a re-grant.
-- **Judging a delta**: per hop, the value before its position and the last cut after it. Only if that fails: whether the cuts are answered by a list or an addendum naming the commit, then the re-grant. So an appended delta costs its hops times a logarithm, whatever is held.
-- **A purge request's right** is the same query, at admin and at write. Which deltas a request names, and whether its right reaches them, is the engine's (`retention::purge`). A destruction needs admin.
-- **Own cover** (spec/validity.md §2.6): a snapshot marked own also counts where an applied lowering by its author, ordered after it, lists it.
-- **Addenda** are the one stored validity. No addendum vouches for another, so it is not recursive. Vouching for purges is not built (issues/addenda-gaps.md).
-- **`Changed`** tells the engine what to judge again: statuses, and per grant the earliest key its history changed and the latest changed cut, never a list of deltas. The engine indexes deltas by grant and position. Then, for each whose verdict moved, it judges those it names, until none moves.
+## Two readings
+- **The open reading** trusts nothing (spec/validity.md §5.3). Stores and spent keys ask it, as `Side::May` or `Side::Surely`: each undecided act is read as helps the question, or as hinders it, at each place by itself.
+- **The node's own** settles what that leaves undecided, by the trust set. While nothing is undecided there they are one, and only one is kept.
+- Both are the same code under another trust.
 
-## One definition
-The walk is a run of passes over the held parts in key order. Drops and verdicts carry from pass to pass (spec/validity.md §1.3). A pass that ends in drops is cut back to the earliest one and goes on from there, since everything before it steps unchanged.
+## Keeping a reading
+Each settled act has a **rank**; what settled it has a lower one. When something comes or goes:
+1. Every act that reads it is judged again on its reasons of lower rank alone. One that they settle alike stays. Any other is opened, with the whole of a loop it was settled in, and on from it.
+2. What is open is settled by reasons, then loop by loop. A loop is looked for only from acts whose reasons moved, or from an opened taking that falls by itself or is trusted.
 
-**An update replays from the earliest key it touches.** Events judged at or after that key are undone, the pass is cut back, and the walk goes on. This equals the walk from scratch: a pass that judged something before the key had read nothing at or after it. So from scratch, update and forget are one code path.
+Ranks are what makes stopping early right: two acts that each hold the other up would else both stay when the reason they had is gone. An act fallen since, of higher rank, is read as open too, so this one question goes over the fallen parts of a grant.
 
-**Every role commit taken is walked** (spec/validity.md §1.9), applied or not: a drop or verdict of the settled walk may rest on a part that only an earlier pass applied.
+**What falls by a reading whose every standing taking is trusted moves nothing else in it** (proved in the study), so in the node's own reading it is noted and no more. Without that a removed admin has everything under whom they strike read again by each act they make up. From scratch it would be in a loop with what strikes it, though, so it is marked **stale** and settled properly before anything else opens; so are the loops of a taking whose trust turned.
 
-## Components
-A verdict reads only the grants it can reach. A held part joins the grants it touches that some held part sets, so an update walks only its component (`Paths::single` walks everything in one, as a test mode). A grant no held part sets joins nothing, else every commit signed as S would be one component.
-- **Merge**: the smaller side's parts and events move to the larger, then the walk replays from the joining part.
-- **Components never split.** After a forget, or through a part that can never apply, things stay joined. It costs later replays, never a wrong reading (issues/perm-eval-cost.md).
-- An organization whose admins act through it on everything is one component by design.
+## Trust
+- The set is moved by the caller at the end of a batch (`trust_what_stands`), never within one: several updates may make one batch.
+- It holds every standing taking. Only `answers()`, those undecided in the open reading, need keeping on disk.
+- `forks()` and a choice work the node's reading out from the open one: the loops trust settled are not kept as such.
 
-**Trust per component.** For a fork, a trusted lowering's seeds are taken out before the walk. A trusted write that the walk does not apply is void, and the component is walked again without it. Where several fail together, each is tried with the others inactive, and only those that fail there too are void.
+## What it costs
+Counted at n and 10n in `core/perm/tests/it/paths/counts.rs`, in parts read.
+- One more act costs what it reads: a grant, a removal, an act that falls in the node's reading, an honest act beside what a removed admin made up.
+- k removals of one actor that name nothing cost what hangs on that actor, each.
+- What takes everything down costs one pass over it. So does, in the open reading, each removal by a removed admin that takes its own ground, and each choice or listing of forks costs what is undecided.
+- A delta costs its hops, the lowerings after it on them, and what names its commit, junk included: a hostile party can make one judgement long.
 
-**Addenda, by reach.** An update judges again only the addenda whose path or names it moved.
-
-**Snapshot carries.** A snapshot carries the held commits whose counters meet a write its held body holds, never what its frontier claims, which is only its writer's word. A list that names a snapshot names what it carries, for that thing and aspect.
-
-**Forget and update.** A grant write leaves at its key, as a backdated one comes. A delta leaves only the indexes. A commit read as it was is not taken again.
-
-**The void check** (`keeps`) reads back along the setters of a lowering's path, reading each once.
-
-**The delta-facts seam.** The walk reads delta facts through a trait (`paths::Store`), so they could come from the engine's store instead of memory, about 4 KB a small commit (issues/memory-per-commit.md). Today `MemStore` is the only one. It would be the engine's first index read from the store on demand, inside an update, undone with the transaction. A walk built over a store that kept its facts would skip those commits, so a rebuild has to fill it.
-
-## Cost shapes
-Counted at n and 10n in `core/perm/tests/it/paths/counts.rs`.
-- **A part at the end**: its own step. **A backdated or forgotten part, or a lowering that applies with drops**: its component from the earliest key touched.
-- **k lowerings that each drop an early write**: k restarts through what lies between. One admin can force that.
-- **Void lowerings at the end of a chain of k grants**: k squared for k of them.
-- **A fork probe**: trust switched on and back for one component.
-- **A cut delta** reads every list and addendum naming its commit, junk included, so a hostile party can make one judgement long.
-- A walk replaying only what read something changed is not built: the simplest right walk wins, and many role changes being fast is no priority.
+## Content
+- `Changed` tells the engine what to judge again: per grant the earliest key it changed from and the latest lowering concerned, never a list of deltas. The engine indexes deltas by grant and position.
+- No verdict is stored. An addendum reached has what it lists judged again, whether or not its own verdict moved.
+- **Snapshot carries.** A snapshot carries the held commits whose counters meet a write its held body holds, never what its frontier claims. A list that names a snapshot names what it carries, for that thing and aspect; one not held names nothing.
+- **The delta-facts seam.** Delta facts are read through a trait (`paths::Store`), so they could come from the engine's store instead of memory (issues/memory-per-commit.md). Today `MemStore` is the only one.
 
 ## The engine on it
-- **`timeline::Timeline`** is one object over the walk for the whole held set. It answers statuses, rosters, effective roles at a point, and how long an actor held a role. `apply::validity::reading` gives the walk each held commit, as a function of the index.
-- **The walk is never read behind what is held.** Each input notes that a commit's reading may have moved (`Held::touch_commit`), and `Core::timelines()` asserts that nothing is owed. A single change is given at once, a batch once at its end: giving each role commit by itself made opening square. Rejected: updating when somebody reads (readers cannot), and checking every read (3.6 times the test cost).
-- **Waiting**: a part waits while a grant of its path is neither a record grant nor set by a held write ordered before it (`validity::path_judged`), read by the walk's own path, so that waiting and judging agree. It asks for no grant past the first that gives nothing: else whoever stated a path it has no role along learned, by what waited or was served, whether the rest of it exists; and one such statement named by a rotation left every reader asking without end for what nobody gives.
+- **`timeline::Timeline`** is one object for the whole held set. `apply::validity::reading` gives it each held commit, as a function of the index.
+- **It is never read behind what is held.** Each input notes that a commit's reading may have moved (`Held::touch_commit`), and `Core::timelines()` asserts that nothing is owed. A single change is given at once, a batch once at its end.
+- **Waiting**: a part waits while a grant of its path is neither a record grant nor set by a held write ordered before it (`validity::path_judged`). It asks for no grant past the first that gives nothing: else whoever stated a path it has no role along learned whether the rest of it exists.
 - **A missing record**: parts whose record chain stops at a thing with no held record are filed under it and given again when it comes.
-- **A lowering's list**: what the authors resting on the lowered grants wrote there (`receipt::scope_of`). **Addenda owed**: per cut, the deltas stated along that hop.
 
 ## Read short of the spec
-To finish against the model:
 - A snapshot's stated facts are read empty, and a copy it carries is held invalid.
-- A commit's own grant writes are ordered by the path for their own thing only (issues/stated-path-certificates.md).
 - "Could ever purge" (spec/history.md §2) is read from roles of any validity at any time, not along the stated path.
-- Coarse: `Engine::forks` copies the timeline, and `path_now` is stamped whole.
 
-## Rejected
-Most have a control in roles-model, which fails.
-- **A cap on how far a void check reads**: the verdict would depend on the cap.
-- **Refusing a commit with several grant writes**: a single-use link is redeemed by one, whose leave is on its own path's last grant, and would apply nowhere.
-- **Each part of a commit falling by its own need**: a leave could fall while the grant beside it stands, splitting a link redeemed twice. To drop a leave with its link's grant would name links in the rule.
-- **A list answering any cut**: a later remover of A's writer would bring back what that writer wrote through a thing that had already lost A.
-- **A self-removal or a may-grant grant as a candidate for a fork**: they carry no list, so an honest leave would show a fork.
-- **Taking verdicts back** (a walk that is not judged once): every one tried fails worse (notes/reference-models.md, paths 16).
-
-## The differential
-`core/perm/tests/it/paths/` compares every reading with roles-model `paths` under `Rules::purging`, per node view: statuses, histories, final roles, void trusted writes, content, copies, purge rights and forks.
-- It generates grant histories, the removed-node story, purges, and content with addenda and covers. Updates and forgets in random order must read as from scratch, with `Changed` exact.
-- The model knows every snapshot everywhere, so a world is read as the view knows it (`as_known`).
-- `hand.rs`, `hand_content.rs`, `hand_purge.rs`: a hand world per rule, named as the model's. `shapes.rs`: hostile shapes no generator makes.
-- Each control of the model fails a default test here. One planted fault is caught by nothing: no stamp when a drop happens within a run.
-- `_plain` properties run in the gate, `_large` at a tenth of their size; `OSIS_FULL=1` runs all.
+## The comparison
+- `core/perm/tests/it/paths/live.rs`: worlds of every kind of role write, of admins that mostly remove each other, of content with addenda and covers, and of purges and own covers. Commits come and go in batches, with choices. After every update both readings are as from scratch; after every batch and choice all of it is as roles-model `Judging::Spec`, the trust set and the forks among it.
+- Tiny, story, content, purge and close worlds are read once each, from scratch. `hand*.rs`: a hand world per rule. `shapes.rs`: hostile shapes no generator makes.
+- The model keeps an idle act for a self-removal's and an ended value's giving, and one value per grant for what it lets grant; the comparison leaves those out.

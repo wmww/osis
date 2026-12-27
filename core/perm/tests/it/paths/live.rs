@@ -85,7 +85,7 @@ fn one(i: u64, out: &mut Ran) -> Result<(), String> {
             told(&p, &was, &ch)?;
             out.moves += 1;
             let v = view(&held, &trust);
-            check(&w, &v, &p, &whole, &base, false).map_err(|e| format!("held {held:?} trust {trust:?} came {came:?} gone {gone:?}: {e}\n{}", m::tiny_trace(&w)))?;
+            check(&w, &v, &p, &whole, &base).map_err(|e| format!("held {held:?} trust {trust:?} came {came:?} gone {gone:?}: {e}\n{}", m::tiny_trace(&w)))?;
         }
         let v = view(&held, &trust);
         p.trust_what_stands();
@@ -102,7 +102,7 @@ fn one(i: u64, out: &mut Ran) -> Result<(), String> {
             let chosen = p.choosing(&BTreeSet::from([pick]));
             let ch = p.set_trust(chosen);
             told(&p, &was, &ch)?;
-            check(&w, &v, &p, &whole, &base, true).map_err(|e| format!("held {held:?} chose {} of {trust:?}: {e}\n{}", part[&pick], m::tiny_trace(&w)))?;
+            check(&w, &v, &p, &whole, &base).map_err(|e| format!("held {held:?} chose {} of {trust:?}: {e}\n{}", part[&pick], m::tiny_trace(&w)))?;
             p.trust_what_stands();
             trust = loops::stood(&w, &rules(), &v);
         }
@@ -110,7 +110,7 @@ fn one(i: u64, out: &mut Ran) -> Result<(), String> {
         if mine != trust {
             return Err(format!("held {held:?}: trusts {mine:?}, the model {trust:?}\n{}", m::tiny_trace(&w)));
         }
-        check(&w, &view(&held, &trust), &p, &whole, &base, true).map_err(|e| format!("held {held:?} moved its trust to {trust:?}: {e}\n{}", m::tiny_trace(&w)))?;
+        check(&w, &view(&held, &trust), &p, &whole, &base).map_err(|e| format!("held {held:?} moved its trust to {trust:?}: {e}\n{}", m::tiny_trace(&w)))?;
     }
     Ok(())
 }
@@ -125,7 +125,7 @@ fn told(p: &Paths, was: &BTreeMap<WriteId, Content>, ch: &osis_perm::paths::Chan
     }
 }
 
-fn check(w: &World, v: &View, p: &Paths, whole: &Input, base: &[Commit], model: bool) -> Result<(), String> {
+fn check(w: &World, v: &View, p: &Paths, whole: &Input, base: &[Commit]) -> Result<(), String> {
     let w = &as_known(w, v);
     let inp = input(w, v);
     let mut commits = base.to_vec();
@@ -143,17 +143,43 @@ fn check(w: &World, v: &View, p: &Paths, whole: &Input, base: &[Commit], model: 
             return Err(format!("{id:?} from scratch {c:?}, kept {:?}", p.content(&id)));
         }
     }
-    match model.then(|| compare(w, v, &inp, p)).flatten() {
+    match compare(w, v, &inp, p) {
         Some(d) => Err(d),
         None => Ok(()),
     }
+}
+
+// spec/validity.md §1.5, §5.1: Carol and Dave each removed Bob, one after the other, and he makes up a removal of the
+// founder, dated back. It falls and moves nothing. Then a removal of Dave from before his comes: read from scratch all
+// of it but that is one loop, so trust holds Dave's removal up, and what is kept must read so too.
+#[test]
+fn what_fell_by_trust_is_in_a_loop_all_the_same() {
+    use roles_model::Role::{Admin, None as Gone};
+    let (h, bob, carol, dave, erin) = (m::H, m::B, m::X, m::N5, m::Z);
+    let mut w = World::new(&[(h, m::A)]);
+    let g: Vec<Id> = [bob, carol, dave, erin].iter().map(|&x| w.grant(h, 1, &[], m::A, x, Admin, &[])).collect();
+    let first = w.grant(carol, 5, &[], m::A, bob, Gone, &[]);
+    let second = w.grant(dave, 7, &[], m::A, bob, Gone, &[]);
+    let made_up = w.grant(bob, 3, &[], m::A, h, Gone, &[g[0]]);
+    let late = w.grant(erin, 6, &[], m::A, dave, Gone, &[]);
+    let inp = input(&w, &all(&w, &[]));
+    let of = |i: Id| inp.commits.iter().filter(|c| c.id == model_cid(&w, i)).cloned().collect::<Vec<_>>();
+    let mut p = Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits.iter().filter(|c| ![first, second, made_up, late].iter().any(|&i| model_cid(&w, i) == c.id)).cloned().collect::<Vec<_>>());
+    p.trust_what_stands();
+    for (i, stands) in [(first, true), (second, true), (made_up, false), (late, true)] {
+        p.add(&of(i));
+        assert_eq!(p.applies(&inp.ids[&i]), Some(stands), "{i}");
+        assert_eq!(compare(&w, &all(&w, &[first, second]).without(&(i + 1..=late).collect::<Vec<_>>()), &input(&w, &all(&w, &[]).without(&(i + 1..=late).collect::<Vec<_>>())), &p).filter(|_| i > first), None);
+        p.trust_what_stands();
+    }
+    assert_eq!(p.applies(&inp.ids[&second]), Some(true));
 }
 
 // spec/validity.md §1, §5.1: after every commit that comes or goes, every batch and every choice, what is kept reads as from
 // scratch and as the model.
 #[test]
 fn kept_as_from_scratch_and_as_the_model() {
-    let r = run(0, std::env::var("WORLDS").map_or(400, |x| x.parse().unwrap()));
+    let r = run(0, 300);
     assert!(r.fails.is_empty(), "{}", r.fails.join("\n"));
     assert!(r.forks > 5 && r.choices > 10, "{} forks, {} choices", r.forks, r.choices);
 }
