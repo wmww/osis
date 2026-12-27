@@ -166,6 +166,7 @@ pub fn plan(world: &World, x: &Tid, readers: &Readers, anew: bool) -> Plan {
         _ => None,
     };
     let boxes: Vec<_> = readers.keys().filter_map(sealed).collect();
-    let floor = if anew { n } else { boxes.iter().filter_map(|(a, _)| readers.get(a)).copied().max().unwrap_or(0) };
+    // Invariant: of one left out too, or the key is due again for it as soon as it is made
+    let floor = if anew { n } else { readers.values().copied().max().unwrap_or(0) };
     Plan { n, floor: floor.min(n), supersedes, boxes }
 }

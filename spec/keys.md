@@ -100,7 +100,7 @@ One rule decides every box, whoever writes it and whatever for.
 ## 8. Floors
 A floor keeps earlier keys from an actor granted without history.
 - A **grant without history** rotates X in its own commit. The new key's floor is its own `n`, and the grant's `floor` is that `n`.
-- Any other rotation's key has the greatest floor of the reading actors it boxes.
+- Any other rotation's key has the greatest floor of the reading actors, left out (§6) or not.
 - The **floor of an actor** on X is its grant's `floor`, 0 where it has none. A grant's floor counts as at least that of the last grant of the path its writer stated (spec/permissions.md §1.4), so an actor gives no more history than it has. Against X's keys it counts as no more than the greatest `n` of a current key of X.
 - A key whose record is gone (§9) counts as having the greatest floor of a key that carries it.
 

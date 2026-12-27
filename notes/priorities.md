@@ -16,7 +16,6 @@ Main has the keys design and permissions units: one read key a thing, actors who
 2. **Faults of keys and grants**:
    - in an open fork a store still serves some who have a role on no side (issues/store-serves-by-no-side.md), critical;
    - a writer granted without history can write nearly nothing (issues/no-minting-without-history.md), which may take mintings out;
-   - a writer that rotates without end (issues/left-out-actor-with-a-floor-rotates-for-ever.md);
    - two things that read each other: a removed party can be handed a new key (issues/left-out-actor-boxed-at-an-old-key.md), then a reader that waits an hour for its box (issues/stranded-after-lost-nodes.md).
 3. **Vision's words**, in one pass with nothing else in flight: revoke (issues/rename-removal-to-revoke.md), seal (issues/rename-boxed-and-actor-key-to-seal.md), node root (issues/rename-node-thing-to-node-root.md), and grants for roster, the aspect included (vision/permissions.md).
 4. **Which acts of a removed actor stand** (notes/studies/removed-acts.md): admins vouch for acts they had. Waits on Tess. It settles:

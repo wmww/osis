@@ -19,6 +19,15 @@ fn keyed(w: &mut World, x: u8, k: u8, floor: u64, supersedes: &[u8], boxes: &[(A
     t.boxes.insert(key(k), boxes.iter().map(|(a, to)| (*a, ids(to))).collect());
 }
 
+/// Thing `x` is rotated to `readers`, its new key `k`.
+fn rotated(w: &mut World, x: u8, k: u8, readers: &Readers) {
+    let p = plan(w, &tid(x), readers, false);
+    let t = of(w, x);
+    t.records.insert(key(k), Record { n: p.n, floor: p.floor, derived: false, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(k)].into() });
+    t.superseded.extend(p.supersedes);
+    t.boxes.insert(key(k), p.boxes.into_iter().collect());
+}
+
 /// `said`, with a commit of its own recording each of `void` that does not count and each of `frozen` that pends.
 fn shown(mut said: Vec<Said>, void: &[u8], frozen: &[u8]) -> Heard {
     for (ks, own) in [(void, Counts::No), (frozen, Counts::Frozen)] {
@@ -54,6 +63,12 @@ fn what_makes_a_rotation_due() {
         ("a key this writer does not open", |_, _, _, o| o.clear(), Some(Why::Locked), 0),
         ("a junk key beside the good one", |w, _, _, _| keyed(w, 1, 11, 0, &[], &[]), Some(Why::Locked), 0),
         ("no current key", |w, _, _, _| drop(w.remove(&tid(1))), Some(Why::NoKey), 0),
+        ("rotated, an actor of a floor left out", |w, r, _, o| {
+            of(w, 2).boxes.insert(key(20), [(thing(1), ids(&[10]))].into());
+            r.insert(thing(2), 1);
+            rotated(w, 1, 11, r);
+            *o = ids(&[11]);
+        }, None, 0),
     ];
     for (name, change, why, owed) in table {
         let (mut w, mut readers, mut author, mut open) = (plain(), Readers::from([(person(ME), 0), (thing(2), 0)]), true, ids(&[10]));
