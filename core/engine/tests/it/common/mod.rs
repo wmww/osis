@@ -168,7 +168,7 @@ pub fn forge_snapshot(p: &mut Peer, t: Tid, a: &Ak, ts: osis_base::Ts, snap: &os
     let author = p.engine.tid();
     let bytes = osis_crdt::encode_snapshot(snap, &writer_ctx(Form::Commit, Kind::Snapshot, ts, author, 0, 0), None).unwrap();
     let mut aw = osis_commit::AspectWrite::new(t, a.clone(), 0, 0, bytes);
-    aw.purge_by = osis_commit::retention::snapshot_purge_by(a.as_str());
+    aw.purge_by = osis_commit::retention::SNAPSHOT_PURGE_BY;
     let mut cb = osis_commit::CommitBuilder::new(Kind::Snapshot, ts, author, osis_commit::Path::default(), Form::Commit);
     cb.aspects.push(aw);
     sign(p, cb).encode()

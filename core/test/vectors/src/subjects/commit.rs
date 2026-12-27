@@ -106,7 +106,7 @@ fn snapshot() -> CommitBlob {
     let bytes = encode_snapshot(&s, &writer_ctx(Form::Commit, Kind::Snapshot, at, AUTHOR, 0, 0), None).unwrap();
     let mut b = CommitBuilder::new(Kind::Snapshot, at, AUTHOR, osis_commit::Path::through(LISTED), Form::Commit);
     let mut a = AspectWrite::new(THING, Ak::new("app:title.0").unwrap(), 0, 0, bytes);
-    a.purge_by = retention::snapshot_purge_by("app:title.0");
+    a.purge_by = retention::SNAPSHOT_PURGE_BY;
     b.aspects.push(a);
     built(b)
 }
@@ -196,7 +196,7 @@ impl osis_crypto::CryptoRng for Recording {}
 /// The `purge.0` delta that carries a request on the thing.
 fn purge_delta(at: Ts) -> AspectWrite {
     let d = core_delta("purge.0", SESSION, Kind::Content, at, 1, osis_schema::Codec::to_value(&at.wall_ms()), 11);
-    AspectWrite { purge_by: PurgeBy::AuthorOrAdmin, ..AspectWrite::new(THING, Ak::new("purge.0").unwrap(), 1, 2, d) }
+    AspectWrite { purge_by: PurgeBy::Admin, ..AspectWrite::new(THING, Ak::new("purge.0").unwrap(), 1, 2, d) }
 }
 
 fn more_accepted() -> Vec<Record> {

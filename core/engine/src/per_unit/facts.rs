@@ -111,12 +111,7 @@ impl Engine {
             let bad = |ai: usize| m.dropped_invalid(ai) || m.holds(ai) && !m.valid_at(ai) && crate::apply::judged_invalid(&self.core, c, &h, &m.view, ai);
             let covered = |ai: usize| m.dropped(ai).is_some_and(|d| d.why == DropFor::Cover);
             let none = !role && parts.iter().any(|ai| bad(*ai)) && parts.iter().all(|ai| bad(*ai) || covered(*ai));
-            let void = || crate::retention::purge::drops_nothing(&self.core, c, &h);
-            f.invalid = match m.view.purges {
-                true if parts.is_empty() => !role && void(),
-                true => none && void(),
-                false => none,
-            };
+            f.invalid = none && (!m.view.purges || crate::retention::purge::drops_nothing(&self.core, c, &h));
             f.kept = parts.iter().any(|ai| keeps.get(*ai).is_some_and(|k| !self.core.time.reached(*k)));
             f.peer_delete_from = parts.iter().map(|ai| match m.dropped(*ai) {
                 Some(d) => d.peer_delete_from,

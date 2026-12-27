@@ -51,7 +51,7 @@ Per node, a body it holds is **must-hold**, **must-not-hold** or **may-hold** at
 - **must-hold**: in the required set, loggable and, for a body of content, one of:
   - a delta of it kept, whatever snapshot covers it;
   - established uncovered: the node can join it, no held snapshot of the aspect under the unit covers it (spec/history.md §5), and the unit holds no snapshot of the aspect that this node does not hold (forgotten, dropped) stamped later than the body (one this node judged invalid does not count); a signal's delta is never joined, so it is must-hold only while kept.
-- **Header-only blob**, but a role commit's: in the required set only as the lasting header of a commit lasting on a thing of the scope that S's thing may read (spec/history.md §8 Lasting), with no other body of the commit wanted there that lasts as long as the commit's last delta, and then is must-hold, whatever snapshot covers it. One of a commit with a permanent delta or a purge request that is not lasting here is may-hold.
+- **Header-only blob**, but a role commit's: in the required set only as the lasting header of a commit lasting on a thing of the scope that S's thing may read (spec/history.md §8 Lasting), with no other body of the commit wanted there that lasts as long as the commit's last delta, and then is must-hold, whatever snapshot covers it. One of a commit with a permanent delta that is not lasting here is may-hold.
 - **must-not-hold**, any of:
   - purged (every delta of it; a purged delta beside a live one strips, Per blob);
   - expired (its blob's prefix expiry, spec/sync-store.md §1, whatever of it the unit's thing reads);

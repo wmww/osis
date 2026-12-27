@@ -76,7 +76,7 @@ Rules main's old engine tests reached and no test reaches now:
 | osis-engine | 42 | 13 |
 | osis-sync | 40 | 24 |
 
-Of the engine's 29 misses 17 change nothing a user could see: a shortcut or a cost (`carriers.rs` 172, `receipt.rs` 173, `walks.rs` 380, `closure/mod.rs` 279, `closure/units.rs` 198, `commits.rs` 286, `listing.rs` 548, `refs.rs` 428, `keys/act.rs` 99, `bodies.rs` 51, `leaving.rs` 429), the tests' own means (`checks.rs` 109, `write.rs` 261 and 1208), a dump (`explain.rs` 155), a more careful form than needed (`write.rs` 592), a clause another repeated (`facts.rs` 326, gone). Three led to more: what a blob anyone opens may hold (`units.rs` 296, now tested) and the header of a compacted purge request (`units.rs` 230, `purge.rs` 712: issues/compacted-purge-reaches-nobody-new.md). Left, by weight:
+Of the engine's 29 misses 17 change nothing a user could see: a shortcut or a cost (`carriers.rs` 172, `receipt.rs` 173, `walks.rs` 380, `closure/mod.rs` 279, `closure/units.rs` 198, `commits.rs` 286, `listing.rs` 548, `refs.rs` 428, `keys/act.rs` 99, `bodies.rs` 51, `leaving.rs` 429), the tests' own means (`checks.rs` 109, `write.rs` 261 and 1208), a dump (`explain.rs` 155), a more careful form than needed (`write.rs` 592), a clause another repeated (`facts.rs` 326, gone). Three led to more: what a blob anyone opens may hold (`units.rs` 296, now tested) and a purge request a snapshot covered (`units.rs` 230, `purge.rs` 712, gone: nothing covers one now). Left, by weight:
 - `retention/purge.rs` `want == had`: what a request takes of a forgotten commit, judged again as a role moves (`rejudge_carried`, above).
 - `retention/pending.rs` `strip_carried_waiting`: a waiting snapshot that carries a purged value loses it on disk while it waits. No engine test reaches it. One that only looks once the snapshot joined passes without it.
 - `engine/roles.rs` `closed`: an actor that expired or was released is no actor.
@@ -84,8 +84,6 @@ Of the engine's 29 misses 17 change nothing a user could see: a shortcut or a co
 - `flows/grants.rs`: whoever may only grant on may not grant without history. `apply/validity.rs` `perm_ak` of `created.0`; `refs/kept.rs` `counted` (issues/ephemeral-history-holds-nothing.md).
 
 Of osis-sync's 24, four were caught by a run that never ended. Of its 16 misses, `opens/share.rs` `r.open.insert(s, c) != own`, `s.kind == UnitKind::Permissions && now.is_some()`, `read/judge.rs` `toward`'s first guard, `read/pieces.rs` `e.by.is_empty()`, `store/entries.rs` `unmade` and a cap at equality read as cost or as a guard another repeats. None was traced further than its own function. Left, by weight:
-- `opens/share.rs` `role < Some(Read)`: a peer whose role is read is not told that its role ended.
-- `status/live.rs` `other_bodies`: only another blob of the same body counts as that body held elsewhere, on which a leaving node drops its own.
 - `streams/pull.rs` `p.pending.len() >= REPORT_WINDOW` at a Stream: what a source that ignores the window can leave in hand. A flood of plain entries does not reach it, as each settles in its own step.
 - `streams/pull.rs` `r.whole` with no cursor (reached by no test), `pl.stopped`, and the row of an entry held here; `streams/serve.rs` an event larger than a page, and an ephemeral delete listed; `read/mod.rs` an idle role body; `read/owed.rs` the count of full units.
 
@@ -93,10 +91,9 @@ What both crates' misses have in common: they are shortcuts, equalities and seco
 
 ## Promises
 Each promise of notes/promises.md is named by a test, but these tests would pass without a part of it. By weight:
-1. **deleted-stays-deleted, blind-store-learns**: that no value, key or name is in clear in what a node keeping a thing in a blind store is given, and that a purge leaves nothing at a node that was away (issues/sync-tests-owed.md, Security).
-2. **nothing-discarded**: that a node hands on what it cannot read, and reads it once it can. The tests see a part wait and the user told once.
-3. **sealed-secrets**: that every secret on the wire is sealed. The test is of one box.
-4. **history-verified**: that a version forged by a reader or a removed writer is listed nowhere as valid.
-5. **closure-collected**: a thing synced again after its release. **offline-returns**: a node back after `ROLE_KEEP`.
-6. **app-engages-any-state**: any state but an aspect of a wrong shape.
-7. **wrong-clock**: a clock far behind. **tids**: a second creation record for one tid is ignored.
+1. **nothing-discarded**: that a node hands on what it cannot read, and reads it once it can. The tests see a part wait and the user told once.
+2. **sealed-secrets**: that every secret on the wire is sealed. The test is of one box.
+3. **history-verified**: that a version forged by a reader or a removed writer is listed nowhere as valid.
+4. **closure-collected**: a thing synced again after its release. **offline-returns**: a node back after `ROLE_KEEP`.
+5. **app-engages-any-state**: any state but an aspect of a wrong shape.
+6. **wrong-clock**: a clock far behind. **tids**: a second creation record for one tid is ignored.

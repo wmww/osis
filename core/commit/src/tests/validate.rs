@@ -7,7 +7,7 @@ use osis_base::Tid;
 use osis_schema::{PurgeBy};
 
 // spec/history.md §2: fixed tables, write defaults (untyped: admin, no expiry), `nobody`
-// refused, snapshot purge-by.
+// refused.
 #[test]
 fn purge_by_rules() {
     use osis_schema::AspectDefaults;
@@ -30,9 +30,6 @@ fn purge_by_rules() {
     assert!(write_expires("app:x.0", ts(10), Some(&AspectDefaults { expires: Some(u64::MAX - 5), ..d }), None).is_err());
     assert!(write_expires("app:x.0", ts(10), None, Some(Some(FOREVER + 1))).is_err());
     assert_eq!(write_purge_by("retention^.0", None, None).unwrap(), PurgeBy::default());
-    // a snapshot is `writer`, its history the thing's setting; fixed retention keeps its own
-    assert_eq!(snapshot_purge_by("app:x.0"), PurgeBy::Writer);
-    assert_eq!(snapshot_purge_by("keys.0"), ROLE_PURGE_BY);
 }
 
 // spec/wire.md §4: aspects' sort key `[tid, ak]` orders as its canonical bytes do (the text

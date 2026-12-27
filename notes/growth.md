@@ -27,7 +27,7 @@ Inherent while the roster's history must be judged from scratch (spec/commits.md
 - A removal that says retain: the copy at the removed node.
 - A replaced setting (`retention^.0`), one body per change by an admin, while the aspect has had history since.
 - Lasting headers (spec/history.md §8): about 300 B per permanent delta purged.
-- Purge requests: about 90 B per commit named, for good, also once what they name has ended (issues/zero-growth.md). A wide request is read by each later write of its aspect (issues/long-aspect-cost.md).
+- Purge requests: the header and its `purge.0`, never compacted (spec/history.md §8 Reaches every node), at every node and under every unit of the thing: an entry of about 450 B naming one commit, and 90 B more per further one, whatever is purged, for good, also once what they name has ended (issues/zero-growth.md). A wide request is read by each later write of its aspect (issues/long-aspect-cost.md).
 - A purge-on-replace aspect keeps nothing extra, but each edit writes and logs its whole state.
 
 ## Grows with what is held, and leaves with it

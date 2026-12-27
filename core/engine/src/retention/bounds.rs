@@ -39,14 +39,14 @@ pub(crate) fn in_history_until(core: &crate::engine::State, m: &crate::engine::M
 }
 
 /// What but history keeps delta `a` of commit `c` from a drop as covered (wall ms, 0: nothing):
-/// its thing's setting timeline, and its commit's purge request (spec/history.md §4).
+/// its thing's setting timeline (spec/history.md §3 Settings kept).
 fn other_keep(core: &crate::engine::State, h: &Header, c: &CommitId, a: &osis_commit::AspectEntry) -> u64 {
     // settings go oldest first (spec/history.md §3 Settings kept): one with an older held is kept
     // for good, the last too (else the older would read as in force over its interval, by its
     // stamp: a snapshot's own orders it no earlier than its setting, so it is older than itself)
     let older = || crate::apply::validity::settings(core, &a.tid).iter().any(|(p, _)| p.ts < h.ts && p.commit != *c && crate::apply::validity::setting_body_held(core, &a.tid, &p.commit));
     let timeline = a.ak.as_str() == osis_commit::retention::RETENTION && (older() || super::history::setting_kept(core, &a.tid, c));
-    if timeline { super::history::NEVER } else { osis_commit::retention::purge_keep_until(h).unwrap_or(0) }
+    if timeline { super::history::NEVER } else { 0 }
 }
 
 /// Whether replaced part `ai` of `c` is under purge on replace (spec/history.md §3): a delta whose

@@ -130,7 +130,7 @@ impl Forged {
         let at = delta.windows(list(&old).len()).position(|x| x == list(&old)).expect("paged");
         delta.splice(at..at + list(&old).len(), list(&new));
         let mut w = AspectWrite::new(t, ak(self.aspect), 0, 0, delta);
-        w.purge_by = osis_commit::retention::snapshot_purge_by(self.aspect);
+        w.purge_by = osis_commit::retention::SNAPSHOT_PURGE_BY;
         let mut cb = CommitBuilder::new(Kind::Snapshot, ts, author, Path::default(), Form::Commit);
         cb.aspects.push(w);
         cb.ephemeral = memory.then_some(osis_commit::EphClass::Plain);

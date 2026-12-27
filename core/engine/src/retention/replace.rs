@@ -11,7 +11,7 @@
 //! on replace, `Indexes::on_replace`): what the node owes its purge-on-replace bodies now, from what is held
 //! (bodies, snapshots, roles, settings, the minting a snapshot waits for, the time
 //! through the memo clock), so whatever arrives last of body, replacement, role, minting and keys
-//! triggers the cover, and a body kept to its purge floor goes when the clock passes it. "May
+//! triggers the cover. "May
 //! write" is the snapshot's own rule judged now (`snapshot::may_snapshot_now`); a writer that may
 //! only later waits (`Indexes::cover_waiting`, the may-write table below). Acted on at the end of
 //! each transaction (`settle_none`); a cover that fails leaves the body and never fails the
@@ -153,8 +153,7 @@ fn judge(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Owed {
 ///   body or no other held cover drops it (one holding no right over a body another held cover
 ///   already drops adds nothing); a cover ending by now covers nothing (spec/history.md §9).
 /// - Drops: each held body a held cover drops (`coverer`), out of history and past its keep
-///   bounds (`bounds::cover_due`: a commit carrying a purge request keeps its blobs to the floor,
-///   spec/history.md §4). A live delta is no purge-on-replace body: it drops as any covered body
+///   bounds (`bounds::cover_due`, spec/history.md §4). A live delta is no purge-on-replace body: it drops as any covered body
 ///   does, by node-sync (its author's own covers only there, spec/sync-compaction.md §1 own
 ///   bodies); a memory body only under purge on replace: any other (a snapshot carrying live
 ///   writes, one replaced under another setting) is node-sync's too, where its author keeps its

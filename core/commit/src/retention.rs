@@ -1,14 +1,12 @@
 //! Retention and expiry: fixed tables, write defaults, keep bounds (spec/history.md §2, spec/history.md §9).
 
-use crate::header::{FOREVER, Header};
+use crate::header::FOREVER;
 use crate::Error;
-use osis_base::format::ROLE_KEEP_MS;
 use osis_base::Ts;
 use osis_schema::core_types::{is_addenda, is_role_class, RetentionEntry};
 use osis_schema::{AspectDefaults, History, PurgeBy};
 
-/// The fixed purge-by of role parts: `admin` (each node keeps a replaced one
-/// `ROLE_KEEP`, `role_kept`).
+/// The fixed purge-by of what has fixed retention: `admin`.
 pub const ROLE_PURGE_BY: PurgeBy = PurgeBy::Admin;
 
 /// The purge-by of every delta of an ephemeral commit: `writer` (spec/commits.md §2).
@@ -29,7 +27,7 @@ pub const ACTOR: &str = osis_schema::core_types::ACTOR.as_str();
 /// The AK of a thing's history setting (spec/history.md §3 The setting).
 pub const RETENTION: &str = osis_schema::core_types::RETENTION.as_str();
 
-/// The AK of the delta a purge request with nothing to reset carries.
+/// The AK of what carries a purge request on each thing it names.
 pub const PURGE: &str = osis_schema::core_types::PURGE.as_str();
 
 /// Role aspects and `addenda.0`: fixed `ROLE_PURGE_BY`, each replaced delta kept
@@ -41,14 +39,7 @@ pub fn role_kept(ak: &str) -> bool {
 /// Fixed purge-by of an AK, if it has one (role aspects, `addenda.0`, `purge.0`): no
 /// setting governs it.
 pub fn fixed_purge_by(ak: &str) -> Option<PurgeBy> {
-    if ak == PURGE {
-        Some(PurgeBy::AuthorOrAdmin)
-    } else if role_kept(ak) {
-        // an addendum is kept like a role commit: the judgment reads its delta, never a snapshot
-        Some(ROLE_PURGE_BY)
-    } else {
-        None
-    }
+    (role_kept(ak) || ak == PURGE).then_some(ROLE_PURGE_BY)
 }
 
 /// Purge-by of a write: the fixed one, else the commit's override, else the schema's default
@@ -74,11 +65,8 @@ pub fn entry_fits(e: &RetentionEntry) -> bool {
     history && e.expires.is_none_or(fits)
 }
 
-/// Purge-by of a snapshot delta (spec/history.md §2): an aspect of fixed retention
-/// keeps its fixed one; any other is `writer` (its history is the thing's setting).
-pub fn snapshot_purge_by(ak: &str) -> PurgeBy {
-    fixed_purge_by(ak).unwrap_or(PurgeBy::Writer)
-}
+/// Purge-by of a snapshot's delta (spec/history.md §2): its history is the thing's setting.
+pub const SNAPSHOT_PURGE_BY: PurgeBy = PurgeBy::Writer;
 
 /// Expiry of a write: the one set (`Some(None)`: never), else the schema's default duration from the write's `ts`.
 /// Aspects with fixed retention never expire. A T above 2^63 - 1 is refused.
@@ -95,12 +83,6 @@ pub fn write_expires(ak: &str, ts: Ts, defaults: Option<&AspectDefaults>, set: O
     }
     // a `ts` ahead of the clock (a peer's fast clock read) has passed a short expiry: just after it
     Ok(t.map(|t| t.max(ts.wall_ms().0.saturating_add(1))))
-}
-
-/// Floor on keeping the blobs of a commit carrying a purge request: `wall_ms(ts) +
-/// ROLE_KEEP`, whatever its deltas' bounds.
-pub fn purge_keep_until(h: &Header) -> Option<u64> {
-    (!h.purge.is_empty()).then(|| h.ts.wall_ms().0.saturating_add(ROLE_KEEP_MS))
 }
 
 /// For how many ms after it is replaced a setting's entry keeps a write (`FOREVER`: for good; 0,

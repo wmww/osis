@@ -20,8 +20,8 @@
 
 ## Purge
 - A purge also removes the write from snapshots, and a writer then holding no snapshot there writes one.
-- **A purge commit is kept for `ROLE_KEEP`** though the next snapshot covers it. A node that held the purged body and had not seen the purge would otherwise keep the value for good. A node away longer than that misses it, but spreads nothing, as the value is already dead in the state.
-- **Blobs of only a header** exist only as lasting headers, where history is promised. The request stays too: taking a bare header as proof of a purge would let any writer hide another's message from new nodes.
+- **A purge request is never covered, purged or cut down to its header** (spec/history.md §8 Reaches every node): a node that held the purged body and was away would otherwise keep the value for good, however late it comes back.
+- **Blobs of only a header** exist only as lasting headers, where history is promised, and show what was purged. They purge nothing: taking a bare header as proof of a purge would let any writer hide another's message from new nodes.
 
 ## Deletion markers
 A store refuses an identical blob for `TOMBSTONE_LIFETIME` after a delete, so a stale relay cannot bring it back. It is a trade of storage against churn: whatever returns is deleted again. Holders need none.

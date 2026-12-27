@@ -22,7 +22,6 @@
 //! whole, state and bodies and timers: only `secrets.0` and the blob ciphertexts nothing still
 //! lists go.
 
-use crate::engine::records;
 use crate::engine::{Core, State, DropFor, Tx};
 use crate::error::Result;
 use crate::events::{Cause, Event};
@@ -302,16 +301,6 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>) -> Result<()> {
     for t in &things {
         // its role arrival and loss place: nothing left names it
         crate::waits::held::forget_thing(tx, t);
-    }
-    // what a purge request dropped there (`retention::lasting`): on the things, and of the
-    // requests forgotten whole
-    for t in &things {
-        tx.remove_scanned(&[records::NAMED_PERMANENT, t.as_bytes()].concat(), |_| Ok(true))?;
-    }
-    for (c, ts) in &whole {
-        for t in ts {
-            tx.txn.remove_local(&records::named_permanent_key(c, t), Shred::Yes)?;
-        }
     }
     // the pieces the forgotten parts reach that no kept source of their thing links (a link to
     // another thing's piece releases nothing, `freed::lost`; their freed sets go), then the

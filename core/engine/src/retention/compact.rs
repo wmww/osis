@@ -11,6 +11,7 @@
 use crate::apply::memory::{each_page, part_weight};
 use crate::engine::{Engine, Tx};
 use crate::error::{Error, Result};
+use super::snapshot::compacted;
 use osis_base::{Ak, BlobId, CommitId, Link, Tid, Ts};
 use osis_commit::{CommitBlob, Form, Header};
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,20 +32,12 @@ pub const FACTOR: usize = 2;
 /// compacts at every write.
 pub const ENTRY_CHARGE: usize = 1024;
 
-/// Whether the trigger compacts `ak`: an aspect ever compacted (`snapshot::compacted`) of
-/// ordinary retention (content or the thing's setting) or role-class (`keys.0`, `secrets.0`,
-/// by an admin, their replaced bodies past `ROLE_KEEP`), not `purge.0`.
-pub(crate) fn compactable(ak: &Ak) -> bool {
-    let a = ak.as_str();
-    super::snapshot::compacted(ak) && (osis_schema::core_types::is_role_class(a) || osis_commit::retention::fixed_purge_by(a).is_none())
-}
-
 /// The trigger's state per aspect, in memory. An aspect is weighed (its bodies read) only once
 /// what it may hold (`Est::held`: the cost found when last weighed plus every body counted
 /// since) passes `FACTOR` times the snapshot cost last found, so the work of weighing is O(1)
 /// per byte written, amortized; a change that may let bodies count without a write (a validity
 /// flip, an expiry) asks for a weighing (`weigh`).
-/// What turns without a write (this node coming to may write it, a live bound passing) is the
+/// What turns without a write (this node coming to may write it, history shortened) is the
 /// trigger table's (`judge`, `settle`).
 #[derive(Clone, Debug, Default)]
 pub struct Trigger {
@@ -55,10 +48,6 @@ pub struct Trigger {
     forced: BTreeSet<(Tid, Ak)>,
     /// Each aspect's trigger verdict as last acted on (`settle`).
     found: BTreeMap<(Tid, Ak), Judged>,
-    /// Whether this process read when the trigger last acted on a bound passing
-    /// (`records::TRIGGER`): the open's first durable settle reads it, to count what passed
-    /// while the node was down.
-    resumed: bool,
 }
 
 /// What the trigger knows of an aspect (`Trigger::est`).
@@ -72,8 +61,8 @@ struct Est {
 }
 
 impl Trigger {
-    /// Notes the bodies of applied commit `blob` (`id`, header `h`): each part on a compactable
-    /// aspect is held (`part_held`).
+    /// Notes the bodies of applied commit `blob` (`id`, header `h`): each part on an aspect
+    /// ever compacted is held (`part_held`).
     pub(crate) fn applied(tx: &mut Tx<'_>, id: &CommitId, h: &Header, blob: &CommitBlob) -> Result<()> {
         for ai in 0..h.aspects.len() {
             Trigger::part_held(tx, id, h, blob, ai)?;
@@ -87,7 +76,7 @@ impl Trigger {
     /// writers never compact each other's snapshots in turn).
     pub(crate) fn part_held(tx: &mut Tx<'_>, id: &CommitId, h: &Header, blob: &CommitBlob, ai: usize) -> Result<()> {
         let Some(a) = h.aspects.get(ai) else { return Ok(()) };
-        if !compactable(&a.ak) || !h.kind.has_own_writes() {
+        if !compacted(&a.ak) || !h.kind.has_own_writes() {
             return Ok(());
         }
         Trigger::held_counts(tx, id, &(a.tid, a.ak.clone()), blob, ai)
@@ -95,8 +84,7 @@ impl Trigger {
 
     /// `counts` for a held part, unless it is in history (spec/history.md §3 Accessible history), as
     /// the weighing looks at it (`droppable`): no snapshot's to drop, it counts once it leaves
-    /// (`leaving::left`) or the role bound passes (the trigger table, `settle`). A role-class body whose bound passed since the table
-    /// last acted on its aspect is the table's to count.
+    /// (`leaving::left`).
     fn held_counts(tx: &mut Tx<'_>, c: &CommitId, k: &(Tid, Ak), blob: &CommitBlob, ai: usize) -> Result<()> {
         if uncounted(tx, c, k, ai) {
             return Ok(());
@@ -112,7 +100,7 @@ impl Trigger {
     /// as the weighing (`Candidate::body`).
     pub(crate) fn counts(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak, blob: &CommitBlob, ai: usize) -> Result<()> {
         let now = tx.now().0;
-        if !compactable(ak) || tx.core.ix.commits.get(c).is_some_and(|m| !super::drops_as_covered(m, ai, now)) {
+        if !compacted(ak) || tx.core.ix.commits.get(c).is_some_and(|m| !super::drops_as_covered(m, ai, now)) {
             return Ok(());
         }
         if blob.header.kind.is_compaction() {
@@ -165,7 +153,7 @@ impl Trigger {
 
     /// `k` is weighed at the next step whatever its estimate.
     pub(crate) fn weigh(&mut self, k: (Tid, Ak)) {
-        if compactable(&k.1) {
+        if compacted(&k.1) {
             self.forced.insert(k.clone());
             self.due.insert(k);
         }
@@ -173,10 +161,10 @@ impl Trigger {
 }
 
 /// The large values state `st` links at delta `d`'s reach, by root (`Trigger::unlinked`); none
-/// where `ak` is not compactable.
+/// where `ak` is never compacted.
 pub(crate) fn roots(ak: &Ak, st: &osis_crdt::Fragment, d: &osis_crdt::Fragment) -> BTreeMap<BlobId, Link> {
     let mut v = Vec::new();
-    if compactable(ak) {
+    if compacted(ak) {
         st.reach(d).values(&mut |x| crate::engine::large::links_in(x, &mut v));
     }
     v.into_iter().map(|l| (l.blob, l)).collect()
@@ -416,8 +404,7 @@ struct Candidate {
 
 /// The held bodies of `(tid, ak)` a snapshot may drop now. Where the aspect has history only those
 /// out of it may go: those from before its settings kept any, and the replaced ones past their
-/// time (`leaving` rows up to the cursor). Elsewhere, and on a role aspect (each body kept
-/// `ROLE_KEEP` from its own `ts`), every held body (`Load::of` reads what else keeps one).
+/// time (`leaving` rows up to the cursor). Elsewhere every held body (`Load::of` reads what else keeps one).
 fn droppable(tx: &Tx<'_>, tid: &Tid, ak: &Ak) -> BTreeSet<CommitId> {
     let key = (*tid, ak.clone());
     let ix = &tx.core.ix;
@@ -548,16 +535,14 @@ fn owe_unwritable(tx: &mut Tx<'_>, k: &(Tid, Ak)) -> Result<bool> {
     Ok(may == MayWrite::Yes)
 }
 
-/// What the trigger table judges of a compactable aspect (`judge`).
+/// What the trigger table judges of an aspect ever compacted (`judge`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Judged {
     /// This node may write a snapshot of it now, as far as its role, its thing
     /// (`snapshot::may_snapshot_held`) and `Indexes::cover_waiting` tell.
     may: bool,
-    /// A role aspect: the next `ROLE_KEEP` of its bodies to pass, from each one's own `ts` (wall
-    /// ms; 0 none). Any other: since when it has history (a `ts`; `u64::MAX`: it has none), so
-    /// one that grows lets bodies go.
-    live: u64,
+    /// Since when it has history (a `ts`; `u64::MAX`: it has none): one that grows lets bodies go.
+    since: u64,
 }
 
 /// The trigger table's place in the fixed order (`memo::Verdicts`): it reads
@@ -572,49 +557,30 @@ pub(crate) fn table(by_aspect: &crate::engine::maps::JSetMap<(Tid, Ak), (Ts, Com
     osis_base::memo::Verdicts::new("trigger", STRATUM, by_aspect.feed(), by_aspect.removals())
 }
 
-/// The trigger verdict of aspect `k` (`Judged`; `None`: not compactable), `skip` the writer-rule
-/// test switch (`Faults::skip_writer_rules`). Reads no body: the role and the thing's state, the
-/// setting timeline and, for a role aspect, where the clock stands among its bodies by
-/// `ts` (`Indexes::by_aspect`, read per aspect).
+/// The trigger verdict of aspect `k` (`Judged`; `None`: never compacted), `skip` the writer-rule
+/// test switch (`Faults::skip_writer_rules`). Reads no body: the role, the thing's state and the
+/// setting timeline.
 fn judge(st: &crate::engine::State, k: &(Tid, Ak), skip: bool) -> Option<Judged> {
     let (tid, ak) = (&k.0, &k.1);
-    if !compactable(ak) {
+    if !compacted(ak) {
         return None;
     }
     // scale checks: judged only as what it reads moves
     osis_base::costs::count("trigger: judged", 1);
     let may = !st.ix.cover_waiting.contains(k) && super::snapshot::may_snapshot_held(st, tid, ak, ak.ephemeral(), skip);
-    let live = match osis_commit::retention::role_kept(ak.as_str()) {
-        true => st.time.at(|now| {
-            let b = st.ix.by_aspect.get(k).and_then(|s| s.range((first_live(now), CommitId([0; 32]))..).next().map(|x| role_bound(x.0)));
-            (b.unwrap_or(0), b)
-        }),
-        false => super::history::of(st, tid, ak).since().map_or(u64::MAX, |s| s.to_u64()),
-    };
-    Some(Judged { may, live })
-}
-
-/// A role-class body's live bound: `ROLE_KEEP` from its `ts` (`history::Kept::leaves`).
-fn role_bound(ts: Ts) -> u64 {
-    ts.wall_ms().0.saturating_add(osis_base::format::ROLE_KEEP_MS)
-}
-
-/// The least `ts` whose role bound (`role_bound`) is past wall ms `now`.
-fn first_live(now: u64) -> Ts {
-    now.saturating_add(1).checked_sub(osis_base::format::ROLE_KEEP_MS).and_then(|w| Ts::make(osis_base::Time(w), 0)).unwrap_or(Ts::ZERO)
+    let since = super::history::of(st, tid, ak).since().map_or(u64::MAX, |s| s.to_u64());
+    Some(Judged { may, since })
 }
 
 /// Whether part `ai` of `c` on `k` is not the trigger's to count now (`Trigger::held_counts`):
-/// in history (not out of it, not gone), or a
-/// role-class body whose bound the trigger table passes when it next acts (`settle` counts it).
+/// in history (not out of it, not gone).
 fn uncounted(tx: &Tx<'_>, c: &CommitId, k: &(Tid, Ak), ai: usize) -> bool {
     if super::leaving::out_of_history(tx.core, c, &k.0, &k.1) || super::is_gone(tx.core, c, ai) {
         return false;
     }
     let written = tx.core.ix.commits.get(c).map_or(Ts::ZERO, |m| m.view.ts);
     let live = if tx.core.ix.on_replace.contains(k, &(written, *c)) { 0 } else { super::history::of(tx.core, &k.0, &k.1).leaves(written, None) };
-    let passing = osis_commit::retention::role_kept(k.1.as_str()) && tx.core.compaction.found.get(k).is_some_and(|f| f.live != 0 && f.live <= live);
-    live > tx.now().0 || passing
+    live > tx.now().0
 }
 
 /// Acts on every aspect whose trigger verdict moved since acted on (`act`). A memory transaction
@@ -624,9 +590,6 @@ fn uncounted(tx: &Tx<'_>, c: &CommitId, k: &(Tid, Ak), ai: usize) -> bool {
 /// not restored: an act only asks for work (a weighing, a body
 /// counted, an estimate made due), so an act a rollback undid the inputs of leaves extra work,
 /// never lost work, and the verdict judged again afterwards is acted on from what was found.
-/// When it last acted on a durable aspect's bound passing is durable (`records::TRIGGER`), so
-/// the open's first durable settle counts the bounds that passed after it, while the node was
-/// down (`act`); a rollback leaves it earlier, which counts a bound again at most.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let Some(mut t) = tx.core.tables.trigger.take() else { return Ok(()) };
     if !t.may_be_due() {
@@ -647,92 +610,34 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let memory_only = tx.txn.is_memory();
     let due: Vec<((Tid, Ak), Option<Judged>)> = keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
     tx.core.tables.trigger = Some(t);
-    let now = tx.now().0;
-    let resumed = match memory_only || tx.core.compaction.resumed {
-        true => None,
-        false => {
-            tx.core.compaction.resumed = true;
-            let at = tx.txn.get_local(crate::engine::records::TRIGGER)?.and_then(|b| <[u8; 8]>::try_from(b.as_slice()).ok()).map_or(0, u64::from_be_bytes);
-            // written by a clock since set back: the bounds after now count again (at most twice),
-            // else none passing while down before the clock is back there would
-            if at > now {
-                tx.txn.put_local(crate::engine::records::TRIGGER, &now.to_be_bytes(), osis_store::Shred::No)?;
-            }
-            Some(at.min(now))
-        }
-    };
-    let mut passed = false;
-    for (k, v) in due {
-        passed |= act(tx, &k, v, resumed)? && !k.1.ephemeral();
-    }
-    if passed && !memory_only {
-        tx.txn.put_local(crate::engine::records::TRIGGER, &now.to_be_bytes(), osis_store::Shred::No)?;
-    }
+    due.into_iter().for_each(|(k, v)| act(tx, &k, v));
     Ok(())
 }
 
 /// The act on aspect `k` for verdict `v`, from what was last acted on: first judged (an open, an
 /// aspect new here), an aspect of two bodies or more this node may not write and holds no
 /// estimate of is owed a weighing (`Trigger::owe`: the estimates went with the last process,
-/// and what it may not write it could not keep within `FACTOR`), and at an open (`resumed`: when
-/// the trigger last acted on a bound passing) one it may write counts the bounds that passed
-/// since, which no process saw pass; come to may write, it is due (through its estimate: weighed
-/// only if owed one or grown past it); history shortened, the aspect is weighed; a role bound
-/// passed, each body it kept counts (`count_passed`, O(those bodies)). Whether a bound passed.
-fn act(tx: &mut Tx<'_>, k: &(Tid, Ak), v: Option<Judged>, resumed: Option<u64>) -> Result<bool> {
+/// and what it may not write it could not keep within `FACTOR`); come to may write, it is due
+/// (through its estimate: weighed only if owed one or grown past it); history shortened, the
+/// aspect is weighed.
+fn act(tx: &mut Tx<'_>, k: &(Tid, Ak), v: Option<Judged>) {
     let Some(v) = v else {
         tx.core.compaction.found.remove(k);
-        return Ok(false);
+        return;
     };
-    let now = tx.now().0;
     let Some(f) = tx.core.compaction.found.insert(k.clone(), v) else {
-        if !v.may {
-            let two = tx.core.ix.by_aspect.get(k).is_some_and(|s| s.iter().nth(1).is_some());
-            if two && !tx.core.compaction.est.contains_key(k) {
-                tx.core.compaction.owe(k.clone());
-            }
-            return Ok(false);
+        let two = tx.core.ix.by_aspect.get(k).is_some_and(|s| s.iter().nth(1).is_some());
+        if !v.may && two && !tx.core.compaction.est.contains_key(k) {
+            tx.core.compaction.owe(k.clone());
         }
-        let Some(after) = resumed.filter(|t| *t < now) else { return Ok(false) };
-        return match osis_commit::retention::role_kept(k.1.as_str()) {
-            true => count_passed(tx, k, after, now),
-            false => Ok(false),
-        };
+        return;
     };
     if v.may && !f.may {
         tx.core.compaction.due.insert(k.clone());
     }
-    if f.live == v.live || f.live == 0 {
-        return Ok(false);
+    if v.since > f.since {
+        tx.core.compaction.weigh(k.clone());
     }
-    if !osis_commit::retention::role_kept(k.1.as_str()) {
-        if v.live > f.live {
-            tx.core.compaction.weigh(k.clone());
-        }
-        return Ok(false);
-    }
-    if f.live > now {
-        return Ok(false);
-    }
-    count_passed(tx, k, f.live - 1, now)
-}
-
-/// Counts each body of role aspect `k` whose live bound lies after `after` and at or before
-/// `now` (`Trigger::counts`), unless out of history or gone; whether any bound passed.
-fn count_passed(tx: &mut Tx<'_>, k: &(Tid, Ak), after: u64, now: u64) -> Result<bool> {
-    let (tid, ak) = (&k.0, &k.1);
-    let passed: Vec<CommitId> = tx.core.ix.by_aspect.get(k).into_iter().flat_map(|s| s.range((first_live(after), CommitId([0; 32]))..(first_live(now), CommitId([0; 32])))).map(|x| x.1).collect();
-    let any = !passed.is_empty();
-    for c in passed {
-        let Some(ai) = tx.core.ix.commits.get(&c).and_then(|m| m.aspect(tid, ak)) else { continue };
-        if super::leaving::out_of_history(tx.core, &c, tid, ak) || super::is_gone(tx.core, &c, ai) {
-            continue;
-        }
-        if let Some(b) = tx.get_commit(&c)? {
-            Trigger::counts(tx, &c, tid, ak, &b, ai)?;
-        }
-    }
-    Ok(any)
 }
 
 impl Engine {

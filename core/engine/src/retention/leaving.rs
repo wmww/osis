@@ -18,10 +18,6 @@
 //!
 //! What leaving does: a value part is told to commit listeners (`listing`) and marked for sync
 //! (its keep bound passed); a fire's body drops, its versions read again (`edits::time_passed`).
-//! A purge request's header keeps its commit's parts to its purge floor (spec/history.md §8
-//! Purge), a time no setting moves, as an expiry: a fire it keeps past its place goes by the drop
-//! table (`drops::judge`), a value part it keeps listed is told by its own verdict
-//! (`listing::Ends`).
 
 use super::history;
 use crate::engine::facts::Fact;
@@ -122,18 +118,14 @@ fn moved(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, c: &CommitId) {
 }
 
 /// Place `p` of `(tid, ak)` left history at `now` (its setting's bound passed): a value part is
-/// told; a held fire's body drops, its versions read again, unless its commit's purge floor keeps
-/// it later (the drop table drops it then, `listing::Ends` tells its listing's end).
-fn left(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, p: Place, now: u64) -> Result<()> {
+/// told; a held fire's body drops, its versions read again.
+fn left(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, p: Place) -> Result<()> {
     drop(osis_base::costs::span("leaving: place left"));
     let c = p.1;
     let Some(m) = tx.core.ix.commits.get(&c) else { return Ok(()) };
     let Some(ai) = m.aspect(tid, ak) else { return Ok(()) };
-    let h = m.header.clone();
     let held = m.holds(ai);
-    let floor = osis_commit::retention::purge_keep_until(&h).filter(|t| *t > now);
     if !ak.signal() {
-        // one its purge floor keeps listed is told again then, by its floor's timer (`on_parts`)
         moved(tx, tid, ak, &c);
         // out of history it counts for the compaction trigger, as when applied
         if held && let Some(blob) = tx.get_commit(&c)? {
@@ -141,7 +133,7 @@ fn left(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, p: Place, now: u64) -> Result<()> {
         }
         return Ok(());
     }
-    if held && floor.is_none() {
+    if held {
         super::drop_part(tx, &c, ai)?;
         crate::engine::edits::time_passed(tx, &c, ai);
     }
@@ -452,7 +444,6 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let memory_only = tx.txn.is_memory();
     let due: Vec<((Tid, Ak), Option<Cursor>)> = keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
     tx.core.tables.leaving = Some(t);
-    let now = tx.now().0;
     for ((tid, ak), to) in due {
         #[cfg(debug_assertions)]
         tx.core.unchecked.rows.insert((tid, ak.clone()));
@@ -480,7 +471,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         if to > from {
             let mut out = from;
             while let Some(p) = first_after(tx.core, &tid, &ak, out).filter(|p| Some(*p) <= to) {
-                left(tx, &tid, &ak, p, now)?;
+                left(tx, &tid, &ak, p)?;
                 out = Some(p);
             }
         } else {

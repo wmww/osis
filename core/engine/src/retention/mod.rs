@@ -79,7 +79,7 @@ pub(crate) struct Derived {
 /// A signal delta's keep bound, wall ms (spec/history.md §7 Signals): any body's keep at least
 /// (`bounds::part_keep`), replaced when written; `None`: kept for good.
 pub(crate) fn signal_bound(core: &State, h: &Header, a: &osis_commit::AspectEntry) -> Option<u64> {
-    let t = history::of(core, &a.tid, &a.ak).leaves(h.ts, Some(h.ts)).max(osis_commit::retention::purge_keep_until(h).unwrap_or(0));
+    let t = history::of(core, &a.tid, &a.ak).leaves(h.ts, Some(h.ts));
     (t < osis_commit::FOREVER).then_some(t)
 }
 
@@ -348,7 +348,7 @@ pub(crate) fn kept_invalid(m: &crate::engine::Meta) -> bool {
 }
 
 /// Whether content commit `c` holds no part but those dropped for a purge request, one at least
-/// (each gone for a standing request, `held_purged`), is not lasting (`lasting_part`: no
+/// (each gone for a standing request, `held_purged`), is not lasting (`lasting`: no
 /// permanent delta dropped, spec/history.md §8; one not held, invalid or never received, keeps
 /// nothing, §12 Purged) and has no `created.0` delta (a thing's first commit stays): kept only so that
 /// a fall of the request fetches a copy (`purge::rejudge_purges`), as one `kept_invalid` is.
@@ -363,7 +363,7 @@ pub(crate) fn kept_purged(core: &Core, c: &CommitId, m: &crate::engine::Meta) ->
     let n = m.view.aspects.len();
     // a thing's first commit stays (its `created.0` part never drops)
     let created = m.header.aspects.iter().any(|a| a.ak.as_str() == osis_commit::retention::CREATED);
-    (0..n).any(purged) && (0..n).all(|ai| !m.holds(ai) || purged(ai)) && !created && !purge::lasting_part(core, m, &|_, _| true)
+    (0..n).any(purged) && (0..n).all(|ai| !m.holds(ai) || purged(ai)) && !created && !lasting(core, m, &|_| true)
 }
 
 /// Whether no part of `m` dropped for a purge is listed (`listing::purged_keep` passed, spec/history.md
@@ -845,15 +845,13 @@ fn drop_gone(tx: &mut Tx<'_>, c: &CommitId, ai: usize, changed: &mut BTreeSet<(T
 }
 
 /// After commit `id` applied (`ais` `None`) or its late parts `ais` joined: their expiry (now or
-/// by the drop table), held purge requests against them, and, the commit applied, its purge request
-/// against held deltas.
+/// by the drop table), held purge requests against them, and the purge request they bring against
+/// held deltas.
 pub(crate) fn on_late(tx: &mut Tx<'_>, id: &CommitId, ais: Option<&BTreeSet<usize>>, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
     let Some(h) = tx.core.ix.commits.get(id).map(|m| m.header.clone()) else { return Ok(()) };
     let mut purged = BTreeSet::new();
     on_parts(tx, id, &h, ais.cloned().unwrap_or_else(|| (0..h.aspects.len()).collect()), &mut purged, changed)?;
-    if ais.is_none() {
-        purge::apply_request(tx, id, &h, &mut purged)?;
-    }
+    purge::apply_request(tx, id, &h, ais, &mut purged)?;
     purged_changed(tx, purged, changed);
     Ok(())
 }
@@ -886,9 +884,8 @@ fn on_parts(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: BTreeSet<usize>, pu
             purge::rejudge_carried(tx, &a.tid, &a.ak, purged)?;
         }
         drop_gone(tx, id, ai, purged)?;
-        // a signal body goes at its keep bound, whole or as its leftover: by its aspect's walk
-        // while its setting keeps it (`leaving`), then by its commit's purge floor if later (the
-        // drop table, `drops::judge`)
+        // a signal body goes at its keep bound, whole or as its leftover, by its aspect's walk
+        // (`leaving`)
         if a.ak.signal() {
             if history::of(tx.core, &a.tid, &a.ak).leaves(h.ts, Some(h.ts)) > tx.now().0 {
                 leaving::fire_held(tx, &a.tid, &a.ak, (h.ts, *id));
@@ -1015,8 +1012,7 @@ impl Engine {
     /// (`purged_unlisted`): its gone writes read nothing. One
     /// carrying a purge request, every part dropped as covered or invalid and one at least as
     /// invalid, goes where its request holds the right over nothing (`purge::drops_nothing`: an
-    /// invalid request purges nothing) and it is not lasting. An invalid part that turns valid
-    /// later comes back only as a copy arriving again, judged anew.
+    /// invalid request purges nothing). An invalid part that turns valid later comes back only as a copy arriving again, judged anew.
     pub fn forgettable(&mut self, c: &CommitId) -> Result<bool> {
         // counted: tests read how many commits forgetting looks at
         let _s = osis_base::costs::span("forgettable");
@@ -1043,8 +1039,7 @@ impl Engine {
                 return Ok(true);
             }
             if (0..n).any(|ai| m.dropped_invalid(ai)) {
-                let c = *c;
-                return self.read(|tx| Ok(purge::drops_nothing(tx.core, &c, &m.header) && !lasting(tx, &c, &|_, _| true)?));
+                return Ok(purge::drops_nothing(&self.core, c, &m.header));
             }
         }
         // its gone writes read nothing (spec/crdt.md §4.7): forgetting it changes no read once
@@ -1099,7 +1094,7 @@ impl Engine {
             }
             let leftover_due = !m.own_gone(ai) || a.expires.is_some_and(|t| reached(self, t));
             let keep = keeps.get(ai).copied().unwrap_or(osis_commit::FOREVER);
-            if compact::compactable(&a.ak) && leftover_due && bounds::cover_due(&self.core, c, &m, ai, keep) {
+            if snapshot::compacted(&a.ak) && leftover_due && bounds::cover_due(&self.core, c, &m, ai, keep) {
                 parts.push((a.tid, a.ak.clone(), missing));
             }
         }

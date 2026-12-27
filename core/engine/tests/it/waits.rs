@@ -287,3 +287,39 @@ fn an_undo_waits_for_what_it_may_restore() {
     p.engine.revert(&new.id).unwrap().unwrap();
     assert_eq!(reads(p, x), Some(s("old")));
 }
+
+// spec/history.md §8 (a delta arriving later that an applied request names falls under it), §12 A released thing: a
+// commit purges a value on `a` and writes `b`. A node lets `a` go, so holds the commit for `b` alone, and takes `a`
+// again: the request counts there as before, whether the purged value's copy comes before it or after.
+#[test]
+fn a_purge_counts_on_a_thing_let_go_and_taken_again() {
+    for value_first in [false, true] {
+        let (mut nodes, x) = two();
+        let ((a, pa), (b, pb)) = (minted(&mut nodes[0], x), minted(&mut nodes[0], x));
+        nodes[0].engine.hold(Strong(a)).unwrap();
+        let secret = made(&mut nodes[0], |m| _ = m.set(a, &REG, &Value::Str("secret".into())).unwrap());
+        let request = made(&mut nodes[0], |m| {
+            m.purge_commit(secret.id, a, REG.name());
+            m.set(b, &REG, &Value::Str("beside".into())).unwrap();
+        });
+        for p in [&pa, &pb, &secret, &request] {
+            nodes[1].receive(p).unwrap();
+        }
+        assert_eq!([a, b].map(|t| reads(&mut nodes[1], t)), [None, Some(Value::Str("beside".into()))]);
+        let strong = |nodes: &mut [Peer], op: fn(Value) -> Op| {
+            let p = made(&mut nodes[0], |m| _ = m.op(x, &ct::HOLDS, PathOp { path: vec![], op: op(Value::Strong(a)) }).unwrap());
+            nodes[1].receive(&p).unwrap();
+            nodes[1].engine.passes_in_flight(&BTreeSet::new()).unwrap();
+        };
+        strong(&mut nodes, Op::Remove);
+        nodes[1].engine.released(&[a].into()).unwrap();
+        assert_eq!([&secret, &request].map(|p| nodes[1].engine.holds_commit(&p.id)), [false, true], "`a` alone went");
+        strong(&mut nodes, Op::Add);
+        let again = if value_first { [&pa, &secret, &request] } else { [&pa, &request, &secret] };
+        for p in again {
+            nodes[1].receive(p).unwrap();
+        }
+        assert!([&secret, &request].iter().all(|p| nodes[1].engine.holds_commit(&p.id)), "`a` is held again");
+        assert_eq!(reads(&mut nodes[1], a), None, "the value first: {value_first}");
+    }
+}

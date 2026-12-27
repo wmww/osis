@@ -189,12 +189,20 @@ fn a_blind_store_deletes_each_delta_at_its_own_time() {
     assert!(e.commit_parts_missing().get(&c).is_none_or(|x| x.is_empty()), "nothing of it is missing");
 }
 
-// spec/history.md §8 Lasting: a value kept for good is purged while node 2 is away, and the purge requests compacted. The
-// header of the request stays under the thing's units, so node 2 loses the value however late it comes back.
+// promise: deleted-stays-deleted, blind-store-learns
+// spec/history.md §8 Purge, spec/sync-store.md Properties (What a store learns): a value kept for good, a map
+// key and the aspect they are of are nowhere in what node 1, keeping the thing in a blind store, was ever
+// given. Purged while node 2 is away, they reach it as purged however late it comes back and with node 1 alone
+// on: nothing on its disk gives them any more. The commit's header stays, so it lists it as purged (Lasting).
 #[test]
-#[ignore = "issues/compacted-purge-reaches-nobody-new.md"]
 fn a_purge_reaches_one_away_for_long() {
-    let (mut w, t, _) = crate::harness::history::three(Gives::Reads, 2);
+    let mut w = World::new(0);
+    w.record = true;
+    (0..3).for_each(|_| _ = w.add_node());
+    crate::harness::history::introduce(&mut w);
+    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run]);
+    let t = w.history.things[0].0;
+    let ak = osis_base::Ak::new("u:named_mark_51c.0").unwrap();
     let forever = ct::RetentionEntry { history: Some(osis_schema::History::Forever), ..Default::default() };
     let made = |w: &mut World, f: &dyn Fn(&mut Mutation)| w.write(0, |e| {
         let mut m = Mutation::new();
@@ -202,18 +210,89 @@ fn a_purge_reaches_one_away_for_long() {
         e.commit(m).unwrap().unwrap()
     });
     made(&mut w, &|m| _ = m.set(t, &ct::RETENTION, &ct::RetentionSetting { default: Some(forever), ..Default::default() }).unwrap());
-    let c = made(&mut w, &|m| _ = m.set(t, &value_ak(), &Value::Str("secret".into())).unwrap());
+    let c = made(&mut w, &|m| _ = m.set(t, &ak, &Value::Map([(Value::Str("KEYED-MARK-9e4".into()), Value::Str("VALUE-MARK-3b7".into()))].into())).unwrap());
     w.run();
-    assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), Some(Value::Str("secret".into())));
+    let found = |w: &mut World, i: usize| {
+        let attack = w.forensic(i);
+        ["named_mark_51c", "KEYED-MARK-9e4", "VALUE-MARK-3b7"].map(|x| attack.iter().any(|r| r.plain.windows(x.len()).any(|y| y == x.as_bytes())))
+    };
+    assert_eq!([0, 1, 2].map(|i| found(&mut w, i)), [[true; 3], [false; 3], [true; 3]], "the writer and the reader have them, the blind store none");
     w.power_off(2);
-    made(&mut w, &|m| _ = m.purge_commit(c, t, value_ak()));
+    made(&mut w, &|m| _ = m.purge_commit(c, t, ak.clone()));
     w.run();
-    w.write(0, |e| e.snapshot(&t, &ct::PURGE.name())).unwrap().unwrap();
+    // no snapshot stands for the request, were a writer to try one
+    _ = w.write(0, |e| e.snapshot(&t, &ct::PURGE.name()));
     w.run();
     w.jump(100 * 24 * HOUR_MS);
-    w.power_on(2);
-    [0, 1].into_iter().for_each(|i| w.rejoin(i, 2));
+    w.rejoin(0, 1);
     w.run();
-    assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), w.engine(0).get(&t, &value_ak()).unwrap());
+    w.power_off(0);
+    w.power_on(2);
+    w.rejoin(1, 2);
+    w.run();
+    assert_eq!(w.engine(2).get(&t, &ak).unwrap(), None);
+    assert_eq!([1, 2].map(|i| found(&mut w, i)[1..].to_vec()), [[false; 2]; 2], "node 1 and node 2, after");
+    assert!(w.engine(2).holds_commit(&c), "its header stays");
+}
+
+// spec/history.md §8 Purge, spec/keys.md §10 Passing on: node 1, a writer, purges a value before it hears that node 2 was
+// granted read without history. Its request went under the key before, which node 2 lacks.
+#[test]
+#[ignore = "issues/purge-misses-one-granted-without-history.md"]
+fn repro_a_purge_reaches_one_granted_without_history() {
+    let mut w = world_of(0, 3, 3);
+    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Run]);
+    let t = w.history.things[0].0;
+    let c = w.write(0, |e| {
+        let mut m = Mutation::new();
+        m.set(t, &value_ak(), &Value::Str("secret".into())).unwrap().purge_by(t, &value_ak(), osis_schema::PurgeBy::Writer).unwrap();
+        e.commit(m).unwrap().unwrap()
+    });
+    w.run();
+    w.partition(0, 1);
+    w.partition(1, 2);
+    let to = w.node(2).account.unwrap();
+    w.grants_with(0, t, to, &crate::harness::grant(osis_base::Role::Read), osis_engine::flows::grants::History::None).unwrap();
+    w.tell(0, t, to);
+    w.run();
+    assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), Some(Value::Str("secret".into())), "control: it is given the state");
+    w.write(1, |e| {
+        let mut m = Mutation::new();
+        m.purge_commit(c, t, value_ak());
+        e.commit(m).unwrap().unwrap()
+    });
+    w.run();
+    w.heal();
+    [(0, 1), (1, 2), (0, 2)].into_iter().for_each(|(i, j)| w.rejoin(i, j));
+    w.run();
+    assert_eq!([0, 1, 2].map(|i| w.engine(i).get(&t, &value_ak()).unwrap()), [None, None, None]);
+}
+
+// spec/history.md §8 Lasting, §13 Listing: the header of a purged write kept for good stays under the thing's units, so a
+// node granted read after the purge, with a blind store alone on, lists the write as purged, as the others do.
+#[test]
+fn a_purged_write_kept_for_good_is_listed_by_a_node_that_came_after() {
+    let mut w = world_of(0, 3, 3);
+    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Run]);
+    let t = w.history.things[0].0;
+    let forever = ct::RetentionEntry { history: Some(osis_schema::History::Forever), ..Default::default() };
+    w.write(0, |e| {
+        let mut m = Mutation::new();
+        m.set(t, &ct::RETENTION, &ct::RetentionSetting { default: Some(forever), ..Default::default() }).unwrap();
+        e.commit(m).unwrap()
+    });
+    let c = w.set_value(0, t, "secret").unwrap();
+    w.run();
+    w.write(0, |e| {
+        let mut m = Mutation::new();
+        m.purge_commit(c, t, value_ak());
+        e.commit(m).unwrap()
+    });
+    w.run();
+    play(&mut w, &[Grant(0, 0, 2, Gives::Reads)]);
+    w.partition(0, 2);
+    w.run();
+    let listed = |w: &mut World, i: usize| w.engine(i).holds_commit(&c);
+    assert_eq!([0, 2].map(|i| listed(&mut w, i)), [true; 2]);
     assert_ne!(w.engine(2).get(&t, &value_ak()).unwrap(), Some(Value::Str("secret".into())));
 }

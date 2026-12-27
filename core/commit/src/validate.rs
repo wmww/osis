@@ -3,10 +3,10 @@
 use crate::cbor::strictly_ascending;
 use crate::header::{EphClass, FOREVER, Form, Header, Kind, Links, aspect_order, purge_bytes};
 use crate::path::{Path, Paths};
-use crate::retention::{CREATED, KEYS, ROLES, PURGE, EPHEMERAL_PURGE_BY, fixed_purge_by};
+use crate::retention::{CREATED, KEYS, ROLES, PURGE, SNAPSHOT_PURGE_BY, EPHEMERAL_PURGE_BY, fixed_purge_by};
 use crate::Error;
 use osis_schema::PurgeBy;
-use osis_schema::core_types::is_role_class;
+use osis_schema::core_types::{is_role_class, never_compacted};
 
 impl Header {
     /// Checks the rules of spec/commits.md §2, and the layout rules decoding leaves to this or a
@@ -65,6 +65,10 @@ impl Header {
             if ak != CREATED && !(ak == PURGE && kind.is_role() && !self.purge.is_empty()) && is_role_class(ak) != kind.is_role() {
                 return Err(Error::Invalid("aspect of the wrong class for the commit kind"));
             }
+            // each delta of it is read for itself (spec/commits.md §2 Snapshot)
+            if kind == Kind::Snapshot && never_compacted(ak) && ak != CREATED {
+                return Err(Error::Invalid("a snapshot of an aspect never compacted"));
+            }
             // a thing's record is its own commit's one minting, never a snapshot's; never
             // ephemeral (spec/commits.md §2)
             if ak == CREATED && (!kind.has_own_writes() || self.ephemeral.is_some()) {
@@ -88,7 +92,7 @@ impl Header {
             }
             if let Some(f) = fixed_purge_by(ak) {
                 ord(a.purge_by == f, "purge-by of a fixed-retention aspect")?;
-            } else if kind == Kind::Snapshot && a.purge_by != PurgeBy::Writer {
+            } else if kind == Kind::Snapshot && a.purge_by != SNAPSHOT_PURGE_BY {
                 return Err(Error::Invalid("snapshot delta not purgeable by writer"));
             } else if ak == CREATED && a.purge_by != PurgeBy::Admin {
                 // only an admin destroys a thing (spec/history.md §11 Destruction)
@@ -102,13 +106,18 @@ impl Header {
             if kind.is_role() != creation || creation && (self.destroys() != self.aspects.first().map(|a| a.tid) || self.purge.len() != 1 || self.aspects.len() != 1) {
                 return Err(Error::Invalid("a destruction that is no role commit of its own, or another purge request on one"));
             }
-            if self.purge.iter().any(|p| is_role_class(p.ak().as_str())) {
-                return Err(Error::Invalid("purge request naming role-class deltas"));
+            // a request purged would reach no node that lacks it, while it stands at those that have it
+            if self.purge.iter().any(|p| is_role_class(p.ak().as_str()) || p.ak().as_str() == PURGE) {
+                return Err(Error::Invalid("purge request naming role-class deltas or purge.0"));
             }
             // what carries the request to each node its thing goes to (spec/history.md §8 Purge)
             if self.purge.iter().any(|p| self.aspect_index(p.tid(), PURGE).is_none()) {
                 return Err(Error::Invalid("purge item on a thing without its purge.0"));
             }
+        }
+        // it says nothing but that a request of its commit is on its thing (spec/history.md §8 Purge)
+        if self.aspects.iter().any(|a| a.ak.as_str() == PURGE && !self.purge.iter().any(|p| *p.tid() == a.tid)) {
+            return Err(Error::Invalid("purge.0 on a thing without a purge item"));
         }
         if self.frontier.is_some() && kind != Kind::Role {
             return Err(Error::Invalid("frontier outside a role commit"));

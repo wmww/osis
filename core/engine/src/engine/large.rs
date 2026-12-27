@@ -755,7 +755,7 @@ impl Engine {
         if ops.is_empty() {
             return Ok(None);
         }
-        // a snapshot's purge-by is its own (`snapshot_purge_by`): the field's default then
+        // a snapshot's purge-by is its own (`SNAPSHOT_PURGE_BY`): the field's default then
         let purge_by = (!snapshot).then_some(a.purge_by);
         Ok(Some(super::write::AspectMut { ops, schema, purge_by, expires: Some(a.expires), ..Default::default() }))
     }

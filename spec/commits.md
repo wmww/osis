@@ -46,7 +46,7 @@ A commit is of one kind; a commit spanning several is bad input (§4 Header faul
 - **`created.0`** is carried by a thing's first durable commit, of either kind. A commit whose only deltas are `created.0`, none expiring, is a role commit. A snapshot or ephemeral commit never carries it. A durable commit's `created.0` part MUST be exactly one minting of the record (a write setting the thing's record, typed by the `creation` struct, spec/data-model.md §9), nothing else; otherwise that delta is bad input (§4).
 - **Snapshot**: a content commit marked so, whose deltas each stand for an aspect's state (spec/crdt.md §8), with no writes of its own and empty counter ranges (spec/sync-compaction.md §1).
   - Its writer may write the aspect; a receiver judges it as any delta of its author, and a snapshot failing that gives nothing (spec/validity.md §2).
-  - No role aspect is snapshotted: the role timeline walks every grant write (spec/validity.md §1), and keys go as they are spent (spec/keys.md §9).
+  - Never compacted, so in no snapshot: a role aspect, as the role timeline walks every grant write (spec/validity.md §1) and keys go as they are spent (spec/keys.md §9); `addenda.0`, each read for itself (spec/validity.md §2.3); `purge.0`, as a request goes to a node by it (spec/history.md §8).
 - **Ephemeral commit**: a content commit marked so, writing ephemeral value aspects (`+`, spec/data-model.md §2). It holds its author's own writes (§3), or is a snapshot of one aspect.
   - Such a snapshot's delta is the writer's state of the aspect, every author's writes under their stamps, with the tables over the sources in it. It carries no write of a delta with an `expires` (spec/crdt.md §8).
 - **Relay-only commit**: a commit marked so, writing ephemeral signals (`+~`) in commit form, its deltas laid out as a snapshot's with empty tables. Its deltas never page (each must fit a blob alone; one linking a page is bad input), and it carries no `undoes` and no delta with an `expires`.
@@ -76,15 +76,15 @@ A fault of the header or signature refuses the commit, in any copy; each delta i
 - **Header faults**: besides its layout's own (spec/wire.md §4), a header is bad input when it holds:
   - a role aspect in a content commit, or any other but `created.0` or a destruction's `purge.0` in a role commit (§2);
   - `created.0` in a snapshot, an ephemeral or a relay-only commit;
-  - a snapshot of a role aspect;
+  - a snapshot of an aspect never compacted (§2 Snapshot);
   - a role commit writing more than one thing, or naming an actor whose removal says retain without a `roles.0` aspect;
   - a role, `addenda.0` or `purge.0` aspect whose purge-by is not its fixed one (spec/history.md §2 Fixed retention), or `expires` on one;
   - an `expires` not after the commit's `ts`;
-  - a content snapshot's delta without fixed retention whose purge-by is not `writer`;
+  - a content snapshot's delta whose purge-by is not `writer`;
   - purge on replace on a delta of a snapshot or role commit, of a signal or of an aspect of fixed retention;
   - `expires` on a role commit;
-  - a purge item naming a thing on which the commit has no `purge.0` delta;
-  - a purge item naming a role aspect;
+  - a purge item naming a thing on which the commit has no `purge.0` delta, or a `purge.0` delta on a thing no item names;
+  - a purge item naming a role aspect or `purge.0`;
   - a purge item on `created.0` in any commit but a destruction, or any other in a role commit;
   - a lowering's list outside a role commit.
 - **Path entries**: a split commit's entry for a thing T (spec/wire.md §4 `Split`) that its committed key does not open, whose plaintext is no padded path list, whose list breaks a `Path`'s rules, lists T other than last, or whose members leave out the purge author, leaves T's parts holding nothing, as bytes not matching their delta hash, at every reader of T alike.

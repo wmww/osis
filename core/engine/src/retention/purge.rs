@@ -263,32 +263,12 @@ pub(crate) fn snapshot_right(core: &State, s: &CommitId, c: &CommitId, tid: &Tid
     holds_right(core, &sm.header, s, a, &m.header)
 }
 
-/// Whether held commit `id` keeps a blob under a unit whose things `on` says, for good (spec/history.md
-/// §8, a lasting header): a permanent delta of it on such a thing is dropped, or its purge request
-/// dropped one there (`purge_one` notes it: a new node needs the request to hold a copy of the
-/// delta that comes back as purged). Noted, not walked: a writer's aspect-wide request naming nothing it may purge
-/// would walk the aspect on every pass.
-pub(crate) fn lasting(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Core, &Tid) -> bool) -> Result<bool> {
-    let Some(m) = tx.core.ix.commits.get(id).cloned() else { return Ok(false) };
-    if lasting_part(tx.core, &m, on) {
-        return Ok(true);
-    }
-    if !m.view.purges {
-        return Ok(false);
-    }
-    for item in &m.header.purge {
-        if on(tx.core, item.tid()) && tx.txn.get_local(&records::named_permanent_key(id, item.tid()))?.is_some() {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-/// Whether a permanent delta of `m` on a thing `on` says is dropped, or stripped, other than as
-/// invalid (an invalid delta shows nothing, spec/validity.md §4 A delta's writes count while it
-/// is valid): `lasting` but for its request.
-pub(crate) fn lasting_part(core: &Core, m: &crate::engine::Meta, on: &dyn Fn(&Core, &Tid) -> bool) -> bool {
-    m.header.aspects.iter().enumerate().any(|(ai, a)| (m.stripped(ai) || (m.is_dropped(ai) && !m.dropped_invalid(ai))) && on(core, &a.tid) && super::history::permanent(core, &m.header, a))
+/// Whether held commit `m` keeps its header under a unit whose things `on` says, for good
+/// (spec/history.md §8 Lasting): a permanent delta of it on such a thing is dropped, or stripped,
+/// other than as invalid (an invalid delta shows nothing, spec/validity.md §4 A delta's writes count while it
+/// is valid).
+pub(crate) fn lasting(core: &State, m: &crate::engine::Meta, on: &dyn Fn(&Tid) -> bool) -> bool {
+    m.header.aspects.iter().enumerate().any(|(ai, a)| (m.stripped(ai) || (m.is_dropped(ai) && !m.dropped_invalid(ai))) && on(&a.tid) && super::history::permanent(core, &m.header, a))
 }
 
 /// Whether request `pc` (header `p`) holds the right over no delta it could name, by the role
@@ -708,10 +688,6 @@ pub(super) fn purge_one(tx: &mut Tx<'_>, pc: &CommitId, c: &CommitId, ai: usize,
     let Some(a) = m.header.aspects.get(ai).cloned() else { return Ok(false) };
     // the part may have gone already, for another reason: its entry now reads purged
     tx.core.commits_named(a.tid, a.ak.clone(), *c);
-    // a lasting header from now on (`lasting`), whichever came first (spec/history.md §8)
-    if super::history::permanent(tx.core, &m.header, &a) {
-        tx.txn.put_local_in(&records::named_permanent_key(pc, &a.tid), &[], Shred::No, false)?;
-    }
     // every held body carrying the purged values, snapshots included, is stripped of them by the
     // rebuild this runs (`apply::rebuild`, spec/history.md §8)
     hold_gone(tx, c, ai, true, changed)?;
@@ -728,14 +704,14 @@ pub(super) fn purge_one(tx: &mut Tx<'_>, pc: &CommitId, c: &CommitId, ai: usize,
     Ok(true)
 }
 
-/// Request `id` (header `h`) just applied: against the held deltas it names, then on the lists later
+/// Request `id` (header `h`) just applied, or come late with its parts `ais` (`items`): against the held deltas it names, then on the lists later
 /// ones find it by. Each named aspect where it may bring something back here (it stood on a named
 /// delta that `may_bring_back`) goes to node-sync with the named bodies it dropped that were
 /// applied here before (`resnapshots::owe`): a writer re-snapshots unless a snapshot the purge left
 /// whole covers them all (spec/history.md §8 Purge). A refused or no-op request (one standing
 /// only on deltas no write of which the state holds) changes nothing, so it asks for no snapshot.
-pub(super) fn apply_request(tx: &mut Tx<'_>, id: &CommitId, h: &Header, purged: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
-    for item in h.purge.iter() {
+pub(super) fn apply_request(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: Option<&BTreeSet<usize>>, purged: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
+    for item in items(h, ais) {
         // one that is not by name asks of every delta: the right once per fact, so a request with
         // none costs a look per delta
         let mut rights: BTreeMap<osis_crdt::Fact, bool> = BTreeMap::new();
@@ -762,7 +738,7 @@ pub(super) fn apply_request(tx: &mut Tx<'_>, id: &CommitId, h: &Header, purged: 
         }
     }
     // the copies of commits not held here (`rejudge_carried`), once per named aspect
-    let aspects: BTreeSet<(Tid, Ak)> = h.purge.iter().map(|i| (*i.tid(), i.ak().clone())).collect();
+    let aspects: BTreeSet<(Tid, Ak)> = items(h, ais).map(|i| (*i.tid(), i.ak().clone())).collect();
     for (tid, ak) in aspects {
         rejudge_carried(tx, &tid, &ak, purged)?;
     }
@@ -798,11 +774,18 @@ fn request_key(item: &PurgeItem) -> Vec<u8> {
     }
 }
 
-/// Notes request `id` (header `h`) on the lists later deltas find it by (`requests_on`), before
-/// its commit's joins: a kill and the request naming the killed body in one commit purges it,
-/// its leftover bare, so no cover drops it.
-pub(crate) fn note_requests(tx: &mut Tx<'_>, id: &CommitId, h: &Header) -> Result<()> {
-    for item in h.purge.iter() {
+/// The items of `h` that parts `ais` (`None`: every one) bring: those on a thing whose `purge.0` is
+/// among them (spec/history.md §8 Purge). One coming late is a request anew: a thing let go took
+/// what was noted of it there, while its commit stayed for another thing.
+fn items<'a>(h: &'a Header, ais: Option<&'a BTreeSet<usize>>) -> impl Iterator<Item = &'a PurgeItem> {
+    h.purge.iter().filter(move |i| ais.is_none_or(|ais| h.aspect_index(i.tid(), osis_commit::retention::PURGE).is_some_and(|ai| ais.contains(&ai))))
+}
+
+/// Notes request `id` (header `h`), as parts `ais` bring it (`items`), on the lists later deltas
+/// find it by (`requests_on`), before those parts' joins: a kill and the request naming the
+/// killed body in one commit purges it, its leftover bare, so no cover drops it.
+pub(crate) fn note_requests(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: Option<&BTreeSet<usize>>) -> Result<()> {
+    for item in items(h, ais) {
         let key = request_key(item);
         note_request(tx, &key, id)?;
     }

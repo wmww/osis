@@ -71,7 +71,7 @@ fn says(h: &mut Header) -> &mut RoleHead {
 
 /// The sample thing's `purge.0`, what a request naming it is carried by.
 fn request() -> AspectEntry {
-    AspectEntry { ak: ak("purge.0"), expires: None, replaces: None, original_floor: 0, ..sample_header().aspects[0].clone() }
+    AspectEntry { ak: ak("purge.0"), purge_by: retention::ROLE_PURGE_BY, expires: None, replaces: None, original_floor: 0, ..sample_header().aspects[0].clone() }
 }
 
 fn snapshot() -> Header {
@@ -96,6 +96,9 @@ const ONE_THING: Error = Malformed("a role commit of other than one thing");
 const FRONTIER: Error = Invalid("frontier outside a role commit");
 const RELAY: Error = Invalid("relay-only commit not a snapshot, or with an expiry or an undo");
 const UNPLACED: Error = Invalid("purge item on a thing without its purge.0");
+const UNPURGED: Error = Invalid("purge request naming role-class deltas or purge.0");
+const NO_ITEM: Error = Invalid("purge.0 on a thing without a purge item");
+const SNAPSHOT: Error = Invalid("a snapshot of an aspect never compacted");
 const APART: Error = Invalid("a blob of deltas ending at different times");
 const FIXED: Error = Malformed("purge-by of a fixed-retention aspect");
 
@@ -122,7 +125,11 @@ fn content_headers() {
         ("expiring as late as can be", &|h| h.aspects[0].expires = Some(FOREVER), Ok(())),
         ("purge items out of order", &|h| h.purge = vec![item(4, "a.0"), item(3, "a.0")], Err(Malformed("list items not sorted and distinct"))),
         ("a purge item twice", &|h| h.purge = vec![item(3, "a.0"); 2], Err(Malformed("list items not sorted and distinct"))),
-        ("purging a role aspect", &|h| h.purge = vec![item(3, "roles.0")], Err(Invalid("purge request naming role-class deltas"))),
+        ("purging a role aspect", &|h| { h.purge = vec![item(3, "roles.0")]; h.aspects.insert(0, request()) }, Err(UNPURGED)),
+        ("purging a purge.0", &|h| { h.purge = vec![item(3, "purge.0")]; h.aspects.insert(0, request()) }, Err(UNPURGED)),
+        ("purging a value", &|h| { h.purge = vec![item(3, "a.0")]; h.aspects.insert(0, request()) }, Ok(())),
+        ("a purge.0 with no request", &|h| h.aspects.insert(0, request()), Err(NO_ITEM)),
+        ("one on a thing no item names", &|h| { h.purge = vec![item(3, "a.0")]; h.aspects.insert(0, request()); h.aspects.push(AspectEntry { tid: t(4), ..request() }) }, Err(NO_ITEM)),
         ("destroying a thing", &|h| { h.purge = vec![item(3, "created.0")]; h.aspects.insert(0, request()) }, Err(DESTROYS)),
         ("purging without a purge.0", &|h| h.purge = vec![item(3, "a.0")], Err(UNPLACED)),
         ("with one on another thing alone", &|h| { h.purge = vec![item(4, "a.0")]; h.aspects.insert(0, request()) }, Err(UNPLACED)),
@@ -161,7 +168,7 @@ fn other_kinds_of_header() {
     // a destruction is a role commit of its own (spec/history.md §11)
     let mut destruction = role("roles.0");
     let item = |n, a: &str| PurgeItem::Aspect { tid: t(n), ak: ak(a) };
-    (destruction.aspects[0].ak, destruction.aspects[0].purge_by, destruction.purge) = (ak("purge.0"), PurgeBy::AuthorOrAdmin, vec![item(3, "created.0")]);
+    (destruction.aspects[0].ak, destruction.aspects[0].purge_by, destruction.purge) = (ak("purge.0"), retention::ROLE_PURGE_BY, vec![item(3, "created.0")]);
     table(&destruction, &received, &[
         ("alone", &|_| {}, Ok(())),
         ("with no item", &|h| h.purge.clear(), Err(CLASS)),
@@ -182,6 +189,8 @@ fn other_kinds_of_header() {
         ("a last counter", &|h| h.aspects[0].hi = 1, Err(NO_COUNTERS)),
         ("session form", &|h| h.form = SESSION, Err(FORM)),
         ("a record", &|h| h.aspects[0].ak = ak("created.0"), Err(RECORD)),
+        ("addenda", &|h| h.aspects[0].ak = ak("addenda.0"), Err(SNAPSHOT)),
+        ("what carries requests", &|h| h.aspects[0].ak = ak("purge.0"), Err(SNAPSHOT)),
         ("purgeable by admin", &|h| h.aspects[0].purge_by = PurgeBy::Admin, Err(Invalid("snapshot delta not purgeable by writer"))),
         ("purged on replace", &|h| h.aspects[0].purge_on_replace = true, Err(REPLACE)),
         ("an own cover", &|h| h.own_cover = true, Ok(())),

@@ -226,20 +226,13 @@ impl Engine {
     pub(crate) fn bodies_as(&mut self, u: &Unit, h: Holding, c: &CommitId) -> Result<Bodies> {
         let things = self.things_of(u)?;
         let mut out = self.judged(|st| st.carried(u, h, &things, c));
-        if h == Holding::Read && u.kind != UnitKind::Permissions && !out.iter().any(|e| e.ends.is_none()) && self.may_last(c) {
-            let on = |_: &crate::engine::Core, t: &Tid| things.get(t) == Some(&true);
-            if self.read(|tx| crate::retention::lasting(tx, c, &on))? {
-                out.push(Entry { commit: *c, ends: None, parts: PartSet::new(), form: Form::Shared });
-            }
+        let m = self.core.ix.commits.get(c).filter(|m| h == Holding::Read && u.kind != UnitKind::Permissions && !m.view.kind.is_role());
+        // a body all of whose parts dropped is an entry still, for what holds it to go by, and stays nowhere
+        let stays = |m: &crate::engine::Meta, e: &Entry| e.ends.is_none() && e.parts.iter().any(|ai| !m.is_dropped(*ai));
+        if m.is_some_and(|m| !out.iter().any(|e| stays(m, e)) && crate::retention::lasting(&self.core, m, &|t| things.get(t) == Some(&true))) {
+            out.push(Entry { commit: *c, ends: None, parts: PartSet::new(), form: Form::Shared });
         }
         Ok(out.into())
-    }
-
-    /// Whether commit `c` is one that may last (spec/history.md §8 Lasting): a content commit of a request or
-    /// of a delta that never leaves history.
-    fn may_last(&self, c: &CommitId) -> bool {
-        let Some(m) = self.core.ix.commits.get(c).filter(|m| !m.view.kind.is_role() && !m.view.memory) else { return false };
-        m.view.purges || m.header.aspects.iter().any(|a| crate::retention::history::permanent(&self.core, &m.header, a))
     }
 
     /// The things whose commits `u` carries: all it covers for a kept unit, its own for another.

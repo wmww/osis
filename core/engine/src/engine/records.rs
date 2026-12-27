@@ -10,9 +10,6 @@ use osis_base::{Ak, CommitId, Tid};
 pub const SEED: &[u8] = b"seed";
 /// The last `ts` issued or seen (the HLC survives restarts).
 pub const HLC: &[u8] = b"hlc";
-/// The wall ms the compaction trigger last acted on a live bound of a durable aspect passing
-/// (`retention::compact`): every bound up to it was counted by then.
-pub const TRIGGER: &[u8] = b"trigger";
 /// Applied commit records: `c/` + commit ID.
 pub const COMMIT: &[u8] = b"c/";
 /// Creation records: `t/` + tid.
@@ -28,9 +25,6 @@ pub const LEFTOVER: &[u8] = b"w/";
 /// Purge requests with an item on a whole aspect or an author's deltas on it, which any delta
 /// arriving may fall under: `p/` + aspect key.
 pub const PURGES: &[u8] = b"p/";
-/// A purge request that dropped a permanent delta on a thing (`retention::lasting`): `z/` + tid +
-/// commit ID, empty (thing first: a forgetting clears its things' rows by prefix).
-pub const NAMED_PERMANENT: &[u8] = b"z/";
 /// Purge requests naming a commit's deltas: `pn/` + aspect key + commit ID, the requests.
 pub const PURGES_NAMED: &[u8] = b"pn/";
 /// A paged part's page index (`osis_crdt::PageIndex::to_bytes`, `apply::held_part_at`): `pi/` +
@@ -102,10 +96,6 @@ pub const STAMP_KEY: usize = 8 + 1 + 32;
 
 pub fn leftover_key(tid: &Tid, ak: &Ak, id: &CommitId, ai: usize) -> Vec<u8> {
     [aspect_key(LEFTOVER, tid, ak), id.0.to_vec(), (ai as u32).to_be_bytes().to_vec()].concat()
-}
-
-pub fn named_permanent_key(id: &CommitId, tid: &Tid) -> Vec<u8> {
-    [NAMED_PERMANENT, tid.as_bytes(), &id.0[..]].concat()
 }
 
 pub fn commit_key(id: &CommitId) -> Vec<u8> {

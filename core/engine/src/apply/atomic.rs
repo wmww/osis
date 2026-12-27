@@ -549,7 +549,7 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     let meta = Meta::of(view.clone(), h.clone(), received, origin, None, parts.signed, valid.clone(), hold);
     tx.core.put_meta(id, meta.clone());
     tx.core.index_validity(&id);
-    crate::retention::note_requests(tx, &id, &h)?;
+    crate::retention::note_requests(tx, &id, &h, None)?;
 
     let mut j = joins(tx, &h, &id, blob, &parts, &valid)?;
     {
@@ -699,6 +699,7 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
         judge_late(tx, &h, id, &parts, &mut meta);
         held_changed = true;
     }
+    crate::retention::note_requests(tx, id, &h, Some(&late))?;
     let mut j = joins(tx, &h, id, merged, &parts, meta.valid())?;
     tx.put_commit(id, merged, &meta, Shred::No, None)?;
     // a leftover set aside at a purge's fall is stale once a copy joined whole

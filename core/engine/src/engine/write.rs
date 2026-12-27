@@ -790,7 +790,7 @@ pub(crate) fn settle(core: &Core, own: &OwnSettings, memory: bool, kind: Kind, t
     } else {
         match kind {
             // a snapshot's own (`Engine::snapshot`), never from schema defaults
-            Kind::Snapshot => asked.purge_by.unwrap_or_else(|| osis_commit::retention::snapshot_purge_by(ak.as_str())),
+            Kind::Snapshot => asked.purge_by.unwrap_or(osis_commit::retention::SNAPSHOT_PURGE_BY),
             // a hostile test writer writes the purge-by it is told
             _ => match asked.purge_by.filter(|_| core.faults.skip_writer_rules) {
                 Some(r) => r,

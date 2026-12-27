@@ -33,12 +33,11 @@ pub(crate) fn table(subjects: &crate::engine::maps::JSet<Part>) -> Table {
 }
 
 /// Whether part `ai` of `m` is a subject of the table (`Subjects::parts`): dropped, or judged
-/// invalid (held or missing, it may come to drop as invalid), or bounded by a time no setting
-/// moves (it expires, or its commit carries a purge request whose floor keeps it: a fire to the
-/// floor, a value part listed to it, `listing::Ends`), each read from the header alone. A fire
-/// with no floor goes as its aspect's history cursor passes it (`leaving`).
+/// invalid (held or missing, it may come to drop as invalid), or expiring, a time no setting
+/// moves, each read from the header alone. A fire goes as its aspect's history cursor passes it
+/// (`leaving`).
 pub(crate) fn subject(m: &Meta, ai: usize) -> bool {
-    m.is_dropped(ai) || !m.valid_at(ai) || keyed(m, ai).is_some() || m.header.ends(ai).is_some() || osis_commit::retention::purge_keep_until(&m.header).is_some()
+    m.is_dropped(ai) || !m.valid_at(ai) || keyed(m, ai).is_some() || m.header.ends(ai).is_some()
 }
 
 /// The AK of part `ai` of `m` where it writes keys, which goes once they are spent (`State::keys_spent`).
@@ -51,8 +50,7 @@ fn keyed(m: &Meta, ai: usize) -> Option<&str> {
 /// past a keep bound, then its thing's destruction); never as covered anew, which is judged from
 /// the body on arrival (spec/history.md §1 Replaced at). A part held or missing drops as invalid
 /// where judged so (`drops_invalid`); a part goes for its bounds (`DropFor::Other`) past its
-/// expiry, held with its own writes not gone yet or missing (`expiry_due`), or held, a fire past
-/// its keep bound where its commit's purge floor keeps it past its place in history (`floor_due`).
+/// expiry, held with its own writes not gone yet or missing (`expiry_due`).
 pub(crate) fn judge(j: &Judge<'_, '_>, k: &Part) -> Option<DropFor> {
     let st = j.st();
     let (c, ai) = (&k.0, k.1);
@@ -62,15 +60,8 @@ pub(crate) fn judge(j: &Judge<'_, '_>, k: &Part) -> Option<DropFor> {
         Some(_) => [DropFor::Invalid, DropFor::Other, DropFor::Destroyed, DropFor::Spent].into_iter().find(|w| other_stands(st, c, m, ai, *w)),
         None if (m.holds(ai) || m.missing(ai)) && super::drops_invalid(st, c, m, ai) => Some(DropFor::Invalid),
         None if m.holds(ai) && keyed(m, ai).is_some_and(|ak| st.keys_spent(c, ak)) => Some(DropFor::Spent),
-        None => (m.holds(ai) && floor_due(st, &m.header, ai) || expiry_due(st, c, m, ai)).then_some(DropFor::Other),
+        None => expiry_due(st, c, m, ai).then_some(DropFor::Other),
     }
-}
-
-/// Whether held part `ai` of `h` is a fire past its keep bound (`past_signal_bound`) whose
-/// commit carries a purge floor: one with none goes as its history cursor passes it
-/// (`leaving`), so only these read the setting here.
-fn floor_due(st: &State, h: &Header, ai: usize) -> bool {
-    osis_commit::retention::purge_keep_until(h).is_some() && past_signal_bound(st, h, ai)
 }
 
 /// Whether part `ai` of `m` (commit `c`) is past its expiry with its own writes not gone
@@ -387,8 +378,7 @@ fn act(tx: &mut Tx<'_>, due: Vec<(Part, Option<DropFor>)>) -> Result<()> {
 }
 
 /// Part `ai` of `c` goes for its bounds (`judge`'s held or missing branch): past its expiry its
-/// own writes go (`super::expire`), one still missing then dropped (never fetched); then a held
-/// fire past its keep bound drops, its versions read again (`edits::time_passed`). The aspects
+/// own writes go (`super::expire`), one still missing then dropped (never fetched). The aspects
 /// the expiry changed go to `changed`.
 fn bounded(tx: &mut Tx<'_>, c: &CommitId, ai: usize, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
     let Some(m) = tx.core.ix.commits.get(c) else { return Ok(()) };
@@ -397,11 +387,6 @@ fn bounded(tx: &mut Tx<'_>, c: &CommitId, ai: usize, changed: &mut BTreeSet<(Tid
         if tx.core.ix.commits.get(c).is_some_and(|m| m.missing(ai)) {
             super::drop_part(tx, c, ai)?;
         }
-    }
-    let Some(m) = tx.core.ix.commits.get(c) else { return Ok(()) };
-    if m.holds(ai) && floor_due(&tx.core.st, &m.header, ai) {
-        super::drop_part(tx, c, ai)?;
-        crate::engine::edits::time_passed(tx, c, ai);
     }
     super::memory::forget_if_spent(tx, c)
 }

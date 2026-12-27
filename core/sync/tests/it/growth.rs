@@ -263,8 +263,8 @@ fn a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant() {
         assert_eq!(w.engine(i).get(&t, &value_ak()).unwrap(), Some(Value::Str("w0019".into())), "node {i} reads the re-granted writer's last write");
     }
     for i in [0, 2] {
-        // its first and last write; snapshots cover the rest
-        assert!(w.engine(i).holds_commit(&bad[0]) && w.engine(i).holds_commit(&bad[19]), "node {i} holds the writes valid again");
+        // the write carrying the request, held for good; a snapshot may carry the others
+        assert!(w.engine(i).holds_commit(&bad[0]), "node {i} holds it valid again");
         assert_eq!(w.engine(i).get(&t, &note).unwrap(), None, "node {i}: the request valid again purges");
     }
 }

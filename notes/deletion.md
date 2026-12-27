@@ -19,7 +19,7 @@ A write lives by its own delta. At its expiry or purge all the delta's writes go
 - **A purge request is an edit.** It counts exactly where a delta needing that role, along the path the request states, at its time, would be valid. So it stands and falls like any edit.
 - Keep-at-least binds compaction, never a purge.
 - A purge also removes the write from every snapshot carrying it, or the compactor's copy would outlive it.
-- **Lasting headers** (spec/history.md §8): a purged permanent delta keeps its header for good, and so does the purge.
+- **The request stays whole** at every node and store for good, or one that was away reads the value on. **Lasting headers** (spec/history.md §8) are apart from that: a purged permanent delta keeps its own header for good, so that history lists it as purged at every node, new ones included.
 
 ## A purge follows the role timeline
 When a later removal takes away the request's right, the purge falls, and the body comes back from any node that still holds one. Where every holder had erased it, it is gone.

@@ -17,10 +17,11 @@ pub fn is_role_class(ak: &str) -> bool {
     ROLE_CLASS.contains(&ak)
 }
 
-/// Whether `ak` is never snapshotted (spec/commits.md §2): the role timeline walks every grant
-/// write, and keys go as they are spent.
+/// Whether `ak` is never snapshotted (spec/commits.md §2): what the engine writes, each delta
+/// read for itself and never as a state (the role timeline walks every grant write, a purge
+/// request goes to a node by its `purge.0`), and keys go as they are spent.
 pub fn never_compacted(ak: &str) -> bool {
-    is_role_class(ak)
+    engine_written(ak)
 }
 
 /// The addenda aspect (spec/validity.md §2.3, Addenda).
@@ -32,9 +33,10 @@ pub fn is_addenda(ak: &str) -> bool {
 }
 
 /// Whether `ak` is written by the engine's flows alone, never by an app's op: a role aspect,
-/// the addenda or the creation record, each decoded whole and judged by its own rule.
+/// the addenda, the creation record or what carries a purge request, each decoded whole and
+/// judged by its own rule.
 pub fn engine_written(ak: &str) -> bool {
-    is_role_class(ak) || is_addenda(ak) || ak == "created.0"
+    is_role_class(ak) || is_addenda(ak) || ak == "created.0" || ak == PURGE.as_str()
 }
 
 /// Whether `ak` is a thing's content: what a delete removes and a read of the thing counts: no
@@ -46,7 +48,7 @@ pub fn is_content(ak: &str) -> bool {
 /// Whether `has_content` reads `ak`: content, but `purge.0`, which only places a purge request
 /// (spec/history.md §8 Purge).
 pub fn counts_as_content(ak: &str) -> bool {
-    is_content(ak) && ak != "purge.0"
+    is_content(ak) && ak != PURGE.as_str()
 }
 
 /// Whether `ak` is a core schema key by its form (`Ak::core`).
@@ -358,7 +360,7 @@ pub const CAPS: Aspect<BTreeMap<Weak, Caps>> = Aspect::new("caps^.0", &CORE);
 pub const CLIENTS: Aspect<BTreeMap<Weak, Client>> = Aspect::new("clients^.0", &CORE);
 /// `retention^.0`: what the thing keeps of replaced content (spec/history.md §3); fixed retention.
 pub const RETENTION: Aspect<RetentionSetting> = Aspect::new("retention^.0", &CORE);
-/// `purge.0`: the delta of a purge request naming no aspect to reset; fixed retention (spec/history.md §8, §2).
+/// `purge.0`: what carries a purge request on each thing it names; fixed retention (spec/history.md §8, §2).
 pub const PURGE: Aspect<Time> = Aspect::new("purge.0", &CORE);
 pub const NAME: Aspect<String> = Aspect::new("name.0", &CORE);
 pub const BODY: Aspect<String> = Aspect::new("body.0", &CORE);

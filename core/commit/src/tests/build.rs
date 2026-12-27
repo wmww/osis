@@ -32,7 +32,7 @@ pub(crate) fn content(n: usize) -> CommitBuilder {
 /// Makes `b` request `item`s, each carried by its thing's one write, a `purge.0`.
 pub(crate) fn purging(b: &mut CommitBuilder, items: Vec<PurgeItem>) {
     for a in b.aspects.iter_mut().filter(|a| items.iter().any(|p| *p.tid() == a.tid)) {
-        (a.ak, a.purge_by) = (Ak::new(retention::PURGE).unwrap(), PurgeBy::AuthorOrAdmin);
+        (a.ak, a.purge_by) = (Ak::new(retention::PURGE).unwrap(), retention::ROLE_PURGE_BY);
     }
     b.purge = items;
 }
@@ -79,9 +79,8 @@ fn build_role_commit_and_refusals() {
     assert!(matches!(build(bad, &mut sink), Err(Error::Build(_))));
     let mut p = content(1);
     p.purge.push(PurgeItem::Aspect { tid: p.aspects[0].tid, ak: Ak::new("app:title.0").unwrap() });
-    p.aspects.push(AspectWrite { purge_by: PurgeBy::AuthorOrAdmin, ..AspectWrite::new(p.aspects[0].tid, Ak::new("purge.0").unwrap(), 1, 2, p.aspects[0].delta.clone()) });
-    let built = build(p, &mut sink).unwrap();
-    assert_eq!(retention::purge_keep_until(&built.commit.header), Some(at.wall_ms().0 + osis_base::format::ROLE_KEEP_MS));
+    p.aspects.push(AspectWrite { purge_by: retention::ROLE_PURGE_BY, ..AspectWrite::new(p.aspects[0].tid, Ak::new("purge.0").unwrap(), 1, 2, p.aspects[0].delta.clone()) });
+    build(p, &mut sink).unwrap();
 }
 
 // spec/wire.md §4 (Inline or link): the aspect list of a commit carrying its author's own

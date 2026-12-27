@@ -128,7 +128,7 @@ The core aspects form the core schema, evolving under spec/versioning.md. `schem
 | `caps^.0` | on the thing `settings^.0` names: local policy limiting what peers make a node store unread, absent the defaults (spec/sync-store.md §5) |
 | `notification~0` | on the node thing: what the node reports to its user, fired by the node alone (spec/sync-set.md §1 Notifications) |
 | `retention^.0` | the thing's setting (spec/history.md §3 The setting), with ordinary retention |
-| `purge.0` | what a purge request resetting nothing writes (spec/history.md §8 Purge) |
+| `purge.0` | what carries a purge request on each thing it names (spec/history.md §8 Purge); never compacted |
 
 ## 10. Schemas
 - A schema has a **revision**, an integer bumped on every publish, for people and tools only (spec/versioning.md §3).

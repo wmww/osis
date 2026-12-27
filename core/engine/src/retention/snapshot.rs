@@ -1112,7 +1112,7 @@ pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, t
     frontiers.retain(&listed);
     absorbed.retain(|c, _| listed.contains(&osis_crdt::Source::commit(*c)));
     let facts = facts_of(tx, &tid, &ak, &st)?;
-    let purge_by = osis_commit::retention::snapshot_purge_by(ak.as_str());
+    let purge_by = osis_commit::retention::SNAPSHOT_PURGE_BY;
     let plan = CommitPlan { kind, ts, acts_for: node, form: Form::Commit, creates: Default::default(), purge: Vec::new(), undoes: None, frontier: None, author: node, key: None, role: None, own_cover, frozen_on: Default::default(), path: None };
     let d = Resolved { tid, ak, fragment: Fragment::default(), lo: 0, hi: 0, settled: crate::engine::write::Settled { purge_by, purge_on_replace: false, expires }, replaces: None, original_floor: 0, snapshot: Some(crate::engine::write::SnapshotPart { state: st, frontiers, absorbed, facts }), chunks: Vec::new() };
     build_and_apply(tx, plan, vec![d])
@@ -1134,12 +1134,10 @@ fn held_sources(core: &Core, tid: &Tid, ak: &Ak) -> BTreeSet<osis_crdt::Source> 
     .collect()
 }
 
-/// Whether `ak` is ever compacted (spec/commits.md §2): not `roles.0`
-/// (`never_compacted`), `created.0`, `addenda.0` or a signal (no state). `keys.0` and `secrets.0`
-/// are, by an admin.
+/// Whether `ak` is ever compacted (spec/commits.md §2): not what the engine writes
+/// (`never_compacted`), nor a signal (no state).
 pub(crate) fn compacted(ak: &Ak) -> bool {
-    let a = ak.as_str();
-    !osis_schema::core_types::never_compacted(a) && a != "created.0" && !osis_schema::core_types::is_addenda(a) && !ak.signal()
+    !osis_schema::core_types::never_compacted(ak.as_str()) && !ak.signal()
 }
 
 impl Engine {
@@ -1148,16 +1146,8 @@ impl Engine {
     /// has none).
     pub fn snapshot(&mut self, tid: &Tid, ak: &Ak) -> Result<Option<CommitId>> {
         let (tid, ak) = (*tid, ak.clone());
-        // the role timeline walks every grant write (spec/commits.md §2)
         if osis_schema::core_types::never_compacted(ak.as_str()) {
-            return Err(Error::Misuse("roles.0 is never compacted"));
-        }
-        if ak.as_str() == "created.0" {
-            return Err(Error::Misuse("created.0 is never compacted"));
-        }
-        // the judgment reads every addendum delta (spec/validity.md §2.3 Addenda)
-        if osis_schema::core_types::is_addenda(ak.as_str()) {
-            return Err(Error::Misuse("addenda.0 is never compacted"));
+            return Err(Error::Misuse("what the engine writes is never compacted"));
         }
         // a signal holds no state: nothing to snapshot (spec/sync-compaction.md §1)
         if ak.signal() {
