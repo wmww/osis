@@ -72,7 +72,7 @@ Ephemeral state lives in memory, converges among the nodes holding it as durable
     - Entries of a part so dropped are not deleted at a peer that keeps S in a blind store: they leave it at their expiry.
     - One whose every part is superseded on arrival is not held.
     - An own write with `expires` superseded by a later own write before it was sent is never sent.
-- **Caps**: a node that keeps S in a blind store carries S's ephemeral entries up to its cap (spec/sync-store.md §6 Caps). An entry it refuses reaches nobody through it until room appears there (an entry leaving, expiry included), when it pulls S again (spec/sync-streams.md §4 Full). No cap bounds what a reader holds of what it reads (Holding).
+- **Caps**: a node that keeps S in a blind store carries S's ephemeral entries up to its cap (spec/sync-store.md §5 Caps). An entry it refuses reaches nobody through it until room appears there (an entry leaving, expiry included), when it pulls S again (spec/sync-streams.md §4 Full). No cap bounds what a reader holds of what it reads (Holding).
 - **Relay-only commits**:
   - **Dropped unopened**: a relay-only blob as spec/sync-store.md §6 Relay-only drops it (size, expiry, a repeat of its blob ID, the unit's floor).
   - **Delivery**: it verifies the rest like an ephemeral commit and tells its valid ephemeral signal parts to listeners once (spec/data-model.md §2). It holds and logs nothing.

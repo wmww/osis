@@ -1383,7 +1383,7 @@ fn drop_entries(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit) -> Result<
     Ok(())
 }
 
-/// Room for `add` bytes of a new entry of S kept in a blind store in `t`'s part (spec/sync-store.md §6 Caps):
+/// Room for `add` bytes of a new entry of S kept in a blind store in `t`'s part (spec/sync-store.md §5 Caps):
 /// within S's own caps, else none; past the total, the unit using most gives way (its oldest
 /// entries, no tombstone) until it fits. A unit read takes nothing from the room. The caps
 /// differ by part: S's entries and bytes (per thing) and the total of bytes durably, S's bytes and
@@ -1593,7 +1593,7 @@ fn judge_rooms(g: &mut Inner, fx: &mut Effects<(Unit, Cap), bool>) -> Result<BTr
 }
 
 /// Whether S is full by `cap` no longer (spec/sync-streams.md §4 Full): the cap no longer counts
-/// S (caps count it while kept in a blind store: spec/sync-store.md §6 Caps), or the cap has room for one more entry of `need` bytes, the
+/// S (caps count it while kept in a blind store: spec/sync-store.md §5 Caps), or the cap has room for one more entry of `need` bytes, the
 /// least it refused. Stamped reads only: S's holding, the need, the caps and what the cap counts.
 fn room_fits(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, cap: Cap, need: u64) -> Result<bool> {
     env.mem.syncs.read(s);

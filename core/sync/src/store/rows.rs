@@ -325,7 +325,7 @@ impl Tombstone {
     }
 }
 
-/// What a unit uses of the store (spec/sync-store.md §6 Caps): entries and bytes outside role entries (each
+/// What a unit uses of the store (spec/sync-store.md §5 Caps): entries and bytes outside role entries (each
 /// entry's and tombstone's overhead, its blob), and of those bytes the entries' (what give-way frees). Kept
 /// beside the rows it counts, in their transaction.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
