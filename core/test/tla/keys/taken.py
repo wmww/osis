@@ -23,19 +23,24 @@ Properties, at rest (nothing more to exchange):
   NoJunk    V and W never hold J
   Converge  V and W hold the same, and read as one that was given every honest commit
 
-Then a commit signed through an actor N of M's (`nested`), whose hop inside N only N's permissions unit shows. R is E's
-removal of B as above, and stands; GG: B, not having heard, makes N an admin; NX: Nina, in N, removes C through N; H,
-an admin nobody lowered, holds those and not R, and RC removes D, naming NX. V holds R, and is offered the rest. It
-syncs N's unit where M reaches N:
-  gives   by a grant some pass applies, or that a commit taken and applied names
-  held    by any grant it took
-  Lands   V comes to hold RC, so D's removal
-
-And a stranger's leave of a grant it never had (`leave`): its path ends at the stranger, so holds no hop on M.
-  path    every hop of the stated path has a held grant write
-  rests   every grant it rests on has, the one a self-removal lowers among them (spec/validity.md §1.1)
-  NoJunk  it is not taken
-Run: python3 taken.py   (all and path fail NoJunk; gives and drops fail Converge, gives Lands; the others pass)
+Then what decides which grants count, for intake and for reaching the actors they name (`nested`). R is E's removal
+of B as above, and stands. GG: B, not having heard, makes N an admin. NX: Nina, in N, removes C through N, a hop only
+N's permissions unit shows. H, an admin nobody lowered, has not heard R: H removes F's friend P (PR), and F, whose
+grant is read with the may-grant flag, grants P again (FP); RC, H's removal of D, names NX and FP. L, a reader,
+grants the actor X (LX), sets its own grant to admin (LL), and grants Y by that (LY). Z, never granted anything,
+leaves (ZL). V holds R and is offered all of it, in any order. It syncs N's unit where it reaches N. Rules:
+  gives    reached by what some pass applies, or that a commit taken and applied names; taken as `every`
+  path     taken where every hop of the stated path has a held write: a leave's path ends at the leaver
+  every    and the grant a self-removal lowers; reached by any grant taken
+  could    taken where it could have applied (spec/validity.md §1.9), reached by grant writes that could
+  literal  the same, but each write as it would apply were nothing ever taken down: none adds a grant that stood once
+  raising  the same as `could`, but a self-removal is not held to lowering
+  Lands    V comes to hold RC
+  NoJunk   and nothing of Z's or L's
+  NoReach  and to reach neither X nor Y
+`unlogged`: `could`, but H, who is in N, heard that who granted Nina was removed there, and a unit is logged by what
+gives (spec/sync-judgement.md §2 Permissions units): NX's hop is offered by nobody.
+Run: python3 taken.py   (granted, could pass; each other fails what `want` says)
 """
 import itertools
 import sys
@@ -54,22 +59,29 @@ ORDER = list(C)
 HONEST = [c for c in ORDER if c != "J"]
 
 
-# as C, the author of NX acting through N
+# id: (author, names, {actor: (role, may grant)}, removes, kind)
+ADMIN, READ, FLAG = (3, True), (1, False), (1, True)
 NESTED = {
-    "G": ("A", (), {"B": "admin", "E": "admin", "H": "admin", "C": "read", "D": "read"}, (), None),
-    "R": ("E", ("G",), {}, ("B",), ()),
-    "GG": ("B", ("G",), {"N": "admin"}, (), None),
-    "NX": ("N", ("GG",), {}, ("C",), ()),
-    "RC": ("H", ("NX",), {}, ("D",), ()),
+    "G": ("A", (), {"B": ADMIN, "E": ADMIN, "H": ADMIN, "C": READ, "D": READ, "L": READ, "P": READ, "F": FLAG}, (), "explicit"),
+    "R": ("E", ("G",), {}, ("B",), "explicit"),
+    "GG": ("B", ("G",), {"N": ADMIN}, (), "explicit"),
+    "NX": ("N", ("GG",), {}, ("C",), "explicit"),
+    "PR": ("H", ("G",), {}, ("P",), "explicit"),
+    "FP": ("F", ("PR",), {"P": READ}, (), "adds"),
+    "RC": ("H", ("NX", "FP"), {}, ("D",), "explicit"),
+    "LX": ("L", ("G",), {"X": READ}, (), "adds"),
+    "LL": ("L", ("G",), {"L": ADMIN}, (), "leave"),
+    "LY": ("L", ("LL",), {"Y": READ}, (), "adds"),
+    "ZL": ("Z", (), {}, ("Z",), "leave"),
 }
 
 
-def walk(held, C=C):
+def walk(held):
     """(final roles, what some pass applied): a removal drops its actor's earlier commits its list leaves out."""
     dropped, ever = set(), set()
     while True:
         roles, applied, again = {"A": "admin"}, [], False
-        for c in C:
+        for c in ORDER:
             if c not in held or c in dropped:
                 continue
             author, _, grants, removes, named = C[c]
@@ -143,32 +155,49 @@ def run(rule):
     return f"{rule:8} pass ({len(seen)} states)"
 
 
+def coulds(held, rule):
+    """Which of `held` could have applied: one pass in order, the writes on a grant so far that could."""
+    on, out = {"A": [ADMIN]}, set()
+    for c, (author, _, grants, removes, kind) in NESTED.items():
+        if c not in held:
+            continue
+        hop, value = on.get(author, []), next(iter(grants.values()), (0, False))
+        ok = any(g == ADMIN for g in hop)
+        if kind == "adds":
+            ok = ok or any(r >= value[0] and may for r, may in hop) and not (rule == "literal" and any(on.get(a) for a in grants))
+        if kind == "leave":  # acting as itself: only the grant it lowers is on M
+            ok = rule == "raising" or any(r >= value[0] and may >= value[1] for r, may in hop)
+        if ok:
+            out.add(c)
+            for a, g in grants.items():
+                on.setdefault(a, []).append(g)
+    return out
+
+
 def nested(rule):
+    base = {"unlogged": "could"}.get(rule, rule)
     held = {"G", "R"}
     while True:
-        roster = set(held)
-        if rule == "gives":
-            roster = walk(held, NESTED)[1]
-            while more := {n for c in roster for n in NESTED[c][1]} - roster:
-                roster |= more
-        reached = any("N" in NESTED[c][2] for c in roster)
+        can = coulds(held, base) if base in ("could", "literal", "raising") else set(held)
+        if base == "gives":  # GG applies in no pass where R is held; nothing held names it until RC is
+            can = held - {"GG"} if "RC" not in held else can
+        reached = {a for c in can for a in NESTED[c][2]}
         new = set()
         for c in NESTED.keys() - held:
-            author, names = NESTED[c][:2]
-            hop = author == "A" or any(author in NESTED[h][2] for h in held)
-            if set(names) <= held and hop and (author != "N" or reached):
+            author, names, _, _, kind = NESTED[c]
+            if not set(names) <= held or author == "N" and ("N" not in reached or rule == "unlogged"):
+                continue
+            if base in ("could", "literal", "raising"):
+                taken = c in coulds(held | {c}, base)
+            else:
+                taken = kind == "leave" and base == "path" or author == "A" or any(author in NESTED[h][2] for h in held)
+            if taken:
                 new.add(c)
         if not new:
             break
         held |= new
-    ok = "RC" in held and "D" not in walk(held, NESTED)[0]
-    return f"{rule:8} pass" if ok else f"{rule:8} FAILS Lands: V holds {sorted(held)} for good"
-
-
-def leave(rule):
-    # signed as Z's own thing: its key hop is that thing's record grant; no held write is on (Z, M)
-    rests = [True] + ([any("Z" in x[2] for x in C.values())] if rule == "rests" else [])
-    return f"{rule:8} FAILS NoJunk" if all(rests) else f"{rule:8} pass"
+    fails = [p for p, bad in (("Lands", "RC" not in held), ("NoJunk", held & {"LX", "LL", "LY", "ZL"}), ("NoReach", reached & {"X", "Y"})) if bad]
+    return f"{rule:8} " + ("FAILS " + " ".join(fails) if fails else "pass")
 
 
 if __name__ == "__main__":
@@ -176,8 +205,8 @@ if __name__ == "__main__":
     out = {r: run(r) for r in want}
     print("\n".join(out.values()))
     print("read with every honest commit:", walk(frozenset(HONEST))[0])
-    deep = {"gives": "Lands", "held": "pass"}
-    left = {"path": "NoJunk", "rests": "pass"}
-    outs, outl = {r: nested(r) for r in deep}, {r: leave(r) for r in left}
-    print("\n".join(["through an actor:", *outs.values(), "a stranger's leave:", *outl.values()]))
-    sys.exit(0 if all(w in o[r] for o, wants in ((out, want), (outs, deep), (outl, left)) for r, w in wants.items()) else 1)
+    deep = {"gives": "Lands NoJunk NoReach", "path": "NoJunk NoReach", "every": "NoJunk NoReach", "could": "pass",
+            "literal": "FAILS Lands", "raising": "NoJunk NoReach", "unlogged": "FAILS Lands"}
+    outs = {r: nested(r) for r in deep}
+    print("\n".join(["which grants count:", *outs.values()]))
+    sys.exit(0 if all(w in o[r] for o, wants in ((out, want), (outs, deep)) for r, w in wants.items()) else 1)

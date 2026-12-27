@@ -83,6 +83,13 @@ Every node reads a list as written; what it names is its writer's choice, which 
 - A writer names the commits it received resting on a lowered hop, but none whose grant-class parts would, in its own walk, void its lowering or end its own authority sooner (the procedure: notes/write-path.md, L3).
 - A lowering is stamped at once with what its writer had received. A client that wants to keep more MAY first sync, for as long as it chooses, the units of the things the lowered hop gave write on.
 
+### 1.9 What could have applied
+A part of a role commit **could have applied** where some held grant write once gave its author enough, whatever became of that grant since. Whatever a node reads as applied, in any pass and on any side, could have applied at every node holding as much.
+- A part whose members or marks are invalid (§1.3) could not. Any other could where each grant of its stated path, the key hop included, is a record grant or has a held grant write on it, ordered before the part, that could itself have applied and whose value alone, its `until` disregarded, meets the part's need.
+- **Need** is the least the part could apply by (§1.4): for a grant write adding a grant, that the hop let grant its role, or give admin; write for a finalize; admin for any other grant-class part. A part that is not grant-class needs the role it is judged by as content (spec/keys.md §1), a `created.0` part write.
+- A self-removal needs besides that the grant it lowers is a record grant, or has such a write whose value gives and lets grant no less than the self-removal's own.
+- No list, lowering, close, clock or side is read, nor whether a grant stands already: holding more only adds to what could have applied.
+
 ## 2. Content
 A delta is valid where every hop of its stated path gave the role it needs at its point and every later cut of that path answers it, or where the path is granted again.
 
