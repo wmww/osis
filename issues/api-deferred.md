@@ -11,4 +11,4 @@
 - **Streaming a huge value in**: it is read into memory before the commit.
 - **What is not held elsewhere yet**, as a count in status. Meanwhile: `wait_synced`.
 - **Pairing without carrying texts by hand.**
-- **Who removed this node**: the lost-access notification names only the thing.
+- **Who revoked this node**: the lost-access notification names only the thing.

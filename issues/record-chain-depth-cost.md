@@ -3,4 +3,4 @@
 > Priority: low
 > Tags: engine, perm, performance
 
-`View::roles_to` reads the new actor's mint admin, then that one's actors, up the whole chain. A thing's roles derived from its mint admin's would read one hop, but callers vary the time and leave out grants, and the answer itself is as long as the chain. Keys are not part of it: an actor is always boxed, so a derivation is one hop (spec/keys.md §2).
+`View::roles_to` reads the new actor's mint admin, then that one's actors, up the whole chain. A thing's roles derived from its mint admin's would read one hop, but callers vary the time and leave out grants, and the answer itself is as long as the chain. Keys are not part of it: an actor is always sealed, so a derivation is one hop (spec/keys.md §2).

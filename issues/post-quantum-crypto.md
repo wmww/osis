@@ -8,7 +8,7 @@ Today `spec/crypto.md` and `spec/sync-transport.md` still use classical Ed25519 
 ## Target suite
 - **Hash / KDF / MAC:** BLAKE3, 256-bit (32 bytes) everywhere. Keep default `blake3` SIMD C/asm kernels. (BLAKE3's internal chaining value is 256 bits, so longer XOF outputs add no collision resistance.)
 - **Symmetric encryption (AEAD):** XChaCha20-Poly1305 (32-byte key, 24-byte nonce, 16-byte tag), via RustCrypto `chacha20poly1305`.
-- **Asymmetric encryption (KEM / sealed boxes):** Hybrid X25519 + ML-KEM-768 (FIPS 203; 1,216 B pubkey, 1,120 B ciphertext + 16 B tag).
+- **Asymmetric encryption (KEM / sealed sealed keys):** Hybrid X25519 + ML-KEM-768 (FIPS 203; 1,216 B pubkey, 1,120 B ciphertext + 16 B tag).
 - **Signing:** ML-DSA-65 (FIPS 204; 1,952 B pubkey, 3,309 B signature).
 - **`tid`:** 192 bits (24 bytes, 32 unpadded base64url chars) — first 24 bytes of BLAKE3 over the canonical creation record.
 

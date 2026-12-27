@@ -1,5 +1,5 @@
 # A node that lost a role keeps what a never-held node lacks
-> Summary: Breaks *Removed is never held* (notes/principles.md): a removed node still holds a few role commits of the thing. Content and keys go.
+> Summary: Breaks *Revoked is never held* (notes/principles.md): a revoked node still holds a few role commits of the thing. Content and keys go.
 > Priority: low
 > Tags: security, sync, keys, tests
 
@@ -7,4 +7,4 @@
 
 Some of it serves a purpose: a node passes on the write that ended its role (spec/sync-opens.md §6), and keeps its side of a fork. So the question is which of these the twin should be allowed to lack, then whether the rest goes.
 
-Why forgetting everything failed before: a peer that had not heard of the removal served the old grant again, the node read, lost and forgot, without end. Now a peer serves by its own roster and is shown the removal first, so that reason should be gone; check it with two peers, one behind.
+Why forgetting everything failed before: a peer that had not heard of the revoke served the old grant again, the node read, lost and forgot, without end. Now a peer serves by its own grants and is shown the revoke first, so that reason should be gone; check it with two peers, one behind.

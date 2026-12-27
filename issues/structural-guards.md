@@ -16,8 +16,8 @@ So the guards below are mostly oracles made unconditional, in the way `memo::Che
 ## The guards
 ### 1. The ear: built in the engine's keys worlds and the sync `World`
 **What.** `common/ear.rs` (engine tests, shared by osis-sync's harness; notes/test-harnesses.md, The ears). Every secret any party ever had is tried on every ciphertext the world made, and what each party opens, holds a key of or is served is judged by a replay of the role commits, never by a node. `keys/swapped.rs` puts every ID a hostile writer names for every other of its kind.
-**Found.** A role commit whose basis names one of another thing: later commits resting on it, a removal among them, pended for good at every holder of the thing alone. A role joined from two sides of a fork, twice, once through a store's own reading and once through the maps sync serves by. Planted, it finds a key handed on by its name alone, the joined role and the removal hidden by a held-back grant, in the engine; in the sync `World`, whose nodes are all honest, a rotation left out and a unit named to anyone.
-**Not found.** Nonce reuse, loops, cost, bytes on disk; what a header says to who may not read it; a removed party's reading inside a known window, which is excused. What a hostile node finds in the sync `World`, and what it does not: notes/test-harnesses.md, A hostile node.
+**Found.** A role commit whose basis names one of another thing: later commits resting on it, a revoke among them, pended for good at every node holding the thing alone. A role joined from two sides of a fork, twice, once through a store's own reading and once through the maps sync serves by. Planted, it finds a key handed on by its name alone, the joined role and the revoke hidden by a held-back grant, in the engine; in the sync `World`, whose nodes are all honest, a rotation left out and a unit named to anyone.
+**Not found.** Nonce reuse, loops, cost, bytes on disk; what a header says to who may not read it; a revoked party's reading inside a known window, which is excused. What a hostile node finds in the sync `World`, and what it does not: notes/test-harnesses.md, A hostile node.
 **Owed.** The osis world, which comes back with its crate; with it `world/never_held.rs`, which this replaces. A part held back for good as a way of `check`.
 
 ### 2. No progress is an error, in release too: built, but for the driver
@@ -25,17 +25,17 @@ So the guards below are mostly oracles made unconditional, in the way `memo::Che
 **Owed.** With the one driver of the transaction's end (issues/verdict-remnants.md): `Verdicts` gains "set aside until an input it read moves", in place of `Core::covers_aside`, `drops_aside` and the retry of a failed key at every input. A policy count of unguarded `loop`s only falls.
 
 ### 3. A ledger of AEAD use: built
-In `osis_crypto::aead`. It found no reuse. Planted, it finds the history box of the first design. It sees two seals in one process alone: one key and nonce used before and after a restart of the process are never compared.
+In `osis_crypto::aead`. It found no reuse. Planted, it finds the history entry of the first design. It sees two seals in one process alone: one key and nonce used before and after a restart of the process are never compared.
 
 ### 4. Reopen is a no-op: built in the engine
 **What.** `Engine::standing`, generated from `group::indexes!`, `tables!` and the fields of `Core`; compared after every commit of every history, and one node at each rest of a keys world (notes/test-harnesses.md, Opened again).
-**Found.** A box not opened, so a false one not told, until the next start. What a forgotten removal had gathered, kept until the next start.
+**Found.** A sealed key not opened, so a false one not told, until the next start. What a forgotten revoke had gathered, kept until the next start.
 **Not found.** What is wrong alike before and after; what the fields of `Core` named there as caches or as this run's hold: sync's waits, the flows' and the compaction trigger's.
 **Owed.** The sync `World`: a restart at quiet moves no byte and names the same units. issues/reload-carries-session-state.md and issues/pass-wait-clock-reset-at-boot.md are of that half.
 
 ### 5. Every act counted beside ballast
 **What.** `counts.rs` generalised: each act of the history vocabulary is run beside n and 10n of each kind of ballast (other things of the same admin, earlier writes of the aspect, role commits of the thing, actors, peers) and must be flat. A new act is counted unasked, as a new phase is today.
-**Stops.** Minting judging every thing, a role commit rewriting the history (**c**); every delivery judging every thing's keys and a removal costing per thing, once the sync `World` has the same ballast (**c**).
+**Stops.** Minting judging every thing, a role commit rewriting the history (**c**); every delivery judging every thing's keys and a revoke costing per thing, once the sync `World` has the same ballast (**c**).
 **Costs.** About 150 lines; about 100 CPU-s (**g**: 30 acts, 5 kinds, 2 sizes).
 
 ### 6. Every checker has a control
@@ -44,7 +44,7 @@ In `osis_crypto::aead`. It found no reuse. Planted, it finds the history box of 
 **Costs.** About 15 lines a checker.
 
 ### 7. One reading
-**What.** "Whose reading" is three types today: `Option<&SideWalk>` in `keys/read.rs`, `enum Reading` in `sync/peers.rs`, and each function answering own and side by separate code. One `Reading` in `sides.rs` answers stands, valid, roster, grant and keys for both; an answer over several readings is made only by one combinator that returns a verdict, never a map.
+**What.** "Whose reading" is three types today: `Option<&SideWalk>` in `keys/read.rs`, `enum Reading` in `sync/peers.rs`, and each function answering own and side by separate code. One `Reading` in `sides.rs` answers stands, valid, grants, grant and keys for both; an answer over several readings is made only by one combinator that returns a verdict, never a map.
 **Stops.** A role joined from two sides (**d**: two maps, each a maximum over sides, were joined), in part: the combinator refuses the map. **Not** the destroyed actor or a key counted with no record.
 **Built of it.** What a peer is served as is keyed by `sync::By`: an actor in the node's own reading, or the thing itself, each side judged whole. The two never match.
 **Costs.** About net zero lines; forks code is touched whole.

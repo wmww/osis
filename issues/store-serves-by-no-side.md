@@ -1,15 +1,15 @@
 # In an open fork a store still serves some who have a role on no side
-> Summary: What may be on some side (spec/validity.md §5.3) is wider than the sides. So a blind store serves a removed party, and takes its stamps where it could write, while the fork stands. Known small case, asserted as it is by a model test; no gate test fails on it.
+> Summary: What may be on some side (spec/validity.md §5.3) is wider than the sides. So a blind store serves a revoked party, and takes its stamps where it could write, while the fork stands. Known small case, asserted as it is by a model test; no gate test fails on it.
 > Priority: critical
 > Tags: perm, sync, security, spec
 
-**Smallest known case** (roles-model `what_takes_two_steps_is_read_as_may`, which asserts today's wrong outcome): Alice and Eve remove each other from A. On her side Eve removes Frank. On hers Alice lets Dave in, and Frank, still in there, removes him. No side gives Dave a role: Alice's side removed him, Eve's never let him in. The open reading gives him one, as "Dave is in only where Frank's removal falls, and there Alice's grant falls too" takes more than one step to see.
+**Smallest known case** (roles-model `what_takes_two_steps_is_read_as_may`, which asserts today's wrong outcome): Alice and Eve revoke each other from A. On her side Eve revokes Frank. On hers Alice lets Dave in, and Frank, still in there, revokes him. No side gives Dave a role: Alice's side revoked him, Eve's never let him in. The open reading gives him one, as "Dave is in only where Frank's revoke falls, and there Alice's grant falls too" takes more than one step to see.
 
 A role put together from sides that differ in two contested grants is given as well (notes/forks.md, Blind stores).
 
-A removed admin can start a fork at will, so this is not only an accident. spec/sync-store.md (Properties, A removed writer stops) promises otherwise.
+A revoked admin can start a fork at will, so this is not only an accident. spec/sync-store.md (Properties, A revoked writer stops) promises otherwise.
 
-**What Dave gets**: by reading, the roster and ciphertext made since. That he holds no key for it is argued from the removal's rotation, not tested in this case. Having had write, he could add stamped content at the store.
+**What Dave gets**: by reading, the grants and ciphertext made since. That he holds no key for it is argued from the revoke's rotation, not tested in this case. Having had write, he could add stamped content at the store.
 
 **Not evidence that it is fine**: the gate's `Fork` and `Split` parts pass because their worlds do not build this case. The model counts 0.2% of roles wrongly given in its random worlds, which says nothing of how often people would meet it or how easily it is brought about.
 

@@ -1,5 +1,5 @@
-# A grant through the holder's own path of the value it holds writes a commit applying nothing
-> Summary: `grant` of a holder's current value, where the writer reaches the target through that holder (node 0 granting its account D admin on a thing D minted), writes a self-removal-shaped unchanged rewrite, which applies nothing (spec/permissions.md §2.3 Self-removal). The commit is kept and sent for nothing. Direction: the writer's check refuses or skips a grant changing nothing.
+# A grant along the actor's own path of the value it has writes a commit applying nothing
+> Summary: `grant` of an actor's current value, where the writer reaches the target through that actor (node 0 granting its account D admin on a thing D minted), writes a self-revoke-shaped unchanged rewrite, which applies nothing (spec/permissions.md §2.3 Self-removal). The commit is kept and sent for nothing. Direction: the writer's check refuses or skips a grant changing nothing.
 > Priority: low
 > Tags: engine
 

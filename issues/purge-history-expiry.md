@@ -55,7 +55,7 @@ A miniature of spec/crdt.md's merge in Python (stamps, later wins, resets prune,
 |---|---|---|
 | the rules above, nothing brought back (20,000 worlds, half with nodes that compact whenever they can) | 0 | |
 | the same, bringing back (20,000 worlds, likewise) | 29 | only the three harms of bringing back |
-| `today`: writes gone by dot, no history, eager compaction | 15 | a map entry, a reset of the map, a purge of the reset: the shadow reads the entry, every node nothing. Rare here because one holder left gives the old body back to all |
+| `today`: writes gone by dot, no history, eager compaction | 15 | a map entry, a reset of the map, a purge of the reset: the shadow reads the entry, every node nothing. Rare here because one node left holding it gives the old body back to all |
 | `now`: the edit stamped at the purge's time | 168 | a purge of a delta that showed nothing changes the read |
 | `plus1`: the edit at D's time plus one | 202 | the same |
 | `nocover`: D dropped with nothing carrying what stays of it | 294 | reads and lists differ |

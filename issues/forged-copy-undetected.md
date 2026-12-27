@@ -6,7 +6,7 @@
 By spec (spec/validity.md §2.6 Copies). A node holding both copies has proof, the author's signature against the forger's, but never compares them.
 - **A forged value**: where both copies are held, byte order picks one, and the forger can choose a winning one.
 - **A false purge author** (gone with the purge design, issues/purge-history-expiry.md): naming itself lets the writer erase an admin's write at nodes holding only the snapshot.
-- **A false removal** can move when another write died.
+- **A false revoke** can move when another write died.
 
 A writer can also invent a write nobody made. No option below detects that.
 

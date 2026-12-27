@@ -1,5 +1,5 @@
 # A kept value at an aspect's root never sheds its rewrites
-> Summary: `keep_alive` rewrites with a reset when it keeps a whole aspect, and a part with a reset is never superseded, so every holder keeps one commit per rewrite until each expires. Under a map key it works.
+> Summary: `keep_alive` rewrites with a reset when it keeps a whole aspect, and a part with a reset is never superseded, so every node keeps one commit per rewrite until each expires. Under a map key it works.
 > Priority: normal
 > Tags: osis, engine
 

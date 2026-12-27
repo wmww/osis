@@ -1,5 +1,5 @@
 # A list naming a snapshot the node does not hold
-> Summary: Only a snapshot says which writes it carries, so a node holding a removed write and the removal whose list names a snapshot of it, but not the snapshot, reads the write as cut, where one that holds the snapshot reads it as named.
+> Summary: Only a snapshot says which writes it carries, so a node holding a revoked write and the revoke whose list names a snapshot of it, but not the snapshot, reads the write as cut, where one that holds the snapshot reads it as named.
 > Priority: normal
 > Tags: perm, spec
 

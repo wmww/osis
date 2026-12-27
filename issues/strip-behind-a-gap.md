@@ -1,5 +1,5 @@
 # A replaced value marked purge on replace can stay in a blind store for good
-> Summary: A blob carrying a replaced marked delta beside a live one is rewritten only once a snapshot's Frontiers reach the delta, and a hole in its author's session stops them for good.
+> Summary: A blob carrying a replaced marked delta beside a live one is rewritten only once a snapshot's `Frontiers` reach the delta, and a hole in its author's session stops them for good.
 > Priority: normal
 > Tags: engine, sync, retention, spec, purge
 

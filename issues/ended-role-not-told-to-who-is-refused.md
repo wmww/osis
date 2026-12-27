@@ -7,4 +7,4 @@ Which side lists turns on who names more (spec/sync-opens.md §4). In osis-sync,
 
 Cause, from the messages of that run: `Opens::told_shown` takes the grants shown and says nothing back. Nothing of T is served, so the harm is that node 1 keeps what it should drop for longer.
 
-Direction: a side shown a role that by its roster ended answers with Ended, as it does to one naming the thing (§6 Telling).
+Direction: a side shown a role that by its grants ended answers with Ended, as it does to one naming the thing (§6 Telling).

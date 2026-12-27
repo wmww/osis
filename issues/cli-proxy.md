@@ -10,7 +10,7 @@
 **Gaps**
 - **Sharing calls** (`grant`, `leave`, `make_link`, `wait_synced`) are the node's only. They act with the node's authority, so a client's row would use power that is not its own (issues/act-as-several.md).
 - **Schemas**: only the node registers them, so a client's write reaches it untyped. Needs schemas per session.
-- **A removed client's thing stays**, with its secrets.
+- **A revoked client's thing stays**, with its secrets.
 - **Stalls**: one worker serves every connection, and a big write holds the engine lock throughout.
 - **No deadline on a call**: the stall timer counts any bytes, so a node that trickles them holds the caller. A deadline must not fail an honest large reply on a slow link.
 

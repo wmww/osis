@@ -1,5 +1,5 @@
-# grants of a roster not shown reads as an empty one
-> Summary: `grants(t)` is empty both for a thing nobody holds a role on and for one whose roster this node is not shown.
+# grants of a thing's grants not shown reads as an empty one
+> Summary: `grants(t)` is empty both for a thing nobody holds a role on and for one whose grants this node is not shown.
 > Priority: low
 > Tags: api, osis
 

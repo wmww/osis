@@ -8,7 +8,7 @@ Found by reading. It matters most for a leave, which has no time limit (`status:
 Why nothing simple closes it:
 - **Proof that the source has the bytes**: it takes them, proves it, and discards them.
 - **A signed statement**: the same lie, signed.
-- **Two holders**: a thing with one other reader never gets them, and a party may have two identities.
+- **Two readers**: a thing with one other reader never gets them, and a party may have two identities.
 - **Keeping the writes**: against the rule that losing access deletes.
 
-**For Tess**: say that a write whose only other holder is hostile is at that holder's mercy. If the bar should rise anyway, the cheapest step is fetching the writes back from it before leaving.
+**For Tess**: say that a write that only one other node holds, a hostile one, is at that node's mercy. If the bar should rise anyway, the cheapest step is fetching the writes back from it before leaving.

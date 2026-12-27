@@ -12,7 +12,7 @@ Swept whole: osis-base, osis-commit, osis-proto, osis-blob, osis-store, osis-tra
 ## osis-crdt
 - `codec.rs` `derived_ok`'s deletion clause: a snapshot whose deletion is stamped `Derived`.
 - `stream.rs`: where a page is cut, and how records are grouped.
-- `delta.rs`: the key and dot clauses of a removal's match.
+- `delta.rs`: the key and dot clauses of a revoke's match.
 - Not read through: `held.rs` `h.wins`, `row_pages.rs` `nest`, `page_view.rs`'s graft reset, `page_join.rs` `x < c`.
 
 ## osis-transport
@@ -31,7 +31,7 @@ Judging and dropping:
 - `retention/leaving.rs` `own_gone`, `retention/bounds.rs` and `retention/mod.rs`'s bounds at equality.
 - `engine/reads.rs` `replaced_at` read later in the transaction that moved it.
 
-Keys: planted at random in `keys/` and `engine/roles.rs`, 20 faults, 7 caught. The rest are guards another check repeats, or turn on a commit only a hostile writer signs: a key added at one that does not rest on its ends, a removal saying retain counted as a grant of read (`boxes_its_grants`). What sync asks the engine about is left to its own tests: `per_unit/facts.rs` `holds_entry`, `unit_body`; `per_unit/own.rs`; `waits/missing.rs`.
+Keys: planted at random in `keys/` and `engine/roles.rs`, 20 faults, 7 caught. The rest are guards another check repeats, or turn on a commit only a hostile writer signs: a key added at one that does not rest on its ends, a revoke saying retain counted as a grant of read (`boxes_its_grants`). What sync asks the engine about is left to its own tests: `per_unit/facts.rs` `holds_entry`, `unit_body`; `per_unit/own.rs`; `waits/missing.rs`.
 - `closure/mod.rs`: only a thing held read reaches by its strongs. Only a thing pending on a fork tells the difference.
 
 ## osis-sync
@@ -93,7 +93,7 @@ What both crates' misses have in common: they are shortcuts, equalities and seco
 Each promise of notes/promises.md is named by a test, but these tests would pass without a part of it. By weight:
 1. **nothing-discarded**: that a node hands on what it cannot read, and reads it once it can. The tests see a part wait and the user told once.
 2. **sealed-secrets**: that every secret on the wire is sealed. The test is of one box.
-3. **history-verified**: that a version forged by a reader or a removed writer is listed nowhere as valid.
+3. **history-verified**: that a version forged by a reader or a revoked writer is listed nowhere as valid.
 4. **closure-collected**: a thing synced again after its release. **offline-returns**: a node back after `ROLE_KEEP`.
 5. **app-engages-any-state**: any state but an aspect of a wrong shape.
 6. **wrong-clock**: a clock far behind. **tids**: a second creation record for one tid is ignored.

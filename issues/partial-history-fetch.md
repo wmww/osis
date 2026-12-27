@@ -3,7 +3,7 @@
 > Priority: low
 > Tags: sync, api, performance
 
-Tess: a holder that cannot read old content and one that chose not to fetch it may be the same state (issues/history-less-grant.md).
+Tess: a node that cannot read old content and one that chose not to fetch it may be the same state (issues/history-less-grant.md).
 
 - **A limit** ("nothing older than"): such a node never counts as complete. So waits need another answer than a caught-up source, and its deletions must not wait for what it chose not to fetch.
 - **Pages on demand** move a range to the front of the queue. Pointless until there is a limit.

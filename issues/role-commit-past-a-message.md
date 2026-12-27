@@ -1,5 +1,5 @@
 # A role commit too large for one message is told to nobody by Ended or Show
-> Summary: A removal whose list, or a grant write whose pages, do not fit one message reaches a party that shares nothing of the thing only without them, so it is never taken: whoever it removed is not told, and two nodes that meet by it do not.
+> Summary: A revoke whose list, or a grant write whose pages, do not fit one message reaches a party that shares nothing of the thing only without them, so it is never taken: whoever it revoked is not told, and two nodes that meet by it do not.
 > Priority: low
 > Tags: sync, perm
 
