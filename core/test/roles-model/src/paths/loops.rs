@@ -39,6 +39,21 @@ pub enum Judging {
     MakingStands,
     /// Control: a removal strikes no leave that still finds something to leave.
     LeavesByNeed,
+    /// The rule as spec/validity.md §1 states it: `Loops`, a may-grant grant standing only where its actor
+    /// has no grant (`IfNone`), a finalize needing write alone, a grant below admin with no list only giving
+    /// (`World::unlisted`), and content judged by the same sentence (`upheld`).
+    Spec,
+    /// Control: `Spec`, and a leave stands also where there is nothing to leave.
+    IdleLeaves,
+}
+
+impl Judging {
+    fn if_none(self) -> bool {
+        self == Judging::IfNone || self.spec()
+    }
+    pub(super) fn spec(self) -> bool {
+        matches!(self, Judging::Spec | Judging::IdleLeaves)
+    }
 }
 
 /// One way a need is met: by a standing act (none: a record grant) while none of `cuts` stands.
@@ -208,8 +223,16 @@ pub struct Built {
 
 /// A removal, a leave, a close, or a write putting an end: what can strike an act.
 fn takes(w: &World, i: Id) -> bool {
+    if only_gives(w, i) {
+        return false;
+    }
     let end = matches!(w.commits[i].kind, Kind::Grant { until: Some(_), finalize: false, .. });
     w.lowers(i).is_some() || end || w.closes(i).is_some()
+}
+
+/// A grant write of a role below admin in a commit with no list: it takes nothing.
+fn only_gives(w: &World, i: Id) -> bool {
+    w.unlisted.contains(&i) && w.lowers(i).is_some() && !w.leave(i)
 }
 
 /// What a write leaves its grant to an act dated `ts`: read at the later of the two dates, so a
@@ -230,6 +253,11 @@ pub fn case_of(w: &World, rules: &Rules, v: &View) -> Built {
     // a signed act has its act's place on the grant it sets, and gives from its own date
     ids.sort_by_key(|&i| (w.key(w.act(i)), i));
     let how = rules.judging;
+    let could = signed::could(w, &v.held, signed::Could::Rule);
+    if how.spec() {
+        // what could not have applied is as never received (spec/validity.md §1.8)
+        ids.retain(|i| could.contains(i));
+    }
     let place = |i: Id| w.key(w.act(i));
     let mut names: Vec<(Id, Thing, Id)> = vec![];
     let act: Vec<usize> = ids.iter().map(|&i| {
@@ -250,8 +278,7 @@ pub fn case_of(w: &World, rules: &Rules, v: &View) -> Built {
     }
     let word: Vec<usize> = ids.iter().zip(&act).map(|(&i, a)| if two(i) { twin[a] } else { *a }).collect();
     let n = names.len() + twin.len();
-    let removal = |i: Id| w.lowers(i).is_some() && !w.leave(i);
-    let could = signed::could(w, &v.held, signed::Could::Rule);
+    let removal = |i: Id| w.lowers(i).is_some() && !w.leave(i) && !only_gives(w, i);
     let nothing = |i: Id| matches!(w.commits[i].kind, Kind::Grant { finalize: true, .. });
     // the ways act `i` (judged as commit `as_`, dated `key`) has grant `e`
     let ways = |i: Id, as_: Id, e: Grant, key: Key, flag: bool| -> Vec<Way> {
@@ -264,7 +291,7 @@ pub fn case_of(w: &World, rules: &Rules, v: &View) -> Built {
             if w.closes(r) == Some(e.0) && rules.close != Close::Off {
                 return w.commits[r].ts < key.0 && !(rules.close == Close::NotFinal && g.is_some_and(|g| place(g) > place(r)));
             }
-            if w.sets(r) != Some(e) || nothing(r) || w.cid(r) == w.cid(i) || Some(r) == g || w.act(r) == w.act(i) || g.is_some_and(|g| place(r) <= place(g)) {
+            if w.sets(r) != Some(e) || nothing(r) || only_gives(w, r) || w.cid(r) == w.cid(i) || Some(r) == g || w.act(r) == w.act(i) || g.is_some_and(|g| place(r) <= place(g)) {
                 return false;
             }
             if how == Judging::EndsIdle && w.lowers(r).is_none() {
@@ -314,7 +341,10 @@ pub fn case_of(w: &World, rules: &Rules, v: &View) -> Built {
             if let Some(s) = &w.commits[i].signed {
                 out.extend(w.rests(s.of).iter().map(|&e| ways(i, s.of, e, place(i), false)));
             }
-            if w.leave(i) && !w.rests(i).contains(&w.sets(i).unwrap()) {
+            if how == Judging::IdleLeaves && w.leave(i) {
+                let cuts = ids.iter().enumerate().filter(|(_, &r)| w.sets(r) == w.sets(i) && removal(r) && w.key(r) > w.key(i) && w.cid(r) != w.cid(i) && !w.in_frontier(r, i)).map(|(k, _)| word[k]).collect();
+                out.push(vec![Way { by: None, cuts }]);
+            } else if w.leave(i) && !w.rests(i).contains(&w.sets(i).unwrap()) {
                 out.push(ways(i, i, w.sets(i).unwrap(), w.key(i), false));
             }
             if rules.signed.is_some_and(|h| h != signed::How::Planted) {
@@ -339,12 +369,12 @@ pub fn case_of(w: &World, rules: &Rules, v: &View) -> Built {
         }
         case.strikes[word[k]] |= takes(w, i);
     }
-    if how == Judging::IfNone {
+    if how.if_none() {
         // it has a grant where a write giving it one stands and nothing standing took that since
         for (k, &i) in ids.iter().enumerate().filter(|(_, &i)| flagged(i)) {
             let probe = |g: Option<Id>| {
                 let at = w.commits[i].ts;
-                let after = |r: Id| w.sets(r) == w.sets(i) && !nothing(r) && w.key(r) < w.key(i) && g.is_none_or(|g| w.key(g) < w.key(r)) && leaves_at(w, r, at).0 == Role::None;
+                let after = |r: Id| w.sets(r) == w.sets(i) && !nothing(r) && !only_gives(w, r) && w.key(r) < w.key(i) && g.is_none_or(|g| w.key(g) < w.key(r)) && leaves_at(w, r, at).0 == Role::None;
                 Way { by: g.map(|g| act[ids.iter().position(|&x| x == g).unwrap()]), cuts: ids.iter().enumerate().filter(|(_, &r)| after(r)).map(|(k, _)| word[k]).collect() }
             };
             let e = w.sets(i).unwrap();
@@ -385,6 +415,16 @@ pub(super) fn as_walk(w: &World, rules: &Rules, v: &View) -> Walk {
     }
     let mut on: Vec<(Id, bool)> = b.ids.iter().enumerate().filter(|(k, _)| s.stands[b.act[*k]] || s.stands[b.word[*k]]).map(|(k, &i)| (i, s.stands[b.word[k]])).collect();
     // trusted to take, and giving nothing
+    let spec = rules.judging.spec();
+    if spec {
+        let of = |x: &[usize]| b.ids.iter().zip(x).filter(|(_, &k)| s.stands[k]).map(|x| *x.0).collect::<Set>();
+        let mut st = Standing { gives: of(&b.act).into_iter().filter(|&i| gives(w, i)).map(|i| (i, w.key(i))).collect(), takes: of(&b.word).into_iter().filter(|&i| takes(w, i)).collect(), ids: b.ids.clone(), ..Standing::default() };
+        st.first = first_points(w, &st);
+        st.records = p.records.clone();
+        let on: BTreeSet<Grant> = b.ids.iter().filter_map(|&i| w.sets(i)).chain(p.records.iter().copied()).collect();
+        st.finals = on.into_iter().map(|e| (e, st.role(w, e, (u32::MAX, 0, 0), None))).collect();
+        p.stand = Some(st);
+    }
     let bare: Set = b.ids.iter().enumerate().filter(|(k, _)| !s.stands[b.act[*k]]).map(|x| *x.1).collect();
     // one that gives from a later date gives nothing past a later act on its grant
     let place = |i: Id| w.key(w.act(i));
@@ -402,13 +442,20 @@ pub(super) fn as_walk(w: &World, rules: &Rules, v: &View) -> Walk {
             p.applied.push(i);
             continue;
         };
-        let role = if bare.contains(&i) { &Role::None } else { role };
         let (e, ts) = (w.sets(i).unwrap(), c.ts);
         let old = p.state.get(&e).copied().unwrap_or((Role::None, None));
+        // one that only takes leaves no more than there was
+        let less = spec && (bare.contains(&i) || w.leave(i));
+        let role = if less { (*role).min(old.0) } else if bare.contains(&i) { Role::None } else { *role };
+        let until = if less && role == Role::None { None } else if less { old.1.into_iter().chain(*until).min() } else { *until };
+        let may_grant = *may_grant && (!less || p.flag.get(&e).copied().unwrap_or(false) || old.0 == Role::Admin);
+        let (role, until, may_grant) = (&role, &until, &may_grant);
         if *finalize {
             // it says that a grant ended, and gives and strikes nothing
-            let ended = old.0 > Role::None && old.1.is_some_and(|u| u <= ts);
-            if !ended || rest_of(w, rules, i).iter().any(|&h| p.at(h, ts) < old.0.max(Role::Write)) {
+            let ended = if spec { role_at_ts(w, &p, e, w.key(i), ts) == Role::None } else { old.0 > Role::None && old.1.is_some_and(|u| u <= ts) };
+            let old = if spec { (Role::Write, None) } else { old };
+            let has = |h: Grant| if spec { role_at_ts(w, &p, h, w.key(i), ts) } else { p.at(h, ts) };
+            if !ended || rest_of(w, rules, i).iter().any(|&h| has(h) < old.0.max(Role::Write)) {
                 continue;
             }
         }
@@ -448,41 +495,155 @@ pub(super) fn as_walk(w: &World, rules: &Rules, v: &View) -> Walk {
     Walk { pass: p, dropped: Set::new(), self_taken: Set::new(), dropper: BTreeMap::new(), voided, ever, rounds: 0, passes: s.reads, walked: 0, checked: 0 }
 }
 
+/// What stands, by what is known (`sure`), or by what may be on some side: there an undecided act gives and does
+/// not take, and with `sure` the other way round.
+struct Acts<'a> {
+    w: &'a World,
+    ids: &'a [Id],
+    gives: &'a dyn Fn(Id) -> bool,
+    takes: &'a dyn Fn(Id) -> bool,
+}
+
+impl Acts<'_> {
+    /// Whether grant `e` gives `r` to a part at `pos` stamped `ts` (none: read with every `until` as run out):
+    /// a standing write before it gives `r`, or it is a record grant, and nothing standing takes it below
+    /// since. What is ordered after the part takes where it is a removal, `answered` saying which do not.
+    fn has(&self, e: Grant, pos: Key, ts: Option<u32>, r: Role, later: bool, answered: &dyn Fn(Id) -> bool) -> bool {
+        let w = self.w;
+        let value = |x: Id| match &w.commits[x].kind {
+            Kind::Grant { role, until, .. } => ts.map_or(if until.is_some() { Role::None } else { *role }, |t| alive((*role, *until), t.max(w.commits[x].ts))),
+            _ => Role::None,
+        };
+        let finalize = |x: Id| matches!(w.commits[x].kind, Kind::Grant { finalize: true, .. });
+        let on = |x: &Id| w.sets(*x) == Some(e) && !finalize(*x);
+        let takes = |x: &Id| takes(w, *x) && (self.takes)(*x);
+        if w.expires.get(&e.0).is_some_and(|&x| pos.0 >= x) || self.ids.iter().any(|&c| w.closes(c) == Some(e.0) && (self.takes)(c) && w.commits[c].ts < pos.0) {
+            return false;
+        }
+        let free = |g: Option<Id>| !self.ids.iter().any(|&x| {
+            let after = w.key(x) > pos;
+            on(&x) && takes(&x) && Some(x) != g && w.key(x) != pos && g.is_none_or(|g| w.key(g) < w.key(x)) && value(x) < r && !(after && (!later || w.leave(x) || w.lowers(x).is_none())) && !(later && answered(x))
+        });
+        (w.is_record(e) && free(None)) || self.ids.iter().any(|&g| on(&g) && (self.gives)(g) && gives(w, g) && w.key(g) < pos && value(g) >= r && free(Some(g)))
+    }
+
+    /// Whether a content part at `pos` stamped `ts` along `hops` has role `r`, `names` saying which removals'
+    /// lists, or addenda against them, name it. A later removal that names it also answers for
+    /// the earlier ones of its grant where that gave `r`, with no end, just before it.
+    fn upheld(&self, hops: &[Grant], pos: Key, ts: u32, r: Role, names: &dyn Fn(Id) -> bool) -> bool {
+        let w = self.w;
+        let named = |x: Id| w.key(x) > pos && names(x);
+        hops.iter().all(|&e| {
+            let last = self.ids.iter().copied().filter(|&x| w.sets(x) == Some(e) && w.lowers(x).is_some() && !w.leave(x) && takes(w, x) && (self.takes)(x) && named(x) && self.has(e, w.key(x), None, r, false, &|_| false)).map(|x| w.key(x)).max();
+            self.has(e, pos, Some(ts), r, true, &|x| named(x) || last.is_some_and(|k| w.key(x) < k))
+        })
+    }
+}
+
+/// Whether end `i` stands for the keys that rest on it (spec/commits.md §2 Basis): it does, or it is a leave that
+/// falls only for finding nothing to leave.
+pub fn end_stands(w: &World, rules: &Rules, v: &View, i: Id) -> bool {
+    let p = as_walk(w, rules, v).pass;
+    let st = p.stand.as_ref().expect("a pass of this rule");
+    let named = |r: Id| w.key(r) > w.key(i) && w.in_frontier(r, i);
+    p.applied.contains(&i)
+        || (w.leave(i)
+            && upheld(w, &p, w.rests(i), w.key(i), w.commits[i].ts, Role::Admin, &named)
+            && !st.takes.iter().any(|&r| w.sets(r) == w.sets(i) && w.lowers(r).is_some() && !w.leave(r) && w.key(r) > w.key(i) && !w.in_frontier(r, i)))
+}
+
+/// Whether grant write `i` gives a role.
+fn gives(w: &World, i: Id) -> bool {
+    !w.leave(i) && matches!(w.commits[i].kind, Kind::Grant { role, until, finalize: false, .. } if alive((role, until), w.commits[i].ts) > Role::None)
+}
+
+/// What stands in a reading.
+#[derive(Clone, Default)]
+pub(super) struct Standing {
+    ids: Vec<Id>,
+    gives: BTreeMap<Id, Key>,
+    takes: Set,
+    records: BTreeSet<Grant>,
+    /// Per grant its standing givings, each its role and key.
+    first: BTreeMap<Grant, Vec<(Role, Key)>>,
+    /// Per grant what it gives in the end, every `until` counted as removed.
+    pub finals: BTreeMap<Grant, Role>,
+}
+
+fn first_points(w: &World, st: &Standing) -> BTreeMap<Grant, Vec<(Role, Key)>> {
+    let mut out: BTreeMap<Grant, Vec<(Role, Key)>> = BTreeMap::new();
+    for (&i, &k) in &st.gives {
+        if let Kind::Grant { role, .. } = &w.commits[i].kind {
+            out.entry(w.sets(i).unwrap()).or_default().push((*role, k));
+        }
+    }
+    out
+}
+
+impl Standing {
+    /// The role grant `e` gives at `pos` to a part stamped `ts` (none: every `until` as removed).
+    pub fn role(&self, w: &World, e: Grant, pos: Key, ts: Option<u32>) -> Role {
+        let acts = Acts { w, ids: &self.ids, gives: &|x| self.gives.contains_key(&x), takes: &|x| self.takes.contains(&x) };
+        [Role::Admin, Role::Write, Role::Read].into_iter().find(|&r| acts.has(e, pos, ts, r, false, &|_| false)).unwrap_or(Role::None)
+    }
+    /// The first point of grant `e` for role `r`.
+    pub fn first(&self, e: Grant, r: Role) -> Option<Key> {
+        if self.records.contains(&e) {
+            return Some((0, 0, 0));
+        }
+        self.first.get(&e)?.iter().filter(|x| x.0 >= r).map(|x| x.1).min()
+    }
+}
+
+/// `Acts::upheld` in the settled reading a pass was made from.
+pub(super) fn upheld(w: &World, p: &Pass, hops: &[Grant], pos: Key, ts: u32, r: Role, names: &dyn Fn(Id) -> bool) -> bool {
+    let a = p.stand.as_ref().expect("a pass of this rule");
+    Acts { w, ids: &a.ids, gives: &|x| a.gives.contains_key(&x), takes: &|x| a.takes.contains(&x) }.upheld(hops, pos, ts, r, names)
+}
+
+/// Whether grant `e` gives `r` at `pos` surely, and whether it may on some side, trusting nothing.
+#[cfg(test)]
+pub(super) fn some_side(w: &World, rules: &Rules, held: &Set, e: Grant, pos: Key, r: Role) -> (bool, bool) {
+    let (b, s) = settled(w, rules, &View { held: held.clone(), trust: Set::new() });
+    let at = |x: Id| b.ids.iter().position(|&i| i == x).unwrap();
+    let read = |sure: bool| {
+        let gives = |x: Id| s.stands[b.act[at(x)]] || (!sure && s.open[b.act[at(x)]]);
+        let takes = |x: Id| s.stands[b.word[at(x)]] || (sure && s.open[b.word[at(x)]]);
+        Acts { w, ids: &b.ids, gives: &gives, takes: &takes }.has(e, pos, Some(pos.0), r, false, &|_| false)
+    };
+    (read(true), read(false))
+}
+
 /// Plain content and addenda judged by the same sentence as acts, needing write: what stands, and what may on
 /// some side of an open fork. Two clauses are content's own: an addendum answers a removal, and a path granted
-/// again counts from its first point (spec/validity.md §2.3, §2.5).
+/// again counts from its first point (spec/validity.md §2.2, §2.4).
 pub fn content_of(w: &World, rules: &Rules, v: &View) -> (Set, Set) {
     let (b, s) = settled(w, rules, v);
     let p = as_walk(w, rules, v).pass;
+    let at = |x: Id| b.ids.iter().position(|&i| i == x).unwrap();
     let read = |sure: bool, vouch: &Set| -> Set {
         // a giver stands and a striker does not, by what is known (`sure`), or by what may be
-        let gives = |k: usize| s.stands[b.act[k]] || (!sure && s.open[b.act[k]]);
-        let strikes = |k: usize| s.stands[b.word[k]] || (sure && s.open[b.word[k]]);
+        let gives = |x: Id| s.stands[b.act[at(x)]] || (!sure && s.open[b.act[at(x)]]);
+        let takes = |x: Id| s.stands[b.word[at(x)]] || (sure && s.open[b.word[at(x)]]);
+        let acts = Acts { w, ids: &b.ids, gives: &gives, takes: &takes };
         v.held.iter().copied().filter(|&x| w.well(x) && matches!(w.commits[x].kind, Kind::Content | Kind::Addendum { .. })).filter(|&x| {
-            let (pos, ts) = (w.pos(x), w.commits[x].ts);
-            let answered = |r: Id| w.in_frontier(r, x) || (matches!(w.commits[x].kind, Kind::Content) && vouch.iter().any(|&a| matches!(&w.commits[a].kind, Kind::Addendum { removal, list }
-                if w.commits[a].on == w.commits[x].on && w.commits[a].author != w.commits[x].author && list.iter().any(|&c| w.names(c, x)) && w.cid(*removal) == w.cid(r) && w.key(r) > pos && w.key(r) < w.pos(a))));
+            let pos = w.pos(x);
+            let names = |r: Id| w.in_frontier(r, x) || (matches!(w.commits[x].kind, Kind::Content) && vouch.iter().any(|&a| matches!(&w.commits[a].kind, Kind::Addendum { removal, list }
+                if w.commits[a].on == w.commits[x].on && w.commits[a].author != w.commits[x].author && list.iter().any(|&c| w.names(c, x)) && w.cid(*removal) == w.cid(r) && w.key(r) < w.pos(a))));
             let hops = rest_of(w, rules, x);
-            let stands = hops.iter().all(|&e| {
-                let free = |g: Option<Id>| !b.ids.iter().enumerate().any(|(k, &r)| {
-                    if !strikes(k) || Some(r) == g {
-                        return false;
-                    }
-                    if w.closes(r) == Some(e.0) {
-                        return w.commits[r].ts < ts;
-                    }
-                    let finalize = matches!(w.commits[r].kind, Kind::Grant { finalize: true, .. });
-                    let after = w.key(r) > pos;
-                    w.sets(r) == Some(e) && !finalize && g.is_none_or(|g| w.key(g) < w.key(r)) && leaves_at(w, r, ts).0 < Role::Write && !(after && (w.leave(r) || w.lowers(r).is_none())) && !answered(r)
-                });
-                (w.is_record(e) && free(None)) || b.ids.iter().enumerate().any(|(k, &g)| gives(k) && w.sets(g) == Some(e) && !w.leave(g) && w.key(g) < pos && leaves_at(w, g, ts).0 >= Role::Write && free(Some(g)))
-            });
-            stands || regranted(&p, hops, pos, Role::Write)
+            acts.upheld(hops, pos, w.commits[x].ts, Role::Write, &names) || regranted(&p, hops, pos, Role::Write)
         }).collect()
     };
-    let addenda = |s: Set| -> Set { s.iter().copied().filter(|&a| matches!(w.commits[a].kind, Kind::Addendum { .. })).collect() };
+    // (its writer's path gives write just before it)
+    let gave = |a: Id, sure: bool| {
+        let gives = |x: Id| s.stands[b.act[at(x)]] || (!sure && s.open[b.act[at(x)]]);
+        let takes = |x: Id| s.stands[b.word[at(x)]] || (sure && s.open[b.word[at(x)]]);
+        let acts = Acts { w, ids: &b.ids, gives: &gives, takes: &takes };
+        rest_of(w, rules, a).iter().all(|&e| acts.has(e, w.pos(a), Some(w.commits[a].ts), Role::Write, false, &|_| false))
+    };
+    let addenda = |of: Set, sure: bool| -> Set { of.iter().copied().filter(|&a| matches!(w.commits[a].kind, Kind::Addendum { .. }) && gave(a, sure)).collect() };
     let (low, high) = (read(true, &Set::new()), read(false, &Set::new()));
-    (read(true, &addenda(low)), read(false, &addenda(high)))
+    (read(true, &addenda(low, true)), read(false, &addenda(high, false)))
 }
 
 /// The open forks: each open loop's removals, leaves, ends and closes, any of which a user may

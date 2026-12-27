@@ -660,12 +660,14 @@ pub struct World {
     pub since: BTreeMap<Id, u32>,
     /// Per removal (`signed`): the earlier removals its list also signs against.
     pub against: BTreeMap<Id, Vec<Id>>,
+    /// Grant writes of a role in a commit with no list: under `loops::Judging::Spec` they only give.
+    pub unlisted: BTreeSet<Id>,
 }
 
 impl World {
     /// Record grants, each admin.
     pub fn new(records: &[Grant]) -> World {
-        World { records: records.to_vec(), commits: vec![], expires: BTreeMap::new(), since: BTreeMap::new(), against: BTreeMap::new() }
+        World { records: records.to_vec(), commits: vec![], expires: BTreeMap::new(), since: BTreeMap::new(), against: BTreeMap::new(), unlisted: BTreeSet::new() }
     }
     /// A commit signed by its author's own key (`own_key`); its hops are read from its stated path
     /// once, here (`World::rests`).
@@ -1164,6 +1166,8 @@ struct Pass {
     /// `expires` at the start).
     closed: BTreeMap<Thing, (u32, Key)>,
     close: Close,
+    /// Under `loops::Judging::Spec`: what stands, which every role is read from.
+    stand: Option<loops::Standing>,
 }
 
 impl Pass {
@@ -1799,6 +1803,9 @@ fn stands(w: &World, rules: &Rules, p: &Pass, hops: &[Grant], pos: Key, ts: u32,
 
 /// The role grant `e` gives just before key `pos`, its `until` read at `ts`.
 fn role_at_ts(w: &World, p: &Pass, e: Grant, pos: Key, ts: u32) -> Role {
+    if let Some(a) = &p.stand {
+        return a.role(w, e, pos, Some(ts));
+    }
     let rec = if w.is_record(e) { (Role::Admin, None) } else { (Role::None, None) };
     let last = p.hist.get(&e).and_then(|h| h.iter().rev().find(|(k, _)| *k < pos));
     if p.shut(e, ts, last.map(|x| x.0)) {
@@ -1812,6 +1819,9 @@ fn role_at_ts(w: &World, p: &Pass, e: Grant, pos: Key, ts: u32) -> Role {
 /// above, its `until` disregarded; a record grant's is the start (KEY0).
 fn first_applied(p: &Pass, grants: &[Grant], r: Role) -> Option<Key> {
     let first = |e: &Grant| {
+        if let Some(a) = &p.stand {
+            return a.first(*e, r);
+        }
         if p.records.contains(e) {
             return Some((0, 0, 0));
         }
@@ -1840,6 +1850,9 @@ fn regranted(p: &Pass, hops: &[Grant], pos: Key, r: Role) -> bool {
 
 /// The final role of each grant, every `until` counted removed.
 fn finals(p: &Pass) -> BTreeMap<Grant, Role> {
+    if let Some(a) = &p.stand {
+        return a.finals.clone();
+    }
     p.state.iter().map(|(&e, &(r, u))| (e, if u.is_some() || p.shut(e, u32::MAX, p.hist.get(&e).and_then(|h| h.last()).map(|x| x.0)) { Role::None } else { r })).collect()
 }
 
@@ -1918,7 +1931,9 @@ fn judged(w: &World, rules: &Rules, v: &View, p: &Pass, vouching: &Set) -> Set {
             };
             // (`signed`: a write dated before its path first gave the role is judged as at that point)
             let early = rules.signed.is_some() && first_joint(w, p, hops, r).is_some_and(|k| k > pos) && cuts.iter().all(|l| w.key(l.id) < pos || answers(l));
-            if early || stands(w, rules, p, &hops, pos, w.commits[i].ts, r, &cuts, &answers) || regranted(p, &hops, pos, r) {
+            let named = |x: Id| answers(&Low { id: x, explicit: true, grant: (0, 0), before: Role::None, after: Role::None });
+            let up = || if rules.judging.spec() { loops::upheld(w, p, hops, pos, w.commits[i].ts, r, &named) } else { stands(w, rules, p, &hops, pos, w.commits[i].ts, r, &cuts, &answers) };
+            if early || up() || regranted(p, &hops, pos, r) {
                 next.insert(i);
             }
         }
@@ -2033,6 +2048,10 @@ fn holds(w: &World, rules: &Rules, p: &Pass, valid: &Set, q: Id, r: Role) -> boo
                     _ => false,
                 }))
     };
+    if rules.judging.spec() {
+        let named = |x: Id| answers(&Low { id: x, explicit: true, grant: (0, 0), before: Role::None, after: Role::None });
+        return loops::upheld(w, p, hops, pos, w.commits[q].ts, r, &named) || regranted(p, hops, pos, r);
+    }
     stands(w, rules, p, &hops, pos, w.commits[q].ts, r, &cuts, &answers) || regranted(p, &hops, pos, r)
 }
 

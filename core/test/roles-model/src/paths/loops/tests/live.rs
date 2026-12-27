@@ -266,14 +266,20 @@ fn agrees(from: u64, n: u64) -> (u64, u64, u64) {
             w.grant(by as Thing + 1, ts, &[], A, to as Thing + 1, if out { Out } else { Admin }, &names);
             let before: Set = (0..k).filter(|&i| l.trust[i]).collect();
             opened += l.arrive(act(ts, by, to, out, names)) as u64;
-            let kept: BTreeSet<Id> = (0..=k).filter(|&i| l.on[i] == Some(true)).collect();
+            // (a leave by somebody who never had a grant could not have applied: it is not held)
+            let could = signed::could(&w, &(0..=k).collect(), signed::Could::Rule);
+            let kept: BTreeSet<Id> = (0..=k).filter(|&i| l.on[i] == Some(true) && could.contains(&i)).collect();
             let v = View { trust: (0..=k).filter(|&i| l.trust[i]).collect(), ..View::all(&w) };
             let (b, s) = settled(&w, &LOOPS, &v);
             loops += s.decided.len() as u64;
             let fresh: BTreeSet<Id> = b.ids.iter().enumerate().filter(|(k, _)| s.stands[b.act[*k]]).map(|x| *x.1).collect();
             assert_eq!(fresh, kept, "seed {seed} act {k} trust {:?} open {} {:?}", v.trust, s.loops.len(), l.acts.iter().map(|a| (a.ts, a.by, a.to, a.out, &a.names)).collect::<Vec<_>>());
             // where every trusted loop is asked at once, trust in what stood can also hold up what the new act takes
-            apart += u64::from(fresh != settled_on(&w, &View { trust: before, ..View::all(&w) }));
+            let anew = settled_on(&w, &View { trust: before.clone(), ..View::all(&w) });
+            if fresh != anew && std::env::var("SHOW").is_ok() && apart < 6 {
+                println!("seed {seed} act {k}: before {before:?} kept {fresh:?} anew {anew:?}\n  {:?}", l.acts.iter().map(|a| (a.ts, a.by, a.to, a.out, &a.names)).collect::<Vec<_>>());
+            }
+            apart += u64::from(fresh != anew);
         }
     }
     (opened, loops, apart)
@@ -281,7 +287,7 @@ fn agrees(from: u64, n: u64) -> (u64, u64, u64) {
 
 #[test]
 fn kept_as_read_afresh_plain() {
-    let (opened, loops, _) = agrees(0, 2_000);
+    let (opened, loops, _apart) = agrees(0, 2_000);
     assert!(opened > 0 && loops > 0);
 }
 

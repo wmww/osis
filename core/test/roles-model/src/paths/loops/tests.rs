@@ -13,7 +13,7 @@ const CAROL: Thing = 3;
 const MALLORY: Thing = 5;
 const ERIN: Thing = 6;
 
-const LOOPS: Rules = rules(None, Judging::Loops);
+const LOOPS: Rules = rules(None, Judging::Spec);
 
 const fn rules(signed: Option<How>, judging: Judging) -> Rules {
     Rules { signed, judging, ..Rules::fixed() }
@@ -170,11 +170,13 @@ fn small(acts: &[(Thing, Thing, Role, Set)], dates: &[u32]) -> World {
     w
 }
 
+/// (Of a leave only what it takes is compared: one by somebody who had no grant could not have applied.)
 fn standing(w: &World, r: &Rules, held: &Set, trust: &Set) -> (Set, bool, BTreeMap<Grant, Role>) {
     let v = View { held: held.clone(), trust: trust.clone() };
     let rd = judge(w, r, &v);
     let open = !forks(w, r, &v).is_empty();
-    (rd.applied, open, rd.roles.into_iter().filter(|x| x.1 > Out).collect())
+    let on = rd.applied.iter().copied().filter(|&i| !w.leave(i)).collect();
+    (on, open, rd.roles.into_iter().filter(|x| x.1 > Out).collect())
 }
 
 /// Whether act `h` rests on a grant that `on`, what stood before, ends for it: a standing removal
@@ -255,7 +257,7 @@ fn every(fam: &Family, r: &Rules) -> crate::Findings<String> {
             }
         }
         if fam.stand {
-            next.retain(|acts| standing(&made(acts), &LOOPS, &(0..acts.len()).collect(), &Set::new()).0.len() == acts.len());
+            next.retain(|acts| judge(&made(acts), &LOOPS, &View::all(&made(acts))).applied.len() == acts.len());
         }
         worlds = next;
     }
@@ -360,7 +362,7 @@ fn every_small_world_holds() {
 #[ignore = "by hand"]
 fn every_world() {
     let e = |k: &str, d: u64| crate::env_u64(k).unwrap_or(d) as usize;
-    let judging = match std::env::var("JUDGING").as_deref() { Ok("walk") => Judging::Walk, Ok("untrusted") => Judging::Untrusted, Ok("self") => Judging::SelfForks, Ok("yields") => Judging::Yields, _ => Judging::Loops };
+    let judging = match std::env::var("JUDGING").as_deref() { Ok("walk") => Judging::Walk, Ok("untrusted") => Judging::Untrusted, Ok("self") => Judging::SelfForks, Ok("yields") => Judging::Yields, Ok("raises") => Judging::Loops, _ => Judging::Spec };
     let f = every(&Family { people: e("PEOPLE", 3) as Thing, team: e("TEAM", 1), acts: e("ACTS", 2), stand: e("ANY", 0) == 0, made_up: e("MADE", 2), stride: e("STRIDE", 1), sided: e("SIDED", 1) == 1, keeps: e("KEEPS", 0) == 1 }, &rules(None, judging));
     f.print(&format!("{judging:?}"));
     println!("{:#?}", f.fail);
