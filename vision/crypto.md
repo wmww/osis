@@ -26,7 +26,7 @@ Various events (additional roles being granted on a thing, it becoming an actor,
 Read keys must rotate when any role grant ≥read is revoked, an actor is lowered below read, a grant without history is made or any actor with a role ≥read (direct or indirect) rotates its read keys. An admin or writer can rotate, a reader or below can't. Rotating doesn't re-encrypt old data, but old data is no longer synced to nodes that only know old secrets.
 
 ## Sealing keys
-Thing actors have asymmetric keys derived from their read keys. This allows them to receive sealed read keys of things with roles granted to them. Anyone with ≥read on the actor may derive the private key, thus decrypt the sealed keys sent to it.
+Thing actors have asymmetric keys derived from their read keys. This allows them to decrypt sealed read keys of things with roles granted to them. Anyone with ≥read on the actor may derive the private key, thus decrypt the sealed keys sent to it.
 
 ## Commit
 A commit is signed by a key actor. For each thing touched by the commit, an actor path from the commit-signing key actor to the thing the delta applies to authorizes the write.
