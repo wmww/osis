@@ -555,26 +555,3 @@ fn a_grant_that_changes_nothing_writes_nothing() {
     let (d, m) = (w.things["d"], w.actor("M"));
     assert!(w.nodes[0].engine.grant(&d, m, &grant(Admin)).unwrap().commits.is_empty());
 }
-
-// The ears' control: of a store in an open fork they let by whom one side granted and removed since
-// (issues/store-serves-whom-one-side-granted-and-removed.md), and no other whom no side gives a role.
-#[test]
-fn the_ears_excuse_one_shape_at_a_store() {
-    // whether two admins cut each other off, whether node 0 grants node 3 and takes it away since, who serves it
-    for (fork, granted, from, wrong) in [(true, true, 2, false), (true, false, 2, true), (false, true, 2, true), (true, true, 4, true)] {
-        let mut w = World::new(5);
-        w.make(&["t"]);
-        w.given(&[("t", "#1", Admin), ("t", "#2", Sync), ("t", "#4", Read)]);
-        if fork {
-            w.removes(0, "t", "#1");
-            w.removes(1, "t", "#0");
-        }
-        if granted {
-            w.grants(0, "t", "#3", Read);
-            w.removes(0, "t", "#3");
-        }
-        w.tell();
-        let served = w.ears.served(from, 3, &w.things["t"], Read, osis_base::Ts::MAX);
-        assert_eq!(served.is_some(), wrong, "fork {fork}, granted {granted}, from {from}: {served:?}");
-    }
-}

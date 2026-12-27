@@ -63,7 +63,7 @@ Do not sample the checks by transaction count: no small test then sees a fault t
 - After a change to the ear, plant the faults issues/structural-guards.md (1) names and see them found.
 
 ## A hostile node
-osis-sync's `harness/bent.rs`, played by `tests/it/bent.rs` (`one_bend_plain`, `two_bends_plain`). Eve is a real node in one of ten parts (a stranger, the admin of a trap, one removed, a store, a link's joiner, a side of a fork), with a second node of her own. She does what her node does, bent in one or two ways: a `Lie` over what she says, or a `Sign`, commits no honest node makes. One story for all, judged at each quiet by the ears and at the end by `World::stands` and what it cost.
+osis-sync's `harness/bent.rs`, played by `tests/it/bent.rs` (`one_bend_plain`, `two_bends_plain`). Eve is a real node in one of ten parts (a stranger, the admin of a trap, one removed, a store, a link's joiner, a side of a fork: those two are left out on issues/store-serves-whom-one-side-granted-and-removed.md), with a second node of her own. She does what her node does, bent in one or two ways: a `Lie` over what she says, or a `Sign`, commits no honest node makes. One story for all, judged at each quiet by the ears and at the end by `World::stands` and what it cost.
 - A new way to cheat is a `Lie` or a `Sign`, never a script: it is then tried in every part and with every other.
 - One whose role ended does not hear of it (`Lie::Unhearing`), as an unmodified node would stop.
 - What she forges counts in the log from when it was made, whatever time it says (`Ears::forged`).

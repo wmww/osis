@@ -441,9 +441,6 @@ impl Ears {
                 return None;
             }
         }
-        if self.log.given_and_taken_in_a_fork(&self.parties[from].actors, who, t, need, now) {
-            return None; // issues/store-serves-whom-one-side-granted-and-removed.md
-        }
         Some(format!("party {from} serves party {to} by {need:?} on {t:?}, which it has in no reading"))
     }
 
@@ -741,32 +738,6 @@ impl Log {
             each(&acts[n], &r);
         }
         r
-    }
-
-    /// Whether a store of `t`, `from`, may still serve `who`: two admins of `t` cut each other off there, each still
-    /// an admin in its own reading, and one of them granted `who` `need` on `t` and took it away again. In the other's
-    /// reading that grant never stood.
-    fn given_and_taken_in_a_fork(&self, from: &BTreeSet<Actor>, who: &BTreeSet<Actor>, t: &Tid, need: Role, now: Ts) -> bool {
-        let has = |side: Tid, who: &BTreeSet<Actor>| self.replay(Some(side), now, |_, _| ()).role(who, t, now).map(|g| g.role);
-        let ever = |side: Tid| {
-            let mut had = false;
-            self.replay(Some(side), now, |(_, a), r| had |= r.role(who, t, a.ts).is_some());
-            had
-        };
-        let by_one = |x: Tid, y: Tid| {
-            let own = |by: Tid| self.acts.values().filter(move |a| a.on == *t && a.by == by && a.ts <= now);
-            // `who` itself, or what it acts as: its account
-            let r = self.replay(Some(x), now, |_, _| ());
-            let its = |w: &Actor| who.contains(w) || w.thing().is_some_and(|m| r.role(who, &m, now).is_some());
-            let taken = own(x).any(|g| g.gives.iter().any(|(w, y)| y.role >= need && its(w) && own(x).any(|e| e.ts > g.ts && e.ends.contains(w))));
-            taken && ever(x) && has(x, who).is_none() && !ever(y)
-        };
-        let admin = |side: Tid| has(side, &[Actor::Thing(side)].into()) == Some(Role::Admin);
-        self.crossed().into_iter().map(|(a, b)| (&self.acts[&a], &self.acts[&b])).filter(|(a, _)| a.on == *t).any(|(a, b)| {
-            let (x, y) = (a.by, b.by);
-            let store = [x, y].map(|s| has(s, from));
-            admin(x) && admin(y) && store.contains(&Some(Role::Sync)) && store.iter().all(|r| *r <= Some(Role::Sync)) && (by_one(x, y) || by_one(y, x))
-        })
     }
 
     /// The readings a writer may have been in.
