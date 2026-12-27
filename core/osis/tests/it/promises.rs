@@ -1509,6 +1509,41 @@ fn hears_both_at_once(w: &mut World, t: Tid, i: usize) {
 }
 
 // promise: fork-side-or-pending
+// Admins 1 and 2 each remove admin 0, who removes both; node 3 hears all of it at once. Its user answers twice, for node 0
+// each time (spec/validity.md §5.2): the second answer leaves the first standing, and nothing is asked any more.
+#[test]
+fn a_second_answer_withdraws_no_first() {
+    let (mut w, t) = World::sharing(28, 4, &[Role::Admin, Role::Admin, Role::Read]);
+    let v = w.write(0, t, 0).unwrap();
+    w.quiet();
+    (0..4).for_each(|i| {
+        w.online(i, false);
+        w.expect(i, |k| matches!(k, osis::core::NotificationKind::Fork(_) | osis::core::NotificationKind::Stranded(_)));
+    });
+    let removes = |w: &World, by: usize, whom: usize| w.db(by).set_role(t, w.party(whom), None, osis::SetRoleOpts::default()).unwrap();
+    for (by, whom) in [(1, 0), (2, 0), (0, 1), (0, 2)] {
+        removes(&w, by, whom);
+    }
+    (0..3).for_each(|i| w.online(i, true));
+    w.run();
+    w.online(3, true);
+    w.run();
+    assert!(w.pending(3, t));
+    let of = |w: &World, whom: usize| -> osis::Taking {
+        let (forks, _) = w.db(3).forks().unwrap();
+        forks.into_iter().flatten().find(|f| f.author == w.party(0) && f.actor == Some(w.party(whom).into())).unwrap()
+    };
+    let first = of(&w, 1);
+    w.db(3).choose_side(first.commit, first.actor).unwrap();
+    assert!(w.pending(3, t) && of(&w, 1).stands, "node 2's removal is asked about still");
+    let second = of(&w, 2);
+    w.db(3).choose_side(second.commit, second.actor).unwrap();
+    assert!(!w.pending(3, t) && of(&w, 1).stands && of(&w, 2).stands);
+    let who: Vec<bool> = (0..3).map(|i| w.db(3).grants(t).unwrap().contains_key(&w.party(i).into())).collect();
+    assert_eq!((who, w.read(3, t, 0)), (vec![true, false, false], Some(v)));
+}
+
+// promise: fork-side-or-pending
 // As above on actor a; node 0 granted a read on y, and node 2 read on y: y, which a holds a
 // role on, is pending at node 2 too though node 2 reads it by its own grant, and choosing a side
 // in a's fork gives it back.
