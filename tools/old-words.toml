@@ -24,7 +24,7 @@
 "roster" = { now = "the thing's grants", find = '\brosters?\b', in = ["spec/", "notes/", "issues/"], ok = ["notes/promises.md", "notes/write-path.md"] }
 "inside an actor" = { now = "with a role on it" }
 "member of a thing or path" = { now = "actor with a role on it; thing of the path" }
-"team" = { now = "thing; in an example: an organization, a shared space" }
+"team" = { now = "fine in an example or a test; never a concept of core" }
 
 # ---- refused everywhere ----
 "accepted leak" = { now = "a violation of the strict model", find = '(?i)\baccepted (leak|limit)s?\b' }
