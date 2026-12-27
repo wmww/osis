@@ -11,7 +11,7 @@ Spec: spec/sync-opens.md. State: the module docs of core/sync/src/opens/ (mod, p
 - A blind store serves by every side, so it keeps what any side needs (notes/forks.md, Blind stores).
 
 ## A role that ended
-- A party must hear that it lost a role, or it reads on what it has. It is told where its role ended, where it **fell below read** (a lowering to sync ends the thing unit as a removal does), and where what it lost was a role on an actor further up, whose log alone it may follow.
+- A party must hear that it lost a role, or it reads on what it has. It is told where its role ended, where it **fell below read** (a lowering to sync ends the thing unit as a removal does), and where what it lost was a role on an actor further up, whose permissions unit alone it may sync.
 - Told once per connection and write, whatever number of things the write ends a role on.
 - **Show** is the other way round: whoever is refused by a peer that lacks its newer grant shows it. On a fork that takes the writes which void the one against it too, or a store holding one side's removal refuses that side's party for good.
 

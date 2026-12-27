@@ -63,7 +63,7 @@ Retired (`git show a3678cccca:core/test/held-model/README.md`; src/evidence.rs a
 9. A commit's grant writes on one thing apply together, so evidence of one brings every grant write on each grant the commit sets, creations included: else a removal of two holders waits for good.
 11, 15. The closure takes grant writes of any validity on used grants and trusts stated paths: a non-admin's junk grows the copies of every unit resting on that grant, and an unjoined stated path copies a roster to readers it gives no role to. Taking only what could apply leaves such writes pending for good.
 12, 33. A body judged invalid is dropped at once and can be lost though a node holding everything shows it; waiting for a complete pass would only narrow this, since an earlier-ordered removal arriving late moves a verdict after a complete pass too.
-19. A removal on a hop reaches what reads through the removed-from thing (today: by that actor's log).
+19. A removal on a hop reaches what reads through the removed-from thing (by that actor's permissions unit).
 25. Only a removal waits for the creation of the entry it resets; waiting on every reset fails P1.
 26. A cut's list answers for itself and, after a re-grant it took down, its hop's earlier cuts alone (paths 44).
 39. In the model the removed writer reads its closure as if what it withholds were never written.

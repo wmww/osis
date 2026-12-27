@@ -24,7 +24,6 @@ Inherent while the roster's history must be judged from scratch (spec/commits.md
 
 ## Grows with something a user chose
 - Kept history: every body, plus a row of about 80 B per replaced one. Signals are history from the moment they are written.
-- **Grants**: 32 bytes of secret in each, 32 of mark in its header. A grant part held as evidence goes with what rests on it; whose grants a let-go copy wrote stays with its blob row, while a source shows it.
 - A removal that says retain: the copy at the removed node.
 - A replaced setting (`retention^.0`), one body per change by an admin, while the aspect has had history since.
 - Lasting headers (spec/history.md §8): about 300 B per permanent delta purged.
@@ -33,8 +32,7 @@ Inherent while the roster's history must be judged from scratch (spec/commits.md
 
 ## Grows with what is held, and leaves with it
 - **A commit's header and record** (about 690 B) stay after its bodies drop, until the commit is forgotten (spec/history.md §12): content goes once a snapshot covers it; role, creation and purge commits stay. The first commit of a thing and its record (about 450 B) stay while the thing is held.
-- **Permissions units**: every role commit of each actor that has or had a role on a held thing, at any number of hops, kept while the thing is held and carries those grants (spec/sync-judgement.md §2 Permissions units). It grows with the actors' membership changes, not with the things. Bounded only as their writers are: issues/resource-limits.md.
-- **Logs**: a thing's holders hold the log of each actor granted a role on it, used or not, while the grant stands or the thing carries what was signed through the actor.
+- **Permissions units**: every role commit of each actor that has or had a role on a held thing, at any number of hops, kept while the thing is held, whether the grant that reaches the actor ended or never applied (spec/sync-judgement.md §2 Permissions units). It grows with the actors' membership changes, not with the things. Bounded only as their writers are: issues/resource-limits.md.
 - **Per unit**: a head row, the log's head, how it is held, a moved-at row: about 300 B in all.
 - **Per peer**: one record, within `RECORD_BUDGET` (256 MiB, the least recently used evicted; a forgotten record is a first contact).
 - **Per held entry** in the node log: 154 B, one however often it changes. A deletion's row lasts `TOMBSTONE_LIFETIME`.

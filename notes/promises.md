@@ -5,7 +5,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 
 ## Broken by design, not by a bug
 - [convergence] **Convergence** (spec/overview.md): holds except diverged-while-held (judgements kept after their inputs moved), sync-unbuilt, differential-classes. Design: notes/convergence-design.md. Nodes on different sides of a fork differ (spec-contradictions, 1).
-- [roster] **Who sees the roster** (spec/permissions.md): not built, permissions-unit: the code still hides an actor's grants from who syncs what it has a role on, and serves its log to them alone.
+- [roster] **Who sees the roster** (spec/permissions.md): holds.
 - [blind-store-learns] **What a node keeping data in a blind store learns** (spec/sync.md §2, spec/sync-store.md §2): holds except blind-store-learns-past-promise.
 - [work-proportional] **Work in proportion to change; an idle node does no work per unit** (spec/sync.md §2; notes/principles.md): holds except work-grows-past-change, which lists about thirty places.
 

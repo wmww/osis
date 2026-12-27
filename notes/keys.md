@@ -28,7 +28,7 @@ Millions of small things under one account must cost about their content, and a 
 - **Due is a comparison**, the boxes there against those the roster asks for, never a list of causes. It reads no clock: nodes whose clocks differ would rotate against each other. So a role that runs out ends for keys only with a written finalize (notes/timed-ends.md).
 - **A box missing is added; a box too many needs a new key.**
 - **A box names its actor in the clear**, as the grant does (spec/keys.md §3). So every node counts the same keys, whether it holds the actor or only its permissions unit.
-- A key whose commit pends is frozen: it neither counts nor fails, and so is what is sealed to it. Read as failing, it would be handed on in a history by the content that names it, to a party whose removal is what was held back (`withheld.py`).
+- A key whose commit pends is frozen: it neither counts nor fails, and so is what is sealed to it. Read as failing, it would be handed on in a history by the content that names it, to a party whose removal is what was held back (the model withheld).
 
 ## History
 - Each new key carries the secrets of the earlier ones, so a reader needs only the newest, and older records can go once a newer key carries them. Storage is linear in rotations.
@@ -46,5 +46,5 @@ A blind store checks a writer's own signature and path against the roster it hol
 ## Rejected
 - **A secret per role** (above), and with it proofs by an old key, boxes readable by whoever asks, and stubs of things for those who may have lost them.
 - **Recording in each key who was left out of it and why.** It only served leaving out, above.
-- **Proving an actor by its keys**, by a challenge sealed to them. It was there because an actor's grants were hidden. It served one that left or ran out until the next rotation, locked out a member that was behind, and cost a round a change of keys (`served.py`).
+- **Proving an actor by its keys**, by a challenge sealed to them. It was there because an actor's grants were hidden. It served one that left or ran out until the next rotation, locked out a member that was behind, and cost a round a change of keys (the model served).
 - **Hiding an actor's grants** from who judges by it, each shown once its party acts. It needed a secret per grant, marks in headers, blinded box names and a state for what could not be told. Shown so, a removed party was accepted once more by nodes that had not seen it act. Signed versions of an actor's whole roster refuse members that one admin added until another admin merges.

@@ -12,7 +12,7 @@
 - **No commit size limit.** Values page, and long header lists go by link, so a write is atomic whatever its size. A limit would add a second, non-atomic kind of edit every app must reason about.
 - **Every thing syncs under its own address.** Units overlap freely. A unit made of a thing and everything minted with it was rejected: notes/sync-unit-scope.md.
 - **Entitlement, not a reference, decides what goes under a unit** (spec/sync-judgement.md §1). A reference to a thing the readers hold no role on shares nothing, and the API warns (`NotHeld`).
-- **An actor's role commits go under its own log**, one unit per actor, and not beside each thing it has a role on: a change inside an account costs one entry, whatever number of things it reads.
+- **An actor's role commits go under its own permissions unit** (notes/permissions-unit.md), one per actor, and not beside each thing it has a role on: a change inside an account costs one entry, whatever number of things it reads.
 - Expiry is fixed by the blob ID, so nobody relaying it can change it, and it cannot be extended. Content that must outlive it is encrypted again.
 
 ## Stamps

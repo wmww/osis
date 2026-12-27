@@ -9,7 +9,6 @@ Reorder as things land and findings come in. Where a failure sits in code that a
 Main has the keys design and permissions units: one read key a thing, actors whose grants are open to whoever knows their tid, and grants judged by what they say. Known bugs, critical ones too, do not hold a landing (Tess): they are filed and worked on.
 
 1. **Check the whole**:
-   - the gate with its property tests, and sync's owed tests (issues/permissions-unit.md);
    - by hand, two running apps create, share, remove and join again by a link, and the dogfood script passes whole;
    - a fresh reviewer reads serving, opens and stores as an attacker would: "would you let this sync your own data?";
    - every promise in notes/promises.md is tested and passes, or is disabled on a named issue;

@@ -24,7 +24,7 @@ Releasing everything also leaves some things for a bounded time: deletion marker
 
 ## The structure
 - **The node thing** is the walk's start. No thing holds a role on it, so its references reach no other node. Its writes go in commits of their own, so no reader of a shared thing sees them.
-- Each thing reached is read or kept in a blind store, by the node's role on its roster, whether or not its key has come. One whose roster is not held is **wanted**. Every thing also brings the logs of its mint admin and its actors (`closure/units.rs`).
+- Each thing reached is read or kept in a blind store, by the node's role on its roster, whether or not its key has come. One whose roster is not held is **wanted**. Every thing also brings the permissions units of its mint admin and its actors (`closure/units.rs`).
 - Two trees share this: the node closure, and the sync set, where what another node of the account syncs leads nowhere.
 - Debug builds compare both with a walk from scratch. That check shares the rules, so they need behaviour tests.
 
