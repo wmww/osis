@@ -89,3 +89,8 @@ An expired or purged write has no effect on the read. It is removed from every h
 
 ## Undo
 Every part an undo would revert must be in history, and what it would restore must be told by history (`undo::history_tells`), so no node's compaction changes the answer. A write does not record what it overwrote: the place it wrote has to have been written in history before it, or the thing to have had history since it was made. Otherwise the undo is refused: there may have been an older value, and emptying the place would lose it unseen.
+- A part **restores**, judged by its writes alone, when it holds a register or case write, a reset, a removal of an element or record, a sequence position or flag write, or such a write nested in a record it did not create. One that only made elements or entries is undone by taking those away: that needs only the part itself, and its redo the undo's parts.
+- A part that restores is undone only where all of these hold:
+  - a delta replaced at the part's `ts` would be in history now, and none in history before it is yet to be fetched;
+  - the aspect has had history since the thing was made (the `ts` of its oldest held commit carrying `created.0`; none held: no); or at or above each position whose content the part replaced, a delta in history before it holds a write that leaves nothing older standing there: a register or case write, a reset, or the creation of the record or element;
+  - no valid delta purged on replace is ordered before the part, but one older than such a write or reset at the aspect's root. For this a node keeps, across restarts, the newest `ts` of such a delta it forgot on an aspect it holds a delta of.
