@@ -10,7 +10,7 @@ Other permission notes: removal and lists: notes/removal.md; what a write states
 - Any thing may be shared with any actors: people, agents, organizations, a single note. Identity is the tid, so keys change freely.
 - A role on an actor covers both editing it and acting as it: only its role data would differ, and that is for admins anyway.
 - **A key actor is an actor, not a thing**: it signs, may be granted roles and boxed keys, and never changes. To change a node's key, grant a new one and remove the old. A key written on paper and granted admin can read and take over what it was granted, and is one admin among the others (issues/recovery-design.md).
-- **Everyone with a role sees the roster, blind stores included**, in the clear. What protects it is that an honest node serves it only to whom the roster names. Hiding readers from each other: issues/readers-see-readers.md.
+- **Everyone with a role sees the roster, blind stores included**, in the clear. What protects it is that an honest node serves it only to whom the roster names.
 - Admins are equals: seniority ranking is unintuitive and leaks into UX. A hostile admin is out of scope beyond per-node sides in a fork (notes/forks.md).
 - Not promised: anonymity against network, timing and style analysis; a removal reaching anyone before one of the remover's nodes next syncs.
 - A commit spanning two things reveals to a reader of only one no values, only metadata (spec/crypto.md, Readers); the exact metadata is spec/wire.md §4's.

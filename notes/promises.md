@@ -33,7 +33,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 
 ## Across everything (spec/overview.md, Properties)
 - [role-acts-stand] **What a role allows is not defended against**: holds. Not testable: it promises no behaviour.
-- [hostile-writers] **Hostile writers are bounded**: holds except false-copies-loop-covers (one writer's snapshot keeps replaced content purged on replace), overlap-among-valid-commits, forged-copy-undetected, copied-key-record-unmakes-a-key, junk-freeze-costs-a-rotation, dial-candidates, resource-limits, freed-row-held-by-foreign-entry.
+- [hostile-writers] **Hostile writers are bounded**: holds except false-copies-loop-covers (one writer's snapshot keeps replaced content purged on replace), overlap-among-valid-commits, forged-copy-undetected, junk-freeze-costs-a-rotation, dial-candidates, resource-limits, freed-row-held-by-foreign-entry.
 - [hostile-readers] **Hostile readers can only waste storage**: holds except leaving-node-trusts-one-reader.
 - [availability-only] **A node holding data it cannot read is trusted for availability only**: holds; one that misbehaves is untested end to end (sync-tests-owed).
 - [deletion-binds] **Deletion and removal bind the honest nodes that receive them**: holds except addenda-gaps (a purge by a node later removed is undone), strip-behind-a-gap (a value to be purged on replace stays in blind stores), snapshot-keeps-late-removed-write, removed-key-writes-show-far.

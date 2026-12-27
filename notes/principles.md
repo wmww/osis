@@ -48,6 +48,7 @@ Most of the fiddly bugs this project has had came from breaking one of these ups
 **Testing**
 - **Tests are designed like the system** (Tess): complete, coherent and correct by design, not a patchwork. No model, simulation, harness or test is owed its existence. Judge them by science: plant faults, measure what each catches uniquely, reason out why, and refactor at whatever scale that calls for.
 - **Big random runs finding bugs is a design smell.** A sound design yields a few simple properties that small tests check and that compose without surprises. When a large run finds a bug that small tests and review missed, ask which property was subtle, simplify the design until it is plain, then add the small test.
+- **Failures are indicators, not the oracle** (Tess): look for the design problem a run of failures points at. Count bugs, never failing tests. A fix states why the design was broken in a way that holds whether or not the test exists.
 - **The smallest test set that gets correctness.** Each test names the property it checks, not the rule that gives it: a test written from a rule passes where the rule is wrong, and about half of past faults were wrong rules. Regularly nuke and rewrite a set of tests around its properties, leaving less code and less runtime.
 - **Every check can fail, and runs at every size.** A search that searched nothing and a counter that ran only above some seed count each passed for weeks. Put a known fault back and see it found.
 - **A failure on main gets an owner, never a weaker test** (notes/gate.md, Failures).

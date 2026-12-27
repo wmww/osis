@@ -3,28 +3,21 @@
 > Priority: normal
 > Tags: keys, perm, sync, tests
 
-The design: spec/keys.md, spec/permissions.md, spec/sync-judgement.md §2, spec/sync-opens.md, spec/sync-store.md; why: notes/keys.md; models: core/test/tla/keys/README.md. What landing needs: notes/priorities.md. What it leaves open: issues/keys-after-the-build.md.
+The design: spec/keys.md, spec/permissions.md, spec/sync-judgement.md §2, spec/sync-opens.md, spec/sync-store.md; why: notes/keys.md; models: core/test/tla/keys/README.md. What landing needs, and the simplification before it: notes/priorities.md, issues/permissions-unit.md. What it leaves open: issues/keys-after-the-build.md.
 
 ## 0. The branch `ballast-simple-keys`
 Every crate is on the new design, with its tests. How each part is built: notes/engine-roles.md, notes/engine-lost-access.md, notes/node-closure.md, notes/sync.md and its index.
 
 ### Step 5: the API and above
-**Done**: core/osis, libs/account, libs/chat, libs/kit, cli, app, app/android, core/bench and the fuzz targets, with their tests; every promise has one. By hand: two apps share, edit, remove and rejoin by a link; the dogfood rehearsal with both binaries and a shared node, restarts included.
+**Done**: core/osis, libs/account, libs/chat, libs/kit, cli, app, app/android, core/bench and the fuzz targets, with their tests; every promise has one. By hand: two apps share, edit, remove and rejoin by a link; the dogfood rehearsal with both binaries and a shared node, restarts included. To do again on the final code.
 
-### No statements, no "used": what is left
-Built: statements, Used, Ended use and a log unit's wanted class are gone. How reach, logs and evidence are built: notes/engine-roles.md (Reading), notes/sync.md (Classes).
-
-Left:
-- **A stamp shown by a source** before it is held: not fed; evidence entries are kept while the pass they came in is under way.
-- "Where the store holds no stamp of its own along that path" before a delete: not checked; shown once per connection.
-- **Tests, by property**, still owed, each with its rule undone: a lying store; cost at n and 10n. Show names no actor held without: `keys::peers::what_gives_a_role_shows_no_actor_granted_beside_it` checks it, but no one-line fault of the path choice was found that it catches (the role's `Need` loosened to sync still picks the direct grant).
-- **The ear's reach takes no class**: a log served to a store by what only a reader reaches by (a body's evidence, a ring, a box) is not found; planted (the class check dropped from `log_class` and `gives`), no run found it.
-- **Not rerun**: `hostile::a_store_refuses_the_stamp_of_one_removed`'s world with Alice and Dan partitioned before anyone meets, which the ear heard as a log served with no reading before the ear judged a naming at the sender's clock and by stamps (notes/test-harnesses.md, The ears).
+### Tests owed
+By property, each with its rule undone: a lying store; cost at n and 10n.
 
 ### Before landing
-- Run by hand, passing: `forks::a_store_serves_every_side_of_a_fork_plain` (osis-sync) with OSIS_FULL=1, and `bent::one_bend_plain`, `two_bends_plain` at seeds 0..100.
+- Run by hand, passing, to run again on the final code: `forks::a_store_serves_every_side_of_a_fork_plain` (osis-sync) with OSIS_FULL=1, and `bent::one_bend_plain`, `two_bends_plain` at seeds 0..100.
 - What each of main's sync tests was, and what checks its rule now, is in the commit messages by name.
-- Not tested in the engine: `take_unresolved`; that a challenge set lacking a key is not sent.
+- Not tested in the engine: `take_unresolved`.
 
 ### The engine's tests: what main's checked, and where it stands
 From each deleted file of main's core/engine, the properties not about the old keys, each with where it is checked again. Files are under core/engine/tests/it. "Read off": not reached again, with why or what is owed.
