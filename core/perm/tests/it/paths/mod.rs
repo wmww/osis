@@ -6,6 +6,7 @@
 
 mod close;
 mod content;
+mod counts;
 mod hand;
 mod hand_content;
 mod hand_purge;
@@ -198,9 +199,6 @@ pub fn as_known(w: &World, v: &View) -> World {
     }
     w
 }
-
-/// The roles, highest first.
-const ROLES: [Role; 3] = [Role::Admin, Role::Write, Role::Read];
 
 pub fn compare(w: &World, v: &View, inp: &Input, p: &Paths) -> Option<String> {
     let rules = &rules();
