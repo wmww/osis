@@ -64,6 +64,10 @@ Built as written on the local branch `keys-fixes-told` (no spec text yet), with 
 - Asking for it only where the name leads a current key of M back to a key of X that is not current ends it: all engine `keys::` tests pass so, on the branch. Not modelled.
 - "A pass of M has ended" must mean one begun since the name came. The branch reads it so.
 
+**Next: a new design, not another mend of this one.** It has been mended at each look, and what it keeps and asks for has grown. Two leads, neither modelled:
+- **Leave nobody out where it can be helped.** Whoever rotates X in a ring and writes M too makes M's next key at once, and seals X's new key to that. Its box then names a key others have not heard of, and nothing is owed that a writer could get wrong. Left out remains only for an author that does not write M: how often is that, and what does it still need?
+- **What a box says already.** The current key's box for M names the key it is sealed to. A writer that never seals X to a key of M older than, or not after, that one needs no names in the example without a ring.
+
 ## Is there something simpler above it?
 No, short of giving up on what rings give. People need them where two groups are members of each other (teams, realms). First-party accounts and tags avoid them. In a ring everybody reads everything, so nothing is gained by it beyond joining two memberships.
 - Refusing them does not work: two admins apart, each making one grant, close a ring.
