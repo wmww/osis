@@ -6,7 +6,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 ## Broken by design, not by a bug
 - [convergence] **Convergence** (spec/overview.md): holds except diverged-while-held (judgements kept after their inputs moved), sync-unbuilt, differential-classes, false-wrap-before-its-key (a reader reads nothing of an entry it took under a false wrap). Design: notes/convergence-design.md. Nodes on different sides of a fork differ (spec-contradictions, 1).
 - [roster] **Who sees the roster** (spec/permissions.md): holds.
-- [blind-store-learns] **What a node keeping data in a blind store learns** (spec/sync.md §2, spec/sync-store.md §2): holds except blind-store-learns-past-promise. Untested: that no value, key or name is in what a store is given; the test asks its API alone.
+- [blind-store-learns] **What a node keeping data in a blind store learns** (spec/sync.md §2, spec/sync-store.md §2): holds except blind-store-learns-past-promise.
 - [work-proportional] **Work in proportion to change; an idle node does no work per unit** (spec/sync.md §2; notes/principles.md): holds except work-grows-past-change, which lists about thirty places.
 
 ## The model (vision/abstract-model.md)
@@ -36,7 +36,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [hostile-writers] **Hostile writers are bounded**: holds except false-copies-loop-covers (one writer's snapshot keeps replaced content purged on replace), overlap-among-valid-commits, forged-copy-undetected, junk-freeze-costs-a-rotation, dial-candidates, resource-limits, side-judgement-work, freed-row-held-by-foreign-entry.
 - [hostile-readers] **Hostile readers can only waste storage**: holds except leaving-node-trusts-one-reader, junk-freeze-costs-a-rotation.
 - [availability-only] **A node holding data it cannot read is trusted for availability only**: holds.
-- [deletion-binds] **Deletion and removal bind the honest nodes that receive them**: holds except addenda-gaps (a purge by a node later removed is undone), strip-behind-a-gap (a value to be purged on replace stays in blind stores), snapshot-keeps-late-removed-write, removed-key-writes-show-far.
+- [deletion-binds] **Deletion and removal bind the honest nodes that receive them**: holds except addenda-gaps (a purge by a node later removed is undone), strip-behind-a-gap (a value to be purged on replace stays in blind stores), purge-misses-one-granted-without-history, snapshot-keeps-late-removed-write, removed-key-writes-show-far.
 - [no-coordinator] **No coordinator, consensus, sequencer or registry**: holds.
 - [offline-operations] **Every operation completes with no other node online**: holds, but a node that may not rotate a thing writes nothing there while a rotation is due (rule: spec/keys.md §5).
 - [offline-returns] **A node offline for any time returns, and its edits merge**: holds except a node that lost its role, which drops unsent writes (timed-loss-wait; rule: spec/keys.md §12). Past `ROLE_KEEP` with role changes meanwhile nothing tests it.
@@ -76,16 +76,16 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [holding-deletes-nothing] **Holding a thing never lets a party delete its entries at a node**: holds, but a current writer can, until its lowering reaches the store (rule: spec/sync-store.md).
 - [transport-blind] **Nothing above the transport depends on how a peer is reached**: holds.
 - [body-leaves-for-a-reason] **A body leaves a reader's store only for a reason every holder sees after one exchange** (spec/sync-judgement.md): holds except covered-drop-final.
-- [only-writers-add] **Only a writer adds content at a store; who holds less brings role commits alone, taken on their own signature** (spec/sync-store.md §3, §4): holds except parked-kept-for-good (what nobody can read, in a permissions unit).
-- [peer-word-bounded] **A peer's word changes only what it holds; every message costs bounded work**: holds except dial-candidates, perm-eval-cost, local-engine-calls-without-set-aside, stall-rule-reads-one-connection, parked-kept-for-good (a stranger's unreadable entries), false-wrap-before-its-key. No total bound is promised (resource-limits).
-- [store-verifies] **A store takes only what verifies, by the roster it holds now** (spec/sync-store.md §4): holds except parked-kept-for-good.
+- [only-writers-add] **Only a writer adds content at a store; who holds less brings role commits alone, taken on their own signature** (spec/sync-store.md §3, §4): holds.
+- [peer-word-bounded] **A peer's word changes only what it holds; every message costs bounded work**: holds except dial-candidates, perm-eval-cost, local-engine-calls-without-set-aside, stall-rule-reads-one-connection, false-wrap-before-its-key. No total bound is promised (resource-limits).
+- [store-verifies] **A store takes only what verifies, by the roster it holds now** (spec/sync-store.md §4): holds.
 - [lost-message-rereads] **A lost or replayed message costs a re-read, never a wrong view** (spec/sync-streams.md): holds.
 - [own-proof-opens] **A peer is served a thing only by what it proved on this connection** (spec/sync-opens.md): holds.
 - [status-true-now] **Status says only what is true now** (spec/sync-status.md): holds except sync-unbuilt (Status and API), waits-skip-kept-units-carrying, closing-node-not-told.
 
 ## Versioning (spec/versioning.md)
 - [old-data-readable] **Old data stays readable; no migrations**: unknown until a release. Not testable: nothing is old yet (schema-compat-check, conformance vectors).
-- [nothing-discarded] **Nothing a node cannot read is discarded, refused or crashed on** (§2): holds except parked-kept-for-good (a blind store lets go of a role entry it cannot read). Untested: that a node hands on what it cannot read, and reads it after an upgrade.
+- [nothing-discarded] **Nothing a node cannot read is discarded, refused or crashed on**, but in a permissions unit (§2): holds except parked-kept-for-good (a blind store lets go of a role entry it cannot read). Untested: that a node hands on what it cannot read, and reads it after an upgrade.
 
 ## Design principles (notes/principles.md)
 - [same-stuff] **How a thing came to exist matters to nothing afterwards**: holds except history-less-grant (what a newcomer reads depends on whether a key is derived).

@@ -71,6 +71,53 @@ fn a_role_commit_brings_its_pages_and_its_list() {
     }
 }
 
+// spec/sync-store.md §3 Taken on their own signature: node 1, which knows M's tid and has no role on it, logs in M's permissions
+// unit what nobody here can read: a wrap of a suite to come, and bytes under one of today's. Neither M's holder nor
+// the blind store keeps or passes on either. A role commit a build cannot read is as never received by each of the
+// three, and taken once a newer one starts.
+#[test]
+fn what_nobody_can_read_enters_no_permissions_unit() {
+    let (mut w, m) = held_three_ways();
+    let s = Unit::permissions(m);
+    let mut rng = osis_crypto::SeededRng::from_u64(0);
+    let junk: Vec<BlobId> = [99, 1].into_iter().map(|suite| {
+        let prefix = osis_blob::Prefix::new([suite; 16], None).unwrap();
+        let (key, bytes) = osis_blob::frame(&prefix, b"junk", &mut rng).unwrap();
+        let mut wrap = osis_crypto::open_wrap(&key, 0);
+        wrap[0] = suite;
+        let blob = osis_blob::blob_id(&bytes);
+        let e = osis_sync::types::Entry { blob, wrap: osis_blob::Wrap::Open(wrap), stamp: None, class: osis_blob::Class::Durable, expires: None, own: true };
+        assert_eq!(w.store(1).clone().log(&s, e, Some(bytes)).unwrap(), osis_proto::Code::OK);
+        blob
+    }).collect();
+    w.write(1, |_| ());
+    w.run();
+    for b in &junk {
+        assert!(has(&w, 1, m, b), "control: node 1 shows it");
+        assert_eq!([0, 2].map(|i| has(&w, i, m, b)), [false; 2]);
+    }
+    let k = KeyActor::from_seed(&Secret32::from_bytes([8; 32]));
+    [1, 2].into_iter().for_each(|i| w.partition(0, i));
+    let c = w.write(0, |e| e.sign_role(&m, None, &[(Actor::Key(k.id()), Some(Grant { keys: Some(k.keys().clone()), ..grant(Role::Sync) }))], &[])).unwrap().unwrap();
+    w.run();
+    let made = w.engine(0).commit_blobs(&c).unwrap().to_vec();
+    for i in [1, 2] {
+        w.engine(i).core.faults.open_fault = made.iter().copied().collect();
+    }
+    w.heal();
+    [1, 2].into_iter().for_each(|i| w.rejoin(0, i));
+    w.run();
+    let taken = |w: &mut World, i: usize| (!blobs(w, i, &s, &c).is_empty(), w.engine(i).holds_commit(&c));
+    assert_eq!([1, 2].map(|i| taken(&mut w, i)), [(false, false); 2]);
+    for i in [1, 2] {
+        w.power_off(i);
+        w.power_on(i);
+        w.engine(i).core.faults.open_fault.clear();
+    }
+    w.run();
+    assert_eq!([1, 2].map(|i| taken(&mut w, i)), [(true, true); 2]);
+}
+
 // spec/sync-compaction.md §1 Freed links, spec/sync-store.md §6 Delete: the pages of a key's boxes leave every node once
 // the key is spent, a node with the permissions unit alone and a blind store by their own judgement: nobody asks a store
 // to delete what goes with a role commit.

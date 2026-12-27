@@ -1,13 +1,11 @@
-# An entry no node can read stays until an upgrade, whoever brought it
-> Summary: What a node cannot read (a later build's commit, a wrap of an unknown suite) is kept and handed on without judging who made it. Anyone who knows an actor's tid can put any amount of it into the actor's permissions unit, at every node syncing that. And a commit its writer withdrew stays at every older build for good. A blind store does the opposite: it lets go of a role entry it cannot read.
+# An entry no node can read stays until an upgrade
+> Summary: What a node cannot read (a later build's commit, a wrap of an unknown suite) is kept and handed on, though its writer withdrew it: at every older build for good. And a blind store lets go of a role entry of the thing's own units that it cannot read.
 > Priority: normal
-> Tags: security, sync, engine, tess-call
+> Tags: sync, engine, tess-call
 
-**From strangers** (run in the sync `World`): node 1 has M's permissions unit alone and no role on M. It logs there an entry whose wrap is in the clear, its suite byte 99, the bytes junk. M's admin and a node keeping M in a blind store both take it and keep it, and the one passes it to the other. No signature is asked, as there is none to read; nothing counts it, up to `MAX_BLOB` each. Cause: `Streams::take_body` keeps `Opening::NotOpen` under `Holding::Open` and `Holding::Read`.
+**In a permissions unit** nothing unreadable is taken, by any node: anyone who knows an actor's tid may write there, and any amount was kept and passed on (spec/sync-store.md §3 Taken on their own signature). The cost: an older build does not pass on a newer one's role commits there (spec/versioning.md §2). It is one arm of `Streams::take_body` and `validity::readable`, so easily changed until a format is released. The alternative: a role commit's signature, author and path stay readable by every later format, so that they are judged first.
 
-**At a blind store** (`Holding::Kept`, `Holding::Wanted`) the same entry is refused as bad, so a store of an older build loses the role commits of a newer one, against spec/versioning.md §2.
-
-The two rules meet here: keep what you cannot read, and take under a permissions unit only what a grant once allowed (spec/sync-store.md §3). Choices: a role commit's signature, author and path stay readable by every later format, so that they are judged first; or the unreadable is kept under a permissions unit only while a source with a role on the actor shows it.
+**At a blind store** (`Holding::Kept`, `Holding::Wanted`) an unreadable role entry of the thing's kept unit is refused as bad, so a store of an older build loses the thing's role commits of a newer one, against spec/versioning.md §2. A reader keeps the same entry.
 
 **Withdrawn commits.** Cause checked by reading: `read/ground.rs` judges no entry of a commit not held; `pends_unjudged` excludes `Reason::Parked`. Model: core/test/tla/converge `UJC_keep_local` fails `Grounded` (an input that never comes, kept until judged).
 

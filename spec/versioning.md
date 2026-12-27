@@ -5,7 +5,7 @@
 
 ## Properties
 - Data stays readable forever: nothing on the wire is reused, removed or given a new meaning in place.
-- A node reads everything but the items unknown to it, and stores and relays those.
+- A node reads everything but the items unknown to it, and stores and relays those, but in a permissions unit (§2).
 - There are no migrations and no agreement on who has upgraded.
 - These rules bind released formats only (spec/overview.md, Reading the spec: Pre-release).
 
@@ -23,6 +23,7 @@ Local storage, indexes, the node-to-node protocol (which negotiates its own vers
 - A parked delta is kept as bytes with its header entry and waits as a part (spec/commits.md §4; its body's keeping: spec/history.md §4 Keep bounds); it is never covered for this node. A commit it cannot interpret is parked whole, and pending (spec/commits.md §4). The node relays others' snapshots and deletions of such blobs as a node keeping them in a blind store does.
 - A blob of a framing version the node does not know (spec/wire.md §5) is stored and relayed as a durable blob with no expiry.
 - A role aspect's value the node cannot type (an unknown role case) counts as not received; what depends on it stays pending.
+- **In a permissions unit** nothing is parked: anyone who knows an actor's tid may bring an entry, so a node takes only what it can read and judge (spec/sync-store.md §3). So an older build does not pass on there the role commits of a newer one that it cannot read: a node that hears of an actor by older builds alone judges by it without them until it meets a build that reads them.
 - Malformed data (non-canonical bytes, out-of-range indices, a violated grammar rule) is bad input and MUST be rejected, never parked.
 
 ## 3. Schemas and AKs

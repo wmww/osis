@@ -1431,9 +1431,12 @@ impl Streams {
         self.wants.follow_grants(ctx);
         // a store or engine failure takes nothing: its row stays, wanting it, and the step fails
         match ctx.store.holding(&s) {
-            // a role entry is taken on its own signature, as a reader takes it (spec/sync-store.md §3)
-            // one that opens to nothing may be a piece of a role commit still to come (`Streams::wants_step`)
-            Some(Holding::Kept | Holding::Wanted) if e.role() => match ctx.ground.open(&s, &e, bytes) {
+            // a role entry is taken on its own signature (spec/sync-store.md §3), so only where it can be read and
+            // judged. One that opens to nothing here is as never received, a row wanting it as long as a source shows
+            // it: asked again on the next connection, a newer build's first among them, or as a piece of a role
+            // commit that came since (`Streams::wants_step`).
+            // Invariant: whoever may bring an entry with no stamp, no node keeps or passes on what it did not judge
+            Some(Holding::Kept | Holding::Wanted | Holding::Open) if e.role() => match ctx.ground.open(&s, &e, bytes) {
                 Ok(Opening::Bad | Opening::NotOpen) => return self.gave_bad(conn, s, b),
                 Ok(Opening::Refused(lacks)) => {
                     self.wants.refuse(s, b, lacks);
@@ -1473,7 +1476,7 @@ impl Streams {
                     Err(e) => return self.failed(Err(e)),
                 }
             }
-            Some(Holding::Read | Holding::Open) => match ctx.ground.open(&s, &e, bytes) {
+            Some(Holding::Read) => match ctx.ground.open(&s, &e, bytes) {
                 Ok(Opening::Bad) => return self.gave_bad(conn, s, b),
                 Ok(Opening::Refused(lacks)) => self.wants.refuse(s, b, lacks),
                 // kept to open as keys arrive, or as the carrier of its pending commit

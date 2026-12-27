@@ -387,6 +387,15 @@ fn unknown_above(m: &Tid, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> Op
     osis_base::record_chain(*m, |t| record(t).map(|r| r.record_link())).find_map(|step| if let osis_base::ChainStep::Unknown(t) = step { Some(t) } else { None })
 }
 
+/// Whether this build reads the grant parts of `blob` (commit `id`, header `h`), pages it lacks aside: no other can be
+/// judged by `taken`, so none is taken from a permissions unit, to which anyone may bring one (spec/sync-store.md §3).
+pub(crate) fn readable(h: &Header, id: &CommitId, blob: &osis_commit::CommitBlob) -> bool {
+    let mut grants = blob.parts.iter().filter(|p| h.aspects.get(p.ai).is_some_and(|a| grant_ak(a.ak.as_str()) || a.ak.as_str() == osis_commit::retention::ACTOR));
+    let mut interner = osis_crdt::Interner::new();
+    // what is bad is refused as such when it is taken
+    grants.all(|p| osis_commit::delta_ctx(h, id, p.ai, &mut interner).is_ok_and(|cx| osis_crdt::decode_delta(&p.delta, &cx, &mut interner, None).err().is_none_or(|e| osis_base::Classified::class(&e) != osis_base::ErrorClass::Parked)))
+}
+
 /// Whether role commit `id` of header `h`, its parts `parts` decoded, is one a node takes: a part of it could have
 /// applied (spec/validity.md §1.9, spec/sync-store.md §3). Else the grants that lacked a write for one to. `carried`: the
 /// records it brings. A grant part not among `parts` waits for pages: by any grant whatever it could be one.

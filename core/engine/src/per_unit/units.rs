@@ -407,6 +407,10 @@ impl Engine {
         if h.ephemeral == Some(osis_commit::EphClass::Relay) {
             return Ok(Opened::Relayed(self.ingest_relay_blob(opened.commit)?));
         }
+        // one rule for every node holding a permissions unit, the actor's holder and a blind store alike
+        if u.kind == UnitKind::Permissions && !crate::apply::validity::readable(&h, &env.id(), &opened.commit) {
+            return Ok(Opened::Commit(env.id(), Ingested::Refused(env.id(), BTreeSet::new())));
+        }
         self.note_opened(&h, &under);
         let parts: PartSet = opened.commit.parts.iter().map(|p| p.ai).collect();
         let thing = role_of(&h);

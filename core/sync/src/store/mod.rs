@@ -883,15 +883,15 @@ impl Store {
 
     // Writes a peer brings
 
-    /// An entry a node keeping S in a blind store pulled (spec/sync-store.md §6 Taking an entry), with its
-    /// bytes: a role entry, or one whose stamp its caller judged. Refused: S not kept in a blind store, or wanted and no role entry (14); an
+    /// An entry pulled by a node keeping S in a blind store (spec/sync-store.md §6 Taking an entry), or of a
+    /// permissions unit, with its bytes: a role entry, or one whose stamp its caller judged. Refused: S read, or not kept in a blind store and no role entry (14); an
     /// oversized (3) or malformed (2) blob; a relay-only one (14: relay-only rules); its prefix expiry passed
     /// (7); its blob ID tombstoned (6); past S's caps (12) unless a role entry: S full, a room mark at each of
     /// `from` (the sources whose place passes the entry once it settles, `wait_room`).
     pub fn take(&mut self, s: &Unit, e: &Entry, bytes: Vec<u8>, from: &[Source]) -> Result<Code> {
         let mut g = self.lock();
-        // a wanted thing's unit: its roster alone, which any node holding the unit is served
-        if !matches!(g.holding(s), Some(Holding::Kept)) && !(g.holding(s) == Some(Holding::Wanted) && e.role()) {
+        // a permissions unit, and a wanted thing's: role entries alone, which any node holding the unit is served
+        if !matches!(g.holding(s), Some(Holding::Kept)) && !(matches!(g.holding(s), Some(Holding::Wanted | Holding::Open)) && e.role()) {
             return Ok(Code::DECLINED);
         }
         let b = e.blob;

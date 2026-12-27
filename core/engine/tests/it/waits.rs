@@ -323,3 +323,37 @@ fn a_purge_counts_on_a_thing_let_go_and_taken_again() {
         assert_eq!(reads(&mut nodes[1], a), None, "the value first: {value_first}");
     }
 }
+
+// spec/sync-store.md §3 Taken on their own signature: a role commit whose grants a later build encoded waits under its
+// thing's own units, whose writers alone bring one; from a permissions unit, which anyone may write to, it is not taken.
+#[test]
+fn a_role_commit_of_a_later_build_is_not_taken_from_a_permissions_unit() {
+    use osis_engine::sync::{Opened, Unit};
+    let (mut nodes, x) = two();
+    let who = nodes[1].engine.tid();
+    let c = nodes[0].engine.sign_role(&x, None, &[(who.into(), Some(grant(osis_base::Role::Write)))], &[]).unwrap().unwrap();
+    let mut b = CommitBlob::decode(&on(&mut nodes[0], &x).into_iter().find(|p| p.id == c).unwrap().bytes).unwrap();
+    let mut h = b.header.clone();
+    let ai = h.aspects.iter().position(|a| a.ak.as_str() == "roles.0").unwrap();
+    let part = b.parts.iter_mut().find(|p| p.ai == ai).unwrap();
+    let Value::List(mut delta) = osis_base::decode(&part.delta, &osis_base::Limits::DEFAULT).unwrap() else { panic!() };
+    let Some(Value::List(body)) = delta.last_mut() else { panic!() };
+    body[0] = Value::Int(99);
+    part.delta = osis_base::encode(&Value::List(delta));
+    let rec = nodes[0].engine.get_typed(&x, &ct::CREATED).unwrap().unwrap();
+    h.aspects[ai].hash = osis_crypto::delta_hash(&osis_crypto::dedup_secret(rec.nonce()), &part.delta);
+    b.sigs = osis_commit::Sigs::signed(&h.id(), nodes[0].engine.identity().actor().sign());
+    b.header = h.clone();
+    // in the open, as an entry of either unit
+    let mut rng = osis_crypto::SeededRng::from_u64(0);
+    let blob_key = osis_crypto::BlobKey::fresh(&mut rng);
+    let env = osis_commit::seal_commit(&b, &h, |_| (), |(), _| Some((blob_key.secret().clone(), None)), &[], &mut rng).unwrap();
+    let (key, bytes) = osis_blob::frame_under(blob_key, &osis_blob::Prefix::new([0; 16], None).unwrap(), &env.encode()).unwrap();
+    let wrap = osis_blob::Wrap::Open(osis_crypto::open_wrap(&key, 0));
+    let p = &mut nodes[1];
+    let took = p.engine.open_entry(&Unit::permissions(x), &wrap, &bytes).unwrap();
+    assert!(matches!(&took, Opened::Commit(_, Ingested::Refused(_, lacks)) if lacks.is_empty()), "{took:?}");
+    assert!(!p.engine.pends(&h.id()) && p.engine.blob_commit(&osis_blob::blob_id(&bytes)).is_none(), "as never received");
+    let took = p.engine.open_entry(&Unit::thing(x), &wrap, &bytes).unwrap();
+    assert!(matches!(&took, Opened::Commit(_, Ingested::Pending(_, Reason::Parked))), "{took:?}");
+}
