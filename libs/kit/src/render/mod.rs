@@ -660,7 +660,8 @@ impl Ui {
         }
         for (k, c) in &built.children {
             let p = views::child_path(key, k);
-            if let Some(old) = self.slots.insert(p, Slot::new(*c)) {
+            // its foot's place went with the old widgets: `built.feet` has the new one, if it still has a foot
+            for old in [self.slots.remove(&format!("{p}#foot")), self.slots.insert(p, Slot::new(*c))].into_iter().flatten() {
                 self.acts.forget(&old.built);
             }
         }

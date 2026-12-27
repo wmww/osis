@@ -879,3 +879,34 @@ fn an_editor_is_never_shorter_than_its_text() {
     assert!((short - roomy).abs() < 0.5, "{short} at 60 px, {roomy} at 400 px");
 }
 
+
+/// A page whose content loses its foot while it is open (a conversation its reader may write no more) shows on
+/// without it, and has it again once the content does.
+#[test]
+fn an_open_page_loses_its_foot() {
+    use osis_kit::view::{Block, Cx, Section, ViewSpec};
+    use osis_kit::views::ViewType;
+    fn footed(cx: &Cx, spec: &ViewSpec) -> osis::Result<Section> {
+        let foot = if cx.name(spec.subject)?.is_empty() { Vec::new() } else { vec![Block::Line("the foot".into())] };
+        Ok(Section { blocks: vec![Block::Line("the content".into())], foot })
+    }
+    use osis_kit::masonry::widgets::TextArea;
+    fn lines(w: WidgetRef<'_, dyn Widget>, out: &mut Vec<String>) {
+        out.extend(w.downcast::<TextArea<false>>().map(|l| l.inner().text().to_string()));
+        w.children().into_iter().for_each(|c| lines(c, out));
+    }
+    static FOOTED: ViewType = ViewType { id: "footed", label: "Footed", fits: Some(|_, _| Ok(true)), parts: &[], always_offered: true, custom: Some(footed), sample: osis_kit::views::sample_note, grow: None };
+    let d = Data::new(data().db, osis_kit::store::Registry::kit().with_view_before("", &FOOTED));
+    let t = note(&d, "with a foot");
+    d.set_viewed_as(t, "footed").unwrap();
+    d.set_open(Some(t)).unwrap();
+    let mut s = Screen::show(d, 1100, 700);
+    for (n, has) in [("with a foot", true), ("", false), ("again", true)] {
+        name(&s.d, t, n);
+        s.ui.wake(&mut s.rr);
+        let mut shown = Vec::new();
+        lines(s.rr.get_layer_root(0), &mut shown);
+        assert!(shown.iter().any(|l| l == "the content"), "{n:?}: {shown:?}");
+        assert_eq!(shown.iter().any(|l| l == "the foot"), has, "{n:?}: {shown:?}");
+    }
+}
