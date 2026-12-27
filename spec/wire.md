@@ -87,9 +87,7 @@ Paths     := Path | Split                  ; one Path for every thing written, o
 Split     := [Opt(tid), [bytes+]]          ; the purge author (absent: the author), one sealed path per thing written
 PathKey   := [index, bytes]                ; a thing's place among the things written, its path key
 Group     := [tid, Role?, Aspect+]         ; what a role commit says of keys and earlier ones, and the thing's aspects, each its seven items in turn
-Role      := [[commit_id*], [key_id*], [commit_id*], [End*], closes, [mark*], Opens?]   ; its basis; the keys it supersedes; what it holds beside its basis; its ends; the marks of the grants it puts (32 bytes each, ascending); a leave's (then no mark)
-End       := [actor, retain]                ; an actor whose grant it may take down, and whether that ending says retain (a bool)
-Opens     := [keys, [secret+]]         ; the public keys (§3) of a key actor that leaves, else empty; the secrets of the grant it removes
+Role      := [[commit_id*], [key_id*], [commit_id*], [actor*]]   ; its basis; the keys it supersedes; what it holds beside its basis; the actors whose removal in it says retain
 Aspect    := ak, lo, hi, by, expires, hash, replaces   ; replaces := [] | [commit_id] | [commit_id, floor]
 PurgeItem := [tid, ak] | [tid, ak, author] | [tid, ak, ts, source]
 CommitBlobPlaintext := [Header, sig, [Section*]]
@@ -109,7 +107,7 @@ Header fields by position:
 4. `ts` (spec/crdt.md §2.2).
 5. `form`: 0 commit form, or `[1, nonce]` session form with the session's 16-byte nonce (spec/commits.md §3).
 6. `aspects`: `[Group+]`, one group per thing written, ascending by tid, distinct; each its thing's aspects ascending by the canonical bytes of `ak`, distinct. The header's aspect order is the groups' aspects in turn.
-   - A role commit has one group, which holds, after its tid, `Role`: its **basis** (spec/commits.md §2), empty for the thing's first commit, and the keys of the thing its new key supersedes (spec/keys.md §1), empty where it writes no record without a `base`, and the role commits it holds beside its basis (spec/commits.md §2 Held beside), none of them in the basis; each ascending, distinct. Then its ends (spec/commits.md §2): the actors whose grants it may take down, as `roles.0` keys them, each with whether its ending says retain, ascending by the actor's canonical bytes, distinct, `closes`, a bool, its marks (spec/commits.md §2 Marks), 32 bytes each, ascending, and, for a leave, what it opens; a `Role` with both marks and `Opens` is bad input. Any other commit's groups have none. Anything else is bad input.
+   - A role commit has one group, which holds, after its tid, `Role`: its **basis** (spec/commits.md §2), empty for the thing's first commit, and the keys of the thing its new key supersedes (spec/keys.md §1), empty where it writes no record without a `base`, and the role commits it holds beside its basis (spec/commits.md §2 Held beside), none of them in the basis; each ascending, distinct. Then the actors whose removal in it says retain (spec/permissions.md §2.2), as `roles.0` keys them, ascending by canonical bytes, distinct. Any other commit's groups have none. Anything else is bad input.
 7. `purge`: the purge request (spec/history.md §8), `[PurgeItem*]` sorted by canonical bytes, distinct, empty when there is none: `[tid, ak]` the whole aspect, `[tid, ak, ts, source]` by commit, `source` the commit's own writes' source (spec/crdt.md §2.1: 31 bytes, a session; 32, a commit-form commit's ID; else bad input).
 8. `undoes`: `Opt(commit_id)` (spec/history.md §14).
 9. `blind`: 16 random bytes (spec/crypto.md §4 Path entry).
@@ -162,9 +160,9 @@ A blob is `prefix || ciphertext`, at most `MAX_BLOB` bytes. The prefix is a fixe
 
 ## 7. Key records and boxes
 - A sealed box (spec/crypto.md §1) is `ct_x (32) || ct_m (1088) || AEAD_K(nonce 24 zero bytes, AD, payload)`, held in a `sealed` value (§3).
-- **`keys.0`** (spec/keys.md §1): `struct { records 0: map<key_id, key_record>, sealed_to 1: map<box_key, set<key_id>>, carries 2: map<key_id, set<key_id>> }`, `key_id` a 32-byte blob, `box_key = struct { key 0: key_id, actor 1: blob }`, `actor` the 32-byte box name (spec/keys.md §3 Box names):
+- **`keys.0`** (spec/keys.md §1): `struct { records 0: map<key_id, key_record>, sealed_to 1: map<box_key, set<key_id>>, carries 2: map<key_id, set<key_id>> }`, `key_id` a 32-byte blob, `box_key = struct { key 0: key_id, actor 1: any }`, `actor` as `roles.0` keys it (spec/data-model.md §9):
   - `key_record = struct { suite 0: int, n 1: int, check 2: blob, kem 3: kem_key, floor 4: int, base 5: option<key_id> }`. `n` ≥ 1, `floor` ≤ `n`, `check` 32 bytes, `kem` valid (spec/crypto.md §1), a record with a `base` has `n` 1 and floor 0, and a part has at most one record without; else bad input.
-  - `sealed_to`: per box to a thing actor, the keys of that actor it is sealed to, each as its 32-byte `kdf("box key", ..)` (spec/keys.md §3 Box names); empty, in a part writing a record without a `base`, for an actor that record's key leaves out as closed (spec/keys.md §6), which has no box there.
+  - `sealed_to`: per box to a thing actor, the keys of that actor it is sealed to; empty, in a part writing a record without a `base`, for an actor that record's key leaves out as closed (spec/keys.md §6), which has no box there.
   - `carries`: per key, the keys whose secrets the part's history entry at it holds.
 - **Key ID**: BLAKE3(check || rest), `rest` the BLAKE3 of canonical `[tid, key_record]`; of a derived key, recorded or not, of canonical `[tid, base]`.
 - **`secrets.0`** (spec/keys.md §3, §7): `struct { boxes 0: map<box_key, any>, history 1: map<key_id, history_box> }`:
@@ -174,7 +172,7 @@ A blob is `prefix || ciphertext`, at most `MAX_BLOB` bytes. The prefix is a fixe
 - Suite 1 is the only suite: `suite` fields and suite bytes are 1.
 
 ## 8. Units
-- **Unit** name (spec/sync.md §1): 33 bytes, a kind byte (0 thing unit, 1 kept unit, 2 log unit) then the thing's **address** `kdf("address", tid)`. Every message naming a unit names it so.
+- **Unit** name (spec/sync.md §1): 33 bytes, a kind byte (0 thing unit, 1 kept unit, 2 permissions unit) then the thing's **address** `kdf("address", tid)`. Every message naming a unit names it so.
 
 ## 9. Stamps and deletes
 - `author` and `path` are as a header's fields 1 and 2 (§4), the path a `Path` of purge-author index 0, to the unit's thing.
@@ -197,7 +195,7 @@ peer := [dialable, [url*]]
 - Each direction of the stream (spec/sync-transport.md §1) is a sequence of frames: a 4-byte big-endian length `len`, `1 <= len <= MAX_MESSAGE`, then one canonical CBOR item of `len` bytes. A frame breaking a rule of this section is answered by Error 2 and may end the connection.
 - Each side sends `Hello := ["osis", [version+], wall_ms, challenge]` as its first frame, without waiting for the other's: supported protocol versions strictly ascending (at most 16; the Hello frame at most 256 bytes), its wall clock, 32 random bytes. The session uses the greatest version both list; with none in common, both close. This section defines version 1.
 - Every later frame is a message `[kind, id, ...]`. Either side may send requests.
-- `id < 2^32` is chosen by the requesting side and not reused while its request is outstanding; replies carry it. `id` is 0 in a push (Notify, Stream, Applied, Actors, Units, Ended, Show) and nonzero in every request and reply, except an Error answering a frame whose id cannot be read, which carries 0; any other id 0 (or a push with another id) is malformed.
+- `id < 2^32` is chosen by the requesting side and not reused while its request is outstanding; replies carry it. `id` is 0 in a push (Notify, Stream, Applied, Units, Ended, Show) and nonzero in every request and reply, except an Error answering a frame whose id cannot be read, which carries 0; any other id 0 (or a push with another id) is malformed.
 - A Sub's id names its subscription and is not reused (by any request) until its Unsub is answered, a Notify `[1]` for it arrived, or its Sub was answered otherwise than by Reply `[0, ..]`; a Sub reusing a live subscription's id is answered Error 2.
 - A reply naming no request of the receiver's outstanding is dropped, never answered, as is a malformed reply or push; a malformed request is answered Error 2; a request of unknown kind gets Error 11. Replies may arrive in any order, except a stream's (spec/sync-streams.md §4 Reading, Answer order).
 - **Transport key** of a side: the 32-byte key the transport authenticated for it (the key of the address dialed or listened on: a peer's dialable key, or the LAN transport key it announced).
@@ -220,8 +218,6 @@ Prove     [32, id, [proof*]]                   -> Proved | Error
 Proved    [33, id, [proof*]]
 Resume    [34, id, nonce, [[tag, Opt(at)]*]]  -> Resumed | Error
 Resumed   [35, id, nonce, Opt(tag), Opt(at)]
-Actors    [36, 0, [name*]]
-Challenge [37, id, name, [[[key_id, sealed]+]+]]   -> Answer [39, id, Opt([set, mac])]
 NoRecord  [40, id]                             -> Ok
 Pull      [41, id, Opt(cursor), [join*], inline_limit, max_reply, follow, ephemeral, Opt(anchor)]
                                                -> PullReply [42, id, [[unit, event]*], Opt(cursor), whole, trimmed, more, report, [join*]]
@@ -232,7 +228,7 @@ Ended     [53, 0, address, [CommitBlobPlaintext+], [creation*]]
 Show      [54, 0, address, [CommitBlobPlaintext+], [creation*]]
 Want      [47, id, max_reply, [[unit, [[commit_id, Opt(T)]+]]+]] -> Wanted [48, id, [[commit_id, Opt([blob, wrap, Opt(stamp)])]*]]
 
-proof  := [key, sig, Opt(creation), [tid*]]
+proof  := [key, sig, Opt(creation)]
 join   := [unit, Opt(cursor)]
 at     := [incarnation, count]
 named  := [unit, class] | [unit, 3, [address+]]
@@ -244,21 +240,19 @@ Blobs are byte strings; `wrap`: §5; `stamp`, `delete`: §9.
 
 Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-streams.md §1 Reply bound, and for the client port below.
 
-- **Prove**, **Proved** (spec/sync-opens.md §2): a `proof` proves key actor `key` (its `actor_keys`), which made `sig`, and claims the thing whose creation record `creation` is (§3; the thing is its tid), on which `key` is the record's or holds a grant, and the path from it; with none, nothing more and an empty path. `sig` by `key` under `"osis v1 connection proof"`, digest BLAKE3(canonical `[by_listener, challenge, listener_key]`): `by_listener` 0 for a dialer's proof and 1 for a listener's, `challenge` the verifier's Hello challenge, `listener_key` the listener's transport key. `[tid*]` lists the things it claims to act through, in order, under a `Path`'s rules for listed things (§4 field 2: at most `MAX_PATH_THINGS`, none twice, none the proven thing; else the proof is malformed). A message carries at most `MAX_PROOFS` proofs; past that it is refused whole. The Proved that answers a connection's first Prove, the dialer's, carries the listener's proofs, possibly none, under the same rules; any other carries none. A listener's Prove before it answered the dialer's is refused.
-- **Actors** (spec/sync-opens.md §2): actor names, at most 4096 a message, each `kdf("actor name", M's tid, challenge)`, `challenge` the receiver's Hello challenge. Sent once after the proofs, with no name where the sender reads no actor, and again for each actor of which the sender comes to open another set of current keys.
-- **Challenge**: `name` one the receiver sent; per set, the sender's current keys of M in one reading, ascending by ID, each with a fresh random 32-byte secret sealed (§7) to the key's `kem` under AD = canonical `["osis v1 challenge", by_listener, M's tid, key_id, dialer challenge, listener challenge, listener's transport key]`, `by_listener` the sender's side (0 the dialer, 1 the listener). **Answer**: the index of a set the answerer opens whole and `mac` = `kdf("key proof", its secrets in order, the AD's items but key_id as a canonical array)`; none: out of date. An AEAD payload that is no 32 bytes opens nothing.
+- **Prove**, **Proved** (spec/sync-opens.md §2): a `proof` proves key actor `key` (its `actor_keys`), which made `sig`; `creation`, where there is one, is the creation record of the sender's node thing, whose field 1 is `key` (§3), else the proof is malformed. `sig` by `key` under `"osis v1 connection proof"`, digest BLAKE3(canonical `[by_listener, challenge, listener_key]`): `by_listener` 0 for a dialer's proof and 1 for a listener's, `challenge` the verifier's Hello challenge, `listener_key` the listener's transport key. A message carries at most `MAX_PROOFS` proofs, one of them at most with a `creation`; else it is refused whole. The Proved that answers a connection's first Prove, the dialer's, carries the listener's proofs, possibly none, under the same rules; any other carries none. A listener's Prove before it answered the dialer's is refused.
 - **NoRecord** (spec/sync-opens.md §5): id `2^31`.
-- **Shared-set request ids**: `id`s of Challenge, NoRecord, Pull, Fetch (every Fetch fetches stream bodies) and Want are chosen by each side with its top bit set, and every other request's with it clear. An Error, FetchReply or Wanted with such an id answers that request.
+- **Shared-set request ids**: `id`s of NoRecord, Pull, Fetch (every Fetch fetches stream bodies) and Want are chosen by each side with its top bit set, and every other request's with it clear. An Error, FetchReply or Wanted with such an id answers that request.
 - **Pull**, **PullReply**, **Stream**, **Applied** (spec/sync-streams.md §4): a `cursor` (here and in `join`) is at most 256 opaque bytes the answering node sealed (spec/sync-streams.md §3 Cursor). `inline_limit` and `max_reply` are uints, `follow`, `ephemeral`, `whole`, `trimmed`, `more`, `report`, `stored` bools; their meaning: spec/sync-streams.md §1 Reply bound, §4 (Reading, Pushes, Bodies, Reports). A Stream's `seq` is 0 where it has no cursor. A Stream with no cursor carries only a relay-only entry (spec/sync-compaction.md §2) or Full and Refused events, and its `report` is false.
 - **Fetch** (spec/sync-streams.md §4 Bodies), with a top-bit id: blob IDs grouped by unit, a blob ID at most once in a Fetch (the reply's items name blob IDs alone), at most `MAX_FETCH_IDS` in all its groups. FetchReply: its items in request order (spec/sync-streams.md §1 Reply bound), each the entry or none (an ID not held, or of a unit not shared there).
 - **Want** (spec/sync-streams.md §4 Want), with a top-bit id: bodies (spec/sync-judgement.md §1), each its commit's ID and its expiry, grouped by unit, at most `MAX_FETCH_IDS` in all, a body at most once per unit. **Wanted**: one item per body asked, in request order (spec/sync-streams.md §1 Reply bound), each the commit ID and its entry under the item's group's unit, or none; the blob ID is the blob's (§5).
 - **Units** (spec/sync-opens.md §4): at most 4096 units a page.
   - `kind`: 0 size (no units; `n` the number of units the sender may name as reader or store), 1 list (a page of the sender's list), 2 name (units the sender names, or with class 255 names no longer), 3 answer (of the page answered, the units the sender names too, each with its class; a thing it wants by its thing unit's name, whichever unit of it the page names).
   - `n` is 0 in a list, name or answer; `round`, in a size or a list the round (from 1), is 0 in every other kind.
-  - `class` the sender's class for that unit: 0 reader, 1 store (a kept unit only), 2 wanted (a thing unit's name only), 3 follower (a log unit only), 255 gone (in a name page only).
+  - `class` the sender's class for that unit: 0 reader, 1 store (a kept unit only), 2 wanted (a thing unit's name only), 3 open (a permissions unit only), 255 gone (in a name page only).
   - `more`: in a list, true on every page but the last; false otherwise.
   - `at`, in a list, name or answer page and never in a size: the sender's record position after the write that makes or acknowledges the page (spec/sync-opens.md §5 Record position), none from a side keeping no record for the connection.
-- **Ended**, **Show** (spec/sync-opens.md §6): the address of the thing, and role commits of it with their evidence, as certificate copies (spec/sync-judgement.md §2), and the creation records of their things, ascending by tid, distinct: each commit after those it names that go with it, in one message or several.
+- **Ended**, **Show** (spec/sync-opens.md §6): the address of the thing, and role commits of it as certificate copies (spec/sync-judgement.md §2), and the creation records they need, ascending by tid, distinct: each commit after those it names that go with it, in one message or several.
 - **Resume** (spec/sync-opens.md §5): `nonce` 32 random bytes; each `tag` 32 bytes, with `at` the latest record position of that record the listener gave (none: none given), at most `MAX_RESUME_TAGS` items, as many as fit one message. **Resumed**: the listener's own `nonce`, and `tag` when it holds a listed record, with `at` the latest record position of the dialer's it was given. An `at`'s `incarnation` is 16 bytes (spec/sync-opens.md §5 Record position).
 - **Delete** (spec/sync-store.md §6): `salt` 16 bytes. Status gives one code per item in order.
 - **Events**: 0 an entry added, or its stamp replaced, 1 deleted, 2 the sender is full for the unit (`full` a bool: true full, false room again; only in a Stream with no cursor), 4 the sender refused a pulled entry for anything but room, with the refusal's code (neither 0 nor 12; only in a Stream with no cursor), 6 the sender began holding the unit (only in a message with a cursor, never in a listing of the unit from the start). Their meaning: spec/sync-streams.md §3, §4 (Full, Refused).

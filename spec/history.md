@@ -146,7 +146,7 @@ A purge request drops the deltas it names that its author may purge, at every no
   - What a part was judged stays: its validity and the role its writes needed.
   - A dropped body cannot be undone (§14).
 - **Purging drops bodies, never headers**: a node keeps the header of every durable commit it applied until it forgets it (§12). Purging keeps the commit as a blob without the purged deltas: the same header and commit ID, a new blob, held and logged as any body; with none left, the header alone.
-- A **header-only blob** goes under a unit only as a lasting header, or under a log as a header-only copy of a destroyed thing's witness or of a request destroying it (§11). Its prefix: spec/wire.md §5 Class.
+- A **header-only blob** goes under a unit only as a lasting header, or under a permissions unit as a header-only copy of a destroyed thing's witness or of a request destroying it (§11). Its prefix: spec/wire.md §5 Class.
 - A delta is **permanent** when it is durable, has no fixed retention and no `expires`, and a body of it replaced at any time would never leave history (a forever entry in every setting in force from its `ts`, the delta not purged on replace). Only a purge removes it.
 - **Lasting**: a commit is lasting on a thing t when a permanent delta of it on t is dropped other than as invalid, or its request has dropped a permanent delta on t at this node (a request that falls stays lasting there). A lasting commit's header is never forgotten, and every unit holding t whose thing may read t holds a blob of it for good (spec/sync-judgement.md §3): a body, else a header-only blob. The commit reads as held without the dropped body: its author, purge author, `ts` and purge-by stay. A purge of any other delta leaves nothing at a unit.
 - **Waiting parts**: a request applied while a part it drops waits, as a waiting part (spec/commits.md §4) or in a pending commit, has the part's writes gone from then on: the node keeps no copy of them, and what is left of the part waits in its place. A waiting part left with nothing has nothing to join: it goes at once, as a held one does. A purge changes what a part writes, never whether its commit can be judged: a pending commit's part pends with it. One with a page not held, or parked, goes at once with every local copy, counting as never received; if the request no longer drops it when its commit applies, it is fetched again. A waiting snapshot part carrying a gone write is held as its leftover, stripped once it can be read, at the latest when it joins. A commit whose header lists are not resolved is judged by no request until they are.
@@ -192,7 +192,7 @@ A thing is destroyed once every minting of it is gone; nothing is written on it 
 - What stays is held by the ordinary rules: while the thing is in the node closure or a held thing needs it (§12 What a held thing needs), and it goes as any released thing. A request destroying it is a commit carrying a purge request, kept and logged as any (§8 Lasting).
 - A destroyed thing is closed (spec/permissions.md §1 Close): it holds no role and is boxed nothing from its destruction (spec/keys.md §4).
 - It reads as absent to every read and write, its held record and request included.
-- **Who judges by a destroyed thing** without holding it learns of the destruction from the thing's log (spec/sync-judgement.md §2 Logs): its witness and each held request dropping a minting, as header-only copies.
+- **Who judges by a destroyed thing** without holding it learns of the destruction from the thing's permissions unit (spec/sync-judgement.md §2): its witness and each held request dropping a minting.
 - A node not holding the thing judges a minting reaching it as one that never held it. A destruction that falls brings the thing back only where a copy is still held or fetchable.
 
 ## 12. Forgetting
@@ -221,7 +221,7 @@ A node forgets a commit, header and ID included, only where forgetting changes n
   - Past what is kept as evidence and keys, the released thing is then unknown, as at a node that never held it.
   - Its entries are forgotten as a body no longer held (spec/sync-judgement.md §4 Dropped bodies).
 - **What a held thing needs**: of a thing outside the node closure a node holds only what a held thing needs of it, and goes whole, as never received, once nothing does:
-  - its **log**, while the node follows it (spec/sync-judgement.md §2 Logs), and its record while a held thing names it.
+  - its **permissions unit**, while the node syncs it (spec/sync-judgement.md §2), and its record while a held thing names it.
   - Never its content: a content part on it waits (spec/commits.md §4 Outside the node closure).
   - A thing is needed by a thing in the node closure whose current values or held history (spec/data-model.md §8) holds a strong to it, whose record names it mint admin, on which a held grant write names it as actor, or named as actor by a held grant write on it.
   - It is needed by the things a held commit writes on where its stated path lists it; by a thing naming a commit with a part on it (spec/validity.md §4 What gives); by the things a pending commit writes on where it authored or acted in that commit or the commit awaits its record; and by the things in the node closure on which a held commit has a part missing that the node fetches again, while it does.
@@ -231,7 +231,7 @@ A node forgets a commit, header and ID included, only where forgetting changes n
     - The passes: a complete pass (spec/sync-status.md §1); a delivery, each read of a connection, from its arrival until no message it completed waits to be applied and every request sent while taking it is answered or has waited as long as the stall rule waits (spec/sync-streams.md §4 Bodies; what the peer sends later is another delivery, so no peer extends one, however it sends); a call taking something by hand (keys shown, a delivery by hand), until it returns. Every arrival comes inside one; one that comes with none under way is judged at once.
     - One that lost a need is judged once the passes under way then end, at once with none under way.
     - A released thing, and what it is named on as actor, is judged in the transaction that releases it.
-    - What nothing needs then goes, its commits as at a release; what something needs keeps its log alone.
+    - What nothing needs then goes, its commits as at a release; what something needs keeps its permissions unit alone.
 
 ## 13. Listing
 A node shows of an aspect's commits only its accessible history and its own invalid parts.

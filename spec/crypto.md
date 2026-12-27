@@ -6,7 +6,7 @@
 **Properties**:
 - **Readers**: a reader learns only what it may read. Sharing one thing reveals no value of another; the things one commit writes show each other's readers that they were written together.
 - **Nothing guessable**: nothing on the wire derives from plaintext that could be guessed. Nothing a node retains once it has dropped purged content lets anyone, a reader included, confirm a guess of it, however low its entropy.
-- **Rosters**: who holds roles on a thing, and its key records, are readable by every node that holds them. Honest nodes hand them only to parties the roster names (spec/sync-opens.md §3), and the transport hides them on the way; no key protects them from a party that had them.
+- **Rosters**: who holds roles on a thing, and its key records, are under no key. An actor's are anyone's who knows its tid. Any other thing's are readable by every node that holds them: honest nodes hand them only to parties the roster names (spec/sync-opens.md §3), and the transport hides them on the way.
 - **Secrets travel sealed**: no secret passes where a node without the keys meant to open it could read it. Secrets resist a future quantum attacker; signatures need not.
 - **Deleted stays deleted**: where the platform offers erasable key storage, a node that deleted honestly and is compromised later yields nothing of what it deleted; elsewhere, deleted data is unrecoverable through the platform's own storage. Purged content leaves another unit's stores once a writer of that unit's thing syncs with them (spec/history.md, Prompt).
 

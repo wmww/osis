@@ -8,7 +8,7 @@
 - **Same thing, other cost**: sharing a thing, changing its admins, or whether its key is derived or boxed, never changes its identity or how it behaves, only what it costs. Every act on a thing is allowed under the same conditions, made by whoever may make it with what it holds.
 - **No combining**: roles held by different parties never combine into a role neither holds alone.
 - **No taking back**: a party that held a key keeps everything it opens and may hand it on; removing an actor re-encrypts no content.
-- **Who sees the roster**: every node serving or reading a thing sees who holds roles on it, directly or through other things, since it held it; a node that reads it also sees the path of each change to it. Nobody is shown a roster that gives no role on what it holds.
+- **Who sees the roster**: the grants of a thing that is or was an actor are open. Whoever knows its tid may read who holds or held a role on it, and since when: for an account, its nodes; for a link's thing, who joined. The grants of any other thing are seen by those with a role on it, sync included, and by nobody else. No roster says what an actor has roles on.
 
 ## 1. Roles and paths
 An actor holds a role on a thing by a grant, and a commit acts on a thing only along the path it states.
@@ -78,7 +78,7 @@ A grant write sets one actor's grant on a thing; an explicit write needs admin a
 - A removal of an actor with no current entry (a record grant, or a grant already removed) resets an entry of its own delta: a record keyed by the actor at a fresh counter of the delta, holding the reset alone (spec/crdt.md §5.6). A removal of an absent grant is a grant write too.
 - A `roles.0` delta writing inside an entry it does not create is bad input (judged from the delta and its header: the entry's dot is outside the delta's own dots). One putting a value that reads as no grant is bad input too (spec/commits.md §4 Judged alone): it applies nothing, its entry resets included.
 - A reset names the write it ends: its entry's creation. A reset carrying another key than its entry's creation removes no grant (spec/crdt.md §5.6).
-- Whom a commit ends is its header's to say (spec/commits.md §2), so a grant write is judged without the entry its reset names.
+- A reset is written at its actor's key, so a grant write is judged without the entry its reset names.
 
 ### 2.2 Values
 - A grant's value is a role and the fields below; the timeline reads them (spec/validity.md §1).
@@ -86,15 +86,14 @@ A grant write sets one actor's grant on a thing; an explicit write needs admin a
 - **May-grant flag** (`may_grant`): whether its actor may add new actors up to the grant's role (§2.3 May-grant grant).
 - **`floor`**: a grant **without history** carries the `n` of the key its commit makes (spec/keys.md §8); its actor reads the current state (spec/keys.md §11) and is handed no commit written before it. A change of the grant keeps its `floor` unless its writer shows history (a grant with history, at its author's floor). A grant without history is written by an admin of the target, to an actor holding no role on it.
 - **`keys`**: a grant to a key actor holds its public keys (spec/wire.md §3), which hash to its ID, else it is bad input. A grant to any other actor holds none.
-- **`secret`**: 32 random bytes by which the role commits writing this actor's grant on this thing are known to whoever is shown one of them (spec/commits.md §2 Marks). A writer draws one for an actor of which it holds no grant write on the thing, and else repeats that of the last applied write on the grant it holds. Two writers that grant an actor apart give it two; both are its.
-- A removal says **retain or erase** (spec/keys.md §13 Retain) by its bit in the header beside the actor it ends (spec/commits.md §2); its `roles.0` part is the plain entry reset. A writer sets the bit only on a removal of a grant of read or above: what its remover wants, else the thing's default (none erasing); a self-removal says what its author wants, whatever the default; a finalize, what the grant's `retain` says. A receiver reads the bit, never the default, and reads no bit of a finalize or of a write that leaves a grant.
+- A removal says **retain or erase** (spec/keys.md §13 Retain): retain where its commit's header names the actor so (spec/wire.md §4 `Role`), else erase; its `roles.0` part is the plain entry reset. A writer names one only for a removal of a grant of read or above: what its remover wants, else the thing's default (none erasing); a self-removal says what its author wants, whatever the default; a finalize, what the grant's `retain` says. A receiver reads what the header says, never the default, and of a finalize reads the grant's `retain` alone.
 
 ### 2.3 Kinds
 Every grant write is judged as one of four kinds (spec/validity.md §1.3 Passes): explicit, self-removal, finalize, may-grant grant.
 - **Explicit**: a grant write that is none of the other three, along a path giving admin on the target (§1.4). A lowering of another actor's grant whose path ends at the target is explicit. An explicit lowering carries a list (spec/validity.md §1.7 List).
 - **Self-removal**: a grant write on grant (X, T) whose path ends at X: X is its last listed thing, or the thing it is signed as where it lists none. A write on key actor k's grant on S, in a commit signed by k as S that states no thing for S, is a self-removal too, its path empty.
   - It applies iff its path gives admin on X (a thing leaving by itself: by its key hop alone; a key actor: whatever its grant gives), it **lowers** (removes the grant, or sets no component of role, may-grant flag and `until` above the grant's value and no `floor` below it) and the grant just before it meets its need there (spec/validity.md §1.4): gives more than its value leaves. A write that does not, an unchanged rewrite or a removal of an absent grant among them, applies nothing.
-  - One that removes the grant is a leave, judged by its header (spec/commits.md §2 Opens). It needs no authority on the target, carries no rotation (spec/keys.md §5 When) and no list, and puts nothing in question (spec/validity.md §1); it rests on the grant it lowers as on its path, and a lowering of that grant ordered after it keeps it only by naming it (spec/validity.md §1.4).
+  - It needs no authority on the target, carries no rotation (spec/keys.md §5 When) and no list, and puts nothing in question (spec/validity.md §1); it rests on the grant it lowers as on its path, and a lowering of that grant ordered after it keeps it only by naming it (spec/validity.md §1.4).
 - **Finalize**: a removal of another actor's grant, in a commit carrying no list, that is no self-removal. A writer writes one only of a grant past its `until` by its own clock (the writer's check).
   - It applies (spec/validity.md §1) iff the grant is past its `until` at the removal's `ts`, as the timeline orders it, and its path gives write on the target and a role there at least the grant's (a timed admin grant needs admin); else it applies nothing, whoever wrote it. A renewal ordered before it counts: the finalize then ends a superseded write and applies nothing.
   - It puts nothing in question, gets no verdict and leaves the hop as restored as it was (spec/validity.md §1), so the removed actor's own timestamps still decide its writes (spec/validity.md §1, §2).
@@ -114,7 +113,7 @@ Every grant write is judged as one of four kinds (spec/validity.md §1.3 Passes)
 - A client writes one over an expired grant only once that grant is finalized.
 
 ### 2.4 Granting (the writer's checks)
-- **Granting to a thing**: a node grants a role to a thing only where it is an actor whose current key records and creation record the node holds: a thing it reads, or an actor on a roster it holds. Any other is refused at once.
+- **Granting to a thing**: a node grants a role to a thing only where it is an actor whose current key records and creation record the node holds: a thing it reads, or one whose permissions unit it holds (spec/sync-judgement.md §2). Any other is refused at once.
 - **Granting to a key actor** needs its public keys, held or shown by the user (spec/links.md §5 Shown keys).
 - The grantee learns of the grant only from what it syncs or by being told the target's locator (spec/links.md §5).
 - **Granting to the public**: a node grants the public at most read, without the may-grant flag.

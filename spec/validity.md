@@ -18,7 +18,7 @@ The walk orders every held grant-class part, applies each where its path allows 
 - A grant write is **on** the grant (actor, target) it writes: its **hop**.
 - A value **gives** at a `ts` its role, or none where its `until` is at or before that `ts`. It **lets grant** what it gives where that is admin or the value carries the may-grant flag, else nothing (spec/permissions.md §2.3 Path's may-grant).
 - **Rests on**: a grant-class part rests on each grant of its stated path, the key hop first (spec/permissions.md §1.4); a self-removal also on the hop it lowers.
-- **Lowering**: a grant write of an actor its commit's header names, in a commit with a list, no self-removal and no finalize (spec/permissions.md §2.3), whose value gives below admin at its own `ts`: no grant, a role below admin, or an `until` at or before its `ts`.
+- **Lowering**: a grant write in a commit with a list, no self-removal (spec/permissions.md §2.3), whose value gives below admin at its own `ts`: no grant, a role below admin, or an `until` at or before its `ts`.
 - **Grant as restored**, of hop h at a point of a pass: what h gives and lets grant there, each raised to the highest that the values h took in the pass since the last explicit write on it give and let grant (that write's value and the may-grant grants' since), each read with its `until` disregarded. A self-removal or a finalize leaves it as it was. A record grant (spec/permissions.md §1.3) that no explicit write in the pass has set is admin in both.
 - A write **takes h down** where what its value gives or lets grant at its `ts` is below what h as restored gives or lets grant; it **would raise** h where either is above.
 - A lowering's **list** (§1.7) **names** a part whose commit's ID is in it. Nothing else speaks for a grant-class part a list does not name.
@@ -35,7 +35,7 @@ The walk is a run of passes, each taking the parts in key order and skipping the
 - A commit's parts take effect one at a time, each judged with the earlier ones in effect.
 - A part whose members name a thing twice, or whose marks are invalid (spec/permissions.md §1.4 Direct mark), applies nowhere.
 - Any other part, a lowering with no verdict or a void one, **applies** at its point where, each hop read as it gives at the part's `ts`:
-  - never, where it is a self-removal or a finalize of an actor its commit's header does not name (spec/commits.md §2), or would apply as explicit, take the grant as restored down and is no lowering (§1.1);
+  - never, where it would apply as explicit, take the grant as restored down and is no lowering (§1.1);
   - **by admin**: every grant of its path, the key hop included, gives admin. A grant write that is no self-removal and no finalize then applies as **explicit**; a self-removal applies where it lowers (spec/permissions.md §2.3 Self-removal); a closing part closes its thing;
   - **as a may-grant grant**: a grant write that does not apply by admin, where spec/permissions.md §2.3 May-grant grant holds;
   - **as a finalize**: where spec/permissions.md §2.3 Finalize holds.
@@ -70,7 +70,7 @@ A role commit with lowerings made as explicit writes carries one list for all of
 - A commit **rests on h** when a part of it does: content, purge requests, addenda and snapshots among them. For a key hop (k, S): every commit k signed as S.
 - A commit is listed whether A still holds its body, dropped it or compacted it. A received commit with a `Split` entry A cannot open (spec/wire.md §4) is listed.
 - Left out: the commits with grant-class parts the list leaves out (§1.8), and those the bound leaves out (below).
-- A commit making no such lowering carries no list (the writer's rule: a receiver checks only that a list sits on a role commit, spec/commits.md §4 Header faults); a write beside one that is no such lowering reads none.
+- A commit making no such lowering carries no list (the writer's rule: a receiver checks only that a list sits on a role commit, spec/commits.md §4 Header faults). A commit with a list makes such lowerings alone, as any write in it that gives below admin is read as one: a grant or raise goes in a commit of its own (the writer's rule).
 - Nothing is exempt and nothing is read as absent: besides R's own commit, R's list alone decides which parts resting on h before R are kept, whatever R's own path rests on.
 - **Received**: A decrypted the commit's header and verified its signature, whether or not it holds, applies or stores its deltas; relaying is not receiving. A commit forgotten at A (spec/history.md §12 Forgetting) is not received, nor an ephemeral commit A restarted since receiving or forgot (spec/sync-compaction.md §2); other ephemeral commits are listed as durable ones (spec/commits.md §2).
 - The list MUST NOT hold a commit A had not received as of T.
@@ -148,12 +148,12 @@ A commit's evidence is what a node needs to judge its paths: the grant writes an
   - every closing part of the actor of each grant above, each with the other grant-class parts of its commit on that thing;
   - the creation records of the thing signed as, of every member of that path and of T, and those up their record chains (record blobs, spec/wire.md §3; never a copy of the minting commit);
   - and closed: the evidence of each grant-class part in the set, for the thing it writes, along the path its own commit states.
-- **Of a signature**: a stamp, a delete (spec/sync-store.md §4) and a signed proof (spec/sync-opens.md §2) each state a path, and the evidence of each is that of a commit stating it.
-- Nothing else: no `keys.0` or `secrets.0` part, no grant of a path the commit does not state, and of a path that ends on the way (spec/commits.md §4 Unjudgeable) its key hop alone.
+- **Of a signature**: a stamp and a delete (spec/sync-store.md §4) each state a path, and the evidence of each is that of a commit stating it.
+- Nothing else: no `keys.0` or `secrets.0` part, and no grant of a path the commit does not state.
 - A commit whose evidence has not arrived is pending (spec/commits.md §4 Unjudgeable).
-- A node that does not hold a thing reads it from the thing's log and from the evidence that the units it holds carry (spec/sync-judgement.md §2 Evidence, Logs); its timeline for that thing runs over the grant writes it holds so, and reads an actor none of whose grant parts it holds as it reads a stranger. "Every grant write" on a grant is every role commit carrying a mark of that actor's secrets (spec/commits.md §2 Marks): one held without its part leaves what turns on it undecided (spec/commits.md §4).
+- **Where it is**: every thing of a path but the last is an actor, or was. So a node judging T holds the evidence in T's roster and in the permissions units T reaches (spec/sync-judgement.md §2), and a node that does not hold an actor reads its timeline from its permissions unit as one that holds it does.
 - A key actor's public keys come with the grant or record that names it, so the evidence of a commit holds what its signature is checked with.
-- A node keeps another thing's records and grant writes only as that thing's log, while it follows it, and as evidence under a unit that carries what they judge.
+- A node keeps another thing's records and grant writes only as that thing's permissions unit, while it syncs it, and as certificates under a kept unit (spec/sync-judgement.md §2 Inside a kept unit).
 
 ## 4. Invalid deltas
 An invalid delta influences nothing; a node keeps of invalid content only what the valid needs, and every role commit whole (What gives).

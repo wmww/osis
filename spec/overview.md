@@ -42,7 +42,7 @@ In the order in which the principles build.
 | spec/sync.md | the one kind of node: what every node guarantees in sync, what a peer can and cannot do, how it holds a thing |
 | spec/sync-set.md | a node holds exactly its node closure |
 | spec/sync-store.md | a unit is synced under its thing's address; a node that cannot read it takes from a writer what the writer signs, judged by the thing's roster as it holds it now |
-| spec/sync-opens.md | a peer is served a thing as its roster, as the serving node holds it, gives the actors the peer proved on this connection |
+| spec/sync-opens.md | a peer is served a thing as its roster, as the serving node holds it, gives the key actors the peer proved on this connection |
 | spec/sync-judgement.md | a reader's store holds what its own judgement says a unit needs; a body leaves it only for a reason every node holding it sees after one exchange (what goes under a unit, what it carries, the judgement, acting on it, logging again, kept in a blind store) |
 | spec/sync-compaction.md | how covering snapshots are made and what they drop; ephemeral commits |
 | spec/sync-streams.md | each open unit is pulled from each peer by one stream; a gap is repaired by reading again |
@@ -75,7 +75,7 @@ The words of vision/abstract-model.md (thing, aspect, commit, delta, reference, 
 ### Commits and history
 - **Accessible history**, or **in history**: the valid deltas every setting since they were made keeps, the current value's among them; **out of history** once not, for good (spec/history.md §3).
 - **Author** of a commit: the thing it is signed as (spec/commits.md §1).
-- **Basis** of a role commit: the role commits of its thing its writer held; the **ends** it **rests on**, those that take someone down, and whether each **stands** in a reading (spec/commits.md §2).
+- **Basis** of a role commit: the role commits of its thing its writer held; the **ends** it **rests on**, those that take a grant down or close the thing, and whether each **stands** in a reading (spec/commits.md §2).
 - **Body**: a commit's blob, its held deltas each in its thing's section (spec/history.md §1 Bodies and deaths).
 - **Carrier**: what keeps a pending commit stored, such as an entry (spec/commits.md §4 Pending storage).
 - **Covered**: a body a valid snapshot speaks for (spec/history.md §5 Covered).
@@ -142,10 +142,9 @@ The words of vision/abstract-model.md (thing, aspect, commit, delta, reference, 
 ### Nodes and sync
 - **Address** of a thing: the name its units go by on the wire (spec/sync.md §1); of a node: a transport URL and its key (spec/sync-transport.md §1).
 - **Blob**: an encrypted commit, chunk, tree node, page or record blob (spec/sync-store.md §1). **Blob ID**: the BLAKE3 hash of a whole one (spec/wire.md §5). **Section**: a commit blob's parts on one thing (spec/crypto.md §4). **Wrap**: a blob's key per unit, sealed or open (spec/crypto.md §4).
-- **Log** of an actor, **follows**, **reaches**: its role commits as nodes that judge by it without holding it are shown them, synced as its **log unit**; which nodes hold it (spec/sync-judgement.md §2 Logs).
 - **Caught up**, **complete pass**, **held elsewhere**: what a node knows of its sources' data (spec/sync-status.md §1, §2).
-- **Certificate**: an entry that carries evidence and no body: a **copy**, a **header-only copy** or a **record blob** (spec/sync-judgement.md §2).
-- **Class** of a blob: durable, ephemeral or relay-only (spec/sync-store.md §1); of a peer at a unit: reader, store or wanted (spec/sync-opens.md §4).
+- **Certificate**: an entry that carries a role commit or record and no body: a **copy**, a **header-only copy** or a **record blob** (spec/sync-judgement.md §2).
+- **Class** of a blob: durable, ephemeral or relay-only (spec/sync-store.md §1); of a peer at a unit: reader, store, open or wanted (spec/sync-opens.md §4).
 - **Dialable key**: a node's P2P transport key, published in its `dial.0` entries (spec/sync-transport.md §1).
 - **Entry**: a blob held under a unit in a node's store; to **log** one is to write it there (spec/sync.md §1).
 - **Known**: the entries a node knows a source holds, each a **row** (spec/sync-judgement.md §4).
@@ -154,7 +153,7 @@ The words of vision/abstract-model.md (thing, aspect, commit, delta, reference, 
 - **Must-hold**, **may-hold**, **must-not-hold**: a node's judgement of each body at a unit (spec/sync-judgement.md §3).
 - **Node closure**: what a node holds, reached from its **node thing** by strongs (spec/sync-set.md §1, §2).
 - **Node log**, **cursor**, **incarnation**: a store's one sequence of entry events, a sealed position in it, and its run since a store start (spec/sync-streams.md §3).
-- **Proof**: what shows a peer acts as an actor: a **signed proof** of a key actor, a **key proof** of a thing actor by a **challenge** (spec/sync-opens.md §2).
+- **Proof**: what shows that a peer holds a key actor: a signature over the connection (spec/sync-opens.md §2).
 - **Readings** of a store: one per side of the forks it holds (spec/sync-store.md §3).
 - **Record** of a pair: what a node keeps of a peer between connections (spec/sync-opens.md §5).
 - **Release**: dropping a thing that left the node closure, once the pass in flight ends (spec/sync-set.md §3).
@@ -167,7 +166,8 @@ The words of vision/abstract-model.md (thing, aspect, commit, delta, reference, 
 - **Stranded**: a node whose role is read and that opens no current key (spec/sync-status.md §4).
 - **Sync set**: the units a node syncs (spec/sync-set.md §2).
 - **Transport key**: the key the transport authenticated for a side of a connection (spec/wire.md §11.1).
-- **Unit**: what nodes sync under one name, a **thing unit**, a **kept unit** or a **log unit** (spec/sync.md §1, spec/sync-set.md §2).
+- **Permissions unit** of an actor: its grants and public keys, in the open; the actors a thing **reaches**: those it is judged by (spec/sync-judgement.md §2).
+- **Unit**: what nodes sync under one name, a **thing unit**, a **kept unit** or a **permissions unit** (spec/sync.md §1, spec/sync-set.md §2).
 - **Want**: whether an announced row's entry is taken (spec/sync-judgement.md §4). **Wanted** thing: one a node needs whose roster it does not hold (spec/sync-opens.md §4).
 - **Writer** of a unit: a node whose role on its thing is write or above (spec/sync.md §1).
 
