@@ -443,13 +443,14 @@ fn any(from: u64, n: u64, r: &Rules, keeps: bool) -> crate::Findings<String> {
 /// sure of; and whatever stands could have applied.
 fn rosters(w: &World, r: &Rules, v: &View, seed: u64, f: &mut crate::Findings<String>) {
     let p = as_walk(w, r, v).pass;
+    let s = sides_of(w, r, &v.held);
     let grants: BTreeSet<Grant> = (0..w.commits.len()).filter_map(|i| w.sets(i)).chain(w.records.iter().copied()).collect();
     for e in grants {
         for ts in (0..75).step_by(6) {
             for role in [Read, Write, Admin] {
                 let pos = (ts, 0, 0);
                 let here = role_at(w, &p, e, pos) >= role;
-                let (sure, may) = some_side(w, r, &v.held, e, pos, role);
+                let (sure, may) = some_side(w, &s, &[e], pos, role);
                 f.count("roles unsure", u64::from(sure != may));
                 if (sure && !here) || (here && !may) {
                     f.failed(vec!["sides: a store does not enclose a side".into()], &format!("seed {seed}"));

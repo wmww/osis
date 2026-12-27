@@ -238,6 +238,59 @@ impl Case {
         }
     }
 
+    /// The sides where some of the undecided takings `on`, all those on one grant, stands (`taken`), or those where none does:
+    /// what surely stands on each of them, and what falls (spec/validity.md §5.3). None where there is no such side. A
+    /// taking may stand by trust alone, whatever strikes it: only of two that strike each other does one surely fall.
+    fn given_that(&self, s: &Settled, on: &[usize], taken: bool) -> Option<Part> {
+        let n = self.needs.len();
+        let (mut up, mut down) = (s.stands.clone(), (0..n).map(|a| !s.stands[a] && !s.open[a]).collect::<Vec<bool>>());
+        let live = |w: &&Way| w.by.is_none_or(|g| s.stands[g] || s.open[g]) && !w.cuts.iter().any(|&c| s.stands[c]);
+        let strikes = |x: usize, y: usize| self.needs[y].iter().any(|n| n.iter().filter(live).all(|w| w.cuts.contains(&x)));
+        // one that strikes what it comes from may fall for that alone
+        let own = |t: usize| {
+            let (mut from, mut k) = (vec![t], 0);
+            while let Some(&a) = from.get(k) {
+                k += 1;
+                for w in self.needs[a].iter().flatten().filter(live) {
+                    if w.cuts.contains(&t) {
+                        return true;
+                    }
+                    from.extend(w.by.filter(|g| !from.contains(g)));
+                }
+            }
+            false
+        };
+        // of each of these, one stands
+        let mut some: Vec<Vec<usize>> = if taken { vec![on.to_vec()] } else { vec![] };
+        if !taken {
+            on.iter().for_each(|&x| down[x] = true);
+        }
+        loop {
+            let mut moved = false;
+            for a in (0..n).filter(|&a| s.open[a]) {
+                if !down[a] && self.strikes[a] && some.iter().any(|l| l.iter().all(|&x| x != a && strikes(x, a) && strikes(a, x))) {
+                    (down[a], moved) = (true, true);
+                }
+                if !down[a] && !self.strikes[a] && (some.iter().any(|l| l.iter().all(|&x| strikes(x, a))) || self.needs[a].iter().any(|n| n.iter().all(|w| w.by.is_some_and(|g| down[g]) || w.cuts.iter().any(|&c| up[c])))) {
+                    (down[a], moved) = (true, true);
+                }
+                if !up[a] && self.needs[a].iter().all(|n| n.iter().any(|w| w.by.is_none_or(|g| up[g]) && w.cuts.iter().all(|&c| down[c]))) && !(self.strikes[a] && own(a)) {
+                    (up[a], moved) = (true, true);
+                    some.push(vec![a]);
+                }
+                if up[a] && down[a] {
+                    return None;
+                }
+            }
+            if taken && on.iter().all(|&x| down[x]) {
+                return None;
+            }
+            if !moved {
+                return Some(Part { low: up, high: down.iter().map(|d| !d).collect(), one: if taken { on.to_vec() } else { vec![] } });
+            }
+        }
+    }
+
     /// The strongly connected parts of the open acts that rest on no open act outside them.
     fn loops(&self, low: &[bool], high: &[bool], open: &[bool]) -> Vec<Vec<usize>> {
         let n = open.len();
@@ -281,6 +334,62 @@ pub struct Built {
     /// Per part, what it takes (the act itself where it gives nothing).
     pub word: Vec<usize>,
     pub case: Case,
+}
+
+/// Some of the sides: what stands on every one of them, what may on one, and takings one of which stands (none: not known).
+struct Part {
+    low: Vec<bool>,
+    high: Vec<bool>,
+    one: Vec<usize>,
+}
+
+/// What stands on every side, and what may on one.
+pub struct Sides {
+    b: Built,
+    /// Per grant that surely was given, that undecided takings are on and that others rest on, the sides where one of them stands, and the others.
+    /// First, all sides at once.
+    parts: Vec<Vec<Part>>,
+}
+
+impl Sides {
+    fn of(w: &World, rules: &Rules, held: &Set) -> Sides {
+        let (b, s) = settled(w, rules, &View { held: held.clone(), trust: Set::new() });
+        let mut on: BTreeMap<Grant, Vec<usize>> = BTreeMap::new();
+        for (k, &i) in b.ids.iter().enumerate().filter(|(k, &i)| takes(w, i) && s.open[b.word[*k]]) {
+            on.entry(w.sets(i).or(w.closes(i).map(|g| (g, g))).unwrap()).or_default().push(b.word[k]);
+        }
+        // (what nobody undecided took by moves no other's: a removed admin may take from everybody)
+        let used: BTreeSet<Grant> = b.ids.iter().enumerate().filter(|(k, &i)| takes(w, i) && s.open[b.word[*k]]).flat_map(|(_, &i)| w.rests(i).iter().flat_map(|&e| [e, (e.0, e.0)])).collect();
+        let sure = |e: Grant| w.is_record(e) || e.0 == e.1 || b.ids.iter().enumerate().any(|(k, &i)| w.sets(i) == Some(e) && gives(w, i) && s.stands[b.act[k]]);
+        let all = vec![Part { low: s.stands.clone(), high: (0..s.open.len()).map(|a| s.stands[a] || s.open[a]).collect(), one: vec![] }];
+        let parts: Vec<Vec<Part>> = on.iter().filter(|x| sure(*x.0) && used.contains(x.0)).map(|x| [true, false].into_iter().filter_map(|t| b.case.given_that(&s, x.1, t)).collect()).collect();
+        Sides { parts: std::iter::once(all).chain(parts).collect(), b }
+    }
+    fn at(&self, x: Id) -> usize {
+        self.b.ids.iter().position(|&i| i == x).unwrap()
+    }
+    /// What holds on some side as far as this tells: of each grant, on those where it was taken or on those where not.
+    /// `ask` is told how to read the acts.
+    fn may(&self, w: &World, ask: &dyn Fn(&Acts) -> Set) -> Set {
+        let of = |k: &Part| ask(&Acts { w, ids: &self.b.ids, gives: &|x| k.high[self.b.act[self.at(x)]], takes: &|x| k.low[self.b.word[self.at(x)]], answers: &|x| k.high[self.b.word[self.at(x)]], one: &|x| k.one.contains(&self.b.word[self.at(x)]) });
+        self.parts.iter().map(|p| p.iter().map(of).reduce(|a, b| a.union(&b).copied().collect()).unwrap_or_default()).reduce(|a, b| a.intersection(&b).copied().collect()).unwrap()
+    }
+    /// What holds on every side.
+    fn surely(&self, w: &World, ask: &dyn Fn(&Acts) -> Set) -> Set {
+        let k = &self.parts[0][0];
+        ask(&Acts { w, ids: &self.b.ids, gives: &|x| k.low[self.b.act[self.at(x)]], takes: &|x| k.high[self.b.word[self.at(x)]], answers: &|x| k.low[self.b.word[self.at(x)]], one: &|_| false })
+    }
+}
+
+/// Whether every grant of `path` gives `r` at `pos` surely, and whether they all may on some side, trusting nothing.
+pub fn some_side(w: &World, s: &Sides, path: &[Grant], pos: Key, r: Role) -> (bool, bool) {
+    let along = |a: &Acts| if path.iter().all(|&e| a.has(e, pos, Some(pos.0), r, false, &|_| false)) { Set::from([0]) } else { Set::new() };
+    (!s.surely(w, &along).is_empty(), !s.may(w, &along).is_empty())
+}
+
+/// The sides of what `held` holds.
+pub fn sides_of(w: &World, rules: &Rules, held: &Set) -> Sides {
+    Sides::of(w, rules, held)
 }
 
 /// A removal, a leave, a close, or a write putting an end: what can strike an act.
@@ -493,7 +602,7 @@ pub(super) fn as_walk(w: &World, rules: &Rules, v: &View) -> Walk {
     let at = |x: Id| b.ids.iter().position(|&i| i == x).unwrap();
     let may = |e: Grant, pos: Key, ts: u32| {
         let gives = |x: Id| s.stands[b.act[at(x)]] || s.open[b.act[at(x)]];
-        Acts { w, ids: &b.ids, gives: &gives, takes: &|x| s.stands[b.word[at(x)]], answers: &|_| false }.has(e, pos, Some(ts), Role::Read, false, &|_| false)
+        Acts { w, ids: &b.ids, gives: &gives, takes: &|x| s.stands[b.word[at(x)]], answers: &|_| false, one: &|_| false }.has(e, pos, Some(ts), Role::Read, false, &|_| false)
     };
     let bare: Set = b.ids.iter().enumerate().filter(|(k, _)| !s.stands[b.act[*k]]).map(|x| *x.1).collect();
     // one that gives from a later date gives nothing past a later act on its grant
@@ -574,6 +683,8 @@ struct Acts<'a> {
     takes: &'a dyn Fn(Id) -> bool,
     /// The removals that stand where one helps content: it answers an earlier one.
     answers: &'a dyn Fn(Id) -> bool,
+    /// Removals of which one stands, whichever: they strike what they all would. (None: not so.)
+    one: &'a dyn Fn(Id) -> bool,
 }
 
 impl Acts<'_> {
@@ -591,14 +702,18 @@ impl Acts<'_> {
         }
         let finalize = |x: Id| matches!(w.commits[x].kind, Kind::Grant { finalize: true, .. });
         let on = |x: &Id| w.sets(*x) == Some(e) && !finalize(*x);
-        let takes = |x: &Id| takes(w, *x) && (self.takes)(*x);
-        if w.expires.get(&e.0).is_some_and(|&x| pos.0 >= x) || self.ids.iter().any(|&c| w.closes(c) == Some(e.0) && (self.takes)(c) && w.commits[c].ts < pos.0) {
+        if w.expires.get(&e.0).is_some_and(|&x| pos.0 >= x) {
             return false;
         }
-        let free = |g: Option<Id>| !self.ids.iter().any(|&x| {
-            let after = w.key(x) > pos;
-            on(&x) && takes(&x) && Some(x) != g && w.key(x) != pos && g.is_none_or(|g| w.key(g) < w.key(x)) && value(x) < r && !(after && (!later || w.leave(x) || w.lowers(x).is_none())) && !(later && answered(x))
-        });
+        let one = self.ids.iter().any(|&x| (self.one)(x));
+        let free = |g: Option<Id>| {
+            let cut = |x: Id| {
+                let after = w.key(x) > pos;
+                (w.closes(x) == Some(e.0) && w.commits[x].ts < pos.0)
+                    || on(&x) && takes(w, x) && Some(x) != g && w.key(x) != pos && g.is_none_or(|g| w.key(g) < w.key(x)) && value(x) < r && !(after && (!later || w.leave(x) || w.lowers(x).is_none())) && !(later && answered(x))
+            };
+            !self.ids.iter().any(|&x| cut(x) && (self.takes)(x)) && !(one && self.ids.iter().all(|&x| !(self.one)(x) || cut(x)))
+        };
         (w.is_record(e) && free(None)) || self.ids.iter().any(|&g| on(&g) && (self.gives)(g) && gives(w, g) && w.key(g) < pos && value(g) >= r && free(Some(g)))
     }
 
@@ -664,7 +779,7 @@ impl Standing {
     pub fn role(&self, w: &World, e: Grant, pos: Key, ts: Option<u32>) -> Role {
         // (a grant nothing is on: its thing may be closed still)
         let ids = self.on.get(&e).unwrap_or(&self.ids);
-        let acts = Acts { w, ids, gives: &|x| self.gives.contains_key(&x), takes: &|x| self.takes.contains(&x), answers: &|_| false };
+        let acts = Acts { w, ids, gives: &|x| self.gives.contains_key(&x), takes: &|x| self.takes.contains(&x), answers: &|_| false, one: &|_| false };
         [Role::Admin, Role::Write, Role::Read].into_iter().find(|&r| acts.has(e, pos, ts, r, false, &|_| false)).unwrap_or(Role::None)
     }
     /// The first point of grant `e` for role `r`.
@@ -679,35 +794,15 @@ impl Standing {
 /// `Acts::upheld` in the settled reading a pass was made from.
 pub(super) fn upheld(w: &World, p: &Pass, hops: &[Grant], pos: Key, ts: u32, r: Role, names: &dyn Fn(Id) -> bool) -> bool {
     let a = p.stand.as_ref().expect("a pass of this rule");
-    Acts { w, ids: &a.ids, gives: &|x| a.gives.contains_key(&x), takes: &|x| a.takes.contains(&x), answers: &|x| a.takes.contains(&x) }.upheld(hops, pos, ts, r, names)
-}
-
-/// Whether grant `e` gives `r` at `pos` surely, and whether it may on some side, trusting nothing.
-pub fn some_side(w: &World, rules: &Rules, held: &Set, e: Grant, pos: Key, r: Role) -> (bool, bool) {
-    let (b, s) = settled(w, rules, &View { held: held.clone(), trust: Set::new() });
-    let at = |x: Id| b.ids.iter().position(|&i| i == x).unwrap();
-    let read = |sure: bool| {
-        let gives = |x: Id| s.stands[b.act[at(x)]] || (!sure && s.open[b.act[at(x)]]);
-        let takes = |x: Id| s.stands[b.word[at(x)]] || (sure && s.open[b.word[at(x)]]);
-        Acts { w, ids: &b.ids, gives: &gives, takes: &takes, answers: &|_| false }.has(e, pos, Some(pos.0), r, false, &|_| false)
-    };
-    (read(true), read(false))
+    Acts { w, ids: &a.ids, gives: &|x| a.gives.contains_key(&x), takes: &|x| a.takes.contains(&x), answers: &|x| a.takes.contains(&x), one: &|_| false }.upheld(hops, pos, ts, r, names)
 }
 
 /// Plain content and addenda judged by the same sentence as acts, needing write: what stands, and what may on
 /// some side of an open fork. Two clauses are content's own: an addendum answers a removal, and a path granted
 /// again counts from its first point (spec/validity.md §2.2, §2.4).
 pub fn content_of(w: &World, rules: &Rules, v: &View) -> (Set, Set) {
-    let (b, s) = settled(w, rules, v);
-    let at = |x: Id| b.ids.iter().position(|&i| i == x).unwrap();
-    let read = |sure: bool, vouch: &Set| -> Set {
-        // a giver stands and a striker does not, by what is known (`sure`), or by what may be
-        let gives = |x: Id| s.stands[b.act[at(x)]] || (!sure && s.open[b.act[at(x)]]);
-        let takes = |x: Id| s.stands[b.word[at(x)]] || (sure && s.open[b.word[at(x)]]);
-        // (one removal strikes and answers: each is read by itself)
-        let answers = |x: Id| s.stands[b.word[at(x)]] || (!sure && s.open[b.word[at(x)]]);
-        let acts = Acts { w, ids: &b.ids, gives: &gives, takes: &takes, answers: &answers };
-        let first = |e: Grant, pos: Key| w.is_record(e) || b.ids.iter().any(|&g| w.sets(g) == Some(e) && self::gives(w, g) && gives(g) && matches!(w.commits[g].kind, Kind::Grant { role, .. } if role >= Role::Write) && w.key(g) < pos);
+    let read = |acts: &Acts, vouch: &Set| -> Set {
+        let first = |e: Grant, pos: Key| w.is_record(e) || acts.ids.iter().any(|&g| w.sets(g) == Some(e) && self::gives(w, g) && (acts.gives)(g) && matches!(w.commits[g].kind, Kind::Grant { role, .. } if role >= Role::Write) && w.key(g) < pos);
         let again = |hops: &[Grant], pos: Key| hops.iter().all(|&e| acts.has(e, (u32::MAX, 0, 0), None, Role::Write, false, &|_| false) && first(e, pos));
         v.held.iter().copied().filter(|&x| w.well(x) && matches!(w.commits[x].kind, Kind::Content | Kind::Addendum { .. })).filter(|&x| {
             let pos = w.pos(x);
@@ -717,16 +812,18 @@ pub fn content_of(w: &World, rules: &Rules, v: &View) -> (Set, Set) {
             acts.upheld(hops, pos, w.commits[x].ts, Role::Write, &names) || again(hops, pos)
         }).collect()
     };
-    // (its writer's path gives write just before it)
-    let gave = |a: Id, sure: bool| {
-        let gives = |x: Id| s.stands[b.act[at(x)]] || (!sure && s.open[b.act[at(x)]]);
-        let takes = |x: Id| s.stands[b.word[at(x)]] || (sure && s.open[b.word[at(x)]]);
-        let acts = Acts { w, ids: &b.ids, gives: &gives, takes: &takes, answers: &|_| false };
-        rest_of(w, rules, a).iter().all(|&e| acts.has(e, w.pos(a), Some(w.commits[a].ts), Role::Write, false, &|_| false))
-    };
-    let addenda = |of: Set, sure: bool| -> Set { of.iter().copied().filter(|&a| matches!(w.commits[a].kind, Kind::Addendum { .. }) && gave(a, sure)).collect() };
-    let (low, high) = (read(true, &Set::new()), read(false, &Set::new()));
-    (read(true, &addenda(low, true)), read(false, &addenda(high, false)))
+    // (an addendum's writer's path gives write just before it)
+    let gave = |acts: &Acts, a: Id| matches!(w.commits[a].kind, Kind::Addendum { .. }) && rest_of(w, rules, a).iter().all(|&e| acts.has(e, w.pos(a), Some(w.commits[a].ts), Role::Write, false, &|_| false));
+    let all = |acts: &Acts| read(acts, &read(acts, &Set::new()).iter().copied().filter(|&a| gave(acts, a)).collect());
+    if !v.trust.is_empty() {
+        // a node's own reading: an undecided act is read as helps, and as hinders
+        let (b, s) = settled(w, rules, v);
+        let part = Part { low: s.stands.clone(), high: (0..s.open.len()).map(|a| s.stands[a] || s.open[a]).collect(), one: vec![] };
+        let s = Sides { b, parts: vec![vec![part]] };
+        return (s.surely(w, &all), s.may(w, &all));
+    }
+    let s = Sides::of(w, rules, &v.held);
+    (s.surely(w, &all), s.may(w, &all))
 }
 
 /// The open forks: each open loop's removals, leaves, ends and closes, any of which a user may

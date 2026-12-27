@@ -6,6 +6,7 @@ use Role::{Admin, None as Out};
 
 mod features;
 mod later;
+mod sides;
 mod live;
 mod writers;
 
