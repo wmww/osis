@@ -1,5 +1,5 @@
 # A writer boxes an actor left out at a key the removed party opens
-> Summary: A writer of T that lacks part of what a rotation's author knew of an actor M seals T's key to a key of M that a removed party opens. The rule to build is below: a rotation names how the actors it leaves out lead back, and a writer leaves out an actor it was told of and has not heard. Modelled, a fork too (not to its end); the build waits for the new role judgement.
+> Summary: A writer of T that lacks part of what a rotation's author knew of an actor M seals T's key to a key of M that a removed party opens. The rule to build is below: a rotation names how the actors it leaves out lead back, and a writer leaves out an actor it was told of and has not heard. Modelled, a fork too (not to its end); built, two of its clauses proved wrong (What building it showed).
 > Priority: normal
 > Tags: security, keys, engine
 
@@ -51,6 +51,18 @@ In the engine's key world, each failing with the part of the rule in brackets un
 - **Naming the role commits** its author held: as safe while the wait lasts, but the wait must end at a pass, and then the ring example leaks.
 - **Sealing only to keys made after the key boxed** (`after`): every actor would rotate for each box, and readers whose actor owes none are shut out.
 - **A mark of a close that leaves its actor out until heard**: naming the closed thing's keys does the same with no clause of its own.
+
+## What building it showed
+Built as written on the local branch `keys-fixes-told` (no spec text yet), with an engine test for each of Tests owed but the osis-keys ones. Two clauses are wrong.
+
+**§9 What goes keeps rotations times readers.** Every reader is an actor, so every rotation's part seals to all of them. Remove P from X: nothing boxes P again, so the rotation before the removal stays whole until its author may write X on no side. Each removal keeps one more. Measured on one thing by one admin, half of the readers removed one by one: of 5 readers, 4 parts with 13 boxes named, where 1 with 3 is kept without the clause; of 11, 7 with 52 against 1 with 6. That breaks Growth (spec/keys.md, Properties). Rotations while an actor is left out are kept alike, for as long as each names it.
+- Letting go what is told of an actor that reads X no more: leaks where P is an actor removed and granted again by a writer that was told of its newer key and has not heard it. In the model: M {A, D, R}, T {B, D, M}; D removes A from M and then M from T, B grants M read on T.
+- Letting a later name do as a later box does: `closed` fails `Told-gone` again.
+- Untried: what is told in an aspect of its own, so that a kept part is as small as what it tells, and a removal telling of the keys of whom it takes. A new one goes through the model first.
+
+**§4 Due makes writers rotate without end.** N reads X, M reads N, X reads M; #0 writes all three, #1 and #3 write X alone. #0 rotates all, and X's new key x1 closes the ring. #1 and #3 hear of M's and N's keys before x1, so each makes a key of X that names them as leading back to x1. That is true, and x1 is current: nobody is left out for it. But the clause asks for a rotation of M for any name of its current key, so after a pass #0 makes the ring anew, and #1 and #3 do the same again. The test is engine `keys::boxes::a_ring_through_a_writer_that_holds_one_thing`. The model shares all at once where it looks for rest (`settle`), so its `Bounded` cannot see it.
+- Asking for it only where the name leads a current key of M back to a key of X that is not current ends it: all engine `keys::` tests pass so, on the branch. Not modelled.
+- "A pass of M has ended" must mean one begun since the name came. The branch reads it so.
 
 ## Is there something simpler above it?
 No, short of giving up on what rings give. People need them where two groups are members of each other (teams, realms). First-party accounts and tags avoid them. In a ring everybody reads everything, so nothing is gained by it beyond joining two memberships.
