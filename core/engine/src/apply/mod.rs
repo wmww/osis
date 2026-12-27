@@ -946,9 +946,8 @@ fn thing_wait(
     record: &dyn Fn(&Tid) -> Option<CreationRecord>,
     chain_rec: &dyn Fn(&Tid, &crate::engine::State) -> Option<CreationRecord>,
 ) -> Option<Reason> {
-    // a destroyed thing is unknown but to its role commits (`retention::destroy`); a minting never restores it, so one waits
-    let destroyed = || (h.role.is_none() || a.ak.as_str() == osis_commit::retention::CREATED) && core.destroyed(&a.tid);
-    if record(&a.tid).is_none() || destroyed() {
+    // a destroyed thing is unknown but to its role commits (`retention::destroy`)
+    if record(&a.tid).is_none() || h.role.is_none() && core.destroyed(&a.tid) {
         return Some(Reason::UnknownCreated(a.tid));
     }
     // every record up its chain, as far as the walk goes (`osis_base::record_chain`)

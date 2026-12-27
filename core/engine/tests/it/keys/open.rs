@@ -630,3 +630,42 @@ fn a_removal_resting_on_a_grant_that_fell_since() {
     w.sync(5);
     assert!(w.has(5, &last) && w.role(5, "t", "#1").is_none(), "{:?}", w.nodes[5].engine.pending());
 }
+
+// spec/keys.md §7, §9: the same of a key the other side of a fork made is boxed to nobody. #1, that made j, removes #0 from X
+// with K; #0 removes #1, neither having heard. #2 read under K first and takes #0's side: it boxes #3 at none of #1's keys.
+#[test]
+fn a_fallen_key_of_the_other_side_is_boxed_to_nobody() {
+    let mut w = World::new(4);
+    w.make(&["M", "X"]);
+    w.given(&[("M", "#1", Write), ("X", "M", Read), ("X", "#1", Admin), ("X", "#2", Admin)]);
+    let m = w.things["M"];
+    w.gone.extend(0..4);
+    let ends = w.aside(0, |w| w.removes(0, "X", "#1"));
+    let made = w.aside(1, |w| {
+        w.nodes[1].engine.rotate_now(&m).unwrap();
+        w.nodes.iter().for_each(|p| p.clock.advance(1_000));
+        w.removes(1, "X", "#0");
+    });
+    let made: Vec<_> = made.into_iter().filter(|p| CommitBlob::decode(&p.bytes).unwrap().header.aspects[0].tid != m).collect();
+    let k = *w.keys_at(1, "X").first().unwrap();
+    let pass = w.nodes[2].engine.open_pass();
+    for p in &made {
+        w.serves(2, p).unwrap();
+    }
+    let c = w.writes(2, "X", "under K").unwrap();
+    assert_eq!(w.nodes[2].engine.package(&c).unwrap().unwrap().under.first().unwrap().2, k);
+    w.nodes[2].engine.close_pass(pass).unwrap();
+    for p in &ends {
+        w.serves(2, p).unwrap();
+    }
+    w.sides(2, 0);
+    assert!(!w.keys_at(2, "X").contains(&k) && w.nodes[2].engine.opens(&w.things["X"], &k));
+    let grants = w.aside(2, |w| w.grants_with(2, "X", "#3", Read, History::All));
+    let boxed = |p: &Package| {
+        let b = CommitBlob::decode(&p.bytes).unwrap();
+        let ai = b.header.aspects.iter().position(|a| a.ak.as_str() == "keys.0")?;
+        Some(ct::KEYS.decode(&part(&b, ai)?).unwrap().sealed_to.into_keys().map(|x| x.key).collect::<BTreeSet<_>>())
+    };
+    let boxed: BTreeSet<KeyId> = grants.iter().filter_map(boxed).flatten().collect();
+    assert!(!boxed.is_empty() && !boxed.contains(&k), "{boxed:?}");
+}

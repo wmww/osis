@@ -1,6 +1,6 @@
 //! Share links (spec/links.md, spec/wire.md §10): K, an actor minted with the sharer's thing, granted on
 //! the target; L, the key actor of the link's seed, granted on K with may-grant. Redeeming is a
-//! may-grant grant signed as K by L, its own grant removed in the same commit where the link is single
+//! may-grant grant signed as K by L, its own grant removed beside it where the link is single
 //! use; finalizing it and removing a joiner are lowerings by a sharer node.
 
 use super::{Done, put_grant};
@@ -65,7 +65,7 @@ impl Engine {
     }
 
     /// Redeems a link whose K and target are held (`redeemable`): as L, a may-grant grant of `joiner` on
-    /// K with the link's role; `single_use` also removes L's own grant in the same commit. Leaves
+    /// K with the link's role; `single_use` also removes L's own grant, in the same transaction. Leaves
     /// the seed held as it was: a redeemer proves L until its join is at a source (spec/links.md §2).
     pub fn redeem(&mut self, link: &ShareLink, joiner: impl Into<Actor>, single_use: bool) -> Result<Done> {
         let l = KeyActor::from_seed(&link.seed).id();

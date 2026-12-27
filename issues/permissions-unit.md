@@ -1,5 +1,5 @@
 # An actor's grants in the open: the permissions unit
-> Summary: The build that brings the code to the spec: an actor's log becomes its permissions unit, whole and open to whoever knows its tid (vision/permissions.md), and what hid grants goes. What the checks found, what to delete and where, the order, the tests owed.
+> Summary: The build that brings the code to the spec: an actor's log becomes its permissions unit, whole and open to whoever knows its tid (vision/permissions.md), and what hid grants goes. What the checks found, what stays, the order, the tests owed.
 > Priority: normal
 > Tags: perm, keys, sync, engine
 
@@ -32,22 +32,10 @@ Models: core/test/tla/keys (`served.py`, `withheld.py`, `taken.py`; README.md th
 - **Ended grants count for reach**, a thing's own history included, and so does every grant write that could have applied, applied or not. Eve removes Bob; Bob, not having heard, makes team N an admin of M; Nina, in N, removes Carol; Hal, an admin who has not heard either, removes Dave, and his commit names Nina's. Where Eve's removal is held Bob's grant applies nowhere. Were N not reached for that, Nina's commit is refused, and Hal's removal and all he writes after it pend for good (modelled, `nested` in `taken.py`).
 - Reading by an actor is not holding it: a node that reads X only through M still wants M's own unit for its boxes.
 - **What is taken is what is logged and served**, a thing's own roster and a permissions unit alike: every role commit that could have applied (spec/validity.md §1.9). Say Hal has since joined N, and heard that who granted Nina there had been removed before. Logged by what applies, his node would let Nina's grant go and still serve his removal of Dave, which rests on it: nobody could take that (modelled, `dropping` in `taken.py`).
-- **What could have applied reads no side, list or clock**, so nodes that hold the same log the same, whatever fork they are on, and holding more never takes a commit out. `Meta::gives` and the walk's record of what some pass applied (osis-perm, roles-model `ever`) decide nothing any more: they go, but where a test uses them as an oracle.
+- **What could have applied reads no side, list or clock**, so nodes that hold the same log the same, whatever fork they are on, and holding more never takes a commit out.
 - **A role commit's pages and list pieces travel with it**, in a permissions unit and to a blind store, without a stamp: some fifty grants to key actors page a `roles.0` part, and whoever lacks a page holds neither the commit nor any that names it.
 - **A dialer reads what an asker brings before it closes.** Alice dials Bob, whose grant she lacks: they share M's unit by his asking alone, and it holds the grant.
 - **A refused role commit is not held**, so its want keeps the grants it lacked: a grant write that comes wakes those waiting on that grant alone, and what it lets through wakes the next. Judging all refused ones again at each grant would let a stranger set the cost.
-
-## What goes, and where
-| What | Code |
-|---|---|
-| A grant's `secret`, marks, ends, `closes`, `Opens` | core/commit `header.rs` (`RoleHead`, `Opens`, `mark_secret`, `grant_mark`), `builder.rs`; schema/core.osis; engine `flows/grants.rs` (`opens`, `grant_secret`), `flows/mod.rs` (`secret_for`) |
-| Box names | core/keys `names.rs` whole, `unnamed` in `held.rs` and `Why::Unnamed` in `judge.rs`; engine `keys/read.rs` (`box_secrets`, `names`) |
-| Undecided parts and ends, leaves judged by headers | engine `apply/validity.rs` (`undecided`, `applies_undecided`, `turns_on`, `may_put`, `leaver`); core/perm `types.rs` (`End`: `No`, `Withheld`, `Gone`); `RoleLog::freeze` in core/keys `basis.rs`, frozen being "lacks what it names" |
-| Evidence under units, rings among it, header-alone copies of a path that ends | engine `closure/evidence.rs` nearly whole, with `Acts`; `log_parts`, `divides`, `SeenBy`, `own_boxes`, `opened_on` in `closure/units.rs`; `per_unit/units.rs`, `per_unit/rows.rs` |
-| Actor names, challenge, claimed paths | sync `opens/prove.rs` whole; core/crypto `proofs.rs` all but `proof_digest`; core/proto `msg.rs` (Actors, Challenge, Answer); engine `sync/presented.rs`: a peer is its key actors, and `counts_as` its walk along the grants held, every role in it |
-| The shower's own grants, a Show of actors' commits | sync `opens/show.rs`; engine `shown_grants`, the second argument of `take_shown`, `own` in `sync/peers.rs` `shown` |
-| A destruction as content, its header-only copies and the witness's | engine `per_unit/units.rs` (`role_entry`: role commits alone), `sync/mod.rs` (`purges`), `retention/destroy.rs` (`kept_whole`, `judged_destroyed`), `apply/mod.rs` (`thing_wait`); core/commit: the section of no part |
-| Wanting an actor for grants not shown | `may_give` in `closure/units.rs` |
 
 ## What stays
 Each looks part of the above and has another reason.
@@ -59,14 +47,12 @@ Each looks part of the above and has another reason.
 
 ## Build order
 Delete first, each crate straight to its end state; main's gate is not run between.
-1. schema, core/commit, core/keys, core/crypto, core/proto, core/perm: the formats and what reads them, with the vectors.
-2. Engine, judging: a role commit is held whole or not at all; validity over grants as held; frozen; `rests`; tips that do not count (`ThingKeys::tips`, `unspent`, `Meta::parts_give`); what could have applied (a running answer beside the walk, by the hops of each part), and by it what is taken, at a store too; a destroyed thing's role commits, whatever their stamp. Then the notes' engine-roles.md.
-3. Engine, units: reach as a plain walk over the grant writes that could have applied; a thing's roster as every role commit held of it, the permissions unit as copies of an actor's; nothing of it under other units but a kept one.
-4. Sync: proofs, roles by the walk, Naming (what a wanted thing brings beside it too) and Answering, Ended and Show for things that are no actors. `UnitKind::Log` and class follower become the permissions unit and class open.
-5. core/osis and above. Destroying a thing is a role commit, so it leaves `Write` and is a call of its own on the database, as `grant` is: a `Write` stays one commit, and never splits (notes/api.md). Then notes/sync-opens.md, notes/node-closure.md, notes/sync.md, notes/architecture.md, and every other note naming logs or followers.
+1. The formats and what reads them, judging, and units, in every crate below sync and in the engine: built.
+2. Sync: proofs, roles by the walk, Naming (what a wanted thing brings beside it too) and Answering, Ended and Show for things that are no actors. `UnitKind::Log` and class follower become the permissions unit and class open.
+3. core/osis and above. Destroying a thing is a role commit, so it leaves `Write` and is a call of its own on the database, as `grant` is: a `Write` stays one commit, and never splits (notes/api.md). Then notes/sync-opens.md, notes/node-closure.md, notes/sync.md, notes/architecture.md, and every other note naming logs or followers.
 
 ## Where the build is
-**Steps 1 to 3 are done**: schema, commit, keys, crypto, proto, perm and engine compile without warnings and their default tests pass. **Step 4 (osis-sync) is begun**: its library compiles, and **nothing of it has run**; its tests do not compile. Step 5 is untouched.
+**Step 1 is done**. **Step 2 (osis-sync) is begun**: its library compiles, and **nothing of it has run**; its tests do not compile. Step 3 is untouched.
 
 What the engine gives sync now:
 - `Ingested::Refused(commit, grants)`: a role commit no part of which could have applied, held nowhere, with the grants (actor, thing) that lacked a write; a pair (M, M) is a missing making of M. One whose path's records are not here pends instead, as long as the pass.
@@ -80,8 +66,6 @@ In osis-sync, `opens/prove.rs` and the stamps' paths (store/follow.rs) are gone,
 - **At a blind store** (spec/sync-store.md §3, §6): a delete of a role entry is refused with 1; the store strips and drops spent role commits itself, leaving a tombstone; only role commits and records go unstamped, so a purge request needs a stamp.
 - Naming a permissions unit beside a wanted thing in `begin_round` is written and not run. Two sides that each named a unit for a thing, and have none any more, go on naming it for each other's sake: harmless, as it counts for nothing.
 - The harness shares `common/ear.rs` and `common/forge.rs` with the engine's tests. The ear is brought over: `named`, `shown`, `served`; `asked` and `stamped` are gone.
-
-In the engine, still to do: `retention/needed.rs` counts every held grant write as naming an actor, where spec/history.md §12 counts those that could have applied (it keeps a record too many, no more).
 
 ## Tests owed
 Each fails with its rule undone. Those of the engine and perm are written (engine `keys/open.rs`, `keys/peers.rs`, `keys/withheld.rs`; perm `paths/making.rs`) and pass, but most were not run with their rule undone yet (`tools/mutate.py`). Seen to fail so: `making.rs`; `a_refused_role_commit_is_taken_once_its_grants_come` (a reader's boxes take no commit); `a_header_alone_stops_nobody`; `a_frozen_key_is_kept`; `a_key_whose_record_went_is_not_carried_across_a_fork`; `a_second_destruction_stands_once_the_first_falls`. **Too weak**: `a_key_sealed_to_one_not_heard_of_is_carried_once_that_comes` passes with `rests` never saying unheard. They are for a holder, a node with the permissions unit and a blind store as the engine tests have them; what is below of sync (units that travel, stamps, passes, pages, a store alone) is not written.
