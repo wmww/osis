@@ -10,7 +10,10 @@ One job over vision's words, the code and every text, with the renames that wait
 1. **The lists first**: notes/terms.md, this file and `tools/policy.py` say the same, by vision/. Today they do not: the table below turns **holder** into **actor** and the list under Gone turns **actor** into **holder**; notes/terms.md itself says "members". Old words come back through such texts, so one list is better than three.
 2. **From Tess**: **group** is gone for good and keeps coming back. **roster** is now a thing's **grants**. **Inside** an actor or a thing, for having a role on it, is no concept. **team** is fine as an example, never in core outside tests and examples.
 3. **To judge the same way**, by whether vision/ has them: **member**, **holder**, **reader** and **writer** as kinds, **ring**, **left out**, **box**, **taking** and **giving**, **may-grant** (vision: deputize), **finalize**, **record chain**, **side**. A concept that is needed and unnamed in vision/ goes to Tess as a proposal; one that is not needed goes.
-4. Where a word can be told apart by a search, `tools/policy.py` refuses it. `group` has honest uses (grouping bytes, a module), so say what is refused.
+4. Where a word can be told apart by a search, `tools/policy.py` refuses it. **group** in particular, best left with no use at all in core, as each keeps the word alive:
+   - The old sense: core/perm/tests/it/paths/close.rs ("groups that hold roles"), and what a full read of the some 350 lines with the word turns up. A search by phrases misses most.
+   - Of its own, by a look at each: `Group` in a commit's header, what the commit writes on one thing (spec/wire.md §4, core/commit, core/proto); `engine::group`, macros that declare a module's indexes and memos; expiries and pages in core/crdt. Another word for each: the header's is **the thing's part** or an entry.
+   - core/commit/src/groups.rs says nothing of groups: it holds a blob's expiry and what a purge leaves.
 
 ## Still in the repo
 | Old | New | Where | To remove it |
