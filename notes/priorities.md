@@ -22,7 +22,9 @@ Runs and reviews from before the simplification do not count. **Stop and bring i
 Once landed: delete issues/simple-keys-build.md and the local branches kept for it on the machine that runs it (`never-held`, `never-held-2`, `forks-model`, `joint-properties`, `roster-served-model`).
 
 ## After landing, in this order
-1. **Two admins removing one actor apart is no fork** (issues/two-removals-of-one-actor-fork.md, critical): users meet it with nobody hostile. Modelled and attacked before it is built.
+1. **Which acts of a removed actor stand**, one rule for two critical faults that users meet with nobody hostile. Modelled and attacked before it is built; a rule that weakens a promise goes to Tess.
+   - A removal undoes what the removed actor granted on things the remover does not sync (issues/removal-undoes-grants-on-things-not-synced.md).
+   - Two admins removing one actor apart make a fork (issues/two-removals-of-one-actor-fork.md).
 2. **Vision's words**, in one pass with nothing else in flight: revoke (issues/rename-removal-to-revoke.md), seal (issues/rename-boxed-and-actor-key-to-seal.md), node root (issues/rename-node-thing-to-node-root.md), and grants for roster, the aspect included (vision/permissions.md).
 3. **Post-quantum crypto and 192-bit tids** (issues/post-quantum-crypto.md, issues/crypto-crates-safety.md): early, as it changes every format and size. Crates, then signatures and tids, then the transport.
 4. **The rest of who may do what**, one line of work: deputize (issues/deputize.md), then the public as a normal actor (issues/public-as-normal-actor.md), then the walk's open readings (issues/walk-open-readings.md).
