@@ -119,8 +119,8 @@ fn a_copied_or_restored_store_keeps_its_records_as_of_the_copy() {
     assert!(t.record(&b).unwrap().is_none());
 }
 
-// the index finds the records holding one row by its unit, tag and exact key: a longer key
-// under the same prefix is another row
+// the index finds the records holding one row by its unit, tag and exact key (a longer key
+// is another row), and each unit a key is held about
 #[test]
 fn the_index_finds_records_by_exact_row() {
     let (_d, mut rng, mut s) = fresh(cfg());
@@ -130,7 +130,8 @@ fn the_index_finds_records_by_exact_row() {
     t.record_put_row(&a, b'k', &l(1), &[5; 32], vec![]).unwrap();
     t.record_put_row(&b, b'k', &l(1), &[5; 32], vec![]).unwrap();
     t.record_put_row(&b, b'k', &l(1), &[6; 32], vec![]).unwrap();
-    t.record_put_row(&a, b'm', &l(1), b"x", vec![]).unwrap();
+    t.record_put_row(&b, b'k', &l(2), &[5; 32], vec![]).unwrap();
+    t.record_put_row(&a, b'k', &l(3), &[5; 33], vec![]).unwrap();
     let mut both = t.records_with_row(&l(1), b'k', &[5; 32], 10).unwrap();
     both.sort();
     let mut want = vec![a, b];
@@ -138,9 +139,15 @@ fn the_index_finds_records_by_exact_row() {
     assert_eq!(both, want);
     assert_eq!(t.records_with_row(&l(1), b'k', &[6; 32], 10).unwrap(), [b]);
     assert_eq!(t.records_with_row(&l(1), b'k', &[5; 32], 1).unwrap().len(), 1, "at most the limit");
-    assert!(t.records_with_row(&l(1), b'm', b"", 10).unwrap().is_empty(), "a longer key is another row");
+    let held = |t: &mut osis_store::Transaction<'_>| t.records_with_key(b'k', &[5; 32]).unwrap().into_iter().collect::<BTreeSet<_>>();
+    assert_eq!(held(&mut t), BTreeSet::from([(l(1), a), (l(1), b), (l(2), b)]), "a longer key is another row");
     assert!(t.record_remove_row(&b, b'k', &l(1), &[6; 32]).unwrap());
     assert!(t.records_with_row(&l(1), b'k', &[6; 32], 10).unwrap().is_empty());
+    // one of b's rows about unit 1 went: the other still goes with the unit
+    t.records_forget_unit(&l(1), b"").unwrap();
+    assert_eq!(held(&mut t), BTreeSet::from([(l(2), b)]));
+    t.record_remove(&b).unwrap();
+    assert!(held(&mut t).is_empty());
 }
 
 // the lookup reads the records of the proven things, however many others the node keeps
@@ -226,19 +233,4 @@ fn any_row_moves_only_as_it_can_turn() {
         assert!(!ask(&mut t));
         assert_eq!(runs(), 1, "the last went");
     }
-}
-
-// `records_any_row` finds a row whose index entry sorts after a page of longer keys' entries
-#[test]
-fn any_row_reads_past_a_page_of_longer_keys() {
-    let (_d, mut rng, mut s) = fresh(cfg());
-    let a = create(&mut s, &mut rng, 1, 1);
-    assert!(a[0] > 0, "the seeded id sorts after the longer keys");
-    let mut t = s.transaction(&mut rng).unwrap();
-    for i in 0..300u16 {
-        t.record_put_row(&a, b'k', &l(1), &[&[0u8][..], &i.to_be_bytes()].concat(), vec![]).unwrap();
-    }
-    assert!(!t.records_any_row(&l(1), b'k', b"").unwrap());
-    t.record_put_row(&a, b'k', &l(1), b"", vec![]).unwrap();
-    assert!(t.records_any_row(&l(1), b'k', b"").unwrap());
 }

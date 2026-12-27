@@ -15,6 +15,22 @@ impl Engine {
         self.core.ix.closure.left().keys().copied().collect()
     }
 
+    /// Whether `t` left the node closure and is not released yet. A stamped read.
+    pub fn has_left(&self, t: &Tid) -> bool {
+        self.core.ix.closure.left_at(t).is_some()
+    }
+
+    /// The things that left the node closure since `f`'s last read; its first gives every one not released yet.
+    pub fn left_added(&self, f: &mut Option<osis_base::memo::Feed<Tid>>) -> Vec<Tid> {
+        match f {
+            Some(f) => f.added(),
+            None => {
+                *f = Some(self.core.ix.closure.left_feed());
+                self.left_closure().into_iter().collect()
+            }
+        }
+    }
+
     /// Releases each of `ts` still outside the node closure (spec/sync-set.md §3): it and what
     /// it was named holder on are judged in the same transaction by what the node holds of a
     /// thing outside its node closure (`retention::needed::Holding`): its content goes as never

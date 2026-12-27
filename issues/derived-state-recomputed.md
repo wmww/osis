@@ -14,6 +14,8 @@ A face of issues/work-grows-past-change.md. The fix is always to narrow the read
 ## Sync read judges again with the answer it had
 About a seventh of its judgements when granting. The one cause that grows: `Live::held_blobs` scans every unit naming a blob, so a copy logged under one unit moves the judgement under each. What would hold: a store read of "some unit carrying this body holds an entry of the blob", stamped so that a second such entry moves nothing. Rejected: keeping the answer as a row per commit (it costs more elsewhere).
 
+A commit on many things is one stamp (`index: commits`, `index: blob parts`, its blob's row), so letting go of one of its parts judges it again under every other unit it is on. A removal of n things made by one commit takes about n/50 steps, each judging n: 200 things let go of at a bound of 20 are 1568 judgements made one a commit, 5388 made by one. What would hold: the parts stamped each alone.
+
 Guards: `read::a_new_unit_judges_nothing_again_under_the_others`, `growth::flat_work`.
 
 ## Status counts a source's lack whole

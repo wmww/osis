@@ -74,8 +74,12 @@ pub trait Ground {
     fn lose(&mut self, ts: &[Tid]) -> Result<()>;
     /// Whether a kept copy hangs on nothing any more (`Engine::copies_due`).
     fn copies_due(&mut self) -> bool;
-    /// The things that left the node closure and are not released yet, each with the units synced that carry it.
-    fn left(&mut self) -> Result<BTreeMap<Tid, BTreeSet<Unit>>>;
+    /// The things that left the node closure since the last call (the first: every one not released yet).
+    fn left_added(&mut self) -> Vec<Tid>;
+    /// Whether T left the node closure and is not released yet.
+    fn left(&mut self, t: &Tid) -> bool;
+    /// The units synced that carry T.
+    fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Unit>>;
     /// Releases `ts` (`Engine::released`: those still outside the node closure).
     fn release(&mut self, ts: &BTreeSet<Tid>) -> Result<()>;
     /// The entries S's store holds: what letting go of it costs.
@@ -98,6 +102,8 @@ pub struct Leave {
     /// Per thing this node reads or read, whether its loss is to be acted on now.
     lost: Effects<Tid, bool>,
     losing: Stamped<Tid, Going>,
+    /// Per thing that left the node closure, whether it is to be released now.
+    left: Effects<Tid, bool>,
     releasing: Stamped<Tid, Going>,
     copies: Effects<(), bool>,
     /// How much this step may let go of (`Policy::let_go`), what it did, and whether more is over that waits for the next.
@@ -114,7 +120,7 @@ impl Default for Leave {
     fn default() -> Leave {
         let mut copies = Effects::new("leave: kept copies");
         copies.want(());
-        Leave { set: Effects::new("leave: holdings"), started: false, out: Effects::new("leave: units to stop"), leaving: Stamped::default(), lost: Effects::new("leave: losses"), losing: Stamped::default(), releasing: Stamped::default(), copies, most: LET_GO, gone: 0, more: false, released: BTreeSet::new(), judged: 0 }
+        Leave { set: Effects::new("leave: holdings"), started: false, out: Effects::new("leave: units to stop"), leaving: Stamped::default(), lost: Effects::new("leave: losses"), losing: Stamped::default(), left: Effects::new("leave: things that left"), releasing: Stamped::default(), copies, most: LET_GO, gone: 0, more: false, released: BTreeSet::new(), judged: 0 }
     }
 }
 
@@ -244,40 +250,28 @@ impl Leave {
 
     /// Releases each thing that left the node closure, once its wait is over.
     fn release(&mut self, g: &mut impl Ground) -> Result<bool> {
-        // what left is read whole: once a step where much did
-        if !self.room() {
-            return Ok(false);
-        }
-        let left = g.left()?;
-        for t in self.releasing.keys().copied().collect::<Vec<_>>() {
-            if !left.contains_key(&t) {
-                self.releasing.remove(&t);
-            }
+        for t in g.left_added() {
+            self.left.want(t);
         }
         let mut go = BTreeSet::new();
-        for (t, units) in left {
-            let (since, units) = match self.releasing.get(&t) {
-                Some(x) => x.clone(),
-                None => {
-                    let x = (g.place(), units);
-                    self.releasing.insert(t, x.clone());
-                    x
+        for t in self.left.due() {
+            if !self.room() {
+                break;
+            }
+            let releasing = &mut self.releasing;
+            match self.left.try_settle(&t, || release_due(g, &t, releasing))? {
+                Some((_, true)) => {
+                    self.goes(g, &t)?;
+                    go.insert(t);
+                    // its units had their pass: they stop as they leave
+                    let units = self.releasing.get(&t).map(|x| x.1.clone()).unwrap_or_default();
+                    for s in units.into_iter().filter(|s| s.tid == t) {
+                        self.leaving.insert(s, 0);
+                        self.released.insert(s);
+                    }
                 }
-            };
-            // Invariant (convergence): a unit carrying an own self-removal syncs until the removal is held
-            // elsewhere or no peer is to be waited for there: the engine's own word, never a peer's
-            // one whose loss waits still goes with it (`lose`)
-            if heard(g, &units, since) && g.passed_on(&t) && !units.iter().any(|s| g.removal_waits(s)) && g.lost(&t)?.is_none() {
-                if !self.room() {
-                    continue;
-                }
-                self.goes(g, &t)?;
-                go.insert(t);
-                // its units had their pass: they stop as they leave
-                for s in units.iter().filter(|s| s.tid == t) {
-                    self.leaving.insert(*s, 0);
-                    self.released.insert(*s);
-                }
+                _ if !self.releasing.contains_key(&t) => self.left.unwant(&t),
+                _ => {}
             }
         }
         if go.is_empty() {
@@ -286,6 +280,7 @@ impl Leave {
         g.release(&go)?;
         for t in &go {
             self.releasing.remove(t);
+            self.left.unwant(t);
         }
         Ok(true)
     }
@@ -394,11 +389,32 @@ fn loss_due(g: &mut impl Ground, t: &Tid, losing: &mut Stamped<Tid, Going>) -> R
     Ok(true)
 }
 
+/// Whether T, which left the node closure, is to be released now, noting when it was first found to have left.
+fn release_due(g: &mut impl Ground, t: &Tid, releasing: &mut Stamped<Tid, Going>) -> Result<bool> {
+    if !g.left(t) {
+        releasing.remove(t);
+        return Ok(false);
+    }
+    let (since, units) = match releasing.get(t) {
+        Some(x) => x.clone(),
+        None => {
+            let x: Going = (g.place(), g.carrying(t)?);
+            releasing.insert(*t, x.clone());
+            x
+        }
+    };
+    // Invariant (convergence): a unit carrying an own self-removal syncs until the removal is held
+    // elsewhere or no peer is to be waited for there: the engine's own word, never a peer's
+    // one whose loss waits still goes with it (`lose`)
+    Ok(heard(g, &units, since) && g.passed_on(t) && !units.iter().any(|s| g.removal_waits(s)) && g.lost(t)?.is_none())
+}
+
 /// The cursors of `Live`.
 #[derive(Clone, Default)]
 pub struct Feeds {
     set: Option<Feed<Unit>>,
     shared: Option<Feed<(Unit, crate::store::Source)>>,
+    left: Option<Feed<Tid>>,
 }
 
 impl std::fmt::Debug for Feeds {
@@ -478,14 +494,16 @@ impl Ground for Live<'_, '_> {
     fn copies_due(&mut self) -> bool {
         self.cx.engine.copies_due()
     }
-    fn left(&mut self) -> Result<BTreeMap<Tid, BTreeSet<Unit>>> {
-        let mut out = BTreeMap::new();
-        for t in self.cx.engine.left_closure() {
-            let mut units = self.cx.engine.carrying(&t).local()?;
-            units.retain(|u| self.cx.store.synced(u).is_some());
-            out.insert(t, units);
-        }
-        Ok(out)
+    fn left_added(&mut self) -> Vec<Tid> {
+        self.cx.engine.left_added(&mut self.feeds.left)
+    }
+    fn left(&mut self, t: &Tid) -> bool {
+        self.cx.engine.has_left(t)
+    }
+    fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Unit>> {
+        let mut units = self.cx.engine.carrying(t).local()?;
+        units.retain(|u| self.cx.store.synced(u).is_some());
+        Ok(units)
     }
     fn release(&mut self, ts: &BTreeSet<Tid>) -> Result<()> {
         self.cx.engine.released(ts).local()

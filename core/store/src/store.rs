@@ -870,27 +870,16 @@ impl Transaction<'_> {
         self.st.s.read_prefix(prefix);
         self.cat_range(prefix, from, crate::backend::prefix_end(prefix), limit)
     }
-    /// Whether some catalog key under `prefix` passes `exact` (given the key after the prefix).
-    /// Read by its witness: the first such key alone, so another coming or going moves nothing
-    /// while it stands; with none, the prefix (anything coming under it).
-    pub(crate) fn cat_any(&mut self, prefix: &[u8], exact: impl Fn(&[u8]) -> bool) -> Result<bool, Error> {
-        let mut from = Vec::new();
-        loop {
-            let rows = self.cat_range(prefix, &from, crate::backend::prefix_end(prefix), PAGE)?;
-            let n = rows.len();
-            for (k, _) in rows {
-                let rest = k.get(prefix.len()..).unwrap_or_default();
-                if exact(rest) {
-                    self.st.s.read(&k);
-                    return Ok(true);
-                }
-                from = [rest, &[0]].concat();
-            }
-            if n < PAGE {
-                self.st.s.read_prefix(prefix);
-                return Ok(false);
-            }
+    /// Whether some catalog key is under `prefix`. Read by its witness: the first such key alone,
+    /// so another coming or going moves nothing while it stands; with none, the prefix (anything
+    /// coming under it).
+    pub(crate) fn cat_any(&mut self, prefix: &[u8]) -> Result<bool, Error> {
+        let first = self.cat_range(prefix, b"", crate::backend::prefix_end(prefix), 1)?;
+        match first.first() {
+            Some((k, _)) => self.st.s.read(k),
+            None => self.st.s.read_prefix(prefix),
         }
+        Ok(!first.is_empty())
     }
     /// Catalog entries under `prefix` below `end`, read as a scan of the prefix.
     pub(crate) fn cat_scan_to(&mut self, prefix: &[u8], end: Vec<u8>, limit: usize) -> Result<Vec<KeyValue>, Error> {

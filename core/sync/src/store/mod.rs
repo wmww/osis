@@ -632,7 +632,13 @@ impl Store {
     pub fn syncs(&self) -> BTreeMap<Unit, Holding> {
         let g = self.lock();
         g.mem.syncs.read_all();
+        osis_base::costs::count("store: units listed", g.holdings.len() as u64);
         g.holdings.clone()
+    }
+
+    /// How many units this node syncs (no stamped read).
+    pub fn synced_count(&self) -> usize {
+        self.lock().holdings.len()
     }
 
     /// A cursor over the units whose entry moves from now on (`set_holdings`).
@@ -712,14 +718,12 @@ impl Store {
     /// Whether some source's stream shows blob `b` present under a unit synced here (its
     /// presence rows, `streams::known`) and serves that unit whole: not one whose rows of it
     /// stand still on a connection up, its deletions untold: S left it there and never joined
-    /// again (spec/sync-opens.md §5 Positions). O(the units synced, and the sources showing it).
+    /// again (spec/sync-opens.md §5 Positions). O(the rows showing it).
     pub fn shown_whole(&self, b: &BlobId) -> Result<bool> {
-        for s in self.syncs().keys() {
-            for m in [true, false] {
-                for src in self.with_read_in(m, |t| source::with_row(t, s, rows::tag::PRESENT, &b.0, usize::MAX))? {
-                    if !self.with_read_in(true, |t| source::any_row(t, s, rows::tag::STILL, &rows::source_bytes(src)))? {
-                        return Ok(true);
-                    }
+        for m in [true, false] {
+            for (s, src) in self.with_read_in(m, |t| source::with_key(t, rows::tag::PRESENT, &b.0))? {
+                if self.synced(&s).is_some() && !self.with_read_in(true, |t| source::any_row(t, &s, rows::tag::STILL, &rows::source_bytes(src)))? {
+                    return Ok(true);
                 }
             }
         }

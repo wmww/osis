@@ -909,7 +909,7 @@ impl Node {
     /// per unit and connection. At 0 every step that acts is cut short; at infinity a settle loop
     /// of two modules undoing each other's acts hangs the node.
     fn settle_bound(&self) -> (u64, String) {
-        let (syncs, conns) = (self.store.syncs().len(), self.driver.sessions.conns().count());
+        let (syncs, conns) = (self.store.synced_count(), self.driver.sessions.conns().count());
         (ACTS.len() as u64 * (syncs + conns + 1) as u64, format!("{syncs} units, {conns} connections"))
     }
 

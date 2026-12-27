@@ -25,5 +25,5 @@ Nothing here is durable: a restart begins each wait afresh. A start follows the 
 - Between two such landings a thing not let go of is one still waiting for its pass: in the sync set, served and judged. That needs no state of its own, so a start goes on from any of them.
 - A thing and its unit go in one landing. Else the entries left would have the thing fetched again.
 - A commit on several things lets go of each one's parts as that thing goes.
-- The bound is on what a step writes. What it reads still grows with the units synced (issues/letting-go-reads-every-unit.md).
+- A step reads what it lets go of. The units synced and the things that left are told by feeds, never listed whole. Two cheap walks in memory go over all that still waits: `Effects::due` over those with no room yet, and the passes `leave` wants (`passes_wanted`). What still grows is with the things one account holds (issues/work-grows-past-change.md, An account's things read whole).
 - **Not bounded**: one thing with a long history, a retained copy's end (`Engine::lose` takes all that are due), and what the engine does in one transaction: a purge or an expiry reaching much (issues/engine-transaction-as-large-as-its-reach.md).

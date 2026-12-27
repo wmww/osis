@@ -205,7 +205,12 @@ impl Closure {
     }
     /// The things that left and are not released yet, each as it was held (a read of it whole).
     pub(crate) fn left(&self) -> &imbl::OrdMap<Tid, Class> {
+        osis_base::costs::count("closure: things left listed", self.left.len() as u64);
         &self.left
+    }
+    /// A cursor over the things leaving from now on.
+    pub(crate) fn left_feed(&self) -> osis_base::memo::Feed<Tid> {
+        self.left.feed()
     }
     /// How `t` was held when it left the node closure, while not released.
     pub(crate) fn left_at(&self, t: &Tid) -> Option<Class> {

@@ -35,7 +35,7 @@ struct Fake {
     /// Units an own self-removal waiting for sync has a body under.
     removals: StampedSet<Unit>,
     /// What left the node closure, with the units that held it.
-    left: BTreeMap<Tid, BTreeSet<Unit>>,
+    left: Stamped<Tid, BTreeSet<Unit>>,
     /// The passes begun so far, and per unit the place of its last pass over its sources.
     clock: u64,
     passes: Stamped<Unit, u64>,
@@ -108,8 +108,14 @@ impl Ground for Fake {
     fn copies_due(&mut self) -> bool {
         false
     }
-    fn left(&mut self) -> Result<BTreeMap<Tid, BTreeSet<Unit>>> {
-        Ok(self.left.clone())
+    fn left_added(&mut self) -> Vec<Tid> {
+        self.left.keys().copied().collect()
+    }
+    fn left(&mut self, t: &Tid) -> bool {
+        self.left.contains_key(t)
+    }
+    fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Unit>> {
+        Ok(self.left.get(t).cloned().unwrap_or_default())
     }
     fn release(&mut self, ts: &BTreeSet<Tid>) -> Result<()> {
         for t in ts {
@@ -161,7 +167,9 @@ fn settle(l: &mut Leave, g: &mut Fake) {
 fn a_left_thing_goes_after_a_pass_begun_since() {
     let (mut g, mut l) = settled();
     g.passes.insert(read(1), 10);
-    g.left = [(tid(1), [read(1), read(2)].into()), (tid(3), [kept(3)].into()), (tid(8), BTreeSet::new())].into();
+    for (t, units) in [(tid(1), [read(1), read(2)].into()), (tid(3), [kept(3)].into()), (tid(8), BTreeSet::new())] {
+        g.left.insert(t, units);
+    }
     g.unsourced.insert(kept(3));
     settle(&mut l, &mut g);
     assert_eq!(g.released, vec![tid(3), tid(8)], "a pass in flight as 1 left does not count");
@@ -341,7 +349,9 @@ fn a_step_lets_go_of_so_much_and_says_there_is_more() {
         }
         let mut l = Leave::default();
         settle(&mut l, &mut g);
-        g.left = (1..=8).map(|i| (tid(i), [read(i)].into())).collect();
+        for i in 1..=8 {
+            g.left.insert(tid(i), [read(i)].into());
+        }
         // 1 and 2 wait for their pass, the rest have no source
         for i in 3..=8 {
             g.unsourced.insert(read(i));

@@ -2,7 +2,7 @@
 //! ciphertext store (`osis_store::Transaction::put_local`), keyed by a two-byte tag so each kind is
 //! its own stamp family; a memo reading one row moves only when that row (or a scan's prefix)
 //! is written. The memory part (`Inner::ram`) keeps the entry rows (`E X G M T t Y x U u`)
-//! of ephemeral entries alike, and every source's memory rows (`store::source`: `C/`, `K/`) with
+//! of ephemeral entries alike, and every source's memory rows (`store::source`: `C/`, `K/`, `L/`) with
 //! their aging rows (`w`); the rest are the durable store's alone.
 //!
 //! - `E/ s b` an entry (`EntryRow`).
@@ -20,8 +20,8 @@
 //! - `U/ s` S's usage (`Usage`); `u/ !bytes s` units by bytes used, most first, for "the one using most".
 //! - `w/ at s tag key src` rows a source holds of S that age out (stands, deletes seen), in the
 //!   part of the row (`store::source`).
-//! - `C/ src s tag key` a source's row in the memory part, `K/ s tag len key src` its index
-//!   (`store::source`; a record's durable rows are its record's).
+//! - `C/ src s tag key` a source's row in the memory part, `L/ s tag src` and
+//!   `K/ tag len key s src` its indexes (`store::source`; a record's durable rows are its record's).
 //! - `N/ s` S is owed a pull from the start, gone once streams set the sources' places of S
 //!   back to the start (`Store::reset_anew`):
 //!   `ANEW_WHOLE`, the class S is synced as moved (`Store::set_holdings`) or a strong

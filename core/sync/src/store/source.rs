@@ -2,7 +2,8 @@
 //! there), one mechanism in either part, each row under its owner's tag (`rows::tag`). In the
 //! durable part a record source's are its record's rows (`record_put_row`: gone with the record
 //! and with S, indexed by osis-store); a connection keeps none there. In the memory part any
-//! source's are `C/ src s tag key`, indexed by `K/ s tag len key src`: gone with the source
+//! source's are `C/ src s tag key`, indexed by `L/ s tag src` and, those with a key, by
+//! `K/ tag len key s src` (as the record's: osis-store): gone with the source
 //! (`forget_source`), with S (`forget_sync`), and at a restart. A connection's rows are all in
 //! memory; a record's memory rows are what holds only while its entry is in memory (a refusal of
 //! an ephemeral entry). Every read and write stamps per row, a scan per prefix.
@@ -13,9 +14,11 @@ use super::rows::{self, Source};
 use osis_store::R;
 use osis_base::Time;
 use osis_store::{Error, KeyValue, Shred, Transaction};
+use std::collections::BTreeSet;
 
 const ROW: &[u8] = b"C/";
-const INDEX: &[u8] = b"K/";
+const ABOUT: &[u8] = b"L/";
+const KEYED: &[u8] = b"K/";
 
 /// The part a source's own rows live in (`true`: memory): a record's durably, a connection's in
 /// memory.
@@ -35,8 +38,20 @@ fn row_key(src: Source, s: &Unit, tag: u8, key: &[u8]) -> Vec<u8> {
     [ROW, &rows::source_bytes(src), &s.to_bytes(), &[tag], key].concat()
 }
 
-fn index_prefix(s: &Unit, tag: u8, key: &[u8]) -> Vec<u8> {
-    [INDEX, &s.to_bytes(), &[tag], &(key.len() as u32).to_be_bytes(), key].concat()
+fn about_prefix(s: &Unit, tag: u8) -> Vec<u8> {
+    [ABOUT, &s.to_bytes(), &[tag]].concat()
+}
+
+fn keyed_prefix(tag: u8, key: &[u8]) -> Vec<u8> {
+    [KEYED, &[tag], &(key.len() as u32).to_be_bytes(), key].concat()
+}
+
+/// What the sources keeping row `key` under `tag` of S follow.
+fn with_row_prefix(s: &Unit, tag: u8, key: &[u8]) -> Vec<u8> {
+    match key.is_empty() {
+        true => about_prefix(s, tag),
+        false => [&keyed_prefix(tag, key)[..], &s.to_bytes()].concat(),
+    }
 }
 
 /// The durable part's record for `src` in `t` (none in the memory part, or for a connection).
@@ -61,7 +76,13 @@ pub(crate) fn put(t: &mut Transaction<'_>, src: Source, tag: u8, s: &Unit, key: 
         Some(rec) => t.record_put_row(&rec, tag, s, key, v),
         None if t.is_memory() => {
             t.put_local(&row_key(src, s, tag, key), &v, Shred::No)?;
-            t.put_local(&[&index_prefix(s, tag, key)[..], &rows::source_bytes(src)].concat(), &[], Shred::No)
+            for p in BTreeSet::from([about_prefix(s, tag), with_row_prefix(s, tag, key)]) {
+                let k = [&p[..], &rows::source_bytes(src)].concat();
+                if t.get_local(&k)?.is_none() {
+                    t.put_local(&k, &[], Shred::No)?;
+                }
+            }
+            Ok(())
         }
         None => {
             debug_assert!(false, "a connection's row written durably");
@@ -78,7 +99,12 @@ pub(crate) fn remove(t: &mut Transaction<'_>, src: Source, tag: u8, s: &Unit, ke
             if !t.remove_local(&row_key(src, s, tag, key), Shred::No)? {
                 return Ok(false);
             }
-            t.remove_local(&[&index_prefix(s, tag, key)[..], &rows::source_bytes(src)].concat(), Shred::No)?;
+            if !key.is_empty() {
+                t.remove_local(&[&with_row_prefix(s, tag, key)[..], &rows::source_bytes(src)].concat(), Shred::No)?;
+            }
+            if t.scan_local(&row_key(src, s, tag, b""), b"", 1)?.is_empty() {
+                t.remove_local(&[&about_prefix(s, tag)[..], &rows::source_bytes(src)].concat(), Shred::No)?;
+            }
             Ok(true)
         }
         None => Ok(false),
@@ -103,8 +129,21 @@ pub(crate) fn with_row(t: &mut Transaction<'_>, s: &Unit, tag: u8, key: &[u8], l
     if !t.is_memory() {
         return Ok(t.records_with_row(s, tag, key, limit)?.into_iter().map(Source::Record).collect());
     }
-    let p = index_prefix(s, tag, key);
+    let p = with_row_prefix(s, tag, key);
     t.scan_local(&p, b"", limit)?.into_iter().map(|(k, _)| rows::read_source(&mut R::new(k.get(p.len()..).unwrap_or_default()))).collect()
+}
+
+/// The units `t`'s part keeps row `key` (not empty) under `tag` of, each with its source. Costs
+/// what it returns.
+pub(crate) fn with_key(t: &mut Transaction<'_>, tag: u8, key: &[u8]) -> Result<Vec<(Unit, Source)>, Error> {
+    if !t.is_memory() {
+        return Ok(t.records_with_key(tag, key)?.into_iter().map(|(s, r)| (s, Source::Record(r))).collect());
+    }
+    let p = keyed_prefix(tag, key);
+    t.scan_local(&p, b"", usize::MAX)?.into_iter().map(|(k, _)| {
+        let mut r = R::new(k.get(p.len()..).unwrap_or_default());
+        Ok((unit(&mut r)?, rows::read_source(&mut r)?))
+    }).collect()
 }
 
 /// Whether some source keeps row `key` under `tag` of S in `t`'s part.
@@ -112,7 +151,7 @@ pub(crate) fn any_row(t: &mut Transaction<'_>, s: &Unit, tag: u8, key: &[u8]) ->
     if !t.is_memory() {
         return t.records_any_row(s, tag, key);
     }
-    Ok(!t.scan_local(&index_prefix(s, tag, key), b"", 1)?.is_empty())
+    Ok(!t.scan_local(&with_row_prefix(s, tag, key), b"", 1)?.is_empty())
 }
 
 /// Every source's rows under `tag` in `t`'s part: source, S and key. O(the part's source rows).
@@ -135,12 +174,15 @@ pub(crate) fn tag_rows(t: &mut Transaction<'_>, tag: u8) -> Result<Vec<(Source, 
 
 /// A memory row's key fields after `C/`: source, S, tag and key.
 fn parse(k: &[u8]) -> Result<(Source, Unit, u8, &[u8]), Error> {
-    let bad = || Error::Corrupt("sync source row");
     let mut r = R::new(k.get(ROW.len()..).unwrap_or_default());
     let src = rows::read_source(&mut r)?;
-    let s = Unit::from_bytes(&r.array::<{ osis_blob::UNIT_LEN }>().map_err(|_| bad())?).ok_or_else(bad)?;
-    let tag = r.u8().map_err(|_| bad())?;
+    let s = unit(&mut r)?;
+    let tag = r.u8().map_err(|_| Error::Corrupt("sync source row"))?;
     Ok((src, s, tag, r.rest()))
+}
+
+fn unit(r: &mut R<'_>) -> Result<Unit, Error> {
+    r.array::<{ osis_blob::UNIT_LEN }>().ok().and_then(|b| Unit::from_bytes(&b)).ok_or(Error::Corrupt("sync source row"))
 }
 
 /// Whether rows under `tag` age out after `TOMBSTONE_LIFETIME` (`put_aging`): stands and deletes
@@ -198,14 +240,14 @@ pub(crate) fn forget_tags(t: &mut Transaction<'_>, src: Source, owned: impl Fn(u
 
 /// Every source's memory rows of S go (S shredded). O(those rows).
 pub(crate) fn forget_sync(t: &mut Transaction<'_>, s: &Unit) -> Result<(), Error> {
-    let p = [INDEX, &s.to_bytes()[..]].concat();
+    let p = [ABOUT, &s.to_bytes()[..]].concat();
     for (k, _) in t.scan_local(&p, b"", usize::MAX)? {
-        let bad = || Error::Corrupt("sync source row index");
         let mut r = R::new(k.get(p.len()..).unwrap_or_default());
-        let tag = r.u8().map_err(|_| bad())?;
-        let key = r.bytes().map_err(|_| bad())?.to_vec();
+        let tag = r.u8().map_err(|_| Error::Corrupt("sync source row index"))?;
         let src = rows::read_source(&mut r)?;
-        drop_row(t, src, tag, s, &key)?;
+        for (key, _) in rows(t, src, tag, s, usize::MAX)? {
+            drop_row(t, src, tag, s, &key)?;
+        }
     }
     Ok(())
 }

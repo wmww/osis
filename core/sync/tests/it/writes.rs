@@ -113,20 +113,23 @@ fn a_join_crashed_at_any_write_ends_joined_exhaustive() {
 
 const LET_GO: u64 = 20;
 
-/// Node 0 (and node 1, `paired` into its account) holds `n` things of one value; node 0 then lets go of them all.
-/// The world as that is written, node 0 not stepped since. A step lets go of `LET_GO` entries, things and units.
-fn letting_go(n: usize, paired: bool) -> World {
-    let mut w = fixture_with(&format!("writes letting go {n} {paired}"), || {
+/// Node 0 (and node 1, `paired` into its account) holds things of one value: `alone` made each by a commit, then `n`
+/// ten a commit, in that order. A step lets go of `LET_GO` entries, things and units.
+fn holder(alone: usize, n: usize, paired: bool) -> (World, Vec<Tid>) {
+    fixture_with(&format!("writes holder {alone} {n} {paired}"), || {
         let mut w = World::new(0);
         w.cap = crate::harness::WIDE_CAP;
+        w.write_cap = u64::MAX;
         w.add_node();
         let me = w.node(0).account.unwrap();
-        for i in (0..n).step_by(100) {
+        let mut made = Vec::new();
+        for many in std::iter::repeat_n(1, alone).chain((0..n).step_by(10).map(|i| (n - i).min(10))) {
             w.write(0, |e| {
                 let mut m = Mutation::new();
-                for _ in i..n.min(i + 100) {
+                for _ in 0..many {
                     let t = e.new_thing(&mut m, me);
                     m.set(t, &crate::harness::history::value_ak(), &Value::Int(1))?;
+                    made.push(t);
                 }
                 e.commit(m)
             }).unwrap();
@@ -136,21 +139,36 @@ fn letting_go(n: usize, paired: bool) -> World {
         }
         w.run();
         for i in 0..=usize::from(paired) {
-            let mut cfg = w.node(i).node.config().clone();
-            cfg.policy.let_go = LET_GO;
-            w.node_mut(i).node.set_config(cfg);
+            bound(&mut w, i, LET_GO);
         }
-        (w, ())
-    }).0;
+        (w, made)
+    })
+}
+
+/// A step of node `i` lets go of `most`.
+fn bound(w: &mut World, i: usize, most: u64) {
+    let mut cfg = w.node(i).node.config().clone();
+    cfg.policy.let_go = most;
+    w.node_mut(i).node.set_config(cfg);
+}
+
+/// `me` holds `t` no more.
+fn let_go(m: &mut Mutation, me: Tid, t: Tid) {
+    m.op(me, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Remove(Value::Strong(t)) }).unwrap();
+}
+
+/// A `holder`, as node 0 lets go of its first `n`: written, node 0 not stepped since. The others.
+fn letting_go(n: usize, (mut w, things): (World, Vec<Tid>)) -> (World, Vec<Tid>) {
+    w.write_cap = u64::MAX;
+    w.cap = u64::MAX;
     let me = w.node(0).account.unwrap();
-    let e = w.engine(0);
-    let Some(Value::Set(held)) = e.get(&me, &osis_schema::core_types::HOLDS.name()).unwrap() else { panic!("holds") };
     let mut m = Mutation::new();
-    for v in held.into_iter().filter(|v| matches!(v, Value::Strong(_))) {
-        m.op(me, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Remove(v) }).unwrap();
+    for t in &things[..n] {
+        let_go(&mut m, me, *t);
     }
-    e.commit(m).unwrap();
-    w
+    w.engine(0).commit(m).unwrap();
+    let rest = things[n..].to_vec();
+    (w, rest)
 }
 
 /// The things of one value node `i` holds, and the things whose units its store holds or syncs.
@@ -161,10 +179,11 @@ fn held(w: &mut World, i: usize) -> (BTreeSet<Tid>, BTreeSet<Tid>) {
     (things, units.into_iter().filter(|s| s.kind == osis_blob::UnitKind::Thing).map(|s| s.tid).collect())
 }
 
-/// A removal reaching `n` things, the node killed after each step that lands any of it: it ends, each life letting go
-/// of as much as a step does, and what is left between two is a store any start goes on from.
-fn killed_letting_go(n: usize) {
-    let mut w = letting_go(n, false);
+/// A removal reaching `n` things, `most` a step, the node killed after each step that lands any of it: it ends, each
+/// life letting go of as much as a step does, and what is left between two is a store any start goes on from. The lives.
+fn killed_letting_go(n: usize, most: u64) -> u64 {
+    let mut w = letting_go(n, holder(0, n, false)).0;
+    bound(&mut w, 0, most);
     let all = held(&mut w, 0).0;
     assert_eq!(all.len(), n);
     let (mut left, mut lives) = (n, 0);
@@ -178,17 +197,18 @@ fn killed_letting_go(n: usize) {
         left = things.len();
         lives += 1;
     }
-    let least = n as u64 / LET_GO;
+    let least = n as u64 / most;
     assert!(lives > least, "{lives} lives: more than one step let go of too much");
     w.run();
     assert_eq!(held(&mut w, 0).0.len(), 0);
+    lives
 }
 
 // notes/sync-leave.md, So much a step: a removal reaching many things ends though the node is killed after every
 // landing of it.
 #[test]
 fn a_large_removal_killed_at_each_landing_ends() {
-    killed_letting_go(50);
+    killed_letting_go(50, LET_GO);
 }
 
 // notes/sync-leave.md, So much a step: no landing grows with the things a removal reaches, at the node that wrote it
@@ -196,7 +216,7 @@ fn a_large_removal_killed_at_each_landing_ends() {
 #[test]
 fn no_landing_grows_with_what_a_removal_reaches() {
     let most = |n: usize| {
-        let mut w = letting_go(n, true);
+        let mut w = letting_go(n, holder(0, n, true)).0;
         osis_base::costs::take();
         let steps = w.steps_of(0);
         w.write(0, |_| ());
@@ -208,15 +228,132 @@ fn no_landing_grows_with_what_a_removal_reaches() {
         (most, w.steps_of(0) - steps, between)
     };
     let (small, large) = (most(30), most(90));
-    assert!(large.0 <= small.0 + small.0 / 10, "{small:?} then {large:?}");
+    // pages written, so a level more of the store's tree shows
+    assert!(large.0 <= small.0 + small.0 / 5, "{small:?} then {large:?}");
     assert!(large.1 > small.1 && large.2 > 0, "{small:?} then {large:?}");
+}
+
+/// The work of node 0 since the last `costs::take`: rows, keys looked at, and what is read whole.
+fn work() -> Vec<(&'static str, u64)> {
+    let taken = osis_base::costs::take();
+    ["store rows read", "effects: candidates", "needed: things judged", "store: units listed", "closure: things left listed", "refs: value read", "own: units asked"]
+        .map(|k| (k, taken.iter().filter(|x| x.0 == k).map(|x| x.2).sum())).to_vec()
+}
+
+/// Each count of `now` is at most `times` that of `was`, but for a tenth.
+#[track_caller]
+fn at_most(was: &[(&str, u64)], now: &[(&str, u64)], times: u64, what: &str) {
+    for ((k, a), (_, b)) in was.iter().zip(now) {
+        assert!(*b <= a * times + a * times / 10 + 2, "{what}: {k} {a}, then {b}, over {times} times");
+    }
+}
+
+// notes/sync-leave.md, So much a step; notes/principles.md, Fast by construction: letting go of things reads what goes,
+// not what is held beside it, nor again at each step what waits for a later one.
+#[test]
+fn letting_go_reads_what_goes() {
+    let all = |n: usize, rest: usize| {
+        let mut w = letting_go(n, holder(n, rest, false)).0;
+        osis_base::memo::check_effects(false);
+        osis_base::memo::prune_removals(false);
+        osis_base::costs::take();
+        w.write(0, |_| ());
+        w.run();
+        let work = work();
+        assert_eq!(held(&mut w, 0).0.len(), rest);
+        work
+    };
+    let few = all(10, 0);
+    at_most(&few, &all(10, 200), 1, "with 200 held beside");
+    at_most(&few, &all(60, 0), 6, "six times as many");
+}
+
+// notes/principles.md, Fast by construction: an edit, a new thing, a role change and a thing let go of cost the same
+// whatever is held at rest.
+#[test]
+fn one_change_costs_the_same_whatever_is_held() {
+    let at = |n: usize| {
+        let (mut w, things) = holder(0, n, false);
+        osis_base::memo::check_effects(false);
+        osis_base::memo::prune_removals(false);
+        let me = w.node(0).account.unwrap();
+        let change = |w: &mut World, i: usize, what: &str| {
+            let t = things[i];
+            w.write(0, |e| {
+                let mut m = Mutation::new();
+                let v = crate::harness::history::value_ak();
+                match what {
+                    "edit" => _ = m.set(t, &v, &Value::Int(7)).unwrap(),
+                    "new" => {
+                        let t = e.new_thing(&mut m, me);
+                        m.set(t, &v, &Value::Int(1)).unwrap();
+                    }
+                    "grant" => return drop(e.grant(&t, Actor::PUBLIC, &crate::harness::grant(Role::Read)).unwrap()),
+                    _ => let_go(&mut m, me, t),
+                }
+                e.commit(m).unwrap();
+            });
+            w.run();
+        };
+        ["edit", "new", "grant", "release"].map(|what| {
+            change(&mut w, 0, what);
+            osis_base::costs::take();
+            change(&mut w, 1, what);
+            (what, work())
+        })
+    };
+    for ((what, few), (_, many)) in at(20).into_iter().zip(at(200)) {
+        at_most(&few, &many, 1, what);
+    }
+}
+
+// notes/sync-leave.md, So much a step: an edit made while a large removal goes on is held at the other node within a
+// few steps, the removal not over.
+#[test]
+fn an_edit_made_while_letting_go_does_not_wait() {
+    let (mut w, rest) = letting_go(100, holder(0, 101, true));
+    let t = rest[0];
+    w.write(0, |_| ());
+    let ak = crate::harness::history::value_ak();
+    w.write(0, |e| {
+        let mut m = Mutation::new();
+        m.set(t, &ak, &Value::Int(7))?;
+        e.commit(m)
+    }).unwrap();
+    let from = w.steps_of(0);
+    while w.engine(1).get(&t, &ak).unwrap() != Some(Value::Int(7)) {
+        assert!(w.step_or_wake());
+    }
+    let steps = w.steps_of(0) - from;
+    let left = held(&mut w, 0).0.len();
+    assert!(left > 50 && steps < 8, "{steps} steps, {left} things still to go");
+}
+
+// notes/sync-leave.md, So much a step: a removal of 10,000 things ends at the product's bound.
+#[test]
+#[ignore = "by hand: 10,000 things, minutes"]
+fn a_removal_of_ten_thousand_things_ends() {
+    let mut w = letting_go(10_000, holder(0, 10_000, false)).0;
+    bound(&mut w, 0, osis_sync::leave::LET_GO);
+    let (from, began) = (w.steps_of(0), std::time::Instant::now());
+    w.write(0, |_| ());
+    w.run();
+    assert_eq!(held(&mut w, 0).0.len(), 0);
+    eprintln!("ended in {} steps, {:?}", w.steps_of(0) - from, began.elapsed());
+}
+
+// The same, killed at each landing.
+#[test]
+#[ignore = "by hand: 10,000 things and a start of the node for each landing, an hour"]
+fn a_removal_of_ten_thousand_things_killed_at_each_landing_ends() {
+    eprintln!("{} lives", killed_letting_go(10_000, osis_sync::leave::LET_GO));
 }
 
 // notes/sync-leave.md, So much a step: what a step leaves over goes at once, the clock standing and nothing else to
 // wake the node.
 #[test]
 fn what_a_step_leaves_over_goes_at_once() {
-    let mut w = letting_go(50, false);
+    let mut w = letting_go(50, holder(0, 50, false)).0;
     w.write(0, |_| ());
     assert!(!held(&mut w, 0).0.is_empty(), "more than a step's");
     w.advance(0);

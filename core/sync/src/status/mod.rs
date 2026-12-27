@@ -49,7 +49,7 @@ use crate::session::Sessions;
 use crate::store::Source;
 use crate::streams::Streams;
 use crate::types::{ConnId, Cx, Holding, Position, RecordId, Result, Scope, SourceClass, Unit, Waiting};
-use osis_base::memo::{Clock, Effects, Stamped, StampedSet};
+use osis_base::memo::{Clock, Effects, Feed, Stamped, StampedSet};
 use osis_base::{BlobId, CommitId, Mono, Tid, Time};
 use osis_blob::UnitKind;
 use osis_engine::sync::BodyId;
@@ -184,9 +184,10 @@ pub trait Ground: Net {
     fn passes_begun(&mut self) -> Result<BTreeMap<Unit, Time>>;
     /// Writes S's pass start (`Some`, as it begins) or drops it (`None`, as it ends).
     fn set_pass_begun(&mut self, s: &Unit, at: Option<Time>) -> Result<()>;
-    /// The units this node syncs (`Store::syncs`: the sync set, and each leaving one while it
-    /// waits), whole.
-    fn syncs(&mut self) -> Arc<Syncs>;
+    /// The units this node syncs whose entry moved since `f`'s last read (`Store::synced`: the sync set, and
+    /// each leaving one while it waits); its first gives every one.
+    fn synced_moved(&mut self, f: &mut Option<Feed<Unit>>) -> Vec<Unit>;
+    fn synced(&mut self, s: &Unit) -> Option<Holding>;
     /// The entries of S here a source keeping S in a blind store would pull: the role entries and the stamped.
     fn stamped(&mut self, s: &Unit) -> Result<Vec<BlobId>>;
     /// Whether that source holds `b` present under S (streams' `knows`).
@@ -270,9 +271,6 @@ pub trait Ground: Net {
     fn stranded_now(&mut self, s: &Unit, by: &BTreeSet<Tid>);
 }
 
-/// The units this node syncs, and how.
-pub type Syncs = BTreeMap<Unit, Holding>;
-
 /// A complete pass of S under way (§1).
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Pass {
@@ -331,7 +329,7 @@ pub struct Work {
 #[derive(Clone)]
 pub struct Status {
     clock: Clock,
-    set: Effects<(), Arc<Syncs>>,
+    set: Option<Feed<Unit>>,
     holding: Stamped<Unit, Holding>,
     /// Per S, its members by source and the class each opened with: kept across the record's
     /// connections, moved only by a member opening or closing (stamped per S).
@@ -402,7 +400,7 @@ impl Default for Status {
     fn default() -> Self {
         Status {
             clock: Clock::default(),
-            set: Effects::new("status: sync set"),
+            set: None,
             holding: Stamped::default(),
             members: Stamped::default(),
             of_source: BTreeMap::new(),
@@ -613,12 +611,8 @@ impl Status {
     /// followed per read S. A unit leaving the set takes its pass and its row with it, unless
     /// another module still wants that pass.
     fn sync_set(&mut self, g: &mut impl Ground) -> Result<()> {
-        self.set.want(());
-        if self.set.due().is_empty() {
-            return Ok(());
-        }
-        let Some(set) = whole(&mut self.set, || g.syncs()) else { return Ok(()) };
-        let gone: Vec<Unit> = self.holding.keys().filter(|s| !set.contains_key(*s)).copied().collect();
+        let (moved, gone): (Vec<_>, Vec<_>) = g.synced_moved(&mut self.set).into_iter().map(|s| (s, g.synced(&s))).partition(|x| x.1.is_some());
+        let gone: Vec<Unit> = gone.into_iter().map(|x| x.0).filter(|s| self.holding.contains_key(s)).collect();
         let (wanted, leave) = if gone.is_empty() { (Arc::default(), Arc::default()) } else { (g.module_passes(), g.leave_passes()) };
         for s in gone {
             self.holding.remove(&s);
@@ -637,22 +631,22 @@ impl Status {
                 g.set_pass_begun(&s, None)?;
             }
         }
-        for (s, h) in set.iter() {
-            if self.holding.insert(*s, *h) == Some(*h) {
+        for (s, h) in moved.into_iter().filter_map(|(s, h)| Some((s, h?))) {
+            if self.holding.insert(s, h) == Some(h) {
                 continue;
             }
             // what a node makes it makes under its thing's own units; a store's own are role commits
             match h {
-                Holding::Read | Holding::Kept => drop(self.own_new.insert(*s)),
-                Holding::Open | Holding::Wanted => self.forget_own(s),
+                Holding::Read | Holding::Kept => drop(self.own_new.insert(s)),
+                Holding::Open | Holding::Wanted => self.forget_own(&s),
             }
-            match crate::types::opens(*h) {
-                true => self.wanted_fx.want(*s),
-                false => self.wanted_fx.unwant(s),
+            match crate::types::opens(h) {
+                true => self.wanted_fx.want(s),
+                false => self.wanted_fx.unwant(&s),
             }
-            match *h == Holding::Read && s.kind == UnitKind::Thing {
-                true => self.stranding_fx.want(*s),
-                false => self.unstrand(s),
+            match h == Holding::Read && s.kind == UnitKind::Thing {
+                true => self.stranding_fx.want(s),
+                false => self.unstrand(&s),
             }
         }
         Ok(())

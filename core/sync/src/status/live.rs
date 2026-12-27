@@ -1,6 +1,7 @@
 //! The product's ground: the engine's facade, the store, opens, streams and read.
 
-use super::{Ground, Net, Syncs};
+use super::{Ground, Net};
+use osis_base::memo::Feed;
 use crate::opens::Opens;
 use crate::read::{Read, Verdict};
 use crate::store::Source;
@@ -91,8 +92,17 @@ impl Ground for Live<'_, '_> {
             None => t.remove_local(&key, Shred::No).map(drop),
         })
     }
-    fn syncs(&mut self) -> Arc<Syncs> {
-        Arc::new(self.cx.store.syncs())
+    fn synced_moved(&mut self, f: &mut Option<Feed<Unit>>) -> Vec<Unit> {
+        match f {
+            Some(f) => f.added(),
+            None => {
+                *f = Some(self.cx.store.syncs_feed());
+                self.cx.store.syncs().into_keys().collect()
+            }
+        }
+    }
+    fn synced(&mut self, s: &Unit) -> Option<osis_engine::sync::Holding> {
+        self.cx.store.synced(s)
     }
     fn stamped(&mut self, s: &Unit) -> Result<Vec<BlobId>> {
         Ok(self.cx.store.entries(s)?.into_iter().filter(|e: &Entry| e.role() || e.stamp.is_some()).map(|e| e.blob).collect())

@@ -9,7 +9,7 @@ Spec: spec/sync-store.md §5-§6. Layouts and shape: the module docs of core/syn
 A durable store, and one in memory for ephemeral entries. The blob's class says which. The node log and peer records are the durable part's alone. They are two stores because the engine's open transaction may hold no memory rows.
 
 ## Rows other modules keep
-A module keeps rows on a peer's record under its own tag. They go with the record.
+A module keeps rows on a peer's record under its own tag. They go with the record, and with their unit. A row about one blob is found by the blob alone too, so what sources show of a blob costs what they show, however many units are synced.
 
 ## Blobs the engine makes again
 A commit blob the engine can make from what it holds keeps no bytes here, only its length (notes/engine-store.md, Blob seals). Every reader of bytes goes through `store::blob_bytes`. Before the engine changes what made a blob it gives the bytes back (`CipherStore::unmade`).

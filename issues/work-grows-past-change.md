@@ -24,6 +24,16 @@ With units and things:
 - issues/many-units-cost.md, issues/many-things-cost.md, issues/plain-class-per-thing.md, issues/record-chain-depth-cost.md.
 - A thing's keys are read again whole, with those of every actor its boxes lead to, when one of its role commits moves (`State::read_roles`, `keys_by`), so a joiner taking n of them one by one does n² work (read, not counted).
 
+**An account's things read whole.** Seen by sampling an account holding 100, then 1000 things it made; not counted by a test. Each runs again at every new thing, role change and thing let go of, over every thing the account is named on:
+- `State::read_unspent` of the account (engine keys/read.rs): the keys of all it reads. A tenth to a sixth of a step's work at 1000.
+- `Engine::pass_wanted` of its permissions unit (engine waits/held.rs): the newest role arrival among them. A seventh at 1000. A role arrival could be noted at the actors its thing names as it comes.
+- `Timelines::moved` (engine/held.rs) goes over every cached answer of roles and ways. Cheap a thing.
+
+**What waits, walked at each step** (read, not counted alone): `Leave::passes_wanted` and `Read::passes_wanted` are given to status whole, `Read::settle_on` goes over its waits, and `leave` looks again at each key it had no room for. All in memory. An index by unit was built for these and taken out: more to keep right than it saves.
+
+**An account's strongs read whole.** Counted: one thing let go of streams 4 KB of `holds.0` with 100 held, 42 KB with 1000.
+- `names::judge` (engine retention/names.rs) reads each held snapshot of an aspect whole whenever a commit on it is forgotten. So each step letting go of things, and each single one let go of, reads all `holds.0` holds. Direction: ask the snapshot for the stamps of the names that came, by page.
+
 Whole loads: issues/paged-state-loaded-whole.md, issues/crdt-seq-linearization-cost.md.
 
 Each face wants a count at n and 10n as a test (notes/test-scale.md), ignored on its issue until fixed. Constant factors are not this issue.

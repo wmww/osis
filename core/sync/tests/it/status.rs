@@ -3,14 +3,14 @@
 //! own commits, self-removals and wanted passes, each a stamped value, so `Status` follows them
 //! as in a node. Sources come and go as opens' `Moved` would bring them (`joined`, `left`).
 
-use osis_base::memo::{Stamped, StampedSet};
+use osis_base::memo::{Feed, Stamped, StampedSet};
 use osis_base::{BlobId, CommitId, Tid, Time};
 use osis_blob::{Unit, UnitKind};
 use osis_engine::sync::{BodyId, Holding};
 use osis_proto::limits::PASS_WAIT_MS;
 use osis_sync::Result;
 use osis_sync::read::Verdict;
-use osis_sync::status::{Ground, Net, Src, Status, Syncs, Up};
+use osis_sync::status::{Ground, Net, Src, Status, Up};
 use osis_sync::store::Source;
 use osis_sync::types::{ConnId, Position, RecordId, Scope, SourceClass, Waiting};
 use std::collections::{BTreeMap, BTreeSet};
@@ -64,7 +64,9 @@ struct Fake {
     now: u64,
     /// The wall clock where it is not `now` (frozen, set back).
     wall: Option<u64>,
-    set: Stamped<(), Arc<Syncs>>,
+    set: BTreeMap<Unit, Holding>,
+    /// Every unit ever in `set`.
+    ever: BTreeSet<Unit>,
     caught: Stamped<(ConnId, Unit), Time>,
     full: StampedSet<(ConnId, Unit)>,
     refused: StampedSet<(Source, Unit, BlobId)>,
@@ -142,8 +144,12 @@ impl Ground for Fake {
         };
         Ok(())
     }
-    fn syncs(&mut self) -> Arc<Syncs> {
-        self.set.get(&()).cloned().unwrap_or_default()
+    fn synced_moved(&mut self, _: &mut Option<Feed<Unit>>) -> Vec<Unit> {
+        self.ever.extend(self.set.keys());
+        self.ever.iter().copied().collect()
+    }
+    fn synced(&mut self, s: &Unit) -> Option<Holding> {
+        self.set.get(s).copied()
     }
     fn stamped(&mut self, s: &Unit) -> Result<Vec<BlobId>> {
         self.stamped_reads += 1;
@@ -263,7 +269,7 @@ impl T {
     /// A node holding `ids` (read, or kept in a blind store).
     fn new(ids: &[(Unit, Holding)]) -> T {
         let mut g = Fake::default();
-        g.set.insert((), Arc::new(ids.iter().copied().collect::<Syncs>()));
+        g.set.extend(ids.iter().copied());
         let mut t = T { st: Status::default(), g, pulls: Vec::new(), on: BTreeMap::new() };
         t.settle();
         t
@@ -565,7 +571,7 @@ fn own_commits_taken_afresh_count_once() {
     t.settle();
     assert!(t.wait(S), "held elsewhere");
     for h in [Holding::Kept, Holding::Read] {
-        t.g.set.insert((), Arc::new([(S, h)].into()));
+        t.g.set.insert(S, h);
         t.settle();
         assert_eq!(t.st.of(&S, &t.g).and_then(|x| x.unheld), Some(0), "as {h:?}: the one commit, held, counts for none");
     }
@@ -776,7 +782,7 @@ fn a_pass_under_way_at_a_restart_ends_by_its_first_start() {
 fn a_unit_leaving_takes_its_pass_and_row() {
     let mut t = away_pass(None);
     assert!(t.st.of(&S, &t.g).unwrap().pass_waits.is_some());
-    t.g.set.insert((), Arc::default());
+    t.g.set.clear();
     t.settle();
     assert!(t.g.begun.is_empty(), "no row left");
     t.at(10 + PASS_WAIT_MS);
