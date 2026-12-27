@@ -5,7 +5,7 @@
 
 Bob and Carol remove each other, and Bob wants to let Carol have the thing. He can grant Carol again and leave: every node on a side then reads Carol in and Bob out, but one with no side still asks (notes/studies/removal-judgement.md, What users lose).
 
-**Why leaving cannot be the word for it** (argued). Bob removes Carol for good reason, nobody disputes it, and a year later he leaves. Carol then makes up a removal of Bob, dated back. If a party's leave settled the fork against it, Carol would be back in at every node. The three forms modelled before were all of this kind, and failed.
+**Why leaving cannot be the word for it** (argued). Bob removes Carol for good reason, nobody contests it, and a year later he leaves. Carol then makes up a removal of Bob, dated back. If a party's leave settled the fork against it, Carol would be back in at every node. The three forms modelled before were all of this kind, and failed.
 
 **Direction, not modelled**: a withdrawal, by which Bob says that his removal of Carol counts no more.
 - It strikes that one removal, and rests on Bob's own role as any act of an admin, so a removal of Bob that does not name it strikes it.
