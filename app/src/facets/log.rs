@@ -268,7 +268,9 @@ impl Facet for LogFacet {
         Ok(())
     }
     fn stream_row(&self, cx: &Cx, e: &mut Entry) -> Result<()> {
-        if let Some(id) = e.key.rsplit('/').next().and_then(|p| p.parse::<CommitId>().ok()) {
+        if cx.may_write(e.thing)?
+            && let Some(id) = e.key.rsplit('/').next().and_then(|p| p.parse::<CommitId>().ok())
+        {
             e.actions = vec![Chip::action(Icon::Back, "Reply", Do::new(Reply(cx.path(), Some(id))))];
         }
         Ok(())

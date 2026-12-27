@@ -372,7 +372,11 @@ impl Reader {
         let mut subs = Vec::new();
         let mut items = Vec::new();
         for t in self.holds(tag)?.iter().copied().filter(|t| *t != tag) {
-            if self.tag(t)?.is_some() { subs.push(t) } else { items.push(t) }
+            if self.tag(t)?.is_some() {
+                subs.push(t)
+            } else if !self.aspects(t)?.is_empty() {
+                items.push(t)
+            }
         }
         self.sort_by_name(&mut subs)?;
         self.sort_by_name(&mut items)?;

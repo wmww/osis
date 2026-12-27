@@ -61,6 +61,24 @@ fn tagging_shares_nothing() {
     assert!(a.tags_of(n).unwrap().is_empty());
 }
 
+/// A shared tag shows its reader what they may read, and leaves out what it was never shared with: no
+/// untitled tile that opens nothing.
+#[test]
+fn a_shared_tag_leaves_out_what_its_reader_cannot_read() {
+    let (a, b) = two_people();
+    let tag = shared_tag(&a, &b, Role::Read);
+    let (shown, private) = (osis_kit::facets::create(&a, "note").unwrap(), osis_kit::facets::create(&a, "note").unwrap());
+    a.db.grant(shown, tag, Role::Read, GrantOpts::default()).unwrap();
+    for n in [shown, private] {
+        a.add_tag(n, tag).unwrap();
+    }
+    sync(&a, &b);
+    accept(&b, &a, tag);
+    assert_eq!(b.holds(tag).unwrap().len(), 2, "Bob reads both references");
+    assert_eq!(b.tag_contents(tag).unwrap().1, [shown]);
+    assert_eq!(a.tag_contents(tag).unwrap().1.len(), 2);
+}
+
 /// Who can see a thing shared through someone else's tag (here a grant given by hand): Bob's
 /// note in Alice's tag names Alice (the tag's mint admin); Alice's note shared with Bob and
 /// accepted names her (its mint admin).
@@ -115,8 +133,15 @@ fn a_reader_is_offered_no_change() {
     use osis_kit::view::Block;
     let (a, b) = two_people();
     let account = crate::common::account(&b.db).unwrap();
-    for kind in ["note", "event", "person"] {
-        let t = osis_kit::facets::create(&a, kind).unwrap();
+    for kind in ["note", "event", "person", "chat"] {
+        let t = match kind {
+            "chat" => {
+                let c = osis_chat::create(&a.db, &Default::default(), a.home().unwrap()).unwrap();
+                osis_app::facets::log::send(&a.db, c, "", "a message", None).unwrap();
+                c
+            }
+            _ => osis_kit::facets::create(&a, kind).unwrap(),
+        };
         a.commit(|w| {
             w.at(t, NAME).set(&"Plan".to_string())?;
             w.at(t, osis::core::BODY).set(&"text".to_string())
@@ -131,6 +156,7 @@ fn a_reader_is_offered_no_change() {
                 Block::Editor { ak, .. } => vec![ak.clone()],
                 Block::Form { rows, .. } => rows.iter().filter(|r| r.save.is_some()).map(|r| r.label.clone()).collect(),
                 Block::Chips(c) => c.iter().filter(|c| c.press.is_some() && c.label != "Tag").map(|c| c.label.clone()).collect(),
+                Block::List(l) => l.entries().flat_map(|e| &e.actions).map(|c| c.label.clone()).collect(),
                 _ => Vec::new(),
             };
             blocks.iter().flat_map(|x| of(x)).collect::<Vec<_>>()
