@@ -124,7 +124,7 @@ A pending commit, or a held part that waits, is kept exactly while a carrier the
   - the node's own write, while it holds it; the memory lane, for a memory commit.
 - A pending commit nothing carries at the end of a storage transaction counts as never received until a carrier brings it again: a copy taken from no carrier, one whose last carrier went, a part that waits again once its entry left.
 - A waiting part its commit's carriers do not carry counts as never received once every pass under way as it came to wait, has ended (spec/history.md §12 Judged at the end of the pass).
-- **Records**: a record a record blob carries (spec/wire.md §3) is learned only while something awaits it (a commit or part pending for it, a strong to it from a thing of the node closure, spec/sync-set.md §2, or a locator being redeemed naming it, spec/sync-set.md §4), or while it is on the record chain of one learned so. A record blob's other records pend with the entry as their carrier.
+- **Records**: a record a record blob carries (spec/wire.md §3) is learned only while something awaits it (a commit or part pending for it, a strong to it from a thing of the node closure, spec/sync-set.md §2, or a locator being redeemed naming it, spec/sync-set.md §4), or while it is on the record chain of one learned so. One nothing awaits pends with its entry as its carrier.
 
 ### Unjudgeable
 A commit or part is **unjudgeable** while its evidence (spec/validity.md §3 Evidence of a commit) has not arrived; it is never judged invalid for missing evidence.

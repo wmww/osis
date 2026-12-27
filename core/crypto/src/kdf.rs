@@ -58,13 +58,16 @@ pub const LINK: &str = "link";
 pub const LINK_TREE: &str = "link tree";
 /// A piece's prefix salt, from the key keying its content hashes and its blob key (spec/crypto.md §5).
 pub const PIECE_SALT: &str = "piece salt";
+/// A record blob's key and prefix salt (spec/wire.md §3 Record blob).
+pub const RECORD: &str = "record";
+pub const RECORD_SALT: &str = "record salt";
 /// The pair key of a record, or of a connection with none (`pair_key`).
 pub const PAIR_KEY: &str = "pair key";
 /// A thing's address (`address`).
 pub const ADDRESS: &str = "address";
 
 /// Every kdf purpose, for distinctness checks and vectors.
-pub const PURPOSES: [&str; 17] = [SIGN, KEM, ACTOR_KEM, KEY_CHECK, THING_READ, ROLES, HISTORY, WRAP, SECTION, PATH, PATH_COMMIT, DELTA, LINK, LINK_TREE, PIECE_SALT, PAIR_KEY, ADDRESS];
+pub const PURPOSES: [&str; 19] = [SIGN, KEM, ACTOR_KEM, KEY_CHECK, THING_READ, ROLES, HISTORY, WRAP, SECTION, PATH, PATH_COMMIT, DELTA, LINK, LINK_TREE, PIECE_SALT, RECORD, RECORD_SALT, PAIR_KEY, ADDRESS];
 
 // Full derive_key contexts used directly (not through `kdf`).
 /// Dedup secret from the creation nonce (spec/crypto.md §3).

@@ -48,12 +48,12 @@ pub enum Form {
     Certificate,
 }
 
-/// Per record blob opened or sealed here, the things whose records it holds.
+/// Per record blob opened or sealed here, the thing whose record it holds.
 pub struct RecordBlobs(());
 
 impl Fact for RecordBlobs {
     const PREFIX: &'static [u8] = b"rb/";
-    type Map = JMap<BlobId, BTreeSet<Tid>>;
+    type Map = JMap<BlobId, Tid>;
     type By = ();
 }
 
@@ -82,9 +82,9 @@ pub type Sent = Vec<(Unit, Made)>;
 #[derive(Debug)]
 pub enum Opened {
     Commit(CommitId, Ingested),
-    /// Creation records: how many were new of those something here awaits. The others are kept loose until
-    /// something does or the blob goes (`Engine::record_blob_gone`).
-    Records(usize),
+    /// A creation record: whether it was new and something here awaits it. One nothing awaits is kept loose
+    /// until something does or the blob goes (`Engine::record_blob_gone`).
+    Record(bool),
     /// A relay-only commit: whether it was new here, so passed on.
     Relayed(bool),
     /// No key held opens it.
@@ -265,15 +265,28 @@ impl Engine {
         }))
     }
 
-    /// `records` as a record blob under `u`, in the clear where `open`. None where this node may not encrypt
-    /// under `u`'s thing.
-    pub fn seal_records(&mut self, u: &Unit, records: &[CreationRecord], open: bool, rng: &mut dyn NodeRng) -> Result<Option<Made>> {
-        let prefix = osis_blob::Prefix::new(osis_blob::Prefix::random_salt(rng), None)?;
-        let (key, bytes) = osis_blob::frame(&prefix, &osis_commit::record_blob::encode_record_blob(records), rng)?;
+    /// `record`'s blob under `u`, in the clear where `open`. Every node making it by the same key of `u`'s thing
+    /// makes the same bytes (spec/wire.md §3 Record blob), so nodes that log it at once log one entry; `fresh`: under a
+    /// random key, where that one is deleted. A sealed one is a function of a secret no blind store holds, or one
+    /// that knows a thing's record could tell it is there. None where this node may not encrypt under `u`'s
+    /// thing.
+    pub fn seal_record(&mut self, u: &Unit, record: &CreationRecord, open: bool, fresh: bool, rng: &mut dyn NodeRng) -> Result<Option<Made>> {
+        let secret = match open {
+            true => osis_crypto::dedup_secret(record.nonce()),
+            false => match self.judged(|st| st.write_key(&u.tid)) {
+                Some((_, k)) => k.roles_secret(),
+                None => return Ok(None),
+            },
+        };
+        let (key, salt) = match fresh {
+            true => (BlobKey::fresh(rng), osis_blob::Prefix::random_salt(rng)),
+            false => BlobKey::of_record(&secret, &osis_base::encode(&record.to_value())),
+        };
+        let (key, bytes) = osis_blob::frame_under(key, &osis_blob::Prefix::new(salt, None)?, &osis_commit::record_blob::encode_record_blob(record))?;
         let id = osis_blob::blob_id(&bytes);
         let form = if open { Form::Role } else { Form::Certificate };
         let Some(wrap) = self.wrap(u, form, &id, &key, 0)? else { return Ok(None) };
-        self.note_records(&id, records.iter().map(CreationRecord::tid).collect())?;
+        self.note_record(&id, record.tid())?;
         Ok(Some(Made { id, bytes, wrap }))
     }
 
@@ -369,15 +382,16 @@ impl Engine {
         let secrets = self.judged(|st| st.unit_secrets(&u.tid));
         let Some((by, key)) = osis_blob::unwrap_any(secrets.iter().map(|x| &x.0), &id, wrap) else { return Ok(Opened::Shut) };
         let (prefix, plain) = osis_blob::open(bytes, &key)?;
-        if let Ok(records) = osis_commit::record_blob::decode_record_blob(&plain) {
-            self.note_records(&id, records.iter().map(CreationRecord::tid).collect())?;
-            let (now, later): (Vec<CreationRecord>, Vec<CreationRecord>) = records.into_iter().partition(|r| crate::apply::awaits_record(&self.core.st, &r.tid()));
-            for r in later {
-                if self.core.created(&r.tid()).is_none() {
-                    self.core.st.loose.keep(id, r);
-                }
+        if let Ok(r) = osis_commit::record_blob::decode_record_blob(&plain) {
+            let t = r.tid();
+            self.note_record(&id, t)?;
+            if crate::apply::awaits_record(&self.core.st, &t) {
+                return Ok(Opened::Record(self.learn_records(vec![r])? > 0));
             }
-            return Ok(Opened::Records(self.learn_records(now)?));
+            if self.core.created(&t).is_none() {
+                self.core.st.loose.keep(id, r);
+            }
+            return Ok(Opened::Record(false));
         }
         let env = Envelope::decode(&plain)?;
         // what is in the clear is a role commit: content so is its sender's fault
@@ -448,19 +462,19 @@ impl Engine {
         Ok(Opened::Commit(c, took))
     }
 
-    fn note_records(&mut self, b: &BlobId, tids: BTreeSet<Tid>) -> Result<()> {
+    fn note_record(&mut self, b: &BlobId, t: Tid) -> Result<()> {
         if self.core.ix.record_blobs.contains_key(b) {
             return Ok(());
         }
         self.run(|tx| {
-            tx.core.ix.record_blobs.put(RecordBlobs(()), *b, tids);
+            tx.core.ix.record_blobs.put(RecordBlobs(()), *b, t);
             Ok(())
         })
     }
 
-    /// The things whose records blob `b` holds, where it is a record blob opened or sealed here.
-    pub fn record_blob(&self, b: &BlobId) -> Option<&BTreeSet<Tid>> {
-        self.core.ix.record_blobs.get(b)
+    /// The thing whose record blob `b` holds, where it is a record blob opened or sealed here.
+    pub fn record_blob(&self, b: &BlobId) -> Option<Tid> {
+        self.core.ix.record_blobs.get(b).copied()
     }
 
     /// Every record blob noted, and a cursor over those noted from now on.
@@ -482,7 +496,7 @@ impl Engine {
         Ok(own.chain(over).collect())
     }
 
-    /// Nothing here names record blob `b` any more: what it alone brought and nothing awaited goes.
+    /// Nothing here names record blob `b` any more: its record goes, where it alone brought it and nothing awaited it.
     pub fn record_blob_gone(&mut self, b: &BlobId) -> Result<()> {
         self.core.st.loose.forget(b);
         if !self.core.ix.record_blobs.contains_key(b) {

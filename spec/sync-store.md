@@ -26,8 +26,8 @@ A thing's units are named by its address (spec/sync.md §1), so actors come and 
 
   | blob | wrap |
   |---|---|
-  | **role entry**: T's role commits and what they link (pages, pieces of their header's lists), the record blob these need (spec/sync-judgement.md §2 Records), and every entry of a permissions unit | open: every node holding the unit reads it, a blind store too |
-  | in a kept unit, a certificate of another thing, the other record blob, or a blob with role parts of one (spec/sync-judgement.md §2 Inside a kept unit) | under the **roles secret** of a key of T, which an actor granted without history has too |
+  | **role entry**: T's role commits and what they link (pages, pieces of their header's lists), T's creation record (spec/sync-judgement.md §2 Records), and every entry of a permissions unit | open: every node holding the unit reads it, a blind store too |
+  | in a kept unit, a certificate of another thing, its creation record among them, or a blob with role parts of one (spec/sync-judgement.md §2 Inside a kept unit) | under the **roles secret** of a key of T, which an actor granted without history has too |
   | any other commit | under a key of T |
   | any other chunk, tree node or page | random filler: the link to it gives its key |
 

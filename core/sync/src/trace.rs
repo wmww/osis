@@ -3,8 +3,7 @@
 //! CLI's `OSIS_NODE_TRACE`) print: for each step, what the node received and sent (each message
 //! decoded; Hello, up, closed, down with its error, dial with its URL, close), what the step applied (store entries and engine
 //! commits gained or lost against its last traced step), and what the engine and node noted to
-//! `osis_base::trace` (a body's verdict moving, lost access firing, a transaction refused, a
-//! record-blob judgement changing). Lines carry no node name: the caller heads them.
+//! `osis_base::trace` (a body's verdict moving, lost access firing, a transaction refused). Lines carry no node name: the caller heads them.
 
 use crate::{ConnId, Input, Out};
 use crate::types::Unit;
@@ -83,9 +82,7 @@ impl Trace {
         (self.entries, self.commits) = (entries, commits);
     }
 
-    /// Lines the node's engine and node noted (`osis_base::trace`). A record-blob judgement
-    /// (`record blobs S..: ..`, noted each time it runs) is kept only where it differs from the
-    /// last one under that S.
+    /// Lines the node's engine and node noted (`osis_base::trace`).
     pub fn noted(&mut self, lines: Vec<String>) {
         for l in lines {
             let l = brief(&l);

@@ -30,9 +30,9 @@ T is S's thing. All of this is a function of what a node holds now: an entry lea
 - **Inside a kept unit**: a blind store knows nothing of the other things in the scope. So their role commits, whole, and what the permissions units they reach hold beyond those T reaches, go under S as certificates, each once. They are sealed under T's roles secret (spec/sync-store.md §2 Wraps). So a reader of T can judge and open everything in S from one blind store.
 - **Certificate**: an entry with a role commit or record and no body of S. It is one of:
   - a **copy**, identified by its commit ID: the commit's header and, in one section under the blob key, its `roles.0`, `actor.0` and `keys.0` parts, never `secrets.0`; whole where it is of a thing in S's scope;
-  - a **record blob**: creation records (spec/wire.md §3).
+  - a **record blob**: one thing's creation record (spec/wire.md §3).
 - **Linked blobs**: what a copy or role commit links (pages of its parts, pieces of its header's lists) goes with it.
-- **Records**: S has one record blob for what its role entries need and one for the rest. Records up T's own record chain are in neither: they come by those things' permissions units. A node logs its own where no held one has all S needs of that kind. Of two, one that has every needed record of the other wins: the one with more needed, then with fewer others, then of the lower blob ID. The loser leaves the own store.
+- **Records**: S carries the creation record of T and of each other thing whose role commits it holds, each an entry of its own: T's in the clear, the others sealed. Those up T's own record chain come by those things' permissions units alone. Every node makes the same blob of a record (spec/wire.md §3 Record blob). It is judged as a body is (§3, §4), and two blobs of one as duplicates are (spec/sync-compaction.md §1 Duplicates).
 
 ### Permissions units
 A thing M that is or was an actor (it has a valid making, spec/permissions.md §1.5) has a **permissions unit**: all it takes to judge by M, in the open, under M's address (spec/wire.md §8). No other thing has one.
@@ -78,7 +78,7 @@ Every judgement is made again when an event moves what it read, and only then: a
 ### What sources hold
 - **What a source holds** (`known`): the entries that its stream showed and has not shown gone, and those sent to it that it reported (spec/sync-streams.md §4 Reports). Nothing else counts, and it counts only while S is shared there or the pair's record holds it so (spec/sync-opens.md §5 Positions). An ephemeral entry counts only as listed on the connection up now.
 - **Rows**: `known` has a row per entry a source shows. For one the node lacks it keeps the wrap and stamp announced, until the node holds the entry or the row goes.
-- **Wants**: whether the node takes such an entry follows from its row and what the node holds now, and is judged again as either moves. A blob whose commit the node knows is wanted as the body is (§3); one it knows nothing of is wanted unless tombstoned or for ever closed to it; a record blob where it has a record the node needs; at a blind store, what spec/sync-store.md §6 takes. What is wanted is fetched (spec/sync-streams.md §4 Bodies).
+- **Wants**: whether the node takes such an entry follows from its row and what the node holds now, and is judged again as either moves. A blob whose commit the node knows is wanted as the body is (§3); one it knows nothing of is wanted unless tombstoned or for ever closed to it; a record blob where the node needs its record; at a blind store, what spec/sync-store.md §6 takes. What is wanted is fetched (spec/sync-streams.md §4 Bodies).
 - **Between readers** the stream is all there is: a reader pulls what it lacks and no Delete is sent.
 
 ### At a source keeping S in a blind store

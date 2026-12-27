@@ -250,9 +250,10 @@ pub trait Ground {
         let _ = (s, open);
         true
     }
-    /// Logs one record blob of what S carries of that kind in the own store.
-    fn log_records(&mut self, s: &Unit, open: bool) -> Result<()> {
-        let _ = (s, open);
+    /// Logs `t`'s record of that kind under S in the own store, a fresh encryption where its blob
+    /// is deleted here or at a source of S.
+    fn log_record(&mut self, s: &Unit, t: &Tid, open: bool) -> Result<()> {
+        let _ = (s, t, open);
         Ok(())
     }
     /// The links of `c`'s body of `parts`, where its pieces start (`Engine::piece_roots`;
@@ -380,10 +381,10 @@ pub enum PieceAt {
     Tombstoned,
 }
 
-/// One record blob under S.
+/// One record blob of a thing under S.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordBlob {
-    pub tids: BTreeSet<Tid>,
+    pub tid: Tid,
     /// The own store's entry of it.
     pub own: Option<Entry>,
     /// The own store holds its tombstone.
@@ -392,6 +393,6 @@ pub struct RecordBlob {
     pub shown: BTreeSet<Source>,
     /// Those that showed it deleted.
     pub deleted: BTreeSet<Source>,
-    /// It holds a record something here awaits.
+    /// Something here awaits its record.
     pub awaited: bool,
 }

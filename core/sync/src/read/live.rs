@@ -567,10 +567,10 @@ impl Ground for Live<'_, '_> {
         let mut out = BTreeMap::new();
         let known = self.streams.known();
         for b in self.feeds.records.get(s).cloned().unwrap_or_default() {
-            let Some(tids) = self.cx.engine.record_blob(&b).cloned() else { continue };
+            let Some(tid) = self.cx.engine.record_blob(&b) else { continue };
             let own = self.cx.store.entry(s, &b)?;
             // one not held here is of the kind what it holds says: S's own record goes in the clear
-            let clear = own.as_ref().map_or(tids.contains(&s.tid), Entry::role);
+            let clear = own.as_ref().map_or(tid == s.tid, Entry::role);
             if clear != open {
                 continue;
             }
@@ -580,20 +580,28 @@ impl Ground for Live<'_, '_> {
                     deleted.insert(at);
                 }
             }
-            let awaited = tids.iter().any(|t| self.cx.engine.record_awaited(t));
-            out.insert(b, RecordBlob { tids, own, tombstoned: self.cx.store.tombstone(s, &b)?.is_some(), shown: known.shown_at(s, &b), deleted, awaited });
+            let awaited = self.cx.engine.record_awaited(&tid);
+            out.insert(b, RecordBlob { tid, own, tombstoned: self.cx.store.tombstone(s, &b)?.is_some(), shown: known.shown_at(s, &b), deleted, awaited });
         }
         Ok(out)
     }
     fn may_log_records(&mut self, s: &Unit, open: bool) -> bool {
         open || self.cx.engine.may_encrypt(&s.tid)
     }
-    fn log_records(&mut self, s: &Unit, open: bool) -> Result<()> {
-        let (clear, sealed) = self.cx.engine.unit_records(s).local()?;
-        // records as their writers made them: a refusal (too many to seal, say) logs none now
-        let made = self.cx.engine.seal_records(s, if open { &clear } else { &sealed }, open, self.cx.rng).isolate()?;
-        if let Some(m) = made.flatten() {
-            self.log_made(s, m)?;
+    fn log_record(&mut self, s: &Unit, t: &Tid, open: bool) -> Result<()> {
+        let Some(r) = self.cx.engine.core.created(t).cloned() else { return Ok(()) };
+        for fresh in [false, true] {
+            // a record as its writer made it: a refusal logs none now
+            let Some(m) = self.cx.engine.seal_record(s, &r, open, fresh, self.cx.rng).isolate()?.flatten() else { return Ok(()) };
+            let mut gone = self.cx.store.tombstone(s, &m.id)?.is_some();
+            for at in self.opens.sources_of(s) {
+                gone |= self.cx.store.seen_deleted(at, s, &m.id)?;
+            }
+            if !gone {
+                self.log_made(s, m)?;
+                break;
+            }
+            self.cx.engine.record_blob_gone(&m.id).local()?;
         }
         Ok(())
     }

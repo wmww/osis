@@ -27,7 +27,11 @@ Each wait stops a known loop or loss.
 Deletes are signed along the writer's path, which a store judges by the grants it holds now, so a lowered writer deletes nothing. A covered body is deleted only `MAX_DRIFT` after its keep bound, and never because it is invalid.
 
 ## Record blobs
-Creation records travel in two kinds of blob per unit: the thing's own in the clear, those a kept unit's other things need sealed. Of two, the one carrying everything needed the other carries wins, then the lower ID, so readers settle on one. A loser stays until the winner is held: a source may show a winner it never serves. One carrying a record something here awaits is always taken, from this node's own store too: a thing released and reached again has its record there and nowhere else.
+A unit carries its own thing's creation record in the clear, and a kept unit that of each other thing sealed, one blob each.
+- **Nodes that log one at once make the same blob**, so nothing competes. Its key comes from a roles secret: from the record alone, or from the thing's dedup secret, which a blind store has, a store that knows a thing's record could tell that the thing is there.
+- **Two blobs of one record** come of logging it under two keys around a rotation, or again after a delete. The lower ID stays, as for any duplicate.
+- **Logging and deleting wait for a pass** begun after what the unit carries last moved: a node holding part of it would delete what others need.
+- A blob whose record something here awaits is always taken, from this node's own store too: a thing released and reached again has its record there and nowhere else.
 
 ## Pieces, repair, freed links
 - A piece of a large value is keyed by its blob, not by a link to it.

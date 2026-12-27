@@ -41,7 +41,7 @@ A tid as input is its 15 bytes.
 - **Dedup secret** of a thing: `derive_key("osis v1 dedup", creation nonce)`.
 
 ## 4. Blobs, wraps and sections
-- **Blob encryption**: a fresh random 32-byte key per encryption; no key encrypts two plaintexts. A held blob made again byte for byte from its seal takes the key it was made with. Framing, padding, AD and blob ID: spec/wire.md §5.
+- **Blob encryption**: a fresh random 32-byte key per encryption, but for a record blob (spec/wire.md §3 Record blob); no key encrypts two plaintexts. A held blob made again byte for byte from its seal takes the key it was made with. Framing, padding, AD and blob ID: spec/wire.md §5.
 - **Wrap** (per unit, per blob): gives the blob's key to who may open it there, with the blob's suite and order. It is **sealed**, under `kdf("wrap", s)`, s a read key of the unit's thing or the roles secret of one, or **open**, in the clear. Which blob goes under which: spec/sync-store.md §2 Wraps. Bytes: spec/wire.md §5.
 - **Order**, in a wrap: 0 for a role commit, and for a commit with a purge request or a part on `created.0` or `retention^.0`, else the commit's `ts`. It is read only to order a node's first sync (spec/sync-streams.md §5), and a wrong one changes nothing else.
 - **Section** (per thing, inside a commit blob): the commit's parts on the thing, sealed under `kdf("section", k, commit ID || nonce)`, k a read key of the thing and nonce 16 fresh random bytes, the key's ID and the nonce in the clear beside it. In a copy (spec/sync-judgement.md §2) and in a role commit, k is the blob key, so the blob's wraps alone gate it. Bytes: spec/wire.md §4.

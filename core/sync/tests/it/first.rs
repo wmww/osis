@@ -50,8 +50,8 @@ struct Cost {
     unkept: BTreeMap<usize, Vec<BlobId>>,
     /// Per fetcher and blob it fetched and keeps, how many units it holds an entry of it under.
     carriers: BTreeMap<(usize, BlobId), usize>,
-    /// Blobs fetched that the minting node (node 0) holds no entry of at the end: its record blob
-    /// that the grant made lose, which a reader fetches or not as timing has it.
+    /// Blobs fetched that the minting node (node 0) holds no entry of at the end, which a reader
+    /// fetches or not as timing has it.
     lost: BTreeSet<BlobId>,
     costs: Vec<(&'static str, u64)>,
 }
@@ -113,7 +113,7 @@ fn cost(n: usize) -> Cost {
 // the reader does not grow with the members: as many fetches at 5n members as at n but one (2, 3
 // and 2 at 1, 5 and 20), and as many blobs but one: a blob under a unit node 2 keeps is fetched or not by the run's order (at 2 and
 // 5 members, not at 1, 3, 4 or 8), where a copy per member would be 4 more. (Bytes are not
-// compared: which record blobs it fetches and drops, and their sizes, follow the run's order.)
+// compared: they follow the run's order.)
 #[test]
 fn a_new_reader_logs_no_copy_of_what_its_source_holds() {
     let (small, large) = (cost(N), cost(LARGE));
@@ -163,12 +163,11 @@ fn a_blob_is_fetched_once_per_holding_whatever_units_carry_it() {
     assert!(large.carriers.values().any(|n| *n > 1), "no blob kept is carried under two units: the case is not reached");
 }
 
-// spec/sync-judgement.md §2 (Records: a record or list blob counts once opened, while
-// held here or at a source, and one losing to another leaves the own store), spec/sync-streams.md §4
+// spec/sync-judgement.md §2 (Records: a record blob counts once opened, while
+// held here or at a source), spec/sync-streams.md §4
 // (Bodies: nor one it counts is fetched): what a new reader fetches and does not keep is only
-// what it could judge by opening it alone (the minting node's record blob that the grant made lose,
-// which the store keeping the root in a blind store still lists until that node's Delete reaches it, left
-// out of the count: `Cost::lost`), once per holding of the unit it is under
+// what it could judge by opening it alone (what the minting node let go and a store still lists until
+// that node's Delete reaches it left out of the count: `Cost::lost`), once per holding of the unit it is under
 // (spec/sync-judgement.md §6: a raise pulls S anew) and as many at 5n members
 // as at n.
 #[test]

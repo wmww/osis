@@ -1024,46 +1024,6 @@ fn a_released_things_forgotten_commits_leave_no_own_entry() {
     }
 }
 
-
-
-// spec/sync-store.md §6 (Delete: a record or list blob losing to another there is deleted at a
-// store once it shows the winner), spec/sync-judgement.md §2 (Records): writers each
-// logging a record blob of the same records every round leave a store holding S as many
-// entries after n rounds as after 10n. On deletes.rs's `four`: nodes 0 (admin), 2 and 3 write
-// thing 0, node 1 keeps it in a blind store and follows S, its thing unit (a kept unit carries no records:
-// spec/sync-judgement.md §2 Certificate); each round every writer seals a record blob
-// of S's records at once, its own store holding no other (as each logs one before it holds
-// another's).
-#[test]
-#[ignore = "by hand: passes; 17 CPU-s alone, over a default test's limit (notes/gate.md, Time limits)"]
-fn record_blobs_at_a_store_stay_flat() {
-    let (mut w, t, _) = crate::deletes::four();
-    let s = Unit::thing(t);
-    let s = Unit::kept(s.tid);
-    let (_, records) = w.engine(0).unit_records(&s).unwrap();
-    assert!(!records.is_empty(), "S carries records");
-    let writers = [0, 2, 3];
-    let mut held = Vec::new();
-    for round in 0..10 {
-        for i in writers {
-            for b in w.engine(i).record_blobs().0 {
-                w.store(i).clone().unlog_entry(&s, &b).unwrap();
-            }
-            let mut rng = osis_crypto::SeededRng::from_u64(osis_base::testenv::seed_at(&[round as u64, i as u64]));
-            let made = w.engine(i).seal_records(&s, &records, false, &mut rng).unwrap().expect("sealed");
-            let e = osis_sync::types::Entry { blob: made.id, wrap: made.wrap, stamp: None, own: true, class: osis_blob::Class::Durable, expires: None };
-            w.store(i).clone().log(&s, e, Some(made.bytes)).unwrap();
-        }
-        for i in writers {
-            w.deliver(i, osis_sync::Input::Tick);
-        }
-        w.run();
-        held.push(w.store(1).entries(&s).unwrap().len());
-    }
-    assert!(held[0] > 0, "the store holds S");
-    assert_eq!(held[0], held[9], "store entries after 1 and 10 rounds: {held:?}");
-}
-
 /// Node 1's first sync of `k` things of node 0's account, granted it read; `held`: node 2's
 /// account holds read on each as well, so each unit carries account 2's public key record
 /// (spec/sync-judgement.md §2 Permissions units). (bytes every other node sent it, distinct blobs fetched, fetches.)
@@ -1367,4 +1327,38 @@ fn a_hold_and_a_release_cost() {
     println!("per hold (commits written, commits kept, node bytes, sibling bytes): {hold:?}; per release: {release:?}");
     assert_eq!((hold.0, release.0), (1.0, 1.0), "a commit each");
     assert_eq!((hold.3, release.3), (0.0, 0.0), "the sibling stores nothing of them");
+}
+
+// spec/sync-judgement.md §2 Records: a kept unit holds one entry per other thing its certificates are on, at the
+// store and at both writers alike, whatever number of them log it. One whose thing leaves the unit goes, and
+// is there again, however often the thing comes back though the store deleted it.
+#[test]
+fn a_kept_unit_holds_one_record_entry_per_thing() {
+    use history::Holder;
+    let mut w = world_of(0, 3, 3);
+    w.cap = crate::harness::WIDE_CAP;
+    let mut steps = vec![New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Writes), Run];
+    steps.extend((1..=3).flat_map(|k| [New(0), Give(0, k, Holder::Thing(0), Gives::Reads), Strong(0, Some(0), k)]));
+    steps.push(Run);
+    play(&mut w, &steps);
+    let s = Unit::kept(w.history.things[0].0);
+    let things = |w: &World, ks: &[usize]| -> Vec<Tid> {
+        let mut out: Vec<Tid> = ks.iter().map(|k| w.history.things[*k].0).collect();
+        out.sort();
+        out
+    };
+    let records = |w: &mut World, i: usize| {
+        let sealed: Vec<_> = w.store(i).entries(&s).unwrap().into_iter().filter(|e| !e.wrap.is_open()).collect();
+        let mut out: Vec<Tid> = sealed.iter().filter_map(|e| w.engine(0).record_blob(&e.blob)).collect();
+        out.sort();
+        out
+    };
+    let away = [Unstrong(0, Some(0), 1), Run, Advance(3_600_000), Run];
+    let back = [Strong(0, Some(0), 1), Run, Advance(3_600_000), Run];
+    for (steps, ks) in [(&[][..], &[1, 2, 3][..]), (&away, &[2, 3]), (&back, &[1, 2, 3]), (&away, &[2, 3]), (&back, &[1, 2, 3])] {
+        play(&mut w, steps);
+        for i in 0..3 {
+            assert_eq!(records(&mut w, i), things(&w, ks), "node {i}");
+        }
+    }
 }

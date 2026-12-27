@@ -94,7 +94,7 @@ pub(crate) fn awaits_record(core: &crate::engine::State, t: &Tid) -> bool {
 #[derive(Clone, Default)]
 pub(crate) struct Loose {
     recs: osis_base::memo::Stamped<Tid, (CreationRecord, BTreeSet<BlobId>)>,
-    by_blob: osis_base::memo::Stamped<BlobId, BTreeSet<Tid>>,
+    by_blob: osis_base::memo::Stamped<BlobId, Tid>,
 }
 
 impl Loose {
@@ -106,18 +106,14 @@ impl Loose {
             x.1.insert(b);
             Some(x)
         });
-        self.by_blob.update(b, |s| {
-            let mut s = s.unwrap_or_default();
-            s.insert(t);
-            Some(s)
-        });
+        self.by_blob.insert(b, t);
     }
 
     pub fn get(&self, t: &Tid) -> Option<&CreationRecord> {
         self.recs.get(t).map(|x| &x.0)
     }
 
-    /// Whether blob `b` carries one.
+    /// Whether `b` carries one.
     pub fn carries(&self, b: &BlobId) -> bool {
         self.by_blob.contains_key(b)
     }
@@ -125,22 +121,18 @@ impl Loose {
     /// `t` is learned (or known, or its learning faulted): loose no more.
     pub fn learned(&mut self, t: &Tid) {
         for b in self.recs.remove_fed(t).map(|x| x.1).unwrap_or_default() {
-            self.by_blob.update(b, |s| s.map(|mut s| {
-                s.remove(t);
-                s
-            }).filter(|s| !s.is_empty()));
+            self.by_blob.remove(&b);
         }
     }
 
-    /// No entry carries `b` any more: the records only it carried go.
+    /// No entry carries `b` any more: its record goes, where no other carries it.
     pub fn forget(&mut self, b: &BlobId) {
-        for t in self.by_blob.remove(b).unwrap_or_default() {
-            let Some(mut x) = self.recs.get(&t).cloned() else { continue };
-            x.1.remove(b);
-            match x.1.is_empty() {
-                true => drop(self.recs.remove_fed(&t)),
-                false => drop(self.recs.replace(t, x)),
-            }
+        let Some(t) = self.by_blob.remove(b) else { return };
+        let Some(mut x) = self.recs.get(&t).cloned() else { return };
+        x.1.remove(b);
+        match x.1.is_empty() {
+            true => drop(self.recs.remove_fed(&t)),
+            false => drop(self.recs.replace(t, x)),
         }
     }
 }

@@ -13,7 +13,7 @@
 //! keeping S in a blind store a second judgement (`judge::toward`) gives what that source calls for:
 //! a stamp on what it lacks, deletes (carriers in its `known`, role entries first), or logging again
 //! once past a delete, its stand durable in the source's record. Between readers nothing but
-//! streams. The record blobs S carries are judged together, per kind (`judge::records`).
+//! streams. The creation records S carries are judged together, per kind (`judge::records`).
 //!
 //! Work follows change: each judgement is an `Effects` key over the ground's per-key memo
 //! values, stamped rows and read's clock (`Ground`), and read acts only on what a new value adds,
@@ -645,9 +645,9 @@ impl Read {
                 };
                 sent(id, &mut self.owed)
             }
-            (Act::LogRecords { open, again: Some((_, ground)) }, _) => {
-                g.set_stand(&at, s, &judge::RECORDS, &Stand { at: g.now(), logged: BlobId([0; 32]), ground: *ground })?;
-                g.log_records(s, *open)?;
+            (Act::LogRecord { tid, open, again: Some((_, ground)) }, _) => {
+                g.set_stand(&at, s, &judge::record_stand(tid), &Stand { at: g.now(), logged: BlobId([0; 32]), ground: *ground })?;
+                g.log_record(s, tid, *open)?;
                 owed::State::Done
             }
             (Act::Again { ground, old, .. }, Some(c)) => {
@@ -741,7 +741,7 @@ impl Read {
             (Act::TakePiece(b), _) => g.take_piece(s, &b)?,
             (Act::Repair(_), _) => {}
             (Act::DropBlob(b), _) => g.drop_blob(s, &b)?,
-            (Act::LogRecords { open, .. }, _) => g.log_records(s, open)?,
+            (Act::LogRecord { tid, open, .. }, _) => g.log_record(s, &tid, open)?,
             (Act::Fetch { .. } | Act::Want { .. } | Act::Delete { .. } | Act::Again { .. } | Act::DeleteFreed { .. }, _) | (_, None) => {}
         }
         Ok(())

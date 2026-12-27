@@ -126,7 +126,7 @@ fn open_held(engine: &mut Engine, store: &mut Store, s: &Unit, b: &BlobId, wrap:
 pub(crate) fn pends(engine: &mut Engine, b: &BlobId, o: &Opened) -> bool {
     match o {
         Opened::Commit(c, _) => engine.pends(c),
-        Opened::Records(_) => engine.carries_loose(b),
+        Opened::Record(_) => engine.carries_loose(b),
         _ => false,
     }
 }

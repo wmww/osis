@@ -70,7 +70,9 @@ Not format constants. A value marked recommended is advice.
   - `{1: its keys, 2: nonce}`: a thing minted with a key actor.
 - **tid** = first 15 bytes of BLAKE3(the record's canonical bytes).
 - `created.0` holds the record (spec/data-model.md §9). One whose read is of neither form (a closed struct: no other field is parked) or does not hash to its tid is bad input; an unknown case in `key` parks the thing (spec/versioning.md §2).
-- **Record blob** (spec/sync-judgement.md §2 Records): a blob whose plaintext, in place of a `CommitBlobPlaintext`, is `RecordBlobPlaintext := ["records", [creation+]]`, the creation records ascending by tid, distinct, each read as `created.0` reads one; durable, with no expiry. Anything else is bad input.
+- **Record blob** (spec/sync-judgement.md §2 Records): a blob whose plaintext, in place of a `CommitBlobPlaintext`, is `RecordBlobPlaintext := ["record", creation]`, read as `created.0` reads one; durable, with no expiry. Anything else is bad input.
+  - Its blob key is `kdf("record", s, r)` and its prefix salt the first 16 bytes of `kdf("record salt", s, r)`: r the record's canonical bytes, s the roles secret (spec/crypto.md §3) of the key of the unit's thing that it is wrapped under, or the dedup secret of its own thing where it goes in the clear.
+  - Where that blob is deleted under the unit, here or at a source, it is encrypted under a random key and salt instead.
 
 ## 4. Commits
 ```

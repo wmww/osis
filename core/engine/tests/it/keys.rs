@@ -253,8 +253,8 @@ impl World {
 
     fn serve(&mut self, from: usize, to: usize, u: &Unit) {
         let (open, _) = self.nodes[from].engine.unit_records(u).unwrap();
-        if !open.iter().all(|r| self.nodes[to].engine.core.created(&r.tid()).is_some()) {
-            let m = self.nodes[from].engine.seal_records(u, &open, true, &mut self.rng).unwrap().unwrap();
+        for r in open.iter().filter(|r| self.nodes[to].engine.core.created(&r.tid()).is_none()).collect::<Vec<_>>() {
+            let m = self.nodes[from].engine.seal_record(u, r, true, false, &mut self.rng).unwrap().unwrap();
             self.nodes[to].engine.open_entry(u, &m.wrap, &m.bytes).unwrap();
         }
         let mut missing = self.nodes[to].engine.commit_parts_missing();
@@ -889,11 +889,21 @@ fn a_kept_unit_gives_its_readers_all_they_read() {
         logs.iter().chain([&kept]).for_each(|u| w.serve(0, 1, u));
         let (_, sealed) = w.nodes[0].engine.unit_records(&kept).unwrap();
         assert!(sealed.iter().any(|r| r.tid() == b), "t names B, whom A reaches nowhere");
-        let m = w.nodes[0].engine.seal_records(&kept, &sealed, false, &mut w.rng).unwrap().unwrap();
-        w.nodes[1].engine.open_entry(&kept, &m.wrap, &m.bytes).unwrap();
-        assert!(matches!(w.nodes[2].engine.open_entry(&kept, &m.wrap, &m.bytes).unwrap(), Opened::Shut), "no reader of A");
+        for r in &sealed {
+            let m = w.nodes[0].engine.seal_record(&kept, r, false, false, &mut w.rng).unwrap().unwrap();
+            w.nodes[1].engine.open_entry(&kept, &m.wrap, &m.bytes).unwrap();
+            assert!(matches!(w.nodes[2].engine.open_entry(&kept, &m.wrap, &m.bytes).unwrap(), Opened::Shut), "no reader of A");
+            // what a node knowing the record but no key of A can make is another blob
+            let guess = w.nodes[2].engine.seal_record(&Unit::thing(r.tid()), r, true, false, &mut w.rng).unwrap().unwrap();
+            assert_ne!(guess.id, m.id, "a store learns nothing by knowing the record");
+        }
     }
     assert_eq!(w.reads(1, "t").as_deref(), Some("one"));
+    // both readers make the same blob of a record, a fresh one apart (spec/wire.md §3 Record blob)
+    let r = w.nodes[0].engine.core.created(&b).cloned().unwrap();
+    let [x, y, z] = [(0, false), (1, false), (1, true)].map(|(i, fresh)| w.nodes[i].engine.seal_record(&kept, &r, false, fresh, &mut w.rng).unwrap().unwrap());
+    assert_eq!((x.id, x.wrap), (y.id, y.wrap));
+    assert_ne!(x.id, z.id);
     for ((u, e), m) in &w.sealed {
         if *u == kept && !m.wrap.is_open() {
             assert!(matches!(w.nodes[2].engine.open_entry(u, &m.wrap, &m.bytes).unwrap(), Opened::Shut), "{e:?}");

@@ -194,7 +194,7 @@ struct Fake {
     /// Per S and kind, the things whose records it carries, and the record blobs known.
     needs: Stamped<(Unit, bool), BTreeSet<Tid>>,
     records: Stamped<(Unit, bool), BTreeMap<BlobId, RecordBlob>>,
-    record_logs: Vec<(Unit, bool, BTreeSet<Tid>)>,
+    record_logs: Vec<(Unit, bool, Tid)>,
     k: Kstore,
     /// Roots per body, what lies below each held piece, what the own store has of each, what
     /// each source shows of each.
@@ -386,12 +386,11 @@ impl Ground for Fake {
     fn record_blobs(&mut self, s: &Unit, open: bool) -> Result<BTreeMap<BlobId, RecordBlob>> {
         Ok(self.records.get(&(*s, open)).cloned().unwrap_or_default())
     }
-    fn log_records(&mut self, s: &Unit, open: bool) -> Result<()> {
+    fn log_record(&mut self, s: &Unit, t: &Tid, open: bool) -> Result<()> {
         self.next += 1;
         let e = entry(200 + self.next as u8, true, false);
-        let tids = self.record_needs(s, open)?;
-        self.record_logs.push((*s, open, tids.clone()));
-        self.put_record(*s, open, e.blob, |x| (x.tids, x.own) = (tids, Some(e)));
+        self.record_logs.push((*s, open, *t));
+        self.put_record(*s, open, e.blob, |x| (x.tid, x.own) = (*t, Some(e)));
         Ok(())
     }
     fn now(&self) -> Time {
@@ -544,7 +543,7 @@ impl Fake {
     /// Record blob `b` under S as `f` leaves it.
     fn put_record(&mut self, s: Unit, open: bool, b: BlobId, f: impl FnOnce(&mut RecordBlob)) {
         let mut all = self.records.get(&(s, open)).cloned().unwrap_or_default();
-        let empty = RecordBlob { tids: BTreeSet::new(), own: None, tombstoned: false, shown: BTreeSet::new(), deleted: BTreeSet::new(), awaited: false };
+        let empty = RecordBlob { tid: Tid::from_bytes([0; 15]), own: None, tombstoned: false, shown: BTreeSet::new(), deleted: BTreeSet::new(), awaited: false };
         f(all.entry(b).or_insert(empty));
         self.records.insert((s, open), all);
     }
@@ -1800,7 +1799,7 @@ fn what_s_carries_is_logged_once_s_comes_to_be_read() {
     w.g.set_reads(S, true);
     w.settle();
     assert_eq!(w.logs(S, cid(1)), 1, "the body logged");
-    assert_eq!(w.g.record_logs, vec![(S, true, [r1].into())], "the record blob logged");
+    assert_eq!(w.g.record_logs, vec![(S, true, r1)], "the record logged");
 }
 
 // spec/sync-judgement.md §3 (outside the required set): while a thing of the sync unit holds part
@@ -2354,6 +2353,34 @@ impl W {
         self.g.done.insert(S, at);
         self.settle();
     }
+}
+
+// spec/sync-judgement.md §2 Records, §3 (Outside the required set): a store shows two blobs of a record S
+// needs and one of a record it does not. The higher of the two and the one not needed are deleted there, only once
+// a complete pass begun after what S carries moved has ended, and the one that stays never.
+#[test]
+fn a_store_keeps_one_blob_of_each_record_needed() {
+    let mut w = W::new();
+    w.g.done.insert(S, 0);
+    w.g.place = 5;
+    w.g.heard.insert(S, true);
+    let (needed, not) = (osis_base::Tid::from_bytes([1; 15]), osis_base::Tid::from_bytes([2; 15]));
+    let own = entry(1, true, false);
+    for (b, t, own) in [(1, needed, Some(own)), (2, needed, None), (3, not, None)] {
+        w.g.put_record(S, false, BlobId([b; 32]), |x| {
+            (x.tid, x.own) = (t, own);
+            x.shown.insert(K);
+        });
+    }
+    w.g.needs.insert((S, false), [needed].into());
+    w.g.set_reads(S, true);
+    w.settle();
+    assert_eq!(w.deletes(), 0, "no pass since");
+    assert_eq!(w.read.passes_wanted().get(&S), Some(&5));
+    w.pass(6);
+    let gone: Vec<BlobId> = w.sent().filter_map(|x| if let Sent::Delete(_, b) = x { Some(*b) } else { None }).collect();
+    assert_eq!(gone, [BlobId([2; 32]), BlobId([3; 32])]);
+    assert!(w.g.record_logs.is_empty());
 }
 
 // spec/sync-judgement.md §3 (must-not-hold: outside the required set), §1 (Unjudged blobs): a

@@ -68,6 +68,14 @@ impl BlobKey {
         &self.0
     }
 
+    /// The key and prefix salt of the blob of creation record `record`, a function of it and `secret`
+    /// (spec/wire.md §3 Record blob): the key encrypts that one plaintext only.
+    pub fn of_record(secret: &Secret32, record: &[u8]) -> (BlobKey, [u8; 16]) {
+        let mut salt = [0; 16];
+        salt.copy_from_slice(&kdf(crate::kdf::RECORD_SALT, secret.expose(), record).expose()[..16]);
+        (BlobKey(kdf(crate::kdf::RECORD, secret.expose(), record)), salt)
+    }
+
     /// The key of a blob already made, to make it again byte for byte (a held commit blob
     /// regenerated from its seal): the caller checks the result's
     /// blob ID against the one it was made for, so the key encrypts that one plaintext only.

@@ -818,7 +818,7 @@ pub fn opening(engine: &mut Engine, s: &Unit, e: &Entry, bytes: &[u8]) -> Result
         o if crate::store::pends(engine, &e.blob, &o) => Opening::Pends,
         // a commit held, a duplicate included: kept as it came, read's judgement decides which
         // blob of it stays (spec/sync-judgement.md §3 Per blob)
-        Opened::Commit(..) | Opened::Records(_) => Opening::Held,
+        Opened::Commit(..) | Opened::Record(_) => Opening::Held,
         // relay-only, in a stream with a cursor: held by nobody
         Opened::Relayed(_) => Opening::Bad,
         Opened::Shut => Opening::NotOpen,

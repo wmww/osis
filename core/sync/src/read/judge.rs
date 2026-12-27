@@ -2,7 +2,7 @@
 //! (`toward`), of the record blobs S carries (`records`) and of pieces, from the ground's values alone. Pure
 //! reads: `Read` runs these inside its effects and acts on what a new value adds.
 
-use super::ground::{BlobInfo, Ground, PieceAt, Seen};
+use super::ground::{BlobInfo, Ground, PieceAt, RecordBlob, Seen};
 use super::{Verdict, Why};
 use crate::store::{Source, Stand};
 use crate::types::{Entry, Result, Unit};
@@ -10,7 +10,7 @@ use osis_base::format::MAX_DRIFT_MS;
 use osis_base::memo::{Clock, Stamped};
 use osis_base::{BlobId, CommitId, Tid};
 use osis_engine::sync::{BodyFacts, BodyId, Dup, Entry as Body, Loss, PieceLink};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// One thing read does (spec/sync-judgement.md §4-§5).
@@ -48,9 +48,8 @@ pub(crate) enum Act {
     /// Logged again once past a delete at the source (spec/sync-judgement.md §5), a fresh encryption: `old` leaves the
     /// own log; the stand records `ground`. `full`: as a Delete's.
     Again { at: Source, ground: u64, old: Vec<BlobId>, full: bool },
-    /// A record blob of what S carries of one kind into the own store; `again`: as `Again`, past a delete at
-    /// that source.
-    LogRecords { open: bool, again: Option<(Source, u64)> },
+    /// Thing `tid`'s creation record into the own store; `again`: as `Again`, past a delete at that source.
+    LogRecord { tid: Tid, open: bool, again: Option<(Source, u64)> },
     /// A held piece of a must-hold body into the own store (spec/sync-judgement.md §1: the same blob).
     LogPiece(PieceLink),
     /// A missing piece whose bytes the store holds (a peer's entry): taken by the engine.
@@ -69,7 +68,7 @@ impl Act {
     /// `None`: an act on the own store or the engine, carried out at once.
     pub fn toward(&self) -> Option<Source> {
         match self {
-            Act::LogRecords { again: Some((at, _)), .. } | Act::Fetch { at, .. } | Act::Want { at } | Act::Delete { at, .. } | Act::Again { at, .. } | Act::DeleteFreed { at, .. } => Some(*at),
+            Act::LogRecord { again: Some((at, _)), .. } | Act::Fetch { at, .. } | Act::Want { at } | Act::Delete { at, .. } | Act::Again { at, .. } | Act::DeleteFreed { at, .. } => Some(*at),
             _ => None,
         }
     }
@@ -577,84 +576,94 @@ pub(crate) fn piece(g: &mut impl Ground, s: &Unit, p: &PieceLink) -> Result<Piec
     Ok(j)
 }
 
-/// What the record blobs of one kind under S call for (spec/sync-judgement.md §2 Records), and the pass place a
-/// complete pass of S must begin after for this node to log its own, where it waits for one: a source's blob,
-/// pulled, may carry them.
+/// What the creation records of one kind under S call for, and the pass place a complete pass of S must
+/// begin after where an act waits for one.
 pub(crate) type RecordsJudged = (BTreeSet<Act>, Option<u64>);
 
-/// The records S carries of one kind (`open`): the own store converges on the winner of the blobs known here,
-/// one it lacks fetched where shown, one that loses leaving; one is logged where none held carries them all. A
-/// store source is given a sealed one as any body is; a writer deletes there each that loses to another there.
+/// The records S carries of one kind (`open`; spec/sync-judgement.md §2 Records), each a body of its own:
+/// one needed is fetched where shown and logged where none here or shown carries it, one needed no more
+/// leaves; of two blobs of one, here or at a store, the higher ID goes. `since`: the pass place what S
+/// carries last moved. A node with only part of S in hand would log what others hold and delete what they
+/// need, so both wait for a complete pass begun after it.
 pub(crate) fn records(g: &mut impl Ground, s: &Unit, open: bool, since: u64) -> Result<RecordsJudged> {
     osis_base::costs::count("read: records judged", 1);
     let mut acts = BTreeSet::new();
-    let mut wait = None;
     if !g.reads(s) {
         return Ok((acts, None));
     }
-    let (needs, blobs) = (g.record_needs(s, open)?, g.record_blobs(s, open)?);
-    let of = |b: &BlobId| blobs.get(b).map_or(0, |x| x.tids.intersection(&needs).count());
-    let rank = |b: &BlobId| (of(b), std::cmp::Reverse(blobs.get(b).map_or(0, |x| x.tids.len())), std::cmp::Reverse(*b));
-    let covers = |o: &BlobId, b: &BlobId| match (blobs.get(o), blobs.get(b)) {
-        (Some(o), Some(b)) => b.tids.intersection(&needs).all(|t| o.tids.contains(t)),
-        _ => false,
-    };
-    let beats = |o: &BlobId, b: &BlobId| o != b && covers(o, b) && rank(o) > rank(b);
-    let whole = |b: &BlobId| of(b) == needs.len() && !needs.is_empty();
-    let held: Vec<BlobId> = blobs.iter().filter(|(_, x)| x.own.is_some()).map(|x| *x.0).collect();
-    for (b, x) in &blobs {
-        let wins = x.awaited || of(b) > 0 && !held.iter().any(|o| beats(o, b));
-        if x.own.is_some() {
-            if !wins {
-                acts.insert(Act::DropBlob(*b));
-            } else if x.awaited {
+    let needs = g.record_needs(s, open)?;
+    let mut by: BTreeMap<Tid, Vec<(BlobId, RecordBlob)>> = needs.iter().map(|t| (*t, Vec::new())).collect();
+    for (b, x) in g.record_blobs(s, open)? {
+        by.entry(x.tid).or_default().push((b, x));
+    }
+    let logs = g.may_log_records(s, open) && g.pullable(s)?;
+    let passed = g.passed(s, since);
+    // a store serves what it took of the clear ones to anyone, and judges them itself
+    let stores: Vec<Source> = if open || !g.writes(s) { Vec::new() } else { g.sources(s).iter().filter(|x| x.store).map(|x| x.at).collect() };
+    let mut wait = false;
+    for (t, blobs) in by {
+        let need = needs.contains(&t);
+        // in order of their IDs
+        let own = blobs.iter().find(|(_, x)| x.own.is_some());
+        for (b, x) in &blobs {
+            if x.awaited && x.own.is_some() {
                 // opened here before what awaits its record did, or before the record was forgotten
                 acts.insert(Act::Take(*b));
+            } else if x.own.is_some() {
+                match need {
+                    false => drop(acts.insert(Act::Unlog(*b))),
+                    true if own.is_some_and(|o| o.0 != *b) => drop(acts.insert(Act::DropBlob(*b))),
+                    true => {}
+                }
+            } else if x.awaited || need && own.is_none() && !x.tombstoned {
+                if x.tombstoned && !x.shown.is_empty() {
+                    acts.insert(Act::Lift(*b));
+                }
+                acts.extend(x.shown.iter().map(|at| Act::Fetch { at: *at, blob: *b }));
             }
-        } else if wins && (x.awaited || !x.tombstoned) && !blobs.iter().any(|(o, y)| !x.awaited && !y.shown.is_empty() && !y.tombstoned && beats(o, b)) {
-            if x.tombstoned && !x.shown.is_empty() {
-                acts.insert(Act::Lift(*b));
+        }
+        // one a source shows is on its way here
+        let coming = blobs.iter().any(|(_, x)| !x.shown.is_empty() && !x.tombstoned);
+        if need && own.is_none() && !coming && logs {
+            match passed || g.first_synced(s)? {
+                true => drop(acts.insert(Act::LogRecord { tid: t, open, again: None })),
+                false => wait = true,
             }
-            acts.extend(x.shown.iter().map(|at| Act::Fetch { at: *at, blob: *b }));
         }
-    }
-    let logs = held.iter().copied().filter(|b| whole(b) && !held.iter().any(|o| beats(o, b))).min();
-    // one a source shows that carries them all is on its way here
-    let coming = blobs.iter().any(|(b, x)| whole(b) && !x.shown.is_empty() && !x.tombstoned);
-    if logs.is_none() && !coming && !needs.is_empty() && g.may_log_records(s, open) && g.pullable(s)? {
-        // logged here only once S's first sync here ended, or a complete pass of S begun after what they are
-        // last moved did
-        match g.first_synced(s)? || g.passed(s, since) {
-            true => drop(acts.insert(Act::LogRecords { open, again: None })),
-            false => wait = Some(since),
-        }
-    }
-    // a store serves what it took of the clear ones to anyone, and judges them itself
-    if open || !g.writes(s) {
-        return Ok((acts, wait));
-    }
-    for src in g.sources(s).iter().filter(|x| x.store) {
-        let there: Vec<BlobId> = blobs.iter().filter(|(_, x)| x.shown.contains(&src.at)).map(|x| *x.0).collect();
-        let losing: Vec<BlobId> = there.iter().copied().filter(|b| there.iter().any(|o| beats(o, b))).collect();
-        if !losing.is_empty() && g.heard_out(s)? {
-            acts.extend(losing.into_iter().map(|blob| Act::Delete { at: src.at, blob, full: false }));
-        }
-        let Some(e) = logs.and_then(|b| blobs.get(&b)).and_then(|x| x.own.clone()).filter(|_| !there.iter().any(whole)) else { continue };
-        if blobs.get(&e.blob).is_some_and(|x| x.deleted.contains(&src.at)) {
-            let ids: Vec<u8> = needs.iter().flat_map(|t| *t.as_bytes()).collect();
-            let ground = osis_base::hash::hash(&ids).first_chunk::<8>().map_or(0, |b| u64::from_be_bytes(*b));
-            if g.stand(&src.at, s, &RECORDS)?.is_none_or(|st| st.ground != ground) {
-                acts.insert(Act::LogRecords { open, again: Some((src.at, ground)) });
+        for at in &stores {
+            let there: Vec<BlobId> = blobs.iter().filter(|(_, x)| x.shown.contains(at)).map(|x| x.0).collect();
+            let spare = match need {
+                true => there.get(1..).unwrap_or_default(),
+                false if blobs.iter().any(|(_, x)| x.awaited) => &[],
+                false => &there,
+            };
+            if !spare.is_empty() {
+                match passed && g.heard_out(s)? {
+                    true => acts.extend(spare.iter().map(|b| Act::Delete { at: *at, blob: *b, full: false })),
+                    false => wait |= !passed,
+                }
             }
-        } else if stamped(g, s, &e) {
-            acts.insert(Act::Stamp(e.blob));
+            let Some((_, x)) = own.filter(|_| need && there.is_empty()) else { continue };
+            let Some(e) = &x.own else { continue };
+            if x.deleted.contains(at) {
+                // what S carries is what may have changed since the last time
+                let ids: Vec<u8> = needs.iter().flat_map(|t| *t.as_bytes()).collect();
+                let ground = osis_base::hash::hash(&ids).first_chunk::<8>().map_or(0, |b| u64::from_be_bytes(*b));
+                if g.stand(at, s, &record_stand(&t))?.is_none_or(|st| st.ground != ground) {
+                    acts.insert(Act::LogRecord { tid: t, open, again: Some((*at, ground)) });
+                }
+            } else if stamped(g, s, e) {
+                acts.insert(Act::Stamp(e.blob));
+            }
         }
     }
-    Ok((acts, wait))
+    Ok((acts, wait.then_some(since)))
 }
 
-/// What a source's stand of S's sealed records is kept by: no commit's ID.
-pub(crate) const RECORDS: BodyId = BodyId { commit: CommitId([0; 32]), ends: None, header: true };
+/// What a source's stand of `t`'s record is kept by: no commit's ID.
+pub(crate) fn record_stand(t: &Tid) -> BodyId {
+    BodyId { commit: CommitId(osis_base::hash::hash(t.as_bytes())), ends: None, header: true }
+}
 
 /// A freed link's acts per unit, and whether an entry of it is still known here.
 pub(crate) type Freed = (BTreeSet<(Unit, Act)>, bool);
