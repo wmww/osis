@@ -62,7 +62,7 @@ This covers removed ones because whatever they make up falls by W. It says nothi
 |---|---|
 | every small world of full admins and leaves, 3 or 4 people, at nodes that heard it in any order and chose either way; then 1 or 2 acts made up by the removed | 4.3 million ends; 14,877 worlds whole, larger families sampled |
 | random worlds of every kind of write below, over an account, a thing it has a role on and another; then up to 6 acts that would fall | 700,000 worlds, 8.2 million ends |
-| the search of notes/studies/removed-acts.md, with vouching | 100,000 worlds |
+| honest admins and a removed one's made-up acts, with an earlier form of vouching (roles-model `paths/signed.rs`) | 100,000 worlds |
 | two nodes with one history, one of them given made-up acts, compared after every later batch until a user is asked (`loops/tests/later.rs`): every kind of write | 1 million worlds, 2.1 million made-up acts |
 | the same for admins, grants, removals and lists alone, by a small program not kept | 30 million worlds |
 
@@ -131,18 +131,8 @@ Three clauses stay content's own:
 - A settled loop costs its own size when touched. Only admins in good standing can make it large.
 - The walk replays its component from the earliest key touched, and once more for each fork candidate (read).
 
-## Vouching (notes/studies/removed-acts.md)
-**It fits without a change to the rule.** A vouch is one more way for an act to stand: on its voucher's path, struck by removals of the voucher that do not name both the act and the vouch. What a removed one vouches for falls like what it does.
-
-| rule there | here |
-|---|---|
-| Every removal asks after every earlier act (rule 5); the order of two removals decides nothing | so by definition |
-| A leave whose grant fell still counts against a vouch from a later day | falls away: with the vouch the act stands in its own place, and the leave after it |
-| A removed admin's leave, or a removal that itself falls, leaves its marks: the two failing worlds | cannot happen |
-| A vouch speaks only against removals dated after it, and those it names (rule 4) | stays |
-| A removal must name act and vouch (rule 3), and naming a removal but not what it names denies that act (rule 6) | stay |
-
-Without vouching, the search of that study fails only where vouching is what is missing: acts an admin had that fall, and a grant kept back and named by a friend (issues/a-grant-kept-back-and-named-counts.md), which stays open as today.
+## Vouching
+notes/studies/vouching.md: what an admin adds to a removal's list, judged by this rule as it is, and the withdrawal of one's own removal, which adds one clause for loops.
 
 ## Rejected
 | rule | smallest counterexample |
@@ -162,8 +152,7 @@ Without vouching, the search of that study fails only where vouching is what is 
 
 ## Not checked
 - Keeping state current for paths, flags, ends, closes and content: the same three steps, but not run.
-- Vouching together with flags, ends, closes and keys.
 
 ## For Tess
-- A pair's own way to give way: issues/one-of-a-pair-concedes.md.
+- A pair's own way to give way: a withdrawal (notes/studies/vouching.md).
 - May the may-grant condition go?

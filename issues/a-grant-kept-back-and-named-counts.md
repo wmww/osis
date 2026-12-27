@@ -9,4 +9,4 @@ Bob makes Mallory admin and gives the grant to his friend Carol alone. Carol rem
 
 Cause: Carol's list keeps the grant against her own removal of Bob (spec/validity.md §1.4), and Alice's keeps Carol's removal, so nothing asks after the grant. Alice's node has Carol's list and sees an ID it cannot place, but says nothing.
 
-**Direction**: a removal that names another removal and not an act that one names lets the act fall (notes/studies/removed-acts.md, rule 6, with its price). It wants that study's vouches beside it, or honest acts on things the remover does not sync fall too. Without them, the least is to tell the remover.
+**Direction**: what a removed admin vouched for, by a list too, falls with them, but for what the removal names (notes/studies/vouching.md, The rule). So Alice's removal of Carol, not naming the grant, takes Carol's word for it. Modelled; to be built with the vouches of that study, or honest acts on things the remover does not sync fall too.

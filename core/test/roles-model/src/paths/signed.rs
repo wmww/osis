@@ -1,4 +1,4 @@
-//! Which acts of a removed party stand (notes/studies/removed-acts.md): a rule studied, not the
+//! Which acts of a removed party stand (an earlier form of `vouch`): a rule studied, not the
 //! design. Whoever holds admin may sign another's act: a removal signs what its list names, and an
 //! addendum on the act's thing signs it against the removals it names. A signed act is read as
 //! its voucher's own write beside the act (`expand`), resting on the voucher's path at the act's

@@ -1,4 +1,4 @@
-//! Hand worlds of the rule of `signed`: each a story of notes/studies/removed-acts.md, with what the
+//! Hand worlds of the rule of `signed`: each a story of that earlier rule, with what the
 //! design reads today or a control beside it; then the search.
 
 use super::*;

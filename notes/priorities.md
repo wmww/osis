@@ -18,12 +18,12 @@ Main has the keys design and permissions units: one read key a thing, actors who
 2. **Faults of keys and grants**:
    - in an open fork a store serves some who have a role on no side (issues/store-serves-by-no-side.md): waits on Tess, whether the plain weaker promise will do;
    - two things that read each other: a removed party can be handed a new key (issues/left-out-actor-boxed-at-an-old-key.md). Look underneath first: what such rings cost all of spec/keys.md. issues/stranded-after-lost-nodes.md waits on it;
-3. **Admins vouch for a removed admin's acts** (notes/studies/removed-acts.md), as writers do for a removed writer's content: unasked, by a role commit, for the grants and removals they had before. Admins alone, as a writer and a removed admin could else let anyone in. What no other admin had falls, and can be restored by hand. First modelled on the judgement as it is now (spec/validity.md §1, §5), with may-grant and timed grants, and attacked; then built. With it, an admin is shown which acts of a removed one still count, on the things concerned too, as a hostile admin's grants stay in by a vouch. It settles:
+3. **Admins vouch for a removed admin's acts** (notes/studies/vouching.md), as writers do for a removed writer's content: unasked, by a role commit, for the grants and removals they had before. Admins alone, as a writer and a removed admin could else let anyone in. What no other admin had falls, and can be restored by hand. Modelled on the judgement as it is now; next a stranger attacks it, then it is built. With it, an admin is shown which acts of a removed one still count, on the things concerned too, as a hostile admin's grants stay in by a vouch. It settles:
    - a removal undoes what the removed actor granted on things the remover does not sync, or its making of an actor (issues/removal-undoes-grants-on-things-not-synced.md);
    - of two admins removing one actor apart, the later one's list alone keeps what the earlier's named;
    - a grant kept back and named by a friend counts (issues/a-grant-kept-back-and-named-counts.md).
 
-   Modelled with it: one party of a fork settling it for everyone by withdrawing its own removal (issues/one-of-a-pair-concedes.md), as vision/forks.md has it.
+   With it: one party of a fork settling it for everyone by withdrawing its own removal (issues/one-of-a-pair-concedes.md), as vision/forks.md has it.
 4. **Expiring grants go** (issues/drop-expiring-grants.md), once what now changes the judging of roles has landed, and before vouching is built.
 5. **Vision's words**: one pass over every text and the code, for the old words that keep coming back and for the renames to vision's (notes/terms.md). The code with nothing else in flight (issues/deprecated-terms.md).
 

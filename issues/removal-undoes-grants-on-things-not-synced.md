@@ -29,8 +29,8 @@ vision/permissions.md (Revocation) keeps what the remaining writers had synced, 
 The reason for the exception (notes/removal.md, Nothing vouches for a role write): a removed admin and a removed friend could vouch for each other's backdated role writes, and no node can tell that from an honest vouch. roles-model `a_removal_the_remover_did_not_hold_is_undone` holds the two worlds.
 
 ## Direction
-notes/studies/removed-acts.md: an admin of the thing who had the act before the removal vouches for it, and it then stands on that admin's word. Modelled for grants and removals; not built. It answers this issue but for two things:
-- **Where no admin but the removed one had the act**, it falls: no rule can tell it from one made up later. An admin may restore it by hand, and is told (issues/removal-result.md).
-- **A making that nobody vouches for** needs a rule of its own, there under Makings need a second rule: argued, not modelled. It covers this too: Eve, admin of T, acts on T through her thing P, whose making is then cut inside P. Nodes without P can never take her act, so an honest removal that names it pends there for good, and Eve stays admin.
+notes/studies/vouching.md: an admin of the thing who had the act before the removal vouches for it, unasked, and it then stands on that admin's word. Modelled, a making included; not built.
 
-What no other admin had is lost, and an admin can restore it by hand. Tess's to confirm: that a team is off its things until an admin of it vouches for its making (spec/permissions.md §1.5 now says the opposite). issues/addenda-gaps.md asks the same for purges.
+What no other admin had falls, as no rule can tell it from one made up later. An admin may restore it by hand, and is told (issues/removal-result.md).
+
+For Tess: what a thing is on others' things while its making has fallen and nobody has vouched for it (the study, For Tess). spec/permissions.md §1.5 keeps its roles; the study advises that it has none until an admin of it vouches. That covers Eve too: she acts on T through her thing P, whose making is then cut inside P. issues/addenda-gaps.md asks the same as this issue for purges.

@@ -227,7 +227,7 @@ pub struct Commit {
 }
 
 /// Act `of`, signed by commit `by` (a removal listing it, or an addendum against `against`):
-/// judged as its voucher's own write beside `of`'s (notes/studies/removed-acts.md).
+/// judged as its voucher's own write beside `of`'s (an earlier form of `vouch`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Signed {
     pub of: Id,
@@ -2481,6 +2481,7 @@ pub mod loops;
 mod purge;
 pub mod signed;
 mod story;
+pub mod vouch;
 pub use close::{close_check, close_rules, close_run_from, close_world, CStats, CWorld};
 pub use purge::*;
 pub use story::*;
