@@ -522,7 +522,8 @@ impl<S: Store> Paths<S> {
 
     /// Whether an act of a grant-class part of `on`'s things is undecided in the node's own reading, per thing.
     pub fn undecided(&self) -> BTreeSet<Tid> {
-        self.reading().open.iter().map(|&a| self.parts.it(slot(a)).on).collect()
+        // (the second act of a giving that only gives is none of the rule's: `Item::acts`)
+        self.reading().open.iter().map(|&a| (a, self.parts.it(slot(a)))).filter(|(a, it)| *a == giving(slot(*a)) || it.takes()).map(|x| x.1.on).collect()
     }
 
     // ---- readings ----

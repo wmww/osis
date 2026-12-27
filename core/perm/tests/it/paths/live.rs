@@ -235,6 +235,30 @@ fn a_new_act_joins_a_fork_with_what_waited_on_it() {
     assert_eq!((p.forks().open, p.trust().len()), (vec![all], 0));
 }
 
+// spec/validity.md §1.3, §5.4: Bob, an admin of the team, let Carol read the thing by a grant that only gives. The team's founder
+// lowers him to one who may grant, not naming that, and he removes the founder: a fork. His grant stands on either side,
+// as what he is left with lets grant it, so nothing is undecided on the thing. Control: whether an admin's act in its
+// place would stand is taken for an undecided act, and the thing, which the team holds no role on any more, is pending.
+#[test]
+fn a_grant_that_stands_by_a_flag_is_not_undecided() {
+    use roles_model::Role::{Admin, None as Gone, Read};
+    let (h, bob, carol, erin, team, thing) = (m::H, m::B, m::X, m::Z, m::A, m::T1);
+    let mut w = World::new(&[(h, team), (erin, thing)]);
+    let made = w.grant(h, 1, &[], team, bob, Admin, &[]);
+    let on = w.grant(erin, 1, &[], thing, team, Admin, &[]);
+    let let_in = w.grant(bob, 3, &[team], thing, carol, Read, &[]);
+    w.unlisted.insert(let_in);
+    w.push(h, 5, &[], team, m::Kind::set(bob, Read).may_grant());
+    w.grant(bob, 6, &[], team, h, Gone, &[made]);
+    w.grant(erin, 7, &[], thing, team, Gone, &[on, let_in]);
+    let v = all(&w, &[]);
+    let inp = input(&w, &v);
+    let p = Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits);
+    assert_eq!(compare(&w, &v, &inp, &p), None);
+    assert_eq!((p.applies(&inp.ids[&let_in]), p.forks().open.len()), (Some(true), 1));
+    assert_eq!(p.undecided(), BTreeSet::from([super::tid(team)]));
+}
+
 // spec/validity.md §1, §5.1: after every commit that comes or goes, every batch and every choice, what is kept reads as from
 // scratch and as the model.
 #[test]
