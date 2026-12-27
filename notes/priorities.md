@@ -9,7 +9,7 @@ Reorder as things land and findings come in. Where a failure sits in code that a
 Main has the keys design: one read key a thing, actors, and grants judged by what they say. Known bugs, critical ones too, do not hold a landing (Tess): they are filed and worked on.
 
 1. **The permissions unit** (issues/permissions-unit.md): an actor's grants are open to whoever knows its tid, and what hid them goes. Built on the branch `ballast-simple-keys`, which lands as soon as the tree compiles and its tests run, and is deleted then.
-2. **The walk never takes a verdict back** (issues/walk-open-readings.md 4): two removed admins can take out a third, with no fork shown. First, as the next piece rests on it. Studied beside 1.
+2. **Replace the role walk** (notes/studies/removal-judgement.md): an act stands by its reasons, and what goes round in a loop is the fork. It closes two critical faults: removed admins taking out a third (issues/walk-open-readings.md 4), and a removed admin's later removal forking every node (issues/a-later-dated-removal-forks-everywhere.md). Attacked, and carried to may-grant, timed grants, closes and lower roles, before it is specified and built in place of the walk.
 3. **Which acts of a removed actor stand** (notes/studies/removed-acts.md): admins vouch for acts they had. Waits on Tess, and on 2; nothing of it is built before both. It settles:
    - a removal undoes what the removed actor granted on things the remover does not sync, or its making of an actor (issues/removal-undoes-grants-on-things-not-synced.md);
    - two admins removing one actor apart make a fork (issues/two-removals-of-one-actor-fork.md);
