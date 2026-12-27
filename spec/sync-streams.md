@@ -48,7 +48,7 @@ On each connection each side pulls all the units shared there, its **members**, 
 - **Flow control**: a requester holds at most `REPORT_WINDOW` messages not yet applied: at that bound it Pulls no more and drops a Stream with a cursor, as a gap.
 
 ### Applying
-- **Applying**: messages apply in order. Applying one writes what it shows of the source (spec/sync-judgement.md §4 Rows); bodies are fetched afterwards.
+- **Applying**: messages apply in order, an Applied among them. Applying one writes what it shows of the source (spec/sync-judgement.md §4 Rows); bodies are fetched afterwards.
   - `Added` of an entry held under the same wrap, with another stamp: the stamp is taken where the entry has none, or has one that no longer stands and the new one does (spec/sync-store.md §4).
   - `Deleted` says only that this source no longer holds the entry. It is no delete.
   - `Began`: the listing starts anew (spec/sync-opens.md §5 Positions).
@@ -62,7 +62,7 @@ On each connection each side pulls all the units shared there, its **members**, 
 - **Sends counted**: once a message is reported, the server counts the requester as holding each entry the message added (`known`, spec/sync-judgement.md §4), and the requester does not announce those entries back on that connection while they stand as they were sent. Before it sends the Applied, the requester names each it does not hold, by an event 4: with the code of a refusal (Refused), else with 14.
 - **Anchor**: such counts are tied to a position of the requester's own log, or a store restored from a copy would be counted as holding what it lost.
   - An Applied reporting an entry the requester holds carries `anchor`, a cursor of its log's end. One with none counts nothing for a peer with a record.
-  - The server keeps the anchor it holds with the peer's record and names it in each Pull there until one is answered. If the peer's log does not know it, the Pull is answered from the start.
+  - The server keeps the anchor it holds with the peer's record and names it in each Pull there until one is answered. If the peer's log does not know it, the Pull is answered from the start and the server holds it no more.
   - The first anchor counts at once, as does a newer one once a reply on the connection answered a Pull naming the one held. Until then a newer one waits with its counts; they lapse with the connection, and for an entry that reply shows gone.
 
 ### Bodies
@@ -82,7 +82,7 @@ On each connection each side pulls all the units shared there, its **members**, 
 - **Refused**: a node keeping S in a blind store that refuses an entry for anything but room tells the peer that showed it, by an event 4 with the code, in a Stream with no cursor. It takes the entry later if its want turns (spec/sync-judgement.md §4 Wants).
   - Code 6 counts as the entry deleted there, 14 as not present there. Any other stands until the entry is offered there again (an event of it served, or a listing from the start) or that node's stream shows it. While it stands nothing waits for the entry there, and status names the node as one that does not take S.
   - A refusal makes nobody delete anything. It is kept with the peer's record, and goes when the entry leaves the receiver. One naming a unit not shared or an entry not held is ignored.
-- **Full**: a node keeping S in a blind store that refuses an entry for room (code 12) is **full** for S. It tells each peer sharing S, once per connection, by an event 2 in a Stream with no cursor, and tells them again when it no longer is. It then pulls S from the start from each source that offered an entry it refused so. What it is told holds for a peer until `full` false or while S is shared on that connection.
+- **Full**: a node keeping S in a blind store that refuses an entry for room (code 12) is **full** for S, across restarts, until it has room for an entry it so refused or all of those have expired. It keeps no row of them (spec/sync-judgement.md §4 Rows). It tells each peer sharing S, once per connection, by an event 2 in a Stream with no cursor, and tells them again when it no longer is. It then pulls S from the start from each source that offered one. What it is told holds for a peer until `full` false or while S is shared on that connection.
 - **Relay-only entries** (spec/sync-compaction.md §2) go as a Stream with no cursor to every peer sharing S but the one they came from.
 - A Stream with no cursor announcing any other entry is ignored.
 - **Costs**: an idle reconnect costs a few round trips, and bytes that do not grow with the number of units shared.

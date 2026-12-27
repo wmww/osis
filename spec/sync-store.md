@@ -26,8 +26,8 @@ A thing's units are named by its address (spec/sync.md §1), so actors come and 
 
   | blob | wrap |
   |---|---|
-  | **role entry**: T's role commits and what they link (pages, pieces of their header's lists), record blobs, and every entry of a permissions unit | open: every node holding the unit reads it, a blind store too |
-  | in a kept unit, a certificate of another thing, or a blob with role parts of one (spec/sync-judgement.md §2 Inside a kept unit) | under the **roles secret** of a key of T, which an actor granted without history has too |
+  | **role entry**: T's role commits and what they link (pages, pieces of their header's lists), the record blob these need (spec/sync-judgement.md §2 Records), and every entry of a permissions unit | open: every node holding the unit reads it, a blind store too |
+  | in a kept unit, a certificate of another thing, the other record blob, or a blob with role parts of one (spec/sync-judgement.md §2 Inside a kept unit) | under the **roles secret** of a key of T, which an actor granted without history has too |
   | any other commit | under a key of T |
   | any other chunk, tree node or page | random filler: the link to it gives its key |
 
@@ -57,7 +57,7 @@ A node keeps one store of ciphertext for all its units. Per unit it holds:
 
 **Across units**, a blob's bytes are held once, and go when no unit names them. A blob fetched under one unit is taken under every other whose entries name it. Ephemeral entries and their tombstones are in memory only and lost at a restart.
 
-**Caps** bound what a node keeps in a blind store, by its `caps^.0` (spec/sync-set.md §1, spec/data-model.md §9): the storage of each unit and in total, and the memory of ephemeral entries per unit and in total. An entry counts with its overhead. Role entries count toward none, nor does anything the node reads. At the total, the unit using most gives way, its oldest entries first, with no tombstone. A node may also limit the rate of deletes and relay-only entries per unit (code 4); an entry it pulls it refuses for room alone (spec/sync-streams.md §4 Full).
+**Caps** bound what a node keeps in a blind store, by its `caps^.0` (spec/sync-set.md §1, spec/data-model.md §9): the storage of each unit and in total, and the memory of ephemeral entries per unit and in total. An entry counts with its overhead, and a tombstone counts too. Role entries count toward none, nor does anything the node reads. At the total, the unit using most gives way, its oldest entries first, with no tombstone. A node may also limit the rate of deletes and relay-only entries per unit (code 4); an entry it pulls it refuses for room alone (spec/sync-streams.md §4 Full).
 
 ## 6. Operations at a store
 - **Taking an entry** it pulls (spec/sync-streams.md §4), a node keeping S in a blind store refuses:
@@ -76,8 +76,8 @@ A node keeps one store of ciphertext for all its units. Per unit it holds:
   | 1 | §4 refuses it, or the entry is a role entry |
   | 0 | the entry is not held, or it now goes, leaving a tombstone |
 
-  An item naming a piece salt (spec/sync-compaction.md §1 Freed links) deletes only a blob whose prefix bears that salt.
+  An item naming a piece salt (spec/sync-compaction.md §1 Freed links) deletes only a blob whose prefix bears that salt; any other stays, answered 0.
 - **Role entries** leave a store by its own judgement: a role commit it would not take now (§3), what no role commit held links, a record nothing held needs, and of one role commit's blobs those that strip or lose (spec/sync-judgement.md §3 Per blob). Each leaves a tombstone.
 - **Expiry**: at the prefix's expiry every node drops the entry, with no tombstone.
 - **Relay-only** entries go on to the other nodes holding S (spec/sync-streams.md §4 Relay-only) and are not held. A node drops, telling nobody, one with no expiry, past it, or with one more than `2 × MAX_DRIFT` ahead; one above `MAX_RELAY_BLOB`; at a blind store, one without a stamp it would take; and one past a rate it sets for S, shared equally between the sources it comes from.
-  - **Taken once**: a node takes a relay-only blob ID once per unit until its expiry. It remembers a bounded number of them (local policy); past that it forgets the earliest to expire, and drops from then on every one of that unit expiring no later.
+  - **Taken once**: a node takes a relay-only blob ID once per unit until its expiry. At a reader, one that does not open under the wrap it came with was not taken. It remembers a bounded number of them (local policy); past that it forgets the earliest to expire, and drops from then on every one of that unit expiring no later.

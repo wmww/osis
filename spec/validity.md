@@ -171,7 +171,7 @@ An invalid delta influences nothing; a node keeps of invalid content only what t
 A **fork** is a loop of takings (§1.5) with none that takes away its own ground: people who cut each other off, none having seen the others. Nothing signed settles it, so each node reads by its own **trust set**: roles come from the rule with the trust set, which keys are current from what that reading finds valid (§5.5), and nothing below the rule feeds back into it. Sides are never merged and no side is picked for everyone: each node reports its open forks and its user may choose (§5.2).
 
 ### 5.1 Trust set
-- The **trust set** is the takings a node trusts. It is the node's own: kept across restarts, carried by nothing on the wire, and shared with no other node, one of the same account included.
+- The **trust set** is the takings a node trusts. It is the node's own: kept across restarts, and past the release of a taking's thing while the node holds its commit, carried by nothing on the wire, and shared with no other node, one of the same account included.
 - A **batch** is what a node takes in handling one input (a message received, a call, a timer). What fell due while a node was closed is a batch once it opens, after all it held. After each batch the node reads all it holds under the trust set it had before it. Neither `ts`, IDs nor arrival order within one batch orders anything.
 - The trust set then becomes the takings that stand in that reading. So a node's side of a fork is what it read before the fork reached it. It has none where both sides came in one batch, nor where what it read cannot defend itself against what came, as in a loop of three.
   - What fell is trusted no more: else it would stand again in a later loop beside what took it down.
