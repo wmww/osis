@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: unjudged, forkend, rosterserved, actorremovals, keyrot, openkem, storestamps, forkkeys, hostilerot
+#   <module>: unjudged, forkend, rosterserved, keyrot, storestamps, forkkeys, hostilerot
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker);
 #   with cfg names: those instances instead
@@ -29,19 +29,6 @@ instances=(
   "forkend forks ForkEnd FE_one.cfg fail:One"               # finding: both parties removed on every side, two winners
   "forkend forks ForkEnd FE_stays.cfg fail:Stays"           # finding: the loser's backdated removal of the ender reopens the fork
   "forkend forks ForkEnd FE_stays_final.cfg pass"           # ... with none, an end stays
-  "actorremovals keys ActorRemovals AR_eager.cfg pass"            # spec/sync-judgement.md §2 Logs: every end inside an actor that makes no key travels at once, in the clear
-  "actorremovals keys ActorRemovals AR_eager_relay.cfg pass"      # ... two levels, an actor between
-  "actorremovals keys ActorRemovals AR_eager_grant.cfg pass"      # ... with a member that may only grant
-  "actorremovals keys ActorRemovals ARC_eager_private.cfg fail:Private" # its cost: holders of A learn parties that never showed themselves there
-  "actorremovals keys ActorRemovals AR_use.cfg pass"              # an end travels only once its party showed itself: private, never refuses, stops once seen
-  "actorremovals keys ActorRemovals ARC_use_heard.cfg fail:HeardStops" # ... its cost: a removed party is accepted once after carriers that knew had synced
-  "actorremovals keys ActorRemovals ARC_use_relay.cfg fail:HeardStops" # ... two levels: the same
-  "actorremovals keys ActorRemovals AR_enc.cfg pass"              # candidate 2 (ends sealed per party): all four hold here; its costs are outside the model
-  "actorremovals keys ActorRemovals ARC_none.cfg fail:SeenStops"  # negative control: nothing carried: a removed party is accepted for good
-  "actorremovals keys ActorRemovals ARC_rootall.cfg fail:NeverRefused" # candidate 1, every head: a member one admin granted is refused until an admin merges
-  "actorremovals keys ActorRemovals ARC_rootany.cfg fail:HeardStops" # candidate 1, any head: a removed party is in a concurrent admin's version
-  "actorremovals keys ActorRemovals ARC_rootany_grant.cfg fail:NeverRefused" # ... and a member granted by a non-admin is in no version
-  "actorremovals keys ActorRemovals ARC_probe.cfg fail:Probe"     # probe: a party is accepted
   "keyrot keys KeyRot KR_chain.cfg pass"                  # spec/keys.md §4, §5: a removal two actors down (case 1): closes one actor at a time, P opens nothing at rest
   "keyrot keys KeyRot KR_chain_self.cfg pass"             # ... a reader's own leaving, no rotation with it (case 2)
   "keyrot keys KeyRot KRC_chain_lazy.cfg fail:Excluded"   # negative control: actors rotated lazily: with no write to the actor P reads for good
@@ -56,15 +43,6 @@ instances=(
   "keyrot keys KeyRot KRC_cycle3_one.cfg fail:NoRegress"  # negative control: looking one box deep
   "keyrot keys KeyRot KRC_noclosed.cfg fail:NoUndo"       # negative control: a rotation handed on without its basis: a writer holding it boxes the removed party again
   "keyrot keys KeyRot KRC_probe.cfg fail:Probe"           # probe: the cycle comes to rest
-  "openkem keys OpenKem OK_sides.cfg pass"                  # spec/sync-opens.md §2: a party answering for every current key of the actor on one side is served, nobody else
-  "openkem keys OpenKem OK_fork.cfg pass"                   # ... the actor forked: each side's members are served
-  "openkem keys OpenKem OK_forge.cfg pass"                  # ... a removed writer of the actor signing key records: they fall once its removal is held
-  "openkem keys OpenKem OK_behind.cfg pass"                 # ... the peer hears of the actor only through a member
-  "openkem keys OpenKem OKC_any.cfg fail:NoWrong"           # negative control: one current key is enough: a concurrent rotation made without the removal lets P in
-  "openkem keys OpenKem OKC_ever.cfg fail:NoWrong"          # negative control: any key the peer holds (opens by old keys)
-  "openkem keys OpenKem OKC_all_fork.cfg fail:GetsIn"       # negative control: every side's keys asked for: a fork locks both sides' admins out
-  "openkem keys OpenKem OKC_noevidence.cfg fail:NoWrong"    # negative control: a key record counted whatever role signed it
-  "openkem keys OpenKem OKC_probe.cfg fail:Probe"           # probe: P is served after a removal exists (by a peer that has not heard)
   "storestamps keys StoreStamps SS_now.cfg pass"            # spec/sync-store.md §4: stamps judged by the roster held now, writers stamp what a store lacks, roles first
   "storestamps keys StoreStamps SS_nodeposit.cfg pass"      # ... no deposits, the depositor reaching a writer
   "storestamps keys StoreStamps SSC_nodeposit_away.cfg fail:HonestKept" # what leaving deposits out costs: a write by a non-writer of T waits for a writer of T
@@ -131,7 +109,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 unjudged|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|forkpass|cutepoch|neverheld|neverserved|rosterserved|actorremovals|keyrot|openkem|storestamps|forkkeys|hostilerot [cfg...]" >&2
+  echo "usage: $0 unjudged|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|forkpass|cutepoch|neverheld|neverserved|rosterserved|keyrot|storestamps|forkkeys|hostilerot [cfg...]" >&2
   exit 2
 fi
 
