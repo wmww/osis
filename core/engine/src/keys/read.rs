@@ -104,12 +104,6 @@ impl State {
         }
     }
 
-    /// A walk per side of the forks that reach `t`. With none nothing walks: a walk reads the timeline whole.
-    fn sides_of(&self, t: &Tid) -> Arc<Vec<crate::sides::SideWalk>> {
-        let forks = self.forks_reaching(t);
-        if forks.is_empty() { Arc::default() } else { self.side_walks(&forks) }
-    }
-
     /// `m`'s keys as side `w` of a fork reads them.
     pub(crate) fn keys_on(&self, w: &crate::sides::SideWalk, m: &Tid) -> Arc<ThingKeys> {
         self.keys_of_side(w, m, |w| self.named(m, self.keys_by(m, |x| self.read_roles(Some(w), x).heard), false))
@@ -161,7 +155,7 @@ impl State {
             };
             let found = self.ix.found.get(c).cloned().unwrap_or_default();
             if own == Counts::Yes {
-                records.for_each(|(k, _)| drop(good.entry(*k).or_default().insert(*c)));
+                records.for_each(|(k, _)| good.entry(*k).or_default().extend([*c]));
             }
             heard.said.push(match part {
                 Some(p) => osis_keys::Said::of(own, *c, &r.supersedes, &p.keys, &p.boxes, found),
@@ -171,7 +165,7 @@ impl State {
         // what a commit that pends says of keys: they neither count nor fail (spec/keys.md §1 Frozen)
         for c in self.ix.said.by().get(t).into_iter().flatten().filter(|c| !self.ix.commits.contains_key(c)) {
             if let Some(p) = self.ix.said.get(c) {
-                p.keys.records.keys().for_each(|k| drop(shown.entry(*k).or_default().insert(*c)));
+                p.keys.records.keys().for_each(|k| shown.entry(*k).or_default().extend([*c]));
                 heard.said.push(osis_keys::Said::of(Counts::Frozen, *c, &[], &p.keys, &p.boxes, Default::default()));
             }
         }

@@ -9,9 +9,9 @@
 //! needs it (`retention::needed`), released whole as any thing; the requests are commits carrying a
 //! purge request, kept as any (spec/history.md §12 Forgetting, lasting). So a minting arriving later
 //! falls under a held request as any named delta does. What a thing relying on it needs travels
-//! in its log: the record, its witness and the requests (`judged_destroyed`). `Core::exists` says the thing is gone all the same. A later write
-//! on it is a write on an unknown thing, but a grant write: the walk reads every held grant write
-//! whatever its stamp, so a destruction's right is judged as any request's (`kept_whole`).
+//! in its permissions unit: the record and the requests on its creation (`closing_request`). `Core::exists` says the
+//! thing is gone all the same. A later write on it is a write on an unknown thing, but one that decides whether a
+//! destruction stands (`kept_whole`).
 
 use crate::engine::State;
 use crate::engine::facts::Fact;
@@ -35,19 +35,18 @@ pub(crate) fn judges_destruction(ak: &str) -> bool {
     ak == CREATED || osis_schema::core_types::is_role_class(ak) || osis_commit::retention::destroying_request(ak)
 }
 
-/// Whether `destruction` of a thing drops a part on its aspect `ak` of a commit with header `h`:
-/// every part but what judges the destruction (`judges_destruction`) written before it, and the
-/// mintings and grant writes whatever their stamp (`kept_whole`).
-pub(crate) fn destruction_drops(destruction: Option<&Destruction>, ak: &str, h: &Header) -> bool {
-    !judges_destruction(ak) || !kept_whole(ak) && destruction.is_some_and(|e| e.after(h))
+/// Whether `destruction` of thing `t` drops a part on its aspect `ak` of a commit with header `h`:
+/// every part but what judges the destruction (`judges_destruction`) written before it, and
+/// what is kept whatever its stamp (`kept_whole`).
+pub(crate) fn destruction_drops(destruction: Option<&Destruction>, t: &Tid, ak: &str, h: &Header) -> bool {
+    !judges_destruction(ak) || !kept_whole(t, ak, h) && destruction.is_some_and(|e| e.after(h))
 }
 
-/// Aspects a destroyed thing keeps whatever their stamp: its mintings, and its grant writes (the
-/// walk's input, taken whatever their stamp, `thing_wait`): its destruction's right is judged as
-/// any request's, by every held grant write (spec/history.md §11 Destruction), so a removal stamped
-/// after it reads the same in every arrival order.
-pub(crate) fn kept_whole(ak: &str) -> bool {
-    ak == CREATED || crate::apply::validity::grant_ak(ak)
+/// Whether a destroyed thing `t` keeps a part on `ak` of a commit with header `h` whatever its stamp: its mintings,
+/// and what decides whether a destruction stands, its role parts and the requests on its creation
+/// (spec/history.md §11 Nobody writes after the destruction).
+pub(crate) fn kept_whole(t: &Tid, ak: &str, h: &Header) -> bool {
+    ak == CREATED || osis_schema::core_types::is_role_class(ak) || osis_commit::retention::destroying_request(ak) && h.purge.iter().any(|i| i.tid() == t && super::purge::destroys(i))
 }
 
 /// When a held minting goes (spec/history.md §11 Witness): at its expiry `At(T, None)`, after a
@@ -157,17 +156,16 @@ pub fn mintings(core: &crate::engine::State, t: &Tid) -> Vec<Minting> {
         .collect()
 }
 
-/// `t`'s witness: its last held minting (`Order`), ties by the lowest commit ID. What
-/// goes with `t`'s record: its header and, destroyed, the requests destroying it (`judged_destroyed`). A node holding them judges `t` live or destroyed, and
-/// when, as one holding every minting does.
+/// `t`'s witness: its last held minting (`Order`), ties by the lowest commit ID. A node holding it, and the
+/// requests, judges `t` live or destroyed, and when, as one holding every minting does.
 pub fn witness(core: &crate::engine::State, t: &Tid) -> Option<Minting> {
     highest(&mintings(core, t))
 }
 
-/// Whether held commit `c` is one a destroyed thing `t` is judged so by: its witness, or a request
-/// dropping a minting of it. Its header goes where `t`'s log does (spec/sync-judgement.md §2 Logs).
-pub(crate) fn judged_destroyed(core: &crate::engine::State, t: &Tid, c: &CommitId) -> bool {
-    core.destroyed(t) && (witness(core, t).is_some_and(|w| w.commit == *c) || creation_requests(core, t).any(|r| r.0 == *c))
+/// Whether held commit `c` has a request on `t`'s creation that could have applied: what tells when `t` closes, so
+/// `t`'s permissions unit has its header (spec/sync-judgement.md §2 Permissions units).
+pub(crate) fn closing_request(core: &crate::engine::State, t: &Tid, c: &CommitId) -> bool {
+    core.ix.commits.get(c).is_some_and(|m| m.header.purge.iter().enumerate().any(|(j, i)| i.tid() == t && super::purge::destroys(i) && core.timelines().on(t).is_some_and(|on| on.closing_could(c, crate::apply::validity::request_part(&m.header, j)))))
 }
 
 /// The witness among `ms` (a thing's held mintings): the last in order, ties by the lowest
@@ -252,7 +250,7 @@ fn destroy_thing(tx: &mut Tx<'_>, t: &Tid, changed: &mut BTreeSet<(Tid, Ak)>) ->
     // what stays still reads as gone (`Core::exists`): observers hear it
     reads_again(t, changed);
     let destruction = Destruction::of(tx.core, t);
-    let drops = |core: &Core, ak: &Ak, id: &CommitId| core.ix.commits.get(id).is_some_and(|m| destruction_drops(destruction.as_ref(), ak.as_str(), &m.header));
+    let drops = |core: &Core, ak: &Ak, id: &CommitId| core.ix.commits.get(id).is_some_and(|m| destruction_drops(destruction.as_ref(), t, ak.as_str(), &m.header));
     let aspects: Vec<(Ak, Vec<CommitId>)> = tx.core.aspects_of(t).filter(|((_, ak), _)| !judges_destruction(ak.as_str())).map(|((_, ak), s)| (ak.clone(), s.iter().map(|x| x.1).collect())).collect();
     // what it keeps but for its parts written after the destruction
     let partly: Vec<(Ak, Vec<CommitId>)> = tx.core.aspects_of(t).filter(|((_, ak), _)| judges_destruction(ak.as_str())).map(|((_, ak), s)| (ak.clone(), s.iter().map(|x| x.1).filter(|c| drops(tx.core, ak, c)).collect::<Vec<_>>())).filter(|(_, cs)| !cs.is_empty()).collect();

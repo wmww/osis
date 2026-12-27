@@ -130,6 +130,8 @@ impl Peer {
         self.discarded.retain(|d| d.pack.bytes != pack.bytes);
         let Ok(i) = r else { return };
         let id = match i {
+            // as never received: sync fetches it again once a grant it lacked comes (`sync::Lacks`)
+            Ingested::Refused(x, _) => *x,
             Ingested::Applied(x) | Ingested::Duplicate(x) | Ingested::Pending(x, _) | Ingested::Parked(x) => *x,
         };
         let kept = self.entries.entry(id).or_default();

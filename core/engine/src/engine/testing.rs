@@ -256,7 +256,7 @@ impl Engine {
         let dot = osis_crdt::Dot::new(osis_crdt::Source::commit(CommitId([9; 32])), 1);
         for (a, g) in grants {
             match g {
-                Some(g) => self.run(|tx| crate::flows::put_grant(tx, &mut m, *t, *a, g))?,
+                Some(g) => crate::flows::put_grant(&mut m, *t, *a, g)?,
                 None => m.dead_resets.entry((*t, crate::flows::ak("roles.0")?)).or_default().push((dot.clone(), crate::apply::validity::actor_key(a))),
             }
         }
@@ -271,7 +271,7 @@ impl Engine {
     #[doc(hidden)]
     pub fn grant_along(&mut self, t: &Tid, actor: osis_base::Actor, grant: &osis_schema::core_types::Grant, path: osis_commit::Path) -> Result<Option<CommitId>> {
         let mut m = crate::Mutation::new();
-        self.run(|tx| crate::flows::put_grant(tx, &mut m, *t, actor, grant))?;
+        crate::flows::put_grant(&mut m, *t, actor, grant)?;
         m.path = Some(path);
         self.commit_hostile(m)
     }

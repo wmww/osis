@@ -28,8 +28,6 @@ pub struct BodyFacts {
     pub dropped: Option<DropFor>,
     /// No part of it is valid here, each invalid or dropped as covered, one at least invalid.
     pub invalid: bool,
-    /// A role commit giving nothing held here (spec/validity.md §4).
-    pub idle: bool,
     /// A delta of it is before its keep bound, or is of a key not spent.
     pub kept: bool,
     /// Wall ms from which a writer may delete it at stores once covered and dropped: `MAX_DRIFT` past the
@@ -260,8 +258,8 @@ impl Engine {
         Ok(Some(out))
     }
 
-    /// The entry blob `b` is of under `u`: none for one not opened or sealed here.
-    pub fn blob_body(&self, u: &Unit, b: &BlobId) -> Option<BodyId> {
+    /// The entry blob `b` is of: none for one not opened or sealed here.
+    pub fn blob_body(&self, b: &BlobId) -> Option<BodyId> {
         self.core.ix.blob_parts.get(b).map(|x| {
             // one entry per role commit, whatever it shows of it
             let logged = x.role.is_some();

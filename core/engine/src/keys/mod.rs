@@ -53,6 +53,24 @@ impl Part {
     fn of(thing: Tid) -> Part {
         Part { thing, keys: Keys::default(), boxes: BTreeSet::new(), history: BTreeSet::new(), actor: None }
     }
+    /// What the parts `bodies` (by AK) of a role commit on `thing` say.
+    pub(crate) fn said(thing: Tid, bodies: &[(&str, &Fragment)]) -> Part {
+        Part::of(thing).with(bodies)
+    }
+    fn with(mut self, bodies: &[(&str, &Fragment)]) -> Part {
+        for (ak, f) in bodies {
+            match *ak {
+                "keys.0" => self.keys = keys_body(f).unwrap_or_default(),
+                "secrets.0" => {
+                    let s = secrets_body(f).unwrap_or_default();
+                    (self.boxes, self.history) = (s.boxes.into_keys().collect(), s.history.into_keys().collect());
+                }
+                "actor.0" => self.actor = f.read().and_then(|v| ct::ACTOR.decode(&v).ok()),
+                _ => {}
+            }
+        }
+        self
+    }
     /// The keys it writes at.
     pub(crate) fn at(&self) -> BTreeSet<KeyId> {
         self.keys.records.keys().chain(self.boxes.iter().map(|b| &b.key)).chain(&self.history).chain(self.keys.sealed_to.keys().map(|b| &b.key)).copied().collect()
@@ -136,18 +154,7 @@ pub(crate) fn check_part(h: &osis_commit::Header, (ai, d): &(usize, osis_commit:
 
 /// Notes what the parts `bodies` (by AK) of role commit `id` on `thing` say.
 pub(crate) fn note(ix: &mut Indexes, id: &CommitId, thing: Tid, bodies: &[(&str, &Fragment)]) {
-    let mut p = ix.said.get(id).cloned().unwrap_or_else(|| Part::of(thing));
-    for (ak, f) in bodies {
-        match *ak {
-            "keys.0" => p.keys = keys_body(f).unwrap_or_default(),
-            "secrets.0" => {
-                let s = secrets_body(f).unwrap_or_default();
-                (p.boxes, p.history) = (s.boxes.into_keys().collect(), s.history.into_keys().collect());
-            }
-            "actor.0" => p.actor = f.read().and_then(|v| ct::ACTOR.decode(&v).ok()),
-            _ => {}
-        }
-    }
+    let p = ix.said.get(id).cloned().unwrap_or_else(|| Part::of(thing)).with(bodies);
     if p != Part::of(thing) {
         ix.said.put(Said(()), *id, p);
     }

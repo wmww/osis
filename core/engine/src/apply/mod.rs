@@ -36,7 +36,7 @@ use crate::events::notices::Note;
 use osis_schema::core_types::Refusal;
 use osis_commit::{CommitBlob, Decoded, Header, Kind, delta_ctx, verify_part};
 use osis_base::format::MAX_DRIFT_MS;
-use osis_base::{BlobId, ChainStep, Classified, CommitId, CreationRecord, ErrorClass, Tid, Value, Time};
+use osis_base::{Actor, BlobId, ChainStep, Classified, CommitId, CreationRecord, ErrorClass, Tid, Value, Time};
 use osis_crdt::Interner;
 use osis_crypto::{VerifyingKey, dedup_secret};
 use osis_blob::BlobReader;
@@ -108,6 +108,9 @@ pub enum Ingested {
     Duplicate(CommitId),
     /// Kept pending: the commit, or parts of an applied one (`Engine::pends`).
     Pending(CommitId, Reason),
+    /// A role commit no part of which could have applied, as never received (spec/sync-store.md §3): the grants that
+    /// lacked a write for one to.
+    Refused(CommitId, BTreeSet<(Actor, Tid)>),
     /// Kept as bytes: this build cannot interpret part of it (spec/versioning.md §2).
     Parked(CommitId),
 }
@@ -122,6 +125,8 @@ pub(crate) enum Exam {
     /// The commit, or every held part of it, cannot be judged yet: it pends whole, its verdict
     /// naming what each part awaits (`pend`).
     Awaits(Reason),
+    /// A role commit this node does not take: the grants that lacked a write (`validity::taken`).
+    Refused(BTreeSet<(Actor, Tid)>),
 }
 
 /// Parts of an examined commit that wait alone (`examine`): the first reason, the others, and which.
@@ -569,6 +574,8 @@ pub(crate) fn resolve_held(j: &mut crate::engine::judge::Judge<'_, '_>, h: &mut 
 ///   never applies and is dropped alone.
 /// - it waits (its pages, parked): alone. The commit's other parts apply, and its header with
 ///   none: it joins when its wait ends.
+/// - it is a grant part of a role commit: the commit is held whole or not at all (spec/commits.md §2 Held whole), so its
+///   fault or wait is the commit's.
 /// - it cannot be judged yet (its thing's record or chain, the author's reach): it waits alone
 ///   as well, parked under what it awaits; with every held part so the commit pends whole.
 ///
@@ -666,21 +673,26 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     // the walks of parts no longer in it (junk, expired, stripped) go
     walks::keep_parts(tx.core, id, &blob.parts.iter().map(|p| p.ai).filter(|ai| !skip.contains(ai)).collect());
     let unjudgeable = unjudged.values().next().cloned().filter(|_| blob.parts.iter().all(|p| skip.contains(&p.ai) || unjudged.contains_key(&p.ai)));
-    let Some(vk) = commit_key(tx.core, &blob.header, &author)? else { return Ok(Exam::Awaits(Reason::MissingChain(h.author))) };
+    let Some(vk) = commit_key(tx.core, &blob.header, &author)? else {
+        // no grant names the key it is signed by: its key hop never gave anything
+        return Ok(match h.key.filter(|_| h.role.is_some()) {
+            Some(k) => Exam::Refused(BTreeSet::from([(Actor::Key(k), h.author)])),
+            None => Exam::Awaits(Reason::MissingChain(h.author)),
+        });
+    };
     let signed = check_signature(tx, blob, id, &vk, *known)?;
     *known = Some(signed);
     h.validate()?;
     if let Some(r) = unjudgeable {
         return Ok(Exam::Awaits(r));
     }
-    if origin == Origin::Remote && drifts(tx.core, h.ts) {
-        return Ok(Exam::Pending(Reason::Drift));
-    }
-    if let Some(c) = basis_wait(tx.core, &h) {
-        return Ok(Exam::Pending(Reason::Basis(c)));
-    }
-    if !hostile && tx.core.grant_wait(id, &h) {
-        return Ok(Exam::Awaits(Reason::MissingChain(h.author)));
+    let waits = match origin == Origin::Remote && drifts(tx.core, h.ts) {
+        true => Some(Reason::Drift),
+        false => basis_wait(tx.core, &h).map(Reason::Basis),
+    };
+    // a role commit is read before it waits so: whether it is taken, and what keys it names (spec/keys.md §1 Frozen)
+    if h.role.is_none() && let Some(r) = waits {
+        return Ok(Exam::Pending(r));
     }
     let mut interner = Interner::new();
     // tests let a local writer break the writer rules, to test receivers
@@ -742,11 +754,21 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         };
         aside.add(wait, [p.ai]);
     }
-    // a grant part whose every write rests on a grant not arrived cannot be judged either
-    let grants = if hostile { Vec::new() } else { grant_unreached(tx.core, &h, id, &out.whole, &chain_rec) };
-    for ai in grants {
-        out.whole.retain(|x| x.0 != ai);
-        unjudged.insert(ai, Reason::MissingChain(h.author));
+    if h.role.is_some() && !hostile && !tx.core.ix.commits.contains_key(id) {
+        let grants = |a: &osis_commit::AspectEntry| validity::grant_ak(a.ak.as_str()) || a.ak.as_str() == osis_commit::retention::ACTOR;
+        let lacks: Vec<usize> = h.aspects.iter().enumerate().filter(|(ai, a)| grants(a) && !out.whole.iter().any(|x| x.0 == *ai)).map(|x| x.0).collect();
+        if lacks.iter().any(|ai| !aside.keys.contains(ai)) {
+            return Err(out.bad.take().unwrap_or(Error::BadInput("a role commit without its grant part")));
+        }
+        if lacks.is_empty()
+            && let Err(l) = validity::taken(tx.core, &h, id, &out.whole, &carried)
+        {
+            return Ok(Exam::Refused(l));
+        }
+        if let Some(r) = lacks.first().and(aside.reason.clone()).or(waits) {
+            validity::note_role_parts(tx.core, &h, id, &out.whole);
+            return Ok(Exam::Pending(r));
+        }
     }
     if !bad.is_empty() {
         // only bad parts beside parts of it awaiting a record (`unjudged`): unjudgeable,
@@ -918,13 +940,12 @@ fn thing_wait(
     record: &dyn Fn(&Tid) -> Option<CreationRecord>,
     chain_rec: &dyn Fn(&Tid, &crate::engine::State) -> Option<CreationRecord>,
 ) -> Option<Reason> {
-    // a destroyed thing is unknown, but for what judges its destruction written before it and its
-    // grant writes whatever their stamp (`retention::destroy`); a minting never restores it, so one
+    // a destroyed thing is unknown, but for what judges its destruction (`retention::destroy`); a minting never restores it, so one
     // waits while it is destroyed
     let destroyed = || {
         !crate::retention::destroy::judges_destruction(a.ak.as_str())
             || a.ak.as_str() == osis_commit::retention::CREATED
-            || !validity::grant_ak(a.ak.as_str()) && crate::retention::destroy::Destruction::of(core, &a.tid).is_some_and(|e| e.after(h))
+            || !crate::retention::destroy::kept_whole(&a.tid, a.ak.as_str(), h) && crate::retention::destroy::Destruction::of(core, &a.tid).is_some_and(|e| e.after(h))
     };
     if record(&a.tid).is_none() || core.destroyed(&a.tid) && destroyed() {
         return Some(Reason::UnknownCreated(a.tid));
@@ -938,32 +959,20 @@ fn thing_wait(
         }
     }
     // every grant of the path stated for the thing is a record grant or has a held grant write
-    // ordered before the part, and a path not opened here holds no part. A grant part is read here as a
-    // self-removal after every grant write of its commit, the least any grant write needs (its path
-    // to the holder it ends at): `examine` reads its writes once decoded (`grant_unreached`)
+    // ordered before the part, and a path not opened here holds no part
     let (along, direct) = path?;
     // each listed thing's record and those up its chain before the grants to it (spec/commits.md §4
     // Unjudgeable): a wait by record wakes, and learns, the record a record blob brings
-    let grant = validity::grant_ak(a.ak.as_str());
-    let point = osis_perm::Point { ts: h.ts, node: h.author, commit: *id };
-    let at = if grant { validity::Place::Write(point, None) } else { validity::Place::Start(point) };
-    match validity::path_judged(core, h.author, h.key, along, direct, &a.tid, grant, grant, at, &|t| chain_rec(t, core)) {
-        validity::Along::Record(_, t) => Some(Reason::UnknownCreated(t)),
-        validity::Along::Grant(_) => Some(Reason::MissingChain(h.author)),
-        validity::Along::Ends(_) | validity::Along::Whole => None,
+    let of = |t: &Tid| chain_rec(t, core);
+    if h.role.is_some() {
+        return validity::record_missing(h.author, along, &a.tid, &of).map(Reason::UnknownCreated);
     }
-}
-
-/// The decoded `roles.0` parts among `whole` whose every grant write is unjudgeable
-/// (spec/commits.md §4, `validity::writes_unreached`).
-pub(crate) fn grant_unreached(core: &crate::engine::State, h: &Header, id: &CommitId, whole: &[(usize, Decoded)], chain_rec: &dyn Fn(&Tid, &crate::engine::State) -> Option<CreationRecord>) -> Vec<usize> {
-    if !matches!(h.path, osis_commit::Paths::One(_)) {
-        return Vec::new();
+    let at = osis_perm::Point { ts: h.ts, node: h.author, commit: *id };
+    match validity::path_judged(core, h.author, h.key, along, direct, &a.tid, at, &of) {
+        validity::Along::Record(t) => Some(Reason::UnknownCreated(t)),
+        validity::Along::Grant => Some(Reason::MissingChain(h.author)),
+        validity::Along::Ends | validity::Along::Whole => None,
     }
-    let whole: Vec<(usize, Decoded)> = whole.iter().filter(|(ai, _)| h.aspects.get(*ai).is_some_and(|a| validity::grant_ak(a.ak.as_str()))).cloned().collect();
-    let perm = validity::PermParts::of(h, &whole);
-    let record = |t: &Tid| chain_rec(t, core);
-    perm.grants.iter().filter(|(ai, es)| validity::writes_unreached(core, h, id, *ai, es, &record)).map(|x| x.0).collect()
 }
 
 /// Whether part `ai` of an applied commit (`h`, its view `view`), held or not, cannot be judged
@@ -1140,6 +1149,10 @@ fn ingest_class(tx: &mut Tx<'_>, mut blob: CommitBlob, origin: Origin) -> Result
             pend(tx, &id, PendingKind::Pending, known, &blob.encode(), r.clone(), Some(&blob.header))?;
             Ingested::Pending(id, r)
         }
+        Exam::Refused(lacks) => {
+            drop_pending(tx, &id)?;
+            Ingested::Refused(id, lacks)
+        }
     };
     Ok(out)
 }
@@ -1225,6 +1238,9 @@ fn unpend(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
         tx.core.touch();
         crate::per_unit::bodies::unseal_pending(tx, id, None)?;
         tx.txn.remove_pending(id, Shred::Yes)?;
+        if !tx.core.ix.commits.contains_key(id) {
+            crate::keys::forget_commit(&mut tx.core.st.ix, id);
+        }
     }
     Ok(was)
 }
@@ -1412,6 +1428,8 @@ fn late_parts(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<In
             pend(tx, id, PendingKind::Pending, known, &blob.encode(), r.clone(), Some(&blob.header))?;
             Ingested::Pending(*id, r)
         }
+        // of a commit held already: it was taken
+        Exam::Refused(_) => return Err(Error::Misuse("a held role commit refused")),
     };
     Ok(out)
 }
@@ -1442,6 +1460,7 @@ pub(crate) fn apply_local(tx: &mut Tx<'_>, blob: &CommitBlob, signed: osis_commi
     match examine(tx, &mut b, &id, &BTreeSet::new(), Origin::Local, &mut Some(signed))? {
         Exam::Ready(Parts { waiting: Some(w), .. }) if w.reason == Reason::MissingChain(h.author) => Err(ungranted(w.parts.first().map_or(0, |p| p.ai))),
         Exam::Awaits(Reason::MissingChain(s)) if s == h.author => Err(ungranted(0)),
+        Exam::Refused(_) => Err(ungranted(0)),
         Exam::Ready(parts) if parts.waiting.is_some() => Err(Error::Misuse("own commit not applicable: a part waits")),
         // a node never writes a part others would drop
         Exam::Ready(Parts { bad: Some(e), .. }) if !tx.core.faults.skip_writer_rules => Err(e),

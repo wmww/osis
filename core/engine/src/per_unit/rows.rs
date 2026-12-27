@@ -54,7 +54,7 @@ impl Engine {
         let mut out = BTreeSet::new();
         for t in things {
             let st = &self.core.st;
-            out.extend(st.holdings(&t).into_iter().map(|x| x.0).filter(|u| u.kind != UnitKind::Permissions || role || crate::retention::destroy::judged_destroyed(st, &t, c)));
+            out.extend(st.holdings(&t).into_iter().map(|x| x.0).filter(|u| u.kind != UnitKind::Permissions || role || crate::retention::destroy::closing_request(st, &t, c)));
             out.extend(self.kept_over(&t).into_iter().filter(|(_, whole)| role || *whole).map(|x| x.0));
         }
         Ok(Arc::new(out))

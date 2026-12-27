@@ -358,11 +358,6 @@ impl Engine {
         [self.core.ix.closure.reached_feed(), self.core.followed.feed(), self.core.closure.sync_rows.ways.feed()]
     }
 
-    /// The actors whose permissions units this node syncs, as the sync set was last followed (`Engine::follow_units`).
-    pub(crate) fn permissions_synced(&self) -> Vec<Tid> {
-        self.core.closure.sync_rows.held.iter().filter(|(u, _)| u.kind == osis_blob::UnitKind::Permissions).map(|(u, _)| u.tid).collect()
-    }
-
     /// The things held, wanted or synced here that reach actor `m` in one step.
     pub fn reached_through(&mut self, m: &Tid) -> Result<BTreeSet<Tid>> {
         self.follow_units();

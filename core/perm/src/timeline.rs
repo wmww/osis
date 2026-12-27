@@ -462,8 +462,8 @@ impl<S: Store> Timeline<S> {
     }
 
     /// `Paths::takes`, of a commit held or not.
-    pub fn takes(&self, c: &Held) -> Result<(), BTreeSet<(Actor, Tid)>> {
-        self.paths.takes(&c.commit())
+    pub fn takes(&self, c: &Held, carried: &BTreeMap<Tid, Actor>) -> Result<(), BTreeSet<(Actor, Tid)>> {
+        self.paths.takes(&c.commit(), carried)
     }
 
     /// The actors a grant write on `t` that could have applied puts a grant of: whom `t` reaches by its roster

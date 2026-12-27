@@ -12,8 +12,8 @@ pub use crate::per_unit::own::OwnFeed;
 pub use crate::per_unit::units::{Bodies, BodyId, Entry, Form, Made, Opened, Sent};
 pub use osis_blob::{DialHint, Unit, UnitKind, UnitName, Wrap};
 pub use crate::keys::lost::Loss as Lost;
-pub use peers::{By, Prover, Roles, SignsAs, key_mark};
-pub use presented::Presented;
+pub use peers::{By, Prover, Roles, SignsAs};
+pub use presented::Proved;
 
 use crate::Engine;
 use crate::error::Result;

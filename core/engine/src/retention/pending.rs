@@ -167,7 +167,7 @@ fn take_slot(b: &mut osis_commit::CommitBlob, ai: usize) -> bool {
 
 /// Part `part` of commit `id` (header `h`) checked and decoded as `apply::examine` would, `Err`
 /// when it cannot be read yet (a page away; parked: this build cannot read it), `Ok(None)` when bad.
-pub(crate) fn verify_waiting(j: &mut Judge<'_, '_>, id: &CommitId, part: &osis_commit::Part, h: &Header, dedup: &osis_crypto::Secret32) -> std::result::Result<Option<Decoded>, ()> {
+fn verify_waiting(j: &mut Judge<'_, '_>, id: &CommitId, part: &osis_commit::Part, h: &Header, dedup: &osis_crypto::Secret32) -> std::result::Result<Option<Decoded>, ()> {
     osis_base::costs::count("waiting snapshot: decoded", 1);
     let mut interner = osis_crdt::Interner::new();
     let mut blobs = j.blobs();

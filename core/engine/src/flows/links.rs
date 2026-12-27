@@ -387,7 +387,7 @@ fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, seed: &Secret32
     m.create(rec.clone());
     m.op(k, &ct::ACTOR, PathOp { path: Vec::new(), op: Op::Replace(Value::Bool(true)) })?;
     let who = Actor::Key(l.id());
-    put_grant(tx, &mut m, k, who, &Grant { role: spec.role, until: spec.until, may_grant: true, retain: spec.until.is_some() && retains, floor: None, keys: Some(l.keys().clone()) })?;
+    put_grant(&mut m, k, who, &Grant { role: spec.role, until: spec.until, may_grant: true, retain: spec.until.is_some() && retains, floor: None, keys: Some(l.keys().clone()) })?;
     let mut w = KeyWrite::new(&tx.core.st, k, |r| r.extend([(Actor::Thing(sharer), 0), (who, 0)]));
     w.knows(l.keys().clone());
     w.rotate(tx, false)?;

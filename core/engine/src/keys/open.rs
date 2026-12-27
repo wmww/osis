@@ -29,7 +29,8 @@ impl State {
             });
             boxed || p.history.iter().any(|at| !found.is_some_and(|f| f.history.contains_key(at)) && self.read_key(t, at).is_some())
         };
-        self.ix.said.by().get(t).into_iter().flatten().filter(opens).copied().collect()
+        // one that pends is as if it had not come
+        self.ix.said.by().get(t).into_iter().flatten().filter(|c| self.ix.commits.contains_key(c)).filter(opens).copied().collect()
     }
 
     /// The keys this node holds that open what is on `t`: `t`'s own, and those its boxes are sealed to.

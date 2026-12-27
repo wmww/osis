@@ -33,8 +33,8 @@ fn need(finalize: bool, adds: Lvl) -> Need {
 
 impl Walk {
     /// Whether grant `name` once gave what `met` asks, before `at`.
-    fn once(&self, name: &(Actor, Tid), at: &Key, met: impl Fn(Lvl, Lvl) -> bool) -> bool {
-        if self.mint.get(&name.1) == Some(&name.0) && met(ADMIN, ADMIN) {
+    fn once(&self, mint: &Map<Tid, Actor>, name: &(Actor, Tid), at: &Key, met: impl Fn(Lvl, Lvl) -> bool) -> bool {
+        if mint.get(&name.1) == Some(&name.0) && met(ADMIN, ADMIN) {
             return true;
         }
         self.grant_ids.get(name).is_some_and(|&e| {
@@ -46,9 +46,9 @@ impl Walk {
     }
 
     /// The grants that never gave enough before `at`.
-    fn lacks(&self, a: &Asks<'_>, at: &Key) -> Vec<(Actor, Tid)> {
-        let hops = a.hops.iter().filter(|h| !self.once(h, at, |r, g| a.need.met(r, g)));
-        let lowers = a.lowers.iter().filter(|(e, role, grants)| !self.once(e, at, |r, g| r >= *role && g >= *grants)).map(|x| &x.0);
+    fn lacks(&self, mint: &Map<Tid, Actor>, a: &Asks<'_>, at: &Key) -> Vec<(Actor, Tid)> {
+        let hops = a.hops.iter().filter(|h| !self.once(mint, h, at, |r, g| a.need.met(r, g)));
+        let lowers = a.lowers.iter().filter(|(e, role, grants)| !self.once(mint, e, at, |r, g| r >= *role && g >= *grants)).map(|x| &x.0);
         hops.chain(lowers).copied().collect()
     }
 
@@ -61,7 +61,7 @@ impl Walk {
         let hops: Vec<(Actor, Tid)> = it.hops.iter().map(|&h| self.ed(h).name).collect();
         let (role, grants) = gives(it.value.as_ref());
         let lowers = it.leave.then(|| (self.ed(it.e).name, role, grants));
-        self.lacks(&Asks { hops: &hops, need: need(it.finalize, it.flag_grant()), lowers }, &it.key).is_empty()
+        self.lacks(&self.mint, &Asks { hops: &hops, need: need(it.finalize, it.flag_grant()), lowers }, &it.key).is_empty()
     }
 
     /// Reads again what could have applied where it may have moved since `begin`: parts in key order, each once, as a
@@ -119,7 +119,10 @@ impl Walk {
     }
 
     /// Whether some part of `c`, held or not, could have applied; else the grants that lack a write for one to.
-    pub(in crate::paths) fn takes(&self, c: &Commit) -> Result<(), BTreeSet<(Actor, Tid)>> {
+    /// `carried`: the record actors of the things whose records come with it.
+    pub(in crate::paths) fn takes(&self, c: &Commit, carried: &BTreeMap<Tid, Actor>) -> Result<(), BTreeSet<(Actor, Tid)>> {
+        let mut mint = self.mint.clone();
+        mint.extend(carried.iter().filter(|(t, _)| self.mint.get(*t).is_none()).map(|(t, a)| (*t, *a)));
         let mut lacking = BTreeSet::new();
         // before every part of its own: what one of them rests on another for, that one could without
         let at = Key { ts: c.ts, author: c.author, commit: c.id, part: 0 };
@@ -129,7 +132,7 @@ impl Walk {
                 PartKind::Grant(w) => (Some(w.actor), true),
                 k => (None, k.closes()),
             };
-            let sh = shape(&self.mint, c.key, c.author, &p.path, p.direct, p.on, actor, class);
+            let sh = shape(&mint, c.key, c.author, &p.path, p.direct, p.on, actor, class);
             if !sh.well {
                 continue;
             }
@@ -143,7 +146,7 @@ impl Walk {
                 PartKind::Delta(d) if !p.kind.closes() => Asks { hops: &sh.hops, need: Need::Role(Some(d.needs)), lowers: None },
                 _ => Asks { hops: &sh.hops, need: Need::Role(ADMIN), lowers: None },
             };
-            let lacks = self.lacks(&asks, &at);
+            let lacks = self.lacks(&mint, &asks, &at);
             if lacks.is_empty() {
                 return Ok(());
             }

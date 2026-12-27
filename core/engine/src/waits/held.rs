@@ -227,11 +227,11 @@ impl crate::engine::State {
         self.read_under(t).is_some_and(|u| passed(&u)) && (!self.kept_at_readers.contains(t) || passed(&Unit::kept(*t)))
     }
 
-    /// Whether a complete pass of `t`, and one of each actor's log its roster names, ended since the
+    /// Whether a complete pass of `t`, and one of the permissions unit of each actor that reads it, ended since the
     /// newest role commit on `t` came from elsewhere: what its boxes name and is not held then is
     /// nowhere (spec/keys.md §4 Due).
     pub(crate) fn complete_pass(&self, t: &Tid) -> bool {
         let since = self.role_arrival(t).unwrap_or(0);
-        self.thing_passed_after(t, since) && self.key_readers(t).keys().filter_map(Actor::thing).filter(|m| !m.is_public()).all(|m| self.thing_passed_after(&m, since))
+        self.thing_passed_after(t, since) && self.key_readers(t).keys().filter_map(Actor::thing).filter(|m| !m.is_public()).all(|m| self.ix.passes.get(&Unit::permissions(m)).is_some_and(|b| *b > since))
     }
 }

@@ -123,9 +123,6 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
         head.push(Reason::Drift);
     }
     head.extend(j.basis_wait(&h).map(Reason::Basis));
-    if j.st().grant_wait(id, &h) {
-        head.push(Reason::MissingChain(h.author));
-    }
     let mut parts = Vec::new();
     for p in &copy.parts {
         let Some(a) = h.aspects.get(p.ai) else { continue };
@@ -143,11 +140,7 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
                     _ => None,
                 },
             };
-            let wait = match j.part_wait(&h, id, a, path.as_ref().map(|(x, d)| (x.as_slice(), *d)), &record, &carried_rec) {
-                Some(r) => Some(r),
-                None if j.grant_unreached(&h, id, p, &carried_rec) => Some(Reason::MissingChain(h.author)),
-                None => None,
-            };
+            let wait = j.part_wait(&h, id, a, path.as_ref().map(|(x, d)| (x.as_slice(), *d)), &record, &carried_rec);
             match (j.purged(&h, id, p.ai) || j.carries_gone(id, p, &h), wait) {
                 (true, w) => Part::Gone(w),
                 (false, Some(r)) => Part::Waits(r),

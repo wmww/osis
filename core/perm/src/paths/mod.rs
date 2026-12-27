@@ -437,8 +437,8 @@ impl<S: Store> Paths<S> {
 
     /// Whether some part of role commit `c`, held or not, could have applied: whether a node takes it
     /// (spec/sync-store.md §3). Else the grants that lack a write for one to: it is judged again once one comes there.
-    pub fn takes(&self, c: &Commit) -> Result<(), BTreeSet<(Actor, Tid)>> {
-        self.timeline.takes(c)
+    pub fn takes(&self, c: &Commit, carried: &BTreeMap<Tid, Actor>) -> Result<(), BTreeSet<(Actor, Tid)>> {
+        self.timeline.takes(c, carried)
     }
 
     /// Applied part `id`: its grant and what it found there.

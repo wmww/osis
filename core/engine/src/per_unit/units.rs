@@ -175,8 +175,8 @@ impl State {
             return base.map(|(parts, form)| Entry { logged: true, ..entry(None, parts, form) }).into_iter().collect();
         }
         if u.kind == UnitKind::Permissions {
-            // what destroyed the actor: the headers it is judged by
-            let shows = crate::retention::destroy::judged_destroyed(self, &u.tid, c);
+            // what tells when the actor closed
+            let shows = crate::retention::destroy::closing_request(self, &u.tid, c);
             return shows.then(|| entry(None, PartSet::new(), Form::Role)).into_iter().collect();
         }
         let mut out = Vec::new();

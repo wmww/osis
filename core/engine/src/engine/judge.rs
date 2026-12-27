@@ -346,16 +346,6 @@ impl<'j, 'a> Judge<'j, 'a> {
     pub(crate) fn carries_gone(&mut self, id: &CommitId, p: &osis_commit::Part, h: &Header) -> bool {
         crate::retention::carries_gone(self, id, p, h, p.ai)
     }
-
-    /// Whether grant part `p` of `id`, decoded where its pages are held, has every grant write
-    /// resting on a grant not arrived (`apply::grant_unreached`).
-    pub(crate) fn grant_unreached(&mut self, h: &Header, id: &CommitId, p: &osis_commit::Part, carried: &dyn Fn(&Tid) -> Option<CreationRecord>) -> bool {
-        let Some(a) = h.aspects.get(p.ai).filter(|a| crate::apply::validity::grant_ak(a.ak.as_str())) else { return false };
-        let Some(dedup) = self.st.dedup(&a.tid) else { return false };
-        let Ok(Some(d)) = crate::retention::verify_waiting(self, id, p, h, &dedup) else { return false };
-        let chain_rec = |t: &Tid, st: &State| st.created(t).cloned().or_else(|| carried(t));
-        !crate::apply::grant_unreached(self.st, h, id, &[(p.ai, d)], &chain_rec).is_empty()
-    }
 }
 
 /// A state opened for a read (`Judge::open`): whole, or a paged state's skeleton with its page

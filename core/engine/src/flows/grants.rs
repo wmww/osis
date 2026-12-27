@@ -4,7 +4,7 @@
 
 use super::{Done, now_ts, put_grant};
 use crate::apply::validity::{actor_key, perm_grant};
-use crate::engine::{Core, Engine, State, Tx};
+use crate::engine::{Engine, State, Tx};
 use crate::error::{Error, Result};
 use crate::keys::act::{self, KeyWrite};
 use crate::Mutation;
@@ -131,7 +131,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
             Some(w)
         }
     };
-    put_grant(tx, &mut m, target, actor, &grant)?;
+    put_grant(&mut m, target, actor, &grant)?;
     if let Some(f) = frontier {
         // it audits: below the grant as restored (spec/validity.md §1.1)
         m.frontier(f);
@@ -301,7 +301,7 @@ fn lowering(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, oth
     }
     if let Some(n) = &new {
         let n = naming(tx.core, &d.actor, n.clone())?;
-        put_grant(tx, &mut m, target, d.actor, &n)?;
+        put_grant(&mut m, target, d.actor, &n)?;
     }
     if !selfr && let Some(f) = frontier {
         m.frontier(f);
