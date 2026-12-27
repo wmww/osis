@@ -181,7 +181,7 @@ fn judge_one(ctx: &mut Ctx, roles_in: &mut dyn FnMut(&mut Ctx) -> bool, s: &Unit
             true => Want::No,
             false => take(Rank::Role),
         },
-        Holding::Log | Holding::Wanted => Want::No,
+        Holding::Open | Holding::Wanted => Want::No,
         Holding::Kept if !roles_in(ctx) => Want::Wait,
         Holding::Kept => match stamp.is_some_and(|st| ctx.ground.stamp_taken(s, b, wrap, st)) {
             true => take(Rank::Unopened),

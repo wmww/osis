@@ -158,7 +158,7 @@ pub(crate) fn syncs_key(s: &Unit) -> Vec<u8> {
 pub(crate) fn holding_byte(h: Holding) -> u8 {
     match h {
         Holding::Read => 0,
-        Holding::Log => 1,
+        Holding::Open => 1,
         Holding::Kept => 2,
         Holding::Wanted => 3,
     }
@@ -167,7 +167,7 @@ pub(crate) fn holding_byte(h: Holding) -> u8 {
 pub(crate) fn holding_of(v: &[u8]) -> Result<Holding> {
     match v {
         [0] => Ok(Holding::Read),
-        [1] => Ok(Holding::Log),
+        [1] => Ok(Holding::Open),
         [2] => Ok(Holding::Kept),
         [3] => Ok(Holding::Wanted),
         _ => Err(Error::Store(osis_store::Error::Corrupt("syncs row"))),

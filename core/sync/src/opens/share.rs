@@ -1,14 +1,14 @@
 //! What two nodes share (spec/sync-opens.md §4): what this side names, the statements of it, finding what is
 //! shared with a peer of no record, and the shared set computed from the two sides' statements.
 //!
-//! A log goes beside: it is named while a thing shared reaches its actor, so it is judged again as those come
-//! and go, and is no part of finding.
+//! A permissions unit goes beside: it is named to a peer this side may name a thing to that reaches its actor, beside a
+//! wanted thing where this node acts through it, and to whoever names it, and is no part of finding.
 
 use super::{Ctx, Due, Member, Moved, LeftAt, Naming, Opens};
 use crate::types::{ConnId, RecordId, SourceClass, Unit, UnitName};
 use osis_base::memo::Stamped;
 use osis_base::{Role, Tid};
-use osis_engine::sync::{By, Roles, SeenBy};
+use osis_engine::sync::{By, Roles};
 use osis_blob::UnitKind;
 use osis_proto::limits::{MAX_UNITS, REPLY_BUDGET};
 use osis_proto::{Msg, Named, RecordAt, UnitsKind};
@@ -23,18 +23,20 @@ pub(super) struct Set {
     by_actor: BTreeMap<By, BTreeSet<Unit>>,
     /// The things wanted.
     wants: BTreeSet<Tid>,
+    /// The permissions units of the actors this node acts through.
+    acting: BTreeSet<Unit>,
     /// The held-set log: each unit's position, and the units by it. Logs have none.
     at: BTreeMap<Unit, u64>,
     log: BTreeMap<u64, Unit>,
     end: u64,
-    /// Per thing, the logs of the actors it reaches.
+    /// Per thing, the permissions units of the actors it reaches in one step.
     log_on: BTreeMap<Tid, BTreeSet<Unit>>,
     loaded: bool,
 }
 
 impl Default for Set {
     fn default() -> Set {
-        Set { naming: Stamped::new("opens: naming"), things: BTreeMap::new(), by_actor: BTreeMap::new(), wants: BTreeSet::new(), at: BTreeMap::new(), log: BTreeMap::new(), end: 0, log_on: BTreeMap::new(), loaded: false }
+        Set { naming: Stamped::new("opens: naming"), things: BTreeMap::new(), by_actor: BTreeMap::new(), wants: BTreeSet::new(), acting: BTreeSet::new(), at: BTreeMap::new(), log: BTreeMap::new(), end: 0, log_on: BTreeMap::new(), loaded: false }
     }
 }
 
@@ -73,7 +75,7 @@ impl Set {
             None => self.naming.remove(&s),
         };
         let actors = |n: &Option<Naming>| n.iter().flat_map(|n| n.to.keys().copied()).collect::<BTreeSet<By>>();
-        let on = |n: &Option<Naming>| n.iter().flat_map(|n| n.on.keys().copied()).collect::<BTreeSet<Tid>>();
+        let on = |n: &Option<Naming>| n.iter().flat_map(|n| n.on.iter().copied()).collect::<BTreeSet<Tid>>();
         let ((a, b), (f, g)) = ((actors(&was), actors(&now)), (on(&was), on(&now)));
         for x in a.difference(&b) {
             drop_from(&mut self.by_actor, x, &s);
@@ -87,6 +89,10 @@ impl Set {
         for x in g.difference(&f) {
             self.log_on.entry(*x).or_default().insert(s);
         }
+        match now.as_ref().is_some_and(|n| n.acts) {
+            true => drop(self.acting.insert(s)),
+            false => drop(self.acting.remove(&s)),
+        }
         if s.kind == UnitKind::Thing {
             match now.as_ref().is_some_and(|n| n.class == SourceClass::Wanted) {
                 true => drop(self.wants.insert(s.tid)),
@@ -96,18 +102,23 @@ impl Set {
         let address = split(&s.name()).1;
         if now.is_some() {
             self.things.insert(address, s.tid);
-        } else if [Unit::thing(s.tid), Unit::kept(s.tid), Unit::log(s.tid)].iter().all(|u| self.naming.get(u).is_none()) {
+        } else if [Unit::thing(s.tid), Unit::kept(s.tid), Unit::permissions(s.tid)].iter().all(|u| self.naming.get(u).is_none()) {
             self.things.remove(&address);
         }
         was
     }
 
-    /// The logs whose naming may turn on whether T is shared, or T's own log named: of the actors it reaches,
-    /// and so on up.
+    /// The permissions units whose naming may turn on to whom T is named: T's own, those of the actors it reaches, and so
+    /// on up; and beside a wanted thing those of the actors this node acts through.
     fn logs_from(&self, t: &Tid) -> BTreeSet<Unit> {
-        let (mut out, mut go) = (BTreeSet::new(), vec![*t]);
+        let own = Some(Unit::permissions(*t)).filter(|u| self.naming.get(u).is_some());
+        let (mut out, mut go): (BTreeSet<Unit>, Vec<Tid>) = (own.into_iter().chain(self.acting.iter().copied()).collect(), vec![*t]);
+        let mut seen = BTreeSet::from([*t]);
         while let Some(x) = go.pop() {
-            go.extend(self.log_on.get(&x).into_iter().flatten().filter(|s| out.insert(**s)).map(|s| s.tid));
+            for s in self.log_on.get(&x).into_iter().flatten() {
+                out.insert(*s);
+                go.extend(Some(s.tid).filter(|t| seen.insert(*t)));
+            }
         }
         out
     }
@@ -133,7 +144,7 @@ fn unit_of(kind: u8, t: Tid) -> Unit {
     match kind {
         0 => Unit::thing(t),
         1 => Unit::kept(t),
-        _ => Unit::log(t),
+        _ => Unit::permissions(t),
     }
 }
 
@@ -141,7 +152,7 @@ fn unit_of(kind: u8, t: Tid) -> Unit {
 /// them is what S needs, read for a thing unit, sync for a kept one. A wanted thing is named to anyone; a log
 /// by what is shared alone (`log_class`).
 fn named_to(n: Option<&Naming>, s: &Unit, actors: &Roles) -> Option<SourceClass> {
-    let n = n.filter(|_| s.kind != UnitKind::Log)?;
+    let n = n.filter(|_| s.kind != UnitKind::Permissions)?;
     let need = if s.kind == UnitKind::Thing { Role::Read } else { Role::Sync };
     match n.class {
         SourceClass::Wanted => Some(n.class),
@@ -160,7 +171,7 @@ fn fits(s: &Unit, a: SourceClass, b: SourceClass) -> bool {
     match s.kind {
         UnitKind::Thing => matches!((a, b), (Reader, Reader) | (Wanted, Reader) | (Reader, Wanted)),
         UnitKind::Kept => matches!((a, b), (Reader | Store, Reader | Store | Wanted) | (Wanted, Reader | Store)),
-        UnitKind::Log => matches!((a, b), (Follower, Follower)),
+        UnitKind::Permissions => matches!((a, b), (Open, Open)),
     }
 }
 
@@ -250,81 +261,67 @@ impl Opens {
     /// This side's class for S toward record `rid`'s peer.
     pub(super) fn own(&self, rid: RecordId, s: &Unit) -> Option<SourceClass> {
         match s.kind {
-            UnitKind::Log => self.log_class(rid, s),
+            UnitKind::Permissions => self.log_class(rid, s),
             _ => named_to(self.set.naming.get(s), s, self.actors_of(rid)?),
         }
     }
 
-    /// This side's class for log S toward `rid`'s peer: a follower where a thing the two share reaches S's actor, as
-    /// the peer's class of that thing reads it (spec/sync-opens.md §4 Naming). One shared for a thing this node wants
-    /// alone it pulls and does not serve (`gives`).
+    /// This side's class for permissions unit S toward `rid`'s peer (spec/sync-opens.md §4 Naming): open to one this side
+    /// may name a thing to that reaches S's actor, to one it names a wanted thing where this node acts through that
+    /// actor, and to one that names it.
     ///
-    /// Invariant: nothing the peer says of a log enters it, nor what this node holds of the actor.
-    ///
-    /// Invariant: for a thing this node wants, only a log the peer named itself: what this node holds of the thing's
-    /// roster came from anyone, so it tells the peer of no actor the peer did not show it first. A peer serving the
-    /// roster follows every log it reaches (spec/sync-judgement.md §2 Follows), so a first pull still finds them.
+    /// Invariant: beside a wanted thing no actor but those this node acts through: what it learned of the roster
+    /// elsewhere it tells nobody.
     fn log_class(&self, rid: RecordId, s: &Unit) -> Option<SourceClass> {
-        self.set.naming.get(s)?;
+        let n = self.set.naming.get(s)?;
         let named = || self.records.get(&rid).is_some_and(|r| r.asks.contains(&s.name()));
-        self.above(s, |x, by| self.shares(rid, x) && self.peer_reads(rid, x, by) && (!self.set.wanted(x) || named())).map(|_| SourceClass::Follower)
+        (self.reaches(rid, s) || n.acts && !self.set.wants.is_empty() || named()).then_some(SourceClass::Open)
     }
 
-    /// Whether `rid`'s peer, as it shares T, reads T as reaching what `by` says: a store by T's role entries alone.
-    fn peer_reads(&self, rid: RecordId, t: &Tid, by: &SeenBy) -> bool {
-        let Some(r) = self.records.get(&rid) else { return false };
-        let classes: Vec<SourceClass> = [Unit::thing(*t), Unit::kept(*t)].iter().filter_map(|u| r.members.get(u)).map(|m| m.class).collect();
-        // one that wants T is served its role entries alone
-        match classes.contains(&SourceClass::Reader) {
-            true => by.reader,
-            false => by.store && !classes.is_empty(),
-        }
-    }
-
-    /// The first thing `at` is true of that reaches S's actor, directly or through the logs of what it reaches.
-    fn above(&self, s: &Unit, at: impl Fn(&Tid, &SeenBy) -> bool) -> Option<Tid> {
+    /// Whether this side may name to `rid`'s peer, as reader or store, a thing that reaches S's actor.
+    fn reaches(&self, rid: RecordId, s: &Unit) -> bool {
+        let Some(actors) = self.actors_of(rid) else { return false };
+        let names = |t: &Tid| [Unit::thing(*t), Unit::kept(*t)].iter().any(|u| named_to(self.set.naming.get(u), u, actors).is_some_and(|c| c != SourceClass::Wanted));
         let (mut seen, mut go) = (BTreeSet::from([s.tid]), vec![s.tid]);
         while let Some(m) = go.pop() {
-            for (x, by) in self.set.naming.get(&Unit::log(m)).into_iter().flat_map(|n| &n.on) {
-                if at(x, by) {
-                    return Some(*x);
-                }
-                go.extend(Some(*x).filter(|x| by.log && seen.insert(*x)));
+            if names(&m) {
+                return true;
             }
+            go.extend(self.set.naming.get(&Unit::permissions(m)).into_iter().flat_map(|n| &n.on).filter(|x| seen.insert(**x)).copied().collect::<Vec<_>>());
         }
-        None
+        false
     }
 
-    /// Whether T is shared with `rid`'s peer and what judges it is the peer's to have: a thing this node wants is
-    /// shared with whoever says it holds it, so there only where the roster gives the peer a role, as far as it is
-    /// held here.
-    fn may_show(&self, rid: RecordId, t: &Tid) -> bool {
-        let role = || self.set.naming.get(&Unit::thing(*t)).zip(self.actors_of(rid)).is_some_and(|(n, a)| role_of(n, a).is_some());
-        self.shares(rid, t) && (!self.set.wanted(t) || role())
+    /// Whether S shared with `rid`'s peer counts there: not a permissions unit this side names only because the peer did,
+    /// or beside a wanted thing. For that one no record or place is kept, and nothing waits (spec/sync-opens.md §4
+    /// Answering).
+    pub(super) fn counts(&self, rid: RecordId, s: &Unit) -> bool {
+        s.kind != UnitKind::Permissions || self.reaches(rid, s)
     }
 
     /// Whether `conn`'s peer is served S, not only pulled from: where this node wants S's thing, only a peer the
-    /// roster gives a role as far as it is held here; a log, where it is so of a thing it is shared for.
+    /// roster gives a role as far as it is held here. A permissions unit is anyone's.
     ///
     /// Invariant: a wanted thing is named to every peer and taken from whoever says it holds it, so that the two
     /// share it says nothing of the peer.
     pub fn gives(&self, conn: ConnId, s: &Unit) -> bool {
         let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return false };
+        let role = || self.set.naming.get(&Unit::thing(s.tid)).zip(self.actors_of(rid)).is_some_and(|(n, a)| role_of(n, a).is_some());
         match s.kind {
-            UnitKind::Log => self.own(rid, s).is_some() && self.above(s, |x, by| self.may_show(rid, x) && self.peer_reads(rid, x, by)).is_some(),
-            _ => self.may_show(rid, &s.tid),
+            UnitKind::Permissions => self.own(rid, s).is_some(),
+            _ => self.shares(rid, &s.tid) && (!self.set.wanted(&s.tid) || role()),
         }
     }
 
     /// Whether what `rid` shares of S stands by the roster held here now.
     pub(super) fn serves(&self, rid: RecordId, s: &Unit) -> bool {
-        self.actors_of(rid).is_some_and(|a| self.serves_as(rid, a, s))
+        self.counts(rid, s) && self.actors_of(rid).is_some_and(|a| self.serves_as(rid, a, s))
     }
 
     /// `serves`, were the peer served as `actors`.
     pub(super) fn serves_as(&self, rid: RecordId, actors: &Roles, s: &Unit) -> bool {
         match s.kind {
-            UnitKind::Log => self.set.naming.get(s).is_some() && self.records.get(&rid).is_some_and(|r| r.members.contains_key(s)),
+            UnitKind::Permissions => self.set.naming.get(s).is_some() && self.records.get(&rid).is_some_and(|r| r.members.contains_key(s)),
             _ => self.set.wanted(&s.tid) || named_to(self.set.naming.get(s), s, actors).is_some(),
         }
     }
@@ -337,7 +334,7 @@ impl Opens {
 
     pub(super) fn set_due(&mut self, ctx: &mut Ctx, due: &Due, moved: &mut Vec<Moved>) {
         let units: Vec<(Unit, Option<Naming>)> = due.units.iter().map(|s| (*s, ctx.holds.naming(s))).collect();
-        let noted = units.iter().filter(|(s, _)| s.kind != UnitKind::Log);
+        let noted = units.iter().filter(|(s, _)| s.kind != UnitKind::Permissions);
         let first = !std::mem::replace(&mut self.set.loaded, true);
         if first || noted.clone().next().is_some() {
             let keep: BTreeSet<Vec<u8>> = units.iter().filter(|x| x.1.is_some()).map(|x| x.0.to_bytes().to_vec()).collect();
@@ -379,7 +376,7 @@ impl Opens {
         if was == now {
             return;
         }
-        if s.kind == UnitKind::Log {
+        if s.kind == UnitKind::Permissions {
             let logs = self.set.logs_from(&s.tid);
             for c in self.conns.values_mut() {
                 c.share.logs.extend(logs.iter().chain([&s]));
@@ -388,8 +385,7 @@ impl Opens {
                 return;
             }
         } else {
-            // a wanted thing's roster says to whom the logs it shows go
-            let logs = if self.set.wanted(&s.tid) { self.set.logs_from(&s.tid) } else { BTreeSet::new() };
+            let logs = self.set.logs_from(&s.tid);
             for c in self.conns.values_mut() {
                 if named_to(was.as_ref(), &s, &c.share.stated_as) != named_to(now.as_ref(), &s, &c.actors) {
                     c.share.units.insert(s);
@@ -398,7 +394,7 @@ impl Opens {
             }
         }
         // what rests on a naming that went or changed its class: a wanted thing's on either of its units
-        let wanted = s.kind != UnitKind::Log && was.as_ref().is_some_and(|n| n.class == SourceClass::Wanted) && now.as_ref().is_none_or(|n| n.class != SourceClass::Wanted);
+        let wanted = s.kind != UnitKind::Permissions && was.as_ref().is_some_and(|n| n.class == SourceClass::Wanted) && now.as_ref().is_none_or(|n| n.class != SourceClass::Wanted);
         let on: Vec<Unit> = if wanted { vec![Unit::thing(s.tid), Unit::kept(s.tid)] } else { vec![s] };
         for u in on {
             for rid in self.stamps.held.get(&u).cloned().unwrap_or_default() {
@@ -461,7 +457,7 @@ impl Opens {
     fn all_logs(&mut self, conn: ConnId) {
         let Some(r) = self.record_on(conn) else { return };
         let mut logs: BTreeSet<Unit> = r.logs.keys().copied().collect();
-        for s in r.members.keys().filter(|s| s.kind != UnitKind::Log) {
+        for s in r.members.keys().filter(|s| s.kind != UnitKind::Permissions) {
             logs.extend(self.set.logs_from(&s.tid));
         }
         if let Some(c) = self.conns.get_mut(&conn) {
@@ -486,7 +482,8 @@ impl Opens {
         c.share.seen.clear();
         c.share.listed = 0;
         c.share.stated_as = c.actors.clone();
-        if let Some(rid) = c.rec
+        let rec = c.rec;
+        if let Some(rid) = rec
             && let Some(r) = self.records.get_mut(&rid)
             && std::mem::replace(&mut r.found, false)
         {
@@ -494,7 +491,17 @@ impl Opens {
         }
         // wanted things are in no list; stated first, the peer takes none for refused
         let wants = self.set.wants.iter().map(|t| Unit::thing(*t));
-        let wants: Vec<Named> = wants.map(|s| Named::new(s.name(), Some(SourceClass::Wanted))).collect();
+        let mut wants: Vec<Named> = wants.map(|s| Named::new(s.name(), Some(SourceClass::Wanted))).collect();
+        if !wants.is_empty()
+            && let Some(rid) = rec
+        {
+            for s in self.set.acting.clone() {
+                wants.push(Named::new(s.name(), Some(SourceClass::Open)));
+                if self.records.get_mut(&rid).is_some_and(|r| r.logs.insert(s, SourceClass::Open).is_none()) {
+                    self.dirty(rid).logs.insert(s);
+                }
+            }
+        }
         self.send_pages(ctx, conn, wants, None);
         ctx.wire.push(conn, Msg::Units { kind: UnitsKind::Size, n, round, units: Vec::new(), more: false, at: None });
     }
@@ -575,7 +582,7 @@ impl Opens {
         if c.share.idle() && !c.share.again {
             return;
         }
-        let mut units = std::mem::take(&mut c.share.units);
+        let (mut units, mut logs) = (std::mem::take(&mut c.share.units), BTreeSet::new());
         if std::mem::take(&mut c.share.again) {
             let (was, now) = (&c.share.stated_as, &c.actors);
             let came_or_went = was.iter().filter(|(a, r)| now.get(a) != Some(r)).chain(now.iter().filter(|(a, r)| was.get(a) != Some(r)));
@@ -583,6 +590,7 @@ impl Opens {
                 let n = self.set.naming.get(s);
                 if named_to(n, s, was) != named_to(n, s, now) {
                     units.insert(*s);
+                    logs.extend(self.set.logs_from(&s.tid));
                 }
             }
         }
@@ -628,8 +636,7 @@ impl Opens {
                 }
             }
         }
-        // logs last: each for things shared by then
-        let logs = self.conns.get_mut(&conn).map(|c| std::mem::take(&mut c.share.logs)).unwrap_or_default();
+        logs.extend(self.conns.get_mut(&conn).map(|c| std::mem::take(&mut c.share.logs)).unwrap_or_default());
         for s in logs {
             let own = self.own(rid, &s);
             let Some(r) = self.records.get_mut(&rid) else { return };
@@ -764,7 +771,7 @@ impl Opens {
     fn asks(&mut self, rid: RecordId, name: UnitName, class: Option<SourceClass>) {
         let log = split(&name).0 == 2;
         let on = match log {
-            true => class == Some(SourceClass::Follower),
+            true => class == Some(SourceClass::Open),
             false => matches!(class, Some(SourceClass::Store | SourceClass::Wanted)),
         };
         let Some(r) = self.records.get_mut(&rid) else { return };
@@ -782,7 +789,7 @@ impl Opens {
         if log {
             // what this side names of it may turn on it
             if let Some(c) = self.on.get(&rid).and_then(|c| self.conns.get_mut(c)) {
-                c.share.logs.insert(Unit::log(t));
+                c.share.logs.insert(Unit::permissions(t));
             }
             return;
         }
@@ -798,10 +805,10 @@ impl Opens {
 
     /// The unit this side shares with a peer naming `s` as `class`, and its own class there.
     fn fitting(&self, rid: RecordId, s: Unit, class: SourceClass) -> Option<(Unit, SourceClass)> {
-        if s.kind != UnitKind::Log && self.set.wanted(&s.tid) {
+        if s.kind != UnitKind::Permissions && self.set.wanted(&s.tid) {
             return fits(&s, SourceClass::Wanted, class).then_some((s, SourceClass::Wanted));
         }
-        let units = if class == SourceClass::Wanted && s.kind != UnitKind::Log { vec![s, Unit::kept(s.tid)] } else { vec![s] };
+        let units = if class == SourceClass::Wanted && s.kind != UnitKind::Permissions { vec![s, Unit::kept(s.tid)] } else { vec![s] };
         units.into_iter().find_map(|u| self.own(rid, &u).filter(|own| fits(&u, *own, class)).map(|own| (u, own)))
     }
 
@@ -835,9 +842,6 @@ impl Opens {
                 if kind == 1 || of(1).is_some() {
                     self.asks(rid, kept, of(1));
                 }
-            }
-            if kind == 2 && n.class.is_some() {
-                self.asks(rid, n.unit, theirs.iter().find(|x| x.unit == n.unit).and_then(|x| x.class));
             }
             let Some(t) = self.set.thing_at(&address) else { continue };
             if kind < 2 && n.class == Some(SourceClass::Wanted) {
@@ -898,7 +902,7 @@ impl Opens {
             r.found = true;
             self.dirty(rid).core = true;
             let stale: Vec<Unit> = match listed {
-                true => self.records.get(&rid).into_iter().flat_map(|r| r.members.iter()).filter(|(s, m)| s.kind != UnitKind::Log && m.own != SourceClass::Wanted && m.class != SourceClass::Wanted && !seen.contains(s)).map(|x| *x.0).collect(),
+                true => self.records.get(&rid).into_iter().flat_map(|r| r.members.iter()).filter(|(s, m)| s.kind != UnitKind::Permissions && m.own != SourceClass::Wanted && m.class != SourceClass::Wanted && !seen.contains(s)).map(|x| *x.0).collect(),
                 false => Vec::new(),
             };
             for s in stale {
@@ -967,9 +971,6 @@ impl Opens {
         if now.is_some() {
             c.reported.opened(s);
             moved.push(Moved::Joined(conn, s));
-        }
-        if s.kind != UnitKind::Log {
-            c.share.logs.extend(self.set.logs_from(&s.tid));
         }
     }
 

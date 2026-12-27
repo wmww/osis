@@ -631,7 +631,7 @@ impl Status {
             // what a node makes it makes under its thing's own units; a store's own are role commits
             match h {
                 Holding::Read | Holding::Kept => drop(self.own_new.insert(*s)),
-                Holding::Log | Holding::Wanted => self.forget_own(s),
+                Holding::Open | Holding::Wanted => self.forget_own(s),
             }
             match crate::types::opens(*h) {
                 true => self.wanted_fx.want(*s),

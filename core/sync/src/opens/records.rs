@@ -32,7 +32,7 @@ fn corrupt() -> Error {
 }
 
 const ROLES: [Role; 4] = [Role::Sync, Role::Read, Role::Write, Role::Admin];
-const CLASSES: [SourceClass; 4] = [SourceClass::Reader, SourceClass::Store, SourceClass::Wanted, SourceClass::Follower];
+const CLASSES: [SourceClass; 4] = [SourceClass::Reader, SourceClass::Store, SourceClass::Wanted, SourceClass::Open];
 
 fn byte_of<T: PartialEq>(all: &[T], x: &T) -> u8 {
     all.iter().position(|y| y == x).unwrap_or_default() as u8

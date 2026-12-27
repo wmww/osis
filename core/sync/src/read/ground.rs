@@ -120,7 +120,7 @@ pub trait Ground {
         let _ = (s, c);
         false
     }
-    /// The logs by which a stamp or delete on S is judged beside its own role entries (`Engine::logs_of`).
+    /// The logs by which a stamp or delete on S is judged beside its own role entries (`Engine::permissions_of`).
     fn logs(&mut self, s: &Unit) -> Vec<Unit> {
         let _ = s;
         Vec::new()

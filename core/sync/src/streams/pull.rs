@@ -150,7 +150,7 @@ impl Place {
     }
 }
 
-const CLASSES: [SourceClass; 4] = [SourceClass::Reader, SourceClass::Store, SourceClass::Wanted, SourceClass::Follower];
+const CLASSES: [SourceClass; 4] = [SourceClass::Reader, SourceClass::Store, SourceClass::Wanted, SourceClass::Open];
 
 fn classes_bytes(m: &Member) -> Vec<u8> {
     [m.class, m.own].iter().filter_map(|c| CLASSES.iter().position(|x| x == c)).map(|i| i as u8).collect()
@@ -1454,7 +1454,7 @@ impl Streams {
                     Err(e) => return self.failed(Err(e)),
                 }
             }
-            Some(Holding::Read | Holding::Log) => match ctx.ground.open(&s, &e, bytes) {
+            Some(Holding::Read | Holding::Open) => match ctx.ground.open(&s, &e, bytes) {
                 Ok(Opening::Bad) => return self.gave_bad(conn, s, b),
                 // kept to open as keys arrive, or as the carrier of its pending commit
                 // (store::Follow; spec/sync-streams.md §4 Fill order; spec/commits.md §4 Pending

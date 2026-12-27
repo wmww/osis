@@ -51,7 +51,7 @@ pub use osis_proto::SourceClass;
 pub fn class_of(h: Holding) -> SourceClass {
     match h {
         Holding::Read => SourceClass::Reader,
-        Holding::Log => SourceClass::Follower,
+        Holding::Open => SourceClass::Open,
         Holding::Kept => SourceClass::Store,
         Holding::Wanted => SourceClass::Wanted,
     }
@@ -68,7 +68,7 @@ pub enum Ask {
 /// Whether a unit held as `h` is opened and judged here (a blind store's opens role entries alone, as a wanted
 /// thing's does).
 pub fn opens(h: Holding) -> bool {
-    matches!(h, Holding::Read | Holding::Log)
+    matches!(h, Holding::Read | Holding::Open)
 }
 
 /// One entry of a store of S (spec/sync-store.md §5).

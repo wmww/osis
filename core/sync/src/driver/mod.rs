@@ -756,7 +756,7 @@ impl Node {
         let mut cx = cx!(self, out);
         for m in moved.drain(..) {
             if let Moved::Joined(conn, s) = &m
-                && s.kind != osis_blob::UnitKind::Log
+                && s.kind != osis_blob::UnitKind::Permissions
                 && self.opens.member(*conn, s).is_some_and(|x| x.own == SourceClass::Wanted)
             {
                 self.leave.named(cx.store, s)?;
@@ -799,9 +799,6 @@ impl Node {
         let mut moved = Vec::new();
         self.opens.closed(conn, &mut moved);
         let r = self.moved(&mut moved, out);
-        r.or_fail(&mut self.engine, &self.store);
-        // what the peer showed of its own grants goes with the connection (spec/sync-opens.md §6 Show, Taken)
-        let r = self.engine.shown_gone(conn.0).local();
         r.or_fail(&mut self.engine, &self.store);
         self.read.closed(conn);
         self.driver.port.push(PortEvent::Closed(conn));

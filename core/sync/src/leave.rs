@@ -139,7 +139,7 @@ impl Leave {
             // to be held again before it stopped: kept as it was
             self.out.unwant(&s);
             self.leaving.remove(&s);
-            if s.kind != osis_blob::UnitKind::Log {
+            if s.kind != osis_blob::UnitKind::Permissions {
                 self.lost.want(s.tid);
             }
             if g.synced(&s) != Some(h) {
@@ -439,7 +439,7 @@ fn own_elsewhere(engine: &mut osis_engine::Engine, store: &crate::store::Store, 
         let mut held = BTreeMap::new();
         for b in engine.commit_blobs(c).local()?.iter() {
             if store.entry(s, b)?.is_some() {
-                *held.entry(engine.blob_body(s, b)).or_insert(false) |= store.elsewhere(s, b)?;
+                *held.entry(engine.blob_body(b)).or_insert(false) |= store.elsewhere(s, b)?;
             }
         }
         if held.values().any(|h| !h) {

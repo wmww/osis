@@ -831,7 +831,7 @@ impl Ground for EngineGround<'_> {
     }
 
     fn logs(&mut self, s: &Unit) -> Vec<Unit> {
-        self.engine.logs_of(&s.tid)
+        self.engine.permissions_of(&s.tid)
     }
 
     fn counted(&mut self, _s: &Unit, b: &BlobId) -> bool {

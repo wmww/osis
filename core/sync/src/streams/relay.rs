@@ -41,7 +41,7 @@ impl Streams {
         let takes = match holding {
             Holding::Read => true,
             Holding::Kept => e.stamp.as_ref().is_some_and(|st| ctx.ground.stamp_taken(&s, &e.blob, &e.wrap, st)),
-            Holding::Log | Holding::Wanted => false,
+            Holding::Open | Holding::Wanted => false,
         };
         if !takes {
             return;

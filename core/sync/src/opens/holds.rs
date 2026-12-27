@@ -3,11 +3,10 @@
 
 use crate::types::{ConnId, Cx, FromEngine, Holding, Result, SourceClass, Unit, class_of};
 use osis_base::memo::{Effects, Feed};
-use osis_base::{Actor, CommitId, KeyId, Tid, Value};
+use osis_base::{CommitId, Tid};
 use osis_blob::{Certificates, UnitKind};
-use osis_crypto::{KeyProof, NodeRng};
-use osis_engine::sync::{Presented, Roles, SeenBy, key_mark};
-use osis_proto::ChallengeSet;
+use osis_crypto::NodeRng;
+use osis_engine::sync::{Proved, Roles};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// As what this side may name a unit, and to whom.
@@ -16,8 +15,9 @@ pub struct Naming {
     pub class: SourceClass,
     /// The actors its thing's roster gives a role, with it: of a wanted thing, as far as it is held.
     pub to: Roles,
-    /// Of a log, the things by which its actor is seen.
-    pub on: BTreeMap<Tid, SeenBy>,
+    /// Of a permissions unit, the things that reach its actor in one step, and whether this node acts through it.
+    pub on: BTreeSet<Tid>,
+    pub acts: bool,
 }
 
 impl Naming {
@@ -34,23 +34,11 @@ impl Naming {
     }
 }
 
-/// A challenge to send: its sets, and per set the mark of its keys with the one answer that shows them held.
-pub struct Asked {
-    pub sets: Vec<ChallengeSet>,
-    pub want: Vec<([u8; 32], [u8; 32])>,
-}
-
 /// What may have moved since the last look; the first names everything.
 #[derive(Default)]
 pub struct Due {
     /// Units this node syncs, follows or wants, or did.
     pub units: BTreeSet<Unit>,
-    /// Actors this node reads, each with a mark of the keys it opens; none: read no more.
-    pub reads: Vec<(Tid, Option<[u8; 32]>)>,
-    /// Actors this node came to know, or knows no more.
-    pub known: Vec<(Tid, bool)>,
-    /// Known actors whose current keys moved.
-    pub keys: BTreeSet<Tid>,
     /// Connections whose peer may be served as other actors.
     pub peers: BTreeSet<ConnId>,
     /// Things on which this node's own role ended, by what write, or stands again.
@@ -59,7 +47,7 @@ pub struct Due {
 
 impl Due {
     pub fn is_empty(&self) -> bool {
-        self.units.is_empty() && self.reads.is_empty() && self.known.is_empty() && self.keys.is_empty() && self.peers.is_empty() && self.lost.is_empty()
+        self.units.is_empty() && self.peers.is_empty() && self.lost.is_empty()
     }
 }
 
@@ -69,26 +57,18 @@ pub trait Holds {
     fn naming(&mut self, s: &Unit) -> Option<Naming>;
 
     /// The actors a peer that proved `p` is served as, each with the most it gets by one.
-    fn actors(&mut self, p: &Presented) -> Roles;
+    fn actors(&mut self, p: &Proved) -> Roles;
     /// `due.peers` names `conn` as `actors` of `p` may move; none: no more.
-    fn follow(&mut self, conn: ConnId, p: Option<Presented>);
-    /// The marks of the sets of keys a peer reading `m` may show it opens, one per side.
-    fn marks(&mut self, m: &Tid) -> Vec<[u8; 32]>;
-    fn challenge(&mut self, m: &Tid, by: &KeyProof<'_>) -> Option<Asked>;
-    fn answer(&mut self, m: &Tid, by: &KeyProof<'_>, sets: &[ChallengeSet]) -> Option<(u64, [u8; 32])>;
-
-    /// The write by which the role `p` gave on `t` ended, where one did and none stands.
-    fn ended(&mut self, t: &Tid, p: &Presented) -> BTreeSet<(Tid, CommitId)>;
-    /// The role commits that give this node its role on `t`, and the grants of its own shown with them.
-    fn given(&mut self, t: &Tid) -> (BTreeSet<CommitId>, BTreeSet<(Actor, Tid)>);
-    /// Held role commits as another is shown them for T, each after those it names, with this node's grants `own`.
-    fn shown(&mut self, t: &Tid, seeds: &BTreeSet<CommitId>, own: &BTreeSet<(Actor, Tid)>) -> Certificates;
-    /// Takes role commits a peer showed; the peer's own grants among them while `conn`, which it proved `p` on, is up.
-    fn take(&mut self, shown: &Certificates, on: Option<(ConnId, &Presented)>) -> Result<()>;
+    fn follow(&mut self, conn: ConnId, p: Option<Proved>);
+    /// The writes by which the role `p` gave on `t` ended, where none stands.
+    fn ended(&mut self, t: &Tid, p: &Proved) -> BTreeSet<CommitId>;
+    /// The role commits of `t` that give this node its role there.
+    fn given(&mut self, t: &Tid) -> BTreeSet<CommitId>;
+    /// Held role commits as another is shown them, each after those it names.
+    fn shown(&mut self, seeds: &BTreeSet<CommitId>) -> Certificates;
+    /// Takes role commits a peer showed.
+    fn take(&mut self, shown: &Certificates) -> Result<()>;
 }
-
-/// The actors this node reads, each with a mark of the keys it opens, and those it knows.
-type ActorsNow = (BTreeMap<Tid, [u8; 32]>, BTreeSet<Tid>);
 
 /// What of the node opens follows: a step settles only the keys whose reads moved.
 #[derive(Clone)]
@@ -97,24 +77,18 @@ pub struct Fx {
     wanted: Option<[Feed<Tid>; 3]>,
     wants: Effects<Tid, bool>,
     units: Effects<Unit, Option<Naming>>,
-    actors: Effects<(), ActorsNow>,
-    keys: Effects<Tid, Vec<[u8; 32]>>,
-    proven: BTreeMap<ConnId, Presented>,
+    proven: BTreeMap<ConnId, Proved>,
     peers: Effects<ConnId, Roles>,
     lost: Effects<Tid, Option<CommitId>>,
 }
 
 impl Default for Fx {
     fn default() -> Fx {
-        let mut actors = Effects::new("opens: actors read and known");
-        actors.want(());
         Fx {
             set: Default::default(),
             wanted: None,
             wants: Effects::new("opens: wanted"),
             units: Effects::new("opens: units"),
-            actors,
-            keys: Effects::new("opens: actor keys"),
             proven: BTreeMap::new(),
             peers: Effects::new("opens: peers' actors"),
             lost: Effects::new("opens: own roles ended"),
@@ -135,13 +109,12 @@ pub struct NodeHolds<'a, 'c> {
 }
 
 fn naming(cx: &mut Cx, s: &Unit) -> Option<Naming> {
-    let of = |class| Naming { class, to: BTreeMap::new(), on: BTreeMap::new() };
+    let of = |class| Naming { class, to: BTreeMap::new(), on: BTreeSet::new(), acts: false };
     match cx.store.synced(s).filter(|h| *h != Holding::Wanted) {
-        // a log served where a thing shared reaches its actor
-        Some(_) if s.kind == UnitKind::Log => {
-            let on = cx.engine.log_on(&s.tid).local();
+        Some(_) if s.kind == UnitKind::Permissions => {
+            let on = cx.engine.reached_through(&s.tid).local();
             let on = crate::types::OrFail::or_fail(on, cx.engine, cx.store).unwrap_or_default();
-            Some(Naming { on, ..of(SourceClass::Follower) })
+            Some(Naming { on, acts: cx.engine.node_role(&s.tid).is_some(), ..of(SourceClass::Open) })
         }
         Some(h) => Some(Naming { to: cx.engine.served(&s.tid), ..of(class_of(h)) }),
         None if s.kind == UnitKind::Thing && cx.engine.wants(&s.tid) => Some(Naming { to: cx.engine.served(&s.tid), ..of(SourceClass::Wanted) }),
@@ -161,7 +134,7 @@ impl Holds for NodeHolds<'_, '_> {
         let moved = fx.set.settle(cx.store);
         for (s, ..) in moved {
             fx.units.want(s);
-            if s.kind != UnitKind::Log {
+            if s.kind != UnitKind::Permissions {
                 fx.lost.want(s.tid);
                 // a thing let go whose strong stands is wanted from here
                 fx.wants.want(s.tid);
@@ -193,29 +166,6 @@ impl Holds for NodeHolds<'_, '_> {
                 }
             }
         }
-        for () in fx.actors.due() {
-            let now = || {
-                let known = cx.engine.actors_known();
-                (cx.engine.actors_read(), known)
-            };
-            let Some((was, (reads, known))) = fx.actors.settle(&(), now) else { continue };
-            let (r, k) = was.unwrap_or_default();
-            out.reads.extend(reads.iter().filter(|(m, x)| r.get(m) != Some(x)).map(|(m, x)| (*m, Some(*x))));
-            out.reads.extend(r.keys().filter(|m| !reads.contains_key(m)).map(|m| (*m, None)));
-            for m in known.difference(&k) {
-                out.known.push((*m, true));
-                fx.keys.want(*m);
-            }
-            for m in k.difference(&known) {
-                out.known.push((*m, false));
-                fx.keys.unwant(m);
-            }
-        }
-        for m in fx.keys.due() {
-            if fx.keys.settle(&m, || cx.engine.challenge_keys(&m).iter().map(|s| key_mark(s.iter().map(|x| x.0))).collect()).is_some() {
-                out.keys.insert(m);
-            }
-        }
         for c in fx.peers.due() {
             let p = fx.proven.get(&c).cloned().unwrap_or_default();
             if fx.peers.settle(&c, || cx.engine.peer_actors(&p)).is_some() {
@@ -240,11 +190,11 @@ impl Holds for NodeHolds<'_, '_> {
         self.fx.units.value(s).flatten()
     }
 
-    fn actors(&mut self, p: &Presented) -> Roles {
+    fn actors(&mut self, p: &Proved) -> Roles {
         self.cx.engine.peer_actors(p)
     }
 
-    fn follow(&mut self, conn: ConnId, p: Option<Presented>) {
+    fn follow(&mut self, conn: ConnId, p: Option<Proved>) {
         if p.as_ref() == self.fx.proven.get(&conn) {
             return;
         }
@@ -258,41 +208,20 @@ impl Holds for NodeHolds<'_, '_> {
         }
     }
 
-    fn marks(&mut self, m: &Tid) -> Vec<[u8; 32]> {
-        self.cx.engine.challenge_keys(m).iter().map(|s| key_mark(s.iter().map(|x| x.0))).collect()
-    }
-
-    fn challenge(&mut self, m: &Tid, by: &KeyProof<'_>) -> Option<Asked> {
-        let keys = self.cx.engine.challenge_keys(m);
-        let mut out = Asked { sets: Vec::new(), want: Vec::new() };
-        for set in &keys {
-            let of: Vec<_> = set.iter().map(|(k, p)| (*k, p)).collect();
-            // a key nothing seals to is no key of a set: without it the rest would prove too little
-            let (sent, mac) = by.challenge(&of, &mut self.cx.rng).ok()?;
-            out.sets.push(sent);
-            out.want.push((key_mark(set.iter().map(|x| x.0)), mac));
-        }
-        (!out.sets.is_empty()).then_some(out)
-    }
-
-    fn answer(&mut self, m: &Tid, by: &KeyProof<'_>, sets: &[Vec<(KeyId, Value)>]) -> Option<(u64, [u8; 32])> {
-        self.cx.engine.answer_challenge(m, by, sets)
-    }
-
-    fn ended(&mut self, t: &Tid, p: &Presented) -> BTreeSet<(Tid, CommitId)> {
+    fn ended(&mut self, t: &Tid, p: &Proved) -> BTreeSet<CommitId> {
         self.cx.engine.roles_ended(t, p)
     }
 
-    fn given(&mut self, t: &Tid) -> (BTreeSet<CommitId>, BTreeSet<(Actor, Tid)>) {
+    fn given(&mut self, t: &Tid) -> BTreeSet<CommitId> {
         self.cx.engine.role_given_by(t)
     }
 
-    fn shown(&mut self, t: &Tid, seeds: &BTreeSet<CommitId>, own: &BTreeSet<(Actor, Tid)>) -> Certificates {
-        let r = self.cx.engine.shown(Some(t), seeds, own).local();
+    fn shown(&mut self, seeds: &BTreeSet<CommitId>) -> Certificates {
+        let r = self.cx.engine.shown(seeds).local();
         crate::types::OrFail::or_fail(r, self.cx.engine, self.cx.store).unwrap_or_default()
     }
 
-    fn take(&mut self, shown: &Certificates, on: Option<(ConnId, &Presented)>) -> Result<()> {
-        self.cx.engine.take_shown(shown, on.map(|(c, p)| (c.0, p))).local()
+    fn take(&mut self, shown: &Certificates) -> Result<()> {
+        self.cx.engine.take_shown(shown).local()
     }
 }

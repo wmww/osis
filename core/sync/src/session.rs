@@ -122,27 +122,26 @@ impl Incoming {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Close(pub &'static str);
 
-/// The signed proofs the peer made on this connection (spec/sync-opens.md §2), each signature verified here.
+/// The key actors the peer proved on this connection (spec/sync-opens.md §2), each signature verified here.
 /// What they give is judged by the roster (`Engine::peer_actors`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Proven {
     /// The peer's node thing: its first proof's, where the key that signed made it.
     pub node: Option<osis_base::Tid>,
-    pub signed: osis_engine::sync::Presented,
+    pub keys: osis_engine::sync::Proved,
 }
 
 impl Proven {
     pub fn is_empty(&self) -> bool {
-        self.signed.is_empty()
+        self.keys.is_empty()
     }
 }
 
-/// What this node proves by signature, each as a key actor and the things it claims.
-pub type Claims = BTreeSet<(osis_base::KeyActorId, Vec<osis_base::Tid>)>;
+/// The key actors this node proves now.
+pub type Claims = osis_engine::sync::Proved;
 
-/// The claims of this node's proofs now.
 pub fn claims(provers: &[osis_engine::sync::Prover]) -> Claims {
-    provers.iter().map(|p| (p.key.id(), p.record.iter().map(|r| r.tid()).chain(p.path.iter().copied()).collect())).collect()
+    provers.iter().map(|p| p.key.id()).collect()
 }
 
 /// What binds a signature or tag to this connection (spec/wire.md §11.1 Transport key,
@@ -251,9 +250,6 @@ pub struct Session {
     quiet: Option<u64>,
     /// A client connection (`client`): the dialer proves nothing.
     client: bool,
-    /// The things whose grants this side showed before a delete here (spec/sync-opens.md §6 Show, Before a delete):
-    /// the peer holds them while the connection is up.
-    pub shown: std::collections::BTreeSet<osis_base::Tid>,
 }
 
 impl Session {
@@ -294,7 +290,6 @@ impl Session {
             unanswered_bytes: 0,
             bytes: Vec::new(),
             closing: None,
-            shown: Default::default(),
             written: 0,
             taken: 0,
             clock: ClockSamples::default(),
@@ -641,9 +636,6 @@ impl Session {
 
     /// This node's proofs over `challenge`, by `by_listener`, in proof order, at most
     /// `MAX_PROOFS`; none unless `identify` (its policy). What it acts for is noted either way.
-    ///
-    /// Invariant: the proofs alone go: what judges a path is its actors' to show, and who the peer is is not known
-    /// yet.
     fn signed(&mut self, cx: &mut Cx, identify: bool, by_listener: bool, challenge: &[u8; 32]) -> Vec<Proof> {
         let provers = cx.engine.provers();
         self.acted_for = Some(claims(&provers));
@@ -651,17 +643,13 @@ impl Session {
             return Vec::new();
         }
         let listener = self.listener_key.0;
-        provers.into_iter().take(MAX_PROOFS).map(|x| Prover { key: x.key, record: x.record, path: x.path }.sign(by_listener, challenge, &listener)).collect()
+        provers.into_iter().take(MAX_PROOFS).map(|x| Prover { key: x.key, record: x.record }.sign(by_listener, challenge, &listener)).collect()
     }
 
-    /// What verified proofs claim.
+    /// What verified proofs show.
     fn judge(&self, proofs: Vec<Proof>) -> Proven {
         let node = proofs.first().and_then(Proof::node);
-        let mut signed = osis_engine::sync::Presented::default();
-        for p in proofs {
-            signed.sign(p.key.id(), p.claims());
-        }
-        Proven { node, signed }
+        Proven { node, keys: proofs.iter().map(|p| p.key.id()).collect() }
     }
 
     /// One frame after Hello: whether it is a reply to the oldest request out, the stall clock's

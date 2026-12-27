@@ -5,7 +5,6 @@
 //! served as (`Conn::actors`, from its proofs), and the actors each unit is named to (`Naming::to`, from its
 //! thing's roster). Nothing here knows how a proof or a key works: the engine answers (`Holds`).
 //!
-//! - `prove`: the names, challenges and answers that make a peer's actors.
 //! - `share`: what this side names, statements, finding, and the shared set computed from the two sides'.
 //! - `show`: the write that ended a role, the grants that give one, and passing on an end of this node's own.
 //!
@@ -19,12 +18,11 @@
 
 pub mod holds;
 mod positions;
-mod prove;
 mod records;
 mod share;
 pub(crate) mod show;
 
-pub use holds::{Asked, Due, Holds, Naming, NodeHolds};
+pub use holds::{Due, Holds, Naming, NodeHolds};
 pub use positions::{Positions, Reported};
 
 use crate::session::{Incoming, Proven, Sessions};
@@ -189,11 +187,10 @@ enum Phase {
 #[derive(Clone, Debug)]
 struct Conn {
     bind: Bind,
-    proven: osis_engine::sync::Presented,
+    proven: osis_engine::sync::Proved,
     node: Option<Tid>,
     phase: Phase,
     rec: Option<RecordId>,
-    prove: prove::Proofs,
     /// The actors the peer is served as, each with the most it gets by one.
     actors: Roles,
     /// What waits until the connection runs, and its size.
@@ -209,11 +206,6 @@ struct Conn {
 }
 
 impl Conn {
-    /// Whether what the peer is served as rests on a proof still owed.
-    fn proving(&self) -> bool {
-        self.prove.owed()
-    }
-
     fn runs(&self) -> bool {
         self.phase == Phase::Running && self.lost_to.is_none()
     }
@@ -231,7 +223,6 @@ pub struct Opens {
     /// The connection holding each record.
     on: BTreeMap<RecordId, ConnId>,
     set: share::Set,
-    prover: prove::Prover,
     pass: show::Passing,
     /// Other records of a pair one connection took: they go at `flush`.
     dropped: BTreeSet<RecordId>,
@@ -275,7 +266,6 @@ impl Default for Opens {
             conns: BTreeMap::new(),
             on: BTreeMap::new(),
             set: share::Set::default(),
-            prover: prove::Prover::default(),
             pass: show::Passing::default(),
             dropped: BTreeSet::new(),
             drawn: BTreeSet::new(),
@@ -328,11 +318,11 @@ impl Opens {
     pub fn holds_back(&self, conn: ConnId, m: &Incoming) -> bool {
         let proves = match m {
             Incoming::Proved => true,
-            Incoming::Request(_, m) => matches!(m, Msg::Resume { .. } | Msg::NoRecord { .. } | Msg::Challenge { .. }),
-            Incoming::Reply(_, _, m) => matches!(m, Msg::Resumed { .. } | Msg::Answer { .. } | Msg::Error { .. } | Msg::Ok { .. }),
-            Incoming::Push(m) => matches!(m, Msg::Actors { .. }),
+            Incoming::Request(_, m) => matches!(m, Msg::Resume { .. } | Msg::NoRecord { .. }),
+            Incoming::Reply(_, _, m) => matches!(m, Msg::Resumed { .. } | Msg::Error { .. } | Msg::Ok { .. }),
+            Incoming::Push(_) => false,
         };
-        !proves && self.conns.get(&conn).is_some_and(|c| c.lost_to.is_none() && (c.phase != Phase::Running || c.proving() || !c.held.is_empty()))
+        !proves && self.conns.get(&conn).is_some_and(|c| c.lost_to.is_none() && (c.phase != Phase::Running || !c.held.is_empty()))
     }
 
     /// Keeps `m` until `conn` runs (`released`), within what a peer may have in flight unanswered.
@@ -351,7 +341,7 @@ impl Opens {
 
     /// The next message held for `conn`, once it runs.
     pub fn released(&mut self, conn: ConnId) -> Option<Incoming> {
-        let c = self.conns.get_mut(&conn).filter(|c| c.runs() && !c.proving())?;
+        let c = self.conns.get_mut(&conn).filter(|c| c.runs())?;
         let m = c.held.pop_front();
         if c.held.is_empty() {
             c.held_bytes = 0;
@@ -361,7 +351,7 @@ impl Opens {
 
     /// The connections a held message waits on that run now.
     pub fn releasing(&self) -> Vec<ConnId> {
-        self.conns.iter().filter(|(_, c)| !c.held.is_empty() && c.runs() && !c.proving()).map(|(c, _)| *c).collect()
+        self.conns.iter().filter(|(_, c)| !c.held.is_empty() && c.runs()).map(|(c, _)| *c).collect()
     }
 
     /// Takes one message for opens.
@@ -379,20 +369,17 @@ impl Opens {
                 }
                 false => ctx.wire.answer(conn, id, Msg::Error { id, code: Code::MALFORMED }),
             },
-            Incoming::Request(id, Msg::Challenge { name, sets, .. }) => self.challenged(ctx, conn, id, &name, &sets),
             Incoming::Request(id, _) => ctx.wire.answer(conn, id, Msg::Error { id, code: Code::UNSUPPORTED }),
             Incoming::Reply(_, _, Msg::Resumed { nonce, tag, at, .. }) => self.resumed(ctx, conn, nonce, tag, at),
-            Incoming::Reply(_, id, Msg::Answer { shown, .. }) => drop(self.answered(conn, id, shown)),
-            Incoming::Reply(_, id, _) => {
-                // an Error to a challenge: not answered; to the Resume: no record
-                if !self.answered(conn, id, None) && matches!(self.conns.get(&conn).map(|c| &c.phase), Some(Phase::Resuming { .. })) {
+            Incoming::Reply(..) => {
+                // an Error to the Resume: no record
+                if matches!(self.conns.get(&conn).map(|c| &c.phase), Some(Phase::Resuming { .. })) {
                     self.no_record(ctx, conn);
                 }
             }
-            Incoming::Push(Msg::Actors { names }) => self.heard(conn, names),
             Incoming::Push(Msg::Units { kind, n, round, units, more, at }) => self.units(ctx, conn, share::Page { kind, n, round, units, more, at }, moved),
             Incoming::Push(Msg::Ended { address, shown }) => self.told_ended(ctx, conn, &address, &shown),
-            Incoming::Push(Msg::Show { address, shown }) => self.told_shown(ctx, conn, &address, &shown),
+            Incoming::Push(Msg::Show { address, shown }) => self.told_shown(ctx, &address, &shown),
             Incoming::Push(_) => {}
         }
         self.run(ctx, moved);
@@ -412,22 +399,17 @@ impl Opens {
     /// Takes what moved of what the node holds. Whether anything did.
     fn follow(&mut self, ctx: &mut Ctx, moved: &mut Vec<Moved>) -> bool {
         let due = ctx.holds.due();
-        self.prover_due(ctx, &due);
         self.set_due(ctx, &due, moved);
         self.pass_due(ctx, &due);
         !due.is_empty()
     }
 
-    /// Every connection's due work: the challenges it owes the peer, its record taken once the proofs are in,
+    /// Every connection's due work: its record taken,
     /// what to state.
     fn run(&mut self, ctx: &mut Ctx, moved: &mut Vec<Moved>) {
         let conns: Vec<ConnId> = self.conns.iter().filter(|(_, c)| c.lost_to.is_none()).map(|(c, _)| *c).collect();
         for conn in conns {
-            self.challenge(ctx, conn);
             let Some(c) = self.conns.get(&conn) else { continue };
-            if c.proving() {
-                continue;
-            }
             if let Phase::Agreed(id) = c.phase {
                 self.take(ctx, conn, id, moved);
             }
@@ -511,7 +493,7 @@ impl Opens {
     /// Whether `conn` runs its shared set: the peer's proofs are in and stand. Nothing is served on one that
     /// does not.
     pub fn agreed(&self, conn: ConnId) -> bool {
-        self.conns.get(&conn).is_some_and(|c| c.runs() && !c.proving())
+        self.conns.get(&conn).is_some_and(|c| c.runs())
     }
 
     /// The peer's record: where its rows live; none for a connection that keeps none.
@@ -571,7 +553,7 @@ impl Opens {
         // the log, and may bring what the thing unit lacks
         let kept = Unit::kept(s.tid);
         let named = |id: &RecordId| self.on.contains_key(id) && self.records.get(id).is_some_and(|r| r.asks.contains(&kept.name()) && !r.members.contains_key(&kept) && !but(r.node, self.on.get(id).copied()));
-        let asked = || s.kind != osis_blob::UnitKind::Log && self.askers.get(&share::split(&kept.name()).1).into_iter().flatten().any(named);
+        let asked = || s.kind != osis_blob::UnitKind::Permissions && self.askers.get(&share::split(&kept.name()).1).into_iter().flatten().any(named);
         self.stamps.held.get(s).into_iter().flatten().any(shares) || asked() || self.conns.iter().any(unfound) || self.naming(s, but)
     }
 
@@ -600,21 +582,21 @@ impl Opens {
 
     /// Moves at every change that could make a peer share something (§1 Redial).
     pub fn changed_end(&self) -> u64 {
-        self.set.end() + self.prover.moves()
+        self.set.end()
     }
 
     /// Keep or close (§1), opens' part: nothing shared, and nothing under way.
     pub fn idle(&self, conn: ConnId) -> bool {
         let Some(c) = self.conns.get(&conn) else { return false };
         let found = self.record_on(conn).is_some_and(|r| r.found && r.members.is_empty());
-        c.runs() && !c.proving() && c.held.is_empty() && found && c.share.idle()
+        c.runs() && c.held.is_empty() && found && c.share.idle()
     }
 
     /// What the peer owes of opens beside replies (spec/sync-streams.md §1 Stall): its first actor names, an
     /// answer to each page, its size and its list. A count of what it answered while some is owed.
     pub fn owed(&self, conn: ConnId) -> Option<u64> {
         let c = self.conns.get(&conn)?;
-        (c.prove.unheard() || c.share.owed()).then_some(c.share.answers())
+        c.share.owed().then_some(c.share.answers())
     }
 
     /// Tests only: the records in memory.
@@ -670,19 +652,22 @@ impl Opens {
     }
 
     fn proved(&mut self, ctx: &mut Ctx, conn: ConnId) {
-        let Some((bind, Proven { node, signed })) = ctx.wire.bind(conn) else { return };
+        let Some((bind, Proven { node, keys })) = ctx.wire.bind(conn) else { return };
         if let Some(c) = self.conns.get_mut(&conn) {
-            // the peer acts for more than it did: what it showed of keys stands
-            c.prove.moved |= c.proven.sign_again(signed);
+            // these take the place of those it made before
+            if std::mem::replace(&mut c.proven, keys.clone()) != keys {
+                c.actors = ctx.holds.actors(&keys);
+                c.share.again();
+                ctx.holds.follow(conn, Some(keys));
+            }
             return;
         }
         let mut c = Conn {
             bind,
-            proven: signed,
+            proven: keys,
             node,
             phase: Phase::Waiting,
             rec: None,
-            prove: prove::Proofs::default(),
             actors: BTreeMap::new(),
             held: VecDeque::new(),
             held_bytes: 0,
@@ -696,7 +681,6 @@ impl Opens {
         self.conns.insert(conn, c);
         self.stamps.peers.wrote("conns", true);
         ctx.holds.follow(conn, self.conns.get(&conn).map(|c| c.proven.clone()));
-        self.send_names(ctx, conn);
         if !bind.dialer {
             return;
         }
@@ -860,7 +844,6 @@ impl Opens {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         c.rec = Some(id);
         c.phase = Phase::Running;
-        c.prove.ran = true;
         let node = c.node;
         self.on.insert(id, conn);
         let Some(r) = self.records.get_mut(&id) else { return };

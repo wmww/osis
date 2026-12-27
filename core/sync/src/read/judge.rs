@@ -231,11 +231,6 @@ fn classify(mine: &Mine, f: &BodyFacts, c: &BodyId, body: &Body, later_held: boo
     if f.invalid {
         return (Verdict::May, "judged invalid here");
     }
-    // a role commit giving nothing here (spec/validity.md §4 What gives): peers' entries kept as
-    // they came, its own leaving the own store (spec/sync-judgement.md §4 Own store)
-    if f.idle {
-        return (Verdict::May, "a role commit giving nothing here");
-    }
     // not held here (dropped): kept by none of must-hold's clauses
     if f.dropped.is_some() {
         return (Verdict::May, "dropped here");
@@ -459,8 +454,6 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
     let invalid = f.as_ref().is_some_and(|f| f.invalid);
     if verdict == Verdict::MustNot(Why::OutsideRequired) || (verdict == Verdict::May && invalid) {
         j.acts.extend(ruled.iter().map(|b| Act::Unlog(*b)));
-    } else if verdict == Verdict::May && f.as_ref().is_some_and(|f| f.idle) {
-        j.acts.extend(own.iter().filter(|e| e.own && ruled.contains(&e.blob)).map(|e| Act::Unlog(e.blob)));
     } else if matches!(verdict, Verdict::MustNot(_)) || dropped_here {
         j.acts.extend(ruled.iter().map(|b| Act::DropOwn(*b)));
     }
@@ -661,7 +654,7 @@ pub(crate) fn records(g: &mut impl Ground, s: &Unit, open: bool, since: u64) -> 
 }
 
 /// What a source's stand of S's sealed records is kept by: no commit's ID.
-pub(crate) const RECORDS: BodyId = BodyId { commit: CommitId([0; 32]), ends: None, header: true, grants: false };
+pub(crate) const RECORDS: BodyId = BodyId { commit: CommitId([0; 32]), ends: None, header: true };
 
 /// A freed link's acts per unit, and whether an entry of it is still known here.
 pub(crate) type Freed = (BTreeSet<(Unit, Act)>, bool);
@@ -802,9 +795,8 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, at: Source, full: b
             None => false,
         },
     };
-    // a body judged invalid, or a role commit giving nothing here, is never deleted at a peer
-    // (spec/history.md §10 Invalid; it may give at another node)
-    if f.is_some_and(|f| f.invalid || f.idle || f.dropped == Some(osis_engine::engine::DropFor::Invalid)) {
+    // a body judged invalid is never deleted at a peer (spec/history.md §10 Invalid)
+    if f.is_some_and(|f| f.invalid || f.dropped == Some(osis_engine::engine::DropFor::Invalid)) {
         return Ok(());
     }
     // the deletes resting on a verdict (spec/sync-judgement.md §4 Deletes: a cover, a purge, a strip or a loss as needed

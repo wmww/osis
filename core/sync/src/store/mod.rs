@@ -932,7 +932,7 @@ impl Store {
         let mut g = self.lock();
         match g.holding(s) {
             None => return Ok(vec![Code::UNKNOWN_UNIT; items.len()]),
-            Some(Holding::Read | Holding::Log | Holding::Wanted) => return Ok(vec![Code::DECLINED; items.len()]),
+            Some(Holding::Read | Holding::Open | Holding::Wanted) => return Ok(vec![Code::DECLINED; items.len()]),
             Some(Holding::Kept) => {}
         }
         let tomb = Removal::Tomb(Tombstone { at: g.now, deleted: true, note: Vec::new() });
