@@ -910,11 +910,6 @@ impl<'a> On<'a> {
         self.stamps.read(&Read::Held(self.thing));
         self.tl.ever_granted(&self.thing).collect()
     }
-    /// Whether part `i` of held commit `c`, a request on its creation, could have applied (`Paths::could`).
-    pub fn closing_could(&self, c: &CommitId, i: u32) -> bool {
-        self.stamps.read(&Read::Held(self.thing));
-        self.tl.paths().could(&osis_perm::WriteId(*c, i))
-    }
     /// Whether those of a held commit's ends stand, `closes` its closing parts (`Timeline::stands`).
     pub fn stands(&self, id: &CommitId, closes: &[u32]) -> bool {
         self.stamps.read(&Read::Held(self.thing));

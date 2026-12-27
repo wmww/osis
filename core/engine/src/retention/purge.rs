@@ -82,11 +82,6 @@ pub(super) fn would_hold_right(st: &State, who: &Tid, c: &CommitId, tid: &Tid, a
     Grade::of_role(st.role_now(who, &a.tid)).gives(&super::snapshot::header_fact(m.view.purge_author, a), |x| x == who)
 }
 
-/// Whether a purge item is a destruction: a request on `created.0` by aspect (spec/history.md §11).
-pub(crate) fn destroys(item: &PurgeItem) -> bool {
-    matches!(item, PurgeItem::Aspect { ak, .. } if ak.as_str() == osis_commit::retention::CREATED)
-}
-
 /// Whether commit `pc` (header `p`: a purge request or a snapshot) holds the right over
 /// delta `a` of a commit with header `ch` (spec/history.md §2): a request by its right as the
 /// walk judges it along the path it states for the thing (admin; write where the delta's

@@ -88,7 +88,7 @@ const RECORD: Error = Invalid("created.0 in a commit without own writes or an ep
 const REPLACE: Error = Invalid("purge on replace of a delta that is no value's write");
 const FORM: Error = Invalid("session form outside a content commit");
 const OWN_COVER: Error = Invalid("own cover not a durable snapshot");
-const CREATED_ITEM: Error = Invalid("purge item on created.0 by commit");
+const DESTROYS: Error = Invalid("a destruction that is no role commit of its own, or another purge request on one");
 const GROUP: Error = Malformed("aspect group arity");
 const UNSORTED: Error = Malformed("list items not sorted and distinct");
 
@@ -123,12 +123,12 @@ fn content_headers() {
         ("purge items out of order", &|h| h.purge = vec![item(4, "a.0"), item(3, "a.0")], Err(Malformed("list items not sorted and distinct"))),
         ("a purge item twice", &|h| h.purge = vec![item(3, "a.0"); 2], Err(Malformed("list items not sorted and distinct"))),
         ("purging a role aspect", &|h| h.purge = vec![item(3, "roles.0")], Err(Invalid("purge request naming role-class deltas"))),
-        ("destroying a thing", &|h| { h.purge = vec![item(3, "created.0")]; h.aspects.insert(0, request()) }, Ok(())),
+        ("destroying a thing", &|h| { h.purge = vec![item(3, "created.0")]; h.aspects.insert(0, request()) }, Err(DESTROYS)),
         ("purging without a purge.0", &|h| h.purge = vec![item(3, "a.0")], Err(UNPLACED)),
         ("with one on another thing alone", &|h| { h.purge = vec![item(4, "a.0")]; h.aspects.insert(0, request()) }, Err(UNPLACED)),
         ("two deltas ending apart", &|h| h.aspects.push(AspectEntry { ak: ak("app:title.10"), expires: Some(FOREVER), ..h.aspects[0].clone() }), Ok(())),
         ("the second expired as written", &|h| h.aspects.push(AspectEntry { ak: ak("app:title.10"), expires: Some(wall), ..h.aspects[0].clone() }), Err(Invalid("expires not after the commit's ts"))),
-        ("purging a record by commit", &|h| h.purge = vec![PurgeItem::Commit { tid: t(3), ak: ak("created.0"), ts: ts(1), src: osis_crdt::Source::commit(CommitId([7; 32])) }], Err(CREATED_ITEM)),
+        ("purging a record by commit", &|h| h.purge = vec![PurgeItem::Commit { tid: t(3), ak: ak("created.0"), ts: ts(1), src: osis_crdt::Source::commit(CommitId([7; 32])) }], Err(DESTROYS)),
         ("a frontier", &|h| h.frontier = Some([].into()), Err(FRONTIER)),
         ("an own cover", &|h| h.own_cover = true, Err(OWN_COVER)),
     ]);
@@ -143,7 +143,7 @@ fn other_kinds_of_header() {
         ("a content aspect", &|h| h.aspects[0].ak = ak("app:title.0"), Err(CLASS)),
         ("a record", &|h| h.aspects[0].ak = ak("created.0"), Ok(())),
         ("expiring", &|h| h.aspects[0].expires = Some(FOREVER), Err(Invalid("expires on a role commit"))),
-        ("purging", &|h| h.purge = vec![PurgeItem::Aspect { tid: t(3), ak: ak("app:title.0") }], Err(Invalid("purge request on a role commit"))),
+        ("purging", &|h| h.purge = vec![PurgeItem::Aspect { tid: t(3), ak: ak("app:title.0") }], Err(DESTROYS)),
         ("another purge-by than the fixed one", &|h| h.aspects[0].purge_by = PurgeBy::Writer, Err(FIXED)),
         ("purged on replace", &|h| h.aspects[0].purge_on_replace = true, Err(REPLACE)),
         ("removals saying retain, each kind of actor", &|h| says(h).retains = vec![Actor::Key(KeyActorId([9; 32])), Actor::PUBLIC, t(7).into()], Ok(())),
@@ -157,6 +157,19 @@ fn other_kinds_of_header() {
         ("its basis out of order", &|h| says(h).basis = vec![CommitId([2; 32]), CommitId([1; 32])], Err(UNSORTED)),
         ("two things", &|h| h.aspects.push(AspectEntry { tid: t(4), ..h.aspects[0].clone() }), Err(ONE_THING)),
         ("no basis at all", &|h| h.role = None, Err(GROUP)),
+    ]);
+    // a destruction is a role commit of its own (spec/history.md §11)
+    let mut destruction = role("roles.0");
+    let item = |n, a: &str| PurgeItem::Aspect { tid: t(n), ak: ak(a) };
+    (destruction.aspects[0].ak, destruction.aspects[0].purge_by, destruction.purge) = (ak("purge.0"), PurgeBy::AuthorOrAdmin, vec![item(3, "created.0")]);
+    table(&destruction, &received, &[
+        ("alone", &|_| {}, Ok(())),
+        ("with no item", &|h| h.purge.clear(), Err(CLASS)),
+        ("another item beside", &|h| h.purge.insert(0, item(3, "a.0")), Err(DESTROYS)),
+        ("another item", &|h| h.purge = vec![item(3, "a.0")], Err(DESTROYS)),
+        ("a grant beside", &|h| h.aspects.push(role("roles.0").aspects[0].clone()), Err(DESTROYS)),
+        ("of another thing", &|h| h.purge = vec![item(4, "created.0")], Err(DESTROYS)),
+        ("by commit", &|h| h.purge = vec![PurgeItem::Commit { tid: t(3), ak: ak("created.0"), ts: ts(1), src: osis_crdt::Source::commit(CommitId([7; 32])) }], Err(DESTROYS)),
     ]);
     table(&role("keys.0"), &received, &[
         ("superseding", &|h| says(h).supersedes = vec![KeyId([1; 32]), KeyId([2; 32])], Ok(())),
@@ -434,8 +447,7 @@ fn envelopes_and_sections() {
         ("one alone", &|e| { e.sections.truncate(1); e.sections[0].under = None }, Ok(())),
         ("a role commit's under a read key", &|e| { e.sections.truncate(1); e.header = role("roles.0") }, Err(UNDER)),
         ("a role commit's under the blob key", &|e| { e.sections.truncate(1); e.sections[0].under = None; e.header = role("roles.0") }, Ok(())),
-        ("a section of no part", &|e| e.sections[0].ais.clear(), Ok(())),
-        ("the same beside a path in the clear", &|e| { e.sections[0].ais.clear(); e.header = sample_header() }, Err(AIS)),
+        ("a section of no part", &|e| e.sections[0].ais.clear(), Err(AIS)),
     ]);
     // a blob's deltas end at one time, its prefix's (spec/wire.md §5): the split commit's two things
     let judge = |(h, ais, end): &(Header, Vec<usize>, Option<u64>)| blob_end(h, ais).map(|e| assert_eq!(e, *end));
@@ -470,13 +482,11 @@ fn envelopes_and_sections() {
     ]);
 }
 
-// spec/wire.md §4 `Contents`: a section carries the path keys of its parts' things and no other, or,
-// of no part, of destroyed things and at least one; else it gives nothing and is kept as it came.
+// spec/wire.md §4 `Contents`: a section carries the path keys of its parts' things and no other; else it gives nothing and is kept as it came.
 // Whose keys they are is read once the aspect list is resolved: before, its parts stand.
 #[test]
 fn a_sections_path_keys() {
-    let gone = split_commit(vec![]).header.aspects[1].tid;
-    let c = split_commit(vec![PurgeItem::Aspect { tid: gone, ak: ak("created.0") }]);
+    let c = split_commit(vec![]);
     let keys = |is: &[usize]| is.iter().map(|i| (*i, c.keys[i])).collect::<BTreeMap<_, _>>();
     let open = |h: &Header, parts: &[Part], keys: &BTreeMap<usize, [u8; 32]>| {
         let section = Section::seal(&h.id(), parts, Some(keys), None, &secret(), &mut rng()).unwrap();
@@ -493,9 +503,6 @@ fn a_sections_path_keys() {
         ("none", &c.header, &c.parts[..1], keys(&[]), (0, vec![])),
         ("one its entry does not commit to", &c.header, &c.parts[..1], BTreeMap::from([(0, [1; 32])]), (0, vec![])),
         ("of no entry", &c.header, &c.parts[..1], BTreeMap::from([(2, [1; 32])]), (0, vec![])),
-        ("no part, a destroyed thing's", &c.header, &[], keys(&[1]), (0, vec![1])),
-        ("no part, another thing's", &c.header, &[], keys(&[0]), (0, vec![])),
-        ("no part and no key", &c.header, &[], keys(&[]), (0, vec![])),
         ("not resolved", &linked, &c.parts[..1], keys(&[0, 1]), (1, vec![0, 1])),
     ] {
         assert_eq!(open(h, parts, &ks), want, "{name}");

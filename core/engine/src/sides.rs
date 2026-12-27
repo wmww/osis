@@ -124,11 +124,6 @@ impl Sides {
         self.map.get(&(op, holder)).copied().flatten()
     }
 
-    /// Whether commit `c` holds the R of a fork told here.
-    pub(crate) fn names(&self, c: &CommitId) -> bool {
-        self.map.range(first_of(c)..).next().is_some_and(|(k, _)| k.0 .0 == *c)
-    }
-
     /// Whether fork (R, holder) was told.
     fn told(&self, op: WriteId, holder: Actor) -> bool {
         self.map.contains_key(&(op, holder)) && !self.untold.contains_key(&(op, holder))

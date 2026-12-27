@@ -421,7 +421,8 @@ pub(crate) fn taken(core: &State, h: &Header, id: &CommitId, parts: &[(usize, De
     let mint = record(&t).and_then(|r| r.mint_admin());
     let kind = |a: &osis_commit::AspectEntry| {
         let needs = match a.ak.as_str() {
-            ak if grant_ak(ak) => return PartKind::None,
+            // a destruction's: read by its item
+            ak if grant_ak(ak) || ak == osis_commit::retention::PURGE => return PartKind::None,
             osis_commit::retention::ACTOR if said.actor == Some(false) => return PartKind::Close,
             ak if crate::keys::only_added(ak) && !said.needs_write(&granted, mint) => Role::Read,
             ak => required_role(ak),
@@ -429,7 +430,8 @@ pub(crate) fn taken(core: &State, h: &Header, id: &CommitId, parts: &[(usize, De
         PartKind::Delta(Delta { aspect: a.ak.clone(), needs, purge_author: 0, class: DeltaClass::RoleClass })
     };
     let (path, direct) = (p.to(&t).to_vec(), p.direct);
-    let parts = h.aspects.iter().map(|a| Part { on: a.tid, path: path.clone(), direct, kind: kind(a) }).collect();
+    let kinds = h.aspects.iter().map(kind).chain(h.destroys().map(|_| PartKind::Close));
+    let parts = kinds.map(|kind| Part { on: t, path: path.clone(), direct, kind }).collect();
     let role = (!ops.is_empty()).then(|| Arc::new(RoleCommit { id: *id, ts: h.ts, author: h.author, key, listed: path.clone(), direct, frontier: header_frontier(h), ops }));
     let c = osis_perm::Held { id: *id, ts: h.ts, author: h.author, key, parts, role, carriers: Vec::new() };
     core.timelines().takes(&c, &carried.iter().map(|(t, r)| (*t, r.actor())).collect())
@@ -656,7 +658,7 @@ fn read(core: &crate::engine::State, id: &CommitId, h: &Header, view: &View, car
     let mut parts = Vec::with_capacity(h.aspects.len());
     for a in h.aspects.iter() {
         let ak = a.ak.as_str();
-        let read = !void && !perm_ak(ak);
+        let read = !void && !perm_ak(ak) && h.destroys().is_none();
         let Some((path, direct, purge_author)) = stated(h, view, &a.tid).filter(|_| read) else {
             parts.push(none(a));
             continue;
@@ -692,7 +694,7 @@ fn read(core: &crate::engine::State, id: &CommitId, h: &Header, view: &View, car
     }
     if !void {
         for item in &h.purge {
-            let (t, ak, destroy) = (item.tid(), item.ak(), crate::retention::purge::destroys(item));
+            let (t, ak, destroy) = (item.tid(), item.ak(), item.destroys());
             let kind = match stated(h, view, t) {
                 Some((_, _, purge_author)) => PartKind::Delta(Delta { aspect: ak.clone(), needs: Role::Write, purge_author, class: DeltaClass::Purge { destroy } }),
                 None => PartKind::None,
@@ -773,10 +775,10 @@ impl<'a> Judge<'a> {
         if grant_ak(ak) {
             return true;
         }
-        // a closing part holds where the walk applies it (spec/permissions.md §1.5 Close): its
-        // body joins `actor.0` then alone
-        if unmaking(core, id, a) {
-            return core.timelines().verdicts(id).paths().status(&WriteId(*id, ai as u32)) == Some(osis_perm::paths::Status::Applied);
+        // a closing part holds where the walk applies it (spec/permissions.md §1.5): its body joins then alone
+        let closes = if unmaking(core, id, a) { Some(ai as u32) } else { h.destroys().map(|_| request_part(h, 0)) };
+        if let Some(i) = closes {
+            return core.timelines().verdicts(id).paths().status(&WriteId(*id, i)) == Some(osis_perm::paths::Status::Applied);
         }
         // a point query over what is held, the commit itself held yet or not: a commit is judged
         // as it applies, before the walk takes it

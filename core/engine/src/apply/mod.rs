@@ -945,7 +945,7 @@ fn thing_wait(
     let destroyed = || {
         !crate::retention::destroy::judges_destruction(a.ak.as_str())
             || a.ak.as_str() == osis_commit::retention::CREATED
-            || !crate::retention::destroy::kept_whole(&a.tid, a.ak.as_str(), h) && crate::retention::destroy::Destruction::of(core, &a.tid).is_some_and(|e| e.after(h))
+            || !crate::retention::destroy::kept_whole(a.ak.as_str(), h) && crate::retention::destroy::Destruction::of(core, &a.tid).is_some_and(|e| e.after(h))
     };
     if record(&a.tid).is_none() || core.destroyed(&a.tid) && destroyed() {
         return Some(Reason::UnknownCreated(a.tid));

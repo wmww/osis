@@ -288,14 +288,18 @@ impl Header {
         matches!(self.path, Paths::Split(_))
     }
 
-    /// The things a request destroying a thing names (`[tid, created.0]`, spec/history.md §11
-    /// Destruction): a header-only copy of a split commit carries their path keys.
-    pub fn destroyed(&self) -> impl Iterator<Item = &Tid> {
-        self.purge.iter().filter(|p| matches!(p, PurgeItem::Aspect { ak, .. } if ak.as_str() == crate::retention::CREATED)).map(|p| p.tid())
+    /// The thing it destroys, where it is a destruction (spec/history.md §11): a role commit of one purge item, the whole
+    /// of its thing's `created.0`.
+    pub fn destroys(&self) -> Option<Tid> {
+        self.purge.first().filter(|p| self.kind.is_role() && p.destroys()).map(|p| *p.tid())
     }
 }
 
 impl PurgeItem {
+    /// Whether it names the whole of a `created.0`: a destruction's.
+    pub fn destroys(&self) -> bool {
+        matches!(self, PurgeItem::Aspect { ak, .. } if ak.as_str() == crate::retention::CREATED)
+    }
     pub fn tid(&self) -> &Tid {
         match self {
             PurgeItem::Commit { tid, .. } | PurgeItem::Aspect { tid, .. } => tid,

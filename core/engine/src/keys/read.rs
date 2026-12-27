@@ -89,7 +89,7 @@ impl State {
 
     /// Whether held role commit `c` on `t` is an end, and stands where it is one (spec/commits.md §2 Basis).
     pub(crate) fn end(&self, by: Side<'_>, t: &Tid, c: &CommitId, m: &crate::engine::Meta) -> (bool, bool) {
-        let closes: Vec<u32> = (0u32..).zip(&m.header.aspects).filter(|(_, a)| crate::apply::validity::unmaking(self, c, a)).map(|x| x.0).collect();
+        let closes: Vec<u32> = (0u32..).zip(&m.header.aspects).filter(|(_, a)| crate::apply::validity::unmaking(self, c, a)).map(|x| x.0).chain(m.header.destroys().map(|_| crate::apply::validity::request_part(&m.header, 0))).collect();
         match by {
             None => self.timelines().on(t).map_or((false, true), |on| (on.is_end(c, &closes), on.stands(c, &closes))),
             Some(w) => (w.tl.is_end(c, &closes), w.tl.stands(c, &closes)),
@@ -198,7 +198,7 @@ impl State {
         let named: BTreeSet<KeyId> = keys.failed.keys().filter(|k| !sees || self.ix.opened_under.by().contains_key(&(*t, **k))).copied().collect();
         let barred = || {
             let at: Vec<BTreeSet<Ground>> = keys.current().iter().map(|k| self.rests_of(t, k)).collect();
-            let bars = |k: &&KeyId| self.rests(t, k).is_some_and(|r| r.unheard && at.iter().any(|at| self.lets_carry(&r.on, at)));
+            let bars = |k: &&KeyId| self.rests(t, k, true).is_some_and(|r| r.unheard && at.iter().any(|at| self.lets_carry(&r.on, at)));
             named.iter().filter(bars).copied().collect()
         };
         let barred = if carry { barred() } else { BTreeSet::new() };
@@ -453,12 +453,13 @@ impl State {
     /// What key `k` of `t` rests on, of `t` and of every thing below it (spec/keys.md §7): the ends its commit
     /// does and the actors it marks closed, those of each key its commit's boxes seal it to, and of a derived key its base's. None
     /// where that cannot be told: one of them is frozen (spec/keys.md §1).
-    /// One whose record went rests on nothing where a held header supersedes it: it is spent, so on no side of a fork held
-    /// (spec/keys.md §9), and a key made later on this side rests on all its carrier did. Else it is not heard of, and
-    /// which ends it rests on is not known.
+    /// One whose record went is not heard of where no held header supersedes it, and which ends it rests on is not known.
+    /// Else it is spent (spec/keys.md §9), and its own ends went with its record: where `carried`, it rests on all the keys
+    /// carrying it do, as their writers held its record. Without that a side of a fork would hand on what the other
+    /// side made.
     /// Invariant: whoever an end or a close inside an actor left out opens no key sealed to the actor's keys
     /// since, so those count as the thing's own do.
-    fn rests(&self, t: &Tid, k: &KeyId) -> Option<Rests> {
+    fn rests(&self, t: &Tid, k: &KeyId, carried: bool) -> Option<Rests> {
         let root = (*t, *k);
         let (mut out, mut seen, mut go) = (Rests::default(), BTreeSet::from([(*t, *k)]), vec![(*t, *k)]);
         while let Some((t, k)) = go.pop() {
@@ -473,6 +474,9 @@ impl State {
                 }
             } else if let Some((base, _)) = self.derived_keys(&t).get(&k) {
                 to.push((self.mint_admin(&t)?, *base));
+            } else if carried && r.superseded.contains(&k) {
+                let said = self.ix.said.by().get(&t).into_iter().flatten().filter(|c| self.ix.commits.contains_key(c)).filter_map(|c| self.ix.said.get(c));
+                to.extend(said.flat_map(|p| &p.keys.carries).filter(|(_, x)| x.contains(&k)).map(|(by, _)| (t, *by)));
             } else if (t, k) != root && !r.superseded.contains(&k) {
                 out.unheard = true;
             }
@@ -483,7 +487,7 @@ impl State {
 
     /// Whether key `k` of `t` may be carried at a key resting on `at` (spec/keys.md §7).
     pub(crate) fn may_carry(&self, t: &Tid, k: &KeyId, at: &BTreeSet<Ground>) -> bool {
-        self.rests(t, k).is_some_and(|r| !r.unheard && self.lets_carry(&r.on, at))
+        self.rests(t, k, true).is_some_and(|r| !r.unheard && self.lets_carry(&r.on, at))
     }
 
     /// Whether the ends `on` let a key be carried at one resting on `at`.
@@ -494,7 +498,8 @@ impl State {
     /// Whether key `k` of `t` is of another side of a fork (spec/keys.md §10): it rests on an end this
     /// node's side defeats, or marks an actor closed that only another side closes.
     pub(crate) fn key_of_another_side(&self, t: &Tid, k: &KeyId) -> bool {
-        self.rests(t, k).is_some_and(|r| r.on.iter().any(|g| self.ground(g) == End::Elsewhere))
+        // by their own records alone: else all from before a fork would wait wherever its keys went as spent
+        self.rests(t, k, false).is_some_and(|r| r.on.iter().any(|g| self.ground(g) == End::Elsewhere))
     }
 
     /// How what a key rests on stands: the one answer history, passing on and reading go by.
@@ -517,13 +522,13 @@ impl State {
         let r = self.role_reading(t);
         let own = self.role_head(t).basis.iter().filter_map(|c| r.log.ends(c)).flatten().map(Ground::End).collect::<Vec<_>>();
         let actors: Vec<Tid> = self.key_readers(t).keys().filter_map(Actor::thing).filter(|m| !m.is_public()).collect();
-        let below = actors.iter().flat_map(|m| self.thing_keys(m).current().into_iter().filter_map(|k| self.rests(m, &k)).flat_map(|r| r.on).collect::<Vec<_>>());
+        let below = actors.iter().flat_map(|m| self.thing_keys(m).current().into_iter().filter_map(|k| self.rests(m, &k, true)).flat_map(|r| r.on).collect::<Vec<_>>());
         own.into_iter().chain(self.closed_readers(t).into_iter().map(Ground::Closed)).chain(below).collect()
     }
 
     /// What key `k` of `t` rests on, for an entry added at it.
     pub(crate) fn rests_of(&self, t: &Tid, k: &KeyId) -> BTreeSet<Ground> {
-        self.rests(t, k).unwrap_or_default().on
+        self.rests(t, k, true).unwrap_or_default().on
     }
 
     /// What a role commit written on `t` now names (spec/commits.md §2 Basis), its superseded keys aside.

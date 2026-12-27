@@ -1,6 +1,6 @@
 //! Creating a thing (spec/permissions.md §1.3 Mint admin): its `created.0`, which names its mint admin, and
 //! the strong that holds it (spec/sync-set.md §2 Minting a thing). Its keys derive from the mint admin's
-//! until it is shared (spec/keys.md §2).
+//! until it is shared (spec/keys.md §2). And destroying one (spec/history.md §11).
 
 use super::Done;
 use crate::engine::Engine;
@@ -22,5 +22,13 @@ impl Engine {
         let mut done = Done::default();
         done.add(c);
         Ok((t, done))
+    }
+    /// Destroys `t`, as an admin of it: a role commit of its own.
+    pub fn destroy(&mut self, t: &Tid) -> Result<Done> {
+        let mut m = Mutation::new();
+        m.destroy(*t)?;
+        let mut done = Done::default();
+        done.add(self.commit(m)?);
+        Ok(done)
     }
 }

@@ -303,11 +303,10 @@ impl Engine {
     }
 
     /// Whether the entries of held commit `c` are role entries (spec/sync-store.md §2 Wraps): a role
-    /// commit or a commit carrying a purge request. Open to every node holding the thing's units, one
+    /// commit's. Open to every node holding the thing's units, one
     /// keeping it in a blind store included.
     pub fn role_commit(&mut self, c: &CommitId) -> bool {
-        let Some(h) = self.header(c) else { return false };
-        h.kind.is_role() || self.core.ix.commits.get(c).is_some_and(|m| m.view.purges)
+        self.core.ix.commits.get(c).is_some_and(|m| m.view.kind.is_role())
     }
 
     /// Held commit `c`'s `ts` (spec/crdt.md §2.2): a node's own commits in the order it made them,

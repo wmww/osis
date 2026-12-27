@@ -1,7 +1,7 @@
 //! Structural validation of a resolved header (spec/wire.md §4, spec/commits.md §2, §4 Header faults, spec/history.md §3, spec/history.md §9).
 
 use crate::cbor::strictly_ascending;
-use crate::header::{EphClass, FOREVER, Form, Header, Kind, Links, PurgeItem, aspect_order, purge_bytes};
+use crate::header::{EphClass, FOREVER, Form, Header, Kind, Links, aspect_order, purge_bytes};
 use crate::path::{Path, Paths};
 use crate::retention::{CREATED, KEYS, ROLES, PURGE, EPHEMERAL_PURGE_BY, fixed_purge_by};
 use crate::Error;
@@ -62,7 +62,7 @@ impl Header {
                 ord(a.lo == 0 && a.hi == 0, "counter range of a commit without own writes")?;
             }
             // kinds and aspect classes
-            if ak != CREATED && is_role_class(ak) != kind.is_role() {
+            if ak != CREATED && !(ak == PURGE && kind.is_role() && !self.purge.is_empty()) && is_role_class(ak) != kind.is_role() {
                 return Err(Error::Invalid("aspect of the wrong class for the commit kind"));
             }
             // a thing's record is its own commit's one minting, never a snapshot's; never
@@ -96,15 +96,14 @@ impl Header {
             }
         }
         if !self.purge.is_empty() {
-            if kind.is_role() {
-                return Err(Error::Invalid("purge request on a role commit"));
+            // a destruction is a role commit of its own (spec/history.md §11): so its header, open to every node
+            // holding the thing's units, names no other thing
+            let creation = self.purge.iter().any(|p| p.ak().as_str() == CREATED);
+            if kind.is_role() != creation || creation && (self.destroys() != self.aspects.first().map(|a| a.tid) || self.purge.len() != 1 || self.aspects.len() != 1) {
+                return Err(Error::Invalid("a destruction that is no role commit of its own, or another purge request on one"));
             }
             if self.purge.iter().any(|p| is_role_class(p.ak().as_str())) {
                 return Err(Error::Invalid("purge request naming role-class deltas"));
-            }
-            // a thing is destroyed or not: only a whole-aspect item names its mintings (spec/history.md §11 Destruction)
-            if self.purge.iter().any(|p| p.ak().as_str() == CREATED && !matches!(p, PurgeItem::Aspect { .. })) {
-                return Err(Error::Invalid("purge item on created.0 by commit"));
             }
             // what carries the request to each node its thing goes to (spec/history.md §8 Purge)
             if self.purge.iter().any(|p| self.aspect_index(p.tid(), PURGE).is_none()) {

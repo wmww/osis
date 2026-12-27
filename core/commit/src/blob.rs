@@ -456,8 +456,7 @@ impl Envelope {
         if sections.iter().flat_map(|s| s.ais.iter()).any(|a| !seen.insert(*a)) {
             return Err(Error::Malformed("an aspect in two sections"));
         }
-        // a section of no part carries path keys alone: a header-only copy of a split commit
-        if !header.is_split() && sections.iter().any(|s| s.ais.is_empty()) {
+        if sections.iter().any(|s| s.ais.is_empty()) {
             return Err(Error::Malformed("section aspects not ascending and distinct"));
         }
         // a copy's one section and a role commit's go under the blob key, every other under a key
@@ -519,7 +518,7 @@ impl Envelope {
 }
 
 /// Whether a split commit's section on aspects `ais` carries the path keys of exactly the things
-/// its parts are on, or, holding no part, of things the commit destroys only (spec/wire.md §4
+/// its parts are on (spec/wire.md §4
 /// `Contents`: one encoding; a key beyond them is bad input). Read once the aspect list is
 /// resolved: before, a section's things are unknown and its keys are checked against their
 /// entries alone.
@@ -529,10 +528,6 @@ fn keys_exact(h: &Header, ais: &[usize], keys: &BTreeMap<usize, [u8; 32]>) -> bo
     }
     let things = h.things();
     let place = |t: &Tid| things.iter().position(|x| x == t);
-    if ais.is_empty() {
-        let destroyed: std::collections::BTreeSet<usize> = h.destroyed().filter_map(place).collect();
-        return !keys.is_empty() && keys.keys().all(|i| destroyed.contains(i));
-    }
     let of_parts: std::collections::BTreeSet<usize> = ais.iter().filter_map(|ai| h.aspects.get(*ai)).filter_map(|a| place(&a.tid)).collect();
     keys.keys().copied().eq(of_parts)
 }
@@ -553,8 +548,7 @@ pub struct Opened {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SectionSeal {
     /// A section whose parts the commit as held carries: its list, what it is under, nonce and section key;
-    /// its contents are the held commit's parts on `ais` (none: a header-only copy's, the
-    /// destroyed things' path keys), with their things' path keys where the path is split.
+    /// its contents are the held commit's parts on `ais`, with their things' path keys where the path is split.
     Keyed { ais: Vec<usize>, under: Option<KeyId>, nonce: [u8; SECTION_NONCE_LEN], key: Secret32 },
     /// A section kept as it came (not opened here, or its parts not taken).
     Verbatim(Section),
@@ -588,11 +582,7 @@ pub fn regenerate(c: &CommitBlob, resolved: &Header, seals: &[SectionSeal]) -> R
             SectionSeal::Keyed { ais, under, nonce, key } => (ais, under, nonce, key),
         };
         let parts = ais.iter().map(|ai| c.part(*ai).ok_or(Error::Malformed("a sealed part not held"))).collect::<Result<Vec<&Part>, Error>>()?;
-        let keys = match (split, ais.is_empty()) {
-            (false, _) => None,
-            (true, false) => Some(path_keys_of(c, resolved, &things, ais)?),
-            (true, true) => Some(resolved.destroyed().filter_map(|t| things.iter().position(|x| x == t)).filter_map(|i| Some((i, *c.keys.get(&i)?))).collect()),
-        };
+        let keys = split.then(|| path_keys_of(c, resolved, &things, ais)).transpose()?;
         let mut pt = Vec::new();
         encode_contents(&parts, keys.as_ref(), &mut pt);
         let ciphertext = osis_crypto::reseal_section(&id, key, nonce, &pt)?;
@@ -656,24 +646,7 @@ fn path_keys_of(c: &CommitBlob, resolved: &Header, things: &[Tid], ais: &[usize]
         .collect()
 }
 
-/// A header-only copy of `c` (spec/wire.md §4): no section, or, where `c` states the split form and
-/// destroys things (`Header::destroyed`), one section of no part carrying their held path keys,
-/// under `secret` (a copy's blob key), so the destroyed things' judges open their paths.
-pub fn seal_header_only(c: &CommitBlob, resolved: &Header, secret: &Secret32, rng: &mut dyn CryptoRngCore) -> Result<Envelope, Error> {
-    Ok(seal_header_only_keyed(c, resolved, secret, rng)?.0)
-}
-
-/// `seal_header_only`, with its section as a seal keeps it.
-pub fn seal_header_only_keyed(c: &CommitBlob, resolved: &Header, secret: &Secret32, rng: &mut dyn CryptoRngCore) -> Result<(Envelope, Vec<SectionSeal>), Error> {
-    let things = resolved.things();
-    let keys: BTreeMap<usize, [u8; 32]> = resolved.destroyed().filter_map(|t| things.iter().position(|x| x == t)).filter_map(|i| Some((i, *c.keys.get(&i)?))).collect();
-    let (sections, seals) = match c.header.is_split() && !keys.is_empty() {
-        true => {
-            let (sec, key) = Section::seal_keyed(&c.id(), &[] as &[Part], Some(&keys), None, secret, rng)?;
-            let seal = SectionSeal::Keyed { ais: Vec::new(), under: None, nonce: sec.nonce, key };
-            (vec![sec], vec![seal])
-        }
-        false => (Vec::new(), Vec::new()),
-    };
-    Ok((Envelope { header: c.header.clone(), sigs: c.sigs.clone(), sections }, seals))
+/// `c`'s header alone, in no section.
+pub fn seal_header_only(c: &CommitBlob) -> Envelope {
+    Envelope { header: c.header.clone(), sigs: c.sigs.clone(), sections: Vec::new() }
 }

@@ -124,7 +124,7 @@ impl Entry {
     pub fn copy(&self) -> bool {
         self.form != Form::Shared
     }
-    /// It is of a role commit, or a header others judge by: whoever holds the unit needs it, whatever
+    /// It is of a role commit: whoever holds the unit needs it, whatever
     /// covers its commit.
     pub fn judges(&self) -> bool {
         matches!(self.form, Form::Role | Form::Certificate)
@@ -175,15 +175,9 @@ impl State {
             return base.map(|(parts, form)| Entry { logged: true, ..entry(None, parts, form) }).into_iter().collect();
         }
         if u.kind == UnitKind::Permissions {
-            // what tells when the actor closed
-            let shows = crate::retention::destroy::closing_request(self, &u.tid, c);
-            return shows.then(|| entry(None, PartSet::new(), Form::Role)).into_iter().collect();
+            return Vec::new();
         }
         let mut out = Vec::new();
-        // a request's header is for every node holding the unit of what it drops from
-        if m.header.purge.iter().any(|i| *i.tid() == u.tid) {
-            out.push(entry(None, PartSet::new(), Form::Role));
-        }
         if h != Holding::Read {
             return out;
         }
@@ -303,7 +297,7 @@ impl Engine {
         blob.parts.retain(|p| e.parts.contains(&p.ai) || shared && h.ends(p.ai).map(Time) == e.ends);
         let key = BlobKey::fresh(rng);
         let (env, sections) = if e.parts.is_empty() {
-            osis_commit::seal_header_only_keyed(&blob, &h, key.secret(), rng)?
+            (osis_commit::seal_header_only(&blob), Vec::new())
         } else if e.form == Form::Shared {
             let thing = |ai: usize| h.aspects.get(ai).map(|a| a.tid);
             let st = &self.core.st;
@@ -395,8 +389,8 @@ impl Engine {
         if !prefix.agrees(osis_commit::blob_end(&h, &ais)?.map(Time), osis_blob::Class::of_marker(h.ephemeral)) {
             return Err(Error::BadInput("blob prefix disagrees with its header"));
         }
-        // what is in the clear is a role commit or a request's header: content so is its sender's fault
-        if wrap.is_open() && !h.kind.is_role() && !ais.is_empty() {
+        // what is in the clear is a role commit: content so is its sender's fault
+        if wrap.is_open() && !h.kind.is_role() {
             return Err(Error::BadInput("content under an open wrap"));
         }
         let of = |s: &Section| s.ais.first().and_then(|ai| h.aspects.get(*ai)).map(|a| a.tid);
@@ -468,11 +462,7 @@ impl Engine {
     /// Whether entry `id` under `u` is one every node holding `u` opens (spec/sync-store.md §2 Wraps), whatever
     /// `u` carries now.
     pub fn role_entry(&self, u: &Unit, id: &BodyId) -> bool {
-        let Some(m) = self.core.ix.commits.get(&id.commit) else { return false };
-        match m.view.kind.is_role() {
-            true => u.kind == UnitKind::Permissions || m.view.aspects.first().is_some_and(|a| a.tid == u.tid),
-            false => u.kind == UnitKind::Permissions || id.header && m.header.purge.iter().any(|i| *i.tid() == u.tid),
-        }
+        self.core.ix.commits.get(&id.commit).is_some_and(|m| m.view.kind.is_role() && (u.kind == UnitKind::Permissions || m.view.aspects.first().is_some_and(|a| a.tid == u.tid)))
     }
 
     /// The units held here whose scope has `t`.

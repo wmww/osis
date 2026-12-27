@@ -2,7 +2,7 @@
 //! spec/wire.md §4 fields 1, 2; `Path`, `Paths`,
 //! `Split`, `PathKey`, `Contents`; spec/crypto.md §4 Path entry).
 
-use crate::tests::build::{content, key, purging, rng};
+use crate::tests::build::{content, key, rng};
 use crate::tests::verify::dedup;
 use crate::tests::{sample_header, t};
 use crate::*;
@@ -153,47 +153,19 @@ fn split_paths_open_from_the_roles_secret_and_from_every_encryption() {
     assert_eq!(e.open(|_| Some(blob.clone())).unwrap().commit, plain);
 }
 
-// spec/wire.md §4, spec/history.md §11 Destruction: a header-only copy of a split commit destroying
-// a thing carries one section of no part holding that thing's path key, so the destroyed thing's
-// judges open its path; a header-only copy of anything else has no section; a section of no part
-// is bad input where the path is in the clear.
-#[test]
-fn a_header_only_copy_carries_the_destroyed_things_path_key() {
-    let mut b = split(2);
-    let gone = b.aspects[1].tid;
-    purging(&mut b, vec![PurgeItem::Aspect { tid: gone, ak: osis_base::Ak::new(retention::CREATED).unwrap() }]);
-    let c = built(b);
-    let blob = Secret32::from_bytes([3; 32]);
-    let bare = rewrite(&c, |_| true);
-    assert_eq!(bare.keys, c.keys, "the purge rewrite keeps every path key: header data");
-    let e = seal_header_only(&bare, &c.header, &blob, &mut rng()).unwrap();
-    assert_eq!(e.sections.len(), 1);
-    assert!(e.sections[0].ais.is_empty());
-    let back = Envelope::decode(&e.encode()).unwrap();
-    let o = back.open(|_| Some(blob.clone())).unwrap().commit;
-    assert!(o.parts.is_empty());
-    assert_eq!(o.keys, BTreeMap::from([(1, c.keys[&1])]), "the copy carries the destroyed thing's key alone");
-    assert_eq!(o.path(&gone), Some(ThingPath::Known(Path { purge: 2, things: vec![t(9), t(2)], direct: 0 })));
-    let plain = built(content(1));
-    assert!(seal_header_only(&plain, &plain.header, &blob, &mut rng()).unwrap().sections.is_empty());
-    let forged = Envelope { header: plain.header.clone(), sigs: plain.sigs.clone(), sections: e.sections.clone() };
-    assert!(Envelope::decode(&forged.encode()).is_err(), "a section of no part beside a path in the clear");
-}
-
 // spec/wire.md §4 `Split`, `PathKey`; spec/crypto.md §4 Path entry (an entry commits to its path
-// key; a reader accepts no other): the destroyed thing's entry commits to its true key `k1`, its
+// key; a reader accepts no other): a thing's entry commits to its true key `k1`, its
 // ciphertext sealed under `k2` (what a ciphertext opening under two keys gives a writer:
 // XChaCha20-Poly1305 commits to no key; the engine's `validity::entry_under_two_keys` builds one). Whatever
 // route `k2` comes by it is no key of the entry, so two readers can never read two paths: the
 // header (`open_path`, as a roles secret's key is tried), the thing's own section, a copy's
-// section, a header-only copy and the stored form each hold nothing of it under `k2`; under `k1`
+// section and the stored form each hold nothing of it under `k2`; under `k1`
 // the entry reads bad (its own key opens nothing), alike in every encryption, the thing's parts
 // holding nothing; the other thing stands throughout.
 #[test]
 fn an_entry_accepts_only_the_key_it_commits_to() {
-    let mut b = split(2);
+    let b = split(2);
     let gone = b.aspects[1].tid;
-    purging(&mut b, vec![PurgeItem::Aspect { tid: gone, ak: osis_base::Ak::new(retention::CREATED).unwrap() }]);
     let c = built(b);
     let i = c.header.things().iter().position(|x| *x == gone).unwrap();
     let other = c.header.things()[1 - i];
@@ -227,11 +199,6 @@ fn an_entry_accepts_only_the_key_it_commits_to() {
             assert_eq!(o.path(&gone), (k == k1).then_some(ThingPath::Bad), "{name}, {route}");
             assert_eq!((theirs(&o, &other), o.path(&other).is_some_and(|p| matches!(p, ThingPath::Known(_)))), (1, true), "{name}, {route}: the other thing stands");
         }
-        // a header-only copy of the destroying request carrying k
-        let bare = rewrite(&fk, |_| true);
-        let h = seal_header_only(&bare, &fk.header, &blob, &mut rng()).unwrap();
-        let o = h.open(|_| Some(blob.clone())).unwrap().commit;
-        assert_eq!(o.path(&gone), (k == k1).then_some(ThingPath::Bad), "{name}, header-only copy");
     }
 }
 

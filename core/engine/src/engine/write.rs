@@ -220,6 +220,11 @@ impl Mutation {
         self
     }
 
+    /// Makes this the destruction of `tid` (spec/history.md §11): a role commit of its own.
+    pub fn destroy(&mut self, tid: Tid) -> Result<&mut Self> {
+        Ok(self.purge(PurgeItem::Aspect { tid, ak: ak_of(&CREATED)? }))
+    }
+
     /// A purge request item (spec/history.md §8); the commit writes `purge.0` on its thing (`commit_in`).
     pub fn purge(&mut self, item: PurgeItem) -> &mut Self {
         self.purge.push(item);
@@ -1157,7 +1162,11 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     // records alone travel as a role commit: what judging roles needs, fetched first
     // (spec/commits.md §2)
     let records_only = !content && !role_commit && !m.aspects.is_empty() && m.creates.values().all(|r| r.expires().is_none());
-    let kind = if role_commit || records_only { Kind::Role } else { Kind::Content };
+    let destroys = m.purge.iter().any(PurgeItem::destroys);
+    if destroys && (m.purge.len() > 1 || m.aspects.len() > 1 || !m.purge_named.is_empty()) && !tx.core.faults.skip_writer_rules {
+        return Err(Error::Misuse("a destruction is a commit of its own"));
+    }
+    let kind = if role_commit || records_only || destroys { Kind::Role } else { Kind::Content };
     if kind == Kind::Content {
         let things: BTreeSet<Tid> = m.aspects.keys().map(|(t, _)| *t).collect();
         ready_to_write(tx, &m.creates, &things)?;
@@ -1211,7 +1220,8 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         }
         // a `keys.0` or `secrets.0` delta is checked by the role it needs, once built (below)
         if !m.unchecked && !matches!(ak.as_str(), "keys.0" | "secrets.0") {
-            check_authority(tx.core, node, &|t| base.creates.get(t), &tid, ak.as_str(), ts)?;
+            let need = if destroys { Role::Admin } else { required_role(ak.as_str()) };
+            check_role(tx.core, node, &|t| base.creates.get(t), &tid, need, ts)?;
         }
         // a content write is written under the setting: one known and not held yet is waited
         // for, never read as none (`State::usable`, spec/history.md §3 The setting)
