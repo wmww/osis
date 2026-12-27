@@ -189,6 +189,8 @@ fn every_small_world() {
 pub fn control(name: &str) -> How {
     match name {
         "" => RULE,
+        "any" => How { any: true, ..RULE },
+        "content" => How { content: false, ..RULE },
         "eager" => How { eager: true, ..RULE },
         "narrow" => How { narrow: true, ..RULE },
         "first" => How { first: true, ..RULE },

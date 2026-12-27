@@ -480,3 +480,20 @@ fn honest_admins_keep_what_they_had() {
         println!("{what}\n{w}");
     }
 }
+
+/// The nodes of `f`'s people, who hold what `start` holds; each then hears the rest one by one as a test says.
+fn hands(f: Facts, start: usize) -> Play {
+    let all: Set = (0..start).collect();
+    let nodes = (0..PEOPLE + 1).map(|_| Node { held: all.clone(), trust: Set::new(), got: all.iter().map(|&i| (i, 1)).collect(), syncs_d: true }).collect();
+    Play { f, nodes, now: 1, how: RULE, manner: MANNER, wrote: BTreeMap::new(), named: 0, commits: 0 }
+}
+
+/// What the node of `who` writes unasked as it hears `heard`, each at its date, by the writers' rule.
+pub fn unasked(f: Facts, start: usize, who: Thing, heard: &[(u32, Id)]) -> (Facts, usize) {
+    let mut p = hands(f, start);
+    for &(at, i) in heard {
+        p.now = at;
+        p.take(who as usize, &Set::from([i]));
+    }
+    (p.f, p.commits as usize)
+}

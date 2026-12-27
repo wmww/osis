@@ -42,9 +42,13 @@ pub struct How {
     pub narrow: bool,
     /// Control: a withdrawn taking of a loop falls wherever its withdrawal has ground if nothing else strikes.
     pub eager: bool,
+    /// Variant: any taking no side can hold falls, withdrawn or not, so that a leave dated back ends a fork.
+    pub any: bool,
+    /// Off: a list keeps for good the content it names, and an addendum falls to a removal that names not the addendum.
+    pub content: bool,
 }
 
-pub const RULE: How = How { act: true, concede: true, reason: true, first: false, later: true, made: false, own_thing: true, admins: true, falls: true, own_back: true, narrow: false, eager: false };
+pub const RULE: How = How { act: true, concede: true, reason: true, first: false, later: true, made: false, own_thing: true, admins: true, falls: true, own_back: true, narrow: false, eager: false, any: false, content: true };
 
 #[derive(Clone, Debug, Default)]
 pub struct Facts {
@@ -182,12 +186,13 @@ impl Builder<'_> {
         self.words.insert((c, x), n);
         let w = &self.f.w;
         let role = if self.how.admins && !is_content(w, x) { Role::Admin } else { Role::Write };
-        let names = vec![if self.how.act { x } else { c }];
+        let act = self.how.act && (self.how.content || !is_content(w, x));
+        let names = vec![if act { x } else { c }];
         if !self.how.falls && on_removal(w, c).is_some() {
             return n;
         }
         let list = on_removal(w, c).is_none();
-        if list && !self.how.act {
+        if list && !act {
             return n;
         }
         for e in w.rests(c).to_vec() {
@@ -469,7 +474,7 @@ impl Built {
                     continue;
                 }
                 let own = |r: usize| !self.only(&|x| low[x] || x == r, &fixed)[r];
-                let conceded = |r: usize| how.concede && self.nodes[r].backs.iter().any(|&b| high[b]) && {
+                let conceded = |r: usize| how.concede && (how.any || self.nodes[r].backs.iter().any(|&b| high[b])) && {
                     let read = |v: bool| {
                         let mut f = fixed.clone();
                         f[r] = Some(v);

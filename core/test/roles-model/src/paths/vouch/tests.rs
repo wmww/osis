@@ -6,6 +6,7 @@ use super::*;
 use crate::{Findings, Rng};
 use Role::{Admin, None as Out, Read, Write};
 
+mod attack;
 mod later;
 mod play;
 mod small;
