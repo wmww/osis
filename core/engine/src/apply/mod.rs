@@ -1852,7 +1852,8 @@ impl crate::engine::State {
         let aspects = self.aspects_of(tid);
         for ((_, ak), ids) in aspects {
             let a = ak.as_str();
-            if !osis_schema::core_types::is_content(a) {
+            // a purge is a change
+            if !osis_schema::core_types::is_content(a) && a != osis_commit::retention::PURGE {
                 continue;
             }
             for (ts, id) in ids.iter().rev() {

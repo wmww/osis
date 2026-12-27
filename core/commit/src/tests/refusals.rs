@@ -466,6 +466,9 @@ fn envelopes_and_sections() {
         ("one ending sooner", &|(h, _, _)| (h.aspects[0].expires, h.aspects[1].expires) = (Some(9), Some(10)), Err(APART)),
         ("one ending", &|(h, _, _)| h.aspects[1].expires = Some(9), Err(APART)),
         ("the one that ends, alone", &|(h, ais, end)| { h.aspects[1].expires = Some(9); (*ais, *end) = (vec![1], Some(9)) }, Ok(())),
+        ("a purge request beside another", &|(h, _, _)| h.aspects[1].ak = ak("purge.0"), Err(Invalid("a blob of a purge request and other deltas"))),
+        ("the request alone", &|(h, ais, _)| { h.aspects[1].ak = ak("purge.0"); *ais = vec![1] }, Ok(())),
+        ("the other alone", &|(h, ais, _)| { h.aspects[1].ak = ak("purge.0"); *ais = vec![0] }, Ok(())),
         ("no delta", &|(h, ais, _)| { h.aspects.iter_mut().for_each(|a| a.expires = Some(9)); ais.clear() }, Ok(())),
         ("a relay-only commit's", &|(h, _, end)| { h.ephemeral = Some(EphClass::Relay); *end = Some(relay) }, Ok(())),
     ]);

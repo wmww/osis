@@ -25,7 +25,7 @@ mod tests;
 
 pub use blob::{CommitBlob, Contents, Envelope, Opened, Part, Section, SectionSeal, Sigs, regenerate, seal_commit, seal_commit_keyed, seal_header_only};
 pub use builder::{AspectWrite, Built, CommitBuilder, SplitWrite};
-pub use groups::{COMMIT_PAST_BLOB, blob_end, relay_end, rewrite};
+pub use groups::{COMMIT_PAST_BLOB, blob_end, carries_request, relay_end, rewrite};
 #[cfg(test)]
 use groups::blob_bound;
 pub use lists::{BlobSink, BlobSource, MemoryBlobs, read_list};

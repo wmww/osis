@@ -21,7 +21,7 @@ A floor is a number on a key: the first key an actor without history may have. A
 - **Roles secrets**: the newcomer must hold the role commits others judge by, so it gets a secret that opens those of before and no content.
 
 ## Why snapshots
-- Commits from before stay out, and snapshots bring the state: one mechanism for "a node that never held these bodies reads as this one", shared with purge. Rejected: no snapshot of anything from before the grant (such an aspect would never compact again); one snapshot for many aspects.
+- Commits from before stay out but for purge requests, which must reach whoever was given what they purge (spec/keys.md §10), and snapshots bring the state: one mechanism for "a node that never held these bodies reads as this one", shared with purge. Rejected: no snapshot of anything from before the grant (such an aspect would never compact again); one snapshot for many aspects.
 - **Writes that expire** get a snapshot each, ending when they do, so the newcomer reads at every time what a reader with history reads. Rejected: rounding expiries together, as values would end early or late.
 - **An edit of a message from before shows nowhere.** Rejected: "an edit whose original is not held", as a chat's edit purges the original by default.
 - **The setting is written again** under the new key, as the newcomer opens no earlier one.

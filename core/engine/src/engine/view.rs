@@ -187,7 +187,7 @@ impl View {
             return Ok(false);
         }
         self.read(|j| {
-            for ak in j.state_aks(tid)?.iter().filter(|a| osis_schema::core_types::counts_as_content(a.as_str())) {
+            for ak in j.state_aks(tid)?.iter().filter(|a| osis_schema::core_types::is_content(a.as_str())) {
                 if present(j, tid, ak, None)? {
                     return Ok(true);
                 }

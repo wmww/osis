@@ -13,6 +13,12 @@ pub fn relay_end(ts: u64) -> u64 {
     ts.saturating_add(MAX_DRIFT_MS)
 }
 
+/// Whether aspects `ais` of `h` are what carries its purge request alone, a body of its own
+/// (spec/sync-judgement.md §1 Bodies).
+pub fn carries_request(h: &Header, ais: &[usize]) -> bool {
+    !h.kind.is_role() && !ais.is_empty() && ais.iter().all(|ai| h.aspects.get(*ai).is_some_and(|a| a.ak.as_str() == crate::retention::PURGE))
+}
+
 /// The prefix expiry of a blob of `h` whose sections list `ais` (spec/wire.md §5): when its deltas
 /// end, all at one time, else it is no blob of the commit. A relay-only commit's is `relay_end`. A
 /// blob of no section has none: it outlives the deltas (a lasting header, a minting's copy
@@ -21,6 +27,9 @@ pub fn blob_end(h: &Header, ais: &[usize]) -> Result<Option<u64>, crate::Error> 
     let Some(first) = ais.first() else { return Ok(None) };
     if h.ephemeral == Some(crate::EphClass::Relay) {
         return Ok(Some(relay_end(h.ts.wall_ms().0)));
+    }
+    if !carries_request(h, ais) && ais.iter().any(|ai| carries_request(h, &[*ai])) {
+        return Err(crate::Error::Invalid("a blob of a purge request and other deltas"));
     }
     let end = h.ends(*first);
     match ais.iter().all(|ai| h.ends(*ai) == end) {

@@ -109,6 +109,8 @@ pub struct BlobOf {
     pub copy: bool,
     /// Its prefix expiry: when each delta it holds ends.
     pub ends: Option<Time>,
+    /// Its deltas are `purge.0` parts alone (`Form::Header`).
+    pub request: bool,
     /// Opened short of a check: a section is in `sealed` for want of a record, or the header's
     /// lists did not resolve (no section opened, its prefix unchecked). The blob opens again once
     /// its commit stops pending (`waits::redeliver`).
@@ -138,6 +140,11 @@ pub struct BlobSeal {
 }
 
 impl BlobOf {
+    /// The body it is of.
+    pub(crate) fn body(&self) -> BodyId {
+        // one entry per role commit, whatever it shows of it
+        BodyId { commit: self.commit, ends: self.ends, header: (self.request || self.ais.is_empty()) && self.role.is_none() }
+    }
     /// Of the kind `copy`: a header alone is of either.
     pub(crate) fn of_kind(&self, copy: bool) -> bool {
         self.copy == copy || self.ais.is_empty()

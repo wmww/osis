@@ -235,17 +235,21 @@ fn a_purge_reaches_one_away_for_long() {
     assert!(w.engine(2).holds_commit(&c), "its header stays");
 }
 
-// spec/history.md §8 Purge, spec/keys.md §10 Passing on: node 1, a writer, purges a value before it hears that node 2 was
-// granted read without history. Its request went under the key before, which node 2 lacks.
+// spec/history.md §8 Purge, spec/keys.md §10 Passing on: node 1, a writer, purges a value and writes another aspect in one
+// commit before it hears that node 2 was granted read without history. Node 2, which was given the purged value in a
+// snapshot, is given the request though its key came after, and nothing the commit wrote beside it, replaced since.
 #[test]
-#[ignore = "issues/purge-misses-one-granted-without-history.md"]
-fn repro_a_purge_reaches_one_granted_without_history() {
-    let mut w = world_of(0, 3, 3);
+fn a_purge_reaches_one_granted_without_history() {
+    let mut w = World::new(0);
+    w.record = true;
+    (0..3).for_each(|_| _ = w.add_node());
+    crate::harness::history::introduce(&mut w);
     play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Run]);
     let t = w.history.things[0].0;
+    let other = osis_base::Ak::new("u:other.0").unwrap();
     let c = w.write(0, |e| {
         let mut m = Mutation::new();
-        m.set(t, &value_ak(), &Value::Str("secret".into())).unwrap().purge_by(t, &value_ak(), osis_schema::PurgeBy::Writer).unwrap();
+        m.set(t, &value_ak(), &Value::Str("PURGED-MARK-7c1".into())).unwrap().purge_by(t, &value_ak(), osis_schema::PurgeBy::Writer).unwrap();
         e.commit(m).unwrap().unwrap()
     });
     w.run();
@@ -255,17 +259,89 @@ fn repro_a_purge_reaches_one_granted_without_history() {
     w.grants_with(0, t, to, &crate::harness::grant(osis_base::Role::Read), osis_engine::flows::grants::History::None).unwrap();
     w.tell(0, t, to);
     w.run();
-    assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), Some(Value::Str("secret".into())), "control: it is given the state");
-    w.write(1, |e| {
+    let found = |w: &mut World, i: usize| {
+        let attack = w.forensic(i);
+        ["PURGED-MARK-7c1", "BESIDE-MARK-4e8"].map(|x| attack.iter().any(|r| r.plain.windows(x.len()).any(|y| y == x.as_bytes())))
+    };
+    assert_eq!(found(&mut w, 2), [true, false], "control: it is given the state");
+    let r = w.write(1, |e| {
         let mut m = Mutation::new();
         m.purge_commit(c, t, value_ak());
-        e.commit(m).unwrap().unwrap()
+        m.set(t, &other, &Value::Str("BESIDE-MARK-4e8".into())).unwrap();
+        let r = e.commit(m).unwrap().unwrap();
+        let mut m = Mutation::new();
+        m.set(t, &other, &Value::Str("since".into())).unwrap();
+        e.commit(m).unwrap();
+        r
     });
     w.run();
+    assert!(found(&mut w, 1)[1], "control: the writer has it");
     w.heal();
     [(0, 1), (1, 2), (0, 2)].into_iter().for_each(|(i, j)| w.rejoin(i, j));
     w.run();
+    assert_eq!(found(&mut w, 2), [false; 2]);
+    let e = w.engine(2);
+    let h = e.header(&r).expect("the request");
+    let held: Vec<&str> = h.aspects.iter().enumerate().filter(|(ai, _)| e.part_held(&r, *ai)).map(|(_, a)| a.ak.as_str()).collect();
+    assert_eq!((held, e.get(&t, &other).unwrap()), (vec!["purge.0"], Some(Value::Str("since".into()))));
+}
+
+/// Node 0 mints a thing, an `actor`, minted in a role commit, or none, minted in the content commit that has it
+/// held; writes "secret" there, which any writer may purge, and grants node 2 write without history, node 1 read. The thing and the write.
+fn written_then_granted_without_history(actor: bool) -> (World, Tid, CommitId) {
+    let mut w = world_of(0, 3, 3);
+    let of = [0, 1, 2].map(|i| w.node(i).account.unwrap());
+    let t = w.write(0, |e| {
+        let mut m = Mutation::new();
+        let t = if actor { e.new_actor_in(&mut m, of[0]) } else { e.new_thing(&mut m, of[0]) };
+        e.commit(m).unwrap();
+        t
+    });
+    crate::harness::bent::hold(&mut w, 0, t);
+    let c = w.write(0, |e| {
+        let mut m = Mutation::new();
+        m.set(t, &value_ak(), &Value::Str("secret".into())).unwrap().purge_by(t, &value_ak(), osis_schema::PurgeBy::Writer).unwrap();
+        e.commit(m).unwrap().unwrap()
+    });
+    w.told(0, t, of[1], &crate::harness::grant(osis_base::Role::Read)).unwrap();
+    w.grants_with(0, t, of[2], &crate::harness::grant(osis_base::Role::Write), osis_engine::flows::grants::History::None).unwrap();
+    w.tell(0, t, of[2]);
+    w.run();
+    [1, 2].into_iter().for_each(|i| crate::harness::bent::hold(&mut w, i, t));
+    w.run();
+    assert_eq!([1, 2].map(|i| w.engine(i).get(&t, &value_ak()).unwrap()), [(); 2].map(|_| Some(Value::Str("secret".into()))), "control: they read it");
+    (w, t, c)
+}
+
+// spec/history.md §8 Without the header, spec/keys.md §11: a writer granted without history purges what it was given in a
+// snapshot, everywhere: naming the whole aspect, as it never held the header that tells which one write that is.
+#[test]
+fn one_granted_without_history_purges_what_it_was_given() {
+    let (mut w, t, c) = written_then_granted_without_history(true);
+    w.write(2, |e| {
+        let mut m = Mutation::new();
+        m.purge_commit(c, t, value_ak());
+        let r = e.commit(m);
+        assert!(matches!(r, Err(osis_engine::Error::UnknownCommit(x)) if x == c), "{r:?}");
+        let mut m = Mutation::new();
+        m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: value_ak() });
+        e.commit(m).unwrap().unwrap()
+    });
+    w.run();
     assert_eq!([0, 1, 2].map(|i| w.engine(i).get(&t, &value_ak()).unwrap()), [None, None, None]);
+}
+
+// spec/history.md §11 (a node writes to a thing only while it holds a minting of it), spec/permissions.md §2.1: whoever is
+// granted write may write, however its thing was minted.
+#[test]
+#[ignore = "issues/no-minting-without-history.md"]
+fn repro_one_granted_write_without_history_writes() {
+    let (mut w, t, _) = written_then_granted_without_history(false);
+    w.write(2, |e| {
+        let mut m = Mutation::new();
+        m.set(t, &value_ak(), &Value::Str("its own".into())).unwrap();
+        e.commit(m).unwrap()
+    });
 }
 
 // spec/history.md §8 Lasting, §13 Listing: the header of a purged write kept for good stays under the thing's units, so a

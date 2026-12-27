@@ -128,6 +128,10 @@ impl Engine {
                 // connection once, for as long as it is missing
                 f.asked = f.missing;
             }
+            if id.header {
+                f.missing = self.lacks(c, &parts)?;
+                f.asked = f.missing && !crate::waits::missing::unanswered(&self.core, c);
+            }
             return Ok(f);
         }
         f.missing = self.lacks(c, &parts)?;
@@ -247,11 +251,7 @@ impl Engine {
 
     /// The entry blob `b` is of: none for one not opened or sealed here.
     pub fn blob_body(&self, b: &BlobId) -> Option<BodyId> {
-        self.core.ix.blob_parts.get(b).map(|x| {
-            // one entry per role commit, whatever it shows of it
-            let logged = x.role.is_some();
-            BodyId { commit: x.commit, ends: x.ends, header: x.ais.is_empty() && !logged }
-        })
+        self.core.ix.blob_parts.get(b).map(|x| x.body())
     }
 
     /// Whether blob `b` is a log of `e`, an entry of its commit: of its kind, and holding each part of it that does
@@ -316,7 +316,7 @@ impl Engine {
     /// blob); `stands`: whether each may stand as the entry's log.
     pub fn blob_loses(&mut self, e: &Entry, b: &BlobId, o: &BlobId, stands: (bool, bool)) -> Result<Option<Loss>> {
         let (Some(x), Some(y)) = (self.core.ix.blob_parts.get(b).cloned(), self.core.ix.blob_parts.get(o).cloned()) else { return Ok(None) };
-        if o == b || y.commit != x.commit || x.ends != y.ends || self.blob_gone(b) || self.blob_gone(o) {
+        if o == b || x.body() != y.body() || self.blob_gone(b) || self.blob_gone(o) {
             return Ok(None);
         }
         let dup = Dup { id: b, parts: &x.parts, sealed: &x.sealed, copy: x.copy }.duplicate_of(&Dup { id: o, parts: &y.parts, sealed: &y.sealed, copy: y.copy }, e.copy());
@@ -365,7 +365,8 @@ impl Engine {
 
     /// Whether `wrap` of blob `b` is one for `u` here (spec/sync-judgement.md §4 The log): its readers open it by
     /// their keys as this node reads them. One under a key that counts no more, as one made on the side of a fork
-    /// this node is not on, is none.
+    /// this node is not on, is none. Nor is one of a purge request under a key of a lower floor than the unit's newest:
+    /// who was granted without history since may hold what it purges (spec/history.md §8 Reaches every node).
     pub fn wrap_for(&self, u: &Unit, b: &BlobId, wrap: &Wrap) -> bool {
         if wrap.is_open() {
             return true;
@@ -373,7 +374,8 @@ impl Engine {
         self.judged(|st| {
             let secrets = st.unit_secrets(&u.tid);
             let Some((i, _)) = osis_blob::unwrap_any(secrets.iter().map(|x| &x.0), b, wrap) else { return true };
-            i.and_then(|i| secrets.get(i)).is_none_or(|(_, k)| k.is_none_or(|k| st.key_counts(&u.tid, &k)))
+            let floor = st.ix.blob_parts.get(b).filter(|x| x.request).map_or(0, |_| st.write_floor(&u.tid));
+            i.and_then(|i| secrets.get(i)).is_none_or(|(_, k)| k.is_none_or(|k| st.key_counts(&u.tid, &k) && st.key_floor(&u.tid, &k) >= floor))
         })
     }
 
@@ -381,7 +383,7 @@ impl Engine {
     /// verbatim). None where none may be made, or `b` is no blob `u` may share: a shared one for a shared body, a
     /// role commit's copy of exactly the parts this node judges `u` to show.
     pub fn rewrap(&mut self, e: &Entry, b: &BlobId, from: &Unit, wrap: &Wrap, u: &Unit) -> Result<Option<Wrap>> {
-        let Some(row) = self.core.ix.blob_parts.get(b).filter(|x| x.commit == e.commit && x.ends == e.ends).cloned() else { return Ok(None) };
+        let Some(row) = self.core.ix.blob_parts.get(b).filter(|x| x.body() == e.id()).cloned() else { return Ok(None) };
         let fits = if e.copy() { e.judges() && row.copy && row.parts == e.parts && row.sealed.is_empty() } else { row.of_kind(false) };
         if !fits || !self.holds_entry(e, b) || !self.passes_to(u, &Entry { parts: row.parts.clone(), ..e.clone() }) {
             return Ok(None);
@@ -400,13 +402,13 @@ impl Engine {
         if !self.judged(|st| st.may_encrypt(&u.tid)) {
             return Ok(false);
         }
-        if e.judges() || id.header {
+        if e.judges() || e.parts.is_empty() {
             return Ok(true);
         }
         let Some(h) = self.header(&id.commit) else { return Ok(false) };
-        let rows: Vec<Arc<BlobOf>> = held.iter().filter_map(|b| self.blob_of(b)).filter(|x| x.commit == id.commit && x.ends == id.ends && !x.copy).collect();
+        let rows: Vec<Arc<BlobOf>> = held.iter().filter_map(|b| self.blob_of(b)).filter(|x| x.body() == *id && !x.copy).collect();
         for (b, row) in held.iter().filter_map(|b| Some((b, self.blob_of(b)?))) {
-            if row.commit == id.commit && row.ends == id.ends && !e.copy() && !row.copy && self.holds_entry(&e, b) && !self.blob_gone(b) && self.passes_to(u, &Entry { parts: row.parts.clone(), ..e.clone() }) {
+            if row.body() == *id && !e.copy() && !row.copy && self.holds_entry(&e, b) && !self.blob_gone(b) && self.passes_to(u, &Entry { parts: row.parts.clone(), ..e.clone() }) {
                 return Ok(true);
             }
         }
@@ -435,7 +437,7 @@ impl Engine {
         let Some(m) = self.core.ix.commits.get(&id.commit).cloned() else { return Ok(None) };
         // what a strip leaves of it
         e.parts.retain(|ai| !strips(&m, *ai));
-        if e.form != Form::Shared || id.header {
+        if e.form != Form::Shared && !(id.header && !e.parts.is_empty()) {
             return self.seal_entry(u, &e, &[], rng);
         }
         let want: PartSet = e.parts.iter().copied().filter(|ai| !matches!(m.hold(*ai), Some(Hold::Body))).collect();
@@ -452,7 +454,7 @@ impl Engine {
         let (mut all, mut opened, mut parts) = (Vec::new(), BTreeSet::new(), BTreeMap::new());
         for x in held {
             let b = osis_blob::blob_id(&x.bytes);
-            let Some(row) = self.blob_of(&b).filter(|r| r.commit == *c && r.ends == id.ends && !r.copy) else { continue };
+            let Some(row) = self.blob_of(&b).filter(|r| r.body() == *id && !r.copy) else { continue };
             let Some((key, _)) = self.unwrap_at(&x.unit, &b, &x.wrap) else { continue };
             let Ok(env) = osis_blob::open(&x.bytes, &key).and_then(|(_, pt)| Envelope::decode(&pt)) else { continue };
             for s in env.sections.into_iter().filter(|s| s.under.is_some()) {
@@ -470,7 +472,7 @@ impl Engine {
                 all.push((d, s));
             }
         }
-        let listed: Vec<PartSet> = self.core.ix.blob_parts.by().get(c).into_iter().flatten().filter_map(|b| self.core.ix.blob_parts.get(b)).filter(|x| x.ends == id.ends && !x.copy).map(|x| x.ais.clone()).collect();
+        let listed: Vec<PartSet> = self.core.ix.blob_parts.by().get(c).into_iter().flatten().filter_map(|b| self.core.ix.blob_parts.get(b)).filter(|x| x.body() == *id && !x.copy).map(|x| x.ais.clone()).collect();
         all.retain(|(d, s)| opened.contains(d) || listed.iter().all(|ais| s.ais.iter().all(|ai| ais.contains(ai))));
         all.sort_by_key(|(d, s)| (!opened.contains(d), std::cmp::Reverse(s.ais.len())));
         let mut seen = BTreeSet::new();

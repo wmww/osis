@@ -1,7 +1,7 @@
 //! Ground marks (spec/sync-judgement.md §5 Logged again once): per aspect, how many durable
 //! transactions changed a held commit with a part on it (a part applied, dropped, fetched again,
 //! turned valid or invalid, its purges judged again); per thing, how many changed one on its
-//! role-class, setting, purge or addenda aspects (`counts_as_content` false). A body's mark sums
+//! role-class, setting, purge or addenda aspects (`is_content` false). A body's mark sums
 //! its aspects' and their things' (`Engine::ground_mark`), so it moves with any move of what its
 //! verdict reads here, and never goes down while the body is held (an aspect's mark dropped as it
 //! holds nothing passes to its thing's). Durable, so a stand of "logged again once" compares the mark it was taken
@@ -56,7 +56,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) {
         }
         let n = tx.core.ix.aspect_marks.get(&(t, ak.clone())).copied().unwrap_or(0) + 1;
         tx.core.ix.aspect_marks.put(AspectMarks(()), (t, ak.clone()), n);
-        if !osis_schema::core_types::counts_as_content(ak.as_str()) {
+        if !osis_schema::core_types::is_content(ak.as_str()) {
             *things.entry(t).or_default() = things.get(&t).copied().unwrap_or(0).max(1);
         }
     }

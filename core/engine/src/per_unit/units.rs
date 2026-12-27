@@ -37,6 +37,9 @@ pub struct Entry {
 pub enum Form {
     /// The commit's one blob of what ends then, each thing's parts under its key: the same under every unit.
     Shared,
+    /// The commit's one blob of its header and, where it carries a purge request, its `purge.0` parts, no other: what
+    /// readers granted without history are given of it too (spec/keys.md §10 Passing on).
+    Header,
     /// This unit's alone, its parts under the blob key.
     Copy,
     /// A role entry: what every node holding the unit reads, its key in the clear.
@@ -91,7 +94,7 @@ pub enum Opened {
 }
 
 /// What names an entry among a commit's under a unit, whatever blob holds it: its commit, when its deltas
-/// end, and whether it is the header alone.
+/// end, and whether it is the header, with the purge request it carries, alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BodyId {
     pub commit: CommitId,
@@ -116,11 +119,11 @@ impl BodyId {
 
 impl Entry {
     pub fn id(&self) -> BodyId {
-        BodyId { commit: self.commit, ends: self.ends, header: self.parts.is_empty() && !self.judges() }
+        BodyId { commit: self.commit, ends: self.ends, header: self.form == Form::Header }
     }
     /// Its blob is one section under the blob key, holding what this entry holds and no more.
     pub fn copy(&self) -> bool {
-        self.form != Form::Shared
+        !matches!(self.form, Form::Shared | Form::Header)
     }
     /// It is of a role commit, its header alone too: whoever holds the unit needs it, whatever covers its commit.
     pub fn judges(&self) -> bool {
@@ -178,11 +181,17 @@ impl State {
         if h != Holding::Read {
             return out;
         }
-        let mut by: BTreeMap<Option<Time>, PartSet> = BTreeMap::new();
+        let (mut by, mut request): (BTreeMap<Option<Time>, PartSet>, PartSet) = (BTreeMap::new(), PartSet::new());
         for (ai, a) in m.view.aspects.iter().enumerate() {
             if things.get(&a.tid) == Some(&true) && matches!(m.hold(ai), Some(Hold::Body | Hold::Missing(_) | Hold::Dropped(_))) {
-                by.entry(m.header.ends(ai).map(Time)).or_default().insert(ai);
+                match a.ak.as_str() == osis_commit::retention::PURGE {
+                    true => request.insert(ai),
+                    false => by.entry(m.header.ends(ai).map(Time)).or_default().insert(ai),
+                };
             }
+        }
+        if !request.is_empty() {
+            out.push(entry(None, request, Form::Header));
         }
         for (ends, parts) in by {
             // a destroyed thing's boxes are gone: the unit's readers open none of its sections
@@ -228,9 +237,9 @@ impl Engine {
         let mut out = self.judged(|st| st.carried(u, h, &things, c));
         let m = self.core.ix.commits.get(c).filter(|m| h == Holding::Read && u.kind != UnitKind::Permissions && !m.view.kind.is_role());
         // a body all of whose parts dropped is an entry still, for what holds it to go by, and stays nowhere
-        let stays = |m: &crate::engine::Meta, e: &Entry| e.ends.is_none() && e.parts.iter().any(|ai| !m.is_dropped(*ai));
+        let stays = |m: &crate::engine::Meta, e: &Entry| e.form == Form::Header || e.ends.is_none() && e.parts.iter().any(|ai| !m.is_dropped(*ai));
         if m.is_some_and(|m| !out.iter().any(|e| stays(m, e)) && crate::retention::lasting(&self.core, m, &|t| things.get(t) == Some(&true))) {
-            out.push(Entry { commit: *c, ends: None, parts: PartSet::new(), form: Form::Shared });
+            out.push(Entry { commit: *c, ends: None, parts: PartSet::new(), form: Form::Header });
         }
         Ok(out.into())
     }
@@ -284,13 +293,13 @@ impl Engine {
         blob.parts.extend(more);
         blob.parts.sort_by_key(|p| p.ai);
         blob.parts.dedup_by_key(|p| p.ai);
-        // a shared blob takes every part held that ends then
-        let shared = e.form == Form::Shared && !e.parts.is_empty();
-        blob.parts.retain(|p| e.parts.contains(&p.ai) || shared && h.ends(p.ai).map(Time) == e.ends);
+        // a shared blob takes every part held of its body
+        let shared = !e.copy() && !e.parts.is_empty();
+        blob.parts.retain(|p| e.parts.contains(&p.ai) || shared && h.ends(p.ai).map(Time) == e.ends && osis_commit::carries_request(&h, &[p.ai]) == (e.form == Form::Header));
         let key = BlobKey::fresh(rng);
         let (env, sections) = if e.parts.is_empty() {
             (osis_commit::seal_header_only(&blob), Vec::new())
-        } else if e.form == Form::Shared {
+        } else if shared {
             let thing = |ai: usize| h.aspects.get(ai).map(|a| a.tid);
             let st = &self.core.st;
             osis_commit::seal_commit_keyed(&blob, &h, thing, |t, ais| st.sealing_key(&c, ais, t.as_ref()?), held, rng)?
@@ -308,7 +317,7 @@ impl Engine {
         let prefix = osis_blob::Prefix::new(salt, osis_commit::blob_end(&h, &env.ais())?.map(Time))?.with_class(class);
         let (key, bytes) = osis_blob::frame_under(key, &prefix, &env.encode())?;
         let id = osis_blob::blob_id(&bytes);
-        if matches!(e.form, Form::Shared | Form::Copy) && !self.passes_to(u, e) {
+        if !e.judges() && !self.passes_to(u, e) {
             return Ok(None);
         }
         let Some(wrap) = self.wrap(u, e.form, &id, &key, order)? else { return Ok(None) };
@@ -317,7 +326,7 @@ impl Engine {
         let things = e.parts.iter().filter_map(|ai| h.aspects.get(*ai)).map(|a| a.tid).collect();
         let role = role_of(&h);
         let seal = Some(Arc::new(BlobSeal { len: bytes.len() as u64, key, sections }));
-        let row = BlobOf { commit: c, memory: h.ephemeral.is_some(), parts: blob.parts.iter().map(|p| p.ai).filter(|ai| ais.contains(ai)).collect(), sealed, shut, copy: e.copy(), ends: e.ends, unchecked: false, salt, ais, things, role, seal };
+        let row = BlobOf { commit: c, memory: h.ephemeral.is_some(), parts: blob.parts.iter().map(|p| p.ai).filter(|ai| ais.contains(ai)).collect(), sealed, shut, copy: e.copy(), ends: e.ends, request: osis_commit::carries_request(&h, &env.ais()), unchecked: false, salt, ais, things, role, seal };
         self.run(|tx| note_blob(tx, &id, row))?;
         Ok(Some(Made { id, bytes, wrap }))
     }
@@ -423,6 +432,7 @@ impl Engine {
             parts,
             copy,
             ends: prefix.expiry(),
+            request: osis_commit::carries_request(&h, &ais),
             unchecked: false,
             salt: *prefix.salt(),
             role: thing,
@@ -492,7 +502,7 @@ impl Engine {
         }
         let c = env.id();
         let env_thing = role_of(&env.header);
-        let row = BlobOf { commit: c, memory: env.header.ephemeral.is_some(), parts: PartSet::new(), sealed: env.sections.iter().map(Section::digest).collect(), shut: BTreeMap::new(), copy: env.sections.iter().any(|s| s.under.is_none()), ends: prefix.expiry(), unchecked: true, salt: *prefix.salt(), ais: env.ais().into_iter().collect(), things: BTreeSet::new(), role: env_thing, seal: None };
+        let row = BlobOf { commit: c, memory: env.header.ephemeral.is_some(), parts: PartSet::new(), sealed: env.sections.iter().map(Section::digest).collect(), shut: BTreeMap::new(), copy: env.sections.iter().any(|s| s.under.is_none()), ends: prefix.expiry(), request: false, unchecked: true, salt: *prefix.salt(), ais: env.ais().into_iter().collect(), things: BTreeSet::new(), role: env_thing, seal: None };
         // a role commit is held only with its grant parts (spec/commits.md §2 Held whole), which open by the blob's key:
         // without them it would be refused once its lists come
         let held = match env.header.kind.is_role() {

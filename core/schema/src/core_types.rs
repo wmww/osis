@@ -39,16 +39,11 @@ pub fn engine_written(ak: &str) -> bool {
     is_role_class(ak) || is_addenda(ak) || ak == "created.0" || ak == PURGE.as_str()
 }
 
-/// Whether `ak` is a thing's content: what a delete removes and a read of the thing counts: no
-/// creation record, no role aspects, no retention rule (spec/history.md §3) and no addenda.
+/// Whether `ak` is a thing's content: what a delete removes and a read of the thing counts: nothing
+/// the engine writes (no record, role, addendum or purge request) and no retention rule
+/// (spec/history.md §3).
 pub fn is_content(ak: &str) -> bool {
-    !is_role_class(ak) && !is_addenda(ak) && ak != "created.0" && ak != "retention^.0"
-}
-
-/// Whether `has_content` reads `ak`: content, but `purge.0`, which only places a purge request
-/// (spec/history.md §8 Purge).
-pub fn counts_as_content(ak: &str) -> bool {
-    is_content(ak) && ak != PURGE.as_str()
+    !engine_written(ak) && ak != "retention^.0"
 }
 
 /// Whether `ak` is a core schema key by its form (`Ak::core`).

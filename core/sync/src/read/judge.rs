@@ -239,7 +239,7 @@ fn classify(mine: &Mine, f: &BodyFacts, c: &BodyId, body: &Body, later_held: boo
         return (Verdict::Must, "judged by");
     }
     if c.header {
-        return (Verdict::Must, "a lasting header");
+        return (Verdict::Must, "a lasting header, or a purge request");
     }
     // counting as never received and asked for through a complete pass unanswered (`asked` false;
     // what judges others is asked for as long as it is missing): no node it can reach holds it, so
@@ -274,7 +274,7 @@ pub(crate) fn last_why() -> &'static str {
 /// Covered and dropped where `held` says which commits are held (spec/sync-judgement.md §4,
 /// spec/sync-compaction.md §1 Carriers): a may-hold body a held valid snapshot covers, past its
 /// keep-at-least bound, each delta needing a carrier having one held there. What judges others, and a
-/// lasting header, is required whatever snapshot covers it: never dropped as covered.
+/// lasting header or purge request, is required whatever snapshot covers it: never dropped as covered.
 fn covered_dropped<G: Ground>(g: &mut G, s: &Unit, c: &BodyId, v: &Verdict, f: &BodyFacts, mut held: impl FnMut(&mut G, &BodyId) -> Result<bool>) -> Result<bool> {
     if *v != Verdict::May || f.covered != Some(true) || f.kept {
         return Ok(false);

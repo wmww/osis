@@ -906,7 +906,14 @@ impl Ground for EngineGround<'_> {
     }
 
     fn want(&mut self, store: &Store, s: &Unit, id: &BodyId) -> Result<Option<Given>> {
-        let Some(body) = self.engine.unit_body(s, id).local()? else { return Ok(None) };
+        // one asked for that never ends may be the commit's request, a body of its own no ask tells apart
+        let (id, body) = match self.engine.unit_body(s, id).local()? {
+            Some(b) => (*id, b),
+            None => match self.engine.unit_body(s, &BodyId::header(id.commit)).local()?.filter(|_| id.ends.is_none()) {
+                Some(b) => (b.id(), b),
+                None => return Ok(None),
+            },
+        };
         let blobs = self.engine.commit_blobs(&id.commit).local()?;
         let mut held = Vec::new();
         for b in blobs.iter() {
@@ -924,7 +931,7 @@ impl Ground for EngineGround<'_> {
             }
         }
         // sections as peers sent them: a refusal (one too large, say) gives nothing
-        Ok(self.engine.seal_body(s, id, &held, &mut *self.rng).isolate()?.flatten().map(|m| (m.bytes, m.wrap, None)))
+        Ok(self.engine.seal_body(s, &id, &held, &mut *self.rng).isolate()?.flatten().map(|m| (m.bytes, m.wrap, None)))
     }
 }
 

@@ -28,7 +28,7 @@ impl Fact for BlobRows {
         Some(row.memory)
     }
 }
-rec!(BlobOf { commit, memory, parts, sealed, shut, copy, ends, unchecked, salt, ais, things, role, seal });
+rec!(BlobOf { commit, memory, parts, sealed, shut, copy, ends, request, unchecked, salt, ais, things, role, seal });
 
 /// Notes blob `b` as this node opened or sealed it (`row`), in place of what an earlier opening
 /// noted (opened again once more is checked, `BlobOf::unchecked`). A blob with a seal is the
@@ -261,6 +261,9 @@ pub(crate) fn strip_due(core: &crate::engine::State, c: &CommitId, m: &crate::en
 
 /// The entry of held commit `c` holding its delta on `(tid, ak)`.
 pub(crate) fn holding(core: &crate::engine::State, c: &CommitId, tid: &Tid, ak: &osis_base::Ak) -> BodyId {
+    if ak.as_str() == osis_commit::retention::PURGE {
+        return BodyId::header(*c);
+    }
     BodyId::of(*c, core.ix.commits.get(c).and_then(|m| m.header.ends(m.aspect(tid, ak)?)).map(Time))
 }
 
