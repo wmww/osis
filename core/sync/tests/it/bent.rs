@@ -41,11 +41,6 @@ const BENDS: &[Bend] = &[
     Bend::OneSided,
 ];
 
-/// The parts played: all but those with a fork, which fail (issues/store-serves-whom-one-side-granted-and-removed.md).
-fn parts() -> impl Iterator<Item = Part> {
-    PARTS.into_iter().filter(|p| !matches!(p, Part::Fork | Part::Split))
-}
-
 /// Cases the gate plays of each: about 12 CPU-s apiece.
 const GATE: u64 = 10;
 
@@ -77,19 +72,19 @@ fn plays(name: &str, cases: &[(Part, [Option<Bend>; 2])], whole: u64) {
 }
 
 // promise: availability-only, hostile-writers, hostile-readers, peer-word-bounded
-// Seeds: OSIS_SYNC_START, OSIS_SYNC_SEEDS (default `GATE` cases; all of them under OSIS_FULL=1).
+// Seeds: OSIS_SYNC_START, OSIS_SYNC_SEEDS (default `GATE` cases; all 320 under OSIS_FULL=1).
 #[test]
 #[ignore = "property"]
 fn one_bend_plain() {
-    let cases: Vec<_> = parts().flat_map(|p| BENDS.iter().map(move |b| (p, [Some(*b), None]))).collect();
+    let cases: Vec<_> = PARTS.iter().flat_map(|p| BENDS.iter().map(move |b| (*p, [Some(*b), None]))).collect();
     plays("one_bend_plain", &cases, cases.len() as u64);
 }
 
-// The same, of any two at once: 3,968 cases, of which a release check plays 100.
+// The same, of any two at once: 4,960 cases, of which a release check plays 100.
 #[test]
 #[ignore = "property"]
 fn two_bends_plain() {
     let two = |i: usize| BENDS[i + 1..].iter().map(move |b| [Some(BENDS[i]), Some(*b)]);
-    let cases: Vec<_> = parts().flat_map(|p| (0..BENDS.len()).flat_map(two).map(move |b| (p, b))).collect();
+    let cases: Vec<_> = PARTS.iter().flat_map(|p| (0..BENDS.len()).flat_map(two).map(move |b| (*p, b))).collect();
     plays("two_bends_plain", &cases, 100);
 }
