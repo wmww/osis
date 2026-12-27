@@ -6,8 +6,8 @@
 How sync is tested: notes/sync-test-harness.md. The old sync's issues and tests are in git before e1bafb8ca (issues) and e499872aa (metadata and shred modules).
 
 ## Security, on a recording world
-- A node keeping a thing in a blind store never holds in clear a value, key, secret or writer's identity, live or overwritten.
-- After a purge, or a dropped blob, the forensic attack finds nothing at a reader that was away, nor after a crash at any write of the forgetting.
+- A node keeping a thing in a blind store never holds in clear a secret or a writer's identity, or an overwritten value (a value, map key and aspect name: `retention::a_purge_reaches_one_away_for_long`).
+- After a purge, or a dropped blob, the forensic attack finds nothing after a crash at any write of the forgetting.
 - After a node is removed from an account, outside readers keep its writes, and a stamp it makes after is taken by no store.
 
 ## Scenarios

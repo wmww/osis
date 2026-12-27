@@ -262,6 +262,15 @@ impl Engine {
         row.of_kind(e.copy()) && e.parts.iter().filter(|ai| !gone(ai)).all(|ai| row.parts.contains(ai))
     }
 
+    /// The blobs known here that are a log of body `id` under `u`: a node with an entry of one holds that body.
+    ///
+    /// Invariant: a leaving node drops its own write only where another holds all of it, so a blob of another body of
+    /// the commit, or of a part of this one, is none.
+    pub fn logs_of(&mut self, u: &Unit, id: &BodyId) -> Result<Vec<BlobId>> {
+        let Some(e) = self.unit_body(u, id)? else { return Ok(Vec::new()) };
+        Ok(self.commit_blobs(&id.commit)?.iter().copied().filter(|b| self.blob_body(b) == Some(*id) && self.holds_entry(&e, b)).collect())
+    }
+
     /// spec/sync-judgement.md §4 Neither: what a delete took of `id` under `u` is neither logged nor relayed while
     /// the blobs of its commit held `there` carry each delta of it only a blob carries, and no held request that
     /// could purge it names a delta of it without dropping it.

@@ -173,11 +173,17 @@ impl Holds for Facts {
     }
 
     fn ended(&mut self, x: &Tid, p: &Proved) -> BTreeSet<CommitId> {
-        let (roster, as_) = (self.roster(x), self.served_as(p));
-        if roster.iter().any(|(a, r)| as_.contains_key(&By::Actor(*a)) && r.1.is_some()) {
-            return BTreeSet::new();
-        }
-        roster.iter().filter(|(a, r)| as_.contains_key(&By::Actor(**a)) && r.1.is_none()).map(|(_, r)| commit(r.0)).collect()
+        let (mut roster, as_) = (self.roster(x), self.served_as(p));
+        roster.retain(|a, _| as_.contains_key(&By::Actor(*a)));
+        let role = roster.values().filter_map(|r| r.1).max();
+        // where a role is left, what fell to it from read; else what went
+        let fell = |a: &Actor, n: u8| self.writes[x].range(..n).any(|(_, w)| w.0 == *a && w.1 > Some(Sync));
+        let ended = |a: &Actor, r: &(u8, Option<Role>)| match role {
+            None => r.1.is_none(),
+            Some(Sync) => r.1 == Some(Sync) && fell(a, r.0),
+            Some(_) => false,
+        };
+        roster.iter().filter(|(a, r)| ended(a, r)).map(|(_, r)| commit(r.0)).collect()
     }
 
     fn given(&mut self, x: &Tid) -> BTreeSet<CommitId> {
@@ -1057,6 +1063,26 @@ fn a_party_whose_role_ended_is_told_the_write() {
     w.connect(1, 0);
     assert_eq!(w.nodes[1].facts.roster(&t(1))[&a(1)], (3, None), "told as it comes back");
     assert_eq!(w.both(0, 1), []);
+}
+
+// §6 Telling: a party that never met this node, so shared nothing with it, names a thing it read by a role that has
+// ended or fallen to sync since: it is told the write all the same
+#[test]
+fn a_party_is_told_how_its_role_ended_at_a_first_meeting() {
+    for (left, shared) in [(None, vec![]), (Some(Sync), vec![Unit::kept(t(1))])] {
+        let mut w = Nodes::new(2);
+        w.writes(&[0, 1], t(1), 1, (a(0), Some(Writes)));
+        w.writes(&[0, 1], t(1), 2, (a(1), Some(Read)));
+        w.writes(&[0], t(1), 3, (a(1), left));
+        // node 0 names more, so node 1 lists what it names
+        for n in 10..12 {
+            w.writes(&[0], t(n), 1, (a(0), Some(Writes)));
+            w.writes(&[0], t(n), 2, (a(1), Some(Read)));
+        }
+        w.connect(1, 0);
+        assert_eq!(w.nodes[1].facts.roster(&t(1))[&a(1)], (3, left), "told");
+        assert_eq!(w.both(0, 1), shared);
+    }
 }
 
 // §6 Telling: a store whose role ended, the word of it lost with its connection, is told as it comes back, though the

@@ -357,3 +357,49 @@ fn a_role_commit_of_a_later_build_is_not_taken_from_a_permissions_unit() {
     let took = p.engine.open_entry(&Unit::thing(x), &wrap, &bytes).unwrap();
     assert!(matches!(&took, Opened::Commit(_, Ingested::Pending(_, Reason::Parked))), "{took:?}");
 }
+
+// spec/sync-status.md §2 (held elsewhere), spec/keys.md §12: what tells a leaving node that another holds its write is a
+// blob of that very body, whole: none of the commit's other body, which ends, even where
+// the first is a header alone, nor one a node made that held a part alone.
+#[test]
+fn a_blob_of_a_part_is_no_log_of_the_body() {
+    use osis_engine::sync::{BodyId, Unit};
+    let (mut nodes, x) = two();
+    let u = Unit::thing(x);
+    let mut rng = osis_crypto::SeededRng::from_u64(0);
+    let ends = Time(nodes[0].engine.wall().0 + HOUR);
+    let keep = ct::RetentionEntry { history: Some(osis_schema::History::Forever), ..Default::default() };
+    let rule = made(&mut nodes[0], |m| _ = m.set(x, &ct::RETENTION, &ct::RetentionSetting { default: Some(keep), ..Default::default() }).unwrap());
+    let c = made(&mut nodes[0], |m| {
+        m.set(x, &REG, &s("a")).unwrap();
+        m.op(x, &TAGS, PathOp { path: vec![], op: Op::Add(s("tag")) }).unwrap();
+        m.set(x, &ct::NAME, &"brief".to_string()).unwrap().expires(x, &ct::NAME, ends).unwrap();
+    });
+    let mut partly = nodes[1].copy().unwrap();
+    partly.engine.ingest(&rule.bytes, Vec::new()).unwrap();
+    partly.engine.ingest(&cut(&c, |a| a.ak == REG.name()).bytes, Vec::new()).unwrap();
+    for p in [&rule, &c] {
+        nodes[1].receive(p).unwrap();
+    }
+    let mut sealed = |p: &mut Peer| -> Vec<_> {
+        let all = p.engine.unit_entries(&u, &c.id).unwrap();
+        all.iter().filter(|e| !e.parts.is_empty()).map(|e| p.engine.seal_entry(&u, e, &[], &mut rng).unwrap().unwrap()).collect()
+    };
+    let (whole, part) = (sealed(&mut nodes[0]), sealed(&mut partly));
+    assert_eq!((whole.len(), part.len()), (2, 1));
+    let e = &mut nodes[1].engine;
+    for m in whole.iter().chain(&part) {
+        e.open_entry(&u, &m.wrap, &m.bytes).unwrap();
+        assert_eq!(e.blob_commit(&m.id), Some(c.id), "control: known");
+    }
+    for m in &whole {
+        let body: BodyId = e.blob_body(&m.id).unwrap();
+        assert_eq!(e.logs_of(&u, &body).unwrap(), [m.id], "{body:?}");
+    }
+    // what lasts purged, its header alone stays for good, which the blob that ends does not hold
+    let purge = made(&mut nodes[0], |m| [&REG.name(), &TAGS.name()].into_iter().for_each(|ak| _ = m.purge_commit(c.id, x, (*ak).clone())));
+    let p = &mut nodes[1];
+    p.receive(&purge).unwrap();
+    let header = p.engine.unit_bodies(&u, &c.id).unwrap().iter().map(|e| e.id()).find(|id| id.header).expect("a lasting header");
+    assert_eq!(p.engine.logs_of(&u, &header).unwrap(), []);
+}
