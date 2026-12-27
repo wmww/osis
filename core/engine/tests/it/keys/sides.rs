@@ -232,6 +232,79 @@ fn a_remover_stands_by_its_own() {
     assert!(w.reads(3, "t").is_none() && !w.nodes[3].engine.core.fork_pending(&w.things["t"]));
 }
 
+// §5.2 Its own: who is removed answers by removing in turn, in one commit where two removed it: at its own node the answer
+// stands and asks nothing, opened again too. Who has the answer second goes on as it was.
+#[test]
+fn a_removal_answered_is_a_choice_at_who_answers() {
+    for removers in [&["#1"][..], &["#1", "#2"]] {
+        let mut w = World::new(4);
+        w.make(&["t"]);
+        w.given(&[("t", "#1", Admin), ("t", "#2", Admin), ("t", "#3", Read)]);
+        let t = w.things["t"];
+        let theirs: Vec<_> = (1..=removers.len()).map(|by| w.made_by(by, |w| w.removes(by, "t", "#0"))).collect();
+        for i in [0, 3] {
+            theirs.iter().for_each(|x| w.hears_of(i, x));
+            assert_eq!(w.on(i, "t", "#0"), None);
+        }
+        let all: Vec<Actor> = removers.iter().map(|a| w.actor(a)).collect();
+        let back = w.made_by(0, |w| drop(w.nodes[0].engine.remove_all(&t, &all).unwrap()));
+        w.hears_of(3, &back);
+        for v in ["mine", "mine again"] {
+            assert_eq!((w.on(0, "t", "#0"), w.on(0, "t", "#1")), (Some(Admin), None), "{removers:?}");
+            assert!(!w.nodes[0].engine.core.fork_pending(&t) && w.writes(0, "t", v).is_ok());
+            assert_eq!((w.on(3, "t", "#0"), w.on(3, "t", "#1")), (None, Some(Admin)), "{removers:?}");
+            assert!(w.nodes[3].engine.forks(usize::MAX).0.iter().flatten().any(|f| f.author == w.node(0) && !f.stands));
+            w.nodes[0].restart(1).unwrap();
+            w.nodes[3].restart(1).unwrap();
+        }
+    }
+}
+
+// spec/validity.md §1.8: a list names nothing that fell at its writer. So an admin of one side who removes the other's ends
+// the fork at every node, whatever side it was on.
+#[test]
+fn a_removal_by_a_third_ends_the_fork_everywhere() {
+    let mut w = World::new(4);
+    w.make(&["t"]);
+    w.given(&[("t", "#1", Admin), ("t", "#2", Admin), ("t", "#3", Write)]);
+    let one = w.made_by(1, |w| w.removes(1, "t", "#0"));
+    let zero = w.made_by(0, |w| w.removes(0, "t", "#1"));
+    for (i, all) in [(2, [&zero, &one]), (3, [&one, &zero])] {
+        all.iter().for_each(|x| w.hears_of(i, x));
+    }
+    assert_eq!((w.admins(2), w.admins(3)), ([true, false], [false, true]));
+    let ends = w.made_by(2, |w| w.removes(2, "t", "#1"));
+    w.hears_of(3, &ends);
+    for i in [2, 3] {
+        assert_eq!(w.admins(i), [true, false], "node {i}");
+        assert!(w.nodes[i].engine.core.forks(usize::MAX, false).0.is_empty(), "node {i}");
+    }
+}
+
+// spec/commits.md §2 Basis: one is removed, and leaves not having heard it, so its leave finds nothing to take. A key made
+// by who heard the leave alone still counts, for everyone.
+#[test]
+fn a_key_resting_on_a_leave_of_nothing_counts() {
+    let mut w = World::new(4);
+    w.make(&["t"]);
+    w.given(&[("t", "#1", Write), ("t", "#2", Write), ("t", "#3", Read)]);
+    let t = w.things["t"];
+    let removal = w.made_by(0, |w| w.removes(0, "t", "#1"));
+    let leave = w.made_by(1, |w| w.removes(1, "t", "#1"));
+    w.hears_of(2, &leave);
+    let wrote = w.made_by(2, |w| _ = w.writes(2, "t", "after").unwrap());
+    let key = *w.keys_at(2, "t").first().unwrap();
+    w.hears_of(2, &removal);
+    for x in [&leave, &wrote] {
+        w.hears_of(0, x);
+    }
+    for i in [0, 2] {
+        assert!(w.nodes[i].engine.key_counts(&t, &key) && w.keys_at(i, "t").contains(&key), "node {i}");
+    }
+    w.tell();
+    assert_eq!(w.reads(3, "t").as_deref(), Some("after"));
+}
+
 // §5.2 Own writes, Pending: what a node owes of a side it writes once it is on one: here the word of a witness.
 #[test]
 fn a_node_with_no_side_vouches_once_it_takes_one() {
@@ -351,3 +424,125 @@ fn a_write_under_a_key_of_no_side_is_read_by_all() {
     assert_eq!([0, 2, 3].map(|i| w.reads(i, "t")), [0; 3].map(|_| Some("in good faith".to_string())));
 }
 
+
+/// Nodes 0 to 3 lower, remove, grant, close, rotate and write on an actor `M` and on `t`, which it writes, each hearing
+/// the others now and then. Node 4 keeps both in a blind store and node 5 reads both: they have heard all, 5 dropping
+/// nothing. With it, how each of 0 to 3 ever stated its way to `t`.
+fn crossing(seed: u64) -> (World, Vec<std::sync::Arc<osis_blob::Along>>) {
+    let mut pick = osis_base::testenv::picker(seed);
+    let mut w = osis_base::copying::cached("crossing", || {
+        let mut w = World::new(6);
+        w.make(&["M", "t"]);
+        let on_m = ["#1", "#2"].map(|a| ("M", a, Admin)).into_iter().chain([("M", "#3", Write)]);
+        w.given(&on_m.chain([("t", "M", Admin), ("t", "#1", Admin), ("t", "#3", Admin)]).chain(["M", "t"].into_iter().flat_map(|t| [(t, "#4", Sync), (t, "#5", Read)])).collect::<Vec<_>>());
+        w
+    }, World::copy);
+    w.nodes[5].engine.keep_all();
+    let (mut ways, t) = (Vec::new(), w.things["t"]);
+    let first = ["M", "t"][pick(2)];
+    for step in 0..14 {
+        let (by, on) = (pick(4), if step < 2 { first } else { ["M", "t"][pick(2)] });
+        // the first two cross each other
+        let who = w.actor(["#0", "#1", "#2", "#3", "M"][pick(if on == "t" { 5 } else { 4 })]);
+        let (by, who, does) = if step < 2 { (step, w.actor(["#1", "#0"][step]), 0) } else { (by, who, pick(9)) };
+        let x = w.things[on];
+        let e = &mut w.nodes[by].engine;
+        // what it may not do it does not
+        let _ = match does {
+            0..=3 => e.lower(&x, &Lowering { actor: who, new: [None, None, Some(grant(Write))][pick(3)].clone(), retain: None }).map(drop),
+            4 => e.rotate_now(&x).map(drop),
+            5 => e.grant(&x, who, &grant([Read, Admin][pick(2)])).map(drop),
+            6 => e.set_actor(&w.things["M"], pick(2) == 0).map(drop),
+            7 => w.writes(by, on, &format!("{step}")).map(drop),
+            _ => {
+                let all = w.made.clone();
+                all.iter().for_each(|p| drop(w.serves(by, p)));
+                Ok(())
+            }
+        };
+        w.nodes.iter().for_each(|p| p.clock.advance(1_000));
+        w.note();
+        for i in 0..4 {
+            ways.extend(w.nodes[i].engine.signs_as(&t).map(|s| s.by).filter(|by| !ways.iter().any(|x: &std::sync::Arc<osis_blob::Along>| x.author == by.author && x.path == by.path)));
+        }
+    }
+    let all = w.made.clone();
+    for i in [4, 5] {
+        for _ in 0..2 {
+            all.iter().for_each(|p| drop(w.serves(i, p)));
+        }
+    }
+    (w, ways)
+}
+
+/// `p` on every side it can come to, by what stands there.
+fn every_side(p: &mut Peer) -> Vec<Peer> {
+    let mut seen = BTreeSet::new();
+    let mut go = vec![p.copy().unwrap()];
+    let mut out = Vec::new();
+    while let Some(mut x) = go.pop().filter(|_| out.len() < 8) {
+        let forks = x.engine.core.forks(usize::MAX, false).0;
+        if !seen.insert(forks.iter().flatten().map(|t| (t.commit, t.actor, t.stands)).collect::<BTreeSet<_>>()) {
+            continue;
+        }
+        for t in forks.iter().flatten().filter(|t| !t.stands) {
+            let mut y = x.copy().unwrap();
+            y.engine.choose(t.commit, t.actor).unwrap();
+            go.push(y);
+        }
+        out.push(x);
+    }
+    out
+}
+
+// spec/validity.md §5.3, spec/sync-store.md §3, §4, spec/keys.md §9: what a store answers and keeps covers every side: each
+// role and stamp of any, every key one still needs; it takes no delete by one who does not write on a side whose writer
+// stamped. A reader that let the spent keys go opens on each side what one that kept them all does.
+#[test]
+fn what_is_owed_covers_every_side() {
+    let (mut sides, mut went) = (0, 0);
+    for seed in 0..osis_base::testenv::large_n(80) {
+        let (mut w, ways) = crossing(seed);
+        let (t, m) = (w.things["t"], w.things["M"]);
+        // opened again it drops what it may
+        let mut lean = w.nodes[5].copy().unwrap();
+        lean.reopen_alone(3).unwrap();
+        for at in every_side(&mut w.nodes[5]) {
+            sides += 1;
+            let store = &w.nodes[4].engine;
+            for x in [m, t] {
+                for (a, g) in at.engine.roster(&x) {
+                    assert!(store.may_have(&x, &a, g.role), "seed {seed}: {a:?} has {:?} on a side", g.role);
+                }
+                let (needs, kept) = (at.engine.unspent_here(&x), w.nodes[5].engine.unspent_keys(&x));
+                // (one a kept key carries is had by that)
+                let lost: Vec<_> = needs.difference(&kept).filter(|k| at.engine.carriers_of(&x, k).is_disjoint(&kept)).collect();
+                assert!(lost.is_empty(), "seed {seed}: {lost:?} of a side, kept {kept:?}");
+            }
+            for a in &ways {
+                let writes = at.engine.writes_along(&t, a);
+                assert!(!writes || store.stamps(&t, a), "seed {seed}: a stamp of a side");
+                assert!(writes || ways.iter().all(|b| !at.engine.writes_along(&t, b) || !store.deletes(&t, a, Some(b))), "seed {seed}: it deletes what a side needs");
+            }
+            // the same side, by the same answers
+            let mut x = lean.copy().unwrap();
+            for _ in 0..4 {
+                for f in at.engine.core.forks(usize::MAX, false).0.iter().flatten().filter(|f| f.stands) {
+                    let _ = x.engine.choose(f.commit, f.actor);
+                }
+            }
+            let stand = |p: &Peer| p.engine.core.forks(usize::MAX, false).0.into_iter().flatten().filter(|f| f.stands).map(|f| (f.commit, f.actor)).collect::<BTreeSet<_>>();
+            if stand(&x) != stand(&at) {
+                continue;
+            }
+            for y in [m, t] {
+                let keys = at.engine.current_keys(&y);
+                let opens = |p: &Peer| keys.iter().filter(|k| p.engine.opens(&y, k)).copied().collect::<BTreeSet<_>>();
+                assert_eq!((x.engine.current_keys(&y), opens(&x)), (keys.clone(), opens(&at)), "seed {seed}: the current keys of a side");
+            }
+        }
+        let dropped = |p: &Peer| p.engine.commit_ids().iter().filter(|c| p.engine.header(c).is_some_and(|h| h.kind == osis_commit::Kind::Role)).filter(|c| p.engine.core.ix.commits.get(c).is_some_and(|m| m.dropped_parts().next().is_some())).count();
+        went += dropped(&lean);
+    }
+    assert!(sides > 10 && went > 10, "{sides} sides, {went} commits whose keys went");
+}

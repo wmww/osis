@@ -204,6 +204,30 @@ impl Engine {
         self.core.thing_keys(t).current()
     }
 
+    /// The keys of `t` whose parts are kept here (spec/keys.md §9).
+    #[doc(hidden)]
+    pub fn unspent_keys(&self, t: &Tid) -> BTreeSet<osis_base::KeyId> {
+        self.core.unspent(t).keys.clone()
+    }
+
+    /// The keys of `t` this node's own reading alone keeps.
+    #[doc(hidden)]
+    pub fn unspent_here(&self, t: &Tid) -> BTreeSet<osis_base::KeyId> {
+        self.core.read_unspent(t, |x| self.core.thing_keys(x)).keys
+    }
+
+    /// The keys whose histories hold `k` of `t`.
+    #[doc(hidden)]
+    pub fn carriers_of(&self, t: &Tid, k: &osis_base::KeyId) -> BTreeSet<osis_base::KeyId> {
+        self.core.thing_keys(t).carries.iter().filter(|x| x.1.contains(k)).map(|x| *x.0).collect()
+    }
+
+    /// Whether the path `by` states to `t` gives write in this node's own reading.
+    #[doc(hidden)]
+    pub fn writes_along(&self, t: &Tid, by: &osis_blob::Along) -> bool {
+        self.core.along_hops(by, t).is_some_and(|hops| hops.iter().all(|h| self.core.writes_by(osis_perm::paths::Side::Own, h)))
+    }
+
     /// Whether key `k` of `t` counts in this node's reading, or is derived.
     #[doc(hidden)]
     pub fn key_counts(&self, t: &Tid, k: &osis_base::KeyId) -> bool {
@@ -243,6 +267,13 @@ impl Engine {
     #[doc(hidden)]
     pub fn grant_as(&mut self, author: Tid, target: Tid, actor: osis_base::Actor, grant: &osis_schema::core_types::Grant) -> Result<crate::flows::Done> {
         self.grant_signed_then(Some(author), target, actor, grant, crate::flows::grants::History::All, |_| Ok(()))
+    }
+
+    /// Removes the grants of `actors` on `t`, all in one commit.
+    #[doc(hidden)]
+    pub fn remove_all(&mut self, t: &Tid, actors: &[osis_base::Actor]) -> Result<crate::flows::Done> {
+        let (first, others) = actors.split_first().ok_or(Error::Misuse("nobody"))?;
+        self.remove_signed_then(None, t, &crate::flows::grants::Lowering { actor: *first, new: None, retain: None }, others, |_| Ok(()))
     }
 
     /// Signs a role commit on `t` as a hostile node would, with the list `list` where it has one: its `roles.0` writes `grants`,
@@ -340,6 +371,12 @@ impl Engine {
         self.core.tables.none = None;
     }
 
+
+    /// Drops nothing until a reload, spent keys among it (tests: what an oracle of what is needed holds).
+    #[doc(hidden)]
+    pub fn keep_all(&mut self) {
+        self.core.tables.drops = None;
+    }
 
     /// Whether the delta of `(tid, ak)` in `c` is valid here (`None`: no such delta). Tests: the
     /// order harness reads an invalid body's facts.

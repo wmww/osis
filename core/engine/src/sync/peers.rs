@@ -126,12 +126,12 @@ impl State {
     }
 
     /// The grants the path `by` states to `t` rests on.
-    fn along_hops(&self, by: &Along, t: &Tid) -> Option<Vec<(Actor, Tid)>> {
+    pub(crate) fn along_hops(&self, by: &Along, t: &Tid) -> Option<Vec<(Actor, Tid)>> {
         self.timelines().path_hops(self.along_key(by)?, by.author, by.path.to(t), by.path.direct, *t)
     }
 
     /// Whether `hop` gives write now, read as `side`.
-    fn writes_by(&self, side: Side, hop: &(Actor, Tid)) -> bool {
+    pub(crate) fn writes_by(&self, side: Side, hop: &(Actor, Tid)) -> bool {
         self.grant_by(side, &hop.1, &hop.0).is_some_and(|g| g.role >= Role::Write)
     }
 

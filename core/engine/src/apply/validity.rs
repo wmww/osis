@@ -1065,13 +1065,15 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
         return Ok(());
     }
     let changed = grant_writes(core, parts.iter().filter_map(|(ai, d)| h.aspects.get(*ai).map(|a| (a.tid, &a.ak, d.fragment()))));
-    // the last admin (notes/api.md, The last admin): `Engine::leaving_adminless` says it is meant
-    if !core.flows.leaves_adminless() && let Some(t) = left_adminless(core, &changed) {
-        return Err(Error::LeavesNoAdmin(t));
-    }
     // the key actor signing it (`apply::commit_key`)
     let me = Actor::Key(h.key.or_else(|| core.created(&h.author).and_then(|r| r.key_actor()).map(osis_base::ActorKeys::id)).unwrap_or(core.id.actor().id()));
     let selfr = |target: &Tid, m: &Actor| self_removal(core, &me, target, m, h.ts);
+    // the last admin (notes/api.md, The last admin): `Engine::leaving_adminless` says it is meant. A list by one who is no
+    // admin here answers its own removal, and makes it one again
+    let answers = |t: &Tid| h.frontier.is_some() && core.timelines().role(&me, t, At::now(h.ts)) != Some(Role::Admin);
+    if !core.flows.leaves_adminless() && let Some(t) = left_adminless(core, &changed).filter(|t| !answers(t)) {
+        return Err(Error::LeavesNoAdmin(t));
+    }
     // a frontier rides on an explicit write that audits (spec/validity.md §1.7): one
     // below the grant as restored, a removal (of an absent grant too, spec/permissions.md §2.1) included
     if h.frontier.is_some() && !changed.iter().any(|(target, m, new)| lists(core, m, target, *new, h.ts)) && !changed.is_empty() {

@@ -53,7 +53,7 @@ impl Views {
     pub(crate) fn follow(st: &State) {
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.readers, |s, t| Ok(Arc::new(s.read_readers(t)))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.rows, |s, t| Ok(s.read_keys(t))));
-        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.unspent, |s, t| Ok(Arc::new(s.read_unspent(t)))));
+        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.unspent, |s, t| Ok(Arc::new(s.read_unspent(t, |x| s.keys_may(x))))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.whys, |s, t| Ok(s.read_why(t))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.roles, |s, t| Ok(s.read_role_there(t))));
     }
@@ -76,7 +76,7 @@ pub(crate) struct Reading {
 /// What is kept of a thing's keys (spec/keys.md §9).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Unspent {
-    keys: BTreeSet<KeyId>,
+    pub(crate) keys: BTreeSet<KeyId>,
     /// `ThingKeys::failing`.
     failing: BTreeMap<CommitId, bool>,
 }
@@ -587,11 +587,12 @@ impl State {
 
     /// What is kept of `t`'s keys here, by what may stand on some side: a store serves every side, and a reader may take
     /// another.
-    fn unspent(&self, t: &Tid) -> Arc<Unspent> {
-        sure(Cutoff::get_in(&mut &*self, |s| &s.keys.unspent, t, |s, t| Ok(Arc::new(s.read_unspent(t)))))
+    pub(crate) fn unspent(&self, t: &Tid) -> Arc<Unspent> {
+        sure(Cutoff::get_in(&mut &*self, |s| &s.keys.unspent, t, |s, t| Ok(Arc::new(s.read_unspent(t, |x| s.keys_may(x))))))
     }
 
-    fn read_unspent(&self, t: &Tid) -> Unspent {
+    /// What is kept of `t`'s keys where `read` gives each thing's.
+    pub(crate) fn read_unspent(&self, t: &Tid, read: impl Fn(&Tid) -> Arc<ThingKeys>) -> Unspent {
         let mut out = Unspent::default();
         let mut seen = BTreeSet::from([*t]);
         // the things `t` reads, and those that read by them, whose boxes may name its keys
@@ -601,7 +602,7 @@ impl State {
                 go.extend(self.ix.held.named_on(x).copied());
             }
         }
-        let world = self.key_world(seen.iter().copied(), |x| self.keys_may(x));
+        let world = self.key_world(seen.iter().copied(), read);
         out.keys.extend(osis_keys::unspent(&world).remove(t).unwrap_or_default());
         out.failing.extend(world.get(t).into_iter().flat_map(|k| &k.failing));
         out

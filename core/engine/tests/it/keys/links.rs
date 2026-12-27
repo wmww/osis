@@ -267,7 +267,6 @@ fn a_link_handed_on_ended_by_two() {
         assert_eq!(w.open(&[0, 1]), [false; 2]);
         w.follows(3, &second);
         assert!(w.joins(3, &second).is_err());
-        // (the one that ended it first waits on a fork: issues/two-removals-of-one-actor-fork.md)
         let c = w.writes(1 - first, "t", "two").unwrap();
         w.tell();
         assert!(!w.hears(3, &c));
@@ -290,10 +289,9 @@ fn a_link_ended_without_its_seed() {
     assert!(!w.nodes[2].engine.redeemable(&link));
 }
 
-// spec/validity.md §5.3: two nodes of the sharer end a link that expired, one having received a join the other had
+// spec/validity.md §1.5: two nodes of the sharer end a link that expired, one having received a join the other had
 // not: neither removed the other, so neither is to wait on a side of a fork.
 #[test]
-#[ignore = "issues/two-removals-of-one-actor-fork.md"]
 fn a_link_ended_by_two_is_no_fork() {
     let until = Time(T0.0 + 5 * HOUR);
     let (mut w, link) = shared_by(|s| s.until = Some(until));
