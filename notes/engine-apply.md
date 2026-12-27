@@ -31,7 +31,7 @@ A local error that is not a store failure is a broken invariant of this build. T
 ## Sessions and clocks
 - **Counters** live under a session drawn at each open. So a restored or cloned store writes nothing that overlaps the other copy, with no check at restore. Counters per node were rejected: two live copies would void each other.
 - When an own write turns invalid, later writes use a fresh session.
-- **Nothing a peer sends moves this node's clock.** A wrong clock harms only its holder. A peer's offset only feeds a notification.
+- **Nothing a peer sends moves this node's clock.** A wrong clock harms only the node it is on. A peer's offset only feeds a notification.
 
 ## Writing role commits
 A local commit that breaks a role rule, or has any delta invalid here, fails before it leaves. A received one breaking only the writer's rules is applied, and each grant write is judged on its own.

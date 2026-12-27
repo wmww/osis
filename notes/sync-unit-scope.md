@@ -12,7 +12,7 @@ It would have saved an entry and a stamp (about 1230 B) per commit per enclosing
 **A dependent thing has no address of its own.** Its tid does not say which unit holds it. So everything reaching it from outside its unit needs data on the side, and each piece brought a corner where a dependent thing behaved unlike an independent one:
 1. **A dependent its unit stops referencing is lost to an outside referrer.** Either it leaves, and other readers lose it, or a unit keeps for good everything ever minted in it. Holds that expire and are renewed needed three more rules and still lost things.
 2. **Naming a referenced thing's unit** took two rewrites and ended as three kinds of entry, each with its own rules for logging, deletion and forks.
-3. **A role held through a holder nothing references stopped counting.** In the model the root's role fell short in 16,740 of 186,624 worlds.
+3. **A role held through an actor nothing references stopped counting.** In the model the root's role fell short in 16,740 of 186,624 worlds.
 4. **A blind store learned more**: a stable mark per referenced thing, which anyone knowing the tid could test.
 5. **Turning a dependent into an independent thing** lost or stranded content in several shapes.
 6. **A reference written from a bare ID brought nothing.**

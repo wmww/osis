@@ -8,7 +8,7 @@ Read notes/agents/common.md and notes/gate.md first. You commit as a worker does
 
 ## Review
 - Read the diff against the brief's goal and the model, not against the tree's callers.
-- For every input a changed rule reads, ask who can write it: a hostile peer, a removed node. Where does the code act on what a party says rather than on what it can check, or take "not held" for "no"? Check every path into the rule, not only the one the job tested, and read it from the honest side too: whom does it shut out?
+- For every input a changed rule reads, ask who can write it: a hostile peer, a revoked node. Where does the code act on what a party says rather than on what it can check, or take "not held" for "no"? Check every path into the rule, not only the one the job tested, and read it from the honest side too: whom does it shut out?
 - For each check or test the job removed as needless, find what still covers it, at the same point or earlier.
 - Write a focused test of the invariant that changed, and check that each fix's test fails with the fix undone.
 - The spec matches the code and states properties, not mechanism. Grep for remnants of what was renamed or removed. Flag carve-outs, tests that test nothing, and notes that tell a history or record decisions.

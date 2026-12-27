@@ -4,9 +4,9 @@
 **Principle**: for each body under a unit, every node judges alike, from what it checked, whether it must, may or must not be held. Joining, leaving, compaction and repair after a bad deletion are all this one rule. Most clauses below stop a loop in which one honest node deletes what another logs again. Why judgements are repeated as inputs move: notes/convergence-design.md.
 
 ## The rule
-- **May hold** is what keeps a compactor's drop and a slower holder's logging from chasing each other.
-- **Only the parts the unit's thing may read are compared**, so nodes holding more secrets judge alike. For duplicates the whole set of parts counts, or a holder deletes another's rewrite as a duplicate.
-- **Covered means redundant under join**, not inside a snapshot's frontier. So a bad snapshot is harmless and anyone can write another. Judged by frontiers, a gap left by a pruned session makes holders log a dead body for ever.
+- **May hold** is what keeps a compactor's drop and a slower node's logging from chasing each other.
+- **Only the parts the unit's thing may read are compared**, so nodes holding more secrets judge alike. For duplicates the whole set of parts counts, or a node deletes another's rewrite as a duplicate.
+- **Covered means redundant under join**, not inside a snapshot's `Frontiers`. So a bad snapshot is harmless and anyone can write another. Judged by those, a gap left by a pruned session makes nodes log a dead body for ever.
 - **Must hold needs a positive "uncovered".** A node that cannot join a body, or knows of a later snapshot it no longer has, only may hold it. Otherwise an old version's writer and a compactor log and delete for ever.
 - **Must not wins over must.** A blob with a dropped part holds nothing and carries nothing, so a purger's rewrite is logged at once beside the purged blob.
 - Keep bounds never change what is read. Live state is never lost from a node or a unit.
@@ -24,7 +24,7 @@
 - **Blobs of only a header** exist only as lasting headers, where history is promised, and show what was purged. They purge nothing: taking a bare header as proof of a purge would let any writer hide another's message from new nodes.
 
 ## Deletion markers
-A store refuses an identical blob for `TOMBSTONE_LIFETIME` after a delete, so a stale relay cannot bring it back. It is a trade of storage against churn: whatever returns is deleted again. Holders need none.
+A store refuses an identical blob for `TOMBSTONE_LIFETIME` after a delete, so a stale relay cannot bring it back. It is a trade of storage against churn: whatever returns is deleted again. Readers need none.
 
 **No timed deletes**: expiry is the only timer a blind store runs by itself. Nothing on the wire asks a node to delete later.
 
@@ -34,7 +34,7 @@ A store refuses an identical blob for `TOMBSTONE_LIFETIME` after a delete, so a 
 - Judging across clock skew in any other way than waiting `MAX_DRIFT` past a bound before deleting at peers.
 
 ## Limits
-- A removed writer can delete at a store until the rotation reaches it. Any holder's next pass heals that.
+- A revoked writer can delete at a store until the rotation reaches it. The next pass of any node holding it heals that.
 - A hostile current writer can wipe what writers may purge. Write access already allows that.
 - Superseded bodies stay at stores until someone who may purge them syncs. A departed author's may stay for good.
 - Two nodes either side of a bound may delete and log one body again while their clocks differ: once per change of ground.

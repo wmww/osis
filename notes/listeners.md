@@ -1,5 +1,5 @@
 # Listeners, commits and signal edits
-> Summary: The listener model: one listener per changing read, values and signals by key type, what a listing shows, undo only from kept history, when listeners fire, text sessions, editing a signal. Properties 1-8 are cited by tests.
+> Summary: The listener model: one listener per changing read, values and signals by key type, what a listing shows, undo only from accessible history, when listeners fire, text sessions, editing a signal. Properties 1-8 are cited by tests.
 
 ## Principle
 **Every read that can change has one listener, at the same address, called when that read's answer differs, whoever caused it.**
@@ -19,8 +19,8 @@ One `Commit` type for every commit the API shows. `commit.at(t, k)` gives its pa
 ## Key types
 `Aspect<T>` for values and `Signal<T>` for `~` keys, so mixing them does not compile. With a dynamic key, reads answer by the rules and a crossing write is `Invalid` at `commit()`: a write never silently does nothing. Whether history is kept is a setting of the thing, so it is not in the key.
 
-## Undo touches only kept history
-**Undo, redo and `revert` work only on a commit the thing's setting keeps in history, and take content only from kept history.** Otherwise they answer `NotKept`, whether or not the bytes are still here. So compaction, arrival order and timing cannot change what undo does, and it is the same on every node.
+## Undo touches only accessible history
+**Undo, redo and `revert` work only on a commit the thing's setting keeps in history, and take content only from accessible history.** Otherwise they answer `NotKept`, whether or not the bytes are still here. So compaction, arrival order and timing cannot change what undo does, and it is the same on every node.
 - An operation that only added something needs only itself in history. A replacing one needs what it replaced there too. A write does not record what it overwrote, so the place it wrote must have been written in history before it, or the thing must have had history since it was made. So set history in the commit making a thing: set later, the first write to each place cannot be undone, rather than emptying what may have been there.
 - Reverting a signal, a setting, or a thing's creation needs no history.
 - By default no history is promised, so nothing is undone. Kit and the app set a day of history on what they create.
@@ -52,7 +52,7 @@ An edit is a whole fire naming the fire it replaces, counted only from the same 
 ## Properties
 Tests cite these by step number.
 1. **Ephemeral signals are commits.** Every fire reaches its aspect's commit listener once per time it reads otherwise, and value listeners hear nothing of it. A client too slow for its pushes hears its watch end (`Ended`).
-2. **Undo touches only kept history**, the same on every node, before and after a restart or a compaction.
+2. **Undo touches only accessible history**, the same on every node, before and after a restart or a compaction.
 3. **One commit model.** At every address a commit is listed exactly while it has a listed part there, and shows every listed part the caller may read.
 4. **Key types.** Value operations do not compile on a signal key, nor the reverse.
 5. **Path listeners.** One is called exactly when the value at its path differs from that of its last call, from any cause: a write, a removal, an expiry, a purge, a flip of validity.

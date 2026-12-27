@@ -12,11 +12,11 @@ Each wait stops a known loop or loss.
 - **Outside S**: a body judged to be in no unit waits for a complete pass before its entry leaves, since roles and references arriving later may put it there. It then leaves with no marker, so a wrong judgement only costs a fetch.
 - **Unjudged**: an own entry of a commit still pending leaves after the passes in flight (notes/pending.md).
 - **Resting on a verdict**: a delete at a store that rests on a purge or cover waits for a pass begun after that verdict last turned. It waits on those verdicts alone, or a peer could hold it back for good by sending invalid snapshots.
-- **Role entries first**: a delete waits for this node's own role commits. Otherwise a node lacking a removal deletes what others logged again because of it.
+- **Role entries first**: a delete waits for this node's own role commits. Otherwise a node lacking a revoke deletes what others logged again because of it.
 - **Inputs first**: a delete or a logging again waits while the source shows an entry this node wants (notes/convergence-design.md).
 
 ## Own store
-- **Logs** each body that must be held and has no standing entry: the held blob as it came, else a fresh encryption. One settle logs in commit order, so a removal goes before what was written after it.
+- **Logs** each body that must be held and has no standing entry: the held blob as it came, else a fresh encryption. One settle logs in commit order, so a revoke goes before what was written after it.
 - **Drops** what must not be held. A body judged invalid leaves with no marker.
 - **Stamps**: where this node writes the unit, an entry stands only under its stamp, put on in place.
 - An entry wrapped under a key this node no longer counts (it took the other side of a fork) is no log. It leaves once the body is logged again.
@@ -24,7 +24,7 @@ Each wait stops a known loop or loss.
 - **Local**: covered parts drop past their keep bound, and a commit is forgotten once nothing names it.
 
 ## Toward other stores
-Deletes are signed along the writer's path, which a store judges by the roster it holds now, so a lowered writer deletes nothing. A covered body is deleted only `MAX_DRIFT` after its keep bound, and never because it is invalid.
+Deletes are signed along the writer's path, which a store judges by the grants it holds now, so a lowered writer deletes nothing. A covered body is deleted only `MAX_DRIFT` after its keep bound, and never because it is invalid.
 
 ## Record blobs
 Creation records travel in two kinds of blob per unit: the thing's own in the clear, those a kept unit's other things need sealed. Of two, the one carrying everything needed the other carries wins, then the lower ID, so readers settle on one. A loser stays until the winner is held: a source may show a winner it never serves. One carrying a record something here awaits is always taken, from this node's own store too: a thing released and reached again has its record there and nowhere else.

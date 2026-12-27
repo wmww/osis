@@ -10,7 +10,7 @@
 - **A large value or a state read whole**: charged against the reader's bound before each piece is decoded, then `TooLarge`. The charge is the greater of stored bytes and decoded size. A map of small entries decodes to about 100 times its value's bytes, so its whole read is refused early: read it by path.
 - **A state read for itself** (presence, references, a snapshot): a piece at a time, never joined into the cache.
 - **Linked header lists**: each list's tree is keyed to its own commit, so no small commit can name another's large list.
-- **A removal's list**: one shared copy, 32 B an entry.
+- **A lowering's list**: one shared copy, 32 B an entry.
 - **A peer's filter**: held as sent, about 1.3 B an entry.
 - **Depth**: a value nests at most `MAX_VALUE_DEPTH` as read, and a link gets only the levels left where it stands.
 

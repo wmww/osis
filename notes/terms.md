@@ -32,7 +32,7 @@ vision/ defines the concepts, and its words are the words. spec/overview.md, Glo
 Of the apps and libraries, not of core or the spec:
 - **Account**: the identity nodes act as and others share with: an ordinary thing its nodes have roles on (notes/accounts.md). A node's root is one of the actors with a role on it.
 - **Profile**: an account's face (a name, a picture): an ordinary thing the account administers, not public unless an app grants the public read on it. Reading it makes one a **contact** of the account.
-- **Realm**: a place where users keep and share a body of things, by convention minted with it as mint admin. **Tag**: a collection pointing at things by strong references, administering nothing. **Home**: the user's realm, one per account (notes/tags.md).
+- **Realm**: a place where users keep and share a body of things, by convention minted with it as mint admin; its **members** are the actors with a role on it. **Tag**: a collection pointing at things by strong references, administering nothing. **Home**: the user's realm, one per account (notes/tags.md).
 
 ## API words
 The `osis` API has one word per concept (notes/api-design.md):

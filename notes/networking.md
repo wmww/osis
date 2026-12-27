@@ -16,7 +16,7 @@ The rules are in spec/sync-transport.md. What is left to build, and the known fa
 - **Reachability is osis data.** A node's key, addresses and relays are its own entry in the `dial.0` of things others read. No other data names addresses.
 - **Consent to show an IP**: any positive act toward a node (sharing, a link, adding a contact, choosing a relay) is consent to show it this node's address. Settings that narrow this: issues/privacy.md.
 - **A transport key is not a signing key.** Else every blind store and relay would learn which node wrote what. A dialer uses a new key each time, and proves what it acts for inside the session.
-- **One listening key**, which can be changed at will (`Osis::rotate_peer_address`). A removed contact keeps knowing it until then: nothing rotates it by itself. Since it is the same key everywhere, a reader may learn that another reader's node also keeps some thing in a blind store.
+- **One listening key**, which can be changed at will (`Osis::rotate_peer_address`). A dropped contact keeps knowing it until then: nothing rotates it by itself. Since it is the same key everywhere, a reader may learn that another reader's node also keeps some thing in a blind store.
 - **An address pins a key**, so no certificate authority is needed and nobody in the middle can pose as the node.
 - **LAN discovery is our own**: a key made fresh for each network joined, and a port. Ordinary discovery would announce one stable key on every network, which lets anyone track the device.
 

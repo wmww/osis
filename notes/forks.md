@@ -6,12 +6,12 @@ The rules: spec/validity.md §1.5, §5. Why a loop is the fork: notes/studies/re
 **Principle: a side is an ordinary view.** A node runs the ordinary rules over what it holds plus its **trust set**, the takings it believes. Its state follows from both. Forks are permanent, and no rule waits for one to settle.
 
 ## Ground rules
-- No authority above the admins, nothing hidden, nothing a user may want to change fixed into a thing. The mint admin is history and has no power once removed.
+- No authority above the admins, nothing hidden, nothing a user may want to change fixed into a thing. The mint admin is history and has no power once revoked.
 - A node reading a forked thing is on a side or holds it **pending**. Its side comes from what it alone knows: its own act, or what it held first. Failing those it waits for its user. Only there do nodes stop agreeing. A user can switch back and forth, slowly if need be.
 - **One side per party**: a party's writes go to its side. None is kept on both because its writer holds roles on both.
 - Default sides take the simplest rule that finds the honest party where the node can tell.
 - "Contained" is about the code, not the damage: a fork may do wide harm, but its handling must not spread. Fix the design rather than an odd case.
-- **Not prevented**: a hostile party acting with a node's own keys; a wrong default sealing keys to a hostile party; a current admin Q that Y left in place quietly undoing Y's removal of Q's friend (Y should have removed Q too); a removed node erasing and having to fetch again if that turns around; role history growing; a removed admin raising a warning.
+- **Not prevented**: a hostile party acting with a node's own keys; a wrong default sealing keys to a hostile party; a current admin Q that Y left in place quietly undoing Y's revoke of Q's friend (Y should have revoked Q too); a revoked node erasing and having to fetch again if that turns around; role history growing; a revoked admin raising a warning.
 
 ## The coherence rule
 No rule names the other side or asks whether a fork is open, except in three places:
@@ -24,50 +24,50 @@ No rule names the other side or asks whether a fork is open, except in three pla
 ## Trust and choosing
 - **Trust is what stood after the last batch**, so nothing records a default side: a side is what the node read before the fork came, or its own act.
 - **One batch is one moment** (`Engine::begin_batch`, else a writer step). Own unasked writes wait for its end, else one would be written on a reading the batch never stood on.
-- **Kept on disk** are only the trusted takings undecided in the open reading (`records::SIDES`). At an open all that stands there counts as trusted. Trust moves once what was held is given (`Core::resumed`) and before anything that waited is taken in: a removal that fell due while the node was closed is a batch of its own, else it would find no side.
+- **Kept on disk** are only the trusted takings undecided in the open reading (`records::SIDES`). At an open all that stands there counts as trusted. Trust moves once what was held is given (`Core::resumed`) and before anything that waited is taken in: a revoke that fell due while the node was closed is a batch of its own, else it would find no side.
 - **A choice** is one transaction that judges everything again. Nothing is fetched for it but what newly counts and is missing.
-- **Answering one's own removal** needs a path to state, which the reading does not give: `Core::trusting_path` reads as without the takings the answer takes out.
+- **Answering one's own revoke** needs a path to state, which the reading does not give: `Core::trusting_path` reads as without the takings the answer takes out.
 - **Told**: once per taking come into an open fork on what the node reads. Forks that trust settled are listed, not told.
 - **The list** is limited in takings. Each author's first comes before anyone's second, so a flood hides nobody else's.
 - **What a node takes reads no side**: every role commit that could have applied is held and handed on (spec/validity.md §1.9). But readers of two sides share nothing, so most of the other side's comes only through a blind store, or once that side is taken (issues/readers-of-two-sides-share-nothing.md).
 
 What follows:
-- A removal counts as arrived when it is taken in, not when it is first seen. So a hostile admin X can pick a third node's side: X rewrites its own grant, gives that only to Y, and Y's removal waits elsewhere until X lets the write go. Counting from first sight would give the side to whoever plants a removal.
-- A node chooses only by its own writes. Another node of the account that got the backdated removal first takes that side until its user switches.
+- A revoke counts as arrived when it is taken in, not when it is first seen. So a hostile admin X can pick a third node's side: X rewrites its own grant, gives that only to Y, and Y's revoke waits elsewhere until X lets the write go. Counting from first sight would give the side to whoever plants a revoke.
+- A node chooses only by its own writes. Another node of the account that got the backdated revoke first takes that side until its user switches.
 - Pairing passes on no trust, and nothing follows another node's choice.
 - A new or long-offline node gets both at once and has no side.
 
 ## Pending and ending
 - **Pending** covers the forked thing and all that it holds roles on. It is kept as in a blind store: it syncs, its keys stay, it can be neither read nor written, and the node does no upkeep on it.
-  - It is that wide on purpose. Counting only what the node reads through the forked thing lets a node with its own grant on Y act on Y by one side, and box the forked actor there.
+  - It is that wide on purpose. Counting only what the node reads through the forked thing lets a node with its own grant on Y act on Y by one side, and seal keys to the forked actor there.
   - Rejected: showing what every side agrees on. It needed three rules of its own.
-  - The price: a removed admin can blank a thing and what it holds roles on, at new and long-offline nodes, until their users choose. It never takes it. For a fork on an account that is everything the account reaches. A node with nobody to ask stays pending.
-- **An end for everyone**: a list names nothing that fell at its writer (spec/validity.md §1.8), so an admin of one side who removes a party of the other ends the fork at every node, until somebody removed dates back a removal of that admin (issues/fork-ends-when-a-party-is-removed-everywhere.md).
+  - The price: a revoked admin can blank a thing and what it holds roles on, at new and long-offline nodes, until their users choose. It never takes it. For a fork on an account that is everything the account reaches. A node with nobody to ask stays pending.
+- **An end for everyone**: a list names nothing that fell at its writer (spec/validity.md §1.8), so an admin of one side who revokes a party of the other ends the fork at every node, until somebody revoked dates back a revoke of that admin (issues/fork-ends-when-a-party-is-removed-everywhere.md).
 
 ## Keys and content on a side
-- **Keys follow the reading**: a key resting on a removal this side does not apply counts for nothing here (spec/keys.md §1), for the forked thing and for all that reads through it. Each side makes its own, boxed to its own actors, so no write made on a side is read by the party that side removed. `ForkKeys` and `fork_above.py` fail where a key counts wherever its writer does: the sides rotate against each other without end.
+- **Keys follow the reading**: a key resting on a revoke this side does not apply counts for nothing here (spec/keys.md §1), for the forked thing and for all that reads through it. Each side makes its own, sealed to its own actors, so no write made on a side is read by the party that side revoked. `ForkKeys` and `fork_above.py` fail where a key counts wherever its writer does: the sides rotate against each other without end.
 - **Content follows its author's path**, whatever side made its key. A writer both sides know reads and writes on both. A part a node could open only by the other side's keys waits (spec/keys.md §10 Another side's), so switching back and forth never hands one side's writes to the other.
 - **What was made before the fork** is shared. Once a fork is over, the winner's keys carry the loser's, and what was written there is read.
 - Nothing below the judging of roles feeds back into it. Letting a defeated lowering's keys decide which grants count has cases with no answer.
 
 ## Blind stores
 A node keeping a thing in a blind store has no side: it reads nothing, and acts only for others, who each have theirs. So it asks what may be on some side, by two readings per contested grant, however many sides there are (spec/validity.md §5.3): a role, a stamp, and a delete that surely may or rests on the stamp's own grants.
-- **It may not take a side.** Sides differ in what is valid before anything signed says so. A store with no order to go by takes the side of whoever dated lowest, the removed admin.
-- **It may not ask for what all sides allow.** Then no removal would take effect while a fork stands, which a removed admin starts at will.
-- The price: a writer on one side cannot delete there what one on the other stamped, so a purge may wait for the fork. And it is still a little wider than the sides: a role put together from sides that differ in two contested grants is served too. (To tell exactly is to ask whether any choice of removals makes a side with it, which grows with the product of the forks.)
+- **It may not take a side.** Sides differ in what is valid before anything signed says so. A store with no order to go by takes the side of whoever dated lowest, the revoked admin.
+- **It may not ask for what all sides allow.** Then no revoke would take effect while a fork stands, which a revoked admin starts at will.
+- The price: a writer on one side cannot delete there what one on the other stamped, so a purge may wait for the fork. And it is still a little wider than the sides: a role put together from sides that differ in two contested grants is served too. (To tell exactly is to ask whether any choice of revokes makes a side with it, which grows with the product of the forks.)
 - **Spent keys** are asked the same way. A key that counts on some side alone is kept as frozen. One that a side needs may still go where a key that surely counts carries it: that one stays, and a writer carries it on (spec/keys.md §7).
 
 ## Coming back after erasing
-Designed, not built. A node removed under its default side erases like any removed node. If that turns around it syncs again, and what nobody kept is lost. A node that wrote its own removal keeps its data, as it is on its own side. The one rule: a removal whose list drops another's removal of G reaches G as a grant does, by G being told or by what G still syncs.
+Designed, not built. A node revoked under its default side erases like any revoked node. If that turns around it syncs again, and what nobody kept is lost. A node that wrote its own revoke keeps its data, as it is on its own side. The one rule: a revoke whose list drops another's revoke of G reaches G as a grant does, by G being told or by what G still syncs.
 
 ## Why no top authority
-A removed holder can sign two conflicting writes and controls all that is in them: dates, hashes, lists. A rule reading only signed data has three outcomes: the removed holder picks the winner, nobody wins, or someone else's signature decides. Age cannot limit it without breaking "state follows from what is held".
+A revoked admin can sign two conflicting writes and controls all that is in them: dates, hashes, lists. A rule reading only signed data has three outcomes: the revoked admin picks the winner, nobody wins, or someone else's signature decides. Age cannot limit it without breaking "state follows from what is held".
 
 An irremovable top admin fixed in the record would settle it, and was the first design. Its other jobs (naming the tid, inheritance, derived keys) need only a record and an ordinary mint admin (notes/mint-admins.md).
 
 Weighed:
-- **A. The earliest date wins**: a removed admin can take the thing back.
-- **B. A mutual removal removes both**: one hostile admin can wipe out all of an account's.
+- **A. The earliest date wins**: a revoked admin can take the thing back.
+- **B. A mutual revoke revokes both**: one hostile admin can wipe out all of an account's.
 - **C. A top role above admin that can be handed on**: two hand-offs at once make two, and an account's nodes lose power over its things.
 - **D. A majority of the other admins**: is B below three admins.
 - **E. An optional witness** that orders role changes: the only real prevention, and a trusted party unless one opts in.

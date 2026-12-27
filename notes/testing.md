@@ -45,7 +45,7 @@ They run when Tess asks, never on a coordinator's own initiative, and only while
 ## Test design
 Why tests are shaped so: notes/principles.md, Testing. When writing one:
 - It names the spec rule or property it checks, and fails with that rule's code undone. Steps go in the body.
-- Oracles compare observables: reads, rosters, promised history, errors. Best-effort calls (undo availability, `commits()`, `changed()`, `Change.origin`) are never compared across nodes. An excuse comes from the generated history, never from the node under test.
+- Oracles compare observables: reads, grants, promised history, errors. Best-effort calls (undo availability, `commits()`, `changed()`, `Change.origin`) are never compared across nodes. An excuse comes from the generated history, never from the node under test.
 - A generator does not steer around a known difference: a failure is a design question.
 - A test asserting an absence first asserts the presence that makes it meaningful (the node had entered, it read before).
 - An ignore takes every assertion in the test with it: split out a check of another property first.
@@ -54,7 +54,7 @@ Why tests are shaped so: notes/principles.md, Testing. When writing one:
 **Keeping it cheap**: test rules at the engine or perm layer, or through a sync module's plain-value functions; use a full world only where crossing modules is the point. Copy a shared starting world (notes/test-harnesses.md, Copied worlds). Use a size just past the threshold the test is about (stored states page past 3 KiB), or small pages (`PageParams::set_test`). Only less work shortens the default tests: shrink, merge, move or delete a test over about 1 s.
 
 ## What finds bugs
-Reading finds most: reviews, audits and simplification passes found several times more product bugs than every seed run together. Next come new targeted tests for a change and dogfooding. Rerunning old seed ranges finds almost nothing. Most bugs seeds found had no clear rule behind them, and each chase ended in a study that found one shared cause, never in more seeds. So keep a job's sizes small, study an area after its second seed fix, and spend time on reading. In osis-sync, ask what a hostile peer or a removed party controls: state it grows without bound, authority or information it states without proof, clocks and restarts.
+Reading finds most: reviews, audits and simplification passes found several times more product bugs than every seed run together. Next come new targeted tests for a change and dogfooding. Rerunning old seed ranges finds almost nothing. Most bugs seeds found had no clear rule behind them, and each chase ended in a study that found one shared cause, never in more seeds. So keep a job's sizes small, study an area after its second seed fix, and spend time on reading. In osis-sync, ask what a hostile peer or a revoked party controls: state it grows without bound, authority or information it states without proof, clocks and restarts.
 
 ## Models
 Independent oracles in core/test/, written from spec/ and never from code; the implementation never depends on them and they are never patched to match it.
@@ -63,7 +63,7 @@ Independent oracles in core/test/, written from spec/ and never from code; the i
 - **TLA+** (core/test/tla/): built to settle a design question, and kept only while that question is open. Each module's README gives its instances, assumptions and results, and each keeps a negative control that must fail. Run `core/test/tla/run.sh <module> [cfg...]` when a model or its spec sections change; more than one worker goes through `tools/heavy`.
 - **Retired models** that notes cite by name are in git: held-model at `a3678cccca`, the TLA modules rotation, depcarry, depjoint and others at `c4f50a4a23^`, the Python key models served, withheld and taken at `6449c0e2a7`, OpensVerdict and OpensLevels at `5ddcce8e71`, NetStream, NetShared, OpensRestore, OpensWants, Converge, Incarnation and Routes at `296dcb546f`.
 
-A new TLA+ model is best written by a fresh agent given only spec/: tiny bounds, crypto as access, each property citing its spec sentence. Not modelled in TLA: clock skew, purge classes, timeouts, signals, write and admin rotation, departures inside a holder, `until` in rotation, link keys, `secrets.0` compaction.
+A new TLA+ model is best written by a fresh agent given only spec/: tiny bounds, crypto as access, each property citing its spec sentence. Not modelled in TLA: clock skew, purge classes, timeouts, signals, write and admin rotation, leaves on an actor above, `until` in rotation, link keys, `secrets.0` compaction.
 
 ## Conformance vectors
 core/test/vectors/README.md has the format. Only `cbor/values.vec` and `padme/padme.vec` are files; the rest are generators run in memory, as a committed vector would only compare the implementation with its own past until the wire format is stable. A new encoding lands with a generator in `subjects/<subject>.rs`, registered in `subjects::GENERATED`; what a decoder must refuse goes in its crate's table of refusals instead (issues/untested-rules.md).

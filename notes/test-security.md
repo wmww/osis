@@ -13,9 +13,9 @@
 - What a blob's length or a blind store's device gives away is mostly untested (issues/sync-tests-owed.md).
 
 ## Security reviews
-**Crypto, keys, perm and the role flows** were reviewed and found sound: signature domains, sealed and symmetric boxes, history boxes, wraps and blob keys, wiped payloads, file modes. Invariants worth knowing before changing them, each tested:
-- Secrets from boxes not yet judged are for reading only until an applied, valid box carries them. Every getter used to encrypt skips them.
-- A reader's may-grant grant may neither write boxes others use nor lower, change or exceed grants.
+**Crypto, keys, perm and the role flows** were reviewed and found sound: signature domains, sealed keys, history entries, wraps and blob keys, wiped payloads, file modes. Invariants worth knowing before changing them, each tested:
+- Secrets from sealed keys not yet judged are for reading only until an applied, valid sealed key carries them. Every getter used to encrypt skips them.
+- A reader's may-grant grant may neither write sealed keys others use nor lower, change or exceed grants.
 - A register write at the root of `keys.0` or `secrets.0` is refused.
 - What a lowering lists is trusted from its author.
 

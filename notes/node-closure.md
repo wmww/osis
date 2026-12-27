@@ -1,10 +1,10 @@
 # The node closure (engine)
 > Summary: How the engine holds spec/sync-set.md §1-§2: the design rules, who owns each stored row, the closure kept by edits, the role a node acts with, how a grant is learned, writing only what is held, fetching again, what is held of a commit's parts outside the closure.
 
-**Principle**: a node holds exactly what its node thing reaches by strong references. The structure (`closure/mod.rs`) is kept by edits, each costing what it changed.
+**Principle**: a node holds exactly what its node root reaches by strong references. The structure (`closure/mod.rs`) is kept by edits, each costing what it changed.
 
 ## Design rules
-- **A strong grants nothing.** It says the target belongs to this closure, and anyone knowing a tid may write one. Removing one removes nothing.
+- **A strong grants nothing.** It says the target belongs to this closure, and anyone knowing a tid may write one. Removing one revokes nothing.
 - **A thing goes when its last reference goes.** That is the intended result, never a risk to design around.
 - **A weak keeps nothing.** What a node keeps outside its closure is only what held things need (spec/history.md §12).
 - **Core holds only what cannot be built correctly on top of it.** Home, contact lists and what is on my other nodes are built above.
@@ -18,13 +18,13 @@ Tess: every stored row is attributable to what the node holds, and releasing eve
 - **Things in the closure** own all that is held of them. One outside is kept only while a held thing needs it (`retention/needed.rs`), and then only its record, role parts and secrets.
 - **Store entries** belong to units being synced; **peer records** are bounded by a budget; the node's identity rows are always held.
 - **Derived rows** are owned by what they derive from, and follow it: never a sweep.
-- A copy kept after a removal belongs to the user, until erased.
+- A copy kept after a revoke belongs to the user, until erased.
 
 Releasing everything also leaves some things for a bounded time: deletion markers, and role changes under a former grantee's unit. Work per operation must not walk them (issues/many-units-cost.md).
 
 ## The structure
-- **The node thing** is the walk's start. No thing holds a role on it, so its references reach no other node. Its writes go in commits of their own, so no reader of a shared thing sees them.
-- Each thing reached is read or kept in a blind store, by the node's role on its roster, whether or not its key has come. One whose roster is not held is **wanted**. Every thing also brings the permissions units of its mint admin and its actors (`closure/units.rs`).
+- **The node root** is the walk's start. No thing holds a role on it, so its references reach no other node. Its writes go in commits of their own, so no reader of a shared thing sees them.
+- Each thing reached is read or kept in a blind store, by the node's role on its grants, whether or not its key has come. One whose grants are not held is **wanted**. Every thing also brings the permissions units of its mint admin and its actors (`closure/units.rs`).
 - Two trees share this: the node closure, and the sync set, where what another node of the account syncs leads nowhere.
 - Debug builds compare both with a walk from scratch. That check shares the rules, so they need behaviour tests.
 

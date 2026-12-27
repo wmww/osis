@@ -9,11 +9,11 @@ What every build must handle, whatever the arrangement of things, roles and refe
 
 ## Cost goals
 - Bytes transferred and stored are close to the size of what changed. A small commit carries a small fixed overhead; a thing never shared directly costs little more than its content.
-- Round trips: a small constant in the incremental case; a holder that missed key changes may need one per change.
+- Round trips: a small constant in the incremental case; a node that missed key changes may need one per change.
 - Nothing a node already holds is sent again. Data reachable from many places is stored and transferred once per node.
 - No unit must be synced whole: syncing one row, or one column, of a table is each efficient, without duplicating the table at rest or in transfer.
 - Every operation costs in proportion to what it changes, never to the size of what holds it, to total data, or to history.
-- Removing a holder costs in proportion to the rosters of what it could read and to those of its edits the other writers still hold.
+- Revoking an actor costs in proportion to the grants of what it could read and to those of its edits the other writers still hold.
 - A role change that arrives out of order (stamped before role changes a node already holds on that thing) may cost in proportion to the role history after it on that thing.
 - Connected nodes see each other's commits promptly, pushed, not polled.
 
@@ -31,6 +31,6 @@ Default tests run one operation at size n and at 10n and count its work, never i
 By hand, in release, each alone, as they read the resident set: osis `scale::multi_gb_value_streams`, osis-sync `memory::`; the engine has none now. Set `GLIBC_TUNABLES=glibc.malloc.trim_threshold=0:glibc.malloc.mmap_threshold=65536`. Known failures: writing a huge map holds it whole (issues/paged-state-loaded-whole.md), and so does writing a large value (issues/api-deferred.md).
 
 ## Performance budgets
-Targets, at 10^4 commits per aspect and 10^4 things per closure, release build, quiet box. Work beyond them needs a realistic case that misses them.
-- A local write, read or received commit: under 50 ms. Node open: under 1 s. A sync step after one new write: under 100 ms. A late or out-of-order commit: under 500 ms, so replaying one aspect whole is fine. Rare events such as a removal: a few seconds.
+Targets, at 10^4 commits per aspect and 10^4 things per closure, release build, quiet machine. Work beyond them needs a realistic case that misses them.
+- A local write, read or received commit: under 50 ms. Node open: under 1 s. A sync step after one new write: under 100 ms. A late or out-of-order commit: under 500 ms, so replaying one aspect whole is fine. Rare events such as a revoke: a few seconds.
 - A blind store on a laptop disk: at least 1000 entries of 1 KiB logged, and deleted, per second in batches of 64.

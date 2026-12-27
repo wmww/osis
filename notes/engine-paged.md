@@ -17,7 +17,7 @@
 - Still whole: some list edits whose base no longer matches. Each is counted in a cost span, and the paged tests assert none.
 
 ## Streamed apply
-Content parts are checked streaming and joined a page at a time, so no part is decoded whole. Only role-class parts are. How a delta was split never shows in events or history. The histories are played whole and in pages (tests/it/history/paged.rs).
+Content parts are checked streaming and joined a page at a time, so no part is decoded whole. Only role parts are. How a delta was split never shows in events or history. The histories are played whole and in pages (tests/it/history/paged.rs).
 
 ## Streamed readers
 - **Checked once**: a stored record holds only parts checked in full, so later reads decode without checking (`osis_crdt::Checked`, made only by `apply::checked`). Bytes received, pending or parked take the full check.
@@ -39,7 +39,7 @@ Every rebuild (so also a purge, or a late flip of validity); a collection coming
 - **A link is its writer's claim.** A writer can link another thing's piece, so a delete carries what the deleter proved: the **piece salt**, derived from the thing's secret and the blob's key, which the blob's prefix must match.
 - Reachability is counted by what moved (`engine/tree_refs.rs`). A link is counted by what opens it, or a link with a wrong key would hide the tree the right one opens.
 - Judging needs the tree nodes, not the chunks. A node with no copy left anywhere blocks that thing's judgements at this node.
-- A body dropped as invalid frees nothing: a holder judging it valid still logs it.
+- A body dropped as invalid frees nothing: a node judging it valid still logs it.
 - **Repair** (spec/sync-store.md §1): a co-writer's concurrent reuse can lose a piece. `Engine::relink` then writes the affected positions again. It is an ordinary write, so it overrides an unseen edit of those positions. Not repaired: set elements, map keys, values whose own delta was compacted.
 
 Rejected: counting references at stores, or deleting bottom-up in rounds (both show a blind store the tree's shape); encrypting every reused piece again (cost in proportion to the value).

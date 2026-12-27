@@ -1,5 +1,5 @@
 # Reference index
-> Summary: The engine's rebuildable index of references in held data (`engine/refs.rs`, `refs/kept.rs`): what counts, large values, and references in kept history. It serves backlinks and the closure walk.
+> Summary: The engine's rebuildable index of references in held data (`engine/refs.rs`, `refs/kept.rs`): what counts, large values, and references in accessible history. It serves backlinks and the closure walk.
 
 **Principle**: a row says exactly what the held state of an aspect references now. It changes in the transaction that changes the state.
 

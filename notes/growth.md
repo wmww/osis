@@ -11,20 +11,20 @@ Tests: engine `sessions::`, osis-sync `growth::`, engine `scale::`. Numbers belo
 Each has an issue, or should be raised when touched.
 - **Map and set removals** leave a tombstone each (10 to 40 B) until the collection is replaced. A path `put` over a live key is a removal: 27 B in one session, 72 B when each is a new session. issues/zero-growth.md.
 - **Deleted text and list elements** leave 3 to 4 B each in the snapshot until a reset, since placing an element needs its ancestors. Each session with surviving text leaves about 36 B. issues/zero-growth.md, Sequence dead records.
-- **A removal's list** names every commit of the removed party its writer still held, at 32 B each, and outlives those commits. Addenda repeat it per writer. They travel with every unit that needs them as evidence. issues/zero-growth.md, issues/removal-list-cost.md.
-- **Hostile role commits**: every reader keeps and logs a removed admin's backdated ones whole, and no cap applies. issues/resource-limits.md.
+- **A revoke's list** names every commit of the revoked party its writer still held, at 32 B each, and outlives those commits. Addenda repeat it per writer. They travel with every unit that needs them as evidence. issues/zero-growth.md, issues/removal-list-cost.md.
+- **Hostile role commits**: every reader keeps and logs a revoked admin's backdated ones whole, and no cap applies. issues/resource-limits.md.
 - **Pending copies** that a source keeps showing. issues/resource-limits.md.
 
 ## Grows with role history
-Inherent while the roster's history must be judged from scratch (spec/commits.md §2).
+Inherent while the grants' history must be judged from scratch (spec/commits.md §2).
 - **Grant writes** in `roles.0` are never compacted: about 370 B each, plus the list of a lowering. A node that starts holding a thing fetches and judges all of them.
-- **Rotations**: each stays as a header, about a hundred bytes in all, for good, and one that does not count (the losing side's of a fork, a removed writer's) as its record too, 1.3 KB and the names of its boxes. Another's records, boxes and history go once a newer key carries what they did (spec/keys.md §9), so a thing holds its last keys' boxes, over 1 KB per reading actor. A key stays while a box elsewhere is sealed to it, or a held write under a key that never counted names it.
+- **Rotations**: each stays as a header, about a hundred bytes in all, for good, and one that does not count (the losing side's of a fork, a revoked writer's) as its record too, 1.3 KB and the names of its sealed keys. Another's records, sealed keys and history go once a newer key carries what they did (spec/keys.md §9), so a thing holds its last keys' sealed keys, over 1 KB per reading actor. A key stays while a sealed key elsewhere is sealed to it, or a held write under a key that never counted names it.
 - **Secrets opened**: one row per key of a thing read.
 - **Role commits that apply nothing** (written beside a lowering, or on a fork's losing side) are held whole, logged and served, where a part could have applied (spec/validity.md §1.9): a later arrival may make them count.
 
 ## Grows with something a user chose
-- Kept history: every body, plus a row of about 80 B per replaced one. Signals are history from the moment they are written.
-- A removal that says retain: the copy at the removed node.
+- Accessible history: every body, plus a row of about 80 B per replaced one. Signals are history from the moment they are written.
+- A revoke that says retain: the copy at the revoked node.
 - A replaced setting (`retention^.0`), one body per change by an admin, while the aspect has had history since.
 - Lasting headers (spec/history.md §8): about 300 B per permanent delta purged.
 - Purge requests: the header and its `purge.0`, never compacted (spec/history.md §8 Reaches every node), at every node and under every unit of the thing: an entry of about 450 B naming one commit, and 90 B more per further one, whatever is purged, for good, also once what they name has ended (issues/zero-growth.md). Each grant without history has every one encrypted again (spec/keys.md §10 A purge request). A wide request is read by each later write of its aspect (issues/long-aspect-cost.md).
@@ -39,4 +39,4 @@ Inherent while the roster's history must be judged from scratch (spec/commits.md
 - **Rows derived from held data** (references, pages, held writes, history cursors, indexes) go with the data and can be rebuilt.
 - **Notifications**: a bounded number per kind and hour, kept 30 days.
 - **Expired and purged parts**: a row of about 33 B each, until a snapshot covers them and the commit is forgotten.
-- **A superseded body at a blind store** stays until somebody with the purge right holds a snapshot covering it.
+- **A superseded body at a blind store** stays until somebody who may purge it holds a snapshot covering it.

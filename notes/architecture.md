@@ -9,7 +9,7 @@ One workspace. `core/base` is the crate `osis-base`, and so on. A crate depends 
 | layer | crate | contents |
 |---|---|---|
 | 0 | `osis-base` | values, canonical CBOR, ids, time, limits, chunking, hashing, `memo` (stamps and memos), `costs` |
-| 1 | `osis-crypto` | primitives, key derivation, key actors, boxes, wraps, the challenge by which a peer shows it reads an actor |
+| 1 | `osis-crypto` | primitives, key derivation, key actors, sealing, wraps, the challenge by which a peer shows it reads an actor |
 | 1 | `osis-crdt` | merge encodings, deltas, join, read, diff, paging |
 | 1 | `osis-perm` | the role rules over an abstract held set |
 | 1 | `osis-transport` | `Transport`: QUIC, P2P, LAN discovery, the unix socket, the in-process test net |

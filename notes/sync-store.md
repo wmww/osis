@@ -27,7 +27,7 @@ Only units kept in a blind store have caps (`caps^.0`). Role entries count towar
 
 ## What peers can make it keep
 - A delete of something not held writes nothing, so deletion markers never outnumber what was held.
-- The store judges no stamp: its caller says whether one is taken, by the roster held as the entry enters.
+- The store judges no stamp: its caller says whether one is taken, by the grants held as the entry enters.
 - A peer's stamp that does not verify replaces none held.
 - Entries a reader pulls are kept with no bound per peer.
 

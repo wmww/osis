@@ -7,7 +7,7 @@ Commands and flags are documented in `cli/src/args.rs` (`osis --help`). The valu
 - **One call**: a command is one API call plus parsing and printing. What the API lacks says "not built yet: NAME", never a workaround here. A call that only means something while its process lives (`keep_alive`, `edit_text`) has no command.
 - **Store**: `-s DIR`, else `OSIS_STORE`, else `$XDG_DATA_HOME/osis/default`. The store directory also keeps the list of registered schema files. There is no other CLI state.
 - **Daemon**: when the store is locked, the command runs inside the process holding it, over its socket, with the same output and exit codes (notes/client-port.md).
-  - It tries once. The holder may be an app that serves no socket, and retrying would make every such call wait.
+  - It tries once. Whoever holds the lock may be an app that serves no socket, and retrying would make every such call wait.
   - `--timeout` does not cover reaching the daemon, so a loaded machine never turns a command into "in use".
   - `inspect`, `serve`, `init` and `pair join` cannot run this way.
 - **Network**: a command that talks to other nodes opens the store with sync on. Others stay local, and what they wrote goes out with the next networked one. One with sync on is on the LAN too (`--no-lan` keeps it off): whoever it waits for may be reachable only there. `--dial ADDR` adds an address for that run.
@@ -15,8 +15,8 @@ Commands and flags are documented in `cli/src/args.rs` (`osis --help`). The valu
 - **Futures**: a command that waits on other nodes races `--timeout`, 30 s by default, and exits 6. `--timeout 0` means no limit. A link that could not be checked in time says trying again is safe, since nothing says it is bad.
 - **Delivering commands**: a grant waits until what it wrote is held by a node that may hold the thing. Output comes first. On timeout the write is still durable and goes out later.
   - A link waits for nobody: it gives a role to no one yet, and waiting could never say anything true about it.
-  - A removal or a leave gives nobody anything, so it waits for nothing.
-  - A grant to a holder whose nodes do not yet hold the thing runs to the timeout.
+  - A revoke or a leave gives nobody anything, so it waits for nothing.
+  - A grant to an actor whose nodes do not yet hold the thing runs to the timeout.
   - `sync` is the same wait by itself.
 - **Streaming** (`watch`, the `--follow` forms, `serve`): runs until `--count` changes, `--timeout` or a signal. The first signal closes the store cleanly and exits 0.
 - **`serve`**: prints its listening addresses, then its socket's URL once it takes clients. A script waits for that line: a command run sooner opens the store itself, and the daemon fails to start. A closed stdout does not end it.
@@ -47,7 +47,7 @@ alias  := "me" | "node" | "$" name   (input only)
 typed  : timestamp := RFC 3339 (bare; `T` separator; real calendar dates; printed UTC, ms when nonzero; ints accepted)
          duration  := "-"? (digits ("d"|"h"|"m"|"s"|"ms"))+   (printed largest unit first; "0s")
 ```
-- `me` is the person's account (osis-account; `whoami` prints it and `node`, the node thing): the default mint admin and holder of `create`, `leave`'s default holder, `link redeem`'s joiner. A client with a thing of its own: that thing; a node acting for no account: its node thing. `init` makes the node and its account.
+- `me` is the person's account (osis-account; `whoami` prints it and `node`, the node root): the default mint admin and holding thing of `create`, `leave`'s default actor, `link redeem`'s joiner. A client with a thing of its own: that thing; a node acting for no account: its node root. `init` makes the node and its account.
 - A struct prints as a map with field names (unknown ids numbered); untyped it is a map with int keys. Option is `#none` / `#some(v)`. Timestamps outside years 0..=9999 print as ints.
 - Whitespace anywhere between tokens; trailing commas allowed; duplicate map keys or set elements are errors; `null` is not a value. JSON input works where unambiguous: string-keyed objects read as maps, or with a schema as the struct.
 - Paths: `.name`/`.id` field, `#name`/`#id` case payload, `[i]` list index, `[value]` map key, `{value}` set element; concatenated; empty = the aspect.

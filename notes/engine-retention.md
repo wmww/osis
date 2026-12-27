@@ -26,12 +26,12 @@ Whether a dropped part stays dropped, and why, is one verdict of what is held (`
 ## Covers
 A cover drops a body when it carries every live write of it and the body is past its keep bound, judged per part. Every duty to write one only decides who writes it.
 - Of two equal snapshots at one time only the lower ID covers, or each would drop the other.
-- Covering is judged by the join, on canonical bytes, never by a frontier alone: a snapshot can carry writes past its frontier.
+- Covering is judged by the join, on canonical bytes, never by its `Frontiers` alone: a snapshot can carry writes past them.
 - **A snapshot's facts are the join of every held statement** (who may purge a write, whether it goes on replace), so a hostile writer's false one never keeps another writer's snapshot from covering: it narrows who may purge, marks a write, and never widens. A false payload still keeps it from covering (issues/false-copies-loop-covers.md).
-- A snapshot's frontier lists the sessions in its state, walked from the held snapshots' frontiers, not from the first counter: a forgotten commit leaves a hole there for good.
+- A snapshot's `Frontiers` list the sessions in its state, walked from the held snapshots' `Frontiers`, not from the first counter: a forgotten commit leaves a hole there for good.
 
 ### Own live bodies
-A node drops its own live write only under its own cover. Another writer's snapshot may later count for nothing, and once every holder dropped the write nothing brings it back.
+A node drops its own live write only under its own cover. Another writer's snapshot may later count for nothing, and once every node dropped the write nothing brings it back.
 
 ### Only a snapshot covers
 Two later whole replaces by a body's author could drop it too, saving a snapshot about every second write. But a snapshot vouches for what it carries, and a plain write does not: it can be purged or fall, and what it dropped must then come back.
@@ -44,9 +44,9 @@ A node that may write a snapshot writes one whenever a held body under purge on 
 - Replaced content lasts at a writer for no transaction, at a reader until a writer's snapshot arrives, and at a blind store until someone who may purge it next syncs.
 
 ### Forgetting covered commits
-A node forgets a content commit once every part was dropped as covered and nothing names its blob, or each compacted write would leave a header for good. To a removal it then reads as never received, so the remover's own cover must carry its live writes.
+A node forgets a content commit once every part was dropped as covered and nothing names its blob, or each compacted write would leave a header for good. To a revoke it then reads as never received, so the revoker's own cover must carry its live writes.
 
-**What this can lose**: a cover reaching a node before a removal that does not list it, then counting for nothing, loses the writes only it carried. Keeping the previous snapshot everywhere, or a receipt per covered commit, was rejected as too costly.
+**What this can lose**: a cover reaching a node before a revoke that does not list it, then counting for nothing, loses the writes only it carried. Keeping the previous snapshot everywhere, or a receipt per covered commit, was rejected as too costly.
 
 ## The compaction trigger
 A writer compacts once what a snapshot would free passes twice the snapshot's size (`retention/compact.rs`). Readers weigh nothing.
@@ -72,7 +72,7 @@ Deltas of an aspect leave in the order they were replaced, so each aspect keeps 
 Everything reads the setting through `history::of`. Leaving history is final, a late longer setting keeps only what was still in, and shrinking acts at once.
 - **Purge on replace is in the write**, as its expiry is: its writer fills it from the setting it holds. So nothing depends on which settings a node holds or when it hears them. What a writer that never held the purging setting wrote is plain content without history.
 - **Old settings are kept** while a delta written in their time could be in history, so as long as the aspect has history throughout, oldest dropped first, so the timeline has no gap.
-- Purge rights, purge on replace, `final` and the default expiry are the writer's defaults, not validity rules: a commit is valid with what it carries.
+- Who may purge, purge on replace, `final` and the default expiry are the writer's defaults, not validity rules: a commit is valid with what it carries.
 - **Signals** are in no state, so nothing covers them. They count as replaced when written and go at their keep bound.
 
 ## Gone writes and leftovers

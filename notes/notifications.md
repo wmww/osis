@@ -1,7 +1,7 @@
 # Notifications
-> Summary: Core's one channel for errors, warnings and events a user may want to know: signals the node fires on its own node thing. The kinds, how floods are bounded, when they are written, what a failed store leaves, who reads them.
+> Summary: Core's one channel for errors, warnings and events a user may want to know: signals the node fires on its own node root. The kinds, how floods are bounded, when they are written, what a failed store leaves, who reads them.
 
-**Principle**: a notification is a fire of `notification~0` on the node thing, by the node. Nothing holds a role there, so it never leaves the node. An app listens and reads history as for any signal, and the thing's setting says how long they are kept (30 days at first start). Nothing correct depends on anyone reading one.
+**Principle**: a notification is a fire of `notification~0` on the node root, by the node. Nothing holds a role there, so it never leaves the node. An app listens and reads history as for any signal, and the thing's setting says how long they are kept (30 days at first start). Nothing correct depends on anyone reading one.
 
 ## The aspect
 schema/core.osis; Rust types in osis-schema `core_types`. A notification has a kind, a message for a person, details for a developer, and a count with first and last times.
@@ -12,7 +12,7 @@ schema/core.osis; Rust types in osis-schema `core_types`. A notification has a k
 ## Kinds
 A new kind is a new case in core's schema, noted with `Engine::notify`.
 - `fork`: found on a thing the node reads, with the side taken, or none. `forks()` and `choose_side` stay: a listing of state, and an act.
-- `stranded`: the node can read nothing new of a thing until a holder gives it the keys.
+- `stranded`: the node can read nothing new of a thing until a node that has the keys seals them to it.
 - `lost_access`: read access ended by another's act. None for the node's own leave.
 - `refused`: data from another node refused. `own_write_invalid`: parts of an own commit judged invalid.
 - `store`: files readable by others, a commit set aside for a fault, or a last session that did not close.
@@ -35,4 +35,4 @@ A hostile peer can provoke reports without end, and each is a commit (`events::n
 The call answers `Storage` or `OutcomeUnknown` and the node closes; nothing more is written. A record written at open and removed by a clean close tells the next open that the last session ended badly.
 
 ## Who reads them
-The node alone, and a client acting as the node. A phone showing its server's warnings would need a role on the node thing, which is not allowed. Open for Tess: let it be granted, or have an app copy what it wants into an account's thing.
+The node alone, and a client acting as the node. A phone showing its server's warnings would need a role on the node root, which is not allowed. Open for Tess: let it be granted, or have an app copy what it wants into an account's thing.

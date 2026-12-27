@@ -6,7 +6,7 @@ The rules: spec/sync.md and spec/sync-*.md; bytes: spec/wire.md.
 ## Principle
 The engine owns plaintext and every judgement of what a thing carries. Sync owns ciphertext, connections and what peers showed. Sync reads the engine through `Engine` methods, most of them the facade's (notes/sync-facade.md), and the engine calls nothing of sync's. Every rule is driven by change, so an idle node does no work per unit.
 
-There is one kind of node. For each unit, a node reads it, keeps it in a blind store, holds it as an actor's permissions unit, open to anyone, wants it (its roster not held yet), or does not hold it (`osis_engine::sync::Holding`).
+There is one kind of node. For each unit, a node reads it, keeps it in a blind store, holds it as an actor's permissions unit, open to anyone, wants it (its grants not held yet), or does not hold it (`osis_engine::sync::Holding`).
 
 ## Crates
 - **osis-sync**: one step with no I/O. A module per area, each owning its state: `session`, `opens`, `store`, `read`, `leave`, `streams`, `redeem`, `status`, `life`, `driver`. Module docs say what each does; the notes below say why.
@@ -28,7 +28,7 @@ There is one kind of node. For each unit, a node reads it, keeps it in a blind s
 ## Classes
 Each statement of a unit says how its side holds it: reader, store, open (a permissions unit), or wanting it (`osis_proto::SourceClass`). Every rule reading a source goes by that. A change of class is a leave and a join, and the unit is read from the start.
 
-A permissions unit is named to a peer to which this node names a thing that reaches its actor, to one to which it names a wanted thing where it acts through that actor itself, and in answer to a peer that names it (`opens/share.rs`; spec/sync-opens.md §4 Naming). One named in answer alone counts for nothing: nobody waits for it (`Record::asides`). So nothing this node learned elsewhere of the roster of a thing it wants is told to a peer.
+A permissions unit is named to a peer to which this node names a thing that reaches its actor, to one to which it names a wanted thing where it acts through that actor itself, and in answer to a peer that names it (`opens/share.rs`; spec/sync-opens.md §4 Naming). One named in answer alone counts for nothing: nobody waits for it (`Record::asides`). So nothing this node learned elsewhere of the grants of a thing it wants is told to a peer.
 
 ## The sync notes
 - One per module: notes/sync-driver.md (and sessions), sync-opens.md, sync-store.md, sync-read.md, sync-leave.md, sync-streams.md, sync-status.md.

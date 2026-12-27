@@ -35,8 +35,8 @@ A thin client's every call goes to its node. With the node down a call fails `Ne
 - **One worker per node** serves every connection, so a slow call delays the others. Workers per connection would not shorten the worst stall, as a write holds the engine for its whole commit. A request never runs under the handle's lock: it would deadlock on re-entry.
 
 ## 3. Clients' things
-`add_client(admin, until)` mints a thing for the client, with the account as mint admin, and records it with a hash of its secret in `clients^.0` on the node thing. That entry stays there, read by no other node: it makes the node sign as itself for the thing named, so another node writing one could sign as this node (issues/settings.md).
-- **An ordinary thing.** The node administers it through the account, so a node removed from the account stops acting as it by the ordinary rules, and the thing keeps its grants.
+`add_client(admin, until)` mints a thing for the client, with the account as mint admin, and records it with a hash of its secret in `clients^.0` on the node root. That entry stays there, read by no other node: it makes the node sign as itself for the thing named, so another node writing one could sign as this node (issues/settings.md).
+- **An ordinary thing.** The node administers it through the account, so a node revoked from the account stops acting as it by the ordinary rules, and the thing keeps its grants.
 - **One rule**: every request and every send checks the client's entry, and every row runs on `Osis::act_as(thing)`. No scope or role is cached. `act_as` is crate-private, because sharing, sync and process-wide calls do not honour it yet (issues/act-as-several.md).
 - **What it may not read is `UnknownThing`**, exactly like an unknown tid. Any other answer would tell that the thing exists. A new `Reader` method must add its own hidden check: a gate on `Reader` alone has leaked reads.
 - **Writes are judged as built** (`check_confined`), not by the call that recorded them. A created thing's mint admin must be a thing the client's thing writes. A client writes no blob link: one to a hidden value would send that blob to readers of what it writes.
@@ -61,7 +61,7 @@ A thin client's every call goes to its node. With the node down a call fails `Ne
 ## Rejected
 - **A separate socket or program**: two transports, two logins, two lifecycles.
 - **A message kind per method**: every new method would change the wire.
-- **Signed capability tokens**: a second signature format and a removal list.
+- **Signed capability tokens**: a second signature format and a revocation list.
 - **Commits signed by the client**: it signs a header it cannot check without the node's code.
 - **Scope lists kept by the node**: two mechanisms for one thing, and a request would carry the node's full power. Acting as the client's thing makes the engine's role check the one bound.
 - **Thin nodes by default**: a node of an account can administer it, so a limited one needs another threat model.

@@ -23,14 +23,14 @@ Tables run at each transaction's end, in a fixed order, until no input has moved
 Each file's doc says what its table judges. What they do not say:
 - **Pend** (`apply::pend`; a stored copy: what it waits for). The waits are one function, read by the examination and the verdict alike, so a part waits exactly while its verdict says so.
 - **Walks** (`apply::walks`): the blobs a waiting part still lacks, taken on from as each blob is held.
-- **Validity** (`apply::validity`), with **purge rights** beside it. Keying purge rights by aspect was rejected: every write there would judge every part.
+- **Validity** (`apply::validity`), with **who may purge** beside it. Keying that by aspect was rejected: every write there would judge every part.
 - **Drop** (`retention::drops`; a dropped, invalid or timed part: the reason it stays dropped). One rule, `bounds::cover_due`, decides every covered drop, whoever makes it.
 - **Listing ends** (`engine::listing`): a listing may end with nothing held changing.
 - **Retention**: covers handed on, forgotten marks and names, carriers, who may write a snapshot, purge on replace, history cursors, freed links, owed snapshots, what nothing needs (`retention::needed`), the compaction trigger.
 - **Needed** waits for every pass in flight when a thing arrived, as the engine cannot tell which one brought it.
-- **Addenda** (`flows::addenda`): which commits a removal left out, then whether this node writes the list.
+- **Addenda** (`flows::addenda`): which commits a revoke left out, then whether this node writes the list.
 - **Paths** (`apply::paths`): the path entries of a split commit this node can open.
-- **Retake**: boxes kept out for want of a role, opened when the role comes.
+- **Retake**: sealed keys kept out for want of a role, opened when the role comes.
 - **For sync**: asks for missing parts (`waits::missing`), loose records, redelivery.
 
 ## Adding one

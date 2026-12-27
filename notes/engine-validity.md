@@ -1,7 +1,7 @@
 # Engine: validity
 > Summary: How the engine keeps every delta's validity a function of the held commits: judging again, one rebuild path, what snapshots vouch for, bodies whose cover fell, and the reads that can still differ when data was dropped.
 
-**Principle** (spec/validity.md §1): validity is a function of the held set. An invalid delta changes no value, and a node that held one reads as one that never did. Why removal works as it does: notes/removal.md.
+**Principle** (spec/validity.md §1): validity is a function of the held set. An invalid delta changes no value, and a node that held one reads as one that never did. Why revoke works as it does: notes/removal.md.
 
 ## Re-judging
 - Validity is a verdict table (`apply::validity::Table`) keyed by held commit. The role walk reports the commits whose verdict moved, so a lowering costs nothing per delta it does not reach.
@@ -17,7 +17,7 @@ Every flip of validity, drop other than as covered, strip and re-arrival rebuild
 A snapshot is judged along its stated path like any delta. An invalid one gives nothing, dates nothing and covers nothing.
 
 ### Carried writes
-A valid snapshot vouches for every write it carries; nothing is judged by the author a copy claims. So a removed writer's late write, compacted by an honest writer before it heard of the removal, stays until an admin resets it (issues/snapshot-keeps-late-removed-write.md). Differing copies of one write settle by a fixed order. Rejected: dropping a write because some snapshot's copy differs, which acts on a writer's word about others.
+A valid snapshot vouches for every write it carries; nothing is judged by the author a copy claims. So a revoked writer's late write, compacted by an honest writer before it heard of the revoke, stays until an admin resets it (issues/snapshot-keeps-late-removed-write.md). Differing copies of one write settle by a fixed order. Rejected: dropping a write because some snapshot's copy differs, which acts on a writer's word about others.
 
 ## Uncovering
 A body dropped as covered stays dropped while a held valid cover carries it. When a cover turns invalid, goes, or loses copies to a strip, what it alone carried is missing again and fetched. With no copy anywhere the write is gone at every node alike.
@@ -25,11 +25,11 @@ A body dropped as covered stays dropped while a held valid cover carries it. Whe
 
 ## Flips against dropped data
 The one way honest nodes can read differently: a lowering arriving late turns applied writes invalid, and one node dropped a body it would now need.
-- **The rule** (spec/history.md §10): a body dropped other than as covered counts as never received. So nodes holding the same bodies read alike, and one lacking a body gets it from any holder. Each new way of dropping reopens this class: fix it by this rule, not case by case.
-- **Rejected ways out**: making removal not act backwards (by arrival it is not deterministic, by a chosen peer it needs a coordinator, and by claimed time it still acts backwards); tying writes to keys (a key proves only the earliest time of a write); a time window on how far back a removal reaches (backdating is what removal must prevent).
+- **The rule** (spec/history.md §10): a body dropped other than as covered counts as never received. So nodes holding the same bodies read alike, and one lacking a body gets it from any node holding it. Each new way of dropping reopens this class: fix it by this rule, not case by case.
+- **Rejected ways out**: making revoke not act backwards (by arrival it is not deterministic, by a chosen peer it needs a coordinator, and by claimed time it still acts backwards); tying writes to keys (a key proves only the earliest time of a write); a time window on how far back a revoke reaches (backdating is what revoke must prevent).
 
 **Holes left**
 - A hostile writer signing two commits with one counter voids both, where both are known. A node that forgot the first counts the second.
 - Two clocks on either side of a keep bound or an `until` differ for seconds.
-- **Session-sources double removal**: a write a remover left out because a snapshot covered it is lost everywhere if that snapshot's author is then removed without listing it.
-- Writes a remover had not received are lost unless a witness lists them.
+- **Session-sources double revoke**: a write a revoker left out because a snapshot covered it is lost everywhere if that snapshot's author is then revoked without listing it.
+- Writes a revoker had not received are lost unless a witness lists them.

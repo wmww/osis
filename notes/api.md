@@ -12,7 +12,7 @@ Vocabulary is vision's and notes/terms.md. Units, keys in use and compaction are
 ## Handle and lifecycle
 - Clones of `Osis` share one node, which closes with the last. `close()` answers `Closed` once nothing of the node is left on any runtime, or `StillOpen` at once while other handles exist.
 - Without a `runtime` everything local works, and calls that wait for another node fail `Network`. `Config::dial` is a list of nodes to try: never a filter, never stored.
-- `node()` is the node thing; `author()` is what a handle writes as. There is no `me`: a person's is their account, which is a library's concept.
+- `node()` is the node root; `author()` is what a handle writes as. There is no `me`: a person's is their account, which is a library's concept.
 - `Time` is the one public time type. `now()` is the node's clock, which stamps commits.
 - Clients: notes/client-port.md.
 
@@ -59,7 +59,7 @@ A signal has no current value: it is fired, listed by `fired` and heard by `on_f
 One `Commit` type for all that is listed, heard or made (notes/listeners.md, The commit).
 - Listings are paged. A page does not yet say when commits may still arrive (issues/sync-unbuilt.md).
 - **Delete for everyone** is a purge, judged by who may purge each write (spec/history.md §2). Purging a live value shows what it had replaced.
-- **Undo/redo** go back over the handle's author's own commits in a scope. `revert(id)` is for another's. `undo_target` names what would be undone, for a button's label. Only kept history can be undone (notes/listeners.md, Undo touches only kept history).
+- **Undo/redo** go back over the handle's author's own commits in a scope. `revert(id)` is for another's. `undo_target` names what would be undone, for a button's label. Only accessible history can be undone (notes/listeners.md, Undo touches only accessible history).
 
 ## Large values
 Reads give whole values up to the limit; `stream()` holds a chunk at a time. Links never appear in values. `set_stream` still holds the value whole (issues/api-deferred.md).
@@ -74,12 +74,12 @@ A value names a thing only as `Strong` or `Weak`, and the compiler makes the wri
 Each call is one role commit made locally.
 - What a node holds is written with `Write::hold`. A grant alone makes no node hold anything.
 - `grant` never lowers: that takes `set_role`, which also changes keys. It needs the other known here (`UnknownThing`; `wait_known` waits for it) and tells them nothing: hand them `locator(t)`.
-- `may_grant` is a flag, up to the holder's own role. To let someone add readers only, give a thing read with the flag, and the person that flag on it.
+- `may_grant` is a flag, up to the actor's own role. To let someone add readers only, give a thing read with the flag, and the person that flag on it.
 - `GrantOpts::reads`: a new actor reads everything by default; one granted `FromNow` is shown what came before only by `Reads::All`.
 - **The public** is the actor `Actor::PUBLIC`, through the ordinary calls.
 - **Links**: `make_link` gives one with a secret, `locator` one without, which reaches only where the redeemer may already read. The link's thing is minted with an admin the caller names, so every node of the account can list and end it. `redeem` returns once this node holds the role. More: notes/links.md.
 - **Key actors** are granted by their `KeyActor`, shown as text. Making one, and acting by it, is not built (issues/recovery-design.md).
-- `actors` lists who holds a role, by every way; a node's own key actor is not listed behind its node thing. What this node does not know of an actor reads `ActorKind::Unknown`, never a guess. That a roster is not shown it does not say (issues/roster-not-shown-reads-empty.md).
+- `actors` lists who holds a role, by every way; a node's own key actor is not listed behind its node root. What this node does not know of an actor reads `ActorKind::Unknown`, never a guess. That a grants are not shown it does not say (issues/roster-not-shown-reads-empty.md).
 
 ### The last admin
 A call that would leave a thing with no **untimed admin** is refused (`LeavesNoAdmin`) unless it says that is meant. It is an option, not a second call. No reader judges it, so two admins leaving at once can still leave a thing with none (spec/permissions.md §1.6).
@@ -97,7 +97,7 @@ A library over this API (osis-account), not part of it: notes/accounts.md.
 - **Futures** resolve on any runtime and take no timeout: the caller wraps and drops them.
 
 ## Notifications
-Problems that are not the caller's error are signals on the node thing (notes/notifications.md).
+Problems that are not the caller's error are signals on the node root (notes/notifications.md).
 
 ## Errors
 Engine errors become API errors in one place. Peer-caused problems are notifications, never errors.
@@ -114,7 +114,7 @@ Stored data never fails a typed read. An unknown case or a wrong type reads `Non
 The API reports only authorship it can verify, from the signed header of a commit held here. A value known only from a snapshot reports the snapshot, or nothing. To keep proof of every author, keep the aspect's history for ever.
 
 ## Lowering and addenda
-A removal is stamped at once, with what its writer had received, and nothing waits before it. Other writers add what it left out; what reached no writer in time is lost. To keep more, `wait_synced` first, then remove anyway. Rejected: a timeout or a sync inside the call (slow by default, and it could not close the gap), and backdating a removal.
+A revoke is stamped at once, with what its writer had received, and nothing waits before it. Other writers add what it left out; what reached no writer in time is lost. To keep more, `wait_synced` first, then revoke anyway. Rejected: a timeout or a sync inside the call (slow by default, and it could not close the gap), and backdating a revoke.
 
 ## Footguns closed
 Keep them closed.

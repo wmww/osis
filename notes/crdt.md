@@ -12,8 +12,8 @@
 
 ## Reasons by area
 **Stamps and identity**
-- An ephemeral commit uses a second session, so forgetting it leaves no gap a snapshot's frontier could not pass.
-- Dots have a second form (commit ID, index) for nodes that sign with one shared key. With counters, any holder of the key could reuse another's dot.
+- An ephemeral commit uses a second session, so forgetting it leaves no gap a snapshot's `Frontiers` could not pass.
+- Dots have a second form (commit ID, index) for nodes that sign with one shared key. With counters, whoever has the key could reuse another's dot.
 - There is no commit DAG: causality is tracked within an aspect only.
 - A node never parks its own commit, though its clock may run ahead of its wall clock.
 
@@ -28,7 +28,7 @@
 - A chunk repair is an ordinary write with a fresh stamp. It can override an unseen edit, so it is limited to positions whose chunks are gone.
 
 **Removal**
-- A removal in a role-class map names its key. Elsewhere a tombstone names only dots, since an app's key is user content that must not outlive the entry.
+- A removal in a role aspect's map names its key. Elsewhere a tombstone names only dots, since an app's key is user content that must not outlive the entry.
 - A thing removed from a set is hidden by tid, so that a removal holds also where the add is held only as a header.
 - **Hidden writes go by a sweep**, which a writer commits before a snapshot, never in the join: a join that prunes them depends on order. What a later arrival could still show is not swept.
 
@@ -43,13 +43,13 @@
 
 **Sequences**
 - **Text deletes by a flag, lists by resetting the element.** Text content never changes, so clearing the flag restores it. A list element's content merges, and a flag would hide newer nested writes from nodes that started from a snapshot.
-- **Order comes from valid writes only.** An element anchored at an invalid one lands at the end. Keeping the invalid one as a hidden anchor let a removed writer keep steering the order.
+- **Order comes from valid writes only.** An element anchored at an invalid one lands at the end. Keeping the invalid one as a hidden anchor let a revoked writer keep steering the order.
 - A move writes positions only for the moved range's roots. A cycle of moves is broken by demoting the oldest, the one the other movers did not know about.
 - **Sibling keys**: undoing a move carries the restored write's old key, so the element returns exactly where it was.
 - Siblings sort newest first, so a newer insert lands nearer its anchor.
 
 ## Canonical form
-What the decoder accepts re-encodes and re-prunes to itself. So a delta has one byte form and carries nothing its own join would drop: a dropped write would still count for un-merge and frontiers, giving one delta two meanings.
+What the decoder accepts re-encodes and re-prunes to itself. So a delta has one byte form and carries nothing its own join would drop: a dropped write would still count for un-merge and `Frontiers`, giving one delta two meanings.
 - The depth limit is on the value as read, not on how the fragment nests.
 - Links compare by bytes here, though values compare them by content hash.
 
@@ -62,7 +62,7 @@ All converge.
 - A changed list entry the diff does not pair becomes a delete and an insert, losing concurrent edits to it. Apps that edit list entries concurrently use path ops.
 - Undo steps back through repeated edits of one position without judging which are in effect: a later edit by anyone to an equal value is overwritten.
 - Un-merge restores what an invalid write replaced only from bodies still held somewhere.
-- Forged copies of one write join by a fixed order, so every holder agrees on the forger's pick. That is no more than writing a new value.
+- Forged copies of one write join by a fixed order, so every node agrees on the forger's pick. That is no more than writing a new value.
 
 ## Rejected
 - Dropping tombstones after some time, or once every writer has seen them: nodes away longer diverge or lose edits, and an offline node stalls the second.

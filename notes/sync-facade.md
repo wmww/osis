@@ -25,5 +25,5 @@ Records travel in one blob per unit and kind (spec/sync-judgement.md §1). A sto
 
 ## Engine tables kept for sync
 - **Passes** (`cp/`): the last complete pass per unit. A want for one has a place in an order shared with arrivals, so only a pass begun after its cause meets it, whatever the clock reads.
-- Falls, self-removals waiting to go out, and what was checked of each blob.
+- Falls, self-revokes waiting to go out, and what was checked of each blob.
 - **Dial peers**: the `dial.0` entries of a unit's thing. `publish_dial` writes this node's.

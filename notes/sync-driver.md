@@ -6,7 +6,7 @@
 ## The step
 `Node::handle(input) -> Vec<Out>`: route the input to its module, settle that, let the engine write what it owes at the input's end, settle every module until none acted, decide dials and closes, then send.
 - **Order within a round** matters in three places: leave first, as all others follow what it writes; read before opens, so a write is logged before the opens it ends; opens before the modules that send.
-- **One step, one commit**: what a step writes, in the engine's store and sync's, is staged and lands once at its end, before any output is carried out (notes/local-store.md, Landing). A failed step lands nothing. So a step's writes to the disk do not grow with what it takes in, and a landing does not grow with what a removal reaches (notes/sync-leave.md, So much a step).
+- **One step, one commit**: what a step writes, in the engine's store and sync's, is staged and lands once at its end, before any output is carried out (notes/local-store.md, Landing). A failed step lands nothing. So a step's writes to the disk do not grow with what it takes in, and a landing does not grow with what a revoke reaches (notes/sync-leave.md, So much a step).
 - `Engine::follow` runs once per round, before the modules.
 - **It ends** because "acted" means only that a value another module reads has moved. Two modules undoing each other would loop for ever: debug builds panic (`Node::settle_bound`).
 - A step gives one wake, the earliest of all, replacing the one before.
@@ -31,7 +31,7 @@ Candidates, reasons and retries: the doc of `driver/dials.rs`.
 
 ## Links
 `Links { dial, send, close, read, wake }` is all a node needs of the world. Sync never learns how a peer is reached. `TransportLinks` is the product's; tests use an in-memory one.
-- Replacing a listener's keys closes sessions made under a key no listener has any more: a removed contact must not keep a live channel. Sockets stay open, as quinn cannot rebind a port in use.
+- Replacing a listener's keys closes sessions made under a key no listener has any more: a revoked contact must not keep a live channel. Sockets stay open, as quinn cannot rebind a port in use.
 - Connections up, ended and failed dials go to the `tracing` log, never to notifications.
 
 ## Sessions
