@@ -6,7 +6,7 @@
 The model is vision/permissions.md. The spec is written as built: spec/permissions.md §2, spec/commits.md §2, §4, spec/keys.md, spec/validity.md §3, spec/sync-judgement.md §2, spec/sync-opens.md §2-§6, spec/wire.md §4, §7, §11.2. The code still hides grants. Until it follows, its comments cite spec sections that are gone, and `tools/policy.py` lists them: the build clears that list, no allow entry does.
 
 ## What the checks found
-Models: core/test/tla/keys (`served.py`, `withheld.py`; README.md there).
+Models: core/test/tla/keys (`served.py`, `withheld.py`, `taken.py`; README.md there).
 1. **Serving by signature loses nothing** (modelled). A verifier that holds a removal refuses the party, at any depth and with no new key made. A challenge served one that had left or run out until the next rotation, and locked out a member that was behind.
    - One case is wider: Bob is removed from N, N is in M, and the verifier has M's next key but not N's removal. A signature lets Bob in, a challenge did not. Whoever holds the removal back can hold the key back with it, and then a challenge let him in too; an honest source gives both in one pass. He is given entries, and opens only what is under keys he had.
    - A new member gets in by naming M's permissions unit. Offering it only to a peer it already *shares* a thing with would lock it out, as the two share nothing yet: a node offers it to a peer it **may name** a thing to that reaches M, also a thing the peer's list left out (spec/sync-opens.md §4 Naming, Finding).
@@ -16,21 +16,28 @@ Models: core/test/tla/keys (`served.py`, `withheld.py`; README.md there).
    - A raise held back *inside an actor* that a removal's path goes through is not seen to be missing, today as then: issues/removed-party-reads-until-actors-rotate.md, 6.
 3. **Frozen is only "a commit of it pends"** (modelled), but it stays a third state beside counting and failing, and what is sealed to a frozen key is frozen too. Read as failing, or as never come, the key is handed to the removed party.
    - Found on the way: a key sealed to one **not heard of at all** was carried in the next key's history, so a server that kept M's removal and key back had M's removed party handed a key of T. spec/keys.md §7 forbids it now. `State::rests` takes a key with no record held to rest on nothing; it must tell a spent one, which a held header supersedes, from one not heard of. Read in the code, not replayed.
+   - What such a key kept from later readers comes back by a box (modelled, `tips` in `withheld.py`; spec/keys.md §9). Wim makes M's key j and X's key K sealed to it, Alice writes under K, and both keys fall with Wim. Alice, not in M, may not carry K, so she boxes it to whoever is granted X later. An actor boxed at K already gets no second box: M's box may be sealed to a key held back with a removal, and a new one would let the removed party in.
+   - It does not help a reader through M: it waits for a writer of X that heard of j. Where a hostile Wim made j up there is none, and M's members never read what Alice wrote under K.
 
 ## Traps
 - **A thing that never was an actor has no permissions unit**, whatever names it. Eve grants a role on her thing to the tid of Alice's private thing: a node of Alice's holding both must not serve its grants. A valid `actor.0` true of its own decides, never the roster naming it. A node that does not hold the thing cannot know that before it has the unit, so it asks for the unit of whatever a held grant names.
 - **Whoever asks holds nobody up** (spec/sync-opens.md §4 Answering). Rotations and drops wait for passes, so a stranger naming an actor's unit and then answering nothing would stop them if it counted as a source.
+- **A node that wants a thing names the units of all the actors it acts through beside it, at any depth**, before it is known who lists. The actor its key is on is not enough: `served.py` refuses it (`near`). To the peer they count as asked for, and to the node itself too: a stranger it names them to holds up none of its passes.
+- **A key that fell is boxed only where its own ends allow a history to carry it.** One made on the other side of a fork is no tip, or whom that side removed is boxed at it.
 - **Ended grants count for reach**, a thing's own history included, so reach only shrinks when a role commit stops giving.
 - Reading by an actor is not holding it: a node that reads X only through M still wants M's own unit for its boxes.
 
 - **A role commit's pages and list pieces travel with it**, in a permissions unit and to a blind store, without a stamp: some fifty grants to key actors page a `roles.0` part, and whoever lacks a page holds neither the commit nor any that names it.
 - **A dialer reads what an asker brings before it closes.** Alice dials Bob, whose grant she lacks: they share M's unit by his asking alone, and it holds the grant.
 
-## Open: rules to settle before the build
-Read from the spec, not modelled. Two more, on what a party can make others hold, are in issues/resource-limits.md (the actor granted by a removed admin; what a stranger pushes).
-1. **A new member that wants a thing is locked out.** Alice pairs a phone to her account A, then her laptop goes offline. A holds a strong to doc T, which is no actor and which the phone has not got. Bob has T, and has not heard of the phone. The phone names T as wanted. Bob finds no role for it, so names neither T nor A. The phone may name an actor only in answer (spec/sync-opens.md §4 Wanted), so never offers A's unit, which holds its grant. Both wait until some other node tells Bob. The key proof let it in. Best fix: beside a wanted thing a node also names the permissions units of the actors it acts through itself. That tells nothing of T's roster, and a peer that knows A's tid can read the phone off A's unit anyway; the property "A node wanting a thing tells nothing of it" is then to say so.
-2. **A removal that cuts the making of an actor hides itself.** Yan, an admin of M, makes M an actor, and T grants M a role. Xia, offline, removes Yan from M with a list that lacks the making. With the removal held the making is invalid, so M never was an actor and has no unit: no node serves the removal. Bob, who has T and M's unit from before, never hears of it and goes on serving Yan. Counting any making, valid or not, is no fix: a removed admin could date one back and open a private thing's later grants. Best fix: where a removal cut the making, the unit holds M's role commits up to that removal, with what they name, and none after it.
-3. **Honest writes lost to later members.** Wim reads doc X through team M, makes M's key j (a plain rotation), then X's key K sealed to j, and Alice writes under K. Dana, not having heard, removes Wim from M. Both rotations fall, and j gives nothing, so it leaves M's unit. Alice, who is not in M, makes X's next key and may not carry K: j is "not heard of" (spec/keys.md §7). K does not count, so it is no tip and nobody is boxed at it. Carol, granted later, never reads what Alice wrote, unless a writer of X that is in M comes by. A hostile Wim gets the same for good by sealing K to a made-up key. Where K counts nothing is lost: it stays a tip, boxed to each new reader, at a box per reader for every such key. Best fix: a key that does not count, that a held section names and that no tip carries, is a tip too, boxed to a reading actor that has no box there. An actor already boxed there gets none, so the party `withheld.py` guards against gains nothing; add the case there.
+## Open: two rules that need a decision
+1. **A removal that cuts the making of an actor** (argued: no rule over M's commits gives both). Yan, an admin of M, makes it an actor, and T grants M a role. Xia, offline, removes Yan with a list that lacks the making. As the spec stands M then has no unit, and Bob, who holds T, never hears of the removal.
+   - Holding M's role commits up to that removal tells Bob of Yan, and passes for a making dated back, for several makings (the last removal that cut one counts, and any that stands opens all), and for a thing made an actor again. It fails at the next removal: Xia then removes Zed. That comes after, so Bob never hears of it, serves Zed what M reads and takes his writes, though a node holds both M and T.
+   - Letting later commits in fails the other way. Say M was private all along, and Yan, removed, dates a making back. M's commits are the same ones: a making, the removal that cut it, Zed's removal. The first story needs the last in the open, the second needs it private.
+   - Best way: hold them up to the removal, and let M hold no role on anything from then until it is made an actor again, as after a close (spec/permissions.md §1.5). Bob then refuses all of M's members, and one act of an admin opens the whole and mends it; until then Zed can still date a write back past the removal. It needs making to be judged in the walk, which it is not: a new rule. The other way, a making never cut, lets a removed admin open a private thing's later grants for good.
+2. **What a node takes of a permissions unit** (modelled, `taken.py`). A blind store's rule, only what gives, loses an honest removal. Eve removes Bob from M. Bob, offline, removes Carol after that. Bob's node meets Alice's: his removal gives nothing there, so it is refused, and his node, told it lost its role, forgets it. Alice removes Eve with a list that leaves Eve's removal out: Bob is an admin again, and Carol stays in M, his removal held by nobody. Today a node that holds M keeps it.
+   - Best way: a node, whether it holds M or its unit alone, takes a role commit where a held grant write is on every hop of its path, whatever it gives now; any other is as never received, and wanted again once such a write comes. It passes `NoJunk` and `Converge`. A stranger has no such path. A party that ever had a role may still push commits that give nothing, as today (issues/resource-limits.md).
+   - It is another rule than the store's (spec/sync-store.md §3), which has the same loss where a store alone was met; one rule for both would be best.
 
 ## What goes, and where
 | What | Code |
@@ -54,9 +61,9 @@ Each looks part of the above and has another reason.
 ## Build order
 Delete first, each crate straight to its end state; main's gate is not run between.
 1. schema, core/commit, core/keys, core/crypto, core/proto, core/perm: the formats and what reads them, with the vectors.
-2. Engine, judging: a role commit is held whole or not at all; validity over grants as held; frozen; `rests`. Then the notes' engine-roles.md.
+2. Engine, judging: a role commit is held whole or not at all; validity over grants as held; frozen; `rests`; tips that do not count (`ThingKeys::tips`, `unspent`, `Meta::parts_give`). Then the notes' engine-roles.md.
 3. Engine, units: reach as a plain walk over grants ever put, the permissions unit as copies of an actor's role commits, nothing of it under other units but a kept one.
-4. Sync: proofs, roles by the walk, Naming and Answering, Ended and Show for things that are no actors. `UnitKind::Log` and class follower become the permissions unit and class open.
+4. Sync: proofs, roles by the walk, Naming (what a wanted thing brings beside it too) and Answering, Ended and Show for things that are no actors. `UnitKind::Log` and class follower become the permissions unit and class open.
 5. core/osis and above. Then notes/sync-opens.md, notes/node-closure.md, notes/sync.md, notes/architecture.md, and every other note naming logs or followers.
 
 ## Tests owed
@@ -69,6 +76,8 @@ Each fails with its rule undone.
 - A role commit handed without a grant part, or with one waiting for a page, is taken as never come, and the whole one is taken after it.
 - A key sealed to one not heard of is carried nowhere, then is once that one comes.
 - A commit whose header says retain of an actor it does not remove is bad input.
+- A new member that wants a thing, two actors deep, is served by a node that has not heard of it, whichever of the two lists; a peer it names those units to is told of no other actor.
+- A key that fell, sealed to one a writer has not heard of: a reader granted later reads what is under it, also through a blind store alone; an actor boxed there gets no second box; one the other side of a fork made is boxed to nobody.
 - Two nodes find what they share where the one that lacks the other's grant lists, and where it answers.
 - A stranger that shows an entry of a permissions unit and never gives it delays no fetch of it from another source.
 - A role commit with a paged `roles.0` part, or a list by link, reaches a node that holds only the permissions unit, and a blind store.
@@ -79,4 +88,4 @@ The tests of hiding go with it: most of engine `keys/shown.rs`; in `keys/peers.r
 ## Done when
 - Code, tests and notes read as if built so: no log, follower, mark or grant secret in the old sense.
 - Closed with it: issues/rotation-renames-shared-things.md, issues/marks-read-again-per-secret.md, issues/keys-design-review.md. Read again: issues/roster-not-shown-reads-empty.md, issues/blind-store-learns-past-promise.md, issues/side-judgement-work.md, issues/keys-rules-audit.md, issues/vision-inconsistencies.md, and the `roster` line of notes/promises.md.
-- The models `served.py` and `withheld.py` go once these tests carry their controls.
+- The models `served.py`, `withheld.py` and `taken.py` go once these tests carry their controls.
