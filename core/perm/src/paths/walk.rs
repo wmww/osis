@@ -10,6 +10,8 @@
 //! Components join through the grants a held part sets: a grant none sets stands at its record
 //! value or none, so every commit resting on one author's key hop shares no component for it.
 
+mod could;
+
 use super::path::shape;
 use super::{Changed, Commit, Part, PartKind, Span, Status};
 use crate::types::{Frontier, Grant, WriteId};
@@ -221,6 +223,8 @@ struct Item {
     /// on them, so it shares their component.
     under: Vec<E>,
     live: bool,
+    /// It could have applied (`could`).
+    could: bool,
     verdict: Option<Verdict>,
     /// In D by a lowering's drops: that lowering.
     dropped: Option<Slot>,
@@ -252,7 +256,7 @@ impl Item {
     /// The item of a slot not in use.
     fn nil() -> Item {
         let none = Tid::from_bytes([0; 15]);
-        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), ts: Ts::ZERO, author: none, on: none, e: E::MAX, value: None, frontier: None, hops: vec![], well: false, leave: false, finalize: false, close: false, under: vec![], live: false, verdict: None, dropped: None, seeded: false, pressed: false, how: None, ran: 0, before: false, was: None, pending: false, judged: 0, reads: Arc::from([]) }
+        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), ts: Ts::ZERO, author: none, on: none, e: E::MAX, value: None, frontier: None, hops: vec![], well: false, leave: false, finalize: false, close: false, under: vec![], live: false, could: false, verdict: None, dropped: None, seeded: false, pressed: false, how: None, ran: 0, before: false, was: None, pending: false, judged: 0, reads: Arc::from([]) }
     }
     fn after(&self) -> Lvl {
         alive(self.value.as_ref(), self.ts)
@@ -311,6 +315,8 @@ struct GrantInfo {
     /// The held parts setting it, and those resting on it.
     setters: Set<(Key, Slot)>,
     resting: Set<(Key, Slot)>,
+    /// The setters that could have applied and put a value.
+    could: Set<(Key, Slot)>,
     /// The tick its history, or the status of a part resting on it, last moved at.
     moved: u64,
 }
@@ -318,7 +324,7 @@ struct GrantInfo {
 impl GrantInfo {
     fn nil() -> GrantInfo {
         let none = Tid::from_bytes([0; 15]);
-        GrantInfo { name: (Actor::Thing(none), none), record: false, close: false, closer: None, parent: E::MAX, hist: Map::new(), cuts: Default::default(), setters: Set::new(), resting: Set::new(), moved: 0 }
+        GrantInfo { name: (Actor::Thing(none), none), record: false, close: false, closer: None, parent: E::MAX, hist: Map::new(), cuts: Default::default(), setters: Set::new(), resting: Set::new(), could: Set::new(), moved: 0 }
     }
 }
 
@@ -360,6 +366,9 @@ struct Journal {
     expired: BTreeSet<Tid>,
     finals: BTreeMap<E, Lvl>,
     firsts: BTreeMap<E, [Option<Key>; 2]>,
+    /// The parts to read again as could have applied, and the grants whose writes came or went as such.
+    could: BTreeSet<(Key, Slot)>,
+    coulds: BTreeSet<E>,
 }
 
 #[derive(Clone)]
@@ -467,6 +476,7 @@ impl Walk {
                 self.journal.finals.entry(e).or_insert(fin);
                 self.note_first(e);
                 self.grants[e].record = true;
+                self.due_on(e);
                 self.join_resting(e, e);
                 self.touch(e, FIRST);
             }
@@ -490,6 +500,7 @@ impl Walk {
             self.journal.finals.entry(e).or_insert(fin);
             self.note_first(e);
             self.grants[e].record = false;
+            self.due_on(e);
             self.join_resting(e, e);
             self.touch(e, FIRST);
         }
@@ -711,6 +722,7 @@ impl Walk {
                 let root = self.find(root);
                 self.comps.entry(root).or_default().order.insert(it.key, s);
                 self.touch(it.e, it.key);
+                self.journal.could.insert((it.key, s));
                 slots.push(s);
             }
             self.seed_new(&slots);
@@ -733,6 +745,7 @@ impl Walk {
                 self.void.remove(&it.id);
                 self.unapply(s);
                 self.note_first(it.e);
+                self.forget_could(s);
                 self.grants[it.e].setters.remove(&(it.key, s));
                 for h in it.rests() {
                     self.grants[h].resting.remove(&(it.key, s));
@@ -860,6 +873,7 @@ impl Walk {
     pub(super) fn changed(&mut self) -> Changed {
         let j = std::mem::take(&mut self.journal);
         let mut ch = Changed::default();
+        self.coulds(j.coulds, &mut ch);
         for (id, was) in j.status {
             let now = self.ids.get(&id).map(|&s| (self.status_of(s), self.gives_of(s)));
             if now.is_some() && was != now {

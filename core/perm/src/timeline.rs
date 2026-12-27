@@ -462,6 +462,22 @@ impl<S: Store> Timeline<S> {
         self.part_of(w).is_some_and(|p| self.paths.gives(&p))
     }
 
+    /// Whether held grant write `w` could have applied (spec/validity.md §1.9).
+    pub fn could(&self, w: &WriteId) -> bool {
+        self.part_of(w).is_some_and(|p| self.paths.could(&p))
+    }
+
+    /// `Paths::takes`, of a commit held or not.
+    pub fn takes(&self, c: &Held) -> Result<(), BTreeSet<(Actor, Tid)>> {
+        self.paths.takes(&c.commit())
+    }
+
+    /// The actors a grant write on `t` that could have applied puts a grant of: whom `t` reaches by its roster
+    /// (spec/sync-judgement.md §2 Reach).
+    pub fn ever_granted<'t>(&'t self, t: &'t Tid) -> impl Iterator<Item = Actor> + 't {
+        self.held_on(t).filter(|(w, _, o)| o.grant.is_some() && self.could(w)).map(|x| x.2.actor)
+    }
+
     /// Whether the settled walk applies `w`.
     pub fn is_applied(&self, w: &WriteId) -> bool {
         matches!(self.status(w), Some(Status::Applied | Status::MayGrant))

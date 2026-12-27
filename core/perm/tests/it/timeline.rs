@@ -264,6 +264,44 @@ fn what_a_removal_retains() {
     assert_eq!([b, c, d, e].map(|x| ended[&x.into()].0), [true, false, true, false]);
 }
 
+// spec/validity.md §1.9: what a node takes and whom a thing reaches, where E's removal of B is held and stands. B, not
+// having heard, made N an admin; what is signed through N, and all that names it, is taken in any order, and so is a grant
+// by one with the may-grant flag of an actor granted before. Nothing a reader or a stranger makes is, a leave of a
+// grant it never had or one raising its own among it (core/test/tla/keys/taken.py, `nested`).
+#[test]
+fn what_could_have_applied_is_taken() {
+    let mut w = World::default();
+    let [a, b, c, d, e, f, h, l, n, p, x, y, z] = std::array::from_fn(|i| w.keyed(i as u8 + 1));
+    let m = w.minted(a, 99);
+    let (admin, read) = (Some(Grant::new(Role::Admin)), Some(Grant::new(Role::Read)));
+    let flag = Some(Grant { may_grant: true, ..Grant::new(Role::Read) });
+    w.write(1, 10, a, [(b, admin), (e, admin), (h, admin), (c, read), (d, read), (l, read), (p, read), (f, flag)].map(|(x, g)| op(m, x, g)).into(), false);
+    w.write(2, 20, e, vec![op(m, b, None)], true);
+    let mut tl = w.timeline();
+    let base: BTreeSet<CommitId> = w.commits.keys().copied().collect();
+    let explicit = |w: &mut World, id, by, who, g: Option<Grant>| w.write(id, u64::from(id) * 10, by, vec![op(m, who, g)], g.is_none());
+    let gg = explicit(&mut w, 3, b, n, admin);
+    let nx = explicit(&mut w, 4, n, c, None);
+    let pr = explicit(&mut w, 5, h, p, None);
+    let fp = explicit(&mut w, 6, f, p, read);
+    let rc = explicit(&mut w, 7, h, d, None);
+    let bad = [explicit(&mut w, 8, l, x, read), w.write(9, 90, l, vec![op(m, l, admin)], false), explicit(&mut w, 10, l, y, read), w.write(11, 110, z, vec![op(m, z, None)], false)];
+    let lacks = |tl: &Timeline, w: &World, id: &CommitId| tl.takes(&w.commit(id).unwrap()).err();
+    assert_eq!(lacks(&tl, &w, &nx), Some([(n.into(), m)].into()), "until B's grant comes");
+    assert_eq!(lacks(&tl, &w, &bad[3]), Some([(z.into(), m)].into()), "a leave of what it never had");
+    // each taken as it can be, the last first
+    let mut held = base;
+    while let Some(id) = w.commits.keys().rev().find(|c| !held.contains(c) && lacks(&tl, &w, c).is_none()).copied() {
+        held.insert(id);
+        let ch = tl.update(&w, &[id].into(), &BTreeSet::new());
+        assert_eq!(ch.walk.could.contains(&(n.into(), m)), id == gg, "what wakes who waits for N");
+    }
+    assert!([gg, nx, pr, fp, rc].iter().all(|c| held.contains(c)) && !bad.iter().any(|c| held.contains(c)), "{held:?}");
+    assert_eq!(tl.status(&WriteId(gg, 0)), Some(osis_perm::paths::Status::Unapplied));
+    let reach: BTreeSet<Actor> = tl.ever_granted(&m).collect();
+    assert!(reach.contains(&n.into()) && reach.contains(&b.into()) && !reach.contains(&x.into()) && !reach.contains(&y.into()));
+}
+
 // `Timeline::roles_on_now`: the answer holds until the earliest `until` the walk followed.
 #[test]
 fn roles_now_hold_until_the_earliest_until() {

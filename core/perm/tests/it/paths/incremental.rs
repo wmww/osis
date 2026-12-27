@@ -15,12 +15,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 type Finals = BTreeMap<(Actor, Tid), (Option<Role>, Option<Role>)>;
 /// Statuses each with whether the part gives (`Paths::gives`), histories, finals, verdicts,
-/// copies, first points, each request's right and each thing's closing parts.
-pub(super) type Reading = (BTreeMap<WriteId, (Status, bool)>, BTreeMap<(Actor, Tid), History>, Finals, BTreeMap<WriteId, Content>, BTreeSet<CommitId>, BTreeMap<(Actor, Tid), [Option<Key>; 2]>, BTreeMap<WriteId, Right>, BTreeMap<Tid, BTreeSet<Key>>);
+/// copies, first points, each request's right, each thing's closing parts and what could have applied.
+pub(super) type Reading = (BTreeMap<WriteId, (Status, bool)>, BTreeMap<(Actor, Tid), History>, Finals, BTreeMap<WriteId, Content>, BTreeSet<CommitId>, BTreeMap<(Actor, Tid), [Option<Key>; 2]>, BTreeMap<WriteId, Right>, BTreeMap<Tid, BTreeSet<Key>>, BTreeSet<WriteId>);
 
 pub(super) fn reading<S: Store>(p: &Paths<S>) -> Reading {
     let rights = p.store().all().into_iter().filter_map(|id| Some((id, p.right(&id)?))).collect();
-    (p.statuses().into_iter().map(|(id, st)| (id, (st, p.gives(&id)))).collect(), p.histories(), p.finals(), p.contents(), p.copies(), p.first_points(), rights, p.closings())
+    (p.statuses().into_iter().map(|(id, st)| (id, (st, p.gives(&id)))).collect(), p.histories(), p.finals(), p.contents(), p.copies(), p.first_points(), rights, p.closings(), p.statuses().into_keys().filter(|id| p.could(id)).collect())
 }
 
 fn valid(c: Option<&Content>) -> bool {
@@ -68,8 +68,8 @@ impl Tracked {
 /// verdict, or request whose right, changed is reachable from `ch` by `Changed`'s rule. A part of a commit in
 /// `renewed` may be reported as new.
 fn differs_by(ta: &Tracked, tb: &Tracked, ch: &Changed, renewed: &BTreeSet<CommitId>) -> Option<String> {
-    let ((sa, ha, fa, ca, _, xa, _, za), a) = (&ta.r, &ta.p);
-    let ((sb, hb, fb, cb, _, xb, _, zb), b) = (&tb.r, &tb.p);
+    let ((sa, ha, fa, ca, _, xa, _, za, pa), a) = (&ta.r, &ta.p);
+    let ((sb, hb, fb, cb, _, xb, _, zb, pb), b) = (&tb.r, &tb.p);
     let mut want = Changed::default();
     for (id, s) in sb {
         if sa.get(id) != Some(s) {
@@ -124,6 +124,9 @@ fn differs_by(ta: &Tracked, tb: &Tracked, ch: &Changed, renewed: &BTreeSet<Commi
     }
     if (&ch.grants, &ch.cuts, &ch.regrant, &ch.closes) != (&want.grants, &want.cuts, &want.regrant, &want.closes) {
         return Some(format!("reported {ch:?}, readings differ by {want:?}"));
+    }
+    if pa != pb && ch.could.is_empty() {
+        return Some(format!("what could have applied changed unreported: {pa:?} to {pb:?}"));
     }
     let (judged, moved) = rejudged(ta, tb, ch);
     // a delta `carried` alone reaches moved between a copy and invalid: an engine holding copies

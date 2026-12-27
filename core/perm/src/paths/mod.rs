@@ -206,6 +206,8 @@ pub struct Changed {
     pub was_applied: BTreeSet<WriteId>,
     /// Things whose close by a closing part moved (spec/permissions.md §1.5 Close).
     pub closes: BTreeSet<Tid>,
+    /// The grants a write of which came or went as one that could have applied (`Paths::could`).
+    pub could: BTreeSet<(Actor, Tid)>,
 }
 
 impl Changed {
@@ -227,6 +229,7 @@ impl Changed {
         self.carried.extend(o.carried);
         self.carried.retain(|c| !self.named.contains(c));
         self.closes.extend(o.closes);
+        self.could.extend(o.could);
         // applied before the first update: the second's reading before is the first's after
         self.was_applied.extend(o.was_applied.into_iter().filter(|p| !had.contains(p)));
     }
@@ -402,6 +405,7 @@ impl<S: Store> Paths<S> {
 
     /// `Changed` from the timeline's journal, the addenda and what arrived or went.
     fn finish(&mut self, taken: content::Taken) -> Changed {
+        self.timeline.settle_could();
         let mut ch = self.timeline.changed();
         // a list naming a snapshot names what it carries: of a list that went or was read
         // further, and of a snapshot that came, went or changed while a list names it (one held,
@@ -429,6 +433,17 @@ impl<S: Store> Paths<S> {
     /// Whether held part `id` gives: some pass of a walk the reading reads applies it (`Walk::gives`).
     pub fn gives(&self, id: &WriteId) -> bool {
         self.timeline.gives(id)
+    }
+
+    /// Whether held grant-class part `id` could have applied (spec/validity.md §1.9).
+    pub fn could(&self, id: &WriteId) -> bool {
+        self.timeline.could(id)
+    }
+
+    /// Whether some part of role commit `c`, held or not, could have applied: whether a node takes it
+    /// (spec/sync-store.md §3). Else the grants that lack a write for one to: it is judged again once one comes there.
+    pub fn takes(&self, c: &Commit) -> Result<(), BTreeSet<(Actor, Tid)>> {
+        self.timeline.takes(c)
     }
 
     /// Applied part `id`: its grant and what it found there.
