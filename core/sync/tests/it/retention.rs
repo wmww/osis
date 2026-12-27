@@ -7,7 +7,7 @@ use crate::harness::Step::*;
 use crate::harness::history::{Gives, value_ak, world_of};
 use crate::harness::{World, fixture_with, play};
 use osis_base::format::MAX_DRIFT_MS;
-use osis_base::{BlobId, CommitId, Tid};
+use osis_base::{BlobId, CommitId, Tid, Value};
 use osis_engine::Mutation;
 use osis_schema::core_types as ct;
 
@@ -187,4 +187,33 @@ fn a_blind_store_deletes_each_delta_at_its_own_time() {
     let e = w.engine(2);
     assert_eq!((e.get(&t, &lasting).unwrap(), e.get(&t, &value_ak()).unwrap()), (Some(text("stays")), before));
     assert!(e.commit_parts_missing().get(&c).is_none_or(|x| x.is_empty()), "nothing of it is missing");
+}
+
+// spec/history.md §8 Lasting: a value kept for good is purged while node 2 is away, and the purge requests compacted. The
+// header of the request stays under the thing's units, so node 2 loses the value however late it comes back.
+#[test]
+#[ignore = "issues/compacted-purge-reaches-nobody-new.md"]
+fn a_purge_reaches_one_away_for_long() {
+    let (mut w, t, _) = crate::harness::history::three(Gives::Reads, 2);
+    let forever = ct::RetentionEntry { history: Some(osis_schema::History::Forever), ..Default::default() };
+    let made = |w: &mut World, f: &dyn Fn(&mut Mutation)| w.write(0, |e| {
+        let mut m = Mutation::new();
+        f(&mut m);
+        e.commit(m).unwrap().unwrap()
+    });
+    made(&mut w, &|m| _ = m.set(t, &ct::RETENTION, &ct::RetentionSetting { default: Some(forever), ..Default::default() }).unwrap());
+    let c = made(&mut w, &|m| _ = m.set(t, &value_ak(), &Value::Str("secret".into())).unwrap());
+    w.run();
+    assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), Some(Value::Str("secret".into())));
+    w.power_off(2);
+    made(&mut w, &|m| _ = m.purge_commit(c, t, value_ak()));
+    w.run();
+    w.write(0, |e| e.snapshot(&t, &ct::PURGE.name())).unwrap().unwrap();
+    w.run();
+    w.jump(100 * 24 * HOUR_MS);
+    w.power_on(2);
+    [0, 1].into_iter().for_each(|i| w.rejoin(i, 2));
+    w.run();
+    assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), w.engine(0).get(&t, &value_ak()).unwrap());
+    assert_ne!(w.engine(2).get(&t, &value_ak()).unwrap(), Some(Value::Str("secret".into())));
 }
