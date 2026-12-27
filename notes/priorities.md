@@ -9,10 +9,12 @@ Reorder as things land and findings come in. Where a failure sits in code that a
 Main has the keys design: one read key a thing, actors, and grants judged by what they say. Known bugs, critical ones too, do not hold a landing (Tess): they are filed and worked on.
 
 1. **The permissions unit** (issues/permissions-unit.md): an actor's grants are open to whoever knows its tid, and what hid them goes. Built on the branch `ballast-simple-keys`, which lands as soon as the tree compiles and its tests run, and is deleted then.
-2. **Which acts of a removed actor stand**, one rule for the critical faults that users meet with nobody hostile. Studied and modelled beside 1, attacked before it is built. A rule that weakens a promise goes to Tess, who is rethinking the privacy of roles.
-   - A removal undoes what the removed actor granted on things the remover does not sync, or its making of an actor (issues/removal-undoes-grants-on-things-not-synced.md).
-   - Two admins removing one actor apart make a fork (issues/two-removals-of-one-actor-fork.md).
-3. **Check the whole**, on the code with 1 in:
+2. **The walk never takes a verdict back** (issues/walk-open-readings.md 4): two removed admins can take out a third, with no fork shown. First, as the next piece rests on it. Studied beside 1.
+3. **Which acts of a removed actor stand** (notes/studies/removed-acts.md): admins vouch for acts they had. Waits on Tess, and on 2; nothing of it is built before both. It settles:
+   - a removal undoes what the removed actor granted on things the remover does not sync, or its making of an actor (issues/removal-undoes-grants-on-things-not-synced.md);
+   - two admins removing one actor apart make a fork (issues/two-removals-of-one-actor-fork.md);
+   - a grant kept back and named by a friend counts (issues/a-grant-kept-back-and-named-counts.md).
+4. **Check the whole**, on the code with 1 in:
    - by hand, two running apps create, share, remove and join again by a link, and the dogfood script passes whole;
    - every promise in notes/promises.md is tested and passes, or is disabled on a named issue;
    - a fresh reviewer reads serving, opens and stores as an attacker would: "would you let this sync your own data?";
@@ -45,14 +47,15 @@ Not before alpha: recovery, waking phones, schema templates, slimmer things (not
 
 ## Waiting on Tess
 None blocks the work above. Most important first; each issue gives the choice and its cost.
-1. **Retained copies**: a removal may let the removed party keep a read-only copy (spec/keys.md §13). Vision does not ask for it. Keep it, or always erase?
-2. **What may cost more with what is held** (issues/work-grows-past-change.md): removing someone, changing keys. Allowed, or a goal to build to?
-3. **How much others can make a node store** (notes/resource-limits-design.md, Questions for Tess).
-4. **Deleted entries leave a trace for good** (issues/zero-growth.md): accept it, or pay for removing it?
-5. **When a fork ends for everyone** (issues/fork-ends-when-a-party-is-removed-everywhere.md): the removed party can reopen it as vision has it.
-6. **A leaving node trusts one reader** to have its last writes (issues/leaving-node-trusts-one-reader.md): promise less?
-7. **A link's target** is fixed when the link is made. Should it be changeable?
-8. **Vision edits** (issues/vision-inconsistencies.md).
+1. **Vouching for a removed admin's role changes** (notes/studies/removed-acts.md): an admin who had a grant or removal keeps it standing when its author is removed, by an automatic role commit. What nobody but its author had falls, and an admin can restore it by hand. A thing whose making as an actor falls gives nothing until one of its admins acts. Agreed?
+2. **Retained copies**: a removal may let the removed party keep a read-only copy (spec/keys.md §13). Vision does not ask for it. Keep it, or always erase?
+3. **What may cost more with what is held** (issues/work-grows-past-change.md): removing someone, changing keys. Allowed, or a goal to build to?
+4. **How much others can make a node store** (notes/resource-limits-design.md, Questions for Tess).
+5. **Deleted entries leave a trace for good** (issues/zero-growth.md): accept it, or pay for removing it?
+6. **When a fork ends for everyone** (issues/fork-ends-when-a-party-is-removed-everywhere.md): the removed party can reopen it as vision has it.
+7. **A leaving node trusts one reader** to have its last writes (issues/leaving-node-trusts-one-reader.md): promise less?
+8. **A link's target** is fixed when the link is made. Should it be changeable?
+9. **Vision edits** (issues/vision-inconsistencies.md).
 
 Smaller ones carry the tag `tess-call`.
 
