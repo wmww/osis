@@ -7,4 +7,4 @@
 
 `held [3, 9, 12, 10, 1, 2, 11, 0, 6, 4, 15, 13, 14, 8, 5, 7] trust {9, 10, 14} came [5, 7] gone []: part 12: model undecided true, here false`
 
-Not traced: neither which of the two has spec/validity.md §5.3 right, nor since when. The trust set moves nothing by itself, so the first thing to try is the same world with the commits come in one batch.
+The base of that gate (2e6fe66cbf) fails the same world alike. Not traced: neither which of the two has spec/validity.md §5.3 right, nor since when.
