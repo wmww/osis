@@ -8,7 +8,7 @@
 - **Nobody is locked out**: once a writer holding a current key and an actor's grant of read has acted, that actor opens it. A hostile writer can make a key its readers cannot open: the next honest writer to act that does not open it replaces it. A false box to a party that may not write is seen by that party alone, and stands until the next rotation.
 - **No history without history**: an actor granted without history reads the current state and no commit written before its grant. A write concurrent with the grant reaches it once a writer holding that write syncs.
 - **Lost is dropped**: a node that loses read on a thing drops its keys and content, except a read-only copy it retains.
-- **Growth**: what a thing keeps of its keys grows with the number of its rotations, their headers and about a hundred bytes each, and with its actors, never with their product, but for a key sealed to one that others have not heard of (§7): each reader granted later is boxed at it. A writer can make any number of those while it may write.
+- **Growth**: what a thing keeps of its keys grows with the number of its rotations, their headers and about a hundred bytes each, a record too for one that does not count (§9), and with its actors, never with their product, but for a key sealed to one that others have not heard of (§7): each reader granted later is boxed at it. A writer can make any number of those while it may write.
 
 ## 1. Keys and records
 - The **read key** of a thing is a 32-byte secret. Its content is encrypted under it. Nothing else a role gives is secret. A rotation (§5) makes a new one; the earlier ones still open what was written under them.
