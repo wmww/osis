@@ -12,7 +12,8 @@ An entry that needs a decision has its own issue.
 - **A link's thing names its target** (permissions.md, Permissions unit): vision says the unit carries nothing on what the actor has roles on. A link's thing K is an actor, its creation record names the target (spec/links.md §1), and the unit holds the record. So whoever knows K's tid learns the target's. The field could be sealed for K's readers instead: only a joiner's leave reads it.
 - **What another writer's word saves** (permissions.md, Revocation): vision says writes the remaining writers had synced by the revoke stay valid. In the spec that holds for content alone, not for grants and removals. The spec looks wrong here: issues/removal-undoes-grants-on-things-not-synced.md.
 - **Every key has a public half** (crypto.md, Sealing keys): vision gives one only to thing actors' keys. The spec gives one to every thing's key (spec/keys.md §1 `kem`), so a writer that has not heard a thing became an actor can still seal to its next key.
-- **Node root** (abstract-model.md): the project says **node thing**. And a node also acts through keys it holds (a link's, or an unlinked account's), not only through roles its node thing holds.
+- **How a node acts** (abstract-model.md, Permissions): a node also acts through keys it holds (a link's, or an unlinked account's), not only through roles its node root has.
+- **Deputize** (abstract-model.md): vision has three levels, the spec one flag, may-grant (issues/deputize.md).
 - **History, purge and expiry**: vision is ahead of spec and code (issues/purge-history-expiry.md).
 - **Purging everything replaced** (abstract-model.md, Purge): vision says what "has been replaced before the purge". Nodes cannot all date that alike, so the purge also marks the deltas current then: once replaced, they go at once and never enter history.
 - **A delta replaced in part** (abstract-model.md, History): vision speaks of whole deltas. One can be half replaced, and its replaced part leaves history on its own (issues/history-of-a-half-replaced-delta.md).
@@ -25,4 +26,4 @@ An entry that needs a decision has its own issue.
 **Words**
 - *Pending* is a forked thing awaiting a choice. The spec also uses it for a commit that cannot be judged yet.
 - Used and not defined: *minted*, *creation record*, *valid* and *invalid*, *preserved* against *accessible* deltas, *admin-only data*.
-- Two words for one thing: a commit's *signer* and *author*; a thing *not accessible* and *pending*. The tid is defined twice.
+- Two words for one thing: a thing *not accessible* and *pending*.

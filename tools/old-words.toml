@@ -1,0 +1,120 @@
+# Old words and what stands for them now, for tools/policy.py (`old_words`) and for reading old commits.
+# Nothing here is a word to use: the current ones are vision's and notes/terms.md's.
+#
+# "old" = { now = "what to write", find = 'regex', ok = ["path prefix it stays in"], in = ["path prefix it is refused in"] }
+# Without `find` nothing is refused: no search tells the old sense from another. Without `in`, refused everywhere.
+# A pattern is ASCII, line by line; `(?i)` in front ignores case.
+
+# ---- refused in the texts, still in the code (issues/deprecated-terms.md) ----
+"actor key" = { now = "sealing key", find = '(?i)(?<!thing )(?<!key )\bactor keys?\b', in = [] }
+"box" = { now = "sealed key; a thing with one, not: boxed", find = '(?i)\bbox(es|ed|ing)?\b', in = [] }
+"compaction snapshot" = { now = "snapshot", find = '(?i)\bcompaction snapshots?\b', in = [] }
+"epoch, keyset" = { now = "key", find = '(?i)\b(epoch|keyset)s?\b', in = [] }
+"examined again" = { now = "judged again", find = '(?i)\bexamined again\b', in = [] }
+"frontier of a lowering" = { now = "its list", find = '\bfrontiers?\b', in = [] }
+"group" = { now = "thing; of a commit: its part on a thing", find = '\b[Gg]roups?\b', in = [] }
+"holder" = { now = "an actor with a role on it, or: whoever holds it", find = '(?i)\bholders?\b', in = [] }
+"inside an actor" = { now = "with a role on it" }
+"keep at least" = { now = "keep bound", find = '(?i)\bkeep[ -]at[ -]least\b', in = [] }
+"kept history" = { now = "accessible history", find = '(?i)\bkept history\b', in = [] }
+"member of a thing or path" = { now = "actor with a role on it; thing of the path" }
+"node thing" = { now = "node root", find = '(?i)\bnode[ -]things?\b', in = [] }
+"purge right" = { now = "who may purge", find = '(?i)\bpurge rights?\b|\bright holders?\b', in = [] }
+"removal of a grant" = { now = "revoke", find = '(?i)\bself-remov\w+|\bremovers?\b|\bremoved (admin|part(y|ies)|actor|writer|reader|node)s?\b|\bremovals?\b', in = [] }
+"role-class" = { now = "role part", find = '(?i)\brole[ -]class\b', in = [] }
+"roster" = { now = "the thing's grants", find = '\brosters?\b', in = [] }
+"team" = { now = "thing; in an example: an organization, a shared space" }
+
+# ---- refused everywhere ----
+"accepted leak" = { now = "a violation of the strict model", find = '(?i)\baccepted (leak|limit)s?\b' }
+"accomplice" = { now = "hostile party", find = '(?i)\baccomplices?\b' }
+"account root" = { now = "account", find = '(?i)\baccount[ _-]?roots?\b' }
+"account side" = { now = "account", find = '(?i)\baccount[ _-]?sides?\b' }
+"actor chain" = { now = "path", find = '(?i)\bactor[ _-]?chains?\b' }
+"admin edge" = { now = "admin grant", find = '(?i)\badmin[ _-]edges?\b' }
+"chain write" = { now = "a write along the writer's path", find = '(?i)\bchain[ _-]?writes?\b' }
+"claim walk" = { now = "nothing", find = '(?i)\bclaim[ _-]walk\b' }
+"client actor" = { now = "the client's thing", find = '(?i)\bclient[ _-]?actors?\b' }
+"contact card" = { now = "nothing: a grantee learns of a grant by a locator", find = '(?i)\bcontact[ _-]?cards?\b' }
+"cut grant" = { now = "grant without history; of a copy: excerpt", find = '''\btests_cut\b|\bCut(To|Granted|Of)\b|\bCut\.tla\b|OSIS_CUT_|\bX_cut|\bcopy_cut\b|\bcut[ _-]cop(y|ies)\b|\bwalk'?s cut\b|\bcut to keys\b''' }
+"demote" = { now = "lower", find = '(?i)demot(e|ing|ion)', ok = ["core/crdt/", "core/test/crdt-model/", "spec/crdt.md", "notes/crdt.md"] }
+"Departed rule" = { now = "nothing", find = '(?i)\bdeparted (rule|clause)\b' }
+"dependent thing" = { now = "a thing with a derived read key, or a sealed one", find = '(?i)\b(in)?dependent things?\b|\b(made|making|makes|make|becoming|became) (\w+ )?independent\b|\ba dependent of\b|\bits independent\b', ok = ["notes/sync-unit-scope.md", "notes/thing-cost.md"] }
+"direct edge" = { now = "direct grant", find = '(?i)\bdirect[ _-]edges?\b' }
+"dispute" = { now = "fork", find = '(?i)disput' }
+"edge departure" = { now = "the grant that ends", find = '(?i)\bedge[ _-]departures?\b' }
+"edge write" = { now = "grant write", find = '(?i)\bedge[ _-]?writes?\b' }
+"edge-class" = { now = "grant-class", find = '(?i)\bedge[ _-]class\b' }
+"ended open" = { now = "outdated open", find = '(?i)\bended[ _-](open|member)s?\b' }
+"ending entries" = { now = "superseding entries", find = '(?i)\bending[ _-](entr(y|ies)|marks?)\b' }
+"entry block" = { now = "nothing", find = '(?i)\bentry[ _-]?blocks?\b|\bENTRY_BLOCK\w*' }
+"entry box" = { now = "nothing", find = '(?i)\bentry[ _-]box(es)?\b' }
+"entry page" = { now = "nothing", find = '(?i)\bentry[ _-]?pages?\b|\bENTRY_PAGE\b' }
+"epoch fork" = { now = "concurrent keys", find = '(?i)\bforks?[ _-]stand\b|\b(epoch|ignorant|read|write|sync)[ _-]forks?\b|\bforked[ _-]roles?\b|\brotations?[ _-]fork(s|ed)?\b|\bfork(s|ed|ing)?[ _-](the|an?|its)[ _-](\w+[ _-])?epochs?\b|\bforks?[ _-]of[ _-](an?[ _-]|the[ _-])?(\w+[ _-])?epochs?\b' }
+"ex-admin" = { now = "revoked admin", find = '(?i)\bex-(admin|writer|holder|member)s?\b' }
+"external signal" = { now = "nothing: only writers fire", find = '(?i)\bexternal[ _-](signal|fire)s?\b' }
+"externally grantable" = { now = "nothing: any actor may be granted to", find = '(?i)\bexternally[ _-]grantable\b' }
+"fight" = { now = "fork", find = '(?i)fight' }
+"genesis seed" = { now = "nothing", find = '(?i)\bgenesis[ _-](seed|step)s?\b' }
+"grant signal" = { now = "nothing: a grant belongs to the thing granted", find = '(?i)\bgrant[ _-]signals?\b|\bgrant@~0\b' }
+"greatest wins" = { now = "nothing", find = '(?i)\bgreatest wins\b' }
+"group holder" = { now = "thing", find = '''(?i)\bgroup'?s[ _-]members\b|\bthrough[ _-]an?[ _-]groups?\b|\bgroups?[ _-](as[ _-](an?[ _-])?(role[ _-])?)?holders?\b|\bgroup[ _-]grants?\b''' }
+"held for keys" = { now = "nothing", find = '(?i)\bheld[ _-]for[ _-]keys\b' }
+"holder actor" = { now = "actor", find = '(?i)\bholder[ _-]?actors?\b' }
+"holders by copies" = { now = "nothing", find = '(?i)\bholders? by copies\b' }
+"inbox" = { now = "nothing: keys are read from the thing", find = '(?i)\binbox(es)?\b' }
+"keeper" = { now = "blind store", find = '(?i)\bkeepers?\b|_keepers?\b|\bkeepers?_', ok = ["issues/connection-lived-data.md", "issues/ephemeral-signals.md"] }
+"kept unread" = { now = "in a blind store", find = '''(?i)\b(kept|keeps?|keeping)([ _-][\w'`.]+){0,3}?[ _-]unread\b''' }
+"keys-open travel" = { now = "nothing", find = '(?i)\bkeys[ _-]open[ _-]travel\b' }
+"kiosk" = { now = "a lowering to write", find = '(?i)kiosk' }
+"main actor" = { now = "the node itself", find = '(?i)\bmain[ _-]?actors?\b' }
+"maker" = { now = "rotator, sharer, sender, author or developer", find = '(?i)maker' }
+"making commit" = { now = "the commit that makes the key", find = '(?i)(\b|_)making[ _-]commits?(\b|_)' }
+"malicious" = { now = "hostile", find = '(?i)\bmalicious\b' }
+"minted under" = { now = "minted with admin X", find = '(?i)\b(minted|mints) under\b' }
+"minter" = { now = "rotator, or author", find = '(?i)\bminters?\b' }
+"named limit" = { now = "the weaker property itself", find = '(?i)\b(ignorant[ _-]rotation|carried|member|depth[ _-]0|removal) limit\b|\bNoLeakLimit\b' }
+"node card" = { now = "an entry in `dial.0`", find = '(?i)\bnode[ _-]?cards?\b' }
+"Owner rule" = { now = "nothing", find = '(?i)\bowner[ _-]rule\b' }
+"public link" = { now = "locator", find = '(?i)\bpublic[ _-]?links?\b|\bPUBLIC_LINKS?\b' }
+"reach.0" = { now = "`dial.0`", find = '\breach\.0\b' }
+"read key in force" = { now = "current key", find = '(?i)\bread[ _-]key[ _-]in[ _-]force\b' }
+"read-secret credential" = { now = "proof", find = '(?i)\bread[ _-]secret credentials?\b' }
+"readable end" = { now = "excerpt", find = '(?i)\breadable[ _-]ends?\b' }
+"record edge" = { now = "record grant", find = '(?i)\brecord[ _-]?edges?\b' }
+"rights" = { now = "the role, named", find = '(?i)(sync|read|write|admin)[ _-]?rights|\bright[ _]to[ _](sync|read|write|admin|administer|grant|rotate)\b' }
+"role entry data" = { now = "role parts", find = '(?i)\brole[ _-]entr(y|ies) (alone )?(gives?|giving|standing|deciding)\b|\bminted with its role entr' }
+"sealed copy" = { now = "nothing", find = '(?i)\bsealed[ _-]cop(y|ies)\b' }
+"sealed fire" = { now = "nothing: only writers fire", find = '(?i)\bsealed[ _-]fires?\b' }
+"secret actor" = { now = "key actor", find = '''(?i)\bsecret[ _-]actors?\b|\bunit'?s actor\b''' }
+"signer" = { now = "author; the key that signs: key actor", find = '\b[Ss]igners?\b' }
+"signing chain" = { now = "path", find = '(?i)\bsigning[ _-]?chains?\b' }
+"standing admin" = { now = "untimed admin", find = '(?i)\bstanding[ _-]admins?\b' }
+"standing for keys" = { now = "has the role", find = '(?i)\bstanding[ _-]for[ _-]keys\b' }
+"standing judgement" = { now = "judged again", find = '(?i)\bstanding[ _-]judge?ments?\b' }
+"stated limit" = { now = "the weaker property itself", find = '(?i)stated[ _-]?limit' }
+"static entry" = { now = "nothing", find = '(?i)\bstatic[ _-]entr(y|ies)\b' }
+"stolen" = { now = "revoked", find = '(?i)\bstolen\b|\bsteal(s|ing)?\b' }
+"stranded notice" = { now = "a **Stranded** message", find = '(?i)\bstranded[ _-]notices?\b|\bstranded@~0\b|\bSTRANDED_LIFETIME' }
+"sync alone" = { now = "in a blind store", find = '(?i)\bsync[ _-]alone\b' }
+"sync copy" = { now = "copy", find = '(?i)\bsync[ _-]?cop(y|ies)\b' }
+"sync ID" = { now = "the thing's address", find = '(?i:sync[ _-]?ids?)(?![a-z])' }
+"sync-key credential" = { now = "proof", find = '(?i)\bsync[ _-]key credentials?\b' }
+"thief" = { now = "revoked admin or key actor", find = '(?i)thie(f|ves)|\btheft' }
+"WallMs" = { now = "`Time`", find = '\bWallMs\b' }
+"way in" = { now = "path", find = '(?i)\bways? in\b(?=\s*([.,;:()]|$|\b(from|is|are|at|to|for|it|they|of)\b))' }
+
+# ---- only for reading old commits ----
+"actor for a lost thing, or the thing whose keys are meant" = { now = "thing" }
+"base actor, first admin" = { now = "mint admin" }
+"card, custody, owner key, reader actor, removal notice, errand, state digest, suspect flags, accepted grant, ticket" = { now = "nothing" }
+"claim set, entry credential" = { now = "claim" }
+"cut of history" = { now = "grant without history" }
+"disputed write" = { now = "contested" }
+"host, server, storage node" = { now = "node: none is a kind" }
+"link actor" = { now = "the link's thing" }
+"offer, saved invitation" = { now = "locator" }
+"owner of a sync ID, label" = { now = "unit, named by its thing's tid" }
+"promotion" = { now = "nothing: a thing's keys are derived or sealed" }
+"retainer, unsync" = { now = "node closure, release" }
+"upload" = { now = "logged" }

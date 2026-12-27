@@ -114,13 +114,13 @@ PLANTS = [
     # union_lists: a duplicate line in each union-merged list, a key listed twice, a union list unchecked
     ("core/base/testenv-known.txt", None, f"{V}BENCH_MS\n"),
     (".gitattributes", None, "notes/time-limits.md merge=union\n"),
-    # dead_words through its prefilter: mixed case, a case-sensitive word, a lookahead's `$` at a line's end
+    # old_words through its prefilter: mixed case, a case-sensitive word, a lookahead's `$` at a line's end
     # (split, so this file names none)
     ("notes/testing.md", None, "\nThey came the Way " "In\nand left.\n"),
-    ("core/base/src/format.rs", None, "\nstruct Edge" "Write;\n"),
-    # a dead word in a file its DEAD_WORDS_OK entry does not name; one it names (a near miss)
+    ("core/base/src/format.rs", None, "\nstruct Wall" "Ms;\n"),
+    # an old word in a file its entry's `ok` does not name; one it names (a near miss)
     ("notes/build.md", None, "\nBy a grant sig" "nal.\n"),
-    ("notes/terms.md", None, "\nA kio" "sk.\n"),
+    ("issues/ephemeral-signals.md", None, "\nA kee" "per.\n"),
     # role words: a CamelCase compound; crdt keeps its cycle-break sense; Tess's files are not read
     ("core/base/src/format.rs", None, "\nenum Dem" "oteLink {}\n"),
     ("core/crdt/src/lib.rs", None, "\n// a cycle's edge is de" "moted\n"),
@@ -188,7 +188,7 @@ EXPECT = [  # regexes the output must hold
     r"notes/planted-registry\.md:\d+: registry item 2 after 2 in ## Open",
     r"notes/planted-registry\.md:\d+: <!-- registry --> belongs on the line under a section's heading",
     r'notes/testing\.md:\d+: uses "way in"',
-    r'core/base/src/format\.rs:\d+: uses "Edge' 'Write"',
+    r'core/base/src/format\.rs:\d+: uses "Wall' 'Ms"',
     r'notes/build\.md:\d+: uses "grant sig' 'nal"',
     r'core/base/src/format\.rs:\d+: uses "dem' 'ote"',
     r'spec/overview\.md:\d+: uses "min' 'ter"',
@@ -211,7 +211,7 @@ ABSENT = [  # near misses: what the plants show must not be reported
     r"planted.fresh",
     r"registry item 1 after 5",
     r'core/crdt/src/lib\.rs:\d+: uses "de' 'mote"',
-    r'notes/dogfood\.md:\d+: uses "grant sig' 'nal"',
+    r'issues/ephemeral-signals\.md:\d+: uses "kee' 'per"',
     r'vision/abstract-model\.md:\d+: uses "dem' 'ote"',
     r"engine-lost-access\.md:\d+: heading",
     r"issues/planted-tags\.md: tag `engine`",

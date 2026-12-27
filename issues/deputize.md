@@ -31,8 +31,8 @@ Today `spec/`, `core/`, `osis` API, port wire format, `cli/`, and tests still im
   - Grant the link's key actor `L` **`limited`** (not `viral`) on the link's thing `K`, so redeemers can only grant joiners `deputize: none` on `K`.
 - **`spec/data-model.md`**, **`spec/wire.md`**, **`spec/sync-judgement.md`**, **`spec/sync-store.md`**:
   - Update `roles.0` grant schema, port RPC `grants` / `grant` wire encoding, and replace `may-grant` phrasing (`plain reader` = `role == read` and `deputize == none`).
-- **`notes/terms.md`**, **`notes/api.md`**, **`notes/path-form.md`**, **`tools/policy.py`**:
-  - Update terminology from `may_grant` / `may-grant` to `deputize` / deputized grant; check `issues/deprecated-terms.md` if retiring `may-grant`.
+- **`notes/terms.md`**, **`notes/api.md`**, **`notes/path-form.md`**, **`tools/old-words.toml`**:
+  - Update terminology from `may_grant` / `may-grant` to `deputize` / deputized grant, and refuse the old word.
 
 ### 2. Core and schema
 - **`core/base`**: define a `deputize` enum (`none`, `limited`, `viral`; default `none`, ordered `none < limited < viral`).

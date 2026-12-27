@@ -18,8 +18,8 @@ union-merged lists have no duplicate and a stale-line check (`union_lists`), a n
 marked `<!-- registry -->` numbers its items uniquely and increasingly (`registries`), store row keys and sync's
 record tags are distinct and never literals (`row_prefixes`, `record_tags`), every pointer into
 notes/, issues/ or spec/ names an existing file and section (tools/doc_refs.py), and every code name
-notes/ and issues/ cite in backticks exists (tools/code_refs.py), no text uses a removed
-concept's word (`dead_words`), and notes, issues and spec keep their bookkeeping lines, issue tags from
+notes/ and issues/ cite in backticks exists (tools/code_refs.py), no text uses an old
+word (tools/old-words.toml, `old_words`), and notes, issues and spec keep their bookkeeping lines, issue tags from
 a fixed list, no decision headings and no brief/plan/state note names (`bookkeeping`), and every
 `// promise: <id>` names a promise of notes/promises.md (tools/promises.py).
 Usage: python3 tools/policy.py [--baseline [REF]]   (every workspace member, the GUI's included;
@@ -590,150 +590,9 @@ def ignore_issues():
 # issues/deprecated-terms.md (Gone): a fully removed concept whose word has no other sense, so no
 # text may use it again. The registry itself and history logs are exempt. ASCII patterns (`re.A`), so
 # `prefilter` can lower the text.
-DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
-    "account root": r"(?i)\baccount[ _-]?roots?\b",
-    "account side": r"(?i)\baccount[ _-]?sides?\b",
-    "account epoch": r"(?i)\baccount[ _-]?epochs?\b",
-    "signing chain": r"(?i)\bsigning[ _-]?chains?\b",
-    "chain write": r"(?i)\bchain[ _-]?writes?\b",
-    "node card": r"(?i)\bnode[ _-]?cards?\b",
-    "reach.0": r"\breach\.0\b",
-    "client actor": r"(?i)\bclient[ _-]?actors?\b",
-    "main actor": r"(?i)\bmain[ _-]?actors?\b",
-    "UnknownActor": r"\bUnknownActor\b|\bUNKNOWN_ACTOR\b",
-    # a role named as a right (notes/terms.md, Right); "the admin right" alone is a purge right's class
-    "rights": r"(?i)(sync|read|write|admin)[ _-]?rights|\bright[ _]to[ _](sync|read|write|admin|administer|grant|rotate)\b",
-    "public link": r"(?i)\bpublic[ _-]?links?\b|\bPUBLIC_LINKS?\b",
-    # any case and inside identifiers (`MakerFl`, `X_hostile_nomaker`): no sense of it is ours
-    "maker": r"(?i)maker",
-    # a role grant is a grant (notes/terms.md, Grant); "edge" alone keeps its graph sense
-    "edge write": r"(?i)\bedge[ _-]?writes?\b",
-    "record edge": r"(?i)\brecord[ _-]?edges?\b",
-    "edge-class": r"(?i)\bedge[ _-]class\b",
-    "edge departure": r"(?i)\bedge[ _-]departures?\b",
-    "admin edge": r"(?i)\badmin[ _-]edges?\b",
-    "direct edge": r"(?i)\bdirect[ _-]edges?\b",
-    "EdgeWrite": r"\bEdge(Write|Op|Log)\b",
-    "Reason::Edge": r"\bReason::Edge\b",
-    # an actor is whoever may hold a role (notes/terms.md, Actor): nothing else is called one
-    "holder actor": r"(?i)\bholder[ _-]?actors?\b",
-    "secret actor": r"(?i)\bsecret[ _-]actors?\b|\bunit'?s actor\b",
-    # what a commit states is its path (notes/terms.md, Path)
-    "actor chain": r"(?i)\bactor[ _-]?chains?\b",
-    # a grant without history (spec/keys.md §8) and a copy's excerpt (spec/sync-judgement.md §2
-    # Copies); "cut" keeps its validity sense (spec/validity.md §2.1)
-    "cut grant": r"\btests_cut\b|\bCut(To|Granted|Of)\b|\bCut\.tla\b|OSIS_CUT_|\bX_cut|\bcopy_cut\b|\bcut[ _-]cop(y|ies)\b|\bwalk'?s cut\b|\bcut to keys\b",
-    # a thing's role-class data is its role parts; a role entry is a store's (spec/sync-store.md §2)
-    "role entry data": r"(?i)\brole[ _-]entr(y|ies) (alone )?(gives?|giving|standing|deciding)\b|\bminted with its role entr",
-    # a grant belongs to the thing granted, and reaches its actor by what it syncs or is told (spec/permissions.md §2.4)
-    "contact card": r"(?i)\bcontact[ _-]?cards?\b",
-    "externally grantable": r"(?i)\bexternally[ _-]grantable\b",
-    "grant signal": r"(?i)\bgrant[ _-]signals?\b|\bgrant@~0\b",
-    "inbox": r"(?i)\binbox(es)?\b",
-    "genesis seed": r"(?i)\bgenesis[ _-](seed|step)s?\b",
-    "Owner rule": r"(?i)\bowner[ _-]rule\b",
-    # minting (notes/terms.md, Mint admin): "under" keeps its unit, epoch and lock senses
-    "minted under": r"(?i)\b(minted|mints) under\b",
-    # a kept gap is a violation of the strict model (notes/terms.md, Accept)
-    "accepted leak": r"(?i)\baccepted (leak|limit)s?\b",
-    # a key signs, a thing is signed as: its author (notes/terms.md, Signed as)
-    "signer": r"\b[Ss]igners?\b",
-    # a thing's epochs are derived or random, internal (notes/terms.md, Derived epoch)
-    "dependent thing": r"(?i)\b(in)?dependent things?\b|\b(made|making|makes|make|becoming|became) (\w+ )?independent\b|\ba dependent of\b|\bits independent\b",
-    # a model's weaker property is stated as that property, never a named limit
-    "named limit": r"(?i)\b(ignorant[ _-]rotation|carried|member|depth[ _-]0|removal) limit\b|\bNoLeakLimit\b",
-    # only a thing's writers fire its signals; a stranded node sends a Stranded message
-    "external signal": r"(?i)\bexternal[ _-](signal|fire)s?\b",
-    "sealed fire": r"(?i)\bsealed[ _-]fires?\b",
-    "stranded notice": r"(?i)\bstranded[ _-]notices?\b|\bstranded@~0\b|\bSTRANDED_LIFETIME",
-    "read key in force": r"(?i)\bread[ _-]key[ _-]in[ _-]force\b",
-    # a unit is under its thing's tid (spec/sync-store.md §2); inside identifiers too
-    "sync ID": r"(?i:sync[ _-]?ids?)(?![a-z])",
-    # one term per sense (issues/deprecated-terms.md, Gone): untimed admin, judged again, taken in
-    # for keys, outdated open, superseding entries, readable excerpt
-    "standing admin": r"(?i)\bstanding[ _-]admins?\b",
-    "standing judgement": r"(?i)\bstanding[ _-]judge?ments?\b",
-    "standing for keys": r"(?i)\bstanding[ _-]for[ _-]keys\b",
-    "ended open": r"(?i)\bended[ _-](open|member)s?\b",
-    "ending entries": r"(?i)\bending[ _-](entr(y|ies)|marks?)\b",
-    "readable end": r"(?i)\breadable[ _-]ends?\b",
-    # a removed admin or hostile party, never a scenario (notes/terms.md, Removed admin); inside
-    # identifiers too
-    "thief": r"(?i)thie(f|ves)|\btheft",
-    "stolen": r"(?i)\bstolen\b|\bsteal(s|ing)?\b",
-    "accomplice": r"(?i)\baccomplices?\b",
-    "ex-admin": r"(?i)\bex-(admin|writer|holder|member)s?\b",
-    "malicious": r"(?i)\bmalicious\b",
-    # a lowering to write with the may-grant flag, never a named example
-    "kiosk": r"(?i)kiosk",
-    # a fork, an open fork (notes/terms.md, Fork); inside identifiers too
-    "dispute": r"(?i)disput",
-    "fight": r"(?i)fight",
-    # concurrent keys, never forks (notes/terms.md, Concurrent keys): a fork is of a thing
-    "epoch fork": r"(?i)\bforks?[ _-]stand\b|\b(epoch|ignorant|read|write|sync)[ _-]forks?\b|\bforked[ _-]roles?\b|\brotations?[ _-]fork(s|ed)?\b"
-                  r"|\bfork(s|ed|ing)?[ _-](the|an?|its)[ _-](\w+[ _-])?epochs?\b|\bforks?[ _-]of[ _-](an?[ _-]|the[ _-])?(\w+[ _-])?epochs?\b",
-    # a thing in a blind store (notes/terms.md, Blind store); keeper's other senses are allowed where
-    # DEAD_WORDS_OK names them
-    "kept unread": r"(?i)\b(kept|keeps?|keeping)([ _-][\w'`.]+){0,3}?[ _-]unread\b",
-    "keeper": r"(?i)\bkeepers?\b|_keepers?\b|\bkeepers?_",
-    # an actor is a thing, a key actor or the public (notes/terms.md, Actor); "group" keeps its other senses
-    "group holder": r"(?i)\bgroup'?s[ _-]members\b|\bthrough[ _-]an?[ _-]groups?\b|\bgroups?[ _-](as[ _-](an?[ _-])?(role[ _-])?)?holders?\b|\bgroup[ _-]grants?\b",
-}.items()}
-# Files a DEAD_WORDS word stays in until the change its row in issues/deprecated-terms.md (Still in the
-# repo) names lands.
-DEAD_WORDS_OK = {"actor chain": ("issues/vision-inconsistencies.md",),
-                 "signer": ("issues/vision-inconsistencies.md", "notes/terms.md"),
-                 "dependent thing": ("core/engine/tests/it/refs.rs", "core/engine/tests/it/validity.rs", "issues/vision-inconsistencies.md",
-                                     "notes/sync-unit-scope.md", "notes/thing-cost.md"),
-                 **{w: ("notes/terms.md",) for w in ("thief", "stolen", "accomplice", "ex-admin", "malicious", "kiosk", "dispute", "fight", "kept unread", "group holder")},
-                 "keeper": ("notes/terms.md", "issues/connection-lived-data.md", "issues/ephemeral-signals.md", "notes/accounts.md",
-                            "notes/committed-views.md", "core/engine/tests/it/setting.rs")}
 # Tess's files (CLAUDE.md, Ownership): agents never edit them, so no word check reads them.
 HUMAN_OWNED = ("README.md", "CLAUDE.md", "AGENTS.md", "vision/")
-
-# a lowering and a removal (notes/terms.md); "demote" keeps crdt's cycle-break sense there
-ROLE_WORDS = {w: re.compile(p, re.A) for w, p in {
-    "demote": r"(?i)demot(e|ing)",
-    "demotion": r"(?i)demotions?",
-}.items()}
-DEMOTE_CRDT = ("core/crdt/", "core/test/crdt-model/", "spec/crdt.md", "notes/crdt.md")
-
-# Words of what went before evidence and units by thing (issues/deprecated-terms.md, Gone): refused as
-# DEAD_WORDS are.
-STUB_DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
-    "edge piece": r"(?i)\bedge[ _-]?pieces?\b",
-    "public piece": r"(?i)\bpublic[ _-]pieces?\b",
-    "held for keys": r"(?i)\bheld[ _-]for[ _-]keys\b",
-    "keys-open travel": r"(?i)\bkeys[ _-]open[ _-]travel\b",
-    "sync alone": r"(?i)\bsync[ _-]alone\b",
-    "follows_public": r"\bfollows_public\b",
-    "by_public": r"\bby_public\w*",
-    "deliver_copy": r"\bdeliver_copy\b",
-    "sealed copy": r"(?i)\bsealed[ _-]cop(y|ies)\b",
-    "EdgePiece": r"\bEdgePiece\b",
-    "claims_hash": r"\bclaims_hash\b",
-    "ClaimSet": r"\bClaimSet\w*",
-    "StaticEntry": r"\bStaticEntr\w*",
-    "EntryBox": r"\bEntryBox\w*",
-    "sync copy": r"(?i)\bsync[ _-]?cop(y|ies)\b",
-    "claim walk": r"(?i)\bclaim[ _-]walk\b",
-    "greatest wins": r"(?i)\bgreatest wins\b",
-    "read-secret credential": r"(?i)\bread[ _-]secret credentials?\b",
-    "sync-key credential": r"(?i)\bsync[ _-]key credentials?\b",
-    "holders by copies": r"(?i)\bholders? by copies\b",
-    "ByRole": r"\bByRole\w*",
-    "Departed rule": r"(?i)\bdeparted (rule|clause)\b",
-    "static entry": r"(?i)\bstatic[ _-]entr(y|ies)\b",
-    "entry box": r"(?i)\bentry[ _-]box(es)?\b",
-    "entry block": r"(?i)\bentry[ _-]?blocks?\b|\bENTRY_BLOCK\w*",
-    "entry page": r"(?i)\bentry[ _-]?pages?\b|\bENTRY_PAGE\b",
-    "EntryKeys": r"\bEntryKeys\b",
-    "WallMs": r"\bWallMs\b",
-    "minter": r"(?i)\bminters?\b",
-    "making commit": r"(?i)(\b|_)making[ _-]commits?(\b|_)",
-    "way in": r"(?i)\bways? in\b(?=\s*([.,;:()]|$|\b(from|is|are|at|to|for|it|they|of)\b))",
-}.items()}
-STUB_DEAD_WORDS_OK = ()
+OLD_WORDS = "tools/old-words.toml"
 
 
 def prefilter(pat):
@@ -748,17 +607,7 @@ def prefilter(pat):
     return re.compile(s.replace(r"\b", "").lower(), re.A | re.M)
 
 
-# No Limit items (notes/terms.md, Writing about them): a weakened property is stated in its weaker
-# form.
-STATED_LIMIT = re.compile(r"(?i)stated[ _-]?limit", re.A)  # inside identifiers too
-
-DEAD = [(w, p, prefilter(p), DEAD_WORDS_OK.get(w, ())) for w, p in DEAD_WORDS.items()] + \
-    [(w, p, prefilter(p), STUB_DEAD_WORDS_OK) for w, p in STUB_DEAD_WORDS.items()] + \
-    [("stated limit", STATED_LIMIT, prefilter(STATED_LIMIT), ())] + \
-    [(w, p, prefilter(p), DEMOTE_CRDT if w.startswith("demot") else ()) for w, p in ROLE_WORDS.items()]
-
-
-# The thing a commit is signed as is its author (notes/terms.md, Signed as).
+# The thing a commit is signed as is its author (notes/terms.md, What the project adds).
 SIGNER_IDENT = re.compile(r"(?i)\w*(?<![a-z])signers?(?![a-z])\w*")
 STRING = re.compile(r'"(\\.|[^"\\])*"')
 
@@ -768,23 +617,29 @@ def signer_idents():
         text = STRING.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), code_of(path).replace("'\"'", "' '"))
         for m in SIGNER_IDENT.finditer(text):
             tok, at = m.group(), m.start()
-            yield f"{rel}:{text.count(chr(10), 0, at) + 1}: identifier `{tok}`: the thing signed as is its author (notes/terms.md, Signed as)"
+            yield f"{rel}:{text.count(chr(10), 0, at) + 1}: identifier `{tok}`: the thing signed as is its author (notes/terms.md, What the project adds)"
 
 
-def dead_words():
+def old_words():
+    words = []
+    for old, e in load(os.path.join(ROOT, OLD_WORDS)).items():
+        if "find" in e:
+            pat = re.compile(e["find"], re.A)
+            words.append((old, e["now"], pat, prefilter(pat), tuple(e.get("ok", ())), tuple(e.get("in", ("",)))))
     tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
-    skip = ("docs/", "notes/complaints/", "libs/kit/patches/", "issues/deprecated-terms.md", "tools/policy.py") + HUMAN_OWNED
+    skip = ("docs/", "notes/complaints/", "libs/kit/patches/", "issues/deprecated-terms.md", "tools/policy.py", OLD_WORDS) + HUMAN_OWNED
     for rel in tracked:
         if not rel or rel.startswith(skip) or not os.path.exists(os.path.join(ROOT, rel)):
             continue
         text = read(os.path.join(ROOT, rel))
         low = text.lower()
         # a file's lines are scanned only with the words its whole text may hold (one fast search each)
-        pats = [(w, p) for w, p, pre, ok in DEAD if not rel.startswith(ok) and (pre is None or pre.search(low))]
+        pats = [(old, now, p) for old, now, p, pre, ok, where in words
+                if rel.startswith(where) and not rel.startswith(ok) and (pre is None or pre.search(low))]
         for n, line in enumerate(text.split("\n") if pats else [], 1):
-            for word, pat in pats:
+            for old, now, pat in pats:
                 if pat.search(line):
-                    yield f"{rel}:{n}: uses \"{word}\", a removed concept (issues/deprecated-terms.md, Gone)"
+                    yield f"{rel}:{n}: uses \"{old}\", an old word. Now: {now} ({OLD_WORDS})"
 
 
 # The issue tags (CLAUDE.md, Bookkeeping): a new tag is added here, deliberately.
@@ -840,7 +695,7 @@ def bookkeeping():
 
 
 # the slowest first, so the pool balances
-CHECKS = [doc_refs.check, code_refs.check, swallowed_failures, row_prefixes, record_tags, test_cost, union_lists, registries, test_copies, hostile_hooks, ignore_issues, checked_bytes, kept_verdicts, bare_stamps, drained_lists, test_reach, pending_removals, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, fork_types, signer_idents, dead_words, bookkeeping, promises.check]
+CHECKS = [doc_refs.check, code_refs.check, swallowed_failures, row_prefixes, record_tags, test_cost, union_lists, registries, test_copies, hostile_hooks, ignore_issues, checked_bytes, kept_verdicts, bare_stamps, drained_lists, test_reach, pending_removals, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, fork_types, signer_idents, old_words, bookkeeping, promises.check]
 
 
 def run(check):
