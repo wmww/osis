@@ -84,9 +84,9 @@ Every node reads a list as written; what it names is its writer's choice, which 
 - A lowering is stamped at once with what its writer had received. A client that wants to keep more MAY first sync, for as long as it chooses, the units of the things the lowered hop gave write on.
 
 ### 1.9 What could have applied
-A part of a role commit **could have applied** where some held grant write once gave its author enough, whatever became of that grant since. Whatever a node reads as applied, in any pass and on any side, could have applied at every node holding as much.
+A part of a role commit, or of one carrying a purge request, **could have applied** where some held grant write once gave its author enough, whatever became of that grant since. Whatever a node reads as applied, in any pass and on any side, could have applied at every node holding as much.
 - A part whose members or marks are invalid (§1.3) could not. Any other could where each grant of its stated path, the key hop included, is a record grant or has a held grant write on it, ordered before the part, that could itself have applied and whose value alone, its `until` disregarded, meets the part's need.
-- **Need** is the least the part could apply by (§1.4): for a grant write adding a grant, that the hop let grant its role, or give admin; write for a finalize; admin for any other grant-class part. A part that is not grant-class needs the role it is judged by as content (spec/keys.md §1), a `created.0` part write.
+- **Need** is the least the part could apply by (§1.4): for a grant write adding a grant, that the hop let grant its role, or give admin; write for a finalize; admin for any other grant-class part. A part that is not grant-class needs the role it is judged by as content (§2, spec/keys.md §1), a `created.0` part write. A part whose path the node cannot read could not have applied there.
 - A self-removal needs besides that the grant it lowers is a record grant, or has such a write whose value gives and lets grant no less than the self-removal's own.
 - No list, lowering, close, clock or side is read, nor whether a grant stands already: holding more only adds to what could have applied.
 
@@ -163,15 +163,13 @@ A commit's evidence is what a node needs to judge its paths: the grant writes an
 - A node keeps another thing's records and grant writes only as that thing's permissions unit, while it syncs it, and as certificates under a kept unit (spec/sync-judgement.md §2 Inside a kept unit).
 
 ## 4. Invalid deltas
-An invalid delta influences nothing; a node keeps of invalid content only what the valid needs, and every role commit whole (What gives).
+An invalid delta influences nothing; a node keeps of invalid content only what the valid needs, and every role commit whole.
 - A delta's writes count while it is valid. A delta that becomes invalid is un-merged (spec/crdt.md §4.6); the held valid snapshots' copies of its writes stay, as the snapshots' writes with the payload they carry (a copy of a deleted text element's creation without its char never gives the char).
 - Every read is a function of the valid writes held: an invalid delta influences nothing, a sequence's order included (an element it created does not exist for ordering, spec/crdt.md §6.1), so holding its body or not changes no read.
 - A record carrying no `ts` (a tombstone) carries no write.
 - One dot names one write: two commits of one session with overlapping ranges on one aspect are both invalid (spec/commits.md §4).
 - A signal's deltas join no state, so a validity change on one changes only which of them count (spec/history.md §7 Signals).
-- **What gives**: of grant writes, the least set holding those some pass applies of a walk a node's reading reads (the settled walk, §1.3, §1.6; each walk redone before it and each with the other failing writes untrusted, §5.1 Seeds) and the contested writes of other sides (§5.2 Another side's writes), closed under what it holds names:
-  - on a thing T, a role commit that a giving one reaches by what it names (spec/commits.md §2 Basis, Held beside), one whose `keys.0` or `secrets.0` part is valid and not spent, and one that records a tip (spec/keys.md §9).
-- Every other role commit gives nothing. A node holds every role commit it took (spec/sync-store.md §3) whole, whatever it gives (spec/history.md §12 Kept); a reader logs a role commit only where it gives (spec/sync-judgement.md §3 may-hold), so what a reader logs carries what its giving writes name.
+- **Role commits**: a node holds whole every role commit it took (spec/sync-store.md §3), whether or not a part of it applies or is valid, but for parts that are spent (spec/keys.md §9). Every unit that carries its thing's role commits carries it (spec/sync-judgement.md §2).
 
 ## 5. Forks
 A fork is two lowerings each cutting the other off, neither author having seen the other. Nothing signed orders them, so each node reads by its own **trust set**: roles come from the walk with the trust set (§5.1), which keys are current from what that reading finds valid (§5.4), and nothing below the walk feeds back into it. Sides are never merged and no side is picked for everyone: each node reports its forks (§5.3) and its user may choose a side (§5.2).
@@ -192,7 +190,6 @@ A fork is two lowerings each cutting the other off, neither author having seen t
 - **No order, no side**: where the node held a seed of R before R, or took both in one batch, it records nothing.
 - **A side is an answer**: a choice of the node's user records the side it names. A choice moves the trust set, an input of every judgement letting a part in (spec/commits.md §4 Judged again): the node reads as one holding what it holds under the new trust set, and fetches what is now valid and missing like anything newly valid.
 - **Sides decide together**: the recorded sides trusting an R a seed of which is held, not yet reported, are judged together after every batch and choice, over everything the node holds under its trust set. While trusting none of them would change the node's reading, each whose trust alone, beside the rest of the trust set without them, changes that reading decides, or every one of them where none does. A side also decides where choosing a counter-removal of its R (trusted, every trusted lowering that cannot stand beside it dropped) would change the reading. The node reports each side that decides, once, keyed as its fork. No side is judged against the others still trusted.
-- **Another side's writes**: of the grant writes another side applies, only the R of each fork the node recorded (reported, or with a side) gives (§4 What gives), while R is held, so the fork can be listed and chosen.
 - **Sides of its forks** at a thing T: the node's reading under each assignment of trust to the R of the forks reaching T (T in the forked thing's reach), on top of the rest of its trust set, whose trusted R the walk all applies. A node reads by its own trust set; it judges a thing it keeps in a blind store, pending ones among them, by these sides (spec/sync-store.md §3 Readings).
 - **Own writes**: every commit a node writes unasked (addenda, rotations, re-seals, covers, snapshots) it writes on its reading after a batch.
 - **Pending**: a node holds pending each thing reached from an open fork (§5.3) it has recorded no side for, whose forked thing it reads (read or above, in its reading or on some side of the forks reaching it): the forked thing, and each thing a pending thing holds a role on (its record grant among them) in its reading or on some side of the forks reaching that thing; never an own thing (spec/permissions.md §1.2). It keeps a pending thing as one kept in a blind store (spec/sync-set.md §2), its role there the best any side of the forks reaching it gives, and keeps its keys. It writes, rotates and re-seals nothing there, and every API read or write of it fails as pending, until a side is recorded.
@@ -204,4 +201,4 @@ A fork is two lowerings each cutting the other off, neither author having seen t
 
 ### 5.4 Keys on a side
 - Every rule of spec/keys.md is read in the node's own reading. So each side has its own keys, of the forked thing and of all it reads (spec/keys.md §1, §4), and what came under another side's keys waits for that side (spec/keys.md §10 Another side's). A node that takes a side rotates as at any removal it learns of.
-- A node of one side holds and hands on the other side's role commits that give (§4).
+- A node of one side holds and hands on the other side's role commits as its own (§4).

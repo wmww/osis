@@ -20,7 +20,7 @@ Inherent while the roster's history must be judged from scratch (spec/commits.md
 - **Grant writes** in `roles.0` are never compacted: about 370 B each, plus the list of a lowering. A node that starts holding a thing fetches and judges all of them.
 - **Rotations**: each stays as a header, about a hundred bytes in all, for good. Its records, boxes and history go once a newer key carries what they did (spec/keys.md §9), so a thing holds its last keys' boxes, over 1 KB per reading actor. A key stays while a box elsewhere is sealed to it, or a held write under a key that never counted names it.
 - **Secrets opened**: one row per key of a thing read.
-- **Role commits that give nothing** (written beside a lowering, or on a fork's losing side) are held whole, since a later arrival may make them count.
+- **Role commits that apply nothing** (written beside a lowering, or on a fork's losing side) are held whole, logged and served, where a part could have applied (spec/validity.md §1.9): a later arrival may make them count.
 
 ## Grows with something a user chose
 - Kept history: every body, plus a row of about 80 B per replaced one. Signals are history from the moment they are written.

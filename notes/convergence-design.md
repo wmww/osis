@@ -35,7 +35,7 @@ A part a node opened only by another side's keys waits, so a change of side brin
 
 ## Costs
 - A row per entry shown and not held, gone when the source stops showing it. Nothing bounds a source that lists made-up IDs (issues/resource-limits.md).
-- Every role commit brought is held whole, whatever it gives: it may count later.
+- Every role commit that could have applied (spec/validity.md §1.9) is held whole, applied or not: it may count later.
 - Lost rows cost one pull from the start.
 
 ## What is open

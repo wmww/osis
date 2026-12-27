@@ -32,7 +32,7 @@ The walk is a run of passes over the held parts in key order. Drops and verdicts
 
 **An update replays from the earliest key it touches.** Events judged at or after that key are undone, the pass is cut back, and the walk goes on. This equals the walk from scratch: a pass that judged something before the key had read nothing at or after it. So from scratch, update and forget are one code path.
 
-**What gives** (spec/validity.md §4): whether some pass applied a part is kept beside its final status, as later lowerings may rest on it.
+**Every role commit taken is walked** (spec/validity.md §1.9), applied or not: a drop or verdict of the settled walk may rest on a part that only an earlier pass applied.
 
 ## Components
 A verdict reads only the grants it can reach. A held part joins the grants it touches that some held part sets, so an update walks only its component (`Paths::single` walks everything in one, as a test mode). A grant no held part sets joins nothing, else every commit signed as S would be one component.

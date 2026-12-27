@@ -106,7 +106,7 @@ A floor keeps earlier keys from an actor granted without history.
 
 ## 9. Spent keys
 - A **tip** of X is a current key, or a superseded one whose secret no tip of a greater `n` carries (ties to the greater ID). With no floors, and no key that §7 bars for one not heard of, the current keys are the only tips. A floor leaves a tip behind it, for those who may read from before.
-- A key that does not count is a tip too where a held section names it, it may be carried but for a key not heard of (§7), and no other tip carries it. The commit recording it goes with it (spec/validity.md §4 What gives).
+- A key that does not count is a tip too where a held section names it, it may be carried but for a key not heard of (§7), and no other tip carries it.
 - An actor boxed at a tip that is not current, by the key's own commit or a valid part, is boxed there no second time, whatever that box is sealed to: what it is sealed to may be held back with a removal.
 - A key is **unspent** while it is a tip, or a box at an unspent key, of X or of another thing, is sealed to it; else it is **spent**.
 - A key is unspent while it is on any side of a fork the node holds (spec/validity.md §5.2): a blind store serves every side, and a reader may take another.

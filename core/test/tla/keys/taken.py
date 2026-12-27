@@ -38,8 +38,9 @@ leaves (ZL). V holds R and is offered all of it, in any order. It syncs N's unit
   Lands    V comes to hold RC
   NoJunk   and nothing of Z's or L's
   NoReach  and to reach neither X nor Y
-`unlogged`: `could`, but H, who is in N, heard that who granted Nina was removed there, and a unit is logged by what
-gives (spec/sync-judgement.md §2 Permissions units): NX's hop is offered by nobody.
+N's unit comes from H alone, who holds N: J granted Nina there (NN), but was removed before, by a removal J had not
+heard and H has. H logs and serves of it what could have applied, or:
+  dropping  the same as `could`, but only what some pass applies
 Run: python3 taken.py   (granted, could pass; each other fails what `want` says)
 """
 import itertools
@@ -155,10 +156,18 @@ def run(rule):
     return f"{rule:8} pass ({len(seen)} states)"
 
 
-def coulds(held, rule):
+# N's own: K its first admin, J who grants Nina
+INSIDE = {
+    "NG": ("K", (), {"J": ADMIN}, (), "explicit"),
+    "NR": ("K", ("NG",), {}, ("J",), "explicit"),
+    "NN": ("J", ("NG",), {"N": ADMIN}, (), "explicit"),  # Nina, acting through N, is "N" above
+}
+
+
+def coulds(held, rule, all=NESTED, root="A"):
     """Which of `held` could have applied: one pass in order, the writes on a grant so far that could."""
-    on, out = {"A": [ADMIN]}, set()
-    for c, (author, _, grants, removes, kind) in NESTED.items():
+    on, out = {root: [ADMIN]}, set()
+    for c, (author, _, grants, removes, kind) in all.items():
         if c not in held:
             continue
         hop, value = on.get(author, []), next(iter(grants.values()), (0, False))
@@ -174,8 +183,21 @@ def coulds(held, rule):
     return out
 
 
+def applied(all, root):
+    """What applies where no removal has a list to judge: in order, each by the grants standing."""
+    on, out = {root}, set()
+    for c, (author, _, grants, removes, _) in all.items():
+        if author in on:
+            out.add(c)
+            on = (on - set(removes)) | {a for a, g in grants.items() if g == ADMIN}
+    return out
+
+
 def nested(rule):
-    base = {"unlogged": "could"}.get(rule, rule)
+    base = {"dropping": "could"}.get(rule, rule)
+    served = applied(INSIDE, "K") if rule in ("gives", "dropping") else set(INSIDE)
+    inside = coulds(served, "could", INSIDE, "K")
+    nina = any("N" in INSIDE[c][2] for c in inside)
     held = {"G", "R"}
     while True:
         can = coulds(held, base) if base in ("could", "literal", "raising") else set(held)
@@ -185,7 +207,7 @@ def nested(rule):
         new = set()
         for c in NESTED.keys() - held:
             author, names, _, _, kind = NESTED[c]
-            if not set(names) <= held or author == "N" and ("N" not in reached or rule == "unlogged"):
+            if not set(names) <= held or author == "N" and ("N" not in reached or not nina):
                 continue
             if base in ("could", "literal", "raising"):
                 taken = c in coulds(held | {c}, base)
@@ -206,7 +228,7 @@ if __name__ == "__main__":
     print("\n".join(out.values()))
     print("read with every honest commit:", walk(frozenset(HONEST))[0])
     deep = {"gives": "Lands NoJunk NoReach", "path": "NoJunk NoReach", "every": "NoJunk NoReach", "could": "pass",
-            "literal": "FAILS Lands", "raising": "NoJunk NoReach", "unlogged": "FAILS Lands"}
+            "literal": "FAILS Lands", "raising": "NoJunk NoReach", "dropping": "FAILS Lands"}
     outs = {r: nested(r) for r in deep}
     print("\n".join(["which grants count:", *outs.values()]))
     sys.exit(0 if all(w in o[r] for o, wants in ((out, want), (outs, deep)) for r, w in wants.items()) else 1)
