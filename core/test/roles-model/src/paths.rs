@@ -127,6 +127,9 @@ pub enum Kind {
     /// An un-making of its thing G (`actor.0` false, spec/permissions.md §1.5): a closing part
     /// (`World::closes`), as a request destroying G is.
     Close,
+    /// A making of its thing (`actor.0` true, spec/permissions.md §1.5): read by `loops` alone,
+    /// and only of a thing some making is held of.
+    Make,
 }
 
 /// What a purge request names on its thing (spec/wire.md §4 field 7, `PurgeItem`).
@@ -945,7 +948,7 @@ impl World {
     }
     /// A part the walk orders: a grant write or a closing part (spec/validity.md §1.1).
     pub fn grant_class(&self, i: Id) -> bool {
-        matches!(self.commits[i].kind, Kind::Grant { .. } | Kind::Close | Kind::Purge { names: Names::Destroy })
+        matches!(self.commits[i].kind, Kind::Grant { .. } | Kind::Close | Kind::Make | Kind::Purge { names: Names::Destroy })
     }
     /// A closing part (spec/permissions.md §1.5 Close): an un-making of its thing, or a request
     /// destroying it; the thing it closes.

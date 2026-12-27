@@ -4,6 +4,8 @@ use super::*;
 use signed::{judge_signed, How, Judged};
 use Role::{Admin, None as Out};
 
+mod features;
+
 const ALICE: Thing = 1;
 const BOB: Thing = 2;
 const CAROL: Thing = 3;
@@ -185,6 +187,33 @@ fn cut_off(w: &World, on: &Set, h: Id) -> bool {
 
 type Act = (Thing, Thing, Role, Set);
 
+/// Every trust set a node may come to with the whole of `w`: its commits after the first `from` reach it one
+/// at a time in any order, and its user chooses, and chooses again, among the removals of a loop.
+/// `keeps`: it goes on trusting what fell.
+fn trusts(w: &World, r: &Rules, from: usize, keeps: bool) -> BTreeSet<Set> {
+    let n = w.commits.len();
+    let next = |v: View| View { trust: if keeps { stood(w, r, &v).union(&v.trust).copied().collect() } else { stood(w, r, &v) }, held: v.held };
+    let mut seen: BTreeSet<(Set, Set)> = BTreeSet::new();
+    let mut todo = vec![next(View { held: (0..from).collect(), trust: Set::new() })];
+    while let Some(v) = todo.pop() {
+        if !seen.insert((v.held.clone(), v.trust.clone())) {
+            continue;
+        }
+        for i in (0..n).filter(|i| !v.held.contains(i)) {
+            let mut x = v.clone();
+            x.held.insert(i);
+            todo.push(next(x));
+        }
+        let (b, s) = settled(w, r, &v);
+        for l in s.loops.iter().chain(&s.decided) {
+            for i in b.ids.iter().zip(&b.word).filter(|(&i, k)| l.contains(k) && w.lowers(i).is_some()).map(|x| *x.0) {
+                todo.push(next(choose_loop(w, r, &v, i)));
+            }
+        }
+    }
+    seen.into_iter().filter(|x| x.0.len() == n).map(|x| x.1).collect()
+}
+
 /// What `every` runs.
 struct Family {
     people: Thing,
@@ -197,6 +226,10 @@ struct Family {
     /// Then this many made up at any date by whoever is cut off, naming nothing or everything.
     made_up: usize,
     stride: usize,
+    /// Read also by nodes that a user's choices, or what they held, left trusting any of its removals.
+    sided: bool,
+    /// Control: such a node goes on trusting what fell.
+    keeps: bool,
 }
 
 /// Every world of a family: what those cut off make up changes no reading trusting the removals
@@ -229,23 +262,28 @@ fn every(fam: &Family, r: &Rules) -> crate::Findings<String> {
         let w = made(&worlds[i]);
         let old_n = w.commits.len();
         let held: Set = (0..old_n).collect();
-        let (base, open, roles) = standing(&w, r, &held, &Set::new());
         f.worlds += 1;
+        let (_, open, _) = standing(&w, r, &held, &Set::new());
         f.count("forks", u64::from(open));
         if r.judging != Judging::Walk && open_loops(&w, r, &View::all(&w)).iter().any(|l| l.len() < 2) {
             f.failed(vec!["alone: a fork of one removal".into()], &format!("{:?}", worlds[i]));
         }
-        if open {
-            return;
-        }
-        let trust: Set = base.iter().copied().filter(|&i| w.lowers(i).is_some() && !w.leave(i)).collect();
-        if trust.is_empty() {
-            return;
+        let mut starts: Vec<(Set, Set, BTreeMap<Grant, Role>)> = vec![];
+        let all: BTreeSet<Set> = if fam.sided { trusts(&w, r, fam.team, fam.keeps) } else { BTreeSet::from([Set::new()]) };
+        for t in all {
+            let (base, open, roles) = standing(&w, r, &held, &t);
+            let trust = if fam.sided { t } else { base.iter().copied().filter(|&i| w.lowers(i).is_some() && !w.leave(i)).collect() };
+            if !open && !trust.is_empty() {
+                starts.push((base, trust, roles));
+            }
         }
         let show = |x: &World| format!("{:?}", x.commits.iter().map(|c| match &c.kind { Kind::Grant { holder, role, frontier, .. } => (c.ts, c.author, *role, *holder, frontier.clone()), _ => unreachable!() }).collect::<Vec<_>>());
+        for (base, trust, roles) in starts {
         if standing(&w, r, &held, &trust).0 != base {
-            f.failed(vec!["trust moves a settled reading: ".into()], &show(&w));
+            f.failed(vec!["still: trust in what stood moves the reading".into()], &format!("{trust:?} {}", show(&w)));
+            continue;
         }
+        let settled = !standing(&w, r, &held, &Set::new()).1;
         let mut stack = vec![(w.clone(), 0usize)];
         while let Some((x, k)) = stack.pop() {
             if k > 0 {
@@ -262,11 +300,11 @@ fn every(fam: &Family, r: &Rules) -> crate::Findings<String> {
                     fails.push("trusted: a removed one changes a reading that trusts the removals".to_string());
                 }
                 let (now, open, has) = standing(&x, r, &all, &Set::new());
-                if !open && !same(&now, &has) {
+                if settled && !open && !same(&now, &has) {
                     fails.push("unshown: a removed one changes a reading and no fork is shown".to_string());
                 }
                 f.count("hostile forks", u64::from(open));
-                f.failed(fails, &show(&x));
+                f.failed(fails, &format!("{trust:?} {}", show(&x)));
             }
             if k == fam.made_up {
                 continue;
@@ -287,10 +325,11 @@ fn every(fam: &Family, r: &Rules) -> crate::Findings<String> {
                 }
             }
         }
+        }
     })
 }
 
-const ANY: Family = Family { people: 3, team: 1, acts: 2, stand: false, made_up: 1, stride: 1 };
+const ANY: Family = Family { people: 3, team: 1, acts: 2, stand: false, made_up: 1, stride: 1, sided: true, keeps: false };
 
 #[test]
 fn every_tiny_world_holds() {
@@ -307,7 +346,7 @@ fn every_small_world_holds() {
     let f = every(&Family { made_up: 2, ..ANY }, &LOOPS);
     f.print("loops");
     assert!(f.failures == 0, "{:?}", f.fail);
-    let hole = Family { people: 4, team: 2, acts: 3, stand: true, made_up: 2, stride: 509 };
+    let hole = Family { people: 4, team: 2, acts: 3, stand: true, made_up: 2, stride: 509, sided: false, ..ANY };
     for (how, kind) in [(Judging::Walk, "unshown"), (Judging::Untrusted, "asked")] {
         let f = every(&hole, &rules(None, how));
         f.print(&format!("{how:?}"));
@@ -320,8 +359,8 @@ fn every_small_world_holds() {
 #[ignore = "by hand"]
 fn every_world() {
     let e = |k: &str, d: u64| crate::env_u64(k).unwrap_or(d) as usize;
-    let judging = match std::env::var("JUDGING").as_deref() { Ok("walk") => Judging::Walk, Ok("untrusted") => Judging::Untrusted, Ok("self") => Judging::SelfForks, _ => Judging::Loops };
-    let f = every(&Family { people: e("PEOPLE", 3) as Thing, team: e("TEAM", 1), acts: e("ACTS", 2), stand: e("ANY", 0) == 0, made_up: e("MADE", 2), stride: e("STRIDE", 1) }, &rules(None, judging));
+    let judging = match std::env::var("JUDGING").as_deref() { Ok("walk") => Judging::Walk, Ok("untrusted") => Judging::Untrusted, Ok("self") => Judging::SelfForks, Ok("yields") => Judging::Yields, _ => Judging::Loops };
+    let f = every(&Family { people: e("PEOPLE", 3) as Thing, team: e("TEAM", 1), acts: e("ACTS", 2), stand: e("ANY", 0) == 0, made_up: e("MADE", 2), stride: e("STRIDE", 1), sided: e("SIDED", 1) == 1, keeps: e("KEEPS", 0) == 1 }, &rules(None, judging));
     f.print(&format!("{judging:?}"));
     println!("{:#?}", f.fail);
 }

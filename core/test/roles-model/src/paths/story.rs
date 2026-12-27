@@ -1367,6 +1367,7 @@ pub fn trace(m: &Sim) -> String {
             Kind::Purge { names } => format!("purge {names:?}"),
             Kind::Cover { carries } => format!("cover carrying {carries:?}"),
             Kind::Close => "un-making".to_string(),
+            Kind::Make => "making".to_string(),
         };
         let kind = if matches!(c.kind, Kind::Content) && c.pa > 0 { format!("{kind} as {}", name(&m.w.purge_author(i))) } else { kind };
         let kind = if m.w.parts(c.cid) > 1 { format!("{kind} (commit {})", c.cid) } else { kind };
@@ -1395,6 +1396,7 @@ pub fn rebuild(w: &World, keep: &[Id]) -> (World, BTreeMap<Id, Id>) {
             Kind::Purge { names } => Kind::Purge { names: *names },
             Kind::Cover { carries } => Kind::Cover { carries: ids(carries) },
             Kind::Close => Kind::Close,
+            Kind::Make => Kind::Make,
         };
         let j = out.put(c.key, c.author, c.ts, &c.path, c.on, kind, &c.direct);
         out.authored(j, c.pa);
