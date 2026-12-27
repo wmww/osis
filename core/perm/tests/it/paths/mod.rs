@@ -16,6 +16,8 @@ mod hand;
 mod hand_content;
 mod hand_purge;
 mod incremental;
+mod made;
+mod making;
 mod purge;
 mod shapes;
 mod single;
@@ -84,8 +86,9 @@ pub fn model_cid(w: &World, i: Id) -> CommitId {
     cid(w.cid(i) as u64)
 }
 
+/// After the makings (made.rs), at 0 too.
 pub fn ms(n: u64) -> Ts {
-    Ts::make(Time(n), 0).unwrap()
+    Ts::make(Time(n), 1).unwrap()
 }
 
 /// A commit signed as `author` by its own key (`own`).
@@ -127,6 +130,8 @@ pub struct Input {
     pub commits: Vec<Commit>,
     pub trust: BTreeSet<WriteId>,
     pub ids: BTreeMap<Id, WriteId>,
+    /// The things given a record of their own key here alone, so that they can be made actors (made.rs).
+    pub only_made: BTreeSet<Tid>,
 }
 
 pub fn input(w: &World, v: &View) -> Input {
@@ -136,6 +141,13 @@ pub fn input(w: &World, v: &View) -> Input {
     for e in (0..w.commits.len()).flat_map(|i| w.rests(i).iter().copied().chain(w.sets(i))) {
         if m::is_key(e.0) && w.is_record(e) {
             records.insert(tid(e.1), Actor::Key(key(e.0)));
+        }
+    }
+    let mut only_made = BTreeSet::new();
+    for (h, _) in (0..w.commits.len()).flat_map(|i| w.rests(i).iter().copied().chain(w.sets(i))).chain(w.records.iter().copied()).filter(|e| !m::is_key(e.0)) {
+        if let std::collections::btree_map::Entry::Vacant(e) = records.entry(tid(h)) {
+            e.insert(Actor::Key(own(tid(h))));
+            only_made.insert(tid(h));
         }
     }
     let mut by: BTreeMap<Id, Vec<Id>> = BTreeMap::new();
@@ -165,7 +177,7 @@ pub fn input(w: &World, v: &View) -> Input {
         commits.push(Commit { id: cid(c as u64), ts: ms(first.ts as u64), author: tid(first.author), key: key(first.key), parts: out });
     }
     let trust = v.trust.iter().filter_map(|i| ids.get(i).copied()).collect();
-    Input { records, commits, trust, ids }
+    Input { records, commits, trust, ids, only_made }
 }
 
 fn model_status(rd: &Reading, i: Id) -> Status {
@@ -187,7 +199,7 @@ pub fn diff(w: &World, v: &View, forks: bool) -> Option<String> {
     let w = &as_known(w, v);
     let rd = m::judge(w, &rules, v);
     let inp = input(w, v);
-    let mut p = Paths::evaluate(&inp.records, inp.trust.clone(), &inp.commits);
+    let mut p = made::evaluate(&inp.records, inp.trust.clone(), &inp.commits);
     p.expiries(&w.expires.iter().map(|(&t, &x)| (tid(t), Some(Time(x as u64)))).collect::<Vec<_>>());
     compare(w, v, &rules, &rd, &inp, &mut p, forks)
 }
@@ -258,7 +270,7 @@ fn compare(w: &World, v: &View, rules: &Rules, rd: &Reading, inp: &Input, p: &mu
     }
     // the key hops' final roles (the model keeps those giving a role)
     let model_keys: BTreeMap<(Actor, Tid), Option<Role>> = rd.keys.iter().map(|(&(a, b), &r)| ((actor(a), tid(b)), role(r))).collect();
-    let keys: BTreeMap<(Actor, Tid), Option<Role>> = keys.into_iter().filter(|(_, (r, _))| r.is_some()).map(|(e, (r, _))| (e, r)).collect();
+    let keys: BTreeMap<(Actor, Tid), Option<Role>> = keys.into_iter().filter(|((_, t), (r, _))| r.is_some() && !inp.only_made.contains(t)).map(|(e, (r, _))| (e, r)).collect();
     if model_keys != keys {
         return Some(format!("key hops: model {model_keys:?}, walk {keys:?}"));
     }
@@ -285,7 +297,7 @@ fn p_index(p: &Paths, commits: &[Commit], k: &osis_perm::paths::Key) -> u32 {
 /// The walk of `v` of `w`, with the input it read.
 pub fn walk(w: &World, v: &View) -> (Input, Paths) {
     let inp = input(w, v);
-    let p = Paths::evaluate(&inp.records, inp.trust.clone(), &inp.commits);
+    let p = made::evaluate(&inp.records, inp.trust.clone(), &inp.commits);
     (inp, p)
 }
 

@@ -7,6 +7,7 @@
 //! notes/perm-paths.md; the rules are those of spec/validity.md §1.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use super::made;
 use super::{cid, own, t};
 use osis_base::{Ak, CommitId, Actor, Role, Tid, Ts, Time};
 use osis_perm::paths::{By, Commit, Content, Counts, Delta, DeltaClass, GrantWrite, Fact, Key, MemStore, Pair, Part, PartKind, Paths, Status, Store};
@@ -73,7 +74,7 @@ fn history(n: u32) -> Vec<Commit> {
 
 /// The work one `add` of `c` does over `base`.
 fn cost_of(base: &[Commit], c: Commit) -> (Counts, Paths) {
-    let mut p = Paths::evaluate(&records(), BTreeSet::new(), base);
+    let mut p = made::evaluate(&records(), BTreeSet::new(), base);
     let before = p.counts();
     p.add(&[c]);
     (delta(before, p.counts()), p)
@@ -146,7 +147,7 @@ fn a_part_among_c_components_walks_its_own() {
         b
     };
     for c in [10u32, 100, 1000] {
-        let mut p = Paths::evaluate(&many(c), BTreeSet::new(), &base(c));
+        let mut p = made::evaluate(&many(c), BTreeSet::new(), &base(c));
         let before = p.counts();
         p.add(&[write(1, H, 5000, &[], 100, X, Some(Role::Admin))]);
         let d = delta(before, p.counts());
@@ -158,7 +159,7 @@ fn a_part_among_c_components_walks_its_own() {
         assert_eq!((d.steps, d.passes), (k as u64 + 3, 1), "backdated at c {c}: {d:?}");
     }
     let c = 10;
-    let mut p = Paths::single(&many(c), BTreeSet::new());
+    let mut p = made::single(&many(c), BTreeSet::new());
     p.add(&base(c));
     let before = p.counts();
     p.add(&[write(2, H, 1, &[], 100, Y, Some(Role::Admin))]);
@@ -202,7 +203,7 @@ fn a_trusted_component_takes_an_appended_part_in_its_own_step() {
         let end = 10 + n as u64 + 5;
         base.push(write(2, H, end, &[], A, X, None));
         let trust = BTreeSet::from([WriteId(cid(2), 0)]);
-        let mut p = Paths::evaluate(&records(), trust, &base);
+        let mut p = made::evaluate(&records(), trust, &base);
         assert_eq!(p.status(&WriteId(cid(10), 0)), Some(Status::Dropped));
         let before = p.counts();
         p.add(&[write(3, H, end + 1, &[], A, actor(7777), Some(Role::Admin))]);
@@ -235,7 +236,7 @@ fn a_pressed_trusted_component_takes_an_appended_part_in_its_own_step() {
         base.push(listing(5, H, 6, X, Some(Role::Write), &[2, 4]));
         base.extend(history(n));
         let trust = BTreeSet::from([WriteId(cid(5), 0)]);
-        let mut p = Paths::evaluate(&records(), trust, &base);
+        let mut p = made::evaluate(&records(), trust, &base);
         assert_eq!(p.status(&WriteId(cid(5), 0)), Some(Status::Applied));
         assert_eq!(p.status(&WriteId(cid(100), 0)), Some(Status::Applied));
         let before = p.counts();
@@ -255,7 +256,7 @@ fn a_forget_replays_its_component_from_the_parts_key() {
         let mut base = writes(n);
         base.extend([anchor(A), anchor(B)]);
         base.extend((0..n).map(|i| write(500_000 + i as u64, H, 10 + i as u64, &[], B, actor(i), Some(Role::Admin))));
-        let mut p = Paths::evaluate(&records(), BTreeSet::new(), &base);
+        let mut p = made::evaluate(&records(), BTreeSet::new(), &base);
         let before = p.counts();
         p.forget(&[cid(200_000)]);
         let d = delta(before, p.counts());
@@ -302,7 +303,7 @@ fn k_lowerings_with_drops_restart_k_times() {
         base.extend(history(n));
         let end = 10 + n as u64 + 5;
         base.extend((0..k).map(|i| write(60 + i as u64, H, end + i as u64, &[], A, y(i), None)));
-        let p = Paths::evaluate(&records(), BTreeSet::new(), &base);
+        let p = made::evaluate(&records(), BTreeSet::new(), &base);
         let c = p.counts();
         assert_eq!(c.restarts, k as u64, "{c:?}");
         assert!((0..k).all(|i| p.status(&WriteId(cid(40 + i as u64), 0)) == Some(Status::Dropped)));
@@ -337,7 +338,7 @@ fn a_void_check_reads_its_own_grant_chain() {
         assert_eq!(p.status(&WriteId(cid(100_000), 0)), Some(Status::Void));
         assert_eq!((d.steps, d.restarts), (1, 0), "{d:?}");
         per.push(d.setters);
-        let all = Paths::evaluate(&records(), BTreeSet::new(), &chain(k, k));
+        let all = made::evaluate(&records(), BTreeSet::new(), &chain(k, k));
         assert_eq!(all.counts().restarts, 0);
         per.push(all.counts().setters);
     }
@@ -399,7 +400,7 @@ fn a_restart_judges_again_only_the_void_lowerings_whose_reads_moved() {
 // component (the history `anchor`ed: one).
 #[test]
 fn from_scratch_is_linear_in_the_parts() {
-    let run = |n: u32| Paths::evaluate(&records(), BTreeSet::new(), &[vec![anchor(A)], history(n)].concat()).counts();
+    let run = |n: u32| made::evaluate(&records(), BTreeSet::new(), &[vec![anchor(A)], history(n)].concat()).counts();
     let (small, large) = (run(100), run(1000));
     assert_eq!((small.steps, small.passes, large.steps, large.passes), (101, 1, 1001, 1));
 }
@@ -449,7 +450,7 @@ fn a_removal_cutting_n_deltas_costs_nothing_per_delta() {
     let mut per = vec![];
     for n in [100u32, 1000] {
         let end = 10 + n as u64 + 5;
-        let mut p = Paths::evaluate(&records(), BTreeSet::new(), &writes(n));
+        let mut p = made::evaluate(&records(), BTreeSet::new(), &writes(n));
         let before = p.counts();
         // listing the first delta: it stays, by the list; the rest fall
         let mut r = write(2, H, end, &[], A, X, None);
@@ -475,7 +476,7 @@ fn a_removal_cutting_n_deltas_costs_nothing_per_delta() {
 fn addenda_arriving_one_at_a_time_cost_linear_work() {
     let mut per = vec![];
     for k in [100u64, 1000] {
-        let mut p = Paths::evaluate(&records(), BTreeSet::new(), &writes(10));
+        let mut p = made::evaluate(&records(), BTreeSet::new(), &writes(10));
         p.add(&[write(2, H, 50, &[], A, X, None)]);
         let before = p.counts();
         for i in 0..k {
@@ -501,7 +502,7 @@ fn a_delta_under_k_cuts_is_a_point_query() {
             c.push(write(10 + 2 * i, H, 10 + 2 * i, &[], A, X, None));
             c.push(write(11 + 2 * i, H, 11 + 2 * i, &[], A, X, Some(Role::Admin)));
         }
-        let p = Paths::evaluate(&records(), BTreeSet::new(), &c);
+        let p = made::evaluate(&records(), BTreeSet::new(), &c);
         assert_eq!(p.writes(&Actor::Thing(t(X)), &t(A)).iter().filter(|w| w.cuts(Role::Write)).count() as u64, k);
         let mut q = Counts::default();
         assert_eq!(p.content_counted(&WriteId(cid(9), 0), &mut q), Some(Content::Valid(By::Regranted)));
@@ -529,14 +530,14 @@ fn a_delta_every_cut_answers_reads_each_cut_once() {
         }
         // the last re-grant removed: no re-grant answers it, the lists alone
         c.push(write(10 + 2 * k, H, 10 + 2 * k, &[], A, X, None));
-        let p = Paths::evaluate(&records(), BTreeSet::new(), &c);
+        let p = made::evaluate(&records(), BTreeSet::new(), &c);
         let mut q = Counts::default();
         assert_eq!(p.content_counted(&WriteId(cid(9), 0), &mut q), Some(Content::Invalid), "k {k}: the last cut lists nothing");
         let mut c2 = c.clone();
         if let Some(PartKind::Grant(ew)) = c2.last_mut().map(|x| &mut x.parts[0].kind) {
             ew.frontier = Some(Frontier::new([cid(9)]));
         }
-        let p = Paths::evaluate(&records(), BTreeSet::new(), &c2);
+        let p = made::evaluate(&records(), BTreeSet::new(), &c2);
         let mut q = Counts::default();
         assert_eq!(p.content_counted(&WriteId(cid(9), 0), &mut q), Some(Content::Valid(By::Listed)), "k {k}");
         per.push(q.content);
@@ -558,7 +559,7 @@ fn an_update_judges_again_only_the_addenda_it_reaches() {
         c.push(write(2, H, 50, &[], A, X, None));
         c.push(write(4, H, 1, &[], A, Y, Some(Role::Admin)));
         c.extend((0..k).map(|i| content(300_000 + i, Y, 60 + i, &[A], C, Some((2, &[200_000])))));
-        assert_eq!(Paths::evaluate(&records(), BTreeSet::new(), &c).content(&WriteId(cid(200_000), 0)), Some(Content::Valid(By::Vouched)));
+        assert_eq!(made::evaluate(&records(), BTreeSet::new(), &c).content(&WriteId(cid(200_000), 0)), Some(Content::Valid(By::Vouched)));
         for w in [write(3, 99, 5000, &[], A, actor(7), Some(Role::Admin)), write(3, H, 5000, &[], B, actor(7), Some(Role::Admin)), write(3, H, 5000, &[], A, actor(7), Some(Role::Admin))] {
             let (d, _) = cost_of(&c, w);
             assert_eq!(d.addenda, 0, "{d:?}");
@@ -651,7 +652,7 @@ fn delta_facts_live_in_the_store() {
         c.extend((0..n).map(|i| content(200_000 + i, X, 20 + i, &[A], C, None)));
         let store = Counting::default();
         let lookups = store.lookups.clone();
-        let mut p = Paths::with_store(&records(), BTreeSet::new(), store);
+        let mut p = made::with_store(&records(), BTreeSet::new(), store);
         p.add(&c);
         let foot = p.footprint();
         let before = lookups.get();
@@ -676,7 +677,7 @@ fn a_fork_probe_reads_its_component_alone() {
         c.push(write(5, H, 1, &[], B, 88, Some(Role::Admin)));
         c.extend((0..n).map(|i| write(500_000 + i, H, 10 + i, &[], B, actor(i as u32), Some(Role::Admin))));
         c.extend((0..n).map(|i| content(600_000 + i, 88, 10 + i, &[B], 99, None)));
-        let mut p = Paths::evaluate(&records(), BTreeSet::new(), &c);
+        let mut p = made::evaluate(&records(), BTreeSet::new(), &c);
         let mut k = Counts::default();
         let d = p.forks_counted(&mut k);
         assert!(d.contains(&WriteId(cid(4), 0)), "{d:?}");
@@ -708,7 +709,7 @@ fn admins_of_a(n: u32) -> Vec<Commit> {
 #[test]
 fn an_update_costs_what_it_changes_at_n_and_10n() {
     let cost = |n: u32, c: Commit| {
-        let mut p = Paths::new(&records(), BTreeSet::new());
+        let mut p = made::new(&records(), BTreeSet::new());
         p.add(&admins_of_a(n));
         let before = p.counts();
         p.add(&[c]);

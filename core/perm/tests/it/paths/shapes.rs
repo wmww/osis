@@ -7,6 +7,7 @@
 //! update path: notes/perm-paths.md, One definition.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use super::made;
 use super::incremental::{reading, Reading, Tracked};
 use super::{cid, commit, ms, own, t};
 use osis_base::{Ak, Actor, Role, KeyActorId, Tid, Ts, Time};
@@ -23,7 +24,7 @@ fn grant(on: u32, path: &[u32], actor: u32, value: Option<Grant>, frontier: Opti
 /// Commits arriving one at a time in `order`: each `Changed` equals the readings' difference, and
 /// the end reads as `scratch`, the reading from scratch. The first difference, if any.
 fn arrive(records: &BTreeMap<Tid, Actor>, trust: &BTreeSet<WriteId>, commits: &[Commit], order: &[usize], scratch: &Reading) -> Option<String> {
-    let mut t = Tracked::new(Paths::new(records, trust.clone()));
+    let mut t = Tracked::new(made::new(records, trust.clone()));
     for &k in order {
         if let Some(d) = t.step(|p| p.add(std::slice::from_ref(&commits[k]))) {
             return Some(format!("adding commit {k}: {d}"));
@@ -41,7 +42,7 @@ fn robust(records: &BTreeMap<Tid, Actor>, commits: &[Commit], rng: &mut Rng) -> 
     let fwd: Vec<usize> = (0..n).collect();
     let back: Vec<usize> = (0..n).rev().collect();
     let shuffled = rng.perm(n);
-    let scratch = Tracked::new(Paths::evaluate(records, none.clone(), commits));
+    let scratch = Tracked::new(made::evaluate(records, none.clone(), commits));
     for order in [&fwd, &back, &shuffled] {
         if let Some(d) = arrive(records, &none, commits, order, &scratch.r) {
             panic!("{d}\norder {order:?}\n{commits:#?}");
@@ -59,7 +60,7 @@ fn robust(records: &BTreeMap<Tid, Actor>, commits: &[Commit], rng: &mut Rng) -> 
         assert_eq!(t.step(|p| p.forget(&[commits[k].id])), None, "forgetting {k}\n{commits:#?}");
     }
     let rest: Vec<Commit> = (0..n).filter(|k| !gone.contains(k)).map(|k| commits[k].clone()).collect();
-    assert!(t.r == reading(&Paths::evaluate(records, none.clone(), &rest)), "forgetting {gone:?}\n{commits:#?}");
+    assert!(t.r == reading(&made::evaluate(records, none.clone(), &rest)), "forgetting {gone:?}\n{commits:#?}");
     for &k in &gone {
         assert_eq!(t.step(|p| p.add(std::slice::from_ref(&commits[k]))), None, "adding {k} again\n{commits:#?}");
     }
@@ -71,7 +72,7 @@ fn robust(records: &BTreeMap<Tid, Actor>, commits: &[Commit], rng: &mut Rng) -> 
     for id in ids.iter().take(6) {
         for trust in [BTreeSet::from([*id]), BTreeSet::new()] {
             assert_eq!(t.step(|p| p.set_trust(trust.clone())), None, "trust {trust:?}\n{commits:#?}");
-            let under = if trust.is_empty() { scratch.r.clone() } else { reading(&Paths::evaluate(records, trust.clone(), commits)) };
+            let under = if trust.is_empty() { scratch.r.clone() } else { reading(&made::evaluate(records, trust.clone(), commits)) };
             assert!(t.r == under, "trust {trust:?}");
             if !trust.is_empty() && arrive(records, &trust, commits, &shuffled, &under).is_some() {
                 panic!("arrival under trust {trust:?} differs\n{commits:#?}");
@@ -101,7 +102,7 @@ fn records() -> BTreeMap<Tid, Actor> {
 fn a_part_is_taken_before_its_commits_own_path_part() {
     let granted = commit(1, ms(1), H, vec![grant(LK, &[A], Y, Some(Grant::new(Role::Admin)), Some(&[]))]);
     let both = commit(2, ms(3), Y, vec![grant(LK, &[], Y, None, None), grant(LK, &[], Z, Some(Grant::new(Role::Admin)), Some(&[]))]);
-    let p = Paths::evaluate(&records(), BTreeSet::new(), &[granted, both]);
+    let p = made::evaluate(&records(), BTreeSet::new(), &[granted, both]);
     assert_eq!(p.status(&WriteId(cid(2), 0)), Some(Status::Applied), "the self-removal");
     assert_eq!(p.status(&WriteId(cid(2), 1)), Some(Status::Applied), "the grant");
 }
@@ -321,7 +322,7 @@ fn thousands_of_addenda_naming_one_commit_cost_one_read_each() {
         // Z's own (vouching for nothing of its author), then one by Y that vouches
         c.extend((0..k).map(|i| commit(100 + i, ms(5), Z, vec![delta(T1, &[A], Role::Write, DeltaClass::Addendum { entries: BTreeMap::from([(cid(4), ids(&[3]))]) })])));
         c.push(commit(99, ms(6), Y, vec![delta(T1, &[A], Role::Write, DeltaClass::Addendum { entries: BTreeMap::from([(cid(4), ids(&[3]))]) })]));
-        let p = Paths::evaluate(&records(), BTreeSet::new(), &c);
+        let p = made::evaluate(&records(), BTreeSet::new(), &c);
         let mut n = osis_perm::paths::Counts::default();
         assert_eq!(p.content_counted(&WriteId(cid(3), 0), &mut n), Some(Content::Valid(osis_perm::paths::By::Vouched)));
         per.push(n.content);
@@ -386,7 +387,7 @@ fn a_destruction_changes_the_grants_its_thing_holds_that_give() {
     const X: u32 = 50;
     let stray = commit(1, ms(1), 999, vec![grant(X, &[5000], A, Some(Grant::new(Role::Write)), Some(&[]))]);
     let destroy = commit(2, ms(2), H, vec![request(A, &[], true)]);
-    let mut tr = Tracked::new(Paths::new(&records(), BTreeSet::new()));
+    let mut tr = Tracked::new(made::new(&records(), BTreeSet::new()));
     assert_eq!(tr.step(|p| p.add(std::slice::from_ref(&stray))), None);
     for step in 0..2 {
         let mut ch = Changed::default();

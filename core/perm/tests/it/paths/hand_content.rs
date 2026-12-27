@@ -6,6 +6,7 @@
 //! spec/validity.md §1, §2, spec/history.md §2.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use super::made;
 use super::{agree, agree_all, all, cid, commit, may_grant_world, model_cid, ms, paired, t, verdict, walk};
 use osis_base::{Ak, Actor, Role as R, KeyActorId, Tid};
 use osis_perm::paths::{By, Commit, Content, Delta, DeltaClass, GrantWrite, Part, PartKind, Paths, Status};
@@ -422,7 +423,7 @@ fn admin() -> Option<Grant> {
 #[test]
 fn a_thing_writes_on_itself_as_its_only_member() {
     let commits = [commit(1, ms(2), KX, vec![role_class(KX, &[])]), commit(2, ms(2), KX, vec![role_class(KX, &[KA])])];
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &commits);
+    let p = made::evaluate(&recs(), BTreeSet::new(), &commits);
     assert_eq!(p.content(&WriteId(cid(1), 0)), Some(Content::Valid(By::Held)));
     assert_eq!(p.content(&WriteId(cid(2), 0)), Some(Content::Invalid));
 }
@@ -435,12 +436,12 @@ fn a_thing_writes_on_itself_as_its_only_member() {
 fn a_late_record_reaches_every_part_resting_on_its_grant() {
     let commits = [commit(1, ms(2), KX, vec![grant(KA, &[], KB, admin(), Some(&[]))]), commit(2, ms(3), KX, vec![grant(KT, &[], KZ, admin(), Some(&[]))])];
     let recs = super::hand_records([(t(KA), t(KX)), (t(KT), t(KX))]);
-    let mut p = Paths::new(&BTreeMap::new(), BTreeSet::new());
+    let mut p = made::new(&BTreeMap::new(), BTreeSet::new());
     p.add(&commits);
     assert_eq!(p.status(&WriteId(cid(1), 0)), Some(Status::Unapplied));
     let came: Vec<(Tid, Actor)> = recs.iter().map(|(t, h)| (*t, *h)).collect();
-    p.sync(&came, &[], &[], &[], &BTreeMap::new());
-    let scratch = Paths::evaluate(&recs, BTreeSet::new(), &commits);
+    p.sync(&came, &[], &[], &made::makings(&recs), &BTreeMap::new());
+    let scratch = made::evaluate(&recs, BTreeSet::new(), &commits);
     for c in [1, 2] {
         assert_eq!(p.status(&WriteId(cid(c), 0)), Some(Status::Applied));
         assert_eq!(p.status(&WriteId(cid(c), 0)), scratch.status(&WriteId(cid(c), 0)));
@@ -480,7 +481,7 @@ fn a_key_hops_grant_is_a_grant_like_any() {
         // a stranger's key holds nothing
         signed(7, 8, KeyActorId([9; 32]), KX, vec![own_doc(KX)]),
     ];
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &commits);
+    let p = made::evaluate(&recs(), BTreeSet::new(), &commits);
     assert_eq!(p.status(&WriteId(cid(1), 0)), Some(Status::Applied));
     assert_eq!(p.status(&WriteId(cid(2), 0)), Some(Status::Applied));
     assert_eq!(p.content(&WriteId(cid(3), 0)), Some(Content::Invalid), "admin-only by a write key");
@@ -492,7 +493,7 @@ fn a_key_hops_grant_is_a_grant_like_any() {
     assert_eq!(p.content(&WriteId(cid(7), 0)), Some(Content::Invalid));
     // a thing's own grant on itself is still a grant write whose actor is its target
     let own = [commit(8, ms(2), KX, vec![grant(KX, &[], KX, None, Some(&[]))])];
-    assert_eq!(Paths::evaluate(&recs(), BTreeSet::new(), &own).status(&WriteId(cid(8), 0)), Some(Status::Unapplied));
+    assert_eq!(made::evaluate(&recs(), BTreeSet::new(), &own).status(&WriteId(cid(8), 0)), Some(Status::Unapplied));
 }
 
 // spec/permissions.md §1.1: a grant write whose actor is its target is not applied, whoever
@@ -500,7 +501,7 @@ fn a_key_hops_grant_is_a_grant_like_any() {
 #[test]
 fn an_grant_write_whose_actor_is_its_target_is_not_applied() {
     let commits = [commit(1, ms(2), KH, vec![grant(KA, &[], KA, admin(), Some(&[]))])];
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &commits);
+    let p = made::evaluate(&recs(), BTreeSet::new(), &commits);
     assert_eq!(p.status(&WriteId(cid(1), 0)), Some(Status::Unapplied));
     assert!(p.history(&Actor::Thing(t(KA)), &t(KA)).is_empty());
 }
@@ -528,10 +529,10 @@ fn an_addendum_vouches_for_admin_only_content_only_by_admin() {
         commit(7, ms(5), KH, vec![grant(KA, &[], KX, Some(Grant::new(R::Write)), Some(&[]))]),
     ];
     let by = |author, id| commit(id, ms(6), author, vec![admin_only(KT, &[KA], DeltaClass::Addendum { entries: BTreeMap::from([(cid(7), Frontier::new([cid(4), cid(5)]))]) })]);
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &[base.clone(), vec![by(KN, 8)]].concat());
+    let p = made::evaluate(&recs(), BTreeSet::new(), &[base.clone(), vec![by(KN, 8)]].concat());
     assert_eq!(p.content(&WriteId(cid(4), 0)), Some(Content::Invalid));
     assert_eq!(p.content(&WriteId(cid(6), 0)), Some(Content::Valid(By::Held)));
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &[base, vec![by(KB, 8)]].concat());
+    let p = made::evaluate(&recs(), BTreeSet::new(), &[base, vec![by(KB, 8)]].concat());
     assert_eq!(p.content(&WriteId(cid(4), 0)), Some(Content::Valid(By::Vouched)));
     // a role-class delta is no content an addendum vouches for
     assert_eq!(p.content(&WriteId(cid(5), 0)), Some(Content::Invalid));
@@ -549,7 +550,7 @@ fn an_addendum_vouches_for_no_commit_carrying_a_purge_request() {
         commit(7, ms(5), KH, vec![grant(KA, &[], KX, None, Some(&[]))]),
         commit(8, ms(6), KB, vec![admin_only(KT, &[KA], DeltaClass::Addendum { entries: BTreeMap::from([(cid(7), Frontier::new([cid(4), cid(5)]))]) })]),
     ];
-    let p = Paths::evaluate(&recs(), BTreeSet::new(), &base);
+    let p = made::evaluate(&recs(), BTreeSet::new(), &base);
     assert_eq!(p.content(&WriteId(cid(4), 0)), Some(Content::Invalid));
     assert_eq!(p.content(&WriteId(cid(5), 0)), Some(Content::Valid(By::Vouched)));
 }
@@ -582,7 +583,7 @@ fn admins(who: &[u32]) -> Vec<Commit> {
 }
 
 fn verdicts(commits: &[Commit]) -> Paths {
-    Paths::evaluate(&recs(), BTreeSet::new(), commits)
+    made::evaluate(&recs(), BTreeSet::new(), commits)
 }
 
 // spec/validity.md §2.3 Addenda: an addendum vouches only for a delta ordered before its

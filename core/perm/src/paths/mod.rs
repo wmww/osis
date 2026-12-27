@@ -70,6 +70,10 @@ pub enum PartKind {
 }
 
 impl PartKind {
+    /// A making of its thing (spec/permissions.md §1.5 Making and close): a role part writing its `actor.0` true.
+    pub fn makes(&self) -> bool {
+        matches!(self, PartKind::Delta(Delta { class: DeltaClass::RoleClass, aspect, .. }) if aspect.as_str() == "actor.0")
+    }
     /// A closing part (spec/permissions.md §1.5 Close): an un-making, or a request on `created.0`.
     pub fn closes(&self) -> bool {
         matches!(self, PartKind::Close | PartKind::Delta(Delta { class: DeltaClass::Purge { destroy: true }, .. }))
@@ -204,7 +208,7 @@ pub struct Changed {
     pub carried: BTreeSet<CommitId>,
     /// Of `parts`, the grant-class parts the walk applied before the update.
     pub was_applied: BTreeSet<WriteId>,
-    /// Things whose close by a closing part moved (spec/permissions.md §1.5 Close).
+    /// Things whose making, or close by a closing part, moved (spec/permissions.md §1.5).
     pub closes: BTreeSet<Tid>,
     /// The grants a write of which came or went as one that could have applied (`Paths::could`).
     pub could: BTreeSet<(Actor, Tid)>,
@@ -377,9 +381,9 @@ impl<S: Store> Paths<S> {
     /// changed), and `carriers` are the held snapshots carrying it:
     /// giving it again would change nothing.
     pub fn reads(&self, c: &Commit, carriers: &[WriteId]) -> bool {
-        // closing parts carry no list, so the walk reads them as given once it holds them
-        let closes = c.parts.iter().filter(|p| p.kind.closes()).count();
-        self.timeline.parts_of(&c.id).len() == closes && !c.parts.iter().any(|p| matches!(p.kind, PartKind::Grant(_))) && self.facts.reads(c) && self.facts.carriers_moved(&c.id, carriers).is_empty()
+        // makings and closing parts carry no list, so the walk reads them as given once it holds them
+        let own = c.parts.iter().filter(|p| p.kind.closes() || p.kind.makes()).count();
+        self.timeline.parts_of(&c.id).len() == own && !c.parts.iter().any(|p| matches!(p.kind, PartKind::Grant(_))) && self.facts.reads(c) && self.facts.carriers_moved(&c.id, carriers).is_empty()
     }
 
     /// Whether commit `c` is held: by its grant-class parts, its role facts or its deltas.
@@ -405,7 +409,6 @@ impl<S: Store> Paths<S> {
 
     /// `Changed` from the timeline's journal, the addenda and what arrived or went.
     fn finish(&mut self, taken: content::Taken) -> Changed {
-        self.timeline.settle_could();
         let mut ch = self.timeline.changed();
         // a list naming a snapshot names what it carries: of a list that went or was read
         // further, and of a snapshot that came, went or changed while a list names it (one held,
@@ -713,6 +716,17 @@ impl<S: Store> Paths<S> {
     /// `closed` by closing parts alone, its record's `expires` aside.
     pub fn closed_by_part(&self, actor: &Tid, at: Option<(&Key, Ts)>) -> bool {
         self.timeline.closed_by_part(actor, at)
+    }
+
+    /// Whether thing `g` has a held making that could have applied (spec/permissions.md §1.5), before `key` where given:
+    /// without one, every grant it holds gives nothing.
+    pub fn made(&self, g: &Tid, key: Option<&Key>) -> bool {
+        self.timeline.made(g).is_some_and(|k| key.is_none_or(|x| k < *x))
+    }
+
+    /// The things with their first making at `key` or later, each with the targets of the grants it holds.
+    pub fn made_from(&self, key: &Key) -> Vec<(Tid, Vec<Tid>)> {
+        self.timeline.made_from(key)
     }
 
     /// The things a closing part stamped at `ts` or later closes in the settled walk, each with

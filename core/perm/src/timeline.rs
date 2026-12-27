@@ -689,15 +689,20 @@ impl<S: Store> Timeline<S> {
                 e.set(g, t, self.closed_value(&g, self.paths.value_before(&g, &t, &k), at));
             }
         }
+        // and one first made an actor after `k` held none
+        for (g, ts) in self.paths.made_from(&k) {
+            ts.into_iter().for_each(|t| e.set(Actor::Thing(g), t, None));
+        }
         e
     }
 
-    /// Grant value `v` of actor `h` as its close leaves it (spec/permissions.md §1.5 Close): none once a closing part
-    /// closes it (at the end, or for a part at `at`). A record's `expires` is read where a grant
+    /// Grant value `v` of actor `h` as its making and close leave it (spec/permissions.md §1.5): none before a making
+    /// of it, nor once a closing part closes it (at the end, or for a part at `at`). A record's `expires` is read where a grant
     /// is judged at a ts (`Records::closing`): the value keeps its own `until`, which the
     /// finalize duty reads.
     fn closed_value(&self, h: &Actor, v: Option<Grant>, at: Option<(&Key, Ts)>) -> Option<Grant> {
-        v.filter(|_| !h.thing().is_some_and(|h| self.paths.closed_by_part(&h, at)))
+        let holds = |h: Tid| h.is_public() || self.paths.made(&h, at.map(|x| x.0)) && !self.paths.closed_by_part(&h, at);
+        v.filter(|_| h.thing().is_none_or(holds))
     }
 
     /// The grants on `thing` of the things a closing part closed, each as it would stand but for that.

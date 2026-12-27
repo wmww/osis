@@ -32,8 +32,11 @@ fn need(finalize: bool, adds: Lvl) -> Need {
 }
 
 impl Walk {
-    /// Whether grant `name` once gave what `met` asks, before `at`.
+    /// Whether grant `name` once gave what `met` asks, before `at`: its actor, where a thing, was made one before.
     fn once(&self, mint: &Map<Tid, Actor>, name: &(Actor, Tid), at: &Key, met: impl Fn(Lvl, Lvl) -> bool) -> bool {
+        if name.0.thing().is_some_and(|g| self.unmade(&g, at)) {
+            return false;
+        }
         if mint.get(&name.1) == Some(&name.0) && met(ADMIN, ADMIN) {
             return true;
         }
@@ -45,11 +48,18 @@ impl Walk {
         })
     }
 
-    /// The grants that never gave enough before `at`.
+    /// The grants that never gave enough before `at`: of one whose actor was made none before, the name of that thing's
+    /// making (`GrantInfo::close`), as only that can mend it.
     fn lacks(&self, mint: &Map<Tid, Actor>, a: &Asks<'_>, at: &Key) -> Vec<(Actor, Tid)> {
+        let name = |h: &(Actor, Tid)| h.0.thing().filter(|g| self.unmade(g, at)).map_or(*h, |g| (h.0, g));
         let hops = a.hops.iter().filter(|h| !self.once(mint, h, at, |r, g| a.need.met(r, g)));
         let lowers = a.lowers.iter().filter(|(e, role, grants)| !self.once(mint, e, at, |r, g| r >= *role && g >= *grants)).map(|x| &x.0);
-        hops.chain(lowers).copied().collect()
+        hops.chain(lowers).map(name).collect()
+    }
+
+    /// Whether thing `g` has no making before `at`.
+    fn unmade(&self, g: &Tid, at: &Key) -> bool {
+        !g.is_public() && self.made(g).is_none_or(|k| k >= *at)
     }
 
     /// Whether held part `s` could have applied.
@@ -61,22 +71,31 @@ impl Walk {
         let hops: Vec<(Actor, Tid)> = it.hops.iter().map(|&h| self.ed(h).name).collect();
         let (role, grants) = gives(it.value.as_ref());
         let lowers = it.leave.then(|| (self.ed(it.e).name, role, grants));
-        self.lacks(&self.mint, &Asks { hops: &hops, need: need(it.finalize, it.flag_grant()), lowers }, &it.key).is_empty()
+        let need = if it.make { Need::Role(ADMIN) } else { need(it.finalize, it.flag_grant()) };
+        self.lacks(&self.mint, &Asks { hops: &hops, need, lowers }, &it.key).is_empty()
     }
 
     /// Reads again what could have applied where it may have moved since `begin`: parts in key order, each once, as a
     /// part rests on earlier ones alone.
-    pub(in crate::paths) fn settle_could(&mut self) {
+    pub(super) fn settle_could(&mut self) {
+        self.settle_could_here();
+        self.mirror(|p| p.settle_could_here());
+    }
+
+    fn settle_could_here(&mut self) {
         let mut due = std::mem::take(&mut self.journal.could);
         while let Some((k, s)) = due.pop_first() {
             let (now, was) = (self.could_now(s), self.it(s).could);
             if now == was {
                 continue;
             }
+            let (e, make) = (self.it(s).e, self.it(s).make);
+            if make {
+                self.set_making(s, now);
+            }
             self.items[s].could = now;
-            let e = self.it(s).e;
             self.journal.coulds.insert(e);
-            if self.it(s).value.is_none() {
+            if !make && self.it(s).value.is_none() {
                 continue;
             }
             if now {
@@ -85,7 +104,7 @@ impl Walk {
                 self.grants[e].could.remove(&(k, s));
             }
             // it can only turn those that read otherwise so far
-            let on: Vec<_> = self.ed(e).resting.range((k, s)..).filter(|x| self.it(x.1).could != now).copied().collect();
+            let on: Vec<_> = self.ed(e).resting.range((k, s)..).chain(self.ed(e).makes.range((k, s)..)).filter(|x| self.it(x.1).could != now).copied().collect();
             due.extend(on);
         }
     }
@@ -95,6 +114,9 @@ impl Walk {
         let (k, e) = (self.it(s).key, self.it(s).e);
         self.journal.could.remove(&(k, s));
         if self.items[s].could {
+            if self.items[s].make {
+                self.set_making(s, false);
+            }
             self.items[s].could = false;
             self.journal.coulds.insert(e);
             self.grants[e].could.remove(&(k, s));
@@ -102,9 +124,34 @@ impl Walk {
         }
     }
 
+    /// Making `s` comes to be one that could have applied, or no more: where it is or was its thing's first, what the
+    /// grants that thing holds give moves from there.
+    fn set_making(&mut self, s: Slot, on: bool) {
+        let (k, c, g) = (self.it(s).key, self.it(s).e, self.it(s).on);
+        let was = self.made_at(c);
+        let from = match on {
+            true if was.is_none_or(|w| k < w) => k,
+            false if was == Some(k) => k,
+            _ => {
+                crate::types::mark(&mut self.grants[c].could, (k, s), on);
+                return;
+            }
+        };
+        self.held_from(&g, from);
+        let at = self.journal.made.entry(g).or_insert(from);
+        *at = (*at).min(from);
+        crate::types::mark(&mut self.grants[c].could, (k, s), on);
+        if let Some(w) = was {
+            self.firsts_made.remove(&(w, g));
+        }
+        if let Some(now) = self.made_at(c) {
+            self.firsts_made.insert((now, g));
+        }
+    }
+
     /// The parts resting on grant `e` are read again.
     pub(super) fn due_on(&mut self, e: E) {
-        let on: Vec<_> = self.ed(e).resting.iter().copied().collect();
+        let on: Vec<_> = self.ed(e).resting.iter().chain(&self.ed(e).makes).copied().collect();
         self.journal.could.extend(on);
     }
 

@@ -5,6 +5,7 @@
 //! requests' rights hash in a column of their own.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use super::made;
 use super::incremental::reading;
 use super::{input, rules, MODES};
 use osis_base::{Actor, Tid};
@@ -38,12 +39,12 @@ fn trace(records: &BTreeMap<Tid, Actor>, trust: &BTreeSet<WriteId>, commits: &[C
             *o += &x;
         }
     };
-    let mut p = Paths::new(records, trust.clone());
+    let mut p = made::new(records, trust.clone());
     take(changed(&p.add(commits)));
     take(full(&mut p, false));
     let mut rng = Rng(seed);
     let order = rng.perm(commits.len());
-    let mut p = Paths::new(records, trust.clone());
+    let mut p = made::new(records, trust.clone());
     for &k in &order {
         take(changed(&p.add(std::slice::from_ref(&commits[k]))));
     }
@@ -95,7 +96,7 @@ fn paths_dump_readings() {
         line(&mut out, format!("content {i}"), trace(&inp.records, &inp.trust, &inp.commits, i, i % 4 == 0));
         let (records, commits) = super::shapes::soup(i);
         line(&mut out, format!("soup {i}"), trace(&records, &BTreeSet::new(), &commits, i, true));
-        let p = Paths::evaluate(&records, BTreeSet::new(), &commits);
+        let p = made::evaluate(&records, BTreeSet::new(), &commits);
         if let Some(id) = p.statuses().into_keys().next() {
             line(&mut out, format!("soup trusted {i}"), trace(&records, &BTreeSet::from([id]), &commits, i, false));
         }

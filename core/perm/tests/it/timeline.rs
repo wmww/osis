@@ -1,9 +1,9 @@
 //! The timeline's reads across grants (spec/permissions.md §1-§2), over a hand-built held set:
 //! lowered actors, audits, key actors, floors, what stands, the earliest `until`.
 
-use osis_base::{Actor, ActorKeys, CommitId, CreationRecord, KEM_KEY_LEN, KeyActorId, Role, Tid, Time, Ts};
+use osis_base::{Actor, Ak, ActorKeys, CommitId, CreationRecord, KEM_KEY_LEN, KeyActorId, Role, Tid, Time, Ts};
 use osis_perm::{At, Frontier, Grant, GrantOp, Held, HeldSet, Point, RoleCommit, Timeline, WriteId};
-use osis_perm::paths::{Part, PartKind};
+use osis_perm::paths::{Delta, DeltaClass, Part, PartKind};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -28,11 +28,26 @@ impl HeldSet for World {
         self.commits.values().filter(|c| c.author == *author).map(|c| c.id).collect()
     }
     fn commit(&self, id: &CommitId) -> Option<Held> {
+        if let Some((_, r)) = self.records.iter().find(|x| making(x.0) == *id) {
+            let making = PartKind::Delta(Delta { aspect: Ak::new("actor.0").unwrap(), needs: Role::Admin, purge_author: 0, class: DeltaClass::RoleClass });
+            // each made an actor at the start, as its mint admin was
+            let (author, n) = r.mint_admin().map_or((r.tid(), 0), |a| (a, 1));
+            let key = self.records[&author].key_actor().unwrap().id();
+            let parts = vec![Part { on: r.tid(), path: vec![], direct: 0, kind: making }];
+            return Some(Held { id: *id, ts: Ts::make(Time(0), n).unwrap(), author, key, parts, role: None, carriers: Vec::new() });
+        }
         let c = self.commits.get(id)?;
         let close = |t: &Tid| Part { on: *t, path: c.path_to(t).to_vec(), direct: 0, kind: PartKind::Close };
         let parts = self.closes.get(id).into_iter().flatten().map(close).collect();
         Some(Held { id: c.id, ts: c.ts, author: c.author, key: c.key, parts, role: Some(c.clone()), carriers: Vec::new() })
     }
+}
+
+/// The commit that makes `t` an actor.
+fn making(t: &Tid) -> CommitId {
+    let mut b = [0xee; 32];
+    b[..15].copy_from_slice(t.as_bytes());
+    CommitId(b)
 }
 
 fn ms(n: u64) -> Ts {
@@ -69,7 +84,7 @@ impl World {
     }
     fn timeline(&self) -> Timeline {
         let mut tl = Timeline::default();
-        tl.update(self, &self.commits.keys().copied().collect(), &self.records.keys().copied().collect());
+        tl.update(self, &self.commits.keys().copied().chain(self.records.keys().map(making)).collect(), &self.records.keys().copied().collect());
         tl
     }
 }
@@ -286,7 +301,7 @@ fn what_could_have_applied_is_taken() {
     let fp = explicit(&mut w, 6, f, p, read);
     let rc = explicit(&mut w, 7, h, d, None);
     let bad = [explicit(&mut w, 8, l, x, read), w.write(9, 90, l, vec![op(m, l, admin)], false), explicit(&mut w, 10, l, y, read), w.write(11, 110, z, vec![op(m, z, None)], false)];
-    let lacks = |tl: &Timeline, w: &World, id: &CommitId| tl.takes(&w.commit(id).unwrap()).err();
+    let lacks = |tl: &Timeline, w: &World, id: &CommitId| tl.takes(&w.commit(id).unwrap(), &BTreeMap::new()).err();
     assert_eq!(lacks(&tl, &w, &nx), Some([(n.into(), m)].into()), "until B's grant comes");
     assert_eq!(lacks(&tl, &w, &bad[3]), Some([(z.into(), m)].into()), "a leave of what it never had");
     // each taken as it can be, the last first
