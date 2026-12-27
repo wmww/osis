@@ -852,8 +852,10 @@ impl Timelines {
 
     /// The end of a batch (`osis_perm::Timeline::trust_what_stands`): it moves no reading.
     pub(crate) fn trust_what_stands(&mut self) {
-        self.changes += 1;
-        self.of.trust_what_stands();
+        if !self.of.paths().trusts_what_stands() {
+            self.changes += 1;
+            self.of.trust_what_stands();
+        }
     }
 
     /// The timeline for the walk's verdicts on commit `id`'s parts (its deltas' `judge`, its

@@ -602,9 +602,16 @@ impl Reading {
     }
 
     /// Settles by their reasons `todo` and what follows. The open acts that read one it settled.
+    ///
+    /// In rounds: what reads many acts settled at once is judged once for all of them. Else each of k removals that
+    /// fall has all that hangs on whom they strike judged again, beside the rest of the k.
     fn work(&mut self, p: &Parts, mut todo: BTreeSet<Act>) -> BTreeSet<Act> {
-        let mut near = BTreeSet::new();
-        while let Some(a) = todo.pop_first() {
+        let (mut near, mut round) = (BTreeSet::new(), BTreeSet::new());
+        loop {
+            if round.is_empty() {
+                round = std::mem::take(&mut todo);
+            }
+            let Some(a) = round.pop_first() else { break };
             if !self.open.contains(&a) {
                 continue;
             }

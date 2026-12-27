@@ -2000,6 +2000,9 @@ impl Engine {
             let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default() };
             sound(&reads, crate::apply::load(&mut tx, rebuild))
         };
+        if r.is_ok() {
+            self.core.resumed();
+        }
         crate::apply::load_waits(&mut self.core);
         #[cfg(debug_assertions)]
         self.core.unchecked.perm.clear();

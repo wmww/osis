@@ -264,20 +264,25 @@ fn a_removal_answered_is_a_choice_at_who_answers() {
 // the fork at every node, whatever side it was on.
 #[test]
 fn a_removal_by_a_third_ends_the_fork_everywhere() {
-    let mut w = World::new(4);
+    let mut w = World::new(5);
     w.make(&["t"]);
-    w.given(&[("t", "#1", Admin), ("t", "#2", Admin), ("t", "#3", Write)]);
+    w.given(&[("t", "#1", Admin), ("t", "#2", Admin), ("t", "#3", Write), ("t", "#4", Write)]);
     let one = w.made_by(1, |w| w.removes(1, "t", "#0"));
     let zero = w.made_by(0, |w| w.removes(0, "t", "#1"));
     for (i, all) in [(2, [&zero, &one]), (3, [&one, &zero])] {
         all.iter().for_each(|x| w.hears_of(i, x));
     }
     assert_eq!((w.admins(2), w.admins(3)), ([true, false], [false, true]));
+    // one heard both at once, and has no side
+    w.nodes[4].engine.begin_batch();
+    [&one, &zero].iter().for_each(|x| w.hears_of(4, x));
+    w.nodes[4].engine.end_batch().unwrap();
+    assert!(w.nodes[4].engine.pending_on_a_fork(&w.things["t"]));
     let ends = w.made_by(2, |w| w.removes(2, "t", "#1"));
-    w.hears_of(3, &ends);
-    for i in [2, 3] {
+    [3, 4].iter().for_each(|i| w.hears_of(*i, &ends));
+    for i in [2, 3, 4] {
         assert_eq!(w.admins(i), [true, false], "node {i}");
-        assert!(w.nodes[i].engine.forks_held().is_empty(), "node {i}");
+        assert!(w.nodes[i].engine.forks_held().is_empty() && !w.nodes[i].engine.pending_on_a_fork(&w.things["t"]), "node {i}");
     }
 }
 
@@ -604,4 +609,32 @@ fn a_thing_left_with_no_current_key_gets_one() {
     assert_eq!(stand(&w), (1, 1, false, 0));
     w.tell();
     assert_eq!((w.reads(1, "t").as_deref(), w.reads(2, "t").as_deref()), (Some("two"), Some("two")));
+}
+
+// spec/validity.md §5.1: what waited while a node was closed is new to it when it opens: it takes no side from what the
+// node held.
+#[test]
+fn what_falls_due_while_closed_takes_no_side() {
+    let mut w = World::new(3);
+    w.make(&["t"]);
+    w.given(&[("t", "#1", Admin), ("t", "#2", Write)]);
+    let zero = w.made_by(0, |w| w.removes(0, "t", "#1"));
+    w.hears_of(2, &zero);
+    w.nodes[1].clock.advance(3 * osis_base::format::MAX_DRIFT_MS);
+    let one = w.made_by(1, |w| w.removes(1, "t", "#0"));
+    w.hears_of(2, &one);
+    assert!(w.nodes[2].engine.pends(&one.last().unwrap().id));
+    assert_eq!(w.admins(2), [true, false]);
+    w.nodes[2].clock.advance(4 * osis_base::format::MAX_DRIFT_MS);
+    for closed in [false, true] {
+        let mut x = w.copy();
+        if closed {
+            x.nodes[2].restart(1).unwrap();
+        } else {
+            x.nodes[2].tick().unwrap();
+        }
+        assert!(!x.nodes[2].engine.pends(&one.last().unwrap().id), "closed {closed}");
+        assert_eq!(x.admins(2), [true, false], "closed {closed}");
+        assert!(!x.nodes[2].engine.pending_on_a_fork(&x.things["t"]), "closed {closed}");
+    }
 }

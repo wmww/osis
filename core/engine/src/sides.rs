@@ -107,13 +107,19 @@ pub(crate) fn choose_in(tx: &mut Tx<'_>, picks: &BTreeSet<WriteId>) -> Result<()
 }
 
 impl Core {
+    /// All this node held is given again: it trusts what stands, before anything that waited is taken in (that is new to
+    /// it), and tells of no fork it held.
+    pub(crate) fn resumed(&mut self) {
+        self.timelines_mut().trust_what_stands();
+        self.trusted.told = self.timelines.paths().open_forks().iter().flatten().copied().collect();
+    }
+
     /// The end of a batch (spec/validity.md §5.1): this node trusts the takings that stand, and tells of each taking come
     /// into an open fork on what it shows. Whether the record is to be written again.
     pub(crate) fn batch_ends(&mut self) -> bool {
-        let opening = self.timelines_mut().paths().resuming();
-        self.timelines.trust_what_stands();
-        let open: BTreeSet<WriteId> = self.timelines.forks().open.into_iter().filter(|f| self.shows(f)).flatten().collect();
-        for w in open.iter().filter(|w| !opening && !self.trusted.told.contains(w)) {
+        self.timelines_mut().trust_what_stands();
+        let open: BTreeSet<WriteId> = self.timelines.paths().open_forks().iter().filter(|f| self.shows(f)).flatten().copied().collect();
+        for w in open.iter().filter(|w| !self.trusted.told.contains(w)) {
             if let Some((author, actor, thing)) = self.timelines.taking(w) {
                 let n = crate::Note::fork(ForkFound { thing: Weak(thing), author: Weak(author), actor, commit: w.0 });
                 self.events.notify(n, self.mono);

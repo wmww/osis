@@ -19,8 +19,8 @@ use look::Look;
 use osis_base::flat::Set;
 use osis_base::{Actor, Ak, CommitId, KeyActorId, Role, Tid, Time, Ts};
 use parts::{giving, slot, taking, Act, Item, Parts, E, END, FIRST};
-use std::sync::Arc;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, OnceLock};
 
 pub use content::{Fact, FactClass, MemStore, Pair, Store};
 pub use look::{Side, Values};
@@ -196,6 +196,8 @@ pub struct Paths<S: Store = MemStore> {
     own: Option<Reading>,
     /// What tells the sides apart, worked out when first asked (`Reading::parts`).
     parted: std::sync::OnceLock<Arc<Vec<Vec<judge::Part>>>>,
+    /// The open forks of the node's own reading, worked out once while no act moves (`open_forks`).
+    forked: Arc<OnceLock<Vec<BTreeSet<WriteId>>>>,
     /// The trust set (spec/validity.md §5.1): takings, held or not yet.
     trust: Set<WriteId>,
     /// The takings whose verdict and trust differ: they stand untrusted, or are trusted and fell.
@@ -235,7 +237,7 @@ pub struct Moves<'a> {
 impl<S: Store> Paths<S> {
     /// An empty held set over `records` and `trust`, delta facts kept in `store`.
     pub fn with_store(records: &BTreeMap<Tid, Actor>, trust: BTreeSet<WriteId>, store: S) -> Paths<S> {
-        Paths { parts: Parts::new(records), open: Reading::default(), own: None, parted: Default::default(), trust: trust.into_iter().collect(), loose: BTreeSet::new(), resuming: false, facts: content::Facts::new(records, store) }
+        Paths { parts: Parts::new(records), open: Reading::default(), own: None, parted: Default::default(), forked: Arc::default(), trust: trust.into_iter().collect(), loose: BTreeSet::new(), resuming: false, facts: content::Facts::new(records, store) }
     }
 
     /// Adds held commits (a commit already held is ignored).
@@ -291,6 +293,9 @@ impl<S: Store> Paths<S> {
     /// Brings the readings to the parts held: the acts whose verdict may have moved in the node's own.
     fn judge(&mut self) -> BTreeSet<Act> {
         let p = &self.parts;
+        if !(p.due.new.is_empty() && p.due.moved.is_empty() && p.due.gone.is_empty()) {
+            self.forked = Arc::default();
+        }
         let before = self.open.clone();
         self.parted = Default::default();
         let mut moved = self.open.update(p);
@@ -460,6 +465,11 @@ impl<S: Store> Paths<S> {
         !self.open.open.is_empty()
     }
 
+    /// Whether the takings that stand are the trust set, so that the end of a batch moves nothing.
+    pub fn trusts_what_stands(&self) -> bool {
+        !self.resuming && self.loose.is_empty()
+    }
+
     /// The end of a batch: the trust set becomes the takings that stand.
     pub fn trust_what_stands(&mut self) {
         self.resuming = false;
@@ -476,6 +486,7 @@ impl<S: Store> Paths<S> {
     pub fn set_trust(&mut self, trust: BTreeSet<WriteId>) -> Changed {
         let turned: Vec<WriteId> = trust.iter().filter(|w| !self.trust.contains(*w)).chain(self.trust.iter().filter(|w| !trust.contains(*w))).copied().collect();
         self.trust = trust.into_iter().collect();
+        self.forked = Arc::default();
         self.parts.begin();
         let was = self.reading().clone();
         let mut moved: BTreeSet<Act> = self.open.open.iter().copied().collect();
@@ -501,9 +512,16 @@ impl<S: Store> Paths<S> {
         if self.open.open.is_empty() {
             return Forks::default();
         }
-        let (own, settled) = self.settled();
-        let takings = |l: Vec<Act>| l.into_iter().filter(|&a| a == taking(slot(a))).map(|a| self.parts.it(slot(a))).filter(|it| it.takes()).map(|it| it.id).collect();
-        Forks { open: own.forks(&self.parts).into_iter().map(takings).collect(), settled: settled.into_iter().map(takings).collect() }
+        Forks { open: self.open_forks().to_vec(), settled: self.settled().1.into_iter().map(|l| self.takings_in(l)).collect() }
+    }
+
+    /// The open ones of `forks`. Cost: what is undecided in the node's own reading, once until an act moves.
+    pub fn open_forks(&self) -> &[BTreeSet<WriteId>] {
+        self.forked.get_or_init(|| self.reading().forks(&self.parts).into_iter().map(|l| self.takings_in(l)).collect())
+    }
+
+    fn takings_in(&self, l: Vec<Act>) -> BTreeSet<WriteId> {
+        l.into_iter().filter(|&a| a == taking(slot(a))).map(|a| self.parts.it(slot(a))).filter(|it| it.takes()).map(|it| it.id).collect()
     }
 
     /// The trust set choosing the takings `picks`, all as one choice, leaves: the takings that stand with them

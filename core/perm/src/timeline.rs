@@ -186,9 +186,8 @@ impl<S: Store> Timeline<S> {
 
     /// Brings the timeline up to what `held` holds: `commits` names every commit whose reading
     /// (`HeldSet::commit`) may have changed since the last update, held or not, `things` every
-    /// thing whose record came or went. A commit read as it was is not taken again (one with
-    /// grant writes would have its component walked again from its key), so the update reports
-    /// what moved, never what was touched.
+    /// thing whose record came or went. A commit read as it was is not taken again, so the update reports what
+    /// moved, never what was touched.
     pub fn update(&mut self, held: &dyn HeldSet, commits: &BTreeSet<CommitId>, things: &BTreeSet<Tid>) -> Changed {
         let mut out = Changed::default();
         let mut moved: Vec<(Tid, Option<Actor>)> = Vec::new();

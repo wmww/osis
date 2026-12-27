@@ -92,6 +92,11 @@ fn one(i: u64, out: &mut Ran) -> Result<(), String> {
         p.trust_what_stands();
         trust = loops::stood(&w, &rules(), &v);
         let f = p.forks();
+        let mut afresh = p.clone();
+        afresh.set_trust(p.trust().iter().copied().collect());
+        if p.open_forks() != afresh.open_forks() {
+            return Err(format!("held {held:?}: open forks {:?}, afresh {:?}\n{}", p.open_forks(), afresh.open_forks(), m::tiny_trace(&w)));
+        }
         out.forks += u64::from(!f.open.is_empty());
         let (which, often) = if f.open.is_empty() { (&f.settled, 3) } else { (&f.open, 2) };
         if !which.is_empty() && rng.below(often) == 0 {

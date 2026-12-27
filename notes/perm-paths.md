@@ -44,7 +44,8 @@ Counted at n and 10n in `core/perm/tests/it/paths/counts.rs`, in parts read.
 - k removals of one actor that name nothing cost what hangs on that actor, each.
 - Beside an open fork, or one trust settled, an act that a held one reads costs what is undecided in the open reading, as the node's own is worked out anew.
 - The parts are worked out when first asked after an update. They cost what is undecided, twice per contested grant. Only a grant that surely was given and whose actor made an undecided taking is contested, so a removed admin adds none, whoever they let in or take from.
-- What takes everything down costs one pass over it. So does, in the open reading, each removal by a removed admin that takes its own ground, and each choice or listing of forks costs what is undecided.
+- What takes everything down costs one pass over it. So does, in the open reading, each removal by a removed admin that takes its own ground.
+- **Undecided** counts k removals of one actor once beside each act that hangs on that actor: a choice, a listing of forks and working out the node's own reading each cost that. The end of a batch asks for the open forks alone, worked out once until an act moves (`Paths::open_forks`): it comes with every message, whoever sent it.
 - A delta costs its hops, the lowerings after it on them, and what names its commit, junk included: a hostile party can make one judgement long.
 
 ## Content

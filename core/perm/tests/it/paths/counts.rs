@@ -163,3 +163,26 @@ fn removals_of_everybody_split_nothing() {
     println!("{few:?}, {many:?}");
     assert!(few.1 == many.1 && many.0 <= 12 * few.0);
 }
+
+// A flood by one removed, each naming what the one it strikes was given by, so that no removal takes its own ground: once
+// a node trusts its side, a grant costs what reads the same grant, the end of a batch nothing, and listing the forks each
+// removal once beside each act that hangs on whom they strike, not once more for each other removal.
+#[test]
+fn a_flood_of_removals_by_one_removed() {
+    let walked = |f: &mut dyn FnMut()| {
+        let was = osis_perm::commits_walked();
+        f();
+        osis_perm::commits_walked() - was
+    };
+    let costs = |n: u64, k: u64| {
+        let mut p = team(n).1;
+        cost(&mut p, &(0..k).map(|i| put(20 + i, LATE + i, BOB, ALICE, None, Some(vec![2]))).collect::<Vec<_>>());
+        let grant = cost(&mut p, &[put(900_000, LATE * 2, ALICE, 60, Some(Role::Read), None)]);
+        let end = walked(&mut || assert!(p.open_forks().is_empty()));
+        [grant, end, walked(&mut || assert_eq!(p.forks().settled.len(), 1))]
+    };
+    let [[grant, end, few], [grants, ends, many], [wide, _, more]] = [(100, 10), (100, 100), (1_000, 10)].map(|(n, k)| costs(n, k));
+    println!("a grant {grant}, {grants}, {wide}; a batch's end {end}, {ends}; the forks {few}, {many}, {more}");
+    assert!(grants <= 12 * grant && wide <= grant + grant / 4 && ends == 0);
+    assert!(many <= 12 * few && more <= 12 * few);
+}
