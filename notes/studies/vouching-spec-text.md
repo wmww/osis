@@ -57,7 +57,7 @@ A role commit with lowerings carries one list for all of them: every commit rest
 Today the same sections, with §2.4 and without what `until` needs, are about 2,200 words. This text is about 1,700 once what it cites as today's (at rest, defends itself, received, own cover, the bound) is written out. The first sentence, what strikes and the word are one rule for both, and read at one go. §1.5 does not, and vouching neither causes nor helps that.
 
  These keep content and grants apart, none of them from vouching:
-- **A list's word for content does not fall.** A list names every commit ever received, so each later revoke would name them all again. This is the price of lists of commit IDs (notes/revoking.md, Frontier encoding). A purge request goes with the grants instead: one that a friend's list keeps for good can be held back, and destroys an aspect whenever it comes out (roles-model `a_purge_kept_back_counts_where_lists_keep_content_for_good`).
+- **A list's word for content does not fall.** A list names every commit ever received, so each later revoke would name them all again. This is the price of lists of commit IDs (notes/revoking.md, List encoding). A purge request goes with the grants instead: one that a friend's list keeps for good can be held back, and destroys an aspect whenever it comes out (roles-model `a_purge_kept_back_counts_where_lists_keep_content_for_good`).
 - **Two forms of vouch**, as roles are read without keys and content is not.
 - **A path granted again** gives content back and no act.
 - **Snapshots** speak for writes whose commits are gone.
