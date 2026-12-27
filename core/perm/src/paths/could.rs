@@ -5,10 +5,10 @@
 //! Invariant: whatever some pass applies, on any side, could have applied; and one who never had the power a write
 //! needs can make none that could.
 
-use super::parts::{at as reads, Act, Key, Lvl, Need, Parts, Slot, ADMIN, E};
+use super::parts::{Act, Key, Lvl, Need, Parts, Slot, ADMIN, E};
 use super::path::shape;
 use super::{Commit, PartKind};
-use crate::types::{Grant, WriteId};
+use crate::types::WriteId;
 use osis_base::flat::Map;
 use osis_base::{Actor, Role, Tid};
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,18 +20,9 @@ struct Asks<'a> {
     lowers: Option<((Actor, Tid), Need)>,
 }
 
-/// What a value gives and lets grant, its `until` disregarded.
-fn gives(v: Option<&Grant>) -> (Lvl, Lvl) {
-    reads(v.map(|v| Grant { until: None, ..*v }).as_ref(), None)
-}
-
 /// The least a grant write could apply by, `adds` its role where it adds a grant.
-fn need(finalize: bool, adds: Lvl) -> Need {
-    match (finalize, adds) {
-        (true, _) => Need::Role(Role::Write),
-        (false, Some(r)) => Need::Lets(r),
-        (false, None) => Need::Role(Role::Admin),
-    }
+fn need(adds: Lvl) -> Need {
+    adds.map_or(Need::Role(Role::Admin), Need::Lets)
 }
 
 impl Parts {
@@ -44,7 +35,7 @@ impl Parts {
             return true;
         }
         self.grant_ids.get(name).is_some_and(|&e| {
-            self.ed(e).could.range(..(*at, 0)).any(|&(_, s)| met(gives(self.it(s).value.as_ref())))
+            self.ed(e).could.range(..(*at, 0)).any(|&(_, s)| met(self.it(s).after()))
         })
     }
 
@@ -70,7 +61,7 @@ impl Parts {
         }
         let hops: Vec<(Actor, Tid)> = it.hops.iter().map(|&h| self.ed(h).name).collect();
         let lowers = it.leave.then(|| (self.ed(it.e).name, Need::left(it.value.as_ref())));
-        let need = if it.make { Need::Role(Role::Admin) } else { need(it.finalize, it.gives()) };
+        let need = if it.make { Need::Role(Role::Admin) } else { need(it.gives()) };
         self.lacks(&self.mint, &Asks { hops: &hops, need, lowers }, &it.key).is_empty()
     }
 
@@ -156,9 +147,8 @@ impl Parts {
             }
             let asks = match &p.kind {
                 PartKind::Grant(w) => {
-                    let finalize = w.value.is_none() && w.frontier.is_none() && !sh.leave && w.actor != Actor::Thing(c.author);
-                    let adds = reads(w.value.as_ref(), Some(c.ts)).0.filter(|_| !sh.leave);
-                    Asks { hops: &sh.hops, need: need(finalize, adds), lowers: sh.leave.then(|| ((w.actor, p.on), Need::left(w.value.as_ref()))) }
+                    let adds = w.value.map(|v| v.role).filter(|_| !sh.leave);
+                    Asks { hops: &sh.hops, need: need(adds), lowers: sh.leave.then(|| ((w.actor, p.on), Need::left(w.value.as_ref()))) }
                 }
                 PartKind::Delta(d) if !p.kind.closes() => Asks { hops: &sh.hops, need: Need::Role(d.needs), lowers: None },
                 _ => Asks { hops: &sh.hops, need: Need::Role(Role::Admin), lowers: None },

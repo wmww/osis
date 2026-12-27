@@ -74,12 +74,10 @@ Each modelled by a hand world with a control (`loops/tests/features.rs`) and in 
 | feature | needs of its own |
 |---|---|
 | Roles below admin, lowerings, the may-grant flag | nothing: an act needs a role, or a role with the flag |
-| `until` | nothing: read at the act's date, an end leaves nothing from its day on. Ends are then revokes like any, and can be a side of a fork |
 | Key actors, a key's own leave, several nodes of an account | nothing. Two nodes revoking each other fork the account, not the things it has roles on |
 | Paths through several things, record grants, descents | nothing |
 | Several parts in one commit | nothing: each is judged alone. That a commit's parts on a thing fall together (spec/validity.md §1.4) goes. A list still names a commit whole |
 | Links, a single-use link used twice | nothing: the later use falls to the earlier one's leave, until the sharer's revoke names the one it had |
-| Finalize | less: it strikes nothing and no act rests on it, so it only tells keys that a grant ended. Its conditions no longer decide any role |
 | **May-grant grants** | **a clause today**: they apply only where the actor has no grant. It can make no fork (proved: whatever strikes others needs admin, which no flag gives). I would drop it, see below |
 | **Leaves** | **a clause**: a revoke strikes a leave it does not name, even where it leaves more than the leave does. Without it Bob, lowered to write, dates a leave back and undoes a grant the lowering named |
 | **Closes** | **a clause**: a close strikes every later act through the closed thing, on whatever grant, also one given after it. Letting a later grant count again would do without the last part, and would make un-making reversible |

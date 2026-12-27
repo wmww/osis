@@ -3,7 +3,7 @@
 
 Principle: **a small set of concepts that compose**: things, actors, three kinds of them, four ordered roles. A changing set of people is managed in one place by making it an actor; nesting (a company, its departments, their people) follows and is not built in. Roles live on grants, never on references.
 
-Other permission notes: revoke and lists: notes/revoking.md; what a write states and how it is judged: notes/write-path.md, notes/path-form.md; addenda: notes/addenda.md; mint admins: notes/mint-admins.md; links: notes/links.md; a revoked reader's copy: notes/retained-copy.md; who may purge: notes/deletion.md; timed ends: notes/timed-ends.md; the walk: notes/perm-paths.md; keys: notes/keys.md; forks: notes/forks.md.
+Other permission notes: revoke and lists: notes/revoking.md; what a write states and how it is judged: notes/write-path.md, notes/path-form.md; addenda: notes/addenda.md; mint admins: notes/mint-admins.md; links: notes/links.md; a revoked reader's copy: notes/retained-copy.md; who may purge: notes/deletion.md; the walk: notes/perm-paths.md; keys: notes/keys.md; forks: notes/forks.md.
 
 ## Concepts
 - **An actor is whoever may hold a role** (spec/permissions.md §1.1). A strong reference says a thing belongs to a closure and grants nothing (notes/node-closure.md, Design rules).
@@ -46,7 +46,7 @@ Not a priority; needs no machinery beyond commit-form dots. Network, timing and 
 - Re-publisher: a node the writers trust re-signs their edits under its own identity.
 
 ## The last admin
-Principle: **a thing goes adminless only by a call that says so.** The rule is the API's (notes/api.md, The last admin): a local confirmation, nothing on the wire. A timed admin grant counts as no untimed admin because it is a revoke already written: counted, a thing would go adminless on a date with nobody saying so. Built as `apply::validity::leaves_no_admin`, called from the writer rules of every local role commit (`check_content_rules`), so every flow writing grants goes through it; `Engine::leaving_adminless` (from `osis`'s `leave_adminless` option on `grant`, `set_role` and `leave`) lets it through.
+Principle: **a thing goes adminless only by a call that says so.** The rule is the API's (notes/api.md, The last admin): a local confirmation, nothing on the wire. Built as `apply::validity::leaves_no_admin`, called from the writer rules of every local role commit (`check_content_rules`), so every flow writing grants goes through it; `Engine::leaving_adminless` (from `osis`'s `leave_adminless` option on `set_role` and `leave`) lets it through.
 - **No reader judges it**: two concurrent leaves (each seeing the other standing) leave a thing adminless, as a deliberate leave would; two admins revoking each other leave one (the earlier revoke applies). A revoker's own path is covered by the writer's leaving out (notes/write-path.md §1, L3; notes/reference-models.md, paths 46).
 - An adminless thing: its actors read and write as granted, nobody grants (but by may-grant grants) or writes admin-only aspects, nobody destroys it by request (purge needs admin); only its record's `expires` ends it.
 - A sharer leaving a thing reached through its own link would leave the link's thing K adminless (K's only admin is its record grant): `Osis::leave` refuses before writing anything unless meant.

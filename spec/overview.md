@@ -102,7 +102,7 @@ The words of vision/abstract-model.md (thing, aspect, commit, delta, reference, 
 - **Cut**: a lowering that leaves a hop of a delta's path below the role the delta needs (spec/validity.md §2.1).
 - **Effective role**: the best role an actor holds on a thing along any path of grants (spec/permissions.md §1.7).
 - **Evidence** of a commit: the role commits a node needs to judge its path (spec/validity.md §3).
-- **Grant**: an actor's role on a thing (spec/permissions.md §1.2). **Grant write**: a write granting, changing or removing one, of four kinds: **explicit**, **self-removal**, **finalize**, **may-grant grant** (spec/permissions.md §2.1, §2.3).
+- **Grant**: an actor's role on a thing (spec/permissions.md §1.2). **Grant write**: a write granting, changing or removing one, of three kinds: **explicit**, **self-removal**, **may-grant grant** (spec/permissions.md §2.1, §2.3).
 - **Grant-class part**: a grant write or a part closing a thing; an **act** is what one gives or takes (spec/validity.md §1.1).
 - **Key actor**, **thing actor**: a pair of keys, or a thing, that may be granted roles (spec/permissions.md §1.1). **Key hop**: the grant by which a key actor signs as a thing, the first hop of a path (spec/permissions.md §1.2).
 - **List** of a lowering: the commits its writer had received that rest on the hops it lowers (spec/validity.md §1.7).

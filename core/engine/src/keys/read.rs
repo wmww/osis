@@ -286,7 +286,7 @@ impl State {
         self.standing(t).into_iter().filter(|(a, r)| *r >= Role::Read && sealable(a)).map(|(a, _)| (a, on.floor(&a))).collect()
     }
 
-    /// Each actor whose grant on `t` stands, every `until` disregarded, with its role.
+    /// Each actor whose grant on `t` stands, with its role.
     pub(crate) fn standing(&self, t: &Tid) -> Vec<(Actor, Role)> {
         let Some(on) = self.timelines().on(t) else {
             return self.created(t).map(|r| (r.actor(), Role::Admin)).into_iter().collect();
@@ -477,10 +477,10 @@ impl State {
     }
 
     /// Whether the node may encrypt under `t`'s write key (spec/keys.md §10): it holds it, and no
-    /// rotation is due of `t` or of the mint admin it derives from, nor a grant on either to finalize.
+    /// rotation is due of `t` or of the mint admin it derives from.
     pub(crate) fn may_encrypt(&self, t: &Tid) -> bool {
         let at = self.derives_from(t).unwrap_or(*t);
-        self.write_key(t).is_some() && self.rotation_why(&at).is_none() && self.finalizable(&at).is_empty()
+        self.write_key(t).is_some() && self.rotation_why(&at).is_none()
     }
 
     // ---- what rests on what ----

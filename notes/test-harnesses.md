@@ -109,7 +109,7 @@ Compare old and new code by instruction counts, never by wall time.
 - A change that writes nothing makes no commit.
 
 **Worlds**
-- `run` jumps to every wake within an hour of world time, so a short `until` passes inside one run: lower `horizon_ms`, or set it past the horizon. A partitioned node dials all that time and can look like a storm.
+- `run` jumps to every wake within an hour of world time, so a near expiry passes inside one run: lower `horizon_ms`, or set it past the horizon. A partitioned node dials all that time and can look like a storm.
 - `power_off` restarts the monotonic clock from 0; wall clocks run on.
 - A run to quiet measures no waiting time. `ManualNet::drive(f)` returns the simulated time `f` took.
 - `ManualNet::hold` keeps each connection in order: it reorders across connections, never within one.

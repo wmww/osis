@@ -78,7 +78,7 @@ pub fn plaintexts(p: &mut Peer) -> Vec<Vec<u8>> {
 }
 
 pub fn grant(role: Role) -> ct::Grant {
-    ct::Grant { role, until: None, may_grant: false, retain: false, floor: None, keys: None }
+    ct::Grant { role, may_grant: false, floor: None, keys: None }
 }
 
 /// A store of few units to a leaf of its key tree, and small pages: what is shredded elsewhere then seldom takes

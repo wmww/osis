@@ -129,7 +129,7 @@ enum What {
     /// Writes a strong to the thing so named, or removes it; when that write ends, ms after it.
     Strong(String, bool, Option<u64>),
     /// A role, ending so many ms after, with or without may-grant.
-    Grant(Holder, Role, Option<u64>, bool),
+    Grant(Holder, Role, bool),
     Remove(Holder),
     Lower(Holder, Role),
     Keep(RetentionEntry),
@@ -438,7 +438,7 @@ impl Who {
     }
 
     pub fn grants(self, to: impl Into<Holder>, role: Role) -> Step {
-        self.step(What::Grant(to.into(), role, None, false))
+        self.step(What::Grant(to.into(), role, false))
     }
 
     /// Takes `who`'s role away, keeping what this writer has seen of its writes.
@@ -644,13 +644,6 @@ impl Step {
     /// Minted with its writer alone as its admin.
     pub fn its_writers_alone(self) -> Step {
         self.minted(|m| m.admin = None)
-    }
-
-    /// The grant ends `ms` after it is made.
-    pub fn until(mut self, ms: u64) -> Step {
-        let What::Grant(_, _, until, _) = &mut self.what else { panic!("only a grant ends so") };
-        *until = Some(ms);
-        self
     }
 
     /// Whom it grants may grant.
@@ -973,8 +966,8 @@ impl Run {
                 }
                 true
             }
-            What::Grant(to, role, until, may_grant) => {
-                let g = ct::Grant { until: until.map(|ms| Time(now.0 + ms)), may_grant: *may_grant, ..grant(*role) };
+            What::Grant(to, role, may_grant) => {
+                let g = ct::Grant { may_grant: *may_grant, ..grant(*role) };
                 !e.grant(&t, self.p.holder(to), &g)?.commits.is_empty()
             }
             What::Remove(who) => {

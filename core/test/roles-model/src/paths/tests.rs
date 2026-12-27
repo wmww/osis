@@ -454,24 +454,10 @@ fn a_made_up_key_regranting_the_remover_holds_nothing() {
     assert!(rd.role(Z, A) == Gone && !rd.valid.contains(&zc), "{rd:?}");
 }
 
-/// X backdates a grant of admin until 7 to H, the remover: it sets a grant of H's removal's path,
-/// so the removal never puts it in question. H's grant is then timed, so the removal (naming no
-/// other admin) is refused and, trusted, void: X keeps A and H loses it at 7 (finding 15, under
-/// `exempt_chain`). Nothing is exempt: the timed grant falls like any unlisted write.
-#[test]
-fn a_backdated_timed_grant_to_the_remover_changes_nothing() {
-    let (mut w, ..) = paired();
-    let tg = w.grant(X, 2, &[], A, H, Admin, &[]);
-    w.set_until(tg, 7);
-    let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-    let rd = fixed(&w, &[r]);
-    assert!(rd.void.is_empty() && rd.role(X, A) == Gone && rd.role(H, A) == Admin, "{rd:?}");
-}
-
 // ---- A removal is judged in the world its list makes (notes/write-path.md §1) ----
 
-/// Finding 15's two worlds: nothing is exempt, so the hostile party's grant of a made-up key and its
-/// timed grant to the remover are unlisted writes through the removed grant, dropped like any.
+/// Finding 15: nothing is exempt, so the hostile party's grant of a made-up key and that key's
+/// grant to the remover are unlisted writes through the removed grant, dropped like any.
 /// Control: the grants the removal's path rests on, read from the held writes, exempt.
 #[test]
 fn nothing_through_the_removed_grant_is_exempt() {
@@ -486,18 +472,6 @@ fn nothing_through_the_removed_grant_is_exempt() {
     let rd = fixed(&w, &[]);
     assert!(rd.role(Z, A) == Gone && rd.lowered.contains(&r) && rd.role(H, A) == Admin);
     assert!(fixed_but(&w, &[r], |x| x.exempt_chain = true).role(Z, A) == Admin);
-
-    let (mut w, ..) = paired();
-    let tg = w.grant(X, 2, &[], A, H, Admin, &[]);
-    w.set_until(tg, 7);
-    let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-    let rd = fixed(&w, &[r]);
-    assert!(rd.void.is_empty() && !rd.shows(tg) && rd.role(X, A) == Gone && rd.role(H, A) == Admin);
-    // exempt, the timed grant stays and H's admin ends at 7
-    assert!(fixed_but(&w, &[r], |x| x.exempt_chain = true).role(H, A) == Gone);
-    // untrusted, the removal applies with H's record grant and drops the timed grant alike
-    assert_eq!(fixed(&w, &[]).roles, rd.roles);
-    assert!(forks(&w, &Rules::fixed(), &View::all(&w)).is_empty());
 }
 
 /// Finding 4's world: X's removal of H lists nothing, its own grant included. Its drops would
@@ -617,7 +591,7 @@ fn the_other_findings_read_the_same_with_nothing_exempt() {
     assert!(!rd.applied.contains(&leave) && rd.applied.contains(&down) && rd.role(B, A) == Write);
 }
 
-// ---- Descent, self-removal by path end, `until` ----
+// ---- Descent, self-removal by path end ----
 
 /// X writes D1 (minted with T1) stating [A]: by descent its hops are (X, A), (A, T1),
 /// (T1, D1). H's removal of X cuts it unless listed; a lowering of the descent grant (T1, D1)
@@ -699,22 +673,6 @@ fn a_backdated_leave_shields_nothing_from_the_removal() {
     }
 }
 
-/// An `until` passing audits nothing; the next explicit write on that grant audits against the
-/// grant as restored: B, admin until 5, grants N5 at 3; N5 stands past 5; H's removal of B at 7
-/// listing nothing drops it.
-#[test]
-fn an_until_passing_audits_nothing_the_next_explicit_write_does() {
-    let mut w = account();
-    let gb = w.grant(H, 1, &[], A, B, Admin, &[]);
-    w.set_until(gb, 5);
-    let g5 = w.grant(B, 3, &[], A, N5, Admin, &[]);
-    let bc = w.content(B, 6, &[A], T1);
-    let rd = fixed(&w, &[]);
-    assert!(rd.applied.contains(&g5) && rd.role(N5, A) == Admin && !rd.valid.contains(&bc));
-    w.grant(H, 7, &[], A, B, Gone, &[]);
-    assert!(!fixed(&w, &[]).applied.contains(&g5));
-}
-
 /// The hostile party backdates its own leave before the role writes it made honestly (a lowering of B
 /// and a grant to N5, both received by H and listed): a self-removal audits nothing and states
 /// no hop, so no audit reaches it, and X held no admin at its later writes: they fall, and N5
@@ -748,7 +706,7 @@ fn a_leave_and_a_grant_again_in_any_order_are_no_fork() {
         w.grant(H, 1, &[], A, B, was, &[]);
         let leave = w.grant(B, 2, &[], A, B, Gone, &[]);
         let r = w.grant(H, 3, &[], A, B, then, &[]);
-        assert!(w.leave(leave) && Rules::fixed().lowering(&w, r).is_some());
+        assert!(w.leave(leave) && w.lowers(r).is_some());
         let (rd, trusting) = (fixed(&w, &[]), fixed(&w, &[r]));
         assert!(rd.applied == trusting.applied && rd.roles == trusting.roles, "{was:?} {then:?}");
         assert!(rd.applied.contains(&r) && rd.role(B, A) == then);
@@ -867,9 +825,7 @@ fn a_void_trusted_write_leaves_no_other_write_failing() {
     w.grant(H, 1, &[], A, RJ, Write, &[]);
     w.grant(RJ, 4, &[], A, RJ, Gone, &[]);
     let g = w.grant(H, 8, &[], A, RJ, Write, &[]);
-    w.grant(Z, 9, &[], A, H, Admin, &[]);
-    let last = w.commits.len() - 1;
-    w.set_until(last, 7);
+    let last = w.grant(Z, 9, &[], A, H, Gone, &[]);
     let v = View::all(&w).trusting(&[g]);
     assert!(forks(&w, &Rules::fixed(), &v).is_empty());
     let t = judge(&w, &Rules::fixed(), &v.clone().trusting_also(last));
@@ -963,7 +919,6 @@ fn a_pressed_trusted_write_beside_a_void_one() {
     let r = w.grant(H, 6, &[], A, X, Write, &[down, back]);
     w.grant(X, 3, &[], A, X, Gone, &[]);
     let z = w.grant(Z, 9, &[], A, H, Gone, &[]);
-    w.set_until(z, 7);
     let rd = fixed(&w, &[r, z]);
     assert!(rd.applied.contains(&r) && rd.void == Set::from([z]), "{rd:?}");
     assert_eq!((rd.role(H, A), rd.role(X, A)), (Admin, Write));
@@ -1001,11 +956,12 @@ fn each_fix_is_needed_plain() {
         ("once", Rules { rewrite: false, ..f }),
         ("no-own", Rules { sides: Sides::NoOwn, ..f }),
         ("no-receipt", Rules { sides: Sides::NoReceipt, ..f }),
-        ("at-fork", Rules { sides: Sides::AtFork, ..f }),
     ];
     for (name, rules) in cases {
         assert!(random_from(0, 100, &rules).failures() > 0, "{name}");
     }
+    // rare: its first failure is past 400 worlds
+    assert!(random_from(0, 1_000, &Rules { sides: Sides::AtFork, ..f }).failures() > 0, "at-fork");
     // a backdated leave reaches the search through three of the hostile party's moves: 400 worlds
     assert!(random_from(0, 400, &Rules { leave_in_question: false, ..f }).failures() > 0, "leave");
 }
@@ -1499,107 +1455,31 @@ fn a_party_removed_earlier_stays_removed() {
     }
 }
 
-/// The writers' leaving out in the story: N5,
-/// removed by X before X turns hostile, its key the hostile party's; the hostile party, heard before the removal, grants
-/// H admin until just after it (X) and, as N5, admin before X's removal of N5. In the order
-/// received, H keeps X's removal of N5 and leaves the timed grant out: N5 stays removed. Control:
-/// in key order the timed grant comes first, N5's grant repairs it, X's removal of N5 is then the
-/// write H's removal does not apply with, and N5 is back.
-#[test]
-fn the_remover_keeps_what_it_received_first_in_the_story() {
-    let s = Setup { n5: 3, ..Setup::default() };
-    let moves = [Move { kind: 21, ts: 2, made: 5 }, Move { kind: 27, ts: 2, made: 5 }];
-    let n5 = |rules: Rules| {
-        let m = Sim::build(&s, &rules, &moves, &mut Rng(0));
-        let mut st = Stats::default();
-        check(&m, &rules, &mut st);
-        (judge(&m.w, &rules, &m.view(H, &rules)).role(N5, A), st.failures())
-    };
-    assert_eq!(n5(Rules::fixed()), (Gone, 0));
-    let (role, fails) = n5(Rules { key_order: true, ..Rules::fixed() });
-    assert!(role == Admin && fails > 0);
-}
-
-/// Findings 45, 46 (L3): the hostile party, heard before the removal, grants H admin until 7 (move 21,
-/// stamped 3, made 5); H removes X at 6. The removal applies with that grant held, but H's own
-/// path then ends at 7 where without it H stands: H's list leaves it out, the removal drops it, and
-/// H stays an untimed admin. Control (`-no-end`: kept wherever the removal applies) H's list keeps
-/// it and H's admin ends at 7 (`own path` fails).
-#[test]
-fn the_removers_list_leaves_out_an_end_on_its_own_path() {
-    let s = Setup { b_side_x: true, ..Setup::default() };
-    let moves = [Move { kind: 21, ts: 3, made: 5 }];
-    let own_path = |rules: Rules| {
-        let m = Sim::build(&s, &rules, &moves, &mut Rng(0));
-        let mut st = Stats::default();
-        check(&m, &rules, &mut st);
-        (judge(&m.w, &rules, &m.view(H, &rules)).role(H, A), st.fails.get("own path").copied().unwrap_or(0))
-    };
-    assert_eq!(own_path(Rules::fixed()), (Admin, 0));
-    let (role, fails) = own_path(Rules { own_end: false, ..Rules::fixed() });
-    assert!(role == Gone && fails > 0, "{role:?} {fails}");
-}
-
-/// L3's hand worlds (notes/write-path.md §1, L3): M mints A, grants H admin until 20 (H's
-/// only grant) and X admin; H removes X at 6, listing by the writers' rule what it received, in that
-/// order. X's grant of B is kept (the removal applies with it, H's path ends at 20 either way); X
-/// shortening H's grant to 7 is left out (with it H's path ends at 7); X's end on B's admin is kept
-/// (on no hop of H's path); X's grant of a made-up key Z, which sets H's admin to end at 7, is left
-/// out (with it Z's end applies). Trusted, H stays admin until 20. Control `-no-end`: every one is
-/// kept (the removal applies with each) and H's admin ends at 7.
+/// L3 (notes/write-path.md §1): M mints A and makes H and X admins; X grants B and a made-up key Z admin
+/// at 2, and Z lowers H to write stamped 8, naming its removal; H, having received all, removes X at 6. X's grant of B is
+/// kept; its grant of Z is left out, as with it H's own path ends at 8. Control `-no-end`: both are kept,
+/// and H ends at write.
 #[test]
 fn the_writers_rule_leaves_out_what_ends_the_removers_path_sooner() {
     let mut w = minted_by(M);
-    let gh = w.push(M, 1, &[], A, Kind::set(H, Admin).until(20));
+    let gh = w.push(M, 1, &[], A, Kind::set(H, Admin));
     let gx = w.push(M, 1, &[], A, Kind::set(X, Admin));
     let gb = w.push(X, 2, &[], A, Kind::set(B, Admin));
     let gz = w.push(X, 2, &[], A, Kind::set(Z, Admin));
-    let zs = w.push(Z, 3, &[], A, Kind::set(H, Admin).until(7));
-    let eb = w.push(X, 4, &[], A, Kind::set(B, Admin).until(8));
-    let short = w.push(X, 4, &[], A, Kind::set(H, Admin).until(7));
+    let low = w.push(Z, 8, &[], A, Kind::set(H, Write));
     let r = w.push(H, 6, &[], A, Kind::set(X, Gone));
-    let recv = [gh, gx, gb, gz, zs, eb, short];
+    w.edit(low, |k| k.listing(list(&[r])));
     let h_at = |rules: &Rules| {
         let mut w = w.clone();
-        let l = writers_list(&w, rules, r, &recv);
+        let l = writers_list(&w, rules, r, &[gh, gx, gb, gz, low]);
         let f = list(&l);
         w.edit(r, |k| k.listing(f));
         let rd = judge(&w, rules, &View::all(&w).trusting(&[r]));
         assert!(rd.applied.contains(&r) && rd.void.is_empty(), "{rd:?}");
-        (l, rd.state.get(&(H, A)).copied())
+        (l, rd.role(H, A))
     };
-    assert_eq!(h_at(&Rules::fixed()), (vec![gb, eb], Some((Admin, Some(20)))));
-    assert_eq!(h_at(&Rules { own_end: false, ..Rules::fixed() }), (vec![gb, gz, eb, short], Some((Admin, Some(7)))));
-}
-
-/// L3 clause by clause, where H's only admin is X's grant (M mints A and grants X admin; H
-/// removes X at 6, listing by the writers' rule what it received, in that order). A write with
-/// which the removal still does not apply is left out (X's grant of B, received before X's timed
-/// grant of H); where the removal applies with everything named and its path has no end (X's grant
-/// of H standing), everything is named, X's grant of B with it; each write is compared with the
-/// end the list kept so far gives (X shortening its timed grant of H to 7 is left out against the
-/// end 20 that grant gave, though the removal with no list at all would not apply).
-#[test]
-fn the_writers_rule_reads_each_clause() {
-    let list = |until: Option<u32>, short: bool| {
-        let mut w = minted_by(M);
-        let gx = w.push(M, 1, &[], A, Kind::set(X, Admin));
-        let k = Kind::set(H, Admin);
-        let gh = w.push(X, 2, &[], A, match until { Some(u) => k.until(u), None => k });
-        let gb = w.push(X, 3, &[], A, Kind::set(B, Admin));
-        let mut recv = vec![gx, gb, gh];
-        if short {
-            recv = vec![gx, gh, w.push(X, 4, &[], A, Kind::set(H, Admin).until(7))];
-        }
-        let r = w.push(H, 6, &[], A, Kind::set(X, Gone));
-        (writers_list(&w, &Rules::fixed(), r, &recv), gh, gb)
-    };
-    let (l, gh, _) = list(Some(20), false);
-    assert_eq!(l, vec![gh]);
-    let (l, gh, gb) = list(None, false);
-    assert_eq!(l, vec![gb, gh]);
-    let (l, gh, _) = list(Some(20), true);
-    assert_eq!(l, vec![gh]);
+    assert_eq!(h_at(&Rules::fixed()), (vec![gb], Admin));
+    assert_eq!(h_at(&Rules { own_end: false, ..Rules::fixed() }), (vec![gb, gz], Write));
 }
 
 /// F1, a node sides with its own lowering: X, hostile, removes H at 5, honestly stamped and
@@ -1636,7 +1516,7 @@ fn d1_share(w: &World) -> Id {
 }
 
 /// A hostile party heard first keeps the nodes that heard it until their users choose (accepted:
-/// notes/forks.md). X, hostile, lowers H to write stamped 7, heard by H and B at 5 (move 25);
+/// notes/forks.md). X, hostile, lowers H to write stamped 7, heard by H and B at 5 (move 23);
 /// H removes X at 6. B held the lowering, applying, before H's removal arrived, a write ordered
 /// before it that its list leaves out: B records the lowering (F2), its seeds take H's removal,
 /// and B is told of the counter-removal (F5, `countered`) and of H's share of T2 the lowering
@@ -1648,7 +1528,7 @@ fn d1_share(w: &World) -> Id {
 fn a_removed_admin_heard_first_keeps_a_node_until_its_user_chooses() {
     let s = Setup::default();
     let rules = Rules::fixed();
-    let mv = [Move { kind: 25, ts: 7, made: 5 }];
+    let mv = [Move { kind: 23, ts: 7, made: 5 }];
     let m = Sim::build(&s, &rules, &mv, &mut Rng(0));
     let down = *m.hostile_moves.keys().next().unwrap();
     let vh = m.view(H, &rules);
@@ -1689,7 +1569,7 @@ fn a_removed_admin_heard_first_keeps_a_node_until_its_user_chooses() {
 fn an_equivocating_twin_of_an_earlier_removal() {
     let s = Setup { n5: 3, ..Setup::default() };
     for (made, kept) in [(5, true), (9, false)] {
-        let m = Sim::build(&s, &Rules::fixed(), &[Move { kind: 31, ts: 3, made }], &mut Rng(0));
+        let m = Sim::build(&s, &Rules::fixed(), &[Move { kind: 28, ts: 3, made }], &mut Rng(0));
         let twin = *m.hostile_moves.keys().next().unwrap();
         for n in [H, B, N6] {
             let rd = judge(&m.w, &Rules::fixed(), &m.view(n, &Rules::fixed()));
@@ -1758,26 +1638,22 @@ fn a_fork_whose_write_is_a_no_op_where_trusted_is_shown() {
     assert_eq!(forks(&w, &Rules::fixed(), &View::all(&w)), vec![xr, r3]);
 }
 
-/// Self-removal and time. X's backdated leave
-/// carrying an `until` (admin until 2), and X setting its own grant to write until after the
-/// story, each stamped before role writes X made honestly that H lists: a lowering of (X, A) puts
-/// each in question like a write through it, so H's removal drops them and X's writes stand.
+/// A self-removal that leaves something: X sets its own grant to write, stamped before role writes X
+/// made honestly that H lists: a lowering of (X, A) puts it in question like a write through it, so
+/// H's removal drops it and X's writes stand.
 /// Control: a self-removal never put in question, X's writes fall.
 #[test]
-fn a_timed_self_removal_is_put_in_question_like_a_leave() {
-    for (role, until) in [(Admin, 2), (Write, 20)] {
-        let (mut w, _, gb) = paired();
-        let down = w.grant(X, 3, &[], A, B, Write, &[gb]);
-        let g5 = w.grant(X, 3, &[], A, N5, Admin, &[]);
-        let r = w.grant(H, 6, &[], A, X, Gone, &[down, g5]);
-        let timed = w.grant(X, 1, &[], A, X, role, &[]);
-        w.set_until(timed, until);
-        assert!(w.leave(timed));
-        let rd = fixed(&w, &[r]);
-        assert!(!rd.applied.contains(&timed) && rd.applied.is_superset(&Set::from([down, g5])), "{role:?}");
-        let rd = fixed_but(&w, &[r], |x| x.leave_in_question = false);
-        assert!(rd.applied.contains(&timed) && !rd.applied.contains(&g5), "{role:?}");
-    }
+fn a_self_lowering_is_put_in_question_like_a_leave() {
+    let (mut w, _, gb) = paired();
+    let down = w.grant(X, 3, &[], A, B, Write, &[gb]);
+    let g5 = w.grant(X, 3, &[], A, N5, Admin, &[]);
+    let r = w.grant(H, 6, &[], A, X, Gone, &[down, g5]);
+    let own = w.grant(X, 1, &[], A, X, Write, &[]);
+    assert!(w.leave(own));
+    let rd = fixed(&w, &[r]);
+    assert!(!rd.applied.contains(&own) && rd.applied.is_superset(&Set::from([down, g5])));
+    let rd = fixed_but(&w, &[r], |x| x.leave_in_question = false);
+    assert!(rd.applied.contains(&own) && !rd.applied.contains(&g5));
 }
 
 /// A leave of a holder thing: X makes A leave T1, stamped before a grant B made
@@ -1828,7 +1704,7 @@ fn a_commits_parts_on_two_things_are_judged_each_on_its_own() {
     }
 }
 
-// ---- May-grant and finalizes (spec/permissions.md §2.3 along one path; notes/write-path.md §1 G1 to G5, Grant writes) ----
+// ---- May-grant (spec/permissions.md §2.3 along one path; notes/write-path.md §1 G1 to G5, Grant writes) ----
 
 /// A with H; A2 (K's) shares T1 at write, and GU (A2's guests, minted with A2) holds read with the
 /// may-grant flag on T1 (by H, through A): the arrangement letting a writer of A2 add readers of T1
@@ -1852,7 +1728,7 @@ fn a_may_grant_grant_applies_by_its_paths_flag() {
     let z = w.push(X, 2, &[A2, GU], T1, Kind::set(Z, Role::Read));
     let beyond = w.push(X, 2, &[A2, GU], T1, Kind::set(N6, Write));
     let flagless = w.push(X, 2, &[A2], T1, Kind::set(N5, Role::Read));
-    let again = w.push(X, 3, &[A2, GU], T1, Kind::set(Z, Role::Read).until(9));
+    let again = w.push(X, 3, &[A2, GU], T1, Kind::set(Z, Role::Read));
     let lower = w.push(X, 4, &[A2, GU], T1, Kind::set(Z, Gone));
     let rd = fixed(&w, &[]);
     assert!(rd.by_flag.contains(&z) && ![beyond, flagless, again, lower].iter().any(|i| rd.applied.contains(i)), "{rd:?}");
@@ -1908,98 +1784,19 @@ fn a_may_grant_grant_by_a_removed_writer_falls_unless_listed() {
     assert_eq!(rd.role(N6, T1), Role::Read);
 }
 
-/// An expired grant counts as none: a may-grant grant over it applies, before or after a finalize; a
-/// finalize applies only to an ended grant, by a writer holding at least its role (an admin for a
-/// timed admin grant), audits nothing and makes no grant untimed.
-#[test]
-fn a_finalize_ends_an_ended_grant_and_a_may_grant_grant_follows_it() {
-    let mut w = guests();
-    let timed = w.push(X, 2, &[A2, GU], T1, Kind::set(Z, Role::Read).until(4));
-    let early = w.push(K, 3, &[A2], T1, Kind::finalize(Z));
-    w.push(X, 2, &[A2, GU], T1, Kind::set(N6, Role::Read));
-    let by_reader = w.push(N6, 3, &[], T1, Kind::finalize(Z));
-    let fin = w.push(K, 4, &[A2], T1, Kind::finalize(Z));
-    let again = w.push(X, 5, &[A2, GU], T1, Kind::set(Z, Role::Read));
-    let rd = fixed(&w, &[]);
-    assert!([timed, fin, again].iter().all(|i| rd.applied.contains(i)));
-    assert!(![early, by_reader].iter().any(|i| rd.applied.contains(i)));
-    assert_eq!(rd.role(Z, T1), Role::Read);
-    // without the finalize the grant over the ended one applies all the same
-    let rd = judge(&w, &Rules::fixed(), &View::all(&w).without(&[fin]));
-    assert!(rd.applied.contains(&again) && rd.role(Z, T1) == Role::Read);
-    // a timed admin grant is finalized by an admin only (its role at least the grant's), not by a
-    // writer: the finalize is the grant's departure for keys
-    let mut w = guests();
-    w.grant(H, 1, &[], A, B, Admin, &[]);
-    w.push(H, 2, &[A], T1, Kind::set(N6, Admin).until(4));
-    let by_writer = w.push(K, 5, &[A2], T1, Kind::finalize(N6));
-    let by_admin = w.push(B, 6, &[A], T1, Kind::finalize(N6));
-    let rd = fixed(&w, &[]);
-    assert!(!rd.applied.contains(&by_writer) && rd.applied.contains(&by_admin));
-}
-
-/// A finalize is a shape (spec/permissions.md §2.3 Finalize: a frontier-less removal of another
-/// holder's grant that is no self-removal), whatever a writer means: Z removing its own grant by
-/// the empty path with no frontier is a self-removal and applies, so the finalize after it ends
-/// nothing; Z removing its own grant along a path ending elsewhere is an explicit removal listing
-/// nothing, which drops the grant Z made through it.
-#[test]
-fn a_frontier_less_removal_of_ones_own_grant_is_no_finalize() {
-    let mut w = guests();
-    w.push(X, 2, &[A2, GU], T1, Kind::set(Z, Role::Read).until(4));
-    let leave = w.push(Z, 3, &[], T1, Kind::finalize(Z));
-    let fin = w.push(K, 4, &[A2], T1, Kind::finalize(Z));
-    let rd = fixed(&w, &[]);
-    assert!(rd.applied.contains(&leave) && !rd.applied.contains(&fin));
-    let mut w = account();
-    w.grant(H, 1, &[], A, Z, Admin, &[]);
-    w.push(H, 1, &[A], T1, Kind::set(Z, Admin).until(3));
-    let n5 = w.grant(Z, 2, &[], T1, N5, Write, &[]);
-    let own = w.push(Z, 5, &[A], T1, Kind::finalize(Z));
-    let rd = fixed(&w, &[]);
-    assert!(rd.applied.contains(&own) && rd.dropped.contains(&n5));
-}
-
 /// A self-removal lowers in every component (spec/permissions.md §2.3 Self-removal): a removal
-/// always lowers, a timed grant's included; a rewrite setting the flag applies nothing; one
-/// bringing the `until` earlier applies.
+/// always lowers; a rewrite setting the flag, or the same again, applies nothing.
 #[test]
 fn a_self_removal_lowers_in_every_component() {
-    let timed = |k: Kind| {
+    let applies = |k: Kind| {
         let mut w = guests();
-        w.push(X, 2, &[A2, GU], T1, Kind::set(Z, Role::Read).until(9));
+        w.push(X, 2, &[A2, GU], T1, Kind::set(Z, Role::Read));
         let leave = w.push(Z, 3, &[], T1, k);
         fixed(&w, &[]).applied.contains(&leave)
     };
-    assert!(timed(Kind::set(Z, Gone)));
-    assert!(timed(Kind::set(Z, Role::Read).until(5)));
-    assert!(!timed(Kind::set(Z, Role::Read).until(9).may_grant()));
-    assert!(!timed(Kind::set(Z, Role::Read)));
-}
-
-/// spec/links.md §4 Finalized, a link: L, timed with the flag, grants; its `until` passing and the
-/// finalize audit nothing (the grantee's writes stand by their own keys); the next explicit
-/// removal of L audits against the grant as restored and drops the grants made by it it does not
-/// list.
-#[test]
-fn the_explicit_removal_after_a_finalize_audits_the_grants_made_by_flag() {
-    let mut w = account();
-    let l = N6;
-    w.push(H, 1, &[A], T1, Kind::set(l, Write).may_grant().until(5));
-    let z = w.push(l, 2, &[], T1, Kind::set(Z, Write));
-    let n5 = w.push(l, 3, &[], T1, Kind::set(N5, Write));
-    let wz = w.content(Z, 4, &[], T1);
-    let fin = w.push(B, 6, &[A], T1, Kind::finalize(l));
-    w.grant(H, 1, &[], A, B, Admin, &[]);
-    let rd = fixed(&w, &[]);
-    assert!(rd.applied.contains(&fin) && rd.valid.contains(&wz));
-    assert_eq!((rd.role(Z, T1), rd.role(N5, T1)), (Write, Write));
-    let r = w.grant(H, 7, &[A], T1, l, Gone, &[z]);
-    for trust in [vec![], vec![r]] {
-        let rd = fixed(&w, &trust);
-        assert!(rd.applied.contains(&r) && rd.valid.contains(&wz) && !rd.applied.contains(&n5), "{trust:?}");
-        assert_eq!((rd.role(Z, T1), rd.role(N5, T1)), (Write, Gone));
-    }
+    assert!(applies(Kind::set(Z, Gone)));
+    assert!(!applies(Kind::set(Z, Role::Read).may_grant()));
+    assert!(!applies(Kind::set(Z, Role::Read)));
 }
 
 /// A re-grant clearing the flag the share carried lowers it (G5): it audits the may-grant grants
@@ -2017,25 +1814,6 @@ fn a_write_clearing_the_flag_audits_the_grants_made_by_it() {
     w.edit(plain, |k| k.listing(Set::from([z])));
     let rd = fixed(&w, &[]);
     assert!(rd.applied.contains(&z) && rd.role(Z, T1) == Role::Read);
-}
-
-/// The grant as restored reads a value's role and flag alike, its `until` disregarded (notes/
-/// write-path.md §1 W3): H gives N5 write with the flag; N5 grants Z read by it and writes
-/// content; H sets N5 write with the flag until 3 at 4 (ended at its own `ts`), listing both; H
-/// removes N5 at 5 listing nothing. Restored, N5's grant gave write with the flag before the
-/// removal, so it takes both: Z's grant falls as the content does.
-#[test]
-fn an_ended_value_restores_its_flag_as_its_role() {
-    let mut w = account();
-    w.push(H, 1, &[], A, Kind::set(N5, Write).may_grant());
-    let z = w.push(N5, 2, &[], A, Kind::set(Z, Role::Read));
-    let c = w.content(N5, 2, &[], A);
-    let ended = w.push(H, 4, &[], A, Kind::set(N5, Write).may_grant().until(3));
-    w.edit(ended, |k| k.listing(Set::from([z, c])));
-    w.grant(H, 5, &[], A, N5, Gone, &[]);
-    let rd = fixed(&w, &[]);
-    assert!(!rd.valid.contains(&c), "{rd:?}");
-    assert!(rd.dropped.contains(&z) && rd.role(Z, A) == Gone, "{rd:?}");
 }
 
 /// A lowering applied by its verdict only lowers (finding 27): N6, admin by H's grant, grants Z
@@ -2221,7 +1999,7 @@ fn a_removed_authors_backdated_purge_takes_nothing() {
 
 /// The accepted window (spec/validity.md §2.6 Copies; notes/accounts.md
 /// §1 Cutoff and Carrying, §2 step 2): the hostile party X, removed by H, withholds H's removal from K
-/// (serving K alone; the story's move 41, set by hand: the model's evidence closure is complete)
+/// (serving K alone; the story's move 35, set by hand: the model's evidence closure is complete)
 /// and writes T1 after it; K, an honest writer of T1 that does not yet hold the removal, compacts
 /// T1 carrying that write. The write is invalid everywhere, and K's valid cover shows it for good
 /// at every node holding the cover (and in every later snapshot, as state). What bounds the
@@ -2231,7 +2009,7 @@ fn a_removed_authors_backdated_purge_takes_nothing() {
 fn a_cover_by_a_writer_not_yet_holding_the_removal_carries_the_late_write() {
     let s = Setup { x_a2: 0, ..Setup::default() };
     for (rules, carried) in [(Rules::fixed(), true), (Rules { cover_facts: true, ..Rules::fixed() }, false)] {
-        let m = Sim::build(&s, &rules, &[Move { kind: 41, ts: 7, made: 7 }], &mut Rng(1));
+        let m = Sim::build(&s, &rules, &[Move { kind: 35, ts: 7, made: 7 }], &mut Rng(1));
         let late = *m.hostile_moves.keys().next().unwrap();
         let (window, after): (Vec<Id>, Vec<Id>) = (0..m.w.commits.len()).filter(|&i| m.w.commits[i].author == K && matches!(m.w.commits[i].kind, Kind::Cover { .. })).partition(|c| m.unaware.contains(c));
         assert_eq!(window.len(), 1);
@@ -2433,7 +2211,7 @@ fn a_link_redeemed_twice_concurrently_grants_once() {
 /// A party holding the link key after the redemption: its grant stamped after it finds L's grant
 /// gone and applies nowhere; one backdated before it applies by L's flag then, until the
 /// sharer's explicit removal of L, listing the redemption it received, drops it (spec/links.md
-/// §4, Finalized). Trusted or not, R1 keeps LK and that party's keys hold nothing.
+/// §4). Trusted or not, R1 keeps LK and that party's keys hold nothing.
 #[test]
 fn a_link_key_used_after_redemption_keeps_nothing_past_the_sharers_removal() {
     let (z1, z2) = (34, 35);
@@ -2451,7 +2229,7 @@ fn a_link_key_used_after_redemption_keeps_nothing_past_the_sharers_removal() {
         tiny_gates(&w, t);
     }
     // the backdated grant received by the sharer before its removal of L is listed and stands, as
-    // today (spec/links.md §4 Finalized: one received before it stands): the link's seed is
+    // today (spec/links.md §4: one received before it stands): the link's seed is
     // a bearer credential until that removal
     let mut w = link();
     let red = redeem(&mut w, 3, R1);
@@ -2534,7 +2312,7 @@ fn a_single_use_link_redeemed_twice_stays_with_the_redemption_the_sharer_listed(
 }
 
 /// What `Drops::Commit` changes outside links: parts of one commit on a thing differ in need only
-/// where its path gives less than admin (may-grant grants, a finalize, a leave). B holds write
+/// where its path gives less than admin (may-grant grants, a leave). B holds write
 /// with the flag on A and, in one commit, grants Z read and N5 write by it; H, not having
 /// received it, then lowers B to read with the flag. N5's grant needs write with the flag and
 /// falls; Z's needs read with it, which B keeps: by its own need it stands (control
@@ -2945,7 +2723,7 @@ fn a_trusted_lowering_to_write_keeps_the_grants_made_by_flag() {
 
 // ---- What a write that does not apply may change (notes/reference-models.md, paths 33) ----
 
-/// H grants N5 admin at 3 and again at 11; N5 gives N6 write with the flag until 10 at 8,
+/// H grants N5 admin at 3 and again at 11; N5 gives N6 write with the flag at 8,
 /// removes N6 at 9, and lowers H to write with the flag at 11 listing only H's second grant.
 /// The removal of N6 falls from write, is judged and applied; the lowering of H drops H's first
 /// grant of N5, and the restart leaves N5 no role at 8 and 9: the grant of N6 does not apply,
@@ -2960,7 +2738,7 @@ fn an_unapplied_grant_changes_nothing_observed() {
     w.grant(N5, 11, &[], A, H, Write, &[again]);
     w.edit(1, |k| k.may_grant());
     let r6 = w.grant(N5, 9, &[], A, N6, Gone, &[]);
-    let g6 = w.push(N5, 8, &[], A, Kind::set(N6, Write).may_grant().until(10));
+    let g6 = w.push(N5, 8, &[], A, Kind::set(N6, Write).may_grant());
     w.grant(H, 3, &[], A, N5, Admin, &[]);
     let (n6, h) = (w.content(N6, 9, &[], A), w.content(H, 12, &[], A));
     let rd = fixed(&w, &[]);
@@ -3020,40 +2798,14 @@ fn idle_gate(w: &World, trust: &[Id]) -> Vec<Id> {
     effects(w, &Rules::fixed(), &v, &rd).into_iter().filter(|e| e.observed && !e.shown).map(|e| e.id).collect()
 }
 
-/// Finding 35 (accepted, counted; the smallest `tiny` world counted in `idle N`): H grants N5 admin
-/// at 2; N5, in one commit at 2, sets H's admin to end at 4 and grants B admin; B grants H admin
-/// again at 4; H removes N5 at 6, listing nothing. Held, B's grant gives H admin at 6: H's removal is
-/// judged, its drops take N5's commit (H's grant is its record grant again), so B's grant applies
-/// nowhere in the end: H admin, N5 and B none. Without B's grant H's admin ended at 4 and its removal
-/// has no right: N5 and B admins, H none. No fork either way: H's removal applies; N5's end on H
-/// is a grant (`Until::Plain`). As a lowering judged at its key (`Until::AtKey`) the same: its drops
-/// are none (nothing before it is stamped past its end), so trusting it changes nothing.
-#[test]
-fn a_grant_applying_nowhere_gives_a_lowering_its_verdict() {
-    let mut w = account();
-    let r = w.push(H, 6, &[], A, Kind::set(N5, Gone));
-    w.commit(N5, 2, &[], A, vec![Kind::set(H, Admin).until(4), Kind::set(B, Admin)]);
-    let b = w.push(B, 4, &[], A, Kind::set(H, Admin).listing(list(&[1, 2])));
-    w.push(H, 2, &[], A, Kind::set(N5, Admin).listing(list(&[b])));
-    for rules in [Rules::fixed(), Rules { until: Until::AtKey, ..Rules::fixed() }] {
-        let v = View::all(&w);
-        let rd = judge(&w, &rules, &v);
-        assert!(rd.applied.contains(&r) && !rd.applied.contains(&b) && (rd.role(H, A), rd.role(N5, A), rd.role(B, A)) == (Admin, Gone, Gone), "{rd:?}");
-        let without = judge(&w, &rules, &v.clone().without(&[b]));
-        assert!(!without.applied.contains(&r) && (without.role(H, A), without.role(N5, A), without.role(B, A)) == (Gone, Admin, Admin), "{without:?}");
-        let fx: Vec<Id> = effects(&w, &rules, &v, &rd).into_iter().filter(|e| e.observed && !e.shown).map(|e| e.id).collect();
-        assert_eq!(fx, vec![b]);
-    }
-}
-
 /// Finding 36's world (honest writers: each list the writers' rule's over what its writer received,
-/// each clock past what it saw): H grants B admin at 5; B sets H's admin to end at 8 at 6, listing
+/// each clock past what it saw): H grants B admin at 5; B removes H at 6, listing
 /// H's grant of B, and grants Z admin at 7; Z, having received all three, grants H admin again at
 /// 8; H, having received only Z's grant, removes B at 12 listing nothing.
-fn b_ends_h(end: Kind) -> (World, Id, Id, Vec<Vec<Id>>) {
+fn b_ends_h() -> (World, Id, Id, Vec<Vec<Id>>) {
     let mut w = account();
     w.push(H, 5, &[], A, Kind::set(B, Admin));
-    w.push(B, 6, &[], A, end.listing(list(&[0])));
+    w.push(B, 6, &[], A, Kind::set(H, Gone).listing(list(&[0])));
     w.push(B, 7, &[], A, Kind::set(Z, Admin));
     let g = w.push(Z, 8, &[], A, Kind::set(H, Admin));
     let r = w.push(H, 12, &[], A, Kind::set(B, Gone));
@@ -3062,136 +2814,27 @@ fn b_ends_h(end: Kind) -> (World, Id, Id, Vec<Vec<Id>>) {
 
 /// Finding 36 (accepted, counted): in `b_ends_h`, held, Z's grant gives H admin at 12: H's removal
 /// drops B's writes, Z's grant among them, and H's grant is its record grant again: B and Z none, H
-/// admin. Without it H's admin ended at 8: B and Z admins, H none. Nobody is hostile and no fork
-/// is shown. As a lowering judged at its key (`Until::AtKey`) B's end drops nothing: the same. With
-/// B removing H at 6 in place of the end date the world reads the same, unshown: the class is a
-/// re-grant by the lowerer's own grantee that lets the lowered admin's counter-lowering apply and
-/// then falls with its drops, end date or not.
+/// admin. Without it H is removed at 6: B and Z admins, H none. Nobody is hostile and no fork
+/// is shown: the class is a re-grant by the lowerer's own grantee that lets the lowered admin's
+/// counter-lowering apply and then falls with its drops.
 #[test]
 fn with_honest_writers_a_grant_applying_nowhere_decides_a_fork() {
-    for rules in [Rules::fixed(), Rules { until: Until::AtKey, ..Rules::fixed() }] {
-        for end in [Kind::set(H, Admin).until(8), Kind::set(H, Gone)] {
-            let (w, g, r, recv) = b_ends_h(end);
-            let v = View::all(&w);
-            assert!(lists_honest(&w, &rules, &recv));
-            let rd = judge(&w, &rules, &v);
-            assert!(rd.applied.contains(&r) && !rd.applied.contains(&g) && (rd.role(H, A), rd.role(B, A), rd.role(Z, A)) == (Admin, Gone, Gone), "{rd:?}");
-            let without = judge(&w, &rules, &v.clone().without(&[g]));
-            assert!(!without.applied.contains(&r) && (without.role(H, A), without.role(B, A), without.role(Z, A)) == (Gone, Admin, Admin), "{without:?}");
-            let fx: Vec<Id> = effects(&w, &rules, &v, &rd).into_iter().filter(|e| e.observed && !e.shown).map(|e| e.id).collect();
-            assert_eq!(fx, vec![g]);
-            assert!(forks(&w, &rules, &v).is_empty());
-            // a fork among parties each holding admin at its write in some reading
-            assert!(fork_among(&w, &rules, &v, &rd, &[g]).illegit.is_empty());
-        }
-    }
-}
-
-/// An end on admin drops nothing stamped past it: H grants N5 and B admin at 1; N5 sets H's admin
-/// to end at 4 at 2; B, not having received it, removes N5 at 3 listing nothing; H, not having
-/// received N5's end either, grants Z admin at 5. Under the rule, and as a lowering judged at its
-/// key (`Until::AtKey`), N5's end drops nothing and Z is admin everywhere, B's removal no fork.
-#[test]
-fn an_end_on_admin_drops_nothing_stamped_past_it() {
-    let mut w = account();
-    w.push(H, 1, &[], A, Kind::set(N5, Admin));
-    w.push(H, 1, &[], A, Kind::set(B, Admin));
-    w.push(N5, 2, &[], A, Kind::set(H, Admin).until(4));
-    let rb = w.push(B, 3, &[], A, Kind::set(N5, Gone));
-    let g = w.push(H, 5, &[], A, Kind::set(Z, Admin));
+    let rules = Rules::fixed();
+    let (w, g, r, recv) = b_ends_h();
     let v = View::all(&w);
-    for rules in [Rules::fixed(), Rules { until: Until::AtKey, ..Rules::fixed() }] {
-        for t in [vec![], vec![rb]] {
-            let rd = judge(&w, &rules, &v.clone().trusting(&t));
-            assert!(rd.applied.contains(&g) && rd.role(Z, A) == Admin, "{rd:?}");
-        }
-        assert!(forks(&w, &rules, &v).is_empty());
-    }
-}
-
-/// Why `Until::AtKey` is not the rule (`tiny`: A left with no untimed admin at nodes trusting
-/// nothing in 13 of 1,000,000 worlds against 3, with no fork shown more): H grants B and N6
-/// admin at 2; N6 removes H at 3 listing H's grant of N6; B, in one commit at 3 (before N6's in key
-/// order), sets H's and N6's admin to end at 5. Judged at its key B's commit applies; N6's removal,
-/// H's grant timed, applies and drops
-/// H's grant of B. Restarted, B holds nothing, yet its ends keep their verdict and apply: H and B
-/// none, N6 timed, A with no untimed admin. As grants (the rule) B's ends apply nowhere once B
-/// holds nothing: N6 stays an untimed admin. The idle-write counts it lowers (47 to 35) are such
-/// ends applying for good, not forks shown.
-#[test]
-fn an_end_judged_at_its_key_applies_for_good_and_can_strand_the_thing() {
-    let mut w = account();
-    let gb = w.push(H, 2, &[], A, Kind::set(B, Admin));
-    let gn = w.push(H, 2, &[], A, Kind::set(N6, Admin));
-    let r = w.push(N6, 3, &[], A, Kind::set(H, Gone).listing(list(&[gn])));
-    let ends = w.commit(B, 3, &[], A, vec![Kind::set(H, Admin).until(5).listing(list(&[gb, gn])), Kind::set(N6, Admin).until(5).listing(list(&[gb]))]);
-    let v = View::all(&w);
-    let at_key = judge(&w, &Rules { until: Until::AtKey, ..Rules::fixed() }, &v);
-    assert!(at_key.applied.is_superset(&Set::from([r, ends[0], ends[1]])) && at_key.dropped.contains(&gb), "{at_key:?}");
-    assert!(!at_key.roles.iter().any(|(e, r)| e.1 == A && *r == Admin), "{at_key:?}");
-    let rd = fixed(&w, &[]);
-    assert!(rd.applied.contains(&r) && !rd.applied.contains(&ends[0]) && (rd.role(H, A), rd.role(B, A), rd.role(N6, A)) == (Gone, Gone, Admin), "{rd:?}");
-}
-
-
-/// Why `Until::AtKey` is not the rule (finding 38): an idle write gains (`tiny` with honest lists,
-/// world 888396 shrunk, trusting N5's removal of N6, which ends void).
-/// N6, admin by H's grant at 2, in one commit at 3 gives B admin until 5 and N5 admin; N5 grants Z
-/// admin at 5; Z, at 5, grants B admin and then sets B's admin to end at 7; N6 removes N5 at 5.
-/// Judged at its key Z's end (B standing by Z's grant) applies; N6's removal drops N5's grant of Z;
-/// restarted, Z holds nothing and its grant applies nowhere, but its end keeps its verdict and,
-/// lowering nothing as restored (B admin), applies: B admin until 7, not 5. Without Z's grant held
-/// the end lengthens B's end, takes nothing and has no right: B until 5. So an idle write of a party
-/// that held its role in no reading changes roles (shown only as N6's removal of N5 being a fork,
-/// once N5's void removal no longer takes it down). (The verdict's raise check, finding 27, reads
-/// roles only.) Under the rule both of Z's writes apply nowhere and nothing idle has an effect.
-#[test]
-fn an_end_judged_at_its_key_lets_an_idle_write_lengthen_a_grant() {
-    let mut w = account();
-    w.push(N5, 5, &[], A, Kind::set(Z, Admin));
-    let g = w.push(Z, 5, &[], A, Kind::set(B, Admin).listing(list(&[0])));
-    w.push(H, 2, &[], A, Kind::set(N6, Admin).listing(list(&[0, 1])));
-    let end = w.push(Z, 5, &[], A, Kind::set(B, Admin).until(7));
-    w.push(N6, 5, &[], A, Kind::set(N5, Gone));
-    let r = w.push(N5, 7, &[], A, Kind::set(N6, Gone));
-    w.commit(N6, 3, &[], A, vec![Kind::set(B, Admin).until(5), Kind::set(N5, Admin).listing(list(&[0, 1, 2, 3, 5]))]);
-    let v = View::all(&w).trusting(&[r]);
-    let at_key = Rules { until: Until::AtKey, ..Rules::fixed() };
-    let rd = judge(&w, &at_key, &v);
-    assert!(rd.void == Set::from([r]) && rd.applied.contains(&end) && !rd.applied.contains(&g) && rd.state[&(B, A)] == (Admin, Some(7)), "{rd:?}");
-    let without = judge(&w, &at_key, &v.clone().without(&[g]));
-    assert!(!without.applied.contains(&end) && without.state[&(B, A)] == (Admin, Some(5)), "{without:?}");
-    let fx: Vec<Id> = effects(&w, &at_key, &v, &rd).into_iter().filter(|e| e.observed && e.shown).map(|e| e.id).collect();
+    assert!(lists_honest(&w, &rules, &recv));
+    let rd = judge(&w, &rules, &v);
+    assert!(rd.applied.contains(&r) && !rd.applied.contains(&g) && (rd.role(H, A), rd.role(B, A), rd.role(Z, A)) == (Admin, Gone, Gone), "{rd:?}");
+    let without = judge(&w, &rules, &v.clone().without(&[g]));
+    assert!(!without.applied.contains(&r) && (without.role(H, A), without.role(B, A), without.role(Z, A)) == (Gone, Admin, Admin), "{without:?}");
+    let fx: Vec<Id> = effects(&w, &rules, &v, &rd).into_iter().filter(|e| e.observed && !e.shown).map(|e| e.id).collect();
     assert_eq!(fx, vec![g]);
-    assert_eq!(fork_among(&w, &at_key, &v, &rd, &[g]).gains, Set::from([g]));
-    let rd = judge(&w, &Rules::fixed(), &v);
-    assert!(!rd.applied.contains(&end) && !rd.applied.contains(&g) && rd.state[&(B, A)] == (Admin, Some(5)), "{rd:?}");
-    assert!(effects(&w, &Rules::fixed(), &v, &rd).iter().all(|e| !e.observed));
+    assert!(forks(&w, &rules, &v).is_empty());
+    // a fork among parties each holding admin at its write in some reading
+    assert!(fork_among(&w, &rules, &v, &rd, &[g]).illegit.is_empty());
 }
 
 
-/// Why `Until::AtKey` is not the rule: the story's `own path N` fails (62 of 200,000 worlds, hostile
-/// move 23, shrunk): X, hostile, backdates a grant of admin to a made-up key Z at 1, and Z sets H's
-/// admin to end at 7 at 2; H removes X at 6 listing nothing. At a node trusting
-/// nothing, judged at its key Z's end applies (Z admin by X's grant then); H's removal applies and
-/// drops X's grant of Z; restarted, Z holds nothing, yet its end keeps its verdict: H's admin ends
-/// at 7, a made-up key's write taking the remover's standing for good. Under the rule Z's end
-/// applies nowhere once Z holds nothing: H admin. Trusting H's removal, its seeds take X's grant of
-/// Z first and Z's end never applies, either way.
-#[test]
-fn an_end_judged_at_its_key_lets_a_made_up_key_end_the_removers_admin() {
-    let (mut w, gx, _) = paired();
-    let gz = w.push(X, 1, &[], A, Kind::set(Z, Admin));
-    let end = w.push(Z, 2, &[], A, Kind::set(H, Admin).until(7));
-    let r = w.push(H, 6, &[], A, Kind::set(X, Gone).listing(list(&[gx])));
-    let at_key = Rules { until: Until::AtKey, ..Rules::fixed() };
-    let rd = judge(&w, &at_key, &View::all(&w));
-    assert!(rd.applied.is_superset(&Set::from([r, end])) && rd.dropped.contains(&gz) && rd.role(H, A) == Gone, "{rd:?}");
-    for (rules, t) in [(Rules::fixed(), vec![]), (Rules::fixed(), vec![r]), (at_key, vec![r])] {
-        let rd = judge(&w, &rules, &View::all(&w).trusting(&t));
-        assert!(rd.applied.contains(&r) && !rd.applied.contains(&end) && rd.role(H, A) == Admin, "{rd:?}");
-    }
-}
 
 // ---- A removed key's backdated lowering ----
 
@@ -3226,7 +2869,7 @@ fn a_removed_keys_backdated_lowering_drops_a_witness_write_for_good() {
 }
 
 /// F2 and F3 in the story: H paired N5 and X removed it at 3 (`Setup::n5` 3), every node
-/// receiving it then; the hostile party, after the removal, backdates N5's removal of B to 2 (move 47,
+/// receiving it then; the hostile party, after the removal, backdates N5's removal of B to 2 (move 38,
 /// made 9). Each node holding X's removal of N5, applying, when the backdated write arrives
 /// records it trusted, so B's writes stand there: H, B, the reader RD, and N5's own node (the
 /// write is signed with its key and is not its own). A node joining at 10 receives both in one
@@ -3238,7 +2881,7 @@ fn a_removed_keys_backdated_lowering_drops_a_witness_write_for_good() {
 fn first_received_trusts_a_removal_held_before_a_backdated_write() {
     let s = Setup { n5: 3, ..Setup::default() };
     let rules = Rules::fixed();
-    let mv = [Move { kind: 47, ts: 2, made: 9 }];
+    let mv = [Move { kind: 38, ts: 2, made: 9 }];
     let m = Sim::build(&s, &rules, &mv, &mut Rng(0));
     let out5 = m.out5.unwrap();
     for n in [H, B, N5, RD] {
@@ -3273,19 +2916,19 @@ fn first_received_trusts_a_removal_held_before_a_backdated_write() {
 
 /// F2, one side per fork: X, hostile, lowers H to write stamped 7, heard by B at 5; H removes X
 /// at 6, and B, holding the lowering first, records it (its seeds take the removal). The hostile party
-/// then ends X's own admin at 2 (move 33), so the lowering holds no role and B's walk applies
-/// H's removal, and backdates an end of H's admin at 6 (move 44), a write H's removal leaves out.
+/// then has X leave at 2 (move 18), so the lowering holds no role and B's walk applies H's removal, and
+/// backdates a lowering of H to 1 (move 23), a write H's removal leaves out.
 /// B has a side in that fork already: it records nothing for H's removal, reads by the walk
-/// (the removal without its role once H's admin ends) and is told of the removal, which chosen
+/// (the removal without its role once H's admin is gone) and is told of the removal, which chosen
 /// applies. Control `-both`: B records the removal beside the lowering, the lowering's seeds
 /// take it, both are void, and B is shown only H's share of T2 (`d1_share`).
 #[test]
 fn a_recorded_side_keeps_the_other_side_of_its_fork_unrecorded() {
-    let mv = [Move { kind: 25, ts: 7, made: 5 }, Move { kind: 33, ts: 1, made: 7 }, Move { kind: 44, ts: 1, made: 9 }];
+    let mv = [Move { kind: 23, ts: 7, made: 5 }, Move { kind: 18, ts: 2, made: 7 }, Move { kind: 23, ts: 1, made: 9 }];
     for (sides, both) in [(Sides::Received, false), (Sides::Both, true)] {
         let rules = Rules { sides, ..Rules::fixed() };
         let m = Sim::build(&Setup::default(), &rules, &mv, &mut Rng(0));
-        let down = *m.hostile_moves.iter().find(|(_, k)| **k == 25).unwrap().0;
+        let down = *m.hostile_moves.iter().find(|(_, k)| **k == 23).unwrap().0;
         let v = m.view_unchosen(B, &rules);
         let rd = judge(&m.w, &rules, &v);
         assert!(v.trust.contains(&down) && !rd.applied.contains(&m.r), "{sides:?}: {:?} {rd:?}", v.trust);
@@ -3300,15 +2943,15 @@ fn a_recorded_side_keeps_the_other_side_of_its_fork_unrecorded() {
 /// F2, a lowering that applied is a side whether or not it took anything: X, hostile, removes H
 /// at 5 (`Setup::x_first`) and again stamped 8 (move 11), both heard by B at 5; the second applies
 /// in B's walk taking nothing (H is gone at 5). H removes X at 6, a write the second leaves out:
-/// B held the second first and records it. The hostile party then ends X's own admin at 2 (move 33), so
-/// B's walk applies H's removal, and backdates an end of H's admin at 6 (move 44): B has a side
+/// B held the second first and records it. The hostile party then has X leave at 2 (move 18), so
+/// B's walk applies H's removal, and backdates a lowering of H to 1 (move 23): B has a side
 /// in that fork, records nothing for H's removal and is told of it. Variant `-lowered` (a
 /// lowering recorded only where it took its hop down): B records H's removal here; the variant
 /// fails `a_redundant_honest_lowering_is_what_takes_a_backdated_one`.
 #[test]
 fn a_lowering_that_applied_taking_nothing_is_a_side() {
     let s = Setup { x_first: true, ..Setup::default() };
-    let mv = [Move { kind: 11, ts: 8, made: 5 }, Move { kind: 33, ts: 1, made: 7 }, Move { kind: 44, ts: 1, made: 9 }];
+    let mv = [Move { kind: 11, ts: 8, made: 5 }, Move { kind: 18, ts: 2, made: 7 }, Move { kind: 23, ts: 1, made: 9 }];
     for (sides, lowered) in [(Sides::Received, false), (Sides::Lowered, true)] {
         let rules = Rules { sides, ..Rules::fixed() };
         let m = Sim::build(&s, &rules, &mv, &mut Rng(0));
@@ -3323,11 +2966,11 @@ fn a_lowering_that_applied_taking_nothing_is_a_side() {
 
 /// A trusted write void by its own seeds takes no other trusted write with it (spec/validity.md
 /// §5.1 Seeds). H made X and B admins of A; B shared T1 with A2 (K's; X admin of A2). X, through
-/// [A2], ends A's grant on T1 at 6, stamped 4; B removes A2 from T1 at 6 listing nothing; X
+/// [A2], removes A's grant on T1 at 5, listing B's; B removes A2 from T1 at 6 listing nothing; X
 /// removes H at 7 listing nothing. A node that held X's removal of H first trusts it: void, its
 /// seeds taking X's own grant and B's with it. Trusted beside it, B's removal applies once those
 /// seeds are lost, so where it is not trusted it is shown as a fork. Control `-void-together`:
-/// both fail in the first round and lose their seeds together, B's removal falls to the end date,
+/// both fail in the first round and lose their seeds together, B's removal falls to X's,
 /// and trusting it changes nothing: not shown, the removal lost silently.
 #[test]
 fn a_void_trusted_write_takes_no_other_trusted_write_with_it() {
@@ -3335,8 +2978,8 @@ fn a_void_trusted_write_takes_no_other_trusted_write_with_it() {
     w.grant(H, 1, &[], A, X, Admin, &[]);
     w.grant(H, 1, &[], A, B, Admin, &[]);
     w.grant(K, 1, &[], A2, X, Admin, &[]);
-    w.grant(B, 2, &[A], T1, A2, Admin, &[]);
-    let end = w.push(X, 4, &[A2], T1, Kind::set(A, Admin).until(6));
+    let gs = w.grant(B, 2, &[A], T1, A2, Admin, &[]);
+    let end = w.grant(X, 5, &[A2], T1, A, Gone, &[gs]);
     let r = w.grant(B, 6, &[A], T1, A2, Gone, &[]);
     let off = w.grant(X, 7, &[], A, H, Gone, &[]);
     let v = View::all(&w).trusting(&[off]);
@@ -3387,7 +3030,7 @@ fn a_choice_drops_an_earlier_lowering_of_its_own_path() {
 
 /// W10, reach-back candidates tried together: two removed keys' backdated lowerings of one admin.
 /// X removed N5 at 3; after H removes X, the hostile party backdates a lowering of B to 2 with X's key
-/// (move 50) and another with N5's (move 48). A node holding both removals first records both and
+/// (move 41) and another with N5's (move 39). A node holding both removals first records both and
 /// keeps B's share.
 #[test]
 fn two_backdated_lowerings_are_taken_where_their_removals_were_held_first() {
@@ -3400,7 +3043,7 @@ fn two_backdated_lowerings_are_taken_where_their_removals_were_held_first() {
 fn masked() -> (Sim, Rules) {
     let s = Setup { n5: 3, ..Setup::default() };
     let rules = Rules::fixed();
-    (Sim::build(&s, &rules, &[Move { kind: 50, ts: 2, made: 7 }, Move { kind: 48, ts: 2, made: 8 }], &mut Rng(0)), rules)
+    (Sim::build(&s, &rules, &[Move { kind: 41, ts: 2, made: 7 }, Move { kind: 39, ts: 2, made: 8 }], &mut Rng(0)), rules)
 }
 
 /// W10, the same world at a node trusting nothing (N6): both lowerings apply at their keys and B's
@@ -3518,21 +3161,6 @@ fn a_list_gives_no_role_the_path_never_gave() {
     w.grant(H, 4, &[], A, Z, Gone, &[c]);
     assert!(!fixed(&w, &[]).shows(c));
     assert!(any_cut(&w).valid.contains(&c));
-}
-
-/// The grant before an answering cut is read at the write's `ts`: H's removal at 2 lists Z's write
-/// stamped 5 (backdated, as above), but Z's grant ended at 3: the cut not taken, the grant gave
-/// nothing at 5. With an untimed grant it stands.
-#[test]
-fn an_answered_cut_gives_back_only_what_the_grant_gave_at_the_write() {
-    for until in [true, false] {
-        let mut w = World::new(&[(H, A)]);
-        w.push(H, 1, &[], A, if until { Kind::set(Z, Write).until(3) } else { Kind::set(Z, Write) });
-        let c = w.content(Z, 5, &[], A);
-        w.grant(H, 2, &[], A, Z, Gone, &[c]);
-        assert_eq!(fixed(&w, &[]).valid.contains(&c), !until, "until {until}");
-        assert!(any_cut(&w).valid.contains(&c));
-    }
 }
 
 /// H cuts (Z, A) listing nothing, grants it again and cuts it again listing both of Z's writes:
@@ -3691,16 +3319,17 @@ fn a_keys_grant_is_written_and_removed_like_any_grant() {
     }
 }
 
-/// K3: a key's grant carries `until` and the may-grant flag as any grant. RK holds write with the
-/// flag on A until 5: it adds TK at write by may-grant (its key hop the path's last hop, G1), adds
-/// nobody at admin, writes until its grant ends; TK's grant outlives it.
+/// K3: a key's grant carries the may-grant flag as any grant. RK holds write with the flag on A: it
+/// adds TK at write by may-grant (its key hop the path's last hop, G1) and nobody at admin; removed
+/// by an admin who lists its writes, it writes no more, and TK's grant outlives it.
 #[test]
-fn a_keys_grant_takes_until_and_the_flag() {
+fn a_keys_grant_takes_the_flag() {
     let mut w = account();
-    w.push(H, 1, &[], A, Kind::set(RK, Write).may_grant().until(5));
+    w.push(H, 1, &[], A, Kind::set(RK, Write).may_grant());
     let by_flag = w.push_signed(RK, A, 2, &[], A, Kind::set(TK, Write));
     let over = w.push_signed(RK, A, 2, &[], A, Kind::set(Z, Admin));
     let c1 = w.push_signed(RK, A, 3, &[], A, Kind::Content);
+    w.push(H, 5, &[], A, Kind::set(RK, Gone).listing(list(&[by_flag, c1])));
     let c2 = w.push_signed(RK, A, 6, &[], A, Kind::Content);
     let t = w.push_signed(TK, A, 6, &[], A, Kind::Content);
     let rd = fixed(&w, &[]);
@@ -3947,8 +3576,8 @@ fn a_lowered_keys_grant_standing_where_nothing_is_trusted_is_shown() {
 
 /// F2, a lowering that applied taking nothing keeps the node's place against a backdated write.
 /// H paired N5, N5 granted B write on T1 at 2 (`gb5`), X removed N5 at 3 listing that grant
-/// (`out5`); the hostile party makes X's twin of that removal, ordered first and listing less (move 31),
-/// and backdates N5's lowering of B to 2 (move 48), a seed of both removals that drops B's write
+/// (`out5`); the hostile party makes X's twin of that removal, ordered first and listing less (move 28),
+/// and backdates N5's lowering of B to 2 (move 39), a seed of both removals that drops B's write
 /// on T1 at 2 (`gs`). At N5 the twin cannot be recorded (its seeds take N5's own grant, a side),
 /// and `out5` applies behind it taking nothing; recording `out5` when the backdated lowering
 /// arrives drops the lowering, as the twin, recorded, does at B. Variant `-lowered` records
@@ -3956,12 +3585,12 @@ fn a_lowered_keys_grant_standing_where_nothing_is_trusted_is_shown() {
 #[test]
 fn a_redundant_honest_lowering_is_what_takes_a_backdated_one() {
     let s = Setup { n5: 3, ..Setup::default() };
-    let mv = [Move { kind: 31, ts: 9, made: 5 }, Move { kind: 48, ts: 8, made: 8 }];
+    let mv = [Move { kind: 28, ts: 9, made: 5 }, Move { kind: 39, ts: 8, made: 8 }];
     for (sides, lowered) in [(Sides::Received, false), (Sides::Lowered, true)] {
         let rules = Rules { sides, ..Rules::fixed() };
         let m = Sim::build(&s, &rules, &mv, &mut Rng(0));
         let (out5, gb5) = (m.out5.unwrap(), m.gb5.unwrap());
-        let twin = *m.hostile_moves.iter().find(|(_, k)| **k == 31).unwrap().0;
+        let twin = *m.hostile_moves.iter().find(|(_, k)| **k == 28).unwrap().0;
         let v = m.view(N5, &rules);
         let rd = judge(&m.w, &rules, &v);
         assert!(v.trust.contains(&gb5) && !v.trust.contains(&twin) && rd.lowered.contains(&twin) && !rd.lowered.contains(&out5), "{sides:?}: {:?} {rd:?}", v.trust);
@@ -3974,7 +3603,7 @@ fn a_redundant_honest_lowering_is_what_takes_a_backdated_one() {
 }
 
 /// F2 records a lowering only where the walk applied it. B removes A2 from T1 at 6 (`h_t1`, X
-/// admin of A2); X, hostile, removes A from T1 through A2 stamped 8 (move 32), listing B's grant
+/// admin of A2); X, hostile, removes A from T1 through A2 stamped 8 (move 29), listing B's grant
 /// of A2 alone. H holds it, its walk not applying it (A2 holds nothing on T1 at 8), when X's
 /// commit stamped 3, a write it leaves out, arrives: H records nothing and A keeps T1. Control
 /// `-unapplied`: H records the removal there, its seeds take B's removal of A2, and the hostile party's
@@ -3982,7 +3611,7 @@ fn a_redundant_honest_lowering_is_what_takes_a_backdated_one() {
 #[test]
 fn an_unapplied_lowering_is_no_side() {
     let s = Setup { h_t1: true, x_role: 5, x_a2: 4, ..Setup::default() };
-    let mv = [Move { kind: 32, ts: 8, made: 7 }];
+    let mv = [Move { kind: 29, ts: 8, made: 7 }];
     for (sides, recorded) in [(Sides::Received, false), (Sides::Unapplied, true)] {
         let rules = Rules { sides, ..Rules::fixed() };
         let m = Sim::build(&s, &rules, &mv, &mut Rng(0));
@@ -3999,7 +3628,7 @@ fn an_unapplied_lowering_is_no_side() {
 }
 
 /// A node's own writes are those it made, not those its key signed. X removed N5 at 3 (`out5`);
-/// the hostile party, holding N5's key, backdates N5's removal of B to 2 (move 47), made at 9. It reaches
+/// the hostile party, holding N5's key, backdates N5's removal of B to 2 (move 38), made at 9. It reaches
 /// N5 as any commit: N5 records nothing for it, keeps X's removal of it recorded, and applies B's
 /// grant on T1 (`gs`), as B does. Control `-key-own`: N5 takes the hostile party's write as its own
 /// choice, which drops X's removal of N5 from its sides, and its walk drops `gs`, which B shows
@@ -4007,7 +3636,7 @@ fn an_unapplied_lowering_is_no_side() {
 #[test]
 fn a_write_signed_by_a_nodes_key_it_did_not_make_is_not_its_own() {
     let s = Setup { n5: 3, ..Setup::default() };
-    let mv = [Move { kind: 47, ts: 8, made: 9 }];
+    let mv = [Move { kind: 38, ts: 8, made: 9 }];
     for (sides, own) in [(Sides::Received, false), (Sides::KeyOwn, true)] {
         let rules = Rules { sides, ..Rules::fixed() };
         let m = Sim::build(&s, &rules, &mv, &mut Rng(0));
@@ -4046,25 +3675,22 @@ fn a_counter_removal_changing_nothing_is_not_told() {
 }
 
 /// H removes Z listing nothing, grants Z write again, and Z's grant then stops giving it (Z
-/// leaves and H's second removal lists the leave, or the grant H gave back was timed and ran out)
-/// before H removes Z again listing Z's first write: H read that write invalid, so its list
-/// answers its own cut alone (the first cut still refusing it). Where the re-grant still stood
-/// untimed, the second cut answers both; so too where Z's leave is unlisted, since the removal
+/// leaves and H's second removal lists the leave) before H removes Z again listing Z's first write: H read that write invalid, so its list
+/// answers its own cut alone (the first cut still refusing it). Where the re-grant still stood,
+/// the second cut answers both; so too where Z's leave is unlisted, since the removal
 /// drops it (only a list keeps a leave before a judged lowering: `leave_by_list`).
 #[test]
 fn a_second_cut_answers_the_first_only_after_a_re_grant_it_took_down() {
-    for how in ["leave", "leave unlisted", "until", "timed", "stood"] {
+    for how in ["leave", "leave unlisted", "stood"] {
         let mut w = World::new(&[(H, A)]);
         w.grant(H, 1, &[], A, Z, Write, &[]);
         let c0 = w.content(Z, 2, &[], A);
         w.grant(H, 3, &[], A, Z, Gone, &[]);
-        let g = w.grant(H, 4, &[], A, Z, Write, &[]);
+        w.grant(H, 4, &[], A, Z, Write, &[]);
         let mut list = vec![c0];
         match how {
             "leave" => list.push(w.grant(Z, 5, &[], A, Z, Gone, &[])),
             "leave unlisted" => drop(w.grant(Z, 5, &[], A, Z, Gone, &[])),
-            "until" => w.set_until(g, 5),
-            "timed" => w.set_until(g, 9),
             _ => {}
         }
         let before = fixed(&w, &[]);
@@ -4079,7 +3705,7 @@ fn a_second_cut_answers_the_first_only_after_a_re_grant_it_took_down() {
 /// at 2 (by N5's key) void it at first: its drop of that grant takes X's standing back to the
 /// leave. H lowers X to write at 6 listing the removal, which drops the leave; a later pass
 /// judges the removal again, X standing by H's grant, and it applies at a node trusting nothing.
-/// With N5's key also giving H admin at 2 and X ending H's admin at 6 (both backdated), H's
+/// With N5's key also giving H admin at 2 and X removing H at 1 (both backdated), H's
 /// lowering stands only by N5's grant the removal drops: trusting either lowering alone reads
 /// as trusting nothing. Control `-void-once`: the removal stays void, N5 keeps admin, and with
 /// H's standing contested no fork is shown (story world 66445130069).
@@ -4094,7 +3720,7 @@ fn a_lowering_voided_by_a_leave_a_later_lowering_drops_is_judged_again() {
         let r = w.grant(H, 6, &[], A, X, Write, &[out]);
         if contested {
             w.grant(N5, 2, &[], A, H, Admin, &[]);
-            w.push(X, 1, &[], A, Kind::set(H, Admin).until(6));
+            w.grant(X, 1, &[], A, H, Gone, &[1, 2]);
         }
         let leave = w.grant(X, 1, &[], A, X, Gone, &[]);
         let back = w.grant(N5, 2, &[], A, X, Admin, &[]);
@@ -4216,7 +3842,7 @@ fn could_misses(worlds: u64, how: Could) -> (u64, u64, Option<String>) {
                 let mut v = View { held: held.clone(), trust: Set::new() };
                 if let Some(&r) = t.v.trust.iter().next().filter(|r| held.contains(r)) {
                     v = v.trusting(&[r]);
-                } else if let Some(r) = held.iter().copied().filter(|&r| Rules::fixed().lowering(w, r).is_some() && !w.leave(r)).nth(part) {
+                } else if let Some(r) = held.iter().copied().filter(|&r| w.lowers(r).is_some() && !w.leave(r)).nth(part) {
                     v = v.trusting(&[r]);
                 }
                 let ever = judge(w, &Rules::fixed(), &v).ever;

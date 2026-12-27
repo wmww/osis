@@ -42,7 +42,7 @@ impl Engine {
         if out.is_empty() {
             return Ok(());
         }
-        let lost: Vec<Tid> = out.iter().filter(|t| self.core.created(t).is_some()).copied().filter(|t| self.judged(|st| matches!(st.loss(t), Some(crate::keys::lost::Loss::Ended | crate::keys::lost::Loss::Timed(_))))).collect();
+        let lost: Vec<Tid> = out.iter().filter(|t| self.core.created(t).is_some()).copied().filter(|t| self.lost(t) == Some(crate::keys::lost::Loss::Ended)).collect();
         self.run(|tx| {
             if !lost.is_empty() {
                 crate::keys::lost::drop_things(tx, &lost, &[])?;

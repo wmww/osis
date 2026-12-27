@@ -65,15 +65,6 @@ fn a_thing_closed_gives_no_role_from_then_on() {
     }
 }
 
-// spec/permissions.md §2.2: past its `until` a grant gives nothing, at the write's own time; renewed, it gives back
-// what came after.
-#[test]
-fn a_grant_that_ends() {
-    let timed = [A.adds("old"), A.removes(B), A.grants(B, Write).until(2 * HOUR), B.adds("in time"), wait(3 * HOUR), B.adds("too late").anyway()];
-    check(&play(&timed), |n| assert_eq!(n.tags(), ["in time", "old"]));
-    check(&play(&[&timed[..], &[A.grants(B, Write)]].concat()), |n| assert_eq!(n.tags(), ["in time", "old", "too late"]));
-}
-
 // spec/permissions.md §2.3 May-grant grant: one who may grant adds an actor up to its own role, and changes or
 // removes none; its grant falls as any it makes unseen.
 #[test]

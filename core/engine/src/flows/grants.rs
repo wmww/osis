@@ -1,6 +1,6 @@
 //! Grant writes (spec/permissions.md §2, spec/keys.md §5-§8, spec/validity.md §1.7 List): grants with the
-//! grantee's boxes, changes, removals and lowerings with the target's rotation, may-grant grants,
-//! self-removals and finalizes, and the list a lowering carries.
+//! grantee's boxes, changes, removals and lowerings with the target's rotation, may-grant grants
+//! and self-removals, and the list a lowering carries.
 
 use super::{Done, now_ts, put_grant};
 use crate::apply::validity::{actor_key, perm_grant};
@@ -57,7 +57,7 @@ pub enum History {
     None,
 }
 
-/// Whether `g` is a grant of read or above, every `until` disregarded: whom keys are boxed to
+/// Whether `g` is a grant of read or above: whom keys are boxed to
 /// (spec/keys.md §4).
 fn reads(g: Option<&PermGrant>) -> bool {
     g.is_some_and(|g| g.role >= Role::Read)
@@ -75,16 +75,16 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
     let who = tx.core.key_actor_of(author)?;
     let role = tx.core.usable(&target, tx.core.role_now(who, &target));
     let ts = now_ts(tx.core);
-    let (old, held, may_grant, author_floor) = match tx.core.timelines().get(&target) {
-        Some(tl) => (tl.roster(&target, At::now(ts)).get(&actor).copied(), tl.edges_at(None).get(&actor, &target).copied(), tl.may_grant(&who, &target, At::now(ts)), author_floor(tx.core, &who, &target)),
-        None => (None, None, None, 0),
+    let (held, may_grant, author_floor) = match tx.core.timelines().get(&target) {
+        Some(tl) => (tl.edges_at(None).get(&actor, &target).copied(), tl.may_grant(&who, &target, At::now(ts)), author_floor(tx.core, &who, &target)),
+        None => (None, None, 0),
     };
     let below = held.is_some_and(|g| g.role > grant.role);
     let admin = role == Some(Role::Admin);
     if admin && below {
         return Err(Error::Misuse("a grant below the actor's grant lowers it (use lower)"));
     }
-    if !admin && (old.is_some() || below || history == History::None || !may_grant.is_some_and(|i| grant.role <= i)) {
+    if !admin && (held.is_some() || history == History::None || !may_grant.is_some_and(|i| grant.role <= i)) {
         return Err(Error::Permission { tid: target, needs: Role::Admin });
     }
     // one reading the target already holds its history: a grant without it withholds nothing
@@ -175,7 +175,7 @@ fn author_floor(core: &State, who: &Actor, target: &Tid) -> u64 {
 
 /// `actor`'s current entry on `target`: the one the grant write in force there in this node's
 /// walk created (spec/permissions.md §2.1), whatever the `roles.0` state says of it (a void
-/// finalize resets it in the state while the grant stands). At most one: a role commit creates
+/// removal resets it in the state while the grant stands). At most one: a role commit creates
 /// one entry per actor.
 fn current_entry(tx: &Tx<'_>, target: &Tid, actor: &Actor) -> Option<(osis_crdt::Dot, osis_base::Value)> {
     let c = tx.core.timelines().get(target)?.in_force(actor, target)?;
@@ -369,51 +369,9 @@ impl State {
         Ok(Actor::Key(key))
     }
 
-    /// The grants on `target` this node may finalize now (spec/permissions.md §2.3): past their `until`
-    /// by its own clock, of a role at most its own there, itself holding write; not its own key
-    /// actor's (that is a self-removal).
-    pub(crate) fn finalizable(&self, target: &Tid) -> Vec<(Actor, PermGrant)> {
-        let Some(on) = self.timelines().on(target) else { return Vec::new() };
-        let timed: Vec<(Actor, PermGrant)> = on.actors().into_iter().filter(|(a, g)| g.until.is_some() && !self.acts_as(a)).collect();
-        let role = self.own_role(target).filter(|r| *r >= Role::Write && !timed.is_empty());
-        self.time.at(|now| {
-            let ts = super::ts_at(now);
-            let ended = timed.iter().filter(|(_, g)| !g.alive_at(Some(ts)) && Some(g.role) <= role).copied().collect();
-            (ended, timed.iter().filter_map(|(_, g)| g.until).map(|u| u.0).filter(|u| *u > now).min())
-        })
-    }
-}
-
-/// A finalize of the grants `ended` on `target` (`State::finalizable`): their removal with no list, each
-/// saying retain or erase as its expiry would (read from the grant, whatever the header says), and the rotation.
-pub(crate) fn finalize_in(tx: &mut Tx<'_>, target: Tid, ended: &[(Actor, PermGrant)], done: &mut Done) -> Result<()> {
-    let mut m = Mutation::new();
-    for (a, g) in ended {
-        removal(tx, &mut m, target, *a)?;
-        if g.retain {
-            m.retains.push(*a);
-        }
-    }
-    // a writer's write on `roles.0`: judged by the finalize authority, not an admin's
-    m.unchecked();
-    let gone = ended.iter().filter(|(_, g)| reads(Some(g))).map(|x| x.0).collect();
-    match rotation(tx, target, &gone)? {
-        Some(w) => act::commit(tx, m, w, done),
-        None => {
-            done.add(Engine::commit_tx(tx, m)?);
-            Ok(())
-        },
-    }
 }
 
 impl Engine {
-    /// Whether a removal from `t`, or a grant on it ending by `until`, retains a read-only copy
-    /// unless its writer says otherwise: the `retain` of `t`'s current setting (spec/keys.md §13
-    /// Retain).
-    pub fn retains_by_default(&self, t: &Tid) -> bool {
-        crate::apply::validity::retain_default(&self.core, t)
-    }
-
     /// Grants `actor` the grant `grant` on `target`, or raises its grant (spec/permissions.md §2.4), as
     /// an admin of the target or by a may-grant. A key actor is granted with its public keys
     /// (spec/permissions.md §2.2), unless they are held.
@@ -450,10 +408,10 @@ impl Engine {
     }
 
     /// Whether an explicit write of `grant` (`None`: a removal) on `actor`'s grant on `target`, stamped
-    /// now, carries its author's list (spec/validity.md §1.7): a removal always (without one it is a
-    /// finalize), another write below admin when it takes anything.
+    /// now, carries its author's list (spec/validity.md §1.7): a removal always, another write below admin when it
+    /// takes anything.
     pub fn needs_frontier(&self, target: &Tid, actor: impl Into<Actor>, grant: Option<&Grant>) -> bool {
-        crate::apply::validity::lists(&self.core, &actor.into(), target, grant.map(perm_grant), self.core.peek_ts())
+        crate::apply::validity::lists(&self.core, &actor.into(), target, grant.map(perm_grant))
     }
 
     /// The frontier grant writes `ops` on `target`, stamped now, carry (spec/validity.md §1.7
@@ -487,12 +445,12 @@ impl Engine {
     }
 
     /// Whether writing `new` (`None`: a removal) on `actor`'s grant on `target` would leave `target`
-    /// with no untimed admin here, so that it is refused unless meant (`leaving_adminless`).
+    /// with no admin here, so that it is refused unless meant (`leaving_adminless`).
     pub fn leaves_no_admin(&self, target: &Tid, actor: impl Into<Actor>, new: Option<&Grant>) -> bool {
         crate::apply::validity::leaves_no_admin(&self.core, target, &[(actor.into(), new.map(perm_grant))])
     }
 
-    /// `f` with the grant writes it signs allowed to leave a thing with no untimed admin
+    /// `f` with the grant writes it signs allowed to leave a thing with no admin
     /// (notes/api.md, The last admin; otherwise `Error::LeavesNoAdmin`).
     pub fn leaving_adminless<R>(&mut self, f: impl FnOnce(&mut Engine) -> R) -> R {
         let was = std::mem::replace(&mut self.core.flows.leave_adminless, true);
@@ -522,11 +480,9 @@ impl Engine {
 
     /// How this node may remove `actor`'s grant on `target` now, if at all: a self-removal (admin on the
     /// actor its only authority for it, spec/permissions.md §2.3), or an explicit lowering (admin on
-    /// the target). Reads the clock up to the next `until` or role commit of the target's and the
-    /// actor's components.
-    pub fn may_remove(&mut self, target: &Tid, actor: impl Into<Actor>) -> Result<Option<Removal>> {
+    /// the target).
+    pub fn may_remove(&self, target: &Tid, actor: impl Into<Actor>) -> Result<Option<Removal>> {
         let (actor, who) = (actor.into(), self.core.key_actor_of(None)?);
-        let _horizon = self.core.bound_to_horizon([*target].into_iter().chain(actor.thing()));
         if crate::apply::validity::self_removal(&self.core, &who, target, &actor, now_ts(&self.core)) {
             return Ok(Some(Removal::SelfRemoval));
         }

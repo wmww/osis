@@ -63,7 +63,7 @@ fn seen(p: &mut Peer, things: &[Tid]) -> Vec<String> {
     let mut out = vec![format!("pending {:?}", e.pending().iter().map(|x| format!("{:?}", x.1)).collect::<BTreeSet<_>>())];
     for (i, t) in things.iter().enumerate() {
         out.push(format!("{i}: held {} keys {:?}", e.closure_holds(t), e.keys_stand(t)));
-        out.extend(e.roster(t).iter().map(|(a, g)| format!("{i}: {a:?} {:?} {:?}", g.role, g.until)));
+        out.extend(e.roster(t).iter().map(|(a, g)| format!("{i}: {a:?} {:?}", g.role)));
         for ak in e.aspects(t).unwrap() {
             let v = e.get_full(t, &ak).unwrap();
             out.push(format!("{i}: {} {} bodies {}", ak.as_str(), v.as_ref().map_or(String::new(), shape), e.held_bodies(t, &ak)));

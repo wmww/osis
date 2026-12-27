@@ -81,7 +81,7 @@ fn a_close_falls_with_its_authors_removal_unless_listed() {
     assert!(rd.applied.contains(&close) && !rd.valid.contains(&c));
 }
 
-// spec: spec/permissions.md §1.5 Close (judged as after an `until`: a later lowering against the grant as restored)
+// spec: spec/permissions.md §1.5 Close (a later lowering is judged against the grant as restored)
 #[test]
 fn a_backdated_write_through_a_closed_holder_stands_until_the_targets_admin_cuts_it() {
     let mut w = base();

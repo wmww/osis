@@ -616,7 +616,7 @@ pub(crate) fn write_under(core: &State, creates: &Creates, t: &Tid) -> Option<(o
 }
 
 /// Readies each of `things`, written by a content commit minting `creates`, to be encrypted
-/// (spec/keys.md §5, §10): the finalizes and the rotation due of the thing its key comes from go
+/// (spec/keys.md §5, §10): the rotation due of the thing its key comes from goes
 /// first, but in a memory transaction, which writes no role commit (`Engine::write` readies an
 /// ephemeral write before it). `NotHeld` for a thing whose key has not come, `Permission` where
 /// another must rotate first.

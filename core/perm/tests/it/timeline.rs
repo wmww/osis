@@ -1,5 +1,5 @@
 //! The timeline's reads across grants (spec/permissions.md §1-§2), over a hand-built held set:
-//! lowered actors, audits, key actors, floors, what stands, the earliest `until`.
+//! lowered actors, audits, key actors, floors, what stands, the earliest expiry.
 
 use osis_base::{Actor, Ak, ActorKeys, CommitId, CreationRecord, KEM_KEY_LEN, KeyActorId, Role, Tid, Time, Ts};
 use osis_perm::{At, Frontier, Grant, GrantOp, Held, HeldSet, Point, RoleCommit, Timeline, WriteId};
@@ -113,20 +113,17 @@ fn a_grant_raised_later_lets_grant_nothing_before() {
     assert_eq!(tl.may_grant(&b.into(), &t, At::before(Point { ts: ms(20), node: a, commit: raise })), None);
 }
 
-// spec/validity.md §1.7: a write carries a list where it takes anything its grant gives, now or later; admin lets
+// spec/validity.md §1.7: a write carries a list where it takes anything its grant gives; admin lets
 // grant without the may-grant flag.
 #[test]
 fn what_takes_from_a_grant() {
     let (mut w, a, b, _, t) = three();
-    let timed = |r| Grant { until: Some(Time(50)), ..Grant::new(r) };
     w.write(1, 10, a, vec![op(t, b, Some(Grant::new(Role::Write)))], false);
     let takes = |w: &World, g| w.timeline().takes_from(&b.into(), &t, g);
     assert!(!takes(&w, Some(Grant::new(Role::Admin))) && !takes(&w, Some(Grant::new(Role::Write))));
-    assert!(takes(&w, None) && takes(&w, Some(Grant::new(Role::Read))) && takes(&w, Some(timed(Role::Admin))));
-    // admin for a while, and write after
-    w.write(2, 20, a, vec![op(t, b, Some(Grant { may_grant: true, ..timed(Role::Write) }))], false);
-    let on = |at| w.timeline().roster(&t, At::now(ms(at)))[&b.into()];
-    assert_eq!((on(30).may_grant, on(60).may_grant, on(60).role), (true, false, Role::Write));
+    assert!(takes(&w, None) && takes(&w, Some(Grant::new(Role::Read))));
+    // read with the flag beside it: with no list the write takes nothing
+    w.write(2, 20, a, vec![op(t, b, Some(Grant { may_grant: true, ..Grant::new(Role::Write) }))], false);
     assert!(takes(&w, Some(Grant::new(Role::Write))) && !takes(&w, Some(Grant { may_grant: true, ..Grant::new(Role::Write) })));
 }
 
@@ -144,17 +141,14 @@ fn a_leave_is_unanswered_until_a_lowering() {
 }
 
 // spec/permissions.md §1.1, §1.7: a key actor holds roles as a thing does, through things too, and is on
-// the roster while its grant is alive; the one a thing is minted with holds admin from the start
+// the roster; the one a thing is minted with holds admin from the start
 #[test]
 fn a_key_actor_holds_roles_like_any() {
     let (mut w, a, b, _, t) = three();
     let k = KeyActorId([7; 32]);
-    let timed = Grant { until: Some(Time(100)), ..Grant::new(Role::Write) };
-    w.write(1, 10, a, vec![GrantOp { target: t, actor: k.into(), grant: Some(timed), retain: false }, op(t, b, Some(Grant::new(Role::Read)))], false);
+    w.write(1, 10, a, vec![GrantOp { target: t, actor: k.into(), grant: Some(Grant::new(Role::Write)), retain: false }, op(t, b, Some(Grant::new(Role::Read)))], false);
     let tl = w.timeline();
-    let on = |ts| tl.roster(&t, At::now(ms(ts))).contains_key(&k.into());
-    assert!(on(50) && !on(200), "past its until");
-    assert!(tl.roster(&t, At::KEYS).contains_key(&k.into()), "still boxed until a write ends it");
+    assert!(tl.roster(&t, At::now(ms(50))).contains_key(&k.into()));
     assert_eq!(tl.role(&k.into(), &t, At::now(ms(50))), Some(Role::Write));
     let (of_a, of_b) = (keys(1).id().into(), keys(2).id().into());
     assert_eq!((tl.role(&of_a, &a, At::END), tl.role(&of_a, &t, At::END)), (Some(Role::Admin), Some(Role::Admin)));
@@ -233,15 +227,13 @@ fn ends_of_nothing_and_closes() {
 #[test]
 fn what_takes_a_grant_down() {
     let write = |r| Some(Grant::new(r));
-    let timed = Grant { until: Some(Time(12)), ..Grant::new(Role::Read) };
     // who writes, of whom, what, with a list; whether it applies, and whether it is an end
     type Case = (&'static str, char, char, Option<Grant>, bool, [bool; 2]);
-    let cases: [Case; 9] = [
+    let cases: [Case; 8] = [
         ("a removal", 'a', 'c', None, true, [true, true]),
         ("a lowering", 'a', 'c', write(Role::Read), true, [true, true]),
         ("a lower role with no list", 'a', 'c', write(Role::Read), false, [true, false]),
-        ("a finalize", 'b', 'd', None, false, [true, true]),
-        ("a finalize of a grant with no `until`", 'a', 'c', None, false, [false, true]),
+        ("a removal with no list", 'a', 'c', None, false, [false, false]),
         ("a self-removal", 'c', 'c', None, false, [true, true]),
         ("a self-lowering", 'c', 'c', write(Role::Read), false, [true, true]),
         ("a raise", 'a', 'c', write(Role::Admin), false, [true, false]),
@@ -249,29 +241,24 @@ fn what_takes_a_grant_down() {
     ];
     for (name, by, of, grant, list, want) in cases {
         let (mut w, a, b, c, t) = three();
-        let d = w.keyed(4);
-        let at = |x| match x { 'a' => a, 'b' => b, 'c' => c, _ => d };
-        w.write(1, 10, a, vec![op(t, b, write(Role::Write)), op(t, c, write(Role::Write)), op(t, d, Some(timed))], false);
+        let at = |x| if x == 'a' { a } else { c };
+        w.write(1, 10, a, vec![op(t, b, write(Role::Write)), op(t, c, write(Role::Write))], false);
         let id = w.write(2, 20, at(by), vec![op(t, at(of), grant)], list);
         let tl = w.timeline();
         assert_eq!([tl.is_applied(&WriteId(id, 0)), tl.is_end(&id, &[])], want, "{name}");
     }
 }
 
-// spec/permissions.md §2.2: a removal retains as its header says; a finalize as the grant's `retain`, whatever its
-// header says
+// spec/permissions.md §2.2: a removal retains as its header says
 #[test]
 fn what_a_removal_retains() {
     let (mut w, a, b, c, t) = three();
-    let (d, e) = (w.keyed(4), w.keyed(5));
-    let timed = |retain| Some(Grant { until: Some(Time(12)), retain, ..Grant::new(Role::Read) });
     let read = Some(Grant::new(Role::Read));
-    w.write(1, 10, a, vec![op(t, b, read), op(t, c, read), op(t, d, timed(true)), op(t, e, timed(false))], false);
+    w.write(1, 10, a, vec![op(t, b, read), op(t, c, read)], false);
     let says = |o: GrantOp, retain| GrantOp { retain, ..o };
     w.write(2, 20, a, vec![says(op(t, b, None), true), says(op(t, c, None), false)], true);
-    w.write(3, 21, a, vec![says(op(t, d, None), false), says(op(t, e, None), true)], false);
-    let ended = w.timeline().ended(&t, ms(30));
-    assert_eq!([b, c, d, e].map(|x| ended[&x.into()].0), [true, false, true, false]);
+    let once = w.timeline().once_granted(&t);
+    assert_eq!([b, c].map(|x| once[&x.into()].0), [true, false]);
 }
 
 // spec/validity.md §1.9: what a node takes and whom a thing reaches, where E's removal of B is held and stands. B, not
@@ -312,13 +299,24 @@ fn what_could_have_applied_is_taken() {
     assert!(reach.contains(&n.into()) && reach.contains(&b.into()) && !reach.contains(&x.into()) && !reach.contains(&y.into()));
 }
 
-// `Timeline::roles_on_now`: the answer holds until the earliest `until` the walk followed.
+// `Timeline::roles_on_now`: an actor whose record expires holds roles until then, and the answer holds until the
+// earliest such time the walk followed.
 #[test]
-fn roles_now_hold_until_the_earliest_until() {
-    let (mut w, a, b, c, t) = three();
-    let until = |u| Grant { until: Some(Time(u)), ..Grant::new(Role::Read) };
-    w.write(1, 10, a, vec![op(t, b, Some(until(300))), op(t, c, Some(until(200)))], false);
+fn roles_now_hold_until_the_earliest_expiry() {
+    let mut w = World::default();
+    let a = w.keyed(1);
+    let mut expiring = |n: u8, at| {
+        let r = CreationRecord { expires: Some(at), ..CreationRecord::with_key(keys(n), [n; 32]) };
+        let t = r.tid();
+        w.records.insert(t, r);
+        t
+    };
+    let (b, c) = (expiring(2, 300), expiring(3, 200));
+    let t = w.minted(a, 9);
+    w.write(1, 10, a, vec![op(t, b, Some(Grant::new(Role::Read))), op(t, c, Some(Grant::new(Role::Read)))], false);
     let (roles, u) = w.timeline().roles_on_now(&t, ms(20), osis_perm::paths::Side::Own);
     assert_eq!((roles.get(&b.into()), roles.get(&c.into())), (Some(&Role::Read), Some(&Role::Read)));
     assert_eq!(u, Some(Time(200)));
+    let (roles, u) = w.timeline().roles_on_now(&t, ms(200), osis_perm::paths::Side::Own);
+    assert_eq!((roles.get(&b.into()), roles.get(&c.into()), u), (Some(&Role::Read), None, Some(Time(300))));
 }

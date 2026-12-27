@@ -163,7 +163,7 @@ impl Engine {
         // each chain flag as a walk of its whole chain afresh finds it (`retention::drops::Chains`)
         let wrong = memo::unrecorded(|| crate::retention::drops::chained_wrong(&self.core.st));
         assert!(wrong.is_none(), "check_index: chain flag of {wrong:?} differs from its walk");
-        // the node closure is as of the last transaction: a role ending at an `until` since moves
+        // the node closure is as of the last transaction: a thing's `expires` passed since moves
         // it at the next one (`Engine::tick`), and a walk afresh now reads the clock past it
         #[cfg(debug_assertions)]
         let settled = self.checks.last_tx_wall.is_none_or(|w| w == self.wall().0);

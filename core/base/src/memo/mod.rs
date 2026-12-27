@@ -1055,7 +1055,7 @@ pub(crate) struct Frame {
     deps: Vec<Dep>,
     /// Each dep's place in `deps`, by `Dep::id`.
     seen: HashMap<(usize, Option<u64>), usize, Ids>,
-    /// `Clock` bounds held over this frame (`Clock::bound`, `Clock::at`): while one is, the
+    /// `Clock` bounds held over this frame (`Clock::at`): while one is, the
     /// time it reads is that bound's (`Clock::now`).
     bounded: u32,
     /// The times its answer holds over, one span per clock read (`Clock`).
@@ -1905,7 +1905,7 @@ impl<K: Ord + Hash + Clone + Send + Sync + 'static, V> Stamped<K, V> {
 /// at a time of its own over it (`judging`), seen by every read of the clock on its thread. A
 /// derivation keeps the interval of times its answer holds over (`Span`), and a hit needs the
 /// judging time inside it: `reached(t)` holds on its side of `t`; a time read bounded until `t`
-/// (`until`, `at`, `bound`) from the time read to `t`; one read whole (`now`) at that time alone.
+/// (`until`, `at`) from the time read to `t`; one read whole (`now`) at that time alone.
 /// So nothing is stamped as time passes, nothing a read does writes the clock, and a time set
 /// back needs no case of its own.
 pub struct Clock(Arc<ClockCell>);
@@ -2099,7 +2099,7 @@ impl Clock {
     }
 
     /// The judging time, for a reader that judges by it: inside a memo or `Effects` settle
-    /// computing (`computing`), the time as a bound held over its frame reads it (`bound`,
+    /// computing (`computing`), the time as a bound held over its frame reads it (
     /// `at`: the answer holds until that deadline), else a read of that time alone: an answer
     /// that bounds nothing holds at no other time. A memo computing inside a bound opens a
     /// frame of its own, bounded by nothing.
@@ -2109,14 +2109,6 @@ impl Clock {
             record_span(&self.0, now, u64::MAX, true);
         }
         now
-    }
-
-    /// Reads the clock up to the deadline `f` gives from the time (`until`) and, while the
-    /// guard lives, has the frame computing read the time as holding until then (`now`): for a
-    /// judgement whose every time-relative read holds until that deadline.
-    pub fn bound(&self, f: impl FnOnce(u64) -> Option<u64>) -> Bound {
-        self.until(f(judged(&self.0)));
-        Bound::hold()
     }
 
     /// `f`'s answer at the time, for a reader whose answer holds until the time `f` gives with
@@ -2158,9 +2150,8 @@ impl Drop for Judging {
     }
 }
 
-/// A `Clock` bound over the frame computing when it was made (`Clock::bound`): the frame's
-/// reads of the time hold to it while the guard lives.
-pub struct Bound(Option<usize>);
+/// The frame computing when it was made reads the time bounded while it lives (`Clock::at`).
+struct Bound(Option<usize>);
 
 impl Bound {
     fn hold() -> Bound {

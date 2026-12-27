@@ -202,7 +202,7 @@ pub fn as_self_removals(w: &World) -> Option<(World, View)> {
     }
     for &c in &cl {
         let (g, ts) = (w.commits[c].on, w.commits[c].ts);
-        let regrant = |i: Id| matches!(&w.commits[i].kind, Kind::Grant { holder, role, until, .. } if *holder == g && alive((*role, *until), w.commits[i].ts) > Role::None);
+        let regrant = |i: Id| matches!(&w.commits[i].kind, Kind::Grant { holder, role, .. } if *holder == g && *role > Role::None);
         if (0..w.commits.len()).any(|i| w.commits[i].ts > ts && regrant(i)) {
             return None;
         }

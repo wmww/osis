@@ -44,7 +44,7 @@ impl State {
 
     /// The key the node signs as `thing` by (spec/permissions.md §1.2 Signed as), with the key actor the
     /// header names (`None`: the one `thing`'s record names): the record's where the node holds it,
-    /// else the first held one with a grant alive on `thing`. The walk judges what the grant gives.
+    /// else the first held one with a grant on `thing`. The walk judges what the grant gives.
     pub(crate) fn key_for(&self, thing: &Tid) -> Option<(&SigningSecret, Option<KeyActorId>)> {
         // the node thing signs before any commit carries its record
         if *thing == self.tid() {
@@ -60,7 +60,7 @@ impl State {
     // ---- roles ----
 
     /// Every actor's effective role on `a` now (spec/permissions.md §1.7), read on the memo clock up to the first
-    /// `until` they depend on.
+    /// time a record closes an actor they depend on.
     pub(crate) fn roles_in(&self, a: &Tid) -> Arc<BTreeMap<Actor, Role>> {
         self.time.at(|now| {
             let (roles, until) = self.timelines().roles_now(a, crate::flows::ts_at(now));
@@ -154,11 +154,6 @@ impl crate::Engine {
     /// The node's role on `t` by the grants held, as it may use it on a fork (`State::node_role`).
     pub fn node_role(&self, t: &Tid) -> Option<Role> {
         self.judged(|st| st.node_role(t))
-    }
-
-    /// The role `actor`'s grant on `t` gives until a write ends it, every `until` disregarded.
-    pub fn standing_role(&self, t: &Tid, actor: impl Into<Actor>) -> Option<Role> {
-        Some(self.core.timelines().get(t)?.edges_at(None).get(&actor.into(), t)?.role)
     }
 
     /// Whether `t`, a thing this node reads, is no actor.

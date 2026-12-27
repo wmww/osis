@@ -21,7 +21,6 @@ Each only made a bug unlikely. What holds in its place needs no number.
 
 ## Values with a consequence someone can notice
 - `MAX_DRIFT` 1 h: how far ahead a commit's time may lie. `ROLE_KEEP` 90 days: how long an offline node can be away and still sync cleanly. `TOMBSTONE_LIFETIME` 30 days: a node away longer logs a deleted entry again.
-- `LOST_HEARD_WAIT_MS` is `ROLE_KEEP`: a thing lost because an `until` passed waits this long to be heard out before it is erased.
 - `PASS_WAIT_MS` 1 h: a complete pass goes on without a peer away longer, at the cost of an extra seal or a concurrent key later.
 - `MAX_LIST_BYTES` 64 MiB: a lowering whose list passes about 1.9 million commits cannot be written (issues/revoke-list-cost.md).
 - `MAX_READ` 1 GiB: a larger value can only be streamed.

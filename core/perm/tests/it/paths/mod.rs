@@ -153,9 +153,9 @@ pub fn input(w: &World, v: &View) -> Input {
             ids.insert(i, WriteId(cid(c as u64), n as u32));
             let k = &w.commits[i];
             let kind = match &k.kind {
-                Kind::Grant { holder: actor, role: r, until, frontier, may_grant, finalize } => {
-                    let value = role(*r).map(|v| Grant { role: v, until: until.map(|u| Time(u as u64)), may_grant: *may_grant, retain: false, floor: None });
-                    let frontier = (!finalize && !w.unlisted.contains(&i)).then(|| Frontier::new(frontier.iter().map(|&j| model_cid(w, j))));
+                Kind::Grant { holder: actor, role: r, frontier, may_grant } => {
+                    let value = role(*r).map(|v| Grant { role: v, may_grant: *may_grant, floor: None });
+                    let frontier = (!w.unlisted.contains(&i)).then(|| Frontier::new(frontier.iter().map(|&j| model_cid(w, j))));
                     PartKind::Grant(GrantWrite { actor: self::actor(*actor), value, frontier })
                 }
                 Kind::Close => PartKind::Close,
@@ -232,7 +232,7 @@ pub fn compare(w: &World, v: &View, inp: &Input, p: &Paths) -> Option<String> {
         // a self-removal and a write that leaves nothing give nothing, and the latter takes only with a list (the model
         // keeps an idle act for each)
         let bare = match w.commits[i].kind {
-            Kind::Grant { role, until, finalize, .. } => !finalize && (w.leave(i) || m::alive((role, until), w.commits[i].ts) == roles_model::Role::None),
+            Kind::Grant { role, .. } => w.leave(i) || role == roles_model::Role::None,
             _ => false,
         };
         if bare && w.unlisted.contains(&i) && !w.leave(i) {
@@ -261,12 +261,12 @@ pub fn compare(w: &World, v: &View, inp: &Input, p: &Paths) -> Option<String> {
     // what a lowering made now along the path of one held would leave out of its list (spec/validity.md §1.8)
     let lowers: Vec<Id> = v.held.iter().copied().filter(|&r| w.lowers(r).is_some() && w.well(r)).collect();
     if let Some(&r) = lowers.get(v.held.len() % lowers.len().max(1)) {
-        let (hops, at) = (w.rests(r), w.commits.iter().map(|c| c.ts).max().unwrap() + 1);
+        let hops = w.rests(r);
         let all: m::Set = v.held.iter().filter(|&&i| w.grant_class(i)).map(|&i| w.cid(i)).collect();
-        let model: BTreeSet<CommitId> = loops::left_out(w, rules, v, hops, at, &all).into_iter().map(|i| model_cid(w, i)).collect();
-        let here = p.unlisted(&all.iter().map(|&i| model_cid(w, i)).collect(), &hops.iter().map(|e| (actor(e.0), tid(e.1))).collect::<Vec<_>>(), ms(at as u64));
+        let model: BTreeSet<CommitId> = loops::left_out(w, rules, v, hops, &all).into_iter().map(|i| model_cid(w, i)).collect();
+        let here = p.unlisted(&all.iter().map(|&i| model_cid(w, i)).collect(), &hops.iter().map(|e| (actor(e.0), tid(e.1))).collect::<Vec<_>>());
         if model != here {
-            return Some(format!("left out along {hops:?} at {at}: model {model:?}, here {here:?}"));
+            return Some(format!("left out along {hops:?}: model {model:?}, here {here:?}"));
         }
     }
     // each request's right (spec/history.md §2 Holding a role); which deltas it names is the engine's
@@ -280,8 +280,7 @@ pub fn compare(w: &World, v: &View, inp: &Input, p: &Paths) -> Option<String> {
     }
     // what each grant gives over time, and in the end
     let grants: BTreeSet<m::Grant> = v.held.iter().filter_map(|&i| w.sets(i)).chain(v.held.iter().flat_map(|&i| w.rests(i).iter().copied())).chain(w.records.iter().copied()).collect();
-    let ends = |i: &Id| if let Kind::Grant { until, .. } = w.commits[*i].kind { until } else { None };
-    let times: BTreeSet<u32> = v.held.iter().flat_map(|i| [Some(w.commits[*i].ts), ends(i)]).flatten().flat_map(|t| [t, t + 1]).collect();
+    let times: BTreeSet<u32> = v.held.iter().flat_map(|i| [w.commits[*i].ts, w.commits[*i].ts + 1]).collect();
     let of: Vec<(m::Grant, m::Key)> = grants.iter().flat_map(|&e| times.iter().map(move |&t| (e, (t, 0, 0)))).collect();
     for ((e, k), model) in of.iter().zip(loops::roles_at(w, rules, v, &of)) {
         let (h, t, at) = (actor(e.0), tid(e.1), Key::start(ms(k.0 as u64)));
@@ -290,8 +289,7 @@ pub fn compare(w: &World, v: &View, inp: &Input, p: &Paths) -> Option<String> {
             return Some(format!("role of {e:?} at {}: model {model:?}, here {here:?}", k.0));
         }
         let values = p.values(&h, &t, Some(&at), Side::Own);
-        let alive = values.iter().filter(|g| g.alive_at(Some(at.ts))).map(|g| g.role).max();
-        if here.is_some() && alive != here {
+        if here.is_some() && values.first().map(|g| g.role) != here {
             return Some(format!("values of {e:?} at {}: {values:?}, not {here:?}", k.0));
         }
     }
@@ -313,7 +311,7 @@ pub fn compare(w: &World, v: &View, inp: &Input, p: &Paths) -> Option<String> {
             if here != [model.0, model.1] {
                 return Some(format!("{e:?} at {} giving {r:?} on every side and on some: model {model:?}, here {here:?}", k.0));
             }
-            let values = sides.map(|s| p.values(&h, &t, Some(&at), s).iter().any(|g| g.alive_at(Some(at.ts)) && Some(g.role) >= role(r)));
+            let values = sides.map(|s| p.values(&h, &t, Some(&at), s).iter().any(|g| Some(g.role) >= role(r)));
             if (here[0] && !values[0]) || (here[1] && !values[1]) || (h.thing().is_none() && values != here) {
                 return Some(format!("values of {e:?} at {} giving {r:?}: {values:?}, not {here:?}", k.0));
             }

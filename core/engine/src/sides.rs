@@ -143,14 +143,11 @@ impl State {
         }))
     }
 
-    /// `actor`'s grant on `t` alive now, read as `side`.
+    /// `actor`'s grant on `t` now, read as `side`.
     pub(crate) fn grant_by(&self, side: Side, t: &Tid, actor: &Actor) -> Option<osis_perm::Grant> {
         match self.timelines().unsettled().filter(|_| side != Side::Own) {
             None => self.grant_held(t, actor),
-            Some(tl) => self.time.at(|now| {
-                let g = tl.grant_as(actor, t, crate::flows::ts_at(now), side);
-                (g, g.and_then(|g| g.until).map(|u| u.0).filter(|u| *u > now))
-            }),
+            Some(tl) => tl.grant_as(actor, t, side).filter(|_| !self.expired(actor)),
         }
     }
 

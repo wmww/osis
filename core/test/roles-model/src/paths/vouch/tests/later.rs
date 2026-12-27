@@ -53,8 +53,8 @@ fn later(from: u64, n: u64, how: How, choices: bool) -> Findings<String> {
         let mut rng = Rng::thread(0x1a7e_0002, seed as usize);
         let (acts, kind, people) = (3 + rng.below(7), seed % 4, 3 + rng.below(3));
         let mut f = match kind {
-            0 => Facts { w: lasting(any_world(&mut rng, acts)), backs: Set::new() },
-            1 => Facts { w: lasting(mostly_removals(&mut rng, acts)), backs: Set::new() },
+            0 => Facts { w: any_world(&mut rng, acts), backs: Set::new() },
+            1 => Facts { w: mostly_removals(&mut rng, acts), backs: Set::new() },
             _ => team(&(1..=people as Thing).collect::<Vec<_>>()).0,
         };
         // (addenda of the generators' own are left as vouches)
@@ -78,7 +78,6 @@ fn later(from: u64, n: u64, how: How, choices: bool) -> Findings<String> {
                 } else if kind < 2 {
                     let ts = 2 + rng.below(66) as u32;
                     any_act(&mut g.w, &mut rng, ts);
-                    g.w = lasting(g.w);
                 } else {
                     an_admins(&mut g, &mut rng, people);
                 }

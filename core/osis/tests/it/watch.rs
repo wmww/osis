@@ -226,17 +226,15 @@ fn two_nodes_remote_watch() {
     assert_eq!(w.current().unwrap(), Some(Value::Int(9)));
 }
 
-// spec/permissions.md §2.2 (until), notes/api.md Watching: a grant's `until` passing changes the
-// roster with no commit (a reader cannot finalize it); a watcher there hears it then (the node
-// wakes at the `until`), and a watched roster no `until` ends meanwhile is neither called nor
-// read again, nor one no longer watched.
+// spec/permissions.md §1.5 Close, notes/api.md Watching: an actor that expires leaves a roster with no commit; a
+// watcher there hears it then (the node wakes at that time), and a watched roster that loses none meanwhile is
+// neither called nor read again, nor one no longer watched.
 #[test]
-fn an_until_passing_tells_a_roster_watcher() {
+fn an_actor_expiring_tells_a_roster_watcher() {
     let c = clock();
     let net = osis::internals::ManualNet::new(c.clone());
-    // the role gone at its `until`: the node lost access, and its strong holds what it no
-    // longer holds
-    net.expect(|_, k| matches!(k, osis::internals::core_types::NotificationKind::NotHeld(_) | osis::internals::core_types::NotificationKind::LostAccess(_)));
+    // its strongs are written before it holds what they name
+    net.expect(|_, k| matches!(k, osis::internals::core_types::NotificationKind::NotHeld(_)));
     let mut o = cfg(3, MemStore::new(), &c);
     o.app.internals.net = Some(net.clone());
     let carol = osis::internals::create(o).unwrap();
@@ -244,9 +242,11 @@ fn an_until_passing_tells_a_roster_watcher() {
     deliver(&bob, &alice);
     deliver(&carol, &alice);
     let (g, h, k) = (thing(&alice), thing(&alice), thing(&alice));
-    let until = |ms| osis::GrantOpts { until: Some(osis::Time(T0 + ms)), ..Default::default() };
-    alice.grant(g, bob.author(), osis::Role::Read, until(60_000)).unwrap();
-    alice.grant(k, bob.author(), osis::Role::Read, until(120_000)).unwrap();
+    let brief = [(g, 60_000), (k, 120_000)].map(|(t, ms)| {
+        let x = crate::common::expiring_actor(&alice, ms);
+        alice.grant(t, x, osis::Role::Read, osis::GrantOpts::default()).unwrap();
+        x
+    });
     for t in [g, h, k] {
         alice.grant(t, carol.author(), osis::Role::Read, osis::GrantOpts::default()).unwrap();
     }
@@ -268,7 +268,7 @@ fn an_until_passing_tells_a_roster_watcher() {
     carol.settle();
     let first: Vec<_> = rx.try_iter().collect();
     assert_eq!(first.len(), 3, "{first:?}");
-    assert!(first.iter().all(|(_, r)| r.contains_key(&bob.author().into())));
+    assert!(first.iter().all(|(t, r)| r.contains_key(&if *t == g { brief[0] } else if *t == k { brief[1] } else { bob.author() }.into())), "{first:?}");
     osis::internals::costs::take();
     net.advance(30_000);
     carol.settle();
@@ -280,8 +280,8 @@ fn an_until_passing_tells_a_roster_watcher() {
     let told: Vec<_> = rx.try_iter().collect();
     assert_eq!(told.len(), 1, "{told:?}");
     assert_eq!(told[0].0, g);
-    assert!(!told[0].1.contains_key(&bob.author().into()));
-    assert_eq!(read(&osis::internals::costs::take()), 1, "the one roster the until ended");
+    assert!(!told[0].1.contains_key(&brief[0].into()));
+    assert_eq!(read(&osis::internals::costs::take()), 1, "the one roster that lost one");
     drop(subs.pop());
     net.advance(60_000);
     carol.settle();
@@ -747,19 +747,18 @@ fn a_watch_reads_as_its_acting_subscriber() {
 }
 
 // notes/api.md Watching (a callback reads as its subscriber; a followed roster per thing and
-// reader), spec/permissions.md §2.2 (until): an `until` that ends only an
-// acting thing's way to a thing (its read on `grp`, a holder of the thing, at a node that
+// reader), spec/permissions.md §1.5 Close: an expiry that ends only an
+// acting thing's way to a thing (through `brief` and `grp`, a holder of the thing, at a node that
 // reads both but administers neither, so no commit on either follows) is told to that
 // client's grants watch at its time. Invariant: the node's own watch hears nothing (its view did
 // not move). Differential: the client's last word equals its handle's read, which then differs
 // from the node's. Inputs: alice grants the thing and `grp`; bob's clock passes.
 #[test]
-fn an_until_ending_a_clients_way_in_tells_its_roster_watch() {
+fn an_expiry_ending_a_clients_way_in_tells_its_roster_watch() {
     let c = clock();
     let net = osis::internals::ManualNet::new(c.clone());
-    // the role gone at its `until`: the node lost access, and its strong holds what it no
-    // longer holds
-    net.expect(|_, k| matches!(k, osis::internals::core_types::NotificationKind::NotHeld(_) | osis::internals::core_types::NotificationKind::LostAccess(_)));
+    // its strongs are written before it holds what they name
+    net.expect(|_, k| matches!(k, osis::internals::core_types::NotificationKind::NotHeld(_)));
     let mut o = cfg(2, MemStore::new(), &c);
     o.app.internals.net = Some(net.clone());
     let bob = osis::internals::create(o).unwrap();
@@ -769,12 +768,14 @@ fn an_until_ending_a_clients_way_in_tells_its_roster_watch() {
     deliver(&bob, &alice);
     crate::common::told(&bob, &alice, client);
     let (grp, t) = (thing(&alice), thing(&alice));
-    alice.grant(grp, client, Role::Read, osis::GrantOpts { until: Some(osis::Time(T0 + 60_000)), ..Default::default() }).unwrap();
+    let brief = crate::common::expiring_actor(&alice, 60_000);
     // bob reads both itself: the node's view stays
     for x in [grp, t] {
         alice.grant(x, bob.author(), Role::Read, osis::GrantOpts::default()).unwrap();
     }
     alice.set_actor(grp, true).unwrap();
+    alice.grant(brief, client, Role::Read, osis::GrantOpts::default()).unwrap();
+    alice.grant(grp, brief, Role::Read, osis::GrantOpts::default()).unwrap();
     alice.grant(t, grp, Role::Read, osis::GrantOpts::default()).unwrap();
     deliver(&alice, &bob);
     for x in [grp, t] {
@@ -783,7 +784,7 @@ fn an_until_ending_a_clients_way_in_tells_its_roster_watch() {
     }
     deliver(&alice, &bob);
     let a = bob.acting_as(client);
-    assert!(a.grants(t).unwrap().contains_key(&grp.into()), "the client reads t's roster through grp");
+    assert!(a.grants(t).unwrap().contains_key(&grp.into()), "the client reads t's roster through brief and grp");
     let (atx, arx) = channel();
     let (ntx, nrx) = channel();
     let _s = (a.on_grants_change(t, move |_, g| atx.send(g.unwrap()).unwrap()).unwrap(), bob.on_grants_change(t, move |_, g| ntx.send(g.unwrap()).unwrap()).unwrap());

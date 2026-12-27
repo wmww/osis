@@ -436,7 +436,7 @@ impl Ears {
         let own = self.log.sides.get(&by).copied().or(crossed.contains(&by).then_some(by));
         let sides = [None].into_iter().chain(crossed.iter().copied().map(Some)).filter(|s| own.is_none() || *s == own);
         for side in sides.collect::<BTreeSet<_>>() {
-            let role = self.log.replay(side, now, |_, _| ()).role(who, t, now);
+            let role = self.log.replay(side, now, |_, _| ()).role(who, t);
             if role.is_some_and(|x| x.role >= need) || self.log.unheard(side, who, &at, need) {
                 return None;
             }
@@ -496,13 +496,13 @@ impl Ears {
         for (_, a) in log.acts.iter_mut().filter(|(c, a)| self.log.hostile.contains(&a.by) && !self.log.granted.contains(&(p, **c))) {
             a.gives.clear();
         }
-        log.replay(side, now, |_, _| ()).role(&self.parties[p].actors, t, now).map(|g| g.role)
+        log.replay(side, now, |_, _| ()).role(&self.parties[p].actors, t).map(|g| g.role)
     }
 
     /// Whether `by` could ever write `t`.
     pub fn wrote(&self, t: &Tid, by: &Tid, now: Ts) -> bool {
         let who = self.parties.iter().find(|p| p.node == Some(*by)).map(|p| &p.actors);
-        who.is_some_and(|who| self.log.walk(None, now, false, |_, _| ()).role(who, t, now).is_some_and(|g| g.role >= Role::Write))
+        who.is_some_and(|who| self.log.walk(None, now, false, |_, _| ()).role(who, t).is_some_and(|g| g.role >= Role::Write))
     }
 
     /// Whether party `p` opens any part of `c`.
@@ -558,11 +558,10 @@ impl Act {
     }
 }
 
-/// What a grant gives: its role, until when, and from when its actor may read (always, where none).
+/// What a grant gives: its role, and from when its actor may read (always, where none).
 #[derive(Clone, Copy)]
 struct Given {
     role: Role,
-    until: Option<osis_base::Time>,
     may_grant: bool,
     since: Option<Ts>,
 }
@@ -650,7 +649,7 @@ impl Log {
     fn crossed(&self) -> Vec<(CommitId, CommitId)> {
         let ends = |a: &Act, b: &Act, r: &Roster| {
             let by: BTreeSet<Actor> = [Actor::Thing(b.by)].into();
-            let admin = |r: &Roster| r.role(&by, &a.on, b.ts).is_some_and(|x| x.role == Role::Admin);
+            let admin = |r: &Roster| r.role(&by, &a.on).is_some_and(|x| x.role == Role::Admin);
             let mut then = r.clone();
             then.on.entry(a.on).or_default().retain(|x, _| !a.ends.contains(x));
             admin(r) && !admin(&then)
@@ -695,35 +694,35 @@ impl Log {
         let before: BTreeSet<CommitId> = acts[..n].iter().map(|x| *x.0).filter(|c| !gone.contains(c)).collect();
         let but = self.acts.keys().filter(|c| !before.contains(c)).copied().collect();
         let by: BTreeSet<Actor> = [Actor::Thing(a.by)].into_iter().chain(a.key.map(Actor::Key)).collect();
-        self.walk_but(&but, a.ts, true, |_, _| ()).role(&by, &a.on, a.ts).is_none_or(|x| x.role < Role::Admin)
+        self.walk_but(&but, a.ts, true, |_, _| ()).role(&by, &a.on).is_none_or(|x| x.role < Role::Admin)
     }
 
     /// `walk` of all acts but `fallen`.
     fn walk_but(&self, fallen: &BTreeSet<CommitId>, to: Ts, ends: bool, mut each: impl FnMut(&(&CommitId, &Act), &Roster)) -> Roster {
         let mut r = Roster::default();
         for (t, a) in &self.admins {
-            r.on.entry(*t).or_default().insert(*a, Given { role: Role::Admin, until: None, may_grant: false, since: None });
+            r.on.entry(*t).or_default().insert(*a, Given { role: Role::Admin, may_grant: false, since: None });
         }
         let mut acts: Vec<(&CommitId, &Act)> = self.acts.iter().filter(|(c, a)| a.ts <= to && !fallen.contains(c)).collect();
         acts.sort_by_key(|(c, a)| (a.ts, a.by, **c));
         for (n, (_, a)) in acts.iter().enumerate() {
             let by = self.signs_as(a);
-            let has = r.role(&by, &a.on, a.ts);
+            let has = r.role(&by, &a.on);
             let admin = has.is_some_and(|x| x.role == Role::Admin);
             let writes = has.is_some_and(|x| x.role >= Role::Write);
             let on = r.on.entry(a.on).or_default();
             // one's own that leaves a lower role; one that leaves no less does nothing (spec/permissions.md §2.3)
             let own: BTreeMap<Actor, bool> = a.ends.iter().filter(|e| !admin && by.contains(e)).map(|e| (*e, a.gives.get(e).is_none_or(|g| on.get(e).is_some_and(|o| g.role < o.role)))).collect();
             for e in &a.ends {
-                // an admin's, one's own, or one that ran out
-                if ends && (admin && !self.unmakes_itself(&acts, n, a, e) || own.get(e) == Some(&true) || writes && on.get(e).is_some_and(|g| g.over(a.ts))) {
+                // an admin's, or one's own
+                if ends && (admin && !self.unmakes_itself(&acts, n, a, e) || own.get(e) == Some(&true)) {
                     on.remove(e);
                 }
             }
             for (who, g) in &a.gives {
                 let from = has.and_then(|x| x.since);
-                let new = Given { role: g.role, until: g.until.filter(|_| ends), may_grant: g.may_grant, since: if g.floor.is_some_and(|f| f > 0) { Some(a.ts) } else { from } };
-                let old = on.get(who).copied().filter(|g| !g.over(a.ts));
+                let new = Given { role: g.role, may_grant: g.may_grant, since: if g.floor.is_some_and(|f| f > 0) { Some(a.ts) } else { from } };
+                let old = on.get(who).copied();
                 // a grant takes nothing away that its header does not say it ends
                 if (admin || ends && own.get(who) == Some(&true) || has.is_some_and(|x| x.may_grant && g.role <= x.role)) && old.is_none_or(|o| o.role <= g.role) {
                     on.insert(*who, Given { since: old.map_or(new.since, |o| o.since.and(new.since).map(|s| s.min(o.since.unwrap_or(s)))), ..new });
@@ -761,15 +760,15 @@ impl Log {
         let mut why = None;
         // the readings its writer may have written in; one no reading gives the right, in any
         let sides = self.readings(&o.by);
-        let wrote = |side: &Option<Tid>| self.replay(*side, o.ts, |_, _| ()).role(&by, &o.on, o.ts).is_some_and(|x| x.role >= Role::Write);
+        let wrote = |side: &Option<Tid>| self.replay(*side, o.ts, |_, _| ()).role(&by, &o.on).is_some_and(|x| x.role >= Role::Write);
         let some = sides.iter().any(wrote);
         for side in sides.into_iter().filter(|s| !some || wrote(s)) {
             let mut may = false;
             // by one way alone: one that gives sync and all of history adds nothing to one that reads from a point on
-            let reads = |r: &Roster, at: Ts| r.ways(who, &o.on, at).iter().any(|(_, x)| x.role >= Role::Read && x.since.is_none_or(|s| s <= o.ts));
+            let reads = |r: &Roster| r.ways(who, &o.on).iter().any(|(_, x)| x.role >= Role::Read && x.since.is_none_or(|s| s <= o.ts));
             let then = self.replay(side, o.ts, |_, _| ());
-            may |= reads(&then, o.ts);
-            self.replay(side, Ts::MAX, |(_, a), r| may |= a.ts >= o.ts && reads(r, a.ts));
+            may |= reads(&then);
+            self.replay(side, Ts::MAX, |(_, a), r| may |= a.ts >= o.ts && reads(r));
             if may || self.excused(side, who, o) {
                 return None;
             }
@@ -800,8 +799,8 @@ impl Log {
     fn lost_ways(&self, side: Option<Tid>, who: &BTreeSet<Actor>, o: &Origin, need: Role) -> Vec<(Vec<Tid>, Option<Ts>, Vec<(usize, Actor)>)> {
         let then = self.replay(side, o.ts, |_, _| ());
         let ever = self.walk(side, o.ts, false, |_, _| ());
-        let stands = |t: &Tid, a: &Actor| then.on.get(t).and_then(|g| g.get(a)).is_some_and(|g| !g.over(o.ts) && g.role >= need) && a.thing().is_none_or(|m| !then.closed.contains(&m));
-        ever.ways(who, &o.on, o.ts).into_iter().filter(|x| x.1.role >= need).filter_map(|(way, x)| {
+        let stands = |t: &Tid, a: &Actor| then.on.get(t).and_then(|g| g.get(a)).is_some_and(|g| g.role >= need) && a.thing().is_none_or(|m| !then.closed.contains(&m));
+        ever.ways(who, &o.on).into_iter().filter(|x| x.1.role >= need).filter_map(|(way, x)| {
             let hops = way.iter().enumerate().filter_map(|(i, t)| Some((i, match way.get(i + 1) {
                 Some(m) => Actor::Thing(*m),
                 None => *ever.on.get(t)?.keys().find(|a| who.contains(a))?,
@@ -820,26 +819,25 @@ impl Log {
         let (mut was, mut by) = (self.admins.get(t).filter(|x| *x == a).map(|_| Role::Admin), None);
         self.replay(side, to, |(c, x), r| {
             let is = r.on.get(t).and_then(|g| g.get(a)).filter(|_| a.thing().is_none_or(|m| !r.closed.contains(&m)));
-            // a removal that says retain leaves one that is over
-            let left = is.filter(|g| !g.over(x.ts)).map(|g| g.role);
+            let left = is.map(|g| g.role);
             if left < was && (x.on == *t && x.ends.contains(a) || x.closes && Some(x.on) == a.thing()) {
                 by = Some(**c);
             }
-            was = is.map(|g| g.role);
+            was = left;
         });
         self.acts.get_key_value(&by?)
     }
 
     /// Who had heard by `at`, the `to`th quiet past, of `act` on the `i`th thing of `way`: its author, unless hostile
     /// (what it signs its node may never take), whoever was given it, and at each quiet whoever is linked to one who had,
-    /// both holding that thing or one above it. What ran out by the clock is known to all.
+    /// both holding that thing or one above it.
     fn heard_by(&self, side: Option<Tid>, way: &[Tid], i: usize, act: Option<(&CommitId, &Act)>, at: Ts, to: usize) -> BTreeSet<usize> {
         let Some((id, act)) = act else { return (0..self.parties.len()).collect() };
         let mut heard: BTreeSet<usize> = self.party(&act.by).filter(|_| !self.hostile.contains(&act.by)).into_iter().collect();
         heard.extend((0..self.parties.len()).filter(|n| self.given.get(&(*n, *id)).is_some_and(|t| *t < at)));
         for q in self.quiets.get(act.after..to).unwrap_or_default() {
             let r = self.replay(side, q.now, |_, _| ());
-            let holds = |n: usize, t: &Tid| r.role(&self.parties[n], t, q.now).is_some();
+            let holds = |n: usize, t: &Tid| r.role(&self.parties[n], t).is_some();
             let near = |n: usize, m: usize| q.links.contains(&(n, m)) && way[..=i].iter().any(|t| holds(n, t) && holds(m, t));
             while let Some(m) = (0..self.parties.len()).find(|m| !heard.contains(m) && heard.iter().any(|n| near(*n, *m))) {
                 heard.insert(m);
@@ -850,45 +848,31 @@ impl Log {
 
     /// Whether the loss of `a`'s grant on the `i`th thing of `way` has reached who wrote `o`: where it has
     /// heard of it, and every actor between has a writer that had, and came to rest since, to give it a new key.
-    /// Where the loss brought no key itself, so has the actor it is of; where it is by the clock, one who may end
-    /// the grant must act.
+    /// Where the loss brought no key itself, so has the actor it is of.
     fn reached(&self, side: Option<Tid>, way: &[Tid], i: usize, a: &Actor, o: &Origin) -> bool {
         let t = &way[i];
-        let is = |by: &BTreeSet<Actor>, r: &Roster, t: &Tid, role, at| r.role(by, t, at).is_some_and(|x| x.role >= role);
+        let is = |by: &BTreeSet<Actor>, r: &Roster, t: &Tid, role| r.role(by, t).is_some_and(|x| x.role >= role);
         let then = self.replay(side, o.ts, |_, _| ());
-        let ran_out = then.on.get(t).and_then(|g| g.get(a)).filter(|g| g.over(o.ts)).copied();
-        let ender = if ran_out.is_some_and(|g| g.role == Role::Admin) { Role::Admin } else { Role::Write };
-        let act = self.ended_by(side, t, a, o.ts).filter(|_| ran_out.is_none());
-        if i == 0 && ran_out.is_some() {
-            // whoever writes next and may end it does
-            let over = |x: &&Origin| ran_out.is_some_and(|g| g.over(x.ts));
-            return self.wrote.iter().filter(over).chain([o]).any(|x| x.on == *t && x.ts <= o.ts && is(&[Actor::Thing(x.by)].into(), &then, t, ender, o.ts));
-        }
+        let act = self.ended_by(side, t, a, o.ts);
         let keyless = i > 0 && act.is_none_or(|x| !x.1.rotates);
-        let between: Vec<(Tid, Role)> = way.iter().take(i).skip(1).map(|t| (*t, Role::Write)).chain(keyless.then_some((*t, ender))).collect();
+        let between: Vec<(Tid, Role)> = way.iter().take(i).skip(1).map(|t| (*t, Role::Write)).chain(keyless.then_some((*t, Role::Write))).collect();
         let from = act.map_or(0, |x| x.1.after);
         let turned = |t: &Tid, role: Role| (from..o.after).any(|n| {
             let q = &self.quiets[n];
             let r = self.replay(side, q.now, |_, _| ());
             let here = |n: &usize| q.links.iter().any(|(x, _)| x == n);
-            ran_out.is_none_or(|g| g.over(q.now)) && self.heard_by(side, way, i, act, q.now, n + 1).iter().any(|n| here(n) && is(&self.parties[*n], &r, t, role, q.now))
+            self.heard_by(side, way, i, act, q.now, n + 1).iter().any(|n| here(n) && is(&self.parties[*n], &r, t, role))
         });
         let Some(w) = self.party(&o.by) else { return true };
-        self.heard_by(side, way, i, act, o.ts, o.after).contains(&w) && between.iter().all(|(t, role)| is(&self.parties[w], &then, t, *role, o.ts) || turned(t, *role))
-    }
-}
-
-impl Given {
-    fn over(&self, at: Ts) -> bool {
-        self.until.is_some_and(|u| u <= at.wall_ms())
+        self.heard_by(side, way, i, act, o.ts, o.after).contains(&w) && between.iter().all(|(t, role)| is(&self.parties[w], &then, t, *role) || turned(t, *role))
     }
 }
 
 impl Roster {
     /// What whoever is all of `who` holds on `t`: the greatest role of any way there, with the earliest it may
     /// read from by one that reads.
-    fn role(&self, who: &BTreeSet<Actor>, t: &Tid, at: Ts) -> Option<Given> {
-        self.ways(who, t, at).into_iter().map(|w| w.1).reduce(|a, b| Given {
+    fn role(&self, who: &BTreeSet<Actor>, t: &Tid) -> Option<Given> {
+        self.ways(who, t).into_iter().map(|w| w.1).reduce(|a, b| Given {
             role: a.role.max(b.role),
             may_grant: a.may_grant || b.may_grant,
             since: match (a.role >= Role::Read, b.role >= Role::Read) {
@@ -896,33 +880,32 @@ impl Roster {
                 (false, true) => b.since,
                 _ => a.since.zip(b.since).map(|(x, y)| x.min(y)),
             },
-            until: None,
         })
     }
 
     /// Every way `who` has to `t`: the things on it, `t` first, and what it gives.
-    fn ways(&self, who: &BTreeSet<Actor>, t: &Tid, at: Ts) -> Vec<(Vec<Tid>, Given)> {
-        self.from(who, t, at, &mut Vec::new())
+    fn ways(&self, who: &BTreeSet<Actor>, t: &Tid) -> Vec<(Vec<Tid>, Given)> {
+        self.from(who, t, &mut Vec::new())
     }
 
-    fn from(&self, who: &BTreeSet<Actor>, t: &Tid, at: Ts, on: &mut Vec<Tid>) -> Vec<(Vec<Tid>, Given)> {
+    fn from(&self, who: &BTreeSet<Actor>, t: &Tid, on: &mut Vec<Tid>) -> Vec<(Vec<Tid>, Given)> {
         let mut out = Vec::new();
         // every grant of the way lets grant: an admin's, or one that says so
         let lets = |g: &Given| g.may_grant || g.role == Role::Admin;
         on.push(*t);
         if who.contains(&Actor::Thing(*t)) {
-            out.push((on.clone(), Given { role: Role::Admin, until: None, may_grant: false, since: None }));
+            out.push((on.clone(), Given { role: Role::Admin, may_grant: false, since: None }));
         }
-        for (a, g) in self.on.get(t).into_iter().flatten().filter(|(a, g)| !g.over(at) && a.thing().is_none_or(|m| !self.closed.contains(&m))) {
+        for (a, g) in self.on.get(t).into_iter().flatten().filter(|(a, _)| a.thing().is_none_or(|m| !self.closed.contains(&m))) {
             if who.contains(a) {
                 out.push((on.clone(), *g));
             } else if let Some(m) = a.thing().filter(|m| !on.contains(m)) {
                 // who has a role on an actor has what the actor has, up to its own role there
-                for (way, x) in self.from(who, &m, at, on) {
+                for (way, x) in self.from(who, &m, on) {
                     // a thing with keys of its own gives its whole history to who reads what reads it
                     // (issues/history-less-grant.md)
                     let since = if self.keyed.contains(t) { g.since } else { x.since };
-                    out.push((way, Given { role: g.role.min(x.role), may_grant: lets(g) && lets(&x), since, until: None }));
+                    out.push((way, Given { role: g.role.min(x.role), may_grant: lets(g) && lets(&x), since }));
                 }
             }
         }

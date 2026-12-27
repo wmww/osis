@@ -64,7 +64,7 @@ Independent oracles in core/test/, written from spec/ and never from code; the i
 - **TLA+** (core/test/tla/README.md): built to settle a design question, and gone once the design is built and tests carry its controls. Run `core/test/tla/run.sh` when the model or its spec sections change; more than one worker goes through `tools/heavy`.
 - **Retired models** that notes cite by name are in git: `Unjudged` and the other TLA and key models at `f8d353d9e2`, held-model at `a3678cccca`, others found with `git log --diff-filter=D -- core/test/tla`.
 
-A new TLA+ model is best written by a fresh agent given only spec/: tiny bounds, crypto as access, each property citing its spec sentence. Not modelled in TLA: clock skew, purge classes, timeouts, signals, write and admin rotation, leaves on an actor above, `until` in rotation, link keys, `secrets.0` compaction.
+A new TLA+ model is best written by a fresh agent given only spec/: tiny bounds, crypto as access, each property citing its spec sentence. Not modelled in TLA: clock skew, purge classes, timeouts, signals, write and admin rotation, leaves on an actor above, link keys, `secrets.0` compaction.
 
 ## Conformance vectors
 core/test/vectors/README.md has the format. Only `cbor/values.vec` and `padme/padme.vec` are files; the rest are generators run in memory, as a committed vector would only compare the implementation with its own past until the wire format is stable. A new encoding lands with a generator in `subjects/<subject>.rs`, registered in `subjects::GENERATED`; what a decoder must refuse goes in its crate's table of refusals instead (issues/untested-rules.md).

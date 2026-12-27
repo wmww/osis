@@ -8,7 +8,7 @@ Rules: spec/permissions.md, spec/keys.md; why: notes/keys.md, notes/permissions.
 ## Where things are
 - `engine/held.rs`, `engine/roles.rs`: the walk's timelines, grants, the node's own role.
 - `keys/mod.rs`: the facts: what each role commit says of keys, what this node opened, which seals proved false. `keys/read.rs`: what counts, what is due, who reads, derived keys. `keys/open.rs`: opening. `keys/act.rs`: rotations, re-seals, history entries. `keys/lost.rs`: notes/engine-lost-access.md.
-- `flows/grants.rs`, `flows/links.rs`: granting, lowering, finalizing, links. `flows/addenda.rs`.
+- `flows/grants.rs`, `flows/links.rs`: granting, lowering, links. `flows/addenda.rs`.
 - `apply/mod.rs` (`examine`), `apply/validity.rs` (`taken`): which role commits are taken, whole.
 - `closure/units.rs`: which permissions units are synced, what each has. `sync/peers.rs`, `sync/presented.rs`: the key actors this node proves, and the role a peer's give.
 
@@ -23,10 +23,10 @@ Rules: spec/permissions.md, spec/keys.md; why: notes/keys.md, notes/permissions.
 - **Reach** (`closure/units.rs`) walks the grant writes held that could have applied, and record chains. Whether a thing has a permissions unit turns on whether this node holds it, never on whether a strong names it.
 
 ## Writing
-- **Before encrypting** under a thing, the node finalizes what ran out and makes the rotation that is due (`keys::act::ready`). Where it may not, the write is refused: another must act first. An ephemeral write does the same first, as a durable commit ahead of it.
+- **Before encrypting** under a thing, the node makes the rotation that is due (`keys::act::ready`). Where it may not, the write is refused: another must act first. An ephemeral write does the same first, as a durable commit ahead of it.
 - **At the end of a pass** it rotates the actors it writes, adds missing seals and history entries, and goes on until nothing more is owed.
 - A grant carries its seals, a revoke its rotation, in one commit. A role commit writes one thing, so changes to several things are several commits of one transaction.
-- A grant writes a new entry beside the reset of the last one, never into it: nested writes of two admins would combine, and a raise could lose an `until`.
+- A grant writes a new entry beside the reset of the last one, never into it: nested writes of two admins would combine.
 
 ## Addenda
 Written at each input's end (notes/addenda.md). Which commits a revoke left out is one table, and whether this node should write is another, so a role or a key arriving decides again with no trigger kept.

@@ -254,6 +254,17 @@ pub fn home(db: &Osis) -> Tid {
     db.settings_thing().unwrap().unwrap_or(db.node())
 }
 
+/// An actor of `db`'s home that expires `ms` after the clocks' start, and with it every role it holds.
+pub fn expiring_actor(db: &Osis, ms: u64) -> Tid {
+    let root = home(db);
+    let mut w = db.write();
+    let t = w.create(root, Some(osis::Expiry::At(osis::Time(T0 + ms)))).unwrap();
+    w.hold(root, t).unwrap();
+    w.commit().unwrap();
+    db.set_actor(t, true).unwrap();
+    t
+}
+
 /// `from` hands `to` a locator of `t`, which `to` redeems (spec/permissions.md §2.4): a
 /// grant tells nobody, and its commits handed over are no entry.
 pub fn told(from: &Osis, to: &Osis, t: Tid) {

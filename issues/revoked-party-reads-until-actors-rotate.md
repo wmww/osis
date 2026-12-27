@@ -10,7 +10,7 @@ Alice, an admin, revokes Bob from a thing or an actor. The revoke and the new ke
 
 ## When there is one
 1. **A revoke further down.** Bob has a role on Org, Org reads Company, Company reads a document. Org's admin revokes Bob and gives Org a new key, but may not write Company. Company's key is still sealed to Org's old key, which Bob has. Writers of the document that know of the revoke still write under a key Bob can reach.
-2. **An end that brings no key**: a reader leaves by itself, an actor with a role is destroyed, or a timed role runs out. Those wait for a writer of the thing; a timed admin's for an admin, as no writer may end it, and meanwhile everyone writes under keys it opens.
+2. **An end that brings no key**: a reader leaves by itself, or an actor with a role is destroyed. Those wait for a writer of the thing.
 3. **A loop** (things that read each other): also while a writer that has not heard seals to an old key.
 4. **Nobody to tell.** Carol was the only one of Org that ever took a document up. Once she is revoked, no node has both Org and the document, so the document's other readers never learn of Org's new key.
 

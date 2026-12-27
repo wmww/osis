@@ -56,11 +56,11 @@ A thing read only through its mint admin needs no boxes: its key follows its min
 
 ## 4. Current keys and what the roster asks
 Everything here is judged by each node in its own reading, from the role commits it holds.
-- **Reading actors** of X: the actors whose grant on X gives read or above in the role timeline, the mint admin by its record grant, every `until` disregarded (spec/validity.md §1.6) (a grant past its `until` stands until a write ends it), no closed thing and no key actor whose KEM key is invalid (spec/crypto.md §1).
+- **Reading actors** of X: the actors whose grant on X gives read or above in the role timeline, the mint admin by its record grant, no closed thing and no key actor whose KEM key is invalid (spec/crypto.md §1).
 - **Current keys** of a boxed X: the keys with a record that nothing supersedes; a recorded derived key (§2 Freezing) only while no key of X's own counts, so that a rotation made beside its recording leaves one current key. Concurrent rotations leave several. All of them stand, every reading actor is boxed at each, and nothing rotates for their being several. The **newest** has the greatest `n`, ties to the lowest ID.
 - **Asked**: at a current key k of X the roster asks for one box for each reading actor, sealed to current keys of that actor only, but for an actor left out (§6).
 - **Due**: each current key's boxes are compared with what is asked. A box that is asked for and absent is added (§6 Re-seal). A rotation of X is due at a node where adding boxes cannot mend a current key k:
-  - a box is there that is not asked for: its actor does not read X, or a key it is sealed to is not current. A key whose record is not held is not current, and an actor granted read whose making is not held does not read X, once a pass of X and of that actor's permissions unit has ended without it. k's author counts as boxed at k, and must still read X, by the grants of X and of the actors on the way read as here, every `until` disregarded;
+  - a box is there that is not asked for: its actor does not read X, or a key it is sealed to is not current. A key whose record is not held is not current, and an actor granted read whose making is not held does not read X, once a pass of X and of that actor's permissions unit has ended without it. k's author counts as boxed at k, and must still read X, by the grants of X and of the actors on the way read as here;
   - k's floor is below that of a reading actor, so no box may be added for it;
   - the node writes X and does not open k. Any one such key, not the last: whatever is boxed to X is sealed to every current key of X;
   - or X is boxed and has no current key.
@@ -68,7 +68,7 @@ Everything here is judged by each node in its own reading, from the role commits
 ## 5. Rotation
 - A **rotation** of X is a role commit by a writer or admin of X that writes a new key's record, superseding every current key of X its writer holds, its boxes (§6) and its history box (§7). It needs no earlier key.
 - **When**, at a node that may rotate X:
-  - A write that takes an actor below read (a removal, a lowering, a finalize) carries the rotation in its own commit, also where it closes X to its own author. A self-removal carries none.
+  - A write that takes an actor below read (a removal or a lowering) carries the rotation in its own commit, also where it closes X to its own author. A self-removal carries none.
   - Where a rotation of an actor is due, it is made when the sync pass that made it due ends (spec/sync-status.md §1 Complete pass), at once where nothing is being synced.
   - Where a rotation of any other thing is due, it is made before the node next encrypts under it.
   - A node goes on until none of the rotations above is left to it and no box is missing that it may add: after a rotation, the actors its thing reads or is read by, where it writes them. It writes these together. A thing that is no actor still waits for its next write, however many are due. Stopped part way, it finds the rest due when it next looks. So two things that read each other, one of them written only through the other, come to rest.
@@ -134,13 +134,12 @@ A floor keeps earlier keys from an actor granted without history.
 ## 12. Taking and losing keys
 - A node holds the keys of X it can open by X's boxes, history boxes or base, while its role on X is read or above (spec/sync-set.md §2 The node's role). A key that does not count opens what was written under it and is used for nothing else.
 - **Lost**: a node whose role on X falls below read judges the loss again once every pass of X's units under way or begun since has ended, at once where it shares none of them. If the loss stands, it drops X's keys and content in one transaction, its own writes included, as a released thing's (spec/history.md §12), except what it retains (§13). Left with sync, it keeps X in a blind store.
-- **By an `until`**: a loss only an `until` passing brought waits besides until the node's own writes on X are held elsewhere (spec/sync-status.md §2) or no peer is to be waited for (spec/sync-set.md §3), and at most `LOST_HEARD_WAIT_MS` from when the node found it. A renewal held by then ends it.
 - **By its own self-removal**: a node treats a self-removal of an actor it acts through as not applied, for what it holds and shares, until the write is **out**: held elsewhere, and held by every connected peer that keeps X only through the leaving actor; or no peer is to be waited for.
 - Waiting for a pass is only ever for forgetting. A node reads and writes on what it holds, at once.
 
 ## 13. Retain
 A node that lost read on X keeps a read-only copy of it where one of its ways to X says retain.
 - A **way** is an actor A through which the node read X: a grant of A on X at read or above that ended saying retain (spec/permissions.md §2.2), the node having read through A just before; or one still standing, where the node lost X by losing A. It counts only while the node is A, reads A, or retains A itself.
-- An ended grant says what ended it: an `until` passing, or a finalize, by the grant's `retain`; any other removal by what its commit says of it (spec/permissions.md §2.2). Every other ending erases. A default set later changes no earlier ending.
+- An ended grant says what the commit that removed it says of it (spec/permissions.md §2.2). Every other ending erases. A default set later changes no earlier ending.
 - **The copy** is the state, the bodies and their timers as held at the loss. X's keys go, and what was held of X's units; the node shares, serves and writes nothing of it, and joins no later part on it. Expiry and retention go on as on any held body. Evidence of it is kept and judged as any other's.
 - The node records the ways a copy hangs on. One no longer counting leaves; a copy with none is erased. A role of read again, with a key, ends the copy: the node holds X as before. The user may erase a copy at any time.

@@ -2,7 +2,7 @@
 //! spec/data-model.md §9). The node adapts commit headers and deltas into these; perm parses no
 //! bytes. Every record is untrusted: perm never panics on one.
 
-use osis_base::{CommitId, Actor, Role, KeyActorId, Tid, Ts, Time};
+use osis_base::{CommitId, Actor, Role, KeyActorId, Tid, Ts};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -19,12 +19,8 @@ pub struct Point {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Grant {
     pub role: Role,
-    /// The grant counts as removed from `wall_ms(t) >= until` (spec/permissions.md §2.2).
-    pub until: Option<Time>,
     /// The may-grant flag (spec/permissions.md §2.2): its actor may add new actors up to its role.
     pub may_grant: bool,
-    /// With `until`: its passing says retain (spec/keys.md §13 Retain).
-    pub retain: bool,
     /// Granted without history: the read n the actor reads from (spec/keys.md §8);
     /// `None` is 0.
     pub floor: Option<u64>,
@@ -32,40 +28,23 @@ pub struct Grant {
 
 impl Grant {
     pub fn new(role: Role) -> Grant {
-        Grant { role, until: None, may_grant: false, retain: false, floor: None }
+        Grant { role, may_grant: false, floor: None }
     }
     /// Whether this value lets what it gives be granted (spec/validity.md §1.1): it gives
     /// admin or carries the may-grant flag.
     pub fn lets_grant(&self) -> bool {
         self.role == osis_base::Role::Admin || self.may_grant
     }
-    /// Whether this value's `until` passing, or a finalize of it, says retain (spec/keys.md §13 Retain).
-    pub fn ends_retaining(&self) -> bool {
-        self.until.is_some() && self.retain
-    }
-    /// Alive at `ts`; `None` is the end of time, where every grant with an `until` is gone.
-    pub fn alive_at(&self, ts: Option<Ts>) -> bool {
-        match (self.until, ts) {
-            (None, _) => true,
-            (Some(u), Some(ts)) => ts.wall_ms() < u,
-            (Some(_), None) => false,
-        }
-    }
 }
 
-/// `new` removes `old` or lowers it in every component (role, may-grant flag, `until`; a floor at least
+/// `new` removes `old` or lowers it in every component (role, may-grant flag; a floor at least
 /// the old one: a lower floor hands history): the shape of a self-removal (spec/permissions.md §2.3).
 pub fn lowers(new: Option<&Grant>, old: Option<&Grant>) -> bool {
     match (new, old) {
         (None, _) => true,
         (Some(_), None) => false,
         (Some(n), Some(o)) => {
-            let until_le = match (n.until, o.until) {
-                (_, None) => true,
-                (None, Some(_)) => false,
-                (Some(a), Some(b)) => a <= b,
-            };
-            n.role <= o.role && n.may_grant <= o.may_grant && until_le && n.floor.unwrap_or(0) >= o.floor.unwrap_or(0)
+            n.role <= o.role && n.may_grant <= o.may_grant && n.floor.unwrap_or(0) >= o.floor.unwrap_or(0)
         }
     }
 }
@@ -153,14 +132,6 @@ impl RoleCommit {
 /// A part's identity: part `.1` of commit `.0`, in its actor's numbering (`paths::Commit`).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct WriteId(pub CommitId, pub u32);
-
-/// The earlier of two optional expiries.
-pub(crate) fn earliest(a: Option<Time>, b: Option<Time>) -> Option<Time> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
-    }
-}
 
 /// Puts `k` in `s` or takes it out (`on`); whether it was in.
 pub(crate) fn mark<K: Ord + Clone>(s: &mut osis_base::flat::Set<K>, k: K, on: bool) -> bool {

@@ -92,8 +92,7 @@ pub struct GrantWrite {
     pub actor: Actor,
     /// `None`: a removal.
     pub value: Option<Grant>,
-    /// Its list, naming commits whole (spec/validity.md §1.1 Terms). A removal of another
-    /// actor's grant with none that is no self-removal is a finalize.
+    /// Its list, naming commits whole (spec/validity.md §1.1 Terms).
     pub frontier: Option<Frontier>,
 }
 
@@ -597,46 +596,27 @@ impl<S: Store> Paths<S> {
         self.acts_of(c).filter(|(_, it)| it.takes()).map(|(_, it)| it.id).collect()
     }
 
-    /// Which of the commits `list` a lowering stamped `at` resting on `hops` leaves out (spec/validity.md §1.8): those
-    /// whose acts all fell, and those that would strike it or end sooner what its path rests on.
+    /// Which of the commits `list` a lowering resting on `hops` leaves out (spec/validity.md §1.8): those
+    /// whose acts all fell, and those that would strike it.
     /// Invariant: no end that stands in the node's reading is left out where the lowering has its path there, or the
     /// lowering would fell what its own basis rests on, and the key it makes would not count (spec/commits.md §2).
-    pub fn unlisted(&self, list: &BTreeSet<CommitId>, hops: &[(Actor, Tid)], at: Ts) -> BTreeSet<CommitId> {
+    pub fn unlisted(&self, list: &BTreeSet<CommitId>, hops: &[(Actor, Tid)]) -> BTreeSet<CommitId> {
         let fell = |s, it: &Item| it.acts(s).all(|a| self.reading().verdict(a) == Verdict::Falls) && !(it.leave && self.end_stands(&it.id, Side::Own));
         let mut out: BTreeSet<CommitId> = list.iter().filter(|c| self.acts_of(c).next().is_some() && self.acts_of(c).all(|(s, it)| fell(s, it))).copied().collect();
-        hops.iter().for_each(|h| self.against(h, at, list, &mut out));
+        hops.iter().for_each(|h| self.against(h, list, &mut out));
         out
     }
 
-    /// Adds to `out` those of `list` that hold a standing taking on `hop` that would strike a lowering stamped `at`, no
-    /// giving after it giving admin then, or that ends sooner what the hop gave (but one that holds an end too: the
-    /// lowering's basis may reach it).
-    fn against(&self, hop: &(Actor, Tid), at: Ts, list: &BTreeSet<CommitId>, out: &mut BTreeSet<CommitId>) {
+    /// Adds to `out` those of `list` that hold a standing taking on `hop` that would strike the lowering, no
+    /// giving after it giving admin.
+    fn against(&self, hop: &(Actor, Tid), list: &BTreeSet<CommitId>, out: &mut BTreeSet<CommitId>) {
         use judge::Sight;
         let own = self.on(Side::Own);
-        // until when it gives admin (`None`: it does not), and what took that since
-        let mut until = own.values(hop, parts::FIRST).first().map(|_| osis_base::Time(u64::MAX));
         let mut since: Vec<CommitId> = vec![];
-        for (s, it) in own.writes(hop) {
-            let took = it.takes() && own.helps(parts::taking(s));
-            let admin = parts::at(it.value.as_ref(), Some(at.max(it.ts()))).0 == parts::ADMIN;
-            let gives = it.gives().is_some() && own.helps(parts::giving(s));
-            if admin && (took || gives) {
-                let ends = it.value.and_then(|v| v.until).unwrap_or(osis_base::Time(u64::MAX));
-                if took && until.is_some_and(|had| ends < had) && list.contains(&it.id.0) && !self.acts_of(&it.id.0).any(|(_, x)| x.end()) {
-                    out.insert(it.id.0);
-                    continue;
-                }
-                until = match (took, gives) {
-                    (true, true) => Some(ends),
-                    (true, false) => until.map(|had| had.min(ends)),
-                    _ => until.max(Some(ends)),
-                };
-                if gives {
-                    since.clear();
-                }
-            } else if took {
-                until = None;
+        for (s, it) in own.applied(hop, END) {
+            if it.gives() == parts::ADMIN && own.helps(giving(s)) {
+                since.clear();
+            } else if it.takes() && own.helps(taking(s)) {
                 since.push(it.id.0);
             }
         }
@@ -672,7 +652,7 @@ impl<S: Store> Paths<S> {
             let hops: Vec<(Actor, Tid)> = it.hops.iter().map(name).collect();
             let later = |x: &Item| x.key.first() > it.key.first() && x.lowering();
             // (a commit's own parts say nothing to each other)
-            let path = hops.iter().all(|h| l.has(h, Role::Admin, it.key.first(), Some(it.ts())) && !l.struck(h, it, |x| later(x)));
+            let path = hops.iter().all(|h| l.has(h, Role::Admin, it.key.first()) && !l.struck(h, it, |x| later(x)));
             path && !l.struck(&name(&it.e), it, later)
         };
         l.applies(id) || idle()
@@ -689,10 +669,10 @@ impl<S: Store> Paths<S> {
         self.parts.takes(c, carried)
     }
 
-    /// Whether held part `id` makes its commit an end (spec/commits.md §2 Basis): a lowering, a self-removal, a
-    /// finalize or a closing part.
+    /// Whether held part `id` makes its commit an end (spec/commits.md §2 Basis): a lowering, a self-removal or a
+    /// closing part.
     pub fn end(&self, id: &WriteId) -> bool {
-        self.parts.part(id).is_some_and(|(_, it)| it.end())
+        self.parts.part(id).is_some_and(|(_, it)| it.takes())
     }
 
     /// The last part on (actor, target) that applies, before `k` where given: its ID, and the value it writes.
@@ -705,7 +685,7 @@ impl<S: Store> Paths<S> {
         self.look().last_giving(&(*actor, *target), k.copied().unwrap_or(END)).and_then(|it| Some((it.id, it.value?)))
     }
 
-    /// Whether a self-removal or a finalize of (actor, target) applies with no lowering since.
+    /// Whether a self-removal of (actor, target) applies with no lowering since.
     pub fn unanswered(&self, actor: &Actor, target: &Tid) -> bool {
         self.look().unanswered(&(*actor, *target))
     }
@@ -719,11 +699,6 @@ impl<S: Store> Paths<S> {
     pub fn closed_from(&self, ts: Ts) -> Vec<(Tid, Vec<Tid>)> {
         let later: BTreeSet<Tid> = self.parts.closes.range((Key::start(ts), 0)..).map(|x| self.parts.it(x.1)).filter(|it| self.look().applies(&it.id)).map(|it| it.on).collect();
         later.into_iter().map(|g| (g, self.targets(&g))).collect()
-    }
-
-    /// Whether part `id` is a finalize.
-    pub fn finalize(&self, id: &WriteId) -> bool {
-        self.parts.part(id).is_some_and(|x| x.1.finalize)
     }
 
     /// The held deltas whose verdict `ch` may have moved (`Changed`).
@@ -850,10 +825,10 @@ impl<S: Store> Paths<S> {
 
     /// Whether every one of `hops` gives `r` just before `key`, read as `side`: all on one side.
     pub fn gave_along(&self, hops: &[(Actor, Tid)], r: Role, key: &Key, side: Side) -> bool {
-        self.holds_as(side, |l| hops.iter().all(|h| l.has(h, r, *key, Some(key.ts))))
+        self.holds_as(side, |l| hops.iter().all(|h| l.has(h, r, *key)))
     }
 
-    /// The role (actor, target) gives in the end, every `until` counted removed, and what it lets grant.
+    /// The role (actor, target) gives in the end, and what it lets grant.
     pub fn last_role(&self, actor: &Actor, target: &Tid) -> (Option<Role>, Option<Role>) {
         self.look().last_role(&(*actor, *target))
     }

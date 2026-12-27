@@ -16,8 +16,8 @@ The rules: spec/validity.md §1, §2, §5, spec/permissions.md. Why: notes/studi
 | `paths/mod.rs` | `Paths`: the two readings, the trust set, forks, `Changed` |
 | `timeline.rs` | grants, effective roles, tenures over it |
 
-- A part has at most two acts: what it gives and what it takes. A giving below admin with no list has a second that takes nothing: "an act needing admin in its place" (spec/validity.md §1.3). A finalize is one act nobody reads.
-- What a grant gives is a list of values (`Values`): a write below admin with no list only gives, so a grant may give write for a while and read after.
+- A part has at most two acts: what it gives and what it takes. A giving below admin with no list has a second that takes nothing: "an act needing admin in its place" (spec/validity.md §1.3).
+- What a grant gives is a list of values (`Values`): a write below admin with no list only gives, so a grant may give write and let grant read alone.
 
 ## Two readings
 - **The open reading** trusts nothing (spec/validity.md §5.3). Stores and spent keys ask it, as `Side::May` or `Side::Surely`: each undecided act is read as helps the question, or as hinders it, at each place by itself. `May` is asked besides of the **parts** (`Paths::parts`, `Reading::given_that`): per contested grant the open reading settled on, once as if a taking on it stood and once as if none did. A question must hold whole in one of each two, so a path is asked at once (`gave_along`, `gives_along`, `roles_on_now`), never hop by hop.

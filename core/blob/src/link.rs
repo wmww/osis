@@ -6,7 +6,7 @@ use crate::cbor::{get_bytes, get_tid, get_uint, tid};
 use crate::Error;
 use osis_base::cbor::{Limits, decode, encode};
 use osis_base::format::MAX_URL_BYTES;
-use osis_base::{Tid, Value};
+use osis_base::{Tid, Time, Value};
 use osis_crypto::Secret32;
 
 /// A node's dialable key and URLs: a dial hint (spec/wire.md §10 `peer`).
@@ -49,7 +49,7 @@ const LINK_PREFIX: &str = "osis://link/";
 /// Far above the largest layout the caps allow.
 const LIMITS: Limits = Limits::new(8, 16 * 1024);
 
-/// `Link := [1, seed, target, k, [peer*], ? flags]` (spec/wire.md §10).
+/// `Link := [1, seed, target, k, [peer*], Opt(until), single_use]` (spec/wire.md §10).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShareLink {
     /// L's seed.
@@ -58,7 +58,9 @@ pub struct ShareLink {
     pub k: Tid,
     /// The nodes to dial for first contact (spec/wire.md §10 `peer`).
     pub peers: Vec<DialHint>,
-    /// `flags` bit 0: the redemption removes L's own grant (spec/links.md §1 Single use).
+    /// Nobody joins by it from this time on (spec/links.md §1 End date).
+    pub until: Option<Time>,
+    /// The redemption removes L's own grant (spec/links.md §1 Single use).
     pub single_use: bool,
 }
 
@@ -85,9 +87,6 @@ pub fn link_peers(own: [u8; 32], relays: &[String], dial: &[crate::Address]) -> 
     }
     out
 }
-
-/// `flags` bit 0 of a link.
-const FLAG_SINGLE_USE: i64 = 1;
 
 fn check_url(u: &str) -> Result<(), Error> {
     if u.len() > MAX_URL_BYTES {
@@ -204,18 +203,16 @@ impl ShareLink {
     /// The value the text form encodes (spec/wire.md §10); the conformance vectors and the link
     /// fuzz target build and judge it directly.
     pub fn to_value(&self) -> Result<Value, Error> {
-        let mut v = vec![
+        let until = self.until.map(|t| i64::try_from(t.0).map(Value::Int)).transpose().map_err(|_| Error::Malformed("link until"))?;
+        Ok(Value::List(vec![
             Value::Int(FORMAT),
             Value::bytes(self.seed.expose()),
             tid(&self.target),
             tid(&self.k),
             peers_value(&self.peers)?,
-        ];
-        // `flags` only when a bit is set: one encoding per link
-        if self.single_use {
-            v.push(Value::Int(FLAG_SINGLE_USE));
-        }
-        Ok(Value::List(v))
+            Value::List(until.into_iter().collect()),
+            Value::Bool(self.single_use),
+        ]))
     }
 
     pub fn from_value(v: &Value) -> Result<ShareLink, Error> {
@@ -224,23 +221,18 @@ impl ShareLink {
         if format_of(f)? != 1 {
             return Err(Error::Malformed("not a share link"));
         }
-        let (rest, single_use) = match rest {
-            [head @ .., flags] if rest.len() == 5 => {
-                let f = get_uint(flags, "link flags")?;
-                if f == 0 || f & !(FLAG_SINGLE_USE as u64) != 0 {
-                    return Err(Error::Malformed("link flags"));
-                }
-                (head, true)
-            }
-            _ => (rest, false),
-        };
-        let [seed, target, k, Value::List(peers)] = rest else { return Err(Error::Malformed("link")) };
+        let [seed, target, k, Value::List(peers), Value::List(until), Value::Bool(single_use)] = rest else { return Err(Error::Malformed("link")) };
         Ok(ShareLink {
             seed: Secret32::from_bytes(get_bytes(seed, "link seed")?),
             target: get_tid(target, "link target")?,
             k: get_tid(k, "link k")?,
             peers: peers_from(peers)?,
-            single_use,
+            until: match until.as_slice() {
+                [] => None,
+                [t] => Some(Time(get_uint(t, "link until")?)),
+                _ => return Err(Error::Malformed("link until")),
+            },
+            single_use: *single_use,
         })
     }
 
@@ -264,30 +256,12 @@ pub(crate) mod tests {
             target: Tid::from_bytes([2; 15]),
             k: Tid::from_bytes([3; 15]),
             peers: vec![DialHint { dialable: [6; 32], urls: vec!["quic://example.org:4040".into()] }],
-            single_use: false,
+            until: Some(Time(1_900_000_000_000)),
+            single_use: true,
         }
     }
 
-    // spec/wire.md §10 (reserved flags): `flags` is present only with a bit set; a zero or
-    // unknown flag is refused.
-    #[test]
-    fn flags() {
-        let mut l = link();
-        assert!(matches!(l.to_value().unwrap(), Value::List(v) if v.len() == 5));
-        l.single_use = true;
-        let v = l.to_value().unwrap();
-        assert!(matches!(&v, Value::List(x) if x.len() == 6 && x[5] == Value::Int(1)));
-        assert_eq!(ShareLink::from_value(&v).unwrap(), l);
-        for bad in [0, 2, 3] {
-            let mut v = v.clone();
-            if let Value::List(x) = &mut v {
-                x[5] = Value::Int(bad);
-            }
-            assert!(ShareLink::from_value(&v).is_err(), "flags {bad}");
-        }
-    }
-
-    // spec/wire.md §10: the link layout and text form round trip, with and without peers;
+    // spec/wire.md §10: the link layout and text form round trip, with and without peers and an end;
     // the seed is not printed by Debug.
     #[test]
     fn round_trips() {
@@ -297,6 +271,7 @@ pub(crate) mod tests {
         assert_eq!(ShareLink::from_text(&t).unwrap(), l);
         let mut bare = link();
         bare.peers.clear();
+        (bare.until, bare.single_use) = (None, false);
         assert_eq!(ShareLink::from_text(&bare.to_text().unwrap()).unwrap(), bare);
         assert!(!format!("{l:?}").contains("[1, 1"));
     }

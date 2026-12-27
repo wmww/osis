@@ -16,7 +16,7 @@
 Every wait kept in memory runs on the monotonic clock. The wall clock only stamps, judges stamped values, and dates what a restart keeps. A wall clock that jumps therefore fires nothing.
 
 ## Duties
-Engine work that sync drives is in the `life` module, one effect per kind: role duties, lost access, leaves of a link's joiner, finalizing a link. The rules: notes/engine-lost-access.md. Until a due rotation ran, sealing is refused, so a write made earlier waits for it.
+Engine work that sync drives is in the `life` module, one effect per kind: role duties, lost access, leaves of a link's joiner, ending a link. The rules: notes/engine-lost-access.md. Until a due rotation ran, sealing is refused, so a write made earlier waits for it.
 
 ## Failures
 - **A failed durable write, or a failed step, closes the node** (notes/local-store.md, Failed writes). That step sends nothing: a frame might tell of what the failure undid. Peers see a dropped connection, which every rule survives.

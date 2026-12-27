@@ -1,5 +1,5 @@
 # Engine: lost access and forgetting
-> Summary: How a node drops what it lost read on: one verdict per thing, why it waits for a pass, losses by time, what forgetting erases, kept copies, self-revokes.
+> Summary: How a node drops what it lost read on: one verdict per thing, why it waits for a pass, what forgetting erases, kept copies, self-revokes.
 
 Rules: spec/keys.md §12, §13. Code: `keys/lost.rs`, `retention/forget.rs`; when to act is osis-sync's `leave` (notes/sync-leave.md).
 
@@ -10,9 +10,6 @@ Rules: spec/keys.md §12, §13. Code: `keys/lost.rs`, `retention/forget.rs`; whe
 - The wait is for forgetting alone. The node reads and writes on what it holds.
 - An app driving the engine without sync has no passes, and drops at once.
 - Rejected: a list of losses fed by arriving role commits. Every cause needed its own feeding, and the wait a second list.
-
-## By time alone
-Where only an `until` took the role, the thing gets a record of when that was found, and drops once this node's own writes are held elsewhere, or after `LOST_HEARD_WAIT_MS`. Rejected: a peer's refusal as the sign, since any reader could then make it drop.
 
 ## The drop
 - `Engine::lose` takes the thing's keys and content in one transaction. Left with sync, it keeps what a blind store holds. Role commits stay while something held needs them (`retention::needed`).

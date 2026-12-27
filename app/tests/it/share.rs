@@ -1,7 +1,7 @@
 //! Two accounts (commits delivered by hand, as in `sync`): who can see a thing, tagging (adds or
 //! nests only: sharing a tag grants it a role on each note, notes/tags.md, Sharing a tag), undo across accounts.
 use osis::core::NAME;
-use osis::{GrantOpts, Role, Time};
+use osis::{GrantOpts, Role};
 use osis_kit::store::Data;
 use crate::common::{clock, node};
 use osis_kit::view::{Cx, WindowState};
@@ -99,16 +99,6 @@ fn visibility_through_someone_elses_tag() {
     sync(&a, &b);
     accept(&b, &a, na);
     assert_eq!(visibility(&b, na).unwrap().people.len(), 1, "Alice, its mint admin");
-}
-
-/// A grant that ends later still counts now: who can see it must not hide a current reader.
-#[test]
-fn visibility_counts_a_grant_until_it_ends() {
-    let (a, b) = two_people();
-    let tag = osis_kit::facets::create(&a, "tag").unwrap();
-    let until = Time(a.db.now().unwrap().0 + 86_400_000);
-    a.db.grant(tag, crate::common::account(&b.db).unwrap(), Role::Read, GrantOpts { until: Some(until), retain_copy: None, may_grant: false, reads: osis::Reads::Kept, leave_adminless: false }).unwrap();
-    assert_eq!(visibility(&a, tag).unwrap().people.len(), 1);
 }
 
 /// Who can see it is who may read it: whoever has an open link, everyone once it is public, and not a node

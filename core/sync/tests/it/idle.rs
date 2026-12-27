@@ -154,7 +154,7 @@ fn commit(w: &mut World, named: &[&str]) -> u64 {
 //
 // spec/sync.md §2 (Work in proportion to change: No rule re-derives a whole unit, store or
 // connection on a timer): time passing re-judges no held thing's duties (a role commit owed, a
-// lost access to drop) unless a grant's `until` or a role commit's `ts` falls due on what reaches
+// lost access to drop) unless a thing's `expires` or a role commit's `ts` falls due on what reaches
 // it: a small commit after an hour with nothing due judges as many at n as at 10n things.
 //
 // spec/sync.md §2 (Work in proportion to change): the store judges again only the parkings of

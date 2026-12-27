@@ -330,8 +330,7 @@ fn a_removed_node_acts_for_no_account() {
 }
 
 // notes/accounts.md: a node acts for the account while its node thing's grant on it gives
-// write or admin, as `nodes` counts it: from pairing on (before it syncs), until a timed grant's
-// `until` passes, or until it is lowered to read.
+// write or admin, as `nodes` counts it: from pairing on (before it syncs), until it is lowered to read.
 #[test]
 fn a_node_acts_for_the_account_while_it_may_write() {
     let c = clock();
@@ -342,26 +341,6 @@ fn a_node_acts_for_the_account_while_it_may_write() {
     let b = crate::join(&net, db, a, o);
     assert_eq!(Account::of(&b).unwrap(), Some(*a), "paired, before it syncs");
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();
-    // far beyond what the syncs below run the clock on
-    let until = osis::Time(db.now().unwrap().0 + 30 * 86_400_000);
-    db.grant(a.thing(), b.node(), Role::Admin, GrantOpts { until: Some(until), retain_copy: Some(true), ..Default::default() }).unwrap();
-    net.run();
-    drive(&net, b.wait_synced(SyncScope::All)).unwrap();
-    assert_eq!(b.grants(a.thing()).unwrap().get(&b.node().into()).and_then(|g| g.until), Some(until), "b holds the timed grant");
-    assert_eq!(Account::of(&b).unwrap(), Some(*a), "before its end");
-    // its role ends: it loses access; what it wrote meanwhile stands (the finalize puts nothing in
-    // question)
-    let bn = b.node();
-    net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_)));
-    net.advance(until.0 - b.now().unwrap().0);
-    assert_eq!(Account::of(&b).unwrap(), None, "its end passed, nothing written");
-    assert_eq!(a.nodes(db).unwrap(), [AccountNode { node: db.node(), role: Role::Admin }]);
-
-    let c = clock();
-    let net = ManualNet::new(c.clone());
-    let first = person(&net, 1, &c);
-    let (db, a, _) = &first;
-    let b = crate::pair(&net, &first, 2, &c);
     db.set_role(a.thing(), b.node(), Some(Role::Read), SetRoleOpts::default()).unwrap();
     net.run();
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();

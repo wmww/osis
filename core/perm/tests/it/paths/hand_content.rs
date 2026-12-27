@@ -319,7 +319,7 @@ fn a_removed_authors_backdated_purge_takes_nothing() {
 #[test]
 fn a_cover_by_a_writer_not_yet_holding_the_removal_carries_the_late_write() {
     let s = Setup { x_a2: 0, ..Setup::default() };
-    let m = Sim::build(&s, &Rules::fixed(), &[Move { kind: 41, ts: 7, made: 7 }], &mut Rng(1));
+    let m = Sim::build(&s, &Rules::fixed(), &[Move { kind: 35, ts: 7, made: 7 }], &mut Rng(1));
     let late = *m.hostile_moves.keys().next().unwrap();
     for n in [B, K, RD, RD3] {
         let v = m.view(n, &Rules::fixed());
@@ -749,20 +749,17 @@ fn a_list_answers_for_nothing_after_it() {
 }
 
 // spec/validity.md §2.1 Answered: Z writes after one removal; let in again, the write is valid by that, and a second
-// removal names it. It stays, though the first was before it; where Z's return had run out, its remover did not have
-// it valid.
+// removal names it. It stays, though the first was before it.
 #[test]
 fn a_write_after_a_cut_is_answered_by_the_removal_of_a_re_grant() {
-    for ran_out in [false, true] {
-        let mut w = World::new(&[(H, A)]);
-        w.grant(H, 1, &[], A, Z, Write, &[]);
-        w.grant(H, 3, &[], A, Z, Gone, &[]);
-        let c = w.content(Z, 4, &[], A);
-        w.push(H, 5, &[], A, if ran_out { Kind::set(Z, Write).until(6) } else { Kind::set(Z, Write) });
-        w.grant(H, 7, &[], A, Z, Gone, &[c]);
-        agree_all(&w, &[]);
-        assert_eq!(verdict(&w, &all(&w, &[]), c), Some(if ran_out { Content::Invalid } else { Content::Valid }));
-    }
+    let mut w = World::new(&[(H, A)]);
+    w.grant(H, 1, &[], A, Z, Write, &[]);
+    w.grant(H, 3, &[], A, Z, Gone, &[]);
+    let c = w.content(Z, 4, &[], A);
+    w.grant(H, 5, &[], A, Z, Write, &[]);
+    w.grant(H, 7, &[], A, Z, Gone, &[c]);
+    agree_all(&w, &[]);
+    assert_eq!(verdict(&w, &all(&w, &[]), c), Some(Content::Valid));
 }
 
 // spec/validity.md §2.1 (content): two cuts of one grant after the write, the first listing it
@@ -825,38 +822,25 @@ fn a_second_cut_answers_the_first_cut_of_its_grant() {
 }
 
 // spec/validity.md §2.1 (content): as above, but Z's grant stops giving write before H cuts
-// again (Z leaves and H's cut lists the leave, or the grant given back was timed): H's list
+// again (Z leaves and H's cut lists the leave): H's list
 // answers its own cut alone, the first still refusing Z's write. An unlisted leave H's cut drops
 // (spec/validity.md §1.4: only a list keeps a leave before a judged lowering), so it took down the
 // re-grant and answers both. Mutation: any later answering cut answering the first fails it.
 #[test]
 fn a_second_cut_answers_the_first_only_after_a_re_grant_it_took_down() {
-    for how in ["leave", "leave unlisted", "until", "timed"] {
+    for how in ["leave", "leave unlisted"] {
         let mut w = World::new(&[(H, A)]);
         w.grant(H, 1, &[], A, Z, Write, &[]);
         let c0 = w.content(Z, 2, &[], A);
         w.grant(H, 3, &[], A, Z, Gone, &[]);
-        let g = w.grant(H, 4, &[], A, Z, Write, &[]);
-        let mut list = vec![c0];
-        match how {
-            "leave" => list.push(w.grant(Z, 5, &[], A, Z, Gone, &[])),
-            "leave unlisted" => drop(w.grant(Z, 5, &[], A, Z, Gone, &[])),
-            "until" => w.set_until(g, 5),
-            _ => w.set_until(g, 9),
-        }
+        w.grant(H, 4, &[], A, Z, Write, &[]);
+        let leave = w.grant(Z, 5, &[], A, Z, Gone, &[]);
+        let list = if how == "leave" { vec![c0, leave] } else { vec![c0] };
         w.grant(H, 6, &[], A, Z, Gone, &list);
         agree_all(&w, &[]);
         let want = if how == "leave unlisted" { Content::Valid } else { Content::Invalid };
         assert_eq!(verdict(&w, &all(&w, &[]), c0), Some(want), "{how}");
     }
-    // the second cut still answers itself: Z's write after the timed re-grant stands
-    let mut w = World::new(&[(H, A)]);
-    let g = w.grant(H, 4, &[], A, Z, Write, &[]);
-    w.set_until(g, 9);
-    let c1 = w.content(Z, 5, &[], A);
-    w.grant(H, 6, &[], A, Z, Gone, &[c1]);
-    agree_all(&w, &[]);
-    assert_eq!(verdict(&w, &all(&w, &[]), c1), Some(Content::Valid));
 }
 
 // spec/validity.md §1.4: H lowers X from write to read, X's write at 3 kept by H's list or by B's

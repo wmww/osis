@@ -411,7 +411,7 @@ fn a_second_destruction_stands_once_the_first_falls() {
     let first = destroys(&mut w, 1);
     let second = destroys(&mut w, 2);
     let removal = w.aside(0, |w| w.removes(0, "M", "#1"));
-    let on_t = |w: &World, i: usize| w.nodes[i].engine.standing_role(&w.things["t"], Actor::Thing(m)).is_some();
+    let on_t = |w: &World, i: usize| w.nodes[i].engine.roster(&w.things["t"]).contains_key(&Actor::Thing(m));
     for i in [3, 4] {
         for p in &first {
             w.serves(i, p).unwrap();
@@ -497,25 +497,6 @@ fn a_key_whose_record_went_is_not_carried_across_a_fork() {
     let _ = w.writes(3, "X", "mine");
     w.note();
     assert!(!w.hears(1, &hidden), "handed to whom the other side removed");
-}
-
-// spec/commits.md §2 Basis: a finalize of a grant that has not ended (hostile) ends nothing, so a key that names it counts
-// for nobody: whoever holds M and whoever has its permissions unit alone read the same current keys.
-#[test]
-fn a_key_that_names_a_finalize_before_its_time() {
-    let mut w = team();
-    let m = w.things["M"];
-    let p = w.signs(1, "M", false, &[("#2", None)], &[], &["roles.0"]);
-    w.nodes[1].engine.rotate_naming(&m, p.id).unwrap();
-    w.nodes.iter().for_each(|p| p.clock.advance(1_000));
-    w.tell();
-    assert_eq!(w.role(0, "M", "#2"), Some(Read));
-    let keys = w.keys_at(0, "M");
-    for i in [0, 4, 5, 6] {
-        assert_eq!(w.keys_at(i, "M"), keys, "node {i}");
-        assert!(w.has(i, &p) && w.nodes[i].engine.frozen(&m).is_empty(), "node {i}");
-    }
-    assert!(!keys.contains(&w.current("M")), "the key made last counts");
 }
 
 // spec/keys.md §1 Who adds, §2 Freezing: a may-granter that only reads d records d's derived key beside its grant, while

@@ -198,15 +198,15 @@ fn role_on_hears_roles_and_compares() {
     assert_eq!(fired(&b, &n), 0, "another thing's roster: the answer here is unchanged");
 }
 
-// spec/permissions.md §2.2 (until), notes/api.md Watching: a grant's `until` passing ends a role
-// with no commit (a reader cannot finalize it); a tracked `role_on` and `holders` hear it then (the
-// node wakes at the `until`), with no grants watch anywhere, and nothing before it.
+// spec/permissions.md §1.5 Close, notes/api.md Watching: an actor that expires ends the roles held through it with no
+// commit; a tracked `role_on` and `actors` hear it then (the node wakes at that time), with no grants watch
+// anywhere, and nothing before it.
 #[test]
-fn an_until_passing_tells_tracked_role_reads() {
+fn an_actor_expiring_tells_tracked_role_reads() {
     let c = clock();
     let net = osis::internals::ManualNet::new(c.clone());
     // the hold is written before bob holds g's record: told not held at once (spec/sync-set.md
-    // §2 Not held); the role gone at its `until`: the node lost access
+    // §2 Not held); the role gone: the node lost access
     net.expect(|_, k| matches!(k, osis::internals::core_types::NotificationKind::NotHeld(_) | osis::internals::core_types::NotificationKind::LostAccess(_)));
     let mut o = cfg(2, MemStore::new(), &c);
     o.app.dispatch = Dispatcher::Pump(Arc::new(|| {}));
@@ -215,8 +215,9 @@ fn an_until_passing_tells_tracked_role_reads() {
     let alice = osis::internals::create(cfg(1, MemStore::new(), &c)).unwrap();
     deliver(&bob, &alice);
     let g = thing(&alice);
-    let until = osis::GrantOpts { until: Some(osis::Time(T0 + 60_000)), ..Default::default() };
-    alice.grant(g, bob.author(), osis::Role::Read, until).unwrap();
+    let brief = crate::common::expiring_actor(&alice, 60_000);
+    alice.grant(brief, bob.author(), osis::Role::Read, osis::GrantOpts::default()).unwrap();
+    alice.grant(g, brief, osis::Role::Read, osis::GrantOpts::default()).unwrap();
     { let mut w = bob.write(); w.hold(bob.node(), g).unwrap(); w.commit().unwrap(); }
     deliver(&alice, &bob);
     crate::common::told(&alice, &bob, g);
@@ -226,7 +227,7 @@ fn an_until_passing_tells_tracked_role_reads() {
     net.advance(30_000);
     assert_eq!((fired(&bob, &roles), fired(&bob, &holders)), (0, 0), "nothing ended yet");
     net.advance(60_000);
-    assert_eq!((fired(&bob, &roles), fired(&bob, &holders)), (1, 1), "the until passed");
+    assert_eq!((fired(&bob, &roles), fired(&bob, &holders)), (1, 1), "it expired");
     assert_eq!(h1.role_on(g).unwrap(), None);
     assert!(!h2.actors(g).unwrap().iter().any(|x| x.actor == bob.author()));
 }

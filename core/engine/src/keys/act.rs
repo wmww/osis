@@ -19,8 +19,6 @@ use std::sync::Arc;
 /// What a node owes of the keys of a thing it writes (spec/keys.md §5 When, §6 Re-seal, §7).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Owed {
-    /// A grant on it past its `until` to finalize (spec/permissions.md §2.3 Finalize).
-    finalize: bool,
     rotate: bool,
     /// Boxes or history to add.
     add: bool,
@@ -62,7 +60,7 @@ impl Duties {
 }
 
 impl State {
-    /// What this node owes of `t`'s keys now. An actor alone is rotated and finalized unasked: any
+    /// What this node owes of `t`'s keys now. An actor alone is rotated unasked: any
     /// other thing waits for its next write. All of it waits for a pass under way that may bring
     /// what makes it needless.
     fn keys_owed(&self, t: &Tid) -> Owed {
@@ -74,13 +72,11 @@ impl State {
         if !self.writes_keys(t) {
             return Owed::default();
         }
-        let actor = self.is_actor(t);
-        let finalize = actor && !self.finalizable(t).is_empty();
-        let rotate = actor && self.rotation_why(t).is_some();
+        let rotate = self.is_actor(t) && self.rotation_why(t).is_some();
         let add = self.derives_from(t).is_none() && (!self.boxes_missing(t).is_empty() || !self.history_missing(t).is_empty());
         let owed = |ak: &osis_base::Ak| self.ix.resnapshots_owed.contains_key(&(*t, ak.clone()));
         let state = self.states_behind(t).iter().any(|(ak, _)| !owed(ak));
-        let owed = Owed { finalize, rotate, add, state };
+        let owed = Owed { rotate, add, state };
         // nothing on partial evidence. Read last, only where something is owed: a pass begins and ends with every
         // delivery, and would judge every thing again
         match owed == Owed::default() || self.flights.none() || self.complete_pass(t) {
@@ -271,26 +267,15 @@ pub(crate) fn make_actor(tx: &mut Tx<'_>, t: Tid, rec: Option<CreationRecord>, d
 }
 
 /// Before this node encrypts under `t`'s key (spec/keys.md §5): the rotation due of it, or of the mint
-/// admin its key derives from, with the finalizes owed first. `Err` where it may not make it.
+/// admin its key derives from. `Err` where it may not make it.
 pub(crate) fn ready(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
     let at = tx.core.derives_from(&t).unwrap_or(t);
-    if tx.core.writes_keys(&at) {
-        finalize(tx, at, done)?;
-        if tx.core.rotation_why(&at).is_some() {
-            rotate(tx, at, done)?;
-        }
+    if tx.core.writes_keys(&at) && tx.core.rotation_why(&at).is_some() {
+        rotate(tx, at, done)?;
     }
     match tx.core.may_encrypt(&t) {
         true => Ok(()),
         false => Err(Error::Misuse("no key to write under until a rotation is made")),
-    }
-}
-
-fn finalize(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
-    let ended = tx.core.finalizable(&t);
-    match ended.is_empty() {
-        true => Ok(()),
-        false => crate::flows::grants::finalize_in(tx, t, &ended, done),
     }
 }
 
@@ -328,7 +313,7 @@ pub(crate) fn finish(tx: &mut Tx<'_>, done: &mut Done) -> Result<()> {
         open::settle(tx)?;
         let owed = owed(tx);
         let mut next = owed.iter().filter(|(t, _)| !failed.contains(t));
-        let Some((t, o)) = next.clone().find(|(_, o)| o.finalize || o.rotate).or_else(|| next.next()).copied() else { return Ok(()) };
+        let Some((t, o)) = next.clone().find(|(_, o)| o.rotate).or_else(|| next.next()).copied() else { return Ok(()) };
         // a thing is owed something again only as another it reads or is read by moves
         let guard = guards.entry(t).or_insert_with(|| osis_base::loop_guard::LoopGuard::new("keys::act::finish (what is owed of one thing's keys)"));
         if let Err(e) = guard.round(o, || (4 * owed.len() as u64 + 16, format!("{} things owed", owed.len()))) {
@@ -338,7 +323,6 @@ pub(crate) fn finish(tx: &mut Tx<'_>, done: &mut Done) -> Result<()> {
         }
         let mut wrote = Done::default();
         let r = tx.step(crate::engine::Step::Keys, |tx| match o {
-            Owed { finalize: true, .. } => finalize(tx, t, &mut wrote),
             Owed { rotate: true, .. } => rotate(tx, t, &mut wrote),
             Owed { add: true, .. } => add(tx, t, &mut wrote),
             _ => crate::retention::resnapshots::owe_state(tx, &t),

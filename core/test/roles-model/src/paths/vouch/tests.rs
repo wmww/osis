@@ -26,11 +26,10 @@ pub const TODAY: How = How { act: false, concede: false, ..RULE };
 #[ignore = "property"]
 fn the_rule_without_the_two_words_is_the_specs_plain() {
     let rules = Rules { judging: loops::Judging::Spec, ..Rules::fixed() };
-    let f = crate::family_on_every_core(6_000, 1, |seed, t: &mut Findings<String>| {
+    let f = crate::family_on_every_core(9_000, 1, |seed, t: &mut Findings<String>| {
         let mut rng = Rng::thread(0x70a5, seed);
         let acts = 3 + rng.below(9);
         let w = if seed % 2 == 0 { loops::worlds::any_world(&mut rng, acts) } else { loops::worlds::mostly_removals(&mut rng, acts) };
-        let w = lasting(w);
         let f = Facts { w, backs: Set::new() };
         let part: Set = f.all().iter().copied().filter(|&i| f.w.grant_class(i) && rng.below(4) > 0).collect();
         let some = View { held: part, trust: Set::new() };

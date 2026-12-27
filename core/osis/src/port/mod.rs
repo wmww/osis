@@ -23,7 +23,7 @@ pub mod method {
     pub const ASPECTS: u64 = 2;
     /// `[tid] -> bool`
     pub const HAS_CONTENT: u64 = 3;
-    /// `[tid] -> [[actor, role, Opt(until), retain_copy, may_grant, from_now]*]`
+    /// `[tid] -> [[actor, role, may_grant, from_now]*]`
     pub const GRANTS: u64 = 6;
     /// `[tid] -> Opt(role)`
     pub const ROLE_ON: u64 = 7;
@@ -50,7 +50,7 @@ pub mod method {
     /// `[] -> [connected, [[tid, state, not_taking, [stranded_by tid*]]*]]`: for a client's thing, the things
     /// it may read and the connections with one of them open.
     pub const STATUS: u64 = 21;
-    /// `[tid] -> [[actor, kind, role, Opt(until), [through*]]*]`
+    /// `[tid] -> [[actor, kind, role, [through*]]*]`
     pub const ACTORS: u64 = 22;
 
     /// `[address, query] -> page` (`writes`, `fired`, `versions`): at most what fits the Call's

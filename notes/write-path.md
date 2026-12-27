@@ -9,7 +9,7 @@ The exact rules: spec/permissions.md §1-§2 (paths, grants), spec/validity.md �
 **Rule: a key actor signs as one thing, by a grant on it that is a grant like any.** Below, a key k is a key actor (spec/permissions.md §1.1).
 - **K1. Key grants.** A thing's keys are the keys holding a grant on it, `roles.0` entries keyed by the key, read by its readers and walked with its other grants. A thing's creation record names a mint admin or holds one key; that **record's key** holds admin from the start, as a mint admin does by the record grant, until a grant write changes it. How a thing was minted matters to nothing afterwards (notes/principles.md, Things are all made of the same stuff).
 - **K2.** A commit names the thing S it is **signed as** and its key; S starts every path it states.
-- **K3. The key hop is a grant.** (k, S) is the first hop of every path of a commit k signs as S: a role, an `until` and the may-grant flag, granted, changed and revoked by ordinary grant writes along a path giving admin on S (or by may-grant). Nothing vouches for a role write: it rests on its writer's path like any.
+- **K3. The key hop is a grant.** (k, S) is the first hop of every path of a commit k signs as S: a role and the may-grant flag, granted, changed and revoked by ordinary grant writes along a path giving admin on S (or by may-grant). Nothing vouches for a role write: it rests on its writer's path like any.
 - **K4. Lowering a key's grant is the ordinary lowering**: it lists the commits k signed as S that its writer received and puts every other in question. A key dropping its own grant is a self-revoke. A key and an admin revoking each other are a fork like any.
 - **K5. A key outranks nothing.** A path with no grants (signed as S, writing S) gives its key hop's role. An admin key is one of S's admins, revoked by them and revoking them by the same rules.
 - **K6.** A key is sealed what it may read like any actor, so a key granted read or more on paper alone can open what it was granted.
@@ -27,7 +27,7 @@ So no kind of thing signs: a node root is an ordinary thing minted with its node
 - **The end**: a write needs its role on T, except a self-revoke, which needs admin on the grant's actor X: its path ends at X.
 
 ### May-grant
-A grant's value is a role, an `until` and a may-grant flag. May-grant stays: without it link joiners are either unnamed or able to evict each other.
+A grant's value is a role and a may-grant flag. May-grant stays: without it link joiners are either unnamed or able to evict each other.
 - **G1.** A path gives may-grant on T at role r iff every hop lets grant r: gives at least r, and gives admin or carries the flag.
 - **G2.** A grant write whose path does not give admin applies as a **may-grant grant** iff it adds a grant for a thing with no current grant on T and its path gives may-grant at its role. It carries no list and takes nothing.
 - **G3. A lower level is an arrangement**: to let a person add readers and no more, a thing holds read with the flag and the person holds the flag on that thing.
@@ -45,14 +45,14 @@ A delta with path P needing role r is valid iff every hop gives r just before it
 - **Re-granted**: every hop of P gives r in the final state; the delta counts where ordered after P's first point, the latest over P's hops of each hop's first standing giving of r. A revoked party's backdated grant never applies, so it moves no first point back. The cost: a grant a revoke drops counts for nothing, so a collateral grantee (granted by the revoked party, dropped with it, granted again) loses its writes from before the re-grant; nothing in the held commits tells that grant from the revoked party's backdated one. Rejected: counting each hop's first write whatever its grantor held (an idle grant by a party without the role moves a first point back), and counting a dropped grant whose grantor held the role at its key (a revoked party's backdated grant then moves a current actor's first point back).
 
 ### Grant writes
-A grant-class part applies iff its path gives admin on the target (an explicit write), or it is a may-grant grant (G2), a self-revoke whose path gives admin on the actor it revokes, a finalize (spec/permissions.md §2.3), or a closing part whose path gives admin on its thing (Closes, below). Effective role (the maximum over paths) is no part of validity, and no rule reads how many admins a thing has.
+A grant-class part applies iff its path gives admin on the target (an explicit write), or it is a may-grant grant (G2), a self-revoke whose path gives admin on the actor it revokes, or a closing part whose path gives admin on its thing (Closes, below). Effective role (the maximum over paths) is no part of validity, and no rule reads how many admins a thing has.
 - An applied part **rests on** its key hop and each grant of its path; a self-revoke also on the grant it gives up, and only a list keeps one ordered before a lowering of that grant (else a revoked or lowered party's backdated leave undoes its own earlier writes the list keeps).
-- A **lowering** gives its hop less than it gave. A write putting a later `until` on an untimed admin is no lowering but a grant. Taken as a lowering it fails either way: judged at its key it drops nothing and lets a made-up key end the revoker's admin by its verdict; judged with forward drops it takes more than a revoke and its drops outlive it.
+- A **lowering** gives its hop less than it gave.
 
 ### Closes
 An actor's close (its destruction or un-making, spec/permissions.md §1.5 Close) ends every role it holds, for validity, the grants and keys, from its point, and for good.
 - **Why judged as an act**: the closing part (an `actor.0` false part, a request on `created.0`) is grant-class, so it is judged at its key and falls with its author's revoke as a self-revoke does; judged as content it would need the roles it changes. So a destruction is judged as an act, with no re-grant giving it back.
-- **Why no list**: the closing part is written by an admin of the closed thing (or nobody: an expiry), not the target's, so it can no more judge writes on the target than a self-revoke can. It is judged as an `until` passing: writes stamped before the close stand by their stamps, so the target's admin cuts backdated writes by a lowering of the closed thing's grant with its list, and the closed thing's admin revokes a hostile party with its list before closing.
+- **Why no list**: the closing part is written by an admin of the closed thing (or nobody: an expiry), not the target's, so it can no more judge writes on the target than a self-revoke can. Writes stamped before the close stand by their stamps, so the target's admin cuts backdated writes by a lowering of the closed thing's grant with its list, and the closed thing's admin revokes a hostile party with its list before closing.
 - **Why final**: a close that a later grant undid would bring back every old grant of the closed thing without the targets' admins acting.
 - Model: roles-model `paths-close` (`src/paths/close.rs`): a close reads as self-revokes of every grant the closed thing has, by its author along its path, made final.
 

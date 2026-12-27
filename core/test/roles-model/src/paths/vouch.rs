@@ -8,8 +8,7 @@
 //! did does, to a later removal of its writer that names not the act (`Builder::word`).
 //!
 //! A vouch is `Kind::Addendum`; one in `Facts::backs` is a withdrawal and lists nothing. Content is judged as an act that
-//! needs write, without a path granted again (§2.5) or snapshots. There is no `until` and no finalize
-//! (issues/drop-expiring-grants.md): `lasting` takes them out of a world.
+//! needs write, without a path granted again (§2.5) or snapshots.
 
 use super::*;
 
@@ -140,15 +139,6 @@ pub fn on_removal(w: &World, v: Id) -> Option<Id> {
         Kind::Addendum { removal, .. } => Some(removal),
         _ => None,
     }
-}
-/// `w` with every grant untimed.
-pub fn lasting(mut w: World) -> World {
-    for c in &mut w.commits {
-        if let Kind::Grant { until, finalize, .. } = &mut c.kind {
-            (*until, *finalize) = (None, false);
-        }
-    }
-    w
 }
 fn never() -> Vec<Vec<usize>> {
     vec![vec![]]
@@ -444,7 +434,8 @@ impl Built {
         while let Some(&a) = up.get(k) {
             k += 1;
             for v in self.nodes[a].needs.iter().flatten() {
-                near.extend(v.cuts.iter().map(|c| c.by));
+                // (one whose list names the act does not strike it)
+                near.extend(v.cuts.iter().filter(|c| !c.but.iter().all(|a| a.iter().any(|&x| on[x]))).map(|c| c.by));
                 for g in v.by.into_iter().chain(v.cuts.iter().flat_map(|c| c.but.iter().flatten().copied())) {
                     if !up.contains(&g) {
                         up.push(g);

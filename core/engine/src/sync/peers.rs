@@ -110,7 +110,7 @@ impl State {
         let ends: Vec<(Actor, osis_perm::Point)> = match (self.timelines().on(t), role) {
             (None, _) | (_, Some(Role::Read | Role::Write | Role::Admin)) => Vec::new(),
             (Some(on), Some(_)) => on.actors_below_read().into_iter().collect(),
-            (Some(on), None) => on.actors_gone(crate::flows::ts_at(self.time.now())).into_iter().filter_map(|(a, x)| Some((a, x.1?))).collect(),
+            (Some(_), None) => self.ended_on(t).into_iter().filter_map(|(a, x)| Some((a, x.1?))).collect(),
         };
         let mut out: BTreeSet<CommitId> = ends.into_iter().filter(|(a, _)| of(a)).map(|x| x.1.commit).collect();
         if let (Some(on), None) = (self.timelines().on(t), role) {
@@ -130,7 +130,7 @@ impl State {
         let Some(m) = self.ix.commits.get(c) else { return Vec::new() };
         let Some((along, marks, _)) = crate::apply::validity::stated(&m.header, &m.view, t) else { return Vec::new() };
         let key = crate::apply::validity::signing_key(self, &m.view);
-        let gone = on.actors_gone(crate::flows::ts_at(self.time.now()));
+        let gone = self.ended_on(t);
         let below = on.actors_below_read();
         let hops = self.timelines().path_hops(key, m.header.author, &along, marks, *t).into_iter().flatten();
         hops.filter(|h| h.1 == *t).filter_map(|(a, _)| gone.get(&a).and_then(|g| g.1).or(below.get(&a).copied()).map(|p| p.commit)).collect()
@@ -159,7 +159,7 @@ impl State {
     fn writes_all(&self, side: Side, hops: &[(Actor, Tid)]) -> bool {
         match self.timelines().unsettled().filter(|_| side != Side::Own) {
             None => hops.iter().all(|h| self.writes_by(side, h)),
-            Some(tl) => tl.gives_along(hops, Role::Write, crate::flows::ts_at(self.time.now()), side),
+            Some(tl) => !hops.iter().any(|h| self.expired(&h.0)) && tl.gives_along(hops, Role::Write, side),
         }
     }
 

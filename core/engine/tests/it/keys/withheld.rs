@@ -110,7 +110,7 @@ const SHOWN: [Option<&[&str]>; 3] = [None, Some(&["keys.0", "secrets.0"]), Some(
 /// The role commits of one story, made on `on` while W (#3) hears nothing. The last ends #2.
 type Story = (&'static str, fn(&mut World, &'static str));
 
-const STORIES: [Story; 5] = [
+const STORIES: [Story; 4] = [
     ("removed", |w, on| w.removes(0, on, "#2")),
     ("by one made admin", |w, on| {
         w.grants(0, on, "#1", Admin);
@@ -123,17 +123,9 @@ const STORIES: [Story; 5] = [
     }),
     ("by one lowered since", |w, on| {
         w.grants(0, on, "#1", Admin);
+        w.removes(1, on, "#2");
+        w.tell();
         w.lowers(0, on, "#1", Write);
-        w.tell();
-        w.times(0, on, "#2");
-        w.tell();
-        w.finalizes(1, on);
-    }),
-    ("by a writer, its grant timed", |w, on| {
-        w.grants(0, on, "#1", Write);
-        w.times(0, on, "#2");
-        w.tell();
-        w.finalizes(1, on);
     }),
 ];
 
@@ -142,25 +134,6 @@ impl World {
         let (t, a) = (self.things[on], self.actor(who));
         self.nodes[by].engine.lower(&t, &Lowering { actor: a, new: Some(grant(role)), retain: None }).unwrap();
         self.nodes.iter().for_each(|p| p.clock.advance(1_000));
-    }
-
-    /// `who`'s read ends by the clock, which passes it.
-    pub(super) fn times(&mut self, by: usize, on: &str, who: &str) {
-        let (t, a) = (self.things[on], self.actor(who));
-        let until = osis_base::Clock::now_wall_ms(&*self.nodes[by].clock).0 + 60_000;
-        self.nodes[by].engine.lower(&t, &Lowering { actor: a, new: Some(ct::Grant { until: Some(osis_base::Time(until)), ..grant(Read) }), retain: None }).unwrap();
-        self.nodes.iter().for_each(|p| p.clock.advance(1_000));
-    }
-
-    /// The time of every grant passes, and node `by` alone acts on it.
-    pub(super) fn finalizes(&mut self, by: usize, on: &str) {
-        self.nodes.iter().for_each(|p| p.clock.advance(120_000));
-        let pass = self.nodes[by].engine.open_pass();
-        self.nodes[by].engine.close_pass(pass).unwrap();
-        if on == "t" {
-            self.writes(by, on, "after").unwrap();
-        }
-        assert_eq!(self.role(by, on, "#2"), None);
     }
 }
 
@@ -210,7 +183,6 @@ keeps_back! {
     by_one_made_admin: "by one made admin",
     by_one_raised_to_admin: "by one raised to admin",
     by_one_lowered_since: "by one lowered since",
-    by_a_writer_its_grant_timed: "by a writer, its grant timed",
 }
 
 fn kept_back(on: &'static str, story: &str) {

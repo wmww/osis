@@ -802,7 +802,7 @@ fn redeem_round(w: &mut World) {
     assert_eq!(w.redeem(1, &link), osis_sync::types::Waiting::Done, "redeemed");
     play(w, &[Write(0, 0), Run]);
     w.write(0, |e| {
-        e.finalize_link(&link.k)?;
+        e.end_link(&link.k)?;
         e.lower(&t, &Lowering { actor: link.k.into(), new: None, retain: None })
     })
     .unwrap();

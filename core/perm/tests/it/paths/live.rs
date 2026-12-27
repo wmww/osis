@@ -16,16 +16,12 @@ use std::collections::{BTreeMap, BTreeSet};
 fn world(i: u64) -> World {
     let mut rng = Rng::thread(0x11fe, i as usize);
     let acts = 3 + rng.below(9);
-    let mut w = match i % 8 {
+    match i % 8 {
         0..=2 => worlds::any_world(&mut rng, acts),
         3..=5 => worlds::mostly_removals(&mut rng, acts),
         6 => super::content::world(i).0,
         _ => m::purge_world(i, &rules()).w,
-    };
-    // (the model's unlisted removal is no finalize)
-    let idle: Vec<Id> = w.unlisted.iter().copied().filter(|&j| matches!(w.commits[j].kind, m::Kind::Grant { role: roles_model::Role::None, .. })).collect();
-    w.unlisted.retain(|j| !idle.contains(j));
-    w
+    }
 }
 
 #[derive(Default)]

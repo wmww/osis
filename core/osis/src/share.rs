@@ -11,24 +11,13 @@ use osis_engine::flows;
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// When a grant ends, what its actor may grant others, and what it reads of what was written
-/// before it (`Osis::grant`).
+/// What a grant's actor may grant others, and what it reads of what was written before it (`Osis::grant`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GrantOpts {
-    /// The grant ends at this time.
-    pub until: Option<Time>,
-    /// When `until` passes: whether the actor's nodes retain a read-only copy of what it could
-    /// read (`true`) or erase it (`false`). `None`: the thing's default as it is now
-    /// (`core::RetentionSetting::retain_copies`); a later change of the default leaves the grant
-    /// as written. `Invalid` without `until`.
-    pub retain_copy: Option<bool>,
     /// The actor may add new actors, up to its own role.
     pub may_grant: bool,
     /// What the actor reads of what was written before its first grant.
     pub reads: Reads,
-    /// The grant may leave `target` with no admin: an `until` on its last admin whose grant has
-    /// none (`Error::LeavesNoAdmin` without it).
-    pub leave_adminless: bool,
 }
 
 /// What a grant's actor reads of what was written on the thing before its first grant
@@ -96,8 +85,6 @@ pub struct ActorRole {
     pub kind: ActorKind,
     /// The role this way gives: the least along it.
     pub role: Role,
-    /// When this way ends: the earliest end along it. One that has ended is not listed.
-    pub until: Option<Time>,
     /// The thing actors between the thing and this actor, nearest the thing first: empty for
     /// a grant on it itself, the link's thing for someone who joined by a link, an organization for its
     /// members.
@@ -121,8 +108,8 @@ pub struct SetRoleOpts {
 /// node until `Osis::rotate_peer_address`); dialing opens nothing the link no longer grants.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LinkOpts {
-    /// The link expires. It closes when one of your nodes next syncs after `until`: until then
-    /// anyone holding the link can still join.
+    /// Nobody joins by the link from this time on. A program that ignores it still can, until one of your
+    /// nodes next syncs after it and ends the link.
     pub until: Option<Time>,
     /// The first redemption ends the link.
     pub single_use: bool,
@@ -283,22 +270,6 @@ impl Address {
     }
 }
 
-/// The grant `o` grants `role` with on `t`: a timed one retains as `o` says, else as `t`'s default
-/// now (spec/keys.md §13 Retain).
-fn grant(e: &osis_engine::Engine, t: &Tid, role: Role, o: GrantOpts) -> Result<ct::Grant> {
-    if o.until.is_none() && o.retain_copy.is_some() {
-        return Err(Error::Invalid("retain_copy is for a grant with an until".into()));
-    }
-    let retain = o.until.is_some() && o.retain_copy.unwrap_or_else(|| e.retains_by_default(t));
-    Ok(ct::Grant { role, until: o.until, may_grant: o.may_grant, retain, floor: None, keys: None })
-}
-
-/// Whether an admin's grant of `role` to `h` on `t` would lower `h`'s grant still in the state (a
-/// present one, or one past its `until` not yet removed), so it takes `set_role`.
-fn below_held(e: &osis_engine::Engine, t: &Tid, h: &Actor, role: Role) -> bool {
-    e.node_role(t) == Some(Role::Admin) && e.standing_role(t, h).is_some_and(|r| role < r)
-}
-
 /// Whether a grant to thing actor `t` can be written here: `NotActor` where `t` is known and is none,
 /// `UnknownThing` while too little of it is here (spec/permissions.md §2.4).
 fn known_actor(e: &osis_engine::Engine, t: Tid) -> Result<()> {
@@ -313,11 +284,11 @@ fn known_actor(e: &osis_engine::Engine, t: Tid) -> Result<()> {
 pub(crate) fn actors_in(r: &crate::read::Reader<'_>, target: Tid) -> Result<Vec<ActorRole>> {
     r.pending(target)?;
     let mut out: Vec<ActorRole> = Vec::new();
-    // the ways looked behind so far, per actor: a way none of them beats goes behind it too,
+    // the best role of the ways looked behind so far, per actor: a way that gives more goes behind it too,
     // else a member's role through a nested actor is that of the actor's first way
-    let mut seen: BTreeMap<Actor, Vec<(Role, Option<Time>)>> = BTreeMap::new();
-    let mut queue = std::collections::VecDeque::<(Tid, Option<Role>, Option<Time>, Vec<Tid>)>::from([(target, None, None, Vec::new())]);
-    while let Some((at, role, until, through)) = queue.pop_front() {
+    let mut seen: BTreeMap<Actor, Role> = BTreeMap::new();
+    let mut queue = std::collections::VecDeque::<(Tid, Option<Role>, Vec<Tid>)>::from([(target, None, Vec::new())]);
+    while let Some((at, role, through)) = queue.pop_front() {
         for (actor, g) in r.grants_shown(at) {
             // a node's own key actor is the node, listed as its thing
             if actor == target || actor.thing().is_some_and(|t| through.contains(&t)) || at != target && r.key_of_node(at) == Some(actor) {
@@ -327,17 +298,14 @@ pub(crate) fn actors_in(r: &crate::read::Reader<'_>, target: Tid) -> Result<Vec<
                 actor,
                 kind: r.actor_kind(actor, at),
                 role: role.map_or(g.role, |x| x.min(g.role)),
-                until: [until, g.until].into_iter().flatten().min(),
                 through: through.clone(),
             };
-            let ways = seen.entry(actor).or_default();
-            let beaten = ways.iter().any(|(r, u)| *r >= way.role && (u.is_none() || way.until.is_some_and(|w| Some(w) <= *u)));
-            if !beaten {
-                ways.push((way.role, way.until));
+            if seen.get(&actor).is_none_or(|r| *r < way.role) {
+                seen.insert(actor, way.role);
                 if let Some(t) = actor.thing() {
                     let mut on = way.through.clone();
                     on.push(t);
-                    queue.push_back((t, Some(way.role), way.until, on));
+                    queue.push_back((t, Some(way.role), on));
                 }
             }
             out.push(way);
@@ -350,7 +318,7 @@ impl ReadOnly {
     /// Everyone who holds a role on `target`, directly or through a thing that holds one (an account
     /// through an organization, a joiner through a link), nearest first. An actor holding by several ways is
     /// listed once per way: the shortest to each grant it holds them by, and a longer one when it
-    /// gives more, so its best role and latest end are among its entries. Who holds through a thing:
+    /// gives more, so its best role is among its entries. Who holds through a thing:
     /// `actors` of that thing, or those here with it in `through`. Grants one level down, with
     /// `may_grant` and whether a grant goes with a membership: `grants`. Nothing behind a thing
     /// this node (on a client with a thing of its own, that thing) does not read: its roster is not
@@ -361,17 +329,16 @@ impl ReadOnly {
 }
 
 impl Osis {
-    /// Grants `actor` `role` on `target`: adds an actor, raises a role, or changes `until` and
-    /// `may_grant` (what `opts` leaves out goes). It never waits and never lowers a role: a role below
-    /// the actor's present one, or below one whose grant ended and is still on record, is `Invalid`
-    /// and takes `set_role`.
+    /// Grants `actor` `role` on `target`: adds an actor, raises a role, or changes
+    /// `may_grant` (left out of `opts`, it goes). It never waits and never lowers a role: a role below
+    /// the actor's present one is `Invalid` and takes `set_role`.
     ///
     /// `set_role` also adds and raises, and this overlap is on purpose: `grant` is the call that
     /// does not block and takes no role away, for sync code and for callers that mean only that, and
-    /// the only one that sets `until` and `may_grant`. What it does take away, it takes as `set_role`
+    /// the only one that sets `may_grant`. What it does take away, it takes as `set_role`
     /// does: taking `may_grant` away undoes the grants the
     /// actor made by it that this node had not received, and a role below one the actor had before
-    /// (it left, or its grant ended and was removed) undoes what it wrote with that role that this
+    /// (it left) undoes what it wrote with that role that this
     /// node had not received.
     ///
     /// A thing's first grant to anyone but its mint admin also gives it its keys, so every
@@ -386,15 +353,13 @@ impl Osis {
     /// `may_grant` (`Invalid`); `set_role(target, Actor::PUBLIC, None, ..)` makes it private again,
     /// for what is written from then on.
     ///
-    /// Needs admin on the target (or `may_grant` with a role of at least `role`, for someone with no grant yet;
-    /// a grant that ended above `role` counts as one until an admin takes it away), else `Permission`.
+    /// Needs admin on the target (or `may_grant` with a role of at least `role`, for someone with no grant yet), else `Permission`.
     /// The actor has to be known here, else `UnknownThing`: a thing this node reads, or one with a role
     /// on a thing it reads that has taken that up (joined by its link, redeemed its locator); a role granted to it by
     /// another and not taken up makes nobody known. `wait_known` waits for one on its way; a key actor is named by
     /// its `KeyActor` the first time.
     /// To share with many, grant one thing they all hold a role on. `Unsupported` on
-    /// a client with a thing of its own. An `until` on the last admin whose grant has none is
-    /// `LeavesNoAdmin` unless `GrantOpts::leave_adminless` says it is meant (`set_role`).
+    /// a client with a thing of its own.
     pub fn grant(&self, target: Tid, actor: impl Into<Grantee>, role: Role, opts: GrantOpts) -> Result<()> {
         let who = actor.into();
         if !self.has_store() {
@@ -410,17 +375,17 @@ impl Osis {
                 known_actor(e, t)?;
             }
             let cur = e.roster(&target).remove(&actor);
-            if cur.is_some_and(|x| role < x.role) || below_held(e, &target, &actor, role) {
+            if cur.is_some_and(|x| role < x.role) {
                 return Err(Error::Invalid("a lower role takes set_role".into()));
             }
-            let new = ct::Grant { keys, ..grant(e, &target, role, opts)? };
-            marked(e, opts.leave_adminless, |e| match (opts.reads, cur.map(|x| x.floor)) {
+            let new = ct::Grant { role, may_grant: opts.may_grant, floor: None, keys };
+            match (opts.reads, cur.map(|x| x.floor)) {
                 (Reads::FromNow, None) => e.grant_with(&target, actor, &new, flows::grants::History::None).map_err(Error::from),
                 (Reads::FromNow, Some(None)) => Err(Error::Invalid(format!("{actor} already reads what was written on {target} before"))),
                 // a change keeps the floor: still from its first grant on
                 (Reads::FromNow | Reads::Kept, Some(floor)) => e.grant(&target, actor, &ct::Grant { floor, ..new }).map_err(Error::from),
                 (Reads::Kept | Reads::All, _) => e.grant(&target, actor, &new).map_err(Error::from),
-            })
+            }
         })?;
         Ok(())
     }
@@ -428,8 +393,8 @@ impl Osis {
     /// Makes `actor`'s role on `target` this one: raises, lowers, or with `None` removes. The usual
     /// way to change a role (`grant` says why both exist). A role that does not change writes
     /// nothing. Someone with no role gets a `grant` with default options, or with `None` nothing is
-    /// written, unless another side of a fork gives it one: removing it ends that for every node. `until` and `may_grant` stay as they are: `grant`
-    /// sets those.
+    /// written, unless another side of a fork gives it one: removing it ends that for every node. `may_grant` stays as it is: `grant`
+    /// sets it.
     ///
     /// Lowering or removing a role writes at once, keeping what this node has received of the
     /// actor's work and what any other writer had received before the removal. What reached no writer in time (an offline
@@ -438,8 +403,6 @@ impl Osis {
     /// removing anyway when it times out or fails (crate docs, Sharing). A raise waits
     /// for nothing.
     ///
-    /// A role below one whose grant ended and is still on record ends the old grant in a commit of
-    /// its own (a failure between the two leaves the actor with no role, as it had: call again).
     /// `SetRoleOpts::retain_copy` with a role is `Invalid`.
     ///
     /// A removal follows every way the actor has in (`actors`) until none is left: dropped or
@@ -489,10 +452,6 @@ impl Osis {
                     let elsewhere = self.engine(|e| e.may_have(&target, &actor, Role::Sync));
                     return if elsewhere { self.lower(target, actor, None, o) } else { Ok(()) };
                 };
-                // a grant ended above `r`, still on record: its removal first
-                if self.engine(|e| below_held(e, &target, &actor, r)) {
-                    self.lower(target, actor, None, o)?;
-                }
                 return self.grant(target, actor, r, GrantOpts::default());
             };
             match way.through.as_slice() {
@@ -500,7 +459,7 @@ impl Osis {
                     let cur = self.grants(target)?.get(&actor).copied().ok_or(Error::Invalid(format!("{actor} holds no role on {target}")))?;
                     match role {
                         Some(r) if r == cur.role => return Ok(()),
-                        Some(r) if r > cur.role => return self.grant(target, actor, r, GrantOpts { until: cur.until, retain_copy: cur.until.map(|_| cur.retain_copy), may_grant: cur.may_grant, reads: Reads::Kept, leave_adminless: false }),
+                        Some(r) if r > cur.role => return self.grant(target, actor, r, GrantOpts { may_grant: cur.may_grant, reads: Reads::Kept }),
                         _ => self.lower(target, actor, role, o)?,
                     }
                 }
@@ -519,13 +478,12 @@ impl Osis {
         Err(Error::Invalid(format!("{actor} still reaches {target}")))
     }
 
-    /// The grant `m` holds on `t` after lowering it to `role` (`None`: removed): `until` and what
-    /// its passing says kept, `may_grant` as it is.
+    /// The grant `m` holds on `t` after lowering it to `role` (`None`: removed): `may_grant` as it is.
     fn lowered_grant(&self, t: Tid, m: Actor, role: Option<Role>) -> Result<Option<ct::Grant>> {
         let Some(role) = role else { return Ok(None) };
         let cur = self.grants(t)?.get(&m).copied().ok_or(Error::Invalid(format!("{m} holds no role on {t}")))?;
         let held = self.engine(|e| e.roster(&t).remove(&m));
-        Ok(Some(ct::Grant { role, until: cur.until, may_grant: cur.may_grant, retain: cur.until.is_some() && cur.retain_copy, floor: held.and_then(|x| x.floor), keys: None }))
+        Ok(Some(ct::Grant { role, may_grant: cur.may_grant, floor: held.and_then(|x| x.floor), keys: None }))
     }
 
     /// Lowers or removes the grant of `m` on `t`: the lowering with this node's frontier and the
@@ -739,7 +697,7 @@ impl Osis {
         self.engine(|e| {
             let held = e.held_links()?.to_vec();
             Ok(held.into_iter().filter_map(|h| {
-                e.node_role(&h.k)?;
+                e.node_role(&h.k).filter(|_| !h.until.is_some_and(|t| e.reached(t)))?;
                 let g = e.roster(&h.k).remove(&Actor::Key(h.l))?;
                 // the least of what the link's thing holds on the target and what the link gives of it. With the
                 // target not here yet, what the link was made with
@@ -747,7 +705,7 @@ impl Osis {
                 if on.is_none() && e.grant_gone(&h.target, h.k) {
                     return None;
                 }
-                Some(LinkInfo { id: LinkId(h.k), target: h.target, role: on.map_or(g.role, |r| r.min(g.role)), until: g.until, single_use: h.single_use })
+                Some(LinkInfo { id: LinkId(h.k), target: h.target, role: on.map_or(g.role, |r| r.min(g.role)), until: h.until, single_use: h.single_use })
             }).collect())
         })
     }
@@ -755,7 +713,7 @@ impl Osis {
     /// Whether `k` is the thing of a link to `target` this node may end, working or ended: its record
     /// names the target, and this node is an admin of it (by its mint admin, spec/links.md
     /// §1 Link). Invariant (security): only an admin of K removes L or a joiner from it
-    /// (`finalize_link`, `remove_joiner`; any other node's removal is judged invalid wherever it
+    /// (engine `end_link`, `remove_joiner`; any other node's removal is judged invalid wherever it
     /// lands): a reader of K's mint admin lists the link (`links`) and ends nothing.
     fn own_link(&self, k: Tid, target: Tid) -> bool {
         self.engine(|e| e.core.created(&k).and_then(|r| r.link_target()) == Some(target) && e.node_role(&k) == Some(Role::Admin))
@@ -772,13 +730,13 @@ impl Osis {
         match self.engine(|e| e.link_adders(&id.0).filter(|_| e.link_target(&id.0).is_some())) {
             // ended already
             Some((_, adders)) if adders.is_empty() => Ok(()),
-            Some(_) => Ok(self.engine(|e| e.finalize_link(&id.0)).map(drop)?),
+            Some(_) => Ok(self.engine(|e| e.end_link(&id.0)).map(drop)?),
             None => Err(Error::Invalid(format!("no link {} here", id.0))),
         }
     }
 
     /// Removes `joiner` from the link's thing `k` and ends the link in the same commit, under one rotation
-    /// (spec/links.md §4 Finalized: a joiner may keep the seed); the other joiners stay actors of K and
+    /// (spec/links.md §4: a joiner may keep the seed); the other joiners stay actors of K and
     /// need a new link to add anyone.
     fn remove_joiner(&self, k: Tid, joiner: Actor, o: SetRoleOpts) -> Result<()> {
         self.engine(|e| marked(e, o.leave_adminless, |e| e.remove_joiner(&k, joiner, o.retain_copy)))?;

@@ -63,7 +63,9 @@ fn expand(w: &World, how: How, admin_at: &dyn Fn(Id) -> bool) -> World {
         };
         for p in acts.into_iter().flat_map(|a| w.part_ids(w.cid(a)).collect::<Vec<_>>()) {
             let act = &w.commits[p];
-            let Kind::Grant { role, until, .. } = act.kind else { continue };
+            if !matches!(act.kind, Kind::Grant { .. }) {
+                continue;
+            }
             if act.leave || !act.well || w.cid(p) == w.cid(c) || act.author == by.author || w.key(p) >= w.key(c) || w.key_write(p) {
                 continue;
             }
@@ -76,9 +78,6 @@ fn expand(w: &World, how: How, admin_at: &dyn Fn(Id) -> bool) -> World {
                 continue;
             };
             let ts = act.ts.max(w.since.get(&c).copied().unwrap_or(0));
-            if alive((role, until), ts) == Role::None && alive((role, until), act.ts) != Role::None {
-                continue;
-            }
             if how == How::AtSigning && !admin_at(c) {
                 continue;
             }
@@ -105,7 +104,7 @@ fn expand(w: &World, how: How, admin_at: &dyn Fn(Id) -> bool) -> World {
 /// Which held parts could have applied: one pass in key order, where nothing ever takes a grant
 /// down. A part's hops each need a record grant or an earlier write that could have applied and
 /// meets the least it could apply by; the grant a self-removal lowers once gave more than it leaves. `literal`: a part applies as the walk applies it there, so a
-/// may-grant grant needs its holder to have none, and a finalize an ended grant.
+/// may-grant grant needs its holder to have none.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Could {
     Rule,
@@ -113,7 +112,7 @@ pub enum Could {
 }
 
 pub fn could(w: &World, held: &Set, how: Could) -> Set {
-    use Role::{Admin, None as Gone, Write};
+    use Role::{Admin, None as Gone};
     // per grant, the (role, what it lets grant) of its writes so far
     let mut gives: BTreeMap<Grant, Vec<(Role, Role)>> = BTreeMap::new();
     let mut out = Set::new();
@@ -129,17 +128,10 @@ pub fn could(w: &World, held: &Set, how: Could) -> Set {
             Kind::Grant { role, may_grant, .. } => (*role, grantable(*role, *may_grant)),
             _ => (Gone, Gone),
         };
-        let fin = matches!(c.kind, Kind::Grant { finalize: true, .. });
         let mut ok = w.well(i)
-            && if fin {
-                how != Could::Literal && all(&|(r, _)| r >= Write)
-            } else {
-                all(&|(r, _)| r == Admin) || flag_grant(w, i).is_some_and(|r| all(&|(_, g)| g >= r) && (how != Could::Literal || had(e.unwrap()).is_empty()))
-            };
+            && (all(&|(r, _)| r == Admin) || flag_grant(w, i).is_some_and(|r| all(&|(_, g)| g >= r) && (how != Could::Literal || had(e.unwrap()).is_empty())));
         if w.leave(i) {
-            // (a value with an `until` leaves nothing)
-            let left = if matches!(&c.kind, Kind::Grant { until: Some(_), .. }) { (Gone, Gone) } else { value };
-            ok &= made(e.unwrap()) && had(e.unwrap()).into_iter().any(|(r, g)| r > left.0 || g > left.1);
+            ok &= made(e.unwrap()) && had(e.unwrap()).into_iter().any(|(r, g)| r > value.0 || g > value.1);
         }
         if ok {
             out.insert(i);
@@ -178,8 +170,8 @@ pub fn judge_signed(w: &World, rules: &Rules, v: &View) -> Judged {
 
 /// What grant `e` gives just before `k` in `rd`.
 fn value(w: &World, rd: &Reading, e: Grant, k: Key) -> Role {
-    let rec = if w.is_record(e) { (Role::Admin, None) } else { (Role::None, None) };
-    alive(rd.hist.get(&e).and_then(|h| h.iter().rev().find(|(x, _)| *x < k)).map_or(rec, |x| x.1), k.0)
+    let rec = if w.is_record(e) { Role::Admin } else { Role::None };
+    rd.hist.get(&e).and_then(|h| h.iter().rev().find(|(x, _)| *x < k)).map_or(rec, |x| x.1)
 }
 
 impl Judged {

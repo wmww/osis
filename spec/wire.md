@@ -61,7 +61,6 @@ Not format constants. A value marked recommended is advice.
 | `RECORD_INCARNATIONS_KEPT` | recommended 8 earlier incarnations of a record's position (spec/sync-opens.md §5 Record position), oldest dropped: a position of a dropped one is not of the record |
 | `INCARNATIONS_KEPT` | recommended 4096 ended incarnations of a node log (spec/sync-streams.md §3), oldest evicted: a cursor naming an evicted one names no position |
 | `MAX_DELIVERED` | 2^16 delivered relay-only commit IDs remembered (spec/sync-compaction.md §2) |
-| `LOST_HEARD_WAIT_MS` | `ROLE_KEEP`: how long after a node first found a role gone by an `until` alone it drops anyway (spec/keys.md §12) |
 | `PASS_WAIT_MS` | local policy, recommended 1 hour: how long a complete pass waits for a peer whose record holds the unit (spec/sync-status.md §1) |
 | `max_clients` | local policy, recommended 64: client sessions a node serves at once, all clients together (spec/sync-transport.md §6 Auth) |
 
@@ -181,12 +180,12 @@ A blob is `prefix || ciphertext`, at most `MAX_BLOB` bytes. The prefix is a fixe
 
 ## 10. Links
 ```
-Link := [1, seed, target, k, [peer*], ? flags]
+Link := [1, seed, target, k, [peer*], Opt(until), single_use]
        | [2, target, [peer*]]
 peer := [dialable, [url*]]
 ```
-- `Link` (spec/links.md §1 Link): format 1, the 32-byte seed of L, the target tid, K's tid, and the nodes to dial for first contact, each a `dialable` 32-byte key and the transport `url`s it is dialed at (as `dial.0` gives them, spec/data-model.md §9): first the sharer node, its dialable key with one `peer://` URL of its relays (spec/sync-transport.md §3, in order, those that would take the URL past 256 bytes left out; no relay: `peer://`), then each of the sharer node's configured addresses (spec/sync-opens.md §1) of another key, in order, its key with its URL, while there is room. `flags` (uint): bit 0 single use (the redemption removes L's own grant, spec/links.md §1 Single use); other bits are reserved and MUST be zero; present only when nonzero (a link with `flags` 0 or a reserved bit set is malformed).
-- A **locator** (format 2, spec/links.md §5 Locators): the target, the nodes to dial as above; no seed, K or flags.
+- `Link` (spec/links.md §1 Link): format 1, the 32-byte seed of L, the target tid, K's tid, and the nodes to dial for first contact, each a `dialable` 32-byte key and the transport `url`s it is dialed at (as `dial.0` gives them, spec/data-model.md §9): first the sharer node, its dialable key with one `peer://` URL of its relays (spec/sync-transport.md §3, in order, those that would take the URL past 256 bytes left out; no relay: `peer://`), then each of the sharer node's configured addresses (spec/sync-opens.md §1) of another key, in order, its key with its URL, while there is room. Then its end date `until`, in wall ms, and `single_use`, a bool (spec/links.md §1).
+- A **locator** (format 2, spec/links.md §5 Locators): the target, the nodes to dial as above; no seed, K or end.
 - Caps: at most 4 peers, 4 URLs per peer; URLs at most 256 bytes (§12).
 - Text form: `osis://link/` followed by the unpadded base64url of the canonical bytes.
 
@@ -269,7 +268,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
     | 2 | aspects | `[tid] -> [ak*]` |
     | 3 | has content | `[tid] -> bool` |
     | 5 | backlinks | `[tid, query] -> [[backlink*], more]`, query `[Opt(ak), Opt(after), Opt(limit)]`, a backlink `[ak, thing, kind]`, kind 0 strong, 1 weak: a page of the references to it in current values (spec/data-model.md §8), in backlink order past `after`, at most `limit`, `more` set when more lie past it; only from things the session's thing may read |
-    | 6 | grants | `[tid] -> [[actor, role, Opt(until), retain_copy, may_grant, from_now]*]` |
+    | 6 | grants | `[tid] -> [[actor, role, may_grant, from_now]*]` |
     | 7 | role on | `[tid] -> Opt(role)`, the session's thing's |
     | 8 | created | `[tid] -> Opt(stamp)` |
     | 9 | changed | `[tid] -> Opt(stamp)` |
@@ -285,12 +284,12 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
     | 19 | settle | `[] -> []`, after every Notify for changes before it |
     | 20 | now | `[] -> wall ms` |
     | 21 | status | `[] -> [connected, [[tid, state, not_taking, [tid*]]*]]`, state 0 synced, 1 syncing, 2 not connected, 3 stranded, the last list who stranded a stranded node (spec/sync-status.md §3); for a client's thing only the things it may read, `connected` the connections with one of them open |
-    | 22 | actors | `[tid] -> [[actor, kind, role, Opt(until), [through*]]*]`, kind 0 thing, 1 node root, 2 the thing of a link to the thing it holds the role on, 3 key actor, 4 the public, 5 a thing whose creation is not held; nothing behind an actor the session's thing may not read, a link's thing on its target excepted |
+    | 22 | actors | `[tid] -> [[actor, kind, role, [through*]]*]`, kind 0 thing, 1 node root, 2 the thing of a link to the thing it holds the role on, 3 key actor, 4 the public, 5 a thing whose creation is not held; nothing behind an actor the session's thing may not read, a link's thing on its target excepted |
     | 23 | locator | `[tid] -> link text`; main only |
     | 25 | holds | `[thing, tid] -> bool`: `thing`'s `holds.0` holds a strong to `tid`; false for a thing the session's thing may not read |
     | 26 | retained copies | `[] -> [tid*]`: the things retained after a revoke (spec/keys.md §13 Retain); for a client's thing those it reads |
     | 28 | drop retained copy | `[tid] -> []`; main only |
-    | 30 | grant | `[target, [actor, Opt(actor_keys)], role, opts] -> []`, the keys (§3) of a key actor not known at the node, opts `[Opt(until), Opt(retain_copy), may_grant, reads, leave_adminless]`, reads 0 as kept, 1 from now, 2 all; main only |
+    | 30 | grant | `[target, [actor, Opt(actor_keys)], role, opts] -> []`, the keys (§3) of a key actor not known at the node, opts `[may_grant, reads]`, reads 0 as kept, 1 from now, 2 all; main only |
     | 31 | set role | `[target, actor, Opt(role), opts] -> []`, opts `[Opt(retain_copy), leave_adminless]`; main only |
     | 32 | leave | `[actor, target, opts] -> []`, opts as row 31; a client's session only for `actor` its client's thing (else code 3) |
     | 35 | set actor | `[tid, bool] -> []`: makes the thing an actor, or none; main only |
@@ -339,7 +338,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
     | 13 | refused: this session may not use the node | `[text]` |
     | 14 | closed: the node closed while the call was in hand | `[]` |
     | 15 | in use: the node's store is open elsewhere | `[]` |
-    | 16 | leaves no admin: the write would leave a thing that had an admin grant with no `until` with none, and its call's `leave_adminless` is not set (notes/api.md, The last admin) | `[tid]` |
+    | 16 | leaves no admin: the write would leave a thing that had an admin grant with none, and its call's `leave_adminless` is not set (notes/api.md, The last admin) | `[tid]` |
     | 17 | not actor: a grant, or a thing's minting as admin, names a thing that is no actor | `[tid]` |
     | 18 | pending: the node holds the thing pending on a fork (spec/validity.md §5.4) | `[tid]` |
     | 19 | no store: none is where one was to be opened | `[]` |

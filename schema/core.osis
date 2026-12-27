@@ -88,18 +88,13 @@ type source = enum {
 /// One grant of a role to one actor (spec/permissions.md §2).
 type grant = struct {
     role 0: role,
-    /// When the grant ends; absent: never.
-    until 1: option<timestamp>,
     /// The actor may add new actors, up to this grant's role (spec/permissions.md §2).
-    may_grant 2: bool,
-    /// With `until`: when it passes, the actor's nodes keep a read-only copy (spec/keys.md
-    /// §13 Retain).
-    retain 3: bool,
+    may_grant 1: bool,
     /// Granted without earlier history: the actor reads from the key of this `n` on
     /// (spec/keys.md §8).
-    floor 4: option<int>,
+    floor 2: option<int>,
     /// A key actor's public keys: on every grant to one, on no other.
-    keys 5: option<actor_keys>,
+    keys 3: option<actor_keys>,
 };
 
 /// Who holds which roles on the thing, by actor: a `weak` naming a thing (the zero tid, the

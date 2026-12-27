@@ -17,7 +17,7 @@ enum Lists {
 
 fn list_of(w: &World, v: &View, r: Id, how: Lists) -> Set {
     let all: Set = w.through(w.sets(r).unwrap(), |i| v.held.contains(&i) && w.cid(i) != w.cid(r)).into_iter().map(|i| w.cid(i)).collect();
-    let mut out = left_out(w, &LOOPS, v, w.rests(r), w.commits[r].ts, &all);
+    let mut out = left_out(w, &LOOPS, v, w.rests(r), &all);
     match how {
         Lists::Rule => {}
         Lists::AnyTaking => out.extend(all.iter().copied().filter(|&c| w.part_ids(c).any(|x| takes(w, x) && w.rests(r).iter().any(|e| w.sets(x) == Some(*e))))),
@@ -40,11 +40,7 @@ fn ends(w: &World, v: &View, on: Thing) -> Set {
 fn an_admins(w: &mut World, rng: &mut Rng) {
     let (by, to) = (1 + rng.below(3) as Thing, 1 + rng.below(3) as Thing);
     let role = [Admin, Admin, Role::Write, Out, Out][rng.below(5)];
-    let mut k = Kind::set(to, if by == to { Out } else { role });
-    if role == Admin && rng.below(3) == 0 {
-        k = k.until(5 + rng.below(40) as u32);
-    }
-    w.push(by, 1, &[], A, k);
+    w.push(by, 1, &[], A, Kind::set(to, if by == to { Out } else { role }));
 }
 
 /// People who write what their own reading applies, each hearing now and then all another has.

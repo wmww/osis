@@ -491,7 +491,7 @@ impl<S: Store> Facts<S> {
             return vec![];
         }
         let need = d.needs.max(Role::Write);
-        if !a.hops.iter().all(|h| tl.has(h, need, a.pos, Some(a.pos.ts))) || !self.base(tl, a) {
+        if !a.hops.iter().all(|h| tl.has(h, need, a.pos)) || !self.base(tl, a) {
             return vec![];
         }
         // each entry naming `d`, against its own removal
@@ -505,7 +505,7 @@ impl<S: Store> Facts<S> {
     /// position, and a lowering that stands, signed as its author and not earlier, lists it.
     fn own_cover(&self, tl: &Look<'_>, d: &Fact) -> bool {
         matches!(d.class, FactClass::Snapshot { own: true })
-            && d.hops.iter().all(|h| tl.has(h, d.needs, d.pos, Some(d.pos.ts)))
+            && d.hops.iter().all(|h| tl.has(h, d.needs, d.pos))
             && self.named(&d.commit()).any(|w| tl.p.part(&w).is_some_and(|(_, it)| it.author == d.author && it.key >= d.pos && tl.lowers(it)))
     }
 

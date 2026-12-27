@@ -47,7 +47,6 @@ pub fn mostly_removals(rng: &mut Rng, acts: usize) -> World {
         let l: Vec<Id> = w.through((to, at), |i| late || w.commits[i].ts <= ts).into_iter().filter(|_| pick(rng, 4) < some).collect();
         let mut k = Kind::set(to, [Out, Out, Out, Read, Write, Admin, Admin][pick(rng, 7)]).listing(list(&l));
         if pick(rng, 8) == 0 { k = k.may_grant() }
-        if pick(rng, 10) == 0 { k = k.until(pick(rng, 16) as u32) }
         match pick(rng, 13) {
             0..=2 => { w.push(who, ts, &path, at, Kind::Content); }
             3 => {
@@ -75,9 +74,6 @@ pub fn any_act(w: &mut World, rng: &mut Rng, ts: u32) {
         if rng.below(4) == 0 {
             k = k.may_grant();
         }
-        if rng.below(4) == 0 {
-            k = k.until(5 * rng.below(14) as u32 + 2);
-        }
         let grant = (holder, on);
         let half = rng.below(5);
         let l: Vec<Id> = w.through(grant, |_| true).into_iter().filter(|_| half < 3 || (half == 3 && rng.below(2) == 0)).collect();
@@ -85,7 +81,6 @@ pub fn any_act(w: &mut World, rng: &mut Rng, ts: u32) {
     };
     match rng.below(14) {
         0 => { w.push_signed(key, who, ts, &[], M, Kind::Close); }
-        1 => { w.push_signed(key, who, ts, &path, on, Kind::finalize(1 + rng.below(4) as Thing)); }
         2 => {
             // a key of `who`, added or taken by whoever acts as them
             let k = Kind::set(KEYS | (60 + rng.below(2) as Thing), if rng.below(2) == 0 { Admin } else { Out });

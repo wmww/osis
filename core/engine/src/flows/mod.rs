@@ -37,7 +37,7 @@ pub(crate) struct Kept {
     /// (`flows::addenda::Decides`): a role change on the thing that leaves it as it was moves no
     /// reader.
     own_roles: Cutoff<Tid, Option<Role>> = "own roles",
-    /// The grant writes signed meanwhile may leave a thing with no untimed admin
+    /// The grant writes signed meanwhile may leave a thing with no admin
     /// (`Engine::leaving_adminless`).
     leave_adminless: bool,
 }
@@ -48,7 +48,7 @@ impl Kept {
     pub(crate) fn carry(&mut self, was: &mut Kept) {
         self.held = std::mem::take(&mut was.held);
     }
-    /// Whether a grant write may leave a thing with no untimed admin (`Engine::leaving_adminless`).
+    /// Whether a grant write may leave a thing with no admin (`Engine::leaving_adminless`).
     pub(crate) fn leaves_adminless(&self) -> bool {
         self.leave_adminless
     }

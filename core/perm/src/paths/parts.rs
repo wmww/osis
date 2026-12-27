@@ -15,7 +15,7 @@ pub(super) type E = u32;
 pub(super) type Slot = u32;
 /// A role; `None` is no role.
 pub(super) type Lvl = Option<Role>;
-/// An act: what part `act / 2` gives (a finalize's one act among them) or, where odd, what it takes.
+/// An act: what part `act / 2` gives or, where odd, what it takes.
 pub(super) type Act = u32;
 
 pub(super) const ADMIN: Lvl = Some(Role::Admin);
@@ -71,9 +71,9 @@ pub(super) enum Need {
 }
 
 impl Need {
-    /// A self-removal's need of the grant it lowers to `v`: a value with an `until` leaves nothing.
+    /// A self-removal's need of the grant it lowers to `v`.
     pub(super) fn left(v: Option<&Grant>) -> Need {
-        let (role, lets) = at(v, None);
+        let (role, lets) = levels(v);
         Need::Above(role, lets)
     }
     pub(super) fn met(self, (role, lets): (Lvl, Lvl)) -> bool {
@@ -85,9 +85,8 @@ impl Need {
     }
 }
 
-/// What a value gives and lets grant at `ts` (`None`: with every `until` counted as removed).
-pub(super) fn at(v: Option<&Grant>, ts: Option<Ts>) -> (Lvl, Lvl) {
-    let v = v.filter(|v| v.alive_at(ts));
+/// What a value gives and lets grant.
+pub(super) fn levels(v: Option<&Grant>) -> (Lvl, Lvl) {
     (v.map(|v| v.role), v.filter(|v| v.lets_grant()).map(|v| v.role))
 }
 
@@ -108,7 +107,6 @@ pub(super) struct Item {
     pub well: bool,
     /// A self-removal.
     pub leave: bool,
-    pub finalize: bool,
     pub close: bool,
     /// A making: no act, held here for what could have applied and for when its thing is an actor from.
     pub make: bool,
@@ -121,26 +119,26 @@ pub(super) struct Item {
 impl Item {
     fn nil() -> Item {
         let none = Tid::from_bytes([0; 15]);
-        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), author: none, on: none, e: E::MAX, value: None, list: None, hops: vec![], well: false, leave: false, finalize: false, close: false, make: false, under: vec![], could: false }
+        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), author: none, on: none, e: E::MAX, value: None, list: None, hops: vec![], well: false, leave: false, close: false, make: false, under: vec![], could: false }
     }
     pub fn ts(&self) -> Ts {
         self.key.ts
     }
-    /// What its value gives and lets grant at its own `ts`.
+    /// What its value gives and lets grant.
     pub fn after(&self) -> (Lvl, Lvl) {
-        at(self.value.as_ref(), Some(self.key.ts))
+        levels(self.value.as_ref())
     }
     /// The role it gives, where it holds a giving.
     pub fn gives(&self) -> Lvl {
-        if self.make || self.close || self.leave || self.finalize { None } else { self.after().0 }
+        if self.make || self.close || self.leave { None } else { self.after().0 }
     }
     /// A lowering (spec/validity.md §1.1).
     pub fn lowering(&self) -> bool {
-        !(self.make || self.close || self.leave || self.finalize) && self.list.is_some() && self.after().0 < ADMIN
+        !(self.make || self.close || self.leave) && self.list.is_some() && self.after().0 < ADMIN
     }
     /// Whether it holds a taking.
     pub fn takes(&self) -> bool {
-        self.close || self.leave || self.lowering() || self.gives() == ADMIN && self.value.is_some_and(|v| v.until.is_some())
+        self.close || self.leave || self.lowering()
     }
     /// Whether its giving stands only by an admin's word or where the grant gives nothing (a may-grant grant).
     pub fn by_flag(&self) -> bool {
@@ -150,13 +148,9 @@ impl Item {
     /// place (spec/validity.md §1.3).
     pub fn acts(&self, s: Slot) -> impl Iterator<Item = Act> + use<> {
         let on = self.well && self.could && !self.make;
-        let g = on && (self.finalize || self.gives().is_some());
+        let g = on && self.gives().is_some();
         let t = on && (self.takes() || self.by_flag());
         g.then_some(giving(s)).into_iter().chain(t.then_some(taking(s)))
-    }
-    /// Whether its commit is an end by it (spec/commits.md §2 Basis).
-    pub fn end(&self) -> bool {
-        self.close || self.leave || self.finalize || self.lowering()
     }
     /// The grants it rests on, and the closes of their actors.
     fn rests(&self) -> impl Iterator<Item = E> + '_ {
@@ -309,10 +303,10 @@ impl Parts {
         self.due.moved.extend(acts);
     }
 
-    /// The acts reading what grant `e` gives after `k`: those resting on it, and the conditions of those on it.
+    /// The acts reading what grant `e` gives after `k`: those resting on it, and the conditions of the may-grant grants on it.
     pub fn reading_grant(&self, e: E, k: Key) -> impl Iterator<Item = Act> + '_ {
         let ed = self.ed(e);
-        let on = ed.on.range((k, 0)..).filter(|x| self.it(x.1).finalize || self.it(x.1).by_flag()).map(|x| giving(x.1));
+        let on = ed.on.range((k, 0)..).filter(|x| self.it(x.1).by_flag()).map(|x| giving(x.1));
         ed.resting.range((k, 0)..).flat_map(|x| self.it(x.1).acts(x.1)).chain(on)
     }
 
@@ -370,8 +364,6 @@ impl Parts {
                 hops,
                 well,
                 leave: sh.leave,
-                // a removal of another actor's grant with no list, no self-removal (spec/permissions.md §2.3 Finalize)
-                finalize: grant.is_some_and(|w| w.value.is_none() && w.frontier.is_none() && !sh.leave && w.actor != Actor::Thing(c.author)),
                 close,
                 make,
                 under,
@@ -460,7 +452,6 @@ impl Parts {
     pub fn needs(&self, a: Act) -> impl Iterator<Item = (E, Need)> + '_ {
         let it = self.it(slot(a));
         let need = match it.gives() {
-            _ if it.finalize => Need::Role(Role::Write),
             Some(r) if a == giving(slot(a)) => Need::Lets(r),
             _ => Need::Role(Role::Admin),
         };
@@ -487,8 +478,6 @@ impl Parts {
             if it.lowering() {
                 out.extend(self.ed(it.e).resting.range(..(it.key.first(), 0)).filter(|x| !it.names(&x.0.commit)).flat_map(|x| self.it(x.1).acts(x.1)));
             }
-        } else if it.finalize {
-            return out;
         }
         out.extend(self.reading_grant(it.e, it.key.last()));
         out

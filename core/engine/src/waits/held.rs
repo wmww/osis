@@ -42,11 +42,11 @@ impl Fact for Arrivals {
     type By = ();
 }
 
-/// Per link's thing K owed a finalization (spec/links.md §4), the place this node first judged it so at:
+/// Per link's thing K whose link is to be ended (spec/links.md §4), the place this node first judged it so at:
 /// it waits for a pass begun after that, so later arrivals never hold it off.
-pub struct FinalizeFrom(());
+pub struct EndFrom(());
 
-impl Fact for FinalizeFrom {
+impl Fact for EndFrom {
     const PREFIX: &'static [u8] = b"jc/";
     type Map = JMap<Tid, u64>;
     type By = ();
@@ -57,7 +57,7 @@ const ROLE_ASPECTS: [&str; 3] = ["roles.0", "secrets.0", "keys.0"];
 
 /// The highest pass place stored: places go on from it (an open or reload).
 pub(crate) fn last_place(ix: &Indexes) -> u64 {
-    let places = ix.passes.values().chain(ix.role_arrivals.values()).chain(ix.finalize_from.values()).copied();
+    let places = ix.passes.values().chain(ix.role_arrivals.values()).chain(ix.end_from.values()).copied();
     let asked = ix.asks.values().map(|a| a.at);
     places.chain(asked).chain(ix.resnapshots_owed.values().filter_map(|o| o.after)).max().unwrap_or(0)
 }
@@ -157,12 +157,12 @@ impl Engine {
     }
 
     /// The place a complete pass of `s` must begin after, while some rule waits on one: the newest role
-    /// commit on its thing that came from elsewhere, an ask for a part missing there, a link's
-    /// finalization owed. One pass of every unit read is always wanted (spec/sync-status.md §3).
+    /// commit on its thing that came from elsewhere, an ask for a part missing there, a link
+    /// to be ended. One pass of every unit read is always wanted (spec/sync-status.md §3).
     pub fn pass_wanted(&self, s: &Unit) -> Option<u64> {
         self.judged(|st| {
             let a = s.tid;
-            let own = (s.kind != UnitKind::Permissions).then(|| [crate::waits::missing::wanted_since(st, &a), st.ix.finalize_from.get(&a).copied()]).into_iter().flatten().flatten();
+            let own = (s.kind != UnitKind::Permissions).then(|| [crate::waits::missing::wanted_since(st, &a), st.ix.end_from.get(&a).copied()]).into_iter().flatten().flatten();
             // and of an actor's unit, after what came of each thing whose keys wait for it (`State::complete_pass`)
             let on = st.ix.held.named_on(a).copied().filter(|_| s.kind == UnitKind::Permissions).filter(|t| st.ix.closure.reads_now(t) && st.reaches(t).contains(&a));
             let since = own.chain(st.role_arrival(&a)).chain(on.filter_map(|t| st.role_arrival(&t))).fold(0, u64::max);
@@ -170,20 +170,20 @@ impl Engine {
         })
     }
 
-    /// The finalization of link's thing `k` is owed or not (`owed`): the place it was first judged so at.
-    pub(crate) fn finalize_from(&mut self, k: Tid, owed: bool) -> Result<u64> {
-        match (self.core.ix.finalize_from.get(&k).copied(), owed) {
+    /// The link of link's thing `k` is to be ended or not (`owed`): the place it was first judged so at.
+    pub(crate) fn end_from(&mut self, k: Tid, owed: bool) -> Result<u64> {
+        match (self.core.ix.end_from.get(&k).copied(), owed) {
             (Some(at), true) => Ok(at),
             (None, false) => Ok(0),
             (None, true) => {
                 let at = self.core.place;
                 self.run(|tx| {
-                    tx.core.ix.finalize_from.put(FinalizeFrom(()), k, at);
+                    tx.core.ix.end_from.put(EndFrom(()), k, at);
                     Ok(at)
                 })
             }
             (Some(_), false) => self.run(|tx| {
-                tx.core.ix.finalize_from.take(FinalizeFrom(()), &k);
+                tx.core.ix.end_from.take(EndFrom(()), &k);
                 Ok(0)
             }),
         }

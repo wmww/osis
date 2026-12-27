@@ -771,7 +771,7 @@ impl ReadOnly {
         if g.stepped == stepped && g.engine().committed() != before {
             g.handle(osis_sync::Input::Wrote);
         }
-        // read before `carry` takes the node's wake: it holds the next `until` they read
+        // read before `carry` takes the node's wake: it holds the next `expires` they read
         let moved = self.inner.dispatch.moved(g.engine());
         self.inner.net.carry(&mut g);
         let stepped = g.stepped;

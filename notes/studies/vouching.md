@@ -1,7 +1,7 @@
 # Vouching for a revoked admin's acts, and taking one's own revoke back
 > Summary: Study, not a design: an admin adds what they had received to a revoke's list, and the revoke's own writer may take it back. The first makes one sentence of content and roles, and takes out more than it brings. The second is one act and one clause for loops. What each costs, the stories, the cases that stay wrong, and what a making that nobody vouches for should mean.
 
-Built on the rule of spec/validity.md §1.4-§1.5, as if grants had no `until` (issues/drop-expiring-grants.md). **Proved** = argued below. **Modelled** = run in roles-model `paths/vouch.rs`. **Argued** = neither.
+Built on the rule of spec/validity.md §1.4-§1.5. **Proved** = argued below. **Modelled** = run in roles-model `paths/vouch.rs`. **Argued** = neither.
 
 ## The rule
 1. **What a revoked admin did and vouched for falls, but for what the revoke's list or another admin's vouch names.**
@@ -87,8 +87,6 @@ In spec/validity.md:
 What stays content's own: an addendum is sealed, while a vouch for a role is in the open, since roles are read without keys. A path granted again and snapshots stay as they are, own covers too: a list that names an own cover makes it valid, which no word does.
 
 For content I would leave out the clause on words. There a list names every commit ever received, and each later revoke would name them again. The price: Carol's list or addendum may name a text of Bob's that nobody else ever had, and it counts when it comes out. It is one commit fixed before she was revoked, not a door. But a purge request is content too, and one held back so destroys a whole aspect when it comes out (modelled). So purge requests go with the grants. The text of it: notes/studies/vouching-spec-text.md.
-
-**Without `until` and the finalize** this also falls out of spec/validity.md: reading a value at a `ts` (§1.1, §1.4, §1.6), the taking that gives admin until a day, the act that neither gives nor takes with its need and condition (§1.1, §1.3, §1.5), "every `until` disregarded" (§1.6, §1.9, §2.5), the shortened end in §1.8, "with no `until`" in Answered (§2.1), and their mentions in §1.7, §3 and §5.3. A lowering that leaves a role is still two acts.
 
 ## Rejected
 

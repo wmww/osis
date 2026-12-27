@@ -4,15 +4,14 @@
 //! spec/permissions.md §1, §2, spec/validity.md §1.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use super::{agree, agree_all, may_grant_world, paired, rows, walk};
-use osis_perm::paths::Verdict;
+use super::{agree, agree_all, may_grant_world, paired, rows};
 use roles_model::paths::*;
 use roles_model::Role::{Admin, None as Gone, Read, Write};
 
-// ---- Descent, self-removal by path end, `until` ----
+// ---- Descent, self-removal by path end ----
 
 #[test]
-fn descent_leaves_and_until() {
+fn descent_and_leaves() {
     rows(&[
         // spec/permissions.md §1.4 Paths: a write by descent rests on the record grants; a lowering of a record
         // grant audits what goes through it.
@@ -254,30 +253,14 @@ fn a_self_removal_by_path_end_audits_nothing() {
 }
 
 #[test]
-fn a_timed_self_removal_is_put_in_question_like_a_leave() {
-    for (role, until) in [(Admin, 2), (Write, 20)] {
-        let (mut w, _, gb) = paired();
-        let down = w.grant(X, 3, &[], A, B, Write, &[gb]);
-        let g5 = w.grant(X, 3, &[], A, N5, Admin, &[]);
-        let r = w.grant(H, 6, &[], A, X, Gone, &[down, g5]);
-        let timed = w.grant(X, 1, &[], A, X, role, &[]);
-        w.set_until(timed, until);
-        agree_all(&w, &[r]);
-        agree_all(&w, &[]);
-    }
-}
-
-// spec/validity.md §1.4: an `until` passing audits nothing; the next explicit write does.
-#[test]
-fn an_until_passing_audits_nothing_the_next_explicit_write_does() {
-    let mut w = account();
-    let gb = w.grant(H, 1, &[], A, B, Admin, &[]);
-    w.set_until(gb, 5);
-    w.grant(B, 3, &[], A, N5, Admin, &[]);
-    agree_all(&w, &[]);
-    let r = w.grant(H, 7, &[], A, B, Gone, &[]);
-    agree_all(&w, &[]);
+fn a_self_lowering_is_put_in_question_like_a_leave() {
+    let (mut w, _, gb) = paired();
+    let down = w.grant(X, 3, &[], A, B, Write, &[gb]);
+    let g5 = w.grant(X, 3, &[], A, N5, Admin, &[]);
+    let r = w.grant(H, 6, &[], A, X, Gone, &[down, g5]);
+    w.grant(X, 1, &[], A, X, Write, &[]);
     agree_all(&w, &[r]);
+    agree_all(&w, &[]);
 }
 
 // ---- Mutual removal ----
@@ -335,12 +318,6 @@ fn nothing_through_the_removed_grant_is_exempt() {
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     agree_all(&w, &[r]);
     agree_all(&w, &[]);
-    let (mut w, ..) = paired();
-    let tg = w.grant(X, 2, &[], A, H, Admin, &[]);
-    w.set_until(tg, 7);
-    let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-    agree_all(&w, &[r]);
-    agree_all(&w, &[]);
 }
 
 #[test]
@@ -357,7 +334,7 @@ fn a_removal_of_two_hops_holds_against_a_lowering_above_its_author() {
     agree_all(&w, &[r, r3]);
 }
 
-// ---- May-grant and finalizes ----
+// ---- May-grant ----
 
 /// The model's `a_may_grant_grant_needs_the_flag_on_every_hop`: M holds admin on T (both minted by
 /// H); B writes M without the flag, X with it. Each grants on T through [M]: B's grant (Z read) and
@@ -390,7 +367,7 @@ fn a_flagless_writer_grants_nothing_through_an_admin_actor() {
 }
 
 #[test]
-fn may_grant_and_finalizes() {
+fn may_grant_grants() {
     rows(&[
         // notes/write-path.md §1 G1, G2: a may-grant grant applies by its path's flag (controls
         // `-no-flag`, `-flag-last`, `-last-hop`).
@@ -400,7 +377,7 @@ fn may_grant_and_finalizes() {
             w.push(X, 2, &[A2, GU], T1, Kind::set(Z, Read));
             w.push(X, 2, &[A2, GU], T1, Kind::set(N6, Write));
             w.push(X, 2, &[A2], T1, Kind::set(N5, Read));
-            w.push(X, 3, &[A2, GU], T1, Kind::set(Z, Read).until(9));
+            w.push(X, 3, &[A2, GU], T1, Kind::set(Z, Read));
             w.push(X, 4, &[A2, GU], T1, Kind::set(Z, Gone));
             (w, vec![vec![]])
         }),
@@ -423,91 +400,15 @@ fn may_grant_and_finalizes() {
     ]);
 }
 
-// spec/permissions.md §2.3 (Finalize).
-#[test]
-fn a_finalize_ends_an_ended_grant_and_a_may_grant_grant_follows_it() {
-    let mut w = may_grant_world();
-    w.push(X, 2, &[A2, GU], T1, Kind::set(Z, Read).until(4));
-    w.push(K, 3, &[A2], T1, Kind::finalize(Z));
-    w.push(X, 2, &[A2, GU], T1, Kind::set(N6, Read));
-    w.push(N6, 3, &[], T1, Kind::finalize(Z));
-    let fin = w.push(K, 4, &[A2], T1, Kind::finalize(Z));
-    w.push(X, 5, &[A2, GU], T1, Kind::set(Z, Read));
-    agree_all(&w, &[]);
-    agree(&w, &View::all(&w).without(&[fin]));
-    let mut w = may_grant_world();
-    w.grant(H, 1, &[], A, B, Admin, &[]);
-    w.push(H, 2, &[A], T1, Kind::set(N6, Admin).until(4));
-    w.push(K, 5, &[A2], T1, Kind::finalize(N6));
-    w.push(B, 6, &[A], T1, Kind::finalize(N6));
-    agree_all(&w, &[]);
-}
-
-// spec/validity.md §1.5, §1.8: Alice and Bob take each other's role, undecided. Alice's finalize of Zoe's role, which has not
-// ended, falls whoever of them is right, so a list leaves it out; one of a role that may have ended is undecided and is
-// named. Either way Zoe holds what she held.
-#[test]
-fn a_finalize_of_a_role_that_surely_stands_falls_beside_a_fork() {
-    for ends in [None, Some(5)] {
-        let mut w = minted_by(H);
-        let bob = w.push(H, 1, &[], A, Kind::set(B, Admin));
-        let k = Kind::set(Z, Read);
-        let zoe = w.push(H, 2, &[], A, ends.into_iter().fold(k, |k, u| k.until(u)));
-        w.grant(B, 6, &[], A, H, Gone, &[bob, zoe]);
-        w.grant(H, 6, &[], A, B, Gone, &[]);
-        let fin = w.push(H, 8, &[], A, Kind::finalize(Z));
-        let v = View::all(&w);
-        agree(&w, &v);
-        let (inp, p) = walk(&w, &v);
-        let id = inp.ids[&fin];
-        let all = inp.ids.values().map(|x| x.0).collect();
-        let out = p.unlisted(&all, &[], super::ms(9));
-        assert_eq!((p.verdicts(false)[&id][0], out.contains(&id.0)), if ends.is_none() { (Some(Verdict::Falls), true) } else { (Some(Verdict::Open), false) });
-        assert_eq!(p.last_role(&super::actor(Z), &super::tid(A)).0, ends.is_none().then_some(osis_base::Role::Read));
-    }
-}
-
-// spec/permissions.md §2.3 (Finalize): a finalize is a shape: a frontier-less removal of one's own
-// grant by path end is a self-removal, along a path ending elsewhere an explicit removal.
-#[test]
-fn a_frontier_less_removal_of_ones_own_grant_is_no_finalize() {
-    let mut w = may_grant_world();
-    w.push(X, 2, &[A2, GU], T1, Kind::set(Z, Read).until(4));
-    w.push(Z, 3, &[], T1, Kind::finalize(Z));
-    w.push(K, 4, &[A2], T1, Kind::finalize(Z));
-    agree_all(&w, &[]);
-    let mut w = account();
-    w.grant(H, 1, &[], A, Z, Admin, &[]);
-    w.push(H, 1, &[A], T1, Kind::set(Z, Admin).until(3));
-    w.grant(Z, 2, &[], T1, N5, Write, &[]);
-    w.push(Z, 5, &[A], T1, Kind::finalize(Z));
-    agree_all(&w, &[]);
-}
-
 // spec/permissions.md §2.3 (Self-removal): it lowers in every component; a removal always lowers.
 #[test]
 fn a_self_removal_lowers_in_every_component() {
-    for k in [Kind::set(Z, Gone), Kind::set(Z, Read).until(5), Kind::set(Z, Read).until(9).may_grant(), Kind::set(Z, Read)] {
+    for k in [Kind::set(Z, Gone), Kind::set(Z, Read).may_grant(), Kind::set(Z, Read)] {
         let mut w = may_grant_world();
-        w.push(X, 2, &[A2, GU], T1, Kind::set(Z, Read).until(9));
+        w.push(X, 2, &[A2, GU], T1, Kind::set(Z, Read));
         w.push(Z, 3, &[], T1, k);
         agree_all(&w, &[]);
     }
-}
-
-#[test]
-fn the_explicit_removal_after_a_finalize_audits_the_grants_made_by_flag() {
-    let mut w = account();
-    let l = N6;
-    w.push(H, 1, &[A], T1, Kind::set(l, Write).may_grant().until(5));
-    let z = w.push(l, 2, &[], T1, Kind::set(Z, Write));
-    w.push(l, 3, &[], T1, Kind::set(N5, Write));
-    w.push(B, 6, &[A], T1, Kind::finalize(l));
-    w.grant(H, 1, &[], A, B, Admin, &[]);
-    agree_all(&w, &[]);
-    let r = w.grant(H, 7, &[A], T1, l, Gone, &[z]);
-    agree_all(&w, &[]);
-    agree_all(&w, &[r]);
 }
 
 #[test]

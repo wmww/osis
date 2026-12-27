@@ -4,15 +4,15 @@
 //! creation record (`Records`) unless a grant write set it (`Edges` holds the value written, or
 //! that it was removed), so things nobody shared cost the grant state nothing.
 
-use crate::types::{earliest, mark, Grant};
+use crate::types::{mark, Grant};
 use osis_base::format::PathMarks;
 use osis_base::{Actor, CreationRecord, RecordLink, Role, Tid, Ts, Time};
 use osis_base::flat::{Map, NestMap, Set, SetMap};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// The value of a record grant in force (spec/permissions.md §1.3 Mint admin): admin, no `until`.
-pub const RECORD_GRANT: Grant = Grant { role: Role::Admin, until: None, may_grant: false, retain: false, floor: None };
+/// The value of a record grant in force (spec/permissions.md §1.3 Mint admin).
+pub const RECORD_GRANT: Grant = Grant { role: Role::Admin, may_grant: false, floor: None };
 const RECORD: &[Grant] = &[RECORD_GRANT];
 
 /// The record grant of every thing with a verified `created.0` (spec/permissions.md §1.3): each thing's
@@ -80,10 +80,14 @@ impl Records {
     pub fn expires(&self, t: &Tid) -> Option<Time> {
         self.expires.get(t).copied()
     }
-    /// Grant `g` held by `actor` as its record's `expires` leaves it: alive before it alone
+    /// When `actor`'s record closes it, where it does: from then no grant it holds gives anything
     /// (spec/permissions.md §1.5 Close).
-    pub fn closing(&self, actor: &Actor, g: &Grant) -> Grant {
-        Grant { until: earliest(g.until, actor.thing().and_then(|t| self.expires(&t))), ..*g }
+    pub fn closing(&self, actor: &Actor) -> Option<Time> {
+        self.expires(&actor.thing()?)
+    }
+    /// Whether `actor`'s record leaves it open at `ts`.
+    pub fn is_open(&self, actor: &Actor, ts: Ts) -> bool {
+        self.closing(actor).is_none_or(|x| ts.wall_ms() < x)
     }
     /// Whether (`actor`, `target`) is `target`'s record grant.
     pub fn is_record_grant(&self, actor: &Actor, target: &Tid) -> bool {
@@ -93,8 +97,8 @@ impl Records {
 
 /// A grant state: every current `roles.0` grant set by a write (a record grant in force is read
 /// from the records, `Records`; one written over is here, one removed in `cut`). Persistent: a
-/// clone is a pointer copy per map, and a write copies one path of each. A grant is a list of values, each giving its
-/// role while alive (`paths::Values`), the highest first; none where it gives nothing.
+/// clone is a pointer copy per map, and a write copies one path of each. A grant is a list of values
+/// (`paths::Values`), the highest first; none where it gives nothing.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Edges {
     /// Target -> actor -> grant.
@@ -229,7 +233,7 @@ impl<'a> EdgesAt<'a> {
     pub fn set(&mut self, actor: Actor, target: Tid, grant: Vec<Grant>) {
         self.over.set(actor, target, grant);
     }
-    /// The grant's highest value, alive or not.
+    /// The grant's highest value.
     pub fn get(&self, actor: &Actor, target: &Tid) -> Option<&Grant> {
         self.over.get(actor, target).unwrap_or_else(|| self.base.get(self.records, actor, target)).first()
     }
@@ -255,21 +259,21 @@ impl<'a> EdgesAt<'a> {
 }
 
 /// Authority queries over the records and a grant state (optionally a base with an overlay),
-/// with edges alive at `ts` (`None`: the end of time).
+/// with actors open at `ts`.
 #[derive(Clone)]
 pub struct View<'a> {
     records: &'a Records,
     edges: &'a Edges,
     over: Option<&'a Overlay>,
-    pub ts: Option<Ts>,
+    pub ts: Ts,
 }
 
 impl<'a> View<'a> {
-    pub fn new(records: &'a Records, edges: &'a Edges, ts: Option<Ts>) -> View<'a> {
+    pub fn new(records: &'a Records, edges: &'a Edges, ts: Ts) -> View<'a> {
         View { records, edges, over: None, ts }
     }
     /// A view of a past grant state.
-    pub fn at(edges: &'a EdgesAt<'a>, ts: Option<Ts>) -> View<'a> {
+    pub fn at(edges: &'a EdgesAt<'a>, ts: Ts) -> View<'a> {
         let over = Some(&edges.over).filter(|o| !o.is_empty());
         View { records: edges.records, edges: edges.base, over, ts }
     }
@@ -282,10 +286,12 @@ impl<'a> View<'a> {
             || self.edges.is_cut(actor, target)
     }
 
-    /// `f` on each value of each grant of `actor`: (target, value).
+    /// `f` on each value of each grant of `actor`, none where its record closed it: (target, value).
     fn each_target(&self, actor: &Actor, mut f: impl FnMut(&Tid, &Grant)) {
-        // an actor's record `expires` ends every grant it holds there (§1.5 Close)
-        let mut f = |t: &Tid, gs: &[Grant]| gs.iter().for_each(|g| f(t, &self.records.closing(actor, g)));
+        if !self.records.is_open(actor, self.ts) {
+            return;
+        }
+        let mut f = |t: &Tid, gs: &[Grant]| gs.iter().for_each(|g| f(t, g));
         let over = self.over.map_or(&[][..], |o| o.of_actor(actor));
         for t in self.edges.targets(actor) {
             if over.is_empty() || over.binary_search_by(|x| x.1.cmp(t)).is_err() {
@@ -302,10 +308,9 @@ impl<'a> View<'a> {
         }
     }
 
-    /// `f` on each value of each grant on `target`: (actor, value).
+    /// `f` on each value of each grant on `target` whose actor its record leaves open: (actor, value).
     fn each_actor(&self, target: &Tid, mut f: impl FnMut(&Actor, &Grant)) {
-        // an actor's record `expires` ends every grant it holds there (§1.5 Close)
-        let mut f = |m: &Actor, gs: &[Grant]| gs.iter().for_each(|g| f(m, &self.records.closing(m, g)));
+        let mut f = |m: &Actor, gs: &[Grant]| if self.records.is_open(m, self.ts) { gs.iter().for_each(|g| f(m, g)) };
         let over = self.over.filter(|o| has(&o.targets, target));
         for (m, e) in self.edges.actors(target) {
             if over.is_none_or(|o| o.get(m, target).is_none()) {
@@ -325,7 +330,7 @@ impl<'a> View<'a> {
     /// Effective role of `x` on every thing it reaches (spec/permissions.md §1.7 Effective role): the maximum
     /// over paths of the minimum role along the path; a thing is admin of itself.
     pub fn roles_from(&self, x: &Actor) -> BTreeMap<Tid, Role> {
-        self.roles_walk(x, false).0
+        self.roles_walk(x, false)
     }
 
     /// The highest role at which a path from `x` gives may-grant on each thing it reaches
@@ -334,20 +339,17 @@ impl<'a> View<'a> {
     /// the role be granted, so a flagless writer of a thing grants nothing through it, on it
     /// or on what it reaches.
     pub fn may_grant_from(&self, x: &Actor) -> BTreeMap<Tid, Role> {
-        self.roles_walk(x, true).0
+        self.roles_walk(x, true)
     }
 
-    /// `roles_from`, and the earliest `until` of a grant it followed; `lets`: only over grants
-    /// that let grant.
-    fn roles_walk(&self, x: &Actor, lets: bool) -> (BTreeMap<Tid, Role>, Option<Time>) {
-        let mut expires: Option<Time> = None;
+    /// `roles_from`; `lets`: only over grants that let grant.
+    fn roles_walk(&self, x: &Actor, lets: bool) -> BTreeMap<Tid, Role> {
         let mut best: BTreeMap<Actor, Role> = BTreeMap::from([(*x, Role::Admin)]);
         for level in Role::ALL.into_iter().rev() {
             let mut stack: Vec<Actor> = best.iter().filter(|&(_, &r)| r == level).map(|(t, _)| *t).collect();
             while let Some(e) = stack.pop() {
                 self.each_target(&e, |t, grant| {
-                    if grant.alive_at(self.ts) && (!lets || grant.lets_grant()) {
-                        expires = earliest(expires, grant.until);
+                    if !lets || grant.lets_grant() {
                         let (y, v) = (Actor::Thing(*t), level.min(grant.role));
                         if best.get(&y).is_none_or(|&b| v > b) {
                             best.insert(y, v);
@@ -362,13 +364,13 @@ impl<'a> View<'a> {
         crate::count::reached(best.len());
         // counted: tests read how much a role walk reaches
         osis_base::costs::count("perm: roles walked", best.len() as u64);
-        (best.into_iter().filter_map(|(a, r)| Some((a.thing()?, r))).collect(), expires)
+        best.into_iter().filter_map(|(a, r)| Some((a.thing()?, r))).collect()
     }
 
     /// Every actor's effective role on `y` (`roles_from(x)[y]` for each `x`), the widest paths
     /// searched backward from `y` over the edges not in `skip`, each named (target, actor), and
-    /// the earliest `until` of a grant it followed: the answer holds at any later ts before that,
-    /// while no grant on a node it reaches changes.
+    /// the earliest time a record closes an actor it followed: the answer holds at any later ts before
+    /// that, while no grant on a thing it reaches changes.
     pub(crate) fn roles_to(&self, y: &Tid, skip: &BTreeSet<(Tid, Actor)>) -> (BTreeMap<Actor, Role>, Option<Time>) {
         let mut expires: Option<Time> = None;
         let mut best: BTreeMap<_, Role> = BTreeMap::from([(Actor::Thing(*y), Role::Admin)]);
@@ -377,8 +379,8 @@ impl<'a> View<'a> {
             let Some(&level) = best.get(&Actor::Thing(t)) else { continue };
             let mut up = Vec::new();
             self.each_actor(&t, |m, e| {
-                if e.alive_at(self.ts) && !skip.contains(&(t, *m)) {
-                    expires = earliest(expires, e.until);
+                if !skip.contains(&(t, *m)) {
+                    expires = expires.into_iter().chain(self.records.closing(m)).min();
                     up.push((*m, level.min(e.role)));
                 }
             });
@@ -394,9 +396,9 @@ impl<'a> View<'a> {
     }
 
     /// The ways into `y` giving at least `need` (`Ways`): breadth first, backward from `y`, over
-    /// edges alive at the view's `ts` each giving `need` or more (for `Need::MayGrant`, each also
+    /// edges each giving `need` or more (for `Need::MayGrant`, each also
     /// giving admin or carrying the flag: spec/permissions.md §2.3 Path's may-grant), actors
-    /// taken in the order the grant state lists them; with the earliest `until` it followed. A
+    /// taken in the order the grant state lists them; with the earliest time as `roles_to`. A
     /// mint ancestor two or more record grants up reaches a thing by its direct grant only as a hop
     /// marked direct (spec/permissions.md §1.4 Path, Direct mark): ways are the fewest
     /// edges (a descent counts each record grant), then the fewest marked hops, so a far mint
@@ -424,8 +426,8 @@ impl<'a> View<'a> {
             self.each_actor(&t, |m, e| {
                 let gives = e.role >= role && (!lets || e.lets_grant());
                 // a key actor signs as a thing it holds a grant on: a way starts at that thing
-                if let Some(m) = m.thing().filter(|_| e.alive_at(self.ts) && gives) {
-                    expires = earliest(expires, e.until);
+                if let Some(m) = m.thing().filter(|_| gives) {
+                    expires = expires.into_iter().chain(self.records.expires(&m)).min();
                     found.push((m, up.contains(&m)));
                 }
             });

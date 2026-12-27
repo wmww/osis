@@ -22,7 +22,6 @@ use Role::*;
 
 mod boxes;
 mod carried;
-mod finalize;
 mod leaving;
 mod links;
 mod open;

@@ -4,7 +4,7 @@
 //! recorded.
 
 use osis_base::memo::{Stamped, StampedSet};
-use osis_base::{Tid, Time};
+use osis_base::Tid;
 use osis_engine::sync::{Holding, Lost, Unit};
 use osis_sync::Result;
 use osis_sync::leave::{Ground, Leave};
@@ -42,9 +42,6 @@ struct Fake {
     /// Things whose peers were not all told what ended this node's role there.
     untold: StampedSet<Tid>,
     lost: Stamped<Tid, Lost>,
-    now: Stamped<(), u64>,
-    /// Units holding a write of this node's held nowhere else.
-    only_here: StampedSet<Unit>,
     synced: BTreeMap<Unit, Holding>,
     shredded: Vec<Unit>,
     dropped: Vec<Tid>,
@@ -89,14 +86,8 @@ impl Ground for Fake {
     fn keyed(&mut self) -> BTreeSet<Tid> {
         self.lost.keys().copied().collect()
     }
-    fn lost(&mut self, t: &Tid) -> Result<Option<Lost>> {
-        Ok(self.lost.get(t).copied())
-    }
-    fn reached(&mut self, t: Time) -> bool {
-        self.now.get(&()).is_some_and(|n| *n >= t.0)
-    }
-    fn own_safe(&mut self, s: &Unit) -> Result<bool> {
-        Ok(!self.only_here.contains(s))
+    fn lost(&mut self, t: &Tid) -> Option<Lost> {
+        self.lost.get(t).copied()
     }
     fn lose(&mut self, ts: &[Tid]) -> Result<()> {
         for t in ts {
@@ -295,26 +286,6 @@ fn a_loss_is_acted_on_after_a_pass_and_once_passed_on() {
     g.lost.insert(tid(2), Lost::Ended);
     settle(&mut l, &mut g);
     assert_eq!(g.dropped, vec![tid(1), tid(2)], "the self-removal out, none to hear it from");
-}
-
-// spec/keys.md §12: a loss an `until` alone made waits besides until this node's writes there are held
-// elsewhere, or its time.
-#[test]
-fn a_timed_loss_waits_for_own_writes_or_its_time() {
-    for timed_out in [false, true] {
-        let (mut g, mut l) = settled();
-        g.unsourced.insert(read(1));
-        g.only_here.insert(read(1));
-        g.lost.insert(tid(1), Lost::Timed(Time(100)));
-        settle(&mut l, &mut g);
-        assert!(g.dropped.is_empty(), "a write of its own is held here alone");
-        match timed_out {
-            true => _ = g.now.insert((), 100),
-            false => _ = g.only_here.remove(&read(1)),
-        }
-        settle(&mut l, &mut g);
-        assert_eq!(g.dropped, vec![tid(1)], "timed out {timed_out}");
-    }
 }
 
 // spec/sync-set.md §3 (Stopping): at a start, a unit whose rows the store holds outside the sync set

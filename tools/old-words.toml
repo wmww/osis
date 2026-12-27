@@ -90,7 +90,7 @@
 "secret actor" = { now = "key actor", find = '''(?i)\bsecret[ _-]actors?\b|\bunit'?s actor\b''' }
 "signer" = { now = "author; the key that signs: key actor", find = '\b[Ss]igners?\b' }
 "signing chain" = { now = "path", find = '(?i)\bsigning[ _-]?chains?\b' }
-"standing admin" = { now = "untimed admin", find = '(?i)\bstanding[ _-]admins?\b' }
+"standing admin" = { now = "admin", find = '(?i)\bstanding[ _-]admins?\b' }
 "standing for keys" = { now = "has the role", find = '(?i)\bstanding[ _-]for[ _-]keys\b' }
 "standing judgement" = { now = "judged again", find = '(?i)\bstanding[ _-]judge?ments?\b' }
 "stated limit" = { now = "the weaker property itself", find = '(?i)stated[ _-]?limit' }

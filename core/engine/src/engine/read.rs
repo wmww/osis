@@ -5,7 +5,7 @@ use super::{Engine, State};
 use crate::error::{Error, Result};
 use osis_base::{Actor, Ak, Role, Tid, Value};
 use osis_crdt::Fragment;
-use osis_perm::{At, Grant};
+use osis_perm::Grant;
 use osis_schema::RawKey;
 use osis_schema::Codec;
 use std::collections::BTreeMap;
@@ -40,15 +40,16 @@ impl State {
         if self.exists(thing) { self.roster_of(thing) } else { BTreeMap::new() }
     }
 
-    /// `thing`'s roster now, read on the memo clock up to the earliest `until` ahead in it, so a
-    /// memo or follower reading it moves when the clock alone ends a role there, with a wake then
-    /// (`Engine::clock_next`).
+    /// `thing`'s roster now.
     pub(crate) fn roster_of(&self, thing: &Tid) -> BTreeMap<Actor, Grant> {
-        self.time.at(|now| {
-            let r = self.timelines().on(thing).map(|on| on.roster(At::now(crate::flows::ts_at(now)))).unwrap_or_default();
-            let until = r.values().filter_map(|e| e.until).map(|u| u.0).filter(|u| *u > now).min();
-            (r, until)
-        })
+        let mut out = BTreeMap::new();
+        for (a, g) in self.timelines().on(thing).map(|on| on.actors()).unwrap_or_default() {
+            // of several values the highest comes first
+            if !self.expired(&a) {
+                out.entry(a).or_insert(g);
+            }
+        }
+        out
     }
 
     /// `actor`'s grant on `thing` now, as `roster_of` reads it, without reading the rest.
@@ -58,10 +59,14 @@ impl State {
 
     /// `grant_now`, whether or not `thing` was destroyed: who had a role on it is told of that.
     pub(crate) fn grant_held(&self, thing: &Tid, actor: &Actor) -> Option<Grant> {
-        self.time.at(|now| {
-            let e = self.timelines().on(thing).and_then(|on| on.grant_at(actor, None)).filter(|e| e.alive_at(Some(crate::flows::ts_at(now))));
-            (e, e.and_then(|e| e.until).map(|u| u.0).filter(|u| *u > now))
-        })
+        self.timelines().on(thing).and_then(|on| on.grant_at(actor, None)).filter(|_| !self.expired(actor))
+    }
+
+    /// The actors whose grant on `thing` gave a role and gives none now, as `Timeline::once_granted` has them.
+    pub(crate) fn ended_on(&self, thing: &Tid) -> BTreeMap<Actor, (bool, Option<osis_perm::Point>, Role)> {
+        let mut out = self.timelines().on(thing).map(|on| on.once_granted()).unwrap_or_default();
+        out.retain(|a, _| self.grant_held(thing, a).is_none());
+        out
     }
 }
 

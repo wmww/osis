@@ -1479,8 +1479,8 @@ mod tests {
     }
 
     // The time a judgement reads (`Clock::now`) holds only as far as the
-    // judgement bounded it: unbounded (outside every `at` and `bound`), any move of the clock
-    // moves it; inside an `at` or while a `bound` lives, only reaching that deadline does.
+    // judgement bounded it: unbounded (outside every `at`), any move of the clock
+    // moves it; inside an `at`, only reaching that deadline does.
     #[test]
     fn a_time_read_unbounded_moves_with_the_clock() {
         let mut c = Clock::default();
@@ -1489,25 +1489,21 @@ mod tests {
         let read = |c: &Clock, k: u8| match k {
             1 => c.now() / 100,
             2 => c.at(|now| (now / 100, Some(100))),
-            3 => {
-                let _b = c.bound(|_| Some(100));
-                c.now() / 100
-            }
             _ => c.at(|now| (now / 100, Some(100))) + c.now() / 100,
         };
-        for k in 1..=4 {
+        for k in 1..=3 {
             e.want(k);
         }
         for k in e.due() {
             e.settle(&k, || read(&c, k));
         }
         c.set(11);
-        assert_eq!(e.due(), [1, 4], "unbounded: every move; bounded: not before 100");
-        for k in [1, 4] {
+        assert_eq!(e.due(), [1, 3], "unbounded: every move; bounded: not before 100");
+        for k in [1, 3] {
             e.settle(&k, || read(&c, k));
         }
         c.set(100);
-        assert_eq!(e.due(), [1, 2, 3, 4]);
+        assert_eq!(e.due(), [1, 2, 3]);
     }
 
     // notes/engine.md, Derived values. Debug builds with the comparison

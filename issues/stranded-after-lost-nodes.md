@@ -5,7 +5,7 @@
 
 Replay: `OSIS_WORLD_START=125196728380 OSIS_WORLD_SEEDS=1 cargo test -p osis --test it -- --ignored --exact promises::promises_hold_of_any_history_plain`. No device is lost there: `Lose(2)` cuts one connection. 30 s later the two meet again and the reader reads on.
 
-Seed 475716234101 ends with the same notification after a longer run with a fork. Not traced: check it once this is fixed.
+Seeds 475716234101 and 623275088345 end with the same notification after longer runs with a fork. Not traced: check them once this is fixed.
 
 ## Smallest example
 Three nodes; 0 and 1 know only 2.

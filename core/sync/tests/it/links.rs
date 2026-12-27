@@ -58,14 +58,14 @@ fn a_link_text_never_moves_another_things_unit() {
 }
 
 // spec/links.md §2 (Redeem: the link has ended, and the redeemer stops there, when a held
-// role history shows L's grant removed): a link finalized before it is redeemed answers `Never`
+// role history shows L's grant removed): a link ended before it is redeemed answers `Never`
 // and keeps nothing.
 #[test]
 fn an_ended_link_is_not_redeemed() {
     let mut w = two_nodes();
     let p0 = w.node(0).profile.unwrap();
     let link = w.make_link(0, p0, Role::Read);
-    w.write(0, |e| e.finalize_link(&link.k)).unwrap();
+    w.write(0, |e| e.end_link(&link.k)).unwrap();
     assert!(w.engine(0).link_ended(&link));
     assert!(matches!(w.redeem(0, &link), Waiting::Never(_)));
 }
@@ -108,24 +108,6 @@ fn a_joiner_leaves_k_once_k_left_the_target() {
     }
 }
 
-// spec/links.md §3 (joiner's leave: K's grant on the target past `until`): node 0 gives K's
-// grant on its profile an `until` a minute ahead; once it passes, by time alone, node 1's account
-// leaves K.
-#[test]
-fn a_joiner_leaves_k_once_its_grant_on_the_target_expired() {
-    let (mut w, link) = redeemed();
-    w.expect_lost(1);
-    let a1 = w.node(1).account.unwrap();
-    let until = osis_base::Time(w.now().0 + 60_000);
-    let grant = osis_schema::core_types::Grant { role: Role::Read, until: Some(until), may_grant: false, retain: false, floor: None, keys: None };
-    w.write(0, |e| e.grant(&link.target, link.k, &grant)).unwrap();
-    w.run();
-    assert!(w.now() >= until, "the run reached the expiry");
-    for i in 0..2 {
-        assert!(!w.engine(i).roster(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "node {i}: node 1's account still holds K");
-    }
-}
-
 // spec/links.md §3 (Joiner's leave): the held role history read as it shows K's grant on the
 // target now: node 0, cut off from node 1, takes K off its profile and grants it again; once
 // healed node 1 holds K's grant alive and its account stays in K (a hostile ordering of the
@@ -143,23 +125,6 @@ fn a_joiner_stays_when_k_was_granted_again_before_it_heard() {
     for i in 0..2 {
         assert!(w.engine(i).roster(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "node {i}: node 1's account left K");
     }
-}
-
-// spec/links.md §3 (joiner's leave: K's grant on the target past `until`, judged by the
-// node's own clock): as above, but node 1 is cut off from node 0 once it holds the grant, so
-// nothing arrives: the `until` passing alone makes node 1's account leave K there.
-#[test]
-fn a_joiner_leaves_k_by_its_clock_alone() {
-    let (mut w, link) = redeemed();
-    let a1 = w.node(1).account.unwrap();
-    let until = osis_base::Time(w.now().0 + 60_000);
-    let grant = osis_schema::core_types::Grant { role: Role::Read, until: Some(until), may_grant: false, retain: false, floor: None, keys: None };
-    w.write(0, |e| e.grant(&link.target, link.k, &grant)).unwrap();
-    w.advance(1000);
-    assert!(w.engine(1).roster(&link.target).contains_key(&osis_base::Actor::Thing(link.k)) && w.engine(1).roster(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "node 1 holds the grant, joined");
-    w.partition(0, 1);
-    w.advance(120_000);
-    assert!(!w.engine(1).roster(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "node 1's account still holds K");
 }
 
 // spec/sync-judgement.md §3 (required set: certificates the same at every node),
@@ -560,12 +525,12 @@ fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread() {
     assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), want, "node 2 reads T through node 1");
 }
 
-// spec/links.md §4 (Finalized: a sharer node finalizes an expired link once a complete pass
-// of K's units ended after `until`): node 0's link expires; with nothing else moving, node 0
-// finalizes it at its `until` (the memo clock's wake), and node 1, the joiner, holds the removal.
+// spec/links.md §4 (Sharer's removal: once the link's end date has come, after a complete pass of K's units), §2 (The
+// link has ended): with nothing else moving, node 0 ends its link at its end date (the memo clock's wake), and node 1,
+// the joiner, stays and holds the removal. Node 2, redeeming it cut off from both, stops at that date by its own clock.
 #[test]
-fn an_expired_link_is_finalized_by_its_sharer() {
-    let mut w = two_nodes();
+fn a_link_ends_at_its_end_date() {
+    let mut w = three_nodes();
     let (p0, a0, a1) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap());
     let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.map.items(0), &[]);
     let until = osis_base::Time(w.now().0 + 4 * 3_600_000);
@@ -575,23 +540,33 @@ fn an_expired_link_is_finalized_by_its_sharer() {
     assert_eq!(w.redeem(1, &link), Waiting::Pending);
     w.run();
     assert!(w.engine(1).roster(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "joined");
-    assert!(w.now() < until && w.engine(0).held_links().unwrap().len() == 1, "not finalized before `until`");
-    w.jump(until.0 - w.now().0);
+    assert!(w.now() < until && w.engine(0).held_links().unwrap().len() == 1, "not ended before its date");
+    // (a run goes on past the hour)
+    w.advance(until.0 - w.now().0 - 60_000);
+    w.partition(0, 2);
+    w.partition(1, 2);
+    assert_eq!(w.redeem(2, &link), Waiting::Pending);
+    w.advance(50_000);
+    assert!(w.node(2).node.redeeming(&link.k), "still redeemed before its date");
+    w.advance(10_000);
+    assert!(!w.node(2).node.redeeming(&link.k) && matches!(w.redeem(2, &link), Waiting::Never(_)));
+    w.heal();
     w.run();
-    assert!(w.engine(0).held_links().unwrap().is_empty(), "finalized: the seed thing went");
+    assert!(w.engine(0).held_links().unwrap().is_empty(), "ended: the seed thing went");
     for i in [0, 1] {
+        assert!(w.engine(i).roster(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "node {i}: the joiner stays");
         let tl = w.engine(i).core.timelines().get(&link.k).cloned().unwrap();
         assert!(tl.edges_at(None).get(&osis_base::Actor::Key(l), &link.k).is_none(), "node {i}: L removed");
     }
 }
 
-/// The race flipped by the sharer's finalization (spec/links.md §1 Single use, Finalized;
+/// The race flipped by the sharer's removal (spec/links.md §1 Single use, §4 Sharer's removal;
 /// spec/validity.md §1): node 0 has a sibling node 3, which holds the link and goes off. Node 2 redeems node 0's
 /// single-use link first, cut off from node 0; node 1 later, its join reaching node 0. Node 0
-/// owes the finalization but waits for a complete pass of K's unit, which waits for node 3 (a peer
+/// owes the removal but waits for a complete pass of K's unit, which waits for node 3 (a peer
 /// whose record holds it) up to `PASS_WAIT_MS`. Meanwhile node 1, cut off from node 0, hears node
 /// 2's join and loses by its view. At the wait's end node 0, holding node 1's join alone,
-/// finalizes by its duty (sync's `Life`): its frontier drops node 2's. Then every node but node 3
+/// ends the link by its duty (sync's `Life`): its frontier drops node 2's. Then every node but node 3
 /// is reachable again, and run to quiet. Node 1 lost its role, but its join may still stand, so
 /// it keeps dialing the sharer (`Engine::join_unsettled`). Returns the world, the link, node 1's
 /// and node 2's accounts. Built once per process (`fixture_with`).
@@ -604,7 +579,7 @@ fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
     let mut w = three_nodes();
     w.ears.log.raced = true;
     // node 2 may be told stranded on K and the target (spec/sync-status.md §4) while node 0 is cut off; node 1
-    // loses both by its own view until the finalization, and node 2 by it
+    // loses both by its own view until the removal, and node 2 by it
     w.expect_lost(1);
     w.expect_lost(2);
     w.expect_stranded(2);
@@ -628,7 +603,7 @@ fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
     w.redeem(1, &link);
     w.advance(60_000);
     assert!(w.engine(0).roster(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "node 1's join at the sharer");
-    assert_eq!(w.engine(0).held_links().unwrap().len(), 1, "node 0 waits for node 3 before it finalizes");
+    assert_eq!(w.engine(0).held_links().unwrap().len(), 1, "node 0 waits for node 3 before it ends the link");
     w.partition(0, 1);
     w.rejoin(1, 2);
     w.discover(1, 2);
@@ -641,7 +616,7 @@ fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
     w.advance(60_000);
     assert!(!w.engine(1).roster(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "node 1 lost by its view");
     w.run();
-    assert!(w.engine(0).held_links().unwrap().is_empty(), "node 0 finalized at the wait's end: the seed thing went");
+    assert!(w.engine(0).held_links().unwrap().is_empty(), "node 0 ended it at the wait's end: the seed thing went");
     w.heal();
     w.run();
     (w, (link, a1, a2))
@@ -649,10 +624,10 @@ fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
 
 // spec/links.md §1 (Single use), §2 (First contact), spec/validity.md §1, spec/keys.md §12 (Lost): the
 // flipped race's winner, which dropped K's keys and units, its grant void, kept the
-// link's peers, so the finalization reaches it; it holds its grant, fetches what it dropped and
+// link's peers, so the removal reaches it; it holds its grant, fetches what it dropped and
 // reads K again (`race_flipped`).
 #[test]
-fn a_single_use_race_flipped_by_the_finalization_reads_again() {
+fn a_single_use_race_flipped_by_the_sharer_reads_again() {
     let (mut w, link, a1, a2) = race_flipped();
     for i in [0, 1] {
         let r = w.engine(i).roster(&link.k);
@@ -670,9 +645,9 @@ fn a_single_use_race_flipped_by_the_finalization_reads_again() {
 }
 
 // spec/links.md §1 (Single use), spec/sync-opens.md §6: the flipped race's loser is told the
-// finalization that drops its join (`race_flipped`), and acts through K no more.
+// removal that drops its join (`race_flipped`), and acts through K no more.
 #[test]
-fn a_single_use_race_flipped_by_the_finalization_reaches_its_loser() {
+fn a_single_use_race_flipped_by_the_sharer_reaches_its_loser() {
     let (mut w, link, a1, a2) = race_flipped();
     w.advance(3_600_000);
     assert!(w.engine(0).roster(&link.k).contains_key(&osis_base::Actor::Thing(a1)));

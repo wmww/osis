@@ -467,7 +467,7 @@ fn sharing_commands_local_plan_cli_4() {
     // minted with the account as admin, its one holder
     let g = s.thing();
     let grants = s.ok(&["grants", &g]).out;
-    let account = grants.strip_suffix(" admin -\n").expect("the account alone").to_string();
+    let account = grants.strip_suffix(" admin\n").expect("the account alone").to_string();
     assert_eq!(account, s.me(), "me: the account");
     assert_ne!(account, s.node(), "the account is not the node");
     assert_eq!(s.ok(&["node", "ls"]).line(), format!("{} admin", s.node()), "this node alone, an admin node");
@@ -792,7 +792,7 @@ fn expiry_admin_and_splice_commands() {
     assert_ne!(s.code(&["create", "--admin", &t, "t:x.0", "1"]), 0, "no actor");
     let made = s.ok(&["create", "--admin", &g, "t:x.0", "1"]).line().to_string();
     let gs = s.ok(&["grants", &made]).out;
-    assert!(gs.lines().any(|l| l.starts_with(&format!("{g} admin "))), "{gs}");
+    assert!(gs.lines().any(|l| l == format!("{g} admin")), "{gs}");
     assert_ne!(s.code(&["create", "--admin", &g[..g.len() - 1], "t:x.0", "1"]), 0, "a malformed admin");
     let schema = s.ok(&["create", "t:made.0", "true"]).line().to_string();
     assert_eq!(s.code(&["op", &schema, "t:made.0", "", "splice"]), 2, "a range");

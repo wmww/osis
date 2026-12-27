@@ -82,7 +82,7 @@ Each call is one role commit made locally.
 - `actors` lists who holds a role, by every way; a node's own key actor is not listed behind its node root. What this node does not know of an actor reads `ActorKind::Unknown`, never a guess. That grants are not shown it does not say (issues/grants-not-shown-read-empty.md).
 
 ### The last admin
-A call that would leave a thing with no **untimed admin** is refused (`LeavesNoAdmin`) unless it says that is meant. It is an option, not a second call. No reader judges it, so two admins leaving at once can still leave a thing with none (spec/permissions.md §1.6).
+A call that would leave a thing with no admin is refused (`LeavesNoAdmin`) unless it says that is meant. It is an option, not a second call. No reader judges it, so two admins leaving at once can still leave a thing with none (spec/permissions.md §1.6).
 
 ### Forks
 Settled per node, never as a data write. `forks()` lists the open ones, `choose_side` takes one, and a notification tells of each. With no side taken the thing is pending: every read or write of it, and of what it holds roles on, fails `Pending`, its own error so an app can offer the choice. Whether the list should be data: issues/fork-state-on-the-node-root.md.

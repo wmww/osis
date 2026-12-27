@@ -6,7 +6,7 @@
 
 use super::made;
 use super::{cid, commit, ms, own, t};
-use osis_base::{Ak, Actor, CommitId, Role, KeyActorId, Tid, Ts, Time};
+use osis_base::{Ak, Actor, CommitId, Role, KeyActorId, Tid, Ts};
 use osis_perm::paths::{Changed, Commit, Content, Delta, DeltaClass, GrantWrite, Part, PartKind, Paths, Right, Verdict};
 use osis_perm::{Grant, Frontier, WriteId};
 use roles_model::Rng;
@@ -84,25 +84,6 @@ fn a_part_is_taken_before_its_commits_own_path_part() {
     assert_eq!(p.applies(&WriteId(cid(2), 1)), Some(true), "the grant");
 }
 
-// spec/permissions.md §2.3 Finalize: a finalize is a frontier-less removal of ANOTHER actor's grant.
-// Z, admin on A, holding admin on T1 until 3, grants N5 write on T1 at 2, then removes its own
-// ended grant along [A] carrying no frontier: no finalize, and an explicit one takes nobody down without its
-// list (spec/commits.md §2), so N5's grant stands.
-#[test]
-fn a_frontier_less_removal_of_the_authors_own_grant_applies_nothing() {
-    const N5: u32 = 4;
-    let timed = Some(Grant { until: Some(Time(3)), ..Grant::new(Role::Admin) });
-    let commits = [
-        commit(1, ms(1), H, vec![grant(A, &[], Z, Some(Grant::new(Role::Admin)), Some(&[]))]),
-        commit(2, ms(1), H, vec![grant(T1, &[A], Z, timed, Some(&[]))]),
-        commit(3, ms(2), Z, vec![grant(T1, &[], N5, Some(Grant::new(Role::Write)), Some(&[]))]),
-        commit(4, ms(5), Z, vec![grant(T1, &[A], Z, None, None)]),
-    ];
-    let p = robust(&records(), &commits, &mut Rng(1));
-    assert_eq!(p.applies(&WriteId(cid(4), 0)), Some(false));
-    assert_eq!(p.applies(&WriteId(cid(3), 0)), Some(true));
-}
-
 // spec/permissions.md §1.4 Path, §2: hostile shapes judge without panicking, read alike
 // however they arrive, and reach no role they should not.
 #[test]
@@ -142,21 +123,20 @@ fn hostile_shapes_judge_alike_without_panicking() {
         commit(5, ms(5), H, vec![grant(A, &[], Y, None, Some(&[]))]),
     ];
     robust(&cyc, &actors, &mut rng);
-    // extreme times: ts 0 and the greatest; an `until` in the past, at the ts, far ahead
-    let until = |u: u64| Some(Grant { until: Some(Time(u)), ..Grant::new(Role::Admin) });
+    // extreme times: ts 0 and the greatest
     let times = [
-        commit(1, Ts::ZERO, H, vec![grant(A, &[], Y, until(0), Some(&[]))]),
-        commit(2, Ts::ZERO, H, vec![grant(A, &[], Z, until(u64::MAX), Some(&[]))]),
-        commit(3, ms(5), H, vec![grant(A, &[], 30, until(5), Some(&[])), grant(A, &[], 31, until(4), Some(&[]))]),
+        commit(1, Ts::ZERO, H, vec![grant(A, &[], Y, admin, Some(&[]))]),
+        commit(2, Ts::ZERO, H, vec![grant(A, &[], Z, admin, Some(&[]))]),
+        commit(3, ms(5), H, vec![grant(A, &[], Y, None, Some(&[]))]),
         commit(4, Ts::MAX, Z, vec![grant(A, &[], Y, None, None)]),
         commit(5, Ts::MAX, Y, vec![grant(A, &[], 40, admin, Some(&[]))]),
     ];
     let p = robust(&records(), &times, &mut rng);
-    assert_eq!(p.applies(&WriteId(cid(5), 0)), Some(false), "Y's grant ended at 0");
+    assert_eq!(p.applies(&WriteId(cid(5), 0)), Some(false), "Y's grant ended at 5");
 }
 
 /// A random soup of parts over 8 things: records with cycles, paths repeating things, any actor,
-/// value (`until`, may-grant, floor), frontier (naming any commit, held or not), deltas of every
+/// value (may-grant, floor), frontier (naming any commit, held or not), deltas of every
 /// class; several parts per commit; ties in `ts` and author.
 pub(super) fn soup(i: u64) -> (BTreeMap<Tid, Actor>, Vec<Commit>) {
     let mut r = Rng(i);
@@ -202,9 +182,7 @@ pub(super) fn soup(i: u64) -> (BTreeMap<Tid, Actor>, Vec<Commit>) {
             } else {
                 let value = (r.below(4) > 0).then(|| Grant {
                     role: role(&mut r),
-                    until: (r.below(3) == 0).then(|| Time(r.below(8) as u64)),
                     may_grant: r.below(2) == 0,
-                    retain: false,
                     floor: (r.below(6) == 0).then(|| r.below(3) as u64),
                 });
                 let frontier = (r.below(4) > 0).then(|| Frontier::new((0..r.below(4)).map(|_| cid(r.below(40) as u64))));

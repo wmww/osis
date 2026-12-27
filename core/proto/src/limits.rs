@@ -59,7 +59,7 @@ pub const MAX_MESSAGE_ITEMS: usize = 1 << 20;
 
 // Node policy (spec/wire.md §2) the sync side applies. `TOMBSTONE_LIFETIME_MS` is
 // `osis_base::format`'s, `RECORD_BUDGET` and `INCARNATIONS_KEPT` osis-store's, `MAX_DELIVERED`
-// and `LOST_HEARD_WAIT_MS` the engine's, where each is used.
+// the engine's, where each is used.
 
 /// How long a complete pass waits for a peer whose record holds the unit: recommended
 /// 1 hour (spec/wire.md §2, spec/sync-status.md §1).

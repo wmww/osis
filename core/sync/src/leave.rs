@@ -13,8 +13,7 @@
 //! (`Opens::passed_on`), or while an own self-removal there is not out. Three things go so, each judged by one
 //! `Effects` key over stamped reads:
 //!
-//! - a **loss** of read on a thing (`Engine::lost`): its keys and content (`Engine::lose`). One an `until` alone
-//!   made waits besides for this node's writes there to be held elsewhere, or its time;
+//! - a **loss** of read on a thing (`Engine::lost`): its keys and content (`Engine::lose`);
 //! - a thing that **left** the node closure (`Engine::left_closure`): released (`Engine::released`), its loss
 //!   acted on before;
 //! - a **unit** out of what this node syncs: its store's rows shredded. A wanted thing's goes at once, as does one
@@ -28,7 +27,7 @@
 //! Nothing here is durable: the store's holdings are, with its rows, so a start judges again what a crash cut.
 
 use crate::opens::Opens;
-use crate::types::{FromEngine, Result, SourceClass, Unit, opens};
+use crate::types::{FromEngine, Result, SourceClass, Unit};
 use osis_base::Tid;
 use osis_base::memo::{Effects, Feed, Stamped};
 use osis_engine::sync::{Holding, Lost};
@@ -65,11 +64,7 @@ pub trait Ground {
     /// The things this node held keys of at the start.
     fn keyed(&mut self) -> BTreeSet<Tid>;
     /// This node's loss of read on T, where it has one to act on (`Engine::lost`).
-    fn lost(&mut self, t: &Tid) -> Result<Option<Lost>>;
-    /// The clock reached `t`.
-    fn reached(&mut self, t: osis_base::Time) -> bool;
-    /// Whether this node's writes under S are held elsewhere, or no peer is to be waited for there.
-    fn own_safe(&mut self, s: &Unit) -> Result<bool>;
+    fn lost(&mut self, t: &Tid) -> Option<Lost>;
     /// Acts on the losses of `ts`, and on what copies their ways keep no more (`Engine::lose`).
     fn lose(&mut self, ts: &[Tid]) -> Result<()>;
     /// Whether a kept copy hangs on nothing any more (`Engine::copies_due`).
@@ -223,7 +218,7 @@ impl Leave {
                 break;
             }
             let losing = &mut self.losing;
-            match self.lost.try_settle(&t, || loss_due(g, &t, losing))? {
+            match self.lost.settle(&t, || loss_due(g, &t, losing)) {
                 Some((_, true)) => {
                     self.goes(g, &t)?;
                     due.push(t);
@@ -356,14 +351,10 @@ impl Leave {
 }
 
 /// Whether T's loss is to be acted on now (spec/keys.md §12), noting when one was first found.
-fn loss_due(g: &mut impl Ground, t: &Tid, losing: &mut Stamped<Tid, Going>) -> Result<bool> {
-    let Some(loss) = g.lost(t)? else {
+fn loss_due(g: &mut impl Ground, t: &Tid, losing: &mut Stamped<Tid, Going>) -> bool {
+    if g.lost(t) != Some(Lost::Ended) {
         losing.remove(t);
-        return Ok(false);
-    };
-    if loss == Lost::Leaving {
-        losing.remove(t);
-        return Ok(false);
+        return false;
     }
     let (since, units) = match losing.get(t) {
         Some(x) => x.clone(),
@@ -374,19 +365,7 @@ fn loss_due(g: &mut impl Ground, t: &Tid, losing: &mut Stamped<Tid, Going>) -> R
             x
         }
     };
-    if !heard(g, &units, since) || !g.passed_on(t) {
-        return Ok(false);
-    }
-    let Lost::Timed(until) = loss else { return Ok(true) };
-    if g.reached(until) {
-        return Ok(true);
-    }
-    for s in &units {
-        if !g.own_safe(s)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    heard(g, &units, since) && g.passed_on(t)
 }
 
 /// Whether T, which left the node closure, is to be released now, noting when it was first found to have left.
@@ -406,7 +385,7 @@ fn release_due(g: &mut impl Ground, t: &Tid, releasing: &mut Stamped<Tid, Going>
     // Invariant (convergence): a unit carrying an own self-removal syncs until the removal is held
     // elsewhere or no peer is to be waited for there: the engine's own word, never a peer's
     // one whose loss waits still goes with it (`lose`)
-    Ok(heard(g, &units, since) && g.passed_on(t) && !units.iter().any(|s| g.removal_waits(s)) && g.lost(t)?.is_none())
+    Ok(heard(g, &units, since) && g.passed_on(t) && !units.iter().any(|s| g.removal_waits(s)) && g.lost(t).is_none())
 }
 
 /// The cursors of `Live`.
@@ -479,14 +458,8 @@ impl Ground for Live<'_, '_> {
     fn keyed(&mut self) -> BTreeSet<Tid> {
         self.cx.engine.keyed_things()
     }
-    fn lost(&mut self, t: &Tid) -> Result<Option<Lost>> {
-        self.cx.engine.lost(t).local()
-    }
-    fn reached(&mut self, t: osis_base::Time) -> bool {
-        self.cx.engine.reached(t)
-    }
-    fn own_safe(&mut self, s: &Unit) -> Result<bool> {
-        Ok(!self.opens.waited(s, |_, _| false) || own_elsewhere(self.cx.engine, self.cx.store, s)?)
+    fn lost(&mut self, t: &Tid) -> Option<Lost> {
+        self.cx.engine.lost(t)
     }
     fn lose(&mut self, ts: &[Tid]) -> Result<()> {
         self.cx.engine.lose(ts).local().map(drop)
@@ -517,25 +490,4 @@ impl Ground for Live<'_, '_> {
         self.cx.engine.shredding(&alone).local()?;
         self.cx.store.shred(s)
     }
-}
-
-/// Each body of this node's own commits with an entry under S is held elsewhere: one of its
-/// entries there (those ending as it does) recorded so (`Store::elsewhere`, status's durable mark, spec/sync-status.md §2).
-/// Stamped reads.
-fn own_elsewhere(engine: &mut osis_engine::Engine, store: &crate::store::Store, s: &Unit) -> Result<bool> {
-    if !store.holding(s).is_some_and(|h| opens(h) || h == Holding::Kept) {
-        return Ok(true);
-    }
-    for c in engine.own_commits(s).local()?.iter() {
-        let mut held = BTreeMap::new();
-        for b in engine.commit_blobs(c).local()?.iter() {
-            if store.entry(s, b)?.is_some() {
-                *held.entry(engine.blob_body(b)).or_insert(false) |= store.elsewhere(s, b)?;
-            }
-        }
-        if held.values().any(|h| !h) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
 }

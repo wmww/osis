@@ -12,7 +12,6 @@
 
 use super::parts::{giving, slot, taking, Act, Key, Need, Parts, Slot, ADMIN, E, END, FIRST};
 use osis_base::flat::{Map, Set, SetMap};
-use osis_base::Ts;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -108,10 +107,9 @@ impl Reading {
         all.into_iter().flatten().chain(live.into_iter().flatten())
     }
 
-    /// Whether what `e` gives just before `k`, read at `ts` (`None`: with every `until` counted as removed), meets `need`
-    /// (spec/validity.md §1.4 Given, Strikes, Close, Making).
-    pub fn has(&self, p: &Parts, s: &impl Sight, e: E, need: Need, k: Key, ts: Option<Ts>) -> bool {
-        self.acting(p, s, e, k) && self.given(p, s, e, need, FIRST, k, ts, self.closers(p, e, k).collect())
+    /// Whether what `e` gives just before `k` meets `need` (spec/validity.md §1.4 Given, Strikes, Close, Making).
+    pub fn has(&self, p: &Parts, s: &impl Sight, e: E, need: Need, k: Key) -> bool {
+        self.acting(p, s, e, k) && self.given(p, s, e, need, FIRST, k, self.closers(p, e, k).collect())
     }
 
     /// Whether `e`'s actor holds roles just before `k`: made one, and not closed.
@@ -123,10 +121,10 @@ impl Reading {
     #[allow(clippy::too_many_arguments)]
     /// `has` of `e`'s writes alone, those that take below `from` disregarded. `cuts`: undecided takings that would take from what
     /// asks besides.
-    pub fn given(&self, p: &Parts, s: &impl Sight, e: E, need: Need, from: Key, k: Key, ts: Option<Ts>, mut cuts: Vec<Act>) -> bool {
+    pub fn given(&self, p: &Parts, s: &impl Sight, e: E, need: Need, from: Key, k: Key, mut cuts: Vec<Act>) -> bool {
         for x in self.seen(p, s, e, FIRST, k).rev() {
             let it = p.it(x);
-            let met = need.met(super::parts::at(it.value.as_ref(), ts));
+            let met = need.met(it.after());
             if met && it.gives().is_some() && s.helps(giving(x)) {
                 return !s.sure_of(&cuts);
             }
@@ -153,7 +151,7 @@ impl Reading {
 
     fn ways_on(&self, p: &Parts, a: Act, e: E, need: Need) -> Vec<(Option<Act>, Vec<Act>)> {
         let it = p.it(slot(a));
-        let (k, ts, sure) = (it.key.first(), Some(it.ts()), By(|_| false, |x| self.verdict(x) == Verdict::Stands, false));
+        let (k, sure) = (it.key.first(), By(|_| false, |x| self.verdict(x) == Verdict::Stands, false));
         let mut out = vec![];
         let mut cuts: Vec<Act> = self.later(p, &sure, a, e, need).collect();
         if !self.acting(p, &sure, e, k) || cuts.iter().any(|&x| sure.strikes(x)) {
@@ -163,7 +161,7 @@ impl Reading {
         cuts.extend(self.closers(p, e, k));
         for x in self.on(e, FIRST, k).rev() {
             let it = p.it(x);
-            let met = need.met(super::parts::at(it.value.as_ref(), ts));
+            let met = need.met(it.after());
             if met && it.gives().is_some() && self.verdict(giving(x)) != Verdict::Falls {
                 out.push((Some(giving(x)), cuts.clone()));
             }
@@ -282,15 +280,9 @@ impl Reading {
     /// Whether `a` stands as `s` reads the acts; `against` reads them the other way, for a condition.
     fn holds(&self, p: &Parts, a: Act, s: &impl Sight, against: &impl Sight) -> bool {
         let it = p.it(slot(a));
-        let (k, ts) = (it.key.first(), Some(it.ts()));
-        p.needs(a).all(|(e, need)| self.has(p, s, e, need, k, ts) && !self.later(p, s, a, e, need).any(|x| s.strikes(x))) && {
-            let bare = || !self.has(p, against, it.e, Need::Role(osis_base::Role::Read), k, ts);
-            match a == giving(slot(a)) {
-                true if it.finalize => bare(),
-                true if it.by_flag() => s.helps(taking(slot(a))) || bare(),
-                _ => true,
-            }
-        }
+        let k = it.key.first();
+        p.needs(a).all(|(e, need)| self.has(p, s, e, need, k) && !self.later(p, s, a, e, need).any(|x| s.strikes(x)))
+            && (a != giving(slot(a)) || !it.by_flag() || s.helps(taking(slot(a))) || !self.has(p, against, it.e, Need::Role(osis_base::Role::Read), k))
     }
 
     /// `a`'s verdict by its reasons, each act of rank `below` or more read as open.
@@ -319,13 +311,13 @@ impl Reading {
         }
         // a condition: that its own lowering stands, or the grant gives nothing
         let word = self.verdict(taking(slot(a)));
-        if a == giving(slot(a)) && (it.finalize || it.by_flag()) && word != Verdict::Stands {
+        if a == giving(slot(a)) && it.by_flag() && word != Verdict::Stands {
             let (sure, may) = (By(|x| self.verdict(x) == Verdict::Stands, |x| self.verdict(x) != Verdict::Falls, false), By(|x| self.verdict(x) != Verdict::Falls, |x| self.verdict(x) == Verdict::Stands, false));
             let read = Need::Role(osis_base::Role::Read);
-            let (k, ts) = (it.key.first(), Some(it.ts()));
-            if self.has(p, &may, it.e, read, k, ts) {
+            let k = it.key.first();
+            if self.has(p, &may, it.e, read, k) {
                 out.extend((word == Verdict::Open).then_some(taking(slot(a))));
-                if !self.has(p, &sure, it.e, read, k, ts) {
+                if !self.has(p, &sure, it.e, read, k) {
                     self.waits_on(p, it.key, it.e, read, &mut out);
                 }
             }
@@ -335,7 +327,7 @@ impl Reading {
 
     /// The undecided acts that decide whether `e` meets `need` just before `key`'s commit, into `out`; whether it may.
     fn waits_on(&self, p: &Parts, key: Key, e: E, need: Need, out: &mut BTreeSet<Act>) -> bool {
-        let (k, ts) = (key.first(), Some(key.ts));
+        let k = key.first();
         if !p.acting(e, k) {
             return false;
         }
@@ -353,7 +345,7 @@ impl Reading {
         };
         for x in self.on(e, FIRST, k).rev() {
             let it = p.it(x);
-            let met = need.met(super::parts::at(it.value.as_ref(), ts));
+            let met = need.met(it.after());
             if met && it.gives().is_some() {
                 match self.verdict(giving(x)) {
                     Verdict::Stands => give(None, &mut cuts),
@@ -408,7 +400,7 @@ impl Reading {
             };
             let s = By(helps, strikes, true);
             let it = p.it(slot(a));
-            let holds = p.needs(a).all(|(e, need)| self.has(p, &s, e, need, it.key.first(), Some(it.ts())) && !self.later(p, &s, a, e, need).any(|x| s.strikes(x)))
+            let holds = p.needs(a).all(|(e, need)| self.has(p, &s, e, need, it.key.first()) && !self.later(p, &s, a, e, need).any(|x| s.strikes(x)))
                 && gives.is_none_or(|gives| a != giving(slot(a)) || !it.by_flag() || s.helps(taking(slot(a))) || !gives(a));
             let ask = ask.into_inner();
             if holds || ask.is_empty() {
@@ -439,7 +431,7 @@ impl Reading {
             let leaves = |x: Act| self.settled(x).unwrap_or_else(|| self.standing(p, x, &left, &|a| self.settled(a), &mine, None));
             let gives = |a: Act| {
                 let it = p.it(slot(a));
-                self.has(p, &By(leaves, mine, true), it.e, Need::Role(osis_base::Role::Read), it.key.first(), Some(it.ts()))
+                self.has(p, &By(leaves, mine, true), it.e, Need::Role(osis_base::Role::Read), it.key.first())
             };
             let fixed = |x: Act| self.settled(x).or_else(|| (!ground(x)).then_some(false));
             let keep: Vec<Act> = set.iter().copied().filter(|&a| self.standing(p, a, &held, &fixed, &leaves, Some(&gives))).collect();
@@ -467,13 +459,13 @@ impl Reading {
         }
         while let Some(a) = todo.pop() {
             let it = p.it(slot(a));
-            let (k, ts) = (it.key.first(), Some(it.ts()));
+            let k = it.key.first();
             // (its own lowering is an admin's word for it)
             let mut up: Vec<Act> = if it.by_flag() && a == giving(slot(a)) { vec![taking(slot(a))] } else { vec![] };
             for (e, need) in p.needs(a).filter(|x| p.acting(x.0, k)) {
                 let mut given = p.ed(e).record && need.met((ADMIN, ADMIN));
                 for (_, x) in p.ed(e).on.range((FIRST, 0)..(k, 0)) {
-                    let met = need.met(super::parts::at(p.it(*x).value.as_ref(), ts));
+                    let met = need.met(p.it(*x).after());
                     if met && p.it(*x).gives().is_some() {
                         given = true;
                         up.push(giving(*x));

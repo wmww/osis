@@ -149,7 +149,7 @@ impl ReadOnly {
 
     /// The answer of `read`, listened to at `at` on a tracking handle: an event there reads it
     /// again and compares with the last read. One the role graph decides is followed too
-    /// (`Filter::follows`), so a change no event tells (an `until` passing) reaches it.
+    /// (`Filter::follows`), so a change no event tells (an actor expiring) reaches it.
     pub(crate) fn read_answer<A: std::fmt::Debug>(&self, key: impl FnOnce() -> String, at: Filter, read: impl Fn(&mut Reader<'_>) -> A + Send + Sync + 'static) -> A {
         let Some(set) = self.tracking.clone() else { return self.read_local(|r| read(r)) };
         let ra = self.read_as();

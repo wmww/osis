@@ -1,7 +1,7 @@
 //! What a node refuses to write, and why: one act a row, with the error. Nothing of a refused act is written.
 
 use crate::common::*;
-use osis_base::{Actor, Role, Strong, Tid, Time, Value};
+use osis_base::{Actor, Role, Strong, Tid, Value};
 use osis_engine::flows::Lowering;
 use osis_engine::peer::Peer;
 use osis_engine::{Error, Mutation, Result};
@@ -56,8 +56,6 @@ const ROWS: &[Row] = &[
     ("a lowering that raises", 0, |p, who, t| lower(p, t, who[2], Some(grant(Role::Write)), None), |e| matches!(e, Error::Misuse(_))),
     ("a lowering that says retain", 0, |p, who, t| lower(p, t, who[1], Some(grant(Role::Read)), Some(true)), |e| matches!(e, Error::Misuse(_))),
     ("the last admin goes", 0, |p, who, t| lower(p, t, who[0], None, None), |e| matches!(e, Error::LeavesNoAdmin(_))),
-    ("the last admin takes a time", 0, |p, who, t| lower(p, t, who[0], Some(ct::Grant { until: Some(Time(p.engine.wall().0 + 1_000)), ..grant(Role::Admin) }), None), |e| matches!(e, Error::LeavesNoAdmin(_))),
-    ("a timed admin alone stays", 0, |p, who, t| { let g = ct::Grant { until: Some(Time(p.engine.wall().0 + 1_000)), ..grant(Role::Admin) }; let mut m = Mutation::new(); let a = p.engine.new_actor_in(&mut m, who[0]); p.commit(m)?; p.engine.grant(&t, a, &g)?; lower(p, t, who[0], None, None) }, |e| matches!(e, Error::LeavesNoAdmin(_))),
     ("the public is given write", 0, |p, _, t| p.engine.grant(&t, Actor::Thing(Tid::from_bytes([0; 15])), &grant(Role::Write)).map(drop), |e| matches!(e, Error::Misuse(_))),
     ("a key actor without its keys", 0, |p, _, t| p.engine.grant(&t, Actor::Key(osis_base::KeyActorId([7; 32])), &grant(Role::Read)).map(drop), |e| matches!(e, Error::Misuse(_))),
     ("a grant without history to one who reads", 0, |p, who, t| p.engine.grant_with(&t, who[2], &grant(Role::Write), osis_engine::flows::grants::History::None).map(drop), |e| matches!(e, Error::Misuse(_))),
@@ -80,10 +78,7 @@ fn what_a_node_refuses_to_write() {
             x => wrong.push(format!("{what}: {x:?}")),
         }
         let e = &w.nodes[*by].engine;
-        // (one row grants first)
-        if !what.starts_with("a timed admin") {
-            assert_eq!((e.held_body_ids(&w.t, &REG.name()), e.roster(&w.t)), (held, roster), "{what}: wrote");
-        }
+        assert_eq!((e.held_body_ids(&w.t, &REG.name()), e.roster(&w.t)), (held, roster), "{what}: wrote");
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
     // asked to, the last admin goes

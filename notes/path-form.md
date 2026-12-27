@@ -40,7 +40,6 @@ A role commit writes one thing and states one path in the clear, the shortest gi
 | a grant the author gives itself on a thing it reaches by descent | to the mint admin, then the mint admin: the empty path would end at the actor granted, and be a self-revoke |
 | self-revoke | empty where the actor is the author, else its admin path to the actor, then the actor |
 | may-grant grant | each grant giving the role, and admin or the flag |
-| finalize | write at least, and at least the ended grant's role |
 | a join by a link | L's grant on K: the empty path |
 | keys alone | write on the thing |
 

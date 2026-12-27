@@ -124,33 +124,21 @@ fn a_copy_lasts_as_long_as_a_way_to_it() {
     }
 }
 
-// What ends in a copy ends there too; a grant that ends by its `until` says retain itself.
+// What ends in a copy ends there too.
 #[test]
 fn a_copy_ages() {
-    let mut w = read_by("#2");
+    let mut w = read_by("#1");
     let t = w.things["t"];
-    let me = w.actor("#1");
     let now = w.nodes[0].engine.wall().0;
-    let g = ct::Grant { until: Some(Time(now + HOUR)), retain: true, ..grant(Read) };
-    let pass = w.nodes[0].engine.open_pass();
-    w.show(0, me.thing().unwrap());
-    w.nodes[0].engine.grant(&t, me, &g).unwrap();
-    w.nodes[0].engine.close_pass(pass).unwrap();
     let mut m = Mutation::new();
     m.set(t, &REG, &s("a brief value")).unwrap();
     m.expires(t, &REG, Time(now + 3 * HOUR)).unwrap();
     w.nodes[0].engine.commit(m).unwrap();
     w.tell();
-    let pass = |w: &mut World, ms: u64| {
-        w.nodes.iter_mut().for_each(|p| { p.clock.advance(ms); p.tick().unwrap(); });
-        w.writes(2, "G", "a pass").err();
-        w.tell();
-        w.nodes[1].engine.role_duties().unwrap();
-    };
-    pass(&mut w, 2 * HOUR);
+    w.removes_saying("t", "#1", Some(true));
     assert_eq!(w.nodes[1].engine.keys_stand(&t).1, 0);
     assert_eq!(w.reads(1, "t").as_deref(), Some("a brief value"));
-    pass(&mut w, 2 * HOUR);
+    w.nodes.iter_mut().for_each(|p| { p.clock.advance(4 * HOUR); p.tick().unwrap(); });
     assert!(!w.device_has(1, "a brief value"));
     assert_eq!(w.reads(1, "t").as_deref(), Some("the first value"));
 }

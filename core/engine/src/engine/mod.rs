@@ -485,8 +485,8 @@ pub struct Indexes {
     /// Per thing, the place (`Core::place`) the newest role commit on it (`roles.0`, `secrets.0`,
     /// `keys.0`) applied from elsewhere arrived at (`waits::held`): an event, as `passes`.
     pub role_arrivals: Facts<crate::waits::held::Arrivals>,
-    /// Per link's thing owed a finalization, the place it was first judged so at.
-    pub finalize_from: Facts<crate::waits::held::FinalizeFrom>,
+    /// Per link's thing whose link is to be ended, the place it was first judged so at.
+    pub end_from: Facts<crate::waits::held::EndFrom>,
     /// Per held commit with a missing part, its ask (`waits::missing`): an event, as `passes`.
     pub asks: Facts<crate::waits::missing::Asks>,
     /// Per commit owed redelivery, what it was owed for when last named (`waits::redeliver`):
@@ -524,8 +524,6 @@ pub struct Indexes {
     /// What each held removal gathers (`flows::addenda::Gathered`), as the gather table last
     /// judged it (`Tables::addenda`), read by its decide (`Core::addenda_owed`). Memory only.
     pub addenda_gathered: Sole<crate::flows::addenda::Gathering, JMap<CommitId, Arc<crate::flows::addenda::Gathered>>> = apart,
-    /// Things lost by an `until` passing alone, each since when (`keys::lost`).
-    pub timed_lost: Facts<crate::keys::lost::Timed>,
     /// Retained copies, each by the actors it hangs on (`keys::lost`).
     pub kept: Facts<crate::keys::lost::Retained>,
     /// Per commit, the parts with a kept references row (`refs::kept`, its `PARTS` rows): source,
@@ -746,13 +744,17 @@ impl crate::engine::State {
         held.into_iter().flatten().filter_map(move |(_, c)| Some((*c, self.ix.commits.get(c)?.aspect(&t, ak.as_ref()?)?)))
     }
 
+    /// Whether `a`'s record closed it: its `expires` has passed (spec/permissions.md §1.5 Close).
+    pub(crate) fn expired(&self, a: &osis_base::Actor) -> bool {
+        a.thing().and_then(|t| self.created(&t)?.expires()).is_some_and(|x| self.time.reached(x))
+    }
+
     /// Whether `t` is destroyed (spec/history.md §11): its record's `expires` has passed, or a destruction of it
     /// stands. A thing whose record is not held is unknown, not destroyed.
     /// Invariant: read off the record and the role commits alone, which come to whoever holds the thing, so a node
     /// that never held what was written on it judges as one that did.
     pub fn destroyed(&self, t: &Tid) -> bool {
-        let Some(r) = self.created(t) else { return false };
-        r.expires().is_some_and(|x| self.time.reached(x)) || self.timelines().closers(t).any(|c| self.ix.commits.get(&c).is_some_and(|m| m.header.destroys().is_some()))
+        self.expired(&osis_base::Actor::Thing(*t)) || self.created(t).is_some() && self.timelines().closers(t).any(|c| self.ix.commits.get(&c).is_some_and(|m| m.header.destroys().is_some()))
     }
 
     /// The held aspects of `t` and their commits (a range of `by_aspect`).
@@ -794,46 +796,6 @@ impl Core {
         let unmakings = c.walk.parts.iter().filter(|w| self.ix.commits.get(&w.0).is_some_and(|m| m.header.aspects.get(w.1 as usize).is_some_and(|a| crate::apply::validity::unmaking(&self.st, &w.0, a)))).map(|w| w.0);
         let moved: BTreeSet<CommitId> = ops.iter().copied().chain(unmakings).chain(c.reached.iter().map(|w| w.0)).collect();
         self.timelines.verdicts_moved(moved.into_iter());
-    }
-
-    /// Bounds the clock (`Clock::bound`) at the first time after now that a grant's `until` or a
-    /// role commit's `ts` falls due on what reaches `things`: until then the clock alone moves
-    /// no role on them, so the roles at now a judgement reads while the guard lives
-    /// (`Core::now`) hold to it. Read by the grants on each thing and what holds a role on it
-    /// (`Timelines::roles_on`, `on`), so a change elsewhere in their components moves nothing
-    /// here.
-    pub fn bound_to_horizon(&self, things: impl Iterator<Item = Tid>) -> osis_base::memo::Bound {
-        self.time.bound(|now| self.horizon_at(now, things))
-    }
-
-    /// `bound_to_horizon`'s deadline, after `now`.
-    fn horizon_at(&self, now: u64, things: impl Iterator<Item = Tid>) -> Option<u64> {
-        let at = osis_perm::At::now(osis_base::Ts::make(Time(now), 0).unwrap_or_default());
-        let mut seen: BTreeSet<Tid> = BTreeSet::new();
-        let mut out: Option<u64> = None;
-        let mut later = |t: u64| {
-            if t > now {
-                out = Some(out.map_or(t, |x| x.min(t)));
-            }
-        };
-        for t in things {
-            let up = self.timelines().roles_on(&t, at);
-            for x in std::iter::once(t).chain(up.keys().filter_map(osis_base::Actor::thing)) {
-                if !seen.insert(x) {
-                    continue;
-                }
-                let Some(on) = self.timelines().on(&x) else { continue };
-                for (_, e) in on.actors() {
-                    if let Some(u) = e.until {
-                        later(u.0);
-                    }
-                }
-                for (mc, _) in on.applied() {
-                    later(mc.ts.wall_ms().0);
-                }
-            }
-        }
-        out
     }
 
     /// The first of `ids` the walk reads behind the index (`held::Timelines::behind`), uncounted.

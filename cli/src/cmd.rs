@@ -478,21 +478,20 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
         }
         Cmd::Grants { t, watch: false, .. } => {
             let r = db.grants(ctx.tid(&t)?)?;
-            let (l, j) = grants_out(&r, ctx.g.raw);
+            let (l, j) = grants_out(&r);
             ctx.emit(&l, j)
         }
         Cmd::Grants { t, watch: true, count } => {
-            let (t, raw) = (ctx.tid(&t)?, ctx.g.raw);
-            watch_pages(ctx, count, move |r: &osis::Grants| grants_out(r, raw), |mut f| db.on_grants_change(t, move |_, r| f(r)))
+            let t = ctx.tid(&t)?;
+            watch_pages(ctx, count, grants_out, |mut f| db.on_grants_change(t, move |_, r| f(r)))
         }
         Cmd::Actors { t } => {
             let hs = db.actors(ctx.tid(&t)?)?;
-            let raw = ctx.g.raw;
             let lines: Vec<String> = hs.iter().map(|h| {
                 let via = if h.through.is_empty() { String::new() } else { format!(" via {}", h.through.iter().map(|t| t.to_uri()).collect::<Vec<_>>().join(",")) };
-                format!("{} {:?} {} {}{via}", h.actor, h.kind, h.role.name(), until_text(raw, h.until))
+                format!("{} {:?} {}{via}", h.actor, h.kind, h.role.name())
             }).collect();
-            let j = J::Arr(hs.iter().map(|h| J::obj([("actor", J::str(h.actor.to_string())), ("kind", J::str(format!("{:?}", h.kind))), ("role", J::str(h.role.name())), ("until", until_j(h.until)), ("through", J::tids(&h.through))])).collect());
+            let j = J::Arr(hs.iter().map(|h| J::obj([("actor", J::str(h.actor.to_string())), ("kind", J::str(format!("{:?}", h.kind))), ("role", J::str(h.role.name())), ("through", J::tids(&h.through))])).collect());
             ctx.emit(&lines, j)
         }
         Cmd::Now => {
@@ -503,7 +502,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let r = db.role_on(ctx.tid(&t)?)?;
             ctx.emit(&[r.map_or("none", Role::name).to_string()], J::obj([("role", J::opt(r.map(|r| J::str(r.name()))))]))
         }
-        Cmd::Grant { t, actor, role, until, may_grant, reads, leave_adminless } => {
+        Cmd::Grant { t, actor, role, may_grant, reads } => {
             let t = ctx.tid(&t)?;
             let (m, who) = match actor.parse::<osis::KeyActor>() {
                 Ok(k) => (k.actor(), osis::Grantee::from(&k)),
@@ -513,7 +512,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
                 Some(r) => parse_role(&r)?,
                 None => db.grants(t)?.get(&m).map(|e| e.role).ok_or_else(|| exit(3, "no such grant"))?,
             };
-            db.grant(t, who, role, GrantOpts { until: opt_ts(&until)?, retain_copy: None, may_grant, reads: parse_reads(reads.as_deref())?, leave_adminless })?;
+            db.grant(t, who, role, GrantOpts { may_grant, reads: parse_reads(reads.as_deref())? })?;
             delivered(ctx, &[t])
         }
         Cmd::SetRole { t, actor, role, d, leave_adminless } => {
@@ -1120,11 +1119,11 @@ fn undo(ctx: &mut Ctx<'_>, s: &Scope, redo: bool) -> anyhow::Result<()> {
     }
 }
 
-fn grants_out(r: &osis::Grants, raw: bool) -> (Vec<String>, J) {
+fn grants_out(r: &osis::Grants) -> (Vec<String>, J) {
     let lines = r.iter().map(|(m, e)| {
-        format!("{} {} {}{}{}", m, e.role.name(), until_text(raw, e.until), if e.may_grant { " may-grant" } else { "" }, if e.from_now { " from-now" } else { "" })
+        format!("{} {}{}{}", m, e.role.name(), if e.may_grant { " may-grant" } else { "" }, if e.from_now { " from-now" } else { "" })
     });
-    let j = r.iter().map(|(m, e)| J::obj([("actor", J::str(m.to_string())), ("role", J::str(e.role.name())), ("until", until_j(e.until)), ("may_grant", J::Bool(e.may_grant)), ("from_now", J::Bool(e.from_now))]));
+    let j = r.iter().map(|(m, e)| J::obj([("actor", J::str(m.to_string())), ("role", J::str(e.role.name())), ("may_grant", J::Bool(e.may_grant)), ("from_now", J::Bool(e.from_now))]));
     (lines.collect(), J::Arr(j.collect()))
 }
 

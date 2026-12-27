@@ -8,7 +8,7 @@ A face of issues/work-grows-past-change.md. The fix is always to narrow the read
 ## Engine
 - **Aspect state rows are stamped per aspect**, so a join moves every part's replaced-at date there. Better: stamp a date by the positions it read.
 - `body_facts` tries every snapshot ever held of an aspect against each body.
-- **Not memos at all**, derived at each ask: `State::keys_open`, `finalizable`, `roster_of`, `readable_by`, `part_body`.
+- **Not memos at all**, derived at each ask: `State::keys_open`, `roster_of`, `readable_by`, `part_body`.
 - **Debug comparisons** cost a few percent of test time (`apply::check_rebuilt` after every changing transaction).
 
 ## Sync read judges again with the answer it had

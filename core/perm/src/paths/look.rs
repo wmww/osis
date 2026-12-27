@@ -20,8 +20,8 @@ pub enum Side {
     Of(usize, usize),
 }
 
-/// What a grant gives at a point, over time: the values any of which gives a role while it is alive, the highest
-/// first. Its `floor` and `retain` are those of the last giving (spec/validity.md §1.6).
+/// What a grant gives at a point: none of the values gives and lets grant what another does, the highest first. Its
+/// `floor` is that of the last giving (spec/validity.md §1.6).
 pub type Values = Vec<Grant>;
 
 /// A reading, asked one way.
@@ -59,35 +59,30 @@ impl<'a> Look<'a> {
         self.p.grant(actor, target)
     }
 
-    /// Whether `grant` gives `r` just before `k`, at `ts` (`None`: every `until` counted as removed).
-    pub fn has(&self, grant: &(Actor, Tid), r: Role, k: Key, ts: Option<Ts>) -> bool {
-        self.e(grant).is_some_and(|e| self.r.has(self.p, self, e, Need::Role(r), k, ts))
+    /// Whether `grant` gives `r` just before `k`.
+    pub fn has(&self, grant: &(Actor, Tid), r: Role, k: Key) -> bool {
+        self.e(grant).is_some_and(|e| self.r.has(self.p, self, e, Need::Role(r), k))
     }
 
-    /// What `grant` gives, and lets grant, in the end, every `until` counted as removed.
+    /// What `grant` gives, and lets grant, in the end.
     pub fn last_role(&self, grant: &(Actor, Tid)) -> (Lvl, Lvl) {
-        let most = |need: fn(Role) -> Need| [Role::Admin, Role::Write, Role::Read].into_iter().find(|&r| self.e(grant).is_some_and(|e| self.r.has(self.p, self, e, need(r), END, None)));
+        let most = |need: fn(Role) -> Need| [Role::Admin, Role::Write, Role::Read].into_iter().find(|&r| self.e(grant).is_some_and(|e| self.r.has(self.p, self, e, need(r), END)));
         (most(Need::Role), most(Need::Lets))
     }
 
     /// The parts on `grant` before `k` that say what it gives, in key order: a giving that helps, a taking that strikes.
-    fn applied(self, grant: &(Actor, Tid), k: Key) -> impl DoubleEndedIterator<Item = (Slot, &'a Item)> {
+    pub fn applied(self, grant: &(Actor, Tid), k: Key) -> impl DoubleEndedIterator<Item = (Slot, &'a Item)> {
         let e = self.e(grant).filter(|&e| !self.p.ed(e).close);
         e.into_iter().flat_map(move |e| self.r.on(e, FIRST, k)).map(move |s| (s, self.p.it(s))).filter(move |(s, it)| self.gives(*s, it) || self.takes(*s, it))
-    }
-
-    /// The grant writes on `grant` that apply, no finalize among them, in key order.
-    pub fn writes(self, grant: &(Actor, Tid)) -> impl Iterator<Item = (Slot, &'a Item)> {
-        self.applied(grant, END).filter(|x| !x.1.finalize)
     }
 
     fn gives(&self, s: Slot, it: &Item) -> bool {
         it.gives().is_some() && self.helps(giving(s))
     }
 
-    /// Whether it leaves less, or by a finalize nothing, of what its grant gave.
+    /// Whether it leaves less of what its grant gave.
     fn takes(&self, s: Slot, it: &Item) -> bool {
-        if it.finalize { self.strikes(giving(s)) } else { it.takes() && self.strikes(taking(s)) }
+        it.takes() && self.strikes(taking(s))
     }
 
     /// The last part on `grant` before `k` that applies: the grant write in force (spec/validity.md §1.6).
@@ -99,9 +94,9 @@ impl<'a> Look<'a> {
         self.applied(grant, k).rev().find(|(s, it)| self.gives(*s, it)).map(|x| x.1)
     }
 
-    /// Whether a self-removal or a finalize of `grant` applies with no lowering since.
+    /// Whether a self-removal of `grant` applies with no lowering since.
     pub fn unanswered(self, grant: &(Actor, Tid)) -> bool {
-        self.applied(grant, END).rev().map(|x| x.1).find(|it| self.lowers(it) || it.leave || it.finalize).is_some_and(|it| it.leave || it.finalize)
+        self.applied(grant, END).rev().map(|x| x.1).find(|it| self.lowers(it) || it.leave).is_some_and(|it| it.leave)
     }
 
     /// Whether part `id` applies.
@@ -178,7 +173,7 @@ impl<'a> Look<'a> {
         if let Some(v) = it.value.filter(|_| self.gives(s, it)) {
             now.push(v);
             for g in now.iter_mut() {
-                (g.floor, g.retain) = (v.floor, v.retain);
+                g.floor = v.floor;
             }
         }
         *now = pruned(std::mem::take(now));
@@ -192,20 +187,20 @@ impl<'a> Look<'a> {
             let need = Need::Role(r);
             let cuts: Vec<(Slot, &Item)> = self.r.on(e, pos, END).map(|s| (s, self.p.it(s))).filter(|(_, it)| it.lowering() && !need.met(it.after())).collect();
             // the last that took down a re-grant answers for all before it: its writer read the part valid by that
-            let last = cuts.iter().rposition(|(s, it)| named(it) && self.helps(taking(*s)) && self.r.has(self.p, self, e, need, it.key.first(), None));
+            let last = cuts.iter().rposition(|(s, it)| named(it) && self.helps(taking(*s)) && self.r.has(self.p, self, e, need, it.key.first()));
             let from = if last.is_some() { pos } else { FIRST };
             let mut cuts: Vec<Act> = cuts.iter().skip(last.unwrap_or(0)).filter(|(_, it)| !named(it)).map(|(s, _)| taking(*s)).collect();
             if !self.r.acting(self.p, self, e, pos) || cuts.iter().any(|&a| self.strikes(a)) {
                 return false;
             }
             cuts.extend(self.r.closers(self.p, e, pos));
-            self.r.given(self.p, self, e, need, from, pos, Some(pos.ts), cuts)
+            self.r.given(self.p, self, e, need, from, pos, cuts)
         })
     }
 
     /// Whether the path of `hops` is granted again for `r`, and `pos` after its first point (spec/validity.md §2.5).
     pub fn regranted(&self, hops: &[(Actor, Tid)], pos: Key, r: Role) -> bool {
-        hops.iter().all(|h| self.has(h, r, END, None) && self.first(h, r).is_some_and(|k| k == FIRST || k < pos))
+        hops.iter().all(|h| self.has(h, r, END) && self.first(h, r).is_some_and(|k| k == FIRST || k < pos))
     }
 
     /// The first point of `grant` for `r` (spec/validity.md §2.5).
@@ -234,10 +229,10 @@ impl<'a> Look<'a> {
 
 /// `now` without what another value in it gives too, the highest first.
 fn pruned(mut now: Values) -> Values {
-    now.sort_by_key(|g| Reverse((g.role, g.lets_grant(), g.until.is_none(), g.until)));
+    now.sort_by_key(|g| Reverse((g.role, g.lets_grant())));
     let mut most: Values = vec![];
     for g in now {
-        let beside = |b: &Grant| b.role >= g.role && b.lets_grant() >= g.lets_grant() && b.until.is_none_or(|u| g.until.is_some_and(|x| x <= u));
+        let beside = |b: &Grant| b.role >= g.role && b.lets_grant() >= g.lets_grant();
         if !most.iter().any(beside) {
             most.push(g);
         }
@@ -258,7 +253,5 @@ pub(super) fn both(a: &Values, b: &Values) -> Values {
 /// What `g` gives still, past a taking that leaves `v`.
 fn less(g: &Grant, v: &Grant) -> Grant {
     let role = g.role.min(v.role);
-    let ends = v.until.is_some_and(|x| g.until.is_none_or(|u| x < u));
-    let (until, retain) = if ends { (v.until, v.retain) } else { (g.until, g.retain) };
-    Grant { role, until, may_grant: g.lets_grant() && v.lets_grant() && role < Role::Admin, retain, floor: g.floor }
+    Grant { role, may_grant: g.lets_grant() && v.lets_grant() && role < Role::Admin, floor: g.floor }
 }

@@ -18,34 +18,6 @@ fn alice_knows_bob() -> (osis::Osis, osis::Osis) {
     (alice, bob)
 }
 
-// spec/permissions.md §2.2, spec/keys.md §13 Retain: a timed grant carries what its `until` passing says, the
-// thing's default when written unless told; a later default leaves it as written; `set_role`
-// moving its role keeps it. `retain_copy` without an `until` is refused.
-#[test]
-fn a_timed_grant_keeps_the_retain_it_was_written_with() {
-    let (alice, bob) = alice_knows_bob();
-    let b = bob.author();
-    let g = alice.commit_with(|w| w.create_held()).unwrap();
-    let until = Some(osis::Time(T0 + 3_600_000));
-    let retains = |db: &osis::Osis| db.grants(g).unwrap()[&b.into()].retain_copy;
-    alice.set_retain_copies_default(g, true).unwrap();
-    alice.grant(g, b, Role::Read, osis::GrantOpts { until, ..Default::default() }).unwrap();
-    assert!(retains(&alice), "the default when written");
-    alice.set_retain_copies_default(g, false).unwrap();
-    assert!(retains(&alice), "a later default changes nothing");
-    alice.grant(g, b, Role::Write, osis::GrantOpts { until, ..Default::default() }).unwrap();
-    assert!(!retains(&alice), "a new grant takes the default now");
-    alice.grant(g, b, Role::Admin, osis::GrantOpts { until, retain_copy: Some(true), ..Default::default() }).unwrap();
-    assert!(retains(&alice), "as told");
-    alice.set_retain_copies_default(g, false).unwrap();
-    alice.set_role(g, b, Some(Role::Read), SetRoleOpts::default()).unwrap();
-    assert!(retains(&alice), "lowering keeps it");
-    alice.set_role(g, b, Some(Role::Write), SetRoleOpts::default()).unwrap();
-    assert!(retains(&alice), "raising keeps it");
-    let no_until = osis::GrantOpts { retain_copy: Some(true), ..Default::default() };
-    assert!(matches!(alice.grant(g, b, Role::Admin, no_until), Err(Error::Invalid(_))));
-}
-
 // notes/api.md Sharing and roles: `grant` adds and raises, never lowers (`Invalid`, nothing
 // written); `set_role` to the present role writes nothing, lowers, and with `None` removes,
 // after which another removal writes nothing. Observed at the granting node.
@@ -476,7 +448,7 @@ fn a_parents_reader_sees_no_roster_of_its_member_org() {
 }
 
 // notes/api.md (Sharing and roles, The last admin): the last admin's
-// removal, lowering, leave or `until` is `LeavesNoAdmin`, naming the thing, and changes nothing;
+// removal, lowering or leave is `LeavesNoAdmin`, naming the thing, and changes nothing;
 // the same call with `leave_adminless` goes through, and the thing then has no admin.
 #[test]
 fn the_last_admin_is_refused_unless_meant() {
@@ -490,8 +462,6 @@ fn the_last_admin_is_refused_unless_meant() {
     assert!(no_admin(alice.set_role(t, me, None, SetRoleOpts::default())), "a removal");
     assert!(no_admin(alice.set_role(t, me, Some(Role::Write), SetRoleOpts::default())), "a lowering");
     assert!(no_admin(alice.leave(me, t, SetRoleOpts::default())), "a leave");
-    let until = osis::GrantOpts { until: Some(osis::Time(T0 + 60_000)), ..Default::default() };
-    assert!(no_admin(alice.grant(t, me, Role::Admin, until)), "an until");
     assert_eq!(alice.role_on(t).unwrap(), Some(Role::Admin), "nothing changed");
     alice.leave(me, t, SetRoleOpts { leave_adminless: true, ..Default::default() }).unwrap();
     assert_eq!(alice.role_on(t).unwrap(), None);

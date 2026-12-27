@@ -151,44 +151,6 @@ fn a_flag_gives_and_takes_nothing() {
     }
 }
 
-/// An end put on Carol's admin: what she did before it stands, unnamed, and what she dates after it does not,
-/// though the grant it changed stands. Control: an end strikes nothing. She removes Bob, who set it, from
-/// after it: a fork of an end and a removal. An end already past when written is a removal.
-#[test]
-fn an_end_is_a_removal_from_its_day_on() {
-    let (mut w, g) = team(&[BOB, CAROL]);
-    let end = w.push(BOB, 5, &[], A, Kind::set(CAROL, Admin).until(20));
-    let before = w.grant(CAROL, 10, &[], A, DAVE, Admin, &[]);
-    let after = w.grant(CAROL, 25, &[], A, ERIN, Admin, &[]);
-    assert!(stands(&w, &LOOPS, &[], before) && !stands(&w, &LOOPS, &[], after) && stands(&w, &but(Judging::EndsIdle), &[], after));
-    let mut x = w.clone();
-    let r = x.grant(CAROL, 26, &[], A, BOB, Out, &[g[0]]);
-    assert_eq!(open_loops(&x, &LOOPS, &View::all(&x)), [vec![end, r]]);
-    assert!(stands(&x, &LOOPS, &[end], end) && !stands(&x, &LOOPS, &[end], r) && !stands(&x, &LOOPS, &[r], end));
-    let past = w.push(ALICE, 30, &[], A, Kind::set(CAROL, Admin).until(8));
-    assert!(!stands(&w, &LOOPS, &[], before) && stands(&w, &LOOPS, &[], past));
-}
-
-/// A finalize says that a grant ended: no act stands or falls by it, also one written over a renewal.
-#[test]
-fn a_finalize_strikes_nothing() {
-    let build = |fin: bool| {
-        let (mut w, _) = team(&[CAROL]);
-        w.push(ALICE, 2, &[], A, Kind::set(BOB, Admin).until(10));
-        w.grant(BOB, 5, &[], A, DAVE, Admin, &[]);
-        w.push(ALICE, 9, &[], A, Kind::set(BOB, Admin).until(30));
-        w.grant(BOB, 20, &[], A, ERIN, Admin, &[]);
-        if fin {
-            w.push(CAROL, 12, &[], A, Kind::finalize(BOB));
-            w.push(CAROL, 31, &[], A, Kind::finalize(BOB));
-        }
-        let mut on = read(&w, &LOOPS, &[]).rd.applied;
-        on.retain(|&i| !matches!(w.commits[i].kind, Kind::Grant { finalize: true, .. }));
-        on
-    };
-    assert!(build(false).len() == 5 && build(false) == build(true));
-}
-
 /// M, un-made, holds nothing from then on, whatever it is granted; what was done through it before
 /// stands. The un-making falls with its author's removal that does not name it. Control: a grant
 /// after the close gives again.
@@ -263,21 +225,15 @@ fn a_link_used_twice_lets_in_whom_the_sharer_named() {
     assert_eq!(open(&w, &LOOPS, &[]), 0);
 }
 
-/// Alice removes Carol and makes Dave an admin, in one commit, or she removes Carol and lets Dave in until a day.
+/// Alice removes Carol and makes Dave an admin, in one commit.
 /// Dave removes Alice naming no ground of his: that takes his own, and falls. Carol, out, dates a grant of Dave
 /// back. It gives his removal another ground while the loop is open, and falls with the trust in hers. What
 /// Alice gave must not stand by that trust, or his removal then stands on what it strikes.
 #[test]
 fn trust_is_in_what_a_write_takes() {
-    let one = |r: &Rules, whole: bool| {
+    let one = |r: &Rules| {
         let (mut w, _) = team(&[CAROL]);
-        let mut t = vec![];
-        if whole {
-            t.extend(w.commit(ALICE, 5, &[], A, vec![Kind::set(CAROL, Out), Kind::set(DAVE, Admin)]));
-        } else {
-            t.push(w.grant(ALICE, 5, &[], A, CAROL, Out, &[]));
-            t.push(w.push(ALICE, 5, &[], A, Kind::set(DAVE, Admin).until(99)));
-        }
+        let t = w.commit(ALICE, 5, &[], A, vec![Kind::set(CAROL, Out), Kind::set(DAVE, Admin)]);
         let x = w.grant(DAVE, 7, &[], A, ALICE, Out, &[0]);
         let before = stood(&w, r, &View::all(&w).trusting(&t));
         w.grant(CAROL, 3, &[], A, DAVE, Admin, &[x]);
@@ -285,9 +241,7 @@ fn trust_is_in_what_a_write_takes() {
         assert!(open_loops(&w, r, &v).is_empty());
         judge(&w, r, &v).role(ALICE, A)
     };
-    assert_eq!([one(&LOOPS, true), one(&LOOPS, false)], [Admin, Admin]);
-    assert_eq!(one(&but(Judging::Whole), true), Out);
-    assert_eq!(one(&but(Judging::TrustGives), false), Out);
+    assert_eq!((one(&LOOPS), one(&but(Judging::Whole))), (Admin, Out));
 }
 
 /// An act through Org on Doc needs every grant of its path, a record grant among them: Org's record grant
@@ -320,14 +274,14 @@ fn a_lowering_strikes_every_leave_it_does_not_name() {
 }
 
 /// Every reading a node may come to of a world: what stands, the roles over time and the trust it is left with.
-fn state(w: &World, r: &Rules, v: &View) -> (Set, BTreeMap<Grant, Vec<(Key, Val)>>, bool) {
+fn state(w: &World, r: &Rules, v: &View) -> (Set, BTreeMap<Grant, Vec<(Key, Role)>>, bool) {
     let rd = judge(w, r, v);
     let hist = if r.judging.spec() {
         // what each grant gives over time
         let p = as_walk(w, r, v).pass;
         let grants: BTreeSet<Grant> = (0..w.commits.len()).filter_map(|i| w.sets(i)).chain(w.records.iter().copied()).collect();
-        let at = |e| (0..75).filter(|t| [1, 4].contains(&(t % 5))).map(|t| ((t, 0, 0), (role_at(w, &p, e, (t, 0, 0)), None))).chain([((u32::MAX, 0, 0), (rd.roles.get(&e).copied().unwrap_or(Out), None))]).collect::<Vec<(Key, Val)>>();
-        grants.into_iter().map(|e| (e, at(e))).filter(|x| x.1.iter().any(|v| v.1 .0 > Out)).collect()
+        let at = |e| (0..75).filter(|t| [1, 4].contains(&(t % 5))).map(|t| ((t, 0, 0), role_at(w, &p, e, (t, 0, 0)))).chain([((u32::MAX, 0, 0), rd.roles.get(&e).copied().unwrap_or(Out))]).collect::<Vec<(Key, Role)>>();
+        grants.into_iter().map(|e| (e, at(e))).filter(|x| x.1.iter().any(|v| v.1 > Out)).collect()
     } else {
         rd.hist
     };
@@ -425,7 +379,7 @@ fn any(from: u64, n: u64, r: &Rules, keeps: bool) -> crate::Findings<String> {
                 continue;
             }
             f.count("made up", 1);
-            let old = |s: (Set, BTreeMap<Grant, Vec<(Key, Val)>>, bool)| (s.0.iter().copied().filter(|&i| i < n || x.closes(i).is_some()).collect::<Set>(), s.1, s.2);
+            let old = |s: (Set, BTreeMap<Grant, Vec<(Key, Role)>>, bool)| (s.0.iter().copied().filter(|&i| i < n || x.closes(i).is_some()).collect::<Set>(), s.1, s.2);
             let all: Set = (0..x.commits.len()).collect();
             if old(state(&x, r, &View { held: all.clone(), trust: v.trust.clone() })) != base {
                 f.failed(vec!["trusted: what falls alone moves a reading that trusts what stood".into()], &format!("seed {} {}", from + i as u64, trace(&x, r, &View { held: all.clone(), trust: v.trust.clone() }, &on)));
@@ -510,7 +464,7 @@ fn any_kind_of_write_holds_plain() {
 #[ignore = "by hand"]
 fn any_kind_of_write_holds() {
     let e = |k: &str, d: u64| crate::env_u64(k).unwrap_or(d);
-    let judging = match std::env::var("JUDGING").as_deref() { Ok("untrusted") => Judging::Untrusted, Ok("self") => Judging::SelfForks, Ok("yields") => Judging::Yields, Ok("ifnone") => Judging::IfNone, Ok("whole") => Judging::Whole, Ok("trustgives") => Judging::TrustGives, Ok("ends") => Judging::EndsIdle, Ok("leaves") => Judging::LeavesByNeed, Ok("raises") => Judging::Loops, Ok("idle") => Judging::IdleLeaves, _ => Judging::Spec };
+    let judging = match std::env::var("JUDGING").as_deref() { Ok("untrusted") => Judging::Untrusted, Ok("self") => Judging::SelfForks, Ok("yields") => Judging::Yields, Ok("ifnone") => Judging::IfNone, Ok("whole") => Judging::Whole, Ok("leaves") => Judging::LeavesByNeed, Ok("raises") => Judging::Loops, Ok("idle") => Judging::IdleLeaves, _ => Judging::Spec };
     let f = any(e("FROM", 0), e("WORLDS", 10_000), &but(judging), e("KEEPS", 0) == 1);
     f.print(&format!("{judging:?}"));
     for (what, w) in &f.fail {
@@ -550,7 +504,7 @@ fn purges_covers_and_closes_hold_plain() {
 }
 
 /// Two ends of one grant both stand for keys (spec/commits.md §2 Basis): two leaves, a leave after a removal,
-/// two removals, two finalizes. A leave its remover did not name does not.
+/// two removals. A leave its remover did not name does not.
 #[test]
 fn two_ends_of_one_grant_both_stand() {
     let end = |w: &World, i: Id| end_stands(w, &LOOPS, &View::all(w), i);
@@ -562,13 +516,6 @@ fn two_ends_of_one_grant_both_stand() {
         let l = w.grant(BOB, 3, &[], A, BOB, Out, &[]);
         assert_eq!(end(&w, l), by == [BOB, BOB]);
     }
-    let (mut w, _) = team(&[CAROL]);
-    w.push(ALICE, 2, &[], A, Kind::set(BOB, Write).until(10));
-    let f = [12, 13].map(|t| w.push(CAROL, t, &[], A, Kind::finalize(BOB)));
-    assert!(f.iter().all(|&i| stands(&w, &LOOPS, &[], i)));
-    // a renewal dated before them: neither ends anything
-    w.push(ALICE, 9, &[], A, Kind::set(BOB, Write).until(30));
-    assert!(!f.iter().any(|&i| end(&w, i)));
 }
 
 /// Alice removed Carol, Bob removed Alice and Carol removed Bob: a node's user chose hers, so it trusts that and
@@ -653,20 +600,18 @@ fn a_grant_with_no_list_only_gives() {
 }
 
 /// Bob's write falls to a removal that does not name it, stands again by a re-grant, and is then named by a second
-/// removal, whose writer read it valid: it stays. Where Bob's second grant had run out by then, its writer did not.
+/// removal, whose writer read it valid: it stays.
 #[test]
 fn a_removal_that_took_down_a_re_grant_answers_the_earlier_one() {
-    for ran_out in [false, true] {
-        let mut w = World::new(&[(ALICE, A)]);
-        w.grant(ALICE, 1, &[], A, BOB, Write, &[]);
-        let c = w.content(BOB, 2, &[], A);
-        w.grant(ALICE, 3, &[], A, BOB, Out, &[]);
-        assert!(!read(&w, &LOOPS, &[]).rd.valid.contains(&c));
-        w.push(ALICE, 4, &[], A, if ran_out { Kind::set(BOB, Write).until(5) } else { Kind::set(BOB, Write) });
-        assert_eq!(read(&w, &LOOPS, &[]).rd.valid.contains(&c), !ran_out);
-        w.grant(ALICE, 6, &[], A, BOB, Out, &[c]);
-        assert_eq!(read(&w, &LOOPS, &[]).rd.valid.contains(&c), !ran_out);
-    }
+    let mut w = World::new(&[(ALICE, A)]);
+    w.grant(ALICE, 1, &[], A, BOB, Write, &[]);
+    let c = w.content(BOB, 2, &[], A);
+    w.grant(ALICE, 3, &[], A, BOB, Out, &[]);
+    assert!(!read(&w, &LOOPS, &[]).rd.valid.contains(&c));
+    w.grant(ALICE, 4, &[], A, BOB, Write, &[]);
+    assert!(read(&w, &LOOPS, &[]).rd.valid.contains(&c));
+    w.grant(ALICE, 6, &[], A, BOB, Out, &[c]);
+    assert!(read(&w, &LOOPS, &[]).rd.valid.contains(&c));
 }
 
 /// Bob and Carol each removed Alice and she both of them: one loop of four. Whoever sides with her answers twice,

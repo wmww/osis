@@ -994,31 +994,6 @@ fn a_direct_removal_saying_retain_keeps_a_copy_that_reads() {
     assert_eq!(value(&mut w, 0, &t), Some(Value::Str("bob".into())), "the copy reads");
 }
 
-// spec/permissions.md §2.2 (`retain`: an `until` passing saying retain), spec/keys.md §13 (Retain), spec/sync-set.md
-// §3 (Release: a retained copy is excepted): Bob grants Alice read on T until a time, saying
-// retain; she holds T. The `until` passes while the two are cut off, so the release waits on no
-// pass and the timed loss's drop on hearing T's unit out: she keeps a copy of T that reads at
-// once. Failed when the release carried out first only a due loss: T was released, its content
-// gone, and the timed drop later kept a copy holding nothing.
-#[test]
-fn an_until_passing_saying_retain_keeps_a_copy_that_reads() {
-    let mut w = contacts();
-    w.expect_lost(0);
-    let alice = w.node(0).account.unwrap();
-    let t = make(&mut w, 1, None, "bob");
-    let until = osis_base::Time(w.now().0 + 3 * crate::harness::HORIZON_MS);
-    w.told(1, t, alice, &ct::Grant { until: Some(until), retain: true, ..grant(Role::Read) }).unwrap();
-    strong(&mut w, 0, None, t, true);
-    w.run();
-    assert_eq!(value(&mut w, 0, &t), Some(Value::Str("bob".into())), "Alice reads T");
-    assert!(w.now() < until, "premise: the until is ahead");
-    w.partition(0, 1);
-    w.advance(until.0 - w.now().0 + 1000);
-    w.run();
-    assert_eq!(w.engine(0).kept_copies(), vec![t], "a copy of T kept");
-    assert_eq!(value(&mut w, 0, &t), Some(Value::Str("bob".into())), "the copy reads");
-}
-
 // spec/sync-set.md §3 (Release: the node's own writes are served in the pass in flight before
 // it drops), spec/keys.md §12 (Lost: a node syncing a unit of the thing keeps syncing it,
 // until a complete pass): Bob grants Alice write on T, which she holds; she writes and drops her
@@ -1196,33 +1171,5 @@ fn a_reader_away_judges_its_removal_past_a_later_rotation() {
     w.run();
     assert!(w.engine(0).pending().is_empty(), "nothing pends at Alice: {:?}", w.engine(0).pending());
     assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
-}
-
-// spec/sync-set.md §3 (Release), spec/keys.md §12 (Lost
-// access: a loss by an `until` alone): Alice lets T go, Bob holding it; until its release T is
-// no loss by time at her node (`lost_timed`), so no drop for one, which would keep a copy of
-// what she let go, races the release. Failed when only the release asked whether the role ended:
-// T read as a timed loss from the moment it left her node closure.
-#[test]
-fn a_thing_let_go_is_no_timed_loss_before_its_release() {
-    let mut w = contacts();
-    let t = make(&mut w, 0, None, "hi");
-    let bob = w.node(1).account.unwrap();
-    strong(&mut w, 1, None, t, true);
-    w.told(0, t, bob, &grant(Role::Read)).unwrap();
-    w.run();
-    strong(&mut w, 0, None, t, false);
-    let mut waited = 0;
-    while w.engine(0).left_closure().contains(&t) {
-        assert!(w.engine(0).kept_copies().is_empty(), "a thing let go is no timed loss");
-        waited += 1;
-        if !w.step() {
-            break;
-        }
-    }
-    assert!(waited > 0, "premise: T waited for its release");
-    w.run();
-    assert_eq!(value(&mut w, 0, &t), None, "Alice let it go");
-    assert!(w.engine(0).kept_copies().is_empty(), "no copy kept");
 }
 

@@ -293,14 +293,12 @@ pub enum Cmd {
     Actors { t: String },
     /// This node's clock
     Now,
-    /// Grant ACTOR ROLE (sync, read, write, admin) on T, or change the grant's --until and --may-grant (no
+    /// Grant ACTOR ROLE (sync, read, write, admin) on T, or change the grant's --may-grant (no
     /// ROLE: as it is). Never lowers. Waits until T's other nodes hold the grant (exit 6 past --timeout: done here, it goes on as this node syncs)
     Grant {
         t: String,
         actor: String,
         role: Option<String>,
-        #[arg(long, value_name = "TS")]
-        until: Option<String>,
         /// ACTOR may add new actors, up to its own role
         #[arg(long = "may-grant")]
         may_grant: bool,
@@ -309,9 +307,6 @@ pub enum Cmd {
         /// it reads now (unset; a new actor: all)
         #[arg(long, value_name = "WHAT")]
         reads: Option<String>,
-        /// Allow an --until on T's last admin: T may then be left with no admin, for good
-        #[arg(long = "leave-adminless")]
-        leave_adminless: bool,
     },
     /// Make ACTOR's role on T this one: sync, read, write, admin, or none to remove. A role waits as
     /// `grant` does; a removal waits for nothing
@@ -485,8 +480,8 @@ pub enum ClientsCmd {
         /// node, while this node administers it
         #[arg(long, value_name = "A")]
         admin: Option<String>,
-        /// When it ends (as `grant --until`)
-        #[arg(long)]
+        /// When it ends
+        #[arg(long, value_name = "TS")]
         until: Option<String>,
     },
     /// List them: `THING UNTIL|-`

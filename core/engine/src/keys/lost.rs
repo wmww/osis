@@ -11,19 +11,6 @@ use osis_base::{Actor, KeyId, Role, Tid};
 use osis_perm::{At, Point};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// How long a thing lost by an `until` passing alone waits to hear its units out before it is dropped
-/// anyway (spec/keys.md §12 By an `until`).
-pub const LOST_HEARD_WAIT_MS: u64 = osis_base::format::ROLE_KEEP_MS;
-
-/// The things lost by an `until` passing alone, each with when this node found it (wall ms).
-pub struct Timed(());
-
-impl Fact for Timed {
-    const PREFIX: &'static [u8] = b"T/";
-    type Map = JMap<Tid, u64>;
-    type By = ();
-}
-
 /// The read-only copies, each with the actors it hangs on.
 pub struct Retained(());
 
@@ -40,8 +27,6 @@ pub enum Loss {
     Ended,
     /// By its own self-removal, not yet out: what it holds and shares stays until it is.
     Leaving,
-    /// By an `until` passing alone: a renewal may yet come, until this time at the latest.
-    Timed(osis_base::Time),
 }
 
 /// One way to a thing (spec/keys.md §13).
@@ -69,12 +54,7 @@ impl State {
         if self.reaching(a).iter().any(|x| self.ix.held_wait.iter().any(|c| self.ix.held.grant_commit(c).is_some_and(|r| r.ops.iter().any(|o| o.target == *x)))) {
             return Some(Loss::Leaving);
         }
-        // every `until` disregarded and every finalize undone, some role stands
-        let by_time = self.timelines().get(a).is_some_and(|tl| self.key_actors().any(|k| tl.role_unfinalized(&Actor::Key(k.id()), a, osis_base::Ts::default()) >= Some(Role::Read)));
-        match by_time {
-            true => Some(Loss::Timed(osis_base::Time(self.ix.timed_lost.get(a).copied().unwrap_or(self.time.now()).saturating_add(LOST_HEARD_WAIT_MS)))),
-            false => Some(Loss::Ended),
-        }
+        Some(Loss::Ended)
     }
 
     /// Whether this node lost `a` by its own act alone: every grant that gave it a role there, of itself or
@@ -112,12 +92,9 @@ impl State {
 
     /// The ways to `a` the timeline shows.
     fn ways(&self, a: &Tid) -> BTreeMap<Actor, Way> {
-        let ts = crate::flows::ts_at(self.time.now());
-        let mut out = BTreeMap::new();
-        let Some(on) = self.timelines().on(a) else { return out };
-        out.extend(on.actors_gone(ts).into_iter().filter(|(_, (_, _, r))| *r >= Role::Read).map(|(m, (retains, end, _))| (m, Way { retains, end })));
-        out.extend(on.roster(At::now(ts)).into_iter().filter(|(_, g)| g.role >= Role::Read).map(|(m, _)| (m, Way { retains: true, end: None })));
-        out
+        let ended = self.ended_on(a).into_iter().filter(|(_, (_, _, r))| *r >= Role::Read).map(|(m, (retains, end, _))| (m, Way { retains, end }));
+        let standing = self.roster_of(a).into_iter().filter(|(_, g)| g.role >= Role::Read).map(|(m, _)| (m, Way { retains: true, end: None }));
+        ended.chain(standing).collect()
     }
 
     /// The copies to keep of the things in `of`, each with the actors it hangs on (spec/keys.md §13): an
@@ -175,7 +152,6 @@ pub(crate) fn drop_secrets(tx: &mut Tx<'_>, a: &Tid) {
     for k in keys {
         tx.core.ix.opened.take(Opened(()), &(*a, k));
     }
-    tx.core.ix.timed_lost.take(Timed(()), a);
 }
 
 /// Drops the keys and content of `lost`, keeping the copies their ways keep, and erases each copy held
@@ -210,23 +186,9 @@ pub(crate) fn drop_things(tx: &mut Tx<'_>, lost: &[Tid], erase: &[Tid]) -> Resul
 }
 
 impl Engine {
-    /// The loss of read on `a`, if this node has one to act on. Noted by when it was found, for one by an
-    /// `until`.
-    pub fn lost(&mut self, a: &Tid) -> Result<Option<Loss>> {
-        let a = *a;
-        let loss = self.judged(|st| st.loss(&a));
-        let timed = matches!(loss, Some(Loss::Timed(_)));
-        if timed != self.core.ix.timed_lost.contains_key(&a) {
-            self.run(|tx| {
-                let now = tx.core.now().0;
-                match timed {
-                    true => drop(tx.core.ix.timed_lost.put(Timed(()), a, now)),
-                    false => drop(tx.core.ix.timed_lost.take(Timed(()), &a)),
-                }
-                Ok(())
-            })?;
-        }
-        Ok(loss)
+    /// The loss of read on `a`, if this node has one to act on.
+    pub fn lost(&self, a: &Tid) -> Option<Loss> {
+        self.judged(|st| st.loss(a))
     }
 
     /// Acts on the losses among `things`: what sync does once their passes have ended.
@@ -250,18 +212,9 @@ impl Engine {
         self.judged(|st| st.copies_moved())
     }
 
-    /// For a node with no sync: acts on every loss that waits for no write of its own and no renewal.
+    /// For a node with no sync: acts on every loss that waits for no write of its own.
     pub fn role_duties(&mut self) -> Result<Vec<Tid>> {
-        let held: BTreeSet<Tid> = self.core.ix.opened.keys().map(|k| k.0).collect();
-        let mut due = Vec::new();
-        for a in held {
-            let now = self.wall();
-            match self.lost(&a)? {
-                Some(Loss::Ended) => due.push(a),
-                Some(Loss::Timed(t)) if t <= now => due.push(a),
-                _ => {}
-            }
-        }
+        let due: Vec<Tid> = self.keyed_things().into_iter().filter(|a| self.lost(a) == Some(Loss::Ended)).collect();
         self.lose(&due)
     }
 

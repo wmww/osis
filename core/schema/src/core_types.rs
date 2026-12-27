@@ -145,11 +145,10 @@ codec_enum! {
     pub enum Source { 0 Commit(c: CommitId), 1 Session(s: [u8; 31]) }
 }
 codec_struct! {
-    /// A role grant; `retain`: with `until`, its passing says retain (spec/keys.md §13);
-    /// `floor`: the `n` of the key its actor reads from, granted without history (spec/keys.md
-    /// §8); `keys`: a key actor's, on every grant to one (spec/permissions.md §2.2);
+    /// A role grant; `floor`: the `n` of the key its actor reads from, granted without history (spec/keys.md
+    /// §8); `keys`: a key actor's, on every grant to one (spec/permissions.md §2.2).
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Grant { 0 role: Role, 1 until: Option<Time>, 2 may_grant: bool, 3 retain: bool, 4 floor: Option<u64>, 5 keys: Option<ActorKeys> }
+    pub struct Grant { 0 role: Role, 1 may_grant: bool, 2 floor: Option<u64>, 3 keys: Option<ActorKeys> }
 }
 codec_struct! {
     /// One read key as everyone holding the roster sees it (spec/keys.md §1); `base`: the mint

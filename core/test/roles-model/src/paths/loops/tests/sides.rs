@@ -39,7 +39,6 @@ fn quarrel(rng: &mut Rng, acts: usize) -> World {
         let l: Vec<Id> = w.through((to, A), |i| w.commits[i].ts <= ts).into_iter().filter(|_| rng.below(2) < some).collect();
         let mut k = Kind::set(to, role).listing(list(&l));
         if rng.below(5) == 0 { k = k.may_grant(); }
-        if rng.below(8) == 0 { k = k.until(ts + rng.below(9) as u32); }
         match rng.below(6) {
             0 => { w.content(by, ts, &[], A); }
             _ => { let i = w.push(by, ts, &[], A, k); if rng.below(5) == 0 && role > Out { w.unlisted.insert(i); } }

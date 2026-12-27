@@ -561,11 +561,11 @@ pub(crate) struct TlMark {
 }
 
 /// A cache of reads of the current grants: each answer with the ts it was read at and the
-/// `until` it holds before, so it answers any ts between; dropped where a grant or record into
+/// time it holds before, so it answers any ts between; dropped where a grant or record into
 /// a thing it reached changes (`moved`).
 /// Persistent: each committed view copies it (`State::view_copy`).
 struct Now<K: Ord + Clone, V: Clone>(std::sync::Mutex<OrdMap<K, ReadAt<V>>>);
-/// An answer, the ts it was read at, and the `until` it holds before.
+/// An answer, the ts it was read at, and the time it holds before.
 type ReadAt<V> = (V, osis_base::Ts, Option<osis_base::Time>);
 
 impl<K: Ord + Clone, V: Clone> Default for Now<K, V> {
@@ -592,7 +592,7 @@ impl<K: Ord + Clone, V: Clone> Now<K, V> {
             }
         }
     }
-    /// The answer for `k` at `ts`, read by `read` (the answer and its `until`) unless one held
+    /// The answer for `k` at `ts`, read by `read` (the answer and the time it holds before) unless one held
     /// answers it.
     fn at(&self, k: K, ts: osis_base::Ts, read: impl FnOnce() -> (V, Option<osis_base::Time>)) -> (V, Option<osis_base::Time>) {
         let held = |e: &&ReadAt<V>| e.1 <= ts && e.2.is_none_or(|u| ts.wall_ms() < u);
@@ -785,9 +785,9 @@ impl<'a> On<'a> {
         let (tl, thing) = (self.tl, self.thing);
         tl.held_on_owned(thing).filter(move |(w, _, _)| tl.is_applied(w)).map(|(_, c, o)| (c, o))
     }
-    /// The actors whose grant on it ended by `ts` (`Timeline::ended`).
-    pub fn actors_gone(&self, ts: osis_base::Ts) -> BTreeMap<Actor, (bool, Option<osis_perm::Point>, Role)> {
-        self.tl.ended(&self.thing, ts)
+    /// The actors whose grant on it ever gave a role (`Timeline::once_granted`).
+    pub fn once_granted(&self) -> BTreeMap<Actor, (bool, Option<osis_perm::Point>, Role)> {
+        self.tl.once_granted(&self.thing)
     }
     /// The actors whose grant on it fell below read by a write (`Timeline::fell_below_read`).
     pub fn actors_below_read(&self) -> BTreeMap<Actor, osis_perm::Point> {
@@ -953,9 +953,9 @@ impl Timelines {
     /// reads the grants on each thing that reaches it and nothing else, so the answer moves with
     /// those alone.
     pub fn roles_on(&self, thing: &Tid, at: osis_perm::At) -> Arc<BTreeMap<Actor, Role>> {
-        let roles = match (at.point, at.ts) {
-            (None, Some(ts)) => self.roles.at(*thing, ts, || self.of.roles_on_now(thing, ts, Side::Own)).0,
-            _ => self.of.roles_on(thing, at),
+        let roles = match at.point {
+            None => self.roles.at(*thing, at.ts, || self.of.roles_on_now(thing, at.ts, Side::Own)).0,
+            Some(_) => self.of.roles_on(thing, at),
         };
         self.read_into(thing, &roles);
         roles
@@ -988,8 +988,8 @@ impl Timelines {
         ways.path(self.of.records(), node)
     }
 
-    /// Every actor's effective role on `thing` on the current grants at `ts`, and the earliest
-    /// `until` before which they hold, read as `roles_on` is.
+    /// Every actor's effective role on `thing` on the current grants at `ts`, and the time
+    /// before which they hold, read as `roles_on` is.
     pub fn roles_now(&self, thing: &Tid, ts: osis_base::Ts) -> (Arc<BTreeMap<Actor, Role>>, Option<osis_base::Time>) {
         let (roles, until) = self.roles.at(*thing, ts, || self.of.roles_on_now(thing, ts, Side::Own));
         self.read_into(thing, &roles);

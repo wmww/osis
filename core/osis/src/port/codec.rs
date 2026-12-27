@@ -388,7 +388,7 @@ impl Form for LinkId {
 form_place!(RefKind, "reference kind", [RefKind::Strong, RefKind::Weak]);
 form_place!(Reads, "reads", [Reads::Kept, Reads::FromNow, Reads::All]);
 
-form_struct!(GrantOpts, "grant options", [until, retain_copy, may_grant, reads, leave_adminless]);
+form_struct!(GrantOpts, "grant options", [may_grant, reads]);
 form_struct!(SetRoleOpts, "role options", [retain_copy, leave_adminless]);
 form_struct!(LinkInfo, "link info", [id, target, role, until, single_use]);
 form_struct!(Taking, "taking", [commit, thing, author, actor, stands, roles]);
@@ -396,7 +396,7 @@ form_struct!(Client, "client", [thing, until]);
 form_struct!(Backlink, "backlink", [ak, tid, kind]);
 form_struct!(BacklinkQuery, "query", [aspect, after, limit]);
 form_struct!(BacklinkPage, "page", [backlinks, more]);
-form_struct!(ActorRole, "actor", [actor, kind, role, until, through]);
+form_struct!(ActorRole, "actor", [actor, kind, role, through]);
 form_struct!(CommitQuery, "query", [from, limit, authors, kinds, reverts, reverted_by, in_effect]);
 form_struct!(CommitPage, "page", [commits, more]);
 form_struct!(PathOp, "path op", [path, op]);
@@ -515,13 +515,13 @@ impl Form for Commit {
     }
 }
 
-/// `grants`: `[[actor, role, Opt(until), retain_copy, may_grant, from_now]*]`.
+/// `grants`: `[[actor, role, may_grant, from_now]*]`.
 impl Form for Grants {
     fn to_wire(&self) -> Value {
-        self.iter().map(|(h, g)| (*h, g.role, g.until, g.retain_copy, g.may_grant, g.from_now)).collect::<Vec<_>>().to_wire()
+        self.iter().map(|(h, g)| (*h, g.role, g.may_grant, g.from_now)).collect::<Vec<_>>().to_wire()
     }
     fn from_wire(v: Value) -> Result<Grants> {
-        Ok(Vec::from_wire(v)?.into_iter().map(|(h, role, until, retain_copy, may_grant, from_now)| (h, Grant { role, until, retain_copy, may_grant, from_now })).collect())
+        Ok(Vec::from_wire(v)?.into_iter().map(|(h, role, may_grant, from_now)| (h, Grant { role, may_grant, from_now })).collect())
     }
 }
 

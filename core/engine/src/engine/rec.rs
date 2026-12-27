@@ -194,7 +194,7 @@ use osis_crdt::Fact;
 rec!(Fact { by, on_replace, purge_author });
 use osis_perm::{Grant, Point};
 rec!(Point { ts, node, commit });
-rec!(Grant { role, until, may_grant, retain, floor });
+rec!(Grant { role, may_grant, floor });
 
 /// A thing by its 15 tid bytes, a key by its 32.
 impl Rec for osis_base::Actor {

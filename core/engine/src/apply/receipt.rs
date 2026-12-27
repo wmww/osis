@@ -137,7 +137,7 @@ impl Engine {
         let path = crate::engine::write::path_with(core, who, &|_| None, &target, osis_perm::Need::Role(osis_base::Role::Admin), ts).or_else(|| core.trusting_path(who, target, &grants, ts));
         let tl = core.timelines();
         let hops = path.and_then(|(things, direct, _)| tl.path_hops(key, who, &things, direct, target)).unwrap_or_default();
-        let out = tl.paths().unlisted(&list, &hops, ts);
+        let out = tl.paths().unlisted(&list, &hops);
         list.retain(|c| !out.contains(c));
         list
     }

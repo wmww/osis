@@ -5,7 +5,7 @@
 
 Seen by hand: Alice (two nodes) redeemed the contact links of some 20 people, most of whose nodes were closed as soon as the command ended. A node of hers was revoked and another paired. The new one showed 5 of the profiles `Stranded`, by the contact's node. Starting one of those nodes healed its profile within 25 s.
 
-Cause guessed: the single use link's finalization or the profile's rotation after it leaves Alice's account without a seal at the newest key, which only a writer of the profile adds, at the end of a pass (spec/keys.md §6 Re-seal). Alice's older nodes read on by the keys they had. No node of hers may write there, and she has nothing to hand the new node that opens it.
+Cause guessed: the single use link's end or the profile's rotation after it leaves Alice's account without a seal at the newest key, which only a writer of the profile adds, at the end of a pass (spec/keys.md §6 Re-seal). Alice's older nodes read on by the keys they had. No node of hers may write there, and she has nothing to hand the new node that opens it.
 
 Not the cause of issues/stranded-after-lost-nodes.md: there a writer at hand holds the key and is slow to add the seal, here no writer is at hand.
 

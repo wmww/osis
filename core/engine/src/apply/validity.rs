@@ -34,13 +34,13 @@ pub(crate) fn grant_of(v: &Value) -> Option<Grant> {
 
 /// A grant's value as the walk reads it.
 pub(crate) fn perm_grant(e: &ct::Grant) -> Grant {
-    Grant { role: e.role, until: e.until, may_grant: e.may_grant, retain: e.retain, floor: e.floor }
+    Grant { role: e.role, may_grant: e.may_grant, floor: e.floor }
 }
 
 /// The value a walk's grant reads back as (`perm_grant`): a key actor's public keys aside, which the
 /// walk reads nothing of (`State::keys_of`).
 pub(crate) fn schema_grant(e: &Grant) -> ct::Grant {
-    ct::Grant { role: e.role, until: e.until, may_grant: e.may_grant, retain: e.retain, floor: e.floor, keys: None }
+    ct::Grant { role: e.role, may_grant: e.may_grant, floor: e.floor, keys: None }
 }
 
 /// The header's frontier (inline, or resolved from its link), sharing its IDs.
@@ -991,14 +991,13 @@ pub(crate) fn self_removal(core: &crate::engine::State, who: &Actor, target: &Ti
     }
     let mut grants = tl.edges_at(None);
     grants.set(*actor, *target, Vec::new());
-    osis_perm::graph::View::at(&grants, Some(ts)).roles_from(who).get(target).copied() != Some(Role::Admin)
+    osis_perm::graph::View::at(&grants, ts).roles_from(who).get(target).copied() != Some(Role::Admin)
 }
 
-/// Whether a write of `new` on (`actor`, `target`) at `ts`, no self-removal, carries its writer's list (spec/validity.md
+/// Whether a write of `new` on (`actor`, `target`), no self-removal, carries its writer's list (spec/validity.md
 /// §1.7 List): a removal, or one giving below admin that takes anything of the grant.
-pub(crate) fn lists(core: &State, actor: &Actor, target: &Tid, new: Option<Grant>, ts: osis_base::Ts) -> bool {
-    let below = new.is_none_or(|g| g.role < Role::Admin || !g.alive_at(Some(ts)));
-    new.is_none() || below && core.timelines().get(target).is_some_and(|tl| tl.takes_from(actor, target, new))
+pub(crate) fn lists(core: &State, actor: &Actor, target: &Tid, new: Option<Grant>) -> bool {
+    new.is_none_or(|g| g.role < Role::Admin && core.timelines().get(target).is_some_and(|tl| tl.takes_from(actor, target, new)))
 }
 
 /// The grant writes of a role commit's parts `(thing, ak, fragment)`, each `(target, holder, new
@@ -1032,24 +1031,22 @@ pub(crate) fn grant_writes<'f>(core: &Core, parts: impl IntoIterator<Item = (Tid
     net.into_iter().map(|((t, m), e)| (t, m, e)).collect()
 }
 
-/// Whether grant writes `writes` (holder, new grant) on `t` would leave it, holding an untimed
-/// admin now, with none (notes/api.md, The last admin): an untimed admin is an admin
-/// grant on `t` with no `until`, its record grant included while it stands, as this node's walk
-/// has them. Reads `t`'s own grants alone: an audit a write makes drops none of the writes its
-/// writer holds (its frontier lists them, `Engine::lowering_frontier`), so it leaves no other
-/// thing so at the writer.
+/// Whether grant writes `writes` (holder, new grant) on `t` would leave it, holding an admin
+/// grant now, its record grant included while it stands, with none (notes/api.md, The last admin).
+/// Reads `t`'s own grants alone: an audit a write makes drops none of the writes its writer holds (its
+/// frontier lists them, `Engine::lowering_frontier`), so it leaves no other thing so at the writer.
 pub(crate) fn leaves_no_admin(core: &Core, t: &Tid, writes: &[(Actor, Option<Grant>)]) -> bool {
-    let untimed = |e: &Grant| e.role == Role::Admin && e.until.is_none();
+    let admin = |e: &Grant| e.role == Role::Admin;
     let now: Vec<(Actor, Grant)> = match core.timelines().on(t) {
         Some(on) => on.actors(),
         None => core.created(t).map(|r| (r.actor(), Grant::new(Role::Admin))).into_iter().collect(),
     };
     let lowered = |m: &Actor| writes.iter().find(|(x, _)| x == m).map(|(_, e)| *e);
     let after = now.iter().filter_map(|(m, e)| lowered(m).unwrap_or(Some(*e))).chain(writes.iter().filter_map(|(_, e)| *e));
-    now.iter().any(|(_, e)| untimed(e)) && !after.into_iter().any(|e| untimed(&e))
+    now.iter().any(|(_, e)| admin(e)) && !after.into_iter().any(|e| admin(&e))
 }
 
-/// The first thing grant writes `changed` leave with no untimed admin (`leaves_no_admin`).
+/// The first thing grant writes `changed` leave with no admin (`leaves_no_admin`).
 fn left_adminless(core: &Core, changed: &[(Tid, Actor, Option<Grant>)]) -> Option<Tid> {
     let targets: BTreeSet<Tid> = changed.iter().map(|c| c.0).collect();
     targets.into_iter().find(|t| {
@@ -1076,27 +1073,12 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
     }
     // a frontier rides on an explicit write that audits (spec/validity.md §1.7): one
     // below the grant as restored, a removal (of an absent grant too, spec/permissions.md §2.1) included
-    if h.frontier.is_some() && !changed.iter().any(|(target, m, new)| lists(core, m, target, *new, h.ts)) && !changed.is_empty() {
+    if h.frontier.is_some() && !changed.iter().any(|(target, m, new)| lists(core, m, target, *new)) && !changed.is_empty() {
         return Err(Error::BadInput("a list on a commit that takes nothing"));
     }
-    // a removal of another's grant with no frontier is a finalize (spec/permissions.md §2.3): of
-    // a grant not past its `until` it would apply nothing, so a removal written so would cut off
-    // nobody. Any other explicit write that audits carries one: without, every write of the
-    // holder's it puts in question drops, received or not
-    if h.frontier.is_none() {
-        for (target, m, new) in &changed {
-            let Some(tl) = core.timelines().get(target) else { continue };
-            let old = tl.edges_at(None).get(m, target).copied();
-            let selfr = selfr(target, m);
-            let removes = *m != me && new.is_none() && !selfr;
-            if removes && old.is_some_and(|o| o.until.is_none() || o.alive_at(Some(h.ts))) {
-                return Err(Error::BadInput("a removal with no frontier of a grant not past its until"));
-            }
-            let explicit = !selfr && tl.role(&me, target, At::now(h.ts)) == Some(Role::Admin);
-            if explicit && new.is_some() && lists(core, m, target, *new, h.ts) {
-                return Err(Error::BadInput("a write that takes from a grant with no list"));
-            }
-        }
+    // and each such write carries one: without, it would take nothing
+    if h.frontier.is_none() && changed.iter().any(|(target, m, new)| !selfr(target, m) && core.timelines().role(&me, target, At::now(h.ts)) == Some(Role::Admin) && lists(core, m, target, *new)) {
+        return Err(Error::BadInput("a write that takes from a grant with no list"));
     }
     Ok(())
 }

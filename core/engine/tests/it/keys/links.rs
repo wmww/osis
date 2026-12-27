@@ -50,14 +50,14 @@ impl World {
         self.nodes[i].engine.roster(&self.things["K"]).contains_key(&Actor::Thing(self.node(who)))
     }
 
-    /// Whether node `i` is to finalize the link once a pass of K has ended.
+    /// Whether node `i` is to end the link once a pass of K has ended.
     fn due(&mut self, i: usize) -> bool {
         let k = self.things["K"];
         let e = &mut self.nodes[i].engine;
-        assert!(!e.link_finalize_due(&k).unwrap(), "before a pass");
+        assert_ne!(e.link_end_due(&k).unwrap(), Some(true), "before a pass");
         let p = e.begin_pass();
         e.note_complete_pass(&Unit::thing(k), p).unwrap();
-        e.link_finalize_due(&k).unwrap()
+        e.link_end_due(&k).unwrap() == Some(true)
     }
 
     /// Node `i`, following `link`, hands its may-grant on to a key of its own making: the link by that key.
@@ -114,7 +114,7 @@ fn a_stranger_joins_by_a_link() {
 fn a_link_naming_another_target() {
     let (mut w, link) = shared_by(|_| ());
     w.make(&["u"]);
-    let lie = ShareLink { target: w.things["u"], seed: link.seed.clone(), k: link.k, peers: Vec::new(), single_use: false };
+    let lie = ShareLink { target: w.things["u"], seed: link.seed.clone(), k: link.k, peers: Vec::new(), until: None, single_use: false };
     w.follows(2, &lie);
     assert!(!w.nodes[2].engine.redeemable(&lie));
     assert!(w.joins(2, &lie).is_err());
@@ -133,7 +133,7 @@ fn a_link_of_one_use_joined_twice() {
     w.sync(0);
     w.joins(3, &link).unwrap();
     assert!(w.due(0));
-    w.nodes[0].engine.finalize_link(&link.k).unwrap();
+    w.nodes[0].engine.end_link(&link.k).unwrap();
     w.after(1_000);
     w.tell();
     for i in [0, 1, 2] {
@@ -150,12 +150,13 @@ fn a_link_of_one_use_joined_twice() {
     assert!(!w.due(0), "done once");
 }
 
-// §4 Finalized: past its `until` a link joins nobody, and either node of the sharer ends it: what was joined in time
-// and seen stays, a join signed back in time after that is none.
+// §1 End date, §4: past its end date a link joins nobody who is honest, and either node of the sharer ends it: what
+// was joined by then and seen stays, a join it had not seen, signed back in time, is none.
 #[test]
 fn a_link_that_ended() {
     let until = Time(T0.0 + 5 * HOUR);
     let (mut w, link) = shared_by(|s| s.until = Some(until));
+    assert_eq!(ShareLink::from_text(&link.to_text().unwrap()).unwrap().until, Some(until));
     w.follows(2, &link);
     w.follows(3, &link);
     w.joins(2, &link).unwrap();
@@ -164,10 +165,10 @@ fn a_link_that_ended() {
     // node 3's clock stands still
     (0..3).for_each(|i| w.nodes[i].clock.advance(6 * HOUR));
     w.nodes.iter_mut().for_each(|p| p.tick().unwrap());
-    assert!(w.nodes[0].engine.link_ended(&link));
+    assert!(w.nodes[0].engine.link_ended(&link) && !w.nodes[0].engine.redeemable(&link) && w.joins(0, &link).is_err());
     assert!(w.due(1), "any node acting as the sharer's thing");
     w.joins(3, &link).unwrap();
-    w.nodes[1].engine.finalize_link(&link.k).unwrap();
+    w.nodes[1].engine.end_link(&link.k).unwrap();
     w.tell();
     for i in [0, 1, 2] {
         assert!(w.on_link(i, 2) && !w.on_link(i, 3), "node {i}");
@@ -225,7 +226,7 @@ fn a_link_handed_on_ends_whole() {
     w.follows(3, &second);
     let third = w.hands_on(3, &second, 9);
     assert!(w.due(0));
-    w.nodes[0].engine.finalize_link(&link.k).unwrap();
+    w.nodes[0].engine.end_link(&link.k).unwrap();
     w.after(1_000);
     w.tell();
     assert_eq!(w.open(&[0, 1, 2]), [false; 3]);
@@ -243,7 +244,7 @@ fn a_link_handed_on_ends_whole() {
     x.follows(3, &second);
     x.joins(3, &second).unwrap();
     x.tell();
-    x.nodes[0].engine.finalize_link(&link.k).unwrap();
+    x.nodes[0].engine.end_link(&link.k).unwrap();
     x.after(1_000);
     x.tell();
     assert!(x.on_link(0, 3));
@@ -260,9 +261,9 @@ fn a_link_handed_on_ended_by_two() {
         w.note();
         w.sync(first);
         w.after(1_000);
-        w.nodes[first].engine.finalize_link(&link.k).unwrap();
+        w.nodes[first].engine.end_link(&link.k).unwrap();
         w.after(1_000);
-        w.nodes[1 - first].engine.finalize_link(&link.k).unwrap();
+        w.nodes[1 - first].engine.end_link(&link.k).unwrap();
         w.tell();
         assert_eq!(w.open(&[0, 1]), [false; 2]);
         w.follows(3, &second);
@@ -281,7 +282,7 @@ fn a_link_ended_without_its_seed() {
     w.nodes[3].engine.hold(Strong(link.k)).unwrap();
     w.tell();
     assert!(w.nodes[3].engine.held_links().unwrap().is_empty());
-    w.nodes[3].engine.finalize_link(&link.k).unwrap();
+    w.nodes[3].engine.end_link(&link.k).unwrap();
     w.after(1_000);
     w.tell();
     assert_eq!(w.open(&[0, 1, 3]), [false; 3]);
@@ -289,7 +290,7 @@ fn a_link_ended_without_its_seed() {
     assert!(!w.nodes[2].engine.redeemable(&link));
 }
 
-// spec/validity.md §1.5: two nodes of the sharer end a link that expired, one having received a join the other had
+// spec/validity.md §1.5: two nodes of the sharer end a link past its end date, one having received a join the other had
 // not: neither removed the other, so neither is to wait on a side of a fork.
 #[test]
 fn a_link_ended_by_two_is_no_fork() {
@@ -301,7 +302,7 @@ fn a_link_ended_by_two_is_no_fork() {
     w.sync(0);
     w.after(6 * HOUR);
     for i in [0, 1] {
-        w.nodes[i].engine.finalize_link(&link.k).unwrap();
+        w.nodes[i].engine.end_link(&link.k).unwrap();
         w.after(1_000);
     }
     w.tell();
