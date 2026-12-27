@@ -219,6 +219,17 @@ pub struct Commit {
     own_path: bool,
     /// The member pairs its path marks as joined by their direct grant (`World::push_marked`).
     pub direct: Vec<usize>,
+    /// A signature's reading of another commit's act (`signed`).
+    pub signed: Option<Signed>,
+}
+
+/// Act `of`, signed by commit `by` (a removal listing it, or an addendum against `against`):
+/// judged as its voucher's own write beside `of`'s (notes/studies/removed-acts.md).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Signed {
+    pub of: Id,
+    pub by: Id,
+    pub against: Vec<Id>,
 }
 
 /// How a node records its sides (notes/write-path.md §1, First received).
@@ -420,6 +431,8 @@ pub struct Rules {
     /// What a cut's list (and an addendum against it) keeps of a delta it names (notes/
     /// reference-models.md, evidence 26).
     pub answers: Answers,
+    /// Acts signed by a removal's list or an addendum (`signed`; not the design).
+    pub signed: Option<signed::How>,
 }
 
 /// What a self-removal needs of the grant it lowers, where `leave_in_question` puts it in question
@@ -584,6 +597,7 @@ impl Rules {
             drops: Drops::Commit,
             close: Close::Rule,
             answers: Answers::PerGrant,
+            signed: None,
         }
     }
     /// `fixed` with the purge readings the draft takes (spec/validity.md §2.6 Own
@@ -636,12 +650,16 @@ pub struct World {
     /// Each thing's record `expires`: it is destroyed, so closed, there (spec/permissions.md §1.5
     /// Close: a part stamped at or after it is after the close).
     pub expires: BTreeMap<Thing, u32>,
+    /// Per signing commit (`signed`): from when its voucher says it held admin.
+    pub since: BTreeMap<Id, u32>,
+    /// Per removal (`signed`): the earlier removals its list also signs against.
+    pub against: BTreeMap<Id, Vec<Id>>,
 }
 
 impl World {
     /// Record grants, each admin.
     pub fn new(records: &[Grant]) -> World {
-        World { records: records.to_vec(), commits: vec![], expires: BTreeMap::new() }
+        World { records: records.to_vec(), commits: vec![], expires: BTreeMap::new(), since: BTreeMap::new(), against: BTreeMap::new() }
     }
     /// A commit signed by its author's own key (`own_key`); its hops are read from its stated path
     /// once, here (`World::rests`).
@@ -690,7 +708,7 @@ impl World {
         // the hop it gives up alone, as a self-removal does)
         let rest = if well && !own_hop { self.path_hops(key, &all, direct) } else { vec![] };
         let i = self.commits.len();
-        self.commits.push(Commit { author, key, ts, path: path.to_vec(), on, kind, rest, well, leave, pa: 0, purge_by: PurgeBy::AuthorOrAdmin, own: false, cid: i, own_path: false, direct: direct.to_vec() });
+        self.commits.push(Commit { author, key, ts, path: path.to_vec(), on, kind, rest, well, leave, pa: 0, purge_by: PurgeBy::AuthorOrAdmin, own: false, cid: i, own_path: false, direct: direct.to_vec(), signed: None });
         i
     }
     /// The hops a path of members `all` (author first) signed by `key` rests on: the key hop
@@ -751,6 +769,10 @@ impl World {
     /// The commit part `i` belongs to.
     pub fn cid(&self, i: Id) -> Id {
         self.commits[i].cid
+    }
+    /// The act a signed one reads, or the commit itself.
+    pub fn act(&self, i: Id) -> Id {
+        self.commits[i].signed.as_ref().map_or(i, |s| s.of)
     }
     /// The number of parts of commit `cid`.
     pub fn parts(&self, cid: Id) -> usize {
@@ -882,6 +904,11 @@ impl World {
         self.edit(i, |k| k.until(t));
     }
     pub fn key(&self, i: Id) -> Key {
+        if let Some(s) = &self.commits[i].signed {
+            // at the act's own key, or where it counts only from later, after all of that `ts`
+            let moved = self.commits[i].ts > self.commits[s.of].ts;
+            return (self.commits[i].ts, if moved { Thing::MAX } else { self.commits[s.of].author }, i);
+        }
         (self.commits[i].ts, self.commits[i].author, i)
     }
     /// A content-class commit's position: the start of its `ts`.
@@ -1282,6 +1309,67 @@ pub(crate) fn rests_on(w: &World, rules: &Rules, j: Id, e: Grant) -> bool {
     rest_of(w, rules, j).contains(&e) || (rules.leave_in_question && w.leave(j) && w.sets(j) == Some(e))
 }
 
+/// Whether lowering `r` of grant `e` puts commit `j` in question: `j` rests on `e` and `r`'s list
+/// does not name it. A signed act rests on its voucher's path, and on the act's own against every
+/// removal its signature neither comes before nor is written against.
+fn questions(w: &World, rules: &Rules, r: Id, j: Id, e: Grant) -> bool {
+    if rules.signed.is_some_and(|h| h != signed::How::Planted) && !w.in_frontier(r, w.act(j)) && withheld(w, r, j) {
+        return true;
+    }
+    let Some(s) = &w.commits[j].signed else {
+        // (`Word`: a list is its writer's word and keeps nothing by the act's own path, but a leave)
+        let word = rules.signed == Some(signed::How::Word) && !w.leave(j);
+        return rests_on(w, rules, j, e) && (word || !w.in_frontier(r, j));
+    };
+    // of the voucher's path: `r` must name the act and the vouch, or a removed voucher dates one back
+    let (act, vouch) = (w.in_frontier(r, s.of), w.in_frontier(r, s.by));
+    let kept = match rules.signed {
+        Some(signed::How::Planted) => vouch,
+        Some(signed::How::ActNamed) => act,
+        _ => act && vouch,
+    };
+    (rest_of(w, rules, j).contains(&e) && !kept) || (rests_on(w, rules, s.of, e) && !act && !answers_removal(w, rules, j, r))
+}
+
+/// Whether `r` lowers the author of a removal of a hop of act `j`'s path that names `j`, and names that:
+/// `r`'s writer, naming that removal and not the act, says it never received the act. A signature
+/// written against `r` answers it (not one only dated before), but where the removal named is one
+/// of the voucher: then only that removal's word holds the signature up.
+pub(crate) fn withheld(w: &World, r: Id, j: Id) -> bool {
+    let Kind::Grant { frontier, .. } = &w.commits[r].kind else { return false };
+    let of = w.act(j);
+    let answered = w.commits[j].signed.as_ref().is_some_and(|s| s.against.iter().any(|&a| w.cid(a) == w.cid(w.act(r))));
+    let on_path = |h: Grant| w.rests(j).contains(&h) || (!answered && w.rests(of).contains(&h));
+    let Some(hop) = w.sets(r) else { return false };
+    !w.in_frontier(r, of) && frontier.iter().any(|&q| q != of && w.rests(q).contains(&hop) && w.lowers(q).is_some_and(on_path) && w.in_frontier(q, of))
+}
+
+/// Whether signed act `j` answers removal `r` of a hop of the act's own path.
+fn answers_removal(w: &World, rules: &Rules, j: Id, r: Id) -> bool {
+    let s = w.commits[j].signed.as_ref().expect("a signed act");
+    w.in_frontier(r, s.of) || rules.signed == Some(signed::How::AnyDate) || w.key(s.by) < w.key(r) || s.against.iter().any(|&a| w.cid(a) == w.cid(w.act(r)))
+}
+
+/// Whether the act `j` signs could have been made where it counts: each hop of its own path gives
+/// what it needs just before, or was last taken by a removal the signature answers.
+fn signed_in_time(w: &World, rules: &Rules, p: &Pass, j: Id) -> bool {
+    let of = w.commits[j].signed.as_ref().expect("a signed act").of;
+    let ts = w.commits[j].ts;
+    rest_of(w, rules, of).iter().all(|&e| {
+        let flag = flag_grant(w, of).is_some_and(|r| p.grantable_at(e, ts) >= r);
+        let last = p.hist.get(&e).and_then(|h| h.last()).map(|x| x.0 .2);
+        p.at(e, ts) == Role::Admin || flag || last.is_some_and(|r| w.lowers(r).is_some() && !w.leave(r) && answers_removal(w, rules, j, r))
+    })
+}
+
+/// The commit whose need at `e` is read for `j`: a signed act's own where only that rests on `e`.
+fn needs_as(w: &World, rules: &Rules, j: Id, e: Grant) -> Id {
+    match &w.commits[j].signed {
+        Some(s) if !rest_of(w, rules, j).contains(&e) => s.of,
+        _ => j,
+    }
+}
+
 /// The parts lowering `r` of grant `e` drops beside `q` (its drops, each unlisted) under
 /// `Rules::drops`, of `cands` (the held grant-class parts it may drop: ordered before it, not
 /// dropped): under `Commit` (for seeds; the walk's audit reads it in `gone`), every
@@ -1490,6 +1578,20 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
                 continue;
             };
             let e = (*holder, c.on);
+            if c.signed.is_some() && rules.signed != Some(signed::How::AtSigning) && !signed_in_time(w, rules, &p, i) {
+                continue;
+            }
+            // a signed act counting only from later than its date gives nothing past a later write
+            let between = |s: &Signed, k: Key| w.key(s.of) < k && k < w.key(i);
+            let raises = w.lowers(i).is_none() || alive((*role, *until), c.ts) > Role::None;
+            if c.signed.as_ref().is_some_and(|s| {
+                c.ts > w.commits[s.of].ts
+                    && (p.hist.get(&e).is_some_and(|h| h.iter().any(|(k, _)| between(s, *k) && !w.leave(k.2)))
+                        // its actor's leave counts for a grant though the grant it left had fallen
+                        || (raises && order.iter().any(|&l| w.leave(l) && w.sets(l) == Some(e) && between(s, w.key(l)) && w.lowers(l).is_some() && !dropped.contains(&l))))
+            }) {
+                continue;
+            }
             let new = (*role, *until);
             let leave = w.leave(i);
             // an explicit write: attributed to admin (spec/validity.md §1.3); a
@@ -1523,18 +1625,21 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
                 (a, grantable(a, *may_grant))
             };
             let mut q = vec![];
-            if judged.is_none() && explicit && falls {
+            // (`signed`: a removal asks after every act before it, its hop down already or not)
+            let asks = rules.signed.is_some_and(|h| h != signed::How::FirstAsks) && lowering;
+            if judged.is_none() && explicit && (falls || asks) {
                 let exempt = if rules.exempt_chain { chain(w, &v.held, i) } else { Set::new() };
                 // in question: a write resting on the grant whose need there the grant as restored
                 // met and its new value does not, of another commit (no list can name its own)
                 // (`leave_by_list`: every self-removal of the grant, whatever its need: only the
                 // list keeps one)
                 let alone = |j: Id| {
-                    let n = need(w, rules, j, e, p.by_flag.contains(&j) || !p.applied.contains(&j));
+                    let o = needs_as(w, rules, j, e);
+                    let n = need(w, rules, o, e, p.by_flag.contains(&o) || !p.applied.contains(&o));
                     let (a, ag) = at(w.commits[j].ts);
                     let unfallen = rules.close == Close::Unfallen && w.closes(j).is_some();
                     let by_list = rules.leave_by_list && rules.leave_in_question && w.leave(j) && w.sets(j) == Some(e);
-                    w.cid(j) != c.cid && rests_on(w, rules, j, e) && !exempt.contains(&j) && !unfallen && !w.in_frontier(i, j) && (by_list || (n.met(restored, rgrant) && !n.met(a, ag)))
+                    w.cid(j) != c.cid && questions(w, rules, i, j, e) && !exempt.contains(&j) && !unfallen && (by_list || (rules.signed.is_some() && withheld(w, i, j)) || ((asks || n.met(restored, rgrant)) && !n.met(a, ag)))
                 };
                 // `Drops::Commit`: with another part of its commit on its thing, not dropped (nor void,
                 // under `-void-once`)
@@ -1628,13 +1733,13 @@ fn seeds_with(w: &World, rules: &Rules, v: &View, active: &Set, pressed: &Set) -
         for &j in &v.held {
             // its value as `j` needs it (`Until::Plain`: as at its own `ts`)
             let a = if rules.until == Until::Plain { after } else { alive((*role, *until), w.commits[j].ts) };
-            let n = || need(w, rules, j, h, true);
+            let n = || need(w, rules, needs_as(w, rules, j, h), h, true);
             // (`leave_by_list`: a self-removal of its grant only where it fails, every one it does
             // not name, as the walk would judging it; the walk judges it where it applies)
             let leave = rules.leave_by_list && w.leave(j) && w.sets(j) == Some(h) && !rest_of(w, rules, j).contains(&h);
             let unmet = || if leave { pressed.contains(&r) } else { !rules.seeds_by_need || !n().met(a, grantable(a, *may_grant)) };
             let unfallen = rules.close == Close::Unfallen && w.closes(j).is_some();
-            if w.grant_class(j) && w.key(j) < w.key(r) && w.cid(j) != w.cid(r) && rests_on(w, rules, j, h) && !exempt.contains(&j) && !unfallen && !w.in_frontier(r, j) && unmet() {
+            if w.grant_class(j) && w.key(j) < w.key(r) && w.cid(j) != w.cid(r) && questions(w, rules, r, j, h) && !exempt.contains(&j) && !unfallen && (unmet() || (rules.signed.is_some() && withheld(w, r, j))) {
                 d.entry(j).or_insert(r);
             }
         }
@@ -1708,6 +1813,17 @@ fn first_applied(p: &Pass, grants: &[Grant], r: Role) -> Option<Key> {
         p.hist.get(e)?.iter().find(|(_, v)| v.0 >= r).map(|x| x.0)
     };
     grants.iter().map(first).collect::<Option<Vec<Key>>>().map(|k| k.into_iter().max().unwrap_or((0, 0, 0)))
+}
+
+/// The first point at which every grant of `hops` gives `r`: the start, or the key of the write
+/// that completes it.
+fn first_joint(w: &World, p: &Pass, hops: &[Grant], r: Role) -> Option<Key> {
+    let gives = |pos: Key| hops.iter().all(|&e| role_at(w, p, e, pos) >= r);
+    if gives((0, 0, 0)) {
+        return Some((0, 0, 0));
+    }
+    let keys: BTreeSet<Key> = hops.iter().flat_map(|e| p.hist.get(e).into_iter().flatten().map(|x| x.0)).collect();
+    keys.into_iter().find(|k| gives((k.0, k.1, k.2 + 1)))
 }
 
 /// Whether a delta along `hops` at `pos` is valid by re-grant for `r`: every grant gives `r` in the
@@ -1788,14 +1904,16 @@ fn judged(w: &World, rules: &Rules, v: &View, p: &Pass, vouching: &Set) -> Set {
                                 w.commits[a].on == w.commits[i].on
                                     && list.iter().any(|&c| w.names(c, i))
                                     && !(rules.no_own_addendum && w.commits[a].author == w.commits[i].author)
-                                    && w.cid(l.id) == w.cid(*removal)
+                                    && w.cid(w.act(l.id)) == w.cid(*removal)
                                     && w.key(l.id) > pos
                                     && w.key(l.id) < w.pos(a)
                             }
                             _ => false,
                         }))
             };
-            if stands(w, rules, p, &hops, pos, w.commits[i].ts, r, &cuts, &answers) || regranted(p, &hops, pos, r) {
+            // (`signed`: a write dated before its path first gave the role is judged as at that point)
+            let early = rules.signed.is_some() && first_joint(w, p, hops, r).is_some_and(|k| k > pos) && cuts.iter().all(|l| w.key(l.id) < pos || answers(l));
+            if early || stands(w, rules, p, &hops, pos, w.commits[i].ts, r, &cuts, &answers) || regranted(p, &hops, pos, r) {
                 next.insert(i);
             }
         }
@@ -2062,7 +2180,7 @@ fn unjustified(w: &World, rules: &Rules, v: &View, rd: &Reading) -> Set {
             let seed = v.trust.contains(&r) && !rd.void.contains(&r);
             let Some(h) = w.sets(r) else { return true };
             let lowering = seed || (rules.lowering(w, r).is_some() && !w.leave(r));
-            !(rd.applied.contains(&r) && lowering && w.key(j) < w.key(r) && rests_on(w, rules, j, h) && !w.in_frontier(r, j))
+            !(rd.applied.contains(&r) && lowering && w.key(j) < w.key(r) && questions(w, rules, r, j, h))
         })
         .collect()
 }
@@ -2351,6 +2469,7 @@ pub fn evidence(w: &World, unit: &Set, avail: &Set) -> Set {
 
 mod close;
 mod purge;
+pub mod signed;
 mod story;
 pub use close::{close_check, close_rules, close_run_from, close_world, CStats, CWorld};
 pub use purge::*;

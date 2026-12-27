@@ -1,6 +1,7 @@
 //! Hand worlds: the minimal one of each property, then the searches at small size. A `repro_*`
 //! is an open finding of notes/reference-models.md (roles-model paths), disabled on its issue.
 
+use super::signed::{could, Could};
 use super::*;
 use Role::{Admin, None as Gone, Write};
 
@@ -4280,52 +4281,6 @@ fn a_forks_seeds_never_take_what_failing_it_takes() {
 }
 
 // ---- What could have applied (spec/validity.md §1.9) ----
-
-/// Which held parts could have applied: one pass in key order, where nothing ever takes a grant
-/// down. A part's hops each need a record grant or an earlier write that could have applied and
-/// meets the least it could apply by; a self-removal besides leaves no more than such a write
-/// gives the grant it lowers. `literal`: a part applies as the walk applies it there, so a
-/// may-grant grant needs its holder to have none, and a finalize an ended grant.
-#[derive(Clone, Copy, PartialEq)]
-enum Could {
-    Rule,
-    Literal,
-}
-
-fn could(w: &World, held: &Set, how: Could) -> Set {
-    // per grant, the (role, what it lets grant) of its writes so far
-    let mut gives: BTreeMap<Grant, Vec<(Role, Role)>> = BTreeMap::new();
-    let mut out = Set::new();
-    for i in order(w, held) {
-        let c = &w.commits[i];
-        let had = |e: Grant| w.is_record(e).then_some((Admin, Admin)).into_iter().chain(gives.get(&e).into_iter().flatten().copied()).collect::<Vec<_>>();
-        let hops = w.rests(i);
-        let all = |ok: &dyn Fn((Role, Role)) -> bool| hops.iter().all(|&e| had(e).into_iter().any(ok));
-        let e = w.sets(i);
-        let value = match &c.kind {
-            Kind::Grant { role, may_grant, .. } => (*role, grantable(*role, *may_grant)),
-            _ => (Gone, Gone),
-        };
-        let fin = matches!(c.kind, Kind::Grant { finalize: true, .. });
-        let mut ok = w.well(i)
-            && if fin {
-                how != Could::Literal && all(&|(r, _)| r >= Write)
-            } else {
-                all(&|(r, _)| r == Admin) || flag_grant(w, i).is_some_and(|r| all(&|(_, g)| g >= r) && (how != Could::Literal || had(e.unwrap()).is_empty()))
-            };
-        if w.leave(i) {
-            // its flag apart from its role: the flag on admin says nothing more
-            ok &= had(e.unwrap()).into_iter().any(|(r, g)| r >= value.0 && g >= value.1);
-        }
-        if ok {
-            out.insert(i);
-            if let Some(e) = e.filter(|_| value.0 > Gone) {
-                gives.entry(e).or_default().push(value);
-            }
-        }
-    }
-    out
-}
 
 /// Whatever a node reads as applied, in any pass, holding any part of the commits and trusting any
 /// lowering, could have applied at every node that holds as much. `how`'s first failing world.

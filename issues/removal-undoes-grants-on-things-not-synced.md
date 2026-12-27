@@ -1,9 +1,9 @@
 # Removing an actor undoes the grants it made on things the remover does not sync
 > Summary: A removal keeps only the grants and removals its writer had received. On a thing the remover does not sync that is none, so everything the removed actor did to the roles there falls, however old: those it granted lose their role and their writes, and those it removed are back. A making of an actor falls the same way, and its later removals are then told to nobody.
 > Priority: critical
-> Tags: perm, spec, security
+> Tags: perm, spec, security, tess-call
 
-Read from spec/validity.md, not run. First step: a test in the roles model and one in the engine that show it.
+Grants and removals: roles-model `a_removal_far_away_keeps_what_an_admin_of_the_thing_signs` shows it and the direction. The making is read, not run.
 
 ## What happens
 Org has admin on a thing D. Alice syncs Org and not D. Bob, by his admin on Org, grants Dave write on D and removes Mallory from D. Dave writes for months, and all who sync D have everything. Then Alice removes Bob from Org.
@@ -30,9 +30,9 @@ vision/permissions.md (Revocation) keeps what the remaining writers had synced, 
 
 The reason for the exception (notes/removal.md, Nothing vouches for a role write): a removed admin and a removed friend could vouch for each other's backdated role writes, and no node can tell that from an honest vouch. roles-model `a_removal_the_remover_did_not_hold_is_undone` holds the two worlds.
 
-## Direction, not worked out
-- **An admin of D vouches**, where its own path does not rest on the removed grant. It could write the same grant itself, so its word gives little it lacks. Hard cases: a voucher later removed, by one who had or had not received its vouch; two who vouch for each other; a making dated back, which would open a private thing's grants; vouching for a removal of an admin, which can make a fork.
-- With no such admin on D nobody can vouch. What should hold then is open.
-- What rests on a vouched grant, Dave's writes here, must stand with it.
+## Direction
+notes/studies/removed-acts.md: an admin of the thing who had the act before the removal vouches for it, and it then stands on that admin's word. Modelled for grants and removals; not built. It answers this issue but for two things:
+- **Where no admin but the removed one had the act**, it falls: no rule can tell it from one made up later. An admin may restore it by hand, and is told (issues/removal-result.md).
+- **A making that nobody vouches for** needs a rule of its own, there under Makings need a second rule: argued, not modelled. It covers this too: Eve, admin of T, acts on T through her thing P, whose making is then cut inside P. Nodes without P can never take her act, so an honest removal that names it pends there for good, and Eve stays admin.
 
-Study it with issues/two-removals-of-one-actor-fork.md: both ask which acts of a removed actor stand, and one rule should answer both. issues/addenda-gaps.md asks the same for purges. Telling users what a removal undid (issues/removal-result.md) is wanted whatever the rule.
+Tess's to confirm: that loss, and that a team is off its things until an admin of it vouches for its making (spec/permissions.md §1.5 now says the opposite). issues/addenda-gaps.md asks the same for purges.

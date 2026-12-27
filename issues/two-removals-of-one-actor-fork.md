@@ -13,8 +13,6 @@ How: the first removal R1 lists the actor's grant G. R2, later, does not. By the
 
 Not a fix: to count R2 as no fork because it cuts nothing. A friend of the removed actor could then remove it first, dated earlier, with a list naming all it backdated, and the honest removal would say nothing (the hole in notes/forks.md, wider).
 
-**Direction**: an act of a removed actor counts if a party that still holds the needed role had received it before the removal (notes/removal.md). R1's writer had received G. So where neither removal takes down the other, what either lists stands, whatever their dates: one reading for every node, and no fork. That fits vision/forks.md, where a fork is two admins' revocations in conflict.
+**Direction**: notes/studies/removed-acts.md, the rule that also answers issues/removal-undoes-grants-on-things-not-synced.md. A removal's list vouches for what it names, against removals dated after it. What the earlier removal left out, the later one's writer vouches for once it hears. Every removal asks after every earlier act, so the order of two decides nothing. Modelled (roles-model `two_removals_of_one_actor_are_no_fork`, and a search); not built.
 
-The friend above gives nothing new while it is an admin: it could have made those grants itself. If it is removed and its removal not listed, its list falls with it.
-
-To model before building (roles-model): chains of such friends, three removals of one actor, a removal that lists another's removal, timed grants, and two removals of one admin with different lists that turn on dates with no fork shown (notes/studies/joint-promises.md), which this rule may settle too. It changes the walk, so it waits until the keys branch has landed.
+Not the rule: that what either lists stands whatever their dates. A removed party could hand an admin who has not heard a grant dated back, and that admin's own removal would keep it. It changes the walk, so it waits until the keys branch has landed.

@@ -12,6 +12,7 @@ Tests: the hand worlds are default tests; every sampled search (random worlds, f
 |---|---|---|
 | `leave` | 20,000; `leave-exh` 1 (the whole family, 7,558,656 worlds with a valid leave; about 10 CPU-s); controls `-rotating`, `-any-source`, `-held-bar`, `-no-idle`, `-two-bars`, `-no-wait` | `src/leave.rs` module doc; findings notes/accounts.md, Models |
 | `paths-purge` | 100,000 (about 400 CPU-s); variants 8,000 | notes/deletion.md |
+| `signed_acts_hold` (a test, by hand) | 10,000 (`SIGNED_FROM`, `SIGNED_WORLDS`), controls 20,000 each: about 400 CPU-s | `src/paths/signed.rs`: a rule studied, not the design (notes/studies/removed-acts.md); `Rules::signed`, off in `fixed` |
 | `paths-close` | 3,000 (`close_worlds_hold_plain`, 0.4 s wall); 30,000 (`_large`); 100,000 by hand (about 10 CPU-s): 0 failing; controls `paths-close-off`, `-not-final`, `-unfallen` 3,000 each (`each_close_control_fails_plain`: after close, final, as self-removals; `-unfallen` fails 5 of 3,000, 93 of 30,000) | `src/paths/close.rs` module doc |
 | `paths` | 13,000 (random worlds, `--from K` to split a larger run); `-- 0 paths --only I` world I alone, traced; `paths-exh` 1103 (every 1103rd family world; the whole family, 24,772,608 worlds, by hand); `paths-tiny[-flags|-detached|-keys][-honest[-writers]]` 1,000,000; controls `paths-*` 3,000 to 8,000 (about 130 CPU-s each) | below, Paths |
 
