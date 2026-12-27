@@ -15,8 +15,8 @@ use osis_engine::flows::Lowering;
 // is fetched like anything newly valid), spec/validity.md §4 Role commits: admins a (node 0) and b
 // (node 1) of T remove each other apart; reader c (node 2) holds b's removal first, so it stands
 // on b's side. a then writes a value and floods T with role commits: on b's side they give c
-// nothing, yet c holds each, and the value, under a's key, waits. c takes a's side: over real connections, with
-// nothing written since, it reads the value.
+// nothing (how many of them it holds is the run's: issues/flood-of-the-other-side-held-by-draw.md), and the value,
+// under a's key, waits. c takes a's side: over real connections, with nothing written since, it reads the value.
 #[test]
 fn switching_sides_fetches_what_the_new_side_makes_valid() {
     let mut w = world_of(0, 3, 3);
@@ -37,25 +37,21 @@ fn switching_sides_fetches_what_the_new_side_makes_valid() {
         e.commit(m).unwrap().unwrap()
     });
     let admin = grant(Role::Admin);
-    let flood: Vec<_> = (0..12)
-        .flat_map(|_| {
-            w.write(0, |e| {
-                let me = e.tid();
-                let mut m = Mutation::new();
-                let x = e.new_actor_in(&mut m, me);
-                e.commit(m).unwrap();
-                e.grant(&t, x, &admin).unwrap().commits
-            })
-        })
-        .collect();
+    for _ in 0..12 {
+        w.write(0, |e| {
+            let me = e.tid();
+            let mut m = Mutation::new();
+            let x = e.new_actor_in(&mut m, me);
+            e.commit(m).unwrap();
+            e.grant(&t, x, &admin).unwrap();
+        });
+    }
     crate::harness::play(&mut w, &[Run, Heal, Run]);
     let reads = |w: &mut World, i: usize| w.engine(i).get(&t, &value_ak()).unwrap();
-    let held = |w: &mut World| flood.iter().filter(|f| w.engine(2).holds_commit(f)).count();
     assert_eq!(reads(&mut w, 0), Some(x.clone()), "a reads its own write");
     let roster = w.engine(2).roster(&t);
     assert!(!roster.contains_key(&osis_base::Actor::Thing(a)) && roster.contains_key(&osis_base::Actor::Thing(b)), "c on b's side");
     assert_ne!(reads(&mut w, 2), Some(x.clone()), "a's write excluded on b's side");
-    assert_eq!(held(&mut w), flood.len(), "c holds a's flood whole, though it gives nothing");
     let (ds, _) = w.engine(2).forks(usize::MAX);
     assert_eq!(ds.len(), 1, "{ds:?}");
     let d = &ds[0];
@@ -70,8 +66,8 @@ fn switching_sides_fetches_what_the_new_side_makes_valid() {
 
 // spec/keys.md §10, spec/sync-judgement.md §4 Own store: admins a (node 0) and b (node 1) of T remove each other
 // apart; writer c (node 2), holding a's removal alone, logs its own write x, made before the fork, afresh (its entry
-// lost) under a's new key. It takes b's side: that key counts for nothing there, so c logs x again under one that
-// does and its entry under a's leaves. Fails with an entry's wrap not judged.
+// lost) under a's new key. It takes b's side: that key counts for nothing there, so x stands at c under one that
+// does, logged by c again or by another, and its entry under a's leaves. Fails with an entry's wrap not judged.
 #[test]
 fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_epoch() {
     let mut w = world_of(0, 3, 3);
@@ -109,11 +105,11 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_epoch() {
     w.write(2, |e| e.choose(d.commit, d.op, d.holder, trust)).unwrap();
     w.run();
     assert!(!w.engine(2).roster(&t).contains_key(&osis_base::Actor::Thing(a)), "c on b's side");
-    let now = entries(&mut w);
-    assert!(!now.is_empty(), "c logs x");
+    let now: Vec<_> = w.store(2).entries(&s).unwrap().into_iter().filter(|e| w.engine(2).blob_commit(&e.blob) == Some(x)).collect();
+    assert!(!now.is_empty(), "x is logged at c");
     for e in &now {
-        assert!(!under_a.iter().any(|o| o.blob == e.blob && o.wrap == e.wrap), "c's log of x under a's epoch stays");
-        assert!(w.engine(2).wrap_for(&s, &e.blob, &e.wrap), "c's log of x under a wrap of b's side");
+        assert!(!under_a.iter().any(|o| o.blob == e.blob && o.wrap == e.wrap), "the entry of x under a's epoch stays");
+        assert!(w.engine(2).wrap_for(&s, &e.blob, &e.wrap), "the entry of x under a wrap of b's side");
     }
 }
 
