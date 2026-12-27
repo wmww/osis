@@ -187,9 +187,16 @@ A **fork** is a loop of takings (§1.5) with none that takes away its own ground
 - **Its own**: the takings in a commit the node makes are chosen by making it, all as one choice. Its own are the commits it made, not those its key signed: one reaching it from outside is another party's.
 
 ### 5.3 On some side
-What a node owes every side it reads from the rule worked out with nothing trusted, in one reading.
+What a node owes every side it reads from the rule worked out with nothing trusted, the **open reading**.
 - An act that stands there stands on every side, and one that falls there on none; an undecided one **may** stand.
 - A grant **may** give r, and a content part **may** be valid, where it does with each undecided act read as helps it, at each place a rule reads the act: a giving as standing; a taking or a finalize as fallen where it takes or strikes, but a lowering as standing where it answers an earlier act (§2.1) or upholds an own cover (§2.6). It **surely** does where it does with each read the other way. A path does by its grants; the re-grant (§2.5) and addenda (§2.3) are read so too.
+- **Two and two**: acts that never stand together give nobody a role. A grant is **contested** where a record or a standing giving gives it, an undecided taking is on it, and an undecided taking rests on it; so is the close of a thing holding one, as if a grant of its own. On each side either one of the undecided takings on it stands, or none does. So what is asked **may** be only where, for each contested grant, it may in one of these two cases, asked whole there: a path all its grants together, a role by whole paths.
+- Such a case is the open reading, settled on (§1.5) from what the case says, but:
+  - a taking does not fall for being struck, as trust alone may hold it up (§1.5, 2). Only of two that strike each other, each whatever gives to the other, does one fall where the other stands;
+  - a taking that strikes an act its own grants come from is not settled as standing, as it could have fallen for that;
+  - where one of several takings stands, not known which, what each of them would fell falls, and what each of them would take is taken;
+  - a case in which an act both stands and falls, or all those takings fall though one stands, is no side.
+- This may still be wider than the sides are, and never narrower. A role read so from sides that differ in more than one contested grant is possible.
 - A node judges by this a thing it keeps in a blind store (spec/sync-store.md §3 Readings), and which keys are spent (spec/keys.md §9).
 
 ### 5.4 Pending

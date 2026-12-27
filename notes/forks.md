@@ -51,10 +51,10 @@ What follows:
 - Nothing below the judging of roles feeds back into it. Letting a defeated lowering's keys decide which grants count has cases with no answer.
 
 ## Blind stores
-A node keeping a thing in a blind store has no side: it reads nothing, and acts only for others, who each have theirs. So it asks what may be on some side, in one reading however many forks it holds: a role, a stamp, and a delete that surely may or rests on the stamp's own grants.
+A node keeping a thing in a blind store has no side: it reads nothing, and acts only for others, who each have theirs. So it asks what may be on some side, by two readings per contested grant, however many sides there are (spec/validity.md §5.3): a role, a stamp, and a delete that surely may or rests on the stamp's own grants.
 - **It may not take a side.** Sides differ in what is valid before anything signed says so. A store with no order to go by takes the side of whoever dated lowest, the removed admin.
 - **It may not ask for what all sides allow.** Then no removal would take effect while a fork stands, which a removed admin starts at will.
-- The price: a writer on one side cannot delete there what one on the other stamped, so a purge may wait for the fork. And one reading is wider than the sides: a role put together from two of them is served too.
+- The price: a writer on one side cannot delete there what one on the other stamped, so a purge may wait for the fork. And it is still a little wider than the sides: a role put together from sides that differ in two contested grants is served too. (To tell exactly is to ask whether any choice of removals makes a side with it, which grows with the product of the forks.)
 - **Spent keys** are asked the same way. A key that counts on some side alone is kept as frozen. One that a side needs may still go where a key that surely counts carries it: that one stays, and a writer carries it on (spec/keys.md §7).
 
 ## Coming back after erasing

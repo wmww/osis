@@ -20,7 +20,7 @@ The rules: spec/validity.md §1, §2, §5, spec/permissions.md. Why they are so:
 - What a grant gives is a list of values (`Values`): a write below admin with no list only gives, so a grant may give write for a while and read after.
 
 ## Two readings
-- **The open reading** trusts nothing (spec/validity.md §5.3). Stores and spent keys ask it, as `Side::May` or `Side::Surely`: each undecided act is read as helps the question, or as hinders it, at each place by itself.
+- **The open reading** trusts nothing (spec/validity.md §5.3). Stores and spent keys ask it, as `Side::May` or `Side::Surely`: each undecided act is read as helps the question, or as hinders it, at each place by itself. `May` is asked besides of the **parts** (`Paths::parts`, `Reading::given_that`): per contested grant the open reading settled on, once as if a taking on it stood and once as if none did. A question must hold whole in one of each two, so a path is asked at once (`gave_along`, `gives_along`, `roles_on_now`), never hop by hop.
 - **The node's own** settles what that leaves undecided, by the trust set. While nothing is undecided there they are one, and only one is kept.
 - Both are the same code. The open one alone is kept as commits come and go; the node's own is worked out from it anew (`Reading::under`), as whether trust stands in a loop reads the trust set and grounds outside the loop.
 
@@ -43,6 +43,7 @@ Counted at n and 10n in `core/perm/tests/it/paths/counts.rs`, in parts read.
 - One more act costs what it reads: a grant, a removal, an act that falls in the node's reading, an honest act beside what a removed admin made up.
 - k removals of one actor that name nothing cost what hangs on that actor, each.
 - Beside an open fork, or one trust settled, an act that a held one reads costs what is undecided in the open reading, as the node's own is worked out anew.
+- The parts are worked out when first asked after an update. They cost what is undecided, twice per contested grant. Only a grant that surely was given and whose actor made an undecided taking is contested, so a removed admin adds none, whoever they let in or take from.
 - What takes everything down costs one pass over it. So does, in the open reading, each removal by a removed admin that takes its own ground, and each choice or listing of forks costs what is undecided.
 - A delta costs its hops, the lowerings after it on them, and what names its commit, junk included: a hostile party can make one judgement long.
 
