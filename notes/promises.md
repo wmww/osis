@@ -59,7 +59,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [same-thing-other-cost] **Same thing, other cost**: holds except history-less-grant.
 - [no-combining] **No combining**: holds (notes/addenda.md).
 - [removed-never-held] **Removed is never held** (notes/principles.md): broken, removed-holds-what-never-held-lacks.
-- [no-taking-back] **A removed holder stops reading new content once someone who knows rotated and a writer wrote**: holds except removed-party-reads-until-actors-rotate.
+- [no-taking-back] **A removed holder stops reading new content once someone who knows rotated and a writer wrote**: holds except removed-party-reads-until-actors-rotate, removal-undoes-grants-on-things-not-synced (an actor whose making was cut tells its removals to nobody).
 
 ## CRDT (spec/crdt.md)
 - [byte-identical] **Two implementations encode and read any state alike, byte for byte**: holds.
