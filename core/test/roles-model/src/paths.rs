@@ -433,6 +433,8 @@ pub struct Rules {
     pub answers: Answers,
     /// Acts signed by a removal's list or an addendum (`signed`; not the design).
     pub signed: Option<signed::How>,
+    /// The walk, or the rule of `loops` (studied; not the design).
+    pub judging: loops::Judging,
 }
 
 /// What a self-removal needs of the grant it lowers, where `leave_in_question` puts it in question
@@ -558,7 +560,7 @@ impl Rules {
     }
     /// The design: every fix the notes state, a removal judged in the world its list makes
     /// (notes/write-path.md §1) included.
-    pub fn fixed() -> Rules {
+    pub const fn fixed() -> Rules {
         Rules {
             exempt_chain: false,
             no_own_addendum: true,
@@ -598,6 +600,7 @@ impl Rules {
             close: Close::Rule,
             answers: Answers::PerGrant,
             signed: None,
+            judging: loops::Judging::Walk,
         }
     }
     /// `fixed` with the purge readings the draft takes (spec/validity.md §2.6 Own
@@ -2074,7 +2077,9 @@ pub fn judge(w: &World, rules: &Rules, v: &View) -> Reading {
 
 
 fn judge_afresh(w: &World, rules: &Rules, v: &View) -> Reading {
-    let mut active: Set = v.trust.iter().copied().filter(|i| v.held.contains(i) && w.sets(*i).is_some()).collect();
+    let walks = rules.judging == loops::Judging::Walk;
+    // (`loops` reads trust itself, and no trusted write fails there)
+    let mut active: Set = v.trust.iter().copied().filter(|i| walks && v.held.contains(i) && w.sets(*i).is_some()).collect();
     let mut void = Set::new();
     // the trusted writes a walk failed: their seeds take every self-removal of their grant they
     // do not name (`Rules::leave_by_list`)
@@ -2084,7 +2089,7 @@ fn judge_afresh(w: &World, rules: &Rules, v: &View) -> Reading {
     let mut ever = Set::new();
     let (mut rounds, mut passes, mut walked, mut checked) = (0, 0, 0, 0);
     loop {
-        let (mut wk, d0) = settle(w, rules, v, &active, &pressed);
+        let (mut wk, d0) = if walks { settle(w, rules, v, &active, &pressed) } else { (loops::as_walk(w, rules, v), BTreeMap::new()) };
         rounds += wk.rounds;
         passes += wk.passes;
         walked += wk.walked;
@@ -2201,6 +2206,9 @@ pub fn forks(w: &World, rules: &Rules, v: &View) -> Vec<Id> {
 /// `forks`, with what a candidate's trust must change given: `differs(trusting it, the
 /// reading)` (osis-perm's walk judges grant-class parts first: what applies and the roles).
 pub fn forks_by(w: &World, rules: &Rules, v: &View, differs: impl Fn(&Reading, &Reading) -> bool) -> Vec<Id> {
+    if rules.judging != loops::Judging::Walk {
+        return loops::open_loops(w, rules, v).concat();
+    }
     let rd = judge(w, rules, v);
     let explicit = rules.candidates == Candidates::Explicit;
     let cands: Vec<Id> = v
@@ -2438,6 +2446,7 @@ pub fn evidence(w: &World, unit: &Set, avail: &Set) -> Set {
 }
 
 mod close;
+pub mod loops;
 mod purge;
 pub mod signed;
 mod story;

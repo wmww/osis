@@ -445,11 +445,14 @@ pub fn play(seed: u64, r: &Rules) -> (Play, Id) {
 
 /// Every seed's checks under `how`.
 pub fn run(seeds: std::ops::Range<u64>, how: Option<How>) -> crate::Findings<u64> {
-    let r = rules(how);
+    run_by(seeds, &rules(how))
+}
+
+pub fn run_by(seeds: std::ops::Range<u64>, r: &Rules) -> crate::Findings<u64> {
     crate::on_every_core(|th, threads, f: &mut crate::Findings<u64>| {
         for s in (seeds.start + th as u64..seeds.end).step_by(threads) {
             f.worlds += 1;
-            let fails = check_play(s, &r, f);
+            let fails = check_play(s, r, f);
             f.failed(fails, &s);
         }
     })
