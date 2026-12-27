@@ -20,7 +20,7 @@ Each wait stops a known loop or loss.
 - **Drops** what must not be held. A body judged invalid leaves with no marker.
 - **Stamps**: where this node writes the unit, an entry stands only under its stamp, put on in place.
 - An entry wrapped under a key this node no longer counts (it took the other side of a fork) is no log. It leaves once the body is logged again.
-- **Fetching again**: a missing body is taken from the store's own entries, else from a source showing it, else asked of every reader by ID.
+- **Fetching again**: a missing body is taken from the store's own entries, else from a source showing it, else asked of every reader by ID. A thing reached again is not read from the start where nothing of it can have been forgotten: its record first came since a complete pass last ended here.
 - **Local**: covered parts drop past their keep bound, and a commit is forgotten once nothing names it.
 
 ## Toward other stores

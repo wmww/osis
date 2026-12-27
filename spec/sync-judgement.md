@@ -90,7 +90,7 @@ Every judgement is made again when an event moves what it read, and only then: a
   4. **Role entries first**: the store lacks no role entry S must hold that it can take now;
   5. **Inputs first**: its stream shows no entry of S that the node wants and lacks, but one it failed to give.
 
-  4 and 5 hold back every logging again there too (§5). A delete owed stays owed across restarts and the store's absence, until the store answers 0. A body judged invalid is never deleted at a peer.
+  4 and 5 hold back every logging again there too (§5). A delete owed stays owed across restarts and the store's absence, until the store answers 0. A body judged invalid is never deleted at a peer, nor a role entry: the store judges those itself (spec/sync-store.md §6).
 - **Agreement of grounds**: so a delete goes only for a cover, purge or expiry that the store's other readers hold or are given with it. A body expiring within `MAX_DRIFT` is not logged again after a delete.
 - **Neither logged nor relayed** is a body that a delete removed from S, within `TOMBSTONE_LIFETIME`, while another blob of its commit carries each kept or live delta of it that no snapshot covers, and no held purge request names a delta of it without dropping it that could ever purge it (spec/history.md §2 Could ever purge). A delta deleted as covered is not logged again while a valid snapshot under S covers it.
 
