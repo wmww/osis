@@ -3,6 +3,8 @@
 
 **The target** (Tess): an alpha: a core that works, is simple, and has every big design decision made, in roughly its final design. Speed and hardening come after. No scenario stands for it: any scenario is far easier to pass without a sound build of the model.
 
+**Simple before complete** (Tess): what is now worked for is a project that is simple, coherent and easy to understand (notes/agents/coordinator.md, Job mix). A guarantee that takes convoluted rules to keep is questioned before it is built.
+
 Reorder as things land and findings come in. Where a failure sits in code that a job here rewrites, do that job rather than patch the old code.
 
 ## Now
@@ -14,8 +16,8 @@ Main has the keys design and permissions units: one read key a thing, actors who
    - every promise in notes/promises.md is tested and passes, or is disabled on a named issue;
    - planted faults, against issues/untested-rules.md's last count.
 2. **Faults of keys and grants**:
-   - in an open fork a store still serves some who have a role on no side (issues/store-serves-by-no-side.md), critical;
-   - two things that read each other: a removed party can be handed a new key (issues/left-out-actor-boxed-at-an-old-key.md), then a reader that waits an hour for its box (issues/stranded-after-lost-nodes.md).
+   - in an open fork a store serves some who have a role on no side (issues/store-serves-by-no-side.md): waits on Tess, whether the plain weaker promise will do;
+   - two things that read each other: a removed party can be handed a new key (issues/left-out-actor-boxed-at-an-old-key.md). Look underneath first: what such rings cost all of spec/keys.md. issues/stranded-after-lost-nodes.md waits on it;
 3. **Admins vouch for a removed admin's acts** (notes/studies/removed-acts.md), as writers do for a removed writer's content: unasked, by a role commit, for the grants and removals they had before. Admins alone, as a writer and a removed admin could else let anyone in. What no other admin had falls, and can be restored by hand. First modelled on the judgement as it is now (spec/validity.md §1, §5), with may-grant and timed grants, and attacked; then built. With it, an admin is shown which acts of a removed one still count, on the things concerned too, as a hostile admin's grants stay in by a vouch. It settles:
    - a removal undoes what the removed actor granted on things the remover does not sync, or its making of an actor (issues/removal-undoes-grants-on-things-not-synced.md);
    - of two admins removing one actor apart, the later one's list alone keeps what the earlier's named;
