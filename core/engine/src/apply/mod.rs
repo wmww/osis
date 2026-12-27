@@ -698,7 +698,6 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     // tests let a local writer break the writer rules, to test receivers
     let rules = !(tx.core.faults.skip_writer_rules && h.author == tx.core.tid());
     let mut bad: Vec<usize> = Vec::new();
-    let fault: Option<Error> = None;
     let mut aside = Aside::default();
     for (t, rec) in &carried {
         if let Some(held) = tx.core.created(t)
@@ -707,7 +706,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
             tx.core.events.notify(Note::refused(Refusal::CollidingRecord, Some(h.author), vec![*t], Some(*id), ""), tx.core.mono);
         }
     }
-    let mut out = Parts { signed, whole: Vec::new(), streamed: Vec::new(), waiting: None, bad: fault, stripped: Vec::new() };
+    let mut out = Parts { signed, whole: Vec::new(), streamed: Vec::new(), waiting: None, bad: None, stripped: Vec::new() };
     for p in &blob.parts {
         if skip.contains(&p.ai) || unjudged.contains_key(&p.ai) {
             continue;
@@ -944,14 +943,9 @@ fn thing_wait(
     record: &dyn Fn(&Tid) -> Option<CreationRecord>,
     chain_rec: &dyn Fn(&Tid, &crate::engine::State) -> Option<CreationRecord>,
 ) -> Option<Reason> {
-    // a destroyed thing is unknown, but for what judges its destruction (`retention::destroy`); a minting never restores it, so one
-    // waits while it is destroyed
-    let destroyed = || {
-        !crate::retention::destroy::judges_destruction(a.ak.as_str())
-            || a.ak.as_str() == osis_commit::retention::CREATED
-            || !crate::retention::destroy::kept_whole(a.ak.as_str(), h) && crate::retention::destroy::Destruction::of(core, &a.tid).is_some_and(|e| e.after(h))
-    };
-    if record(&a.tid).is_none() || core.destroyed(&a.tid) && destroyed() {
+    // a destroyed thing is unknown but to its role commits (`retention::destroy`); a minting never restores it, so one waits
+    let destroyed = || (h.role.is_none() || a.ak.as_str() == osis_commit::retention::CREATED) && core.destroyed(&a.tid);
+    if record(&a.tid).is_none() || destroyed() {
         return Some(Reason::UnknownCreated(a.tid));
     }
     // every record up its chain, as far as the walk goes (`osis_base::record_chain`)
@@ -1526,7 +1520,7 @@ impl Engine {
         self.ingest_class(bytes, blobs, records, None, false)
     }
 
-    /// Receives raw creation records (a record blob, spec/sync-judgement.md §2 Logging certificates):
+    /// Receives raw creation records (a record blob, spec/wire.md §3):
     /// a record proves itself by its hash, so it needs no commit. Returns how many were new.
     pub fn learn_records(&mut self, records: Vec<CreationRecord>) -> Result<usize> {
         self.run(|tx| learn_records_in(tx, records))

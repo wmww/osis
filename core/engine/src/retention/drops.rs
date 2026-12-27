@@ -111,14 +111,14 @@ fn stands(st: &State, c: &CommitId, m: &Meta, ai: usize, d: &Dropped) -> bool {
 /// invalid (`drops_invalid`); purged, expired or a signal past its keep bound (`DropFor::Other`,
 /// spec/history.md §7, §8, §9: while a held request drops it, its own writes on the gone list,
 /// for good once expired), or a memory part superseded (`superseded`); its thing destroyed,
-/// where the destruction drops it (`destroy::destruction_drops`, spec/history.md §11). Never as
+/// where that does not stay (`destroy::stays`, spec/history.md §11). Never as
 /// covered.
 fn other_stands(st: &State, c: &CommitId, m: &Meta, ai: usize, why: DropFor) -> bool {
     let Some(a) = m.header.aspects.get(ai) else { return false };
     match why {
         DropFor::Invalid => super::drops_invalid(st, c, m, ai),
         DropFor::Other => m.header.ends(ai).is_some_and(|t| st.time.reached(t)) || past_signal_bound(st, &m.header, ai) || is_gone(st, c, ai) || m.view.memory && superseded(m, ai),
-        DropFor::Destroyed => st.destroyed(&a.tid) && destroy::destruction_drops(destroy::Destruction::of(st, &a.tid).as_ref(), a.ak.as_str(), &m.header),
+        DropFor::Destroyed => st.destroyed(&a.tid) && !destroy::stays(a.ak.as_str(), &m.header),
         DropFor::Cover | DropFor::Spent => false,
     }
 }

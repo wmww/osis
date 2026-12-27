@@ -484,10 +484,4 @@ impl Engine {
         });
         Ok((all.into_iter().map(|x| x.1).collect(), parts.into_values().collect()))
     }
-
-    /// Thing `t`'s held mintings with their orders (spec/history.md §11 Witness).
-    pub fn mintings_of(&self, t: &Tid) -> Vec<crate::retention::Minting> {
-        crate::retention::destroy::mintings(&self.core, t)
-    }
 }
-

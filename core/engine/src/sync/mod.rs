@@ -323,7 +323,7 @@ impl Engine {
     /// Whether thing `t` was made here: a held minting of it is this node's own commit. Such a
     /// node has no first sync of `t`'s unit to wait for (spec/sync-streams.md §5).
     pub fn minted_here(&self, t: &Tid) -> bool {
-        crate::retention::destroy::mintings(&self.core, t).iter().any(|m| self.core.ix.commits.get(&m.commit).is_some_and(|x| x.origin == crate::events::Origin::Local))
+        self.core.mintings(t).any(|(c, _)| self.core.ix.commits.get(&c).is_some_and(|x| x.origin == crate::events::Origin::Local))
     }
 
     /// Whether commit `c` is held here (applied or judged).

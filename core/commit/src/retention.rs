@@ -32,12 +32,6 @@ pub const RETENTION: &str = osis_schema::core_types::RETENTION.as_str();
 /// The AK of the delta a purge request with nothing to reset carries.
 pub const PURGE: &str = osis_schema::core_types::PURGE.as_str();
 
-/// Whether a delta of `ak` is a destroying request's, what tells another node its thing was
-/// destroyed (spec/history.md §11 Destruction): a purge's `purge.0`.
-pub fn destroying_request(ak: &str) -> bool {
-    ak == PURGE
-}
-
 /// Role aspects and `addenda.0`: fixed `ROLE_PURGE_BY`, each replaced delta kept
 /// `ROLE_KEEP` after replaced.
 pub fn role_kept(ak: &str) -> bool {
@@ -47,7 +41,7 @@ pub fn role_kept(ak: &str) -> bool {
 /// Fixed purge-by of an AK, if it has one (role aspects, `addenda.0`, `purge.0`): no
 /// setting governs it.
 pub fn fixed_purge_by(ak: &str) -> Option<PurgeBy> {
-    if destroying_request(ak) {
+    if ak == PURGE {
         Some(PurgeBy::AuthorOrAdmin)
     } else if role_kept(ak) {
         // an addendum is kept like a role commit: the judgment reads its delta, never a snapshot

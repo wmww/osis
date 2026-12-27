@@ -42,7 +42,6 @@ pub(crate) mod snapshot;
 pub(crate) mod destroy;
 pub(crate) mod drops;
 pub(crate) mod needed;
-pub use destroy::{Goes, Minting, Order, highest};
 /// A request's point in a `Goes` (`ts`, author, commit ID).
 pub use osis_perm::Point;
 pub(crate) mod forget;
@@ -330,7 +329,7 @@ fn goes_invalid(core: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize) 
 
 /// Whether part `ai` of `m` is judged invalid here and so is not held, nor missing: invalid,
 /// judgeable (a part judged on missing evidence is never judged invalid, spec/commits.md §4
-/// Unjudgeable, Undecided: `apply::judged_invalid`), and neither a role commit's nor this node's own
+/// Unjudgeable: `apply::judged_invalid`), and neither a role commit's nor this node's own
 /// (`goes_invalid`); so a party removed here, on a
 /// side or not, has its writes dropped as a removed writer's, not held whole.
 pub(super) fn drops_invalid(core: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {

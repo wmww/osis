@@ -87,7 +87,7 @@ The words of vision/abstract-model.md (thing, aspect, commit, delta, reference, 
 - **Lasting** commit: one whose header every unit holding its thing keeps for good (spec/history.md §8 Lasting).
 - **Leftover**: a body held without the gone writes it carried (spec/history.md §8 Effect).
 - **Live write** of a body: one of its writes the node's state still holds (spec/history.md §1).
-- **Minting**: a `created.0` delta; **witness**: the held minting that decides a thing's destruction (spec/history.md §11).
+- **Minting**: a `created.0` delta (spec/history.md §11).
 - **Parked**: not yet received, because this build cannot interpret it (spec/versioning.md §2).
 - **Pending** commit: one that cannot be judged yet; a part alone **waits** (spec/commits.md §4).
 - **Purge-by**, **purge author**: who may purge a delta, and the one author a commit names for that (spec/history.md §2).

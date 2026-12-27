@@ -10,7 +10,6 @@ A simpler rule that changes behaviour is modelled first. Numbers are stable, sin
 - **19. Retain** (spec/keys.md §13, a fixpoint over actors): keep a copy only through the node's own grant or an actor it reads directly. Tess: it is a promised property.
 - **20. Naming a forgotten commit** (spec/history.md §12): a purge names a delta by its stamp only.
 - **22. "Could hold the role"** (spec/commits.md §4): forgetting could use the request's validity as judged.
-- **23. The witness of a destruction** (spec/history.md §11): the earliest of the record's expiry and the first held valid request on `created.0`.
 - **24. Superseded ephemeral parts** (spec/sync-compaction.md §2): leave the job to snapshots, as for durable aspects (issues/content-rules.md).
 
 ## Kept: why the simpler rule fails
