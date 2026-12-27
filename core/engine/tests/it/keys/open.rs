@@ -538,7 +538,7 @@ fn who_a_grant_that_never_could_have_applied_names_is_not_kept() {
     assert!(w.has(3, &c[0]));
     w.nodes[3].engine.close_pass(pass).unwrap();
     w.nodes[3].engine.passes_in_flight(&BTreeSet::new()).unwrap();
-    assert_eq!([two, k].map(|x| w.nodes[3].engine.core.created(&x).is_some()), [true, false]);
+    assert_eq!([two, k].map(|x| w.nodes[3].engine.knows(&x)), [true, false]);
 }
 
 // spec/keys.md §7, §9 (withheld.py, `tips`): #1 writes M and X, which M reads, makes M's key j and X's key K sealed to it,
@@ -668,4 +668,27 @@ fn a_fallen_key_of_the_other_side_is_boxed_to_nobody() {
     };
     let boxed: BTreeSet<KeyId> = grants.iter().filter_map(boxed).flatten().collect();
     assert!(!boxed.is_empty() && !boxed.contains(&k), "{boxed:?}");
+}
+
+// spec/history.md §11 Nobody writes on it after: #2, that has not heard of #1's destruction of M, removes one and then
+// another. Both are held where M is destroyed, the second, which names the first, waiting for nothing.
+#[test]
+fn role_commits_on_a_destroyed_thing_are_held() {
+    let mut w = World::new(5);
+    w.make(&["M", "t"]);
+    w.given(&[("M", "#1", Admin), ("M", "#2", Admin), ("M", "#3", Read), ("t", "M", Read), ("t", "#4", Read)]);
+    let m = w.things["M"];
+    w.gone.extend(0..5);
+    let ends = w.aside(1, |w| {
+        w.nodes[1].engine.destroy(&m).unwrap();
+        w.nodes.iter().for_each(|p| p.clock.advance(1_000));
+    });
+    let after = w.aside(2, |w| ["#0", "#3"].iter().for_each(|a| w.removes(2, "M", a)));
+    for i in [3, 4] {
+        for p in ends.iter().chain(&after) {
+            w.serves(i, p).unwrap();
+        }
+        assert!(w.nodes[i].engine.destroyed(&m) || i == 4, "node {i}");
+        assert!(after.iter().all(|p| w.has(i, p) && !w.nodes[i].engine.pends(&p.id)), "node {i}");
+    }
 }

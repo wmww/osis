@@ -80,7 +80,7 @@ impl Engine {
         r
     }
 
-    /// Commit `id` as sent, built while `skip_writer_rules` or `forge_bad` was set (tests: what
+    /// Commit `id` as sent, built while `skip_writer_rules` was set (tests: what
     /// this node's own copy may have dropped of it); since the last `commit_hostile` began.
     #[doc(hidden)]
     pub fn take_forged(&mut self, id: &CommitId) -> Option<Vec<u8>> {
@@ -356,7 +356,7 @@ impl Engine {
     }
 
     /// The held body of `c` on `(tid, ak)`, its pieces joined (diagnosis: what a commit carries,
-    /// gone writes and copies included, where `body_page` gives only its read).
+    /// gone writes and copies included).
     #[doc(hidden)]
     pub fn body_fragment(&mut self, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<osis_crdt::Fragment>> {
         let (c, tid, ak) = (*c, *tid, ak.clone());

@@ -93,7 +93,7 @@ pub struct CommitRow {
     pub parts: Vec<PartRow>,
 }
 
-/// What this node holds of one commit's part on an aspect, listed or not (`Engine::held_parts`).
+/// What this node holds of one commit's part on an aspect, listed or not (`Engine::held_part`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeldPart {
     pub id: CommitId,
@@ -449,7 +449,7 @@ impl Engine {
         self.read(|tx| Ok(Some(PartRow { tid, ak, valid, body: part_body(tx, &c, ai, budget)?, version: None })))
     }
 
-    /// `held_parts` of one commit; `None` when it has no part there.
+    /// What this node holds of `c` there; `None` when it has no part there.
     pub fn held_part(&mut self, tid: &Tid, ak: &Ak, c: &CommitId, budget: usize) -> Result<Option<HeldPart>> {
         let Some(m) = self.core.ix.commits.get(c) else { return Ok(None) };
         let purge_author = m.view.purge_author;

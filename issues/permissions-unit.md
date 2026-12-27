@@ -60,7 +60,7 @@ What the engine gives sync now:
 - `reached_through`, `permissions_of`, `syncs_permissions`; `Holding::Open`.
 - `Engine::destroy` and `Mutation::destroy`: a role commit of its own.
 
-In osis-sync, `opens/prove.rs` and the stamps' paths (store/follow.rs) are gone, `opens/share.rs` names permissions units by `log_class`, `reaches`. Left there:
+In osis-sync, proofs by actors and the stamps' paths (store/follow.rs) are gone, `opens/share.rs` names permissions units by `log_class`, `reaches`. Left there:
 - **Answering.** `Opens::counts` says whether a shared permissions unit counts. Only `serves` reads it. The sources a pass waits for (status/mod.rs `sources_of`, told by `moved`), `max_peers` and keep or close (driver), and the order of fetches (streams) must read it too, and move when it does.
 - **Refused role commits.** The want of a row whose commit was refused keeps its grants and wakes as a write comes to one: `osis_perm::Changed::walk.could` names those, and the engine has no stamped read of them yet. Pull must not count a refusal as a bad source.
 - **At a blind store** (spec/sync-store.md §3, §6): a delete of a role entry is refused with 1; the store strips and drops spent role commits itself, leaving a tombstone; only role commits and records go unstamped, so a purge request needs a stamp.
@@ -68,39 +68,39 @@ In osis-sync, `opens/prove.rs` and the stamps' paths (store/follow.rs) are gone,
 - The harness shares `common/ear.rs` and `common/forge.rs` with the engine's tests. The ear is brought over: `named`, `shown`, `served`; `asked` and `stamped` are gone.
 
 ## Tests owed
-Each fails with its rule undone. Those of the engine and perm are written (engine `keys/open.rs`, `keys/peers.rs`, `keys/withheld.rs`; perm `paths/making.rs`) and pass, but most were not run with their rule undone yet (`tools/mutate.py`). Seen to fail so: `making.rs`; `a_refused_role_commit_is_taken_once_its_grants_come` (a reader's boxes take no commit); `a_header_alone_stops_nobody`; `a_frozen_key_is_kept`; `a_key_whose_record_went_is_not_carried_across_a_fork`; `a_second_destruction_stands_once_the_first_falls`. **Too weak**: `a_key_sealed_to_one_not_heard_of_is_carried_once_that_comes` passes with `rests` never saying unheard. They are for a holder, a node with the permissions unit and a blind store as the engine tests have them; what is below of sync (units that travel, stamps, passes, pages, a store alone) is not written.
-- A node that syncs an actor's permissions unit judges as one that holds the actor: keys, a fork inside it, a destruction.
-- A stranger with the tid gets the permissions unit and nothing else of the actor; one removed from it is given what a stranger is.
-- A thing that is no actor shows its grants to nobody without a role on it, also where a roster names it as an actor (the first trap).
+Each fails with its rule undone. **Engine** marks what the engine's and perm's tests cover, each seen to fail so (`tools/mutate.py`): for a holder, a node with the permissions unit alone and, where it judges, a blind store. What such a line has of sync (units that travel, stamps, passes, pages, a store alone) is still owed there, and so is every line without the mark.
+- **Engine** (`a_permissions_unit_judges_as_the_actor_held`). A node that syncs an actor's permissions unit judges as one that holds the actor: keys, a fork inside it, a destruction.
+- **Engine** (`what_a_permissions_unit_holds`). A stranger with the tid gets the permissions unit and nothing else of the actor; one removed from it is given what a stranger is.
+- **Engine** (`a_thing_that_never_was_an_actor_has_no_permissions_unit`). A thing that is no actor shows its grants to nobody without a role on it, also where a roster names it as an actor (the first trap).
 - A stranger sharing a permissions unit by asking holds up no pass, connection or dial slot.
-- A new member is served by a node that lacks its grant; a member behind on every key is served at once; one removed two actors down is refused with no new key made.
-- A role commit handed without a grant part, or with one waiting for a page, is taken as never come, and the whole one is taken after it.
-- A key sealed to one not heard of is carried nowhere, then is once that one comes.
-- A commit whose header says retain of an actor it does not remove is bad input.
+- **Engine** (`a_peer_is_served_by_the_walk_up_from_its_key`). A new member is served by a node that lacks its grant; a member behind on every key is served at once; one removed two actors down is refused with no new key made.
+- **Engine** (`a_header_alone_stops_nobody`, `withheld::*::parts_of_*`). A role commit handed without a grant part, or with one waiting for a page, is taken as never come, and the whole one is taken after it.
+- **Engine** (`a_key_sealed_to_one_not_heard_of_is_carried_once_that_comes`). A key sealed to one not heard of is carried nowhere, then is once that one comes.
+- **Engine** (`a_commit_with_a_bad_grant_part_is_none`). A commit whose header says retain of an actor it does not remove is bad input.
 - A new member that wants a thing, two actors deep, is served by a node that has not heard of it, whichever of the two lists; a peer it names those units to is told of no other actor.
-- A key that fell, sealed to one a writer has not heard of: a reader granted later reads what is under it, also through a blind store alone; an actor boxed there gets no second box; one the other side of a fork made is boxed to nobody.
-- An admin's removal that names one signed through an actor, granted by one whose removal is held, lands at a node and at a blind store that hold that removal.
-- A reader's grant is not held and its actor's unit not synced; a self-removal that sets more than the grant gave is not held.
-- A stranger's role commit of an actor, a leave among them, is not held, by who holds the actor, its unit alone or a blind store; it is taken once a grant write that could have applied comes for its hop, last of several.
-- An admin's removal that rests on a grant inside an actor lands at a node served by that admin alone, who holds the actor and has heard that the granter was removed there.
-- Two nodes holding the same, on two sides of a fork, log the same role commits; none is logged by one and dropped by another at rest.
-- A role commit stamped after its thing's destruction is held, and one that names it is not left pending.
-- Two admins destroy a thing, each unheard; the second destruction, arriving after the first, still stands once the first falls, at a holder and at a node with the permissions unit alone.
-- A write that destroys one thing and edits another is two commits in one transaction; a destruction with any other part or item is bad input, and so is an item on `created.0` elsewhere.
+- **Engine** (`what_is_under_a_fallen_key_sealed_to_one_not_heard_of`, `a_fallen_key_of_the_other_side_is_boxed_to_nobody`). A key that fell, sealed to one a writer has not heard of: a reader granted later reads what is under it, also through a blind store alone; an actor boxed there gets no second box; one the other side of a fork made is boxed to nobody.
+- **Engine** (`what_names_a_removal_made_by_one_removed_before`). An admin's removal that names one signed through an actor, granted by one whose removal is held, lands at a node and at a blind store that hold that removal.
+- **Engine** (`a_role_commit_that_never_could_have_applied_is_held_by_nobody`). A reader's grant is not held and its actor's unit not synced; a self-removal that sets more than the grant gave is not held.
+- **Engine** (`a_role_commit_that_never_could_have_applied_is_held_by_nobody`, `a_refused_role_commit_is_taken_once_its_grants_come`). A stranger's role commit of an actor, a leave among them, is not held, by who holds the actor, its unit alone or a blind store; it is taken once a grant write that could have applied comes for its hop, last of several.
+- **Engine** (`a_removal_resting_on_a_grant_that_fell_since`). An admin's removal that rests on a grant inside an actor lands at a node served by that admin alone, who holds the actor and has heard that the granter was removed there.
+- **Engine** (`both_sides_of_a_fork_log_the_same`). Two nodes holding the same, on two sides of a fork, log the same role commits; none is logged by one and dropped by another at rest.
+- **Engine** (`role_commits_on_a_destroyed_thing_are_held`). A role commit stamped after its thing's destruction is held, and one that names it is not left pending.
+- **Engine** (`a_second_destruction_stands_once_the_first_falls`). Two admins destroy a thing, each unheard; the second destruction, arriving after the first, still stands once the first falls, at a holder and at a node with the permissions unit alone.
+- **Commit** (`refusals.rs`), but for the write. A write that destroys one thing and edits another is two commits in one transaction; a destruction with any other part or item is bad input, and so is an item on `created.0` elsewhere.
 - A removed writer's purge request, content beside it, is refused at a blind store without a stamp.
-- A grant write along a thing never made an actor applies nowhere and is not held, by who holds the thing too; so for a thing minted with one, a descent through one, a leave of one, and a commit before the making. Once made one, what it signs later counts.
-- A key whose record went, made after a removal, is not carried to the removed party by who takes its side; one from before is added by a writer that holds the record.
+- **Engine** (`a_grant_along_a_thing_never_made_an_actor`, `paths::making`). A grant write along a thing never made an actor applies nowhere and is not held, by who holds the thing too; so for a thing minted with one, a descent through one, a leave of one, and a commit before the making. Once made one, what it signs later counts.
+- **Engine** (`a_key_whose_record_went_is_not_carried_across_a_fork`), but for one from before. A key whose record went, made after a removal, is not carried to the removed party by who takes its side; one from before is added by a writer that holds the record.
 - A blind store whose peer goes on showing a role commit with spent keys takes it once; readers that each strip one leave one blob of it there; a delete of a role commit is refused.
 - A role commit whose grant was dropped is shown to nobody without a role on a thing that is no actor, the party it named among them.
-- A removal made by one removed before it, unheard, is held and stands again once that one's removal falls, though its author's node forgot it: at a holder, and at a blind store alone.
+- **Engine** (`a_removal_stands_again_once_its_authors_falls`). A removal made by one removed before it, unheard, is held and stands again once that one's removal falls, though its author's node forgot it: at a holder, and at a blind store alone.
 - Two nodes find what they share where the one that lacks the other's grant lists, and where it answers.
 - A stranger that shows an entry of a permissions unit and never gives it delays no fetch of it from another source.
 - A role commit with a paged `roles.0` part, or a list by link, reaches a node that holds only the permissions unit, and a blind store.
 - Work at n and 10n: a change inside an actor over the things it reads; `rotation::a_removed_device_costs_the_others_the_same_at_n_and_10n` (osis-sync) runs again.
 
-The tests of hiding go with it: most of engine `keys/shown.rs`; in `keys/peers.rs`, `keys/boxes.rs`, `keys/withheld.rs` and osis-sync's opens.rs and hostile.rs, those on challenges, signed paths, box names, marks and what a follower is shown.
+The tests of hiding go with it: in osis-sync's opens.rs and hostile.rs, those on challenges, signed paths, box names, marks and what a follower is shown.
 
 ## Done when
 - Code, tests and notes read as if built so: no log, follower, mark or grant secret in the old sense.
-- Closed with it: issues/rotation-renames-shared-things.md, issues/marks-read-again-per-secret.md, issues/keys-design-review.md. Read again: issues/roster-not-shown-reads-empty.md, issues/blind-store-learns-past-promise.md, issues/side-judgement-work.md, issues/keys-rules-audit.md, issues/vision-inconsistencies.md, and the `roster` line of notes/promises.md.
+- Closed with it: issues/rotation-renames-shared-things.md, issues/keys-design-review.md. Read again: issues/roster-not-shown-reads-empty.md, issues/blind-store-learns-past-promise.md, issues/side-judgement-work.md, issues/keys-rules-audit.md, issues/vision-inconsistencies.md, and the `roster` line of notes/promises.md.
 - The models `served.py`, `withheld.py` and `taken.py` go once these tests carry their controls.

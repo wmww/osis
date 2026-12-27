@@ -760,7 +760,7 @@ impl Engine {
         Ok(Some(super::write::AspectMut { ops, schema, purge_by, expires: Some(a.expires), ..Default::default() }))
     }
 
-    /// `body_links` of a decoded body.
+    /// The blobs a decoded body links.
     pub(crate) fn body_links_of(&mut self, cb: &osis_commit::CommitBlob) -> Result<Trees> {
         let Some(h) = self.header(&cb.id()) else { return Ok(Trees::default()) };
         self.read(|tx| {

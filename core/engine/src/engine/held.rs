@@ -773,7 +773,7 @@ impl<'a> On<'a> {
     pub fn in_force(&self, actor: &Actor) -> Option<osis_base::CommitId> {
         self.tl.in_force(actor, &self.thing)
     }
-    /// The applied grant writes on it (`Timeline::applied_on`).
+    /// The applied grant writes on it.
     pub fn applied(&self) -> impl Iterator<Item = (&'a RoleCommit, &'a osis_perm::GrantOp)> + 'a {
         self.stamps.read(&Read::Held(self.thing));
         let (tl, thing) = (self.tl, self.thing);

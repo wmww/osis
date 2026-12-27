@@ -23,7 +23,7 @@ Fix: charge a record to who pays for it, so that one sharing nothing competes on
 
 ## A removed admin's backdated role commits
 It can sign any number dated before its removal. Every one could have applied (spec/validity.md §1.9), so each holder logs it whole, and nothing after the removal stops the flood. Each lowering of the remover among them is also a fork.
-- **Storage**: what could have applied is kept, logged and served, though leaving out all the final passes drop would mostly read the same. Keeping only what the final passes applied is wrong (roles-model `what_some_pass_applied_gives`, `what_an_earlier_round_or_a_void_check_applied_gives`). The exact rule, "the reading without it differs", costs a walk per commit.
+- **Storage**: what could have applied is kept, logged and served, though leaving out all the final passes drop would mostly read the same. Keeping only what the final passes applied is wrong, as one they drop may hold another down: X removes Z, B removes X and M removes B, none listing the last; with B's removal forgotten, X's stands again. The exact rule, "the reading without it differs", costs a walk per commit.
 - **Listing**: `Osis::forks` lists at most `LIST_MAX` open forks in id order, so a flood pushes real ones off the list. They are counted, not shown. Recorded sides always show. Direction: list those that flipped recently first.
 - **Work**: finding forks costs a walk per contestable removal, and telling k recorded sides up to k² switches per update.
 
