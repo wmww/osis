@@ -5,10 +5,10 @@
 
 **Properties**:
 - **Who holds roles**: thing actors, key actors and the public, and nothing else. A role M holds on A reaches the parties holding roles on M; A never depends on who they are.
-- **Same thing, other cost**: sharing a thing, changing its admins, or whether its key is derived or boxed, never changes its identity or how it behaves, only what it costs. Every act on a thing is allowed under the same conditions, made by whoever may make it with what it holds.
+- **Same thing, other cost**: sharing a thing, changing its admins, or whether its key is derived or sealed, never changes its identity or how it behaves, only what it costs. Every act on a thing is allowed under the same conditions, made by whoever may make it with what it holds.
 - **No combining**: roles held by different parties never combine into a role neither holds alone.
-- **No taking back**: a party that held a key keeps everything it opens and may hand it on; removing an actor re-encrypts no content.
-- **Who sees the roster**: the grants of a thing that is or was an actor are open. Whoever knows its tid may read who holds or held a role on it, and since when: for an account, its nodes; for a link's thing, who joined. The grants of any other thing are seen by those with a role on it, sync included, and by nobody else. No roster says what an actor has roles on.
+- **No taking back**: a party that held a key keeps everything it opens and may hand it on; revoking an actor re-encrypts no content.
+- **Who sees the grants**: the grants of a thing that is or was an actor are open. Whoever knows its tid may read who holds or held a role on it, and since when: for an account, its nodes; for a link's thing, who joined. The grants of any other thing are seen by those with a role on it, sync included, and by nobody else. No grants say what an actor has roles on.
 
 ## 1. Roles and paths
 An actor holds a role on a thing by a grant, and a commit acts on a thing only along the path it states.
@@ -16,27 +16,27 @@ An actor holds a role on a thing by a grant, and a commit acts on a thing only a
 ### 1.1 Actors
 Only an actor is granted a role.
 - **Thing actor**: a thing with a **making**, an admin's write of its `actor.0` (spec/data-model.md §9) true (spec/keys.md §5 Making a thing an actor), that is not closed (§1.5); an admin's write of `actor.0` false **un-makes** it, for good. Whoever holds a role on it acts through it.
-- **Key actor**: a signing key and a KEM key from one seed (spec/crypto.md §3), named by its **ID**, the hash of both. It is no thing: it has no aspects and no roster, and never changes. It signs commits, holds roles by grants like any actor, and is boxed like any. Its public keys stand in each grant to it and in the creation record of a thing minted with it.
-- **The public**: every party. It is named by the **zero tid**, 15 zero bytes, which no creation record hashes to. Nothing signs as it, no path lists it and nothing holds a role on it. It is boxed in the clear (spec/keys.md §3).
-- A node has one key actor of its own, with which it minted its node thing (spec/sync-set.md §1), and holds that of each link it is redeeming (spec/links.md §2). Its **own things** are those its key actors hold grants on. Every role this spec gives "a node" is the best that one of its key actors holds (§1.7).
+- **Key actor**: a signing key and a KEM key from one seed (spec/crypto.md §3), named by its **ID**, the hash of both. It is no thing: it has no aspects and no grants, and never changes. It signs commits, holds roles by grants like any actor, and keys are sealed to it like to any. Its public keys stand in each grant to it and in the creation record of a thing minted with it.
+- **The public**: every party. It is named by the **zero tid**, 15 zero bytes, which no creation record hashes to. Nothing signs as it, no path lists it and nothing holds a role on it. A seal for it is the key in the clear (spec/keys.md §3).
+- A node has one key actor of its own, with which it minted its node root (spec/sync-set.md §1), and holds that of each link it is redeeming (spec/links.md §2). Its **own things** are those its key actors hold grants on. Every role this spec gives "a node" is the best that one of its key actors holds (§1.7).
 
 ### 1.2 Roles
 - sync < read < write < admin. Each gives what the ones below it give.
-  - **Sync**: holding and serving the thing's data and roster, without reading its content (spec/sync.md §3).
+  - **Sync**: holding and serving the thing's data and grants, without reading its content (spec/sync.md §3).
   - **Read**: the thing's key (spec/keys.md).
   - **Write**: writing its content, rotating its key, and stamping and deleting at its blind stores (spec/sync-store.md §4). An ephemeral write (spec/data-model.md §2) needs what the durable one would.
   - **Admin**: changing its grants, purging (spec/history.md §2), and writing admin-only (`^`) aspects (spec/data-model.md §2; spec/validity.md §2).
 - **Grant**: a record (actor, target, value), stored on the target in `roles.0`, keyed by the actor (spec/data-model.md §9). What it reaches beyond its target follows from paths (§1.4).
 - A grant write whose actor is its target applies nothing (spec/validity.md §1.9).
-- A strong (spec/data-model.md §8) grants no role on its target, and removing one removes none.
-- The role aspects (spec/data-model.md §9) of a thing are written by role commits (spec/commits.md §2), and by its admins alone, but for may-grant grants and self-removals (§2.3) and what spec/keys.md §1 lets writers and granters add.
-- What the grants give, now and at any point, is the **role timeline** (spec/validity.md §1.6), its end the **roster**, never the CRDT join of the stored deltas.
+- A strong (spec/data-model.md §8) grants no role on its target, and revoking one revokes none.
+- The role aspects (spec/data-model.md §9) of a thing are written by role commits (spec/commits.md §2), and by its admins alone, but for may-grant grants and self-revokes (§2.3) and what spec/keys.md §1 lets writers and granters add.
+- What the grants give, now and at any point, is the **role timeline** (spec/validity.md §1.6), never the CRDT join of the stored deltas.
 - **Signed as**: every commit names the thing S it is signed as, and the key actor k that signs it (spec/wire.md §4 field 1). It acts only as S and the things its paths list (§1.4). k is the one S's record names, or one holding a grant on S; a commit naming k where the record names it, or naming none where the record names none, is invalid whole, at every reader alike.
 - **Key hop**: the grant (k, S), k's grant on S or the record's (§1.3). It is the first hop of every path.
 
 ### 1.3 Mint admin
 - **Mint admin**: a creation record names the thing's mint admin, a thing or a key actor, fixed by the tid (spec/wire.md §3): the thing is **minted with** that one.
-- **Record grant**: the record gives the mint admin an admin grant on the thing from before every grant write (spec/validity.md §1.4). It is no grant write: it applies by the tid alone and stores nothing. Grant writes change or remove it like any grant; a removal of it has no entry to reset (§2.1).
+- **Record grant**: the record gives the mint admin an admin grant on the thing from before every grant write (spec/validity.md §1.4). It is no grant write: it applies by the tid alone and stores nothing. Grant writes change or revoke it like any grant; a revoke of it has no entry to reset (§2.1).
 - Once its grant is gone, the mint admin has nothing on the thing but what grants give it.
 - The **record chain** of a thing: its mint admin, that one's mint admin, and so on up to a thing minted with a key actor.
 - **Minting** (the writer's check): a record needs no authority. A node names as mint admin only its own key actor or a thing actor it holds write on; minting with any other is refused at once.
@@ -44,13 +44,13 @@ Only an actor is granted a role.
 
 ### 1.4 Paths
 - **Path**: for each thing T it writes, a commit states the things [A1, …, Ak] it writes T along, 0 ≤ k ≤ `MAX_PATH_THINGS`, none of them S and none twice (spec/wire.md §4 field 2: the commit's one `Path`, or T's entry of a `Split`).
-- Its **members** for T are [S, A1, …, Ak, T], or [S] where T is S and nothing is listed (S acting as itself). A self-removal's are [S, A1, …, Ak], ending at the actor of the grant it lowers; a key actor lowering its own grant has none. A part whose members name a thing twice, or whose marks are invalid (Direct mark, below), is invalid.
-- Its **hops**: the commit's key hop (k, S), then one per pair of consecutive members p, q:
+- The **things of the path** for T are [S, A1, …, Ak, T], or [S] where T is S and nothing is listed (S acting as itself). A self-revoke's are [S, A1, …, Ak], ending at the actor of the grant it lowers; a key actor lowering its own grant has none. A part whose path names a thing twice, or whose marks are invalid (Direct mark, below), is invalid.
+- Its **hops**: the commit's key hop (k, S), then one per pair of neighbours p, q among them:
   - a **descent** where p is on q's record chain and the path does not mark the hop direct: the record grants from p down to q, in order;
   - else p's **direct grant** on q (q's record grant where p is q's mint admin).
 - **Direct mark** (spec/wire.md §4 `marks`): a mark says a hop uses p's direct grant on q where p is on q's record chain two or more record grants above q. A mark on any other hop, or on a hop T's path does not have, makes the part invalid at every reader alike, so each list of grants has one statement. A marked hop where p holds no direct grant on q gives nothing.
 - The path's **grants** are its hops' grants in order, the key hop first; its **last grant** is the last of them (the key hop where S acts as itself).
-- A path **gives** role r at a point where every one of its grants gives at least r there (spec/validity.md §1.6). A path with no member gives admin.
+- A path **gives** role r at a point where every one of its grants gives at least r there (spec/validity.md §1.6). An empty path gives admin.
 - Nothing but the stated path judges a part (spec/validity.md §1.4).
 
 ### 1.5 Making and close
@@ -58,27 +58,27 @@ A thing holds a role only from its making until its close, and nothing gives it 
 - Every grant a thing holds, the record grants naming it mint admin among them, gives nothing before a held making of it that could have applied (spec/validity.md §1.9), whatever became of that making since.
 - A thing G **closes** at its destruction (spec/history.md §11) or its un-making (§1.1), whichever is first: its record's `expires`, or the earliest **closing part** of G that stands (spec/validity.md §1.4).
 - A **closing part** is a part on G writing `actor.0` false, or a request on `created.0` (spec/history.md §11 Destruction). It is grant-class (spec/validity.md §1.1), needs admin along its path, carries no list, and strikes only by the close.
-- From its close G holds no role: every grant G holds, record grants among them, gives nothing at a `ts` after the close (`wall_ms(ts) >= expires`, or a `ts` greater than the closing part's), whatever is written on it later. Every rule reads a grant by its holder's making and close: paths, the roster, effective roles, key boxes.
+- From its close G holds no role: every grant G holds, record grants among them, gives nothing at a `ts` after the close (`wall_ms(ts) >= expires`, or a `ts` greater than the closing part's), whatever is written on it later. Every rule reads a grant by the making and close of the thing that holds it: paths, effective roles, seals.
 - Neither changes a grant's value: the next explicit lowering of such a grant is judged as any, so its list decides which writes stamped before a close stand (spec/validity.md §1.4).
 
 ### 1.6 Admins
-- Admins are equal and may remove each other, the mint admin included.
-- **With no admin left** (no admin grant on it), a thing's grants change only by may-grant grants and self-removals (§2.3), and only its record's `expires` ends it (destruction by request needs admin, spec/history.md §2).
+- Admins are equal and may revoke each other, the mint admin included.
+- **With no admin left** (no admin grant on it), a thing's grants change only by may-grant grants and self-revokes (§2.3), and only its record's `expires` ends it (destruction by request needs admin, spec/history.md §2).
 
 ### 1.7 Effective role
 - The **effective role** of an actor X on a thing at time t: the maximum over paths of grants from X to the thing of the least role along the path, read in the timeline (spec/validity.md §1.6) at t. Record grants count while they stand; a thing holds admin on itself.
-- It decides what a node holds and is served (spec/sync-set.md §2, spec/sync-opens.md §3). Validity reads stated paths only (spec/validity.md §1.4), and boxes the direct grants on a thing (spec/keys.md §4).
+- It decides what a node holds and is served (spec/sync-set.md §2, spec/sync-opens.md §3). Validity reads stated paths only (spec/validity.md §1.4), and seals go by the direct grants on a thing (spec/keys.md §4).
 
 ## 2. Grant writes
 A grant write sets one actor's grant on a thing; an explicit write needs admin along its path, and the other two kinds need less and can do less.
 
 ### 2.1 Entries
-- A **grant write** grants, changes or removes a grant: a write to the target's `roles.0`, in a role commit (spec/commits.md §2).
+- A **grant write** grants, changes or revokes a grant: a write to the target's `roles.0`, in a role commit (spec/commits.md §2).
 - Every grant write resets the actor's **current entry**: the entry created by the grant write in force on that grant in its writer's reading (spec/validity.md §1.6), where that put one, whatever the `roles.0` state holds of it.
 - A grant or change also writes a new entry holding the whole grant (spec/crdt.md §5.6 `put_new`).
-- A removal of an actor with no current entry (a record grant, or a grant already removed) resets an entry of its own delta: a record keyed by the actor at a fresh counter of the delta, holding the reset alone (spec/crdt.md §5.6). A removal of an absent grant is a grant write too.
+- A revoke of an actor with no current entry (a record grant, or a grant already revoked) resets an entry of its own delta: a record keyed by the actor at a fresh counter of the delta, holding the reset alone (spec/crdt.md §5.6). A revoke of an absent grant is a grant write too.
 - A `roles.0` delta writing inside an entry it does not create is bad input (judged from the delta and its header: the entry's dot is outside the delta's own dots). One putting a value that reads as no grant is bad input too (spec/commits.md §4 Judged alone): it applies nothing, its entry resets included.
-- A reset names the write it ends: its entry's creation. A reset carrying another key than its entry's creation removes no grant (spec/crdt.md §5.6).
+- A reset names the write it ends: its entry's creation. A reset carrying another key than its entry's creation revokes no grant (spec/crdt.md §5.6).
 - A reset is written at its actor's key, so a grant write is judged without the entry its reset names.
 
 ### 2.2 Values
@@ -86,12 +86,12 @@ A grant write sets one actor's grant on a thing; an explicit write needs admin a
 - **May-grant flag** (`may_grant`): whether its actor may add new actors up to the grant's role (§2.3 May-grant grant).
 - **`floor`**: a grant **without history** carries the `n` of the key its commit makes (spec/keys.md §8); its actor reads the current state (spec/keys.md §11) and is handed no commit written before it but purge requests (spec/keys.md §10). A change of the grant keeps its `floor` unless its writer shows history (a grant with history, at its author's floor). A grant without history is written by an admin of the target, to an actor holding no role on it.
 - **`keys`**: a grant to a key actor holds its public keys (spec/wire.md §3), which hash to its ID, else it is bad input. A grant to any other actor holds none.
-- A removal says **retain or erase** (spec/keys.md §13 Retain): retain where its commit's header names the actor so (spec/wire.md §4 `Role`), else erase; its `roles.0` part is the plain entry reset. A writer names one only for a removal of a grant of read or above: what its author wants, else the thing's **default**, `retain` of its current `retention^.0` setting (spec/history.md §3 In force; none: erase). A receiver reads what the header says, never the default.
+- A revoke says **retain or erase** (spec/keys.md §13 Retain): retain where its commit's header names the actor so (spec/wire.md §4 `Role`), else erase; its `roles.0` part is the plain entry reset. A writer names one only for a revoke of a grant of read or above: what its author wants, else the thing's **default**, `retain` of its current `retention^.0` setting (spec/history.md §3 In force; none: erase). A receiver reads what the header says, never the default.
 
 ### 2.3 Kinds
-Every grant write is judged as one of three kinds (spec/validity.md §1.3 Needs): explicit, self-removal, may-grant grant.
+Every grant write is judged as one of three kinds (spec/validity.md §1.3 Needs): explicit, self-revoke, may-grant grant.
 - **Explicit**: a grant write that is neither of the other two. It needs admin along its path on the target (§1.4). A write of another actor's grant whose path ends at the target is explicit. A lowering carries a list (spec/validity.md §1.7 List); an explicit write below admin without one takes nothing from what the grant gives already.
-- **Self-removal**: a grant write on grant (X, T) whose path ends at X: X is its last listed thing, or the thing it is signed as where it lists none. A write on key actor k's grant on S, in a commit signed by k as S that states no thing for S, is a self-removal too, its path empty.
+- **Self-revoke**: a grant write on grant (X, T) whose path ends at X: X is its last listed thing, or the thing it is signed as where it lists none. A write on key actor k's grant on S, in a commit signed by k as S that states no thing for S, is a self-revoke too, its path empty.
   - It needs admin on X along its path (a thing leaving by itself: its key hop alone; a key actor: nothing), that the grant give more than it leaves (spec/validity.md §1.3), and no role on the target. One that finds nothing to lower applies nothing. It carries no rotation (spec/keys.md §5 When) and no list.
   - It only lowers: it leaves the lesser of its value and what the grant gave, in role and may-grant flag, and strikes only what is later. A later lowering of the grant keeps it only by naming it (spec/validity.md §1.4).
 - **Path's may-grant**: a path gives may-grant on T at role r at a point iff every grant of it lets grant at least r there. The key hop and record grants count among its grants.
@@ -102,8 +102,8 @@ Every grant write is judged as one of three kinds (spec/validity.md §1.3 Needs)
   - its path gives may-grant at that role.
 - The new grant may carry the flag.
 - A may-grant grant carries no list, strikes nothing and is never trusted (spec/validity.md §5.1 Trust set).
-- Actors by may-grant cannot change or remove any other grant.
-- A may-grant grant of read or above carries its grantee's boxes (spec/keys.md §6), as any grant does.
+- Actors by may-grant cannot change or revoke any other grant.
+- A may-grant grant of read or above carries its grantee's seals (spec/keys.md §6), as any grant does.
 
 ### 2.4 Granting (the writer's checks)
 - **Granting to a thing**: a node grants a role to a thing only where it is an actor whose current key records and creation record the node holds: a thing it reads, or one whose permissions unit it holds (spec/sync-judgement.md §2). Any other is refused at once.

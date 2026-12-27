@@ -400,7 +400,7 @@ fn may_grant_grants() {
     ]);
 }
 
-// spec/permissions.md §2.3 (Self-removal): it lowers in every component; a removal always lowers.
+// spec/permissions.md §2.3 (Self-revoke): it lowers in every component; a removal always lowers.
 #[test]
 fn a_self_removal_lowers_in_every_component() {
     for k in [Kind::set(Z, Gone), Kind::set(Z, Read).may_grant(), Kind::set(Z, Read)] {

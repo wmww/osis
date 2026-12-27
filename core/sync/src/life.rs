@@ -5,7 +5,7 @@
 //! - **Joiner's leave** (spec/links.md §3 Joiner's leave): per thing this node reads, whether it is a link
 //!   this node's account joined whose K's grant on its target ended (`Engine::joined_link_ended`); one
 //!   that became so is left (`Engine::leave_link`).
-//! - **Link's end** (spec/links.md §4 Sharer's removal): per link's thing K whose seed this
+//! - **Link's end** (spec/links.md §4 Sharer's revoke): per link's thing K whose seed this
 //!   node holds (`Engine::held_links`), whether it ends the link now
 //!   (`Engine::link_end_due`: its end date come or its key gone, a complete pass of K's units after);
 //!   then it does (`Engine::end_link`). Any node of the sharer holding the seed does it:

@@ -1003,7 +1003,7 @@ fn removal_under(ids: &[Unit], c: CommitId) -> T {
     t
 }
 
-// spec/keys.md §12 (By its own self-removal): a self-removal waits only while a peer shares it; with no
+// spec/keys.md §12 (By its own self-revoke): a self-removal waits only while a peer shares it; with no
 // peer sharing S, the engine is told at once, whatever is held elsewhere.
 #[test]
 fn self_removal_no_peer_shares_done_at_once() {
@@ -1013,7 +1013,7 @@ fn self_removal_no_peer_shares_done_at_once() {
     assert_eq!(t.g.told_held, vec![cid(1)]);
 }
 
-// spec/keys.md §12 (By its own self-removal): a self-removal with a body under
+// spec/keys.md §12 (By its own self-revoke): a self-removal with a body under
 // no read unit here is done at once: nothing here could hand it to a peer.
 #[test]
 fn self_removal_under_no_unit_done_at_once() {
@@ -1024,8 +1024,8 @@ fn self_removal_under_no_unit_done_at_once() {
     assert_eq!(t.g.told_held, vec![cid(1)]);
 }
 
-// spec/keys.md §12 (By its own self-removal): a kept record of another
-// account holding S keeps the self-removal waiting until that peer takes it, or the record goes.
+// spec/keys.md §12 (By its own self-revoke): a kept record of another
+// account holding S keeps the self-revoke waiting until that peer takes it, or the record goes.
 #[test]
 fn self_removal_waits_while_a_peer_shares() {
     // the peer connects and takes it
@@ -1048,8 +1048,8 @@ fn self_removal_waits_while_a_peer_shares() {
     assert_eq!(t.g.told_held, vec![cid(1)]);
 }
 
-// spec/keys.md §12 (By its own self-removal), spec/sync-set.md §3 (To be waited for): a peer leaving by
-// the self-removal (the account's other node) that shares S keeps it waiting until it was told, held
+// spec/keys.md §12 (By its own self-revoke), spec/sync-set.md §3 (To be waited for): a peer leaving by
+// the self-revoke (the account's other node) that shares S keeps it waiting until it was told, held
 // elsewhere by a staying reader or not: no staying holder shares S with it once it holds the removal.
 #[test]
 fn self_removal_waits_for_a_leaving_peer_to_be_told() {
@@ -1084,7 +1084,7 @@ fn a_self_removal_held_in_another_entry_is_held_elsewhere() {
     assert!(t.g.elsewhere.is_empty(), "no entry here to record it on");
 }
 
-// spec/keys.md §12 (By its own self-removal): done once, under each, it is
+// spec/keys.md §12 (By its own self-revoke): done once, under each, it is
 // held elsewhere or no peer shares that unit; one shared and not held keeps it waiting.
 #[test]
 fn self_removal_judged_per_unit() {
@@ -1101,7 +1101,7 @@ fn self_removal_judged_per_unit() {
     assert_eq!(t.g.told_held, vec![cid(1)], "u shared by nobody");
 }
 
-// spec/keys.md §12 (By its own self-removal): a self-removal is judged when what it reads moves, never
+// spec/keys.md §12 (By its own self-revoke): a self-removal is judged when what it reads moves, never
 // on an idle settle.
 #[test]
 fn self_removal_judged_only_on_change() {

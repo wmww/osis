@@ -23,9 +23,6 @@ One job, with nothing else in flight, no behaviour changed. The words: notes/ter
 | **host** for the shared dogfood node | the shared **node** | tools/dogfood-member.sh, with its unit and directory names |
 | **roster**, **holders**, **removed**, **removal** in promise names | **grants**, **actors**, **revoked**; `removal-final` is about elements and stays | the `[id]` lines of notes/promises.md with every `// promise:` |
 
-## Texts still to do
-spec/overview.md, permissions.md, validity.md, keys.md and links.md. Headings there that carry an old word are pointed to from code: "Who sees the roster", "Self-removal", "By its own self-removal". Then add "spec/" to each `in` of tools/old-words.toml.
-
 ## Old concepts
 Still built, so their words stay until they change: never call one by a new name.
 - **May-grant**, one flag where vision has three levels: issues/deputize.md.

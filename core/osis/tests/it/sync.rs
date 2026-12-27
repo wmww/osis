@@ -317,7 +317,7 @@ fn a_redeem_whose_sharer_never_answers_fails_at_the_follow_time() {
     assert!(!matches!(b.role_on(t), Ok(Some(_))), "joined nothing");
 }
 
-// spec/links.md §4 (Sharer's removal; the seed thing goes): an ended link is listed no more and
+// spec/links.md §4 (Sharer's revoke; the seed thing goes): an ended link is listed no more and
 // ending it again changes nothing; its joiner keeps its role until set_role removes it,
 // through the link's thing.
 #[test]

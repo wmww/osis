@@ -20,7 +20,7 @@
 //!   only what it would pull, and its tombstone refuses a deleted one);
 //! - per own commit under a read S: held elsewhere (§2), recorded on the entry durably
 //!   (`Store::set_elsewhere`);
-//! - per self-removal the engine waits on: whether it is out (spec/keys.md §12 By its own self-removal,
+//! - per self-revoke the engine waits on: whether it is out (spec/keys.md §12 By its own self-revoke,
 //!   `removal_done`). Told to the engine (`Engine::removal_done`);
 //! - complete passes (spec/sync-status.md §1) of each unit the engine wants one of, a fresh Pull at each source,
 //!   ended by every source caught up since and every recorded peer read at its next connection,
@@ -1212,7 +1212,7 @@ fn holds_entry(g: &mut impl Ground, s: &Unit, b: &BlobId, first: Option<Position
     at.is_some_and(|p| p >= first)
 }
 
-/// Whether self-removal `c` is out (spec/keys.md §12 By its own self-removal): under each S it has a body under
+/// Whether self-revoke `c` is out (spec/keys.md §12 By its own self-revoke): under each S it has a body under
 /// (`ids`), held elsewhere or no peer to be waited for (`Opens::waited`). With no such S, done at once: no peer
 /// could take it.
 ///

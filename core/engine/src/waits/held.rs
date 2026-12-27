@@ -117,7 +117,7 @@ impl Engine {
         self.judged(|st| st.ix.held_wait.iter().filter_map(|c| st.ix.held.grant_commit(c)).any(|rc| rc.ops.iter().any(|op| op.target == s.tid)))
     }
 
-    /// `c` is out (spec/keys.md §12 By its own self-removal): held elsewhere, or no peer is to be waited
+    /// `c` is out (spec/keys.md §12 By its own self-revoke): held elsewhere, or no peer is to be waited
     /// for. What it lost is lost now (`Engine::lost`).
     pub fn removal_done(&mut self, c: &CommitId) -> Result<()> {
         let c = *c;

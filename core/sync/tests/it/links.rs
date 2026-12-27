@@ -525,7 +525,7 @@ fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread() {
     assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), want, "node 2 reads T through node 1");
 }
 
-// spec/links.md §4 (Sharer's removal: once the link's end date has come, after a complete pass of K's units), §2 (The
+// spec/links.md §4 (Sharer's revoke: once the link's end date has come, after a complete pass of K's units), §2 (The
 // link has ended): with nothing else moving, node 0 ends its link at its end date (the memo clock's wake), and node 1,
 // the joiner, stays and holds the removal. Node 2, redeeming it cut off from both, stops at that date by its own clock.
 #[test]

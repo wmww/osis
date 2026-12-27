@@ -1,27 +1,27 @@
 # Validity
-> Summary: How a node judges which held parts are valid: which grants and removals stand, each by its reasons, and the loops that are forks; the role timeline; a lowering's list; content by the same rule (cuts, addenda, re-grant, snapshots); the evidence of a commit; invalid deltas and what a node keeps; trust, choosing a side and what a node may do beside an open fork in §5.
+> Summary: How a node judges which held parts are valid: which grants and revokes stand, each by its reasons, and the loops that are forks; the role timeline; a lowering's list; content by the same rule (cuts, addenda, re-grant, snapshots); the evidence of a commit; invalid deltas and what a node keeps; trust, choosing a side and what a node may do beside an open fork in §5.
 
 **Principle:** a part stands by its reasons: what it rests on was given by something that stands, and nothing that stands has taken it away.
 
 ## Properties
 - **Determined**: which parts a node judges valid is a function of the commits it holds and its trust set (§5.1), whatever order they came in. Nodes holding the same commits under the same trust set judge alike.
 - **Stated path**: a part is judged along the path its commit states for its thing (spec/permissions.md §1.4); judging needs no key.
-- **What a remover had received stands, what nobody had falls**: of what was done by a grant before a lowering of it, and needs more than that leaves, what stays is what the lowering's list names (§1.7), plain content another writer had received by its `ts` (§2.3), what a valid snapshot carries (§2.6), and content a re-grant restores (§2.5). Of several lowerings of one grant, each asks for itself.
-- **No date decides between admins**: where removals take away each other's ground, in a loop of any length, that is a fork (§5), and it is shown. Where none does, there is no fork.
-- **A removed party gains nothing**: at a node where its removal stands, whatever it makes up by the grant it lost changes no reading, then or after any later batch in which a standing removal still takes it down, but by leaving a fork open; however many removed parties work together. Beside a user's choice that cannot defend itself (§1.5) this holds of the reading at that point alone.
+- **What a revoker had received stands, what nobody had falls**: of what was done by a grant before a lowering of it, and needs more than that leaves, what stays is what the lowering's list names (§1.7), plain content another writer had received by its `ts` (§2.3), what a valid snapshot carries (§2.6), and content a re-grant restores (§2.5). Of several lowerings of one grant, each asks for itself.
+- **No date decides between admins**: where revokes take away each other's ground, in a loop of any length, that is a fork (§5), and it is shown. Where none does, there is no fork.
+- **A revoked party gains nothing**: at a node where its revoke stands, whatever it makes up by the grant it lost changes no reading, then or after any later batch in which a standing revoke still takes it down, but by leaving a fork open; however many revoked parties work together. Beside a user's choice that cannot defend itself (§1.5) this holds of the reading at that point alone.
 - **A side is local**: a node's side in a fork changes nothing outside what the forked thing reaches (§5).
 
-## 1. Grants and removals
+## 1. Grants and revokes
 
 ### 1.1 Terms
 - **Grant-class parts**: grant writes (spec/permissions.md §2) and closing parts (spec/permissions.md §1.5 Close). Every other role part is judged as content (§2), by the role it needs: `secrets.0` and `keys.0` as spec/keys.md §1 says, `actor.0` written true admin.
 - A grant write is **on** the grant (actor, target) it writes.
 - A value **gives** its role. It **lets grant** that role where it is admin or the value carries the may-grant flag, else nothing.
 - **Act**: what one grant-class part gives, or what it takes. A part that does both is two acts. Each act is judged alone, whatever becomes of the others of its commit.
-  - A **giving**: a grant write, no self-removal (spec/permissions.md §2.3), whose value gives a role.
-  - A **taking**: a lowering, a self-removal or a closing part.
-- **Lowering**: a grant write in a commit with a list (§1.7), no self-removal, whose value gives below admin. One with no list takes nothing.
-- **Rests on**: a part rests on each grant of its stated path, the key hop first (spec/permissions.md §1.4); a self-removal also on the grant it lowers.
+  - A **giving**: a grant write, no self-revoke (spec/permissions.md §2.3), whose value gives a role.
+  - A **taking**: a lowering, a self-revoke or a closing part.
+- **Lowering**: a grant write in a commit with a list (§1.7), no self-revoke, whose value gives below admin. One with no list takes nothing.
+- **Rests on**: a part rests on each grant of its stated path, the key hop first (spec/permissions.md §1.4); a self-revoke also on the grant it lowers.
 
 ### 1.2 Order
 Grant-class parts are ordered by their **key**, (`ts`, thing signed as, commit ID): **earlier** and **later** mean this order. The parts of one commit are neither to each other: none gives to, or strikes, another.
@@ -29,7 +29,7 @@ Grant-class parts are ordered by their **key**, (`ts`, thing signed as, commit I
 ### 1.3 Needs
 What an act needs of each grant it rests on:
 - a giving, that it let grant the role given;
-- a taking, that it give admin; but a self-removal, of the grant it lowers, that it give more than the write leaves: a higher role, or more that it lets grant.
+- a taking, that it give admin; but a self-revoke, of the grant it lowers, that it give more than the write leaves: a higher role, or more that it lets grant.
 
 A **may-grant grant** is a giving below admin that does not stand as an admin's word, which it does where its lowering stands, or, with no list, where an act needing admin in its place would. It stands only where the grant it is on also gives nothing (§1.6) just before it.
 
@@ -40,9 +40,9 @@ A **may-grant grant** is a giving below admin that does not stand as an admin's 
 - **Strikes** the act, for a grant it rests on, since that was given:
   - an earlier taking on the grant whose value does not meet the need;
   - a later lowering on the grant whose value does not meet the need and whose list (§1.7) does not name the act's commit, also where the grant gave nothing any more;
-  - for a self-removal, every later lowering of the grant it lowers whose list does not name it, whatever that leaves: a leave a remover had not received undoes nothing the remover names.
+  - for a self-revoke, every later lowering of the grant it lowers whose list does not name it, whatever that leaves: a leave a revoker had not received undoes nothing the revoker names.
 - **Close**: the close of a thing (spec/permissions.md §1.5), by a closing part that stands or by its record, strikes every act of a greater `ts` that rests on a grant the thing holds, also on one given since: a close is final.
-- **Making**: a grant a thing holds gives nothing to an act with no earlier making of that thing that could have applied (§1.9). The making need not stand: removing whoever made an actor leaves its roles.
+- **Making**: a grant a thing holds gives nothing to an act with no earlier making of that thing that could have applied (§1.9). The making need not stand: revoking whoever made an actor leaves its roles.
 - A part that could not have applied (§1.9) is read as not held.
 
 ### 1.5 Loops
@@ -58,7 +58,7 @@ Acts are **settled** in any order: as standing, once each grant an act rests on 
 
 ### 1.6 The role timeline
 - A grant **gives** role r, or **lets grant** it, at a point (a key and a `ts`) where a standing giving on it earlier than the point, or the record grant, does, no standing taking since leaves less, and the thing holding it has a making before the point and no close before its `ts` (§1.4 Close, Making).
-- The **role timeline** is what every grant gives at every point; the **roster** is what each gives in the end.
+- The **role timeline** is what every grant gives at every point. A thing's **grants**, unless a point is named, are read at its end.
 - A grant write or closing part **applies** where an act of it stands. The grant write **in force** at a point is the last earlier one on its grant that applies. A grant's `floor` and `keys` are those of the last standing giving on it.
 
 ### 1.7 List
@@ -76,14 +76,14 @@ A role commit with lowerings made as explicit writes (spec/permissions.md §2.3)
 
 ### 1.8 What a list leaves out
 Every node reads a list as written; what it names is its writer's choice, which no reader checks.
-- A writer names no commit whose acts all fell in its reading, but a self-removal that stands as an end (spec/commits.md §2 Basis). So what fell there falls everywhere, and an admin on one side of a fork who removes a party of the other ends the fork at every node.
+- A writer names no commit whose acts all fell in its reading, but a self-revoke that stands as an end (spec/commits.md §2 Basis). So what fell there falls everywhere, and an admin on one side of a fork who revokes a party of the other ends the fork at every node.
 - On each grant its own path rests on, it names no standing taking, and no close of the grant's actor, that would strike the lowering were it named: one with no standing giving of admin after it.
 - Every other act it had received it names, one that once took from its path among them: a lowering of it that a later grant stands over.
 - A lowering is stamped at once with what its writer had received. A client that wants to keep more MAY first sync, for as long as it chooses, the units of the things the lowered grant gave write on.
 
 ### 1.9 What could have applied
 A part of a role commit **could have applied** where some held grant write once gave its author enough, whatever became of that grant since. Whatever stands at a node, on any side, could have applied at every node holding as much.
-- A part whose members name a thing twice, or whose marks are invalid (spec/permissions.md §1.4 Direct mark), could not; nor could a grant write whose actor is its target. Any other could where each grant of its stated path, the key hop included, and the one a self-removal lowers, is a record grant or has a held grant write on it whose value alone meets the part's need, and each thing holding one of these grants has a held making (spec/permissions.md §1.5). Each such write and making is earlier than the part and could itself have applied.
+- A part whose path names a thing twice, or whose marks are invalid (spec/permissions.md §1.4 Direct mark), could not; nor could a grant write whose actor is its target. Any other could where each grant of its stated path, the key hop included, and the one a self-revoke lowers, is a record grant or has a held grant write on it whose value alone meets the part's need, and each thing holding one of these grants has a held making (spec/permissions.md §1.5). Each such write and making is earlier than the part and could itself have applied.
 - **Need** is the least that one of its acts needs (§1.3), admin where a grant write has none. A part that is not grant-class needs the role it is judged by as content (§1.1, §2), a `created.0`, `keys.0` or `secrets.0` part write: keys added by read alone stand beside a grant write that applies (spec/keys.md §1 Who adds).
 - A grant part that waits for pages, or for its commit's list, needs what the least of grant writes does: that each grant of its path once gave some role. So a role commit of one who never had a grant is refused with its pages or its list held back as with them, but where its aspect list goes by link too: that one waits.
 - No list, lowering, close, clock or side is read, nor whether a grant stands already: holding more only adds to what could have applied.
@@ -93,7 +93,7 @@ Content is judged as an act is (§1.4), by the role it needs. Three clauses are 
 
 ### 2.1 Cuts and answers
 - **Position**: content is judged at the start of its commit's `ts`: later than every grant-class part of an earlier `ts` and earlier than every one of that `ts`. That position is its **key**.
-- A delta on thing N whose commit states path P for N needs role r (write; admin for an admin-only aspect, §2.2) of each of P's **hops**: P's grants, the key hop first. One whose members name a thing twice, or whose marks are invalid (spec/permissions.md §1.4 Direct mark), is invalid.
+- A delta on thing N whose commit states path P for N needs role r (write; admin for an admin-only aspect, §2.2) of each of P's **hops**: P's grants, the key hop first. One whose path names a thing twice, or whose marks are invalid (spec/permissions.md §1.4 Direct mark), is invalid.
 - Any other is valid where each hop was given r by a standing giving earlier than it and nothing standing since strikes it, both as for an act (§1.4); or where P is re-granted for r (§2.5).
 - A **cut** of P below r is a lowering that stands, on a hop of P, whose value gives below r.
 - **Answered**: a cut later than the delta does not strike it where the cut's list names the delta's commit, or a counting addendum vouches for the delta against the cut (§2.3). Where the hop gave r just before that cut, no act on the hop earlier than the cut strikes the delta either: its writer read the delta valid by a re-grant.
@@ -106,8 +106,8 @@ Content is judged as an act is (§1.4), by the role it needs. Three clauses are 
 
 ### 2.3 Addenda
 An addendum vouches, against a cut, for plain content its writer had received.
-- An **addendum** is an entry of `addenda.0` on N (spec/data-model.md §9) that its delta creates (each entry of a delta creating several is one, spec/crdt.md §5.6 `put_new`; a write into an entry it did not create says nothing), keyed by a removal's commit ID and holding a list of commit IDs. An addendum written by a role commit is no addendum.
-- **Plain content**: a delta of a commit that is no snapshot and carries no purge request, on an aspect that is neither role-class nor `addenda.0`.
+- An **addendum** is an entry of `addenda.0` on N (spec/data-model.md §9) that its delta creates (each entry of a delta creating several is one, spec/crdt.md §5.6 `put_new`; a write into an entry it did not create says nothing), keyed by a revoke's commit ID and holding a list of commit IDs. An addendum written by a role commit is no addendum.
+- **Plain content**: a delta of a commit that is no snapshot and carries no purge request, on an aspect that is neither a role aspect nor `addenda.0`.
 - An addendum A, its commit signed as W, keyed by commit R, **vouches for** a delta on N stated along path P **against** R when all hold:
   - a lowering of R is a cut of P below the role the delta needs, later than the delta and earlier than A, and A lists the delta's commit;
   - every hop of the path A states for N gives write just before A's key, and admin where the delta needs admin;
@@ -149,12 +149,12 @@ A commit's evidence is what a node needs to judge its paths: the grant writes an
 - **Evidence of a commit** for a thing T it writes, at a node: the least set of what the node holds containing
   - every grant write on the commit's key hop, and on each grant of the path it states for T (a descent's record grants included): every kind, whatever its validity or order, each whole, its list inside it;
   - every making and closing part of the actor of each grant above;
-  - the creation records of the thing signed as, of every member of that path and of T, and those up their record chains (record blobs, spec/wire.md §3; never a copy of the minting commit);
+  - the creation records of the thing signed as, of every thing of that path, and those up their record chains (record blobs, spec/wire.md §3; never a copy of the minting commit);
   - and closed: the evidence of each grant-class part in the set, for the thing it writes, along the path its own commit states.
 - **Of a signature**: a stamp and a delete (spec/sync-store.md §4) each state a path, and the evidence of each is that of a commit stating it.
 - Nothing else: no `keys.0` or `secrets.0` part, and no grant of a path the commit does not state.
 - A commit whose evidence has not arrived is pending (spec/commits.md §4 Unjudgeable).
-- **Where it is**: every thing of a path but the last is an actor, or was. So a node judging T holds the evidence in T's roster and in the permissions units T reaches (spec/sync-judgement.md §2), and a node that does not hold an actor reads its timeline from its permissions unit as one that holds it does.
+- **Where it is**: every thing of a path but the last is an actor, or was. So a node judging T holds the evidence in T's grants and in the permissions units T reaches (spec/sync-judgement.md §2), and a node that does not hold an actor reads its timeline from its permissions unit as one that holds it does.
 - A key actor's public keys come with the grant or record that names it, so the evidence of a commit holds what its signature is checked with.
 - A node keeps another thing's records and grant writes only as that thing's permissions unit, while it syncs it, and as certificates under a kept unit (spec/sync-judgement.md §2 Inside a kept unit).
 
@@ -173,9 +173,9 @@ A **fork** is a loop of takings (§1.5) with none that takes away its own ground
 ### 5.1 Trust set
 - The **trust set** is the takings a node trusts. It is the node's own: kept across restarts, carried by nothing on the wire, and shared with no other node, one of the same account included.
 - A **batch** is what a node takes in handling one input (a message received, a call, a timer). What fell due while a node was closed is a batch once it opens, after all it held. After each batch the node reads all it holds under the trust set it had before it. Neither `ts`, IDs nor arrival order within one batch orders anything.
-- The trust set then becomes the takings that stand in that reading. So a node's side of a fork is what it read before the fork reached it. It has none where both sides came in one batch, nor where what it read cannot defend itself against what came, as in a ring of three.
+- The trust set then becomes the takings that stand in that reading. So a node's side of a fork is what it read before the fork reached it. It has none where both sides came in one batch, nor where what it read cannot defend itself against what came, as in a loop of three.
   - What fell is trusted no more: else it would stand again in a later loop beside what took it down.
-  - A giving is never trusted, the giving of a trusted grant write included: else a removal would stand on the very grant it takes.
+  - A giving is never trusted, the giving of a trusted grant write included: else a revoke would stand on the very grant it takes.
 - **Own writes**: every commit a node writes unasked (addenda, rotations, re-seals, covers, snapshots) it writes on its reading after a batch.
 
 ### 5.2 Choosing
@@ -201,5 +201,5 @@ What a node owes every side it reads from the rule worked out with nothing trust
 - It keeps a pending thing as one kept in a blind store (spec/sync-set.md §2), its role there the best it may have, and keeps its keys. It writes, rotates and re-seals nothing there, and every API read or write of it fails as pending, until no act that made it so is undecided.
 
 ### 5.5 Keys on a side
-- Every rule of spec/keys.md is read in the node's own reading. So each side has its own keys, of the forked thing and of all it reads (spec/keys.md §1, §4), and what came under another side's keys waits for that side (spec/keys.md §10 Another side's). A node that takes a side rotates as at any removal it learns of.
+- Every rule of spec/keys.md is read in the node's own reading. So each side has its own keys, of the forked thing and of all it reads (spec/keys.md §1, §4), and what came under another side's keys waits for that side (spec/keys.md §10 Another side's). A node that takes a side rotates as at any revoke it learns of.
 - A node of one side holds and hands on the other side's role commits as its own (§4).

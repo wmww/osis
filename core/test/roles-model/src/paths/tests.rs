@@ -1784,7 +1784,7 @@ fn a_may_grant_grant_by_a_removed_writer_falls_unless_listed() {
     assert_eq!(rd.role(N6, T1), Role::Read);
 }
 
-/// A self-removal lowers in every component (spec/permissions.md §2.3 Self-removal): a removal
+/// A self-revoke lowers in every component (spec/permissions.md §2.3 Self-revoke): a removal
 /// always lowers; a rewrite setting the flag, or the same again, applies nothing.
 #[test]
 fn a_self_removal_lowers_in_every_component() {

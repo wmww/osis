@@ -460,7 +460,7 @@ enum RoleWay {
     /// A self-removal of this holder's grant (every grant write on the thing lowers that grant, and
     /// it is the author's own or the one the author's admin on the thing rests on alone,
     /// `validity::self_removal`): the path ending at the holder, giving admin on it
-    /// (spec/permissions.md §2.3 Self-removal; the empty path where the holder is the author, or the
+    /// (spec/permissions.md §2.3 Self-revoke; the empty path where the holder is the author, or the
     /// key signing as it).
     Leave(Tid),
 }
@@ -474,7 +474,7 @@ fn role_way(core: &Core, plan: &CommitPlan, t: &Tid, grants: &[(Tid, Actor, Opti
         Some(tl) => tl.edges_at(None).get(m, t).copied(),
         None => core.created(t).filter(|r| r.actor() == *m).map(|_| osis_perm::Grant::new(Role::Admin)),
     };
-    // a removal of an absent grant lowers (spec/permissions.md §2.3 Self-removal)
+    // a removal of an absent grant lowers (spec/permissions.md §2.3 Self-revoke)
     let lowers = on.iter().all(|(m, e)| m == h && osis_perm::types::lowers(e.as_ref(), old(m).as_ref()));
     // the key actor signing it, lowering its own grant on the thing it signs as, states no thing
     let signing = Actor::Key(plan.key.or_else(|| plan.creates.get(&node).or_else(|| core.created(&node)).and_then(|r| r.key_actor()).map(osis_base::ActorKeys::id)).unwrap_or(core.id.actor().id()));

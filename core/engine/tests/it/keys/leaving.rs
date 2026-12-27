@@ -1,4 +1,4 @@
-//! A node that leaves a thing by its own act (spec/keys.md §12 By its own self-removal): it goes on as before until its
+//! A node that leaves a thing by its own act (spec/keys.md §12 By its own self-revoke): it goes on as before until its
 //! leave is out, and then has nothing of it.
 
 use super::*;
