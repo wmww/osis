@@ -28,7 +28,7 @@ Acts and words are **settled** in any order: as standing, once each grant it res
 
 ### 1.6 The role timeline
 - A grant **gives** role r, or **lets grant** it, at a point where a standing giving on it earlier than the point, or the record grant, does, no standing taking since leaves less, and the thing holding it has a making before the point and no close before its `ts`.
-- The **role timeline** is what every grant gives at every point; the **roster** is what each gives in the end.
+- The **role timeline** is what every grant gives at every point. A thing's **grants**, unless a point is named, are read at its end.
 - The grant write **in force** at a point is the last earlier one on its grant of which an act stands. A grant's `floor`, `retain` and `keys` are those of the last standing giving on it.
 
 ### 1.7 Words
