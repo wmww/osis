@@ -1138,11 +1138,9 @@ fn a_record_signed_again_beside_a_key() {
     let mut f = Forged { record: true, ..Default::default() };
     f.keys.records.extend([record(&t, &osis_crypto::ReadKey::new(osis_crypto::Secret32::from_bytes([5; 32])), 1)]);
     let forged = w.forges(1, "t", f);
-    let pack = w.nodes[1].engine.package(&forged).unwrap().unwrap();
-    for i in [0, 2] {
-        w.nodes[i].receive(&pack).unwrap();
-        assert!(w.nodes[i].engine.holds_commit(&forged), "node {i} takes it: it could have applied");
-    }
+    w.gone.clear();
+    w.tell();
+    assert!([0, 2].iter().all(|i| w.nodes[*i].engine.holds_commit(&forged)), "taken: it could have applied");
     let c = w.writes(0, "t", "one").unwrap();
     w.tell();
     assert_eq!(w.reads(2, "t").as_deref(), Some("one"));
