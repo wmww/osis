@@ -50,10 +50,12 @@ reverts() {
                 if ((q in want) && !(q in done) && f[4] == want[q]) { done[q] = 1; print q, prev[q] }
                 prev[q] = cur; next }
             NF { cur = $0 }')
+        # a branch going back on its own commits is no undoing of main's;
         # undoing a commit the message names (its hash, 7 digits or more) is meant
         body=$(git log -1 --format=%B "$c")
         hits=$(printf '%s\n' "$hits" | while read -r q a; do
-            [ -z "$a" ] || case $body in *$(echo "$a" | cut -c1-7)*) ;; *) echo "$q $a" ;; esac; done)
+            [ -n "$a" ] && git merge-base --is-ancestor "$a" origin/main || continue
+            case $body in *$(echo "$a" | cut -c1-7)*) ;; *) echo "$q $a" ;; esac; done)
         # only a restored code file refuses: a reset onto a moved main carries every file main changed
         # since, so it restores code whenever main's change had code; a notes, spec or issues line
         # put back is a common edit, and policy reads that text

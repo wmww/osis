@@ -63,7 +63,7 @@
 
 # Detail
 
-All paths below are under /tmp/claude-1003/s/092525769461/scratchpad/joint-properties/ unless they start with a repo directory. Throwaway tests: branch `joint-properties` (worktree /home/ai/osis/.worktrees/wt3, commit d29c967644), local only.
+Paths below that start with no repo directory are of throwaway scripts and tests, not kept.
 
 ## A. Arguments
 View: what a node holds, with its own receipt order. Two runs with one view at a node get one answer there.

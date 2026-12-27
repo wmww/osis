@@ -58,3 +58,15 @@ osis-engine (its lib and `it` tests):
 - `retention/`: `drops.rs` and `mod.rs` `why == DropFor::Cover`; `mod.rs` `purged_unlisted` and `m.holds(ai)`; `purge.rs` `i.ak() == &t.ak`; `forget.rs` `Fate::Stays` and `Scope::Whole`; `snapshot.rs` `snapshot_valid`; `compact.rs` `role_kept`.
 - `undo/mod.rs` `!memory` beside the undo expiry.
 - A later sample of the content files (its content tests alone): `apply/atomic.rs` `n.dropped(ai)`, `h.kind.has_own_writes()`, `grants`; `apply/walks.rs` `p.nest + 1`; `engine/pages.rs` a key named twice (`keys.iter()..len() != keys.len()`) and an edit against a length no longer the text's (`pl.shown() != e.base_len()`); `engine/view.rs` `!self.knows(tid)`; `retention/bounds.rs` `a.ak.signal()`, `setting_body_held`; `retention/mod.rs` `m.valid_at(ai)`, `!lasting(..)`; `retention/compact.rs` `is_gone`; `retention/freed.rs` `m.stripped(ai)`, `refs.blobs.contains(..)`; `retention/forget.rs` `read_path`.
+
+## The engine, from the keys rewrite
+Rules main's old engine tests reached and no test reaches now:
+- a fault at a step's own end, outside any unit's work; damaged caches rebuilt at an open;
+- a purge whose authors are misnamed;
+- an own invalid write shown to its author, and `final`;
+- a thing with several key actors, signing as it; `take_unresolved`;
+- absolute bytes of a thing and of a small commit; memory held by ephemeral lists;
+- what sync asks the engine of an entry (engine `per_unit/facts.rs`, `per_unit/own.rs`, `waits/missing.rs`): osis-sync's tests alone reach it;
+- a lying store, end to end; the cost of what keys do at n and 10n.
+
+Of 47 faults planted in places main had too, the engine's tests caught 15 where main's caught 18 (tools/plant_sites.py), and 21 with tests written knowing them. Count again with new faults once the permissions unit is built.

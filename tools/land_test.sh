@@ -94,6 +94,10 @@ git reset -q --hard origin/main && git revert --no-edit HEAD > /dev/null
 "$land" 2> "$d/err" && rc=0 || rc=$?
 check "a revert: pushed" "$rc $(tip)" "0 $(git rev-parse HEAD)"
 check "a revert: its code files printed" "$(sed -n '/^land: code files changed:/,/^land: main/p' "$d/err" | sed '1d;$d' | tr '\n' ' ')" "c m "
+# a branch going back on its own commit's code: main lost nothing, pushed
+cp f "$d/f0"; echo v >> f && git commit -qam forth && cp "$d/f0" f && git commit -qam back
+"$land" 2> "$d/err" && rc=0 || rc=$?
+check "a branch's own commit undone: pushed" "$rc $(tip)" "0 $(git rev-parse HEAD)"
 # a commit putting back a notes line main changed, naming no hash: not a code file, pushed
 other "sed -i 1s/.*/later/ notes/n.md"
 git pull -q --rebase origin main && sed -i 1s/.*/one/ notes/n.md && git commit -qam "notes line back"
