@@ -26,8 +26,8 @@ Millions of small things under one account must cost about their content, and a 
 - **Only a key's own commit decides about it.** If a box added later could, a hostile writer could unmake honest keys.
 - **Due is a comparison**, the boxes there against those the roster asks for, never a list of causes. It reads no clock: nodes whose clocks differ would rotate against each other. So a role that runs out ends for keys only with a written finalize (notes/timed-ends.md).
 - **A box missing is added; a box too many needs a new key.**
-- **A box is named by its actor's grant's secret** (spec/keys.md §3 Box names), so a follower of the thing reads only those of actors it is shown. It must know more only where a box decides which keys count: then, and only then, whoever sees that shows the actor's grant. Showing whom every key is boxed for at that point would give a follower the whole list of a team at the first fork inside it.
-- What nobody can judge yet (a part held back) freezes a key: it neither counts nor stops anyone.
+- **A box names its actor in the clear**, as the grant does (spec/keys.md §3). So every node counts the same keys, whether it holds the actor or only its permissions unit.
+- A key whose commit pends is frozen: it neither counts nor fails, and so is what is sealed to it. Read as failing, it would be handed on in a history by the content that names it, to a party whose removal is what was held back (`withheld.py`).
 
 ## History
 - Each new key carries the secrets of the earlier ones, so a reader needs only the newest, and older records can go once a newer key carries them. Storage is linear in rotations.
@@ -45,5 +45,5 @@ A blind store checks a writer's own signature and path against the roster it hol
 ## Rejected
 - **A secret per role** (above), and with it proofs by an old key, boxes readable by whoever asks, and stubs of things for those who may have lost them.
 - **Recording in each key who was left out of it and why.** It only served leaving out, above.
-- **A key challenge answered by any one current key, or any key ever held**: a removed party gets in (`OpenKem`, OKC_any, OKC_ever).
-- **Showing ends inside an actor only once the party acts elsewhere**: private, but a removed party is accepted once after nodes that knew had synced (`ActorRemovals`, ARC_use_heard). Signed versions of an actor's whole roster refuse members that one admin added until another admin merges (ARC_rootall).
+- **Proving an actor by its keys**, by a challenge sealed to them. It was there because an actor's grants were hidden. It served one that left or ran out until the next rotation, locked out a member that was behind, and cost a round a change of keys (`served.py`).
+- **Hiding an actor's grants** from who judges by it, each shown once its party acts. It needed a secret per grant, marks in headers, blinded box names and a state for what could not be told. Shown so, a removed party was accepted once more by nodes that had not seen it act. Signed versions of an actor's whole roster refuse members that one admin added until another admin merges.

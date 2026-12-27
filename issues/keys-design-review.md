@@ -3,11 +3,13 @@
 > Priority: normal
 > Tags: tess-call, keys, spec
 
+Parts 1, 2, 3, 7 and 9 and the undecided half of 8 leave with issues/permissions-unit.md: the spec no longer has them.
+
 Sizes are rough: spec lines (long lines) and non-test source lines. "Main" is origin/main's spec. Ordered by size.
 
 ## Mechanisms nobody asked for
 
-**1. Actors' logs** (spec/sync-judgement.md §2 Logs, Properties; sync-opens.md §4 Naming). Each thing actor's role commits sync as a unit of their own, its **log**. A node follows the log of every actor that a thing it holds reaches. A blind store follows them too.
+**1. Actors' logs** (as built; the spec has permissions units instead). Each thing actor's role commits sync as a unit of their own, its **log**. A node follows the log of every actor that a thing it holds reaches. A blind store follows them too.
 - Why: on main, each unit carried its actors' keys and removals ("Carried"). With 10^7 things under one account, one device change wrote 10^7 rows, and a node above an actor could not tell which of the actor's keys count (1474938c8b).
 - Without it: Alice removes Bob's laptop from her account. Every thing the account reads must take a new row, or the things above never learn of the removal.
 - Size: spec ~40, code ~1,000 (closure/units.rs, sync opens/streams naming).

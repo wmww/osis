@@ -1,57 +1,70 @@
 # An actor's grants in the open: the permissions unit
-> Summary: The simplification the keys branch makes before it lands: an actor's log becomes its permissions unit, whole and open to whoever knows its tid (vision/permissions.md), and what hid grants goes. Says what goes, what stays though it looks part of it, what to check first, and what is done when.
+> Summary: The build that brings the code to the spec: an actor's log becomes its permissions unit, whole and open to whoever knows its tid (vision/permissions.md), and what hid grants goes. What the checks found, what to delete and where, the order, the tests owed.
 > Priority: normal
-> Tags: perm, keys, sync, engine, spec
+> Tags: perm, keys, sync, engine
 
-The model: vision/permissions.md. Today a node judging by an actor it does not hold follows its **log**, which hides whom each role commit grants until that party acts (spec/sync-judgement.md §2 Logs). Hiding it is what most of the machinery below is for. Sizes and reasons of each part: issues/keys-design-review.md.
+The model is vision/permissions.md. The spec is written as built: spec/permissions.md §2, spec/commits.md §2, §4, spec/keys.md, spec/validity.md §3, spec/sync-judgement.md §2, spec/sync-opens.md §2-§6, spec/wire.md §4, §7, §11.2. The code still hides grants. Until it follows, its comments cite spec sections that are gone, and `tools/policy.py` lists them: the build clears that list, no allow entry does.
 
-## The target
-- **Permissions unit** of a thing actor M, in place of its log unit. It holds M's creation record and every role commit of M that gives, with its `roles.0`, `actor.0` and unspent `keys.0` parts, those from before M became an actor included. All of it is in the open, box names too.
-- **Never `secrets.0`**: the sealed keys stay in M's own units, for those with a role on M.
-- **Who gets it**: any peer that asks for it by its address, with no proof. A node offers it unasked only to a peer it shares a thing with that reaches M.
-- **Who syncs it**: a node holding or wanting a thing that reaches M. A thing T **reaches**:
-  - the things on its record chain;
-  - each actor that has or had a role on it, as old writes are judged by ended grants;
-  - what those reach in turn.
-- **Judging**: a node judges by M's permissions unit exactly as one that holds M does. One rule for both, no case for a party not shown.
-- **Serving**: a peer proves its key actors by signature, and the node reads the peer's role from the grants it holds.
-- **Things that are no actors** keep their grants in their own units, seen by whoever has a role on them, a blind store included.
+## What the checks found
+Models: core/test/tla/keys (`served.py`, `withheld.py`; README.md there).
+1. **Serving by signature loses nothing** (modelled). A verifier that holds a removal refuses the party, at any depth and with no new key made. A challenge served one that had left or run out until the next rotation, and locked out a member that was behind.
+   - One case is wider: Bob is removed from N, N is in M, and the verifier has M's next key but not N's removal. A signature lets Bob in, a challenge did not. Whoever holds the removal back can hold the key back with it, and then a challenge let him in too; an honest source gives both in one pass. He is given entries, and opens only what is under keys he had.
+   - A new member gets in by naming M's permissions unit. Offering it only to a peer it already *shares* a thing with would lock it out, as the two share nothing yet: a node offers it to a peer it **names** a thing to that reaches M (spec/sync-opens.md §4 Naming).
+2. **A role commit without its `roles.0` or `actor.0` part is as one not received** (modelled). The header then names no end. A removed party gains nothing and no writer is stopped. A part that waits for a page counts as missing too, or a peer would hold the pages back instead.
+   - The retain bit stays in the header, as a list of actors (spec/wire.md §4 `Role`): the part of a removal is a plain reset, with nowhere to say it.
+   - What the header said of each write now follows from the commit: one with a list lowers, a removal without one is a finalize, a path ending at the actor is a self-removal. So a commit with a list makes lowerings alone. Every writer in `flows/grants.rs` does so already.
+   - A raise held back *inside an actor* that a removal's path goes through is not seen to be missing, today as then: issues/removed-party-reads-until-actors-rotate.md, 6.
+3. **Frozen is only "a commit of it pends"** (modelled), but it stays a third state beside counting and failing, and what is sealed to a frozen key is frozen too. Read as failing, or as never come, the key is handed to the removed party.
+   - Found on the way: a key sealed to one **not heard of at all** was carried in the next key's history, so a server that kept M's removal and key back had M's removed party handed a key of T. spec/keys.md §7 forbids it now. `State::rests` takes a key with no record held to rest on nothing; it must tell a spent one, which a held header supersedes, from one not heard of. Read in the code, not replayed.
 
-## What goes
-| What | Where |
+## Traps
+- **A thing that never was an actor has no permissions unit**, whatever names it. Eve grants a role on her thing to the tid of Alice's private thing: a node of Alice's holding both must not serve its grants. A valid `actor.0` true of its own decides, never the roster naming it.
+- **Whoever asks holds nobody up** (spec/sync-opens.md §4 Answering). Rotations and drops wait for passes, so a stranger naming an actor's unit and then answering nothing would stop them if it counted as a source.
+- **Ended grants count for reach**, a thing's own history included, so reach only shrinks when a role commit stops giving.
+- Reading by an actor is not holding it: a node that reads X only through M still wants M's own unit for its boxes.
+
+## What goes, and where
+| What | Code |
 |---|---|
-| A grant's `secret`, the header's marks, and leaves judged by what they open | spec/permissions.md §2.2; spec/commits.md §2 Marks, Opens; core/commit header, engine flows |
-| Box names: a box names its actor and the keys it is sealed to | spec/keys.md §3; spec/wire.md §7; osis-keys names, core/crypto |
-| Grants of other things carried as evidence under the units of a thing the node reads or of its roster, those of rings among them | spec/sync-judgement.md §2 Evidence; engine closure/evidence.rs |
-| Undecided parts and ends | spec/commits.md §4; engine apply, `sides` |
-| Actor names, the challenge and its answer, "out of date" | spec/sync-opens.md §2; spec/wire.md §11.2; osis-sync opens/prove.rs |
-| Showing a path's grants before a delete, and the shower's own grants on an actor | spec/sync-opens.md §6 Show; opens/show.rs |
-| Whom a log is served to, and what a follower is not shown | spec/sync-judgement.md, Properties and §2 Logs |
-
-With them go the models of what is gone (`OpenKem`, `ActorRemovals`, `log_counts.py`, `log_served.py`, the hiding half of `nested_fork.py`), and the tests of hiding.
+| A grant's `secret`, marks, ends, `closes`, `Opens` | core/commit `header.rs` (`RoleHead`, `Opens`, `mark_secret`, `grant_mark`), `builder.rs`; schema/core.osis; engine `flows/grants.rs` (`opens`, `grant_secret`), `flows/mod.rs` (`secret_for`) |
+| Box names | core/keys `names.rs` whole, `unnamed` in `held.rs` and `Why::Unnamed` in `judge.rs`; engine `keys/read.rs` (`box_secrets`, `names`) |
+| Undecided parts and ends, leaves judged by headers | engine `apply/validity.rs` (`undecided`, `applies_undecided`, `turns_on`, `may_put`, `leaver`); core/perm `types.rs` (`End`: `No`, `Withheld`, `Gone`); `RoleLog::freeze` in core/keys `basis.rs`, frozen being "lacks what it names" |
+| Evidence under units, rings among it, header-alone copies of a path that ends | engine `closure/evidence.rs` nearly whole, with `Acts`; `log_parts`, `divides`, `SeenBy`, `own_boxes`, `opened_on` in `closure/units.rs`; `per_unit/units.rs`, `per_unit/rows.rs` |
+| Actor names, challenge, claimed paths | sync `opens/prove.rs` whole; core/crypto `proofs.rs` all but `proof_digest`; core/proto `msg.rs` (Actors, Challenge, Answer); engine `sync/presented.rs`: a peer is its key actors, and `counts_as` its walk along the grants held, every role in it |
+| The shower's own grants, a Show of actors' commits | sync `opens/show.rs`; engine `shown_grants`, the second argument of `take_shown`, `own` in `sync/peers.rs` `shown` |
+| Wanting an actor for grants not shown | `may_give` in `closure/units.rs` |
 
 ## What stays
 Each looks part of the above and has another reason.
-- **Sealed role commits inside a kept unit** (spec/sync-judgement.md §2 Inside a kept unit). A blind store of T must not learn which other things T's closure holds, nor their actors, and a reader must be able to open that closure from the store alone.
-- **Show, for a thing's own grants.** Bob is granted a role on T, and Alice's node, which holds T, has not heard. T is no actor, so its grants are not open and she tells Bob nothing. Bob has to show her the grant. `RosterServed` fails without it.
-- **Ended**, for the same reason: a party whose role on T ended cannot read T's grants to learn it.
-- **Wanting an actor for its boxes** (spec/sync-set.md §2). The permissions unit has no sealed keys, so a node that reads X only through M still needs M's own unit to open them. The other half of that rule, for grants a log does not show, goes.
+- **Sealed role commits inside a kept unit.** A blind store of T must not learn which other things T's closure holds, nor their actors, and a reader must open that closure from the store alone.
+- **Ended and Show, for a thing that is no actor.** Bob is granted a role on T, and Alice's node, which holds T, has not heard. T's grants are not open, so Bob has to show her. `RosterServed` fails without it.
+- **Wanting an actor for its boxes.** The permissions unit has no sealed keys.
 - **Basis, held beside, what makes a key count, leads back, close marks.** These are for forks and for things that read each other, not for hiding.
-- **Pending.** Units arrive apart, clocks run ahead, and newer builds write what this one cannot read. Permissions units go before what is judged by them, as roles first does today.
+- **Pending.** Units arrive apart, clocks run ahead, and newer builds write what this one cannot read.
 
-## Check before cutting
-- **Ends named in the header** (spec/commits.md §2) let a node act on a role commit held without its `roles.0` part, which a hostile peer could hand out so. If a role commit without that part counts as not received, the header need not say, and the retain bit moves to the part. First run `withheld.py` with that rule: a removed party must gain nothing and no writer be stopped.
-- **Frozen keys** (spec/keys.md §1): undecided is one of the reasons a key is frozen. See whether the rest is only "its commit pends", and so needs no state of its own.
-- **Serving by signature**: a party removed at read was kept out by the actor's new key, as a log did not show its grant. Now the removal is open. Model a peer that is behind, a verifier that is behind, and a fork.
+## Build order
+Delete first, each crate straight to its end state; main's gate is not run between.
+1. schema, core/commit, core/keys, core/crypto, core/proto, core/perm: the formats and what reads them, with the vectors.
+2. Engine, judging: a role commit is held whole or not at all; validity over grants as held; frozen; `rests`. Then the notes' engine-roles.md.
+3. Engine, units: reach as a plain walk over grants ever put, the permissions unit as copies of an actor's role commits, nothing of it under other units but a kept one.
+4. Sync: proofs, roles by the walk, Naming and Answering, Ended and Show for things that are no actors. `UnitKind::Log` and class follower become the permissions unit and class open.
+5. core/osis and above. Then notes/sync-opens.md, notes/node-closure.md, notes/sync.md, notes/architecture.md, and every other note naming logs or followers.
 
-## What it costs
-State these in the spec as what holds.
-- Whoever knows an actor's tid learns who has roles on it and since when. For an account, its nodes. For a link's thing, who joined.
-- A node answering for an actor shows that it holds or follows it.
-- A node syncs every grant of each actor it reaches, so a grant to an actor with very many members costs every node syncing the thing. It bears on issues/resource-limits.md, as does answering whoever asks.
+## Tests owed
+Each fails with its rule undone.
+- A node that syncs an actor's permissions unit judges as one that holds the actor: keys, a fork inside it, a destruction.
+- A stranger with the tid gets the permissions unit and nothing else of the actor; one removed from it is given what a stranger is.
+- A thing that is no actor shows its grants to nobody without a role on it, also where a roster names it as an actor (the first trap).
+- A stranger sharing a permissions unit by asking holds up no pass, connection or dial slot.
+- A new member is served by a node that lacks its grant; a member behind on every key is served at once; one removed two actors down is refused with no new key made.
+- A role commit handed without a grant part, or with one waiting for a page, is taken as never come, and the whole one is taken after it.
+- A key sealed to one not heard of is carried nowhere, then is once that one comes.
+- A commit whose header says retain of an actor it does not remove is bad input.
+- Work at n and 10n: a change inside an actor over the things it reads; `rotation::a_removed_device_costs_the_others_the_same_at_n_and_10n` (osis-sync) runs again.
+
+The tests of hiding go with it: most of engine `keys/shown.rs`; in `keys/peers.rs`, `keys/boxes.rs`, `keys/withheld.rs` and osis-sync's opens.rs and hostile.rs, those on challenges, signed paths, box names, marks and what a follower is shown.
 
 ## Done when
-- Spec, code, tests and notes read as if built so: no log, follower, mark or grant secret in the sense above. The spec is shorter, and so is the code.
-- One test each: a node that follows an actor judges as one that holds it; a stranger with the tid gets the permissions unit and nothing else of the actor; one removed from an actor is given what a stranger is; a thing that is no actor shows its grants to nobody without a role on it.
-- `rotation::a_removed_device_costs_the_others_the_same_at_n_and_10n` (osis-sync) runs again.
-- Closed with it: issues/rotation-renames-shared-things.md, issues/marks-read-again-per-secret.md, issues/keys-design-review.md. Read again: issues/roster-not-shown-reads-empty.md, issues/blind-store-learns-past-promise.md, issues/side-judgement-work.md, and the `roster` line of notes/promises.md.
+- Code, tests and notes read as if built so: no log, follower, mark or grant secret in the old sense.
+- Closed with it: issues/rotation-renames-shared-things.md, issues/marks-read-again-per-secret.md, issues/keys-design-review.md. Read again: issues/roster-not-shown-reads-empty.md, issues/blind-store-learns-past-promise.md, issues/side-judgement-work.md, issues/keys-rules-audit.md, issues/vision-inconsistencies.md, and the `roster` line of notes/promises.md.
+- The models `served.py` and `withheld.py` go once these tests carry their controls.

@@ -15,9 +15,10 @@ Alice, an admin, removes Bob from a thing or an actor. The removal and the new k
 4. **Nobody to tell.** Carol was the only member of Team that ever took a document up. Once she is removed, no node has both Team and the document, so the document's other readers never learn of Team's new key.
 
 5. **A void grant that handed over the key.** Alice lowers Carol, an admin, while Carol, not having heard, grants Bob again and boxes him. The grant applies nowhere once the lowering is known, but Bob has opened the key, and nothing makes a new one until the next rotation. Carol, still a reader, could pass him the key anyway. Rejected: a rotation for each such grant, as any reader could force them.
+6. **A raise held back inside an actor.** Dana reads Team, is raised to admin there, and through Team removes Bob from the document with a new key. A server gives a writer of the document all of that but the raise. Nothing the writer holds names the raise, so Dana's removal fails there, and as content names the new key the writer carries it in the next one, which it boxes to Bob. Read from the rules, not replayed. Direction: an end is void for good (spec/keys.md §7) only where a held lowering took its authority, never where the authority was not seen.
 
 ## What Bob gets
-- New content and roster changes of what he could already read through that actor, at read: he cannot write by it. He must still have his old key, and reach a node that has not yet got the new one or the ciphertext some other way. An unmodified node of his stops and forgets once it hears of its removal, so this takes a modified one.
+- New content and roster changes of what he could already read through that actor, at read: he cannot write by it. He must still have his old key, and reach a node that has not yet got the new one or the ciphertext some other way. A node that knows of the removal, at any depth, serves him nothing. An unmodified node of his stops and forgets once it hears of its removal, so this takes a modified one.
 - Nothing he could not read before his removal: no other things, no role.
 
 ## When it ends

@@ -60,7 +60,7 @@ Two members removing each other make a fork on A. Two leaving at once can leave 
 A copied key store is different from a lost node: grant the node thing a new key actor and remove the old one, and it keeps its grants. If the copy may have read what the node reads, remove the node from A too.
 
 ## What others see
-A reader of a thing sees which node thing wrote each change, when each was granted and by whom. Where A holds a role, it also sees A's log: who left A or was removed, which nodes write or administer it, and when its roles changed, never who reads it now (spec/sync-judgement.md §2 Logs). Nothing links a node's activity across accounts.
+A reader of a thing sees which node thing wrote each change, when each was granted and by whom. Where A has or had a role, it also sees A's permissions unit: every node A has or had, with which role and since when (spec/sync-judgement.md §2 Permissions units). So does whoever knows A's tid. Nothing links a node's activity across accounts.
 
 ## Models
 Each rule has a control: the model with the rule off fails. Searches: core/test/roles-model/README.md.

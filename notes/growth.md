@@ -33,7 +33,7 @@ Inherent while the roster's history must be judged from scratch (spec/commits.md
 
 ## Grows with what is held, and leaves with it
 - **A commit's header and record** (about 690 B) stay after its bodies drop, until the commit is forgotten (spec/history.md §12): content goes once a snapshot covers it; role, creation and purge commits stay. The first commit of a thing and its record (about 450 B) stay while the thing is held.
-- **Evidence**: the grant parts a commit or a stamp rests on, under each unit that carries it, gone with it (spec/sync-judgement.md §2 Evidence). What a peer shows for a proof or a delete goes with the connection.
+- **Permissions units**: every role commit of each actor that has or had a role on a held thing, at any number of hops, kept while the thing is held and carries those grants (spec/sync-judgement.md §2 Permissions units). It grows with the actors' membership changes, not with the things. Bounded only as their writers are: issues/resource-limits.md.
 - **Logs**: a thing's holders hold the log of each actor granted a role on it, used or not, while the grant stands or the thing carries what was signed through the actor.
 - **Per unit**: a head row, the log's head, how it is held, a moved-at row: about 300 B in all.
 - **Per peer**: one record, within `RECORD_BUDGET` (256 MiB, the least recently used evicted; a forgotten record is a first contact).

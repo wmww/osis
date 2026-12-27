@@ -8,7 +8,7 @@ An entry that needs a decision has its own issue.
 **Differences**
 - **What a pending actor blocks** (forks.md, Indirect effects): vision blocks access "through it". The spec holds a thing pending however the node reads it (spec/validity.md §5.2). Agents' decision: otherwise a node with a grant of its own acts by one side and boxes the forked actor there.
 - **Network-wide resolution** (forks.md): not built, and its model has two gaps (issues/fork-ends-when-a-party-is-removed-everywhere.md).
-- **Grants an actor hides** (permissions.md, Privacy, Permissions unit): the build shows whom an actor grants only once that party acts. It is to follow vision: issues/permissions-unit.md.
+- **Grants an actor hides** (permissions.md, Privacy, Permissions unit): the build shows whom an actor grants only once that party acts. The spec follows vision, the code not yet: issues/permissions-unit.md.
 - **What another writer's word saves** (permissions.md, Revocation): vision says writes the remaining writers had synced by the revoke stay valid. In the spec that holds for content alone, not for grants and removals. The spec looks wrong here: issues/removal-undoes-grants-on-things-not-synced.md.
 - **Every key has a public half** (crypto.md, Sealing keys): vision gives one only to thing actors' keys. The spec gives one to every thing's key (spec/keys.md §1 `kem`), so a writer that has not heard a thing became an actor can still seal to its next key.
 - **Node root** (abstract-model.md): the project says **node thing**. And a node also acts through keys it holds (a link's, or an unlinked account's), not only through roles its node thing holds.
