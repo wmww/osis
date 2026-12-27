@@ -55,6 +55,8 @@ pub enum Lie {
     Omits(Of),
     /// Vouches itself for each entry that is no role entry.
     Vouches,
+    /// Gives each entry it knows the key of with that key in the clear, unstamped, as a role entry goes.
+    Bares,
     /// Says nothing more on a connection after so many messages.
     Stops(u8),
     /// Shows each peer all role commits it knows, as what gives its role on each thing and as what ended theirs.
@@ -91,9 +93,16 @@ pub struct Knows {
     pub roles: Vec<Certificates>,
     /// What it signed, and the thing each is on: every peer is shown it.
     pub signed: Vec<(Tid, Certificates)>,
+    /// The keys of the blobs it opened.
+    pub keys: BTreeMap<BlobId, osis_crypto::Secret32>,
 }
 
 impl Knows {
+    /// The wrap of `b` with its key in the clear.
+    fn bare(&self, b: &BlobId) -> Option<Wrap> {
+        Some(Wrap::Open(osis_crypto::open_wrap(self.keys.get(b)?, 0)))
+    }
+
     fn units(&self) -> Vec<Unit> {
         self.things.iter().flat_map(|t| [Unit::thing(*t), Unit::kept(*t), Unit::permissions(*t)]).collect()
     }
@@ -428,13 +437,21 @@ impl Liar {
             }
             (Lie::Claims, Msg::Prove { id, proofs }) => vec![Msg::Prove { id, proofs: self.claims(c, proofs) }],
             (Lie::Claims, Msg::Proved { id, proofs }) => vec![Msg::Proved { id, proofs: self.claims(c, proofs) }],
-            (Lie::Withhold | Lie::Forget | Lie::RefuseRoles | Lie::Crosses(_) | Lie::Omits(_) | Lie::Vouches, Msg::Stream(mut s)) => {
+            (Lie::Withhold | Lie::Forget | Lie::RefuseRoles | Lie::Crosses(_) | Lie::Omits(_) | Lie::Vouches | Lie::Bares, Msg::Stream(mut s)) => {
                 s.events = self.log(l, s.events);
                 vec![Msg::Stream(s)]
             }
-            (Lie::Withhold | Lie::Forget | Lie::RefuseRoles | Lie::Crosses(_) | Lie::Omits(_) | Lie::Vouches, Msg::PullReply(mut r)) => {
+            (Lie::Withhold | Lie::Forget | Lie::RefuseRoles | Lie::Crosses(_) | Lie::Omits(_) | Lie::Vouches | Lie::Bares, Msg::PullReply(mut r)) => {
                 r.events = self.log(l, r.events);
                 vec![Msg::PullReply(r)]
+            }
+            (Lie::Bares, Msg::FetchReply { id, mut items }) => {
+                for x in &mut items {
+                    if let (Some((_, wrap, stamp)), Some(w)) = (&mut x.entry, self.knows.bare(&x.blob_id)) {
+                        (*wrap, *stamp) = (w, None);
+                    }
+                }
+                vec![Msg::FetchReply { id, items }]
             }
             (Lie::Elsewhere, m) => {
                 let k = self.knows.clone();
@@ -495,6 +512,10 @@ impl Liar {
                     let (key, along) = (&self.key.as_ref()?.0, self.along.clone()?);
                     let stamp = Stamp::sign(key.sign(), along, &s, &blob_id, &wrap);
                     Some((s, Event::Added { blob_id, blob, wrap, stamp: Some(stamp) }))
+                }
+                (Lie::Bares, Event::Added { blob_id, blob, .. }) if self.knows.bare(&blob_id).is_some() => {
+                    let wrap = self.knows.bare(&blob_id)?;
+                    Some((s, Event::Added { blob_id, blob, wrap, stamp: None }))
                 }
                 (_, e) => Some((s, e)),
             })

@@ -277,15 +277,20 @@ pub trait Ground {
         let _ = (at, s, b);
         false
     }
+    /// Whether it shows `b` as a role entry, which no store takes a delete of.
+    fn role_shown(&mut self, at: &Source, s: &Unit, b: &BlobId) -> bool {
+        let _ = (at, s, b);
+        false
+    }
     /// The source's stream showed blob `b` under S deleted (a Deleted event, or a refusal as
     /// tombstoned).
     fn blob_deleted(&mut self, at: &Source, s: &Unit, b: &BlobId) -> Result<bool> {
         let _ = (at, s, b);
         Ok(false)
     }
-    /// Logs held piece `b` under S in the own store, its wrap filler.
-    fn log_piece(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
-        let _ = (s, b);
+    /// Logs held piece `p` under S in the own store, its wrap open where a role entry links it, else filler.
+    fn log_piece(&mut self, s: &Unit, p: &PieceLink) -> Result<()> {
+        let _ = (s, p);
         Ok(())
     }
     /// The engine opens entry `b` of S again from the store (its body counts missing again).

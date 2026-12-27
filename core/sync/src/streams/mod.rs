@@ -123,20 +123,12 @@ pub trait Ground {
     fn counted(&mut self, _s: &Unit, _b: &BlobId) -> bool {
         false
     }
-    /// Whether a commit here waits for blob `b`: a page of its parts, or a piece of its header's lists.
-    fn awaited(&mut self, _b: &BlobId) -> bool {
-        false
-    }
-    /// The blobs commits here came to wait for since the last call, the first naming every one.
-    fn awaited_added(&mut self, _f: &mut Option<osis_base::memo::Feed<BlobId>>) -> Vec<BlobId> {
-        Vec::new()
-    }
-    /// The blobs of the commits here that wait for blob `b`.
-    fn awaited_by(&mut self, _b: &BlobId) -> BTreeSet<BlobId> {
-        BTreeSet::new()
-    }
     /// The grants a write of which came or went since the last call: a role commit refused for one is wanted again.
     fn grants_written(&mut self, _f: &mut Option<osis_base::memo::Feed<(osis_base::Actor, osis_base::Tid)>>) -> Vec<(osis_base::Actor, osis_base::Tid)> {
+        Vec::new()
+    }
+    /// The blobs a commit here has come to wait for since the last call.
+    fn pieces_wanted(&mut self, _f: &mut Option<osis_base::memo::Feed<BlobId>>) -> Vec<BlobId> {
         Vec::new()
     }
     /// Whether the engine knows blob `b`: of a commit it holds or judged (its checked rows), or a
@@ -879,26 +871,8 @@ impl Ground for EngineGround<'_> {
         }
     }
 
-    fn awaited(&mut self, b: &BlobId) -> bool {
-        self.engine.wants_blob(b)
-    }
-
-    fn awaited_added(&mut self, f: &mut Option<osis_base::memo::Feed<BlobId>>) -> Vec<BlobId> {
-        match f {
-            Some(f) => f.added(),
-            None => {
-                *f = Some(self.engine.wants_feed());
-                self.engine.blob_wants().local().or_fail(self.engine, &self.store).unwrap_or_default().missing.into_iter().collect()
-            }
-        }
-    }
-
-    fn awaited_by(&mut self, b: &BlobId) -> BTreeSet<BlobId> {
-        let mut out = BTreeSet::new();
-        for c in self.engine.waiting_for(b) {
-            out.extend(self.engine.commit_blobs(&c).local().or_fail(self.engine, &self.store).iter().flat_map(|x| x.iter().copied()));
-        }
-        out
+    fn pieces_wanted(&mut self, f: &mut Option<osis_base::memo::Feed<BlobId>>) -> Vec<BlobId> {
+        f.get_or_insert_with(|| self.engine.wants_feed()).added()
     }
 
     fn holds(&mut self, b: &BlobId) -> bool {

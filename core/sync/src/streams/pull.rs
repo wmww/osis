@@ -555,6 +555,13 @@ impl Pulling {
         }
     }
 
+    /// What this source gave of blob `b` under any unit that was no good then is asked there again: under these units.
+    pub(super) fn lift_all(&mut self, b: &BlobId) -> Vec<(Unit, BlobId)> {
+        let of: Vec<(Unit, BlobId)> = self.failed.iter().filter(|x| x.1 == *b).copied().collect();
+        of.iter().for_each(|(s, b)| self.lift(*s, *b));
+        of
+    }
+
     /// The role entries the messages in hand show.
     pub(super) fn roles_in_hand(&self) -> Vec<(Unit, BlobId)> {
         self.pending.iter().flat_map(|b| b.events.iter()).filter_map(|(s, e)| matches!(e, Event::Added { wrap, .. } if wrap.is_open()).then(|| Some((*s, added(e)?))).flatten()).collect()
@@ -1416,20 +1423,18 @@ impl Streams {
         let (wrap, stamp) = self.best_wrap(ctx, &s, &b, (wrap, stamp));
         let e = entry_of(b, wrap, stamp.clone(), bytes);
         self.wants.follow_grants(ctx);
-        let piece = ctx.ground.awaited(&b);
         // a store or engine failure takes nothing: its row stays, wanting it, and the step fails
         match ctx.store.holding(&s) {
             // a role entry is taken on its own signature, as a reader takes it (spec/sync-store.md §3)
-            // and what one links with it
-            Some(Holding::Kept | Holding::Wanted) if e.role() || piece => match ctx.ground.open(&s, &e, bytes) {
-                Ok(Opening::Bad) => return self.gave_bad(conn, s, b),
+            // one that opens to nothing may be a piece of a role commit still to come (`Streams::wants_step`)
+            Some(Holding::Kept | Holding::Wanted) if e.role() => match ctx.ground.open(&s, &e, bytes) {
+                Ok(Opening::Bad | Opening::NotOpen) => return self.gave_bad(conn, s, b),
                 Ok(Opening::Refused(lacks)) => {
                     self.wants.refuse(s, b, lacks);
                     self.refused(conn, s, b, Code::NO_STAMP);
                 }
                 Ok(o) => {
                     let kept = match o {
-                        _ if piece => ctx.store.take(&s, &e, bytes.to_vec(), &[]).map(|c| c == Code::OK),
                         Opening::Held | Opening::Pends => ctx.store.take(&s, &e, bytes.to_vec(), &[]).map(|c| c == Code::OK),
                         _ => Ok(false),
                     };

@@ -895,8 +895,10 @@ impl Streams {
     }
 
     fn fetchable(&self, ctx: &mut Ctx, conn: ConnId, s: &Unit, b: &BlobId) -> Result<Option<Body>> {
-        // one that wants S's thing is given by ID also what its role entries link, which no wrap tells apart
-        let Some(e) = ctx.store.entry(s, b)?.filter(|_| ctx.shared.gives(conn, s)) else { return Ok(None) };
+        let Some(e) = ctx.store.entry(s, b)? else { return Ok(None) };
+        if !shown(ctx, conn, s, &e) {
+            return Ok(None);
+        }
         Ok(ctx.ground.bytes(ctx.store, b)?.map(|v| (v, e.wrap, e.stamp)))
     }
 }

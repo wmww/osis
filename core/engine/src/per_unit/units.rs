@@ -379,7 +379,7 @@ impl Engine {
         }
         let env = Envelope::decode(&plain)?;
         let Some(h) = self.held_resolved(env.header.clone())? else {
-            return self.take_unresolved(env, &prefix, id);
+            return self.take_unresolved(env, &prefix, id, &key);
         };
         let ais = env.ais();
         if ais.iter().any(|ai| *ai >= h.aspects.len()) {
@@ -489,14 +489,20 @@ impl Engine {
 
     /// Takes blob `b` (`env`), whose header's lists are not held: its header alone, which pends for them, the
     /// blob opened again once they are (`BlobOf::unchecked`).
-    fn take_unresolved(&mut self, env: Envelope, prefix: &osis_blob::Prefix, b: BlobId) -> Result<Opened> {
+    fn take_unresolved(&mut self, env: Envelope, prefix: &osis_blob::Prefix, b: BlobId, key: &Secret32) -> Result<Opened> {
         if env.header.ephemeral == Some(osis_commit::EphClass::Relay) {
             return Err(Error::BadInput("a relay-only commit with linked lists"));
         }
         let c = env.id();
         let env_thing = role_of(&env.header);
         let row = BlobOf { commit: c, memory: env.header.ephemeral.is_some(), parts: PartSet::new(), sealed: env.sections.iter().map(Section::digest).collect(), shut: BTreeMap::new(), copy: env.sections.iter().any(|s| s.under.is_none()), ends: prefix.expiry(), unchecked: true, salt: *prefix.salt(), ais: env.ais().into_iter().collect(), things: BTreeSet::new(), role: env_thing, seal: None };
-        let took = self.take_opened(&CommitBlob { header: env.header, sigs: env.sigs, parts: Vec::new(), keys: BTreeMap::new() })?;
+        // a role commit is held only with its grant parts (spec/commits.md §2 Held whole), which open by the blob's key:
+        // without them it would be refused once its lists come
+        let held = match env.header.kind.is_role() {
+            true => env.open(|s| s.under.is_none().then(|| key.clone()))?.commit,
+            false => CommitBlob { header: env.header, sigs: env.sigs, parts: Vec::new(), keys: BTreeMap::new() },
+        };
+        let took = self.take_opened(&held)?;
         self.run(|tx| note_blob(tx, &b, row))?;
         Ok(Opened::Commit(c, took))
     }

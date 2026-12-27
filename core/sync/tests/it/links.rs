@@ -305,6 +305,35 @@ fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held() {
     assert!(!w.node(1).node.redeeming(&link.k), "forgotten once held");
 }
 
+// spec/links.md §2 (Redeem: a redeemer proves L until its grant is held elsewhere), spec/sync-opens.md §4 Naming: two that
+// join by one link while apart, each join held by nobody else, meet with no other node: each proves L, which both hold a
+// role of, and so gets the other's grant.
+#[test]
+fn two_that_joined_apart_meet_by_the_links_key() {
+    let mut w = three_nodes();
+    let (p0, a0) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap());
+    let joiners = [1, 2].map(|i| osis_base::Actor::Thing(w.node(i).account.unwrap()));
+    w.partition(1, 2);
+    let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.map.items(0), &[]);
+    let spec = osis_engine::flows::LinkSpec { target: p0, role: Role::Read, until: None, peers, single_use: false };
+    let link = w.write(0, |e| e.create_link(&a0, &spec)).unwrap().0;
+    for (i, a) in [1, 2].into_iter().zip(joiners) {
+        w.redeem(i, &link);
+        while !w.engine(i).roster(&link.k).contains_key(&a) && w.step_or_wake() {}
+        w.sever(0, i);
+        assert!(!w.engine(0).roster(&link.k).contains_key(&a), "node {i}'s join not at the sharer");
+    }
+    w.power_off(0);
+    w.rejoin(1, 2);
+    w.discover(1, 2);
+    w.advance(60_000);
+    for i in [1, 2] {
+        let r = w.engine(i).roster(&link.k);
+        assert!(joiners.iter().all(|a| r.contains_key(a)), "node {i}: {r:?}");
+        assert!(!w.node(i).node.redeeming(&link.k), "its grant is held by the other");
+    }
+}
+
 // spec/links.md §2 (Redeem: a redeemer keeps the seed until its grant is at a source and
 // SHOULD discard it then), spec/links.md §2 Redeeming, spec/sync-store.md §2
 // (Unit: every holder of a role on a thing syncs it through its unit):
@@ -603,7 +632,8 @@ fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
     w.partition(0, 1);
     w.rejoin(1, 2);
     w.discover(1, 2);
-    // neither holds the other's grant, so the two do not meet over K: node 1 has node 2's join by another way
+    // by node 1's roster the link's key left, so node 2 proves nothing there and the two do not meet over K: node 1 has
+    // node 2's join by another way (issues/two-lacking-each-others-grants-do-not-meet.md)
     let e2 = w.engine(2);
     let of_k = e2.commit_ids().into_iter().filter(|c| e2.header(c).is_some_and(|h| h.kind.is_role() && h.things().contains(&link.k))).collect();
     let shown = e2.shown(&of_k).unwrap();

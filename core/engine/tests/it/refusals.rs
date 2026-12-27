@@ -65,6 +65,7 @@ const ROWS: &[Row] = &[
     ("a history of no time", 0, |p, _, t| retain(p, t, RetentionEntry { history: Some(History::AfterReplaced(0)), ..Default::default() }), |e| matches!(e, Error::Misuse(_))),
     ("writes that end as they are made", 0, |p, _, t| retain(p, t, RetentionEntry { expires: Some(0), ..Default::default() }), |e| matches!(e, Error::Misuse(_))),
     ("a value said to replace a fire", 0, |p, _, t| { let mut m = Mutation::new(); m.set(t, &REG, &s("x"))?; m.replaces(t, &REG.name(), osis_base::CommitId([7; 32]))?; p.commit(m).map(drop) }, |e| matches!(e, Error::Misuse(_))),
+    ("a destruction beside a write on another thing", 0, |p, _, t| { let mut m = Mutation::new(); let me = p.engine.tid(); let x = p.engine.new_thing(&mut m, me); m.set(x, &REG, &s("x"))?.destroy(t)?; p.commit(m).map(drop) }, |e| matches!(e, Error::Misuse("a destruction is a commit of its own"))),
     ("a value of another type", 0, |p, _, t| { let mut m = Mutation::new(); m.set(t, &REG, &Value::Int(3))?; p.commit(m).map(drop) }, |e| matches!(e, Error::Path(_))),
 ];
 

@@ -737,7 +737,7 @@ impl Read {
             (Act::Unlog(b), _) => g.unlog(s, &b)?,
             (Act::Lift(b), _) => g.lift(s, &b)?,
             (Act::Take(b), _) => g.take(s, &b)?,
-            (Act::LogPiece(b), _) => g.log_piece(s, &b)?,
+            (Act::LogPiece(p), _) => g.log_piece(s, &p)?,
             (Act::TakePiece(b), _) => g.take_piece(s, &b)?,
             (Act::Repair(_), _) => {}
             (Act::DropBlob(b), _) => g.drop_blob(s, &b)?,

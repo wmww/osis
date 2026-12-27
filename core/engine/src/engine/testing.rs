@@ -247,10 +247,10 @@ impl Engine {
         self.grant_signed_then(Some(author), target, actor, grant, crate::flows::grants::History::All, |_| Ok(()))
     }
 
-    /// Signs a role commit on `t` as a hostile node would, with an empty list where `list`: its `roles.0` writes `grants`,
+    /// Signs a role commit on `t` as a hostile node would, with the list `list` where it has one: its `roles.0` writes `grants`,
     /// a removal ending an entry no commit made, and its header says `retains` retain.
     #[doc(hidden)]
-    pub fn sign_role(&mut self, t: &Tid, list: bool, grants: &[(osis_base::Actor, Option<osis_schema::core_types::Grant>)], retains: &[osis_base::Actor]) -> Result<Option<CommitId>> {
+    pub fn sign_role(&mut self, t: &Tid, list: Option<&[CommitId]>, grants: &[(osis_base::Actor, Option<osis_schema::core_types::Grant>)], retains: &[osis_base::Actor]) -> Result<Option<CommitId>> {
         let mut m = crate::Mutation::new();
         let dot = osis_crdt::Dot::new(osis_crdt::Source::commit(CommitId([9; 32])), 1);
         for (a, g) in grants {
@@ -260,8 +260,8 @@ impl Engine {
             }
         }
         m.retains = retains.to_vec();
-        if list {
-            m.frontier(osis_perm::Frontier::default());
+        if let Some(l) = list {
+            m.frontier(osis_perm::Frontier::new(l.iter().copied()));
         }
         self.commit_hostile(m)
     }

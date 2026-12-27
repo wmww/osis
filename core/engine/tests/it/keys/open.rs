@@ -128,6 +128,7 @@ fn what_a_permissions_unit_holds() {
     }
 }
 
+// promise: roster
 // A thing that never was an actor has no permissions unit, whatever roster names it (hostile): who holds it serves none.
 #[test]
 fn a_thing_that_never_was_an_actor_has_no_permissions_unit() {
@@ -135,7 +136,7 @@ fn a_thing_that_never_was_an_actor_has_no_permissions_unit() {
     w.make(&["p", "T"]);
     w.given(&[("p", "#1", Read), ("T", "#1", Admin), ("T", "#2", Read)]);
     let (p, t) = (w.things["p"], w.things["T"]);
-    w.nodes[1].engine.sign_role(&t, false, &[(Actor::Thing(p), Some(grant(Read)))], &[]).unwrap().unwrap();
+    w.nodes[1].engine.sign_role(&t, None, &[(Actor::Thing(p), Some(grant(Read)))], &[]).unwrap().unwrap();
     w.tell();
     assert!(w.nodes[0].engine.roster(&t).contains_key(&w.actor("#1")));
     for i in [0, 1] {
@@ -156,7 +157,7 @@ fn a_grant_along_a_thing_never_made_an_actor() {
     w.given(&[("p", "#1", Admin), ("T", "#1", Admin), ("T", "#2", Read), ("T", "#3", Read)]);
     let (p, t) = (w.things["p"], w.things["T"]);
     let puts = w.aside(1, |w| {
-        w.nodes[1].engine.sign_role(&t, false, &[(Actor::Thing(p), Some(grant(Admin)))], &[]).unwrap().unwrap();
+        w.nodes[1].engine.sign_role(&t, None, &[(Actor::Thing(p), Some(grant(Admin)))], &[]).unwrap().unwrap();
     });
     let along = osis_commit::Path { purge: 0, things: vec![p], direct: 0 };
     let along = w.aside(1, |w| {
@@ -206,7 +207,7 @@ fn a_role_commit_that_never_could_have_applied_is_held_by_nobody() {
     ];
     for (what, by, writes) in junk {
         let list = what.ends_with("another");
-        let c = w.aside(by, |w| assert!(w.nodes[by].engine.sign_role(&m, list, &writes, &[]).unwrap().is_some()));
+        let c = w.aside(by, |w| assert!(w.nodes[by].engine.sign_role(&m, list.then_some(&[][..]), &writes, &[]).unwrap().is_some()));
         for i in [0, 1, 4, 5].into_iter().filter(|i| *i != by) {
             // one whose record is not here waits for that, as long as the pass
             let pass = w.nodes[i].engine.open_pass();
@@ -223,7 +224,7 @@ fn a_role_commit_that_never_could_have_applied_is_held_by_nobody() {
     let many: Vec<_> = keys.map(|k| (Actor::Key(k.id()), Some(ct::Grant { keys: Some(k), ..grant(Read) }))).collect();
     let paged = |w: &mut World, by: usize, on: &str| {
         let t = w.things[on];
-        let mut c = w.aside(by, |w| assert!(w.nodes[by].engine.sign_role(&t, false, &many, &[]).unwrap().is_some())).remove(0);
+        let mut c = w.aside(by, |w| assert!(w.nodes[by].engine.sign_role(&t, None, &many, &[]).unwrap().is_some())).remove(0);
         assert!(!std::mem::take(&mut c.blobs).is_empty(), "in pages");
         c
     };
@@ -283,7 +284,7 @@ fn a_refused_role_commit_is_taken_once_its_grants_come() {
     }
 }
 
-// taken.py `nested`: E's removal of B is held and stands. B, not having heard, makes team N an admin of M; one in N removes
+// the model taken `nested`: E's removal of B is held and stands. B, not having heard, makes team N an admin of M; one in N removes
 // C; an admin that has not heard either removes D, naming that one. All of it lands at who holds E's removal and M's
 // permissions unit alone, and D is out.
 #[test]
@@ -451,7 +452,7 @@ fn a_key_sealed_to_one_not_heard_of_is_carried_once_that_comes() {
     assert!(w.hears(1, &hidden), "one granted since reads what was under it");
 }
 
-// spec/keys.md §7 (withheld.py, `gone`): M's key j, made after #1 was removed from M, is spent and its record gone at #3,
+// spec/keys.md §7 (the model withheld, `gone`): M's key j, made after #1 was removed from M, is spent and its record gone at #3,
 // who is not on X, whose key is sealed to j. The other side of a fork takes that removal away; #3 takes its side, comes to
 // write X, and rotates it: whom the first side removed is handed nothing written there.
 #[test]
@@ -548,7 +549,7 @@ fn who_a_grant_that_never_could_have_applied_names_is_not_kept() {
     let (t, k) = (w.things["t"], w.things["K"]);
     w.nodes[3].engine.unhold(Strong(k)).unwrap();
     let grants = [("#2", Read), ("K", Admin)].map(|(a, r)| (w.actor(a), Some(grant(r))));
-    let c = w.aside(1, |w| assert!(w.nodes[1].engine.sign_role(&t, false, &grants, &[]).unwrap().is_some()));
+    let c = w.aside(1, |w| assert!(w.nodes[1].engine.sign_role(&t, None, &grants, &[]).unwrap().is_some()));
     let two = w.node(2);
     let pass = w.nodes[3].engine.open_pass();
     w.serves(3, &c[0]).unwrap();
@@ -560,7 +561,7 @@ fn who_a_grant_that_never_could_have_applied_names_is_not_kept() {
     assert_eq!([two, k].map(|x| w.nodes[3].engine.knows(&x)), [true, false]);
 }
 
-// spec/keys.md §7, §9 (withheld.py, `tips`): #1 writes M and X, which M reads, makes M's key j and X's key K sealed to it,
+// spec/keys.md §7, §9 (the model withheld, `tips`): #1 writes M and X, which M reads, makes M's key j and X's key K sealed to it,
 // and is removed from both, unheard. #2, not in M, has not heard of j: it wrote under K, carries it nowhere, and boxes it to
 // #3, granted on X since, who reads that from X's kept unit alone. M was boxed there and is boxed no second time.
 #[test]
@@ -605,7 +606,7 @@ fn what_is_under_a_fallen_key_sealed_to_one_not_heard_of() {
     assert_eq!((at("M"), at("#3")), (1, 1));
 }
 
-// spec/validity.md §1.9 (taken.py, `dropping`): #2, in M, removes #0 from t, naming what #3 did there by M's grant. It has
+// spec/validity.md §1.9 (the model taken, `dropping`): #2, in M, removes #0 from t, naming what #3 did there by M's grant. It has
 // heard since that who granted #3 in M had been removed before, so nothing of #3's stands with it. It still hands on that
 // grant: a node served by it alone takes the removal.
 #[test]

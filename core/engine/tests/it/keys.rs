@@ -1163,7 +1163,7 @@ fn a_key_actor_that_nothing_seals_to() {
     let keys = osis_base::ActorKeys::new([7; 32], [0xff; osis_base::KEM_KEY_LEN]);
     let t = w.things["t"];
     let g = ct::Grant { keys: Some(keys.clone()), ..grant(Read) };
-    w.nodes[1].engine.sign_role(&t, false, &[(Actor::Key(keys.id()), Some(g))], &[]).unwrap().unwrap();
+    w.nodes[1].engine.sign_role(&t, None, &[(Actor::Key(keys.id()), Some(g))], &[]).unwrap().unwrap();
     w.tell();
     w.removes(0, "t", "#3");
     w.tell();

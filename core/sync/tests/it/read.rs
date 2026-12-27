@@ -154,6 +154,8 @@ struct Fake {
     seen: Stamped<(Source, Unit, CommitId), Seen>,
     seen_feed: Vec<(Source, Unit, CommitId)>,
     anywhere: Stamped<(Unit, CommitId), bool>,
+    /// Pieces shown with their key in the clear, as a role commit's (`Ground::role_shown`).
+    role_pieces: BTreeSet<BlobId>,
     /// S not read here, its closure not settled, or no reader can pull it.
     unread: Stamped<Unit, ()>,
     /// Units whose holding moved (`unread` written through `Fake::set_reads`).
@@ -224,10 +226,14 @@ impl Ground for Fake {
     fn blob_shown(&mut self, at: &Source, s: &Unit, b: &BlobId) -> bool {
         self.piece_seen.get(&(*at, *s, *b)).is_some_and(|x| x.0)
     }
+    fn role_shown(&mut self, _at: &Source, _s: &Unit, b: &BlobId) -> bool {
+        self.role_pieces.contains(b)
+    }
     fn blob_deleted(&mut self, at: &Source, s: &Unit, b: &BlobId) -> Result<bool> {
         Ok(self.piece_seen.get(&(*at, *s, *b)).is_some_and(|x| x.1))
     }
-    fn log_piece(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
+    fn log_piece(&mut self, s: &Unit, p: &PieceLink) -> Result<()> {
+        let b = &p.blob();
         self.sent.push(Sent::LogPiece(*b));
         self.piece_at.insert((*s, *b), PieceAt::Held(entry(10, true, false)));
         Ok(())
@@ -2253,28 +2259,33 @@ fn replaced_bodies_leave_no_pieces_followed_once_released() {
 }
 
 // spec/sync-compaction.md §1 (Freed links): a freed link's own entry leaves, it is deleted at each
-// source keeping S in a blind store that shows it (not at a reader source), and it leaves the set once no
-// entry of it is known here.
+// source keeping S in a blind store that shows it (not at a reader source, nor one a role commit linked, which the store
+// drops itself), and it leaves the set once no entry of it is known here.
 #[test]
 fn a_freed_link_is_dropped_deleted_at_stores_then_done() {
-    let mut w = W::new();
-    let t = Tid::from_bytes([7; 15]);
-    w.source(S, Source::Conn(RC), RC, false);
-    w.g.carrying.insert(t, [S].into());
-    w.g.piece_at.insert((S, bid(10)), PieceAt::Held(entry(10, true, false)));
-    w.g.piece_seen.insert((K, S, bid(10)), (true, false));
-    w.g.piece_seen.insert((Source::Conn(RC), S, bid(10)), (true, false));
-    w.g.freed.insert((bid(10), t), ());
-    w.g.freed_feed.push((bid(10), t));
-    w.settle();
-    assert!(w.g.sent.contains(&Sent::DropBlob(bid(10))), "{:?}", w.g.sent);
-    assert_eq!(sent_of(&w, |m| matches!(m, Sent::DeleteFreed(..))), 1, "at K alone: {:?}", w.g.sent);
-    assert!(w.g.sent.contains(&Sent::DeleteFreed(KC, bid(10))));
-    assert!(!w.g.sent.contains(&Sent::FreedDone(bid(10))), "K still shows it");
-    w.g.piece_seen.insert((K, S, bid(10)), (false, true));
-    w.settle();
-    assert!(w.g.sent.contains(&Sent::FreedDone(bid(10))), "{:?}", w.g.sent);
-    assert!(!w.g.freed.contains_key(&(bid(10), t)));
+    for role in [false, true] {
+        let mut w = W::new();
+        let t = Tid::from_bytes([7; 15]);
+        if role {
+            w.g.role_pieces.insert(bid(10));
+        }
+        w.source(S, Source::Conn(RC), RC, false);
+        w.g.carrying.insert(t, [S].into());
+        w.g.piece_at.insert((S, bid(10)), PieceAt::Held(entry(10, true, false)));
+        w.g.piece_seen.insert((K, S, bid(10)), (true, false));
+        w.g.piece_seen.insert((Source::Conn(RC), S, bid(10)), (true, false));
+        w.g.freed.insert((bid(10), t), ());
+        w.g.freed_feed.push((bid(10), t));
+        w.settle();
+        assert!(w.g.sent.contains(&Sent::DropBlob(bid(10))), "{:?}", w.g.sent);
+        assert_eq!(sent_of(&w, |m| matches!(m, Sent::DeleteFreed(..))), usize::from(!role), "at K alone: {:?}", w.g.sent);
+        assert_eq!(w.g.sent.contains(&Sent::DeleteFreed(KC, bid(10))), !role);
+        assert!(!w.g.sent.contains(&Sent::FreedDone(bid(10))), "K still shows it");
+        w.g.piece_seen.insert((K, S, bid(10)), (false, true));
+        w.settle();
+        assert!(w.g.sent.contains(&Sent::FreedDone(bid(10))), "{:?}", w.g.sent);
+        assert!(!w.g.freed.contains_key(&(bid(10), t)));
+    }
 }
 
 /// A peer's entry `b` in the own store (pulled from a reader).

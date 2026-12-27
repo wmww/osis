@@ -67,6 +67,29 @@ fn a_removed_device_costs_the_others_the_same_at_n_and_10n() {
     assert!(units(&large.0) <= units(&small.0), "units named: {:?} at n, {:?} at 10n", units(&small.0), units(&large.0));
 }
 
+// promise: work-proportional
+// spec/sync-judgement.md Properties (One permissions unit per actor): a grant inside an actor and its lowering write the
+// actor's permissions unit alone, so they cost whoever syncs what it reads the same with 20 things as with 2.
+#[test]
+fn a_change_inside_an_actor_costs_the_same_at_n_and_10n() {
+    let change = |n| {
+        let (mut w, _) = account(n);
+        let (a, key) = (w.node(0).account.unwrap(), osis_crypto::KeyActor::from_seed(&osis_crypto::Secret32::from_bytes([9; 32])));
+        let g = |r| osis_schema::core_types::Grant { keys: Some(key.keys().clone()), ..crate::harness::grant(r) };
+        let who = osis_base::Actor::Key(key.id());
+        let (d, sent) = (w.deliveries, w.net.between.clone());
+        w.write(0, |e| e.grant(&a, who, &g(osis_base::Role::Write))).unwrap();
+        w.run();
+        w.write(0, |e| e.lower(&a, &osis_engine::flows::Lowering { actor: who, new: Some(g(osis_base::Role::Read)), retain: None })).unwrap();
+        w.run();
+        assert_eq!(w.engine(1).roster(&a)[&who].role, osis_base::Role::Read, "node 1 has it by the unit");
+        let bytes: u64 = w.net.between.iter().map(|(k, v)| v - sent.get(k).copied().unwrap_or(0)).sum();
+        (w.deliveries - d, bytes)
+    };
+    let (small, large) = (change(2), change(20));
+    assert!(large.0 <= small.0 + small.0 / 10 && large.1 <= small.1 + small.1 / 10, "deliveries and bytes: {small:?} at n, {large:?} at 10n");
+}
+
 // spec/sync-opens.md §6 Show: a grantee told of nothing looks to the granter like one that refuses the thing
 // for not knowing the granter's role: it is shown what gives the granter its role once, and nothing more
 // of it on any later connection.

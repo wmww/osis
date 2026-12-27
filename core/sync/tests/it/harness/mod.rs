@@ -448,7 +448,7 @@ impl Net {
         use osis_proto::{Msg, SourceClass};
         let mut gives = BTreeSet::new();
         let mut entry = |s: &UnitName, wrap: &Wrap| {
-            gives.extend(store.unit_named(s).map(|u| if wrap.is_open() || u.kind == osis_blob::UnitKind::Permissions { Gives::Name(u) } else { Gives::Entries(u) }));
+            gives.extend(store.unit_named(s).map(|u| if wrap.is_open() { Gives::Name(u) } else { Gives::Entries(u) }));
         };
         match Msg::decode(body) {
             Ok(Msg::Stream(x)) => self.tap_events(x.events, &mut entry),
@@ -1658,6 +1658,7 @@ impl World {
     pub fn lies(&mut self, i: usize, lies: &[Lie]) {
         let mut l = Liar::new(lies.to_vec());
         self.links_of(i).into_iter().for_each(|(c, p)| l.met(c, p, None));
+        l.knows = std::sync::Arc::new(lies::Knows { keys: if lies.contains(&Lie::Bares) { self.blob_keys(i) } else { BTreeMap::new() }, ..Default::default() });
         self.liars.insert(i, l);
     }
 

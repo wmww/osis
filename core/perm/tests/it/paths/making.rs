@@ -1,5 +1,5 @@
 //! What a making gives (spec/permissions.md §1.5 Making and close): a grant a thing holds gives nothing before one, at
-//! whoever holds the thing as at who does not (issues/permissions-unit.md, Traps).
+//! whoever holds the thing as at who does not (notes/permissions-unit.md, Cases that shaped the rules).
 
 use super::{cid, commit, hand_records, made::making, ms, own, t};
 use osis_base::{Actor, Role, Tid};

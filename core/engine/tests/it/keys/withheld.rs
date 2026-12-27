@@ -17,7 +17,7 @@ impl World {
         let t = self.things[on];
         let retains: Vec<Actor> = retains.iter().map(|a| self.actor(a)).collect();
         let grants: Vec<_> = grants.iter().map(|(a, r)| (self.actor(a), r.map(grant))).collect();
-        let c = self.nodes[by].engine.sign_role(&t, list, &grants, &retains).unwrap().unwrap();
+        let c = self.nodes[by].engine.sign_role(&t, list.then_some(&[][..]), &grants, &retains).unwrap().unwrap();
         self.nodes.iter().for_each(|p| p.clock.advance(1_000));
         let mut pack = self.nodes[by].engine.package(&c).unwrap().unwrap();
         pack.bytes = self.nodes[by].engine.take_forged(&c).unwrap();
@@ -39,7 +39,7 @@ impl World {
     }
 }
 
-// spec/commits.md §2 (withheld.py J0, J1): whoever holds a role can sign a role commit and hand out its header
+// spec/commits.md §2 (the model withheld J0, J1): whoever holds a role can sign a role commit and hand out its header
 // alone, also after it was removed. It stops no writer and ends nobody, on the thing and on what reads it.
 #[test]
 fn a_header_alone_stops_nobody() {
@@ -184,7 +184,7 @@ impl World {
     }
 }
 
-// spec/commits.md §2 Held whole, spec/keys.md §1 Frozen (withheld.py's stories): a server that is W's only peer keeps back
+// spec/commits.md §2 Held whole, spec/keys.md §1 Frozen (the model withheld's stories): a server that is W's only peer keeps back
 // what it likes. W is never stopped from writing, and never hands the removed party the key made without it: no
 // box there, and no history that holds it. Once W hears the rest, all is as if it always had.
 //
@@ -244,7 +244,7 @@ fn kept_back(on: &'static str, story: &str) {
             let at = header(&mine[0]).ts;
             h.clock.set(osis_base::Time(at.wall_ms().0 + 1));
             let ends = ["#0", "#1"].map(|a| w.actor(a));
-            let c = h.engine.sign_role(&t, true, &ends.map(|a| (a, None)), &[]).unwrap().unwrap();
+            let c = h.engine.sign_role(&t, Some(&[]), &ends.map(|a| (a, None)), &[]).unwrap().unwrap();
             let junk = showing(&h.engine.package(&c).unwrap().unwrap(), &[]);
             assert!(header(&junk).ts > at && mine.get(1).is_none_or(|p| header(&junk).ts < header(p).ts));
             junk

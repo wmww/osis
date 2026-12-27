@@ -613,14 +613,18 @@ impl Ground for Live<'_, '_> {
     fn blob_shown(&mut self, at: &Source, s: &Unit, b: &BlobId) -> bool {
         self.streams.known().knows(*at, s, b)
     }
+    fn role_shown(&mut self, at: &Source, s: &Unit, b: &BlobId) -> bool {
+        self.streams.known().announced(*at, s, b).is_some_and(|x| x.0.is_open())
+    }
     fn blob_deleted(&mut self, at: &Source, s: &Unit, b: &BlobId) -> Result<bool> {
         self.cx.store.seen_deleted(*at, s, b)
     }
-    fn log_piece(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
-        let Some(bytes) = crate::store::blob_bytes(self.cx.engine, self.cx.store, b)? else { return Ok(()) };
+    fn log_piece(&mut self, s: &Unit, p: &PieceLink) -> Result<()> {
+        let b = p.blob();
+        let Some(bytes) = crate::store::blob_bytes(self.cx.engine, self.cx.store, &b)? else { return Ok(()) };
         // class and expiry come from the bytes' prefix
-        let wrap = Wrap::Sealed(osis_crypto::filler_wrap(&mut *self.cx.rng));
-        self.log_made(s, Made { id: *b, bytes, wrap })?;
+        let wrap = p.open_wrap(s).unwrap_or_else(|| Wrap::Sealed(osis_crypto::filler_wrap(&mut *self.cx.rng)));
+        self.log_made(s, Made { id: b, bytes, wrap })?;
         Ok(())
     }
     fn take(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
@@ -653,7 +657,9 @@ impl Ground for Live<'_, '_> {
         Ok(self.cx.engine.freed_link(b, t).local()?.map(|f| f.link.salt))
     }
     fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Unit>> {
-        self.cx.engine.carrying(t).local()
+        let mut out = self.cx.engine.carrying(t).local()?;
+        out.extend(Some(Unit::permissions(*t)).filter(|u| self.cx.store.holding(u).is_some()));
+        Ok(out)
     }
     fn drop_blob(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         self.cx.store.drop_entry(s, b, Vec::new())?;

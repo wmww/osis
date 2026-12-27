@@ -261,7 +261,11 @@ fn a_grant_that_fell_with_its_author_is_told() {
         assert_eq!(e.peer_role(&t, &p), None);
         let told = e.roles_ended(&t, &p);
         let removal = w.nodes[0].engine.roles_ended(&t, &w.proven(1));
+        let shown = w.nodes[2].engine.shown(&told).unwrap();
         assert_eq!((told.len(), told), (1, removal), "apart: {apart}");
+        // nor is it shown the grant that fell, where the removal's author had not heard of it
+        let ids: Vec<_> = shown.commits.iter().map(|v| osis_commit::CommitBlob::decode(&osis_base::encode(v)).unwrap()).filter(|b| b.header.author == w.node(1)).collect();
+        assert!(ids.is_empty(), "apart: {apart}");
     }
 }
 

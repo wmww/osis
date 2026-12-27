@@ -25,6 +25,7 @@ mod rotation;
 mod status;
 mod store;
 mod opens;
+mod permissions;
 mod pieces;
 mod public;
 mod streams;

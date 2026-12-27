@@ -61,6 +61,14 @@ struct Table {
     writers: StampedSet<u8>,
     /// Set: the one `sealed` wrap a key held here opens.
     opens_by: Option<u8>,
+    /// The pieces a commit waits for, and those it came to since the last look (`Ground::pieces_wanted`).
+    pieces: BTreeSet<BlobId>,
+    newly: Vec<BlobId>,
+    /// Role commits refused until a write comes on one of these grants, and the grants written since the last look.
+    lacks: BTreeMap<BlobId, BTreeSet<(osis_base::Actor, Tid)>>,
+    grants: Vec<(osis_base::Actor, Tid)>,
+    /// A role entry that is no commit reads as one of a later build.
+    shut: bool,
     /// Role entries by which a writer's role ends as they open (`Ground::open`).
     ends: BTreeMap<BlobId, u8>,
 }
@@ -77,8 +85,15 @@ impl Ground for Table {
         if let Some(w) = self.ends.get(&e.blob) {
             self.writers.remove(w);
         }
+        if let Some(l) = self.lacks.get(&e.blob) {
+            return Ok(Opening::Refused(l.clone()));
+        }
+        if self.pieces.contains(&e.blob) {
+            self.taken.insert(e.blob);
+            return Ok(Opening::Taken);
+        }
         if e.role() && self.opens_by.is_some() {
-            return Ok(Opening::Bad);
+            return Ok(if self.shut { Opening::NotOpen } else { Opening::Bad });
         }
         // a role commit is held, and stays as it came
         if e.role() {
@@ -92,6 +107,12 @@ impl Ground for Table {
                 Opening::Taken
             }
         })
+    }
+    fn grants_written(&mut self, _f: &mut Option<osis_base::memo::Feed<(osis_base::Actor, Tid)>>) -> Vec<(osis_base::Actor, Tid)> {
+        std::mem::take(&mut self.grants)
+    }
+    fn pieces_wanted(&mut self, _f: &mut Option<osis_base::memo::Feed<BlobId>>) -> Vec<BlobId> {
+        std::mem::take(&mut self.newly)
     }
     fn holds(&mut self, b: &BlobId) -> bool {
         self.taken.contains(b)
@@ -188,6 +209,8 @@ struct Open {
     positions: BTreeMap<ConnId, Positions>,
     /// Connections keeping no shared set yet (before a record or NoRecord).
     unagreed: BTreeSet<ConnId>,
+    /// Sources nothing waits for.
+    asides: BTreeSet<Source>,
 }
 
 static NONE: BTreeMap<Unit, Member> = BTreeMap::new();
@@ -205,6 +228,9 @@ impl Shared for Open {
     fn reported(&self, c: ConnId, s: &Unit) -> Option<osis_sync::types::Position> {
         self.members(c).get(s)?;
         self.positions.get(&c)?.get(s).map(|(p, _)| *p)
+    }
+    fn counts(&self, at: Source, _s: &Unit) -> bool {
+        !self.asides.contains(&at)
     }
     fn gives(&self, c: ConnId, s: &Unit) -> bool {
         self.members(c).get(s).is_some_and(|m| m.own != SourceClass::Wanted)
@@ -2050,6 +2076,44 @@ fn a_false_stamp_of_one_source_hides_no_entry_another_gives() {
     // shown as it is and given otherwise: the first source is asked
     let (p, k, x) = shown_falsely(Holding::Kept, C, (junk.wrap, junk.stamp), Lies::Given);
     assert!(held(&p.b, k).contains(&x), "given falsely");
+}
+
+// promise: peer-word-bounded
+// spec/sync-opens.md §4 Answering: an entry that a stranger shows and never gives is asked of another source as soon as
+// that shows it, however late; and of that one alone where both have shown it by when it may be taken.
+#[test]
+fn a_stranger_that_gives_nothing_delays_no_fetch() {
+    const D: ConnId = ConnId(2);
+    for late in [true, false] {
+        let (mut p, k) = Pair::kept();
+        let x = p.a.stamped(&k, 40_000, true);
+        let (rb, ra) = (p.b.new_record(0xd), p.a.new_record(0xe));
+        p.b.open.records.insert(D, rb);
+        p.a.open.records.insert(D, ra);
+        // the stranger is on C
+        p.b.open.asides.insert(p.b.src());
+        for c in [C, D] {
+            p.a.join_on(p.now, c, k);
+            p.b.join_on(p.now, c, k);
+        }
+        let mut asked = Vec::new();
+        let mut run = |p: &mut Pair, on: &[ConnId]| p.run_on(on, |ab, c, m| {
+            if !ab && matches!(m, Msg::Fetch { .. }) {
+                asked.push(c);
+            }
+            ab && c == C && matches!(m, Msg::FetchReply { .. })
+        });
+        if late {
+            run(&mut p, &[C]);
+        } else {
+            p.b.table.writers.remove(&1);
+            run(&mut p, &[C, D]);
+            p.b.table.writers.insert(1);
+        }
+        run(&mut p, &[C, D]);
+        assert_eq!(asked, if late { vec![C, D] } else { vec![D] }, "the other late: {late}");
+        assert!(holds(&p, k, x), "no time passed");
+    }
 }
 
 // spec/sync-streams.md §4 Bodies: an ask past its time holds back no other source, and wakes the node for that once:
@@ -4005,6 +4069,58 @@ fn a_body_asked_by_id_keeps_s_busy_until_answered() {
     p.release();
     p.run();
     assert!(p.b.streams.caught_up(C, &s));
+}
+
+// promise: peer-word-bounded
+// spec/sync-store.md §3 Taken on their own signature: a role commit no part of which could have applied is not held, and
+// its source told so; it is asked for again once a write comes on a grant it lacked, and at no other write,
+// and holds nothing up meanwhile.
+#[test]
+fn a_refused_role_commit_is_wanted_again_by_its_grants_alone() {
+    let of = |n: u8| (osis_base::Actor::Thing(Tid::from_bytes([n; 15])), Tid::from_bytes([9; 15]));
+    for h in [Holding::Kept, Holding::Open, Holding::Read] {
+        let (mut p, k) = (Pair::new(), Unit::kept(Tid::from_bytes([10; 15])));
+        p.a.hold(k, Holding::Kept);
+        p.b.hold(k, h);
+        let x = p.a.takes(&k, 40_000, None);
+        p.b.table.lacks.insert(x, [of(1), of(2)].into());
+        p.join(k);
+        p.run();
+        let asked = |p: &Pair| p.sent_by_b(19).len();
+        assert_eq!((asked(&p), holds(&p, k, x)), (1, false), "held {h:?}");
+        p.b.table.grants.push(of(3));
+        p.run();
+        assert_eq!(asked(&p), 1, "another grant, held {h:?}");
+        assert!(!p.b.streams.shows_wanted(p.b.src(), &k), "nothing said to its source waits for it, held {h:?}");
+        // the last of what it lacked
+        p.b.table.lacks.remove(&x);
+        p.b.table.grants.push(of(2));
+        p.run();
+        assert_eq!((asked(&p), holds(&p, k, x)), (2, true), "held {h:?}");
+    }
+}
+
+// spec/sync-store.md §3 Taken on their own signature: a piece of a role commit that came before the commit opened to
+// nothing, and is asked for again once the commit waits for it, at a reader and at a store.
+#[test]
+fn a_piece_that_came_before_its_role_commit_is_asked_for_again() {
+    for (h, shut) in [(Holding::Kept, false), (Holding::Kept, true), (Holding::Open, false)] {
+        let (mut p, k) = (Pair::new(), Unit::kept(Tid::from_bytes([10; 15])));
+        p.a.hold(k, Holding::Kept);
+        p.b.hold(k, h);
+        (p.b.table.opens_by, p.b.table.shut) = (Some(3), shut);
+        let x = p.a.takes(&k, 40_000, None);
+        p.join(k);
+        p.run();
+        assert_eq!((p.sent_by_b(19).len(), holds(&p, k, x)), (1, false), "asked for once, and no good");
+        p.run();
+        assert_eq!(p.sent_by_b(19).len(), 1);
+        p.b.table.pieces.insert(x);
+        p.b.table.newly.push(x);
+        p.run();
+        assert_eq!(p.sent_by_b(19).len(), 2);
+        assert!(p.b.table.taken.contains(&x), "held {h:?}, shut {shut}");
+    }
 }
 
 // A stamp a store takes goes on an entry held with none, or in place of one no store takes now, and replaces no

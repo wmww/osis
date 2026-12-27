@@ -51,8 +51,8 @@ pub(crate) enum Act {
     /// A record blob of what S carries of one kind into the own store; `again`: as `Again`, past a delete at
     /// that source.
     LogRecords { open: bool, again: Option<(Source, u64)> },
-    /// A held piece of a must-hold body into the own store (spec/sync-judgement.md §1: the same blob, a filler wrap).
-    LogPiece(BlobId),
+    /// A held piece of a must-hold body into the own store (spec/sync-judgement.md §1: the same blob).
+    LogPiece(PieceLink),
     /// A missing piece whose bytes the store holds (a peer's entry): taken by the engine.
     TakePiece(BlobId),
     /// A piece of an own body every source showing it deleted (spec/sync-store.md §1 Repair).
@@ -550,7 +550,7 @@ pub(crate) fn piece(g: &mut impl Ground, s: &Unit, p: &PieceLink) -> Result<Piec
     j.held = true;
     j.kids = kids;
     match &here {
-        PieceAt::Absent if g.pullable(s)? => drop(j.acts.insert(Act::LogPiece(b))),
+        PieceAt::Absent if g.pullable(s)? => drop(j.acts.insert(Act::LogPiece(*p))),
         PieceAt::Held(e) if sources.iter().any(|x| x.store && !g.blob_shown(&x.at, s, &b)) && stamped(g, s, e) => drop(j.acts.insert(Act::Stamp(b))),
         _ => {}
     }
@@ -684,7 +684,7 @@ pub(crate) fn freed(g: &mut impl Ground, b: &BlobId, t: &Tid) -> Result<Freed> {
                 continue;
             }
             known = true;
-            if g.writes(&s) {
+            if g.writes(&s) && !g.role_shown(&src.at, &s, b) {
                 acts.insert((s, Act::DeleteFreed { at: src.at, blob: *b, thing: *t }));
             }
         }

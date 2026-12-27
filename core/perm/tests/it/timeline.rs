@@ -282,7 +282,7 @@ fn what_a_removal_retains() {
 // spec/validity.md §1.9: what a node takes and whom a thing reaches, where E's removal of B is held and stands. B, not
 // having heard, made N an admin; what is signed through N, and all that names it, is taken in any order, and so is a grant
 // by one with the may-grant flag of an actor granted before. Nothing a reader or a stranger makes is, a leave of a
-// grant it never had or one raising its own among it (core/test/tla/keys/taken.py, `nested`).
+// grant it never had or one raising its own among it (the model taken, `nested`).
 #[test]
 fn what_could_have_applied_is_taken() {
     let mut w = World::default();
