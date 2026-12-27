@@ -437,12 +437,18 @@ impl World {
         self.online(b, false);
         // a removal (or lowering) of the other party's that a party still reads as a reader: its
         // own removal of that party does not list it, so its side drops it (`void`); a grant by
-        // the other party it has not received neither, so its side drops that too (`dropped`)
+        // the other party it has not received neither, so its side drops that too (`dropped`). One it has received may
+        // give no role there yet, the grantee not known for an actor before its permissions unit comes: its removal
+        // lists that one, and its side keeps it
+        let writes = |w: &World, p: usize, j: usize| -> BTreeSet<_> {
+            let who = osis::Actor::Thing(w.party(j));
+            osis::internals::with_engine(w.db(p), |e| e.core.ix.held.writes_on(who, &t, None).map(|x| format!("{x:?}")).collect())
+        };
         let mut drops = Vec::new();
         for (p, q) in [(a, b), (b, a)] {
             let holders: BTreeSet<Tid> = self.db(p).actors(t)?.into_iter().filter(|h| h.role >= Role::Read).filter_map(|h| h.actor.thing()).collect();
             let unheard: BTreeSet<usize> = self.log.removed.get(&t).into_iter().flatten().copied().filter(|j| holders.contains(&self.party(*j))).collect();
-            let unseen: BTreeSet<usize> = self.readers(&t).into_iter().filter(|j| ![a, b].contains(j) && !holders.contains(&self.party(*j)) && self.log.granter.get(&(t, *j)).is_some_and(|g| g.0 == q)).collect();
+            let unseen: BTreeSet<usize> = self.readers(&t).into_iter().filter(|j| ![a, b].contains(j) && !holders.contains(&self.party(*j)) && self.log.granter.get(&(t, *j)).is_some_and(|g| g.0 == q) && !writes(self, q, *j).is_subset(&writes(self, p, *j))).collect();
             // read off the party's own roster: one the log has it receiving cannot be void or unseen
             let known = self.log.known.get(&p);
             assert!(unheard.iter().all(|j| !known.is_some_and(|k| k.contains(&(t, *j)))), "node {p} holds a removal from {t} of {unheard:?} yet reads it a holder");

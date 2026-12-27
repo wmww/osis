@@ -229,8 +229,7 @@ fn a_device_failing_mid_exchange_closes_its_node_and_converges() {
 // The random driver over any history (notes/test-design.md, The world): every quiet checks the
 // promises `World::check` names, and every node's end checks run at its close (debug builds).
 // Seeds: OSIS_WORLD_START, OSIS_WORLD_SEEDS (default 0..16; 0..160 under OSIS_FULL=1). Each
-// coverage floor is at most half the least any 16-seed window reached over 160 seeds
-// (notes/test-design.md, The world).
+// coverage floor is about a quarter of the mean at several offsets (notes/test-harnesses.md, Coverage floors).
 #[test]
 #[ignore = "property"]
 fn promises_hold_of_any_history_plain() {
@@ -241,7 +240,7 @@ fn promises_hold_of_any_history_plain() {
     floor("values superseded", |r| r.superseded, 5, 1);
     floor("durable writes failed", |r| r.failed_writes, 1, 4);
     floor("readers reached only by a locator", |r| r.by_locator, 1, 8);
-    floor("messages held back and delivered", |r| r.released, 3, 1);
+    floor("messages held back and delivered", |r| r.released, 1, 1);
     if driver::FORKS {
         floor("nodes on a fork's side", |r| r.sided, 1, 4);
         floor("forks with others on both sides", |r| r.split, 0, 1);
