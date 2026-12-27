@@ -1,121 +1,168 @@
 # How to judge which grants and removals stand
-> Summary: Study, not a design: judge each act by its reasons, not by its place in a walk. Whatever cannot be settled so is a loop of removals, and that is the fork. It closes the critical hole of the walk, is proved safe against removed admins for plain roles, and needs no new data.
+> Summary: Study, not a design: judge each act by its reasons, not by its place in a walk. What cannot be settled so is a loop of removals, and that is the fork. One rule covers every kind of role write and most of content, closes the critical hole of the walk, and needs no new data. It lacks one thing the walk has: one of a pair cannot give way by a leave dated back.
 
-An **act** is a grant, a removal or a leave. A removal **strikes** the acts of the one it removes that it does not name. **Proved** = argued below. **Modelled** = run in roles-model `paths/loops.rs`. **Read** = from spec or code. **Guessed** = neither.
+An **act** is one grant-class part of a commit. **Proved** = argued below. **Modelled** = run in roles-model `paths/loops.rs`. **Read** = from spec or code. **Guessed** = neither.
 
 ## The outcome wanted
-Written before reading what earlier variations of the walk broke on.
 1. **What the remover had received stands. What nobody had falls**, whatever its date.
-2. **A fallen act does nothing.** So each verdict has its reason in the final reading, never in a step on the way there.
-3. **Reasons that end somewhere give one answer.** An act stands or falls by others, those by others again. Where that ends at acts nobody strikes, no date chooses.
+2. **A fallen act does nothing.** Each verdict has its reason in the final reading, never in a step on the way there.
+3. **Reasons that end somewhere give one answer.** Where they end at acts nobody strikes, no date chooses.
 4. **Reasons that go round give none.** A removes B, B removes C, C removes A: no signed word settles it. That is a fork, for a loop of any length, and it is shown.
 5. **No loop, no fork.** Two admins removing the same one is no loop.
-6. **Removed ones gain nothing**, however many work together. What they make up is struck by their own removal, so it changes nothing or closes a loop with it. A node trusting the removal reads as if it were not there.
-7. **A date is a claim.** It may order acts on one grant (given, removed, given again). It may not choose between two admins.
+6. **Removed ones gain nothing**, however many work together.
+7. **A date is a claim.** It may order acts on one grant. It may not choose between two admins.
 8. **The same commits and trust read alike**, offline.
 
 The walk breaks 2: a verdict given on the way stays when its reason has gone. All else on issues/walk-open-readings.md 4 follows from that.
 
-## The candidate
-> **An act stands if a standing grant dated before it gave its author the role, and no standing removal of that author dated after that grant strikes it. What this leaves open goes round in a loop, and that loop is a fork.**
+## The rule
+> **An act stands if each grant it rests on was given by a standing act dated before it, and no standing act since then strikes it. What this leaves open goes round in a loop, and that loop is a fork.**
 
-A record grant stands from the start. An act through several things needs this of each grant on its path.
+- **Strikes**: a later write on that grant that leaves less than the act needs, read at the act's date (or at the write's own, if later). Made after the act, it strikes only if it is a removal or lowering that does not name the act.
+- A record grant stands from the start. An act rests on every grant of its path, the key hop among them.
+- Every removal strikes, also one of somebody already out. It strikes every leave it does not name.
+- A leave strikes only what is dated after it.
 
-**Working it out.** Settle every act whose reasons are settled, until nothing moves. The order does not matter. Of what is left, take each loop that waits on nothing outside itself:
-1. A removal that would take away its own author's role, with no other removal's help, falls. (The spec's void removal.)
+**Working it out.** Settle every act whose reasons are settled, in any order. Of what is left, take each loop that waits on nothing outside itself:
+1. A removal that would take away its own author's role, with no other open removal's help, falls.
 2. Else the removals in it that the node trusts stand.
-3. Else it is an open fork: its acts, and all that waits on them, are undecided, and the thing is pending. The user is asked which of its removals to trust.
+3. Else it is an open fork: its acts, and all that waits on them, are undecided, and the thing is pending.
 
 Then go on settling.
 
-**Three details.**
-- An act dated after a removal of its author needs a grant dated after that removal, named or not.
-- **A leave** strikes only its author's own later acts. A removal strikes the leaves it does not name.
-- **Every removal strikes, also one of somebody already out.**
+**Trust**: a node trusts what stands in its reading, and nothing else. What falls is trusted no more. So its default side is what it read before, and an act that would fall by that reading changes nothing. A user who chooses in a loop takes back the trust that had settled it. Two limits matter, and the proof fails without either:
+- **What fell must be forgotten.** Bob and Carol removed each other, and a node took Bob's side. Alice then removes Bob, not naming his removal, so Carol is back. Bob dates a removal of Alice back. A node still trusting his first removal now reads both it and Alice's as standing: Carol is out, and no fork is shown (modelled).
+- **Trust is in what a write takes, not in what it gives**, nor in the rest of its commit. Alice removes Carol and makes Dave an admin in one commit. Dave removes Alice, taking his own ground, so his removal falls. Carol, out, dates a grant of Dave back, which is another ground while the loop is open. If trust in Alice's commit held up her grant of Dave, his removal would then stand on the very grant it strikes, and Alice is out, unshown (modelled; the same with a grant until a day, which both gives and ends).
 
-**Default side**: when a batch closes a loop, the node trusts those of the loop's removals that stood before the batch. By the proof below its reading then does not move.
-
-**An end for everyone** comes by itself (modelled for a pair): an admin outside the loop removes one party and does not name that party's removal. That removal falls at every node, whatever it trusted. The writer's rule must leave it out. As today, the loser can date back a removal of that admin, which is a new loop.
+"Removal" here means whatever takes: a removal, a lowering, an end, a leave, a close. A user may be asked about any of them.
 
 ## Why it holds
-**Proved**, for full admins, leaves and paths of any length. Let W be a reading with nothing open. Add any set H of acts by removed ones: each rests on some grant such that a standing removal in W, dated after every standing grant there, does not name the act.
-- **Nothing settled changes, so any change shows a fork.** Take the first act settled otherwise than in W. If it is one of H now standing, the removal that strikes it was settled as fallen before it, so was itself an earlier change. If it is an act of W, its reasons are acts of W, one of them changed earlier, or a standing act of H, also earlier. Either way there was an earlier one.
-- **Trusting the removals gives back W.** Take a loop waiting on nothing outside it. If it holds an act of H, it holds the removal that strikes it, which is trusted and stands. If it holds none, it was open in W too.
-- **No fork where no removal takes down another.** A loop needs a strike, as a grant only rests on earlier ones. With one striking act in it, that act takes its own ground and falls by step 1.
-- **The same reading for the same commits.** Settling adds facts and never takes one back, so order is nothing. Each step takes all its loops at once.
+**Proved**, for acts of every kind below. Let W be a reading with nothing open, and trust what stands in it. Add any acts H that would each fall by W.
+- **Nothing settled changes, so any change shows a fork.** Take the first act settled otherwise than in W. Its reasons are acts of W, one of them changed earlier, or a standing act of H, also earlier. So there was an earlier one.
+- **Trusting what stood gives back W.** A loop holding an act of H holds what strikes it in W, which is trusted. A loop that W settled by trust is still inside one loop, so all its trusted removals are settled together, as before. No trusted removal fell in W, so none returns. A removal that fell in W by step 1 stood on a grant it strikes, and no trust holds that grant up.
+- **No fork where no removal takes down another.** A loop needs a strike, as a grant only rests on earlier ones. With one strike in it, that one takes its own ground.
+- **The same reading for the same commits and trust.** Settling only adds facts. Loops that wait on nothing outside themselves do not touch each other, so their order is nothing.
 
-**Modelled**: one thing; the founder lets the others in; then acts by anyone with any lists; then acts made up by the removed, at any date, naming nothing or everything. None fails.
+This covers removed ones because whatever they make up falls by W. It says nothing of acts by somebody who only left, or by an admin still in.
 
-| people | acts | made up | share of all worlds | hostile ends |
-|---|---|---|---|---|
-| 3 | any 2 | 2 | all | 284,000 |
-| 3 | any 3 | 1 | all | 232,000 |
-| 4 | any 3 | 1 | 1 in 7 | 798,000 |
-| 4 | 4 that stand | 1 | 1 in 11 | 886,000 |
-| 4 | 3 that stand | 2 | 1 in 2 | 23.7 million |
+**How far a removed admin can go.** At a node that holds a side: nowhere. At one that holds none (new, long offline, or given both at once) they can open a fork, as today (notes/forks.md, Why no top authority). One answer ends all that this removed one can make up, so the questions are at most as many as the removals they contest (argued).
 
-- On 1 in 101 of the last row's worlds today's walk fails, the critical hole among them, in 67 of 487,000 ends with no fork shown.
-- Under the weaker rules the checks fail too: without step 1 one removal alone is a fork, and without trust nothing is settled.
-- Hand worlds: the critical hole, the ring in three date orders, the idle write, two removals of one admin.
+**Modelled**, none failing:
 
-## What it cannot do
-- **Without vouching, two removals of one admin keep only what both name.** Alice had Bob's grant of Erin and Carol had not: Erin falls, with no fork, whoever was first. Today she stays if Alice was first, and it shows as a fork. In random honest play about 1 act in 50 more falls than today (2,949 against 2,570 of some 18,560).
-- **A removal falls with its author where the remover had not received it.** Carol removed Mallory, Alice removes Carol unaware: Mallory is back, and nobody is told. The same today (notes/forks.md, Hole). It is what vision says of acts nobody had, and only vouching mends it.
-- **A removed admin can still make a fork** at nodes that hold no side: new ones, long offline ones, and those that got both at once. This cannot be avoided (notes/forks.md, Why no top authority).
-- **One who only left** can date acts back to before the leave, until somebody removes them. The same today.
+| search | size |
+|---|---|
+| every small world of full admins and leaves, 3 or 4 people, at nodes that heard it in any order and chose either way; then 1 or 2 acts made up by the removed | 4.3 million ends; 14,877 worlds whole, larger families sampled |
+| random worlds of every kind of write below, over an account, a thing it has a role on and another; then up to 6 acts that would fall | 700,000 worlds, 8.2 million ends |
+| the search of notes/studies/removed-acts.md, with vouching | 100,000 worlds |
 
-## Hardest case
-**Bob dates a leave back under his remover.** Bob made Carol admin; she removes him, naming that. He then dates a leave to before it, as if he had never been able to make her one. Her removal strikes the leave, the leave strikes her grant, her grant carries her removal. That is a loop with one removal in it, so "a fork needs two removals" is untrue: it needs two removals or leaves. It is a fork at a node with no side, and settled by trust (modelled).
+The searches find what they should: today's walk, trust that settles nothing, trust kept in what fell, and one removal shown as a fork all fail. The whole-commit hole above was found by the second search, 2 worlds in 600,000. So a rare hole may be left.
 
-**The user's choice in a longer loop.** In the ring, trusting A's removal of B leaves C standing, whose removal of A stands too: A and B are out. That is what trusting one signed word means, but the question put to the user must show the outcome, not only the pair.
+## Every kind of role write
+Each modelled by a hand world with a control (`loops/tests/features.rs`) and in the random search.
 
-## Cost
-- **Data**: nothing that commits do not carry today.
-- **Work** (argued, not measured): with nothing open, a new act costs itself and what rests on it or is struck by it, whatever its date. The walk replays its component from the earliest key touched. A forged act of a removed admin costs its own look-up. Loops cost their own size for each one settled, which a hostile admin can drive up only with removals.
-- **Fork detection is free**: what is open is the fork. Today each candidate costs a walk with it trusted (issues/walk-open-readings.md 1).
+| feature | needs of its own |
+|---|---|
+| Roles below admin, lowerings, the may-grant flag | nothing: an act needs a role, or a role with the flag |
+| `until` | nothing: read at the act's date, an end leaves nothing from its day on. Ends are then removals like any, and can be a side of a fork |
+| Key actors, a key's own leave, several devices of an account | nothing. Two devices removing each other fork the account, not the things it has roles on |
+| Paths through several things, record grants, descents | nothing |
+| Several parts in one commit | nothing: each is judged alone. That a commit's parts on a thing fall together (spec/validity.md §1.4) goes. A list still names a commit whole |
+| Links, a single-use link used twice | nothing: the later use falls to the earlier one's leave, until the sharer's removal names the one it had |
+| Finalize | less: it strikes nothing and no act rests on it, so it only tells keys that a grant ended. Its conditions no longer decide any role |
+| **May-grant grants** | **a clause today**: they apply only where the actor has no grant. It can make no fork (proved: whatever strikes others needs admin, which no flag gives). I would drop it, see below |
+| **Leaves** | **a clause**: a removal strikes a leave it does not name, even where it leaves more than the leave does. Without it Bob, lowered to write, dates a leave back and undoes a grant the lowering named |
+| **Closes** | **a clause**: a close strikes every later act through the closed thing, on whatever grant, also one given after it. Letting a later grant count again would do without the last part, and would make un-making reversible |
+| **Makings** | **a clause**: a thing's grants count from a making that could have applied, which need not stand. If it had to stand, removing the admin who made an account an actor would take every role of that account (modelled). A making is checked before judging, as a signature is |
+
+**If the may-grant condition goes**, a grant gives the most of what its standing writes give. Users would see:
+- Who may add somebody at write may also raise a reader to write, and give again to somebody an admin lowered. Today they can do so only after a full removal.
+- Two who add Dave at once both count, so he stays when one of them is removed.
+- Such a grant never takes anything from somebody who holds more.
+
+## What users lose against today
+- **Two removals of one admin keep only what both name**, without vouching. Alice had Bob's grant of Erin and Carol had not: Erin falls, with no fork, whoever was first. In random honest play 7,236 of 46,384 acts fall, against 6,289 today: 1 in 49 more (modelled). It is the same for content, where an addendum mends it.
+- **One of a pair can no longer give way for everyone.** Bob and Carol remove each other. Today Bob dates a leave to before his removal, and Carol is in at every node, with nothing to choose (modelled). Here Carol's removal strikes that leave, the leave strikes Bob's removal, and it stays a loop. He can grant Carol again and then leave: every node on a side then reads Carol in and Bob out, but one with no side still asks. vision/forks.md (Harm scope) promises that either may settle it across the network. An admin outside the pair still can.
+- **A removal falls with its author where the remover had not received it.** Carol removed Mallory, Alice removes Carol unaware: Mallory is back, and nobody is told. The same today; only vouching mends it.
+
+**Honest histories that read as they should** (modelled): an admin removed and granted again, twice; a leave and a return; two admins who hand the role to and fro. An act dated between a leave and the return does not count.
+
+**What the user is asked.** Every loop is people who cut each other off, so it is a fork as vision/forks.md means it. But a loop can hold many removals, and choosing one settles others: in the ring, trusting A's removal of B leaves C's removal of A standing, so A and B are out. So show who would be in and out by each choice, and group the choices by person.
+
+## Content
+The same sentence judges content, needing write (spec/validity.md §2). It reads which acts stand, not an order in which they were applied. Compared in the random search with §2.1 read over the resulting timeline (581,000 deltas): 38 differ because a second removal of somebody already out now asks too, 1,668 the other way, because the search lets lists name content dated after them (so in the few read by hand).
+
+Three clauses stay content's own:
+- **Addenda**: a writer's word against a removal. With vouching both would be one rule.
+- **A path granted again** revives what is dated after its first point. A later removal that names such content must then answer the earlier one too (§2.1). Both clauses go if a new grant revived nothing.
+- **Snapshots** are content that no addendum speaks for, and an own cover stands with the removal that names it (read, not modelled).
+
+**At an open fork** the thing is pending, so nobody reads content. A blind store needs only what may stand on some side: what is not settled as fallen. That is one reading, in place of one for each choice of sides (modelled: it encloses the reading of a side). It can hold a little more than the sides do.
+
+## Keeping it current
+**State**: each act's verdict, the acts on each grant and through each grant in date order, each removal's list as a set, and the loops settled so far. When an act arrives:
+1. **Look it up** against what stands: per grant of its path, the latest standing giver before it, then the removals after that. If it falls, stop: by the proof nothing else moves.
+2. **Else open** what now hangs on it: acts whose verdict it changes or leaves unsure, on from those, and any settled loop they touch.
+3. **Settle those alone**, by the rule.
+
+**Modelled** on one thing with admins and leaves (`loops/tests/live.rs`): after each of up to 16 acts in 400,000 random worlds the kept state is the rule read afresh under the trust it is left with. With 10,000 role changes held, one more costs:
+
+| one more act | acts opened | reads |
+|---|---|---|
+| a grant | 1 | 2 |
+| a removal naming all 12 acts of the one it removes | 1 | its list |
+| a second removal of the same one, naming nothing: 1,036 fall | 1,037 | 4,479 |
+| a removed admin's removal of the founder, dated back or on | 0 | 2 |
+| an admin still in removes the founder, naming only their own ground: 7,706 fall | 10,005 | 64,925 |
+| a grant after that | 1 | 4 |
+
+- So cost follows what changes. The worst is an admin in good standing who takes everything down: one pass over it, 20 ms unoptimised.
+- An act on a grant with k later removals looks up k lists. Only admins can add those.
+- A settled loop costs its own size when touched. Only admins in good standing can make it large.
+- The walk replays its component from the earliest key touched, and once more for each fork candidate (read).
 
 ## What it would replace
-- **spec/validity.md**: §1.3 to §1.6 (passes, dropped set, verdicts, the void check, settling); §5.1 (seeds, failing and void trusted writes); in §5.2 what cannot stand beside, held first and sides deciding together; §5.3 with its reach-back. Paths, lists, levels of need and §1.9 stay. So does §2, which reads the resulting timeline.
-- **Code**: most of `core/perm/src/paths/walk.rs` (2,056 lines), and in `core/engine/src/sides.rs` finding and telling forks. The point queries on content stay.
+Sizes are rough, by reading.
 
-**To settle before building**
-- **Lower roles**: "gave the role" becomes "gave what the act needs", and a lowering strikes what needs more than it leaves. In the model, but not searched.
-- **May-grant grants** apply only where the holder has no grant yet. That is a reason of the kind "something does not stand" and could make loops with no removal in them. I would drop the condition and let the later grant count (guessed).
-- **A commit's parts on one thing** should be one act, standing or falling whole (guessed: it only adds reasons). Timed grants, finalizes, closes and key actors are not modelled.
+| | goes | comes |
+|---|---|---|
+| spec/validity.md | §1.3 to §1.6 (passes, dropped set, verdicts, the void check, settling), §5.1 to §5.3 (seeds, failing and void trusted writes, what cannot stand beside, held first, sides deciding together, reach-back): 2,100 of 6,150 words. In §1.4 also that parts fall together; in §2.1 cuts read "as restored" | the rule, its three clauses, trust, open forks: 450 words |
+| spec/permissions.md §2.3 | the conditions of a finalize; the may-grant condition, if dropped | |
+| `core/perm` `paths/walk.rs` | seeds, rounds, passes, verdicts, `keeps`: 1,250 of 2,056 lines. Compiling commits, components and names stay in part | 500 lines: look up, open, settle |
+| `core/perm` `paths/mod.rs` | fork candidates and trial switches: 250 of 841 lines | 50 |
+| `core/engine` `sides.rs` | held first, telling, one walk per choice of sides: 300 of 851 lines | 80 |
+
+Paths, lists, needs, what could have applied (§1.9), evidence and the writer's rule for lists stay. Most of core/perm's hand worlds on verdicts and seeds go with the walk. Fork detection is free, as what is open is the fork, which makes issues/walk-open-readings.md 1 needless.
 
 ## Vouching (notes/studies/removed-acts.md)
-**It fits without a change to the candidate.** A vouch is one more way for an act to stand: on its voucher's path, struck by removals of the voucher that do not name both the act and the vouch. The proof covers it, as what a removed one vouches for is struck like what it does.
+**It fits without a change to the rule.** A vouch is one more way for an act to stand: on its voucher's path, struck by removals of the voucher that do not name both the act and the vouch. What a removed one vouches for falls like what it does.
 
-| rule there | under the candidate |
+| rule there | here |
 |---|---|
-| Every removal asks after every earlier act, also of one already out (rule 5) | falls away: it is so for all |
+| Every removal asks after every earlier act (rule 5); the order of two removals decides nothing | so by definition |
 | A leave whose grant fell still counts against a vouch from a later day | falls away: with the vouch the act stands in its own place, and the leave after it |
-| The order of two removals decides nothing | no longer an aim, but so by definition |
-| A removed admin's leave, or a removal that itself falls, leaves its marks: the two failing worlds | cannot happen (proved) |
-| A vouch speaks only against removals dated after it, and those it names (rule 4) | stays: else a friend who had not heard brings in a forged act |
-| A removal must name act and vouch (rule 3), and naming a removal but not what it names denies that act (rule 6) | stay: they are about who says what, not about judging |
+| A removed admin's leave, or a removal that itself falls, leaves its marks: the two failing worlds | cannot happen |
+| A vouch speaks only against removals dated after it, and those it names (rule 4) | stays |
+| A removal must name act and vouch (rule 3), and naming a removal but not what it names denies that act (rule 6) | stay |
 
-**Modelled**: the search of that study under the candidate, 1,000,000 random worlds with six people and vouches (3.1 million removals, 224,000 vouches, 330,000 hostile ends): none fails, and none has a removal standing without its ground. Without vouching the same search fails only where vouching is what is missing: acts an admin had that fall, and the grant kept back (with that grant left out, no reading moves in 60,000 worlds). That a friend's naming keeps a grant (`Planted`) still fails, so rule 6 is needed; the search does not catch the controls `AnyDate` and `ActNamed`, which rest on hand worlds.
-
-**What Tess would choose between**
-
-| | without vouching | with it |
-|---|---|---|
-| Removed admins change nothing unshown | yes, but for the next line | yes |
-| A grant kept back, named by a friend who is removed later, comes out and counts (issues/a-grant-kept-back-and-named-counts.md) | still open, as today | closed |
-| An act that an admin had, but the remover had not, stands | no | yes |
-| An act that nobody but its author and those resting on it had | falls (proved unavoidable) | falls |
+Without vouching, the search of that study fails only where vouching is what is missing: acts an admin had that fall, and a grant kept back and named by a friend (issues/a-grant-kept-back-and-named-counts.md), which stays open as today.
 
 ## Rejected
 | rule | smallest counterexample |
 |---|---|
-| The walk: a verdict once given stays | issues/walk-open-readings.md 4. Smallest found: C removes B; D removes C, naming that; C dates a leave back; B dates a removal of C back. C's removal of B is undone, and no fork shown (modelled) |
-| Taking verdicts back while walking (notes/reference-models.md, paths 16) | a pair removing each other: each verdict undoes the other for ever. It looks for an answer where there is none; the candidate stops and calls it a fork |
-| A stable set: each act out exactly if a standing one strikes it, a fork where there are several sets | the ring of three has none at all, so there would be no side to choose (argued) |
-| In a loop everybody's removal stands | Mallory, removed, makes up a removal of Alice: both are out. One hostile admin removes everyone |
-| In a loop nobody's removal stands | the same act undoes Mallory's removal |
-| In a loop the earliest date wins | Mallory dates hers first |
-| By what each writer had received, no dates at all | needs each grant to name the removals it comes after, which commits do not carry. A made-up act can claim any basis, so the same loops remain; it gains only that a wrong clock cannot misorder a grant and a removal (argued) |
+| The walk: a verdict once given stays | C removes B; D removes C, naming that; C dates a leave back; B dates a removal of C back. C's removal of B is undone, and no fork shown (modelled) |
+| A removal also falls to its own author's leave, so that one of a pair can give way | three forms tried, each failing the small worlds: a removed one's second leave brings back what the first had taken, unshown (modelled) |
+| A commit's parts on a thing stand or fall together; trust in a removal holds up what its write gives | Trust, above |
+| Taking verdicts back while walking (notes/reference-models.md, paths 16) | a pair removing each other: each verdict undoes the other for ever |
+| A stable set: each act out exactly if a standing one strikes it | the ring of three has none, so there is no side to choose |
+| In a loop everybody's removal stands, or nobody's, or the earliest | Mallory, removed, makes up a removal of Alice: both are out; or hers undoes the one of Mallory; or Mallory dates hers first |
+| By what each writer had received, no dates at all | needs each grant to name the removals it comes after, which commits do not carry, and a made-up act can claim any basis (argued) |
 
-## Found beside it
-**Today a removed admin can put every node to asking, not only new ones** (issues/a-later-dated-removal-forks-everywhere.md).
+## Not checked
+- Purges, snapshots, own covers and epochs of keys under this rule; blind stores beyond the enclosing reading.
+- Keeping state current for paths, flags, ends, closes and content: the same three steps, but not run.
+- Vouching together with flags, ends, closes and keys.
+- Clocks: an act named by a removal dated before it needs a later grant. An honest writer with a slow clock could so lose what it names.
+
+## For Tess
+- May a pair's own way to give way (vision/forks.md, Harm scope) shrink to nodes on a side?
+- May the may-grant condition go?

@@ -11,6 +11,6 @@
    - **It also lets two removed admins take out one who is not removed, with no fork shown**, at nodes trusting every honest removal too: roles-model `repro_a_removal_whose_author_was_out_applies_nowhere`, read alike by osis-perm. Mallory made the team and Bob an admin of it. Carol removes Mallory; Erin removes Carol, naming all she wrote. Carol then dates a leave of her own back to before her removal of Mallory, and Mallory a removal of Bob to after it. A pass reads Carol gone, so Mallory's removal of Bob gets its verdict; then the leave falls and Mallory is out again, but the verdict stands.
    - Every walk tried that can take a verdict back fails worse (notes/reference-models.md, paths 16).
 
-**Direction** (1 and 4): notes/studies/removal-judgement.md. Judge each act by what stands in the end, not by its place in a walk; what goes round in a loop is the fork. It closes 4 (proved for plain roles, modelled) and makes 1 needless. Not built.
+**Direction** (1 and 4): notes/studies/removal-judgement.md. Judge each act by what stands in the end, not by its place in a walk; what goes round in a loop is the fork. It closes 4 (proved, modelled) and makes 1 needless. Not built.
 
 **For Tess** (4): replace the walk by that rule?
