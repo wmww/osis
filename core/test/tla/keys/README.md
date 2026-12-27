@@ -62,22 +62,25 @@ Not modelled: blind stores, a ring of three removals, default sides, the walk it
 
 `fork_above.py` also checks `NoHand`: carrying a key by the ends of its own thing alone hands one side's key of T to the admin that side removed; by the ends of what it is sealed to as well (spec/keys.md §7) it passes every world.
 
-**`told_of.py`** (every world to its end, about 7 CPU-minutes; `python3 told_of.py RULE WORLD` prints a failure's steps): things that read each other, role commits heard one by one or held back for good, each node acting at once on what it holds. A box is a leak (`Told`) where somebody its writer had something from knew that a removed party opens it. For issues/left-out-actor-boxed-at-an-old-key.md; it goes when that is built.
+**`told_of.py`** (about 12 CPU-minutes; `python3 told_of.py RULE WORLD` prints a failure's steps): things that read each other, role commits heard one by one or held back for good, each node acting at once on what it holds. A box is a leak (`Told`) where somebody its writer had something from knew that a removed party opens it. `Prompt`: all done and heard, a reader still waits for a pass. For issues/left-out-actor-boxed-at-an-old-key.md; it goes when that is built.
 
 | rule | leaks (`Told`) in | else |
 |---|---|---|
-| today | 10 of 13 worlds | |
-| `told`, the one proposed | `given` | |
-| ... naming only the actor's own keys | `given`, `ring3-rotated` | |
-| ... named once, not again by the next rotation | `given`, `ring2-apart`, `lacks`, `below` | |
-| ... older keys of an actor sealed to although a newer is told of | `given`, `ring2-apart`, `ring2-older`, `lacks`, `below` | |
-| ... a close told of and not heard counting for nothing | `given` | a key to a closed actor in `closed` |
-| ... a named key making no rotation due | `given` | readers shut out for good in 7 worlds |
-| the commits on actors left out named | `given`, `ring2-apart`, `lacks`, `below` | |
-| ... on every reading actor | `given` | the first case leaks again once a pass ends without the remover |
-| only an actor's keys made after the one boxed | `ring2-older`, `below` | readers shut out for good in 11 worlds |
+| today | 14 of 19 worlds | |
+| `kept`, the one proposed | the four open: `given`, `regrant`, `beside`, `ring3-rotated` | `Prompt` fails under a false name alone |
+| ... no rotation due for a key named | the four | readers shut out for good in `ring2-two`, `fork`, `lie` |
+| ... parts dropped once a later one boxes the actor | the four | in `ring2`, `ring3`, `closed` too it leaks once a pass ends |
+| ... names without what they are sealed to | the four | `Prompt` fails in 6 honest worlds |
+| ... read from the commits of current keys alone | the four, `fork`, and five more | |
+| ... names told on by each rotation; or read whoever wrote them | the four | removing the liar heals nothing (`lie-removed`) |
+| ... names read for every thing | `given`, `regrant`, `beside` | who writes S alone shuts N out of M (`lie-other`) |
+| ... read on the node's own side of a fork | the four, `fork` | |
+| ... a closed actor's keys not named | the four | a key to a closed actor in `closed` |
+| `told`: told on, for every thing, whoever wrote them | `given`, `regrant`, `beside` | `lie-removed` not healed; readers shut out in `fork` |
+| the commits on every reading actor named | `given`, `regrant`, `fork` | the first case leaks once a pass ends without the remover |
+| only an actor's keys made after the one boxed | `ring2-older`, `below`, `beside` | readers shut out for good in 14 worlds |
 
-Every rule passes `Bounded`. `given` leaks under each rule but the last. What nobody told the boxer (`Any`) no rule keeps out. Not modelled: forks, floors, derived keys, a hostile writer beyond one false name, more than one removed party's collusion.
+Every rule passes `Bounded`. Every world is played to its end but `fork`, cut at 31,000 states (`kept` once by hand at 500,000). What nobody told the boxer (`Any`) no rule keeps out. Not modelled: a node changing sides, floors, derived keys, a former writer of an actor signing its next key.
 
 **`HostileRot.tla`**: a hostile writer of actor M under A under G. `Live`, `Heal`, `Work`.
 

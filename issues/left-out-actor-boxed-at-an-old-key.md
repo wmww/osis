@@ -1,47 +1,68 @@
 # A writer boxes an actor left out at a key the removed party opens
-> Summary: A writer of T that lacks part of what a rotation's author knew of an actor M seals T's key to a key of M that a removed party opens. The rule to build is below: a key tells whom it left out and why, and a writer leaves out an actor it was told of and has not heard. Modelled; the build waits for the new role judgement.
+> Summary: A writer of T that lacks part of what a rotation's author knew of an actor M seals T's key to a key of M that a removed party opens. The rule to build is below: a rotation names how the actors it leaves out lead back, and a writer leaves out an actor it was told of and has not heard. Modelled, a fork too (not to its end); the build waits for the new role judgement.
 > Priority: normal
 > Tags: security, keys, engine
 
-## Smallest example
-Nodes D (admin of T and M), B (writer of T), A (reader of T). M reads T.
-1. D grants T read on M. A hears of it, B does not. M's key m0 is now sealed to T's key t0, which A holds.
-2. D removes A from T. The commit makes T's key k and leaves M out, as m0 leads back to t0 (spec/keys.md §6 Left out). D then rotates M to m1 and boxes M at k, in commits of their own.
-3. B gets the first of these commits and loses D. It holds the removal, and by what it holds M lacks a box at k and m0 leads back to nothing. It boxes M at k, sealed to m0.
-4. A opens m0 by t0, then k, then what D writes under k.
+## Smallest examples
+Nodes D (admin of T and M), B (writer of T), A (removed). M reads T.
+- **A ring.** D grants T read on M: M's key m0 is now sealed to T's key t0, which A, a reader of T, holds. D removes A from T: the new key k leaves M out, as m0 leads back to t0 (spec/keys.md §6 Left out). B hears the removal and nothing of M, and D goes away. By what B holds, M lacks a box at k: it boxes M at k, sealed to m0. A opens m0 by t0, then k. Checked in the engine's key world.
+- **No ring** (`below`). D removes A from M, and T's key k is sealed to M's new key m1. B has k and has not heard of m1. It makes T's next key and seals it to m0, which A holds.
 
-Checked in the engine's key world. The same without a ring, in the model alone (`below`): A is removed from M, k is sealed to M's new key m1, and B, which has k and not m1's record, makes T's next key once its passes end and seals it to m0.
-
-Waiting for a complete pass prevents neither: it ends after `PASS_WAIT_MS` whoever is away.
+A complete pass prevents neither: it ends after `PASS_WAIT_MS` whoever is away.
 
 ## The rule
-For spec/keys.md, model `told` of core/test/tla/keys/told_of.py. All of it is read from valid `keys.0` parts.
-- **Leading back** (§6 Left out): a rotation of X that leaves an actor out names, in its `keys.0`, each key on a way from that actor's current keys back to a key of X, the last aside, with the actor it is a key of. Whoever holds the rotation reads a key named so as sealed to every key the rotation supersedes, in all of Left out, for X and for any other thing.
-- **Told of** (§6 Left out): an actor M is also left out of X at a node where a current key of X tells of a key of M, by a box or a name, that the node has not heard of (no record held, no held header supersedes it); or where a held rotation of X marks M closed and the node does not hold the close. This ends when the node hears of it, or when a pass of X and of M's permissions unit has ended without it (§4 Due reads it as nowhere then).
-- **Told on** (§6): a rotation names again, for each actor it leaves out, what the keys it supersedes tell of it and its author has not heard of. The way back is named anew by the first bullet, which reads the earlier names.
-- **Due** (§4): a rotation of M is due also where a current key of a thing M reads names a current key of M.
-- **Bad input**: a name of a key on X itself. A name that is false is its writer's word, as every name in `keys.0`.
+Model `kept` of core/test/tla/keys/told_of.py. Words for spec/keys.md, by section:
+- **§6, names.** A rotation of X writes, for each thing it leaves out, the keys on every way back from that thing's current keys to a key of X, each with the keys it is sealed to, by the records its author holds, never by names it was told. For a closed thing it writes that one's current keys, as sealed to the keys superseded.
+- **§6 Left out.** For X alone, a name is read as the box it states. A thing M is left out of X also while a part on X seals to, or names for M, a key not heard of: no record held, and superseded by no held header. This last ends when a pass of X and of M's permissions unit has ended.
+- **§6, whose word.** Names, and what boxes say here, are read from every held `keys.0` part on X whose author still may write X, on some side of a fork (spec/validity.md §5.3), whether or not its key counts or is current.
+- **§4 Due.** A rotation of M is due too where a pass of M has ended and a name so read, on a thing M reads directly or through others, names a current key of M.
+- **§9 What goes.** A `keys.0` part that names or seals to a thing stays until a later role commit resting on it boxes that thing, or its author may write X on no side.
+- **§6 Leading back**, said clearly: a recorded derived key leads back to its base.
 
-A name is an entry beside the boxes, with no bytes in `secrets.0`. It goes when its part goes as spent.
+**Wire** (spec/wire.md §7): `keys.0` gets `names 3: map<tid, map<key_id, set<key_id>>>`: the thing left out, a key on its way, the keys that one is sealed to. Only in a part with a record; an empty map or set is bad input. 32 bytes a key and 32 a box on the way, nothing where nobody is left out.
+
+**Code**: `Keys` in core/schema; `leads_back` and `ThingKeys` (core/keys/src/held.rs); `sealing`, `seal_at`, `due`, `plan` (judge.rs); `unspent` (what goes); core/engine/src/keys/read.rs gives whose word stands and `passed`.
+
+## Tests owed
+In the engine's key world, each failing with the part of the rule in brackets undone. The model's control is named beside it.
+- both smallest examples [names; not heard of: `today`]
+- a further rotation by a writer that heard nothing of M, then a third writer [read from every part, not the current key's: `kept-current`]
+- two rotations of T apart, M sealed to one of them: M is boxed again once all is heard, with no pass waited for [a name states what the key is sealed to: `kept-over`]
+- M closed, the close not heard [`kept-nomade`]
+- D gone, M's other writer here: M's readers read again after a pass [Due: `kept-idle`]
+- a false name whose writer is then removed, nobody writing M: its readers read T again [whose word: `kept-anyone`; not named again: `kept-retold`]
+- a false name on S, which M reads, about N, which reads M: N stays boxed at M [for X alone: `kept-others`]
+- a fork of T, a writer on one side holding the other's rotation [on some side: `kept-side`]
+- osis-keys: a derived key's base, and which parts stay
 
 ## What each party gets
-- **A removed party** opens no key by a box whose writer was told, by anything it holds or by what the authors of that held, that the party opens it. Two gaps:
-  - `given`: B, not having heard that T reads M, itself grants M read on T. T's keys said nothing of M, as it did not read T. This ends when M's rotation is heard. Naming the keys of all that T reads would close it, and would show them to everyone who sees T's roster.
-  - Where a newer key of M was told of and a pass ended without it, B goes on with M's older one (`Late`), as today. Leaving M out for good would let one dead device, or one false name, shut M out for ever. The smallest example has no such end: m0 was heard and stays barred.
-- **An honest reader** through M waits until this node hears M's new key, from anybody, or until some writer of M rotates it; nobody else can help it. It waited for the same before, where the writer had heard.
-- **A hostile writer** of T can name a key of M falsely. M's readers wait for one rotation by a writer of M, which that writer makes unasked. With every writer of M away they are shut out of T's next keys until one is back: new, and the price of the rule. A name of a key that is nowhere costs a pass.
-- **Cost**: nothing where nobody is left out. Else 32 bytes and an actor for each key on the way, in each rotation while it lasts.
+- **A removed party** opens no key by a box whose writer was told otherwise by X's own role commits. What is left:
+  - `given`, `regrant`: B, told nothing of M, grants it read on T while m0 leads back. Two people must close the ring apart while a third is removed. It ends when B hears M's rotation. Naming the keys of all that T reads would close it and show them to all who see T's roster.
+  - After a pass with a newer key still not heard, B goes on with M's older one. It takes an admin that reached B with T's part and not M's, and then stayed away for `PASS_WAIT_MS`. Waiting longer would let one lost device shut M out until a writer of M acts, and that writer may lack the removal too. The ring example has no such end while the part naming m0 is held.
+  - `beside`, `ring3-rotated`: what T tells of M is not used for another thing U that M reads, nor for M itself. Used there, whoever writes one thing people read could shut others out of things it has no role on.
+  - The word of an honest author falls with its role on T.
+  - A former writer of M can sign a next key of M itself, for a node that has not heard its removal, as today. Read, not modelled.
+- **An honest reader** through M waits until this node hears M's new key, or a writer of M is back and a pass has ended.
+- **A hostile writer** of T shuts M's readers out of T by a false name until a writer of M has ended a pass, or an admin of T removes the liar: that heals it alone, with nobody of M. So it is within the floor (notes/principles.md). It could always leave M without a box, but any writer of T mends that. New too: each false name can cost M a rotation, and what M reads after it, at most one a pass (compare issues/junk-freeze-costs-a-rotation.md).
 
 ## Rejected
-- **Naming the role commits** its author held, a writer sealing to an actor only once it holds these. For actors left out alone it misses `below`, where nobody was left out. For every reading actor it is as safe, and no false name shuts anybody out for longer than a pass. But every rotation names every reader's commits, a writer waits for commits that change no key, and the wait must end at a pass, for a hostile writer can name what is nowhere: after it the smallest example leaks again. Making the whole rotation wait would hold back the removal in it.
-- **Sealing only to keys made after the key boxed**, with nothing named: an actor that anybody left out for want of its keys would have to rotate for each box, and all it reads after it. Readers whose actor owes no rotation are shut out for good, and rotations, which box everybody anew, leak as before.
+- **Names told on by each rotation**, instead of parts kept: a false name then stands under honest authors, and removing the liar heals nothing (`told`, `kept-retold`).
+- **Naming keys without what they are sealed to**: a key sealed to one of two concurrent keys of T is read as sealed to the other, so M stays out until a pass has ended and a writer of M rotates, with no liar about (`kept-over`).
+- **Naming the role commits** its author held: as safe while the wait lasts, but the wait must end at a pass, and then the ring example leaks.
+- **Sealing only to keys made after the key boxed** (`after`): every actor would rotate for each box, and readers whose actor owes none are shut out.
+- **A mark of a close that leaves its actor out until heard**: naming the closed thing's keys does the same with no clause of its own.
+
+## Is there something simpler above it?
+No, short of giving up on what rings give. People need them where two groups are members of each other (teams, realms). First-party accounts and tags avoid them. In a ring everybody reads everything, so nothing is gained by it beyond joining two memberships.
+- Refusing them does not work: two admins apart, each making one grant, close a ring.
+- Carrying read one way only needs a pick between two honest grants, which nothing signed settles, and members on one side would hold a grant that gives them nothing.
+- One key for the whole ring, or boxing its direct readers everywhere, still needs a writer to know there is a ring: the first example is one that does not.
+- The second example has no ring. So the clause for keys not heard of stays whatever becomes of rings; without them the names, leading back and the waiting rounds would go.
 
 ## A removal the boxer has not heard
-A key k has no box for reader P, its author lacking P's making. An admin that has not heard of k removes P. B holds k and not the removal, and boxes P at k: P opens what was written under k, which it never could.
+A key k has no box for reader P, its author lacking P's making. An admin that has not heard of k removes P. B holds k and not the removal, and boxes P at k: P opens what was written under k, which it never could (`late`). This is no leak: nothing B holds or can ask about says P is out. The spec should say that Removed readers stop counts from when the writer holds the removal, for earlier writes under a current key too.
 
-This is no leak. No rule in the model prevents it (`late`), as nothing B holds or can ask about says P is out. "Removed" can only mean: from when the writer holds the removal (spec/keys.md Properties, Removed readers stop). The same party reads what B writes in that time under any key. The spec should say that this covers earlier writes under a current key too, when P is boxed at it late.
+## Before building
+After branch `grommet-judgement-spec` lands. Fix issues/left-out-actor-with-a-floor-rotates-for-ever.md first or with it: leaving out lasts longer under this rule.
 
-## To build
-After branch `grommet-judgement-spec` lands, with its words: a removal is a taking that stands or falls, a grant applies. Tests: the smallest example, `below`, `ring3-rotated`, `closed` and a false name, in the engine's key world, each failing with its part of the rule undone.
-
-Not modelled: forks (a name or mark on another side of one: read by validity alone, it can only leave somebody out), floors, derived keys and freezing. Settle the first before building.
+Not modelled: floors beside names, derived keys, a node choosing another side midway (names are read alike on both, so nothing should change), parts dropped at some nodes and not at others.
