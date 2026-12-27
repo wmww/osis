@@ -263,7 +263,7 @@ struct Side {
 impl Side {
     fn new(seed: u64) -> Side {
         let (backend, root) = (MemoryBackend::new(), MemoryRoot::new());
-        let mut store = Store::open(Box::new(backend.clone()), Box::new(root.clone()), Box::new(SeededRng::from_u64(seed))).unwrap();
+        let mut store = Store::open(crate::harness::alone(&backend, &root), Box::new(SeededRng::from_u64(seed))).unwrap();
         let log = Log::default();
         let record = store.with_tx(|t| t.record_create([seed as u8; 32], &Tid::from_bytes([9; 15]))).unwrap();
         Side { backend, root, streams: Streams::new(store.clone()), store, table: Table { log: log.clone(), ..Table::default() }, pipe: Pipe { log, ..Pipe::default() }, open: Open { record: Some(record), ..Open::default() }, reported: Vec::new(), folded: 0, set: BTreeMap::new(), down: false, faulty: false }
@@ -285,7 +285,7 @@ impl Side {
 
     /// The store reopened over its device (a restart).
     fn restart(&mut self, seed: u64) {
-        self.store = Store::open(Box::new(self.backend.clone()), Box::new(self.root.clone()), Box::new(SeededRng::from_u64(seed))).unwrap();
+        self.store = Store::open(crate::harness::alone(&self.backend, &self.root), Box::new(SeededRng::from_u64(seed))).unwrap();
         self.hold_all();
         self.streams.set_store(self.store.clone());
     }

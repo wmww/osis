@@ -68,17 +68,10 @@ use osis_crdt::{Dot, Fragment, SourceKind};
 use osis_crypto::{CryptoRngCore, SeededRng};
 use maps::{Indexed, JMap, JNested, JSet, JSetMap, Sole};
 use osis_perm::Point;
-use osis_store::{Backend, RootStorage, Shred, Store, StoreConfig};
+use osis_store::{Shred, Store};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
-
-/// Engine configuration.
-#[derive(Clone, Debug, Default)]
-pub struct Config {
-    pub store: StoreConfig,
-}
-
 
 /// What a node holds of one part of an applied commit: one state, so no part is both dropped
 /// and missing, or held as its leftover and dropped.
@@ -985,9 +978,8 @@ impl Core {
     /// nothing was: a failed read keeps them). The rest of `Core` needs no undoing: memos and
     /// followed tables move with the stamps of what is put back, a set-aside, a hint or an
     /// estimate may name more than stands (its reader checks), and what is set outside
-    /// transactions none changes. Inside an `Undoable` stretch the caller ends undone (or, a
-    /// commit that may have landed in part, `end_values`): that puts back the stamps of what is
-    /// put back here by value (`Stamps::restored`).
+    /// transactions none changes. Inside an `Undoable` stretch the caller ends undone: that
+    /// puts back the stamps of what is put back here by value (`Stamps::restored`).
     pub(crate) fn rollback_to(&mut self, mut m: CoreMark) {
         let changed = self.changed_since(&m);
         self.sides = std::mem::take(&mut m.sides);
@@ -1218,14 +1210,11 @@ pub struct Engine {
     store: Store,
     store_rng: SeededRng,
     /// The node's one store of ciphertext (`osis_store::Ciphertext`): every blob the engine
-    /// holds, committed before the engine's own store.
+    /// holds, a part of the same file as `store`, so the two land together (`land`).
     blobs: Arc<dyn osis_store::Ciphertext>,
-    /// The next transaction's sequence in the ciphertext store's notes (`blobs::Cipher`).
-    blob_seq: u64,
     /// Stamps what the engine holds of `blobs`, by blob (`blobs::Cipher`).
     blob_stamps: osis_base::memo::Stamps,
-    /// Closed by its owner (`close`), a write of the ciphertext store failed (noted as each
-    /// transaction ends, `run_tx`, `blobs::Cipher::closed`), or a failed transaction lost work taken out of memory
+    /// Closed by its owner (`close`), a commit or landing failed, or a failed transaction lost work taken out of memory
     /// (`take_units`): the node is closed (`closed`).
     shut: bool,
     /// Writer steps under way (`run`, `step_end`): the outermost ends the step.
@@ -1239,7 +1228,6 @@ pub struct Engine {
     /// The raw clock, private to where a step or read begins (`wall`, `step_to_now`,
     /// `judging`) and to a driver's waits (`mono`): nothing inside a step reads it (`Core::now`).
     clock: Arc<dyn Clock>,
-    pub(crate) cfg: Config,
     /// What the end checks have yet to check.
     #[cfg(debug_assertions)]
     pub(crate) checks: checks::Checks,
@@ -1436,13 +1424,12 @@ fn end_store<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
 }
 
 impl Engine {
-    /// Commits of the engine's store landed since the open.
+    /// Transactions of the engine's store since the open that changed anything.
     pub fn committed(&self) -> u64 {
         self.store.committed()
     }
 
-    /// Whether the node is closed: a durable write of its store or of its ciphertext store
-    /// failed, a failed transaction lost work taken out of memory (`take_units`), or its owner
+    /// Whether the node is closed: a durable write of its store failed, a failed transaction lost work taken out of memory (`take_units`), or its owner
     /// closed it after a failure of its own (`close`). Every call fails `Error::Store(Broken)`
     /// from then on (`open_check`), and the next open recovers from what is durable
     /// (notes/local-store.md, Failed writes).
@@ -1561,37 +1548,38 @@ impl Engine {
 
     /// The engine of node `id` over `store`, its indexes empty (`create` writes them, `open`
     /// loads them).
-    fn over(store: Store, store_rng: SeededRng, blobs: Arc<dyn osis_store::Ciphertext>, cfg: Config, clock: Arc<dyn Clock>, mut rng: Box<dyn osis_crypto::NodeRng>, id: Identity) -> Engine {
+    fn over(store: Store, store_rng: SeededRng, blobs: Arc<dyn osis_store::Ciphertext>, clock: Arc<dyn Clock>, mut rng: Box<dyn osis_crypto::NodeRng>, id: Identity) -> Engine {
         let (session, expiring) = sessions(id.tid(), &mut *rng);
         let rows = store.row_changes();
         // its one writer is `run`, each transaction undone whole (`memo::Undoable`)
         let store = store.undoable();
-        Engine { instance: INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed), store, store_rng, blobs, blob_stamps: Default::default(), blob_seq: 1, shut: false, depth: 0, rng, core: Core::new(id, (clock.now_wall_ms().0, clock.mono()), session, expiring, rows), eph: crate::ephemeral::Eph::default(), clock, cfg, #[cfg(debug_assertions)] checks: Default::default() }
+        Engine { instance: INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed), store, store_rng, blobs, blob_stamps: Default::default(), shut: false, depth: 0, rng, core: Core::new(id, (clock.now_wall_ms().0, clock.mono()), session, expiring, rows), eph: crate::ephemeral::Eph::default(), clock, #[cfg(debug_assertions)] checks: Default::default() }
     }
 
-    /// A new node over an empty backend: a fresh signing key and its node thing (`bootstrap`).
-    pub fn create(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, blobs: Arc<dyn osis_store::Ciphertext>, cfg: Config, clock: Arc<dyn Clock>, mut rng: Box<dyn osis_crypto::NodeRng>) -> Result<Engine> {
-        let store = Store::create(backend, root, cfg.store, &mut *rng)?;
+    /// A new node over an empty store, a part of the file `blobs` is in: a fresh signing key and
+    /// its node thing (`bootstrap`).
+    pub fn create(store: Store, blobs: Arc<dyn osis_store::Ciphertext>, clock: Arc<dyn Clock>, mut rng: Box<dyn osis_crypto::NodeRng>) -> Result<Engine> {
         let mut seed = [0u8; 32];
         rng.fill_bytes(&mut seed);
         let store_rng = SeededRng::from_seed(seed);
         let id = Identity::generate(&mut *rng);
-        let mut e = Engine::over(store, store_rng, blobs, cfg, clock, rng, id);
+        let mut e = Engine::over(store, store_rng, blobs, clock, rng, id);
         // the signing seed, then the node thing's creation nonce
         let seed_bytes = [e.core.id.seed().expose().as_slice(), e.core.id.record().nonce()].concat();
         // a new store: its (empty) persisted index is current
-        e.run(|tx| {
-            tx.txn.put_local(records::SEED, &seed_bytes, Shred::No)?;
-            index::write_all(tx)
+        e.landing(|e| {
+            e.run(|tx| {
+                tx.txn.put_local(records::SEED, &seed_bytes, Shred::No)?;
+                index::write_all(tx)
+            })?;
+            e.bootstrap()
         })?;
-        e.bootstrap()?;
         e.start_detection();
         Ok(e)
     }
 
-    /// Opens an existing node and re-examines its pending commits.
-    pub fn open(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, blobs: Arc<dyn osis_store::Ciphertext>, cfg: Config, clock: Arc<dyn Clock>, mut rng: Box<dyn osis_crypto::NodeRng>) -> Result<Engine> {
-        let mut store = Store::open(backend, root, cfg.store)?;
+    /// Opens an existing node (`create`) and re-examines its pending commits.
+    pub fn open(mut store: Store, blobs: Arc<dyn osis_store::Ciphertext>, clock: Arc<dyn Clock>, mut rng: Box<dyn osis_crypto::NodeRng>) -> Result<Engine> {
         let mut seed = [0u8; 32];
         rng.fill_bytes(&mut seed);
         let mut store_rng = SeededRng::from_seed(seed);
@@ -1603,8 +1591,8 @@ impl Engine {
         let s: [u8; 32] = s.try_into().map_err(|_| Error::Corrupt("seed"))?;
         let nonce: [u8; 32] = nonce.try_into().map_err(|_| Error::Corrupt("seed"))?;
         let id = Identity::node(osis_crypto::Secret32::from_bytes(s), nonce);
-        let mut e = Engine::over(store, store_rng, blobs, cfg, clock, rng, id);
-        e.load()?;
+        let mut e = Engine::over(store, store_rng, blobs, clock, rng, id);
+        e.landing(Engine::load)?;
         Ok(e)
     }
 
@@ -1614,7 +1602,6 @@ impl Engine {
         {
             self.checks.load(true);
         }
-        self.settle_blobs()?;
         self.reload()?;
         // a reload inside a transaction is no step's end
         self.settle_outside()?;
@@ -1622,44 +1609,6 @@ impl Engine {
         {
             self.checks.load(false);
         }
-        Ok(())
-    }
-
-    /// The ciphertext store's notes against this store (`blobs::Cipher`): a transaction this
-    /// store committed (its sequence at most the one recorded) gets its forgotten blobs and releases, one it did not
-    /// gets its holds released. Then the next sequence follows every one seen. At open.
-    fn settle_blobs(&mut self) -> Result<()> {
-        let committed = {
-            let mut txn = self.store.transaction(&mut self.store_rng)?;
-            let v = txn.get_local(records::BLOB_SEQ)?;
-            v.map(|b| <[u8; 8]>::try_from(b.as_slice()).map(u64::from_be_bytes).map_err(|_| Error::Corrupt("blob sequence"))).transpose()?.unwrap_or(0)
-        };
-        let mut t = self.blobs.begin();
-        let notes = t.notes()?;
-        let mut last = committed;
-        for n in &notes {
-            if n.seq <= committed {
-                for id in &n.forgot {
-                    t.forgot(id)?;
-                }
-            }
-            let undo = if n.seq <= committed { &n.releases } else { &n.holds };
-            for id in undo {
-                t.release(id, false)?;
-            }
-            // what the engine makes again: as its committed store says (a seal noted, or gone
-            // with its bytes kept again)
-            let made = if n.seq <= committed { &n.made } else { &n.unmade };
-            for (id, len) in made {
-                t.made(id, *len, false)?;
-            }
-            t.unnote(n.seq)?;
-            last = last.max(n.seq);
-        }
-        t.commit()?;
-        // holds and releases of transactions never committed went
-        self.blob_stamps.wrote_all();
-        self.blob_seq = self.blob_seq.max(last + 1);
         Ok(())
     }
 
@@ -1761,7 +1710,7 @@ impl Engine {
         let stretch = memo::Undoable::start();
         let start = self.core.mark();
         let txn = self.store.transaction(&mut self.store_rng)?;
-        let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default() };
+        let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default() };
         let r = sound(&reads, f(&mut tx));
         // a read that changed something would have its change undone, and every cache dropped, at
         // every call
@@ -1779,15 +1728,48 @@ impl Engine {
     }
 
     /// Runs `f` in one store transaction; events go out once it is durable. The outermost
-    /// transaction of a writer step ends the step (`end_step`), committed or not. `Err` only
-    /// where the transaction did not commit, or its outcome is unknown (`Store(Unknown)`).
+    /// transaction of a writer step ends the step (`end_step`), committed or not, and lands with
+    /// it. `Err` only where the transaction did not land, or its outcome is unknown
+    /// (`Store(Unknown)`).
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn run<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
-        self.depth += 1;
-        let r = self.run_tx(f);
-        self.depth -= 1;
-        self.end_step();
-        r
+        #[cfg(debug_assertions)]
+        let caller = std::panic::Location::caller();
+        self.in_step(|e| e.run_tx(f, #[cfg(debug_assertions)] caller))
+    }
+
+    /// What this node commits from now on is seen by what follows, but nothing is durable, and no
+    /// event sent, until `land`: a sync step's (notes/sync-driver.md, The step), or an engine
+    /// call's of its own (`landing`).
+    pub fn stage(&mut self) {
+        self.store.stage();
+        self.core.events.stage();
+    }
+
+    /// Makes what was committed since `stage` durable, in this store and the ciphertext store at
+    /// once, all or none. A failure closes the node, and a node closed since lands nothing: a
+    /// commit that failed may be in one store alone, and what followed it in memory is lost.
+    pub fn land(&mut self) -> Result<()> {
+        let r = match self.shut {
+            true => Err(osis_store::Error::Broken),
+            false => self.blobs.land(&mut self.store, &mut self.store_rng),
+        };
+        self.shut |= r.is_err();
+        self.core.events.landed(r.is_ok());
+        Ok(r?)
+    }
+
+    /// `f`, what it commits landing at its end, or with the call it runs inside. What `f`
+    /// committed lands though `f` fails, unless that closed the node: each transaction stands
+    /// alone.
+    fn landing<T>(&mut self, f: impl FnOnce(&mut Engine) -> Result<T>) -> Result<T> {
+        if self.store.staging() || self.closed() {
+            return f(self);
+        }
+        self.stage();
+        let r = f(self);
+        let landed = self.land();
+        r.and_then(|v| landed.map(|()| v))
     }
 
     /// Begins a delivery's batch, one input: what the writer steps take until `end_batch` is
@@ -1803,7 +1785,7 @@ impl Engine {
     pub fn end_batch(&mut self) -> Result<bool> {
         self.core.batch = false;
         self.core.took.clear();
-        self.write_own()
+        self.landing(Engine::write_own)
     }
 
     /// `f` as one writer step: its transactions end no step of their own, the step ends once
@@ -1811,11 +1793,13 @@ impl Engine {
     /// as its own (`take_units`, `tick`, an ingest) runs so: a fault of the step's end is none of
     /// its transactions'.
     pub(crate) fn in_step<T>(&mut self, f: impl FnOnce(&mut Engine) -> Result<T>) -> Result<T> {
-        self.depth += 1;
-        let r = f(self);
-        self.depth -= 1;
-        self.end_step();
-        r
+        self.landing(|e| {
+            e.depth += 1;
+            let r = f(e);
+            e.depth -= 1;
+            e.end_step();
+            r
+        })
     }
 
     /// `step_end`, its failure the node's (`after_commit`). A step whose work failed ends too:
@@ -1869,20 +1853,19 @@ impl Engine {
     pub(crate) fn moved_between(&mut self) -> Result<()> {
         match self.core.tables.may_be_due() {
             true => self.run(|_| Ok(())),
-            false => {
-                self.end_step();
+            false => self.landing(|e| {
+                e.end_step();
                 Ok(())
-            }
+            }),
         }
     }
 
     /// `run`'s transaction.
-    #[cfg_attr(debug_assertions, track_caller)]
-    fn run_tx<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
+    fn run_tx<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>, #[cfg(debug_assertions)] caller: &std::panic::Location<'_>) -> Result<T> {
         let _s = osis_base::costs::span("tx");
         // debug builds: what the transaction notes (`osis_base::trace`) is tagged if it rolls back
         #[cfg(debug_assertions)]
-        let (trace_mark, caller) = (osis_base::trace::len(), std::panic::Location::caller());
+        let trace_mark = osis_base::trace::len();
         self.open_check()?;
         let now = self.step_to_now();
         let _after;
@@ -1905,12 +1888,11 @@ impl Engine {
         // debug builds: whether the transaction was durable (the index check after it)
         #[cfg(debug_assertions)]
         let mut durable = false;
-        // the ciphertext store committed, or the engine's store tried to: a failure past here
-        // undoes less than the transaction wrote, so it ends the stretch kept
-        let mut committing = false;
+        // its commit failed: one store may hold it and the other not (`land`)
+        let mut torn = false;
         let r = match self.store.transaction(&mut self.store_rng) {
             Ok(txn) => {
-                let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default() };
+                let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default() };
                 // the persisted index follows the in-memory indexes in the same transaction
                 let mut r = sound(&reads, f(&mut tx));
                 // a memo running `f` reads what `f` reads: the transaction's own work around it
@@ -1959,39 +1941,12 @@ impl Engine {
                 };
                 match sound(&reads, persisted) {
                     Ok(v) => {
-                        let Tx { mut txn, mut blobs, .. } = tx;
-                        committing = true;
+                        let Tx { txn, mut blobs, .. } = tx;
                         let _s = osis_base::costs::span("tx: store commit");
-                        // add before, remove after: the ciphertext store's holds commit first,
-                        // the engine's store records this transaction's sequence with its own
-                        // commit, the releases follow it (`blobs::Cipher`)
-                        let noted = blobs.noted();
-                        // durable whatever the transaction's mode: settling reads it after a crash
-                        let mode = txn.is_memory();
-                        txn.set_memory(false);
-                        let seq = if noted { txn.put_local(records::BLOB_SEQ, &self.blob_seq.to_be_bytes(), Shred::No).map_err(Error::from) } else { Ok(()) };
-                        txn.set_memory(mode);
-                        // the ciphertext store's failure, its outcome unknown or not, is a failed
-                        // write of this transaction's, never its node's closing: its store never
-                        // committed (a node closed before is refused at the start, `open_check`)
-                        let held_first = |e: Error| match e {
-                            Error::Store(osis_store::Error::Unknown | osis_store::Error::Broken) => Error::Store(osis_store::Error::Backend(osis_store::BackendError::Io("a write of the ciphertext store failed".into()))),
-                            e => e,
-                        };
-                        let r = seq
-                            .and_then(|()| blobs.commit().map_err(held_first))
-                            .and_then(|()| txn.commit().map_err(Error::from));
-                        // a failure past here leaves a note the next open's settle finishes
-                        // (`settle_blobs`): it closes the node
-                        let r = r.map(|()| {
-                            if noted {
-                                self.blob_seq += 1;
-                            }
-                            self.shut |= blobs.after().is_err();
-                            v
-                        });
-                        self.shut |= blobs.closed();
-                        r
+                        let r = blobs.commit().and_then(|()| txn.commit().map_err(Error::from));
+                        drop(blobs);
+                        torn = r.is_err();
+                        r.map(|()| v)
                     }
                     Err(e) => {
                         self.shut |= tx.blobs.closed();
@@ -2001,6 +1956,7 @@ impl Engine {
             }
             Err(e) => Err(e.into()),
         };
+        self.shut |= torn;
         match r {
             Ok(v) => {
                 undoable.end(false);
@@ -2028,12 +1984,7 @@ impl Engine {
             Err(e) => {
                 self.core.forget_reach_since(&start);
                 self.core.rollback_to(start);
-                // the store's work may have landed in part: only what went back by value is undone
-                if committing {
-                    undoable.end_values();
-                } else {
-                    undoable.end(true);
-                }
+                undoable.end(true);
                 #[cfg(debug_assertions)]
                 {
                     osis_base::trace::mark_since(trace_mark, " (rolled back)");
@@ -2077,7 +2028,7 @@ impl Engine {
         let reads = osis_store::Reads::start();
         let r = {
             let txn = self.store.transaction(&mut self.store_rng)?;
-            let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps, self.blob_seq), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default() };
+            let mut tx = Tx { txn, blobs: blobs::Cipher::new(&*self.blobs, &self.blob_stamps), core: &mut self.core, rng: &mut *self.rng, bound: None, held_pages: Default::default() };
             sound(&reads, crate::apply::load(&mut tx, rebuild))
         };
         crate::apply::load_waits(&mut self.core);

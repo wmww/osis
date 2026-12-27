@@ -289,7 +289,6 @@ pub fn missing(p: &mut Peer, source: &[Package], fell: &mut Fell) -> BTreeSet<Co
 /// Keeps what `p`'s device is written from now on: what `Node::holds_none_of` looks through.
 pub fn record(p: &Peer) {
     p.backend.record_history();
-    p.blob_disk.0.record_history();
 }
 
 impl<'a> Node<'a> {

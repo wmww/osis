@@ -100,40 +100,43 @@ impl Clock for NodeClock {
     }
 }
 
-/// A node's durable state (engine and store, each a backend and its root record) on one device
-/// with one fault plan: it survives a power loss, and the node reopens over it.
+/// A node's durable state on one device with one fault plan: it survives a power loss, and the
+/// node reopens over it.
 #[derive(Clone)]
-struct Disks {
-    engine: (MemoryBackend, MemoryRoot),
-    store: (MemoryBackend, MemoryRoot),
+struct Disk {
+    backend: MemoryBackend,
+    root: MemoryRoot,
     faults: Faults,
 }
 
-impl Disks {
-    fn new() -> Disks {
+impl Disk {
+    fn new() -> Disk {
         let f = Faults::new();
-        let pair = || (MemoryBackend::with_faults(f.clone()), MemoryRoot::with_faults(f.clone()));
-        Disks { engine: pair(), store: pair(), faults: f }
+        Disk { backend: MemoryBackend::with_faults(f.clone()), root: MemoryRoot::with_faults(f.clone()), faults: f }
     }
 
     fn power_cut(&self) {
-        self.engine.0.power_cut();
-        self.engine.1.power_cut();
-        self.store.0.power_cut();
-        self.store.1.power_cut();
+        self.backend.power_cut();
+        self.root.power_cut();
     }
 
     /// Tests of copies: inside the same `osis_base::copying` as the node's copy, so the copy's
     /// handles are the copied node's (one plan stays one plan).
-    fn test_copy(&self) -> Disks {
-        Disks { engine: (self.engine.0.test_copy(), self.engine.1.test_copy()), store: (self.store.0.test_copy(), self.store.1.test_copy()), faults: self.faults.test_copy() }
+    fn test_copy(&self) -> Disk {
+        Disk { backend: self.backend.test_copy(), root: self.root.test_copy(), faults: self.faults.test_copy() }
     }
+}
+
+/// Sync's store file part alone over `backend` and `root` (created there if none is), for a test
+/// of the store with no engine.
+pub fn alone(backend: &MemoryBackend, root: &MemoryRoot) -> osis_store::Store {
+    osis_store::Store::open_or_create(Box::new(backend.clone()), Box::new(root.clone()), Default::default(), &mut SeededRng::from_u64(3)).unwrap()
 }
 
 /// One world node.
 pub struct WNode {
     pub node: Node,
-    disks: Disks,
+    disk: Disk,
     /// The node's store, the handle its node holds (tests reach its rows directly).
     pub store: Store,
     clock: Arc<NodeClock>,
@@ -926,6 +929,11 @@ impl World {
         }
     }
 
+    /// The steps node `i` took since the world was made or copied.
+    pub fn steps_of(&self, i: usize) -> u64 {
+        self.delivered_all.get(&i).copied().unwrap_or(0)
+    }
+
     /// Where node `i`'s wait on `scope` stands (`Node::wait`).
     pub fn wait(&mut self, i: usize, scope: osis_sync::types::Scope) -> osis_sync::types::Waiting {
         self.node_mut(i).node.wait(scope)
@@ -954,16 +962,15 @@ impl World {
     pub fn add_bare_node(&mut self) -> usize {
         let i = self.nodes.len();
         let seed = self.seed();
-        let disks = Disks::new();
+        let disk = Disk::new();
         if self.record {
-            for b in [&disks.engine.0, &disks.store.0] {
-                b.record_history();
-            }
+            disk.backend.record_history();
         }
         let clock = Arc::new(NodeClock::new(self.clock.clone()));
-        let store = Store::open(Box::new(disks.store.0.clone()), Box::new(disks.store.1.clone()), Box::new(SeededRng::from_u64(seed ^ 1))).expect("store");
+        let [part, store] = osis_store::Store::create_parts(Box::new(disk.backend.clone()), Box::new(disk.root.clone()), Default::default(), &mut SeededRng::from_u64(seed ^ 3)).expect("store file");
+        let store = Store::open(store, Box::new(SeededRng::from_u64(seed ^ 1))).expect("store");
         let c: Arc<dyn Clock> = clock.clone();
-        let engine = Engine::create(Box::new(disks.engine.0.clone()), Box::new(disks.engine.1.clone()), store.cipher(), osis_engine::Config::default(), c, Box::new(SeededRng::from_u64(seed))).expect("engine");
+        let engine = Engine::create(part, store.cipher(), c, Box::new(SeededRng::from_u64(seed))).expect("engine");
         let mut key = [0u8; 32];
         self.rng.fill_bytes(&mut key);
         let key = NodeKey(key);
@@ -972,7 +979,7 @@ impl World {
         self.net.map.listen(i, key.0);
         self.net.online.push(true);
         self.net.accepted.push(0);
-        self.nodes.push(WNode { node, disks, store, clock, key, account: None, profile: None });
+        self.nodes.push(WNode { node, disk, store, clock, key, account: None, profile: None });
         self.tick(i);
         i
     }
@@ -1006,28 +1013,26 @@ impl World {
     }
 
     /// What an attacker holding node `i`'s device recovers (`Engine::forensic`: every row and
-    /// blob its engine's and store's disks were given since it was added under `record`).
+    /// blob its disk was given since it was added under `record`).
     pub fn forensic(&mut self, i: usize) -> Vec<osis_store::Recovered> {
         assert!(self.record, "forensic needs a recording world");
         let n = self.node_mut(i);
-        let (eb, sb) = (n.disks.engine.0.clone(), n.disks.store.0.clone());
-        n.node.engine().forensic(&eb, &sb).expect("forensic")
+        let b = n.disk.backend.clone();
+        n.node.engine().forensic(&b).expect("forensic")
     }
 
-    /// What node `i`'s two disks hold, engine's then store's: (rows, row bytes, blobs, blob bytes).
-    pub fn disk_use(&self, i: usize) -> [(u64, u64, u64, u64); 2] {
-        let d = &self.node(i).disks;
-        [&d.engine.0, &d.store.0].map(|b| {
-            let (rb, bb, bn) = b.held_split();
-            (b.dump().len() as u64, rb, bn, bb)
-        })
+    /// What node `i`'s disk holds: (rows, row bytes, blobs, blob bytes).
+    pub fn disk_use(&self, i: usize) -> (u64, u64, u64, u64) {
+        let b = &self.node(i).disk.backend;
+        let (rb, bb, bn) = b.held_split();
+        (b.dump().len() as u64, rb, bn, bb)
     }
 
-    /// Whether node `i`'s sync store disk holds blob `b`'s bytes (not made again from its seal,
+    /// Whether node `i`'s disk holds blob `b`'s bytes (not made again from its seal,
     /// spec/sync-store.md §5 Across units).
     pub fn store_holds_bytes(&self, i: usize, b: &osis_base::BlobId) -> bool {
         use osis_store::Backend;
-        self.node(i).disks.store.0.blob_len(b).ok().flatten().is_some()
+        self.node(i).disk.backend.blob_len(b).ok().flatten().is_some()
     }
 
     /// Debug builds: node `i`'s view of thing `t`, for a sync failure that would otherwise need
@@ -1314,7 +1319,7 @@ impl World {
 
     /// The fault plan of node `i`'s store device.
     pub fn store_faults(&self, i: usize) -> osis_store::Faults {
-        self.node(i).disks.store.0.faults().clone()
+        self.node(i).disk.faults.clone()
     }
 
     /// Connections up at node `i` (each end of each link).
@@ -1635,7 +1640,7 @@ impl World {
 
     /// Node `i`'s device does `f` at its `n`-th durable write from now (0: the next).
     pub fn disk_fault(&mut self, i: usize, n: u64, f: DiskFault) {
-        self.node(i).disks.faults.at(n, f.store());
+        self.node(i).disk.faults.at(n, f.store());
     }
 
     /// How many Deletes node `i` sent on to others (`Lie::Replay`).
@@ -1684,13 +1689,13 @@ impl World {
         let seed = self.seed();
         self.name_copy(i);
         let n = self.nodes.get_mut(i).expect("no such node");
-        n.disks.faults.revive();
-        n.disks.power_cut();
+        n.disk.faults.revive();
+        n.disk.power_cut();
         n.clock.boot.store(self.clock.mono().0, Ordering::SeqCst);
         let clock: Arc<dyn Clock> = n.clock.clone();
-        let d = &n.disks;
-        let store = Store::open(Box::new(d.store.0.clone()), Box::new(d.store.1.clone()), Box::new(SeededRng::from_u64(seed ^ 1))).expect("store reopens");
-        let engine = Engine::open(Box::new(d.engine.0.clone()), Box::new(d.engine.1.clone()), store.cipher(), osis_engine::Config::default(), clock, Box::new(SeededRng::from_u64(seed))).expect("engine reopens");
+        let [part, store] = osis_store::Store::open_parts(Box::new(n.disk.backend.clone()), Box::new(n.disk.root.clone()), Default::default()).expect("store file reopens");
+        let store = Store::open(store, Box::new(SeededRng::from_u64(seed ^ 1))).expect("store reopens");
+        let engine = Engine::open(part, store.cipher(), clock, Box::new(SeededRng::from_u64(seed))).expect("engine reopens");
         let cfg = n.node.config().clone();
         n.store = store.clone();
         n.node = Node::open(engine, store, cfg, Box::new(SeededRng::from_u64(seed ^ 2)));
@@ -1717,7 +1722,7 @@ impl World {
                     let dc: Arc<dyn Clock> = c.clone();
                     let node = n.node.test_copy(dc.clone()).expect("node copy");
                     let store = n.store.test_copy(dc).expect("store copy");
-                    WNode { node, disks: n.disks.test_copy(), store, clock: c, key: n.key, account: n.account, profile: n.profile }
+                    WNode { node, disk: n.disk.test_copy(), store, clock: c, key: n.key, account: n.account, profile: n.profile }
                 })
                 .collect()
         });

@@ -474,7 +474,7 @@ impl World {
 
     fn cost(&self) -> Cost {
         let sent = |of: &[usize]| self.net.between.iter().filter(|((i, _), _)| of.contains(i)).map(|x| x.1).sum();
-        Cost { hostile: sent(&[EVE, TWIN]), honest: sent(&HONEST), held: HONEST.iter().flat_map(|i| self.disk_use(*i)).map(|d| d.1 + d.3).sum(), steps: HONEST.iter().map(|i| self.delivered_all.get(i).copied().unwrap_or(0)).sum() }
+        Cost { hostile: sent(&[EVE, TWIN]), honest: sent(&HONEST), held: HONEST.iter().map(|i| self.disk_use(*i)).map(|d| d.1 + d.3).sum(), steps: HONEST.iter().map(|i| self.delivered_all.get(i).copied().unwrap_or(0)).sum() }
     }
 
     /// No honest node lost what its role gives, and those who read a thing read it alike. Whose role is what, the log

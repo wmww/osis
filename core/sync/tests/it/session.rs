@@ -40,8 +40,9 @@ impl End {
 }
 
 fn open(seed: u64, clock: Arc<dyn Clock>) -> (Engine, Store) {
-    let store = Store::open(Box::new(MemoryBackend::new()), Box::new(MemoryRoot::new()), Box::new(SeededRng::from_u64(seed ^ 1))).expect("store");
-    let engine = Engine::create(Box::new(MemoryBackend::new()), Box::new(MemoryRoot::new()), store.cipher(), osis_engine::Config::default(), clock, Box::new(SeededRng::from_u64(seed))).expect("engine");
+    let [part, store] = osis_store::Store::create_parts(Box::new(MemoryBackend::new()), Box::new(MemoryRoot::new()), Default::default(), &mut SeededRng::from_u64(seed ^ 3)).unwrap();
+    let store = Store::open(store, Box::new(SeededRng::from_u64(seed ^ 1))).expect("store");
+    let engine = Engine::create(part, store.cipher(), clock, Box::new(SeededRng::from_u64(seed))).expect("engine");
     (engine, store)
 }
 

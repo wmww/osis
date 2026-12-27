@@ -322,7 +322,7 @@ struct Nodes {
 impl Nodes {
     fn new(n: usize) -> Nodes {
         let node = |i| {
-            let store = Store::open(Box::new(MemoryBackend::new()), Box::new(MemoryRoot::default()), Box::new(SeededRng::from_u64(50 + i as u64))).unwrap();
+            let store = Store::open(crate::harness::alone(&MemoryBackend::new(), &MemoryRoot::default()), Box::new(SeededRng::from_u64(50 + i as u64))).unwrap();
             Node { facts: Facts::new(i), opens: Opens::default(), store, ends: Ends::default(), moved: Vec::new() }
         };
         Nodes { nodes: (0..n).map(node).collect(), links: Vec::new(), conns: 0, sent: Vec::new(), got: Vec::new(), rank: 0, silent: BTreeSet::new() }

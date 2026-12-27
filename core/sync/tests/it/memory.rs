@@ -34,7 +34,7 @@ fn memory_per_commit_probe() {
         w.run();
         w.advance(1_000);
     }
-    let disk: u64 = (0..2).map(|i| w.disk_use(i).iter().map(|x| x.1 + x.3).sum::<u64>()).sum();
+    let disk: u64 = (0..2).map(|i| w.disk_use(i)).map(|d| d.1 + d.3).sum();
     eprintln!("{n} commits: disks (both nodes, rows and blobs) {disk} B");
     std::mem::forget(w);
 }

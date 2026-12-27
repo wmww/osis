@@ -413,7 +413,7 @@ def bare_stamps():
 # read a container's `Feed`. These are the takes of a field left, by crate (modules lent out and put
 # back among them; a transaction's `Work`, which rolls back whole, aside): the count only falls.
 DRAINED = re.compile(r"mem::take\(&mut (?:self|core|tx\.core|e\.core)\.(?!(?:core\.)?(?:work|faults|checks|unchecked)\b)")
-DRAINED_LEFT = {"core/engine/src/": 38, "core/sync/src/": 18}
+DRAINED_LEFT = {"core/engine/src/": 36, "core/sync/src/": 18}
 
 def drained_lists():
     for crate, want in DRAINED_LEFT.items():

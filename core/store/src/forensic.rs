@@ -26,7 +26,7 @@
 
 use crate::KeyValue;
 use crate::btree::forensic_leaf;
-use crate::pager::{forensic_clear_row, forensic_node_keys, forensic_open, forensic_unit_slot};
+use crate::pager::{forensic_clear_row, forensic_node_keys, forensic_open, forensic_unit};
 use osis_base::BlobId;
 use osis_crypto::{Trial, WRAP_LEN};
 use std::cell::RefCell;
@@ -348,11 +348,11 @@ pub fn attack(ev: &Evidence, ciphers: Option<&Ciphers>) -> Vec<Recovered> {
             }
         }
     }
-    let mut units: BTreeMap<u64, Vec<&[u8]>> = BTreeMap::new();
+    let mut units: BTreeMap<(u8, u64), Vec<&[u8]>> = BTreeMap::new();
     for ((row, value), plain) in ev.rows.iter().zip(&opened) {
         if let Some(p) = plain {
             out.push(Recovered { from: Source::Row(row.clone()), plain: p.clone() });
-            if let Some(slot) = forensic_unit_slot(row) {
+            if let Some(slot) = forensic_unit(row) {
                 units.entry(slot).or_default().push(p);
             }
         } else if forensic_clear_row(row) {
@@ -362,12 +362,13 @@ pub fn attack(ev: &Evidence, ciphers: Option<&Ciphers>) -> Vec<Recovered> {
     let Some(c) = ciphers else { return out };
     // Entries keyed by a blob ID: (blob, value), every version of an overflow value.
     let mut keyed: Vec<(usize, Vec<u8>)> = Vec::new();
-    for p in opened.iter().flatten() {
+    for ((row, _), p) in ev.rows.iter().zip(&opened) {
+        let (Some(p), Some((part, _))) = (p, forensic_unit(row)) else { continue };
         for (k, v) in forensic_leaf(p) {
             let Some(b) = blobs.iter().position(|(id, _)| contains(&k, &id.0)) else { continue };
             match v {
                 Ok(v) => keyed.push((b, v)),
-                Err(slot) => keyed.extend(units.get(&slot).into_iter().flatten().map(|v| (b, v.to_vec()))),
+                Err(slot) => keyed.extend(units.get(&(part, slot)).into_iter().flatten().map(|v| (b, v.to_vec()))),
             }
         }
     }

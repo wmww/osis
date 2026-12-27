@@ -84,6 +84,8 @@ pub enum Event {
 pub struct Events {
     subs: Vec<Sender<Event>>,
     queued: Vec<Event>,
+    /// What commits is staged, not durable yet (`Engine::stage`): events wait for `landed`.
+    staged: bool,
     /// Notifications noted since the last `settle`, in order: a failed transaction or step drops
     /// its own (`truncate`), so a report tells only what stood.
     noted: Vec<(notices::Note, Mono)>,
@@ -95,7 +97,7 @@ pub struct Events {
 /// they are, no subscriber (a copy's owner subscribes again).
 impl Clone for Events {
     fn clone(&self) -> Events {
-        Events { subs: Vec::new(), queued: self.queued.clone(), noted: self.noted.clone(), notices: self.notices.clone() }
+        Events { subs: Vec::new(), staged: self.staged, queued: self.queued.clone(), noted: self.noted.clone(), notices: self.notices.clone() }
     }
 }
 
@@ -135,12 +137,29 @@ impl Events {
         self.noted.truncate(n.1);
     }
 
-    /// Sends every queued event, in order; drops subscribers that hung up. Settles what was noted.
+    /// A transaction committed: settles what was noted, and sends every queued event, in order,
+    /// unless they wait for the landing. Drops subscribers that hung up.
     pub fn flush(&mut self) {
-        for e in std::mem::take(&mut self.queued) {
-            self.subs.retain(|s| s.send(e.clone()).is_ok());
+        if !self.staged {
+            for e in std::mem::take(&mut self.queued) {
+                self.subs.retain(|s| s.send(e.clone()).is_ok());
+            }
         }
         self.settle();
+    }
+
+    /// Events wait from now on (`landed`).
+    pub(crate) fn stage(&mut self) {
+        self.staged = true;
+    }
+
+    /// What was staged landed, or (`ok` false) may not have: its events are sent, or dropped.
+    pub(crate) fn landed(&mut self, ok: bool) {
+        self.staged = false;
+        if !ok {
+            self.queued.clear();
+        }
+        self.flush();
     }
 
     /// Notes a notification at `now` (the monotonic clock), written later

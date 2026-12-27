@@ -1,16 +1,18 @@
-//! Encrypted units on a key tree (notes/local-store.md, Key tree; layout in its Implementation
-//! section).
+//! Encrypted units on key trees (notes/local-store.md, Key tree).
 //!
-//! A unit is a byte string addressed by a slot number. Each version of a unit is a backend row
-//! `u slot ver` encrypted under its own random key. Unit keys sit in the leaves of an `arity`-ary
-//! tree with as many levels as the slots allocated so far need (`height`); a tree node lists its
-//! present children as `(index, key, ver)` and is a row `n level index ver` encrypted under its
-//! own key, held by its parent; the top node also holds the store's meta and is encrypted under
-//! the root key from `RootStorage`.
+//! A store file (`File`: a backend and an erasable root) holds one or more parts, each a set of
+//! units under a key tree of its own (`Pager`). A unit is a byte string addressed by a slot
+//! number. Each version of a unit is a backend row `u part slot ver` encrypted under its own random
+//! key. Unit keys sit in the leaves of an `arity`-ary tree with as many levels as the slots
+//! allocated so far need (`height`); a tree node lists its present children as `(index, key, ver)`
+//! and is a row `n part level index ver` encrypted under its own key, held by its parent. The top
+//! row holds the top node and meta of every part, encrypted under the root key from
+//! `RootStorage`: one row, so what the parts land together is there whole or not at all.
 //!
-//! A transaction writes new row versions (`ver` = its number), so the committed tree stays
-//! readable until the commit point. Without erasure the commit point is one backend batch that
-//! writes the new top node and the pointer row `r` and deletes the superseded rows. With erasure
+//! A committed transaction is staged: later ones build on it in memory (`Pager::staged`). Landing
+//! (`Pager::land`) writes what the parts staged at once, under new row versions, so the landed
+//! trees stay readable until the commit point. Without erasure that is one backend batch that
+//! writes the new top row and the pointer row `r` and deletes the superseded rows. With erasure
 //! (a shredded write or delete) every touched node on a shredded path, the top included, gets a
 //! fresh key: batch A writes the new rows, a journal and the pending pointer `p`; the new root
 //! record is stored (the commit point, and the moment the old keys become unrecoverable); batch B
@@ -18,14 +20,16 @@
 //! Large transactions spill unit rows early under journal rows; their keys stay in memory.
 
 use crate::btree::Page;
-use crate::backend::{Backend, BackendError, BackendView, KeyValue, WriteBatch, lock};
+use crate::backend::{Backend, BackendError, BackendView, WriteBatch, lock};
 use crate::codec::{R, W};
 use crate::root::{RootRecord, RootStorage};
 use crate::Error;
+use imbl::{OrdMap, OrdSet};
 use osis_base::BlobId;
 use osis_crypto::aead::{self, NONCE_LEN, TAG_LEN};
 use osis_crypto::{CryptoRngCore, Secret32, Zeroizing, padme};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Shape and budgets. `arity` and `page_max` are fixed when the store is created (stored in the
@@ -81,11 +85,11 @@ const JOURNAL: u8 = b'j';
 /// Journal index of a rotation's final record (spill records count up from 0).
 const FINAL: u32 = u32::MAX;
 
-fn unit_row(slot: u64, ver: u64) -> Vec<u8> {
-    W::new().u8(b'u').u64(slot).u64(ver).take()
+fn unit_row(part: u8, slot: u64, ver: u64) -> Vec<u8> {
+    W::new().u8(b'u').u8(part).u64(slot).u64(ver).take()
 }
-fn node_row(level: u32, idx: u64, ver: u64) -> Vec<u8> {
-    W::new().u8(b'n').u8(level as u8).u64(idx).u64(ver).take()
+fn node_row(part: u8, level: u32, idx: u64, ver: u64) -> Vec<u8> {
+    W::new().u8(b'n').u8(part).u8(level as u8).u64(idx).u64(ver).take()
 }
 fn top_row(ver: u64) -> Vec<u8> {
     W::new().u8(b't').u64(ver).take()
@@ -132,14 +136,11 @@ impl Node {
     }
 }
 
-/// Store-wide state kept in the top node.
+/// A part's state kept in the top row, beside its top node.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Meta {
-    pub arity: u32,
-    pub page_max: u32,
     pub next_slot: u64,
-    pub next_ver: u64,
-    /// Slot of the catalog table's root page (`u64::MAX` before the store layer sets it).
+    /// Slot of the catalog table's root page.
     pub catalog: u64,
     /// This open of the store has drawn its node log incarnation (nodelog.rs). Never encoded, so
     /// false after every open; carried in the transaction like the rest, so a transaction that
@@ -147,13 +148,35 @@ pub(crate) struct Meta {
     pub log_drawn: bool,
 }
 
-impl Meta {
-    const LEN: usize = 2 * 4 + 3 * 8;
-    fn encode(&self, w: &mut W) {
-        w.u32(self.arity).u32(self.page_max).u64(self.next_slot).u64(self.next_ver).u64(self.catalog);
+/// The top row: the file's shape and next version, then each part's meta and top node.
+struct Tops {
+    arity: u32,
+    page_max: u32,
+    next_ver: u64,
+    parts: Vec<(Meta, Arc<Node>)>,
+}
+
+impl Tops {
+    fn encode(&self) -> Zeroizing<Vec<u8>> {
+        let len = 3 * 4 + 8 + self.parts.iter().map(|(_, n)| 2 * 8 + n.len()).sum::<usize>();
+        let mut w = W(Vec::with_capacity(len));
+        w.u32(self.arity).u32(self.page_max).u64(self.next_ver).u32(self.parts.len() as u32);
+        for (m, n) in &self.parts {
+            w.u64(m.next_slot).u64(m.catalog);
+            n.encode(&mut w);
+        }
+        debug_assert_eq!(w.0.len(), len);
+        Zeroizing::new(w.0)
     }
-    fn decode(r: &mut R) -> Result<Meta, Error> {
-        Ok(Meta { arity: r.u32()?, page_max: r.u32()?, next_slot: r.u64()?, next_ver: r.u64()?, catalog: r.u64()?, log_drawn: false })
+    fn decode(b: &[u8]) -> Result<Tops, Error> {
+        let mut r = R::new(b);
+        let (arity, page_max, next_ver) = (r.u32()?, r.u32()?, r.u64()?);
+        let parts = (0..r.u32()?).map(|_| {
+            let meta = Meta { next_slot: r.u64()?, catalog: r.u64()?, log_drawn: false };
+            Ok((meta, Arc::new(Node::decode(&mut r, arity)?)))
+        }).collect::<Result<Vec<_>, Error>>()?;
+        r.end()?;
+        Ok(Tops { arity, page_max, next_ver, parts })
     }
 }
 
@@ -286,7 +309,7 @@ fn read_pointer(b: &[u8]) -> Result<(u64, u64), Error> {
 #[derive(Clone)]
 enum DirtyUnit {
     /// Written as bytes; `page`: those bytes decoded, when read as a table page.
-    Plain { data: Vec<u8>, shred: bool, page: Option<Arc<Page>> },
+    Plain { data: Arc<Vec<u8>>, shred: bool, page: Option<Arc<Page>> },
     /// A table page written, encoded (`len` bytes) only where its bytes are needed (a spill, the
     /// commit, a read of its bytes): a transaction changing one page many times encodes it once.
     Page { page: Arc<Page>, len: usize, shred: bool },
@@ -318,7 +341,7 @@ impl DirtyUnit {
     /// Its bytes, if written in this transaction and not spilled.
     fn plain(&self) -> Option<std::borrow::Cow<'_, [u8]>> {
         match self {
-            DirtyUnit::Plain { data, .. } => Some(std::borrow::Cow::Borrowed(data)),
+            DirtyUnit::Plain { data, .. } => Some(std::borrow::Cow::Borrowed(data.as_slice())),
             DirtyUnit::Page { page, len, .. } => {
                 let data = page.encode();
                 debug_assert_eq!(data.len(), *len);
@@ -329,134 +352,83 @@ impl DirtyUnit {
     }
 }
 
-/// A transaction's uncommitted changes.
+/// Changes not landed: a transaction's, on top of what those before it staged. Persistent maps,
+/// so a clone costs a pointer copy: a savepoint is one, a rollback puts it back, and a view of
+/// what is staged holds one.
 #[derive(Clone, Default)]
 pub(crate) struct Dirty {
-    /// Its version, taken when it first puts rows on the backend (a spill or its commit): a
-    /// transaction that stores nothing takes none, so the versions and the rows named by them
-    /// are a function of what was stored, not of how many transactions ran.
+    /// Its version, taken when it first puts rows on the backend (a spill or the landing): what
+    /// stores nothing takes none, so the versions and the rows named by them are a function of
+    /// what was stored, not of how many transactions ran.
     ver: Option<u64>,
     pub meta: Meta,
-    units: HashMap<u64, DirtyUnit>,
+    units: OrdMap<u64, DirtyUnit>,
     plain_bytes: usize,
     /// Blobs written (`Some`) or deleted (`None`), the last change of each.
-    blobs: HashMap<BlobId, Option<Vec<u8>>>,
+    blobs: OrdMap<BlobId, Option<Arc<Vec<u8>>>>,
     /// Spill journal records written (`0..spills`).
     spills: u32,
     /// Slots changed after spilling: their spilled row is rewritten at the next spill or the
-    /// commit, or deleted at commit if the slot is then deleted.
-    dead_spills: BTreeSet<u64>,
-    /// What the first change of each slot and blob under each open savepoint replaced, oldest
-    /// first (`DirtyMark`): bounded by what the savepoint touched, not by how often.
-    undo: Vec<DirtyUndo>,
-    /// The open savepoints, innermost last, each with the slots and blobs it has an `undo` entry
-    /// for. While any is open nothing spills (a rollback to one restores memory only).
-    open: Vec<(HashSet<u64>, HashSet<BlobId>)>,
-}
-
-/// A change undone by a rollback to a savepoint: what it replaced.
-#[derive(Clone)]
-enum DirtyUndo {
-    /// The slot's previous state, and whether it was in `dead_spills`.
-    Unit(u64, Option<DirtyUnit>, bool),
-    Blob(BlobId, Option<Option<Vec<u8>>>),
-}
-
-/// A savepoint of a transaction's changes (`Pager::mark`).
-pub(crate) struct DirtyMark {
-    undo: usize,
+    /// landing, or deleted there if the slot is then deleted.
+    dead_spills: OrdSet<u64>,
+    /// Changes made (`Transaction::wrote`): equal at two times, nothing changed between.
+    changes: u64,
+    /// Savepoints open: while any is, nothing spills (a rollback to one restores memory only).
     open: usize,
-    meta: Meta,
-    plain_bytes: usize,
 }
+
+/// A savepoint of a transaction's changes (`Dirty::mark`).
+pub(crate) struct DirtyMark(Dirty);
 
 impl Dirty {
-    pub fn is_empty(&self) -> bool {
-        self.units.is_empty() && self.blobs.is_empty() && self.spills == 0
+    /// Changes made so far, those staged before the transaction included.
+    pub fn changes(&self) -> u64 {
+        self.changes
     }
 
     /// Sets a slot's state, keeping `plain_bytes` and `dead_spills`.
     fn set_unit(&mut self, slot: u64, u: DirtyUnit) {
-        let dead = self.dead_spills.contains(&slot);
+        self.changes += 1;
         self.plain_bytes = self.plain_bytes.saturating_add(u.plain_len());
         let old = self.units.insert(slot, u);
         self.plain_bytes = self.plain_bytes.saturating_sub(old.as_ref().map_or(0, DirtyUnit::plain_len));
         if matches!(old, Some(DirtyUnit::Spilled { .. })) {
             self.dead_spills.insert(slot);
         }
-        if self.open.last_mut().is_some_and(|l| l.0.insert(slot)) {
-            self.undo.push(DirtyUndo::Unit(slot, old, dead));
-        }
     }
 
     fn set_blob(&mut self, id: BlobId, b: Option<Vec<u8>>) {
-        let old = self.blobs.insert(id, b);
-        if self.open.last_mut().is_some_and(|l| l.1.insert(id)) {
-            self.undo.push(DirtyUndo::Blob(id, old));
-        }
+        self.changes += 1;
+        self.blobs.insert(id, b.map(Arc::new));
     }
 
     /// Opens a savepoint.
     pub fn mark(&mut self) -> DirtyMark {
-        self.open.push(Default::default());
-        DirtyMark { undo: self.undo.len(), open: self.open.len(), meta: self.meta, plain_bytes: self.plain_bytes }
+        let m = DirtyMark(self.clone());
+        self.open += 1;
+        m
     }
 
     /// Closes savepoint `m` keeping its changes (an outer savepoint may still undo them).
     pub fn release(&mut self, m: DirtyMark) {
-        debug_assert_eq!(m.open, self.open.len(), "savepoints release innermost first");
-        let inner = self.open.pop().unwrap_or_default();
-        match self.open.last_mut() {
-            // its entries restore the outer one's values too: a slot unchanged since that mark
-            Some(outer) => {
-                outer.0.extend(inner.0);
-                outer.1.extend(inner.1);
-            }
-            None => self.undo.clear(),
-        }
+        debug_assert_eq!(m.0.open + 1, self.open, "savepoints release innermost first");
+        self.open = m.0.open;
     }
 
     /// Undoes every change since savepoint `m` and closes it.
     pub fn rollback_to(&mut self, m: DirtyMark) {
-        debug_assert_eq!(m.open, self.open.len(), "savepoints roll back innermost first");
-        while self.undo.len() > m.undo {
-            match self.undo.pop() {
-                Some(DirtyUndo::Unit(slot, old, dead)) => {
-                    match old {
-                        Some(u) => self.units.insert(slot, u),
-                        None => self.units.remove(&slot),
-                    };
-                    if dead {
-                        self.dead_spills.insert(slot);
-                    } else {
-                        self.dead_spills.remove(&slot);
-                    }
-                }
-                Some(DirtyUndo::Blob(id, old)) => {
-                    match old {
-                        Some(b) => self.blobs.insert(id, b),
-                        None => self.blobs.remove(&id),
-                    };
-                }
-                None => break,
-            }
-        }
-        self.meta = m.meta;
-        self.plain_bytes = m.plain_bytes;
-        self.open.pop();
-        if self.open.is_empty() {
-            self.undo.clear();
-        }
+        debug_assert_eq!(m.0.open + 1, self.open, "savepoints roll back innermost first");
+        *self = m.0;
     }
 
     pub fn open_savepoints(&self) -> usize {
-        self.open.len()
+        self.open
     }
 }
 
-/// Finishes or rolls back an interrupted commit and loads the committed top: (epoch, root key,
-/// top version, meta, top node). The stored shape overrides `cfg`'s.
-fn recover(backend: &mut dyn Backend, root: &mut dyn RootStorage, cfg: &mut StoreConfig) -> Result<(u64, Secret32, u64, Meta, Node), Error> {
+/// Finishes or rolls back an interrupted landing and loads the landed state: (epoch, root key,
+/// top version, tops). The stored shape overrides `cfg`'s.
+fn recover(backend: &mut dyn Backend, root: &mut dyn RootStorage, cfg: &mut StoreConfig) -> Result<(u64, Secret32, u64, Tops), Error> {
     root.repair().map_err(Error::Root)?;
     let rec = root.load().map_err(Error::Root)?.ok_or(Error::NoStore)?;
     if let Some(p) = backend.get(ROW_P)? {
@@ -464,7 +436,7 @@ fn recover(backend: &mut dyn Backend, root: &mut dyn RootStorage, cfg: &mut Stor
         // the root record stored was the commit point: finish, else roll back
         let committed = p_epoch == rec.epoch;
         let mut batch = WriteBatch::new();
-        for (k, v) in backend.scan_prefix(&W::new().u8(JOURNAL).u64(p_ver).0, usize::MAX)? {
+        for (k, v) in backend.scan_prefix(&W::new().u8(JOURNAL).u64(p_ver).u32(FINAL).0, usize::MAX)? {
             Journal::decode(&v)?.settle(committed, &mut batch);
             batch.delete(k);
         }
@@ -474,7 +446,7 @@ fn recover(backend: &mut dyn Backend, root: &mut dyn RootStorage, cfg: &mut Stor
         batch.delete(ROW_P.to_vec());
         backend.commit(batch)?;
     }
-    // Journals left by spills of transactions that never committed.
+    // Journals left by spills that never landed (a landing deletes its own).
     rollback(backend, &[JOURNAL])?;
     let (epoch, ver) = read_pointer(&backend.get(ROW_R)?.ok_or(Error::NoStore)?)?;
     if epoch != rec.epoch {
@@ -482,50 +454,174 @@ fn recover(backend: &mut dyn Backend, root: &mut dyn RootStorage, cfg: &mut Stor
     }
     let row = top_row(ver);
     let v = backend.get(&row)?.ok_or(Error::Corrupt("top node missing"))?;
-    let plain = Zeroizing::new(open(&rec.key, &row, &v)?);
-    let mut r = R::new(&plain);
-    let meta = Meta::decode(&mut r)?;
-    let top = Node::decode(&mut r, meta.arity)?;
-    r.end()?;
-    cfg.arity = meta.arity;
-    cfg.page_max = meta.page_max as usize;
+    let tops = Tops::decode(&Zeroizing::new(open(&rec.key, &row, &v)?))?;
+    cfg.arity = tops.arity;
+    cfg.page_max = tops.page_max as usize;
     cfg.validate()?;
-    Ok((epoch, rec.key, ver, meta, top))
+    Ok((epoch, rec.key, ver, tops))
 }
 
 /// A unit's plain bytes and, where it was read or written as a table page, the page decoded.
 type CachedUnit = (Vec<u8>, Option<Arc<Page>>);
 
-pub(crate) struct Pager {
+/// A store file, shared by its parts' pagers.
+pub(crate) struct File {
+    /// A durable write failed: the file is closed, and every call of every part fails `Broken`
+    /// until it is opened again, which reads what the disk holds (notes/local-store.md, Failed
+    /// writes).
+    closed: AtomicBool,
+    /// Commits are staged and nothing lands until `Pager::land` (`Store::stage`).
+    staging: AtomicBool,
+    at: Mutex<Landed>,
+}
+
+/// A file's backend and root, and what the last landing left there.
+struct Landed {
     backend: Box<dyn Backend>,
     root: Box<dyn RootStorage>,
-    cfg: StoreConfig,
     epoch: u64,
     root_key: Secret32,
     top_ver: u64,
-    /// Next transaction version (`Dirty::ver`): never repeats within a session, aborted ones that
-    /// spilled included.
+    /// Next version (`Dirty::ver`): never repeats within a session, those of transactions that
+    /// spilled and aborted included.
     next_ver: u64,
-    /// Versions of transactions that spilled and have not committed (aborted unless running).
+    parts: Vec<(Meta, Arc<Node>)>,
+}
+
+impl File {
+    fn at(&self) -> MutexGuard<'_, Landed> {
+        lock(&self.at)
+    }
+
+    pub fn closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
+    }
+
+    fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+    }
+
+    pub fn stage(&self, on: bool) {
+        self.staging.store(on, Ordering::SeqCst);
+    }
+
+    pub fn staging(&self) -> bool {
+        self.staging.load(Ordering::SeqCst)
+    }
+
+    pub fn epoch(&self) -> u64 {
+        self.at().epoch
+    }
+
+    /// `f` over the backend.
+    pub fn backend<T>(&self, f: impl FnOnce(&dyn Backend) -> T) -> T {
+        f(&*self.at().backend)
+    }
+
+    fn check(&self) -> Result<(), Error> {
+        if self.closed() { Err(Error::Broken) } else { Ok(()) }
+    }
+
+    /// `d`'s version, taken now if it has none (`Dirty::ver`).
+    fn ver(&self, d: &mut Dirty) -> u64 {
+        *d.ver.get_or_insert_with(|| {
+            let mut at = self.at();
+            let v = at.next_ver;
+            at.next_ver += 1;
+            v
+        })
+    }
+
+    fn seal(&self, key: &Secret32, row: &[u8], plaintext: &[u8], rng: &mut dyn CryptoRngCore) -> Result<Vec<u8>, Error> {
+        let v = seal(key, row, plaintext, rng)?;
+        #[cfg(debug_assertions)]
+        self.at().backend.note_sealed(&v, key.expose());
+        Ok(v)
+    }
+
+    /// Commits `batch`; a failure closes the file.
+    fn write(&self, batch: WriteBatch) -> Result<(), Error> {
+        self.at().backend.commit(batch).map_err(Error::from).inspect_err(|_| self.close())
+    }
+
+    /// Tests only (`Store::test_copy`): one copy for every part inside a world copy.
+    fn test_copy(self: &Arc<File>) -> Result<Arc<File>, Error> {
+        if let Some(f) = osis_base::copying::found(self) {
+            return Ok(f);
+        }
+        let none = || Error::Misuse("test copy: the backend or root has none");
+        let copy = {
+            let at = self.at();
+            let backend = at.backend.test_copy_boxed().ok_or_else(none)?;
+            let root = at.root.test_copy_boxed().ok_or_else(none)?;
+            Landed { backend, root, epoch: at.epoch, root_key: at.root_key.clone(), top_ver: at.top_ver, next_ver: at.next_ver, parts: at.parts.clone() }
+        };
+        Ok(osis_base::copying::remap(self, |f| File { closed: AtomicBool::new(f.closed()), staging: AtomicBool::new(f.staging()), at: Mutex::new(copy) }))
+    }
+}
+
+/// Where a pager's rows are.
+#[derive(Clone)]
+enum Rows {
+    File(Arc<File>),
+    /// A view's (`Committed`): what it decrypts is kept in the views' cache, and it writes
+    /// nothing.
+    View { rows: Arc<dyn BackendView>, epoch: u64, cache: Arc<ViewCache> },
+}
+
+impl Rows {
+    fn get(&self, row: &[u8]) -> Result<Option<Vec<u8>>, Error> {
+        Ok(match self {
+            Rows::File(f) => f.at().backend.get(row)?,
+            Rows::View { rows, .. } => rows.get(row)?,
+        })
+    }
+    fn read_blob(&self, id: &BlobId, offset: u64, len: usize) -> Result<Option<Vec<u8>>, Error> {
+        Ok(match self {
+            Rows::File(f) => f.at().backend.read_blob(id, offset, len)?,
+            Rows::View { rows, .. } => rows.read_blob(id, offset, len)?,
+        })
+    }
+    fn blob_len(&self, id: &BlobId) -> Result<Option<u64>, Error> {
+        Ok(match self {
+            Rows::File(f) => f.at().backend.blob_len(id)?,
+            Rows::View { rows, .. } => rows.blob_len(id)?,
+        })
+    }
+}
+
+/// One part of a store file: its units and key tree.
+pub(crate) struct Pager {
+    rows: Rows,
+    part: u8,
+    cfg: StoreConfig,
+    /// Versions of transactions that spilled and did not commit (aborted unless running), or
+    /// staged and not landed.
     open_spills: BTreeSet<u64>,
     meta: Meta,
     top: Arc<Node>,
-    /// Committed tree nodes below the top by (level, index); `None`: absent.
+    /// What the transactions committed since the last landing wrote: the next one builds on it.
+    staged: Option<Dirty>,
+    /// Landed tree nodes below the top by (level, index); `None`: absent.
     nodes: HashMap<(u32, u64), Option<Arc<Node>>>,
-    /// Committed units read or written: their plain bytes and, for one read as a table page,
+    /// Landed units read or written: their plain bytes and, for one read as a table page,
     /// the page decoded (`page`). Bounded by `unit_cache_bytes` (`cached_bytes`).
     units: HashMap<u64, CachedUnit>,
     unit_bytes: usize,
     /// Table pages decoded since the open (`Store::pages_decoded`).
     decoded: u64,
-    /// A durable write failed: the store is closed, and every call fails `Broken` until it is
-    /// opened again, which reads what the disk holds (notes/local-store.md, Failed writes).
-    closed: bool,
     /// `Store::committed`.
     committed: u64,
-    /// A view's pager (`Pager::view`): what it decrypts is kept in the views' cache, and it
-    /// writes nothing.
-    view: Option<Arc<ViewCache>>,
+}
+
+/// What a part's landing writes besides its rows (`Pager::seal_changes`), kept once it landed.
+struct Sealed {
+    top: Node,
+    meta: Meta,
+    /// It shreds: the root key goes.
+    rotating: bool,
+    nodes: Vec<((u32, u64), Option<Node>)>,
+    units: Vec<(u64, Option<CachedUnit>)>,
 }
 
 /// What reads at views (`Store::view`) keep of what they decrypt, shared by every view of one
@@ -562,126 +658,108 @@ impl ViewCache {
     }
 }
 
-/// The rows of a view's pager: a backend view, which takes no write.
-struct ViewRows(Arc<dyn BackendView>);
-
-impl Backend for ViewRows {
-    fn view(&self) -> Result<Arc<dyn BackendView>, BackendError> {
-        Ok(self.0.clone())
-    }
-    fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, BackendError> {
-        self.0.get(key)
-    }
-    fn scan(&self, start: &[u8], end: Option<&[u8]>, limit: usize) -> Result<Vec<KeyValue>, BackendError> {
-        self.0.scan(start, end, limit)
-    }
-    fn commit(&mut self, _: WriteBatch) -> Result<(), BackendError> {
-        Err(BackendError::Io("a store view is read only".into()))
-    }
-    fn read_blob(&self, id: &BlobId, offset: u64, len: usize) -> Result<Option<Vec<u8>>, BackendError> {
-        self.0.read_blob(id, offset, len)
-    }
-    fn blob_len(&self, id: &BlobId) -> Result<Option<u64>, BackendError> {
-        self.0.blob_len(id)
-    }
-}
-
-/// A view's pager holds no root: it reads under the root key the view began with.
-struct NoRoot;
-
-impl RootStorage for NoRoot {
-    fn load(&self) -> Result<Option<RootRecord>, BackendError> {
-        Ok(None)
-    }
-    fn store(&mut self, _: &RootRecord) -> Result<(), BackendError> {
-        Err(BackendError::Io("a store view is read only".into()))
-    }
-    fn erase(&mut self) -> Result<(), BackendError> {
-        Err(BackendError::Io("a store view is read only".into()))
-    }
-}
-
-/// The committed store as one commit left it (`Pager::committed`): what a view's pagers read.
+/// A part as its last commit left it, landed or not (`Pager::committed`): what a view's pagers
+/// read.
 #[derive(Clone)]
 pub(crate) struct Committed {
-    rows: Arc<dyn BackendView>,
+    rows: Rows,
+    part: u8,
     cfg: StoreConfig,
-    epoch: u64,
-    root_key: Secret32,
-    top_ver: u64,
     meta: Meta,
     top: Arc<Node>,
-    cache: Arc<ViewCache>,
+    staged: Option<Dirty>,
 }
 
 impl Committed {
     /// A pager reading it, its own caches empty (the views' cache shared).
     pub fn pager(&self) -> Pager {
-        let mut p = Pager::new(Box::new(ViewRows(self.rows.clone())), Box::new(NoRoot), self.cfg, self.epoch, self.root_key.clone(), self.top_ver, self.meta, self.top.clone());
-        p.view = Some(self.cache.clone());
+        let mut p = Pager::new(self.rows.clone(), self.part, self.cfg, (self.meta, self.top.clone()));
+        p.staged = self.staged.clone();
         p
     }
 }
 
 impl Pager {
-    /// Creates a store whose catalog root (slot 0) holds `catalog`, in one batch, then stores
-    /// the root record: a crash before that leaves no root, and `create` can run again.
-    /// Refuses if the root storage already holds a root.
-    pub fn create(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, catalog: Vec<u8>, rng: &mut dyn CryptoRngCore) -> Result<Pager, Error> {
+    /// Creates a store file of `N` parts, each with a catalog root (slot 0) holding `catalog`, in
+    /// one batch, then stores the root record: a crash before that leaves no root, and `create`
+    /// can run again. Refuses if the root storage already holds a root.
+    pub fn create<const N: usize>(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, catalog: Vec<u8>, rng: &mut dyn CryptoRngCore) -> Result<[Pager; N], Error> {
         cfg.validate()?;
         if root.load().map_err(Error::Root)?.is_some() {
             return Err(Error::Exists);
         }
-        let root_key = Secret32::random(rng);
-        let page_max = u32::try_from(cfg.page_max).map_err(|_| Error::Misuse("config"))?;
-        let meta = Meta { arity: cfg.arity, page_max, next_slot: 0, next_ver: 1, catalog: u64::MAX, log_drawn: false };
-        let mut p = Pager::new(backend, root, cfg, 1, root_key, 0, meta, Arc::default());
-        let mut d = p.begin()?;
-        let slot = p.alloc(&mut d)?;
-        p.txn_write(&mut d, slot, catalog, false, rng)?;
-        d.meta.catalog = slot;
-        p.commit(d, rng)?;
-        let record = RootRecord { epoch: 1, key: p.root_key.clone() };
-        p.root.store(&record).map_err(Error::Root)?;
-        Ok(p)
+        let file = Landed { backend, root, epoch: 1, root_key: Secret32::random(rng), top_ver: 0, next_ver: 1, parts: vec![Default::default(); N] };
+        let mut parts = Pager::parts::<N>(file, cfg)?;
+        for p in &mut parts {
+            let mut d = p.begin()?;
+            let slot = p.alloc(&mut d)?;
+            p.txn_write(&mut d, slot, catalog.clone(), false, rng)?;
+            d.meta.catalog = slot;
+            p.stage(d, rng)?;
+        }
+        Pager::land(&mut parts.each_mut(), rng)?;
+        if let Some(Rows::File(f)) = parts.first().map(|p| &p.rows) {
+            let mut at = f.at();
+            let record = RootRecord { epoch: at.epoch, key: at.root_key.clone() };
+            at.root.store(&record).map_err(Error::Root)?;
+        }
+        Ok(parts)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn new(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, epoch: u64, root_key: Secret32, top_ver: u64, meta: Meta, top: Arc<Node>) -> Pager {
-        Pager { backend, root, cfg, epoch, root_key, top_ver, next_ver: meta.next_ver, open_spills: BTreeSet::new(), meta, top, nodes: HashMap::new(), units: HashMap::new(), unit_bytes: 0, decoded: 0, closed: false, committed: 0, view: None }
+    /// The pagers of the parts of `file`.
+    fn parts<const N: usize>(file: Landed, cfg: StoreConfig) -> Result<[Pager; N], Error> {
+        let parts = file.parts.clone();
+        let file = Arc::new(File { closed: AtomicBool::new(false), staging: AtomicBool::new(false), at: Mutex::new(file) });
+        let pagers: Vec<Pager> = parts.into_iter().zip(0..).map(|(top, i)| Pager::new(Rows::File(file.clone()), i, cfg, top)).collect();
+        pagers.try_into().map_err(|_| Error::Misuse("a store file of another number of parts"))
     }
 
-    /// The committed store as it stands, for views (`Committed`), the views' cache `cache`: its
-    /// backend's view, the root key and top. Between transactions only (`begin` rolls back
-    /// spills, which a view never reads anyway).
+    fn new(rows: Rows, part: u8, cfg: StoreConfig, (meta, top): (Meta, Arc<Node>)) -> Pager {
+        Pager { rows, part, cfg, open_spills: BTreeSet::new(), meta, top, staged: None, nodes: HashMap::new(), units: HashMap::new(), unit_bytes: 0, decoded: 0, committed: 0 }
+    }
+
+    /// The part as it stands, for views (`Committed`), the views' cache `cache`.
     pub fn committed(&self, cache: &Arc<ViewCache>) -> Result<Committed, Error> {
         self.check()?;
-        Ok(Committed { rows: self.backend.view()?, cfg: self.cfg, epoch: self.epoch, root_key: self.root_key.clone(), top_ver: self.top_ver, meta: self.meta, top: self.top.clone(), cache: cache.clone() })
+        let rows = match &self.rows {
+            Rows::File(f) => {
+                let at = f.at();
+                Rows::View { rows: at.backend.view()?, epoch: at.epoch, cache: cache.clone() }
+            }
+            v => v.clone(),
+        };
+        Ok(Committed { rows, part: self.part, cfg: self.cfg, meta: self.meta, top: self.top.clone(), staged: self.staged.clone() })
     }
 
-    /// Opens a store, finishing or rolling back an interrupted commit. The stored shape wins
-    /// over `cfg.arity` and `cfg.page_max`.
-    pub fn open(mut backend: Box<dyn Backend>, mut root: Box<dyn RootStorage>, mut cfg: StoreConfig) -> Result<Pager, Error> {
-        let (epoch, key, ver, meta, top) = recover(&mut *backend, &mut *root, &mut cfg)?;
-        Ok(Pager::new(backend, root, cfg, epoch, key, ver, meta, Arc::new(top)))
+    /// Opens a store file of `N` parts, finishing or rolling back an interrupted landing. The
+    /// stored shape wins over `cfg.arity` and `cfg.page_max`.
+    pub fn open<const N: usize>(mut backend: Box<dyn Backend>, mut root: Box<dyn RootStorage>, mut cfg: StoreConfig) -> Result<[Pager; N], Error> {
+        let (epoch, root_key, top_ver, t) = recover(&mut *backend, &mut *root, &mut cfg)?;
+        Pager::parts(Landed { backend, root, epoch, root_key, top_ver, next_ver: t.next_ver, parts: t.parts }, cfg)
     }
 
-    /// Commits landed since the open.
+    /// The file; `Misuse` on a view's pager, which writes nothing.
+    pub fn file(&self) -> Result<&Arc<File>, Error> {
+        match &self.rows {
+            Rows::File(f) => Ok(f),
+            Rows::View { .. } => Err(Error::Misuse("a write on a store view")),
+        }
+    }
+
+    /// Transactions committed since the open that changed anything.
     pub fn committed_count(&self) -> u64 {
         self.committed
     }
 
-    /// Whether a durable write failed since the open (`closed`).
+    /// Whether a durable write failed since the open (`File::closed`).
     pub fn closed(&self) -> bool {
-        self.closed
+        self.check().is_err()
     }
 
     /// Tests only (`Store::test_copy`).
     pub fn test_copy(&self) -> Result<Pager, Error> {
-        let none = || Error::Misuse("test copy: the backend or root has none");
-        let backend = self.backend.test_copy_boxed().ok_or_else(none)?;
-        let root = self.root.test_copy_boxed().ok_or_else(none)?;
-        Ok(Pager { backend, root, root_key: self.root_key.clone(), open_spills: self.open_spills.clone(), top: self.top.clone(), nodes: self.nodes.clone(), units: self.units.clone(), view: self.view.clone(), ..*self })
+        let rows = Rows::File(self.file()?.test_copy()?);
+        Ok(Pager { rows, open_spills: self.open_spills.clone(), top: self.top.clone(), staged: self.staged.clone(), nodes: self.nodes.clone(), units: self.units.clone(), ..*self })
     }
 
     pub fn cfg(&self) -> &StoreConfig {
@@ -690,22 +768,19 @@ impl Pager {
     pub fn meta(&self) -> Meta {
         self.meta
     }
-    pub fn epoch(&self) -> u64 {
-        self.epoch
-    }
-    pub fn backend(&self) -> &dyn Backend {
-        &*self.backend
-    }
     fn check(&self) -> Result<(), Error> {
-        if self.closed { Err(Error::Broken) } else { Ok(()) }
+        match &self.rows {
+            Rows::File(f) => f.check(),
+            Rows::View { .. } => Ok(()),
+        }
     }
 
     fn arity(&self) -> u64 {
-        u64::from(self.meta.arity)
+        u64::from(self.cfg.arity)
     }
     /// The committed tree's top level (its leaves, the unit keys, sit in level 0's nodes).
     fn top_level(&self) -> u32 {
-        height(self.meta.arity, self.meta.next_slot) - 1
+        height(self.cfg.arity, self.meta.next_slot) - 1
     }
 
     /// Loads the committed node (level, idx) into the cache; false if absent. At and above the
@@ -723,11 +798,11 @@ impl Pager {
             Some(e) => match self.view_cache().and_then(|c| c.nodes.get(&(level, idx, e.ver)).cloned()) {
                 Some(n) => Some(n),
                 None => {
-                    let row = node_row(level, idx, e.ver);
-                    let v = self.backend.get(&row)?.ok_or(Error::Corrupt("tree node missing"))?;
+                    let row = node_row(self.part, level, idx, e.ver);
+                    let v = self.rows.get(&row)?.ok_or(Error::Corrupt("tree node missing"))?;
                     let plain = Zeroizing::new(open(&e.key, &row, &v)?);
                     let mut r = R::new(&plain);
-                    let n = Arc::new(Node::decode(&mut r, self.meta.arity)?);
+                    let n = Arc::new(Node::decode(&mut r, self.cfg.arity)?);
                     r.end()?;
                     let max = self.cfg.node_cache;
                     if let Some(mut c) = self.view_cache() {
@@ -754,7 +829,10 @@ impl Pager {
 
     /// The views' cache, for a view's pager at its epoch (`ViewCache::at`).
     fn view_cache(&self) -> Option<MutexGuard<'_, ViewCached>> {
-        self.view.as_ref().and_then(|c| c.at(self.epoch))
+        match &self.rows {
+            Rows::View { cache, epoch, .. } => cache.at(*epoch),
+            Rows::File(_) => None,
+        }
     }
 
     /// The committed entry for child `child` of node (level, idx).
@@ -772,15 +850,15 @@ impl Pager {
     /// Committed bytes of unit `slot`.
     pub fn read(&mut self, slot: u64) -> Result<Option<Vec<u8>>, Error> {
         self.check()?;
-        if self.view.is_some() {
+        if self.is_view() {
             return Ok(self.view_unit(slot, false)?.map(|u| u.0));
         }
         if let Some(u) = self.units.get(&slot) {
             return Ok(Some(u.0.clone()));
         }
         let Some(e) = self.unit_entry(slot)? else { return Ok(None) };
-        let row = unit_row(slot, e.ver);
-        let v = self.backend.get(&row)?.ok_or(Error::Corrupt("unit missing"))?;
+        let row = unit_row(self.part, slot, e.ver);
+        let v = self.rows.get(&row)?.ok_or(Error::Corrupt("unit missing"))?;
         let plain = open(&e.key, &row, &v)?;
         self.cache_unit(slot, plain.clone());
         Ok(Some(plain))
@@ -794,8 +872,8 @@ impl Pager {
         if let Some(u) = self.view_cache().and_then(|c| c.units.get(&k).cloned()).filter(|u| !page || u.1.is_some()) {
             return Ok(Some(u));
         }
-        let row = unit_row(slot, e.ver);
-        let v = self.backend.get(&row)?.ok_or(Error::Corrupt("unit missing"))?;
+        let row = unit_row(self.part, slot, e.ver);
+        let v = self.rows.get(&row)?.ok_or(Error::Corrupt("unit missing"))?;
         let plain = open(&e.key, &row, &v)?;
         let p = match page {
             true => Some(Arc::new(self.decode(&plain)?)),
@@ -843,7 +921,7 @@ impl Pager {
     /// The table page committed unit `slot` holds, decoded once while the unit stays cached.
     fn page(&mut self, slot: u64) -> Result<Arc<Page>, Error> {
         self.check()?;
-        if self.view.is_some() {
+        if self.is_view() {
             return self.view_unit(slot, true)?.and_then(|u| u.1).ok_or(Error::Corrupt("table page missing"));
         }
         if let Some((_, Some(p))) = self.units.get(&slot) {
@@ -874,7 +952,7 @@ impl Pager {
     pub fn txn_page(&mut self, d: &mut Dirty, slot: u64) -> Result<Arc<Page>, Error> {
         match d.units.get_mut(&slot) {
             Some(DirtyUnit::Plain { page: Some(p), .. }) => Ok(p.clone()),
-            Some(DirtyUnit::Plain { data, page, .. }) => Ok(page.insert(Arc::new(self.decode(data)?)).clone()),
+            Some(DirtyUnit::Plain { data, page, .. }) => Ok(page.insert(Arc::new(self.decode(data.as_slice())?)).clone()),
             Some(DirtyUnit::Page { page, .. }) => Ok(page.clone()),
             Some(DirtyUnit::Taken { .. }) => Err(Error::Corrupt("table page left out for change")),
             Some(_) => {
@@ -910,36 +988,30 @@ impl Pager {
         self.spill_if_due(d, rng)
     }
 
-    /// Starts a transaction, first rolling back the spills of aborted transactions.
+    /// Starts a transaction on what is staged, first rolling back the spills of aborted ones.
     pub fn begin(&mut self) -> Result<Dirty, Error> {
-        if self.view.is_some() {
-            return Ok(self.view_dirty());
+        if self.is_view() {
+            return Ok(self.at_commit());
         }
         self.check()?;
-        for ver in std::mem::take(&mut self.open_spills) {
-            rollback(&mut *self.backend, &W::new().u8(JOURNAL).u64(ver).take()).inspect_err(|_| self.closed = true)?;
+        let kept = self.staged.as_ref().and_then(|d| d.ver);
+        let aborted: Vec<u64> = self.open_spills.iter().copied().filter(|v| Some(*v) != kept).collect();
+        for ver in aborted {
+            let f = self.file()?;
+            rollback(&mut *f.at().backend, &W::new().u8(JOURNAL).u64(ver).take()).inspect_err(|_| f.close())?;
+            self.open_spills.remove(&ver);
         }
-        Ok(Dirty { meta: self.meta, ..Dirty::default() })
+        Ok(self.at_commit())
     }
 
-    /// A view's pager's transaction: never committed (`ViewRows`), and no begin's recovery or
-    /// rollback of spills.
-    pub fn view_dirty(&self) -> Dirty {
-        Dirty { meta: self.meta, ..Dirty::default() }
+    /// The part as its last commit left it: where a transaction starts.
+    pub fn at_commit(&self) -> Dirty {
+        self.staged.clone().unwrap_or_else(|| Dirty { meta: self.meta, ..Dirty::default() })
     }
 
     /// Whether this is a view's pager, which writes nothing.
     pub fn is_view(&self) -> bool {
-        self.view.is_some()
-    }
-
-    /// `d`'s version, taken now if it has none (`Dirty::ver`).
-    fn ver(&mut self, d: &mut Dirty) -> u64 {
-        *d.ver.get_or_insert_with(|| {
-            let v = self.next_ver;
-            self.next_ver += 1;
-            v
-        })
+        matches!(self.rows, Rows::View { .. })
     }
 
     pub fn alloc(&self, d: &mut Dirty) -> Result<u64, Error> {
@@ -955,8 +1027,8 @@ impl Pager {
             Some(u @ (DirtyUnit::Plain { .. } | DirtyUnit::Page { .. })) => Ok(u.plain().map(|b| b.into_owned())),
             Some(DirtyUnit::Deleted { .. }) => Ok(None),
             Some(DirtyUnit::Spilled { key, .. }) => {
-                let row = unit_row(slot, d.ver.ok_or(Error::Corrupt("spilled with no version"))?);
-                let v = self.backend.get(&row)?.ok_or(Error::Corrupt("spilled unit missing"))?;
+                let row = unit_row(self.part, slot, d.ver.ok_or(Error::Corrupt("spilled with no version"))?);
+                let v = self.rows.get(&row)?.ok_or(Error::Corrupt("spilled unit missing"))?;
                 open(key, &row, &v).map(Some)
             }
             None => self.read(slot),
@@ -967,7 +1039,7 @@ impl Pager {
     pub fn txn_write(&mut self, d: &mut Dirty, slot: u64, data: Vec<u8>, shred: bool, rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
         self.check()?;
         let shred = shred || d.units.get(&slot).is_some_and(DirtyUnit::shred);
-        d.set_unit(slot, DirtyUnit::Plain { data, shred, page: None });
+        d.set_unit(slot, DirtyUnit::Plain { data: Arc::new(data), shred, page: None });
         self.spill_if_due(d, rng)
     }
 
@@ -988,10 +1060,11 @@ impl Pager {
         d.set_blob(id, None);
     }
 
-    /// Spills when the unspilled bytes passed `spill_bytes` and no savepoint is open (spilled rows
-    /// are on the backend, out of a rollback's reach); a savepoint's release spills what waited.
+    /// Spills when the unspilled bytes passed `spill_bytes`, where a rollback could still take the
+    /// spill back whole: no savepoint is open (one's release spills what waited), nor is anything
+    /// staged under the transaction (its commit spills, `stage`).
     pub fn spill_if_due(&mut self, d: &mut Dirty, rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
-        if d.plain_bytes > self.cfg.spill_bytes && d.open.is_empty() {
+        if d.plain_bytes > self.cfg.spill_bytes && d.open == 0 && self.staged.is_none() {
             self.spill(d, rng)?;
         }
         Ok(())
@@ -1002,7 +1075,7 @@ impl Pager {
         self.check()?;
         match d.blobs.get(id) {
             Some(b) => Ok(b.as_ref().map(|b| crate::backend::blob_slice(b, offset, len))),
-            None => Ok(self.backend.read_blob(id, offset, len)?),
+            None => self.rows.read_blob(id, offset, len),
         }
     }
 
@@ -1011,144 +1084,253 @@ impl Pager {
         self.check()?;
         match d.blobs.get(id) {
             Some(b) => Ok(b.as_ref().map(|b| b.len() as u64)),
-            None => Ok(self.backend.blob_len(id)?),
+            None => self.rows.blob_len(id),
         }
     }
 
     /// `seal`, the key noted to the backend in debug builds (the forensic attack,
     /// `Backend::note_sealed`).
     fn seal(&self, key: &Secret32, row: &[u8], plaintext: &[u8], rng: &mut dyn CryptoRngCore) -> Result<Vec<u8>, Error> {
-        let v = seal(key, row, plaintext, rng)?;
-        #[cfg(debug_assertions)]
-        self.backend.note_sealed(&v, key.expose());
-        Ok(v)
+        self.file()?.seal(key, row, plaintext, rng)
     }
 
     /// Writes plain units and blobs early, under a journal record.
     fn spill(&mut self, d: &mut Dirty, rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
-        let ver = self.ver(d);
+        let file = self.file()?.clone();
+        let ver = file.ver(d);
         let mut batch = WriteBatch::new();
         let mut j = Journal::default();
-        // a page out for change stays: the operation that took it writes it back
         // in slot order, as each draws a key: equal transactions write alike
-        let mut units: Vec<(&u64, &mut DirtyUnit)> = d.units.iter_mut().collect();
-        units.sort_unstable_by_key(|x| *x.0);
-        for (slot, u) in units {
+        let mut spilled = Vec::new();
+        for (slot, u) in &d.units {
+            // a page out for change stays: the operation that took it writes it back
             let Some(data) = u.plain() else { continue };
             let key = Secret32::random(rng);
-            let row = unit_row(*slot, ver);
-            let sealed = self.seal(&key, &row, &data, rng)?;
-            drop(data);
-            batch.put(row.clone(), sealed);
+            let row = unit_row(self.part, *slot, ver);
+            batch.put(row.clone(), self.seal(&key, &row, &data, rng)?);
             j.new_rows.push(row);
-            *u = DirtyUnit::Spilled { key, shred: u.shred() };
+            spilled.push((*slot, DirtyUnit::Spilled { key, shred: u.shred() }));
         }
-        debug_assert!(d.open.is_empty(), "a spill under a savepoint");
-        let mut puts: Vec<BlobId> = d.blobs.iter().filter(|(_, b)| b.is_some()).map(|(id, _)| *id).collect();
-        puts.sort_unstable();
+        debug_assert!(d.open == 0, "a spill under a savepoint");
+        d.units.extend(spilled);
+        let puts: Vec<BlobId> = d.blobs.iter().filter(|(_, b)| b.is_some()).map(|(id, _)| *id).collect();
         for id in puts {
             let Some(Some(bytes)) = d.blobs.remove(&id) else { continue };
             // A blob already there (content-addressed re-put) survives a rollback.
-            if self.backend.blob_len(&id)?.is_none() {
+            if self.rows.blob_len(&id)?.is_none() {
                 j.new_blobs.push(id);
             }
-            batch.put_blob(id, bytes);
+            batch.put_blob(id, Arc::unwrap_or_clone(bytes));
         }
         batch.put(journal_row(ver, d.spills), j.encode());
         self.open_spills.insert(ver);
         d.spills += 1;
         d.plain_bytes = 0;
-        self.backend.commit(batch).map_err(Error::from).inspect_err(|_| self.closed = true)?;
-        Ok(())
+        file.write(batch)
     }
 
-    /// Commits a transaction (module doc for the protocol). The result is the outcome. A commit
-    /// that fails closes the store (`closed`) and reads its outcome as `open` would: `Ok` if it
-    /// landed (a rotation whose root record was stored did), else its error. If a backend sync
-    /// failed, or reading the outcome fails, the outcome is unknown: `Unknown`.
-    pub fn commit(&mut self, mut d: Dirty, rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
+    /// Commits a transaction: staged (`stage`), and landed at once unless the file
+    /// stages (`Store::stage`).
+    pub fn commit(&mut self, d: Dirty, rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
+        self.stage(d, rng)?;
+        match self.file()?.staging() {
+            true => Ok(()),
+            false => Pager::land(&mut [self], rng),
+        }
+    }
+
+    /// Takes a transaction's changes as the part's: the next transaction and every view starts
+    /// from them.
+    fn stage(&mut self, mut d: Dirty, rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
         self.check()?;
-        if d.is_empty() && d.meta == self.meta {
+        let was = self.staged.as_ref().map_or((0, self.meta), |s| (s.changes, s.meta));
+        if (d.changes, d.meta) == was {
             return Ok(());
         }
         if d.units.values().any(|u| matches!(u, DirtyUnit::Taken { .. })) {
             return Err(Error::Corrupt("table page left out for change"));
         }
-        let ver = self.ver(&mut d);
-        let Err(e) = self.commit_inner(d, ver, rng) else {
-            self.committed += 1;
-            return Ok(());
-        };
-        self.closed = true;
+        if d.plain_bytes > self.cfg.spill_bytes && self.file()?.staging() {
+            self.spill(&mut d, rng)?;
+        }
+        self.staged = Some(d);
+        self.committed += 1;
+        Ok(())
+    }
+
+    /// Lands what `parts`, of one file, staged, whole or not at all (module doc for the protocol).
+    /// The result is the outcome. A landing that fails closes the file (`File::closed`) and reads
+    /// its outcome as `open` would: `Ok` if it landed (a rotation whose root record was stored
+    /// did), else its error. If a backend sync failed, or reading the outcome fails, the outcome
+    /// is unknown: `Unknown`.
+    pub fn land(parts: &mut [&mut Pager], rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
+        let Some(file) = parts.first().map(|p| p.file().cloned()).transpose()? else { return Ok(()) };
+        file.check()?;
+        let mut staged: Vec<(&mut Pager, Dirty)> = Vec::new();
+        for p in parts {
+            if !Arc::ptr_eq(p.file()?, &file) {
+                return Err(Error::Misuse("landing parts of two store files"));
+            }
+            if let Some(d) = p.staged.take() {
+                staged.push((p, d));
+            }
+        }
+        // the newest version among the parts' names the landing
+        let Some(ver) = staged.iter_mut().map(|(_, d)| file.ver(d)).max() else { return Ok(()) };
+        osis_base::costs::count("store: landings", 1);
+        let Err(e) = Pager::land_inner(&file, staged, ver, rng) else { return Ok(()) };
+        file.close();
         if unsynced(&e) {
             return Err(Error::Unknown);
         }
         // what the backend reads is durable (`Backend::commit`)
-        let mut cfg = self.cfg;
-        match recover(&mut *self.backend, &mut *self.root, &mut cfg) {
-            Ok((_, _, top, ..)) if top == ver => {
-                self.committed += 1;
-                Ok(())
-            }
+        let mut at = file.at();
+        let Landed { backend, root, .. } = &mut *at;
+        match recover(&mut **backend, &mut **root, &mut StoreConfig::default()) {
+            Ok((_, _, top, _)) if top == ver => Ok(()),
             Ok(_) => Err(e),
             Err(_) => Err(Error::Unknown),
         }
     }
 
-    fn commit_inner(&mut self, mut d: Dirty, ver: u64, rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
-        let arity = self.arity();
+    fn land_inner(file: &File, staged: Vec<(&mut Pager, Dirty)>, ver: u64, rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
         let mut batch = WriteBatch::new();
         let mut j = Journal::default();
+        let mut sealed = Vec::new();
+        for (p, d) in staged {
+            let s = p.seal_changes(d, &mut batch, &mut j, rng)?;
+            sealed.push((p, s));
+        }
+        let (mut epoch, mut top_key, tops) = {
+            let at = file.at();
+            let mut parts = at.parts.clone();
+            for (p, s) in &mut sealed {
+                if let Some(x) = parts.get_mut(usize::from(p.part)) {
+                    *x = (s.meta, Arc::new(std::mem::take(&mut s.top)));
+                }
+            }
+            j.old_rows.push(top_row(at.top_ver));
+            let cfg = sealed.first().map(|(p, _)| p.cfg).unwrap_or_default();
+            let page_max = u32::try_from(cfg.page_max).map_err(|_| Error::Misuse("config"))?;
+            (at.epoch, at.root_key.clone(), Tops { arity: cfg.arity, page_max, next_ver: at.next_ver, parts })
+        };
+        let rotating = sealed.iter().any(|(_, s)| s.rotating);
+        if rotating {
+            top_key = Secret32::random(rng);
+        }
+        let row = top_row(ver);
+        batch.put(row.clone(), file.seal(&top_key, &row, &tops.encode(), rng)?);
+        j.new_rows.push(row);
+        // what a landing leaves: the superseded rows and blobs and the spills' journals gone, the
+        // pointer at its top
+        let settle = |b: &mut WriteBatch, epoch| {
+            j.settle(true, b);
+            b.put(ROW_R.to_vec(), pointer(epoch, ver));
+        };
+        {
+            let mut at = file.at();
+            if !rotating {
+                settle(&mut batch, epoch);
+                at.backend.commit(batch)?;
+            } else {
+                epoch += 1;
+                batch.put(journal_row(ver, FINAL), j.encode());
+                batch.put(ROW_P.to_vec(), pointer(epoch, ver));
+                at.backend.commit(batch)?;
+                at.root.store(&RootRecord { epoch, key: top_key.clone() }).map_err(Error::Root)?;
+                // Landed: the old root is gone. Clean up.
+                let mut b = WriteBatch::new();
+                settle(&mut b, epoch);
+                b.delete(journal_row(ver, FINAL));
+                b.delete(ROW_P.to_vec());
+                at.backend.commit(b)?;
+            }
+            at.root_key = top_key;
+            at.epoch = epoch;
+            at.top_ver = ver;
+            at.parts = tops.parts;
+        }
+        for (p, s) in sealed {
+            if let Some((meta, top)) = file.at().parts.get(usize::from(p.part)) {
+                (p.meta, p.top) = (Meta { log_drawn: s.meta.log_drawn, ..*meta }, top.clone());
+            }
+            p.open_spills.clear();
+            for (k, n) in s.nodes {
+                p.nodes.insert(k, n.map(Arc::new));
+            }
+            for (slot, data) in s.units {
+                match data {
+                    Some((data, page)) => {
+                        let n = data.len();
+                        p.cache_unit(slot, data);
+                        // the page the transaction wrote stays decoded beside its bytes
+                        if let (Some(page), Some(u)) = (page, p.units.get_mut(&slot)) {
+                            p.unit_bytes = p.unit_bytes.saturating_add(n.saturating_mul(2));
+                            u.1 = Some(page);
+                        }
+                    }
+                    None => {
+                        p.units.remove(&slot);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Seals what `d` changed, up its paths to the part's new top node: the rows and blobs to
+    /// write go to `batch`, each noted in `j` beside those they supersede.
+    fn seal_changes(&mut self, d: Dirty, batch: &mut WriteBatch, j: &mut Journal, rng: &mut dyn CryptoRngCore) -> Result<Sealed, Error> {
+        let part = self.part;
+        let ver = d.ver.ok_or(Error::Corrupt("landing with no version"))?;
+        let arity = self.arity();
         let mut changes: BTreeMap<u64, BTreeMap<u32, Option<Entry>>> = BTreeMap::new();
         let mut rotate: BTreeSet<u64> = BTreeSet::new();
         let mut cached: Vec<(u64, Option<CachedUnit>)> = Vec::new();
-        let mut units: Vec<(u64, DirtyUnit)> = d.units.drain().collect();
-        units.sort_by_key(|(s, _)| *s);
-        for (slot, u) in units {
+        for (slot, u) in d.units {
             let old = self.unit_entry(slot)?;
-            let row = unit_row(slot, ver);
+            let row = unit_row(part, slot, ver);
             let shred = u.shred();
-            let u = match u {
-                DirtyUnit::Page { page, len, shred } => {
+            let plain = match u {
+                DirtyUnit::Page { page, len, .. } => {
                     let data = page.encode();
                     debug_assert_eq!(data.len(), len);
-                    DirtyUnit::Plain { data, shred, page: Some(page) }
+                    Some((data, Some(page)))
                 }
-                u => u,
-            };
-            let entry = match u {
-                DirtyUnit::Plain { data, page, .. } => {
-                    let key = Secret32::random(rng);
-                    batch.put(row.clone(), self.seal(&key, &row, &data, rng)?);
-                    j.new_rows.push(row);
-                    cached.push((slot, Some((data, page))));
-                    Some(Entry { key, ver })
-                }
-                DirtyUnit::Page { .. } | DirtyUnit::Taken { .. } => return Err(Error::Corrupt("table page left out for change")),
+                DirtyUnit::Plain { data, page, .. } => Some((Arc::unwrap_or_clone(data), page)),
+                DirtyUnit::Taken { .. } => return Err(Error::Corrupt("table page left out for change")),
                 DirtyUnit::Spilled { key, .. } => {
                     cached.push((slot, None));
-                    Some(Entry { key, ver })
+                    changes.entry(slot / arity).or_default().insert((slot % arity) as u32, Some(Entry { key, ver }));
+                    None
                 }
                 DirtyUnit::Deleted { .. } => {
                     if d.dead_spills.contains(&slot) {
-                        j.old_rows.push(row);
+                        j.old_rows.push(row.clone());
                     }
                     cached.push((slot, None));
+                    if old.is_some() {
+                        changes.entry(slot / arity).or_default().insert((slot % arity) as u32, None);
+                    }
                     None
                 }
             };
-            if let Some(o) = &old {
-                j.old_rows.push(unit_row(slot, o.ver));
-                rotate.extend(shred.then_some(slot / arity));
-            } else if entry.is_none() {
-                continue;
+            if let Some((data, page)) = plain {
+                let key = Secret32::random(rng);
+                batch.put(row.clone(), self.seal(&key, &row, &data, rng)?);
+                j.new_rows.push(row);
+                cached.push((slot, Some((data, page))));
+                changes.entry(slot / arity).or_default().insert((slot % arity) as u32, Some(Entry { key, ver }));
             }
-            changes.entry(slot / arity).or_default().insert((slot % arity) as u32, entry);
+            if let Some(o) = &old {
+                j.old_rows.push(unit_row(part, slot, o.ver));
+                rotate.extend(shred.then_some(slot / arity));
+            }
         }
-        // slots this transaction allocated past the tree's cover add levels: the old top becomes
-        // node 0 of its level, under a fresh key, and new nodes 0 lead up to the new top
+        // slots allocated past the tree's cover add levels: the old top becomes node 0 of its
+        // level, under a fresh key, and new nodes 0 lead up to the new top
         let old_top = self.top_level();
-        let top_level = height(self.meta.arity, d.meta.next_slot) - 1;
+        let top_level = height(self.cfg.arity, d.meta.next_slot) - 1;
         let grows = top_level > old_top;
         let mut new_nodes: Vec<((u32, u64), Option<Node>)> = Vec::new();
         for level in 0..top_level {
@@ -1174,7 +1356,7 @@ impl Pager {
                 }
                 let rot = rotate.contains(&idx);
                 if let Some(o) = &old {
-                    j.old_rows.push(node_row(level, idx, o.ver));
+                    j.old_rows.push(node_row(part, level, idx, o.ver));
                 }
                 let entry = if node.entries.is_empty() {
                     new_nodes.push(((level, idx), None));
@@ -1184,7 +1366,7 @@ impl Pager {
                         Some(o) if !rot => o.key.clone(),
                         _ => Secret32::random(rng),
                     };
-                    let row = node_row(level, idx, ver);
+                    let row = node_row(part, level, idx, ver);
                     let mut w = W(Vec::with_capacity(node.len()));
                     node.encode(&mut w);
                     debug_assert_eq!(w.0.len(), node.len());
@@ -1214,87 +1396,25 @@ impl Pager {
                 None => top.entries.remove(&i),
             };
         }
-        let rotating = !rotate.is_empty();
-        let meta = Meta { next_ver: ver + 1, ..d.meta };
-        let top_key = if rotating { Secret32::random(rng) } else { self.root_key.clone() };
-        let top_row = top_row(ver);
-        let mut w = W(Vec::with_capacity(Meta::LEN + top.len()));
-        meta.encode(&mut w);
-        top.encode(&mut w);
-        debug_assert_eq!(w.0.len(), Meta::LEN + top.len());
-        let plain = Zeroizing::new(w.0);
-        batch.put(top_row.clone(), self.seal(&top_key, &top_row, &plain, rng)?);
-        j.new_rows.push(top_row);
-        j.old_rows.push(self::top_row(self.top_ver));
-        let mut blobs: Vec<(BlobId, Option<Vec<u8>>)> = d.blobs.drain().collect();
-        blobs.sort_unstable_by_key(|x| x.0);
-        for (id, b) in blobs {
+        for (id, b) in d.blobs {
             match b {
                 Some(bytes) => {
-                    if self.backend.blob_len(&id)?.is_none() {
+                    if self.rows.blob_len(&id)?.is_none() {
                         j.new_blobs.push(id);
                     }
-                    batch.put_blob(id, bytes);
+                    batch.put_blob(id, Arc::unwrap_or_clone(bytes));
                 }
                 None => j.old_blobs.push(id),
             }
         }
-        // what a committed transaction leaves: the superseded rows and blobs and its journals
-        // gone, the pointer at its top
-        let settle = |b: &mut WriteBatch, epoch| {
-            j.settle(true, b);
-            (0..d.spills).for_each(|k| b.delete(journal_row(ver, k)));
-            b.put(ROW_R.to_vec(), pointer(epoch, ver));
-        };
-        let mut epoch = self.epoch;
-        if !rotating {
-            settle(&mut batch, epoch);
-            self.backend.commit(batch)?;
-        } else {
-            epoch += 1;
-            batch.put(journal_row(ver, FINAL), j.encode());
-            batch.put(ROW_P.to_vec(), pointer(epoch, ver));
-            self.backend.commit(batch)?;
-            self.root.store(&RootRecord { epoch, key: top_key.clone() }).map_err(Error::Root)?;
-            // Committed: the old root is gone. Clean up.
-            let mut b = WriteBatch::new();
-            settle(&mut b, epoch);
-            b.delete(journal_row(ver, FINAL));
-            b.delete(ROW_P.to_vec());
-            self.backend.commit(b)?;
-        }
-        self.root_key = top_key;
-        self.epoch = epoch;
-        self.top = Arc::new(top);
-        self.top_ver = ver;
-        self.meta = meta;
-        self.open_spills.remove(&ver);
-        for (k, n) in new_nodes {
-            self.nodes.insert(k, n.map(Arc::new));
-        }
-        for (slot, data) in cached {
-            match data {
-                Some((data, page)) => {
-                    let n = data.len();
-                    self.cache_unit(slot, data);
-                    // the page the transaction wrote stays decoded beside its bytes
-                    if let (Some(page), Some(u)) = (page, self.units.get_mut(&slot)) {
-                        self.unit_bytes = self.unit_bytes.saturating_add(n.saturating_mul(2));
-                        u.1 = Some(page);
-                    }
-                }
-                None => {
-                    self.units.remove(&slot);
-                }
-            }
-        }
-        Ok(())
+        j.old_rows.extend((0..d.spills).map(|k| journal_row(ver, k)));
+        Ok(Sealed { top, meta: d.meta, rotating: !rotate.is_empty(), nodes: new_nodes, units: cached })
     }
 
     /// Every key the current tree yields (root, nodes, units): what an attacker holding the
     /// device now could start from. O(store); shredding tests only.
     pub fn forensic_keys(&mut self) -> Result<Vec<[u8; 32]>, Error> {
-        let mut out = vec![*self.root_key.expose()];
+        let mut out = vec![*self.file()?.at().root_key.expose()];
         let mut stack = vec![(self.top_level(), 0u64)];
         while let Some((level, idx)) = stack.pop() {
             if !self.ensure(level, idx)? {
@@ -1323,10 +1443,10 @@ pub(crate) fn forensic_open(row: &[u8], value: &[u8], key: &[u8; 32]) -> Option<
     open(&Secret32::from_bytes(*key), row, value).ok()
 }
 
-/// The slot of a unit row (`u slot ver`). Shredding tests only.
-pub(crate) fn forensic_unit_slot(row: &[u8]) -> Option<u64> {
+/// The part and slot of a unit row (`u part slot ver`). Shredding tests only.
+pub(crate) fn forensic_unit(row: &[u8]) -> Option<(u8, u64)> {
     let mut r = R::new(row);
-    (r.u8().ok()? == b'u').then(|| r.u64().ok()).flatten()
+    (r.u8().ok()? == b'u').then(|| Some((r.u8().ok()?, r.u64().ok()?))).flatten()
 }
 
 /// Whether a row is stored in the clear: the pointers `r`, `p` and journals `j`. Shredding
@@ -1335,19 +1455,17 @@ pub(crate) fn forensic_clear_row(row: &[u8]) -> bool {
     row == ROW_R || row == ROW_P || row.first() == Some(&JOURNAL)
 }
 
-/// The keys a decrypted tree-node row lists (top node: after the meta). Shredding tests only.
+/// The keys a decrypted tree-node row lists (the top row: every part's). Shredding tests only.
 pub(crate) fn forensic_node_keys(row: &[u8], plaintext: &[u8]) -> Vec<[u8; 32]> {
-    let mut r = R::new(plaintext);
-    let top = match row.first() {
-        Some(b't') => true,
-        Some(b'n') => false,
-        _ => return Vec::new(),
+    let nodes = match row.first() {
+        Some(b't') => Tops::decode(plaintext).map(|t| t.parts.into_iter().map(|p| p.1).collect()).unwrap_or_default(),
+        Some(b'n') => {
+            let mut r = R::new(plaintext);
+            Node::decode(&mut r, 65536).ok().filter(|_| r.is_empty()).map(Arc::new).into_iter().collect()
+        }
+        _ => Vec::new(),
     };
-    if top && Meta::decode(&mut r).is_err() {
-        return Vec::new();
-    }
-    let node = Node::decode(&mut r, 65536).ok().filter(|_| r.is_empty());
-    node.map(|n| n.entries.values().map(|e| *e.key.expose()).collect()).unwrap_or_default()
+    nodes.iter().flat_map(|n| n.entries.values().map(|e| *e.key.expose())).collect()
 }
 
 #[cfg(test)]
@@ -1363,7 +1481,7 @@ mod tests {
     fn fresh(cfg: StoreConfig) -> (Pager, MemoryBackend, MemoryRoot, SeededRng) {
         let (b, r) = (MemoryBackend::new(), MemoryRoot::new());
         let mut rng = SeededRng::from_u64(0);
-        let mut p = Pager::create(Box::new(b.clone()), Box::new(r.clone()), cfg, Vec::new(), &mut rng).unwrap();
+        let [mut p] = Pager::create(Box::new(b.clone()), Box::new(r.clone()), cfg, Vec::new(), &mut rng).unwrap();
         // Free the catalog slot: these tests use units only (slots from 1).
         let mut d = p.begin().unwrap();
         p.txn_delete(&mut d, 0, false);
@@ -1380,7 +1498,7 @@ mod tests {
     fn a_config_outside_its_shape_is_misuse() {
         let create = |arity, page_max| {
             let cfg = StoreConfig { arity, page_max, ..StoreConfig::default() };
-            Pager::create(Box::new(MemoryBackend::new()), Box::new(MemoryRoot::new()), cfg, Vec::new(), &mut SeededRng::from_u64(0)).err()
+            Pager::create::<1>(Box::new(MemoryBackend::new()), Box::new(MemoryRoot::new()), cfg, Vec::new(), &mut SeededRng::from_u64(0)).err()
         };
         for (arity, page_max) in [(1, 64), (65537, 64), (2, 63)] {
             assert!(matches!(create(arity, page_max), Some(Error::Misuse(_))), "{arity} {page_max}");
@@ -1429,7 +1547,7 @@ mod tests {
         let rec = r.load().unwrap().unwrap();
         drop(p);
         r.store(&RootRecord { epoch: rec.epoch + 1, key: rec.key }).unwrap();
-        assert!(matches!(Pager::open(Box::new(b), Box::new(r), small()), Err(Error::Corrupt(_))));
+        assert!(matches!(Pager::open::<1>(Box::new(b), Box::new(r), small()), Err(Error::Corrupt(_))));
     }
 
     // notes/local-store.md: a spilled transaction rolled back takes the blobs it added, never one
@@ -1463,7 +1581,7 @@ mod tests {
             p.txn_write(&mut d, s, vec![s as u8; [251, 250].get(s as usize - 1).copied().unwrap_or(100)], false, &mut rng).unwrap();
         }
         p.commit(d, &mut rng).unwrap();
-        let mut p = Pager::open(Box::new(b), Box::new(r), cfg).unwrap();
+        let [mut p] = Pager::open(Box::new(b), Box::new(r), cfg).unwrap();
         for &s in &slots {
             assert!(p.read(s).unwrap().is_some());
             assert!(p.unit_bytes <= 1000 && p.units.values().map(Pager::cached_bytes).sum::<usize>() == p.unit_bytes, "{} bytes", p.unit_bytes);
@@ -1513,7 +1631,7 @@ mod tests {
         let faults = crate::Faults::new();
         let (b, r) = (MemoryBackend::with_faults(faults.clone()), MemoryRoot::with_faults(faults.clone()));
         let mut rng = SeededRng::from_u64(0);
-        let mut p = Pager::create(Box::new(b), Box::new(r), small(), b"catalog".to_vec(), &mut rng).unwrap();
+        let [mut p] = Pager::create(Box::new(b), Box::new(r), small(), b"catalog".to_vec(), &mut rng).unwrap();
         let mut d = p.begin().unwrap();
         p.txn_write(&mut d, 0, b"again".to_vec(), false, &mut rng).unwrap();
         faults.at(0, crate::Fault::Unsynced);
@@ -1533,7 +1651,7 @@ mod tests {
             p.txn_write(&mut d, s, vec![1; 4], false, &mut rng).unwrap();
         }
         p.commit(d, &mut rng).unwrap();
-        let mut p = Pager::open(Box::new(b), Box::new(r), cfg).unwrap();
+        let [mut p] = Pager::open(Box::new(b), Box::new(r), cfg).unwrap();
         let mut most = 0;
         for &s in &slots {
             assert!(p.read(s).unwrap().is_some());
@@ -1584,7 +1702,7 @@ mod tests {
             let grew = height(2, n + 1) > height(2, n);
             assert_eq!(sealed, 1 + height(2, n + 1) as usize + usize::from(grew), "slot {s}");
         }
-        let mut p = Pager::open(Box::new(b.clone()), Box::new(r), cfg).unwrap();
+        let [mut p] = Pager::open(Box::new(b.clone()), Box::new(r), cfg).unwrap();
         for s in 1..40u64 {
             assert_eq!(p.read(s).unwrap(), Some(s.to_be_bytes().to_vec()), "slot {s}");
         }
@@ -1600,7 +1718,7 @@ mod tests {
         b.record_history();
         let cfg = StoreConfig { arity: 2, ..StoreConfig::default() };
         let mut rng = SeededRng::from_u64(0);
-        let mut p = Pager::create(Box::new(b.clone()), Box::new(r), cfg, b"catalog".to_vec(), &mut rng).unwrap();
+        let [mut p] = Pager::create(Box::new(b.clone()), Box::new(r), cfg, b"catalog".to_vec(), &mut rng).unwrap();
         let mut d = p.begin().unwrap();
         let s = p.alloc(&mut d).unwrap();
         p.txn_write(&mut d, s, b"MARK-secret".to_vec(), false, &mut rng).unwrap();
@@ -1612,19 +1730,17 @@ mod tests {
         for _ in 0..3 {
             p.alloc(&mut d).unwrap();
         }
-        let epoch = p.epoch();
+        let epoch = p.file().unwrap().epoch();
         p.commit(d, &mut rng).unwrap();
-        assert_eq!(p.epoch(), epoch + 1, "the root rotated");
+        assert_eq!(p.file().unwrap().epoch(), epoch + 1, "the root rotated");
         let keys = p.forensic_keys().unwrap();
         let found = crate::forensic::attack(&crate::Evidence::of(keys, &b), None);
         assert!(!found.iter().any(|f| f.plain.windows(11).any(|w| w == b"MARK-secret")));
     }
 
-    // notes/local-store.md, Savepoints. A savepoint's undo log holds one entry per slot and blob it touched, however often (a step
-    // rewriting one page per op keeps one old copy, not one per op), and nested ones still
-    // restore their own marks.
+    // notes/local-store.md, Savepoints: nested ones each restore their own mark.
     #[test]
-    fn savepoint_undo_per_touched_unit() {
+    fn a_savepoint_restores_its_own_mark() {
         let (mut p, _b, _r, mut rng) = fresh(small());
         let mut d = p.begin().unwrap();
         let s = p.alloc(&mut d).unwrap();
@@ -1634,7 +1750,6 @@ mod tests {
             p.txn_write(&mut d, s, vec![2, i], false, &mut rng).unwrap();
             p.txn_put_blob(&mut d, BlobId([9; 32]), vec![i], &mut rng).unwrap();
         }
-        assert_eq!(d.undo.len(), 2);
         let inner = d.mark();
         p.txn_write(&mut d, s, vec![3], false, &mut rng).unwrap();
         p.txn_write(&mut d, s, vec![4], false, &mut rng).unwrap();
@@ -1643,7 +1758,6 @@ mod tests {
         p.txn_write(&mut d, s, vec![5], false, &mut rng).unwrap();
         d.rollback_to(inner);
         assert_eq!(p.txn_read(&d, s).unwrap(), Some(vec![4]));
-        assert_eq!(d.undo.len(), 3);
         d.rollback_to(outer);
         assert_eq!(p.txn_read(&d, s).unwrap(), Some(vec![1]));
         assert_eq!(p.txn_get_blob(&d, &BlobId([9; 32]), 0, 1).unwrap(), None);
@@ -1656,7 +1770,7 @@ mod tests {
     fn row_lengths_show_only_the_class() {
         let key = Secret32::from_bytes([7; 32]);
         let mut rng = SeededRng::from_u64(0);
-        let (unit, node) = (unit_row(5, 9), node_row(1, 3, 9));
+        let (unit, node) = (unit_row(0, 5, 9), node_row(0, 1, 3, 9));
         let sealed = |row: &[u8], len: usize, rng: &mut SeededRng| seal(&key, row, &vec![0xa5; len], rng).unwrap();
         assert_eq!(sealed(&unit, 0, &mut rng).len(), sealed(&unit, UNIT_MIN - 1, &mut rng).len(), "below the floor: one length");
         assert_eq!(sealed(&unit, 4200, &mut rng).len(), sealed(&unit, 4220, &mut rng).len(), "one class at 4 KB");
@@ -1686,7 +1800,7 @@ mod tests {
     #[test]
     fn row_padding_rejects_other_shapes() {
         let key = Secret32::from_bytes([5; 32]);
-        let (unit, node) = (unit_row(3, 1), node_row(0, 2, 1));
+        let (unit, node) = (unit_row(0, 3, 1), node_row(0, 0, 2, 1));
         let raw = |row: &[u8], padded: &[u8]| {
             let mut out = [&[0u8; NONCE_LEN][..], padded].concat();
             aead::seal_drawn(key.expose(), row, &mut out, &mut SeededRng::from_u64(1)).unwrap();
@@ -1740,7 +1854,7 @@ mod tests {
             b.record_history();
             let cfg = StoreConfig { arity: 2, ..StoreConfig::default() };
             let mut rng = SeededRng::from_u64(0);
-            let mut p = Pager::create(Box::new(b.clone()), Box::new(r.clone()), cfg, b"catalog".to_vec(), &mut rng).unwrap();
+            let [mut p] = Pager::create(Box::new(b.clone()), Box::new(r.clone()), cfg, b"catalog".to_vec(), &mut rng).unwrap();
             let mark = |n: u64| format!("MARK{n:08}").into_bytes();
             let (mut marks, mut live) = (0u64, BTreeMap::from([(0u64, b"catalog".to_vec())]));
             // committed versions superseded without shredding, by slot; versions a shred erased
@@ -1788,9 +1902,9 @@ mod tests {
                     faults.revive();
                     // a crash in the recovery too
                     faults.at(0, crate::Fault::Crash);
-                    drop(Pager::open(Box::new(b.clone()), Box::new(r.clone()), cfg));
+                    drop(Pager::open::<1>(Box::new(b.clone()), Box::new(r.clone()), cfg));
                     faults.revive();
-                    p = Pager::open(Box::new(b.clone()), Box::new(r.clone()), cfg).unwrap();
+                    [p] = Pager::open(Box::new(b.clone()), Box::new(r.clone()), cfg).unwrap();
                     let state: BTreeMap<u64, Vec<u8>> = (0..next_slots).filter_map(|s| p.read(s).unwrap().map(|v| (s, v))).collect();
                     prop_assert!(state == live || state == after, "torn state after a crash");
                     // a commit of allocations alone shows only in the slots allocated

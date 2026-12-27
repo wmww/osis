@@ -412,15 +412,12 @@ fn a_fill_goes_on_past_failed_writes() {
             break;
         }
         now.truncate(1);
-        let disk = if page % 2 == 0 { &p.backend } else { &p.blob_disk.0 };
-        let f = disk.faults().clone();
+        let f = p.backend.faults().clone();
         f.at(page / 2 % 3, if page % 4 < 2 { osis_store::Fault::Fail } else { osis_store::Fault::Crash });
         _ = p.engine.put_blobs(now);
         f.revive();
-        for (b, root) in [(&p.backend, &p.root), (&p.blob_disk.0, &p.blob_disk.1)] {
-            b.power_cut();
-            root.power_cut();
-        }
+        p.backend.power_cut();
+        p.root.power_cut();
         p.restart(page).unwrap();
         // what failed comes again
         let now = asked(p, &pk).into_iter().take(1).collect();

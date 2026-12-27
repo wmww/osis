@@ -7,43 +7,33 @@ use osis_base::memo::Stamps;
 use osis_store::{CipherTx, Ciphertext};
 use std::collections::BTreeMap;
 
-/// One engine transaction's blobs: the ciphertext store locked at the first use. Add before,
-/// remove after: what it holds is held in the ciphertext store, committed before the engine's
-/// store (`Engine::run`); what it releases is released only after the engine's store committed
-/// (`after`), so engine state never names a blob gone. Its durable holds and releases are noted
-/// there under the transaction's sequence (`CipherTx::note`), which the engine's store records
-/// with its commit: `Engine::settle_blobs` undoes the holds of a transaction the engine's store
-/// never committed and finishes the releases of one it did. Removals of the store's own rows its
-/// holder makes (`defer`: node sync's entry rows in the hub's store) go with the releases. A step
-/// rolled back (`Tx::step`) releases what it held and keeps none of its releases or removals. A failed write to the ciphertext store
-/// (which drops its open writes) fails the commit.
+/// One engine transaction's blobs: the ciphertext store locked at the first use. What it holds is
+/// written there at once; what it releases, forgets or makes again goes at its commit (`commit`),
+/// so a step rolled back (`Tx::step`) keeps none of it. The two stores are parts of one file and
+/// land together (`Engine::land`), so engine state never names a blob gone. A failed write to the
+/// ciphertext store (which drops its open writes) fails the commit.
 ///
 /// It is the one door to what the engine holds, so it stamps it (`Engine::blob_stamps`): a blob
 /// by ID, read by `held`, `read` and `len`, changed by a hold or release here and again by its
-/// undo; settling (`Engine::settle_blobs`) changes them all.
+/// undo.
 pub struct Cipher<'a> {
     src: &'a dyn Ciphertext,
     stamps: &'a Stamps,
     tx: Option<CipherTx<'a>>,
-    /// This transaction's sequence (`Engine::blob_seq`).
-    seq: u64,
     /// Blobs this transaction newly held, with whether in memory, in order.
     held: Vec<(BlobId, bool)>,
-    /// Blobs it releases once the engine's store committed, with whether in memory.
+    /// Blobs it releases at its commit, with whether in memory.
     releases: BTreeMap<BlobId, bool>,
     /// Changes to `releases`, undone by `rollback_to`: a release added (`None`) or one taken
     /// back by a hold (`Some(memory)`).
     journal: Vec<(BlobId, Option<bool>)>,
-    /// Blobs of the commits it forgot, with whether in memory: the store's own logs of them go
+    /// Blobs of the commits it forgot: the store's own logs of them go
     /// with the releases (`CipherStore::forgot`).
-    forgot: Vec<(BlobId, bool)>,
+    forgot: Vec<BlobId>,
     /// Blobs the engine makes again from now on (`CipherStore::made`), with their lengths and
     /// whether in memory: their bytes go with the releases.
     made: BTreeMap<BlobId, (u64, bool)>,
-    /// Blobs the engine makes again no more (`CipherStore::unmade`), with their lengths and
-    /// whether in memory: their bytes kept again in the store's open transaction, as holds are.
-    unmade: Vec<(BlobId, u64, bool)>,
-    /// Changes to `made` and `unmade`, undone by `rollback_to`: a blob made (`None`), or unmade
+    /// Changes to `made`, undone by `rollback_to`: a blob made (`None`), or unmade
     /// (`Some`: its length and whether in memory, made again).
     made_journal: Vec<(BlobId, Option<(u64, bool)>)>,
     /// A write to the ciphertext store failed: what it held so far may be gone.
@@ -58,8 +48,8 @@ pub struct Cipher<'a> {
 pub struct CipherMark(usize, usize, usize, usize);
 
 impl<'a> Cipher<'a> {
-    pub fn new(src: &'a dyn Ciphertext, stamps: &'a Stamps, seq: u64) -> Cipher<'a> {
-        Cipher { src, stamps, tx: None, seq, held: Vec::new(), releases: BTreeMap::new(), journal: Vec::new(), forgot: Vec::new(), made: BTreeMap::new(), unmade: Vec::new(), made_journal: Vec::new(), failed: false, done: false, reads: 0 }
+    pub fn new(src: &'a dyn Ciphertext, stamps: &'a Stamps) -> Cipher<'a> {
+        Cipher { src, stamps, tx: None, held: Vec::new(), releases: BTreeMap::new(), journal: Vec::new(), forgot: Vec::new(), made: BTreeMap::new(), made_journal: Vec::new(), failed: false, done: false, reads: 0 }
     }
 
     fn tx(&mut self) -> &mut CipherTx<'a> {
@@ -119,8 +109,8 @@ impl<'a> Cipher<'a> {
         Ok(new)
     }
 
-    /// The engine holds `id` no more (`memory`: memory data's work, a durable blob stays), once
-    /// the engine's store committed.
+    /// The engine holds `id` no more (`memory`: memory data's work, a durable blob stays), from the
+    /// commit on.
     pub fn release(&mut self, id: &BlobId, memory: bool) -> crate::error::Result<()> {
         if !self.releases.contains_key(id) {
             self.stamps.wrote(id, false);
@@ -130,15 +120,15 @@ impl<'a> Cipher<'a> {
         Ok(())
     }
 
-    /// Blob `id` of a commit forgotten (`memory`: a memory commit's): the store's own logs of
-    /// it go once the engine's store committed (`CipherStore::forgot`).
-    pub fn forgot(&mut self, id: &BlobId, memory: bool) {
-        self.forgot.push((*id, memory));
+    /// Blob `id` of a commit forgotten: the store's own logs of
+    /// it go at the commit (`CipherStore::forgot`).
+    pub fn forgot(&mut self, id: &BlobId) {
+        self.forgot.push(*id);
     }
 
     /// The engine makes blob `id` (`len` bytes; `memory`: a memory commit's) again from now on, from
-    /// its seal (notes/engine-store.md, Blob seals): the store's bytes of it go once the engine's store
-    /// committed (`CipherStore::made`).
+    /// its seal (notes/engine-store.md, Blob seals): the store's bytes of it go at the commit
+    /// (`CipherStore::made`).
     pub fn made(&mut self, id: &BlobId, len: u64, memory: bool) {
         self.stamps.wrote(id, false);
         self.made.insert(*id, (len, memory));
@@ -146,8 +136,7 @@ impl<'a> Cipher<'a> {
     }
 
     /// The engine makes blob `id` again no more: `bytes` (made a last time; `None`: gone here)
-    /// are kept in the store's open transaction, so durable before the engine's store commits.
-    /// One made in this transaction was never dropped.
+    /// are kept in the store's open transaction. One made in this transaction was never dropped.
     pub fn unmade(&mut self, id: &BlobId, bytes: Option<Vec<u8>>, len: u64, memory: bool) {
         self.stamps.wrote(id, true);
         if self.made.remove(id).is_some() {
@@ -155,7 +144,6 @@ impl<'a> Cipher<'a> {
         }
         let r = self.tx().unmade(id, bytes, memory);
         self.failed |= r.is_err();
-        self.unmade.push((*id, len, memory));
         self.made_journal.push((*id, Some((len, memory))));
     }
 
@@ -167,7 +155,7 @@ impl<'a> Cipher<'a> {
     }
 
     /// Unit `s` is to be pulled anew from every source (`CipherStore::refetch`), written in the
-    /// store's open transaction, so durable before the engine's store commits.
+    /// store's open transaction.
     pub fn refetch(&mut self, s: &crate::sync::Unit) {
         let r = self.tx().refetch(s);
         self.failed |= r.is_err();
@@ -211,47 +199,19 @@ impl<'a> Cipher<'a> {
         }
     }
 
-    /// Whether this transaction holds, releases or forgets a durable blob (its sequence is
-    /// recorded).
-    pub fn noted(&self) -> bool {
-        self.forgot.iter().any(|(_, memory)| !memory) || self.held.iter().any(|(_, memory)| !memory) || self.releases.values().any(|memory| !memory) || self.made.values().any(|(_, memory)| !memory) || self.unmade.iter().any(|(_, _, memory)| !memory)
-    }
-
-    /// Notes the durable holds and releases and commits the ciphertext store's writes (the
-    /// engine's store commits after).
+    /// Commits the ciphertext store's writes, what waited for the commit made first: the logs
+    /// before the releases, as a blob goes once nothing names it.
     pub fn commit(&mut self) -> crate::error::Result<()> {
         if self.failed {
             return Err(crate::error::Error::Store(osis_store::Error::Broken));
         }
-        if self.noted() {
-            let holds: Vec<BlobId> = self.held.iter().filter(|(_, m)| !m).map(|(id, _)| *id).collect();
-            let releases: Vec<BlobId> = self.releases.iter().filter(|(_, m)| !**m).map(|(id, _)| *id).collect();
-            let forgot: Vec<BlobId> = self.forgot.iter().filter(|(_, m)| !m).map(|(id, _)| *id).collect();
-            let made: Vec<(BlobId, u64)> = self.made.iter().filter(|(_, (_, m))| !m).map(|(id, (len, _))| (*id, *len)).collect();
-            let unmade: Vec<(BlobId, u64)> = self.unmade.iter().filter(|(_, _, m)| !m).map(|(id, len, _)| (*id, *len)).collect();
-            let note = osis_store::Note { seq: self.seq, holds, releases, forgot, made, unmade };
-            self.tx().note(&note)?;
-        }
         self.done = true;
-        match self.tx.as_mut() {
-            Some(t) => Ok(t.commit()?),
-            None => Ok(()),
-        }
-    }
-
-    /// After the engine's store committed: the releases, and the note cleared.
-    pub fn after(&mut self) -> crate::error::Result<()> {
-        if self.releases.is_empty() && self.forgot.is_empty() && self.made.is_empty() && self.unmade.is_empty() {
+        let (forgot, releases, made) = (std::mem::take(&mut self.forgot), std::mem::take(&mut self.releases), std::mem::take(&mut self.made));
+        if self.tx.is_none() && forgot.is_empty() && releases.is_empty() && made.is_empty() {
             return Ok(());
         }
-        let (noted, seq) = (self.noted(), self.seq);
-        let releases = std::mem::take(&mut self.releases);
-        let forgot = std::mem::take(&mut self.forgot);
-        let made = std::mem::take(&mut self.made);
-        self.unmade.clear();
         let t = self.tx();
-        // logs first: a blob goes once nothing names it
-        for (id, _) in &forgot {
+        for id in &forgot {
             t.forgot(id)?;
         }
         for (id, memory) in &releases {
@@ -259,9 +219,6 @@ impl<'a> Cipher<'a> {
         }
         for (id, (len, memory)) in &made {
             t.made(id, *len, *memory)?;
-        }
-        if noted {
-            t.unnote(seq)?;
         }
         Ok(t.commit()?)
     }

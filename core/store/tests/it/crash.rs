@@ -57,8 +57,8 @@ fn scenario(t: &mut Transaction, kind: u8) -> Result<(), Error> {
 }
 
 fn no_leftovers(s: &Store) {
-    assert!(s.backend().scan_prefix(b"j", 10).unwrap().is_empty(), "journal left");
-    assert!(s.backend().get(b"p").unwrap().is_none(), "pending pointer left");
+    assert!(s.backend(|b| b.scan_prefix(b"j", 10)).unwrap().is_empty(), "journal left");
+    assert!(s.backend(|b| b.get(b"p")).unwrap().is_none(), "pending pointer left");
 }
 
 fn crash_every_write(dev_name: &str, kind: u8) {
@@ -173,4 +173,90 @@ fn a_crashed_commit_takes_only_the_blobs_it_added() {
             landed
         },
     );
+}
+
+/// Two stores of one file, each holding `old`, and a blob.
+fn two(dev: &dyn Device, rng: &mut SeededRng) -> [Store; 2] {
+    let mut parts = Store::create_parts::<2>(dev.backend(), dev.root(), crash_cfg(), rng).unwrap();
+    for s in &mut parts {
+        commit(s, rng, |t| t.put_local(b"old", b"value", Shred::No).unwrap());
+    }
+    commit(&mut parts[1], rng, |t| t.put_blob(&osis_base::BlobId([1; 32]), vec![1; 40]).unwrap());
+    parts
+}
+
+/// Several transactions of each, staged: rows written over again, one aborted between, a blob for a blob; with
+/// `large` past what is kept in memory.
+fn stage(parts: &mut [Store; 2], rng: &mut SeededRng, shred: [Shred; 2], large: bool) -> Result<(), Error> {
+    parts[0].stage();
+    for round in 0..3u8 {
+        for (s, shred) in parts.iter_mut().zip(shred) {
+            let mut t = s.transaction(rng)?;
+            t.put_local(b"old", &[round], if round == 0 { shred } else { Shred::No })?;
+            for i in 0..if large { 200u8 } else { 1 } {
+                t.put_local(&[b'n', i], &[round; 30], Shred::No)?;
+            }
+            t.commit()?;
+            let mut t = s.transaction(rng)?;
+            for i in 0..if large { 200u8 } else { 1 } {
+                t.put_local(&[b'n', i], b"aborted", Shred::Yes)?;
+            }
+            t.remove_local(b"old", Shred::Yes)?;
+        }
+    }
+    let mut t = parts[1].transaction(rng)?;
+    t.put_blob(&osis_base::BlobId([2; 32]), vec![2; 40])?;
+    t.delete_blob(&osis_base::BlobId([1; 32]));
+    t.commit()
+}
+
+// notes/local-store.md, Landing: what two stores of one file commit while it stages is durable at once: a crash
+// at any write, and at the recovery after it, leaves both as before or both as after, blobs too, and nothing of an
+// aborted transaction. Shredding in either, both or neither; small, or spilled.
+#[test]
+fn two_stores_land_together_or_not_at_all() {
+    use Shred::{No, Yes};
+    for shred in [[No, No], [Yes, No], [No, Yes], [Yes, Yes]] {
+        for large in [false, true] {
+            let what = format!("shred {shred:?}, large {large}");
+            let state = |parts: &mut [Store; 2]| {
+                let rows = [0, 1].map(|i| snapshot(&mut parts[i]).0);
+                let blobs = [1, 2].map(|b| commit(&mut parts[1], &mut SeededRng::from_u64(1), |t| t.blob_len(&osis_base::BlobId([b; 32])).unwrap()));
+                (rows, blobs)
+            };
+            let dev = MemDevice::new();
+            let mut rng = SeededRng::from_u64(0);
+            let mut parts = two(&dev, &mut rng);
+            let before = state(&mut parts);
+            stage(&mut parts, &mut rng, shred, large).unwrap();
+            let after = state(&mut parts);
+            assert_ne!(before, after, "{what}: a transaction reads what those before it staged");
+            for n in 0.. {
+                let dev = MemDevice::new();
+                let mut rng = SeededRng::from_u64(0);
+                let mut parts = two(&dev, &mut rng);
+                dev.faults().at(n, Fault::Crash);
+                let r = stage(&mut parts, &mut rng, shred, large).and_then(|()| {
+                    let [a, b] = &mut parts;
+                    Store::land(&mut [a, b], &mut rng)
+                });
+                let crashed = dev.faults().crashed();
+                assert_eq!(r.is_err(), crashed, "{what}: write {n}: {r:?}");
+                drop(parts);
+                dev.faults().revive();
+                dev.faults().at(0, Fault::Crash);
+                drop(Store::open_parts::<2>(dev.backend(), dev.root(), crash_cfg()));
+                dev.faults().revive();
+                let mut parts = Store::open_parts::<2>(dev.backend(), dev.root(), crash_cfg()).unwrap();
+                no_leftovers(&parts[0]);
+                let now = state(&mut parts);
+                if !crashed {
+                    assert_eq!(now, after, "{what}");
+                    assert!(if large { n > 3 } else { n == if shred == [No, No] { 1 } else { 3 } }, "{what}: {n} writes");
+                    break;
+                }
+                assert!(now == before || now == after, "{what}: torn by a crash at write {n}: {now:?}");
+            }
+        }
+    }
 }

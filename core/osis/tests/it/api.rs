@@ -979,8 +979,8 @@ fn from_now_grant_is_kept_until_a_grant_shows_everything() {
 }
 
 // notes/api.md Errors; notes/local-store.md, Failed writes: a write whose storage fails at any
-// durable write (a failed write or a failed sync, of the engine's store or of the ciphertext store a
-// large value goes to) answers its outcome: `Ok` only if it landed, `Storage` only if it did not,
+// durable write (a failed write or a failed sync, a large value's blobs among them) answers its
+// outcome: `Ok` only if it landed, `Storage` only if it did not,
 // `OutcomeUnknown` only where a sync failed. The node is closed from then on (`Closed`); opened
 // again, after a power cut, it reads as answered and writes on.
 #[test]

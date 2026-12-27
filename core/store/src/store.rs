@@ -4,7 +4,7 @@
 //! (spec/commits.md §4); drop a transaction to abort it. A savepoint (`Transaction::savepoint`)
 //! lets a caller undo part of a transaction and go on.
 
-use crate::backend::Backend;
+use crate::backend::{Backend, BackendError};
 use crate::btree::{self, Units};
 use crate::codec::{R, W};
 use crate::overlay::{MEM_TABLE, MemTxn, Overlay};
@@ -144,8 +144,8 @@ pub(crate) fn tail<const N: usize>(key: &[u8]) -> Result<[u8; N], Error> {
     key.last_chunk().copied().ok_or(Error::Corrupt("catalog key"))
 }
 
-/// The encrypted local store, with its memory overlay (`crate::overlay`): rows of the memory
-/// class, lost when the store is dropped.
+/// The encrypted local store, or one part of a store file several share (`Store::create_parts`), with its
+/// memory overlay (`crate::overlay`): rows of the memory class, lost when the store is dropped.
 pub struct Store {
     pager: Pager,
     mem: Overlay,
@@ -154,7 +154,7 @@ pub struct Store {
     views: std::sync::Arc<ViewCache>,
 }
 
-/// The store as one commit left it, read only (`Store::view`): later transactions leave it as it
+/// The store as one commit left it, landed or not, read only (`Store::view`): later transactions leave it as it
 /// was, the rows and blobs they delete included, until it is dropped. Shared by readers on any
 /// thread: none takes a lock the store's writer takes, but the views' own cache's (`ViewCache`).
 #[derive(Clone)]
@@ -173,8 +173,9 @@ impl StoreView {
         let mut stamping = self.stamping.clone();
         // nothing is sealed: writes fail
         let mut rng = osis_crypto::SeededRng::from_seed([0; 32]);
-        let d = pager.view_dirty();
-        let mut t = Transaction { pager: &mut pager, d, rng: &mut rng, mem: MemTxn { o: &mut mem, undo: Vec::new(), done: false }, memory: false, st: StampTxn { s: &mut stamping, done: false }, reads: Reads::start() };
+        let d = pager.at_commit();
+        let from = d.changes();
+        let mut t = Transaction { pager: &mut pager, d, from, rng: &mut rng, mem: MemTxn { o: &mut mem, undo: Vec::new(), done: false }, memory: false, st: StampTxn { s: &mut stamping, done: false }, reads: Reads::start() };
         f(&mut t)
     }
 }
@@ -392,15 +393,29 @@ fn owner(key: &[u8]) -> Owner {
 }
 
 impl Store {
+    fn over(pager: Pager) -> Store {
+        Store { pager, mem: Overlay::default(), stamping: Stamping::default(), views: Default::default() }
+    }
+
     /// Creates an empty store over an empty backend and an empty root storage.
     pub fn create(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, rng: &mut dyn CryptoRngCore) -> Result<Store, Error> {
-        Ok(Store { pager: Pager::create(backend, root, cfg, btree::empty_page(), rng)?, mem: Overlay::default(), stamping: Stamping::default(), views: Default::default() })
+        Store::create_parts(backend, root, cfg, rng).map(|[s]| s)
     }
 
     /// Opens a store, finishing or rolling back a commit a crash interrupted.
     pub fn open(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig) -> Result<Store, Error> {
-        let pager = Pager::open(backend, root, cfg)?;
-        Ok(Store { pager, mem: Overlay::default(), stamping: Stamping::default(), views: Default::default() })
+        Store::open_parts(backend, root, cfg).map(|[s]| s)
+    }
+
+    /// Creates a file of `N` empty stores. Each has rows of its own, but the blobs are one area.
+    /// What they commit while the file stages (`stage`) lands together (`land`).
+    pub fn create_parts<const N: usize>(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, rng: &mut dyn CryptoRngCore) -> Result<[Store; N], Error> {
+        Ok(Pager::create(backend, root, cfg, btree::empty_page(), rng)?.map(Store::over))
+    }
+
+    /// Opens a file of `N` stores (`create_parts`), as `open` does.
+    pub fn open_parts<const N: usize>(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig) -> Result<[Store; N], Error> {
+        Ok(Pager::open(backend, root, cfg)?.map(Store::over))
     }
 
     /// Opens the store held by `root`, or creates one when `root` holds none.
@@ -409,6 +424,28 @@ impl Store {
             Some(_) => Store::open(backend, root, cfg),
             None => Store::create(backend, root, cfg, rng),
         }
+    }
+
+    /// From now on what any store of this file commits is seen by what comes after it, but
+    /// nothing is durable until `land`.
+    pub fn stage(&self) {
+        if let Ok(f) = self.pager.file() {
+            f.stage(true);
+        }
+    }
+
+    /// Whether the file stages its commits (`stage`).
+    pub fn staging(&self) -> bool {
+        self.pager.file().is_ok_and(|f| f.staging())
+    }
+
+    /// Makes every commit of `stores` (all of one file) since `stage` durable at once, all
+    /// or none, and ends the staging. The outcome is as `Transaction::commit`'s.
+    pub fn land(stores: &mut [&mut Store], rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
+        if let Some(f) = stores.first().and_then(|s| s.pager.file().ok()) {
+            f.stage(false);
+        }
+        Pager::land(&mut stores.iter_mut().map(|s| &mut s.pager).collect::<Vec<_>>(), rng)
     }
 
     /// Tests only: an exact copy of this store, its caches, memory overlay and versions as they
@@ -435,8 +472,8 @@ impl Store {
         self
     }
 
-    /// The store as its last commit left it (`StoreView`), its memory overlay included. A
-    /// transaction suspended meanwhile is not in it.
+    /// The store as its last commit left it (`StoreView`), landed or not, its memory overlay
+    /// included. A transaction suspended meanwhile is not in it.
     pub fn view(&self) -> Result<StoreView, Error> {
         Ok(StoreView { committed: self.pager.committed(&self.views)?, mem: self.mem.clone(), stamping: Stamping { log: Vec::new(), view: true, ..self.stamping.clone() } })
     }
@@ -447,7 +484,7 @@ impl Store {
         self.stamping.all.counter()
     }
 
-    /// Commits landed since the open.
+    /// Transactions committed since the open that changed anything.
     pub fn committed(&self) -> u64 {
         self.pager.committed_count()
     }
@@ -478,22 +515,23 @@ impl Store {
     /// Continues a transaction set aside by `Transaction::suspend`. No other transaction may
     /// start in between: `transaction` rolls back the spills of every uncommitted one.
     pub fn resume<'a>(&'a mut self, s: Suspended, rng: &'a mut dyn CryptoRngCore) -> Transaction<'a> {
-        Transaction { pager: &mut self.pager, d: s.d, rng, mem: MemTxn { o: &mut self.mem, undo: Vec::new(), done: false }, memory: false, st: StampTxn { s: &mut self.stamping, done: false }, reads: Reads::start() }
+        let from = self.pager.at_commit().changes();
+        Transaction { pager: &mut self.pager, d: s.d, from, rng, mem: MemTxn { o: &mut self.mem, undo: Vec::new(), done: false }, memory: false, st: StampTxn { s: &mut self.stamping, done: false }, reads: Reads::start() }
     }
 
-    /// Rotations so far (one per committed transaction that shredded).
+    /// Rotations so far (one per landing that shredded).
     pub fn epoch(&self) -> u64 {
-        self.pager.epoch()
+        self.pager.file().map_or(0, |f| f.epoch())
     }
     pub fn config(&self) -> &StoreConfig {
         self.pager.cfg()
     }
     /// The raw backend: ciphertext only. Tests.
     #[doc(hidden)]
-    pub fn backend(&self) -> &dyn Backend {
-        self.pager.backend()
+    pub fn backend<T>(&self, f: impl FnOnce(&dyn Backend) -> Result<T, BackendError>) -> Result<T, Error> {
+        Ok(self.pager.file()?.backend(f)?)
     }
-    /// What the store holds, decrypted: every committed unit by slot and every memory-overlay
+    /// What the store holds, decrypted: every landed unit by slot and every memory-overlay
     /// row. Tests compare two stores with it.
     #[doc(hidden)]
     pub fn dump(&mut self) -> Result<Vec<(String, Vec<u8>)>, Error> {
@@ -555,6 +593,8 @@ pub struct Savepoint {
 pub struct Transaction<'a> {
     pager: &'a mut Pager,
     d: Dirty,
+    /// `Dirty::changes` where it began (`wrote`).
+    from: u64,
     rng: &'a mut dyn CryptoRngCore,
     mem: MemTxn<'a>,
     memory: bool,
@@ -628,8 +668,9 @@ impl Units for Transaction<'_> {
 }
 
 impl Transaction<'_> {
-    /// Commits durably. With any `Shred::Yes` in it, returns only after the new root record is
-    /// durable: from then on the shredded bytes are unrecoverable.
+    /// Commits durably, or while the file stages (`Store::stage`) in memory, to land with the rest.
+    /// With any `Shred::Yes` in it, a landing returns only after the new root record is durable:
+    /// from then on the shredded bytes are unrecoverable.
     ///
     /// The result is the outcome: `Ok` is always durable. A failed commit closes the store
     /// (`Store::closed`) and reads whether it landed as `open` would (a shredding commit whose
@@ -733,7 +774,7 @@ impl Transaction<'_> {
 
     /// Whether this transaction changed anything (rows in either layer, blobs).
     pub fn wrote(&self) -> bool {
-        !self.d.is_empty() || !self.mem.undo.is_empty()
+        self.d.changes() != self.from || !self.mem.undo.is_empty()
     }
 
     /// Memory mode: new rows go to the memory overlay (a memory commit's application).

@@ -33,17 +33,17 @@ fn census(rows: impl IntoIterator<Item = (Vec<u8>, Vec<u8>)>) -> Census {
     out
 }
 
-/// What a node holds: its engine's and its sync store's rows by kind, and the blobs on its disks
+/// What a node holds: its engine's and its sync store's rows by kind, and the blobs on its disk
 /// (count, bytes). Pages are not counted: their layout follows the history of writes within a
 /// bound, not the data.
-type Held = (Census, Census, [(u64, u64); 2]);
+type Held = (Census, Census, (u64, u64));
 
 /// What node `i` holds (`Held`).
 fn held(w: &mut World, i: usize) -> Held {
     let engine = w.engine(i).local_census().expect("census");
     let store = census(w.store(i).with_read(|t| t.scan_local(b"", b"", usize::MAX)).expect("scan").into_iter().map(|kv| (kv.0, kv.1)));
     let d = w.disk_use(i);
-    (engine, store, [(d[0].2, d[0].3), (d[1].2, d[1].3)])
+    (engine, store, (d.2, d.3))
 }
 
 /// Writes `from..to` by the nodes `by` in turn, each a whole replace of t's value, a second
@@ -90,9 +90,8 @@ fn flat(a: &[Held], b: &[Held]) {
             let bounded = q.iter().filter(|(k, _)| !compared(k)).all(|(_, v)| v.0 <= entries);
             assert!(fewer && bounded && bytes(q) <= bytes(p) + 64, "node {i} {d}: rows by kind (count, bytes) {p:?} at n, {q:?} at 10n");
         }
-        for (d, p, q) in [("engine", x.2[0], y.2[0]), ("store", x.2[1], y.2[1])] {
-            assert!(q.0 <= p.0 && q.1 <= p.1 + 64, "node {i} {d} disk: blobs (count, bytes) {p:?} at n, {q:?} at 10n");
-        }
+        let (p, q) = (x.2, y.2);
+        assert!(q.0 <= p.0 && q.1 <= p.1 + 64, "node {i} disk: blobs (count, bytes) {p:?} at n, {q:?} at 10n");
     }
 }
 
@@ -491,7 +490,7 @@ const TOMBSTONE_BYTES: usize = 32;
 
 /// `h` holds what a fresh node of the same account holds (`fresh`), after `removals` set
 /// removals in the roots: every family's rows, but the schemas it learned (`d/`, the node's
-/// own), `cv/` (`handed`) and the blob sequence row, the same count of blobs, and no more bytes than the removals'
+/// own) and `cv/` (`handed`), the same count of blobs, and no more bytes than the removals'
 /// tombstones add to the snapshot records (`c/`) and blobs. `cv/` holds at most one row per
 /// held commit (one per held part dropped as covered whose coverer went: the trigger's
 /// snapshots a fresh node never took); the caller checks it flat. On a mismatch the message
@@ -502,8 +501,6 @@ fn as_fresh(h: &Held, fresh: &Held, removals: usize, what: &str) {
         let mut c = c.clone();
         c.remove("d/");
         c.remove("cv/");
-        // one row per store, written at its first ciphertext-store release (`records::BLOB_SEQ`)
-        c.remove("blo");
         if let Some(x) = c.get_mut("c/") {
             x.1 = 0;
         }
@@ -520,10 +517,9 @@ fn as_fresh(h: &Held, fresh: &Held, removals: usize, what: &str) {
     if h.0.get("cv/").map_or(0, |x| x.0) > snap(&fresh.0).0 {
         panic!("{what}: cv/ {:?}", h.0.get("cv/"));
     }
-    for (d, (a, b)) in ["engine", "store"].iter().zip(h.2.iter().zip(&fresh.2)) {
-        if !(a.0 == b.0 && a.1 <= b.1 + tombs as u64) {
-            panic!("{what}: {d} blobs (count, bytes) {a:?}, a fresh node's {b:?}");
-        }
+    let (a, b) = (h.2, fresh.2);
+    if !(a.0 == b.0 && a.1 <= b.1 + tombs as u64) {
+        panic!("{what}: blobs (count, bytes) {a:?}, a fresh node's {b:?}");
     }
 }
 
@@ -1212,8 +1208,7 @@ fn a_make_keeps_no_commit_blob_bytes_once_its_holds_part_is_covered() {
             }
         }
         let a = w.disk_use(i);
-        assert_eq!(a[1].2 - b[1].2, 10, "node {i}: record blobs kept, one per make");
-        assert_eq!((a[0].2, a[0].3), (b[0].2, b[0].3), "node {i} engine disk: blobs (count, bytes) after 10 makes, before");
+        assert_eq!(a.2 - b.2, 10, "node {i}: record blobs kept, one per make");
     }
 }
 
@@ -1243,7 +1238,7 @@ fn an_actor(e: &mut osis_engine::Engine, a: Tid) {
 /// compactions included. Printed: frames each way (count, bytes, by kind), stored rows at the
 /// minting node (node 0) and the second node (node 1), engine local rows (`local_census`: no index
 /// rows or states) plus sync store rows (`scan_local`), with the families moving most, and blob
-/// bytes on each node's disks.
+/// bytes on each node's disk.
 fn today_row(name: &str, mut make: impl FnMut(&mut World) -> Box<dyn FnMut(&mut osis_engine::Engine, Tid)>) {
     let mut w = World::paired();
     let mut m = make(&mut w);
@@ -1274,8 +1269,7 @@ fn today_row(name: &str, mut make: impl FnMut(&mut World) -> Box<dyn FnMut(&mut 
         let total: i64 = fams.iter().map(|f| f.0).sum();
         fams.sort_unstable_by(|p, q| q.0.abs().cmp(&p.0.abs()).then(p.1.cmp(&q.1)));
         let fams: Vec<String> = fams.iter().map(|(d, k)| format!("{k} {}", per(*d))).collect();
-        let blobs = |d: usize| format!("{}/{} B", per(a.2[d].0 as i64 - b.2[d].0 as i64), per(a.2[d].1 as i64 - b.2[d].1 as i64));
-        eprintln!("  stored, {who}: {} B ({}); blobs (count/bytes): engine disk {}, sync store disk {}", per(total), fams.join(", "), blobs(0), blobs(1));
+        eprintln!("  stored, {who}: {} B ({}); blobs (count/bytes): {}/{} B", per(total), fams.join(", "), per(a.2.0 as i64 - b.2.0 as i64), per(a.2.1 as i64 - b.2.1 as i64));
     }
 }
 
@@ -1326,16 +1320,16 @@ fn an_actor_another_node_makes_pulls_nothing_anew() {
     assert_eq!(pulled(&n, 3), pulled(&n10, 30), "PullReply bytes per make at n and 10n");
 }
 
-/// Node `i`'s held commits and its two disks' bytes (rows and blobs).
+/// Node `i`'s held commits and its disk's bytes (rows and blobs).
 fn commits_and_bytes(w: &mut World, i: usize) -> (u64, u64) {
     let c = w.engine(i).commit_ids().len() as u64;
     let d = w.disk_use(i);
-    (c, d.iter().map(|x| x.1 + x.3).sum())
+    (c, d.1 + d.3)
 }
 
 // spec/sync-set.md §1 (Node thing), notes/growth.md: what a hold and a release cost. Node 1 holds
 // `K` things its account holds from its node thing, one write each, then releases each. Per hold
-// and per release: the commits node 1 writes and keeps, the bytes its disks grow by, and what its
+// and per release: the commits node 1 writes and keeps, the bytes its disk grows by, and what its
 // sibling, node 2, grows by (nothing of node 1's strongs reaches it).
 #[test]
 fn a_hold_and_a_release_cost() {

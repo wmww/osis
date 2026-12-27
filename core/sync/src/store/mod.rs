@@ -439,9 +439,9 @@ impl std::fmt::Debug for Store {
 }
 
 impl Store {
-    /// A store over `backend` and `root`, created there if none is.
-    pub fn open(backend: Box<dyn osis_store::Backend>, root: Box<dyn osis_store::RootStorage>, mut rng: Box<dyn osis_crypto::NodeRng>) -> Result<Store> {
-        let store = osis_store::Store::open_or_create(backend, root, osis_store::StoreConfig::default(), &mut *rng)?;
+    /// A store over `store`, a part of the file the node's engine is in
+    /// (`osis_store::Store::create_parts`).
+    pub fn open(store: osis_store::Store, mut rng: Box<dyn osis_crypto::NodeRng>) -> Result<Store> {
         let ram = osis_store::Store::create(Box::new(osis_store::MemoryBackend::new()), Box::new(osis_store::MemoryRoot::new()), osis_store::StoreConfig::default(), &mut *rng)?;
         let mut inner = Inner { store, ram, rng, open: None, now: Time(0), holdings: BTreeMap::new(), names: BTreeMap::new(), caps: Caps::default(), policy: Policy::default(), mem: Memory::default(), total: None, room: BTreeMap::new(), room_fx: Effects::new(ROOM_JUDGED), room_gone: BTreeSet::new(), clock: Clock::default(), failed: false };
         // what it synced before the start (`set_holdings`): `leave` judges each again
@@ -486,7 +486,7 @@ impl Store {
         self.lock().failed = true;
     }
 
-    /// Durable commits since the open.
+    /// Transactions of the durable part since the open that changed anything.
     pub fn committed(&self) -> u64 {
         self.lock().store.committed()
     }

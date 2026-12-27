@@ -9,7 +9,7 @@ use osis_crdt::{Op, PathOp, PathSeg};
 use osis_engine::engine::Step;
 use osis_engine::flows::Lowering;
 use osis_engine::peer::{Package, Peer};
-use osis_engine::{Config, Error, Mutation, Result};
+use osis_engine::{Error, Mutation, Result};
 use osis_schema::core_types as ct;
 use osis_store::{Error as Store, Fault, StoreConfig};
 use std::collections::BTreeSet;
@@ -179,7 +179,7 @@ impl Sweep {
         if self.how == How::Nothing {
             return op(here).unwrap_or_else(|e| panic!("{name}: {e}"));
         }
-        let cold = Config { store: StoreConfig { node_cache: 1, unit_cache_bytes: 0, ..StoreConfig::default() } };
+        let cold = StoreConfig { node_cache: 1, unit_cache_bytes: 0, ..StoreConfig::default() };
         if let How::Reads(_) = self.how {
             here.restart_with(0, cold).unwrap();
         }
@@ -254,10 +254,8 @@ impl Sweep {
                 let got = p.engine.get(&things[0], &REG.name());
                 assert!(matches!(got, Err(Error::Store(Store::Broken))), "{what}: a closed node answers: {got:?}");
             }
-            for (b, root) in [(&p.backend, &p.root), (&p.blob_disk.0, &p.blob_disk.1)] {
-                b.power_cut();
-                root.power_cut();
-            }
+            p.backend.power_cut();
+            p.root.power_cut();
             if fault == Some(Fault::Crash) {
                 // and once more as it starts
                 f.at(0, Fault::Crash);
@@ -512,6 +510,38 @@ sweeps! {
     leaving: Leaving [Step::Part, Step::Keys, Step::Drop],
 }
 
+// notes/engine.md, Transactions and rollback: what is committed between `stage` and `land` is read at once, and
+// no event of it is sent before it is durable; a landing that fails, or comes on a node closed since, sends none
+// and leaves nothing of any of it.
+#[test]
+fn staged_commits_land_whole_and_are_told_only_then() {
+    let mut p = Nodes::new(1, 4).peers.remove(0);
+    let me = p.engine.tid();
+    set(&mut p, me, &REG, "before").unwrap();
+    let writes = |p: &Peer| p.backend.faults().writes();
+    for (fails, closed) in [(false, false), (true, false), (true, true)] {
+        p.drain_events();
+        p.engine.stage();
+        let at = writes(&p);
+        let staged = ["one", "two"].map(|v| set(&mut p, me, &REG, v).unwrap().unwrap());
+        assert_eq!(p.engine.get(&me, &REG.name()).unwrap(), Some(s("two")));
+        assert_eq!((writes(&p), p.drain_events()), (at, Vec::new()), "nothing written, nothing told");
+        match closed {
+            true => p.engine.close(),
+            false if fails => p.backend.faults().at(0, Fault::Fail),
+            false => {}
+        }
+        assert_eq!((p.engine.land().is_err(), p.engine.closed()), (fails, fails));
+        assert_eq!(p.drain_events().is_empty(), fails);
+        p.backend.faults().revive();
+        p.restart(1).unwrap();
+        for c in staged {
+            assert_eq!(p.engine.commit_ids().contains(&c), !fails, "fails {fails}");
+        }
+        assert_eq!(p.engine.get(&me, &REG.name()).unwrap(), Some(s("two")), "the first time's");
+    }
+}
+
 // notes/architecture.md §3: no panics on data. A bit flipped in any row, its key or its value, or in the
 // root: the node fails to open, or reads what was written, or says it cannot.
 #[test]
@@ -528,7 +558,7 @@ fn a_flipped_bit_never_reads_as_something_else() {
         b.commit(batch).unwrap();
         r.store(root).unwrap();
         let clock = std::sync::Arc::new(osis_base::ManualClock::new(T0));
-        osis_engine::Engine::open(Box::new(b), Box::new(r), osis_store::BlobArea::memory()?, Config::default(), clock, Box::new(osis_crypto::SeededRng::from_u64(1)))?.get(&me, &REG.name())
+        osis_engine::peer::open(&b, &r, StoreConfig::default(), clock, 1)?.get(&me, &REG.name())
     };
     assert_eq!(reads(&rows, &root).unwrap(), Some(s("value")));
     let mut caught = 0;

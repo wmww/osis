@@ -26,7 +26,6 @@ fn read_by(way: &'static str) -> World {
     let mut w = World::new(3);
     // what the device is written from now on, for `device_has`
     w.nodes[1].backend.record_history();
-    w.nodes[1].blob_disk.0.record_history();
     w.make(&["G", "t"]);
     w.given(&[("G", "#1", Read), ("t", way, Read), ("t", "#2", Write)]);
     w.writes(2, "t", "the first value").unwrap();

@@ -1,5 +1,5 @@
 # Local store: encryption at rest and erasing for good
-> Summary: The encrypted local store (osis-store): everything lives in units whose keys hang from one erasable root, so dropping a key erases its unit; shredding, padding, failed writes and reads, the ciphertext store, stamps, the memory overlay.
+> Summary: The encrypted local store (osis-store): everything lives in units whose keys hang from one erasable root, so dropping a key erases its unit; landing, shredding, padding, failed writes and reads, the ciphertext store, stamps, the memory overlay.
 
 ## Requirement
 spec/crypto.md, Deleted stays deleted and Nothing guessable: a node that deleted honestly and is compromised later yields nothing, not even confirmation of a guess. The attacker has the device unlocked, so disk encryption does not help, and freed pages and journals count.
@@ -23,6 +23,15 @@ A 256-way tree of keys: leaves are unit keys, each node lists its children's key
 - It has only the levels its slots need. A fixed depth would reseal empty levels at every commit of a small store. Slots are never reused.
 - The only root storage built overwrites a small file (`FileRoot`). Hardware keystores: issues/root-key-erasure-tier.md.
 
+## Landing
+**Principle**: a commit is one thing, being durable another. What a node must not lose is what it answered or sent, so its disk is written once before that, not at each commit.
+- One store file holds two stores, the engine's and sync's: each a **part** with its own rows, key tree and caches, both under one root. One row holds the top of every part, so what they commit becomes durable at one point, or none of it does.
+- While the file **stages** (`Store::stage`), a commit is taken in memory: later transactions, reads and views see it. `Store::land` writes all of it in one landing: one write, or three where anything is shredded (the rows, the root, the old rows gone).
+- With no staging, a commit lands at once. So forgetting to stage costs writes, never a promise.
+- The engine stages each of its calls, sync each of its steps (notes/sync-driver.md, The step). A crash before a landing undoes the whole call or step, which nobody was told of.
+- A shred is done when it lands, and one landing's shreds share one new root. A value written and dropped between two landings never reaches the disk.
+- A closed node lands nothing: a commit that failed may be staged in one part alone.
+
 ## Row padding
 A freed page keeps an old row's length, and a length difference across a drop would confirm a guess. So each row is padded inside its encryption to a Padmé size, and unit rows to at least 512 B. Row names stay readable: they show the pattern of writes, never content. Naming each row by a hash of its own key would close that.
 
@@ -43,20 +52,20 @@ A freed page keeps an old row's length, and a length difference across a drop wo
 - **Work over a failed read fails** (`Reads`): a transaction, a read, a view's read and a load each give that failure at their end, in place of the answer or the fault the code made of it, and nothing commits. So code under one may take a failed read as any default, and needs no arm for it. A savepoint rolled back keeps the failure.
 - **Nothing keeps an answer made over one** (`memo::read_failed`): no memo holds it, and a followed key stays due.
 - Code around a whole transaction or read still meets the failure as an `Err`, and must return it.
-- It does not close the store: one unreadable row would close the node at every read of it. A read that fails inside a commit does, as a failed write, and so does one in the work after a commit (a writer step's end, the ciphertext store's releases) or in a sync step: what that work took out of memory only an open derives again, passing failure or not.
+- It does not close the store: one unreadable row would close the node at every read of it. A read that fails inside a commit does, as a failed write, and so does one in the work after a commit (a writer step's end) or in a sync step: what that work took out of memory only an open derives again, passing failure or not.
 
 ## Versions and rollback
-A transaction that stores nothing takes no version, so stored bytes depend only on what was stored. Large transactions write rows early, under a journal; the next `begin` rolls back what an aborted one left. `Store::create` stores the root last.
+What stores nothing takes no version, so stored bytes depend only on what was stored. Large transactions write rows early, under a journal; the next `begin` rolls back what an aborted one left. A transaction on top of staged ones writes early only once it commits, as its abort must leave theirs. `Store::create` stores the root last.
 
 ## Savepoints
-Nested. The dirty set keeps the first change of each unit and blob, so memory follows what a step touched. Nothing is written early while one is open.
+Nested. What is not landed is kept in persistent maps, so a savepoint is a clone of them, and so is a view of what is staged. Nothing is written early while one is open.
 
 ## Tables
 A B+tree with pages of up to 8 KiB; every entry fits a page alone. Not content-defined pages: local pages need no independence from history. Separators hold keys exactly, so a shredded key leaves no copy.
 
 ## Ciphertext store
-The engine's blobs live in the node's store of ciphertext (`cipher.rs`), beside its own store, and sync keeps its entries there too (notes/sync-store.md).
-- **Add before, remove after**: a blob is held there before the engine's store commits, and released only after. So engine state never names a blob that is gone. Both sides note the transaction's sequence, and an open undoes or finishes one caught between the two commits.
+The engine's blobs live in the node's store of ciphertext (`cipher.rs`), the other part of the store file, and sync keeps its entries there too (notes/sync-store.md).
+- An engine transaction's holds and releases there commit with it and land with it, so engine state never names a blob that is gone.
 - A commit the engine forgets takes sync's entries of its blobs with it, so no sweep is needed.
 
 ## Stamps
@@ -72,5 +81,5 @@ Rows of ephemeral aspects and of memory commits live in memory (`overlay.rs`); t
 - **Backends** (`Backend`): `MemoryBackend`, where `record_history` keeps every value ever written for the forensic tests, and `RedbBackend` (pure Rust; SQLite was rejected for its C build). redb refuses every call after an I/O error until it is opened again.
 - **One handle**: every read needs `&mut`, so the node holds the store behind one lock, and a long streaming read takes turns with writers page by page.
 - **`Faults`** plans failures over every durable write: fail, crash, or succeed unsynced.
-- Work per commit: the units it changed, plus a tree path. Scale tests count bytes handed to the store, and a path steps up a level at 256 slots.
+- Work per landing: the units it changed, plus a tree path. Scale tests count bytes handed to the store, and a path steps up a level at 256 slots.
 - Files are created readable by their owner only, and tightened on open.

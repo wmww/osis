@@ -1,5 +1,5 @@
 //! The engine's ciphertext door (`osis_store::CipherStore`): the engine holds and releases blobs
-//! in the node's one store, in a transaction of the store's that it commits before its own. A
+//! in the node's one store, in a transaction of the store's committed with its own. A
 //! blob's bytes stay while the engine or any entry of any unit holds them; bytes the engine
 //! holds make every entry naming them servable (`entries::bytes_arrived`).
 
@@ -177,7 +177,7 @@ impl osis_store::CipherStore for Inner {
         })
     }
 
-    /// Written in the part the blob's entries are (`memory`), after the engine's store committed.
+    /// Written in the part the blob's entries are (`memory`).
     fn made(&mut self, id: &BlobId, len: u64, memory: bool) -> Res<()> {
         let made = |t: &mut Transaction<'_>, env: &mut super::Env<'_>| super::entries::made(t, env, id, len);
         match memory {
@@ -194,8 +194,8 @@ impl osis_store::CipherStore for Inner {
         }
     }
 
-    fn local(&mut self, f: &mut dyn FnMut(&mut Transaction<'_>) -> Res<()>) -> Res<()> {
-        self.engine_tx(|t, _| Ok(f(t)?))
+    fn store(&mut self) -> &mut osis_store::Store {
+        &mut self.store
     }
 
     fn commit(&mut self) -> Res<()> {

@@ -26,10 +26,6 @@ const DEFAULT_IDLE_COMMIT: Duration = Duration::from_secs(2);
 pub struct MemStore {
     pub(crate) backend: MemoryBackend,
     pub(crate) root: MemoryRoot,
-    /// Sync's store (`osis_sync::Store`), which also holds the engine's ciphertext, its own key
-    /// root beside it.
-    pub(crate) blobs: MemoryBackend,
-    pub(crate) blobs_root: MemoryRoot,
     /// Opens under a test seed, this store's and its backups' (`open_salt`).
     pub(crate) opens: Arc<std::sync::atomic::AtomicU64>,
 }
@@ -424,11 +420,9 @@ impl std::fmt::Debug for Inner {
     }
 }
 
-/// A store's backend and key root: the engine's (`<store>/db.redb`, `<store>/root`), or with
-/// `blobs` its ciphertext store's (`blobs.redb`, `blobs.root`).
-fn parts(store: &Store, blobs: bool) -> Result<(Box<dyn osis_store::Backend>, Box<dyn osis_store::RootStorage>)> {
+/// A store's backend and key root (`<store>/db.redb`, `<store>/root`).
+fn disk(store: &Store) -> Result<(Box<dyn osis_store::Backend>, Box<dyn osis_store::RootStorage>)> {
     match store {
-        Store::Memory(m) if blobs => Ok((Box::new(m.blobs.lease().map_err(|_| Error::InUse)?), Box::new(m.blobs_root.clone()))),
         Store::Memory(m) => Ok((Box::new(m.backend.lease().map_err(|_| Error::InUse)?), Box::new(m.root.clone()))),
         Store::Dir(p) => {
             let mut d = std::fs::DirBuilder::new();
@@ -437,12 +431,11 @@ fn parts(store: &Store, blobs: bool) -> Result<(Box<dyn osis_store::Backend>, Bo
             std::os::unix::fs::DirBuilderExt::mode(&mut d, 0o700);
             let bad = |e: &dyn std::fmt::Display| Error::Storage(format!("{}: {e}", p.display()));
             d.create(p).map_err(|e| bad(&e))?;
-            let (db, root) = if blobs { ("blobs.redb", "blobs.root") } else { ("db.redb", "root") };
-            let b = osis_store::RedbBackend::open(&p.join(db)).map_err(|e| match e {
+            let b = osis_store::RedbBackend::open(&p.join("db.redb")).map_err(|e| match e {
                 osis_store::BackendError::InUse => Error::InUse,
                 e => bad(&e),
             })?;
-            Ok((Box::new(b), Box::new(osis_store::FileRoot::new(p.join(root)))))
+            Ok((Box::new(b), Box::new(osis_store::FileRoot::new(p.join("root")))))
         }
     }
 }
@@ -471,12 +464,6 @@ fn open_salt(store: &Store, cfg: &Config) -> Result<u64> {
         }
     };
     Ok(n.wrapping_add(1).wrapping_mul(0x9e37_79b9_7f4a_7c15))
-}
-
-/// Sync's store, which holds the engine's ciphertext (`Store::cipher`).
-fn sync_store(store: &Store, cfg: &Config, salt: u64) -> Result<osis_sync::Store> {
-    let (b, r) = parts(store, true)?;
-    osis_sync::Store::open(b, r, rng(cfg, salt ^ 1)).map_err(sync_err)
 }
 
 pub(crate) fn sync_err(e: osis_sync::Error) -> Error {
@@ -521,10 +508,11 @@ impl Osis {
     /// Creates a node: a new store, with the node's own thing (`node()`), which it writes as.
     pub fn create(store: Store, cfg: Config) -> Result<Osis> {
         cfg.check()?;
-        let (b, r) = parts(&store, false)?;
+        let (b, r) = disk(&store)?;
         let clock = clock(&cfg);
-        let sync = sync_store(&store, &cfg, 0)?;
-        let mut engine = Engine::create(b, r, sync.cipher(), osis_engine::Config::default(), clock.clone(), rng(&cfg, 0))?;
+        let [part, sync] = osis_store::Store::create_parts(b, r, Default::default(), &mut *rng(&cfg, 4)).map_err(osis_engine::Error::from)?;
+        let sync = osis_sync::Store::open(sync, rng(&cfg, 1)).map_err(sync_err)?;
+        let mut engine = Engine::create(part, sync.cipher(), clock.clone(), rng(&cfg, 0))?;
         // the node thing keeps its notifications (spec/sync-set.md §1): an app may change it
         let keep = osis_schema::History::AfterReplaced(NOTIFICATION_KEEP_MS);
         let mut m = osis_engine::Mutation::new();
@@ -536,11 +524,12 @@ impl Osis {
     /// Opens an existing store.
     pub fn open(store: Store, cfg: Config) -> Result<Osis> {
         cfg.check()?;
-        let (b, r) = parts(&store, false)?;
+        let (b, r) = disk(&store)?;
         let clock = clock(&cfg);
         let salt = open_salt(&store, &cfg)?;
-        let sync = sync_store(&store, &cfg, salt)?;
-        let e = Engine::open(b, r, sync.cipher(), osis_engine::Config::default(), clock.clone(), rng(&cfg, salt))?;
+        let [part, sync] = osis_store::Store::open_parts(b, r, Default::default()).map_err(osis_engine::Error::from)?;
+        let sync = osis_sync::Store::open(sync, rng(&cfg, salt ^ 1)).map_err(sync_err)?;
+        let e = Engine::open(part, sync.cipher(), clock.clone(), rng(&cfg, salt))?;
         Osis::start(e, sync, clock, store, &cfg, salt)
     }
 
@@ -548,7 +537,7 @@ impl Osis {
         // store files open to group or others: tightened where possible (best effort), else
         // reported
         if let Store::Dir(p) = &store {
-            for f in [p.clone(), p.join("db.redb"), p.join("root"), p.join("blobs.redb"), p.join("blobs.root")] {
+            for f in [p.clone(), p.join("db.redb"), p.join("root")] {
                 if let Some(why) = osis_store::restrict_to_owner(&f) {
                     engine.notify(osis_engine::Note::store(ct::StoreReport::Readable, why));
                 }

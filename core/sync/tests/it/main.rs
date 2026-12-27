@@ -30,6 +30,7 @@ mod pieces;
 mod public;
 mod streams;
 mod world;
+mod writes;
 mod deletes;
 mod writer_deletes;
 mod again;

@@ -74,7 +74,7 @@ pub fn contains(hay: &[u8], needle: &[u8]) -> bool {
 
 /// Every plaintext an attacker holding the device recovers (`Engine::forensic`).
 pub fn plaintexts(p: &mut Peer) -> Vec<Vec<u8>> {
-    p.engine.forensic(&p.backend, &p.blob_disk.0).unwrap().into_iter().map(|r| r.plain).collect()
+    p.engine.forensic(&p.backend).unwrap().into_iter().map(|r| r.plain).collect()
 }
 
 pub fn grant(role: Role) -> ct::Grant {
@@ -83,8 +83,8 @@ pub fn grant(role: Role) -> ct::Grant {
 
 /// A store of few units to a leaf of its key tree, and small pages: what is shredded elsewhere then seldom takes
 /// a copy left unshredded with it, and the search for erased bytes (`plaintexts`) finds it.
-pub fn small_leaves() -> osis_engine::Config {
-    osis_engine::Config { store: osis_store::StoreConfig { arity: 4, page_max: 512, ..Default::default() } }
+pub fn small_leaves() -> osis_store::StoreConfig {
+    osis_store::StoreConfig { arity: 4, page_max: 512, ..Default::default() }
 }
 
 /// `n` nodes at `T0`, each holding what it is granted by of the others: their node things' role commits.
@@ -94,11 +94,11 @@ pub struct Nodes {
 
 impl Nodes {
     pub fn new(n: usize, seed: u64) -> Nodes {
-        Nodes::with(n, seed, osis_engine::Config::default())
+        Nodes::with(n, seed, Default::default())
     }
 
-    pub fn with(n: usize, seed: u64, cfg: osis_engine::Config) -> Nodes {
-        let mut out = Nodes { peers: (0..n as u64).map(|i| Peer::with(seed * 1_000 + i, T0, cfg.clone()).unwrap()).collect() };
+    pub fn with(n: usize, seed: u64, cfg: osis_store::StoreConfig) -> Nodes {
+        let mut out = Nodes { peers: (0..n as u64).map(|i| Peer::with(seed * 1_000 + i, T0, cfg).unwrap()).collect() };
         out.meet();
         out
     }

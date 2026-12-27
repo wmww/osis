@@ -798,28 +798,15 @@ impl Undoable {
         Undoable { depth, frames, ended: false }
     }
 
-    /// The stretch ends, `undone` or kept: what it wrote counts toward the stretch around it.
-    pub fn end(self, undone: bool) {
-        self.finish(|_| undone);
-    }
-
-    /// The stretch ends with only the containers put back by value undone (`Stamps::restored`):
-    /// a transaction whose store work may have landed in part, whose in-memory state went back
-    /// whole. The rest is kept.
-    pub fn end_values(self) {
-        self.finish(|t| t.restored);
-    }
-
-    /// Ends the stretch, undoing the tables `undo` names and keeping the rest.
-    fn finish(mut self, undo: impl Fn(&Table) -> bool) {
+    /// The stretch ends, undone (`undo`) or kept: what it wrote counts toward the stretch around it.
+    pub fn end(mut self, undo: bool) {
         self.ended = true;
         let Some(mut stretch) = UNDOABLE.with(|u| u.borrow_mut().drain(self.depth..).next()) else {
             return;
         };
         #[cfg(debug_assertions)]
-        #[cfg(debug_assertions)]
-        {
-            let mut left: Vec<String> = stretch.undone.iter().filter(|(_, (t, d))| !d && { let t = lock(t); undo(&t) && !t.restored }).map(|((_, k), (t, _))| {
+        if undo {
+            let mut left: Vec<String> = stretch.undone.iter().filter(|(_, (t, d))| !d && !lock(t).restored).map(|((_, k), (t, _))| {
                 let t = lock(t);
                 let name = t.name.map(str::to_string).unwrap_or_else(|| format!("{}:{}", t.born.file(), t.born.line()));
                 format!("{name} {}", k.map_or("whole".to_string(), |h| format!("{h:x}")))
@@ -827,26 +814,27 @@ impl Undoable {
             left.sort();
             assert!(left.is_empty(), "an undone `Undoable` stretch left writes of containers marked undoable (`Stamps::undoable`) that no undo of theirs (`memo::undoing`) wrote again: {left:?}");
         }
-        let (undone, kept): (HashMap<usize, Saved, Ids>, HashMap<usize, Saved, Ids>) = std::mem::take(&mut stretch.saved).into_iter().partition(|(_, s)| undo(&lock(&s.table)));
-        // kept: its writes are the outer stretch's
-        UNDOABLE.with(|u| {
-            let mut u = u.borrow_mut();
-            let Some(outer) = u.last_mut() else { return };
-            for (p, s) in kept {
-                match outer.saved.entry(p) {
-                    std::collections::hash_map::Entry::Occupied(mut e) => e.get_mut().merge(s),
-                    std::collections::hash_map::Entry::Vacant(e) => {
-                        e.insert(s);
+        let undone = std::mem::take(&mut stretch.saved);
+        if !undo {
+            // its writes are the outer stretch's
+            UNDOABLE.with(|u| {
+                let mut u = u.borrow_mut();
+                let Some(outer) = u.last_mut() else { return };
+                for (p, s) in undone {
+                    match outer.saved.entry(p) {
+                        std::collections::hash_map::Entry::Occupied(mut e) => e.get_mut().merge(s),
+                        std::collections::hash_map::Entry::Vacant(e) => {
+                            e.insert(s);
+                        }
                     }
                 }
-            }
-            #[cfg(debug_assertions)]
-            for (k, (t, d)) in std::mem::take(&mut stretch.undone) {
-                if !undo(&lock(&t)) {
+                #[cfg(debug_assertions)]
+                for (k, (t, d)) in std::mem::take(&mut stretch.undone) {
                     outer.undone.entry(k).or_insert_with(|| (t, false)).1 = d;
                 }
-            }
-        });
+            });
+            return;
+        }
         for s in undone.values() {
             s.restore();
         }

@@ -27,7 +27,7 @@ impl Dev {
         Dev { backend: MemoryBackend::with_faults(faults.clone()), root: MemoryRoot::with_faults(faults.clone()), faults }
     }
     fn open(&self) -> Store {
-        Store::open(Box::new(self.backend.clone()), Box::new(self.root.clone()), Box::new(SeededRng::from_u64(7))).unwrap()
+        Store::open(crate::harness::alone(&self.backend, &self.root), Box::new(SeededRng::from_u64(7))).unwrap()
     }
 }
 

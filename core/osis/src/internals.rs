@@ -41,7 +41,6 @@ pub fn unit_status(db: &Osis) -> std::collections::BTreeMap<osis_engine::sync::U
 /// `store` records every row and blob it is given from now on, for `forensic`.
 pub fn record_history(store: &crate::MemStore) {
     store.backend.record_history();
-    store.blobs.record_history();
 }
 
 /// Tests only: `store` inside a world copy (`osis_base::copying`; notes/test-harnesses.md, Copied
@@ -49,7 +48,7 @@ pub fn record_history(store: &crate::MemStore) {
 #[doc(hidden)]
 pub fn test_copy_store(store: &crate::MemStore) -> crate::MemStore {
     let opens = osis_base::copying::remap(&store.opens, |o| std::sync::atomic::AtomicU64::new(o.load(std::sync::atomic::Ordering::SeqCst)));
-    crate::MemStore { backend: store.backend.test_copy(), root: store.root.test_copy(), blobs: store.blobs.test_copy(), blobs_root: store.blobs_root.test_copy(), opens }
+    crate::MemStore { backend: store.backend.test_copy(), root: store.root.test_copy(), opens }
 }
 
 /// Tests only: an exact copy of node `db` on `net`, a copy of its network
@@ -109,7 +108,7 @@ pub fn test_copy_node(db: &Osis, net: &ManualNet, clock: std::sync::Arc<dyn Cloc
 /// `store` was given since `record_history`, opened with what the device yields now
 /// (`Engine::forensic`; notes/test-security.md, Forensic attack).
 pub fn forensic(db: &Osis, store: &crate::MemStore) -> crate::Result<Vec<osis_store::Recovered>> {
-    Ok(db.engine(|e| e.forensic(&store.backend, &store.blobs))?)
+    Ok(db.engine(|e| e.forensic(&store.backend))?)
 }
 
 /// Every commit `from` holds, taken in at `to` inside one pass of its own (`Engine::open_pass`,
@@ -197,11 +196,10 @@ pub fn stream_work(s: &crate::ValueStream) -> (u64, usize) {
     s.work()
 }
 
-/// A store in memory on one device whose every durable write (the engine's store and sync's,
-/// rows and key roots) fails as `faults` plans.
+/// A store in memory whose every durable write (rows and key root) fails as `faults` plans.
 pub fn faulty_store(faults: Faults) -> crate::MemStore {
     use osis_store::{MemoryBackend as B, MemoryRoot as R};
-    crate::MemStore { backend: B::with_faults(faults.clone()), root: R::with_faults(faults.clone()), blobs: B::with_faults(faults.clone()), blobs_root: R::with_faults(faults), ..Default::default() }
+    crate::MemStore { backend: B::with_faults(faults.clone()), root: R::with_faults(faults), ..Default::default() }
 }
 
 /// The power goes off under `store`, no node open on it: writes whose sync failed are lost
@@ -209,15 +207,13 @@ pub fn faulty_store(faults: Faults) -> crate::MemStore {
 pub fn power_cut(store: &crate::MemStore) {
     store.backend.power_cut();
     store.root.power_cut();
-    store.blobs.power_cut();
-    store.blobs_root.power_cut();
 }
 
 /// What tests measure of a `MemStore`.
 pub trait MemStoreMeasures {
-    /// Rows in the engine's store now.
+    /// Rows in the store now.
     fn rows(&self) -> usize;
-    /// The bytes held in rows, and in blobs with their number, over both stores.
+    /// The bytes held in rows, and in blobs with their number.
     fn held_split(&self) -> (u64, u64, u64);
 }
 
@@ -226,8 +222,7 @@ impl MemStoreMeasures for crate::MemStore {
         self.backend.dump().len()
     }
     fn held_split(&self) -> (u64, u64, u64) {
-        let (a, b) = (self.backend.held_split(), self.blobs.held_split());
-        (a.0 + b.0, a.1 + b.1, a.2 + b.2)
+        self.backend.held_split()
     }
 }
 

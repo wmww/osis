@@ -72,7 +72,6 @@ impl Engine {
                 store: self.store.test_copy()?,
                 blobs: self.blobs.clone().test_copy(clock.clone())?,
                 blob_stamps: self.blob_stamps.clone(),
-                blob_seq: self.blob_seq,
                 depth: 0,
                 shut: self.shut,
                 store_rng: self.store_rng.test_copy(),
@@ -80,7 +79,6 @@ impl Engine {
                 core,
                 eph: self.eph.clone(),
                 clock,
-                cfg: self.cfg.clone(),
                 #[cfg(debug_assertions)]
                 checks: self.checks.copied(whole),
             })
@@ -318,19 +316,15 @@ impl Engine {
     }
 
 
-    /// What an attacker holding this node's device recovers from everything `backend` (the
-    /// engine's store) and `blobs` (its ciphertext store's) recorded (`osis_store::attack`): the
+    /// What an attacker holding this node's device recovers from everything `backend` recorded
+    /// (`osis_store::attack`): the
     /// current tree's keys, the unit read secrets this node's code computes now, blobs and wraps
     /// opened as osis-blob does. Shredding tests.
     #[doc(hidden)]
-    pub fn forensic(&mut self, backend: &osis_store::MemoryBackend, blobs: &osis_store::MemoryBackend) -> Result<Vec<osis_store::Recovered>> {
-        // the one store: the engine's and its ciphertext store's (the hub's, its entry rows)
+    pub fn forensic(&mut self, backend: &osis_store::MemoryBackend) -> Result<Vec<osis_store::Recovered>> {
         let mut keys = self.store.forensic_keys()?;
         keys.extend(self.blobs.begin().forensic_keys()?);
         let mut ev = osis_store::Evidence::of(keys, backend);
-        ev.rows.extend(blobs.history());
-        ev.blobs.extend(blobs.blob_history());
-        ev.sealed.extend(blobs.sealed());
         let tids: std::collections::BTreeSet<Tid> = self.all_aspects()?.into_iter().map(|(t, _)| t).collect();
         for t in tids {
             ev.secrets.extend(self.core.read_keys_of(&t).iter().map(|(_, k)| *k.secret().expose()));

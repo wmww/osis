@@ -14,7 +14,8 @@ The engine calls nothing of sync's: no hook or callback. Sync reads it through `
 - What a node holds: notes/node-closure.md. Reads beside a writer: notes/committed-views.md.
 
 ## Transactions and rollback
-- Synchronous, with no I/O of its own; time comes from a `Clock` and randomness is injected. Events go out once the transaction (`Engine::run`) is durable.
+- Synchronous, with no I/O of its own; time comes from a `Clock` and randomness is injected. Events go out once what made them is durable.
+- **An engine call lands once** (`Engine::run`, `in_step`): its transactions and those its writer step's end runs are staged and become durable together before it answers. Inside a sync step they land with the step (`Engine::stage`, `land`; notes/local-store.md, Landing).
 - `Core` is in memory and rebuilt at open. Its commit indexes only find commits: any author's header can list any aspect, so what a commit counts for reads its parts valid here (`Meta::valid_at`).
 - Its collections are persistent maps. A clone costs a pointer copy, so a mark is a clone and a rollback puts it back.
 - **Atomic steps**: `Tx::step` is the one way to do something that may fail inside a transaction. A caller catching its error goes on from exactly the state before, unless a store read failed: that fails the transaction (notes/local-store.md, Failed reads).

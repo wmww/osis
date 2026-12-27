@@ -2,7 +2,7 @@
 //! as plaintext packages whose delivery and order are the caller's. A package says under which key each
 //! content part would have come, so floors and spent keys read as they would after a unit's blob.
 
-use crate::engine::{Config, Engine};
+use crate::engine::Engine;
 use crate::error::Result;
 use crate::events::Event;
 pub use crate::per_unit::opened::Under;
@@ -10,7 +10,7 @@ use crate::{Ingested, Mutation};
 use osis_base::{BlobId, Clock, CommitId, Link, ManualClock, Time};
 use osis_commit::CommitBlob;
 use osis_crypto::SeededRng;
-use osis_store::{MemoryBackend, MemoryRoot};
+use osis_store::{BlobArea, MemoryBackend, MemoryRoot, Store, StoreConfig};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
@@ -25,9 +25,14 @@ pub struct Package {
     pub under: Under,
 }
 
-/// The blob area over `disk`, opened (or created) as a node opens its ciphertext store.
-pub fn blob_area(disk: &(MemoryBackend, MemoryRoot), seed: u64) -> Result<Arc<dyn osis_store::Ciphertext>> {
-    Ok(osis_store::BlobArea::open(Box::new(disk.0.clone()), Box::new(disk.1.clone()), Box::new(SeededRng::from_u64(seed ^ 0xb10b)))?)
+fn blob_rng(seed: u64) -> Box<SeededRng> {
+    Box::new(SeededRng::from_u64(seed ^ 0xb10b))
+}
+
+/// The engine kept on `backend` and `root`.
+pub fn open(backend: &MemoryBackend, root: &MemoryRoot, cfg: StoreConfig, clock: Arc<dyn Clock>, seed: u64) -> Result<Engine> {
+    let [store, blobs] = Store::open_parts(Box::new(backend.clone()), Box::new(root.clone()), cfg)?;
+    Engine::open(store, BlobArea::new(blobs, blob_rng(seed)), clock, Box::new(SeededRng::from_u64(seed)))
 }
 
 /// One node: an engine with its clock, store and root.
@@ -36,8 +41,8 @@ pub struct Peer {
     pub clock: Arc<ManualClock>,
     pub backend: MemoryBackend,
     pub root: MemoryRoot,
-    /// The blob area's backend and root (`osis_store::BlobArea`).
-    pub blob_disk: (MemoryBackend, MemoryRoot),
+    /// How its store is opened, at each restart too.
+    cfg: StoreConfig,
     pub events: Receiver<Event>,
     /// Opens so far: mixed into each restart's rng seed, so no two opens of one store draw
     /// the same session nonce (spec/crdt.md §2.1) however a test seeds them.
@@ -219,44 +224,46 @@ impl Peer {
 
     /// A fresh node at wall time `t`.
     pub fn new(seed: u64, t: Time) -> Result<Peer> {
-        Peer::with(seed, t, Config::default())
+        Peer::with(seed, t, StoreConfig::default())
     }
 
-    /// `new` under `cfg`, which its restarts keep. Its disks share one plan of faults
-    /// (`MemoryBackend::faults`).
-    pub fn with(seed: u64, t: Time, cfg: Config) -> Result<Peer> {
+    /// `new` with its store under `cfg`, which its restarts keep. Its backend and root share one
+    /// plan of faults (`MemoryBackend::faults`).
+    pub fn with(seed: u64, t: Time, cfg: StoreConfig) -> Result<Peer> {
         let clock = Arc::new(ManualClock::new(t));
         let faults = osis_store::Faults::new();
-        let disk = || (MemoryBackend::with_faults(faults.clone()), MemoryRoot::with_faults(faults.clone()));
-        let ((backend, root), blob_disk) = (disk(), disk());
+        let (backend, root) = (MemoryBackend::with_faults(faults.clone()), MemoryRoot::with_faults(faults));
         let c: Arc<dyn Clock> = clock.clone();
-        let mut engine = Engine::create(Box::new(backend.clone()), Box::new(root.clone()), blob_area(&blob_disk, seed)?, cfg, c, Box::new(SeededRng::from_u64(seed)))?;
+        let mut rng = SeededRng::from_u64(seed);
+        let [store, blobs] = Store::create_parts(Box::new(backend.clone()), Box::new(root.clone()), cfg, &mut rng)?;
+        let mut engine = Engine::create(store, BlobArea::new(blobs, blob_rng(seed)), c, Box::new(rng))?;
         engine.take_pulled_anew();
         let events = engine.subscribe();
-        Ok(Peer { engine, clock, backend, root, blob_disk, events, restarts: 0, discarded: Vec::new(), discards: 0, redelivered: 0, pulled_anew: BTreeSet::new(), given: BTreeSet::new(), entries: BTreeMap::new() })
+        Ok(Peer { engine, clock, backend, root, cfg, events, restarts: 0, discarded: Vec::new(), discards: 0, redelivered: 0, pulled_anew: BTreeSet::new(), given: BTreeSet::new(), entries: BTreeMap::new() })
     }
 
     /// Drops the engine and opens it again over the same durable state.
     pub fn restart(&mut self, seed: u64) -> Result<()> {
-        self.restart_with(seed, self.engine.cfg.clone())
+        self.restart_with(seed, self.cfg)
     }
 
-    /// `restart` under `cfg`.
-    pub fn restart_with(&mut self, seed: u64, cfg: Config) -> Result<()> {
+    /// `restart`, its store under `cfg` from then on.
+    pub fn restart_with(&mut self, seed: u64, cfg: StoreConfig) -> Result<()> {
         self.reopen(seed, cfg)?;
         self.fetch_discarded()
     }
 
     /// The engine alone dropped and opened again, as it was configured: nothing is given it.
     pub fn reopen_alone(&mut self, seed: u64) -> Result<()> {
-        self.reopen(seed, self.engine.cfg.clone())
+        self.reopen(seed, self.cfg)
     }
 
-    fn reopen(&mut self, seed: u64, cfg: Config) -> Result<()> {
+    fn reopen(&mut self, seed: u64, cfg: StoreConfig) -> Result<()> {
+        self.cfg = cfg;
         let c: Arc<dyn Clock> = self.clock.clone();
         self.restarts += 1;
         let seed = seed.wrapping_add(self.restarts.wrapping_mul(0x9e37_79b9_7f4a_7c15));
-        let mut engine = Engine::open(Box::new(self.backend.clone()), Box::new(self.root.clone()), blob_area(&self.blob_disk, seed)?, cfg, c, Box::new(SeededRng::from_u64(seed)))?;
+        let mut engine = open(&self.backend, &self.root, cfg, c, seed)?;
         self.events = engine.subscribe();
         engine.take_pulled_anew();
         self.engine = engine;
@@ -269,13 +276,12 @@ impl Peer {
         let clock = Arc::new(ManualClock::new(self.clock.now_wall_ms()));
         clock.ticking(self.clock.tick());
         let (backend, root) = (self.backend.copy(), self.root.copy());
-        let blob_disk = (self.blob_disk.0.copy(), self.blob_disk.1.copy());
         let c: Arc<dyn Clock> = clock.clone();
         let seed = seed.wrapping_add((self.restarts + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
-        let mut engine = Engine::open(Box::new(backend.clone()), Box::new(root.clone()), blob_area(&blob_disk, seed)?, self.engine.cfg.clone(), c, Box::new(SeededRng::from_u64(seed)))?;
+        let mut engine = open(&backend, &root, self.cfg, c, seed)?;
         let events = engine.subscribe();
         engine.take_pulled_anew();
-        let mut p = Peer { engine, clock, backend, root, blob_disk, events, restarts: self.restarts + 1, discarded: self.discarded.clone(), discards: self.discards, redelivered: self.redelivered, pulled_anew: self.pulled_anew.clone(), given: self.given.clone(), entries: self.entries.clone() };
+        let mut p = Peer { engine, clock, backend, root, cfg: self.cfg, events, restarts: self.restarts + 1, discarded: self.discarded.clone(), discards: self.discards, redelivered: self.redelivered, pulled_anew: self.pulled_anew.clone(), given: self.given.clone(), entries: self.entries.clone() };
         p.fetch_discarded()?;
         Ok(p)
     }
@@ -294,8 +300,7 @@ impl Peer {
             self.events = self.engine.test_subscribe_with(pending.clone());
             let events = engine.test_subscribe_with(pending);
             let (backend, root) = (self.backend.test_copy(), self.root.test_copy());
-            let blob_disk = (self.blob_disk.0.test_copy(), self.blob_disk.1.test_copy());
-            Ok(Peer { engine, clock, backend, root, blob_disk, events, restarts: self.restarts, discarded: self.discarded.clone(), discards: self.discards, redelivered: self.redelivered, pulled_anew: self.pulled_anew.clone(), given: self.given.clone(), entries: self.entries.clone() })
+            Ok(Peer { engine, clock, backend, root, cfg: self.cfg, events, restarts: self.restarts, discarded: self.discarded.clone(), discards: self.discards, redelivered: self.redelivered, pulled_anew: self.pulled_anew.clone(), given: self.given.clone(), entries: self.entries.clone() })
         })
     }
 

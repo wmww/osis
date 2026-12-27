@@ -223,15 +223,14 @@ fn whole(record: Option<osis_commit::CommitBlob>, pending: Option<osis_commit::C
 }
 
 /// Commit `c` is forgotten (`apply::unindex_commit`, a release): its blob parts go with it, in
-/// its transaction, and so do the store's own entries of its blobs under every unit once the
-/// engine's store committed (`CipherStore::forgot`): an own entry logs a commit held here. Losing
+/// its transaction, and so do the store's own entries of its blobs under every unit
+/// (`CipherStore::forgot`): an own entry logs a commit held here. Losing
 /// access keeps the rows, so its own entries wait for it to open again.
 pub(crate) fn forget(tx: &mut Tx<'_>, c: &CommitId) -> Result<()> {
     let blobs: Vec<BlobId> = tx.core.ix.blob_parts.by().get(c).into_iter().flatten().copied().collect();
     for b in blobs {
-        let memory = tx.core.ix.blob_parts.get(&b).is_some_and(|r| r.memory);
         unnote_blob(tx, &b)?;
-        tx.blobs.forgot(&b, memory);
+        tx.blobs.forgot(&b);
     }
     Ok(())
 }

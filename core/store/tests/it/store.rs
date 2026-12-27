@@ -205,7 +205,7 @@ fn blobs() {
         t.delete_blob(&id);
         assert_eq!(t.get_blob(&id).unwrap(), None);
         t.commit().unwrap();
-        assert_eq!(s.backend().get_blob(&id).unwrap(), None);
+        assert_eq!(s.backend(|b| b.get_blob(&id)).unwrap(), None);
     }
 }
 
@@ -243,7 +243,7 @@ fn a_transaction_storing_nothing_leaves_the_bytes_as_without_it() {
         let mut t = s.transaction(&mut rng).unwrap();
         t.put_aspect(&tid(1), &ak("a.0"), &unit, Shred::No).unwrap();
         t.commit().unwrap();
-        s.backend().scan_prefix(b"", usize::MAX).unwrap()
+        s.backend(|b| b.scan_prefix(b"", usize::MAX)).unwrap()
     };
     assert_eq!(bytes(true), bytes(false));
 }
@@ -444,7 +444,7 @@ fn suspended_transaction_is_one() {
         held = t.suspend().unwrap();
     }
     s.resume(held, &mut rng).commit().unwrap();
-    assert!(s.backend().scan_prefix(b"j", 10).unwrap().is_empty(), "no journal left");
+    assert!(s.backend(|b| b.scan_prefix(b"j", 10)).unwrap().is_empty(), "no journal left");
     drop(s);
     let mut s = Store::open_or_create(dev.backend(), dev.root(), cfg, &mut rng).unwrap();
     let mut t = s.transaction(&mut rng).unwrap();
@@ -458,10 +458,10 @@ fn suspended_transaction_is_one() {
         t.table_put(tb, &(100 + i).to_be_bytes(), vec![3; 30], Shred::No).unwrap();
         held = t.suspend().unwrap();
     }
-    assert!(!s.backend().scan_prefix(b"j", 10).unwrap().is_empty(), "spilled");
+    assert!(!s.backend(|b| b.scan_prefix(b"j", 10)).unwrap().is_empty(), "spilled");
     drop((held, s));
     let mut s = Store::open_or_create(dev.backend(), dev.root(), cfg, &mut rng).unwrap();
-    assert!(s.backend().scan_prefix(b"j", 10).unwrap().is_empty(), "no journal left");
+    assert!(s.backend(|b| b.scan_prefix(b"j", 10)).unwrap().is_empty(), "no journal left");
     let mut t = s.transaction(&mut rng).unwrap();
     let tb = t.table(&tid(1), &ak("t.0"), 0).unwrap().unwrap();
     assert_eq!(t.table_len(tb).unwrap(), 20);
@@ -720,7 +720,7 @@ fn a_failed_redb_write_anywhere_in_a_commit_reports_its_outcome() {
 type Observed = (Vec<osis_store::KeyValue>, Vec<osis_store::KeyValue>, Vec<Option<Vec<u8>>>, u64, Vec<Vec<u8>>);
 
 fn observed(s: &mut Store, rng: &mut SeededRng) -> Observed {
-    let rows: Vec<Vec<u8>> = s.backend().scan_prefix(b"", usize::MAX).unwrap().into_iter().map(|(k, _)| k).collect();
+    let rows: Vec<Vec<u8>> = s.backend(|b| b.scan_prefix(b"", usize::MAX)).unwrap().into_iter().map(|(k, _)| k).collect();
     let mut t = s.transaction(rng).unwrap();
     let local = t.scan_local(b"", b"", usize::MAX).unwrap();
     let table = match t.table(&tid(1), &ak("t.0"), 0).unwrap() {

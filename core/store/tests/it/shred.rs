@@ -324,10 +324,10 @@ fn shredded_small_drop_keeps_unit_lengths_within_a_class_step() {
     t.commit().unwrap();
     let before = dev.backend.history().len();
     commit(&mut s, &mut rng, |t| assert!(t.remove_local(b"m-victim", Shred::Yes).unwrap()));
-    // unit rows `u slot ver`: the last version of each slot before the drop and the drop's
+    // unit rows `u part slot ver`: the last version of each slot before the drop and the drop's
     let units = |rows: &[(Vec<u8>, Vec<u8>)]| -> std::collections::BTreeMap<Vec<u8>, usize> {
         let ct = |v: &Vec<u8>| v.len() - 24 - 16;
-        rows.iter().filter(|(k, _)| k.len() == 17 && k[0] == b'u').map(|(k, v)| (k[..9].to_vec(), ct(v))).collect()
+        rows.iter().filter(|(k, _)| k.len() == 18 && k[0] == b'u').map(|(k, v)| (k[..10].to_vec(), ct(v))).collect()
     };
     let h = dev.backend.history();
     let (old, new) = (units(&h[..before]), units(&h[before..]));
@@ -340,4 +340,22 @@ fn shredded_small_drop_keeps_unit_lengths_within_a_class_step() {
     }
     assert!(compared > 0, "the drop rewrote a unit");
     assert!(!recoverable(&mut s, &dev, b"SMALL-SECRET"));
+}
+
+// spec/history.md §8, notes/local-store.md, Landing: a value shredded by one staged transaction is erased by the
+// landing though a later one writes its page over without shredding; and one that was only ever staged is never
+// given to the device.
+#[test]
+fn what_a_staged_transaction_shreds_is_erased_by_the_landing() {
+    let (dev, mut rng, mut s) = recorded();
+    commit(&mut s, &mut rng, |t| t.put_local(b"k", b"LANDED-SECRET", Shred::No).unwrap());
+    s.stage();
+    commit(&mut s, &mut rng, |t| t.put_local(b"k", b"STAGED-SECRET", Shred::Yes).unwrap());
+    commit(&mut s, &mut rng, |t| t.put_local(b"k", b"public", Shred::Yes).unwrap());
+    commit(&mut s, &mut rng, |t| t.put_local(b"l", b"other", Shred::No).unwrap());
+    assert!(recoverable(&mut s, &dev, b"LANDED-SECRET"), "nothing is erased before the landing");
+    Store::land(&mut [&mut s], &mut rng).unwrap();
+    assert!(!recoverable(&mut s, &dev, b"LANDED-SECRET"));
+    assert!(!recoverable(&mut s, &dev, b"STAGED-SECRET"));
+    assert!(recoverable(&mut s, &dev, b"public"));
 }

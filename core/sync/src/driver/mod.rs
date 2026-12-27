@@ -283,6 +283,9 @@ impl Node {
         }
         self.read_clocks();
         self.rounds = 0;
+        // one step, one commit: what it writes is durable, all or none, before any of its outputs
+        // goes (notes/sync-driver.md, The step)
+        self.engine.stage();
         // a step takes a delivery only where its input is a read (`bytes`)
         self.streams.set_delivery(None);
         // the compaction trigger runs at each step (spec/sync-compaction.md §1), on the reading
@@ -306,19 +309,23 @@ impl Node {
         if r.is_err() || self.store.closed() {
             self.engine.close();
         }
-        if self.engine.closed() {
+        if !self.engine.closed() {
+            self.owe();
+            self.proving(&mut out);
+            self.dial(&mut out);
+            self.keep_or_close(&mut out);
+            for c in self.driver.sessions.closing() {
+                out.push(Out::Close(c));
+                self.closed(c, "closed here", &mut out);
+            }
+        }
+        // a failed step lands nothing (`Engine::land`)
+        let landed = self.engine.land().local();
+        if landed.is_err() {
             self.shut(None, &mut out);
             #[cfg(debug_assertions)]
             self.traced(traced.as_ref(), &out);
             return out;
-        }
-        self.owe();
-        self.proving(&mut out);
-        self.dial(&mut out);
-        self.keep_or_close(&mut out);
-        for c in self.driver.sessions.closing() {
-            out.push(Out::Close(c));
-            self.closed(c, "closed here", &mut out);
         }
         self.driver.sessions.take_sends(&mut out);
         let at = osis_base::costs::scoped("next wake", || self.next_wake());
