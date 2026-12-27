@@ -104,8 +104,7 @@ fn expand(w: &World, how: How, admin_at: &dyn Fn(Id) -> bool) -> World {
 
 /// Which held parts could have applied: one pass in key order, where nothing ever takes a grant
 /// down. A part's hops each need a record grant or an earlier write that could have applied and
-/// meets the least it could apply by; a self-removal besides leaves no more than such a write
-/// gives the grant it lowers. `literal`: a part applies as the walk applies it there, so a
+/// meets the least it could apply by; the grant a self-removal lowers once gave more than it leaves. `literal`: a part applies as the walk applies it there, so a
 /// may-grant grant needs its holder to have none, and a finalize an ended grant.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Could {
@@ -138,8 +137,9 @@ pub fn could(w: &World, held: &Set, how: Could) -> Set {
                 all(&|(r, _)| r == Admin) || flag_grant(w, i).is_some_and(|r| all(&|(_, g)| g >= r) && (how != Could::Literal || had(e.unwrap()).is_empty()))
             };
         if w.leave(i) {
-            // its flag apart from its role: the flag on admin says nothing more
-            ok &= made(e.unwrap()) && had(e.unwrap()).into_iter().any(|(r, g)| r >= value.0 && g >= value.1);
+            // (a value with an `until` leaves nothing)
+            let left = if matches!(&c.kind, Kind::Grant { until: Some(_), .. }) { (Gone, Gone) } else { value };
+            ok &= made(e.unwrap()) && had(e.unwrap()).into_iter().any(|(r, g)| r > left.0 || g > left.1);
         }
         if ok {
             out.insert(i);

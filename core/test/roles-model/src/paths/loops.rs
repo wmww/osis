@@ -45,6 +45,8 @@ pub enum Judging {
     Spec,
     /// Control: `Spec`, and a leave stands also where there is nothing to leave.
     IdleLeaves,
+    /// Control: `Spec`, and every trusted removal of a loop stands, whatever strikes it.
+    Forced,
 }
 
 impl Judging {
@@ -52,7 +54,7 @@ impl Judging {
         self == Judging::IfNone || self.spec()
     }
     pub(super) fn spec(self) -> bool {
-        matches!(self, Judging::Spec | Judging::IdleLeaves)
+        matches!(self, Judging::Spec | Judging::IdleLeaves | Judging::Forced)
     }
 }
 
@@ -128,11 +130,60 @@ impl Case {
         }
     }
 
+    /// Of `of`, trusted takings of a loop, the greatest set that defends itself (spec/validity.md §1.5, 2): each stands
+    /// where all strike but what the set and what stands already (`low`) take down. The more there are, the less
+    /// strikes, so one that falls beside more falls beside fewer. `grounds`: the acts that may give.
+    fn defends(&self, of: &[usize], low: &[bool], grounds: &[bool], fixed: &[Option<bool>]) -> Vec<usize> {
+        let mut set = of.to_vec();
+        loop {
+            let left = self.stands(&|x| low[x] || set.contains(&x), fixed);
+            let given: Vec<Option<bool>> = (0..left.len()).map(|x| fixed[x].or((!grounds[x]).then_some(false))).collect();
+            let held = self.stands(&|x| left[x], &given);
+            let was = set.len();
+            set.retain(|&r| held[r]);
+            if set.len() == was {
+                return set;
+            }
+        }
+    }
+
+    /// Whether trust `all` is at rest in loop `l`, `of` its trusted takings: with those read as standing, every taking
+    /// that stands in the loop, or strikes one of its acts or what gives to it, is trusted.
+    fn rests(&self, l: &[usize], of: &[usize], all: &dyn Fn(usize) -> bool, fixed: &[Option<bool>], how: Judging) -> bool {
+        let mut f = fixed.to_vec();
+        for &r in of {
+            f[r] = Some(true);
+        }
+        let on = self.settle_from(f, &|_| false, &|_| false, how).stands;
+        let (mut near, mut up) = (l.to_vec(), l.to_vec());
+        let mut k = 0;
+        while let Some(&a) = up.get(k) {
+            k += 1;
+            for w in self.needs[a].iter().flatten() {
+                near.extend(&w.cuts);
+                up.extend(w.by.filter(|g| !up.contains(g)));
+            }
+        }
+        near.iter().all(|&r| !on[r] || !self.strikes[r] || all(r))
+    }
+
     pub fn settle(&self, trust: &dyn Fn(usize) -> bool, how: Judging) -> Settled {
+        self.choose(trust, &|_| false, how)
+    }
+
+    /// `settle`, and where a loop would be an open fork the takings `picks` holds in it stand, whatever strikes them.
+    pub fn choose(&self, trust: &dyn Fn(usize) -> bool, picks: &dyn Fn(usize) -> bool, how: Judging) -> Settled {
+        self.settle_from(vec![None; self.needs.len()], trust, picks, how)
+    }
+
+    fn settle_from(&self, mut fixed: Vec<Option<bool>>, trust: &dyn Fn(usize) -> bool, picks: &dyn Fn(usize) -> bool, how: Judging) -> Settled {
         let n = self.needs.len();
-        let mut fixed = vec![None; n];
         let (mut void, mut decided, mut reads) = (vec![], vec![], 0);
         let trusted = |r: usize| self.strikes[r] && how != Judging::Untrusted && trust(r);
+        // what the trusted takings take down gives nothing to them (a condition is no giver)
+        let asked: BTreeSet<usize> = self.needs.iter().flatten().flatten().flat_map(|w| w.cuts.iter().copied()).filter(|&x| !self.strikes[x]).collect();
+        let up = self.stands(&trusted, &vec![None; n]);
+        let grounds = |low: &[bool]| (0..n).map(|x| up[x] || low[x] || self.strikes[x] || asked.contains(&x)).collect::<Vec<bool>>();
         loop {
             let Known { low, high } = self.known(&fixed, &mut reads);
             let open: Vec<bool> = (0..n).map(|i| high[i] && !low[i]).collect();
@@ -142,8 +193,19 @@ impl Case {
                 let strikes: Vec<usize> = l.iter().copied().filter(|&r| self.strikes[r]).collect();
                 // taken by its own strike alone
                 let mut taken: Vec<usize> = strikes.iter().copied().filter(|&r| how != Judging::SelfForks && !self.stands(&|x| low[x] || x == r, &fixed)[r]).collect();
-                if taken.is_empty() && strikes.iter().any(|&r| trusted(r)) {
-                    for &r in strikes.iter().filter(|&&r| trusted(r)) {
+                let of: Vec<usize> = strikes.iter().copied().filter(|&r| trusted(r)).collect();
+                let mut stand = match how {
+                    _ if !taken.is_empty() || of.is_empty() => vec![],
+                    // (the variants beside `Spec` are of before trust had to defend itself)
+                    _ if !matches!(how, Judging::Spec | Judging::IdleLeaves) => of,
+                    _ if self.rests(l, &of, &trusted, &fixed, how) => of,
+                    _ => self.defends(&of, &low, &grounds(&low), &fixed),
+                };
+                if taken.is_empty() && stand.is_empty() {
+                    stand = strikes.iter().copied().filter(|&r| picks(r)).collect();
+                }
+                if !stand.is_empty() {
+                    for r in stand {
                         fixed[r] = Some(true);
                     }
                     decided.push(l.clone());
@@ -676,8 +738,7 @@ fn strikers(w: &World, b: &Built, of: impl Fn(usize) -> bool) -> Vec<Id> {
     b.ids.iter().enumerate().filter(|(k, &i)| of(b.word[*k]) && takes(w, i)).map(|x| *x.1).collect()
 }
 
-/// What a node trusts once it has read `v`: with what stands, what it trusted that waits on an open
-/// loop. One that fell is trusted no more, or it would stand again in a later loop beside what took it
+/// What a node trusts once it has read `v`: the takings that stand. One that fell is trusted no more, or it would stand again in a later loop beside what took it
 /// down; nor is one its own author took back by an act that stands.
 pub fn stood(w: &World, rules: &Rules, v: &View) -> Set {
     let mut v = v.clone();
@@ -689,15 +750,15 @@ pub fn stood(w: &World, rules: &Rules, v: &View) -> Set {
         let back = |k: usize| rules.judging == Judging::Yields && trusted(k) && s.stands[k] && !c.stands(&|x| own(k, x), &vec![None; c.needs.len()])[k];
         let taken: Set = strikers(w, &b, back).into_iter().collect();
         if taken.is_empty() {
-            return strikers(w, &b, |k| s.stands[k] || (s.open[k] && trusted(k))).into_iter().collect();
+            return strikers(w, &b, |k| s.stands[k]).into_iter().collect();
         }
         v.trust.retain(|i| !taken.contains(i));
     }
 }
 
-/// A user's choice of `r`. In an open loop it is trusted beside what was: withdrawing an answer given before would
-/// ask that again, and the two questions could take turns for ever. Else what trust had settled in its loop is
-/// asked again, and answered by `r`.
+/// A user's choice of `r`: `v` with the trust it leaves, the takings that stand with it. In an open loop no trust is
+/// withdrawn: one that took back an answer given before would ask that again, and the two questions could take turns
+/// for ever. Else what trust had settled in its loop is asked again, and answered by `r`.
 pub fn choose_loop(w: &World, rules: &Rules, v: &View, r: Id) -> View {
     let (b, s) = settled(w, rules, v);
     let at = b.word[b.ids.iter().position(|&i| i == r).unwrap()];
@@ -708,7 +769,9 @@ pub fn choose_loop(w: &World, rules: &Rules, v: &View, r: Id) -> View {
             out.trust.remove(&i);
         }
     }
-    out.trust.insert(r);
+    let trust: BTreeSet<usize> = b.ids.iter().zip(&b.word).filter(|(i, _)| out.trust.contains(i)).map(|x| *x.1).collect();
+    let s = b.case.choose(&|k| trust.contains(&k), &|k| k == at, rules.judging);
+    out.trust = strikers(w, &b, |k| s.stands[k]).into_iter().collect();
     out
 }
 

@@ -5,6 +5,7 @@ use signed::{judge_signed, How, Judged};
 use Role::{Admin, None as Out};
 
 mod features;
+mod later;
 mod live;
 
 const ALICE: Thing = 1;
@@ -62,8 +63,12 @@ fn a_ring_is_one_fork() {
         let bc = w.grant(2, b, &[], A, 3, Out, &[g[2]]);
         let ca = w.grant(3, c, &[], A, 1, Out, &[g[0]]);
         assert_eq!(open_loops(&w, &LOOPS, &View::all(&w)), [vec![ab, bc, ca]].map(|mut l| { l.sort_by_key(|&i| w.key(i)); l }));
-        // trusting one settles it: whom it removes is out, and so is what they did
-        let j = read(&w, &LOOPS, &[ab]);
+        // one heard first defends itself no more: a node that trusted it asks too
+        assert_eq!(open_loops(&w, &LOOPS, &View::all(&w).trusting(&[ab])).len(), 1);
+        // choosing one settles it: whom it removes is out, and so is what they did
+        let v = choose_loop(&w, &LOOPS, &View::all(&w), ab);
+        assert_eq!(v.trust, stood(&w, &LOOPS, &v));
+        let j = judge_signed(&w, &LOOPS, &v);
         assert!(j.forks().is_empty() && j.rd.applied.contains(&ab) && !j.rd.applied.contains(&bc) && j.rd.applied.contains(&ca));
     }
 }

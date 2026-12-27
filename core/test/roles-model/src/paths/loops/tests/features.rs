@@ -55,7 +55,9 @@ fn one_of_a_pair_gives_way() {
         assert_eq!(read(&w, &rules(None, Judging::Walk), t).rd.role(CAROL, A), Admin);
     }
     assert_eq!(open(&w, &LOOPS, &[]), 1);
-    assert_eq!(read(&w, &LOOPS, &[bc]).rd.role(CAROL, A), Out);
+    // the leave takes the ground of his removal, so a node on his side asks
+    assert_eq!(open(&w, &LOOPS, &[bc]), 1);
+    assert_eq!(judge(&w, &LOOPS, &choose_loop(&w, &LOOPS, &View::all(&w), bc)).role(CAROL, A), Out);
     assert_eq!(open(&w, &but(Judging::Yields), &[]), 0);
     let (mut w, bc, cb) = pair();
     w.grant(BOB, 9, &[], A, CAROL, Admin, &[]);
@@ -568,7 +570,7 @@ fn two_ends_of_one_grant_both_stand() {
     assert!(!f.iter().any(|&i| end(&w, i)));
 }
 
-/// Alice removed Carol, Bob removed Alice and Carol removed Bob: a node that had heard Alice's first trusts hers and
+/// Alice removed Carol, Bob removed Alice and Carol removed Bob: a node's user chose hers, so it trusts that and
 /// Bob's. Carol then dates a leave between her removal and what she did after it. She had nothing to leave, so it
 /// falls. Control: it stands, takes her removal of Bob out of the ring, and with that Alice's of her falls to Bob's,
 /// unshown: Carol was never removed.
@@ -578,8 +580,7 @@ fn a_leave_of_nothing_undoes_no_trusted_removal() {
     let ac = w.grant(ALICE, 35, &[], A, CAROL, Out, &[]);
     let ba = w.grant(BOB, 5, &[], A, ALICE, Out, &g);
     w.grant(CAROL, 60, &[], A, BOB, Out, &[]);
-    let mut v = View::all(&w).trusting(&[ac]);
-    v.trust = stood(&w, &LOOPS, &v);
+    let mut v = choose_loop(&w, &LOOPS, &View::all(&w), ac);
     assert_eq!(v.trust, Set::from([ac, ba]));
     let leave = w.grant(CAROL, 58, &[], A, CAROL, Out, &[]);
     v.held.insert(leave);
@@ -705,11 +706,11 @@ fn a_removal_that_answers_is_open_too() {
 }
 
 /// Carol removed Bob, and Dave removed Frank, who had made Bob an admin; a node trusts both. Erin's removal of Dave from
-/// before his then comes: his falls, and Frank is back. But where Bob has made up a removal of Alice, dated back, which falls,
-/// all of it is one loop, trust in Dave's removal holds it up, and Frank stays out: what a removed one made up
-/// changed a reading (issues/a-made-up-act-holds-up-a-trusted-removal.md).
+/// before his then comes: his falls, and Frank is back, also where Bob has made up a removal of Alice, dated back, which
+/// makes one loop of it all: Carol's removal defends itself, Dave's does not. Control: every trusted removal of a
+/// loop stands, and Frank stays out by what a removed one made up.
 #[test]
-fn what_a_removed_one_made_up_holds_up_a_trusted_removal() {
+fn what_a_removed_one_made_up_holds_up_no_trusted_removal() {
     let frank = 9;
     for made_up in [false, true] {
         let (mut w, all) = team(&[frank, CAROL, DAVE, ERIN]);
@@ -724,7 +725,7 @@ fn what_a_removed_one_made_up_holds_up_a_trusted_removal() {
             assert_eq!(stood(&w, &LOOPS, &v), v.trust);
         }
         v.held.insert(w.grant(ERIN, 6, &[], A, DAVE, Out, &[]));
-        assert_eq!(judge(&w, &LOOPS, &v).role(frank, A), if made_up { Out } else { Admin });
+        assert_eq!([LOOPS, but(Judging::Forced)].map(|r| judge(&w, &r, &v).role(frank, A)), [Admin, if made_up { Out } else { Admin }]);
         assert_eq!(settled_loops(&w, &LOOPS, &v).len(), usize::from(made_up));
     }
 }
