@@ -18,11 +18,11 @@ Checked: the code does what the spec says, and two rules do not fit together.
 - spec/sync-status.md §4: the reader's own pass, with only that writer to hear, ends first.
 
 ## Direction
-Blocked by issues/left-out-actor-boxed-at-an-old-key.md: there a box added without hearing the absent hands a key made in a removal to the party it removed.
+Blocked by issues/left-out-actor-boxed-at-an-old-key.md, whose rule makes a box safe whatever its writer has not heard. With it no wait is needed for safety: its model boxes at once.
 
-With that solved: a missing box is added once a pass over the sources connected now has ended (what a leave waits on already, spec/sync-set.md §3 Release), at once with none. Rotations, history and snapshots go on waiting for the complete pass.
+Then a missing box is added once a pass over the sources connected now has ended (what a leave waits on already, spec/sync-set.md §3 Release), at once with none. This wait only saves boxes that others are adding, or at keys being replaced. Two things go on waiting for the complete pass: rotations, history and snapshots; and a box to an actor told of and not heard of.
 
-One case to settle with it. A key k has no box for reader A, its author lacking A's making. An admin that has not heard of k removes A. A writer that has k and not the removal boxes A at k, and A opens what was written under k, which it never could before. Checked in the engine's key world; its ears allow it, since A read the thing by all that k's author and the boxer held. The complete pass makes this rarer too, and does not prevent it.
+A removal the boxer has not heard is no reason to wait longer (that issue, A removal the boxer has not heard).
 
 A trial that added boxes with no wait at all passed the seed's history and 16 others. It broke one test, engine `keys::a_writer_that_opens_no_current_key`, which counts on the wait. The direction itself is not built. A short race may be left, where the reader's pass ends before the writer's pass over its connected sources.
 
