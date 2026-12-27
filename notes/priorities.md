@@ -1,36 +1,35 @@
 # Priorities
-> Summary: What is next: the permissions unit and the critical faults, the order of work after that, what an alpha still needs, the questions waiting on Tess, and what not to build.
+> Summary: What is next: checking the permissions units, the critical faults of removal, the order of work after that, what an alpha still needs, the questions waiting on Tess, and what not to build.
 
 **The target** (Tess): an alpha: a core that works, is simple, and has every big design decision made, in roughly its final design. Speed and hardening come after. No scenario stands for it: any scenario is far easier to pass without a sound build of the model.
 
 Reorder as things land and findings come in. Where a failure sits in code that a job here rewrites, do that job rather than patch the old code.
 
 ## Now
-Main has the keys design: one read key a thing, actors, and grants judged by what they say. Known bugs, critical ones too, do not hold a landing (Tess): they are filed and worked on.
+Main has the keys design and permissions units: one read key a thing, actors whose grants are open to whoever knows their tid, and grants judged by what they say. Known bugs, critical ones too, do not hold a landing (Tess): they are filed and worked on.
 
-1. **The permissions unit** (issues/permissions-unit.md): an actor's grants are open to whoever knows its tid, and what hid them goes. Built on the branch `ballast-simple-keys`, which lands as soon as the tree compiles and its tests run, and is deleted then.
-2. **Replace the role walk** (notes/studies/removal-judgement.md): an act stands by its reasons, and what goes round in a loop is the fork. It closes two critical faults: removed admins taking out a third (issues/walk-open-readings.md 4), and a removed admin's later removal forking every node (issues/a-later-dated-removal-forks-everywhere.md). Attacked, and carried to may-grant, timed grants, closes and lower roles, before it is specified and built in place of the walk.
-3. **Which acts of a removed actor stand** (notes/studies/removed-acts.md): admins vouch for acts they had. Waits on Tess, and on 2; nothing of it is built before both. It settles:
+1. **Check the whole**:
+   - the gate with its property tests, and sync's owed tests (issues/permissions-unit.md);
+   - by hand, two running apps create, share, remove and join again by a link, and the dogfood script passes whole;
+   - a fresh reviewer reads serving, opens and stores as an attacker would: "would you let this sync your own data?";
+   - every promise in notes/promises.md is tested and passes, or is disabled on a named issue;
+   - planted faults, against issues/untested-rules.md's last count.
+2. **Vision's words**, in one pass with nothing else in flight: revoke (issues/rename-removal-to-revoke.md), seal (issues/rename-boxed-and-actor-key-to-seal.md), node root (issues/rename-node-thing-to-node-root.md), and grants for roster, the aspect included (vision/permissions.md).
+3. **Replace the role walk** (notes/studies/removal-judgement.md): an act stands by its reasons, and what goes round in a loop is the fork. It closes two critical faults: removed admins taking out a third (issues/walk-open-readings.md 4), and a removed admin's later removal forking every node (issues/a-later-dated-removal-forks-everywhere.md). The spec is written beside 1, and the build starts after 2. The may-grant condition stays as it is until deputize settles it.
+4. **Which acts of a removed actor stand** (notes/studies/removed-acts.md): admins vouch for acts they had. Waits on Tess, and is built on 3. It settles:
    - a removal undoes what the removed actor granted on things the remover does not sync, or its making of an actor (issues/removal-undoes-grants-on-things-not-synced.md);
    - two admins removing one actor apart make a fork (issues/two-removals-of-one-actor-fork.md);
    - a grant kept back and named by a friend counts (issues/a-grant-kept-back-and-named-counts.md).
-4. **Check the whole**, on the code with 1 in:
-   - by hand, two running apps create, share, remove and join again by a link, and the dogfood script passes whole;
-   - every promise in notes/promises.md is tested and passes, or is disabled on a named issue;
-   - a fresh reviewer reads serving, opens and stores as an attacker would: "would you let this sync your own data?";
-   - planted faults, against issues/untested-rules.md's last count;
-   - spec/keys.md, spec/commits.md §2 and spec/sync-judgement.md §2 read once more for rules to cut (issues/keys-rules-audit.md).
 
 **Bring it to Tess** when a rule needs something vision/ does not say or contradicts, when a promise would have to be weakened, or when a fix adds a mechanism.
 
 ## Then, in this order
-1. **Vision's words**, in one pass with nothing else in flight: revoke (issues/rename-removal-to-revoke.md), seal (issues/rename-boxed-and-actor-key-to-seal.md), node root (issues/rename-node-thing-to-node-root.md), and grants for roster, the aspect included (vision/permissions.md).
-2. **Cleanup** of what the keys branch rewrote (notes/agents/standing-jobs.md).
-3. **Post-quantum crypto and 192-bit tids** (issues/post-quantum-crypto.md, issues/crypto-crates-safety.md): early, as it changes every format and size. Crates, then signatures and tids, then the transport.
-4. **The rest of who may do what**, one line of work: deputize (issues/deputize.md), then the public as a normal actor (issues/public-as-normal-actor.md), then the walk's open readings (issues/walk-open-readings.md).
-5. **Purge and history to vision** (issues/purge-history-expiry.md).
-6. **Snapshots that say too much**: one that keeps a removed writer's late write (issues/snapshot-keeps-late-removed-write.md), one that alters another's words (issues/false-copies-loop-covers.md).
-7. **Structure**: issues/structural-guards.md, issues/core-structure.md.
+1. **Cleanup** of what the keys design rewrote (notes/agents/standing-jobs.md), and its rules read once more to cut them: spec/keys.md, spec/commits.md §2, spec/sync-judgement.md §2 (issues/keys-rules-audit.md).
+2. **Post-quantum crypto and 192-bit tids** (issues/post-quantum-crypto.md, issues/crypto-crates-safety.md): early, as it changes every format and size. Crates, then signatures and tids, then the transport.
+3. **The rest of who may do what**, one line of work: deputize (issues/deputize.md), then the public as a normal actor (issues/public-as-normal-actor.md), then the walk's open readings (issues/walk-open-readings.md).
+4. **Purge and history to vision** (issues/purge-history-expiry.md).
+5. **Snapshots that say too much**: one that keeps a removed writer's late write (issues/snapshot-keeps-late-removed-write.md), one that alters another's words (issues/false-copies-loop-covers.md).
+6. **Structure**: issues/structural-guards.md, issues/core-structure.md.
 
 ## Toward alpha
 There may still be design work to do with Tess before an alpha, and what comes of it can reorder everything here.
@@ -48,14 +47,15 @@ Not before alpha: recovery, waking phones, schema templates, slimmer things (not
 ## Waiting on Tess
 None blocks the work above. Most important first; each issue gives the choice and its cost.
 1. **Vouching for a removed admin's role changes** (notes/studies/removed-acts.md): an admin who had a grant or removal keeps it standing when its author is removed, by an automatic role commit. What nobody but its author had falls, and an admin can restore it by hand. A thing whose making as an actor falls gives nothing until one of its admins acts. Agreed?
-2. **Retained copies**: a removal may let the removed party keep a read-only copy (spec/keys.md §13). Vision does not ask for it. Keep it, or always erase?
-3. **What may cost more with what is held** (issues/work-grows-past-change.md): removing someone, changing keys. Allowed, or a goal to build to?
-4. **How much others can make a node store** (notes/resource-limits-design.md, Questions for Tess).
-5. **Deleted entries leave a trace for good** (issues/zero-growth.md): accept it, or pay for removing it?
-6. **When a fork ends for everyone** (issues/fork-ends-when-a-party-is-removed-everywhere.md): the removed party can reopen it as vision has it.
-7. **A leaving node trusts one reader** to have its last writes (issues/leaving-node-trusts-one-reader.md): promise less?
-8. **A link's target** is fixed when the link is made. Should it be changeable?
-9. **Vision edits** (issues/vision-inconsistencies.md).
+2. **How one of a pair gives way** (notes/studies/removal-judgement.md, What users lose): Bob and Carol removed each other, and Bob wants to let Carol have the thing. vision/forks.md (Harm scope) lets him settle it for every node. With the walk replaced it reaches only nodes that hold a side; the rest still ask, unless an admin outside the pair settles it. Three ways to keep it let removed admins back in.
+3. **Retained copies**: a removal may let the removed party keep a read-only copy (spec/keys.md §13). Vision does not ask for it. Keep it, or always erase?
+4. **What may cost more with what is held** (issues/work-grows-past-change.md): removing someone, changing keys. Allowed, or a goal to build to?
+5. **How much others can make a node store** (notes/resource-limits-design.md, Questions for Tess).
+6. **Deleted entries leave a trace for good** (issues/zero-growth.md): accept it, or pay for removing it?
+7. **When a fork ends for everyone** (issues/fork-ends-when-a-party-is-removed-everywhere.md): the removed party can reopen it as vision has it.
+8. **A leaving node trusts one reader** to have its last writes (issues/leaving-node-trusts-one-reader.md): promise less?
+9. **A link's target** is fixed when the link is made. Should it be changeable?
+10. **Vision edits** (issues/vision-inconsistencies.md).
 
 Smaller ones carry the tag `tess-call`.
 

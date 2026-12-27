@@ -7,8 +7,8 @@ An entry that needs a decision has its own issue.
 
 **Differences**
 - **What a pending actor blocks** (forks.md, Indirect effects): vision blocks access "through it". The spec holds a thing pending however the node reads it (spec/validity.md §5.2). Agents' decision: otherwise a node with a grant of its own acts by one side and boxes the forked actor there.
+- **Either of a pair may settle their fork for everyone** (forks.md, Harm scope): the judgement that is to replace the role walk cannot give this at nodes that hold no side (notes/studies/removal-judgement.md, What users lose). An admin outside the pair can.
 - **Network-wide resolution** (forks.md): not built, and its model has two gaps (issues/fork-ends-when-a-party-is-removed-everywhere.md).
-- **Grants an actor hides** (permissions.md, Privacy, Permissions unit): the build shows whom an actor grants only once that party acts. The spec follows vision, the code not yet: issues/permissions-unit.md.
 - **A link's thing names its target** (permissions.md, Permissions unit): vision says the unit carries nothing on what the actor has roles on. A link's thing K is an actor, its creation record names the target (spec/links.md §1), and the unit holds the record. So whoever knows K's tid learns the target's. The field could be sealed for K's readers instead: only a joiner's leave reads it.
 - **What another writer's word saves** (permissions.md, Revocation): vision says writes the remaining writers had synced by the revoke stay valid. In the spec that holds for content alone, not for grants and removals. The spec looks wrong here: issues/removal-undoes-grants-on-things-not-synced.md.
 - **Every key has a public half** (crypto.md, Sealing keys): vision gives one only to thing actors' keys. The spec gives one to every thing's key (spec/keys.md §1 `kem`), so a writer that has not heard a thing became an actor can still seal to its next key.
