@@ -166,7 +166,7 @@ struct Record {
     /// Names stated, or owed as gone, whose answer was not read: what the peer holds of each is unknown.
     owing: BTreeSet<UnitName>,
     /// Per permissions unit, as what this side last stated it.
-    logs: BTreeMap<Unit, SourceClass>,
+    open: BTreeMap<Unit, SourceClass>,
     /// The units the peer last stated it keeps in a blind store, or wants, or names open, whatever this node
     /// makes of it: what a reader holds a kept unit for may come before it reads the thing, and a permissions unit
     /// is named to whoever names it.

@@ -72,7 +72,7 @@ fn one_removed_rejoins_by_a_link() {
     check(&mut w);
 }
 
-// spec/keys.md Properties (Removed readers stop), spec/sync-judgement.md §2 Logs: node 2 leaves node 1's account,
+// spec/keys.md Properties (Removed readers stop), spec/sync-judgement.md §2 Permissions units: node 2 leaves node 1's account,
 // which reads node 0's thing. The removal is written on the account alone; it reaches node 0 by the account's
 // permissions unit, so what node 0 writes after it the removed node does not read, and those who stay do.
 #[test]

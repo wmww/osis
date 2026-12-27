@@ -474,7 +474,7 @@ fn a_reader_removed_and_granted_again_redeems_a_locator() {
     assert_eq!(b.at(t, osis::core::NAME).get().unwrap(), Some("v".to_string()));
 }
 
-// spec/permissions.md §2.4, spec/sync-judgement.md §2 Logs, spec/links.md §2 Redeem: an actor is known wherever a thing it holds a role on is
+// spec/permissions.md §2.4, spec/sync-judgement.md §2 Permissions units, spec/links.md §2 Redeem: an actor is known wherever a thing it holds a role on is
 // read, and a joiner holds a role on K. A stranger is no grantee (`UnknownThing`); B redeeming A's link makes B's node an actor of K,
 // which A administers, so A grants it; once B leaves K and the target, A reads nothing B holds a
 // role on and refuses a grant to it, until B joins by another link, which `wait_known` waits for.
@@ -521,10 +521,10 @@ fn a_grant_needs_an_actor_known_here() {
     a.grant(u, bn, Role::Read, GrantOpts::default()).unwrap();
 }
 
-// spec/sync-judgement.md §2 Logs: an actor on a held thing's roster is followed, not held; status lists
+// spec/sync-judgement.md §2 Permissions units: an actor on a held thing's roster is synced by its permissions unit, not held; status lists
 // only what this node holds.
 #[test]
-fn status_lists_no_actor_only_followed() {
+fn status_lists_no_actor_not_held() {
     let (a, b, c) = crate::common::shared();
     let n = osis::internals::create(cfg(9, MemStore::new(), &c)).unwrap();
     crate::common::deliver(&n, &a);

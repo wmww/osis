@@ -107,7 +107,7 @@ fn cost(n: usize) -> Cost {
 
 // spec/sync-judgement.md §4 (Own store: an entry of the body under S it pulled stands as that
 // log, another's body or certificate logged only once S's first sync here ended or a complete
-// pass of S did), spec/sync-judgement.md §2 (Logging certificates: except what an entry under the
+// pass of S did), spec/sync-judgement.md §2 (Records: except what an entry under the
 // unit already holds): a new reader syncing a closure from the node that minted it logs no copy
 // of what that node holds under each member's unit, so what the minting node fetches back from
 // the reader does not grow with the members: as many fetches at 5n members as at n but one (2, 3
@@ -126,8 +126,8 @@ fn a_new_reader_logs_no_copy_of_what_its_source_holds() {
 // requester fetches every body announced without bytes), spec/wire.md §11.2 (Fetch: blob IDs
 // grouped by unit): the members' opens go in one Offer, their joins in one Pull, their bodies
 // in Fetches of up to `MAX_FETCH_IDS` whatever units they are under, so a first sync's round
-// trips do not grow per member but by two: each member is an actor, challenged by itself and shown
-// once to who does not hold it yet. The run's order moves the count by up to 16 with no trend (171,
+// trips do not grow per member but by two: each member is an actor, whose permissions
+// unit is named by itself. The run's order moves the count by up to 16 with no trend (171,
 // 153, 163, 157 and 195 deliveries at 1, 2, 5, 10 and 20 members, `probe_first`), so the sizes
 // compared are far enough apart that a third delivery per member would show past it.
 #[test]
@@ -151,7 +151,7 @@ fn again(fetches: &Fetches) -> Vec<(&BlobId, &Vec<Option<Holding>>)> {
 // (a record blob, say), is fetched once per holding,
 // whatever the number of units announcing it. A blob the node
 // drops is fetched again where another unit announces it after the drop (its store lacks it; a
-// copy counts only while held, spec/sync-judgement.md §2 Logging certificates): what the minting node fetches back and
+// copy counts only while held, spec/sync-judgement.md §2 Records): what the minting node fetches back and
 // drops is the next tests' and `a_new_reader_logs_no_copy_of_what_its_source_holds_*`.
 #[test]
 fn a_blob_is_fetched_once_per_holding_whatever_units_carry_it() {
@@ -163,7 +163,7 @@ fn a_blob_is_fetched_once_per_holding_whatever_units_carry_it() {
     assert!(large.carriers.values().any(|n| *n > 1), "no blob kept is carried under two units: the case is not reached");
 }
 
-// spec/sync-judgement.md §2 (Logging certificates: a record or list blob counts once opened, while
+// spec/sync-judgement.md §2 (Records: a record or list blob counts once opened, while
 // held here or at a source, and one losing to another leaves the own store), spec/sync-streams.md §4
 // (Bodies: nor one it counts is fetched): what a new reader fetches and does not keep is only
 // what it could judge by opening it alone (the minting node's record blob that the grant made lose,

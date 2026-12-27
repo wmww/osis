@@ -1027,7 +1027,7 @@ fn a_released_things_forgotten_commits_leave_no_own_entry() {
 
 
 // spec/sync-store.md §6 (Delete: a record or list blob losing to another there is deleted at a
-// store once it shows the winner), spec/sync-judgement.md §2 (Logging certificates): writers each
+// store once it shows the winner), spec/sync-judgement.md §2 (Records): writers each
 // logging a record blob of the same records every round leave a store holding S as many
 // entries after n rounds as after 10n. On deletes.rs's `four`: nodes 0 (admin), 2 and 3 write
 // thing 0, node 1 keeps it in a blind store and follows S, its thing unit (a kept unit carries no records:
@@ -1066,7 +1066,7 @@ fn record_blobs_at_a_store_stay_flat() {
 
 /// Node 1's first sync of `k` things of node 0's account, granted it read; `held`: node 2's
 /// account holds read on each as well, so each unit carries account 2's public key record
-/// (spec/sync-judgement.md §2 Logs). (bytes every other node sent it, distinct blobs fetched, fetches.)
+/// (spec/sync-judgement.md §2 Permissions units). (bytes every other node sent it, distinct blobs fetched, fetches.)
 fn key_record_wire(k: usize, held: bool) -> (u64, u64, u64) {
     let mut w = world_of(0, 3, 3);
     let mut steps = Vec::new();
@@ -1094,8 +1094,8 @@ fn key_record_wire(k: usize, held: bool) -> (u64, u64, u64) {
     (sum(&w.net.frames) - before, per_blob.len() as u64, per_blob.values().sum())
 }
 
-// spec/sync-judgement.md §2 (Logs: one per actor): a reader of
-// k things another account holds a role on fetches that account's log once, not
+// spec/sync-judgement.md §2 (Permissions units, one per actor): a reader of
+// k things another account holds a role on fetches that account's permissions unit once, not
 // once per thing. Printed: bytes sent to the reader, distinct blobs and fetches, with and without
 // the holder, at 1 and 4 things.
 #[test]
@@ -1194,7 +1194,7 @@ fn same_frames_per_make((n, (fp, _)): (&Frames, (u64, u64)), (n10, (fp10, after1
 // covers that part, which leaves the record, while the value stays live. Over 10 makes after 3,
 // A's compactions among them, neither node keeps any commit blob's bytes: each is made again from
 // its record and seal. The blob bytes kept grow by one record blob per make: the new thing unit's
-// certificates (spec/sync-judgement.md §2 Logging certificates), which nothing makes again. The log of
+// certificates (spec/sync-judgement.md §2 Records), which nothing makes again. The log of
 // the other node's node thing is left out.
 #[test]
 fn a_make_keeps_no_commit_blob_bytes_once_its_holds_part_is_covered() {

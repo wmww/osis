@@ -430,8 +430,8 @@ fn keys(w: &mut World, i: usize, t: &Tid) -> std::collections::BTreeSet<osis_bas
 }
 
 // spec/keys.md §5 (When: a removal and its rotation are one role commit),
-// spec/sync-judgement.md §2 Logs: Bob's node 1 removes node 3 from Bob's account. The removal
-// makes Bob's new key, which reaches T's holders in Bob's log; Alice, meeting only Carol's store, takes it
+// spec/sync-judgement.md §2 Permissions units: Bob's node 1 removes node 3 from Bob's account. The removal
+// makes Bob's new key, which reaches T's holders in its permissions unit; Alice, meeting only Carol's store, takes it
 // with the removal, rotates T before she writes and boxes Bob at his new key: Bob reads
 // what she writes, node 3 holds none of T's keys since, and Bob is never stranded.
 #[test]
@@ -456,8 +456,8 @@ fn a_removal_from_a_reader_reaches_the_writer_with_its_new_keyset() {
 }
 
 // spec/keys.md §5 (When: a self-removal carries no rotation, so the next node that may rotate makes
-// it), spec/sync-judgement.md §2 Logs: node 3 leaves Bob's account itself, meeting only node 1.
-// Node 1 rotates Bob's account, and its log brings the new key; Alice takes it and rotates T: Bob
+// it), spec/sync-judgement.md §2 Permissions units: node 3 leaves Bob's account itself, meeting only node 1.
+// Node 1 rotates Bob's account, and its permissions unit brings the new key; Alice takes it and rotates T: Bob
 // reads what she writes, under a key node 3 never held, and is never stranded.
 #[test]
 fn a_self_removal_from_a_reader_reaches_the_writer_as_its_new_keyset() {
@@ -505,8 +505,8 @@ fn one_left_out_of_a_rotation_is_boxed_by_another() {
     assert!(w.engine(2).stranded(&t).is_none());
 }
 
-// spec/sync-opens.md §2 Signed proof, §6 Show: a store acting by a path proves it by its word alone, and what gives it
-// the path is shown once a peer refuses it. Alice grants Bob sync on M, admin of T; Carol, a reader of T, hears of it
+// spec/sync-opens.md §2 Proof, §6 Show: a store acting by a path proves its key actor alone, and what gives it
+// the path comes by the actor's permissions unit. Alice grants Bob sync on M, admin of T; Carol, a reader of T, hears of it
 // from nobody but Bob, and then gives him what she writes on T.
 #[test]
 fn a_store_shows_the_path_its_peer_had_not_heard_of() {

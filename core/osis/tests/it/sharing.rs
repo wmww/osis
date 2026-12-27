@@ -367,9 +367,9 @@ fn mesh(dbs: &[&osis::Osis]) {
 }
 
 // spec/permissions.md, Who holds roles (a role M holds on G never depends on who is in M),
-// spec/sync-judgement.md (Who is shown whom): Carol reads G, which organization M (Bob's, Alice a reader of it
+// spec/sync-judgement.md §2 (Permissions units): Carol reads G, which organization M (Bob's, Alice a reader of it
 // too) writes; Bob removes Erin, a writer of M. Carol's node holds the removal with M's new key
-// by M's log (it is how G's writers count Erin out), but it shows her no roster of M, before or after: only
+// by M's permissions unit (it is how G's writers count Erin out), but it shows her no roster of M, before or after: only
 // G's, and M's to Bob, nor M's `roles.0` (read as the roster). Once Carol reads M her watch on M's grants hears its roster, and hears it
 // hidden once she reads it no more.
 #[test]

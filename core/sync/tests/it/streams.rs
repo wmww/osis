@@ -1362,7 +1362,7 @@ fn a_body_taken_before_is_not_fetched_again() {
 
 // spec/sync-streams.md §4 (Bodies: nor a record or list blob it counts), spec/sync-judgement.md
 // §4 (`known`: what a source shows of one it counts is kept): b counts x (a record blob it opened
-// and dropped, losing to another, spec/sync-judgement.md §2 Logging certificates), so a listing of x and y fetches y
+// and dropped, losing to another, spec/sync-judgement.md §2 Records), so a listing of x and y fetches y
 // alone, keeps a's showing of x (x counts while a shows it) and is caught up.
 #[test]
 fn a_counted_record_blob_is_not_fetched_again() {

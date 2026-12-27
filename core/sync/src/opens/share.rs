@@ -26,18 +26,18 @@ pub(super) struct Set {
     /// The permissions units, and those of the actors this node acts through.
     open: BTreeSet<Unit>,
     acting: BTreeSet<Unit>,
-    /// The held-set log: each unit's position, and the units by it. Logs have none.
+    /// The held-set log: each unit's position, and the units by it. Permissions units have none.
     at: BTreeMap<Unit, u64>,
     log: BTreeMap<u64, Unit>,
     end: u64,
     /// Per thing, the permissions units of the actors it reaches in one step.
-    log_on: BTreeMap<Tid, BTreeSet<Unit>>,
+    open_on: BTreeMap<Tid, BTreeSet<Unit>>,
     loaded: bool,
 }
 
 impl Default for Set {
     fn default() -> Set {
-        Set { naming: Stamped::new("opens: naming"), things: BTreeMap::new(), by_actor: BTreeMap::new(), wants: BTreeSet::new(), open: BTreeSet::new(), acting: BTreeSet::new(), at: BTreeMap::new(), log: BTreeMap::new(), end: 0, log_on: BTreeMap::new(), loaded: false }
+        Set { naming: Stamped::new("opens: naming"), things: BTreeMap::new(), by_actor: BTreeMap::new(), wants: BTreeSet::new(), open: BTreeSet::new(), acting: BTreeSet::new(), at: BTreeMap::new(), log: BTreeMap::new(), end: 0, open_on: BTreeMap::new(), loaded: false }
     }
 }
 
@@ -85,10 +85,10 @@ impl Set {
             self.by_actor.entry(*x).or_default().insert(s);
         }
         for x in f.difference(&g) {
-            drop_from(&mut self.log_on, x, &s);
+            drop_from(&mut self.open_on, x, &s);
         }
         for x in g.difference(&f) {
-            self.log_on.entry(*x).or_default().insert(s);
+            self.open_on.entry(*x).or_default().insert(s);
         }
         match now.is_some() && s.kind == UnitKind::Permissions {
             true => drop(self.open.insert(s)),
@@ -115,12 +115,12 @@ impl Set {
 
     /// The permissions units whose naming may turn on to whom T is named: T's own, those of the actors it reaches, and so
     /// on up; and beside a wanted thing those of the actors this node acts through.
-    fn logs_from(&self, t: &Tid) -> BTreeSet<Unit> {
+    fn open_from(&self, t: &Tid) -> BTreeSet<Unit> {
         let own = Some(Unit::permissions(*t)).filter(|u| self.naming.get(u).is_some());
         let (mut out, mut go): (BTreeSet<Unit>, Vec<Tid>) = (own.into_iter().chain(self.acting.iter().copied()).collect(), vec![*t]);
         let mut seen = BTreeSet::from([*t]);
         while let Some(x) = go.pop() {
-            for s in self.log_on.get(&x).into_iter().flatten() {
+            for s in self.open_on.get(&x).into_iter().flatten() {
                 out.insert(*s);
                 go.extend(Some(s.tid).filter(|t| seen.insert(*t)));
             }
@@ -155,7 +155,7 @@ fn unit_of(kind: u8, t: Tid) -> Unit {
 
 /// This side's class for S toward a peer served as `actors`, where it names it: the role the roster gives
 /// them is what S needs, read for a thing unit, sync for a kept one. A wanted thing is named to anyone; a
-/// permissions unit as `log_class` says.
+/// permissions unit as `open_class` says.
 fn named_to(n: Option<&Naming>, s: &Unit, actors: &Roles) -> Option<SourceClass> {
     let n = n.filter(|_| s.kind != UnitKind::Permissions)?;
     let need = if s.kind == UnitKind::Thing { Role::Read } else { Role::Sync };
@@ -219,10 +219,10 @@ pub(super) struct Sharing {
     own_found: bool,
     /// The units the peer's list named so far.
     seen: BTreeSet<Unit>,
-    /// What is to be judged and stated: units, names owed whose unit may be gone, logs.
+    /// What is to be judged and stated: units, names owed whose unit may be gone, permissions units.
     units: BTreeSet<Unit>,
     names: BTreeSet<UnitName>,
-    logs: BTreeSet<Unit>,
+    open: BTreeSet<Unit>,
     /// The actors the peer was served as at the last statement; `again`: they may have moved.
     stated_as: Roles,
     again: bool,
@@ -235,7 +235,7 @@ impl Sharing {
     }
 
     pub(super) fn idle(&self) -> bool {
-        self.pages.is_empty() && self.units.is_empty() && self.names.is_empty() && self.logs.is_empty()
+        self.pages.is_empty() && self.units.is_empty() && self.names.is_empty() && self.open.is_empty()
     }
 
     /// Whether the peer owes an answer, its size or its list. (Its list is owed while this side's round is
@@ -266,7 +266,7 @@ impl Opens {
     /// This side's class for S toward record `rid`'s peer.
     pub(super) fn own(&self, rid: RecordId, s: &Unit) -> Option<SourceClass> {
         match s.kind {
-            UnitKind::Permissions => self.log_class(rid, s),
+            UnitKind::Permissions => self.open_class(rid, s),
             _ => named_to(self.set.naming.get(s), s, self.actors_of(rid)?),
         }
     }
@@ -277,7 +277,7 @@ impl Opens {
     ///
     /// Invariant: beside a wanted thing no actor but those this node acts through: what it learned of the roster
     /// elsewhere it tells nobody.
-    fn log_class(&self, rid: RecordId, s: &Unit) -> Option<SourceClass> {
+    fn open_class(&self, rid: RecordId, s: &Unit) -> Option<SourceClass> {
         self.set.naming.get(s)?;
         let named = || self.records.get(&rid).is_some_and(|r| r.asks.contains(&s.name()));
         (self.names_itself(rid, s) || named()).then_some(SourceClass::Open)
@@ -401,14 +401,14 @@ impl Opens {
         if was == now {
             return;
         }
-        let logs = self.set.logs_from(&s.tid);
+        let open = self.set.open_from(&s.tid);
         for c in self.conns.values_mut() {
-            c.share.logs.extend(logs.iter().chain(Some(&s).filter(|s| s.kind == UnitKind::Permissions)));
+            c.share.open.extend(open.iter().chain(Some(&s).filter(|s| s.kind == UnitKind::Permissions)));
             if s.kind != UnitKind::Permissions && named_to(was.as_ref(), &s, &c.share.stated_as) != named_to(now.as_ref(), &s, &c.actors) {
                 c.share.units.insert(s);
             }
         }
-        for u in &logs {
+        for u in &open {
             for rid in self.stamps.held.get(u).cloned().unwrap_or_default() {
                 self.weigh(rid, *u, moved);
             }
@@ -473,16 +473,16 @@ impl Opens {
         let (names, actors) = (r.owing.clone(), r.actors.clone());
         let Some(c) = self.conns.get_mut(&conn) else { return };
         c.share = Sharing { units: units.into_iter().collect(), names, stated_as: actors, again: true, own_found: true, ..Sharing::default() };
-        self.all_logs(conn);
+        self.all_open(conn);
     }
 
     /// Every permissions unit that may go on `conn` is judged.
-    fn all_logs(&mut self, conn: ConnId) {
+    fn all_open(&mut self, conn: ConnId) {
         let Some(r) = self.record_on(conn) else { return };
         // what the lists left out reaches some too (§4 Finding)
-        let logs: BTreeSet<Unit> = r.logs.keys().chain(&self.set.open).copied().collect();
+        let open: BTreeSet<Unit> = r.open.keys().chain(&self.set.open).copied().collect();
         if let Some(c) = self.conns.get_mut(&conn) {
-            c.share.logs.extend(logs);
+            c.share.open.extend(open);
         }
     }
 
@@ -518,8 +518,8 @@ impl Opens {
         {
             for s in self.set.acting.clone() {
                 wants.push(Named::new(s.name(), Some(SourceClass::Open)));
-                if self.records.get_mut(&rid).is_some_and(|r| r.logs.insert(s, SourceClass::Open).is_none()) {
-                    self.dirty(rid).logs.insert(s);
+                if self.records.get_mut(&rid).is_some_and(|r| r.open.insert(s, SourceClass::Open).is_none()) {
+                    self.dirty(rid).open.insert(s);
                 }
             }
         }
@@ -603,7 +603,7 @@ impl Opens {
         if c.share.idle() && !c.share.again {
             return;
         }
-        let (mut units, mut logs) = (std::mem::take(&mut c.share.units), BTreeSet::new());
+        let (mut units, mut open) = (std::mem::take(&mut c.share.units), BTreeSet::new());
         if std::mem::take(&mut c.share.again) {
             let (was, now) = (&c.share.stated_as, &c.actors);
             let came_or_went = was.iter().filter(|(a, r)| now.get(a) != Some(r)).chain(now.iter().filter(|(a, r)| was.get(a) != Some(r)));
@@ -611,7 +611,7 @@ impl Opens {
                 let n = self.set.naming.get(s);
                 if named_to(n, s, was) != named_to(n, s, now) {
                     units.insert(*s);
-                    logs.extend(self.set.logs_from(&s.tid));
+                    open.extend(self.set.open_from(&s.tid));
                 }
             }
         }
@@ -634,7 +634,7 @@ impl Opens {
             if kind < 2 {
                 units.insert(s);
             } else {
-                logs.insert(s);
+                open.insert(s);
                 lost.insert(s);
             }
             false
@@ -659,17 +659,17 @@ impl Opens {
                 }
             }
         }
-        logs.extend(self.conns.get_mut(&conn).map(|c| std::mem::take(&mut c.share.logs)).unwrap_or_default());
-        for s in logs {
+        open.extend(self.conns.get_mut(&conn).map(|c| std::mem::take(&mut c.share.open)).unwrap_or_default());
+        for s in open {
             let own = self.own(rid, &s);
             let Some(r) = self.records.get_mut(&rid) else { return };
             let (owing, member) = (r.owing.contains(&s.name()), r.members.get(&s).copied());
             let was = match own {
-                Some(c) => r.logs.insert(s, c),
-                None => r.logs.remove(&s),
+                Some(c) => r.open.insert(s, c),
+                None => r.open.remove(&s),
             };
             if was != own {
-                self.dirty(rid).logs.insert(s);
+                self.dirty(rid).open.insert(s);
             }
             if own.is_none() && (owing || was.is_some()) {
                 gone.push(Named::new(s.name(), None));
@@ -767,9 +767,9 @@ impl Opens {
         if kind == 2 {
             let own = self.own(rid, &s);
             if let (Some(c), Some(r)) = (own, self.records.get_mut(&rid))
-                && r.logs.insert(s, c) != own
+                && r.open.insert(s, c) != own
             {
-                self.dirty(rid).logs.insert(s);
+                self.dirty(rid).open.insert(s);
             }
         }
         match self.fitting(rid, s, class) {
@@ -796,10 +796,10 @@ impl Opens {
     }
 
     /// The peer states `name` as `class`: kept where it asks for what this node would hold for it alone, or names a
-    /// permissions unit (`log_class`).
+    /// permissions unit (`open_class`).
     fn asks(&mut self, rid: RecordId, name: UnitName, class: Option<SourceClass>) {
-        let log = split(&name).0 == 2;
-        let on = match log {
+        let open = split(&name).0 == 2;
+        let on = match open {
             true => class == Some(SourceClass::Open),
             false => matches!(class, Some(SourceClass::Store | SourceClass::Wanted)),
         };
@@ -815,10 +815,10 @@ impl Opens {
             false => drop_from(&mut self.askers, &address, &rid),
         }
         let Some(t) = self.set.thing_at(&address) else { return };
-        if log {
+        if open {
             // what this side names of it may turn on it
             if let Some(c) = self.on.get(&rid).and_then(|c| self.conns.get_mut(c)) {
-                c.share.logs.insert(Unit::permissions(t));
+                c.share.open.insert(Unit::permissions(t));
             }
             return;
         }
@@ -940,7 +940,7 @@ impl Opens {
         }
         self.told(rid, (upto, as_of));
         self.stamps.peers.wrote("conns", true);
-        self.all_logs(conn);
+        self.all_open(conn);
     }
 
     // ---- the shared set ----

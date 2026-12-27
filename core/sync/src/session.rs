@@ -88,7 +88,7 @@ enum Due {
 /// The module a received message goes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum To {
-    /// Proved; Resume, Actors, Challenge, NoRecord; Units, Ended, Show.
+    /// Proved; Resume, NoRecord; Units, Ended, Show.
     Opens,
     /// Pull, Fetch, Want; Stream, Applied.
     Streams,
@@ -623,8 +623,8 @@ impl Session {
         Ok(())
     }
 
-    /// This side's Prove (spec/sync-opens.md §2 Signed proof), the dialer's first and either's once it acts
-    /// for more: its node thing's proofs, then its link keys'; none where its policy proves nothing to this
+    /// This side's Prove (spec/sync-opens.md §2 Proof), the dialer's first and either's once it holds
+    /// a key actor it did not prove: its node's, then its links'; none where its policy proves nothing to this
     /// peer (`Policy::identify`).
     pub fn prove(&mut self, cx: &mut Cx) {
         let Some(b) = self.binding else { return };
@@ -698,7 +698,7 @@ impl Session {
     }
 
     /// The peer's Prove, its proofs judged. The dialer's first is answered with the listener's own, by its
-    /// policy (spec/sync-opens.md §1 Policy, §2 Signed proof); a later one, of either side, with none.
+    /// policy (spec/sync-opens.md §1 Policy, §2 Proof); a later one, of either side, with none.
     fn proved_to(&mut self, id: RequestId, proofs: Vec<Proof>, cx: &mut Cx, ins: &mut Vec<Incoming>) -> Result<(), Close> {
         let Some(b) = self.binding.filter(|_| self.proofs == Proofs::Done || !self.dialer && self.proofs == Proofs::Proving) else {
             self.answer(id, Msg::Error { id, code: Code::MALFORMED });

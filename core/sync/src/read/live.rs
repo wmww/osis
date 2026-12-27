@@ -190,7 +190,7 @@ impl Live<'_, '_> {
         if !self.judges(s, c) {
             return Ok(Arc::new(out));
         }
-        for b in self.body_blobs(s, c)? {
+        for b in self.body_blobs(c)? {
             if self.cx.store.entry(s, &b)?.is_some() || self.cx.store.tombstone(s, &b)?.is_some() || self.streams.known().present(s, &b) {
                 out.push(b);
             }
@@ -199,7 +199,7 @@ impl Live<'_, '_> {
     }
 
     /// The blobs opened or sealed here that are of body `c` of S (`Engine::blob_body`), in `commit_blobs` order.
-    fn body_blobs(&mut self, _s: &Unit, c: &BodyId) -> Result<Vec<BlobId>> {
+    fn body_blobs(&mut self, c: &BodyId) -> Result<Vec<BlobId>> {
         let blobs = self.cx.engine.commit_blobs(&c.commit).local()?;
         Ok(blobs.iter().filter(|b| self.cx.engine.blob_body(b) == Some(*c)).copied().collect())
     }
@@ -331,7 +331,7 @@ impl Ground for Live<'_, '_> {
     fn role_entry(&mut self, s: &Unit, c: &BodyId) -> bool {
         self.cx.engine.role_entry(s, c)
     }
-    fn logs(&mut self, s: &Unit) -> Vec<Unit> {
+    fn permissions(&mut self, s: &Unit) -> Vec<Unit> {
         self.cx.engine.permissions_of(&s.tid)
     }
     fn holdings_moved(&mut self) -> Vec<Unit> {
@@ -457,7 +457,7 @@ impl Ground for Live<'_, '_> {
     }
     fn shown_at(&mut self, s: &Unit, c: &BodyId) -> Result<BTreeSet<Source>> {
         let known = self.streams.known();
-        Ok(self.body_blobs(s, c)?.iter().flat_map(|b| known.shown_at(s, b)).collect())
+        Ok(self.body_blobs(c)?.iter().flat_map(|b| known.shown_at(s, b)).collect())
     }
     fn sources_added(&mut self) -> Vec<(Unit, Source)> {
         self.on().sources.added()
@@ -490,7 +490,7 @@ impl Ground for Live<'_, '_> {
     }
     fn seen(&mut self, at: &Source, s: &Unit, c: &BodyId) -> Result<Seen> {
         let mut seen = Seen::default();
-        for b in self.body_blobs(s, c)? {
+        for b in self.body_blobs(c)? {
             if self.streams.known().knows(*at, s, &b) {
                 seen.present.insert(b);
             } else if self.cx.store.seen_deleted(*at, s, &b)? {

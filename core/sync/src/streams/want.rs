@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Want {
     No,
-    /// Not judged yet: a role entry shown of its unit, or of a log its thing reaches, is still to come
+    /// Not judged yet: a role entry shown of its unit, or of a permissions unit its thing reaches, is still to come
     /// (spec/sync-store.md §3 Roles first).
     Wait,
     /// Its stamp is none the roster here gives write: the sources showing it are told, and it is judged again
@@ -232,14 +232,14 @@ fn judge_one(ctx: &mut Ctx, roles_in: &mut dyn FnMut(&mut Ctx) -> bool, s: &Unit
     }
 }
 
-/// Whether a connection showing entry `b` of S has shown its role entries whole, those of S and of the logs its
+/// Whether a connection showing entry `b` of S has shown its role entries whole, those of S and of the permissions units its
 /// thing reaches, and each of them is here (spec/sync-store.md §3 Roles first).
 ///
 /// Invariant: a stamp is judged by the roster its source's own role entries make, so one of a writer removed
 /// there is taken by nobody who was shown the removal. An entry its sources do not give holds back nothing
 /// (`Wants::unplaced`), and a source that lists without end only what it shows.
 fn roles_in(ctx: &mut Ctx, at: &Roles, s: &Unit, b: &BlobId) -> bool {
-    let mut units = ctx.ground.logs(s);
+    let mut units = ctx.ground.permissions(s);
     units.push(*s);
     at.holders.get(s).into_iter().flatten().any(|(c, src)| {
         let shows = |u: &Unit, b: &BlobId| at.known.knows(*src, u, b) || at.known.knows(crate::store::Source::Conn(*c), u, b);

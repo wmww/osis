@@ -119,11 +119,14 @@ impl Realm {
     pub fn remove_contact(&self, db: &Osis, realm: Tid) -> Result<()> {
         let Some(p) = self.profile_of(db, realm)? else { return Ok(()) };
         let ways: std::collections::BTreeSet<Tid> = db.actors(p)?.into_iter().filter(|h| h.actor == self.thing).map(|h| h.through.first().copied().unwrap_or(p)).collect();
-        for t in ways {
-            db.leave(self.thing, t, SetRoleOpts::default())?;
+        for t in &ways {
+            db.leave(self.thing, *t, SetRoleOpts::default())?;
         }
         let mut w = db.write();
-        w.unhold(self.thing, p)?;
+        // a link's thing still held would keep the contact's account known here
+        for t in ways.into_iter().chain([p]) {
+            w.unhold(self.thing, t)?;
+        }
         w.at(self.thing, CONTACTS).path(osis::p![Weak(realm)]).remove()?;
         w.commit()?;
         Ok(())

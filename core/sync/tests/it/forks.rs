@@ -12,7 +12,7 @@ use osis_engine::Mutation;
 use osis_engine::flows::Lowering;
 
 // spec/validity.md §5.2 A side is an answer (what the new reading makes valid and the node lacks
-// is fetched like anything newly valid), spec/validity.md §4 What gives: admins a (node 0) and b
+// is fetched like anything newly valid), spec/validity.md §4 Role commits: admins a (node 0) and b
 // (node 1) of T remove each other apart; reader c (node 2) holds b's removal first, so it stands
 // on b's side. a then writes a value and floods T with role commits: on b's side they give c
 // nothing, yet c holds each, and the value, under a's key, waits. c takes a's side: over real connections, with

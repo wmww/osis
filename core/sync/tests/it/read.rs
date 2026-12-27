@@ -1779,7 +1779,7 @@ fn a_body_this_node_may_not_log_is_may_hold_until_it_may() {
     assert_eq!(w.at_k(S, cid(1)), 1);
 }
 
-// spec/sync-judgement.md §4 (own store), spec/sync-judgement.md §2 (Logging certificates): a body
+// spec/sync-judgement.md §4 (own store), spec/sync-judgement.md §2 (Records): a body
 // and S's missing records judged while S is not yet held read (the engine's sync set lists S
 // before the store's holdings do) are logged once S comes to be read, with no restart.
 #[test]

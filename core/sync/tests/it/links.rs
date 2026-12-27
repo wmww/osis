@@ -475,8 +475,8 @@ fn a_held_commits_sealed_part_opens_once_its_things_secrets_arrive() {
     assert!(w.engine(1).roster(&links[1].k).contains_key(&osis_base::Actor::Thing(a0)), "node 0's join held at node 1");
 }
 
-// spec/sync-judgement.md §2 (Logs: a holder's keys go under the unit of each thing
-// it holds a role on, its mint admin's by the record grant), spec/links.md §2 Redeem: node 1 redeems node 0's link to
+// spec/sync-judgement.md §2 (Permissions units: a node syncs that of each actor a thing it holds reaches,
+// its mint admin's by the record grant), spec/links.md §2 Redeem: node 1 redeems node 0's link to
 // its account's profile (which is not public); one redemption gives each the other's current
 // keys: node 1 reads the profile, whose mint admin is account 0, and node 0 reads K, which
 // account 1 now holds.

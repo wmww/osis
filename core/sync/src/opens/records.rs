@@ -3,7 +3,7 @@
 //! step's sends go.
 
 use super::{Member, RecPos, Record};
-use crate::store::rows::tag::{ASKED, LOGS, MEMBER, OPENS, OWING, RECORD_AT, SHOWN};
+use crate::store::rows::tag::{ASKED, OPEN, MEMBER, OPENS, OWING, RECORD_AT, SHOWN};
 use crate::types::{RecordId, SourceClass, Unit, UnitName};
 use osis_base::{Actor, KeyActorId, Role, Tid};
 use osis_engine::sync::By;
@@ -20,7 +20,7 @@ pub(super) struct Dirty {
     pub pos: bool,
     pub members: BTreeSet<Unit>,
     pub owing: BTreeSet<UnitName>,
-    pub logs: BTreeSet<Unit>,
+    pub open: BTreeSet<Unit>,
     pub shown: BTreeSet<Tid>,
     pub asks: BTreeSet<UnitName>,
 }
@@ -116,9 +116,9 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId) -> Res<Option<Record>
     for (k, _) in t.record_wide_rows(id, OWING)? {
         r.owing.insert(name_of(&k)?);
     }
-    for (s, _, v) in t.record_tag_rows(id, LOGS)? {
+    for (s, _, v) in t.record_tag_rows(id, OPEN)? {
         let [own] = v.as_slice() else { return Err(corrupt()) };
-        r.logs.insert(s, of_byte(&CLASSES, *own)?);
+        r.open.insert(s, of_byte(&CLASSES, *own)?);
     }
     for (k, _) in t.record_wide_rows(id, ASKED)? {
         r.asks.insert(name_of(&k)?);
@@ -147,8 +147,8 @@ pub(super) fn write(t: &mut Transaction<'_>, id: &RecordId, r: &Record, d: Dirty
     for s in d.members {
         unit(t, MEMBER, &s, r.members.get(&s).map(|m| vec![byte_of(&CLASSES, &m.class), byte_of(&CLASSES, &m.own)]))?;
     }
-    for s in d.logs {
-        unit(t, LOGS, &s, r.logs.get(&s).map(|own| vec![byte_of(&CLASSES, own)]))?;
+    for s in d.open {
+        unit(t, OPEN, &s, r.open.get(&s).map(|own| vec![byte_of(&CLASSES, own)]))?;
     }
     for x in d.shown {
         unit(t, SHOWN, &Unit::thing(x), r.shown.get(&x).map(|m| m.to_vec()))?;

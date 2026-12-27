@@ -1823,7 +1823,7 @@ fn a_leave_then_a_removal_on_another_path_tells_lost_access() {
 // A grant to a stranger reaches a reader pending on the admin's clock, with the record blob
 // carrying the grantee's record, which nothing there awaits yet, so the reader lets the blob go.
 // Once the grantee writes, the reader awaits its record and fetches the blob again
-// (spec/sync-judgement.md §2 Logging certificates: kept and fetched while a record it carries is
+// (spec/sync-judgement.md §2 Records: kept and fetched while a record it carries is
 // awaited; fails without).
 #[test]
 fn a_record_blob_let_go_is_fetched_again_once_its_record_is_awaited() {

@@ -380,7 +380,7 @@ impl Reader<'_> {
 
     /// Whether `thing`'s roster is shown here: to a reader of it, or of the target of a link's thing
     /// (its joiners are the target's). A node holds grant writes of things it does not
-    /// read (the logs of actors, spec/sync-judgement.md §2 Logs), which are not its to show.
+    /// read (actors' permissions units, spec/sync-judgement.md §2 Permissions units), which are not its to show.
     pub(crate) fn shows_roster(&self, thing: Tid) -> bool {
         let reads = |t: &Tid| match self.acting {
             Some(a) => self.e.readable_by(&a, t),

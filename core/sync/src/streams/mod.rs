@@ -114,8 +114,8 @@ pub trait Ground {
     /// Whether a store of S takes `stamp` of entry `b` under `wrap` now: it verifies, and its path gives write
     /// by the roster held here (`Engine::stamp_taken`).
     fn stamp_taken(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap, stamp: &Stamp) -> bool;
-    /// The logs of the actors S's thing reaches, by which its stamps are judged beside its own role entries.
-    fn logs(&mut self, _s: &Unit) -> Vec<Unit> {
+    /// The permissions units of the actors S's thing reaches, by which its stamps are judged beside its own role entries.
+    fn permissions(&mut self, _s: &Unit) -> Vec<Unit> {
         Vec::new()
     }
     /// Whether record blob `b` was opened here: it counts while held here or shown at a source, and a fetch
@@ -849,7 +849,7 @@ impl Ground for EngineGround<'_> {
         self.engine.stamp_taken(s, b, wrap, stamp)
     }
 
-    fn logs(&mut self, s: &Unit) -> Vec<Unit> {
+    fn permissions(&mut self, s: &Unit) -> Vec<Unit> {
         self.engine.permissions_of(&s.tid)
     }
 

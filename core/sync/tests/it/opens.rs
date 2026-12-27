@@ -17,6 +17,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 /// What a thing's write says: whose role, and what it is from then on.
 type Write = (Actor, Option<Role>);
 
+/// Whom each set of key actors counts as.
+type Counted = BTreeMap<BTreeSet<KeyActorId>, BTreeMap<Actor, Role>>;
+
 /// The writes held of each thing, by number.
 type Held = BTreeMap<Tid, BTreeMap<u8, Write>>;
 
@@ -52,7 +55,7 @@ struct Facts {
     proven: BTreeMap<ConnId, Proved>,
     was: Was,
     /// What `counts` said by the writes held then.
-    counted: std::cell::RefCell<(Held, BTreeMap<BTreeSet<KeyActorId>, BTreeMap<Actor, Role>>)>,
+    counted: std::cell::RefCell<(Held, Counted)>,
 }
 
 /// What `due` compares with.

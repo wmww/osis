@@ -1,6 +1,6 @@
 //! What a device removed from an account costs its other nodes, and those they share with
-//! (spec/sync-opens.md §2 Key proof): the account's keys rotate, so every connection its nodes proved it on
-//! might ask for it again. And what a peer that does not take a thing up is sent. Counted at n and 10n
+//! (spec/sync-opens.md §2 Proof): the account's keys rotate, and its permissions unit moves at every
+//! node that syncs it. And what a peer that does not take a thing up is sent. Counted at n and 10n
 //! things, never timed.
 
 use crate::harness::Step::*;
@@ -54,7 +54,7 @@ fn all(w: &World, i: usize) -> Vec<osis_base::BlobId> {
     w.store(i).syncs().into_keys().flat_map(|s| w.store(i).entries(&s).unwrap()).map(|e| e.blob).collect()
 }
 
-// spec/sync-opens.md §2 Key proof, §3: the account's other nodes, and whoever it shares with, count its nodes as
+// spec/sync-opens.md §2 Proof, §3: the account's other nodes, and whoever it shares with, count its nodes as
 // it by its roster, so its keys changing takes nothing back and asks nothing again: as many messages with 20
 // things as with 2, no unit named again, and nothing fetched that was held.
 #[test]
