@@ -52,20 +52,19 @@ Delete first, each crate straight to its end state; main's gate is not run betwe
 3. core/osis and above. Destroying a thing is a role commit, so it leaves `Write` and is a call of its own on the database, as `grant` is: a `Write` stays one commit, and never splits (notes/api.md). Then notes/sync-opens.md, notes/node-closure.md, notes/sync.md, notes/architecture.md, and every other note naming logs or followers.
 
 ## Where the build is
-**Step 1 is done**. **Step 2 (osis-sync) is begun**: its library compiles, and **nothing of it has run**; its tests do not compile. Step 3 is untouched.
+**The whole tree is on it**: every crate compiles, the GUI, the benches and the fuzz targets among them, and the default tests pass. Steps 1 and 2 are done, and of step 3 the code: destroying a thing is `Osis::destroy`.
 
-What the engine gives sync now:
-- `Ingested::Refused(commit, grants)`: a role commit no part of which could have applied, held nowhere, with the grants (actor, thing) that lacked a write; a pair (M, M) is a missing making of M. One whose path's records are not here pends instead, as long as the pass.
-- `Engine::provers` (key actors), `peer_actors`/`served`/`peer_role` over `Proved` (the key actors a peer proved), `roles_ended` and `role_given_by` (role commits of that thing alone, none of an actor's), `shown`, `take_shown`.
-- `reached_through`, `permissions_of`, `syncs_permissions`; `Holding::Open`.
-- `Engine::destroy` and `Mutation::destroy`: a role commit of its own.
+Left:
+- **The notes** of step 3, and the policy list (`tools/policy.py`): what this file names under What goes, notes/perm-paths.md and notes/sync.md, comments in core/engine, one read of `Core` too many in its tests.
+- **Tests owed** below, sync's above all. The property tests (`_plain`) of osis-sync, osis and engine have not run since the change.
+- `retention/needed.rs` counts every held grant write as naming an actor, where spec/history.md §12 counts those that could have applied (it keeps a record too many, no more).
 
-In osis-sync, proofs by actors and the stamps' paths (store/follow.rs) are gone, `opens/share.rs` names permissions units by `log_class`, `reaches`. Left there:
-- **Answering.** `Opens::counts` says whether a shared permissions unit counts. Only `serves` reads it. The sources a pass waits for (status/mod.rs `sources_of`, told by `moved`), `max_peers` and keep or close (driver), and the order of fetches (streams) must read it too, and move when it does.
-- **Refused role commits.** The want of a row whose commit was refused keeps its grants and wakes as a write comes to one: `osis_perm::Changed::walk.could` names those, and the engine has no stamped read of them yet. Pull must not count a refusal as a bad source.
-- **At a blind store** (spec/sync-store.md §3, §6): a delete of a role entry is refused with 1; the store strips and drops spent role commits itself, leaving a tombstone; only role commits and records go unstamped, so a purge request needs a stamp.
-- Naming a permissions unit beside a wanted thing in `begin_round` is written and not run. Two sides that each named a unit for a thing, and have none any more, go on naming it for each other's sake: harmless, as it counts for nothing.
-- The harness shares `common/ear.rs` and `common/forge.rs` with the engine's tests. The ear is brought over: `named`, `shown`, `served`; `asked` and `stamped` are gone.
+How sync does it, where the code does not say at once:
+- **What counts for nothing** (spec/sync-opens.md §4 Answering) is `Record::asides`, told by `Moved::Counts`, asked by `Opens::counts`: no source for status, so no pass waits; no place in `max_peers`; its fetches hold back no other source's; it goes from the record with the connection, and is named anew on the next.
+- **A unit named only as the peer names it** is said in the answer alone. Stated besides while a statement is out, two sides that stop naming it at once name it to each other and take it back without end (`opens::two_naming_a_unit_for_each_others_sake_come_to_rest`).
+- **A refused role commit** keeps its row, and `Wants::refused` the grants it lacked; `Engine::could_feed` wakes those of a grant alone. One that pended first, as for a record, and then could not have applied stays pending while carried (`Reason::Ungranted`): whoever gave it was told it was taken, and gives it no second time.
+- **An end on an actor is told, and its grants shown** (spec/sync-opens.md §6), as on any thing: a party that has not heard that the thing became an actor asks for no unit of it.
+- **Rotations wait for the units of every actor a thing reaches**, not of its reading actors: one whose making is not held yet is no reading actor, and its box would call for a rotation that leaves it out (`State::complete_pass`, `Roster::coming`).
 
 ## Tests owed
 Each fails with its rule undone. **Engine** marks what the engine's and perm's tests cover, each seen to fail so (`tools/mutate.py`): for a holder, a node with the permissions unit alone and, where it judges, a blind store. What such a line has of sync (units that travel, stamps, passes, pages, a store alone) is still owed there, and so is every line without the mark.
@@ -96,11 +95,11 @@ Each fails with its rule undone. **Engine** marks what the engine's and perm's t
 - Two nodes find what they share where the one that lacks the other's grant lists, and where it answers.
 - A stranger that shows an entry of a permissions unit and never gives it delays no fetch of it from another source.
 - A role commit with a paged `roles.0` part, or a list by link, reaches a node that holds only the permissions unit, and a blind store.
-- Work at n and 10n: a change inside an actor over the things it reads; `rotation::a_removed_device_costs_the_others_the_same_at_n_and_10n` (osis-sync) runs again.
+- Work at n and 10n: a change inside an actor over the things it reads; `rotation::a_removed_device_costs_the_others_the_same_at_n_and_10n` (osis-sync) runs again, and passes.
 
 The tests of hiding go with it: in osis-sync's opens.rs and hostile.rs, those on challenges, signed paths, box names, marks and what a follower is shown.
 
 ## Done when
 - Code, tests and notes read as if built so: no log, follower, mark or grant secret in the old sense.
-- Closed with it: issues/rotation-renames-shared-things.md, issues/keys-design-review.md. Read again: issues/roster-not-shown-reads-empty.md, issues/blind-store-learns-past-promise.md, issues/side-judgement-work.md, issues/keys-rules-audit.md, issues/vision-inconsistencies.md, and the `roster` line of notes/promises.md.
+- Closed with it: issues/keys-design-review.md. Read again: issues/roster-not-shown-reads-empty.md, issues/blind-store-learns-past-promise.md, issues/side-judgement-work.md, issues/keys-rules-audit.md, issues/vision-inconsistencies.md, and the `roster` line of notes/promises.md.
 - The models `served.py`, `withheld.py` and `taken.py` go once these tests carry their controls.
