@@ -967,6 +967,8 @@ fn an_entry_for_each_end() {
 struct Forged {
     keys: ct::Keys,
     secrets: ct::Secrets,
+    /// The thing's creation record beside them, as its first commit has it.
+    record: bool,
 }
 
 impl World {
@@ -1002,6 +1004,9 @@ impl World {
         use osis_schema::Codec;
         let t = self.things[on];
         let mut m = Mutation::new();
+        if f.record {
+            m.create(self.nodes[by].engine.get_typed(&t, &ct::CREATED).unwrap().unwrap());
+        }
         let put = |field: u64, k: Value, v: Value| PathOp { path: vec![PathSeg::Field(field), PathSeg::Key(k)], op: Op::Put(v) };
         for (k, r) in &f.keys.records {
             m.op(t, &ct::KEYS, put(0, k.to_value(), r.to_value())).unwrap();
@@ -1115,6 +1120,37 @@ fn a_false_record_of_a_derived_key() {
     w.tell();
     assert_eq!(w.made.len() - before, 1, "a write and no rotation");
     assert_eq!(w.reads(1, "t").as_deref(), Some("one"));
+}
+
+// §2: a thing's keys derive until a key of its own counts. A removed writer signs the record of `t` again beside a key
+// of its own making, as the first commit of a thing born with one would: that key counts for nothing, and what is
+// written goes on under the derived one, which counts where it is made.
+#[test]
+fn a_record_signed_again_beside_a_key() {
+    let mut w = World::new(3);
+    w.make(&["M"]);
+    w.given(&[("M", "#1", Write), ("M", "#2", Read)]);
+    w.mint("t", "M");
+    let t = w.things["t"];
+    w.gone.insert(1);
+    w.removes(0, "M", "#1");
+    w.tell();
+    let mut f = Forged { record: true, ..Default::default() };
+    f.keys.records.extend([record(&t, &osis_crypto::ReadKey::new(osis_crypto::Secret32::from_bytes([5; 32])), 1)]);
+    let forged = w.forges(1, "t", f);
+    let pack = w.nodes[1].engine.package(&forged).unwrap().unwrap();
+    for i in [0, 2] {
+        w.nodes[i].receive(&pack).unwrap();
+        assert!(w.nodes[i].engine.holds_commit(&forged), "node {i} takes it: it could have applied");
+    }
+    let c = w.writes(0, "t", "one").unwrap();
+    w.tell();
+    assert_eq!(w.reads(2, "t").as_deref(), Some("one"));
+    let (u, e) = (Unit::thing(t), &mut w.nodes[0].engine);
+    for x in e.unit_entries(&u, &c).unwrap() {
+        let m = e.seal_entry(&u, &x, &[], &mut w.rng).unwrap().unwrap();
+        assert!(e.wrap_for(&u, &m.id, &m.wrap), "an entry made now is one its readers open");
+    }
 }
 
 // §4, §8: a grant's floor is its writer's word. One above every key's leaves nothing due for ever.
