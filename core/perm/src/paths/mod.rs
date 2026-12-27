@@ -666,9 +666,17 @@ impl<S: Store> Paths<S> {
         self.parts.held_by.of(g).iter().map(|&e| self.parts.ed(e).name.1).collect()
     }
 
-    /// The role (actor, target) gives just before `key`, its actor's makings and closes counted.
-    pub fn role_before(&self, actor: &Actor, target: &Tid, key: &Key) -> Option<Role> {
-        [Role::Admin, Role::Write, Role::Read].into_iter().find(|&r| self.look().has(&(*actor, *target), r, *key, Some(key.ts)))
+    /// The grants what gives may differ from side to side: those with an undecided act of the open reading on them, and those
+    /// held by a thing with one on its close.
+    pub fn unsure(&self) -> BTreeSet<(Actor, Tid)> {
+        let on: BTreeSet<E> = self.open.open.iter().map(|&a| self.parts.it(slot(a)).e).collect();
+        let held = |e: E| self.parts.ed(e).name.0.thing().filter(|_| self.parts.ed(e).close).into_iter().flat_map(|g| self.parts.held_by.of(&g).iter().copied().collect::<Vec<_>>());
+        on.iter().flat_map(|&e| held(e)).chain(on.iter().copied().filter(|&e| !self.parts.ed(e).close)).map(|e| self.parts.ed(e).name).collect()
+    }
+
+    /// The role (actor, target) gives just before `key` read as `side`, its actor's makings and closes counted.
+    pub fn role_before(&self, actor: &Actor, target: &Tid, key: &Key, side: Side) -> Option<Role> {
+        [Role::Admin, Role::Write, Role::Read].into_iter().find(|&r| self.on(side).has(&(*actor, *target), r, *key, Some(key.ts)))
     }
 
     /// The role (actor, target) gives in the end, every `until` counted removed, and what it lets grant.

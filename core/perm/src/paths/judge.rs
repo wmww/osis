@@ -99,6 +99,7 @@ impl Reading {
         p.acting(e, k) && !p.ed(e).closer.is_some_and(shut)
     }
 
+    #[allow(clippy::too_many_arguments)]
     /// `has` of `e`'s writes alone, those that take below `from` disregarded.
     pub fn given(&self, p: &Parts, s: &impl Sight, e: E, need: Need, from: Key, k: Key, ts: Option<Ts>) -> bool {
         for x in self.seen(p, s, e, FIRST, k).rev() {

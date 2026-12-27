@@ -471,7 +471,7 @@ impl<S: Store> Timeline<S> {
 
     /// Whether each of `hops` gives a role just before `at`.
     pub fn gave_along(&self, hops: &[(Actor, Tid)], at: &Key) -> bool {
-        hops.iter().all(|(h, t)| self.paths.role_before(h, t, at).is_some())
+        hops.iter().all(|(h, t)| self.paths.role_before(h, t, at, Side::Own).is_some())
     }
 
     /// Whether the header of commit `c`'s removal of `actor` on `target` says retain (spec/keys.md §13 Retain); none
@@ -529,6 +529,15 @@ impl<S: Store> Timeline<S> {
         let shut = self.paths.closed_from(k.ts).into_iter().chain(self.paths.made_from(&k)).flat_map(|(g, ts)| ts.into_iter().map(move |t| (Actor::Thing(g), t)));
         for (h, t) in on.into_iter().chain(shut) {
             e.set(h, t, self.values(&h, &t, Some(&k), Side::Own));
+        }
+        e
+    }
+
+    /// The grant state at the end read as `side` (spec/validity.md §5.3). A role along it is one `side` gives.
+    pub fn edges_as(&self, side: Side) -> EdgesAt<'_> {
+        let mut e = self.edges_at(None);
+        for (h, t) in if side == Side::Own { BTreeSet::new() } else { self.paths.unsure() } {
+            e.set(h, t, self.values(&h, &t, None, side));
         }
         e
     }

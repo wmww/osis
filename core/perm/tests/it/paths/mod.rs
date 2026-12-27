@@ -273,7 +273,7 @@ pub fn compare(w: &World, v: &View, inp: &Input, p: &Paths) -> Option<String> {
     let of: Vec<(m::Grant, m::Key)> = grants.iter().flat_map(|&e| times.iter().map(move |&t| (e, (t, 0, 0)))).collect();
     for ((e, k), model) in of.iter().zip(loops::roles_at(w, rules, v, &of)) {
         let (h, t, at) = (actor(e.0), tid(e.1), Key::start(ms(k.0 as u64)));
-        let here = p.role_before(&h, &t, &at);
+        let here = p.role_before(&h, &t, &at, Side::Own);
         if role(model) != here {
             return Some(format!("role of {e:?} at {}: model {model:?}, here {here:?}", k.0));
         }
@@ -287,6 +287,23 @@ pub fn compare(w: &World, v: &View, inp: &Input, p: &Paths) -> Option<String> {
         let here = p.last_role(&actor(a), &tid(b));
         if role(r) != here.0 {
             return Some(format!("in the end ({a}, {b}): model {r:?}, here {here:?}"));
+        }
+    }
+    // and what it may give, or surely does, on every side
+    let undecided = p.verdicts(true).values().flatten().any(|v| *v == Some(Verdict::Open));
+    for &(e, k) in of.iter().filter(|_| undecided).step_by(7) {
+        let (h, t, at) = (actor(e.0), tid(e.1), Key::start(ms(k.0 as u64)));
+        for r in [roles_model::Role::Read, roles_model::Role::Write, roles_model::Role::Admin] {
+            let model = loops::some_side(w, rules, &v.held, e, k, r);
+            let sides = [Side::Surely, Side::May];
+            let here = sides.map(|s| p.role_before(&h, &t, &at, s) >= role(r));
+            if here != [model.0, model.1] {
+                return Some(format!("{e:?} at {} giving {r:?} on every side and on some: model {model:?}, here {here:?}", k.0));
+            }
+            let values = sides.map(|s| p.values(&h, &t, Some(&at), s).iter().any(|g| g.alive_at(Some(at.ts)) && Some(g.role) >= role(r)));
+            if (here[0] && !values[0]) || (here[1] && !values[1]) || (h.thing().is_none() && values != here) {
+                return Some(format!("values of {e:?} at {} giving {r:?}: {values:?}, not {here:?}", k.0));
+            }
         }
     }
     let fork = |ls: Vec<Vec<Id>>| -> BTreeSet<BTreeSet<WriteId>> { ls.into_iter().map(|l| l.iter().map(|i| inp.ids[i]).collect()).collect() };

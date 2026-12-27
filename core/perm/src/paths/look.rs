@@ -2,7 +2,7 @@
 //! (§2.1, §2.5).
 
 use super::judge::{Reading, Sight, Verdict};
-use super::parts::{giving, slot, taking, Act, Item, Key, Lvl, Need, Parts, Slot, E, END, FIRST};
+use super::parts::{giving, taking, Act, Item, Key, Lvl, Need, Parts, Slot, E, END, FIRST};
 use crate::types::{Grant, WriteId};
 use osis_base::{Actor, Role, Tid, Ts};
 use std::cmp::Reverse;
@@ -63,15 +63,19 @@ impl<'a> Look<'a> {
         (most(Need::Role), most(Need::Lets))
     }
 
-    /// The parts on `grant` before `k` with an act that stands, in key order.
+    /// The parts on `grant` before `k` that say what it gives, in key order: a giving that helps, a taking that strikes.
     fn applied(self, grant: &(Actor, Tid), k: Key) -> impl DoubleEndedIterator<Item = (Slot, &'a Item)> {
         let e = self.e(grant).filter(|&e| !self.p.ed(e).close);
-        e.into_iter().flat_map(move |e| self.r.on(e, FIRST, k)).map(move |s| (s, self.p.it(s))).filter(move |(s, it)| it.acts(*s).any(|a| self.counts(it, a)))
+        e.into_iter().flat_map(move |e| self.r.on(e, FIRST, k)).map(move |s| (s, self.p.it(s))).filter(move |(s, it)| self.gives(*s, it) || self.takes(*s, it))
     }
 
-    /// Whether `a`, of `it`, stands and says something: not the word an unlisted grant below admin would be.
-    fn counts(&self, it: &Item, a: Act) -> bool {
-        self.helps(a) && (a == giving(slot(a)) || it.takes())
+    fn gives(&self, s: Slot, it: &Item) -> bool {
+        it.gives().is_some() && self.helps(giving(s))
+    }
+
+    /// Whether it leaves less, or by a finalize nothing, of what its grant gave.
+    fn takes(&self, s: Slot, it: &Item) -> bool {
+        if it.finalize { self.strikes(giving(s)) } else { it.takes() && self.strikes(taking(s)) }
     }
 
     /// The last part on `grant` before `k` that applies: the grant write in force (spec/validity.md §1.6).
@@ -80,7 +84,7 @@ impl<'a> Look<'a> {
     }
 
     pub fn last_giving(self, grant: &(Actor, Tid), k: Key) -> Option<&'a Item> {
-        self.applied(grant, k).rev().find(|(s, it)| it.gives().is_some() && self.helps(giving(*s))).map(|x| x.1)
+        self.applied(grant, k).rev().find(|(s, it)| self.gives(*s, it)).map(|x| x.1)
     }
 
     /// Whether a self-removal or a finalize of `grant` applies with no lowering since.
@@ -90,7 +94,7 @@ impl<'a> Look<'a> {
 
     /// Whether part `id` applies.
     pub fn applies(&self, id: &WriteId) -> bool {
-        self.p.part(id).is_some_and(|(s, it)| it.acts(s).any(|a| self.counts(it, a)))
+        self.p.part(id).is_some_and(|(s, it)| it.acts(s).any(|a| self.helps(a) && (a == giving(s) || it.takes())))
     }
 
     /// Whether a lowering of `grant` among those `later` picks strikes self-removal `it`: it does not name it.
@@ -137,13 +141,11 @@ impl<'a> Look<'a> {
 
     /// Takes `now`, what a grant gives, past part `s`.
     fn after(&self, now: &mut Values, s: Slot, it: &Item) {
-        if it.finalize {
-            now.clear();
-        } else if it.takes() && self.helps(taking(s)) {
+        if self.takes(s, it) {
             let v = it.value;
             *now = now.iter().filter_map(|g| v.map(|v| less(g, &v))).collect();
         }
-        if let Some(v) = it.value.filter(|_| it.gives().is_some() && self.helps(giving(s))) {
+        if let Some(v) = it.value.filter(|_| self.gives(s, it)) {
             now.push(v);
             for g in now.iter_mut() {
                 (g.floor, g.retain) = (v.floor, v.retain);
@@ -185,7 +187,7 @@ impl<'a> Look<'a> {
         if self.p.ed(e).record {
             return Some(FIRST);
         }
-        self.r.on(e, FIRST, END).find(|&s| self.helps(giving(s)) && self.p.it(s).gives().is_some() && self.p.it(s).value.is_some_and(|v| v.role >= r)).map(|s| self.p.it(s).key)
+        self.r.on(e, FIRST, END).find(|&s| self.gives(s, self.p.it(s)) && self.p.it(s).value.is_some_and(|v| v.role >= r)).map(|s| self.p.it(s).key)
     }
 
     /// Whether a closing part closes thing `g`, for a part of `ts` where given.

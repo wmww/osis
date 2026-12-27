@@ -703,3 +703,28 @@ fn a_removal_that_answers_is_open_too() {
     let (sure, may) = content_of(&w, &LOOPS, &View::all(&w));
     assert!(may.contains(&d) && !sure.contains(&d));
 }
+
+/// Carol removed Bob, and Dave removed Frank, who had made Bob an admin; a node trusts both. Erin's removal of Dave from
+/// before his then comes: his falls, and Frank is back. But where Bob has made up a removal of Alice, dated back, which falls,
+/// all of it is one loop, trust in Dave's removal holds it up, and Frank stays out: what a removed one made up
+/// changed a reading (issues/a-made-up-act-holds-up-a-trusted-removal.md).
+#[test]
+fn what_a_removed_one_made_up_holds_up_a_trusted_removal() {
+    let frank = 9;
+    for made_up in [false, true] {
+        let (mut w, all) = team(&[frank, CAROL, DAVE, ERIN]);
+        let g = w.grant(frank, 2, &[], A, BOB, Admin, &[]);
+        let cb = w.grant(CAROL, 5, &[], A, BOB, Out, &[]);
+        let df = w.grant(DAVE, 7, &[], A, frank, Out, &[]);
+        let mut v = View::all(&w);
+        v.trust = stood(&w, &LOOPS, &v);
+        assert_eq!(v.trust, Set::from([cb, df]));
+        if made_up {
+            v.held.insert(w.grant(BOB, 3, &[], A, ALICE, Out, &[all[0], g]));
+            assert_eq!(stood(&w, &LOOPS, &v), v.trust);
+        }
+        v.held.insert(w.grant(ERIN, 6, &[], A, DAVE, Out, &[]));
+        assert_eq!(judge(&w, &LOOPS, &v).role(frank, A), if made_up { Out } else { Admin });
+        assert_eq!(settled_loops(&w, &LOOPS, &v).len(), usize::from(made_up));
+    }
+}
