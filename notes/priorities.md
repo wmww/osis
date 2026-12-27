@@ -22,15 +22,16 @@ Runs and reviews from before the simplification do not count. **Stop and bring i
 Once landed: delete issues/simple-keys-build.md and the local branches kept for it on the machine that runs it (`never-held`, `never-held-2`, `forks-model`, `joint-properties`, `roster-served-model`).
 
 ## After landing, in this order
-1. **Which acts of a removed actor stand**, one rule for two critical faults that users meet with nobody hostile. Modelled and attacked before it is built; a rule that weakens a promise goes to Tess.
+1. **Vision's words**, in one pass with nothing else in flight: revoke (issues/rename-removal-to-revoke.md), seal (issues/rename-boxed-and-actor-key-to-seal.md), node root (issues/rename-node-thing-to-node-root.md), and grants for roster, the aspect included (vision/permissions.md).
+2. **Cleanup** of what the keys branch rewrote (notes/agents/standing-jobs.md).
+3. **Which acts of a removed actor stand**, one rule for two critical faults that users meet with nobody hostile. Study and model it, and build nothing yet: Tess is rethinking the privacy of roles, which may change what removal and grants promise.
    - A removal undoes what the removed actor granted on things the remover does not sync (issues/removal-undoes-grants-on-things-not-synced.md).
    - Two admins removing one actor apart make a fork (issues/two-removals-of-one-actor-fork.md).
-2. **Vision's words**, in one pass with nothing else in flight: revoke (issues/rename-removal-to-revoke.md), seal (issues/rename-boxed-and-actor-key-to-seal.md), node root (issues/rename-node-thing-to-node-root.md), and grants for roster, the aspect included (vision/permissions.md).
-3. **Post-quantum crypto and 192-bit tids** (issues/post-quantum-crypto.md, issues/crypto-crates-safety.md): early, as it changes every format and size. Crates, then signatures and tids, then the transport.
-4. **The rest of who may do what**, one line of work: deputize (issues/deputize.md), then the public as a normal actor (issues/public-as-normal-actor.md), then the walk's open readings (issues/walk-open-readings.md).
-5. **Purge and history to vision** (issues/purge-history-expiry.md).
-6. **Snapshots that say too much**: one that keeps a removed writer's late write (issues/snapshot-keeps-late-removed-write.md), one that alters another's words (issues/false-copies-loop-covers.md).
-7. **Structure**: issues/structural-guards.md, issues/core-structure.md.
+4. **Post-quantum crypto and 192-bit tids** (issues/post-quantum-crypto.md, issues/crypto-crates-safety.md): early, as it changes every format and size. Crates, then signatures and tids, then the transport.
+5. **The rest of who may do what**, one line of work: deputize (issues/deputize.md), then the public as a normal actor (issues/public-as-normal-actor.md), then the walk's open readings (issues/walk-open-readings.md).
+6. **Purge and history to vision** (issues/purge-history-expiry.md).
+7. **Snapshots that say too much**: one that keeps a removed writer's late write (issues/snapshot-keeps-late-removed-write.md), one that alters another's words (issues/false-copies-loop-covers.md).
+8. **Structure**: issues/structural-guards.md, issues/core-structure.md.
 
 ## Toward alpha
 There may still be design work to do with Tess before an alpha, and what comes of it can reorder everything here.
