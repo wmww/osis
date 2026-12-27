@@ -19,7 +19,7 @@
 - A value **gives** at a `ts` its role, or none where its `until` is at or before that `ts`. It **lets grant** what it gives where that is admin or the value carries the may-grant flag, else nothing.
 - **Act**: what one grant-class part gives, or what it takes. A part that does both is two acts. Each act is judged alone, whatever becomes of the others of its commit.
   - A **giving**: a grant write, no self-removal and no finalize (spec/permissions.md §2.3), whose value gives a role at its own `ts`.
-  - A **taking**: a lowering, a self-removal, a closing part, or a grant write giving admin until an `until`.
+  - A **taking**: a lowering, a self-removal, a closing part, or a grant write giving admin at its own `ts` until an `until`.
   - A finalize is an act that is neither.
 - **Lowering**: a grant write in a commit with a list (§1.7), no self-removal, whose value gives below admin at its own `ts`. One with no list only gives.
 - **Rests on**: a part rests on each grant of its stated path, the key hop first (spec/permissions.md §1.4); a self-removal also on the grant it lowers.
@@ -49,7 +49,7 @@ A finalize also stands only where the grant it is on gives nothing (§1.6) just 
 
 ### 1.5 Loops
 Acts are **settled** in any order: as standing, once each grant an act rests on has a standing giver and all that would strike the act since then has fallen; as fallen, once every giver of one of them has fallen or has a standing strike since. The conditions of a finalize and a may-grant grant settle it alike. When nothing more settles, the other acts are **undecided**.
-- An undecided act **waits on** each undecided act that would give it a grant it rests on, with no standing strike since; each that would strike it since such a giver or a standing one; and each its condition turns on. A **loop** is a set of undecided acts each waiting, directly or through others of it, on every other, and none on an undecided act outside it.
+- An undecided act **waits on** each undecided act that would give it a grant it rests on, with no standing strike since; each that would strike it since such a giver or a standing one; and, while its condition is undecided, each its condition waits on in the same way. A **loop** is a set of undecided acts each waiting, directly or through others of it, on every other, and none on an undecided act outside it.
 - Each loop is worked out by itself:
   1. Each taking in it that falls even with no other undecided act striking anything or failing a condition falls: it takes away its own ground.
   2. Where there is none, the takings in it that the node trusts (§5.1) stand, whatever strikes them.
@@ -57,7 +57,7 @@ Acts are **settled** in any order: as standing, once each grant an act rests on 
 - After 1 or 2, settling goes on, until every loop left is an open fork. An undecided act counts for nothing in a reading.
 
 ### 1.6 The role timeline
-- A grant **gives** role r, or **lets grant** it, at a point (a key and a `ts`) where a standing giving on it earlier than the point, or the record grant, does at the `ts`, and no standing taking or close since leaves less.
+- A grant **gives** role r, or **lets grant** it, at a point (a key and a `ts`) where a standing giving on it earlier than the point, or the record grant, does at the `ts`, no standing taking since leaves less, and the thing holding it has a making before the point and no close before its `ts` (§1.4 Close, Making).
 - The **role timeline** is what every grant gives at every point; the **roster** is what each gives in the end.
 - A grant write or closing part **applies** where an act of it stands. The grant write **in force** at a point is the last earlier one on its grant that applies. A grant's `floor`, `retain` and `keys` are those of the last standing giving on it.
 - **Every `until` disregarded**: values are read as if they had none, and a finalize that stands takes what its grant gave before it.
@@ -84,7 +84,7 @@ Every node reads a list as written; what it names is its writer's choice, which 
 ### 1.9 What could have applied
 A part of a role commit **could have applied** where some held grant write once gave its author enough, whatever became of that grant since. Whatever stands at a node, on any side, could have applied at every node holding as much.
 - A part whose members name a thing twice, or whose marks are invalid (spec/permissions.md §1.4 Direct mark), could not; nor could a grant write whose actor is its target. Any other could where each grant of its stated path, the key hop included, and the one a self-removal lowers, is a record grant or has a held grant write on it whose value alone, its `until` disregarded, meets the part's need, and each thing holding one of these grants has a held making (spec/permissions.md §1.5). Each such write and making is earlier than the part and could itself have applied.
-- **Need** is the least that one of its acts needs (§1.3). A part that is not grant-class needs the role it is judged by as content (§1.1, §2), a `created.0`, `keys.0` or `secrets.0` part write: keys added by read alone stand beside a grant write that applies (spec/keys.md §1 Who adds).
+- **Need** is the least that one of its acts needs (§1.3), admin where a grant write has none. A part that is not grant-class needs the role it is judged by as content (§1.1, §2), a `created.0`, `keys.0` or `secrets.0` part write: keys added by read alone stand beside a grant write that applies (spec/keys.md §1 Who adds).
 - A self-removal's need at the grant it lowers is that it give and let grant no less than the self-removal's value.
 - A grant part that waits for pages, or for its commit's list, needs what the least of grant writes does: that each grant of its path once gave some role. So a role commit of one who never had a grant is refused with its pages or its list held back as with them, but where its aspect list goes by link too: that one waits.
 - No list, lowering, close, clock or side is read, nor whether a grant stands already: holding more only adds to what could have applied.
@@ -97,7 +97,7 @@ Content is judged as an act is (§1.4), by the role it needs. Three clauses are 
 - A delta on thing N whose commit states path P for N needs role r (write; admin for an admin-only aspect, §2.2) of each of P's **hops**: P's grants, the key hop first. One whose members name a thing twice, or whose marks are invalid (spec/permissions.md §1.4 Direct mark), is invalid.
 - Any other is valid where each hop was given r by a standing giving earlier than it and nothing standing since strikes it, both as for an act (§1.4); or where P is re-granted for r (§2.5).
 - A **cut** of P below r is a lowering that stands, on a hop of P, whose value gives below r at its own `ts`.
-- **Answered**: a cut later than the delta does not strike it where the cut's list names the delta's commit, or a counting addendum vouches for the delta against the cut (§2.3). Where the hop gave r, with no `until`, just before that cut, no earlier act on the hop strikes the delta either: its writer read the delta valid by a re-grant.
+- **Answered**: a cut later than the delta does not strike it where the cut's list names the delta's commit, or a counting addendum vouches for the delta against the cut (§2.3). Where the hop gave r, with no `until`, just before that cut, no act on the hop earlier than the cut strikes the delta either: its writer read the delta valid by a re-grant.
 - Each other cut still strikes. No list gives a role the path never gave.
 
 ### 2.2 Admin-only aspects
@@ -181,13 +181,13 @@ A **fork** is a loop of takings (§1.5) with none that takes away its own ground
 
 ### 5.2 Choosing
 - A node reports each open fork, once per taking in it, and for each taking who would hold a role were it chosen. It lists these, and the forks its trust settled, while it holds them.
-- A choice of its user names a taking of a fork, open or settled by trust. The node then trusts it and, of that fork's other takings, none, and reads again, which moves the trust set as after a batch (§5.1). A choice is an input of every judgement letting a part in (spec/commits.md §4 Judged again): the node reads as one holding what it holds under the new trust set, and fetches what is now valid and missing like anything newly valid.
-- **Its own**: a taking in a commit the node makes is chosen by making it. Its own are the commits it made, not those its key signed: one reaching it from outside is another party's.
+- A choice of its user names a taking of a fork, open or settled by trust. The node then trusts it beside what it trusted; but where no open fork holds it, it first stops trusting every taking of the forks its trust settled that hold it. So an answer in an open fork withdraws no earlier one, and the asking ends. The node reads again, which moves the trust set as after a batch (§5.1). A choice is an input of every judgement letting a part in (spec/commits.md §4 Judged again): the node reads as one holding what it holds under the new trust set, and fetches what is now valid and missing like anything newly valid.
+- **Its own**: the takings in a commit the node makes are chosen by making it, all as one choice. Its own are the commits it made, not those its key signed: one reaching it from outside is another party's.
 
 ### 5.3 On some side
 What a node owes every side it reads from the rule worked out with nothing trusted, in one reading.
 - An act that stands there stands on every side, and one that falls there on none; an undecided one **may** stand.
-- A grant **may** give r where it gives r with each undecided giving read as standing and each undecided taking as fallen; it **surely** gives r where it does the other way round. A path, or a content part, may or surely does by its grants.
+- A grant **may** give r, and a content part **may** be valid, where it does with each undecided act read as helps it, at each place a rule reads the act: a giving as standing; a taking or a finalize as fallen where it takes or strikes, but a lowering as standing where it answers an earlier act (§2.1) or upholds an own cover (§2.6). It **surely** does where it does with each read the other way. A path does by its grants; the re-grant (§2.5) and addenda (§2.3) are read so too.
 - A node judges by this a thing it keeps in a blind store (spec/sync-store.md §3 Readings), and which keys are spent (spec/keys.md §9).
 
 ### 5.4 Pending

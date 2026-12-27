@@ -32,7 +32,7 @@ The walk breaks 2: a verdict given on the way stays when its reason has gone. Al
 
 Then go on settling.
 
-**Trust**: a node trusts what stands in its reading, and nothing else. What falls is trusted no more. So its default side is what it read before, and an act that would fall by that reading changes nothing. A user who chooses in a loop takes back the trust that had settled it. Two limits matter, and the proof fails without either:
+**Trust**: a node trusts what stands in its reading, and nothing else. What falls is trusted no more. So its default side is what it read before, and an act that would fall by that reading changes nothing. A user who chooses again in a loop trust had settled takes that trust back; an answer in an open one only adds to it, or two questions could take turns for ever (modelled). Two limits matter, and the proof fails without either:
 - **What fell must be forgotten.** Bob and Carol removed each other, and a node took Bob's side. Alice then removes Bob, not naming his removal, so Carol is back. Bob dates a removal of Alice back. A node still trusting his first removal now reads both it and Alice's as standing: Carol is out, and no fork is shown (modelled).
 - **Trust is in what a write takes, not in what it gives**, nor in the rest of its commit. Alice removes Carol and makes Dave an admin in one commit. Dave removes Alice, taking his own ground, so his removal falls. Carol, out, dates a grant of Dave back, which is another ground while the loop is open. If trust in Alice's commit held up her grant of Dave, his removal would then stand on the very grant it strikes, and Alice is out, unshown (modelled; the same with a grant until a day, which both gives and ends).
 

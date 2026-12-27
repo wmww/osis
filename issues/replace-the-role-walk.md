@@ -21,11 +21,11 @@ Stay: compiling a commit to hops and needs, interned grants, `walk/could.rs`, pa
 - **perm, one reading**: per act its verdict; per grant its acts and those resting on it, by key; each list a set. An act arrives: look it up, open what hangs on it, settle that (the study, Keeping it current).
 - **perm, two layers.** The open reading (nothing trusted) has three answers: stands, falls, undecided. The node's reading settles only what that leaves undecided, by the trust set. Stores and spent keys read the first (spec/validity.md §5.3), all else the second. With no fork held they are one.
 - **engine**: the trust set, moved after each batch and each choice (§5.1). Only takings undecided in the open reading need keeping on disk: any other stands by itself in the reading before the batch.
-- **`may` and `surely` on a grant**, in place of a loop over sides.
+- **`may` and `surely` on a grant and on content**, in place of a loop over sides.
 
 ## Order
 1. Delete the walk, the sides code and the tests that speak of them. perm need not build between.
-2. perm: acts, settling, loops, from scratch only. Compare with `Judging::Spec` on `features::any_world`, close and purge worlds.
+2. perm: acts, settling, loops, from scratch only. Compare with `Judging::Spec` on `features::any_world` and `features::mostly_removals` (`any_world` alone seldom makes a fork), close and purge worlds. The generators are test code of roles-model: make them public first, as perm depends on its library.
 3. Content over it: cuts are all standing lowerings; the re-grant clause.
 4. Keep it current, against 2 after every act.
 5. Engine: trust set, choosing, pending; then the open reading for stores and keys; then the list writer.
@@ -39,6 +39,8 @@ Vouching (notes/studies/removed-acts.md), if Tess takes it, is one more way to b
 - **Giving and taking are two acts**; trust holds up the second alone. What fell is trusted no more.
 - **The kept state in `loops/tests/live.rs` is not quite the spec**: where a new act touches a loop that trust had settled it can drop a trust the spec keeps (3 of the 2,000 worlds of its default test). The two layers above avoid it, not run.
 - A trusted removal can stand though its author is out (the ring). Its key does not count then, as its `keys.0` part is content; the next writer rotates.
+- **One undecided removal is read two ways at once** (spec/validity.md §5.3): it strikes, and it answers an earlier removal. Read one way for both, a store drops content a side needs (`a_removal_that_answers_is_open_too`).
+- **An answer in an open fork only adds trust.** One that also withdrew an earlier answer would have two questions take turns for ever (`an_answer_is_not_asked_again`).
 - One reading for all sides is wider than the sides: a store may serve a role put together from two sides, and a key may wait that falls on each side by another way.
 - A second removal of somebody already out strikes: content, snapshots, purges and destructions too. Addenda mend plain content alone, so a purge or snapshot that only the first remover had falls with the second (issues/addenda-gaps.md).
 - An honest list never names what is dated after it, as a node stamps above all it holds (spec/crdt.md §2.2). So no clause speaks for that; generators must not make it either.
@@ -53,7 +55,7 @@ Each with the control that must fail:
 | the open reading encloses every side, in roles, stamps, deletes and unspent keys | an undecided giving read as fallen |
 | engine: a removal dated after one held first asks nothing | trust not moved after a batch |
 | engine: both sides in one batch: pending; then a choice, and back | arrival order within a batch |
-| engine: a counter-removal is a choice at its writer | not chosen |
+| engine: a counter-removal is a choice at its writer; one commit removing two who each removed its writer asks nothing | not chosen; the two chosen one after the other, each withdrawing the last |
 | engine: a list leaves out what fell, and ends the fork elsewhere | it names it |
 | engine: two ends of one grant, a key resting on both counts | the leave's end read as fallen |
 | keys of a side: `ForkKeys` and core/sync `forks.rs` still hold | keys counted by author alone |
