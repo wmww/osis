@@ -656,7 +656,7 @@ impl crate::Engine {
     }
 
     /// Who left this node without a current key of `t` it opens, while its role there is read or above
-    /// (spec/sync-status.md §3 Who stranded, §4): none where it opens one.
+    /// (spec/sync-status.md §4 Who stranded, §4): none where it opens one.
     pub fn stranded(&self, t: &Tid) -> Option<BTreeSet<Tid>> {
         self.judged(|st| {
             if st.role_here(t) < Some(Role::Read) || !st.ix.closure.reads_now(t) {
