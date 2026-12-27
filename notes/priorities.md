@@ -25,7 +25,7 @@ Main has the keys design and permissions units: one read key a thing, actors who
 
    Modelled with it: one party of a fork settling it for everyone by withdrawing its own removal (issues/one-of-a-pair-concedes.md), as vision/forks.md has it.
 4. **Expiring grants go** (issues/drop-expiring-grants.md), once what now changes the judging of roles has landed, and before vouching is built.
-5. **Vision's words**, in one pass with nothing else in flight: revoke (issues/rename-removal-to-revoke.md), seal (issues/rename-boxed-and-actor-key-to-seal.md), node root (issues/rename-node-thing-to-node-root.md), and grants for roster, the aspect included (vision/permissions.md).
+5. **Vision's words**: one pass over every text and the code, for the old words that keep coming back and for the renames to vision's (issues/deprecated-terms.md, The pass to make). The texts as soon as somebody is free, the code with nothing else in flight.
 
 **Bring it to Tess** when a rule needs something vision/ does not say or contradicts, when a promise would have to be weakened, or when a fix adds a mechanism.
 

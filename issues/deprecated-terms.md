@@ -1,9 +1,16 @@
 # Old words still in the repo
 > Summary: Words and concepts we no longer use: those still in the repo, with what removing each takes, and a list from each retired word to the current one, for reading old commits.
-> Priority: low
+> Priority: normal
 > Tags: naming
 
 Never add a use of these. The current words: notes/terms.md. `tools/policy.py` (`DEAD_WORDS`, `ROLE_WORDS`) refuses most retired ones.
+
+## The pass to make
+One job over vision's words, the code and every text, with the renames that wait: issues/rename-removal-to-revoke.md, issues/rename-boxed-and-actor-key-to-seal.md, issues/rename-node-thing-to-node-root.md.
+1. **The lists first**: notes/terms.md, this file and `tools/policy.py` say the same, by vision/. Today they do not: the table below turns **holder** into **actor** and the list under Gone turns **actor** into **holder**; notes/terms.md itself says "members". Old words come back through such texts, so one list is better than three.
+2. **From Tess**: **group** is gone for good and keeps coming back. **roster** is now a thing's **grants**. **Inside** an actor or a thing, for having a role on it, is no concept. **team** is fine as an example, never in core outside tests and examples.
+3. **To judge the same way**, by whether vision/ has them: **member**, **holder**, **reader** and **writer** as kinds, **ring**, **left out**, **box**, **taking** and **giving**, **may-grant** (vision: deputize), **finalize**, **record chain**, **side**. A concept that is needed and unnamed in vision/ goes to Tess as a proposal; one that is not needed goes.
+4. Where a word can be told apart by a search, `tools/policy.py` refuses it. `group` has honest uses (grouping bytes, a module), so say what is refused.
 
 ## Still in the repo
 | Old | New | Where | To remove it |

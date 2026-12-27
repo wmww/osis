@@ -69,7 +69,7 @@ Built as written on the local branch `keys-fixes-told` (no spec text yet), with 
 - **What a box says already.** The current key's box for M names the key it is sealed to. A writer that never seals X to a key of M older than, or not after, that one needs no names in the example without a ring.
 
 ## Is there something simpler above it?
-No, short of giving up on what rings give. People need them where two groups are members of each other (teams, realms). First-party accounts and tags avoid them. In a ring everybody reads everything, so nothing is gained by it beyond joining two memberships.
+No, short of giving up on what rings give. People need them where two things each hold a role on the other. First-party accounts and tags avoid them. In a ring everybody reads everything, so nothing is gained by it beyond joining two memberships.
 - Refusing them does not work: two admins apart, each making one grant, close a ring.
 - Carrying read one way only needs a pick between two honest grants, which nothing signed settles, and members on one side would hold a grant that gives them nothing.
 - One key for the whole ring, or boxing its direct readers everywhere, still needs a writer to know there is a ring: the first example is one that does not.
