@@ -49,8 +49,12 @@ impl Dating {
         self.notes != m.notes || self.rewritten.len() != m.rewritten.len() || self.moved != m.moved || self.whole != m.whole
     }
 
-    /// The state of `k` was rebuilt, or it turned dated: every part is dated again.
+    /// The state of `k` was rebuilt, or it turned dated: every part is dated again. Nothing for a signal: its
+    /// fires have no rows, each in place by its own `ts` (`leaving::places`).
     pub(super) fn rebuild(&mut self, k: On) {
+        if k.1.signal() {
+            return;
+        }
         self.notes += 1;
         self.rebuilt.insert(k.clone());
         self.whole.insert(k);

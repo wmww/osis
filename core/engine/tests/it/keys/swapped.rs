@@ -168,7 +168,7 @@ fn in_a_value_holding_things() {
 
 impl World {
     /// `t` keeps its whole history.
-    fn keeps_all(&mut self) {
+    pub(super) fn keeps_all(&mut self) {
         let mut m = Mutation::new();
         let all = osis_schema::History::Forever.into();
         m.set(self.things["t"], &ct::RETENTION, &ct::RetentionSetting { default: Some(all), ..Default::default() }).unwrap();

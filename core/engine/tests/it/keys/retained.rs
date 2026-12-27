@@ -67,6 +67,26 @@ fn a_removed_reader_keeps_a_copy_where_the_removal_says_so() {
     }
 }
 
+// A copy of a thing whose signals are kept has its fires, listed as they were, at once and after a restart.
+#[test]
+fn a_copy_keeps_its_fires() {
+    let mut w = read_by("#1");
+    w.keeps_all();
+    let (t, ping) = (w.things["t"], ak("t:ping~0"));
+    for v in ["one", "two"] {
+        let mut m = Mutation::new();
+        m.set(t, &ping, &s(v)).unwrap();
+        w.nodes[2].engine.commit(m).unwrap();
+        w.tell();
+    }
+    let fires = |w: &World| w.nodes[1].engine.places(&[(t, ping.clone())], osis_engine::engine::listing::CommitFrom::Oldest, usize::MAX).len();
+    assert_eq!(fires(&w), 2);
+    w.removes_saying("t", "#1", Some(true));
+    assert_eq!(fires(&w), 2);
+    w.nodes[1].restart(1).unwrap();
+    assert_eq!(fires(&w), 2);
+}
+
 // The user may drop a copy; another stays.
 #[test]
 fn a_copy_dropped_by_its_user() {
