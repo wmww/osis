@@ -217,8 +217,7 @@ impl Leave {
                 }
             }
         }
-        // one release for every thing that goes, before the shreds, so a crash between finds the
-        // rows at the next start and does both again
+        // one release for every thing that goes
         if go.is_empty() {
             return Ok(false);
         }

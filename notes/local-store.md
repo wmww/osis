@@ -29,7 +29,7 @@ A 256-way tree of keys: leaves are unit keys, each node lists its children's key
 - While the file **stages** (`Store::stage`), a commit is taken in memory: later transactions, reads and views see it. `Store::land` writes all of it in one landing: one write, or three where anything is shredded (the rows, the root, the old rows gone).
 - With no staging, a commit lands at once. So forgetting to stage costs writes, never a promise.
 - The engine stages each of its calls, sync each of its steps (notes/sync-driver.md, The step). A crash before a landing undoes the whole call or step, which nobody was told of.
-- A shred is done when it lands, and one landing's shreds share one new root. A value written and dropped between two landings never reaches the disk.
+- A shred is done when it lands, and one landing's shreds share one new root. A value written and dropped between two landings never reaches the disk, or only under a key that never does (a spill: Versions and rollback).
 - A closed node lands nothing: a commit that failed may be staged in one part alone.
 
 ## Row padding
@@ -41,7 +41,7 @@ A freed page keeps an old row's length, and a length difference across a drop wo
 ## Failed writes
 **Principle**: a commit reported landed is durable; one not known to be durable is `Err`.
 - After a failed sync the bytes sit in the page cache. Reads see them, a power cut may drop them, and Linux never writes them again, so nothing built on top is known durable.
-- **So a failed durable write closes the store**: every call fails until it is opened again, which reads what the disk holds. The node closes with it. There is no recovery in place: everything held in memory would have to be derived again, which is what an open does.
+- **So a failed durable write closes the store**: every call fails until it is opened again, which reads what the disk holds. The node closes with it. There is no recovery in place: everything held in memory would have to be derived again, which is what an open does. A panic under the node's lock closes the node for the same reason.
 - A commit answers with its outcome: landed, not applied, or unknown (a failed sync). The API: `Error::Storage`, `Error::OutcomeUnknown`, then `Error::Closed`.
 - **An open must read the disk, not the cache.** It syncs the redb file and drops its cached pages first. Only Linux and Android can do that: elsewhere an open after a failed sync fails until the process restarts.
 - Opening also repairs a root record whose sync failed (`RootStorage::repair`). Without that the store could move on to a root the disk lacks.

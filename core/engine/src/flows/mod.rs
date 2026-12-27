@@ -99,8 +99,8 @@ fn held_in(tx: &Tx<'_>, t: &Tid) -> Option<crate::sync::Unit> {
 }
 
 /// `t`'s unit (`held_in`) is pulled anew from every source (spec/sync-judgement.md §4
-/// Dropped bodies): what was forgotten of what they carry is fetched again. Durable before the
-/// transaction commits; a test peer's fetch stand-in reads it (`Engine::take_pulled_anew`).
+/// Dropped bodies): what was forgotten of what they carry is fetched again. Committed with the
+/// transaction; a test peer's fetch stand-in reads it (`Engine::take_pulled_anew`).
 pub(crate) fn pull_anew(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
     if let Some(s) = held_in(tx, t) {
         osis_base::costs::count("units pulled anew", 1);

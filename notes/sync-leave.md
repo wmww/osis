@@ -14,7 +14,7 @@ A pass over the connected sources, begun after the unit left, or none while it h
 A loss of read waits the same pass: it may bring what undoes it. A copy a removal lets the node keep is judged with every actor lost beside it, so the order they are acted on in does not matter.
 
 ## Stopping
-- The thing is released, the unit's rows are shredded, and it is no longer synced. The engine first drops what only those entries carried, so a crash in between does both again.
+- The thing is released, the unit's rows are shredded, and it is no longer synced. The engine drops what only those entries carried. All of it is one step, so it lands whole.
 - **Release** (`Engine::released`) forgets the things by the same code as lost access. Commits left with no part go; others keep their other parts. Nothing is marked: held again, it is fetched again.
 
 Nothing here is durable: a restart begins each wait afresh. A start follows the whole sync set before judging anything to have left.

@@ -284,8 +284,7 @@ impl Engine {
     /// that only S's entries own goes. A per-unit copy is S's (sealed for its unit's thing,
     /// spec/sync-judgement.md §1), whether its commit is held or not; a blob of a commit neither
     /// held nor pending (forgotten with lost access) is its entries'. A shared blob of a held commit stays the commit's, and openings under S's
-    /// thing go with the thing (`per_unit::opened::forget_thing`). Before the shred, so a crash
-    /// between does both again.
+    /// thing go with the thing (`per_unit::opened::forget_thing`).
     pub fn shredding(&mut self, blobs: &[BlobId]) -> Result<()> {
         let ix = &self.core.ix;
         let gone: Vec<BlobId> = blobs.iter().filter(|b| ix.blob_parts.get(b).is_some_and(|x| x.copy || !(ix.commits.contains_key(&x.commit) || ix.pending.contains_key(&x.commit)))).copied().collect();
