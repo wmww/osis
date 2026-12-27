@@ -1,8 +1,8 @@
 #!/bin/sh
 # tools/bin-at REV OUT TARGET... [--release] [--patch FILE]... [--take PATH]...:
 # REV's test or binary target, TARGET one of `-p CRATE [--test NAME | --bin NAME]` (CRATE's `it`,
-# or test NAME, dev profile; `--bin NAME`: CRATE's binary NAME, e.g. a model's search driver `-p
-# roles-model --bin roles-model`) or `--lib CRATE` (that crate's lib unit tests, e.g. osis-engine's
+# or test NAME, dev profile; `--bin NAME`: CRATE's binary NAME)
+# or `--lib CRATE` (that crate's lib unit tests, e.g. osis-engine's
 # `rotation::tests`), built in this worktree and copied to OUT, for old-vs-new runs and
 # `tools/icount` comparisons (notes/build.md). Several TARGETs at one checkout: OUT ends in `/`, a
 # directory, each copied to OUT/CRATE/lib, OUT/CRATE/test-NAME or OUT/CRATE/bin-NAME. To build a new test
