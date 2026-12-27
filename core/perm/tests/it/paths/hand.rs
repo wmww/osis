@@ -4,7 +4,8 @@
 //! spec/permissions.md §1, §2, spec/validity.md §1.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use super::{agree, agree_all, may_grant_world, paired, rows};
+use super::{agree, agree_all, may_grant_world, paired, rows, walk};
+use osis_perm::paths::Verdict;
 use roles_model::paths::*;
 use roles_model::Role::{Admin, None as Gone, Read, Write};
 
@@ -440,6 +441,30 @@ fn a_finalize_ends_an_ended_grant_and_a_may_grant_grant_follows_it() {
     w.push(K, 5, &[A2], T1, Kind::finalize(N6));
     w.push(B, 6, &[A], T1, Kind::finalize(N6));
     agree_all(&w, &[]);
+}
+
+// spec/validity.md §1.5, §1.8: Alice and Bob take each other's role, undecided. Alice's finalize of Zoe's role, which has not
+// ended, falls whoever of them is right, so a list leaves it out; one of a role that may have ended is undecided and is
+// named. Either way Zoe holds what she held.
+#[test]
+fn a_finalize_of_a_role_that_surely_stands_falls_beside_a_fork() {
+    for ends in [None, Some(5)] {
+        let mut w = minted_by(H);
+        let bob = w.push(H, 1, &[], A, Kind::set(B, Admin));
+        let k = Kind::set(Z, Read);
+        let zoe = w.push(H, 2, &[], A, ends.into_iter().fold(k, |k, u| k.until(u)));
+        w.grant(B, 6, &[], A, H, Gone, &[bob, zoe]);
+        w.grant(H, 6, &[], A, B, Gone, &[]);
+        let fin = w.push(H, 8, &[], A, Kind::finalize(Z));
+        let v = View::all(&w);
+        agree(&w, &v);
+        let (inp, p) = walk(&w, &v);
+        let id = inp.ids[&fin];
+        let all = inp.ids.values().map(|x| x.0).collect();
+        let out = p.unlisted(&all, &[], super::ms(9));
+        assert_eq!((p.verdicts(false)[&id][0], out.contains(&id.0)), if ends.is_none() { (Some(Verdict::Falls), true) } else { (Some(Verdict::Open), false) });
+        assert_eq!(p.last_role(&super::actor(Z), &super::tid(A)).0, ends.is_none().then_some(osis_base::Role::Read));
+    }
 }
 
 // spec/permissions.md §2.3 (Finalize): a finalize is a shape: a frontier-less removal of one's own

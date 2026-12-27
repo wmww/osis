@@ -231,9 +231,9 @@ pub fn compare(w: &World, v: &View, inp: &Input, p: &Paths) -> Option<String> {
         }
         // a self-removal and a write that leaves nothing give nothing, and the latter takes only with a list (the model
         // keeps an idle act for each)
-        let (finalize, bare) = match w.commits[i].kind {
-            Kind::Grant { role, until, finalize, .. } => (finalize, !finalize && (w.leave(i) || m::alive((role, until), w.commits[i].ts) == roles_model::Role::None)),
-            _ => (false, false),
+        let bare = match w.commits[i].kind {
+            Kind::Grant { role, until, finalize, .. } => !finalize && (w.leave(i) || m::alive((role, until), w.commits[i].ts) == roles_model::Role::None),
+            _ => false,
         };
         if bare && w.unlisted.contains(&i) && !w.leave(i) {
             continue;
@@ -246,7 +246,7 @@ pub fn compare(w: &World, v: &View, inp: &Input, p: &Paths) -> Option<String> {
         // (a giving that only gives has an idle act more in either: what an act needing admin in its place would do)
         let a = word[0].1 && !bare || word[1].1 && loops::takes(w, i);
         let here = acts.get(id).is_some_and(|x| x.contains(&Some(Verdict::Open)));
-        if !finalize && a != here {
+        if a != here {
             let mine: Vec<_> = inp.ids.iter().filter_map(|(i, id)| Some((i, acts.get(id)?))).collect();
             return Some(format!("part {i}: model undecided {a}, here {here}\nmodel {words:?}\nhere {mine:?}\nloops {:?} {:?}", loops::open_loops(w, rules, v), loops::settled_loops(w, rules, v)));
         }

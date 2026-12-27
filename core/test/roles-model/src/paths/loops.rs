@@ -880,7 +880,20 @@ pub type Words = BTreeMap<Id, [(bool, bool); 2]>;
 
 pub fn verdicts(w: &World, rules: &Rules, v: &View) -> Words {
     let (b, s) = settled(w, rules, v);
-    b.ids.iter().enumerate().map(|(k, &i)| (i, [b.act[k], b.word[k]].map(|a| (s.stands[a], s.open[a])))).collect()
+    let on: Words = b.ids.iter().enumerate().map(|(k, &i)| (i, [b.act[k], b.word[k]].map(|a| (s.stands[a], s.open[a])))).collect();
+    // a finalize stands or falls by its condition too (spec/validity.md §1.5), which no act of the case reads: whether its grant
+    // gives a role just before it, as undecided acts would have it, or would not
+    let gives = |i: Id, may: bool| {
+        let is = |x: (bool, bool), may: bool| x.0 || may && x.1;
+        Acts { w, ids: &b.ids, gives: &|x| is(on[&x][0], may), takes: &|x| is(on[&x][1], !may), answers: &|_| false, one: &|_| false }.has(w.sets(i).unwrap(), w.key(i), Some(w.commits[i].ts), Role::Read, false, &|_| false)
+    };
+    on.iter().map(|(&i, &x)| (i, match w.commits[i].kind {
+        Kind::Grant { finalize: true, .. } => {
+            let stands = x[0].0 && !gives(i, true);
+            [(stands, !stands && (x[0].0 || x[0].1) && !gives(i, false)); 2]
+        }
+        _ => x,
+    })).collect()
 }
 
 /// Whether part `i` is an end (spec/commits.md §2 Basis).
@@ -938,10 +951,8 @@ fn against(w: &World, e: Grant, at: u32, on: &Words, may: &Set) -> Set {
 /// (spec/validity.md §1.8).
 pub fn left_out(w: &World, rules: &Rules, v: &View, hops: &[Grant], at: u32, all: &Set) -> Set {
     let on = verdicts(w, rules, v);
-    let p = as_walk(w, rules, v).pass;
     // (a part has an idle act here for each of the two it does not hold)
     let acts_there = |i: Id, x: &[(bool, bool); 2]| match &w.commits[i].kind {
-        Kind::Grant { finalize: true, .. } => p.applied.contains(&i) || x[0].1,
         Kind::Grant { role, until, .. } if w.leave(i) || alive((*role, *until), w.commits[i].ts) == Role::None => !(only_gives(w, i)) && (x[1].0 || x[1].1),
         _ => x.iter().any(|a| a.0 || a.1),
     };

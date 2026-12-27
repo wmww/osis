@@ -373,7 +373,7 @@ impl World {
                 return cut.collect();
             }
         }
-        // each costs more than the last where things fork (issues/side-judgement-work.md)
+        // what the gate bears where things fork (issues/side-judgement-work.md)
         if part.sides() {
             let step = made.len().div_ceil(16).max(1);
             made = made.into_iter().step_by(step).collect();
