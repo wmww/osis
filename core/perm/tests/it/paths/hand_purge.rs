@@ -41,7 +41,7 @@ fn shows(w: &World, v: &View, i: Id) -> bool {
     agree(w, v);
     let w = as_known(w, v);
     let (inp, p) = walk(&w, v);
-    inp.ids.get(&i).is_some_and(|id| matches!(p.content(id), Some(Content::Valid(_)))) || p.copies().contains(&model_cid(&w, i))
+    inp.ids.get(&i).is_some_and(|id| matches!(p.content(id), Some(Content::Valid))) || p.copies().contains(&model_cid(&w, i))
 }
 
 // ---- the model's hand worlds ----
@@ -129,7 +129,7 @@ fn an_own_cover_stands_while_its_removal_applies_whatever_it_takes_here() {
     let v = View::all(&w).without(&[0, x]).trusting(&[r, rh]);
     assert!(shows(&w, &v, s) && shows(&w, &v, x));
     let (inp, p) = walk(&w, &v);
-    assert_eq!(p.content(&inp.ids[&s]), Some(Content::Valid(osis_perm::paths::By::OwnCover)));
+    assert_eq!(p.content(&inp.ids[&s]), Some(Content::Valid));
 }
 
 // spec/validity.md §2.6: Own cover, "every hop of its path gave the role S needs just
@@ -174,13 +174,10 @@ fn a_destruction_by_a_writer_takes_nothing() {
     assert_eq!(right(&w, &all(&w, &[]), by_b), ADMIN);
 }
 
-// spec/history.md §2: Holding a role, "a cut's list names it, whatever their order":
-// X's request, cut by H's removal of X at 9 listing nothing, holds no right; H's backdated
-// removal at 5 listing it gives the right back (the removal at 9 then takes nothing: no cut).
-// In every arrival order `Changed` reaches the request where its right moves (here only a cut
-// changes: no final role nor first point moves, and X's own roles are unchanged after 5).
+// spec/validity.md §1.4 Strikes: each removal asks for itself: one dated between a request and a removal that does not
+// list it, and listing it, gives it no right back.
 #[test]
-fn a_backdated_cut_listing_a_request_gives_its_right_back() {
+fn a_backdated_cut_listing_a_request_answers_no_later_one() {
     let mut w = World::new(&[(H, A), (A, T1)]);
     w.grant(H, 1, &[], A, X, Admin, &[]);
     w.content(H, 2, &[A], T1);
@@ -188,8 +185,8 @@ fn a_backdated_cut_listing_a_request_gives_its_right_back() {
     w.grant(H, 9, &[], A, X, Gone, &[]);
     assert_eq!(right(&w, &all(&w, &[]), q), NONE);
     w.grant(H, 5, &[], A, X, Gone, &[q]);
-    assert_eq!(right(&w, &all(&w, &[]), q), BOTH);
-    super::incremental::every_order(&w);
+    assert_eq!(right(&w, &all(&w, &[]), q), NONE);
+    super::every_order(&w);
 }
 
 // spec/validity.md §2.6: Own cover, "signed as the thing S is signed as": an own cover stands only by

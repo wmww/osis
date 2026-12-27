@@ -3,7 +3,7 @@
 
 use osis_base::{Actor, Ak, ActorKeys, CommitId, CreationRecord, KEM_KEY_LEN, KeyActorId, Role, Tid, Time, Ts};
 use osis_perm::{At, Frontier, Grant, GrantOp, Held, HeldSet, Point, RoleCommit, Timeline, WriteId};
-use osis_perm::paths::{Delta, DeltaClass, Part, PartKind};
+use osis_perm::paths::{Delta, DeltaClass, Part, PartKind, Side};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -101,17 +101,6 @@ fn three() -> (World, Tid, Tid, Tid, Tid) {
     (w, a, b, c, t)
 }
 
-// `Timeline::lowered`: an actor whose grant gives a role below one an earlier write gave; not
-// one raised, nor one at its first role.
-#[test]
-fn lowered_actors_are_below_their_top() {
-    let (mut w, a, b, c, t) = three();
-    w.write(1, 10, a, vec![op(t, b, Some(Grant::new(Role::Write))), op(t, c, Some(Grant::new(Role::Read)))], false);
-    w.write(2, 20, a, vec![op(t, b, Some(Grant::new(Role::Read))), op(t, c, Some(Grant::new(Role::Write)))], true);
-    w.write(3, 30, a, vec![op(t, c, Some(Grant::new(Role::Write)))], true);
-    assert_eq!(w.timeline().lowered(&t, ms(40)), BTreeSet::from([b.into()]));
-}
-
 // A past grant state reads a grant as it stood there, never as it stands now: raised later, it
 // lets grant nothing before.
 #[test]
@@ -124,28 +113,34 @@ fn a_grant_raised_later_lets_grant_nothing_before() {
     assert_eq!(tl.may_grant(&b.into(), &t, At::before(Point { ts: ms(20), node: a, commit: raise })), None);
 }
 
-// spec/validity.md §1.4: an explicit write audits only where it takes the grant down; admin
-// lets grant without the may-grant flag.
+// spec/validity.md §1.7: a write carries a list where it takes anything its grant gives, now or later; admin lets
+// grant without the may-grant flag.
 #[test]
-fn rewriting_admin_audits_nothing() {
+fn what_takes_from_a_grant() {
     let (mut w, a, b, _, t) = three();
-    w.write(1, 10, a, vec![op(t, b, Some(Grant::new(Role::Admin)))], false);
-    let tl = w.timeline();
-    let hb = Actor::Thing(b);
-    assert!(!tl.audits(&hb, &t, Some(Grant::new(Role::Admin)), ms(20)), "admin again");
-    assert!(tl.audits(&hb, &t, Some(Grant { may_grant: true, ..Grant::new(Role::Write) }), ms(20)), "down to write");
+    let timed = |r| Grant { until: Some(Time(50)), ..Grant::new(r) };
+    w.write(1, 10, a, vec![op(t, b, Some(Grant::new(Role::Write)))], false);
+    let takes = |w: &World, g| w.timeline().takes_from(&b.into(), &t, g);
+    assert!(!takes(&w, Some(Grant::new(Role::Admin))) && !takes(&w, Some(Grant::new(Role::Write))));
+    assert!(takes(&w, None) && takes(&w, Some(Grant::new(Role::Read))) && takes(&w, Some(timed(Role::Admin))));
+    // admin for a while, and write after
+    w.write(2, 20, a, vec![op(t, b, Some(Grant { may_grant: true, ..timed(Role::Write) }))], false);
+    let on = |at| w.timeline().roster(&t, At::now(ms(at)))[&b.into()];
+    assert_eq!((on(30).may_grant, on(60).may_grant, on(60).role), (true, false, Role::Write));
+    assert!(takes(&w, Some(Grant::new(Role::Write))) && !takes(&w, Some(Grant { may_grant: true, ..Grant::new(Role::Write) })));
 }
 
-// spec/validity.md §1.4: a self-removal dropping only the may-grant flag lowers what the
-// grant lets grant: unaudited until an explicit write.
+// A self-removal dropping only the may-grant flag: no lowering has answered for what the flag let grant.
 #[test]
-fn dropping_may_grant_alone_is_lowered_unaudited() {
+fn a_leave_is_unanswered_until_a_lowering() {
     let (mut w, a, b, _, t) = three();
     let mg = Grant { may_grant: true, ..Grant::new(Role::Write) };
     w.write(1, 10, a, vec![op(t, b, Some(mg))], false);
-    assert!(!w.timeline().lowered_unaudited(&b.into(), &t));
+    assert!(!w.timeline().unanswered(&b.into(), &t));
     w.write(2, 20, b, vec![op(t, b, Some(Grant::new(Role::Write)))], false);
-    assert!(w.timeline().lowered_unaudited(&b.into(), &t), "may-grant dropped");
+    assert!(w.timeline().unanswered(&b.into(), &t));
+    w.write(3, 30, a, vec![op(t, b, None)], true);
+    assert!(!w.timeline().unanswered(&b.into(), &t));
 }
 
 // spec/permissions.md §1.1, §1.7: a key actor holds roles as a thing does, through things too, and is on
@@ -199,7 +194,7 @@ fn what_stands() {
     let leaves = w.write_by(2, 20, (c, keys(3).id(), &[]), vec![op(t, c, None)], false);
     // made elsewhere just before it was heard, so ordered first
     let removes = w.write(3, 15, a, vec![op(t, c, None)], true);
-    let stands = |w: &World, id| w.timeline().stands(&id, &[]);
+    let stands = |w: &World, id| w.timeline().stands(&id, &[], Side::Own);
     assert!(w.timeline().is_applied(&WriteId(removes, 0)));
     assert!(!w.timeline().is_applied(&WriteId(leaves, 0)), "its grant gone before");
     assert!(stands(&w, leaves) && stands(&w, removes));
@@ -229,12 +224,12 @@ fn ends_of_nothing_and_closes() {
     // the mint admin has its record grant, which no write gave
     let gone = w.write(4, 40, a, vec![op(t, a, None)], true);
     let tl = w.timeline();
-    assert!(tl.stands(&absent, &[]) && tl.stands(&closes, &[0]) && tl.stands(&gone, &[]));
-    assert!(!tl.stands(&not_its, &[0]));
+    assert!(tl.stands(&absent, &[], Side::Own) && tl.stands(&closes, &[0], Side::Own) && tl.stands(&gone, &[], Side::Own));
+    assert!(!tl.stands(&not_its, &[0], Side::Own));
 }
 
-// spec/validity.md §1.1, §1.3: a write without a list takes a grant down only as a finalize or a self-removal; what
-// may take one down makes its commit an end
+// spec/validity.md §1.1, §1.3: what takes a grant down makes its commit an end; a write below admin with no list
+// only gives
 #[test]
 fn what_takes_a_grant_down() {
     let write = |r| Some(Grant::new(r));
@@ -244,7 +239,7 @@ fn what_takes_a_grant_down() {
     let cases: [Case; 9] = [
         ("a removal", 'a', 'c', None, true, [true, true]),
         ("a lowering", 'a', 'c', write(Role::Read), true, [true, true]),
-        ("a lowering with no list", 'a', 'c', write(Role::Read), false, [false, false]),
+        ("a lower role with no list", 'a', 'c', write(Role::Read), false, [true, false]),
         ("a finalize", 'b', 'd', None, false, [true, true]),
         ("a finalize of a grant with no `until`", 'a', 'c', None, false, [false, true]),
         ("a self-removal", 'c', 'c', None, false, [true, true]),
@@ -312,7 +307,7 @@ fn what_could_have_applied_is_taken() {
         assert_eq!(ch.walk.could.contains(&(n.into(), m)), id == gg, "what wakes who waits for N");
     }
     assert!([gg, nx, pr, fp, rc].iter().all(|c| held.contains(c)) && !bad.iter().any(|c| held.contains(c)), "{held:?}");
-    assert_eq!(tl.status(&WriteId(gg, 0)), Some(osis_perm::paths::Status::Unapplied));
+    assert!(!tl.is_applied(&WriteId(gg, 0)));
     let reach: BTreeSet<Actor> = tl.ever_granted(&m).collect();
     assert!(reach.contains(&n.into()) && reach.contains(&b.into()) && !reach.contains(&x.into()) && !reach.contains(&y.into()));
 }
@@ -326,19 +321,4 @@ fn roles_now_hold_until_the_earliest_until() {
     let (roles, u) = w.timeline().roles_on_now(&t, ms(20));
     assert_eq!((roles.get(&b.into()), roles.get(&c.into())), (Some(&Role::Read), Some(&Role::Read)));
     assert_eq!(u, Some(Time(200)));
-}
-
-// `Changed::add`: an update reads the sum of a reading's walks (a
-// record's expiry, a trust change), each grant at its earliest history change and latest cut, as
-// either walk alone would reach the deltas through it.
-#[test]
-fn changes_add_to_the_widest_reach() {
-    use osis_perm::paths::{Changed, Key};
-    let e = (Actor::Thing(Tid::from_bytes([1; 15])), Tid::from_bytes([2; 15]));
-    let f = (Actor::Thing(Tid::from_bytes([3; 15])), Tid::from_bytes([2; 15]));
-    let k = |n| Key::start(ms(n));
-    let mut w = Changed { grants: [(e, k(5))].into(), cuts: [(e, k(5))].into(), ..Default::default() };
-    w.add(Changed { grants: [(e, k(2)), (f, k(3))].into(), cuts: [(e, k(9)), (f, k(3))].into(), ..Default::default() });
-    assert_eq!(w.grants, [(e, k(2)), (f, k(3))].into());
-    assert_eq!(w.cuts, [(e, k(9)), (f, k(3))].into());
 }

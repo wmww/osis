@@ -6,14 +6,14 @@
 
 mod close;
 mod content;
-//mod hand;
-//mod hand_content;
-//mod hand_purge;
+mod hand;
+mod hand_content;
+mod hand_purge;
 mod live;
 mod made;
 mod making;
 mod purge;
-//mod shapes;
+mod shapes;
 
 use crate::common::{seeded, sharded};
 use osis_base::{Ak, CommitId, Actor, Role, KeyActorId, Tid, Ts, Time};
@@ -330,6 +330,18 @@ pub fn all(w: &World, trust: &[Id]) -> View {
 #[track_caller]
 pub fn agree_all(w: &World, trust: &[Id]) {
     agree(w, &all(w, trust));
+}
+
+/// Every order of `w`'s commits coming reads as from scratch.
+#[track_caller]
+pub fn every_order(w: &World) {
+    let inp = input(w, &all(w, &[]));
+    let scratch = shapes::reading(&Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits));
+    let add = |p: &mut Paths, _: &[usize], k: usize| { p.add(std::slice::from_ref(&inp.commits[k])); };
+    crate::common::every_order(inp.commits.len().min(6), Paths::new(&inp.records, BTreeSet::new()), &mut { add }, &mut |p, order| {
+        p.add(&inp.commits);
+        assert!(shapes::reading(p) == scratch, "{order:?}");
+    });
 }
 
 /// A world named for the roles-model test it mirrors (or the walk's own, said so), and the trust

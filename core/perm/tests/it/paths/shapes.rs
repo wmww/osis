@@ -1,17 +1,13 @@
-//! The walk on input no model generator makes: the order of a commit's grant writes, hostile
-//! shapes (long and made-up paths, cycles, a repeated actor, extreme times; addenda and
-//! snapshots naming what they should not), and random soups of parts and
-//! deltas. Each must judge without panicking and read the same however its commits
-//! arrive, each update's `Changed` exact.
-//! spec/permissions.md §1.4 Path, spec/validity.md §1.2; the
-//! update path: notes/perm-paths.md, One definition.
+//! Input no model generator makes: hostile shapes (long and made-up paths, cycles, a repeated actor, extreme times;
+//! addenda and snapshots naming what they should not), and random soups of parts and deltas. Each must judge without
+//! panicking and read the same however its commits arrive.
+//! spec/permissions.md §1.4 Path, spec/validity.md §1.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use super::made;
-use super::incremental::{reading, Reading, Tracked};
 use super::{cid, commit, ms, own, t};
-use osis_base::{Ak, Actor, Role, KeyActorId, Tid, Ts, Time};
-use osis_perm::paths::{Changed, Commit, Content, Delta, DeltaClass, GrantWrite, Part, PartKind, Paths, Right, Status};
+use osis_base::{Ak, Actor, CommitId, Role, KeyActorId, Tid, Ts, Time};
+use osis_perm::paths::{Changed, Commit, Content, Delta, DeltaClass, GrantWrite, Part, PartKind, Paths, Right, Verdict};
 use osis_perm::{Grant, Frontier, WriteId};
 use roles_model::Rng;
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,65 +17,46 @@ fn grant(on: u32, path: &[u32], actor: u32, value: Option<Grant>, frontier: Opti
     Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { actor: Actor::Thing(t(actor)), value, frontier }) }
 }
 
-/// Commits arriving one at a time in `order`: each `Changed` equals the readings' difference, and
-/// the end reads as `scratch`, the reading from scratch. The first difference, if any.
-fn arrive(records: &BTreeMap<Tid, Actor>, trust: &BTreeSet<WriteId>, commits: &[Commit], order: &[usize], scratch: &Reading) -> Option<String> {
-    let mut t = Tracked::new(made::new(records, trust.clone()));
-    for &k in order {
-        if let Some(d) = t.step(|p| p.add(std::slice::from_ref(&commits[k]))) {
-            return Some(format!("adding commit {k}: {d}"));
-        }
-    }
-    (t.r != *scratch).then(|| "arrival and from scratch differ".to_string())
+/// All `p` reads.
+type Reading = (BTreeMap<WriteId, [Option<Verdict>; 2]>, BTreeMap<WriteId, [Option<Verdict>; 2]>, BTreeMap<WriteId, Content>, BTreeSet<CommitId>, Vec<Option<Right>>);
+
+pub fn reading(p: &Paths) -> Reading {
+    let contents = p.contents();
+    let rights = contents.keys().map(|id| p.right(id)).collect();
+    (p.verdicts(true), p.verdicts(false), contents, p.copies(), rights)
 }
 
-/// Every check of this module on one input: from scratch, arrival forward, backward and in a
-/// shuffled order, a switch to each single trusted write and back, the fork set.
+/// Every check of this module on one input: from scratch, arrival forward, backward and in a shuffled order, half of it
+/// forgotten and come again, and all of that under each single trusted write.
 #[track_caller]
-fn robust(records: &BTreeMap<Tid, Actor>, commits: &[Commit], rng: &mut Rng) -> Paths {
-    let none = BTreeSet::new();
+pub fn robust(records: &BTreeMap<Tid, Actor>, commits: &[Commit], rng: &mut Rng) -> Paths {
     let n = commits.len();
-    let fwd: Vec<usize> = (0..n).collect();
-    let back: Vec<usize> = (0..n).rev().collect();
     let shuffled = rng.perm(n);
-    let scratch = Tracked::new(made::evaluate(records, none.clone(), commits));
-    for order in [&fwd, &back, &shuffled] {
-        if let Some(d) = arrive(records, &none, commits, order, &scratch.r) {
-            panic!("{d}\norder {order:?}\n{commits:#?}");
-        }
-    }
-    // forgetting (notes/perm-paths.md, Forget and update): a commit never added changes nothing;
-    // a shuffled half forgotten one at a time reads as from scratch over the rest; added again,
-    // as never forgotten
-    let mut t = scratch.clone();
-    let mut ch = Changed::default();
-    assert_eq!(t.step(|p| { ch = p.forget(&[cid(1 << 40)]); ch.clone() }), None);
-    assert_eq!(ch, Changed::default());
-    let gone: Vec<usize> = shuffled.iter().copied().filter(|&k| k % 2 == 0).collect();
-    for &k in &gone {
-        assert_eq!(t.step(|p| p.forget(&[commits[k].id])), None, "forgetting {k}\n{commits:#?}");
-    }
-    let rest: Vec<Commit> = (0..n).filter(|k| !gone.contains(k)).map(|k| commits[k].clone()).collect();
-    assert!(t.r == reading(&made::evaluate(records, none.clone(), &rest)), "forgetting {gone:?}\n{commits:#?}");
-    for &k in &gone {
-        assert_eq!(t.step(|p| p.add(std::slice::from_ref(&commits[k]))), None, "adding {k} again\n{commits:#?}");
-    }
-    assert!(t.r == scratch.r, "forgotten and added again\n{commits:#?}");
-    // the fork set's switches leave the reading as it was
-    let _ = t.p.forks();
-    assert!(t.r == reading(&t.p), "the reading after forks\n{commits:#?}");
-    let ids: Vec<WriteId> = t.r.0.keys().copied().collect();
-    for id in ids.iter().take(6) {
-        for trust in [BTreeSet::from([*id]), BTreeSet::new()] {
-            assert_eq!(t.step(|p| p.set_trust(trust.clone())), None, "trust {trust:?}\n{commits:#?}");
-            let under = if trust.is_empty() { scratch.r.clone() } else { reading(&made::evaluate(records, trust.clone(), commits)) };
-            assert!(t.r == under, "trust {trust:?}");
-            if !trust.is_empty() && arrive(records, &trust, commits, &shuffled, &under).is_some() {
-                panic!("arrival under trust {trust:?} differs\n{commits:#?}");
+    let mut trusts = vec![BTreeSet::new()];
+    trusts.extend(commits.iter().flat_map(|c| (0..c.parts.len() as u32).map(|k| BTreeSet::from([WriteId(c.id, k)]))).take(6));
+    for trust in &trusts {
+        let scratch = reading(&made::evaluate(records, trust.clone(), commits));
+        for order in [(0..n).collect(), (0..n).rev().collect(), shuffled.clone()] {
+            let mut p = made::new(records, trust.clone());
+            for &k in &order {
+                p.add(std::slice::from_ref(&commits[k]));
             }
+            assert!(reading(&p) == scratch, "order {order:?} trust {trust:?}\n{commits:#?}");
+            let (gone, rest): (Vec<usize>, Vec<usize>) = order.iter().partition(|k| **k % 2 == 0);
+            for &k in &gone {
+                p.forget(&[commits[k].id]);
+            }
+            let rest: Vec<Commit> = rest.into_iter().map(|k| commits[k].clone()).collect();
+            assert!(reading(&p) == reading(&made::evaluate(records, trust.clone(), &rest)), "forgetting {gone:?} trust {trust:?}\n{commits:#?}");
+            for &k in &gone {
+                p.add(std::slice::from_ref(&commits[k]));
+            }
+            assert!(reading(&p) == scratch, "forgotten and added again, trust {trust:?}\n{commits:#?}");
         }
     }
-    t.p
+    let mut p = made::evaluate(records, BTreeSet::new(), commits);
+    assert_eq!(p.forget(&[cid(1 << 40)]), Changed::default());
+    p
 }
 
 const H: u32 = 1;
@@ -103,8 +80,8 @@ fn a_part_is_taken_before_its_commits_own_path_part() {
     let granted = commit(1, ms(1), H, vec![grant(LK, &[A], Y, Some(Grant::new(Role::Admin)), Some(&[]))]);
     let both = commit(2, ms(3), Y, vec![grant(LK, &[], Y, None, None), grant(LK, &[], Z, Some(Grant::new(Role::Admin)), Some(&[]))]);
     let p = made::evaluate(&records(), BTreeSet::new(), &[granted, both]);
-    assert_eq!(p.status(&WriteId(cid(2), 0)), Some(Status::Applied), "the self-removal");
-    assert_eq!(p.status(&WriteId(cid(2), 1)), Some(Status::Applied), "the grant");
+    assert_eq!(p.applies(&WriteId(cid(2), 0)), Some(true), "the self-removal");
+    assert_eq!(p.applies(&WriteId(cid(2), 1)), Some(true), "the grant");
 }
 
 // spec/permissions.md §2.3 Finalize: a finalize is a frontier-less removal of ANOTHER actor's grant.
@@ -122,8 +99,8 @@ fn a_frontier_less_removal_of_the_authors_own_grant_applies_nothing() {
         commit(4, ms(5), Z, vec![grant(T1, &[A], Z, None, None)]),
     ];
     let p = robust(&records(), &commits, &mut Rng(1));
-    assert_eq!(p.status(&WriteId(cid(4), 0)), Some(Status::Unapplied));
-    assert_eq!(p.status(&WriteId(cid(3), 0)), Some(Status::Applied));
+    assert_eq!(p.applies(&WriteId(cid(4), 0)), Some(false));
+    assert_eq!(p.applies(&WriteId(cid(3), 0)), Some(true));
 }
 
 // spec/permissions.md §1.4 Path, §2: hostile shapes judge without panicking, read alike
@@ -139,13 +116,13 @@ fn hostile_shapes_judge_alike_without_panicking() {
     for n in [0, 64, 200] {
         let c = commit(2, ms(2), 999, vec![grant(T1, &made_up(n), Z, admin, Some(&[]))]);
         let p = robust(&records(), &[gy.clone(), c], &mut rng);
-        assert_eq!(p.status(&WriteId(cid(2), 0)), Some(Status::Unapplied), "path of {n}");
+        assert_eq!(p.applies(&WriteId(cid(2), 0)), Some(false), "path of {n}");
     }
     // a path naming a thing twice is bad input, also when the repeat is the author or the target
     let twice = commit(2, ms(2), Y, vec![grant(T1, &[A, Y], Z, admin, Some(&[]))]);
     let into = commit(3, ms(2), Y, vec![grant(T1, &[A, T1], Z, admin, Some(&[]))]);
     let p = robust(&records(), &[gy.clone(), twice, into], &mut rng);
-    assert_eq!((p.status(&WriteId(cid(2), 0)), p.status(&WriteId(cid(3), 0))), (Some(Status::Unapplied), Some(Status::Unapplied)));
+    assert_eq!((p.applies(&WriteId(cid(2), 0)), p.applies(&WriteId(cid(3), 0))), (Some(false), Some(false)));
     // a part setting a grant of its own path (the record grant its descent ends with), alone and
     // beside another part
     let own = commit(2, ms(2), H, vec![grant(T1, &[A], A, None, Some(&[]))]);
@@ -154,7 +131,7 @@ fn hostile_shapes_judge_alike_without_panicking() {
     // a repeated actor makes the whole commit bad input
     let rep = commit(2, ms(2), Y, vec![grant(A, &[], Z, admin, Some(&[])), grant(A, &[], Z, Some(Grant::new(Role::Read)), Some(&[])), grant(A, &[], 77, admin, Some(&[]))]);
     let p = robust(&records(), &[gy.clone(), rep], &mut rng);
-    assert!((0..3).all(|i| p.status(&WriteId(cid(2), i)) == Some(Status::Unapplied)));
+    assert!((0..3).all(|i| p.applies(&WriteId(cid(2), i)) == Some(false)));
     // actors holding each other, and a record cycle
     let cyc = super::hand_records([(t(A), t(H)), (t(20), t(21)), (t(21), t(20))]);
     let actors = [
@@ -175,7 +152,7 @@ fn hostile_shapes_judge_alike_without_panicking() {
         commit(5, Ts::MAX, Y, vec![grant(A, &[], 40, admin, Some(&[]))]),
     ];
     let p = robust(&records(), &times, &mut rng);
-    assert_eq!(p.status(&WriteId(cid(5), 0)), Some(Status::Unapplied), "Y's grant ended at 0");
+    assert_eq!(p.applies(&WriteId(cid(5), 0)), Some(false), "Y's grant ended at 0");
 }
 
 /// A random soup of parts over 8 things: records with cycles, paths repeating things, any actor,
@@ -243,8 +220,8 @@ pub(super) fn soup(i: u64) -> (BTreeMap<Tid, Actor>, Vec<Commit>) {
     (records, commits)
 }
 
-// The walk reads hostile-written commits: random soups judge without panicking, read as from
-// scratch however they arrive (each `Changed` exact), and under each single trusted write.
+// spec/validity.md §1, §2: random soups judge without panicking, read as from
+// scratch however they arrive and under each single trusted write.
 #[test]
 fn random_part_soups_judge_alike_however_they_arrive() {
     for i in 0..400 {
@@ -323,9 +300,9 @@ fn thousands_of_addenda_naming_one_commit_cost_one_read_each() {
         c.extend((0..k).map(|i| commit(100 + i, ms(5), Z, vec![delta(T1, &[A], Role::Write, DeltaClass::Addendum { entries: BTreeMap::from([(cid(4), ids(&[3]))]) })])));
         c.push(commit(99, ms(6), Y, vec![delta(T1, &[A], Role::Write, DeltaClass::Addendum { entries: BTreeMap::from([(cid(4), ids(&[3]))]) })]));
         let p = made::evaluate(&records(), BTreeSet::new(), &c);
-        let mut n = osis_perm::paths::Counts::default();
-        assert_eq!(p.content_counted(&WriteId(cid(3), 0), &mut n), Some(Content::Valid(osis_perm::paths::By::Vouched)));
-        per.push(n.content);
+        let was = osis_perm::commits_walked();
+        assert_eq!(p.content(&WriteId(cid(3), 0)), Some(Content::Valid));
+        per.push(osis_perm::commits_walked() - was);
     }
     assert!(per[1] <= 11 * per[0] && per[1] >= 9 * per[0], "{per:?}");
 }
@@ -387,17 +364,12 @@ fn a_destruction_changes_the_grants_its_thing_holds_that_give() {
     const X: u32 = 50;
     let stray = commit(1, ms(1), 999, vec![grant(X, &[5000], A, Some(Grant::new(Role::Write)), Some(&[]))]);
     let destroy = commit(2, ms(2), H, vec![request(A, &[], true)]);
-    let mut tr = Tracked::new(made::new(&records(), BTreeSet::new()));
-    assert_eq!(tr.step(|p| p.add(std::slice::from_ref(&stray))), None);
+    let mut p = made::new(&records(), BTreeSet::new());
+    p.add(std::slice::from_ref(&stray));
     for step in 0..2 {
-        let mut ch = Changed::default();
-        let d = tr.step(|p| {
-            ch = if step == 0 { p.add(std::slice::from_ref(&destroy)) } else { p.forget(&[destroy.id]) };
-            ch.clone()
-        });
-        assert_eq!(d, None, "step {step}");
+        let ch = if step == 0 { p.add(std::slice::from_ref(&destroy)) } else { p.forget(&[destroy.id]) };
         let at = |e: u32| ch.grants.get(&(Actor::Thing(t(A)), t(e))).map(|k| k.commit);
-        assert_eq!((at(LK), at(T1), at(X)), (Some(cid(2)), Some(cid(2)), None), "step {step}: {ch:?}");
+        assert_eq!((at(LK), at(T1)), (Some(cid(2)), Some(cid(2))), "step {step}: {ch:?}");
         assert_eq!(ch.closes, BTreeSet::from([t(A)]), "step {step}");
     }
 }

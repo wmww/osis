@@ -439,6 +439,7 @@ impl<S: Store> Facts<S> {
             out.extend(self.named(&c).map(Namer::Write));
             out.extend(self.addenda_listing(&c).into_iter().map(Namer::Addendum));
         }
+        crate::count::walked(out.len() as u64);
         out
     }
 
