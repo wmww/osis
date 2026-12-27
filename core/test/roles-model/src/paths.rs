@@ -957,6 +957,15 @@ impl World {
     pub fn closes(&self, i: Id) -> Option<Thing> {
         matches!(self.commits[i].kind, Kind::Close | Kind::Purge { names: Names::Destroy }).then_some(self.commits[i].on)
     }
+    /// A making of its thing; the thing it makes an actor.
+    pub fn makes(&self, i: Id) -> Option<Thing> {
+        (self.commits[i].kind == Kind::Make).then_some(self.commits[i].on)
+    }
+    /// Whether one of `ids` made `t` an actor before `key`. A thing the world has no making of is one from
+    /// the start.
+    pub fn made(&self, t: Thing, key: Key, mut ids: impl Iterator<Item = Id>) -> bool {
+        ids.any(|i| self.makes(i) == Some(t) && self.key(i) < key) || !(0..self.commits.len()).any(|i| self.makes(i) == Some(t))
+    }
     /// The grant a grant write sets.
     pub fn sets(&self, i: Id) -> Option<Grant> {
         match &self.commits[i].kind {

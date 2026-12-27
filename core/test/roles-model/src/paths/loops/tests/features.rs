@@ -334,6 +334,41 @@ fn any_world(rng: &mut Rng, acts: usize) -> World {
     w
 }
 
+/// Admins of one thing or two that mostly remove each other, with content, addenda and returns between.
+fn mostly_removals(rng: &mut Rng, acts: usize) -> World {
+    let (deep, cast) = (pick(rng, 3) == 0, 2 + pick(rng, 3));
+    let acts = acts + 3;
+    let mut w = World::new(if deep { &[(ALICE, M), (M, DOC)] } else { &[(ALICE, A)] });
+    let on = if deep { M } else { A };
+    let team = 2 + pick(rng, 3) as Thing;
+    for p in 2..=team { w.grant(ALICE, 1, &[], on, p, Admin, &[]); }
+    if deep && pick(rng, 2) == 0 { w.push(ALICE, 1, &[], M, Kind::Make); }
+    for _ in 0..acts {
+        let ts = 2 + pick(rng, 12) as u32;
+        let (who, to) = (1 + pick(rng, cast) as Thing, 1 + pick(rng, cast) as Thing);
+        let (at, path): (Thing, Vec<Thing>) = if deep && pick(rng, 4) == 0 { (DOC, if pick(rng, 4) == 0 { vec![] } else { vec![M] }) } else { (on, vec![]) };
+        let (some, late) = (pick(rng, 4), pick(rng, 6) == 0);
+        let l: Vec<Id> = w.through((to, at), |i| late || w.commits[i].ts <= ts).into_iter().filter(|_| pick(rng, 4) < some).collect();
+        let mut k = Kind::set(to, [Out, Out, Out, Read, Write, Admin, Admin][pick(rng, 7)]).listing(list(&l));
+        if pick(rng, 8) == 0 { k = k.may_grant() }
+        if pick(rng, 10) == 0 { k = k.until(pick(rng, 16) as u32) }
+        match pick(rng, 13) {
+            0..=2 => { w.push(who, ts, &path, at, Kind::Content); }
+            3 => {
+                let rs: Vec<Id> = (0..w.commits.len()).filter(|&i| w.lowers(i).is_some()).collect();
+                let cs: Vec<Id> = (0..w.commits.len()).filter(|&i| matches!(w.commits[i].kind, Kind::Content)).collect();
+                if !rs.is_empty() { let r = rs[pick(rng, rs.len())]; w.addendum(who, w.commits[r].ts + 1 + pick(rng, 3) as u32, &path, at, r, &cs); }
+            }
+            4 if deep => { w.push(who, ts, &[], M, if pick(rng, 3) == 0 { Kind::Make } else { Kind::Close }); }
+            _ => { let i = w.push(who, ts, &path, at, k); if pick(rng, 5) == 0 { w.unlisted.insert(i); } }
+        }
+    }
+    w
+}
+
+/// (The top bits: the low ones of this generator are linear in the seed's.)
+fn pick(rng: &mut Rng, n: usize) -> usize { ((rng.next().wrapping_mul(0x2545_F491_4F6C_DD1D) >> 32) % n as u64) as usize }
+
 fn any_act(w: &mut World, rng: &mut Rng, ts: u32) {
     let who = 1 + rng.below(4) as Thing;
     let (on, path): (Thing, Vec<Thing>) = match rng.below(5) { 0 | 1 => (A, vec![]), 2 => (M, vec![]), 3 => (DOC, vec![M]), _ => (DOC, vec![]) };
@@ -397,12 +432,14 @@ fn any(from: u64, n: u64, r: &Rules, keeps: bool) -> crate::Findings<String> {
     crate::family_on_every_core(n as usize, 1, |i, f: &mut crate::Findings<String>| {
         let mut rng = Rng::thread(0x100b, (from + i as u64) as usize);
         let acts = 3 + rng.below(8);
-        let w = any_world(&mut rng, acts);
+        // (random acts by anybody seldom make a fork)
+        let w = if i % 2 == 0 { any_world(&mut rng, acts) } else { mostly_removals(&mut rng, acts) };
+        let start = w.commits.iter().take_while(|c| c.ts == 1).count();
         let n = w.commits.len();
         f.worlds += 1;
         let next = |v: View| { let t = stood(&w, r, &v); View { trust: if keeps { t.union(&v.trust).copied().collect() } else { t }, held: v.held } };
-        let mut v = next(View { held: (0..4).collect(), trust: Set::new() });
-        let mut left: Vec<Id> = (4..n).filter(|&i| w.cid(i) == i).collect();
+        let mut v = next(View { held: (0..start).collect(), trust: Set::new() });
+        let mut left: Vec<Id> = (start..n).filter(|&i| w.cid(i) == i).collect();
         loop {
             let shut = open_loops(&w, r, &v);
             if let Some(l) = shut.first() {
@@ -457,8 +494,8 @@ fn any(from: u64, n: u64, r: &Rules, keeps: bool) -> crate::Findings<String> {
         if r.judging.spec() {
             rosters(&w, r, &v, from + i as u64, f);
         }
-        let (low, high) = content_of(&w, r, &bare);
-        if !low.is_subset(&high) || !low.is_subset(&content_of(&w, r, &v).1) && free.2 {
+        let ((low, high), here) = (content_of(&w, r, &bare), content_of(&w, r, &v).0);
+        if !low.is_subset(&here) || !here.is_subset(&high) {
             f.failed(vec!["content: the sides do not enclose".into()], &format!("seed {}", from + i as u64));
         }
         // under the control, a leave of a grant that gives nothing then too
@@ -721,4 +758,41 @@ fn a_removal_that_took_down_a_re_grant_answers_the_earlier_one() {
         w.grant(ALICE, 6, &[], A, BOB, Out, &[c]);
         assert_eq!(read(&w, &LOOPS, &[]).rd.valid.contains(&c), !ran_out);
     }
+}
+
+/// Bob and Carol each removed Alice and she both of them: one loop of four. Whoever sides with her answers twice,
+/// and the second answer does not withdraw the first, or the two questions would take turns for ever.
+#[test]
+fn an_answer_is_not_asked_again() {
+    let (mut w, g) = team(&[BOB, CAROL]);
+    for p in [BOB, CAROL] {
+        w.grant(p, 5, &[], A, ALICE, Out, &g);
+    }
+    let hers = [BOB, CAROL].map(|p| w.grant(ALICE, 7, &[], A, p, Out, &[]));
+    let mut v = View::all(&w);
+    for x in hers {
+        assert!(open_loops(&w, &LOOPS, &v).iter().any(|l| l.contains(&x)));
+        v = choose_loop(&w, &LOOPS, &v, x);
+        v.trust = stood(&w, &LOOPS, &v);
+    }
+    assert!(open_loops(&w, &LOOPS, &v).is_empty() && hers.iter().all(|x| v.trust.contains(x)));
+}
+
+/// Alice removed Bob without his write D and let him in again; Carol removed him naming D; he left. D stands by
+/// Carol's removal, which answers Alice's. Dave and Carol then removed each other: on her side D stands, on his it
+/// does not, so a store may need it and is not sure of it.
+#[test]
+fn a_removal_that_answers_is_open_too() {
+    let (mut w, g) = team(&[BOB, CAROL, DAVE]);
+    let d = w.content(BOB, 3, &[], A);
+    let r = w.grant(ALICE, 5, &[], A, BOB, Out, &[g[0]]);
+    let again = w.grant(ALICE, 6, &[], A, BOB, Admin, &[]);
+    w.grant(CAROL, 8, &[], A, BOB, Out, &[d, r, again]);
+    let cd = w.grant(CAROL, 9, &[], A, DAVE, Out, &[g[2]]);
+    w.grant(BOB, 9, &[], A, BOB, Out, &[]);
+    let dc = w.grant(DAVE, 10, &[], A, CAROL, Out, &[g[1]]);
+    let valid = |t: Id| judge(&w, &LOOPS, &View::all(&w).trusting(&[t])).valid.contains(&d);
+    assert!(valid(cd) && !valid(dc));
+    let (sure, may) = content_of(&w, &LOOPS, &View::all(&w));
+    assert!(may.contains(&d) && !sure.contains(&d));
 }

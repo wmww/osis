@@ -122,7 +122,9 @@ pub fn could(w: &World, held: &Set, how: Could) -> Set {
         let c = &w.commits[i];
         let had = |e: Grant| w.is_record(e).then_some((Admin, Admin)).into_iter().chain(gives.get(&e).into_iter().flatten().copied()).collect::<Vec<_>>();
         let hops = w.rests(i);
-        let all = |ok: &dyn Fn((Role, Role)) -> bool| hops.iter().all(|&e| had(e).into_iter().any(ok));
+        // (a thing holds nothing before a making of it that could have applied)
+        let made = |e: Grant| w.made(e.0, w.key(i), out.iter().copied());
+        let all = |ok: &dyn Fn((Role, Role)) -> bool| hops.iter().all(|&e| made(e) && had(e).into_iter().any(ok));
         let e = w.sets(i);
         let value = match &c.kind {
             Kind::Grant { role, may_grant, .. } => (*role, grantable(*role, *may_grant)),
@@ -137,7 +139,7 @@ pub fn could(w: &World, held: &Set, how: Could) -> Set {
             };
         if w.leave(i) {
             // its flag apart from its role: the flag on admin says nothing more
-            ok &= had(e.unwrap()).into_iter().any(|(r, g)| r >= value.0 && g >= value.1);
+            ok &= made(e.unwrap()) && had(e.unwrap()).into_iter().any(|(r, g)| r >= value.0 && g >= value.1);
         }
         if ok {
             out.insert(i);
