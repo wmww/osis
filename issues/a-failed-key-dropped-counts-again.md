@@ -14,4 +14,4 @@ Seen in a run: osis-engine `keys::boxes::a_box_sealed_to_a_key_that_fails` (igno
 
 **What it does.** Writers go on, as each that opens no current key rotates. Two writers may write under keys the other reads as superseded, and a hostile writer can cause a rotation at each writer once per key it makes.
 
-**Direction.** A key that does not count keeps its record (its `keys.0` part, about 1.3 kB) at every holder; its `secrets.0` part may go as spent. A header alone then always is of a key that counted. The cost is one record per key that failed, which only one who could once write can make.
+**To build.** A key that does not count keeps its record (its `keys.0` part, about 1.3 kB) at every holder; its `secrets.0` part may go as spent. A header alone then always is of a key that counted. The cost is one record per key that failed, which only one who could once write can make.
