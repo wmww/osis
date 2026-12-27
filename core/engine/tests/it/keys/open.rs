@@ -121,7 +121,10 @@ fn what_a_permissions_unit_holds() {
             let h = w.nodes[0].engine.header(&c).unwrap();
             assert!(e.parts.iter().all(|ai| h.aspects[*ai].ak.as_str() != "secrets.0"));
             let made = w.nodes[0].engine.seal_entry(&u, &e, &[], &mut w.rng).unwrap().unwrap();
-            assert!(matches!(made.wrap, osis_blob::Wrap::Open(_)));
+            // the blob, which anyone opens, holds no part but the entry's: no box
+            let osis_blob::Wrap::Open(wrap) = made.wrap else { panic!("{:?}", made.wrap) };
+            let (_, plain) = osis_blob::open(&made.bytes, &osis_crypto::read_open_wrap(&wrap).unwrap().0).unwrap();
+            assert_eq!(osis_commit::Envelope::decode(&plain).unwrap().ais().into_iter().collect::<BTreeSet<_>>(), e.parts.iter().copied().collect());
             let b = w.made.iter().find(|p| p.id == c).unwrap();
             assert!(!contains(&b.bytes, t.as_bytes()));
         }

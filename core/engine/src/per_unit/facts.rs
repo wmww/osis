@@ -323,7 +323,7 @@ impl Engine {
         if x.parts.iter().any(|ai| m.holds(*ai) && !strips(m, *ai) && !y.parts.contains(ai)) {
             return Ok(None);
         }
-        let more = x.parts.is_subset(&y.parts) && y.parts.len() > x.parts.len() && x.sealed.is_subset(&y.sealed);
+        let more = x.parts.is_subset(&y.parts) && x.sealed.is_subset(&y.sealed);
         if more && x.of_kind(e.copy()) && let Some(only) = self.blob_only(e)? && y.parts.difference(&x.parts).any(|ai| only.contains(ai)) {
             return Ok(Some(Loss::Needed));
         }
