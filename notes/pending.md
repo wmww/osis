@@ -15,7 +15,7 @@ From sources: a record or grant on its path, a role commit its header names, pag
 ## How it is built
 - **Carrier rows** (`apply::carriers`): a verdict per commit forgets an uncarried copy at the transaction's end.
 - **The grace**: an own entry of a commit still pending leaves once the passes in flight when it came have ended. It only saves fetching the blob again. It is memory only, so a restart shortens it.
-- **Outside the node closure**: a part on a thing the node does not hold, though it holds its minting, has no carrier and goes after the grace. The blob stays for the commit's other parts. When the thing enters, its unit is pulled anew.
+- **Outside the node closure**: a part on a thing the node does not hold, though it holds its record, has no carrier and goes after the grace: a source showing it under a unit shows the strong that brings the thing in there too, so a pass that ended without one brings none. The blob stays for the commit's other parts. When the thing enters, its unit is pulled anew.
 - **At quiet** a node pends only on a local input not at hand (`Engine::pends_at_quiet`, which both worlds check).
 
 ## Where it is not followed

@@ -146,8 +146,8 @@ impl Decides {
 /// every followed removal whose reads moved (`Core::addenda_owed`) and writes what one owes, each
 /// removal's addenda in a step of its own (`Tx::step`): one that fails leaves nothing, is
 /// reported (an `uncommitted` notification) and is decided again at the next call. An addendum
-/// owed on a thing outside the node closure, or one this node may write on only once its minting
-/// or keys arrive, is decided again when that moves, as any other read of the decide.
+/// owed on a thing outside the node closure, or one this node may write on only once its keys
+/// arrive, is decided again when that moves, as any other read of the decide.
 pub(crate) fn write_owed(tx: &mut Tx<'_>) -> Result<()> {
     let mut ds = std::mem::take(&mut tx.core.addenda_owed);
     let mut out = Ok(());
@@ -267,7 +267,7 @@ fn report(tx: &mut Tx<'_>, r: CommitId, e: &crate::Error) {
 /// as a row only where a candidate is unvouched). Every read is stamped, so it is decided again
 /// exactly where one moves: this node's role on a thing with an unvouched candidate, its own
 /// counting addenda (`Indexes::addenda_keyed` by R, their validity), the candidates still held,
-/// a thing entering the node closure, its minting or keys arriving.
+/// a thing entering the node closure, its keys arriving.
 fn decide(tx: &mut Tx<'_>, r: &CommitId) -> Result<(Owes, BTreeSet<Tid>)> {
     let (mut out, mut read) = (BTreeMap::new(), BTreeSet::new());
     let me = tx.core.tid();

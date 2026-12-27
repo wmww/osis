@@ -109,7 +109,7 @@ fn other_stands(st: &State, c: &CommitId, m: &Meta, ai: usize, why: DropFor) -> 
     match why {
         DropFor::Invalid => super::drops_invalid(st, c, m, ai),
         DropFor::Other => m.header.ends(ai).is_some_and(|t| st.time.reached(t)) || past_signal_bound(st, &m.header, ai) || is_gone(st, c, ai) || m.view.memory && superseded(m, ai),
-        DropFor::Destroyed => st.destroyed(&a.tid) && !destroy::stays(a.ak.as_str(), &m.header),
+        DropFor::Destroyed => st.destroyed(&a.tid) && !destroy::stays(&m.header),
         DropFor::Cover | DropFor::Spent => false,
     }
 }

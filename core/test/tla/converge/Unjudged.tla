@@ -58,7 +58,7 @@
 \* Outside the node closure), its blob held while any part of it is:
 \*   "none": e is one part, as above;
 \*   "also": e also holds part B on a thing T outside each reader's node
-\*           closure whose minting the reader holds: B has no carrier, so it
+\*           closure whose record the reader holds: B has no carrier, so it
 \*           leaves at any time while it waits (any grace, the built one
 \*           included), its blob staying for e's other part; T may enter a
 \*           reader's closure (`Enter`, eventually where `EnterFair`), which

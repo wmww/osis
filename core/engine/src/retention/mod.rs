@@ -1030,7 +1030,7 @@ impl Engine {
         let unheld = |ai: usize| !m.holds(ai) && m.view.aspects.get(ai).is_some_and(|a| self.core.created(&a.tid).is_none());
         // a part asked for through a complete pass that no one answered is forgotten as never
         // received (`waits::missing`): another's commit holding nothing else goes with its header
-        // (a creation stays: its header carries the minting)
+        // (a thing's first commit stays: it says when and by whom it was made)
         let unanswered = |ai: usize| m.missing(ai) && m.view.author != self.core.tid() && m.header.aspects.get(ai).is_some_and(|a| a.ak.as_str() != osis_commit::retention::CREATED) && crate::waits::missing::unanswered(&self.core, c);
         let gone = |ai: usize| covered(ai) || m.dropped_invalid(ai) || spent(ai) || unheld(ai) || unanswered(ai);
         let n = m.view.aspects.len();

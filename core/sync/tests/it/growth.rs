@@ -573,7 +573,7 @@ fn expiry_round(w: &mut World) {
 }
 
 // promise: close-leaks
-// S1, its expiry arm, spec/history.md §11 (Destruction: a commit carrying a minting expires
+// S1, its expiry arm, spec/history.md §11 (Destruction: `created.0` expires
 // exactly at its record's `expires`), §12 (Forgetting: a part not held on a thing whose record is
 // not held, a forgotten name past its expiry), §9, every node drops data at its expiry:
 // a thing minted to expire with its holding strong, written and expired, leaves its rows and blobs

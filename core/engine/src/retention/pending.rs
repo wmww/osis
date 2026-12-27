@@ -187,8 +187,7 @@ fn verify_waiting(j: &mut Judge<'_, '_>, id: &CommitId, part: &osis_commit::Part
 /// delta (`emptied`). `examine` joins the leftover in its place, and `stripped_joined` holds the
 /// part as it once joined, as a purge holds an applied part. A waiting part of an applied commit
 /// left with no write has nothing to join, as a held one is nothing (`make_leftover`). A part of
-/// a pending commit pends with it whatever is left (a purge never makes a commit judgeable: a
-/// minting on a destroyed thing keeps its commit pending, spec/history.md §11 Destruction). One
+/// a pending commit pends with it whatever is left (a purge never makes a commit judgeable). One
 /// with a page away, or parked (this build cannot read it), cannot be decoded. Either goes, as a
 /// part missing when purged, which reads as one held and removed (its writes have no effect). One with its thing's record away cannot occur: no right can stand without
 /// it (`holds_right`), spec/history.md §8 states the limit. A bad one is `examine`'s. A snapshot

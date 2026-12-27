@@ -21,7 +21,7 @@ pub fn carries_request(h: &Header, ais: &[usize]) -> bool {
 
 /// The prefix expiry of a blob of `h` whose sections list `ais` (spec/wire.md §5): when its deltas
 /// end, all at one time, else it is no blob of the commit. A relay-only commit's is `relay_end`. A
-/// blob of no section has none: it outlives the deltas (a lasting header, a minting's copy
+/// blob of no section has none: it outlives the deltas (a lasting header, a first commit's copy
 /// travelling with its record).
 pub fn blob_end(h: &Header, ais: &[usize]) -> Result<Option<u64>, crate::Error> {
     let Some(first) = ais.first() else { return Ok(None) };

@@ -20,13 +20,6 @@ use std::sync::Arc;
 /// A held request: its ID and header.
 type Request = (CommitId, Arc<Header>);
 
-/// Whether a request stamped `at` may name a delta on `ak` stamped `ts`: one stamped before it, or
-/// any minting (`created.0`): a request destroying a thing drops every minting of it, so a later minting
-/// is gone as the earlier ones (spec/history.md §11 Destruction).
-fn stamped_before(at: Ts, ak: &Ak, ts: Ts) -> bool {
-    ts < at || ak.as_str() == osis_commit::retention::CREATED
-}
-
 /// What a request judges a delta by (spec/history.md §8 Purge): its thing and aspect, its stamp
 /// (`ts` and own source), its purge author and purge-by, and whether it has writes of
 /// its own. From the header where held (`of`), else for the copies held snapshots carry of a
@@ -62,7 +55,7 @@ fn reaches(item: &PurgeItem, t: &Target) -> bool {
 /// as any carrying body's), an item on its aspect reaches it, and it is stamped before the request.
 fn names_t(p: &Header, t: &Target) -> bool {
     t.own_writes
-        && stamped_before(p.ts, &t.ak, t.ts)
+        && t.ts < p.ts
         && p.purge.iter().any(|i| i.tid() == &t.tid && i.ak() == &t.ak && reaches(i, t))
 }
 
@@ -204,7 +197,8 @@ fn right_holds(core: &State, p: &Header, pc: &CommitId, tid: &Tid, ak: &Ak, f: &
 /// request is refused (`Permission` on the item's thing). An item naming none held is written: a
 /// request naming a delta that arrives later is honored then.
 pub(crate) fn check_request(core: &Core, p: &Header, pc: &CommitId) -> Result<()> {
-    for item in p.purge.iter() {
+    // a destruction's role is checked as any part's (`write::commit_mutation`)
+    for item in p.purge.iter().filter(|i| !i.destroys()) {
         // the right once per fact, as `apply_request` judges it; `names` skips snapshots, so
         // whether one is held (a compaction, a purge's re-snapshot) never decides
         let mut rights: BTreeMap<osis_crdt::Fact, bool> = BTreeMap::new();
@@ -347,7 +341,7 @@ fn named_by(core: &Core, item: &PurgeItem, at: Ts) -> Vec<CommitId> {
         return super::snapshot::held_by_stamp(core, tid, ak, *ts, src).into_iter().map(|x| x.0).collect();
     }
     let held = core.ix.by_aspect.get(&(*item.tid(), item.ak().clone())).into_iter().flatten();
-    held.take_while(|x| stamped_before(at, item.ak(), x.0)).map(|x| x.1).collect()
+    held.take_while(|x| x.0 < at).map(|x| x.1).collect()
 }
 
 /// The earliest held request by `(ts, ID)` that purges delta `ai` of commit `c`, what a history
@@ -501,13 +495,13 @@ impl AspectRequests {
 
     /// `standing` over delta `t`.
     fn standing_t(&mut self, core: &Core, t: &Target) -> Option<CommitId> {
-        let by_name = self.named.get(&(t.ts, t.src.clone())).into_iter().flatten().find(|(pc, p)| stamped_before(p.ts, &t.ak, t.ts) && holds_right_t(core, p, pc, t));
+        let by_name = self.named.get(&(t.ts, t.src.clone())).into_iter().flatten().find(|(pc, p)| t.ts < p.ts && holds_right_t(core, p, pc, t));
         if let Some((pc, _)) = by_name {
             return Some(*pc);
         }
         let wide = &self.wide;
         let newest = self.newest.entry(t.fact).or_insert_with(|| wide.iter().filter(|(pc, p)| holds_right_t(core, p, pc, t)).map(|(pc, p)| (p.ts, *pc)).max());
-        newest.filter(|n| stamped_before(n.0, &t.ak, t.ts)).map(|n| n.1)
+        newest.filter(|n| t.ts < n.0).map(|n| n.1)
     }
 }
 
@@ -775,10 +769,10 @@ fn request_key(item: &PurgeItem) -> Vec<u8> {
 }
 
 /// The items of `h` that parts `ais` (`None`: every one) bring: those on a thing whose `purge.0` is
-/// among them (spec/history.md §8 Purge). One coming late is a request anew: a thing let go took
+/// among them (spec/history.md §8 Purge). A destruction's names no delta: it ends the thing (`State::destroyed`). One coming late is a request anew: a thing let go took
 /// what was noted of it there, while its commit stayed for another thing.
 fn items<'a>(h: &'a Header, ais: Option<&'a BTreeSet<usize>>) -> impl Iterator<Item = &'a PurgeItem> {
-    h.purge.iter().filter(move |i| ais.is_none_or(|ais| h.aspect_index(i.tid(), osis_commit::retention::PURGE).is_some_and(|ai| ais.contains(&ai))))
+    h.purge.iter().filter(move |i| !i.destroys() && ais.is_none_or(|ais| h.aspect_index(i.tid(), osis_commit::retention::PURGE).is_some_and(|ai| ais.contains(&ai))))
 }
 
 /// Notes request `id` (header `h`), as parts `ais` bring it (`items`), on the lists later deltas

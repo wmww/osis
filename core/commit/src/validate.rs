@@ -69,7 +69,7 @@ impl Header {
             if kind == Kind::Snapshot && never_compacted(ak) && ak != CREATED {
                 return Err(Error::Invalid("a snapshot of an aspect never compacted"));
             }
-            // a thing's record is its own commit's one minting, never a snapshot's; never
+            // a thing's record is its own commit's one write, never a snapshot's; never
             // ephemeral (spec/commits.md §2)
             if ak == CREATED && (!kind.has_own_writes() || self.ephemeral.is_some()) {
                 return Err(Error::Invalid("created.0 in a commit without own writes or an ephemeral one"));

@@ -109,7 +109,7 @@ impl Engine {
         let me = Weak(n);
         let mut out = Vec::new();
         for t in std::iter::once(n).chain(on.iter().copied()) {
-            if t != n && (self.role_on(&t) < Some(osis_base::Role::Write) || !self.core.writable(&t)) {
+            if t != n && (self.role_on(&t) < Some(osis_base::Role::Write) || !self.core.exists(&t)) {
                 continue;
             }
             if self.get_typed(&t, &ct::DIAL)?.unwrap_or_default().get(&me) != Some(d) {

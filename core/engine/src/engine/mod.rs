@@ -499,9 +499,8 @@ pub struct Indexes {
     pub found: Facts<crate::keys::Founds> = apart,
     /// The secrets this node opened, by thing and key (`keys`).
     pub opened: Facts<crate::keys::Opened> = apart,
-    /// Things held destroyed (`Core::destroyed`): kept where a
-    /// destruction lands or falls (`retention::destroy::apply_destructions`) and where a thing is
-    /// released, derived from the mintings when the index is rebuilt.
+    /// Things whose destruction was acted on (`State::destroyed`, `retention::destroy::settle`), until it
+    /// falls or the thing is released.
     pub destroyed: Facts<crate::retention::destroy::Destroyed>,
     /// Keyed grant entries seen: (target, entry dot) -> (holder, the held role commit creating
     /// it).
@@ -738,28 +737,21 @@ impl crate::engine::State {
         self.ix.snapshots.get(k).into_iter().flat_map(|i| i.values())
     }
 
-    /// Whether minting `ai` of `c` is gone or dropped by a purge or the destruction.
-    pub(crate) fn minting_gone(&self, c: &CommitId, ai: usize) -> bool {
-        let Some(m) = self.ix.commits.get(c) else { return false };
-        crate::retention::is_gone(self, c, ai) || m.dropped(ai).is_some_and(|d| matches!(d.why, DropFor::Other | DropFor::Destroyed))
-    }
-
-    /// The held mintings of `t`: its `created.0` deltas, each `(commit, delta index)`.
-    pub(crate) fn mintings<'s>(&'s self, t: &Tid) -> impl Iterator<Item = (CommitId, usize)> + 's {
+    /// The held commits carrying `t`'s record, those that made it, each with the index of its `created.0` part (its body held or not).
+    pub(crate) fn carrying_record<'s>(&'s self, t: &Tid) -> impl Iterator<Item = (CommitId, usize)> + 's {
         let ak = Ak::new(osis_commit::retention::CREATED).ok();
         let held = ak.as_ref().and_then(|ak| self.ix.by_aspect.get(&(*t, ak.clone())));
         let t = *t;
         held.into_iter().flatten().filter_map(move |(_, c)| Some((*c, self.ix.commits.get(c)?.aspect(&t, ak.as_ref()?)?)))
     }
 
-    /// Whether `t` is destroyed: a minting of it was held (`mintings`), and each is gone
-    /// or dropped by a purge or the destruction (`retention::destroy`). One missing may yet come. A thing never held is unknown, not destroyed.
+    /// Whether `t` is destroyed (spec/history.md §11): its record's `expires` has passed, or a destruction of it
+    /// stands. A thing whose record is not held is unknown, not destroyed.
+    /// Invariant: read off the record and the role commits alone, which come to whoever holds the thing, so a node
+    /// that never held what was written on it judges as one that did.
     pub fn destroyed(&self, t: &Tid) -> bool {
-        let mut any = false;
-        self.mintings(t).all(|(c, ai)| {
-            any = true;
-            self.minting_gone(&c, ai)
-        }) && any
+        let Some(r) = self.created(t) else { return false };
+        r.expires().is_some_and(|x| self.time.reached(x)) || self.timelines().closers(t).any(|c| self.ix.commits.get(&c).is_some_and(|m| m.header.destroys().is_some()))
     }
 
     /// The held aspects of `t` and their commits (a range of `by_aspect`).
@@ -841,13 +833,6 @@ impl Core {
             }
         }
         out
-    }
-
-    /// Whether `t` takes writes here: it exists and a minting of it is held. A node that learned
-    /// a thing's record raw (a record blob) cannot tell it was destroyed, and a write there would
-    /// be one every node that saw the destruction ignores.
-    pub fn writable(&self, t: &Tid) -> bool {
-        self.exists(t) && self.mintings(t).next().is_some()
     }
 
     /// The first of `ids` the walk reads behind the index (`held::Timelines::behind`), uncounted.
@@ -1336,8 +1321,7 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     // (`retention::needed`), judged on the node closure as it stands
     let mut guard = osis_base::loop_guard::LoopGuard::new("retention::needed (what nothing held needs)");
     while r.is_ok() && !tx.txn.is_memory() {
-        r = then(r, || crate::retention::destroy::apply_destructions(tx));
-        if r.is_err() || !crate::retention::needed::may_be_due(tx.core) {
+        if !crate::retention::needed::may_be_due(tx.core) {
             break;
         }
         r = then(r, || crate::closure::settle(tx));
@@ -1349,9 +1333,9 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         if acted.is_empty() {
             break;
         }
-        // each thing acts at most thrice (a wait noted, then gone or stripped, then its wait dropped)
+        // each thing acts at most four times (destroyed or back, a wait noted, gone or stripped, its wait dropped)
         let n = tx.core.tables.needed.as_ref().map_or(0, |t| t.len() as u64);
-        r = then(r, || Ok(guard.round(acted, || (3 * n + 4, format!("{n} things")))?));
+        r = then(r, || Ok(guard.round(acted, || (4 * n + 4, format!("{n} things")))?));
     }
     // what the held changes above moved in the walk is judged here: a transaction leaves the
     // next nothing of its own to judge, a split path the steps above let open included

@@ -1,13 +1,9 @@
-//! Destroying a thing (spec/history.md §11 Destruction): purging or expiring its creation. A thing
-//! exists while a creation of it is held live; once every held creation of it is gone the
-//! thing goes in the transaction that made it so: its parts as bodies dropped (node-sync then
-//! deletes them at peers by the dropped-body path), its states and per-aspect rows, but its record, its gone
-//! mintings and its role commits, a destruction among them (`stays`). Records are identity, `created.0` is existence:
-//! authority that passed through it stands as its held grant writes say. What stays is
-//! held by the ordinary rules, never its own: while the thing is in the node closure or a held thing
-//! needs it (`retention::needed`), released whole as any thing. So a minting arriving later
-//! falls under a held request as any named delta does. `Core::exists` says the
-//! thing is gone all the same, and any other part on it is one on an unknown thing.
+//! Destroying a thing (spec/history.md §11 Destruction). Whether one is destroyed is read off its record and its role
+//! commits (`State::destroyed`). Here: what that does, in the transaction that turns it (`retention::needed`'s table gives
+//! the things). Its parts go as bodies dropped (node-sync then deletes them at peers by the dropped-body path), with its
+//! states and per-aspect rows, but its record and its role commits, a destruction among them (`stays`): authority that
+//! passed through it stands as its held grant writes say. What stays is held by the ordinary rules, never its own:
+//! while the thing is in the node closure or a held thing needs it, released whole as any thing.
 
 use crate::engine::facts::Fact;
 use crate::engine::maps::JSet;
@@ -22,25 +18,17 @@ use std::collections::BTreeSet;
 
 const CREATED: &str = osis_commit::retention::CREATED;
 
-/// Whether a destroyed thing keeps and still takes a part on `ak` of a commit with header `h`, whatever its stamp: its
-/// mintings, and its role commits, which say whether a destruction stands.
-pub(crate) fn stays(ak: &str, h: &Header) -> bool {
-    ak == CREATED || h.kind.is_role()
+/// Whether a destroyed thing keeps and still takes the parts of a commit with header `h`, whatever its stamp: its role
+/// commits, which say whether a destruction stands.
+pub(crate) fn stays(h: &Header) -> bool {
+    h.kind.is_role()
 }
 
-/// Ends the things a gone list changed on in this transaction (`Work::gone`,
-/// taken at the end of the transaction, so any arrival order lands here).
-pub(crate) fn apply_destructions(tx: &mut Tx<'_>) -> Result<()> {
-    let dirty: BTreeSet<Tid> = tx.core.work.gone.iter().filter(|(_, ak)| ak.as_str() == CREATED).map(|(t, _)| *t).collect();
-    let (due, fell): (BTreeSet<Tid>, BTreeSet<Tid>) = dirty.into_iter().partition(|t| tx.core.destroyed(t));
-    for t in &due {
-        note(tx, t, true);
-    }
-    for t in &fell {
-        note(tx, t, false);
-    }
-    if due.is_empty() && fell.is_empty() {
-        return Ok(());
+/// Acts on `turned`: things destroyed, and things whose destruction fell.
+pub(crate) fn settle(tx: &mut Tx<'_>, turned: BTreeSet<Tid>) -> Result<()> {
+    let (due, fell): (BTreeSet<Tid>, BTreeSet<Tid>) = turned.into_iter().partition(|t| tx.core.destroyed(t));
+    for t in due.iter().chain(&fell) {
+        note(tx, t, due.contains(t));
     }
     let mut changed = BTreeSet::new();
     for t in &fell {
@@ -61,7 +49,7 @@ pub(crate) fn apply_destructions(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
-/// Things held destroyed (`Core::destroyed`): kept where a thing's `destroyed^.0` commits are gone.
+/// Things whose destruction was acted on (`settle`).
 pub struct Destroyed(());
 
 impl Fact for Destroyed {
@@ -72,7 +60,7 @@ impl Fact for Destroyed {
     const REBUILT: bool = true;
 }
 
-/// Notes `t` held destroyed or not (`Indexes::destroyed`).
+/// Notes `t`'s destruction acted on, or none (`Indexes::destroyed`).
 pub(crate) fn note(tx: &mut Tx<'_>, t: &Tid, destroyed: bool) {
     match destroyed {
         true => drop(tx.core.ix.destroyed.put(Destroyed(()), *t, ())),
@@ -80,7 +68,7 @@ pub(crate) fn note(tx: &mut Tx<'_>, t: &Tid, destroyed: bool) {
     }
 }
 
-/// After a rebuild: the things held destroyed, from their mintings.
+/// After a rebuild: the things destroyed.
 pub(crate) fn rebuilt(tx: &mut Tx<'_>) {
     let now: BTreeSet<Tid> = tx.core.ix.held.things().filter(|t| tx.core.destroyed(t)).copied().collect();
     for t in now.union(&tx.core.ix.destroyed.iter().copied().collect()) {
@@ -97,14 +85,14 @@ fn reads_again(t: &Tid, changed: &mut BTreeSet<(Tid, Ak)>) {
     }
 }
 
-/// Drops everything of `t` (`apply_destructions`) but what stays (`stays`).
+/// Drops everything of `t` (`settle`) but what stays (`stays`).
 fn destroy_thing(tx: &mut Tx<'_>, t: &Tid, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
     // what stays still reads as gone (`Core::exists`): observers hear it
     reads_again(t, changed);
-    let keeps = |core: &Core, ak: &Ak, id: &CommitId| core.ix.commits.get(id).is_some_and(|m| stays(ak.as_str(), &m.header));
+    let keeps = |core: &Core, id: &CommitId| core.ix.commits.get(id).is_some_and(|m| stays(&m.header));
     // per aspect what goes, and whether anything of it stays
     let of = tx.core.aspects_of(t).map(|((_, ak), s)| {
-        let (keep, go): (Vec<CommitId>, Vec<CommitId>) = s.iter().map(|x| x.1).partition(|c| keeps(tx.core, ak, c));
+        let (keep, go): (Vec<CommitId>, Vec<CommitId>) = s.iter().map(|x| x.1).partition(|c| keeps(tx.core, c));
         (ak.clone(), go, !keep.is_empty())
     });
     let (partly, aspects): (Vec<_>, Vec<_>) = of.filter(|(_, go, _)| !go.is_empty()).partition(|x| x.2);

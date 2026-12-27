@@ -43,7 +43,7 @@ A commit is of one kind; a commit spanning several is bad input (§4 Header faul
     - A node hands a role commit on only with what both lists name (spec/sync-judgement.md §2), and one received, whatever carries it, is pending until that is held. So whoever holds a key record holds every removal on the thing that applied at its writer, whatever that removal rests on.
   - **Held whole**: a role commit is held only with the `roles.0` and `actor.0` parts its header lists. A blob of one that lacks such a part, or whose such part is bad input, is bad input: the commit counts as not received. So a node reads each grant write a held commit makes, and who withholds a part withholds the commit. While such a part waits (§4 Apply), the commit pends.
   - A grant of read or above carries the grantee's boxes; a write taking an actor below read carries a rotation where its author may make one (spec/keys.md §5). Other rotations and re-seals change no grant.
-- **`created.0`** is carried by a thing's first durable commit, of either kind. A commit whose only deltas are `created.0`, none expiring, is a role commit. A snapshot or ephemeral commit never carries it. A durable commit's `created.0` part MUST be exactly one minting of the record (a write setting the thing's record, typed by the `creation` struct, spec/data-model.md §9), nothing else; otherwise that delta is bad input (§4).
+- **`created.0`** is carried by a thing's first durable commit, of either kind. A commit whose only deltas are `created.0`, none expiring, is a role commit. A snapshot or ephemeral commit never carries it. A durable commit's `created.0` part MUST be exactly one write setting the thing's record (typed by the `creation` struct, spec/data-model.md §9), nothing else; otherwise that delta is bad input (§4).
 - **Snapshot**: a content commit marked so, whose deltas each stand for an aspect's state (spec/crdt.md §8), with no writes of its own and empty counter ranges (spec/sync-compaction.md §1).
   - Its writer may write the aspect; a receiver judges it as any delta of its author, and a snapshot failing that gives nothing (spec/validity.md §2).
   - Never compacted, so in no snapshot: a role aspect, as the role timeline reads every grant write (spec/validity.md §1.4) and keys go as they are spent (spec/keys.md §9); `addenda.0`, each read for itself (spec/validity.md §2.3); `purge.0`, as a request goes to a node by it (spec/history.md §8).
@@ -92,7 +92,7 @@ A fault of the header or signature refuses the commit, in any copy; each delta i
 - A part whose markers its commit does not take (§2 Markers and kinds) is dropped as bytes not matching their header entry.
 - A delta that matches may itself be bad input. It never applies, and nothing marks it, so it is judged again if it comes again. It is bad input when:
   - it does not decode;
-  - a `created.0` delta that is not one minting of its record, or that does not expire at its record's `expires` (spec/history.md §11);
+  - a `created.0` delta that is not one write of its record (§2), or that does not expire at its record's `expires` (spec/history.md §11);
   - a `roles.0` write inside an entry it did not create, or an entry it creates that is no grant of the form spec/data-model.md §9 gives; one that does not remove, or that puts again, the grant of an actor whose removal its header says retains;
   - a `keys.0` or `secrets.0` part that does anything but add, or that adds nothing (spec/keys.md §1);
   - a value held unchunked that spec/data-model.md §6 chunks;
@@ -123,7 +123,7 @@ A pending commit, or a held part that waits, is kept exactly while a carrier the
   - a blob that opened as the commit, while a source's stream shows an entry of it (spec/sync-judgement.md §4 What a source holds) and serves that entry's unit whole: not one whose showing stands still on a connection up (the unit left there and not joined again, spec/sync-opens.md §5 Positions), its deletions untold;
   - the node's own write, while it holds it; the memory lane, for a memory commit.
 - A pending commit nothing carries at the end of a storage transaction counts as never received until a carrier brings it again: a copy taken from no carrier, one whose last carrier went, a part that waits again once its entry left.
-- A waiting part its commit's carriers do not carry counts as never received once every pass under way as it came to wait, or as the minting that left it uncarried arrived, has ended (spec/history.md §12 Judged at the end of the pass).
+- A waiting part its commit's carriers do not carry counts as never received once every pass under way as it came to wait, has ended (spec/history.md §12 Judged at the end of the pass).
 - **Records**: a record a record blob carries (spec/wire.md §3) is learned only while something awaits it (a commit or part pending for it, a strong to it from a thing of the node closure, spec/sync-set.md §2, or a locator being redeemed naming it, spec/sync-set.md §4), or while it is on the record chain of one learned so. A record blob's other records pend with the entry as their carrier.
 
 ### Unjudgeable
@@ -139,7 +139,7 @@ Content applies only on things the node holds whole.
 - A node holds a thing **whole** when it holds it read in the node closure, or is leaving it (spec/sync-set.md §2-§3), or holds a retained copy (spec/keys.md §13 Retain); not kept in a blind store.
 - On a thing not held whole only its roster and evidence apply (spec/history.md §12 What a held thing needs). Content on a thing the node does not read applies nothing, whatever opened it.
 - A received part of any other aspect on such a thing is unjudgeable until the node holds the thing whole: it waits under Pending storage, counted as not received, and applies once it does.
-- It is carried only while a unit the node syncs may require it as the node judges that set (spec/sync-judgement.md §3 must-hold). Once the node holds the thing's minting, a thing neither held whole nor kept in the node closure in a blind store (a fork pending among them, spec/validity.md §5.4) is in the scope of no unit it syncs, so nothing carries the part, whatever carries its commit (Pending storage). Until then it is carried as its commit is.
+- It is carried only while a unit the node syncs may require it as the node judges that set (spec/sync-judgement.md §3 must-hold). A thing neither held whole nor kept in the node closure in a blind store (a fork pending among them, spec/validity.md §5.4) is in the scope of no unit it syncs, so nothing carries the part, whatever carries its commit (Pending storage). While the thing's record is not held, the part awaits that and is carried as its commit is.
 - Within a storage transaction the node closure is judged as the transaction leaves it: what comes to be held whole wakes its waiting parts, judged again in that transaction until nothing more enters.
 - A node's own commits apply at once: one writing outside the node closure as the transaction leaves it refuses the transaction (spec/sync-set.md §2 Writing).
 

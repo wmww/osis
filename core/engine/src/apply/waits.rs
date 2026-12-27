@@ -11,8 +11,7 @@ use std::collections::BTreeSet;
 pub struct Pending(());
 
 /// What of pending commit `id` nothing carries waits from now, for the passes in flight now
-/// (`carriers::pend_over`): it came to wait on a thing's entry, or that thing's first minting
-/// held arrived, either of which may leave a part of it carried by nothing.
+/// (`carriers::pend_over`): it came to wait on a thing's entry, which leaves a part of it carried by nothing.
 pub(crate) fn grace_from_now(core: &mut Core, id: &CommitId) {
     if core.ix.pending.contains_key(id) {
         let since = core.st.flights.since_arrival(core.place);
@@ -75,7 +74,7 @@ pub(crate) fn set_pending(tx: &mut Tx<'_>, id: &CommitId, r: Option<(Reason, Opt
 
 
 /// Whether something here awaits a part of whose thing waits for what it needs there: its record
-/// or its entry into the node closure (`retention::needed::Root::Awaited`).
+/// or its entry into the node closure.
 pub(crate) fn awaited(core: &crate::engine::State, t: &Tid) -> bool {
     pend::awaited(core, &Await::Record(*t)) || pend::awaited(core, &Await::Enters(*t))
 }

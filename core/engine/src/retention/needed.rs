@@ -191,6 +191,8 @@ pub(crate) enum Fate {
     Waits,
     /// It holds more, its wait over: what goes, goes (`go`).
     Goes,
+    /// It was destroyed, or its destruction fell, and that is not acted on yet (`destroy::settle`).
+    Turns,
     /// A read failed: judged again when what it read moves.
     Unjudged,
 }
@@ -202,7 +204,7 @@ pub struct Waits {
     /// with when (`Since`): an arrival, a lost need, a release. Kept by the
     /// needed table and the arrivals; memory only (an open judges every held thing).
     judged: JMap<Tid, Since> = session,
-    /// Things a minting of arrived while the node held none, by the pass place it arrived at
+    /// Things whose record arrived while the node held none, by the pass place it arrived at
     /// (`Core::note_brought`), nothing of them forgotten since: a strong newly reaching one pulls
     /// nothing anew (`closure::refetch`). One goes once every pass in flight as it arrived
     /// ended (`retention::needed::Since`), or once content on it counts as never received
@@ -217,7 +219,7 @@ impl Waits {
     pub(crate) fn since(&self, t: &Tid) -> Option<&Since> {
         self.judged.get(t)
     }
-    /// Whether a minting of `t` arrived while none was held, nothing of it forgotten since.
+    /// Whether `t`'s record arrived while none was held, nothing of it forgotten since.
     pub(crate) fn brought(&self, t: &Tid) -> bool {
         self.brought.contains_key(t)
     }
@@ -228,19 +230,14 @@ impl Waits {
 }
 
 impl Core {
-    /// A minting of `t` arriving, not indexed yet: where the node holds none, nothing of `t` was
-    /// forgotten (content on a thing counts as never received only while a minting of it is
-    /// held, and forgetting keeps that commit known while a part of it may still bring the thing
-    /// in), nor is before every pass in flight as it arrives ends (content waiting on it counts as
-    /// never received once they end, spec/commits.md §4 Outside the node closure) unless it is forgotten
-    /// sooner (a release, lost access), so `t` is `brought` until then (spec/sync-judgement.md §4
-    /// Dropped bodies). Not judged on the arriving commit: a minting needs no authority, and any
-    /// writer may mint a held thing again; one held already brings nothing.
+    /// `t`'s record arrives, held by none before: nothing of `t` was forgotten (content on a thing counts as never
+    /// received only while its record is held), nor is before every pass in flight as it arrives ends (content waiting
+    /// on it counts as never received once they end, spec/commits.md §4 Outside the node closure) unless it is
+    /// forgotten sooner (a release, lost access), so `t` is `brought` until then (spec/sync-judgement.md §4 Dropped
+    /// bodies).
     pub(crate) fn note_brought(&mut self, t: Tid) {
-        if self.mintings(&t).next().is_none() {
-            let p = self.place;
-            self.ix.needed.brought.insert(t, p);
-        }
+        let p = self.place;
+        self.ix.needed.brought.insert(t, p);
     }
 
     /// Content on `t` counts as never received from now: `t` is brought no more (`brought`).
@@ -252,7 +249,7 @@ impl Core {
         self.ix.needed.brought.remove(t);
     }
 
-    /// `t` arrived (its record learned or awaited, its minting held while content waits on it):
+    /// `t` arrived (its record learned or awaited, content waiting on its entry):
     /// judged once the pass that brought it ends (`retention::needed::Since`).
     pub(crate) fn note_arrived(&mut self, t: Tid) {
         let s = self.st.flights.since_arrival(self.place);
@@ -281,6 +278,9 @@ fn judge(j: &mut Judge<'_, '_>, t: &Tid) -> Fate {
     // scale checks: judged only as what it reads moves
     osis_base::costs::count("needed: things judged", 1);
     let st = j.st();
+    if st.destroyed(t) != st.ix.destroyed.contains(t) {
+        return Fate::Turns;
+    }
     if st.ix.closure.holds(t) {
         return Fate::Stays;
     }
@@ -302,7 +302,7 @@ fn agrees(tx: &mut Tx<'_>, t: &Tid, v: &Fate) -> bool {
         Fate::Stays => !waits,
         Fate::Waits => waits,
         Fate::Unjudged => true,
-        Fate::Unnoted | Fate::Goes => false,
+        Fate::Unnoted | Fate::Goes | Fate::Turns => false,
     }
 }
 
@@ -313,7 +313,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<Vec<(Tid, Fate)>> {
     let keys = t.due(tx, |tx, k| holds_any(tx.core, k) || tx.core.ix.needed.judged.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k), agrees);
     let out: Vec<(Tid, Fate)> = keys.into_iter().filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
     tx.core.tables.needed = Some(t);
-    let mut goes = BTreeSet::new();
+    let (mut goes, mut turns) = (BTreeSet::new(), BTreeSet::new());
     for (k, v) in &out {
         match v {
             Fate::Stays => drop(tx.core.ix.needed.judged.remove(k)),
@@ -322,8 +322,12 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<Vec<(Tid, Fate)>> {
                 tx.core.ix.needed.judged.insert(*k, Since::At(p));
             }
             Fate::Goes => drop(goes.insert(*k)),
+            Fate::Turns => drop(turns.insert(*k)),
             Fate::Waits | Fate::Unjudged => {}
         }
+    }
+    if !turns.is_empty() {
+        super::destroy::settle(tx, turns)?;
     }
     if !goes.is_empty() {
         go(tx, goes)?;
@@ -389,17 +393,6 @@ pub(crate) fn takes_part(core: &State, t: &Tid, ak: &osis_base::Ak) -> bool {
     core.created(t).is_some() && applies_on(core, t, ak)
 }
 
-/// Whether the node holds the commit minting `t` (a held `created.0` part on it): then it judges
-/// which sync units hold `t` by its own view (spec/commits.md §4 Pending storage, Outside the
-/// node closure). Until then a strong bringing `t` in may come with its record in one transaction
-/// (the commit minting it), which pulls nothing anew (spec/sync-judgement.md §4 Dropped bodies),
-/// so what waits on `t` is kept while its commit is carried (`apply::carriers`). O(the commits on
-/// `t`'s `created.0`).
-pub(crate) fn minted_here(core: &State, t: &Tid) -> bool {
-    let Ok(ak) = osis_base::Ak::new("created.0") else { return false };
-    core.ix.by_aspect.get(&(*t, ak.clone())).is_some_and(|cs| cs.iter().any(|(_, c)| core.ix.commits.get(c).is_some_and(|m| m.aspect(t, &ak).is_some_and(|ai| m.holds(ai)))))
-}
-
 /// Whether the node holds more of `t` than `holding` allows.
 fn excess(j: &mut Judge<'_, '_>, t: &Tid) -> Result<bool> {
     let st = j.st();
@@ -425,10 +418,8 @@ pub(crate) enum Root {
     /// A link or locator being redeemed names it (spec/sync-set.md §4): what a delivery brings toward
     /// reaching it stays for the next.
     Redeemed,
-    /// What waits under Pending storage awaits its record or its entry into the node closure
-    /// (`apply::awaited`): nothing on it applies before its record, nor content before it
-    /// enters, so what came for it pends, kept while carried. An entry is awaited only until the
-    /// node holds the commit minting it: then nothing carries what waits on it
+    /// What waits under Pending storage awaits its record: nothing on it applies before, so what came for it
+    /// pends, kept while carried. Nothing carries what waits on its entry into the node closure
     /// (`apply::carriers`).
     Awaited,
 }
@@ -460,7 +451,7 @@ pub(crate) fn rooted(core: &State, t: &Tid) -> Option<Root> {
     if core.followed.contains(t) {
         return Some(Root::Redeemed);
     }
-    if core.ix.awaits.contains_key(&crate::apply::Await::Record(*t)) || (core.ix.awaits.contains_key(&crate::apply::Await::Enters(*t)) && !minted_here(core, t)) {
+    if core.ix.awaits.contains_key(&crate::apply::Await::Record(*t)) {
         return Some(Root::Awaited);
     }
     // an own self-removal from it waits to be sealed under its units (`waits::held::wait_if_own`)

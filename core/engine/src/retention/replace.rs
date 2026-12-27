@@ -9,10 +9,8 @@
 //!
 //! One verdict per aspect (`judge`, a table of stratum 5 over the aspects with commits purged
 //! on replace, `Indexes::on_replace`): what the node owes its purge-on-replace bodies now, from what is held
-//! (bodies, snapshots, roles, settings, the minting a snapshot waits for, the time
-//! through the memo clock), so whatever arrives last of body, replacement, role, minting and keys
-//! triggers the cover. "May
-//! write" is the snapshot's own rule judged now (`snapshot::may_snapshot_now`); a writer that may
+//! (bodies, snapshots, roles, settings, the time through the memo clock), so whatever arrives last of
+//! body, replacement, role and keys triggers the cover. "May write" is the snapshot's own rule judged now (`snapshot::may_snapshot_now`); a writer that may
 //! only later waits (`Indexes::cover_waiting`, the may-write table below). Acted on at the end of
 //! each transaction (`settle_none`); a cover that fails leaves the body and never fails the
 //! transaction.
@@ -407,8 +405,7 @@ pub(crate) fn table(st: &State) -> Table {
 }
 
 /// The may-write verdict of waiting aspect `k` (`snapshot::snapshot_waits`), the rule it entered
-/// the waits by: its thing's minting, record chain,
-/// setting and destruction.
+/// the waits by: its thing's record chain, setting and destruction.
 fn judge_wait(j: &mut Judge<'_, '_>, k: &(Tid, Ak)) -> MayWrite {
     // scale checks: judged only as what it reads moves
     osis_base::costs::count("may write: judged", 1);

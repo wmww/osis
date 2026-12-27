@@ -832,6 +832,12 @@ impl Timelines {
         self.of.paths().closed(thing, None, Side::Own)
     }
 
+    /// The commits whose closing parts the walk applies on `thing` (`closed`).
+    pub fn closers(&self, thing: &Tid) -> impl Iterator<Item = CommitId> + '_ {
+        self.stamps.read(&Read::Closed(*thing));
+        self.of.paths().closers(thing).map(|w| w.0)
+    }
+
     /// The timeline to ask what may be on some side (`osis_perm::paths::Side`); none while nothing is undecided with
     /// nothing trusted, so that this node's own reading says all.
     pub fn unsettled(&self) -> Option<&osis_perm::Timeline> {

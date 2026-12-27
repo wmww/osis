@@ -536,7 +536,7 @@ fn link(tx: &mut Tx<'_>, f: &mut Follow, x: Tid, y: Tid, on: bool) -> Result<()>
 }
 
 /// A new strong to `y`, which the node held as evidence alone or not at all when the transaction
-/// began, unless the pass in flight brought a minting of `y` while the node held none and nothing
+/// began, unless the pass in flight brought `y`'s record while the node held none and nothing
 /// of `y` was forgotten since (`Waits::brought`): `y`'s units are pulled anew from every source, so
 /// what was forgotten of `y` is fetched again (spec/sync-judgement.md §4 Dropped bodies).
 fn refetch(tx: &mut Tx<'_>, y: Tid, was_held: bool) -> Result<()> {
@@ -544,9 +544,9 @@ fn refetch(tx: &mut Tx<'_>, y: Tid, was_held: bool) -> Result<()> {
     if was_held || cl.holds(&y) || cl.left_at(&y).is_some() || tx.core.ix.needed.brought(&y) {
         return Ok(());
     }
-    // a held commit minting `y` whose part on it was never taken: nothing keeps its blobs out
-    let minting: Vec<osis_base::BlobId> = tx.core.mintings(&y).flat_map(|(c, _)| tx.core.ix.blob_parts.by().get(&c).into_iter().flatten().copied().collect::<Vec<_>>()).collect();
-    for b in minting {
+    // a held commit that made `y`, whose part on it was never taken: nothing keeps its blobs out
+    let made: Vec<osis_base::BlobId> = tx.core.carrying_record(&y).flat_map(|(c, _)| tx.core.ix.blob_parts.by().get(&c).into_iter().flatten().copied().collect::<Vec<_>>()).collect();
+    for b in made {
         tx.blobs.unreceived(&b);
     }
     if tx.core.created(&y).is_some() {
@@ -624,7 +624,7 @@ pub(crate) fn check_written(tx: &mut Tx<'_>) -> Result<()> {
 
 /// The readable closure of `t` (spec/sync-set.md §2): `t`, and each thing reached from it by
 /// strongs through things `t`'s keys open, that they open, or that may, its record forgotten here while a commit
-/// minting it is held. The scope of `t`'s kept unit.
+/// that made it is held. The scope of `t`'s kept unit.
 fn readable(tx: &mut Tx<'_>, t: &Tid) -> Result<BTreeSet<Tid>> {
     let mut seen = BTreeSet::from([*t]);
     let mut todo = vec![*t];
@@ -636,7 +636,7 @@ fn readable(tx: &mut Tx<'_>, t: &Tid) -> Result<BTreeSet<Tid>> {
             if tx.core.keys_open(t, &y) {
                 seen.insert(y);
                 todo.push(y);
-            } else if tx.core.created(&y).is_none() && tx.core.mintings(&y).any(|(c, ai)| !tx.core.minting_gone(&c, ai)) {
+            } else if tx.core.created(&y).is_none() && tx.core.carrying_record(&y).any(|(c, ai)| tx.core.ix.commits.get(&c).is_some_and(|m| !m.is_dropped(ai))) {
                 // released here and reached again: whether the keys open it is in the record that went with it,
                 // which what this unit carries of it brings back
                 seen.insert(y);

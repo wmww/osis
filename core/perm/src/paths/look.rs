@@ -224,6 +224,12 @@ impl<'a> Look<'a> {
             on.iter().any(|&a| self.strikes(a)) || self.sure_of(&on)
         })
     }
+
+    /// The closing parts on thing `g` that strike.
+    pub fn closers(self, g: &Tid) -> impl Iterator<Item = WriteId> + 'a {
+        let c = self.p.grant(&Actor::Thing(*g), g);
+        c.into_iter().flat_map(move |c| self.r.on(c, FIRST, END)).filter(move |x| self.strikes(taking(*x))).map(move |x| self.p.it(x).id)
+    }
 }
 
 /// `now` without what another value in it gives too, the highest first.

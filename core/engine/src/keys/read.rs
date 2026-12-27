@@ -352,7 +352,7 @@ impl State {
     /// opened and those derived themselves: one frozen on it is a key of it as any other.
     pub(crate) fn derived_keys(&self, t: &Tid) -> Arc<BTreeMap<KeyId, (KeyId, ReadKey)>> {
         self.keys.derived.get(t, || {
-            let own = |t: &Tid| self.mintings(t).any(|(c, _)| self.ix.commits.get(&c).is_some_and(|m| m.view.aspect(t, "keys.0").is_some()));
+            let own = |t: &Tid| self.carrying_record(t).any(|(c, _)| self.ix.commits.get(&c).is_some_and(|m| m.view.aspect(t, "keys.0").is_some()));
             // up the mint admins, then down again: as long as others make it, so no recursion
             let mut chain = vec![*t];
             while let Some(m) = chain.last().filter(|x| !own(x)).and_then(|x| self.mint_admin(x)) {

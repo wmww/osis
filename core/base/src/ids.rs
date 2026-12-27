@@ -209,7 +209,7 @@ pub struct CreationRecord {
     pub nonce: [u8; 32],
     /// Beside a thing only: it is a link's thing K, minted for this target (spec/links.md §1 Link).
     pub link: Option<Tid>,
-    /// Beside a thing only: the wall ms the thing ends at, whatever any minting of it says
+    /// Beside a thing only: the wall ms the thing ends at
     /// (spec/history.md §11 Destruction).
     pub expires: Option<u64>,
 }
@@ -298,8 +298,8 @@ impl CreationRecord {
     pub fn is_link(&self) -> bool {
         self.link_target().is_some()
     }
-    /// The wall ms the thing ends at, whatever any minting of it says; `None`: it never expires
-    /// (spec/history.md §11 Destruction). Every minting's commit carries it as its `expires`.
+    /// The wall ms the thing ends at; `None`: it never expires
+    /// (spec/history.md §11 Destruction). A commit's `created.0` carries it as its `expires`.
     pub fn expires(&self) -> Option<u64> {
         self.expires
     }

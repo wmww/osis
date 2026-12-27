@@ -796,6 +796,11 @@ impl<S: Store> Paths<S> {
         self.on(side).closed(actor, ts)
     }
 
+    /// The closing parts that stand on `actor`, in this node's own reading.
+    pub fn closers(&self, actor: &Tid) -> impl Iterator<Item = WriteId> + '_ {
+        self.look().closers(actor)
+    }
+
     /// Whether thing `g` has a held making that could have applied (spec/permissions.md §1.5), before `key` where given:
     /// without one, every grant it holds gives nothing.
     pub fn made(&self, g: &Tid, key: Option<&Key>) -> bool {

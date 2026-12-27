@@ -1,10 +1,7 @@
-//! Destruction and mintings end to end (spec/history.md §11 Destruction, A thing's mintings travel
-//! with its record; spec/history.md §11 Destruction: purging or expiring a thing's creation destroys
-//! it at every node): node 0 makes thing t with its unit S, node 1's account syncs it (kept
-//! unread), node 2's writes it; node 0 destroys it. The engine's tests judge a destroyed
-//! thing at one node; these check what crosses nodes: the destruction reaches every
-//! node, holds over a restart, a write after it counts nowhere, a node away past the purge's
-//! floor learns it, and the copies of a thing's mintings under a unit lacking it converge.
+//! Destruction end to end (spec/history.md §11): node 0 makes thing t with its unit S, node 1's account syncs it (kept
+//! unread), node 2's writes it; node 0 destroys it. The engine's tests judge a destroyed thing at one node; these check
+//! what crosses nodes: the destruction reaches every node, holds over a restart, a write after it counts nowhere, and a
+//! node away past the purge's floor learns it.
 
 use crate::harness::World;
 use crate::harness::history::{self, Gives, value_ak};
@@ -25,7 +22,7 @@ fn three() -> (World, Tid, osis_engine::sync::Unit) {
     (w, t, s)
 }
 
-/// A purge of t's creation by node `by` (an item on `created.0` names every minting).
+/// Node `by` destroys t.
 fn purge_thing(w: &mut World, by: usize, t: Tid) -> CommitId {
     w.write(by, |e| {
         let mut m = Mutation::new();
@@ -47,8 +44,7 @@ fn gone(w: &mut World, i: usize, t: Tid) {
     assert!(matches!(e.commit(m), Err(osis_engine::Error::UnknownThing(_))), "node {i}: a write refused as unknown");
 }
 
-// spec/history.md §11 (Destruction: a thing whose every held minting is gone is destroyed; in
-// the transaction it becomes destroyed, the node drops its states and every part on it), spec/sync-judgement.md §3:
+// spec/history.md §11 (Destruction: in the transaction it becomes destroyed, the node drops its states and every part on it), spec/sync-judgement.md §3:
 // node 0's purge of t's creation reaches node 2, which reads t absent, also after a restart.
 #[test]
 fn a_purged_creation_destroys_the_thing_at_every_node() {

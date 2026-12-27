@@ -331,17 +331,114 @@ fn one_granted_without_history_purges_what_it_was_given() {
     assert_eq!([0, 1, 2].map(|i| w.engine(i).get(&t, &value_ak()).unwrap()), [None, None, None]);
 }
 
-// spec/history.md §11 (a node writes to a thing only while it holds a minting of it), spec/permissions.md §2.1: whoever is
-// granted write may write, however its thing was minted.
+/// Node `i` writes `v` on `t`.
+fn sets(w: &mut World, i: usize, t: Tid, v: &str) -> osis_engine::Result<Option<CommitId>> {
+    let v = Value::Str(v.into());
+    w.write(i, |e| {
+        let mut m = Mutation::new();
+        m.set(t, &value_ak(), &v).unwrap();
+        e.commit(m)
+    })
+}
+
+/// What each of the three nodes reads on `t`.
+fn read(w: &mut World, t: Tid) -> [Option<Value>; 3] {
+    [0, 1, 2].map(|i| w.engine(i).get(&t, &value_ak()).unwrap())
+}
+
+// spec/permissions.md §2.1: whoever is granted write may write, purge what it was given and mint under the thing,
+// though it was given nothing from before: not the commit that made the thing, minted beside the strong to it.
 #[test]
-#[ignore = "issues/no-minting-without-history.md"]
-fn repro_one_granted_write_without_history_writes() {
-    let (mut w, t, _) = written_then_granted_without_history(false);
+fn one_granted_write_without_history_writes_purges_and_mints() {
+    let (mut w, t, c) = written_then_granted_without_history(false);
+    assert!(!w.engine(2).holds_commit(&c), "control: it was given no write from before");
     w.write(2, |e| {
         let mut m = Mutation::new();
-        m.set(t, &value_ak(), &Value::Str("its own".into())).unwrap();
-        e.commit(m).unwrap()
+        m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: value_ak() });
+        e.commit(m).unwrap().unwrap()
     });
+    w.run();
+    assert_eq!(read(&mut w, t), [None, None, None]);
+    sets(&mut w, 2, t, "its own").unwrap();
+    w.run();
+    assert_eq!(read(&mut w, t), [(); 3].map(|_| Some(Value::Str("its own".into()))));
+    // a mint admin is an actor
+    w.write(0, |e| e.set_actor(&t, true)).unwrap();
+    w.run();
+    let under = w.write(2, |e| {
+        let mut m = Mutation::new();
+        let x = m.create(e.thing_record(t, None));
+        m.op(t, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(x)) }).unwrap();
+        m.set(x, &value_ak(), &Value::Str("under it".into())).unwrap();
+        e.commit(m).unwrap();
+        x
+    });
+    w.run();
+    assert_eq!(read(&mut w, under), [(); 3].map(|_| Some(Value::Str("under it".into()))));
+}
+
+// spec/history.md §11: nobody writes on a destroyed thing, not one that never held the commit that made it, and what
+// one wrote before it heard counts nowhere, whichever of the two reaches a node first.
+#[test]
+fn a_destroyed_thing_takes_no_write_from_one_granted_without_history() {
+    for write_first in [false, true] {
+        let (mut w, t, _) = written_then_granted_without_history(false);
+        w.partition(0, 1);
+        w.partition(0, 2);
+        w.partition(1, 2);
+        w.write(0, |e| e.destroy(&t).unwrap());
+        w.advance(10);
+        sets(&mut w, 2, t, "unheard").unwrap();
+        // node 1 hears of one, then of the other
+        let order = if write_first { [2, 0] } else { [0, 2] };
+        for i in order {
+            w.rejoin(i, 1);
+            w.run();
+            w.partition(i, 1);
+        }
+        w.heal();
+        [(0, 1), (1, 2), (0, 2)].into_iter().for_each(|(i, j)| w.rejoin(i, j));
+        w.run();
+        for i in 0..3 {
+            assert!(w.engine(i).destroyed(&t) && !w.engine(i).has_content(&t).unwrap(), "node {i}, write first: {write_first}");
+            let r = sets(&mut w, i, t, "late");
+            assert!(matches!(r, Err(osis_engine::Error::UnknownThing(_))), "node {i}, write first: {write_first}: {r:?}");
+        }
+        assert_eq!(read(&mut w, t), [None, None, None]);
+    }
+}
+
+// spec/history.md §11: a thing ends at its record's `expires` for one that holds its record and not the commit that made
+// it, with what was written there to stay longer.
+#[test]
+fn a_thing_ends_at_its_time_for_one_granted_without_history() {
+    let mut w = world_of(0, 3, 3);
+    let of = [0, 2].map(|i| w.node(i).account.unwrap());
+    let t = w.write(0, |e| {
+        let at = osis_base::Time(e.wall().0 + 2 * osis_base::format::ROLE_KEEP_MS);
+        let mut m = Mutation::new();
+        let t = m.create(e.thing_record(of[0], Some(at)));
+        m.op(of[0], &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
+        m.expires_all(at);
+        e.commit(m).unwrap();
+        t
+    });
+    crate::harness::bent::hold(&mut w, 0, t);
+    w.grants_with(0, t, of[1], &crate::harness::grant(osis_base::Role::Write), osis_engine::flows::grants::History::None).unwrap();
+    w.tell(0, t, of[1]);
+    w.run();
+    crate::harness::bent::hold(&mut w, 2, t);
+    w.run();
+    sets(&mut w, 2, t, "to stay").unwrap();
+    w.run();
+    assert_eq!([0, 2].map(|i| w.engine(i).get(&t, &value_ak()).unwrap()), [(); 2].map(|_| Some(Value::Str("to stay".into()))));
+    w.jump(3 * osis_base::format::ROLE_KEEP_MS);
+    w.run();
+    for i in [0, 2] {
+        assert!(!w.engine(i).knows(&t) && !w.engine(i).has_content(&t).unwrap(), "node {i}");
+        let r = sets(&mut w, i, t, "late");
+        assert!(matches!(r, Err(osis_engine::Error::UnknownThing(_))), "node {i}: {r:?}");
+    }
 }
 
 // spec/history.md §8 Lasting, §13 Listing: the header of a purged write kept for good stays under the thing's units, so a

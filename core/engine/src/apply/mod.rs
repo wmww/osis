@@ -268,10 +268,10 @@ fn minted_record(h: &Header, id: &CommitId, p: &osis_commit::Part, tid: &Tid, in
     if rec.tid() != *tid {
         return Err(Error::BadInput("created.0 does not hash to its tid"));
     }
-    if !crate::engine::write::is_minting(&d.fragment, &rec) {
-        return Err(Error::BadInput("created.0 is not one minting of its record"));
+    if !crate::engine::write::writes_record(&d.fragment, &rec) {
+        return Err(Error::BadInput("created.0 is not one write of its record"));
     }
-    // a minting never extends a thing: it ends with the record (spec/history.md §11 Destruction)
+    // it ends with the thing, which ends at its record's `expires` (spec/history.md §11)
     if rec.expires() != h.ends(p.ai) {
         return Err(Error::BadInput("created.0 not expiring with its record"));
     }

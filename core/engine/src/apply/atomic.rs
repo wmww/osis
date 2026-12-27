@@ -451,8 +451,7 @@ pub(crate) fn remove_gone_writes(core: &Core, tid: &Tid, ak: &Ak, f: &mut Fragme
 }
 
 /// Records the creation records durable commit `h` carries on `created.0` that are not held
-/// yet, each a minting `Core::note_brought` counts (`h` not indexed yet: a late part of a held
-/// commit brings none); whether any was new.
+/// yet; whether any was new.
 fn note_created(tx: &mut Tx<'_>, h: &Header, parts: &[(usize, Decoded)]) -> Result<bool> {
     let mut any = false;
     if h.ephemeral.is_some() {
@@ -463,21 +462,7 @@ fn note_created(tx: &mut Tx<'_>, h: &Header, parts: &[(usize, Decoded)]) -> Resu
         if a.ak.as_str() != osis_commit::retention::CREATED {
             continue;
         }
-        tx.core.note_brought(a.tid);
         if tx.core.created(&a.tid).is_some() {
-            // the commit minting it: it is judged once the pass ends (`retention::needed`); the
-            // first held, nothing carries what waits on it to enter the node closure from now
-            // (`apply::carriers`), so that waits for the passes in flight now. Another minting
-            // (any writer of it may sign one) changes no carrier, so restarts no grace.
-            let ids: Vec<CommitId> = tx.core.ix.awaits.get(&super::Await::Enters(a.tid)).into_iter().flatten().copied().collect();
-            if !ids.is_empty() {
-                tx.core.note_arrived(a.tid);
-            }
-            if !crate::retention::needed::minted_here(tx.core, &a.tid) {
-                for id in ids {
-                    super::waits::grace_from_now(tx.core, &id);
-                }
-            }
             continue;
         }
         let rec = d.fragment().read().as_ref().and_then(CreationRecord::from_value).ok_or(Error::BadInput("created.0"))?;
@@ -500,6 +485,7 @@ pub(crate) fn learn_record(tx: &mut Tx<'_>, rec: CreationRecord) -> Result<bool>
     tx.core.ix.held.create(rec);
     tx.core.update_timelines();
     // judged once the pass that brought it ends (`retention::needed`)
+    tx.core.note_brought(t);
     tx.core.note_arrived(t);
     Ok(true)
 }

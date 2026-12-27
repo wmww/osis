@@ -319,14 +319,13 @@ pub(crate) fn check_role(core: &Core, node: Tid, records: Records<'_>, tid: &Tid
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MayWrite {
     Yes,
-    /// Not yet: the thing's minting or the setting this node knows it has is not here; they may arrive.
-    /// Or the thing is pending on a fork here (spec/validity.md §5.4), until a side is chosen.
+    /// Not yet: the setting this node knows the thing has is not here; it may arrive. Or the thing is pending on a fork here (spec/validity.md §5.4), until a side is chosen.
     Later,
     /// Not on what is held: the thing does not exist here (or was destroyed), or the node lacks the role.
     No,
 }
 
-/// Whether the thing takes writes here (`Core::writable`), this node holds the setting they
+/// Whether the thing exists here (`State::exists`), this node holds the setting they
 /// are written under (`State::awaits_setting`), and the thing is not pending on a fork here
 /// (`State::fork_pending`: an upkeep write there would fail `Pending`).
 pub(crate) fn may_write_on(tx: &mut Tx<'_>, tid: &Tid) -> Result<MayWrite> {
@@ -335,10 +334,10 @@ pub(crate) fn may_write_on(tx: &mut Tx<'_>, tid: &Tid) -> Result<MayWrite> {
 
 /// `may_write_on`, over the stamped state alone (a verdict's read, `retention::replace`).
 pub(crate) fn may_write_held(st: &super::State, tid: &Tid) -> MayWrite {
-    if st.created(tid).is_none() || st.destroyed(tid) {
+    if !st.exists(tid) {
         return MayWrite::No;
     }
-    if st.mintings(tid).next().is_some() && !st.awaits_setting(tid) && !st.fork_pending(tid) { MayWrite::Yes } else { MayWrite::Later }
+    if !st.awaits_setting(tid) && !st.fork_pending(tid) { MayWrite::Yes } else { MayWrite::Later }
 }
 
 /// The path a commit signed by `author` states where no path is found for what it writes (a
@@ -626,7 +625,7 @@ pub(crate) fn ready_to_write(tx: &mut Tx<'_>, creates: &Creates, things: &BTreeS
         return Ok(());
     }
     for t in things {
-        if !creates.contains_key(t) && !tx.core.writable(t) {
+        if !creates.contains_key(t) && !tx.core.exists(t) {
             return Err(Error::UnknownThing(*t));
         }
         if tx.core.fork_pending(t) {
@@ -673,7 +672,7 @@ pub(crate) fn mint_created(rec: &CreationRecord, ts: Ts, src: Source, lo: u64) -
 
 /// Whether `f` is exactly what `mint_created` makes of `rec` under some source (spec/commits.md
 /// §2): no other write (losing junk every holder would keep) fits.
-pub(crate) fn is_minting(f: &Fragment, rec: &CreationRecord) -> bool {
+pub(crate) fn writes_record(f: &Fragment, rec: &CreationRecord) -> bool {
     let writes = f.writes();
     let Some((first, Some(ts))) = writes.first() else { return false };
     if writes.iter().any(|(d, t)| d.src != first.src || *t != Some(*ts)) {
@@ -975,7 +974,7 @@ impl Engine {
     }
 
     /// Tests: `new_thing` minted an actor (spec/permissions.md §1.1 Actors), so things may be minted
-    /// with it as admin: its minting goes in a commit of its own ahead of `m`'s (`Engine::commit`).
+    /// with it as admin: its record goes in a commit of its own ahead of `m`'s (`Engine::commit`).
     #[doc(hidden)]
     pub fn new_actor_in(&mut self, m: &mut Mutation, admin: Tid) -> Tid {
         let t = m.create_actor(self.thing_record(admin, None));
@@ -1006,7 +1005,7 @@ impl Engine {
     }
 
     /// The creation record of a new thing whose mint admin is `admin`, ending at `expires`
-    /// (`None`: never; `Mutation::create` writes it, its minting expiring then).
+    /// (`None`: never; `Mutation::create` writes it, its `created.0` expiring then).
     pub fn thing_record(&mut self, admin: Tid, expires: Option<Time>) -> CreationRecord {
         crate::identity::thing_record(admin, expires.map(|t| t.0), &mut *self.rng)
     }
@@ -1101,10 +1100,9 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     }
     let core_schema = Arc::new(osis_schema::core_schema().clone());
     let memory = tx.txn.is_memory();
-    // minted once: a record held ahead of its minting is the one the rotation making it an
-    // actor carries (`keys::act::make_actor`)
+    // made once: its record may be held ahead of the commit making it
     for (t, rec) in &m.creates {
-        if tx.core.created(t).is_some_and(|r| r != rec || tx.core.mintings(t).next().is_some()) && !tx.core.faults.skip_writer_rules {
+        if tx.core.created(t).is_some_and(|r| r != rec || tx.core.carrying_record(t).next().is_some()) && !tx.core.faults.skip_writer_rules {
             return Err(Error::Misuse("thing already exists"));
         }
     }
@@ -1151,7 +1149,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     }
     // stamped after the rotations it waits for
     let ts = m.ts.unwrap_or_else(|| tx.core.next_ts());
-    // every minting expires with its record (spec/history.md §11 Destruction)
+    // `created.0` expires with its record (spec/history.md §11 Destruction)
     for (&t, rec) in &m.creates {
         if rec.expires().is_some_and(|x| x <= ts.wall_ms().0) && !tx.core.faults.skip_writer_rules {
             return Err(Error::Clash(format!("{t} expires at {}, which has passed", rec.expires().unwrap_or(0))));
@@ -1193,7 +1191,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     }).collect();
     let mut aspects = Vec::with_capacity(m.aspects.len());
     for ((tid, ak), mut am) in std::mem::take(&mut m.aspects) {
-        if !base.creates.contains_key(&tid) && !tx.core.writable(&tid) {
+        if !base.creates.contains_key(&tid) && !tx.core.exists(&tid) {
             return Err(Error::UnknownThing(tid));
         }
         // a `keys.0` or `secrets.0` delta is checked by the role it needs, once built (below)

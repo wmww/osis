@@ -18,7 +18,7 @@ A part waits for the grants of the one path it states, as the walk reads them. A
 - A part that does not match its header's hash, or is of the wrong storage class, is dropped alone.
 - Before hashes can be checked, the first copy of each part is kept unchecked, and a copy that proves itself replaces it. So junk sent first never holds a commit back.
 - A part that matches but is bad in itself is dropped alone: only those bytes can ever match there.
-- `created.0` must be exactly one minting, so no junk enters a state kept for good.
+- `created.0` must be exactly one write of the record, so no junk enters a state kept for good.
 
 ## Faults set aside
 A local error that is not a store failure is a broken invariant of this build. The commit it arose in is left pending until the next open, reported, and the node goes on. It is never a judgement of what a peer sent. A store failure closes the node (notes/local-store.md, Failed writes). A fault in a table's act has no such unit: issues/local-engine-calls-without-set-aside.md.
