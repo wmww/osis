@@ -12,7 +12,7 @@ pub use osis_engine::sync::{Holding, Unit, UnitName, Wrap};
 
 pub use osis_store::RecordId;
 
-/// `resync_ms` (local policy, spec/sync.md): the wait after a peer refuses before asking again:
+/// Local policy: the wait after a peer refuses before asking again:
 /// a refused Pull sent again.
 /// At 0 a peer refusing loops at the speed of the link; at infinity a refusal stops that stream on the
 /// connection for good.

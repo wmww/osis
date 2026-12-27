@@ -1,35 +1,42 @@
 # Sync
-> Summary: Overview of sync: its words (addresses, thing units and kept units, entries), the one-node model and what a peer can and cannot do, how a node holds a thing (read, or kept in a blind store).
+> Summary: Overview of sync: how it goes from a write to every node that holds the thing, its words (unit, entry, peer, source, writer), what every node does alike, what a peer's word is worth, and the two ways a node holds a thing.
 
-## 1. Words
-- **Address** of a thing X: `kdf("address", tid)` (spec/wire.md §8), the same for X's life.
-- **Unit**: what nodes sync under one name, X's address and a kind (spec/wire.md §8): X's **thing unit** (X's own entries) or T's **kept unit** (the entries of T's readable closure, as one bag), each holding the bodies of its **scope** (spec/sync-set.md §2 Units); or an actor's **permissions unit**, which holds no body: its grants and public keys, in the open (spec/sync-judgement.md §2).
-- **Entry**: a blob held under a unit in a node's own store, with its wrap and its stamp, where it has one (spec/sync-store.md §5). A node **logs** an entry in its own store; an entry is **held at** a peer when this node knows it there (spec/sync-judgement.md §4 `known`); a peer **pulls** what it lacks.
-- **Peer**: another node a node has a connection to. A peer is served a thing by the role its proofs give it there (spec/sync-opens.md §3). A **source** of unit S at a node: a peer sharing S on a connection up now. Connections, peers and sources are the only network roles; no node is of a kind.
-- **Node closure**: what a node holds, walked from its node root by strongs (spec/sync-set.md §2); its **sync set** is the units it syncs.
-- **Writer** of a unit S: a node whose role on S's thing is write or above; it **stamps** entries there for nodes that keep S in a blind store (spec/sync-store.md §4).
-- **Role entry**: an entry any node holding its unit opens: the role commits of the unit's thing, its creation record (spec/sync-store.md §2).
+**Principle**: every node runs the same rules. A thing's own data says who gets it and in what form; no peer is trusted for more than handing over bytes.
+
+## 1. How it goes
+1. **What a node holds** follows from its node root: every thing its strongs reach, as far as the node has a role there (spec/sync-set.md).
+2. **Meeting**: two nodes connect, each proves the key actors it holds, and each reads from the grants it holds what role that gives the other (spec/sync-opens.md).
+3. **Sharing**: each names what it may give the other and what it wants. What both name they sync, over that one connection (spec/sync-opens.md §4).
+4. **Pulling**: each reads the other's log of what it holds, from where it last stopped, and fetches what it lacks (spec/sync-streams.md).
+5. **Judging**: a node that reads a thing opens what came, checks it and decides itself what to keep (spec/sync-judgement.md). A node that cannot read it checks only that a writer of the thing vouches for it (spec/sync-store.md).
+6. **Leaving**: data goes when it expires, is purged, or a snapshot stands in for it (spec/sync-compaction.md).
+7. **Status** says what the nodes connected now have of it (spec/sync-status.md).
+
+### Words
+- **Address** of a thing X: `kdf("address", tid)` (spec/wire.md §8), the same for X's life. Things are named by it on the wire.
+- **Unit**: what nodes sync under one name, a thing's address and a kind:
+  - a **thing unit**: one thing's data, for the nodes that read it;
+  - a **kept unit**: the data of a thing T and of what T's readers reach from it, as one bag, for the nodes that keep T in a blind store (spec/sync-set.md §2 Units);
+  - a **permissions unit**: an actor's grants and public keys, in the open, for anyone (spec/sync-judgement.md §2).
+- **Entry**: a blob held under a unit in a node's store, with the wrap that gives its key and, where it has one, a stamp. To **log** an entry is to write it in the node's own store. A peer **pulls** what it lacks; an entry is **held at** a peer when this node knows it there (spec/sync-judgement.md §4 `known`).
+- **Role entry**: an entry that every node holding its unit can open: the thing's role commits and creation record (spec/sync-store.md §2).
+- **Peer**: a node this node has a connection to. A **source** of unit S: a peer sharing S on a connection up now.
+- **Writer** of a unit: a node whose role on the unit's thing is write or above. It **stamps** entries for the nodes that cannot read them (spec/sync-store.md §4).
 
 ## 2. One kind of node
-- Every node runs the same protocol and the same rules. Whether a node reads data is a property of the pair (node, thing), never of the node: per thing T a node holds T **read**, **kept in a blind store**, or not at all (§3).
-- Every node holding unit S keeps one store of S's ciphertext (spec/sync-store.md §5), serves it to every peer sharing S, and pulls S from every source (spec/sync-streams.md §4), whoever dialed. A peer's store changes only by its own judgement of what it pulled and by the Deletes it takes (spec/sync-store.md §4); nothing else writes into another node's store.
-- What a node syncs is decided by its node closure alone (spec/sync-set.md §2); which peer it syncs S with is decided by each side alone, by the thing's grants (spec/sync-opens.md §3). No list of peers or of units to serve exists.
-- **Every reader of a thing syncs it with every other**: two nodes reading X share X's thing unit on every connection between them, whatever brought X to each and whatever else either holds. No unit carries X for another reader to depend on.
-- Every feature works with no server, relay or internet.
-- **Unread data**: a node keeping T in a blind store may hold the only copy of T's kept unit, and never waits on T's readers being online. Holding a unit never lets a party delete its entries at a node, make it send them again, or store content there without a writer's stamp. What such a node learns: spec/sync-store.md, Properties. A node limits the storage and rate of what it keeps in a blind store knowing at most the accounts it keeps data for.
-- **A peer's word** changes only what that peer holds: identity and authorization come only from proofs on the connection (spec/sync-opens.md §2) and from verified data, and nothing a peer says is taken as identity, authorization or deletion (a stream's `Deleted`, a refusal: spec/sync-streams.md §4 Applying).
+- Whether a node reads data is a property of the pair (node, thing), never of the node. No node is a server, relay or home by kind, and every feature works without one and without internet.
+- **Every reader of a thing syncs it with every other**: two nodes reading X share X's thing unit on every connection between them, whatever brought X to each.
+- A node keeps one store of ciphertext, serves each unit in it to every peer sharing the unit, and pulls the unit from every source, whoever dialed. Its store changes only by its own judgement and by the Deletes it takes (spec/sync-store.md §4). A node keeping T in a blind store may hold the only copy, and never waits for T's readers.
+- **A peer's word** says only what that peer holds. Identity comes from proofs on the connection; authorization, content and deletion from signed data the node checks itself.
 - **Bounded input**: bad bytes are ignored, and every message costs bounded work (spec/wire.md §12).
-  - What a node holds of an input is bounded by the bytes its author delivered for it, never by what they name: a header holds its lists only as linked to it (spec/wire.md §4 Inline or link), and what a peer names is held once per unit.
-  - A read whole (node policy bound `b`) holds at most about `b` of what it reads: a large value at most `b` bytes decoded beside its `b` canonical bytes, whatever its shape; an aspect's state at most `b` bytes as held in memory, loaded piece by piece and refused before the piece that passes it. Past it the read fails as too large (local), not as bad input.
-- **What a connection shows**: a connection shows the peer this node's address (a relayed one too: its two sides exchange addresses, spec/sync-transport.md §3) and the units it opens; only a transport below osis, such as an anonymity network, hides them. Under the default policy a node proves its node root to every peer (spec/sync-opens.md §1 Policy), so any node it connects to, whoever dialed, learns that, and finds it in the permissions unit of each actor it has a role on whose tid it knows.
-- **Transport boundary**: sync sees only connections: an ordered, confidential byte stream with an authenticated transport key per side, a rank and a dial by key, and the dial candidates discovery finds (spec/sync-transport.md §1). No rule above that boundary depends on how a peer is reached.
-- **Work in proportion to change**: every rule is driven by events (an entry logged, pulled, deleted or expired; a key, grant or closure change; a connection up or down). Each event re-judges only what it touches: the entries of the commits and aspects it changes, the units whose grants or closure it changes, the connections whose shared set it changes. No rule re-derives a whole unit, store or connection on a timer, and an idle node does no per-unit work. Where a rule costs more than the change, its file states the cost.
+  - What a node holds of an input is bounded by the bytes its author delivered for it, never by what they name.
+  - A read of a value or aspect takes a bound `b` (local policy) and holds in proportion to `b`: past it the read fails as too large, which says nothing against the input.
+- **Transport boundary**: sync sees only connections, each with a transport key per side and a rank, and the dial candidates discovery finds (spec/sync-transport.md §1). No rule depends on how a peer is reached.
+- **Work in proportion to change**: every rule is driven by events (an entry, key, grant, closure or connection change), and each event re-judges only what it touches. Nothing re-derives a whole unit, store or connection on a timer; an idle node does no work per unit.
 
 ## 3. Holdings
-A node holds thing T, at each moment, by its role on T (spec/sync-set.md §2 The node's role), which it reads from T's grants:
-- **Read**, at read or above, whether or not it can open T's keys yet (spec/sync-status.md §4). It holds T's thing unit, judging every entry by the full rules (spec/sync-judgement.md §3-§5), and acts on it. Where it serves a blind store of T it holds T's kept unit too, judged alike (spec/sync-set.md §2 Kept units at readers).
-- **Kept in a blind store**, at sync. It holds T's kept unit, of which it judges only T's grants and signatures (spec/sync-judgement.md §6). It trusts only what it holds and can judge from the grants.
-- A change between the two never empties a store (spec/sync-judgement.md §6).
+A node holds thing T by its role on T, read from T's grants (spec/sync-set.md §2):
+- **Read**, at read or above, whether or not it can open T's keys yet. It holds T's thing unit and judges every entry of it by the full rules (spec/sync-judgement.md §3-§5). While it serves a blind store of T it holds T's kept unit too.
+- **Kept in a blind store**, at sync. It holds T's kept unit and judges only T's grants and signatures (spec/sync-judgement.md §6).
 
-## 4. Constants and policy
-Constants are spec/wire.md §2. A node's own timing values (`resync_ms`, `REDIAL_MS`, `DIAL_TIMEOUT_MS` and the like) are local policy unless spec/wire.md §2 fixes them.
+A change between the two never empties the store.

@@ -319,7 +319,7 @@ fn a_began_event_is_logged_once_per_incarnation() {
     assert_eq!(e.iter().map(|e| (e.event, e.pos)).collect::<Vec<_>>(), [(NodeEvent::Began(l(1)), 3)]);
 }
 
-// the held-set log (spec/sync-opens.md §5): a sequence of its own, never given twice, moving only when a
+// the held-set log (notes/sync-opens.md, Records): a sequence of its own, never given twice, moving only when a
 // fingerprint differs, sharing nothing with the node log's positions
 #[test]
 fn the_held_set_log_has_its_own_sequence() {

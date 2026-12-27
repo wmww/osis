@@ -1,4 +1,4 @@
-//! The held-set log (spec/sync-opens.md §5): per unit this node may name to a peer, the position of its
+//! The held-set log (notes/sync-opens.md, Records): per unit this node may name to a peer, the position of its
 //! latest change and the fingerprint of how it was held then. A sequence of its own: records say how far
 //! their peers were told (`told`), and nothing else compares with it.
 //!
