@@ -219,6 +219,7 @@ fn purge_without_the_right_is_refused() {
     assert!(matches!(&r, Err(Error::Invalid(m)) if m.starts_with("unknown commit")), "{r:?}");
 }
 
+// promise: fork-switchable
 // spec/validity.md §5.1 (Trust set: a node's side is its own), notes/api.md Forks: two admins
 // remove each other, neither having seen the other's removal; a third node takes the side of the
 // removal it held first, is told, lists the fork and can switch; each party stands with

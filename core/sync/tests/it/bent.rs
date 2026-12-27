@@ -71,6 +71,7 @@ fn plays(name: &str, cases: &[(Part, [Option<Bend>; 2])], whole: u64) {
     });
 }
 
+// promise: availability-only, hostile-writers, hostile-readers, peer-word-bounded
 // Seeds: OSIS_SYNC_START, OSIS_SYNC_SEEDS (default `GATE` cases; all 320 under OSIS_FULL=1).
 #[test]
 #[ignore = "property"]

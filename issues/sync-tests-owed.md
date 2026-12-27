@@ -18,7 +18,7 @@ Convergence:
 - A delete on partial evidence would lose a write (a lowering not yet arrived): only tested on a fake ground.
 
 Hostile parties:
-- A blind store that refuses every role entry, says it is full, or lies in its own log, through a removal, a rotation and a new grant.
+- A blind store that says it is full through a removal, a rotation and a new grant. (One that refuses role entries, holds back or forgets: `bent::one_bend_plain`.)
 - A forged copy with junk in a section writers cannot open, planted at a blind store with a lower blob id.
 - A writer framing one thing's node over another thing's chunks.
 - A peer sending junk copies again and again.

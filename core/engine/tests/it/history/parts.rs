@@ -2,6 +2,7 @@
 
 use super::*;
 
+// promise: nothing-discarded
 // spec/versioning.md §2: a part of a later build waits alone, whatever else its commit holds, and
 // goes when it expires or is purged, though nothing here reads it.
 #[test]

@@ -108,6 +108,7 @@ fn grows_nothing(gives: Gives, by: &[usize]) {
     flat(&n, &n10);
 }
 
+// promise: close-leaks
 // spec/history.md §12 Forgetting, notes/test-scale.md Scale: one writer replacing
 // one register 3 and 30 more times stores the same rows and blobs at the writer, a reader and a node
 // keeping S in a blind store once tombstones have aged out.
@@ -116,6 +117,7 @@ fn single_writer_replace_grows_nothing() {
     grows_nothing(Gives::Reads, &[0]);
 }
 
+// promise: close-leaks
 // spec/history.md §5 Covered and Forgetting, spec/sync-compaction.md §1 (trigger): two writers
 // replacing one register in turn store the same at 3 and 30 more writes (automatic compaction covers
 // the other's writes).
@@ -533,6 +535,7 @@ fn fresh_node() -> (World, Held) {
     })
 }
 
+// promise: close-leaks
 // Releasing everything, its own-things arm (notes/node-closure.md, Storage owners), spec/sync-set.md §3 (Nothing of R stays): what a node mints with its account as admin, its account
 // and its node thing, written and then released, leaves its rows and blobs as a fresh node's of the
 // same account once tombstones have aged out, at 1 and 10 rounds: but the roots' set tombstones,
@@ -569,6 +572,7 @@ fn expiry_round(w: &mut World) {
     assert!(!w.engine(0).knows(&t), "expired");
 }
 
+// promise: close-leaks
 // S1, its expiry arm, spec/history.md §11 (Destruction: a commit carrying a minting expires
 // exactly at its record's `expires`), §12 (Forgetting: a part not held on a thing whose record is
 // not held, a forgotten name past its expiry), §9, every node drops data at its expiry:
