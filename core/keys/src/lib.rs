@@ -18,7 +18,7 @@ mod tests;
 
 pub use basis::{Counts, Ground, RoleLog, may_carry};
 pub use counts::{BoxOf, Heard, Said, world};
-pub use held::{Record, ThingKeys, World, leads_back, unspent};
+pub use held::{Box, Record, ThingKeys, World, leads_back, unspent};
 pub use judge::{Plan, Roster, Seal, Sealing, Why, due, missing, plan, seal_at};
 pub use make::{Earlier, Made, KeyWriter, Rotation, granted};
 pub use parts::{Error, closed, derived_id, key_id, needs_write, rest, well_formed};

@@ -21,12 +21,13 @@ pub struct RoleLog {
 }
 
 /// Whether a key counts in a reading (spec/keys.md §1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Counts {
-    Yes,
     No,
     /// Its commit pends: it neither counts nor fails.
     Frozen,
+    #[default]
+    Yes,
 }
 
 impl RoleLog {

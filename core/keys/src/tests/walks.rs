@@ -668,9 +668,10 @@ struct Over {
 impl Over {
     fn world(&self, n: usize, held: &BTreeSet<Put>) -> World {
         let m = |k: u8, old: &[u8]| Said { supersedes: old.iter().map(|k| key(*k)).collect(), records: [(key(k), record(u64::from(k), k))].into(), ..Said::default() };
-        let mut actor = Heard { said: vec![m(K0, &[]), if n == 0 { m(KA, &[K0]) } else { m(KB, &[K0]) }], void: [key(if n == 0 { KB } else { KA })].into(), ..Heard::default() };
-        if self.blind && n == 1 {
-            actor.void.clear();
+        let (mine, theirs) = if n == 0 { (KA, KB) } else { (KB, KA) };
+        let mut actor = Heard { said: vec![m(K0, &[]), m(mine, &[K0])] };
+        if !(self.blind && n == 1) {
+            actor.said.push(Said { own: Counts::No, ..m(theirs, &[K0]) });
         }
         let mut heard = BTreeMap::from([(tid(M), Arc::new(actor))]);
         for (x, _) in self.reads {
@@ -679,13 +680,13 @@ impl Over {
                 let records = p.made.iter().map(|(k, n, _, _)| (*k, record(*n, 0))).collect();
                 said.push(Said { supersedes: p.made.iter().flat_map(|m| &m.3).copied().collect(), records, boxes: p.boxes.iter().map(|(k, a, to)| BoxOf { key: *k, actor: *a, to: to.clone(), untrue: false }).collect(), ..Said::default() });
             }
-            heard.insert(tid(*x), Arc::new(Heard { said, ..Heard::default() }));
+            heard.insert(tid(*x), Arc::new(Heard { said }));
         }
         let mut w = world(&heard);
         if self.own {
             for (x, _) in self.reads {
                 let mut t = ThingKeys::default();
-                heard[&tid(*x)].said.iter().for_each(|s| t.add(s, true, |_, _| true));
+                heard[&tid(*x)].said.iter().for_each(|s| t.add(s, Counts::Yes, |_, _| Counts::Yes));
                 w.insert(tid(*x), Arc::new(t));
             }
         }

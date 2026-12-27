@@ -6,7 +6,7 @@ mod chains;
 mod tables;
 mod walks;
 
-use crate::{Found, Said, ThingKeys, World};
+use crate::{Counts, Found, Said, ThingKeys, World};
 use osis_base::{Actor, CommitId, KeyActorId, KeyId, Tid};
 use osis_schema::core_types::{BoxKey, Keys, Secrets};
 use std::sync::Arc;
@@ -38,9 +38,9 @@ pub fn at(key: KeyId, actor: Actor) -> BoxKey {
 }
 /// What commit `c` says by its parts.
 pub fn said(c: CommitId, supersedes: &[KeyId], keys: &Keys, secrets: Option<&Secrets>, untrue: Found) -> Said {
-    Said::of(c, supersedes, keys, &secrets.into_iter().flat_map(|s| s.boxes.keys()).copied().collect(), untrue)
+    Said::of(Counts::Yes, c, supersedes, keys, &secrets.into_iter().flat_map(|s| s.boxes.keys()).copied().collect(), untrue)
 }
 /// Takes a commit's parts into `t`, all that they name counting.
 pub fn take(t: &mut ThingKeys, c: CommitId, supersedes: &[KeyId], keys: &Keys, secrets: Option<&Secrets>) {
-    t.add(&said(c, supersedes, keys, secrets, Found::default()), true, |_, _| true);
+    t.add(&said(c, supersedes, keys, secrets, Found::default()), Counts::Yes, |_, _| Counts::Yes);
 }

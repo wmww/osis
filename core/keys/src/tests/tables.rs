@@ -19,6 +19,14 @@ fn keyed(w: &mut World, x: u8, k: u8, floor: u64, supersedes: &[u8], boxes: &[(A
     t.boxes.insert(key(k), boxes.iter().map(|(a, to)| (*a, ids(to))).collect());
 }
 
+/// `said`, with a commit of its own recording each of `void` that does not count and each of `frozen` that pends.
+fn shown(mut said: Vec<Said>, void: &[u8], frozen: &[u8]) -> Heard {
+    for (ks, own) in [(void, Counts::No), (frozen, Counts::Frozen)] {
+        said.extend(ks.iter().map(|k| Said { own, records: [(key(*k), Record { n: 1, floor: 0, derived: false, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(*k)].into() })].into(), ..Said::default() }));
+    }
+    Heard { said }
+}
+
 const ME: u8 = 50;
 
 /// Thing 1 read by this node's key actor and by thing 2, of keys 10 and 20.
@@ -161,7 +169,7 @@ fn a_key_above_a_frozen_one_is_frozen() {
         boxes: to.iter().map(|(m, j)| BoxOf { key: key(k), actor: thing(*m), to: ids(&[*j]), untrue: false }).collect(),
         ..Said::default()
     };
-    let heard = |said: Vec<Said>, void: &[u8], frozen: &[u8]| std::sync::Arc::new(Heard { said, void: ids(void), frozen: ids(frozen) });
+    let heard = |said: Vec<Said>, void: &[u8], frozen: &[u8]| std::sync::Arc::new(shown(said, void, frozen));
     let w = world(&BTreeMap::from([
         (tid(1), heard(vec![made(10, &[], &[]), made(11, &[10], &[(2, 20)]), made(12, &[10], &[(2, 21)])], &[], &[])),
         (tid(2), heard(vec![made(22, &[], &[])], &[21], &[20])),
@@ -181,7 +189,7 @@ fn a_copied_record_takes_nothing_from_its_key() {
         boxes: to.iter().map(|(m, j)| BoxOf { key: key(k), actor: thing(*m), to: ids(&[*j]), untrue: false }).collect(),
         ..Said::default()
     };
-    let heard = |said: Vec<Said>, void: &[u8], frozen: &[u8]| std::sync::Arc::new(Heard { said, void: ids(void), frozen: ids(frozen) });
+    let heard = |said: Vec<Said>, void: &[u8], frozen: &[u8]| std::sync::Arc::new(shown(said, void, frozen));
     let w = world(&BTreeMap::from([
         // 10: made, and copied in commits sealed to a void key and to a frozen one, and shown by ones that are void
         // themselves. 11: every commit of it sealed to a void key. 12: its one good commit frozen
@@ -205,7 +213,7 @@ fn a_box_sealed_to_a_key_that_does_not_count_is_not_there() {
         ..Said::default()
     };
     let added = Said { boxes: vec![BoxOf { key: key(10), actor: thing(3), to: ids(&[30]), untrue: false }], ..Said::default() };
-    let heard = |said: Vec<Said>, void: &[u8]| std::sync::Arc::new(Heard { said, void: ids(void), frozen: BTreeSet::new() });
+    let heard = |said: Vec<Said>, void: &[u8]| std::sync::Arc::new(shown(said, void, &[]));
     let w = world(&BTreeMap::from([(tid(1), heard(vec![made(10, &[(2, 20)]), added], &[])), (tid(2), heard(vec![made(20, &[])], &[])), (tid(3), heard(vec![made(31, &[])], &[30]))]));
     let readers = Readers::from([(thing(2), 0), (thing(3), 0)]);
     let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true, passed: &|_| true };
@@ -384,4 +392,48 @@ fn a_derived_key_beside_an_own_one() {
     assert_eq!(w[&tid(1)].current(), ids(&[10]));
     keyed(&mut w, 1, 11, 0, &[], &[]);
     assert_eq!((w[&tid(1)].current(), w[&tid(1)].tips()), (ids(&[11]), ids(&[10, 11])));
+}
+
+/// Thing 1's key 10, made by a commit that fell and sealed to thing 2's key 20, boxed besides to key actor 7, and its
+/// current key 11, which carries `carries`.
+fn fallen(named: bool, barred: bool, carries: &[u8]) -> World {
+    let mut w = World::new();
+    keyed(&mut w, 2, 21, 0, &[], &[]);
+    keyed(&mut w, 1, 11, 0, &[], &[(person(ME), &[]), (thing(2), &[21])]);
+    let t = of(&mut w, 1);
+    t.failed.insert(key(10), Record { n: 1, floor: 0, derived: false, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(10)].into() });
+    t.unsound.insert(key(10), [(thing(2), ids(&[20])), (person(7), BTreeSet::new())].into());
+    t.carries.insert(key(11), ids(carries));
+    t.named.extend(ids(if named { &[10] } else { &[] }));
+    t.barred.extend(ids(if barred { &[10] } else { &[] }));
+    w
+}
+
+// spec/keys.md §9: a key that fell, with something written under it, that no history may carry for a key not heard of
+// alone: whoever has no box there gets one, and nobody a second. One that another reason bars, or that a tip carries,
+// is no tip, and is kept while no tip carries it.
+#[test]
+fn a_fallen_key_only_an_unheard_one_bars_is_boxed() {
+    let readers = Readers::from([(person(ME), 0), (person(7), 0), (person(8), 0), (thing(2), 0)]);
+    let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true, passed: &|_| true };
+    for (named, barred, carries, tip, kept) in [(true, true, &[][..], true, true), (true, false, &[], false, true), (true, true, &[10], false, false), (false, false, &[], false, false)] {
+        let w = fallen(named, barred, carries);
+        let what = format!("named {named}, barred {barred}, carried {carries:?}");
+        assert_eq!(due(&w, &roster, None), None, "{what}: it is no current key");
+        let boxed = |of: Vec<Seal>| of.into_iter().filter(|s| s.key == key(10)).map(|s| s.actor).collect::<Vec<_>>();
+        let want = if tip { vec![person(8), person(ME)] } else { vec![] };
+        assert_eq!(boxed(missing(&w, &roster, |_| true)), want, "{what}");
+        assert_eq!(boxed(crate::granted(&w, &tid(1), &person(8), 0, |_| true)), if tip { vec![person(8)] } else { vec![] }, "{what}");
+        assert_eq!(unspent(&w)[&tid(1)].contains(&key(10)), kept, "{what}");
+    }
+}
+
+// spec/keys.md §9: what a box at a key that fell is sealed to is unspent with it: gone, it would read as not heard of
+#[test]
+fn what_a_kept_fallen_key_is_sealed_to_is_kept() {
+    let mut w = fallen(true, false, &[]);
+    of(&mut w, 2).failed.insert(key(20), Record { n: 1, floor: 0, derived: false, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(20)].into() });
+    assert_eq!(unspent(&w)[&tid(2)], ids(&[20, 21]));
+    of(&mut w, 1).named.clear();
+    assert_eq!(unspent(&w)[&tid(2)], ids(&[21]));
 }

@@ -39,7 +39,7 @@ impl Scene {
     fn add(&mut self, thing: Tid, m: Made) {
         assert_eq!(well_formed(&thing, &m.supersedes, &m.keys, Some(&m.secrets)), Ok(()));
         let of = self.takes(commit(self.parts.len() as u8), &m);
-        std::sync::Arc::make_mut(self.world.entry(thing).or_default()).add(&of, true, |_, _| true);
+        std::sync::Arc::make_mut(self.world.entry(thing).or_default()).add(&of, crate::Counts::Yes, |_, _| crate::Counts::Yes);
         self.parts.push((thing, m.keys, m.secrets));
     }
     fn takes(&self, c: osis_base::CommitId, m: &Made) -> Said {
@@ -155,7 +155,7 @@ fn a_derived_key_becomes_an_ordinary_one() {
     assert_eq!(s.writer(X).freeze(&mut out, &M, &m2).unwrap(), d2, "the name it had");
     // the world its author then boxes the grantee in
     let mut after = s.world.clone();
-    std::sync::Arc::make_mut(after.entry(X).or_default()).add(&s.takes(commit(90), &out), true, |_, _| true);
+    std::sync::Arc::make_mut(after.entry(X).or_default()).add(&s.takes(commit(90), &out), crate::Counts::Yes, |_, _| crate::Counts::Yes);
     let ring = s.ring.clone();
     let seals = granted(&after, &X, &guest, 0, |k| ring.holds(&X, k));
     s.world = after;
@@ -224,7 +224,7 @@ fn what_is_found_false_is_missing() {
     let (k1, k2) = (s.rotate(X, &readers, false), s.rotate(X, &readers, false));
     let heard = |untrue: Found| {
         let said = |i: usize, found: Found, old: &[KeyId]| said(commit(i as u8), old, &s.parts[i].1, Some(&s.parts[i].2), found);
-        crate::world(&BTreeMap::from([(X, std::sync::Arc::new(Heard { said: vec![said(0, Found::default(), &[]), said(1, untrue, &[k1])], ..Heard::default() }))]))
+        crate::world(&BTreeMap::from([(X, std::sync::Arc::new(Heard { said: vec![said(0, Found::default(), &[]), said(1, untrue, &[k1])] }))]))
     };
     let owed = |w: &World| missing(w, &Roster { thing: &X, readers: &readers, author_reads: &|_| true, passed: &|_| true }, |_| true);
     let w = heard(Found::default());

@@ -77,11 +77,11 @@ fn sealing(world: &World, x: &Tid, at: u64, actor: &Actor, floor: u64, old: &dyn
     }
 }
 
-/// `sealing` at a held key `k` of `x`, as a grant or re-seal boxes; none where its record is not held.
+/// `sealing` at key `k` of `x`, as a grant or re-seal boxes; none where nothing held tells its floor.
 pub fn seal_at(world: &World, x: &Tid, k: &KeyId, actor: &Actor, floor: u64) -> Option<Sealing> {
     let keys = world.get(x)?;
     let current = keys.current();
-    Some(sealing(world, x, keys.records.get(k)?.floor, actor, keys.within(floor), &|k| !current.contains(k)))
+    Some(sealing(world, x, keys.floor(k)?, actor, keys.within(floor), &|k| !current.contains(k)))
 }
 
 /// Whether a box is one the roster asks for (spec/keys.md §4 Asked), `actor` reading the thing.
@@ -129,9 +129,8 @@ pub fn missing(world: &World, roster: &Roster, opens: impl Fn(&KeyId) -> bool) -
     let Some(keys) = world.get(roster.thing) else { return Vec::new() };
     let mut out = Vec::new();
     for k in keys.tips().into_iter().filter(opens) {
-        let boxes = keys.boxes.get(&k);
         for (actor, floor) in roster.readers {
-            if boxes.is_some_and(|b| b.iter().any(|(a, _)| a == actor)) {
+            if keys.boxed(&k, actor) {
                 continue;
             }
             if let Some(Sealing::To(to)) = seal_at(world, roster.thing, &k, actor, *floor) {
