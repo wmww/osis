@@ -175,7 +175,7 @@ A **fork** is a loop of takings (§1.5) with none that takes away its own ground
 
 ### 5.1 Trust set
 - The **trust set** is the takings a node trusts. It is the node's own: kept across restarts, carried by nothing on the wire, and shared with no other node, one of the same account included.
-- A **batch** is what a node takes in handling one input (a message received, a call, a timer). After each batch the node reads all it holds under the trust set it had before it. Neither `ts`, IDs nor arrival order within one batch orders anything.
+- A **batch** is what a node takes in handling one input (a message received, a call, a timer). What fell due while a node was closed is a batch once it opens, after all it held. After each batch the node reads all it holds under the trust set it had before it. Neither `ts`, IDs nor arrival order within one batch orders anything.
 - The trust set then becomes the takings that stand in that reading. So a node's side of a fork is what it read before the fork reached it. It has none where both sides came in one batch, nor where what it read cannot defend itself against what came, as in a ring of three.
   - What fell is trusted no more: else it would stand again in a later loop beside what took it down.
   - A giving is never trusted, the giving of a trusted grant write included: else a removal would stand on the very grant it takes.
