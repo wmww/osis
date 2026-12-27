@@ -65,9 +65,9 @@ fn plays(name: &str, cases: &[(Part, [Option<Bend>; 2])], whole: u64) {
         let its = with.hostile.saturating_sub(without.hostile);
         let (more, kept) = (with.honest.saturating_sub(without.honest), with.held.saturating_sub(without.held));
         // what a writer has at a store it brings back once where the store says it deleted it
-        // but a stranger that answers nothing, proved to again at each redial (issues/dial-candidates.md, Proved to for nothing)
-        let silent = part == Part::Stranger && bends.contains(&Bend::Says(Lie::Hold));
-        assert!((silent || more <= 3 * without.honest + 12 * its) && kept <= 4 * without.held + its, "{more} bytes more sent and {kept} more kept, for {its} more of the hostile nodes'");
+        // but a stranger that answers nothing is proved to again at each redial, 5.5 times (issues/dial-candidates.md, Proved to for nothing)
+        let times = if part == Part::Stranger && bends.contains(&Bend::Says(Lie::Hold)) { 6 } else { 3 };
+        assert!(more <= times * without.honest + 12 * its && kept <= 4 * without.held + its, "{more} bytes more sent and {kept} more kept, for {its} more of the hostile nodes'");
     });
 }
 
