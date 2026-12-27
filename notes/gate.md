@@ -38,7 +38,7 @@ Main is green. A failure is the change's to fix, unless it fails on main too: re
 `tools/limits.py` holds a CPU and a wall limit for a gate, a heavy-lock hold and a single default test, each a little above what it takes. The gate's is Tess's 10-minute cap, raised only by her; builds and the wait for the lock are not counted. A hit never fails a run: it prints `LIMIT`, is logged, and whoever hit it says why.
 - **Investigate** when one limit is hit 5 times within 3 hours or a run takes more than twice its limit (`tools/limits.py summary` names both), or when the cause is lasting. Is one test slow, are there too many, are they designed slowly, did the change make old ones irrelevant? The answer goes in the message of the commit that acts on it.
 - Raise a limit only when there is no good solution, saying what was tried. Tess reviews raises.
-- Wall over with CPU within is other agents' work on the box.
+- Wall over with CPU within is other agents' work on the machine.
 - What grew: `tools/pertest.py compare` (notes/test-harnesses.md, Measuring).
 
 ## Policy checks

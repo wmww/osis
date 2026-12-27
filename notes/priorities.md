@@ -18,9 +18,9 @@ Main has the keys design and permissions units: one read key a thing, actors who
 2. **Faults of keys and grants**:
    - in an open fork a store serves some who have a role on no side (issues/store-serves-by-no-side.md): waits on Tess, whether the plain weaker promise will do;
    - two things that read each other: a revoked party can be handed a new key (issues/left-out-actor-sealed-to-an-old-key.md). Look underneath first: what such loops cost all of spec/keys.md. issues/stranded-after-lost-nodes.md waits on it;
-3. **Admins vouch for a removed admin's acts** (notes/studies/vouching.md, words for the spec in notes/studies/vouching-spec-text.md), as writers do for content. Attacked; to build once expiring grants are gone. As the attack left it:
+3. **Admins vouch for a revoked admin's acts** (notes/studies/vouching.md, words for the spec in notes/studies/vouching-spec-text.md), as writers do for content. Attacked; to build once expiring grants are gone. As the attack left it:
    - purges count as grants do, not as content;
-   - no act of taking a removal back: a removal that no side can hold falls, so that one party of a fork ends it for everyone by a leave dated before its own removal (vision/forks.md, Network-wide resolution). An app asks for that by one call;
+   - no act of taking a revoke back: a revoke that no side can hold falls, so that one party of a fork ends it for everyone by a leave dated before its own revoke (vision/forks.md, Network-wide resolution). An app asks for that by one call;
    - a node vouches unasked for nothing that would open a fork: that is for people. To check, as an honest node reopened a settled one;
    - waits on Tess: a thing whose making as an actor falls, with nobody to vouch for it.
    It closes issues/one-of-a-pair-concedes.md and the issues the study names.
