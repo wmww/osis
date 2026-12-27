@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Which role commits of an actor M a node takes from whoever knows M's tid (issues/permissions-unit.md, Open 2).
+"""Which role commits a node takes that nobody vouches for (spec/sync-store.md §3 Taken on their own signature): those
+of an actor M, from whoever knows its tid.
 
 Everyone's grants on M are its own direct ones. History, in `ts` order, each naming what its writer held:
   G  A, admin from M's minting, makes B and E admins and grants C read
@@ -8,18 +9,20 @@ Everyone's grants on M are its own direct ones. History, in `ts` order, each nam
   S  A removes E with a list that leaves R out: so R falls and C1 stands
   X  A makes Y an admin;  Y1 Y removes D: honest, and may arrive before X
   J  a stranger, never granted anything, removes A
-V and W hold M whole and are always there. B's and Y's nodes hold M as they wrote it; a node whose reading gives its
+V and W hold M or its unit, or keep a thing in a blind store, and are always there. B's and Y's nodes hold M as they wrote it; a node whose reading gives its
 owner no role forgets M, once the pass that told it is over: both sides had what the other offered. J is pushed at V at any time. Any two nodes sync in any order; a commit lacking one it
 names, or whose author no held commit says anything of but that may yet come, pends: it is as not come.
 
 Rules, of what a node takes:
   all     every commit, whatever it gives (a holder today)
-  gives   what some pass of its walk applies, and what that names (a blind store's rule)
-  granted what is signed along a path every hop of which some held grant write is on, whatever it gives now
+  gives   what some pass of its walk applies
+  drops   the same, and lets go what no pass applies any more; here V met B's node before it heard of R
+  granted what is signed along a path every hop of which a held grant write ordered before it is on, whatever it
+          gives now
 Properties, at rest (nothing more to exchange):
   NoJunk    V and W never hold J
   Converge  V and W hold the same, and read as one that was given every honest commit
-Run: python3 taken.py   (all fails NoJunk; gives fails Converge; granted passes)
+Run: python3 taken.py   (all fails NoJunk; gives and drops fail Converge; granted passes)
 """
 import itertools
 import sys
@@ -69,18 +72,18 @@ def take(rule, held, offered):
         for c in offered - held:
             if not set(C[c][1]) <= held:
                 continue
-            granted = C[c][0] == "A" or any(C[c][0] in C[h][2] for h in held)
-            if rule == "all" or rule == "granted" and granted or rule == "gives" and c in walk(held | {c})[1]:
+            granted = C[c][0] == "A" or any(C[c][0] in C[h][2] and ORDER.index(h) < ORDER.index(c) for h in held)
+            if rule == "all" or rule == "granted" and granted or rule in ("gives", "drops") and c in walk(held | {c})[1]:
                 new.add(c)
         if not new:
-            return frozenset(held)
+            return frozenset(held & walk(held)[1] if rule == "drops" else held)
         held |= new
 
 
 def run(rule):
     truth = frozenset(HONEST)
     # V and W; B's node and Y's, as they wrote. E's push, A's and the stranger's are offers made at any time
-    start = (frozenset({"G"}), frozenset({"G"}), frozenset({"G", "C1"}), frozenset({"G", "X", "Y1"}))
+    start = (frozenset({"G", "C1"} if rule == "drops" else {"G"}), frozenset({"G"}), frozenset({"G", "C1"}), frozenset({"G", "X", "Y1"}))
     offers = [("V", {"R"}), ("W", {"R"}), ("V", {"S"}), ("V", {"X"}), ("V", {"J"})]
     init = (start, frozenset())
     seen, go = {init}, [init]
@@ -118,7 +121,7 @@ def run(rule):
 
 
 if __name__ == "__main__":
-    want = {"all": "NoJunk", "gives": "Converge", "granted": "pass"}
+    want = {"all": "NoJunk", "gives": "Converge", "drops": "Converge", "granted": "pass"}
     out = {r: run(r) for r in want}
     print("\n".join(out.values()))
     print("read with every honest commit:", walk(frozenset(HONEST))[0])

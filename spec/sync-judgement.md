@@ -39,7 +39,7 @@ Each thing M that is an actor, or was one, has a **permissions unit**: all it ta
 - **Who syncs it**: a node syncs the permissions unit of each actor that a thing it holds or wants (spec/sync-set.md §2) reaches, for as long. A wanted thing's roster is judged by them before it gives the node a role.
 - **Who gets it**: every peer that names it, with no proof (spec/sync-opens.md §4).
 - **Judged** alike by every node: M's timeline, which of its keys count and which are current are read from its permissions unit exactly as from M's own units.
-- Its entries are taken on their own signature (spec/sync-store.md §3) and kept only while it holds them, as the node judges it. A node holding M logs them from M's role commits as it comes to hold those; any other logs what it holds.
+- Its entries are taken on their own signature, and kept while they would be, by one rule for every node (spec/sync-store.md §3); of what a node took, it logs anew only what the unit holds. A node holding M logs them from M's role commits as it comes to hold those; any other logs what it holds.
 - So a change inside M reaches a thing T above it through every node that shares T and has it, at any number of hops. Where no node holding T has it from elsewhere, T's holders do not learn of it.
 
 ## 3. Required set and judgement
