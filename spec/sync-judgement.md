@@ -33,7 +33,7 @@ Everything here is a function of what a node holds now, computed again as that c
 
 ### Permissions units
 Each thing M that is an actor, or was one, has a **permissions unit**: all it takes to judge by M, in the open, under M's address (spec/wire.md §8). M is or was an actor where it has a valid making (spec/permissions.md §1.5). Any other thing has no permissions unit, whatever roster names it, and no node logs or serves one of it.
-- **It holds** M's creation record and, as copies, each role commit of M of which a part could have applied (spec/validity.md §1.9), those from before M was an actor included; its `keys.0` part only where a key it writes at is unspent (spec/keys.md §9).
+- **It holds** M's creation record and, as copies, each role commit of M of which a part could have applied (spec/validity.md §1.9), those from before M was an actor included, its `keys.0` part until that goes as spent (spec/keys.md §9).
 - **Reach**: a thing T reaches T itself, each thing on its record chain, the actor of each grant that a grant write held on it puts, where that write could have applied (spec/validity.md §1.9), whether the grant stands or ended, and what these reach in turn. A thing the node holds that has no permissions unit does not count. Of one it does not hold, the unit itself tells: the node names and pulls it, and logs and serves what it took only once that holds a valid making.
 - **Who syncs it**: a node syncs the permissions unit of each actor that a thing it holds or wants (spec/sync-set.md §2) reaches, for as long. A wanted thing's roster is judged by them before it gives the node a role.
 - **Who gets it**: every peer that names it, with no proof (spec/sync-opens.md §4).
@@ -46,7 +46,7 @@ S's **required set** is its scope's blobs (§1) plus what is logged there beside
 - what §2 says it carries (a permissions unit: what that holds): a copy by its commit, a record blob by its records. A copy stands where it has every part §2 gives it.
 
 Per node, a body it holds is **must-hold**, **must-not-hold** or **may-hold** at a unit. A body meeting a must-not-hold condition is must-not-hold whatever else holds of it.
-- A delta is **kept** while it is before its keep bound (in history by its AK's timeline, spec/history.md §3 In history), or, of `keys.0` or `secrets.0`, while a key it writes at is unspent (spec/keys.md §9). One not kept is neither must-hold nor fetched; one a setting held later puts back in history is fetched back (spec/history.md §4 Fetched back).
+- A delta is **kept** while it is before its keep bound (in history by its AK's timeline, spec/history.md §3 In history), or, of `keys.0` or `secrets.0`, until it goes as spent (spec/keys.md §9). One not kept is neither must-hold nor fetched; one a setting held later puts back in history is fetched back (spec/history.md §4 Fetched back).
 - **Loggable**: a node judges must-hold only what it may log under S now (§4 Own store): a body it may seal under S, or a held blob of the commit it may pass on verbatim under a wrap for S (both by spec/keys.md §10). Whatever else of the required set it is entitled to is may-hold: kept if it arrives, never fetched, relayed or owed.
 - **must-hold**: in the required set, loggable and, for a body of content, one of:
   - a delta of it kept, whatever snapshot covers it;

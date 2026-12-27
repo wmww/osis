@@ -22,24 +22,13 @@ impl World {
         who.iter().copied().filter(|a| self.role(i, on, a).is_some()).collect()
     }
 
-    /// The role commits of `on` as made, each writing a grant of `who`.
-    pub(super) fn grants_of(&self, on: &str, who: &str) -> Vec<Package> {
-        let (t, a) = (self.things[on], self.actor(who));
-        let of = |p: &&Package| {
-            let b = CommitBlob::decode(&p.bytes).unwrap();
-            let at = b.header.aspects.iter().position(|x| x.ak.as_str() == "roles.0" && x.tid == t);
-            at.and_then(|ai| part(&b, ai)).is_some_and(|v| ct::ROLES.decode(&v).unwrap().contains_key(&a))
-        };
-        self.made.iter().filter(of).cloned().collect()
-    }
-
     /// The current keys of actor `on` as node `i` reads them.
     pub(super) fn keys_at(&self, i: usize, on: &str) -> BTreeSet<KeyId> {
         self.nodes[i].engine.current_keys(&self.things[on])
     }
 
     /// What node `by` makes by `f`, that no other node has: the role commits, oldest first.
-    fn aside(&mut self, by: usize, f: impl FnOnce(&mut World)) -> Vec<Package> {
+    pub(super) fn aside(&mut self, by: usize, f: impl FnOnce(&mut World)) -> Vec<Package> {
         let before: BTreeSet<CommitId> = self.nodes[by].engine.commit_ids().into_iter().collect();
         f(self);
         let e = &mut self.nodes[by].engine;

@@ -18,7 +18,7 @@ use crate::engine::facts::{Fact, KeyOf, ValOf};
 use crate::engine::maps::{JMap, JSetMap};
 use crate::engine::rec::Rec;
 use crate::engine::{Indexes, thing_run};
-use osis_base::{Actor, CommitId, KeyId, Tid, Value};
+use osis_base::{CommitId, KeyId, Tid, Value};
 use osis_crdt::{Encoding, Fragment, SlotRef};
 use osis_crypto::{ReadKey, Secret32};
 use osis_keys::Found;
@@ -78,11 +78,6 @@ impl Part {
     /// Whether it says anything of keys.
     pub(crate) fn keyed(&self) -> bool {
         self.keys != Keys::default() || !self.boxes.is_empty() || !self.history.is_empty()
-    }
-    /// Whether what it adds needs write, its commit granting `granted` read or above (spec/keys.md §1
-    /// Who adds). One whose parts went wrote a key of its own.
-    pub(crate) fn needs_write(&self, granted: &BTreeSet<Actor>, mint_admin: Option<Tid>) -> bool {
-        !self.keyed() || osis_keys::needs_write(&self.keys, &self.boxes, &self.history, granted, mint_admin)
     }
 }
 

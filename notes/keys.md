@@ -23,6 +23,7 @@ Millions of small things under one account must cost about their content, and a 
 
 ## What counts
 - A key made on one side of a fork, or resting on a removal that falls, must be nothing to the others, or the sides rotate against each other for ever. So every role commit names what its writer held, and a key counts only where the ends it rests on stand. The same holds for a key of a thing above that is sealed to it.
+- **What says a key fails is never dropped** (spec/keys.md §9). Dropped as spent, the key would count again, and with it whatever is sealed to it, at those nodes alone that had dropped it. Its boxes do go, or a fork would keep a box per actor for every rotation of the side that lost; should it count again it is as superseded, as nobody can tell any more whom it is boxed to.
 - **Only a key's own commit decides about it.** If a box added later could, a hostile writer could unmake honest keys.
 - **Due is a comparison**, the boxes there against those the roster asks for, never a list of causes. It reads no clock: nodes whose clocks differ would rotate against each other. So a role that runs out ends for keys only with a written finalize (notes/timed-ends.md).
 - **A box missing is added; a box too many needs a new key.**

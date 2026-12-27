@@ -357,7 +357,10 @@ mod tests {
         let f = filler_wrap(&mut SeededRng::from_u64(0));
         assert!(unwrap(&s, &id, &f).is_err());
         // sealed under the wrap key: another suite parks, another length is no wrap
-        let of = |suite, n| unwrap(&s, &id, &aead::seal(wrap_key(&s).expose(), &wrap_nonce(&id), b"", &[vec![suite], vec![0; n]].concat(), &aead::draw::<32>(&mut SeededRng::from_u64(0))).unwrap());
+        let of = |suite, n: usize| {
+            let s = Secret32::from_bytes([suite * 10 + n as u8; 32]);
+            unwrap(&s, &id, &aead::seal(wrap_key(&s).expose(), &wrap_nonce(&id), b"", &[vec![suite], vec![0; n]].concat(), &aead::draw::<32>(&mut SeededRng::from_u64(0))).unwrap())
+        };
         assert!(of(1, 40).is_ok());
         assert_eq!(of(2, 40), Err(Error::UnknownSuite(2)));
         let length = Err(Error::Malformed("wrap length"));

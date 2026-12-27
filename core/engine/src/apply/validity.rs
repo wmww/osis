@@ -415,18 +415,13 @@ pub(crate) fn taken(core: &State, h: &Header, id: &CommitId, parts: &[(usize, De
     let key = h.key.or_else(|| record(&h.author).and_then(|r| r.key_actor().map(osis_base::ActorKeys::id))).unwrap_or(KeyActorId([0; 32]));
     let retains = h.role.as_ref().map_or(&[][..], |r| &r.retains);
     let ops: Vec<GrantOp> = PermParts::of(h, parts).grants.iter().flat_map(|(ai, es)| grant_ops(&t, retains, es, Owned::of(h, id, *ai).as_ref())).collect();
-    let granted: BTreeSet<Actor> = ops.iter().filter(|o| o.grant.is_some_and(|g| g.role >= Role::Read)).map(|o| o.actor).collect();
     let bodies: Vec<(&str, &Fragment)> = parts.iter().filter_map(|(ai, d)| Some((h.aspects.get(*ai)?.ak.as_str(), d.fragment()))).collect();
     let said = crate::keys::Part::said(t, &bodies);
-    let mint = record(&t).and_then(|r| r.mint_admin());
     let kind = |a: &osis_commit::AspectEntry| {
         let needs = match a.ak.as_str() {
             // a destruction's: read by its item
             ak if grant_ak(ak) || ak == osis_commit::retention::PURGE => return PartKind::None,
             osis_commit::retention::ACTOR if said.actor == Some(false) => return PartKind::Close,
-            // boxes beside a grant are there only where it applies (spec/keys.md §1 Who adds), so say nothing alone: else
-            // whoever reads could have any grant taken
-            ak if crate::keys::only_added(ak) && !said.needs_write(&granted, mint) => return PartKind::None,
             ak => required_role(ak),
         };
         PartKind::Delta(Delta { aspect: a.ak.clone(), needs, purge_author: 0, class: DeltaClass::RoleClass })
@@ -658,6 +653,20 @@ pub(crate) fn unmaking(core: &State, id: &CommitId, a: &osis_commit::AspectEntry
     a.ak.as_str() == osis_commit::retention::ACTOR && core.ix.said.get(id).is_some_and(|p| p.actor == Some(false))
 }
 
+/// The deltas of commit `id` as they are judged in the reading `tl`: what adds boxes for the grants beside it alone needs
+/// read where those apply (spec/keys.md §1 Who adds).
+pub(crate) fn judged_by(core: &State, tl: &osis_perm::Timeline, id: &CommitId, h: &Header, view: &View) -> osis_perm::paths::Commit {
+    let mut c = read(core, id, h, view, false).deltas();
+    if core.boxes_its_grants(tl, id) {
+        for p in &mut c.parts {
+            if let PartKind::Delta(d) = &mut p.kind && crate::keys::only_added(d.aspect.as_str()) {
+                d.needs = Role::Read;
+            }
+        }
+    }
+    c
+}
+
 /// `reading_of`; without `carries`, what a snapshot carries and what carries the commit are left
 /// out: judging the commit's own deltas reads neither (`Judge::by_path`), and listing them
 /// costs O(the commits carried).
@@ -694,12 +703,7 @@ fn read(core: &crate::engine::State, id: &CommitId, h: &Header, view: &View, car
         } else {
             DeltaClass::Plain
         };
-        let needs = if crate::keys::only_added(ak) {
-            core.ix.said.get(id).map_or(Role::Write, |p| core.keys_need(id, p))
-        } else {
-            required_role(ak)
-        };
-        parts.push(Part { on: a.tid, path, direct, kind: PartKind::Delta(Delta { aspect: a.ak.clone(), needs, purge_author, class }) });
+        parts.push(Part { on: a.tid, path, direct, kind: PartKind::Delta(Delta { aspect: a.ak.clone(), needs: required_role(ak), purge_author, class }) });
     }
     if !void {
         for item in &h.purge {
@@ -791,13 +795,9 @@ impl<'a> Judge<'a> {
         }
         // a point query over what is held, the commit itself held yet or not: a commit is judged
         // as it applies, before the walk takes it
-        // boxes that need read alone are there only where the grants they are for apply
-        // (spec/keys.md §1 Who adds)
-        if crate::keys::only_added(ak) && core.ix.said.get(id).is_some_and(|p| core.keys_need(id, p) == Role::Read) && !core.grants_apply(id) {
-            return false;
-        }
-        let c = self.readings.entry(*id).or_insert_with(|| read(core, id, h, view, false).deltas());
-        matches!(core.timelines().verdicts(id).judge(c, ai as u32), Some(Content::Valid(_)))
+        let tl = core.timelines().verdicts(id);
+        let c = self.readings.entry(*id).or_insert_with(|| judged_by(core, tl, id, h, view));
+        matches!(tl.judge(c, ai as u32), Some(Content::Valid(_)))
     }
 }
 

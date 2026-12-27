@@ -3,7 +3,7 @@
 //! keys this node opens there. Every answer is a function of the state, kept while what it read
 //! stands.
 
-use super::{Part, Secret};
+use super::Secret;
 use crate::engine::{State, thing_run};
 use osis_base::memo::{Cutoff, Memo};
 use osis_base::{Actor, CommitId, KeyId, Role, Tid};
@@ -27,7 +27,7 @@ pub(crate) struct Views {
     /// `State::derived_keys`.
     derived: Memo<Tid, Arc<BTreeMap<KeyId, (KeyId, ReadKey)>>> = "keys: derived",
     /// `State::unspent`.
-    unspent: Cutoff<Tid, Arc<BTreeSet<KeyId>>> = "keys: unspent",
+    unspent: Cutoff<Tid, Arc<Unspent>> = "keys: unspent",
     /// `State::rotation_why`.
     whys: Cutoff<Tid, Option<Why>> = "keys: due",
     /// `State::role_there`.
@@ -70,6 +70,14 @@ pub(crate) struct Reading {
     made: BTreeMap<KeyId, BTreeSet<CommitId>>,
 }
 
+/// What is kept of a thing's keys (spec/keys.md §9).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Unspent {
+    keys: BTreeSet<KeyId>,
+    /// `ThingKeys::failing`.
+    failing: BTreeMap<CommitId, bool>,
+}
+
 /// Whose reading of the role commits: this node's (none), or a side's of a fork.
 type Side<'a> = Option<&'a crate::sides::SideWalk>;
 
@@ -100,7 +108,7 @@ impl State {
     fn key_part_valid(&self, by: Side<'_>, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
         match by {
             None => m.valid_at(ai),
-            Some(w) => u32::try_from(ai).ok().and_then(|ai| w.tl.judge(&crate::apply::validity::reading_of(self, c, &m.header, &m.view).deltas(), ai)).is_some_and(|x| matches!(x, osis_perm::paths::Content::Valid(_))),
+            Some(w) => u32::try_from(ai).ok().and_then(|ai| w.tl.judge(&crate::apply::validity::judged_by(self, &w.tl, c, &m.header, &m.view), ai)).is_some_and(|x| matches!(x, osis_perm::paths::Content::Valid(_))),
         }
     }
 
@@ -157,8 +165,9 @@ impl State {
             if own == Counts::Yes {
                 records.for_each(|(k, _)| good.entry(*k).or_default().extend([*c]));
             }
+            let gone = m.view.aspect(t, "secrets.0").and_then(|ai| m.dropped(ai)).is_some_and(|d| d.why == crate::engine::DropFor::Spent);
             heard.said.push(match part {
-                Some(p) => osis_keys::Said::of(own, *c, &r.supersedes, &p.keys, &p.boxes, found),
+                Some(p) => osis_keys::Said { gone, ..osis_keys::Said::of(own, *c, &r.supersedes, &p.keys, &p.boxes, found) },
                 None => osis_keys::Said { own, supersedes: r.supersedes.clone(), ..Default::default() },
             });
         }
@@ -552,14 +561,14 @@ impl State {
 
     // ---- what is kept ----
 
-    /// The unspent keys of `t` (spec/keys.md §9): its tips, and those a box at an unspent key of a thing
-    /// held here is sealed to.
-    pub(crate) fn unspent(&self, t: &Tid) -> Arc<BTreeSet<KeyId>> {
+    /// What is kept of `t`'s keys here, by this node's reading and by that of every side of a fork it holds: a store serves
+    /// every side, and a reader may take another.
+    fn unspent(&self, t: &Tid) -> Arc<Unspent> {
         sure(Cutoff::get_in(&mut &*self, |s| &s.keys.unspent, t, |s, t| Ok(Arc::new(s.read_unspent(t)))))
     }
 
-    fn read_unspent(&self, t: &Tid) -> BTreeSet<KeyId> {
-        let mut out = BTreeSet::new();
+    fn read_unspent(&self, t: &Tid) -> Unspent {
+        let mut out = Unspent::default();
         let mut seen = BTreeSet::from([*t]);
         // the things `t` reads, and those that read by them, whose boxes may name its keys
         let mut go: Vec<Tid> = self.ix.held.named_on(t).copied().collect();
@@ -568,45 +577,35 @@ impl State {
                 go.extend(self.ix.held.named_on(x).copied());
             }
         }
-        let world = self.key_world(seen.iter().copied(), |x| self.thing_keys(x));
-        out.extend(osis_keys::unspent(&world).remove(t).unwrap_or_default());
-        // and what any side of a fork held here keeps: a store serves every side, and a reader may take another
+        let mut keep = |world: World| {
+            out.keys.extend(osis_keys::unspent(&world).remove(t).unwrap_or_default());
+            out.failing.extend(world.get(t).into_iter().flat_map(|k| &k.failing));
+        };
+        keep(self.key_world(seen.iter().copied(), |x| self.thing_keys(x)));
         let forks = self.forks_reaching(t);
         if !forks.is_empty() {
-            for w in self.side_walks(&forks).iter() {
-                let world = self.key_world(seen.iter().copied(), |x| self.keys_on(w, x));
-                out.extend(osis_keys::unspent(&world).remove(t).unwrap_or_default());
-            }
+            self.side_walks(&forks).iter().for_each(|w| keep(self.key_world(seen.iter().copied(), |x| self.keys_on(w, x))));
         }
         out
     }
 
-    /// Whether what held role commit `c` writes of keys is spent: its parts go (spec/keys.md §9).
-    pub(crate) fn keys_spent(&self, c: &CommitId) -> bool {
+    /// Whether part `ak` of held role commit `c`, one that writes keys, goes as spent (spec/keys.md §9).
+    /// Invariant: what says that a key does not count never goes, or the key would count again: its record, with what
+    /// it is sealed to, and for a derived one its boxes too, as they decide the role its part needs.
+    pub(crate) fn keys_spent(&self, c: &CommitId, ak: &str) -> bool {
         let Some(p) = self.ix.said.get(c) else { return false };
-        let at = p.at();
-        !at.is_empty() && self.unspent(&p.thing).is_disjoint(&at)
+        let (at, kept) = (p.at(), self.unspent(&p.thing));
+        !at.is_empty() && kept.keys.is_disjoint(&at) && !kept.failing.get(c).is_some_and(|derived| *derived || ak == "keys.0")
     }
 
-    /// Whether the keys parts `p` of a commit need write, or read alone (spec/keys.md §1 Who adds), by
-    /// what its own grants as written give.
-    pub(crate) fn keys_need(&self, c: &CommitId, p: &Part) -> Role {
-        let granted = self.granted_by(c);
-        if p.needs_write(&granted, self.mint_admin(&p.thing)) { Role::Write } else { Role::Read }
-    }
-
-    /// Whether every grant write of held commit `c` giving read or above applies.
-    pub(crate) fn grants_apply(&self, c: &CommitId) -> bool {
-        let tl = self.timelines().verdicts(c);
+    /// Whether all that held role commit `c` adds to its thing's keys is for the actors its own grant writes give read or
+    /// above, and those apply in the reading `tl` (spec/keys.md §1 Who adds).
+    pub(crate) fn boxes_its_grants(&self, tl: &osis_perm::Timeline, c: &CommitId) -> bool {
+        let Some(p) = self.ix.said.get(c).filter(|p| p.keyed()) else { return false };
         let ops = self.ix.held.grant_commit(c).map(|r| r.ops.as_slice()).unwrap_or_default();
-        let gives = |g: &Option<osis_perm::Grant>| g.is_some_and(|g| g.role >= Role::Read);
-        (0u32..).zip(ops).filter(|(_, o)| gives(&o.grant)).all(|(i, _)| tl.is_applied(&osis_perm::WriteId(*c, i)))
-    }
-
-    /// The actors the grant writes of held commit `c` give read or above.
-    pub(crate) fn granted_by(&self, c: &CommitId) -> BTreeSet<Actor> {
-        let ops = self.ix.held.grant_commit(c).map(|r| r.ops.as_slice()).unwrap_or_default();
-        ops.iter().filter(|o| o.grant.is_some_and(|g| g.role >= Role::Read)).map(|o| o.actor).collect()
+        let gives = |o: &osis_perm::GrantOp| o.grant.is_some_and(|g| g.role >= Role::Read);
+        let granted: BTreeSet<Actor> = ops.iter().filter(|o| gives(o)).map(|o| o.actor).collect();
+        !osis_keys::needs_write(&p.keys, &p.boxes, &p.history, &granted, self.mint_admin(&p.thing)) && (0u32..).zip(ops).filter(|(_, o)| gives(o)).all(|(i, _)| tl.is_applied(&osis_perm::WriteId(*c, i)))
     }
 }
 

@@ -472,6 +472,11 @@ impl<S: Store> Timeline<S> {
         self.held_on(t).filter(|(w, _, o)| o.grant.is_some() && self.could(w)).map(|x| x.2.actor)
     }
 
+    /// Whether a held grant write on `t` that could have applied names `actor`.
+    pub fn once_named(&self, t: &Tid, actor: &Actor) -> bool {
+        self.held_on_by(*t, *actor).any(|(w, _, _)| self.could(&w))
+    }
+
     /// Whether the settled walk applies `w`.
     pub fn is_applied(&self, w: &WriteId) -> bool {
         matches!(self.status(w), Some(Status::Applied | Status::MayGrant))

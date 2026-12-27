@@ -25,7 +25,7 @@ pub struct Record {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ThingKeys {
     /// Every key a held commit's header supersedes: kept for good, so a key is known to be old by it
-    /// however few records are left.
+    /// however few records are left. And each that counts again once its boxes went as spent (spec/keys.md §9).
     pub superseded: BTreeSet<KeyId>,
     pub records: BTreeMap<KeyId, Record>,
     /// Per key, each box that is there: its actor and, for a thing actor, the keys of it that it is sealed to.
@@ -36,6 +36,8 @@ pub struct ThingKeys {
     pub frozen: BTreeSet<KeyId>,
     /// Those with a held record that do not count, with it.
     pub failed: BTreeMap<KeyId, Record>,
+    /// The role commits whose record of a key does not make it count, each with whether the key is a derived one's.
+    pub failing: BTreeMap<CommitId, bool>,
     /// Per key, the boxes its own commit or a valid part names that are not there: at a key that does not count, or
     /// sealed to one.
     pub unsound: BTreeMap<KeyId, BTreeSet<Box>>,
@@ -58,7 +60,11 @@ impl ThingKeys {
     pub fn add(&mut self, said: &Said, counts: Counts, key: impl Fn(&Tid, &KeyId) -> Counts) {
         if counts == Counts::Yes {
             self.superseded.extend(&said.supersedes);
-            for (k, r) in &said.records {
+            // Invariant: nobody writes under a key whom it is boxed to is not known of
+            if said.gone {
+                self.superseded.extend(said.records.keys());
+            }
+            for (k, r) in said.records.iter().filter(|_| !said.gone) {
                 self.records.entry(*k).or_insert_with(|| r.clone()).commits.extend(&r.commits);
             }
         }
@@ -73,6 +79,7 @@ impl ThingKeys {
         }
         if counts != Counts::Yes {
             self.failed.extend(said.records.iter().map(|(k, r)| (*k, r.clone())));
+            self.failing.extend(said.records.values().flat_map(|r| r.commits.iter().map(|c| (*c, r.derived))));
         }
     }
 

@@ -910,6 +910,11 @@ impl<'a> On<'a> {
         self.stamps.read(&Read::Held(self.thing));
         self.tl.ever_granted(&self.thing).collect()
     }
+    /// Whether a grant write on it that could have applied names `actor` (`Timeline::once_named`).
+    pub fn once_named(&self, actor: &Actor) -> bool {
+        self.stamps.read(&Read::Held(self.thing));
+        self.tl.once_named(&self.thing, actor)
+    }
     /// Whether those of a held commit's ends stand, `closes` its closing parts (`Timeline::stands`).
     pub fn stands(&self, id: &CommitId, closes: &[u32]) -> bool {
         self.stamps.read(&Read::Held(self.thing));

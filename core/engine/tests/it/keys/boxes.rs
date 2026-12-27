@@ -198,7 +198,6 @@ fn the_lies_of_a_writer() {
 // One more lie: a box sealed to a key of N that a reader of N made, which counts for nothing. Who holds M sees the key
 // fail by it, and so does who has M's permissions unit alone.
 #[test]
-#[ignore = "bug, issues/a-failed-key-dropped-counts-again.md"]
 fn a_box_sealed_to_a_key_that_fails() {
     let mut w = written();
     // a writer of N once, removed since: its key could have applied, and fails
@@ -221,6 +220,84 @@ fn a_box_sealed_to_a_key_that_fails() {
     w.nodes[0].engine.rotate_now(&m).unwrap();
     w.tell();
     w.alike("M", 0, &[4], "after a rotation");
+}
+
+/// The parts node `i` holds of role commit `c`.
+fn parts_held(w: &mut World, i: usize, c: &CommitId) -> Vec<String> {
+    let b = CommitBlob::decode(&w.nodes[i].engine.package(c).unwrap().unwrap().bytes).unwrap();
+    b.parts.iter().map(|p| b.header.aspects[p.ai].ak.to_string()).collect()
+}
+
+// spec/keys.md §9: what goes of a key that does not count is its boxes. Once it counts again nobody writes under it, as
+// whom it is boxed to is not known any more: the next writer makes another, and all who may read on.
+#[test]
+fn a_key_that_counts_again_once_its_boxes_went() {
+    let mut w = World::new(6);
+    w.make(&["t"]);
+    w.given(&[("t", "#1", Admin), ("t", "#2", Admin), ("t", "#3", Read), ("t", "#4", Write), ("t", "#5", Read)]);
+    let t = w.things["t"];
+    w.gone.extend(0..6);
+    // #2 removes #1, which removes #3 unheard; #0, having heard neither, removes #2, so that one's removal falls
+    let ends_1 = w.aside(2, |w| w.removes(2, "t", "#1"));
+    let ends_3 = w.aside(1, |w| w.removes(1, "t", "#3"));
+    let ends_2 = w.aside(0, |w| w.removes(0, "t", "#2"));
+    let k = *w.keys_at(1, "t").first().unwrap();
+    for p in ends_1.iter().chain(&ends_3) {
+        w.serves(4, p).unwrap();
+    }
+    assert!(!w.keys_at(4, "t").contains(&k));
+    assert_eq!(parts_held(&mut w, 4, &ends_3[0].id), ["keys.0", "roles.0"]);
+    for p in &ends_2 {
+        w.serves(4, p).unwrap();
+    }
+    assert_eq!(w.role(4, "t", "#3"), None, "the removal that made it stands again");
+    assert!(!w.keys_at(4, "t").contains(&k) && !w.nodes[4].engine.may_encrypt(&t));
+    w.gone.clear();
+    w.gone.insert(1);
+    let c = w.writes(4, "t", "on").unwrap();
+    w.tell();
+    assert!(!w.hears(3, &c));
+    assert_eq!([0, 4, 5].map(|i| w.reads(i, "t")), [(); 3].map(|()| Some("on".into())));
+}
+
+// spec/keys.md §1 Who adds, §9: a reader that may grant boxes, beside its grant, one it grants nothing: its part needs
+// write. That is told by its boxes, so they stay with the record of the derived key that fails by it.
+#[test]
+fn a_box_for_another_beside_a_grant_is_judged_as_long_as_its_commit() {
+    use crate::common::forge::{signed, swap};
+    let mut w = World::new(3);
+    w.make(&["M"]);
+    let (m, one) = (w.things["M"], w.actor("#1"));
+    let pass = w.nodes[0].engine.open_pass();
+    w.show(0, one.thing().unwrap());
+    w.nodes[0].engine.grant(&m, one, &ct::Grant { may_grant: true, ..grant(Read) }).unwrap();
+    w.nodes[0].engine.close_pass(pass).unwrap();
+    w.grants(0, "M", "#2", Read);
+    w.mint("t", "M");
+    let t = w.things["t"];
+    let [who, other] = [6, 7].map(|n| osis_crypto::KeyActor::from_seed(&osis_crypto::Secret32::from_bytes([n; 32])).keys().clone());
+    let made = w.aside(1, |w| drop(w.nodes[1].engine.grant(&t, Actor::Key(who.id()), &ct::Grant { keys: Some(who.clone()), ..grant(Read) }).unwrap()));
+    let honest = CommitBlob::decode(&made[0].bytes).unwrap();
+    let h = &honest.header;
+    let osis_commit::Paths::One(path) = &h.path else { panic!() };
+    let mut cb = osis_commit::CommitBuilder::new(h.kind, h.ts, h.author, path.clone(), h.form);
+    cb.role = h.role.clone();
+    for p in &honest.parts {
+        let a = &h.aspects[p.ai];
+        let delta = osis_base::decode(&p.delta, &osis_base::Limits::DEFAULT).unwrap();
+        let delta = if a.ak.as_str() == "secrets.0" { swap(&delta, &who.id().0, &other.id().0) } else { delta };
+        cb.aspects.push(osis_commit::AspectWrite::new(t, a.ak.clone(), a.lo, a.hi, osis_base::encode(&delta)));
+    }
+    let forged = signed(&mut w.nodes[1].engine, cb).unwrap();
+    let pack = Package { id: forged.id(), bytes: forged.encode(), ..made[0].clone() };
+    for (pack, valid) in [(&made[0], true), (&pack, false)] {
+        for i in [0, 2] {
+            let mut p = w.nodes[i].copy().unwrap();
+            p.receive(pack).unwrap();
+            let at = forged.header.aspects.iter().position(|a| a.ak.as_str() == "keys.0").unwrap();
+            assert_eq!(p.engine.part_valid(&pack.id, at), Some(valid), "node {i}");
+        }
+    }
 }
 
 // A ring of two and of three, rotated by a writer of X that holds X alone: X's new key is boxed to none whose current

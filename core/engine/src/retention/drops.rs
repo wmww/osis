@@ -38,12 +38,12 @@ pub(crate) fn table(subjects: &crate::engine::maps::JSet<Part>) -> Table {
 /// floor, a value part listed to it, `listing::Ends`), each read from the header alone. A fire
 /// with no floor goes as its aspect's history cursor passes it (`leaving`).
 pub(crate) fn subject(m: &Meta, ai: usize) -> bool {
-    m.is_dropped(ai) || !m.valid_at(ai) || keyed(m, ai) || m.header.ends(ai).is_some() || osis_commit::retention::purge_keep_until(&m.header).is_some()
+    m.is_dropped(ai) || !m.valid_at(ai) || keyed(m, ai).is_some() || m.header.ends(ai).is_some() || osis_commit::retention::purge_keep_until(&m.header).is_some()
 }
 
-/// Whether part `ai` of `m` writes keys, which goes once each key it writes at is spent (spec/keys.md §9).
-fn keyed(m: &Meta, ai: usize) -> bool {
-    m.view.aspects.get(ai).is_some_and(|a| crate::keys::only_added(a.ak.as_str()))
+/// The AK of part `ai` of `m` where it writes keys, which goes once they are spent (`State::keys_spent`).
+fn keyed(m: &Meta, ai: usize) -> Option<&str> {
+    m.view.aspects.get(ai).map(|a| a.ak.as_str()).filter(|ak| crate::keys::only_added(ak))
 }
 
 /// The drop verdict of part `k` (the module doc): a dropped part stays dropped for its reason
@@ -61,7 +61,7 @@ pub(crate) fn judge(j: &Judge<'_, '_>, k: &Part) -> Option<DropFor> {
         Some(d) if stands(st, c, m, ai, d) => Some(d.why),
         Some(_) => [DropFor::Invalid, DropFor::Other, DropFor::Destroyed, DropFor::Spent].into_iter().find(|w| other_stands(st, c, m, ai, *w)),
         None if (m.holds(ai) || m.missing(ai)) && super::drops_invalid(st, c, m, ai) => Some(DropFor::Invalid),
-        None if m.holds(ai) && keyed(m, ai) && st.keys_spent(c) => Some(DropFor::Spent),
+        None if m.holds(ai) && keyed(m, ai).is_some_and(|ak| st.keys_spent(c, ak)) => Some(DropFor::Spent),
         None => (m.holds(ai) && floor_due(st, &m.header, ai) || expiry_due(st, c, m, ai)).then_some(DropFor::Other),
     }
 }

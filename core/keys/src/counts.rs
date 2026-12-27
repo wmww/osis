@@ -27,6 +27,8 @@ pub struct Said {
     pub own: Counts,
     /// The keys its header supersedes: kept however much of its parts is gone.
     pub supersedes: Vec<KeyId>,
+    /// Its `secrets.0` went here as spent: whom its keys are boxed to is not known any more.
+    pub gone: bool,
     pub records: BTreeMap<KeyId, Record>,
     pub boxes: Vec<BoxOf>,
     /// Per key, the keys whose secrets its history entry holds.
@@ -46,6 +48,7 @@ impl Said {
         Said {
             own,
             supersedes: supersedes.to_vec(),
+            gone: false,
             records: keys.records.iter().map(|(id, r)| (*id, record(r))).collect(),
             boxes: sealed.chain(others).map(|(b, to)| BoxOf { key: b.key, actor: b.actor, to, untrue: untrue.boxes.get(b) == Some(&false) }).collect(),
             carries: keys.carries.clone(),
