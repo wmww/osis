@@ -8,7 +8,7 @@
 - **Nobody is locked out**: once a writer holding a current key and an actor's grant of read has acted, that actor opens it. A hostile writer can make a key its readers cannot open: the next honest writer to act that does not open it replaces it. A false box to a party that may not write is seen by that party alone, and stands until the next rotation.
 - **No history without history**: an actor granted without history reads the current state and no commit written before its grant. A write concurrent with the grant reaches it once a writer holding that write syncs.
 - **Lost is dropped**: a node that loses read on a thing drops its keys and content, except a read-only copy it retains.
-- **Growth**: what a thing keeps of its keys grows with the number of its rotations, their headers and about a hundred bytes each, and with its actors, never with their product.
+- **Growth**: what a thing keeps of its keys grows with the number of its rotations, their headers and about a hundred bytes each, and with its actors, never with their product, but for a key sealed to one that others have not heard of (§7): each reader granted later is boxed at it. A writer can make any number of those while it may write.
 
 ## 1. Keys and records
 - The **read key** of a thing is a 32-byte secret. Its content is encrypted under it. Nothing else a role gives is secret. A rotation (§5) makes a new one; the earlier ones still open what was written under them.
@@ -105,12 +105,14 @@ A floor keeps earlier keys from an actor granted without history.
 - A key whose record is gone (§9) counts as having the greatest floor of a key that carries it.
 
 ## 9. Spent keys
-- A **tip** of X is a current key, or a superseded one whose secret no tip of a greater `n` carries (ties to the greater ID). With no floors the current keys are the only tips. A floor leaves a tip behind it, for those who may read from before.
+- A **tip** of X is a current key, or a superseded one whose secret no tip of a greater `n` carries (ties to the greater ID). With no floors, and no key that §7 bars for one not heard of, the current keys are the only tips. A floor leaves a tip behind it, for those who may read from before.
+- A key that does not count is a tip too where a held section names it and it may be carried but for a key not heard of (§7), or where a valid part adds a box at it. The commit recording it goes with it (spec/validity.md §4 What gives).
+- An actor boxed at a tip that is not current, by the key's own commit or a valid part, is boxed there no second time, whatever that box is sealed to: what it is sealed to may be held back with a removal.
 - A key is **unspent** while it is a tip, or a box at an unspent key, of X or of another thing, is sealed to it; else it is **spent**.
 - A key is unspent while it is on any side of a fork the node holds (spec/validity.md §5.2): a blind store serves every side, and a reader may take another.
 - A frozen key is unspent. A key that does not count is spent unless a held section names it and no tip carries it.
 - A node drops a role commit's `keys.0` and `secrets.0` parts once every key they write at is spent, keeps its header and its other parts, and hands it on so.
-- So a reading actor reads all it may from the tips alone: each is boxed to it, or its floor forbids it.
+- So a reading actor reads all it may from the tips alone: each is boxed to it, or its floor forbids it. An actor boxed by a key it does not open reads what is under that tip once a writer that heard of the key carries it.
 - A spent key needed again, because the rotation that spent it counts no more, is not looked for: no current key is left, or one is lacking, and the next writer rotates (§4 Due). Its nodes still hold its secret, so its history goes on.
 
 ## 10. Writing and passing on

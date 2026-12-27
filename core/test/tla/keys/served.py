@@ -16,8 +16,11 @@ Properties of `sign`, V taking its own reading (a blind store: every side):
            too once it lacks more: who holds an end back gains nothing over holding the key back with it
   GetsIn   an honest peer whose own reading gives it a role V may read is served, once it hands V the permissions
            units on its path, whatever V held
+  Asks     a peer that wants T, and so names beside it only the units of the actors it acts through, is served
+           wherever one naming every unit it holds would be, at any depth
 Rules known to be wrong, each refused: `word` (the path the peer claims is believed), `ever` (a grant that ever
-stood serves), `nohand` (the peer hands nothing over), and `kem` itself, for what it costs.
+stood serves), `nohand` (the peer hands nothing over), `near` (one that wants T names only the unit its own
+grant is on), and `kem` itself, for what it costs.
 Not modelled: T's own grants (RosterServed.tla), the walk (a side is a set of ends), floors.
 Run: python3 served.py
 """
@@ -95,6 +98,16 @@ def role(cs, who, ever=False):
     return min(max(ways, key=RANK.get), "read", key=RANK.get)
 
 
+def through(cs, who):
+    """The actors `who` acts through, as it reads them: those that give it a role, directly or by another."""
+    m, n = grants(cs, "M"), grants(cs, "N")
+    return ({"N"} if n.get(who) else set()) | ({"M"} if m.get(who) or m.get("N") and n.get(who) else set())
+
+
+def near(cs, who):
+    return {"N"} if grants(cs, "N").get(who) else through(cs, who)
+
+
 def current(cs, unit):
     over = {k for x in cs for k in x["over"]}
     return {x["key"] for x in cs if x["unit"] == unit and x["key"] and x["key"] not in over}
@@ -123,7 +136,7 @@ def kem(story, held, side, keys):
 
 
 def run():
-    fails = {r: {} for r in ("sign", "word", "ever", "nohand", "kem")}
+    fails = {r: {} for r in ("sign", "word", "ever", "nohand", "near", "kem")}
     more, n = {}, 0
 
     def fail(rule, prop, where):
@@ -158,6 +171,12 @@ def run():
                             if role(reading(story, mine, s), who) is None or who == "P":
                                 continue
                             both = held | mine
+                            # it asks: only the units it acts through go beside the thing wanted
+                            for rule, units in (("sign", through), ("near", near)):
+                                told = held | {i for i in mine if story[i]["unit"] in units(reading(story, mine, s), who)}
+                                for x in sides(story, both):
+                                    if x == "AB" and role(reading(story, told, x), who) != role(reading(story, both, x), who):
+                                        fail(rule, "Asks", f"{here}; {who} holds {sorted(mine)}")
                             # V on another side than the peer owes it nothing; a store serves every side
                             fits = [x for x in sides(story, both) if "AB" in (x, s) or x == s]
                             if role(reading(story, both, fits[0]), who) is None:
@@ -173,7 +192,7 @@ def run():
 
 
 if __name__ == "__main__":
-    want = {"sign": set(), "word": {"NoWrong"}, "ever": {"NoWrong"}, "nohand": {"GetsIn"}, "kem": {"NoWrong", "GetsIn"}}
+    want = {"sign": set(), "word": {"NoWrong"}, "ever": {"NoWrong"}, "nohand": {"GetsIn"}, "near": {"Asks"}, "kem": {"NoWrong", "GetsIn"}}
     fails, more, n = run()
     for rule, f in fails.items():
         print(f"{rule:7}", "; ".join(f"FAILS {p} ({w})" for p, w in f.items()) or f"pass ({n} holdings of V)")

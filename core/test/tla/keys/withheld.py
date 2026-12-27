@@ -28,7 +28,20 @@ Properties:
   Live    W is never stopped from rotating
   NoGain  C never comes to open K1 or KY: W neither boxes it there nor carries them at a key it boxes C at
           (a key W makes itself may box C: the server could have shown W nothing)
-Run: python3 withheld.py   (spec passes; untold fails Live; the others fail NoGain)
+
+Then a key KY that no history may carry, as what it is sealed to was not heard of (`tips`). KY's commit counts, or
+it fell with who made it, or it rests on an end that stands on the other side of a fork, which took S's read of Y. X
+is boxed at KY by a key that is heard of, or held back with C's removal from X, or made up by a hostile writer; W
+cannot tell the last two apart. L is granted Y later, by a grant of its own. Rules for such a key that content names:
+  spec      it is a tip where not heard of is all that bars it: boxed to a reading actor with no box there, and the
+            commit that records it goes with it though it fell
+  lost      only a key that counts is a tip
+  reseal    a tip is boxed anew to an actor whose box there is sealed to no current key
+  anyside   a tip whatever end it rests on
+  unproved  its commit goes with no unit once it fell: L cannot check the key its box holds
+  NoGain  as above, for C and for S
+  Reads   L reads what was written under KY, but where the other side made it
+Run: python3 withheld.py   (spec passes; untold fails Live; lost and unproved fail Reads; the others fail NoGain)
 """
 import itertools
 import sys
@@ -97,8 +110,34 @@ def run(rule):
     return f"{rule:8} pass ({n} showings)"
 
 
+def tips(rule):
+    n = boxes = 0
+    for ky, x_at in itertools.product(("counts", "fell", "elsewhere"), ("heard", "held back", "made up")):
+        n += 1
+        where = f"KY {ky}, X boxed by a key {x_at}"
+        # all W sees: how KY stands, and whether the key X is boxed by was heard of
+        heard = x_at == "heard"
+        carried = heard and ky != "elsewhere"
+        tip = not carried and (ky == "counts" or rule != "lost" and (ky == "fell" or rule == "anyside"))
+        boxed = {"L", "S"} if tip else set()  # S has no box there where the end KY rests on took its read
+        if tip and rule == "reseal":
+            boxed.add("X")
+        boxes += tip
+        # X's current key here is one C opens where its removal is held back
+        if x_at == "held back" and (carried or "X" in boxed):
+            return f"{rule:8} FAILS NoGain (C): {where}"
+        if ky == "elsewhere" and (carried or "S" in boxed):
+            return f"{rule:8} FAILS NoGain (S): {where}"
+        shown = ky == "counts" or rule != "unproved"
+        if ky != "elsewhere" and not (carried or "L" in boxed and shown):
+            return f"{rule:8} FAILS Reads: {where}"
+    return f"{rule:8} pass ({n} keys, {boxes} of them a box for each later reader)"
+
+
 if __name__ == "__main__":
     want = {"spec": "pass", "untold": "Live", "absent": "NoGain", "thawed": "NoGain (K1)", "alone": "pending", "unheard": "not heard"}
     out = {r: run(r) for r in want}
-    print("\n".join(out.values()))
-    sys.exit(0 if all(w in out[r] for r, w in want.items()) else 1)
+    late = {"spec": "pass", "lost": "Reads", "reseal": "NoGain (C)", "anyside": "NoGain (S)", "unproved": "Reads"}
+    outs = {r: tips(r) for r in late}
+    print("\n".join([*out.values(), "a key sealed to one not heard of:", *outs.values()]))
+    sys.exit(0 if all(w in out[r] for r, w in want.items()) and all(w in outs[r] for r, w in late.items()) else 1)
