@@ -143,7 +143,7 @@ fn held(role: Role) -> (World, Tid) {
     let mut w = contacts();
     let t = make(&mut w, 0, "hi");
     let bob = w.node(1).account.unwrap();
-    w.told(0, t, bob, &ct::Grant { role, until: None, may_grant: false, retain: false, floor: None, keys: None, secret: None }).unwrap();
+    w.told(0, t, bob, &ct::Grant { role, until: None, may_grant: false, retain: false, floor: None, keys: None }).unwrap();
     w.run();
     root_strong(&mut w, 1, t, true);
     (w, t)
@@ -437,6 +437,7 @@ fn keys(w: &mut World, i: usize, t: &Tid) -> std::collections::BTreeSet<osis_bas
 #[test]
 fn a_removal_from_a_reader_reaches_the_writer_with_its_new_keyset() {
     let (mut w, (t, bob, n3)) = reader_account();
+    w.expect_lost(3);
     let before = keys(&mut w, 0, &t);
     let node3 = w.engine(n3).tid();
     let removal = *w.write(1, |e| e.lower(&bob, &osis_engine::flows::Lowering { actor: node3.into(), new: None, retain: None })).unwrap().commits.first().unwrap();

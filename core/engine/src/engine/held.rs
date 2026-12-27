@@ -618,6 +618,8 @@ struct TlStamps {
     /// The held deltas stated through each hop by receipt (`Timelines::stated_to`), ordered
     /// range stamps.
     stated: Stamps,
+    /// The grants a write of which comes or goes as one that could have applied (`Timelines::could_feed`).
+    could: Stamps,
 }
 
 impl Default for TlStamps {
@@ -632,6 +634,7 @@ impl Default for TlStamps {
             verdicts: Stamps::named("timelines: verdicts").restored(),
             history: Stamps::named("timelines: history").restored(),
             stated: Stamps::named("timelines: stated").restored(),
+            could: Stamps::named("timelines: could").restored(),
         }
     }
 }
@@ -648,8 +651,8 @@ impl TlStamps {
             Read::Verdicts(_) => &self.verdicts,
         }
     }
-    fn all(&self) -> [&Stamps; 9] {
-        [&self.whole, &self.into, &self.held, &self.things, &self.known, &self.closed, &self.verdicts, &self.history, &self.stated]
+    fn all(&self) -> [&Stamps; 10] {
+        [&self.whole, &self.into, &self.held, &self.things, &self.known, &self.closed, &self.verdicts, &self.history, &self.stated, &self.could]
     }
     fn read(&self, r: &Read) {
         self.of(r).read(r);
@@ -972,6 +975,21 @@ impl Timelines {
         self.of.things()
     }
 
+    /// A cursor over the grants a write of which comes or goes as one that could have applied from now on: what a
+    /// refused role commit waits for (`Ingested::Refused`).
+    pub fn could_feed(&self) -> osis_base::memo::Feed<(Actor, Tid)> {
+        self.stamps.could.feed()
+    }
+
+    /// `grants`, each with a number that moves as `could_feed` names it.
+    pub(crate) fn could_at(&self, grants: BTreeSet<(Actor, Tid)>) -> Vec<((Actor, Tid), u64)> {
+        let at = |e: &(Actor, Tid)| {
+            self.stamps.could.read(e);
+            self.stamps.could.stamp(e)
+        };
+        grants.into_iter().map(|e| (e, at(&e))).collect()
+    }
+
     /// Stamps what an update changed (`c`).
     fn moved(&mut self, c: &osis_perm::Changed) {
         // the whole of it as role state: a delta coming or going moves no grant write's
@@ -994,6 +1012,7 @@ impl Timelines {
         for t in c.held.iter().chain(&stood).chain(c.walk.could.iter().map(|x| &x.1)) {
             self.stamps.wrote(&Read::Held(*t), true);
         }
+        c.walk.could.iter().for_each(|e| self.stamps.could.wrote_added(e, true, true));
         for t in c.created.iter().copied().chain(c.grants().map(|(_, t)| t)) {
             self.stamps.wrote(&Read::Into(t), true);
         }

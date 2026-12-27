@@ -58,7 +58,7 @@ fn what_makes_a_rotation_due() {
     for (name, change, why, owed) in table {
         let (mut w, mut readers, mut author, mut open) = (plain(), Readers::from([(person(ME), 0), (thing(2), 0)]), true, ids(&[10]));
         change(&mut w, &mut readers, &mut author, &mut open);
-        let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| author, passed: &|_| true };
+        let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| author, passed: &|_| true, coming: &|_| false };
         assert_eq!(due(&w, &roster, Some(&|k| open.contains(k))), *why, "{name}");
         assert_eq!(missing(&w, &roster, |k| open.contains(k)).len(), *owed, "{name}");
         // what is owed, once added, is asked for no more
@@ -78,7 +78,7 @@ fn an_actor_is_left_out_while_its_keys_lead_back() {
     keyed(&mut w, 2, 20, 0, &[], &[(thing(1), &[10])]);
     keyed(&mut w, 1, 11, 0, &[10], &[(person(9), &[])]);
     let (mine, theirs) = (Readers::from([(thing(2), 0), (person(9), 0)]), Readers::from([(thing(1), 0)]));
-    let roster = |x: &'static Tid, r| Roster { thing: x, readers: r, author_reads: &|_| true, passed: &|_| true };
+    let roster = |x: &'static Tid, r| Roster { thing: x, readers: r, author_reads: &|_| true, passed: &|_| true, coming: &|_| false };
     const ONE: &Tid = &Tid::from_bytes([1; 15]);
     const TWO: &Tid = &Tid::from_bytes([2; 15]);
     assert_eq!(seal_at(&w, ONE, &key(11), &thing(2), 0), Some(Sealing::LeftOut));
@@ -96,7 +96,7 @@ fn an_actor_is_left_out_while_its_keys_lead_back() {
 fn a_skipped_record_leaves_no_old_key_current() {
     let mut w = plain();
     let readers = Readers::from([(person(ME), 0), (thing(2), 0)]);
-    let judge = |w: &World| due(w, &Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true, passed: &|_| true }, None);
+    let judge = |w: &World| due(w, &Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true, passed: &|_| true, coming: &|_| false }, None);
     take(of(&mut w, 2), commit(22), &[key(21)], &Keys::default(), None);
     assert_eq!(judge(&w), None, "its last header alone: what keeping every header prevents");
     take(of(&mut w, 2), commit(21), &[key(20)], &Keys::default(), None);
@@ -216,7 +216,7 @@ fn a_box_sealed_to_a_key_that_does_not_count_is_not_there() {
     let heard = |said: Vec<Said>, void: &[u8]| std::sync::Arc::new(shown(said, void, &[]));
     let w = world(&BTreeMap::from([(tid(1), heard(vec![made(10, &[(2, 20)]), added], &[])), (tid(2), heard(vec![made(20, &[])], &[])), (tid(3), heard(vec![made(31, &[])], &[30]))]));
     let readers = Readers::from([(thing(2), 0), (thing(3), 0)]);
-    let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true, passed: &|_| true };
+    let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true, passed: &|_| true, coming: &|_| false };
     assert_eq!(due(&w, &roster, None), None);
     assert_eq!(missing(&w, &roster, |_| true), vec![Seal { key: key(10), actor: thing(3), to: ids(&[31]) }]);
 }
@@ -415,7 +415,7 @@ fn fallen(named: bool, barred: bool, carries: &[u8]) -> World {
 #[test]
 fn a_fallen_key_only_an_unheard_one_bars_is_boxed() {
     let readers = Readers::from([(person(ME), 0), (person(7), 0), (person(8), 0), (thing(2), 0)]);
-    let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true, passed: &|_| true };
+    let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true, passed: &|_| true, coming: &|_| false };
     for (named, barred, carries, tip, kept) in [(true, true, &[][..], true, true), (true, false, &[], false, true), (true, true, &[10], false, false), (false, false, &[], false, false)] {
         let w = fallen(named, barred, carries);
         let what = format!("named {named}, barred {barred}, carried {carries:?}");

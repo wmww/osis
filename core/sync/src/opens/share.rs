@@ -23,7 +23,8 @@ pub(super) struct Set {
     by_actor: BTreeMap<By, BTreeSet<Unit>>,
     /// The things wanted.
     wants: BTreeSet<Tid>,
-    /// The permissions units of the actors this node acts through.
+    /// The permissions units, and those of the actors this node acts through.
+    open: BTreeSet<Unit>,
     acting: BTreeSet<Unit>,
     /// The held-set log: each unit's position, and the units by it. Logs have none.
     at: BTreeMap<Unit, u64>,
@@ -36,7 +37,7 @@ pub(super) struct Set {
 
 impl Default for Set {
     fn default() -> Set {
-        Set { naming: Stamped::new("opens: naming"), things: BTreeMap::new(), by_actor: BTreeMap::new(), wants: BTreeSet::new(), acting: BTreeSet::new(), at: BTreeMap::new(), log: BTreeMap::new(), end: 0, log_on: BTreeMap::new(), loaded: false }
+        Set { naming: Stamped::new("opens: naming"), things: BTreeMap::new(), by_actor: BTreeMap::new(), wants: BTreeSet::new(), open: BTreeSet::new(), acting: BTreeSet::new(), at: BTreeMap::new(), log: BTreeMap::new(), end: 0, log_on: BTreeMap::new(), loaded: false }
     }
 }
 
@@ -88,6 +89,10 @@ impl Set {
         }
         for x in g.difference(&f) {
             self.log_on.entry(*x).or_default().insert(s);
+        }
+        match now.is_some() && s.kind == UnitKind::Permissions {
+            true => drop(self.open.insert(s)),
+            false => drop(self.open.remove(&s)),
         }
         match now.as_ref().is_some_and(|n| n.acts) {
             true => drop(self.acting.insert(s)),
@@ -149,8 +154,8 @@ fn unit_of(kind: u8, t: Tid) -> Unit {
 }
 
 /// This side's class for S toward a peer served as `actors`, where it names it: the role the roster gives
-/// them is what S needs, read for a thing unit, sync for a kept one. A wanted thing is named to anyone; a log
-/// by what is shared alone (`log_class`).
+/// them is what S needs, read for a thing unit, sync for a kept one. A wanted thing is named to anyone; a
+/// permissions unit as `log_class` says.
 fn named_to(n: Option<&Naming>, s: &Unit, actors: &Roles) -> Option<SourceClass> {
     let n = n.filter(|_| s.kind != UnitKind::Permissions)?;
     let need = if s.kind == UnitKind::Thing { Role::Read } else { Role::Sync };
@@ -273,13 +278,18 @@ impl Opens {
     /// Invariant: beside a wanted thing no actor but those this node acts through: what it learned of the roster
     /// elsewhere it tells nobody.
     fn log_class(&self, rid: RecordId, s: &Unit) -> Option<SourceClass> {
-        let n = self.set.naming.get(s)?;
+        self.set.naming.get(s)?;
         let named = || self.records.get(&rid).is_some_and(|r| r.asks.contains(&s.name()));
-        (self.reaches(rid, s) || n.acts && !self.set.wants.is_empty() || named()).then_some(SourceClass::Open)
+        (self.names_itself(rid, s) || named()).then_some(SourceClass::Open)
+    }
+
+    /// Whether this side names permissions unit S to `rid`'s peer whatever the peer names.
+    fn names_itself(&self, rid: RecordId, s: &Unit) -> bool {
+        self.reaches(rid, s) || !self.set.wants.is_empty() && self.set.naming.get(s).is_some_and(|n| n.acts)
     }
 
     /// Whether this side may name to `rid`'s peer, as reader or store, a thing that reaches S's actor.
-    fn reaches(&self, rid: RecordId, s: &Unit) -> bool {
+    pub(super) fn reaches(&self, rid: RecordId, s: &Unit) -> bool {
         let Some(actors) = self.actors_of(rid) else { return false };
         let names = |t: &Tid| [Unit::thing(*t), Unit::kept(*t)].iter().any(|u| named_to(self.set.naming.get(u), u, actors).is_some_and(|c| c != SourceClass::Wanted));
         let (mut seen, mut go) = (BTreeSet::from([s.tid]), vec![s.tid]);
@@ -292,11 +302,26 @@ impl Opens {
         false
     }
 
-    /// Whether S shared with `rid`'s peer counts there: not a permissions unit this side names only because the peer did,
-    /// or beside a wanted thing. For that one no record or place is kept, and nothing waits (spec/sync-opens.md §4
-    /// Answering).
-    pub(super) fn counts(&self, rid: RecordId, s: &Unit) -> bool {
-        s.kind != UnitKind::Permissions || self.reaches(rid, s)
+    /// Whether S, shared with `rid`'s peer, counts there is read again (`Record::asides`): a permissions unit only where
+    /// this side may name the peer a thing that reaches its actor.
+    fn weigh(&mut self, rid: RecordId, s: Unit, moved: &mut Vec<Moved>) {
+        let aside = s.kind == UnitKind::Permissions && self.records.get(&rid).is_some_and(|r| r.members.contains_key(&s)) && !self.reaches(rid, &s);
+        let Some(r) = self.records.get_mut(&rid) else { return };
+        if !(if aside { r.asides.insert(s) } else { r.asides.remove(&s) }) {
+            return;
+        }
+        self.stamps.peers.wrote(&s, true);
+        if let Some(src) = self.source(rid) {
+            self.stamps.record_members.wrote(&(src, s), true);
+            if self.records.get(&rid).is_some_and(|r| r.members.contains_key(&s)) {
+                moved.push(Moved::Counts(self.on.get(&rid).copied(), src, s));
+            }
+        }
+    }
+
+    pub(super) fn weigh_all(&mut self, rid: RecordId, moved: &mut Vec<Moved>) {
+        let of: Vec<Unit> = self.records.get(&rid).into_iter().flat_map(|r| r.members.keys()).filter(|s| s.kind == UnitKind::Permissions).copied().collect();
+        of.into_iter().for_each(|s| self.weigh(rid, s, moved));
     }
 
     /// Whether `conn`'s peer is served S, not only pulled from: where this node wants S's thing, only a peer the
@@ -315,7 +340,7 @@ impl Opens {
 
     /// Whether what `rid` shares of S stands by the roster held here now.
     pub(super) fn serves(&self, rid: RecordId, s: &Unit) -> bool {
-        self.counts(rid, s) && self.actors_of(rid).is_some_and(|a| self.serves_as(rid, a, s))
+        self.records.get(&rid).is_some_and(|r| !r.asides.contains(s)) && self.actors_of(rid).is_some_and(|a| self.serves_as(rid, a, s))
     }
 
     /// `serves`, were the peer served as `actors`.
@@ -376,22 +401,20 @@ impl Opens {
         if was == now {
             return;
         }
-        if s.kind == UnitKind::Permissions {
-            let logs = self.set.logs_from(&s.tid);
-            for c in self.conns.values_mut() {
-                c.share.logs.extend(logs.iter().chain([&s]));
+        let logs = self.set.logs_from(&s.tid);
+        for c in self.conns.values_mut() {
+            c.share.logs.extend(logs.iter().chain(Some(&s).filter(|s| s.kind == UnitKind::Permissions)));
+            if s.kind != UnitKind::Permissions && named_to(was.as_ref(), &s, &c.share.stated_as) != named_to(now.as_ref(), &s, &c.actors) {
+                c.share.units.insert(s);
             }
-            if now.is_some() {
-                return;
+        }
+        for u in &logs {
+            for rid in self.stamps.held.get(u).cloned().unwrap_or_default() {
+                self.weigh(rid, *u, moved);
             }
-        } else {
-            let logs = self.set.logs_from(&s.tid);
-            for c in self.conns.values_mut() {
-                if named_to(was.as_ref(), &s, &c.share.stated_as) != named_to(now.as_ref(), &s, &c.actors) {
-                    c.share.units.insert(s);
-                }
-                c.share.logs.extend(&logs);
-            }
+        }
+        if s.kind == UnitKind::Permissions && now.is_some() {
+            return;
         }
         // what rests on a naming that went or changed its class: a wanted thing's on either of its units
         let wanted = s.kind != UnitKind::Permissions && was.as_ref().is_some_and(|n| n.class == SourceClass::Wanted) && now.as_ref().is_none_or(|n| n.class != SourceClass::Wanted);
@@ -453,13 +476,11 @@ impl Opens {
         self.all_logs(conn);
     }
 
-    /// Every log that may go on `conn` is judged.
+    /// Every permissions unit that may go on `conn` is judged.
     fn all_logs(&mut self, conn: ConnId) {
         let Some(r) = self.record_on(conn) else { return };
-        let mut logs: BTreeSet<Unit> = r.logs.keys().copied().collect();
-        for s in r.members.keys().filter(|s| s.kind != UnitKind::Permissions) {
-            logs.extend(self.set.logs_from(&s.tid));
-        }
+        // what the lists left out reaches some too (§4 Finding)
+        let logs: BTreeSet<Unit> = r.logs.keys().chain(&self.set.open).copied().collect();
         if let Some(c) = self.conns.get_mut(&conn) {
             c.share.logs.extend(logs);
         }
@@ -597,7 +618,8 @@ impl Opens {
         let stated = c.actors.clone();
         c.share.stated_as = stated.clone();
         let mut owed = std::mem::take(&mut c.share.names);
-        // a name owed whose unit this side still names, or follows as a log, is judged with the rest
+        // a name owed whose unit this side still names is judged with the rest
+        let mut lost = BTreeSet::new();
         owed.retain(|name| {
             let (kind, address) = split(name);
             let Some(t) = self.set.thing_at(&address) else { return true };
@@ -611,8 +633,9 @@ impl Opens {
             }
             if kind < 2 {
                 units.insert(s);
-            } else if let Some(c) = self.conns.get_mut(&conn) {
-                c.share.logs.insert(s);
+            } else {
+                logs.insert(s);
+                lost.insert(s);
             }
             false
         });
@@ -650,7 +673,13 @@ impl Opens {
             }
             if own.is_none() && (owing || was.is_some()) {
                 gone.push(Named::new(s.name(), None));
-            } else if own.is_some() && (owing || was != own) {
+            // Invariant: one this side names only as the peer does, its answer says; stated besides while a statement is
+            // out, two sides that stop naming it at once would go on naming it to each other and taking it back
+            } else if own.is_some() && (was != own || owing && (lost.contains(&s) || self.names_itself(rid, &s))) {
+                // as for any other: one the peer may share still ends there first
+                if owing && member.is_none() {
+                    gone.push(Named::new(s.name(), None));
+                }
                 named.push(Named::new(s.name(), own));
             }
             if let Some(m) = member {
@@ -767,7 +796,7 @@ impl Opens {
     }
 
     /// The peer states `name` as `class`: kept where it asks for what this node would hold for it alone, or names a
-    /// log (`log_class`).
+    /// permissions unit (`log_class`).
     fn asks(&mut self, rid: RecordId, name: UnitName, class: Option<SourceClass>) {
         let log = split(&name).0 == 2;
         let on = match log {
@@ -937,6 +966,7 @@ impl Opens {
         }
         osis_base::trace::note(|| format!("opens: {s:?} on {conn:?}: {was:?} -> {now:?}"));
         self.dirty(rid).members.insert(s);
+        self.weigh(rid, s, moved);
         self.stamps.record_members.wrote(&(src, s), now.is_some());
         self.stamps.peers.wrote(&s, true);
         if was.is_none() != now.is_none() {

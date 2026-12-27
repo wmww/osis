@@ -131,7 +131,7 @@ fn value(w: &mut World, i: usize, t: &Tid) -> Option<Value> {
 
 /// How node `i` syncs `t`, by any unit.
 fn holding(w: &mut World, i: usize, t: &Tid) -> Option<Holding> {
-    let h = w.store(i).syncs().into_iter().filter(|(s, _)| s.tid == *t && s.kind != osis_engine::sync::UnitKind::Log).map(|x| x.1);
+    let h = w.store(i).syncs().into_iter().filter(|(s, _)| s.tid == *t && s.kind != osis_engine::sync::UnitKind::Permissions).map(|x| x.1);
     h.max_by_key(|h| *h == Holding::Read)
 }
 
@@ -192,7 +192,13 @@ fn a_strong_to_a_thing_never_fetched_holds_nothing() {
         assert!(!w.engine(1).closure_holds(&t));
     }
     assert!(!w.engine(0).closure_holds(&gone) && value(&mut w, 0, &gone).is_none(), "released at the node that minted it");
-    assert_eq!(w.store(1).syncs(), before, "nothing synced for either");
+    // what each may be as an actor it asks for, and holds nothing of
+    let mut now = w.store(1).syncs();
+    for t in [never, gone] {
+        assert!(w.store(1).entries(&Unit::permissions(t)).unwrap().is_empty());
+        now.remove(&Unit::permissions(t));
+    }
+    assert_eq!(now, before, "nothing synced for either");
 }
 
 // spec/sync-set.md §1, §2: a key change keeps sync-only holders.

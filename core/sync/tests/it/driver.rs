@@ -244,14 +244,14 @@ fn max_peers_bounds_dials_in_flight() {
     assert_eq!(w.net.dials.iter().filter(|(f, ..)| *f == 0).count(), 1, "one dial in flight");
 }
 
-// spec/sync-opens.md §2 Signed proof: a node, dialer or listener, that comes to act for a thing it did not
+// spec/sync-opens.md §2 Proof: a node, dialer or listener, that comes to hold a key actor it did not
 // prove on a connection proves it there, and the peer serves it as that: no connection ends.
 #[test]
 fn acting_for_a_new_actor_proves_it_on_the_connection() {
     for n in [0, 1] {
         let mut w = configured(two_nodes());
         let peer = 1 - n;
-        let at = |w: &World, n: usize| w.links_of(n).iter().find_map(|(c, _)| w.node(n).node.session(*c).filter(|s| s.proofs_done()).map(|s| s.proven().signed.claims().0.len()));
+        let at = |w: &World, n: usize| w.links_of(n).iter().find_map(|(c, _)| w.node(n).node.session(*c).filter(|s| s.proofs_done()).map(|s| s.proven().keys.len()));
         while at(&w, 0).is_none() || at(&w, 1).is_none() {
             assert!(w.step(), "the dial came up and proved");
         }

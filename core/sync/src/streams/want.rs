@@ -14,7 +14,7 @@
 
 use super::{Ctx, Rank, Streams, known::Row, pull::class};
 use crate::types::{Unit, opens};
-use osis_base::BlobId;
+use osis_base::{Actor, BlobId, Tid};
 use osis_blob::{Stamp, Wrap};
 use osis_base::memo::{Effects, Feed, Stamped, Stamps, StampedSet};
 use osis_engine::sync::Holding;
@@ -70,7 +70,16 @@ pub(super) struct Wants {
     /// as `fx`.
     wanted: BTreeMap<Unit, BTreeSet<BlobId>>,
     wanted_at: Stamps,
+    /// The role commits given and refused here, each with the grants that lacked a write (`Opening::Refused`): wanted by
+    /// nothing until one comes on one of them. In memory: a start tries each once more. Bound: as `fx`.
+    ///
+    /// Invariant: a write wakes those waiting on its grant alone, so no stranger sets what a write costs.
+    refused: Stamped<(Unit, BlobId), Lacks>,
+    by_grant: BTreeMap<(Actor, Tid), BTreeSet<(Unit, BlobId)>>,
+    grants: Option<Feed<(Actor, Tid)>>,
 }
+
+type Lacks = BTreeSet<(Actor, Tid)>;
 
 impl std::fmt::Debug for Wants {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -85,7 +94,7 @@ impl Wants {
         for k in &announced {
             fx.want(*k);
         }
-        Wants { fx, rows, retry: announced, roles: Stamped::new("streams: role entries to come"), unplaced: BTreeMap::new(), wanted: BTreeMap::new(), wanted_at: Stamps::named("streams: wanted") }
+        Wants { fx, rows, retry: announced, roles: Stamped::new("streams: role entries to come"), unplaced: BTreeMap::new(), wanted: BTreeMap::new(), wanted_at: Stamps::named("streams: wanted"), refused: Stamped::new("streams: role commits refused"), by_grant: BTreeMap::new(), grants: None }
     }
 
     /// S's keys that waited for a connection showing them, to place again.
@@ -135,8 +144,38 @@ impl Wants {
         }
     }
 
+    /// From before anything is opened, so that no write is missed.
+    pub(super) fn follow_grants(&mut self, ctx: &mut Ctx) {
+        if self.grants.is_none() {
+            ctx.ground.grants_written(&mut self.grants);
+        }
+    }
+
+    /// Role entry `b` of S was given and is not taken, as these grants lack a write.
+    pub(super) fn refuse(&mut self, s: Unit, b: BlobId, lacks: Lacks) {
+        self.unrefuse(&(s, b));
+        osis_base::trace::note(|| format!("streams: role commit in {b:?} of {s:?} refused, lacking {lacks:?}"));
+        for g in &lacks {
+            self.by_grant.entry(*g).or_default().insert((s, b));
+        }
+        self.refused.insert((s, b), lacks);
+        self.role(s, b, false);
+    }
+
+    fn unrefuse(&mut self, k: &(Unit, BlobId)) {
+        for g in self.refused.remove(k).into_iter().flatten() {
+            if let Some(x) = self.by_grant.get_mut(&g) {
+                x.remove(k);
+                if x.is_empty() {
+                    self.by_grant.remove(&g);
+                }
+            }
+        }
+    }
+
     /// Entry `b` of S is held now: wanted no more.
     pub(super) fn held(&mut self, s: Unit, b: BlobId) {
+        self.unrefuse(&(s, b));
         self.note(s, b, Want::No);
         self.role(s, b, false);
         self.fx.unwant(&(s, b));
@@ -152,8 +191,8 @@ impl Wants {
 ///
 /// Invariant: an announcement is its source's word on the wrap and stamp, so each is judged for itself: a false one
 /// hides no entry another source gives.
-fn judge(ctx: &mut Ctx, known: &super::Known, mut roles_in: impl FnMut(&mut Ctx) -> bool, s: &Unit, b: &BlobId) -> Want {
-    if ctx.store.holding(s).is_none() || ctx.or_fail(ctx.store.entry(s, b)).flatten().is_some() || ctx.or_fail(ctx.store.tombstone(s, b)).flatten().is_some() {
+fn judge(ctx: &mut Ctx, known: &super::Known, refused: &Stamped<(Unit, BlobId), Lacks>, mut roles_in: impl FnMut(&mut Ctx) -> bool, s: &Unit, b: &BlobId) -> Want {
+    if refused.contains_key(&(*s, *b)) || ctx.store.holding(s).is_none() || ctx.or_fail(ctx.store.entry(s, b)).flatten().is_some() || ctx.or_fail(ctx.store.tombstone(s, b)).flatten().is_some() {
         return Want::No;
     }
     let all = known.announcements(s, b);
@@ -229,6 +268,13 @@ impl Streams {
                 self.wants.retry.insert(k);
             }
         }
+        for g in ctx.ground.grants_written(&mut self.wants.grants) {
+            for k in self.wants.by_grant.get(&g).cloned().unwrap_or_default() {
+                osis_base::trace::note(|| format!("streams: {k:?} wanted again, {g:?} written"));
+                self.wants.unrefuse(&k);
+                self.wants.retry.insert(k);
+            }
+        }
         let Streams { wants, known, listing, holders, .. } = self;
         let mut refused = Vec::new();
         for k in wants.fx.due() {
@@ -237,7 +283,7 @@ impl Streams {
                 wants.held(k.0, k.1);
                 continue;
             }
-            if let Some((_, now)) = wants.fx.settle(&k, || judge(ctx, known, |ctx| roles_in(ctx, &Roles { roles: &wants.roles, known, listing: &listing.set, holders }, &k.0, &k.1), &k.0, &k.1)) {
+            if let Some((_, now)) = wants.fx.settle(&k, || judge(ctx, known, &wants.refused, |ctx| roles_in(ctx, &Roles { roles: &wants.roles, known, listing: &listing.set, holders }, &k.0, &k.1), &k.0, &k.1)) {
                 wants.note(k.0, k.1, now);
                 wants.role(k.0, k.1, matches!(now, Want::Fetch((0, _)) | Want::Take) && known.announcements(&k.0, &k.1).iter().any(|(_, (w, _))| w.is_open()));
                 if now == Want::Refused {
@@ -296,7 +342,7 @@ impl Streams {
         if let Some(v) = wants.fx.current(&k) {
             return v;
         }
-        match wants.fx.settle(&k, || judge(ctx, known, |ctx| roles_in(ctx, &Roles { roles: &wants.roles, known, listing: &listing.set, holders }, &k.0, &k.1), &k.0, &k.1)) {
+        match wants.fx.settle(&k, || judge(ctx, known, &wants.refused, |ctx| roles_in(ctx, &Roles { roles: &wants.roles, known, listing: &listing.set, holders }, &k.0, &k.1), &k.0, &k.1)) {
             Some((_, v)) => {
                 wants.note(k.0, k.1, v);
                 v
@@ -309,16 +355,22 @@ impl Streams {
     /// unless under way already; with none, waits for one (`Wants::joined`). The connection it
     /// was queued on.
     fn place_want(&mut self, ctx: &mut Ctx, (s, b): (Unit, BlobId), v: Want) -> Option<crate::types::ConnId> {
-        if !matches!(v, Want::Take | Want::Fetch(_)) || self.pull.values().any(|p| p.has(&s, &b)) {
+        // Invariant: a source that counts for nothing holds no entry back (spec/sync-opens.md §4 Answering): one asked there
+        // is asked of another that shows it all the same
+        if !matches!(v, Want::Take | Want::Fetch(_)) || self.pull.values().any(|p| p.has(&s, &b) && ctx.shared.counts(p.src, &s)) {
             return None;
         }
         let shows: Vec<(crate::types::ConnId, (Wrap, Option<Stamp>))> = self.holders.get(&s).into_iter().flat_map(BTreeMap::keys).filter_map(|c| {
-            let p = self.pull.get(c).filter(|p| !p.failed(&s, &b))?;
+            let p = self.pull.get(c).filter(|p| !p.failed(&s, &b) && !p.has(&s, &b))?;
             Some((*c, [p.src, crate::store::Source::Conn(*c)].into_iter().find_map(|src| self.known.announced(src, &s, &b))?))
         }).collect();
         // each source's own showing says whether it gives what may be taken
         let judged = shows.into_iter().map(|(c, x)| (judge_one(ctx, &mut |ctx| self.roles_in(ctx, &s, &b), &s, &b, &x.0, x.1.as_ref()), c, x));
-        let Some((v, conn, (wrap, stamp))) = judged.filter(|x| matches!(x.0, Want::Take | Want::Fetch(_))).min_by_key(|x| x.0.place()) else {
+        let judged: Vec<_> = judged.filter(|x| matches!(x.0, Want::Take | Want::Fetch(_))).collect();
+        let Some((v, conn, (wrap, stamp))) = judged.into_iter().min_by_key(|x| (!self.pull.get(&x.1).is_some_and(|p| ctx.shared.counts(p.src, &s)), x.0.place())) else {
+            if self.pull.values().any(|p| p.has(&s, &b)) {
+                return None;
+            }
             self.wants.unplaced.entry(s).or_default().insert(b);
             // no source gives it: nothing waits for it
             self.wants.role(s, b, false);
@@ -334,7 +386,8 @@ impl Streams {
             }
             Want::Fetch(c) => {
                 if wrap.is_open() {
-                    self.wants.role(s, b, true);
+                    let counts = self.pull.get(&conn).is_some_and(|p| ctx.shared.counts(p.src, &s));
+                    self.wants.role(s, b, counts);
                 }
                 self.pull.get_mut(&conn)?.enqueue(c, s, b, Some((wrap, stamp)));
                 Some(conn)

@@ -333,7 +333,7 @@ impl World {
             }
             Sign::Lists => {
                 let received = ct::Frontier { commits: all.iter().filter(|b| b.header.author == me).map(CommitBlob::id).collect() };
-                for b in roles.iter().filter(|b| b.header.role.as_ref().is_some_and(|r| r.is_end())) {
+                for b in roles.iter().filter(|b| b.header.frontier.is_some()) {
                     for t in [x.trap, x.thing] {
                         let op = osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(Value::Bytes(b.id().0.to_vec()))], op: osis_crdt::Op::Put(received.to_value()) };
                         let mut m = Mutation::new();
@@ -376,7 +376,7 @@ impl World {
         made.into_iter().map(|b| {
             self.ears.forged(&b, now);
             let c = shown(std::slice::from_ref(&b), &records);
-            self.write(EVE, |e| e.take_shown(&c, None)).unwrap();
+            self.write(EVE, |e| e.take_shown(&c)).unwrap();
             (b.header.aspects[0].tid, c)
         }).collect()
     }

@@ -41,27 +41,21 @@ fn reads(w: &mut World, i: usize, t: &Tid) -> Option<Value> {
     w.engine(i).get(t, &value_ak()).ok().flatten()
 }
 
-/// T (node 0's, kept in a blind store by node 1, read by node 2) strongs P, a thing node 0 made public, and
-/// D, minted with X, another public thing T reaches no other way. Node 2 reaches node 1 alone,
-/// which keeps T in a blind store: whatever node 2 reads of P and D it reads from T's unit.
-fn reaching_public() -> (World, Tid, Tid, Tid) {
+/// T (node 0's, kept in a blind store by node 1, read by node 2) strongs P, a thing node 0 made public. Node 2 reaches
+/// node 1 alone, which keeps T in a blind store: whatever node 2 reads of P it reads from T's unit.
+fn reaching_public() -> (World, Tid, Tid) {
     let (mut w, t, _) = history::three(Gives::Reads, 1);
     let a = w.node(0).account.unwrap();
     let p = make(&mut w, 0, a, "p1");
-    let x = make_actor(&mut w, 0, a, "x1");
-    let d = make(&mut w, 0, x, "d1");
-    for g in [p, x] {
-        w.write(0, |e| e.grant(&g, Tid::PUBLIC, &grant(Role::Read))).unwrap();
-    }
+    w.write(0, |e| e.grant(&p, Tid::PUBLIC, &grant(Role::Read))).unwrap();
     w.write(0, |e| {
         let mut m = Mutation::new();
         strong(&mut m, t, p);
-        strong(&mut m, t, d);
         e.commit(m).unwrap();
     });
     w.partition(0, 2);
     w.run();
-    (w, t, p, d)
+    (w, t, p)
 }
 
 // spec/permissions.md §1.1: the public's removal is carried while a strong reaches the
@@ -74,7 +68,7 @@ fn reaching_public() -> (World, Tid, Tid, Tid) {
 // removal it would keep P in the unit).
 #[test]
 fn removing_the_public_ends_what_a_reader_of_the_referrer_reads() {
-    let (mut w, t, p, _) = reaching_public();
+    let (mut w, t, p) = reaching_public();
     w.expect_lost(2);
     w.write(0, |e| e.lower(&p, &osis_engine::flows::Lowering { actor: (Tid::PUBLIC).into(), new: None, retain: None })).unwrap();
     w.set_value(0, p, "p2");

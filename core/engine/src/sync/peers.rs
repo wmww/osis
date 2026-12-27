@@ -234,13 +234,13 @@ impl Engine {
     }
 
     /// The writes on `t` by which the role `p` gave there ended or fell below read, where none of read stands
-    /// (spec/sync-opens.md §6 Telling). None of an actor's: its permissions unit is anyone's.
+    /// (spec/sync-opens.md §6 Telling).
     ///
     /// Invariant: only by what the peer counts as here: any stranger can name an actor that had a role.
     pub fn roles_ended(&self, t: &Tid, p: &Proved) -> BTreeSet<CommitId> {
         let role = self.peer_role(t, p);
         self.judged(|st| {
-            if role >= Some(Role::Read) || st.was_actor(t) {
+            if role >= Some(Role::Read) {
                 return BTreeSet::new();
             }
             let roles = st.counts_here(p);
@@ -257,12 +257,11 @@ impl Engine {
     }
 
     /// What this node shows a peer that refuses it `t` (spec/sync-opens.md §6 Show): the role commits of `t` that give it
-    /// its role there along the shortest path that does, and those by which writes held against it do not apply. None of
-    /// an actor's: its permissions unit is anyone's.
+    /// its role there along the shortest path that does, and those by which writes held against it do not apply.
     pub fn role_given_by(&self, t: &Tid) -> BTreeSet<CommitId> {
         self.judged(|st| {
             let ts = crate::flows::ts_at(st.time.now());
-            let path = st.node_role(t).filter(|_| !st.was_actor(t)).and_then(|role| st.timelines().path_now(&st.tid(), t, Need::Role(role), ts));
+            let path = st.node_role(t).and_then(|role| st.timelines().path_now(&st.tid(), t, Need::Role(role), ts));
             let hops = path.and_then(|(things, direct, _)| st.timelines().path_hops(st.id.actor().id(), st.tid(), &things, direct, *t)).unwrap_or_default();
             let (Some((a, _)), Some(on)) = (hops.last(), st.timelines().on(t)) else { return BTreeSet::new() };
             on.in_force(a).into_iter().chain(st.defends(t, &[*a])).collect()

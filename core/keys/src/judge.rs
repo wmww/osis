@@ -18,6 +18,8 @@ pub struct Roster<'a> {
     /// Whether a pass of the thing and of that actor's permissions unit has ended since: the actor's records come
     /// with it, so one still not held is of no current key.
     pub passed: &'a dyn Fn(&Tid) -> bool,
+    /// Whether an actor was granted a role and its making is not held, which that pass may still bring.
+    pub coming: &'a dyn Fn(&Actor) -> bool,
 }
 
 /// How an actor is boxed at a key (spec/keys.md §6 Seal).
@@ -89,7 +91,7 @@ fn asked(world: &World, roster: &Roster, actor: &Actor, to: &BTreeSet<KeyId>) ->
     let m = actor.thing().and_then(|m| world.get(&m));
     let current = m.map(|m| m.current()).unwrap_or_default();
     let unheard = |k: &KeyId| actor.thing().is_some_and(|m| !(roster.passed)(&m)) && m.is_none_or(|m| !m.records.contains_key(k) && !m.superseded.contains(k));
-    roster.readers.contains_key(actor) && to.iter().all(|k| current.contains(k) || unheard(k))
+    (roster.readers.contains_key(actor) || (roster.coming)(actor)) && to.iter().all(|k| current.contains(k) || unheard(k))
 }
 
 /// Why a rotation of a boxed thing is due at a node (spec/keys.md §4 Due), `opens` the keys it opens

@@ -27,7 +27,7 @@
 Each side proves on each connection the key actors it holds, over both sides' challenges and the listener's transport key (spec/wire.md §11.2). A proof shows a third party nothing.
 - **Proof** of a key actor k: k's signature and, for a node's own key actor, its node thing's creation record, which names k: the thing the pair's records go by (§5). It claims no role and no path: what k may be served is read from the grants the verifier holds (§3).
 - The dialer proves first (Prove), the listener answers with its own (Proved). Its node's proof comes first, then the others by ascending ID. The verifier stops at the first that does not verify; those before it stand.
-- A side that comes to hold a key actor it did not prove on the connection, or holds one no more, sends Prove there with all its proofs: they take the place of those it made before. Proved answers it with none.
+- A side that comes to hold a key actor it did not prove on the connection sends Prove there with all its proofs: they take the place of those it made before. Proved answers it with none. One it holds no more stands proved until then: the peer may know the actor that took its place, a link's joiner, only once it has that one's permissions unit, which it gets here.
 - **The public** needs no proof.
 - **Policy** may have a node prove nothing to a peer (§1).
 

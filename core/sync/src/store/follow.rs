@@ -111,10 +111,11 @@ pub(crate) fn open_entry(engine: &mut Engine, s: &Unit, wrap: &crate::types::Wra
 /// `open_entry` of held entry `b` of S opened again: one opening bad now (a blob opened before
 /// its header lists resolved, its prefix then refused; a part checked once its record came) is no
 /// blob of its commit and is not kept (spec/commits.md §4; spec/sync-judgement.md §4 Own store),
-/// as a pulled one opening bad never is: it leaves the store with no tombstone.
+/// as a pulled one opening bad never is: it leaves the store with no tombstone. So does one opening to a role commit
+/// not taken here.
 fn open_held(engine: &mut Engine, store: &mut Store, s: &Unit, b: &BlobId, wrap: &crate::types::Wrap, bytes: &[u8]) -> Result<Opened> {
     let o = open_entry(engine, s, wrap, bytes)?;
-    if matches!(o, Opened::Bad) {
+    if matches!(o, Opened::Bad | Opened::Commit(_, osis_engine::Ingested::Refused(..))) {
         store.unlog_entry(s, b)?;
     }
     Ok(o)
@@ -406,7 +407,7 @@ fn open_shut(engine: &mut Engine, store: &mut Store, shut: &mut Shut, s: &Unit) 
         }
         match open_held(engine, store, s, &b, &e.wrap, &bytes)? {
             Opened::Shut => drop(shut.entry(*s).or_default().insert(b)),
-            o => opened |= !pends(engine, &b, &o) && !matches!(o, Opened::Bad),
+            o => opened |= !pends(engine, &b, &o) && !matches!(o, Opened::Bad | Opened::Commit(_, osis_engine::Ingested::Refused(..))),
         }
     }
     Ok(opened)

@@ -10,9 +10,8 @@ const BENDS: &[Bend] = &[
     Bend::Says(Lie::Names(SourceClass::Reader)),
     Bend::Says(Lie::Names(SourceClass::Store)),
     Bend::Says(Lie::Names(SourceClass::Wanted)),
-    Bend::Says(Lie::Names(SourceClass::Follower)),
+    Bend::Says(Lie::Names(SourceClass::Open)),
     Bend::Says(Lie::Asks),
-    Bend::Says(Lie::ReadsAll),
     Bend::Says(Lie::Echoes),
     Bend::Says(Lie::Claims),
     Bend::Says(Lie::Repeats),
@@ -22,7 +21,7 @@ const BENDS: &[Bend] = &[
     Bend::Says(Lie::Crosses(Of::Bytes)),
     Bend::Says(Lie::Omits(Of::Roles)),
     Bend::Says(Lie::Omits(Of::Content)),
-    Bend::Says(Lie::Omits(Of::Logs)),
+    Bend::Says(Lie::Omits(Of::Permissions)),
     Bend::Says(Lie::Omits(Of::Ends)),
     Bend::Says(Lie::Omits(Of::Names)),
     Bend::Says(Lie::Vouches),
@@ -69,7 +68,7 @@ fn plays(name: &str, cases: &[(Part, [Option<Bend>; 2])], whole: u64) {
     });
 }
 
-// Seeds: OSIS_SYNC_START, OSIS_SYNC_SEEDS (default `GATE` cases; all 320 under OSIS_FULL=1).
+// Seeds: OSIS_SYNC_START, OSIS_SYNC_SEEDS (default `GATE` cases; all 310 under OSIS_FULL=1).
 #[test]
 #[ignore = "property"]
 fn one_bend_plain() {
@@ -77,7 +76,7 @@ fn one_bend_plain() {
     plays("one_bend_plain", &cases, cases.len() as u64);
 }
 
-// The same, of any two at once: 4,960 cases, of which a release check plays 100.
+// The same, of any two at once: 4,650 cases, of which a release check plays 100.
 #[test]
 #[ignore = "property"]
 fn two_bends_plain() {

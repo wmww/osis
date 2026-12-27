@@ -86,6 +86,9 @@ pub enum Reason {
     Outside(Tid),
     /// A role commit naming this one, not held (spec/commits.md §2 Basis).
     Basis(CommitId),
+    /// A role commit no part of which could have applied, that pended for something else before that was known: these
+    /// grants lacked a write (`Ingested::Refused`), each with its place among what `Timelines::could_at` counts.
+    Ungranted(Vec<((Actor, Tid), u64)>),
     /// `ts` more than `MAX_DRIFT` ahead of the wall clock.
     Drift,
     /// A page of a paged delta or a blob of a linked header list has not arrived.
@@ -1139,10 +1142,13 @@ fn ingest_class(tx: &mut Tx<'_>, mut blob: CommitBlob, origin: Origin) -> Result
             pend(tx, &id, PendingKind::Pending, known, &blob.encode(), r.clone(), Some(&blob.header))?;
             Ingested::Pending(id, r)
         }
-        Exam::Refused(lacks) => {
-            drop_pending(tx, &id)?;
-            Ingested::Refused(id, lacks)
+        // one that pended is kept so while something carries it: whoever gave it was told it was taken
+        Exam::Refused(lacks) if tx.core.ix.pending.contains_key(&id) => {
+            let r = Reason::Ungranted(tx.core.timelines().could_at(lacks));
+            pend(tx, &id, PendingKind::Pending, known, &blob.encode(), r.clone(), Some(&blob.header))?;
+            Ingested::Pending(id, r)
         }
+        Exam::Refused(lacks) => Ingested::Refused(id, lacks),
     };
     Ok(out)
 }
@@ -1478,6 +1484,7 @@ pub(crate) fn apply_local(tx: &mut Tx<'_>, blob: &CommitBlob, signed: osis_commi
             Reason::Outside(_) => "own commit not applicable: a thing outside the node closure",
             Reason::Drift => "own commit not applicable: ts drift",
             Reason::Basis(_) => "own commit not applicable: a role commit it names is not held",
+            Reason::Ungranted(_) => "own commit not applicable: nothing could have granted it",
             Reason::WaitBlobs => "own commit not applicable: blobs missing",
             Reason::Parked | Reason::Unexamined | Reason::Fault => "own commit not applicable: parked",
         })),

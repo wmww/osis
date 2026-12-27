@@ -230,8 +230,6 @@ enum Gives {
     Entries(Unit),
     /// Entries of it all may read, or its name as held.
     Name(Unit),
-    /// The name of an actor, as one whose log is wanted.
-    Asks(Tid),
     /// A role commit, shown for the thing.
     Shown(Tid, osis_base::CommitId),
 }
@@ -273,11 +271,7 @@ pub struct Net {
     /// Every entry sent since the ears last heard, and each thing one node gave another sealed entries of, with the
     /// role that takes and when.
     tapped: Vec<(osis_blob::Wrap, Vec<u8>)>,
-    /// Each stamp sent since, by its sender, on an entry of a unit of the thing named.
-    stamps: Vec<(usize, Tid, Arc<osis_blob::Along>)>,
     given: BTreeSet<(usize, usize, Gives, osis_base::Ts)>,
-    /// Every log each node named to each other, in any class.
-    logs_named: BTreeMap<(usize, usize), BTreeSet<osis_blob::UnitName>>,
     /// What each Fetch and Want out asks, under which unit, by its asker's end and ID.
     #[allow(clippy::type_complexity)]
     asked_under: BTreeMap<(usize, ConnId, u32), BTreeMap<[u8; 32], osis_blob::UnitName>>,
@@ -336,11 +330,6 @@ impl Net {
     fn draw(&mut self) -> u64 {
         self.draws += 1;
         mix(self.rng_seed ^ self.draws.wrapping_mul(0x2545_f491_4f6c_dd1d)) % 1000
-    }
-
-    /// The logs node `from` named to node `to` so far.
-    pub fn named(&self, from: usize, to: usize) -> BTreeSet<osis_blob::UnitName> {
-        self.logs_named.get(&(from, to)).cloned().unwrap_or_default()
     }
 
     /// `input` to `to`'s end `tc`, `delay` ms from now and never before what that end already
@@ -455,46 +444,33 @@ impl Net {
 
     /// Keeps the entries message `body` of node `from` gives node `to`, for the ears, and what it names.
     fn tap(&mut self, from: usize, to: usize, conn: ConnId, body: &[u8], store: &Store, clock: osis_base::Ts) {
-        use osis_blob::{UnitKind, UnitName, Wrap};
+        use osis_blob::{UnitName, Wrap};
         use osis_proto::{Msg, SourceClass};
         let mut gives = BTreeSet::new();
-        let mut stamps = Vec::new();
-        let mut entry = |s: &UnitName, wrap: &Wrap, stamp: Option<&osis_blob::Stamp>| {
-            let u = store.unit_named(s);
-            stamps.extend(u.zip(stamp).map(|(u, x)| (from, u.tid, x.by.clone())));
-            gives.extend(u.map(|u| if wrap.is_open() || u.kind == UnitKind::Log { Gives::Name(u) } else { Gives::Entries(u) }));
+        let mut entry = |s: &UnitName, wrap: &Wrap| {
+            gives.extend(store.unit_named(s).map(|u| if wrap.is_open() { Gives::Name(u) } else { Gives::Entries(u) }));
         };
         match Msg::decode(body) {
             Ok(Msg::Stream(x)) => self.tap_events(x.events, &mut entry),
             Ok(Msg::PullReply(x)) => self.tap_events(x.events, &mut entry),
             Ok(Msg::FetchReply { id, items }) => {
                 let asked = self.asked_under.remove(&(to, conn, id)).unwrap_or_default();
-                for (n, (b, w, x)) in items.into_iter().filter_map(|i| Some((i.blob_id.0, i.entry?))) {
-                    asked.get(&n).into_iter().for_each(|s| entry(s, &w, x.as_ref()));
+                for (n, (b, w, _)) in items.into_iter().filter_map(|i| Some((i.blob_id.0, i.entry?))) {
+                    asked.get(&n).into_iter().for_each(|s| entry(s, &w));
                     self.tapped.push((w, b));
                 }
             }
             Ok(Msg::Wanted { id, items }) => {
                 let asked = self.asked_under.remove(&(to, conn, id)).unwrap_or_default();
-                for (n, (b, w, x)) in items.into_iter().filter_map(|i| Some((i.commit.0, i.entry?))) {
-                    asked.get(&n).into_iter().for_each(|s| entry(s, &w, x.as_ref()));
+                for (n, (b, w, _)) in items.into_iter().filter_map(|i| Some((i.commit.0, i.entry?))) {
+                    asked.get(&n).into_iter().for_each(|s| entry(s, &w));
                     self.tapped.push((w, b));
                 }
             }
             Ok(Msg::Units { units, .. }) => {
-                let logs = units.iter().filter(|n| n.class.is_some() && n.unit.0[0] == 2).map(|n| n.unit);
-                // a log the peer named first is no news to it named back (spec/sync-opens.md §4 Naming, a wanted
-                // thing's): what is served of it is judged as its entries go
-                let echoes = self.logs_named.get(&(to, from)).cloned().unwrap_or_default();
-                self.logs_named.entry((from, to)).or_default().extend(logs);
-                for (class, u) in units.iter().filter_map(|n| Some((n.class?, store.unit_named(&n.unit)?))) {
-                    match class {
-                        SourceClass::Wanted if u.kind == UnitKind::Log => drop(gives.insert(Gives::Asks(u.tid))),
-                        SourceClass::Wanted => {}
-                        _ if u.kind == UnitKind::Log && echoes.contains(&u.name()) => {}
-                        _ => drop(gives.insert(Gives::Name(u))),
-                    }
-                }
+                // a permissions unit may be named before it is known whether there is one (spec/sync-judgement.md §2 Reach)
+                let held = units.iter().filter(|n| n.class.is_some_and(|c| !matches!(c, SourceClass::Wanted | SourceClass::Open)));
+                gives.extend(held.filter_map(|n| store.unit_named(&n.unit)).map(Gives::Name));
             }
             Ok(Msg::Ended { address, shown } | Msg::Show { address, shown }) => {
                 let mut n = UnitName([0; 33]);
@@ -507,14 +483,13 @@ impl Net {
         // when it was given: this millisecond, but before whatever the sender made or took after it
         let at = |l| osis_base::Ts::make(self.now, l).unwrap();
         let now = clock.clamp(at(0), at(0xffff));
-        self.stamps.extend(stamps);
         self.given.extend(gives.into_iter().map(|g| (from, to, g, now)));
     }
 
-    fn tap_events(&mut self, events: Vec<(osis_blob::UnitName, osis_proto::Event)>, entry: &mut dyn FnMut(&osis_blob::UnitName, &osis_blob::Wrap, Option<&osis_blob::Stamp>)) {
+    fn tap_events(&mut self, events: Vec<(osis_blob::UnitName, osis_proto::Event)>, entry: &mut dyn FnMut(&osis_blob::UnitName, &osis_blob::Wrap)) {
         for (s, e) in events {
-            let osis_proto::Event::Added { blob, wrap, stamp, .. } = e else { continue };
-            entry(&s, &wrap, stamp.as_ref());
+            let osis_proto::Event::Added { blob, wrap, .. } = e else { continue };
+            entry(&s, &wrap);
             self.tapped.extend(blob.map(|b| (wrap, b)));
         }
     }
@@ -900,7 +875,7 @@ impl World {
         self.write(i, |e| e.locator(&target, peers)).map(osis_blob::Link::Locator)
     }
 
-    /// Node `i` grants `holder` `grant` on `t`, shown `holder`'s role commits first where it follows none of them
+    /// Node `i` grants `holder` `grant` on `t`, shown `holder`'s role commits first where it holds none of them
     /// (spec/permissions.md §2.4: a granter holds the grantee's current keys).
     pub fn grants(&mut self, i: usize, t: Tid, holder: Tid, grant: &osis_schema::core_types::Grant) -> osis_engine::Result<osis_engine::flows::Done> {
         self.grants_with(i, t, holder, grant, osis_engine::flows::grants::History::All)
@@ -909,13 +884,29 @@ impl World {
     /// `grants`, handing `history` of what was written before it.
     pub fn grants_with(&mut self, i: usize, t: Tid, holder: Tid, grant: &osis_schema::core_types::Grant, history: osis_engine::flows::grants::History) -> osis_engine::Result<osis_engine::flows::Done> {
         let pass = self.engine(i).open_pass();
-        if holder != Tid::PUBLIC && self.engine(i).challenge_keys(&holder).is_empty() {
+        if holder != Tid::PUBLIC && self.engine(i).current_keys(&holder).is_empty() {
             let from = (0..self.len()).find(|&j| j != i && self.engine(j).closure_holds(&holder));
             if let Some(j) = from {
                 let e = self.engine(j);
-                let on: BTreeSet<_> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.kind.is_role() && h.things().contains(&holder))).collect();
-                let shown = e.shown(None, &on, &BTreeSet::new())?;
-                self.write(i, |e| e.take_shown(&shown, None))?;
+                // what the permissions units it reaches hold: its role commits, those of whoever signed them or has a role there, and so on
+                let mut roles: Vec<_> = e.commit_ids().into_iter().filter_map(|c| Some((e.header(&c).filter(|h| h.kind.is_role())?, c))).collect();
+                roles.sort_by_key(|(h, _)| h.ts);
+                let (mut of, mut go) = (BTreeSet::new(), vec![holder]);
+                while let Some(x) = go.pop() {
+                    if !of.insert(x) {
+                        continue;
+                    }
+                    go.extend(e.core.created(&x).and_then(|r| r.actor().thing()));
+                    go.extend(roles.iter().filter(|(h, _)| h.things().contains(&x)).map(|(h, _)| h.author));
+                    go.extend(e.core.ix.held.actors_of(&x).filter_map(|a| a.thing()));
+                }
+                let mut shown = Vec::new();
+                for (_, c) in roles.iter().filter(|(h, _)| h.things().iter().any(|t| of.contains(t))) {
+                    shown.push(e.shown(&[*c].into())?);
+                }
+                for s in shown {
+                    self.write(i, |e| e.take_shown(&s))?;
+                }
             }
         }
         let done = self.write(i, |e| {
@@ -1455,12 +1446,6 @@ impl World {
         std::mem::take(&mut self.net.tapped).iter().for_each(|(w, b)| self.ears.hears(w, b));
         let on: Vec<usize> = (0..self.nodes.len()).filter(|i| self.online(*i)).collect();
         self.parties();
-        // what one that lies stamps is no reach of an honest node's
-        for (from, t, by) in std::mem::take(&mut self.net.stamps) {
-            if !self.ears.log.hostile.contains(&self.ears.node(from)) {
-                self.ears.stamped(t, &by);
-            }
-        }
         for &i in &on {
             let new: Vec<_> = self.engine(i).commit_ids().into_iter().filter(|c| !self.known.contains(c)).collect();
             for c in new {
@@ -1496,7 +1481,6 @@ impl World {
         wrong.extend(given.filter_map(|(from, to, g, at)| match g {
             Gives::Entries(u) => self.ears.served(from, to, &u.tid, if u.kind == osis_blob::UnitKind::Thing { Read } else { Sync }, at),
             Gives::Name(u) => self.ears.named(from, to, &u, Sync, at),
-            Gives::Asks(m) => self.ears.asked(from, to, &m, at),
             Gives::Shown(t, c) => self.ears.shown(from, to, &t, &c, at),
         }.map(|why| format!("{why}, {} ms in", at.wall_ms().0 - START.0))));
         let links = self.net.links.iter().map(|((a, _), (b, _))| (*a, *b)).collect();
@@ -1693,11 +1677,6 @@ impl World {
         self.liars.insert(i, l);
     }
 
-    /// Node `i`, which lies, knows `k`.
-    pub fn learns(&mut self, i: usize, k: lies::Knows) {
-        self.liars.get_mut(&i).expect("a liar").learns(k);
-    }
-
     /// Node `i` loses power: its connections are cut (peers told), its wake and inputs in flight
     /// to it are lost, and so is all it held in memory: it reopens over what reached its disks
     /// (`MemoryBackend::power_cut`; a crashed device powers up again) with its monotonic clock at
@@ -1839,7 +1818,7 @@ fn make_account(e: &mut Engine) -> osis_engine::Result<(Tid, Tid)> {
 
 /// A plain grant of `role`: no `until`, may-grant flag, retain or floor.
 pub fn grant(role: osis_base::Role) -> osis_schema::core_types::Grant {
-    osis_schema::core_types::Grant { role, until: None, may_grant: false, retain: false, floor: None, keys: None, secret: None }
+    osis_schema::core_types::Grant { role, until: None, may_grant: false, retain: false, floor: None, keys: None }
 }
 
 /// Two nodes, each with an account of its own, quiet.

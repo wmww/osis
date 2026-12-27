@@ -181,7 +181,7 @@ impl Case {
     fn duty(&self, s: &State, node: usize, x: u8) -> (bool, Vec<Seal>) {
         let w = self.world(s, s.knows[node]);
         let readers = self.readers(x, x == self.on && Self::gone(s, s.knows[node]));
-        let roster = Roster { thing: &tid(x), readers: &readers, author_reads: &|_| true, passed: &|_| true };
+        let roster = Roster { thing: &tid(x), readers: &readers, author_reads: &|_| true, passed: &|_| true, coming: &|_| false };
         let me = person(node as u8);
         let mine = self.opens(s, s.knows[node], &me, Some(node));
         let idle = self.rule == Rule::Lazy && self.reads.iter().any(|e| e.0 == x);
@@ -421,7 +421,7 @@ impl Fork {
         let readers: Readers = (0..3).filter(|p| !Self::out(&reading, *p)).map(|p| (person(p as u8), 0)).collect();
         let world = World::from([(tid(1), std::sync::Arc::new(self.counting(n, rule)))]);
         let open = self.opens(n);
-        let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true, passed: &|_| true };
+        let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true, passed: &|_| true, coming: &|_| false };
         due(&world, &roster, Some(&|k| open.contains(&k.0[0]))).is_some()
             // the model's: a removal applied here that a current key was not made knowing
             || rule == ForkRule::AllCount && world[&tid(1)].records.iter().filter(|(k, _)| world[&tid(1)].current().contains(k)).any(|(_, r)| reading.iter().any(|e| !r.commits.iter().flat_map(|c| self.log(n).ends(c).unwrap()).collect::<BTreeSet<_>>().contains(&commit(*e))))
@@ -570,7 +570,7 @@ impl Hostile {
     fn due(&self, x: u8, last: bool) -> bool {
         let (w, open) = (self.world(), self.opens(&person(x)));
         let blind = !w[&tid(x)].current().iter().any(|k| open.contains(k));
-        let roster = Roster { thing: &tid(x), readers: &self.readers(x), author_reads: &|_| true, passed: &|_| true };
+        let roster = Roster { thing: &tid(x), readers: &self.readers(x), author_reads: &|_| true, passed: &|_| true, coming: &|_| false };
         due(&w, &roster, Some(&|k| open.contains(k) || last && !blind)).is_some()
     }
     fn made(&self, x: u8) -> Hostile {
@@ -695,7 +695,7 @@ impl Over {
     fn step(&self, n: usize, held: &BTreeSet<Put>, x: u8, by: &[u8]) -> Option<BTreeSet<Put>> {
         let w = self.world(n, held);
         let readers: Readers = by.iter().map(|m| (thing(*m), 0)).collect();
-        let roster = Roster { thing: &tid(x), readers: &readers, author_reads: &|_| true, passed: &|_| true };
+        let roster = Roster { thing: &tid(x), readers: &readers, author_reads: &|_| true, passed: &|_| true, coming: &|_| false };
         let put = if due(&w, &roster, None).is_some() {
             let p = plan(&w, &tid(x), &readers, false);
             let id = KeyId(osis_base::hash::hash(format!("{x} {} {n} {:?}", p.n, p.supersedes).as_bytes()));

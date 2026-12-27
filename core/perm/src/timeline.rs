@@ -772,7 +772,9 @@ impl<S: Store> Timeline<S> {
                 (None, None) => {}
             }
         }
-        out.retain(|m, _| !self.now.get(&self.records, m, thing).is_some_and(|e| e.alive_at(Some(ts))));
+        // one never made an actor yet, as far as is held, had nothing to lose
+        let unmade = |m: &Actor| m.thing().is_some_and(|g| !g.is_public() && !self.paths.made(&g, None));
+        out.retain(|m, _| !unmade(m) && !self.now.get(&self.records, m, thing).is_some_and(|e| e.alive_at(Some(ts))));
         out
     }
 

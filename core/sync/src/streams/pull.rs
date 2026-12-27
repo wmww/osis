@@ -1415,11 +1415,16 @@ impl Streams {
         }
         let (wrap, stamp) = self.best_wrap(ctx, &s, &b, (wrap, stamp));
         let e = entry_of(b, wrap, stamp.clone(), bytes);
+        self.wants.follow_grants(ctx);
         // a store or engine failure takes nothing: its row stays, wanting it, and the step fails
         match ctx.store.holding(&s) {
             // a role entry is taken on its own signature, as a reader takes it (spec/sync-store.md §3)
             Some(Holding::Kept | Holding::Wanted) if e.role() => match ctx.ground.open(&s, &e, bytes) {
                 Ok(Opening::Bad) => return self.gave_bad(conn, s, b),
+                Ok(Opening::Refused(lacks)) => {
+                    self.wants.refuse(s, b, lacks);
+                    self.refused(conn, s, b, Code::NO_STAMP);
+                }
                 Ok(o) => {
                     let kept = match o {
                         Opening::Held | Opening::Pends => ctx.store.take(&s, &e, bytes.to_vec(), &[]).map(|c| c == Code::OK),
@@ -1456,6 +1461,7 @@ impl Streams {
             }
             Some(Holding::Read | Holding::Open) => match ctx.ground.open(&s, &e, bytes) {
                 Ok(Opening::Bad) => return self.gave_bad(conn, s, b),
+                Ok(Opening::Refused(lacks)) => self.wants.refuse(s, b, lacks),
                 // kept to open as keys arrive, or as the carrier of its pending commit
                 // (store::Follow; spec/sync-streams.md §4 Fill order; spec/commits.md §4 Pending
                 // storage). A commit held: its entry is kept as it came, read judges it as any
@@ -1688,9 +1694,12 @@ impl Streams {
             let Some(c) = pick else { return };
             let pairs: Vec<(Unit, BlobId)> = ids.iter().map(|(_, s, b)| (*s, *b)).collect();
             let Some(id) = ctx.wire.request(conn, Msg::Fetch { id: 0, max_reply: REPLY_BUDGET as u64, ids: grouped(&pairs) }) else { return };
-            for (k, _, b) in &ids {
+            for (k, s, b) in &ids {
                 p.queue.take(k);
-                self.asked.insert(*b, (conn, ctx.mono));
+                // one that counts for nothing holds back no other source
+                if ctx.shared.counts(p.src, s) {
+                    self.asked.insert(*b, (conn, ctx.mono));
+                }
             }
             p.fetches.insert(id, (pairs, c, self.delivery.map(|d| (d, ctx.mono))));
         }
@@ -1712,7 +1721,7 @@ impl Streams {
         if !rest.is_empty()
             && let Some(again) = ctx.wire.request(conn, Msg::Fetch { id: 0, max_reply: REPLY_BUDGET as u64, ids: grouped(&rest) })
         {
-            for (_, b) in &rest {
+            for (_, b) in rest.iter().filter(|(s, _)| ctx.shared.counts(p.src, s)) {
                 self.asked.insert(*b, (conn, ctx.mono));
             }
             p.fetches.insert(again, (rest, c, self.delivery.map(|d| (d, ctx.mono))));

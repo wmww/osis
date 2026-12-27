@@ -1,6 +1,6 @@
-//! How a removal reaches a far thing (notes/write-path.md §2, How a removal reaches a far thing): by the log
-//! of the actor it was removed from, which every node holding a thing that actor has a role on follows
-//! (spec/sync-judgement.md §2 Logs).
+//! How a removal reaches a far thing (notes/write-path.md §2, How a removal reaches a far thing): by the
+//! permissions unit of the actor it was removed from, which every node holding a thing that actor has a role on, at
+//! any depth, syncs (spec/sync-judgement.md §2).
 
 use crate::harness::{RULE_CAP, World, grant};
 use osis_base::{Ak, Role, Tid, Value};
@@ -112,10 +112,8 @@ fn world(deep: bool) -> (World, Tid, Tid) {
 /// A removed key writes on (issues/removed-key-writes-show-far.md): the network splits (X meets only Eve,
 /// Alice and Eve only Carol, K nobody); X removes K's account from A, and rotates A (and O); then K, unaware,
 /// writes T through A and meets Carol's store alone. Eve reads T through A alone, and holds the removal.
-/// Where A is on T's roster, Carol, keeping T in a blind store, follows A's log and takes the removal there from
-/// Eve; Alice, who meets only Carol, takes it from her and drops K's write. Where A is only on O's roster, which
-/// T's is, nobody signed a role commit of O through A, so O's log names A to none of them: K, behind on O's keys,
-/// proves nothing to Carol and is served nothing of T, and its write reaches nobody.
+/// Carol, keeping T in a blind store, syncs A's permissions unit, on T's roster or `deep`er, and takes the removal there
+/// from Eve; so she serves K nothing and takes none of its stamps, and Alice, who meets only Carol, has the removal too.
 fn removed_key_writes(deep: bool) {
     let (mut w, a, t) = world(deep);
     // K's account removed from A: K loses read, its writes after fall
@@ -140,25 +138,24 @@ fn removed_key_writes(deep: bool) {
     w.rejoin(K, CAROL);
     w.run();
     let blobs = w.engine(CAROL).commit_blobs(&removal).unwrap();
-    let logged = blobs.iter().any(|b| w.store(CAROL).entry(&osis_blob::Unit::log(a), b).unwrap().is_some());
-    assert_eq!(logged, !deep, "deep {deep}: Carol holds the removal in A's log");
-    assert_eq!(w.engine(CAROL).follows_log(&a), !deep, "deep {deep}: Carol follows A");
+    let logged = blobs.iter().any(|b| w.store(CAROL).entry(&osis_blob::Unit::permissions(a), b).unwrap().is_some());
+    assert!(logged, "deep {deep}: Carol holds the removal in A's permissions unit");
     let held = w.engine(K).commit_blobs(&late).unwrap().iter().any(|b| w.store(CAROL).entry(&osis_blob::Unit::kept(t), b).unwrap().is_some());
-    assert!(!deep || !held, "K's write is at Carol's store");
+    assert!(!held, "deep {deep}: K's write is at Carol's store");
     for i in [EVE, ALICE] {
-        assert_eq!(w.engine(i).header(&removal).is_some(), i == EVE || !deep, "deep {deep}: node {i} holds the removal");
-        assert_eq!(read(&mut w, i, t), Some(Value::Str("hi".into())), "deep {deep}: node {i} drops K's write");
+        assert!(w.engine(i).header(&removal).is_some(), "deep {deep}: node {i} holds the removal");
+        assert_eq!(read(&mut w, i, t), Some(Value::Str("hi".into())), "deep {deep}: node {i} reads K's write");
     }
 }
 
-// spec/sync-judgement.md §2 (Logs): A is on T's roster.
+// spec/sync-judgement.md §2 (Permissions units): A is on T's roster.
 #[test]
-fn a_removal_from_an_actor_reaches_by_its_log() {
+fn a_removal_from_an_actor_reaches_what_it_acts_on() {
     removed_key_writes(false);
 }
 
-// spec/sync-judgement.md §2 (Logs), spec/sync-opens.md §2 Key proof: A is on the roster of O, which is on T's.
+// spec/sync-judgement.md §2 (Reach): A is on the roster of O, which is on T's.
 #[test]
-fn a_removal_from_an_actor_further_up_leaves_the_removed_key_behind() {
+fn a_removal_from_an_actor_further_up_reaches_too() {
     removed_key_writes(true);
 }

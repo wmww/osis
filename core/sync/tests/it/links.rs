@@ -49,7 +49,10 @@ fn a_link_text_never_moves_another_things_unit() {
     let as_k = ShareLink { k: t, ..real.clone() };
     w.write(1, |e| e.follow_link(&as_k)).unwrap();
     w.write(1, |_| ());
-    assert_eq!(w.store(1).syncs(), set, "a held thing named as K syncs as before, and the link's is nobody's here");
+    // but what the target, wanted, may be as an actor
+    let mut now = w.store(1).syncs();
+    now.remove(&osis_blob::Unit::permissions(real.target));
+    assert_eq!(now, set, "a held thing named as K syncs as before, and the link's is nobody's here");
     w.write(1, |e| e.unfollow_link(&t)).unwrap();
     assert_eq!(w.store(1).syncs(), set, "the sync set is as before");
 }
@@ -114,7 +117,7 @@ fn a_joiner_leaves_k_once_its_grant_on_the_target_expired() {
     w.expect_lost(1);
     let a1 = w.node(1).account.unwrap();
     let until = osis_base::Time(w.now().0 + 60_000);
-    let grant = osis_schema::core_types::Grant { role: Role::Read, until: Some(until), may_grant: false, retain: false, floor: None, keys: None, secret: None };
+    let grant = osis_schema::core_types::Grant { role: Role::Read, until: Some(until), may_grant: false, retain: false, floor: None, keys: None };
     w.write(0, |e| e.grant(&link.target, link.k, &grant)).unwrap();
     w.run();
     assert!(w.now() >= until, "the run reached the expiry");
@@ -150,7 +153,7 @@ fn a_joiner_leaves_k_by_its_clock_alone() {
     let (mut w, link) = redeemed();
     let a1 = w.node(1).account.unwrap();
     let until = osis_base::Time(w.now().0 + 60_000);
-    let grant = osis_schema::core_types::Grant { role: Role::Read, until: Some(until), may_grant: false, retain: false, floor: None, keys: None, secret: None };
+    let grant = osis_schema::core_types::Grant { role: Role::Read, until: Some(until), may_grant: false, retain: false, floor: None, keys: None };
     w.write(0, |e| e.grant(&link.target, link.k, &grant)).unwrap();
     w.advance(1000);
     assert!(w.engine(1).roster(&link.target).contains_key(&osis_base::Actor::Thing(link.k)) && w.engine(1).roster(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "node 1 holds the grant, joined");
@@ -479,10 +482,10 @@ fn a_held_commits_sealed_part_opens_once_its_things_secrets_arrive() {
 // account 1 now holds.
 #[test]
 fn a_link_redeemer_and_its_sharer_hold_each_others_keys() {
-    let keys = |w: &mut World, i: usize, a: &osis_base::Tid| w.engine(i).challenge_keys(a).into_iter().flatten().map(|k| k.0).collect::<Vec<_>>();
+    let keys = |w: &mut World, i: usize, a: &osis_base::Tid| w.engine(i).current_keys(a).into_iter().collect::<Vec<_>>();
     let mut w = two_nodes();
     let (p0, a0, a1) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap());
-    assert!(w.engine(1).challenge_keys(&a0).is_empty(), "no keys of account 0 at node 1 before");
+    assert!(w.engine(1).current_keys(&a0).is_empty(), "no keys of account 0 at node 1 before");
     let link = w.make_link(0, p0, Role::Read);
     w.redeem(1, &link);
     w.run();
@@ -600,6 +603,11 @@ fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
     w.partition(0, 1);
     w.rejoin(1, 2);
     w.discover(1, 2);
+    // neither holds the other's grant, so the two do not meet over K: node 1 has node 2's join by another way
+    let e2 = w.engine(2);
+    let of_k = e2.commit_ids().into_iter().filter(|c| e2.header(c).is_some_and(|h| h.kind.is_role() && h.things().contains(&link.k))).collect();
+    let shown = e2.shown(&of_k).unwrap();
+    w.write(1, |e| e.take_shown(&shown)).unwrap();
     w.advance(60_000);
     assert!(!w.engine(1).roster(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "node 1 lost by its view");
     w.run();
@@ -631,13 +639,14 @@ fn a_single_use_race_flipped_by_the_finalization_reads_again() {
     assert_eq!(w.engine(2).get(&link.k, &ak).unwrap(), None, "the loser does not");
 }
 
-// spec/links.md §1 (Single use), spec/sync-opens.md §6: the flipped race's loser holds
-// the finalization that drops its join (`race_flipped`).
+// spec/links.md §1 (Single use), spec/sync-opens.md §6: the flipped race's loser is told the
+// finalization that drops its join (`race_flipped`), and acts through K no more.
 #[test]
 fn a_single_use_race_flipped_by_the_finalization_reaches_its_loser() {
     let (mut w, link, a1, a2) = race_flipped();
     w.advance(3_600_000);
+    assert!(w.engine(0).roster(&link.k).contains_key(&osis_base::Actor::Thing(a1)));
     let r = w.engine(2).roster(&link.k);
-    assert!(r.contains_key(&osis_base::Actor::Thing(a1)) && !r.contains_key(&osis_base::Actor::Thing(a2)), "node 2: {r:?}");
+    assert!(!r.contains_key(&osis_base::Actor::Thing(a2)) && w.engine(2).role_on(&link.k).is_none(), "node 2: {r:?}");
 }
 

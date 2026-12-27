@@ -74,7 +74,7 @@ fn one_removed_rejoins_by_a_link() {
 
 // spec/keys.md Properties (Removed readers stop), spec/sync-judgement.md §2 Logs: node 2 leaves node 1's account,
 // which reads node 0's thing. The removal is written on the account alone; it reaches node 0 by the account's
-// log, so what node 0 writes after it the removed node does not read, and those who stay do.
+// permissions unit, so what node 0 writes after it the removed node does not read, and those who stay do.
 #[test]
 fn a_removal_inside_an_account_reaches_what_it_reads() {
     let mut w = world_of(0, 2, 3);
@@ -85,8 +85,7 @@ fn a_removal_inside_an_account_reaches_what_it_reads() {
     all_read(&mut w, 0, 1, &[0]);
     forgot(&mut w, 0, 2);
     let t = thing(&w, 0);
-    let mut p = osis_engine::sync::Presented::default();
-    p.answer(w.node(0).account.unwrap(), [0; 32]);
+    let p = [w.engine(0).identity().actor().id()].into();
     assert_eq!(w.engine(1).peer_role(&t, &p), Some(Role::Read), "the account reads it still");
     check(&mut w);
 }

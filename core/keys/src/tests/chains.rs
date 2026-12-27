@@ -119,7 +119,7 @@ proptest! {
             }
             // a floor leaves readers of a lesser one without a way past it until the tips are re-sealed
             let ring = s.ring.clone();
-            let owed = missing(&s.world, &Roster { thing: &X, readers: &readers, author_reads: &|_| true, passed: &|_| true }, |k| ring.holds(&X, k));
+            let owed = missing(&s.world, &Roster { thing: &X, readers: &readers, author_reads: &|_| true, passed: &|_| true, coming: &|_| false }, |k| ring.holds(&X, k));
             if !owed.is_empty() {
                 s.boxes(X, owed);
             }
@@ -166,7 +166,7 @@ fn a_derived_key_becomes_an_ordinary_one() {
     let reads = s.opened_by(&person(5));
     assert!(reads.holds(&X, &d1) && reads.holds(&X, &d2) && !reads.holds(&M, &m2), "the thing's history, and nothing of its mint admin");
     let readers = Readers::from([(Actor::Thing(M), 0), (guest, 0)]);
-    let judge = |s: &Scene| due(&s.world, &Roster { thing: &X, readers: &readers, author_reads: &|_| true, passed: &|_| true }, None);
+    let judge = |s: &Scene| due(&s.world, &Roster { thing: &X, readers: &readers, author_reads: &|_| true, passed: &|_| true, coming: &|_| false }, None);
     assert_eq!(judge(&s), None);
     s.rotate(M, &own, false);
     assert!(judge(&s).is_some());
@@ -226,7 +226,7 @@ fn what_is_found_false_is_missing() {
         let said = |i: usize, found: Found, old: &[KeyId]| said(commit(i as u8), old, &s.parts[i].1, Some(&s.parts[i].2), found);
         crate::world(&BTreeMap::from([(X, std::sync::Arc::new(Heard { said: vec![said(0, Found::default(), &[]), said(1, untrue, &[k1])] }))]))
     };
-    let owed = |w: &World| missing(w, &Roster { thing: &X, readers: &readers, author_reads: &|_| true, passed: &|_| true }, |_| true);
+    let owed = |w: &World| missing(w, &Roster { thing: &X, readers: &readers, author_reads: &|_| true, passed: &|_| true, coming: &|_| false }, |_| true);
     let w = heard(Found::default());
     assert_eq!((owed(&w), w[&X].tips()), (vec![], BTreeSet::from([k2])));
     let w = heard(Found { boxes: [(at(k2, guest), false)].into(), history: [(k2, BTreeSet::from([k1]))].into() });
@@ -294,7 +294,7 @@ fn a_grant_and_a_reseal_box_alike() {
     s.rotate(X, &own, false);
     let m = Actor::Thing(M);
     let readers = Readers::from([(me, 0), (m, 0)]);
-    let roster = Roster { thing: &X, readers: &readers, author_reads: &|_| true, passed: &|_| true };
+    let roster = Roster { thing: &X, readers: &readers, author_reads: &|_| true, passed: &|_| true, coming: &|_| false };
     assert_eq!(granted(&s.world, &X, &m, 0, |_| true), missing(&s.world, &roster, |_| true));
     assert!(granted(&s.world, &X, &Actor::Thing(tid(9)), 0, |_| true).is_empty(), "an actor whose keys are not held");
 }

@@ -466,6 +466,10 @@ impl Status {
             Moved::Joined(conn, s) => {
                 let Some(member) = opens.member(conn, &s) else { return };
                 let src = opens.record(conn).map_or(Source::Conn(conn), Source::Record);
+                // one that counts for nothing is no source here: nothing is waited for there
+                if !opens.counts(src, &s) {
+                    return;
+                }
                 // a record kept nowhere is its connection: up while it has a member
                 if matches!(src, Source::Conn(_)) && !self.up.contains_key(&src) {
                     self.taken(src, up(conn));
@@ -474,12 +478,21 @@ impl Status {
             }
             Moved::Left(conn, s, at) => self.left(s, conn, at),
             Moved::Gone(rid, s) => self.gone(rid, s),
+            Moved::Counts(conn, src, s) => match opens.member_at(src, &s).filter(|_| opens.counts(src, &s)) {
+                Some(m) => {
+                    if let (Source::Conn(_), Some(c)) = (src, conn) {
+                        self.taken(src, up(c));
+                    }
+                    self.opened(s, src, m.class);
+                }
+                None => drop(self.drop_member(s, src)),
+            },
             Moved::Taken(conn, rid, read) => {
                 let src = Source::Record(rid);
                 self.taken(src, up(conn));
                 // read from its rows: its members are learned now
                 if read {
-                    for (s, m) in opens.members(conn) {
+                    for (s, m) in opens.members(conn).iter().filter(|(s, _)| opens.counts(src, s)) {
                         self.opened(*s, src, m.class);
                     }
                 }

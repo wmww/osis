@@ -446,7 +446,8 @@ impl State {
     fn with_roster<T>(&self, t: &Tid, f: impl FnOnce(&World, &Roster) -> T) -> T {
         let readers = self.key_readers(t);
         let author_reads = |c: &CommitId| self.ix.commits.get(c).is_none_or(|m| self.reads_standing(&Actor::Key(crate::apply::validity::signing_key(self, &m.view)), t));
-        let roster = Roster { thing: t, readers: &readers, author_reads: &author_reads, passed: &|_| self.complete_pass(t) };
+        let coming = |a: &Actor| a.thing().is_some_and(|m| !self.was_actor(&m)) && self.timelines().on(t).is_some_and(|on| on.ever_granted().contains(a)) && !self.complete_pass(t);
+        let roster = Roster { thing: t, readers: &readers, author_reads: &author_reads, passed: &|_| self.complete_pass(t), coming: &coming };
         f(&self.world_of(t), &roster)
     }
 

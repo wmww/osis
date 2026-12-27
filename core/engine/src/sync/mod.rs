@@ -202,6 +202,11 @@ impl Engine {
         self.core.ix.commits.feed()
     }
 
+    /// A cursor over the grants a write of which comes or goes as one that could have applied from now on.
+    pub fn could_feed(&self) -> osis_base::memo::Feed<(osis_base::Actor, osis_base::Tid)> {
+        self.core.timelines().could_feed()
+    }
+
     /// A cursor over the commits this node stops holding from now on (`memo::Removals`):
     /// forgotten whole, or unindexed to be held again.
     pub fn unheld_feed(&self) -> osis_base::memo::Removals<CommitId> {

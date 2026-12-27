@@ -8,7 +8,7 @@
 
 use osis_base::{BlobId, CommitId, Tid};
 use osis_blob::{Certificates, Stamp, Unit, UnitName, Wrap};
-use osis_proto::limits::{MAX_FETCH_IDS, MAX_PROOFS, TOP_BIT};
+use osis_proto::limits::{MAX_FETCH_IDS, TOP_BIT};
 use osis_proto::msg::{Named, WantId, flow};
 use osis_proto::{Code, Event, Flow, FrameDecoder, Hello, Msg, Proof, Prover, Pull, SourceClass, Stream, UnitsKind, encode_frame};
 use osis_sync::{ConnId, Out};
@@ -41,10 +41,7 @@ pub enum Lie {
     Names(SourceClass),
     /// Asks for all it knows the name of: pulls every unit, fetches every blob and every body under each.
     Asks,
-    /// Says it reads every thing it knows, and answers each challenge by what its other peers answer to it, else
-    /// by nothing it could know.
-    ReadsAll,
-    /// Claims by its signature a path to every thing it knows.
+    /// Proves itself as another peer too, by its own signature.
     Claims,
     /// Greets each peer with the challenge another greeted it with.
     Echoes,
@@ -76,8 +73,8 @@ pub enum Of {
     Roles,
     /// Every other.
     Content,
-    /// What goes by a log unit.
-    Logs,
+    /// What goes by a permissions unit.
+    Permissions,
     /// What tells of roles: Ended and Show.
     Ends,
     /// The names of what it holds.
@@ -98,7 +95,7 @@ pub struct Knows {
 
 impl Knows {
     fn units(&self) -> Vec<Unit> {
-        self.things.iter().flat_map(|t| [Unit::thing(*t), Unit::kept(*t), Unit::log(*t)]).collect()
+        self.things.iter().flat_map(|t| [Unit::thing(*t), Unit::kept(*t), Unit::permissions(*t)]).collect()
     }
 
     /// The unit of the same kind of the thing after that of `s`.
@@ -133,9 +130,6 @@ fn address(t: &Tid) -> [u8; 32] {
 /// Two to each peer.
 const TELLS: u32 = 10;
 
-/// The challenge a node relays: whose it is and how it was asked.
-type Asked = (ConnId, u32);
-
 type Given = (Option<Vec<u8>>, Wrap, Option<Stamp>);
 
 /// One connection's frames each way.
@@ -147,9 +141,6 @@ struct Frames {
     peer: usize,
     greeted: [u8; 32],
     greets: [u8; 32],
-    /// The names its node gave the actors it reads, and those the lie did.
-    names: BTreeSet<[u8; 32]>,
-    more: BTreeMap<[u8; 32], Tid>,
     /// Messages sent; whether the lie said here what it says once.
     sent: u32,
     said: bool,
@@ -174,9 +165,10 @@ pub struct Liar {
     pub key: Option<(osis_crypto::KeyActor, [u8; 32])>,
     /// Along what it stamps.
     pub along: Option<Arc<osis_blob::Along>>,
-    /// Requests of the lie's own so far, and whose challenge each passes on.
+    /// Requests of the lie's own so far.
     asked: u32,
-    relayed: BTreeMap<Asked, Asked>,
+    /// The first proof of each other peer.
+    proved: BTreeMap<usize, Proof>,
     last: Option<Given>,
     /// What it repeated, to which peer.
     repeated: BTreeSet<(usize, [u8; 32])>,
@@ -224,7 +216,7 @@ impl Liar {
             key: None,
             along: None,
             asked: 0,
-            relayed: BTreeMap::new(),
+            proved: BTreeMap::new(),
             last: None,
             repeated: BTreeSet::new(),
             tells: TELLS,
@@ -251,7 +243,7 @@ impl Liar {
 
     /// Whether it says what its node does not, so hears what its node should not.
     fn asks(&self) -> bool {
-        self.lies.iter().any(|l| matches!(l, Lie::Asks | Lie::ReadsAll | Lie::Repeats | Lie::Elsewhere | Lie::Unhearing))
+        self.lies.iter().any(|l| matches!(l, Lie::Asks | Lie::Repeats | Lie::Elsewhere | Lie::Unhearing))
     }
 
     /// `c` goes to `peer`.
@@ -305,7 +297,13 @@ impl Liar {
         for (m, body) in msgs {
             let Some(m) = m else { continue };
             heard.push(m.clone());
-            if self.takes(conn, &m) {
+            if let Msg::Prove { proofs, .. } | Msg::Proved { proofs, .. } = &m
+                && let (Some(f), Some(p)) = (self.conns.get(&conn), proofs.first())
+                && !self.fellows.contains(&f.peer)
+            {
+                self.proved.insert(f.peer, p.clone());
+            }
+            if m.flow() == Flow::Reply && self.owns(m.id()) {
                 continue;
             }
             let Some(m) = (if self.does(Lie::Unhearing) { unheard(m) } else { on.extend(encode_frame(&body)); continue }) else { continue };
@@ -335,38 +333,6 @@ impl Liar {
             self.owed.entry(conn).or_default().push(bare_stream(vec![(s, event)]));
         }
         self.asks().then_some(on)
-    }
-
-    /// Whether `m`, heard on `c`, is for the lie alone: an answer to what it asked, or a challenge for an actor its
-    /// node did not name.
-    fn takes(&mut self, c: ConnId, m: &Msg) -> bool {
-        match m {
-            Msg::Challenge { id, name, sets } => {
-                let Some(t) = self.conns.get(&c).filter(|f| !f.names.contains(name)).and_then(|f| f.more.get(name)).copied() else { return false };
-                let others: Vec<(ConnId, [u8; 32])> = self.conns.iter().filter(|(d, f)| **d != c && f.said && !self.fellows.contains(&f.peer)).map(|(d, f)| (*d, osis_crypto::actor_name(&t, &f.greets))).collect();
-                for (d, name) in others {
-                    let m = self.own(Msg::Challenge { id: 0, name, sets: sets.clone() });
-                    self.relayed.insert((d, m.id()), (c, *id));
-                    self.owed.entry(d).or_default().push(m);
-                }
-                if !self.relayed.values().any(|x| *x == (c, *id)) {
-                    self.owed.entry(c).or_default().push(Msg::Answer { id: *id, shown: Some((0, [7; 32])) });
-                }
-                true
-            }
-            m if m.flow() == Flow::Reply && self.owns(m.id()) => {
-                if let Some(to) = self.relayed.remove(&(c, m.id())) {
-                    let shown = if let Msg::Answer { shown, .. } = m { *shown } else { None };
-                    let last = !self.relayed.values().any(|x| *x == to);
-                    if shown.is_some() || last {
-                        self.relayed.retain(|_, x| *x != to);
-                        self.owed.entry(to.0).or_default().push(Msg::Answer { id: to.1, shown: shown.or(Some((0, [7; 32]))) });
-                    }
-                }
-                true
-            }
-            _ => false,
-        }
     }
 
     /// Sends `m`, heard on `from`, to every other peer, once to each, as what may come unasked.
@@ -423,10 +389,10 @@ impl Liar {
         match l {
             Lie::Names(class) => {
                 let fits = |u: &&Unit| match class {
-                    SourceClass::Reader => u.kind != osis_blob::UnitKind::Log,
+                    SourceClass::Reader => u.kind != osis_blob::UnitKind::Permissions,
                     SourceClass::Store => u.kind == osis_blob::UnitKind::Kept,
                     SourceClass::Wanted => u.kind != osis_blob::UnitKind::Kept,
-                    SourceClass::Follower => u.kind == osis_blob::UnitKind::Log,
+                    SourceClass::Open => u.kind == osis_blob::UnitKind::Permissions,
                 };
                 let units: Vec<Named> = units.iter().filter(fits).map(|u| Named::new(u.name(), Some(class))).collect();
                 units.chunks(64).map(|p| Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units: p.to_vec(), more: false, at }).collect()
@@ -456,22 +422,12 @@ impl Liar {
             (Lie::Unanswering, Msg::Units { kind: UnitsKind::Answer, .. }) | (Lie::Unreporting, Msg::Applied { .. }) => Vec::new(),
             (Lie::Omits(Of::Ends), Msg::Ended { .. } | Msg::Show { .. }) => Vec::new(),
             (Lie::Omits(Of::Names), Msg::Units { kind, n, round, more, at, .. }) => vec![Msg::Units { kind, n, round, units: Vec::new(), more, at }],
-            (Lie::Omits(Of::Logs), Msg::Units { kind, n, round, mut units, more, at }) => {
+            (Lie::Omits(Of::Permissions), Msg::Units { kind, n, round, mut units, more, at }) => {
                 units.retain(|u| u.unit.0[0] != 2);
                 vec![Msg::Units { kind, n, round, units, more, at }]
             }
             (Lie::Claims, Msg::Prove { id, proofs }) => vec![Msg::Prove { id, proofs: self.claims(c, proofs) }],
             (Lie::Claims, Msg::Proved { id, proofs }) => vec![Msg::Proved { id, proofs: self.claims(c, proofs) }],
-            (Lie::ReadsAll, Msg::Actors { mut names }) => {
-                let k = self.knows.clone();
-                let f = self.conns.entry(c).or_default();
-                f.names.extend(&names);
-                if f.more.is_empty() {
-                    f.more = k.things.iter().map(|t| (osis_crypto::actor_name(t, &f.greeted), *t)).filter(|(n, _)| !f.names.contains(n)).collect();
-                    names.extend(f.more.keys());
-                }
-                vec![Msg::Actors { names }]
-            }
             (Lie::Withhold | Lie::Forget | Lie::RefuseRoles | Lie::Crosses(_) | Lie::Omits(_) | Lie::Vouches, Msg::Stream(mut s)) => {
                 s.events = self.log(l, s.events);
                 vec![Msg::Stream(s)]
@@ -506,14 +462,12 @@ impl Liar {
         }
     }
 
-    /// `proofs`, and more of its node's by each way through what its first claims to each thing it knows.
+    /// `proofs`, then what another peer proved, over this one's signature.
     fn claims(&self, c: ConnId, mut proofs: Vec<Proof>) -> Vec<Proof> {
-        let (Some((key, own)), Some(f), Some(first)) = (&self.key, self.conns.get(&c), proofs.first().cloned()) else { return proofs };
-        let room = MAX_PROOFS - proofs.len();
-        let more = self.knows.things.iter().flat_map(|t| [vec![*t], first.path.iter().copied().take(1).chain([*t]).collect()]);
-        let me = first.node();
-        let more: BTreeSet<Vec<Tid>> = more.filter(|p| p.iter().collect::<BTreeSet<_>>().len() == p.len() && !p.iter().any(|t| Some(*t) == me)).collect();
-        proofs.extend(more.into_iter().take(room).map(|path| Prover { key: key.clone(), record: first.record.clone(), path }.sign(f.listener.is_none(), &f.greeted, &f.listener.unwrap_or(*own))));
+        let (Some((key, own)), Some(f)) = (&self.key, self.conns.get(&c)) else { return proofs };
+        // signed by this one's key, under theirs
+        let sig = Prover { key: key.clone(), record: None }.sign(f.listener.is_none(), &f.greeted, &f.listener.unwrap_or(*own)).sig;
+        proofs.extend(self.proved.iter().find(|(p, _)| **p != f.peer).map(|(_, x)| Proof { sig, ..x.clone() }));
         proofs
     }
 
@@ -524,7 +478,7 @@ impl Liar {
                 (Lie::Withhold, Event::Added { .. }) => None,
                 (Lie::RefuseRoles | Lie::Omits(Of::Roles), Event::Added { wrap, .. }) if wrap.is_open() => None,
                 (Lie::Omits(Of::Content), Event::Added { wrap, .. }) if !wrap.is_open() => None,
-                (Lie::Omits(Of::Logs), _) if s.0[0] == 2 => None,
+                (Lie::Omits(Of::Permissions), _) if s.0[0] == 2 => None,
                 (Lie::Forget, Event::Added { blob_id, .. }) => Some((s, Event::Deleted(blob_id))),
                 (Lie::Crosses(of), Event::Added { blob_id, mut blob, mut wrap, mut stamp }) => {
                     let was = self.last.replace((blob.clone(), wrap, stamp.clone()));
@@ -611,13 +565,5 @@ impl Liar {
         self.conns.remove(&c);
         self.owed.remove(&c);
         self.told.retain(|(x, _)| *x != c);
-        // a challenge passed on there is answered no more
-        let lost: Vec<Asked> = self.relayed.iter().filter(|(k, _)| k.0 == c).map(|x| *x.1).collect();
-        self.relayed.retain(|k, x| k.0 != c && x.0 != c);
-        for to in lost.into_iter().filter(|x| x.0 != c) {
-            if !self.relayed.values().any(|x| *x == to) {
-                self.owed.entry(to.0).or_default().push(Msg::Answer { id: to.1, shown: None });
-            }
-        }
     }
 }

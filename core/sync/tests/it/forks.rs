@@ -276,11 +276,11 @@ fn fork_store(seed: u64) {
     }
 }
 
-// spec/sync-judgement.md §2 Logs: the fork inside an actor that never acted, over streams. N, whose admins 1 and 2
-// removed each other, reads M; 0 and 3 write M and each heard one of them. 4 writes T by itself and follows M: it comes
-// to hold the fork of N by the grant that divides M's keys, no keys of M but its side's, and all come to rest.
+// spec/sync-judgement.md §2 Permissions units: the fork inside an actor that never acted, over streams. N, whose admins 1
+// and 2 removed each other, reads M; 0 and 3 write M and each heard one of them. 4 writes T by itself and syncs M's and
+// N's units: it comes to hold the fork of N, no keys of M but its side's, and all come to rest.
 #[test]
-fn a_fork_inside_an_unused_actor_reaches_who_follows() {
+fn a_fork_inside_an_unused_actor_reaches_who_holds_neither() {
     let mut w = World::new(0);
     w.cap = crate::harness::WIDE_CAP;
     w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
@@ -314,7 +314,7 @@ fn a_fork_inside_an_unused_actor_reaches_who_follows() {
     }
     w.run();
     let named = |w: &mut World| w.engine(4).core.ix.held.actors_of(&m).any(|a| *a == osis_base::Actor::Thing(n));
-    assert!(!named(&mut w));
+    assert!(named(&mut w));
     for (by, gone, others) in [(1, 2, [2, 3, 4]), (2, 1, [0, 1, 4])] {
         others.iter().for_each(|i| w.power_off(*i));
         let a = w.node(gone).account.unwrap();
@@ -327,5 +327,5 @@ fn a_fork_inside_an_unused_actor_reaches_who_follows() {
         }
     }
     w.run();
-    assert!(named(&mut w) && !w.engine(4).forks(usize::MAX).0.is_empty());
+    assert!(!w.engine(4).forks(usize::MAX).0.is_empty());
 }

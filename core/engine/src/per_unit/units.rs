@@ -257,7 +257,9 @@ impl Engine {
         let things = self.things_of(u)?;
         Ok(self.judged(|st| {
             let sealed = things.keys().filter(|t| **t != u.tid).filter_map(|t| st.created(t).cloned()).collect();
-            (st.created(&u.tid).cloned().into_iter().collect(), sealed)
+            // a thing that never was an actor has no permissions unit
+            let own = st.created(&u.tid).filter(|_| u.kind != UnitKind::Permissions || st.was_actor(&u.tid));
+            (own.cloned().into_iter().collect(), sealed)
         }))
     }
 
@@ -432,7 +434,10 @@ impl Engine {
         };
         let c = env.id();
         let took = self.take_opened(&opened.commit)?;
-        self.run(|tx| note_blob(tx, &id, row))?;
+        // a blob of a commit refused is as never received
+        if !matches!(took, Ingested::Refused(..)) {
+            self.run(|tx| note_blob(tx, &id, row))?;
+        }
         Ok(Opened::Commit(c, took))
     }
 

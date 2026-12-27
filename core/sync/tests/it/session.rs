@@ -134,7 +134,12 @@ fn listener_with_scripted_dialer() -> (End, End, Session, Hello) {
 
 /// A link key's prover.
 fn link_key(seed: u8) -> Prover {
-    Prover { key: KeyActor::from_seed(&Secret32::from_bytes([seed; 32])), record: None, path: Vec::new() }
+    Prover { key: KeyActor::from_seed(&Secret32::from_bytes([seed; 32])), record: None }
+}
+
+/// A push of a few bytes.
+fn small_push() -> Msg {
+    Msg::Units { kind: osis_proto::UnitsKind::Size, n: 0, round: 1, units: Vec::new(), more: false, at: None }
 }
 
 fn pull(max_reply: u64) -> Msg {
@@ -248,7 +253,7 @@ fn malformed_messages() {
     assert_eq!(ms, [Msg::Error { id: 5, code: Code::MALFORMED }, Msg::Error { id: 6, code: Code::UNSUPPORTED }, Msg::Error { id: 0, code: Code::MALFORMED }]);
 }
 
-// spec/sync-opens.md §2 (Signed proof), §1 (Policy): by default the dialer proves first,
+// spec/sync-opens.md §2 (Proof), §1 (Policy): by default the dialer proves first,
 // after the listener's Hello, and the listener answers with its own proofs, to a dialer it holds
 // nothing of too; both report Proved, each having judged the other's node.
 #[test]
@@ -260,10 +265,8 @@ fn strangers_prove_to_each_other() {
     assert_eq!(p.ls.proven().node, p.d.node(), "the dialer's node");
     assert_eq!(p.ds.proven().node, p.l.node(), "the listener's node");
     for (by, at, node) in [(&p.ds, &p.ls, p.d.node()), (&p.ls, &p.ds, p.l.node())] {
-        let acted = by.acted_for().expect("proved");
-        assert_eq!(acted.iter().map(|c| c.1.clone()).collect::<Vec<_>>(), [node.into_iter().collect::<Vec<_>>()], "acted for its node");
-        let proven: Vec<_> = at.proven().signed.claims().0.iter().map(|(k, paths)| (*k, paths.iter().cloned().collect::<Vec<_>>())).collect();
-        assert_eq!(proven, acted.iter().map(|(k, p)| (*k, vec![p.clone()])).collect::<Vec<_>>(), "and is judged by that");
+        assert!(node.is_some());
+        assert_eq!(Some(&at.proven().keys), by.acted_for(), "judged by the key actors it proved");
     }
 }
 
@@ -278,13 +281,13 @@ fn proofs_stop_at_the_first_bad() {
     let after = link_key(3).sign(false, &b.listener_challenge, &LISTEN.0);
     let wrong_side = link_key(4).sign(true, &b.listener_challenge, &LISTEN.0);
     ls.receive(&frame(&Msg::Prove { id: 4, proofs: vec![good.clone(), bad, after] }), &mut l.cx()).expect("kept");
-    assert_eq!(ls.proven().signed.claims().0.keys().copied().collect::<Vec<_>>(), [good.key.id()]);
+    assert_eq!(ls.proven().keys.iter().copied().collect::<Vec<_>>(), [good.key.id()]);
     let (_, mut l, mut ls, _) = listener_with_scripted_dialer();
     ls.receive(&frame(&Msg::Prove { id: 4, proofs: vec![wrong_side] }), &mut l.cx()).expect("kept");
     assert!(ls.proven().is_empty(), "a proof made as the listener proves nothing from the dialer");
 }
 
-// spec/sync-opens.md §2 Signed proof, spec/wire.md §11.2 (Prove): either side proves again on a connection,
+// spec/sync-opens.md §2 Proof, spec/wire.md §11.2 (Prove): either side proves again on a connection,
 // over the verifier's challenge; what it proves takes the place of what it signed before, and the answer
 // carries nothing. A listener that has not answered the dialer's first is refused.
 #[test]
@@ -296,7 +299,7 @@ fn either_side_proves_again() {
     let by = |seed, by_listener, challenge: &[u8; 32]| link_key(seed).sign(by_listener, challenge, &LISTEN.0);
     let (one, two) = (by(1, false, &b.listener_challenge), by(2, false, &b.listener_challenge));
     let (theirs, forged) = (by(3, true, &b.dialer_challenge), by(4, false, &b.dialer_challenge));
-    let keys = |s: &Session| s.proven().signed.claims().0.keys().copied().collect::<Vec<_>>();
+    let keys = |s: &Session| s.proven().keys.iter().copied().collect::<Vec<_>>();
     for (id, x) in [(1_000, &one), (1_001, &two)] {
         let ins = p.ls.receive(&prove(id, vec![x.clone()]), &mut p.l.cx()).expect("kept");
         assert!(matches!(ins[..], [osis_sync::session::Incoming::Proved]));
@@ -405,7 +408,7 @@ fn routing_by_kind() {
     assert_eq!(req(Msg::Unsub { id: 1, sub_id: 2 }), Some(To::Port));
     assert_eq!(req(Msg::Auth { id: 1, secret: None, session_id: [0; 16] }), Some(To::Port));
     assert_eq!(Incoming::Push(Msg::Unsub { id: 1, sub_id: 2 }).to(), None);
-    assert_eq!(Incoming::Push(Msg::Actors { names: vec![[0; 32]] }).to(), Some(To::Opens));
+    assert_eq!(Incoming::Push(small_push()).to(), Some(To::Opens));
     assert_eq!(Incoming::Push(Msg::Applied { cursor: osis_proto::Cursor::new(vec![1]).expect("cursor"), stored: true, anchor: None }).to(), Some(To::Streams));
     assert_eq!(Incoming::Proved.to(), Some(To::Opens));
 }
@@ -448,7 +451,7 @@ fn reused_request_id_closes() {
 #[test]
 fn pushes_wait_for_room() {
     let mut p = quiet_pair();
-    let digest = Msg::Actors { names: vec![[1; 32]] };
+    let digest = small_push();
     let name = osis_blob::Unit::thing(osis_base::Tid::from_bytes([2; 15])).name();
     let big = Msg::Units { kind: osis_proto::UnitsKind::Name, n: 0, round: 0, units: vec![osis_proto::Named::new(name, Some(osis_proto::SourceClass::Reader)); 4096], more: false, at: None };
     let n = big.encode().len() as u64 + 4;
@@ -598,7 +601,7 @@ fn trickled_and_other_bytes() {
         }
         p.d.now.0 - T0.0
     };
-    let push = frame(&Msg::Actors { names: vec![[3; 32]] });
+    let push = frame(&small_push());
     let moved = trickle(&mut p, &push[..push.len() - 1]);
     assert_eq!(p.ds.deadline(), stall(moved), "a push's partial bytes");
     trickle(&mut p, &push[push.len() - 1..]);
@@ -607,7 +610,7 @@ fn trickled_and_other_bytes() {
     assert_eq!(p.ds.deadline(), stall(moved), "a reply to another request");
     trickle(&mut p, &pong[3..]);
     p.d.now = Time(T0.0 + 500);
-    p.ds.push(Msg::Actors { names: vec![[3; 32]] });
+    p.ds.push(small_push());
     p.ds.taken(u64::MAX, Mono(T0.0 + 500));
     assert_eq!(p.ds.deadline(), stall(500), "bytes taken");
     // other bytes past `WINDOW + 2 × (MAX_MESSAGE + 4) + WINDOW + 2 × MAX_MESSAGE + 4` (about 68 MiB)
@@ -640,7 +643,7 @@ fn a_quiet_peer_answers_the_probe_first() {
     let probes = frames_after_hello(&p.ds.take_bytes());
     assert!(matches!(probes.as_slice(), [Msg::Ping { .. }]), "{probes:?}");
     // the peer pushed something before it read the probe
-    p.ls.push_now(Msg::Actors { names: vec![[1; 32]] });
+    p.ls.push_now(small_push());
     let pong = p.ls.receive(&frame(&probes[0]), &mut p.l.cx()).expect("kept");
     assert!(pong.is_empty());
     p.flow();

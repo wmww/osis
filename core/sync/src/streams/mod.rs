@@ -72,7 +72,7 @@ pub const FETCHES_OUT: usize = 2;
 pub const ASKED_MS: u64 = crate::session::STALL_TIMEOUT_MS;
 
 /// What opening a pulled body did.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Opening {
     /// It opened to what no entry keeps: a piece a held body waits for.
     Taken,
@@ -83,6 +83,9 @@ pub enum Opening {
     /// It opened to a commit that pends here (spec/commits.md §4 Pending storage): the entry is
     /// kept as its carrier (`store::Follow`).
     Pends,
+    /// It opened to a role commit no part of which could have applied by what is held here (spec/sync-store.md §3): as
+    /// one never received, and wanted again once a write comes on one of these grants.
+    Refused(BTreeSet<(osis_base::Actor, osis_base::Tid)>),
     /// It opened and is bad, or its bytes are not its ID's: asked again elsewhere.
     Bad,
 }
@@ -119,6 +122,10 @@ pub trait Ground {
     /// would only open it again.
     fn counted(&mut self, _s: &Unit, _b: &BlobId) -> bool {
         false
+    }
+    /// The grants a write of which came or went since the last call: a role commit refused for one is wanted again.
+    fn grants_written(&mut self, _f: &mut Option<osis_base::memo::Feed<(osis_base::Actor, osis_base::Tid)>>) -> Vec<(osis_base::Actor, osis_base::Tid)> {
+        Vec::new()
     }
     /// Whether the engine knows blob `b`: of a commit it holds or judged (its checked rows), or a
     /// linked blob it took (`Opening::Taken`). Such a blob's want is its commit body's (`read`).
@@ -181,6 +188,10 @@ pub trait Shared {
     fn record(&self, c: ConnId) -> Option<RecordId>;
     /// Member S's reported position (spec/sync-opens.md §6), as opens folded streams' reports.
     fn reported(&self, c: ConnId, s: &Unit) -> Option<Position>;
+    /// Whether anything waits for the source `at` on S (`Opens::counts`).
+    fn counts(&self, _at: Source, _s: &Unit) -> bool {
+        true
+    }
     /// Whether member S is served on `c`, not only pulled (`Opens::gives`).
     fn gives(&self, c: ConnId, s: &Unit) -> bool;
 }
@@ -443,6 +454,11 @@ impl Streams {
         self.caught.contains(&conn) && !self.busy.set.contains(&(conn, *s)) && self.pull.get(&conn).is_some_and(|p| self.places.get(&p.src).is_some_and(|pl| pl.at_stream.contains(s) && !pl.joining.contains_key(s)))
     }
 
+    /// Whether the peer's entries of S on `conn` were read to their end: nothing of them listed, in hand or asked for.
+    pub fn read_out(&self, conn: ConnId, s: &Unit) -> bool {
+        self.pull.get(&conn).is_some_and(pull::Pulling::caught_up) && first_ends(&self.pulling.set, &self.pull, &self.places, conn, s)
+    }
+
     /// S's first sync ends where a member's verdict says so (`first_ends`): O(members whose
     /// reads moved).
     fn first_step(&mut self, ctx: &mut Ctx) {
@@ -560,6 +576,8 @@ impl Streams {
             }
             // what the record's source showed of S goes with the member (spec/sync-opens.md §5)
             Moved::Gone(rid, s) => self.forget_stops(ctx, Source::Record(rid), &[s]),
+            // an entry shown there alone may be fetched there, or from another now
+            Moved::Counts(_, _, s) => self.wants.joined(&s),
         }
         if let Some(conn) = conn {
             self.track(ctx, conn);
@@ -792,6 +810,7 @@ pub fn opening(engine: &mut Engine, s: &Unit, e: &Entry, bytes: &[u8]) -> Result
     }
     let o = crate::store::open_entry(engine, s, &e.wrap, bytes)?;
     Ok(match o {
+        Opened::Commit(_, osis_engine::Ingested::Refused(_, lacks)) => Opening::Refused(lacks),
         o if crate::store::pends(engine, &e.blob, &o) => Opening::Pends,
         // a commit held, a duplicate included: kept as it came, read's judgement decides which
         // blob of it stays (spec/sync-judgement.md §3 Per blob)
@@ -836,6 +855,16 @@ impl Ground for EngineGround<'_> {
 
     fn counted(&mut self, _s: &Unit, b: &BlobId) -> bool {
         self.engine.record_blob(b).is_some()
+    }
+
+    fn grants_written(&mut self, f: &mut Option<osis_base::memo::Feed<(osis_base::Actor, osis_base::Tid)>>) -> Vec<(osis_base::Actor, osis_base::Tid)> {
+        match f {
+            Some(f) => f.added(),
+            None => {
+                *f = Some(self.engine.could_feed());
+                Vec::new()
+            }
+        }
     }
 
     fn holds(&mut self, b: &BlobId) -> bool {
@@ -917,6 +946,9 @@ impl Shared for Opens {
     }
     fn reported(&self, c: ConnId, s: &Unit) -> Option<Position> {
         self.reported_at(c, s).map(|(p, _)| *p)
+    }
+    fn counts(&self, at: Source, s: &Unit) -> bool {
+        Opens::counts(self, at, s)
     }
     fn gives(&self, c: ConnId, s: &Unit) -> bool {
         Opens::gives(self, c, s)

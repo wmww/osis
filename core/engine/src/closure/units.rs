@@ -92,7 +92,7 @@ impl State {
     }
 
     /// The things `t` reaches in one step.
-    fn reaches(&self, t: &Tid) -> BTreeSet<Tid> {
+    pub(crate) fn reaches(&self, t: &Tid) -> BTreeSet<Tid> {
         let granted = self.timelines().on(t).map(|on| on.ever_granted()).unwrap_or_default();
         granted.iter().filter_map(Actor::thing).chain(self.mint_admin(t)).filter(|m| m != t && self.may_have_unit(m)).collect()
     }

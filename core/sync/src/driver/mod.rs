@@ -578,8 +578,8 @@ impl Node {
         Ok(())
     }
 
-    /// spec/sync-opens.md §2 Signed proof: on each connection where this node now acts for something it did
-    /// not when it last proved there, it proves again.
+    /// spec/sync-opens.md §2: on each connection where this node now holds a key actor it did not prove there, it proves
+    /// again. One it holds no more stands proved there until then.
     fn proving(&mut self, out: &mut Vec<Out>) {
         let fx = &mut self.driver.proving.0;
         if fx.due().is_empty() {
@@ -651,13 +651,13 @@ impl Node {
     /// Keep or close (spec/sync-opens.md §1), for the connections this node dialed (it never
     /// closes one it serves for sharing nothing, spec/sync-transport.md §5; those it dialed are
     /// at most `max_peers` sharing ones plus those about to close, so each step reads them all):
-    /// one whose shared set has no member, with nothing of opens under way, no link or locator redeemed here naming it, and a quiet peer (`Session::quiet`:
+    /// one whose shared set has no member that counts, with nothing of opens under way, no link or locator redeemed here naming it, and a quiet peer (`Session::quiet`:
     /// whatever the peer sent in answer to this side has arrived) closes; its candidate is
     /// dialed again after a change.
     fn keep_or_close(&mut self, out: &mut Vec<Out>) {
         let mut close = Vec::new();
         for c in self.driver.dials.dialed_conns() {
-            if !self.driver.sessions.get(c).is_some_and(|s| s.dialer && s.closing().is_none()) || !self.opens.idle(c) || self.driver.dials.dialed_to(c).is_some_and(|a| self.redeem.redeeming_at(&a.key)) {
+            if !self.driver.sessions.get(c).is_some_and(|s| s.dialer && s.closing().is_none()) || !self.opens.idle(c, |s| self.streams.read_out(c, s)) || self.driver.dials.dialed_to(c).is_some_and(|a| self.redeem.redeeming_at(&a.key)) {
                 continue;
             }
             if self.driver.sessions.get_mut(c).is_some_and(Session::quiet) {
@@ -763,7 +763,7 @@ impl Node {
             }
             osis_base::costs::scoped("status", || self.status.moved(&self.driver.sessions, &self.opens, &m));
             if let Some(c) = m.conn() {
-                self.driver.dials.sharing(c, !self.opens.members(c).is_empty());
+                self.driver.dials.sharing(c, self.opens.shares_any(c));
             }
             self.streams.moved(&mut cx, &mut self.driver.sessions, &self.opens, m, &mut self.driver.reported);
         }
