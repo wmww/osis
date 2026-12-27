@@ -8,7 +8,7 @@
 - **Stated path**: a part is judged along the path its commit states for its thing (spec/permissions.md §1.4); judging needs no key.
 - **What a remover had received stands, what nobody had falls**: of what was done by a grant before a lowering of it, and needs more than that leaves, what stays is what the lowering's list names (§1.7), plain content another writer had received by its `ts` (§2.3), what a valid snapshot carries (§2.6), and content a re-grant restores (§2.5). Of several lowerings of one grant, each asks for itself.
 - **No date decides between admins**: where removals take away each other's ground, in a loop of any length, that is a fork (§5), and it is shown. Where none does, there is no fork.
-- **A removed party gains nothing**: at a node where its removal stands, whatever it makes up by the grant it lost changes no reading, however many removed parties work together.
+- **A removed party gains nothing**: at a node where its removal stands, whatever it makes up by the grant it lost changes no reading, then or after any later batch in which a standing removal still takes it down, but by leaving a fork open; however many removed parties work together. Beside a user's choice that cannot defend itself (§1.5) this holds of the reading at that point alone.
 - **A side is local**: a node's side in a fork changes nothing outside what the forked thing reaches (§5).
 
 ## 1. Grants and removals
@@ -52,8 +52,10 @@ Acts are **settled** in any order: as standing, once each grant an act rests on 
 - An undecided act **waits on** each undecided act that would give it a grant it rests on, with no standing strike since; each that would strike it since such a giver or a standing one; and, while its condition is undecided, each its condition waits on in the same way. A **loop** is a set of undecided acts each waiting, directly or through others of it, on every other, and none on an undecided act outside it.
 - Each loop is worked out by itself:
   1. Each taking in it that falls even with no other undecided act striking anything or failing a condition falls: it takes away its own ground.
-  2. Where there is none, the takings in it that the node trusts (§5.1) stand, whatever strikes them.
-  3. Where there are none of those either, it is an **open fork** (§5): its acts, and all that wait on them, stay undecided.
+  2. Where there is none, of the takings in it that the node trusts (§5.1):
+     - all stand, where trust is **at rest** there: with them read as standing and settling gone on from there with nothing trusted, each taking that stands in the loop, or strikes an act of it or an act that gives to one, directly or through others, is trusted;
+     - else the greatest set of them that **defends itself** stands: each of it stands even where every act strikes but those that the set, with what stands already, takes down, and where nothing gives that the trusted takings alone would take down. It is found by leaving out all that do not, until none is left out.
+  3. Where none stands so, it is an **open fork** (§5): its acts, and all that wait on them, stay undecided.
 - After 1 or 2, settling goes on, until every loop left is an open fork. An undecided act counts for nothing in a reading.
 
 ### 1.6 The role timeline
@@ -85,7 +87,6 @@ Every node reads a list as written; what it names is its writer's choice, which 
 A part of a role commit **could have applied** where some held grant write once gave its author enough, whatever became of that grant since. Whatever stands at a node, on any side, could have applied at every node holding as much.
 - A part whose members name a thing twice, or whose marks are invalid (spec/permissions.md §1.4 Direct mark), could not; nor could a grant write whose actor is its target. Any other could where each grant of its stated path, the key hop included, and the one a self-removal lowers, is a record grant or has a held grant write on it whose value alone, its `until` disregarded, meets the part's need, and each thing holding one of these grants has a held making (spec/permissions.md §1.5). Each such write and making is earlier than the part and could itself have applied.
 - **Need** is the least that one of its acts needs (§1.3), admin where a grant write has none. A part that is not grant-class needs the role it is judged by as content (§1.1, §2), a `created.0`, `keys.0` or `secrets.0` part write: keys added by read alone stand beside a grant write that applies (spec/keys.md §1 Who adds).
-- A self-removal's need at the grant it lowers is that it give and let grant no less than the self-removal's value.
 - A grant part that waits for pages, or for its commit's list, needs what the least of grant writes does: that each grant of its path once gave some role. So a role commit of one who never had a grant is refused with its pages or its list held back as with them, but where its aspect list goes by link too: that one waits.
 - No list, lowering, close, clock or side is read, nor whether a grant stands already: holding more only adds to what could have applied.
 
@@ -174,14 +175,14 @@ A **fork** is a loop of takings (§1.5) with none that takes away its own ground
 ### 5.1 Trust set
 - The **trust set** is the takings a node trusts. It is the node's own: kept across restarts, carried by nothing on the wire, and shared with no other node, one of the same account included.
 - A **batch** is what a node takes in handling one input (a message received, a call, a timer). After each batch the node reads all it holds under the trust set it had before it. Neither `ts`, IDs nor arrival order within one batch orders anything.
-- The trust set then becomes the takings that stand in that reading, with those trusted before that are now undecided. So a node's side of a fork is what it read before the fork reached it, and it has none where both sides came in one batch.
+- The trust set then becomes the takings that stand in that reading. So a node's side of a fork is what it read before the fork reached it. It has none where both sides came in one batch, nor where what it read cannot defend itself against what came, as in a ring of three.
   - What fell is trusted no more: else it would stand again in a later loop beside what took it down.
   - A giving is never trusted, the giving of a trusted grant write included: else a removal would stand on the very grant it takes.
 - **Own writes**: every commit a node writes unasked (addenda, rotations, re-seals, covers, snapshots) it writes on its reading after a batch.
 
 ### 5.2 Choosing
 - A node reports each open fork, once per taking in it, and for each taking who would hold a role were it chosen. It lists these, and the forks its trust settled, while it holds them.
-- A choice of its user names a taking of a fork, open or settled by trust. The node then trusts it beside what it trusted; but where no open fork holds it, it first stops trusting every taking of the forks its trust settled that hold it. So an answer in an open fork withdraws no earlier one, and the asking ends. The node reads again, which moves the trust set as after a batch (§5.1). A choice is an input of every judgement letting a part in (spec/commits.md §4 Judged again): the node reads as one holding what it holds under the new trust set, and fetches what is now valid and missing like anything newly valid.
+- A choice of its user names a taking of a fork, open or settled by trust. The node reads again, and where that taking is in what would be an open fork, it stands, whatever strikes it, and settling goes on; the trust set then becomes the takings that stand (§5.1). Where no open fork held it, the node first stops trusting every taking of the forks its trust settled that hold it. So an answer in an open fork withdraws no earlier one, and the asking ends. A choice is an input of every judgement letting a part in (spec/commits.md §4 Judged again): the node reads as one holding what it holds under the new trust set, and fetches what is now valid and missing like anything newly valid.
 - **Its own**: the takings in a commit the node makes are chosen by making it, all as one choice. Its own are the commits it made, not those its key signed: one reaching it from outside is another party's.
 
 ### 5.3 On some side

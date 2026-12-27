@@ -6,11 +6,11 @@
 Why: notes/studies/removal-judgement.md. Oracle: roles-model `Judging::Spec` (`paths/loops.rs`), run under the names in `loops/tests/`. The spec's words are today's; the renames of removal, node thing, box and roster come first.
 
 ## Where the build is
-On the branch `grommet-judgement-spec`. Steps 1 to 4 are done for osis-perm; the engine and all above do not compile until step 5. **Before step 5, settle issues/a-made-up-act-holds-up-a-trusted-removal.md**: the rule may change, and `judge.rs` with it.
+On the branch `grommet-judgement-spec`. Steps 1 to 4 are done for osis-perm; the engine and all above do not compile until step 5.
 
 **Done**: perm's judgement, content over it, both kept current, compared with the model after every update, batch and choice (notes/perm-paths.md; `core/perm/tests/it/paths/live.rs`). perm's tests pass, but `tools/policy.py` still lists code cites that name nothing now.
 
-**One fault left in what is kept**: of 100,000 random worlds (1.3 million updates) two read otherwise than from scratch, in the node's own reading alone: worlds 35952338309 (a trusted removal kept undecided that should stand) and 44542271501 (after a commit is forgotten, the other way round). Untraced. From scratch agrees with the model in all of them. Replay: `one(N, …)` in `live.rs`; the large test finds them with `OSIS_FULL=1`, and the gate's size does not. If the rule changes, look first whether they are still there. The control "a fallen reason of a higher rank passed over" (`let all = false` in `Reading::judge`) also fails the large run only, so it is owed a small world.
+**Owed**: the control "a fallen reason of a higher rank passed over" (`let all = false` in `Reading::judge`) fails the large run of `live.rs` only, so it wants a small world.
 
 **Perm's surface for the engine** (`Timeline`):
 | | |
@@ -68,7 +68,8 @@ Vouching (notes/studies/removed-acts.md), if Tess takes it, is one more way to b
 - **A leave needs something to leave.** Letting one stand where the grant gave nothing looks harmless and is not: in a ring settled by trust it takes one removal out, and with it a trusted one falls, unshown (`a_leave_of_nothing_undoes_no_trusted_removal`). But for keys such a leave is an end that stands (spec/commits.md §2 Basis), read after judging.
 - **A grant below admin with no list only gives.** Read as a lowering that names nothing, an unaware grant of write takes an admin down.
 - **Giving and taking are two acts**; trust holds up the second alone. What fell is trusted no more.
-- **The kept state in `loops/tests/live.rs` is not quite the spec**: where a new act touches a loop that trust had settled it can drop a trust the spec keeps (3 of the 2,000 worlds of its default test). The two layers above avoid it, not run.
+- **Trust in a loop reads the whole trust set and grounds outside the loop** (spec/validity.md §1.5, 2). So the node's own reading cannot be kept loop by loop: perm works it out from the open one, and the kept state in roles-model's `loops/tests/live.rs` is of the older rule.
+- **A ring asks**: a node that trusted one removal of a ring of three has no side once the ring closes. A test that sets a trust set by hand and expects it to stand must choose instead.
 - A trusted removal can stand though its author is out (the ring). Its key does not count then, as its `keys.0` part is content; the next writer rotates.
 - **One undecided removal is read two ways at once** (spec/validity.md §5.3): it strikes, and it answers an earlier removal. Read one way for both, a store drops content a side needs (`a_removal_that_answers_is_open_too`).
 - **An answer in an open fork only adds trust.** One that also withdrew an earlier answer would have two questions take turns for ever (`an_answer_is_not_asked_again`).

@@ -22,26 +22,27 @@ The rules: spec/validity.md §1, §2, §5, spec/permissions.md. Why they are so:
 ## Two readings
 - **The open reading** trusts nothing (spec/validity.md §5.3). Stores and spent keys ask it, as `Side::May` or `Side::Surely`: each undecided act is read as helps the question, or as hinders it, at each place by itself.
 - **The node's own** settles what that leaves undecided, by the trust set. While nothing is undecided there they are one, and only one is kept.
-- Both are the same code under another trust.
+- Both are the same code. The open one alone is kept as commits come and go; the node's own is worked out from it anew (`Reading::under`), as whether trust stands in a loop reads the trust set and grounds outside the loop.
 
 ## Keeping a reading
 Each settled act has a **rank**; what settled it has a lower one. When something comes or goes:
 1. Every act that reads it is judged again on its reasons of lower rank alone. One that they settle alike stays. Any other is opened, with the whole of a loop it was settled in, and on from it.
-2. What is open is settled by reasons, then loop by loop. A loop is looked for only from acts whose reasons moved, or from an opened taking that falls by itself or is trusted.
+2. What is open is settled by reasons, then loop by loop. A loop is looked for only from acts whose reasons moved, or from an opened taking that falls by itself.
 
 Ranks are what makes stopping early right: two acts that each hold the other up would else both stay when the reason they had is gone. An act fallen since, of higher rank, is read as open too, so this one question goes over the fallen parts of a grant.
 
-**What falls by a reading whose every standing taking is trusted moves nothing else in it** (proved in the study), so in the node's own reading it is noted and no more. Without that a removed admin has everything under whom they strike read again by each act they make up. From scratch it would be in a loop with what strikes it, though, so it is marked **stale** and settled properly before anything else opens; so are the loops of a taking whose trust turned.
+**New acts that move nothing are taken in as they are** (`Reading::takes_in`), in the node's own reading: those no held act reads, and those that all fall by a reading whose every standing taking is trusted (proved in the study). Without that a removed admin has everything under whom they strike read again by each act anybody makes.
 
 ## Trust
 - The set is moved by the caller at the end of a batch (`trust_what_stands`), never within one: several updates may make one batch.
-- It holds every standing taking. Only `answers()`, those undecided in the open reading, need keeping on disk.
+- It is the takings that stand, no others. Only `answers()`, those undecided in the open reading, need keeping on disk.
 - `forks()` and a choice work the node's reading out from the open one: the loops trust settled are not kept as such.
 
 ## What it costs
 Counted at n and 10n in `core/perm/tests/it/paths/counts.rs`, in parts read.
 - One more act costs what it reads: a grant, a removal, an act that falls in the node's reading, an honest act beside what a removed admin made up.
 - k removals of one actor that name nothing cost what hangs on that actor, each.
+- Beside an open fork, or one trust settled, an act that a held one reads costs what is undecided in the open reading, as the node's own is worked out anew.
 - What takes everything down costs one pass over it. So does, in the open reading, each removal by a removed admin that takes its own ground, and each choice or listing of forks costs what is undecided.
 - A delta costs its hops, the lowerings after it on them, and what names its commit, junk included: a hostile party can make one judgement long.
 

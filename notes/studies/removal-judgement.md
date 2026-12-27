@@ -27,8 +27,8 @@ The walk breaks 2: a verdict given on the way stays when its reason has gone. Al
 
 **Working it out.** Settle every act whose reasons are settled, in any order. Of what is left, take each loop that waits on nothing outside itself:
 1. A removal that would take away its own author's role, with no other open removal's help, falls.
-2. Else the removals in it that the node trusts stand.
-3. Else it is an open fork: its acts, and all that waits on them, are undecided, and the thing is pending.
+2. Else, of the removals in it that the node trusts, all stand if trust is at rest there (nothing new stands beside them), else the greatest set that defends itself by its own strikes.
+3. If none stands so, it is an open fork: its acts, and all that waits on them, are undecided, and the thing is pending.
 
 Then go on settling.
 
@@ -45,6 +45,13 @@ Then go on settling.
 - **No fork where no removal takes down another.** A loop needs a strike, as a grant only rests on earlier ones. With one strike in it, that one takes its own ground.
 - **The same reading for the same commits and trust.** Settling only adds facts. Loops that wait on nothing outside themselves do not touch each other, so their order is nothing.
 
+**Later batches.** Let the node trust what stood in W, made up acts H that this trust takes down, and a batch N. Let X be the reading of all but H, with no fork open, and H falling by it too. The reading with H is X, or has a fork open, where each loop is settled by reasons or by a set that defends itself. **Proved:**
+- **Trusted removals that stood together do not take each other down.** So a set of them that defends itself takes down no trusted one, two such sets make one, there is a greatest, and one that fails beside more fails beside fewer: leaving out several at once loses none.
+- **Such a set needs nothing of H.** Its own strikes alone defend it, and what trust takes down gives it no ground. Without H fewer strike, so it defends itself there too, and reasons never take down what defends itself. So all of it stands in X.
+- What follows from it by reasons agrees with X, as X with H fallen is a full reading that holds it. What H still blocks stays open, and is shown.
+
+**Only modelled**: that the other half of step 2, trust at rest, keeps this. It is needed after a choice, as in a ring what a user chose stands against another that stands. There a made-up act can later take that choice down: Carol removed Alice, Alice removed Carol and Bob, Bob removed Carol, and the user chose Bob's. Carol makes up a second removal of Alice, and Alice removes Carol again. Bob's removal then falls, and without what Carol made up it does not. Who is in is the same here. 1 dense world in 11,000 ends so, 1 in 460,000 with a made-up act standing; none does where no user chose.
+
 This covers removed ones because whatever they make up falls by W. It says nothing of acts by somebody who only left, or by an admin still in.
 
 **How far a removed admin can go.** At a node that holds a side: nowhere. At one that holds none (new, long offline, or given both at once) they can open a fork, as today (notes/forks.md, Why no top authority). One answer ends all that this removed one can make up, so the questions are at most as many as the removals they contest (argued).
@@ -56,6 +63,8 @@ This covers removed ones because whatever they make up falls by W. It says nothi
 | every small world of full admins and leaves, 3 or 4 people, at nodes that heard it in any order and chose either way; then 1 or 2 acts made up by the removed | 4.3 million ends; 14,877 worlds whole, larger families sampled |
 | random worlds of every kind of write below, over an account, a thing it has a role on and another; then up to 6 acts that would fall | 700,000 worlds, 8.2 million ends |
 | the search of notes/studies/removed-acts.md, with vouching | 100,000 worlds |
+| two nodes with one history, one of them given made-up acts, compared after every later batch until a user is asked (`loops/tests/later.rs`): every kind of write | 1 million worlds, 2.1 million made-up acts |
+| the same for admins, grants, removals and lists alone, by a small program not kept | 30 million worlds |
 
 The searches find what they should: today's walk, trust that settles nothing, trust kept in what fell, and one removal shown as a fork all fail. The whole-commit hole above was found by the second search, 2 worlds in 600,000. So a rare hole may be left.
 
@@ -151,6 +160,10 @@ Without vouching, the search of that study fails only where vouching is what is 
 ## Rejected
 | rule | smallest counterexample |
 |---|---|
+| Every trusted removal of a loop stands, whatever strikes it | Carol removed Bob, Dave removed Frank. Bob makes up a removal of Alice. Erin removes Dave: with Bob's act it is all one loop, and Dave's removal goes on standing (modelled; 14 dense worlds in 1,000) |
+| The same only where none defends itself | six removals in a ring, two of them trusted: each falls by what the other lets stand, so both would stand by force (argued; 3 in 1,000) |
+| A set may be defended by what it lets stand, untrusted acts too | a made-up act then holds up a trusted removal (modelled) |
+| Trust kept in what is undecided | reading again after a choice reads otherwise (modelled) |
 | The walk: a verdict once given stays | C removes B; D removes C, naming that; C dates a leave back; B dates a removal of C back. C's removal of B is undone, and no fork shown (modelled) |
 | A removal also falls to its own author's leave, so that one of a pair can give way | three forms tried, each failing the small worlds: a removed one's second leave brings back what the first had taken, unshown (modelled) |
 | A leave stands also where its grant gave nothing | a ring settled by trust: the leave takes one removal out and a trusted one falls, unshown (modelled) |
