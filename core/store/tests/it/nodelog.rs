@@ -190,6 +190,20 @@ fn incarnation_list_is_capped_oldest_first() {
     assert_eq!(StoreConfig::default().incarnations_kept, INCARNATIONS_KEPT);
 }
 
+// spec/sync-streams.md §3: one open of the store is one incarnation, whatever it lands: an early cursor is never
+// pushed out by its own open's landings.
+#[test]
+fn an_open_draws_one_incarnation_over_its_landings() {
+    let small = StoreConfig { incarnations_kept: 1, ..cfg() };
+    let (_d, mut rng, mut s) = fresh(small);
+    add(&mut s, &mut rng, 0);
+    let first = at_end(&mut s, &mut rng);
+    for n in 1..=3 {
+        add(&mut s, &mut rng, n);
+    }
+    assert_eq!(position(&mut s, &mut rng, &first), Some(1));
+}
+
 #[test]
 fn an_entry_keeps_one_event_and_a_listing_is_the_live_set() {
     let (_d, mut rng, mut s) = fresh(cfg());

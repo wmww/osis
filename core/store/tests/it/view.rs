@@ -60,3 +60,28 @@ fn a_view_reads_its_commit_whatever_commits_after() {
         assert_eq!(t.get_local(b"rec").unwrap(), None);
     }
 }
+
+// notes/local-store.md, Landing: a view taken between `stage` and `land` reads what is staged, kept in memory or
+// spilled, and goes on doing so as later commits write it over and shred it and the landing deletes the rows.
+#[test]
+fn a_view_of_what_is_staged_outlives_the_landing() {
+    for spill_bytes in [usize::MAX, 1000] {
+        for dev in devices("view-staged") {
+            let what = format!("{} spilling at {spill_bytes}", dev.name());
+            let mut rng = SeededRng::from_u64(0);
+            let mut s = osis_store::Store::create(dev.backend(), dev.root(), osis_store::StoreConfig { spill_bytes, ..cfg() }, &mut rng).unwrap();
+            let write = |s: &mut osis_store::Store, rng: &mut SeededRng, v: u8, shred| commit(s, rng, |t| (0..60u8).for_each(|i| t.put_local(&[i], &[v; 40], shred).unwrap()));
+            let read = |v: &osis_store::StoreView| v.read(|t| t.scan_local(b"", b"", usize::MAX).unwrap().into_iter().map(|(_, v)| v[0]).collect::<Vec<_>>());
+            write(&mut s, &mut rng, 1, Shred::No);
+            s.stage();
+            write(&mut s, &mut rng, 2, Shred::No);
+            let v = s.view().unwrap();
+            assert_eq!(read(&v), [2; 60], "{what}: staged");
+            write(&mut s, &mut rng, 3, Shred::Yes);
+            assert_eq!(read(&v), [2; 60], "{what}: written over");
+            osis_store::Store::land(&mut [&mut s], &mut rng).unwrap();
+            assert_eq!(read(&v), [2; 60], "{what}: landed");
+            assert_eq!(read(&s.view().unwrap()), [3; 60], "{what}: a new view");
+        }
+    }
+}

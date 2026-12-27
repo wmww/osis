@@ -375,6 +375,9 @@ pub(crate) struct Dirty {
     changes: u64,
     /// Savepoints open: while any is, nothing spills (a rollback to one restores memory only).
     open: usize,
+    /// Pages out for change (`DirtyUnit::Taken`), counted: a commit looks at none of the units, as a
+    /// step stages thousands of commits over all it wrote before.
+    taken: usize,
 }
 
 /// A savepoint of a transaction's changes (`Dirty::mark`).
@@ -386,11 +389,13 @@ impl Dirty {
         self.changes
     }
 
-    /// Sets a slot's state, keeping `plain_bytes` and `dead_spills`.
+    /// Sets a slot's state, keeping `plain_bytes`, `taken` and `dead_spills`.
     fn set_unit(&mut self, slot: u64, u: DirtyUnit) {
         self.changes += 1;
         self.plain_bytes = self.plain_bytes.saturating_add(u.plain_len());
+        self.taken += usize::from(matches!(u, DirtyUnit::Taken { .. }));
         let old = self.units.insert(slot, u);
+        self.taken -= usize::from(matches!(old, Some(DirtyUnit::Taken { .. })));
         self.plain_bytes = self.plain_bytes.saturating_sub(old.as_ref().map_or(0, DirtyUnit::plain_len));
         if matches!(old, Some(DirtyUnit::Spilled { .. })) {
             self.dead_spills.insert(slot);
@@ -1147,7 +1152,7 @@ impl Pager {
         if (d.changes, d.meta) == was {
             return Ok(());
         }
-        if d.units.values().any(|u| matches!(u, DirtyUnit::Taken { .. })) {
+        if d.taken > 0 {
             return Err(Error::Corrupt("table page left out for change"));
         }
         if d.plain_bytes > self.cfg.spill_bytes && self.file()?.staging() {

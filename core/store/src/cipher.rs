@@ -14,9 +14,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 /// A store of blob ciphertexts an engine shares (`Engine::open`): a `Mutex` of a `CipherStore`.
 pub trait Ciphertext: Send + Sync + Any {
-    /// The store locked for one engine transaction. Dropped uncommitted, it undoes nothing the
-    /// engine journaled itself (`CipherStore::release` of what it held) but aborts its durable
-    /// writes.
+    /// The store locked for one engine transaction. Dropped uncommitted, it aborts its durable
+    /// writes; what it held in memory the engine releases (`CipherStore::release`).
     fn begin(&self) -> CipherTx<'_>;
 
     /// Lands what this store and `engine`, the engine's, committed since the file stages

@@ -690,6 +690,11 @@ impl ReadOnly {
     /// the lock is released the futures waiting on sync are polled again.
     pub(crate) fn locked<R>(&self, f: impl FnOnce(&mut Locked) -> R) -> R {
         let mut g = lock(&self.inner.eng);
+        // no app code runs under this lock, so what panicked is osis or its storage, a step or a call cut
+        // part way: what is staged and in memory is unknown, and only an open derives it again
+        if self.inner.eng.is_poisoned() {
+            g.engine().close();
+        }
         // lines noted on this thread outside any node's hold are no node's
         #[cfg(debug_assertions)]
         if g.node.traces() {
