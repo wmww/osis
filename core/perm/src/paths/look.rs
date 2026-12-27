@@ -1,0 +1,203 @@
+//! What a reading gives: the role timeline (spec/validity.md §1.6), and the clauses content shares with the acts
+//! (§2.1, §2.5).
+
+use super::judge::{Reading, Sight, Verdict};
+use super::parts::{giving, slot, taking, Act, Item, Key, Lvl, Need, Parts, Slot, E, END, FIRST};
+use crate::types::{Grant, WriteId};
+use osis_base::{Actor, Role, Tid, Ts};
+use std::cmp::Reverse;
+
+/// How a question reads the undecided acts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Side {
+    /// As nothing: the node's own reading.
+    Own,
+    /// Each as helps what is asked: whether it may hold on some side (spec/validity.md §5.3).
+    May,
+    /// Each as hinders it: whether it holds on every side.
+    Surely,
+}
+
+/// What a grant gives at a point, over time: the values any of which gives a role while it is alive, the highest
+/// first. Its `floor` and `retain` are those of the last giving (spec/validity.md §1.6).
+pub type Values = Vec<Grant>;
+
+/// A reading, asked one way.
+#[derive(Clone, Copy)]
+pub(super) struct Look<'a> {
+    pub p: &'a Parts,
+    pub r: &'a Reading,
+    pub side: Side,
+}
+
+impl Sight for Look<'_> {
+    fn helps(&self, a: Act) -> bool {
+        match self.r.verdict(a) {
+            Verdict::Stands => true,
+            Verdict::Open => self.side == Side::May,
+            Verdict::Falls => false,
+        }
+    }
+    fn strikes(&self, a: Act) -> bool {
+        match self.r.verdict(a) {
+            Verdict::Stands => true,
+            Verdict::Open => self.side == Side::Surely,
+            Verdict::Falls => false,
+        }
+    }
+}
+
+impl<'a> Look<'a> {
+    fn e(&self, (actor, target): &(Actor, Tid)) -> Option<E> {
+        self.p.grant(actor, target)
+    }
+
+    /// Whether `grant` gives `r` just before `k`, at `ts` (`None`: every `until` counted as removed).
+    pub fn has(&self, grant: &(Actor, Tid), r: Role, k: Key, ts: Option<Ts>) -> bool {
+        self.e(grant).is_some_and(|e| self.r.has(self.p, self, e, Need::Role(r), k, ts))
+    }
+
+    /// What `grant` gives, and lets grant, in the end, every `until` counted as removed.
+    pub fn last_role(&self, grant: &(Actor, Tid)) -> (Lvl, Lvl) {
+        let most = |need: fn(Role) -> Need| [Role::Admin, Role::Write, Role::Read].into_iter().find(|&r| self.e(grant).is_some_and(|e| self.r.has(self.p, self, e, need(r), END, None)));
+        (most(Need::Role), most(Need::Lets))
+    }
+
+    /// The parts on `grant` before `k` with an act that stands, in key order.
+    fn applied(self, grant: &(Actor, Tid), k: Key) -> impl DoubleEndedIterator<Item = (Slot, &'a Item)> {
+        let e = self.e(grant).filter(|&e| !self.p.ed(e).close);
+        e.into_iter().flat_map(move |e| self.r.on(e, FIRST, k)).map(move |s| (s, self.p.it(s))).filter(move |(s, it)| it.acts(*s).any(|a| self.counts(it, a)))
+    }
+
+    /// Whether `a`, of `it`, stands and says something: not the word an unlisted grant below admin would be.
+    fn counts(&self, it: &Item, a: Act) -> bool {
+        self.helps(a) && (a == giving(slot(a)) || it.takes())
+    }
+
+    /// The last part on `grant` before `k` that applies: the grant write in force (spec/validity.md §1.6).
+    pub fn last(self, grant: &(Actor, Tid), k: Key) -> Option<&'a Item> {
+        self.applied(grant, k).next_back().map(|x| x.1)
+    }
+
+    pub fn last_giving(self, grant: &(Actor, Tid), k: Key) -> Option<&'a Item> {
+        self.applied(grant, k).rev().find(|(s, it)| it.gives().is_some() && self.helps(giving(*s))).map(|x| x.1)
+    }
+
+    /// Whether a self-removal or a finalize of `grant` applies with no lowering since.
+    pub fn unanswered(self, grant: &(Actor, Tid)) -> bool {
+        self.applied(grant, END).rev().map(|x| x.1).find(|it| self.lowers(it) || it.leave || it.finalize).is_some_and(|it| it.leave || it.finalize)
+    }
+
+    /// Whether part `id` applies.
+    pub fn applies(&self, id: &WriteId) -> bool {
+        self.p.part(id).is_some_and(|(s, it)| it.acts(s).any(|a| self.counts(it, a)))
+    }
+
+    /// Whether a lowering of `grant` among those `later` picks strikes self-removal `it`: it does not name it.
+    pub fn struck(&self, grant: &(Actor, Tid), it: &Item, later: impl Fn(&Item) -> bool) -> bool {
+        self.e(grant).is_some_and(|e| self.r.on(e, it.key.last(), END).any(|s| later(self.p.it(s)) && !self.p.it(s).names(&it.id.0) && self.strikes(taking(s))))
+    }
+
+    /// Whether `it` is a lowering that stands.
+    pub fn lowers(&self, it: &Item) -> bool {
+        it.lowering() && self.p.ids.get(&it.id).is_some_and(|&s| self.helps(taking(s)))
+    }
+
+    /// What `grant` gives after each part on it that applies, in key order; the closes and makings of its actor aside.
+    pub fn history(self, grant: &(Actor, Tid)) -> Vec<(Key, Values)> {
+        let mut now = self.record(grant);
+        self.applied(grant, END)
+            .map(|(s, it)| {
+                self.after(&mut now, s, it);
+                (it.key, now.clone())
+            })
+            .collect()
+    }
+
+    /// What `grant` gives just before `k`, the closes and makings of its actor aside.
+    pub fn values(self, grant: &(Actor, Tid), k: Key) -> Values {
+        // from the last that left nothing
+        let (mut on, mut now) = (vec![], self.record(grant));
+        for (s, it) in self.applied(grant, k).rev() {
+            if it.value.is_none() {
+                now.clear();
+                break;
+            }
+            on.push((s, it));
+        }
+        for (s, it) in on.into_iter().rev() {
+            self.after(&mut now, s, it);
+        }
+        now
+    }
+
+    fn record(&self, grant: &(Actor, Tid)) -> Values {
+        self.e(grant).filter(|&e| self.p.ed(e).record).map(|_| Grant::new(Role::Admin)).into_iter().collect()
+    }
+
+    /// Takes `now`, what a grant gives, past part `s`.
+    fn after(&self, now: &mut Values, s: Slot, it: &Item) {
+        if it.finalize {
+            now.clear();
+        } else if it.takes() && self.helps(taking(s)) {
+            let v = it.value;
+            *now = now.iter().filter_map(|g| v.map(|v| less(g, &v))).collect();
+        }
+        if let Some(v) = it.value.filter(|_| it.gives().is_some() && self.helps(giving(s))) {
+            now.push(v);
+            for g in now.iter_mut() {
+                (g.floor, g.retain) = (v.floor, v.retain);
+            }
+        }
+        now.sort_by_key(|g| Reverse((g.role, g.lets_grant(), g.until.is_none(), g.until)));
+        let mut most: Values = vec![];
+        for g in now.drain(..) {
+            let beside = |b: &Grant| b.role >= g.role && b.lets_grant() >= g.lets_grant() && b.until.is_none_or(|u| g.until.is_some_and(|x| x <= u));
+            if !most.iter().any(beside) {
+                most.push(g);
+            }
+        }
+        *now = most;
+    }
+
+    /// Whether a part at the start of `pos` along `hops` holds `r` (spec/validity.md §2.1), `named` saying which lowerings
+    /// answer for it.
+    pub fn upheld(&self, hops: &[(Actor, Tid)], pos: Key, r: Role, named: &dyn Fn(&Item) -> bool) -> bool {
+        hops.iter().all(|h| {
+            let Some(e) = self.e(h) else { return false };
+            let need = Need::Role(r);
+            let cuts: Vec<(Slot, &Item)> = self.r.on(e, pos, END).map(|s| (s, self.p.it(s))).filter(|(_, it)| it.lowering() && !need.met(it.after())).collect();
+            // the last that took down a re-grant answers for all before it: its writer read the part valid by that
+            let last = cuts.iter().rposition(|(s, it)| named(it) && self.helps(taking(*s)) && self.r.has(self.p, self, e, need, it.key.first(), None));
+            let from = if last.is_some() { pos } else { FIRST };
+            self.r.acting(self.p, self, e, pos) && self.r.given(self.p, self, e, need, from, pos, Some(pos.ts)) && !cuts.iter().skip(last.unwrap_or(0)).any(|(s, it)| !named(it) && self.strikes(taking(*s)))
+        })
+    }
+
+    /// Whether the path of `hops` is granted again for `r`, and `pos` after its first point (spec/validity.md §2.5).
+    pub fn regranted(&self, hops: &[(Actor, Tid)], pos: Key, r: Role) -> bool {
+        hops.iter().all(|h| self.has(h, r, END, None) && self.first(h, r).is_some_and(|k| k == FIRST || k < pos))
+    }
+
+    /// The first point of `grant` for `r` (spec/validity.md §2.5).
+    pub fn first(&self, grant: &(Actor, Tid), r: Role) -> Option<Key> {
+        let e = self.e(grant)?;
+        if self.p.ed(e).record {
+            return Some(FIRST);
+        }
+        self.r.on(e, FIRST, END).find(|&s| self.helps(giving(s)) && self.p.it(s).gives().is_some() && self.p.it(s).value.is_some_and(|v| v.role >= r)).map(|s| self.p.it(s).key)
+    }
+
+    /// Whether a closing part closes thing `g`, for a part of `ts` where given.
+    pub fn closed(&self, g: &Tid, ts: Option<Ts>) -> bool {
+        self.p.grant(&Actor::Thing(*g), g).is_some_and(|c| self.r.on(c, FIRST, ts.map_or(END, Key::start)).any(|x| self.strikes(taking(x))))
+    }
+}
+
+/// What `g` gives still, past a taking that leaves `v`.
+fn less(g: &Grant, v: &Grant) -> Grant {
+    let role = g.role.min(v.role);
+    let ends = v.until.is_some_and(|x| g.until.is_none_or(|u| x < u));
+    let (until, retain) = if ends { (v.until, v.retain) } else { (g.until, g.retain) };
+    Grant { role, until, may_grant: g.lets_grant() && v.lets_grant() && role < Role::Admin, retain, floor: g.floor }
+}

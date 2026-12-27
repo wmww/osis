@@ -619,8 +619,7 @@ pub(super) fn upheld(w: &World, p: &Pass, hops: &[Grant], pos: Key, ts: u32, r: 
 }
 
 /// Whether grant `e` gives `r` at `pos` surely, and whether it may on some side, trusting nothing.
-#[cfg(test)]
-pub(super) fn some_side(w: &World, rules: &Rules, held: &Set, e: Grant, pos: Key, r: Role) -> (bool, bool) {
+pub fn some_side(w: &World, rules: &Rules, held: &Set, e: Grant, pos: Key, r: Role) -> (bool, bool) {
     let (b, s) = settled(w, rules, &View { held: held.clone(), trust: Set::new() });
     let at = |x: Id| b.ids.iter().position(|&i| i == x).unwrap();
     let read = |sure: bool| {
@@ -712,6 +711,29 @@ pub fn choose_loop(w: &World, rules: &Rules, v: &View, r: Id) -> View {
     out.trust.insert(r);
     out
 }
+
+/// What a part's two acts are read as: what it gives and what it takes, each whether it stands and whether it is
+/// undecided.
+pub type Words = BTreeMap<Id, [(bool, bool); 2]>;
+
+pub fn verdicts(w: &World, rules: &Rules, v: &View) -> Words {
+    let (b, s) = settled(w, rules, v);
+    b.ids.iter().enumerate().map(|(k, &i)| (i, [b.act[k], b.word[k]].map(|a| (s.stands[a], s.open[a])))).collect()
+}
+
+/// The loops trust settled, each its takings.
+pub fn settled_loops(w: &World, rules: &Rules, v: &View) -> Vec<Vec<Id>> {
+    let (b, s) = settled(w, rules, v);
+    s.decided.iter().map(|l| strikers(w, &b, |k| l.contains(&k))).collect()
+}
+
+/// The role each of `of`, a grant and a point, gives there.
+pub fn roles_at(w: &World, rules: &Rules, v: &View, of: &[(Grant, Key)]) -> Vec<Role> {
+    let p = as_walk(w, rules, v).pass;
+    of.iter().map(|&(e, k)| role_at(w, &p, e, k)).collect()
+}
+
+pub mod worlds;
 
 #[cfg(test)]
 mod tests;

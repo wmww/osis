@@ -3,7 +3,7 @@
 
 use super::{cid, commit, hand_records, made::making, ms, own, t};
 use osis_base::{Actor, Role, Tid};
-use osis_perm::paths::{Commit, GrantWrite, Part, PartKind, Paths, Status};
+use osis_perm::paths::{Commit, GrantWrite, Part, PartKind, Paths};
 use osis_perm::{Frontier, Grant, WriteId};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -47,7 +47,7 @@ fn a_grant_held_by_a_thing_never_made_an_actor_gives_nothing() {
     let stands = |p: &Paths, on: [bool; 3]| {
         for (i, on) in on.into_iter().enumerate() {
             let w = WriteId(cid(3 + i as u64), 0);
-            assert_eq!((p.status(&w) == Some(Status::Applied), p.could(&w)), (on, on), "{w:?}");
+            assert_eq!((p.applies(&w) == Some(true), p.could(&w)), (on, on), "{w:?}");
         }
     };
     stands(&p, [false; 3]);
@@ -61,7 +61,7 @@ fn a_grant_held_by_a_thing_never_made_an_actor_gives_nothing() {
     let mut all = [&base[..], &rest, &[made(7, 15, P), made(6, 21, P)]].concat();
     all.reverse();
     let (q, _) = world(&all);
-    assert_eq!((q.statuses(), q.finals()), (p.statuses(), p.finals()), "whatever the order");
+    assert_eq!(q.verdicts(false), p.verdicts(false), "whatever the order");
     p.forget(&[cid(7)]);
     stands(&p, [false, false, true]);
     // one by who may not make it is none

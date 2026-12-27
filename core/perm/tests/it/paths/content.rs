@@ -115,11 +115,11 @@ pub fn world(i: u64) -> (World, View) {
 }
 
 /// Content worlds `start..start + n`; the failures, at most three.
-pub fn run(start: u64, n: u64, forks: bool) -> Vec<String> {
+pub fn run(start: u64, n: u64) -> Vec<String> {
     let mut fails = vec![];
     for i in start..start + n {
         let (w, v) = world(i);
-        if let Some(d) = diff(&w, &v, forks) {
+        if let Some(d) = diff(&w, &v) {
             fails.push(format!("content world {i}: {d}\nheld {:?} trust {:?}\n{}", v.held, v.trust, m::tiny_trace(&w)));
             if fails.len() >= 3 {
                 return fails;
@@ -129,14 +129,11 @@ pub fn run(start: u64, n: u64, forks: bool) -> Vec<String> {
     fails
 }
 
-// spec/validity.md §2: the walk reads small worlds of content, addenda, covers and
-// purges as the model does, forks included in a share.
+// spec/validity.md §2: small worlds of content, addenda, covers and purges read as the model reads them.
 #[test]
 #[ignore = "property"]
 fn paths_content_agree_plain() {
-    let f = run(0, 60, true);
-    assert!(f.is_empty(), "{}", f.join("\n"));
-    let f = run(60, 600, false);
+    let f = run(0, 660);
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
@@ -144,13 +141,6 @@ fn paths_content_agree_plain() {
 #[test]
 #[ignore = "property"]
 fn paths_content_agree_large() {
-    let f: Vec<String> = sharded(200_000, 0x5eed_0a1c, |n, seed| {
-        let start = seeded(seed) % (1 << 40);
-        let mut f = run(start, n / 10, true);
-        f.extend(run(start + n, n - n / 10, false));
-        f
-    })
-    .concat();
+    let f: Vec<String> = sharded(200_000, 0x5eed_0a1c, |n, seed| run(seeded(seed) % (1 << 40), n)).concat();
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
-

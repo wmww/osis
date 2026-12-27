@@ -9,8 +9,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// A making of `t`, signed as `author` by `key` along the record grants down to it.
 pub fn making(id: u64, ts: Ts, (author, key): (Tid, KeyActorId), t: Tid) -> Commit {
-    let kind = PartKind::Delta(Delta { aspect: osis_base::Ak::new("actor.0").unwrap(), needs: Role::Admin, purge_author: 0, class: DeltaClass::RoleClass });
+    let kind = PartKind::Delta(makes());
     Commit { id: cid(id), ts, author, key, parts: vec![Part { on: t, path: vec![], direct: 0, kind }] }
+}
+
+/// What a making's part writes.
+pub fn makes() -> Delta {
+    Delta { aspect: osis_base::Ak::new("actor.0").unwrap(), needs: Role::Admin, purge_author: 0, class: DeltaClass::RoleClass }
 }
 
 /// A making of every thing of `records` whose chain ends at a key, before any other commit, each after that of its mint
@@ -38,14 +43,6 @@ fn with<S: osis_perm::paths::Store>(mut p: Paths<S>, records: &BTreeMap<Tid, Act
 
 pub fn new(records: &BTreeMap<Tid, Actor>, trust: BTreeSet<WriteId>) -> Paths {
     with(Paths::new(records, trust), records)
-}
-
-pub fn single(records: &BTreeMap<Tid, Actor>, trust: BTreeSet<WriteId>) -> Paths {
-    with(Paths::single(records, trust), records)
-}
-
-pub fn with_store<S: osis_perm::paths::Store>(records: &BTreeMap<Tid, Actor>, trust: BTreeSet<WriteId>, store: S) -> Paths<S> {
-    with(Paths::with_store(records, trust, store), records)
 }
 
 pub fn evaluate(records: &BTreeMap<Tid, Actor>, trust: BTreeSet<WriteId>, commits: &[Commit]) -> Paths {

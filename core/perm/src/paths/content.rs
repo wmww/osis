@@ -1,17 +1,14 @@
-//! Content (spec/validity.md §2): a delta's validity derived at read from the walk's per-grant state,
-//! its first points and what names the delta (notes/perm-paths.md, Content by point query).
-//! Delta facts are read through the `Store` seam the engine backs with its store index
-//! (notes/perm-paths.md, The delta-facts seam); in memory stay only role commits' facts and the
-//! frontiers naming commits. Addenda validity is the one stored verdict, judged again for those
-//! an update reached (notes/perm-paths.md, Addenda, by reach); a purge request's right is a point
-//! query, as a delta's validity.
+//! Content (spec/validity.md §2): a delta's validity, a point query on a reading of the acts (`Look`) and what names the
+//! delta. Delta facts are read through the `Store` seam (notes/perm-paths.md, The delta-facts seam); in memory
+//! stay only role commits' facts and the lists naming commits. No verdict is stored.
 
+use super::look::Look;
+use super::parts::{Item, Key};
 use super::path::shape;
-use super::walk::{Counts, Key, Walk};
-use super::{By, Changed, Commit, Content, DeltaClass, PartKind, Right, Status};
+use super::{Changed, Commit, Content, DeltaClass, PartKind, Right};
 use crate::types::{Frontier, WriteId};
 use osis_base::{Ak, CommitId, Actor, Role, Tid, Ts};
-use osis_base::flat::{Map, Set, SetMap};
+use osis_base::flat::{Map, SetMap};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
 use std::sync::Arc;
@@ -69,7 +66,7 @@ impl FactClass {
 
 /// The delta facts content reads, by point lookups (notes/perm-paths.md, The delta-facts seam):
 /// `MemStore` keeps them in memory, the engine's timelines too. Its indexes follow
-/// `put` and `remove`; the stored addenda verdicts are its too.
+/// `put` and `remove`.
 pub trait Store {
     /// Holds delta `f`: a snapshot's with the commits it carries.
     fn put(&mut self, f: Fact, carries: &[CommitId]);
@@ -87,13 +84,9 @@ pub trait Store {
     fn carry(&mut self, s: &WriteId, c: CommitId, on: bool);
     /// The own covers signed by `author`.
     fn own_covers(&self, author: &Tid) -> Vec<WriteId>;
-    /// The addenda with grant `e` on their path, positioned within (`from`, `to`).
-    fn addenda_through(&self, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId>;
     /// Every delta with grant `e` on its path, positioned within (`from`, `to`): the index that
     /// turns `Changed` into the deltas to judge again.
     fn through(&self, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId>;
-    fn valid_addendum(&self, id: &WriteId) -> bool;
-    fn set_valid_addendum(&mut self, id: &WriteId, valid: bool);
     /// Every delta held (full readings: tests, forks).
     fn all(&self) -> Vec<WriteId>;
 }
@@ -108,9 +101,7 @@ pub struct MemStore {
     /// `carrying` by snapshot: one entry each way per (snapshot, commit it carries).
     carried: SetMap<WriteId, CommitId>,
     own: SetMap<Tid, WriteId>,
-    addenda_on: SetMap<Pair, (Key, WriteId)>,
     through: SetMap<Pair, (Key, WriteId)>,
-    valid: Set<WriteId>,
 }
 
 /// The entries of `m[e]` positioned within (`from`, `to`).
@@ -143,9 +134,6 @@ impl MemStore {
                 for x in f.class.listed() {
                     set(&mut self.listing, *x, f.id, add);
                 }
-                for e in &f.hops {
-                    set(&mut self.addenda_on, *e, (f.pos, f.id), add);
-                }
             }
             FactClass::Snapshot { own } => {
                 if *own {
@@ -176,7 +164,6 @@ impl Store for MemStore {
         for c in self.carried.remove_key(id) {
             set(&mut self.carrying, c, *id, false);
         }
-        self.valid.remove(id);
         Some(Arc::unwrap_or_clone(f))
     }
     fn get(&self, id: &WriteId) -> Option<Fact> {
@@ -204,21 +191,8 @@ impl Store for MemStore {
     fn own_covers(&self, author: &Tid) -> Vec<WriteId> {
         self.own.get(author).into_iter().flatten().copied().collect()
     }
-    fn addenda_through(&self, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId> {
-        in_range(&self.addenda_on, e, from, to)
-    }
     fn through(&self, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId> {
         in_range(&self.through, e, from, to)
-    }
-    fn valid_addendum(&self, id: &WriteId) -> bool {
-        self.valid.contains(id)
-    }
-    fn set_valid_addendum(&mut self, id: &WriteId, valid: bool) {
-        if valid {
-            self.valid.insert(*id);
-        } else {
-            self.valid.remove(id);
-        }
     }
     fn all(&self) -> Vec<WriteId> {
         self.facts.keys().copied().collect()
@@ -242,12 +216,11 @@ pub(super) struct Facts<S> {
     /// Per commit, the frontiers (grant writes) naming it.
     named: SetMap<CommitId, WriteId>,
     pub store: S,
-    pub counts: Counts,
 }
 
 impl<S: Store> Facts<S> {
     pub(super) fn new(records: &BTreeMap<Tid, Actor>, store: S) -> Facts<S> {
-        Facts { mint: records.iter().map(|(t, h)| (*t, *h)).collect(), commits: Map::new(), named: SetMap::default(), store, counts: Counts::default() }
+        Facts { mint: records.iter().map(|(t, h)| (*t, *h)).collect(), commits: Map::new(), named: SetMap::default(), store }
     }
 
     /// The grant writes whose list names commit `c`.
@@ -255,18 +228,17 @@ impl<S: Store> Facts<S> {
         self.named.get(c).into_iter().flatten().copied()
     }
 
-    /// A record that came: `t`'s record actor.
-    pub(super) fn add_record(&mut self, t: Tid, admin: Actor) {
-        self.mint.insert(t, admin);
+    /// Thing `t`'s record actor (`None`: its record went).
+    pub(super) fn set_record(&mut self, t: Tid, actor: Option<Actor>) {
+        match actor {
+            Some(a) => self.mint.insert(t, a),
+            None => self.mint.remove(&t),
+        };
     }
 
-    /// A record that went.
-    pub(super) fn remove_record(&mut self, t: &Tid) {
-        self.mint.remove(t);
-    }
-
-    fn record(&self, e: Pair) -> bool {
-        self.mint.get(&e.1) == Some(&e.0)
+    /// The commits of the deltas along grant `e`.
+    pub(super) fn along(&self, e: &Pair) -> impl Iterator<Item = CommitId> + use<S> {
+        self.store.through(e, Bound::Unbounded, Bound::Unbounded).into_iter().map(|w| w.0)
     }
 
     /// Whether commit `c` is held here (as a role commit, or by its deltas).
@@ -296,25 +268,21 @@ impl<S: Store> Facts<S> {
 
     /// The right part `ix` of `c`, a purge request, holds over the held set, held or not (`None`
     /// where it is no request).
-    pub(super) fn judge_right(&self, tl: &Walk, c: &Commit, ix: u32, counts: &mut Counts) -> Option<Right> {
+    pub(super) fn judge_right(&self, tl: &Look<'_>, c: &Commit, ix: u32) -> Option<Right> {
         let p = c.parts.get(usize::try_from(ix).ok()?)?;
         let PartKind::Delta(d) = &p.kind else { return None };
         let f = self.fact(c, WriteId(c.id, ix), p, d);
-        matches!(f.class, FactClass::Purge(_)).then(|| self.right_fact(tl, &f, counts))
+        matches!(f.class, FactClass::Purge(_)).then(|| self.right_fact(tl, &f))
     }
 
     /// The verdict part `ix` of `c` has as a delta of the held set, held or not (a point query,
     /// as `content`; `None` where it is no delta). One not held is named by what is held, and
     /// an addendum's own vouching reads the held addenda's stored verdicts.
-    pub(super) fn judge(&self, tl: &Walk, c: &Commit, ix: u32, counts: &mut Counts) -> Option<Content> {
+    pub(super) fn judge(&self, tl: &Look<'_>, c: &Commit, ix: u32) -> Option<Content> {
         let p = c.parts.get(usize::try_from(ix).ok()?)?;
         let PartKind::Delta(d) = &p.kind else { return None };
         let f = self.fact(c, WriteId(c.id, ix), p, d);
-        Some(match self.valid(tl, &f, counts) {
-            Some(b) => Content::Valid(b),
-            None if self.copied(tl, &f, counts) => Content::Copied,
-            None => Content::Invalid,
-        })
+        Some(self.verdict(tl, &f))
     }
 
     /// Takes in new commits (the walks took their grant-class parts). Returns the new deltas, the
@@ -351,11 +319,7 @@ impl<S: Store> Facts<S> {
                     PartKind::None => {}
                 }
             }
-            // an addendum written by a role commit is no addendum: it names nothing
             for (f, carries) in facts {
-                if !role && matches!(f.class, FactClass::Addendum(..)) {
-                    out.addenda.push(f.id);
-                }
                 self.store.put(f, carries.commits());
             }
             if role {
@@ -364,6 +328,7 @@ impl<S: Store> Facts<S> {
                         self.named.insert(*x, *id);
                     }
                 }
+                out.role.push(c.id);
                 self.commits.insert(c.id, Arc::new(cf));
             }
         }
@@ -468,22 +433,20 @@ impl<S: Store> Facts<S> {
 
     /// The namers of delta `d`: the frontiers and addenda listing its commit, or a snapshot of
     /// its thing and aspect carrying it.
-    fn namers(&self, d: &Fact, counts: &mut Counts) -> Vec<Namer> {
+    fn namers(&self, d: &Fact) -> Vec<Namer> {
         let mut out = vec![];
-        for c in self.named_as(d, counts) {
+        for c in self.named_as(d) {
             out.extend(self.named(&c).map(Namer::Write));
             out.extend(self.addenda_listing(&c).into_iter().map(Namer::Addendum));
         }
-        counts.content += out.len() as u64;
         out
     }
 
     /// The commits a list names `d` by: its own, and those of the snapshots on its thing and
     /// aspect carrying it (spec/validity.md §2.6 Copies).
-    fn named_as(&self, d: &Fact, counts: &mut Counts) -> Vec<CommitId> {
+    fn named_as(&self, d: &Fact) -> Vec<CommitId> {
         let mut commits = vec![d.commit()];
         for s in self.carriers(&d.commit()) {
-            counts.content += 1;
             if let Some(sd) = self.store.get(&s)
                 && sd.on == d.on
                 && sd.aspect == d.aspect
@@ -495,74 +458,20 @@ impl<S: Store> Facts<S> {
         commits
     }
 
-    /// Whether `id` is an applied cut, below `r`, of a grant of `hops`: that grant and its key.
-    fn cut_on(tl: &Walk, id: &WriteId, r: Role, hops: &[Pair]) -> Option<(Pair, Key)> {
-        tl.applied_write(id).filter(|(e, a)| a.cuts(r) && hops.contains(e)).map(|(e, a)| (e, a.key))
-    }
-
-    /// (a): every hop gives `r` just before the delta's position and no cut of its path below
-    /// `r` is ordered at or after it.
-    fn holds_role(&self, tl: &Walk, d: &Fact, r: Role, counts: &mut Counts) -> bool {
-        d.hops.iter().all(|&(h, t)| {
-            counts.content += 1;
-            tl.role_before(&h, &t, &d.pos) >= Some(r) && tl.last_cut(&h, &t, r).is_none_or(|k| k < d.pos)
-        })
-    }
-
-    /// The grant writes answering `d` (spec/validity.md §2.1 Content): those whose frontier names its commit,
-    /// and with `addenda` the removal parts a valid addendum naming it vouches against. Each answers its own cut, and where it took down a re-grant its hop's earlier cuts (`upheld`).
-    fn answered(&self, tl: &Walk, d: &Fact, addenda: bool, counts: &mut Counts) -> BTreeSet<WriteId> {
+    /// The held lowerings whose list names `d`, and with `addenda` those a valid addendum vouches for `d` against
+    /// (spec/validity.md §2.1 Answered).
+    fn answered(&self, tl: &Look<'_>, d: &Fact, addenda: bool) -> BTreeSet<WriteId> {
         let mut out = BTreeSet::new();
-        for n in self.namers(d, counts) {
+        for n in self.namers(d) {
             match n {
                 Namer::Write(id) => {
                     out.insert(id);
                 }
-                Namer::Addendum(a) if addenda && self.store.valid_addendum(&a) => {
-                    if let Some(ad) = self.store.get(&a) {
-                        out.extend(self.vouches(tl, &ad, d, counts));
-                    }
-                }
+                Namer::Addendum(a) if addenda => out.extend(self.store.get(&a).into_iter().flat_map(|a| self.vouches(tl, &a, d))),
                 Namer::Addendum(_) => {}
             }
         }
         out
-    }
-
-    /// Whether `d` is upheld for `r` against every cut of its path below `r` (spec/validity.md §2.1 Content):
-    /// per hop, every cut ordered at or after it (read: as `holds_role`) is answered, and the hop
-    /// gives `r` just before it, or its last write before it is an answered cut that the hop gave
-    /// `r` just before, read at `d`'s `ts`. A cut is answered by its own answer or by a later
-    /// cut of its hop answering `d` that took down a re-grant: valid as if the cuts answering it
-    /// had not cut it, the others standing.
-    fn upheld(tl: &Walk, d: &Fact, r: Role, answered: &BTreeSet<WriteId>, counts: &mut Counts) -> bool {
-        d.hops.iter().all(|&(h, t)| {
-            counts.content += 1;
-            let later = tl.cuts_from(&h, &t, r, &d.pos);
-            counts.content += later.len() as u64;
-            // the last answered cut that took down a re-grant (the hop gave `r` untimed just before
-            // it) answers every cut of the hop before it: its remover read `d` re-granted
-            let regrant = |c: &WriteId| {
-                tl.applied_write(c).is_some_and(|(_, a)| a.before.is_some_and(|v| v.role >= r && v.until.is_none()) && !tl.shut_before(&h, &t, &a.key, a.key.ts))
-            };
-            let Some(last) = later.iter().rposition(|c| answered.contains(c) && regrant(c)) else {
-                return later.iter().all(|c| answered.contains(c)) && Self::gave(tl, d, r, |id| answered.contains(id), (h, t));
-            };
-            later.iter().skip(last).all(|c| answered.contains(c)) && Self::gave(tl, d, r, |_| true, (h, t))
-        })
-    }
-
-    /// Whether hop `e` of `d` gave `r` just before it, or its last write before it is a cut
-    /// `answered` that the hop gave `r` just before, read at `d`'s `ts` (`upheld`).
-    fn gave(tl: &Walk, d: &Fact, r: Role, answered: impl Fn(&WriteId) -> bool, (h, t): Pair) -> bool {
-        tl.role_before(&h, &t, &d.pos) >= Some(r) || (!tl.shut_before(&h, &t, &d.pos, d.pos.ts) && tl.last_before(&h, &t, &d.pos).is_some_and(|(id, a)| a.cuts(r) && answered(&id) && a.before.filter(|v| v.alive_at(Some(d.pos.ts))).map(|v| v.role) >= Some(r)))
-    }
-
-    /// (b): it is upheld against every cut of its path below `r`, each answered by its own
-    /// frontier.
-    fn listed(&self, tl: &Walk, d: &Fact, r: Role, counts: &mut Counts) -> bool {
-        let answered = self.answered(tl, d, false, counts);
-        !answered.is_empty() && Self::upheld(tl, d, r, &answered, counts)
     }
 
     /// Whether the delta is plain content, which alone an addendum may vouch for (spec/validity.md
@@ -573,104 +482,64 @@ impl<S: Store> Facts<S> {
             && !self.store.of_commit(&d.commit(), None).iter().any(|id| self.store.get(id).is_some_and(|f| matches!(f.class, FactClass::Purge(_))))
     }
 
-    /// The cuts of `d`'s path addendum `a` (assumed valid) vouches against for `d` (spec/validity.md §2.3
-    /// Addenda): its removal's parts cutting the path below what `d` needs, ordered after `d` and
-    /// before `a`, where its other conditions hold.
-    fn vouches(&self, tl: &Walk, a: &Fact, d: &Fact, counts: &mut Counts) -> Vec<WriteId> {
+    /// The lowerings addendum `a` vouches against for `d` (spec/validity.md §2.3): its removal's parts after `d` and
+    /// before `a`, where its other conditions hold. (Which of them cut `d`'s path is `Look::upheld`'s.)
+    fn vouches(&self, tl: &Look<'_>, a: &Fact, d: &Fact) -> Vec<WriteId> {
         let FactClass::Addendum(entries) = &a.class else { return vec![] };
         if a.on != d.on || a.author == d.author || !self.vouchable(d) || !d.well {
             return vec![];
         }
         let need = d.needs.max(Role::Write);
-        let path = a.hops.iter().all(|(h, t)| {
-            counts.content += 1;
-            tl.role_before(h, t, &a.pos) >= Some(need)
-        });
-        if !path {
+        if !a.hops.iter().all(|h| tl.has(h, need, a.pos, Some(a.pos.ts))) || !self.base(tl, a) {
             return vec![];
         }
         // each entry naming `d`, against its own removal
-        let named = self.named_as(d, counts);
+        let named = self.named_as(d);
         let removals = entries.iter().filter(|(_, l)| named.iter().any(|c| l.commits().binary_search(c).is_ok())).map(|(r, _)| r);
-        removals.flat_map(|r| tl.parts_of(r)).filter(|id| Self::cut_on(tl, id, d.needs, &d.hops).is_some_and(|(_, k)| k >= d.pos && k < a.pos)).collect()
-    }
-
-    /// (d): its path is re-granted for `r` and it is positioned after the latest of each grant's
-    /// first applied write giving `r` (a record grant: from the start).
-    fn regranted(&self, tl: &Walk, d: &Fact, r: Role, counts: &mut Counts) -> bool {
-        let mut bound: Option<Key> = None;
-        for &(h, t) in &d.hops {
-            counts.content += 1;
-            if tl.final_of(&h, &t) < Some(r) {
-                return false;
-            }
-            if !self.record((h, t)) {
-                let Some(k) = tl.first_point(&h, &t, r) else { return false };
-                bound = Some(bound.map_or(k, |b| b.max(k)));
-            }
-        }
-        bound.is_none_or(|b| d.pos > b)
+        let parts = removals.flat_map(|r| tl.p.commits.get(r)).flat_map(|v| v.iter()).map(|&s| tl.p.it(s));
+        parts.filter(|it| it.key >= d.pos && it.key < a.pos).map(|it| it.id).collect()
     }
 
     /// An own cover (spec/validity.md §2.6 Own cover): its path gave the role it needs just before its
-    /// position, and an explicit lowering the timeline applies, signed by its author, ordered at
-    /// or after it, lists it.
-    fn own_cover(&self, tl: &Walk, d: &Fact, counts: &mut Counts) -> bool {
-        let FactClass::Snapshot { own: true, .. } = d.class else { return false };
-        let gave = d.hops.iter().all(|(h, t)| {
-            counts.content += 1;
-            tl.role_before(h, t, &d.pos) >= Some(d.needs)
-        });
-        gave && self.named(&d.commit()).any(|w| {
-            let w = &w;
-            counts.content += 1;
-            tl.applied_write(w).is_some_and(|(_, a)| a.explicit && a.key.author == d.author && a.key >= d.pos && a.value.filter(|v| v.alive_at(Some(a.key.ts))).map(|v| v.role) < Some(Role::Admin))
-        })
+    /// position, and a lowering that stands, signed as its author and not earlier, lists it.
+    fn own_cover(&self, tl: &Look<'_>, d: &Fact) -> bool {
+        matches!(d.class, FactClass::Snapshot { own: true })
+            && d.hops.iter().all(|h| tl.has(h, d.needs, d.pos, Some(d.pos.ts)))
+            && self.named(&d.commit()).any(|w| tl.p.part(&w).is_some_and(|(_, it)| it.author == d.author && it.key >= d.pos && tl.lowers(it)))
     }
 
-    /// Valid by (a), (b) or (d), an own cover by its removal, addenda aside.
-    fn base(&self, tl: &Walk, d: &Fact, counts: &mut Counts) -> Option<By> {
-        if !d.well {
-            None
-        } else if self.holds_role(tl, d, d.needs, counts) {
-            Some(By::Held)
-        } else if self.listed(tl, d, d.needs, counts) {
-            Some(By::Listed)
-        } else if self.regranted(tl, d, d.needs, counts) {
-            Some(By::Regranted)
-        } else if self.own_cover(tl, d, counts) {
-            Some(By::OwnCover)
+    /// Valid for `r` by its path (spec/validity.md §2.1, §2.5), addenda aside.
+    fn by_path(&self, tl: &Look<'_>, d: &Fact, r: Role) -> bool {
+        d.well && (tl.upheld(&d.hops, d.pos, r, &|_| false) || self.upheld(tl, d, r, false) || tl.regranted(&d.hops, d.pos, r))
+    }
+
+    fn upheld(&self, tl: &Look<'_>, d: &Fact, r: Role, addenda: bool) -> bool {
+        let by = self.answered(tl, d, addenda);
+        !by.is_empty() && tl.upheld(&d.hops, d.pos, r, &|it: &Item| by.contains(&it.id))
+    }
+
+    /// Valid, addenda aside.
+    fn base(&self, tl: &Look<'_>, d: &Fact) -> bool {
+        self.by_path(tl, d, d.needs) || d.well && self.own_cover(tl, d)
+    }
+
+    /// Whether `d` is valid (spec/validity.md §2).
+    fn valid(&self, tl: &Look<'_>, d: &Fact) -> bool {
+        self.base(tl, d) || d.well && self.vouchable(d) && self.upheld(tl, d, d.needs, true)
+    }
+
+    fn verdict(&self, tl: &Look<'_>, d: &Fact) -> Content {
+        if self.valid(tl, d) {
+            Content::Valid
+        } else if self.copied(tl, d) {
+            Content::Copied
         } else {
-            None
+            Content::Invalid
         }
     }
 
-    /// Valid, and by what (spec/validity.md §2: held, listed, vouched for by a valid addendum, re-granted).
-    fn valid(&self, tl: &Walk, d: &Fact, counts: &mut Counts) -> Option<By> {
-        match self.base(tl, d, counts) {
-            Some(By::Regranted) | None if self.vouched(tl, d, counts) => Some(By::Vouched),
-            b => b,
-        }
-    }
-
-    /// It is upheld against every cut of its path, each answered by its own list or by a valid
-    /// addendum vouching against it.
-    fn vouched(&self, tl: &Walk, d: &Fact, counts: &mut Counts) -> bool {
-        if !self.vouchable(d) {
-            return false;
-        }
-        let lists = self.answered(tl, d, false, counts);
-        let answered = self.answered(tl, d, true, counts);
-        answered.len() > lists.len() && Self::upheld(tl, d, d.needs, &answered, counts)
-    }
-
-    pub(super) fn content(&self, tl: &Walk, id: &WriteId, counts: &mut Counts) -> Option<Content> {
-        let d = self.store.get(id)?;
-        Some(match self.valid(tl, &d, counts) {
-            Some(b) => Content::Valid(b),
-            None if self.copied(tl, &d, counts) => Content::Copied,
-            None => Content::Invalid,
-        })
+    pub(super) fn content(&self, tl: &Look<'_>, id: &WriteId) -> Option<Content> {
+        Some(self.verdict(tl, &self.store.get(id)?))
     }
 
     /// The held snapshots carrying held commit `c`: none for a role commit, which no snapshot
@@ -680,10 +549,9 @@ impl<S: Store> Facts<S> {
     }
 
     /// Carried by a valid snapshot of its thing and aspect.
-    fn copied(&self, tl: &Walk, d: &Fact, counts: &mut Counts) -> bool {
+    fn copied(&self, tl: &Look<'_>, d: &Fact) -> bool {
         self.carriers(&d.commit()).iter().any(|s| {
-            counts.content += 1;
-            self.store.get(s).is_some_and(|sd| sd.on == d.on && sd.aspect == d.aspect && sd.commit() != d.commit() && self.valid(tl, &sd, counts).is_some())
+            self.store.get(s).is_some_and(|sd| sd.on == d.on && sd.aspect == d.aspect && sd.commit() != d.commit() && self.valid(tl, &sd))
         })
     }
 
@@ -692,35 +560,21 @@ impl<S: Store> Facts<S> {
         self.store.get(id).map(|d| (d.hops, d.pos))
     }
 
-    /// What names a held delta: the addenda listing its commit (or a snapshot carrying it), the
-    /// snapshots of its thing and aspect carrying it.
-    pub(super) fn naming(&self, id: &WriteId) -> Vec<WriteId> {
-        let Some(d) = self.store.get(id) else { return vec![] };
-        let mut out: Vec<WriteId> = vec![];
-        for n in self.namers(&d, &mut Counts::default()) {
-            if let Namer::Addendum(a) = n {
-                out.push(a);
-            }
-        }
-        out.extend(self.carriers(&d.commit()).into_iter().filter(|s| self.store.get(s).is_some_and(|sd| sd.on == d.on && sd.aspect == d.aspect)));
-        out
-    }
-
     pub(super) fn ids(&self) -> Vec<WriteId> {
         self.store.all()
     }
 
     /// Commits a valid snapshot carries that no valid held delta of its thing and aspect is.
-    pub(super) fn copies(&self, tl: &Walk, counts: &mut Counts) -> BTreeSet<CommitId> {
+    pub(super) fn copies(&self, tl: &Look<'_>) -> BTreeSet<CommitId> {
         let mut out = BTreeSet::new();
         for id in self.store.all() {
             let Some(s) = self.store.get(&id) else { continue };
             let FactClass::Snapshot { .. } = &s.class else { continue };
-            if self.valid(tl, &s, counts).is_none() {
+            if !self.valid(tl, &s) {
                 continue;
             }
             for c in self.store.carried(&id).iter().filter(|c| !self.commits.contains_key(*c)) {
-                let valid_held = self.store.of_commit(c, Some(&s.on)).iter().filter_map(|n| self.store.get(n)).any(|d| d.aspect == s.aspect && self.valid(tl, &d, counts).is_some());
+                let valid_held = self.store.of_commit(c, Some(&s.on)).iter().filter_map(|n| self.store.get(n)).any(|d| d.aspect == s.aspect && self.valid(tl, &d));
                 if !valid_held && *c != s.commit() {
                     out.insert(*c);
                 }
@@ -731,31 +585,24 @@ impl<S: Store> Facts<S> {
 
     // ---- a purge request's right (spec/history.md §2 Holding a role), by point query ----
 
-    /// Whether request `q` holds role `r` (spec/history.md §2 Holding a role): exactly where a delta of it
-    /// needing `r` would be valid by (a), (b) or (d), no addendum vouching; a destruction alike.
-    fn holds_right(&self, tl: &Walk, q: &Fact, r: Role, counts: &mut Counts) -> bool {
-        q.well && (self.holds_role(tl, q, r, counts) || self.listed(tl, q, r, counts) || self.regranted(tl, q, r, counts))
-    }
-
-    /// The right request `q` holds: admin, and write; a destruction, a closing part, holds the
-    /// `admin` right alone, where the walk applies it (spec/history.md §11 Destruction).
-    fn right_fact(&self, tl: &Walk, q: &Fact, counts: &mut Counts) -> Right {
-        let FactClass::Purge(destroy) = q.class else { return Right::default() };
-        if destroy {
-            // one the walk does not hold (a writer's check of its own): its path gives admin before it
-            let admin = match tl.status(&q.id) {
-                Some(s) => s == Status::Applied,
-                None => q.well && self.holds_role(tl, q, Role::Admin, counts),
-            };
-            return Right { admin, write: false };
+    /// The right request `q` holds: admin, and write, each as a delta of it needing that role is valid, no addendum
+    /// vouching; a destruction, a closing part, admin alone, where it stands (spec/history.md §11 Destruction).
+    fn right_fact(&self, tl: &Look<'_>, q: &Fact) -> Right {
+        match q.class {
+            FactClass::Purge(true) => {
+                // one not held (a writer's check of its own): its path gives admin before it
+                let admin = if tl.p.part(&q.id).is_some() { tl.applies(&q.id) } else { q.well && tl.upheld(&q.hops, q.pos, Role::Admin, &|_| false) };
+                Right { admin, write: false }
+            }
+            FactClass::Purge(false) => Right { admin: self.by_path(tl, q, Role::Admin), write: self.by_path(tl, q, Role::Write) },
+            _ => Right::default(),
         }
-        Right { admin: self.holds_right(tl, q, Role::Admin, counts), write: self.holds_right(tl, q, Role::Write, counts) }
     }
 
     /// A held request's right, judged now (a point query along its path).
-    pub(super) fn right_of(&self, tl: &Walk, id: &WriteId, counts: &mut Counts) -> Option<Right> {
+    pub(super) fn right_of(&self, tl: &Look<'_>, id: &WriteId) -> Option<Right> {
         let q = self.store.get(id).filter(|q| matches!(q.class, FactClass::Purge(_)))?;
-        Some(self.right_fact(tl, &q, counts))
+        Some(self.right_fact(tl, &q))
     }
 
     /// The own covers that a lowering among `parts` (whose status changed) lists, by its author:
@@ -773,48 +620,9 @@ impl<S: Store> Facts<S> {
         out
     }
 
-    // ---- addenda, by reach ----
-
-    /// Judges again the addenda an update reached (notes/perm-paths.md, Addenda, by reach): those
-    /// `ch` reaches as it reaches any delta (a grant of its path in `grants` before its position,
-    /// in `cuts` at or after it, in `regrant`; its commit in `named`) and those `fresh`. No
-    /// addendum vouches for an addendum (spec/validity.md §2.3), so each is judged by (a), (b), (d)
-    /// or as an own cover alone. The addenda whose validity changed.
-    pub(super) fn addenda_update(&mut self, tl: &Walk, ch: &Changed, fresh: &[WriteId]) -> BTreeSet<WriteId> {
-        let mut counts = Counts::default();
-        let mut f: BTreeSet<WriteId> = fresh.iter().copied().collect();
-        for (e, k) in &ch.grants {
-            f.extend(self.store.addenda_through(e, Bound::Excluded(*k), Bound::Unbounded));
-        }
-        for (e, k) in &ch.cuts {
-            f.extend(self.store.addenda_through(e, Bound::Unbounded, Bound::Included(*k)));
-        }
-        for e in &ch.regrant {
-            f.extend(self.store.addenda_through(e, Bound::Unbounded, Bound::Unbounded));
-        }
-        for c in &ch.named {
-            f.extend(self.store.of_commit(c, None).into_iter().filter(|id| self.store.get(id).is_some_and(|x| self.is_addendum(&x))));
-        }
-        let mut out = BTreeSet::new();
-        for a in f {
-            counts.addenda += 1;
-            let Some(d) = self.store.get(&a).filter(|d| self.is_addendum(d)) else { continue };
-            let now = self.base(tl, &d, &mut counts).is_some();
-            if now != self.store.valid_addendum(&a) {
-                self.store.set_valid_addendum(&a, now);
-                out.insert(a);
-            }
-        }
-        self.counts.add(&counts);
-        out
-    }
-
-    /// The deltas `ch` reaches whose validity may have moved (a hop in `grants` before its
-    /// position, in `cuts` at or after it, in `regrant`; its commit in `named`; reported in
-    /// `parts`), and those an addendum reported names: an addendum is the one namer validity
-    /// reads (a snapshot moves copies alone).
+    /// The deltas `ch` reaches (`Changed`), and those an addendum among them lists.
     pub(super) fn reached(&self, ch: &Changed) -> BTreeSet<WriteId> {
-        let mut out: BTreeSet<WriteId> = BTreeSet::new();
+        let mut out: BTreeSet<WriteId> = ch.parts.iter().filter(|id| self.store.get(id).is_some()).copied().collect();
         for (e, k) in &ch.grants {
             out.extend(self.store.through(e, Bound::Excluded(*k), Bound::Unbounded));
         }
@@ -827,13 +635,9 @@ impl<S: Store> Facts<S> {
         for c in &ch.named {
             out.extend(self.store.of_commit(c, None));
         }
-        for id in &ch.parts {
-            let Some(f) = self.store.get(id) else { continue };
-            out.insert(*id);
-            for c in f.class.listed() {
-                out.extend(self.targets(c, f.on));
-            }
-        }
+        let listed = out.iter().filter_map(|id| self.store.get(id)).filter(|f| self.is_addendum(f)).flat_map(|f| f.class.listed().flat_map(|c| self.targets(c, f.on)).collect::<Vec<_>>());
+        let listed: Vec<WriteId> = listed.collect();
+        out.extend(listed);
         out
     }
 
@@ -863,6 +667,8 @@ enum Namer {
 /// What `Facts::take` found, or `Facts::forget` let go.
 #[derive(Default)]
 pub(super) struct Taken {
+    /// The role commits taken.
+    pub role: Vec<CommitId>,
     pub deltas: Vec<WriteId>,
     /// Commits whose namers changed: listed by an addendum or a frontier that went or was read
     /// further.
@@ -870,6 +676,4 @@ pub(super) struct Taken {
     /// The snapshots taken or forgotten, and those that came to carry a commit or stopped, each
     /// with the commits concerned.
     pub snapshots: Vec<(CommitId, Vec<CommitId>)>,
-    /// The new addenda.
-    pub addenda: Vec<WriteId>,
 }

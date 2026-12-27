@@ -1,15 +1,14 @@
-//! The role timeline (spec/validity.md §1): the settled walk along stated paths
-//! (`paths::Paths`) over what a node holds, read per actor. The walk answers per grant (its
-//! applied writes, its value before a key); this layer keeps the grant state those histories
+//! The role timeline (spec/validity.md §1): the acts (`paths::Paths`) over what a node holds, read per actor. They
+//! answer per grant (what it gives before a key); this layer keeps the grant state those histories
 //! end in and answers what is asked across grants: effective roles (spec/permissions.md §1.7 Effective role), rosters, tenures,
 //! the default path, at the end or just before a key.
 //!
-//! The node gives it the held commits as the walk's input (`HeldSet`), naming what moved since
-//! the last update; any order of updates reads as the walk from scratch over what is held.
+//! The node gives it the held commits as `paths`' input (`HeldSet`), naming what moved since
+//! the last update; any order of updates reads as from scratch over what is held.
 
 use crate::graph::{Edges, EdgesAt, Need, Records, View, RECORD_GRANT};
-use crate::paths::{self, Key, MemStore, Paths, Status, Store, Way};
-use crate::types::{Grant, GrantOp, Point, RoleCommit, WriteId, takes_down};
+use crate::paths::{self, Forks, Key, MemStore, Moves, Paths, Side, Store, Values};
+use crate::types::{Grant, GrantOp, Point, RoleCommit, WriteId};
 use osis_base::{record_chain, ChainStep, CommitId, CreationRecord, Actor, Role, KeyActorId, Tid, Ts, Time};
 use osis_base::flat::{Map, Set, SetMap};
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,12 +36,12 @@ pub struct Held {
 }
 
 impl Held {
-    /// Its parts but its grant writes, as the walk's input.
+    /// Its parts but its grant writes, as `paths`' input.
     pub fn deltas(self) -> paths::Commit {
         paths::Commit { id: self.id, ts: self.ts, author: self.author, key: self.key, parts: self.parts }
     }
 
-    /// Its parts and its grant writes as the walk's input: op k is part `parts.len() + k`, along
+    /// Its parts and its grant writes as `paths`' input: op k is part `parts.len() + k`, along
     /// the path the commit states for its target, the frontier naming commits whole.
     pub fn commit(&self) -> paths::Commit {
         let mut parts = self.parts.clone();
@@ -151,8 +150,6 @@ pub struct Timeline<S: Store = MemStore> {
     on: SetMap<Tid, CommitId>,
     /// Per (target, actor), the held commits with a grant write of it.
     on_by: SetMap<(Tid, Actor), CommitId>,
-    /// The trust set as given (`set_trust`): grant writes (commit, op), held or not yet.
-    trusted: Set<WriteId>,
     /// The things a grant write held at some point named as its actor (never taken out: a
     /// superset of those held now).
     actors: Set<Actor>,
@@ -173,7 +170,7 @@ impl Timeline<MemStore> {
 
 impl<S: Store> Timeline<S> {
     pub fn with_store(trust: BTreeSet<WriteId>, store: S) -> Timeline<S> {
-        Timeline { paths: Paths::with_store(&BTreeMap::new(), BTreeSet::new(), store), records: Records::default(), now: Edges::default(), log: Map::new(), into: SetMap::default(), waiting: SetMap::default(), roles: Map::new(), on: SetMap::default(), on_by: SetMap::default(), trusted: trust.iter().copied().collect(), actors: Set::new() }
+        Timeline { paths: Paths::with_store(&BTreeMap::new(), trust, store), records: Records::default(), now: Edges::default(), log: Map::new(), into: SetMap::default(), waiting: SetMap::default(), roles: Map::new(), on: SetMap::default(), on_by: SetMap::default(), actors: Set::new() }
     }
 
     /// The walk.
@@ -192,7 +189,7 @@ impl<S: Store> Timeline<S> {
     /// what moved, never what was touched.
     pub fn update(&mut self, held: &dyn HeldSet, commits: &BTreeSet<CommitId>, things: &BTreeSet<Tid>) -> Changed {
         let mut out = Changed::default();
-        let (mut came, mut went) = (Vec::new(), Vec::new());
+        let mut moved: Vec<(Tid, Option<Actor>)> = Vec::new();
         // each record's `expires`: its thing closes there (spec/permissions.md §1.5 Close)
         let mut expiries: Vec<(Tid, Option<Time>)> = Vec::new();
         let was: BTreeMap<Tid, bool> = things.iter().map(|t| (*t, self.knows(t))).collect();
@@ -204,7 +201,7 @@ impl<S: Store> Timeline<S> {
                 (Some(rec), None) => {
                     self.records.insert(*t, &rec);
                     out.created.insert(*t);
-                    came.push((*t, rec.actor()));
+                    moved.push((*t, Some(rec.actor())));
                     expiries.push((*t, rec.expires.map(Time)));
                     forced.extend(self.waiting.remove_key(t));
                 }
@@ -213,11 +210,11 @@ impl<S: Store> Timeline<S> {
                     // key's) loses it: given again
                     if let Some(h) = self.records.actor(t) {
                         forced.extend(self.paths.through(&h, t));
-                        went.push((*t, h));
                     }
                     // a commit signed as a thing whose record is not held gives nothing
                     forced.extend(held.signed_as(t));
                     self.records.remove(t);
+                    moved.push((*t, None));
                     out.created.insert(*t);
                     expiries.push((*t, None));
                 }
@@ -293,31 +290,11 @@ impl<S: Store> Timeline<S> {
                 out.known.insert(*t);
             }
         }
-        if came.is_empty() && went.is_empty() && gone.is_empty() && given.is_empty() {
+        if moved.is_empty() && gone.is_empty() && given.is_empty() {
             return out;
         }
-        let went_things: Vec<Tid> = went.iter().map(|x| x.0).collect();
         osis_base::costs::count("timeline: commits given", given.len() as u64);
-        out.walk = self.paths.sync(&came, &went_things, &gone, &given, &carriers);
-        if !expiries.is_empty() {
-            let more = self.paths.expiries(&expiries);
-            out.walk.add(more);
-        }
-        // a trusted write that came or went: the walk's trust set names it by its part
-        let named = |c: &CommitId| self.trusted.range(WriteId(*c, 0)..=WriteId(*c, u32::MAX)).next().is_some();
-        if given.iter().map(|c| &c.id).chain(&gone).any(named) {
-            let trust: BTreeSet<WriteId> = self.trusted.iter().filter_map(|w| self.part_of(w)).collect();
-            if !trust.iter().eq(self.paths.trust().iter()) {
-                let more = self.paths.set_trust(trust);
-                out.walk.add(more);
-            }
-        }
-        // a record grant that came or went does so from the start
-        for (t, h) in came.iter().chain(&went) {
-            let last = self.paths.last(h, t).map(|(_, w)| w.value);
-            let value = self.closed_value(h, last.unwrap_or(self.records.is_record_grant(h, t).then_some(RECORD_GRANT)), None);
-            self.now.set(&self.records, *h, *t, value);
-        }
+        out.walk = self.paths.sync(&Moves { records: &moved, expires: &expiries, gone: &gone, commits: &given }, &carriers);
         self.follow(&mut out);
         out
     }
@@ -335,33 +312,38 @@ impl<S: Store> Timeline<S> {
         }
     }
 
-    /// Replaces the trust set (spec/validity.md §5.1 Trust set): grant writes (commit, op).
-    pub fn set_trust(&mut self, trust: &BTreeSet<WriteId>) -> Changed {
-        self.trusted = trust.iter().copied().collect();
-        let trust = trust.iter().filter_map(|w| self.part_of(w)).collect();
+    // ---- trust (spec/validity.md §5): takings, each named as `paths` numbers the parts ----
+
+    /// The end of a batch: `Paths::trust_what_stands`.
+    pub fn trust_what_stands(&mut self) {
+        self.paths.trust_what_stands();
+    }
+
+    /// Chooses the takings `picks`, all as one choice (spec/validity.md §5.2 Choosing).
+    pub fn choose(&mut self, picks: &BTreeSet<WriteId>) -> Changed {
+        let trust = self.paths.choosing(picks);
         let mut out = Changed { walk: self.paths.set_trust(trust), ..Changed::default() };
         self.follow(&mut out);
+        self.trust_what_stands();
         out
+    }
+
+    /// The forks held (`Paths::forks`).
+    pub fn forks(&self) -> Forks {
+        self.paths.forks()
     }
 
     /// A timeline holding nothing under this one's trust set (tests: a from-scratch evaluation).
     pub fn emptied(&self) -> Timeline {
-        Timeline::new(self.trusted.iter().copied().collect())
+        Timeline::new(self.paths.trust().iter().copied().collect())
     }
 
-    /// The trust set as last set, held or not.
-    pub fn trusted(&self) -> BTreeSet<WriteId> {
-        self.trusted.iter().copied().collect()
-    }
-
-    /// The held trusted grant writes.
-    pub fn trust(&self) -> BTreeSet<WriteId> {
-        self.paths.trust().iter().filter_map(|w| self.op_of(w)).collect()
-    }
-
-    /// The held lowerings whose trust would change the reading (`Paths::forks`).
-    pub fn forks(&mut self) -> BTreeSet<WriteId> {
-        self.paths.forks().iter().filter_map(|w| self.op_of(w)).collect()
+    /// Whom part `w` takes from, with its author: the actor of a grant and its target, or the thing it closes.
+    pub fn taking(&self, w: &WriteId) -> Option<(Tid, Option<Actor>, Tid)> {
+        if let Some(op) = self.op_of(w) {
+            return self.grant_op(&op).map(|(a, h, t)| (a, Some(h), t));
+        }
+        self.paths.closes(w).map(|(author, on)| (author, None, on))
     }
 
     /// Notes under the first thing with no held record up each member's chain that `c` is to be
@@ -390,10 +372,7 @@ impl<S: Store> Timeline<S> {
             for (key, _) in self.paths.history(h, t).into_iter().filter(|(key, _)| key >= k) {
                 self.log.insert(key, (*h, *t));
             }
-            let last = self.paths.last(h, t).map(|(_, w)| w.value);
-            let value = last.unwrap_or(self.records.is_record_grant(h, t).then_some(RECORD_GRANT));
-            let value = self.closed_value(h, value, None);
-            self.now.set(&self.records, *h, *t, value);
+            self.now.set(&self.records, *h, *t, &self.values(h, t, None, Side::Own));
         }
         out.reached = self.paths.reached(&out.walk);
         out.ops = out.walk.parts.iter().filter_map(|w| self.op_of(w)).collect();
@@ -446,11 +425,6 @@ impl<S: Store> Timeline<S> {
         self.into.get(t).into_iter().flatten()
     }
 
-    /// What the settled walk did with held grant write `w`.
-    pub fn status(&self, w: &WriteId) -> Option<Status> {
-        self.paths.status(&self.part_of(w)?)
-    }
-
     /// Whether held grant write `w` could have applied (spec/validity.md §1.9).
     pub fn could(&self, w: &WriteId) -> bool {
         self.part_of(w).is_some_and(|p| self.paths.could(&p))
@@ -472,63 +446,9 @@ impl<S: Store> Timeline<S> {
         self.held_on_by(*t, *actor).any(|(w, _, _)| self.could(&w))
     }
 
-    /// Whether the settled walk applies `w`.
+    /// Whether `w` applies: an act of it stands.
     pub fn is_applied(&self, w: &WriteId) -> bool {
-        matches!(self.status(w), Some(Status::Applied | Status::MayGrant))
-    }
-
-    /// Held grant write `w`'s span (notes/write-path.md §1 L3): when its own path stops giving
-    /// admin, `Nothing` where the settled walk does not apply it.
-    pub fn span(&self, w: &WriteId) -> paths::Span {
-        self.part_of(w).map_or(paths::Span::Nothing, |p| self.paths.span(&p))
-    }
-
-    /// How the settled walk applies `w`.
-    pub fn way(&self, w: &WriteId) -> Option<Way> {
-        self.paths.way(&self.part_of(w)?)
-    }
-
-    /// The commits holding the seeds held grant write `w` would have were it trusted
-    /// (spec/validity.md §5.1 Seeds): what Sides' held first reads.
-    pub fn seed_commits(&mut self, w: &WriteId) -> BTreeSet<CommitId> {
-        match self.part_of(w) {
-            Some(p) => self.paths.seed_commits(&p),
-            None => BTreeSet::new(),
-        }
-    }
-
-    /// The held lowerings of another actor's grant that a grant-class part of one of `commits`
-    /// seeds (spec/validity.md §5.1 Seeds), as grant writes: what Sides' held first reads.
-    pub fn seeded_by(&self, commits: &BTreeSet<CommitId>) -> BTreeSet<WriteId> {
-        self.paths.seeded_by(commits).iter().filter_map(|w| self.op_of(w)).collect()
-    }
-
-    /// The held lowerings that cannot stand beside held lowering `r` (spec/validity.md §5.2), as
-    /// grant writes.
-    pub fn cannot_stand_beside(&mut self, r: &WriteId) -> BTreeSet<WriteId> {
-        let Some(r) = self.part_of(r) else { return BTreeSet::new() };
-        self.paths.cannot_stand_beside(&r).iter().filter_map(|w| self.op_of(w)).collect()
-    }
-
-    /// `Paths::contested_of`, as grant writes.
-    pub fn contested_of(&self, commits: &BTreeSet<CommitId>) -> BTreeSet<WriteId> {
-        self.paths.contested_of(commits).iter().filter_map(|w| self.op_of(w)).collect()
-    }
-
-    /// `Paths::trust_matters`, of grant write `op`.
-    pub fn trust_matters(&mut self, op: &WriteId) -> bool {
-        self.part_of(op).is_some_and(|r| self.paths.trust_matters(&r))
-    }
-
-    /// `Paths::countered`, of grant write `op`.
-    pub fn countered(&mut self, op: &WriteId) -> bool {
-        self.part_of(op).is_some_and(|r| self.paths.countered(&r))
-    }
-
-    /// `Paths::deciding`, of grant writes `ops`.
-    pub fn deciding(&mut self, ops: &BTreeSet<WriteId>) -> BTreeSet<WriteId> {
-        let parts: BTreeSet<WriteId> = ops.iter().filter_map(|w| self.part_of(w)).collect();
-        self.paths.deciding(&parts).iter().filter_map(|w| self.op_of(w)).collect()
+        self.part_of(w).and_then(|p| self.paths.applies(&p)) == Some(true)
     }
 
     /// Whether held role commit `id`, its closing parts `closes`, is an end (spec/commits.md §2 Basis).
@@ -543,68 +463,34 @@ impl<S: Store> Timeline<S> {
         (0u32..).zip(ops).map(move |(k, o)| (WriteId(id, k), o)).filter(|(w, _)| self.part_of(w).is_some_and(|p| self.paths.end(&p)))
     }
 
-    /// Whether held commit `id`'s ends stand, its closing parts `closes` (spec/commits.md §2 Basis): each
-    /// applies, or applies nothing only because the grant gave no more than it leaves already. One the
-    /// walk drops or refuses does not stand.
-    pub fn stands(&self, id: &CommitId, closes: &[u32]) -> bool {
-        self.end_ops(id).all(|(w, o)| self.end_stands(&w, o)) && closes.iter().all(|i| self.paths.status(&WriteId(*id, *i)) == Some(Status::Applied))
-    }
-
-    fn end_stands(&self, w: &WriteId, op: &GrantOp) -> bool {
-        let Some((p, k)) = self.part_of(w).and_then(|p| Some((p, self.paths.key(&p)?))) else { return false };
-        let had: Vec<Grant> = self.had(&op.actor, &op.target, &k).collect();
-        self.is_applied(w) || !had.iter().any(|v| takes_down(op.grant.as_ref(), Some(v))) || self.status(w) != Some(Status::Dropped) && had.into_iter().any(|v| self.paths.would_apply(&p, Some(v)))
+    /// Whether held commit `id`'s ends all stand, read as `side`, its closing parts `closes` (spec/commits.md §2 Basis).
+    pub fn stands(&self, id: &CommitId, closes: &[u32], side: Side) -> bool {
+        let ops: Vec<WriteId> = self.end_ops(id).filter_map(|(w, _)| self.part_of(&w)).collect();
+        ops.into_iter().chain(closes.iter().map(|i| WriteId(*id, *i))).all(|w| self.paths.end_stands(&w, side))
     }
 
     /// Whether each of `hops` gives a role just before `at`.
     pub fn gave_along(&self, hops: &[(Actor, Tid)], at: &Key) -> bool {
-        self.all_give(hops, at, |_| true)
-    }
-
-    fn all_give(&self, hops: &[(Actor, Tid)], at: &Key, gives: impl Fn(&Grant) -> bool) -> bool {
-        hops.iter().all(|(h, t)| {
-            let v = match self.paths.last_before(h, t, at) {
-                Some((_, a)) => a.value,
-                None => self.records.is_record_grant(h, t).then_some(RECORD_GRANT),
-            };
-            self.closed_value(h, v, Some((at, at.ts))).is_some_and(|v| v.alive_at(Some(at.ts)) && gives(&v))
-        })
+        hops.iter().all(|(h, t)| self.paths.role_before(h, t, at).is_some())
     }
 
     /// Whether the header of commit `c`'s removal of `actor` on `target` says retain (spec/keys.md §13 Retain); none
     /// for a finalize, which says what the grant's `retain` does.
     fn retains(&self, c: &CommitId, actor: &Actor, target: &Tid) -> Option<bool> {
         let (i, op) = (0u32..).zip(&self.role_commit(c)?.ops).find(|(_, o)| o.actor == *actor && o.target == *target)?;
-        (self.paths.way(&self.part_of(&WriteId(*c, i))?) != Some(Way::Finalize)).then_some(op.retain)
-    }
-
-    /// The values the grant of `actor` on `target` had before key `k`.
-    fn had(&self, actor: &Actor, target: &Tid, k: &Key) -> impl Iterator<Item = Grant> {
-        let record = self.records.is_record_grant(actor, target).then_some(RECORD_GRANT);
-        let k = *k;
-        self.paths.history(actor, target).into_iter().filter(move |(at, _)| *at < k).filter_map(|(_, v)| v).chain(record)
-    }
-
-    /// Applied grant write `w`: what it found on its grant.
-    pub fn applied(&self, w: &WriteId) -> Option<paths::Applied> {
-        self.paths.applied(&self.part_of(w)?).map(|x| x.1)
-    }
-
-    /// The lowering whose drops hold grant write `w`, none where none does.
-    pub fn dropped_by(&self, w: &WriteId) -> Option<CommitId> {
-        self.part_of(w).and_then(|p| self.paths.dropped_by(&p)).map(|d| d.0)
+        (!self.paths.finalize(&self.part_of(&WriteId(*c, i))?)).then_some(op.retain)
     }
 
     /// The commit of the grant write in force on (`actor`, `target`): the last applied one, when
     /// it set a value (spec/permissions.md §2.1: the next grant write resets the entry it created).
     pub fn in_force(&self, actor: &Actor, target: &Tid) -> Option<CommitId> {
-        self.paths.last(actor, target).filter(|(_, a)| a.value.is_some()).map(|(w, _)| w.0)
+        self.paths.last(actor, target, None).filter(|(_, v)| v.is_some()).map(|(w, _)| w.0)
     }
 
-    /// The verdict part `ix` of `h` (`Held::deltas`) has over what is held, whether `h` is held
-    /// or not (`Paths::judge`).
-    pub fn judge(&self, h: &paths::Commit, ix: u32) -> Option<paths::Content> {
-        self.paths.judge(h, ix)
+    /// The verdict part `ix` of `h` (`Held::deltas`) has over what is held, read as `side`, whether `h` is held or
+    /// not (`Paths::judge_as`).
+    pub fn judge(&self, h: &paths::Commit, ix: u32, side: Side) -> Option<paths::Content> {
+        self.paths.judge_as(h, ix, side)
     }
 
 
@@ -618,23 +504,17 @@ impl<S: Store> Timeline<S> {
         self.records.things().copied().chain(self.on.keys().copied()).collect()
     }
 
-    /// Whether (`actor`, `target`) as restored (spec/validity.md §1.1) gives or lets grant more than its value
-    /// now: a self-removal, a finalize or a may-grant grant lowered it with no explicit write
-    /// since. An expiry by `until` is read from the grant itself.
-    pub fn lowered_unaudited(&self, actor: &Actor, target: &Tid) -> bool {
-        let v = self.now.get(&self.records, actor, target);
-        let (role, grant) = (v.map(|v| v.role), v.filter(|v| v.lets_grant()).map(|v| v.role));
-        let (r, g) = self.paths.restored(actor, target);
-        r > role || g > grant
+    /// Whether (`actor`, `target`) gives less by a self-removal or a finalize, with no lowering since: no list has
+    /// answered for what its actor did.
+    pub fn unanswered(&self, actor: &Actor, target: &Tid) -> bool {
+        self.paths.unanswered(actor, target)
     }
 
-    /// Whether an explicit write of `new` on (`actor`, `target`) at `ts`, after every held
-    /// write, takes the grant down (spec/validity.md §1.1): the grant as restored gives or lets grant more.
-    pub fn audits(&self, actor: &Actor, target: &Tid, new: Option<Grant>, ts: Ts) -> bool {
-        let role = new.filter(|v| v.alive_at(Some(ts))).map(|v| v.role);
-        let grant = role.filter(|r| *r == Role::Admin || new.is_some_and(|v| v.may_grant));
-        let (r, g) = self.paths.restored(actor, target);
-        role < r || grant < g
+    /// Whether a write of `new` on (`actor`, `target`) is to take anything it gives now or later, and so carries a
+    /// list (spec/validity.md §1.7).
+    pub fn takes_from(&self, actor: &Actor, target: &Tid, new: Option<Grant>) -> bool {
+        let covers = |g: &Grant| new.is_some_and(|n| n.role >= g.role && n.lets_grant() >= g.lets_grant() && n.until.is_none_or(|u| g.until.is_some_and(|x| x <= u)));
+        !self.values(actor, target, None, Side::Own).iter().all(covers)
     }
 
     // ---- the grant state ----
@@ -644,45 +524,28 @@ impl<S: Store> Timeline<S> {
         let mut e = EdgesAt::new(&self.records, &self.now);
         let Some(p) = point else { return e };
         let k = key_of(p);
-        let at = Some((&k, k.ts));
-        let mut seen = BTreeSet::new();
-        for (_, (h, t)) in self.log.range(k..) {
-            if seen.insert((*h, *t)) {
-                e.set(*h, *t, self.closed_value(h, self.paths.value_before(h, t, &k), at));
-            }
-        }
-        // a thing a closing part closes after `k` held its grants there (spec/permissions.md §1.5 Close): only one
-        // stamped at `k`'s ts or later can be
-        for (g, ts) in self.paths.closed_from(k.ts) {
-            if self.paths.closed_by_part(&g, at) {
-                continue;
-            }
-            for t in ts {
-                let g = Actor::Thing(g);
-                e.set(g, t, self.closed_value(&g, self.paths.value_before(&g, &t, &k), at));
-            }
-        }
-        // and one first made an actor after `k` held none
-        for (g, ts) in self.paths.made_from(&k) {
-            ts.into_iter().for_each(|t| e.set(Actor::Thing(g), t, None));
+        let on: BTreeSet<(Actor, Tid)> = self.log.range(k..).map(|x| *x.1).collect();
+        // a thing a closing part closes, or one first made an actor, after `k` held other grants there
+        let shut = self.paths.closed_from(k.ts).into_iter().chain(self.paths.made_from(&k)).flat_map(|(g, ts)| ts.into_iter().map(move |t| (Actor::Thing(g), t)));
+        for (h, t) in on.into_iter().chain(shut) {
+            e.set(h, t, self.values(&h, &t, Some(&k), Side::Own));
         }
         e
     }
 
-    /// Grant value `v` of actor `h` as its making and close leave it (spec/permissions.md §1.5): none before a making
-    /// of it, nor once a closing part closes it (at the end, or for a part at `at`). A record's `expires` is read where a grant
-    /// is judged at a ts (`Records::closing`): the value keeps its own `until`, which the
-    /// finalize duty reads.
-    fn closed_value(&self, h: &Actor, v: Option<Grant>, at: Option<(&Key, Ts)>) -> Option<Grant> {
-        let holds = |h: Tid| h.is_public() || self.paths.made(&h, at.map(|x| x.0)) && !self.paths.closed_by_part(&h, at);
-        v.filter(|_| h.thing().is_none_or(holds))
+    /// What (`h`, `t`) gives just before `at` (`None`: in the end) read as `side`, as its actor's making and closes leave it
+    /// (spec/permissions.md §1.5). A record's `expires` is read where a grant is judged at a ts
+    /// (`Records::closing`): the values keep their own `until`, which the finalize duty reads.
+    fn values(&self, h: &Actor, t: &Tid, at: Option<&Key>, side: Side) -> Values {
+        let holds = |h: Tid| h.is_public() || self.paths.made(&h, at) && !self.paths.closed(&h, at.map(|k| k.ts), side);
+        if h.thing().is_none_or(holds) { self.paths.values(h, t, at, side) } else { vec![] }
     }
 
     /// The grants on `thing` of the things a closing part closed, each as it would stand but for that.
     pub fn grants_of_closed(&self, thing: &Tid) -> Vec<(Tid, Grant)> {
         let named: BTreeSet<Actor> = self.into.get(thing).into_iter().flatten().copied().chain(self.records.actor(thing)).collect();
-        let shut = named.into_iter().filter_map(|h| Some((h, h.thing().filter(|m| self.paths.closed_by_part(m, None))?)));
-        shut.filter_map(|(h, m)| Some((m, self.paths.last(&h, thing).map_or_else(|| self.records.is_record_grant(&h, thing).then_some(RECORD_GRANT), |x| x.1.value)?))).collect()
+        let shut = named.into_iter().filter_map(|h| Some((h, h.thing().filter(|m| self.paths.closed(m, None, Side::Own))?)));
+        shut.filter_map(|(h, m)| Some((m, *self.paths.values(&h, thing, None, Side::Own).first()?))).collect()
     }
 
     /// The grants at the end, each grant whose last write is a finalize (spec/permissions.md
@@ -691,19 +554,19 @@ impl<S: Store> Timeline<S> {
         let mut e = self.edges_at(None);
         for (t, hs) in self.into.iter() {
             for h in hs {
-                if let Some((w, a)) = self.paths.last(h, t)
-                    && self.paths.way(&w) == Some(Way::Finalize)
+                if let Some((w, _)) = self.paths.last(h, t, None)
+                    && self.paths.finalize(&w)
                 {
-                    e.set(*h, *t, self.closed_value(h, a.before, None));
+                    e.set(*h, *t, self.values(h, t, self.paths.key(&w).as_ref(), Side::Own));
                 }
             }
         }
         e
     }
 
-    /// The applied writes on the grants on `thing`, in key order: (key, actor, value).
+    /// What the grants on `thing` give after each write on them that applies, in key order: (key, actor, highest value).
     fn writes_on(&self, thing: &Tid) -> Vec<(Key, Actor, Option<Grant>)> {
-        let mut out: Vec<(Key, Actor, Option<Grant>)> = self.into.get(thing).into_iter().flatten().flat_map(|h| self.paths.history(h, thing).into_iter().map(|(k, v)| (k, *h, v))).collect();
+        let mut out: Vec<(Key, Actor, Option<Grant>)> = self.into.get(thing).into_iter().flatten().flat_map(|h| self.paths.history(h, thing).into_iter().map(|(k, v)| (k, *h, v.first().copied()))).collect();
         out.sort_by_key(|x| x.0);
         out
     }
@@ -712,7 +575,12 @@ impl<S: Store> Timeline<S> {
     pub fn roster(&self, thing: &Tid, at: At) -> BTreeMap<Actor, Grant> {
         let grants = self.edges_at(at.point);
         // an actor past its record's `expires` holds nothing (spec/permissions.md §1.5 Close)
-        grants.actors(thing).filter(|(m, e)| self.records.closing(m, e).alive_at(at.ts)).map(|(m, e)| (*m, *e)).collect()
+        // (of several values the highest comes first)
+        let mut out = BTreeMap::new();
+        for (m, e) in grants.actors(thing).filter(|(m, e)| self.records.closing(m, e).alive_at(at.ts)) {
+            out.entry(*m).or_insert(*e);
+        }
+        out
     }
 
     /// The floor of `actor`'s grant on `thing` (spec/keys.md §8): what it says, at least that of the
@@ -721,18 +589,17 @@ impl<S: Store> Timeline<S> {
     /// Invariant: an actor granted without history grants nobody more, itself under another name among
     /// them: whoever is handed the earlier keys was granted by one that could read them.
     pub fn floor(&self, actor: &Actor, thing: &Tid) -> u64 {
-        let (mut floor, mut actor) = (0, *actor);
-        let mut at = self.paths.last(&actor, thing);
+        let (mut floor, mut actor, mut at) = (0, *actor, None);
         // each step is to a write ordered before the last
-        while let Some((w, a)) = at {
-            floor = floor.max(a.value.and_then(|v| v.floor).unwrap_or(0));
-            let (Some(c), Some(k)) = (self.op_of(&w).and_then(|w| self.role_commit(&w.0)), self.paths.key(&w)) else { break };
+        while let Some((w, v)) = self.paths.last_giving(&actor, thing, at.as_ref()) {
+            floor = floor.max(v.floor.unwrap_or(0));
+            let (Some(c), Some(k)) = (self.role_commit(&w.0), self.paths.key(&w)) else { break };
             actor = match c.path_to(thing).last() {
                 Some(p) => Actor::Thing(*p),
                 None if c.author != *thing => Actor::Thing(c.author),
                 None => Actor::Key(c.key),
             };
-            at = self.paths.last_before(&actor, thing, &k);
+            at = Some(k);
         }
         floor
     }
@@ -742,19 +609,6 @@ impl<S: Store> Timeline<S> {
     pub fn path_hops(&self, key: osis_base::KeyActorId, author: Tid, path: &[Tid], direct: osis_base::format::PathMarks, on: Tid) -> Option<Vec<(Actor, Tid)>> {
         let s = crate::paths::path::shape(&self.records, key, author, path, direct, on, None, false);
         s.well.then_some(s.hops)
-    }
-
-    /// The actors whose grant on `thing`, alive at `ts`, gives a role below one an earlier write
-    /// of it (or its record grant) gave: lowered, not ended (`ended`).
-    pub fn lowered(&self, thing: &Tid, ts: Ts) -> BTreeSet<Actor> {
-        let mut top: BTreeMap<Actor, Role> = self.records.actor(thing).map(|a| (a, RECORD_GRANT.role)).into_iter().collect();
-        for (_, h, v) in self.writes_on(thing) {
-            if let Some(e) = v {
-                let r = top.entry(h).or_insert(e.role);
-                *r = (*r).max(e.role);
-            }
-        }
-        top.into_iter().filter(|(m, r)| self.now.get(&self.records, m, thing).is_some_and(|e| e.alive_at(Some(ts)) && e.role < *r)).map(|(m, _)| m).collect()
     }
 
     /// The actors with no grant alive on `thing` at `ts` that the walk saw one of: whether each
@@ -774,7 +628,7 @@ impl<S: Store> Timeline<S> {
         }
         // one never made an actor yet, as far as is held, had nothing to lose
         let unmade = |m: &Actor| m.thing().is_some_and(|g| !g.is_public() && !self.paths.made(&g, None));
-        out.retain(|m, _| !unmade(m) && !self.now.get(&self.records, m, thing).is_some_and(|e| e.alive_at(Some(ts))));
+        out.retain(|m, _| !unmade(m) && !self.now.get(&self.records, m, thing).iter().any(|e| e.alive_at(Some(ts))));
         out
     }
 

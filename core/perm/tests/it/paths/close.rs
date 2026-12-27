@@ -1,17 +1,17 @@
 //! The model's close worlds (roles-model `paths-close`, `src/paths/close.rs`): un-makings,
-//! destructions and expiries of groups that hold roles, read by the walk and by the model.
+//! destructions and expiries of groups that hold roles, read here and by the model.
 //! spec/permissions.md §1.5 Close, spec/validity.md §1, spec/history.md §11 Destruction.
 
 use super::diff;
 use crate::common::{seeded, sharded};
 use roles_model::paths::{self as m, View};
 
-/// Close worlds `start..start + n` (forks in one world in ten); the failures, at most three.
+/// Close worlds `start..start + n`; the failures, at most three.
 pub fn run(start: u64, n: u64) -> Vec<String> {
     let mut fails = vec![];
     for i in start..start + n {
         let cw = m::close_world(i);
-        if let Some(d) = diff(&cw.w, &View::all(&cw.w), i % 10 == 0) {
+        if let Some(d) = diff(&cw.w, &View::all(&cw.w)) {
             fails.push(format!("close world {i}: {d}\n{:?}", cw.w.commits));
             if fails.len() >= 3 {
                 return fails;
@@ -21,7 +21,7 @@ pub fn run(start: u64, n: u64) -> Vec<String> {
     fails
 }
 
-// spec/permissions.md §1.5 Close: the walk reads the close worlds as the model does.
+// spec/permissions.md §1.5 Close: the close worlds read as the model reads them.
 #[test]
 fn paths_close_agree() {
     let f = run(0, 300);

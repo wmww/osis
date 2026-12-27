@@ -9,9 +9,11 @@ use osis_base::format::PathMarks;
 use osis_base::{Actor, CreationRecord, RecordLink, Role, Tid, Ts, Time};
 use osis_base::flat::{Map, NestMap, Set, SetMap};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 /// The value of a record grant in force (spec/permissions.md §1.3 Mint admin): admin, no `until`.
 pub const RECORD_GRANT: Grant = Grant { role: Role::Admin, until: None, may_grant: false, retain: false, floor: None };
+const RECORD: &[Grant] = &[RECORD_GRANT];
 
 /// The record grant of every thing with a verified `created.0` (spec/permissions.md §1.3): each thing's
 /// mint admin, and the things each actor is mint admin of.
@@ -91,11 +93,12 @@ impl Records {
 
 /// A grant state: every current `roles.0` grant set by a write (a record grant in force is read
 /// from the records, `Records`; one written over is here, one removed in `cut`). Persistent: a
-/// clone is a pointer copy per map, and a write copies one path of each.
+/// clone is a pointer copy per map, and a write copies one path of each. A grant is a list of values, each giving its
+/// role while alive (`paths::Values`), the highest first; none where it gives nothing.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Edges {
     /// Target -> actor -> grant.
-    by_target: NestMap<Tid, Actor, Grant>,
+    by_target: NestMap<Tid, Actor, Arc<[Grant]>>,
     targets_of: SetMap<Actor, Tid>,
     /// Record grants (actor, target) a write removed, with no value written since.
     cut: Set<(Actor, Tid)>,
@@ -104,48 +107,33 @@ pub struct Edges {
 impl Edges {
     /// The value a grant write set (actor, target) to, if one is in force (a record grant in
     /// force by the record alone is not here: `get`).
-    pub fn explicit(&self, actor: &Actor, target: &Tid) -> Option<&Grant> {
-        self.by_target.get2(target, actor)
+    fn explicit(&self, actor: &Actor, target: &Tid) -> Option<&[Grant]> {
+        self.by_target.get2(target, actor).map(|g| &**g)
     }
     /// Whether a write removed the record grant (actor, target).
-    pub fn is_cut(&self, actor: &Actor, target: &Tid) -> bool {
+    fn is_cut(&self, actor: &Actor, target: &Tid) -> bool {
         self.cut.contains(&(*actor, *target))
     }
     /// The grant (actor, target) in force: the value written, else the record grant unless cut.
-    pub fn get(&self, records: &Records, actor: &Actor, target: &Tid) -> Option<&Grant> {
-        self.explicit(actor, target).or_else(|| (records.is_record_grant(actor, target) && !self.is_cut(actor, target)).then_some(&RECORD_GRANT))
+    pub fn get(&self, records: &Records, actor: &Actor, target: &Tid) -> &[Grant] {
+        self.explicit(actor, target).unwrap_or(if records.is_record_grant(actor, target) && !self.is_cut(actor, target) { RECORD } else { &[] })
     }
     /// Sets (actor, target) to `grant`; a record grant set to its record value is in force by
     /// the record again.
-    pub fn set(&mut self, records: &Records, actor: Actor, target: Tid, grant: Option<Grant>) {
-        if records.is_record_grant(&actor, &target) {
-            mark(&mut self.cut, (actor, target), grant.is_none());
-            self.set_explicit(actor, target, grant.filter(|e| *e != RECORD_GRANT));
-        } else {
-            self.set_explicit(actor, target, grant);
-        }
-    }
-    fn set_explicit(&mut self, actor: Actor, target: Tid, grant: Option<Grant>) {
-        match grant {
-            Some(e) => {
-                if self.explicit(&actor, &target) == Some(&e) {
-                    return;
-                }
-                self.by_target.insert(target, actor, e);
-                self.targets_of.insert(actor, target);
-            }
-            None => {
-                if self.explicit(&actor, &target).is_none() {
-                    return;
-                }
-                self.by_target.remove(&target, &actor);
-                self.targets_of.remove(&actor, &target);
-            }
+    pub fn set(&mut self, records: &Records, actor: Actor, target: Tid, grant: &[Grant]) {
+        let record = records.is_record_grant(&actor, &target);
+        mark(&mut self.cut, (actor, target), record && grant.is_empty());
+        if grant.is_empty() || record && grant == RECORD {
+            self.by_target.remove(&target, &actor);
+            self.targets_of.remove(&actor, &target);
+        } else if self.explicit(&actor, &target) != Some(grant) {
+            self.by_target.insert(target, actor, grant.into());
+            self.targets_of.insert(actor, target);
         }
     }
     /// Written edges on `target`, by actor.
-    fn actors(&self, target: &Tid) -> impl Iterator<Item = (&Actor, &Grant)> {
-        self.by_target.get(target).into_iter().flatten()
+    fn actors(&self, target: &Tid) -> impl Iterator<Item = (&Actor, &[Grant])> {
+        self.by_target.get(target).into_iter().flatten().map(|(a, g)| (a, &**g))
     }
     /// Targets of `actor`'s written edges.
     fn targets(&self, actor: &Actor) -> impl Iterator<Item = &Tid> {
@@ -153,12 +141,12 @@ impl Edges {
     }
 }
 
-/// Edges set over a base grant state: a grant here replaces the base's (`None`: removed).
+/// Edges set over a base grant state: a grant here replaces the base's (empty: removed).
 /// Sorted by (actor, target), with a 256-bit filter of
 /// the actors and targets present so most lookups skip them.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Overlay {
-    set: Vec<(Actor, Tid, Option<Grant>)>,
+    set: Vec<(Actor, Tid, Vec<Grant>)>,
     actors: [u64; 4],
     targets: [u64; 4],
 }
@@ -190,7 +178,7 @@ fn set_bit(mask: &mut [u64; 4], t: &Tid) {
 }
 
 impl Overlay {
-    pub fn set(&mut self, actor: Actor, target: Tid, grant: Option<Grant>) {
+    pub fn set(&mut self, actor: Actor, target: Tid, grant: Vec<Grant>) {
         match self.set.binary_search_by(|x| (x.0, x.1).cmp(&(actor, target))) {
             Ok(i) => {
                 if let Some(x) = self.set.get_mut(i) {
@@ -206,7 +194,7 @@ impl Overlay {
         self.set.is_empty()
     }
     /// The edges of `actor` set here, by target.
-    fn of_actor(&self, actor: &Actor) -> &[(Actor, Tid, Option<Grant>)] {
+    fn of_actor(&self, actor: &Actor) -> &[(Actor, Tid, Vec<Grant>)] {
         if !has(&self.actors, &name(actor)) {
             return &[];
         }
@@ -215,13 +203,13 @@ impl Overlay {
         self.set.get(lo..hi).unwrap_or_default()
     }
     /// The edges on `target` set here, by actor.
-    fn of_target<'s>(&'s self, target: &'s Tid) -> impl Iterator<Item = (&'s Actor, &'s Option<Grant>)> + 's {
+    fn of_target<'s>(&'s self, target: &'s Tid) -> impl Iterator<Item = (&'s Actor, &'s [Grant])> + 's {
         let any = has(&self.targets, target);
-        self.set.iter().filter(move |x| any && x.1 == *target).map(|x| (&x.0, &x.2))
+        self.set.iter().filter(move |x| any && x.1 == *target).map(|x| (&x.0, &*x.2))
     }
-    fn get(&self, actor: &Actor, target: &Tid) -> Option<&Option<Grant>> {
+    fn get(&self, actor: &Actor, target: &Tid) -> Option<&[Grant]> {
         let m = self.of_actor(actor);
-        m.binary_search_by(|x| x.1.cmp(target)).ok().and_then(|i| m.get(i)).map(|x| &x.2)
+        m.binary_search_by(|x| x.1.cmp(target)).ok().and_then(|i| m.get(i)).map(|x| &*x.2)
     }
 }
 
@@ -238,125 +226,99 @@ impl<'a> EdgesAt<'a> {
     pub fn new(records: &'a Records, base: &'a Edges) -> EdgesAt<'a> {
         EdgesAt { records, base, over: Overlay::default() }
     }
-    pub fn set(&mut self, actor: Actor, target: Tid, grant: Option<Grant>) {
+    pub fn set(&mut self, actor: Actor, target: Tid, grant: Vec<Grant>) {
         self.over.set(actor, target, grant);
     }
+    /// The grant's highest value, alive or not.
     pub fn get(&self, actor: &Actor, target: &Tid) -> Option<&Grant> {
-        match self.over.get(actor, target) {
-            Some(e) => e.as_ref(),
-            None => self.base.get(self.records, actor, target),
-        }
+        self.over.get(actor, target).unwrap_or_else(|| self.base.get(self.records, actor, target)).first()
     }
     /// Whether the overlay or a write in the base sets (actor, target), so its record grant is
     /// not in force by the record.
     fn written(&self, actor: &Actor, target: &Tid) -> bool {
         self.over.get(actor, target).is_some() || self.base.explicit(actor, target).is_some() || self.base.is_cut(actor, target)
     }
-    /// Edges on `target`, by actor.
+    /// Edges on `target`, by actor: each value of a grant by itself.
     pub fn actors<'s>(&'s self, target: &'s Tid) -> impl Iterator<Item = (&'s Actor, &'s Grant)> + 's {
         let over = &self.over;
         let base = self.base.actors(target).filter(move |(m, _)| over.get(m, target).is_none());
-        let record = self.records.mint_admin.get(target).filter(|a| !self.written(a, target)).map(|a| (a, &RECORD_GRANT));
-        base.chain(over.of_target(target).filter_map(|(m, e)| e.as_ref().map(|e| (m, e)))).chain(record)
+        let record = self.records.mint_admin.get(target).filter(|a| !self.written(a, target)).map(|a| (a, RECORD));
+        base.chain(over.of_target(target)).chain(record).flat_map(|(m, g)| g.iter().map(move |g| (m, g)))
     }
     /// Targets of `actor`'s edges.
     pub fn targets<'s>(&'s self, actor: &'s Actor) -> impl Iterator<Item = &'s Tid> + 's {
         let over = self.over.of_actor(actor);
         let base = self.base.targets(actor).filter(move |t| over.binary_search_by(|x| x.1.cmp(t)).is_err());
         let record = self.records.mint_admin_of(actor).iter().filter(move |t| !self.written(actor, t));
-        base.chain(over.iter().filter_map(|x| x.2.as_ref().map(|_| &x.1))).chain(record)
+        base.chain(over.iter().filter(|x| !x.2.is_empty()).map(|x| &x.1)).chain(record)
     }
 }
 
-/// One grant set to a value over a grant state: (actor, target, value).
-type Patch = (Actor, Tid, Option<Grant>);
-
 /// Authority queries over the records and a grant state (optionally a base with an overlay),
-/// with edges alive at `ts` (`None`: the end of time), and optionally one grant patched.
+/// with edges alive at `ts` (`None`: the end of time).
 #[derive(Clone)]
 pub struct View<'a> {
     records: &'a Records,
     edges: &'a Edges,
     over: Option<&'a Overlay>,
     pub ts: Option<Ts>,
-    patch: Option<Patch>,
 }
 
 impl<'a> View<'a> {
     pub fn new(records: &'a Records, edges: &'a Edges, ts: Option<Ts>) -> View<'a> {
-        View { records, edges, over: None, ts, patch: None }
+        View { records, edges, over: None, ts }
     }
     /// A view of a past grant state.
     pub fn at(edges: &'a EdgesAt<'a>, ts: Option<Ts>) -> View<'a> {
         let over = Some(&edges.over).filter(|o| !o.is_empty());
-        View { records: edges.records, edges: edges.base, over, ts, patch: None }
-    }
-    /// The same view with grant (actor, target) set to `grant`.
-    pub fn patched(self, actor: Actor, target: Tid, grant: Option<Grant>) -> View<'a> {
-        View { patch: Some((actor, target, grant)), ..self }
+        View { records: edges.records, edges: edges.base, over, ts }
     }
 
-    /// Whether the patch, the overlay or a write sets (actor, target): its record grant is then
+    /// Whether the overlay or a write sets (actor, target): its record grant is then
     /// not in force by the record.
     fn written(&self, actor: &Actor, target: &Tid) -> bool {
-        self.patch.is_some_and(|p| p.0 == *actor && p.1 == *target)
-            || self.over.is_some_and(|o| o.get(actor, target).is_some())
+        self.over.is_some_and(|o| o.get(actor, target).is_some())
             || self.edges.explicit(actor, target).is_some()
             || self.edges.is_cut(actor, target)
     }
 
-    /// `f` on each grant of `actor`: (target, value).
+    /// `f` on each value of each grant of `actor`: (target, value).
     fn each_target(&self, actor: &Actor, mut f: impl FnMut(&Tid, &Grant)) {
         // an actor's record `expires` ends every grant it holds there (§1.5 Close)
-        let mut f = |t: &Tid, g: &Grant| f(t, &self.records.closing(actor, g));
-        let patch = self.patch.as_ref().filter(|p| p.0 == *actor);
+        let mut f = |t: &Tid, gs: &[Grant]| gs.iter().for_each(|g| f(t, &self.records.closing(actor, g)));
         let over = self.over.map_or(&[][..], |o| o.of_actor(actor));
         for t in self.edges.targets(actor) {
-            if patch.is_some_and(|p| p.1 == *t) || (!over.is_empty() && over.binary_search_by(|x| x.1.cmp(t)).is_ok()) {
-                continue;
-            }
-            if let Some(e) = self.edges.explicit(actor, t) {
-                f(t, e);
+            if over.is_empty() || over.binary_search_by(|x| x.1.cmp(t)).is_err() {
+                f(t, self.edges.explicit(actor, t).unwrap_or_default());
             }
         }
         for (_, t, e) in over {
-            if let Some(e) = e.as_ref().filter(|_| patch.is_none_or(|p| p.1 != *t)) {
-                f(t, e);
-            }
-        }
-        if let Some((_, t, Some(e))) = patch {
             f(t, e);
         }
         for t in self.records.mint_admin_of(actor) {
             if !self.written(actor, t) {
-                f(t, &RECORD_GRANT);
+                f(t, RECORD);
             }
         }
     }
 
-    /// `f` on each grant on `target`: (actor, value).
+    /// `f` on each value of each grant on `target`: (actor, value).
     fn each_actor(&self, target: &Tid, mut f: impl FnMut(&Actor, &Grant)) {
         // an actor's record `expires` ends every grant it holds there (§1.5 Close)
-        let mut f = |m: &Actor, g: &Grant| f(m, &self.records.closing(m, g));
-        let patch = self.patch.as_ref().filter(|p| p.1 == *target);
+        let mut f = |m: &Actor, gs: &[Grant]| gs.iter().for_each(|g| f(m, &self.records.closing(m, g)));
         let over = self.over.filter(|o| has(&o.targets, target));
         for (m, e) in self.edges.actors(target) {
-            if patch.is_none_or(|p| p.0 != *m) && over.is_none_or(|o| o.get(m, target).is_none()) {
+            if over.is_none_or(|o| o.get(m, target).is_none()) {
                 f(m, e);
             }
         }
         for (m, e) in over.into_iter().flat_map(|o| o.of_target(target)) {
-            if let Some(e) = e.as_ref().filter(|_| patch.is_none_or(|p| p.0 != *m)) {
-                f(m, e);
-            }
-        }
-        if let Some((m, _, Some(e))) = patch {
             f(m, e);
         }
         if let Some(a) = self.records.mint_admin.get(target)
             && !self.written(a, target)
         {
-            f(a, &RECORD_GRANT);
+            f(a, RECORD);
         }
     }
 

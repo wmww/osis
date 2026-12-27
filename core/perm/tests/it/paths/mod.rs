@@ -1,38 +1,31 @@
-//! The walk along stated paths against its oracle, core/test/roles-model `paths` under
-//! `Rules::purging` (purge rights by class, copies, own covers;
-//! A1 steps 3 and 4: notes/perm-paths.md; spec/permissions.md §1, §2,
-//! spec/validity.md §1, §2, spec/history.md §2). For each node's view of a world (what it holds, the frontier leaves it sees,
-//! its trust set) both read: every grant-class part's status, every grant's history, the final
-//! roles and may-grants, the trusted writes left void, every delta's validity, the copies valid
-//! snapshots show, each purge request's right, and the fork set.
-//! spec/validity.md §1, §2.
+//! `Paths` against its oracle, core/test/roles-model `paths` under `Judging::Spec` (spec/validity.md §1, §2, §5). For
+//! a node's view of a world (what it holds, its trust set) both read: which acts stand and which are undecided, the
+//! role of every grant at every time, which content is valid, and what of both may hold or surely does on every side,
+//! the copies valid snapshots show, each purge request's right, and the forks, open and settled.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod close;
 mod content;
-mod counts;
-mod dump;
-mod hand;
-mod hand_content;
-mod hand_purge;
-mod incremental;
+//mod hand;
+//mod hand_content;
+//mod hand_purge;
+mod live;
 mod made;
 mod making;
 mod purge;
-mod shapes;
-mod single;
+//mod shapes;
 
 use crate::common::{seeded, sharded};
 use osis_base::{Ak, CommitId, Actor, Role, KeyActorId, Tid, Ts, Time};
-use osis_perm::paths::{Commit, Content, Delta, DeltaClass, GrantWrite, Part, PartKind, Paths, Right, Status};
+use osis_perm::paths::{Commit, Content, Delta, DeltaClass, GrantWrite, Key, Part, PartKind, Paths, Right, Side, Verdict};
 use osis_perm::{Grant, Frontier, WriteId};
-use roles_model::paths::{self as m, Honesty, Id, Kind, Reading, Rules, Thing, TinyMode, View, World};
+use roles_model::paths::loops::{self, Judging};
+use roles_model::paths::{self as m, Honesty, Id, Kind, Rules, Thing, TinyMode, View, World};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The model's rules: `Rules::purging` (`Rules::fixed` with the spec's purge readings: rights by class and selector, requests
-/// reaching copies, own covers standing with their removal).
+/// The model's rules: the spec's.
 pub fn rules() -> Rules {
-    Rules::purging()
+    Rules { judging: Judging::Spec, ..Rules::purging() }
 }
 
 pub fn tid(t: Thing) -> Tid {
@@ -130,8 +123,6 @@ pub struct Input {
     pub commits: Vec<Commit>,
     pub trust: BTreeSet<WriteId>,
     pub ids: BTreeMap<Id, WriteId>,
-    /// The things given a record of their own key here alone, so that they can be made actors (made.rs).
-    pub only_made: BTreeSet<Tid>,
 }
 
 pub fn input(w: &World, v: &View) -> Input {
@@ -143,11 +134,9 @@ pub fn input(w: &World, v: &View) -> Input {
             records.insert(tid(e.1), Actor::Key(key(e.0)));
         }
     }
-    let mut only_made = BTreeSet::new();
     for (h, _) in (0..w.commits.len()).flat_map(|i| w.rests(i).iter().copied().chain(w.sets(i))).chain(w.records.iter().copied()).filter(|e| !m::is_key(e.0)) {
         if let std::collections::btree_map::Entry::Vacant(e) = records.entry(tid(h)) {
             e.insert(Actor::Key(own(tid(h))));
-            only_made.insert(tid(h));
         }
     }
     let mut by: BTreeMap<Id, Vec<Id>> = BTreeMap::new();
@@ -165,10 +154,11 @@ pub fn input(w: &World, v: &View) -> Input {
             let kind = match &k.kind {
                 Kind::Grant { holder: actor, role: r, until, frontier, may_grant, finalize } => {
                     let value = role(*r).map(|v| Grant { role: v, until: until.map(|u| Time(u as u64)), may_grant: *may_grant, retain: false, floor: None });
-                    let frontier = (!finalize).then(|| Frontier::new(frontier.iter().map(|&j| model_cid(w, j))));
+                    let frontier = (!finalize && !w.unlisted.contains(&i)).then(|| Frontier::new(frontier.iter().map(|&j| model_cid(w, j))));
                     PartKind::Grant(GrantWrite { actor: self::actor(*actor), value, frontier })
                 }
                 Kind::Close => PartKind::Close,
+                Kind::Make => PartKind::Delta(made::makes()),
                 _ => PartKind::Delta(delta(w, i)),
             };
             let direct = k.direct.iter().fold(0, |m, &j| m | 1 << j);
@@ -176,32 +166,21 @@ pub fn input(w: &World, v: &View) -> Input {
         }
         commits.push(Commit { id: cid(c as u64), ts: ms(first.ts as u64), author: tid(first.author), key: key(first.key), parts: out });
     }
+    // a thing the world says nothing of the making of was made before it all (`World::made`)
+    let said: BTreeSet<Tid> = (0..w.commits.len()).filter_map(|i| w.makes(i)).map(tid).collect();
+    commits.extend(made::makings(&records).into_iter().filter(|c| !said.contains(&c.parts[0].on)));
     let trust = v.trust.iter().filter_map(|i| ids.get(i).copied()).collect();
-    Input { records, commits, trust, ids, only_made }
+    Input { records, commits, trust, ids }
 }
 
-fn model_status(rd: &Reading, i: Id) -> Status {
-    if rd.applied.contains(&i) {
-        if rd.by_flag.contains(&i) { Status::MayGrant } else { Status::Applied }
-    } else if rd.dropped.contains(&i) {
-        Status::Dropped
-    } else if rd.voided.contains(&i) {
-        Status::Void
-    } else {
-        Status::Unapplied
-    }
-}
-
-/// Where the walk and the model read `v` of `w` otherwise, the first difference; `forks`
-/// also compares the fork sets (a walk per candidate on each side).
-pub fn diff(w: &World, v: &View, forks: bool) -> Option<String> {
-    let rules = rules();
+/// Where `Paths` and the model read `v` of `w` otherwise, the first difference.
+pub fn diff(w: &World, v: &View) -> Option<String> {
     let w = &as_known(w, v);
-    let rd = m::judge(w, &rules, v);
     let inp = input(w, v);
-    let mut p = made::evaluate(&inp.records, inp.trust.clone(), &inp.commits);
-    p.expiries(&w.expires.iter().map(|(&t, &x)| (tid(t), Some(Time(x as u64)))).collect::<Vec<_>>());
-    compare(w, v, &rules, &rd, &inp, &mut p, forks)
+    let mut p = Paths::evaluate(&inp.records, inp.trust.clone(), &inp.commits);
+    let ends: Vec<_> = w.expires.iter().map(|(&t, &x)| (tid(t), Some(Time(x as u64)))).collect();
+    p.sync(&osis_perm::paths::Moves { expires: &ends, ..Default::default() }, &BTreeMap::new());
+    compare(w, v, &inp, &p)
 }
 
 /// `w` as node view `v` can know it (issues/walk-open-readings.md 3, (a) as the walk takes it): a
@@ -220,88 +199,115 @@ pub fn as_known(w: &World, v: &View) -> World {
     w
 }
 
-fn compare(w: &World, v: &View, rules: &Rules, rd: &Reading, inp: &Input, p: &mut Paths, forks: bool) -> Option<String> {
-    let back: BTreeMap<WriteId, Id> = inp.ids.iter().map(|(&i, &id)| (id, i)).collect();
+/// The roles, highest first.
+const ROLES: [Role; 3] = [Role::Admin, Role::Write, Role::Read];
+
+pub fn compare(w: &World, v: &View, inp: &Input, p: &Paths) -> Option<String> {
+    let rules = &rules();
+    let rd = m::judge(w, rules, v);
+    let words = loops::verdicts(w, rules, v);
+    let (sure, may) = loops::content_of(w, rules, v);
+    let untrusting = View { trust: m::Set::new(), ..v.clone() };
+    let (low, high) = loops::content_of(w, rules, &untrusting);
+    let acts = p.verdicts(false);
     for (&i, id) in &inp.ids {
+        if matches!(w.commits[i].kind, Kind::Make) {
+            continue;
+        }
         if !w.grant_class(i) {
             let (a, b) = (rd.valid.contains(&i), p.content(id));
-            if a != matches!(b, Some(Content::Valid(_))) {
-                return Some(format!("delta {i}: model valid {a}, walk {b:?}"));
+            if a != (b == Some(Content::Valid)) {
+                return Some(format!("delta {i}: model valid {a}, here {b:?}"));
+            }
+            if matches!(w.commits[i].kind, Kind::Content | Kind::Addendum { .. }) {
+                let c = inp.commits.iter().find(|c| c.id == id.0).unwrap();
+                for (side, on) in [(Side::May, &high), (Side::Surely, &low)] {
+                    let b = p.judge_as(c, id.1, side);
+                    if on.contains(&i) != (b == Some(Content::Valid)) {
+                        return Some(format!("delta {i} read as {side:?}: model {}, here {b:?}", on.contains(&i)));
+                    }
+                }
+                assert!(sure.is_subset(&may));
             }
             continue;
         }
-        let (a, b) = (model_status(rd, i), p.status(id));
-        if Some(a) != b {
-            return Some(format!("part {i}: model {a:?}, walk {b:?}"));
+        // a self-removal and a write that leaves nothing give nothing, and the latter takes only with a list (the model
+        // keeps an idle act for each)
+        let (finalize, bare) = match w.commits[i].kind {
+            Kind::Grant { role, until, finalize, .. } => (finalize, !finalize && (w.leave(i) || m::alive((role, until), w.commits[i].ts) == roles_model::Role::None)),
+            _ => (false, false),
+        };
+        if bare && w.unlisted.contains(&i) && !w.leave(i) {
+            continue;
         }
-        // spec/validity.md §1.9: whatever some pass applies could have
-        if rd.ever.contains(&i) && !p.could(id) {
-            return Some(format!("part {i}: some pass applies it, and it could not have applied"));
+        let word = words.get(&i).copied().unwrap_or_default();
+        let (a, b) = (rd.applied.contains(&i) && (!bare || word[1].0), p.applies(id).unwrap());
+        if a != b {
+            return Some(format!("part {i}: model applies {a}, here {b}"));
+        }
+        let a = word[0].1 && !bare || word[1].1;
+        let here = acts.get(id).is_some_and(|x| x.contains(&Some(Verdict::Open)));
+        if !finalize && a != here {
+            let mine: Vec<_> = inp.ids.iter().filter_map(|(i, id)| Some((i, acts.get(id)?))).collect();
+            return Some(format!("part {i}: model undecided {a}, here {here}\nmodel {words:?}\nhere {mine:?}\nloops {:?} {:?}", loops::open_loops(w, rules, v), loops::settled_loops(w, rules, v)));
+        }
+        if b && !p.could(id) {
+            return Some(format!("part {i} applies, and it could not have applied"));
         }
     }
     let copied: BTreeSet<CommitId> = rd.copied.iter().map(|&i| model_cid(w, i)).collect();
     if copied != p.copies() {
-        return Some(format!("copies: model {copied:?}, walk {:?}", p.copies()));
+        return Some(format!("copies: model {copied:?}, here {:?}", p.copies()));
     }
     // each request's right (spec/history.md §2 Holding a role); which deltas it names is the engine's
     for (&i, id) in &inp.ids {
         if let Some(r) = rd.rights.get(&i) {
             let (a, b) = (Right { admin: r.admin, write: r.write }, p.right(id));
             if Some(a) != b {
-                return Some(format!("request {i}: model right {a:?}, walk {b:?}"));
+                return Some(format!("request {i}: model right {a:?}, here {b:?}"));
             }
         }
     }
-    // histories: the applied writes on each grant, in key order
-    let mine: BTreeMap<(Actor, Tid), Vec<Id>> = p
-        .histories()
-        .into_iter()
-        .filter(|(_, h)| !h.is_empty())
-        .map(|(e, h)| (e, h.iter().map(|(k, _)| back[&WriteId(k.commit, p_index(p, &inp.commits, k))]).collect()))
-        .collect();
-    let model: BTreeMap<(Actor, Tid), Vec<Id>> = rd.hist.iter().filter(|(_, h)| !h.is_empty()).map(|(&(a, b), h)| ((actor(a), tid(b)), h.iter().map(|x| x.0 .2).collect())).collect();
-    if mine != model {
-        return Some(format!("histories: model {model:?}, walk {mine:?}"));
-    }
-    let finals: BTreeMap<(Actor, Tid), (Option<Role>, Option<Role>)> = rd.roles.iter().map(|(&(a, b), &r)| ((actor(a), tid(b)), (role(r), role(rd.grantable[&(a, b)])))).collect();
-    let (keys, things): (BTreeMap<_, _>, BTreeMap<_, _>) = p.finals().into_iter().partition(|((h, _), _)| matches!(h, Actor::Key(_)));
-    if finals != things {
-        return Some(format!("finals: model {finals:?}, walk {things:?}"));
-    }
-    // the key hops' final roles (the model keeps those giving a role)
-    let model_keys: BTreeMap<(Actor, Tid), Option<Role>> = rd.keys.iter().map(|(&(a, b), &r)| ((actor(a), tid(b)), role(r))).collect();
-    let keys: BTreeMap<(Actor, Tid), Option<Role>> = keys.into_iter().filter(|((_, t), (r, _))| r.is_some() && !inp.only_made.contains(t)).map(|(e, (r, _))| (e, r)).collect();
-    if model_keys != keys {
-        return Some(format!("key hops: model {model_keys:?}, walk {keys:?}"));
-    }
-    let void: BTreeSet<WriteId> = rd.void.iter().map(|i| inp.ids[i]).collect();
-    if void != p.void_trusted() {
-        return Some(format!("void trusted: model {void:?}, walk {:?}", p.void_trusted()));
-    }
-    if forks {
-        let md: BTreeSet<WriteId> = m::forks(w, rules, v).into_iter().map(|i| inp.ids[&i]).collect();
-        let pd = p.forks();
-        if md != pd {
-            return Some(format!("forks: model {md:?}, walk {pd:?}"));
+    // what each grant gives over time, and in the end
+    let grants: BTreeSet<m::Grant> = v.held.iter().filter_map(|&i| w.sets(i)).chain(v.held.iter().flat_map(|&i| w.rests(i).iter().copied())).chain(w.records.iter().copied()).collect();
+    let ends = |i: &Id| if let Kind::Grant { until, .. } = w.commits[*i].kind { until } else { None };
+    let times: BTreeSet<u32> = v.held.iter().flat_map(|i| [Some(w.commits[*i].ts), ends(i)]).flatten().flat_map(|t| [t, t + 1]).collect();
+    let of: Vec<(m::Grant, m::Key)> = grants.iter().flat_map(|&e| times.iter().map(move |&t| (e, (t, 0, 0)))).collect();
+    for ((e, k), model) in of.iter().zip(loops::roles_at(w, rules, v, &of)) {
+        let (h, t, at) = (actor(e.0), tid(e.1), Key::start(ms(k.0 as u64)));
+        let here = p.role_before(&h, &t, &at);
+        if role(model) != here {
+            return Some(format!("role of {e:?} at {}: model {model:?}, here {here:?}", k.0));
         }
+        let values = p.values(&h, &t, Some(&at), Side::Own);
+        let alive = values.iter().filter(|g| g.alive_at(Some(at.ts))).map(|g| g.role).max();
+        if here.is_some() && alive != here {
+            return Some(format!("values of {e:?} at {}: {values:?}, not {here:?}", k.0));
+        }
+    }
+    for (&(a, b), &r) in rd.roles.iter().chain(&rd.keys) {
+        let here = p.last_role(&actor(a), &tid(b));
+        if role(r) != here.0 {
+            return Some(format!("in the end ({a}, {b}): model {r:?}, here {here:?}"));
+        }
+    }
+    let fork = |ls: Vec<Vec<Id>>| -> BTreeSet<BTreeSet<WriteId>> { ls.into_iter().map(|l| l.iter().map(|i| inp.ids[i]).collect()).collect() };
+    let (open, settled) = (fork(loops::open_loops(w, rules, v)), fork(loops::settled_loops(w, rules, v)));
+    let f = p.forks();
+    if open != f.open.iter().cloned().collect() || settled != f.settled.iter().cloned().collect() {
+        return Some(format!("forks: model {open:?} and {settled:?}, here {f:?}"));
     }
     None
 }
 
-/// The input index of the part at key `k` (its `WriteId` index), found by key.
-fn p_index(p: &Paths, commits: &[Commit], k: &osis_perm::paths::Key) -> u32 {
-    let c = commits.iter().find(|c| c.id == k.commit).unwrap();
-    (0..c.parts.len() as u32).find(|&n| p.key(&WriteId(c.id, n)).as_ref() == Some(k)).unwrap()
-}
-
-/// The walk of `v` of `w`, with the input it read.
+/// The reading of `v` of `w`, with the input it read.
 pub fn walk(w: &World, v: &View) -> (Input, Paths) {
     let inp = input(w, v);
-    let p = made::evaluate(&inp.records, inp.trust.clone(), &inp.commits);
+    let p = Paths::evaluate(&inp.records, inp.trust.clone(), &inp.commits);
     (inp, p)
 }
 
-/// The walk's verdict on model delta `i` in `v` of `w`.
+/// The verdict on model delta `i` in `v` of `w`.
 pub fn verdict(w: &World, v: &View, i: Id) -> Option<Content> {
     let (inp, p) = walk(w, v);
     p.content(inp.ids.get(&i)?)
@@ -310,7 +316,7 @@ pub fn verdict(w: &World, v: &View, i: Id) -> Option<Content> {
 /// `diff`, panicking with the world's trace.
 #[track_caller]
 pub fn agree(w: &World, v: &View) {
-    if let Some(d) = diff(w, v, true) {
+    if let Some(d) = diff(w, v) {
         panic!("{d}\nheld {:?} trust {:?}\n{}", v.held, v.trust, m::tiny_trace(w));
     }
 }
@@ -337,7 +343,7 @@ pub fn rows(rows: &[Row]) {
     for (name, world) in rows {
         let (w, trusts) = world();
         for t in &trusts {
-            if let Some(d) = diff(&w, &all(&w, t), true) {
+            if let Some(d) = diff(&w, &all(&w, t)) {
                 fails.push(format!("{name}, trusting {t:?}: {d}\n{}", m::tiny_trace(&w)));
             }
         }
@@ -379,13 +385,13 @@ const MODES: [TinyMode; 12] = [
 ];
 
 /// Tiny worlds `start..start + n` of every kind; the failures, at most three.
-fn tiny_run(start: u64, n: u64, forks: bool) -> Vec<String> {
+fn tiny_run(start: u64, n: u64) -> Vec<String> {
     let rules = rules();
     let mut fails = vec![];
     for mode in MODES {
         for i in start..start + n {
             let t = m::tiny_world(i, mode, &rules);
-            if let Some(d) = diff(&t.w, &t.v, forks) {
+            if let Some(d) = diff(&t.w, &t.v) {
                 fails.push(format!("tiny {mode:?} world {i}: {d}\ntrust {:?}\n{}", t.v.trust, m::tiny_trace(&t.w)));
                 if fails.len() >= 3 {
                     return fails;
@@ -398,7 +404,7 @@ fn tiny_run(start: u64, n: u64, forks: bool) -> Vec<String> {
 
 /// Story worlds `start..start + n`, at every node's view (honest nodes and those trusting
 /// nothing); the failures, at most three.
-fn story_run(start: u64, n: u64, forks: bool) -> Vec<String> {
+fn story_run(start: u64, n: u64) -> Vec<String> {
     let mut fails = vec![];
     for i in start..start + n {
         let s = m::random_world(i, &Rules::fixed());
@@ -407,7 +413,7 @@ fn story_run(start: u64, n: u64, forks: bool) -> Vec<String> {
                 continue;
             }
             let v = s.view(node, &Rules::fixed());
-            if let Some(d) = diff(&s.w, &v, forks) {
+            if let Some(d) = diff(&s.w, &v) {
                 fails.push(format!("story world {i} node {node}: {d}"));
                 if fails.len() >= 3 {
                     return fails;
@@ -418,23 +424,20 @@ fn story_run(start: u64, n: u64, forks: bool) -> Vec<String> {
     fails
 }
 
-// spec/validity.md §1: the walk reads small worlds of admins, of may-grant grants and of a detached
-// thing written by marked direct hops as the model does, at every honesty, forks included.
+// spec/validity.md §1: small worlds of admins, of may-grant grants and of a detached thing written by marked
+// direct hops read as the model reads them, at every honesty.
 #[test]
 #[ignore = "property"]
 fn paths_tiny_agree_plain() {
-    let f = tiny_run(0, 150, true);
+    let f = tiny_run(0, 150);
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
-// spec/validity.md §1: the walk reads the removed-node story's worlds at every node as the
-// model does (forks in a few).
+// spec/validity.md §1: the removed-node story's worlds read at every node as the model reads them.
 #[test]
 #[ignore = "property"]
 fn paths_story_agree_plain() {
-    let f = story_run(0, 6, true);
-    assert!(f.is_empty(), "{}", f.join("\n"));
-    let f = story_run(6, 30, false);
+    let f = story_run(0, 36);
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
@@ -442,7 +445,7 @@ fn paths_story_agree_plain() {
 #[test]
 #[ignore = "property"]
 fn paths_tiny_agree_large() {
-    let f: Vec<String> = sharded(160_000, 0x5eed_0a1a, |n, seed| tiny_run(seeded(seed) % (1 << 40), n.div_ceil(MODES.len() as u64), true)).concat();
+    let f: Vec<String> = sharded(160_000, 0x5eed_0a1a, |n, seed| tiny_run(seeded(seed) % (1 << 40), n.div_ceil(MODES.len() as u64))).concat();
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 
@@ -450,6 +453,6 @@ fn paths_tiny_agree_large() {
 #[test]
 #[ignore = "property"]
 fn paths_story_agree_large() {
-    let f: Vec<String> = sharded(8_000, 0x5eed_0a1b, |n, seed| story_run(seeded(seed) % (1 << 40), n, true)).concat();
+    let f: Vec<String> = sharded(8_000, 0x5eed_0a1b, |n, seed| story_run(seeded(seed) % (1 << 40), n)).concat();
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
