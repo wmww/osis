@@ -695,7 +695,7 @@ fn next_world() -> u32 {
 impl Drop for World {
     fn drop(&mut self) {
         if osis_base::testenv::end_checks() && !std::thread::panicking() {
-            // spec/validity.md §5.2 Own writes: none partway through an input
+            // spec/validity.md §5.1 Own writes: none partway through an input
             for (i, n) in self.nodes.iter_mut().enumerate() {
                 let k = n.node.engine().own_written_partway();
                 assert_eq!(k, 0, "node {i} wrote {k} own commits partway through an input");

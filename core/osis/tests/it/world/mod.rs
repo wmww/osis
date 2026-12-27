@@ -116,12 +116,12 @@ pub struct Log {
     /// that side: read by no node on the other side.
     pub fork_writes: BTreeMap<(Tid, usize, i64), usize>,
     /// Per (forked thing, party), the nodes removed from it whose removal that party had not
-    /// received when it removed the other: dropped on its side (spec/validity.md §5.1 Seeds),
+    /// received when it removed the other: dropped on its side (spec/validity.md §1.4),
     /// so they hold their roles there.
     pub void: BTreeMap<(Tid, usize), BTreeSet<usize>>,
     /// Per (forked thing, party), the readers the other party granted read whose grant that party
-    /// had not received when it removed the other: dropped on its side (spec/validity.md §5.1
-    /// Seeds), so they read nothing there until it grants them read.
+    /// had not received when it removed the other: dropped on its side (spec/validity.md §1.4),
+    /// so they read nothing there until it grants them read.
     pub dropped: BTreeMap<(Tid, usize), BTreeSet<usize>>,
     /// (thing, node): the node that last granted it its role, and that grant's number.
     pub granter: BTreeMap<(Tid, usize), (usize, u64)>,
@@ -869,7 +869,7 @@ impl World {
         }
     }
 
-    /// Whether node `i` holds `t` pending on a fork (spec/validity.md §5.2 Pending).
+    /// Whether node `i` holds `t` pending on a fork (spec/validity.md §5.4).
     pub fn pending(&self, i: usize, t: Tid) -> bool {
         matches!(self.db(i).role_on(t), Err(osis::Error::Pending { .. }))
     }

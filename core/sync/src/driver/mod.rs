@@ -293,8 +293,8 @@ impl Node {
         // the last input left: what its snapshots cover is judged by the settle after it
         let r = self.engine.compactions().map(drop).local();
         // one delivery, one batch: what it brings is first held after the same reading, and this
-        // node writes nothing of its own until it is taken in whole (spec/validity.md §5.2 No
-        // order, no side): the modules that write wait for the settle after it
+        // node writes nothing of its own until it is taken in whole (spec/validity.md §5.1
+        // Batch): the modules that write wait for the settle after it
         self.engine.begin_batch();
         let r = r.and_then(|()| self.step(input, &mut out)).and_then(|()| self.settle(&mut out, false));
         // on the reading it left: what the engine owes of its own (`Engine::end_batch`), and the

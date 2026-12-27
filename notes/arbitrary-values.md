@@ -7,7 +7,7 @@ The rule and its razor (what happens at 0 and at infinity?) are in vision/arbitr
 - **A minor consequence** (M): past the value something small happens (a little extra work, a late erase), stated beside it.
 - **An agreed trade-off** (O): a protocol constant where no value is free of cost, stated in the spec and reviewed by Tess (issues/magic-number-review.md).
 
-Never acceptable: a value that turns likely incorrectness into unlikely incorrectness, such as a race window, a retry count that usually suffices or a timeout that usually covers the slow path. Then the code is wrong, not the number. A cap a hostile party can push an honest user toward is a bug even in class R (`SIDES_MAX`, `MAX_LIST_BYTES`).
+Never acceptable: a value that turns likely incorrectness into unlikely incorrectness, such as a race window, a retry count that usually suffices or a timeout that usually covers the slow path. Then the code is wrong, not the number. A cap a hostile party can push an honest user toward is a bug even in class R (`MAX_LIST_BYTES`).
 
 **Recording one**: a named constant, with a comment giving its class and what 0 and infinity would do. The comment is the record: there is no table. Spec constants: spec/wire.md §2.
 
@@ -26,5 +26,4 @@ Each only made a bug unlikely. What holds in its place needs no number.
 - `MAX_LIST_BYTES` 64 MiB: a removal whose list passes about 1.9 million commits cannot be written (issues/removal-list-cost.md).
 - `MAX_READ` 1 GiB: a larger value can only be streamed.
 - `FOLLOW_LINK_MS` 1 h: a redeem whose sharer has not answered by then fails, and the user tries again.
-- `SIDES_MAX` 64: past six forks on one thing a blind store does not serve every side (issues/store-sides-found.md).
 - `DEFAULT_IDLE_COMMIT` 2 s: the most typing a crash loses.

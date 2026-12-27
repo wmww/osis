@@ -13,15 +13,14 @@ Main has the keys design and permissions units: one read key a thing, actors who
    - a fresh reviewer reads serving, opens and stores as an attacker would: "would you let this sync your own data?";
    - every promise in notes/promises.md is tested and passes, or is disabled on a named issue;
    - planted faults, against issues/untested-rules.md's last count.
-2. **Replace the role walk** (notes/studies/removal-judgement.md): an act stands by its reasons, and what goes round in a loop is the fork. It closes two critical faults: removed admins taking out a third (issues/walk-open-readings.md 4), and a removed admin's later removal forking every node (issues/a-later-dated-removal-forks-everywhere.md). The spec is written and checked by a second implementation from its text alone, on the branch `grommet-judgement-spec`; it lands with its build. The may-grant condition stays as it is until deputize settles it.
-3. **Faults of keys and grants found since**, each once 2 has landed:
+2. **Faults of keys and grants**:
    - a writer granted without history can write nearly nothing (issues/no-minting-without-history.md), which may take mintings out;
    - a writer that rotates without end (issues/left-out-actor-with-a-floor-rotates-for-ever.md);
    - two things that read each other: a removed party can be handed a new key (issues/left-out-actor-boxed-at-an-old-key.md), then a reader that waits an hour for its box (issues/stranded-after-lost-nodes.md).
-4. **Vision's words**, in one pass with nothing else in flight: revoke (issues/rename-removal-to-revoke.md), seal (issues/rename-boxed-and-actor-key-to-seal.md), node root (issues/rename-node-thing-to-node-root.md), and grants for roster, the aspect included (vision/permissions.md).
-5. **Which acts of a removed actor stand** (notes/studies/removed-acts.md): admins vouch for acts they had. Waits on Tess, and is built on 2. It settles:
+3. **Vision's words**, in one pass with nothing else in flight: revoke (issues/rename-removal-to-revoke.md), seal (issues/rename-boxed-and-actor-key-to-seal.md), node root (issues/rename-node-thing-to-node-root.md), and grants for roster, the aspect included (vision/permissions.md).
+4. **Which acts of a removed actor stand** (notes/studies/removed-acts.md): admins vouch for acts they had. Waits on Tess. It settles:
    - a removal undoes what the removed actor granted on things the remover does not sync, or its making of an actor (issues/removal-undoes-grants-on-things-not-synced.md);
-   - two admins removing one actor apart make a fork (issues/two-removals-of-one-actor-fork.md);
+   - of two admins removing one actor apart, the later one's list alone keeps what the earlier's named;
    - a grant kept back and named by a friend counts (issues/a-grant-kept-back-and-named-counts.md).
 
 **Bring it to Tess** when a rule needs something vision/ does not say or contradicts, when a promise would have to be weakened, or when a fix adds a mechanism.
@@ -29,7 +28,7 @@ Main has the keys design and permissions units: one read key a thing, actors who
 ## Then, in this order
 1. **Cleanup** of what the keys design rewrote (notes/agents/standing-jobs.md), and its rules read once more to cut them: spec/keys.md, spec/commits.md §2, spec/sync-judgement.md §2 (issues/keys-rules-audit.md).
 2. **Post-quantum crypto and 192-bit tids** (issues/post-quantum-crypto.md, issues/crypto-crates-safety.md): early, as it changes every format and size. Crates, then signatures and tids, then the transport.
-3. **The rest of who may do what**, one line of work: deputize (issues/deputize.md), then the public as a normal actor (issues/public-as-normal-actor.md), then the walk's open readings (issues/walk-open-readings.md).
+3. **The rest of who may do what**, one line of work: deputize (issues/deputize.md), then the public as a normal actor (issues/public-as-normal-actor.md), then a list naming a snapshot not held (issues/list-naming-a-snapshot-not-held.md).
 4. **Purge and history to vision** (issues/purge-history-expiry.md).
 5. **Snapshots that say too much**: one that keeps a removed writer's late write (issues/snapshot-keeps-late-removed-write.md), one that alters another's words (issues/false-copies-loop-covers.md).
 6. **Structure**: issues/structural-guards.md, issues/core-structure.md.

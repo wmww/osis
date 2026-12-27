@@ -233,7 +233,7 @@ fn a_reader_serves_no_member_of_the_other_side() {
     w.note();
     w.sync(2);
     let e = &w.nodes[2].engine;
-    assert!(!e.core.forks(usize::MAX, false).0.is_empty() || e.syncs_permissions(&m));
+    assert!(!e.forks_held().is_empty() || e.syncs_permissions(&m));
     assert!(!e.roster(&m).contains_key(&w.actor("#1")), "by node 2's reading it is out");
     assert_eq!(e.peer_role(&t, &w.proven(1)), None);
 }
@@ -286,6 +286,6 @@ fn a_store_takes_a_delete_no_fork_touches() {
     w.note();
     w.sync(4);
     let (t, e) = (w.things["t"], &w.nodes[4].engine);
-    assert!(e.core.timelines().unsettled().is_some(), "the store holds the forks");
+    assert!(e.unsettled(), "the store holds the forks");
     assert!(e.stamps(&t, &by[0]) && e.deletes(&t, &by[0], Some(&by[0])) && e.deletes(&t, &by[0], Some(&by[1])));
 }

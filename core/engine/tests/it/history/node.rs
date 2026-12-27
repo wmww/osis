@@ -220,7 +220,7 @@ impl Played {
 fn one_side(p: &mut Peer, with: Tid) {
     let mut was = None;
     loop {
-        let forks = p.engine.core.forks(usize::MAX, false).0;
+        let forks = p.engine.forks_held();
         if forks.is_empty() || was.as_ref() == Some(&forks) {
             return;
         }

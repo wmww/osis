@@ -18,7 +18,7 @@ fn apart(things: &[&'static str], on: &str, given: &[(&str, &str, Role)], betwee
     between(&mut w);
     w.tell();
     for (i, with) in [(2, 0), (3, 1), (4, 1)] {
-        if i == 4 && w.nodes[i].engine.core.forks(usize::MAX, false).0.is_empty() {
+        if i == 4 && w.nodes[i].engine.forks_held().is_empty() {
             continue;
         }
         w.sides(i, with);

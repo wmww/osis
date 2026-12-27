@@ -48,7 +48,7 @@ fn the_side_first_heard_stands_and_one_delivery_orders_nothing() {
     w.hears_of(2, &one);
     w.hears_of(2, &zero);
     w.nodes[2].engine.end_batch().unwrap();
-    let forks = w.nodes[2].engine.core.forks(usize::MAX, false).0;
+    let forks = w.nodes[2].engine.forks_held();
     assert!(forks.len() == 1 && forks[0].len() == 2 && forks[0].iter().all(|f| !f.stands), "{forks:?}");
     let (t, zero, one) = (w.things["t"], w.actor("#0"), w.actor("#1"));
     for f in &forks[0] {
@@ -120,7 +120,7 @@ fn a_node_with_no_side_waits_there_and_below() {
     let new = w.made_by(0, |w| _ = w.writes(0, "T", "new").unwrap());
     w.hears_of(2, &new);
     for x in [m, t] {
-        assert!(w.nodes[2].engine.core.fork_pending(&x));
+        assert!(w.nodes[2].engine.pending_on_a_fork(&x));
         assert_eq!(w.nodes[2].engine.role_on(&x), Some(Sync));
         let mut b = Mutation::new();
         b.set(x, &REG, &s("no side")).unwrap();
@@ -132,7 +132,7 @@ fn a_node_with_no_side_waits_there_and_below() {
     w.note();
     assert_eq!(w.made.len(), made, "it writes nothing there");
     w.nodes[2].restart(1).unwrap();
-    assert!(w.nodes[2].engine.core.fork_pending(&t), "nor once opened again");
+    assert!(w.nodes[2].engine.pending_on_a_fork(&t), "nor once opened again");
     w.sides(2, 0);
     assert_eq!(w.reads(2, "T").as_deref(), Some("new"));
     assert!(w.writes(2, "T", "by two").is_ok());
@@ -202,7 +202,7 @@ fn a_fork_lists_what_stands_in_it() {
         w.hears_of(3, x);
     }
     assert_eq!(w.admins(3), [false, true]);
-    let told = w.nodes[3].engine.core.forks(usize::MAX, false).0;
+    let told = w.nodes[3].engine.forks_held();
     assert!(told.iter().flatten().any(|f| f.commit == second.last().unwrap().id && f.stands), "{told:?}");
 }
 
@@ -216,7 +216,7 @@ fn a_remover_stands_by_its_own() {
     for (i, want) in [(0, [true, false]), (1, [false, true])] {
         for _ in 0..2 {
             assert_eq!(w.admins(i), want);
-            let f = w.nodes[i].engine.core.forks(usize::MAX, false).0;
+            let f = w.nodes[i].engine.forks_held();
             assert!(f.len() == 1 && f[0].iter().all(|t| t.stands == (t.author == w.node(i))), "{f:?}");
             w.nodes[i].restart(1).unwrap();
         }
@@ -228,8 +228,8 @@ fn a_remover_stands_by_its_own() {
     let by = w.made_by(0, |w| w.removes(0, "t", "#2"));
     w.hears_of(3, &by);
     assert_eq!(w.admins(3), [true, true]);
-    assert!(w.nodes[3].engine.core.forks(usize::MAX, false).0.is_empty());
-    assert!(w.reads(3, "t").is_none() && !w.nodes[3].engine.core.fork_pending(&w.things["t"]));
+    assert!(w.nodes[3].engine.forks_held().is_empty());
+    assert!(w.reads(3, "t").is_none() && !w.nodes[3].engine.pending_on_a_fork(&w.things["t"]));
 }
 
 // §5.2 Its own: who is removed answers by removing in turn, in one commit where two removed it: at its own node the answer
@@ -251,7 +251,7 @@ fn a_removal_answered_is_a_choice_at_who_answers() {
         w.hears_of(3, &back);
         for v in ["mine", "mine again"] {
             assert_eq!((w.on(0, "t", "#0"), w.on(0, "t", "#1")), (Some(Admin), None), "{removers:?}");
-            assert!(!w.nodes[0].engine.core.fork_pending(&t) && w.writes(0, "t", v).is_ok());
+            assert!(!w.nodes[0].engine.pending_on_a_fork(&t) && w.writes(0, "t", v).is_ok());
             assert_eq!((w.on(3, "t", "#0"), w.on(3, "t", "#1")), (None, Some(Admin)), "{removers:?}");
             assert!(w.nodes[3].engine.forks(usize::MAX).0.iter().flatten().any(|f| f.author == w.node(0) && !f.stands));
             w.nodes[0].restart(1).unwrap();
@@ -277,7 +277,7 @@ fn a_removal_by_a_third_ends_the_fork_everywhere() {
     w.hears_of(3, &ends);
     for i in [2, 3] {
         assert_eq!(w.admins(i), [true, false], "node {i}");
-        assert!(w.nodes[i].engine.core.forks(usize::MAX, false).0.is_empty(), "node {i}");
+        assert!(w.nodes[i].engine.forks_held().is_empty(), "node {i}");
     }
 }
 
@@ -419,7 +419,7 @@ fn a_write_under_a_key_of_no_side_is_read_by_all() {
             w.hears_of(i, x);
         }
     }
-    assert!(w.nodes[0].engine.core.forks(usize::MAX, false).0.is_empty(), "no fork");
+    assert!(w.nodes[0].engine.forks_held().is_empty(), "no fork");
     assert!(w.on(0, "t", "#3").is_some() && w.on(0, "t", "#1").is_none(), "the removal fell with its author");
     assert_eq!([0, 2, 3].map(|i| w.reads(i, "t")), [0; 3].map(|_| Some("in good faith".to_string())));
 }
@@ -481,7 +481,7 @@ fn every_side(p: &mut Peer) -> Vec<Peer> {
     let mut go = vec![p.copy().unwrap()];
     let mut out = Vec::new();
     while let Some(mut x) = go.pop().filter(|_| out.len() < 8) {
-        let forks = x.engine.core.forks(usize::MAX, false).0;
+        let forks = x.engine.forks_held();
         if !seen.insert(forks.iter().flatten().map(|t| (t.commit, t.actor, t.stands)).collect::<BTreeSet<_>>()) {
             continue;
         }
@@ -527,11 +527,11 @@ fn what_is_owed_covers_every_side() {
             // the same side, by the same answers
             let mut x = lean.copy().unwrap();
             for _ in 0..4 {
-                for f in at.engine.core.forks(usize::MAX, false).0.iter().flatten().filter(|f| f.stands) {
+                for f in at.engine.forks_held().iter().flatten().filter(|f| f.stands) {
                     let _ = x.engine.choose(f.commit, f.actor);
                 }
             }
-            let stand = |p: &Peer| p.engine.core.forks(usize::MAX, false).0.into_iter().flatten().filter(|f| f.stands).map(|f| (f.commit, f.actor)).collect::<BTreeSet<_>>();
+            let stand = |p: &Peer| p.engine.forks_held().into_iter().flatten().filter(|f| f.stands).map(|f| (f.commit, f.actor)).collect::<BTreeSet<_>>();
             if stand(&x) != stand(&at) {
                 continue;
             }
@@ -541,8 +541,7 @@ fn what_is_owed_covers_every_side() {
                 assert_eq!((x.engine.current_keys(&y), opens(&x)), (keys.clone(), opens(&at)), "seed {seed}: the current keys of a side");
             }
         }
-        let dropped = |p: &Peer| p.engine.commit_ids().iter().filter(|c| p.engine.header(c).is_some_and(|h| h.kind == osis_commit::Kind::Role)).filter(|c| p.engine.core.ix.commits.get(c).is_some_and(|m| m.dropped_parts().next().is_some())).count();
-        went += dropped(&lean);
+        went += lean.engine.role_commits_dropped();
     }
     assert!(sides > 10 && went > 10, "{sides} sides, {went} commits whose keys went");
 }

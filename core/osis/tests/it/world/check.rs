@@ -129,7 +129,7 @@ impl World {
         }
     }
 
-    /// spec/validity.md §5.2 No order, no side: a node writes nothing of its own partway through
+    /// spec/validity.md §5.1 Own writes: a node writes nothing of its own partway through
     /// an input, a delivery above all (`Engine::own_written_partway`, since its last open).
     pub fn own_writes_at_input_ends(&self) {
         for (i, n) in self.nodes.iter().enumerate() {

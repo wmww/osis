@@ -21,7 +21,7 @@ It is the rule vision has for writes ("writes remaining writers had synced befor
 All modelled as hand worlds, but where marked.
 - **Far away** (issues/removal-undoes-grants-on-things-not-synced.md). Alice removes Bob from Org and does not sync D. Carol, an admin through Org who had Bob's acts on D, vouches for them: Dave keeps his role and writes, Mallory stays out.
 - **The voucher goes too.** Alice then removes Carol. Erin had seen those acts stand before that, and vouches against both removals.
-- **Two removals** (issues/two-removals-of-one-actor-fork.md). Alice and Carol both remove Bob, only Alice having his grant of Dave. If hers is first, her list vouches for it. If Carol's is first, Alice's node vouches once it hears. One reading, no fork, whichever is trusted.
+- **Two removals**. Alice and Carol both remove Bob, only Alice having his grant of Dave. If hers is first, her list vouches for it. If Carol's is first, Alice's node vouches once it hears. One reading, no fork, whichever is trusted.
 - **A vouch is contested.** Bob removed Mallory, an admin; Alice removes Bob unaware; Carol vouches for Bob's removal. Mallory dates a removal of Carol back. That is Carol against Mallory, and a fork, as vision means it. Today Mallory is simply back in, and nobody is told. This is the case that "nothing can vouch for a role write" rested on (notes/removal.md): the two worlds still cannot be told apart, but a fork is the right answer to them.
 - **A voucher who came later.** Erin became an admin after Bob let Dave in. She vouches *from her first day*, a date the vouch states. Dave has his role from then, and what he wrote earlier counts as written on that day.
 
@@ -84,13 +84,13 @@ Each with its smallest counterexample, all modelled.
 
 ## Checked
 `cargo test -p roles-model signed` (hand worlds) and `-- --ignored signed_acts_hold` (search). Six people on a team that administers a thing some of them do not sync: random grants, removals, writes and syncing, vouches by the rule, then everyone hears all; after that removed people make up acts, removals, vouches and writes with any dates, and a grant kept back comes out.
-- 4,000,000 worlds (12.2 million removals, 810,000 vouches, 1.3 million hostile ends): **two fail**, both because the walk never takes back what it judged (issues/walk-open-readings.md 4).
+- 4,000,000 worlds (12.2 million removals, 810,000 vouches, 1.3 million hostile ends): **two fail**, both because the walk never takes back what it judged (notes/studies/removal-judgement.md).
   - A removed admin dates a leave of their own back, and one removed is in again. Without the leave the world passes.
   - Nobody hostile: a removal takes an act down, then falls itself, and the act stays down. An open fork is shown at nodes trusting nothing.
 - **The rule was mended several times on worlds the search found**, twice after a million or more had passed. Each mend is a row above. So take it as not yet broken, not as proved: a check of the final rules by proof or by every small world is owed before building.
 - No open fork where every removal stands whichever is trusted; every act that somebody who is an admin to the end had before each removal it falls to stands, or was replaced; what removed people make up moves nothing at a node trusting the removals it held first; leaving out what nodes may refuse changes nothing.
 - The same checks fail under today's rules (12 forks, 307 lost acts and 148 changed readings in 20,000 worlds) and under each of `FirstAsks`, `ListsOnly`, `Planted` and `AtSigning`. `AnyDate`, `Word` and the leave fail by hand worlds or by a found world, not by a property.
-- **A hole of the walk itself**, today's too and in osis-perm: two removed admins take out one who is not, and no fork is shown (issues/walk-open-readings.md 4, with a hand world). The search counts worlds where a removal stands whose writer held nothing apart, about one in a million. The rule neither causes nor cures it, so "a removed admin cannot backdate a removal into effect" is true of neither until that is settled.
+- **A hole of the walk itself**, today's too and in osis-perm: two removed admins take out one who is not, and no fork is shown. The search counts worlds where a removal stands whose writer held nothing apart, about one in a million. The rule neither causes nor cures it, so "a removed admin cannot backdate a removal into effect" is true of neither until that is settled.
 
 **Not checked**: may-grant grants, timed grants, lowerings to write, and keys of a thing, all under vouches; actors above actors; who picks which side of a fork where vouches are contested; purges; makings. Nodes held everything at the end: the hostile end is judged at one full view. Every admin was honest while the honest part ran, but for naming the grant kept back.
 

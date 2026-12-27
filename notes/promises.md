@@ -26,8 +26,8 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [commit-any-parts] **A commit has any number of parts on any number of things**: holds except removal-list-cost (rule: a removal listing over two million commits cannot be written).
 
 ## Forks (vision/forks.md)
-- [fork-side-or-pending] **A node reading a forked thing is on a side or holds it pending; a pending thing, and what it holds roles on, cannot be read or written**: holds, but choosing a removal does not yet decide the lowerings that cannot stand beside it (notes/forks.md, Pending and ending), and the model of the rules fails in a few worlds (roles-model-fork-fails). Nodes are pending where there should be no fork: two-removals-of-one-actor-fork, a-later-dated-removal-forks-everywhere.
-- [fork-blind-store] **A node keeping a forked thing in a blind store syncs every side and takes none**: holds except store-sides-found.
+- [fork-side-or-pending] **A node reading a forked thing is on a side or holds it pending; a pending thing, and what it holds roles on, cannot be read or written**: holds.
+- [fork-blind-store] **A node keeping a forked thing in a blind store syncs every side and takes none**: holds.
 - [fork-switchable] **A fork with a default side stays listed, and its side can be switched**: holds except resource-limits (a flood pushes forks off the list).
 - [fork-resolves] **A fork ends everywhere once a party is removed on every side**: not built, fork-ends-when-a-party-is-removed-everywhere.
 
@@ -77,7 +77,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [transport-blind] **Nothing above the transport depends on how a peer is reached**: holds.
 - [body-leaves-for-a-reason] **A body leaves a reader's store only for a reason every holder sees after one exchange** (spec/sync-judgement.md): holds except covered-drop-final.
 - [only-writers-add] **Only a writer adds content at a store; who holds less brings role commits alone, taken on their own signature** (spec/sync-store.md §3, §4): holds.
-- [peer-word-bounded] **A peer's word changes only what it holds; every message costs bounded work**: holds except dial-candidates, perm-eval-cost, local-engine-calls-without-set-aside, stall-rule-reads-one-connection, false-wrap-before-its-key. No total bound is promised (resource-limits).
+- [peer-word-bounded] **A peer's word changes only what it holds; every message costs bounded work**: holds except dial-candidates, side-judgement-work, local-engine-calls-without-set-aside, stall-rule-reads-one-connection, false-wrap-before-its-key. No total bound is promised (resource-limits).
 - [store-verifies] **A store takes only what verifies, by the roster it holds now** (spec/sync-store.md §4): holds.
 - [lost-message-rereads] **A lost or replayed message costs a re-read, never a wrong view** (spec/sync-streams.md): holds.
 - [own-proof-opens] **A peer is served a thing only by what it proved on this connection** (spec/sync-opens.md): holds.
@@ -89,7 +89,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 
 ## Design principles (notes/principles.md)
 - [same-stuff] **How a thing came to exist matters to nothing afterwards**: holds except history-less-grant (what a newcomer reads depends on whether a key is derived).
-- [no-incidental-dependence] **No incidental dependence**: holds except what depends on whether a node compacted first (covered-drop-final, snapshot-keeps-late-removed-write, changed-turns-on-compaction), reach-page-linked-twice, walk-open-readings.
+- [no-incidental-dependence] **No incidental dependence**: holds except what depends on whether a node compacted first (covered-drop-final, snapshot-keeps-late-removed-write, changed-turns-on-compaction), reach-page-linked-twice, list-naming-a-snapshot-not-held.
 - [no-designated-node] **No designated node**: holds; a box one reader lacks waits for a writer (keys-after-the-build).
 - [history-verified] **History is verified or absent**: holds except history-less-grant. Untested: that a forged version is listed nowhere as valid.
 - [close-leaks] **Repeated writes and making and releasing things grow nothing without bound**: holds except zero-growth, removal-list-cost, told-grantee-storage, keep-alive-never-sheds, superseded-entries-at-blind-stores.

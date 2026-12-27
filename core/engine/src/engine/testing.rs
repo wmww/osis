@@ -204,6 +204,30 @@ impl Engine {
         self.core.thing_keys(t).current()
     }
 
+    /// Every fork held, shown to its user or not (`State::forks`).
+    #[doc(hidden)]
+    pub fn forks_held(&self) -> Vec<Vec<crate::Taking>> {
+        self.core.forks(usize::MAX, false).0
+    }
+
+    /// Whether an act is undecided with nothing trusted (spec/validity.md §5.3).
+    #[doc(hidden)]
+    pub fn unsettled(&self) -> bool {
+        self.core.timelines().unsettled().is_some()
+    }
+
+    /// `State::fork_pending`.
+    #[doc(hidden)]
+    pub fn pending_on_a_fork(&self, t: &Tid) -> bool {
+        self.core.fork_pending(t)
+    }
+
+    /// How many held role commits lost a part.
+    #[doc(hidden)]
+    pub fn role_commits_dropped(&self) -> usize {
+        self.core.ix.commits.iter().filter(|(_, m)| m.header.role.is_some() && m.dropped_parts().next().is_some()).count()
+    }
+
     /// The keys of `t` whose parts are kept here (spec/keys.md §9).
     #[doc(hidden)]
     pub fn unspent_keys(&self, t: &Tid) -> BTreeSet<osis_base::KeyId> {

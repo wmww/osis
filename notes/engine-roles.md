@@ -19,7 +19,7 @@ Rules: spec/permissions.md, spec/keys.md; why: notes/keys.md, notes/permissions.
 - A judgement about when a rotation is due never reads the clock (`State::reads_standing`).
 
 - **A role commit is taken or refused** (`validity::taken`, `osis_perm` `could.rs`), read whole as it arrives: a refused one is stored nowhere, and says which grants it lacked (`Ingested::Refused`). One taken that waits, for one it names or a page, pends with what it says of keys noted (`Indexes::said`), so those are frozen; every other reader of `said` passes over commits not held.
-- **A making** (spec/permissions.md §1.5) is in the walk for what could have applied alone, in no component: when a thing's first one moves, what the grants it holds give is walked again from there (`Walk::set_making`).
+- **A making** (spec/permissions.md §1.5) is held in osis-perm for what could have applied and for when its thing is an actor from: when a thing's first one moves, what the grants it holds give is judged again from there.
 - **Reach** (`closure/units.rs`) walks the grant writes held that could have applied, and record chains. Whether a thing has a permissions unit turns on whether this node holds it, never on whether a strong names it.
 
 ## Writing

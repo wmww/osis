@@ -304,7 +304,7 @@ pub(crate) fn check_authority(core: &Core, node: Tid, records: Records<'_>, tid:
 
 /// `check_authority` needing role `need`.
 pub(crate) fn check_role(core: &Core, node: Tid, records: Records<'_>, tid: &Tid, need: Role, ts: Ts) -> Result<()> {
-    // a thing pending on a fork: this node writes nothing there (spec/validity.md §5.2 Pending)
+    // a thing pending on a fork: this node writes nothing there (spec/validity.md §5.4)
     if core.key_for(&node).is_some() && core.fork_pending(tid) {
         return Err(Error::Pending(*tid));
     }
@@ -320,7 +320,7 @@ pub(crate) fn check_role(core: &Core, node: Tid, records: Records<'_>, tid: &Tid
 pub(crate) enum MayWrite {
     Yes,
     /// Not yet: the thing's minting or the setting this node knows it has is not here; they may arrive.
-    /// Or the thing is pending on a fork here (spec/validity.md §5.2 Pending), until a side is chosen.
+    /// Or the thing is pending on a fork here (spec/validity.md §5.4), until a side is chosen.
     Later,
     /// Not on what is held: the thing does not exist here (or was destroyed), or the node lacks the role.
     No,

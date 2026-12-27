@@ -1,4 +1,4 @@
-//! What one more commit costs beside n held: counted, at n and 10n (notes/perm-paths.md, Cost shapes).
+//! What one more commit costs beside n held: counted, at n and 10n (notes/perm-paths.md, What it costs).
 
 use super::{cid, commit, made, ms, t};
 use osis_base::{Actor, Role, Tid};

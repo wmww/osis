@@ -862,7 +862,7 @@ impl Timelines {
     }
 
     /// The timeline for the history of grant `e` (actor, target) up to and at key `ts`: which of
-    /// its writes there apply and what each found (`Timeline::applied`, whether it cuts), with
+    /// its writes there apply and what each found (`Timeline::is_applied`, `Timeline::cuts`), with
     /// the record grant of its target. Read as a range of its keys (`Stamps::read_range`): a
     /// change of its history at a later key moves nothing here.
     pub fn history_to(&self, e: &(Actor, Tid), ts: osis_base::Ts) -> &osis_perm::Timeline {

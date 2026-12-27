@@ -3,7 +3,7 @@
 
 An **act** is one grant-class part of a commit. **Proved** = argued below. **Modelled** = run in roles-model `paths/loops.rs`. **Read** = from spec or code. **Guessed** = neither.
 
-The rule as designed is spec/validity.md §1 and §5, and roles-model `Judging::Spec`; building it: issues/replace-the-role-walk.md.
+The rule as designed is spec/validity.md §1 and §5, and roles-model `Judging::Spec`; built as notes/perm-paths.md.
 
 ## The outcome wanted
 1. **What the remover had received stands. What nobody had falls**, whatever its date.
@@ -15,7 +15,7 @@ The rule as designed is spec/validity.md §1 and §5, and roles-model `Judging::
 7. **A date is a claim.** It may order acts on one grant. It may not choose between two admins.
 8. **The same commits and trust read alike**, offline.
 
-The walk breaks 2: a verdict given on the way stays when its reason has gone. All else on issues/walk-open-readings.md 4 follows from that.
+The walk breaks 2: a verdict given on the way stays when its reason has gone. So two removed admins could take out a third, unshown.
 
 ## The rule
 > **An act stands if each grant it rests on was given by a standing act dated before it, and no standing act since then strikes it. What this leaves open goes round in a loop, and that loop is a fork.**

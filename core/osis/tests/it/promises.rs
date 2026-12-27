@@ -854,9 +854,8 @@ fn nodes_that_cannot_dial_each_other_sync_through_a_third() {
 }
 
 // promise: forks-permanent
-// Two admins, cut off, remove each other; each writes after, at an aspect of its own. The readers,
-// hearing the earlier removal first, have no order to go by (spec/validity.md §5.2 No order, no side)
-// and are pending; each takes a side. Readers on either side
+// Two admins, cut off, remove each other; each writes after, at an aspect of its own. The readers
+// hear node 0's removal first, so they stand on its side (spec/validity.md §5.1); writer 3 goes over to node 1's. Readers on either side
 // read as their side's party does, never the other party's later write, and a writer's later
 // write reaches its side alone.
 #[test]
@@ -870,8 +869,7 @@ fn a_fork_keeps_each_side_apart_and_syncing() {
     w.run();
     w.quiet();
     w.check();
-    assert!(w.pending(2, t) && w.pending(3, t), "no order: pending");
-    w.choose_side(2, t, 0);
+    assert_eq!([2, 3].map(|j| w.log.sides[&t].get(&j)), [Some(&0); 2], "what they heard first");
     w.choose_side(3, t, 1);
     let sides = w.log.sides[&t].clone();
     for j in [2, 3] {
@@ -886,9 +884,8 @@ fn a_fork_keeps_each_side_apart_and_syncing() {
 }
 
 // promise: forks-permanent
-// As `a_fork_keeps_each_side_apart_and_syncing`, writer 3 hearing of node 1's removal first, so
-// it takes that side (held first), and reader 2 of node 0's, the earlier, so it has none (no
-// order) until it takes node 0's: the writer's later write, under its side's key, reaches its
+// As `a_fork_keeps_each_side_apart_and_syncing`, writer 3 hearing of node 1's removal first and reader 2 of
+// node 0's, each then on that side: the writer's later write, under its side's key, reaches its
 // side alone (notes/forks.md, Keys and content on a side).
 #[test]
 fn a_write_on_one_side_reaches_that_side_alone() {
@@ -903,8 +900,7 @@ fn a_write_on_one_side_reaches_that_side_alone() {
         w.online(other, true);
     }
     w.quiet();
-    assert_eq!((w.pending(2, t), w.log.sides[&t].get(&3)), (true, Some(&1)), "the writer on the side it heard first, the reader pending");
-    w.choose_side(2, t, 0);
+    assert_eq!([2, 3].map(|j| w.log.sides[&t].get(&j)), [Some(&0), Some(&1)], "each on the side it heard first");
     let v = w.write(3, t, 1).unwrap();
     w.quiet();
     w.check();
@@ -913,8 +909,7 @@ fn a_write_on_one_side_reaches_that_side_alone() {
 
 // promise: forks-permanent
 // Reader 2 takes node 1's side (its removal heard first), is removed there, and node 0, the other
-// party, then grants it write. A node's side is the trust it recorded, which no grant on the other
-// side moves (notes/forks.md, Detection and sides): it reads nothing of node 0's side.
+// party, then grants it write. No grant on the other side moves a node's side (notes/forks.md, Trust and choosing): it reads nothing of node 0's side.
 #[test]
 fn a_node_removed_on_its_side_stays_there_through_the_other_partys_grant() {
     let (mut w, t) = World::sharing(28, 3, &[Role::Admin, Role::Read]);
@@ -1005,7 +1000,7 @@ fn a_reader_reaches_its_side_through_a_blind_store_alone() {
 
 // promise: forks-permanent, fork-switchable
 // Node 0 grants reader 3 while admin 1 is away; 0 and 1 then remove each other, 1 never having
-// heard the grant, so it falls on 1's side (spec/validity.md §5.1 Seeds). Node 3 hears 1's removal
+// heard the grant, so it falls on 1's side (spec/validity.md §1.4). Node 3 hears 1's removal
 // of 0 first, through blind store 2: it lost read there and is told so (a fact, not a passing
 // state), takes 1's side, reads nothing 1 writes, and reads again once its user switches to 0's.
 #[test]
@@ -1504,8 +1499,17 @@ fn a_node_holding_both_lowerings_at_once_holds_the_thing_pending() {
     assert_eq!(w.read(2, t, 0), Some(v), "readable once a side is chosen");
 }
 
+/// Nodes 0 and 1 remove each other from `t` and then hear each other's removal, node `i` away: back, it hears both at once.
+fn hears_both_at_once(w: &mut World, t: Tid, i: usize) {
+    w.online(i, false);
+    w.fork(t, 0, 1).unwrap();
+    [0, 1].iter().for_each(|p| w.online(*p, true));
+    w.run();
+    w.quiet();
+}
+
 // promise: fork-side-or-pending
-// As above on actor a; node 0 then grants a read on y, and node 2 read on y: y, which a holds a
+// As above on actor a; node 0 granted a read on y, and node 2 read on y: y, which a holds a
 // role on, is pending at node 2 too though node 2 reads it by its own grant, and choosing a side
 // in a's fork gives it back.
 #[test]
@@ -1514,15 +1518,13 @@ fn what_a_pending_actor_holds_a_role_on_is_pending() {
     let a = w.mint(0).unwrap();
     w.db(0).set_actor(a, true).unwrap();
     w.share(0, a, 1, Role::Admin).unwrap();
-    w.quiet();
-    w.fork(a, 0, 1).unwrap();
-    w.quiet();
     w.share(0, a, 2, Role::Read).unwrap();
     let y = w.mint(0).unwrap();
     w.db(0).grant(y, a, Role::Read, osis::GrantOpts::default()).unwrap();
     w.share(0, y, 2, Role::Read).unwrap();
     let v = w.write(0, y, 0).unwrap();
     w.quiet();
+    hears_both_at_once(&mut w, a, 2);
     for t in [a, y] {
         assert!(matches!(w.db(2).at(t, crate::world::key(0)).get(), Err(osis::Error::Pending { tid }) if tid == t), "{t} pending at node 2");
     }
@@ -1579,13 +1581,11 @@ fn what_a_pending_actor_was_removed_from_is_not_pending() {
     let y = w.mint(0).unwrap();
     w.db(0).grant(y, a, Role::Read, osis::GrantOpts::default()).unwrap();
     w.db(0).set_role(y, a, None, osis::SetRoleOpts::default()).unwrap();
-    w.quiet();
-    w.fork(a, 0, 1).unwrap();
-    w.quiet();
     w.share(0, a, 2, Role::Read).unwrap();
     w.share(0, y, 2, Role::Read).unwrap();
     let v = w.write(0, y, 0).unwrap();
     w.quiet();
+    hears_both_at_once(&mut w, a, 2);
     assert!(w.pending(2, a), "a pending at node 2");
     assert!(!w.pending(2, y), "y, which a no longer holds a role on, is not");
     assert_eq!(w.read(2, y, 0), Some(v));

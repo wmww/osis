@@ -17,7 +17,7 @@ vision/perf.md settles the rest. A thing with hundreds of role changes must work
 
 ## Faces
 With history:
-- issues/perm-eval-cost.md, issues/long-aspect-cost.md, issues/memory-per-commit.md.
+- issues/long-aspect-cost.md, issues/memory-per-commit.md.
 - A removal loads more pages of state the more rotations the thing had (seen, not confirmed).
 
 With units and things:

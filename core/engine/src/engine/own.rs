@@ -1,4 +1,4 @@
-//! The node's own writes (spec/validity.md §5.2 No order, no side): what it writes unasked (addenda,
+//! The node's own writes (spec/validity.md §5.1 Own writes): what it writes unasked (addenda,
 //! what it owes of keys, purge-on-replace covers, owed re-snapshots, repairs of lost blobs) it writes on
 //! the reading after an input, never on one partway through it. An input is a delivery's batch
 //! (`Engine::begin_batch` to `Engine::end_batch`), else a writer step: an API call, a tick or an

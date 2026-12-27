@@ -14,18 +14,19 @@ use osis_engine::flows::Lowering;
 // spec/validity.md §5.2 Choosing (what the new reading makes valid and the node lacks
 // is fetched like anything newly valid), spec/validity.md §4 Role commits: admins a (node 0) and b
 // (node 1) of T remove each other apart; reader c (node 2) holds b's removal first, so it stands
-// on b's side. a then writes a value and floods T with role commits: on b's side they give nothing, and b and c hold
-// each of them, as what could have applied reads no side (spec/validity.md §1.9). The value, under a's key, waits. c
-// takes a's side: over real connections, with nothing written since, it reads the value.
+// on b's side. a then writes a value and floods T with role commits. By b's side a has no role, so b and c share
+// nothing of T with it (spec/sync-opens.md §3, §4) and hold what a shows them of its role (§6 Show) alone: as many each,
+// whatever orders the two removals. c takes a's side: over real connections, with nothing written since, it reads the
+// value and holds the rest.
 #[test]
 fn switching_sides_fetches_what_the_new_side_makes_valid() {
     // the seed draws the parties' IDs, and so what orders their removals
-    for seed in [0, 1] {
-        switches(seed);
-    }
+    let held = [0, 1].map(switches);
+    assert!(held.iter().all(|h| *h == [held[0][0]; 2]), "{held:?} of a's grants at b and c");
 }
 
-fn switches(seed: u64) {
+/// How many of a's later grants b and c hold before c takes a's side.
+fn switches(seed: u64) -> [usize; 2] {
     let mut w = world_of(seed, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
     w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
@@ -60,15 +61,14 @@ fn switches(seed: u64) {
     let roster = w.engine(2).roster(&t);
     assert!(!roster.contains_key(&osis_base::Actor::Thing(a)) && roster.contains_key(&osis_base::Actor::Thing(b)), "c on b's side");
     assert_ne!(reads(&mut w, 2), Some(x.clone()), "a's write excluded on b's side");
-    for i in [1, 2] {
-        let held = flood.iter().filter(|c| w.engine(i).holds_commit(c)).count();
-        assert_eq!(held, 12, "seed {seed}: a's grants at node {i}");
-    }
+    let holds = |w: &mut World, i: usize| flood.iter().filter(|c| w.engine(i).holds_commit(c)).count();
+    let held = [1, 2].map(|i| holds(&mut w, i));
     takes_side(&mut w, 2, a);
     let roster = w.engine(2).roster(&t);
     assert!(roster.contains_key(&osis_base::Actor::Thing(a)) && !roster.contains_key(&osis_base::Actor::Thing(b)), "c on a's side");
     w.run();
-    assert_eq!(reads(&mut w, 2), Some(x), "a's write fetched");
+    assert_eq!((reads(&mut w, 2), holds(&mut w, 2)), (Some(x), 12), "a's writes fetched");
+    held
 }
 
 // spec/keys.md §10, spec/sync-judgement.md §4 Own store: admins a (node 0) and b (node 1) of T remove each other
@@ -115,11 +115,11 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_epoch() {
     }
 }
 
-/// Node `i`, holding one fork, chooses what account `with` took in it.
+/// Node `i`, holding one fork of two, chooses what keeps account `with`.
 fn takes_side(w: &mut World, i: usize, with: Tid) {
     let (forks, _) = w.engine(i).forks(usize::MAX);
-    assert_eq!(forks.len(), 1, "{forks:?}");
-    let d = forks[0].iter().find(|d| d.author == with).unwrap();
+    assert_eq!(forks.iter().map(Vec::len).collect::<Vec<_>>(), [2], "{forks:?}");
+    let d = forks[0].iter().find(|d| d.actor != Some(with.into())).unwrap();
     w.write(i, |e| e.choose(d.commit, d.actor)).unwrap();
 }
 
@@ -252,7 +252,7 @@ fn fork_store(seed: u64) {
     w.run();
     // a member with no side takes its account's (spec/validity.md §5.4)
     for (reader, party) in [(3, a), (4, b)] {
-        if w.engine(reader).core.fork_pending(&t) {
+        if w.engine(reader).pending_on_a_fork(&t) {
             takes_side(&mut w, reader, party);
         }
     }
@@ -332,5 +332,5 @@ fn a_fork_inside_an_unused_actor_reaches_who_holds_neither() {
         }
     }
     w.run();
-    assert!(!w.engine(4).forks(usize::MAX).0.is_empty());
+    assert!(!w.engine(4).forks_held().is_empty());
 }

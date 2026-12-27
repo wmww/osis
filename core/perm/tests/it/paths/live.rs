@@ -4,6 +4,7 @@
 use super::{all, as_known, compare, input, made, model_cid, rules, Input};
 use crate::common::{seeded, sharded};
 use osis_perm::paths::{Commit, Content, Paths};
+use osis_base::CommitId;
 use osis_perm::WriteId;
 use roles_model::paths::loops::{self, worlds};
 use roles_model::paths::{self as m, Id, Set, View, World};
@@ -111,6 +112,16 @@ fn one(i: u64, out: &mut Ran) -> Result<(), String> {
             return Err(format!("held {held:?}: trusts {mine:?}, the model {trust:?}\n{}", m::tiny_trace(&w)));
         }
         check(&w, &view(&held, &trust), &p, &whole, &base).map_err(|e| format!("held {held:?} moved its trust to {trust:?}: {e}\n{}", m::tiny_trace(&w)))?;
+        // opened again from what it keeps (`Paths::answers`), given what it held in two updates
+        let ids: Vec<CommitId> = held.iter().map(|&j| model_cid(&w, j)).collect();
+        let (first, then): (Vec<_>, Vec<_>) = whole.commits.iter().filter(|c| ids.contains(&c.id)).cloned().partition(|c| ids.iter().position(|x| *x == c.id).is_some_and(|n| n % 2 == 0));
+        let mut opened = Paths::new(&whole.records, BTreeSet::new());
+        opened.resume(p.answers());
+        [&base, &first, &then].into_iter().for_each(|l| drop(opened.add(l)));
+        opened.trust_what_stands();
+        if opened.trust() != p.trust() || opened.verdicts(false) != p.verdicts(false) {
+            return Err(format!("held {held:?} under {trust:?}: opened again it reads otherwise\n{}", m::tiny_trace(&w)));
+        }
     }
     Ok(())
 }

@@ -25,7 +25,7 @@ Everyone with the link signs as L, so nobody's list bounds the times L claims. A
 - **Whom it removes**: everyone who may add actors to K, not L alone (`Engine::link_adders`). May-grant can be handed on, so a holder of the link can leave a key of its own on K, and ending L only would leave the link open with nobody listing it. A person a link holder granted the flag before they joined goes too, and needs a new link.
 - **Who**: any node holding the seed and admin on K, after a complete pass of K begun once it judged the link due. So its list covers the honest joins that reached K's sources.
 - **When**: L is past `until`, or its last write is no explicit removal. A joiner may renew L by a grant, which must not keep the link alive.
-- Two nodes of the sharer may each write it. Where one had received a join the other had not, that now counts as a fork (issues/two-removals-of-one-actor-fork.md).
+- Two nodes of the sharer may each write it. Where one had received a join the other had not, the later end's list decides: it does not name the join, so the joiner is out at every node, and redeems a new link.
 - **What stays open** (Tess: keep): while all the sharer's nodes are offline after `until`, a backdated join is received by that pass and stands. Cutting it would cut honest late ones too, which look the same.
 - **A lost race may flip**: two redeem a single-use link at once, and the sharer's list may drop the one that looked like the winner. The loser has dropped what it held and reads again once the finalization reaches it, at the cost of fetching again.
 
