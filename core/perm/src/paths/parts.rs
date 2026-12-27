@@ -71,6 +71,11 @@ pub(super) enum Need {
 }
 
 impl Need {
+    /// A self-removal's need of the grant it lowers to `v`: a value with an `until` leaves nothing.
+    pub(super) fn left(v: Option<&Grant>) -> Need {
+        let (role, lets) = at(v, None);
+        Need::Above(role, lets)
+    }
     pub(super) fn met(self, (role, lets): (Lvl, Lvl)) -> bool {
         match self {
             Need::Role(r) => role >= Some(r),
@@ -459,9 +464,7 @@ impl Parts {
             Some(r) if a == giving(slot(a)) => Need::Lets(r),
             _ => Need::Role(Role::Admin),
         };
-        // a value with an `until` leaves nothing
-        let (role, lets) = at(it.value.as_ref(), None);
-        it.hops.iter().map(move |&h| (h, need)).chain(it.own().map(|e| (e, Need::Above(role, lets))))
+        it.hops.iter().map(move |&h| (h, need)).chain(it.own().map(|e| (e, Need::left(it.value.as_ref()))))
     }
 
     /// The acts whose judging reads act `a`.

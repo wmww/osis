@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 struct Asks<'a> {
     hops: &'a [(Actor, Tid)],
     need: Need,
-    lowers: Option<((Actor, Tid), Lvl, Lvl)>,
+    lowers: Option<((Actor, Tid), Need)>,
 }
 
 /// What a value gives and lets grant, its `until` disregarded.
@@ -53,7 +53,7 @@ impl Parts {
     fn lacks(&self, mint: &Map<Tid, Actor>, a: &Asks<'_>, at: &Key) -> Vec<(Actor, Tid)> {
         let name = |h: &(Actor, Tid)| h.0.thing().filter(|g| self.unmade(g, at)).map_or(*h, |g| (h.0, g));
         let hops = a.hops.iter().filter(|h| !self.once(mint, h, at, |x| a.need.met(x)));
-        let lowers = a.lowers.iter().filter(|(e, role, grants)| !self.once(mint, e, at, |(r, g)| r >= *role && g >= *grants)).map(|x| &x.0);
+        let lowers = a.lowers.iter().filter(|(e, need)| !self.once(mint, e, at, |x| need.met(x))).map(|x| &x.0);
         hops.chain(lowers).map(name).collect()
     }
 
@@ -69,8 +69,7 @@ impl Parts {
             return false;
         }
         let hops: Vec<(Actor, Tid)> = it.hops.iter().map(|&h| self.ed(h).name).collect();
-        let (role, grants) = gives(it.value.as_ref());
-        let lowers = it.leave.then(|| (self.ed(it.e).name, role, grants));
+        let lowers = it.leave.then(|| (self.ed(it.e).name, Need::left(it.value.as_ref())));
         let need = if it.make { Need::Role(Role::Admin) } else { need(it.finalize, it.gives()) };
         self.lacks(&self.mint, &Asks { hops: &hops, need, lowers }, &it.key).is_empty()
     }
@@ -159,8 +158,7 @@ impl Parts {
                 PartKind::Grant(w) => {
                     let finalize = w.value.is_none() && w.frontier.is_none() && !sh.leave && w.actor != Actor::Thing(c.author);
                     let adds = reads(w.value.as_ref(), Some(c.ts)).0.filter(|_| !sh.leave);
-                    let (role, grants) = gives(w.value.as_ref());
-                    Asks { hops: &sh.hops, need: need(finalize, adds), lowers: sh.leave.then_some(((w.actor, p.on), role, grants)) }
+                    Asks { hops: &sh.hops, need: need(finalize, adds), lowers: sh.leave.then(|| ((w.actor, p.on), Need::left(w.value.as_ref()))) }
                 }
                 PartKind::Delta(d) if !p.kind.closes() => Asks { hops: &sh.hops, need: Need::Role(d.needs), lowers: None },
                 _ => Asks { hops: &sh.hops, need: Need::Role(Role::Admin), lowers: None },

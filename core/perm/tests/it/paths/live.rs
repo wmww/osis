@@ -150,10 +150,10 @@ fn check(w: &World, v: &View, p: &Paths, whole: &Input, base: &[Commit]) -> Resu
 }
 
 // spec/validity.md §1.5, §5.1: Carol and Dave each removed Bob, one after the other, and he makes up a removal of the
-// founder, dated back. It falls and moves nothing. Then a removal of Dave from before his comes: read from scratch all
-// of it but that is one loop, so trust holds Dave's removal up, and what is kept must read so too.
+// founder, dated back. It falls and moves nothing. Then a removal of Dave from before his comes: all of it is one loop, in
+// which Carol's removal defends itself and Dave's falls, as without what Bob made up.
 #[test]
-fn what_fell_by_trust_is_in_a_loop_all_the_same() {
+fn what_a_removed_one_made_up_holds_up_no_trusted_removal() {
     use roles_model::Role::{Admin, None as Gone};
     let (h, bob, carol, dave, erin) = (m::H, m::B, m::X, m::N5, m::Z);
     let mut w = World::new(&[(h, m::A)]);
@@ -172,7 +172,23 @@ fn what_fell_by_trust_is_in_a_loop_all_the_same() {
         assert_eq!(compare(&w, &all(&w, &[first, second]).without(&(i + 1..=late).collect::<Vec<_>>()), &input(&w, &all(&w, &[]).without(&(i + 1..=late).collect::<Vec<_>>())), &p).filter(|_| i > first), None);
         p.trust_what_stands();
     }
-    assert_eq!(p.applies(&inp.ids[&second]), Some(true));
+    assert_eq!([first, second, made_up].map(|i| p.applies(&inp.ids[&i])), [Some(true), Some(false), Some(false)]);
+}
+
+// spec/validity.md §1.5, 2: Carol removed Bob. In one batch come his removal of her, dated later, by a grant she had made him
+// between, and her older lowering of her own role. With her removal read as standing his takes its own ground, so her
+// lowering stands: something new, against which her removal cannot defend itself. Control: what reads a trusted taking
+// is not looked at again for loops.
+#[test]
+fn a_loop_that_trust_leaves_is_worked_out_too() {
+    use roles_model::Role::{Admin, None as Gone, Write};
+    let (h, bob, carol) = (m::H, m::B, m::X);
+    let mut w = World::new(&[(h, m::A)]);
+    let team = [bob, carol].map(|x| w.grant(h, 1, &[], m::A, x, Admin, &[]));
+    let removal = w.grant(carol, 5, &[], m::A, bob, Gone, &[]);
+    let late = [w.grant(carol, 7, &[], m::A, bob, Admin, &[]), w.grant(bob, 9, &[], m::A, carol, Gone, &[]), w.grant(carol, 3, &[], m::A, carol, Write, &[])];
+    let (_, p) = in_turn(&w, &[&team, &[removal], &late]);
+    assert_eq!(p.forks().open.len(), 1);
 }
 
 /// The commits of `batches` of `w` come, each batch by itself, trust moving after it: read as from scratch under the
@@ -192,8 +208,8 @@ fn in_turn(w: &World, batches: &[&[Id]]) -> (Input, Paths) {
 }
 
 // spec/validity.md §1.5: Bob and Carol removed each other, both heard at once, where Bob's earlier removal of Erin was trusted:
-// it waits on their fork. Erin's removal of Bob joins the two into one loop, and the trust settles that. Control: only
-// loops of what just came are worked out.
+// it waits on their fork, and is trusted no more. Erin's removal of Bob joins the two into one loop, which is open. Control:
+// only loops of what just came are worked out.
 #[test]
 fn a_new_act_joins_a_fork_with_what_waited_on_it() {
     use roles_model::Role::{Admin, None as Gone};
@@ -204,7 +220,8 @@ fn a_new_act_joins_a_fork_with_what_waited_on_it() {
     let fork = [w.grant(bob, 5, &[], m::A, carol, Gone, &[]), w.grant(carol, 6, &[], m::A, bob, Gone, &[])];
     let joins = w.grant(erin, 10, &[], m::A, bob, Gone, &[]);
     let (inp, p) = in_turn(&w, &[&team, &fork, &[joins]]);
-    assert_eq!([team[3], joins].map(|i| p.applies(&inp.ids[&i])), [Some(true), Some(false)]);
+    let all: BTreeSet<WriteId> = [team[3], fork[0], fork[1], joins].iter().map(|i| inp.ids[i]).collect();
+    assert_eq!((p.forks().open, p.trust().len()), (vec![all], 0));
 }
 
 // spec/validity.md §1, §5.1: after every commit that comes or goes, every batch and every choice, what is kept reads as from
@@ -214,6 +231,13 @@ fn kept_as_from_scratch_and_as_the_model() {
     let r = run(0, 300);
     assert!(r.fails.is_empty(), "{}", r.fails.join("\n"));
     assert!(r.forks > 5 && r.choices > 10, "{} forks, {} choices", r.forks, r.choices);
+}
+
+#[test]
+#[ignore = "by hand"]
+fn kept_in_world() {
+    let i = std::env::var("WORLD").unwrap().parse().unwrap();
+    assert_eq!(one(i, &mut Ran::default()), Ok(()));
 }
 
 #[test]

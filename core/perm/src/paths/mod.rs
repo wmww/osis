@@ -287,14 +287,21 @@ impl<S: Store> Paths<S> {
     fn judge(&mut self) -> BTreeSet<Act> {
         let p = &self.parts;
         let before = self.open.clone();
-        let mut moved = self.open.update(p, &|_| false, false);
+        let mut moved = self.open.update(p);
         if self.open.open.is_empty() {
-            moved.extend(before.open.iter());
             self.own = None;
         } else {
-            let own = self.own.get_or_insert(before);
-            moved = own.update(p, &|a| self.trust.contains(&p.it(slot(a)).id), self.loose.is_empty());
+            let due = &p.due;
+            let mut own = self.own.clone().unwrap_or_else(|| before.clone());
+            let new = due.gone.is_empty() && due.moved.is_subset(&due.new);
+            let rests = self.loose.is_empty() && !due.new.iter().any(|&a| self.trust.contains(&p.it(slot(a)).id));
+            if !(new && own.takes_in(p, &due.new, rests)) {
+                own = self.settled().0;
+            }
+            self.own = Some(own);
         }
+        // (what is undecided in the open reading may be read otherwise by the node's own)
+        moved.extend(before.open.iter().chain(self.open.open.iter()));
         moved
     }
 
@@ -413,16 +420,13 @@ impl<S: Store> Paths<S> {
         self.open.open.iter().filter(|&&a| a == taking(slot(a))).map(|&a| self.parts.it(slot(a)).id).filter(|w| self.trust.contains(w)).collect()
     }
 
-    /// The end of a batch: the trust set becomes the takings that stand, with those trusted that are undecided.
+    /// The end of a batch: the trust set becomes the takings that stand.
     pub fn trust_what_stands(&mut self) {
         for w in std::mem::take(&mut self.loose) {
-            let turned = match word(&self.parts, self.reading(), &w) {
-                Verdict::Stands => self.trust.insert(w).is_none(),
-                Verdict::Falls => self.trust.remove(&w).is_some(),
-                Verdict::Open => false,
-            };
-            if let (true, Some(own), Some(&s)) = (turned, self.own.as_mut(), self.parts.ids.get(&w)) {
-                own.turned(taking(s));
+            if word(&self.parts, self.reading(), &w) == Verdict::Stands {
+                self.trust.insert(w);
+            } else {
+                self.trust.remove(&w);
             }
         }
     }
@@ -442,7 +446,13 @@ impl<S: Store> Paths<S> {
 
     /// The node's own reading worked out from the open one, and the loops its trust settled.
     fn settled(&self) -> (Reading, Vec<Vec<Act>>) {
-        self.open.under(&self.parts, &|a| self.trust.contains(&self.parts.it(slot(a)).id))
+        self.settled_by(&|w| self.trust.contains(w), &|_| false)
+    }
+
+    /// `settled`, trusting what `trusts` holds and choosing what `picks` does.
+    fn settled_by(&self, trusts: &dyn Fn(&WriteId) -> bool, picks: &dyn Fn(&WriteId) -> bool) -> (Reading, Vec<Vec<Act>>) {
+        let id = |a: Act| self.parts.it(slot(a)).id;
+        self.open.under(&self.parts, &judge::Trust { trusts: &|a| trusts(&id(a)), picks: &|a| picks(&id(a)) })
     }
 
     /// The forks held. Cost: what is undecided in the open reading.
@@ -455,7 +465,8 @@ impl<S: Store> Paths<S> {
         Forks { open: own.forks(&self.parts).into_iter().map(takings).collect(), settled: settled.into_iter().map(takings).collect() }
     }
 
-    /// The trust set choosing the takings `picks`, all as one choice, makes of this one (spec/validity.md §5.2 Choosing).
+    /// The trust set choosing the takings `picks`, all as one choice, leaves: the takings that stand with them
+    /// (spec/validity.md §5.2 Choosing).
     pub fn choosing(&self, picks: &BTreeSet<WriteId>) -> BTreeSet<WriteId> {
         let forks = self.forks();
         let mut trust: BTreeSet<WriteId> = self.trust.iter().copied().collect();
@@ -464,8 +475,8 @@ impl<S: Store> Paths<S> {
                 trust.retain(|t| !f.contains(t));
             }
         }
-        trust.extend(picks);
-        trust
+        let own = self.settled_by(&|w| trust.contains(w), &|w| picks.contains(w)).0;
+        self.parts.ids.values().map(|&s| (s, self.parts.it(s))).filter(|(s, it)| it.takes() && own.verdict(taking(*s)) == Verdict::Stands).map(|x| x.1.id).collect()
     }
 
     /// Whether an act of a grant-class part of `on`'s things is undecided in the node's own reading, per thing.
