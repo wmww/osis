@@ -17,7 +17,7 @@ Main has the keys design and permissions units: one read key a thing, actors who
    - planted faults, against issues/untested-rules.md's last count.
 2. **Faults of keys and grants**:
    - in an open fork a store serves some who have a role on no side (issues/store-serves-by-no-side.md): waits on Tess, whether the plain weaker promise will do;
-   - two things that read each other: a revoked party can be handed a new key (issues/left-out-actor-sealed-to-an-old-key.md). Look underneath first: what such loops cost all of spec/keys.md. issues/stranded-after-lost-nodes.md waits on it;
+   - a revoked party can be handed a new key by a writer that heard half (issues/left-out-actor-sealed-to-an-old-key.md): a role commit that seals names what its author held of the actors too (notes/studies/role-loops.md). Loops of roles stay: they are not the cause. issues/stranded-after-lost-nodes.md goes with it;
 3. **Admins vouch for a revoked admin's acts** (notes/studies/vouching.md, words for the spec in notes/studies/vouching-spec-text.md), as writers do for content. Attacked; to build next. As the attack left it:
    - purges count as grants do, not as content;
    - no act of taking a revoke back: a revoke that no side can hold falls, so that one party of a fork ends it for everyone by a leave dated before its own revoke (vision/forks.md, Network-wide resolution). An app asks for that by one call;
