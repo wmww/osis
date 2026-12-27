@@ -516,7 +516,7 @@ impl Dispatch {
         let (mut things, mut ids) = (Vec::new(), Vec::new());
         for k in f.fx.due() {
             let moved = match &k {
-                Followed::Grants(t, acting) => f.fx.settle(&k, || crate::track::answer_digest(&crate::read::ReadAs { limit: 0, acting: *acting }.on(e).grants(*t))),
+                Followed::Grants(t, acting) => f.fx.settle(&k, || crate::track::answer_digest(&crate::read::ReadAs { limit: 0, acting: *acting }.on(e).grants_shown(*t))),
                 Followed::Answer(id) => match f.answers.get(id) {
                     Some(read) => f.fx.settle(&k, || read(&mut *e)),
                     None => None,

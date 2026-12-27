@@ -310,14 +310,15 @@ fn known_actor(e: &osis_engine::Engine, t: Tid) -> Result<()> {
 }
 
 /// `ReadOnly::actors`, read by `r` (as the thing it acts as: nothing behind a thing it may not read).
-pub(crate) fn actors_in(r: &crate::read::Reader<'_>, target: Tid) -> Vec<ActorRole> {
+pub(crate) fn actors_in(r: &crate::read::Reader<'_>, target: Tid) -> Result<Vec<ActorRole>> {
+    r.pending(target)?;
     let mut out: Vec<ActorRole> = Vec::new();
     // the ways looked behind so far, per actor: a way none of them beats goes behind it too,
     // else a member's role through a nested actor is that of the actor's first way
     let mut seen: BTreeMap<Actor, Vec<(Role, Option<Time>)>> = BTreeMap::new();
     let mut queue = std::collections::VecDeque::<(Tid, Option<Role>, Option<Time>, Vec<Tid>)>::from([(target, None, None, Vec::new())]);
     while let Some((at, role, until, through)) = queue.pop_front() {
-        for (actor, g) in r.grants(at) {
+        for (actor, g) in r.grants_shown(at) {
             // a node's own key actor is the node, listed as its thing
             if actor == target || actor.thing().is_some_and(|t| through.contains(&t)) || at != target && r.key_of_node(at) == Some(actor) {
                 continue;
@@ -342,7 +343,7 @@ pub(crate) fn actors_in(r: &crate::read::Reader<'_>, target: Tid) -> Vec<ActorRo
             out.push(way);
         }
     }
-    out
+    Ok(out)
 }
 
 impl ReadOnly {
@@ -355,7 +356,7 @@ impl ReadOnly {
     /// this node (on a client with a thing of its own, that thing) does not read: its roster is not
     /// shown here (`grants`).
     pub fn actors(&self, target: Tid) -> Result<Vec<ActorRole>> {
-        self.thing_read(target, "actors", crate::port::method::ACTORS, crate::watch::Filter::Due(crate::watch::Watch::RoleGraph), move |r| Ok(actors_in(r, target)))
+        self.thing_read(target, "actors", crate::port::method::ACTORS, crate::watch::Filter::Due(crate::watch::Watch::RoleGraph), move |r| actors_in(r, target))
     }
 }
 

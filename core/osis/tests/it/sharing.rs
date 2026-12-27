@@ -275,6 +275,55 @@ fn forks_listed_told_and_chosen() {
     assert!(holds(&b, b.author()) && !holds(&b, a.author()));
 }
 
+// spec/validity.md §5.4: three admins remove each other in a ring, so whoever hears it has no side. Until it takes one, all
+// it asks of the thing fails as pending, and nothing the thing refers to is told.
+#[test]
+fn a_thing_pending_on_a_fork_is_not_read() {
+    let all = [db(1), db(2), db(3), db(4)];
+    let [a, b, d, c] = &all;
+    mesh(&all.iter().collect::<Vec<_>>());
+    let (g, to) = a.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
+    { let mut w = a.write(); w.hold(g, to).unwrap(); w.at(g, untyped("t:x.0")).set(&s("on g")).unwrap(); w.commit().unwrap(); }
+    for (x, role) in [(b, Role::Admin), (d, Role::Admin), (c, Role::Read)] {
+        a.grant(g, x.author(), role, Default::default()).unwrap();
+        let mut w = x.write();
+        w.hold(x.node(), g).unwrap();
+        w.commit().unwrap();
+        deliver(a, x);
+        crate::common::told(a, x, g);
+    }
+    mesh(&all.iter().collect::<Vec<_>>());
+    let scope = osis::Scope::Thing(g);
+    let asks: [(&str, &dyn Fn() -> osis::Result<bool>); 10] = [
+        ("get", &|| Ok(c.at(g, untyped("t:x.0")).get()?.is_some())),
+        ("aspects", &|| Ok(!c.aspects(g)?.is_empty())),
+        ("has_content", &|| c.has_content(g)),
+        ("role_on", &|| Ok(c.role_on(g)?.is_some())),
+        ("grants", &|| Ok(!c.grants(g)?.is_empty())),
+        ("actors", &|| Ok(!c.actors(g)?.is_empty())),
+        ("created", &|| Ok(c.created(g)?.is_some())),
+        ("changed", &|| Ok(c.changed(g)?.is_some())),
+        ("writes", &|| c.writes(&scope, &Default::default()).map(|_| true)),
+        ("holds", &|| c.holds(g, to)),
+    ];
+    let links = || c.backlinks(to, &Default::default()).unwrap().backlinks.iter().any(|l| l.tid == g);
+    asks.iter().for_each(|(name, ask)| assert!(ask().unwrap(), "{name}"));
+    assert!(links());
+    for (x, y) in [(a, b), (b, d), (d, a)] {
+        x.set_role(g, y.author(), None, SetRoleOpts::default()).unwrap();
+    }
+    [a, b, d].iter().for_each(|x| deliver(x, c));
+    c.settle();
+    for (name, ask) in &asks {
+        assert!(matches!(ask(), Err(osis::Error::Pending { tid }) if tid == g), "{name}: {:?}", ask());
+    }
+    assert!(!links());
+    let (forks, _) = c.forks().unwrap();
+    c.choose_side(forks[0][0].commit, forks[0][0].actor).unwrap();
+    asks.iter().for_each(|(name, ask)| assert!(ask().unwrap(), "{name}"));
+    assert!(links());
+}
+
 // A write is never refused or split for its paths (notes/path-form.md; spec/wire.md §4 `Split`): one `Write` changing things its
 // author reaches through different things is one commit, never refused or split: Bob writes G,
 // which he reaches through organization H, and his own thing O, and mints a thing with admin G. Carol, who reads

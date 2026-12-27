@@ -182,6 +182,11 @@ impl ReadAs {
     /// The node's own read that materializes nothing (a check, a digest of grants).
     pub(crate) const NODE: ReadAs = ReadAs { limit: 0, acting: None };
 
+    /// Whether it is shown what `t` holds: none of a thing pending on a fork, nor what the acting thing may not read.
+    pub(crate) fn shows(self, e: &Engine, t: &Tid) -> bool {
+        !e.core.fork_pending(t) && self.acting.is_none_or(|a| e.readable_by(&a, t))
+    }
+
     /// A reader on `e`, an engine already locked.
     pub(crate) fn on(self, e: &mut Engine) -> Reader<'_> {
         Reader { e, limit: self.limit, acting: self.acting }
@@ -204,8 +209,8 @@ impl Reader<'_> {
         self.acting.is_some_and(|a| !self.e.readable_by(&a, &t))
     }
 
-    /// `Pending` where this node holds `tid` pending on a fork: it reads nothing of it.
-    fn pending(&self, tid: Tid) -> Result<()> {
+    /// `Pending` where this node holds `tid` pending on a fork: it reads nothing of it (spec/validity.md §5.4).
+    pub(crate) fn pending(&self, tid: Tid) -> Result<()> {
         if self.e.core.fork_pending(&tid) { Err(Error::Pending { tid }) } else { Ok(()) }
     }
 
@@ -371,7 +376,13 @@ impl Reader<'_> {
     }
 
     /// The grants on `thing`, shown only to a reader of it (`shows_roster`).
-    pub fn grants(&self, thing: Tid) -> Grants {
+    pub fn grants(&self, thing: Tid) -> Result<Grants> {
+        self.pending(thing)?;
+        Ok(self.grants_shown(thing))
+    }
+
+    /// `grants`, none of a thing pending on a fork.
+    pub(crate) fn grants_shown(&self, thing: Tid) -> Grants {
         if !self.shows_roster(thing) {
             return Grants::new();
         }
@@ -419,21 +430,23 @@ impl Reader<'_> {
 
     /// When the thing was created: the oldest valid commit carrying its `created.0` that is no
     /// snapshot; `None` while it is unknown or destroyed, or only a snapshot carrying its `created.0` is here.
-    pub fn created(&self, tid: Tid) -> Option<Stamp> {
+    pub fn created(&self, tid: Tid) -> Result<Option<Stamp>> {
+        self.pending(tid)?;
         if self.hidden(tid) || self.e.destroyed(&tid) {
-            return None;
+            return Ok(None);
         }
-        self.e.creation(&tid).map(stamp)
+        Ok(self.e.creation(&tid).map(stamp))
     }
 
     /// When the thing's content last changed: of the held commits and reverts writing its aspects (not `created.0` or role-class ones: sharing is no
     /// content write; not ephemeral writes), the one with the latest `shown()`, else its creation. A commit known here only from a
     /// snapshot is not seen.
-    pub fn changed(&self, tid: Tid) -> Option<Stamp> {
+    pub fn changed(&self, tid: Tid) -> Result<Option<Stamp>> {
+        self.pending(tid)?;
         if self.hidden(tid) || self.e.destroyed(&tid) {
-            return None;
+            return Ok(None);
         }
-        self.e.changed(&tid).map(stamp)
+        Ok(self.e.changed(&tid).map(stamp))
     }
 }
 
@@ -493,7 +506,7 @@ impl ReadOnly {
     /// target of a link's thing): a node holds others' grants it is not entitled to show.
     /// Whoever holds through those: `actors`.
     pub fn grants(&self, thing: Tid) -> Result<Grants> {
-        self.thing_read(thing, "grants", crate::port::method::GRANTS, Filter::Grants(thing), move |r| Ok(r.grants(thing)))
+        self.thing_read(thing, "grants", crate::port::method::GRANTS, Filter::Grants(thing), move |r| r.grants(thing))
     }
 
     /// This node's effective role on `tid` now (`None`: no access). A write or admin role reads as
@@ -517,14 +530,14 @@ impl ReadOnly {
     /// When the thing was created: the oldest valid commit carrying its creation; `None` while it
     /// is unknown here, or once it was destroyed (`Osis::destroy`, an expiry).
     pub fn created(&self, tid: Tid) -> Result<Option<Stamp>> {
-        self.thing_read(tid, "created", crate::port::method::CREATED, Filter::Due(Watch::CommitsOf(tid)), move |r| Ok(r.created(tid)))
+        self.thing_read(tid, "created", crate::port::method::CREATED, Filter::Due(Watch::CommitsOf(tid)), move |r| r.created(tid))
     }
 
     /// When the thing's content last changed (membership and sharing are no content write, a delete
     /// is); its creation if never since. A commit known here only from a `CommitKind::Snapshot` is
     /// not seen.
     pub fn changed(&self, tid: Tid) -> Result<Option<Stamp>> {
-        self.thing_read(tid, "changed", crate::port::method::CHANGED, Filter::Due(Watch::CommitsOf(tid)), move |r| Ok(r.changed(tid)))
+        self.thing_read(tid, "changed", crate::port::method::CHANGED, Filter::Due(Watch::CommitsOf(tid)), move |r| r.changed(tid))
     }
 
     /// Reads with `read` and runs `also` under the same engine lock (the dispatcher queues the
@@ -609,7 +622,7 @@ impl Osis {
         if self.remote("on_grants_change")? {
             return self.remote_watch_whole((crate::port::filter::GRANTS, thing).to_wire(), f);
         }
-        self.watch_whole(Filter::Grants(thing), move |r| Ok(r.grants(thing)), f)
+        self.watch_whole(Filter::Grants(thing), move |r| r.grants(thing), f)
     }
 
     /// Calls `f` with what `read` reads now (through the dispatcher), then at each event `filter`

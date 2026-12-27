@@ -62,7 +62,8 @@ impl Reader<'_> {
             let n = rows.len();
             for (tid, ak, kind) in rows {
                 after = Some((tid, ak.clone(), kind));
-                if self.hidden(tid) {
+                // (what a thing pending on a fork refers to is not read)
+                if self.hidden(tid) || self.pending(tid).is_err() {
                     continue;
                 }
                 if page.backlinks.len() == limit {
@@ -125,6 +126,7 @@ impl ReadOnly {
 impl Reader<'_> {
     /// Whether `holder`'s `holds.0` holds a strong to `t`, as the acting thing reads it.
     fn holds_strong(&mut self, holder: Tid, t: Tid, on: &Ak) -> Result<bool> {
+        self.pending(holder)?;
         if self.hidden(holder) {
             return Ok(false);
         }

@@ -383,10 +383,10 @@ impl ReadOnly {
             let mut r = ra.on(l.engine());
             // the commit's aspects at `a` the caller may read: judged from the commit, never from
             // the whole scope
-            let at = |r: &Reader<'_>, t: Tid, k: &Ak| !r.hidden(t) && a.holds(t, k);
+            let at = |r: &Reader<'_>, t: Tid, k: &Ak| ra.shows(r.e, &t) && a.holds(t, k);
             match fired {
                 Some(mut row) => {
-                    row.parts.retain(|p| !r.hidden(p.tid));
+                    row.parts.retain(|p| ra.shows(r.e, &p.tid));
                     if !row.parts.iter().any(|p| at(&r, p.tid, &p.ak)) {
                         return Ok(None);
                     }
@@ -405,6 +405,12 @@ impl ReadOnly {
         Ok(c.map(|c| c.reporting(self)))
     }
 
+    /// `listed_commit` at this engine.
+    pub(crate) fn listed_here(&self, a: &Address, id: CommitId) -> Result<Option<Commit>> {
+        self.reads_all(a)?;
+        self.commit_told_here(a, id, None)
+    }
+
     /// Commit `id` as listed at `a` now; `None` when it is not listed there.
     fn listed_commit(&self, a: &Address, id: CommitId) -> Result<Option<Commit>> {
         if self.remote("commit")? {
@@ -412,7 +418,7 @@ impl ReadOnly {
             return Ok(c.map(|c| c.reporting(self)));
         }
         self.track_commits(a, Some(id))?;
-        self.commit_told_here(a, id, None)
+        self.listed_here(a, id)
     }
 }
 
@@ -519,8 +525,8 @@ impl Osis {
 
 /// Commit `id` read in `r`, every listed part the reader may read; `None` when not held.
 fn commit_in(r: &mut Reader<'_>, id: CommitId) -> Result<Option<Commit>> {
-    let acting = r.acting;
-    let shown = move |e: &mut osis_engine::Engine, t: &Tid| acting.is_none_or(|a| e.readable_by(&a, t));
+    let ra = crate::read::ReadAs { limit: r.limit, acting: r.acting };
+    let shown = move |e: &mut osis_engine::Engine, t: &Tid| ra.shows(e, t);
     let limit = r.limit;
     match r.e.commit_row(&id.0, &shown, limit)? {
         Some(row) => commit_of(r, &mut Relations::default(), row, limit).map(Some),
@@ -640,7 +646,7 @@ impl crate::handle::ReadOnly {
         let (cut, limit) = (limit > COMMIT_PAGE, limit.min(COMMIT_PAGE));
         self.locked(|l| {
             let mut r = ra.on(l.engine());
-            let shown = move |e: &mut osis_engine::Engine, t: &Tid| ra.acting.is_none_or(|a| e.readable_by(&a, t));
+            let shown = move |e: &mut osis_engine::Engine, t: &Tid| ra.shows(e, t);
             let (mut commits, mut more, mut used, mut from) = (Vec::new(), false, 0usize, q.from.into());
             let mut rel = Relations::default();
             // a fire's versions: each read as written, on the one aspect `aks` holds (none when the
@@ -699,7 +705,7 @@ impl crate::handle::ReadOnly {
     /// The held commits validly touching `scope`, newest first, with relations judged over every
     /// held commit that can revert one of them (on their `Engine::revert_reach`).
     fn found(&self, scope: &Scope) -> Result<Vec<Found>> {
-        let aks = self.scope_aspects(scope)?;
+        let aks = self.address_aspects(&Address::Writes(scope.clone()))?;
         let found = self.engine(|e| {
             let base = e.held_commits(&aks);
             let touched: BTreeSet<(Tid, Ak)> = base.iter().flat_map(|c| e.revert_reach(&c.id)).collect();
@@ -764,8 +770,14 @@ impl crate::handle::ReadOnly {
         }
     }
 
+    /// `Pending` where a thing of `a` is pending on a fork here.
+    fn reads_all(&self, a: &Address) -> Result<()> {
+        self.read_local(|r| a.things().into_iter().try_for_each(|t| r.pending(t)))
+    }
+
     /// The aspects an address lists at.
     fn address_aspects(&self, a: &Address) -> Result<Vec<(Tid, Ak)>> {
+        self.reads_all(a)?;
         match a {
             Address::Writes(s) => self.scope_aspects(s),
             Address::Fired(t, ak) | Address::Versions(t, ak, _) => Ok(if ak.signal() && !self.read_local(|r| r.hidden(*t)) { vec![(*t, ak.clone())] } else { Vec::new() }),

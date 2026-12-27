@@ -350,11 +350,11 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
         method::GET => on(args, |(t, k, p): (Tid, Ak, Path)| Ok(h.read_local(|r| r.get_path(t, &crate::DynamicAspectKey::untyped(k), &p)))),
         method::ASPECTS => thing(h, args, |r, t| r.aspects(t)),
         method::HAS_CONTENT => thing(h, args, |r, t| r.knows(t)),
-        method::GRANTS => thing(h, args, |r, t| Ok(r.grants(t))),
+        method::GRANTS => thing(h, args, |r, t| r.grants(t)),
         method::ROLE_ON => thing(h, args, |r, t| r.role_on(t)),
-        method::ACTORS => thing(h, args, |r, t| Ok(crate::share::actors_in(r, t))),
-        method::CREATED => thing(h, args, |r, t| Ok(r.created(t))),
-        method::CHANGED => thing(h, args, |r, t| Ok(r.changed(t))),
+        method::ACTORS => thing(h, args, |r, t| crate::share::actors_in(r, t)),
+        method::CREATED => thing(h, args, |r, t| r.created(t)),
+        method::CHANGED => thing(h, args, |r, t| r.changed(t)),
         method::UNDO_TARGET | method::REDO_TARGET => on(args, |(scope,): (crate::Scope,)| if method == method::UNDO_TARGET { h.undo_target(&scope) } else { h.redo_target(&scope) }),
         method::STATUS => on(args, |()| h.locked(|l| crate::syncing::status_in(l, h.acting))),
         method::NOW => on(args, |()| h.now()),
@@ -364,7 +364,7 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
             Ok(())
         }),
         method::LISTING => on(args, |(a, q): (Address, crate::CommitQuery)| Ok(fitted(h.listing_here(&a, &q, limit)?, limit))),
-        method::LISTED_COMMIT => on(args, |(a, id): (Address, crate::CommitId)| h.commit_told_here(&a, id, None)),
+        method::LISTED_COMMIT => on(args, |(a, id): (Address, crate::CommitId)| h.listed_here(&a, id)),
         method::MAKE_LINK => on(args, |(t, role, admin, until, single_use): (Tid, crate::Role, Tid, Option<crate::Time>, bool)| h.make_link(t, role, admin, crate::LinkOpts { until, single_use })),
         method::LOCATOR => on(args, |(t,): (Tid,)| h.locator(t)),
         method::BACKLINKS => on(args, |(t, q): (Tid, crate::BacklinkQuery)| h.backlinks(t, &q)),
@@ -640,8 +640,8 @@ fn watch(l: &mut Locked, ra: ReadAs, w: Watched, limit: usize) -> Result<(Value,
             (Value::List(first), Filter::Thing(t), tell)
         }
         Watched::Grants(t) => {
-            let first = r.grants(t).to_wire();
-            let tell = told_on_change(&first, source, |d| matches!(d, Delivery::Grants | Delivery::Due), move |db| Ok(db.read_as().read(db, |r| r.grants(t)).to_wire()));
+            let first = r.grants(t)?.to_wire();
+            let tell = told_on_change(&first, source, |d| matches!(d, Delivery::Grants | Delivery::Due), move |db| Ok(db.read_as().read(db, |r| r.grants(t))?.to_wire()));
             (first, Filter::Grants(t), tell)
         }
         Watched::Status => {
