@@ -40,7 +40,7 @@ Other:
 ## API behaviours
 - Chat between synced nodes: a deletion reaching a new node; a participant kicked while offline has its late post refused, and gets it back when added again.
 - Revoking a node while a link stands: the list returned is not empty, the revoked node can still join by it, and no longer after `end_link`.
-- Redeeming after a joiner left, after a node revoke, with a wrong target, with a stalled pull, with one peer refusing.
+- Redeeming after a joiner left, after a node was revoked, with a wrong target, with a stalled pull, with one peer refusing.
 - Tracked reads of `role_on`, `holders`, `backlinks` and `stream` at a connected node.
 
 ## Work at n and 10n

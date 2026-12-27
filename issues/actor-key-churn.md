@@ -1,5 +1,5 @@
-# A large grants costs every reader
-> Summary: Every reader of a thing takes every seal of each of its rotations, so revoking one of m actors costs the network m squared, and a node joining judges the whole grants before it reads the newest page.
+# Many grants on a thing cost every reader
+> Summary: Every reader of a thing takes every seal of each of its rotations, so revoking one of m actors costs the network m squared, and a node joining judges all role commits before it reads the newest page.
 > Priority: low
 > Tags: sync, engine, keys
 

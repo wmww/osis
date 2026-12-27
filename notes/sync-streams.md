@@ -23,7 +23,7 @@ From one source at a time per blob, and once per blob whatever units carry it. A
 No entry crosses a connection twice (spec/sync-streams.md §4 Reports). Both sides count the same sends, from a point in the log checked on that connection.
 
 ## Refusals, full and room marks
-- A refusal stands only on its ground. For a bad stamp it ends when the grants that refused it moves or the entry comes again. Role entries are fetched before all else, and a stamp waits for its own source's, so no stamp is judged by a thing's grants its source knows to be old.
+- A refusal stands only on its ground. For a bad stamp it ends when the grants that refused it move or the entry comes again. Role entries are fetched before all else, and a stamp waits for its own source's, so no stamp is judged by grants its source knows to be old.
 - **Full**: nothing is kept per refused entry. Each source that offered something refused gets one mark, and the unit is read again from the start there once room comes. Keeping refused IDs is unbounded, and one mark for the unit would read it again at every source.
 
 ## Pulled from the start

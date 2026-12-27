@@ -62,7 +62,7 @@ Define the facade as the sync modules' own `Ground` traits, each implemented in 
 
 ## Rejected
 - **Sync's tables out of osis-store** (the node log, per-peer records). The claim that they bring the osis-blob dependency is wrong: the ciphertext door names `Unit` too. Moving them needs the store's raw catalog rows public, the log's mark of having drawn an incarnation still in the pager, and 43 methods declared again in traits, as another crate cannot add methods to `Transaction`: more code and a wider store for a tidier crate list.
-- **Merge engine and sync.** Revokes the facade's `pub` and nothing else; loses the compiler's word that sync holds no plaintext.
+- **Merge engine and sync.** Removes the facade's `pub` and nothing else; loses the compiler's word that sync holds no plaintext.
 - **Split the engine into crates by layer now** (a facts crate under a rules crate). The right end state, but today `engine/mod.rs` alone names upper modules 160 times **m**; cutting first means a facade as wide as sync's. Look again after item 2.
 - **A crate for memo, a crate for paged states.** Both are already clean modules; a crate buys build time only.
 - **Merge the small crates** (commit, blob, proto, keys). They are small because they are clear.

@@ -6,7 +6,7 @@ Spec: spec/sync-opens.md. State: the module docs of core/sync/src/opens/ (mod, p
 **Principle**: what a peer is served follows from what it proved on this connection and the grants held here now, judged again as either moves. No word of the peer's decides it, and no record does: a record only saves saying again what both know.
 
 ## Roles
-- **A peer counts as every actor whose grants give read to one it proved**, so an account's devices prove the account once, and a revoked node costs the others nothing: no proof is asked again, nothing is taken back and named again (`rotation::`).
+- **A peer counts as every actor whose grants give read to one it proved**, so an account's nodes prove the account once, and a revoked node costs the others nothing: no proof is asked again, nothing is taken back and named again (`rotation::`).
 - **Each side of a fork is judged whole by itself.** A role put together from a path on one side and a grant on the other is nobody's.
 - A blind store serves by every side, so it keeps what any side needs (notes/forks.md, Blind stores).
 

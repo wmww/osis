@@ -25,7 +25,7 @@ So the guards below are mostly oracles made unconditional, in the way `memo::Che
 **Owed.** With the one driver of the transaction's end (issues/verdict-remnants.md): `Verdicts` gains "set aside until an input it read moves", in place of `Core::covers_aside`, `drops_aside` and the retry of a failed key at every input. A policy count of unguarded `loop`s only falls.
 
 ### 3. A ledger of AEAD use: built
-In `osis_crypto::aead`. It found no reuse. Planted, it finds the history entry of the first design. It sees two seals in one process alone: one key and nonce used before and after a restart of the process are never compared.
+In `osis_crypto::aead`. It found no reuse. Planted, it finds the history entry of the first design. It sees two encryptions in one process alone: one key and nonce used before and after a restart of the process are never compared.
 
 ### 4. Reopen is a no-op: built in the engine
 **What.** `Engine::standing`, generated from `group::indexes!`, `tables!` and the fields of `Core`; compared after every commit of every history, and one node at each rest of a keys world (notes/test-harnesses.md, Opened again).

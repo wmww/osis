@@ -3,7 +3,7 @@
 > Priority: critical
 > Tags: perm, sync, security, spec
 
-**Smallest known case** (roles-model `what_takes_two_steps_is_read_as_may`, which asserts today's wrong outcome): Alice and Eve revoke each other from A. On her side Eve revokes Frank. On hers Alice lets Dave in, and Frank, still in there, revokes him. No side gives Dave a role: Alice's side revoked him, Eve's never let him in. The open reading gives him one, as "Dave is in only where Frank's revoke falls, and there Alice's grant falls too" takes more than one step to see.
+**Smallest known case** (roles-model `what_takes_two_steps_is_read_as_may`, which asserts today's wrong outcome): Alice and Eve revoke each other from A. On her side Eve revokes Frank. On hers Alice lets Dave in, and Frank, who has his role there still, revokes him. No side gives Dave a role: Alice's side revoked him, Eve's never let him in. The open reading gives him one, as "Dave is in only where Frank's revoke falls, and there Alice's grant falls too" takes more than one step to see.
 
 A role put together from sides that differ in two contested grants is given as well (notes/forks.md, Blind stores).
 

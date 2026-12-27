@@ -1,5 +1,5 @@
 # Convergence: one principle for judging again
-> Summary: Why nodes come to hold alike: every refusal is a verdict judged again when an input moves, against a row for every entry a source shows. What Convergence promises, when a drop is final, what rows and positions must remember, how an ended role is learned of what ends it, costs, models.
+> Summary: Why nodes come to hold alike: every refusal is a verdict judged again when an input moves, against a row for every entry a source shows. What Convergence promises, when a drop is final, what rows and positions must remember, how a party learns what ended its role, costs, models.
 
 ## The principle
 **What a node holds of a unit is a function of what it holds and what its sources show now.** Every refusal (an entry declined, a body dropped, a section left sealed, a stamp refused) is a verdict, never an event. When an input moves it is judged again, against every entry a source still shows. So a refusal is final only while its inputs stand, and data is gone only when no honest node in reach shows it.

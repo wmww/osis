@@ -1,5 +1,5 @@
 # A reader with may-grant can force rotations
-> Summary: A reader that may grant can cost a thing a rotation per sync pass, by granting a fresh actor with a sealed key sealed to a key that is no longer current, or by freezing a derived thing at a key that is not the derived one.
+> Summary: A reader that may grant can cost a thing a rotation per sync pass, by granting a fresh actor with a seal to a key that is no longer current, or by freezing a derived thing at a key that is not the derived one.
 > Priority: low
 > Tags: keys, security
 

@@ -1,4 +1,4 @@
-# grants of a thing's grants not shown reads as an empty one
+# `grants` reads as empty where a thing's grants are not shown
 > Summary: `grants(t)` is empty both for a thing nobody holds a role on and for one whose grants this node is not shown.
 > Priority: low
 > Tags: api, osis

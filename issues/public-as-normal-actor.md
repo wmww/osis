@@ -51,5 +51,5 @@ Core must not restrict sound, consistent actor behavior just because some grants
   - Update doc comments on `ActorKind::Public` and `Osis::grant` (remove the read-only / no-`may_grant` restriction).
 
 ### 3. Tests and model
-- **`core/perm` and `core/test/roles-model`**: test paths through `the public` at `write`, `admin`, and `may_grant`; transitive paths `the public -> M -> T`; explicit lowering/revoke of `(Actor::PUBLIC, T)` (including via `the public`'s own `admin` grant); forks around backdated public-admin lowerings; refusal of self-revoke on `Actor::PUBLIC`.
+- **`core/perm` and `core/test/roles-model`**: test paths through `the public` at `write`, `admin`, and `may_grant`; transitive paths `the public -> M -> T`; explicitly lowering or revoking `(Actor::PUBLIC, T)` (including via `the public`'s own `admin` grant); forks around backdated public-admin lowerings; refusal of self-revoke on `Actor::PUBLIC`.
 - **`core/engine`, `core/sync`, `core/osis`**: replace the refusal assertions in `core/osis/tests/it/sync.rs` with end-to-end tests for public `write`, `admin`, `may_grant`, minting with `Tid::PUBLIC` as mint admin, blind-store stamping/deleting through `the public`, and refusing `leave` on `Tid::PUBLIC`.

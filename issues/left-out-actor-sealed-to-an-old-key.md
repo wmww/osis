@@ -75,7 +75,7 @@ No, short of giving up on what loops give. People need them where two things eac
 - One key for the whole loop, or sealing to its direct readers everywhere, still needs a writer to know there is a loop: the first example is one that does not.
 - The second example has no loop. So the clause for keys not heard of stays whatever becomes of loops; without them the names, leading back and the waiting rounds would go.
 
-## A revoke the boxer has not heard
+## A revoke the sealing writer has not heard
 A key k has no seal for reader P, its author lacking P's making. An admin that has not heard of k revokes P. B holds k and not the revoke, and seals k to P: P opens what was written under k, which it never could (`late`). This is no leak: nothing B holds or can ask about says P is out. The spec should say that Revoked readers stop counts from when the writer holds the revoke, for earlier writes under a current key too.
 
 Not modelled: floors beside names, derived keys, a node choosing another side midway (names are read alike on both, so nothing should change), parts dropped at some nodes and not at others.

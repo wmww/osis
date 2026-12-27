@@ -24,7 +24,7 @@ Blocked by issues/left-out-actor-sealed-to-an-old-key.md, whose rule makes a sea
 
 Then a missing seal is added once a pass over the sources connected now has ended (what a leave waits on already, spec/sync-set.md §3 Release), at once with none. This wait only saves seals that others are adding, or at keys being replaced. Two things go on waiting for the complete pass: rotations, history and snapshots; and a seal to an actor told of and not heard of.
 
-A revoke the boxer has not heard is no reason to wait longer (that issue, A revoke the boxer has not heard).
+A revoke the sealing writer has not heard is no reason to wait longer (that issue, A revoke the sealing writer has not heard).
 
 A trial that added seals with no wait at all passed the seed's history and 16 others. It broke one test, engine `keys::a_writer_that_opens_no_current_key`, which counts on the wait. The direction itself is not built. A short race may be left, where the reader's pass ends before the writer's pass over its connected sources.
 

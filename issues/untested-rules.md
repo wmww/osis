@@ -12,7 +12,7 @@ Swept whole: osis-base, osis-commit, osis-proto, osis-blob, osis-store, osis-tra
 ## osis-crdt
 - `codec.rs` `derived_ok`'s deletion clause: a snapshot whose deletion is stamped `Derived`.
 - `stream.rs`: where a page is cut, and how records are grouped.
-- `delta.rs`: the key and dot clauses of a revoke's match.
+- `delta.rs`: the key and dot clauses of a removal's match.
 - Not read through: `held.rs` `h.wins`, `row_pages.rs` `nest`, `page_view.rs`'s graft reset, `page_join.rs` `x < c`.
 
 ## osis-transport
