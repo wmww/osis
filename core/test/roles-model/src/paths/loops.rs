@@ -393,7 +393,7 @@ pub fn sides_of(w: &World, rules: &Rules, held: &Set) -> Sides {
 }
 
 /// A removal, a leave, a close, or a write putting an end: what can strike an act.
-fn takes(w: &World, i: Id) -> bool {
+pub fn takes(w: &World, i: Id) -> bool {
     if only_gives(w, i) {
         return false;
     }

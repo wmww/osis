@@ -244,7 +244,7 @@ pub fn compare(w: &World, v: &View, inp: &Input, p: &Paths) -> Option<String> {
             return Some(format!("part {i}: model applies {a}, here {b}"));
         }
         // (a giving that only gives has an idle act more in either: what an act needing admin in its place would do)
-        let a = word[0].1 && !bare || word[1].1 && !w.unlisted.contains(&i);
+        let a = word[0].1 && !bare || word[1].1 && loops::takes(w, i);
         let here = acts.get(id).is_some_and(|x| x.contains(&Some(Verdict::Open)));
         if !finalize && a != here {
             let mine: Vec<_> = inp.ids.iter().filter_map(|(i, id)| Some((i, acts.get(id)?))).collect();
