@@ -165,5 +165,5 @@ Without vouching, the search of that study fails only where vouching is what is 
 - Vouching together with flags, ends, closes and keys.
 
 ## For Tess
-- May a pair's own way to give way (vision/forks.md, Harm scope) shrink to nodes on a side?
+- A pair's own way to give way: issues/one-of-a-pair-concedes.md.
 - May the may-grant condition go?

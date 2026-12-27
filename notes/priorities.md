@@ -20,6 +20,8 @@ Main has the keys design and permissions units: one read key a thing, actors who
    - a removal undoes what the removed actor granted on things the remover does not sync, or its making of an actor (issues/removal-undoes-grants-on-things-not-synced.md);
    - of two admins removing one actor apart, the later one's list alone keeps what the earlier's named;
    - a grant kept back and named by a friend counts (issues/a-grant-kept-back-and-named-counts.md).
+
+   Modelled with it: one party of a fork settling it for everyone by withdrawing its own removal (issues/one-of-a-pair-concedes.md), as vision/forks.md has it.
 4. **Vision's words**, in one pass with nothing else in flight: revoke (issues/rename-removal-to-revoke.md), seal (issues/rename-boxed-and-actor-key-to-seal.md), node root (issues/rename-node-thing-to-node-root.md), and grants for roster, the aspect included (vision/permissions.md).
 
 **Bring it to Tess** when a rule needs something vision/ does not say or contradicts, when a promise would have to be weakened, or when a fix adds a mechanism.
@@ -47,15 +49,14 @@ Not before alpha: recovery, waking phones, schema templates, slimmer things (not
 
 ## Waiting on Tess
 None blocks the work above. Most important first; each issue gives the choice and its cost.
-1. **How one of a pair gives way** (notes/studies/removal-judgement.md, What users lose): Bob and Carol removed each other, and Bob wants to let Carol have the thing. vision/forks.md (Harm scope) lets him settle it for every node. With the walk replaced it reaches only nodes that hold a side; the rest still ask, unless an admin outside the pair settles it. Three ways to keep it let removed admins back in.
-2. **Retained copies**: a removal may let the removed party keep a read-only copy (spec/keys.md §13). Vision does not ask for it. Keep it, or always erase?
-3. **What may cost more with what is held** (issues/work-grows-past-change.md): removing someone, changing keys. Allowed, or a goal to build to?
-4. **How much others can make a node store** (notes/resource-limits-design.md, Questions for Tess).
-5. **Deleted entries leave a trace for good** (issues/zero-growth.md): accept it, or pay for removing it?
-6. **When a fork ends for everyone** (issues/fork-ends-when-a-party-is-removed-everywhere.md): the removed party can reopen it as vision has it.
-7. **A leaving node trusts one reader** to have its last writes (issues/leaving-node-trusts-one-reader.md): promise less?
-8. **A link's target** is fixed when the link is made. Should it be changeable?
-9. **Vision edits** (issues/vision-inconsistencies.md).
+1. **Retained copies**: a removal may let the removed party keep a read-only copy (spec/keys.md §13). Vision does not ask for it. Keep it, or always erase?
+2. **What may cost more with what is held** (issues/work-grows-past-change.md): removing someone, changing keys. Allowed, or a goal to build to?
+3. **How much others can make a node store** (notes/resource-limits-design.md, Questions for Tess).
+4. **Deleted entries leave a trace for good** (issues/zero-growth.md): accept it, or pay for removing it?
+5. **When a fork ends for everyone** (issues/fork-ends-when-a-party-is-removed-everywhere.md): the removed party can reopen it as vision has it.
+6. **A leaving node trusts one reader** to have its last writes (issues/leaving-node-trusts-one-reader.md): promise less?
+7. **A link's target** is fixed when the link is made. Should it be changeable?
+8. **Vision edits** (issues/vision-inconsistencies.md).
 
 Smaller ones carry the tag `tess-call`.
 
