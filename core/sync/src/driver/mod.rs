@@ -764,6 +764,11 @@ impl Node {
             osis_base::costs::scoped("status", || self.status.moved(&self.driver.sessions, &self.opens, &m));
             if let Some(c) = m.conn() {
                 self.driver.dials.sharing(c, self.opens.shares_any(c));
+                if let Moved::Taken(..) = &m
+                    && let Some((Some(node), _)) = self.opens.peer(c)
+                {
+                    self.driver.dials.paired(c, node, self.mono);
+                }
             }
             self.streams.moved(&mut cx, &mut self.driver.sessions, &self.opens, m, &mut self.driver.reported);
         }
@@ -774,8 +779,6 @@ impl Node {
     /// A connection ended: its last bytes go (before the close, `apply`), its members leave.
     /// Connection `conn` ended or its dial failed, `why` (a module's own reason first).
     fn closed(&mut self, conn: ConnId, why: &str, out: &mut Vec<Out>) {
-        // a dial that lost its pair to a live connection is held by it (spec/sync-opens.md §1)
-        let lost = self.opens.lost_to(conn).filter(|w| self.driver.sessions.get(*w).is_some());
         let to = self.driver.dials.dialed_to(conn).map(|a| osis_blob::address_to_text(&a));
         let detail = match (self.driver.sessions.get(conn), to) {
             (Some(s), to) => format!("{} closed: {}{}", conn_name(conn), s.closing().unwrap_or(why), to.map(|t| format!(" (dialed {t})")).unwrap_or_default()),
@@ -786,7 +789,10 @@ impl Node {
             log_conn(&detail);
         }
         let s = self.driver.sessions.remove(conn);
-        self.driver.dials.ended(conn, lost, self.mono);
+        if let Some((Some(node), _)) = self.opens.peer(conn) {
+            self.driver.dials.proved(conn, node);
+        }
+        self.driver.dials.ended(conn, self.mono);
         if self.driver.clients.remove(&conn) && s.is_none() {
             self.driver.port.push(PortEvent::Closed(conn));
         }

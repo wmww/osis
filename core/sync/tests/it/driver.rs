@@ -77,7 +77,7 @@ fn a_redemption_dials_its_sharer_at_once() {
     let mut d = Dials::default();
     d.hint(&[addr(1)], T0);
     let (c, _) = d.dial(T0, MAX_PEERS).remove(0);
-    d.ended(c, None, T0);
+    d.ended(c, T0);
     d.changed(T0, false);
     assert!(d.dial(T0, MAX_PEERS).is_empty(), "waits out the pause");
     d.changed(T0, true);
@@ -93,9 +93,9 @@ fn a_redemption_outlives_the_dial_it_found_under_way() {
     let (c, _) = d.dial(T0, MAX_PEERS).remove(0);
     d.changed(T0, true);
     assert!(d.dial(T0, MAX_PEERS).is_empty(), "one dial at a time");
-    d.ended(c, None, T0);
+    d.ended(c, T0);
     let (c, _) = d.dial(T0, MAX_PEERS).remove(0);
-    d.ended(c, None, T0);
+    d.ended(c, T0);
     assert!(d.dial(T0, MAX_PEERS).is_empty(), "waits out the pause");
 }
 
@@ -481,7 +481,7 @@ fn candidates_dial_by_priority() {
     t.set(SID, vec![]);
     d.settle_peers(&mut t, T0);
     assert_eq!(d.state(&addr(3).key), Some(State::Dialing(ConnId(1))), "kept while its dial lasts");
-    d.ended(ConnId(1), None, T0);
+    d.ended(ConnId(1), T0);
     assert_eq!(d.state(&addr(3).key), None, "no reason left: forgotten");
 }
 
@@ -496,7 +496,7 @@ fn an_entry_hides_no_other_of_its_key() {
     d.settle_peers(&mut t, T0);
     let mut at = || {
         let (c, a) = d.dial(T0, MAX_PEERS).pop().expect("due");
-        d.ended(c, None, T0);
+        d.ended(c, T0);
         a
     };
     assert_eq!(std::collections::BTreeSet::from([at(), at()]), [bogus, honest].into());
@@ -523,7 +523,7 @@ fn a_dial_ending_a_pause_after_it_is_due_at_once() {
     d.configure(&[addr(1)], T0);
     let (c, _) = d.dial(T0, MAX_PEERS).remove(0);
     let at = Mono(T0.0 + REDIAL_MS);
-    d.ended(c, None, at);
+    d.ended(c, at);
     assert_eq!(d.dial(at, MAX_PEERS).len(), 1);
 }
 
@@ -566,7 +566,7 @@ fn a_quiet_candidate_waits_for_a_change() {
     let mut d = Dials::default();
     d.configure(&[addr(1), addr(2)], T0);
     let cs: Vec<ConnId> = d.dial(T0, MAX_PEERS).into_iter().map(|(c, _)| c).collect();
-    d.ended(cs[0], None, at(10));
+    d.ended(cs[0], at(10));
     d.up(cs[1]);
     d.closed_quiet(cs[1], at(10));
     d.tick(at(REDIAL_MS));
@@ -602,7 +602,7 @@ fn due_dials_take_turns() {
         let (c, a) = d.dial(now, 1).remove(0);
         seen.push(a.key);
         now = Mono(now.0 + DIAL_TIMEOUT_MS);
-        d.ended(c, None, now);
+        d.ended(c, now);
         d.tick(now);
     }
     seen.sort();
@@ -618,13 +618,45 @@ fn a_lost_dial_waits_for_the_winner() {
     let (c, _) = d.dial(T0, MAX_PEERS)[0].clone();
     d.up(c);
     let winner = ConnId(ConnId::ACCEPTED | 5);
-    d.ended(c, Some(winner), T0);
+    d.paired(winner, node(&addr(7).key), T0);
+    // it lost before it took a record: what it proved is told as it ends
+    d.proved(c, node(&addr(7).key));
+    d.ended(c, T0);
     assert_eq!(d.state(&addr(1).key), Some(State::Held(winner)));
     d.changed(Mono(T0.0 + 20), false);
     d.tick(Mono(T0.0 + 10 * REDIAL_MS));
     assert!(d.dial(Mono(T0.0 + 10 * REDIAL_MS), MAX_PEERS).is_empty());
-    d.ended(winner, None, Mono(T0.0 + 10 * REDIAL_MS));
+    d.ended(winner, Mono(T0.0 + 10 * REDIAL_MS));
     assert_eq!(d.dial(Mono(T0.0 + 10 * REDIAL_MS), MAX_PEERS).len(), 1);
+}
+
+// spec/sync-opens.md §1 (one connection per pair): a node known by two keys, one in its dial list and one it
+// announces on the LAN, that dials this one too is dialed by neither key while any connection of it lasts,
+// though the winner lost in turn, and though the peer's close of the earlier came before this side judged the pair.
+#[test]
+fn a_node_known_by_two_keys_is_dialed_by_neither_while_connected() {
+    let later = |n: u64| Mono(T0.0 + n * REDIAL_MS);
+    let mut d = Dials::default();
+    d.configure(&[addr(1)], T0);
+    let (list, _) = d.dial(T0, MAX_PEERS).remove(0);
+    d.up(list);
+    d.paired(list, node(&addr(7).key), T0);
+    d.offer(Why::Discovered, addr(2), T0);
+    let (lan, _) = d.dial(T0, MAX_PEERS).remove(0);
+    d.up(lan);
+    // the peer closed the earlier first
+    d.ended(list, T0);
+    d.paired(lan, node(&addr(7).key), T0);
+    // the peer's own dial takes the pair
+    let theirs = ConnId(ConnId::ACCEPTED | 5);
+    d.paired(theirs, node(&addr(7).key), T0);
+    d.ended(lan, T0);
+    for n in 1..4 {
+        d.tick(later(n));
+        assert_eq!(d.dial(later(n), MAX_PEERS), []);
+    }
+    d.ended(theirs, later(4));
+    assert_eq!(d.dial(later(4), MAX_PEERS).len(), 2);
 }
 
 // spec/sync-transport.md §4 (dialing): what a node remembers of its discoveries is bounded: past
@@ -656,7 +688,7 @@ fn work_at(n: u32) -> (u64, u64) {
     d.settle_peers(&mut t, T0);
     let conns: Vec<ConnId> = d.dial(T0, usize::MAX).into_iter().map(|(c, _)| c).collect();
     for c in conns {
-        d.ended(c, None, T0);
+        d.ended(c, T0);
     }
     let w0 = d.work().touched;
     for s in 1..100u64 {
@@ -858,11 +890,11 @@ fn a_failed_address_gives_way_to_the_next() {
     let urls = |v: Vec<(ConnId, Address)>| v.into_iter().map(|(c, a)| (c, a.url)).collect::<Vec<_>>();
     let first = urls(d.dial(T0, MAX_PEERS));
     assert_eq!(first.iter().map(|(_, u)| u.as_str()).collect::<Vec<_>>(), [stale.url.as_str()]);
-    d.ended(first[0].0, None, T0);
+    d.ended(first[0].0, T0);
     let second = urls(d.dial(T0, MAX_PEERS));
     assert_eq!(second.iter().map(|(_, u)| u.as_str()).collect::<Vec<_>>(), [configured.url.as_str()], "at once");
     d.up(second[0].0);
-    d.ended(second[0].0, None, T0);
+    d.ended(second[0].0, T0);
     assert!(d.dial(T0, MAX_PEERS).is_empty(), "a connection that ended waits a pause");
     let later = Mono(T0.0 + REDIAL_MS);
     d.tick(later);
@@ -893,7 +925,7 @@ fn dead_addresses_take_turns_at_the_redial_pace() {
         while let Some((conn, a)) = d.dial(now, MAX_PEERS).pop() {
             assert!(turn.len() < 3, "a turn dials each address once: {turn:?}");
             turn.push(a.url);
-            d.ended(conn, None, now);
+            d.ended(conn, now);
         }
         let quiet = Mono(now.0 + REDIAL_MS - 1);
         d.tick(quiet);

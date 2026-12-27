@@ -21,8 +21,11 @@
 //! its user's, and waits on whoever may answer it. A new address dials at once. Dials go out while fewer than
 //! `max_peers` connections it dialed share something or are
 //! being dialed, by priority, then the longest undialed first (no candidate starves the others of
-//! slots). Connections others made take none of them. A dialer whose connection lost the pair rule to another connection (`Opens::lost_to`)
-//! does not dial that peer while the winner lasts.
+//! slots). Connections others made take none of them.
+//!
+//! One node may be known by several keys (its dial list's, the one it announces on the LAN), and dial
+//! this one too. So a candidate remembers the node thing it last proved, and is not dialed while any
+//! connection of that node lasts (`paired`).
 //!
 //! Work follows change: the due candidates wait in priority order, the waiting ones by time, the
 //! quiet ones apart; a step with nothing due touches no candidate. A change moves the quiet
@@ -74,14 +77,14 @@ impl Why {
     }
 }
 
-/// Where a candidate stands.
+/// Where a candidate stands (`Dials::state`; kept as one of the first three).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     /// Not connected by a dial of its own.
     Idle,
     Dialing(ConnId),
     Up(ConnId),
-    /// Its dial lost the pair rule to this connection: not dialed while it lasts.
+    /// Its node is connected by this other connection: not dialed while that lasts.
     Held(ConnId),
 }
 
@@ -92,6 +95,8 @@ struct Cand {
     /// Its distinct addresses, each with the count of reasons giving it.
     addrs: BTreeMap<Address, usize>,
     state: State,
+    /// The node thing it proved on its last connection that kept a record.
+    node: Option<Tid>,
     /// Its last dial.
     last: Option<Mono>,
     /// Its connection closed sharing nothing: due only after a change.
@@ -263,8 +268,10 @@ pub struct Dials {
     /// Connections this node dialed, to their candidate.
     conns: BTreeMap<ConnId, [u8; 32]>,
     in_flight: BTreeSet<ConnId>,
-    /// Candidates held by a connection that won their pair.
-    held: BTreeMap<ConnId, BTreeSet<[u8; 32]>>,
+    /// Each node connected, by the connection of it that stays (spec/sync-opens.md §1 One connection per pair).
+    pairs: BTreeMap<Tid, ConnId>,
+    /// The candidates of each node, by what they proved (`Cand::node`).
+    of_node: BTreeMap<Tid, BTreeSet<[u8; 32]>>,
     /// Connections this node dialed whose shared set has a member.
     sharing: BTreeSet<ConnId>,
     /// Quiet candidates: due after the next change.
@@ -301,7 +308,7 @@ impl Dials {
             return;
         }
         let key = to.key;
-        let c = self.cands.entry(key).or_insert_with(|| Cand { why: BTreeSet::new(), addrs: BTreeMap::new(), state: State::Idle, last: None, quiet: false, failed: 0, wait: None });
+        let c = self.cands.entry(key).or_insert_with(|| Cand { why: BTreeSet::new(), addrs: BTreeMap::new(), state: State::Idle, node: None, last: None, quiet: false, failed: 0, wait: None });
         let before = c.address().cloned();
         // a node is found at one address, the last
         let found = if why == Why::Discovered { c.given(why) } else { Vec::new() };
@@ -343,9 +350,7 @@ impl Dials {
         let Some(c) = self.cands.get_mut(key) else { return };
         self.work.touched += 1;
         if c.why.is_empty() && c.state == State::Idle {
-            self.unwait(key);
-            self.quiet.remove(key);
-            self.cands.remove(key);
+            self.forget(key);
         } else if c.state == State::Idle {
             // its priority may have moved
             self.unwait(key);
@@ -463,60 +468,104 @@ impl Dials {
         }
     }
 
+    /// `conn`, whose peer proved `node`, is the one connection of the pair (the pair rule judged): no candidate
+    /// of that node is dialed while it lasts.
+    pub fn paired(&mut self, conn: ConnId, node: Tid, now: Mono) {
+        self.proved(conn, node);
+        self.pairs.insert(node, conn);
+        self.reschedule(&node, now);
+    }
+
+    /// The peer on `conn` proved `node`: known of its candidate from then on, a connection that lost its pair
+    /// included.
+    pub fn proved(&mut self, conn: ConnId, node: Tid) {
+        if let Some(key) = self.conns.get(&conn).copied()
+            && let Some(c) = self.cands.get_mut(&key)
+            && let old = c.node.replace(node)
+            && old != Some(node)
+        {
+            if let Some(old) = old {
+                self.unlist(&old, &key);
+            }
+            self.of_node.entry(node).or_default().insert(key);
+        }
+    }
+
     /// A connection ended (or a dial failed): its candidate is idle again, due by the redial
-    /// rule; one whose dial lost its pair to the live connection `lost_to` is held by it. The
-    /// candidates it held are idle again.
-    pub fn ended(&mut self, conn: ConnId, lost_to: Option<ConnId>, now: Mono) {
-        self.end(conn, lost_to, false, now);
+    /// rule. Where it was the one of its node, so are that node's other candidates.
+    pub fn ended(&mut self, conn: ConnId, now: Mono) {
+        self.end(conn, false, now);
     }
 
     /// A connection this node dialed closed sharing nothing (keep or close, spec/sync-opens.md
     /// §1): its candidate is quiet, dialed again after a change.
     pub fn closed_quiet(&mut self, conn: ConnId, now: Mono) {
-        self.end(conn, None, true, now);
+        self.end(conn, true, now);
     }
 
-    fn end(&mut self, conn: ConnId, lost_to: Option<ConnId>, quiet: bool, now: Mono) {
+    fn end(&mut self, conn: ConnId, quiet: bool, now: Mono) {
         self.in_flight.remove(&conn);
         self.sharing.remove(&conn);
-        for key in self.held.remove(&conn).unwrap_or_default() {
-            self.idle(key, now);
-        }
-        let Some(key) = self.conns.remove(&conn) else { return };
-        match (lost_to, self.cands.get_mut(&key)) {
-            (Some(w), Some(c)) => {
-                c.state = State::Held(w);
-                self.held.entry(w).or_default().insert(key);
-            }
-            (None, Some(c)) => {
-                if c.state == State::Dialing(conn) {
-                    c.failed = c.failed.wrapping_add(1);
-                    // the next address of this turn goes at once; the turn's end waits as any
-                    if c.failed % c.addrs.len().max(1) != 0 {
-                        c.last = None;
-                    }
+        if let Some(key) = self.conns.remove(&conn)
+            && let Some(c) = self.cands.get_mut(&key)
+        {
+            if c.state == State::Dialing(conn) {
+                c.failed = c.failed.wrapping_add(1);
+                // the next address of this turn goes at once; the turn's end waits as any
+                if c.failed % c.addrs.len().max(1) != 0 {
+                    c.last = None;
                 }
-                c.quiet = quiet;
-                self.idle(key, now);
             }
-            _ => {}
+            c.quiet = quiet;
+            c.state = State::Idle;
+            if c.why.is_empty() {
+                self.forget(&key);
+            } else {
+                self.schedule(key, now);
+            }
+        }
+        let node = self.pairs.iter().find(|(_, c)| **c == conn).map(|(n, _)| *n);
+        if let Some(node) = node {
+            self.pairs.remove(&node);
+            self.reschedule(&node, now);
         }
     }
 
-    fn idle(&mut self, key: [u8; 32], now: Mono) {
-        let Some(c) = self.cands.get_mut(&key) else { return };
-        c.state = State::Idle;
-        if c.why.is_empty() {
-            self.cands.remove(&key);
-            self.quiet.remove(&key);
-            return;
+    /// The candidates of `node` wait anew: it came to be connected, or is no more.
+    fn reschedule(&mut self, node: &Tid, now: Mono) {
+        for key in self.of_node.get(node).cloned().unwrap_or_default() {
+            self.schedule(key, now);
         }
-        self.schedule(key, now);
+    }
+
+    /// Candidate `key`, idle with no reason left, goes.
+    fn forget(&mut self, key: &[u8; 32]) {
+        self.unwait(key);
+        self.quiet.remove(key);
+        if let Some(node) = self.cands.remove(key).and_then(|c| c.node) {
+            self.unlist(&node, key);
+        }
+    }
+
+    fn unlist(&mut self, node: &Tid, key: &[u8; 32]) {
+        if let Some(x) = self.of_node.get_mut(node) {
+            x.remove(key);
+            if x.is_empty() {
+                self.of_node.remove(node);
+            }
+        }
+    }
+
+    /// The connection of candidate `c`'s node, if it is connected.
+    fn pair(&self, c: &Cand) -> Option<ConnId> {
+        self.pairs.get(&c.node?).copied()
     }
 
     /// An idle candidate waits for its next dial: a quiet one for a change; else at once if never
-    /// dialed, else `REDIAL_MS` after its last dial.
+    /// dialed, else `REDIAL_MS` after its last dial. One whose node is connected waits for nothing: the
+    /// end of that connection schedules it.
     fn schedule(&mut self, key: [u8; 32], now: Mono) {
+        let connected = self.cands.get(&key).is_some_and(|c| self.pair(c).is_some());
         let Some(c) = self.cands.get_mut(&key) else { return };
         if c.state != State::Idle {
             return;
@@ -525,6 +574,9 @@ impl Dials {
             if self.quiet.insert(key) {
                 self.work.touched += 1;
             }
+            return self.unwait(&key);
+        }
+        if connected {
             return self.unwait(&key);
         }
         let at = c.last.map_or(Mono(0), |t| t.after(REDIAL_MS));
@@ -579,7 +631,11 @@ impl Dials {
 
     /// Where candidate `key` stands (`None`: not a candidate).
     pub fn state(&self, key: &[u8; 32]) -> Option<State> {
-        self.cands.get(key).map(|c| c.state)
+        let c = self.cands.get(key)?;
+        Some(match (c.state, self.pair(c)) {
+            (State::Idle, Some(w)) => State::Held(w),
+            (s, _) => s,
+        })
     }
 
     /// The connections this node dialed, up or in flight.

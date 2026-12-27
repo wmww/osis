@@ -602,11 +602,6 @@ impl Opens {
         self.stamps.held.get(s).into_iter().flatten().filter(|id| !self.serves(**id, s)).filter_map(|id| self.on.get(id).copied()).collect()
     }
 
-    /// The connection that stays in place of `conn` (spec/sync-opens.md §1 One connection per pair).
-    pub fn lost_to(&self, conn: ConnId) -> Option<ConnId> {
-        self.conns.get(&conn)?.lost_to
-    }
-
     /// Moves at every change that could make a peer share something (§1 Redial).
     pub fn changed_end(&self) -> u64 {
         self.set.end()
