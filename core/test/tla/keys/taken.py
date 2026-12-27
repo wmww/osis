@@ -22,7 +22,20 @@ Rules, of what a node takes:
 Properties, at rest (nothing more to exchange):
   NoJunk    V and W never hold J
   Converge  V and W hold the same, and read as one that was given every honest commit
-Run: python3 taken.py   (all fails NoJunk; gives and drops fail Converge; granted passes)
+
+Then a commit signed through an actor N of M's (`nested`), whose hop inside N only N's permissions unit shows. R is E's
+removal of B as above, and stands; GG: B, not having heard, makes N an admin; NX: Nina, in N, removes C through N; H,
+an admin nobody lowered, holds those and not R, and RC removes D, naming NX. V holds R, and is offered the rest. It
+syncs N's unit where M reaches N:
+  gives   by a grant some pass applies, or that a commit taken and applied names
+  held    by any grant it took
+  Lands   V comes to hold RC, so D's removal
+
+And a stranger's leave of a grant it never had (`leave`): its path ends at the stranger, so holds no hop on M.
+  path    every hop of the stated path has a held grant write
+  rests   every grant it rests on has, the one a self-removal lowers among them (spec/validity.md §1.1)
+  NoJunk  it is not taken
+Run: python3 taken.py   (all and path fail NoJunk; gives and drops fail Converge, gives Lands; the others pass)
 """
 import itertools
 import sys
@@ -41,12 +54,22 @@ ORDER = list(C)
 HONEST = [c for c in ORDER if c != "J"]
 
 
-def walk(held):
+# as C, the author of NX acting through N
+NESTED = {
+    "G": ("A", (), {"B": "admin", "E": "admin", "H": "admin", "C": "read", "D": "read"}, (), None),
+    "R": ("E", ("G",), {}, ("B",), ()),
+    "GG": ("B", ("G",), {"N": "admin"}, (), None),
+    "NX": ("N", ("GG",), {}, ("C",), ()),
+    "RC": ("H", ("NX",), {}, ("D",), ()),
+}
+
+
+def walk(held, C=C):
     """(final roles, what some pass applied): a removal drops its actor's earlier commits its list leaves out."""
     dropped, ever = set(), set()
     while True:
         roles, applied, again = {"A": "admin"}, [], False
-        for c in ORDER:
+        for c in C:
             if c not in held or c in dropped:
                 continue
             author, _, grants, removes, named = C[c]
@@ -120,9 +143,41 @@ def run(rule):
     return f"{rule:8} pass ({len(seen)} states)"
 
 
+def nested(rule):
+    held = {"G", "R"}
+    while True:
+        roster = set(held)
+        if rule == "gives":
+            roster = walk(held, NESTED)[1]
+            while more := {n for c in roster for n in NESTED[c][1]} - roster:
+                roster |= more
+        reached = any("N" in NESTED[c][2] for c in roster)
+        new = set()
+        for c in NESTED.keys() - held:
+            author, names = NESTED[c][:2]
+            hop = author == "A" or any(author in NESTED[h][2] for h in held)
+            if set(names) <= held and hop and (author != "N" or reached):
+                new.add(c)
+        if not new:
+            break
+        held |= new
+    ok = "RC" in held and "D" not in walk(held, NESTED)[0]
+    return f"{rule:8} pass" if ok else f"{rule:8} FAILS Lands: V holds {sorted(held)} for good"
+
+
+def leave(rule):
+    # signed as Z's own thing: its key hop is that thing's record grant; no held write is on (Z, M)
+    rests = [True] + ([any("Z" in x[2] for x in C.values())] if rule == "rests" else [])
+    return f"{rule:8} FAILS NoJunk" if all(rests) else f"{rule:8} pass"
+
+
 if __name__ == "__main__":
     want = {"all": "NoJunk", "gives": "Converge", "drops": "Converge", "granted": "pass"}
     out = {r: run(r) for r in want}
     print("\n".join(out.values()))
     print("read with every honest commit:", walk(frozenset(HONEST))[0])
-    sys.exit(0 if all(w in out[r] for r, w in want.items()) else 1)
+    deep = {"gives": "Lands", "held": "pass"}
+    left = {"path": "NoJunk", "rests": "pass"}
+    outs, outl = {r: nested(r) for r in deep}, {r: leave(r) for r in left}
+    print("\n".join(["through an actor:", *outs.values(), "a stranger's leave:", *outl.values()]))
+    sys.exit(0 if all(w in o[r] for o, wants in ((out, want), (outs, deep), (outl, left)) for r, w in wants.items()) else 1)
