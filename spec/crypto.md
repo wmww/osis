@@ -1,12 +1,12 @@
 # Cryptography
-> Summary: Suite 1 and its derivations: the confidentiality properties, primitives, signatures, the key derivations (key actors, actor keys, derived keys, history, dedup), blobs and their wraps, sections and path entries, hashes and links, and algorithm agility.
+> Summary: Suite 1 and its derivations: the confidentiality properties, primitives, signatures, the key derivations (key actors, sealing keys, derived read keys, history, dedup), blobs and their wraps, sections and path entries, hashes and links, and algorithm agility.
 
 **Principle:** suite 1 fixes every algorithm and derivation; what is encrypted under which key is spec/keys.md's.
 
 **Properties**:
 - **Readers**: a reader learns only what it may read. Sharing one thing reveals no value of another; the things one commit writes show each other's readers that they were written together.
 - **Nothing guessable**: nothing on the wire derives from plaintext that could be guessed. Nothing a node retains once it has dropped purged content lets anyone, a reader included, confirm a guess of it, however low its entropy.
-- **Rosters**: who holds roles on a thing, and its key records, are under no key. An actor's are anyone's who knows its tid. Any other thing's are readable by every node that holds them: honest nodes hand them only to parties the roster names (spec/sync-opens.md §3), and the transport hides them on the way.
+- **Grants**: who holds roles on a thing, and its key records, are under no key. An actor's are anyone's who knows its tid. Any other thing's are readable by every node that holds them: honest nodes hand them only to parties the grants name (spec/sync-opens.md §3), and the transport hides them on the way.
 - **Secrets travel sealed**: no secret passes where a node without the keys meant to open it could read it. Secrets resist a future quantum attacker; signatures need not.
 - **Deleted stays deleted**: where the platform offers erasable key storage, a node that deleted honestly and is compromised later yields nothing of what it deleted; elsewhere, deleted data is unrecoverable through the platform's own storage. Purged content leaves another unit's stores once a writer of that unit's thing syncs with them (spec/history.md, Prompt).
 
@@ -16,10 +16,10 @@
   - Batch and single verification MUST agree.
 - **AEAD**: XChaCha20-Poly1305: 32-byte key, 24-byte nonce, 16-byte tag.
 - **Hash, KDF, MAC**: BLAKE3. `kdf(purpose, secret, input) = keyed_hash(derive_key("osis v1 " + purpose, secret), input)`; BLAKE3 XOF output where more than 32 bytes are needed.
-- **Sealed box**: hybrid KEM X25519 + ML-KEM-768 (FIPS 203).
+- **Sealing** to a public key: hybrid KEM X25519 + ML-KEM-768 (FIPS 203).
   - Sender: X25519 ephemeral exchange (reject a non-contributory result) giving `ss_x`, `ct_x` (the ephemeral public key); ML-KEM encapsulation giving `ss_m`, `ct_m`.
   - `K = derive_key("osis v1 hybrid kem", ss_x || ss_m || ct_x || ct_m || pk_x || pk_m)`.
-  - The payload is sealed under `AEAD_K` with nonce 0 and the box's AD. Box layout: spec/wire.md §7.
+  - The payload is sealed under `AEAD_K` with nonce 0 and the AD of what it is. Layout: spec/wire.md §7.
   - Public key `pk_x || pk_m` (spec/wire.md §3). It is valid iff `pk_x` is not of small order and `pk_m` passes the FIPS 203 encapsulation-key check. Nothing is sealed to an invalid one.
 - **Randomness**: OS CSPRNG.
 - Every hash osis computes itself is BLAKE3.
@@ -57,7 +57,7 @@ A `kdf` written with two arguments has empty input; a tid as input is its 15 byt
 - **Link**: (link content hash 32, blob ID 32, suite byte || blob key 33, prefix salt 16): what reads the blob; the salt is its writer's claim (spec/sync-store.md §1 Chunk reuse).
 
 ## 6. Agility
-- Public keys and sealed boxes are enums (`signing_key`, `kem_key`, `sealed`) with one case today. Cases are never removed; a new primitive is a new case.
+- Public keys and sealed payloads are enums (`signing_key`, `kem_key`, `sealed`) with one case today. Cases are never removed; a new primitive is a new case.
 - AEAD and KDF choices ride on the suite byte of wraps and links and the `suite` of a key record. Suite 1 is the only suite.
 - An unknown case or suite parks (spec/versioning.md §2).
-- A thing moves to a new suite by a rotation under it; old content stays under its suite. A key actor is replaced by granting a new one and removing the old.
+- A thing moves to a new suite by a rotation under it; old content stays under its suite. A key actor is replaced by granting to a new one and revoking the old one's grants.

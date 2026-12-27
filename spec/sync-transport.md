@@ -70,7 +70,7 @@ LAN discovery announces nothing stable across networks or meaningful to stranger
   - Only a local client dials one; a node never dials a `unix://` address taken from synced data.
   - A session on it is a **main session**, acting as the thing the node's main session acts as (Auth without secret); a session on any other transport never is, whatever key it presents.
 - **Client session**: a session on a keyed transport, whose dialer pinned the node's key, that sent a current bearer secret in Auth (spec/wire.md §11.2).
-  - The node acts as its client thing: it signs the session's commits as its node thing, stating a path through the client thing (spec/wire.md §4 field 2), and holds them to that thing's roles itself (receivers judge the stated path, spec/validity.md §1.4).
+  - The node acts as its client thing: it signs the session's commits as its node root, stating a path through the client thing (spec/wire.md §4 field 2), and holds them to that thing's roles itself (receivers judge the stated path, spec/validity.md §1.4).
   - A client's secret is never sent on another transport.
   - A client whose connection ended dials again with its session id unchanged, sends Auth, and resends each write that had no answer, marking it (Write nonces, below).
 - **Auth** (spec/wire.md §11.2): answered Reply `[0, []]`.

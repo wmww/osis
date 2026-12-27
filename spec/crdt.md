@@ -43,7 +43,7 @@ A **dot** `(source, counter)`, counter ≥ 1, identifies one write for good and 
   - A session-form commit carries its writes as its own. A snapshot carries them as foreign stamps (§8).
 - `Derived(dot)`: a synthetic source, made only by the register embedding (§7) for several identities out of one register write `dot`. No writer writes it. Its counters start at 1.
 - A commit writes in one form, marked once in its header (spec/commits.md §3).
-- Every write belongs to the author of its dot, for attribution, frontiers and un-merge. A `Derived` dot's write belongs to the author of the underlying dot.
+- Every write belongs to the author of its dot, for attribution, `Frontiers` and un-merge. A `Derived` dot's write belongs to the author of the underlying dot.
 
 ### 2.2 Timestamps and stamps
 - A **timestamp** `ts` is one integer `wall_ms * 2^16 + logical`, `wall_ms < 2^47`.
@@ -310,7 +310,7 @@ A register is present iff it holds a surviving write, and a composite iff its **
 - A sequence creation counts iff it is valued, or its element has a flag write in text or is reset in a list. A text creation is valued when its char is held, and a list creation always is.
 - Only explicit `W` is stored. The rest is computed from the surviving writes, so a write going (§4.6, §4.7) can lower presence.
 - `W` is a commit-level write. A writer writes it only when creating or replacing a composite with no content writes in the delta, such as an empty set or an empty struct.
-- `W` is a write like any other for frontiers and un-merge.
+- `W` is a write like any other for `Frontiers` and un-merge.
 - An aspect is present on a thing iff its root fragment is.
 
 ### 4.4 Read

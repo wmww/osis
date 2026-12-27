@@ -100,7 +100,7 @@ Values are CBOR (RFC 8949) in this profile. A decoder MUST reject anything outsi
 ## 8. References
 - A **reference** (ref) is a strong or a weak inside a value. A **strong** makes its target part of the closure of the thing holding it (spec/sync-set.md §2); a **weak** only points. A strong and a weak to one tid are different values.
 - A reference grants nothing (spec/permissions.md §1): whoever may write a value may put any tid in it.
-- **What counts**: a thing's references are those, by the kind written and whether or not any schema types them, at any depth (map keys, set elements, unknown tags' content, chunked values once their chunks are held) of the current value of each of its aspects as an untyped read returns it, `roles.0` as its roster (§9), an ephemeral aspect's while the node holds its value. A gone write (spec/crdt.md §4.7) never counts.
+- **What counts**: a thing's references are those, by the kind written and whether or not any schema types them, at any depth (map keys, set elements, unknown tags' content, chunked values once their chunks are held) of the current value of each of its aspects as an untyped read returns it, `roles.0` as its grants (§9), an ephemeral aspect's while the node holds its value. A gone write (spec/crdt.md §4.7) never counts.
 - **Held history** counts too on a thing whose current setting has `history_holds_targets` (spec/history.md §3 The setting): each reference in a held valid body (spec/history.md §1 Bodies and deaths: live or replaced, a snapshot's and a fire's included) of a durable aspect the setting governs, while the node holds that body (a strong makes its target part of the closure).
 - **Backlinks** of a thing are the references to it in the current values and held fires of the things the node holds and may read, each with its kind, thing and AK; held history adds none.
 - `holds.0` (`set<ref>`) is a plain container of references. A **tag** is a thing with `holds.0` and `tag.0`: it tags what its `holds.0` references; `tag.0` marks it as one users see.
@@ -118,15 +118,15 @@ The core aspects form the core schema, evolving under spec/versioning.md. `schem
 | `created.0` | the creation record, §1 and spec/history.md §11 Destruction |
 | `name.0`, `body.0` | content any app uses |
 | `holds.0`, `tag.0` | §8 |
-| `roles.0` | read as the role timeline's roster, key actors included (spec/permissions.md §1, §2, spec/validity.md §1.6), not as the join of its deltas |
+| `roles.0` | read as what the role timeline gives in the end, key actors included (spec/permissions.md §1, §2, spec/validity.md §1.6), not as the join of its deltas |
 | `addenda.0` | spec/validity.md §2.3 Addenda; read per delta, never as state, and never compacted |
 | `keys.0`, `secrets.0` | spec/keys.md §1, §3, §7; layouts spec/wire.md §7 |
 | `actor.0` | whether the thing is an actor, spec/permissions.md §1.1 |
-| `dial.0` | each node's dial entry by node thing, each node writing its own (spec/sync-set.md §1, spec/sync-opens.md §1) |
-| `settings^.0`, `dial_on^.0` | on the node thing (spec/sync-set.md §1) |
-| `clients^.0` | on the node thing: the clients it serves, by client thing, each an actor (spec/permissions.md §1.1) acting by its roles (spec/sync-transport.md §6) |
+| `dial.0` | each node's dial entry by node root, each node writing its own (spec/sync-set.md §1, spec/sync-opens.md §1) |
+| `settings^.0`, `dial_on^.0` | on the node root (spec/sync-set.md §1) |
+| `clients^.0` | on the node root: the clients it serves, by client thing, each an actor (spec/permissions.md §1.1) acting by its roles (spec/sync-transport.md §6) |
 | `caps^.0` | on the thing `settings^.0` names: local policy limiting what peers make a node store unread, absent the defaults (spec/sync-store.md §5) |
-| `notification~0` | on the node thing: what the node reports to its user, fired by the node alone (spec/sync-set.md §1 Notifications) |
+| `notification~0` | on the node root: what the node reports to its user, fired by the node alone (spec/sync-set.md §1 Notifications) |
 | `retention^.0` | the thing's setting (spec/history.md §3 The setting), with ordinary retention |
 | `purge.0` | what carries a purge request on each thing it names (spec/history.md §8 Purge); never compacted |
 
