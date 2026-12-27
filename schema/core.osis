@@ -274,12 +274,6 @@ aspect purge.0: timestamp;
 // What a node tells its user (spec/sync-set.md §1): fires on its own node thing, by the node.
 // They name things, actors and commits, never a value of another thing.
 
-/// The side of a fork a node takes (`fork`): the removal's author's, or the removed actor's.
-type fork_side = enum {
-    author 0,
-    removed 1,
-};
-
 /// Why data from another node was refused.
 type refusal = enum {
     /// Not a well-formed commit, or failing its own checks.
@@ -303,15 +297,13 @@ type store_report = enum {
 
 /// What happened, with what it names.
 type notification_kind = enum {
-    /// A fork found (spec/validity.md §5.1): `author` removed `actor` on `target` in `op` of
-    /// `commit`; `side`: the side this node took.
+    /// A fork open here (spec/validity.md §5.2), one for each taking in it: `author` took from `actor` on
+    /// `thing`, or closed `thing` (no `actor`), in `commit`.
     fork 0 (struct {
-        target 0: weak,
+        thing 0: weak,
         author 1: weak,
-        actor 2: any,
+        actor 2: option<any>,
         commit 3: blob,
-        op 4: int,
-        side 5: option<fork_side>,
     }),
     /// This node can read nothing new of `thing` until a writer gives it the keys; `by`: whose
     /// writes stranded it (spec/sync-status.md §3).

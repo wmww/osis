@@ -38,6 +38,23 @@ pub enum By {
     May(Actor),
 }
 
+impl By {
+    pub fn actor(&self) -> &Actor {
+        match self {
+            By::Actor(a) | By::May(a) => a,
+        }
+    }
+
+    /// Its kind, bit 0 set for a key actor and bit 1 for `May`, and the ID it is of, as what keeps one writes it.
+    pub fn parts(&self) -> (u8, &[u8]) {
+        let may = if matches!(self, By::May(_)) { 2 } else { 0 };
+        match self.actor() {
+            Actor::Thing(t) => (may, t.as_bytes()),
+            Actor::Key(k) => (may | 1, &k.0),
+        }
+    }
+}
+
 /// What a peer is served as, and what a thing is served to (`Engine::peer_actors`, `Engine::served`): the peer's
 /// role is the greatest of the lesser of the two at one `By`.
 pub type Roles = BTreeMap<By, Role>;

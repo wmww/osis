@@ -327,11 +327,10 @@
 //! ```
 //!
 //! Two admins who remove each other without having seen the other's removal start a fork that
-//! every node settles for itself: `forks` lists them with the side this node took (by default,
-//! its own removal's, else whichever removal it held first), a `fork` notification
-//! (`core::NOTIFICATION`) tells when one is found, `choose_side` switches. Holding both first
-//! together, a node takes no side: reads and writes of the thing, and of what it holds a role
-//! on, fail `Pending` until a side is chosen.
+//! every node settles for itself. Its own removal counts for it, else what it read before the fork came. Where that
+//! says nothing, as at a node that got both at once, reads and writes of the thing, and of what it holds a role on, fail
+//! `Pending`, and a `fork` notification (`core::NOTIFICATION`) tells of it. `forks` lists what makes each fork and who
+//! would hold a role by it, `choose_side` picks one, there or anywhere else.
 //!
 //! Lowering or removing a role writes at once. It keeps what this node and every other writer had
 //! received of the actor's work by then (the writers vouch for it); what reached no writer is undone
@@ -495,7 +494,7 @@ pub use backlinks::{Backlink, BacklinkPage, BacklinkQuery};
 pub use commit_id::{CommitFrom, CommitId, CommitPos};
 pub use clients::{Client, ClientSecret};
 pub use error::{Error, Result};
-pub use forks::{Fork, ForkId};
+pub use forks::Taking;
 pub use handle::{Close, Config, AppConfig, MemStore, Osis, ReadOnly, Store, WeakOsis};
 pub use net::{Lan, Runtime};
 pub use keep::KeepAlive;

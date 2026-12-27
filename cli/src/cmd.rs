@@ -16,7 +16,6 @@ use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
 
-const SIDES: [(&str, osis::core::ForkSide); 2] = [("author", osis::core::ForkSide::Author), ("removed", osis::core::ForkSide::Removed)];
 const KINDS: [(&str, CommitKind); 4] = [("content", CommitKind::Content), ("revert", CommitKind::Revert), ("role", CommitKind::Role), ("snapshot", CommitKind::Snapshot)];
 
 /// The name of `v` in a table of words.
@@ -580,26 +579,25 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             ctx.one("thing", a.to_uri())
         }
         Cmd::Forks(ForkCmd::Ls) => {
-            let (ds, left) = db.forks()?;
-            let side = |s: Option<osis::core::ForkSide>| s.map_or("pending", |s| name_in(&SIDES, s));
-            let (mut lines, js): (Vec<String>, Vec<J>) = ds
-                .iter()
-                .map(|d| {
-                    let (chosen, flag) = if d.chosen { (" chosen", "true") } else { ("", "false") };
-                    let osis::Fork { id, target, author, removed, side: s, .. } = d;
-                    (
-                        format!("{id} {} {} {} {}{chosen}", target.to_uri(), author.to_uri(), removed, side(*s)),
-                        J::obj([("id", J::str(id.to_string())), ("target", J::tid(*target)), ("author", J::tid(*author)), ("removed", J::str(removed.to_string())), ("side", J::str(side(*s))), ("chosen", J::str(flag))]),
-                    )
-                })
-                .unzip();
-            if left > 0 {
-                lines.push(format!("{left} not examined"));
+            let (forks, left) = db.forks()?;
+            let (mut lines, mut js) = (Vec::new(), Vec::new());
+            for (n, f) in forks.iter().enumerate() {
+                let mut of = Vec::new();
+                for t in f {
+                    let actor = t.actor.map_or("-".into(), |a| a.to_string());
+                    lines.push(format!("{} {} {} {} {actor}{}", n + 1, t.commit, t.thing.to_uri(), t.author.to_uri(), if t.stands { " stands" } else { "" }));
+                    let roles = t.roles.iter().map(|(a, r)| J::obj([("actor", J::str(a.to_string())), ("role", J::str(r.name()))])).collect();
+                    of.push(J::obj([("commit", J::str(t.commit.to_string())), ("thing", J::tid(t.thing)), ("author", J::tid(t.author)), ("actor", J::str(actor)), ("stands", J::str(if t.stands { "true" } else { "false" })), ("roles", J::Arr(roles))]));
+                }
+                js.push(J::Arr(of));
             }
-            ctx.emit(&lines, J::obj([("forks", J::Arr(js)), ("unexamined", J::int(left as i64))]))
+            if left > 0 {
+                lines.push(format!("{left} left out"));
+            }
+            ctx.emit(&lines, J::obj([("forks", J::Arr(js)), ("left_out", J::int(left as i64))]))
         }
-        Cmd::Forks(ForkCmd::Choose { id, side }) => {
-            Ok(db.choose_side(id.parse()?, parse_in(&SIDES, "side", &side)?)?)
+        Cmd::Forks(ForkCmd::Choose { commit, actor }) => {
+            Ok(db.choose_side(commit.parse()?, actor.map(|a| a.parse()).transpose()?)?)
         }
         Cmd::Status { watch: false } => {
             let s = db.status()?;

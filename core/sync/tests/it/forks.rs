@@ -1,5 +1,5 @@
-//! Forks over real connections (spec/validity.md §5.2 Sides): what a side chosen
-//! makes valid reaches the node. Beside core/engine/tests/it/forks.rs, the other place outside
+//! Forks over real connections (spec/validity.md §5): what a side chosen
+//! makes valid reaches the node. Beside core/engine/tests/it/keys/sides.rs, the other place outside
 //! the API layer that names sides (tools/policy.py, the coherence rule).
 
 use crate::harness::Step::*;
@@ -11,15 +11,22 @@ use osis_base::{Ak, Role, Tid, Value};
 use osis_engine::Mutation;
 use osis_engine::flows::Lowering;
 
-// spec/validity.md §5.2 A side is an answer (what the new reading makes valid and the node lacks
+// spec/validity.md §5.2 Choosing (what the new reading makes valid and the node lacks
 // is fetched like anything newly valid), spec/validity.md §4 Role commits: admins a (node 0) and b
 // (node 1) of T remove each other apart; reader c (node 2) holds b's removal first, so it stands
-// on b's side. a then writes a value and floods T with role commits: on b's side they give c
-// nothing (how many of them it holds is the run's: issues/flood-of-the-other-side-held-by-draw.md), and the value,
-// under a's key, waits. c takes a's side: over real connections, with nothing written since, it reads the value.
+// on b's side. a then writes a value and floods T with role commits: on b's side they give nothing, and b and c hold
+// each of them, as what could have applied reads no side (spec/validity.md §1.9). The value, under a's key, waits. c
+// takes a's side: over real connections, with nothing written since, it reads the value.
 #[test]
 fn switching_sides_fetches_what_the_new_side_makes_valid() {
-    let mut w = world_of(0, 3, 3);
+    // the seed draws the parties' IDs, and so what orders their removals
+    for seed in [0, 1] {
+        switches(seed);
+    }
+}
+
+fn switches(seed: u64) {
+    let mut w = world_of(seed, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
     w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Reads), Run]);
@@ -37,14 +44,15 @@ fn switching_sides_fetches_what_the_new_side_makes_valid() {
         e.commit(m).unwrap().unwrap()
     });
     let admin = grant(Role::Admin);
+    let mut flood = Vec::new();
     for _ in 0..12 {
-        w.write(0, |e| {
+        flood.push(w.write(0, |e| {
             let me = e.tid();
             let mut m = Mutation::new();
             let x = e.new_actor_in(&mut m, me);
             e.commit(m).unwrap();
-            e.grant(&t, x, &admin).unwrap();
-        });
+            e.grant(&t, x, &admin).unwrap().commits.pop().unwrap()
+        }));
     }
     crate::harness::play(&mut w, &[Run, Heal, Run]);
     let reads = |w: &mut World, i: usize| w.engine(i).get(&t, &value_ak()).unwrap();
@@ -52,12 +60,11 @@ fn switching_sides_fetches_what_the_new_side_makes_valid() {
     let roster = w.engine(2).roster(&t);
     assert!(!roster.contains_key(&osis_base::Actor::Thing(a)) && roster.contains_key(&osis_base::Actor::Thing(b)), "c on b's side");
     assert_ne!(reads(&mut w, 2), Some(x.clone()), "a's write excluded on b's side");
-    let (ds, _) = w.engine(2).forks(usize::MAX);
-    assert_eq!(ds.len(), 1, "{ds:?}");
-    let d = &ds[0];
-    // a's side: trust a's removal of b, or not b's of a
-    let trust = d.holder == osis_base::Actor::Thing(b);
-    w.write(2, |e| e.choose(d.commit, d.op, d.holder, trust)).unwrap();
+    for i in [1, 2] {
+        let held = flood.iter().filter(|c| w.engine(i).holds_commit(c)).count();
+        assert_eq!(held, 12, "seed {seed}: a's grants at node {i}");
+    }
+    takes_side(&mut w, 2, a);
     let roster = w.engine(2).roster(&t);
     assert!(roster.contains_key(&osis_base::Actor::Thing(a)) && !roster.contains_key(&osis_base::Actor::Thing(b)), "c on a's side");
     w.run();
@@ -97,12 +104,7 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_epoch() {
     let under_a = entries(&mut w);
     assert!(!under_a.is_empty(), "c logs x again");
     crate::harness::play(&mut w, &[Heal, Run]);
-    let (ds, _) = w.engine(2).forks(usize::MAX);
-    assert_eq!(ds.len(), 1, "{ds:?}");
-    let d = &ds[0];
-    // b's side: trust b's removal of a, or not a's of b
-    let trust = d.holder == osis_base::Actor::Thing(a);
-    w.write(2, |e| e.choose(d.commit, d.op, d.holder, trust)).unwrap();
+    takes_side(&mut w, 2, b);
     w.run();
     assert!(!w.engine(2).roster(&t).contains_key(&osis_base::Actor::Thing(a)), "c on b's side");
     let now: Vec<_> = w.store(2).entries(&s).unwrap().into_iter().filter(|e| w.engine(2).blob_commit(&e.blob) == Some(x)).collect();
@@ -111,6 +113,14 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_epoch() {
         assert!(!under_a.iter().any(|o| o.blob == e.blob && o.wrap == e.wrap), "the entry of x under a's epoch stays");
         assert!(w.engine(2).wrap_for(&s, &e.blob, &e.wrap), "the entry of x under a wrap of b's side");
     }
+}
+
+/// Node `i`, holding one fork, chooses what account `with` took in it.
+fn takes_side(w: &mut World, i: usize, with: Tid) {
+    let (forks, _) = w.engine(i).forks(usize::MAX);
+    assert_eq!(forks.len(), 1, "{forks:?}");
+    let d = forks[0].iter().find(|d| d.author == with).unwrap();
+    w.write(i, |e| e.choose(d.commit, d.actor)).unwrap();
 }
 
 /// Node `i` writes a value under its own key `n` of thing `t`: the commit.
@@ -240,11 +250,10 @@ fn fork_store(seed: u64) {
     crate::harness::play(&mut w, &[Advance(3_600_000), Run]);
     act(&mut w, &mut made, &mut draw);
     w.run();
-    // a member with no side takes its account's (spec/validity.md §5.2 Pending)
+    // a member with no side takes its account's (spec/validity.md §5.4)
     for (reader, party) in [(3, a), (4, b)] {
-        let (ds, _) = w.engine(reader).forks(64);
-        for d in ds.into_iter().filter(|d| d.target == t && d.side.is_none()) {
-            w.engine(reader).choose(d.commit, d.op, d.holder, d.author == party).unwrap();
+        if w.engine(reader).core.fork_pending(&t) {
+            takes_side(&mut w, reader, party);
         }
     }
     w.run();

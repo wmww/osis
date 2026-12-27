@@ -58,10 +58,11 @@ fn decode_core(v: &[u8], r: &mut Record) -> Res<()> {
     let mut d = R::new(v);
     (r.found, r.told) = (d.u8()? == 1, d.u64()?);
     while !d.is_empty() {
-        let a = match d.u8()? {
-            0 => By::Actor(Actor::Thing(Tid::from_bytes(d.array()?))),
-            1 => By::Actor(Actor::Key(KeyActorId(d.array()?))),
-            2 => By::Sides(Tid::from_bytes(d.array()?)),
+        let kind = d.u8()?;
+        let a = if kind & 1 == 0 { Actor::Thing(Tid::from_bytes(d.array()?)) } else { Actor::Key(KeyActorId(d.array()?)) };
+        let a = match kind >> 1 {
+            0 => By::Actor(a),
+            1 => By::May(a),
             _ => return Err(corrupt()),
         };
         r.actors.insert(a, of_byte(&ROLES, d.u8()?)?);

@@ -466,7 +466,7 @@ impl World {
             drops.push((p, unheard, unseen));
         }
         for i in 0..self.nodes.len() {
-            self.expect(i, move |k| matches!(k, N::Fork(f) if f.target.0 == t));
+            self.expect(i, move |k| matches!(k, N::Fork(f) if f.thing.0 == t));
         }
         self.remove(a, t, b)?;
         self.remove(b, t, a)?;
@@ -508,24 +508,17 @@ impl World {
     fn side_of(&self, j: usize, t: Tid, a: usize, b: usize) -> Option<usize> {
         let (pa, pb) = (self.party(a), self.party(b));
         let (forks, _) = self.db(j).forks().ok()?;
-        forks.into_iter().find_map(|f| {
-            let osis::Fork { target, author, removed, side, .. } = f;
-            let side = side?;
-            (target == t && [(pa, pb), (pb, pa)].iter().any(|(x, y)| *x == author && removed == *y)).then(|| if (side == osis::core::ForkSide::Author) == (author == pa) { a } else { b })
-        })
+        let of = |x: Tid, y: Tid| forks.iter().flatten().any(|f| f.thing == t && f.author == x && f.actor == Some(y.into()) && f.stands);
+        [(a, of(pa, pb)), (b, of(pb, pa))].into_iter().find(|x| x.1).map(|x| x.0)
     }
 
     /// Node `j` takes fork party `side`'s side of `t`'s fork (`choose_side`) and re-reads.
     pub fn choose_side(&mut self, j: usize, t: Tid, side: usize) {
         let (a, b) = self.log.forks[&t];
         let (forks, _) = self.db(j).forks().unwrap();
-        for f in forks {
-            let osis::Fork { target, author, .. } = f.clone();
-            if target == t {
-                let by = if author == self.party(side) { osis::core::ForkSide::Author } else { osis::core::ForkSide::Removed };
-                self.db(j).choose_side(f.id, by).unwrap();
-            }
-        }
+        let other = self.party(if side == a { b } else { a });
+        let f = forks.into_iter().flatten().find(|f| f.thing == t && f.author == self.party(side) && f.actor == Some(other.into())).expect("a removal of the fork");
+        self.db(j).choose_side(f.commit, f.actor).unwrap();
         assert_eq!(self.side_of(j, t, a, b), Some(side));
         self.log.sides.get_mut(&t).unwrap().insert(j, side);
         // who reaches nobody on the side it takes has no key of it, and is told so

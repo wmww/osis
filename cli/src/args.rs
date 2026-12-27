@@ -346,7 +346,7 @@ pub enum Cmd {
     /// Contacts: accounts that read each other's profile by a link, so each may grant the other
     #[command(subcommand)]
     Contact(ContactCmd),
-    /// Forks: the side this node is on in each, chosen or by default
+    /// Forks: people who removed each other, and whose removal counts here
     #[command(subcommand)]
     Forks(ForkCmd),
     /// Sync connections up, then how each thing's sync stands
@@ -445,10 +445,10 @@ pub struct OpArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum ForkCmd {
-    /// List them: `ID TARGET AUTHOR REMOVED SIDE [chosen]`, then how many removals were not examined
+    /// List the removals in each: `FORK COMMIT THING AUTHOR ACTOR|- [stands]`, then how many were left out
     Ls,
-    /// Take a side of a removal: `author` (it counts) or `removed` (it does not)
-    Choose { id: String, side: String },
+    /// Make a removal count: its commit and whom it removed (none: it closed the thing)
+    Choose { commit: String, actor: Option<String> },
 }
 
 #[derive(Subcommand, Debug)]

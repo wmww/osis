@@ -298,7 +298,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
     | 38 | end link | `[link] -> []`; main only |
     | 39 | publish dial on | `[[tid*]] -> []`; main only |
     | 40 | rotate peer address | `[] -> []`; main only |
-    | 41 | forks | `[] -> [[fork*], left out]`, a fork its takings (spec/validity.md §5.2), each `[commit id, target, author, Opt(actor lowered), trusted]`, no actor for a close; main only |
+    | 41 | forks | `[] -> [[fork*], left out]`, a fork its takings (spec/validity.md §5.2), each `[commit id, thing, author, Opt(actor lowered), stands, [[actor, role]*]]`, no actor for a close, the last list who would hold a grant on the thing were it chosen; main only |
     | 42 | choose side | `[commit id, Opt(actor lowered)] -> []`, a taking of a fork; main only |
     | 43 | add client | `[admin, Opt(until)] -> [thing, secret]`; main only |
     | 44 | clients | `[] -> [[thing, Opt(until)]*]`; main only |

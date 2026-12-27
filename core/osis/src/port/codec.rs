@@ -4,7 +4,6 @@
 //! `Form` per type, used by both sides.
 
 use crate::actor::Grantee;
-use crate::core::ForkSide;
 use crate::commit_id::{CommitFrom, CommitId, CommitPos};
 use crate::commits::{Address, Body, Commit, CommitEvent, CommitKind, CommitPage, CommitQuery, NotUndoableReason, Part, Scope};
 use crate::error::{Error, Result};
@@ -12,7 +11,7 @@ use crate::read::{Grant, Grants, Stamp};
 use crate::share::{ActorKind, ActorRole, GrantOpts, Link, LinkId, LinkInfo, Reads, SetRoleOpts};
 use crate::backlinks::{Backlink, BacklinkPage, BacklinkQuery};
 use crate::clients::{Client, ClientSecret};
-use crate::forks::{Fork, ForkId};
+use crate::forks::Taking;
 use crate::syncing::{Status, SyncScope, SyncState, ThingSync};
 use crate::watch::{DerivedFrom, Origin};
 use crate::write::{Expiry, WriteOp};
@@ -375,7 +374,7 @@ macro_rules! form_text {
         }
     )+};
 }
-form_text!(Link, ForkId);
+form_text!(Link);
 
 /// A link's id: its thing.
 impl Form for LinkId {
@@ -388,12 +387,11 @@ impl Form for LinkId {
 }
 form_place!(RefKind, "reference kind", [RefKind::Strong, RefKind::Weak]);
 form_place!(Reads, "reads", [Reads::Kept, Reads::FromNow, Reads::All]);
-form_place!(ForkSide, "side", [ForkSide::Author, ForkSide::Removed]);
 
 form_struct!(GrantOpts, "grant options", [until, retain_copy, may_grant, reads, leave_adminless]);
 form_struct!(SetRoleOpts, "role options", [retain_copy, leave_adminless]);
 form_struct!(LinkInfo, "link info", [id, target, role, until, single_use]);
-form_struct!(Fork, "fork", [id, target, author, removed, commit, side, chosen]);
+form_struct!(Taking, "taking", [commit, thing, author, actor, stands, roles]);
 form_struct!(Client, "client", [thing, until]);
 form_struct!(Backlink, "backlink", [ak, tid, kind]);
 form_struct!(BacklinkQuery, "query", [aspect, after, limit]);

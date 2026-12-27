@@ -1,98 +1,59 @@
-//! Forks, which every node settles for itself: two admins removed each other without having
-//! seen the other's removal (spec/validity.md §5.1, Trust set).
+//! Forks, which every node settles for itself: people cut each other off, none having seen the other's removal
+//! (spec/validity.md §5).
 
 use crate::commit_id::CommitId;
 use crate::error::{Error, Result};
 use crate::handle::Osis;
-use osis_base::{Actor, Tid};
-use osis_engine::sides::ForkInfo;
-use osis_schema::core_types::ForkSide;
+use osis_base::{Actor, Role, Tid};
 
-/// Names a fork (`Osis::forks`). Its text form (`Display`, `FromStr`) keeps it anywhere.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ForkId {
-    /// The removal's commit, the write in it, and whom it removes.
-    commit: osis_base::CommitId,
-    op: u32,
-    removed: Actor,
-}
-
-impl std::fmt::Display for ForkId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}:{}:{}", osis_base::hex::encode(&self.commit.0), self.op, self.removed)
-    }
-}
-
-impl std::str::FromStr for ForkId {
-    type Err = Error;
-    fn from_str(s: &str) -> Result<ForkId> {
-        let bad = || Error::Invalid(format!("not a fork id: {s}"));
-        let mut it = s.splitn(3, ':');
-        let (c, op, h) = (it.next().ok_or_else(bad)?, it.next().ok_or_else(bad)?, it.next().ok_or_else(bad)?);
-        let commit = osis_base::CommitId(osis_base::hex::decode(c).and_then(|b| b.try_into().ok()).ok_or_else(bad)?);
-        Ok(ForkId { commit, op: op.parse().map_err(|_| bad())?, removed: h.parse().map_err(|_| bad())? })
-    }
-}
-
-/// A fork this node settles for itself: `author` removed (or lowered) `removed` on `target` in
-/// `commit` without having seen writes of `removed`'s side that make the removal not count, so
-/// `removed` stays unless a node takes `author`'s side. `side` is this node's: taken by default
-/// when the fork was found (the side of its own removal, else of whichever write it held first;
-/// holding both first together, none), or by `choose_side` (`chosen`). With none, the thing and
-/// everything it holds a role on are pending here: reading or writing them fails `Pending` until
-/// a side is chosen. Other nodes may stand on another side until they switch: what they read
-/// then differs.
+/// One removal of a fork: in `commit`, `author` removed or lowered `actor` on `thing`, or made `thing` no
+/// actor any more or destroyed it (`actor` is `None`). A fork is several, each taking away the ground another stands on.
 #[derive(Clone, Debug, PartialEq, Eq)]
-// each field is said above
-#[allow(missing_docs)]
-pub struct Fork {
-    pub id: ForkId,
-    pub target: Tid,
-    pub author: Tid,
-    pub removed: Actor,
+pub struct Taking {
+    /// The commit that made it. With `actor`, it names the taking (`Osis::choose_side`).
     pub commit: CommitId,
-    pub side: Option<ForkSide>,
-    pub chosen: bool,
+    /// The thing it is on.
+    pub thing: Tid,
+    /// Who made it.
+    pub author: Tid,
+    /// Whom it removed or lowered.
+    pub actor: Option<Actor>,
+    /// Whether it counts at this node. Where none of a fork's does, the thing is pending here.
+    pub stands: bool,
+    /// Who would have a grant on `thing` were it chosen, and its role.
+    pub roles: Vec<(Actor, Role)>,
 }
 
-/// Open removal forks `forks` lists at most beside those with a recorded side (a removed
-/// admin can sign any number); the rest are counted. A resource bound: at 0 only recorded sides
-/// are listed and the rest counted, at infinity a hostile flood of k removals lists k per call.
+/// Takings `forks` lists at most (a removed admin can sign any number); the rest are counted. A resource bound: at 0
+/// none are listed and all counted, at infinity a hostile flood of k removals lists k per call.
 const LIST_MAX: usize = 64;
 
-impl Fork {
-    pub(crate) fn of(d: &ForkInfo) -> Fork {
-        let removed = d.holder;
-        let side = d.side.map(|s| if s.trust { ForkSide::Author } else { ForkSide::Removed });
-        let chosen = d.side.is_some_and(|s| s.chosen);
-        Fork { id: ForkId { commit: d.commit, op: d.op, removed }, target: d.target, author: d.author, removed, commit: CommitId(d.commit), side, chosen }
-    }
-}
-
 impl Osis {
-    /// The open forks this node knows of, with the side it stands on in each. Every one is
-    /// found, but a hostile flood of them could make the list as long as the flood, so only some
-    /// are listed (always those a side was chosen in): the second value is how many were left out.
+    /// The forks on what this node reads, each the removals that make it, and how many removals were left out: a
+    /// hostile flood of them could make the list as long as the flood.
     /// `Unsupported` on a client with a thing of its own.
-    pub fn forks(&self) -> Result<(Vec<Fork>, usize)> {
+    pub fn forks(&self) -> Result<(Vec<Vec<Taking>>, usize)> {
         if !self.has_store() {
             return self.forward(crate::port::method::FORKS, ());
         }
         self.locked(|l| {
-            let (ds, left) = l.engine().forks(LIST_MAX);
-            let out: Vec<Fork> = ds.iter().filter(|d| l.engine().core.shows_fork(&d.target)).map(Fork::of).collect();
-            Ok((out, left))
+            let (forks, left) = l.engine().forks(LIST_MAX);
+            let taking = |t: osis_engine::Taking| Taking { commit: CommitId(t.commit), thing: t.thing, author: t.author, actor: t.actor, stands: t.stands, roles: t.roles.into_iter().collect() };
+            Ok((forks.into_iter().map(|f| f.into_iter().map(taking).collect()).collect(), left))
         })
     }
 
-    /// Takes a side in a fork, for this node, until chosen again: `Author` or `Removed` of a
-    /// removal. Switching may re-read everything the fork touches and is slow on a long
-    /// history. `Invalid` when no such removal is held; `Unsupported` on a client with a thing of its own.
-    pub fn choose_side(&self, id: ForkId, side: ForkSide) -> Result<()> {
+    /// Makes one removal of a fork count at this node, whatever the others say, until another is chosen: other nodes
+    /// may stand on another side until they switch, and read something else then. Switching may re-read everything the
+    /// fork touches and is slow on a long history. `Invalid` when no fork held has that removal; `Unsupported` on a
+    /// client with a thing of its own.
+    pub fn choose_side(&self, commit: CommitId, actor: Option<Actor>) -> Result<()> {
         if !self.has_store() {
-            return self.forward(crate::port::method::CHOOSE_SIDE, (id, side));
+            return self.forward(crate::port::method::CHOOSE_SIDE, (commit, actor));
         }
-        let ForkId { commit, op, removed } = id;
-        self.locked(|l| Ok(l.engine().choose(commit, op, removed, side == ForkSide::Author)?))
+        self.locked(|l| match l.engine().choose(commit.0, actor) {
+            Err(osis_engine::Error::UnknownCommit(_)) => Err(Error::Invalid("no fork here has that removal".into())),
+            r => Ok(r?),
+        })
     }
 }

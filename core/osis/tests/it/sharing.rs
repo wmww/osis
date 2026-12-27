@@ -242,7 +242,7 @@ fn forks_listed_told_and_chosen() {
     deliver(&a, &c);
     crate::common::told(&a, &b, g);
     crate::common::told(&a, &c, g);
-    // the later of the two: held first, it has a side (spec/validity.md §5.2 Held first)
+    // the later of the two, held first (spec/validity.md §5.1)
     ahead.advance(1_000);
     b.set_role(g, a.author(), None, SetRoleOpts::default()).unwrap();
     a.set_role(g, b.author(), None, SetRoleOpts::default()).unwrap();
@@ -253,30 +253,24 @@ fn forks_listed_told_and_chosen() {
     c.settle();
     let holds = |db: &osis::Osis, x: osis::Tid| db.grants(g).unwrap().contains_key(&x.into());
     assert!(!holds(&c, a.author()) && holds(&c, b.author()), "b's removal was here first");
-    let (listed, _) = c.forks().unwrap();
-    assert_eq!(listed.len(), 1, "{listed:?}");
-    let told = listed[0].clone();
-    let osis::Fork { author, removed, side, chosen, commit, .. } = told.clone();
-    // told as a `fork` notification naming it, with the side taken
-    let forks: Vec<_> = crate::common::notified(&c).into_iter().filter_map(|(k, n)| match k {
-        osis::core::NotificationKind::Fork(x) => Some((x, n)),
-        _ => None,
-    }).collect();
-    assert_eq!(forks.len(), 1, "{forks:?}");
-    let (x, _) = &forks[0];
-    assert_eq!((x.target.0, x.author.0, x.actor, osis::CommitId::from(x.commit), x.side), (g, author, removed, commit, side));
-    assert!((author, removed) == (a.author(), b.author().into()) || (author, removed) == (b.author(), a.author().into()), "one of the two removals: {told:?}");
-    // the side a stands on: the author's of a's removal, the removed actor's of b's
-    let (a_side, b_side) = if author == a.author() { (osis::core::ForkSide::Author, osis::core::ForkSide::Removed) } else { (osis::core::ForkSide::Removed, osis::core::ForkSide::Author) };
-    assert_eq!((side, chosen), (Some(b_side), false), "b's side, by the removal held first");
-    let id: osis::ForkId = told.id.to_string().parse().unwrap();
-    assert_eq!(id, told.id);
-    c.choose_side(id, a_side).unwrap();
-    assert!(holds(&c, a.author()) && !holds(&c, b.author()), "a's side: b's removal of a does not count, a's of b does");
-    let (ds, _) = c.forks().unwrap();
-    assert_eq!((ds[0].side, ds[0].chosen), (Some(a_side), true));
-    c.choose_side(id, b_side).unwrap();
-    assert!(!holds(&c, a.author()) && holds(&c, b.author()));
+    // what makes it, and who would hold a role by each
+    let of = |listed: &[Vec<osis::Taking>], x: &osis::Osis| listed[0].iter().find(|f| f.author == x.author()).cloned().unwrap();
+    let (listed, left) = c.forks().unwrap();
+    assert_eq!((listed.len(), listed[0].len(), left), (1, 2, 0), "{listed:?}");
+    let (by_a, by_b) = (of(&listed, &a), of(&listed, &b));
+    assert_eq!((by_a.thing, by_a.actor, by_a.stands), (g, Some(b.author().into()), false));
+    assert_eq!((by_b.thing, by_b.actor, by_b.stands), (g, Some(a.author().into()), true));
+    let would = |f: &osis::Taking, x: &osis::Osis| f.roles.contains(&(x.author().into(), Role::Admin));
+    assert!(would(&by_a, &a) && !would(&by_a, &b) && would(&by_b, &b) && !would(&by_b, &a));
+    // it asks nothing, so it tells nothing
+    assert!(!crate::common::notified(&c).iter().any(|(k, _)| matches!(k, osis::core::NotificationKind::Fork(_))));
+    assert!(matches!(c.choose_side(by_a.commit, Some(c.author().into())), Err(osis::Error::Invalid(_))), "no removal of c");
+    for (take, x, y) in [(&by_a, &a, &b), (&by_b, &b, &a)] {
+        c.choose_side(take.commit, take.actor).unwrap();
+        assert!(holds(&c, x.author()) && !holds(&c, y.author()));
+        let (now, _) = c.forks().unwrap();
+        assert!(of(&now, x).stands && !of(&now, y).stands);
+    }
     assert!(holds(&a, a.author()) && !holds(&a, b.author()), "each party stands with itself");
     assert!(holds(&b, b.author()) && !holds(&b, a.author()));
 }

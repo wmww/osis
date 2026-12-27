@@ -90,7 +90,7 @@ pub mod method {
     pub const ROTATE_PEER_ADDRESS: u64 = 40;
     /// `[] -> [[fork*], left out]` (`forks`)
     pub const FORKS: u64 = 41;
-    /// `[fork id, side] -> []` (`choose_side`)
+    /// `[commit id, Opt(actor)] -> []` (`choose_side`)
     pub const CHOOSE_SIDE: u64 = 42;
     /// `[admin, Opt(until)] -> [thing, secret]` (`add_client`)
     pub const ADD_CLIENT: u64 = 43;
