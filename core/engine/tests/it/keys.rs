@@ -12,7 +12,7 @@ use osis_commit::CommitBlob;
 use osis_engine::flows::Lowering;
 use osis_engine::flows::grants::History;
 use osis_engine::peer::{Package, Peer};
-use osis_engine::sync::{Entry, Opened, Presented, Unit};
+use osis_engine::sync::{Entry, Opened, Proved, Unit};
 use osis_engine::{Error, Mutation};
 use osis_schema::RawKey;
 use osis_schema::core_types as ct;
@@ -25,9 +25,9 @@ mod carried;
 mod finalize;
 mod leaving;
 mod links;
+mod open;
 mod peers;
 mod retained;
-mod shown;
 mod sides;
 mod stated;
 mod swapped;
@@ -119,9 +119,9 @@ impl World {
     fn show(&mut self, to: usize, a: Tid) {
         for from in (0..self.nodes.len()).filter(|n| *n != to).collect::<Vec<_>>() {
             if self.nodes[from].engine.closure_holds(&a) && !self.nodes[to].engine.closure_holds(&a) {
-                // with the logs its own role commits are judged by
-                let logs = self.nodes[from].engine.logs_of(&a);
-                logs.iter().chain([&Unit::log(a)]).for_each(|u| self.serve(from, to, u));
+                // with those its own role commits are judged by
+                let units = self.nodes[from].engine.permissions_of(&a);
+                units.iter().chain([&Unit::permissions(a)]).for_each(|u| self.serve(from, to, u));
             }
         }
     }
@@ -188,7 +188,7 @@ impl World {
         // all there is was asked of everyone there
         let all: Vec<Tid> = self.things.values().copied().chain((0..self.nodes.len()).map(|n| self.node(n))).collect();
         let e = &mut self.nodes[i].engine;
-        for u in all.into_iter().flat_map(|t| [Unit::thing(t), Unit::kept(t), Unit::log(t)]) {
+        for u in all.into_iter().flat_map(|t| [Unit::thing(t), Unit::kept(t), Unit::permissions(t)]) {
             e.note_complete_pass(&u, pass).unwrap();
         }
         e.close_pass(pass).unwrap();
@@ -199,22 +199,12 @@ impl World {
 
     /// Node `from` tells node `to` of the writes that ended its roles on what it holds (spec/sync-opens.md §6).
     fn says_what_ended(&mut self, from: usize, to: usize) {
-        let read = self.nodes[to].engine.actors_read();
+        let p = self.proven(to);
         let e = &self.nodes[to].engine;
-        let mut p = Presented::default();
-        p.sign(e.identity().actor().id(), vec![self.node(to)]);
-        // a link's key too, by which it reads the link's thing
-        for x in e.provers().iter().filter(|x| x.record.is_none()) {
-            p.sign(x.key.id(), x.path.clone());
-        }
-        for (m, k) in read {
-            p.answer(m, k);
-        }
         for t in self.things.values().filter(|t| e.closure_holds(t)).copied().collect::<Vec<_>>() {
-            for (on, c) in self.nodes[from].engine.roles_ended(&t, &p) {
-                let shown = self.nodes[from].engine.shown(Some(&on), &[c].into(), &BTreeSet::new()).unwrap();
-                self.nodes[to].engine.take_shown(&shown, None).unwrap();
-            }
+            let ended = self.nodes[from].engine.roles_ended(&t, &p);
+            let shown = self.nodes[from].engine.shown(&ended).unwrap();
+            self.nodes[to].engine.take_shown(&shown).unwrap();
         }
     }
 
@@ -224,33 +214,23 @@ impl World {
         self.gone.insert(i);
     }
 
-    /// What node `to` proves to node `from` (spec/sync-opens.md §2): its signed proofs, and the actors of which it
-    /// opens every current key of one side there.
-    fn proven(&mut self, from: usize, to: usize) -> Presented {
-        let mut p = Presented::default();
-        for x in self.nodes[to].engine.provers() {
-            p.sign(x.key.id(), x.record.iter().map(osis_base::CreationRecord::tid).chain(x.path).collect());
-        }
-        let read = self.nodes[to].engine.actors_read();
-        let (a, b) = (&self.nodes[from].engine, &self.nodes[to].engine);
-        for m in read.into_keys() {
-            let side = a.challenge_keys(&m).into_iter().find(|ks| !ks.is_empty() && ks.iter().all(|k| b.opens(&m, &k.0)));
-            if let Some(ks) = side {
-                p.answer(m, osis_engine::sync::key_mark(ks.into_iter().map(|k| k.0)));
-            }
-        }
-        p
+    /// The key actors node `i` proves (spec/sync-opens.md §2).
+    fn proven(&self, i: usize) -> Proved {
+        self.nodes[i].engine.provers().iter().map(|x| x.key.id()).collect()
     }
 
-    /// The units node `from` serves node `to`: each it holds that the role `to` proves gives it, and the logs `to`
-    /// follows.
+    /// The units node `from` serves node `to`: each it holds that the role `to` proves gives it, and the
+    /// permissions units both sync.
     fn shared(&mut self, from: usize, to: usize) -> Vec<Unit> {
-        let p = self.proven(from, to);
+        let p = self.proven(to);
         let mut things: Vec<Tid> = self.things.values().copied().collect();
         things.extend((0..self.nodes.len()).map(|n| self.node(n)));
         let mut out = Vec::new();
         for t in things {
             let (a, b) = (&self.nodes[from].engine, &self.nodes[to].engine);
+            if a.syncs_permissions(&t) && b.syncs_permissions(&t) {
+                out.push(Unit::permissions(t));
+            }
             // as sync puts the two together
             let (actors, given) = (a.peer_actors(&p), a.served(&t));
             let role = actors.iter().filter_map(|(by, most)| given.get(by).map(|r| *r.min(most))).max();
@@ -265,7 +245,6 @@ impl World {
             match role.filter(|_| a.closure_reads(&t)) {
                 Some(Read | Write | Admin) => out.push(Unit::thing(t)),
                 Some(Sync) => out.push(Unit::kept(t)),
-                None if b.follows_log(&t) && !b.closure_holds(&t) => out.push(Unit::log(t)),
                 None => {}
             }
         }
@@ -649,15 +628,13 @@ fn a_destruction_that_falls_leaves_the_keys() {
     w.removes(0, "t", "#3");
     w.tell();
     let t = w.things["t"];
-    let mut m = Mutation::new();
-    m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: ct::CREATED.name() });
-    let gone = w.nodes[1].engine.commit(m).unwrap().unwrap();
+    let gone = w.nodes[1].engine.destroy(&t).unwrap().commits[0];
     let gone = w.nodes[1].engine.package(&gone).unwrap().unwrap();
     w.removes(0, "t", "#1");
     w.note();
     let removal: Vec<_> = w.made.iter().filter(|x| CommitBlob::decode(&x.bytes).unwrap().header.author == w.node(0)).cloned().collect();
     let held = |p: &mut Peer| {
-        let roles: Vec<_> = p.engine.commit_ids().into_iter().filter(|c| p.engine.header(c).is_some_and(|h| h.kind == osis_commit::Kind::Role && h.aspects[0].tid == t)).collect();
+        let roles: Vec<_> = p.engine.commit_ids().into_iter().filter(|c| p.engine.header(c).is_some_and(|h| h.kind == osis_commit::Kind::Role && h.destroys().is_none() && h.aspects[0].tid == t)).collect();
         let parts = |c| { let b = CommitBlob::decode(&p.engine.package(c).unwrap().unwrap().bytes).unwrap(); b.parts.iter().map(|x| b.header.aspects[x.ai].ak.as_str().to_string()).filter(|a| ["roles.0", "keys.0"].contains(&a.as_str())).collect::<Vec<_>>() };
         roles.iter().map(parts).collect::<Vec<_>>()
     };
@@ -892,7 +869,7 @@ fn each_side_of_a_fork_has_its_own_keys_above() {
 }
 
 // spec/sync-judgement.md §1, §2 Inside a kept unit: a reader of `A` gets all it reads through `A` from `A`'s
-// kept unit and the logs `A` reaches, as from a blind store, whose eyes open no content there.
+// kept unit and the permissions units `A` reaches, as from a blind store, whose eyes open no content there.
 #[test]
 fn a_kept_unit_gives_its_readers_all_they_read() {
     let mut w = World::new(3);
@@ -906,7 +883,7 @@ fn a_kept_unit_gives_its_readers_all_they_read() {
     w.grants_with(0, "A", "#1", Read, History::All);
     w.note();
     let kept = Unit::kept(a);
-    let logs = [w.node(0), w.node(1)].map(Unit::log);
+    let logs = [w.node(0), w.node(1)].map(Unit::permissions);
     for _ in 0..4 {
         logs.iter().chain([&kept]).for_each(|u| w.serve(0, 1, u));
         let (_, sealed) = w.nodes[0].engine.unit_records(&kept).unwrap();
@@ -1078,7 +1055,7 @@ fn a_copied_key_record_unmakes_no_key() {
     w.removes(0, "M", "#1");
     w.note();
     let (m, t) = (w.things["M"], w.things["t"]);
-    let k = w.nodes[0].engine.challenge_keys(&m).into_iter().flatten().next().unwrap().0;
+    let k = *w.nodes[0].engine.current_keys(&m).first().unwrap();
     let made = w.made.iter().map(|p| CommitBlob::decode(&p.bytes).unwrap()).filter(|b| b.header.aspects[0].tid == m);
     let record = made.filter_map(|b| part(&b, b.header.aspects.iter().position(|a| a.ak.as_str() == "keys.0")?)).find_map(|v| ct::KEYS.decode(&v).unwrap().records.remove(&k)).unwrap();
     for _ in 0..3 {
@@ -1087,7 +1064,7 @@ fn a_copied_key_record_unmakes_no_key() {
         w.forges(1, "M", f);
     }
     w.tell();
-    let keys = |w: &mut World, i: usize| w.nodes[i].engine.challenge_keys(&m).into_iter().flatten().map(|k| k.0).collect::<BTreeSet<_>>();
+    let keys = |w: &mut World, i: usize| w.nodes[i].engine.current_keys(&m);
     let roles = |w: &World, x: Tid| w.made.iter().map(|p| CommitBlob::decode(&p.bytes).unwrap()).filter(|b| b.header.role.is_some() && b.header.aspects.first().is_some_and(|a| a.tid == x)).count();
     // `t` follows `M`'s new key, once
     w.writes(2, "t", "one more").unwrap();
@@ -1186,7 +1163,7 @@ fn a_key_actor_that_nothing_seals_to() {
     let keys = osis_base::ActorKeys::new([7; 32], [0xff; osis_base::KEM_KEY_LEN]);
     let t = w.things["t"];
     let g = ct::Grant { keys: Some(keys.clone()), ..grant(Read) };
-    w.nodes[1].engine.sign_role(&t, &[], false, &[(Actor::Key(keys.id()), Some(g))], |_, _| ()).unwrap().unwrap();
+    w.nodes[1].engine.sign_role(&t, false, &[(Actor::Key(keys.id()), Some(g))], &[]).unwrap().unwrap();
     w.tell();
     w.removes(0, "t", "#3");
     w.tell();

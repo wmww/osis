@@ -356,9 +356,12 @@ impl<'a> Node<'a> {
                 for pk in &mut n.source {
                     let mut b = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
                     let Some(keep) = (if last { b.parts.iter().map(|p| p.ai).max() } else { b.parts.iter().map(|p| p.ai).min() }) else { continue };
-                    if b.parts.iter().any(|p| p.ai != keep) {
+                    // a role commit comes with its grant parts or not at all (spec/commits.md §2 Held whole)
+                    let whole: Vec<usize> = b.header.aspects.iter().enumerate().filter(|(_, a)| matches!(a.ak.as_str(), "roles.0" | "actor.0")).map(|x| x.0).collect();
+                    let stays = |p: &osis_commit::Part| p.ai == keep || whole.contains(&p.ai);
+                    if !b.parts.iter().all(stays) {
                         late.push(pk.clone());
-                        b.parts.retain(|p| p.ai == keep);
+                        b.parts.retain(stays);
                         pk.bytes = b.encode();
                     }
                 }
@@ -640,12 +643,12 @@ impl<'a> Node<'a> {
         // worked out anew
         e.sync_held_added(&mut None).unwrap();
         for t in self.of.things.values() {
-            for u in [osis_engine::sync::Unit::thing(*t), osis_engine::sync::Unit::kept(*t), osis_engine::sync::Unit::log(*t)] {
+            for u in [osis_engine::sync::Unit::thing(*t), osis_engine::sync::Unit::kept(*t), osis_engine::sync::Unit::permissions(*t)] {
                 e.sync_held(&u).unwrap();
                 e.scope(&u).unwrap();
             }
             e.sync_unit(t).unwrap();
-            e.log_on(t).unwrap();
+            e.syncs_permissions(t);
         }
         e.wanted();
         e.check_closure();

@@ -136,11 +136,11 @@ fn a_forged_entry_of_a_split_path_harms_its_own_thing() {
     }
 }
 
-// spec/commits.md §4 Unjudgeable: a path is judged, and waited for, no further than the first grant that gives nothing
-// there. #2 knows of #1's removal from X and not that it was granted again, nor of X's grant on M: what #1 signs along
-// both gives nothing, and waits for nothing. The second grant come, it waits for the rest of the path; that come, it gives.
+// spec/sync-store.md §3: a role commit no part of which could have applied is as never received. #2 knows of #1's removal
+// from X and not that it was granted again, nor of X's grant on M, along both of which #1 signs: it takes that once both
+// came.
 #[test]
-fn a_path_that_ends_is_judged_again() {
+fn a_role_commit_is_taken_once_its_path_could_have_given() {
     let mut w = World::new(3);
     w.make(&["X", "M", "t", "U"]);
     let (m, t) = (w.things["M"], w.things["t"]);
@@ -158,7 +158,7 @@ fn a_path_that_ends_is_judged_again() {
     let on_t = |p: &&Package| CommitBlob::decode(&p.bytes).is_ok_and(|b| b.header.aspects[0].tid == t && b.header.path == along);
     let stated = w.made[before..].iter().find(on_t).expect("a role commit of t along X and M").id;
     let of = |w: &World, on: &str| w.made[before..].iter().filter(|p| CommitBlob::decode(&p.bytes).unwrap().header.aspects[0].tid == w.things[on]).cloned().collect::<Vec<_>>();
-    let stands = |w: &mut World| (w.nodes[2].engine.holds_commit(&stated), w.nodes[2].engine.pends(&stated), w.nodes[2].engine.gives(&stated));
+    let stands = |w: &mut World| (w.nodes[2].engine.holds_commit(&stated), w.nodes[2].engine.pends(&stated), w.nodes[2].engine.grant_write_applied(&t, &stated));
     let serves = |w: &mut World, on: &str, only: Option<CommitId>| {
         let pass = w.nodes[2].engine.open_pass();
         for p in of(w, on).into_iter().filter(|p| only.is_none_or(|c| p.id == c)) {
@@ -167,11 +167,11 @@ fn a_path_that_ends_is_judged_again() {
         w.nodes[2].engine.close_pass(pass).unwrap();
     };
     serves(&mut w, "t", None);
-    assert_eq!(stands(&mut w), (true, false, false), "its path ends at X");
+    assert_eq!(stands(&mut w), (false, false, false), "no grant of X on M, so it could not have applied");
     assert!(w.nodes[2].engine.pending().is_empty());
     serves(&mut w, "X", None);
     serves(&mut w, "t", Some(stated));
-    assert!(!stands(&mut w).2, "it waits for X's grant on M");
+    assert_eq!(stands(&mut w), (false, false, false), "X has no grant on M yet");
     w.gone.clear();
     w.tell();
     assert_eq!(stands(&mut w), (true, false, true));

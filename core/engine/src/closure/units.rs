@@ -45,7 +45,7 @@ impl State {
     /// Whether `m` counts as an actor for reach: not where this node holds it and it never was one. Of one it does not
     /// hold the unit itself tells, so it is asked for.
     fn may_have_unit(&self, m: &Tid) -> bool {
-        !m.is_public() && (!self.ix.closure.reaches(m) || self.was_actor(m))
+        !m.is_public() && (!self.ix.closure.holds(m) || self.was_actor(m))
     }
 
     /// Whether `m`, an actor not held, is wanted for its boxes: this node reads a thing by it and by no actor it holds,

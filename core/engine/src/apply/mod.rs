@@ -757,6 +757,9 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     if h.role.is_some() && !hostile && !tx.core.ix.commits.contains_key(id) {
         let grants = |a: &osis_commit::AspectEntry| validity::grant_ak(a.ak.as_str()) || a.ak.as_str() == osis_commit::retention::ACTOR;
         let lacks: Vec<usize> = h.aspects.iter().enumerate().filter(|(ai, a)| grants(a) && !out.whole.iter().any(|x| x.0 == *ai)).map(|x| x.0).collect();
+        if let Some(r) = lacks.iter().find_map(|ai| unjudged.get(ai)) {
+            return Ok(Exam::Awaits(r.clone()));
+        }
         if lacks.iter().any(|ai| !aside.keys.contains(ai)) {
             return Err(out.bad.take().unwrap_or(Error::BadInput("a role commit without its grant part")));
         }
@@ -766,7 +769,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
             return Ok(Exam::Refused(l));
         }
         if let Some(r) = lacks.first().and(aside.reason.clone()).or(waits) {
-            validity::note_role_parts(tx.core, &h, id, &out.whole);
+            validity::note_said(tx.core, &h, id, &out.whole);
             return Ok(Exam::Pending(r));
         }
     }
@@ -897,7 +900,8 @@ pub(crate) fn part_wait(
     if let Some(wait) = thing_wait(core, h, id, a, path, record, chain_rec) {
         return Some(wait);
     }
-    if remote && !crate::retention::needed::applies_on(core, &a.tid, &a.ak) {
+    // a role commit is no content, a destruction among them
+    if remote && h.role.is_none() && !crate::retention::needed::applies_on(core, &a.tid, &a.ak) {
         return Some(Reason::Outside(a.tid));
     }
     None
@@ -1304,15 +1308,17 @@ fn with_pending(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<
             let n = old.header.aspects.len();
             blob.parts.retain(|p| p.ai < n);
         }
+        // the records this copy brings, which its other parts are checked by
+        let carried = carried_records(&old.header, &CommitBlob { header: old.header.clone(), ..blob.clone() }, id);
         let mut rest = Vec::new();
         for p in std::mem::take(&mut blob.parts) {
-            let proven = proves(tx.core, &old, id, &p);
+            let proven = proves(tx.core, &old, &carried, &p);
             match old.parts.binary_search_by_key(&p.ai, |x| x.ai).ok() {
                 Some(i) if old.parts.get(i).is_some_and(|x| x.delta == p.delta) => {}
                 // a copy that proves itself against its header entry (by its thing's record held,
-                // or the record it carries) replaces a kept first copy that does not: a commit
+                // or one its copy brings) replaces a kept first copy that does not: a commit
                 // kept while it awaits a record is never held back by junk that came first
-                Some(i) if proven && old.parts.get(i).is_some_and(|x| !proves(tx.core, &old, id, x)) => {
+                Some(i) if proven && old.parts.get(i).is_some_and(|x| !proves(tx.core, &old, &carried, x)) => {
                     if let Some(x) = old.parts.get_mut(i) {
                         *x = p;
                     }
@@ -1343,12 +1349,12 @@ fn with_pending(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<
     Ok((blob, None))
 }
 
-/// Whether part `p` of commit `id` (`of`: a copy with a resolved header) hashes to its header
-/// entry under its thing's record, held or carried by `p` itself (a `created.0` proves itself).
-fn proves(core: &crate::engine::Core, of: &CommitBlob, id: &CommitId, p: &osis_commit::Part) -> bool {
+/// Whether part `p` of a commit (`of`: a copy with a resolved header) hashes to its header entry under its thing's
+/// record, held or of `carried`, those a copy brings.
+fn proves(core: &crate::engine::Core, of: &CommitBlob, carried: &BTreeMap<Tid, CreationRecord>, p: &osis_commit::Part) -> bool {
     let h = &of.header;
     let Some(a) = h.aspects.get(p.ai).filter(|_| h.is_resolved()) else { return false };
-    let record = core.created(&a.tid).cloned().or_else(|| carried_records(h, &CommitBlob { header: h.clone(), sigs: of.sigs.clone(), parts: vec![p.clone()], keys: of.keys.clone() }, id).remove(&a.tid));
+    let record = core.created(&a.tid).or_else(|| carried.get(&a.tid));
     record.is_some_and(|r| osis_crypto::delta_hash(&dedup_secret(r.nonce()), &p.delta) == a.hash)
 }
 

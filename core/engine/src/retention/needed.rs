@@ -357,13 +357,12 @@ pub(crate) fn holding(j: &mut Judge<'_, '_>, t: &Tid, reached: &mut Reached) -> 
 /// Whether the node holds a content part on `t` (`forget::content`): what a thing held as
 /// certificates loses. O(the commits on `t`).
 pub(crate) fn holds_content(core: &State, t: &Tid) -> bool {
-    held_part_on(core, t, super::forget::content)
+    core.on_thing(t).any(|c| core.ix.commits.get(&c).is_some_and(|m| !m.view.kind.is_role() && m.view.aspects.iter().enumerate().any(|(ai, a)| a.tid == *t && super::forget::content(&a.ak) && m.holds(ai))))
 }
 
-/// Whether a held commit holds a part on `t` whose AK `which` takes (read by thing, so a commit
-/// on another thing moves nothing).
-fn held_part_on(core: &State, t: &Tid, which: impl Fn(&osis_base::Ak) -> bool) -> bool {
-    core.on_thing(t).any(|c| core.ix.commits.get(&c).is_some_and(|m| m.view.aspects.iter().enumerate().any(|(ai, a)| a.tid == *t && which(&a.ak) && m.holds(ai))))
+/// Whether a held commit holds a part on `t` (read by thing, so a commit on another thing moves nothing).
+fn held_part_on(core: &State, t: &Tid) -> bool {
+    core.on_thing(t).any(|c| core.ix.commits.get(&c).is_some_and(|m| m.view.aspects.iter().enumerate().any(|(ai, a)| a.tid == *t && m.holds(ai))))
 }
 
 /// Whether a part on `(t, ak)` applies here (spec/commits.md §4 Outside the node closure): it is
@@ -532,7 +531,7 @@ pub(crate) fn search(j: &mut Judge<'_, '_>, t: &Tid, reached: &mut Reached) -> R
 /// or its entry, or a part on it of a held commit (not one counting as never received: the
 /// header a commit with parts elsewhere keeps when `t` goes).
 pub(crate) fn holds_any(core: &State, t: &Tid) -> bool {
-    core.created(t).is_some() || crate::apply::awaited(core, t) || held_part_on(core, t, |_| true)
+    core.created(t).is_some() || crate::apply::awaited(core, t) || held_part_on(core, t)
 }
 
 /// Judges the things whose wait is over (`settle`) by what the node holds of each (`holding`):

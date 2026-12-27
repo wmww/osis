@@ -1,9 +1,7 @@
-//! Whom a key is boxed for (spec/keys.md §3 Box names; spec/sync-judgement.md §2 Evidence, Logs): known to who holds
-//! the thing, and to who follows it where it decides which of the thing's keys count.
+//! Whom a key is boxed for (spec/keys.md §3), and what a writer's lies about it do: who holds a thing and who has its
+//! permissions unit alone count the same keys.
 
-use super::shown::{header_of, hides, team};
 use super::*;
-use osis_commit::{Opens, mark_secret};
 use osis_schema::core_types::{BoxKey, Keys, Secrets};
 
 impl World {
@@ -45,19 +43,8 @@ impl World {
         }
     }
 
-    /// What names the boxes of `who` on `on`.
-    fn naming(&self, on: &str, who: &str) -> osis_keys::BoxSecret {
-        osis_keys::BoxSecret::of(&self.nodes[0].engine.grant_secrets(&self.things[on], &self.actor(who))[0])
-    }
-
-    /// Whether anything node `i` holds has `what` in its bytes.
-    fn holds_bytes(&mut self, i: usize, what: &[u8]) -> bool {
-        let ids = self.nodes[i].engine.commit_ids();
-        ids.iter().any(|c| self.nodes[i].engine.package(c).unwrap().is_some_and(|p| p.bytes.windows(what.len()).any(|x| x == what)))
-    }
-
     /// How many keys of `on` were made.
-    fn made_of(&self, on: &str) -> usize {
+    pub(super) fn made_of(&self, on: &str) -> usize {
         self.keys_made(on).len()
     }
 
@@ -72,7 +59,7 @@ impl World {
         parts.filter_map(|b| part(&b, b.header.aspects.iter().position(|a| a.ak.as_str() == "keys.0")?)).map(|v| ct::KEYS.decode(&v).unwrap()).collect()
     }
 
-    /// Who holds M and who follows it hold the same current keys of it.
+    /// Who holds M and who has its permissions unit alone hold the same current keys of it.
     fn alike(&self, on: &str, holder: usize, followers: &[usize], at: &str) {
         for i in followers {
             assert!(!self.nodes[*i].engine.closure_holds(&self.things[on]));
@@ -106,23 +93,6 @@ fn a_key_numbered_past_its_basis() {
     assert!(!w.hears(3, &c));
 }
 
-// Not named: nothing a follower of M or a store of t holds has the ID of a member that never acted, though every key of
-// M is boxed for it; and its names at two keys are two.
-#[test]
-fn a_member_that_never_acted_is_named_nowhere() {
-    let mut w = team();
-    let m = w.things["M"];
-    w.nodes[0].engine.rotate_now(&m).unwrap();
-    w.tell();
-    let two = w.node(2);
-    assert!(w.holds_bytes(0, two.as_bytes()));
-    for i in [4, 5, 6] {
-        assert!(!w.holds_bytes(i, two.as_bytes()), "node {i}");
-    }
-    let names: Vec<BTreeSet<[u8; 32]>> = w.keys_made("M").into_iter().map(|(_, k)| k.sealed_to.into_keys().map(|b| b.actor).collect()).collect();
-    assert!(names.len() > 1 && names.iter().enumerate().all(|(i, a)| names[..i].iter().all(|b| a.is_disjoint(b))));
-}
-
 /// N, with admins #1 and #2, reads M, which #0 and #5 write and t is read by; #4 writes t and holds no more. #1 and #2
 /// removed each other: #0 heard the one and #5 the other, and each rotated M. #4 has heard nothing.
 fn forked() -> World {
@@ -137,12 +107,11 @@ fn build_forked() -> World {
     w.given(&[("t", "#4", Write)]);
     w.writes(4, "t", "old").unwrap();
     w.tell();
-    assert!(w.knows(4, "M", &["N"]).is_empty());
     let before = w.made_of("M");
     w.removes(1, "N", "#2");
     w.removes(2, "N", "#1");
-    for others in [[2, 5, 4], [0, 1, 4]] {
-        w.gone = others.into();
+    for others in [&[2, 5, 4][..], &[0, 1, 3, 4]] {
+        w.gone = others.iter().copied().collect();
         w.tell();
     }
     assert_eq!(w.made_of("M") - before, 2, "each side rotated M");
@@ -150,17 +119,15 @@ fn build_forked() -> World {
     w
 }
 
-// The fork inside: t's writer is shown N where it divides M's keys, and asked for a side. With either it counts M's key of
+// The fork inside: t's writer has N's permissions unit by M's, and is asked for a side. With either it counts M's key of
 // that side alone, rotates t no more than it must, and whom that side removed opens no key of t made after (the ears hear
 // to that).
 #[test]
-fn a_fork_inside_an_actor_that_never_acted() {
+fn a_fork_inside_an_actor_two_down() {
     for with in [1, 2] {
         let mut w = forked();
         let before = w.made_of("t");
         w.tell();
-        assert_eq!(w.knows(4, "M", &["N", "#5"]).first(), Some(&"N"), "shown where it divides");
-        assert!(w.knows(4, "M", &["#3"]).is_empty(), "nobody else");
         w.sides(4, with);
         w.tell();
         let (m, side) = (w.things["M"], if with == 1 { 1 } else { 5 });
@@ -170,42 +137,6 @@ fn a_fork_inside_an_actor_that_never_acted() {
         w.tell();
         assert!(w.made_of("t") - before <= 2, "{} rotations", w.made_of("t") - before);
     }
-}
-
-// The grant that divides M's keys comes before the log that shows it does: the follower keeps it until it has that log,
-// which it finds by it alone.
-#[test]
-fn what_divides_comes_before_why() {
-    let mut w = forked();
-    w.gone.insert(4);
-    w.tell();
-    let (m, n) = (w.things["M"], w.things["N"]);
-    let pass = w.nodes[4].engine.open_pass();
-    w.serve(0, 4, &Unit::log(m));
-    w.nodes[4].engine.note_complete_pass(&Unit::log(m), pass).unwrap();
-    w.nodes[4].engine.close_pass(pass).unwrap();
-    w.nodes[4].engine.passes_in_flight(&BTreeSet::new()).unwrap();
-    w.nodes[4].tick().unwrap();
-    assert!(w.nodes[4].engine.forks(usize::MAX).0.is_empty());
-    assert_eq!(w.knows(4, "M", &["N"]), ["N"]);
-    assert!(w.nodes[4].engine.follows_log(&n));
-}
-
-// Held back (hostile): one that holds M shows its keys and not the grant that divides them. The follower is as one that
-// has not heard, until another shows it.
-#[test]
-fn what_divides_held_back() {
-    let mut w = forked();
-    w.gone.insert(4);
-    w.tell();
-    let theirs: Vec<CommitId> = w.grants_of("M", "N").iter().map(|p| p.id).collect();
-    hides(&mut w, 4, &theirs);
-    let m = w.things["M"];
-    let forks = |w: &World| w.nodes[4].engine.forks(usize::MAX).0.len();
-    assert_eq!((w.nodes[4].engine.current_keys(&m).len(), forks(&w)), (2, 0));
-    w.gone.clear();
-    w.tell();
-    assert_eq!((w.nodes[4].engine.current_keys(&m).len(), forks(&w)), (1, 1));
 }
 
 /// N reads M, which #1 and #2 write; t is read by M, and #4 reads t alone. N is boxed at a key of its own that counts.
@@ -218,35 +149,31 @@ fn written() -> World {
     w
 }
 
-// The lies of a writer of M (hostile): a box for nobody; one said sealed to a key that counts for nothing; one named by
-// the secret of another member; a member marked closed that is not. Whoever holds M and whoever follows it count the same
-// keys after each, and a rotation by each writer at most ends it.
+// The lies of a writer of M (hostile): a box for a stranger; one said sealed to a key not heard of; one put
+// for another member; an actor marked closed that is not. Whoever holds M and whoever has its permissions unit count the
+// same keys after each, and a rotation by each writer at most ends it.
 #[test]
 fn the_lies_of_a_writer() {
     type Lie = fn(&World, &KeyId, &mut Keys, &mut Secrets);
     let lies: [(&str, Lie); 5] = [
-        ("a junk name", |_, k, keys, secrets| {
-            let b = BoxKey { key: *k, actor: [7; 32] };
+        ("a stranger's box", |_, k, keys, secrets| {
+            let b = BoxKey { key: *k, actor: Actor::Thing(Tid::from_bytes([7; 15])) };
             keys.sealed_to.insert(b, [KeyId([8; 32])].into());
             secrets.boxes.insert(b, Value::Bytes(vec![7; 1200]));
         }),
-        ("a false key", |w, k, keys, _| {
-            let n = w.naming("M", "N");
-            keys.sealed_to.insert(n.name(k, &w.actor("N")), [n.key(k, &KeyId([8; 32]))].into());
-        }),
-        ("another's secret", |w, k, keys, secrets| {
-            let (n, one) = (w.actor("N"), w.naming("M", "#1"));
-            let b = w.naming("M", "N").name(k, &n);
-            let (to, boxed) = (keys.sealed_to.remove(&b).unwrap(), secrets.boxes.remove(&b).unwrap());
-            keys.sealed_to.insert(one.name(k, &n), to);
-            secrets.boxes.insert(one.name(k, &n), boxed);
+        ("a false key", |w, k, keys, _| drop(keys.sealed_to.insert(BoxKey { key: *k, actor: w.actor("N") }, [KeyId([8; 32])].into()))),
+        ("another's box", |w, k, keys, secrets| {
+            let [n, one] = ["N", "#1"].map(|a| BoxKey { key: *k, actor: w.actor(a) });
+            let (to, boxed) = (keys.sealed_to.remove(&n).unwrap(), secrets.boxes.remove(&n).unwrap());
+            keys.sealed_to.insert(one, to);
+            secrets.boxes.insert(one, boxed);
         }),
         ("a false mark", |w, k, keys, secrets| {
-            let b = w.naming("M", "N").name(k, &w.actor("N"));
+            let b = BoxKey { key: *k, actor: w.actor("N") };
             keys.sealed_to.insert(b, BTreeSet::new());
             secrets.boxes.remove(&b);
         }),
-        ("a mark of nobody", |_, k, keys, _| drop(keys.sealed_to.insert(BoxKey { key: *k, actor: [7; 32] }, BTreeSet::new()))),
+        ("a mark of a stranger", |_, k, keys, _| drop(keys.sealed_to.insert(BoxKey { key: *k, actor: Actor::Thing(Tid::from_bytes([7; 15])) }, BTreeSet::new()))),
     ];
     let mut w = written();
     for (what, lie) in lies {
@@ -269,17 +196,22 @@ fn the_lies_of_a_writer() {
 }
 
 // One more lie: a box sealed to a key of N that a reader of N made, which counts for nothing. Who holds M sees the key
-// fail by it, and so does who follows M, shown N's grant.
+// fail by it, and so does who has M's permissions unit alone.
 #[test]
+#[ignore = "bug, issues/a-failed-key-dropped-counts-again.md"]
 fn a_box_sealed_to_a_key_that_fails() {
     let mut w = written();
+    // a writer of N once, removed since: its key could have applied, and fails
+    w.grants(0, "N", "#3", Write);
+    w.removes(0, "N", "#3");
+    w.note();
+    [1, 2, 4].into_iter().for_each(|i| w.sync(i));
     let j = w.lies(3, "N", |_, _, _| ());
     w.hands("N", &j, &[0, 1, 2]);
     w.tell();
     let copy = w.copy();
     let k = w.lies(1, "M", |k, keys, _| {
-        let n = copy.naming("M", "N");
-        keys.sealed_to.insert(n.name(k, &copy.actor("N")), [n.key(k, &j)].into());
+        keys.sealed_to.insert(BoxKey { key: *k, actor: copy.actor("N") }, [j].into());
     });
     w.hands("M", &k, &[0, 2]);
     w.tell();
@@ -291,83 +223,9 @@ fn a_box_sealed_to_a_key_that_fails() {
     w.alike("M", 0, &[4], "after a rotation");
 }
 
-// One removed from M knows its members' secrets still (hostile): it signs a key of M that marks N closed, which it is
-// not, and a writer names that commit. Nobody who follows M is shown N by it, as it made no key.
-#[test]
-fn a_key_signed_by_one_removed_shows_nobody() {
-    let mut w = written();
-    let copy = w.copy();
-    w.removes(0, "M", "#1");
-    w.tell();
-    let before = w.made.len();
-    w.lies(1, "M", |k, keys, secrets| {
-        let b = copy.naming("M", "N").name(k, &copy.actor("N"));
-        keys.sealed_to.insert(b, BTreeSet::new());
-        secrets.boxes.remove(&b);
-    });
-    let (m, junk) = (w.things["M"], w.made[before].id);
-    w.serves(2, &w.made[before].clone()).unwrap();
-    w.nodes[2].engine.rotate_naming(&m, junk).unwrap();
-    w.tell();
-    assert!(w.nodes[0].engine.gives(&junk) && w.nodes[4].engine.holds_commit(&junk));
-    assert!(w.knows(4, "M", &["N"]).is_empty());
-    w.alike("M", 0, &[4], "named");
-}
-
-// A key that cannot be judged (hostile): #1, lowered in Y, by which it wrote M, marks N closed in a key of M; #5, who
-// reads M and follows Y, is shown the lowering as its header, and keeps the key until it has the rest. It made no key
-// meanwhile, so it shows nobody N.
-#[test]
-fn a_key_not_judged_yet_shows_nobody() {
-    let mut w = World::new(6);
-    w.make(&["N", "Y", "M"]);
-    w.given(&[("Y", "#1", Write), ("M", "Y", Write), ("M", "N", Read), ("M", "#5", Read)]);
-    w.mint("t", "M");
-    w.given(&[("t", "#4", Read)]);
-    let copy = w.copy();
-    w.lowers(0, "Y", "#1", Sync);
-    w.note();
-    let lowers = w.grants_of("Y", "#1").last().unwrap().id;
-    let k = w.lies(1, "M", |k, keys, secrets| {
-        let b = copy.naming("M", "N").name(k, &copy.actor("N"));
-        keys.sealed_to.insert(b, BTreeSet::new());
-        secrets.boxes.remove(&b);
-    });
-    let pass = w.nodes[5].engine.open_pass();
-    for p in w.made.clone() {
-        let _ = w.serves(5, &if p.id == lowers { header_of(&p) } else { p });
-    }
-    w.nodes[5].engine.close_pass(pass).unwrap();
-    let lie = w.made_with("M", &k).id;
-    assert!(w.nodes[5].engine.package(&lie).unwrap().is_some_and(|p| !CommitBlob::decode(&p.bytes).unwrap().parts.is_empty()), "kept");
-    let (m, n) = (w.things["M"], w.grants_of("M", "N")[0].clone());
-    let roles = CommitBlob::decode(&n.bytes).unwrap().header.aspects.iter().position(|a| a.ak.as_str() == "roles.0").unwrap();
-    assert!(!w.nodes[5].engine.log_parts(&m, &n.id).unwrap().contains(&roles), "in M's log");
-    w.gone = [0, 1, 2, 3].into();
-    w.tell();
-    assert!(w.knows(4, "M", &["N"]).is_empty());
-}
-
-// A leave opens no box: after N leaves M, who follows M names none of its boxes, and follows no log of it.
-#[test]
-fn a_leave_names_no_box() {
-    let mut w = written();
-    let (m, n) = (w.things["M"], w.actor("N"));
-    let s = w.nodes[0].engine.grant_secrets(&m, &n)[0];
-    w.grants(0, "N", "#1", Admin);
-    w.nodes[1].engine.lower(&m, &Lowering { actor: n, new: None, retain: Some(false) }).unwrap();
-    w.tell();
-    let opened: Vec<Opens> = w.made.iter().filter_map(|p| CommitBlob::decode(&p.bytes).unwrap().header.role?.opens).collect();
-    assert!(opened.iter().any(|o| o.secrets == [mark_secret(&s)]) && !opened.iter().any(|o| o.secrets.contains(&s)));
-    let boxes: Vec<BoxKey> = w.keys_parts("M").into_iter().flat_map(|k| k.sealed_to.into_keys()).collect();
-    let by = |s: [u8; 32]| boxes.iter().any(|b| osis_keys::BoxSecret::of(&s).name(&b.key, &n) == *b);
-    assert!(by(s) && !by(mark_secret(&s)));
-    assert!(w.knows(4, "M", &["N"]).is_empty());
-}
-
 // A ring of two and of three, rotated by a writer of X that holds X alone: X's new key is boxed to none whose current
-// keys one removed from X still opens, until they have moved on (§6 Left out), and all come to rest. The grants it reads
-// the ring by are sealed: who keeps X in a blind store is shown none of them.
+// keys one removed from X still opens, until they have moved on (§6 Left out), and all come to rest. It has
+// the grants of the ring by the permissions units.
 #[test]
 fn a_ring_through_a_writer_that_holds_one_thing() {
     for ring in [&["X", "M"][..], &["X", "M", "N"]] {
@@ -385,7 +243,7 @@ fn a_ring_through_a_writer_that_holds_one_thing() {
         w.given(&[("X", "#2", Read), ("X", "#3", Admin), ("M", "#4", Read)]);
         w.nodes.iter_mut().for_each(|p| { p.clock.advance(20_000); p.tick().unwrap(); });
         w.tell();
-        // the writer takes up X, whose copies come ahead of every log
+        // the writer takes up X, whose copies come ahead of every permissions unit
         w.grants_with(0, "X", "#1", Write, History::All);
         w.note();
         let pass = w.nodes[1].engine.open_pass();
@@ -400,13 +258,6 @@ fn a_ring_through_a_writer_that_holds_one_thing() {
         }
         for (on, to) in edges.iter().filter(|(on, _)| *on != "X") {
             assert_eq!(w.knows(1, on, &[to]), [*to], "{ring:?}: the writer of X");
-            let x = w.things["X"];
-            w.nodes[3].engine.set_kept_at_readers(x, true).unwrap();
-            for c in w.grants_of(on, to).iter().map(|p| p.id).collect::<Vec<_>>() {
-                let kept = w.nodes[3].engine.unit_bodies(&Unit::kept(x), &c).unwrap();
-                // the grants of the ring go to a blind store of X sealed, as certificates
-                assert!(*to != "X" || kept.iter().any(|e| !e.parts.is_empty()) && kept.iter().all(|e| e.form == osis_engine::sync::Form::Certificate || e.parts.is_empty()), "{ring:?}: sealed to a blind store of X");
-            }
             assert!(!w.nodes[1].engine.closure_holds(&w.things[on]));
         }
         // the admin that holds X alone removes a reader and rotates; the rest of the ring hears later

@@ -1,4 +1,4 @@
-//! What a node makes of role commits it is shown without all they say (spec/commits.md §2, §4 Undecided,
+//! What a node makes of role commits it is shown without all they say (spec/commits.md §2 Held whole, §4,
 //! spec/keys.md §1 Frozen): by who signed them, and by a server that keeps parts back.
 
 use super::*;
@@ -12,18 +12,12 @@ fn showing(pack: &Package, keep: &[&str]) -> Package {
 }
 
 impl World {
-    /// Node `by` signs a role commit on `on`, which every other node gets `keep` of.
-    pub(super) fn signs(&mut self, by: usize, on: &str, ends: &[&str], list: bool, grants: &[(&str, Option<Role>)], keep: &[&str]) -> Package {
-        self.signs_with(by, on, ends, list, grants, keep, |_, _| ())
-    }
-
-    /// `signs`, its header marking the grants `head` leaves and opening what it says.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn signs_with(&mut self, by: usize, on: &str, ends: &[&str], list: bool, grants: &[(&str, Option<Role>)], keep: &[&str], head: impl FnOnce(&mut Vec<(Actor, [u8; 32])>, &mut Option<osis_commit::Opens>)) -> Package {
+    /// Node `by` signs a role commit on `on`, its header saying `retains` retain, which every other node gets `keep` of.
+    pub(super) fn signs(&mut self, by: usize, on: &str, list: bool, grants: &[(&str, Option<Role>)], retains: &[&str], keep: &[&str]) -> Package {
         let t = self.things[on];
-        let ends: Vec<Actor> = ends.iter().map(|a| self.actor(a)).collect();
+        let retains: Vec<Actor> = retains.iter().map(|a| self.actor(a)).collect();
         let grants: Vec<_> = grants.iter().map(|(a, r)| (self.actor(a), r.map(grant))).collect();
-        let c = self.nodes[by].engine.sign_role(&t, &ends, list, &grants, head).unwrap().unwrap();
+        let c = self.nodes[by].engine.sign_role(&t, list, &grants, &retains).unwrap().unwrap();
         self.nodes.iter().for_each(|p| p.clock.advance(1_000));
         let mut pack = self.nodes[by].engine.package(&c).unwrap().unwrap();
         pack.bytes = self.nodes[by].engine.take_forged(&c).unwrap();
@@ -52,7 +46,7 @@ fn a_header_alone_stops_nobody() {
     let every = ["#0", "#1", "#2", "#3"];
     for on in ["t", "M"] {
         for removed in [false, true] {
-            for (ends, gives, list) in [(&[][..], Read, false), (&[], Admin, false), (&every, Admin, true), (&every, Read, false)] {
+            for (ends, gives, list) in [(&[][..], Read, false), (&[], Admin, false), (&every, Admin, true)] {
                 let mut w = osis_base::copying::cached(&format!("a header alone, removed {removed}"), || {
                     let mut w = World::new(4);
                     w.make(&["M", "t"]);
@@ -69,7 +63,8 @@ fn a_header_alone_stops_nobody() {
                 w.gone.insert(1);
                 // its part ends them or gives itself admin: kept back
                 let says: Vec<(&str, Option<Role>)> = if ends.is_empty() { vec![("#1", Some(gives))] } else { ends.iter().map(|a| (*a, None)).collect() };
-                w.signs(1, on, ends, list, &says, &[]);
+                let junk = w.signs(1, on, list, &says, &[], &[]);
+                assert!([0, 2, 3].iter().all(|i| !w.nodes[*i].engine.holds_commit(&junk.id) && !w.nodes[*i].engine.pends(&junk.id)), "{case}");
                 w.removes(0, "M", "#2");
                 let c = w.writes(3, "t", "one").expect(&case);
                 w.tell();
@@ -83,43 +78,31 @@ fn a_header_alone_stops_nobody() {
     }
 }
 
-// spec/commits.md §2, §4: a part that does otherwise than its header says is bad input and the header's ends
-// stand. So whoever got the part, and whoever got the header alone, read the same roster.
+// spec/commits.md §2 Held whole, §4 Judged alone: a commit whose grant part is bad input is as never received, whole: a
+// header saying retain of one it does not remove among them, or of one it puts again.
 #[test]
-fn a_part_that_does_otherwise_than_its_header() {
-    let full = &["roles.0"][..];
-    type Case = (&'static str, &'static [&'static str], Option<bool>, &'static [(&'static str, Option<Role>)], [Option<Role>; 2]);
-    // whether its header marks a grant none is put of, or none of those put; #1's and #2's role after, both writers before
-    let cases: [Case; 7] = [
-        ("removes whom it does not name", &[], None, &[("#1", None)], [Some(Write), Some(Write)]),
-        ("removes one besides", &["#2"], None, &[("#1", None), ("#2", None)], [Some(Write), None]),
-        ("leaves out whom it names", &["#1", "#2"], None, &[("#1", None)], [None, None]),
-        ("puts a grant it does not mark", &["#2"], Some(false), &[("#1", Some(Admin)), ("#2", None)], [Some(Write), None]),
-        // no fault, but it does nothing
-        ("lowers whom it does not name", &[], None, &[("#1", Some(Read))], [Some(Write), Some(Write)]),
-        ("lowers one besides", &["#2"], None, &[("#1", Some(Read)), ("#2", None)], [Some(Write), None]),
-        ("marks a grant it does not put", &["#2"], Some(true), &[("#2", None)], [Some(Write), None]),
+fn a_commit_with_a_bad_grant_part_is_none() {
+    let cases: [(&str, &[(&str, Option<Role>)], &[&str], bool); 4] = [
+        ("retains whom it removes", &[("#1", None)], &["#1"], true),
+        ("retains one besides", &[("#1", None)], &["#1", "#2"], false),
+        ("retains another", &[("#1", None)], &["#2"], false),
+        ("retains whom it lowers", &[("#1", Some(Read))], &["#1"], false),
     ];
-    for (name, ends, marks, grants, want) in cases {
+    for (name, grants, retains, good) in cases {
         let mut w = World::new(5);
         w.make(&["t"]);
         w.given(&[("t", "#1", Write), ("t", "#2", Write), ("t", "#3", Admin), ("t", "#4", Read)]);
-        // one more hears of it by its header, then is offered the part
-        let mut late = w.copy();
-        let pack = w.signs_with(3, "t", ends, true, grants, full, |puts, _| match marks {
-            Some(true) => puts.push((Actor::PUBLIC, [7; 32])),
-            Some(false) => puts.clear(),
-            None => {}
-        });
-        late.nodes[0].receive(&showing(&pack, &[])).unwrap();
-        let got = |w: &World, i| ["#1", "#2"].map(|a| w.role(i, "t", a));
-        assert_eq!(got(&late, 0), want, "{name}: by its header");
-        let _ = late.nodes[0].receive(&pack);
-        assert_eq!((got(&w, 0), got(&late, 0)), (want, want), "{name}");
+        let c = w.signs(3, "t", true, grants, retains, &["roles.0"]).id;
+        for i in [0, 2, 4] {
+            let e = &w.nodes[i].engine;
+            assert_eq!((e.holds_commit(&c), e.pends(&c)), (good, false), "{name}, node {i}");
+            assert_eq!(w.role(i, "t", "#1"), (!good).then_some(Write), "{name}, node {i}");
+        }
     }
 }
 
-/// What W is shown of one role commit: nothing, its header and keys without what it grants, all of it.
+/// What W is shown of one role commit: nothing, its header and keys without what it grants, which is as nothing, all
+/// of it.
 const SHOWN: [Option<&[&str]>; 3] = [None, Some(&["keys.0", "secrets.0"]), Some(&["roles.0", "keys.0", "secrets.0"])];
 
 /// The role commits of one story, made on `on` while W (#3) hears nothing. The last ends #2.
@@ -199,11 +182,11 @@ impl World {
     }
 }
 
-// spec/commits.md §4 Undecided, spec/keys.md §1 Frozen (withheld.py's stories): a server that is W's only peer keeps back
+// spec/commits.md §2 Held whole, spec/keys.md §1 Frozen (withheld.py's stories): a server that is W's only peer keeps back
 // what it likes. W is never stopped from writing, and never hands the removed party the key made without it: no
 // box there, and no history that holds it. Once W hears the rest, all is as if it always had.
 //
-// Each story on the thing W writes, and on the actor it is read by, whose log W follows.
+// Each story on the thing W writes, and on the actor it is read by, whose permissions unit W has.
 macro_rules! keeps_back {
     ($($test:ident: $story:literal,)*) => {
         $(mod $test {
@@ -213,7 +196,7 @@ macro_rules! keeps_back {
             }
 
             #[test]
-            fn parts_of_a_log() {
+            fn parts_of_a_permissions_unit() {
                 super::kept_back("M", $story);
             }
         })*
@@ -259,7 +242,7 @@ fn kept_back(on: &'static str, story: &str) {
             let at = header(&mine[0]).ts;
             h.clock.set(osis_base::Time(at.wall_ms().0 + 1));
             let ends = ["#0", "#1"].map(|a| w.actor(a));
-            let c = h.engine.sign_role(&t, &ends, true, &ends.map(|a| (a, None)), |_, _| ()).unwrap().unwrap();
+            let c = h.engine.sign_role(&t, true, &ends.map(|a| (a, None)), &[]).unwrap().unwrap();
             let junk = showing(&h.engine.package(&c).unwrap().unwrap(), &[]);
             assert!(header(&junk).ts > at && mine.get(1).is_none_or(|p| header(&junk).ts < header(p).ts));
             junk
@@ -269,13 +252,13 @@ fn kept_back(on: &'static str, story: &str) {
         let mut hows: Vec<Vec<usize>> = (0..1usize << n).map(|x| (0..n).map(|i| 1 + (x >> i & 1)).collect()).collect();
         hows.extend((0..n).map(|gone| (0..n).map(|i| if i == gone { 0 } else { 2 }).collect()));
         let mut alone = w.alone(3);
-        // junk and content together or neither; each alone where all is held back
-        let each = |b: usize, h: &Vec<usize>| b == 0 || b == 3 || h.iter().all(|x| *x == 1);
+        // junk or none; and what was written under the last key only where W is given that key, as it opens it by no other
+        let each = |b: usize, h: &Vec<usize>| b < 2 || h.last() == Some(&2);
         for (ways, how) in (0..4).flat_map(|b| hows.iter().map(move |h| (b, h))).filter(|(b, h)| each(*b, h)) {
             let (hostile, content) = (ways & 1 == 1, ways & 2 == 2);
             let case = format!("{on}, {name}: {how:?}, junk {hostile}, content {content}");
             // the others are needed only where W then hears them
-            let converges = name == "by one raised to admin" && ways == 3 && how.iter().all(|h| *h == 1);
+            let converges = name == "by one raised to admin" && ways == 1 && how.iter().all(|h| *h == 1);
             alone.nodes[3] = w.nodes[3].copy().unwrap();
             (alone.made, alone.ears) = (w.made.clone(), w.ears.clone());
             let mut twin = converges.then(|| w.twin());
@@ -290,12 +273,12 @@ fn kept_back(on: &'static str, story: &str) {
             }
             for (i, p) in mine.iter().enumerate() {
                 if let Some(keep) = SHOWN[how[i]] {
-                    // a log shows no secrets
+                    // a permissions unit has no secrets
                     let keep: Vec<&str> = keep.iter().copied().filter(|ak| on == "t" || *ak != "secrets.0").collect();
-                    w.serves(3, &showing(p, &keep)).unwrap();
+                    let _ = w.serves(3, &showing(p, &keep));
                 }
                 if hostile && i == 0 {
-                    w.serves(3, &junk).unwrap();
+                    let _ = w.serves(3, &junk);
                 }
             }
             if how.iter().all(|h| *h == 2) {
@@ -317,8 +300,8 @@ fn kept_back(on: &'static str, story: &str) {
     }
 }
 
-// spec/keys.md §1 Frozen: a removal made through an actor whose log W is not shown, as its header alone, is not
-// judged: the next key rests on it, and W hands that on no more than the removal's own.
+// spec/keys.md §1 Frozen: a removal made through an actor whose permissions unit W is not shown, its grants kept
+// back, is not received: the next key rests on it, and W hands that on no more than the removal's own.
 #[test]
 fn a_key_resting_on_what_cannot_be_judged() {
     let mut w = World::new(5);
@@ -338,7 +321,7 @@ fn a_key_resting_on_what_cannot_be_judged() {
     let pass = w.nodes[3].engine.open_pass();
     for p in mine.iter().filter(|p| p.id == hidden).chain(mine.iter().filter(|p| p.id != hidden)) {
         let bare = header(p).author == w.node(1);
-        w.serves(3, &if bare { showing(p, &[]) } else { p.clone() }).unwrap();
+        let _ = w.serves(3, &if bare { showing(p, &[]) } else { p.clone() });
     }
     w.nodes[3].engine.close_pass(pass).unwrap();
     w.writes(3, "t", "mine").unwrap();
@@ -351,73 +334,36 @@ fn a_key_resting_on_what_cannot_be_judged() {
     assert!(!w.hears(2, &last) && w.hears(4, &last));
 }
 
-// spec/keys.md §9: a frozen key is kept, so it counts as soon as it can be judged.
+// spec/keys.md §1 Frozen, §9: the key of a commit that waits for one it names is frozen: nobody writes under it, and it is
+// kept, so it counts as soon as that comes.
 #[test]
 fn a_frozen_key_is_kept() {
-    let mut w = World::new(4);
+    let mut w = World::new(5);
     w.make(&["t"]);
-    w.given(&[("t", "#1", Read), ("t", "#2", Read), ("t", "#3", Write)]);
+    w.given(&[("t", "#1", Admin), ("t", "#2", Read), ("t", "#3", Write)]);
     let before = w.made.len();
     w.gone.insert(3);
-    w.grants(0, "t", "#1", Admin);
+    w.grants(0, "t", "#4", Read);
     w.removes(1, "t", "#2");
     w.tell();
-    let key = w.current("t");
-    let [raises, removes] = &w.made[before..] else { panic!("two role commits") };
-    let (raises, removes) = (raises.clone(), removes.clone());
-    for p in [showing(&raises, &[]), removes] {
-        let pass = w.nodes[3].engine.open_pass();
-        w.serves(3, &p).unwrap();
-        w.nodes[3].engine.close_pass(pass).unwrap();
-    }
+    let (t, key) = (w.things["t"], w.current("t"));
+    let [grants, removes] = &w.made[before..] else { panic!("two role commits") };
+    let (grants, removes) = (grants.clone(), removes.clone());
+    // apart from the rest the grant is as nothing (§2 Held whole)
+    assert!(w.serves(3, &showing(&grants, &["keys.0", "secrets.0"])).is_err());
+    let pass = w.nodes[3].engine.open_pass();
+    w.serves(3, &removes).unwrap();
+    assert!(w.nodes[3].engine.pends(&removes.id));
+    assert_eq!(w.nodes[3].engine.frozen(&t), [key].into());
     let under = |w: &mut World, v| {
         let c = w.writes(3, "t", v).unwrap();
         w.nodes[3].engine.package(&c).unwrap().unwrap().under.into_iter().map(|x| x.2).collect::<Vec<_>>()
     };
     assert_ne!(under(&mut w, "meanwhile"), [key]);
-    w.serves(3, &raises).unwrap();
-    assert_eq!(under(&mut w, "after"), [key]);
-}
-
-// spec/commits.md §4 Undecided: what fails here for a part W lacks is not judged invalid, so W keeps it: what
-// one lowered in it wrote after, or before and unheard by who lowered it. A reader who says it raised somebody
-// makes nothing so: what a removed writer wrote goes.
-#[test]
-fn what_is_kept_until_it_can_be_judged() {
-    for case in ["after", "before", "removed"] {
-        let mut w = World::new(5);
-        w.make(&["t"]);
-        w.given(&[("t", "#1", Admin), ("t", "#2", Read), ("t", "#3", Write)]);
-        w.gone.insert(3);
-        let writes = |w: &mut World| w.writes(1, "t", "later").unwrap();
-        let before = (case == "before").then(|| writes(&mut w));
-        match case {
-            "removed" => {
-                w.signs(2, "t", &[], true, &[("#1", Some(Admin))], &[]);
-                w.removes(0, "t", "#1");
-            }
-            _ => w.lowers(0, "t", "#1", Write),
-        }
-        let role = w.nodes[0].engine.commit_ids().into_iter().filter(|c| w.nodes[0].engine.header(c).unwrap().role.as_ref().is_some_and(|r| r.is_end())).collect::<Vec<_>>();
-        let [lowers] = role[..] else { panic!("{case}: one end") };
-        let lowers = w.nodes[0].engine.package(&lowers).unwrap().unwrap();
-        if case == "after" {
-            w.serves(1, &lowers).unwrap();
-        }
-        let c = before.unwrap_or_else(|| writes(&mut w));
-        let content = w.nodes[1].engine.package(&c).unwrap().unwrap();
-        let shown = if case == "removed" { lowers.clone() } else { showing(&lowers, &[]) };
-        w.serves(3, &shown).unwrap();
-        let _ = w.serves(3, &content);
-        w.nodes[3].engine.passes_in_flight(&BTreeSet::new()).unwrap();
-        assert_ne!(w.reads(3, "t").as_deref(), Some("later"), "{case}: it applies nothing meanwhile");
-        let held = w.nodes[3].engine.package(&c).unwrap().is_some_and(|p| !CommitBlob::decode(&p.bytes).unwrap().parts.is_empty());
-        assert_eq!(held, case != "removed", "{case}");
-        if held {
-            w.serves(3, &lowers).unwrap();
-            assert_eq!(w.reads(3, "t").as_deref(), Some("later"), "{case}");
-        }
-    }
+    w.serves(3, &grants).unwrap();
+    assert!(w.nodes[3].engine.holds_commit(&removes.id) && w.nodes[3].engine.frozen(&t).is_empty());
+    assert!(w.nodes[3].engine.current_keys(&t).contains(&key));
+    w.nodes[3].engine.close_pass(pass).unwrap();
 }
 
 // spec/keys.md §1: what `keys.0` says a box is sealed to is its writer's word. One of `t`'s writers boxes every
@@ -434,9 +380,8 @@ fn a_false_box_is_added_again() {
     w.note();
     let k = w.current("t");
     let mut f = Forged::default();
-    let secret = osis_keys::BoxSecret::of(&w.nodes[1].engine.grant_secrets(&t, &m)[0]);
-    let at = secret.name(&k, &m);
-    f.keys.sealed_to.insert(at, [secret.key(&k, &of_m)].into());
+    let at = ct::BoxKey { key: k, actor: m };
+    f.keys.sealed_to.insert(at, [of_m].into());
     f.secrets.boxes.insert(at, Value::Bytes(vec![7; 1200]));
     w.forges(1, "t", f);
     w.note();

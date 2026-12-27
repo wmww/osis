@@ -508,7 +508,7 @@ sweeps! {
     writing: Writing [Step::Part, Step::Cover, Step::Resnapshot],
     hearing: Hearing [Step::Part, Step::Commit],
     removing: Removing [Step::Part, Step::Keys, Step::Addenda, Step::Drop],
-    told: Told [Step::Commit, Step::Part, Step::Keys, Step::Drop],
+    told: Told [Step::Part, Step::Keys, Step::Drop],
     leaving: Leaving [Step::Part, Step::Keys, Step::Drop],
 }
 

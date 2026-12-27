@@ -424,7 +424,9 @@ pub(crate) fn taken(core: &State, h: &Header, id: &CommitId, parts: &[(usize, De
             // a destruction's: read by its item
             ak if grant_ak(ak) || ak == osis_commit::retention::PURGE => return PartKind::None,
             osis_commit::retention::ACTOR if said.actor == Some(false) => return PartKind::Close,
-            ak if crate::keys::only_added(ak) && !said.needs_write(&granted, mint) => Role::Read,
+            // boxes beside a grant are there only where it applies (spec/keys.md §1 Who adds), so say nothing alone: else
+            // whoever reads could have any grant taken
+            ak if crate::keys::only_added(ak) && !said.needs_write(&granted, mint) => return PartKind::None,
             ak => required_role(ak),
         };
         PartKind::Delta(Delta { aspect: a.ak.clone(), needs, purge_author: 0, class: DeltaClass::RoleClass })
@@ -522,14 +524,21 @@ fn gives(core: &State, hops: &[(Actor, Tid)], key: KeyActorId, author: Tid, alon
     by(held) || core.any_side(&on, by)
 }
 
-/// Notes what the parts of role commit `id` held whole say of keys and of being an actor
-/// (`keys::note`): its commit's reading moves with them, the caller giving it to the walk.
-pub(crate) fn note_role_parts(core: &mut Core, h: &Header, id: &CommitId, parts: &[(usize, Decoded)]) {
-    let Some(t) = h.aspects.first().map(|a| a.tid).filter(|_| h.role.is_some()) else { return };
+/// Notes what the parts of role commit `id` read whole say of keys and of being an actor (`keys::note`), the commit held or
+/// pending. The thing it is on.
+pub(crate) fn note_said(core: &mut Core, h: &Header, id: &CommitId, parts: &[(usize, Decoded)]) -> Option<Tid> {
+    let t = h.aspects.first().map(|a| a.tid).filter(|_| h.role.is_some())?;
     let bodies: Vec<(&str, &Fragment)> = parts.iter().filter_map(|(ai, d)| Some((h.aspects.get(*ai)?.ak.as_str(), d.fragment()))).collect();
     crate::keys::note(&mut core.st.ix, id, t, &bodies);
-    core.duties.opens.want(t);
-    core.ix.held.touch_commit(*id);
+    Some(t)
+}
+
+/// `note_said` of a commit held: its reading moves with it, the caller giving it to the walk.
+pub(crate) fn note_role_parts(core: &mut Core, h: &Header, id: &CommitId, parts: &[(usize, Decoded)]) {
+    if let Some(t) = note_said(core, h, id, parts) {
+        core.duties.opens.want(t);
+        core.ix.held.touch_commit(*id);
+    }
 }
 
 /// Notes the held `retention^.0` bodies among `parts` (spec/history.md §3 The setting), each read

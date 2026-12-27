@@ -7,7 +7,6 @@ use osis_base::{Actor, CommitId, KeyActorId, Tid, Value};
 use osis_commit::{AspectWrite, CommitBlob, CommitBuilder, Path, Paths, PurgeItem};
 use osis_engine::Engine;
 use osis_schema::core_types as ct;
-use osis_schema::RawKey;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// `v` with `y` put for `x` wherever it is.
@@ -58,20 +57,11 @@ pub fn swapped(e: &mut Engine, b: &CommitBlob, x: &[u8], y: &[u8]) -> Option<Com
     cb.role = h.role.clone().map(|mut r| {
         r.basis.iter_mut().chain(&mut r.beside).for_each(|c| c.0 = id(c.0));
         r.supersedes.iter_mut().for_each(|k| k.0 = id(k.0));
-        r.ends.iter_mut().for_each(|a| *a = actor(*a));
-        // a header marks the grants its part puts, under its own blind
-        r.marks.clear();
+        r.retains.iter_mut().for_each(|a| *a = actor(*a));
         r.sort();
         r
     });
-    cb.puts = puts(b).into_iter().map(|(a, g)| (actor(a), g)).collect();
     signed(e, cb).filter(|b2| b2.id() != b.id())
-}
-
-/// The grants role commit `b` puts, each with its secret.
-fn puts(b: &CommitBlob) -> Vec<(Actor, [u8; 32])> {
-    let roles = b.parts.iter().filter(|p| b.header.aspects[p.ai].ak.as_str() == "roles.0").filter_map(|p| super::ear::read(b, p.ai));
-    roles.flat_map(|v| ct::ROLES.decode(&v).unwrap_or_default()).filter_map(|(a, g)| Some((a, g.secret?))).collect()
 }
 
 /// `cb` signed by `e`; none where it lacks the record of a thing in it, or it cannot be made.
@@ -92,8 +82,6 @@ pub fn grafted(e: &mut Engine, own: &CommitBlob, from: &CommitBlob) -> Option<Co
     let (Paths::One(path), on) = (&h.path, h.aspects.first()?.tid) else { return None };
     let mut cb = CommitBuilder::new(h.kind, h.ts, h.author, path.clone(), h.form);
     (cb.role, cb.frontier) = (h.role.clone(), h.frontier.clone());
-    cb.role.iter_mut().for_each(|r| r.marks.clear());
-    cb.puts = puts(from);
     for p in &from.parts {
         let a = f.aspects.get(p.ai)?;
         cb.aspects.push(AspectWrite::new(on, a.ak.clone(), a.lo, a.hi, p.delta.to_vec()));

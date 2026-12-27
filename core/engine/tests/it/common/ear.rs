@@ -117,9 +117,6 @@ pub struct Ears {
     origins: BTreeMap<Item, Origin>,
     /// Every key recorded: its thing, its ID, its check; and by ID its public key.
     records: Vec<(Tid, KeyId, [u8; 32])>,
-    /// Every grant's secret, by its thing and actor; and the boxes none of them names yet.
-    grants: BTreeSet<(Tid, Actor, [u8; 32])>,
-    unnamed: Vec<(Tid, ct::BoxKey, BTreeSet<KeyId>, Value)>,
     kems: BTreeMap<KeyId, Vec<u8>>,
     /// Per secret, how many of the log's derived things and of the records it was taken to.
     taken_to: Vec<(usize, usize)>,
@@ -231,12 +228,6 @@ impl Ears {
         }
     }
 
-    /// A stamp `by` on an entry of a unit of `t` was given: `t` reaches the things of its path, as by a commit
-    /// written along it (spec/sync-judgement.md §2 Evidence, Reach).
-    pub fn stamped(&mut self, t: Tid, by: &osis_blob::Along) {
-        self.log.written.entry(t).or_default().extend(by.path.to(&t).iter().copied().chain([by.author]));
-    }
-
     /// A commit as its writer made it, or what is held of it: what it says in the clear goes to the log, and
     /// what it has for the holders of secrets to the rest.
     pub fn made(&mut self, b: &CommitBlob) {
@@ -252,14 +243,10 @@ impl Ears {
                 // one filed under another thing is its writer's word
                 if r.tid() == h.aspects[*ai].tid {
                     self.log.minted(r.tid(), &r);
-                    self.grants.insert((r.tid(), r.actor(), osis_keys::record_secret(r.nonce())));
                 }
             }
         }
         if h.kind != Kind::Role {
-            if let osis_commit::Paths::One(p) = &h.path {
-                h.things().into_iter().for_each(|t| self.log.written.entry(t).or_default().extend(p.to(&t).iter().copied().chain([h.author])));
-            }
             for (ai, a) in h.aspects.iter().enumerate().filter(|(_, a)| !ct::is_role_class(a.ak.as_str()) && !matches!(a.ak.as_str(), "created.0" | "addenda.0" | "purge.0")) {
                 let o = Origin { on: a.tid, ts: h.ts, by: h.author, after };
                 self.origins.entry(Item::Part(id, ai)).or_insert_with(|| {
@@ -275,7 +262,12 @@ impl Ears {
         let act = self.log.acts.get_mut(&id).expect("put above");
         if let Some(Value::Map(m)) = part("roles.0") {
             act.gives.extend(m.iter().filter_map(|(a, g)| Some((Actor::from_value(a).ok()?, ct::Grant::from_value(g).ok()?))));
-            self.grants.extend(act.gives.iter().filter_map(|(a, g)| Some((on, *a, g.secret?))));
+            act.ends(h, resets(b, &new));
+        }
+        match part("actor.0").and_then(|v| ct::ACTOR.decode(&v).ok()) {
+            Some(true) => drop(self.log.made.insert(on)),
+            Some(false) => act.closes = true,
+            None => act.closes |= h.destroys().is_some(),
         }
         let keys = part("keys.0").and_then(|v| ct::KEYS.decode(&v).ok());
         for (k, r) in keys.iter().flat_map(|k| &k.records) {
@@ -291,29 +283,16 @@ impl Ears {
         let Some(secrets) = part("secrets.0").and_then(|v| ct::SECRETS.decode(&v).ok()) else { return };
         // what a box is sealed to is in the part beside
         let keys = keys.or_else(|| h.aspects.iter().position(|a| a.ak.as_str() == "keys.0").and_then(|ai| read(b, ai)).and_then(|v| ct::KEYS.decode(&v).ok())).unwrap_or_default();
-        self.unnamed.extend(secrets.boxes.into_iter().map(|(b, v)| (on, b, keys.sealed_to.get(&b).cloned().unwrap_or_default(), v)));
-        self.name_boxes();
-        self.shut.extend(secrets.history.into_iter().map(|(k, h)| (Shut::History(on, k, h), 0)));
-    }
-
-    /// Reads whom each box not read yet is for, by the secrets of the grants made so far.
-    fn name_boxes(&mut self) {
-        for (on, b, to, v) in std::mem::take(&mut self.unnamed) {
-            let keys = ct::Keys { sealed_to: [(b, to.clone())].into(), ..ct::Keys::default() };
-            let known = |m: &Tid| Arc::new(self.records.iter().filter(|r| r.0 == *m).map(|r| r.1).collect());
-            let names = osis_keys::Names::read(&keys, &[b].into(), self.grants.iter().filter(|x| x.0 == on).map(|x| (x.1, x.2)), known);
-            let Some((actor, to)) = names.get(&b).cloned() else {
-                self.unnamed.push((on, b, to, v));
-                continue;
-            };
-            self.log.boxed.extend(actor.thing().map(|a| (on, a)));
-            if let (Actor::PUBLIC, Ok(s)) = (actor, osis_crypto::open_public_box(&v)) {
+        for (b, v) in secrets.boxes {
+            if let (Actor::PUBLIC, Ok(s)) = (b.actor, osis_crypto::open_public_box(&v)) {
                 let s = self.secret(*s.expose(), What::Read(ReadKey::new(s.clone())));
                 self.steps.push(Step { needs: vec![], gives: vec![s], items: vec![] });
                 continue;
             }
-            self.shut.push((Shut::Box(Arc::new((on, b.key, actor, to)), v, vec![]), 0));
+            let to = keys.sealed_to.get(&b).cloned().unwrap_or_default();
+            self.shut.push((Shut::Box(Arc::new((on, b.key, b.actor, to)), v, vec![]), 0));
         }
+        self.shut.extend(secrets.history.into_iter().map(|(k, h)| (Shut::History(on, k, h), 0)));
     }
 
     /// A blob under its key `k`, which whoever has secret `by` has, or everyone.
@@ -329,7 +308,6 @@ impl Ears {
 
     /// Opens all that the secrets known open, each tried once on each ciphertext.
     fn try_all(&mut self) {
-        self.name_boxes();
         loop {
             let (known, left) = (self.secrets.len(), std::mem::take(&mut self.shut));
             let before = left.len();
@@ -477,33 +455,25 @@ impl Ears {
     }
 
     /// Party `from` names `u` to party `to`, or gives it an entry of it that all may read, at `now`: what is wrong
-    /// with that. A log is for who has a role on a thing that reaches the actor, so far as `from` had heard
-    /// (spec/sync-judgement.md §2 Logs).
+    /// with that. An actor's permissions unit is anyone's, and a thing that never was one has none
+    /// (spec/sync-judgement.md §2).
     pub fn named(&self, from: usize, to: usize, u: &osis_blob::Unit, need: Role, now: Ts) -> Option<String> {
+        if u.kind == osis_blob::UnitKind::Permissions {
+            return (!self.log.made.contains(&u.tid)).then(|| format!("party {from} names party {to} the permissions unit of {:?}, which never was an actor", u.tid));
+        }
         // the write that ends a role goes to whom it ends it for, as it was the moment before
         let before = Ts::make(osis_base::Time(now.wall_ms().0.saturating_sub(1)), 0xffff).unwrap_or(now);
-        let served = |t: &Tid, need| self.served(from, to, t, need, now).filter(|_| self.served(from, to, t, need, before).is_some());
-        let wrong = served(&u.tid, need)?;
-        let by = self.parties[from].node?;
-        let shows = |t: &Tid, ts| self.log.reaches(t, &u.tid, &Origin { on: *t, ts, by, after: self.log.quiets.len() }, &mut BTreeSet::new(), false);
-        let used = || self.log.admins.keys().any(|t| *t != u.tid && (shows(t, now) || shows(t, before)) && served(t, Role::Sync).is_none());
-        (u.kind != osis_blob::UnitKind::Log || !used()).then(|| format!("{wrong}: {:?}", u.kind))
-    }
-
-    /// Party `from` asks party `to` for the log of `m` at `now`: what is wrong with that. Only for a thing `to` has a role
-    /// on which names `m`, or something whose log does (spec/sync-opens.md §4 Naming).
-    pub fn asked(&self, from: usize, to: usize, m: &Tid, now: Ts) -> Option<String> {
-        let before = Ts::make(osis_base::Time(now.wall_ms().0.saturating_sub(1)), 0xffff).unwrap_or(now);
-        let served = |t: &Tid| [now, before].iter().any(|at| self.served(from, to, t, Role::Sync, *at).is_none());
-        let of = self.log.admins.keys().any(|t| self.log.names(t, m, now) && served(t));
-        (!of && !served(m)).then(|| format!("party {from} asks party {to} for the log of {m:?}, which nothing it has names"))
+        self.served(from, to, &u.tid, need, now).filter(|_| self.served(from, to, &u.tid, need, before).is_some())
     }
 
     /// Party `from` shows party `to` role commit `c` for `t`, as what ended a role there or gives one: what is wrong
-    /// with that. One with a role on `t` is shown it, and the logs of the actors `t` reaches; one whose role ended what
-    /// came up to that end and nothing since; one that never had any, nothing (spec/sync-opens.md §6).
+    /// with that. It is one of `t`'s, or of an actor's; one with a role on `t` is shown it, one whose role ended what
+    /// came up to that end and nothing since, and one that never had any, nothing (spec/sync-opens.md §6).
     pub fn shown(&self, from: usize, to: usize, t: &Tid, c: &CommitId, now: Ts) -> Option<String> {
-        let act = self.log.acts.get(c).filter(|a| !self.log.hostile.contains(&a.by))?;
+        let act = self.log.acts.get(c).filter(|a| !self.log.hostile.contains(&a.by) && !self.log.made.contains(&a.on))?;
+        if act.on != *t {
+            return Some(format!("party {from} shows party {to} a role commit of {:?} for {t:?}", act.on));
+        }
         let by = self.parties[from].node?;
         let at = Origin { on: *t, ts: now, by, after: self.log.quiets.len() };
         let sides: BTreeSet<Option<Tid>> = [None].into_iter().chain(self.log.readings(&by)).collect();
@@ -513,17 +483,16 @@ impl Ears {
             ways.flat_map(|(side, (way, _, lost))| lost.into_iter().filter_map(move |(i, a)| Some(self.log.ended_by(side, &way[i], &a, now)?.1.ts)).collect::<Vec<_>>()).max()
         };
         if self.served(from, to, t, Role::Sync, now).is_none() {
-            return if act.on == *t { None } else { self.named(from, to, &osis_blob::Unit::log(act.on), Role::Sync, now) };
+            return None;
         }
         match ended(&self.parties[to].actors) {
             None => Some(format!("party {from} tells party {to} of roles on {t:?}, where it never had one")),
-            Some(end) => (act.ts > end).then(|| format!("party {from} shows party {to}, whose role on {t:?} ended, a role commit made since on {:?}", act.on)),
+            Some(end) => (act.ts > end).then(|| format!("party {from} shows party {to}, whose role on {t:?} ended, a role commit made since")),
         }
     }
 
     /// The role party `p` has on `t` at `now`, in the reading that trusts `side`. Of a role commit one that lies signs,
-    /// what it grants counts only where `p` holds its grants (`Log::granted`): it is the liar's to hand over or keep,
-    /// and a header alone grants nobody (spec/sync-judgement.md §2 Logs, Judged).
+    /// what it grants counts only where `p` holds it (`Log::granted`): it is the liar's to hand over or keep.
     pub fn role(&self, p: usize, t: &Tid, side: Option<Tid>, now: Ts) -> Option<Role> {
         let mut log = self.log.clone();
         for (_, a) in log.acts.iter_mut().filter(|(c, a)| self.log.hostile.contains(&a.by) && !self.log.granted.contains(&(p, **c))) {
@@ -562,8 +531,6 @@ struct Act {
     hops: Vec<(Actor, Tid)>,
     /// Of a removal that keeps what its writer had received: what it names so.
     list: Option<BTreeSet<CommitId>>,
-    /// The things the path it states goes through.
-    path: Vec<Tid>,
     after: usize,
 }
 
@@ -577,11 +544,19 @@ impl Act {
         way.push(on);
         let hops = way.windows(2).map(|w| (Actor::Thing(w[0]), w[1])).chain(h.key.map(|k| (Actor::Key(k), h.author))).collect();
         let list = h.frontier.as_ref().map(|f| f.iter().copied().collect());
-        let path = match &h.path {
-            osis_commit::Paths::One(p) => p.things.clone(),
-            _ => Vec::new(),
+        Act { ts: h.ts, by: h.author, key: h.key, on, names: r.names().copied().collect(), hops, list, ends: Vec::new(), closes: false, gives: BTreeMap::new(), rotates: false, after }
+    }
+
+    /// Whose grants it takes down, `reset` those its `roles.0` resets: each it removes, each it puts under a list, and one
+    /// its path ends at (spec/permissions.md §2.3).
+    fn ends(&mut self, h: &Header, reset: BTreeSet<Actor>) {
+        let last = match &h.path {
+            osis_commit::Paths::One(p) => p.to(&self.on).last().copied().unwrap_or(h.author),
+            _ => h.author,
         };
-        Act { path, ts: h.ts, by: h.author, key: h.key, on, names: r.names().copied().collect(), hops, list, ends: r.ends, closes: r.closes, gives: BTreeMap::new(), rotates: false, after }
+        let own = |a: &Actor| *a == Actor::Thing(last) || h.key.is_some_and(|k| *a == Actor::Key(k));
+        let put = self.gives.keys().filter(|a| h.frontier.is_some() || own(a)).copied();
+        self.ends = reset.into_iter().filter(|a| !self.gives.contains_key(a)).chain(put).collect();
     }
 }
 
@@ -620,11 +595,10 @@ pub struct Log {
     admins: BTreeMap<Tid, Actor>,
     /// The things minted with a thing.
     derived: Vec<Tid>,
-    /// The content written; and per thing whom its paths go through.
+    /// The content written.
     wrote: Vec<Origin>,
-    written: BTreeMap<Tid, BTreeSet<Tid>>,
-    /// Per thing, the thing actors a box of one of its keys was ever sealed to.
-    boxed: BTreeSet<(Tid, Tid)>,
+    /// The things made actors.
+    made: BTreeSet<Tid>,
     quiets: Vec<Quiet>,
     /// When each party was given each role commit, where the world says.
     given: BTreeMap<(usize, CommitId), Ts>,
@@ -635,7 +609,7 @@ pub struct Log {
     pub raced: bool,
     /// Whose side a node took in every fork, by its thing.
     pub sides: BTreeMap<Tid, Tid>,
-    /// Of the role commits the hostile sign, those whose grants each party holds.
+    /// Of the role commits the hostile sign, those each party holds.
     pub granted: BTreeSet<(usize, CommitId)>,
 }
 
@@ -839,73 +813,6 @@ impl Log {
         }).collect()
     }
 
-    /// Whether `t` reaches `m`, as far as `o`'s author had heard (spec/sync-judgement.md §2 Logs, Reach): `m` is on its
-    /// record chain, on the path of a commit of it or signs one, is granted a role on it in a reading `o`'s author
-    /// answers by (every `until` disregarded, one whose end it had not heard of standing), or is so reached by what
-    /// those reach as their logs show them (`log`): a log shows the grants of the paths of its role commits alone.
-    fn reaches(&self, t: &Tid, m: &Tid, o: &Origin, seen: &mut BTreeSet<Tid>, log: bool) -> bool {
-        if t == m {
-            return true;
-        }
-        if !seen.insert(*t) {
-            return false;
-        }
-        let mut next: BTreeSet<Tid> = self.admins.get(t).and_then(Actor::thing).into_iter().collect();
-        next.extend(self.acts.values().filter(|a| a.on == *t).flat_map(|a| a.path.iter().copied().chain([a.by])));
-        if !log {
-            // what content was signed through, its evidence and its stamps'; whom its boxes name, of a key spent or not
-            next.extend(self.written.get(t).into_iter().flatten().copied());
-            next.extend(self.boxed.range((*t, Tid::from_bytes([0; 15]))..=(*t, Tid::from_bytes([0xff; 15]))).map(|x| x.1));
-            // a store serves every side of a fork
-            for side in [None].into_iter().chain(self.readings(&o.by)).collect::<BTreeSet<_>>() {
-                let ever = self.walk(side, o.ts, false, |_, _| ());
-                let then = self.replay(side, o.ts, |_, _| ());
-                let at = Origin { on: *t, ..o.clone() };
-                let stands = |a: &Actor| then.on.get(t).is_some_and(|g| g.contains_key(a)) || !self.reached_by(side, &[*t], 0, a, &at);
-                next.extend(ever.on.get(t).into_iter().flat_map(|g| g.keys()).filter(|a| stands(a)).filter_map(Actor::thing));
-            }
-        }
-        next.extend(self.divide(t, o.ts));
-        next.remove(t);
-        next.iter().any(|y| self.reaches(y, m, o, seen, true))
-    }
-
-    /// Whether `t` names `m` by `now`, on its roster or in a path of what is written there, or so names a thing whose log
-    /// does.
-    fn names(&self, t: &Tid, m: &Tid, now: Ts) -> bool {
-        let (mut seen, mut go) = (BTreeSet::from([*t]), vec![*t]);
-        while let Some(x) = go.pop() {
-            let acts = self.acts.values().filter(|a| a.on == x);
-            let mut next: BTreeSet<Tid> = acts.clone().flat_map(|a| a.path.iter().copied().chain([a.by])).chain(self.admins.get(&x).and_then(Actor::thing)).collect();
-            next.extend(acts.clone().flat_map(|a| &a.ends).filter_map(Actor::thing));
-            if x == *t {
-                next.extend(acts.flat_map(|a| a.gives.keys()).filter_map(Actor::thing).chain(self.written.get(t).into_iter().flatten().copied()));
-            }
-            next.extend(self.divide(&x, now));
-            go.extend(next.into_iter().filter(|y| seen.insert(*y)));
-        }
-        seen.contains(m)
-    }
-
-    /// Each actor of `t` that a fork in it, or in one it reads through, gives two sides: they divide the keys of `t`.
-    fn divide(&self, t: &Tid, now: Ts) -> Vec<Tid> {
-        let ever = self.walk(None, now, false, |_, _| ());
-        let on = |x: &Tid| ever.on.get(x).into_iter().flat_map(|g| g.keys()).filter_map(Actor::thing).collect::<Vec<_>>();
-        let forked: BTreeSet<Tid> = self.crossed().into_iter().map(|(a, _)| self.acts[&a].on).collect();
-        on(t).into_iter().filter(|y| {
-            let (mut known, mut go) = (BTreeSet::from([*y]), vec![*y]);
-            while let Some(x) = go.pop() {
-                go.extend(on(&x).into_iter().filter(|z| known.insert(*z)));
-            }
-            !known.is_disjoint(&forked)
-        }).collect()
-    }
-
-    /// Whether `o`'s author had heard that `a`'s grant on the `i`th thing of `way` ended.
-    fn reached_by(&self, side: Option<Tid>, way: &[Tid], i: usize, a: &Actor, o: &Origin) -> bool {
-        self.ended_by(side, &way[i], a, o.ts).is_none_or(|x| self.party(&o.by).is_none_or(|w| self.heard_by(side, way, i, Some(x), o.ts, o.after).contains(&w)))
-    }
-
     fn party(&self, by: &Tid) -> Option<usize> {
         self.parties.iter().position(|p| p.contains(&Actor::Thing(*by)))
     }
@@ -1024,6 +931,16 @@ impl Roster {
         on.pop();
         out
     }
+}
+
+/// The actors whose grants the `roles.0` part of `b` among `ais` resets.
+fn resets(b: &CommitBlob, ais: &[usize]) -> BTreeSet<Actor> {
+    let mut interner = osis_crdt::Interner::new();
+    let id = b.id();
+    let part = ais.iter().find(|ai| b.header.aspects[**ai].ak.as_str() == "roles.0").and_then(|ai| Some((*ai, b.part(*ai)?)));
+    let read = part.and_then(|(ai, p)| osis_commit::read_part_whole(&b.header, &id, ai, osis_crdt::Checked::verified(&p.delta), &mut interner, None).ok());
+    let Some(osis_crdt::SlotRef::Frag(osis_crdt::Fragment::Map(m))) = read.as_ref().and_then(|d| d.fragment().slot(osis_crdt::Encoding::Map)) else { return BTreeSet::new() };
+    m.entries().filter(|(_, reset, ..)| reset.is_some()).filter_map(|(_, _, k, _)| Actor::from_value(k?).ok()).collect()
 }
 
 /// What part `ai` of `b` reads as.

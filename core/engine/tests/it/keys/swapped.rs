@@ -60,7 +60,7 @@ impl World {
     /// parts are valid and what undoes each, and what it reads and lists.
     fn makes_of(&mut self, i: usize, t: &Tid) -> Vec<String> {
         let e = &mut self.nodes[i].engine;
-        let mut out = vec![format!("{:?}", e.roster(t)), format!("{:?}", e.challenge_keys(t).iter().flatten().map(|k| k.0).collect::<BTreeSet<_>>())];
+        let mut out = vec![format!("{:?}", e.roster(t)), format!("{:?}", e.current_keys(t))];
         let pending: BTreeSet<CommitId> = e.pending().into_iter().map(|x| x.0).collect();
         for c in e.commit_ids().into_iter().filter(|c| !pending.contains(c)).collect::<BTreeSet<_>>() {
             let h = e.header(&c).unwrap();
@@ -225,7 +225,8 @@ fn in_an_addendum() {
     names_every_id_in(|w, t, m| {
         use osis_schema::Codec;
         let g = w.things["G"];
-        let of = |on: Tid, role: bool| w.made.iter().rev().map(|p| CommitBlob::decode(&p.bytes).unwrap()).find(|b| b.header.aspects[0].tid == on && (b.header.role.as_ref().is_some_and(osis_commit::RoleHead::is_end)) == role).unwrap().id();
+        let ends = |b: &CommitBlob| b.header.frontier.is_some();
+        let of = |on: Tid, role: bool| w.made.iter().rev().map(|p| CommitBlob::decode(&p.bytes).unwrap()).find(|b| b.header.aspects[0].tid == on && ends(b) == role).unwrap().id();
         let list = ct::Frontier { commits: [of(t, false), of(g, false)].into() };
         let op = osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(Value::Bytes(of(g, true).0.to_vec()))], op: osis_crdt::Op::Put(list.to_value()) };
         m.op(t, &ct::ADDENDA, op).unwrap();

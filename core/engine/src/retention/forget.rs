@@ -120,11 +120,13 @@ pub(crate) fn is_copy(core: &State, t: &Tid) -> bool {
     core.created(t).is_some() && core.ix.kept.contains_key(t) && !read_path(core, t)
 }
 
-/// Indices of the aspects forgotten, of a commit's `aspects`.
-fn lost_aspects<'a>(core: &Core, scope: Scope<'_>, aspects: impl Iterator<Item = (&'a Tid, &'a Ak)>, memo: &mut BTreeMap<Tid, Fate>) -> BTreeSet<usize> {
+/// Indices of the aspects forgotten, of a commit's `aspects`, `role` a role commit's.
+fn lost_aspects<'a>(core: &Core, scope: Scope<'_>, role: bool, aspects: impl Iterator<Item = (&'a Tid, &'a Ak)>, memo: &mut BTreeMap<Tid, Fate>) -> BTreeSet<usize> {
     let mut out = BTreeSet::new();
     for (ai, (t, ak)) in aspects.enumerate() {
-        if forgotten_ak(*memo.entry(*t).or_insert_with(|| fate(core, scope, t)), ak) {
+        let f = *memo.entry(*t).or_insert_with(|| fate(core, scope, t));
+        // a destruction goes with the thing alone, as its other role commits
+        if forgotten_ak(f, ak) && (f == Fate::Whole || !(role && ak.as_str() == osis_commit::retention::PURGE)) {
             out.insert(ai);
         }
     }
@@ -222,7 +224,7 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>) -> Result<()> {
     let mut judged: Vec<(CommitId, BTreeSet<usize>, bool)> = Vec::new();
     for id in ids {
         let Some(m) = tx.core.ix.commits.get(&id) else { continue };
-        let ais = lost_aspects(tx.core, scope, m.view.aspects.iter().map(|a| (&a.tid, &a.ak)), &mut memo);
+        let ais = lost_aspects(tx.core, scope, m.view.kind.is_role(), m.view.aspects.iter().map(|a| (&a.tid, &a.ak)), &mut memo);
         if ais.is_empty() {
             continue;
         }
@@ -271,7 +273,7 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>) -> Result<()> {
         let Ok(blob) = CommitBlob::decode_stored(&p.bytes) else { continue };
         // a kept copy's content takes nothing new: what waits goes too
         let mut ais: BTreeSet<usize> = blob.header.aspects.iter().enumerate().filter(|(_, a)| frozen(tx.core, &a.tid, &a.ak)).map(|(ai, _)| ai).collect();
-        ais.extend(lost_aspects(tx.core, scope, blob.header.aspects.iter().map(|a| (&a.tid, &a.ak)), &mut memo));
+        ais.extend(lost_aspects(tx.core, scope, blob.header.kind.is_role(), blob.header.aspects.iter().map(|a| (&a.tid, &a.ak)), &mut memo));
         if ais.is_empty() {
             continue;
         }

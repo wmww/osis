@@ -83,7 +83,7 @@ impl State {
     /// `actor`'s grant on `t` alive now in reading `r`.
     pub(super) fn grant_in(&self, r: &Reading<'_>, t: &Tid, actor: &Actor) -> Option<Grant> {
         match r {
-            Reading::Own => self.grant_now(t, actor),
+            Reading::Own => self.grant_held(t, actor),
             Reading::Side(w) => self.grant_on_side(w, t, actor),
         }
     }

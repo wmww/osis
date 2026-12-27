@@ -235,7 +235,7 @@ fn a_remover_stands_by_its_own() {
     let mut w = World::new(4);
     w.make(&["t"]);
     w.given(&[("t", "#1", Admin), ("t", "#2", Write), ("t", "#3", Read)]);
-    w.signs(2, "t", &["#0"], true, &[("#0", None)], &["roles.0"]);
+    w.signs(2, "t", true, &[("#0", None)], &[], &["roles.0"]);
     let by = w.made_by(0, |w| w.removes(0, "t", "#2"));
     w.hears_of(3, &by);
     assert_eq!(w.admins(3), [true, true]);
@@ -362,17 +362,3 @@ fn a_write_under_a_key_of_no_side_is_read_by_all() {
     assert_eq!([0, 2, 3].map(|i| w.reads(i, "t")), [0; 3].map(|_| Some("in good faith".to_string())));
 }
 
-// spec/validity.md §4 What gives: what another side's reading applies gives with all it names, a rotation too, which
-// gives nothing here by itself: a reader of one side hands it on with it, or who pulls from it waits for it for good.
-#[test]
-fn what_gives_on_another_side_gives_with_what_it_names() {
-    let mut w = parted(None);
-    let t = w.things["t"];
-    let all = ["#1", "#3"].map(|n| w.actor(n));
-    let rotation = w.made_by(1, |w| w.nodes[1].engine.rotate_boxing_only(&t, &all).unwrap());
-    let removal = w.made_by(1, |w| w.removes(1, "t", "#3"));
-    w.hears_of(2, &rotation);
-    assert!(rotation.iter().all(|x| !w.nodes[2].engine.gives(&x.id)), "nothing that gives names it");
-    w.hears_of(2, &removal);
-    assert!(removal.iter().chain(&rotation).all(|x| w.nodes[2].engine.gives(&x.id)));
-}

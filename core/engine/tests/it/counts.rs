@@ -28,10 +28,7 @@ enum Grows {
 type Work = BTreeMap<&'static str, u64>;
 
 /// Counts that grow and should not, each with its issue: one that no longer does is taken out.
-const KNOWN: &[(&str, &str, &str)] = &[
-    ("a write", "drops <- keys: unspent", "issues/write-costs-role-commits.md"),
-    ("a write", "effects: candidates", "issues/write-costs-role-commits.md"),
-];
+const KNOWN: &[(&str, &str, &str)] = &[];
 
 /// One row a page split or a state's first paging may move at either size.
 const ONE_PAGE: u64 = 8 * 1024;

@@ -305,7 +305,7 @@ impl Engine {
     /// Whether the entries of held commit `c` are role entries (spec/sync-store.md §2 Wraps): a role
     /// commit's. Open to every node holding the thing's units, one
     /// keeping it in a blind store included.
-    pub fn role_commit(&mut self, c: &CommitId) -> bool {
+    pub fn role_commit(&self, c: &CommitId) -> bool {
         self.core.ix.commits.get(c).is_some_and(|m| m.view.kind.is_role())
     }
 
@@ -327,13 +327,13 @@ impl Engine {
     }
 
     /// Whether commit `c` is held here (applied or judged).
-    pub fn holds_commit(&mut self, c: &CommitId) -> bool {
+    pub fn holds_commit(&self, c: &CommitId) -> bool {
         self.core.ix.commits.contains_key(c)
     }
 
     /// Whether commit `c`, or parts of it, pend here (spec/commits.md §4: kept only while
     /// something carries it, `apply::carriers` forgets it once nothing does).
-    pub fn pends(&mut self, c: &CommitId) -> bool {
+    pub fn pends(&self, c: &CommitId) -> bool {
         self.core.ix.pending.contains_key(c)
     }
 
