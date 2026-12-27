@@ -19,6 +19,8 @@ Nobody is hostile. Syncing first does not help, as Alice never syncs D, and noth
 ## The making of an actor falls too
 Yan, an admin of M, makes M an actor, and T grants M a role. Xia, offline, removes Yan from M, with a list that lacks the making. The making falls, so M never was an actor and has no permissions unit (spec/sync-judgement.md §2 Permissions units). Nobody serves it: Bob, who holds T and not M, never hears that Yan was removed. He goes on serving Yan what M reads and taking his writes, though other nodes hold both M and T. The same for Zed, whom Xia removes from M later. It ends once M is made an actor again.
 
+It stops honest admins too. Whoever does not hold M takes no role commit of T signed through it, the hop inside M being shown nowhere (spec/sync-store.md §3). An admin of T that had not heard and names such a commit in the basis of its own removal has that one, and all it writes after, pend there until then. Read, not run.
+
 A unit that holds M's role commits up to the removal that cut the making is no answer. It tells Bob of Yan and never of Zed, who comes after. Letting in what comes after fails another way: where M was private all along and Yan, once removed, dates a making back, M's commits are the same ones, and it would open the grants made since. Holding that M has no role on anything until made an actor again would cut a whole team, and what M minted, off their things because two admins were out of touch.
 
 Before permissions units the making fell alike, and peers then served nobody through M (engine `counts_as` asks `is_actor`), but M's log went on to who followed it, whether or not M was an actor (`log_parts`), so Bob heard of both removals. Read, not run.
