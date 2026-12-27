@@ -32,9 +32,6 @@ impl State {
             let Some(most) = out.get(&a).copied() else { continue };
             for m in self.ix.held.named_on(a).copied().collect::<BTreeSet<Tid>>() {
                 let on = Actor::Thing(m);
-                if !self.was_actor(&m) {
-                    continue;
-                }
                 let Some(role) = self.grant_in(r, &m, &a).map(|g| g.role.min(most)) else { continue };
                 // again where a better way comes: each time it rises, so at most once per role
                 if out.get(&on).is_none_or(|had| *had < role) {

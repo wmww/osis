@@ -1,7 +1,7 @@
 //! What the node holds of a thing outside its node closure (spec/history.md §12 What a held thing
 //! needs; `Holding`, the one rule a pass end and a release both judge by): its certificates alone (its
 //! record and role parts) while something held needs it, never its content, whether or not it was ever in
-//! the node closure; nothing once nothing does. So an actor's log (spec/sync-judgement.md §2 Logs) and a
+//! the node closure; nothing once nothing does. So an actor's permissions unit (spec/sync-judgement.md §2) and a
 //! released thing's record and role commits stay only while needed. `needs` says what needs it, `rooted`
 //! what is kept for itself; everything else goes whole, as never received, when the pass that brought it
 //! ends or its last need went (`settle`).
@@ -574,22 +574,7 @@ fn go(tx: &mut Tx<'_>, due: BTreeSet<Tid>) -> Result<()> {
     for t in &gone {
         crate::apply::unreceive_outside(tx, t)?;
     }
-    // the role commits with a part on them
-    let core = &*tx.core;
-    let roles: BTreeSet<osis_base::CommitId> = gone.iter().flat_map(|t| core.ix.held.commits_on(t).map(|c| c.id).chain(core.on_thing(t).filter(|c| core.ix.commits.get(c).is_some_and(|m| m.view.kind.is_role())))).collect();
-    // what their `roles.0` entries keyed goes with the parts (as a destruction's, `destroy::destroy_thing`)
-    for id in &roles {
-        crate::apply::validity::unkey_holders(tx, id, &|t| gone.contains(t))?;
-    }
     super::forget::forget(tx, super::forget::Scope::Whole(&gone))?;
-    // perm's held set reads each such commit left without its parts on them (one gone whole
-    // left it with its record, `apply::unindex`)
-    for id in roles {
-        let Some((view, path)) = tx.core.ix.commits.get(&id).map(|m| (m.view.clone(), m.header.path.clone())) else { continue };
-        let parts = crate::apply::perm_parts(tx, &id)?;
-        crate::apply::validity::hold_role_commit(tx.core, &view, &path, &id, &parts);
-        crate::engine::index::put_perm(tx, &id, &parts, Shred::Yes)?;
-    }
     for t in &gone {
         super::destroy::note(tx, t, false);
         crate::per_unit::opened::forget_thing(tx, t);

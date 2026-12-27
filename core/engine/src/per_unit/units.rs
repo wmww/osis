@@ -30,8 +30,6 @@ pub struct Entry {
     pub ends: Option<Time>,
     pub parts: PartSet,
     pub form: Form,
-    /// Of a role commit: one entry, its header alone too.
-    pub logged: bool,
 }
 
 /// How an entry's blob is made.
@@ -118,14 +116,13 @@ impl BodyId {
 
 impl Entry {
     pub fn id(&self) -> BodyId {
-        BodyId { commit: self.commit, ends: self.ends, header: self.parts.is_empty() && !self.logged }
+        BodyId { commit: self.commit, ends: self.ends, header: self.parts.is_empty() && !self.judges() }
     }
     /// Its blob is one section under the blob key, holding what this entry holds and no more.
     pub fn copy(&self) -> bool {
         self.form != Form::Shared
     }
-    /// It is of a role commit: whoever holds the unit needs it, whatever
-    /// covers its commit.
+    /// It is of a role commit, its header alone too: whoever holds the unit needs it, whatever covers its commit.
     pub fn judges(&self) -> bool {
         matches!(self.form, Form::Role | Form::Certificate)
     }
@@ -160,7 +157,7 @@ impl State {
     /// content entry names the parts it is of, held here or not; a role commit's, those held.
     pub(crate) fn carried(&self, u: &Unit, h: Holding, things: &BTreeMap<Tid, bool>, c: &CommitId) -> Vec<Entry> {
         let Some(m) = self.ix.commits.get(c) else { return Vec::new() };
-        let entry = |ends, parts, form| Entry { commit: *c, ends, parts, form, logged: false };
+        let entry = |ends, parts, form| Entry { commit: *c, ends, parts, form };
         if m.view.kind.is_role() {
             let Some(t) = m.view.aspects.first().map(|a| a.tid) else { return Vec::new() };
             let whole = || (0..m.parts()).filter(|ai| m.holds(*ai)).collect();
@@ -172,7 +169,7 @@ impl State {
                 (UnitKind::Kept, Some(false)) => self.permissions_parts(&t, c).map(|p| (p, Form::Certificate)),
                 _ => None,
             };
-            return base.map(|(parts, form)| Entry { logged: true, ..entry(None, parts, form) }).into_iter().collect();
+            return base.map(|(parts, form)| entry(None, parts, form)).into_iter().collect();
         }
         if u.kind == UnitKind::Permissions {
             return Vec::new();
@@ -232,7 +229,7 @@ impl Engine {
         if h == Holding::Read && u.kind != UnitKind::Permissions && !out.iter().any(|e| e.ends.is_none()) && self.may_last(c) {
             let on = |_: &crate::engine::Core, t: &Tid| things.get(t) == Some(&true);
             if self.read(|tx| crate::retention::lasting(tx, c, &on))? {
-                out.push(Entry { commit: *c, ends: None, parts: PartSet::new(), form: Form::Shared, logged: false });
+                out.push(Entry { commit: *c, ends: None, parts: PartSet::new(), form: Form::Shared });
             }
         }
         Ok(out.into())

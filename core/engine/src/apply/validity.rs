@@ -272,13 +272,12 @@ fn note_keys(core: &mut Core, id: &CommitId, target: &Tid, es: &[Entry], own: Op
     new
 }
 
-/// The holders held role commit `id`'s `roles.0` entries on the things `on` takes keyed
-/// (`note_keys`) go: those parts leave, or the commit does.
-pub(crate) fn unkey_holders(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Tid) -> bool) -> Result<()> {
+/// The holders role commit `id`'s `roles.0` entries keyed (`note_keys`) go with it.
+pub(crate) fn unkey_holders(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
     let Some(view) = tx.core.ix.commits.get(id).filter(|m| m.view.kind.is_role()).map(|m| m.view.clone()) else { return Ok(()) };
     let parts = super::perm_parts(tx, id)?;
     for (ai, es) in &parts.grants {
-        let Some(a) = view.aspects.get(*ai).filter(|a| on(&a.tid)) else { continue };
+        let Some(a) = view.aspects.get(*ai) else { continue };
         let Some(own) = crate::engine::Owned::of_view(&view, id, *ai).filter(|_| grant_ak(a.ak.as_str())) else { continue };
         for (d, _, _) in es.iter().filter(|(d, _, _)| own.owns(d.origin())) {
             tx.core.ix.entry_actors.remove(&(a.tid, d.clone()));
@@ -334,15 +333,8 @@ pub(crate) fn check_holders_parts(h: &Header, id: &CommitId, parts: &[(usize, De
     Ok(())
 }
 
-/// Sets what perm's held set reads of a held role commit (its grant writes) from
-/// `parts`, its held role parts, replacing whatever it read of the commit before: a late part, a drop or a forget calls it again with what stays
-/// held, so it is a function of the parts held and the header.
-pub(crate) fn add_role_commit(core: &mut Core, h: &View, path: &osis_commit::Paths, id: &CommitId, parts: &PermParts) {
-    hold_role_commit(core, h, path, id, parts);
-    core.update_timelines();
-}
-
-/// `add_role_commit` short of giving it to the walk: a batch's, which gives its changes at its end.
+/// Gives perm's held set the grant writes of role commit `id`, `parts` its `roles.0`: held whole or not at all, so once
+/// for as long as it is held. The caller gives the walk the change (`Core::update_timelines`).
 pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Paths, id: &CommitId, parts: &PermParts) {
     for (ai, es) in &parts.grants {
         if let Some(a) = h.aspects.get(*ai)
@@ -353,23 +345,13 @@ pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Pa
     }
     let at = h.aspects.iter().enumerate().find(|(_, a)| grant_ak(a.ak.as_str()));
     let ops = at.map_or_else(Vec::new, |(ai, a)| grant_ops(&a.tid, &h.retains, parts.grants.iter().find(|x| x.0 == ai).map_or(&[], |x| x.1.as_slice()), Owned::of_view(h, id, ai).as_ref()));
-    match core.ix.held.grant_commit(id) {
-        Some(c) if c.ops == ops => return,
-        None if ops.is_empty() => return,
-        _ => {}
-    }
+    // a role commit states one path (spec/wire.md §4)
+    let osis_commit::Paths::One(p) = path else { return };
     if ops.is_empty() {
-        // its grant writes leave the walk, the commit staying held
-        core.st.ix.held.remove(id);
-    } else {
-        // a role commit states one path (spec/wire.md §4); a split one's grant writes rest on none
-        let (listed, direct) = match path {
-            osis_commit::Paths::One(p) => (p.things.clone(), p.direct),
-            osis_commit::Paths::Split(_) => return core.st.ix.held.remove(id),
-        };
-        let keys = ops.iter().filter_map(|o| if let Actor::Key(k) = o.actor { parts.keys.get(&k).cloned() } else { None }).collect();
-        core.st.ix.held.add_commit(RoleCommit { id: *id, ts: h.ts, author: h.author, key: signing_key(core, h), listed, direct, frontier: h.frontier.clone(), ops }, keys);
+        return;
     }
+    let keys = ops.iter().filter_map(|o| if let Actor::Key(k) = o.actor { parts.keys.get(&k).cloned() } else { None }).collect();
+    core.st.ix.held.add_commit(RoleCommit { id: *id, ts: h.ts, author: h.author, key: signing_key(core, h), listed: p.things.clone(), direct: p.direct, frontier: h.frontier.clone(), ops }, keys);
 }
 
 /// The key that signed held commit `h` (spec/wire.md §4 field 1): the one its header names, else

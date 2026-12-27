@@ -516,8 +516,7 @@ impl Held {
         self.ids.get(id).map(|c| &**c)
     }
 
-    /// Drops the grant writes of the commit with this ID: a commit applying none
-    /// (`validity::add_role_commit`), or one no longer held. Invariant: perm reads only held
+    /// Drops the grant writes of the commit with this ID, no longer held. Invariant: perm reads only held
     /// commits (`apply::unindex`), so its held set is a function of the held commits, as an open
     /// finds it.
     pub fn remove(&mut self, id: &CommitId) {

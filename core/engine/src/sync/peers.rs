@@ -59,11 +59,11 @@ pub struct SignsAs {
     pub key: SigningSecret,
 }
 
-/// One reading of a thing at a store (spec/sync-store.md §3): this node's own, or a side's.
 /// Whom a peer counts as (`State::counts_as`) per reading: a side's by the trust set its walk is the timeline with
 /// (a side's timeline is this node's with that set), this node's own by none.
 type Counted = BTreeMap<Option<BTreeSet<osis_perm::WriteId>>, BTreeMap<Actor, Role>>;
 
+/// One reading of a thing at a store (spec/sync-store.md §3): this node's own, or a side's.
 pub(super) enum Reading<'a> {
     Own,
     Side(&'a crate::sides::SideWalk),

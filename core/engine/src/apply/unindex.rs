@@ -66,15 +66,7 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
         crate::retention::handed::note(tx, id);
     }
     // the holders its `roles.0` entries keyed
-    super::validity::unkey_holders(tx, id, &|_| true)?;
-    // a role commit's `secrets.0` bodies: what they noted (`boxes_to`) goes with them, re-derived
-    // from the bodies still held, as a drop re-derives it (`keys::forget_dropped`)
-    let mut boxes: Vec<(usize, Vec<osis_crdt::Fragment>)> = Vec::new();
-    if let Some(m) = tx.core.ix.commits.get(id).filter(|m| m.view.kind.is_role()).cloned() {
-        for ai in (0..m.view.aspects.len()).filter(|ai| m.holds(*ai) && m.view.aspects.get(*ai).is_some_and(|a| a.ak.as_str() == "secrets.0")) {
-            boxes.push((ai, super::held_fragment(tx, id, ai)?.into_iter().collect()));
-        }
-    }
+    super::validity::unkey_holders(tx, id)?;
     // what sync's facade kept of it: blob parts
     if marks {
         crate::per_unit::bodies::forget(tx, id)?;

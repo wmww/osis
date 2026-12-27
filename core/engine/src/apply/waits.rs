@@ -82,8 +82,7 @@ pub(crate) fn awaited(core: &crate::engine::State, t: &Tid) -> bool {
 
 /// Whether something here awaits record `t` (spec/commits.md §4 Records): a stored copy whose
 /// verdict names it (`pend::Await`), a held strong to it (`Closure::wants`), or a
-/// link or locator being redeemed naming it, or its log followed (its mint admin, whose own log judges it, is
-/// named by its record alone): what names a loose record, so it is learned.
+/// link or locator being redeemed naming it, or its permissions unit synced: what names a loose record, so it is learned.
 pub(crate) fn awaits_record(core: &crate::engine::State, t: &Tid) -> bool {
     pend::awaited(core, &Await::Record(*t)) || core.ix.closure.wants(t) || core.followed.contains(t) || core.syncs_permissions(t)
 }

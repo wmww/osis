@@ -113,7 +113,7 @@ impl Engine {
         let grant = Grant { role, until: None, may_grant: false, retain: false, floor: None, keys: None };
         // strongs to K and the target in the joiner's `holds.0`, unless the node closure holds them
         self.grant_signed_then(Some(k), k, joiner, &grant, History::All, move |tx| {
-            // a commit of its own: a leave puts no grant (spec/commits.md §2 Opens)
+            // a commit of its own, as a leave states another path
             if single_use {
                 lower_in(tx, Some(k), k, &Lowering { actor: Actor::Key(l), new: None, retain: Some(false) }, &[], None, None)?;
             }

@@ -522,7 +522,8 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     let view = Arc::new(crate::engine::View::of(&h, super::paths::decided(tx.core, &h, &blob.keys)));
     let read = super::PartsRead::of(&h, &parts.whole);
     if h.kind.is_role() {
-        validity::add_role_commit(tx.core, &view, &h.path, &id, read.perm());
+        validity::hold_role_commit(tx.core, &view, &h.path, &id, read.perm());
+        tx.core.update_timelines();
         held_changed = true;
     }
 
@@ -665,8 +666,8 @@ fn pend_again(tx: &mut Tx<'_>, judged: &BTreeSet<CommitId>) -> Result<()> {
 }
 
 /// Joins deltas of an applied commit that arrived later (spec/commits.md §4). Late creation
-/// records and grant writes reach perm as on apply (a certificate copy may bring a commit's
-/// `roles.0` delta after its `created.0` one), and held deltas are re-judged.
+/// records reach perm as on apply, and held deltas are re-judged. A role commit's grant writes came with it
+/// (spec/commits.md §2 Held whole).
 pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, parts: Parts) -> Result<()> {
     tx.core.touch();
     let mut meta = tx.core.ix.commits.get(id).cloned().ok_or(Error::Corrupt("commit index"))?;
@@ -692,25 +693,14 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     }
     let late = parts.ais();
     let mut held_changed = note_created(tx, &h, &parts.whole)?;
-    let grants = h.kind.is_role() && late.iter().any(|ai| h.aspects.get(*ai).is_some_and(|a| validity::grant_ak(a.ak.as_str())));
-    // a late role part may change what perm reads of the commit: its grant writes or the
-    // role another part needs (`validity::add_role_commit`)
-    let perm = h.kind.is_role() && late.iter().any(|ai| h.aspects.get(*ai).is_some_and(|a| osis_schema::core_types::is_role_class(a.ak.as_str())));
     validity::note_addenda(tx.core, &h, id, &parts.whole);
     validity::note_role_parts(tx.core, &h, id, &parts.whole);
-    // perm reads a role commit's parts together
-    let mut held = parts.whole.clone();
     if h.kind.is_role() {
-        held.extend(super::held_parts_at(tx, id, &|ai| !parts.has(ai))?);
-    }
-    let read = super::PartsRead::of(&h, &held);
-    if h.kind.is_role() {
-        held_changed |= judge_late(tx, &h, id, &parts, &mut meta);
+        judge_late(tx, &h, id, &parts, &mut meta);
+        held_changed = true;
     }
     let mut j = joins(tx, &h, id, merged, &parts, meta.valid())?;
-    // the record's `node/perm` row: the commit's held parts read, also its grant writes again
-    let perm_parts = h.kind.is_role().then(|| read.perm());
-    tx.put_commit(id, merged, &meta, Shred::No, perm_parts)?;
+    tx.put_commit(id, merged, &meta, Shred::No, None)?;
     // a leftover set aside at a purge's fall is stale once a copy joined whole
     crate::retention::forget_joined_leftovers(tx, &h, id, &late)?;
     note_held_rules(tx, &h, id, &parts)?;
@@ -718,20 +708,10 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     // expiry and purges for the late parts (a late snapshot part carrying purged values too)
     crate::retention::stripped_joined(tx, id, &parts.stripped_joined(), &mut j.changed)?;
     crate::retention::on_late(tx, id, Some(&late), &mut j.changed)?;
-    if perm && let Some(all) = perm_parts {
-        validity::add_role_commit(tx.core, &meta.view, &meta.header.path, id, all);
-        held_changed = true;
-    }
     let flipped = rejudged(tx, held_changed)?;
     // late role parts pass_due: a pass after them is one after the commit (spec/keys.md §6 Re-seal)
     if meta.origin == Origin::Remote && h.kind.is_role() {
         crate::waits::held::note_arrival(tx, &h);
-    }
-    if grants {
-        crate::waits::held::wait_if_own(tx, id);
-        for a in h.aspects.iter().filter(|a| validity::grant_ak(a.ak.as_str())) {
-            tx.core.events.queue(Event::Roster { thing: a.tid });
-        }
     }
     tx.core.events.queue(Event::Joined { id: *id, origin: meta.origin, author: h.author, purge_author: meta.view.purge_author, ts: h.ts, received: meta.received });
     let changed = j.changed;
@@ -749,9 +729,8 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     crate::retention::memory::forget_if_spent(tx, id)
 }
 
-/// The late parts of role commit `id` judged on arrival. Whether a late part's validity changed
-/// (`meta` updated).
-fn judge_late(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &Parts, meta: &mut Meta) -> bool {
+/// The late parts of role commit `id` judged on arrival (`meta` updated).
+fn judge_late(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &Parts, meta: &mut Meta) {
     tx.core.update_timelines();
     let mut flipped = false;
     for ai in parts.ais() {
@@ -768,7 +747,6 @@ fn judge_late(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &Parts, meta: &
         tx.core.ix.commits.update(id, |m| m.set_valid(v));
         tx.core.index_validity(id);
     }
-    flipped
 }
 
 /// Debug builds, at the end of every transaction (notes/test-harnesses.md, Rebuild check): each

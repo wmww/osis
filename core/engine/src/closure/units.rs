@@ -54,23 +54,6 @@ impl State {
     /// Invariant: an actor held already gives the thing wants none, so a grant another makes on it brings the node to
     /// name no other actor it reads.
     pub(crate) fn on_way(&self, m: &Tid) -> bool {
-        self.gives_on_way(m)
-    }
-
-    /// This node's own thing's role on actor `a`, whether or not it counts here.
-    fn role_there(&self, a: &Tid) -> Option<osis_base::Role> {
-        crate::keys::read::sure(osis_base::memo::Cutoff::get_in(&mut &*self, |s| &s.keys.roles, a, |s, a| Ok(s.read_role_there(a))))
-    }
-
-    pub(crate) fn read_role_there(&self, a: &Tid) -> Option<osis_base::Role> {
-        self.role_now(self.tid(), a)
-    }
-
-    fn has_read(&self, a: &Tid) -> bool {
-        self.role_there(a) >= Some(osis_base::Role::Read)
-    }
-
-    fn gives_on_way(&self, m: &Tid) -> bool {
         let (mut seen, mut go) = (BTreeSet::from([*m]), vec![*m]);
         while let Some(y) = go.pop() {
             if m.is_public() || self.ix.closure.reaches(&y) || !self.has_read(&y) {
@@ -84,6 +67,19 @@ impl State {
             }
         }
         false
+    }
+
+    /// This node's own thing's role on actor `a`, whether or not it counts here.
+    fn role_there(&self, a: &Tid) -> Option<osis_base::Role> {
+        crate::keys::read::sure(osis_base::memo::Cutoff::get_in(&mut &*self, |s| &s.keys.roles, a, |s, a| Ok(s.read_role_there(a))))
+    }
+
+    pub(crate) fn read_role_there(&self, a: &Tid) -> Option<osis_base::Role> {
+        self.role_now(self.tid(), a)
+    }
+
+    fn has_read(&self, a: &Tid) -> bool {
+        self.role_there(a) >= Some(osis_base::Role::Read)
     }
 
     /// The actor this node reads `t` by where it holds none it reads it by: one of them, the first by tid.

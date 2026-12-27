@@ -123,8 +123,7 @@ impl State {
     /// Whether `tid` is an actor here (spec/permissions.md §1.1): its `actor.0` is true and it is not
     /// closed.
     pub(crate) fn is_actor(&self, tid: &Tid) -> bool {
-        let makes = |c: &osis_base::CommitId| self.ix.said.get(c).is_some_and(|p| p.actor == Some(true)) && self.part_counts(c, tid, "actor.0");
-        !self.closed(tid) && self.ix.said.by().get(tid).into_iter().flatten().any(makes)
+        !self.closed(tid) && self.was_actor(tid)
     }
 
     /// Whether a closing part the walk applies closes `tid` (spec/permissions.md §1.5), or it was
