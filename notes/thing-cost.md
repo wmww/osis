@@ -16,14 +16,14 @@ By hand: `cargo test -p osis-sync --test it growth::today_table -- --ignored --n
 | an actor | 16.3 KB | 1.9 KB | 16-17 KB |
 
 - A thing made with a mint admin takes its keys from it, so it costs no key work. An actor costs 2 signatures and 4 key pairs.
-- A first grant of read to another account: a commit of about 3.4 KB, mostly two sealed keys and history entries.
+- A first grant of read to another account: a commit of about 3.4 KB, mostly two seals and history entries.
 - A small commit is two signatures (its own and the stamp) and one check of each at a reader.
 - Memory grows by about 60 KB per small commit over two nodes: issues/memory-per-commit.md.
 
 ## Accounts at n and 10n nodes
 Measured before a thing had one key, and not since; the shape holds, the numbers are too high.
-- **Pairing** is one grant with one sealed key, whatever the account's size. The new node and its pairer walk the grants.
-- **Revoking a node** is one rotation, a sealed key per node left. Nothing is written per unshared thing, but each such thing's class is judged again (issues/plain-class-per-thing.md).
+- **Pairing** is one grant with one seal, whatever the account's size. The new node and its pairer walk the grants.
+- **Revoking a node** is one rotation, a seal per node left. Nothing is written per unshared thing, but each such thing's class is judged again (issues/plain-class-per-thing.md).
 
 ## What each cost is for
 Load-bearing, though it looks removable:

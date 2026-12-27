@@ -55,7 +55,7 @@ None blocks the work above. Most important first; each issue gives the choice an
 1. **Retained copies**: a revoke may let the revoked party keep a read-only copy (spec/keys.md §13). Vision does not ask for it. Keep it, or always erase?
 2. **What may cost more with what is held** (issues/work-grows-past-change.md): revoking someone, changing keys. Allowed, or a goal to build to?
 3. **How much others can make a node store** (notes/resource-limits-design.md, Questions for Tess).
-4. **Deleted entries leave a trace for good** (issues/zero-growth.md): accept it, or pay for revoking it?
+4. **Deleted entries leave a trace for good** (issues/zero-growth.md): accept it, or pay for removing it?
 5. **When a fork ends for everyone** (issues/fork-ends-when-a-party-is-revoked-everywhere.md): the revoked party can reopen it as vision has it.
 6. **A leaving node trusts one reader** to have its last writes (issues/leaving-node-trusts-one-reader.md): promise less?
 7. **A link's target** is fixed when the link is made. Should it be changeable?

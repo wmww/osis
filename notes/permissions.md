@@ -9,7 +9,7 @@ Other permission notes: revoke and lists: notes/revoking.md; what a write states
 - **An actor is whoever may hold a role** (spec/permissions.md §1.1). A strong reference says a thing belongs to a closure and grants nothing (notes/node-closure.md, Design rules).
 - Any thing may be shared with any actors: people, agents, organizations, a single note. Identity is the tid, so keys change freely.
 - A role on an actor covers both editing it and acting as it: only its role data would differ, and that is for admins anyway.
-- **A key actor is an actor, not a thing**: it signs, may be granted roles and sealed keys, and never changes. To change a node's key, grant a new one and revoke the old. A key written on paper and granted admin can read and take over what it was granted, and is one admin among the others (issues/recovery-design.md).
+- **A key actor is an actor, not a thing**: it signs, may be granted roles and have keys sealed to it, and never changes. To change a node's key, grant a new one and revoke the old. A key written on paper and granted admin can read and take over what it was granted, and is one admin among the others (issues/recovery-design.md).
 - **Everyone with a role sees the grants, blind stores included**, in the clear. What protects it is that an honest node serves it only to whom the grants name.
 - Admins are equals: seniority ranking is unintuitive and leaks into UX. A hostile admin is out of scope beyond per-node sides in a fork (notes/forks.md).
 - Not promised: anonymity against network, timing and style analysis; a revoke reaching anyone before one of the revoker's nodes next syncs.
@@ -19,7 +19,7 @@ Other permission notes: revoke and lists: notes/revoking.md; what a write states
 
 ## Sharing
 - Sharing never changes a tid or mint admin, and nothing moves a thing (Moving a thing, below).
-- One note: a grant on N, a sealed key of N's key to the grantee. A set: a thing that is an actor, strongly referencing each thing and granted read on each (one grant per thing, one commit). A set meant to be shared as a unit is better minted with one common admin.
+- One note: a grant on N, a seal of N's key to the grantee. A set: a thing that is an actor, strongly referencing each thing and granted read on each (one grant per thing, one commit). A set meant to be shared as a unit is better minted with one common admin.
 - A strong grants no roles: a grant does not extend to what its thing references.
 - Rejected: a separate thing per thing to hold its roles, at creation (doubles thing count); a grant-set thing listing shared tids (a verifier could only check N's writes after syncing the set); per-thing derived content keys plus an encrypted hint per blob (loses crypto-shredding and add-a-wrap sharing).
 
@@ -29,7 +29,7 @@ Other permission notes: revoke and lists: notes/revoking.md; what a write states
 - **Rejected: a copy with imported history.** An import commit re-sourcing another thing's writes onto M (with `was.0`/`moved.0` links resolving references at read time) interacts with purge, retention, validity and arrival order everywhere, while nothing first-party moves. If an app ever needs it: give imported writes a source kind of their own and one origin per import commit; that takes away the hardest rules (imported dots sharing `Commit(C)` with a commit-form C's own dots, multi-origin imports). The earlier design is in git: `git log -S 'Import commit' -- spec/permissions.md`.
 
 ## Patterns
-- **Grant on a thing**: ad-hoc share of one or a few things (a sealed key of over 1 KB per actor, and a rotation after each of any of its actors', so not per note in a folder).
+- **Grant on a thing**: ad-hoc share of one or a few things (a seal of over 1 KB per actor, and a rotation after each of any of its actors', so not per note in a folder).
 - **Shared mint admin** (spreadsheet): one thing is the mint admin of everything, all writers edit everything, revoke by the list rule.
 - **Root thing**: a minimal root thing whose admins are a few accounts; an organization's shared spaces, chats and docs are minted with the root, or a thing minted with it, as admin. Root admins can revoke anyone below; a departing founder is an admin revoked; a shared space can shed the account that minted it.
 - **Shared tag** (notes/tags.md): the tag is an actor; things keep their record and each gets a grant for the tag (a rotation per thing after each revoke from the tag), sub-tags get the same grant so grants nest; writers may also mint things with the tag as admin. A grant per person on each thing does not work: a thing goes under the tag's unit only when the tag may read it.

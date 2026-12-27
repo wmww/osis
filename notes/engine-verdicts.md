@@ -30,7 +30,7 @@ Each file's doc says what its table judges. What they do not say:
 - **Needed** waits for every pass in flight when a thing arrived, as the engine cannot tell which one brought it.
 - **Addenda** (`flows::addenda`): which commits a revoke left out, then whether this node writes the list.
 - **Paths** (`apply::paths`): the path entries of a split commit this node can open.
-- **Retake**: sealed keys kept out for want of a role, opened when the role comes.
+- **Retake**: seals kept out for want of a role, opened when the role comes.
 - **For sync**: asks for missing parts (`waits::missing`), loose records, redelivery.
 
 ## Adding one

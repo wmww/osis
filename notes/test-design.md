@@ -6,7 +6,7 @@ A test checks a property or a decision, at a boundary that survives a rewrite, b
 ## Today
 - **Size** **m**: engine 10,100 test lines for 33,300 of code, osis-sync 18,700 for 15,200, osis 9,400 (`tools/loc.py`). The engine's are histories, a keys world and counts; before the keys changed they were 52,000, one test per spec sentence.
 - **What they checked** **r** (100 drawn at random from the engine and sync tests of before, each read):
-  - 46 check a rule of the keys and permissions design (sealed keys, rotation, opens by credential, stubs, certificates, deposits).
+  - 46 check a rule of the keys and permissions design (seals, rotation, opens by credential, stubs, certificates, deposits).
   - Of the other 54, one tests the harness; 18 assert what a user can observe (reads, grants, listings, errors, notifications), 8 count work at two sizes, and 27 assert state no user sees (pending flags, index rows, a fake neighbour's lists, messages sent).
   - 42 of those 53 would pass a rewrite that keeps their rule, 15 of them only while their sync module keeps its trait. 7 would not (they read `core.ix` or count named internal steps); 4 are unclear.
 - **Cost** **m**: the four binaries take about 2,900 CPU-s. An engine test costs a median 1.2 G instructions whatever it checks: each builds engines with real crypto and debug checks. Sync's 519 module tests cost 18 G together; its 271 `World` tests 2,400 G.

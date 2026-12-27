@@ -6,7 +6,7 @@
 An entry that needs a decision has its own issue.
 
 **Differences**
-- **What a pending actor blocks** (forks.md, Indirect effects): vision blocks access "through it". The spec holds a thing pending however the node reads it (spec/validity.md §5.2). Agents' decision: otherwise a node with a grant of its own acts by one side and sealed keys the forked actor there.
+- **What a pending actor blocks** (forks.md, Indirect effects): vision blocks access "through it". The spec holds a thing pending however the node reads it (spec/validity.md §5.2). Agents' decision: otherwise a node with a grant of its own acts by one side and seals the forked actor there.
 - **Either of a pair may settle their fork for everyone** (forks.md, Harm scope): not so at nodes that hold no side. To be brought in line, if a withdrawal of one's own revoke holds: issues/one-of-a-pair-concedes.md. vision's example, a party revoked "by themselves", cannot be an ordinary leave: one who left long after a revoke nobody contested would so bring back whom they revoked.
 - **Network-wide resolution** (forks.md): not built, and its model has two gaps (issues/fork-ends-when-a-party-is-revoked-everywhere.md).
 - **A link's thing names its target** (permissions.md, Permissions unit): vision says the unit carries nothing on what the actor has roles on. A link's thing K is an actor, its creation record names the target (spec/links.md §1), and the unit holds the record. So whoever knows K's tid learns the target's. The field could be sealed for K's readers instead: only a joiner's leave reads it.

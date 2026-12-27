@@ -75,4 +75,4 @@ Not designed; a sketch. An organization is a realm (notes/tags.md), a channel is
 - **Messages held by a thing per member**: any member can edit the list of those things and so remove another's history, and a revoked member's writes there stay valid.
 - **Every message added to the chat's list as well**: any member can take any message off it.
 - **Messages as map entries on a member's thing**: no admin can erase one message.
-- **An hourly chain of content keys**: it gives no forward secrecy, as the first sealed key is in the recording and opens under keys the node keeps.
+- **An hourly chain of content keys**: it gives no forward secrecy, as the first seal is in the recording and opens under keys the node keeps.

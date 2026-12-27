@@ -86,7 +86,7 @@ The reason both cost so much: under a shared key writes can be told apart only b
 A person whose nodes are all lost: issues/recovery-design.md. Settings: issues/settings.md.
 
 ## Costs
-- A grant on A with its sealed key at pairing, over 1 KB. A sealed key per node at each rotation of A, so nest very large accounts.
+- A grant on A with its seal at pairing, over 1 KB. A seal per node at each rotation of A, so nest very large accounts.
 - Each commit names A on its path, 16 bytes.
 - Things minted with A as admin derive their keys from A's, so a revoke from A rotates none of them. One shared outside A pays a rotation of its own after each of A's.
 - A's log is held once by every node holding a thing A has a role on.

@@ -41,7 +41,7 @@
 | Reads on until the actor's rotation arrives | Left-out records and re-keys; taken (notes/keys.md, Sealing to actors) |
 | Rank admins | Less than it looks: handovers still fork |
 
-**Only expensive, not impossible:** revoke lists, one sealed key per actor per rotation, and hiding later role changes from a revoked party. **No conflict found** between blind stores and the rest; their leaks come from how delivery works.
+**Only expensive, not impossible:** revoke lists, one seal per actor per rotation, and hiding later role changes from a revoked party. **No conflict found** between blind stores and the rest; their leaks come from how delivery works.
 
 ## Arguments
 View: what a node holds, with its own receipt order. Two runs with one view at a node get one answer there.

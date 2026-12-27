@@ -7,4 +7,4 @@
 
 By reading, not run: a writer of a derived thing D (spec/keys.md §2) signs D's record again with a key record that counts. Each node then holds no derived key of D: no history entry carries them (`State::earlier_keys`), and one granted later opens nothing written before. Revoking the writer does not heal it, as the part stays valid.
 
-The awkward design: "was D ever derived" is a fact of how D was minted, and nothing fixed in D says it. Dropping the question instead makes each thing born with a key owe sealed keys for derived keys nobody wrote under. Direction: a fact only the minting can state (the creation record), or history owed only for derived keys a held section names.
+The awkward design: "was D ever derived" is a fact of how D was minted, and nothing fixed in D says it. Dropping the question instead makes each thing born with a key owe seals for derived keys nobody wrote under. Direction: a fact only the minting can state (the creation record), or history owed only for derived keys a held section names.

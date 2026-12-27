@@ -29,7 +29,7 @@ In `osis_crypto::aead`. It found no reuse. Planted, it finds the history entry o
 
 ### 4. Reopen is a no-op: built in the engine
 **What.** `Engine::standing`, generated from `group::indexes!`, `tables!` and the fields of `Core`; compared after every commit of every history, and one node at each rest of a keys world (notes/test-harnesses.md, Opened again).
-**Found.** A sealed key not opened, so a false one not told, until the next start. What a forgotten revoke had gathered, kept until the next start.
+**Found.** A seal not opened, so a false one not told, until the next start. What a forgotten revoke had gathered, kept until the next start.
 **Not found.** What is wrong alike before and after; what the fields of `Core` named there as caches or as this run's hold: sync's waits, the flows' and the compaction trigger's.
 **Owed.** The sync `World`: a restart at quiet moves no byte and names the same units. issues/reload-carries-session-state.md and issues/pass-wait-clock-reset-at-boot.md are of that half.
 

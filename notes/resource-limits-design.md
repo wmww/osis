@@ -27,7 +27,7 @@ One total per resource, set by the node's operator. Past it, the **level** is wh
 
 ## Amplifiers
 Rule: an honest write made because of another's commit carries a constant number of bytes for it, and those go when that commit does, or at the next rotation. What breaks it:
-- A junk grant costs a rotation, one sealed key per actor (issues/junk-freeze-costs-a-rotation.md).
+- A junk grant costs a rotation, one seal per actor (issues/junk-freeze-costs-a-rotation.md).
 - Evidence copies a non-admin's grant writes under other units.
 
 ## Where deferring cannot be the bound

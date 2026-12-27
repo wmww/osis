@@ -7,7 +7,7 @@
 
 # ---- refused in the texts, still in the code (issues/deprecated-terms.md) ----
 "actor key" = { now = "sealing key", find = '(?i)(?<!thing )(?<!key )\bactor keys?\b', in = [] }
-"box" = { now = "sealed key; a thing with one, not: boxed", find = '(?i)\bbox(es|ed|ing)?\b', in = [] }
+"box" = { now = "seal: one key sealed to one actor; boxed: sealed to, or a thing with a sealed key", find = '(?i)\bbox(es|ed|ing)?\b', in = [] }
 "compaction snapshot" = { now = "snapshot", find = '(?i)\bcompaction snapshots?\b', in = [] }
 "epoch, keyset" = { now = "key", find = '(?i)\b(epoch|keyset)s?\b', in = [] }
 "examined again" = { now = "judged again", find = '(?i)\bexamined again\b', in = [] }

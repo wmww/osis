@@ -9,7 +9,7 @@ vision/ defines the concepts, and its words are the words. spec/overview.md, Glo
 - A thing contains **grants**. A grant is **made**, **raised**, **lowered** or **revoked**. An actor lowering or revoking its own is a **self-lower** or **self-revoke**. Who revokes is the **revoker**; whose grant went is a **revoked** admin, writer or reader. A **revoke** is the act; **remove** is for elements, references and aspects.
 - **Mint admin**: a thing is **minted with admin X**. It is an admin like any other.
 - **Node root**: the thing whose closure a node stores and syncs. A node is no person and no machine: one machine may run several.
-- **Read key**, for short **key**: a thing's symmetric key. It is **derived** from the mint admin's, or **sealed** to the actors with read or above. Which one it is changes cost, never behaviour, and never shows in the API. A **sealing key** is the key pair derived from a thing actor's read key.
+- **Read key**, for short **key**: a thing's symmetric key. It is **derived** from the mint admin's, or **sealed** to the actors with read or above. Which one it is changes cost, never behaviour, and never shows in the API. A **sealing key** is the key pair derived from a thing actor's read key; one read key sealed to one actor is a **seal**, and a key is sealed *to* an actor.
 - **Permissions unit**: an actor's grants and public sealing keys, open to whoever knows its tid.
 - **Blind store**: a node with only sync on a thing keeps it **in a blind store**.
 - **Fork**, its **sides**, a thing **pending** on one.
@@ -20,7 +20,7 @@ vision/ defines the concepts, and its words are the words. spec/overview.md, Glo
 - **Author**: the thing a commit is **signed as**. A key actor signs.
 - Who did it, each by its own word: a key's **rotator**, a link's **sharer**, a fire's **sender**, an app's **developer**. Who acts against the rules is a **hostile** writer, reader or peer.
 - **Lowering**: a write lowering or revoking another actor's grant. Its **list** names the commits its writer had received (spec/validity.md §1.7).
-- **Left out**: an actor whose keys lead back to an old key (spec/keys.md §6), nothing else. A sealed key that is only absent is **missing**.
+- **Left out**: an actor whose keys lead back to an old key (spec/keys.md §6), nothing else. A seal that is only absent is **missing**.
 - **Concurrent keys**: several current keys of one thing (spec/keys.md §4). Only things fork.
 - **Record chain**: a thing's mint admin, that one's, and so on.
 - **Valid**, **applied**: said of a commit or delta. **Accept** is a protocol step taking what is offered.

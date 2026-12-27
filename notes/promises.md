@@ -64,7 +64,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 ## CRDT (spec/crdt.md)
 - [byte-identical] **Two implementations encode and read any state alike, byte for byte**: holds.
 - [join-laws] **Order, duplication and partial receipt do not matter** (§1): holds except reach-page-linked-twice.
-- [removal-final] **Revoke is final** (§1): holds.
+- [removal-final] **Removal is final** (§1): holds.
 - [crdt-ops] **Operations do what §5 says**: holds except seq-paste-index-row-start.
 
 ## Sync (spec/sync*.md)
@@ -90,7 +90,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 ## Design principles (notes/principles.md)
 - [same-stuff] **How a thing came to exist matters to nothing afterwards**: holds except history-less-grant (what a newcomer reads depends on whether a key is derived).
 - [no-incidental-dependence] **No incidental dependence**: holds except what depends on whether a node compacted first (covered-drop-final, snapshot-keeps-late-revoked-write, changed-turns-on-compaction), reach-page-linked-twice, list-naming-a-snapshot-not-held.
-- [no-designated-node] **No designated node**: holds; a sealed key one reader lacks waits for a writer (keys-after-the-build).
+- [no-designated-node] **No designated node**: holds; a seal one reader lacks waits for a writer (keys-after-the-build).
 - [history-verified] **History is verified or absent**: holds except history-less-grant. Untested: that a forged version is listed nowhere as valid.
 - [close-leaks] **Repeated writes and making and releasing things grow nothing without bound**: holds except zero-growth, revoke-list-cost, told-grantee-storage, keep-alive-never-sheds, superseded-entries-at-blind-stores.
 - [forks-permanent] **No rule waits for nodes to agree on a fork**: holds.

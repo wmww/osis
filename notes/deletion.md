@@ -35,7 +35,7 @@ What users can see of this:
 No purge case is harder than content: every pair of histories nobody can tell apart here is one of plain content, or a fork between admins. The rules are checked by roles-model's purge worlds (`src/paths/purge.rs`), whose controls each fail. How the engine does it: notes/engine-retention.md.
 
 ## Creation records
-**A node applies nothing it cannot judge.** A part whose record or path is not held waits (notes/pending.md). Its sealed keys are opened all the same, for reading only: one proves itself by what it opens, and it is how a grantee reaches the unit whose only key is in the grant.
+**A node applies nothing it cannot judge.** A part whose record or path is not held waits (notes/pending.md). Its seals are opened all the same, for reading only: one proves itself by what it opens, and it is how a grantee reaches the unit whose only key is in the grant.
 
 ## Destroyed things
 A thing ends at its record's expiry or by an admin's destruction (spec/history.md §11). A disappearing message is a thing that expires.

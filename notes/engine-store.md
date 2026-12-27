@@ -30,5 +30,5 @@ An open decodes each header from its record, so no table repeats one. Two rows a
 
 ## Open
 - **Fast**, when the tag matches (a hash of the sources that derive the index): it reads record heads, headers and index rows, and no blob. Each held commit is judged once after it.
-- **Rebuild**, when the tag differs or a row does not decode: every commit is judged again and the index written. Sealed keys are opened only after that: before it, a revoke read too early takes nothing, and the node would take back secrets it had dropped.
+- **Rebuild**, when the tag differs or a row does not decode: every commit is judged again and the index written. Seals are opened only after that: before it, a revoke read too early takes nothing, and the node would take back secrets it had dropped.
 - The role walk is rebuilt at every open (issues/start-cost-grows-with-held.md).

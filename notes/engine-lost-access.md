@@ -18,7 +18,7 @@ Where only an `until` took the role, the thing gets a record of when that was fo
 - `Engine::lose` takes the thing's keys and content in one transaction. Left with sync, it keeps what a blind store holds. Role commits stay while something held needs them (`retention::needed`).
 - **What is shredded**: aspect states and tables, the parts in stored commits (a commit left with none is deleted, so a later grant fetches it), pending parts, per-aspect rows, timers, and ciphertext nothing else names.
 - It costs nothing for what was not lost, and reads afterwards as a fresh open of the store would. A party granted again gets content only by sync: its writes that reached nobody are gone.
-- No sealed key is opened of a thing on which the node's role gives no read (`keys/open.rs`), or what was dropped would be taken again, without end.
+- No seal is opened of a thing on which the node's role gives no read (`keys/open.rs`), or what was dropped would be taken again, without end.
 
 ## Kept copies
 - Which ways keep a copy is the least set over ended grants that say retain, so copies cannot keep each other alive. Things lost together are judged together.

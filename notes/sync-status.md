@@ -12,7 +12,7 @@ A durable mark beside each entry, set when a source shows or reports it.
 - Not counted: a body a source dropped under a snapshot before showing it (issues/sync-unbuilt.md).
 
 ## Caught up and passes
-- **A complete pass**: every source caught up since it began. Peers with a record that are away are waited for up to `PASS_WAIT_MS`. With no source it waits only on those; a thing with no current key opened waits for any source, since a pass that heard nobody says nothing of a sealed key. A connected peer named the unit is waited for until it says whether it shares it.
+- **A complete pass**: every source caught up since it began. Peers with a record that are away are waited for up to `PASS_WAIT_MS`. With no source it waits only on those; a thing with no current key opened waits for any source, since a pass that heard nobody says nothing of a seal. A connected peer named the unit is waited for until it says whether it shares it.
 - A pass's place is in one order with arrivals, so one begun before an arrival never counts after it, whatever the clock says.
 - After a restart every pass begins again, with what was left of its wait.
 - Its end runs the engine's duties (re-seals) only where the engine wanted the pass.
@@ -23,7 +23,7 @@ A durable mark beside each entry, set when a source shows or reports it.
 A wait on a thing runs to the caller's timeout while some other node may hold a unit carrying it and is not connected.
 
 ## Stranded
-The engine says whether this node can read what it should. It counts as stranded once a pass begun after that was first judged has ended, and not while a commit that was shown without its sealed keys is still asked for. Nothing is sent about it: every writer sees in the grants who lacks a sealed key.
+The engine says whether this node can read what it should. It counts as stranded once a pass begun after that was first judged has ended, and not while a commit that was shown without its seals is still asked for. Nothing is sent about it: every writer sees in the grants who lacks a seal.
 
 ## Self-revokes
 A node that revoked itself keeps syncing until the revoke is out (spec/keys.md §12). Other nodes of the same account leave by the same commit, and are waited for until each holds it: those who stay no longer share with them, so only a leaver can tell another.
