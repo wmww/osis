@@ -556,8 +556,14 @@ impl Pulling {
     }
 
     /// What this source gave of blob `b` under any unit that was no good then is asked there again: under these units.
+    /// O(the units with such an entry), however many a hostile source shows.
     pub(super) fn lift_all(&mut self, b: &BlobId) -> Vec<(Unit, BlobId)> {
-        let of: Vec<(Unit, BlobId)> = self.failed.iter().filter(|x| x.1 == *b).copied().collect();
+        use std::ops::Bound::{Excluded, Unbounded};
+        let (mut of, mut from) = (Vec::new(), Unbounded);
+        while let Some((s, _)) = self.failed.range((from, Unbounded)).next().copied() {
+            of.extend(self.failed.get(&(s, *b)));
+            from = Excluded((s, BlobId([0xff; 32])));
+        }
         of.iter().for_each(|(s, b)| self.lift(*s, *b));
         of
     }
