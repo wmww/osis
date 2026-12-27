@@ -53,10 +53,13 @@ pub(super) struct Reading {
     pub open: Set<Act>,
     /// Per grant, the parts on it with an act that has not fallen.
     live: Map<(E, Key), Slot>,
-    /// The loops worked out, each its acts.
-    loops: Map<u64, Arc<Vec<Act>>>,
+    /// The loops worked out, each its acts and whether trust settled it.
+    loops: Map<u64, (Arc<Vec<Act>>, bool)>,
     in_loop: SetMap<Act, u64>,
     rank: u64,
+    /// Settled acts that settling everything afresh would settle by other reasons, though alike: what fell by trust
+    /// in all that stood (`update`), and loops with an act whose trust turned.
+    stale: Set<Act>,
 }
 
 impl Reading {
@@ -260,7 +263,7 @@ impl Reading {
         let mut todo = vec![a];
         while let Some(a) = todo.pop() {
             for l in self.in_loop.remove_key(&a) {
-                for &x in self.loops.remove(&l).iter().flat_map(|l| l.iter()) {
+                for &x in self.loops.remove(&l).iter().flat_map(|l| l.0.iter()) {
                     self.in_loop.remove(&x, &l);
                     todo.push(x);
                 }
@@ -281,6 +284,7 @@ impl Reading {
         for (a, (e, k)) in &due.gone {
             self.reopen(p, *a, &mut opened);
             self.st.remove(a);
+            self.stale.remove(a);
             self.open.remove(a);
             self.live.remove(&(*e, *k));
         }
@@ -295,12 +299,20 @@ impl Reading {
             let mut left = due.new.clone();
             self.work(p, due.new.iter().copied().collect(), Some(&mut left));
             if left.is_empty() {
+                self.stale.extend(due.new.iter().copied());
                 return due.new.clone();
             }
             for &a in due.new.difference(&left) {
                 self.st.remove(&a);
                 self.open.insert(a);
                 self.follow_live(p, a);
+            }
+        }
+        // (what nobody held reads moves nothing held)
+        let read = !due.gone.is_empty() || due.moved.iter().chain(due.new.iter().flat_map(|a| p.readers(*a)).collect::<Vec<_>>().iter()).any(|a| !due.new.contains(a));
+        if read {
+            for a in std::mem::take(&mut self.stale) {
+                self.reopen(p, a, &mut opened);
             }
         }
         opened.extend(&due.new);
@@ -323,6 +335,12 @@ impl Reading {
         out.extend(self.work_out(p, &opened, touched, trust));
         out.extend(due.gone.keys());
         out
+    }
+
+    /// The trust in `a` turned: the loops it was settled in would be settled by it.
+    pub fn turned(&mut self, a: Act) {
+        let loops: Vec<u64> = self.in_loop.of(&a).iter().copied().collect();
+        self.stale.extend(loops.iter().filter_map(|l| self.loops.get(l)).flat_map(|l| l.0.iter().copied()).collect::<Vec<_>>());
     }
 
     /// Opens settled act `a` where its reasons of lower rank no longer settle it so.
@@ -394,7 +412,7 @@ impl Reading {
                 for &a in &l {
                     self.in_loop.insert(a, id);
                 }
-                self.loops.insert(id, Arc::new(l));
+                self.loops.insert(id, (Arc::new(l), to));
                 for a in set {
                     self.settle(p, a, to);
                     let near: Vec<Act> = p.readers(a).into_iter().filter(|x| self.open.contains(x)).collect();
@@ -470,8 +488,7 @@ impl Reading {
         let mut own = self.clone();
         let all: Vec<Act> = self.open.iter().copied().collect();
         own.work_out(p, &all, BTreeSet::new(), trust);
-        let trusted = own.loops.iter().filter(|(id, l)| !self.loops.contains_key(*id) && l.iter().any(|a| self.open.contains(a))).map(|x| x.1);
-        let decided = trusted.filter(|l| l.iter().any(|&a| trust(a) && own.verdict(a) == Verdict::Stands)).map(|l| l.to_vec()).collect();
+        let decided = own.loops.iter().filter(|(id, l)| l.1 && !self.loops.contains_key(*id)).map(|x| x.1 .0.to_vec()).collect();
         (own, decided)
     }
 

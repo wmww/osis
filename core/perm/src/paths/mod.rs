@@ -417,11 +417,14 @@ impl<S: Store> Paths<S> {
     /// The end of a batch: the trust set becomes the takings that stand, with those trusted that are undecided.
     pub fn trust_what_stands(&mut self) {
         for w in std::mem::take(&mut self.loose) {
-            match word(&self.parts, self.reading(), &w) {
-                Verdict::Stands => self.trust.insert(w),
-                Verdict::Falls => self.trust.remove(&w),
-                Verdict::Open => None,
+            let turned = match word(&self.parts, self.reading(), &w) {
+                Verdict::Stands => self.trust.insert(w).is_none(),
+                Verdict::Falls => self.trust.remove(&w).is_some(),
+                Verdict::Open => false,
             };
+            if let (true, Some(own), Some(&s)) = (turned, self.own.as_mut(), self.parts.ids.get(&w)) {
+                own.turned(taking(s));
+            }
         }
     }
 
