@@ -194,7 +194,7 @@ impl Holds for Facts {
             };
             Value::List(vec![Value::bytes(x.as_bytes()), Value::uint(n.into()), actor, Value::uint(r.map_or(0, |r| r as u64 + 1))])
         };
-        Certificates { commits: all.filter(|w| seeds.contains(&commit(w.1))).map(value).collect(), records: Vec::new() }
+        Certificates { commits: all.filter(|w| seeds.contains(&commit(w.1))).map(value).collect(), ..Certificates::default() }
     }
 
     fn take(&mut self, shown: &Certificates) -> osis_sync::Result<()> {

@@ -409,7 +409,7 @@ impl Opens {
             self.served_as(ctx, *conn, moved);
         }
         self.set_due(ctx, &due, moved);
-        self.pass_due(ctx, &due);
+        self.pass_due(&due);
         !due.is_empty()
     }
 

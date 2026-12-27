@@ -638,5 +638,10 @@ impl Engine {
     pub fn wants_blob(&self, b: &BlobId) -> bool {
         self.core.ix.lacked.contains_key(b)
     }
+
+    /// The commits here that wait for blob `b`.
+    pub fn waiting_for(&self, b: &BlobId) -> BTreeSet<CommitId> {
+        self.core.ix.lacked.get(b).into_iter().flatten().map(|x| x.0).collect()
+    }
 }
 

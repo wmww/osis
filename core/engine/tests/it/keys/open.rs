@@ -218,6 +218,25 @@ fn a_role_commit_that_never_could_have_applied_is_held_by_nobody() {
             assert!(!w.has(i, &c[0]) && (unknown || !w.nodes[i].engine.pends(&c[0].id)), "{what}, node {i}");
         }
     }
+    // a reader's grants in pages it keeps back: they wait for no page, as whatever they say none of it could have applied
+    let keys = (0..60).map(|n| osis_crypto::KeyActor::from_seed(&osis_crypto::Secret32::from_bytes([n; 32])).keys().clone());
+    let many: Vec<_> = keys.map(|k| (Actor::Key(k.id()), Some(ct::Grant { keys: Some(k), ..grant(Read) }))).collect();
+    let paged = |w: &mut World, by: usize, on: &str| {
+        let t = w.things[on];
+        let mut c = w.aside(by, |w| assert!(w.nodes[by].engine.sign_role(&t, false, &many, &[]).unwrap().is_some())).remove(0);
+        assert!(!std::mem::take(&mut c.blobs).is_empty(), "in pages");
+        c
+    };
+    let c = paged(&mut w, 6, "M");
+    let record = w.nodes[6].engine.provers()[0].record.clone().unwrap();
+    for i in [0, 1, 4, 5] {
+        let pass = w.nodes[i].engine.open_pass();
+        w.nodes[i].engine.learn_records(vec![record.clone()]).unwrap();
+        assert!(matches!(w.serves(i, &c).unwrap(), Ingested::Refused(..)), "node {i}");
+        w.nodes[i].engine.close_pass(pass).unwrap();
+    }
+    let c = paged(&mut w, 2, "M");
+    assert!(matches!(w.serves(0, &c).unwrap(), Ingested::Pending(..)), "a reader's may be its leave");
     let leave = w.aside(2, |w| w.removes(2, "M", "#2"));
     for i in [0, 1, 4, 5] {
         w.serves(i, &leave[0]).unwrap();

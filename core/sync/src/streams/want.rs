@@ -77,6 +77,9 @@ pub(super) struct Wants {
     refused: Stamped<(Unit, BlobId), Lacks>,
     by_grant: BTreeMap<(Actor, Tid), BTreeSet<(Unit, BlobId)>>,
     grants: Option<Feed<(Actor, Tid)>>,
+    /// The blobs commits here wait for, as they come to, and those to ask for (`Streams::ask_pieces`).
+    awaited: Option<Feed<BlobId>>,
+    pieces: BTreeSet<BlobId>,
 }
 
 type Lacks = BTreeSet<(Actor, Tid)>;
@@ -94,7 +97,7 @@ impl Wants {
         for k in &announced {
             fx.want(*k);
         }
-        Wants { fx, rows, retry: announced, roles: Stamped::new("streams: role entries to come"), unplaced: BTreeMap::new(), wanted: BTreeMap::new(), wanted_at: Stamps::named("streams: wanted"), refused: Stamped::new("streams: role commits refused"), by_grant: BTreeMap::new(), grants: None }
+        Wants { fx, rows, retry: announced, roles: Stamped::new("streams: role entries to come"), unplaced: BTreeMap::new(), wanted: BTreeMap::new(), wanted_at: Stamps::named("streams: wanted"), refused: Stamped::new("streams: role commits refused"), by_grant: BTreeMap::new(), grants: None, awaited: None, pieces: BTreeSet::new() }
     }
 
     /// S's keys that waited for a connection showing them, to place again.
@@ -220,6 +223,8 @@ fn judge_one(ctx: &mut Ctx, roles_in: &mut dyn FnMut(&mut Ctx) -> bool, s: &Unit
             true => Want::No,
             false => take(Rank::Role),
         },
+        // what a role commit links goes with it, unstamped (spec/sync-store.md §3)
+        Holding::Kept | Holding::Open | Holding::Wanted if ctx.ground.awaited(b) => take(Rank::Role),
         Holding::Open | Holding::Wanted => Want::No,
         Holding::Kept if !roles_in(ctx) => Want::Wait,
         Holding::Kept => match stamp.is_some_and(|st| ctx.ground.stamp_taken(s, b, wrap, st)) {
@@ -285,7 +290,7 @@ impl Streams {
             }
             if let Some((_, now)) = wants.fx.settle(&k, || judge(ctx, known, &wants.refused, |ctx| roles_in(ctx, &Roles { roles: &wants.roles, known, listing: &listing.set, holders }, &k.0, &k.1), &k.0, &k.1)) {
                 wants.note(k.0, k.1, now);
-                wants.role(k.0, k.1, matches!(now, Want::Fetch((0, _)) | Want::Take) && known.announcements(&k.0, &k.1).iter().any(|(_, (w, _))| w.is_open()));
+                wants.role(k.0, k.1, matches!(now, Want::Fetch((0, _))) || now == Want::Take && known.announcements(&k.0, &k.1).iter().any(|(_, (w, _))| w.is_open()));
                 if now == Want::Refused {
                     refused.push(k);
                 }
@@ -302,10 +307,42 @@ impl Streams {
             let v = self.want_of(ctx, k);
             placed.extend(self.place_want(ctx, k, v));
         }
+        placed.extend(self.ask_pieces(ctx));
         // fetched once every key is queued, so a Fetch goes in fill order
         for conn in placed {
             self.fetch(ctx, conn);
         }
+    }
+
+    /// Queues what role commits of wanted things wait for, at each connection sharing the thing whose source shows the
+    /// commit: a source shows one that wants a thing its role entries alone, so no row names a page. Each is
+    /// asked for once a source, while one shows the commit. The connections.
+    fn ask_pieces(&mut self, ctx: &mut Ctx) -> BTreeSet<crate::types::ConnId> {
+        let mut placed = BTreeSet::new();
+        let mut pieces = ctx.ground.awaited_added(&mut self.wants.awaited);
+        if pieces.is_empty() && self.wants.pieces.is_empty() {
+            return placed;
+        }
+        pieces.extend(&self.wants.pieces);
+        self.wants.pieces.clear();
+        let wanted: Vec<_> = self.holders.iter().filter(|(s, _)| ctx.store.holding(s) == Some(Holding::Wanted)).collect();
+        // what else waits for blobs is judged by its rows
+        for b in pieces.into_iter().filter(|_| !wanted.is_empty()) {
+            if !ctx.ground.awaited(&b) {
+                continue;
+            }
+            let by = ctx.ground.awaited_by(&b);
+            for (s, conns) in &wanted {
+                for (c, _) in conns.iter().filter(|(_, src)| by.iter().any(|x| self.known.knows(**src, s, x))) {
+                    self.wants.pieces.insert(b);
+                    if let Some(p) = self.pull.get_mut(c).filter(|p| !p.failed(s, &b) && !p.has(s, &b)) {
+                        p.enqueue((0, 0), **s, b, None);
+                        placed.insert(*c);
+                    }
+                }
+            }
+        }
+        placed
     }
 
     /// `roles_in`, as the wants stand.
@@ -385,7 +422,7 @@ impl Streams {
                 None
             }
             Want::Fetch(c) => {
-                if wrap.is_open() {
+                if c.0 == 0 {
                     let counts = self.pull.get(&conn).is_some_and(|p| ctx.shared.counts(p.src, &s));
                     self.wants.role(s, b, counts);
                 }

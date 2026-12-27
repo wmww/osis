@@ -535,7 +535,7 @@ fn shown(b: &[CommitBlob], records: &[CreationRecord]) -> Certificates {
     let commits = b.iter().map(|b| osis_base::decode(&b.encode(), &osis_base::Limits::DEFAULT).unwrap()).collect();
     let mut records = records.to_vec();
     records.sort_by_key(CreationRecord::tid);
-    Certificates { commits, records }
+    Certificates { commits, records, pieces: Vec::new() }
 }
 
 /// At most `n` of `all`, spread over them.

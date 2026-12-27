@@ -269,7 +269,7 @@ impl Engine {
     }
 
     /// Held role commits `seeds` of a thing as another is shown them: each after the role commits it names, as copies
-    /// without boxes, and the thing's record.
+    /// without boxes, with what they link, and the thing's record.
     ///
     /// Invariant: nothing stamped after the last of `seeds`: a commit names none stamped after it.
     pub fn shown(&mut self, seeds: &BTreeSet<CommitId>) -> Result<Certificates> {
@@ -290,9 +290,27 @@ impl Engine {
             things.extend(h.things());
             let mut blob = (*blob).clone();
             blob.parts.retain(|p| h.aspects.get(p.ai).is_some_and(|a| a.ak.as_str() != "secrets.0"));
-            out.commits.extend(osis_base::cbor::decode(&blob.encode(), &osis_base::Limits::new(32, osis_base::format::MAX_MESSAGE)).ok());
+            let Ok(v) = osis_base::cbor::decode(&blob.encode(), &osis_base::Limits::new(32, osis_base::format::MAX_MESSAGE)) else { continue };
+            for b in self.pieces_of(&c, &blob)? {
+                out.pieces.push((out.commits.len(), b));
+            }
+            out.commits.push(v);
         }
         out.records = things.iter().filter_map(|t| self.core.created(t).cloned()).collect();
+        Ok(out)
+    }
+
+    /// The blobs that held commit `c` links, by its header's lists and the parts of `blob`, each after the one that links it.
+    fn pieces_of(&mut self, c: &CommitId, blob: &osis_commit::CommitBlob) -> Result<Vec<Vec<u8>>> {
+        let parts: crate::sync::PartSet = blob.parts.iter().map(|p| p.ai).collect();
+        let mut go: std::collections::VecDeque<_> = self.piece_roots(c, &parts)?.iter().copied().collect();
+        let (mut out, mut seen) = (Vec::new(), BTreeSet::new());
+        while let Some(p) = go.pop_front() {
+            if seen.insert(p.blob()) && let Some(b) = self.blob(&p.blob())? {
+                out.push(b);
+                go.extend(self.piece_below(&p)?.iter().flat_map(|x| x.iter().copied()));
+            }
+        }
         Ok(out)
     }
 
@@ -315,12 +333,19 @@ impl Engine {
         if !new.is_empty() {
             take(self.learn_records(new).map(drop))?;
         }
-        for v in &shown.commits {
+        for (n, v) in shown.commits.iter().enumerate() {
             let bytes = osis_base::cbor::encode(v);
             let Ok(b) = osis_commit::CommitBlob::decode(&bytes) else { continue };
             // only what a roster is made of is taken in the clear
             if b.header.kind.is_role() && !self.core.ix.commits.contains_key(&b.id()) {
                 take(self.ingest(&bytes, Vec::new()).map(drop))?;
+                // Invariant: nothing a peer adds is kept but what the commit waits for
+                for (_, piece) in shown.pieces.iter().filter(|p| p.0 == n) {
+                    let id = osis_blob::blob_id(piece);
+                    if self.wants_blob(&id) {
+                        take(self.put_blobs(vec![(id, piece.clone())]))?;
+                    }
+                }
             }
         }
         Ok(())

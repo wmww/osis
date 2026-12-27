@@ -765,8 +765,8 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         if lacks.iter().any(|ai| !aside.keys.contains(ai)) {
             return Err(out.bad.take().unwrap_or(Error::BadInput("a role commit without its grant part")));
         }
-        if lacks.is_empty()
-            && let Err(l) = validity::taken(tx.core, &h, id, &out.whole, &carried)
+        // one whose grant part waits too: whoever never had a grant to sign it by makes nothing pend
+        if let Err(l) = validity::taken(tx.core, &h, id, &out.whole, &carried)
         {
             return Ok(Exam::Refused(l));
         }

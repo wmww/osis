@@ -66,20 +66,33 @@ impl Passing {
     }
 }
 
-/// `shown` in messages, each commit after those it names: a receiver takes each as it comes.
+/// `shown` in messages, each commit after those it names and with what it links: a receiver takes each as it comes.
+/// One that links more than a message holds goes without, and is not taken (issues/role-commit-past-a-message.md).
 pub(crate) fn pages(shown: Certificates) -> Vec<Certificates> {
-    let mut out = vec![Certificates { commits: Vec::new(), records: shown.records }];
+    let mut out = vec![Certificates { records: shown.records, ..Certificates::default() }];
+    let mut pieces: BTreeMap<usize, Vec<Vec<u8>>> = BTreeMap::new();
+    for (n, b) in shown.pieces {
+        pieces.entry(n).or_default().push(b);
+    }
     let len = |v: &osis_base::Value| osis_base::cbor::encode(v).len();
     // the records of what is shown go first, and no more than a thing named has: small beside a page
     let mut size = out.iter().flat_map(|c| &c.records).map(|r| len(&r.to_value())).sum::<usize>();
-    for c in shown.commits {
-        let n = len(&c);
+    for (i, c) in shown.commits.into_iter().enumerate() {
+        let own = len(&c);
+        let mut with = pieces.remove(&i).unwrap_or_default();
+        // each beside its place and length
+        let linked = with.iter().map(|b| b.len() + 24).sum::<usize>();
+        let n = if own + linked <= REPLY_BUDGET { own + linked } else { with.clear(); own };
         match out.last_mut() {
             Some(p) if p.commits.is_empty() || size + n <= REPLY_BUDGET => p.commits.push(c),
             _ => {
                 size = 0;
-                out.push(Certificates { commits: vec![c], records: Vec::new() });
+                out.push(Certificates { commits: vec![c], ..Certificates::default() });
             }
+        }
+        if let Some(p) = out.last_mut() {
+            let at = p.commits.len().saturating_sub(1);
+            p.pieces.extend(with.into_iter().map(|b| (at, b)));
         }
         size += n;
     }
@@ -196,7 +209,7 @@ impl Opens {
     }
 
     /// This node's own role ended, or came back.
-    pub(super) fn pass_due(&mut self, _ctx: &mut Ctx, due: &Due) {
+    pub(super) fn pass_due(&mut self, due: &Due) {
         for (t, write) in &due.lost {
             self.pass.due.retain(|(_, x)| x != t);
             match write {
@@ -233,9 +246,11 @@ mod tests {
     fn what_is_shown_goes_in_messages_that_fit() {
         let commit = |n: u64| Value::List(vec![Value::uint(n), Value::bytes(&vec![7; 200_000])]);
         for n in [0, 1, 60] {
-            let out = pages(Certificates { commits: (0..n).map(commit).collect(), records: Vec::new() });
+            let out = pages(Certificates { commits: (0..n).map(commit).collect(), pieces: (0..n as usize).map(|n| (n, vec![n as u8; 300_000])).collect(), ..Certificates::default() });
             assert!(out.iter().all(|p| !p.commits.is_empty()), "none empty: an empty Show is malformed");
             assert_eq!(out.iter().flat_map(|p| p.commits.clone()).collect::<Vec<_>>(), (0..n).map(commit).collect::<Vec<_>>());
+            let with: Vec<(Value, Vec<u8>)> = out.iter().flat_map(|p| p.pieces.iter().map(|(n, b)| (p.commits[*n].clone(), b.clone()))).collect();
+            assert_eq!(with, (0..n).map(|n| (commit(n), vec![n as u8; 300_000])).collect::<Vec<_>>(), "each with its commit");
             for shown in out {
                 let m = Msg::Show { address: [1; 32], shown };
                 assert!(m.encode().len() <= MAX_MESSAGE);

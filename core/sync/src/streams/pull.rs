@@ -1416,10 +1416,12 @@ impl Streams {
         let (wrap, stamp) = self.best_wrap(ctx, &s, &b, (wrap, stamp));
         let e = entry_of(b, wrap, stamp.clone(), bytes);
         self.wants.follow_grants(ctx);
+        let piece = ctx.ground.awaited(&b);
         // a store or engine failure takes nothing: its row stays, wanting it, and the step fails
         match ctx.store.holding(&s) {
             // a role entry is taken on its own signature, as a reader takes it (spec/sync-store.md §3)
-            Some(Holding::Kept | Holding::Wanted) if e.role() => match ctx.ground.open(&s, &e, bytes) {
+            // and what one links with it
+            Some(Holding::Kept | Holding::Wanted) if e.role() || piece => match ctx.ground.open(&s, &e, bytes) {
                 Ok(Opening::Bad) => return self.gave_bad(conn, s, b),
                 Ok(Opening::Refused(lacks)) => {
                     self.wants.refuse(s, b, lacks);
@@ -1427,6 +1429,7 @@ impl Streams {
                 }
                 Ok(o) => {
                     let kept = match o {
+                        _ if piece => ctx.store.take(&s, &e, bytes.to_vec(), &[]).map(|c| c == Code::OK),
                         Opening::Held | Opening::Pends => ctx.store.take(&s, &e, bytes.to_vec(), &[]).map(|c| c == Code::OK),
                         _ => Ok(false),
                     };

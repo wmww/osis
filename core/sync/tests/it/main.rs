@@ -15,6 +15,7 @@ mod keep;
 mod leave;
 mod links;
 mod grants;
+mod served;
 mod session;
 mod share;
 mod silent;

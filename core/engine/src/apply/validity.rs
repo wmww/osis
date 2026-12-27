@@ -389,7 +389,7 @@ fn unknown_above(m: &Tid, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> Op
 
 /// Whether role commit `id` of header `h`, its parts `parts` decoded, is one a node takes: a part of it could have
 /// applied (spec/validity.md §1.9, spec/sync-store.md §3). Else the grants that lacked a write for one to. `carried`: the
-/// records it brings.
+/// records it brings. A grant part not among `parts` waits for pages: by any grant whatever it could be one.
 pub(crate) fn taken(core: &State, h: &Header, id: &CommitId, parts: &[(usize, Decoded)], carried: &BTreeMap<Tid, CreationRecord>) -> std::result::Result<(), BTreeSet<(Actor, Tid)>> {
     let osis_commit::Paths::One(p) = &h.path else { return Err(BTreeSet::new()) };
     let Some(t) = h.aspects.first().map(|a| a.tid) else { return Err(BTreeSet::new()) };
@@ -401,6 +401,7 @@ pub(crate) fn taken(core: &State, h: &Header, id: &CommitId, parts: &[(usize, De
     let said = crate::keys::Part::said(t, &bodies);
     let kind = |a: &osis_commit::AspectEntry| {
         let needs = match a.ak.as_str() {
+            ak if grant_ak(ak) && !bodies.iter().any(|b| b.0 == ak) => Role::Sync,
             // a destruction's: read by its item
             ak if grant_ak(ak) || ak == osis_commit::retention::PURGE => return PartKind::None,
             osis_commit::retention::ACTOR if said.actor == Some(false) => return PartKind::Close,

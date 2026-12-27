@@ -224,8 +224,8 @@ Pull      [41, id, Opt(cursor), [join*], inline_limit, max_reply, follow, epheme
 Stream    [43, 0, [[unit, event]*], Opt(cursor), report, seq]
 Applied   [44, 0, cursor, stored, Opt(anchor)]
 Units     [52, 0, kind, n, round, [named*], more, Opt(at)]
-Ended     [53, 0, address, [CommitBlobPlaintext+], [creation*]]
-Show      [54, 0, address, [CommitBlobPlaintext+], [creation*]]
+Ended     [53, 0, address, [CommitBlobPlaintext+], [creation*], [[uint, bytes]*]]
+Show      [54, 0, address, [CommitBlobPlaintext+], [creation*], [[uint, bytes]*]]
 Want      [47, id, max_reply, [[unit, [[commit_id, Opt(T)]+]]+]] -> Wanted [48, id, [[commit_id, Opt([blob, wrap, Opt(stamp)])]*]]
 
 proof  := [key, sig, Opt(creation)]
@@ -252,7 +252,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
   - `class` the sender's class for that unit: 0 reader, 1 store (a kept unit only), 2 wanted (a thing unit's name only), 3 open (a permissions unit only), 255 gone (in a name page only).
   - `more`: in a list, true on every page but the last; false otherwise.
   - `at`, in a list, name or answer page and never in a size: the sender's record position after the write that makes or acknowledges the page (spec/sync-opens.md §5 Record position), none from a side keeping no record for the connection.
-- **Ended**, **Show** (spec/sync-opens.md §6): the address of the thing, and role commits of it as certificate copies (spec/sync-judgement.md §2), and the creation records they need, ascending by tid, distinct: each commit after those it names that go with it, in one message or several.
+- **Ended**, **Show** (spec/sync-opens.md §6): the address of the thing, and role commits of it as certificate copies (spec/sync-judgement.md §2), and the creation records they need, ascending by tid, distinct: each commit after those it names that go with it, in one message or several. Last, the blobs those commits link (spec/sync-judgement.md §2 Linked blobs), each in the message of its commit, with that commit's index in the message and after the blob that links it. A receiver takes a blob only where the commit waits for it. A commit whose blobs do not fit one message goes without them.
 - **Resume** (spec/sync-opens.md §5): `nonce` 32 random bytes; each `tag` 32 bytes, with `at` the latest record position of that record the listener gave (none: none given), at most `MAX_RESUME_TAGS` items, as many as fit one message. **Resumed**: the listener's own `nonce`, and `tag` when it holds a listed record, with `at` the latest record position of the dialer's it was given. An `at`'s `incarnation` is 16 bytes (spec/sync-opens.md §5 Record position).
 - **Delete** (spec/sync-store.md §6): `salt` 16 bytes. Status gives one code per item in order.
 - **Events**: 0 an entry added, or its stamp replaced, 1 deleted, 2 the sender is full for the unit (`full` a bool: true full, false room again; only in a Stream with no cursor), 4 the sender refused a pulled entry for anything but room, with the refusal's code (neither 0 nor 12; only in a Stream with no cursor), 6 the sender began holding the unit (only in a message with a cursor, never in a listing of the unit from the start). Their meaning: spec/sync-streams.md §3, §4 (Full, Refused).

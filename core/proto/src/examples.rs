@@ -63,7 +63,7 @@ fn sealed(b: u8) -> Wrap {
 
 /// A certificate copy in shape alone, with a creation record.
 fn certificates() -> Certificates {
-    Certificates { commits: vec![Value::List(vec![Value::List(vec![]), Value::Int(1), Value::List(vec![])])], records: vec![CreationRecord::with_admin(Tid::from_bytes([0x0e; 15]), [0x0f; 32])] }
+    Certificates { commits: vec![Value::List(vec![Value::List(vec![]), Value::Int(1), Value::List(vec![])])], records: vec![CreationRecord::with_admin(Tid::from_bytes([0x0e; 15]), [0x0f; 32])], pieces: vec![(0, vec![0x0d; 40])] }
 }
 
 fn cursor(b: u8) -> Cursor {

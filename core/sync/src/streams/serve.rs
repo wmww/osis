@@ -539,6 +539,7 @@ impl Streams {
                 let inlined = blob.is_some();
                 Some((s, Event::Added { blob_id: b, blob, wrap: entry.wrap, stamp: entry.stamp }, inlined))
             }
+            NodeEvent::Deleted { unit, .. } if !ctx.shared.gives(conn, &unit) => None,
             NodeEvent::Deleted { unit, blob, .. } => Some((unit, Event::Deleted(blob), false)),
             // a listing of S from the start lists S's incarnation whole: its began event says
             // nothing there (spec/sync-opens.md §5 Positions)
@@ -894,10 +895,8 @@ impl Streams {
     }
 
     fn fetchable(&self, ctx: &mut Ctx, conn: ConnId, s: &Unit, b: &BlobId) -> Result<Option<Body>> {
-        let Some(e) = ctx.store.entry(s, b)? else { return Ok(None) };
-        if !shown(ctx, conn, s, &e) {
-            return Ok(None);
-        }
+        // one that wants S's thing is given by ID also what its role entries link, which no wrap tells apart
+        let Some(e) = ctx.store.entry(s, b)?.filter(|_| ctx.shared.gives(conn, s)) else { return Ok(None) };
         Ok(ctx.ground.bytes(ctx.store, b)?.map(|v| (v, e.wrap, e.stamp)))
     }
 }

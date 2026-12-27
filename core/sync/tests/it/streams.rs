@@ -4095,6 +4095,14 @@ fn a_wanter_serves_nothing_of_what_it_wants() {
     for b in [role, pushed] {
         assert!(!holds(&p, k, b) && !knows(&p.b, p.b.src(), k, b));
     }
+    p.a.store.unlog_entry(&k, &pushed).unwrap();
+    p.run();
+    let told = |e: &(UnitName, Event)| matches!(e.1, Event::Deleted(_));
+    assert!(!p.seen.iter().any(|(ab, m)| *ab && match m {
+        Msg::Stream(s) => s.events.iter().any(told),
+        Msg::PullReply(r) => r.events.iter().any(told),
+        _ => false,
+    }), "nor what went of it");
 }
 
 // spec/sync-opens.md §2: nothing is pushed on a connection whose peer owes a proof, and what was held back goes
