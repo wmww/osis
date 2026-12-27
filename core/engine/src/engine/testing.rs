@@ -213,6 +213,12 @@ impl Engine {
         self.core.thing_keys(t).current()
     }
 
+    /// Whether key `k` of `t` counts in this node's reading, or is derived.
+    #[doc(hidden)]
+    pub fn key_counts(&self, t: &Tid, k: &osis_base::KeyId) -> bool {
+        self.core.key_counts(t, k)
+    }
+
     /// Rotates `t`, whether or not that is due.
     #[doc(hidden)]
     pub fn rotate_now(&mut self, t: &Tid) -> Result<()> {

@@ -482,9 +482,7 @@ impl Ears {
             let ways = sides.iter().flat_map(|s| self.log.lost_ways(*s, who, &at, Role::Sync).into_iter().map(move |w| (*s, w)));
             ways.flat_map(|(side, (way, _, lost))| lost.into_iter().filter_map(move |(i, a)| Some(self.log.ended_by(side, &way[i], &a, now)?.1.ts)).collect::<Vec<_>>()).max()
         };
-        if self.served(from, to, t, Role::Sync, now).is_none() {
-            return None;
-        }
+        self.served(from, to, t, Role::Sync, now)?;
         match ended(&self.parties[to].actors) {
             None => Some(format!("party {from} tells party {to} of roles on {t:?}, where it never had one")),
             Some(end) => (act.ts > end).then(|| format!("party {from} shows party {to}, whose role on {t:?} ended, a role commit made since")),

@@ -37,6 +37,16 @@ impl World {
         new.into_iter().map(|(_, c)| e.package(&c).unwrap().unwrap()).collect()
     }
 
+    /// Node 0 grants `to` `role` with the may-grant flag, telling nobody yet.
+    pub(super) fn may_grant(&mut self, on: &str, to: &str, role: Role) {
+        let (t, a) = (self.things[on], self.actor(to));
+        let pass = self.nodes[0].engine.open_pass();
+        self.show(0, a.thing().unwrap());
+        self.nodes[0].engine.grant(&t, a, &ct::Grant { may_grant: true, ..grant(role) }).unwrap();
+        self.nodes[0].engine.close_pass(pass).unwrap();
+        self.nodes.iter().for_each(|p| p.clock.advance(1_000));
+    }
+
     /// Whether node `i` holds `p`.
     fn has(&self, i: usize, p: &Package) -> bool {
         self.nodes[i].engine.holds_commit(&p.id)
@@ -283,14 +293,16 @@ fn what_names_a_removal_made_by_one_removed_before() {
     }
     assert_eq!(w.role(6, "M", "#1"), None);
     // in the order they name each other, with N's permissions unit once M reaches it
+    let n = w.things["N"];
+    w.nodes[6].engine.unhold(Strong(n)).unwrap();
+    assert!(!w.nodes[6].engine.syncs_permissions(&n));
     let pass = w.nodes[6].engine.open_pass();
     for p in &b {
         w.serves(6, p).unwrap();
     }
     assert!(b.iter().all(|p| w.has(6, p)) && w.role(6, "M", "N").is_none(), "held, and applied nowhere");
-    let n = w.things["N"];
     assert!(w.nodes[6].engine.syncs_permissions(&n), "a grant that could have applied counts for reach");
-    all_to(&mut w, 5, "N", 6);
+    [n, w.node(5)].iter().for_each(|x| w.serve(5, 6, &Unit::permissions(*x)));
     for p in nina.iter().chain(&hal) {
         w.serves(6, p).unwrap();
         assert!(w.has(6, p), "{:?}", w.nodes[6].engine.pending());
@@ -409,12 +421,12 @@ fn a_key_sealed_to_one_not_heard_of_is_carried_once_that_comes() {
     assert!(w.nodes[3].engine.opens(&x, &sealed));
     // it holds that key, and rotates by what it has heard: whom the unheard removal ended gets no way to it
     w.nodes[3].engine.rotate_now(&x).unwrap();
-    w.note();
+    w.gone.clear();
+    assert_eq!(w.note(), 1);
     assert!(!w.hears(1, &hidden), "handed to the one removed");
     for p in of(&w, n) {
         let _ = w.serves(3, &p);
     }
-    w.gone.clear();
     w.tell();
     w.grants(0, "X", "#1", Read);
     assert!(w.hears(1, &hidden), "one granted since reads what was under it");
@@ -452,4 +464,169 @@ fn a_key_whose_record_went_is_not_carried_across_a_fork() {
     let _ = w.writes(3, "X", "mine");
     w.note();
     assert!(!w.hears(1, &hidden), "handed to whom the other side removed");
+}
+
+// spec/commits.md §2 Basis: a finalize of a grant that has not ended (hostile) ends nothing, so a key that names it counts
+// for nobody: whoever holds M and whoever has its permissions unit alone read the same current keys.
+#[test]
+fn a_key_that_names_a_finalize_before_its_time() {
+    let mut w = team();
+    let m = w.things["M"];
+    let p = w.signs(1, "M", false, &[("#2", None)], &[], &["roles.0"]);
+    w.nodes[1].engine.rotate_naming(&m, p.id).unwrap();
+    w.nodes.iter().for_each(|p| p.clock.advance(1_000));
+    w.tell();
+    assert_eq!(w.role(0, "M", "#2"), Some(Read));
+    let keys = w.keys_at(0, "M");
+    for i in [0, 4, 5, 6] {
+        assert_eq!(w.keys_at(i, "M"), keys, "node {i}");
+        assert!(w.has(i, &p) && w.nodes[i].engine.frozen(&m).is_empty(), "node {i}");
+    }
+    assert!(!keys.contains(&w.current("M")), "the key made last counts");
+}
+
+// spec/keys.md §1 Who adds, §2 Freezing: a may-granter that only reads d records d's derived key beside its grant, while
+// an admin makes d an actor: that key counts for who has d's permissions unit alone as for who holds d.
+#[test]
+fn a_derived_key_recorded_beside_a_grant() {
+    let mut w = World::new(6);
+    w.make(&["M"]);
+    w.may_grant("M", "#1", Read);
+    w.tell();
+    w.mint("d", "M");
+    let d = w.things["d"];
+    let before = w.writes(0, "d", "before").unwrap();
+    w.tell();
+    w.gone.insert(0);
+    w.grants_with(1, "d", "#5", Read, History::All);
+    let recorded = w.keys_at(1, "d");
+    w.nodes[0].engine.set_actor(&d, true).unwrap();
+    w.nodes.iter().for_each(|p| p.clock.advance(1_000));
+    w.gone.clear();
+    w.make(&["t"]);
+    w.nodes[4].engine.unhold(Strong(d)).unwrap();
+    w.given(&[("t", "d", Read), ("t", "#4", Read)]);
+    w.tell();
+    assert!(!w.nodes[4].engine.closure_holds(&d));
+    let counts = |i: usize| w.nodes[i].engine.key_counts(&d, recorded.first().unwrap());
+    assert!(!recorded.is_empty() && counts(0) && counts(4));
+    assert_eq!(w.keys_at(4, "d"), w.keys_at(0, "d"));
+    // whom the reader granted is boxed at d's own key, and reads what was written before
+    assert_eq!(w.nodes[0].engine.boxes_owed(&d), 0);
+    w.writes(0, "d", "after").unwrap();
+    w.tell();
+    assert!(w.hears(5, &before) && w.reads(5, "d").as_deref() == Some("after"));
+}
+
+// spec/history.md §12 What a held thing needs: a grant write that never could have applied keeps nothing of whom it names.
+// A may-granter's commit puts a grant it may and one it may not, naming K, whose record came in the pass that brought it.
+#[test]
+fn who_a_grant_that_never_could_have_applied_names_is_not_kept() {
+    let mut w = World::new(4);
+    w.make(&["t", "K"]);
+    w.may_grant("t", "#1", Read);
+    w.given(&[("t", "#3", Read)]);
+    let (t, k) = (w.things["t"], w.things["K"]);
+    w.nodes[3].engine.unhold(Strong(k)).unwrap();
+    let grants = [("#2", Read), ("K", Admin)].map(|(a, r)| (w.actor(a), Some(grant(r))));
+    let c = w.aside(1, |w| assert!(w.nodes[1].engine.sign_role(&t, false, &grants, &[]).unwrap().is_some()));
+    let two = w.node(2);
+    let pass = w.nodes[3].engine.open_pass();
+    w.serves(3, &c[0]).unwrap();
+    let records = [(0, k), (2, two)].map(|(i, x)| w.nodes[i].engine.core.created(&x).unwrap().clone());
+    w.nodes[3].engine.learn_records(records.into()).unwrap();
+    assert!(w.has(3, &c[0]));
+    w.nodes[3].engine.close_pass(pass).unwrap();
+    w.nodes[3].engine.passes_in_flight(&BTreeSet::new()).unwrap();
+    assert_eq!([two, k].map(|x| w.nodes[3].engine.core.created(&x).is_some()), [true, false]);
+}
+
+// spec/keys.md §7, §9 (withheld.py, `tips`): #1 writes M and X, which M reads, makes M's key j and X's key K sealed to it,
+// and is removed from both, unheard. #2, not in M, has not heard of j: it wrote under K, carries it nowhere, and boxes it to
+// #3, granted on X since, who reads that from X's kept unit alone. M was boxed there and is boxed no second time.
+#[test]
+fn what_is_under_a_fallen_key_sealed_to_one_not_heard_of() {
+    let mut w = World::new(4);
+    w.make(&["M", "X"]);
+    w.given(&[("M", "#1", Write), ("X", "M", Read), ("X", "#1", Write), ("X", "#2", Admin)]);
+    let (m, x) = (w.things["M"], w.things["X"]);
+    w.gone.extend(0..4);
+    let made = |w: &World, t: Tid| w.made.iter().filter(|p| CommitBlob::decode(&p.bytes).unwrap().header.aspects[0].tid == t).cloned().collect::<Vec<_>>();
+    w.nodes[1].engine.rotate_now(&m).unwrap();
+    w.nodes[1].engine.rotate_now(&x).unwrap();
+    w.nodes.iter().for_each(|p| p.clock.advance(1_000));
+    w.gone.remove(&1);
+    w.note();
+    w.gone.insert(1);
+    let k = w.current("X");
+    let pass = w.nodes[2].engine.open_pass();
+    for p in made(&w, x) {
+        let _ = w.serves(2, &p);
+    }
+    let c = w.writes(2, "X", "under K").unwrap();
+    assert_eq!(w.nodes[2].engine.package(&c).unwrap().unwrap().under.first().unwrap().2, k);
+    w.nodes[2].engine.close_pass(pass).unwrap();
+    let ends = w.aside(0, |w| ["M", "X"].iter().for_each(|on| w.removes(0, on, "#1")));
+    for p in &ends {
+        w.serves(2, p).unwrap();
+    }
+    assert!(!w.keys_at(2, "X").contains(&k));
+    w.grants_with(2, "X", "#3", Read, History::All);
+    // what a store has of #2 alone
+    w.gone.remove(&2);
+    w.note();
+    let pass = w.nodes[3].engine.open_pass();
+    for u in [Unit::kept(x), Unit::permissions(m), Unit::permissions(w.node(2)), Unit::kept(x)] {
+        w.serve(2, 3, &u);
+    }
+    w.nodes[3].engine.close_pass(pass).unwrap();
+    assert_eq!(w.reads(3, "X").as_deref(), Some("under K"));
+    let boxes: Vec<Actor> = w.keys_parts("X").into_iter().flat_map(|p| p.sealed_to.into_keys()).filter(|b| b.key == k).map(|b| b.actor).collect();
+    let at = |a: &str| boxes.iter().filter(|b| **b == w.actor(a)).count();
+    assert_eq!((at("M"), at("#3")), (1, 1));
+}
+
+// spec/validity.md §1.9 (taken.py, `dropping`): #2, in M, removes #0 from t, naming what #3 did there by M's grant. It has
+// heard since that who granted #3 in M had been removed before, so nothing of #3's stands with it. It still hands on that
+// grant: a node served by it alone takes the removal.
+#[test]
+fn a_removal_resting_on_a_grant_that_fell_since() {
+    let mut w = World::new(6);
+    w.make(&["M", "t"]);
+    w.given(&[("M", "#1", Admin), ("M", "#2", Read), ("t", "M", Admin), ("t", "#1", Read), ("t", "#2", Admin), ("t", "#4", Read), ("t", "#5", Read)]);
+    let m = w.things["M"];
+    w.nodes[5].engine.unhold(Strong(m)).unwrap();
+    w.gone.extend(0..6);
+    let ends = w.aside(0, |w| w.removes(0, "M", "#1"));
+    let grants = w.aside(1, |w| w.grants_with(1, "M", "#3", Admin, History::All));
+    let pass = w.nodes[3].engine.open_pass();
+    for p in &grants {
+        w.serves(3, p).unwrap();
+    }
+    all_to(&mut w, 1, "M", 3);
+    all_to(&mut w, 1, "t", 3);
+    let removes = w.aside(3, |w| w.removes(3, "t", "#4"));
+    w.nodes[3].engine.close_pass(pass).unwrap();
+    let pass = w.nodes[2].engine.open_pass();
+    for p in &grants {
+        w.serves(2, p).unwrap();
+    }
+    let three = w.node(3);
+    w.serve(3, 2, &Unit::permissions(three));
+    for p in &removes {
+        w.serves(2, p).unwrap();
+    }
+    w.nodes[2].engine.close_pass(pass).unwrap();
+    assert_eq!((w.role(2, "M", "#3"), w.role(2, "t", "#4")), (Some(Admin), None));
+    let last = w.aside(2, |w| w.removes(2, "t", "#1")).pop().unwrap();
+    let names = |p: &Package, of: &Package| CommitBlob::decode(&p.bytes).unwrap().header.role.unwrap().names().any(|c| *c == of.id);
+    assert!(removes.iter().any(|p| names(&last, p)));
+    for p in &ends {
+        w.serves(2, p).unwrap();
+    }
+    assert_eq!((w.role(2, "M", "#3"), w.role(2, "t", "#4")), (None, Some(Read)));
+    w.gone = [0, 1, 3, 4].into();
+    w.note();
+    w.sync(5);
+    assert!(w.has(5, &last) && w.role(5, "t", "#1").is_none(), "{:?}", w.nodes[5].engine.pending());
 }

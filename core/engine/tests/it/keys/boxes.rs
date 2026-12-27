@@ -53,7 +53,7 @@ impl World {
         self.keys_parts(on).into_iter().filter_map(|k| Some((*k.records.keys().next()?, k))).collect()
     }
 
-    fn keys_parts(&self, on: &str) -> Vec<Keys> {
+    pub(super) fn keys_parts(&self, on: &str) -> Vec<Keys> {
         let t = self.things[on];
         let parts = self.made.iter().map(|p| CommitBlob::decode(&p.bytes).unwrap()).filter(|b| b.header.aspects[0].tid == t);
         parts.filter_map(|b| part(&b, b.header.aspects.iter().position(|a| a.ak.as_str() == "keys.0")?)).map(|v| ct::KEYS.decode(&v).unwrap()).collect()
@@ -222,9 +222,9 @@ fn a_box_sealed_to_a_key_that_fails() {
     w.alike("M", 0, &[4], "after a rotation");
 }
 
-/// The parts node `i` holds of role commit `c`.
-fn parts_held(w: &mut World, i: usize, c: &CommitId) -> Vec<String> {
-    let b = CommitBlob::decode(&w.nodes[i].engine.package(c).unwrap().unwrap().bytes).unwrap();
+/// The parts a node holds of role commit `c`.
+fn parts_held(p: &mut Peer, c: &CommitId) -> Vec<String> {
+    let b = CommitBlob::decode(&p.engine.package(c).unwrap().unwrap().bytes).unwrap();
     b.parts.iter().map(|p| b.header.aspects[p.ai].ak.to_string()).collect()
 }
 
@@ -246,7 +246,7 @@ fn a_key_that_counts_again_once_its_boxes_went() {
         w.serves(4, p).unwrap();
     }
     assert!(!w.keys_at(4, "t").contains(&k));
-    assert_eq!(parts_held(&mut w, 4, &ends_3[0].id), ["keys.0", "roles.0"]);
+    assert_eq!(parts_held(&mut w.nodes[4], &ends_3[0].id), ["keys.0", "roles.0"]);
     for p in &ends_2 {
         w.serves(4, p).unwrap();
     }
@@ -267,11 +267,7 @@ fn a_box_for_another_beside_a_grant_is_judged_as_long_as_its_commit() {
     use crate::common::forge::{signed, swap};
     let mut w = World::new(3);
     w.make(&["M"]);
-    let (m, one) = (w.things["M"], w.actor("#1"));
-    let pass = w.nodes[0].engine.open_pass();
-    w.show(0, one.thing().unwrap());
-    w.nodes[0].engine.grant(&m, one, &ct::Grant { may_grant: true, ..grant(Read) }).unwrap();
-    w.nodes[0].engine.close_pass(pass).unwrap();
+    w.may_grant("M", "#1", Read);
     w.grants(0, "M", "#2", Read);
     w.mint("t", "M");
     let t = w.things["t"];
@@ -296,7 +292,33 @@ fn a_box_for_another_beside_a_grant_is_judged_as_long_as_its_commit() {
             p.receive(pack).unwrap();
             let at = forged.header.aspects.iter().position(|a| a.ak.as_str() == "keys.0").unwrap();
             assert_eq!(p.engine.part_valid(&pack.id, at), Some(valid), "node {i}");
+            assert_eq!(parts_held(&mut p, &pack.id), ["keys.0", "roles.0", "secrets.0"], "node {i}");
         }
+    }
+}
+
+// spec/keys.md §1 Who adds: a reader's boxes are there only beside a grant that applies. #1, that may not grant any more
+// and has not heard, boxes #2 at t's key: the box is none, nor is the grant.
+#[test]
+fn boxes_beside_a_grant_that_does_not_apply() {
+    let mut w = World::new(4);
+    w.make(&["t"]);
+    w.may_grant("t", "#1", Read);
+    w.given(&[("t", "#3", Read)]);
+    w.gone.extend(0..4);
+    let lowered = w.aside(0, |w| w.lowers(0, "t", "#1", Read));
+    let grants = w.aside(1, |w| w.grants_with(1, "t", "#2", Read, History::All)).pop().unwrap();
+    let at = CommitBlob::decode(&grants.bytes).unwrap().header.aspects.iter().position(|a| a.ak.as_str() == "keys.0").unwrap();
+    let mut p = w.nodes[3].copy().unwrap();
+    p.receive(&grants).unwrap();
+    assert_eq!(p.engine.part_valid(&grants.id, at), Some(true));
+    for x in lowered.iter().chain([&grants]) {
+        p.receive(x).unwrap();
+        w.serves(3, x).unwrap();
+    }
+    for e in [&p.engine, &w.nodes[3].engine] {
+        assert_eq!(e.part_valid(&grants.id, at), Some(false));
+        assert_eq!(e.standing_role(&w.things["t"], w.actor("#1")), Some(Read));
     }
 }
 

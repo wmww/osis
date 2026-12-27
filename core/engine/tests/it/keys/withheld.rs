@@ -82,11 +82,13 @@ fn a_header_alone_stops_nobody() {
 // header saying retain of one it does not remove among them, or of one it puts again.
 #[test]
 fn a_commit_with_a_bad_grant_part_is_none() {
-    let cases: [(&str, &[(&str, Option<Role>)], &[&str], bool); 4] = [
+    type Case = (&'static str, &'static [(&'static str, Option<Role>)], &'static [&'static str], bool);
+    let cases: [Case; 5] = [
         ("retains whom it removes", &[("#1", None)], &["#1"], true),
         ("retains one besides", &[("#1", None)], &["#1", "#2"], false),
         ("retains another", &[("#1", None)], &["#2"], false),
         ("retains whom it lowers", &[("#1", Some(Read))], &["#1"], false),
+        ("retains whom it removes and puts again", &[("#1", None), ("#1", Some(Read))], &["#1"], false),
     ];
     for (name, grants, retains, good) in cases {
         let mut w = World::new(5);
