@@ -14,8 +14,11 @@ Main has the keys design and permissions units: one read key a thing, actors who
    - every promise in notes/promises.md is tested and passes, or is disabled on a named issue;
    - planted faults, against issues/untested-rules.md's last count.
 2. **Replace the role walk** (notes/studies/removal-judgement.md): an act stands by its reasons, and what goes round in a loop is the fork. It closes two critical faults: removed admins taking out a third (issues/walk-open-readings.md 4), and a removed admin's later removal forking every node (issues/a-later-dated-removal-forks-everywhere.md). The spec is written and checked by a second implementation from its text alone, on the branch `grommet-judgement-spec`; it lands with its build. The may-grant condition stays as it is until deputize settles it.
-3. **Vision's words**, in one pass with nothing else in flight: revoke (issues/rename-removal-to-revoke.md), seal (issues/rename-boxed-and-actor-key-to-seal.md), node root (issues/rename-node-thing-to-node-root.md), and grants for roster, the aspect included (vision/permissions.md).
-4. **Which acts of a removed actor stand** (notes/studies/removed-acts.md): admins vouch for acts they had. Waits on Tess, and is built on 2. It settles:
+3. **Faults of keys and grants found since**, each once 2 has landed:
+   - a writer granted without history can write nearly nothing (issues/no-minting-without-history.md), which may take mintings out;
+   - two things that read each other: a removed party can be handed a new key (issues/left-out-actor-boxed-at-an-old-key.md), then a reader that waits an hour for its box (issues/stranded-after-lost-nodes.md).
+4. **Vision's words**, in one pass with nothing else in flight: revoke (issues/rename-removal-to-revoke.md), seal (issues/rename-boxed-and-actor-key-to-seal.md), node root (issues/rename-node-thing-to-node-root.md), and grants for roster, the aspect included (vision/permissions.md).
+5. **Which acts of a removed actor stand** (notes/studies/removed-acts.md): admins vouch for acts they had. Waits on Tess, and is built on 2. It settles:
    - a removal undoes what the removed actor granted on things the remover does not sync, or its making of an actor (issues/removal-undoes-grants-on-things-not-synced.md);
    - two admins removing one actor apart make a fork (issues/two-removals-of-one-actor-fork.md);
    - a grant kept back and named by a friend counts (issues/a-grant-kept-back-and-named-counts.md).
