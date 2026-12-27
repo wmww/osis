@@ -64,6 +64,8 @@ Built as written on the local branch `keys-fixes-told` (no spec text yet), with 
 - Asking for it only where the name leads a current key of M back to a key of X that is not current ends it: all engine `keys::` tests pass so, on the branch. Not modelled.
 - "A pass of M has ended" must mean one begun since the name came. The branch reads it so.
 
+**A design without names**, for Tess to choose: notes/studies/role-loops.md. It closes both examples.
+
 **Next: a new design, not another mend of this one.** It has been mended at each look, and what it keeps and asks for has grown. Two leads, neither modelled:
 - **Leave nobody out where it can be helped.** Whoever rotates X in a loop and writes M too makes M's next key at once, and seals X's new key to that. Its seal then names a key others have not heard of, and nothing is owed that a writer could get wrong. Left out remains only for an author that does not write M: how often is that, and what does it still need?
 - **What a seal says already.** The current key's seal for M names the key it is sealed to. A writer that never seals X to a key of M older than, or not after, that one needs no names in the example without a loop.
