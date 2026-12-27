@@ -52,7 +52,7 @@ A delta's writes take counters from the range `[lo, hi)` of its source, its head
 - **Commit-level writes** are register values, fragment and element resets, flag writes, case writes and presence writes. All have the **delta stamp** `(ts, source, lo)`. A delta holds at most one per register. Against the delta's own reset they win by `>=` (§4.2).
 - **Creations and position writes** are sequence, set and map element creations, bag contributions and position writes (§6.1). Each takes its own counter, the next in op order from `lo`. The first creation shares `lo` with the delta stamp; the two meet only as a text element's char register, where a flag write wins the tie (§5.7).
 - `hi = max(lo + 1, last counter + 1)`: every delta takes at least one counter.
-- A reader checks that every own-source write lies in `[lo, hi)`, that every commit-level write has the delta stamp, and that every own-source dot used as an element identity or anchor is in `[lo, hi)`, created here, or below `lo`. A counter repeated is not rejected: it joins by copy order (§4.1).
+- A reader checks that every own-source write lies in `[lo, hi)`, that every commit-level write has the delta stamp, and that every own-source dot used as an element identity or anchor is in `[lo, hi)`, created here, or below `lo`. A counter repeated is not rejected for that: it joins by copy order (§4.1). One write in several records of a map dot is (§3.3 rule 7 Prune).
 - **Attribution**: a write belongs to the delta whose range holds its dot, and to that commit's author; an element's or entry's creation is its dot's. In commit form that delta is the commit's delta on the aspect. A `Derived` dot's write belongs to its underlying dot's delta.
 
 ### 2.4 What merge reads from the header
@@ -125,7 +125,7 @@ FlagW    := [i_from, i_to, Stamp, bool] | [i_from, i_to, Stamp, false, string]  
 - **Runs.** A run describes elements `e_i` with dots `(first.source, first.ctr + i)`, `0 ≤ i < n`.
   - A run with a `Creation` creates its elements: segment `[Ci, k]` gives its `k` elements the creation stamp `(ts(Ci), first.source, first.ctr + i)`. `e_0` anchors at `Anchor`, each later `e_i` at `e_{i-1}`.
   - A run without one carries writes on elements created elsewhere.
-  - `Content` lists, in order, the content of the elements that **carry content** once the run's `FlagW` apply, `[]` where none does. In text these are the elements not deleted (§5.7), with their creation's char, one Unicode scalar value each, as one string; `[]` there also stands for creations whose chars the writer dropped under a winning flag. In a list they are those with a non-empty fragment (§4.2); a list run is uniform in this (§3.3 rule 3), so it has 0 or `n` fragments.
+  - `Content` lists, in order, the content of the elements that **carry content** once the run's `FlagW` apply, `[]` where none does. In text these are the elements the run creates that are not deleted (§5.7), with their creation's char, one Unicode scalar value each, as one string; `[]` there also stands for creations whose chars the writer dropped under a winning flag. In a list they are those with a non-empty fragment (§4.2); a list run is uniform in this (§3.3 rule 3), so it has 0 or `n` fragments.
   - `PosW` are position writes other than the creation.
   - `FlagW` are text flag writes, an undelete's with its chars, and list element resets, `true` only.
 - **Creation stamps.** A map entry's creation is a write stamped `(ts, entry dot)`. Its record names the commit by `Ci`, unless it is this commit's own: an own-source dot in `[lo, hi)` with a fragment. So a writer never writes an entry `Ci`, and a snapshot carries the creation ts of every entry it holds whose creation survives. A sequence element's creation ts is its segment's commit's. A set or bag element's is its value register's stamp, which only its creation writes (§5.5).
@@ -151,7 +151,7 @@ FlagW    := [i_from, i_to, Stamp, bool] | [i_from, i_to, Stamp, false, string]  
 4. **Presence and slots.** `W` is encoded whenever the state holds a surviving explicit presence write (§4.3). A position with one slot is that slot, never a `Slots` (§7).
 5. **Pruned.** A fragment carries no write that another write of the same delta implies or that its prune drops, and a reader holds a delta as its pruned form.
    - A snapshot carries no content of deleted elements.
-   - A creation and its position write are one write. The position write is written beside a held creation only when `pos`'s top-2 leaves the creation out (§5.7; in a map, over its dot's records).
+   - A creation and its position write are one write, written as the `Creation` alone, also where `pos`'s top-2 leaves that position out (§5.7; in a map, over its dot's records).
 6. Own-source counters lie in the header range (§2.3).
 7. **Rejected.** A reader rejects a delta as bad input when it breaks a rule of §2.3 or §3.2, or in any case below.
    - **Form**: it is not the canonical encoding of what it decodes to (rules 1–5, spec/data-model.md §5), or holds a `Src`, `Ci` or counter out of range or 0 where 1 is the least.

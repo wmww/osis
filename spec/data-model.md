@@ -31,7 +31,7 @@
   - `+` **ephemeral**: writes of it go in ephemeral commits (spec/commits.md §2), held in memory only (spec/sync-compaction.md §2). Without it an aspect is **durable**, and its writes go in durable commits.
   - `^` **admin-only**: a write of it needs admin on the thing (spec/validity.md §2).
   - `~` in place of `.`, **signal**: it has no current value and always reads absent. Any other aspect is a **value aspect**.
-- A write of a signal, a **fire**, is one whole value never joined into state. A durable fire is history from the moment it is written (spec/history.md §7). A fire of an ephemeral signal (`+~`) is delivered to the nodes connected now and held by none (spec/sync-compaction.md §2 Relay-only commits); no listing shows it.
+- A write of a signal, a **fire**, is one whole value never joined into state. A durable fire is history from the moment it is written (spec/history.md §7). A fire of an ephemeral signal (`+~`) is delivered to the nodes connected now and held by none (spec/sync-compaction.md §2 Relay-only commits); listeners hear it once where it is fired and once where it is delivered, and no listing shows it.
 - A signal is only fired and a value aspect only written: a node refuses its user a write of the other kind.
 - An aspect is present iff its root fragment is (spec/crdt.md §4.3).
 - A schema (§10) declares per AK its type, its default purge-by (spec/history.md §2; `admin` unless declared) and optionally a default expiry, a duration from the write (spec/history.md §9). An ephemeral AK declares no purge-by, an ephemeral signal no expiry either.

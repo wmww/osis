@@ -27,7 +27,7 @@
   | of an ephemeral commit, as superseded (spec/sync-compaction.md §2) | until a held part on its aspect falls |
 
   A delta whose drop no longer stands counts as never received (§10): it is fetched from any node holding it and judged on arrival; with none it stays gone, at every node alike. A part that waits (spec/commits.md §4 Apply) is dropped neither as covered nor as invalid, and no such drop made earlier stands while it waits.
-- The **live writes** of a body are the writes of its deltas that the node's state holds by dot, resets included. Of a record (an element or entry) they count only while the state holds its creation.
+- The **live writes** of a body are the writes of its deltas that the node's state holds by dot, resets included. A record (an element or entry) is one of its creator's only while the state holds its creation.
 - A held valid body is **replaced** when it holds a write dead in the node's state (spec/crdt.md §4.8), judged against the state a snapshot ending with it would carry (spec/crdt.md §8 Values), so only writes lasting as long count.
 - **Replaced at**: the latest death (spec/crdt.md §4.8 When) of its dead writes, as the bodies held when asked give it: a node holding more judges it no later. A fire is replaced at its own `ts` (§7); nothing asks when a snapshot was. A drop as covered moves no replaced-at, and an expiry or a purge dates nothing.
 
@@ -78,7 +78,7 @@ A delta in history leaves a node only by purge, expiry or as invalid.
   - **A writer covers it**: a node that may write the aspect and holds such a body that no held valid snapshot that may purge it covers MUST write a snapshot of the aspect ending with the body, in the transaction in which it comes to hold or be so: applying the replacing write or the body, a validity changing, a role gained. It writes none where it may not purge the body either and a held valid snapshot covers it.
   - The snapshot is of its whole state, without an expiry where the body's delta has none, else ending at that delta's `expires` T (spec/crdt.md §8 Values); none is written once its stamp would reach T.
   - **Every node drops it**: a node MUST drop such a body as soon as it holds a valid snapshot covering it and, where the body is dated, its clock reaches the replaced-at.
-  - If the replacing write later turns invalid, the valid snapshots carrying the body's writes vouch for them (spec/validity.md §2): the body itself does not come back.
+  - If the replacing write later turns invalid, the valid snapshots carrying that write vouch for it (spec/validity.md §2): the replaced body does not come back.
 
 ## 5. Covered
 A body is **covered** by a valid snapshot the node holds (spec/validity.md §2) when joining the body into it changes nothing: joining each of its deltas into the snapshot's fragment of that aspect leaves the fragment's canonical bytes unchanged (spec/crdt.md §3.3), whatever the snapshot's tables say. All of these must hold too:
@@ -150,7 +150,7 @@ A delta's `expires` ends it at every node at once.
 
 ## 10. Invalid deltas and never received
 A node keeps no delta it judges invalid, but its own and role commits'.
-- **Invalid**: a node drops a held delta it judges invalid at the end of the transaction that judged it, whatever its keep bounds, never as covered. One of an applied commit never received that it judges invalid is not fetched. An unjudgeable or waiting one (spec/commits.md §4) is not judged.
+- **Invalid**: a node drops a held delta it judges invalid at the end of the transaction that judged it, whatever its keep bounds, never as covered. One of an applied commit never received that it judges invalid drops so too, with no body, and is not fetched. An unjudgeable or waiting one (spec/commits.md §4) is not judged.
 - It keeps only:
   - a delta of a role commit: the role timeline reads every held grant-class part, fallen ones too (spec/validity.md §1.4), and a unit holds the commit whole;
   - a delta of its own commit: its user is told the write was refused and may write it again. A loss of read drops it as any other (spec/keys.md §12).
@@ -172,7 +172,7 @@ A thing is **destroyed** while its record's `expires` (spec/wire.md §3) has pas
 A node forgets a commit, header and ID included, only where forgetting changes no read, and only while it knows of no entry of a blob of it and has deleted none of the commit's blobs within `TOMBSTONE_LIFETIME`.
 
 ### What goes
-- **Covered or gone**: a content commit or content snapshot goes once each part of it is dropped as covered, as invalid, or as a fire out of history or past its expiry; or is not held on a thing whose record is not held; or, of another's commit and not `created.0`, is not received and unanswered (spec/sync-judgement.md §4 Asked by ID).
+- **Covered or gone**: a content commit or content snapshot goes once each part of it is one of: dropped as covered, as invalid, or as a fire out of history or past its expiry; not held, on a thing whose record is not held; of another's commit and not `created.0`, not received and unanswered (spec/sync-judgement.md §4 Asked by ID).
 - **Purged**: a content commit, durable or ephemeral, goes once nothing of it waits and it holds of it only parts gone for a purge: one at least, none past its `expires`, none permanent (§8 Lasting), none `created.0`, none listed (§13).
 - **Purge requests**: a commit carrying one, each part dropped as covered or as invalid and one at least as invalid, goes once the request may purge no delta it could name, whatever the delta's purge-by and purge author.
 - **Ephemeral**: an ephemeral commit goes whole once none of its parts is held and none waits (spec/sync-compaction.md §2); one with a part purged or dropped as invalid, as a durable one.
@@ -191,7 +191,7 @@ A node forgets a commit, header and ID included, only where forgetting changes n
   - a commit whose every other part is marked forgotten, not held on a thing whose record is not held, or dropped other than as covered or invalid goes too, as a commit unjudgeable for those records (spec/commits.md §4 Unjudgeable): its entries are not deleted at peers, and it is not fetched again until one of those records arrives;
   - every other commit keeps its header, and its parts on the thing count as never received (§10) and are **marked forgotten**, across restarts. A copy of a marked part arriving joins as any part never received, and the mark goes; one already held is no arrival, nor is a held entry of a commit that went.
   - Its entries are forgotten as a body no longer held (spec/sync-judgement.md §4 Dropped bodies).
-- **What a held thing needs**: of a thing outside the node closure a node holds only what something needs of it: its **permissions unit**, while the node syncs it (spec/sync-judgement.md §2), and its record while a held thing names it. Never its content: a content part on it waits (spec/commits.md §4 Outside the node closure). It goes whole, as never received, once nothing needs it. Needs are followed transitively, cycles included. It is needed by:
+- **What a held thing needs**: of a thing outside the node closure a node holds only what something needs of it: its **permissions unit**, while the node syncs it (spec/sync-judgement.md §2), and its record while a held thing names it. Never its content: a content part on it waits (spec/commits.md §4 Outside the node closure). It goes whole, as never received, its commits as at a release, once nothing needs it. Needs are followed transitively, cycles included. It is needed by:
   - a thing in the node closure whose current values or held history (spec/data-model.md §8) holds a strong to it; whose record names it mint admin; on which a held grant write that could have applied (spec/validity.md §1.9) names it as actor; or which a held grant write on it names as actor;
   - the things a held commit writes on where its stated path lists it; the things a pending commit writes on where it authored or acted in that commit or the commit awaits its record; and the things in the node closure on which a held commit has a part missing that the node fetches again, while it does;
   - itself, while: not yet released from the node closure; followed by the sync set outside it (a link's thing or target, spec/sync-set.md §4); the target of a locator being redeemed; a retained copy (spec/keys.md §13 Retain); under an own self-revoke not yet out (spec/keys.md §12); or its record awaited by a pending commit or part, which stays while carried (spec/commits.md §4 Pending storage).
