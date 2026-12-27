@@ -24,7 +24,7 @@ No entry crosses a connection twice (spec/sync-streams.md §4 Reports). Both sid
 
 ## Refusals, full and room marks
 - A refusal stands only on its ground. For a bad stamp it ends when the grants that refused it move or the entry comes again. Role entries are fetched before all else, and a stamp waits for its own source's, so no stamp is judged by grants its source knows to be old.
-- **Full**: nothing is kept per refused entry. Each source that offered something refused gets one mark, and the unit is read again from the start there once room comes. Keeping refused IDs is unbounded, and one mark for the unit would read it again at every source.
+- **Full**: nothing is kept per refused entry. Each source that offered something refused gets one mark, and the unit is read again from the start there once room comes. Keeping refused IDs is unbounded, and one mark for the unit would read it again at every source. Per cap that refused, the node keeps the least room a refused entry needs and the latest expiry of one. The marks are owed once that room is there or that expiry passed. One source's is owed once its stream deletes an entry this node neither holds nor held: it may be one refused.
 
 ## Pulled from the start
 A unit is read from the start at every source when this node keeps it again, or comes to hold it differently (spec/sync-opens.md §5 Positions). At one source, when that source's log began anew.
