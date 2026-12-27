@@ -6,9 +6,9 @@
 //! is left goes round in loops: a removal that alone takes down its own ground falls; else the removals
 //! trusted in the loop stand; else the loop is an open fork and its acts give nothing.
 //!
-//! An act is a commit's grant-class parts on one thing. A write by a may-grant flag gives and
-//! strikes nothing; one by admin does both, so an act that could be either is two atoms, the second its
-//! word as admin (`Built::word`).
+//! An act is one grant-class part of a commit. One that gives and takes (a lowering that leaves a role, an
+//! end) is two atoms: what it gives, for which a may-grant flag can be enough, and what it takes, for which
+//! only admin is (`Built::word`). Trust is in the second alone.
 
 use super::*;
 
@@ -28,8 +28,10 @@ pub enum Judging {
     Yields,
     /// Control: a may-grant grant stands only where its actor has no grant (spec/permissions.md §2.3).
     IfNone,
-    /// Control: a commit's parts on one thing stand or fall apart.
-    PartsApart,
+    /// Control: a commit's parts on one thing stand or fall together.
+    Whole,
+    /// Control: trust in a write that ends or lowers a grant holds up what it gives, too.
+    TrustGives,
     /// Control: an end put on a grant strikes nothing.
     EndsIdle,
     /// Control: a thing holds roles only while a making of it stands, not from one that could have
@@ -199,7 +201,7 @@ pub struct Built {
     pub ids: Vec<Id>,
     /// Per part, its act.
     pub act: Vec<usize>,
-    /// Per part, its act's word as an admin's (the act itself where it can be nothing else).
+    /// Per part, what it takes (the act itself where it gives nothing).
     pub word: Vec<usize>,
     pub case: Case,
 }
@@ -231,20 +233,22 @@ pub fn case_of(w: &World, rules: &Rules, v: &View) -> Built {
     let place = |i: Id| w.key(w.act(i));
     let mut names: Vec<(Id, Thing, Id)> = vec![];
     let act: Vec<usize> = ids.iter().map(|&i| {
-        let apart = if how == Judging::PartsApart || rules.drops == Drops::Part { i } else { 0 };
+        let apart = if how == Judging::Whole { 0 } else { i };
         let k = (w.cid(i), w.commits[i].on, apart);
         names.iter().position(|x| *x == k).unwrap_or_else(|| { names.push(k); names.len() - 1 })
     }).collect();
-    // an act giving below admin may stand by a flag alone; its word as an admin's is then an atom of its own
+    // a write that both gives and takes is two atoms: what it gives, which below admin a flag is enough
+    // for, and what it takes, an admin's word, which is what trust is in
     let flagged = |i: Id| flag_grant(w, i).is_some_and(|r| r < Role::Admin);
+    let two = |i: Id| flagged(i) || (how != Judging::TrustGives && takes(w, i) && matches!(w.commits[i].kind, Kind::Grant { role, .. } if role > Role::None));
     let mut twin = BTreeMap::new();
     for (k, &i) in ids.iter().enumerate() {
-        if flagged(i) {
+        if two(i) {
             let next = names.len() + twin.len();
             twin.entry(act[k]).or_insert(next);
         }
     }
-    let word: Vec<usize> = ids.iter().zip(&act).map(|(&i, a)| if flagged(i) { twin[a] } else { *a }).collect();
+    let word: Vec<usize> = ids.iter().zip(&act).map(|(&i, a)| if two(i) { twin[a] } else { *a }).collect();
     let n = names.len() + twin.len();
     let removal = |i: Id| w.lowers(i).is_some() && !w.leave(i);
     let could = signed::could(w, &v.held, signed::Could::Rule);
@@ -379,7 +383,9 @@ pub(super) fn as_walk(w: &World, rules: &Rules, v: &View) -> Walk {
         p.restored.insert(e, Role::Admin);
         p.rgrant.insert(e, Role::Admin);
     }
-    let mut on: Vec<(Id, bool)> = b.ids.iter().enumerate().filter(|(k, _)| s.stands[b.act[*k]]).map(|(k, &i)| (i, s.stands[b.word[k]])).collect();
+    let mut on: Vec<(Id, bool)> = b.ids.iter().enumerate().filter(|(k, _)| s.stands[b.act[*k]] || s.stands[b.word[*k]]).map(|(k, &i)| (i, s.stands[b.word[k]])).collect();
+    // trusted to take, and giving nothing
+    let bare: Set = b.ids.iter().enumerate().filter(|(k, _)| !s.stands[b.act[*k]]).map(|x| *x.1).collect();
     // one that gives from a later date gives nothing past a later act on its grant
     let place = |i: Id| w.key(w.act(i));
     let past = |i: Id| on.iter().any(|&(x, _)| w.sets(x) == w.sets(i) && place(i) < place(x) && w.key(x) < w.key(i));
@@ -396,6 +402,7 @@ pub(super) fn as_walk(w: &World, rules: &Rules, v: &View) -> Walk {
             p.applied.push(i);
             continue;
         };
+        let role = if bare.contains(&i) { &Role::None } else { role };
         let (e, ts) = (w.sets(i).unwrap(), c.ts);
         let old = p.state.get(&e).copied().unwrap_or((Role::None, None));
         if *finalize {

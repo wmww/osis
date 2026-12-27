@@ -5,6 +5,7 @@ use signed::{judge_signed, How, Judged};
 use Role::{Admin, None as Out};
 
 mod features;
+mod live;
 
 const ALICE: Thing = 1;
 const BOB: Thing = 2;

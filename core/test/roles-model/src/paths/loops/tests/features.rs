@@ -262,28 +262,31 @@ fn a_link_used_twice_lets_in_whom_the_sharer_named() {
     assert_eq!(open(&w, &LOOPS, &[]), 0);
 }
 
-/// Bob and Dave each made Carol an admin. She removes both, naming neither grant. In two commits each leaves
-/// her the other's, so together they are a loop; in one it takes its own ground and falls whole, where the walk
-/// keeps the first part. Control: parts apart.
+/// Alice removes Carol and makes Dave an admin, in one commit, or she removes Carol and lets Dave in until a day.
+/// Dave removes Alice naming no ground of his: that takes his own, and falls. Carol, out, dates a grant of Dave
+/// back. It gives his removal another ground while the loop is open, and falls with the trust in hers. What
+/// Alice gave must not stand by that trust, or his removal then stands on what it strikes.
 #[test]
-fn a_commit_falls_whole() {
-    let build = |one: bool| {
-        let (mut w, _) = team(&[BOB, DAVE]);
-        w.grant(BOB, 2, &[], A, CAROL, Admin, &[]);
-        w.grant(DAVE, 3, &[], A, CAROL, Admin, &[]);
-        if one {
-            w.commit(CAROL, 5, &[], A, vec![Kind::set(BOB, Out), Kind::set(DAVE, Out)]);
+fn trust_is_in_what_a_write_takes() {
+    let one = |r: &Rules, whole: bool| {
+        let (mut w, _) = team(&[CAROL]);
+        let mut t = vec![];
+        if whole {
+            t.extend(w.commit(ALICE, 5, &[], A, vec![Kind::set(CAROL, Out), Kind::set(DAVE, Admin)]));
         } else {
-            w.grant(CAROL, 5, &[], A, BOB, Out, &[]);
-            w.grant(CAROL, 6, &[], A, DAVE, Out, &[]);
+            t.push(w.grant(ALICE, 5, &[], A, CAROL, Out, &[]));
+            t.push(w.push(ALICE, 5, &[], A, Kind::set(DAVE, Admin).until(99)));
         }
-        w
+        let x = w.grant(DAVE, 7, &[], A, ALICE, Out, &[0]);
+        let before = stood(&w, r, &View::all(&w).trusting(&t));
+        w.grant(CAROL, 3, &[], A, DAVE, Admin, &[x]);
+        let v = View { trust: before, ..View::all(&w) };
+        assert!(open_loops(&w, r, &v).is_empty());
+        judge(&w, r, &v).role(ALICE, A)
     };
-    let count = |w: &World, r: &Rules| (open(w, r, &[]), read(w, r, &[]).rd.applied.len());
-    assert_eq!(count(&build(true), &LOOPS), (0, 4));
-    assert_eq!(count(&build(false), &LOOPS), (1, 2));
-    assert_eq!(count(&build(true), &but(Judging::PartsApart)), (1, 2));
-    assert_eq!(count(&build(true), &rules(None, Judging::Walk)).1, 4);
+    assert_eq!([one(&LOOPS, true), one(&LOOPS, false)], [Admin, Admin]);
+    assert_eq!(one(&but(Judging::Whole), true), Out);
+    assert_eq!(one(&but(Judging::TrustGives), false), Out);
 }
 
 /// An act through Org on Doc needs every grant of its path, a record grant among them: Org's record grant
@@ -461,7 +464,7 @@ fn any(from: u64, n: u64, r: &Rules, keeps: bool) -> crate::Findings<String> {
             let old = |s: (Set, BTreeMap<Grant, Vec<(Key, Val)>>, bool)| (s.0.iter().copied().filter(|&i| i < n || x.closes(i).is_some()).collect::<Set>(), s.1, s.2);
             let all: Set = (0..x.commits.len()).collect();
             if old(state(&x, r, &View { held: all.clone(), trust: v.trust.clone() })) != base {
-                f.failed(vec!["trusted: what falls alone moves a reading that trusts what stood".into()], &format!("seed {}", from + i as u64));
+                f.failed(vec!["trusted: what falls alone moves a reading that trusts what stood".into()], &format!("seed {} {}", from + i as u64, trace(&x, r, &View { held: all.clone(), trust: v.trust.clone() }, &on)));
             }
             let now = old(state(&x, r, &View { held: all, trust: Set::new() }));
             f.count("made-up forks", u64::from(free.2 && !now.2));
@@ -470,6 +473,18 @@ fn any(from: u64, n: u64, r: &Rules, keeps: bool) -> crate::Findings<String> {
             }
         }
     })
+}
+
+/// Each part, how it was read before and how it is now.
+fn trace(w: &World, r: &Rules, v: &View, was: &BTreeMap<Id, (bool, bool)>) -> String {
+    let now = words(w, r, v);
+    let (b, s) = settled(w, r, v);
+    let name = |k: &usize| b.ids.iter().zip(&b.word).filter(|x| x.1 == k).map(|x| *x.0).collect::<Vec<_>>();
+    let mut out = format!("trust {:?} void {:?} decided {:?} open {:?}", v.trust, s.void.iter().map(name).collect::<Vec<_>>(), s.decided.iter().map(|l| l.iter().map(name).collect::<Vec<_>>()).collect::<Vec<_>>(), s.loops.len());
+    for (i, c) in w.commits.iter().enumerate() {
+        out += &format!("\n  {i} of {} at {} by {}/{:x} {:?} on {}: {:?} was {:?} now {:?}", w.cid(i), c.ts, c.author, c.key, c.path, c.on, c.kind, was.get(&i), now.get(&i));
+    }
+    out
 }
 
 /// Per part, whether it stands, and whether as an admin's word.
@@ -496,8 +511,8 @@ fn falls_alone(w: &World, r: &Rules, on: &BTreeMap<Id, (bool, bool)>, new: &[Id]
 
 #[test]
 fn any_kind_of_write_holds_plain() {
-    let f = any(0, 300, &LOOPS, false);
-    assert!(f.failures == 0 && f.get("made up") > 0 && f.get("choices") > 0, "{:?} {:?}", f.kinds, f.fail);
+    let f = any(0, 1_000, &LOOPS, false);
+    assert!(f.failures == 0 && f.get("made-up forks") > 0, "{:?} {:?}", f.kinds, f.fail);
 }
 
 /// By hand: `FROM WORLDS KEEPS JUDGING`.
@@ -505,8 +520,10 @@ fn any_kind_of_write_holds_plain() {
 #[ignore = "by hand"]
 fn any_kind_of_write_holds() {
     let e = |k: &str, d: u64| crate::env_u64(k).unwrap_or(d);
-    let judging = match std::env::var("JUDGING").as_deref() { Ok("untrusted") => Judging::Untrusted, Ok("self") => Judging::SelfForks, Ok("yields") => Judging::Yields, Ok("ifnone") => Judging::IfNone, Ok("apart") => Judging::PartsApart, Ok("ends") => Judging::EndsIdle, Ok("leaves") => Judging::LeavesByNeed, _ => Judging::Loops };
+    let judging = match std::env::var("JUDGING").as_deref() { Ok("untrusted") => Judging::Untrusted, Ok("self") => Judging::SelfForks, Ok("yields") => Judging::Yields, Ok("ifnone") => Judging::IfNone, Ok("whole") => Judging::Whole, Ok("trustgives") => Judging::TrustGives, Ok("ends") => Judging::EndsIdle, Ok("leaves") => Judging::LeavesByNeed, _ => Judging::Loops };
     let f = any(e("FROM", 0), e("WORLDS", 10_000), &but(judging), e("KEEPS", 0) == 1);
     f.print(&format!("{judging:?}"));
-    println!("{:#?}", f.fail);
+    for (what, w) in &f.fail {
+        println!("{what}\n{w}");
+    }
 }
