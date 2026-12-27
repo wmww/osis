@@ -19,30 +19,30 @@ Each is parked separately (§2):
 Local storage, indexes, the node-to-node protocol (which negotiates its own version, spec/sync-streams.md §1) and the API are not formats and change freely.
 
 ## 2. Parking rule
-- A node MUST NOT discard, reject or crash on data it cannot interpret: an unknown format version, encoding ID, tag, field ID, enum case, AK, algorithm case or suite. It stores and relays the data and joins what it can. The rest is **parked**: treated as not yet received, and judged again after an upgrade.
-- A parked delta is kept as bytes with its header entry and waits as a part (spec/commits.md §4; its body's keeping: spec/history.md §4 Keep bounds); it is never covered for this node. A commit it cannot interpret is parked whole, and pending (spec/commits.md §4). The node relays others' snapshots and deletions of such blobs as a node keeping them in a blind store does.
-- A blob of a framing version the node does not know (spec/wire.md §5) is stored and relayed as a durable blob with no expiry.
-- A role aspect's value the node cannot type (an unknown role case) counts as not received; what depends on it stays pending.
-- **In a permissions unit** nothing is parked: anyone who knows an actor's tid may bring an entry, so a node takes only what it can read and judge (spec/sync-store.md §3). So an older build does not pass on there the role commits of a newer one that it cannot read: a node that hears of an actor by older builds alone judges by it without them until it meets a build that reads them.
+- A node MUST NOT discard, reject or crash on data it cannot interpret: an unknown format version, encoding ID, tag, field ID, enum case, AK, algorithm case or suite. It stores and relays the data and joins what it can. The rest is **parked**: treated as not yet received, and judged again after an upgrade. It passes on others' snapshots and deletions of such blobs as a node keeping them in a blind store does.
+  - A **delta** is kept as bytes with its header entry and waits as a part (spec/commits.md §4, spec/history.md §4 Keep bounds); it is never covered for this node.
+  - A **commit** is parked whole, and pending (spec/commits.md §4).
+  - A **blob** of an unknown framing version (spec/wire.md §5) is stored and relayed as a durable blob with no expiry.
+  - A role aspect's value the node cannot type (an unknown role case) counts as not received, and what depends on it stays pending.
+- **In a permissions unit** nothing is parked: anyone who knows an actor's tid may bring an entry, so a node takes only what it can read and judge (spec/sync-store.md §3). So a node that hears of an actor by older builds alone judges it without the role commits they cannot read, until it meets a build that reads them.
 - Malformed data (non-canonical bytes, out-of-range indices, a violated grammar rule) is bad input and MUST be rejected, never parked.
 
 ## 3. Schemas and AKs
 - Each AK belongs to exactly one schema; only that schema extends the AK's type closure or allocates IDs under it.
-- Nothing on the wire names a schema or a revision: a node types an AK by a schema it holds that declares it. Writes under two schemas claiming one AK merge as any concurrent writes (spec/crdt.md §7); a reader's schema that cannot type them gives a typed-read failure (§5).
+- Nothing on the wire names a schema or a revision: a node types an AK by a schema it holds that declares it. Writes under two schemas claiming one AK merge as any concurrent writes (spec/crdt.md §7), and what a reader's schema cannot type fails its typed read (§5).
 
 ## 4. Evolution rules
 A published schema revision MUST be an additive superset of every earlier one. Relative to the last published revision, a new revision MUST NOT:
-- reuse a field or case ID, or remove an item without reserving its ID;
+- reuse a field or case ID, or remove a field without reserving its ID. Enum cases are never removed;
 - change the type of an existing ID, or its encoding except along a register embedding edge (`T` to `counter<T>`, `max<T>` or `min<T>`; `string` to `text`; spec/crdt.md §7);
 - add a field without a default to an existing struct;
 - change or remove a default, or add one to a formerly required field unless explicitly marked;
 - publish without bumping the revision.
 
-Enum cases are never removed. An aspect's wire type never changes: a different type is a new AK, normally the next version (spec/data-model.md §2).
+An aspect's type never changes otherwise: a different type is a new AK, normally the next version (spec/data-model.md §2).
 
 ## 5. Reads and writes across schema revisions
 - **Open structs**: state may hold field IDs a schema does not know; they are kept, joined and ignored by typed reads.
-- Writes are checked against the writer's schema: every field it declares is required at write time.
-- **Reader defaults**: a field with a declared constant default reads as the default when absent. A default is never materialized: the structural diff writes nothing for an absent field whose new value equals its default (spec/crdt.md §9).
-- A typed read of stored data with an unknown enum case, a type mismatch or a missing field without default MUST NOT be taken as a value of the type: that path reads as absent and is reported as a notification (spec/sync-set.md §1 Notifications). Typed reads are also available per path, so one bad element leaves the others readable. Untyped reads always succeed.
-- A writer never removes or rewrites data its schema cannot read, but by an explicit replace (spec/crdt.md §9).
+- **Reader defaults**: a field with a declared constant default reads as the default when absent. It is never written for that (spec/crdt.md §9).
+- **A typed read** of stored data with an unknown enum case, a type mismatch or a missing field without default MUST NOT be taken as a value of the type: that path reads as absent and is reported as a notification (spec/sync-set.md §1 Notifications). Typed reads are also available per path, so one bad element leaves the others readable. Untyped reads always succeed.
+- **A write** is checked against the writer's schema: every field it declares is required. A writer never removes or rewrites data its schema cannot read, but by an explicit replace (spec/crdt.md §9).
