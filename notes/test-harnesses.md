@@ -14,7 +14,7 @@
 - Multi-seed runs go through `testenv::run_seeds`, `Seeds::run` or `run_jobs`. In a hand-rolled worker a panic skips every case after it.
 - A seed per iteration is `testenv::seed_at(&[seed, round, i])`, never `seed * k + i` or `seed | 1`, which collide.
 - **Hung seeds**: `OSIS_SEED_TIMEOUT_SECS` (default 600) is CPU time per run. A hung thread prints its backtrace at its next `testenv::checkpoint()`. A `ManualNet` fails as a storm past a cap of deliveries while the clock stands.
-- **Coverage floors** (`testenv::reach_floor`): a property over a range checks what its seeds reached, at every size. Set the rate at about a quarter of the mean, from runs at several offsets. A case too rare for a rate is drawn on purpose, never given a floor of 0.
+- **Coverage floors** (`testenv::reach_floor`): a property over a range checks what its seeds reached, at every size. Set the rate at about a quarter of the mean, from runs at several offsets. One is for a case each seed reaches a little of. What comes in lumps, or in few seeds, gets a named test of its own and no floor: a floor there fails by the draw, and one of 0 never fails.
 
 ## Copied worlds
 A setup many tests share is built once per process (`osis_base::copying::cached`, the engine's `Peer::copy`, osis's `World::copy`), and each test gets an exact in-memory copy that goes on as the original would: same next ids, rng draws, connections.

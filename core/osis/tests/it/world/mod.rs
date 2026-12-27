@@ -128,24 +128,17 @@ pub struct Log {
     /// Grants each node has received (by a quiet reaching it on the thing), by number.
     pub heard: BTreeMap<usize, BTreeSet<u64>>,
     grants: u64,
-    /// Fork parties that had not received some role change of the other party's (`void`,
-    /// `dropped`).
-    pub partial: usize,
     /// (forked thing, node): removed or lowered to sync after the fork by the party named, on
     /// that party's side alone.
     pub side_removed: BTreeMap<(Tid, usize), usize>,
     /// (forked thing, node): its role changed after the fork, on one side alone.
     pub fork_changed: BTreeSet<(Tid, usize)>,
-    /// Nodes down through a fork (the driver's `Step::Fork`).
-    pub forked_down: usize,
     /// (forked thing, node): the party whose side the node's user chooses when it holds the
     /// fork pending (`quiet`), the one it heard first (the driver's `Step::Fork`).
     pub answers: BTreeMap<(Tid, usize), usize>,
     /// (thing, node): the highest role the node was ever given there. A role below it now is one
     /// lost, judged by `removed_never_held`.
     pub peak: BTreeMap<(Tid, usize), Role>,
-    /// Messages held back and then delivered (`hold`, `release`).
-    pub released: usize,
     next: i64,
 }
 
@@ -471,7 +464,6 @@ impl World {
         self.remove(a, t, b)?;
         self.remove(b, t, a)?;
         for (p, unheard, unseen) in drops {
-            self.log.partial += usize::from(!unheard.is_empty() || !unseen.is_empty());
             // a reader dropped on that side lost read there, and is told so
             for &j in &unseen {
                 self.removed_from(j, t);
@@ -640,7 +632,6 @@ impl World {
 
     /// Delivers what every hold held back (`hold`), and disarms them.
     pub fn release(&mut self) {
-        self.log.released += self.net.held();
         for h in std::mem::take(&mut self.holds) {
             self.net.release(h);
         }

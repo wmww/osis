@@ -199,7 +199,6 @@ pub fn play(w: &mut World, s: &Step) {
                         w.online(c, !drawn(k).2);
                     }
                     if w.fork(t, a, b).is_ok() {
-                        w.log.forked_down += others.iter().enumerate().filter(|(k, _)| drawn(*k).2).count();
                         // a node holding the fork pending later takes the side it heard first
                         w.log.answers.extend(others.iter().enumerate().map(|(k, &c)| ((t, c), drawn(k).0)));
                         // each reader up hears its first party alone, the second party's with the
@@ -460,20 +459,6 @@ pub struct Reached {
     pub by_locator: usize,
     /// Nodes on a fork's side beside its parties.
     pub sided: usize,
-    /// Forks with nodes beside the parties on both sides.
-    pub split: usize,
-    /// Nodes reached on their side only through a blind store.
-    pub through_store: usize,
-    /// Nodes whose role a fork party changed on its side.
-    pub side_changes: usize,
-    /// Nodes down through a fork.
-    pub forked_down: usize,
-    /// Fork parties that had not received some role change of the other party's.
-    pub partial: usize,
-    /// Readers on a fork's side whose grant that side's party never received.
-    pub dropped: usize,
-    /// Messages held back and then delivered (`Step::Hold`).
-    pub released: usize,
     /// (thing, node) pairs a lost role was judged against a twin (`World::removed_never_held`).
     pub never_held: usize,
 }
@@ -497,21 +482,13 @@ pub fn history(seed: u64, nodes: usize, steps: usize) -> Reached {
         w.check();
         let never_held = if NEVER_HELD { w.removed_never_held() } else { 0 };
         let l = &w.log;
-        let beside = |t: &osis::Tid, side: usize| l.sides[t].iter().filter(|(j, s)| **s == side && **j != side).map(|(j, _)| *j).collect::<Vec<_>>();
         let r = Reached {
             after_removal: l.after_removal.len(),
             superseded: l.superseded.len(),
             failed_writes: l.failed_writes,
             by_locator: l.things.iter().map(|(t, _)| w.readers(t).into_iter().filter(|i| w.reached(t, *i) && !w.reached_by(t, *i, false)).count()).sum(),
             sided: l.sides.values().map(|s| s.len() - 2).sum(),
-            split: l.forks.iter().filter(|(t, (a, b))| !beside(t, *a).is_empty() && !beside(t, *b).is_empty()).count(),
-            through_store: l.forks.iter().flat_map(|(t, (a, b))| [*a, *b].into_iter().flat_map(move |p| beside(t, p).into_iter().map(move |j| (t, p, j)))).filter(|&(t, p, j)| w.reached_on(t, j, p) && !w.reached_on_sided(t, j, p)).count(),
-            side_changes: l.fork_changed.len(),
-            forked_down: l.forked_down,
-            partial: l.partial,
-            dropped: l.dropped.iter().map(|((t, p), d)| d.iter().filter(|j| l.sides[t].get(*j) == Some(p)).count()).sum(),
             never_held,
-            released: l.released,
         };
         // the nodes' end checks (index, verdicts, rows) run as they close: a failure there is
         // the history's too, printed and shrunk
