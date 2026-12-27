@@ -343,7 +343,9 @@ fn a_step_lets_go_of_so_much_and_says_there_is_more() {
         settle(&mut l, &mut g);
         g.left = (1..=8).map(|i| (tid(i), [read(i)].into())).collect();
         // 1 and 2 wait for their pass, the rest have no source
-        (3..=8).for_each(|i| drop(g.unsourced.insert(read(i))));
+        for i in 3..=8 {
+            g.unsourced.insert(read(i));
+        }
         let mut steps = 0;
         loop {
             let was = g.released.len();
