@@ -118,7 +118,7 @@ The core aspects form the core schema, evolving under spec/versioning.md. `schem
 | `created.0` | the creation record, §1 and spec/history.md §11 Destruction |
 | `name.0`, `body.0` | content any app uses |
 | `holds.0`, `tag.0` | §8 |
-| `roles.0` | read as the role timeline's roster, key actors included (spec/permissions.md §1, §2, spec/validity.md §1), not as the join of its deltas |
+| `roles.0` | read as the role timeline's roster, key actors included (spec/permissions.md §1, §2, spec/validity.md §1.6), not as the join of its deltas |
 | `addenda.0` | spec/validity.md §2.3 Addenda; read per delta, never as state, and never compacted |
 | `keys.0`, `secrets.0` | spec/keys.md §1, §3, §7; layouts spec/wire.md §7 |
 | `actor.0` | whether the thing is an actor, spec/permissions.md §1.1 |

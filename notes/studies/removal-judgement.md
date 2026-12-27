@@ -3,6 +3,8 @@
 
 An **act** is one grant-class part of a commit. **Proved** = argued below. **Modelled** = run in roles-model `paths/loops.rs`. **Read** = from spec or code. **Guessed** = neither.
 
+The rule as designed is spec/validity.md §1 and §5, and roles-model `Judging::Spec`; building it: issues/replace-the-role-walk.md.
+
 ## The outcome wanted
 1. **What the remover had received stands. What nobody had falls**, whatever its date.
 2. **A fallen act does nothing.** Each verdict has its reason in the final reading, never in a step on the way there.
@@ -151,6 +153,7 @@ Without vouching, the search of that study fails only where vouching is what is 
 |---|---|
 | The walk: a verdict once given stays | C removes B; D removes C, naming that; C dates a leave back; B dates a removal of C back. C's removal of B is undone, and no fork shown (modelled) |
 | A removal also falls to its own author's leave, so that one of a pair can give way | three forms tried, each failing the small worlds: a removed one's second leave brings back what the first had taken, unshown (modelled) |
+| A leave stands also where its grant gave nothing | a ring settled by trust: the leave takes one removal out and a trusted one falls, unshown (modelled) |
 | A commit's parts on a thing stand or fall together; trust in a removal holds up what its write gives | Trust, above |
 | Taking verdicts back while walking (notes/reference-models.md, paths 16) | a pair removing each other: each verdict undoes the other for ever |
 | A stable set: each act out exactly if a standing one strikes it | the ring of three has none, so there is no side to choose |
@@ -158,10 +161,8 @@ Without vouching, the search of that study fails only where vouching is what is 
 | By what each writer had received, no dates at all | needs each grant to name the removals it comes after, which commits do not carry, and a made-up act can claim any basis (argued) |
 
 ## Not checked
-- Purges, snapshots, own covers and epochs of keys under this rule; blind stores beyond the enclosing reading.
 - Keeping state current for paths, flags, ends, closes and content: the same three steps, but not run.
 - Vouching together with flags, ends, closes and keys.
-- Clocks: an act named by a removal dated before it needs a later grant. An honest writer with a slow clock could so lose what it names.
 
 ## For Tess
 - May a pair's own way to give way (vision/forks.md, Harm scope) shrink to nodes on a side?

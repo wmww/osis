@@ -42,11 +42,11 @@ A joiner leaves K once K no longer holds the target.
 ## 4. Ending a link
 A link ends when nobody but K's admins may add actors to it; a sharer node's explicit removal decides which joins stand.
 - **K's adders**: L, and every actor but S whose grant on K carried the may-grant flag and has had no explicit removal since: whoever holds the link may hand L's flag on (spec/permissions.md §2.3 May-grant grant).
-- **Finalized**: like any ended grant, L's grant past `until` is finalized by any writer of K (spec/permissions.md §2.3 Finalize). That finalize rotates K and puts nothing in question.
-- **Sharer's removal**: one explicit removal (spec/validity.md §1) of L and all of K's adders, in one commit. An admin of K may write it at any time, with the link's seed thing or without; a **sharer node**, one that holds the seed thing and admin on K, writes it unasked.
+- **Finalized**: like any ended grant, L's grant past `until` is finalized by any writer of K (spec/permissions.md §2.3 Finalize). That finalize rotates K and strikes nothing.
+- **Sharer's removal**: one explicit removal (spec/permissions.md §2.3) of L and all of K's adders, in one commit. An admin of K may write it at any time, with the link's seed thing or without; a **sharer node**, one that holds the seed thing and admin on K, writes it unasked.
 - A sharer node MUST write that removal once L's grant has expired, been self-removed or been finalized, with no explicit write on it since.
 - It writes the removal only after a complete pass of K's units (spec/sync-status.md §1), however long the pass takes. For an expiry, the pass ends after `until`.
-- The explicit removal puts the adders' may-grant grants in question: one its list names stands, and one it does not name is dropped (spec/validity.md §1.4).
+- Of the grants the adders made, those its list names stand, and those it does not name fall (spec/validity.md §1.4).
 - A sharer's removal, finalizing or not, removes S's strong to the seed thing in the same transaction, so the seed thing goes (spec/sync-set.md §3).
 - A joiner that may still hold the seed is removed only together with K's adders, in one commit with one rotation of K; a new link is a new L.
 - A removal from S does not end a link: the removed party reads through L until the link ends. An implementation MUST tell whoever removes an actor of S which of S's links still work, and let any node acting as S end them.

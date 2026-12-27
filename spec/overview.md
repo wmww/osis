@@ -5,7 +5,7 @@ osis (Open Structured Information System) is a decentralized, reactive data laye
 
 ## Properties
 Every compatible node has these; the files below give the rules that make them hold.
-- **Threat model**: a party can do what its roles allow and nothing else, whatever software it runs; what a role does allow is not defended against, however it is used. A removed party has no role at a node holding its removal, but a removed admin can still start a fork there (spec/validity.md §5). The volume a writer can force on others is bounded. A reader can only waste storage. For data it cannot read, a node is trusted for availability only: it can withhold, delay or lose what it holds, and honest nodes still converge through any other route. Deletion and removal bind the honest nodes that receive them; nothing recalls data or a key from a party that had it. What a hostile peer or writer can still do in sync is stated in spec/sync.md §2 and the sync files' properties.
+- **Threat model**: a party can do what its roles allow and nothing else, whatever software it runs; what a role does allow is not defended against, however it is used. A removed party has no role at a node where its removal stands, but a removed admin can start a fork at one that never read the removal before what the removed made up: one new, long offline, or given both at once (spec/validity.md §5). The volume a writer can force on others is bounded. A reader can only waste storage. For data it cannot read, a node is trusted for availability only: it can withhold, delay or lose what it holds, and honest nodes still converge through any other route. Deletion and removal bind the honest nodes that receive them; nothing recalls data or a key from a party that had it. What a hostile peer or writer can still do in sync is stated in spec/sync.md §2 and the sync files' properties.
 - **No coordinator**: no central or trusted coordinator, consensus, sequencer or registry. Tids are minted offline and cannot be hijacked. Every operation completes with no other node online; only propagation waits. A node may be offline for any time and return, and its edits still merge.
 - **Own verification**: a node that can read data checks identity and authorization itself, from what travels with the data, never on the word of the node it came from.
 - **Determinism**: what a node reads and which writes it counts valid are functions of the data it holds and its trust set (spec/validity.md §5.1 Trust set). A node missing some data reads as if it never had it, until it arrives.
@@ -35,7 +35,7 @@ In the order in which the principles build.
 | spec/commits.md | a commit is one signed, atomic set of deltas, each judged alone (header, kinds, dot forms, verification, pending, unjudgeable, apply) |
 | spec/history.md | a body drops only as covered, by expiry, by purge or as invalid, or with its thing at release (bodies and deaths, purge-by, setting, keep bounds, covered, signals, purge, expiry, invalid, destruction, forgetting, listing, undo) |
 | spec/permissions.md | a role reaches only along stated paths of grants (actors, roles, mint admin, paths, close, admins, effective role, grant writes) |
-| spec/validity.md | validity is a function of the held commits: the walk orders grant writes, and a lowering's list keeps what it names (the walk, frontier and list, content, addenda, re-grant, snapshots, evidence of a commit, invalid deltas, forks) |
+| spec/validity.md | a part stands by its reasons: what it rests on was given by something that stands, and nothing that stands has taken it away (what stands, loops, list, content, addenda, re-grant, snapshots, evidence of a commit, invalid deltas, forks) |
 | spec/keys.md | a thing has one read key at a time, boxed to every actor that reads it; a writer replaces it wherever adding boxes cannot bring it to what the roster asks |
 | spec/crypto.md | suite 1 and its derivations (primitives, signatures, kdf table, wraps, sections, path entries, hashes, links, agility) |
 | spec/links.md | a link is a thing actor K granted on the target and a key actor L holding a role on K; redeeming is a may-grant grant by L (link, redeem, a joiner's leave, ending a link, locators, shown keys) |
@@ -100,14 +100,14 @@ The words of vision/abstract-model.md (thing, aspect, commit, delta, reference, 
 ### Permissions and validity
 - **Addendum**: a writer's entry vouching, against a cut, for content it had received (spec/validity.md §2.3).
 - **Making**, **close**: when a thing becomes an actor, and its end, at its destruction or its un-making (spec/permissions.md §1.5).
-- **Cut**: a lowering taking a hop of a delta's path below the role the delta needs (spec/validity.md §2.1).
+- **Cut**: a lowering that leaves a hop of a delta's path below the role the delta needs (spec/validity.md §2.1).
 - **Effective role**: the best role an actor holds on a thing along any path of grants (spec/permissions.md §1.7).
 - **Evidence** of a commit: the role commits a node needs to judge its path (spec/validity.md §3).
 - **Grant**: an actor's role on a thing (spec/permissions.md §1.2). **Grant write**: a write granting, changing or removing one, of four kinds: **explicit**, **self-removal**, **finalize**, **may-grant grant** (spec/permissions.md §2.1, §2.3).
-- **Grant-class part**: a grant write or a part closing a thing, ordered by the walk (spec/validity.md §1.1).
+- **Grant-class part**: a grant write or a part closing a thing; an **act** is what one gives or takes (spec/validity.md §1.1).
 - **Key actor**, **thing actor**: a pair of keys, or a thing, that may be granted roles (spec/permissions.md §1.1). **Key hop**: the grant by which a key actor signs as a thing, the first hop of a path (spec/permissions.md §1.2).
 - **List** of a lowering: the commits its writer had received that rest on the hops it lowers (spec/validity.md §1.7).
-- **Lowering**: a grant write, no self-removal and no finalize, giving below admin at its `ts` (spec/validity.md §1.1).
+- **Lowering**: a grant write with a list, no self-removal, giving below admin at its `ts` (spec/validity.md §1.1).
 - **May-grant**: a grant's flag letting its actor add actors up to its role (spec/permissions.md §2.2).
 - **Mint admin**: the admin a thing's creation record names. Its grant is the **record grant**; the mint admins upward are the **record chain** (spec/permissions.md §1.3).
 - **Own cover**: a snapshot a lowering's writer makes so its list can name commits it forgot (spec/validity.md §1.7).
@@ -116,9 +116,8 @@ The words of vision/abstract-model.md (thing, aspect, commit, delta, reference, 
 - **Plain content**: a delta neither snapshot, purge request nor role part (spec/validity.md §2.3).
 - **Re-grant**: a path granted again, restoring its writes since its first point (spec/validity.md §2.5).
 - **Rests on**: what a part depends on: each grant of its stated path (spec/validity.md §1.1).
-- **Role timeline**, **roster**: the settled walk over grant-class parts, and who holds what in its final state (spec/validity.md §1.6).
-- **Valid**, **applied**: a delta a node's judgement counts, and a grant-class part the timeline takes (spec/validity.md §1.3, §2.1).
-- **Void**: a grant-class part dropped by a lowering (spec/validity.md §1.4).
+- **Role timeline**, **roster**: what each grant gives at every point, and in the end (spec/validity.md §1.6).
+- **Stands**, **falls**, **strikes**: whether an act counts, and what takes it (spec/validity.md §1.4). A part **applies** where an act of it stands (§1.6 there); a delta that counts is **valid** (§2.1 there).
 
 ### Keys
 - **Actor key**: the KEM key derived from a thing's read key, to which other things' keys are boxed for it (spec/keys.md §1).
@@ -154,7 +153,7 @@ The words of vision/abstract-model.md (thing, aspect, commit, delta, reference, 
 - **Node closure**: what a node holds, reached from its **node thing** by strongs (spec/sync-set.md §1, §2).
 - **Node log**, **cursor**, **incarnation**: a store's one sequence of entry events, a sealed position in it, and its run since a store start (spec/sync-streams.md §3).
 - **Proof**: what shows that a peer holds a key actor: a signature over the connection (spec/sync-opens.md §2).
-- **Readings** of a store: one per side of the forks it holds (spec/sync-store.md §3).
+- **Reading** of a store: who may hold a role on some side of the forks it holds (spec/sync-store.md §3).
 - **Record** of a pair: what a node keeps of a peer between connections (spec/sync-opens.md §5).
 - **Release**: dropping a thing that left the node closure, once the pass in flight ends (spec/sync-set.md §3).
 - **Role entry**: an entry open to every node holding its unit (spec/sync-store.md §2).
@@ -172,4 +171,4 @@ The words of vision/abstract-model.md (thing, aspect, commit, delta, reference, 
 - **Writer** of a unit: a node whose role on its thing is write or above (spec/sync.md §1).
 
 ### Forks
-- **Fork**, **side**, **trust set**: two lowerings each cutting the other off, what a node picks, and the lowerings it sides with; **seed**: the parts a fork turns on (spec/validity.md §5).
+- **Fork**, **side**, **trust set**: removals that take each other's ground in a loop, what a node reads of one, and the takings it trusts (spec/validity.md §5).

@@ -48,7 +48,7 @@ A delta's purge-by names who may purge it.
   - admin;
   - or, under `writer`, write;
   - or, under `author_or_admin`, write, where that path holds the delta's purge author, as the thing signed as or a listed thing.
-- **Holding a role**: a request holds role r exactly where a delta of its commit needing r, along its path, at its key would be valid (spec/validity.md §2). A cut of its path takes that role as it takes an edit's validity: one whose list does not name the request takes it however early its `ts`; a re-grant gives it back to a request made in the gap. An addendum vouches for no request. No lowering drops a request: it is no grant-class part.
+- **Holding a role**: a request holds role r exactly where a delta of its commit needing r, along its path, at its key would be valid (spec/validity.md §2). Each cut of its path takes that role as it takes an edit's validity: one whose list does not name the request takes it however early its `ts`; a re-grant gives it back to a request made in the gap. An addendum vouches for no request.
 - A node may purge a delta when a request it made now could; a snapshot may purge one when a request at its key and along its paths could.
 - **Could ever purge**: a request could ever purge a delta when it might purge it were each grant of its path for the delta's thing, its key hop included, at the highest role any held grant write ever gave on it, whatever that write's validity (a record grant and a record's key: admin). A destruction counts as a purge of an `admin` delta.
 
@@ -169,7 +169,7 @@ A delta's `expires` ends it at every node at once.
 A node keeps no delta it judges invalid, but its own and role commits'.
 - **Invalid**: a node drops a held delta it judges invalid at the end of the transaction that judged it, whatever its keep bounds, never as covered. A delta of an applied commit never received that it judges invalid drops so too, with no body, and is not fetched. An unjudgeable or waiting one (spec/commits.md §4) is not judged.
 - It keeps only:
-  - a delta of a role commit: the role timeline reads every held grant-class part, of any validity (spec/validity.md §1), and a unit holds the commit whole;
+  - a delta of a role commit: the role timeline reads every held grant-class part, fallen ones too (spec/validity.md §1.4), and a unit holds the commit whole;
   - a delta of its own commit: its user is told the write was refused and may write it again. A loss of read drops it as any other (spec/keys.md §12).
 - While a delta stays invalid and its commit is known (§12), a copy arriving again is not taken; once valid its drop no longer stands (§1). Its writer and any node that held it valid log it again (spec/sync-judgement.md §4).
 - A commit with no part held left and a part dropped as invalid stays known only while an entry of it is (spec/commits.md §4 Pending storage).
@@ -180,7 +180,7 @@ A node keeps no delta it judges invalid, but its own and role commits'.
 A thing is destroyed once every minting of it is gone; nothing is written on it after.
 - A **minting** is a `created.0` delta, one minting of the thing's creation record (spec/commits.md §2); it needs no authority (spec/permissions.md §1). A thing is known by its creation record and parts on it are judged by it. A node writes to a thing only while it holds a minting of it.
 - `created.0` is purgeable by `admin` alone (a part of another purge-by is bad input) and never leaves history. A minting expires exactly at its record's `expires` (spec/wire.md §3), or not at all where the record has none.
-- A **destruction** is a role commit of its own (spec/commits.md §2): its one purge item is the whole of its thing's `created.0`, its one delta on `purge.0`. It names every minting of the thing, whatever its `ts`. It is a closing part (spec/permissions.md §1 Close) and may purge exactly where the role timeline applies it (spec/validity.md §1), judged over every held grant write, those on the thing stamped after it included. So a lowering of a grant its path rests on drops it unless the lowering's list names it, however late the lowering's `ts`.
+- A **destruction** is a role commit of its own (spec/commits.md §2): its one purge item is the whole of its thing's `created.0`, its one delta on `purge.0`. It names every minting of the thing, whatever its `ts`. It is a closing part (spec/permissions.md §1 Close) and may purge exactly where it stands (spec/validity.md §1.4). So every lowering of a grant its path rests on strikes it unless the lowering's list names it, however late the lowering's `ts`.
 - A thing whose every held minting is gone (spec/crdt.md §4.7) is **destroyed**; a header alone is no minting held.
 - **Nobody writes on it after**: while a thing is destroyed, a part on it is a part on an unknown thing, whatever its `ts`, but for the parts of its role commits, which are held and judged as ever. A minting among them is gone as it comes, so none restores the thing.
 - In the transaction it becomes destroyed, the node drops its states and every part on it as a body (spec/sync-store.md §6 deletes them at peers that keep them in a blind store), keeping only its gone `created.0` headers and the other parts of its role commits.
@@ -198,7 +198,7 @@ A node forgets a commit, header and ID included, only where forgetting changes n
 - **Purge requests**: a commit carrying a purge request, each part dropped as covered or as invalid and one at least as invalid, goes once the request may purge no delta it could name, whatever the delta's purge-by and purge author.
 - **Kept**: every other commit is kept: role commits, a thing's first commit (its `created.0` part drops only with the thing's content, §12 A released thing, spec/keys.md §12 Lost), a lasting commit, a commit carrying a request but as above, a snapshot not so covered.
 - **Ephemeral**: an ephemeral commit goes whole, header included, once none of its parts is held and none waits (spec/sync-compaction.md §2); a purged one, or one with a part dropped as invalid, goes as a durable one.
-- **As never received**: a forgotten commit reads as never received: no list names it (spec/validity.md §1), and its covers stand for it.
+- **As never received**: a forgotten commit reads as never received: no list names it (spec/validity.md §1.7), and its covers stand for it.
   - A removal of its author names its writer's own cover instead (spec/validity.md §1.7 Own cover).
   - Only a copy arriving again brings it back: it applies, and goes again by the same rules. No judgement moving gives it back, neither a part of it turning valid (§10) nor a cover that falls (a removal of its author by a remover that had not received it, an addendum that falls, an own cover whose removal falls).
   - Of a cover that falls, its author's copy of a live write still held comes back while the author counts, and a snapshot that reached a node before the removal's `ts` still counts for what it carries.

@@ -688,7 +688,7 @@ A **snapshot**'s delta stands for an aspect's state (spec/history.md §5 Covered
   - a stamp whose ts is above the snapshot's own;
   - a `Facts` `by` that is none of spec/wire.md §4;
   - a `Facts` purge author equal to the author or beside another purge-by than `author_or_admin`, or none there where `Absorbed` does not name the author.
-- Frontiers and `Absorbed` are no receipts (spec/validity.md §1): they serve covering (spec/history.md §5).
+- Frontiers and `Absorbed` are no receipts (spec/validity.md §1.7): they serve covering (spec/history.md §5).
 - **Values**: a snapshot's copy of a value never outlives the value.
   - A snapshot without an expiry carries its writer's state as it reads once every write with an end has ended. That is the join of the bodies the writer holds, each without:
     - the writes of a delta with an expiry, expired or not;

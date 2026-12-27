@@ -70,7 +70,7 @@ LAN discovery announces nothing stable across networks or meaningful to stranger
   - Only a local client dials one; a node never dials a `unix://` address taken from synced data.
   - A session on it is a **main session**, acting as the thing the node's main session acts as (Auth without secret); a session on any other transport never is, whatever key it presents.
 - **Client session**: a session on a keyed transport, whose dialer pinned the node's key, that sent a current bearer secret in Auth (spec/wire.md §11.2).
-  - The node acts as its client thing: it signs the session's commits as its node thing, stating a path through the client thing (spec/wire.md §4 field 2), and holds them to that thing's roles itself (receivers judge the stated path, spec/validity.md §1).
+  - The node acts as its client thing: it signs the session's commits as its node thing, stating a path through the client thing (spec/wire.md §4 field 2), and holds them to that thing's roles itself (receivers judge the stated path, spec/validity.md §1.4).
   - A client's secret is never sent on another transport.
   - A client whose connection ended dials again with its session id unchanged, sends Auth, and resends each write that had no answer, marking it (Write nonces, below).
 - **Auth** (spec/wire.md §11.2): answered Reply `[0, []]`.
@@ -85,7 +85,7 @@ LAN discovery announces nothing stable across networks or meaningful to stranger
   - A write it may not make is code 3, a `link` value anywhere in its write code 8.
   - A revert needs its roles on every write it makes and on everything the reverted commit touched, and lists nothing it may not read (code 3).
   - Methods carrying state beyond a thing it may read are for main sessions only, code 11 otherwise.
-  - This is the client's node's own rule, not a validity rule: receivers judge its commits along the paths they state (spec/permissions.md §1 Path, spec/validity.md §1), whatever the client was allowed.
+  - This is the client's node's own rule, not a validity rule: receivers judge its commits along the paths they state (spec/permissions.md §1 Path, spec/validity.md §1.4), whatever the client was allowed.
 - **Notifies**: a Notify of a value filter (spec/wire.md §11.2: filters 0-3 and 7) goes only when its value reads otherwise than the last one sent (an error read always goes); every Notify is read as the session's thing when it is sent.
 - **Write nonces**: a write's nonce is below 2^62, from 1 per (identity, session id).
   - A client resending a write it had no answer to sets bit 62.

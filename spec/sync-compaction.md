@@ -48,7 +48,7 @@ Ephemeral state lives in memory, converges among the nodes holding it as durable
     - A peer asking for an entry the node listed as held there (spec/sync-judgement.md §3) lacks it: one whose commit's body the node does not hold is absent there.
 - **Compaction**: any writer of the aspect compacts, by the trigger of §1.
   - **Dropping covered bodies**: every node drops a held body a held valid ephemeral snapshot covers (spec/history.md §5) once its keep bound passes (spec/history.md §4 Keep bounds): at once where no setting keeps history for the aspect of any of its deltas.
-    - A node drops a body it authored, live or not, only under one of its own snapshots (§1 Own bodies; no lowering lists an ephemeral commit, spec/validity.md §1), but a replaced body under purge on replace, which any writer's cover drops (spec/history.md §4 Purge on replace).
+    - A node drops a body it authored, live or not, only under one of its own snapshots (§1 Own bodies; no lowering lists an ephemeral commit, spec/validity.md §1.7), but a replaced body under purge on replace, which any writer's cover drops (spec/history.md §4 Purge on replace).
     - A snapshot stamped no later and covered by another goes the same way.
     - Of covered-equal snapshots the higher commit ID goes (§1).
   - **A snapshot turning invalid**: as §1; a node that may write the aspect and still holds a valid ephemeral part of it also writes a snapshot of the aspect from its state and logs it (a new commit, which a peer's delete tombstone on the old entries, spec/sync-store.md §6, does not stop).

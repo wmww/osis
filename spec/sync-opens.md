@@ -75,4 +75,4 @@ The grants of a thing T with no permissions unit are shown to nobody without a r
   - **Once**: what is shown is shown to one peer once: a page of names, with none in it, goes after it, and it counts as shown once that is answered; what was not is shown again on the next connection. What exceeds a message goes in several, an Ended's or a Show's alike.
 
   So two nodes that each lack what the other holds of T's roster still meet.
-- Forgetting T then waits as spec/keys.md §12 Lost says. A node keeps its side of a fork (spec/validity.md §5.2) though it forgets the thing, and drops it with the last commit of the fork.
+- Forgetting T then waits as spec/keys.md §12 Lost says. A node keeps its trust in a taking (spec/validity.md §5.1) though it forgets the thing, for as long as it holds the commit.
