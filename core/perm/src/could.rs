@@ -40,7 +40,7 @@ impl Parts {
             return false;
         }
         let (need, l) = if it.leave { (Need::left(it.value.as_ref()), Role::Admin) } else if it.idle() { (Need::Role(Role::Write), Role::Write) } else { need(it.gives()) };
-        self.once(self.ed(it.by).name, &it.key, need) && (self.forced.contains(&it.id.0) || self.had(&it.author, &it.signed, l))
+        self.once(self.ed(it.by).name, &it.key.first(), need) && (self.forced.contains(&it.id.0) || self.had(&it.author, &it.signed, l))
     }
 
     /// Reads again what could have applied where it may have moved since `begin`: parts in key order, as a part rests on

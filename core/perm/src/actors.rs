@@ -269,15 +269,22 @@ impl Unit {
         Some(out.into_iter().collect())
     }
 
+    /// The sets that the succession giving `x` took: a whole one the lower ones with those it replaces.
+    fn before(&self, x: Ix) -> Vec<Ix> {
+        let Some(s) = get(&self.sets, x) else { return vec![] };
+        let lows = s.of.iter().filter(|_| !s.lower).filter_map(|&f| get(&self.sets, f)).flat_map(|f| f.lows.iter().copied());
+        s.of.iter().copied().chain(lows).collect()
+    }
+
     /// Those of `of` that no other of them comes of.
     fn last_of(&self, of: Vec<Ix>) -> Vec<Ix> {
         if of.len() < 2 {
             return of;
         }
-        let (mut above, mut todo) = (BTreeSet::new(), of.iter().filter_map(|&x| get(&self.sets, x)).flat_map(|s| s.of.iter().copied()).collect::<Vec<_>>());
+        let (mut above, mut todo) = (BTreeSet::new(), of.iter().flat_map(|&x| self.before(x)).collect::<Vec<_>>());
         while let Some(x) = todo.pop() {
             if above.insert(x) {
-                todo.extend(get(&self.sets, x).into_iter().flat_map(|s| s.of.iter().copied()));
+                todo.extend(self.before(x));
             }
         }
         of.into_iter().filter(|x| !above.contains(x)).collect()
@@ -358,11 +365,9 @@ impl Unit {
         let mut todo: Vec<Ix> = if start == 0 { mine.iter().copied().collect() } else { vec![] };
         let mut seen = BTreeSet::new();
         while let Some(x) = todo.pop() {
-            let Some(s) = get(&self.sets, x).filter(|_| seen.insert(x)) else { continue };
-            under.insert(x);
-            todo.extend(&s.of);
-            if !s.lower {
-                todo.extend(s.of.iter().filter_map(|&f| get(&self.sets, f)).flat_map(|f| f.lows.iter().copied()));
+            if seen.insert(x) {
+                under.insert(x);
+                todo.extend(self.before(x));
             }
         }
         let next = |x: Ix| -> Vec<Ix> {
@@ -389,7 +394,7 @@ impl Unit {
                 return mine.contains(&x).then(Vec::new);
             }
             let of = get(&self.sets, x)?;
-            let family = mine.iter().filter_map(|&m| get(&self.sets, m)).any(|m| m.family.intersection(&of.family).next().is_some());
+            let family = mine.iter().filter_map(|&m| get(&self.sets, m)).any(|m| m.lower && m.family.intersection(&of.family).next().is_some());
             let mut groups: Vec<(bool, Vec<Term>)> = vec![];
             for y in next {
                 let s = get(&self.sets, y)?;

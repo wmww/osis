@@ -122,7 +122,9 @@ pub fn compare(w: &World, v: &View, p: &Perm) -> Option<String> {
             return Some(format!("open {open}: (part, the model, perm) {d:?}"));
         }
     }
-    for ((c, k), (roles, mine)) in model.contents() {
+    // (what a pending thing holds is read by nobody)
+    let undecided = model.undecided();
+    for ((c, k), (roles, mine)) in model.contents().into_iter().filter(|x| !undecided.contains(&w.on(x.0.0).unwrap())) {
         let id = WriteId(cid(c), k as u32);
         let has = |r| roles.contains(&r);
         let ok = match &w.parts(c)[k] {
@@ -133,6 +135,9 @@ pub fn compare(w: &World, v: &View, p: &Perm) -> Option<String> {
         if !ok {
             return Some(format!("content ({c}, {k}): the model {roles:?}, its author's {mine}; perm {:?} {:?}", p.content(&id), p.request_roles(&id)));
         }
+    }
+    if p.undecided() != undecided.iter().map(|&t| tid(t)).collect() {
+        return Some(format!("undecided: the model {undecided:?}, perm {:?}", p.undecided()));
     }
     let forks: BTreeSet<BTreeSet<(Id, usize)>> = p.open_forks().iter().map(|f| f.iter().map(part).collect()).collect();
     if forks != model.forks() {

@@ -301,8 +301,10 @@ impl<S: Store + Clone> Perm<S> {
                 let mut perm = self.clone();
                 let ch = perm.show(&hidden);
                 perm.shown = OnceLock::from(None);
-                let was = self.undecided();
-                let on = ch.parts.iter().filter_map(|id| perm.parts.part(id)).map(|x| x.1.on).chain(perm.undecided().into_iter().filter(|t| !was.contains(t))).collect();
+                // (the same parts, so the same acts by number)
+                let open = [self.reading(), perm.reading()].map(|r| r.open.iter().copied().filter(|&a| a == giving(slot(a)) || self.parts.it(slot(a)).takes()).collect::<BTreeSet<Act>>());
+                let [was, now] = &open;
+                let on = ch.parts.iter().filter_map(|id| perm.parts.part(id)).map(|x| x.1.on).chain(was.symmetric_difference(now).map(|&a| self.parts.it(slot(a)).on)).collect();
                 Arc::new(Shown { perm, on })
             })
         }).as_deref()
@@ -521,6 +523,7 @@ impl<S: Store + Clone> Perm<S> {
         if loose.is_empty() {
             return;
         }
+        self.shown = OnceLock::new();
         for w in loose {
             if word(&self.parts, self.reading(), &w) == Verdict::Stands {
                 self.trust.insert(w);

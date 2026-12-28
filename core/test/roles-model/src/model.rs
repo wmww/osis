@@ -125,10 +125,11 @@ impl Unit {
             return BTreeSet::from([x]);
         }
         let all: BTreeSet<usize> = self.sets[x].of.iter().flat_map(|&y| self.whole_of(y)).collect();
-        self.last(all)
+        all.iter().copied().filter(|&x| !all.iter().any(|&y| self.above(y).contains(&x))).collect()
     }
+    /// Those that no other of them came of.
     fn last(&self, of: BTreeSet<usize>) -> BTreeSet<usize> {
-        of.iter().copied().filter(|&x| !of.iter().any(|&y| self.above(y).contains(&x))).collect()
+        of.iter().copied().filter(|&x| !of.iter().any(|&y| y != x && self.came(y, x))).collect()
     }
     /// The sets given by the whole, or lower, successions that replace `x`: a whole one takes the lower sets with it.
     fn after(&self, x: usize, lower: bool) -> Vec<usize> {
@@ -175,8 +176,8 @@ enum Node {
     Free(Id, usize),
     /// Commit w's word, as a list of its lowerings' or its own.
     Word(Id, bool, Of),
-    /// Commit x is its author's at the level: from set y on.
-    Pass(Id, usize, Role, Rivals),
+    /// Commit x is its author's at the level: from set y on. Asked of a self-revoke, or of any other part.
+    Pass(Id, usize, Role, Rivals, bool),
     /// W's word that x is its author's at the level, of the part (its need of another's role).
     Own(Id, Id, Role, Option<Role>),
     /// A part of content has the role by its author's grant, and is its author's.
@@ -514,7 +515,7 @@ impl Build<'_> {
     }
 
     /// Whose commit `c` is at level `l`, asked of set `x` (spec/actors.md §4.2). None: it is.
-    fn pass(&mut self, c: Id, x: usize, l: Role, how: Rivals) -> Vec<Vec<Way>> {
+    fn pass(&mut self, c: Id, x: usize, l: Role, how: Rivals, leave: bool) -> Vec<Vec<Way>> {
         let m = self.m;
         let (w, com) = (m.w, &m.w.commits[c]);
         let nobody = vec![vec![]];
@@ -543,10 +544,10 @@ impl Build<'_> {
             }
             let came = mine.iter().any(|&z| u.came(z, y));
             if came {
-                ways.extend(self.sure(Node::Pass(c, y, l, how)));
+                ways.extend(self.sure(Node::Pass(c, y, l, how, leave)));
             } else {
                 for v in self.speakers(s, c) {
-                    let other = self.role_for(c, l);
+                    let other = if leave { None } else { Some(self.role_for(c, l)) };
                     if w.commits[v].author == com.author {
                         ways.extend(self.sure(Node::Own(v, c, l, None)));
                     } else if other.is_some() {
@@ -563,20 +564,16 @@ impl Build<'_> {
     }
 
     /// The role with which another actor's word says that commit `c` is its author's at level `l` (spec/actors.md §5.2).
-    fn role_for(&self, c: Id, l: Role) -> Option<Role> {
-        let w = self.m.w;
-        let parts = w.parts(c);
-        if (0..parts.len()).any(|p| w.leave((c, p))) {
-            return None;
-        }
-        Some(if parts.iter().any(|p| matches!(p, Piece::Content { .. })) { l } else { Role::Admin })
+    fn role_for(&self, c: Id, l: Role) -> Role {
+        let parts = self.m.w.parts(c);
+        if parts.iter().any(|p| matches!(p, Piece::Content { .. })) { l } else { Role::Admin }
     }
 
-    fn mine(&mut self, c: Id, l: Role, how: Rivals) -> Vec<Vec<Way>> {
+    fn mine(&mut self, c: Id, l: Role, how: Rivals, leave: bool) -> Vec<Vec<Way>> {
         if self.m.v.taken.contains(&c) {
             return vec![];
         }
-        vec![self.sure(Node::Pass(c, 0, l, how))]
+        vec![self.sure(Node::Pass(c, 0, l, how, leave))]
     }
 
     fn fill(&mut self, n: Node) {
@@ -585,7 +582,7 @@ impl Build<'_> {
         let needs = match n {
             Node::Gives(c, p) => {
                 let (_, role, ..) = w.grant((c, p)).unwrap();
-                let mut out = self.mine(c, role, OWN);
+                let mut out = self.mine(c, role, OWN, false);
                 out.push(self.ways((c, Some(p)), w.on(c).unwrap(), w.key(c), Need::Lets(role), None, false));
                 if role < Role::Admin {
                     // by an admin's word, or where the grant gives nothing
@@ -598,7 +595,7 @@ impl Build<'_> {
             Node::Takes(c, p) | Node::Idle(c, p) => {
                 let g = w.grant((c, p)).unwrap();
                 let need = if w.leave((c, p)) { Need::Above(g.1, value(g.1, g.2).1) } else { admin };
-                let mut out = self.mine(c, Role::Admin, OWN);
+                let mut out = self.mine(c, Role::Admin, OWN, w.leave((c, p)));
                 out.push(self.ways((c, Some(p)), w.on(c).unwrap(), w.key(c), need, None, false));
                 out
             }
@@ -627,14 +624,14 @@ impl Build<'_> {
                 if list {
                     vec![self.ways((v, Some(0)), on, w.key(v), Need::Role(of.2), Some(of), true)]
                 } else {
-                    let mut out = self.mine(v, of.2, OWN);
+                    let mut out = self.mine(v, of.2, OWN, false);
                     out.push(self.ways((v, None), on, (w.commits[v].ts, 0, 0), Need::Role(of.2), Some(of), false));
                     out
                 }
             }
-            Node::Pass(c, x, l, how) => self.pass(c, x, l, how),
+            Node::Pass(c, x, l, how, leave) => self.pass(c, x, l, how, leave),
             Node::Own(v, x, l, other) => match other {
-                None => self.mine(v, l, OWN),
+                None => self.mine(v, l, OWN, false),
                 Some(role) => {
                     // as the word of a vouch against a lowering, for what it names
                     let content = w.parts(x).iter().any(|p| matches!(p, Piece::Content { .. }));
@@ -644,7 +641,7 @@ impl Build<'_> {
             Node::Counts(c, p, r, how) => {
                 let class = if matches!(w.parts(c)[p], Piece::Purge) { Class::Asked } else { Class::Kept };
                 let mut out = vec![self.ways((c, Some(p)), w.on(c).unwrap(), (w.commits[c].ts, 0, 0), Need::Role(r), Some((c, class, r)), false)];
-                out.extend(self.mine(c, r, how));
+                out.extend(self.mine(c, r, how, false));
                 out
             }
         };
@@ -685,12 +682,13 @@ impl Model<'_> {
                     for how in [Rivals::Own, Rivals::All, Rivals::Any] {
                         b.n(Node::Counts(c, p, r, how));
                     }
-                    b.n(Node::Pass(c, 0, r, OWN));
+                    b.n(Node::Pass(c, 0, r, OWN, false));
                 }
             }
             if self.w.on(c).is_some() {
                 for l in [Role::Read, Role::Write, Role::Admin] {
-                    b.n(Node::Pass(c, 0, l, OWN));
+                    b.n(Node::Pass(c, 0, l, OWN, false));
+                    b.n(Node::Pass(c, 0, l, OWN, true));
                 }
             }
         }
@@ -716,7 +714,7 @@ impl Model<'_> {
         let mut out = BTreeMap::new();
         for (n, &i) in &r.nodes {
             if let Node::Counts(c, p, role, Rivals::Own) = *n {
-                let mine = self.v.taken.contains(&c) || r.s.stands[r.nodes[&Node::Pass(c, 0, role, OWN)]];
+                let mine = self.v.taken.contains(&c) || r.s.stands[r.nodes[&Node::Pass(c, 0, role, OWN, false)]];
                 let e = out.entry((c, p)).or_insert((BTreeSet::new(), false));
                 e.1 |= mine;
                 if r.s.stands[i] {
@@ -761,10 +759,10 @@ impl Model<'_> {
     /// The role commits that could have applied and are not their authors' at a level an act or their words need.
     pub fn hidden(&self) -> Set {
         let r = self.read();
-        let mine = |c: Id, l: Role| self.v.taken.contains(&c) || r.s.stands[r.nodes[&Node::Pass(c, 0, l.max(Role::Read), OWN)]];
+        let mine = |c: Id, l: Role, leave: bool| self.v.taken.contains(&c) || r.s.stands[r.nodes[&Node::Pass(c, 0, l.max(Role::Read), OWN, leave)]];
         self.could.iter().filter(|&&(c, p)| match p {
-            None => !mine(c, Role::Write),
-            Some(p) => self.w.grant((c, p)).is_some_and(|g| !mine(c, if self.w.gives((c, p)) { g.1 } else { Role::Admin })),
+            None => !mine(c, Role::Write, false),
+            Some(p) => self.w.grant((c, p)).is_some_and(|g| !mine(c, if self.w.gives((c, p)) { g.1 } else { Role::Admin }, self.w.leave((c, p)))),
         }).map(|x| x.0).collect()
     }
 
