@@ -494,14 +494,15 @@ impl Osis {
     }
 
     /// The first-contact peers of a link to `target` (spec/wire.md §10): this node by its dialable key and its name for the
-    /// actor it has its role on `target` as, then each node it dials by configured address (`Config::dial`) whose name for that
-    /// same actor it knows.
+    /// actor it has its role on `target` as, then each node it dials by configured address (`Config::dial`) by a name it knows for that
+    /// same actor, or for one with a grant of its own on `target` (a server that keeps it).
     ///
-    /// Invariant (privacy): no name for another actor goes with it. Whoever knows a name is shown its actor, so a name another node
-    /// of the account goes by there would show that node's root.
+    /// Invariant (privacy): no name for any other goes with it. Whoever knows a name is shown its actor: these are on `target`'s
+    /// grants, which its readers see, and the name another node of the account goes by would show that node's root.
     fn link_peers(&self, target: Tid) -> Result<Vec<osis_blob::DialHint>> {
         self.locked(|l| {
-            let (own, dial) = (l.secret.public_key(), l.node.config().dial.clone());
+            let own = l.secret.public_key();
+            let dial: Vec<_> = l.node.config().dial.iter().map(|(n, a)| (*n, n.and_then(|n| l.node.shown_by(&n)), a.clone())).collect();
             let e = l.engine();
             if !e.knows(&target) {
                 return Err(Error::UnknownThing { tid: target });
@@ -519,7 +520,10 @@ impl Osis {
                     known.extend(e.dial_peers(&osis_engine::sync::Unit::thing(t))?.iter().map(|h| (h.dialable, h.name)));
                 }
             }
-            let dial: Vec<([u8; 32], osis_blob::Address)> = dial.into_iter().filter_map(|a| Some((known.iter().find(|k| k.0 == a.key)?.1, a))).collect();
+            let dial: Vec<([u8; 32], osis_blob::Address)> = dial.into_iter().filter_map(|(n, shown, a)| {
+                let granted = n.filter(|_| shown.is_some_and(|x| served.keys().any(|s| *s.actor() == x)));
+                Some((granted.or_else(|| known.iter().find(|k| k.0 == a.key).map(|k| k.1))?, a))
+            }).collect();
             Ok(osis_blob::link_peers(name, own, &[], &dial))
         })
     }

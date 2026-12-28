@@ -554,7 +554,7 @@ impl Osis {
         let node = engine.tid();
         let events = engine.subscribe();
         let secret = node_secret(&mut engine, cfg, salt)?;
-        let config = osis_sync::SyncConfig { key: Some(osis_sync::NodeKey(secret.public_key())), dial: cfg.dial.iter().map(|a| a.at.clone()).collect(), ..Default::default() };
+        let config = osis_sync::SyncConfig { key: Some(osis_sync::NodeKey(secret.public_key())), dial: cfg.dial.iter().map(|a| (a.name, a.at.clone())).collect(), ..Default::default() };
         #[cfg_attr(not(debug_assertions), allow(unused_mut))]
         let mut sync = osis_sync::Node::open(engine, sync, config, rng(cfg, salt ^ 2));
         #[cfg(debug_assertions)]
