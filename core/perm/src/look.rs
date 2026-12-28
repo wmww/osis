@@ -219,6 +219,11 @@ impl<'a> Look<'a> {
         self.hears(|h| self.r.spoken_of(self.p, c, x).any(|w| self.r.own_word(self.p, h, w, x, l)))
     }
 
+    /// The parts whose words for `x` against succession `c` stand, at level `l`.
+    pub fn speakers(&self, c: &CommitId, x: &Asks<'_>, l: Role) -> Vec<Slot> {
+        self.hears(|h| self.r.spoken_of(self.p, c, x).filter(|&w| self.r.own_word(self.p, h, w, x, l)).collect())
+    }
+
     /// Whether hidden part `s` lacks a word against a succession against which an admin of its thing has spoken.
     pub fn passed_over(&self, s: Slot) -> bool {
         let it = self.p.it(s);

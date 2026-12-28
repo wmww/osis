@@ -454,6 +454,9 @@ impl Ground for Live<'_, '_> {
     fn holds(&mut self, c: &CommitId) -> bool {
         self.cx.engine.holds_commit(c)
     }
+    fn pends(&mut self, c: &CommitId) -> bool {
+        self.cx.engine.pends_unjudged(c)
+    }
     fn shown_at(&mut self, s: &Unit, c: &BodyId) -> Result<BTreeSet<Source>> {
         let known = self.streams.known();
         Ok(self.body_blobs(c)?.iter().flat_map(|b| known.shown_at(s, b)).collect())

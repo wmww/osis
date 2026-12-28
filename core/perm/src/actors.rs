@@ -503,6 +503,9 @@ impl Actors {
     pub fn succession(&self, s: &CommitId) -> Option<&Succession> {
         self.held.get(s).map(|s| &**s)
     }
+    pub fn successions_of(&self, f: &Tid) -> Vec<CommitId> {
+        self.of.of(f).iter().copied().collect()
+    }
     pub fn trust(&self) -> impl Iterator<Item = CommitId> + '_ {
         self.trust.iter().copied()
     }

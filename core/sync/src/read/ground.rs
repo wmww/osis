@@ -192,6 +192,8 @@ pub trait Ground {
     /// Commit `c` is held here (applied or judged): one that is not is not judged (spec/sync-judgement.md
     /// §1 Unjudged blobs).
     fn holds(&mut self, c: &CommitId) -> bool;
+    /// Commit `c` pends here whole (`Engine::pends_unjudged`): none of its entries is judged, at a source no more than here.
+    fn pends(&mut self, c: &CommitId) -> bool;
     /// The sources, up now or away, whose stream shows an entry of `c` under S present (one
     /// showing it deleted only is never idle there, so its verdict moving judges it again).
     fn shown_at(&mut self, s: &Unit, c: &BodyId) -> Result<BTreeSet<Source>>;

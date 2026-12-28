@@ -135,6 +135,8 @@ struct Fake {
     bodies: Stamped<CommitId, Arc<BTreeMap<Unit, Meta>>>,
     /// Something else `Ground::bodies` reads, written without changing what it gives.
     bodies_read: Stamped<CommitId, u64>,
+    /// Commits that pend whole here (`Ground::pends`).
+    pending: Stamped<CommitId, ()>,
     facts: Stamped<(Unit, CommitId), Fx>,
     marks: Stamped<(Unit, CommitId), u64>,
     /// Sources showing an entry of S this node wants and lacks (`Ground::shows_wanted`).
@@ -441,6 +443,9 @@ impl Ground for Fake {
     }
     fn holds(&mut self, c: &CommitId) -> bool {
         self.bodies.get(c).is_some()
+    }
+    fn pends(&mut self, c: &CommitId) -> bool {
+        self.pending.contains_key(c)
     }
     fn shown_at(&mut self, s: &Unit, c: &BodyId) -> Result<BTreeSet<Source>> {
         let c = &c.commit;
@@ -2404,6 +2409,30 @@ fn an_outside_body_held_nowhere_here_waits_no_pass_but_at_a_store() {
     w.settle();
     assert_eq!(w.read.verdict(&S, &BodyId::first(c)), Some(Verdict::Unjudged), "a store shows it: a delete there waits");
     assert_eq!(w.read.passes_wanted().get(&S), Some(&9));
+}
+
+// spec/sync-judgement.md §1 Unjudged blobs, spec/actors.md §4.3: a body whose commit pends here is judged by no pass, so nothing
+// of it is deleted at a store; held and still outside, it is.
+#[test]
+fn what_pends_here_is_deleted_nowhere() {
+    let mut w = W::new();
+    w.g.done.insert(S, 0);
+    let c = cid(43);
+    w.g.place = 5;
+    w.g.pending.insert(c, ());
+    w.g.own.insert((S, c), vec![peer_entry(43)]);
+    w.g.entries_feed.push((S, c));
+    w.g.put_seen((K, S, c), Seen { present: [BlobId([43; 32])].into(), deleted: BTreeSet::new() });
+    w.settle();
+    w.pass(6);
+    assert_eq!((w.read.verdict(&S, &BodyId::first(c)), w.deletes()), (Some(Verdict::Unjudged), 0));
+    w.g.pending.remove(&c);
+    w.g.bodies.insert(c, Arc::new([(S2, meta())].into()));
+    w.g.added.push(c);
+    w.g.place = 7;
+    w.settle();
+    w.pass(8);
+    assert_eq!((w.read.verdict(&S, &BodyId::first(c)), w.deletes()), (Some(Verdict::MustNot(Why::OutsideRequired)), 1));
 }
 
 // spec/sync-judgement.md §1 (Unjudged blobs: kept while it cannot judge them): while S's closure is

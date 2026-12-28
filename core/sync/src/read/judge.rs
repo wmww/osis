@@ -219,6 +219,9 @@ fn classify(mine: &Mine, f: &BodyFacts, c: &BodyId, body: &Body, later_held: boo
     if f.dropped.is_some() {
         return (Verdict::May, "dropped here");
     }
+    if f.hidden {
+        return (Verdict::May, "not known to be its author's");
+    }
     if body.judges() {
         return (Verdict::Must, "judged by");
     }
@@ -338,7 +341,14 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
     let ruled: Vec<BlobId> = live.iter().chain(&unlike).copied().collect();
     #[allow(unused_assignments)]
     let mut why = "S carries no such body: its scope is not settled";
+    // Invariant: what this node holds no judgement of is no ground for an act, whatever a pass showed: a commit by a replaced key
+    // pends until a word for it comes, and its body leaves a source only as every body does
+    let pends = g.pends(&c.commit);
     let (f, verdict) = match &carried {
+        None if pends => {
+            why = "its commit pends";
+            (None, Verdict::Unjudged)
+        }
         None if !g.unit_settled(s)? => (None, Verdict::Unjudged),
         None => {
             let (v, wait) = outside(g, mine, s, c, !own.is_empty())?;
