@@ -248,18 +248,16 @@ fn commit_work(n: usize) -> std::collections::BTreeMap<String, u64> {
     use osis::internals::costs;
     let (a, b, _c) = shared();
     let mut work = std::collections::BTreeMap::new();
-    let mut add = |side: &str, cs: Vec<(&'static str, std::time::Duration, u64)>, reached: u64| {
+    let mut add = |side: &str, cs: Vec<(&'static str, std::time::Duration, u64)>| {
         for (k, _, n) in cs {
             work.insert(format!("{side} {k}"), n);
         }
-        work.insert(format!("{side} perm: roles reached"), reached);
     };
     let key = untyped("t:x.0");
     let big: Vec<u8> = (0..osis_base::format::MAX_BLOB + 1).map(|i| (i % 251) as u8).collect();
     // the large value's thing, made before the counts: its minting is the same at every n
     let large = a.commit_with(|w| w.create_held_with_admin(crate::common::home(&a))).unwrap();
     costs::take();
-    let r0 = osis_perm::roles_reached();
     let mut things = Vec::new();
     while things.len() < n {
         let mut w = a.write();
@@ -269,25 +267,23 @@ fn commit_work(n: usize) -> std::collections::BTreeMap<String, u64> {
         w.commit().unwrap();
     }
     deliver(&a, &b);
-    add("create", costs::take(), osis_perm::roles_reached() - r0);
+    add("create", costs::take());
     let before: std::collections::BTreeSet<_> = a.engine(|e| e.commit_ids()).into_iter().collect();
     costs::take();
-    let r0 = osis_perm::roles_reached();
     let mut w = a.write();
     w.at(large, key.clone()).path(osis::p![]).set_stream(&big[..]).unwrap();
     for (i, t) in things.iter().enumerate() {
         w.at(*t, key.clone()).set(&Value::Int(i as i64)).unwrap();
     }
     w.commit().unwrap();
-    add("write", costs::take(), osis_perm::roles_reached() - r0);
+    add("write", costs::take());
     let new: Vec<_> = a.engine(|e| e.commit_ids()).into_iter().filter(|id| !before.contains(id)).collect();
     assert_eq!(new.len(), 1, "one commit");
     let pk = a.engine(|e| e.package(&new[0]).unwrap().unwrap());
     assert!(pk.bytes.len() <= osis_base::format::MAX_BLOB, "{} bytes", pk.bytes.len());
     costs::take();
-    let r0 = osis_perm::roles_reached();
     b.engine(|e| e.ingest(&pk.bytes, pk.blobs.clone()).unwrap());
-    add("apply", costs::take(), osis_perm::roles_reached() - r0);
+    add("apply", costs::take());
     for (i, t) in things.iter().enumerate() {
         assert_eq!(b.at(*t, key.clone()).get().unwrap(), Some(Value::Int(i as i64)), "thing {i}");
     }

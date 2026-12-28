@@ -264,7 +264,7 @@ impl Engine {
     pub fn link_adders(&self, k: &Tid) -> Option<(Actor, BTreeSet<Actor>)> {
         let mint = self.core.created(k).map(osis_base::CreationRecord::actor);
         let tl = self.core.timelines().get(k)?;
-        let named: BTreeSet<Actor> = tl.held_on(k).filter(|(_, _, o)| o.grant.is_some_and(|g| g.may_grant) && Some(o.actor) != mint).map(|x| x.2.actor).collect();
+        let named: BTreeSet<Actor> = tl.held_on(*k).filter(|(_, _, o)| o.grant.is_some_and(|g| g.may_grant) && Some(o.actor) != mint).map(|x| x.2.actor).collect();
         let l = named.iter().copied().find(|a| a.thing().is_none())?;
         Some((l, named.into_iter().filter(|a| tl.unanswered(a, k) || tl.paths().values(a, k, None, osis_perm::paths::Side::Own).iter().any(|g| g.lets_grant())).collect()))
     }

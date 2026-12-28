@@ -716,7 +716,7 @@ impl<'a> On<'a> {
     pub fn held(&self) -> impl Iterator<Item = (osis_perm::WriteId, &'a RoleCommit, &'a osis_perm::GrantOp)> + 'a {
         self.stamps.read(&Read::Held(self.thing));
         let (tl, thing) = (self.tl, self.thing);
-        tl.held_on_owned(thing)
+        tl.held_on(thing)
     }
     /// Those of actor `h` (`Timeline::held_on_by`).
     pub fn held_by(&self, h: Actor) -> impl Iterator<Item = (osis_perm::WriteId, &'a RoleCommit, &'a osis_perm::GrantOp)> + 'a {
@@ -764,7 +764,7 @@ impl<'a> On<'a> {
     pub fn applied(&self) -> impl Iterator<Item = (&'a RoleCommit, &'a osis_perm::GrantOp)> + 'a {
         self.stamps.read(&Read::Held(self.thing));
         let (tl, thing) = (self.tl, self.thing);
-        tl.held_on_owned(thing).filter(move |(w, _, _)| tl.is_applied(w)).map(|(_, c, o)| (c, o))
+        tl.held_on(thing).filter(move |(w, _, _)| tl.is_applied(w)).map(|(_, c, o)| (c, o))
     }
     /// The actors whose grant on it ever gave a role (`Timeline::once_granted`).
     pub fn once_granted(&self) -> BTreeMap<Actor, (bool, Option<osis_perm::Point>, Role)> {

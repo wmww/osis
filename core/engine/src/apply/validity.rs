@@ -310,7 +310,7 @@ pub(crate) fn path_judged(core: &State, author: Tid, key: Option<KeyActorId>, al
             return Along::Ends;
         }
     }
-    match osis_perm::paths::hops(&mint, key, author, along, direct, *t, None, false).iter().all(arrived) {
+    match osis_perm::paths::hops(&|t| mint.get(t).copied(), key, author, along, direct, *t, None, false).iter().all(arrived) {
         true => Along::Whole,
         false => Along::Grant,
     }
@@ -325,7 +325,7 @@ pub(crate) fn hops_to(mint: &BTreeMap<Tid, Actor>, key: KeyActorId, author: Tid,
         None => (author, &[][..]),
     };
     let marks = u32::try_from(n).ok().and_then(|n| 1u128.checked_shl(n)).map_or(direct, |m| direct & (m - 1));
-    osis_perm::paths::hops(mint, key, author, path, marks, on, None, false)
+    osis_perm::paths::hops(&|t| mint.get(t).copied(), key, author, path, marks, on, None, false)
 }
 
 /// The record chains of `members` (`record` the records read), each record's holder: what a
@@ -837,9 +837,7 @@ pub(crate) fn self_removal(core: &crate::engine::State, who: &Actor, target: &Ti
     if tl.role(who, &m, At::now(ts)) != Some(Role::Admin) {
         return false;
     }
-    let mut grants = tl.edges_at(None);
-    grants.set(*actor, *target, Vec::new());
-    osis_perm::graph::View::at(&grants, ts).roles_from(who).get(target).copied() != Some(Role::Admin)
+    tl.role_without(who, target, ts, &(*actor, *target)) != Some(Role::Admin)
 }
 
 /// Whether a write of `new` on (`actor`, `target`), no self-removal, carries its writer's list (spec/validity.md

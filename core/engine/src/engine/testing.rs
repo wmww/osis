@@ -529,7 +529,7 @@ impl Engine {
     /// Whether a grant write of commit `c` on `t` applies in the settled walk (tests).
     #[doc(hidden)]
     pub fn grant_write_applied(&self, t: &Tid, c: &CommitId) -> bool {
-        self.core.timelines().get(t).is_some_and(|tl| tl.held_on(t).any(|(w, mc, _)| mc.id == *c && tl.is_applied(&w)))
+        self.core.timelines().get(t).is_some_and(|tl| tl.held_on(*t).any(|(w, mc, _)| mc.id == *c && tl.is_applied(&w)))
     }
 
     /// The first held commit whose flags differ from what judging it now gives (tests: after an
@@ -671,7 +671,7 @@ impl super::Core {
                 continue;
             };
             rosters.push((t, Some(tl.roster(&t, osis_perm::At::END))));
-            for (w, _, _) in tl.held_on(&t) {
+            for (w, _, _) in tl.held_on(t) {
                 if tl.is_applied(&w) { &mut applied } else { &mut dropped }.insert(w);
             }
         }

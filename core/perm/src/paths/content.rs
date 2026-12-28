@@ -7,10 +7,11 @@ use super::look::Look;
 use super::parts::{Key, Parts};
 use super::path::shape;
 use super::{Changed, Commit, Content, DeltaClass, PartKind, Right};
+use crate::graph::Records;
 use crate::types::{Frontier, WriteId};
 use osis_base::{Ak, CommitId, Actor, Role, Tid, Ts};
 use osis_base::flat::{Map, SetMap};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::ops::Bound;
 use std::sync::Arc;
 
@@ -174,23 +175,14 @@ impl Store for MemStore {
 
 #[derive(Clone)]
 pub(super) struct Facts<S> {
-    mint: Map<Tid, Actor>,
     /// The held role commits (a commit with a role part).
     commits: osis_base::flat::Set<CommitId>,
     pub store: S,
 }
 
 impl<S: Store> Facts<S> {
-    pub(super) fn new(records: &BTreeMap<Tid, Actor>, store: S) -> Facts<S> {
-        Facts { mint: records.iter().map(|(t, h)| (*t, *h)).collect(), commits: osis_base::flat::Set::new(), store }
-    }
-
-    /// Thing `t`'s record actor (`None`: its record went).
-    pub(super) fn set_record(&mut self, t: Tid, actor: Option<Actor>) {
-        match actor {
-            Some(a) => self.mint.insert(t, a),
-            None => self.mint.remove(&t),
-        };
+    pub(super) fn new(store: S) -> Facts<S> {
+        Facts { commits: osis_base::flat::Set::new(), store }
     }
 
     /// The commits of the deltas along grant `e`.
@@ -203,14 +195,9 @@ impl<S: Store> Facts<S> {
         self.commits.contains(c) || !self.store.of_commit(c, None).is_empty()
     }
 
-    /// Entries kept in memory: role commits.
-    pub(super) fn footprint(&self) -> u64 {
-        self.commits.len() as u64
-    }
-
     /// The facts of delta `d`, part `p` of commit `c`, under ID `id`.
-    fn fact(&self, c: &Commit, id: WriteId, p: &crate::paths::Part, d: &crate::paths::Delta) -> Fact {
-        let sh = shape(&self.mint, c.key, c.author, &p.path, p.direct, p.on, None, false);
+    fn fact(records: &Records, c: &Commit, id: WriteId, p: &crate::paths::Part, d: &crate::paths::Delta) -> Fact {
+        let sh = shape(&|t| records.actor(t), c.key, c.author, &p.path, p.direct, p.on, None, false);
         // a member of its path [author, A1..Ak, the thing written] (spec/history.md §2 Purge author)
         let purge_author = usize::try_from(d.purge_author).is_ok_and(|i| i <= p.path.len() + 1);
         let class = match &d.class {
@@ -228,7 +215,7 @@ impl<S: Store> Facts<S> {
     pub(super) fn judge_right(&self, tl: &Look<'_>, c: &Commit, ix: u32) -> Option<Right> {
         let p = c.parts.get(usize::try_from(ix).ok()?)?;
         let PartKind::Delta(d) = &p.kind else { return None };
-        let f = self.fact(c, WriteId(c.id, ix), p, d);
+        let f = Self::fact(&tl.p.records, c, WriteId(c.id, ix), p, d);
         matches!(f.class, FactClass::Purge(_)).then(|| self.right_fact(tl, &f))
     }
 
@@ -237,13 +224,13 @@ impl<S: Store> Facts<S> {
     pub(super) fn judge(&self, tl: &Look<'_>, c: &Commit, ix: u32) -> Option<Content> {
         let p = c.parts.get(usize::try_from(ix).ok()?)?;
         let PartKind::Delta(d) = &p.kind else { return None };
-        let f = self.fact(c, WriteId(c.id, ix), p, d);
+        let f = Self::fact(&tl.p.records, c, WriteId(c.id, ix), p, d);
         Some(self.verdict(tl, &f))
     }
 
     /// Takes in new commits (the walks took their grant-class parts). Returns the new deltas, what their lists name, and the
     /// snapshots with what each carries.
-    pub(super) fn take(&mut self, commits: &[&Commit]) -> Taken {
+    pub(super) fn take(&mut self, records: &Records, commits: &[&Commit]) -> Taken {
         let mut out = Taken::default();
         for c in commits {
             let mut role = false;
@@ -256,7 +243,7 @@ impl<S: Store> Facts<S> {
                         out.listed.extend(ew.frontier.iter().flat_map(|f| f.commits()));
                     }
                     PartKind::Delta(d) => {
-                        let f = self.fact(c, id, p, d);
+                        let f = Self::fact(records, c, id, p, d);
                         role |= matches!(f.class, FactClass::Role | FactClass::Vouch(_));
                         if let FactClass::Vouch(l) = &f.class {
                             out.listed.extend(l.commits());
@@ -336,13 +323,13 @@ impl<S: Store> Facts<S> {
     /// Whether `c`, a commit with no grant write, is held exactly as given: its deltas' facts, and
     /// what its snapshots carry (with no grant write, what is kept of a role commit is a function
     /// of those).
-    pub(super) fn reads(&self, c: &Commit) -> bool {
+    pub(super) fn reads(&self, records: &Records, c: &Commit) -> bool {
         let mut deltas = 0;
         for (ix, p) in (0u32..).zip(c.parts.iter()) {
             let PartKind::Delta(d) = &p.kind else { continue };
             let id = WriteId(c.id, ix);
             deltas += 1;
-            if self.store.get(&id) != Some(self.fact(c, id, p, d)) {
+            if self.store.get(&id) != Some(Self::fact(records, c, id, p, d)) {
                 return false;
             }
             if let DeltaClass::Snapshot { carries, .. } = &d.class

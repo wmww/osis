@@ -10,7 +10,7 @@ pub mod paths;
 pub mod timeline;
 pub mod types;
 
-pub use count::{commits_walked, roles_reached, uncounted};
+pub use count::{commits_walked, uncounted};
 pub use graph::{Edges, Need, Records};
 pub use timeline::{At, Changed, Held, HeldSet, Timeline};
 pub use types::{Grant, GrantOp, Frontier, RoleCommit, Point, WriteId};

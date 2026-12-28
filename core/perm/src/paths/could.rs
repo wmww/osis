@@ -8,8 +8,8 @@
 use super::parts::{Act, Key, Lvl, Need, Parts, Slot, ADMIN, E};
 use super::path::shape;
 use super::{Commit, PartKind};
+use crate::graph::Records;
 use crate::types::WriteId;
-use osis_base::flat::Map;
 use osis_base::{Actor, Role, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,11 +27,11 @@ fn need(adds: Lvl) -> Need {
 
 impl Parts {
     /// Whether grant `name` once gave what `met` asks, before `at`: its actor, where a thing, was made one before.
-    fn once(&self, mint: &Map<Tid, Actor>, name: &(Actor, Tid), at: &Key, met: impl Fn((Lvl, Lvl)) -> bool) -> bool {
+    fn once(&self, records: &Records, name: &(Actor, Tid), at: &Key, met: impl Fn((Lvl, Lvl)) -> bool) -> bool {
         if name.0.thing().is_some_and(|g| self.unmade(&g, at)) {
             return false;
         }
-        if mint.get(&name.1) == Some(&name.0) && met((ADMIN, ADMIN)) {
+        if records.is_record_grant(&name.0, &name.1) && met((ADMIN, ADMIN)) {
             return true;
         }
         self.grant_ids.get(name).is_some_and(|&e| {
@@ -41,10 +41,10 @@ impl Parts {
 
     /// The grants that never gave enough before `at`: of one whose actor was made none before, the name of that thing's
     /// making (`GrantInfo::close`), as only that can mend it.
-    fn lacks(&self, mint: &Map<Tid, Actor>, a: &Asks<'_>, at: &Key) -> Vec<(Actor, Tid)> {
+    fn lacks(&self, records: &Records, a: &Asks<'_>, at: &Key) -> Vec<(Actor, Tid)> {
         let name = |h: &(Actor, Tid)| h.0.thing().filter(|g| self.unmade(g, at)).map_or(*h, |g| (h.0, g));
-        let hops = a.hops.iter().filter(|h| !self.once(mint, h, at, |x| a.need.met(x)));
-        let lowers = a.lowers.iter().filter(|(e, need)| !self.once(mint, e, at, |x| need.met(x))).map(|x| &x.0);
+        let hops = a.hops.iter().filter(|h| !self.once(records, h, at, |x| a.need.met(x)));
+        let lowers = a.lowers.iter().filter(|(e, need)| !self.once(records, e, at, |x| need.met(x))).map(|x| &x.0);
         hops.chain(lowers).map(name).collect()
     }
 
@@ -62,7 +62,7 @@ impl Parts {
         let hops: Vec<(Actor, Tid)> = it.hops.iter().map(|&h| self.ed(h).name).collect();
         let lowers = it.leave.then(|| (self.ed(it.e).name, Need::left(it.value.as_ref())));
         let need = if it.make { Need::Role(Role::Admin) } else if it.vouch.is_some() { Need::Role(Role::Write) } else { need(it.gives()) };
-        self.lacks(&self.mint, &Asks { hops: &hops, need, lowers }, &it.key).is_empty()
+        self.lacks(&self.records, &Asks { hops: &hops, need, lowers }, &it.key).is_empty()
     }
 
     /// Reads again what could have applied where it may have moved since `begin`: parts in key order, each once, as a
@@ -133,8 +133,10 @@ impl Parts {
     /// Whether some part of `c`, held or not, could have applied; else the grants that lack a write for one to.
     /// `carried`: the record actors of the things whose records come with it.
     pub(super) fn takes(&self, c: &Commit, carried: &BTreeMap<Tid, Actor>) -> Result<(), BTreeSet<(Actor, Tid)>> {
-        let mut mint = self.mint.clone();
-        mint.extend(carried.iter().filter(|(t, _)| self.mint.get(*t).is_none()).map(|(t, a)| (*t, *a)));
+        let mut records = self.records.clone();
+        for (t, a) in carried.iter().filter(|(t, _)| self.records.actor(t).is_none()) {
+            records.set(*t, Some(*a));
+        }
         let mut lacking = BTreeSet::new();
         // before every part of its own: what one of them rests on another for, that one could without
         let at = Key { ts: c.ts, author: c.author, commit: c.id, part: 0 };
@@ -144,7 +146,7 @@ impl Parts {
                 PartKind::Grant(w) => (Some(w.actor), true),
                 k => (None, k.closes()),
             };
-            let sh = shape(&mint, c.key, c.author, &p.path, p.direct, p.on, actor, class);
+            let sh = shape(&|t| records.actor(t), c.key, c.author, &p.path, p.direct, p.on, actor, class);
             if !sh.well {
                 continue;
             }
@@ -156,7 +158,7 @@ impl Parts {
                 PartKind::Delta(d) if !class => Asks { hops: &sh.hops, need: Need::Role(d.needs), lowers: None },
                 _ => Asks { hops: &sh.hops, need: Need::Role(Role::Admin), lowers: None },
             };
-            let lacks = self.lacks(&mint, &asks, &at);
+            let lacks = self.lacks(&records, &asks, &at);
             if lacks.is_empty() {
                 return Ok(());
             }

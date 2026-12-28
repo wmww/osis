@@ -4,6 +4,7 @@
 use super::judge::{Asks, Class};
 use super::path::shape;
 use super::{Commit, Delta, DeltaClass, Part, PartKind};
+use crate::graph::Records;
 use crate::types::{Frontier, Grant, WriteId};
 use osis_base::flat::{Map, Set, SetMap};
 use osis_base::{Actor, CommitId, Role, Tid, Time, Ts};
@@ -218,12 +219,10 @@ pub(super) struct Due {
 /// The parts held. Persistent: a clone is a pointer copy.
 #[derive(Clone)]
 pub(super) struct Parts {
-    pub mint: Map<Tid, Actor>,
+    pub records: Records,
     pub grants: Tab<GrantInfo>,
     /// Per thing, the grants it holds that are interned.
     pub held_by: SetMap<Tid, E>,
-    /// Each thing's record `expires`: it closes there (spec/permissions.md §1.5 Close).
-    pub expires: Map<Tid, Time>,
     /// The first making of each thing that has one that could have applied, by key.
     pub firsts_made: Set<(Key, Tid)>,
     /// The held closing parts.
@@ -247,8 +246,9 @@ pub(super) struct Parts {
 impl Parts {
     pub fn new(records: &BTreeMap<Tid, Actor>) -> Parts {
         let nil = GrantInfo { name: (Actor::Thing(Tid::from_bytes([0; 15])), Tid::from_bytes([0; 15])), record: false, close: false, closer: None, on: Set::new(), resting: Set::new(), could: Set::new(), makes: Set::new() };
-        let mut w = Parts { mint: records.iter().map(|(t, h)| (*t, *h)).collect(), grants: Tab::new(nil), held_by: SetMap::default(), expires: Map::new(), firsts_made: Set::new(), closes: Set::new(), grant_ids: Map::new(), items: Tab::new(Item::nil()), free: imbl::Vector::new(), freed: vec![], ids: Map::new(), commits: Map::new(), named: SetMap::default(), vouched: SetMap::default(), asking: Set::new(), speaks: SetMap::default(), due: Due::default() };
+        let mut w = Parts { records: Records::default(), grants: Tab::new(nil), held_by: SetMap::default(), firsts_made: Set::new(), closes: Set::new(), grant_ids: Map::new(), items: Tab::new(Item::nil()), free: imbl::Vector::new(), freed: vec![], ids: Map::new(), commits: Map::new(), named: SetMap::default(), vouched: SetMap::default(), asking: Set::new(), speaks: SetMap::default(), due: Due::default() };
         for (t, a) in records {
+            w.records.set(*t, Some(*a));
             w.intern((*a, *t));
         }
         w
@@ -264,7 +264,7 @@ impl Parts {
             _ => None,
         };
         let e = self.grants.len();
-        let record = self.mint.get(&name.1) == Some(&name.0);
+        let record = self.records.is_record_grant(&name.0, &name.1);
         self.grants.push(GrantInfo { name, record, close, closer, ..self.grants.nil.clone() });
         self.grant_ids.insert(name, e);
         if let (Actor::Thing(g), false) = (name.0, close) {
@@ -282,14 +282,11 @@ impl Parts {
     /// Thing `t`'s record actor (its mint admin, or the key it holds) came, or its record went (`None`). A held
     /// part whose shape reads `t`'s record chain is the caller's to give again.
     pub fn set_record(&mut self, t: Tid, actor: Option<Actor>) {
-        let was = self.mint.get(&t).copied();
+        let was = self.records.actor(&t);
         if was == actor {
             return;
         }
-        match actor {
-            Some(a) => self.mint.insert(t, a),
-            None => self.mint.remove(&t),
-        };
+        self.records.set(t, actor);
         for a in was.into_iter().chain(actor) {
             let e = self.intern((a, t));
             self.grants[e].record = actor == Some(a);
@@ -301,13 +298,10 @@ impl Parts {
 
     /// Thing `t`'s record `expires` (`None`: none).
     pub fn set_expires(&mut self, t: Tid, at: Option<Time>) {
-        if self.expires.get(&t).copied() == at {
+        if self.records.expires(&t) == at {
             return;
         }
-        match at {
-            Some(x) => self.expires.insert(t, x),
-            None => self.expires.remove(&t),
-        };
+        self.records.set_expires(t, at);
         self.thing_moved(t, FIRST);
     }
 
@@ -391,7 +385,7 @@ impl Parts {
                 _ if close || make => (None, None),
                 _ => continue,
             };
-            let sh = shape(&self.mint, c.key, c.author, path, *direct, *on, grant.map(|w| w.actor), vouch.is_none());
+            let sh = shape(&|t| self.records.actor(t), c.key, c.author, path, *direct, *on, grant.map(|w| w.actor), vouch.is_none());
             let well = sh.well && (make || !twice);
             let hops: Vec<E> = if well { sh.hops.iter().map(|&h| self.intern(h)).collect() } else { vec![] };
             let e = self.intern((grant.map_or(Actor::Thing(*on), |w| w.actor), *on));
@@ -520,7 +514,7 @@ impl Parts {
 
     /// The `expires` of the thing whose close `c` is.
     fn expiry(&self, c: E) -> Option<Time> {
-        self.ed(c).name.0.thing().and_then(|g| self.expires.get(&g).copied())
+        self.ed(c).name.0.thing().and_then(|g| self.records.expires(&g))
     }
 
     /// The grants act `a` rests on, each with what it needs there (spec/validity.md §1.3).

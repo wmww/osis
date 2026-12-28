@@ -2,33 +2,11 @@
 //! (which interns the grants) and by content.
 
 use osis_base::format::PathMarks;
-use osis_base::{Actor, KeyActorId, Tid};
-use std::collections::{BTreeMap, BTreeSet};
+use osis_base::{record_chain, Actor, ChainStep, KeyActorId, RecordLink, Tid};
+use std::collections::BTreeSet;
 
 /// Each known record's actor, by thing: its mint admin or the key it holds.
-pub trait Mint {
-    fn actor_of(&self, t: &Tid) -> Option<Actor>;
-    /// The count of records.
-    fn count(&self) -> usize;
-}
-
-impl Mint for BTreeMap<Tid, Actor> {
-    fn actor_of(&self, t: &Tid) -> Option<Actor> {
-        self.get(t).copied()
-    }
-    fn count(&self) -> usize {
-        self.len()
-    }
-}
-
-impl Mint for osis_base::flat::Map<Tid, Actor> {
-    fn actor_of(&self, t: &Tid) -> Option<Actor> {
-        self.get(t).copied()
-    }
-    fn count(&self) -> usize {
-        self.len()
-    }
-}
+pub type Mint<'a> = &'a dyn Fn(&Tid) -> Option<Actor>;
 
 /// What a part's stated path gives it to rest on.
 #[derive(Clone, Debug, Default)]
@@ -45,22 +23,17 @@ pub(crate) struct Shape {
 }
 
 /// The grants joining consecutive members `p`, `q` (spec/permissions.md §1.4 Hops): the record grants
-/// from `p` down to `q` where `p` is on `q`'s record chain, else their direct grant. A record
-/// holding a key ends the chain; a record cycle (none where tids hash their records) ends once
-/// the descent is longer than `mint`.
-pub(crate) fn joins(mint: &(impl Mint + ?Sized), p: Tid, q: Tid) -> Vec<(Actor, Tid)> {
+/// from `p` down to `q` where `p` is on `q`'s record chain, else their direct grant.
+fn joins(mint: Mint<'_>, p: Tid, q: Tid) -> Vec<(Actor, Tid)> {
+    let link = |t: &Tid| mint(t).map(|a| a.thing().map_or(RecordLink::Key, RecordLink::Admin));
     let mut down = vec![];
-    let mut t = q;
-    while let Some(Actor::Thing(m)) = mint.actor_of(&t) {
-        down.push((Actor::Thing(m), t));
-        if m == p {
+    for step in record_chain(q, link) {
+        let ChainStep::Up { thing, admin } = step else { break };
+        down.push((Actor::Thing(admin), thing));
+        if admin == p {
             down.reverse();
             return down;
         }
-        if down.len() > mint.count() {
-            break;
-        }
-        t = m;
     }
     vec![(Actor::Thing(p), q)]
 }
@@ -74,7 +47,7 @@ pub(crate) fn joins(mint: &(impl Mint + ?Sized), p: Tid, q: Tid) -> Vec<(Actor, 
 /// read as a descent of two steps or more, or past the members, leaves the part not `well`
 /// (Direct mark), as does a member named twice or a grant write whose actor is its target.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn shape(mint: &(impl Mint + ?Sized), key: KeyActorId, author: Tid, path: &[Tid], direct: PathMarks, on: Tid, actor: Option<Actor>, grant_class: bool) -> Shape {
+pub(crate) fn shape(mint: Mint<'_>, key: KeyActorId, author: Tid, path: &[Tid], direct: PathMarks, on: Tid, actor: Option<Actor>, grant_class: bool) -> Shape {
     let itself = path.is_empty() && on == author;
     let own_hop = grant_class && itself && actor == Some(Actor::Key(key));
     let last = *path.last().unwrap_or(&author);

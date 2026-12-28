@@ -13,6 +13,7 @@ mod parts;
 pub(crate) mod path;
 mod vouch;
 
+use crate::graph::Records;
 use crate::types::{Frontier, Grant, WriteId};
 use judge::Reading;
 pub use judge::Verdict;
@@ -35,7 +36,7 @@ pub use vouch::Words;
 /// none for a key lowering its own grant. `mint` holds each known record's actor: its mint
 /// admin, or the key it holds.
 #[allow(clippy::too_many_arguments)]
-pub fn hops(mint: &(impl Mint + ?Sized), key: KeyActorId, author: Tid, path: &[Tid], direct: osis_base::format::PathMarks, on: Tid, actor: Option<Actor>, grant_class: bool) -> Vec<(Actor, Tid)> {
+pub fn hops(mint: Mint<'_>, key: KeyActorId, author: Tid, path: &[Tid], direct: osis_base::format::PathMarks, on: Tid, actor: Option<Actor>, grant_class: bool) -> Vec<(Actor, Tid)> {
     path::shape(mint, key, author, path, direct, on, actor, grant_class).hops
 }
 
@@ -234,7 +235,7 @@ pub struct Moves<'a> {
 impl<S: Store> Paths<S> {
     /// An empty held set over `records` and `trust`, delta facts kept in `store`.
     pub fn with_store(records: &BTreeMap<Tid, Actor>, trust: BTreeSet<WriteId>, store: S) -> Paths<S> {
-        Paths { parts: Parts::new(records), open: Reading::default(), own: None, apart: Set::new(), parted: Default::default(), forked: Arc::default(), trust: trust.into_iter().collect(), loose: BTreeSet::new(), resuming: false, facts: content::Facts::new(records, store) }
+        Paths { parts: Parts::new(records), open: Reading::default(), own: None, apart: Set::new(), parted: Default::default(), forked: Arc::default(), trust: trust.into_iter().collect(), loose: BTreeSet::new(), resuming: false, facts: content::Facts::new(store) }
     }
 
     /// Adds held commits (a commit already held is ignored).
@@ -258,7 +259,6 @@ impl<S: Store> Paths<S> {
         self.parts.begin();
         for (t, a) in m.records {
             self.parts.set_record(*t, *a);
-            self.facts.set_record(*t, *a);
         }
         for (t, at) in m.expires {
             self.parts.set_expires(*t, *at);
@@ -269,7 +269,7 @@ impl<S: Store> Paths<S> {
         self.parts.forget(&held);
         let mut taken = self.facts.forget(&held, lists);
         self.parts.take(&given);
-        let t = self.facts.take(&given);
+        let t = self.facts.take(&self.parts.records, &given);
         (taken.role, taken.deltas) = (t.role, t.deltas);
         taken.listed.extend(t.listed);
         taken.snapshots.extend(t.snapshots);
@@ -562,7 +562,12 @@ impl<S: Store> Paths<S> {
         // makings, closing parts and vouches are read as given once held
         let vouch = |p: &Part| matches!(p.kind, PartKind::Delta(Delta { class: DeltaClass::Vouch { .. }, .. }));
         let own = c.parts.iter().filter(|p| p.kind.closes() || p.kind.makes() || vouch(p)).count();
-        self.parts.commits.get(&c.id).map_or(0, |v| v.len()) == own && !c.parts.iter().any(|p| matches!(p.kind, PartKind::Grant(_))) && self.facts.reads(c) && self.facts.carriers_moved(&c.id, carriers).is_empty()
+        self.parts.commits.get(&c.id).map_or(0, |v| v.len()) == own && !c.parts.iter().any(|p| matches!(p.kind, PartKind::Grant(_))) && self.facts.reads(&self.parts.records, c) && self.facts.carriers_moved(&c.id, carriers).is_empty()
+    }
+
+    /// The records held.
+    pub fn records(&self) -> &Records {
+        &self.parts.records
     }
 
     /// Whether commit `c` is held: by its grant-class parts, its role facts or its deltas.
@@ -825,11 +830,6 @@ impl<S: Store> Paths<S> {
     /// The role (actor, target) gives in the end, and what it lets grant.
     pub fn last_role(&self, actor: &Actor, target: &Tid) -> (Option<Role>, Option<Role>) {
         self.look().last_role(&(*actor, *target))
-    }
-
-    /// Entries kept in memory for the acts: grant-class state alone (notes/perm-paths.md, The delta-facts seam).
-    pub fn footprint(&self) -> u64 {
-        (self.parts.ids.len() + self.parts.grants.len() as usize) as u64 + self.facts.footprint()
     }
 }
 
