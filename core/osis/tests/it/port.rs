@@ -209,6 +209,7 @@ fn a_removed_client_is_refused() {
     let (_sub, rx) = changes(&cl, w.t);
     cl.settle();
     rx.try_recv().unwrap();
+    w.c.advance(1);
     assert!(w.a.remove_client(w.client).unwrap());
     // no request in between: the Notify's own check ends it
     crate::common::commit_with(&w.a, |x| x.at(w.t, v()).set(&Value::Int(6)));

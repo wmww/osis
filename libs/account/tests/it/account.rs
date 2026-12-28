@@ -330,6 +330,7 @@ fn a_node_acts_for_the_account_while_it_may_write() {
     let b = crate::join(&net, db, a, o);
     assert_eq!(Account::of(&b).unwrap(), Some(*a), "paired, before it syncs");
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();
+    net.advance(1_000);
     db.set_role(a.thing(), b.node(), Some(Role::Read), SetRoleOpts::default()).unwrap();
     net.run();
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();

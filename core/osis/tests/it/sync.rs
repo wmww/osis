@@ -91,8 +91,8 @@ fn a_pass_end_bringing_nothing_reads_no_dial_list() {
     assert_eq!(reads(), 0, "reads at a pass end that brought nothing");
 }
 
-// spec/sync-opens.md §1 (where to dial): a configured address is dialed; the connection comes up
-// at both ends, and once it shares nothing it closes.
+// spec/sync-opens.md §1 (where to dial), §2 (Node name): a configured address is dialed once this node knows a name to look
+// for there, as by a link: neither end shows a stranger anything.
 #[test]
 fn a_dial_address_is_dialed() {
     let c = clock();
@@ -104,9 +104,12 @@ fn a_dial_address_is_dialed() {
     o.cfg.dial = vec![addr];
     let a = osis::internals::create(o).unwrap();
     net.run();
-    assert_eq!((net.ups(0), net.ups(1)), (1, 1), "up at both ends");
-    assert_eq!(a.status().unwrap().connected, 0, "closed sharing nothing");
-    assert_eq!(b.status().unwrap().connected, 0);
+    assert_eq!((net.ups(0), net.ups(1)), (0, 0), "no name known");
+    let t = b.commit_with(|w| w.create_held()).unwrap();
+    let link = b.make_link(t, Role::Write, b.node(), LinkOpts::default()).unwrap();
+    assert_eq!(drive(&net, a.redeem(&link, a.node())).unwrap(), t);
+    net.run();
+    assert_eq!((a.status().unwrap().connected, b.status().unwrap().connected), (1, 1));
 }
 
 // spec/sync-set.md §2 (Not held): a write of a strong to a thing nothing here carries is no
@@ -388,6 +391,7 @@ fn the_publics_grant_round_trip() {
     let link = a.locator(t).unwrap();
     assert_eq!(link.target().unwrap(), t);
     assert_eq!(drive(&net, b.redeem(&link, b.node())).unwrap(), t);
+    net.run();
     assert_eq!(b.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("open"), "a stranger reads it by the link");
     a.set_role(t, Tid::PUBLIC, None, osis::SetRoleOpts::default()).unwrap();
     assert!(!a.grants(t).unwrap().contains_key(&Tid::PUBLIC));

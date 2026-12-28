@@ -147,6 +147,7 @@ fn a_revoke_needs_only_the_revoker() {
     assert_eq!(reads(&w.two, mine).as_deref(), Some("mine"));
     w.net.set_online(1, false);
     w.net.set_online(2, false);
+    w.net.advance(1_000);
     w.account.revoke_node(&w.one, w.two.node(), SetRoleOpts { retain_copy: Some(true), ..Default::default() }).unwrap();
     write(&w.one, w.shared, "after");
     write(&w.one, mine, "mine after");
@@ -219,7 +220,6 @@ fn a_blind_store_carries_between_nodes_that_never_meet() {
     a.revoke_node(&one, three.node(), SetRoleOpts::default()).unwrap();
     up(&[0, 3]);
     up(&[1, 3]);
-    for (n, d) in [("one", &one), ("two", &two), ("store", &store.db)] { osis::internals::with_engine(d, |e| for c in e.commit_ids() { let h = e.header(&c).unwrap(); if h.author() == a.actor() && h.aspects.iter().any(|x| x.tid == t || x.tid == a.actor()) { eprintln!("ZZ {n} {} {} {:?}", h.ts.wall_ms().0, e.describe_commit(&c).unwrap().chars().take(330).collect::<String>().replace(&t.to_string(), "T"), e.made_by(&c).len()); } }); }
     assert_eq!(reads(&two, t).as_deref(), Some("by the third"), "worded by the one who had it in time");
     write(&two, t, "by the second");
     up(&[1, 3]);
@@ -277,6 +277,7 @@ fn an_outsider_sees_a_team_as_one() {
     assert_eq!(ann_sees, [ab.actor()], "one step");
     let bn = ben.node();
     net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_) | N::OwnWriteInvalid(_) | N::Refused(_)));
+    net.advance(1_000);
     net.set_online(1, false);
     ann.set_role(team.thing(), ben_is, None, SetRoleOpts::default()).unwrap();
     write(&ben, doc, "late");

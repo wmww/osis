@@ -387,7 +387,7 @@ impl Reader<'_> {
 
     /// Whether `thing`'s grants are shown here: to a reader of it.
     pub(crate) fn shows_grants(&self, thing: Tid) -> bool {
-        match self.acting {
+        !self.e.destroyed(&thing) && match self.acting {
             Some(a) => self.e.readable_by(&a, &thing),
             None => self.e.node_role(&thing) >= Some(osis_base::Role::Read),
         }
