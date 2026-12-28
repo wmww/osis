@@ -420,7 +420,7 @@ impl Opens {
             Incoming::Reply(..) => {}
             Incoming::Push(Msg::Units { kind, n, round, units, more, at }) => self.units(ctx, conn, share::Page { kind, n, round, units, more, at }, moved),
             Incoming::Push(Msg::Ended { address, shown }) => self.told_ended(ctx, conn, &address, &shown),
-            Incoming::Push(Msg::Show { address, shown }) => self.told_shown(ctx, &address, &shown),
+            Incoming::Push(Msg::Show { address, shown }) => self.told_shown(ctx, conn, &address, &shown),
             Incoming::Push(_) => {}
         }
         self.run(ctx, moved);

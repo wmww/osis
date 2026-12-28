@@ -56,6 +56,30 @@ fn whom_a_node_shows_and_what_two_have_in_common() {
     }
 }
 
+// spec/sync-opens.md §2 Whom to show, §6: one whose role ended is met by whoever had one while it did, so that it can be told,
+// and by nobody granted later; the other way round, one that left meets whom it left.
+#[test]
+fn one_that_lost_its_role_is_met_by_those_of_then() {
+    let mut w = World::new(4);
+    w.make(0, "t", "#0", &[1, 2, 3]);
+    w.grants(0, "t", "#1", Role::Read);
+    w.grants(0, "t", "#2", Role::Read);
+    w.tell();
+    let meets = |w: &World, i: usize, peer: &str| w.nodes[i].engine.meets_as(&w.is(peer));
+    assert_eq!(meets(&w, 2, "#1"), set(&w, &["#2"]));
+    w.revokes(0, "t", "#1").unwrap();
+    w.tell();
+    w.grants(0, "t", "#3", Role::Read);
+    w.tell();
+    assert_eq!([0, 2, 3].map(|i| meets(&w, i, "#1")), [set(&w, &["#0"]), set(&w, &["#2"]), set(&w, &[])]);
+    // each still meets who is in
+    assert_eq!((meets(&w, 3, "#2"), meets(&w, 2, "#3")), (set(&w, &["#3"]), set(&w, &["#2"])));
+    let there = &w.nodes[1].engine;
+    assert!(there.meets_as(&w.is("#0")) == set(&w, &["#1"]) && there.common(&w.is("#1"), &w.is("#0")).0.len() == 2, "in common, nothing");
+    let sides = w.nodes[0].engine.common(&w.is("#0"), &w.is("#1"));
+    assert_eq!(role_in(&sides.1, &w.nodes[0].engine.served(&w.is("t"))), None, "and it is served nothing");
+}
+
 // spec/permissions.md §1.2: what the public reads is served to whoever asks, and joins nobody's side to it.
 #[test]
 fn a_public_thing_is_served_to_a_stranger() {

@@ -204,11 +204,13 @@ impl Opens {
         }
     }
 
-    /// The peer shows what gives it a role.
-    pub(super) fn told_shown(&mut self, ctx: &mut Ctx, address: &[u8; 32], shown: &Certificates) {
-        if self.set.thing_at(address).is_some() {
-            let r = ctx.holds.take(shown);
-            self.ok(r);
+    /// The peer shows what gives it a role; answered with what ended that, where it did.
+    pub(super) fn told_shown(&mut self, ctx: &mut Ctx, conn: ConnId, address: &[u8; 32], shown: &Certificates) {
+        let Some(t) = self.set.thing_at(address) else { return };
+        let r = ctx.holds.take(shown);
+        self.ok(r);
+        if let Some(c) = self.conns.get_mut(&conn) {
+            c.show.ended(t);
         }
     }
 

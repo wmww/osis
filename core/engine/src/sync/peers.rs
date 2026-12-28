@@ -11,7 +11,7 @@ use crate::closure::Class;
 use crate::engine::State;
 use crate::error::Result;
 use crate::sync::{Holding, Unit, UnitKind};
-use osis_base::{ActorKey, ActorKeyId, CommitId, Role, SignedBy, Tid};
+use osis_base::{ActorKey, ActorKeyId, CommitId, Role, SignedBy, Tid, Ts};
 use osis_blob::{Certificates, Stamp};
 use osis_crypto::Signer;
 use osis_perm::{Keys, Side};
@@ -159,18 +159,32 @@ impl State {
         if own.contains_key(peer) {
             return BTreeSet::new();
         }
-        let on = self.ix.held.named_on(*peer).filter(|t| self.read_role(t, peer).is_some());
+        let on = self.ix.held.named_on(*peer).filter_map(|t| Some((t, self.span(t, peer)?)));
         // as one on it, or, where the public's grant alone gives it to this node, as whom it wants it
-        let of = |t: &Tid| {
-            let named: Vec<Tid> = own.keys().filter(|a| self.read_role(t, a).is_some()).copied().collect();
-            let public = named.is_empty() && self.read_role(t, &Tid::PUBLIC).is_some();
+        let of = |(t, theirs): (&Tid, (Ts, Ts))| {
+            let named: Vec<Tid> = own.keys().filter(|a| self.span(t, a).is_some_and(|x| x.0 < theirs.1 && theirs.0 < x.1)).copied().collect();
+            let public = theirs.1 == Ts::MAX && named.is_empty() && self.read_role(t, &Tid::PUBLIC).is_some();
             named.into_iter().chain(public.then(|| self.wanted_for(t)).into_iter().flatten().filter(|a| own.contains_key(a)))
         };
-        let may: BTreeSet<Tid> = on.flat_map(|t| of(t).collect::<Vec<_>>()).collect();
+        let may: BTreeSet<Tid> = on.flat_map(|x| of(x).collect::<Vec<_>>()).collect();
         let joins: BTreeMap<Tid, BTreeSet<Tid>> = may.iter().filter(|a| self.shows_now(a).is_some()).map(|a| (*a, self.sides(a, peer).into_iter().next().into_iter().flat_map(|s| s.into_keys()).collect())).collect();
         // of several that join each other's side, the least
         let within = |a: &Tid| joins.iter().any(|(b, s)| b != a && s.contains(a) && !(a < b && joins.get(a).is_some_and(|s| s.contains(b))));
         joins.keys().filter(|a| !within(a)).copied().collect()
+    }
+
+    /// From the first write that gave `a` a role on `t` to the last by which it had none, or without end; none where it
+    /// never had one.
+    fn span(&self, t: &Tid, a: &Tid) -> Option<(Ts, Ts)> {
+        let perm = self.perm().on(t);
+        let gave = self.ix.held.grants_on(t).flat_map(|c| c.ops.iter().filter(|(_, o)| o.actor == *a && o.value.is_some()).map(|(i, _)| osis_perm::WriteId(c.id, *i)));
+        let ts = |c: &CommitId| self.ix.commits.get(c).map(|m| m.header.ts);
+        let from = gave.filter(|w| perm.applies(w) == Some(true) || perm.cut_by(w).is_some()).filter_map(|w| ts(&w.0)).min();
+        match self.read_role(t, a) {
+            // (a thing's record gives its first admin a role by no write)
+            Some(_) => Some((from.unwrap_or(Ts::ZERO), Ts::MAX)),
+            None => Some((from?, self.ends_of(t, a).iter().filter_map(ts).max()?)),
+        }
     }
 
     /// The role `t`'s grants give `a` for others here (`read_as`).
@@ -211,8 +225,11 @@ impl Engine {
         self.judged(|st| st.shows_now(own))
     }
 
-    /// Whom this node shows a peer that showed `peer` (spec/sync-opens.md §2 Whom to show): each of its actors with a role on
-    /// a thing `peer` has one on, or that wants one the public's grant alone gives this node, but those that join the side of another.
+    /// Whom this node shows a peer that showed `peer` (spec/sync-opens.md §2 Whom to show): each of its actors that has or
+    /// had a role on a thing while `peer` did, or that wants one the public's grant alone gives this node, but those that
+    /// join the side of another.
+    ///
+    /// Invariant: one whose role ended is shown none granted later: whom it may see, it saw then.
     pub fn meets_as(&self, peer: &Tid) -> BTreeSet<Tid> {
         self.judged(|st| st.meets_as_now(peer))
     }
