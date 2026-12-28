@@ -122,7 +122,7 @@ fn bootstrap_check(r: &mut crate::testutil::SeedRng, ty: &Ty, commits: &[crate::
         a.join(d.clone());
         b.join(d);
     }
-    // equal up to the chars of deleted text, which a snapshot does not carry (§3.3 rule 5)
+    // equal up to the chars of deleted text, which a snapshot does not carry (§3.3)
     assert_eq!(a.read(), b.read());
     assert_eq!(crate::testutil::snapshot_bytes(&a), crate::testutil::snapshot_bytes(&b));
 }
@@ -204,8 +204,8 @@ fn unpage(bytes: &[u8], pages: &mut dyn crate::page::PageSource) -> Result<Fragm
 /// §8: a fragment pages iff its plain array is above the target, into pages of whole elements
 /// ending once they reach the cut maximum, under link pages of at most `fanout` links: one level
 /// (100 elements) or two (600), and as many as the array needs (tiny pages). It round-trips, and
-/// equal states give equal pages. The paging is canonical: pages cut by other
-/// parameters, missing pages and an unpaged fragment where paging is mandatory are rejected.
+/// equal states give equal pages. A reader takes the pages wherever they are cut: by other
+/// parameters, or not at all.
 #[test]
 fn paging() {
     let links = |p: &[u8]| matches!(osis_base::decode(p, &osis_base::Limits::DEFAULT), Ok(Value::List(i)) if i.iter().all(|x| matches!(x, Value::Link(_))));
@@ -235,15 +235,15 @@ fn paging() {
         let (deep, mut deep_rec) = paged(&st, tiny);
         assert!(depth(&deep, &mut deep_rec) > 3, "levels as needed");
         assert_eq!(unpage(&deep, &mut deep_rec).unwrap(), st);
-        // a source with other parameters would have cut elsewhere: the paging is not canonical
-        let mut cut = MemoryPages::with_params(PageParams { cut: ChunkParams { min: 200, max: 1024, mask_bits: 6 }, ..SMALL });
+        // read by a source that would have cut elsewhere
+        let mut cut = MemoryPages::with_params(PageParams { target: 200, cut: ChunkParams { min: 200, max: 1024, mask_bits: 6 }, ..SMALL });
         for p in rec.pages.values() {
             cut.put(p).unwrap();
         }
-        assert!(unpage(&bytes, &mut cut).is_err());
+        assert_eq!(unpage(&bytes, &mut cut).unwrap(), st);
         assert!(decode_snapshot(&bytes, &snap_cx(), &mut Interner::new(), None).is_err(), "the pages are needed");
         let plain = paged(&st, PageParams { target: usize::MAX, ..SMALL }).0;
-        assert!(unpage(&plain, &mut rec).is_err(), "unpaged where paging is mandatory");
+        assert_eq!(unpage(&plain, &mut rec).unwrap(), st, "unpaged");
     }
 }
 
@@ -383,25 +383,12 @@ fn pages_under(cas: &Cas, top: &[osis_base::Link]) -> usize {
     top.iter().map(|l| 1 + page_links(cas, l).map_or(0, |ls| pages_under(cas, &ls))).sum()
 }
 
-/// Links grouped level by level into link pages while the level's list is above the target,
-/// a group closing after a link where `close(level, links in the group so far, link)` says or
-/// at the level's end: the root list.
-fn grouped(cas: &mut Cas, mut links: Vec<osis_base::Link>, params: PageParams, close: &dyn Fn(usize, usize, &osis_base::Link) -> bool) -> Vec<osis_base::Link> {
+/// Links grouped level by level into link pages of `n` while the level's list is above the
+/// target: the root list.
+fn grouped(cas: &mut Cas, mut links: Vec<osis_base::Link>, params: PageParams, n: usize) -> Vec<osis_base::Link> {
     let len = |ls: &[osis_base::Link]| osis_base::encode(&Value::List(ls.iter().copied().map(Value::link).collect())).len();
-    let mut level = 0;
-    while len(&links) > params.target && links.len() >= 2 {
-        let (mut up, mut group) = (Vec::new(), Vec::new());
-        for l in &links {
-            group.push(*l);
-            if close(level, group.len(), l) {
-                up.push(link_page(cas, &std::mem::take(&mut group)));
-            }
-        }
-        if !group.is_empty() {
-            up.push(link_page(cas, &group));
-        }
-        links = up;
-        level += 1;
+    while len(&links) > params.target {
+        links = links.chunks(n).map(|g| link_page(cas, g)).collect();
     }
     links
 }
@@ -421,76 +408,57 @@ fn with_root(bytes: &[u8], top: &[osis_base::Link]) -> Vec<u8> {
     osis_base::encode(&v)
 }
 
-/// §8, spec/wire.md §6, one encoding: for a set paged at three levels, the tree the rule gives
-/// its leaves is the one both decoders accept, and every other tree over the same leaf pages a
-/// writer can build is refused by both, fetching at most its pages, each once: groups of two (a
-/// deeper balanced tree), one group boundary moved, groups closing a link before the fan-out, an
-/// extra level of single-link pages below or above, a level missing (a root list above the
-/// target), the root list the leaves themselves, and leaves at two depths.
+/// §8, spec/wire.md §6: for a set paged at three levels, both decoders read any tree over its
+/// leaf pages that keeps the shape: groups of two (a deeper tree), one group boundary moved, a
+/// level left out, the leaves themselves. They refuse single-link pages below or above, and
+/// leaves at two depths. Either way each page is fetched at most once.
 #[test]
-fn every_other_link_tree_is_refused() {
+fn a_link_tree_groups_as_its_writer_likes() {
     use crate::stream::stream_snapshot;
     let params = PageParams { target: 1500, cut: ChunkParams { min: 16, max: 512, mask_bits: 6 }, fanout: 8, ..PageParams::FORMAT };
     let st = big_set(1000, 1);
     let mut cas = Cas { params: Some(params), ..Cas::default() };
     let bytes = encode_snapshot(&snapshot(&st), &snap_cx(), Some(&mut cas)).unwrap();
     assert_eq!(depth(&bytes, &mut cas), 3, "three page levels");
-    fn find(v: &Value) -> Option<Value> {
-        let Value::List(items) = v else { return None };
-        if !items.is_empty() && items.iter().all(|x| matches!(x, Value::Link(_))) {
-            return Some(v.clone());
-        }
-        items.iter().find_map(find)
-    }
-    let Some(Value::List(top)) = find(&osis_base::decode(&bytes, &osis_base::Limits::DEFAULT).unwrap()) else { panic!("a root link list") };
-    let top: Vec<osis_base::Link> = top.iter().map(|x| if let Value::Link(l) = x { **l } else { unreachable!() }).collect();
+    let top = root_links(&bytes);
     let leaves = leaves_under(&cas, &top);
-    let rule = |_: usize, n: usize, l: &osis_base::Link| (n >= 2 && l.hash[0] == 0) || n >= params.fanout;
-    assert_eq!(grouped(&mut cas, leaves.clone(), params, &rule), top, "the rule's tree is the encoder's");
-    assert_eq!(with_root(&bytes, &top), bytes);
-    // both decoders: refused, fetching each page of the tree at most once
-    let refused = |cas: &mut Cas, root: &[osis_base::Link], what: &str| {
+    let check = |cas: &mut Cas, root: &[osis_base::Link], reads: bool, what: &str| {
         let b = with_root(&bytes, root);
         let most = pages_under(cas, root);
         cas.fetched = 0;
-        let whole = decode_snapshot(&b, &snap_cx(), &mut Interner::new(), Some(&mut *cas));
-        assert!(whole.is_err() && cas.fetched <= most, "{what}: whole decode {:?}, {} fetched of {most}", whole.map(|_| ()), cas.fetched);
+        let whole = decode_snapshot(&b, &snap_cx(), &mut Interner::new(), Some(&mut *cas)).map(|s| s.fragment);
+        assert!(cas.fetched <= most, "{what}: {} fetched of {most}", cas.fetched);
+        assert_eq!(whole.as_ref().ok(), reads.then_some(&st), "{what}: {:?}", whole.as_ref().err());
         cas.fetched = 0;
         let streamed = stream_snapshot(&b, &snap_cx(), &mut Interner::new(), Some(&mut *cas), &mut |_| Ok(()));
-        assert!(streamed.is_err() && cas.fetched <= most, "{what}: streamed decode {:?}, {} fetched of {most}", streamed.map(|_| ()), cas.fetched);
+        assert!(streamed.is_ok() == reads && cas.fetched <= most, "{what}: streamed {:?}, {} fetched of {most}", streamed.map(|_| ()), cas.fetched);
     };
-    let twos = grouped(&mut cas, leaves.clone(), params, &|_, n, _| n >= 2);
-    refused(&mut cas, &twos, "groups of two");
-    let early = grouped(&mut cas, leaves.clone(), params, &|_, n, l| (n >= 2 && l.hash[0] == 0) || n + 1 >= params.fanout);
-    refused(&mut cas, &early, "a link before the fan-out");
-    // one boundary of the first level moved a link later
-    let first = grouped(&mut cas, leaves.clone(), PageParams { target: usize::MAX, ..params }, &|_, _, _| false);
-    assert_eq!(first, leaves);
-    let mut groups: Vec<Vec<osis_base::Link>> = Vec::new();
-    let mut g = Vec::new();
-    for l in &leaves {
-        g.push(*l);
-        if rule(0, g.len(), l) {
-            groups.push(std::mem::take(&mut g));
-        }
-    }
-    groups.push(g);
-    let moved = groups[1].remove(0);
-    groups[0].push(moved);
-    let level1: Vec<osis_base::Link> = groups.iter().filter(|g| !g.is_empty()).map(|g| link_page(&mut cas, g)).collect();
-    let shifted = grouped(&mut cas, level1, params, &rule);
-    refused(&mut cas, &shifted, "a boundary moved");
-    let wrapped: Vec<osis_base::Link> = leaves.iter().map(|l| link_page(&mut cas, &[*l])).collect();
-    let below = grouped(&mut cas, wrapped, params, &rule);
-    refused(&mut cas, &below, "single-link pages below");
-    let above = link_page(&mut cas, &top);
-    refused(&mut cas, &[above], "a single-link page above");
+    let twos = grouped(&mut cas, leaves.clone(), params, 2);
+    check(&mut cas, &twos, true, "groups of two");
+    let sevens = grouped(&mut cas, leaves.clone(), params, 7);
+    check(&mut cas, &sevens, true, "a link before the fan-out");
     let lower: Vec<osis_base::Link> = top.iter().flat_map(|l| page_links(&cas, l).unwrap()).collect();
-    refused(&mut cas, &lower, "a level missing");
-    refused(&mut cas, &leaves, "the leaves as the root");
+    check(&mut cas, &lower, true, "a level left out");
+    check(&mut cas, &leaves, true, "the leaves as the root");
+    let wrapped: Vec<osis_base::Link> = leaves.iter().map(|l| link_page(&mut cas, &[*l])).collect();
+    let below = grouped(&mut cas, wrapped, params, 8);
+    check(&mut cas, &below, false, "single-link pages below");
+    let above = link_page(&mut cas, &top);
+    let alone = link_page(&mut cas, &[above]);
+    check(&mut cas, &[alone], false, "a single-link page above");
     let mut uneven = page_links(&cas, &top[0]).unwrap();
     uneven.extend(&top[1..]);
-    refused(&mut cas, &uneven, "leaves at two depths");
+    check(&mut cas, &uneven, false, "leaves at two depths");
+}
+
+/// The links of `bytes`'s one paged position.
+fn root_links(bytes: &[u8]) -> Vec<osis_base::Link> {
+    fn find(v: &Value) -> Option<Vec<osis_base::Link>> {
+        let Value::List(items) = v else { return None };
+        let links: Option<Vec<_>> = items.iter().map(|x| if let Value::Link(l) = x { Some(**l) } else { None }).collect();
+        links.filter(|l| !l.is_empty()).or_else(|| items.iter().find_map(find))
+    }
+    find(&osis_base::decode(bytes, &osis_base::Limits::DEFAULT).unwrap()).expect("a root link list")
 }
 
 /// The first link in a value, depth first.
@@ -501,7 +469,7 @@ fn first_link(v: &Value) -> Option<osis_base::Link> {
 
 /// §8 at the format's sizes: a set above 64 KiB pages and round-trips, and a writer's delta of a
 /// map pages the same way (any delta may page). An ephemeral delta is never paged: above the page
-/// target it encodes inline and decodes only as unpaged; a paged one is bad input there.
+/// target it encodes inline; a paged one is bad input there.
 /// `MAX_PAGE_ITEMS`, honest writers: each page and root counts at most its bytes.
 #[test]
 fn paging_format_size() {
@@ -517,7 +485,6 @@ fn paging_format_size() {
     let plain = encode_snapshot(&snapshot(&st), &snap_cx(), Some(&mut crate::Unpaged)).unwrap();
     assert!(plain.len() > PageParams::FORMAT.target);
     assert_eq!(unpage(&plain, &mut crate::Unpaged).unwrap(), st);
-    assert!(decode_snapshot(&plain, &snap_cx(), &mut Interner::new(), None).is_err(), "durable: paging is mandatory");
     let mut w = Writer::new(ts(1 << 20), node(1), 1);
     let entries = Value::Map((0..3000).map(|i| (Value::Str(format!("bulk import {i}")), Value::Str("v".repeat(10)))).collect());
     let d = create(&mut w, &TyView(Ty::Map(Box::new(Ty::Register), Box::new(Ty::Register))), &entries).unwrap();
@@ -537,13 +504,13 @@ fn honest_page_items(root: &[u8], rec: &MemoryPages) {
     }
 }
 
-const CAP_ERR: &str = "page or root fragment above MAX_PAGE_ITEMS items";
+const CAP_ERR: &str = "page or root above MAX_PAGE_ITEMS items";
 
 fn is_cap(e: &crate::Error) -> bool {
     matches!(e, crate::Error::Malformed(m) if *m == CAP_ERR)
 }
 
-/// §8 `MAX_PAGE_ITEMS`: a root fragment or page of more items (CBOR items, text bytes) is bad
+/// §8 `MAX_PAGE_ITEMS`: a root or page of more items (CBOR items, text bytes) is bad
 /// input at every durable reader, found from the heads before anything is decoded; at the cap
 /// the count passes. Ephemeral (unpaged) deltas are not counted.
 #[test]
@@ -559,11 +526,12 @@ fn page_items_cap() {
         osis_base::encode(&Value::List(top))
     };
     // a text string counts its head and a byte each, so the cap is met without millions of
-    // values: the fragment `[0, [], 0, "x" * n]` counts n + 5 items
+    // values: the fragment `[0, [], 0, "x" * n]` counts n + 5 items, the root around it 4, a
+    // snapshot's 7
     let text = |n: usize| Value::Str("x".repeat(n));
-    let over = MAX_PAGE_ITEMS - 4;
-    for (val, capped) in [(text(over), true), (text(over - 1), false)] {
-        for snapshot in [false, true] {
+    for snapshot in [false, true] {
+        let over = MAX_PAGE_ITEMS - if snapshot { 11 } else { 8 };
+        for (val, capped) in [(text(over), true), (text(over - 1), false)] {
             let bytes = root(&val, snapshot);
             let mut pages = MemoryPages::new();
             let errs = if snapshot {
@@ -575,9 +543,9 @@ fn page_items_cap() {
                 assert_eq!(is_cap(&e), capped, "{e}");
                 assert_eq!(osis_base::Classified::class(&e), osis_base::ErrorClass::BadInput);
             }
+            let e = unpage(&root(&val, true), &mut crate::Unpaged).unwrap_err();
+            assert!(!is_cap(&e), "ephemeral deltas are not counted: {e}");
         }
-        let e = unpage(&root(&val, true), &mut crate::Unpaged).unwrap_err();
-        assert!(!is_cap(&e), "ephemeral deltas are not counted: {e}");
     }
     // a page: the set's element array links to one page of too many items (`["x" * n]`: n + 2)
     for (n, capped) in [(MAX_PAGE_ITEMS - 1, true), (MAX_PAGE_ITEMS - 2, false)] {
@@ -635,15 +603,15 @@ fn struct_field_paging() {
     }
 }
 
-/// §8: a field map unpaged above the target, a page that is not a map, an empty page, fields
-/// out of order across pages: rejected.
+/// §8: a field map reads unpaged above the target too; a page that is not a map, an empty page,
+/// fields out of order across pages: rejected.
 #[test]
 fn struct_field_paging_rejections() {
     let (d, cx) = wide_struct(200, 100);
     let mut rec = MemoryPages::with_params(SMALL);
     let bytes = encode_delta(&Delta { nonce: [0; 16], fragment: d.clone() }, &cx, Some(&mut rec)).unwrap();
-    let plain = encode_delta(&Delta { nonce: [0; 16], fragment: d }, &cx, Some(&mut MemoryPages::with_params(PageParams { target: usize::MAX, ..SMALL }))).unwrap();
-    assert!(decode_delta(&plain, &cx, &mut Interner::new(), Some(&mut rec)).is_err());
+    let plain = encode_delta(&Delta { nonce: [0; 16], fragment: d.clone() }, &cx, Some(&mut MemoryPages::with_params(PageParams { target: usize::MAX, ..SMALL }))).unwrap();
+    assert_eq!(decode_delta(&plain, &cx, &mut Interner::new(), Some(&mut rec)).unwrap().fragment, d);
     // swap the struct's top field links for crafted pages
     let top = osis_base::decode(&bytes, &osis_base::Limits::DEFAULT).unwrap();
     let with_children = |c: Value| {
@@ -665,64 +633,19 @@ fn struct_field_paging_rejections() {
     }
 }
 
-/// Model writer 1's list of `n` strings of 128 KiB less `pad` bytes and a 3-digit index, made at
-/// t = 5: the model delta, its context, and our delta.
-fn big_list(n: usize, pad: usize) -> (crdt_model::state::Frag, DeltaCtx, Delta) {
-    use crdt_model::value::Value as MV;
-    let mut w = crdt_model::ops::Writer::new(MSource::session(1, 0), 5 << 16, 1);
-    let delta = crdt_model::ops::create(&mut w, &Ty::List(Box::new(Ty::Register)), &MV::List((0..n).map(|i| MV::Str(format!("{i:03}{}", "x".repeat(128 * 1024 - pad)))).collect()));
-    let d = Delta { nonce: [7; 16], fragment: frag(&delta) };
-    (delta, writer_cx(&w), d)
-}
-
-/// §3.3 rule 3: a list run closes once its content reaches `CHUNK_MAX` bytes, so 65 values of
-/// 128 KiB inserted at once make several runs: the model's bytes unpaged, and paged every page
-/// within `CHUNK_MAX` plus one element; it round-trips.
+/// §8: a list run closes once its content reaches `CHUNK_MAX` bytes, so 65 values of 128 KiB
+/// inserted at once make several runs, and every page stays within `CHUNK_MAX` plus one run; it
+/// round-trips.
 #[test]
 fn list_run_closes_at_chunk_max() {
-    let (delta, cx, d) = big_list(65, 16);
-    let mbytes = crdt_model::wire::encode_delta(&delta, [7; 16], &mut crdt_model::wire::Ctx::new(5 << 16, MSource::session(1, 0), 1));
-    let mut flat = MemoryPages::with_params(PageParams { target: usize::MAX, ..PageParams::FORMAT });
-    let bytes = encode_delta(&d, &cx, Some(&mut flat)).unwrap();
-    assert_eq!(bytes, mbytes, "the model's bytes");
-    let top = osis_base::decode(&bytes, &osis_base::Limits { max_bytes: usize::MAX, ..osis_base::Limits::DEFAULT }).unwrap();
-    let Value::List(a) = top else { panic!() };
-    let Some(Value::List(f)) = a.get(3) else { panic!() };
-    let Some(Value::List(runs)) = f.get(3) else { panic!() };
-    // two elements stay just below 256 KiB, three reach it: 21 runs of 3, one of 2
-    assert_eq!(runs.len(), 22);
+    use crdt_model::value::Value as MV;
+    let mut w = crdt_model::ops::Writer::new(MSource::session(1, 0), 5 << 16, 1);
+    let delta = crdt_model::ops::create(&mut w, &Ty::List(Box::new(Ty::Register)), &MV::List((0..65).map(|i| MV::Str(format!("{i:03}{}", "x".repeat(128 * 1024 - 16)))).collect()));
+    let (d, cx) = (Delta { nonce: [7; 16], fragment: frag(&delta) }, writer_cx(&w));
     let mut rec = MemoryPages::with_params(PageParams::FORMAT);
     let paged = encode_delta(&d, &cx, Some(&mut rec)).unwrap();
-    assert!(rec.pages.values().all(|p| p.len() < osis_base::format::CHUNK_MAX + 3 * 128 * 1024), "pages {:?}", rec.pages.values().map(Vec::len).collect::<Vec<_>>());
+    assert!(rec.pages.len() > 10 && rec.pages.values().all(|p| p.len() < osis_base::format::CHUNK_MAX + 3 * 128 * 1024), "pages {:?}", rec.pages.values().map(Vec::len).collect::<Vec<_>>());
     assert_eq!(decode_delta(&paged, &cx, &mut Interner::new(), Some(&mut rec)).unwrap().fragment, d.fragment);
-}
-
-/// §3.3 rule 7: a list run whose content goes on past `CHUNK_MAX` bytes is rejected.
-#[test]
-fn rejects_list_run_past_chunk_max() {
-    let (_, cx, d) = big_list(6, 0);
-    let mut flat = MemoryPages::with_params(PageParams { target: usize::MAX, ..PageParams::FORMAT });
-    let bytes = encode_delta(&d, &cx, Some(&mut flat)).unwrap();
-    assert!(decode_delta(&bytes, &cx, &mut Interner::new(), Some(&mut flat)).is_ok());
-    // join the runs of 2 into one run of 6
-    let Value::List(mut a) = osis_base::decode(&bytes, &osis_base::Limits::DEFAULT).unwrap() else { panic!() };
-    let Some(Value::List(f)) = a.get_mut(3) else { panic!() };
-    let Some(Value::List(runs)) = f.get_mut(3) else { panic!() };
-    assert_eq!(runs.len(), 3);
-    let mut all = Vec::new();
-    for r in runs.iter() {
-        let Value::List(r) = r else { panic!() };
-        let Some(Value::List(c)) = r.get(3) else { panic!() };
-        all.extend(c.iter().cloned());
-    }
-    let Some(Value::List(r0)) = runs.first_mut() else { panic!() };
-    r0[1] = Value::Int(6);
-    r0[2] = Value::List(vec![Value::Int(0), Value::List(vec![Value::List(vec![Value::Int(0), Value::Int(6)])])]);
-    r0[3] = Value::List(all);
-    runs.truncate(1);
-    let bad = osis_base::encode(&Value::List(a));
-    let e = decode_delta(&bad, &cx, &mut Interner::new(), Some(&mut flat)).unwrap_err();
-    assert!(e.to_string().contains("not canonical"), "{e}");
 }
 
 /// The map `{"k": v}`.

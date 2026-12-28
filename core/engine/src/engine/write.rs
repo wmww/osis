@@ -853,7 +853,7 @@ pub(crate) fn sweep_of(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, r: &osis_crdt::Stamp
 }
 
 /// The writer's own source: its session, or for commit form a placeholder commit that sorts
-/// below every other commit like the real one will (spec/crdt.md §3.3 rule 2).
+/// below every other commit like the real one will (spec/crdt.md §3.3).
 fn own_source(form: Form, node: Tid) -> Source {
     form.own_source(node, osis_base::CommitId([0; 32]))
 }

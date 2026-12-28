@@ -1,5 +1,5 @@
 //! `crdt/deltas.vec`: delta and snapshot bytes (spec/crdt.md §3, §8) as osis-crdt writes them,
-//! with what they read as, and rejections (§2.3, §3.3 rule 7). Case fields: `kind` (`writer` or
+//! with what they read as, and rejections (§2.3, §3.3). Case fields: `kind` (`writer` or
 //! `snapshot`), the header facts `ts`, `own` (the delta's own source: a 15-byte tid, or a 32-byte
 //! commit ID for commit form) and, for a writer, `range` (`lo,hi`); then `delta` (the bytes) with
 //! `pages` (page plaintexts, comma-separated; a page link's content hash is the unkeyed BLAKE3 of
@@ -240,7 +240,7 @@ pub fn deltas() -> VecFile {
     cases.push(reject_case("register value off the delta stamp", "spec/crdt.md §2.3, §3.3", &w, wr(3, 6), delta_bytes(vec![], vec![], reg_at(l(vec![i(0), i(4)]))), "delta-stamp"));
     let set_of = |elems: Vec<Value>| l(vec![i(6), l(vec![]), l(vec![]), l(elems)]);
     let elem = |d: Value, ci: i64, v: i64| l(vec![d, l(vec![]), l(vec![l(vec![i(0), l(vec![]), i(ci), i(v)])])]);
-    cases.push(reject_case("set elements unsorted", "spec/crdt.md §3.3", &w, wr(3, 6), delta_bytes(vec![], vec![], set_of(vec![elem(i(4), 0, 1), elem(i(3), 0, 2)])), "non-canonical"));
+    cases.push(reject_case("set elements unsorted", "spec/crdt.md §3.3", &w, wr(3, 6), delta_bytes(vec![], vec![], set_of(vec![elem(i(4), 0, 1), elem(i(3), 0, 2)])), "order"));
     let slot_reg = l(vec![i(0), l(vec![]), i(0), i(1)]);
     cases.push(reject_case("Slots in a writer's delta", "spec/crdt.md §3.3, §7", &w, wr(3, 6), delta_bytes(vec![], vec![], l(vec![i(10), l(vec![slot_reg]), l(vec![set_of(vec![elem(i(3), 0, 1)])])])), "slots"));
     let run0 = l(vec![i(3), i(0), l(vec![i(0), l(vec![l(vec![i(0), i(0)])])]), s(""), l(vec![]), l(vec![])]);
@@ -278,8 +278,6 @@ pub fn deltas() -> VecFile {
     let read = decode(&r).expect(name);
     assert_eq!(read, Some(s("e")), "{name}");
     cases.push(read_field(r, read));
-    // element 4, beating the delete, carries no char (value-less): a run of its own (rule 3)
-    cases.push(reject_case("text run joining a value-less creation that beats the delete", "spec/crdt.md §3.3, §5.7", &w, wr(3, 6), text_runs(straddle(l(vec![]))), "non-canonical"));
 
     VecFile { header: generated_header("crdt", SPEC), cases }
 }

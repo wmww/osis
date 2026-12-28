@@ -74,7 +74,7 @@ impl Write for CaseWrite {
     }
 }
 
-/// Copy order of values (§4.1, §3.3 rule 2): absent first, then canonical encodings
+/// Copy order of values (§4.1, §3.3): absent first, then canonical encodings
 /// bytewise. `Value`'s order is that unless a link occurs on either side (it compares links by
 /// content hash alone), so then the encodings are compared.
 pub(crate) fn opt_value_cmp(a: Option<&Value>, b: Option<&Value>) -> Ordering {
@@ -671,7 +671,7 @@ impl Fragment {
     }
 
     /// Drops the chars of deleted text elements (their winning flag write a delete, §5.7) at any
-    /// depth: what the wire carries (§3.3 rule 5).
+    /// depth: what the wire carries (§3.3).
     pub(crate) fn drop_deleted_chars(&mut self) {
         self.seqs_mut(&mut |s| {
             for e in s.elems_mut().values_mut() {

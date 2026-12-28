@@ -246,7 +246,7 @@ impl Fragment {
     /// How many write copies the fragment carries, winning or not: a sequence element's `prev`
     /// position write, a deleted text element's creation, and a write held in several records
     /// of one map dot once per record. Prune only drops, so a fragment is prune-stable (§3.3
-    /// rule 7) iff prune leaves this count as it is.
+    /// Pruned) iff prune leaves this count as it is.
     pub(crate) fn carried(&self) -> usize {
         let mut out = Count(0);
         walk(self, &mut out);

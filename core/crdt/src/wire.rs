@@ -1,9 +1,9 @@
 //! Wire grammar (spec/crdt.md §3.2, §3.3, §8): delta and snapshot types, the header context,
 //! and the `Sources`/`Commits` tables that turn stamps and dots into their bare or array forms.
 //!
-//! Encoding runs the fragment encoder twice: a collecting pass records sources in order of first
-//! appearance and each foreign commit's smallest counter (§3.3 rule 1), then the real pass. Every
-//! encoder (sequences included) goes through `Enc::dot`/`Enc::stamp`, so both passes agree.
+//! Encoding runs the fragment encoder twice: a collecting pass records the sources and each
+//! foreign commit's smallest counter, then the real pass. Every encoder (sequences included) goes
+//! through `Enc::dot`/`Enc::stamp`, so both passes agree.
 
 use crate::error::Error;
 use crate::fragment::Fragment;
@@ -13,11 +13,11 @@ use crate::stamp::{CounterRange, Dot, Interner, Session, Source, SourceKind, Sta
 use osis_base::cbor::{Item, List, put_array, put_bytes, put_tid, put_uint};
 use osis_base::{CommitId, Tid, Ts, Time};
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Nonce length of a delta (§3).
 pub const NONCE_LEN: usize = 16;
-/// Largest number of elements in a sequence run (§3.3 rule 3). Resource bound: a run is one page
+/// Largest number of elements in a sequence run (§3.2). Resource bound: a run is one page
 /// element, about 36 items per element at most (two position writes, a flag write, a segment,
 /// a char), so a run stays far below `MAX_PAGE_ITEMS` (notes/crdt.md, Page items); 0 allows no
 /// sequence, infinity an unbounded page.
@@ -190,17 +190,8 @@ pub struct Enc<'p> {
     commits: Vec<CommitEntry>,
     commit_idx: HashMap<(Ts, Source), u64>,
     pages: Option<&'p mut dyn PageSink>,
-    /// While a run's position (0) or flag (1) writes are encoded, the sources they name, noted
-    /// when the run closes (§3.3 rule 1).
-    defer: Option<usize>,
-    deferred: [Vec<Source>; 2],
-    /// Check mode (`stream`): re-encoding a decoded delta against its own tables.
-    pub(crate) check: Option<Box<Check>>,
     /// The state's pages, where it is encoded from a skeleton and its pages (`Paged`).
     pub(crate) walk: Option<Walk<'p>>,
-    /// The test oracle's whole paging (`codec::oracle`).
-    #[cfg(any(test, fuzzing))]
-    pub(crate) whole: bool,
 }
 
 /// An `Enc` reading a state's paged collections from its pages (`Paged`): where the walk of the
@@ -208,75 +199,6 @@ pub struct Enc<'p> {
 pub(crate) struct Walk<'p> {
     pub(crate) view: crate::page_view::View<'p>,
     pub(crate) track: Track,
-}
-
-/// One source appearance or a streamed position, in encoding order (`Check::log`).
-pub(crate) enum Ev {
-    Src(u64),
-    Stream(Vec<crate::paging::Step>),
-}
-
-/// Check mode of an `Enc`: the tables are the input's; every source appearance is held against
-/// them (first appearances must come in table order, §3.3 rule 1) and every commit's smallest
-/// counter recorded (rule 1 `base`), checked when the delta ends (`stream`).
-pub(crate) struct Check {
-    /// The next table index not yet seen (1-based).
-    next: u64,
-    /// Per commit table entry, the smallest counter seen (`u64::MAX`: none).
-    min: Vec<u64>,
-    /// Set by an appearance out of table order or of a source not in the table.
-    pub(crate) bad: bool,
-    /// While the root is encoded: appearances and streamed positions, replayed after it.
-    pub(crate) log: Option<Vec<Ev>>,
-    pub(crate) track: Track,
-    /// The paged positions left for streaming, with their link lists as written.
-    pub(crate) streams: BTreeMap<Vec<crate::paging::Step>, Vec<u8>>,
-    /// Pages the decode fetched outside streamed positions, given back by content.
-    pub(crate) replay: Replay,
-}
-
-/// Replays the pages a decode fetched, so a canonical re-encode reproduces their links.
-pub(crate) struct Replay {
-    pages: HashMap<Vec<u8>, std::collections::VecDeque<osis_base::Link>>,
-    params: crate::page::PageParams,
-}
-
-impl Replay {
-    pub(crate) fn new(params: crate::page::PageParams) -> Replay {
-        Replay { pages: HashMap::new(), params }
-    }
-    /// Adds pages (plaintext, link) in the order the encoder will put them.
-    pub(crate) fn extend(&mut self, fetched: Vec<(Vec<u8>, osis_base::Link)>) {
-        for (b, l) in fetched {
-            self.pages.entry(b).or_default().push_back(l);
-        }
-    }
-}
-
-impl Check {
-    /// A source of table index `i` appears.
-    pub(crate) fn seen(&mut self, i: u64) {
-        match i.cmp(&self.next) {
-            Ordering::Less => {}
-            Ordering::Equal => self.next += 1,
-            Ordering::Greater => self.bad = true,
-        }
-    }
-    /// A stamp of commit table entry `ci` (1-based; 0: not in the table) with counter `ctr`.
-    fn counter(&mut self, ci: u64, ctr: u64) {
-        match ci.checked_sub(1).and_then(|i| self.min.get_mut(i as usize)) {
-            Some(m) => *m = (*m).min(ctr),
-            None => self.bad = true,
-        }
-    }
-
-    /// Whether the root encoding is at a streamed position: then its link list, logged.
-    pub(crate) fn streamed(&mut self) -> Option<Vec<u8>> {
-        let log = self.log.as_mut().filter(|_| self.track.on)?;
-        let v = self.streams.remove(&self.track.path)?;
-        log.push(Ev::Stream(self.track.path.clone()));
-        Some(v)
-    }
 }
 
 /// Where a walk of the root is (`stream`): the path through `Step`s from the root, the step the
@@ -327,22 +249,6 @@ impl Track {
     }
 }
 
-impl PageSink for Replay {
-    /// Gives a page back once; a page given back is dropped (a stream replays nested pages of
-    /// every leaf page: kept, they would add up to the whole delta).
-    fn put(&mut self, plaintext: &[u8]) -> Result<osis_base::Link, crate::page::PageError> {
-        let q = self.pages.get_mut(plaintext).ok_or(crate::page::PageError::Corrupt)?;
-        let l = q.pop_front().ok_or(crate::page::PageError::Corrupt)?;
-        if q.is_empty() {
-            self.pages.remove(plaintext);
-        }
-        Ok(l)
-    }
-    fn params(&self) -> crate::page::PageParams {
-        self.params
-    }
-}
-
 impl<'p> Enc<'p> {
     pub(crate) fn new(cx: &DeltaCtx, pages: Option<&'p mut dyn PageSink>) -> Enc<'p> {
         Enc {
@@ -355,21 +261,13 @@ impl<'p> Enc<'p> {
             commits: Vec::new(),
             commit_idx: HashMap::new(),
             pages,
-            defer: None,
-            deferred: [Vec::new(), Vec::new()],
-            check: None,
             walk: None,
-            #[cfg(any(test, fuzzing))]
-            whole: false,
         }
     }
 
-    /// The root walk's tracker, while the root is encoded in check mode or from pages.
+    /// The root walk's tracker, while a state is encoded from its pages.
     pub(crate) fn track(&mut self) -> Option<&mut Track> {
-        if let Some(w) = self.walk.as_mut() {
-            return Some(&mut w.track);
-        }
-        self.check.as_mut().filter(|c| c.log.is_some()).map(|c| &mut c.track)
+        self.walk.as_mut().map(|w| &mut w.track)
     }
 
     /// Where the fragment being encoded is a collection kept as pages (`Paged`): its path.
@@ -397,60 +295,8 @@ impl<'p> Enc<'p> {
         }
     }
 
-    /// Sources of position (`w` 0) or flag (1) writes are held, not noted, until `undefer`.
-    pub(crate) fn defer(&mut self, w: usize) {
-        self.defer = Some(w);
-    }
-    /// Ends holding: the sources held, for `note_held` when their run closes.
-    pub(crate) fn undefer(&mut self) -> [Vec<Source>; 2] {
-        self.defer = None;
-        std::mem::take(&mut self.deferred)
-    }
-    /// Notes held sources: position writes', then flag writes' (§3.3 rule 1).
-    pub(crate) fn note_held(&mut self, [p, f]: [Vec<Source>; 2]) {
-        for s in p.iter().chain(&f) {
-            self.note(s);
-        }
-    }
-
-    /// Records an appearance of `s`: the collecting pass builds `Sources` from it, check mode
-    /// holds it against the input's table.
-    fn note(&mut self, s: &Source) {
-        if !self.collecting && self.check.is_none() {
-            return;
-        }
-        if let Some(w) = self.defer {
-            if let Some(b) = self.deferred.get_mut(w) {
-                b.push(s.clone());
-            }
-            return;
-        }
-        if self.collecting {
-            return self.note_source(s);
-        }
-        if *s == self.own {
-            return;
-        }
-        if let SourceKind::Derived(d) = s.kind() {
-            let under = d.src.clone();
-            self.note(&under);
-        }
-        let idx = self.src_idx.get(s).copied();
-        let Some(c) = self.check.as_mut() else { return };
-        match idx {
-            None => c.bad = true,
-            Some(i) => match &mut c.log {
-                Some(log) => log.push(Ev::Src(i)),
-                None => c.seen(i),
-            },
-        }
-    }
-
     /// The page sink, reborrowed.
     pub(crate) fn sink(&mut self) -> Option<&mut dyn PageSink> {
-        if let Some(c) = self.check.as_mut() {
-            return Some(&mut c.replay);
-        }
         match &mut self.pages {
             Some(p) => Some(&mut **p),
             None => None,
@@ -477,7 +323,7 @@ impl<'p> Enc<'p> {
             return;
         }
         if let SourceKind::Derived(d) = s.kind() {
-            // the underlying source precedes (§3.3 rule 1)
+            // the underlying source precedes (§3.2)
             let under = d.src.clone();
             self.note_source(&under);
         }
@@ -509,20 +355,7 @@ impl<'p> Enc<'p> {
         self.sources.iter()
     }
 
-    /// Check mode, at the end: every source's first appearance came in table order and every
-    /// table entry appeared but, in a snapshot (`snapshot`), its frontier-only sessions after them
-    /// in ascending order (§3.3 rule 1, §8); every commit entry's base is its smallest counter
-    /// seen.
-    pub(crate) fn check_tables(&mut self, snapshot: bool) -> bool {
-        let Some(c) = self.check.as_ref() else { return false };
-        let seen = usize::try_from(c.next - 1).unwrap_or(usize::MAX);
-        let rest = self.sources.get(seen..).unwrap_or_default();
-        let sessions: Vec<Session> = rest.iter().filter_map(Source::as_session).collect();
-        let rest_ok = rest.is_empty() || (snapshot && sessions.len() == rest.len() && sessions.is_sorted_by(|a, b| a < b));
-        !c.bad && rest_ok && c.min.iter().zip(&self.commits).all(|(m, e)| *m == e.base)
-    }
-
-    /// A snapshot's frontier-only sessions (§3.3 rule 1, §8), after the collecting pass: each
+    /// A snapshot's frontier-only sessions (§8), after the collecting pass: each
     /// session `fr` lists that the fragment does not, at the table's end in ascending order.
     pub(crate) fn add_frontier_sessions(&mut self, fr: &Frontiers) {
         for s in fr.sessions.keys() {
@@ -592,15 +425,10 @@ impl<'p> Enc<'p> {
         p.finish(self.sink(), out)
     }
 
-    /// Notes the source of dot `d` where `dot` would, writing nothing.
-    pub(crate) fn note_dot(&mut self, d: &Dot) {
-        self.note(&d.src);
-    }
-
     /// `Dot := ctr | [Src, ctr]`.
     pub fn dot(&mut self, out: &mut Vec<u8>, d: &Dot) {
-        self.note(&d.src);
         if self.collecting {
+            self.note_source(&d.src);
             return put_uint(out, 0);
         }
         if d.src == self.own {
@@ -623,8 +451,8 @@ impl<'p> Enc<'p> {
     /// `Ci` of stamp `s`, and its counter where it is not the commit's base (the array form).
     fn stamp_parts(&mut self, s: &Stamp) -> (u64, Option<u64>) {
         let own_commit = self.is_own(s);
-        self.note(&s.dot.src);
         if self.collecting {
+            self.note_source(&s.dot.src);
             if !own_commit {
                 // while collecting, `commit_idx` holds positions in `commits`
                 let key = (s.ts, s.dot.src.clone());
@@ -643,9 +471,6 @@ impl<'p> Enc<'p> {
         } else {
             let ci = self.commit_idx.get(&(s.ts, s.dot.src.clone())).copied().unwrap_or(0);
             let base = ci.checked_sub(1).and_then(|i| self.commits.get(i as usize)).map_or(0, |c| c.base);
-            if let Some(c) = self.check.as_mut() {
-                c.counter(ci, s.dot.ctr);
-            }
             (ci, base)
         };
         (ci, (s.dot.ctr != base).then_some(s.dot.ctr))
@@ -700,20 +525,18 @@ impl<'p> Enc<'p> {
         })
     }
 
-    /// Wire order of dots for sorting element, entry and run arrays (§3.3 rule 2): §2.2 order,
-    /// except that the delta's own commit-form source sorts below every other commit, since a
-    /// writer does not know its commit ID while encoding.
+    /// Wire order of dots (`wire_dot_order`).
     pub(crate) fn dot_order(&self, a: &Dot, b: &Dot) -> Ordering {
-        crate::stamp::dot_cmp(a, b, &|x, y| self.src_order(x, y))
+        wire_dot_order(&self.own, a, b)
     }
 
-    /// The entries of `m` in wire order (§3.3 rule 2).
+    /// The entries of `m` in wire order (§3.3 Order).
     pub fn sorted<'m, T>(&self, m: &'m BTreeMap<Dot, T>) -> Vec<(&'m Dot, &'m T)> {
         self.sorted_by(m, |d| d)
     }
 
-    /// The entries of `m`, keyed by something holding a dot (`dot`), in wire order (§3.3 rule
-    /// 2): by dot, then in `m`'s order.
+    /// The entries of `m`, keyed by something holding a dot (`dot`), in wire order (§3.3
+    /// Order): by dot, then in `m`'s order.
     pub fn sorted_by<'m, K: Ord, T>(&self, m: &'m BTreeMap<K, T>, dot: impl Fn(&K) -> &Dot) -> Vec<(&'m K, &'m T)> {
         let mut v: Vec<(&K, &T)> = m.iter().collect();
         if matches!(self.own.kind(), SourceKind::Commit(_)) {
@@ -722,22 +545,22 @@ impl<'p> Enc<'p> {
         v
     }
 
-    /// Order of non-`Derived` sources with the own commit-form source first among commits.
-    fn src_order(&self, a: &Source, b: &Source) -> Ordering {
-        if !matches!(self.own.kind(), SourceKind::Commit(_)) || a == b {
-            return crate::stamp::base_cmp(a, b);
-        }
-        match (a.kind(), b.kind()) {
-            (SourceKind::Commit(_), SourceKind::Commit(_)) if *a == self.own => Ordering::Less,
-            (SourceKind::Commit(_), SourceKind::Commit(_)) if *b == self.own => Ordering::Greater,
-            _ => crate::stamp::base_cmp(a, b),
-        }
-    }
-
     /// Encodes a nested fragment.
     pub fn fragment(&mut self, out: &mut Vec<u8>, f: &Fragment) -> Result<(), Error> {
         crate::codec::encode_fragment(self, out, f)
     }
+}
+
+/// Wire order of dots for sorting element, entry and run arrays (§3.3 Order): §2.2 order, except
+/// that the delta's own commit-form source sorts below every other commit, since a writer does not
+/// know its commit ID while encoding.
+fn wire_dot_order(own: &Source, a: &Dot, b: &Dot) -> Ordering {
+    let commit = matches!(own.kind(), SourceKind::Commit(_));
+    crate::stamp::dot_cmp(a, b, &|x, y| match (x.kind(), y.kind()) {
+        (SourceKind::Commit(_), SourceKind::Commit(_)) if commit && x != y && x == own => Ordering::Less,
+        (SourceKind::Commit(_), SourceKind::Commit(_)) if commit && x != y && y == own => Ordering::Greater,
+        _ => crate::stamp::base_cmp(x, y),
+    })
 }
 
 /// Decoder context of one delta or snapshot.
@@ -747,11 +570,11 @@ pub struct Dec<'a> {
     range: CounterRange,
     kind: DeltaKind,
     sources: Vec<Source>,
+    /// `sources`, while the table is read: each once.
+    listed: HashSet<Source>,
     commits: Vec<CommitEntry>,
     interner: &'a mut Interner,
     pub(crate) pages: Option<&'a mut dyn PageSource>,
-    /// Pages fetched, with their links, for the canonical re-encode.
-    pub(crate) fetched: Vec<(Vec<u8>, osis_base::Link)>,
     /// Blobs of the pages read so far: each at most once.
     pub(crate) links_seen: std::collections::HashSet<osis_base::BlobId>,
     /// Fragment nesting, across pages.
@@ -785,7 +608,7 @@ impl<'a> Dec<'a> {
 
     pub(crate) fn new(cx: &DeltaCtx, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>) -> Dec<'a> {
         let own = interner.intern(&cx.own);
-        Dec { ts: cx.ts, own, range: cx.range, kind: cx.kind, sources: Vec::new(), commits: Vec::new(), interner, pages, fetched: Vec::new(), links_seen: Default::default(), depth: 0, streaming: None, checking: true }
+        Dec { ts: cx.ts, own, range: cx.range, kind: cx.kind, sources: Vec::new(), listed: HashSet::new(), commits: Vec::new(), interner, pages, links_seen: Default::default(), depth: 0, streaming: None, checking: true }
     }
 
     pub fn kind(&self) -> DeltaKind {
@@ -799,6 +622,11 @@ impl<'a> Dec<'a> {
     }
     pub fn ts(&self) -> Ts {
         self.ts
+    }
+
+    /// Wire order of dots (`wire_dot_order`).
+    pub(crate) fn dot_order(&self, a: &Dot, b: &Dot) -> Ordering {
+        wire_dot_order(&self.own, a, b)
     }
 
     /// The table's sources in order (after `codec::root_tables`).
@@ -833,12 +661,7 @@ impl<'a> Dec<'a> {
             Dot::new(self.own.clone(), Self::counter(v)?)
         } else {
             match v.as_list().map(List::tuple) {
-                Some(Some([s, c])) => {
-                    if as_uint(s)? == 0 {
-                        return Err(Error::Malformed("own dot in array form"));
-                    }
-                    Dot::new(self.src(s)?, Self::counter(c)?)
-                }
+                Some(Some([s, c])) => Dot::new(self.src(s)?, Self::counter(c)?),
                 _ => return Err(Error::Malformed("dot")),
             }
         };
@@ -870,7 +693,7 @@ impl<'a> Dec<'a> {
     pub fn stamp(&self, v: Item) -> Result<Stamp, Error> {
         let s = self.key_stamp(v)?;
         if self.kind == DeltaKind::Writer && (s.ts != self.ts || s.dot.src != self.own) {
-            // the commit table names only sibling keys' commits (§3.3 rule 7)
+            // the commit table names only sibling keys' commits (§3.3)
             return Err(Error::Malformed("foreign stamps in a writer's delta"));
         }
         if self.kind == DeltaKind::Writer && !self.range.contains(s.dot.ctr) {
@@ -888,15 +711,8 @@ impl<'a> Dec<'a> {
         } else {
             match v.as_list().map(List::tuple) {
                 Some(Some([ci, c])) => {
-                    let (ts, src, base) = self.commit(as_uint(ci)?)?;
-                    let ctr = Self::counter(c)?;
-                    if ctr == base {
-                        return Err(Error::Malformed("stamp in array form at its base"));
-                    }
-                    if ctr < base {
-                        return Err(Error::Malformed("stamp below its commit's base"));
-                    }
-                    Stamp::new(ts, src, ctr)
+                    let (ts, src, _) = self.commit(as_uint(ci)?)?;
+                    Stamp::new(ts, src, Self::counter(c)?)
                 }
                 _ => return Err(Error::Malformed("stamp")),
             }
@@ -936,13 +752,13 @@ impl<'a> Dec<'a> {
                 }
             }
             (None, Some(Some([i, c]))) => {
-                // a Derived source names an earlier entry or own (§3.3 rule 1)
+                // a Derived source names an earlier entry or own (§3.2)
                 let dot = Dot::new(self.src(i)?, Self::counter(c)?);
                 Source::derived(dot).ok_or(Error::Malformed("Derived of a Derived source"))?
             }
             _ => return Err(Error::Malformed("source")),
         };
-        if src == self.own || self.sources.contains(&src) {
+        if src == self.own || !self.listed.insert(src.clone()) {
             return Err(Error::Malformed("repeated source"));
         }
         let src = self.interner.intern(&src);
@@ -952,9 +768,7 @@ impl<'a> Dec<'a> {
 
     /// Reads one `Commits` entry `[Src, dwall, logical, base]` (§3.2), in table order: `Src`
     /// ascending, within one `Src` strictly ascending `ts`, `dwall` from that `Src`'s previous
-    /// entry (`last`: the previous entry's `Src`, wall and `ts`). A writer's delta lists only its
-    /// sibling keys' commits (§3.3 rule 7, checked per stamp; the re-encoding drops unused
-    /// entries).
+    /// entry (`last`: the previous entry's `Src`, wall and `ts`).
     pub(crate) fn add_commit(&mut self, e: Item, last: &mut Option<(u64, u64, Ts)>) -> Result<(), Error> {
         let Some([s, dwall, logical, base]) = as_array(e)?.tuple() else { return Err(Error::Malformed("commit entry")) };
         let si = as_uint(s)?;
@@ -986,8 +800,8 @@ impl<'a> Dec<'a> {
         self.commits.len()
     }
 
-    /// Reads the `Facts` entry (§8) of `Commits` entry `k` into `out`. One a `Derived` source's
-    /// entry states otherwise than its origin's is refused by the re-encoding.
+    /// Reads the `Facts` entry (§8) of `Commits` entry `k` into `out`. Bad input: one that
+    /// states otherwise than another of its commit (a `Derived` source's entry and its origin's).
     pub(crate) fn add_fact(&self, k: usize, f: Item, absorbed: &BTreeMap<CommitId, Tid>, out: &mut Facts) -> Result<(), Error> {
         let c = self.commits.get(k).ok_or(Error::Malformed("facts not one per commit entry"))?;
         let (by, purge_author) = match f.as_list().map(List::tuple) {
@@ -1005,24 +819,11 @@ impl<'a> Dec<'a> {
             osis_base::PurgeBy::AuthorOrAdmin => Some(purge_author.or(author).ok_or(Error::Malformed("fact naming no purge author"))?),
             _ => None,
         };
-        out.insert((c.ts, src), Fact { by, purge_author, on_replace });
+        let fact = Fact { by, purge_author, on_replace };
+        if out.insert((c.ts, src), fact).is_some_and(|f| f != fact) {
+            return Err(Error::Malformed("two facts of one commit"));
+        }
         Ok(())
-    }
-
-    /// An encoder in check mode over this delta's tables (`stream`): streamed positions
-    /// `streams`, the pages fetched so far given back by `Replay`.
-    pub(crate) fn checker(&mut self, cx: &DeltaCtx, streams: BTreeMap<Vec<crate::paging::Step>, Vec<u8>>) -> Enc<'static> {
-        let mut enc = Enc::new(cx, None);
-        enc.collecting = false;
-        enc.src_idx = self.sources.iter().enumerate().map(|(i, s)| (s.clone(), i as u64 + 1)).collect();
-        enc.sources = self.sources.clone();
-        enc.commit_idx = self.commits.iter().enumerate().map(|(i, c)| ((c.ts, c.src.clone()), i as u64 + 1)).collect();
-        enc.commits = self.commits.clone();
-        let mut replay = Replay::new(self.pages.as_ref().map_or_else(crate::page::PageParams::wire, |p| p.params()));
-        replay.extend(std::mem::take(&mut self.fetched));
-        let min = vec![u64::MAX; self.commits.len()];
-        enc.check = Some(Box::new(Check { next: 1, min, bad: false, log: Some(Vec::new()), track: Track::new(), streams, replay }));
-        enc
     }
 
     /// Announces the step to the fragment decoded next (`Track`).
@@ -1037,7 +838,7 @@ impl<'a> Dec<'a> {
         }
     }
 
-    /// Decodes a nested fragment (no own reset on a register, §3.3 rule 7).
+    /// Decodes a nested fragment (no own reset on a register, §3.3).
     pub fn fragment(&mut self, v: Item) -> Result<Fragment, Error> {
         crate::codec::decode_fragment(self, v, false)
     }
@@ -1077,7 +878,7 @@ mod tests {
         crate::codec::root_tables(dec, s, c)
     }
 
-    /// §3.2, §3.3 rule 1: tables in order of first appearance, commits grouped by `Src` then
+    /// §3.2, §3.3: tables in order of first appearance, commits grouped by `Src` then
     /// `ts` with delta-coded wall times and bases; bare forms where possible; decoding inverts.
     #[test]
     fn tables_round_trip() {
@@ -1133,7 +934,7 @@ mod tests {
         }
     }
 
-    /// §2.3, §3.3 rule 7: writer deltas carry own write stamps in `[lo, hi)` and own dots below
+    /// §2.3, §3.3: writer deltas carry own write stamps in `[lo, hi)` and own dots below
     /// `hi`; the commit table serves only sibling keys.
     #[test]
     fn writer_rejections() {
@@ -1143,7 +944,6 @@ mod tests {
         let mut dec = Dec::new(&cx, &mut interner, None);
         assert_eq!(with(&Value::Int(0), |i| dec.stamp(i)).unwrap().dot.ctr, 5);
         assert_eq!(with(&Value::List(vec![Value::Int(0), Value::Int(6)]), |i| dec.stamp(i)).unwrap().dot.ctr, 6);
-        assert!(with(&Value::List(vec![Value::Int(0), Value::Int(5)]), |i| dec.stamp(i)).is_err()); // not bare
         assert!(with(&Value::List(vec![Value::Int(0), Value::Int(7)]), |i| dec.stamp(i)).is_err()); // above hi
         assert!(with(&Value::Int(1), |i| dec.stamp(i)).is_err());
         assert!(with(&Value::Int(2), |i| dec.dot(i)).is_ok());
@@ -1155,7 +955,7 @@ mod tests {
         assert_eq!(with(&Value::Int(1), |i| dec.key_stamp(i)).unwrap().ts, ts(1, 0));
     }
 
-    /// §3.3 rule 2 clarification: the own commit-form source sorts below other commits.
+    /// §3.3 clarification: the own commit-form source sorts below other commits.
     #[test]
     fn own_commit_sorts_first() {
         let own = Source::commit(CommitId([0xff; 32]));

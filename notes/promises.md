@@ -62,7 +62,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [no-taking-back] **A revoked reader stops reading new content once someone who knows rotated and a writer wrote**: holds except revoked-party-reads-until-actors-rotate, revoke-undoes-grants-on-things-not-synced (an actor whose making was cut tells its revokes to nobody), a-grant-kept-back-and-named-counts (who was revoked brings in another).
 
 ## CRDT (spec/crdt.md)
-- [byte-identical] **Two implementations encode and read any state alike, byte for byte**: holds.
+- [read-alike] **Two implementations read any delta or snapshot alike, however its writer encoded it**: holds.
 - [join-laws] **Order, duplication and partial receipt do not matter** (§1): holds except reach-page-linked-twice.
 - [removal-final] **Removal is final** (§1): holds.
 - [crdt-ops] **Operations do what §5 says**: holds except seq-paste-index-row-start.

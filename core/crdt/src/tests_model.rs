@@ -4,11 +4,11 @@
 //! join, spec/crdt.md §4, §5, §7), the wire (delta and snapshot bytes, both decoders, §3), strip
 //! (§4.7) and un-merge (§4.6), honest and hostile.
 
-use crate::codec::{decode_delta, decode_snapshot, encode_delta, encode_snapshot};
+use crate::codec::{decode_snapshot, encode_delta, encode_snapshot};
 use crate::fragment::Fragment;
 use crate::seq::SeqContent;
 use crate::stamp::{Dot, Interner};
-use crate::testutil::{MCommit, check_lin, frag, history_twins, history_with, mapply, node, ostate, sink_no_seq, snapshot, source, value};
+use crate::testutil::{MCommit, check_lin, delta_reads_as_the_model, frag, history_twins, history_with, mapply, node, ostate, sink_no_seq, snapshot, snapshot_reads_as_the_model, source, value};
 use crate::tests_seq::{as_carried, map_of_text};
 use crate::testutil::{joined, snap_cx, writer_cx};
 use crate::wire::{Delta, Frontiers, Snapshot};
@@ -123,7 +123,7 @@ fn case(k: u64) -> (crate::testutil::SeedRng, Case) {
             let srcs = vec![MSource::session(1, 0), MSource::session(1, 0), MSource::session(2, 0)];
             // a forged copy reaches a node as bytes (a snapshot: a twin's delta may carry its
             // twin's dots): each delta as the wire carries it, one it cannot carry dropped as bad
-            // input (a position write stamped with its element's dot, §3.3 rule 5)
+            // input (a position write stamped with its element's dot, §3.3)
             let carried = |d: &MFrag| crdt_model::wire::decode_snapshot(&crdt_model::wire::encode_snapshot(d, &[], [3; 16], &mut snap_mcx()), &mut snap_mcx()).ok().map(|x| x.0);
             (from(history_twins(&mut r, &types, srcs, rounds)).into_iter().filter_map(|(d, w)| Some((carried(&d)?, w))).collect(), false)
         }
@@ -354,34 +354,27 @@ fn snap_mcx() -> Ctx {
     Ctx::new(1 << 40, MSource::session(250, 0), 1)
 }
 
-/// A snapshot of `st` with `mfr` encodes like the model's and decodes alike through both
-/// decoders, reading as `st` unless `twins` (a forged state may hold one dot under two stamps,
+/// A snapshot of `st` with `mfr` decodes alike through both decoders, in whatever form
+/// (`snapshot_reads_as_the_model`), reading as `st` unless `twins` (a forged state may hold one dot under two stamps,
 /// which no snapshot carries: rejected, or decoded with one of them), back to `st` as carried
 /// when `honest`; so does one of `st` stripped of `gone`'s
 /// dots (§4.7: their writes removed), whose strip
 /// equals the model's.
 fn snapshots(st: &MFrag, mfr: &[(MSource, u64)], gone: &Gone, honest: bool, twins: bool) {
     let check = |st: &MFrag, mfr: &[(MSource, u64)], what: &str| {
-        let msnap = crdt_model::wire::encode_snapshot(st, mfr, [3; 16], &mut snap_mcx());
         let mut frontiers = Frontiers::default();
         for (s, c) in mfr {
             assert!(frontiers.insert(&source(s), *c), "a session frontier");
         }
         let s = Snapshot { nonce: [3; 16], frontiers, ..snapshot(&frag(st)) };
         let sbytes = encode_snapshot(&s, &snap_cx(), None).unwrap();
-        assert_eq!(sbytes, msnap, "{what} snapshot bytes equal the model's");
-        let mback = crdt_model::wire::decode_snapshot(&sbytes, &mut snap_mcx()).map(|x| frag(&x.0));
-        let back = decode_snapshot(&sbytes, &snap_cx(), &mut Interner::new(), None);
-        assert_eq!(back.as_ref().ok().map(|b| &b.fragment), mback.as_ref().ok(), "{what} snapshot decodes as the model's (errors: ours {:?}, model's {:?})", back.as_ref().err(), mback.as_ref().err());
+        let back = snapshot_reads_as_the_model(&sbytes, st, mfr);
         if !twins {
-            let back = back.as_ref().unwrap_or_else(|e| panic!("{what} snapshot decodes: {e:?}"));
+            let back = back.as_ref().unwrap_or_else(|| panic!("{what} snapshot decodes"));
             assert_eq!(back.fragment.read(), s.fragment.read(), "{what} snapshot read");
         }
         if honest {
-            let mut back = back.unwrap();
-            // none given: each carried commit's is written as `Fact::ADMIN`
-            (back.frontiers, back.facts) = (back.frontiers.without_zeros(), Default::default());
-            assert_eq!(back, Snapshot { fragment: as_carried(&s.fragment), ..s.clone() }, "{what} snapshot round trip");
+            assert_eq!(back, Some(Snapshot { fragment: as_carried(&s.fragment), ..s.clone() }), "{what} snapshot round trip");
         }
     };
     check(st, mfr, "a");
@@ -398,8 +391,8 @@ fn snapshots(st: &MFrag, mfr: &[(MSource, u64)], gone: &Gone, honest: bool, twin
     check(&mst, &[], "a without the gone writes");
 }
 
-/// Every writer's delta encodes like the model's and decodes back to itself under the writer's
-/// header; after each delta, `snapshots` of the state so far (with the writer's frontier where it
+/// Every writer's delta decodes back to itself under the writer's header, in whatever form
+/// (`delta_reads_as_the_model`); after each delta, `snapshots` of the state so far (with the writer's frontier where it
 /// has one, for the sources in its fragment, §8).
 fn wire(c: &Case) {
     let mut state = None;
@@ -411,13 +404,8 @@ fn wire(c: &Case) {
             snapshots(st, &[], &c.gone, c.honest, c.mode == Mode::Twins);
             continue;
         };
-        let mbytes = crdt_model::wire::encode_delta(d, [7; 16], &mut Ctx::new(w.ts, w.source.clone(), w.lo));
-        let cx = writer_cx(w);
-        let ours = Delta { nonce: [7; 16], fragment: frag(d) };
-        let bytes = encode_delta(&ours, &cx, None).unwrap();
-        assert_eq!(bytes, mbytes, "delta bytes equal the model's");
-        let back = decode_delta(&bytes, &cx, &mut Interner::new(), None).unwrap();
-        assert_eq!(back, ours, "delta round trip");
+        let bytes = encode_delta(&Delta { nonce: [7; 16], fragment: frag(d) }, &writer_cx(w), None).unwrap();
+        delta_reads_as_the_model(&bytes, d, w);
         let mut fr = crdt_model::received::Received::default();
         fr.add(&w.source, 1, w.hi());
         let traced = crate::codec::whole_sources(&frag(st), &snap_cx()).unwrap();
@@ -568,12 +556,12 @@ fn supersedes_as_the_models() {
     }
 }
 
-// promise: byte-identical
+// promise: read-alike
 /// `wire` over every mode's histories: each writer's delta, and snapshots of the state after it,
-/// encode to the bytes of the reference model (core/test/crdt-model, spec/crdt.md implemented
-/// apart) and decode back to themselves.
+/// as this crate and as the reference model (core/test/crdt-model, spec/crdt.md implemented apart)
+/// write them, decode at both to themselves.
 #[test]
-fn deltas_and_snapshots_encode_as_the_models() {
+fn deltas_and_snapshots_read_as_the_models() {
     for k in 0..20 {
         wire(&case(k).1);
     }
@@ -864,7 +852,7 @@ fn resets_anywhere_and_at_positions() {
 }
 
 /// A map dot whose records' top-2 position writes push a text element's creation out of `pos` in
-/// the record holding the creation: its snapshot implies that position write again (§3.3 rule 5),
+/// the record holding the creation: its snapshot implies that position write again (§3.3),
 /// and both decoders take it back to the state, the creation held (§5.6, §5.7).
 #[test]
 fn implied_creation_pos_decodes_back() {
@@ -901,7 +889,7 @@ fn implied_creation_pos_decodes_back() {
     assert_eq!(frag(&model.0), f, "the model's decoder too");
 }
 
-/// §3.3 rule 7, §2.1, §7: a position write or a flag write on a register
+/// §3.3, §2.1, §7: a position write or a flag write on a register
 /// write `s`'s embedded char stamped with `s`'s dot (at `s` itself: the one stamp at or above the
 /// register write's reset and below the char's creation, so beaten by it there and lost from the
 /// element's top-2 when the join cuts the creation as a losing copy's, an order-dependent join)

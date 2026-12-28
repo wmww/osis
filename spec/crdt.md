@@ -1,12 +1,12 @@
 # CRDT
-> Summary: How aspect state merges: stamps and dots, the delta grammar and its one byte form, join, prune and presence, un-merge, gone writes, death of a write, each merge encoding's state, read and ops, sequence placement, encoding slots, paging and snapshot deltas, structural diff.
+> Summary: How aspect state merges: stamps and dots, the delta grammar and what a reader takes, join, prune and presence, un-merge, gone writes, death of a write, each merge encoding's state, read and ops, sequence placement, encoding slots, paging and snapshot deltas, structural diff.
 
 **Principle:** one merge rule: every write carries a stamp, the later stamp wins, and a reset prunes every older write below it; join is a lattice.
 
 ## Properties
 - **Convergence**: a state is the join of the writes held, and join is commutative, associative and idempotent, so the order, duplication and partial receipt of deltas do not matter.
 - **Function of the valid writes held**: every read is a function of the writes a node holds, less those of invalid deltas and gone ones (§4.6, §4.7). A node that held and removed a write reads as one that never held it.
-- **One byte form**: any two implementations encode a state, delta or snapshot byte-identically (up to a delta's nonce and its pages' blob IDs and keys) and read it identically. A delta carries nothing its own join would drop.
+- **One reading**: any two implementations read a state, delta or snapshot alike, whichever of its encodings its writer chose (§3.3). A delta carries nothing its own join would drop.
 - **Removal is final**: a removed map entry or sequence element never shows again; only a new creation does.
 - **No schema at join**: fragments say their encoding; a position written under several encodings keeps each and reads one (§7).
 - **Any size**: a delta, state or snapshot of any size pages into blobs of bounded items (§8).
@@ -52,7 +52,7 @@ A delta's writes take counters from the range `[lo, hi)` of its source, its head
 - **Commit-level writes** are register values, fragment and element resets, flag writes, case writes and presence writes. All have the **delta stamp** `(ts, source, lo)`. A delta holds at most one per register. Against the delta's own reset they win by `>=` (§4.2).
 - **Creations and position writes** are sequence, set and map element creations, bag contributions and position writes (§6.1). Each takes its own counter, the next in op order from `lo`. The first creation shares `lo` with the delta stamp; the two meet only as a text element's char register, where a flag write wins the tie (§5.7).
 - `hi = max(lo + 1, last counter + 1)`: every delta takes at least one counter.
-- A reader checks that every own-source write lies in `[lo, hi)`, that every commit-level write has the delta stamp, and that every own-source dot used as an element identity or anchor is in `[lo, hi)`, created here, or below `lo`. A counter repeated is not rejected for that: it joins by copy order (§4.1). One write in several records of a map dot is (§3.3 rule 7 Prune).
+- A reader checks that every own-source write lies in `[lo, hi)`, that every commit-level write has the delta stamp, and that every own-source dot used as an element identity or anchor is in `[lo, hi)`, created here, or below `lo`. A counter repeated is not rejected for that: it joins by copy order (§4.1). One write in several records of a map dot is (§3.3 Pruned).
 - **Attribution**: a write belongs to the delta whose range holds its dot, and to that commit's author; an element's or entry's creation is its dot's. In commit form that delta is the commit's delta on the aspect. A `Derived` dot's write belongs to its underlying dot's delta.
 
 ### 2.4 What merge reads from the header
@@ -87,13 +87,13 @@ Deltas and snapshots are osis canonical CBOR (spec/data-model.md §5). A **delta
 ```
 Delta    := [nonce, Sources, Commits, Fragment]
 Snapshot := [nonce, Sources, Commits, Fragment, Frontiers, Absorbed, Facts]   ; §8
-Sources  := [Source*]                    ; foreign sources (§3.3 rule 1); each root table may be paged: [Link+], §8
+Sources  := [Source*]                    ; foreign sources; each root table may be paged: [Link+], §8
 Source   := bytes(31) | bytes(32) | [Src, ctr]   ; Session tid ‖ nonce | Commit ID | Derived of a Session or Commit dot
 Commits  := [[Src, dwall, logical, base]*]
 Src      := uint                         ; index into Sources; 0 = own (session form: the session; commit form: this commit), never stored
 Ci       := uint                         ; commit index: 0 = this commit, i = Commits entry i
 Dot      := ctr | [Src, ctr]             ; ctr alone: own source
-Stamp    := Ci | [Ci, ctr]               ; Ci alone: that commit's base counter (own: lo)
+Stamp    := Ci | [Ci, ctr]               ; Ci alone: counter = that commit's base (own: lo)
 R        := Opt(Stamp)                   ; reset
 W        := Opt(Stamp)                   ; explicit presence write, §4.3
 Anchor   := 0 | Dot                      ; 0 = HEAD
@@ -117,80 +117,65 @@ Content  := string | [Fragment*] | []    ; text | list | none
 PosW     := [i, Stamp, Anchor] | [i, Stamp, Anchor, Stamp]   ; 0 ≤ i < n; the fourth: a sibling key (§5.7)
 FlagW    := [i_from, i_to, Stamp, bool] | [i_from, i_to, Stamp, false, string]   ; 0 ≤ i_from ≤ i_to < n; the string: an undelete's chars (text)
 ```
-- **Commits** lists every commit other than this one whose stamps the fragment holds, as `(ts, source)`, ascending by `Src`, then by ts. `Src` 0 entries are the writer's own earlier commits.
+- **Commits** lists the commits other than this one whose stamps the fragment holds, as `(ts, source)`, ascending by `Src`, then by ts. `Src` 0 entries are the writer's own earlier commits.
   - `dwall` is the difference of `wall_ms` to the previous entry of the same `Src`, and absolute for its first. `logical` is the low 16 bits of ts.
-  - `base` is the least counter among that commit's stamps in this delta, creations named by segments and entry `Ci`s included. A stamp whose counter is its commit's base is written as the bare index.
+  - `base` is the counter a bare `Ci` stands for, best the one most of the commit's stamps have.
   - Index 0 is this commit, `(header ts, own, lo)`; every commit-level write and the first creation are stamped so.
   - A writer's stamps are all its own, so only commits its sibling keys name (§5.7) are in its table. A snapshot's names every commit it carries writes of.
 - **Runs.** A run describes elements `e_i` with dots `(first.source, first.ctr + i)`, `0 ≤ i < n`.
   - A run with a `Creation` creates its elements: segment `[Ci, k]` gives its `k` elements the creation stamp `(ts(Ci), first.source, first.ctr + i)`. `e_0` anchors at `Anchor`, each later `e_i` at `e_{i-1}`.
   - A run without one carries writes on elements created elsewhere.
-  - `Content` lists, in order, the content of the elements that **carry content** once the run's `FlagW` apply, `[]` where none does. In text these are the elements the run creates that are not deleted (§5.7), with their creation's char, one Unicode scalar value each, as one string; `[]` there also stands for creations whose chars the writer dropped under a winning flag. In a list they are those with a non-empty fragment (§4.2); a list run is uniform in this (§3.3 rule 3), so it has 0 or `n` fragments.
+  - `Content` is `[]`, no element carrying any, or lists in order: in text the creation's char of each element the run creates that is not deleted (§5.7) once the run's `FlagW` apply, one Unicode scalar value each, as one string; in a list a non-empty fragment (§4.2) per element.
   - `PosW` are position writes other than the creation.
   - `FlagW` are text flag writes, an undelete's with its chars, and list element resets, `true` only.
 - **Creation stamps.** A map entry's creation is a write stamped `(ts, entry dot)`. Its record names the commit by `Ci`, unless it is this commit's own: an own-source dot in `[lo, hi)` with a fragment. So a writer never writes an entry `Ci`, and a snapshot carries the creation ts of every entry it holds whose creation survives. A sequence element's creation ts is its segment's commit's. A set or bag element's is its value register's stamp, which only its creation writes (§5.5).
 - **Keys.** A map record is identified by its dot and its key. A creation and nested writes sit in records carrying the key; a removal does only in a role aspect (spec/data-model.md §9), and elsewhere is the dot's keyless record (§5.6). A set element has no key: its value is a `Register`.
 
-### 3.3 Canonical rules
-1. **Tables.**
-   - `Sources` lists the foreign sources in order of first appearance in the `Fragment`'s canonical encoding, stamps and dots alike, and nothing else. Pages count expanded in place, in link order; list runs as if not cut by content size (rule 3). A `Derived` source is preceded by its underlying source.
-   - A snapshot's `Sources` then lists each `Session` source its `Frontiers` name that the fragment does not, ascending by bytes.
-   - `Commits` holds exactly the commits other than this one with stamps in the fragment.
-   - A `Dot` or `Stamp` takes the bare form whenever it can.
-2. **Order.**
-   - Elements, entries and runs sort by dot: by source as in §2.2, a commit-form delta's own source below every commit ID, then by counter.
-   - Entries of one dot sort keyless first, then by the key's canonical bytes, a link key by its bytes. Each (dot, key) appears at most once.
-   - `PosW` sort by `i`, then stamp descending.
-   - `FlagW` sort by `(i_from, Stamp)`. Their ranges never overlap and are maximal: adjacent elements with one flag write, both carrying a char or neither, are one range.
-   - Segments are in element order, adjacent equal `Ci` merged.
-   - Maps sort by canonical key bytes, as every osis map.
-3. **Runs** are maximal, up to `MAX_RUN` elements. An element **carries something** when, in text, it is deleted or has a char, and in a list, it has a reset or a non-empty fragment.
-   - A creation run extends over consecutive dots of one source while each element's creation is held, `e_i` was created anchored at `e_{i-1}`, all alike carry something and, in a list, all alike have a non-empty fragment or not.
-   - Another run extends over consecutive dots with no creation and no position writes, the same flag write or element reset, and the same "carries something" and non-empty fragment.
-   - A list run is then cut after each element at which its `Content` fragments since the last cut reach `CHUNK_MAX` bytes, counted as encoded, links included. Each later piece of a creation run is one anchored at the previous element. A cut does not restart the `MAX_RUN` count.
-4. **Presence and slots.** `W` is encoded whenever the state holds a surviving explicit presence write (§4.3). A position with one slot is that slot, never a `Slots` (§7).
-5. **Pruned.** A fragment carries no write that another write of the same delta implies or that its prune drops, and a reader holds a delta as its pruned form.
-   - A snapshot carries no content of deleted elements.
-   - A creation and its position write are one write, written as the `Creation` alone, also where `pos`'s top-2 leaves that position out (§5.7; in a map, over its dot's records).
-6. Own-source counters lie in the header range (§2.3).
-7. **Rejected.** A reader rejects a delta as bad input when it breaks a rule of §2.3 or §3.2, or in any case below.
-   - **Form**: it is not the canonical encoding of what it decodes to (rules 1–5, spec/data-model.md §5), or holds a `Src`, `Ci` or counter out of range or 0 where 1 is the least.
-   - **Runs**:
-     - a segment's commit of another source than the run's;
-     - a list run whose `Content` reaches `CHUNK_MAX` bytes before its last element;
-     - a `FlagW` `false` in a list;
-     - a `FlagW` string on a `true` write, or of another length than its range;
-     - a run carrying no write: no `Creation`, `Content`, `PosW` or `FlagW`;
-     - a text `Content` without a `Creation`, or one that is `""`;
-     - a non-empty `Content` of another length than the run's content-carrying elements;
-     - a `PosW` stamped with its element's dot, which is its creation (§2.1), or whose sibling key's ts is not below its stamp's.
-   - **Records**:
-     - a set, bag or map record carrying no write: no reset, no creation, a fragment absent or empty;
-     - a keyless map record carrying a creation or fragment;
-     - an entry `Ci` naming this commit, or a commit of another source than the entry's dot;
-     - outside a role aspect, a keyed record with a reset;
-     - a set or bag element whose fragment is not a `Register`, or whose register write has another source than the element's dot.
-   - **Value removals** (§5.5):
-     - one in a bag, or whose value is not a reference;
-     - `Seen` parts not ascending by first dot and apart: on one source, each starts above the previous one's last counter plus one;
-     - a part whose end, `ctr + n`, overflows.
-   - **Registers**: a `Register` carrying a reset other than at an aspect root or as a slot of a `Slots`.
-   - **`Slots`**:
-     - fewer than two slots, a first slot not a register, or slot encodings unsorted or repeated;
-     - a slot empty or adding nothing to the register's embedding;
-     - a slot its pruning (§4.2, §7) would change. What rule 5 leaves out, such as a deleted embedded char, does not count.
-   - **`Derived`**:
-     - a write stamped with a `Derived` source, other than a text element's creation and that creation as a position write;
-     - a position or flag write on an element of `Derived(d)` stamped with dot `d`;
-     - a text element created at `(ts, Derived(d), i)` under an effective reset (§4.2) below `(ts, d)`. At a `Slots` position, the effective reset includes its register write's stamp.
-   - **Core aspects** (spec/data-model.md §9), at positions their type declares:
-     - a fragment other than a `Register` or `Slots` of another encoding than its position's;
-     - a register value or map key the typed read refuses (spec/versioning.md §5), and so a link where spec/data-model.md §6 allows none;
-     - a case write naming an undeclared case.
-   - **Depth**: a fragment that, with every write it carries live, would read deeper than `MAX_VALUE_DEPTH` (spec/data-model.md §5) from the root. A struct, map or list adds a level, an enum or set two; a register its value's depth; a map key its depth below its map, a link counting as a leaf; a `Slots` its deepest slot's; pages count in place.
-   - **Prune**: a write, or a copy of one, that its prune (§4.2) would drop, a register's reset below its write included (§5.1). The records of one map dot prune each other across pages, so a write in two of them is one copy too many.
-   - **Size**: a durable delta whose root fragment or a page counts over `MAX_PAGE_ITEMS` (§8).
-   - **A delta that is no snapshot's**, holding a `Slots`, a creation run of a `Derived` source, a commit-level write not at the delta stamp, a foreign stamp other than a sibling key, or an entry `Ci`.
+### 3.3 What a reader takes
+A fragment has many encodings: how long its runs and flag ranges are, the order of its tables and where its pages are cut (§8) are the writer's choice, and no rule compares them. A reader rejects as bad input a delta that breaks a rule of §2.3, §3.2 or this section.
+- **Tables**: a source listed twice, this delta's own source, a `Derived` source before its underlying one or of another `Derived`, `Commits` out of order or naming this commit. An entry nothing names is no fault.
+- **Order**: items out of order or repeated, across pages too:
+  - elements, entries and runs ascend by dot: by source as in §2.2, a commit-form delta's own source below every commit ID, then by counter; a run starts after the last element of the one before;
+  - entries of one dot go keyless first, then by the key's canonical bytes, a link key by its bytes;
+  - `PosW` ascend by `i`, then descend by stamp;
+  - `FlagW` ascend and never overlap;
+  - maps ascend by canonical key bytes, as every osis map.
+- **Pruned**: a write, or a copy of one, that its prune (§4.2) would drop or another write of the delta implies: one below a reset, a register's reset below its write included (§5.1); a position write outside its element's top two (§5.7), or stamped with its element's dot, which is its creation; a write in two records of one map dot, in two pages too. A creation goes as the `Creation` alone, also where `pos`'s top-2 leaves its position out (in a map, over its dot's records). A reader holds a delta as its pruned form.
+- **Range**: a `Src`, `Ci` or counter out of range, or 0 where 1 is the least.
+- **Runs**:
+  - a segment's commit of another source than the run's;
+  - a `FlagW` `false` in a list;
+  - a `FlagW` string on a `true` write, or of another length than its range;
+  - a run carrying no write: no `Creation`, `Content`, `PosW` or `FlagW`;
+  - a text `Content` without a `Creation`;
+  - a `Content` other than `[]` of another length than §3.2 gives it, or holding an empty fragment;
+  - a `PosW` whose sibling key's ts is not below its stamp's.
+- **Records**:
+  - a set, bag or map record carrying no write: no reset, no creation, a fragment absent or empty;
+  - a keyless map record carrying a creation or fragment;
+  - an entry `Ci` naming this commit, or a commit of another source than the entry's dot;
+  - outside a role aspect, a keyed record with a reset;
+  - a set or bag element whose fragment is not a `Register`, or whose register write has another source than the element's dot.
+- **Value removals** (§5.5):
+  - one in a bag, or whose value is not a reference;
+  - `Seen` parts not ascending by first dot and apart: on one source, each starts above the previous one's last counter plus one;
+  - a part whose end, `ctr + n`, overflows.
+- **Registers**: a `Register` carrying a reset other than at an aspect root or as a slot of a `Slots`.
+- **`Slots`**:
+  - fewer than two slots, a first slot not a register, or slot encodings unsorted or repeated;
+  - a slot empty or adding nothing to the register's embedding;
+  - a slot its pruning (§4.2, §7) would change. A deleted embedded char, which no delta carries, does not count.
+- **`Derived`**:
+  - a write stamped with a `Derived` source, other than a text element's creation and that creation as a position write;
+  - a position or flag write on an element of `Derived(d)` stamped with dot `d`;
+  - a text element created at `(ts, Derived(d), i)` under an effective reset (§4.2) below `(ts, d)`. At a `Slots` position, the effective reset includes its register write's stamp.
+- **Core aspects** (spec/data-model.md §9), at positions their type declares:
+  - a fragment other than a `Register` or `Slots` of another encoding than its position's;
+  - a register value or map key the typed read refuses (spec/versioning.md §5), and so a link where spec/data-model.md §6 allows none;
+  - a case write naming an undeclared case.
+- **Depth**: a fragment that, with every write it carries live, would read deeper than `MAX_VALUE_DEPTH` (spec/data-model.md §5) from the root. A struct, map or list adds a level, an enum or set two; a register its value's depth; a map key its depth below its map, a link counting as a leaf; a `Slots` its deepest slot's; pages count in place.
+- **Size**: a durable delta of which the root or a page counts over `MAX_PAGE_ITEMS` (§8).
+- **A delta that is no snapshot's**, holding a `Slots`, a creation run of a `Derived` source, a commit-level write not at the delta stamp, a foreign stamp other than a sibling key, or an entry `Ci`.
 
 ## 4. Join, prune, presence
 
@@ -217,7 +202,7 @@ Every fragment has an **effective reset** `E = max(E_parent, own R)`, `-inf` wit
 A register is present iff it holds a surviving write. A composite (bag, struct, enum, set, map, sequence) is present iff its **presence stamp** survives: the greatest stamp of its explicit `W` and of every write inside it, but not of its own reset.
 - The writes inside it are its children's writes; element creations, a map entry's being its keyed record's; element resets, value removals and nested resets; case, position and flag writes.
 - A sequence creation counts iff it is valued (in text, its char is held; in a list, always), or its element has a flag write in text or is reset in a list.
-- Only `W` is stored; the rest is computed from the surviving writes, so a write going (§4.6, §4.7) can lower presence. A writer writes `W`, a commit-level write, only when creating or replacing a composite with no content writes in the delta, such as an empty set.
+- Only `W` is stored, and carried by every snapshot of the state; the rest is computed from the surviving writes, so a write going (§4.6, §4.7) can lower presence. A writer writes `W`, a commit-level write, only when creating or replacing a composite with no content writes in the delta, such as an empty set.
 - An aspect is present on a thing iff its root fragment is.
 
 ### 4.4 Read
@@ -364,7 +349,7 @@ A deleted element keeps its record (dot, `pos`, flag or element reset) until a r
 **Read**: the linearization (§6) of the live elements, as their content: in text one string, in a list each fragment's read.
 
 **Ops** are resolved against local state; index paths never go on the wire.
-- `insert(after: index|HEAD, items)`: one creation run `[k, n, [anchor, [[0, n]]], content, [], []]`, or several by §3.3 rule 3. The anchor is the element visually at `index`, `HEAD` for 0. The elements take dots `k…k+n-1`.
+- `insert(after: index|HEAD, items)`: one creation run `[k, n, [anchor, [[0, n]]], content, [], []]`, or several. The anchor is the element visually at `index`, `HEAD` for 0. The elements take dots `k…k+n-1`.
 - `delete(range)`: a record `[first, m, [], [], [], [[0, m-1, D, true]]]` per maximal run of consecutive dots. In a list, the element reset prunes their content below `D`.
 - `undelete(dots)`, text only: the same with `false`, each element's char, as it was before the undone delete, in the `FlagW` string. An element whose char the writer lacks cannot be shown again. A list element is restored by inserting its value again.
 - The **range** of a delete or move is the slice of the placement order (§6.1) from the first to the last visible element selected, deleted elements between them included. A move's range leaves out each element holding no position write: it stays on `END` (§6.2).
@@ -413,29 +398,30 @@ A register with no write embeds as reset `r`. Nothing else embeds.
 ## 8. Paging and snapshots
 Deltas, states and snapshots share one grammar, in which an element array, field map or root table too large for one blob is replaced by links to **pages**.
 - **Grammar**: these may be `[Link+]`, LINK-tagged values (spec/data-model.md §5): in `Bag`, `Set`, `Map` and `Seq` the element array; in `Struct` and `Enum` the field or payload map, each field one element; each root table, `Sources`, `Commits`, `Frontiers`, `Absorbed` and `Facts`, each entry one element. `Src` and `Ci` index tables with pages expanded in link order.
-- **When**: these are paged iff their plain CBOR, elements inline and nested positions as written, would exceed `PAGE_TARGET`; so it is decided bottom-up. Paging is required above and forbidden below. A relay-only commit's deltas (spec/commits.md §2) are never paged: each is bounded by its blob.
-- **Pages** split at content-defined boundaries over whole elements, and links to them go through as many levels of link pages as needed, every leaf page at one depth (exact rules: spec/wire.md §6). A page is a non-empty array of elements or map of consecutive fields, a link page `[Link+]`. One element over `CHUNK_MAX` is a page alone.
+- **When**: a writer pages an array whose plain CBOR, nested positions as written, would exceed `PAGE_TARGET`, and closes a list run once its `Content` reaches `CHUNK_MAX` bytes. A reader takes either form of any size. A relay-only commit's deltas (spec/commits.md §2) are never paged: each is bounded by its blob.
+- **Pages** hold whole elements, and links to them go through as many levels of link pages as needed (spec/wire.md §6). A page is a non-empty array of elements or map of consecutive fields, a link page `[Link+]`. One element over `CHUNK_MAX` is a page alone.
 - **Blobs**: pages are blobs under random keys, as chunks are (spec/data-model.md §6). A delta links each blob at most once, so equal pages are separate blobs; a reader rejects one linking a blob twice.
-- **Items**: a delta's `Fragment` and each of its pages and link pages count at most `MAX_PAGE_ITEMS` items: one for each CBOR head (of an integer, string, array, map, tag, `true`, `false` or float; a tag and its content apart, a map's keys and values each) and one more for each byte of a text string's content. A reader counts them from the heads before decoding the blob, and rejects a delta above the limit.
+- **Items**: a delta's array and each of its pages and link pages count at most `MAX_PAGE_ITEMS` items: one for each CBOR head (of an integer, string, array, map, tag, `true`, `false` or float; a tag and its content apart, a map's keys and values each) and one more for each byte of a text string's content. A reader counts them from the heads before decoding the blob, and rejects a delta above the limit.
 - **Join**: a reader holds every page before applying its commit's part (spec/commits.md §4). Every page's elements are keyed by dot, so pages can be joined one by one.
 
 ### Snapshots
 A **snapshot**'s delta stands for an aspect's state (spec/history.md §5). Beside the fragment, its tables tell what the writer had applied.
 - `Frontiers := [[Src, ctr]*]`, `Absorbed := [[bytes(32), tid]*]`, `Facts := [Fact*]`, `Fact := by | [by, tid]`.
-- **Sources** holds the sources that occur in the fragment (in a stamp, an element or entry dot, an anchor or a sibling key, tombstones included, §3.3 rule 1), and the own source of each session-form commit with a delta on the aspect that the writer holds. The writer holds a commit here while it holds a part of it, as its body or its leftover (spec/history.md §8), of any aspect and however judged; not one it holds the header of alone.
+- **Sources** holds the sources that occur in the fragment (in a stamp, an element or entry dot, an anchor or a sibling key, tombstones included), and the own source of each session-form commit with a delta on the aspect that the writer holds. The writer holds a commit here while it holds a part of it, as its body or its leftover (spec/history.md §8), of any aspect and however judged; not one it holds the header of alone.
 - **Applied**, here, are the writes of a valid delta that is joined, that a held valid snapshot's tables reach, whose writes are gone at the writer, or that has an expiry and is not received. Not applied are those of a delta that is invalid, or otherwise not received (spec/commits.md §4), such as a pending commit's.
 - **Frontiers** holds one entry per `Session` source of `Sources`, in table order: `ctr` ≥ 0 is the greatest counter up to which the writer has applied all that source's writes in this aspect. 0 says it applied none contiguously.
-- **Absorbed** lists every commit-form commit whose writes in this aspect the writer has applied, and whose source occurs in the fragment or that the writer holds with a delta on the aspect: the commit ID, then its author's 15-byte tid, sorted by ID.
+- **Absorbed** lists every commit-form commit whose writes in this aspect the writer has applied, and whose source occurs in the fragment or that the writer holds with a delta on the aspect: the commit ID, once, then its author's 15-byte tid.
 - **Absence**: a commit the tables do not name left no write in the fragment. A reader takes it for that, never for "not received". Neither table is a receipt (spec/validity.md §1.7): they serve covering (spec/history.md §5).
 - **Facts** holds one entry per `Commits` entry, in table order: what that commit's writes are judged by where its header is not held, by a purge (spec/history.md §8) and for purge on replace (spec/history.md §3).
   - `by` is the `by` of the commit's delta on this aspect (spec/wire.md §4): its purge-by and whether it is purged on replace. Under `author_or_admin` the entry adds the commit's purge author (spec/history.md §2) where that is not its author, a session's tid or the tid its `Absorbed` entry names. A `Derived` source's entry is that of its underlying source's commit.
   - Statements about one commit **join**: purged on replace where either says so; purge-by `writer` gives way to the other's; two equal ones stay; any other two give `admin`.
   - A writer states the join of what it holds stated of the commit: by its header, and by the `Facts` of every held valid snapshot of the aspect carrying its writes.
 - Bad input:
+  - a commit twice in `Absorbed`;
   - a `Frontiers` entry missing, repeated, out of order or naming a source of another kind;
   - a stamp whose ts is above the snapshot's own;
   - a `Facts` `by` that is none of spec/wire.md §4;
-  - a `Facts` purge author equal to the author or beside another purge-by than `author_or_admin`, or none there where `Absorbed` does not name the author.
+  - a `Facts` purge author equal to the author or beside another purge-by than `author_or_admin`, or none there where `Absorbed` does not name the author, or two entries of one commit (a `Derived` source's and its origin's) stating otherwise.
 
 **Values**: a snapshot's copy of a value never outlives the value. So an aspect with writes that expire takes several snapshots: one without an expiry, and one for each time writes end at.
 - **Without an expiry**, a snapshot carries its writer's state as it reads once every write with an end has ended: the join of the bodies the writer holds, each without the writes of a delta with an expiry, expired or not, those it holds only from snapshots with an expiry, and those gone at it (§4.7). A write whose delta's header it holds is judged by that delta; one a body without an expiry carries does not end. It carries the live content of every other delta, whatever its purge-by.

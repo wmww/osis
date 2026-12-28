@@ -318,7 +318,7 @@ pub(crate) fn overlay(acc: Seq, d: Seq, w: &Writer) -> Seq {
                 };
             }
         } else if text && el.deletes() {
-            // a deleted char is never carried (§3.3 rule 5)
+            // a deleted char is never carried (§3.3)
             el.content = SeqContent::None;
             el.undel = None;
         }

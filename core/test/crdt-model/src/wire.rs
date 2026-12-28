@@ -8,10 +8,8 @@ use std::collections::BTreeMap;
 
 /// Deepest value nesting (spec/data-model.md §5).
 pub const MAX_VALUE_DEPTH: usize = 64;
-/// Runs never exceed this many elements (§3.3 rule 3).
+/// Runs never exceed this many elements (§3.2).
 pub const MAX_RUN: usize = 1 << 12;
-/// A list run closes once its content reaches this many bytes (§3.3 rule 3; spec/wire.md `CHUNK_MAX`).
-pub const CHUNK_MAX: usize = 256 * 1024;
 
 /// What the commit header provides (§2.4) plus the delta's own tables (§3.2).
 #[derive(Clone, Debug)]
@@ -21,16 +19,19 @@ pub struct Ctx {
     /// Start of the own counter range (header).
     pub lo: u64,
     /// End of the own counter range for a writer's delta: enables the range checks and the writer-only rules of
-    /// §2.3 and §3.3 rule 7. `None` for snapshot deltas.
+    /// §2.3 and §3.3. `None` for snapshot deltas.
     pub hi: Option<u64>,
     /// `Sources` of the delta: wire index i is `sources[i-1]`, 0 is `own`.
     pub sources: Vec<Source>,
     /// Commit table of the delta: wire index i is `commits[i-1]`; index 0 is (ts, own, lo).
     /// `base` is the counter a bare commit index stands for. Sorted by (source index, ts).
     pub commits: Vec<(Ts, Source, u64)>,
+    /// Encode another way a reader takes (§3.3): tables in another order and with entries nothing names, bases that
+    /// are not the least counter, no bare forms, runs, segments and flag ranges cut short.
+    pub loose: bool,
 }
 
-/// Wire order of sources (§3.3 rule 2): §2.2 order, except that a commit-form delta's own source sorts below every
+/// Wire order of sources (§3.3): §2.2 order, except that a commit-form delta's own source sorts below every
 /// other commit ID (its writer encodes before the commit ID exists).
 pub fn wire_src_cmp(a: &Source, b: &Source, own: &Source) -> std::cmp::Ordering {
     use std::cmp::Ordering;
@@ -71,18 +72,22 @@ pub enum Ref<'a> {
 
 impl Ctx {
     pub fn new(ts: Ts, own: Source, lo: u64) -> Ctx {
-        Ctx { ts, own, lo, hi: None, sources: Vec::new(), commits: Vec::new() }
+        Ctx { ts, own, lo, hi: None, sources: Vec::new(), commits: Vec::new(), loose: false }
     }
     /// Context of a writer's own delta with range `[lo, hi)`.
     pub fn writer(ts: Ts, own: Source, lo: u64, hi: u64) -> Ctx {
-        Ctx { ts, own, lo, hi: Some(hi), sources: Vec::new(), commits: Vec::new() }
+        Ctx { ts, own, lo, hi: Some(hi), sources: Vec::new(), commits: Vec::new(), loose: false }
+    }
+    /// This context, encoding the other way (`loose`).
+    pub fn loosely(self) -> Ctx {
+        Ctx { loose: true, ..self }
     }
     fn index(&mut self, s: &Source) -> u64 {
         if *s == self.own {
             return 0;
         }
         if let Source::Derived(d) = s {
-            self.index(&d.source); // the underlying source precedes (§3.3 rule 1)
+            self.index(&d.source); // the underlying source precedes (§3.2)
         }
         if let Some(i) = self.sources.iter().position(|x| x == s) {
             return i as u64 + 1;
@@ -103,7 +108,7 @@ impl Ctx {
             self.sources.iter().position(|x| x == s).expect("source collected") as u64 + 1
         }
     }
-    /// Fill `sources` and `commits` from a fragment (§3.3 rule 1): sources in order of first appearance in the
+    /// Fill `sources` and `commits` from a fragment: sources in order of first appearance in the
     /// fragment's encoding; commits grouped by source index, ascending ts, base = smallest counter of that
     /// commit's stamps in the fragment.
     fn collect(&mut self, f: &Frag) {
@@ -125,6 +130,13 @@ impl Ctx {
                 }
             }
         });
+        if self.loose {
+            self.sources.push(Source::Commit([0xee; 32]));
+            commits.push((1 << 16, Source::Commit([0xee; 32]), 7));
+            self.sources.reverse();
+            self.sources.sort_by_key(|s| matches!(s, Source::Derived(_)));
+            commits.iter_mut().for_each(|c| c.2 = 1);
+        }
         commits.sort_by_key(|c| (self.idx_of(&c.1), c.0));
         self.commits = commits;
     }
@@ -224,23 +236,11 @@ impl Ctx {
         }
         Ok(())
     }
-    /// After decoding: the declared tables must be exactly what the fragment yields (§3.3 rule 1; a
-    /// snapshot's, `snapshot`, then its frontier-only sessions in ascending order, §8), and a writer's
-    /// delta obeys §2.3 and the writer-only rules of §3.3 rule 7. The delta is its pruned form (§3.3
-    /// rule 5).
-    fn check(&self, f: &Frag, snapshot: bool) -> Result<Frag, Error> {
-        let mut again = Ctx::new(self.ts, self.own.clone(), self.lo);
-        again.collect(f);
-        let (head, rest) = self.sources.split_at(again.sources.len().min(self.sources.len()));
-        let rest_ok = rest.is_empty() || (snapshot && rest.iter().all(|s| matches!(s, Source::Session(_))) && rest.windows(2).all(|w| w[0] < w[1]));
-        if again.sources != head || !rest_ok {
-            return Err(Error::Bad("non-canonical sources"));
-        }
-        if again.commits != self.commits {
-            return Err(Error::Bad("non-canonical commit table"));
-        }
+    /// After decoding: a writer's delta obeys §2.3 and the writer-only rules of §3.3, and no delta carries what its own
+    /// pruning drops. The delta is its pruned form.
+    fn check(&self, f: &Frag) -> Result<Frag, Error> {
         if let Some(hi) = self.hi {
-            // every write stamp is this commit's; the table names only sibling keys' commits (§3.3 rule 7)
+            // every write stamp is this commit's; the table names only sibling keys' commits (§3.3)
             let mut err = None;
             f.walk(&mut |r| {
                 let ok = match r {
@@ -267,7 +267,7 @@ impl Ctx {
         if f.read_depth() > MAX_VALUE_DEPTH {
             return Err(Error::Bad("reads deeper than MAX_VALUE_DEPTH"));
         }
-        // a delta is a state fragment: its own pruning drops nothing it carries (§3.3 rule 5, 7)
+        // a delta is a state fragment: its own pruning drops nothing it carries (§3.3)
         let mut before = Vec::new();
         f.stamps(&mut before);
         let mut pruned = f.clone();
@@ -295,8 +295,8 @@ fn nonzero(n: u64) -> Result<u64, Error> {
     }
 }
 
-/// Text: content goes on the wire for elements that are not deleted, their winning flag write no delete (§3.3
-/// rule 5, §5.7). List: for elements whose fragment exists (a reset element with newer nested writes included).
+/// Text: content goes on the wire for elements that are not deleted, their winning flag write no delete (§3.2,
+/// §5.7). List: for elements whose fragment exists (a reset element with newer nested writes included).
 fn has_content(e: &SeqElem) -> bool {
     match &e.content {
         Content::None => false,
@@ -304,23 +304,23 @@ fn has_content(e: &SeqElem) -> bool {
         Content::Frag(_) => true,
     }
 }
-/// "Carries something" (§3.3 rule 3): deleted (text: by its winning flag write) or reset (list), or has content. A
+/// Whether the element carries something, alike in all of a run: deleted (text: by its winning flag write) or reset (list), or has content. A
 /// text element not deleted whose char is gone (expired) carries nothing, so it never sits in a run whose `Content`
 /// would have to list it.
 fn carries(e: &SeqElem, text: bool) -> bool {
     (if text { e.deletes() } else { e.deleted.as_ref().map_or(false, |d| d.1) }) || !matches!(e.content, Content::None)
 }
 
-/// Maximal runs (§3.3 rule 3) as `(start, n)` over the dot-ordered elements. List runs are uniform in
+/// Runs of at most `most` elements, as long as they can be, as `(start, n)` over the dot-ordered elements. List runs are uniform in
 /// `has_content` so the decoder knows which elements the `Content` array describes.
-fn runs(text: bool, v: &[(&Dot, &SeqElem)]) -> Vec<(usize, usize)> {
+fn runs(text: bool, v: &[(&Dot, &SeqElem)], most: usize) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < v.len() {
         let (d0, e0) = v[i];
         let cr = e0.created.is_some();
         let mut n = 1;
-        while i + n < v.len() && n < MAX_RUN {
+        while i + n < v.len() && n < most {
             let (d, e) = v[i + n];
             let (dp, _) = v[i + n - 1];
             if d.source != d0.source || d.ctr != dp.ctr + 1 || carries(e, text) != carries(e0, text) || (!text && has_content(e) != has_content(e0)) {
@@ -418,7 +418,7 @@ impl Frag {
                 opt(&c.reset, f);
                 opt(&c.w, f);
                 let v: Vec<(&Dot, &SeqElem)> = wire_sorted(e, own);
-                for (start, n) in runs(*text, &v) {
+                for (start, n) in runs(*text, &v, MAX_RUN) {
                     let run = &v[start..start + n];
                     f(Ref::Dot(run[0].0));
                     if let Some((_, a)) = &run[0].1.created {
@@ -482,7 +482,7 @@ impl Frag {
         }
     }
 
-    /// The deepest value this fragment could read as with every write live (§3.3 rule 7): a struct, map or list adds
+    /// The deepest value this fragment could read as with every write live (§3.3): a struct, map or list adds
     /// one level, an enum or set two, a register its value's depth, a map key its depth below the map; a `Slots`
     /// position is its deepest slot.
     pub fn read_depth(&self) -> usize {
@@ -503,7 +503,7 @@ impl Frag {
         }
     }
 
-    /// Writer-only rules (§2.3, §3.3 rule 7): no `Slots`, no `Derived` creation runs, own sequence element dots
+    /// Writer-only rules (§2.3, §3.3): no `Slots`, no `Derived` creation runs, own sequence element dots
     /// below `hi`. Distinct counters are not checked (§2.3): a repeated one is a forged copy.
     fn check_writer(&self, own: &Source, hi: u64) -> Result<(), Error> {
         match self {
@@ -547,7 +547,7 @@ impl Frag {
 
 fn enc_dot(d: &Dot, cx: &Ctx) -> Item {
     let i = cx.idx_of(&d.source);
-    if i == 0 {
+    if i == 0 && !cx.loose {
         u(d.ctr)
     } else {
         Item::Array(vec![u(i), u(d.ctr)])
@@ -555,7 +555,7 @@ fn enc_dot(d: &Dot, cx: &Ctx) -> Item {
 }
 fn enc_stamp(s: &Stamp, cx: &Ctx) -> Item {
     let (ci, base) = cx.commit_index(s.ts, &s.dot.source).expect("commit table collected");
-    if s.dot.ctr == base {
+    if s.dot.ctr == base && !cx.loose {
         u(ci)
     } else {
         Item::Array(vec![u(ci), u(s.dot.ctr)])
@@ -639,31 +639,8 @@ pub fn encode(f: &Frag, cx: &Ctx) -> Item {
 fn enc_runs(text: bool, elems: &BTreeMap<Dot, SeqElem>, cx: &Ctx) -> Item {
     let v: Vec<(&Dot, &SeqElem)> = wire_sorted(elems, &cx.own);
     let mut out = Vec::new();
-    let mut cut: Vec<(&[(&Dot, &SeqElem)], Option<Vec<Item>>)> = Vec::new();
-    for (start, n) in runs(text, &v) {
+    for (start, n) in runs(text, &v, if cx.loose { 2 } else { MAX_RUN }) {
         let run = &v[start..start + n];
-        if text || !run.iter().any(|(_, e)| has_content(e)) {
-            cut.push((run, None));
-            continue;
-        }
-        // a list run also closes once its content reaches CHUNK_MAX bytes (§3.3 rule 3)
-        let (mut from, mut size, mut fs) = (0, 0, Vec::new());
-        for (j, (_, e)) in run.iter().enumerate() {
-            let it = match &e.content {
-                Content::Frag(f) => encode(f, cx),
-                _ => unreachable!("list runs are uniform in content"),
-            };
-            size += cbor::encode(&it).len();
-            fs.push(it);
-            if size >= CHUNK_MAX || j + 1 == run.len() {
-                cut.push((&run[from..=j], Some(std::mem::take(&mut fs))));
-                from = j + 1;
-                size = 0;
-            }
-        }
-    }
-    for (run, fs) in cut {
-        let n = run.len();
         let (d0, e0) = run[0];
         let first = enc_dot(d0, cx);
         let creation_i = match &e0.created {
@@ -675,24 +652,19 @@ fn enc_runs(text: bool, elems: &BTreeMap<Dot, SeqElem>, cx: &Ctx) -> Item {
                     let ts = e.created.as_ref().unwrap().0.ts;
                     let (ci, _) = cx.commit_index(ts, &d.source).expect("commit table collected");
                     match segs.last_mut() {
-                        Some((c, k)) if *c == ci => *k += 1,
+                        Some((c, k)) if *c == ci && !cx.loose => *k += 1,
                         _ => segs.push((ci, 1)),
                     }
                 }
                 Item::Array(vec![enc_anchor(a, cx), Item::Array(segs.into_iter().map(|(c, k)| Item::Array(vec![u(c), u(k)])).collect())])
             }
         };
-        let content = if let Some(fs) = fs {
-            Item::Array(fs)
-        } else if !run.iter().any(|(_, e)| has_content(e)) {
+        let content = if !run.iter().any(|(_, e)| has_content(e)) {
             Item::Array(vec![])
         } else if text {
-            Item::Text(run.iter().filter(|(_, e)| has_content(e)).map(|(_, e)| match &e.content {
-                Content::Char(c) => *c,
-                _ => unreachable!(),
-            }).collect())
+            Item::Text(run.iter().filter(|(_, e)| has_content(e)).filter_map(|(_, e)| if let Content::Char(c) = &e.content { Some(*c) } else { None }).collect())
         } else {
-            unreachable!("list content is encoded above")
+            Item::Array(run.iter().filter_map(|(_, e)| if let Content::Frag(f) = &e.content { Some(encode(f, cx)) } else { None }).collect())
         };
         let mut posw = Vec::new();
         for (k, (d, e)) in run.iter().enumerate() {
@@ -704,7 +676,7 @@ fn enc_runs(text: bool, elems: &BTreeMap<Dot, SeqElem>, cx: &Ctx) -> Item {
                 }
             }
         }
-        // maximal ranges of one flag write, both carrying an undelete's char or neither (§3.3 rule 2); the
+        // ranges of one flag write, both carrying an undelete's char or neither; the
         // chars, one per element, go with the range (§3.2 FlagW)
         let mut flagw = Vec::new();
         let mut k = 0;
@@ -712,7 +684,7 @@ fn enc_runs(text: bool, elems: &BTreeMap<Dot, SeqElem>, cx: &Ctx) -> Item {
             if let Some((s, b)) = &run[k].1.deleted {
                 let carried = run[k].1.undel.is_some();
                 let mut j = k;
-                while j + 1 < run.len() && run[j + 1].1.deleted.as_ref() == Some(&(s.clone(), *b)) && run[j + 1].1.undel.is_some() == carried {
+                while !cx.loose && j + 1 < run.len() && run[j + 1].1.deleted.as_ref() == Some(&(s.clone(), *b)) && run[j + 1].1.undel.is_some() == carried {
                     j += 1;
                 }
                 let mut w = vec![u(k as u64), u(j as u64), enc_stamp(s, cx), Item::Bool(*b)];
@@ -737,9 +709,6 @@ fn dec_dot(it: &Item, cx: &Ctx) -> Result<Dot, Error> {
         Item::Int(_) => Ok(Dot { source: cx.own.clone(), ctr: nonzero(it.uint()?)? }),
         Item::Array(a) if a.len() == 2 => {
             let i = a[0].uint()?;
-            if i == 0 {
-                return Err(Error::Bad("non-canonical dot"));
-            }
             Ok(Dot { source: cx.source(i)?, ctr: nonzero(a[1].uint()?)? })
         }
         _ => Err(Error::Bad("dot")),
@@ -752,12 +721,8 @@ fn dec_stamp(it: &Item, cx: &Ctx) -> Result<Stamp, Error> {
             Ok(Stamp::new(ts, src, base))
         }
         Item::Array(a) if a.len() == 2 => {
-            let (ts, src, base) = cx.commit(a[0].uint()?)?;
-            let ctr = nonzero(a[1].uint()?)?;
-            if ctr == base {
-                return Err(Error::Bad("non-canonical stamp"));
-            }
-            Ok(Stamp::new(ts, src, ctr))
+            let (ts, src, _) = cx.commit(a[0].uint()?)?;
+            Ok(Stamp::new(ts, src, nonzero(a[1].uint()?)?))
         }
         _ => Err(Error::Bad("stamp")),
     }
@@ -795,7 +760,7 @@ fn dec_elems(it: &Item, cx: &Ctx, set: bool) -> Result<BTreeMap<Dot, Elem>, Erro
             return Err(Error::Bad("elem order"));
         }
         last = Some(d.clone());
-        // a value removal: a set's, of a tid, naming parts ascending and apart (§3.2, §3.3 rule 7)
+        // a value removal: a set's, of a tid, naming parts ascending and apart (§3.2, §3.3)
         let gone = match a.get(3..6) {
             Some([s, v, parts]) => {
                 let v = Value::from_item(v).map_err(|_| Error::Bad("value removal"))?;
@@ -825,7 +790,7 @@ fn dec_elems(it: &Item, cx: &Ctx, set: bool) -> Result<BTreeMap<Dot, Elem>, Erro
         };
         let frag = dec_opt_frag(&a[2], cx)?;
         // a set or bag element's value is one register (spec/crdt.md §3.2), written only by the element's creation, so by
-        // its dot's source (§3.3 rule 7)
+        // its dot's source (§3.3)
         match frag.as_deref() {
             None | Some(Frag::Register { write: None, .. }) => {}
             Some(Frag::Register { write: Some(w), .. }) if w.0.dot.source == d.source => {}
@@ -833,7 +798,7 @@ fn dec_elems(it: &Item, cx: &Ctx, set: bool) -> Result<BTreeMap<Dot, Elem>, Erro
             Some(_) => return Err(Error::Bad("set or bag element not a register")),
         }
         let reset = dec_opt_stamp(&a[1], cx)?;
-        // a record carrying no write is no record (§3.3 rule 7)
+        // a record carrying no write is no record (§3.3)
         if reset.is_none() && gone.is_none() && frag.as_deref().map_or(true, deep_empty) {
             return Err(Error::Bad("record without a write"));
         }
@@ -867,7 +832,7 @@ pub fn decode(it: &Item, cx: &Ctx) -> Result<Frag, Error> {
     decode_at(it, cx, true)
 }
 
-/// Decode a fragment; `top`: an aspect root or a `Slots` slot, the only registers that carry a reset (§3.3 rule 7).
+/// Decode a fragment; `top`: an aspect root or a `Slots` slot, the only registers that carry a reset (§3.3).
 fn decode_at(it: &Item, cx: &Ctx, top: bool) -> Result<Frag, Error> {
     let a = it.array()?;
     if a.is_empty() {
@@ -975,9 +940,9 @@ fn decode_at(it: &Item, cx: &Ctx, top: bool) -> Result<Frag, Error> {
         }
     }
     if let Frag::Slots { .. } = &f {
-        // §7 canonical form (§3.3 rule 7): pruning changes nothing the wire carries (every slot holds the
+        // §7 canonical form (§3.3): pruning changes nothing the wire carries (every slot holds the
         // register's embedding, none is empty or adds nothing to it, nothing lies below the position's one reset);
-        // the chars of deleted embedded elements are restored by the embedding but never carried (rule 5)
+        // the chars of deleted embedded elements are restored by the embedding but never carried (§3.2)
         // the pruned form is the result, so those chars are held again (as at a node that joined the register)
         let mut pruned = f.clone();
         pruned.prune(None);
@@ -991,7 +956,7 @@ fn decode_at(it: &Item, cx: &Ctx, top: bool) -> Result<Frag, Error> {
     Ok(f)
 }
 
-/// §3.3 rule 7, §7: a text's embedded char created at `(ts, Derived(d), i)` is a copy of register write `(ts, d)`'s
+/// §3.3, §7: a text's embedded char created at `(ts, Derived(d), i)` is a copy of register write `(ts, d)`'s
 /// embedding, which carries the reset that write implies: the effective reset over it (`e` above `f`, a `Slots`
 /// position's register write included) is at least `(ts, d)`.
 fn embedded_under_reset(f: &Frag, e: Option<Stamp>) -> bool {
@@ -1034,7 +999,7 @@ fn embedded_under_reset(f: &Frag, e: Option<Stamp>) -> bool {
     }
 }
 
-/// §3.3 rule 7: only a text element's creation (and that creation as a position write) carries a `Derived` stamp,
+/// §3.3: only a text element's creation (and that creation as a position write) carries a `Derived` stamp,
 /// and no position or flag write on an element of `Derived(d)` is stamped with dot `d` (§2.1, §7). Checks `f`'s own
 /// level; nested fragments were checked when decoded.
 fn derived_ok(f: &Frag) -> bool {
@@ -1061,7 +1026,6 @@ fn derived_ok(f: &Frag) -> bool {
 fn dec_runs(text: bool, it: &Item, cx: &Ctx) -> Result<BTreeMap<Dot, SeqElem>, Error> {
     let mut m: BTreeMap<Dot, SeqElem> = BTreeMap::new();
     let mut last: Option<Dot> = None;
-    let mut got: Vec<(Dot, usize)> = Vec::new();
     for r in it.array()? {
         let a = r.array()?;
         if a.len() != 6 {
@@ -1075,8 +1039,7 @@ fn dec_runs(text: bool, it: &Item, cx: &Ctx) -> Result<BTreeMap<Dot, SeqElem>, E
         if last.as_ref().map_or(false, |l| wire_cmp(l, &first, &cx.own).is_ge()) {
             return Err(Error::Bad("run order"));
         }
-        got.push((first.clone(), n));
-        // a run carrying no write (nothing but dots) is no record (§3.3 rule 7)
+        // a run carrying no write (nothing but dots) is no record (§3.3)
         let empty = |i: usize| a[i].array().map_or(false, |x| x.is_empty());
         if empty(2) && empty(3) && empty(4) && empty(5) {
             return Err(Error::Bad("run without a write"));
@@ -1087,17 +1050,12 @@ fn dec_runs(text: bool, it: &Item, cx: &Ctx) -> Result<BTreeMap<Dot, SeqElem>, E
             [anchor, segs] => {
                 let mut prev = dec_anchor(anchor, cx)?;
                 let mut i = 0usize;
-                let mut last_ci = None;
                 for seg in segs.array()? {
                     let s = seg.array()?;
                     if s.len() != 2 {
                         return Err(Error::Bad("segment"));
                     }
                     let (ci, k) = (s[0].uint()?, nonzero(s[1].uint()?)? as usize);
-                    if last_ci == Some(ci) {
-                        return Err(Error::Bad("non-canonical segments"));
-                    }
-                    last_ci = Some(ci);
                     let (ts, src, _) = cx.commit(ci)?;
                     if src != first.source {
                         return Err(Error::Bad("segment source"));
@@ -1131,14 +1089,14 @@ fn dec_runs(text: bool, it: &Item, cx: &Ctx) -> Result<BTreeMap<Dot, SeqElem>, E
                 return Err(Error::Bad("posw index"));
             }
             let s = dec_stamp(&p[1], cx)?;
-            // sorted by i, then stamp descending (§3.3 rule 2)
+            // sorted by i, then stamp descending (§3.3)
             if let Some((li, ls)) = &last_pos {
                 if i < *li || (i == *li && s >= *ls) {
                     return Err(Error::Bad("posw order"));
                 }
             }
             last_pos = Some((i, s.clone()));
-            // the write stamped with the element's own dot is its creation (§3.3 rule 5: never a `PosW`)
+            // the write stamped with the element's own dot is its creation (§3.3: never a `PosW`)
             if s.dot.source == first.source && s.dot.ctr == first.ctr + i as u64 {
                 return Err(Error::Bad("creation as a position write"));
             }
@@ -1152,7 +1110,7 @@ fn dec_runs(text: bool, it: &Item, cx: &Ctx) -> Result<BTreeMap<Dot, SeqElem>, E
             }
             elems[i].pos.push((s, dec_anchor(&p[2], cx)?, key));
         }
-        let mut last_flag: Option<(usize, Stamp, bool, bool)> = None;
+        let mut last_flag: Option<usize> = None;
         for fl in a[5].array()? {
             let x = fl.array()?;
             if x.len() != 4 && x.len() != 5 {
@@ -1182,19 +1140,12 @@ fn dec_runs(text: bool, it: &Item, cx: &Ctx) -> Result<BTreeMap<Dot, SeqElem>, E
                 }
                 Some(_) => return Err(Error::Bad("chars on a delete")),
             };
-            // sorted by `i_from` (ranges never overlap), and maximal: an adjacent range of the same write
-            // carrying chars alike continues the previous one (§3.3 rule 2)
-            if let Some((to, ls, lb, lu)) = &last_flag {
-                if i <= *to || (i == *to + 1 && *ls == s && *lb == b && *lu == undel.is_some()) {
-                    return Err(Error::Bad("flagw order"));
-                }
+            // sorted, never overlapping (§3.3)
+            if last_flag.is_some_and(|to| i <= to) {
+                return Err(Error::Bad("flagw order"));
             }
-            last_flag = Some((j, s.clone(), b, undel.is_some()));
+            last_flag = Some(j);
             for (k, e) in elems[i..=j].iter_mut().enumerate() {
-                // one surviving flag write per element: canonical ranges never overlap
-                if e.deleted.is_some() {
-                    return Err(Error::Bad("overlapping flag writes"));
-                }
                 e.deleted = Some((s.clone(), b));
                 e.undel = undel.as_ref().map(|u| u[k]);
             }
@@ -1202,10 +1153,6 @@ fn dec_runs(text: bool, it: &Item, cx: &Ctx) -> Result<BTreeMap<Dot, SeqElem>, E
         match &a[3] {
             Item::Array(v) if v.is_empty() => {}
             Item::Text(s) if text => {
-                // no char carried is `[]`, never an empty string (§3.2 Content)
-                if s.is_empty() {
-                    return Err(Error::Bad("empty content string"));
-                }
                 // a text char is the creation's payload (an undelete's rides its `FlagW`, §3.2)
                 if elems.iter().any(|e| e.created.is_none()) {
                     return Err(Error::Bad("text content without a creation"));
@@ -1249,12 +1196,6 @@ fn dec_runs(text: bool, it: &Item, cx: &Ctx) -> Result<BTreeMap<Dot, SeqElem>, E
             m.insert(d, e);
         }
     }
-    // runs are maximal (§3.3 rule 3): the decoded elements regroup into exactly the runs read
-    let v = wire_sorted(&m, &cx.own);
-    let want: Vec<(Dot, usize)> = runs(text, &v).into_iter().map(|(i, n)| (v[i].0.clone(), n)).collect();
-    if want != got {
-        return Err(Error::Bad("runs not maximal"));
-    }
     Ok(m)
 }
 
@@ -1272,7 +1213,7 @@ pub fn decode_delta(bytes: &[u8], cx: &mut Ctx) -> Result<Frag, Error> {
             cx.load_sources(sources)?;
             cx.load_commits(commits)?;
             let frag = decode(f, cx)?;
-            cx.check(&frag, false)
+            cx.check(&frag)
         }
         _ => Err(Error::Bad("delta")),
     }
@@ -1302,7 +1243,7 @@ pub fn encode_snapshot(f: &Frag, frontiers: &[(Source, u64)], nonce: [u8; 16], c
     cbor::encode(&Item::Array(top))
 }
 
-/// The sources of `f`'s `Sources` table (§3.3 rule 1): what a snapshot of `f` may list a frontier for (§8).
+/// The sources of `f`'s `Sources` table (§3.3): what a snapshot of `f` may list a frontier for (§8).
 pub fn sources_of(f: &Frag, cx: &mut Ctx) -> Vec<Source> {
     cx.collect(f);
     cx.sources.clone()
@@ -1329,6 +1270,14 @@ pub fn decode_snapshot(bytes: &[u8], cx: &mut Ctx) -> Result<(Frag, Vec<(Source,
             if facts.len() != cx.commits.len() || !facts.iter().all(fact) {
                 return Err(Error::Bad("facts"));
             }
+            // two entries of one commit (a `Derived` source's and its origin's) state one fact
+            let origin = |i: usize| match &cx.commits[i] {
+                (t, Source::Derived(d), _) => (*t, d.source.clone()),
+                (t, s, _) => (*t, s.clone()),
+            };
+            if (0..facts.len()).any(|j| (0..j).any(|i| origin(i) == origin(j) && facts[i] != facts[j])) {
+                return Err(Error::Bad("two facts of one commit"));
+            }
             let frag = decode(f, cx)?;
             // one entry per session source of the table, in table order (§8)
             let mut out = Vec::new();
@@ -1349,7 +1298,7 @@ pub fn decode_snapshot(bytes: &[u8], cx: &mut Ctx) -> Result<(Frag, Vec<(Source,
             if counted.next().is_some() {
                 return Err(Error::Bad("frontier missing"));
             }
-            let frag = cx.check(&frag, true)?;
+            let frag = cx.check(&frag)?;
             // a snapshot writes nothing itself (§2.4): no stamp of this commit (`Ci` 0)
             let mut own = false;
             frag.walk(&mut |r| own |= matches!(r, Ref::Stamp(s) | Ref::Key(s) if s.dot.source == cx.own && s.ts == cx.ts));

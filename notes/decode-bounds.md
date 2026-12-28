@@ -6,7 +6,7 @@
 ## How each input keeps it
 - **A value in a blob or message**: at most about 56 B per byte. A promised length is checked against the bytes left before anything is allocated.
 - **A delta's pages**: a page at a time, with items counted before the page is checked (`MAX_PAGE_ITEMS`).
-- **Link trees** (`osis_crdt::LinkTree`): each page is checked as it comes, in any order, against the shape an honest encoder gives. Depth, and so fetch rounds, stay near the log of the pages delivered. Each blob is fetched once, and nothing more of a refused tree is fetched. A full check goes on past a missing page, so a tree is refused alike whatever is missing.
+- **Link trees** (`osis_crdt::LinkTree`): each page is checked as it comes, in any order, for its shape: two links or more, leaves at one depth. Depth, and so fetch rounds, stay near the log of the pages delivered. Each blob is fetched once, and nothing more of a refused tree is fetched. A full check goes on past a missing page, so a tree is refused alike whatever is missing.
 - **A large value or a state read whole**: charged against the reader's bound before each piece is decoded, then `TooLarge`. The charge is the greater of stored bytes and decoded size. A map of small entries decodes to about 100 times its value's bytes, so its whole read is refused early: read it by path.
 - **A state read for itself** (presence, references, a snapshot): a piece at a time, never joined into the cache.
 - **Linked header lists**: each list's tree is keyed to its own commit, so no small commit can name another's large list.

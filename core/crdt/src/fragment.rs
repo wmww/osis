@@ -171,7 +171,7 @@ impl Elem {
     }
 }
 
-/// A map key as an entry's identity: compared by canonical encoding, bytewise (§3.3 rule 2;
+/// A map key as an entry's identity: compared by canonical encoding, bytewise (§3.3;
 /// `Value` compares links by content hash alone). Shared: a key is held by its record, the key
 /// index and every copy of either.
 #[derive(Clone, Debug)]

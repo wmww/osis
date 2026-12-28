@@ -1,5 +1,5 @@
-//! Wire tests (spec/crdt.md §3.2, §3.3, §8): byte identity with core/test/crdt-model, round trips, and
-//! every §3.3 rule 7 rejection.
+//! Wire tests (spec/crdt.md §3.2, §3.3, §8): round trips, agreement with core/test/crdt-model, and
+//! every §3.3 rejection.
 
 use crate::codec::{decode_delta, decode_snapshot, encode_delta, encode_snapshot};
 use crate::fragment::{Elem, Fragment, Meta, RegWrite, Register, Set};
@@ -14,7 +14,7 @@ use proptest::prelude::*;
 use std::collections::BTreeMap;
 
 proptest! {
-    /// §3.3 rule 7: the decoder never panics on arbitrary input.
+    /// §3.3: the decoder never panics on arbitrary input.
     #[test]
     fn decoder_never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..300)) {
         let _ = decode_delta(&bytes, &wcx(), &mut Interner::new(), None);
@@ -23,7 +23,7 @@ proptest! {
 
 }
 
-// ---- negative tests (§2.3, §3.3 rule 7)
+// ---- negative tests (§2.3, §3.3)
 
 fn tid(n: u8) -> Tid {
     let mut b = [0u8; 15];
@@ -64,10 +64,10 @@ fn decoded(b: &[u8]) -> Result<Fragment, (ErrorClass, String)> {
     decode_delta(b, &wcx(), &mut Interner::new(), None).map(|d| d.fragment).map_err(|e| (e.class(), e.to_string()))
 }
 
-// spec/crdt.md §3.2, §2.3, §3.3 rule 7: writer deltas of node 1 at `wcx`. A
+// spec/crdt.md §3.2, §2.3, §3.3: writer deltas of node 1 at `wcx`. A
 // valid one reads back; each row breaks one rule and is refused with its class (and message
 // where it names the rule): non-canonical CBOR, out-of-range indices, own counters out of
-// range, non-canonical forms, foreign stamps, a nested register reset, too-deep values, a
+// range, unsorted elements, foreign stamps, a nested register reset, too-deep values, a
 // commit-level write off the delta stamp (only creations and position writes take counters
 // above `lo`), a write without its value; an unknown encoding parks (§3.1; spec/versioning.md §2 (park unknown)).
 #[test]
@@ -100,11 +100,9 @@ fn writer_delta_rejections() {
         ("a stamp above hi", reg(l(vec![i(0), i(6)])), bad, ""),
         ("a stamp below lo", reg(l(vec![i(0), i(2)])), bad, ""),
         ("an own element dot at hi", one(elem(i(6), 1)), bad, ""),
-        ("a stamp in array form at its base", reg(l(vec![i(0), i(3)])), bad, ""),
-        ("an own dot in array form", one(elem(l(vec![i(0), i(3)]), 1)), bad, ""),
         ("unsorted elements", delta(vec![], vec![], set_with(vec![elem(i(4), 1), elem(i(3), 2)])), bad, ""),
-        ("a source the fragment does not use", delta(vec![Value::Bytes(vec![9; 31])], vec![], set_with(vec![elem(i(3), 1)])), bad, ""),
         ("a bare tid source", delta(vec![Value::Bytes(vec![9; 15])], vec![], set_with(vec![elem(i(3), 1)])), bad, "source length"),
+        ("a source twice", delta(vec![Value::Bytes(vec![9; 31]), Value::Bytes(vec![9; 31])], vec![], set_with(vec![elem(i(3), 1)])), bad, "repeated"),
         ("the own source repeated", delta(vec![sess_value(tid(1))], vec![], set_with(vec![elem(i(3), 1)])), bad, ""),
         ("a bad nonce", osis_base::encode(&l(vec![Value::Bytes(vec![0; 15]), l(vec![]), l(vec![]), set_with(vec![])])), bad, ""),
         ("a foreign stamp", delta(vec![sess_value(tid(9))], vec![l(vec![i(1), i(1), i(0), i(1)])], l(vec![i(0), l(vec![]), i(1), i(1)])), bad, "foreign stamps"),
@@ -129,10 +127,10 @@ fn writer_delta_rejections() {
     }
 }
 
-/// §3.2, §3.3 rule 2, §5.6: a removal record carries its entry's key; records of one dot sort
+/// §3.2, §3.3, §5.6: a removal record carries its entry's key; records of one dot sort
 /// by key, the key-less one first, each (dot, key) once. The records of an own earlier entry
 /// (dot 1): a removal, key-less or keyed, or a keyed record writing struct field `k` (each
-/// write in one record, §3.3 rule 7 Prune; one record of the dot carries content, its counter
+/// write in one record, §3.3 Prune; one record of the dot carries content, its counter
 /// claimed once).
 #[test]
 fn keyed_tombstones() {
@@ -171,10 +169,9 @@ fn rejects_bad_slots() {
     rejects(&ok(l(vec![set.clone(), set.clone()]), l(vec![reg.clone()])), &scx, ErrorClass::BadInput);
 }
 
-// §8, §3.3 rule 1: one frontier entry per session source of the table, in table order, 0 where
-// the writer claims nothing; the table's sessions with no write in the fragment last, ascending;
-// a session of the table without an entry, an entry for a commit source, or a source with no
-// write out of that order or not a session is bad input.
+// §8: one frontier entry per session source of the table, in table order, 0 where
+// the writer claims nothing, sessions with no write in the fragment too; a session of the table
+// without an entry, one out of order or an entry for a commit source is bad input.
 #[test]
 fn snapshot_frontiers() {
     let scx = DeltaCtx { ts: ts(9 << 16), own: Source::commit(osis_base::CommitId([0; 32])), range: CounterRange::EMPTY, kind: DeltaKind::Snapshot };
@@ -195,7 +192,7 @@ fn snapshot_frontiers() {
     assert_eq!(Snapshot { frontiers: back.frontiers.clone().without_zeros(), facts: Default::default(), ..back.clone() }, s);
     let top = osis_base::decode(&b, &osis_base::Limits::DEFAULT).unwrap();
     let Value::List(a) = top else { panic!() };
-    assert_eq!(a[1], l(vec![Value::Bytes(first.to_bytes().to_vec()), Value::Bytes(session.to_bytes().to_vec()), Value::Bytes(vec![7; 32])]));
+    assert_eq!(a[1], l(vec![Value::Bytes(first.to_bytes().to_vec()), Value::Bytes(session.to_bytes().to_vec()), Value::Bytes(vec![7; 32])]), "its form as written");
     assert_eq!(a[4], l(vec![l(vec![i(1), i(7)]), l(vec![i(2), i(0)])]));
     let bad = |fr: Value| {
         let mut a = a.clone();
@@ -205,28 +202,17 @@ fn snapshot_frontiers() {
     assert_eq!(bad(l(vec![l(vec![i(1), i(7)])])), ErrorClass::BadInput, "the session's entry missing");
     assert_eq!(bad(l(vec![l(vec![i(1), i(7)]), l(vec![i(2), i(0)]), l(vec![i(3), i(1)])])), ErrorClass::BadInput, "a commit source");
     assert_eq!(bad(l(vec![l(vec![i(2), i(0)]), l(vec![i(1), i(7)])])), ErrorClass::BadInput, "out of table order");
-    // a session with no write in the fragment (a held commit's) follows the fragment's sources,
-    // the table's frontier-only sessions in ascending order
+    // a session with no write in the fragment (a held commit's)
     let (x, y) = (crate::Session { node: tid(2), ..first }, crate::Session { node: tid(3), ..first });
     let extra = Snapshot { frontiers: Frontiers { sessions: BTreeMap::from([(first, 7), (y, 0), (x, 3)]) }, ..s.clone() };
     let b = encode_snapshot(&extra, &scx, None).unwrap();
     let back = decode_snapshot(&b, &scx, &mut Interner::new(), None).unwrap();
     assert_eq!(Snapshot { frontiers: back.frontiers.clone(), ..back.clone() }.frontiers.of(&Source::session(x)), 3);
     assert!(back.frontiers.lists(&Source::session(y)), "listed at 0");
-    let Value::List(e) = osis_base::decode(&b, &osis_base::Limits::DEFAULT).unwrap() else { panic!() };
-    let bytes = |s: &crate::Session| Value::Bytes(s.to_bytes().to_vec());
-    assert_eq!(e[1], l(vec![bytes(&first), bytes(&session), Value::Bytes(vec![7; 32]), bytes(&x), bytes(&y)]));
-    let bad_table = |sources: Value| {
-        let mut e = e.clone();
-        e[1] = sources;
-        decode_snapshot(&osis_base::encode(&Value::List(e)), &scx, &mut Interner::new(), None).unwrap_err().class()
-    };
-    assert_eq!(bad_table(l(vec![bytes(&first), bytes(&session), Value::Bytes(vec![7; 32]), bytes(&y), bytes(&x)])), ErrorClass::BadInput, "frontier-only sessions out of order");
-    assert_eq!(bad_table(l(vec![bytes(&first), bytes(&session), Value::Bytes(vec![7; 32]), bytes(&x), Value::Bytes(vec![8; 32])])), ErrorClass::BadInput, "a commit source with no write");
 }
 
-/// spec/crdt.md §3.2 (set elements), §3.3 rule 7, §5.5: a set element of a struct type is one
-/// register holding the whole value, byte-identical with the model; a set element that is a
+/// spec/crdt.md §3.2 (set elements), §3.3, §5.5: a set element of a struct type is one
+/// register holding the whole value, as the model's; a set element that is a
 /// nested fragment is bad input; a link fits only a register position.
 #[test]
 fn set_element_is_a_register() {
@@ -261,7 +247,7 @@ fn set_element_is_a_register() {
     }
 }
 
-/// §3.2 `PosW`, §3.3 rule 7, §5.7: a writer's position write may carry a sibling key naming
+/// §3.2 `PosW`, §3.3, §5.7: a writer's position write may carry a sibling key naming
 /// another commit (the only use of a writer's commit table), its `ts` below its stamp's; a write
 /// stamp naming a table commit is foreign. Model and implementation agree on each.
 #[test]
@@ -292,11 +278,42 @@ fn position_write_sibling_keys() {
     }
     // the write stamp naming the table's commit
     assert!(alike(&delta(vec![n2.clone()], table(), posw(vec![i(0), i(1), i(0)]))).is_err());
-    // a table entry nothing names
-    assert!(alike(&delta(vec![n2], table(), posw(vec![i(0), i(0), i(0)]))).is_err());
 }
 
-// ---- spec audit rules (§2.3, §3.3 rules 2, 5, 7, §5.5)
+/// §3.3 Order, Pruned: an element's position writes descend by stamp and are its top two at most, a
+/// run's go by element, its flag writes never overlap. Model and implementation agree on each.
+#[test]
+fn position_and_flag_writes_ascend() {
+    let run = |posw: Vec<Value>, flagw: Vec<Value>| delta(vec![], vec![], l(vec![i(9), l(vec![]), l(vec![]), l(vec![l(vec![i(1), i(2), l(vec![]), l(vec![]), l(posw), l(flagw)])])]));
+    let at = |e: i64, ctr: i64| l(vec![i(e), l(vec![i(0), i(ctr)]), i(0)]);
+    let del = |from: i64, to: i64| l(vec![i(from), i(to), i(0), Value::Bool(true)]);
+    for (posw, flagw, ok) in [
+        (vec![at(0, 5), at(0, 4), at(1, 3)], vec![del(0, 0), del(1, 1)], true),
+        (vec![at(0, 4), at(0, 5)], vec![], false),
+        (vec![at(0, 5), at(0, 5)], vec![], false),
+        (vec![at(0, 5), at(0, 4), at(0, 3)], vec![], false),
+        (vec![at(1, 5), at(0, 4)], vec![], false),
+        (vec![], vec![del(0, 1), del(1, 1)], false),
+        (vec![], vec![del(1, 1), del(0, 0)], false),
+    ] {
+        let b = run(posw.clone(), flagw.clone());
+        let ours = decode_delta(&b, &wcx(), &mut Interner::new(), None);
+        let model = crdt_model::wire::decode_delta(&b, &mut Ctx::writer(5 << 16, MSource::session(1, 0), 3, 6));
+        assert_eq!((ours.is_ok(), model.is_ok()), (ok, ok), "{posw:?} {flagw:?}: {ours:?}");
+    }
+}
+
+/// §8 Facts: a `Derived` source's entry states what its origin's does.
+#[test]
+fn two_entries_of_one_commit_state_one_fact() {
+    let reg = l(vec![i(0), l(vec![]), i(1), i(7)]);
+    for (facts, ok) in [([3, 3], true), ([1, 3], false)] {
+        let (b, cx) = snap_facts(vec![l(vec![i(1), i(3)])], vec![l(vec![i(2), i(5), i(0), i(1)])], reg.clone(), Some(l(facts.map(i).to_vec())));
+        assert_eq!((snap_ok(&b, &cx), crdt_model::wire::decode_snapshot(&b, &mut Ctx::new(9 << 16, MSource::session(2, 0), 1)).is_ok()), (ok, ok), "{facts:?}");
+    }
+}
+
+// ---- spec audit rules (§2.3, §3.3, §5.5)
 
 /// Snapshot by node 2 at ts 9·2^16 of node 1's commit at ts 5·2^16 (base 3), plus `more`
 /// sources and commit entries.
@@ -349,7 +366,7 @@ fn facts_join_as_a_lattice() {
     }
 }
 
-/// §3.3 rules 5, 7, §4.2, §5.1: a delta carries no write its own resets prune: a register's reset
+/// §3.3, §4.2, §5.1: a delta carries no write its own resets prune: a register's reset
 /// below its write, a child below its struct's reset, a set element below the set's reset.
 #[test]
 fn rejects_writes_own_resets_prune() {
@@ -369,14 +386,14 @@ fn rejects_writes_own_resets_prune() {
     assert!(!snap_ok(&b, &cx), "element below the set's reset");
 }
 
-/// §3.3 rule 7, §5.5: a set or bag element's value register is written only by its creation, so
+/// §3.3, §5.5: a set or bag element's value register is written only by its creation, so
 /// by its dot's source.
 #[test]
 fn rejects_set_value_of_another_source() {
     let set = |ci: i64| l(vec![i(6), l(vec![]), l(vec![]), l(vec![l(vec![l(vec![i(1), i(3)]), l(vec![]), l(vec![l(vec![i(0), l(vec![]), i(ci), i(1)])])])])]);
     let (b, cx) = snap(vec![], vec![], set(1));
     assert!(snap_ok(&b, &cx));
-    // node 1's element 3 holding a value stamped by node 3 (the encoder writes it canonically)
+    // node 1's element 3 holding a value stamped by node 3 
     use crate::fragment::{Elem, Fragment, Meta, RegWrite, Register, Set};
     use crate::stamp::{Dot, Stamp};
     let reg = Fragment::Register(Register { reset: None, write: Some(RegWrite { stamp: Stamp::new(ts(5 << 16), sess(tid(3)), 1), value: i(1) }) });
@@ -385,7 +402,7 @@ fn rejects_set_value_of_another_source() {
     assert!(!snap_ok(&b, &cx), "node 3 wrote node 1's element value");
 }
 
-/// §3.3 rule 7, spec/data-model.md §5: a fragment reads at most 64 deep from the aspect root: a
+/// §3.3, spec/data-model.md §5: a fragment reads at most 64 deep from the aspect root: a
 /// struct field adds one level, an enum payload two.
 #[test]
 fn rejects_fragments_reading_too_deep() {
@@ -402,7 +419,7 @@ fn rejects_fragments_reading_too_deep() {
     assert!(!ok(en(63)), "63 below an enum payload reads 65 deep");
 }
 
-/// spec/data-model.md §5, spec/crdt.md §3.3 rule 7: a writer refuses what a reader would reject: a case step
+/// spec/data-model.md §5, spec/crdt.md §3.3: a writer refuses what a reader would reject: a case step
 /// counts two levels, a list item one below its list; an enum case above 2^63 - 1.
 #[test]
 fn writer_refuses_out_of_profile_values() {
@@ -424,7 +441,7 @@ fn writer_refuses_out_of_profile_values() {
     assert!(apply(vec![], Op::Set(Value::Enum(i64::MAX as u64, None))).is_none());
 }
 
-/// spec/data-model.md §5, spec/crdt.md §3.3 rule 7: writer and reader draw the depth line at the same
+/// spec/data-model.md §5, spec/crdt.md §3.3: writer and reader draw the depth line at the same
 /// place: under `n` struct levels each op shape is written iff its read value nests at most 64
 /// deep, and what it writes decodes (a text's chars read at the text's depth, a list's items one
 /// below).
@@ -469,7 +486,7 @@ fn writer_and_reader_depth_agree() {
     }
 }
 
-/// §3.3 rule 2, §4.1 copy order: values holding links compare by canonical bytes, not by
+/// §3.3, §4.1 copy order: values holding links compare by canonical bytes, not by
 /// `Value` order (links by content hash): of two copies of one write the bytewise greater wins,
 /// and two map keys of one dot differing only in link bytes are two records in byte order.
 #[test]
@@ -492,7 +509,7 @@ fn links_compare_by_bytes() {
         assert_eq!(f.read().map(|v| osis_base::encode(&v)), Some(osis_base::encode(&b)), "the bytewise greater copy");
     }
     let dot = Dot::new(src, 3);
-    // each write in one record (§3.3 rule 7 Prune): the creation in one, the value in the other
+    // each write in one record (§3.3 Prune): the creation in one, the value in the other
     let created = Entry { reset: None, frag: None, created: Some(s.clone()) };
     let valued = Entry { reset: None, frag: Some(Box::new(reg(&i(1)))), created: None };
     let entries: BTreeMap<Eid, Entry> = [(Eid::new(dot.clone(), Some(b.clone())), valued), (Eid::new(dot, Some(a.clone())), created)].into_iter().collect();
@@ -540,7 +557,7 @@ fn snapshot_carries_no_own_writes() {
     assert!(decode_snapshot(&b, &scx, &mut Interner::new(), None).is_err());
 }
 
-/// §3.2, §3.3 rule 7: a set's value removal `[Dot, R, Opt(Fragment), Stamp, Value, [Seen+]]`
+/// §3.2, §3.3: a set's value removal `[Dot, R, Opt(Fragment), Stamp, Value, [Seen+]]`
 /// names a reference and the parts it covers, ascending and apart. One naming another value or no
 /// part, parts out of order, touching or empty, a record with no write, or a removal in a bag is
 /// bad input. Model and implementation agree on each.
@@ -575,7 +592,7 @@ fn value_removal_form() {
     }
 }
 
-/// §2.1, §3.2 `PosW`, §3.3 rule 5: a position write stamped with its element's dot is that
+/// §2.1, §3.2 `PosW`, §3.3: a position write stamped with its element's dot is that
 /// element's creation (a dot is one write), so a `PosW` carrying one, beside the creation (a
 /// later `ts`) or in a run without it, is bad input at both decoders, the streaming one too: no
 /// node holds such a write (winners take that stamp as the creation's own). The bytes are a
@@ -618,9 +635,9 @@ fn a_position_write_stamped_with_its_elements_dot_is_bad_input() {
     }
 }
 
-// spec/crdt.md §3.3 rule 2: a commit-form commit's own source sorts first among commit sources,
+// spec/crdt.md §3.3: a commit-form commit's own source sorts first among commit sources,
 // so its writer encodes it before knowing its ID (a placeholder) and every receiver, its real
-// ID sorting anywhere, reads the same canonical bytes: a removal of another commit's entry
+// ID sorting anywhere, reads the same bytes: a removal of another commit's entry
 // beside an own put decodes under an own ID sorting after that commit's.
 #[test]
 fn a_commit_form_delta_decodes_whatever_its_id() {

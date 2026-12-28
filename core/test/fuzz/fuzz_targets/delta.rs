@@ -1,14 +1,12 @@
-//! Delta and snapshot decoders (spec/crdt.md §7–§8): never panic; the decoders check
-//! canonicality themselves; a decoded fragment reads and joins (twice: idempotent) without
-//! panicking; they accept and reject as the whole-delta decoders they replaced (and agree on
-//! the fragment). The first byte picks the form: 0 writer delta, 1 snapshot. Pages
+//! Delta and snapshot decoders (spec/crdt.md §3, §8): never panic; a decoded fragment reads and
+//! joins (twice: idempotent) without panicking, and decodes to itself from the bytes this
+//! implementation writes for it. The first byte picks the form: 0 writer delta, 1 snapshot. Pages
 //! are absent (a paged input fails with `Missing`).
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
 use osis_base::{Tid, Ts};
-use osis_crdt::fuzzing::{decode_delta_whole, decode_snapshot_whole};
-use osis_crdt::{CounterRange, DeltaCtx, DeltaKind, Fragment, Interner, MemoryPages, SESSION_NONCE_LEN, Session, Source, decode_delta, decode_snapshot};
+use osis_crdt::{CounterRange, DeltaCtx, DeltaKind, Fragment, Interner, MemoryPages, Delta, SESSION_NONCE_LEN, Session, Source, decode_delta, decode_snapshot, encode_delta, encode_snapshot};
 
 fuzz_target!(|data: &[u8]| {
     let Some((&form, bytes)) = data.split_first() else { return };
@@ -20,29 +18,26 @@ fuzz_target!(|data: &[u8]| {
     let own = Source::session(Session { node: Tid::from_bytes(own), nonce: [0; SESSION_NONCE_LEN] });
     let cx = DeltaCtx { ts, own, range, kind };
     let mut pages = MemoryPages::new();
-    let mut interner = Interner::new();
-    let fragment = if kind == DeltaKind::Snapshot {
-        decode_snapshot(bytes, &cx, &mut interner, Some(&mut pages)).map(|s| s.fragment)
-    } else {
-        decode_delta(bytes, &cx, &mut interner, Some(&mut pages)).map(|d| d.fragment)
+    let read = |bytes: &[u8], pages: &mut MemoryPages| {
+        if kind == DeltaKind::Snapshot {
+            let s = decode_snapshot(bytes, &cx, &mut Interner::new(), Some(pages)).ok()?;
+            let again = encode_snapshot(&s, &cx, Some(pages));
+            Some((s.fragment, again))
+        } else {
+            let d = decode_delta(bytes, &cx, &mut Interner::new(), Some(pages)).ok()?;
+            let again = encode_delta(&d, &cx, Some(pages));
+            Some((d.fragment, again))
+        }
     };
-    let mut pages = MemoryPages::new();
-    let whole = if kind == DeltaKind::Snapshot {
-        decode_snapshot_whole(bytes, &cx, &mut Interner::new(), Some(&mut pages)).map(|s| s.fragment)
-    } else {
-        decode_delta_whole(bytes, &cx, &mut Interner::new(), Some(&mut pages)).map(|d| d.fragment)
-    };
-    match (&fragment, &whole) {
-        (Ok(a), Ok(b)) => assert_eq!(a, b),
-        (Err(_), Err(_)) => {}
-        (a, b) => panic!("streamed {a:?}, whole {b:?}"),
-    }
+    if let Some((f, again)) = read(bytes, &mut pages) {
+        let again = again.expect("a decoded delta encodes");
+        assert_eq!(read(&again, &mut pages).map(|x| x.0).as_ref(), Some(&f), "its own encoding reads alike");
     if let Ok(f) = fragment {
-        let read = f.read();
+        let shown = f.read();
         let mut st = Fragment::default();
         st.join(f.clone());
-        assert_eq!(st.read(), read);
+        assert_eq!(st.read(), shown);
         st.join(f);
-        assert_eq!(st.read(), read);
+        assert_eq!(st.read(), shown);
     }
 });

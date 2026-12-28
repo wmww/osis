@@ -302,7 +302,7 @@ impl Frag {
 
     /// Greatest stamp carried inside (writes of children, elements, case, pos, flags), excluding own reset and own
     /// explicit `W`. With `valued`, value-less writes are skipped (§4.3, §4.7); used for presence and the canonical
-    /// `W` rule (§3.3 rule 4).
+    /// `W` rule (§3.3).
     pub fn inner_max(&self, valued: bool) -> Option<Stamp> {
         let child = |f: &Frag| if valued { max_opt(f.written(), f.reset()) } else { f.all_max() };
         let elems_max = |elems: &BTreeMap<Dot, Elem>| elems.values().fold(None, |m, e| max_opt(max_opt(max_opt(m, e.reset.clone()), e.gone.as_ref().map(|g| g.stamp.clone())), e.frag.as_deref().and_then(child)));
@@ -953,7 +953,7 @@ pub fn num_cmp(a: &Value, b: &Value) -> std::cmp::Ordering {
 }
 
 /// Drops the chars of deleted text elements (their winning flag write a delete, §5.7) at any depth: what the wire
-/// carries (§3.3 rule 5).
+/// carries (§3.3).
 pub fn drop_deleted_chars(f: &mut Frag) {
     match f {
         Frag::Seq { elems, .. } => {

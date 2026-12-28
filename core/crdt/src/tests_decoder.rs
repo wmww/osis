@@ -1,4 +1,4 @@
-//! Decoder differential (spec/crdt.md §3.3 rule 7, §2.3): the implementation's decoder and the
+//! Decoder differential (spec/crdt.md §3.3, §2.3): the implementation's decoder and the
 //! model's accept and reject the same mutated writer deltas and snapshots, and decode what both
 //! accept to the same fragment.
 
@@ -41,7 +41,7 @@ fn accepts_snapshot(b: &[u8]) -> (bool, bool) {
     (imp, model)
 }
 
-// spec/crdt.md §2.3, §3.3 rule 7: every element of a writer's run is an own-source identity, so
+// spec/crdt.md §2.3, §3.3: every element of a writer's run is an own-source identity, so
 // one past `hi` is out of range even when the run's first dot is not (shrunk from seed
 // 2814254534854219504: the model checked only a run's first dot).
 #[test]
@@ -56,7 +56,7 @@ fn run_past_counter_range_rejected() {
     assert_eq!(accepts_delta(&delta(5, 4)), (false, false), "element 8 lies at hi");
 }
 
-// spec/crdt.md §3.3 rule 7 Prune: a snapshot is prune-stable, so it carries no write below its
+// spec/crdt.md §3.3 Prune: a snapshot is prune-stable, so it carries no write below its
 // own reset, winning or not. A text element created at the reset (a replace) with a position
 // write of another commit (`prev`, the creation being `cur`, when below): rejected below the
 // reset, accepted above it.
@@ -88,7 +88,7 @@ fn snapshot_write_below_own_reset_rejected() {
     assert_eq!(accepts_snapshot(&deleted(7)), (false, false), "deleted element's creation below the reset");
 }
 
-// spec/crdt.md §3.3 rule 7: a record carrying no write is rejected in every collection, as a
+// spec/crdt.md §3.3: a record carrying no write is rejected in every collection, as a
 // run with none is: a set element or a map entry record with no reset, creation or write in
 // its fragment (prune would drop it, though no write). The entry is an own earlier one (dot 5,
 // below `lo`), so the record carries no implied creation.
@@ -108,7 +108,7 @@ fn record_without_write_rejected() {
     assert_eq!(accepts_delta(&map(None)), (false, false), "an entry record holding nothing");
 }
 
-// spec/crdt.md §3.3 rule 7 Prune, §5.6: the records of one map dot are one entry, so prune keeps
+// spec/crdt.md §3.3 Prune, §5.6: the records of one map dot are one entry, so prune keeps
 // a write held in several of them in one only; a delta holding it in two is not prune-stable,
 // though the write itself survives.
 #[test]
@@ -119,7 +119,7 @@ fn write_copied_across_records_rejected() {
     assert_eq!(accepts_delta(&delta(vec![record("a"), record("b")])), (false, false), "the write in two records of the dot");
 }
 
-// spec/crdt.md §3.3 rule 7, §7: only a text element's creation, and that creation as a position
+// spec/crdt.md §3.3, §7: only a text element's creation, and that creation as a position
 // write, is stamped with a `Derived` source (an embedded character); a snapshot's register write
 // stamped with one is rejected. Sources: session 1, then `Derived` of its dot 2.
 #[test]
@@ -138,9 +138,9 @@ fn derived_register_write_rejected() {
 }
 
 /// A run's grammar holds in a decode-only read too (`stream`: changed bytes fail rather than read
-/// as what no writer wrote; the full check's re-encode refuses them anyway): an undelete's chars
+/// as what no writer wrote; the full check refuses them alike): an undelete's chars
 /// one per element of its range, a list run's content one fragment per element, an element in
-/// one run, an own dot never in array form.
+/// one run.
 #[test]
 fn run_lengths_hold_in_a_decode_only_read() {
     let w = crdt_model::ops::Writer::new(MSource::session(1, 0), 3 << 16, 7);
@@ -186,15 +186,6 @@ fn run_lengths_hold_in_a_decode_only_read() {
         runs.push(runs[0].clone());
     }
     assert_eq!(both(&osis_base::encode(&twice)), (false, false), "an element in two runs");
-    let mut arrayed = top.clone();
-    if let Value::List(t) = &mut arrayed
-        && let Value::List(f) = &mut t[3]
-        && let Value::List(runs) = &mut f[3]
-        && let Value::List(run) = &mut runs[0]
-    {
-        run[0] = l(vec![int(0), run[0].clone()]);
-    }
-    assert_eq!(both(&osis_base::encode(&arrayed)), (false, false), "an own dot in array form");
 }
 
 /// A run's elements without content of their own (deleted chars) decode as one record, so a
@@ -214,9 +205,9 @@ fn a_deleted_run_decodes_as_one_record() {
     assert_eq!(crate::seq_wire::RUN_RECORDS.with(|c| c.get()) - before, 1, "records for a run of {n} deleted chars");
 }
 
-// spec/crdt.md §3.3 rule 7: every write stamp of a writer's delta is its commit's, at its ts and
+// spec/crdt.md §3.3: every write stamp of a writer's delta is its commit's, at its ts and
 // its source; a commit-table entry at the delta's counters but another ts, or of another source
-// at the delta's ts, stamps none (the re-encode writes either back as read).
+// at the delta's ts, stamps none .
 #[test]
 fn a_writers_stamps_are_its_commits() {
     let w = crate::ops::Writer::new(crate::testutil::ts(3 << 16), crate::testutil::node(1), 7);
@@ -228,25 +219,6 @@ fn a_writers_stamps_are_its_commits() {
     assert!(!ok(&reg(vec![session(2)], vec![l(vec![int(1), int(3), int(0), int(7)])], 1)), "another source at its ts");
 }
 
-// spec/crdt.md §3.3 rule 1, §8: a snapshot's source table lists the sources its fragment uses,
-// then only frontier-only sessions: an unused commit-form source at its end is bad input.
-#[test]
-fn a_snapshots_unused_source_is_a_session() {
-    use crdt_model::state::{Anchor, Composite, Content, Frag as MF, SeqElem};
-    use crdt_model::stamp::{Dot as MD, Stamp as MS};
-    let st = |c: u64| MS { ts: 5 << 16, dot: MD { source: MSource::session(1, 0), ctr: c } };
-    let el = SeqElem { created: Some((st(1), Anchor::Head)), content: Content::Char('a'), pos: vec![(st(1), Anchor::Head, None)], deleted: None, undel: None };
-    let bytes = crate::testutil::snapshot_bytes(&frag(&MF::Seq { text: true, c: Composite::default(), elems: [(st(1).dot, el)].into() }));
-    assert!(decode_snapshot(&bytes, &snap_cx(), &mut Interner::new(), None).is_ok());
-    let mut v = osis_base::decode(&bytes, &osis_base::Limits::new(64, bytes.len())).unwrap();
-    if let Value::List(t) = &mut v
-        && let Value::List(srcs) = &mut t[1]
-    {
-        srcs.push(Value::Bytes(vec![5; 32]));
-    }
-    assert!(decode_snapshot(&osis_base::encode(&v), &snap_cx(), &mut Interner::new(), None).is_err());
-}
-
 /// Whether `b` is refused by the full check and by a decode-only read alike.
 fn refused_both(b: &[u8], cx: &crate::wire::DeltaCtx) -> (bool, bool) {
     let full = match cx.kind {
@@ -256,9 +228,8 @@ fn refused_both(b: &[u8], cx: &crate::wire::DeltaCtx) -> (bool, bool) {
     (full, crate::decode_checked(crate::Checked::verified(b), cx, &mut Interner::new(), None).is_err())
 }
 
-// spec/crdt.md §3.2, §3.3 rule 1: the root tables' grammar holds in a decode-only read too:
-// commit entries by source then strictly by ts, no entry for the delta's own
-// commit, an own dot never in array form.
+// spec/crdt.md §3.2, §3.3: the root tables' grammar holds in a decode-only read too:
+// commit entries by source then strictly by ts, no entry for the delta's own commit.
 #[test]
 fn table_grammar_holds_in_a_decode_only_read() {
     let w = crate::ops::Writer::new(crate::testutil::ts(3 << 16), crate::testutil::node(1), 7);
@@ -289,7 +260,7 @@ fn table_grammar_holds_in_a_decode_only_read() {
     };
     let sx = snap_cx();
     assert_eq!(refused_both(&snap(vec![s1.clone(), s2.clone()], vec![c1.clone(), c2.clone()]), &sx), (false, false), "honest snapshot");
-    assert_eq!(refused_both(&snap(vec![s1.clone(), s2.clone()], vec![c2.clone(), c1.clone()]), &sx), (true, true), "sources out of order");
+    assert_eq!(refused_both(&snap(vec![s1.clone(), s2.clone()], vec![c2.clone(), c1.clone()]), &sx), (true, true), "commit entries out of order");
     let again = l(vec![int(2), int(0), int(0), int(1)]);
     assert_eq!(refused_both(&snap(vec![s1.clone(), s2.clone()], vec![c1, c2, again]), &sx), (true, true), "one source's ts not ascending");
 }

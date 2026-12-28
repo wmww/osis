@@ -292,7 +292,7 @@ aspect n:a.0: struct { tids 0: set<weak>, ints 1: set<int>, roles 2: set<role>, 
     }
 }
 
-// spec/crdt.md §3.3 rule 7: a core-aspect delta must fit the type (`Fragment::fits`, the
+// spec/crdt.md §3.3: a core-aspect delta must fit the type (`Fragment::fits`, the
 // receiver's check): each non-register fragment has the position's encoding, each value
 // projects there, each enum case write names a declared case; undeclared struct fields are not
 // looked into, and `any` takes every encoding.

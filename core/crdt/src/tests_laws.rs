@@ -232,10 +232,10 @@ mod entry_copies {
         assert_eq!(joined(&gone, &fb), fb, "the delete stays, alone");
     }
 
-    /// §3.2 Content, §3.3 rule 3, §5.7: a creation run whose stamps straddle its flag write (a
+    /// §3.2 Content, §3.3, §5.7: a creation run whose stamps straddle its flag write (a
     /// delete of elements 1-4 stamped at element 2's creation): elements 1-2 are deleted (their
     /// chars never carried), 3-4 beat the delete and carry theirs, held whole or as range
-    /// records (chars gone). The snapshot encodes as the model's and decodes back.
+    /// records (chars gone). The snapshot reads as the model's and decodes back.
     #[test]
     fn creation_run_straddling_its_flag_round_trips() {
         let src = Source::session(1, 0);
@@ -254,10 +254,7 @@ mod entry_copies {
             let m = Frag::Seq { text: true, c: Default::default(), elems };
             let f = frag(&m);
             assert_eq!(f.read(), Some(osis_base::Value::Str(if chars { "de" } else { "" }.into())));
-            let mbytes = crdt_model::wire::encode_snapshot(&m, &[], [3; 16], &mut crdt_model::wire::Ctx::new(1 << 40, Source::session(250, 0), 1));
-            let bytes = snapshot_bytes(&f);
-            assert_eq!(bytes, mbytes, "the model's bytes");
-            let back = crate::codec::decode_snapshot(&bytes, &crate::testutil::snap_cx(), &mut crate::stamp::Interner::new(), None).unwrap();
+            let back = crate::testutil::snapshot_reads_as_the_model(&snapshot_bytes(&f), &m, &[]).unwrap();
             assert_eq!(back.fragment, f, "round trip");
             assert_eq!(joined(&back.fragment, &f), f);
         }
@@ -265,9 +262,9 @@ mod entry_copies {
 
     /// As above, the straddle met by join: the creation chain (chars gone: one range record) and
     /// the flag write (one range record) arrive apart, in either order, and the joined state
-    /// encodes as the model's (`seq::flag_cut`: a record on one side of its flag).
+    /// reads as the model's (`seq::flag_cut`: a record on one side of its flag).
     #[test]
-    fn creation_run_meeting_its_flag_in_a_join_encodes_as_the_model() {
+    fn creation_run_meeting_its_flag_in_a_join_reads_as_the_model() {
         let src = Source::session(1, 0);
         let dot = |c: u64| Dot { source: src.clone(), ctr: c };
         let seq = |f: &dyn Fn(u64) -> SeqElem| Frag::Seq { text: true, c: Default::default(), elems: (1..=4u64).map(|c| (dot(c), f(c))).collect() };
@@ -275,12 +272,9 @@ mod entry_copies {
         let flags = seq(&|_| SeqElem::flag(st(1, 2), true, None));
         let mut both = created.clone();
         both.join(flags.clone());
-        let mbytes = crdt_model::wire::encode_snapshot(&both, &[], [3; 16], &mut crdt_model::wire::Ctx::new(1 << 40, Source::session(250, 0), 1));
         let (fc, ff) = (frag(&created), frag(&flags));
         for f in [joined(&fc, &ff), joined(&ff, &fc)] {
-            let bytes = snapshot_bytes(&f);
-            assert_eq!(bytes, mbytes, "the model's bytes");
-            let back = crate::codec::decode_snapshot(&bytes, &crate::testutil::snap_cx(), &mut crate::stamp::Interner::new(), None).unwrap();
+            let back = crate::testutil::snapshot_reads_as_the_model(&snapshot_bytes(&f), &both, &[]).unwrap();
             assert_eq!(back.fragment, f, "round trip");
         }
     }

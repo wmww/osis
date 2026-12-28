@@ -13,7 +13,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 /// Would the op's writes read deeper than `MAX_VALUE_DEPTH` from the aspect root, or hold an enum
-/// case above `i64::MAX` (spec/data-model.md §5; the reader's rule, spec/crdt.md §3.3 rule 7)?
+/// case above `i64::MAX` (spec/data-model.md §5; the reader's rule, spec/crdt.md §3.3)?
 /// A field, key or index step adds one level, a case step two (tag and array); a map key sits
 /// one below its map, a set element two, a list item one. Checked before resolving, which
 /// recurses per level, and by a writer before its large values become links (a link counts as

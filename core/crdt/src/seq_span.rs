@@ -183,7 +183,7 @@ pub(crate) fn elems_eq(a: &Elems, b: &Elems) -> bool {
 }
 
 /// Every element as its own record: for deltas, whose element count the format bounds (§3.3
-/// rule 7), never for a received state.
+/// Size), never for a received state.
 pub(crate) fn expand(m: Elems) -> Elems {
     if m.values().all(|e| e.span == 1) {
         return m;

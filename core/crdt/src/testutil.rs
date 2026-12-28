@@ -600,3 +600,39 @@ pub fn narrowest_facts(commits: &Value) -> Value {
     let n = if let Value::List(entries) = commits { entries.len() } else { 0 };
     Value::List(std::iter::repeat_n(Value::Int(1), n).collect())
 }
+
+/// The writer `cx`'s model context (`None`: `snap_cx`'s).
+pub fn model_cx(w: Option<&MWriter>) -> crdt_model::wire::Ctx {
+    use crdt_model::wire::Ctx;
+    w.map_or_else(|| Ctx::new(1 << 40, crdt_model::stamp::Source::session(250, 0), 1), |w| Ctx::writer(w.ts, w.source.clone(), w.lo, w.hi()))
+}
+
+/// §3.3: `bytes`, a snapshot of `m` this crate wrote, and the model's encodings of `m`, its own and
+/// the loose one (`Ctx::loosely`), decode here and in the model to one fragment, or are all bad
+/// input; that fragment.
+pub fn snapshot_reads_as_the_model(bytes: &[u8], m: &m::Frag, frontiers: &[(crdt_model::stamp::Source, u64)]) -> Option<Snapshot> {
+    use crdt_model::wire::{decode_snapshot as mdecode, encode_snapshot as mencode};
+    let forms = [bytes.to_vec(), mencode(m, frontiers, [3; 16], &mut model_cx(None)), mencode(m, frontiers, [3; 16], &mut model_cx(None).loosely())];
+    let mut read = forms.iter().map(|b| {
+        let model = mdecode(b, &mut model_cx(None)).map(|x| frag(&x.0));
+        let ours = crate::decode_snapshot(b, &snap_cx(), &mut crate::Interner::new(), None);
+        assert_eq!(ours.as_ref().ok().map(|s| &s.fragment), model.as_ref().ok(), "decodes as the model's (errors: ours {:?}, model's {:?})", ours.as_ref().err(), model.as_ref().err());
+        ours.ok().map(|s| Snapshot { nonce: [3; 16], frontiers: s.frontiers.without_zeros(), facts: Default::default(), ..s })
+    });
+    let first = read.next().flatten();
+    for other in read {
+        assert_eq!(other, first, "every form reads alike");
+    }
+    first
+}
+
+/// `snapshot_reads_as_the_model` for writer `w`'s delta `m`, which decodes.
+pub fn delta_reads_as_the_model(bytes: &[u8], m: &m::Frag, w: &MWriter) -> Fragment {
+    use crdt_model::wire::{decode_delta as mdecode, encode_delta as mencode};
+    let want = frag(m);
+    for b in [bytes.to_vec(), mencode(m, [7; 16], &mut model_cx(Some(w))), mencode(m, [7; 16], &mut model_cx(Some(w)).loosely())] {
+        assert_eq!(frag(&mdecode(&b, &mut model_cx(Some(w))).expect("the model decodes")), want);
+        assert_eq!(crate::decode_delta(&b, &writer_cx(w), &mut crate::Interner::new(), None).unwrap().fragment, want);
+    }
+    want
+}

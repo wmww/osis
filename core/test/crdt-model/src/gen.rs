@@ -132,7 +132,7 @@ pub fn random_op(r: &mut Rng, w: &mut Writer, ty: &Ty, state: Option<&Frag>) -> 
         return if r.chance(1, 3) && ty.enc() != 0 { Some(ops::replace(w, ty, &v)) } else { crate::diff::diff(w, state, ty, &v) };
     }
     let st = state.unwrap();
-    // not for registers: a nested register carries no reset (spec/crdt.md §3.3 rule 7), and this may be nested
+    // not for registers: a nested register carries no reset (spec/crdt.md §3.3), and this may be nested
     if r.chance(1, 40) && ty.enc() != 0 {
         return Some(ops::remove(w, ty.enc()));
     }
@@ -391,7 +391,7 @@ pub fn hostile(r: &mut Rng, list: bool, slots: bool) -> Vec<Frag> {
         }
         deltas.extend(d);
     }
-    // a char without a creation (no wire form: rejected, §3.3 rule 7) joins as none
+    // a char without a creation (no wire form: rejected, §3.3) joins as none
     for w in &mut deltas {
         if let Frag::Seq { text: true, elems, .. } = w {
             for e in elems.values_mut().filter(|e| e.created.is_none()) {
@@ -419,7 +419,7 @@ fn hostile_writes(r: &mut Rng, list: bool, slots: bool, n: usize) -> Vec<Frag> {
         Dot { source: srcs[r.below(3)].clone(), ctr: 1 + r.below(12) as u64 }
     }
     // a position or flag write on register write `o`'s embedded char stamped with dot `o` has no
-    // wire form (§3.3 rule 7): a forged copy's reused counter skips it
+    // wire form (§3.3): a forged copy's reused counter skips it
     fn theirs(d: &Dot, src: &Source, ctr: u64) -> bool {
         matches!(&d.source, Source::Derived(o) if o.source == *src && o.ctr == ctr)
     }
@@ -451,7 +451,7 @@ fn hostile_writes(r: &mut Rng, list: bool, slots: bool, n: usize) -> Vec<Frag> {
                 elems.insert(e.clone(), MElem::new(MStamp { ts: ct, dot: e.clone() }, a.clone(), Content::Char(any_char(r))));
                 a = MAnchor::Dot(e);
             }
-            // with the reset the register write it copies implies (§3.3 rule 7, §7)
+            // with the reset the register write it copies implies (§3.3, §7)
             out.push(seq(elems, Some(MStamp { ts: ct, dot: rs.dot.clone() })));
             continue;
         } else if k < 8 {

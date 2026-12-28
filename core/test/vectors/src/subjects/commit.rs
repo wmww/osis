@@ -42,7 +42,7 @@ fn delta(form: Form, kind: Kind, at: Ts, lo: u64, v: Value, nonce: u8) -> Vec<u8
 }
 
 /// `delta` of core aspect `ak`, written through its core type (a core-aspect delta must fit it,
-/// spec/crdt.md §3.3 rule 7).
+/// spec/crdt.md §3.3).
 fn core_delta(ak: &str, form: Form, kind: Kind, at: Ts, lo: u64, v: Value, nonce: u8) -> Vec<u8> {
     let mut w = Writer::new(at, own(form), lo);
     let fragment = create(&mut w, &osis_schema::core_schema().view(ak).unwrap(), &v).unwrap();

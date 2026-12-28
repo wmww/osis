@@ -139,8 +139,8 @@ fn element(i: i64) -> Value {
 fn paging_rejections() {
     let mut pages = MemoryPages::with_params(SMALL);
     let page = pages.put(&osis_base::encode(&Value::List(vec![element(1)]))).unwrap();
-    // a paged array below the threshold
-    rejects(&snapshot_with(Value::List(vec![Value::link(page)])), &mut pages, "not canonical");
+    // a page of one element, where the array would not page: any cut reads
+    decode_snapshot(&snapshot_with(Value::List(vec![Value::link(page)])), &scx(), &mut Interner::new(), Some(&mut pages)).unwrap();
     // links mixed with elements
     rejects(&snapshot_with(Value::List(vec![Value::link(page), element(2)])), &mut pages, "mixed");
     // one page linked twice
@@ -148,11 +148,7 @@ fn paging_rejections() {
     // link pages where the array would not page: a level of one link page of one link
     let inner = pages.put(&osis_base::encode(&Value::List(vec![Value::link(page)]))).unwrap();
     let outer = pages.put(&osis_base::encode(&Value::List(vec![Value::link(inner)]))).unwrap();
-    rejects(&snapshot_with(Value::List(vec![Value::link(outer)])), &mut pages, "one link page of one link");
-    // a link page of two leaves where the array would not page (the tree rule allows it)
-    let p2 = pages.put(&osis_base::encode(&Value::List(vec![element(3)]))).unwrap();
-    let two = pages.put(&osis_base::encode(&Value::List(vec![Value::link(page), Value::link(p2)]))).unwrap();
-    rejects(&snapshot_with(Value::List(vec![Value::link(two)])), &mut pages, "not canonical");
+    rejects(&snapshot_with(Value::List(vec![Value::link(outer)])), &mut pages, "link page of one link");
     // a link page above the fan-out
     let many: Vec<Link> = (0..9).map(|i| pages.put(&osis_base::encode(&Value::List(vec![element(10 + i)]))).unwrap()).collect();
     let wide = pages.put(&osis_base::encode(&Value::List(many.into_iter().map(Value::link).collect()))).unwrap();
@@ -177,7 +173,7 @@ impl crate::page::PageSource for Counting<'_> {
 
 /// §8, spec/wire.md §6, §12: a link tree decodes within what its author delivered, each hostile
 /// shape refused at the first page the tree rule (`LinkTree`) cannot place: a chain of
-/// single-link link pages 10,000 deep at its first page (a level of one page of one link), a
+/// single-link link pages 10,000 deep at its first page, a
 /// leaf beside a link page either way round at the second depth met, a link page of one link
 /// before its level's last at that page, a page reached twice (a diamond) at the second link to
 /// it, a right spine of single-link pages under a full left page at the left page's leaves.
@@ -197,7 +193,7 @@ fn hostile_link_trees_are_bounded_by_their_pages() {
         top = link_page(&mut pages, &[top]);
     }
     let (e, fetched) = decode(Value::List(vec![Value::link(top)]), &mut pages);
-    assert!(e.contains("one link page of one link") && fetched == 1, "{e}, {fetched}");
+    assert!(e.contains("link page of one link") && fetched == 1, "{e}, {fetched}");
     // a leaf beside a link page, either way round
     let (a, b, c) = (leaf(&mut pages, 2), leaf(&mut pages, 3), leaf(&mut pages, 4));
     let lp = link_page(&mut pages, &[b]);
@@ -206,19 +202,11 @@ fn hostile_link_trees_are_bounded_by_their_pages() {
     let lp2 = link_page(&mut pages, &[c]);
     let a2 = leaf(&mut pages, 5);
     let (e, fetched) = decode(Value::List(vec![Value::link(lp2), Value::link(a2)]), &mut pages);
-    assert!(e.contains("not closed by the tree-node rule") && fetched == 1, "{e}, {fetched}");
-    // full groups (the fan-out, 8) over leaves, none closing early by hash
+    assert!(e.contains("link page of one link") && fetched == 1, "{e}, {fetched}");
     let mut n = 100;
     let mut full = |pages: &mut MemoryPages| -> Vec<Link> {
-        let mut out = Vec::new();
-        while out.len() < 8 {
-            let l = leaf(pages, n);
-            n += 1;
-            if out.is_empty() || l.hash[0] != 0 {
-                out.push(l);
-            }
-        }
-        out
+        n += 8;
+        (n..n + 8).map(|i| leaf(pages, i)).collect()
     };
     // a diamond: two link pages naming one leaf
     let mut g = full(&mut pages);
@@ -249,7 +237,7 @@ fn a_refused_page_past_a_missing_one_refuses_the_tree() {
     let one = pages.put(&osis_base::encode(&Value::List(vec![Value::link(a)]))).unwrap();
     let b = pages.put(&osis_base::encode(&Value::List(vec![element(3)]))).unwrap();
     let root = snapshot_with(Value::List(vec![Value::link(missing), Value::link(one), Value::link(b)]));
-    rejects(&root, &mut pages, "not closed by the tree-node rule");
+    rejects(&root, &mut pages, "link page of one link");
     let only_missing = snapshot_with(Value::List(vec![Value::link(missing), Value::link(b)]));
     let e = decode_snapshot(&only_missing, &scx(), &mut Interner::new(), Some(&mut pages)).unwrap_err();
     assert!(matches!(e, crate::Error::Page(crate::PageError::Missing)), "{e}");
@@ -416,7 +404,7 @@ fn forged_creation_ts_undelete_char() {
     all_orders(&[b], Some(Value::Str("".into())));
 }
 
-/// §5.7 Join, §3.3 rule 5: of two creations of one dot under other `ts` (a forged copy) the
+/// §5.7 Join, §3.3: of two creations of one dot under other `ts` (a forged copy) the
 /// greater wins whole and the lesser is no position write, so a cycle through the element breaks
 /// alike at a node holding both and at one bootstrapped from a snapshot (which carries one).
 #[test]
@@ -522,7 +510,7 @@ fn map_removal_reaches_its_dot() {
     all_orders(&[created, other, entry_map(vec![(c, Some(a), Some(rm), None)])], map(&[]));
 }
 
-/// §5.7, §3.3 rule 7: a text char is the creation's payload (an undelete's rides its `FlagW`), so
+/// §5.7, §3.3: a text char is the creation's payload (an undelete's rides its `FlagW`), so
 /// a run carrying `Content` chars without a `Creation` is rejected, and a record holding one in
 /// memory joins as if it held none: folded into a held creation it would read by arrival order.
 #[test]
@@ -743,27 +731,20 @@ fn root_tables_page_and_the_root_stays_bounded() {
     assert_eq!(head(none), (s.frontiers.clone(), s.absorbed.clone(), s.facts.clone()), "read at no position");
 }
 
-/// §8 Absorbed: sorted by commit ID, each once: a table out of order, or naming one twice, is bad
-/// input, decoded or streamed.
+/// §8 Absorbed: a commit named twice is bad input, decoded or streamed.
 #[test]
-fn absorbed_sorted_each_once() {
+fn absorbed_names_a_commit_once() {
     let root = encode_snapshot(&many_commits(2), &scx(), None).unwrap();
     let Value::List(items) = osis_base::decode(&root, &osis_base::Limits::DEFAULT).unwrap() else { panic!() };
     let Value::List(absorbed) = &items[5] else { panic!() };
     assert_eq!(absorbed.len(), 2);
-    let with = |a: Vec<Value>| {
-        let mut x = items.clone();
-        x[5] = Value::List(a);
-        osis_base::encode(&Value::List(x))
-    };
-    let reversed = with(absorbed.iter().rev().cloned().collect());
-    let twice = with([absorbed.clone(), vec![absorbed[1].clone()]].concat());
-    for (bytes, why) in [(reversed, "not canonical"), (twice, "absorbed commit repeated")] {
-        let e = decode_snapshot(&bytes, &scx(), &mut Interner::new(), None).unwrap_err();
-        assert!(e.to_string().contains(why), "{e}");
-        let e = crate::stream_snapshot(&bytes, &scx(), &mut Interner::new(), None, &mut |_| Ok(())).unwrap_err();
-        assert!(e.to_string().contains(why), "streamed: {e}");
-    }
+    let mut x = items.clone();
+    x[5] = Value::List([absorbed.clone(), vec![absorbed[1].clone()]].concat());
+    let twice = osis_base::encode(&Value::List(x));
+    let e = decode_snapshot(&twice, &scx(), &mut Interner::new(), None).unwrap_err();
+    assert!(e.to_string().contains("absorbed commit repeated"), "{e}");
+    let e = crate::stream_snapshot(&twice, &scx(), &mut Interner::new(), None, &mut |_| Ok(())).unwrap_err();
+    assert!(e.to_string().contains("absorbed commit repeated"), "streamed: {e}");
 }
 
 /// §8 Facts: under `author_or_admin` a fact naming no purge author means the commit's author, so
@@ -784,17 +765,17 @@ fn a_fact_of_a_commit_with_no_author_names_its_purge_author() {
     assert!(e.to_string().contains("fact naming no purge author"), "{e}");
 }
 
-/// §8, spec/wire.md §6: a root table pages by the rule element arrays do: one paged below the
-/// target, or one of its pages linked again by another table, is bad input.
+/// §8: a root table pages as element arrays do: wherever it is cut, and each page linked once
+/// in the delta: one of its pages linked again by another table is bad input.
 #[test]
-fn root_table_paging_rejections() {
+fn a_root_tables_page_is_linked_once() {
     let mut pages = MemoryPages::with_params(SMALL);
     let plain = snapshot_with(Value::List(vec![element(1)]));
     decode_snapshot(&plain, &scx(), &mut Interner::new(), Some(&mut pages)).unwrap();
     let Value::List(mut items) = osis_base::decode(&plain, &osis_base::Limits::DEFAULT).unwrap() else { panic!() };
     let page = pages.put(&osis_base::encode(&items[1])).unwrap();
     items[1] = Value::List(vec![Value::link(page)]);
-    rejects(&osis_base::encode(&Value::List(items.clone())), &mut pages, "not canonical");
+    decode_snapshot(&osis_base::encode(&Value::List(items.clone())), &scx(), &mut Interner::new(), Some(&mut pages)).unwrap();
     items[2] = Value::List(vec![Value::link(page)]);
     rejects(&osis_base::encode(&Value::List(items)), &mut pages, "twice");
 }

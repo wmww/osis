@@ -813,7 +813,7 @@ fn embedded_text_under(s: &Stamp, ts: Ts, chars: &[(u64, char)], reset: Option<S
     Fragment::Seq(Seq::new(true, Meta { reset, ..Meta::default() }, elems))
 }
 
-/// §3.3 rule 7, §7, §4.8 When: a copy of register write `s`'s embedding carries the reset `s`
+/// §3.3, §7, §4.8 When: a copy of register write `s`'s embedding carries the reset `s`
 /// implies, so in a join it prunes what it supersedes in the held writes. A snapshot of a text
 /// holding `s`'s embedded char without that reset is rejected by both decoders; with it, an
 /// older char held beside it is dead in the join and its earliest superseder is `s`, alike.

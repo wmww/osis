@@ -24,7 +24,7 @@ Format version 1, spec/versioning.md §1:
 | chunker | `CHUNK_MIN` 16 KiB, `CHUNK_MAX` 256 KiB, gear table and boundary rule §6 |
 | tree fan-out | at most 512 links per interior node or link page (§6) |
 | `MAX_PAGE_ITEMS` | 2 097 152 (2^21) items (CBOR heads plus text string content bytes) in a durable delta's root fragment or one of its pages (spec/crdt.md §8) |
-| `MAX_RUN` | 4096 (2^12) elements per sequence run (spec/crdt.md §3.3) |
+| `MAX_RUN` | 4096 (2^12) elements per sequence run (spec/crdt.md §3.2) |
 | `MAX_AK_BYTES` | 1024 bytes, one AK (§4, §12) |
 | `MAX_VALUE_DEPTH` | 64 levels of nesting in a value (§12, spec/data-model.md §5) |
 | `MAX_DRIFT` | 1 hour |
@@ -177,15 +177,11 @@ The tree of a large atomic value (spec/data-model.md §6) or a linked header lis
 
 ### Pages
 The pages of an element array, field map or root table (spec/crdt.md §8).
-- **Boundaries**: the gear hash runs over the concatenated canonical encodings of the array's elements (of a field map: each field's key then value), `h = 0` at each page start and never reset inside a page. A page closes after the first element at one of whose bytes the page length is at least `CHUNK_MIN` with `h >> 48 = 0`, or at whose end the page holds `CHUNK_MAX` bytes or more; the last page closes at the end of the array. A page's plaintext is the canonical array of its elements (of a field map: the canonical map of its fields).
-- **Link pages**: the links to the pages are level 0. While a level's `[LINK+]` would exceed `PAGE_TARGET` bytes and holds two links or more, its links go into link pages by the node rule, each a blob with plaintext `[LINK+]`, and the links to those link pages are the next level. The array's place (in the fragment, or a root table) holds the first level that fits or holds one link. So every leaf page lies at the same depth, which has no bound but the pages.
-- **One tree**: a reader refuses any tree other than the one these rules give its leaf pages (spec/crdt.md §3.3).
-- **Page by page**: a reader (a decoder, a fetcher) refuses a page as soon as it holds it where it cannot lie in such a tree, whatever else of the tree it holds. A decoder checking a delta goes on past a missing page through the pages it holds, and refuses the delta for any such page before it waits for the missing one. These cannot:
-  - a link page above 512 links;
-  - a link page with a closing link before its last, from the second on;
-  - a link page that is not the last of its level (not reached by the last link of every list above it) and that the node rule does not close: fewer than 512 links, and not two or more ending with a closing link;
-  - a link page of one link whose every list above it, the array's place included, holds one link;
-  - leaf pages at two depths, or a leaf page at or above a link page's depth.
+- **Boundaries**: any run of whole elements may be a page: the canonical array of them (of a field map: the canonical map). A writer cuts by content, so that an edit leaves the other pages as they were: the gear hash runs over the elements' encodings (a field's key, then its value), `h = 0` at each page start and never reset inside a page, and a page closes after the first element at one of whose bytes the page length is at least `CHUNK_MIN` with `h >> 48 = 0`, or at whose end the page holds `CHUNK_MAX` bytes or more.
+- **Link pages**: the links to the pages are level 0. Links of a level go in order into link pages, each a blob with plaintext `[LINK+]`, whose links are the next level; the array's place (in the fragment, or a root table) holds the last level. A writer groups by the node rule while a level's list would exceed `PAGE_TARGET` bytes and holds two links or more.
+- **Shape**: a reader (a decoder, a fetcher) refuses a page as soon as it holds it where one of these is broken, whatever else of the tree it holds. A decoder checking a delta goes on past a missing page through the pages it holds, and refuses the delta for any such page before it waits for the missing one. So a tree is about as deep as the log of its pages.
+  - A link page holds at most 512 links, and at least two unless it is the last of its level (reached by the last link of every list above it) and some list above it holds more than one.
+  - Every leaf page lies at one depth, below every link page.
 
 ## 7. Key records and seals
 - A payload sealed to a public key (spec/crypto.md §1) is `ct_x (32) || ct_m (1088) || AEAD_K(nonce 24 zero bytes, AD, payload)`, held in a `sealed` value (§3).
@@ -405,5 +401,5 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md �
 What a node holds of an input, and of a read: spec/sync.md §2 Bounded input. Beside the caps the layouts above give:
 - Any object: CBOR nesting at most 512 deep, values inside it at most `MAX_VALUE_DEPTH` (spec/data-model.md §5); no array or map longer than the bytes that remain.
 - A blob at most `MAX_BLOB`; a frame at most `MAX_MESSAGE` and 2^20 CBOR data items in all; an AK at most `MAX_AK_BYTES`; a URL at most 256 bytes.
-- A sequence run at most `MAX_RUN` elements, a list run's `Content` closing at `CHUNK_MAX` bytes (spec/crdt.md §3.3).
-- Link page levels have no cap: they are as many as the pages delivered pay for (§6 Page by page), a decode holding one link page per level on its way down.
+- A sequence run at most `MAX_RUN` elements (spec/crdt.md §3.2).
+- Link page levels have no cap: they are as many as the pages delivered pay for (§6 Shape), a decode holding one link page per level on its way down.

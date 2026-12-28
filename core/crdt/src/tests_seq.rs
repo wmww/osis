@@ -8,14 +8,13 @@ use crate::linearize::place;
 use crate::seq::{Anchor, Seq, SeqContent, SeqElem};
 use crate::seq_span::{expand, nth};
 use crate::stamp::{Dot, Interner, Stamp};
-use crate::testutil::{frag, history, joined, mapply, node, reads, s, sess_value, snap_cx, snapshot, snapshot_bytes, source, struct_list, ts, via_snapshot, wired, writer_cx};
+use crate::testutil::{frag, history, joined, mapply, node, reads, s, sess_value, snap_cx, snapshot, snapshot_bytes, snapshot_reads_as_the_model, source, struct_list, ts, via_snapshot, wired, writer_cx};
 pub(crate) use crate::testutil::partial_follow;
 use crate::tests_wire::{delta, i, l, rejects, wcx};
 use crate::wire::{Delta, DeltaCtx};
 use crdt_model::ops::{self as mops, Ty, Writer as MWriter};
 use crdt_model::stamp::Source as MSource;
 use crdt_model::state::{Content, Frag as MFrag};
-use crdt_model::wire::{Ctx, encode_snapshot as m_encode_snapshot};
 use osis_base::{ErrorClass, Value};
 use proptest::prelude::*;
 use std::collections::BTreeMap;
@@ -280,7 +279,7 @@ fn snapshot_edits_follow_cache() {
     assert!(t.loaded * 2 < t.blocks, "{t:?}");
 }
 
-/// What decoding a snapshot of `f` gives: the chars of deleted elements dropped (§3.3 rule 5),
+/// What decoding a snapshot of `f` gives: the chars of deleted elements dropped (§3.3),
 /// those of embedded ones put back by the decoder's prune of a `Slots` (§7).
 pub(crate) fn as_carried(f: &Fragment) -> Fragment {
     let mut f = f.clone();
@@ -299,7 +298,7 @@ fn text_slot(f: &MFrag) -> MFrag {
     })
 }
 
-/// §3.3 rules 5 and 7, §7: a snapshot of a text upgraded from a string whose deleted embedded
+/// §3.3, §7: a snapshot of a text upgraded from a string whose deleted embedded
 /// char is not carried round-trips through both decoders and reads alike. §5.7 Live: a node
 /// bootstrapped from it holds the deleted embedded char again (the decoder returns the
 /// re-embedded position); an undelete carrying no char (as a writer bootstrapped without the char
@@ -317,12 +316,9 @@ fn bootstrapped_undelete_of_embedded_char() {
     assert!(matches!(st, MFrag::Slots { .. }));
     let full = frag(st);
     let bytes = snapshot_bytes(&full);
-    assert_eq!(bytes, m_encode_snapshot(st, &[], [0; 16], &mut Ctx::new(1 << 40, MSource::session(250, 0), 1)));
-    let back = decode_snapshot(&bytes, &snap_cx(), &mut Interner::new(), None).unwrap().fragment;
-    let (mback, _) = crdt_model::wire::decode_snapshot(&bytes, &mut Ctx::new(1 << 40, MSource::session(250, 0), 1)).unwrap();
+    let back = snapshot_reads_as_the_model(&bytes, st, &[]).unwrap().fragment;
     assert_eq!(back.read(), Some(Value::Str("b".into())));
     assert_eq!(back.read(), full.read());
-    assert_eq!(frag(&mback).read(), back.read());
     assert_eq!(back, full, "the embedded char is held again");
     // joined into an empty state, the embedding restores the char locally
     assert_eq!(joined(&Fragment::default(), &back), full);
@@ -339,7 +335,7 @@ fn bootstrapped_undelete_of_embedded_char() {
     assert_eq!(via_snapshot(&boot).read(), whole.read());
 }
 
-// ---- §3.3 rule 7 for runs (writer of node 1, range [3, 6), ts 5·2^16)
+// ---- §3.3 for runs (writer of node 1, range [3, 6), ts 5·2^16)
 
 fn text_with(runs: Vec<Value>) -> Value {
     l(vec![i(9), l(vec![]), l(vec![]), l(runs)])
@@ -375,7 +371,7 @@ fn accepts_valid_runs() {
     assert_eq!(f.read(), Some(l(vec![i(1), i(2)])));
 }
 
-/// §3.3 rule 7: every malformed run is bad input; where a rule has a bound (a segment's source,
+/// §3.3: every malformed run is bad input; where a rule has a bound (a segment's source,
 /// `Derived` creations) the run just inside it decodes.
 #[test]
 fn rejects_bad_runs() {
@@ -406,8 +402,7 @@ fn rejects_bad_runs() {
     bad(text_with(vec![run(i(5), 2, created(2), s("ab"), vec![], vec![])]));
     bad(text_with(vec![run(i(1), 2, created(2), s("ab"), vec![], vec![])]));
     bad(text_with(vec![run(i(3), 1, created(1), s("a"), vec![l(vec![i(0), i(0), i(0)])], vec![])]));
-    // non-maximal runs (rule 3) and unsorted runs (rule 2): caught by the canonical re-encode
-    bad(text_with(vec![run(i(3), 1, created(1), s("a"), vec![], vec![]), run(i(4), 1, l(vec![i(3), l(vec![l(vec![i(0), i(1)])])]), s("b"), vec![], vec![])]));
+    // unsorted runs
     bad(text_with(vec![run(i(2), 1, l(vec![]), l(vec![]), vec![], vec![l(vec![i(0), i(0), i(0), Value::Bool(true)])]), run(i(1), 1, l(vec![]), l(vec![]), vec![], vec![l(vec![i(0), i(0), i(0), Value::Bool(true)])])]));
     // content for a deleted element, an empty list element fragment
     bad(text_with(vec![run(i(1), 1, l(vec![]), s("a"), vec![], vec![l(vec![i(0), i(0), i(0), Value::Bool(true)])])]));
@@ -681,8 +676,7 @@ fn alike(a: &Fragment, b: &Fragment) {
 }
 
 /// §3.2 Run, issue run amplification: a snapshot run of `MAX_RUN` - 1 deleted elements is a few
-/// bytes and decodes to one record, not one per element. A reset text holds no record, and a run
-/// carrying no write (`[Dot, n, [], [], [], []]`) is rejected in a snapshot too (§3.3 rule 7).
+/// bytes and decodes to one record, not one per element. A reset text holds no record.
 #[test]
 fn snapshot_runs_decode_to_ranges() {
     let reset = joined(&long_text(crate::MAX_RUN - 1), &seq_of(BTreeMap::new(), Some(st(2, 2, 1))));
@@ -698,15 +692,6 @@ fn snapshot_runs_decode_to_ranges() {
     assert_eq!(back.read(), deleted.read());
     assert_eq!(order(&back), order(&deleted));
     assert_eq!(snapshot_bytes(&back), bytes);
-    // the deleted run with its flag write taken out: a run of nothing but dots
-    let v = osis_base::decode(&bytes, &osis_base::Limits::new(16, 1 << 20)).unwrap();
-    let Value::List(mut top) = v else { panic!("snapshot") };
-    let Value::List(f) = &mut top[3] else { panic!("fragment") };
-    let Value::List(runs) = &mut f[3] else { panic!("runs") };
-    let Value::List(r) = &mut runs[0] else { panic!("run") };
-    r[5] = l(vec![]);
-    let bare = osis_base::encode(&Value::List(top));
-    assert!(decode_snapshot(&bare, &snap_cx(), &mut Interner::new(), None).is_err());
 }
 
 /// §4.2, §5.7, §6: writes landing inside a range record (an insert anchored in it, a move and an
@@ -908,8 +893,8 @@ pub(crate) fn part_judges_as_whole(st: &Fragment, d: &Fragment, r: &mut crdt_mod
     assert_eq!(kills(st.part_at(d)), kills(st.clone()), "a source's part kills as the source");
 }
 
-/// §3.3 rule 3: runs past `MAX_RUN` (a creation chain longer than a run, deleted stretches as
-/// range records of more than `MAX_RUN`) encode byte-identically with the model and round trip,
+/// §3.2: runs past `MAX_RUN` (a creation chain longer than a run, deleted stretches as
+/// range records of more than `MAX_RUN`) read as the model's and round trip,
 /// and a reset above them all leaves nothing.
 #[test]
 fn long_runs_match_model() {
@@ -940,8 +925,7 @@ fn long_runs_match_model() {
         let st = state.as_ref().unwrap();
         let ours = frag(st);
         let bytes = snapshot_bytes(&ours);
-        assert!(bytes == m_encode_snapshot(st, &[], [0; 16], &mut Ctx::new(1 << 40, MSource::session(250, 0), 1)), "snapshot bytes equal the model's (reset {reset})");
-        let back = decode_snapshot(&bytes, &snap_cx(), &mut Interner::new(), None).unwrap().fragment;
+        let back = snapshot_reads_as_the_model(&bytes, st, &[]).unwrap().fragment;
         assert_eq!(back, as_carried(&ours));
         assert_eq!(back.read(), ours.read());
     }

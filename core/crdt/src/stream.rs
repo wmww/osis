@@ -2,30 +2,22 @@
 //!
 //! The root decodes into a skeleton: every paged collection reached from the root through
 //! `Step`s (struct fields, enum payloads, map entries) is left empty and streamed afterwards, one
-//! leaf page at a time; a page's own nested paged positions decode whole inside it. The
-//! canonical check is still "re-encode equals input" (rules 1-5): the skeleton re-encodes against
-//! the root bytes with the input's own tables, each streamed position re-encodes element by
-//! element (one open sequence run carried across pages) and is cut into pages compared with the
-//! input's leaf pages in order, and the tables are checked at the end against what a collecting
-//! pass would have built (first appearances in table order, each commit's base its smallest
-//! counter). Memory: the skeleton, one decoded page, its encoding, and trackers sized by the
-//! input (the tables, the leaf links, a writer's claimed counters).
+//! leaf page at a time; a page's own nested paged positions decode whole inside it. Items are
+//! checked to ascend as they are read (`codec::Order`), and each page to carry nothing its own
+//! pruning drops. Memory: the skeleton, one decoded page, and the root's tables.
 //!
-//! Bytes this node checked once are read again decode-only (`Checked`, `stream_checked`):
-//! the same walk and limits without any re-encode, prune or table check, positions in the order
-//! the root decode met them, which for canonical bytes is the order the check's root re-encode
-//! meets them.
+//! Bytes this node checked once are read again decode-only (`Checked`, `stream_checked`): the
+//! same read without the prune check.
 
-use crate::codec::{PageAt, Pager, Visit, walk_tree, canonical, check_root, decode_items, decode_fragment, derived_ok, encode_elem, encode_entry, encode_field, encode_fragment, links, nonce, prune_stable, root_tables, snapshot_tail, LIMITS};
+use crate::codec::{LIMITS, Order, PageAt, check_items, decode_fragment, decode_page, derived_ok, links, nonce, prune_stable, root_tables, snapshot_tail, walk_tree};
 use crate::error::Error;
 use crate::fragment::{Bag, Eid, Encoding, Entry, Enum, Fragment, Map, Meta, Set, Struct};
 use crate::page::{PageParams, PageSource};
 use crate::paging::Step;
 use crate::seq::Seq;
-use crate::seq_wire::Runs;
-use crate::stamp::{Dot, Interner, Stamp, max_opt};
-use crate::wire::{Dec, DeltaCtx, DeltaKind, Enc, Ev, Frontiers, NONCE_LEN, Track, as_array};
-use osis_base::cbor::{Item, put_array, put_bytes};
+use crate::stamp::{Interner, Stamp, max_opt};
+use crate::wire::{Dec, DeltaCtx, DeltaKind, Frontiers, NONCE_LEN, Track, as_array};
+use osis_base::cbor::Item;
 use osis_base::{CommitId, Tid, Value};
 use std::collections::BTreeMap;
 
@@ -41,7 +33,7 @@ pub(crate) struct Deferred {
 
 /// Delta bytes that passed the full check on this node (`stream_delta`, `stream_snapshot`,
 /// `decode_delta`, `decode_snapshot`) against the same context and pages, or that this node's
-/// own `encode_delta`/`encode_snapshot` wrote (canonical as written): the only input of the
+/// own `encode_delta`/`encode_snapshot` wrote: the only input of the
 /// decode-only readers (`stream_checked`, `decode_checked`). Never bytes from a peer not yet
 /// checked.
 #[derive(Clone, Copy)]
@@ -100,8 +92,7 @@ impl Raw<'_> {
     }
 }
 
-/// Checks a delta (§3.2) and hands `each` its pieces, one page at a time; bad input unless
-/// canonical. Pieces already handed over stay valid only if the whole call succeeds: check
+/// Checks a delta (§3.2) and hands `each` its pieces, one page at a time. Pieces already handed over stay valid only if the whole call succeeds: check
 /// first with a callback that keeps nothing, then stream again to use them.
 pub fn stream_delta<'a>(bytes: &[u8], cx: &DeltaCtx, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>, each: &mut dyn FnMut(Piece) -> Result<(), Error>) -> Result<[u8; NONCE_LEN], Error> {
     stream(bytes, cx, interner, pages, false, true, None, &mut |r| each(r.wrapped())).map(|h| h.nonce)
@@ -133,67 +124,22 @@ pub fn decode_checked<'a>(bytes: Checked<'_>, cx: &DeltaCtx, interner: &'a mut I
     Ok((head, whole.done()))
 }
 
-const NOT_CANONICAL: Error = Error::Malformed("not canonical");
+const NO_POSITION: Error = Error::Malformed("no such position");
 
 /// Decodes the delta at `bytes` and hands `each` its pieces in wire order; `check`: bad input
-/// unless canonical (rules 1-5 by re-encoding), else decode-only (`Checked` bytes). The grammar,
-/// ranges and structural limits (items per page or root, links, fan-out, levels) hold either way,
-/// so a decode-only read of bytes that changed fails, bounded, rather than trusting them.
+/// where it carries a write its own pruning drops (`prune_stable`), else decode-only (`Checked`
+/// bytes). Every other rule holds either way, so a decode-only read of bytes that changed fails,
+/// bounded, rather than trusting them.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stream<'a>(bytes: &[u8], cx: &DeltaCtx, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>, snapshot: bool, check: bool, want: Option<Want<'_>>, each: &mut dyn FnMut(Raw) -> Result<(), Error>) -> Result<Head, Error> {
-    let Root { mut dec, skeleton, mut found, head } = decode_root(bytes, cx, interner, pages, snapshot, check)?;
+    let Root { mut dec, skeleton, found, head } = decode_root(bytes, cx, interner, pages, snapshot, check)?;
     let wraps = wraps_of(&skeleton, &found);
-
-    if !check {
-        dec.fetched.clear();
-        let order = in_order(found);
-        each(Raw::Skeleton(skeleton))?;
-        positions(&mut dec, &order, &wraps, want, each)?;
-        return Ok(head);
+    if check {
+        prune_stable(&skeleton, None)?;
     }
-    let Head { nonce, frontiers, absorbed, facts } = head;
-
-    // the root with the input's tables, streamed positions as written
-    let mut enc = dec.checker(cx, found.iter().map(|(p, d)| (p.clone(), d.top.clone())).collect());
-    let mut again = Vec::with_capacity(bytes.len());
-    put_array(&mut again, if snapshot { 7 } else { 4 });
-    put_bytes(&mut again, &nonce);
-    let written = (|| {
-        enc.put_sources(&mut again)?;
-        enc.put_commits(&mut again)?;
-        encode_fragment(&mut enc, &mut again, &skeleton)?;
-        if snapshot {
-            enc.put_frontiers(&mut again, &frontiers)?;
-            enc.put_absorbed(&mut again, &absorbed)?;
-            enc.put_facts(&mut again, &facts, &absorbed)?;
-        }
-        Ok(again)
-    })();
-    canonical(bytes, written)?;
-    let log = enc.check.as_mut().and_then(|c| c.log.take()).unwrap_or_default();
-    // canonical bytes meet their positions in one order, decoding or encoding (`Checked`)
-    debug_assert!(log.iter().filter_map(|ev| if let Ev::Stream(p) = ev { found.get(p).map(|d| d.order) } else { None }).is_sorted());
-
-    prune_stable(&skeleton, None)?;
     each(Raw::Skeleton(skeleton))?;
-    // the streamed positions where the root encoding met them, between its appearances
-    for ev in log {
-        match ev {
-            Ev::Src(i) => {
-                if let Some(c) = enc.check.as_mut() {
-                    c.seen(i);
-                }
-            }
-            Ev::Stream(path) => {
-                let (Some(d), Some((w, e))) = (found.remove(&path), wraps.get(&path)) else { return Err(NOT_CANONICAL) };
-                position(&mut dec, Some(&mut enc), &d, (&path, None), w, e.as_ref(), each)?;
-            }
-        }
-    }
-    if !found.is_empty() || !enc.check_tables(snapshot) {
-        return Err(NOT_CANONICAL);
-    }
-    Ok(Head { nonce, frontiers, absorbed, facts })
+    positions(&mut dec, &in_order(found), &wraps, want, each)?;
+    Ok(head)
 }
 
 /// A root decoded (`decode_root`): the decoder holding its tables, the skeleton, the paged
@@ -207,7 +153,7 @@ struct Root<'a> {
 
 /// Decodes the root of the delta at `bytes`: its tables, its skeleton and (a snapshot) its tail.
 fn decode_root<'a>(bytes: &[u8], cx: &DeltaCtx, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>, snapshot: bool, check: bool) -> Result<Root<'a>, Error> {
-    check_root(bytes, pages.as_deref())?;
+    check_items(bytes, pages.as_deref().map_or_else(PageParams::wire, |p| p.params()))?;
     let top = as_array(Item::parse(bytes, &LIMITS)?)?;
     let (n, sources, commits, frag, tail) = match (snapshot, top.tuple(), top.tuple()) {
         (false, Some([n, s, c, f]), _) => (n, s, c, f, None),
@@ -244,11 +190,11 @@ fn in_order(found: BTreeMap<Vec<Step>, Deferred>) -> Vec<(Vec<Step>, Deferred)> 
     order
 }
 
-/// Streams the paged positions decode-only, in wire order, the pages `want` names.
+/// Streams the paged positions in wire order, the pages `want` names.
 fn positions(dec: &mut Dec, order: &[(Vec<Step>, Deferred)], wraps: &Wraps, want: Option<Want<'_>>, each: &mut dyn FnMut(Raw) -> Result<(), Error>) -> Result<(), Error> {
     for (path, d) in order {
-        let (w, e) = wraps.get(path).ok_or(NOT_CANONICAL)?;
-        position(dec, None, d, (path, want), w, e.as_ref(), each)?;
+        let (w, e) = wraps.get(path).ok_or(NO_POSITION)?;
+        position(dec, d, (path, want), w, e.as_ref(), each)?;
     }
     Ok(())
 }
@@ -357,183 +303,28 @@ fn prune_page(f: &Fragment, e: Option<&Stamp>, carry: &mut Vec<(Eid, Entry)>) ->
     }
 }
 
-/// Streams one paged position: every leaf page decoded and handed over. Checking (`enc`), each
-/// is re-encoded too; the re-encoding, its pages put to the check's `Replay` (which holds the
-/// input's pages: a page the encoder cuts differently is not there), must give the position's
-/// link list as written (spec/wire.md §6: paged, leaf order, link pages). `want` (decode-only,
-/// the position's path with it): the links it does not name are not fetched.
-fn position(dec: &mut Dec, mut enc: Option<&mut Enc>, d: &Deferred, (path, want): (&[Step], Option<Want<'_>>), wrap: &WrapPath, e: Option<&Stamp>, each: &mut dyn FnMut(Raw) -> Result<(), Error>) -> Result<(), Error> {
+/// Streams one paged position: every leaf page decoded, checked (`Dec::checking`) and handed
+/// over. `want` (the position's path with it): the links it does not name are not fetched.
+fn position(dec: &mut Dec, d: &Deferred, (path, want): (&[Step], Option<Want<'_>>), wrap: &WrapPath, e: Option<&Stamp>, each: &mut dyn FnMut(Raw) -> Result<(), Error>) -> Result<(), Error> {
     let wants = |at: &[usize]| want.is_none_or(|w| w(path, at));
-    let params = dec.pages.as_ref().map_or_else(PageParams::wire, |p| p.params());
-    if d.top.len() > params.target {
-        return Err(Error::Malformed("link list above the page target"));
-    }
     let top = links(as_array(Item::parse(&d.top, &LIMITS)?)?)?.unwrap_or_default();
-    let mut out = Out::new(d.enc, params);
+    let mut order = Order::default();
     let mut carry = Vec::new();
-    walk_tree(dec, top, &wants, &mut |dec, v| {
-        let (page, l, at) = match v {
-            Visit::Link(page, l) => {
-                if let Some(c) = enc.as_mut().and_then(|enc| enc.check.as_mut()) {
-                    c.replay.extend(vec![(page.into_bytes(), l)]);
-                }
-                return Ok(());
-            }
-            Visit::Leaf(page, l, at) => (page, l, at),
-        };
-        let before = std::mem::take(&mut dec.fetched);
+    walk_tree(dec, top, &wants, &mut |dec, page, at| {
+        // the collection holding only this page's elements (no reset, no `W`)
+        let mut f = Fragment::empty(d.enc).ok_or(Error::Malformed("not a collection"))?;
         dec.depth = d.depth;
-        let inner = decode_page(dec, page.item(), d.enc);
+        let r = decode_page(dec, &mut f, page.item(), &mut order);
         dec.depth = 0;
-        let inner = inner?;
-        let nested = std::mem::take(&mut dec.fetched);
-        if let Some(enc) = enc.as_deref_mut() {
-            if let Some(c) = enc.check.as_mut() {
-                c.replay.extend(vec![(page.into_bytes(), l)]);
-                c.replay.extend(before);
-                c.replay.extend(nested);
-            }
-            out.push(enc, &inner)?;
-            prune_page(&inner, e, &mut carry)?;
+        r?;
+        if !derived_ok(&f) {
+            return Err(Error::Malformed("write with a Derived stamp"));
         }
-        each(Raw::Page(wrap, at, inner))
-    })?;
-    if let Some(enc) = enc
-        && out.finish(enc)? != d.top
-    {
-        return Err(NOT_CANONICAL);
-    }
-    Ok(())
-}
-
-/// One leaf page of a collection of encoding `e`, as that collection holding only its elements
-/// (no reset, no `W`).
-fn decode_page(dec: &mut Dec, page: Item, e: Encoding) -> Result<Fragment, Error> {
-    let mut f = Fragment::empty(e).ok_or(Error::Malformed("not a collection"))?;
-    decode_items(dec, &mut f, page, true)?;
-    if !derived_ok(&f) {
-        return Err(Error::Malformed("write with a Derived stamp"));
-    }
-    Ok(f)
-}
-
-/// The last element of a streamed position so far, in wire order (rule 2).
-enum Last {
-    Dot(Dot),
-    Entry(Eid),
-    Field(u64),
-}
-
-/// Re-encodes a streamed position element by element (`Pager`), sequence runs carried across
-/// pages, checking that elements ascend across pages.
-struct Out {
-    map: bool,
-    pager: Pager,
-    last: Option<Last>,
-    runs: Option<Runs>,
-}
-
-impl Out {
-    fn new(e: Encoding, params: PageParams) -> Out {
-        let runs = matches!(e, Encoding::List | Encoding::Text).then(|| Runs::new(e == Encoding::Text));
-        let map = matches!(e, Encoding::Struct | Encoding::Enum);
-        Out { map, pager: Pager::new(map, params), last: None, runs }
-    }
-
-    /// Elements must ascend across pages (within one, the re-encode sorts them): `next`, the
-    /// page's first, comes after the last page's last.
-    fn seam(&self, enc: &Enc, next: Last) -> Result<(), Error> {
-        use std::cmp::Ordering::Less;
-        let ok = match (&self.last, &next) {
-            (None, _) => true,
-            (Some(Last::Dot(a)), Last::Dot(b)) => enc.dot_order(a, b) == Less,
-            (Some(Last::Entry(a)), Last::Entry(b)) => enc.dot_order(&a.dot, &b.dot).then_with(|| a.cmp(b)) == Less,
-            (Some(Last::Field(a)), Last::Field(b)) => a < b,
-            _ => false,
-        };
-        if ok {
-            Ok(())
-        } else if self.map {
-            Err(Error::Malformed("fields out of order across pages"))
-        } else {
-            Err(NOT_CANONICAL)
+        if dec.checking {
+            prune_page(&f, e, &mut carry)?;
         }
-    }
-
-    fn push(&mut self, enc: &mut Enc, f: &Fragment) -> Result<(), Error> {
-        let last = match f {
-            Fragment::Bag(Bag { elems, .. }) | Fragment::Set(Set { elems, .. }) => {
-                let elems = enc.sorted(elems);
-                if let Some((d, _)) = elems.first() {
-                    self.seam(enc, Last::Dot((*d).clone()))?;
-                }
-                for (d, e) in &elems {
-                    encode_elem(enc, self.pager.out(), d, e)?;
-                    self.pager.end(enc.sink()).map_err(cut)?;
-                }
-                elems.last().map(|(d, _)| Last::Dot((*d).clone()))
-            }
-            Fragment::Map(m) => {
-                let entries = enc.sorted_by(&m.entries, |id| &id.dot);
-                if let Some((id, _)) = entries.first() {
-                    self.seam(enc, Last::Entry((*id).clone()))?;
-                }
-                for (id, e) in &entries {
-                    encode_entry(enc, self.pager.out(), id, e)?;
-                    self.pager.end(enc.sink()).map_err(cut)?;
-                }
-                entries.last().map(|(id, _)| Last::Entry((*id).clone()))
-            }
-            Fragment::Struct(Struct { fields, .. }) | Fragment::Enum(Enum { payloads: fields, .. }) => {
-                if let Some(k) = fields.keys().next() {
-                    self.seam(enc, Last::Field(*k))?;
-                }
-                for (k, x) in fields {
-                    encode_field(enc, self.pager.out(), *k, x, Step::Field)?;
-                    self.pager.end(enc.sink()).map_err(cut)?;
-                }
-                fields.keys().next_back().map(|k| Last::Field(*k))
-            }
-            Fragment::Seq(s) => {
-                let mut runs = self.runs.take().ok_or(NOT_CANONICAL)?;
-                let recs = enc.sorted(s.elems());
-                if let Some((k, _)) = recs.first() {
-                    self.seam(enc, Last::Dot((*k).clone()))?;
-                }
-                for (k, e) in &recs {
-                    runs.push(k, e, enc)?;
-                    runs.flush(enc, &mut self.pager).map_err(cut)?;
-                }
-                self.runs = Some(runs);
-                // a range record's last element
-                recs.last().map(|(d, e)| Last::Dot(crate::seq_span::nth(d, e.span - 1)))
-            }
-            Fragment::Register(_) | Fragment::Slots(_) => return Err(NOT_CANONICAL),
-        };
-        if last.is_some() {
-            self.last = last;
-        }
-        Ok(())
-    }
-
-    /// The position as the encoder writes it.
-    fn finish(mut self, enc: &mut Enc) -> Result<Vec<u8>, Error> {
-        if let Some(mut runs) = self.runs.take() {
-            runs.close(enc)?;
-            runs.flush(enc, &mut self.pager).map_err(cut)?;
-        }
-        let mut out = Vec::new();
-        self.pager.finish(enc.sink(), &mut out).map_err(cut)?;
-        Ok(out)
-    }
-}
-
-/// A page the re-encode cuts that the input does not have (`Replay` has no such page).
-fn cut(e: Error) -> Error {
-    match e {
-        Error::Page(_) => NOT_CANONICAL,
-        e => e,
-    }
+        each(Raw::Page(wrap, at, f))
+    })
 }
 
 /// `decode_delta`'s fragment: the skeleton with every page's elements put back in place, pruned.
@@ -546,7 +337,7 @@ impl Whole {
             Raw::Skeleton(f) => self.0 = Some(f),
             Raw::Page(w, _, piece) => {
                 let path: Vec<Step> = w.iter().map(|x| x.0.clone()).collect();
-                let at = self.0.as_mut().and_then(|r| r.at_steps_mut(&path)).ok_or(NOT_CANONICAL)?;
+                let at = self.0.as_mut().and_then(|r| r.at_steps_mut(&path)).ok_or(NO_POSITION)?;
                 match (at, piece) {
                     (Fragment::Bag(a), Fragment::Bag(b)) => a.elems.extend(b.elems),
                     (Fragment::Set(a), Fragment::Set(b)) => a.elems.extend(b.elems),
@@ -559,14 +350,14 @@ impl Whole {
                     (Fragment::Seq(a), Fragment::Seq(b)) => a.elems_mut().extend(b.into_elems()),
                     (Fragment::Struct(a), Fragment::Struct(b)) => a.fields.extend(b.fields),
                     (Fragment::Enum(a), Fragment::Enum(b)) => a.payloads.extend(b.payloads),
-                    _ => return Err(NOT_CANONICAL),
+                    _ => return Err(NO_POSITION),
                 }
             }
         }
         Ok(())
     }
 
-    /// The pruned form, which is what the delta holds (a delta is prune-stable, §3.3 rule 5): a
+    /// The pruned form, which is what the delta holds (a delta is prune-stable, §3.3): a
     /// creation's implied position write leaves `pos` where its map dot's other records' position
     /// writes push it out (§5.6, §5.7).
     pub(crate) fn done(self) -> Fragment {

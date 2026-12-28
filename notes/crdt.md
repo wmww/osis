@@ -49,8 +49,12 @@
 - **Sibling keys**: undoing a move carries the restored write's old key, so the element returns exactly where it was.
 - Siblings sort newest first, so a newer insert lands nearer its anchor.
 
-## Canonical form
-What the decoder accepts re-encodes and re-prunes to itself. So a delta has one byte form and carries nothing its own join would drop: a dropped write would still count for un-merge and `Frontiers`, giving one delta two meanings.
+## What a reader takes
+A reader checks what a delta says, not how it is written: runs may be short, tables in any order, pages cut anywhere. Nothing compares the bytes of two encodings. Where this node compares states by bytes (covers), it encoded both itself, and its encoder is a function of the state.
+- Items ascend, so that a page is read, checked and joined alone.
+- A delta carries nothing its own join would drop: a dropped write would still count for un-merge and `Frontiers`, giving one delta two meanings.
+- A looser form gains a hostile writer nothing: each page is an item-capped blob it delivers, as any value's is, and link pages of two links or more keep fetch rounds near the log of the pages.
+- The tests' model also writes a loose form (`Ctx::loosely`), and both decoders read it alike.
 - The depth limit is on the value as read, not on how the fragment nests.
 - Links compare by bytes here, though values compare them by content hash.
 

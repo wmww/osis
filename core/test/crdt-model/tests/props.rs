@@ -9,16 +9,17 @@ use crdt_model::value::Value;
 use crdt_model::wire::{decode_delta, decode_snapshot, encode_delta, encode_snapshot, sources_of, Ctx};
 use proptest::prelude::*;
 
-/// Encode a delta, check the round trip and canonical re-encoding, return the decoded fragment.
+/// Encode a delta, check that it and another encoding of it (`Ctx::loosely`) read back, return the decoded fragment.
 fn roundtrip(f: &Frag, w: &Writer) -> Frag {
     let mut cx = Ctx::new(w.ts, w.source.clone(), w.lo);
     let bytes = encode_delta(f, [7; 16], &mut cx);
-    // decoded as a writer's delta: range and writer-only rules checked (§2.3, §3.3 rule 7)
+    // decoded as a writer's delta: range and writer-only rules checked (§2.3, §3.3)
     let mut cx2 = Ctx::writer(w.ts, w.source.clone(), w.lo, w.hi());
     let g = decode_delta(&bytes, &mut cx2).expect("decodes");
-    let mut cx3 = Ctx::new(w.ts, w.source.clone(), w.lo);
-    let bytes2 = encode_delta(&g, [7; 16], &mut cx3);
-    assert_eq!(bytes, bytes2, "re-encoding is byte-identical");
+    let loose = encode_delta(f, [7; 16], &mut Ctx::new(w.ts, w.source.clone(), w.lo).loosely());
+    assert_ne!(loose, bytes);
+    let l = decode_delta(&loose, &mut Ctx::writer(w.ts, w.source.clone(), w.lo, w.hi())).expect("the loose form decodes");
+    assert_eq!(l, g, "the loose form reads alike");
     assert_eq!(&g, f, "decoded fragment equals the original");
     g
 }
@@ -96,8 +97,11 @@ fn snapshot_transfer(st: &Frag, received: &Received, expiring: &[Range]) -> (Fra
     let bytes = encode_snapshot(&f, &fr, [3; 16], &mut cx);
     let mut cx2 = Ctx::new(1 << 40, Source::session(250, 0), 1);
     let (g, fr2) = decode_snapshot(&bytes, &mut cx2).expect("snapshot decodes");
-    let mut cx3 = Ctx::new(1 << 40, Source::session(250, 0), 1);
-    assert_eq!(encode_snapshot(&g, &fr2, [3; 16], &mut cx3), bytes, "snapshot re-encodes byte-identically");
+    let loose = encode_snapshot(&f, &fr, [3; 16], &mut Ctx::new(1 << 40, Source::session(250, 0), 1).loosely());
+    let (l, mut lfr) = decode_snapshot(&loose, &mut Ctx::new(1 << 40, Source::session(250, 0), 1)).expect("the loose form decodes");
+    assert_eq!(l, g, "the loose form reads alike");
+    lfr.sort();
+    assert_eq!(lfr, fr, "the loose form's frontiers");
     let mut sorted = fr2.clone();
     sorted.sort();
     assert_eq!(sorted, fr, "frontiers round-trip");
@@ -454,7 +458,7 @@ proptest! {
 
 /// Bootstrap convergence (§8, spec/history.md §5 "covered"): a fresh node joins from a snapshot mid-way, everyone
 /// keeps editing, and the fresh node ends up reading what a full-history node does and holding a state below it
-/// (the snapshot dropped deleted chars, spec/crdt.md §3.3 rule 5: an undelete's copy fills the read, not the creation's copy).
+/// (the snapshot dropped deleted chars, spec/crdt.md §3.3: an undelete's copy fills the read, not the creation's copy).
 fn converge_bootstrap(seed: u64, ty: &Ty, rounds: usize) {
     let mut r = Rng(seed | 1);
     let n = 3;

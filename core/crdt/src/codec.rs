@@ -1,8 +1,9 @@
 //! Fragment, delta and snapshot encode/decode (spec/crdt.md §3.2, §3.3, §8).
 //!
-//! Decoding checks the grammar and the rules of §2.3 and §3.3 rule 7, then re-encodes the result
-//! and requires the input bytes back: every canonical-form rule (table order, bare forms, sort
-//! order, maximal runs, `W`) is enforced by that one comparison.
+//! A writer encodes a fragment in one way, a function of the fragment alone (`encode_fragment`).
+//! Decoding takes any form the grammar allows and checks the rules of §2.3 and §3.3: what a
+//! collection holds is sorted and distinct (`Order`), and nothing is carried that its own
+//! pruning drops (`prune_stable`).
 
 use crate::error::Error;
 use crate::fragment::{Bag, CaseWrite, Eid, Elem, Encoding, Entry, Enum, Fragment, Map, Meta, RegWrite, Register, Slots};
@@ -52,8 +53,7 @@ fn links_len(links: &[Link]) -> usize {
 /// value bytes are one element, a page of fields a map), each page put through the sink as it
 /// closes, its link going to the link levels (`Levels`); at the end the top level's `[Link+]`.
 /// Holds the bytes of one page's elements (all of them while the array may still be plain) and
-/// per link level at most a target's links or one open group. The collecting pass keeps nothing
-/// (spec/crdt.md §3.3 rule 1 notes sources as elements are encoded).
+/// per link level at most a target's links or one open group. The collecting pass keeps nothing.
 pub(crate) struct Pager {
     map: bool,
     keep: bool,
@@ -71,9 +71,6 @@ pub(crate) struct Pager {
     size: usize,
     paging: bool,
     levels: Levels,
-    /// The test oracle's whole paging (`oracle`): every element held, then cut at the end.
-    #[cfg(any(test, fuzzing))]
-    whole: bool,
 }
 
 impl Pager {
@@ -91,8 +88,6 @@ impl Pager {
             size: 0,
             paging: false,
             levels: Levels::default(),
-            #[cfg(any(test, fuzzing))]
-            whole: false,
         }
     }
 
@@ -100,19 +95,8 @@ impl Pager {
     pub(crate) fn of(cx: &mut Enc, map: bool) -> Pager {
         let params = cx.sink().map_or_else(PageParams::wire, |p| p.params());
         let mut p = Pager::new(map, params);
-        #[cfg(any(test, fuzzing))]
-        {
-            p.whole = cx.whole;
-        }
-        p.keep = !cx.collecting() || p.oracle();
+        p.keep = !cx.collecting();
         p
-    }
-
-    fn oracle(&self) -> bool {
-        #[cfg(any(test, fuzzing))]
-        return self.whole;
-        #[cfg(not(any(test, fuzzing)))]
-        false
     }
 
     /// Where the next element (a list element, or a field's key and value) is written; `end`
@@ -135,7 +119,7 @@ impl Pager {
         self.starts.push(self.mark);
         self.held += 1;
         self.mark = self.buf.len();
-        if self.oracle() || head_len(self.count as u64).saturating_add(self.size) <= self.params.target {
+        if head_len(self.count as u64).saturating_add(self.size) <= self.params.target {
             return Ok(());
         }
         // paged (the plain form only grows): cut what is held, then go on as elements come
@@ -175,33 +159,6 @@ impl Pager {
         Ok(())
     }
 
-    /// Writes the array as written: at a streamed position of a root being checked (`stream`),
-    /// its link list as the input has it.
-    pub(crate) fn done(self, cx: &mut Enc, out: &mut Vec<u8>) -> Result<(), Error> {
-        if let Some(v) = cx.check.as_mut().and_then(|c| c.streamed()) {
-            out.extend_from_slice(&v);
-            return Ok(());
-        }
-        #[cfg(any(test, fuzzing))]
-        if self.whole {
-            return self.done_whole(cx, out);
-        }
-        self.finish(cx.sink(), out)
-    }
-
-    /// `done` as the whole encoder (`oracle`): the collecting pass writes the elements, the
-    /// real one cuts them all at once.
-    #[cfg(any(test, fuzzing))]
-    fn done_whole(self, cx: &mut Enc, out: &mut Vec<u8>) -> Result<(), Error> {
-        if cx.collecting() {
-            self.put_plain(out);
-            return Ok(());
-        }
-        let ends = self.starts.iter().skip(1).copied().chain([self.buf.len()]);
-        let elems: Vec<&[u8]> = self.starts.iter().zip(ends).map(|(s, e)| self.buf.get(*s..e).unwrap_or_default()).collect();
-        oracle::paged(cx.sink(), self.map, &elems, out)
-    }
-
     /// Writes the array as written (the collecting pass: an empty one).
     pub(crate) fn finish(mut self, mut sink: Option<&mut dyn PageSink>, out: &mut Vec<u8>) -> Result<(), Error> {
         if !self.paging {
@@ -219,7 +176,7 @@ impl Pager {
 /// The link levels above a paged array's leaf pages (§8, spec/wire.md §6), built as links come.
 /// Level 0 holds the leaf pages' links, level `k + 1` the links of level `k`'s link pages. A level
 /// holds its links while their list fits the page target; past it, it groups them by the
-/// tree-node rule into link pages as groups close, each page's link going to the level above.
+/// node rule into link pages as groups close, each page's link going to the level above.
 /// The first level that fits is the array's `[Link+]`. Memory: per level a target's links or one
 /// open group (at most the fan-out); the depth grows as the array needs, about
 /// log_fanout of its pages.
@@ -263,7 +220,7 @@ impl Levels {
         Ok(())
     }
 
-    /// Closes level `k`'s open group when the tree-node rule ends it after its last link: a link
+    /// Closes level `k`'s open group when the node rule ends it after its last link: a link
     /// whose hash starts with a zero byte, from the group's second, or the fan-out.
     fn close(&mut self, k: usize, params: PageParams, sink: &mut dyn PageSink) -> Result<(), Error> {
         let Some(lv) = self.0.get_mut(k) else { return Err(Error::Mismatch("link level")) };
@@ -376,7 +333,7 @@ fn encode_elems(cx: &mut Enc, out: &mut Vec<u8>, f: &Fragment) -> Result<(), Err
         }
         Ok(())
     })?;
-    p.done(cx, out)
+    p.finish(cx.sink(), out)
 }
 
 /// A map entry record `[Dot, Ci?, R, Key?, Opt(Fragment)]`.
@@ -412,7 +369,6 @@ pub(crate) fn encode_field(cx: &mut Enc, out: &mut Vec<u8>, k: u64, f: &Fragment
 fn head(cx: &mut Enc, out: &mut Vec<u8>, enc: Encoding, meta: &Meta, len: usize) {
     put_array(out, len);
     put_uint(out, u64::from(enc.id()));
-    // sources are noted in encoding order (§3.3 rule 1): the reset first
     cx.opt_stamp(out, meta.reset.as_ref());
     put_array(out, usize::from(meta.w.is_some()));
     if let Some(w) = &meta.w {
@@ -426,7 +382,7 @@ fn encode_children(cx: &mut Enc, out: &mut Vec<u8>, c: &BTreeMap<u64, Fragment>,
         encode_field(cx, p.out(), *k, f, step)?;
         p.end(cx.sink())?;
     }
-    p.done(cx, out)
+    p.finish(cx.sink(), out)
 }
 
 fn encode_register(cx: &mut Enc, out: &mut Vec<u8>, r: &Register) {
@@ -484,7 +440,7 @@ fn encode_fragment_at(cx: &mut Enc, out: &mut Vec<u8>, f: &Fragment) -> Result<(
                 }
                 Ok(())
             })?;
-            p.done(cx, out)?;
+            p.finish(cx.sink(), out)?;
         }
         Fragment::Seq(s) => {
             head(cx, out, s.encoding(), &s.meta, 4);
@@ -496,7 +452,7 @@ fn encode_fragment_at(cx: &mut Enc, out: &mut Vec<u8>, f: &Fragment) -> Result<(
             })?;
             runs.close(cx)?;
             runs.flush(cx, &mut p)?;
-            p.done(cx, out)?;
+            p.finish(cx.sink(), out)?;
         }
         Fragment::Slots(s) => {
             put_array(out, 3);
@@ -514,7 +470,7 @@ fn encode_fragment_at(cx: &mut Enc, out: &mut Vec<u8>, f: &Fragment) -> Result<(
     Ok(())
 }
 
-/// The collecting pass over `f` (§3.3 rule 1): `enc`'s tables, nothing written.
+/// The collecting pass over `f`: `enc`'s tables, nothing written.
 fn collect(enc: &mut Enc, f: &Fragment) -> Result<(), Error> {
     encode_fragment(enc, &mut Vec::new(), f)?;
     enc.finish_collecting();
@@ -529,9 +485,8 @@ pub(crate) fn whole_sources(f: &Fragment, cx: &DeltaCtx) -> Result<BTreeSet<Sour
     Ok(enc.sources().cloned().collect())
 }
 
-/// The sources with a stamp, dot, anchor or sibling key in the canonical encoding of the state a
-/// stored paged state's snapshot carries (`Paged`, read a page at a time; its `Sources` table,
-/// §3.3 rule 1), the own source aside: what that snapshot may list a frontier for (§8).
+/// The sources with a stamp, dot, anchor or sibling key in the state a stored paged state's
+/// snapshot carries (`Paged`, read a page at a time), the own source aside: what that snapshot may list a frontier for (§8).
 pub fn sources_of(st: Paged<'_>, cx: &DeltaCtx) -> Result<BTreeSet<Source>, Error> {
     let (view, skeleton) = View::new(st)?;
     let mut enc = Enc::new(cx, None);
@@ -542,14 +497,7 @@ pub fn sources_of(st: Paged<'_>, cx: &DeltaCtx) -> Result<BTreeSet<Source>, Erro
 
 /// Encodes a delta (§3.2) against its header facts.
 pub fn encode_delta(d: &Delta, cx: &DeltaCtx, pages: Option<&mut dyn PageSink>) -> Result<Vec<u8>, Error> {
-    #[cfg(test)]
-    return oracle::twin(pages, |p| write_delta(Enc::new(cx, p), d), |p| oracle::encode_delta(d, cx, p));
-    #[cfg(not(test))]
-    write_delta(Enc::new(cx, pages), d)
-}
-
-/// `[nonce, Sources, Commits, Fragment]`, both passes by `enc`.
-pub(crate) fn write_delta(mut enc: Enc, d: &Delta) -> Result<Vec<u8>, Error> {
+    let mut enc = Enc::new(cx, pages);
     collect(&mut enc, &d.fragment)?;
     let mut out = Vec::new();
     put_array(&mut out, 4);
@@ -563,12 +511,7 @@ pub(crate) fn write_delta(mut enc: Enc, d: &Delta) -> Result<Vec<u8>, Error> {
 /// Encodes a snapshot delta (§8). The caller removes the writes a snapshot does not carry
 /// first (§4.7).
 pub fn encode_snapshot(s: &Snapshot, cx: &DeltaCtx, pages: Option<&mut dyn PageSink>) -> Result<Vec<u8>, Error> {
-    let tail = (&s.frontiers, &s.absorbed, &s.facts);
-    let whole = |p: Option<&mut dyn PageSink>| write_snapshot(cx, p, false, &s.nonce, &s.fragment, None, tail);
-    #[cfg(test)]
-    return oracle::twin(pages, whole, |p| oracle::encode_snapshot(s, cx, p));
-    #[cfg(not(test))]
-    whole(pages)
+    write_snapshot(cx, pages, &s.nonce, &s.fragment, None, (&s.frontiers, &s.absorbed, &s.facts))
 }
 
 /// `encode_snapshot` of a stored paged state (`Paged`) without the writes it names gone, read a
@@ -586,23 +529,16 @@ pub fn encode_paged_snapshot(nonce: &[u8; NONCE_LEN], st: Paged<'_>, frontiers: 
     }
     let st = Paged { skeleton: st.skeleton, paths: st.paths, pages: walk(st.pages), gone: st.gone };
     let (view, skeleton) = View::new(st)?;
-    write_snapshot(cx, pages.map(sink), false, nonce, &skeleton, Some(view), (frontiers, absorbed, facts))
+    write_snapshot(cx, pages.map(sink), nonce, &skeleton, Some(view), (frontiers, absorbed, facts))
 }
 
 /// A snapshot's frontiers, absorbed commits and facts.
 type Tail<'a> = (&'a Frontiers, &'a BTreeMap<osis_base::CommitId, osis_base::Tid>, &'a Facts);
 
 /// `[nonce, Sources, Commits, Fragment, Frontiers, Absorbed, Facts]`, both passes by one `Enc`
-/// over `skeleton` and, for a paged state, `view`'s pages (`oracle`: the test oracle's whole
-/// paging, `codec::oracle`).
-fn write_snapshot<'p>(cx: &DeltaCtx, pages: Option<&'p mut dyn PageSink>, oracle: bool, nonce: &[u8; NONCE_LEN], skeleton: &Fragment, view: Option<View<'p>>, (frontiers, absorbed, facts): Tail<'_>) -> Result<Vec<u8>, Error> {
+/// over `skeleton` and, for a paged state, `view`'s pages.
+fn write_snapshot<'p>(cx: &DeltaCtx, pages: Option<&'p mut dyn PageSink>, nonce: &[u8; NONCE_LEN], skeleton: &Fragment, view: Option<View<'p>>, (frontiers, absorbed, facts): Tail<'_>) -> Result<Vec<u8>, Error> {
     let mut enc = Enc::new(cx, pages);
-    #[cfg(any(test, fuzzing))]
-    {
-        enc.whole = oracle;
-    }
-    #[cfg(not(any(test, fuzzing)))]
-    let _ = oracle;
     enc.walk = view.map(|view| Walk { view, track: Track::new() });
     collect(&mut enc, skeleton)?;
     enc.add_frontier_sessions(frontiers);
@@ -629,7 +565,7 @@ fn opt_stamp_only<'a, T>(v: Item<'a>, f: impl FnOnce(Item<'a>) -> Result<T, Erro
     }
 }
 
-/// A register value or map key at read depth `cx.depth` (§3.3 rule 7): the value it reads as
+/// A register value or map key at read depth `cx.depth` (§3.3): the value it reads as
 /// nests at most `MAX_VALUE_DEPTH` deep counted from the aspect root.
 fn check_value(cx: &Dec, v: &Value) -> Result<(), Error> {
     if MAX_VALUE_DEPTH.checked_sub(cx.depth).is_none_or(|room| v.deeper_than(room)) {
@@ -638,7 +574,7 @@ fn check_value(cx: &Dec, v: &Value) -> Result<(), Error> {
     Ok(())
 }
 
-/// Read depth a fragment of encoding `e` adds above its children (§3.3 rule 7): the array or
+/// Read depth a fragment of encoding `e` adds above its children (§3.3): the array or
 /// map a struct, map or list reads as; the tag and array of an enum or set (whose elements'
 /// registers are its values).
 fn head_depth(e: Option<Encoding>) -> usize {
@@ -659,12 +595,6 @@ pub(crate) fn links(items: List) -> Result<Option<Vec<osis_base::Link>>, Error> 
     }
     Ok(Some(items.iter().filter_map(Item::as_link).collect()))
 }
-
-/// Pages of one paged position (plaintext, link) in the order the encoder puts them: leaf pages,
-/// then link pages. Handed to `Dec::done` after the position's items are decoded, so the
-/// fetched list follows the encoder's order (nested pages first) and the replay gives equal
-/// plaintexts their links back in place.
-pub(crate) type Fetched = Vec<(Vec<u8>, osis_base::Link)>;
 
 /// Fetches a page, checked. Each blob is read once per delta, so expansion is bounded by the
 /// distinct pages that exist.
@@ -688,12 +618,6 @@ fn page_links(page: &CanonicalBytes) -> Result<Option<Vec<osis_base::Link>>, Err
 /// is a prefix of its leaves'.
 pub type PageAt = Vec<usize>;
 
-/// A page `walk_tree` reached.
-pub(crate) enum Visit {
-    Link(CanonicalBytes, osis_base::Link),
-    Leaf(CanonicalBytes, osis_base::Link, PageAt),
-}
-
 /// Where a link lies in a paged position's link tree (spec/wire.md §6): its depth (the root
 /// list's links are at 1), whether it is on the tree's last path (the last link of every list
 /// above it), and whether every list above it, its own included, holds one link.
@@ -712,16 +636,16 @@ impl TreePlace {
     }
 }
 
-/// The one canonical tree rule of a paged position's link pages (spec/wire.md §6), checked a page
-/// at a time as pages come, in any order: by the decoders (`walk_tree`) and by sync's walk of what
-/// a commit links (osis-engine `apply::reach`), so both refuse the same pages.
+/// What a paged position's link tree must be (spec/wire.md §6), checked a page at a time as pages
+/// come, in any order: by the decoders (`walk_tree`) and by sync's walk of what a commit links
+/// (osis-engine `apply::reach`), so both refuse the same pages.
 ///
-/// Invariant: a page this accepts can lie in the one tree the rule gives some leaves, so every
-/// link page but the last of its level holds two links or more and a level of one page is the
-/// root list's. A tree whose pages all pass therefore has about 2^(k-2) pages or more at depth k:
-/// a walk taking a level per round reaches depth k only after the author delivered that many
-/// pages (rounds at most about log2 of the pages delivered, plus two), whatever its shape.
-/// Who writes the input: any writer (a commit's pages), or a holder relaying them.
+/// Invariant: every link page but the last of its level holds two links or more, a level of one
+/// page is the root list's, and every leaf lies at one depth. A tree whose pages all pass
+/// therefore has about 2^(k-2) pages or more at depth k: a walk taking a level per round reaches
+/// depth k only after the author delivered that many pages (rounds at most about log2 of the
+/// pages delivered, plus two), whatever its shape. Who writes the input: any writer (a commit's
+/// pages), or a holder relaying them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LinkTree {
     fanout: usize,
@@ -736,28 +660,17 @@ impl LinkTree {
         LinkTree { fanout: params.fanout, leaves_at: None, deepest_link: 0 }
     }
 
-    /// A link page holding `links` at `at`. Bad input: above the fan-out, at or below a leaf's
-    /// depth, a group's closing link before its last (a link whose hash begins with a zero byte
-    /// from the second on), a group off its level's last path that the rule does not close
-    /// there (by hash or at the fan-out), one link alone on a level of one page.
-    pub fn link_page(&mut self, at: TreePlace, links: &[Link]) -> Result<(), Error> {
-        let n = links.len();
+    /// A link page of `n` links at `at`. Bad input: above the fan-out, at or below a leaf's depth,
+    /// one link alone in a page that is not its level's last, or on a level of one page.
+    pub fn link_page(&mut self, at: TreePlace, n: usize) -> Result<(), Error> {
         if n > self.fanout {
             return Err(Error::Malformed("link page above the fan-out"));
         }
         if self.leaves_at.is_some_and(|d| d <= at.depth) {
             return Err(Error::Malformed("leaf pages at different depths"));
         }
-        let closes = |l: &Link| l.hash.first() == Some(&0);
-        if links.iter().take(n.saturating_sub(1)).skip(1).any(closes) {
-            return Err(Error::Malformed("link page past its group's close"));
-        }
-        let closed = n == self.fanout || n >= 2 && links.last().is_some_and(closes);
-        if !at.last && !closed {
-            return Err(Error::Malformed("link page not closed by the tree-node rule"));
-        }
-        if n == 1 && at.sole {
-            return Err(Error::Malformed("one link page of one link on its level"));
+        if n < 2 && (!at.last || at.sole) {
+            return Err(Error::Malformed("link page of one link"));
         }
         self.deepest_link = self.deepest_link.max(at.depth);
         Ok(())
@@ -774,8 +687,7 @@ impl LinkTree {
 }
 
 /// Walks the link tree under a paged position's root list `top` (§8, spec/wire.md §6) depth
-/// first, in leaf order, handing each page to `on` as it is fetched (a link page before its
-/// pages). Each link is offered to `want` with its place before it is fetched; one it declines is
+/// first, in leaf order, handing each leaf page to `on` as it is fetched. Each link is offered to `want` with its place before it is fetched; one it declines is
 /// not fetched, nor anything below it. Bad input: any page `LinkTree` refuses. Bounded by the
 /// input: each page is fetched once (`fetch_page`: a blob linked twice is bad input, so no
 /// cycle), and memory is the link lists on the way down, a page's worth per level reached, every
@@ -787,7 +699,7 @@ impl LinkTree {
 /// walk refused for a page it holds (sync's, which then fetches nothing more of it) is refused
 /// here whatever else is missing: the verdict grows with the held set, never waits on a page
 /// no walk fetches.
-pub(crate) fn walk_tree(cx: &mut Dec, top: Vec<osis_base::Link>, want: &dyn Fn(&[usize]) -> bool, on: &mut dyn FnMut(&mut Dec, Visit) -> Result<(), Error>) -> Result<(), Error> {
+pub(crate) fn walk_tree(cx: &mut Dec, top: Vec<osis_base::Link>, want: &dyn Fn(&[usize]) -> bool, on: &mut dyn FnMut(&mut Dec, CanonicalBytes, PageAt) -> Result<(), Error>) -> Result<(), Error> {
     let mut tree = LinkTree::new(cx.pages.as_ref().map_or_else(PageParams::wire, |p| p.params()));
     // each level's links, the index of the next one to take, and the place of the link page
     // holding them (`None`: the root list)
@@ -813,16 +725,13 @@ pub(crate) fn walk_tree(cx: &mut Dec, top: Vec<osis_base::Link>, want: &dyn Fn(&
         };
         match page_links(&page)? {
             Some(inner) => {
-                tree.link_page(place, &inner)?;
-                if !missing {
-                    on(cx, Visit::Link(page, l))?;
-                }
+                tree.link_page(place, inner.len())?;
                 stack.push((inner, 0, Some(place)));
             }
             None => {
                 tree.leaf(place)?;
                 if !missing {
-                    match on(cx, Visit::Leaf(page, l, at)) {
+                    match on(cx, page, at) {
                         // a page missing in a position nested in this leaf: missing alike, this
                         // tree's held pages still checked
                         Err(Error::Page(PageError::Missing)) if cx.checking => missing = true,
@@ -838,23 +747,6 @@ pub(crate) fn walk_tree(cx: &mut Dec, top: Vec<osis_base::Link>, want: &dyn Fn(&
     Ok(())
 }
 
-/// The leaf pages under a paged position `v` holding links `top`, in order, and its link pages.
-fn leaf_pages(cx: &mut Dec, v: Item, top: Vec<osis_base::Link>) -> Result<(Vec<(CanonicalBytes, osis_base::Link)>, Fetched), Error> {
-    let params = cx.pages.as_ref().map_or_else(PageParams::wire, |p| p.params());
-    if v.bytes().len() > params.target {
-        return Err(Error::Malformed("link list above the page target"));
-    }
-    let (mut leaves, mut link_pages) = (Vec::new(), Vec::new());
-    walk_tree(cx, top, &|_| true, &mut |_, v| {
-        match v {
-            Visit::Link(page, l) => link_pages.push((page.into_bytes(), l)),
-            Visit::Leaf(page, l, _) => leaves.push((page, l)),
-        }
-        Ok(())
-    })?;
-    Ok((leaves, link_pages))
-}
-
 /// A leaf page (§8): a non-empty map of fields, or a non-empty array of elements, entries or runs.
 fn leaf_ok(fields: bool, page: Item) -> Result<(), Error> {
     match (fields, page.as_map()) {
@@ -866,72 +758,85 @@ fn leaf_ok(fields: bool, page: Item) -> Result<(), Error> {
     }
 }
 
-/// The elements, entries or fields of collection `f` (empty) written at `v`: inline, or paged
-/// (§8), every leaf page's shape checked before any is decoded; then its pages to `Dec::done`.
-fn decode_position(cx: &mut Dec, f: &mut Fragment, v: Item) -> Result<(), Error> {
-    let fields = matches!(f, Fragment::Struct(_) | Fragment::Enum(_));
-    let top = match v.as_list() {
-        _ if fields && v.as_map().is_some() => None,
-        Some(items) if fields => Some(links(items)?.ok_or(Error::Malformed("expected a map or links"))?),
-        None if fields => return Err(Error::Malformed("expected a map")),
-        _ => links(as_array(v)?)?,
-    };
-    let Some(top) = top else { return decode_items(cx, f, v, false) };
-    let (leaves, link_pages) = leaf_pages(cx, v, top)?;
-    for (p, _) in &leaves {
-        leaf_ok(fields, p.item())?;
-    }
-    for (p, _) in &leaves {
-        decode_items(cx, f, p.item(), true)?;
-    }
-    cx.done(leaves, link_pages);
-    Ok(())
+/// How far a collection's items are read (§3.3 Order): each comes after the last, across pages
+/// too, so all are distinct.
+#[derive(Default)]
+pub(crate) struct Order {
+    /// The last element's dot, or entry's dot and key, or the last dot of the last run.
+    last: Option<Eid>,
+    /// The last field.
+    field: Option<u64>,
 }
 
-/// One leaf page (`paged`) or the inline form of collection `f`'s items into `f`.
-pub(crate) fn decode_items(cx: &mut Dec, f: &mut Fragment, page: Item, paged: bool) -> Result<(), Error> {
-    let fields = match f {
-        Fragment::Register(_) | Fragment::Slots(_) => return Err(Error::Malformed("not a collection")),
-        Fragment::Struct(_) | Fragment::Enum(_) => true,
-        _ => false,
-    };
-    if paged {
-        leaf_ok(fields, page)?;
+impl Order {
+    pub(crate) fn next(&mut self, cx: &Dec, id: Eid) -> Result<(), Error> {
+        if self.last.as_ref().is_some_and(|l| cx.dot_order(&l.dot, &id.dot).then_with(|| l.key.cmp(&id.key)).is_ge()) {
+            return Err(Error::Malformed("not in order"));
+        }
+        self.last = Some(id);
+        Ok(())
     }
+
+    /// The item read last goes on to `d`: a run's last dot.
+    pub(crate) fn reaches(&mut self, d: Dot) {
+        self.last = Some(Eid::erased(d));
+    }
+
+    fn field(&mut self, k: u64) -> Result<(), Error> {
+        if self.field.is_some_and(|l| l >= k) {
+            return Err(Error::Malformed("fields out of order across pages"));
+        }
+        self.field = Some(k);
+        Ok(())
+    }
+}
+
+/// The elements, entries or fields of collection `f` (empty) written at `v`: inline, or paged (§8).
+fn decode_position(cx: &mut Dec, f: &mut Fragment, v: Item) -> Result<(), Error> {
+    let mut order = Order::default();
+    match page_list(matches!(f, Fragment::Struct(_) | Fragment::Enum(_)), v)? {
+        None => decode_items(cx, f, v, &mut order),
+        Some(top) => walk_tree(cx, top, &|_| true, &mut |cx, page, _| decode_page(cx, f, page.item(), &mut order)),
+    }
+}
+
+/// The links of a paged array (`fields`: a field map) written at `v`; `None`: it is inline.
+fn page_list(fields: bool, v: Item) -> Result<Option<Vec<Link>>, Error> {
+    match v.as_list() {
+        _ if fields && v.as_map().is_some() => Ok(None),
+        Some(items) if fields => links(items)?.map(Some).ok_or(Error::Malformed("expected a map or links")),
+        None if fields => Err(Error::Malformed("expected a map")),
+        _ => links(as_array(v)?),
+    }
+}
+
+/// One leaf page of collection `f`'s items into `f`.
+pub(crate) fn decode_page(cx: &mut Dec, f: &mut Fragment, page: Item, order: &mut Order) -> Result<(), Error> {
+    leaf_ok(matches!(f, Fragment::Struct(_) | Fragment::Enum(_)), page)?;
+    decode_items(cx, f, page, order)
+}
+
+/// The items of collection `f` written at `page` (inline, or a leaf page) into `f`.
+fn decode_items(cx: &mut Dec, f: &mut Fragment, page: Item, order: &mut Order) -> Result<(), Error> {
     match f {
-        Fragment::Bag(b) => decode_elem_items(cx, as_array(page)?, false, &mut b.elems),
-        Fragment::Set(x) => decode_elem_items(cx, as_array(page)?, true, &mut x.elems),
-        Fragment::Map(m) => decode_entries(cx, as_array(page)?, m),
-        Fragment::Seq(s) => seq::decode_elems(s, as_array(page)?, cx),
-        Fragment::Struct(x) => decode_fields(cx, page, Step::Field, &mut x.fields),
-        Fragment::Enum(x) => decode_fields(cx, page, Step::Case, &mut x.payloads),
+        Fragment::Bag(b) => decode_elem_items(cx, as_array(page)?, false, &mut b.elems, order),
+        Fragment::Set(x) => decode_elem_items(cx, as_array(page)?, true, &mut x.elems, order),
+        Fragment::Map(m) => decode_entries(cx, as_array(page)?, m, order),
+        Fragment::Seq(s) => seq::decode_elems(s, as_array(page)?, cx, order),
+        Fragment::Struct(x) => decode_fields(cx, page, Step::Field, &mut x.fields, order),
+        Fragment::Enum(x) => decode_fields(cx, page, Step::Case, &mut x.payloads, order),
         Fragment::Register(_) | Fragment::Slots(_) => Err(Error::Malformed("not a collection")),
     }
 }
 
 impl Dec<'_> {
-    /// Records a position's pages after its items are decoded (`Fetched`): its leaf pages, then
-    /// its link pages.
-    pub(crate) fn done(&mut self, leaves: Vec<(CanonicalBytes, osis_base::Link)>, link_pages: Fetched) {
-        self.fetched.extend(leaves.into_iter().map(|(p, l)| (p.into_bytes(), l)).chain(link_pages));
-    }
-
     /// Paged collections left for streaming so far (`defer`).
     fn deferred(&self) -> usize {
         self.streaming.as_ref().map_or(0, |(_, found)| found.len())
     }
 }
 
-/// Requires `bytes` to be what encoding `again` produces with the fetched pages replayed.
-pub(crate) fn canonical(bytes: &[u8], again: Result<Vec<u8>, Error>) -> Result<(), Error> {
-    match again {
-        Ok(b) if b == bytes => Ok(()),
-        Ok(_) | Err(Error::Page(_)) => Err(Error::Malformed("not canonical")),
-        Err(e) => Err(e),
-    }
-}
-
-/// §3.3 rule 7: a fragment carries no write its own resets, or `e` (the effective reset above
+/// §3.3: a fragment carries no write its own resets, or `e` (the effective reset above
 /// it), prune, nor a text flag write its own creation beats (§4.2): a delta is a state fragment,
 /// prune-stable like any state. Checked on a copy, by the write copies it carries
 /// (`Fragment::carried`), not by equality: what prune drops that is no write is judged by the
@@ -951,7 +856,7 @@ fn decode_meta(cx: &mut Dec, r: Item, w: Item) -> Result<Meta, Error> {
 }
 
 /// Bag or set elements into `out`; a set's value removals too (§3.2).
-fn decode_elem_items(cx: &mut Dec, items: List, set: bool, out: &mut BTreeMap<Dot, Elem>) -> Result<(), Error> {
+fn decode_elem_items(cx: &mut Dec, items: List, set: bool, out: &mut BTreeMap<Dot, Elem>, order: &mut Order) -> Result<(), Error> {
     for e in items {
         let a = as_array(e)?;
         let (d, r, f, gone) = match (a.tuple(), a.tuple()) {
@@ -960,9 +865,10 @@ fn decode_elem_items(cx: &mut Dec, items: List, set: bool, out: &mut BTreeMap<Do
             _ => return Err(Error::Malformed("element")),
         };
         let dot = cx.dot(d)?;
+        order.next(cx, Eid::erased(dot.clone()))?;
         let reset = cx.opt_level_stamp(r)?;
         // a value removal: a set's, naming a reference and at least one part, its parts ascending and
-        // apart (§3.3 rule 7)
+        // apart (§3.3)
         let gone = match gone {
             Some((g, v, seen)) => {
                 let stamp = cx.level_stamp(g)?;
@@ -993,7 +899,7 @@ fn decode_elem_items(cx: &mut Dec, items: List, set: bool, out: &mut BTreeMap<Do
         };
         let frag = opt_stamp_only(f, |x| cx.fragment(x))?.map(Box::new);
         // a set or bag element's value is one register (§3.2), written only by the element's
-        // creation, so by its dot's source (§3.3 rule 7)
+        // creation, so by its dot's source (§3.3)
         match frag.as_deref() {
             None | Some(Fragment::Register(Register { write: None, .. })) => {}
             Some(Fragment::Register(Register { write: Some(w), .. })) if w.stamp.dot.src == dot.src => {}
@@ -1008,15 +914,12 @@ fn decode_elem_items(cx: &mut Dec, items: List, set: bool, out: &mut BTreeMap<Do
     Ok(())
 }
 
-/// The fields of one field map or page of one into `out`; fields ascend across pages (the
-/// re-encode check then pins the cuts).
-fn decode_fields(cx: &mut Dec, page: Item, step: fn(u64) -> Step, out: &mut BTreeMap<u64, Fragment>) -> Result<(), Error> {
+/// The fields of one field map or page of one into `out`.
+fn decode_fields(cx: &mut Dec, page: Item, step: fn(u64) -> Step, out: &mut BTreeMap<u64, Fragment>, order: &mut Order) -> Result<(), Error> {
     let Some(mut m) = page.as_map() else { return Err(Error::Malformed("page is not a map")) };
     while let (Some(k), Some(f)) = (m.next(), m.next()) {
         let k = as_uint(k)?;
-        if out.last_key_value().is_some_and(|(l, _)| *l >= k) {
-            return Err(Error::Malformed("fields out of order across pages"));
-        }
+        order.field(k)?;
         cx.step(|| step(k));
         let f = cx.fragment(f);
         cx.step_done();
@@ -1026,7 +929,7 @@ fn decode_fields(cx: &mut Dec, page: Item, step: fn(u64) -> Step, out: &mut BTre
 }
 
 /// Map entry records into `m`.
-fn decode_entries(cx: &mut Dec, items: List, m: &mut Map) -> Result<(), Error> {
+fn decode_entries(cx: &mut Dec, items: List, m: &mut Map, order: &mut Order) -> Result<(), Error> {
     for e in items {
         // `[Dot, Ci?, R, Key?, Opt(Fragment)]`: a `Ci` is an int, an `R` an array
         let mut rest = as_array(e)?;
@@ -1039,6 +942,7 @@ fn decode_entries(cx: &mut Dec, items: List, m: &mut Map) -> Result<(), Error> {
         };
         let key = key.map(Item::to_value).transpose()?;
         let id = Eid::new(cx.dot(d)?, key.clone());
+        order.next(cx, id.clone())?;
         let dot = &id.dot;
         let reset = cx.opt_level_stamp(r)?;
         cx.step(|| Step::Entry(id.clone()));
@@ -1132,7 +1036,7 @@ pub(crate) fn decode_fragment(cx: &mut Dec, v: Item, may_reset: bool) -> Result<
     Ok(f)
 }
 
-/// §3.3 rule 7, §7: a text's embedded char created at `(ts, Derived(d), i)` is a copy of register
+/// §3.3, §7: a text's embedded char created at `(ts, Derived(d), i)` is a copy of register
 /// write `(ts, d)`'s embedding, which carries the reset that write implies: the effective reset
 /// over it (`e` above `f`, the greatest reset on the way down, a `Slots` position's register
 /// write included) is at least `(ts, d)`. So a copy prunes what the register write does, in a
@@ -1167,7 +1071,7 @@ fn embedded_under_reset(f: &Fragment, e: Option<Stamp>) -> bool {
     }
 }
 
-/// §3.3 rule 7: only a text element's creation (and that creation as a position write) carries
+/// §3.3: only a text element's creation (and that creation as a position write) carries
 /// a `Derived` stamp, and no position or flag write on an element of `Derived(d)` is stamped
 /// with dot `d` (a dot is one write, §2.1: the register write's, whose embedding creates the
 /// element, §7); checks the writes of `f`'s own level (nested fragments check their own).
@@ -1252,10 +1156,10 @@ fn decode_fragment_at(cx: &mut Dec, v: Item, may_reset: bool) -> Result<Fragment
             if usize::from(reg.is_some()) + slots.len() < 2 {
                 return Err(Error::Malformed("slots with fewer than two slots"));
             }
-            // §7 Canonical form (§3.3 rule 7): pruning changes nothing the wire carries (every
+            // §7 Canonical form (§3.3): pruning changes nothing the wire carries (every
             // slot holds the register's embedding, none is empty or adds nothing to it, nothing
             // lies below the position's one reset; the chars of deleted embedded elements the
-            // embedding restores are never carried, rule 5), so readers of an unjoined fragment
+            // embedding restores are never carried, §3.2), so readers of an unjoined fragment
             // see what a join would; the pruned form is returned, so those chars are held again
             // as at a node that joined the register
             let pruned = crate::state::prune_slots(reg.clone(), slots.clone(), None, &mut crate::Changes::new());
@@ -1284,35 +1188,16 @@ pub fn page_items(bytes: &[u8]) -> Result<usize, Error> {
     Ok(n)
 }
 
-/// Bad input when a page or root fragment counts more than `params.max_items` (§8), checked
-/// before anything is decoded. The count never exceeds the bytes, so smaller blobs skip it.
+/// Bad input when a page or root counts more than `params.max_items` (§8), checked before
+/// anything is decoded. The count never exceeds the bytes, so smaller blobs skip it.
 pub(crate) fn check_items(bytes: &[u8], params: PageParams) -> Result<(), Error> {
     if bytes.len() > params.max_items && page_items(bytes)? > params.max_items {
-        return Err(Error::Malformed("page or root fragment above MAX_PAGE_ITEMS items"));
+        return Err(Error::Malformed("page or root above MAX_PAGE_ITEMS items"));
     }
     Ok(())
 }
 
-/// `check_items` on the fragment of a delta or snapshot root (its fourth item), found by heads;
-/// a root without one is left to the decoder to refuse.
-pub(crate) fn check_root(bytes: &[u8], pages: Option<&dyn PageSource>) -> Result<(), Error> {
-    let params = pages.map_or_else(PageParams::wire, |p| p.params());
-    if bytes.len() <= params.max_items {
-        return Ok(());
-    }
-    // a 4-, 6- or 7-item array head (§3.2, §8)
-    let Some((0x84 | 0x86 | 0x87, mut rest)) = bytes.split_first() else { return Ok(()) };
-    for _ in 0..3 {
-        let Some(r) = osis_base::item_prefix(rest, &LIMITS).ok().and_then(|item| rest.get(item.len()..)) else { return Ok(()) };
-        rest = r;
-    }
-    match osis_base::item_prefix(rest, &LIMITS) {
-        Ok(frag) => check_items(frag, params),
-        Err(_) => Ok(()),
-    }
-}
-
-/// Decodes a delta (§3.2) against its header facts; bad input unless canonical. The whole
+/// Decodes a delta (§3.2) against its header facts. The whole
 /// fragment, pages joined in (`stream_delta` checks and yields it page by page).
 pub fn decode_delta<'a>(bytes: &[u8], cx: &DeltaCtx, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>) -> Result<Delta, Error> {
     let mut whole = crate::stream::Whole::default();
@@ -1320,7 +1205,7 @@ pub fn decode_delta<'a>(bytes: &[u8], cx: &DeltaCtx, interner: &'a mut Interner,
     Ok(Delta { nonce: head.nonce, fragment: whole.done() })
 }
 
-/// Decodes a snapshot delta (§8); bad input unless canonical. The whole fragment, as
+/// Decodes a snapshot delta (§8). The whole fragment, as
 /// `decode_delta`.
 pub fn decode_snapshot<'a>(bytes: &[u8], cx: &DeltaCtx, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>) -> Result<Snapshot, Error> {
     let mut whole = crate::stream::Whole::default();
@@ -1329,22 +1214,16 @@ pub fn decode_snapshot<'a>(bytes: &[u8], cx: &DeltaCtx, interner: &'a mut Intern
 }
 
 /// The entries of a root table (§3.2 `Sources`, `Commits`; §8 `Frontiers`, `Absorbed`,
-/// `Facts`) written at `v`, in order, to `each`: inline, or paged like an element array (§8,
-/// spec/wire.md §6: the same tree rule, every leaf page's shape checked before any is read);
-/// then its pages to `Dec::done`. Memory: the table's pages, a multiple of what the author
-/// delivered.
+/// `Facts`) written at `v`, in order, to `each`: inline, or paged like an element array (§8).
+/// Memory: a page, and what `each` keeps.
 fn table(cx: &mut Dec, v: Item, each: &mut dyn FnMut(&mut Dec, Item) -> Result<(), Error>) -> Result<(), Error> {
-    let items = as_array(v)?;
-    let Some(top) = links(items)? else { return items.into_iter().try_for_each(|i| each(cx, i)) };
-    let (leaves, link_pages) = leaf_pages(cx, v, top)?;
-    for (p, _) in &leaves {
-        leaf_ok(false, p.item())?;
+    match page_list(false, v)? {
+        None => as_array(v)?.into_iter().try_for_each(|i| each(cx, i)),
+        Some(top) => walk_tree(cx, top, &|_| true, &mut |cx, p, _| {
+            leaf_ok(false, p.item())?;
+            as_array(p.item())?.into_iter().try_for_each(|i| each(cx, i))
+        }),
     }
-    for (p, _) in &leaves {
-        as_array(p.item())?.try_for_each(|i| each(cx, i))?;
-    }
-    cx.done(leaves, link_pages);
-    Ok(())
 }
 
 /// `[nonce, Sources, Commits]` of a delta or snapshot root into `dec`.
@@ -1397,156 +1276,6 @@ pub(crate) fn snapshot_tail(dec: &mut Dec, fr: Item, ab: Item, fa: Item) -> Resu
         return Err(Error::Malformed("facts not one per commit entry"));
     }
     Ok((frontiers, absorbed, facts))
-}
-
-/// The whole-delta decoder and encoder before streaming. The decoder decodes every page into one
-/// fragment, then re-encodes all of it (two passes) and requires the input bytes: the test
-/// oracle of `stream` (it must accept and reject exactly the same inputs). The encoder holds
-/// every element of an array before cutting it into pages, and its collecting pass builds the
-/// whole value tree: the test oracle of `Pager` (byte-identical output).
-#[cfg(any(test, fuzzing))]
-pub mod oracle {
-    use super::*;
-
-    /// Writes the array of elements `elems` (their canonical bytes), paged when the plain form is
-    /// above the target (spec/wire.md §6).
-    pub(crate) fn paged(mut pages: Option<&mut dyn PageSink>, map: bool, elems: &[&[u8]], out: &mut Vec<u8>) -> Result<(), Error> {
-        let params = pages.as_ref().map_or_else(PageParams::wire, |p| p.params());
-        let plain = |out: &mut Vec<u8>, es: &[&[u8]]| {
-            put_head(out, map, es.len());
-            es.iter().for_each(|e| out.extend_from_slice(e));
-        };
-        // array and map heads have the same length
-        let size = elems.iter().fold(head_len(elems.len() as u64), |n, e| n.saturating_add(e.len()));
-        if size <= params.target {
-            plain(out, elems);
-            return Ok(());
-        }
-        let sink = pages.as_mut().ok_or(Error::Mismatch("a paged array needs a page sink"))?;
-        let mut cutter = PageCutter::new(params.cut);
-        let mut links = Vec::new();
-        let mut from = 0;
-        for (i, e) in elems.iter().enumerate() {
-            cutter.feed(e);
-            if cutter.end_element() || i + 1 == elems.len() {
-                let mut page = Vec::new();
-                plain(&mut page, elems.get(from..=i).unwrap_or_default());
-                links.push(sink.put(&page)?);
-                from = i + 1;
-            }
-        }
-        link_levels(links, params, &mut **sink, out)
-    }
-
-    /// The link levels over leaf links `links`, level by level until a level's list fits
-    /// (spec/wire.md §6): the oracle of `Levels`.
-    pub(crate) fn link_levels(mut links: Vec<Link>, params: PageParams, sink: &mut dyn PageSink, out: &mut Vec<u8>) -> Result<(), Error> {
-        while links_len(&links) > params.target && links.len() >= 2 {
-            let mut up = Vec::new();
-            let mut start = 0;
-            for (i, l) in links.iter().enumerate() {
-                let n = i + 1 - start;
-                if (n >= 2 && l.hash.first() == Some(&0)) || n >= params.fanout || i + 1 == links.len() {
-                    let mut page = Vec::new();
-                    put_links(&mut page, links.get(start..=i).unwrap_or_default());
-                    up.push(sink.put(&page)?);
-                    start = i + 1;
-                }
-            }
-            links = up;
-        }
-        put_links(out, &links);
-        Ok(())
-    }
-
-    /// A content-addressed sink (`twin`): equal pages get equal links whatever the order of puts.
-    #[cfg(test)]
-    struct Cas {
-        params: PageParams,
-        pages: Vec<Vec<u8>>,
-    }
-
-    #[cfg(test)]
-    impl PageSink for Cas {
-        fn put(&mut self, p: &[u8]) -> Result<osis_base::Link, PageError> {
-            self.pages.push(p.to_vec());
-            let hash = osis_base::hash::hash(p);
-            Ok(osis_base::Link { hash, blob: osis_base::BlobId(hash), suite: 1, key: [0; 32], salt: [0; 16] })
-        }
-        fn params(&self) -> PageParams {
-            self.params
-        }
-    }
-
-    /// In this crate's tests every encode runs `new` (the streaming encoder) beside the oracle
-    /// `old`, each into a content-addressed sink, and requires the same root bytes and the same
-    /// pages, or both an error; then `new` into `pages`.
-    #[cfg(test)]
-    pub(crate) fn twin(mut pages: Option<&mut dyn PageSink>, new: impl Fn(Option<&mut dyn PageSink>) -> Result<Vec<u8>, Error>, old: impl Fn(Option<&mut dyn PageSink>) -> Result<Vec<u8>, Error>) -> Result<Vec<u8>, Error> {
-        type Encode<'f> = dyn Fn(Option<&mut dyn PageSink>) -> Result<Vec<u8>, Error> + 'f;
-        let run = |f: &Encode| {
-            let mut cas = pages.as_ref().map(|p| Cas { params: p.params(), pages: Vec::new() });
-            let out = f(cas.as_mut().map(|c| c as &mut dyn PageSink));
-            let mut written = cas.map(|c| c.pages).unwrap_or_default();
-            written.sort();
-            (out, written)
-        };
-        let (a, b) = (run(&new), run(&old));
-        match (&a.0, &b.0) {
-            (Ok(x), Ok(y)) => assert!(x == y && a.1 == b.1, "streaming encoder and oracle differ"),
-            (Err(_), Err(_)) => {}
-            (x, y) => panic!("streaming encoder {x:?}, oracle {y:?}"),
-        }
-        new(re(&mut pages))
-    }
-
-    /// The whole encoder (`Pager::done_whole`).
-    fn whole<'p>(cx: &DeltaCtx, pages: Option<&'p mut dyn PageSink>) -> Enc<'p> {
-        let mut enc = Enc::new(cx, pages);
-        enc.whole = true;
-        enc
-    }
-
-    pub fn encode_delta(d: &Delta, cx: &DeltaCtx, pages: Option<&mut dyn PageSink>) -> Result<Vec<u8>, Error> {
-        write_delta(whole(cx, pages), d)
-    }
-
-    pub fn encode_snapshot(s: &Snapshot, cx: &DeltaCtx, pages: Option<&mut dyn PageSink>) -> Result<Vec<u8>, Error> {
-        write_snapshot(cx, pages, true, &s.nonce, &s.fragment, None, (&s.frontiers, &s.absorbed, &s.facts))
-    }
-
-    fn replay(dec: &mut Dec) -> crate::wire::Replay {
-        let mut r = crate::wire::Replay::new(dec.pages.as_ref().map_or_else(PageParams::wire, |p| p.params()));
-        r.extend(std::mem::take(&mut dec.fetched));
-        r
-    }
-
-    pub fn decode_delta<'a>(bytes: &[u8], cx: &DeltaCtx, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>) -> Result<Delta, Error> {
-        check_root(bytes, pages.as_deref())?;
-        let top = Item::parse(bytes, &LIMITS)?;
-        let Some([n, sources, commits, frag]) = as_array(top)?.tuple() else { return Err(Error::Malformed("delta arity")) };
-        let mut dec = Dec::new(cx, interner, pages);
-        root_tables(&mut dec, sources, commits)?;
-        let fragment = decode_fragment(&mut dec, frag, true)?;
-        let mut replay = replay(&mut dec);
-        let d = Delta { nonce: nonce(n)?, fragment };
-        canonical(bytes, self::encode_delta(&d, cx, Some(&mut replay)))?;
-        Ok(Delta { fragment: prune_stable(&d.fragment, None)?, ..d })
-    }
-
-    pub fn decode_snapshot<'a>(bytes: &[u8], cx: &DeltaCtx, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>) -> Result<Snapshot, Error> {
-        check_root(bytes, pages.as_deref())?;
-        let top = Item::parse(bytes, &LIMITS)?;
-        let Some([n, sources, commits, frag, fr, ab, fa]) = as_array(top)?.tuple() else { return Err(Error::Malformed("snapshot arity")) };
-        let mut dec = Dec::new(cx, interner, pages);
-        root_tables(&mut dec, sources, commits)?;
-        let fragment = decode_fragment(&mut dec, frag, true)?;
-        let (frontiers, absorbed, facts) = snapshot_tail(&mut dec, fr, ab, fa)?;
-        let mut replay = replay(&mut dec);
-        let s = Snapshot { nonce: nonce(n)?, fragment, frontiers, absorbed, facts };
-        canonical(bytes, self::encode_snapshot(&s, cx, Some(&mut replay)))?;
-        Ok(Snapshot { fragment: prune_stable(&s.fragment, None)?, ..s })
-    }
 }
 
 #[cfg(test)]
@@ -1637,7 +1366,7 @@ mod tests_levels {
     }
 
     /// Content-addressed links whose hash begins with a zero byte for about one plaintext in
-    /// `1 / zero` (the tree-node rule's cut), so groups close by hash as often as by count.
+    /// `1 / zero` (the node rule's cut), so groups close by hash as often as by count.
     #[derive(Default)]
     struct Biased {
         zero: f64,
@@ -1720,7 +1449,7 @@ mod tests_levels {
                                 }
                                 let (at, inner, _) = &pages[i];
                                 let got = match inner {
-                                    Some(ls) => tree.link_page(*at, ls),
+                                    Some(ls) => tree.link_page(*at, ls.len()),
                                     None => tree.leaf(*at),
                                 };
                                 if let Err(e) = got {
@@ -1742,42 +1471,29 @@ mod tests_levels {
         assert!(deepest >= 6 && partial > 100, "deep trees: {deepest} levels; partial holdings: {partial}");
     }
 
-    /// spec/wire.md §6, page by page: each clause of `LinkTree` at its bound, accepted on one side
-    /// and refused one step past it (fan-out 4; `c` a link closing a group, `o` one that does not).
+    /// spec/wire.md §6: each clause of `LinkTree` at its bound, accepted on one side and refused
+    /// one step past it (fan-out 4).
     #[test]
     fn link_tree_clauses_at_their_bounds() {
         let params = PageParams { fanout: 4, ..PageParams::FORMAT };
-        let link = |closes: bool, i: u8| {
-            let mut hash = [i; 32];
-            hash[0] = u8::from(!closes);
-            Link { hash, blob: osis_base::BlobId(hash), suite: 1, key: [0; 32], salt: [0; 16] }
-        };
-        let (c, o) = (|i| link(true, i), |i| link(false, i));
         let fresh = || LinkTree::new(params);
         // the root list's first of two links: not last, not sole; its last: last
         let (inner, last) = (TreePlace::of(None, 0, 2), TreePlace::of(None, 1, 2));
         let sole = TreePlace::of(None, 0, 1);
-        let ok = |at, ls: &[Link]| fresh().link_page(at, ls).is_ok();
-        // fan-out
-        assert!(ok(last, &[o(1), o(2), o(3), o(4)]) && !ok(last, &[o(1), o(2), o(3), o(4), o(5)]), "fan-out");
-        // a closing link may stand first or last, not in between
-        assert!(ok(inner, &[c(1), o(2), c(3)]) && !ok(inner, &[o(1), c(2), o(3), c(4)]) && !ok(last, &[o(1), o(2), c(3), o(4)]), "close before the last");
-        // a group before its level's last closes by the rule: two or more ending closing, or the fan-out
-        assert!(ok(inner, &[o(1), c(2)]) && ok(inner, &[o(1), o(2), o(3), o(4)]) && !ok(inner, &[o(1), o(2), o(3)]) && !ok(inner, &[c(1)]), "not closed");
-        assert!(ok(last, &[o(1), o(2), o(3)]) && ok(last, &[c(1)]), "the last closes at the end");
-        // one link on a level of one page
-        assert!(!ok(sole, &[o(1)]) && ok(sole, &[o(1), o(2)]) && ok(last, &[o(1)]), "alone on its level");
-        let below_sole = TreePlace::of(Some(TreePlace::of(None, 0, 1)), 0, 1);
-        assert!(!fresh().link_page(below_sole, &[o(1)]).is_ok() && fresh().link_page(TreePlace::of(Some(last), 0, 1), &[o(1)]).is_ok(), "alone below a sole path");
+        let ok = |at, n| fresh().link_page(at, n).is_ok();
+        assert!(ok(last, 4) && !ok(last, 5), "fan-out");
+        assert!(ok(inner, 2) && !ok(inner, 1) && ok(last, 1), "one link in the last page of a level alone");
+        assert!(ok(sole, 2) && !ok(sole, 1), "one link on a level of one page");
+        assert!(!ok(TreePlace::of(Some(sole), 0, 1), 1) && ok(TreePlace::of(Some(last), 0, 1), 1), "alone below a sole path");
         // leaves at one depth, below every link page, in either order
         let (d1, d2, d3) = (last, TreePlace::of(Some(last), 0, 1), TreePlace::of(Some(TreePlace::of(Some(last), 0, 1)), 0, 1));
         let mut t = fresh();
-        assert!(t.link_page(d1, &[o(1)]).is_ok() && t.leaf(d2).is_ok() && t.leaf(d2).is_ok() && t.leaf(d3).is_err(), "leaves at two depths");
+        assert!(t.link_page(d1, 1).is_ok() && t.leaf(d2).is_ok() && t.leaf(d2).is_ok() && t.leaf(d3).is_err(), "leaves at two depths");
         let mut t = fresh();
         assert!(t.leaf(d3).is_ok() && t.leaf(d2).is_err(), "a shallower leaf after a deeper one");
         let mut t = fresh();
-        assert!(t.leaf(d2).is_ok() && t.link_page(d1, &[o(1)]).is_ok() && t.link_page(d2, &[o(1)]).is_err(), "a link page at a leaf's depth");
+        assert!(t.leaf(d2).is_ok() && t.link_page(d1, 1).is_ok() && t.link_page(d2, 1).is_err(), "a link page at a leaf's depth");
         let mut t = fresh();
-        assert!(t.link_page(d2, &[o(1)]).is_ok() && t.leaf(d2).is_err() && t.leaf(d3).is_ok(), "a leaf at a link page's depth");
+        assert!(t.link_page(d2, 1).is_ok() && t.leaf(d2).is_err() && t.leaf(d3).is_ok(), "a leaf at a link page's depth");
     }
 }

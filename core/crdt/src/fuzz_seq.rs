@@ -296,12 +296,12 @@ fn snap_cx() -> DeltaCtx {
 }
 
 /// A writer's delta through the wire: decodes to itself, re-encodes to the same bytes.
-fn wired(d: &Fragment, cx: &DeltaCtx) -> (Fragment, Vec<u8>) {
+fn wired(d: &Fragment, cx: &DeltaCtx) -> Fragment {
     let bytes = encode_delta(&Delta { nonce: [0; 16], fragment: d.clone() }, cx, None).expect("delta encodes");
     let back = decode_delta(&bytes, cx, &mut Interner::new(), None).expect("own delta decodes").fragment;
     assert_eq!(&back, d, "a writer's delta round-trips");
     assert_eq!(encode_delta(&Delta { nonce: [0; 16], fragment: back.clone() }, cx, None).expect("delta encodes"), bytes, "a decoded delta re-encodes to its bytes");
-    (back, bytes)
+    back
 }
 
 impl World {
@@ -603,7 +603,7 @@ impl World {
             return;
         };
         let cx = DeltaCtx { ts: ts(t), own: src.clone(), range, kind: DeltaKind::Writer };
-        let (back, bytes) = wired(&d, &cx);
+        let back = wired(&d, &cx);
         // the model writes the same delta for an insert of chars, a delete, a move (§5.7)
         let mut md = None;
         if skew == 0 && self.reps[i].tracked && pops.len() == 1 {
@@ -618,8 +618,6 @@ impl World {
             if let Some(x) = &md {
                 self.stats.model_ops += 1;
                 assert!(frag(x) == d, "the model writes the same delta: {pops:?}\n model {:?}\n ours {d:?}", frag(x));
-                let mbytes = crdt_model::wire::encode_delta(x, [0; 16], &mut crdt_model::wire::Ctx::new(t, self.reps[i].msrc.clone(), lo));
-                assert_eq!(mbytes, bytes, "delta bytes equal the model's");
             }
         }
         self.join_into(i, back.clone(), per);
@@ -661,9 +659,7 @@ impl World {
         let src = source(&rep.msrc);
         let cx = DeltaCtx { ts: ts(t), own: src.clone(), range, kind: DeltaKind::Writer };
         let d = frag(&md);
-        let (back, bytes) = wired(&d, &cx);
-        let mbytes = crdt_model::wire::encode_delta(&md, [0; 16], &mut crdt_model::wire::Ctx::new(t, rep.msrc.clone(), rep.lo));
-        assert_eq!(mbytes, bytes, "delta bytes equal the model's");
+        let back = wired(&d, &cx);
         let before = rep.st.clone();
         let stale = before.read();
         self.join_into(i, back.clone(), 0);
@@ -694,7 +690,7 @@ impl World {
         let before = rep.st.clone();
         let stale = before.read();
         let cx = DeltaCtx { ts: ts(t), own: src.clone(), range, kind: DeltaKind::Writer };
-        let (back, _) = wired(&ud, &cx);
+        let back = wired(&ud, &cx);
         self.join_into(i, back.clone(), 0);
         self.stats.undos += 1;
         if let Some(want) = restore {

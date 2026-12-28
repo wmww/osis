@@ -6,8 +6,8 @@
 //! anything else a link reaches from a delta or page is a page. A hostile writer's blob of the
 //! wrong shape only fails its own commit, which judges every link it resolves.
 //!
-//! A paged position's link pages are checked as they come by the one tree rule the decoders
-//! apply (`osis_crdt::LinkTree`, spec/wire.md §6): a page that cannot lie in the canonical tree
+//! A paged position's link pages are checked as they come by the rule the decoders
+//! apply (`osis_crdt::LinkTree`, spec/wire.md §6): a page that cannot lie in such a tree
 //! stops the walk of that tree (nothing more of it is fetched; the commit's judging refuses it,
 //! its decoder checking the held pages past any missing one). Invariant: fetch rounds for a
 //! position are at most about log2 of the pages its author delivered, plus two, whatever the
@@ -88,7 +88,7 @@ impl At {
 #[derive(Clone, Debug, PartialEq)]
 struct Shape {
     rule: LinkTree,
-    /// A page it holds cannot lie in the canonical tree, or the tree whose leaf holds it is
+    /// A page it holds cannot lie in such a tree, or the tree whose leaf holds it is
     /// refused: nothing more of it is fetched.
     refused: bool,
     /// The tree whose leaf page holds this position (`None`: the delta's own).
@@ -411,7 +411,7 @@ fn step(tx: &mut Tx<'_>, w: &mut Walk, link: Link, at: At, arrived: bool, stack:
     }
     let Some(shape) = w.shapes.get_mut(&p.tree) else { return Ok(()) };
     let fits = match sites.as_slice() {
-        [LinkSite::List { links, top: true }] => shape.rule.link_page(p.place, links).map(|()| {
+        [LinkSite::List { links, top: true }] => shape.rule.link_page(p.place, links.len()).map(|()| {
             let n = links.len();
             stack.extend(links.iter().enumerate().map(|(i, l)| (*l, At::Page(Pos { place: TreePlace::of(Some(p.place), i, n), ..p }))));
         }),
@@ -431,7 +431,7 @@ fn sites_of(bytes: &[u8], out: &mut Vec<LinkSite>) -> std::result::Result<(), os
 /// The links of a delta (`nest` 1) or of a leaf page lying in `nest - 1` positions' trees, to
 /// walk: each list a position's tree of its own (a value's links alike), unless nested deeper
 /// than any delta a decoder accepts (each paged position holding another adds a read level,
-/// spec/crdt.md §3.3 rule 7).
+/// spec/crdt.md §3.3).
 fn push_sites(w: &mut Walk, sites: Vec<LinkSite>, nest: usize, parent: Option<usize>, stack: &mut Vec<(Link, At)>) {
     for s in sites {
         match s {
@@ -452,7 +452,7 @@ fn push_sites(w: &mut Walk, sites: Vec<LinkSite>, nest: usize, parent: Option<us
     }
 }
 
-/// Position tree `tree` cannot be the canonical one: nothing more of it, nor of the positions
+/// Position tree `tree` is refused: nothing more of it, nor of the positions
 /// nested in its leaves, is fetched. The decoders refuse it whatever is missing in it or below
 /// it (`osis_crdt` `walk_tree`), so what the walk lacks after is one set whatever order its
 /// pages came in.

@@ -1,8 +1,10 @@
-//! Sequence runs on the wire (spec/crdt.md §3.2 Run, §3.3 rules 2, 3, 5, 7).
+//! Sequence runs on the wire (spec/crdt.md §3.2 Run, §3.3).
 
 use crate::error::Error;
 use crate::seq::{Anchor, PosW, Seq, SeqContent, SeqElem, top2};
-use crate::seq_span::{coalesce_fresh, nth, overlaps, piece};
+use crate::seq_span::{coalesce_fresh, nth, piece};
+use crate::codec::Order;
+use crate::fragment::Eid;
 use crate::stamp::{Dot, Stamp};
 use osis_base::Ts;
 use crate::wire::{Dec, DeltaKind, Enc, MAX_RUN, as_array, as_uint};
@@ -10,7 +12,7 @@ use osis_base::cbor::{Item, List, MAJOR_TEXT, head, put_array, put_bool, put_tex
 use osis_base::format::CHUNK_MAX;
 
 /// Content goes on the wire for text elements not deleted, their winning flag write no delete
-/// (rule 5, §5.7), and for list elements whose fragment exists.
+/// (§3.2, §5.7), and for list elements whose fragment exists.
 fn has_content(e: &SeqElem) -> bool {
     match &e.content {
         SeqContent::None => false,
@@ -19,7 +21,7 @@ fn has_content(e: &SeqElem) -> bool {
     }
 }
 
-/// "Carries something" (rule 3): deleted (text, by its winning flag write) or reset (list), or
+/// Whether it carries something, alike in all of a run written: deleted (text, by its winning flag write) or reset (list), or
 /// has content.
 fn carries(e: &SeqElem, text: bool) -> bool {
     (if text { e.deletes() } else { e.flag() }) || !matches!(e.content, SeqContent::None)
@@ -54,8 +56,7 @@ struct Part {
     ch: Option<char>,
 }
 
-/// The run being built: what rule 3 compares against its first record, and the chunk not yet
-/// written (a list run's content is cut at `CHUNK_MAX`; the run goes on in the next chunk).
+/// The run being built: what the next record is compared with, and its content so far.
 struct Open {
     src: crate::stamp::Source,
     carries: bool,
@@ -66,19 +67,14 @@ struct Open {
     prev: Dot,
     n: u64,
     parts: Vec<Part>,
-    /// The chunk's list content as written, `nfs` fragments.
+    /// Its list content as written, `nfs` fragments.
     fs: Vec<u8>,
     nfs: usize,
-    /// Sources of the written chunks' position and flag writes, noted when the run closes
-    /// (a later chunk's content may close nested runs first).
-    held: [Vec<crate::stamp::Source>; 2],
 }
 
-/// Maximal runs (rule 3) over records pushed in wire order, written as they close: whole
-/// sequences and, across pages, streamed ones (one open run held). Every source is noted in the
-/// order of rule 1: a run's first dot and anchor, its content, then (deferred to the end of the
-/// run, past any `CHUNK_MAX` cut) its position writes and flag writes. Closed runs wait in
-/// `closed` until `flush` hands them to a pager.
+/// Runs as long as they can be over records pushed in wire order, written as they close: whole
+/// sequences and, across pages, stored ones (one open run held). Closed runs wait in `closed`
+/// until `flush` hands them to a pager.
 pub(crate) struct Runs {
     text: bool,
     open: Option<Open>,
@@ -92,7 +88,8 @@ impl Runs {
         Runs { text, open: None, closed: Vec::new(), starts: Vec::new() }
     }
 
-    /// Whether record `(k, e)` continues the open run `o` (rule 3).
+    /// Whether record `(k, e)` continues the open run `o`: a creation chain, or one flag write or
+    /// reset over consecutive elements, all alike carrying something (a list's, content).
     fn continues(&self, o: &Open, k: &Dot, e: &SeqElem) -> bool {
         if k.src != o.src || Some(k.ctr) != o.prev.ctr.checked_add(1) || carries(e, self.text) != o.carries || (!self.text && has_content(e) != o.content) {
             return false;
@@ -126,14 +123,8 @@ impl Runs {
             let anchor_at = |a: &Anchor| if off == 0 { a.clone() } else { Anchor::Dot(nth(k, off - 1)) };
             if self.open.is_none() {
                 let d0 = nth(k, off);
-                cx.note_dot(&d0);
-                if let Some((_, a)) = &e.created
-                    && let Anchor::Dot(a) = anchor_at(a)
-                {
-                    cx.note_dot(&a);
-                }
                 let deleted = e.deleted.clone();
-                self.open = Some(Open { src: k.src.clone(), carries: carries(e, self.text), content: has_content(e), creation: e.created.is_some(), pos_empty: e.pos.is_empty(), deleted, prev: d0, n: 0, parts: Vec::new(), fs: Vec::new(), nfs: 0, held: Default::default() });
+                self.open = Some(Open { src: k.src.clone(), carries: carries(e, self.text), content: has_content(e), creation: e.created.is_some(), pos_empty: e.pos.is_empty(), deleted, prev: d0, n: 0, parts: Vec::new(), fs: Vec::new(), nfs: 0 });
             }
             let Some(o) = self.open.as_mut() else { return Err(Error::Malformed("run")) };
             let take = (e.span - off).min(MAX_RUN - o.n);
@@ -144,43 +135,24 @@ impl Runs {
             o.n += take;
             o.prev = nth(k, off + take - 1);
             off += take;
-            // a list run also closes once its content reaches `CHUNK_MAX` bytes (rule 3), so a
-            // run fits a page; content-carrying list elements are single-element records
+            // a list run also closes once its content reaches `CHUNK_MAX` bytes, so a run fits a
+            // page; content-carrying list elements are single-element records
             if let (false, SeqContent::Frag(f)) = (self.text, &e.content) {
                 cx.fragment(&mut o.fs, f)?;
                 o.nfs += 1;
                 if o.fs.len() >= CHUNK_MAX {
-                    self.chunk(cx)?;
+                    self.close(cx)?;
                 }
             }
         }
         Ok(())
     }
 
-    /// Writes the open run's parts so far as one run.
-    fn chunk(&mut self, cx: &mut Enc) -> Result<(), Error> {
-        let Some(o) = self.open.as_mut() else { return Ok(()) };
-        if o.parts.is_empty() {
-            return Ok(());
-        }
-        let parts = std::mem::take(&mut o.parts);
-        let (fs, nfs) = (std::mem::take(&mut o.fs), std::mem::take(&mut o.nfs));
-        let content = (!self.text && o.content).then_some((fs.as_slice(), nfs));
-        self.starts.push(self.closed.len());
-        encode_run(self.text, &parts, content, cx, &mut self.closed)?;
-        let [p, f] = cx.undefer();
-        o.held[0].extend(p);
-        o.held[1].extend(f);
-        Ok(())
-    }
-
-    /// Closes the open run: its last chunk, then the sources of its position and flag writes.
+    /// Closes the open run and writes it.
     pub(crate) fn close(&mut self, cx: &mut Enc) -> Result<(), Error> {
-        self.chunk(cx)?;
-        if let Some(o) = self.open.take() {
-            cx.note_held(o.held);
-        }
-        Ok(())
+        let Some(o) = self.open.take() else { return Ok(()) };
+        self.starts.push(self.closed.len());
+        encode_run(self.text, &o.parts, (!self.text && o.content).then_some((o.fs.as_slice(), o.nfs)), cx, &mut self.closed)
     }
 
     /// Hands the closed runs to `p`, as its elements.
@@ -256,9 +228,6 @@ fn encode_run(text: bool, parts: &[Part], content: Option<(&[u8], usize)>, cx: &
         }
         None => put_array(out, 0),
     }
-    // rule 1: sources of position and flag writes count after the whole run's content (held:
-    // `Runs::chunk` takes them, `Runs::close` notes them)
-    cx.defer(0);
     put_array(out, parts.iter().map(|p| p.pos.len()).sum());
     // flag writes: maximal ranges of one write, an undelete's chars (one per element) with it
     let mut flagw: Vec<FlagRange<'_>> = Vec::new();
@@ -284,7 +253,6 @@ fn encode_run(text: bool, parts: &[Part], content: Option<(&[u8], usize)>, cx: &
         }
         idx += p.len;
     }
-    cx.defer(1);
     put_array(out, flagw.len());
     for (i, j, (st, b), u) in flagw {
         put_array(out, 4 + usize::from(u.is_some()));
@@ -313,10 +281,10 @@ fn dec_anchor(cx: &Dec, v: Item) -> Result<Anchor, Error> {
     Ok(cx.anchor(v)?.map_or(Anchor::Head, Anchor::Dot))
 }
 
-/// Reads runs (one page or the whole array) into `s`; the canonical re-encode checks the rest.
+/// Reads runs (one page or the whole array) into `s`, each after the last (`order`).
 /// Allocates per run, not per element, but for content; the records read become maximal range
 /// records.
-pub(crate) fn decode_elems(s: &mut Seq, runs: List, cx: &mut Dec) -> Result<(), Error> {
+pub(crate) fn decode_elems(s: &mut Seq, runs: List, cx: &mut Dec, order: &mut Order) -> Result<(), Error> {
     let writer = cx.kind() == DeltaKind::Writer;
     // the records read
     let mut read: Vec<Dot> = Vec::new();
@@ -328,7 +296,9 @@ pub(crate) fn decode_elems(s: &mut Seq, runs: List, cx: &mut Dec) -> Result<(), 
             return Err(Error::Malformed("run length"));
         }
         let last = first.ctr.checked_add(n - 1).ok_or(Error::Malformed("run counter overflow"))?;
-        // before allocating: no run without a write (rule 7)
+        order.next(cx, Eid::erased(first.clone()))?;
+        order.reaches(nth(&first, n - 1));
+        // before allocating: no run without a write (§3.3)
         if [creation, content, posw, flagw].iter().all(|v| v.is_empty_list()) {
             return Err(Error::Malformed("run without a write"));
         }
@@ -348,21 +318,19 @@ pub(crate) fn decode_elems(s: &mut Seq, runs: List, cx: &mut Dec) -> Result<(), 
                 }
                 anchor0 = dec_anchor(cx, a)?;
                 let mut i = 0u64;
-                let mut last_ci = None;
                 for seg in as_array(ss)? {
                     let Some([ci, k]) = as_array(seg)?.tuple() else { return Err(Error::Malformed("segment")) };
                     let k = as_uint(k)?;
-                    if k == 0 || last_ci == Some(ci) {
-                        return Err(Error::Malformed("non-canonical segments"));
+                    if k == 0 {
+                        return Err(Error::Malformed("empty segment"));
                     }
-                    last_ci = Some(ci);
                     let base = cx.stamp(ci)?;
                     if base.dot.src != first.src {
                         return Err(Error::Malformed("segment of another source"));
                     }
                     let end = i.checked_add(k).filter(|e| *e <= n).ok_or(Error::Malformed("segments exceed the run"))?;
                     if writer && own {
-                        // a writer's own counters: bounded by its header range and rule 7
+                        // a writer's own counters: bounded by its header range
                         if !cx.range().contains(nth(&first, i).ctr) || !cx.range().contains(nth(&first, end - 1).ctr) {
                             return Err(Error::Malformed("own write outside the counter range"));
                         }
@@ -387,15 +355,21 @@ pub(crate) fn decode_elems(s: &mut Seq, runs: List, cx: &mut Dec) -> Result<(), 
             let i = index(i, n)?;
             let st = cx.stamp(st)?;
             let a = dec_anchor(cx, a)?;
-            // a sibling key is an older commit's write stamp, any commit's (§5.7, §3.3 rule 7); its
+            // a sibling key is an older commit's write stamp, any commit's (§5.7, §3.3); its
             // `ts` below the write's, so no held stamp is above an applied commit's (§2.2)
             let key = key.map(|k| cx.key_stamp(k)).transpose()?;
             if key.as_ref().is_some_and(|k| k.ts >= st.ts) {
                 return Err(Error::Malformed("sibling key not below its stamp's ts"));
             }
+            // the write stamped with the element's own dot is its creation (§2.1)
+            if st.dot == nth(&first, i) {
+                return Err(Error::Malformed("creation as a position write"));
+            }
+            if pws.last().is_some_and(|(j, p)| i < *j || i == *j && st >= p.0) {
+                return Err(Error::Malformed("position writes not in order"));
+            }
             pws.push((i, (st, a, key)));
         }
-        pws.sort_by_key(|p| p.0);
         // flag writes; an undelete's chars, one per element of its range, with it (§5.7)
         let mut fws: Vec<FlagRun> = Vec::new();
         for f in as_array(flagw)? {
@@ -425,9 +399,8 @@ pub(crate) fn decode_elems(s: &mut Seq, runs: List, cx: &mut Dec) -> Result<(), 
                     Some(cs)
                 }
             };
-            // canonical flag writes are maximal ranges in order (rule 2), so never overlap
             if fws.last().is_some_and(|x| i <= x.1) {
-                return Err(Error::Malformed("overlapping flag writes"));
+                return Err(Error::Malformed("flag writes not in order"));
             }
             fws.push((i, j, (st, b), u));
         }
@@ -515,7 +488,11 @@ pub(crate) fn decode_elems(s: &mut Seq, runs: List, cx: &mut Dec) -> Result<(), 
                     pos.push(p.clone());
                     pi += 1;
                 }
+                let moves = pos.len() - usize::from(created.is_some());
                 top2(&mut pos);
+                if pos.iter().filter(|p| p.0.dot != dot).count() != moves {
+                    return Err(Error::Malformed("a position write outside the top two"));
+                }
                 let content = if let Some(fs) = frags.as_mut() {
                     let f = cx.fragment(fs.next().ok_or(Error::Malformed("content length differs from the run"))?)?;
                     if f.is_empty() {
@@ -527,9 +504,6 @@ pub(crate) fn decode_elems(s: &mut Seq, runs: List, cx: &mut Dec) -> Result<(), 
                 } else {
                     SeqContent::None
                 };
-                if overlaps(s.elems(), &dot, len) {
-                    return Err(Error::Malformed("element in two runs"));
-                }
                 let undel = undels.and_then(|(from, u)| u.get((at - from) as usize).copied());
                 read.push(dot.clone());
                 #[cfg(test)]

@@ -81,7 +81,7 @@ A delta in history leaves a node only by purge, expiry or as invalid.
   - If the replacing write later turns invalid, the valid snapshots carrying that write vouch for it (spec/validity.md §2): the replaced body does not come back.
 
 ## 5. Covered
-A body is **covered** by a valid snapshot the node holds (spec/validity.md §2) when joining the body into it changes nothing: joining each of its deltas into the snapshot's fragment of that aspect leaves the fragment's canonical bytes unchanged (spec/crdt.md §3.3), whatever the snapshot's tables say. All of these must hold too:
+A body is **covered** by a valid snapshot the node holds (spec/validity.md §2) when joining the body into it changes nothing: joining each of its deltas into the snapshot's fragment of that aspect leaves every write in it, and the payload of each, unchanged, whatever the snapshot's tables say. All of these must hold too:
 - **Same payload**: the snapshot holds each live write of the body with the body's payload, whichever copy wins the copy order (spec/crdt.md §4.1). Copies in an invalid snapshot of writes whose own delta the node holds valid are left out of the body.
 - **Lasts as long**: a snapshot with an expiry T covers only a delta that expires no later than T; one without covers any. As it carries no write of a delta with an expiry (spec/crdt.md §8), it covers such a delta only once none of its writes lives.
 - **Says as much**: joining what the body states of each commit both carry (its own header, or a snapshot body's `Facts`) into the snapshot's `Facts` (spec/crdt.md §8) changes nothing.
