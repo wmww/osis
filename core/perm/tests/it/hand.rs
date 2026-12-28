@@ -56,17 +56,19 @@ fn with(f: Role, zed: Role) -> Perm {
     p
 }
 
-// spec/actors.md §4.2, In time: a node goes by 10, and then a rival with a key of its own comes, and a text by that key. An honest
-// succession takes both keys. The text was had before that one, and counts for that no more than it did.
+// spec/actors.md §4.2, In time: a node goes by 10, and then a rival with a key of its own comes, and two texts by that key, one
+// of them shown before anything else was. An honest succession takes both keys. The texts were had before that one, and count no more
+// for it.
 #[test]
 fn a_rivals_text_does_not_turn_good_once_its_key_is_taken_along() {
     let mut p = with(Role::Write, Role::Write);
+    give(&mut p, &[text(by(9, F, 22, 5, 5))], &[]);
     give(&mut p, &[], &[next(10, &[20], 21, 10, 10)]);
     give(&mut p, &[], &[next(11, &[20], 22, 9, 20)]);
     give(&mut p, &[text(by(12, F, 22, 8, 21)), text(by(13, F, 21, 22, 22))], &[]);
-    assert_eq!((reads(&p, 12), reads(&p, 13)), (Some(Content::Hidden), Some(Content::Valid)));
+    assert_eq!([9, 12, 13].map(|c| reads(&p, c)), [Some(Content::Hidden), Some(Content::Hidden), Some(Content::Valid)]);
     give(&mut p, &[], &[next(14, &[21, 22], 23, 30, 30)]);
-    assert_eq!((reads(&p, 12), reads(&p, 13)), (Some(Content::Hidden), Some(Content::Valid)));
+    assert_eq!([9, 12, 13].map(|c| reads(&p, c)), [Some(Content::Hidden), Some(Content::Hidden), Some(Content::Valid)]);
 }
 
 // spec/actors.md §5.2: a leave of F's made with replaced keys and dated back would strike F's own revokes. Zed, an admin of T,
