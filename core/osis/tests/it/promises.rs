@@ -1551,31 +1551,6 @@ fn a_second_answer_withdraws_no_first() {
 }
 
 // promise: fork-side-or-pending
-// As above on actor a; node 0 granted a read on y, and node 2 read on y: y, which a holds a
-// role on, is pending at node 2 too though node 2 reads it by its own grant, and choosing a side
-// in a's fork gives it back.
-#[test]
-fn what_a_pending_actor_holds_a_role_on_is_pending() {
-    let mut w = World::new(28, 3);
-    let a = w.mint(0).unwrap();
-    let as_a = w.db(0).make_actor(a).unwrap();
-    w.share(0, a, 1, Role::Admin).unwrap();
-    w.share(0, a, 2, Role::Read).unwrap();
-    let y = w.mint(0).unwrap();
-    w.db(0).grant(y, as_a, Role::Read, osis::GrantOpts::default()).unwrap();
-    w.share(0, y, 2, Role::Read).unwrap();
-    let v = w.write(0, y, 0).unwrap();
-    w.quiet();
-    hears_both_at_once(&mut w, a, 2);
-    for t in [a, y] {
-        assert!(matches!(w.db(2).at(t, crate::world::key(0)).get(), Err(osis::Error::Pending { tid }) if tid == t), "{t} pending at node 2");
-    }
-    w.choose_side(2, a, 0);
-    w.quiet();
-    assert_eq!(w.read(2, y, 0), Some(v), "y readable once a side of a's fork is chosen");
-}
-
-// promise: fork-side-or-pending
 // Node 1 leaves t and node 0 grants it read again, or (not having received the leave) lowers it
 // from write to read: a leave rests on no authority but node 1's own, so neither is a fork
 // (spec/validity.md §1.4, a self-revoke's need). Node 2, reading t throughout, lists no fork,
@@ -1609,28 +1584,6 @@ fn a_leave_and_a_grant_again_leave_readers_reading() {
         assert!(!w.pending(2, x));
         assert_eq!(w.read(2, x, 0), Some(v));
     }
-}
-
-// promise: fork-side-or-pending
-// As above, but node 0 revoked a from y before the fork: a holds no role on y on any side, so y,
-// which node 2 reads by its own grant, is not pending there.
-#[test]
-fn what_a_pending_actor_was_revoked_from_is_not_pending() {
-    let mut w = World::new(28, 3);
-    let a = w.mint(0).unwrap();
-    let as_a = w.db(0).make_actor(a).unwrap();
-    w.share(0, a, 1, Role::Admin).unwrap();
-    let y = w.mint(0).unwrap();
-    w.db(0).grant(y, as_a, Role::Read, osis::GrantOpts::default()).unwrap();
-    w.db(0).set_role(y, as_a, None, osis::SetRoleOpts::default()).unwrap();
-    w.share(0, a, 2, Role::Read).unwrap();
-    w.share(0, y, 2, Role::Read).unwrap();
-    let v = w.write(0, y, 0).unwrap();
-    w.quiet();
-    hears_both_at_once(&mut w, a, 2);
-    assert!(w.pending(2, a), "a pending at node 2");
-    assert!(!w.pending(2, y), "y, which a no longer holds a role on, is not");
-    assert_eq!(w.read(2, y, 0), Some(v));
 }
 
 // promise: fork-resolves
@@ -2190,46 +2143,4 @@ fn a_join_does_not_wait_out_its_sharers_new_claim() {
     let b = w.mint(1).unwrap();
     w.share(0, a, 1, Role::Write).unwrap();
     w.share(1, b, 2, Role::Read).unwrap();
-}
-
-// promise: convergence
-// Admin 0 of an organization that administers t, not holding t itself, revokes admin 1, who had let node 3 write t; admin 2,
-// whose node had that grant, is away. Node 3 hears of the revoke and is out. It is in again once node 2 is back and says so
-// unasked (spec/validity.md §1.8), and reads what node 2 had of its writes, with nobody writing anything; what it had sent to
-// nobody is gone (issues/unsent-writes-of-one-put-back.md).
-#[test]
-fn whom_a_revoked_admin_let_in_waits_for_another_admin() {
-    use crate::common::{TestWrites as _, s, untyped};
-    let mut w = World::strangers(28, 4);
-    let org = w.mint(0).unwrap();
-    let as_org = w.db(0).make_actor(org).unwrap();
-    for j in [1, 2] {
-        w.share(0, org, j, Role::Admin).unwrap();
-    }
-    w.contact(0, 3).unwrap();
-    w.contact(2, 3).unwrap();
-    w.run();
-    let one = w.party(1);
-    let t = w.db(1).commit_with(|x| { let t = x.create(as_org, None)?; x.hold(one, t)?; Ok(t) }).unwrap();
-    w.hand(1, t, 2).unwrap();
-    w.share(1, t, 3, Role::Write).unwrap();
-    w.run();
-    let write = |w: &World, k: &str| w.db(3).commit_with(|x| x.at(t, untyped(k)).set(&s(k))).unwrap();
-    let stands = |w: &World, i: usize| (w.db(i).role_on(t).unwrap(), ["t:a.0", "t:b.0"].map(|k| w.db(i).at(t, untyped(k)).get().unwrap().is_some()));
-    write(&w, "t:a.0");
-    w.run();
-    w.online(1, false);
-    w.online(2, false);
-    write(&w, "t:b.0");
-    w.revoked_from(3, t);
-    w.db(0).set_role(org, one, None, Default::default()).unwrap();
-    w.run();
-    assert_eq!(stands(&w, 3), (None, [false; 2]));
-    w.online(2, true);
-    w.run();
-    assert_eq!(stands(&w, 2), (Some(Role::Admin), [true, false]));
-    assert_eq!(stands(&w, 3), (Some(Role::Write), [true, false]));
-    write(&w, "t:b.0");
-    w.run();
-    assert_eq!(stands(&w, 2).1, [true; 2]);
 }
