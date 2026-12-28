@@ -395,8 +395,9 @@ pub struct Perms {
     of: Perm,
     /// Its count of changes: equal at a mark and now, nothing changed between.
     changes: u64,
-    /// The things pending (`Perm::pending`), as last worked out.
+    /// The things pending (`Perm::pending`), and whether a held role commit is hidden, as last worked out.
     pending: Arc<BTreeSet<Tid>>,
+    hides: bool,
     stamps: PermStamps,
 }
 
@@ -404,6 +405,7 @@ pub struct Perms {
 pub(crate) struct PermMark {
     of: Perm,
     pending: Arc<BTreeSet<Tid>>,
+    hides: bool,
     changes: u64,
 }
 
@@ -474,7 +476,7 @@ impl Perms {
     /// Perm to ask what may be on some side (`osis_perm::Side`); none while its own reading says all.
     pub fn unsettled(&self) -> Option<&Perm> {
         self.stamps.sides.read(&());
-        (self.of.unsettled() || !self.of.hidden().is_empty()).then_some(&self.of)
+        (self.of.unsettled() || self.hides).then_some(&self.of)
     }
     /// The things pending on a fork or a hidden role commit (`Perm::pending`).
     pub fn pending(&self) -> &BTreeSet<Tid> {
@@ -518,9 +520,9 @@ impl Perms {
 
     /// Stamps what an update changed: `c`, with the things and actors whose record came or went.
     fn moved(&mut self, c: &Changed, records: &BTreeSet<Tid>, actors: &BTreeSet<Tid>) {
-        let acts = c.parts.iter().filter(|w| self.of.applies(w).is_some());
+        let acts = c.parts.iter().filter(|w| self.of.applies(w).is_some()).count() > 0;
         let on: BTreeSet<Tid> = c.grants.keys().chain(c.cuts.keys()).chain(&c.could).map(|e| e.1).chain(records.iter().copied()).collect();
-        if !on.is_empty() || acts.count() > 0 {
+        if !on.is_empty() || acts {
             self.stamps.whole.wrote(&(), true);
         }
         on.iter().for_each(|t| self.stamps.on.wrote(t, true));
@@ -532,16 +534,17 @@ impl Perms {
         keys.iter().for_each(|f| self.stamps.keys.wrote(f, true));
         // what was refused for its author's keys is wanted again (`apply::lacking`)
         keys.iter().for_each(|f| self.stamps.could.wrote_added(&(*f, *f), true, true));
-        self.sides_moved();
+        // (content alone moves nothing that pends)
+        self.sides_moved(acts || !on.is_empty() || !keys.is_empty() || !c.could.is_empty() || !c.named.is_empty());
     }
 
-    /// Works out what is pending again.
-    fn sides_moved(&mut self) {
-        let pending = Arc::new(self.of.pending());
-        if *pending != *self.pending || self.of.unsettled() || !self.of.hidden().is_empty() {
+    /// What may be on some side moved: what is pending is worked out again where role commits (`roles`) did.
+    fn sides_moved(&mut self, roles: bool) {
+        let (pending, hides) = if roles { (Arc::new(self.of.pending()), !self.of.hidden().is_empty()) } else { (self.pending.clone(), self.hides) };
+        if *pending != *self.pending || self.of.unsettled() || hides || self.hides {
             self.stamps.sides.wrote(&(), true);
         }
-        self.pending = pending;
+        (self.pending, self.hides) = (pending, hides);
     }
 
     /// Takes in what moved (`Perm::sync`), `actors` those whose record or successions did.
@@ -562,19 +565,19 @@ impl Perms {
         if c != Changed::default() {
             self.stamps.all().into_iter().for_each(Stamps::wrote_all);
         }
-        self.sides_moved();
+        self.sides_moved(true);
         c
     }
 
     /// A point to put it back to (`restore`): a clone of what it holds.
     pub(crate) fn mark(&self) -> PermMark {
-        PermMark { of: self.of.clone(), pending: self.pending.clone(), changes: self.changes }
+        PermMark { of: self.of.clone(), pending: self.pending.clone(), hides: self.hides, changes: self.changes }
     }
     /// Puts back mark `m` (the held set put back beside it, `Held::restore`), inside the `Undoable` stretch the caller ends
     /// undone, which puts back the stamps of the reads it moved since (`PermStamps`).
     pub(crate) fn restore(&mut self, m: PermMark) {
         if m.changes != self.changes {
-            (self.of, self.pending, self.changes) = (m.of, m.pending, m.changes);
+            (self.of, self.pending, self.hides, self.changes) = (m.of, m.pending, m.hides, m.changes);
         }
     }
 
