@@ -22,6 +22,7 @@ Swept whole: osis-base, osis-commit, osis-proto, osis-blob, osis-store, osis-tra
 
 ## osis-engine
 Judging and dropping, by weight:
+- `keys/act.rs` `seeds_missing`, `waits`: while a cause of a succession is not held, no seal of its keys is added for whom it may have left out (spec/actors.md §7). `actors::nobody_seals_to_who_a_cause_not_held_yet_took_out` builds the case and passes without the rule too: something else stops the seal there, untraced.
 - `keys/lost.rs` `read_then`: an ended grant saying retain keeps a copy only for a node that read by it just before (spec/keys.md §13).
 - `retention/snapshot.rs`: an invalid snapshot gives nothing (`live_part`, `valid_at`, five sites; spec/validity.md §2.4).
 - `retention/purge.rs` `rejudge_carried`: only a valid snapshot's facts count (spec/history.md §8); whose purge it is; `want == had`, what a request takes of a forgotten commit, judged again as a role moves.
