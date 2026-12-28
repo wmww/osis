@@ -10,22 +10,32 @@ What is wanted, what was modelled and what cannot be had: notes/studies/actor-ke
 - **Key set**: a key for admin, and for write and read where these differ from it. Each signs, and is sealed to. Acting by the key of a level gives at most that role.
 - **Succession**: an actor's keys are replaced by a commit on the actor signed with the keys it replaces, at the level of admin for a whole set, of write for write and read. An actor's record and successions are its **key unit**, all that is ever shown of it.
 - **A thing's actor**: a thing A has one once an admin of A makes one: mints an actor F and writes F's tid on A. A grant meant for A names F. F's tid does not lead to A, nor A's to F but for those who read A.
-- **The seeds** of F's keys stand on A, each sealed to the actors with that role on A, to their key of the same level. Whoever opens one checks it against F's key unit, so a false one does nothing. Whoever holds a seed adds the seals that A's grants ask for and lack.
+- **The seeds** of F's keys stand on A, each sealed to the actors with that role on A, to their key of the same level. Whoever opens one checks it against F's key unit, so a false one does nothing. Whoever holds a seed adds the seals that A's grants ask for and lack. The seeds of F's earlier read keys stand under A's read key, by its history, so who joins A reads what F read, and one granted without history does not.
 - **A person's account** is a thing A. Its nodes' roots have roles on it. Others see its actor.
 
+- **Several**: two admins of A may each make it an actor, apart. A then has both, and its people keep the keys of both.
+- **Closing**: a last succession to no keys. A destroyed or expired A closes its actors.
+
 ## Two questions
-**1. Whose commit is it?** A commit names its author, an actor, and is signed with a key of it. It is the author's, at a node, where one of these holds:
+**1. Whose commit is it?** A commit names its author, an actor, and is signed with a key of it, or with one key of each rival (Replacing keys). At a node it is **authored** where one of these holds:
 - the key is **current** there: no succession the node goes by replaces it;
-- the node had the commit **in time**: before the date of each succession that replaces the key, and before it received that one;
-- a **word** for it stands: a role commit on the same thing that names it, itself its author's, by the same author, or by another whose role would allow what the commit does.
+- the node had it **in time**: before the date of each succession that replaces the key, and before it received that one. When a commit came is kept with it;
+- a **word** for it, against each of those successions, stands.
 
-One that is nobody's yet is held, hidden and never dropped for it. It is judged again as words come.
+Any other is **unauthored**: hidden, and never dropped for it if it was held before the succession came. After that a node takes a commit by a replaced key only with a word for it, but role commits as today (spec/validity.md §1.9).
 
-**2. What may its author do?** Judged on the thing alone, by the grants on it, among named actors: the commits that are their author's, by the rules of what stands, lists, vouches and forks (spec/validity.md §1). A succession changes nothing here. A commit by a key of a lower level than it needs counts for nothing.
+**2. What may its author do?** Judged on the thing alone, by the grants on it, among named actors: the authored commits, by the rules of what stands, lists, vouches and forks (spec/validity.md §1). A succession changes nothing here. A commit by a key of a lower level than it needs counts for nothing. So revoking an actor on a thing takes a list as today, and replacing a key takes none.
 
-So a revoke of an actor from a thing has a list as today, and a replaced key has none.
+**Words** answer both questions in one form: a role commit on T that names commits on T, and the lowerings and successions against which it speaks for them.
+- Against a lowering: as vouches are today.
+- Against a succession: it stands where it is itself authored and its writer had the role to make what it names: the same actor, by a key of the level that needs, or another whose role on T gives it. For a purge, one who could make that purge; for a self-revoke, its own author alone.
+- **The basis of a role commit is a word** for the role commits it names, by the same rule.
+- No word holds itself up: what stands by words is the least set.
+- **Written unasked**, by each node with the role for it: what it had in time and lacks a word; and behind the actor, whatever is by an author still in, whenever it came (Who made it).
 
-**Words are written unasked.** A node with the role for it names, on each thing it holds, what it had in time and is not yet named against that succession; its own commits whenever it made them before it heard; and those of an author still behind the actor, as far as it can tell. A word by the key that is next replaced is named in turn, not what it names.
+**A hidden role commit that would change what stands**: a node that never read T otherwise holds T pending, as in a fork. One that did keeps its reading. A blind store judges by both.
+
+**Who made it**: beside the author's signature a commit carries a second one, sealed under the read key of the thing behind the author: that of the actor by which its writer has its role there, and so on in. So those behind an actor know who wrote, one step each, and tell a commit of somebody still in from one made up. A node root needs none.
 
 ## Replacing keys
 - **Due**: a level of F's keys, where on A a seed of it is sealed to a key that is no longer current, or to an actor without that role on A; or where whoever made the current one is out, by A's grants; or a current one's seed is not to be had from A by those with the role.
@@ -46,11 +56,10 @@ T's read key is sealed to the read key of each actor that reads it, to all its c
 - The thing between a link and its target.
 
 ## Losses
-Within an actor: purge by the author, a deputize level for each, proof to outsiders of who it was. One commit writes as one actor. Who only has sync on A does not act as F. An actor that is lost to all its keys is lost.
+Within an actor: purge by the author, a deputize level for each. A writer behind an actor may date a succession back and so hide what the actor wrote at write level, until somebody behind it writes words. One commit writes as one actor. Who only has sync on A does not act as F. An actor that is lost to all its keys is lost.
 
 ## To settle in the build
 - **A succession seen by an outsider alone**, its author then lost: nobody opens the new keys. Seeds could go beside it on F, under A's read key and padded.
-- **Who wrote it, for those behind F**: a second signature, sealed for them.
 - **Things with roles on each other**: their seeds may be replaced without end. Not to rest is allowed; not to loop at one node alone is a must.
 - **One connection shows one actor.**
 
