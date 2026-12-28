@@ -72,16 +72,6 @@ pub const MAX_DRIFT_MS: u64 = HOUR_MS;
 /// Role parts are kept at least this long after replaced (spec/wire.md §2,
 /// spec/history.md §2). fixed.
 pub const ROLE_KEEP_MS: u64 = 90 * DAY_MS;
-/// Most things listed in one stated path (spec/wire.md §2, §4 `Path`; spec/permissions.md §1.4 Paths).
-/// Resource bound against hostile input: each listed thing costs a reader a point query per hop
-/// and, while unjudgeable, a wait on its record. 0: no write through an actor; unbounded: a junk
-/// path pends a commit on as many records as its writer lists. fixed.
-pub const MAX_PATH_THINGS: usize = 64;
-
-/// The hops of a stated path marked direct (spec/wire.md §4 `marks`; spec/permissions.md §1.4 Path, Direct mark):
-/// bit j marks hop j, joining members j and j + 1. A path has at most `MAX_PATH_THINGS` + 1 hops.
-pub type PathMarks = u128;
-
 /// Node policy default, not a format constant (spec/wire.md §2).
 pub const TOMBSTONE_LIFETIME_MS: u64 = 30 * DAY_MS;
 

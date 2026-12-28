@@ -201,16 +201,6 @@ pub fn open_section(commit: &CommitId, key: &Secret32, ciphertext: &[u8]) -> Res
     aead::open(key.expose(), &ZERO_NONCE, &commit.0, ciphertext)
 }
 
-/// Seals a path entry's padded list under the thing's path key, which comes from `blind`, drawn
-/// for its commit (spec/crypto.md §4 Path entry).
-pub fn seal_path_entry(key: &[u8; 32], blind: &[u8; 16], plaintext: &[u8]) -> Result<Vec<u8>, Error> {
-    aead::seal(key, &ZERO_NONCE, &[], plaintext, blind)
-}
-
-pub fn open_path_entry(key: &[u8; 32], ciphertext: &[u8]) -> Result<Vec<u8>, Error> {
-    aead::open(key, &ZERO_NONCE, &[], ciphertext)
-}
-
 /// Random bytes in a wrap's place: a chunk, tree or page blob.
 pub fn filler_wrap(rng: &mut dyn CryptoRng) -> [u8; WRAP_LEN] {
     let mut w = [0u8; WRAP_LEN];

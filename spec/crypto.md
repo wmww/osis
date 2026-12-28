@@ -1,12 +1,13 @@
 # Cryptography
-> Summary: Suite 1 and its derivations: the confidentiality properties, primitives, signatures, the key derivations (key actors, sealing keys, derived read keys, history, dedup), blobs and their wraps, sections and path entries, hashes and links, and algorithm agility.
+> Summary: Suite 1 and its derivations: the confidentiality properties, primitives, signatures, the key derivations (actors' keys, derived read keys, history, dedup), blobs and their wraps, sections, who made a commit, hidden values, hashes and links, and algorithm agility.
 
 **Principle:** suite 1 fixes every algorithm and derivation; what is encrypted under which key is spec/keys.md's.
 
 ## Properties
 - **Readers**: a reader learns only what it may read. Sharing one thing reveals no value of another; the things one commit writes show each other's readers that they were written together.
 - **Nothing guessable**: nothing on the wire derives from plaintext that could be guessed. Nothing a node retains once it has dropped purged content lets anyone, a reader included, confirm a guess of it, however low its entropy.
-- **Grants**: who holds roles on a thing, and its key records, are under no key. An actor's are anyone's who knows its tid. Any other thing's are readable by every node that holds them: honest nodes hand them only to parties the grants name (spec/sync-opens.md §3), and the transport hides them on the way.
+- **Grants**: who holds roles on a thing, and its key records, are readable by every node that holds them: honest nodes hand them only to parties the grants name (spec/sync-opens.md §3), and the transport hides them on the way.
+- **Actors**: an actor shows its keys and what replaced them, and nothing else. Which thing it acts for, and who acts as it, only the readers of that thing learn: from its grants, from its hidden values, and from who made each commit (§4). Anyone else learns the size of these alone.
 - **Secrets travel sealed**: no secret passes where a node without the keys meant to open it could read it. Secrets and signatures resist a quantum attacker.
 - **Deleted stays deleted**: where the platform offers erasable key storage, a node that deleted honestly and is compromised later yields nothing of what it deleted; elsewhere, deleted data is unrecoverable through the platform's own storage. Purged content leaves another unit's stores once a writer of that unit's thing syncs with them (spec/history.md, Prompt).
 
@@ -24,31 +25,35 @@
 - **Randomness**: OS CSPRNG.
 
 ## 2. Signatures
-Only key actors sign. The message is a 32-byte digest, the BLAKE3 of the signed canonical bytes, and the FIPS 204 context is an ASCII domain string, one per signed object:
+Only actors sign. What is signed names its actor, and the ID of each key of it that signs: one, or one of each rival (spec/actors.md). There is one signature per key named, in their order, each by the signing key of that key, and it stands only if every one verifies.
+
+The message is a 32-byte digest, the BLAKE3 of the signed canonical bytes, and the FIPS 204 context is an ASCII domain string, one per signed object:
 
 | domain | digest |
 |---|---|
-| `"osis v1 commit"` | the commit ID, spec/wire.md §4 |
+| `"osis v1 commit"` | spec/wire.md §4 |
+| `"osis v1 commit maker"` | spec/wire.md §4 Maker |
 | `"osis v1 stamp"` | spec/wire.md §9 (spec/sync-store.md §4) |
 | `"osis v1 delete"` | spec/wire.md §9 (spec/sync-store.md §4) |
 | `"osis v1 connection proof"` | spec/wire.md §11.2 Prove (spec/sync-opens.md §2) |
 
 ## 3. Derivations
 A tid as input is its 24 bytes.
-- **Key actor** (spec/permissions.md §1.1), from one random 32-byte seed: its ML-DSA-65 key pair comes from ξ = `kdf("sign", seed)`, its KEM key pair comes from `kdf("kem", seed)`. Its **ID** is the hash of both public keys (spec/wire.md §3).
-- **Sealing key** of a read key k: the KEM key pair from `kdf("kem", kdf("actor kem", k))`.
-- **Derived key** (spec/keys.md §2) of thing D at base b, a key of its mint admin: `kdf("thing read", b, D's tid)`.
+- **Key** of an actor, from one random 32-byte seed: its ML-DSA-65 key pair comes from ξ = `kdf("sign", seed)`, its KEM key pair (its **sealing key**) from `kdf("kem", seed)`. Its **ID** is the hash of both public keys (spec/wire.md §3).
+- **Key set** of an actor: a key for admin, one for write and one for read, each from a seed of its own. A level may have none, and then has the key of the level above it. Which key counts, and what it gives: spec/actors.md.
+- **Derived key** (spec/keys.md §2) of thing D at base b, the seed of a read-level key of its mint admin, or of D's own where D is an actor: `kdf("thing read", b, D's tid)`.
 - **Roles secret** of a read key k: `kdf("roles", k)`.
 - **Check** of a read key of thing X, from its roles secret r: `kdf("key check", r, X's tid)`.
 - **History**: an entry at key k is encrypted under `kdf("history", k, nonce)`, its nonce random.
 - **Dedup secret** of a thing: `derive_key("osis v1 dedup", creation nonce)`.
 
-## 4. Blobs, wraps and sections
+## 4. What is encrypted
 - **Blob encryption**: a fresh random 32-byte key per encryption, but for a record blob (spec/wire.md §3 Record blob); no key encrypts two plaintexts. A held blob made again byte for byte from its seal takes the key it was made with. Framing, padding, AD and blob ID: spec/wire.md §5.
 - **Wrap** (per unit, per blob): gives the blob's key to who may open it there, with the blob's suite and order. It is **sealed**, under `kdf("wrap", s)`, s a read key of the unit's thing or the roles secret of one, or **open**, in the clear. Which blob goes under which: spec/sync-store.md §2 Wraps. Bytes: spec/wire.md §5.
 - **Order**, in a wrap: 0 for a role commit, and for a commit with a purge request or a part on `created.0` or `retention^.0`, else the commit's `ts`. It is read only to order a node's first sync (spec/sync-streams.md §5), and a wrong one changes nothing else.
 - **Section** (per thing, inside a commit blob): the commit's parts on the thing, sealed under `kdf("section", k, commit ID || nonce)`, k a read key of the thing and nonce 16 fresh random bytes, the key's ID and the nonce in the clear beside it. In a copy (spec/sync-judgement.md §2) and in a role commit, k is the blob key, so the blob's wraps alone gate it. Bytes: spec/wire.md §4.
-- **Path entry** (per thing, in a split commit's header, spec/wire.md §4 `Split`): `commitment ‖ sealed`. `sealed` is the thing's path under its **path key** `kdf("path", roles secret, blind ‖ tid)`, the roles secret that of the read key the writer seals the thing's section under, `blind` the header's. `commitment` = `kdf("path commit", path key, "")`. Every encryption of the thing's parts carries the path key, and a reader takes only one the entry commits to, whatever carried it. An entry whose committed key does not open it holds nothing (spec/commits.md §4 Path entries).
+- **Maker** (per commit, beside its signatures): who wrote it, told to those behind its author (spec/wire.md §4 Maker). `nonce || AEAD` under `kdf("maker", k, nonce)`, k a current read key of the thing behind the author, nonce 16 fresh random bytes, the AEAD nonce 0, the AD the commit ID. It names no key: a reader of that thing tries those it holds.
+- **Hidden value** (in a role part of thing X, spec/wire.md §7): what X's grants do not show to a node with sync alone. `nonce || AEAD` under `kdf("hidden", k, nonce)`, k a read key of X, whose ID stands beside it, nonce 16 fresh random bytes, the AEAD nonce 0, the AD canonical `[tid, ak, key ID]`.
 
 ## 5. Hashes and links
 - Keyed content hashes, under the dedup secret:
@@ -60,4 +65,4 @@ A tid as input is its 24 bytes.
 ## 6. Agility
 - Public keys and sealed payloads are enums (`signing_key`, `kem_key`, `sealed`) with one case today; a new primitive is a new case, and none is removed. AEAD and KDF choices ride on the suite byte of wraps and links and the `suite` of a key record. Suite 1 is the only suite.
 - An unknown case or suite parks (spec/versioning.md §2).
-- A thing moves to a new suite by a rotation under it; old content stays under its suite. A key actor is replaced by granting to a new one and revoking the old one's grants.
+- A thing moves to a new suite by a rotation under it; old content stays under its suite. An actor moves by a succession to keys under it (spec/actors.md).

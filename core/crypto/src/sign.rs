@@ -18,16 +18,19 @@ pub enum Domain {
     Delete,
     /// A proof on a connection of a thing a node acts for (spec/sync-opens.md §2, spec/wire.md §11.2).
     ConnectionProof,
+    /// Who made a commit, for those behind its author (spec/crypto.md §2).
+    Maker,
 }
 
 impl Domain {
-    pub const ALL: [Domain; 4] = [Domain::Commit, Domain::Stamp, Domain::Delete, Domain::ConnectionProof];
+    pub const ALL: [Domain; 5] = [Domain::Commit, Domain::Stamp, Domain::Delete, Domain::ConnectionProof, Domain::Maker];
     pub const fn as_str(self) -> &'static str {
         match self {
             Domain::Commit => "osis v1 commit",
             Domain::Stamp => "osis v1 stamp",
             Domain::Delete => "osis v1 delete",
             Domain::ConnectionProof => "osis v1 connection proof",
+            Domain::Maker => "osis v1 commit maker",
         }
     }
     /// The `osis_base::costs` count a verification in this domain adds to.
@@ -37,6 +40,7 @@ impl Domain {
             Domain::Stamp => "verify: stamp",
             Domain::Delete => "verify: delete",
             Domain::ConnectionProof => "verify: connection proof",
+            Domain::Maker => "verify: maker",
         }
     }
 }
@@ -50,7 +54,7 @@ pub struct SigningSecret {
 }
 
 impl SigningSecret {
-    /// `ML-DSA.KeyGen_internal` of a 32-byte seed (spec/crypto.md §3 Key actor).
+    /// `ML-DSA.KeyGen_internal` of a 32-byte seed (spec/crypto.md §3).
     pub fn from_seed(seed: &Secret32) -> SigningSecret {
         let mut xi = ml_dsa::Seed::from(*seed.expose());
         let pair = ml_dsa::SigningKey::<MlDsa65>::from_seed(&xi);

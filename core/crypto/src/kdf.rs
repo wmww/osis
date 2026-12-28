@@ -32,14 +32,12 @@ fn kdf_key(purpose: &str, secret: &[u8]) -> Zeroizing<[u8; 32]> {
 pub const PREFIX: &str = "osis v1 ";
 
 // kdf purposes (without `PREFIX`).
-/// A key actor's signing key and KEM key pair from its seed, and any KEM key pair (spec/crypto.md §3).
+/// The signing key and the KEM key pair of an actor's key, from its seed (spec/crypto.md §3).
 pub const SIGN: &str = "sign";
 pub const KEM: &str = "kem";
-/// The secret a read key's sealing key comes from.
-pub const ACTOR_KEM: &str = "actor kem";
 /// What a read key is known by in its record.
 pub const KEY_CHECK: &str = "key check";
-/// A derived read key from its base.
+/// A derived read key from its base, the seed of an actor's key.
 pub const THING_READ: &str = "thing read";
 /// A read key's roles secret.
 pub const ROLES: &str = "roles";
@@ -49,9 +47,10 @@ pub const HISTORY: &str = "history";
 pub const WRAP: &str = "wrap";
 /// Section key from a thing's read key or a blob key (spec/crypto.md §4).
 pub const SECTION: &str = "section";
-/// A thing's path key in a split commit, and its entry's commitment (spec/crypto.md §4 Path entry).
-pub const PATH: &str = "path";
-pub const PATH_COMMIT: &str = "path commit";
+/// The key of who made a commit (spec/crypto.md §4 Maker).
+pub const MAKER: &str = "maker";
+/// The key of a role part's value hidden from all but the thing's readers (spec/crypto.md §4 Hidden value).
+pub const HIDDEN: &str = "hidden";
 /// Keyed content hashes (spec/crypto.md §5).
 pub const DELTA: &str = "delta";
 pub const LINK: &str = "link";
@@ -67,7 +66,7 @@ pub const PAIR_KEY: &str = "pair key";
 pub const ADDRESS: &str = "address";
 
 /// Every kdf purpose, for distinctness checks and vectors.
-pub const PURPOSES: [&str; 19] = [SIGN, KEM, ACTOR_KEM, KEY_CHECK, THING_READ, ROLES, HISTORY, WRAP, SECTION, PATH, PATH_COMMIT, DELTA, LINK, LINK_TREE, PIECE_SALT, RECORD, RECORD_SALT, PAIR_KEY, ADDRESS];
+pub const PURPOSES: [&str; 18] = [SIGN, KEM, KEY_CHECK, THING_READ, ROLES, HISTORY, WRAP, SECTION, MAKER, HIDDEN, DELTA, LINK, LINK_TREE, PIECE_SALT, RECORD, RECORD_SALT, PAIR_KEY, ADDRESS];
 
 // Full derive_key contexts used directly (not through `kdf`).
 /// Dedup secret from the creation nonce (spec/crypto.md §3).

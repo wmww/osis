@@ -130,7 +130,7 @@ impl Drop for MlKemSk {
 }
 
 impl KemSecret {
-    /// Key pair from a key actor's seed, or the secret a read key's sealing key comes from: `kdf("kem", secret, "")` as 96 XOF bytes, the first
+    /// Key pair from the seed of an actor's key: `kdf("kem", seed, "")` as 96 XOF bytes, the first
     /// 64 the ML-KEM-768 keygen seed `d || z`, the last 32 the X25519 private key (spec/crypto.md §3).
     pub fn derive(secret: &Secret32) -> KemSecret {
         let mut out = Zeroizing::new([0u8; 96]);

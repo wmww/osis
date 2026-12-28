@@ -5,7 +5,6 @@
 
 pub mod base64url;
 pub mod cbor;
-mod chain;
 pub mod chunker;
 // phase timers and work counts for scale tests (always compiled)
 pub mod costs;
@@ -35,11 +34,10 @@ mod time;
 mod sorted;
 mod value;
 
-pub use chain::{ChainStep, RecordLink, RecordChain, record_chain};
 pub use cbor::{CanonicalBytes, DecodeError, Limits, Place, Reader, decode, decode_charged, decode_prefix, encode, item_prefix, visit_items, visit_link_sites, visit_links, LinkSite};
 pub use chunker::{ChunkParams, Chunker, PageCutter};
 pub use error::{Classified, ErrorClass};
-pub use ids::{PEER_SCHEME, peer_url, Address, Ak, AkError, BlobId, CommitId, CreationRecord, Actor, ActorKeys, KEM_KEY_LEN, SIGN_KEY_LEN, KeyActorId, KeyId, Tid, Link, Markers, PurgeBy, Role, TidParseError};
+pub use ids::{PEER_SCHEME, peer_url, Address, Ak, AkError, BlobId, CommitId, CreationRecord, Origin, ActorKey, ActorKeyId, KeySet, SignedBy, KEM_KEY_LEN, SIGN_KEY_LEN, KeyId, Tid, Link, Markers, PurgeBy, Role, TidParseError};
 pub use refs::{Ref, RefKind, Strong, Weak};
 pub use time::{Clock, ManualClock, Mono, SystemClock, Time, Ts};
 pub use sorted::{ValueMap, ValueSet};

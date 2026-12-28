@@ -17,18 +17,20 @@ mod proofs;
 mod rng;
 mod secret;
 mod sign;
+mod signer;
 
 #[doc(hidden)]
 pub use aead::{Opener, opener, sealed_in};
-pub use blob::{BlobKey, OPEN_WRAP_LEN, SECTION_NONCE_LEN, WRAP_LEN, blob_id, blob_len, decrypt_blob, encrypt_blob, filler_wrap, open_path_entry, open_section, open_wrap, pad, padme, read_open_wrap, reseal_section, seal_path_entry, seal_section, section_key, unpad, unwrap, unwrap_order, wrap};
-pub use seals::{SealSlot, HISTORY_NONCE_LEN, open_seal, open_history, open_public_seal, public_seal, make_seal, seal_history, sealed_bytes};
+pub use blob::{BlobKey, OPEN_WRAP_LEN, SECTION_NONCE_LEN, WRAP_LEN, blob_id, blob_len, decrypt_blob, encrypt_blob, filler_wrap, open_section, open_wrap, pad, padme, read_open_wrap, reseal_section, seal_section, section_key, unpad, unwrap, unwrap_order, wrap};
+pub use seals::{SealSlot, HISTORY_NONCE_LEN, MAKER_OVERHEAD, make_seal, open_hidden, open_history, open_maker, open_public_seal, open_seal, public_seal, seal_hidden, seal_history, seal_maker, sealed_bytes};
 pub use error::Error;
 pub use kem::{KEM_PUBLIC_LEN, KemPublicKey, KemSecret, MLKEM_CT_LEN, SEALED_OVERHEAD, open_sealed, seal};
-pub use keys::{KeyActor, ReadKey, dedup_secret, delta_hash, link_hash, link_tree_hash, piece_salt, roles_check};
+pub use keys::{ActorSecret, ReadKey, dedup_secret, delta_hash, link_hash, link_tree_hash, piece_salt, roles_check};
 pub use proofs::proof_digest;
 pub use rng::{NodeRng, OsRng, SeededRng};
 pub use secret::Secret32;
 pub use sign::{Domain, SIGNATURE_LEN, Signature, SigningSecret, VerifyingKey};
+pub use signer::{Signatures, Signer};
 
 pub use rand_core::{CryptoRng, Rng, TryCryptoRng, TryRng};
 pub use zeroize::Zeroizing;

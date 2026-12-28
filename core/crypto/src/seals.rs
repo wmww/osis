@@ -1,48 +1,43 @@
-//! Seals and history entries of a thing's read keys (spec/keys.md §3, §7, spec/wire.md §7). What a
-//! seal names and which keys an entry carries are osis-keys'; this module seals and opens the bytes.
+//! Seals of read keys and of actors' seeds (spec/keys.md §3, §9, spec/wire.md §7), and what is encrypted under a
+//! read key of a thing beside its content: history entries, hidden values, who made a commit. What a seal names and
+//! which keys an entry carries are osis-keys'; this module seals and opens the bytes.
 
-use crate::aead::{self, ZERO_NONCE};
+use crate::aead::{self, TAG_LEN, ZERO_NONCE};
 use crate::kdf::{self, kdf};
 use crate::{Error, KemPublicKey, KemSecret, Secret32, open_sealed, seal};
-use osis_base::{Actor, KeyId, Limits, Tid, Value, decode, encode};
+use osis_base::{ActorKeyId, CommitId, KeyId, Limits, Tid, Value, decode, encode};
 use rand_core::CryptoRng;
 use zeroize::Zeroizing;
 
 /// The case of a suite 1 `sealed` value (spec/wire.md §3).
 const CASE_1: u64 = 1;
 
-/// What a seal is of and to: the key `key` of `thing`, to `actor`, sealed to the actor's keys
-/// `to` (ascending; none for a key actor, whose one key is its own).
+/// What a seal is of and to: the secret `key` names of `of`, a thing's read key or the seed of an actor's key, to `actor`,
+/// sealed to its keys `to` (ascending).
 #[derive(Clone, Copy, Debug)]
 pub struct SealSlot<'a> {
-    pub thing: &'a Tid,
-    pub key: &'a KeyId,
-    pub actor: &'a Actor,
-    pub to: &'a [KeyId],
+    pub of: &'a Tid,
+    pub key: &'a [u8; 32],
+    pub actor: &'a Tid,
+    pub to: &'a [ActorKeyId],
 }
 
 impl SealSlot<'_> {
     /// How many keys it takes to open, where the names are in order.
     fn layers(&self) -> Result<usize, Error> {
-        let ordered = self.to.iter().zip(self.to.iter().skip(1)).all(|(a, b)| a < b);
-        match self.actor {
-            Actor::Key(_) if self.to.is_empty() => Ok(1),
-            Actor::Thing(t) if *t != Tid::PUBLIC && !self.to.is_empty() && ordered => Ok(self.to.len()),
-            _ => Err(Error::Malformed("what a seal is to")),
+        if self.actor.is_public() || self.to.is_empty() || !self.to.is_sorted_by(|a, b| a < b) {
+            return Err(Error::Malformed("what a seal is to"));
         }
+        Ok(self.to.len())
     }
-    /// AD `[thing, key, actor, [key*]]`.
+    /// AD `[of, key, actor, [key*]]`.
     pub fn ad(&self) -> Vec<u8> {
-        let actor = match self.actor {
-            Actor::Thing(t) => Value::bytes(t.as_bytes()),
-            Actor::Key(k) => Value::bytes(&k.0),
-        };
         let to = self.to.iter().map(|k| Value::bytes(&k.0)).collect();
-        encode(&Value::List(vec![Value::bytes(self.thing.as_bytes()), Value::bytes(&self.key.0), actor, Value::List(to)]))
+        encode(&Value::List(vec![Value::bytes(self.of.as_bytes()), Value::bytes(self.key), Value::bytes(self.actor.as_bytes()), Value::List(to)]))
     }
 }
 
-/// Seals read key `secret` to every one of `to`, in the order of the slot's names: the last name's
+/// Seals `secret` to every one of `to`, in the order of the slot's names: the last name's
 /// innermost, so that only all of them together open it (a joint seal). A `sealed` value.
 pub fn make_seal(slot: &SealSlot, to: &[&KemPublicKey], secret: &Secret32, rng: &mut dyn CryptoRng) -> Result<Value, Error> {
     if slot.layers()? != to.len() {
@@ -138,11 +133,50 @@ pub fn open_history(thing: &Tid, id: &KeyId, key: &Secret32, nonce: &[u8; HISTOR
     Ok(pairs.iter().map(|[rest, s]| (*rest, Secret32::from_bytes(*s))).collect())
 }
 
+/// Bytes a hidden value and who made a commit take beside their plaintext: the nonce and the tag.
+pub const MAKER_OVERHEAD: usize = HISTORY_NONCE_LEN + TAG_LEN;
+
+/// `nonce || AEAD` under a key of its own, `kdf(purpose, key, nonce)`.
+fn seal_under(purpose: &str, key: &Secret32, ad: &[u8], plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
+    let nonce: [u8; HISTORY_NONCE_LEN] = aead::draw(rng);
+    let mut out = nonce.to_vec();
+    out.extend(aead::seal(kdf(purpose, key.expose(), &nonce).expose(), &ZERO_NONCE, ad, plaintext, &nonce)?);
+    Ok(out)
+}
+
+fn open_under(purpose: &str, key: &Secret32, ad: &[u8], sealed: &[u8]) -> Result<Vec<u8>, Error> {
+    let (nonce, ct) = sealed.split_at_checked(HISTORY_NONCE_LEN).ok_or(Error::Malformed("no nonce"))?;
+    aead::open(kdf(purpose, key.expose(), nonce).expose(), &ZERO_NONCE, ad, ct)
+}
+
+/// A value of aspect `ak` of `thing` that its readers alone see, under read key `key`, named `id` (spec/crypto.md §4
+/// Hidden value).
+pub fn seal_hidden(thing: &Tid, ak: &str, id: &KeyId, key: &Secret32, plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
+    seal_under(kdf::HIDDEN, key, &hidden_ad(thing, ak, id), plaintext, rng)
+}
+
+pub fn open_hidden(thing: &Tid, ak: &str, id: &KeyId, key: &Secret32, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
+    open_under(kdf::HIDDEN, key, &hidden_ad(thing, ak, id), sealed).map(Zeroizing::new)
+}
+
+fn hidden_ad(thing: &Tid, ak: &str, id: &KeyId) -> Vec<u8> {
+    encode(&Value::List(vec![Value::bytes(thing.as_bytes()), Value::Str(ak.into()), Value::bytes(&id.0)]))
+}
+
+/// Who made commit `commit`, under a read key of the thing behind its author, which nothing names (spec/crypto.md §4
+/// Maker): a reader tries those it holds.
+pub fn seal_maker(commit: &CommitId, key: &Secret32, plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
+    seal_under(kdf::MAKER, key, &commit.0, plaintext, rng)
+}
+
+pub fn open_maker(commit: &CommitId, key: &Secret32, sealed: &[u8]) -> Result<Vec<u8>, Error> {
+    open_under(kdf::MAKER, key, &commit.0, sealed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::SeededRng;
-    use osis_base::KeyActorId;
 
     fn sec(b: u8) -> Secret32 {
         Secret32::from_bytes([b; 32])
@@ -151,17 +185,17 @@ mod tests {
         KemSecret::derive(&sec(b))
     }
     const THING: Tid = Tid::from_bytes([1; 24]);
-    const M: Actor = Actor::Thing(Tid::from_bytes([2; 24]));
+    const M: Tid = Tid::from_bytes([2; 24]);
     const KEY: KeyId = KeyId([9; 32]);
 
     // spec/keys.md §3: a joint seal opens only with every key it names, in order, and only as the seal
-    // of its thing, key, actor and names
+    // of its owner, key, actor and names
     #[test]
     fn a_joint_seal_takes_every_key() {
         let mut rng = SeededRng::from_u64(0);
         let (a, b) = (kem(1), kem(2));
-        let to = [KeyId([1; 32]), KeyId([2; 32])];
-        let slot = SealSlot { thing: &THING, key: &KEY, actor: &M, to: &to };
+        let to = [ActorKeyId([1; 32]), ActorKeyId([2; 32])];
+        let slot = SealSlot { of: &THING, key: &KEY.0, actor: &M, to: &to };
         let v = make_seal(&slot, &[a.public(), b.public()], &sec(7), &mut rng).unwrap();
         assert_eq!(open_seal(&slot, &[&a, &b], &v), Ok(sec(7)));
         for with in [[&b, &a], [&a, &a], [&b, &b]] {
@@ -169,31 +203,43 @@ mod tests {
         }
         let one = SealSlot { to: &to[..1], ..slot };
         assert!(open_seal(&one, &[&a], &v).is_err(), "one key of two, named alone");
-        let (thing, key, actor) = (Tid::from_bytes([3; 24]), KeyId([8; 32]), Actor::Thing(THING));
-        for other in [SealSlot { thing: &thing, ..slot }, SealSlot { key: &key, ..slot }, SealSlot { actor: &actor, ..slot }] {
+        for other in [SealSlot { of: &M, ..slot }, SealSlot { key: &[8; 32], ..slot }, SealSlot { actor: &THING, ..slot }] {
             assert_eq!(open_seal(&other, &[&a, &b], &v), Err(Error::Decrypt));
         }
     }
 
-    // spec/wire.md §7: a seal to a key actor names no key, one to a thing at least one, ascending, and
-    // the public is sealed nothing; another `sealed` case parks
+    // spec/wire.md §7: a seal names at least one key of its actor, ascending, and the public is
+    // sealed nothing; another `sealed` case parks
     #[test]
     fn what_a_seal_names() {
         let mut rng = SeededRng::from_u64(0);
         let a = kem(1);
-        let (k1, k2) = (KeyId([1; 32]), KeyId([2; 32]));
-        let k = Actor::Key(KeyActorId([5; 32]));
-        let slot = SealSlot { thing: &THING, key: &KEY, actor: &k, to: &[] };
-        let v = make_seal(&slot, &[a.public()], &sec(7), &mut rng).unwrap();
-        assert_eq!(open_seal(&slot, &[&a], &v), Ok(sec(7)));
+        let (k1, k2) = (ActorKeyId([1; 32]), ActorKeyId([2; 32]));
+        let one = [k1];
+        let slot = SealSlot { of: &THING, key: &KEY.0, actor: &M, to: &one };
         assert_eq!(open_seal(&slot, &[&a], &Value::Enum(2, None)), Err(Error::UnknownSuite(2)));
         let bad = Err(Error::Malformed("what a seal is to"));
         let pk = a.public();
-        assert_eq!(make_seal(&SealSlot { to: &[k1], ..slot }, &[pk], &sec(7), &mut rng), bad);
-        assert_eq!(make_seal(&SealSlot { actor: &M, ..slot }, &[pk], &sec(7), &mut rng), bad);
-        assert_eq!(make_seal(&SealSlot { actor: &M, to: &[k2, k1], ..slot }, &[pk, pk], &sec(7), &mut rng), bad);
-        assert_eq!(make_seal(&SealSlot { actor: &Actor::PUBLIC, to: &[k1], ..slot }, &[pk], &sec(7), &mut rng), bad);
+        assert_eq!(make_seal(&SealSlot { to: &[], ..slot }, &[], &sec(7), &mut rng), bad);
+        assert_eq!(make_seal(&SealSlot { to: &[k2, k1], ..slot }, &[pk, pk], &sec(7), &mut rng), bad);
+        assert_eq!(make_seal(&SealSlot { actor: &Tid::PUBLIC, ..slot }, &[pk], &sec(7), &mut rng), bad);
         assert_eq!(open_public_seal(&public_seal(&sec(7))), Ok(sec(7)));
+    }
+
+    // spec/crypto.md §4: a hidden value opens in its place alone, and who made a commit for that commit
+    #[test]
+    fn hidden_values_and_makers() {
+        let mut rng = SeededRng::from_u64(0);
+        let v = seal_hidden(&THING, "seeds.0", &KEY, &sec(1), b"x", &mut rng).unwrap();
+        assert_eq!(open_hidden(&THING, "seeds.0", &KEY, &sec(1), &v).unwrap()[..], *b"x");
+        for (t, ak, k, s) in [(M, "seeds.0", KEY, 1), (THING, "actor.0", KEY, 1), (THING, "seeds.0", KeyId([8; 32]), 1), (THING, "seeds.0", KEY, 2)] {
+            assert_eq!(open_hidden(&t, ak, &k, &sec(s), &v), Err(Error::Decrypt));
+        }
+        let (c, d) = (CommitId([1; 32]), CommitId([2; 32]));
+        let m = seal_maker(&c, &sec(1), b"x", &mut rng).unwrap();
+        assert_eq!((m.len(), open_maker(&c, &sec(1), &m)), (1 + MAKER_OVERHEAD, Ok(b"x".to_vec())));
+        assert_eq!((open_maker(&d, &sec(1), &m), open_maker(&c, &sec(2), &m)), (Err(Error::Decrypt), Err(Error::Decrypt)));
+        assert_eq!(open_maker(&c, &sec(1), &m[..15]), Err(Error::Malformed("no nonce")));
     }
 
     // spec/wire.md §7: two entries at one key are under two keys, each bound to its thing and key
