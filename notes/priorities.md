@@ -10,7 +10,7 @@ Reorder as things land and findings come in. Where a failure sits in code that a
 ## Now
 Main has the keys design and permissions units: one read key a thing, actors whose grants are open to whoever knows their tid, and grants judged by what they say. Known bugs, critical ones too, do not hold a landing (Tess): they are filed and worked on.
 
-1. **Vouches** in place of addenda (notes/studies/vouching.md; built on the branch `vouch-build`): what a revoked admin or writer did falls, but for what the revoke's list or another's vouch names. One party of a fork ends it for everyone by a leave dated before its own revoke. With it, a new grant brings back no write that a revoke dropped (spec/validity.md §2.5 goes): a revoked writer can date a write as it likes, so none can be told from one made while revoked.
+1. **Vouches** in place of addenda (notes/studies/vouching.md; built on the branch `vouch-build`): what a revoked admin or writer did falls, but for what the revoke's list or another's vouch names. One party of a fork ends it for everyone by a leave dated before its own revoke. With it, a new grant brings back no write that a revoke dropped (spec/validity.md §2.5 goes): a revoked writer can date a write as it likes, so none can be told from one made while revoked. Nobody vouches by hand: what fell is granted or written again the ordinary way.
 2. **What a sealing commit rests on** (notes/studies/seal-basis.md): a role commit that seals names what its author held of the actors too. It closes the leak of a new key to a revoked party but where things read each other in a loop, which stays as it is, an open issue. The hour's wait for a missing seal goes with it.
 3. **Less of everything**: code, tests, spec and notes, area by area, by reading whole and asking what each part is for. In hand: core/crdt's weight, core/sync. Then core/engine, once 1 and 2 have landed; then spec/commits.md, keys.md, permissions.md and validity.md, as was done for the rest of spec/.
 4. **Vision's words** in the code, with nothing else in flight (issues/deprecated-terms.md).
@@ -41,7 +41,7 @@ Not before alpha: recovery, waking phones, schema templates, slimmer things (not
 
 ## Waiting on Tess
 None blocks the work above. Most important first; each issue gives the choice and its cost.
-1. **Four simplifications**, each with what is advised: a store gives people the benefit of the doubt while a fork is open (issues/store-serves-by-no-side.md); a thing whose making as an actor falls has no role until one of its admins vouches for it (notes/studies/vouching.md); a revoke always erases, no copy retained (spec/keys.md §13); no fire replaces another in core, as vision has it (spec/history.md §7).
+1. **Four simplifications**, each with what is advised: a store gives people the benefit of the doubt while a fork is open (issues/store-serves-by-no-side.md); a thing whose making as an actor falls has no role until one of its admins makes it an actor again (notes/studies/vouching.md); a revoke always erases, no copy retained (spec/keys.md §13); no fire replaces another in core, as vision has it (spec/history.md §7).
 2. **What may cost more with what is held** (issues/work-grows-past-change.md): revoking someone, changing keys. Allowed, or a goal to build to?
 3. **How much others can make a node store** (notes/resource-limits-design.md, Questions for Tess).
 4. **Deleted entries leave a trace for good** (issues/zero-growth.md): accept it, or pay for removing it?
