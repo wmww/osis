@@ -2,7 +2,13 @@
 > Summary: What to know before choosing between main and this branch: which premises hold and which cannot, what users would notice, what works on the branch. Kept current while it is built; deleted once read.
 
 ## Premises
-Filled in as the build shows them.
+**Holds**, in running code, by tests over whole nodes and by hand:
+- Nobody outside sees who is behind an actor: all that an outsider, a contact and a blind store hold or are sent was searched.
+- A revoked node acts no more and opens nothing new, with only the revoker up, two actors deep, and with two who pool their keys.
+- Honest work stays through changes of keys, by blind stores and for nodes long away. Revokes made apart settle with no user.
+- Main's rules of what stands, lists, vouches and forks carry over, among actors on one thing.
+
+**Open and critical**: one who was once admin can change the keys of their own actor, dated back, and take a thing from everybody they had let in (issues/a-succession-dated-back-takes-what-its-author-granted.md). The rule against it is being modelled.
 
 **Cannot be had, by the nature of the design**
 - A revoke at once where the actor has not the role below that it takes, or where the revoker does not know of what lies below.
