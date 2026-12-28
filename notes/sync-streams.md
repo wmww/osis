@@ -17,9 +17,9 @@ From one source at a time per blob, and once per blob whatever units carry it. A
 - Each message gets a freshly sealed cursor, so an Applied names one message. Equal bytes would also tell a polling peer that the log had not moved.
 - At most `REPORT_WINDOW` messages are unreported, counted alike by both sides, from a point in the log checked on that connection. So no entry crosses a connection twice.
 
-## Refusals, full and room marks
+## Refusals and full stores
 - A refusal stands only on its ground. For a bad stamp it ends when the grants that refused it move or the entry comes again. Role entries are fetched before all else, and a stamp waits for its own source's, so no stamp is judged by grants its source knows to be old.
-- **Full**: nothing is kept per refused entry. Each source that offered something refused gets one mark, and the unit is read again from the start there once room comes. Keeping refused IDs is unbounded, and one mark for the unit would read it again at every source. Per cap that refused, the node keeps the least room a refused entry needs and the latest expiry of one. The marks are owed once that room is there or that expiry passed. One source's is owed once its stream deletes an entry this node neither holds nor held: it may be one refused.
+- **Full**: nothing is kept per refused entry, as that is unbounded. Per cap that refused, the node keeps the least room a refused entry needs and the latest expiry of one. Once that room is there, that expiry passed, or a source's stream deletes an entry this node does not hold (it may be one refused), the unit is read again from the start at every source.
 
 ## Pulled from the start
-A unit is read from the start at every source when this node keeps it again, or comes to hold it differently (spec/sync-opens.md §5 Positions). At one source, when that source's log began anew.
+A unit is read from the start at every source when this node keeps it again, comes to hold it differently, or is full for it no longer. At one source, when that source's log began anew, or when the unit is shared there again: what is shared no more leaves nothing behind.

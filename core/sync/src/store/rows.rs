@@ -22,19 +22,13 @@
 //!   part of the row (`store::source`).
 //! - `C/ src s tag key` a source's row in the memory part, `L/ s tag src` and
 //!   `K/ tag len key s src` its indexes (`store::source`; a record's durable rows are its record's).
-//! - `N/ s` S is owed a pull from the start, gone once streams set the sources' places of S
-//!   back to the start (`Store::reset_anew`):
-//!   `ANEW_WHOLE`, the class S is synced as moved (`Store::set_holdings`) or a strong
-//!   in its sync unit reaches a thing whose record the engine lacks (`CipherStore::refetch`); `ANEW_SOME`,
-//!   pulled from the start only at the sources whose room mark is owed (`Store::room_grew`,
-//!   `Store::refused_may_be_gone`); an entry refused for its stamp is fetched by its row's want
-//!   (`streams::want`). `ANEW_SOME` is written over no other mark (those pull from
-//!   every source).
+//! - `N/ s` S is owed a pull from the start at every source, gone once streams set their places of S back to the
+//!   start (`Store::reset_anew`): the class S is synced as moved (`Store::set_holdings`), S is full no longer
+//!   (`Store::room_grew`), or a strong in its sync unit reaches a thing whose record the engine lacks
+//!   (`CipherStore::refetch`).
 //! - `R/ s cap` S kept in a blind store is full (spec/sync-streams.md §4 Full): a pulled entry was refused
 //!   for room by `cap` (`store::Cap`); value the bytes the least entry it refused needs under it
 //!   and the latest expiry of one (`u64::MAX`: one has none), 8 bytes each (`Store::room_grew`).
-//!   Stands only while some source's room mark of S does (`tag::ROOM_AT`, a connection's in
-//!   memory).
 //! - `h/ s` how this node syncs S (`Store::set_holdings`; one byte, `holding_byte`): what a
 //!   restart finds it syncing, so a unit that left the sync set and has not stopped is judged
 //!   again (`leave`).
@@ -61,14 +55,6 @@ pub(crate) const USAGE: &[u8] = b"U/";
 pub(crate) const BY_USE: &[u8] = b"u/";
 pub(crate) const AGING: &[u8] = b"w/";
 pub(crate) const ANEW: &[u8] = b"N/";
-/// `ANEW`'s value for a pull from the start at every source.
-pub(crate) const ANEW_WHOLE: &[u8] = &[1];
-/// `ANEW`'s value for a pull from the start at some sources only (a room mark owed).
-pub(crate) const ANEW_SOME: &[u8] = &[2];
-/// A room mark's value (`tag::ROOM_AT`): it stands.
-pub(crate) const ROOM_STANDS: u8 = 0;
-/// A room mark's value: S is owed a pull from the start at that source (`ANEW_SOME`).
-pub(crate) const ROOM_OWED: u8 = 1;
 pub(crate) const ROOM: &[u8] = b"R/";
 pub(crate) const FIRST: &[u8] = b"F/";
 pub(crate) const SYNCS: &[u8] = b"h/";
@@ -78,12 +64,9 @@ pub(crate) const SYNCS: &[u8] = b"h/";
 /// in the memory part (`store::source`), one owner per tag (notes/sync-store.md). All go with
 /// the source (a record's with the record, `RECORD_BUDGET`), a unit's also with their unit.
 pub(crate) mod tag {
-    // store: stands, deletes seen; a room mark: the
-    // source's place passed an entry of S refused for room (spec/sync-streams.md §4 Full), value
-    // `ROOM_STANDS` or `ROOM_OWED` (S is to be pulled from the start there, `ANEW_SOME`)
+    // store: stands, deletes seen
     pub(crate) const STAND: u8 = b's';
     pub(crate) const SEEN: u8 = b'd';
-    pub(crate) const ROOM_AT: u8 = b'f';
     // opens (`opens::records`): the record's own state and position (record-wide); a unit it shares; a
     // statement whose answer is unread (record-wide, by unit name); per permissions unit this side's class, and the
     // addresses the peer did (record-wide, by name); what the peer was last shown of a thing; a unit the
@@ -96,26 +79,16 @@ pub(crate) mod tag {
     pub(crate) const SHOWN: u8 = b'G';
     pub(crate) const ASKED: u8 = b'A';
     // streams: the stream's cursor (record-wide), a member at it, where a member not at it
-    // joins from (joining, or stopped where it left: one row, so a member leaving one connection
-    // and joining another from where it stood writes nothing); what the source showed: an entry
-    // present, a refusal standing, whether it keeps S in a blind store as it last joined, that
-    // it is full for S (told on a connection: a connection's row)
+    // joins from; what the source showed: an entry present, a refusal standing, that it is full for S (told on a
+    // connection: a connection's row)
     pub(crate) const CURSOR: u8 = b'c';
     pub(crate) const AT_STREAM: u8 = b'a';
     pub(crate) const JOIN_FROM: u8 = b'j';
     pub(crate) const PRESENT: u8 = b'k';
     pub(crate) const REFUSED: u8 = b'r';
-    pub(crate) const KEPT: u8 = b'u';
     pub(crate) const FULL: u8 = b'n';
-    // streams: a member closed on the connection up, its place kept while that connection lasts;
-    // the source's anchor (record-wide: `h` held, `n` waiting for a reply to check the held one)
-    pub(crate) const CLOSED: u8 = b'l';
+    // streams: the source's anchor (record-wide)
     pub(crate) const ANCHOR: u8 = b'g';
-    // streams: the class a member's position was listed under (`Place::listed`)
-    pub(crate) const LISTED: u8 = b'o';
-    // streams: a member that left a connection up, whose rows of its source stand still until it joins there
-    // again, keyed by that source: a connection's row
-    pub(crate) const STILL: u8 = b't';
 }
 
 pub(crate) fn entry_key(s: &Unit, b: &BlobId) -> Vec<u8> {

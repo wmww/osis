@@ -286,10 +286,9 @@ pub enum Msg {
     Pull(Box<Pull>),
     PullReply(Box<PullReply>),
     Stream(Box<Stream>),
-    /// `Applied [44, 0, cursor, stored, Opt(anchor)]`: `stored`, the requester stored `cursor`
-    /// (no listing from the start under way); `anchor`, a cursor of the requester's own log at or
+    /// `Applied [44, 0, cursor, Opt(anchor)]`: `anchor`, a cursor of the requester's own log at or
     /// past its events of what the messages reported carried.
-    Applied { cursor: Cursor, stored: bool, anchor: Option<Cursor> },
+    Applied { cursor: Cursor, anchor: Option<Cursor> },
     /// What the sender names to the peer (spec/sync-opens.md §4 Statements, Finding); a unit's
     /// class none: gone (255). `n` only in a size, `round` only in a size or a list; `at`, the
     /// sender's record position, never in a size.
@@ -483,7 +482,7 @@ impl Msg {
             M::Pull(p) => vec![k, id, opt_cursor(&p.cursor), joins_value(&p.joins), Value::uint(p.inline_limit), Value::uint(p.max_reply), Value::Bool(p.follow), Value::Bool(p.ephemeral), opt_cursor(&p.anchor)],
             M::PullReply(r) => vec![k, id, events_value(&r.events), opt_cursor(&r.cursor), Value::Bool(r.whole), Value::Bool(r.trimmed), Value::Bool(r.more), Value::Bool(r.report), joins_value(&r.joins)],
             M::Stream(st) => vec![k, id, events_value(&st.events), opt_cursor(&st.cursor), Value::Bool(st.report), Value::uint(st.seq)],
-            M::Applied { cursor, stored, anchor } => vec![k, id, Value::bytes(cursor.as_bytes()), Value::Bool(*stored), opt_cursor(anchor)],
+            M::Applied { cursor, anchor } => vec![k, id, Value::bytes(cursor.as_bytes()), opt_cursor(anchor)],
             M::Units { kind, n, round, units, more, at } => {
                 let kind = match kind {
                     UnitsKind::Size => 0,
@@ -614,7 +613,7 @@ fn message(kind: u64, id: Id, f: &mut Fields) -> Result<Msg, Error> {
             }
             Msg::Stream(Box::new(st))
         }
-        44 => Msg::Applied { cursor: Cursor::new(f.bytes(MAX_CURSOR_BYTES)?)?, stored: f.bool()?, anchor: opt_cursor_of(f)? },
+        44 => Msg::Applied { cursor: Cursor::new(f.bytes(MAX_CURSOR_BYTES)?)?, anchor: opt_cursor_of(f)? },
         52 => units_msg(f)?,
         53 => {
             let (address, shown) = shown(f)?;

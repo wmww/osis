@@ -3,7 +3,7 @@
 //!
 //! **Principle:** status says only what is true now, per unit, of the sources connected now;
 //! nothing is synced with nobody connected, and no word of a peer counts until its stream showed
-//! it: a source is caught
+//! it (a source is caught
 //! up once this side applied its stream to the end and it applied everything served to it).
 //!
 //! What a source is caught up on, full or refusing is streams' (stamped per connection and per
@@ -15,9 +15,6 @@
 //!   `record_gone`), and the connection per source (`Moved::Taken`, `Released`): S's sources are
 //!   its members whose record a connection holds, read where asked, so a reconnect moves only
 //!   what reads that record's connection;
-//! - lacking counts per (S, source keeping S in a blind store): the stamped entries here its stream did
-//!   not show and this node did not see deleted there (spec/sync-status.md §1: a source lacks
-//!   only what it would pull, and its tombstone refuses a deleted one);
 //! - per own commit under a read S: held elsewhere (§2), recorded on the entry durably
 //!   (`Store::set_elsewhere`);
 //! - per self-revoke the engine waits on: whether it is out (spec/keys.md §12 By its own self-revoke,
@@ -43,12 +40,12 @@ mod live;
 
 pub use live::{Live, NetView};
 
-use crate::opens::{LeftAt, Moved, Opens};
+use crate::opens::{Moved, Opens};
 use crate::read::{Read, Verdict};
 use crate::session::Sessions;
 use crate::store::Source;
 use crate::streams::Streams;
-use crate::types::{ConnId, Cx, Holding, Position, RecordId, Result, Scope, SourceClass, Unit, Waiting};
+use crate::types::{ConnId, Cx, Holding, RecordId, Result, Scope, SourceClass, Unit, Waiting};
 use osis_base::memo::{Clock, Effects, Feed, Stamped, StampedSet};
 use osis_base::{BlobId, CommitId, Mono, Tid, Time};
 use osis_blob::UnitKind;
@@ -89,8 +86,6 @@ impl Src {
 pub struct SourceStatus {
     pub src: Src,
     pub caught_up: bool,
-    /// Stamped entries here its stream did not show (sources keeping S in a blind store; 0 for readers).
-    pub lacking: u64,
     pub full: bool,
     pub refusing: bool,
 }
@@ -125,11 +120,6 @@ impl SyncStatus {
     /// Every source caught up but those named full or refusing, and one such at least (§1).
     pub fn heard_out(&self) -> bool {
         heard_out(self.sources.values().map(|x| (x.waited(), x.caught_up)))
-    }
-
-    /// The readers among its sources, counted by the nodes proven (§1).
-    pub fn readers(&self) -> BTreeSet<osis_base::Tid> {
-        self.sources.values().filter(|x| x.src.class == SourceClass::Reader).filter_map(|x| x.src.node).collect()
     }
 
     /// What `wait` waits for: heard out, every own commit under S held elsewhere (§3), and no
@@ -188,16 +178,8 @@ pub trait Ground: Net {
     /// each leaving one while it waits); its first gives every one.
     fn synced_moved(&mut self, f: &mut Option<Feed<Unit>>) -> Vec<Unit>;
     fn synced(&mut self, s: &Unit) -> Option<Holding>;
-    /// The entries of S here a source keeping S in a blind store would pull: the role entries and the stamped.
-    fn stamped(&mut self, s: &Unit) -> Result<Vec<BlobId>>;
-    /// Whether that source holds `b` present under S (streams' `knows`).
+    /// Whether the source at `at`, held by `conn`, shows `b` present under S (`Streams::knows`).
     fn knows(&self, at: Source, conn: ConnId, s: &Unit, b: &BlobId) -> bool;
-    /// Whether the source at `at` would pull `b` under S: neither held there by `knows` of the
-    /// record (its rows, else the connection holding it now, read only where its rows show
-    /// nothing), nor seen deleted there (its tombstone refuses it).
-    fn lacks(&mut self, at: Source, s: &Unit, b: &BlobId) -> Result<bool>;
-    /// The position of this node's log the peer on `conn` reported for S (opens' Positions).
-    fn reported(&self, conn: ConnId, s: &Unit) -> Option<Position>;
     /// The records holding S as a member (opens).
     fn records_holding(&mut self, s: &Unit) -> Result<BTreeSet<RecordId>>;
     /// This node's commits and self-removals with a body under S (engine), whole: what a sync
@@ -221,8 +203,6 @@ pub trait Ground: Net {
     /// The other blobs holding body `c` (the engine's `holds_entry`) that S holds no entry of
     /// here: another node's log of it, shown at a source.
     fn other_bodies(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BlobId>>;
-    /// Where this node's log first held entry `b` of S.
-    fn first_logged(&mut self, s: &Unit, b: &BlobId) -> Result<Option<Position>>;
     /// Whether a source was recorded holding entry `b` of S, durably.
     fn elsewhere(&mut self, s: &Unit, b: &BlobId) -> Result<bool>;
     fn set_elsewhere(&mut self, s: &Unit, b: &BlobId) -> Result<()>;
@@ -320,8 +300,6 @@ pub struct Work {
     pub sources: u64,
     /// Own commits judged for held elsewhere.
     pub commits: u64,
-    /// Lacking counts taken again.
-    pub lacking: u64,
     /// Self-removals judged for done.
     pub removals: u64,
 }
@@ -340,10 +318,6 @@ pub struct Status {
     /// Per source, the connection holding it now (stamped per source: a take or release moves
     /// only what read it).
     up: Stamped<Source, Up>,
-    /// Per (S, source) of a store member: followed across the record's connections, until S
-    /// leaves the record (a record kept nowhere: until its connection ends).
-    lacking_fx: Effects<(Unit, Source), u64>,
-    lacking: Stamped<(Unit, Source), u64>,
     /// The (S, own commit) pairs gained and lost since the last settle (`Ground::own_feed`).
     own_feed: Option<osis_engine::sync::OwnFeed>,
     /// Read units whose own commits are to be taken whole (followed afresh).
@@ -357,8 +331,6 @@ pub struct Status {
     by_commit: BTreeMap<CommitId, BTreeSet<Unit>>,
     /// Per read S, its own commits as `by_commit` holds them.
     own: BTreeMap<Unit, BTreeSet<CommitId>>,
-    /// Own commits held elsewhere under every unit they have a body under.
-    held: StampedSet<CommitId>,
     removals_fx: Effects<(), Arc<BTreeSet<CommitId>>>,
     removals: StampedSet<CommitId>,
     /// Per self-removal: sync is done waiting for it (held, or not shared, under each read S).
@@ -392,7 +364,7 @@ pub struct Status {
     /// Sources that left since the last settle: what their streams showed still counts for held
     /// elsewhere at that settle (a source closing S in the step that showed an entry, as a peer
     /// whose credential the self-removal it just applied ended does).
-    leaving: BTreeMap<Unit, BTreeMap<ConnId, (Src, LeftAt)>>,
+    leaving: BTreeMap<Unit, BTreeMap<ConnId, Src>>,
     work: Work,
 }
 
@@ -405,8 +377,6 @@ impl Default for Status {
             members: Stamped::default(),
             of_source: BTreeMap::new(),
             up: Stamped::default(),
-            lacking_fx: Effects::new("status: lacking"),
-            lacking: Stamped::default(),
             own_feed: None,
             own_new: BTreeSet::new(),
             held_fx: Effects::new("status: held elsewhere"),
@@ -414,7 +384,6 @@ impl Default for Status {
             unheld: Stamped::default(),
             by_commit: BTreeMap::new(),
             own: BTreeMap::new(),
-            held: StampedSet::default(),
             removals_fx: Effects::new("status: self-removals"),
             removals: StampedSet::default(),
             release_fx: Effects::new("status: self-removal done"),
@@ -474,7 +443,7 @@ impl Status {
                 }
                 self.opened(s, src, member.class);
             }
-            Moved::Left(conn, s, at) => self.left(s, conn, at),
+            Moved::Left(conn, s, src) => self.left(s, conn, src),
             Moved::Gone(rid, s) => self.gone(rid, s),
             Moved::Counts(conn, src, s) => match opens.member_at(src, &s).filter(|_| opens.counts(src, &s)) {
                 Some(m) => {
@@ -516,11 +485,6 @@ impl Status {
             self.members.insert(s, Arc::new(now));
         }
         self.of_source.entry(src).or_default().insert(s);
-        if class == SourceClass::Store {
-            self.lacking_fx.want((s, src));
-        } else {
-            self.unwant_lacking(src, s);
-        }
     }
 
     /// A connection holds the record at `src` now: its members are sources there.
@@ -528,16 +492,13 @@ impl Status {
         self.up.insert(src, up);
     }
 
-    /// No connection holds the record at `src`: it keeps its members, none a source. Nothing of
-    /// where its peer stood is kept: a report racing the drop is made again by the next
-    /// connection's Pull.
+    /// No connection holds the record at `src`: it keeps its members, none a source.
     pub fn released(&mut self, src: Source) {
         self.up.remove(&src);
     }
 
-    /// Member S of the record at `src` is a member no more: its lacking count goes.
+    /// Member S of the record at `src` is a member no more.
     fn drop_member(&mut self, s: Unit, src: Source) -> Option<SourceClass> {
-        self.unwant_lacking(src, s);
         if let Some(ids) = self.of_source.get_mut(&src) {
             ids.remove(&s);
             if ids.is_empty() {
@@ -560,11 +521,6 @@ impl Status {
         Some(class)
     }
 
-    fn unwant_lacking(&mut self, src: Source, s: Unit) {
-        self.lacking_fx.unwant(&(s, src));
-        self.lacking.remove(&(s, src));
-    }
-
     /// Member S of record `id`, which no connection holds, closed (`Moved::Gone`).
     pub fn gone(&mut self, id: crate::types::RecordId, s: Unit) {
         self.drop_member(s, Source::Record(id));
@@ -579,14 +535,13 @@ impl Status {
         self.released(src);
     }
 
-    /// Member S closed on `conn`. `at`: where the peer stood as it closed, counted for held
-    /// elsewhere at the next settle (its report and its close come in one step).
-    pub fn left(&mut self, s: Unit, conn: ConnId, at: LeftAt) {
-        let up = self.up.get(&at.src).copied().filter(|u| u.conn == conn);
-        let Some(class) = self.drop_member(s, at.src) else { return };
+    /// Member S of the source at `at` closed on `conn`: what it showed counts for held elsewhere at the next
+    /// settle still (what it showed and its close come in one step).
+    pub fn left(&mut self, s: Unit, conn: ConnId, at: Source) {
+        let up = self.up.get(&at).copied().filter(|u| u.conn == conn);
+        let Some(class) = self.drop_member(s, at) else { return };
         if let Some(u) = up {
-            let src = Src { class, at: at.src, node: u.node };
-            self.leaving.entry(s).or_default().insert(conn, (src, at));
+            self.leaving.entry(s).or_default().insert(conn, Src { class, at, node: u.node });
         }
     }
 
@@ -596,7 +551,6 @@ impl Status {
         self.clock.set(g.mono().0);
         let mut acted = false;
         self.sync_set(g)?;
-        self.count_lacking(g)?;
         acted |= self.held_elsewhere(g)?;
         self.leaving.clear();
         acted |= self.passes(g, pulls)?;
@@ -720,7 +674,7 @@ impl Status {
     }
 
     /// Own commit `c` came under followed S (`add`) or left it: one pair, whatever S holds.
-    fn own_moved(&mut self, s: Unit, c: CommitId, add: bool, moved: &mut BTreeSet<CommitId>) {
+    fn own_moved(&mut self, s: Unit, c: CommitId, add: bool) {
         let Some(own) = self.own.get_mut(&s) else { return };
         osis_base::costs::count("status: own commits taken", 1);
         let mut n = self.unheld.get(&s).copied().unwrap_or(0);
@@ -742,25 +696,6 @@ impl Status {
             self.untrack(&s, &c);
         }
         self.unheld.insert(s, n);
-        moved.insert(c);
-    }
-
-    /// Lacking counts per (S, source keeping S in a blind store): O(S's stamped entries) per change of
-    /// what that source showed or of S's entries here.
-    fn count_lacking(&mut self, g: &mut impl Ground) -> Result<()> {
-        for k in self.lacking_fx.due() {
-            let (s, at) = k;
-            self.work.lacking += 1;
-            let Some((_, n)) = self.lacking_fx.try_settle(&k, || {
-                let mut n = 0;
-                for b in g.stamped(&s)? {
-                    n += g.lacks(at, &s, &b)? as u64;
-                }
-                Ok::<_, crate::types::Error>(n)
-            })? else { continue };
-            self.lacking.insert(k, n);
-        }
-        Ok(())
     }
 
     /// Own commits under each read S, held elsewhere (§2); a self-removal sync is done waiting
@@ -782,7 +717,6 @@ impl Status {
                 }
             }
         }
-        let mut moved = BTreeSet::new();
         // the pairs that came or went since, each as it stands now, then the units followed
         // afresh, whole: a pair both give is taken once
         let feed = match self.own_feed.as_mut() {
@@ -794,7 +728,7 @@ impl Status {
         for (s, c) in touched {
             if self.own.contains_key(&s) {
                 let now = g.own_has(&s, &c);
-                self.own_moved(s, c, now, &mut moved);
+                self.own_moved(s, c, now);
             }
         }
         for s in std::mem::take(&mut self.own_new) {
@@ -807,7 +741,7 @@ impl Status {
             self.own.insert(s, BTreeSet::new());
             self.unheld.insert(s, 0);
             for c in now.iter() {
-                self.own_moved(s, *c, true, &mut moved);
+                self.own_moved(s, *c, true);
             }
         }
         for (s, c) in self.held_fx.due() {
@@ -816,7 +750,7 @@ impl Status {
             let r = self.held_fx.try_settle(&(s, c), || {
                 let srcs = || {
                     let now = sources_of(members, up, &s);
-                    now.into_iter().map(|(k, v)| (k, v, None)).chain(leaving.get(&s).into_iter().flatten().map(|(k, (v, at))| (*k, *v, Some(*at)))).collect()
+                    now.into_iter().chain(leaving.get(&s).into_iter().flatten().map(|(k, v)| (*k, *v))).collect()
                 };
                 held_at(g, &s, &c, srcs)
             });
@@ -832,16 +766,6 @@ impl Status {
             if changed {
                 let n = self.unheld.get(&s).copied().unwrap_or(0);
                 self.unheld.insert(s, if no { n + 1 } else { n.saturating_sub(1) });
-                moved.insert(c);
-            }
-        }
-        for c in moved {
-            let ids = self.by_commit.get(&c);
-            let held = ids.is_some_and(|ids| !ids.is_empty() && ids.iter().all(|s| self.held_pairs.contains(&(*s, c))));
-            if held {
-                self.held.insert(c);
-            } else {
-                self.held.remove(&c);
             }
         }
         // `by_commit` is no stamped read, but each change of a pair in it writes that pair of
@@ -864,7 +788,6 @@ impl Status {
             ids.remove(s);
             if ids.is_empty() {
                 self.by_commit.remove(c);
-                self.held.remove(c);
             }
         }
     }
@@ -1046,8 +969,7 @@ impl Status {
         let sources = srcs
             .iter()
             .map(|(c, src)| {
-                let lacking = self.lacking.get(&(*s, src.at)).copied().unwrap_or(0);
-                (*c, SourceStatus { src: *src, caught_up: net.caught_since(*c, s).is_some(), lacking, full: net.full(*c, s), refusing: net.refusing(src.at, s) })
+                (*c, SourceStatus { src: *src, caught_up: net.caught_since(*c, s).is_some(), full: net.full(*c, s), refusing: net.refusing(src.at, s) })
             })
             .collect();
         let unheld = match holding {
@@ -1076,13 +998,7 @@ impl Status {
     /// at once when no peer is to be waited for on it (`Opens::waited`), so a node alone waits for none; else
     /// `heard_out`.
     pub fn heard_out_or_alone(&self, opens: &Opens, s: &Unit, net: &impl Net) -> bool {
-        !opens.waited(s, |_, _| false) || self.heard_out(s, net)
-    }
-
-    /// Whether own commit `c` is held elsewhere under every read unit it has a body under
-    /// (§2); false while it has none here.
-    pub fn held(&self, c: &CommitId) -> bool {
-        self.held.contains(c)
+        !opens.waited(s) || self.heard_out(s, net)
     }
 
     /// Whether own commit `c` is held elsewhere under read unit `s` (§2); false while it has
@@ -1129,16 +1045,13 @@ impl Status {
 }
 
 /// Whether each of own commit `c`'s bodies under S is held at a source (§2), with the entries to
-/// record as held: an entry recorded held, or one
-/// a source holds present (`known`), or a reader
-/// reported a position at or past where this node's log first held it; else nothing S must hold (by read's verdict). A source holding it is
+/// record as held: an entry recorded held, or one a source holds present (`known`); else nothing S must hold (by
+/// read's verdict). A source holding it is
 /// recorded whatever the verdict: one that is may-hold only as this node may not log it (it lost
-/// access) still counts as held only there, for what reads the recorded mark (a leave). A store's position says nothing of an entry: it applies past what it refused for
-/// room or does not pull (unstamped), so a store counts by its stream alone. `sources` gives S's
-/// sources, asked only past the recorded check (a commit held elsewhere moves at no source joining
-/// or leaving), each with where it stood as it left, for one that left since the last settle (its
-/// stream's word still counts: a report and the close that follows it come in one step).
-fn held_at(g: &mut impl Ground, s: &Unit, c: &CommitId, sources: impl FnOnce() -> Vec<(ConnId, Src, Option<LeftAt>)>) -> Result<Held> {
+/// access) still counts as held only there, for what reads the recorded mark (a leave). `sources` gives S's
+/// sources, those that left since the last settle included, asked only past the recorded check (a commit held
+/// elsewhere moves at no source joining or leaving).
+fn held_at(g: &mut impl Ground, s: &Unit, c: &CommitId, sources: impl FnOnce() -> Vec<(ConnId, Src)>) -> Result<Held> {
     let mut sources = Some(sources);
     let mut srcs = Vec::new();
     let mut marks = Vec::new();
@@ -1156,60 +1069,35 @@ fn held_at(g: &mut impl Ground, s: &Unit, c: &CommitId, sources: impl FnOnce() -
 }
 
 /// `held_at` of one body; `srcs`: what `sources` gave, once asked.
-fn body_held_at(g: &mut impl Ground, s: &Unit, id: &BodyId, sources: &mut Option<impl FnOnce() -> Vec<(ConnId, Src, Option<LeftAt>)>>, srcs: &mut Vec<(ConnId, Src, Option<LeftAt>)>) -> Result<Held> {
-    let c = &id.commit;
+fn body_held_at(g: &mut impl Ground, s: &Unit, id: &BodyId, sources: &mut Option<impl FnOnce() -> Vec<(ConnId, Src)>>, srcs: &mut Vec<(ConnId, Src)>) -> Result<Held> {
     let must = match g.verdict(s, id) {
         Some(Verdict::Must) => true,
         Some(Verdict::May | Verdict::MustNot(_)) => false,
         Some(Verdict::Unjudged) | None => return Ok(Held::No),
     };
-    for (b, own) in carriers(g, s, id)? {
+    // the blobs that hold the body: this node's entries of it, then those it keeps no entry of (a source's own
+    // log of it)
+    let own = g.body_entries(s, id)?.into_iter().map(|b| (b, true));
+    let other = g.other_bodies(s, id)?.into_iter().map(|b| (b, false));
+    for (b, own) in own.chain(other).collect::<Vec<_>>() {
         if own && g.elsewhere(s, &b)? {
             return Ok(Held::Yes(Vec::new()));
         }
-        let first = if own { g.first_logged(s, &b)? } else { None };
         if let Some(f) = sources.take() {
             *srcs = f();
         }
         // a peer the roster gives nothing, as one that leaves by the same self-removal, holds nothing for those
         // who stay
         // (asked last: it moves with every connection)
-        for &(conn, src, left) in srcs.iter() {
-            if holds_entry(g, s, &b, first, conn, &src, left) && !g.leavers(s).contains(&conn) {
+        for (conn, src) in srcs.iter() {
+            if g.knows(src.at, *conn, s, &b) && !g.leavers(s).contains(conn) {
                 return Ok(Held::Yes(own.then_some(b).into_iter().collect()));
             }
         }
     }
     // what no other node may hold waits on none: a thing unit's entries past its role entries
     // are held only by a node reading its thing
-    Ok(if must && g.others_hold(s, c) { Held::No } else { Held::Yes(Vec::new()) })
-}
-
-/// The blobs that hold body `c` in an entry (spec/sync-status.md §2), each with
-/// whether S holds an entry of it here: this node's entries of `c` under S, then every other
-/// blob of `c` holding S's body. A source holding the body in an entry this node does not keep
-/// (its own stamped log, where this node keeps its unstamped one) holds it elsewhere by what it
-/// shows (`known`) alone: no position of this node's log stands for that entry.
-fn carriers(g: &mut impl Ground, s: &Unit, c: &BodyId) -> Result<Vec<(BlobId, bool)>> {
-    let own = g.body_entries(s, c)?.into_iter().map(|b| (b, true));
-    let other = g.other_bodies(s, c)?.into_iter().map(|b| (b, false));
-    Ok(own.chain(other).collect())
-}
-
-/// Whether source `src` on `conn` (with where it stood as it left, for one that left since the
-/// last settle) holds entry `b` of S, first logged here at `first`: shown present there
-/// (`known`), or reported by a reader at or past `first`.
-fn holds_entry(g: &mut impl Ground, s: &Unit, b: &BlobId, first: Option<Position>, conn: ConnId, src: &Src, left: Option<LeftAt>) -> bool {
-    // the position is read only where it can decide: a judgement it cannot move does not read it
-    if g.knows(src.at, conn, s, b) {
-        return true;
-    }
-    let Some(first) = first.filter(|_| src.class == SourceClass::Reader) else { return false };
-    let at = match left {
-        Some(l) => l.reported,
-        None => g.reported(conn, s),
-    };
-    at.is_some_and(|p| p >= first)
+    Ok(if must && g.others_hold(s, &id.commit) { Held::No } else { Held::Yes(Vec::new()) })
 }
 
 /// Whether self-revoke `c` is out (spec/keys.md §12 By its own self-revoke): under each S it has a body under

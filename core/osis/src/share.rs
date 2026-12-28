@@ -771,7 +771,7 @@ fn redeem_started<R>(db: &Osis, link: &osis_blob::Link, joiner: Tid, started: &m
 
 /// A redeem with no role on its target yet whose node stopped
 /// redeeming the link: it ended (`Invalid`), or the sharer never answered within the node's
-/// follow time (`Network`, `osis_sync::Policy::follow_link_ms`). `None` while it is redeemed.
+/// follow time (`Network`, `osis_sync::types::FOLLOW_LINK_MS`). `None` while it is redeemed.
 fn redeem_over<R>(db: &Osis, link: &osis_blob::Link) -> Option<Result<R>> {
     let k = match link {
         osis_blob::Link::Share(l) => l.k,

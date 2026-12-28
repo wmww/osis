@@ -453,7 +453,7 @@ impl Ground for Live<'_, '_> {
         self.cx.engine.holds_commit(c)
     }
     fn kept_at(&mut self, s: &Unit, at: &Source) -> bool {
-        self.streams.known().kept(*at, s)
+        self.source(s, at).is_some_and(|x| x.store)
     }
     fn shown_at(&mut self, s: &Unit, c: &BodyId) -> Result<BTreeSet<Source>> {
         let known = self.streams.known();

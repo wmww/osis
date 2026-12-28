@@ -164,14 +164,10 @@ impl osis_store::CipherStore for Inner {
         self.engine_tx(unreceived)
     }
 
-    /// S is pulled anew from every source (`N/` marked as a move of class is, over a mark of some sources
-    /// only), so the bodies it lacks are fetched again (spec/sync-judgement.md §4 Dropped bodies).
+    /// S is pulled anew from every source (`N/` marked as a move of class is), so the bodies it lacks are fetched again (spec/sync-judgement.md §4 Dropped bodies).
     fn refetch(&mut self, s: &crate::types::Unit) -> Res<()> {
         self.engine_tx(|t, env| {
-            let mark = rows::anew_key(s);
-            if !super::Store::anew_everywhere(t, s)? {
-                t.put_local(&mark, rows::ANEW_WHOLE, Shred::No)?;
-            }
+            t.put_local(&rows::anew_key(s), &[], Shred::No)?;
             env.mem.anew.wrote_added(s, true, true);
             Ok(())
         })
@@ -231,7 +227,6 @@ impl osis_store::CipherStore for Inner {
             total: self.total,
             room: self.room.clone(),
             room_fx: self.room_fx.clone(),
-            room_gone: self.room_gone.clone(),
             clock: self.clock.clone(),
             failed: self.failed,
         })

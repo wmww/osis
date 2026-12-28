@@ -71,7 +71,7 @@ Two nodes that each proved a node root to the other keep a **record** of each ot
 - **Record position**: `[incarnation, count]`, moving at each write the peer's copy rests on. Incarnations are 16 random bytes, drawn at the first such write after a store start. Each statement and answer carries its sender's position, and at Resume each side names the latest it has of the other's. Where a side is told a position its record never had, or is not told one it gave, as after a store was restored, both drop the record and find again.
 - **One record per pair**: when a connection takes a record, every other of that node root goes. Past `RECORD_BUDGET` the least recently used go. Nothing else is kept of a peer.
 - **Who the peer may be**, while it is away, is the key actors its record names, with the roles the grants held now still give them.
-- **Positions**: a cursor of a unit is tied to the source's log of it in the class it was shared in. It is dropped, and the unit read from the start, when either side's class of the unit changes, when the source began holding the unit again, or with the record. A unit no longer shared keeps its cursor while the connection lasts.
+- **Positions**: a cursor of a unit is tied to the source's log of it in the class it was shared in. It is dropped, and the unit read from the start, when the unit is shared no more or either side's class of it changes, when the source began holding the unit again, or with the record.
 
 ## 6. A role that ended
 A party that lost a role must hear of it, and a party refused by a node that lacks its newest grant must be able to show it. Both messages carry role commits, judged as any role commits are.

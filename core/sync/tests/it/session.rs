@@ -31,7 +31,7 @@ struct End {
 
 impl End {
     fn cx(&mut self) -> Cx<'_> {
-        Cx { engine: &mut self.engine, store: &mut self.store, now: self.now, mono: Mono(self.now.0), rng: &mut self.rng, out: &mut self.out, policy: &osis_sync::Policy { let_go: osis_sync::leave::LET_GO } }
+        Cx { engine: &mut self.engine, store: &mut self.store, now: self.now, mono: Mono(self.now.0), rng: &mut self.rng, out: &mut self.out }
     }
 
     fn node(&self) -> Option<Tid> {
@@ -410,7 +410,7 @@ fn routing_by_kind() {
     assert_eq!(req(Msg::Auth { id: 1, secret: None, session_id: [0; 16] }), Some(To::Port));
     assert_eq!(Incoming::Push(Msg::Unsub { id: 1, sub_id: 2 }).to(), None);
     assert_eq!(Incoming::Push(small_push()).to(), Some(To::Opens));
-    assert_eq!(Incoming::Push(Msg::Applied { cursor: osis_proto::Cursor::new(vec![1]).expect("cursor"), stored: true, anchor: None }).to(), Some(To::Streams));
+    assert_eq!(Incoming::Push(Msg::Applied { cursor: osis_proto::Cursor::new(vec![1]).expect("cursor"), anchor: None }).to(), Some(To::Streams));
     assert_eq!(Incoming::Proved.to(), Some(To::Opens));
 }
 

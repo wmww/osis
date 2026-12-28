@@ -409,7 +409,7 @@ impl Session {
     }
 
     /// The claims this node acted for when it proved on this connection (its Prove, or its
-    /// Proved), whether or not its policy sent their proofs; none before it proved, and on a
+    /// Proved); none before it proved, and on a
     /// client connection.
     pub fn acted_for(&self) -> Option<&Claims> {
         self.acted_for.as_ref()
@@ -624,24 +624,19 @@ impl Session {
     }
 
     /// This side's Prove (spec/sync-opens.md §2 Proof), the dialer's first and either's once it holds
-    /// a key actor it did not prove: its node's, then its links'; none where its policy proves nothing to this
-    /// peer (`Policy::identify`).
+    /// a key actor it did not prove: its node's, then its links'.
     pub fn prove(&mut self, cx: &mut Cx) {
         let Some(b) = self.binding else { return };
-        let identify = cx.policy.identify((self.proofs == Proofs::Done).then_some(&self.proven));
         let challenge = if self.dialer { b.listener_challenge } else { b.dialer_challenge };
-        let proofs = self.signed(cx, identify, !self.dialer, &challenge);
+        let proofs = self.signed(cx, !self.dialer, &challenge);
         self.send_request(None, Msg::Prove { id: 0, proofs });
     }
 
     /// This node's proofs over `challenge`, by `by_listener`, in proof order, at most
-    /// `MAX_PROOFS`; none unless `identify` (its policy). What it acts for is noted either way.
-    fn signed(&mut self, cx: &mut Cx, identify: bool, by_listener: bool, challenge: &[u8; 32]) -> Vec<Proof> {
+    /// `MAX_PROOFS`.
+    fn signed(&mut self, cx: &mut Cx, by_listener: bool, challenge: &[u8; 32]) -> Vec<Proof> {
         let provers = cx.engine.provers();
         self.acted_for = Some(claims(&provers));
-        if !identify {
-            return Vec::new();
-        }
         let listener = self.listener_key.0;
         provers.into_iter().take(MAX_PROOFS).map(|x| Prover { key: x.key, record: x.record }.sign(by_listener, challenge, &listener)).collect()
     }
@@ -697,8 +692,8 @@ impl Session {
         Ok(())
     }
 
-    /// The peer's Prove, its proofs judged. The dialer's first is answered with the listener's own, by its
-    /// policy (spec/sync-opens.md §1 Policy, §2 Proof); a later one, of either side, with none.
+    /// The peer's Prove, its proofs judged. The dialer's first is answered with the listener's own
+    /// (spec/sync-opens.md §2 Proof); a later one, of either side, with none.
     fn proved_to(&mut self, id: RequestId, proofs: Vec<Proof>, cx: &mut Cx, ins: &mut Vec<Incoming>) -> Result<(), Close> {
         let Some(b) = self.binding.filter(|_| self.proofs == Proofs::Done || !self.dialer && self.proofs == Proofs::Proving) else {
             self.answer(id, Msg::Error { id, code: Code::MALFORMED });
@@ -706,12 +701,9 @@ impl Session {
         };
         let challenge = if self.dialer { b.dialer_challenge } else { b.listener_challenge };
         let proven = self.judge(verified(proofs, self.dialer, &challenge, &b.listener_key));
-        if !cx.policy.sync_with(&proven) {
-            return Err(Close("policy"));
-        }
         let proofs = match self.proofs {
             Proofs::Done => Default::default(),
-            _ => self.signed(cx, cx.policy.identify(Some(&proven)), true, &b.dialer_challenge),
+            _ => self.signed(cx, true, &b.dialer_challenge),
         };
         self.proven = proven;
         self.proofs = Proofs::Done;
@@ -756,9 +748,6 @@ impl Session {
             (32, Msg::Proved { proofs, .. }) => {
                 let Some(b) = self.binding else { return Ok(()) };
                 self.proven = self.judge(verified(proofs, true, &b.dialer_challenge, &b.listener_key));
-                if !cx.policy.sync_with(&self.proven) {
-                    return Err(Close("policy"));
-                }
                 self.proofs = Proofs::Done;
                 ins.push(Incoming::Proved);
             }

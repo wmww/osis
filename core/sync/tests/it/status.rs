@@ -1,5 +1,5 @@
 //! Status (spec/sync-status.md) on a fake ground: streams' caught up, full and refusals, opens'
-//! reported positions and records, read's verdicts, the store's own entries and the engine's
+//! records, read's verdicts, the store's own entries and the engine's
 //! own commits, self-removals and wanted passes, each a stamped value, so `Status` follows them
 //! as in a node. Sources come and go as opens' `Moved` would bring them (`joined`, `left`).
 
@@ -12,7 +12,7 @@ use osis_sync::Result;
 use osis_sync::read::Verdict;
 use osis_sync::status::{Ground, Net, Src, Status, Up};
 use osis_sync::store::Source;
-use osis_sync::types::{ConnId, Position, RecordId, Scope, SourceClass, Waiting};
+use osis_sync::types::{ConnId, RecordId, Scope, SourceClass, Waiting};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -70,9 +70,7 @@ struct Fake {
     caught: Stamped<(ConnId, Unit), Time>,
     full: StampedSet<(ConnId, Unit)>,
     refused: StampedSet<(Source, Unit, BlobId)>,
-    stamped: Stamped<Unit, Vec<BlobId>>,
     knows: StampedSet<(Source, Unit, BlobId)>,
-    reported: Stamped<(ConnId, Unit), Position>,
     records: Stamped<Unit, BTreeSet<RecordId>>,
     own: StampedSet<(Unit, CommitId)>,
     removals: Stamped<(), Arc<BTreeSet<CommitId>>>,
@@ -83,7 +81,6 @@ struct Fake {
     second_entries: Stamped<(Unit, CommitId), Vec<BlobId>>,
     /// Blobs holding a commit's body under a unit that it holds no entry of (`other_bodies`).
     others: Stamped<(Unit, CommitId), Vec<BlobId>>,
-    first: Stamped<(Unit, BlobId), Position>,
     elsewhere: StampedSet<(Unit, BlobId)>,
     /// Units some peer other than this account's own nodes is to be waited for on (opens'
     /// `waited`).
@@ -102,8 +99,6 @@ struct Fake {
     passes: Vec<(Unit, u64)>,
     /// The pass starts kept durably (`set_pass_begun`): what a restart keeps.
     begun: BTreeMap<Unit, Time>,
-    /// Calls to `stamped` (lacking counts taken).
-    stamped_reads: u64,
     /// The engine's `stranded` per read S.
     strandings: Stamped<Unit, BTreeSet<Tid>>,
     /// Each S this node became stranded on (`stranded_now`: a notification).
@@ -151,18 +146,8 @@ impl Ground for Fake {
     fn synced(&mut self, s: &Unit) -> Option<Holding> {
         self.set.get(s).copied()
     }
-    fn stamped(&mut self, s: &Unit) -> Result<Vec<BlobId>> {
-        self.stamped_reads += 1;
-        Ok(self.stamped.get(s).cloned().unwrap_or_default())
-    }
     fn knows(&self, at: Source, _conn: ConnId, s: &Unit, b: &BlobId) -> bool {
         self.knows.contains(&(at, *s, *b))
-    }
-    fn lacks(&mut self, at: Source, s: &Unit, b: &BlobId) -> Result<bool> {
-        Ok(!self.knows.contains(&(at, *s, *b)))
-    }
-    fn reported(&self, conn: ConnId, s: &Unit) -> Option<Position> {
-        self.reported.get(&(conn, *s)).copied()
     }
     fn records_holding(&mut self, s: &Unit) -> Result<BTreeSet<RecordId>> {
         Ok(self.records.get(s).cloned().unwrap_or_default())
@@ -197,9 +182,6 @@ impl Ground for Fake {
     }
     fn other_bodies(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BlobId>> {
         Ok(self.others.get(&(*s, c.commit)).filter(|_| c.ends.is_none()).cloned().unwrap_or_default())
-    }
-    fn first_logged(&mut self, s: &Unit, b: &BlobId) -> Result<Option<Position>> {
-        Ok(self.first.get(&(*s, *b)).copied())
     }
     fn elsewhere(&mut self, s: &Unit, b: &BlobId) -> Result<bool> {
         Ok(self.elsewhere.contains(&(*s, *b)))
@@ -318,11 +300,21 @@ impl T {
         self.st.of(&s, &self.g).is_some_and(|x| x.synced())
     }
 
-    /// Own commit `c` under S, must-hold, logged as `b` first at position `pos`.
-    fn own(&mut self, s: Unit, c: CommitId, b: BlobId, pos: Position) {
+    /// Whether own commit `c` is held elsewhere under S.
+    fn held(&self, c: CommitId) -> bool {
+        self.st.held_under(&S, &c)
+    }
+
+    /// The source at record `r` shows blob `b` under `s`.
+    fn shows(&mut self, r: RecordId, s: Unit, b: BlobId) {
+        self.g.knows.insert((Source::Record(r), s, b));
+        self.settle();
+    }
+
+    /// Own commit `c` under S, must-hold, logged as `b`.
+    fn own(&mut self, s: Unit, c: CommitId, b: BlobId) {
         self.g.verdicts.insert((s, c), Verdict::Must);
         self.g.entries.insert((s, c), vec![b]);
-        self.g.first.insert((s, b), pos);
         self.g.own.insert((s, c));
         self.settle();
     }
@@ -342,8 +334,7 @@ fn unconnected_is_never_synced() {
     assert_eq!(t.st.all(&t.g).len(), 2);
 }
 
-// spec/sync-status.md §1 (heard out): S is heard out when every source is caught up; readers are
-// counted by identity, never by connection.
+// spec/sync-status.md §1 (heard out): S is heard out when every source is caught up.
 #[test]
 fn heard_out_when_every_source_caught_up() {
     let mut t = T::new(&[(S, Holding::Read)]);
@@ -354,8 +345,6 @@ fn heard_out_when_every_source_caught_up() {
     assert!(!t.heard_out(S), "one source not caught up");
     t.caught(B, S, 0);
     assert!(t.heard_out(S));
-    let st = t.st.of(&S, &t.g).unwrap();
-    assert_eq!(st.readers(), [tid(1)].into(), "two connections of one account: one reader");
     t.release(A);
     t.release(B);
     t.settle();
@@ -363,7 +352,7 @@ fn heard_out_when_every_source_caught_up() {
 }
 
 // spec/sync-status.md §1 (full or refusing): a full or refusing source is named and not waited
-// on; it counts as lacking what it lacks.
+// on.
 #[test]
 fn full_or_refusing_source_named_not_waited_on() {
     let mut t = T::new(&[(S, Holding::Read)]);
@@ -386,77 +375,20 @@ fn full_or_refusing_source_named_not_waited_on() {
     assert!(!t.heard_out(S), "only a refusing source");
 }
 
-// spec/sync-status.md §1 (lacks): a source lacks an entry only for what it would pull: a source
-// keeping S in a blind store the stamped entries here its stream did not show; a reader nothing. The count
-// follows what the source shows.
+// spec/sync-status.md §2 (held elsewhere): what a source showed counts though it closes S in the same step, as a
+// peer applying this node's self-removal does; nothing it shows counts after.
 #[test]
-fn lacking_counted_by_what_a_source_pulls() {
-    let mut t = T::new(&[(S, Holding::Read)]);
-    t.g.stamped.insert(S, vec![blob(1), blob(2), blob(3)]);
-    t.join(S, A, reader(RA, 1));
-    t.join(S, B, store(RB));
-    t.g.knows.insert((Source::Record(RB), S, blob(1)));
-    t.settle();
-    let st = t.st.of(&S, &t.g).unwrap();
-    assert_eq!((st.sources[&A].lacking, st.sources[&B].lacking), (0, 2));
-    t.g.knows.insert((Source::Record(RB), S, blob(2)));
-    t.settle();
-    assert_eq!(t.st.of(&S, &t.g).unwrap().sources[&B].lacking, 1);
-    let reads = t.g.stamped_reads;
-    t.settle();
-    t.at(5);
-    assert_eq!(t.g.stamped_reads, reads, "nothing taken again while nothing moved");
-}
-
-// spec/sync-status.md §1 (lacks), spec/sync.md §2 (work in proportion to change): a store
-// source's lacking count is kept per record: its connection letting the record go and another
-// taking it count nothing again; S leaving the record (also while no connection holds it), or the
-// record going, lets it go.
-#[test]
-fn lacking_is_kept_per_record_across_connections() {
-    let mut t = T::new(&[(S, Holding::Read)]);
-    t.g.stamped.insert(S, vec![blob(1), blob(2)]);
-    t.join(S, B, store(RB));
-    t.settle();
-    let reads = t.g.stamped_reads;
-    t.release(B);
-    t.join(S, ConnId(3), store(RB));
-    t.settle();
-    assert_eq!(t.g.stamped_reads, reads, "a reconnect counts nothing again");
-    assert_eq!(t.st.of(&S, &t.g).unwrap().sources[&ConnId(3)].lacking, 2);
-    t.st.record_gone(RB);
-    t.g.stamped.insert(S, vec![blob(1)]);
-    t.settle();
-    assert_eq!(t.g.stamped_reads, reads, "the record gone: counted no more");
-    // S leaves the record while no connection holds it
-    t.join(S, ConnId(4), store(RB));
-    t.settle();
-    let reads = t.g.stamped_reads;
-    t.release(ConnId(4));
-    t.st.gone(RB, S);
-    t.g.stamped.insert(S, vec![blob(2)]);
-    t.settle();
-    assert_eq!(t.g.stamped_reads, reads, "S gone from the record: counted no more");
-}
-
-// spec/sync-status.md §2 (held elsewhere: a report from a source): a reader's report and the
-// close that follows it in one step (a peer applying this node's self-removal closes S toward it at
-// once: its credential no longer admissible) still count: the source's position as it left is judged at the
-// next settle, then nothing of it is kept.
-#[test]
-fn a_report_counts_when_its_source_leaves_in_the_same_step() {
-    use osis_sync::opens::LeftAt;
+fn what_a_source_showed_counts_as_it_leaves() {
     let mut t = T::new(&[(S, Holding::Read)]);
     t.join(S, A, reader(RA, 1));
-    t.own(S, cid(1), blob(1), 5);
-    t.own(S, cid(2), blob(2), 7);
-    t.st.left(S, A, LeftAt { src: Source::Record(RA), reported: Some(6), forgot: false });
+    t.own(S, cid(1), blob(1));
+    t.own(S, cid(2), blob(2));
+    t.g.knows.insert((Source::Record(RA), S, blob(1)));
+    t.st.left(S, A, Source::Record(RA));
     t.settle();
-    assert!(t.st.held(&cid(1)), "reported at 6 as it left");
-    assert!(!t.st.held(&cid(2)), "first logged at 7, past the report");
-    t.st.left(S, B, LeftAt { src: Source::Record(RB), reported: Some(9), forgot: false });
-    t.settle();
-    assert!(!t.st.held(&cid(2)), "a leave of no source counts for nothing");
+    assert!(t.held(cid(1)) && !t.held(cid(2)));
+    t.shows(RA, S, blob(2));
+    assert!(!t.held(cid(2)), "no source any more");
 }
 
 // spec/sync-status.md §3 (wait_synced: each of this node's own commits under S held elsewhere):
@@ -466,36 +398,32 @@ fn an_own_commit_come_and_gone_between_settles_counts_nothing() {
     let mut t = T::new(&[(S, Holding::Read)]);
     t.join(S, A, reader(RA, 1));
     t.caught(A, S, 0);
-    t.own(S, cid(1), blob(1), 5);
+    t.own(S, cid(1), blob(1));
     t.g.own.insert((S, cid(2)));
     t.g.own.remove(&(S, cid(2)));
     t.settle();
     assert_eq!(t.st.of(&S, &t.g).unwrap().unheld, Some(1));
 }
 
-// spec/sync-status.md §2 (held elsewhere): an own commit is held elsewhere once a source's stream
-// showed its entry or a source reported a position at or past where this node's log first held
-// it (shown: `store_source_counts_by_its_stream`); the report is recorded on the entry and
-// outlives the source's connection.
+// spec/sync-status.md §2 (held elsewhere): an own commit is held elsewhere once a source shows its entry, a
+// reader or a store alike, and not by being caught up; it is recorded on the entry and outlives the connection.
 #[test]
-fn own_commit_held_elsewhere_by_report() {
-    let mut t = T::new(&[(S, Holding::Read)]);
-    t.join(S, A, reader(RA, 1));
-    t.caught(A, S, 0);
-    t.own(S, cid(1), blob(1), 5);
-    assert_eq!(t.st.of(&S, &t.g).unwrap().unheld, Some(1));
-    assert!(!t.wait(S) && !t.st.held(&cid(1)), "heard out, but its own commit is only here");
-    t.g.reported.insert((A, S), 4);
-    t.settle();
-    assert!(!t.st.held(&cid(1)), "a report below where the log first held it");
-    t.g.reported.insert((A, S), 5);
-    t.settle();
-    assert!(t.st.held(&cid(1)) && t.wait(S));
-    assert!(t.g.elsewhere.contains(&(S, blob(1))), "recorded on the entry");
-    t.release(A);
-    t.g.reported.remove(&(A, S));
-    t.settle();
-    assert!(t.st.held(&cid(1)), "the record outlives the source");
+fn own_commit_held_elsewhere_once_shown() {
+    for (r, src) in [(RA, reader(RA, 1)), (RB, store(RB))] {
+        let mut t = T::new(&[(S, Holding::Read)]);
+        t.join(S, A, src);
+        t.caught(A, S, 0);
+        t.own(S, cid(1), blob(1));
+        assert_eq!(t.st.of(&S, &t.g).unwrap().unheld, Some(1));
+        assert!(!t.wait(S) && !t.held(cid(1)), "heard out, but its own commit is only here");
+        t.shows(r, S, blob(1));
+        assert!(t.held(cid(1)) && t.wait(S));
+        assert!(t.g.elsewhere.contains(&(S, blob(1))), "recorded on the entry");
+        t.release(A);
+        t.g.knows.remove(&(Source::Record(r), S, blob(1)));
+        t.settle();
+        assert!(t.held(cid(1)), "the record outlives the source");
+    }
 }
 
 // spec/sync-status.md §2, spec/sync-judgement.md §1 Bodies: a commit whose deltas end at two times is
@@ -507,34 +435,13 @@ fn a_commit_of_two_bodies_is_held_once_both_are() {
     t.caught(A, S, 0);
     t.g.second.insert((S, cid(1)), Time(9_000));
     t.g.second_entries.insert((S, cid(1)), vec![blob(2)]);
-    t.own(S, cid(1), blob(1), 5);
+    t.own(S, cid(1), blob(1));
     t.g.knows.insert((Source::Record(RA), S, blob(1)));
     t.settle();
-    assert!(!t.st.held(&cid(1)), "the other body is only here");
+    assert!(!t.held(cid(1)), "the other body is only here");
     t.g.knows.insert((Source::Record(RA), S, blob(2)));
     t.settle();
-    assert!(t.st.held(&cid(1)) && [1, 2].iter().all(|b| t.g.elsewhere.contains(&(S, blob(*b)))));
-}
-
-// spec/sync-status.md §2 (never one keeping S in a blind store): a store source: a source keeping S in a blind store holds a writer's entry once
-// its stream shows it; its reported position says nothing (it applies past what it refused for
-// room or does not pull), so a writer's wait ends on its stream alone.
-#[test]
-fn store_source_counts_by_its_stream() {
-    let mut t = T::new(&[(S, Holding::Read)]);
-    t.join(S, B, store(RB));
-    t.caught(B, S, 0);
-    t.own(S, cid(1), blob(1), 3);
-    t.g.full.insert((B, S));
-    t.g.reported.insert((B, S), 10);
-    t.settle();
-    assert!(!t.st.held(&cid(1)), "a full store applied past it");
-    t.g.full.remove(&(B, S));
-    t.settle();
-    assert!(!t.st.held(&cid(1)) && !t.wait(S), "its position alone");
-    t.g.knows.insert((Source::Record(RB), S, blob(1)));
-    t.settle();
-    assert!(t.st.held(&cid(1)) && t.wait(S), "its stream shows it");
+    assert!(t.held(cid(1)) && [1, 2].iter().all(|b| t.g.elsewhere.contains(&(S, blob(*b)))));
 }
 
 // spec/sync-status.md §2 (what no other node may hold): an own commit's body under S that no
@@ -545,16 +452,16 @@ fn a_body_no_other_node_may_hold_is_held() {
     let mut t = T::new(&[(S, Holding::Read)]);
     t.join(S, B, Src { class: SourceClass::Store, at: Source::Record(RB), node: None });
     t.caught(B, S, 0);
-    t.own(S, cid(1), blob(1), 3);
+    t.own(S, cid(1), blob(1));
     t.settle();
-    assert!(!t.st.held(&cid(1)) && !t.wait(S), "it never shows it");
+    assert!(!t.held(cid(1)) && !t.wait(S), "it never shows it");
     t.g.unheld_by_others.insert((S, cid(1)));
     t.settle();
-    assert!(t.st.held(&cid(1)) && t.wait(S), "nobody else may hold it");
+    assert!(t.held(cid(1)) && t.wait(S), "nobody else may hold it");
     assert!(!t.g.elsewhere.contains(&(S, blob(1))), "no source holds it: nothing is recorded");
     t.g.unheld_by_others.remove(&(S, cid(1)));
     t.settle();
-    assert!(!t.st.held(&cid(1)) && !t.wait(S), "a reader may hold it again");
+    assert!(!t.held(cid(1)) && !t.wait(S), "a reader may hold it again");
 }
 
 // spec/sync-status.md §3 (`wait_synced`: each own commit under S held elsewhere): S's class here
@@ -566,7 +473,7 @@ fn own_commits_taken_afresh_count_once() {
     let mut t = T::new(&[(S, Holding::Read)]);
     t.join(S, A, reader(RA, 1));
     t.caught(A, S, 0);
-    t.own(S, cid(1), blob(1), 3);
+    t.own(S, cid(1), blob(1));
     t.g.knows.insert((Source::Record(RA), S, blob(1)));
     t.settle();
     assert!(t.wait(S), "held elsewhere");
@@ -582,43 +489,28 @@ fn own_commits_taken_afresh_count_once() {
 #[test]
 fn nothing_to_hold_is_held() {
     let mut t = T::new(&[(S, Holding::Read)]);
-    t.own(S, cid(1), blob(1), 1);
-    assert!(!t.st.held(&cid(1)));
+    t.own(S, cid(1), blob(1));
+    assert!(!t.held(cid(1)));
     t.g.verdicts.insert((S, cid(1)), Verdict::May);
     t.settle();
-    assert!(t.st.held(&cid(1)));
+    assert!(t.held(cid(1)));
 }
 
-// spec/sync-status.md §2 (By a source's report: recorded whatever it judges the commit must hold
-// now): a may-hold or must-not-hold own commit counts held for status at once, but its entry is
-// recorded held elsewhere, which a leave reads, by the same evidence as a must-hold one: a store's
-// position and a report below where the log first held it record nothing; a reader's report at
-// or past it, or a stream showing it, does.
+// spec/sync-status.md §2: an own commit S need not hold counts held for status at once, but its entry is recorded
+// held elsewhere, which a leave reads, only once a source shows it.
 #[test]
 fn may_hold_commit_recorded_only_by_a_source_holding_it() {
     for v in [Verdict::May, Verdict::MustNot(osis_sync::read::Why::OutsideRequired)] {
         let mut t = T::new(&[(S, Holding::Read)]);
         t.join(S, A, reader(RA, 1));
-        t.join(S, B, store(RB));
         t.caught(A, S, 0);
-        t.caught(B, S, 0);
-        t.own(S, cid(1), blob(1), 5);
-        t.own(S, cid(2), blob(2), 10);
-        for c in [1, 2] {
-            t.g.verdicts.insert((S, cid(c)), v.clone());
-        }
-        t.g.reported.insert((A, S), 4);
-        t.g.reported.insert((B, S), 9);
+        t.own(S, cid(1), blob(1));
+        t.g.verdicts.insert((S, cid(1)), v.clone());
         t.settle();
-        assert!(t.st.held(&cid(1)) && t.st.held(&cid(2)), "{v:?}: nothing S must hold");
+        assert!(t.held(cid(1)), "{v:?}: nothing S must hold");
         assert!(t.g.elsewhere.is_empty(), "{v:?}: recorded with no source holding it");
-        t.g.reported.insert((A, S), 9);
-        t.settle();
-        assert!(t.g.elsewhere.contains(&(S, blob(1))), "{v:?}: a reader reported past it");
-        assert!(!t.g.elsewhere.contains(&(S, blob(2))), "{v:?}: logged past the reader's report");
-        t.g.knows.insert((Source::Record(RB), S, blob(2)));
-        t.settle();
-        assert!(t.g.elsewhere.contains(&(S, blob(2))), "{v:?}: a stream shows it");
+        t.shows(RA, S, blob(1));
+        assert!(t.g.elsewhere.contains(&(S, blob(1))), "{v:?}: a source shows it");
     }
 }
 
@@ -857,23 +749,21 @@ fn pass_begun_before_the_moment_counts_for_nothing() {
 
 // spec/sync-status.md §2 (held elsewhere): a peer counts for a self-removal only where a thing it proved holds a role on
 // the thing left with the leave applied. The account's other node, leaving by the same commit,
-// reports past it and counts nothing; a staying reader's report does. Roles-model leave, control
+// shows it and counts nothing; a staying reader's showing does. Roles-model leave, control
 // `-any-source`.
 #[test]
-fn a_leave_reported_only_by_a_leaving_peer_is_not_held_elsewhere() {
+fn a_leave_held_only_by_a_leaving_peer_is_not_held_elsewhere() {
     let mut t = T::new(&[(S, Holding::Read)]);
     t.g.leavers.insert(S, [A].into());
     t.join(S, A, reader(RA, 1));
     t.join(S, B, reader(RB, 2));
     t.caught(A, S, 0);
     t.caught(B, S, 0);
-    t.own(S, cid(1), blob(1), 5);
-    t.g.reported.insert((A, S), 9);
-    t.settle();
-    assert!(!t.st.held(&cid(1)), "the leaving peer's report holds nothing");
-    t.g.reported.insert((B, S), 9);
-    t.settle();
-    assert!(t.st.held(&cid(1)), "a staying peer's does");
+    t.own(S, cid(1), blob(1));
+    t.shows(RA, S, blob(1));
+    assert!(!t.held(cid(1)), "the leaving peer holds nothing for those who stay");
+    t.shows(RB, S, blob(1));
+    assert!(t.held(cid(1)), "a staying peer's does");
 }
 // spec/sync-status.md §3 (wait): `wait` ends when every unit in scope is heard out with its own
 // commits held elsewhere, or shared by no peer; never while one a peer shares is unconnected.
@@ -911,54 +801,33 @@ fn a_wait_on_a_stranded_unit_fails() {
     assert_eq!(t.st.wait(&t.g, Scope::Thing(tid(1)), |_| Ok(vec![u]), |s| t.g.shared.contains(s)), Waiting::Pending, "not stranded: unconnected");
 }
 
-/// Work for one source's report on one own commit, at `n` units each with a source and an
+/// Own commits judged as one source shows one, at `n` units each with a source and an
 /// own commit not held.
-fn work_for_one_report(n: u32) -> (u64, u64) {
+fn work_for_one_shown(n: u32) -> u64 {
     let ids: Vec<(Unit, Holding)> = (0..n).map(|i| (sid(i), Holding::Read)).collect();
     let mut t = T::new(&ids);
     for (i, (s, _)) in ids.iter().enumerate() {
         let mut r = [0x50; 16];
         r[..8].copy_from_slice(&(i as u64).to_le_bytes());
         t.join(*s, ConnId(100 + i as u64), reader(r, 1));
-        t.own(*s, cid(1 + (i % 200) as u8), blob(i as u8), 3);
+        t.own(*s, cid(1 + (i % 200) as u8), blob(i as u8));
     }
     let before = t.st.work();
-    let reads = t.g.stamped_reads;
     t.at(50);
     assert_eq!(t.st.work(), before, "nothing per unit while idle");
-    t.g.reported.insert((ConnId(100), sid(0)), 9);
-    t.settle();
-    let after = t.st.work();
-    (after.commits - before.commits, t.g.stamped_reads - reads)
+    let mut r = [0x50; 16];
+    r[..8].copy_from_slice(&0u64.to_le_bytes());
+    t.shows(r, sid(0), blob(0));
+    t.st.work().commits - before.commits
 }
 
-// spec/sync-status.md §2: work follows change: one report judges the commits that read it, at n
+// spec/sync-status.md §2: work follows change: one entry shown judges the commits that read it, at n
 // and at 10n units alike, and nothing moves while idle.
 #[test]
 fn work_follows_change() {
-    let (c1, l1) = work_for_one_report(10);
-    let (c10, l10) = work_for_one_report(100);
-    assert_eq!((c1, l1), (c10, l10));
+    let (c1, c10) = (work_for_one_shown(10), work_for_one_shown(100));
+    assert_eq!(c1, c10);
     assert!((1..=2).contains(&c1), "{c1}");
-}
-
-// spec/sync-status.md §2, spec/sync.md §2 (work in proportion to change): a source whose stream
-// shows a commit's entry holds it there whatever it reports, so a report judges no commit it shows
-// again (failed with each report on a connection judging again every commit shown there).
-#[test]
-fn a_report_judges_no_commit_its_source_shows() {
-    let mut t = T::new(&[(S, Holding::Read)]);
-    t.join(S, A, reader(RA, 1));
-    t.g.verdicts.insert((S, cid(1)), Verdict::Must);
-    t.g.others.insert((S, cid(1)), vec![blob(1)]);
-    t.g.knows.insert((Source::Record(RA), S, blob(1)));
-    t.g.own.insert((S, cid(1)));
-    t.settle();
-    assert!(t.st.held(&cid(1)), "shown at A");
-    let before = t.st.work().commits;
-    t.g.reported.insert((A, S), 9);
-    t.settle();
-    assert_eq!(t.st.work().commits, before, "own commits judged for a report");
 }
 
 /// Own commits judged for held elsewhere when a second source of S joins and leaves, with `n`
@@ -967,10 +836,10 @@ fn work_for_a_source_flip(n: u8) -> u64 {
     let mut t = T::new(&[(S, Holding::Read)]);
     t.join(S, A, reader(RA, 1));
     for i in 0..n {
-        t.own(S, cid(1 + i), blob(1 + i), 1);
+        t.own(S, cid(1 + i), blob(1 + i));
         t.g.elsewhere.insert((S, blob(1 + i)));
     }
-    t.own(S, cid(200), blob(200), 1);
+    t.own(S, cid(200), blob(200));
     t.settle();
     assert_eq!(t.st.of(&S, &t.g).unwrap().unheld, Some(1));
     let before = t.st.work().commits;
@@ -990,14 +859,13 @@ fn a_source_flip_judges_only_the_unheld() {
     assert!(a >= 1, "the unheld commit is judged again");
 }
 
-/// A node reading `ids` with self-removal `c` under each, logged as blob 1 at position 1.
+/// A node reading `ids` with self-removal `c` under each, logged as blob 1.
 fn removal_under(ids: &[Unit], c: CommitId) -> T {
     let mut t = T::new(&ids.iter().map(|s| (*s, Holding::Read)).collect::<Vec<_>>());
     t.g.removals.insert((), Arc::new([c].into()));
     for s in ids {
         t.g.verdicts.insert((*s, c), Verdict::Must);
         t.g.entries.insert((*s, c), vec![blob(1)]);
-        t.g.first.insert((*s, blob(1)), 1);
         t.g.own.insert((*s, c));
     }
     t
@@ -1009,7 +877,7 @@ fn removal_under(ids: &[Unit], c: CommitId) -> T {
 fn self_removal_no_peer_shares_done_at_once() {
     let mut t = removal_under(&[S], cid(1));
     t.settle();
-    assert!(!t.st.held(&cid(1)), "held nowhere");
+    assert!(!t.held(cid(1)), "held nowhere");
     assert_eq!(t.g.told_held, vec![cid(1)]);
 }
 
@@ -1035,8 +903,7 @@ fn self_removal_waits_while_a_peer_shares() {
     t.at(1_000_000);
     assert!(t.g.told_held.is_empty(), "waits for the away peer, however long");
     t.join(S, B, reader(RB, 2));
-    t.g.reported.insert((B, S), 1);
-    t.settle();
+    t.shows(RB, S, blob(1));
     assert_eq!(t.g.told_held, vec![cid(1)]);
     // the record goes: nobody left to take it
     let mut t = removal_under(&[S], cid(1));
@@ -1057,9 +924,8 @@ fn self_removal_waits_for_a_leaving_peer_to_be_told() {
     t.g.leavers.insert(S, [A].into());
     t.join(S, A, reader(RA, 1));
     t.join(S, B, reader(RB, 2));
-    t.g.reported.insert((B, S), 1);
-    t.settle();
-    assert!(t.st.held(&cid(1)), "held at the staying reader");
+    t.shows(RB, S, blob(1));
+    assert!(t.held(cid(1)), "held at the staying reader");
     assert!(t.g.told_held.is_empty(), "the leaving peer was not told yet");
     t.g.leavers.insert(S, BTreeSet::new());
     t.settle();
@@ -1068,8 +934,7 @@ fn self_removal_waits_for_a_leaving_peer_to_be_told() {
 
 // spec/sync-status.md §2 (held elsewhere: the parts S must hold in an entry at a source): a
 // source holding the body in another entry (its stamped log, where this node keeps its own
-// unstamped one) holds it once its stream shows that entry; a report past this node's log
-// position stands for no entry this node does not hold, and nothing is recorded on it.
+// unstamped one) holds it once its stream shows that entry, and nothing is recorded, as this node holds no entry of it.
 #[test]
 fn a_self_removal_held_in_another_entry_is_held_elsewhere() {
     let mut t = removal_under(&[S], cid(1));
@@ -1093,8 +958,7 @@ fn self_removal_judged_per_unit() {
     t.g.shared.insert(S);
     t.g.shared.insert(u);
     t.join(S, A, reader(RA, 2));
-    t.g.reported.insert((A, S), 1);
-    t.settle();
+    t.shows(RA, S, blob(1));
     assert!(t.g.told_held.is_empty(), "held under S, u shared and not held");
     t.g.shared.remove(&u);
     t.settle();
@@ -1219,18 +1083,16 @@ fn a_stranding_resealed_in_its_pass_tells_nothing() {
 }
 
 /// What one reconnect of a record holding `n` units moves in status: members moved (the
-/// named counter) and lacking counts taken again.
-fn reconnect_of(n: u32) -> (u64, u64) {
+/// named counter).
+fn reconnect_of(n: u32) -> u64 {
     let ids: Vec<(Unit, Holding)> = (0..n).map(|i| (sid(i), Holding::Read)).collect();
     let mut t = T::new(&ids);
     for (s, _) in &ids {
-        t.g.stamped.insert(*s, vec![blob(1)]);
         t.join(*s, B, store(RB));
     }
     t.release(B);
     t.settle();
     osis_base::costs::take();
-    let lacking = t.st.work().lacking;
     t.st.taken(Source::Record(RB), Up { conn: ConnId(3), node: None });
     t.on.insert(ConnId(3), Source::Record(RB));
     t.settle();
@@ -1238,19 +1100,17 @@ fn reconnect_of(n: u32) -> (u64, u64) {
     for (s, _) in &ids {
         let st = t.st.of(s, &t.g).unwrap();
         assert_eq!(st.sources.keys().copied().collect::<Vec<_>>(), vec![ConnId(3)], "the record's members are sources on the new connection");
-        assert_eq!(st.sources[&ConnId(3)].lacking, 1, "its lacking count kept");
     }
-    (moved, t.st.work().lacking - lacking)
+    moved
 }
 
 // spec/sync-status.md §1 (sources: the peers with S open on a connection up now), spec/sync.md §2
 // (work in proportion to change): a kept record's members are followed per record; a connection
 // taking it makes each a source on that connection by one fact (the record's connection), moving
-// no member and counting no lacking again, at n and 10n units.
+// no member, at n and 10n units.
 #[test]
 fn a_reconnect_moves_no_member() {
-    assert_eq!(reconnect_of(3), (0, 0));
-    assert_eq!(reconnect_of(30), (0, 0));
+    assert_eq!((reconnect_of(3), reconnect_of(30)), (0, 0));
 }
 
 // spec/sync-status.md §1 (caught up): on the connection S is open on, caught up stays per
@@ -1268,23 +1128,4 @@ fn a_taken_record_is_caught_up_per_connection() {
     assert!(!t.heard_out(S), "the new connection's stream has said nothing yet");
     t.caught(ConnId(3), S, 0);
     assert!(t.heard_out(S));
-}
-
-// spec/sync-status.md §2 (held elsewhere: reported by a source): a member closing counts where
-// its peer stood as it closed (its report and close come in one step); a connection letting the
-// record go keeps nothing of its reports: the next connection's Pull reports again.
-#[test]
-fn a_release_keeps_no_report() {
-    let mut t = T::new(&[(S, Holding::Read)]);
-    t.join(S, A, reader(RA, 1));
-    t.own(S, cid(1), blob(1), 5);
-    t.g.reported.insert((A, S), 6);
-    t.release(A);
-    t.g.reported.remove(&(A, S));
-    t.settle();
-    assert!(!t.st.held(&cid(1)), "a release keeps no report");
-    t.st.taken(Source::Record(RA), Up { conn: ConnId(3), node: Some(tid(1)) });
-    t.g.reported.insert((ConnId(3), S), 6);
-    t.settle();
-    assert!(t.st.held(&cid(1)), "reported again on the next connection");
 }

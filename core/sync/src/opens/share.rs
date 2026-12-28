@@ -4,7 +4,7 @@
 //! A permissions unit goes beside: it is named to a peer this side may name a thing to that reaches its actor, beside a
 //! wanted thing where this node acts through it, and to whoever names it, and is no part of finding.
 
-use super::{Ctx, Due, Member, Moved, LeftAt, Naming, Opens};
+use super::{Ctx, Due, Member, Moved, Naming, Opens};
 use crate::types::{ConnId, RecordId, SourceClass, Unit, UnitName};
 use osis_base::memo::Stamped;
 use osis_base::{Role, Tid};
@@ -429,7 +429,7 @@ impl Opens {
                 if own.is_none() {
                     self.owe(rid, s.name());
                 }
-                self.set_member(rid, u, own.map(|own| Member { own, ..m }), now.is_none(), moved);
+                self.set_member(rid, u, own.map(|own| Member { own, ..m }), moved);
             }
         }
         if s.kind == UnitKind::Thing {
@@ -683,7 +683,7 @@ impl Opens {
                 named.push(Named::new(s.name(), own));
             }
             if let Some(m) = member {
-                self.set_member(rid, s, own.filter(|c| fits(&s, *c, m.class)).map(|own| Member { own, ..m }), false, moved);
+                self.set_member(rid, s, own.filter(|c| fits(&s, *c, m.class)).map(|own| Member { own, ..m }), moved);
             }
         }
         // the write that ended a role goes before the statement that its thing is named no more
@@ -753,7 +753,7 @@ impl Opens {
         if kind == 0 && n.class != Some(SourceClass::Wanted) {
             for u in [Unit::thing(t), Unit::kept(t)] {
                 if self.records.get(&rid).and_then(|r| r.members.get(&u)).is_some_and(|m| m.class == SourceClass::Wanted) {
-                    self.set_member(rid, u, None, false, moved);
+                    self.set_member(rid, u, None, moved);
                 }
             }
         }
@@ -762,7 +762,7 @@ impl Opens {
             if kind < 2 && let Some(c) = self.conns.get_mut(&conn) {
                 c.show.refused(t);
             }
-            return self.set_member(rid, s, None, false, moved);
+            return self.set_member(rid, s, None, moved);
         };
         if kind == 2 {
             let own = self.own(rid, &s);
@@ -774,7 +774,7 @@ impl Opens {
         }
         match self.fitting(rid, s, class) {
             Some((u, own)) => {
-                self.set_member(rid, u, Some(Member { class, own }), false, moved);
+                self.set_member(rid, u, Some(Member { class, own }), moved);
                 if let Some(c) = self.conns.get_mut(&conn) {
                     c.share.seen.insert(u);
                 }
@@ -784,7 +784,7 @@ impl Opens {
                 });
             }
             None => {
-                self.set_member(rid, s, None, false, moved);
+                self.set_member(rid, s, None, moved);
                 let role = self.actors_of(rid).and_then(|a| role_of(self.set.naming.get(&Unit::thing(t))?, a));
                 if kind < 2 && role < Some(osis_base::Role::Read)
                     && let Some(c) = self.conns.get_mut(&conn)
@@ -881,7 +881,7 @@ impl Opens {
                 for u in [Unit::thing(t), Unit::kept(t)] {
                     let class = theirs.iter().find(|x| x.unit == u.name()).and_then(|x| x.class);
                     let fit = class.filter(|c| self.set.wanted(&t) && fits(&u, SourceClass::Wanted, *c));
-                    self.set_member(rid, u, fit.map(|class| Member { class, own: SourceClass::Wanted }), false, moved);
+                    self.set_member(rid, u, fit.map(|class| Member { class, own: SourceClass::Wanted }), moved);
                 }
                 continue;
             }
@@ -896,7 +896,7 @@ impl Opens {
                 c.show.refused(t);
             }
             if kind == 2 || !self.set.wanted(&t) {
-                self.set_member(rid, s, now, false, moved);
+                self.set_member(rid, s, now, moved);
             }
         }
         if let Some(ack) = page.ack {
@@ -935,7 +935,7 @@ impl Opens {
                 false => Vec::new(),
             };
             for s in stale {
-                self.set_member(rid, s, None, false, moved);
+                self.set_member(rid, s, None, moved);
             }
         }
         self.told(rid, (upto, as_of));
@@ -948,12 +948,12 @@ impl Opens {
     /// S is shared with `rid`'s peer no more; whether it was.
     fn unshare(&mut self, rid: RecordId, s: Unit, moved: &mut Vec<Moved>) -> bool {
         let was = self.records.get(&rid).is_some_and(|r| r.members.contains_key(&s));
-        self.set_member(rid, s, None, false, moved);
+        self.set_member(rid, s, None, moved);
         was
     }
 
-    /// S is shared as `now` with record `rid`'s peer. `forgot`: this node holds it no more.
-    pub(super) fn set_member(&mut self, rid: RecordId, s: Unit, now: Option<Member>, forgot: bool, moved: &mut Vec<Moved>) {
+    /// S is shared as `now` with record `rid`'s peer.
+    pub(super) fn set_member(&mut self, rid: RecordId, s: Unit, now: Option<Member>, moved: &mut Vec<Moved>) {
         let conn = self.on.get(&rid).copied();
         let Some(src) = self.source(rid) else { return };
         let Some(r) = self.records.get_mut(&rid) else { return };
@@ -979,27 +979,20 @@ impl Opens {
             self.founds_due.insert(s.tid);
         }
         let Some(conn) = conn else {
-            match now {
-                None => moved.push(Moved::Gone(rid, s)),
-                // the modules learn it as a connection takes the record
-                Some(_) => {
-                    if let Some(r) = self.records.get_mut(&rid) {
-                        r.followed = false;
-                    }
-                }
+            if was.is_some() {
+                moved.push(Moved::Gone(rid, s));
+            }
+            // the modules learn it as a connection takes the record
+            if let Some(r) = self.records.get_mut(&rid).filter(|_| now.is_some()) {
+                r.followed = false;
             }
             return;
         };
         self.stamps.members.wrote(&(conn, s), now.is_some());
-        let Some(c) = self.conns.get_mut(&conn) else { return };
         if was.is_some() {
-            let reported = c.reported.get(&s).map(|(p, _)| *p);
-            c.reported.forget(&s);
-            self.stamps.reports.wrote(&conn, true);
-            moved.push(Moved::Left(conn, s, LeftAt { src, reported, forgot }));
+            moved.push(Moved::Left(conn, s, src));
         }
         if now.is_some() {
-            c.reported.opened(s);
             moved.push(Moved::Joined(conn, s));
         }
     }

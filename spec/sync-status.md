@@ -22,7 +22,6 @@
 
 ## 2. Held elsewhere
 - A commit the node made is **held elsewhere** when, under each unit the node syncs of the things it touches, some source holds each body of it that S must hold (spec/sync-judgement.md §3), by `known`, or holds a snapshot there covering it. An entry counting as lacking there does not count (spec/sync-store.md §6 Wraps of one blob).
-- **By a source's report**: a source that reads S counts too where it reported applied a message at or past this node's first log event of the entry. A blind store counts by `known` alone, as it applies past what it refuses.
 - Where no other node may hold a body, as no actor but the node's own things and what only they reach has read on the thing, it waits for none, and records nothing.
 - The node records it durably per entry, once, whatever it judges of the commit later. Copies under other units are not waited for.
 - **A self-revoke** the node holds, by an own thing or one on its path (spec/permissions.md §2.3), is judged alike, but a peer counts only where a key actor it proved still has a role on the thing with that self-revoke applied. A loss of read (spec/keys.md §12) counts own commits held elsewhere only as recorded.

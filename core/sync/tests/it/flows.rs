@@ -55,10 +55,9 @@ fn a_removal_is_logged_before_what_was_written_after_it() {
     by_id.sort();
     assert_ne!(by_id, made, "the commit IDs sort in the order made: this reaches nothing");
     w.run();
+    let log = w.store(0).read_sync(&s, None, usize::MAX).unwrap().events;
     let at = |w: &mut World, x: osis_base::CommitId| {
-        let es = w.store(0).entries(&s).unwrap();
-        let b = es.into_iter().find(|e| w.engine(0).blob_commit(&e.blob) == Some(x)).expect("an own entry under S").blob;
-        w.store(0).first_logged(&s, &b).unwrap().expect("logged")
+        log.iter().find(|e| matches!(e.event, osis_store::NodeEvent::Added(_, b) if w.engine(0).blob_commit(&b) == Some(x))).expect("an own entry under S").pos
     };
     let logged: Vec<_> = made.iter().map(|c| at(&mut w, *c)).collect();
     assert!(logged.windows(2).all(|p| p[0] < p[1]), "logged in the order made: {logged:?}");

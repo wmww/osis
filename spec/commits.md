@@ -147,7 +147,7 @@ A commit is **pending**, not applied and counted as not received, while it canno
 A pending commit, or a held part that waits, is kept exactly while a **carrier** the node holds would bring it again. So what a peer makes a node keep is bounded with what the node stores for that peer.
 - The carriers of a commit are:
   - an entry under a unit in the node's store whose blob opened as the commit;
-  - a blob that opened as the commit, while a source's stream shows an entry of it (spec/sync-judgement.md §4 What a source holds) and serves that entry's unit whole. One whose showing stands still on a connection up (the unit left there and not joined again, spec/sync-opens.md §5 Positions) is none, as its deletions go untold;
+  - a blob that opened as the commit, while a source's stream shows an entry of it (spec/sync-judgement.md §4 What a source holds);
   - the node's own write, while it holds it, and for an ephemeral commit the memory that holds it.
 - They carry each part of the commit that a unit the node syncs may require (spec/sync-judgement.md §3). A thing neither held whole nor kept in the node closure in a blind store (a fork pending among them, spec/validity.md §5.4) is in the scope of no such unit, so nothing carries a part on it. While the thing's creation record is not held, the part is carried as its commit is.
 - A pending commit that nothing carries at the end of a storage transaction counts as never received until a carrier brings it again. A waiting part that nothing carries does once every pass under way as it came to wait has ended (spec/history.md §12 Judged at the end of the pass).

@@ -105,7 +105,7 @@ fn name_of(k: &[u8]) -> Res<UnitName> {
 /// Record `id` as its rows hold it: none once it is gone. O(what it shares).
 pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId) -> Res<Option<Record>> {
     let Some(rec) = t.record(id)? else { return Ok(None) };
-    let mut r = Record { r: rec.r, node: Some(rec.node), kept: true, ..Record::default() };
+    let mut r = Record { r: rec.r, kept: true, ..Record::default() };
     if let Some(v) = t.record_get_wide_row(id, OPENS, b"")? {
         decode_core(&v, &mut r)?;
     }

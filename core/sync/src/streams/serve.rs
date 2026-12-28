@@ -1,12 +1,11 @@
 //! The serving side of a stream (spec/sync-streams.md §4 Reading, Pushes, Reports; spec/wire.md
 //! §11.2 Pull, Fetch): Pulls answered from the node log filtered by the connection's shared set
 //! now, pages by `max_reply`, joins in pages, ephemeral listings, pushes under `follow` with
-//! `seq`, Fetches, and the reported positions a requester gives.
+//! `seq`, Fetches, and what a requester reports applied.
 
 use super::known::Op;
 use crate::types::Unit;
 use super::{Ctx, Streams};
-use crate::opens::Reported;
 use crate::store::Members;
 use crate::types::{ConnId, Cursor, Entry, Holding, Position, Result, SourceClass};
 use osis_base::BlobId;
@@ -30,27 +29,16 @@ const CHUNK: usize = 256;
 pub(super) struct Serve {
     /// Pushing from here, until the next Pull (`follow`).
     follow: Option<Follow>,
-    /// The first Pull came: only its cursor is a reported position (spec/sync-opens.md §6).
+    /// The first Pull came.
     pulled: bool,
-    /// Joins named before on this connection.
-    named: BTreeSet<Unit>,
-    /// Joins merged into the stream by a reply, with that reply's message number (the number the
-    /// next message asking a report takes, where the reply asks none): awaiting an Applied
-    /// covering that message. An Applied of an earlier message covers no merge, whatever
-    /// position it names.
-    merging: BTreeMap<Unit, u64>,
     inline: u64,
     /// The ephemeral listing per member: the memory counter read to.
     eph: BTreeMap<Unit, u64>,
     mem_mark: u64,
-    /// The highest position an Applied reported (reported positions, spec/sync-opens.md §6).
-    applied: Option<Position>,
     /// Messages asking a report sent so far: each one's number, in send order.
     sent: u64,
     /// The highest number an Applied named (covering every message before it).
     reported: u64,
-    /// The highest number an Applied with `stored` named: the peer stored its cursor.
-    stored: u64,
     /// The cursors of messages asking a report not yet covered, each sealed afresh so an Applied
     /// names one message, with its number, the entries its `Added` events carried (counted held
     /// by the peer once an Applied covers it, `Streams::count_applied`) and, for a Stream, the
@@ -84,8 +72,6 @@ pub(super) struct Serve {
     scanned: Option<(Option<Cursor>, Position)>,
     /// The members whose join the last reply left to read on (the peer pulls again for them).
     joins_left: BTreeSet<Unit>,
-    /// Members reported at a position of their own (a join not merged yet).
-    own: BTreeSet<Unit>,
     /// Blobs whose bytes went inline in a message asking a report, with the last such message's
     /// number, until an Applied covers it or it leaves `asked`: the peer holds them or is taking
     /// them, so they go inline no more under any unit (`peer_holds_blob`); once applied, its
@@ -118,13 +104,6 @@ impl Serve {
         if let Some(a) = self.asked.back_mut() {
             a.stream = Some(pulls);
         }
-    }
-
-    /// Whether a message served asking a report is not reported applied with its cursor stored
-    /// yet: the next message with a cursor asks one too, so the last is answered whatever it
-    /// carries, and the position the peer stores is reported.
-    fn owed(&self) -> bool {
-        self.sent > self.stored
     }
 
     /// Whether `REPORT_WINDOW` messages asking a report are not reported applied: none more goes
@@ -355,25 +334,7 @@ impl Streams {
         let serve = self.serve.entry(conn).or_default();
         serve.follow = None;
         serve.inline = p.inline_limit;
-        // the Pull's cursor says where to read on from (what the requester received), never
-        // what it applied: only an Applied reports that
-        // reported positions: the first Pull's cursor, each join's in the first Pull naming it
-        if !serve.pulled {
-            serve.pulled = true;
-            if !whole && let (Some(c), Some(Some(pos))) = (&p.cursor, own) {
-                serve.applied = Some(pos);
-                ctx.reported.push(Reported::Stream(conn, pos, c.as_bytes().to_vec()));
-            }
-        }
-        // each join's position in the first Pull naming it (a whole one reads it from the start:
-        // none, and it follows the stream once the reply is covered)
-        for (s, c, pos) in &joins {
-            if members.contains(s) && serve.named.insert(*s) {
-                serve.own.insert(*s);
-                let at = if whole { None } else { pos.flatten().zip(c.clone()) };
-                ctx.reported.push(Reported::Member(conn, *s, at));
-            }
-        }
+        serve.pulled = true;
         if p.ephemeral {
             serve.eph = members.iter().map(|s| (*s, 0)).collect();
         }
@@ -408,7 +369,6 @@ impl Streams {
         // joins: each from its own cursor; one that reaches the log's end merges
         let mut reply_joins = Vec::new();
         let mut joins_left = BTreeSet::new();
-        let mut merged = Vec::new();
         let joins_from_start: Vec<Unit> = joins.iter().filter(|(_, c, _)| c.is_none()).map(|(s, ..)| *s).collect();
         if !whole {
             for (s, c, pos) in joins.clone() {
@@ -431,17 +391,14 @@ impl Streams {
                     joins_left.insert(s);
                     reply_joins.push((s.name(), wire_cursor(&r.cursor)));
                 } else {
-                    merged.push(s);
                     let serve = self.serve.entry(conn).or_default();
                     serve.unjoined.remove(&s);
                     serve.listing.remove(&s);
                 }
             }
         } else {
-            // joins ignored, but one of a member not shared here is still answered so; every
-            // member at a position of its own follows the stream once this reply is covered
+            // joins ignored, but one of a member not shared here is still answered so
             let serve = self.serve.entry(conn).or_default();
-            merged.extend(serve.own.iter().copied());
             serve.unjoined.clear();
             for (s, ..) in &joins {
                 if !members.contains(s) {
@@ -466,7 +423,7 @@ impl Streams {
             serve.mem_mark = if page.full || read.cursor.is_none() { serve.eph.values().min().map_or(mark, |n| (*n).min(mark)) } else { mark };
             serve.followed_to(read.pos);
         }
-        let report = read.cursor.is_some() && (!page.events.is_empty() || serve.owed());
+        let report = read.cursor.is_some() && !page.events.is_empty();
         let cursor = match read.cursor {
             Some(c) if report => {
                 let c = fresh(ctx, c)?;
@@ -475,10 +432,6 @@ impl Streams {
             }
             c => c,
         };
-        // the joins this reply merged follow the stream once an Applied covers it
-        let serve = self.serve.entry(conn).or_default();
-        let n = if report { serve.sent } else { serve.sent + 1 };
-        serve.merging.extend(merged.into_iter().map(|s| (s, n)));
         let cursor = wire_cursor(&cursor);
         let from_start: Vec<Unit> = if whole { members.iter().copied().collect() } else { joins_from_start.into_iter().filter(|s| members.contains(s)).collect() };
         self.offered(ctx, conn, &page.events, &from_start);
@@ -771,51 +724,28 @@ impl Streams {
 
     /// An Applied: the requester applied the message `cursor` names and every one before it, and
     /// holds what they sent it but what it told it does not (`count_applied`); `anchor` is a
-    /// position of its own log at or past its events of them. `stored`: it stored that cursor too
-    /// (spec/sync-opens.md §6 reported positions), which a page of a listing from the start is not.
-    pub(super) fn on_applied(&mut self, ctx: &mut Ctx, conn: ConnId, cursor: Cursor, stored: bool, anchor: Option<Cursor>) {
+    /// position of its own log at or past its events of them.
+    pub(super) fn on_applied(&mut self, ctx: &mut Ctx, conn: ConnId, cursor: Cursor, anchor: Option<Cursor>) {
         let Some(Some(pos)) = ctx.or_fail(ctx.store.position(&cursor)) else { return };
         let serve = self.serve.entry(conn).or_default();
         let sent = serve.reported_by(&cursor);
-        if stored {
-            if serve.applied.is_none_or(|p| p < pos) {
-                serve.applied = Some(pos);
-                ctx.reported.push(Reported::Stream(conn, pos, cursor));
-            }
-            // what the peer counts this node holding at or below where it applied (its ephemeral
-            // listing read past) is served it no more on this connection
-            let eph = serve.eph.clone();
-            serve.counted.retain(|(s, _), m| match m {
-                At::Log(mark) => *mark > pos,
-                At::Memory(mark) => eph.get(s).is_none_or(|n| *mark > *n + 1),
-            });
-        }
+        // what the peer counts this node holding at or below where it applied (its ephemeral
+        // listing read past) is served it no more on this connection
+        let eph = serve.eph.clone();
+        serve.counted.retain(|(s, _), m| match m {
+            At::Log(mark) => *mark > pos,
+            At::Memory(mark) => eph.get(s).is_none_or(|n| *mark > *n + 1),
+        });
         self.count_applied(ctx, conn, sent, anchor);
-        if !stored {
-            return;
-        }
-        let serve = self.serve.entry(conn).or_default();
-        serve.stored = serve.reported;
-        // a merge is covered by message order, never by position: an Applied of a message sent
-        // before the merging reply may name the very position the merge stood at
-        let r = serve.reported;
-        let merged: Vec<Unit> = serve.merging.iter().filter(|(_, n)| **n <= r).map(|x| *x.0).collect();
-        for s in merged {
-            serve.merging.remove(&s);
-            serve.own.remove(&s);
-            ctx.reported.push(Reported::Merged(conn, s));
-        }
     }
 
     /// A member joined, as server: one opened after the first Pull is not caught up until a
-    /// reply reads it for the peer (it has no reported position until a join names it:
-    /// `Positions::opened`).
+    /// reply reads it for the peer.
     pub(super) fn served_joined(&mut self, conn: ConnId, s: Unit) {
         let serve = self.serve.entry(conn).or_default();
         // the log past the follow cursor is read again for the shared set now (`scan_unpushed`)
         serve.scanned = None;
         if serve.pulled {
-            serve.own.insert(s);
             serve.unjoined.insert(s);
         }
     }
@@ -824,13 +754,10 @@ impl Streams {
     pub(super) fn served_left(&mut self, conn: ConnId, s: &Unit) {
         let Some(serve) = self.serve.get_mut(&conn) else { return };
         serve.listing.remove(s);
-        serve.named.remove(s);
-        serve.merging.remove(s);
         serve.unapplied.remove(s);
         serve.unpushed.remove(s);
         serve.joins_left.remove(s);
         serve.unjoined.remove(s);
-        serve.own.remove(s);
         serve.eph.remove(s);
     }
 

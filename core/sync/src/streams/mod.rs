@@ -12,24 +12,23 @@
 //! time). What each source showed is `known`, a row per entry (stamped, so `read`, `unread` and
 //! `status` follow it by key); what this node wants of an entry it lacks is `want`'s, judged again
 //! as its inputs move. Members come and go by `Moved` from opens, a kept record's all at once as it is taken
-//! or released (`Moved::Taken`, `Released`); the reported positions a requester gives
-//! this side as server go back to opens as `Reported`.
+//! or released (`Moved::Taken`, `Released`).
 //!
 //! The core runs over `Ctx` (the store, the engine's part as `Ground`, the connections as `Wire`,
 //! opens' shared set as `Shared`), so its rules run against scripted peers; the product's entry
 //! points build it from `Cx`, `Sessions` and `Opens`.
 //!
 //! State: per connection, as server, the follow cursor and `seq`, the
-//! ephemeral listing, the joins awaiting their merge's report, the messages asking a report not
+//! ephemeral listing, the messages asking a report not
 //! yet reported (by cursor), the members joined and not read for the peer since; as requester, the Pull out, the
 //! received cursors, `seq` applied, gaps, messages in hand awaiting an Applied, the fetch queue
 //! and the fetches out; per source (a peer's record, or the connection) the stored cursor, the
-//! members at the stream, joins in pages and where members that left stopped; `known` per source
+//! members at the stream and joins in pages; `known` per source
 //! (a row per entry shown, those of entries not held keeping their announcement); the wants of
 //! entries lacked; the blobs asked from some source.
 //!
 //! Durable (spec/sync-streams.md §3 Durability): a record source's place (the stream's cursor,
-//! members at it, joins, where members that left stopped) and what it showed (`known`) are rows of
+//! members at it, joins) and what it showed (`known`) are rows of
 //! its record, written by the transaction that applies what they cover; a connection's are in
 //! memory and go with it. A record's place is held in memory as long as opens holds the record
 //! (`record_left`), so a reconnect reads and writes nothing of it per member.
@@ -44,12 +43,12 @@ mod want;
 
 pub use known::{Known, Row as KnownRow};
 
-use crate::opens::{Member, Moved, Opens, Reported};
+use crate::opens::{Member, Moved, Opens};
 use crate::types::Unit;
 use crate::types::Ask;
 use crate::session::{Incoming, Sessions, To};
 use crate::store::{Source, Store};
-use crate::types::{ConnId, Cx, Entry, Error, FromEngine, OrFail, Position, RecordId, Result, Wrap};
+use crate::types::{ConnId, Cx, Entry, Error, FromEngine, OrFail, RecordId, Result, Wrap};
 use osis_base::memo::{Effects, Stamped, StampedSet};
 use osis_base::{BlobId, Mono, Time};
 use osis_engine::Engine;
@@ -184,14 +183,12 @@ pub trait Wire {
     fn push(&mut self, c: ConnId, m: Msg) -> bool;
 }
 
-/// What streams reads of opens: the shared set, agreement, the record, reported positions.
+/// What streams reads of opens: the shared set, agreement, the record.
 pub trait Shared {
     fn members(&self, c: ConnId) -> &BTreeMap<Unit, Member>;
     /// Whether the connection runs its shared set (`Opens::agreed`): this side pulls on it, and serves it.
     fn agreed(&self, c: ConnId) -> bool;
     fn record(&self, c: ConnId) -> Option<RecordId>;
-    /// Member S's reported position (spec/sync-opens.md §6), as opens folded streams' reports.
-    fn reported(&self, c: ConnId, s: &Unit) -> Option<Position>;
     /// Whether anything waits for the source `at` on S (`Opens::counts`).
     fn counts(&self, _at: Source, _s: &Unit) -> bool {
         true
@@ -210,8 +207,6 @@ pub struct Ctx<'a> {
     pub now: Time,
     /// The monotonic clock streams' waits run on.
     pub mono: Mono,
-    /// Reported positions for opens (`Opens::reported`).
-    pub reported: &'a mut Vec<Reported>,
 }
 
 impl Ctx<'_> {
@@ -319,7 +314,7 @@ pub struct Streams {
     known: Known,
     /// What this node wants of each entry a source shows that it lacks (`want`).
     wants: want::Wants,
-    /// Entries refused for a cap this step: they keep the room marks it set and get no row
+    /// Entries refused for a cap this step: they get no row
     /// (spec/sync-streams.md §4 Full), the messages applying now included. Emptied as they apply.
     no_row: BTreeSet<(Unit, BlobId)>,
     /// Blobs asked from some source, and when (one source at a time).
@@ -356,9 +351,8 @@ pub struct Streams {
     /// A local fault this step met: `settle` fails the step with it.
     fault: Option<Error>,
     work: Work,
-    /// Sources whose connection ended keeping stops of members closed on it, which go at the
-    /// next tick (spec/sync-opens.md §5 Positions).
-    unkept: Vec<(Source, Vec<Unit>)>,
+    /// The units shared no more, by the source each was shared with, whose rows of it go at `forget_left`.
+    gone: BTreeSet<(Source, Unit)>,
     /// The delivery this step takes, by its pass place (`set_delivery`): the messages it holds
     /// and what this side asks while taking it are that delivery's (`deliveries`).
     delivery: Option<u64>,
@@ -369,13 +363,11 @@ impl Streams {
     /// A store failure reading what it owes fails its first step (`fault`).
     pub fn new(store: Store) -> Streams {
         let (anew, owed) = store.anew_feed();
-        let unkept = pull::forget_unkept(store.clone());
         let known = Known::new(store.clone());
         let announced = known.announced_all();
         let wants = want::Wants::new(known.feed(), announced.as_ref().cloned().unwrap_or_default());
-        let mut st = Streams { serve: BTreeMap::new(), pull: BTreeMap::new(), places: BTreeMap::new(), shreds: store.shred_feed(), anew, known, wants, no_row: BTreeSet::new(), asked: BTreeMap::new(), holders: Stamped::new("streams: holders"), first: First { fx: Effects::new("streams: first sync"), past: BTreeSet::new() }, caught: StampedSet::default(), busy: PerConn::default(), pulling: PerConn::default(), listing: PerConn::default(), caught_at: Stamped::default(), pulls_sent: 0, relays: osis_proto::RelayGate::default(), fault: None, work: Work::default(), unkept: Vec::new(), delivery: None };
+        let mut st = Streams { serve: BTreeMap::new(), pull: BTreeMap::new(), places: BTreeMap::new(), shreds: store.shred_feed(), anew, known, wants, no_row: BTreeSet::new(), asked: BTreeMap::new(), holders: Stamped::new("streams: holders"), first: First { fx: Effects::new("streams: first sync"), past: BTreeSet::new() }, caught: StampedSet::default(), busy: PerConn::default(), pulling: PerConn::default(), listing: PerConn::default(), caught_at: Stamped::default(), pulls_sent: 0, relays: osis_proto::RelayGate::default(), fault: None, work: Work::default(), gone: BTreeSet::new(), delivery: None };
         st.failed(owed);
-        st.failed(unkept);
         st.failed(announced.map(drop));
         st
     }
@@ -390,33 +382,38 @@ impl Streams {
 
     /// A member joined (its join is due) or left (its stream stops where it stands) a
     /// connection's shared set; the connection may be gone already.
-    pub fn moved(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, m: Moved, reported: &mut Vec<Reported>) {
-        product(cx, sessions, opens, reported, |ctx| self.member_moved(ctx, m));
+    pub fn moved(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, m: Moved) {
+        product(cx, sessions, opens, |ctx| self.member_moved(ctx, m));
     }
 
     /// Pull, PullReply, Stream, Applied, Fetch, FetchReply.
-    pub fn on_message(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, conn: ConnId, m: Incoming, reported: &mut Vec<Reported>) {
-        product(cx, sessions, opens, reported, |ctx| self.message(ctx, conn, m));
+    pub fn on_message(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, conn: ConnId, m: Incoming) {
+        product(cx, sessions, opens, |ctx| self.message(ctx, conn, m));
     }
 
     /// Whether anything acted.
-    pub fn settle(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, reported: &mut Vec<Reported>) -> Result<bool> {
+    pub fn settle(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens) -> Result<bool> {
         let mut out = Ok(false);
-        product(cx, sessions, opens, reported, |ctx| out = self.tick(ctx));
+        product(cx, sessions, opens, |ctx| out = self.tick(ctx));
         out
     }
 
+    /// Once a step's status is settled, which counts what a source showed as it left: what it showed of the units it
+    /// shares no more goes.
+    pub fn forget_left(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens) {
+        product(cx, sessions, opens, |ctx| self.forget_gone(ctx));
+    }
+
     /// A complete pass wants a fresh Pull on `conn` (`again`).
-    pub fn pull_again(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, conn: ConnId, reported: &mut Vec<Reported>) {
-        product(cx, sessions, opens, reported, |ctx| self.again(ctx, conn));
+    pub fn pull_again(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, conn: ConnId) {
+        product(cx, sessions, opens, |ctx| self.again(ctx, conn));
     }
 
     /// Read's ask of the source on `conn` outside any message (spec/sync-judgement.md §4): an
     /// entry of S its stream showed present, fetched again while it counts missing (Dropped
     /// bodies), or a body asked for by its commit ID whatever the stream shows (Asked by ID).
-    #[allow(clippy::too_many_arguments)]
-    pub fn ask(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, conn: ConnId, s: Unit, ask: Ask, reported: &mut Vec<Reported>) {
-        product(cx, sessions, opens, reported, |ctx| self.ask_in(ctx, conn, s, ask));
+    pub fn ask(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, conn: ConnId, s: Unit, ask: Ask) {
+        product(cx, sessions, opens, |ctx| self.ask_in(ctx, conn, s, ask));
     }
 
     /// `ask` over `Ctx`.
@@ -541,7 +538,7 @@ impl Streams {
             Incoming::Request(id, Msg::Pull(p)) => self.on_pull(ctx, conn, id, *p),
             Incoming::Request(id, Msg::Fetch { max_reply, ids, .. }) => self.on_fetch(ctx, conn, id, max_reply, ids),
             Incoming::Request(id, Msg::Want { max_reply, ids, .. }) => self.on_want(ctx, conn, id, max_reply, ids),
-            Incoming::Push(Msg::Applied { cursor, stored, anchor }) => self.on_applied(ctx, conn, cursor.into_bytes(), stored, anchor.map(osis_proto::Cursor::into_bytes)),
+            Incoming::Push(Msg::Applied { cursor, anchor }) => self.on_applied(ctx, conn, cursor.into_bytes(), anchor.map(osis_proto::Cursor::into_bytes)),
             Incoming::Push(Msg::Stream(st)) => self.on_stream(ctx, conn, *st),
             Incoming::Reply(To::Streams, id, m) => self.on_reply(ctx, conn, id, m),
             _ => {}
@@ -572,14 +569,14 @@ impl Streams {
                 }
                 self.run(ctx, conn);
             }
-            Moved::Left(conn, s, at) => {
+            Moved::Left(conn, s, _) => {
                 self.first.fx.unwant(&(conn, s));
                 self.held_on(s, conn, None);
                 self.served_left(conn, &s);
-                self.left(ctx, conn, s, at.forgot);
+                self.left(ctx, conn, s);
             }
             // what the record's source showed of S goes with the member (spec/sync-opens.md §5)
-            Moved::Gone(rid, s) => self.forget_stops(ctx, Source::Record(rid), &[s]),
+            Moved::Gone(rid, s) => self.forget_member(ctx, Source::Record(rid), s),
             // an entry shown there alone may be fetched there, or from another now
             Moved::Counts(_, _, s) => self.wants.joined(&s),
         }
@@ -592,8 +589,8 @@ impl Streams {
     /// stream carrying one asks the peer's live ephemeral entries again (a Pull with
     /// `ephemeral`), so what the fallen part superseded comes back from any holder
     /// (spec/sync-compaction.md §2 Superseded parts, §1 A snapshot turning invalid).
-    pub fn ephemeral_again(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, units: &BTreeSet<Unit>, reported: &mut Vec<Reported>) {
-        product(cx, sessions, opens, reported, |ctx| {
+    pub fn ephemeral_again(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, units: &BTreeSet<Unit>) {
+        product(cx, sessions, opens, |ctx| {
             let conns: Vec<ConnId> = self.pull.keys().copied().filter(|c| ctx.shared.members(*c).keys().any(|s| units.contains(s))).collect();
             for conn in conns {
                 if let Some(p) = self.pull.get_mut(&conn) {
@@ -664,18 +661,9 @@ impl Streams {
             for (s, b) in p.under_way() {
                 self.wants.again(s, b);
             }
-            match p.src {
-                // a record's place stays with the record (`record_left`); where members closed on
-                // this connection stopped lasts the connection: gone at the next tick (a start
-                // finds those a crash left)
-                Source::Record(_) => {
-                    if let Some(place) = self.places.get(&p.src).filter(|pl| !pl.closed.is_empty()) {
-                        self.unkept.push((p.src, place.closed.iter().copied().collect()));
-                    }
-                }
-                Source::Conn(_) => {
-                    self.places.remove(&p.src);
-                }
+            // a record's place stays with the record (`record_left`)
+            if let Source::Conn(_) = p.src {
+                self.places.remove(&p.src);
             }
         }
         self.asked.retain(|_, (c, _)| *c != conn);
@@ -719,13 +707,6 @@ impl Streams {
     /// Settles every connection: pushes under `follow`, Pulls and Fetches due, room regained.
     pub fn tick(&mut self, ctx: &mut Ctx) -> Result<bool> {
         self.forget_shredded();
-        for (src, ss) in std::mem::take(&mut self.unkept) {
-            // a member opened again since (on the record's next connection) keeps its place
-            let ss: Vec<Unit> = ss.into_iter().filter(|s| self.places.get(&src).is_none_or(|p| p.closed.contains(s))).collect();
-            if !ss.is_empty() {
-                self.forget_stops(ctx, src, &ss);
-            }
-        }
         match self.known.settle() {
             Ok(held) => {
                 for (s, b) in held {
@@ -785,8 +766,7 @@ impl Streams {
 /// Invariant: a place holds S at the stream past a listing's pages only once a listing of S from
 /// the start there was read to its end (a join from the start or a whole listing, its cursor
 /// stored at its end), every change of S's class here moves it back to the start (`pull_anew`,
-/// run in a tick before this is judged), and one at that source is a leave and a join from the start
-/// (`Place::listed`): so it stands for a listing ended under the class held
+/// run in a tick before this is judged), and one at that source is a leave and a join from the start: so it stands for a listing ended under the class held
 /// now, durably, and a restart part way loses nothing (what it showed is wanted again
 /// from its rows, and placed on the connection by `wants_step` before this is judged). The peer's
 /// pull of this side says nothing of what this side holds. Every read is stamped (`pulling`, the
@@ -797,10 +777,10 @@ fn first_ends(pulling: &StampedSet<(ConnId, Unit)>, pull: &BTreeMap<ConnId, pull
 }
 
 /// Runs `f` over the product's `Ctx`.
-fn product(cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, reported: &mut Vec<Reported>, f: impl FnOnce(&mut Ctx)) {
+fn product(cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, f: impl FnOnce(&mut Ctx)) {
     let (now, mono) = (cx.now, cx.mono);
     let mut ground = EngineGround { engine: cx.engine, store: cx.store.clone(), rng: &mut *cx.rng };
-    let mut ctx = Ctx { store: cx.store, ground: &mut ground, wire: sessions, shared: opens, now, mono, reported };
+    let mut ctx = Ctx { store: cx.store, ground: &mut ground, wire: sessions, shared: opens, now, mono };
     osis_base::costs::scoped("streams", || f(&mut ctx));
 }
 
@@ -958,9 +938,6 @@ impl Shared for Opens {
     }
     fn record(&self, c: ConnId) -> Option<RecordId> {
         Opens::record(self, c)
-    }
-    fn reported(&self, c: ConnId, s: &Unit) -> Option<Position> {
-        self.reported_at(c, s).map(|(p, _)| *p)
     }
     fn counts(&self, at: Source, s: &Unit) -> bool {
         Opens::counts(self, at, s)

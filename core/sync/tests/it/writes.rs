@@ -148,7 +148,7 @@ fn holder(alone: usize, n: usize, paired: bool) -> (World, Vec<Tid>) {
 /// A step of node `i` lets go of `most`.
 fn bound(w: &mut World, i: usize, most: u64) {
     let mut cfg = w.node(i).node.config().clone();
-    cfg.policy.let_go = most;
+    cfg.let_go = most;
     w.node_mut(i).node.set_config(cfg);
 }
 

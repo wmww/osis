@@ -50,6 +50,21 @@ fn a_source_that_never_reports_holds_a_wait_to_the_stall_bound() {
     assert!(took.is_some_and(|ms| ms <= 2 * STALL_TIMEOUT_MS), "writer 2 synced within the stall bound: {took:?}");
 }
 
+// spec/sync-status.md §2 Held elsewhere: whenever writer 2's wait on a write ends, somebody else holds it: with writer
+// 2 cut off for good at that moment, and what it sent last lost, writer 3 reads the write. Fails with a reader counted as
+// holding what it reported applied, as it reports before it has fetched the bytes.
+#[test]
+fn a_wait_ends_only_once_another_node_holds_the_write() {
+    let (mut w, t, _) = four();
+    write(&mut w, 2, t);
+    synced_within(&mut w, 2, t, STALL_TIMEOUT_MS).expect("writer 2 synced");
+    for i in [0, 1, 3] {
+        w.sever(2, i);
+    }
+    w.run();
+    assert_eq!(w.engine(3).get(&t, &Ak::new("u:n.0").unwrap()).unwrap(), Some(Value::Str("by 2".into())));
+}
+
 // spec/sync-streams.md §1 (Stall: the peer owes an answer to each statement page),
 // spec/sync-set.md §3 (To be waited for: a naming unanswered on a connection up): writer 3
 // answers every request and states its own naming but answers none of writer 2's, so writer 2's

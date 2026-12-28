@@ -67,7 +67,7 @@ type Shut = BTreeMap<Unit, BTreeSet<BlobId>>;
 
 /// The entries carrying a commit here (spec/commits.md §4 Pending storage): the engine keeps a
 /// pending copy only while carried, and an entry carrier stands while an entry in the store names
-/// a blob of the commit or a source's stream serving its unit whole shows one (`stands`). A
+/// a blob of the commit or a source's stream shows one (`stands`). A
 /// verdict per commit an entry carries, judged again as what it reads moves (the commit's blobs,
 /// their naming, their showing), so whatever order an entry and its blob row go in, the carrier
 /// goes with the last of them. Nothing kept but the feeds' cursors and the verdicts.
@@ -132,13 +132,13 @@ pub(crate) fn pends(engine: &mut Engine, b: &BlobId, o: &Opened) -> bool {
 }
 
 /// Whether commit `c`'s entry carrier stands: an entry in the store names a blob of it, or a
-/// source's stream serving its unit whole shows one (`Store::shown_whole`). A showing carries it
+/// source's stream shows one (`Store::shown`). A showing carries it
 /// so an entry of a commit still pending after a pass leaves (`read`) while what it awaits can
 /// still bring it, and is not fetched again meanwhile: its blob rows stay as it pends, so the
 /// want reads them known.
 fn stands(engine: &mut Engine, store: &Store, c: &CommitId) -> Result<bool> {
     for b in engine.commit_blobs(c).local()?.iter() {
-        if store.named(b)? || store.shown_whole(b)? {
+        if store.named(b)? || store.shown(b)? {
             return Ok(true);
         }
     }
@@ -154,7 +154,7 @@ impl Carriers {
         for b in fx.due() {
             let Some((_, (named, shown))) = fx.try_settle(&b, || {
                 let named = store.named(&b)?;
-                Ok::<_, crate::types::Error>((named, !named && store.shown_whole(&b)?))
+                Ok::<_, crate::types::Error>((named, !named && store.shown(&b)?))
             })?
             else {
                 continue;

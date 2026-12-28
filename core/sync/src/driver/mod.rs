@@ -21,7 +21,7 @@ pub use crate::types::MAX_PEERS;
 pub use dials::{DISCOVERED_KEEP, REDIAL_MS};
 
 use crate::redeem::Redemptions;
-use crate::opens::{Moved, Opens, Reported};
+use crate::opens::{Moved, Opens};
 use crate::read::Read;
 use crate::session::{Incoming, Owes, Session, Sessions, To};
 use crate::status::{NetView, Status, SyncStatus};
@@ -78,8 +78,6 @@ pub fn apply(out: Vec<Out>, links: &mut impl Links) {
 #[derive(Clone, Debug, Default)]
 struct Driver {
     sessions: Sessions,
-    /// Reported positions streams gave this step, for opens.
-    reported: Vec<Reported>,
     dials: Dials,
     /// What the store follows of the engine.
     store: crate::store::Follow,
@@ -212,7 +210,7 @@ impl std::fmt::Debug for Acts {
 /// The `Cx` over a node's fields, borrowed apart from its modules.
 macro_rules! cx {
     ($n:expr, $out:expr) => {
-        Cx { engine: &mut $n.engine, store: &mut $n.store, now: $n.now, mono: $n.mono, rng: &mut *$n.rng, out: $out, policy: &$n.cfg.policy }
+        Cx { engine: &mut $n.engine, store: &mut $n.store, now: $n.now, mono: $n.mono, rng: &mut *$n.rng, out: $out }
     };
 }
 
@@ -223,7 +221,7 @@ impl Node {
         let (now, mono) = (engine.wall(), engine.mono());
         let store_handle = store.clone();
         let mut driver = Driver::default();
-        driver.dials.set_node(cfg.key.map(|k| k.0), &cfg.policy);
+        driver.dials.set_node(cfg.key.map(|k| k.0));
         Node { engine, store, rng, cfg, now, mono, rounds: 0, driver, opens: Opens::default(), read: Read::default(), streams: Streams::new(store_handle), redeem: Redemptions::default(), status: Status::default(), leave: Leave::default(), life: Life::default(), #[cfg(debug_assertions)] trace: None }
     }
 
@@ -283,7 +281,7 @@ impl Node {
         }
         self.read_clocks();
         self.rounds = 0;
-        self.leave.begin(self.cfg.policy.let_go);
+        self.leave.begin(self.cfg.let_go);
         // one step, one commit: what it writes is durable, all or none, before any of its outputs
         // goes (notes/sync-driver.md, The step)
         self.engine.stage();
@@ -358,7 +356,7 @@ impl Node {
     /// The owner changed its configuration; the next step follows it (`Input::Wrote`).
     pub fn set_config(&mut self, cfg: SyncConfig) {
         self.cfg = cfg;
-        self.driver.dials.set_node(self.cfg.key.map(|k| k.0), &self.cfg.policy);
+        self.driver.dials.set_node(self.cfg.key.map(|k| k.0));
     }
 
     /// Where the node's dials stand.
@@ -502,7 +500,7 @@ impl Node {
     /// first contact, kept until the join is held elsewhere, `Done` once the join is written; a
     /// locator's, `Done` once the node closure holds its target (spec/links.md §5 Redeeming a locator).
     pub fn redeem(&mut self, link: &osis_blob::Link, joiner: osis_base::Tid) -> Waiting {
-        // its follow time runs from now (`Policy::follow_link_ms`)
+        // its follow time runs from now (`FOLLOW_LINK_MS`)
         self.read_clocks();
         let mut out = Vec::new();
         let w = self.redeem.redeem(&mut cx!(self, &mut out), link, joiner);
@@ -512,7 +510,7 @@ impl Node {
 
     /// Whether link K (a locator: its target) is being redeemed here (`redeem`): not joined
     /// yet or the join not yet held at a source, and not ended or given up
-    /// (`Policy::follow_link_ms`).
+    /// (`FOLLOW_LINK_MS`).
     pub fn redeeming(&self, k: &osis_base::Tid) -> bool {
         self.redeem.redeeming(k)
     }
@@ -723,7 +721,7 @@ impl Node {
                 if matches!(m, Incoming::Reply(..)) {
                     self.opens.answered_a_pull(conn);
                 }
-                self.streams.on_message(&mut cx, sessions, &self.opens, conn, m, &mut self.driver.reported)
+                self.streams.on_message(&mut cx, sessions, &self.opens, conn, m)
             }
             Some(To::Read) => self.read.on_message(&mut cx, sessions, &self.opens, conn, m)?,
             Some(To::Port) => match m {
@@ -759,7 +757,7 @@ impl Node {
     }
 
     /// Hands each member opens reported moved to every module that follows members (and counts
-    /// it for `max_peers`), whatever moved it, then streams' reported positions to opens.
+    /// it for `max_peers`), whatever moved it.
     fn moved(&mut self, moved: &mut Vec<Moved>, out: &mut Vec<Out>) -> Result<()> {
         let mut cx = cx!(self, out);
         for m in moved.drain(..) {
@@ -778,9 +776,8 @@ impl Node {
                     self.driver.dials.paired(c, node, self.mono);
                 }
             }
-            self.streams.moved(&mut cx, &mut self.driver.sessions, &self.opens, m, &mut self.driver.reported);
+            self.streams.moved(&mut cx, &mut self.driver.sessions, &self.opens, m);
         }
-        self.opens.on_reported(&mut self.driver.reported);
         Ok(())
     }
 
@@ -853,7 +850,7 @@ impl Node {
             let mut cx = cx!(self, out);
             let sessions = &mut self.driver.sessions;
             for (conn, s, ask) in asks {
-                self.streams.ask(&mut cx, sessions, &self.opens, conn, s, ask, &mut self.driver.reported);
+                self.streams.ask(&mut cx, sessions, &self.opens, conn, s, ask);
             }
             if own {
                 acted |= acts.by(Act::Redeem, osis_base::costs::scoped("redeem", || self.redeem.settle(&mut cx, &self.status))?);
@@ -867,19 +864,18 @@ impl Node {
                         units.insert(s);
                     }
                 }
-                self.streams.ephemeral_again(&mut cx, sessions, &self.opens, &units, &mut self.driver.reported);
+                self.streams.ephemeral_again(&mut cx, sessions, &self.opens, &units);
                 acted = acts.by(Act::Streams, true);
             }
-            acted |= acts.by(Act::Streams, self.streams.settle(&mut cx, sessions, &self.opens, &mut self.driver.reported)?);
-            self.opens.on_reported(&mut self.driver.reported);
-            let mut pulls = Vec::new();
+            acted |= acts.by(Act::Streams, self.streams.settle(&mut cx, sessions, &self.opens)?);
+                let mut pulls = Vec::new();
             acted |= acts.by(Act::Status, osis_base::costs::scoped("status", || self.status.settle(&mut cx, &self.opens, &self.streams, &self.read, &self.leave, &mut pulls))?);
+            self.streams.forget_left(&mut cx, sessions, &self.opens);
             for conn in pulls {
-                self.streams.pull_again(&mut cx, sessions, &self.opens, conn, &mut self.driver.reported);
+                self.streams.pull_again(&mut cx, sessions, &self.opens, conn);
                 acted = acts.by(Act::Pull, true);
             }
-            self.opens.on_reported(&mut self.driver.reported);
-            // the duties of links the engine judges, on what this round settled
+                // the duties of links the engine judges, on what this round settled
             if own {
                 acted |= acts.by(Act::Life, self.life.settle(cx.engine, cx.store)?);
             }

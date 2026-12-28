@@ -209,18 +209,6 @@ pub(crate) fn drop_row(t: &mut Transaction<'_>, src: Source, tag: u8, s: &Unit, 
     remove(t, src, tag, s, key).map(|_| ())
 }
 
-/// The units under which `src` keeps a memory row under `tag`. O(its memory rows).
-pub(crate) fn syncs_under(t: &mut Transaction<'_>, src: Source, tag: u8) -> Result<Vec<Unit>, Error> {
-    let mut out = Vec::new();
-    for (k, _) in t.scan_local(&[ROW, &rows::source_bytes(src)[..]].concat(), b"", usize::MAX)? {
-        let (_, s, x, _) = parse(&k)?;
-        if x == tag {
-            out.push(s);
-        }
-    }
-    Ok(out)
-}
-
 /// Every memory row of `src` goes (the source went). O(its rows).
 pub(crate) fn forget_source(t: &mut Transaction<'_>, src: Source) -> Result<(), Error> {
     forget_tags(t, src, |_| true)

@@ -20,7 +20,7 @@ A loss of read waits the same pass: it may bring what undoes it.
 Nothing here is durable: a restart begins each wait afresh. A start follows the whole sync set before judging anything to have left. Content held outside the node closure as the store opens is of a thing that left (`closure::settle`), and waits again.
 
 ## So much a step
-**Principle**: a step's work may follow what one reply brings, never what a revoke reaches. Leaving is where the two part, so `leave` bounds it (`Policy::let_go`): what is over that bound stays due, and the node wakes again at once.
+**Principle**: a step's work may follow what one reply brings, never what a revoke reaches. Leaving is where the two part, so `leave` bounds it (`SyncConfig::let_go`): what is over that bound stays due, and the node wakes again at once.
 - It bounds everything after it, since each module acts on what `leave` lets go of. No other module's loop is cut.
 - Between two such landings a thing not let go of is one still waiting for its pass: in the sync set, served and judged. That needs no state of its own, so a start goes on from any of them.
 - A thing and its unit go in one landing. Else the entries left would have the thing fetched again.

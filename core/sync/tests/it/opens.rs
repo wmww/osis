@@ -602,7 +602,7 @@ fn a_stranger_naming_an_actors_unit_holds_nobody_up() {
     let (_, c0) = w.connect(1, 0);
     let s = Unit::permissions(m);
     assert_eq!(w.both(0, 1), [s]);
-    let waited = |w: &Nodes| w.nodes[0].opens.waited(&s, |_, _| false);
+    let waited = |w: &Nodes| w.nodes[0].opens.waited(&s);
     w.nodes[0].opens.answered_a_pull(c0);
     let o = &w.nodes[0].opens;
     assert!(!waited(&w) && !o.shares_any(c0) && o.records_holding(&s).is_empty());
@@ -844,6 +844,24 @@ fn a_thing_wanted_again_while_its_peer_is_away_is_followed() {
     w.nodes[1].facts.strongs.insert(t(1));
     w.nodes[1].settle();
     assert_eq!(fed.added().into_iter().map(|x| x.0).collect::<Vec<_>>(), [Unit::thing(t(1))]);
+}
+
+// §5 Positions: a unit this side comes to hold as another class while its peer is away keeps nothing of where it stood
+// there, so the next connection reads it from the start
+#[test]
+fn a_unit_whose_class_moves_while_its_peer_is_away_is_shared_anew() {
+    let mut w = Nodes::new(3);
+    let kept = Unit::kept(t(1));
+    for (n, i, role) in [(1, 0, Writes), (2, 1, Sync), (3, 2, Sync)] {
+        w.writes(&[1, 2], t(1), n, (a(i), Some(role)));
+    }
+    w.connect(1, 2);
+    assert_eq!(w.both(1, 2), [kept]);
+    w.cut(1, 2);
+    w.nodes[1].moved.clear();
+    w.writes(&[1], t(1), 4, (a(1), Some(Read)));
+    w.nodes[1].settle();
+    assert!(w.nodes[1].moved.iter().any(|m| matches!(m, Moved::Gone(_, s) if *s == kept)), "{:?}", w.nodes[1].moved);
 }
 
 // §4 Statements, §5 Positions: a thing this side let go and took up again while the word of it was lost is shared
@@ -1160,7 +1178,7 @@ fn a_peer_is_waited_for_while_the_roster_gives_it_a_role() {
     w.writes(&[0, 1], t(1), 1, (a(0), Some(Writes)));
     w.writes(&[0, 1], t(1), 2, (a(1), Some(Read)));
     w.connect(0, 1);
-    let waited = |w: &Nodes| w.nodes[0].opens.waited(&Unit::thing(t(1)), |_, _| false);
+    let waited = |w: &Nodes| w.nodes[0].opens.waited(&Unit::thing(t(1)));
     assert!(waited(&w));
     w.cut(0, 1);
     assert!(waited(&w), "away");
@@ -1246,7 +1264,7 @@ fn one_that_proves_no_node_leaves_no_record() {
             w.cut(0, 1);
             for n in &w.nodes {
                 assert_eq!((n.opens.records_in_memory(), n.opens.records_indexed_gone()), (0, 0));
-                assert!(!n.opens.waited(&Unit::thing(t(1)), |_, _| false), "nobody to wait for");
+                assert!(!n.opens.waited(&Unit::thing(t(1))), "nobody to wait for");
             }
             w.connect(dialer, 1 - dialer);
             assert_eq!(w.both(0, 1), [Unit::thing(t(1))], "again from the start");
@@ -1280,7 +1298,7 @@ fn past_the_budget_the_record_longest_unused_goes() {
     }
     w.cut(0, 1);
     w.cut(0, 2);
-    let waited = |w: &Nodes| (1..4).map(|n| w.nodes[0].opens.waited(&Unit::thing(t(n)), |_, _| false)).collect::<Vec<_>>();
+    let waited = |w: &Nodes| (1..4).map(|n| w.nodes[0].opens.waited(&Unit::thing(t(n)))).collect::<Vec<_>>();
     assert_eq!(waited(&w), [true; 3]);
     // room for nothing: what is in use stays
     w.nodes[0].opens.set_record_budget(0);
@@ -1346,7 +1364,7 @@ fn a_peer_named_a_unit_is_waited_for_until_it_answers() {
     // node 1 may hold thing 2, and may not thing 3
     w.writes(&[0], t(2), 2, (a(1), Some(Read)));
     w.nodes[0].settle();
-    let waited = |w: &Nodes, n: u8| w.nodes[0].opens.waited(&Unit::thing(t(n)), |_, _| false);
+    let waited = |w: &Nodes, n: u8| w.nodes[0].opens.waited(&Unit::thing(t(n)));
     assert!(waited(&w, 2), "named, no answer read");
     assert!(!waited(&w, 3), "one the roster does not name is waited for by nobody");
     while w.deliver(0, 1, c0, c1) | w.deliver(1, 0, c1, c0) {}
@@ -1570,7 +1588,7 @@ fn a_stranger_naming_a_thing_is_not_waited_for() {
     let units = vec![osis_proto::Named::new(Unit::kept(t(1)).name(), Some(Blind))];
     w.nodes[0].took(c0, Incoming::Push(Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units, more: false, at: None }));
     w.run();
-    let waited = |w: &Nodes| w.nodes[0].opens.waited(&Unit::thing(t(1)), |_, _| false);
+    let waited = |w: &Nodes| w.nodes[0].opens.waited(&Unit::thing(t(1)));
     assert!(!waited(&w));
     w.nodes[0].facts.writes.entry(t(1)).or_default().insert(2, (a(1), Some(Sync)));
     w.nodes[0].settle();

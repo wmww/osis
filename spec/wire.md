@@ -250,7 +250,7 @@ NoRecord  [40, id]                             -> Ok
 Pull      [41, id, Opt(cursor), [join*], inline_limit, max_reply, follow, ephemeral, Opt(anchor)]
                                                -> PullReply [42, id, [[unit, event]*], Opt(cursor), whole, trimmed, more, report, [join*]]
 Stream    [43, 0, [[unit, event]*], Opt(cursor), report, seq]
-Applied   [44, 0, cursor, stored, Opt(anchor)]
+Applied   [44, 0, cursor, Opt(anchor)]
 Units     [52, 0, kind, n, round, [named*], more, Opt(at)]
 Ended     [53, 0, address, [CommitBlobPlaintext+], [creation*], [[uint, bytes]*]]
 Show      [54, 0, address, [CommitBlobPlaintext+], [creation*], [[uint, bytes]*]]
@@ -276,7 +276,7 @@ Blobs are byte strings; `wrap`: §5; `stamp`, `delete`: §9. Every `max_reply` i
   - `n` is 0 in a list, name or answer; `round`, in a size or a list the round (from 1), is 0 in every other kind; `more` is true on every page of a list but the last, and false otherwise.
   - `class` the sender's class for that unit: 0 reader, 1 store (a kept unit only), 2 wanted (a thing unit's name only), 3 open (a permissions unit only), 255 gone (in a name page only).
   - `at`, in a list, name or answer page and never in a size: the sender's record position after the write that makes or acknowledges the page (spec/sync-opens.md §5 Record position), none from a side keeping no record for the connection.
-- **Pull**, **PullReply**, **Stream**, **Applied** (spec/sync-streams.md §4 Reading, Pushes, Bodies, Reports): a `cursor` (here and in `join`) is at most 256 opaque bytes the answering node sealed (spec/sync-streams.md §3 Cursor). `inline_limit` is a uint, `follow`, `ephemeral`, `whole`, `trimmed`, `more`, `report`, `stored` bools. A Stream's `seq` is 0 where it has no cursor; such a one carries only a relay-only entry (spec/sync-compaction.md §2) or Full and Refused events, and its `report` is false.
+- **Pull**, **PullReply**, **Stream**, **Applied** (spec/sync-streams.md §4 Reading, Pushes, Bodies, Reports): a `cursor` (here and in `join`) is at most 256 opaque bytes the answering node sealed (spec/sync-streams.md §3 Cursor). `inline_limit` is a uint, `follow`, `ephemeral`, `whole`, `trimmed`, `more`, `report` bools. A Stream's `seq` is 0 where it has no cursor; such a one carries only a relay-only entry (spec/sync-compaction.md §2) or Full and Refused events, and its `report` is false.
 - **Events** (spec/sync-streams.md §3, §4 Full, Refused):
   - 0: an entry added, or its stamp replaced;
   - 1: an entry deleted;

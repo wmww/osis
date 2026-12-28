@@ -1,5 +1,5 @@
 # A leaving node drops its writes on one source's word
-> Summary: A node leaving a thing drops its own writes once one source shows holding them, or a reader reports it (spec/sync-status.md §2). A hostile one can lie, or take them and throw them away.
+> Summary: A node leaving a thing drops its own writes once one source shows holding them (spec/sync-status.md §2). A hostile one can lie, or take them and throw them away.
 > Priority: normal
 > Tags: sync, security, tess-call
 

@@ -20,8 +20,7 @@
 //! `z` the deletion horizon (`log_horizon`);
 //! `e pos` an event; `I unit pos` the same event indexed by its unit, so one unit's events
 //! read without the others' (a join from the start costs that unit's events, not the log's);
-//! `i unit blob` an entry's slot (its latest event's position and the
-//! position it was first logged at); `b unit` the slot of the unit's
+//! `i unit blob` an entry's slot (its latest event's position); `b unit` the slot of the unit's
 //! began event (the start of its incarnation here, `log_began`); `d at pos` the deletion events by
 //! when they were logged, for the sweep. Whether this open of the store has
 //! drawn is the pager's `Meta::log_drawn`, memory only and carried in the transaction, so a
@@ -134,21 +133,11 @@ fn deleted_key(at: u64, pos: u64) -> Vec<u8> {
     [DELETED, &at.to_be_bytes(), &pos.to_be_bytes()].concat()
 }
 
-/// An entry slot's extra: the position the entry was first logged at, the earlier one kept.
-fn first_logged(pos: u64, old: Option<&[u8]>) -> Vec<u8> {
-    old.filter(|o| o.len() == 8).map_or_else(|| pos.to_be_bytes().to_vec(), <[u8]>::to_vec)
-}
-
 fn pos_value(v: &[u8]) -> Result<u64, Error> {
     let mut r = R::new(v);
     let p = r.u64()?;
     r.end()?;
     Ok(p)
-}
-
-/// A slot's latest event position.
-fn slot_pos(v: &[u8]) -> Result<u64, Error> {
-    R::new(v.get(..8).ok_or(Error::Corrupt("node log slot"))?).u64()
 }
 
 fn encode_event(e: &NodeEvent) -> Vec<u8> {
@@ -264,20 +253,17 @@ impl Transaction<'_> {
         Ok(())
     }
 
-    /// Places an event at the next position, its subject's earlier event going; `extra` (of the
-    /// position and the slot's earlier extra) follows the position in the slot. It joins this
+    /// Places an event at the next position, its subject's earlier event going. It joins this
     /// transaction, so it is durable exactly when the effect written beside it is.
-    fn log_place(&mut self, slot: Vec<u8>, e: NodeEvent, extra: impl FnOnce(u64, Option<&[u8]>) -> Vec<u8>) -> Result<u64, Error> {
+    fn log_place(&mut self, slot: Vec<u8>, e: NodeEvent) -> Result<u64, Error> {
         let pos = self.log_advance()?;
-        let old = self.cat_get(&slot)?;
         // the subject's earlier event is replaced, not removed: it names what the new one does
-        if let Some(v) = &old {
-            self.log_drop_event(slot_pos(v)?, Shred::No)?;
+        if let Some(v) = self.cat_get(&slot)? {
+            self.log_drop_event(pos_value(&v)?, Shred::No)?;
         }
-        let extra = extra(pos, old.as_ref().and_then(|v| v.get(8..)));
         // an overwrite keeps the slot's key: what it replaces is positions, so it shreds nothing
         // (removals do)
-        self.cat_put_to(&slot, W::new().u64(pos).raw(&extra).take(), Shred::No, false)?;
+        self.cat_put_to(&slot, W::new().u64(pos).take(), Shred::No, false)?;
         self.cat_put_to(&pos_key(EVENT, pos), encode_event(&e), Shred::No, false)?;
         self.cat_put_to(&by_sync_key(&e.unit(), pos), Vec::new(), Shred::No, false)?;
         if let NodeEvent::Deleted { at, .. } = e {
@@ -288,19 +274,12 @@ impl Transaction<'_> {
 
     /// Logs that an entry became servable or its wrap or stamp changed. Returns its position.
     pub fn log_added(&mut self, l: Unit, b: BlobId) -> Result<u64, Error> {
-        self.log_place(entry_slot(&l, &b), NodeEvent::Added(l, b), first_logged)
-    }
-
-    /// The position an entry was first logged at, kept while its slot is (its later events move
-    /// only the latest): `None` with none in the log.
-    pub fn log_entry_first(&mut self, l: &Unit, b: &BlobId) -> Result<Option<u64>, Error> {
-        let Some(v) = self.cat_get(&entry_slot(l, b))? else { return Ok(None) };
-        Ok(Some(pos_value(v.get(8..).ok_or(Error::Corrupt("node log slot"))?)?))
+        self.log_place(entry_slot(&l, &b), NodeEvent::Added(l, b))
     }
 
     /// Logs that an entry left the node at `at` (wall ms). Returns its position.
     pub fn log_deleted(&mut self, unit: Unit, blob: BlobId, at: u64) -> Result<u64, Error> {
-        self.log_place(entry_slot(&unit, &blob), NodeEvent::Deleted { unit, blob, at }, first_logged)
+        self.log_place(entry_slot(&unit, &blob), NodeEvent::Deleted { unit, blob, at })
     }
 
     /// Drops an entry's slot and event with no deletion event: it left by a rule every holder
@@ -308,7 +287,7 @@ impl Transaction<'_> {
     pub fn log_remove(&mut self, l: &Unit, b: &BlobId) -> Result<bool, Error> {
         let slot = entry_slot(l, b);
         let Some(v) = self.cat_get(&slot)? else { return Ok(false) };
-        self.log_drop_event(slot_pos(&v)?, Shred::Yes)?;
+        self.log_drop_event(pos_value(&v)?, Shred::Yes)?;
         self.cat_remove(&slot, Shred::Yes)?;
         Ok(true)
     }
@@ -320,7 +299,7 @@ impl Transaction<'_> {
         if self.cat_get(&slot)?.is_some() {
             return Ok(false);
         }
-        self.log_place(slot, NodeEvent::Began(l), |_, _| Vec::new())?;
+        self.log_place(slot, NodeEvent::Began(l))?;
         Ok(true)
     }
 
@@ -328,12 +307,12 @@ impl Transaction<'_> {
     /// it, which says nothing of the entries.
     pub fn log_forget(&mut self, l: Unit) -> Result<(), Error> {
         self.cat_each(&[ENTRY_SLOT, &l.to_bytes()].concat(), |t, k, v| {
-            t.log_drop_event(slot_pos(&v)?, Shred::Yes)?;
+            t.log_drop_event(pos_value(&v)?, Shred::Yes)?;
             t.cat_remove(&k, Shred::Yes).map(drop)
         })?;
         let slot = began_slot(&l);
         if let Some(v) = self.cat_get(&slot)? {
-            self.log_drop_event(slot_pos(&v)?, Shred::Yes)?;
+            self.log_drop_event(pos_value(&v)?, Shred::Yes)?;
             self.cat_remove(&slot, Shred::Yes)?;
         }
         Ok(())

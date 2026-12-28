@@ -13,7 +13,7 @@
 //! was told on (spec/sync-streams.md §4 Full), kept under `Source::Conn` whatever the source: it
 //! ends with `full` false, S leaving the connection, or the connection.
 //!
-//! All of it is the source's rows (`store::source`, tags `PRESENT KEPT FULL REFUSED`),
+//! All of it is the source's rows (`store::source`, tags `PRESENT FULL REFUSED`),
 //! one mechanism whatever the source: a peer's record keeps its word durably, in the record,
 //! written by the transaction that applies what showed it (`write`) and lost with the record (a
 //! lost record is a first contact); a connection keeps its rows in the memory part, gone with it.
@@ -29,7 +29,7 @@
 use crate::store::Source;
 use crate::types::Unit;
 use crate::store::Store;
-use crate::store::rows::tag::{FULL, KEPT, PRESENT, REFUSED, STILL};
+use crate::store::rows::tag::{FULL, PRESENT, REFUSED};
 use crate::store::source::{self, home, parts};
 use crate::types::ConnId;
 use osis_base::memo::{Feed, Stamps};
@@ -68,13 +68,8 @@ pub(super) enum Op {
     /// Shown present; `Some`: an entry not held here, its row announced.
     Add(Unit, BlobId, Option<Shown>),
     Remove(Unit, BlobId),
-    /// The source joined S keeping it in a blind store (a store source, spec/sync-opens.md §4) or not.
-    Kept(Unit, bool),
     /// Told on a connection (under `Source::Conn` only).
     Full(Unit, bool),
-    /// What the named source shows of S stands still while this connection lasts (under
-    /// `Source::Conn` only): S left there; or no longer, S joined again (`Store::shown_whole`).
-    Still(Unit, Source, bool),
     Refused(Unit, BlobId, Code),
     /// The source's refusal of one entry of S, or of every entry of S, ends: offered to it again.
     Lift(Unit, Option<BlobId>),
@@ -98,17 +93,11 @@ pub(super) fn write(t: &mut Transaction<'_>, src: Source, op: &Op) -> Result<(),
             source::put(t, src, PRESENT, s, &b.0, shown.as_ref().map(shown_bytes).unwrap_or_default())
         }
         Op::Remove(s, b) => source::remove(t, src, PRESENT, s, &b.0).map(drop),
-        Op::Kept(s, k) => match source::get(t, src, KEPT, s, b"")? {
-            Some(v) if v == [*k as u8] => Ok(()),
-            _ => source::put(t, src, KEPT, s, b"", vec![*k as u8]),
-        },
         Op::Full(s, true) => match source::get(t, src, FULL, s, b"")? {
             Some(_) => Ok(()),
             None => source::put(t, src, FULL, s, b"", Vec::new()),
         },
         Op::Full(s, false) => source::remove(t, src, FULL, s, b"").map(drop),
-        Op::Still(s, of, true) => source::put(t, src, STILL, s, &crate::store::rows::source_bytes(*of), Vec::new()),
-        Op::Still(s, of, false) => source::remove(t, src, STILL, s, &crate::store::rows::source_bytes(*of)).map(drop),
         Op::Refused(s, b, c) => source::put(t, src, REFUSED, s, &b.0, c.0.to_be_bytes().to_vec()),
         Op::Lift(s, Some(b)) => source::remove(t, src, REFUSED, s, &b.0).map(drop),
         Op::Lift(s, None) => lift_all(t, s),
@@ -118,10 +107,7 @@ pub(super) fn write(t: &mut Transaction<'_>, src: Source, op: &Op) -> Result<(),
             for (k, _) in source::rows(t, src, PRESENT, s, usize::MAX)? {
                 source::remove(t, src, PRESENT, s, &k)?;
             }
-            for tag in [KEPT, FULL] {
-                source::remove(t, src, tag, s, b"")?;
-            }
-            Ok(())
+            source::remove(t, src, FULL, s, b"").map(drop)
         }
     }
 }
@@ -267,7 +253,7 @@ impl Known {
     /// Everything a connection's source showed goes with it (its ephemeral entries and what a
     /// peer with no record showed): the rows under the tags `Known` keeps.
     pub fn forget_source(&mut self, src: Source) -> crate::types::Result<()> {
-        self.store.with_tx_in(true, |t| source::forget_tags(t, src, |x| [PRESENT, KEPT, FULL, REFUSED, STILL].contains(&x)))
+        self.store.with_tx_in(true, |t| source::forget_tags(t, src, |x| [PRESENT, FULL, REFUSED].contains(&x)))
     }
 
     /// Whether `src` holds `b` present under S.
@@ -300,12 +286,6 @@ impl Known {
     pub fn list(&self, src: Source, s: &Unit) -> Result<Vec<BlobId>, osis_store::Error> {
         let rows = self.store.with_read_in(home(src), |t| source::rows(t, src, PRESENT, s, usize::MAX)).map_err(|e| e.into_store("streams: known"))?;
         Ok(rows.into_iter().filter_map(|(k, _)| Some(BlobId(k.try_into().ok()?))).collect())
-    }
-
-    /// Whether the source keeps S in a blind store, as it last joined S (`Op::Kept`): kept with what its
-    /// stream showed, so it reads alike while the source is away and after a restart.
-    pub fn kept(&self, src: Source, s: &Unit) -> bool {
-        self.read(home(src), |t| Ok(source::get(t, src, KEPT, s, b"")? == Some(vec![1])))
     }
 
     /// Whether the peer on `conn` told on it that it is full for S.

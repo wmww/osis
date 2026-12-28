@@ -75,7 +75,7 @@ const PAGE: usize = 256;
 
 /// The record row tags this module owns: a source's stand of "logged again once", and the
 /// deletes seen there (spec/sync-judgement.md §5).
-use rows::tag::{ROOM_AT, SEEN, STAND};
+use rows::tag::{SEEN, STAND};
 
 /// The local policy the caps apply (`caps^.0`, spec/data-model.md §9; spec/sync-store.md §5-§6):
 /// every value a resource bound against peers filling this node's store. Each is read from
@@ -238,9 +238,6 @@ pub(crate) struct Inner {
     /// entry it refused expired, or S is no longer kept in a blind store; due only once what that reads
     /// moves (`room_fits`).
     room_fx: Effects<(Unit, Cap), bool>,
-    /// The full units ended since the last `room_grew` by their last room mark going
-    /// (`unmark`): their rows went then, `room_grew` reports them.
-    room_gone: BTreeSet<Unit>,
     /// `now` as read by `room_fits` (an expiry it waits for is a wake, `next_wake`).
     clock: Clock,
     /// A step failed where its caller could not return the failure (`types::OrFail`): no write
@@ -259,74 +256,25 @@ pub(crate) struct Refused {
 
 impl Inner {
     /// S kept in a blind store refused an entry needing `need` bytes under `cap` for room, expiring at
-    /// `expires`, whose place passes it at each of `from`: S is full, durably, keeping the least
-    /// need and the latest expiry that cap refused (`Store::room_grew`), and each of `from` with
-    /// no room mark of S gets one standing (an owed one stays owed: its pull from the start shows
-    /// the entry again), a record's in the same transaction (a connection's in the memory part).
-    fn wait_room(&mut self, s: &Unit, cap: Cap, need: u64, expires: Option<Time>, from: &[Source]) -> Result<()> {
+    /// `expires`: S is full, durably, keeping the least need and the latest expiry that cap refused
+    /// (`Store::room_grew`).
+    fn wait_room(&mut self, s: &Unit, cap: Cap, need: u64, expires: Option<Time>) -> Result<()> {
         let expires = expires.map_or(u64::MAX, |t| t.0);
-        let r = match self.room.get(&(*s, cap)) {
-            Some(r) => Refused { need: r.need.min(need), expires: r.expires.max(expires) },
-            None => Refused { need, expires },
-        };
-        let moved = self.room.get(&(*s, cap)) != Some(&r);
-        let mut new = Vec::new();
-        for src in from {
-            if self.mark(s, *src)?.is_none() {
-                new.push(*src);
-            }
-        }
-        if !moved && new.is_empty() {
+        let was = self.room.get(&(*s, cap)).copied();
+        let r = was.map_or(Refused { need, expires }, |r| Refused { need: r.need.min(need), expires: r.expires.max(expires) });
+        if was == Some(r) {
             return Ok(());
         }
-        self.write(|t, _| {
-            if moved {
-                t.put_local(&room_key(s, cap), &[r.need.to_be_bytes(), r.expires.to_be_bytes()].concat(), Shred::No)?;
-            }
-            Ok(set_marks(t, s, &new, Some(rows::ROOM_STANDS))?)
-        })?;
-        self.write_in(true, |t, _| Ok(set_marks(t, s, &new, Some(rows::ROOM_STANDS))?))?;
-        if moved {
-            self.room.insert((*s, cap), r);
-            self.mem.stamps.wrote(&RoomNeed(s, cap), true);
-            self.room_fx.want((*s, cap));
-        }
+        self.write(|t, _| Ok(t.put_local(&room_key(s, cap), &[r.need.to_be_bytes(), r.expires.to_be_bytes()].concat(), Shred::No)?))?;
+        self.room.insert((*s, cap), r);
+        self.mem.stamps.wrote(&RoomNeed(s, cap), true);
+        self.room_fx.want((*s, cap));
         Ok(())
     }
 
     /// Whether S is full (rows `R/`).
     fn full(&self, s: &Unit) -> bool {
         self.room.range((*s, Cap::Own)..=(*s, Cap::MemoryTotal)).next().is_some()
-    }
-
-    /// In one transaction: `f`, then the room marks of S at each of `srcs` go; S full with no
-    /// room mark left (none passed what it refused) is full no longer, its `R/` rows going in it
-    /// too (spec/sync-streams.md §4 Full), reported at the next `room_grew`. O(S's room marks
-    /// read: one).
-    fn unmark(&mut self, s: &Unit, srcs: &[Source], f: impl FnOnce(&mut Transaction<'_>) -> std::result::Result<(), osis_store::Error>) -> Result<()> {
-        let conns_left = self.read_in(true, |t, _| Ok(source::with_row(t, s, ROOM_AT, b"", usize::MAX)?.iter().any(|c| !srcs.contains(c))))?;
-        let full = self.full(s);
-        let ended = self.write(|t, _| {
-            f(t)?;
-            set_marks(t, s, srcs, None)?;
-            let ended = full && !conns_left && !source::any_row(t, s, ROOM_AT, b"")?;
-            if ended {
-                remove_room_rows(t, s)?;
-            }
-            Ok(ended)
-        })?;
-        self.write_in(true, |t, _| Ok(set_marks(t, s, srcs, None)?))?;
-        if ended {
-            self.forget_room(s);
-            self.room_gone.insert(*s);
-        }
-        Ok(())
-    }
-
-    /// `src`'s room mark of S (in the source's own part, `source::home`): whether owed; none
-    /// where it has none.
-    fn mark(&mut self, s: &Unit, src: Source) -> Result<Option<bool>> {
-        self.read_in(source::home(src), |t, _| Ok(source::get(t, src, ROOM_AT, s, b"")?.map(|v| v == [rows::ROOM_OWED])))
     }
 
     /// S full under no cap, in memory (its `R/` rows go with `remove_room_rows`).
@@ -443,26 +391,14 @@ impl Store {
     /// (`osis_store::Store::create_parts`).
     pub fn open(store: osis_store::Store, mut rng: Box<dyn osis_crypto::NodeRng>) -> Result<Store> {
         let ram = osis_store::Store::create(Box::new(osis_store::MemoryBackend::new()), Box::new(osis_store::MemoryRoot::new()), osis_store::StoreConfig::default(), &mut *rng)?;
-        let mut inner = Inner { store, ram, rng, open: None, now: Time(0), holdings: BTreeMap::new(), names: BTreeMap::new(), caps: Caps::default(), policy: Policy::default(), mem: Memory::default(), total: None, room: BTreeMap::new(), room_fx: Effects::new(ROOM_JUDGED), room_gone: BTreeSet::new(), clock: Clock::default(), failed: false };
+        let mut inner = Inner { store, ram, rng, open: None, now: Time(0), holdings: BTreeMap::new(), names: BTreeMap::new(), caps: Caps::default(), policy: Policy::default(), mem: Memory::default(), total: None, room: BTreeMap::new(), room_fx: Effects::new(ROOM_JUDGED), clock: Clock::default(), failed: false };
         // what it synced before the start (`set_holdings`): `leave` judges each again
         for (k, v) in inner.read(|t, _| Ok(t.scan_local(rows::SYNCS, b"", usize::MAX)?))? {
             let s = rows::tail_sync(&k)?;
             inner.holdings.insert(s, rows::holding_of(&v)?);
             inner.names.insert(s.name(), s);
         }
-        // a full S whose room marks were all connections' (in memory) is full no longer
-        let room = inner.read(|t, _| room_rows(t))?;
-        inner.room = inner.write(|t, _| {
-            let mut kept = BTreeMap::new();
-            for (k, r) in room {
-                if !source::any_row(t, &k.0, ROOM_AT, b"")? {
-                    t.remove_local(&room_key(&k.0, k.1), Shred::No)?;
-                } else {
-                    kept.insert(k, r);
-                }
-            }
-            Ok(kept)
-        })?;
+        inner.room = inner.read(|t, _| room_rows(t))?;
         for k in inner.room.keys() {
             inner.room_fx.want(*k);
         }
@@ -539,7 +475,7 @@ impl Store {
             g.write(|t, _| {
                 // S's first sync starts anew, a listing of what it holds now
                 for s in &anew {
-                    t.put_local(&rows::anew_key(s), rows::ANEW_WHOLE, Shred::No)?;
+                    t.put_local(&rows::anew_key(s), &[], Shred::No)?;
                     t.remove_local(&rows::first_key(s), Shred::No)?;
                 }
                 for (s, now) in &rows {
@@ -715,16 +651,12 @@ impl Store {
         Ok(!self.naming(b)?.is_empty())
     }
 
-    /// Whether some source's stream shows blob `b` present under a unit synced here (its
-    /// presence rows, `streams::known`) and serves that unit whole: not one whose rows of it
-    /// stand still on a connection up, its deletions untold: S left it there and never joined
-    /// again (spec/sync-opens.md §5 Positions). O(the rows showing it).
-    pub fn shown_whole(&self, b: &BlobId) -> Result<bool> {
+    /// Whether some source's stream shows blob `b` present under a unit synced here (`streams::known`).
+    /// O(the rows showing it).
+    pub fn shown(&self, b: &BlobId) -> Result<bool> {
         for m in [true, false] {
-            for (s, src) in self.with_read_in(m, |t| source::with_key(t, rows::tag::PRESENT, &b.0))? {
-                if self.synced(&s).is_some() && !self.with_read_in(true, |t| source::any_row(t, &s, rows::tag::STILL, &rows::source_bytes(src)))? {
-                    return Ok(true);
-                }
+            if self.with_read_in(m, |t| source::with_key(t, rows::tag::PRESENT, &b.0))?.into_iter().any(|(s, _)| self.synced(&s).is_some()) {
+                return Ok(true);
             }
         }
         Ok(false)
@@ -749,11 +681,9 @@ impl Store {
         self.lock().mem.shreds.feed()
     }
 
-    /// A cursor over the units to fetch anew: those whose class moved or owed a pull from the
-    /// start at some sources (a room mark owed) whose pull anew is still owed (`N/`, a restart's or a module
-    /// restart's before it included), then each one owed from now on (`set_holdings`, `room_grew`,
-    /// `refused_may_be_gone`), with whether the marks were
-    /// read (a failure: the caller fails its step). O(the marks) to make.
+    /// A cursor over the units to fetch anew: those whose pull from the start is still owed (`N/`, a restart's or a
+    /// module restart's before it included), then each one owed from now on (its class moved, or it is full no
+    /// longer), with whether the marks were read (a failure: the caller fails its step). O(the marks) to make.
     pub fn anew_feed(&self) -> (osis_base::memo::Feed<Unit>, Result<()>) {
         let mut g = self.lock();
         let feed = g.mem.anew.feed();
@@ -890,9 +820,8 @@ impl Store {
     /// An entry pulled by a node keeping S in a blind store (spec/sync-store.md §6 Taking an entry), or of a
     /// permissions unit, with its bytes: a role entry, or one whose stamp its caller judged. Refused: S read, or not kept in a blind store and no role entry (14); an
     /// oversized (3) or malformed (2) blob; a relay-only one (14: relay-only rules); its prefix expiry passed
-    /// (7); its blob ID tombstoned (6); past S's caps (12) unless a role entry: S full, a room mark at each of
-    /// `from` (the sources whose place passes the entry once it settles, `wait_room`).
-    pub fn take(&mut self, s: &Unit, e: &Entry, bytes: Vec<u8>, from: &[Source]) -> Result<Code> {
+    /// (7); its blob ID tombstoned (6); past S's caps (12) unless a role entry: S full (`wait_room`).
+    pub fn take(&mut self, s: &Unit, e: &Entry, bytes: Vec<u8>) -> Result<Code> {
         let mut g = self.lock();
         // a permissions unit, and a wanted thing's: role entries alone, which any node holding the unit is served
         if !matches!(g.holding(s), Some(Holding::Kept)) && !(matches!(g.holding(s), Some(Holding::Wanted | Holding::Open)) && e.role()) {
@@ -922,7 +851,7 @@ impl Store {
         match short {
             Ok(code) => Ok(code),
             Err((cap, need)) => {
-                g.wait_room(s, cap, need, expires, from)?;
+                g.wait_room(s, cap, need, expires)?;
                 Ok(Code::STORAGE_CAP)
             }
         }
@@ -1014,12 +943,6 @@ impl Store {
         self.lock().read(|t, _| Ok(t.log_cursor(pos)?))
     }
 
-    /// The position entry `b` of S was first logged at, while the log holds it: what a reader's
-    /// reported position says it holds (spec/sync-status.md §2).
-    pub fn first_logged(&self, s: &Unit, b: &BlobId) -> Result<Option<Position>> {
-        self.lock().read(|t, _| Ok(t.log_entry_first(s, b)?))
-    }
-
     /// The log's last position and its deletion horizon (spec/sync-streams.md §3).
     pub fn log_bounds(&self) -> Result<(Position, Position)> {
         self.lock().read(|t, _| Ok((t.log_end()?, t.log_horizon()?)))
@@ -1070,7 +993,6 @@ impl Store {
             remove_room_rows(t, s)
         })?;
         g.forget_room(s);
-        g.room_gone.remove(s);
         g.mem.forget(s);
         g.mem.shreds.wrote_added(s, true, true);
         Ok(())
@@ -1096,109 +1018,60 @@ impl Store {
         })
     }
 
-    /// Streams moved the places of S at `srcs` back to the start (`f`, its writes): in one
-    /// transaction the `N/` mark goes and so do those sources' room marks (`unmark`: S full with
-    /// none left is full no longer).
-    pub(crate) fn reset_anew(&mut self, s: &Unit, srcs: &[Source], f: impl FnOnce(&mut Transaction<'_>) -> std::result::Result<(), osis_store::Error>) -> Result<()> {
-        self.lock().unmark(s, srcs, |t| {
+    /// Streams moved every source's place of S back to the start (`f`, its writes): the `N/` mark goes in the
+    /// same transaction.
+    pub(crate) fn reset_anew(&mut self, s: &Unit, f: impl FnOnce(&mut Transaction<'_>) -> std::result::Result<(), osis_store::Error>) -> Result<()> {
+        self.with_tx(|t| {
             f(t)?;
             t.remove_local(&rows::anew_key(s), Shred::No).map(drop)
         })
     }
 
-    /// In `t`: whether S's pull anew is owed at every source (a dropped copy, a raise to read)
-    /// rather than only at those whose rows say so (`ANEW_SOME`, or no mark).
-    pub(crate) fn anew_everywhere(t: &mut Transaction<'_>, s: &Unit) -> std::result::Result<bool, osis_store::Error> {
-        Ok(t.get_local(&rows::anew_key(s))?.is_some_and(|v| v != rows::ANEW_SOME))
-    }
-
-    /// The room marks of S (spec/sync-streams.md §4 Full): each source whose place passed an
-    /// entry of S refused for room, and whether S is owed a pull from the start there. O(S's
-    /// marks).
-    pub fn room_marks(&self, s: &Unit) -> Result<Vec<(Source, bool)>> {
-        let mut g = self.lock();
-        let mut out = Vec::new();
-        for memory in [true, false] {
-            out.extend(g.read_in(memory, |t, _| {
-                let mut v = Vec::new();
-                for src in source::with_row(t, s, ROOM_AT, b"", usize::MAX)? {
-                    v.push((src, source::get(t, src, ROOM_AT, s, b"")?.as_deref() == Some(&[rows::ROOM_OWED][..])));
-                }
-                Ok(v)
-            })?);
-        }
-        Ok(out)
-    }
-
-    /// Whether S is full: it refused an entry for room that has not grown since, and some
-    /// source's room mark of S stands (spec/sync-streams.md §4 Full).
+    /// Whether S is full: it refused an entry for room that has not grown since
+    /// (spec/sync-streams.md §4 Full).
     pub fn waits_room(&self, s: &Unit) -> bool {
         self.lock().full(s)
     }
 
-    /// Each full S that a refusing cap has room for again (`room_fits`: the least entry it
-    /// refused fits), or whose refused entries all expired, is full no longer and is fetched
-    /// anew at every source with a room mark of S (`end_full`). S no longer kept in a blind store is full
-    /// no longer. O(the full keys whose reads moved since the last call: S's usage, the totals a
-    /// cap counts, the caps, S's holding, the clock past a latest expiry). The units full no
-    /// longer, those whose last room mark went since the last call (`unmark`) included, each not
-    /// full again since.
+    /// The units full no longer: a refusing cap has room again for the least entry it refused, every entry it
+    /// refused expired, or S is no longer kept in a blind store (`room_fits`); each is fetched anew
+    /// (`end_full`). O(the full keys whose reads moved since the last call: S's usage, the totals a cap counts,
+    /// the caps, S's holding, the clock past a latest expiry).
     pub fn room_grew(&mut self) -> Result<Vec<Unit>> {
         let mut g = self.lock();
         let mut fx = std::mem::replace(&mut g.room_fx, Effects::new(ROOM_JUDGED));
         let judged = judge_rooms(&mut g, &mut fx);
         g.room_fx = fx;
         let ended = judged?;
-        end_full(&mut g, &ended)?;
-        let mut out = std::mem::take(&mut g.room_gone);
-        out.extend(ended);
-        Ok(out.into_iter().filter(|s| !g.full(s)).collect())
+        for s in &ended {
+            if let Err(e) = end_full(&mut g, s) {
+                // nothing changed: each key is judged again
+                for k in g.room.keys().copied().collect::<Vec<_>>() {
+                    g.room_fx.unwant(&k);
+                    g.room_fx.want(k);
+                }
+                return Err(e);
+            }
+        }
+        Ok(ended.into_iter().collect())
     }
 
-    /// What S refused for room may be gone at `src` (spec/sync-streams.md §4 Full: its stream
-    /// showed the deletion of an entry neither held nor tombstoned here outside a listing from
-    /// the start): its standing room mark of S becomes owed, and S is marked to be pulled from
-    /// the start there (`N/` `ANEW_SOME` over none, the `anew` feed), in one transaction before
-    /// that source's place passes what showed it. Nothing where `src` holds no standing mark of
-    /// S: a source whose place passed nothing refused shows nothing of it.
-    pub fn refused_may_be_gone(&mut self, s: &Unit, src: Source) -> Result<()> {
+    /// What S refused for room may be gone at a source (its stream showed the deletion of an entry neither held
+    /// nor tombstoned here outside a listing from the start): S full is so no longer and is fetched anew, to be
+    /// full again if it refuses again. Whether it was full.
+    pub fn refused_may_be_gone(&mut self, s: &Unit) -> Result<bool> {
         let mut g = self.lock();
-        if g.mark(s, src)? != Some(false) {
-            return Ok(());
+        if !g.full(s) {
+            return Ok(false);
         }
-        let feed = g.write(|t, env| {
-            set_marks(t, s, &[src], Some(rows::ROOM_OWED))?;
-            mark_some(t, env, s)
-        })?;
-        g.write_in(true, |t, _| Ok(set_marks(t, s, &[src], Some(rows::ROOM_OWED))?))?;
-        if feed {
-            g.mem.anew.wrote_added(s, true, true);
-        }
-        Ok(())
-    }
-
-    /// `src` lists S from the start (spec/sync-streams.md §4 Full): what it shows of S is shown
-    /// again, so its room mark of S goes (`unmark`), before any of the listing is judged; what it
-    /// refuses again marks it again.
-    pub fn listed_from_start(&mut self, s: &Unit, src: Source) -> Result<()> {
-        let mut g = self.lock();
-        if g.mark(s, src)?.is_none() {
-            return Ok(());
-        }
-        g.unmark(s, &[src], |_| Ok(()))
+        end_full(&mut g, s)?;
+        Ok(true)
     }
 
     /// A source went: a connection closed, or a peer's record was dropped (a lost record is a
-    /// first contact): what was kept for it in memory goes, and its room marks.
+    /// first contact): what was kept for it in memory goes.
     pub fn gone(&mut self, src: Source) -> Result<()> {
-        let mut g = self.lock();
-        // a connection's room marks go with its memory rows: each S they marked is judged again
-        let marked = g.read_in(true, |t, _| Ok(source::syncs_under(t, src, ROOM_AT)?))?;
-        Self::gone_memory(&mut g, src)?;
-        for s in marked {
-            g.unmark(&s, &[src], |_| Ok(()))?;
-        }
-        Ok(())
+        Self::gone_memory(&mut self.lock(), src)
     }
 
     /// Writes `f` (opens' rows of the records in use), then drops the records `dropped` (others
@@ -1220,13 +1093,6 @@ impl Store {
         })?;
         for id in &evicted {
             Self::gone_memory(&mut g, Source::Record(*id))?;
-        }
-        // a record's room marks went with it: each full S is judged again (rare: brute force)
-        if !evicted.is_empty() {
-            let full: BTreeSet<Unit> = g.room.keys().map(|(s, _)| *s).collect();
-            for s in full {
-                g.unmark(&s, &[], |_| Ok(()))?;
-            }
         }
         Ok(evicted)
     }
@@ -1491,81 +1357,20 @@ pub(crate) const KEPT_FIXED: &str = "kept fixed";
 #[derive(Hash)]
 struct RoomNeed<'a>(&'a Unit, Cap);
 
-/// Each of `ended` full no longer (spec/sync-streams.md §4 Full): its `R/` rows go in one
-/// transaction with each room mark of it becoming owed and a `N/` mark (`ANEW_SOME`, over none:
-/// another pulls from every source) while held, so it is pulled from the start at each source
-/// whose place passed what it refused (`anew_feed`); S no longer held loses its marks. On a failure nothing changes and each key is
-/// judged again.
-fn end_full(g: &mut Inner, ended: &BTreeSet<Unit>) -> Result<()> {
-    if ended.is_empty() {
-        return Ok(());
-    }
-    let keys: Vec<(Unit, Cap)> = ended.iter().flat_map(|s| g.room.range((*s, Cap::Own)..=(*s, Cap::MemoryTotal)).map(|(k, _)| *k).collect::<Vec<_>>()).collect();
-    let wrote = g.write(|t, env| {
-        let mut anew = Vec::new();
-        for k in &keys {
-            t.remove_local(&room_key(&k.0, k.1), Shred::No)?;
+/// S is full no longer (spec/sync-streams.md §4 Full): its `R/` rows go in one transaction with a `N/` mark
+/// while it is held, so it is pulled from the start at every source (`anew_feed`).
+fn end_full(g: &mut Inner, s: &Unit) -> Result<()> {
+    let held = g.write(|t, env| {
+        remove_room_rows(t, s)?;
+        let held = env.holding(s).is_some();
+        if held {
+            t.put_local(&rows::anew_key(s), &[], Shred::No)?;
         }
-        for s in ended {
-            let held = env.holding(s).is_some();
-            let srcs = source::with_row(t, s, ROOM_AT, b"", usize::MAX)?;
-            set_marks(t, s, &srcs, held.then_some(rows::ROOM_OWED))?;
-            if mark_some(t, env, s)? {
-                anew.push(*s);
-            }
-        }
-        Ok(anew)
-    });
-    let anew = match wrote {
-        Ok(a) => a,
-        Err(e) => {
-            for k in &keys {
-                g.room_fx.unwant(k);
-                g.room_fx.want(*k);
-            }
-            return Err(e);
-        }
-    };
-    for k in &keys {
-        g.room.remove(k);
-        g.room_fx.unwant(k);
-    }
-    g.write_in(true, |t, _| {
-        for s in ended {
-            let srcs = source::with_row(t, s, ROOM_AT, b"", usize::MAX)?;
-            set_marks(t, s, &srcs, anew.contains(s).then_some(rows::ROOM_OWED))?;
-        }
-        Ok(())
+        Ok(held)
     })?;
-    for s in &anew {
+    g.forget_room(s);
+    if held {
         g.mem.anew.wrote_added(s, true, true);
-    }
-    Ok(())
-}
-
-/// In `t`: S held is owed a pull from the start at the sources whose rows say so (`N/`
-/// `ANEW_SOME`, written over no mark: another covers it). Whether S is held (it is pulled anew
-/// then, by this mark or the one standing).
-fn mark_some(t: &mut Transaction<'_>, env: &Env<'_>, s: &Unit) -> Result<bool> {
-    if env.holding(s).is_none() {
-        return Ok(false);
-    }
-    let mark = rows::anew_key(s);
-    if t.get_local(&mark)?.is_none() {
-        t.put_local(&mark, rows::ANEW_SOME, Shred::No)?;
-    }
-    Ok(true)
-}
-
-/// In `t`: each of `srcs` whose own part (`source::home`) `t` is sets its room mark of S to `v`
-/// (none: it goes); the others are written in their own part's transaction.
-fn set_marks(t: &mut Transaction<'_>, s: &Unit, srcs: &[Source], v: Option<u8>) -> std::result::Result<(), osis_store::Error> {
-    let memory = t.is_memory();
-    for src in srcs.iter().filter(|x| source::home(**x) == memory) {
-        match v {
-            Some(v) => source::put(t, *src, ROOM_AT, s, b"", vec![v])?,
-            None => drop(source::remove(t, *src, ROOM_AT, s, b"")?),
-        }
     }
     Ok(())
 }
@@ -1641,7 +1446,7 @@ fn remove_room_rows(t: &mut Transaction<'_>, s: &Unit) -> Result<()> {
 
 /// The full units' least needs (`R/`).
 fn room_rows(t: &mut Transaction<'_>) -> Result<BTreeMap<(Unit, Cap), Refused>> {
-    let bad = || crate::types::Error::Store(osis_store::Error::Corrupt("sync store room mark"));
+    let bad = || crate::types::Error::Store(osis_store::Error::Corrupt("sync store full row"));
     let mut out = BTreeMap::new();
     for (k, v) in t.scan_local(rows::ROOM, b"", usize::MAX)? {
         let k = k.get(rows::ROOM.len()..).ok_or_else(bad)?;

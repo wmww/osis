@@ -13,7 +13,7 @@
 //! (`Engine::joined_link`, a join by this node or a sibling). Then `redeem` answers `Done` at once, with no row,
 //! and a redeem under way is forgotten. A link that ends before the join (`Engine::link_ended`) is forgotten the
 //! same way, and redeeming it again answers `Never`. So is a link not joined within the node's follow time
-//! (`Policy::follow_link_ms`, from the redeem's start kept in its row, judged on the engine's clock): the user
+//! (`FOLLOW_LINK_MS`, from the redeem's start kept in its row, judged on the engine's clock): the user
 //! may redeem it again. A joined link has no follow time: its join is an own write waiting for a source like any
 //! other, and the seed is its only way there. Limit: a node stopping between the join's write and its row's
 //! forgets the link at its next start, so that join waits for a source through the strong to K alone.
@@ -26,7 +26,7 @@
 //! the thing the node thing's `settings^.0` names (pairing, notes/accounts.md) is followed until held.
 
 use crate::types::{FromEngine, OrFail};
-use crate::types::{Cx, Result, Unit, Waiting};
+use crate::types::{Cx, FOLLOW_LINK_MS, Result, Unit, Waiting};
 use osis_base::memo::{Effects, Stamped};
 use osis_base::{CommitId, Tid, Time};
 use osis_engine::Engine;
@@ -334,7 +334,7 @@ impl Redemptions {
             };
             let settings = h.cx.engine.settings_named().local()?;
             let engine = &mut *h.cx.engine;
-            let until = Time(p.since.0.saturating_add(h.cx.policy.follow_link_ms()));
+            let until = Time(p.since.0.saturating_add(FOLLOW_LINK_MS));
             let stage = || -> Result<LocatorStage> { Ok(match () {
                 _ if engine.holds_by_strong(&t).local()? && engine.reaches(&t) => LocatorStage::Held,
                 _ if engine.reaches(&t) => LocatorStage::Ready,
@@ -374,7 +374,7 @@ impl Redemptions {
                 continue;
             };
             let engine = &mut *h.cx.engine;
-            let until = Time(since.0.saturating_add(h.cx.policy.follow_link_ms()));
+            let until = Time(since.0.saturating_add(FOLLOW_LINK_MS));
             let Some((_, stage)) = self.ready.settle(&k, || link_stage(engine, &link, until)) else { continue };
             if stage == Stage::Waiting {
                 continue;

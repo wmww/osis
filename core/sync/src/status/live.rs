@@ -6,7 +6,7 @@ use crate::opens::Opens;
 use crate::read::{Read, Verdict};
 use crate::store::Source;
 use crate::streams::Streams;
-use crate::types::{ConnId, Cx, Entry, FromEngine, Position, RecordId, Result, Unit};
+use crate::types::{ConnId, Cx, FromEngine, RecordId, Result, Unit};
 use osis_base::{BlobId, CommitId, Tid, Time};
 use osis_store::Shred;
 use osis_base::Role;
@@ -104,22 +104,8 @@ impl Ground for Live<'_, '_> {
     fn synced(&mut self, s: &Unit) -> Option<osis_engine::sync::Holding> {
         self.cx.store.synced(s)
     }
-    fn stamped(&mut self, s: &Unit) -> Result<Vec<BlobId>> {
-        Ok(self.cx.store.entries(s)?.into_iter().filter(|e: &Entry| e.role() || e.stamp.is_some()).map(|e| e.blob).collect())
-    }
     fn knows(&self, at: Source, conn: ConnId, s: &Unit, b: &BlobId) -> bool {
         self.streams.knows(at, Some(conn), s, b)
-    }
-    fn lacks(&mut self, at: Source, s: &Unit, b: &BlobId) -> Result<bool> {
-        // the connection is read only for an entry the record's rows do not show
-        let known = self.streams.known();
-        if known.knows(at, s, b) || self.cx.store.seen_deleted(at, s, b)? {
-            return Ok(false);
-        }
-        Ok(!self.opens.conn_of(at).is_some_and(|c| Source::Conn(c) != at && known.knows(Source::Conn(c), s, b)))
-    }
-    fn reported(&self, conn: ConnId, s: &Unit) -> Option<Position> {
-        self.opens.reported_at(conn, s).map(|(p, _)| *p)
     }
     fn records_holding(&mut self, s: &Unit) -> Result<BTreeSet<RecordId>> {
         Ok(self.opens.records_holding(s))
@@ -163,9 +149,6 @@ impl Ground for Live<'_, '_> {
         }
         Ok(out)
     }
-    fn first_logged(&mut self, s: &Unit, b: &BlobId) -> Result<Option<Position>> {
-        self.cx.store.first_logged(s, b)
-    }
     fn elsewhere(&mut self, s: &Unit, b: &BlobId) -> Result<bool> {
         self.cx.store.elsewhere(s, b)
     }
@@ -173,10 +156,10 @@ impl Ground for Live<'_, '_> {
         self.cx.store.set_elsewhere(s, b)
     }
     fn waited(&mut self, s: &Unit) -> bool {
-        self.opens.waited(s, |_, _| false)
+        self.opens.waited(s)
     }
     fn naming(&mut self, s: &Unit) -> bool {
-        self.opens.naming(s, |_, _| false)
+        self.opens.naming(s)
     }
     fn leavers(&mut self, s: &Unit) -> Vec<ConnId> {
         self.opens.leavers(s)

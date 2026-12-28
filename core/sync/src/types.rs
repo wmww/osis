@@ -159,7 +159,6 @@ pub struct Cx<'a> {
     pub mono: Mono,
     pub rng: &'a mut dyn NodeRng,
     pub out: &'a mut Vec<Out>,
-    pub policy: &'a Policy,
 }
 
 /// Sync's error: a local fault, the one thing that fails a step and closes the node
@@ -304,12 +303,13 @@ pub struct SyncConfig {
     /// `max_peers` (spec/sync-opens.md §1): this node dials while fewer connections than this
     /// that it dialed share something with it or are being dialed (`MAX_PEERS` by default).
     pub max_peers: usize,
-    pub policy: Policy,
+    /// The entries, things and units one step lets go of, and at least one thing or unit: `LET_GO`.
+    pub let_go: u64,
 }
 
 impl Default for SyncConfig {
     fn default() -> SyncConfig {
-        SyncConfig { key: None, dial: Vec::new(), max_peers: MAX_PEERS, policy: Policy::default() }
+        SyncConfig { key: None, dial: Vec::new(), max_peers: MAX_PEERS, let_go: crate::leave::LET_GO }
     }
 }
 
@@ -318,48 +318,3 @@ impl Default for SyncConfig {
 /// not to dial a gone one forever. At 0 a redeem gives up at once; at infinity a sharer that never
 /// answers is followed and dialed forever. Past it the user redeems the link again.
 pub const FOLLOW_LINK_MS: u64 = 60 * 60 * 1000;
-
-/// Which nodes this node dials, syncs with and proves the things it acts for to (spec/sync-opens.md §1
-/// Policy): its account's choice, overridable per node. The one seam such a choice goes through:
-/// the dial candidates (`dial`), the session's proofs (`identify`), whether a proven peer is
-/// kept (`sync_with`) and how long a link's sharer is followed (`follow_link_ms`). Only the
-/// default policy exists, every answer yes and `FOLLOW_LINK_MS`; a configuration adds
-/// its options here and answers from them (and from what the engine holds, e.g. the account's
-/// contacts, once it takes the engine).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Policy {
-    /// The entries, things and units one step lets go of, and at least one thing or unit: `LET_GO`.
-    pub let_go: u64,
-}
-
-impl Default for Policy {
-    fn default() -> Policy {
-        Policy { let_go: crate::leave::LET_GO }
-    }
-}
-
-impl Policy {
-    /// Whether this node dials `to`, a dial candidate: a node that dials nobody still serves.
-    pub fn dial(&self, _to: &Address) -> bool {
-        true
-    }
-
-    /// Whether this node proves the things it acts for on a connection: as the dialer before anything is
-    /// proven (`peer` `None`), as the listener once the dialer's proofs are judged. Else it proves
-    /// none there, and keeps no record of the peer (spec/sync-opens.md §3).
-    pub fn identify(&self, _peer: Option<&crate::session::Proven>) -> bool {
-        true
-    }
-
-    /// Whether this node syncs with a peer that proved `peer`: else it closes the connection once
-    /// the proofs are judged.
-    pub fn sync_with(&self, _peer: &crate::session::Proven) -> bool {
-        true
-    }
-
-    /// How long, from its start, a redeem not joined yet is followed before this node gives it up
-    /// (spec/links.md §2 Redeem): `FOLLOW_LINK_MS`.
-    pub fn follow_link_ms(&self) -> u64 {
-        FOLLOW_LINK_MS
-    }
-}

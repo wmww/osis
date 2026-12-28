@@ -19,7 +19,7 @@
 //! - a **unit** out of what this node syncs: its store's rows shredded. A wanted thing's goes at once, as does one
 //!   whose thing was just released.
 //!
-//! **One step lets go of so much** (`Policy::let_go`): what is over stays due, and the node wakes again at once
+//! **One step lets go of so much** (`SyncConfig::let_go`): what is over stays due, and the node wakes again at once
 //! (`next_wake`). So a landing does not grow with what a removal reaches. What stays is as what waits for its
 //! pass: held, in the sync set, served, judged. Invariant: a thing is released in the step that shreds its
 //! units, so no landing holds the one without the other, where the unit's entries would be fetched again.
@@ -33,7 +33,7 @@ use osis_base::memo::{Effects, Feed, Stamped};
 use osis_engine::sync::{Holding, Lost};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// `Policy::let_go` by default. A minor consequence: each costs
+/// `SyncConfig::let_go` by default. A minor consequence: each costs
 /// a few rows, a landing a few syncs of the disk. At 0 a step lets go of one thing, and many take as many landings;
 /// at infinity one landing holds all a removal reaches, and a node stopped before its end each time never gets
 /// there (notes/sync-leave.md, So much a step).
@@ -101,7 +101,7 @@ pub struct Leave {
     left: Effects<Tid, bool>,
     releasing: Stamped<Tid, Going>,
     copies: Effects<(), bool>,
-    /// How much this step may let go of (`Policy::let_go`), what it did, and whether more is over that waits for the next.
+    /// How much this step may let go of (`SyncConfig::let_go`), what it did, and whether more is over that waits for the next.
     most: u64,
     gone: u64,
     more: bool,
@@ -131,7 +131,7 @@ fn heard(g: &mut impl Ground, units: &BTreeSet<Unit>, since: u64) -> bool {
 }
 
 impl Leave {
-    /// A step begins: it may let go of `most` (`Policy::let_go`).
+    /// A step begins: it may let go of `most` (`SyncConfig::let_go`).
     pub fn begin(&mut self, most: u64) {
         (self.most, self.gone, self.more) = (most, 0, false);
         self.released.clear();

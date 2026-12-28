@@ -8,10 +8,9 @@ use super::known::{self, Op};
 use crate::types::Unit;
 use super::serve::{At, Sent};
 use super::{ASKED_MS, Ctx, FETCHES_OUT, INLINE_LIMIT, Opening, Rank, Streams};
-use crate::store::rows::tag::{ANCHOR, AT_STREAM, CLOSED, CURSOR, JOIN_FROM, LISTED};
+use crate::store::rows::tag::{ANCHOR, AT_STREAM, CURSOR, JOIN_FROM};
 use crate::store::{Source, Store};
-use crate::opens::Member;
-use crate::types::{ConnId, Cursor, Entry, RESYNC_MS, RecordId, SourceClass, opens};
+use crate::types::{ConnId, Cursor, Entry, RESYNC_MS, RecordId, opens};
 use osis_store::Transaction;
 use osis_base::memo::{Stamped, StampedSet, Stamps};
 use osis_base::{BlobId, Mono};
@@ -22,25 +21,14 @@ use osis_proto::{Code, Event, Fetched, Id, Msg, Pull, PullReply, Stream};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// Where this node stands in one source's log: what it stored (spec/sync-opens.md §5: the
-/// stream's cursor, each member at it or joining from its own position, where members that left
-/// stopped).
+/// stream's cursor, each member at it or joining from its own position). It holds members alone: a unit
+/// shared no more leaves nothing here.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Place {
     pub cursor: Option<Cursor>,
     /// Stamped: status follows a member's caught up per (source, S) (`Streams::caught_up`).
     pub at_stream: StampedSet<Unit>,
     pub joining: Stamped<Unit, Option<Cursor>>,
-    pub stopped: BTreeMap<Unit, Option<Cursor>>,
-    /// Members closed on the connection up whose stop is kept (spec/sync-opens.md §5 Positions
-    /// stopped): it lasts that connection. Row `CLOSED`, so a start finds those a crash left.
-    pub closed: BTreeSet<Unit>,
-    /// Per member with a position here, the classes its listing was read under, the source's and this side's:
-    /// it stands under no other (spec/sync-opens.md §5 Positions). Row `LISTED`.
-    pub listed: Stamped<Unit, Member>,
-    /// Members whose rows hold another form of the same position (`effective`): a member at the
-    /// stream that left it, stopped at the stream's cursor, still stored as at it. Written with
-    /// the next cursor that moves (`Streams::save`), before it could mean another position.
-    stale: BTreeSet<Unit>,
     /// The anchor: a position of the source's own log at or past its events of every entry this
     /// node counts it holding from its Applieds (spec/sync-streams.md §4 Reports), which this
     /// node's Pulls name until a reply on the connection checked it. Row `ANCHOR`, written by the
@@ -54,13 +42,14 @@ impl Place {
     pub(super) fn forget(&mut self, s: &Unit) {
         self.at_stream.remove(s);
         self.joining.remove(s);
-        self.stopped.remove(s);
-        self.closed.remove(s);
-        self.stale.remove(s);
-        self.listed.remove(s);
     }
 
-    /// Record `rec`'s place as its rows hold it. O(its members and those that left).
+    /// Whether S has a position here.
+    fn has(&self, s: &Unit) -> bool {
+        self.at_stream.contains(s) || self.joining.contains_key(s)
+    }
+
+    /// Record `rec`'s place as its rows hold it. O(its members).
     fn load(t: &mut Transaction<'_>, rec: &RecordId) -> std::result::Result<Place, osis_store::Error> {
         let mut p = Place::default();
         if let Some(v) = t.record_get_wide_row(rec, CURSOR, b"")? {
@@ -69,15 +58,8 @@ impl Place {
         for (s, ..) in t.record_tag_rows(rec, AT_STREAM)? {
             p.at_stream.insert(s);
         }
-        // no connection at a load: a member not at the stream rejoins from where it stood
         for (s, _, v) in t.record_tag_rows(rec, JOIN_FROM)? {
-            p.stopped.insert(s, read_cursor(&v)?);
-        }
-        for (s, ..) in t.record_tag_rows(rec, CLOSED)? {
-            p.closed.insert(s);
-        }
-        for (s, _, v) in t.record_tag_rows(rec, LISTED)? {
-            p.listed.insert(s, classes_of(&v)?);
+            p.joining.insert(s, read_cursor(&v)?);
         }
         p.anchor = t.record_get_wide_row(rec, ANCHOR, b"")?;
         Ok(p)
@@ -107,62 +89,21 @@ impl Place {
 
     /// Writes member S's place into record `rec`'s rows as memory holds it.
     fn write(&self, t: &mut Transaction<'_>, rec: &RecordId, s: &Unit) -> std::result::Result<(), osis_store::Error> {
-        for (tag, on) in [(AT_STREAM, self.at_stream.contains(s)), (CLOSED, self.closed.contains(s))] {
-            match on {
-                true => t.record_put_row(rec, tag, s, b"", Vec::new())?,
-                false => drop(t.record_remove_row(rec, tag, s, b"")?),
-            }
+        match self.at_stream.contains(s) {
+            true => t.record_put_row(rec, AT_STREAM, s, b"", Vec::new())?,
+            false => drop(t.record_remove_row(rec, AT_STREAM, s, b"")?),
         }
-        match self.listed.get(s).filter(|_| self.effective(s).is_some()) {
-            Some(c) => t.record_put_row(rec, LISTED, s, b"", classes_bytes(c))?,
-            None => drop(t.record_remove_row(rec, LISTED, s, b"")?),
-        }
-        match self.join_from(s) {
+        match self.joining.get(s) {
             Some(c) => t.record_put_row(rec, JOIN_FROM, s, b"", opt_cursor(c)),
             None => t.record_remove_row(rec, JOIN_FROM, s, b"").map(drop),
         }
     }
 
-    /// S's position here goes and it joins from the start, listed under `own` (a pull anew).
-    fn list_anew(&mut self, s: Unit, own: Option<Member>) {
+    /// S joins from the start.
+    fn list_anew(&mut self, s: Unit) {
         self.at_stream.remove(&s);
-        self.stopped.remove(&s);
         self.joining.insert(s, None);
-        self.stale.remove(&s);
-        match own {
-            Some(c) => self.listed.insert(s, c),
-            None => self.listed.remove(&s),
-        };
     }
-
-    /// Where member `s` joins from, as stored: joining from it, or stopped there.
-    fn join_from(&self, s: &Unit) -> Option<&Option<Cursor>> {
-        self.joining.get(s).or_else(|| self.stopped.get(s))
-    }
-
-    /// Where member `s` stands, whichever form its place takes: at the stream (its cursor), or
-    /// joining or stopped at its own. Rows holding the same position need no write.
-    fn effective(&self, s: &Unit) -> Option<Option<Cursor>> {
-        match self.at_stream.contains(s) {
-            true => Some(self.cursor.clone()),
-            false => self.join_from(s).cloned(),
-        }
-    }
-}
-
-const CLASSES: [SourceClass; 4] = [SourceClass::Reader, SourceClass::Store, SourceClass::Wanted, SourceClass::Open];
-
-fn classes_bytes(m: &Member) -> Vec<u8> {
-    [m.class, m.own].iter().filter_map(|c| CLASSES.iter().position(|x| x == c)).map(|i| i as u8).collect()
-}
-
-fn classes_of(v: &[u8]) -> std::result::Result<Member, osis_store::Error> {
-    let of = |b: u8| CLASSES.get(usize::from(b)).copied();
-    match v {
-        [a, b] => of(*a).zip(of(*b)).map(|(class, own)| Member { class, own }),
-        _ => None,
-    }
-    .ok_or(osis_store::Error::Corrupt("streams listed row"))
 }
 
 fn opt_cursor(c: &Option<Cursor>) -> Vec<u8> {
@@ -178,23 +119,6 @@ fn read_cursor(v: &[u8]) -> std::result::Result<Option<Cursor>, osis_store::Erro
         Some((1, c)) => Ok(Some(c.to_vec())),
         _ => Err(osis_store::Error::Corrupt("streams place row")),
     }
-}
-
-/// At a start: where members closed on a connection that ended without letting its record go
-/// (a crash) stopped goes, with what their sources showed (spec/sync-opens.md §5 Positions
-/// stopped: it lasts the connection). O(records), once a start.
-pub(super) fn forget_unkept(mut store: Store) -> crate::types::Result<()> {
-    store.with_tx(|t| {
-        for rec in t.records_all()? {
-            for (s, ..) in t.record_tag_rows(&rec.id, CLOSED)? {
-                for tag in [CLOSED, AT_STREAM, JOIN_FROM, LISTED] {
-                    t.record_remove_row(&rec.id, tag, &s, b"")?;
-                }
-                known::write(t, Source::Record(rec.id), &Op::Forget(s))?;
-            }
-        }
-        Ok(())
-    })
 }
 
 /// A join on this connection: its generation (a join after a member left and opened again is
@@ -316,9 +240,6 @@ pub(super) struct Pulling {
     /// Members whose join the source refused on this connection, each named again once
     /// (spec/sync-streams.md §4 Joining).
     refused: BTreeSet<Unit>,
-    /// Units that left here whose rows of the source stand still while this connection lasts (a member that
-    /// left keeps what the source showed and is told nothing), until joined again (`Op::Still`).
-    still: BTreeSet<Unit>,
     generation: u64,
     /// Streams with a cursor taken since the last PullReply.
     seq: u64,
@@ -360,9 +281,8 @@ pub(super) struct Pulling {
     tell: Vec<(Unit, Event)>,
     /// The members this side told `full` true on this connection and not false since.
     told_full: BTreeSet<Unit>,
-    /// The Applied owed: the cursor of the last message applied asking a report, and whether
-    /// that cursor (and every join position the message moved) is stored.
-    applied_owed: Option<(Cursor, bool)>,
+    /// The Applied owed: the cursor of the last message applied asking a report.
+    applied_owed: Option<Cursor>,
     /// The places (`Streams::pull_seq`) of the Pull out and of the one the last reply answered:
     /// a stream caught up since a pass began read its end from a Pull sent after it
     /// (spec/sync-status.md §1).
@@ -407,7 +327,6 @@ impl Pulling {
             recv: cursor,
             joins: BTreeMap::new(),
             refused: BTreeSet::new(),
-            still: BTreeSet::new(),
             generation: 0,
             seq: 0,
             gap: false,
@@ -446,13 +365,6 @@ impl Pulling {
     /// the members it carries from caught up (`in_hand`).
     pub(super) fn caught_up(&self) -> bool {
         self.quiet && self.out.is_none() && !self.gap && self.replies == 0
-    }
-
-    /// Whether S's rows of the source stand still while this connection lasts: the connection's
-    /// row to write where that moved (`Op::Still`).
-    fn still(&mut self, s: Unit, on: bool) -> Option<Op> {
-        let moved = if on { self.still.insert(s) } else { self.still.remove(&s) };
-        moved.then_some(Op::Still(s, self.src, on))
     }
 
     /// The members whose listing from the start (a whole one, or a join's) is under way.
@@ -685,8 +597,7 @@ impl Streams {
     }
 
     /// What S's log at `src` showed goes, that log ended (spec/sync-opens.md §5 Positions):
-    /// its presence row by row, and its refusals; what the source said of itself joining
-    /// (`Op::Kept`, `Op::Full`) stays. O(the rows S has there).
+    /// its presence row by row, and its refusals; that it is full stays. O(the rows S has there).
     fn log_ended(&self, src: Source, s: &Unit) -> std::result::Result<Vec<(Source, Op)>, osis_store::Error> {
         let rows = self.known.list(src, s)?;
         Ok(rows.into_iter().map(|b| (src, Op::Remove(*s, b))).chain([(src, Op::Ended(*s))]).collect())
@@ -715,11 +626,7 @@ impl Streams {
                 for s in ss {
                     p.write(t, &rec, s)?;
                 }
-                // a cursor moving: a member stored as at the stream that is not stands where it did
                 if cursor {
-                    for s in p.stale.iter().filter(|s| !ss.contains(s)) {
-                        p.write(t, &rec, s)?;
-                    }
                     t.record_put_wide_row(&rec, CURSOR, b"", opt_cursor(&p.cursor))?;
                 }
                 if anchor {
@@ -737,10 +644,6 @@ impl Streams {
             let r = self.known.remember(&lifts);
             self.failed(r);
             if let Some(p) = self.places.get_mut(&src) {
-                match cursor {
-                    true => p.stale.clear(),
-                    false => p.stale.retain(|s| !ss.contains(s)),
-                }
                 p.anchor_moved = false;
             }
         }
@@ -748,22 +651,17 @@ impl Streams {
         ok
     }
 
-    /// A member joined: from where this side's place holds it, else from the start; one at the
-    /// stream's cursor joins from it, as the server takes no position for a member opened on the
-    /// connection until a join names it (spec/sync-streams.md §4 Joining).
+    /// A member joined: read from the start (spec/sync-streams.md §4 Joining).
     pub(super) fn joined(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit) {
         let src = self.source(ctx.shared, conn);
         let cursor = self.place(ctx.store, src).cursor.clone();
         self.pull.entry(conn).or_insert_with(|| Pulling::new(src, cursor, self.wants.failed_at()));
         self.held_on(s, conn, Some(src));
-        // whether it keeps S in a blind store, as it opened: the record's, kept with what its stream shows
-        // (read judges what is owed there by it while the source is away); it moves only with an
-        // open, and the same class again writes nothing
-        let kept = ctx.shared.members(conn).get(&s).is_some_and(|m| m.class == SourceClass::Store);
-        if self.known.kept(src, &s) != kept {
-            self.save(ctx, src, &[], false, vec![(src, Op::Kept(s, kept))]);
-        }
-        self.join_member(ctx, conn, s, true);
+        // one that left in this step: its listing replaces what it showed
+        self.gone.remove(&(src, s));
+        self.gone.remove(&(Source::Conn(conn), s));
+        self.place(ctx.store, src).forget(&s);
+        self.join_member(ctx, conn, s);
     }
 
     /// Kept record `rid` is connected on `conn` (spec/sync-streams.md §4 Joining: a connection
@@ -779,7 +677,7 @@ impl Streams {
             self.held_on(s, conn, Some(src));
             self.first.joined(conn, s);
             self.served_joined(conn, s);
-            self.join_member(ctx, conn, s, false);
+            self.join_member(ctx, conn, s);
             self.wants.joined(&s);
         }
         // its members gained a source: every stream asks inline 0 again where one has two
@@ -788,97 +686,36 @@ impl Streams {
         }
     }
 
-    /// Member S stands on `conn`'s stream: full told if S is, joined from where the place holds
-    /// it, else from the start; at the stream's cursor, joined from it when it `opened` on the
-    /// connection, else no join.
-    fn join_member(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, opened: bool) {
+    /// Member S stands on `conn`'s stream: full told if S is, and joined, unless its place holds it at the
+    /// stream, from where the place holds it, else from the start.
+    fn join_member(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit) {
         let src = self.source(ctx.shared, conn);
-        // joined: its rows follow the source again
-        if let Some(op) = self.pull.get_mut(&conn).and_then(|p| p.still(s, false)) {
-            let r = self.known.remember(&[(Source::Conn(conn), op)]);
-            self.failed(r);
-        }
         // full for S: told on each connection S joins, by a node keeping S in a blind store
         if ctx.store.waits_room(&s) && ctx.store.holding(&s) == Some(Holding::Kept) {
             self.tell_full(conn, s, true);
         }
-        // the cursor this connection's first Pull names, while none went out: a member stopped
-        // there is at the stream's cursor (spec/sync-streams.md §4 Joining)
-        let first = self.pull.get(&conn).filter(|p| !p.first_sent).map(|p| p.recv.clone());
-        let own = ctx.shared.members(conn).get(&s).copied();
         let place = self.place(ctx.store, src);
-        let first = first.filter(|c| *c == place.cursor);
-        // a position listed under other classes ends: S joins from the start (spec/sync-opens.md §5 Positions)
-        let was_listed = place.listed.get(&s).copied();
-        if let Some(o) = own
-            && place.effective(&s).is_some()
-            && was_listed != Some(o)
-        {
-            place.at_stream.remove(&s);
-            place.stopped.remove(&s);
-            place.joining.remove(&s);
-        }
-        let from = if let Some(c) = place.stopped.get(&s).filter(|c| first.as_ref() != Some(*c)) {
-            Some(c.clone())
-        } else if let Some(c) = place.joining.get(&s) {
-            Some(c.clone())
-        } else if place.at_stream.contains(&s) || place.stopped.contains_key(&s) {
-            // at the stream, or stopped at the first Pull's cursor
-            opened.then(|| place.cursor.clone())
-        } else {
-            Some(None)
-        };
-        // stopped at the cursor the connection's first Pull names (it left with a connection, and
-        // the stream has not moved since): it is at the stream, with no join; its rows hold that
-        // position
-        // the classes its listing goes on under
-        if let Some(o) = own {
-            place.listed.insert(s, o);
-        }
-        let relisted = place.listed.get(&s).copied() != was_listed;
-        let Some(c) = from else {
-            if place.stopped.remove(&s).is_some() {
-                place.at_stream.insert(s);
-                let reopened = place.closed.remove(&s);
-                if matches!(src, Source::Record(_)) {
-                    place.stale.insert(s);
-                }
-                if reopened || relisted {
-                    self.save(ctx, src, &[s], false, Vec::new());
-                }
-            } else if relisted {
-                self.save(ctx, src, &[s], false, Vec::new());
-            }
+        if place.at_stream.contains(&s) {
             return;
-        };
-        let was = place.effective(&s);
-        let reopened = place.closed.remove(&s);
-        place.stopped.remove(&s);
-        place.at_stream.remove(&s);
-        place.joining.insert(s, c.clone());
-        let moved = place.effective(&s) != was || relisted;
-        if !moved && matches!(src, Source::Record(_)) {
-            place.stale.insert(s);
+        }
+        let at = place.joining.get(&s).cloned();
+        if at.is_none() {
+            place.list_anew(s);
         }
         if let Some(p) = self.pull.get_mut(&conn) {
-            p.join(s, c);
+            p.join(s, at.clone().flatten());
             p.quiet = false;
         }
-        if moved || reopened {
+        if at.is_none() {
             self.save(ctx, src, &[s], false, Vec::new());
         }
     }
 
-    /// A member left: its stream stops where it stands (its stored position kept for its rejoin,
-    /// a closed one's marked so as long as its connection lasts); one closed keeping nothing of
-    /// where it stopped (spec/sync-opens.md §5 Positions), or a unit the node no longer
-    /// holds, leaves no position and no `known`.
-    pub(super) fn left(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, forgot: bool) {
+    /// A member left: nothing of where it stood is kept, and what the source showed of it goes once this step's
+    /// status is settled (`forget_gone`), so a later join reads it from the start.
+    pub(super) fn left(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit) {
         let Some(p) = self.pull.get_mut(&conn) else { return };
         p.joins.remove(&s);
-        // what it keeps of the source's showing stands still, told nothing (spec/sync-opens.md
-        // §6 Positions)
-        let stood = p.still(s, true);
         // what the source serves S is judged again at its rejoin: what it answered with nothing
         // is asked again then (spec/sync-streams.md §4 Bodies)
         for (s, b) in p.unfail(s) {
@@ -890,55 +727,26 @@ impl Streams {
         // `full` both ways is a fact of S on this connection: told again at a rejoin
         p.told_full.remove(&s);
         p.tell.retain(|(x, e)| *x != s || !matches!(e, Event::Full(_)));
-        let ops: Vec<(Source, Op)> = [Some(Op::Full(s, false)), stood].into_iter().flatten().map(|op| (Source::Conn(conn), op)).collect();
-        let r = self.known.remember(&ops);
-        self.failed(r.map(drop));
-        let Some(p) = self.pull.get(&conn) else { return };
         let src = p.src;
-        let held = ctx.store.holding(&s).is_some();
-        let place = self.place(ctx.store, src);
-        let was = place.effective(&s);
-        let at = if let Some(c) = place.joining.remove(&s) {
-            Some(c)
-        } else if place.at_stream.remove(&s) {
-            Some(place.cursor.clone())
-        } else {
-            None
-        };
-        let mut ops = Vec::new();
-        let mut marked = false;
-        if !held || forgot {
-            place.stopped.remove(&s);
-            place.closed.remove(&s);
-            ops.push((src, Op::Forget(s)));
-            ops.push((Source::Conn(conn), Op::Forget(s)));
-        } else {
-            if let Some(c) = at {
-                place.stopped.insert(s, c);
-            }
-            marked = matches!(src, Source::Record(_)) && place.closed.insert(s);
-        }
-        if ops.is_empty() && !marked && place.effective(&s) == was {
-            if matches!(src, Source::Record(_)) {
-                place.stale.insert(s);
-            }
-            return;
-        }
-        self.save(ctx, src, &[s], false, ops);
+        let r = self.known.remember(&[(Source::Conn(conn), Op::Full(s, false))]);
+        self.failed(r);
+        self.place(ctx.store, src).forget(&s);
+        self.gone.extend([(src, s), (Source::Conn(conn), s)]);
+        self.save(ctx, src, &[s], false, Vec::new());
     }
 
-    /// The stops `ss` of source `src` go with what it showed of them.
-    pub(super) fn forget_stops(&mut self, ctx: &mut Ctx, src: Source, ss: &[Unit]) {
-        let held = self.pull.values().any(|p| p.src == src);
-        let place = self.place(ctx.store, src);
-        for s in ss {
-            place.forget(s);
+    /// What the sources of units shared no more showed of them goes (spec/sync-judgement.md §4 `known`).
+    pub fn forget_gone(&mut self, ctx: &mut Ctx) {
+        for (src, s) in std::mem::take(&mut self.gone) {
+            self.save(ctx, src, &[], false, vec![(src, Op::Forget(s))]);
         }
-        self.save(ctx, src, ss, false, ss.iter().map(|s| (src, Op::Forget(*s))).collect());
-        // a record's place stays in memory with the record (`record_left`)
-        if !held && matches!(src, Source::Conn(_)) {
-            self.places.remove(&src);
-        }
+    }
+
+    /// Unit S of record source `src`, which no connection holds, is shared no more: its place goes with what the
+    /// source showed of it.
+    pub(super) fn forget_member(&mut self, ctx: &mut Ctx, src: Source, s: Unit) {
+        self.place(ctx.store, src).forget(&s);
+        self.save(ctx, src, &[s], false, vec![(src, Op::Forget(s))]);
     }
 
     /// Whatever is due on a connection: messages applied, fetches and a Pull sent, refusals told,
@@ -981,7 +789,7 @@ impl Streams {
         if !p.tell.is_empty() {
             return false;
         }
-        let Some((c, stored)) = p.applied_owed.clone() else { return false };
+        let Some(c) = p.applied_owed.clone() else { return false };
         let Ok(cursor) = osis_proto::Cursor::new(c) else { return false };
         // what the source counts this node holding from it: each held here and not told,
         // standing on the anchor; those held as sent are filtered from what this node serves
@@ -1000,7 +808,7 @@ impl Streams {
         };
         let held: Vec<((Unit, BlobId), At)> = counted.into_iter().filter_map(|(x, m)| Some((x, m?))).collect();
         let Some(p) = self.pull.get_mut(&conn) else { return false };
-        if !ctx.wire.push(conn, Msg::Applied { cursor, stored, anchor }) {
+        if !ctx.wire.push(conn, Msg::Applied { cursor, anchor }) {
             return false;
         }
         p.applied_owed = None;
@@ -1021,8 +829,7 @@ impl Streams {
         let Some(p) = self.pull.get_mut(&conn) else { return };
         // refusals not told yet hold the stream like messages in hand: what a peer makes this side
         // owe it stays bounded
-        // an Applied goes before the next Pull: the server reads a reported position as covering
-        // only what came before the Pull (a join merging there is not yet stored)
+        // an Applied goes before the next Pull, which ends the report of what it passes over
         if p.out.is_some() || p.pending.len() >= REPORT_WINDOW || !p.tell.is_empty() || p.applied_owed.is_some() || members.is_empty() || p.retry_at.is_some_and(|t| t > ctx.mono) {
             return;
         }
@@ -1045,7 +852,6 @@ impl Streams {
         let anchor = if p.checked { None } else { self.places.get(&p.src).and_then(|pl| pl.anchor.clone()).and_then(|c| osis_proto::Cursor::new(c).ok()) };
         let pull = Pull { id: 0, cursor: p.recv.clone().and_then(|c| osis_proto::Cursor::new(c).ok()), joins, inline_limit: p.inline, max_reply: REPLY_BUDGET as u64, follow: true, ephemeral: !p.first_sent || p.eph_next, anchor };
         let Some(id) = ctx.wire.request(conn, Msg::Pull(Box::new(pull))) else { return };
-        let first = !p.first_sent;
         p.first_sent = true;
         p.eph_next = false;
         p.again = false;
@@ -1053,21 +859,6 @@ impl Streams {
         p.out = Some((id, asked));
         self.pulls_sent += 1;
         p.out_at = self.pulls_sent;
-        // the first Pull covers only the members shared now: one the place holds at the stream
-        // that is not one (no member when the record was taken) stopped at the cursor it names,
-        // so once it opens it joins from there (spec/sync-streams.md §4 Joining); its rows hold
-        // that position as at the stream until the cursor moves
-        let src = p.src;
-        if first && let Some(place) = self.places.get_mut(&src) {
-            let idle: Vec<Unit> = place.at_stream.iter().filter(|s| !members.contains_key(*s)).copied().collect();
-            for s in idle {
-                place.at_stream.remove(&s);
-                place.stopped.insert(s, place.cursor.clone());
-                if matches!(src, Source::Record(_)) {
-                    place.stale.insert(s);
-                }
-            }
-        }
     }
 
     /// A reply to a request of this side's: a PullReply (or a Pull refused or skipped), a
@@ -1104,20 +895,6 @@ impl Streams {
         let members = ctx.shared.members(conn);
         let Some(p) = self.pull.get_mut(&conn) else { return };
         let covered = covered(members, p, &asked);
-        // a listing from the start shows again what the source holds of S: its room mark goes
-        // as the listing starts, before any of its bodies is judged (spec/sync-streams.md §4
-        // Full); what it refuses again marks it again
-        let from_start: Vec<Unit> = match r.whole {
-            true => covered.iter().copied().collect(),
-            false => asked.iter().filter(|(s, g)| p.joins.get(s).is_some_and(|j| j.generation == *g && j.cursor.is_none())).map(|(s, _)| *s).collect(),
-        };
-        let src = p.src;
-        for s in &from_start {
-            if let Err(e) = ctx.store.listed_from_start(s, src) {
-                return self.failed(Err(e));
-            }
-        }
-        let Some(p) = self.pull.get_mut(&conn) else { return };
         p.seq = 0;
         p.gap = false;
         p.more = r.more;
@@ -1150,7 +927,7 @@ impl Streams {
         }
         // a new generation: the batch's refusal of S is not applied to the join named again
         for s in again {
-            self.join_member(ctx, conn, s, false);
+            self.join_member(ctx, conn, s);
         }
         let info = ReplyInfo { whole: r.whole, covered, more: r.more, joins, asked };
         let batch = Batch { events: crate::streams::unit_events(ctx.store, r.events), cursor: r.cursor.map(osis_proto::Cursor::into_bytes), report: r.report, reply: Some(info), after: Vec::new(), delivery: self.delivery };
@@ -1368,25 +1145,6 @@ impl Streams {
         self.drain(ctx, conn);
     }
 
-    /// The sources whose place passes an entry of S once it settles: every connection's holding
-    /// S, and `conn`'s (`take_body` settles it at each).
-    fn settling_at(&self, s: Unit, conn: ConnId) -> Vec<Source> {
-        let mut srcs = self.holding_sources(s);
-        if let Some(p) = self.pull.get(&conn)
-            && !srcs.contains(&p.src)
-        {
-            srcs.push(p.src);
-            srcs.sort();
-        }
-        srcs
-    }
-
-    /// The sources of the connections S is shared on.
-    pub(super) fn holding_sources(&self, s: Unit) -> Vec<Source> {
-        let srcs: BTreeSet<Source> = self.holders.get(&s).into_iter().flat_map(BTreeMap::values).copied().collect();
-        srcs.into_iter().collect()
-    }
-
     fn tell(&mut self, conn: ConnId, s: Unit, e: Event) {
         if let Some(p) = self.pull.get_mut(&conn) {
             if let Event::Refused(b, _) = e {
@@ -1444,7 +1202,7 @@ impl Streams {
                 }
                 Ok(o) => {
                     let kept = match o {
-                        Opening::Held | Opening::Pends => ctx.store.take(&s, &e, bytes.to_vec(), &[]).map(|c| c == Code::OK),
+                        Opening::Held | Opening::Pends => ctx.store.take(&s, &e, bytes.to_vec()).map(|c| c == Code::OK),
                         _ => Ok(false),
                     };
                     // one the store does not keep is known here all the same: nothing waits for it
@@ -1464,18 +1222,14 @@ impl Streams {
             // until then its row stays, wanting it
             Some(Holding::Kept) if !self.roles_in(ctx, &s, &b) => {}
             Some(Holding::Kept) if !stamp.as_ref().is_some_and(|st| ctx.ground.stamp_taken(&s, &b, &e.wrap, st)) => self.refused(conn, s, b, Code::NO_STAMP),
-            // refused for room, a room mark at each source whose place passes it once settled
-            Some(Holding::Kept) => {
-                let srcs = self.settling_at(s, conn);
-                match ctx.store.take(&s, &e, bytes.to_vec(), &srcs) {
-                    Ok(Code::STORAGE_CAP) => {
-                        self.tell_full(conn, s, true);
-                        self.unrow(ctx, conn, s, b, &srcs);
-                    }
-                    Ok(code) => self.refused(conn, s, b, code),
-                    Err(e) => return self.failed(Err(e)),
+            Some(Holding::Kept) => match ctx.store.take(&s, &e, bytes.to_vec()) {
+                Ok(Code::STORAGE_CAP) => {
+                    self.tell_full(conn, s, true);
+                    self.unrow(ctx, s, b);
                 }
-            }
+                Ok(code) => self.refused(conn, s, b, code),
+                Err(e) => return self.failed(Err(e)),
+            },
             Some(Holding::Read) => match ctx.ground.open(&s, &e, bytes) {
                 Ok(Opening::Bad) => return self.gave_bad(conn, s, b),
                 Ok(Opening::Refused(lacks)) => self.wants.refuse(s, b, lacks),
@@ -1538,15 +1292,14 @@ impl Streams {
         Ok(())
     }
 
-    /// Entry `b` of S refused for a cap: its rows at `srcs` (marked for it) go, and the messages
-    /// applying this step write none (`no_row`).
-    fn unrow(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, b: BlobId, srcs: &[Source]) {
+    /// Entry `b` of S refused for a cap: no source's row of it stays, and the messages applying this step write
+    /// none (`no_row`).
+    fn unrow(&mut self, ctx: &mut Ctx, s: Unit, b: BlobId) {
         self.no_row.insert((s, b));
-        let conns: Vec<(Source, Op)> = srcs.iter().copied().filter(|x| matches!(x, Source::Conn(_))).chain([Source::Conn(conn)]).collect::<BTreeSet<_>>().into_iter().map(|src| (src, Op::Remove(s, b))).collect();
-        let r = self.known.remember(&conns);
-        self.failed(r.map(drop));
-        let recs: Vec<Source> = srcs.iter().copied().filter(|x| matches!(x, Source::Record(_))).collect();
-        let r = ctx.store.with_tx(|t| recs.iter().try_for_each(|src| known::write(t, *src, &Op::Remove(s, b)).map(drop)));
+        let (recs, conns): (Vec<Source>, Vec<Source>) = self.known.shown_at(&s, &b).into_iter().partition(|x| matches!(x, Source::Record(_)));
+        let r = self.known.remember(&conns.into_iter().map(|src| (src, Op::Remove(s, b))).collect::<Vec<_>>());
+        self.failed(r);
+        let r = ctx.store.with_tx(|t| recs.iter().try_for_each(|src| known::write(t, *src, &Op::Remove(s, b))));
         if r.is_ok() {
             for src in &recs {
                 self.known.logged(*src, &Op::Remove(s, b));
@@ -1566,8 +1319,8 @@ impl Streams {
         }
     }
 
-    /// S whose class here moved (spec/sync-judgement.md §6 Raised, Lowered): pulled again from the start at every source; S whose mark is owed somewhere (§4 Full, §4
-    /// What a source holds): at each such source.
+    /// Each S whose class here moved (spec/sync-judgement.md §6 Raised, Lowered), or that is full no longer (§4 Full):
+    /// pulled again from the start at every source.
     pub(super) fn fetch_anew(&mut self, ctx: &mut Ctx) -> bool {
         let anew: BTreeSet<Unit> = self.anew.added().into_iter().collect();
         for s in &anew {
@@ -1576,49 +1329,34 @@ impl Streams {
         !anew.is_empty()
     }
 
-    /// S pulled from the start: from each source pulling it now, and from the start at its next
-    /// join at every source whose place passed it, those only stored included (a restart since),
-    /// in one transaction with clearing the store's durable mark (`N/`) and those sources' marks
-    /// (`Store::reset_anew`). Everywhere when the store's mark says so (`Store::anew_everywhere`:
-    /// a move of class); else (`ANEW_SOME`, or none) only at the sources whose mark of S
-    /// is owed (`Store::room_marks`). A place it loaded (its record not in memory) goes once
-    /// written. O(the sources holding a place or a mark of S, and the connections).
+    /// S pulled from the start: from each source pulling it now, and at its next join at every source whose place
+    /// passed it, those only stored included (a restart since), in one transaction with clearing the store's
+    /// durable mark (`Store::reset_anew`). A place it loaded (its record not in memory) goes once written.
+    /// O(the sources holding a place of S, and the connections).
     fn pull_anew(&mut self, ctx: &mut Ctx, s: Unit) {
         let pulling: BTreeMap<Source, ConnId> = self.holders.get(&s).into_iter().flatten().map(|(c, src)| (*src, *c)).collect();
         let held: BTreeSet<Source> = self.places.keys().copied().collect();
-        let read = ctx.store.with_read(|t| {
-            let everywhere = Store::anew_everywhere(t, &s)?;
+        let stored = ctx.store.with_read(|t| {
             let mut out = BTreeSet::new();
-            if everywhere {
-                for tag in [AT_STREAM, JOIN_FROM] {
-                    out.extend(t.records_with_row(&s, tag, b"", usize::MAX)?);
-                }
+            for tag in [AT_STREAM, JOIN_FROM] {
+                out.extend(t.records_with_row(&s, tag, b"", usize::MAX)?);
             }
-            Ok((everywhere, out))
+            Ok(out)
         });
-        let marks = ctx.store.room_marks(&s);
-        let ((everywhere, stored), marks) = match (read, marks) {
-            (Ok(x), Ok(m)) => (x, m),
-            (Err(e), _) | (_, Err(e)) => return self.failed(Err(e)),
+        let stored = match stored {
+            Ok(x) => x,
+            Err(e) => return self.failed(Err(e)),
         };
-        let owed: BTreeSet<Source> = marks.iter().filter(|(_, owed)| *owed).map(|(src, _)| *src).collect();
-        let read: BTreeSet<Source> = if everywhere {
-            self.places.iter().filter(|(_, pl)| pl.at_stream.contains(&s) || pl.stopped.contains_key(&s) || pl.joining.contains_key(&s)).map(|(src, _)| *src).chain(pulling.keys().copied()).chain(stored.into_iter().map(Source::Record)).chain(marks.iter().map(|(src, _)| *src)).collect()
-        } else {
-            owed.clone()
-        };
+        let read: BTreeSet<Source> = self.places.iter().filter(|(_, pl)| pl.has(&s)).map(|(src, _)| *src).chain(pulling.keys().copied()).chain(stored.into_iter().map(Source::Record)).collect();
         let srcs: Vec<Source> = read.iter().copied().collect();
         for src in &srcs {
-            // listed under the classes S has at the source pulling it; elsewhere under those it
-            // joins in
-            let own = pulling.get(src).and_then(|c| ctx.shared.members(*c).get(&s)).copied();
             if let Some(p) = pulling.get(src).and_then(|c| self.pull.get_mut(c)) {
                 p.join(s, None);
             }
-            self.place(ctx.store, *src).list_anew(s, own);
+            self.place(ctx.store, *src).list_anew(s);
         }
         let places = &self.places;
-        let r = ctx.store.reset_anew(&s, &srcs, |t| {
+        let r = ctx.store.reset_anew(&s, |t| {
             for src in &srcs {
                 if let (Source::Record(rec), Some(p)) = (src, places.get(src)) {
                     p.write(t, rec, &s)?;
@@ -1833,7 +1571,7 @@ impl Streams {
                 }
             }
         }
-        // the members a deletion here shows a refused entry of may be gone at this source
+        // the members a deletion here shows a refused entry of may be gone
         // (`Store::refused_may_be_gone`)
         let mut gone: BTreeSet<Unit> = BTreeSet::new();
         for (s, e) in &batch.events {
@@ -1926,8 +1664,10 @@ impl Streams {
         }
         // marked durably before the place passes what showed it
         for s in &gone {
-            if let Err(e) = ctx.store.refused_may_be_gone(s, src) {
-                return self.failed(Err(e));
+            match ctx.store.refused_may_be_gone(s) {
+                Ok(true) => self.untell_full(&[*s]),
+                Ok(false) => {}
+                Err(e) => return self.failed(Err(e)),
             }
         }
         // a listing from the start stores no cursor until it is read to its end: one cut short (a
@@ -1940,7 +1680,7 @@ impl Streams {
         }
         let cursor = (batch.cursor.is_some() || batch.reply.as_ref().is_some_and(|r| r.whole)) && !mid_listing;
         let was_cursor = place.cursor.clone();
-        let was: BTreeMap<Unit, (bool, Option<Option<Cursor>>)> = batch.reply.iter().flat_map(|r| if r.whole { covered.iter().copied().collect::<Vec<_>>() } else { r.asked.iter().map(|(s, _)| *s).collect() }).map(|s| (s, (place.at_stream.contains(&s), place.join_from(&s).cloned()))).collect();
+        let was: BTreeMap<Unit, (bool, Option<Option<Cursor>>)> = batch.reply.iter().flat_map(|r| if r.whole { covered.iter().copied().collect::<Vec<_>>() } else { r.asked.iter().map(|(s, _)| *s).collect() }).map(|s| (s, (place.at_stream.contains(&s), place.joining.get(&s).cloned()))).collect();
         if cursor {
             place.cursor = batch.cursor.clone();
         }
@@ -1952,24 +1692,10 @@ impl Streams {
                 for s in covered.iter().filter(|s| !matches!(r.joins.get(s), Some(None))) {
                     place.at_stream.insert(*s);
                     place.joining.remove(s);
-                    place.stopped.remove(s);
                     touched.push(*s);
                 }
-                // a member that left keeps where it stood only against the history it stood in:
-                // a reply from the start may stand on another (a source restored, its log
-                // trimmed past it), so it keeps nothing and joins from the start
-                // (spec/sync-opens.md §5 Positions)
-                let left: Vec<Unit> = place.stopped.keys().filter(|s| !members.contains(*s)).copied().collect();
-                for s in left {
-                    place.stopped.remove(&s);
-                    place.closed.remove(&s);
-                    ops.push((src, Op::Forget(s)));
-                    ops.push((Source::Conn(conn), Op::Forget(s)));
-                    touched.push(s);
-                }
             } else {
-                // a member that left since its Pull went keeps where it stopped (`left`), or where
-                // a pull anew or a join after it opened again put it: the reply moves nothing of it
+                // the reply moves nothing of a member that left since its Pull went, or joined again after it did
                 for (s, _) in r.asked.iter().filter(|(s, _)| answered.contains(s)) {
                     touched.push(*s);
                     match r.joins.get(s) {
@@ -2007,9 +1733,7 @@ impl Streams {
             }
         }
         for s in &began {
-            place.at_stream.remove(s);
-            place.stopped.remove(s);
-            place.joining.insert(*s, None);
+            place.list_anew(*s);
             join_listing.remove(s);
             touched.push(*s);
         }
@@ -2034,7 +1758,7 @@ impl Streams {
         // only rows that differ from what is stored are written: a reply that moved nothing writes
         // nothing
         let place = self.place(ctx.store, src);
-        touched.retain(|s| was.get(s) != Some(&(place.at_stream.contains(s), place.join_from(s).cloned())));
+        touched.retain(|s| was.get(s) != Some(&(place.at_stream.contains(s), place.joining.get(s).cloned())));
         let moved_cursor = cursor && place.cursor != was_cursor;
         // an Applied says what is stored: none for what failed to be
         if !self.save(ctx, src, &touched, moved_cursor, ops) {
@@ -2047,12 +1771,10 @@ impl Streams {
         }
         let Some(p) = self.pull.get_mut(&conn) else { return };
         p.reporting.extend(reporting);
-        // an Applied after each message asking one, `stored` where its cursor and each join's
-        // position are: not while a listing from the start is under way
         if batch.report
             && let Some(c) = batch.cursor
         {
-            p.applied_owed = Some((c, cursor && p.join_listing.is_empty()));
+            p.applied_owed = Some(c);
         }
         for s in began {
             p.join(s, None);

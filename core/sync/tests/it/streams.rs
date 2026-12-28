@@ -13,7 +13,7 @@ use osis_engine::sync::Holding;
 use osis_proto::limits::{REPLY_BUDGET, SMALL_REPLY, TOP_BIT};
 use osis_proto::{Code, Event, Id, Msg, Pull};
 use osis_store::{MemoryBackend, MemoryRoot, RecordId};
-use osis_sync::opens::{LeftAt, Member, Moved, Positions, Reported};
+use osis_sync::opens::{Member, Moved};
 use osis_sync::session::{Incoming, To};
 use osis_sync::store::Source;
 use osis_sync::streams::{Ctx, Ground, INLINE_LIMIT, Opening, Rank, Shared, Streams, Wire};
@@ -199,14 +199,13 @@ impl Wire for Pipe {
     }
 }
 
-/// The shared set as opens would hold it, and the reported positions it folds.
+/// The shared set as opens would hold it.
 #[derive(Default)]
 struct Open {
     members: BTreeMap<ConnId, BTreeMap<Unit, Member>>,
     record: Option<RecordId>,
     /// Connections whose peer has a record of its own (another source than `record`).
     records: BTreeMap<ConnId, RecordId>,
-    positions: BTreeMap<ConnId, Positions>,
     /// Connections keeping no shared set yet (before a record or NoRecord).
     unagreed: BTreeSet<ConnId>,
     /// Sources nothing waits for.
@@ -224,10 +223,6 @@ impl Shared for Open {
     }
     fn record(&self, c: ConnId) -> Option<RecordId> {
         self.records.get(&c).copied().or(self.record)
-    }
-    fn reported(&self, c: ConnId, s: &Unit) -> Option<osis_sync::types::Position> {
-        self.members(c).get(s)?;
-        self.positions.get(&c)?.get(s).map(|(p, _)| *p)
     }
     fn counts(&self, at: Source, _s: &Unit) -> bool {
         !self.asides.contains(&at)
@@ -249,9 +244,6 @@ struct Side {
     table: Table,
     pipe: Pipe,
     open: Open,
-    reported: Vec<Reported>,
-    /// Reports opens folded.
-    folded: usize,
     set: BTreeMap<Unit, Holding>,
     /// A step of it failed on its store (a planned `Fault`): it takes and sends nothing until
     /// restarted, as the driver closes every connection then.
@@ -266,7 +258,7 @@ impl Side {
         let mut store = Store::open(crate::harness::alone(&backend, &root), Box::new(SeededRng::from_u64(seed))).unwrap();
         let log = Log::default();
         let record = store.with_tx(|t| t.record_create([seed as u8; 32], &Tid::from_bytes([9; 15]))).unwrap();
-        Side { backend, root, streams: Streams::new(store.clone()), store, table: Table { log: log.clone(), ..Table::default() }, pipe: Pipe { log, ..Pipe::default() }, open: Open { record: Some(record), ..Open::default() }, reported: Vec::new(), folded: 0, set: BTreeMap::new(), down: false, faulty: false }
+        Side { backend, root, streams: Streams::new(store.clone()), store, table: Table { log: log.clone(), ..Table::default() }, pipe: Pipe { log, ..Pipe::default() }, open: Open { record: Some(record), ..Open::default() }, set: BTreeMap::new(), down: false, faulty: false }
     }
 
     /// Another peer record in this side's store.
@@ -299,22 +291,12 @@ impl Side {
         self.restart(seed);
         self.streams = Streams::new(self.store.clone());
         self.pipe.out.clear();
-        self.reported.clear();
-        self.folded = 0;
-        self.open.positions.clear();
     }
 
     fn with<T>(&mut self, now: u64, f: impl FnOnce(&mut Streams, &mut Ctx) -> T) -> T {
-        let Side { store, streams, table, pipe, open, reported, folded, .. } = self;
-        let mut ctx = Ctx { store, ground: table, wire: pipe, shared: &*open, now: Time(now), mono: osis_base::Mono(now), reported };
-        let out = f(streams, &mut ctx);
-        // opens folds the reports (and keeps them for the test to read)
-        for r in reported.drain(*folded..).collect::<Vec<_>>() {
-            open.positions.entry(r.conn()).or_default().take(r.clone());
-            reported.push(r);
-        }
-        *folded = reported.len();
-        out
+        let Side { store, streams, table, pipe, open, .. } = self;
+        let mut ctx = Ctx { store, ground: table, wire: pipe, shared: &*open, now: Time(now), mono: osis_base::Mono(now) };
+        f(streams, &mut ctx)
     }
 
     fn join(&mut self, now: u64, s: Unit) {
@@ -331,24 +313,16 @@ impl Side {
         self.with(now, |st, ctx| st.member_moved(ctx, Moved::Joined(c, s)));
     }
 
+    /// Member S leaves C.
     fn leave(&mut self, now: u64, s: Unit) {
-        self.leave_as(now, s, false);
-    }
-
-    /// Member S leaves C as opens says (`forgot`: this node holds it no more).
-    fn leave_as(&mut self, now: u64, s: Unit, forgot: bool) {
         if let Some(m) = self.open.members.get_mut(&C) {
             m.remove(&s);
         }
-        if let Some(p) = self.open.positions.get_mut(&C) {
-            p.forget(&s);
-        }
-        self.with(now, |st, ctx| st.member_moved(ctx, Moved::Left(C, s, LeftAt { src: osis_sync::store::Source::Conn(C), reported: None, forgot })));
-    }
-
-    /// Member S's reported position on C.
-    fn reported_at(&self, s: Unit) -> Option<osis_sync::types::Position> {
-        Shared::reported(&self.open, C, &s)
+        let src = self.src();
+        self.with(now, |st, ctx| {
+            st.member_moved(ctx, Moved::Left(C, s, src));
+            st.forget_gone(ctx);
+        });
     }
 
     /// A durable entry of its own logged under a read S.
@@ -458,6 +432,12 @@ impl Pair {
     fn join(&mut self, s: Unit) {
         self.a.join(self.now, s);
         self.b.join(self.now, s);
+    }
+
+    /// S a member no more, either way.
+    fn leave(&mut self, s: Unit) {
+        self.a.leave(self.now, s);
+        self.b.leave(self.now, s);
     }
 
     /// A reconnect: each side's connection takes its record again, its members kept.
@@ -630,7 +610,7 @@ impl Side {
 
     fn takes(&mut self, s: &Unit, n: usize, w: Option<u8>) -> BlobId {
         let (b, bytes) = blob(n, Class::Durable);
-        assert_eq!(self.store.take(s, &entry(s, b, w), bytes, &[]).unwrap(), Code::OK);
+        assert_eq!(self.store.take(s, &entry(s, b, w), bytes).unwrap(), Code::OK);
         b
     }
 }
@@ -704,7 +684,6 @@ fn cursor_stored_with_the_rows_it_covers() {
     }
     p.run();
     assert_eq!(p.b.table.opened, [big]);
-    assert!(p.a.reported_at(s).is_some());
     assert!(p.b.streams.caught_up(C, &s));
 }
 
@@ -970,44 +949,7 @@ fn absence_is_no_deletion_but_from_the_start() {
     assert!(p.b.store.entry(&s, &x).unwrap().is_some(), "not what the source showed and lost either");
 }
 
-// spec/sync-streams.md §4 (Joining: a member newly shared joins; Reports: a member opened on the
-// connection has no reported position until a join names it): b's stream stands
-// past S's entry (taken on another connection while S was not shared); on a new connection a opens
-// S before b's first Pull, which crosses the open and does not name S. Its cursor names no position
-// for S (failed: the first Pull's cursor stood for every member it did not join, past an entry b
-// never received, so b never got that entry). Once b
-// opens S too it joins, and S stands where that join is read to.
-#[test]
-fn a_first_pull_crossing_an_open_names_no_position_for_it() {
-    const C2: ConnId = ConnId(2);
-    let mut p = Pair::new();
-    let (s, t) = (sid(1), sid(2));
-    for x in [s, t] {
-        p.a.hold(x, Holding::Read);
-        p.b.hold(x, Holding::Read);
-    }
-    let x = p.a.log(s, 100);
-    p.a.log(t, 200);
-    p.join(t);
-    p.run();
-    assert!(!p.b.table.opened_under.contains(&(s, x)), "S not shared on C");
-    p.a.open.positions.entry(C2).or_default().opened(s);
-    p.a.join_on(p.now, C2, s);
-    p.a.join_on(p.now, C2, t);
-    p.b.join_on(p.now, C2, t);
-    p.run_on(&[C2], |_, _, _| false);
-    assert!(p.sent_by_b(41).iter().any(|m| matches!(m, Msg::Pull(pl) if pl.cursor.is_some())), "b's first Pull on C2 names its cursor");
-    assert_eq!(Shared::reported(&p.a.open, C2, &s), None, "no position for S, unnamed");
-    assert!(Shared::reported(&p.a.open, C2, &t).is_some(), "T's is the stream's");
-    p.b.join_on(p.now, C2, s);
-    p.run_on(&[C2], |_, _, _| false);
-    assert!(p.b.table.opened_under.contains(&(s, x)), "b joined S and was served its entry");
-    assert!(Shared::reported(&p.a.open, C2, &s).is_some(), "S's position, its join named");
-}
-
-// spec/sync-streams.md §4 (Joining: a join in pages keeps its own position), and
-// spec/sync-streams.md §4 (Reports: a join's own until the message merging it is
-// covered).
+// spec/sync-streams.md §4 (Joining: a join in pages goes on from its own cursor).
 #[test]
 fn a_join_in_pages_keeps_its_position() {
     let mut a = Side::new(1);
@@ -1020,15 +962,13 @@ fn a_join_in_pages_keeps_its_position() {
     a.log(s, 100);
     a.open.members.entry(C).or_default().insert(s, member());
     let c = pull_at(&mut a, 1, plain_pull(None, vec![], REPLY_BUDGET)).cursor.unwrap().into_bytes();
-    a.with(1, |st, cx| st.message(cx, C, Incoming::Push(Msg::Applied { cursor: osis_proto::Cursor::new(c.clone()).unwrap(), stored: true, anchor: None })));
-    assert!(a.reported_at(s).is_some(), "the stream's position");
+    a.with(1, |st, cx| st.message(cx, C, Incoming::Push(Msg::Applied { cursor: osis_proto::Cursor::new(c.clone()).unwrap(), anchor: None })));
     a.open.members.get_mut(&C).unwrap().insert(t, member());
     let r = pull_at(&mut a, 1, plain_pull(Some(c.clone()), vec![(t, None)], SMALL_REPLY));
     let [(jt, Some(jc))] = r.joins.as_slice() else { panic!("the join is in pages: {:?}", r.joins) };
     assert_eq!(*jt, t.name());
     let first = added(&r.events).len();
     assert!(first > 0 && first < 300);
-    assert_eq!(a.reported_at(t), None, "joined from the start: no position yet");
     let mut seen = first;
     let mut jc = jc.clone().into_bytes();
     let mut stream = r.cursor.unwrap().into_bytes();
@@ -1043,58 +983,6 @@ fn a_join_in_pages_keeps_its_position() {
         }
     }
     assert_eq!(seen, 300, "every event of the join, each once");
-    assert_eq!(a.reported_at(t), None, "its own position until an Applied covers the merge");
-    // merged: the member follows the stream once an Applied covers the merging reply
-    a.with(1, |st, cx| st.message(cx, C, Incoming::Push(Msg::Applied { cursor: osis_proto::Cursor::new(stream.clone()).unwrap(), stored: true, anchor: None })));
-    assert!(a.reported.contains(&Reported::Merged(C, t)));
-    assert_eq!(a.reported_at(t), a.reported_at(s));
-}
-
-// spec/sync-streams.md §4 (Reports: a join's own until the message merging it is
-// covered), spec/sync-streams.md §4 (Reports: an Applied covers its message and every earlier one):
-// coverage is by message order, never by position. An Applied of a reply sent before the merging
-// one, naming the very position the merge stood at, covers no merge (failed: a server took any
-// Applied at or past the merge's position as covering it). A merging reply asking no report is
-// covered by the next message that asks one.
-#[test]
-fn a_merge_is_covered_by_its_own_message_not_an_earlier_one() {
-    let applied = |a: &mut Side, c: &[u8]| a.with(1, |st, cx| st.message(cx, C, Incoming::Push(Msg::Applied { cursor: osis_proto::Cursor::new(c.to_vec()).unwrap(), stored: true, anchor: None })));
-    let mut a = Side::new(1);
-    let (s, t, u) = (sid(1), sid(2), sid(3));
-    for x in [s, t, u] {
-        a.hold(x, Holding::Read);
-    }
-    a.log(t, 200);
-    a.log(s, 100);
-    a.open.members.entry(C).or_default().insert(s, member());
-    let first = pull_at(&mut a, 1, plain_pull(None, vec![], REPLY_BUDGET));
-    assert!(first.report);
-    let c1 = first.cursor.unwrap().into_bytes();
-    // T joins from the start while the first reply is not reported: the join reads to the log's
-    // end, where the stream already stands, and merges
-    a.open.members.get_mut(&C).unwrap().insert(t, member());
-    let r = pull_at(&mut a, 1, plain_pull(Some(c1.clone()), vec![(t, None)], REPLY_BUDGET));
-    assert!(r.joins.is_empty() && r.report, "merged, asking a report: {:?}", r.joins);
-    let c2 = r.cursor.unwrap().into_bytes();
-    applied(&mut a, &c1);
-    assert!(a.reported_at(s).is_some(), "the stream's position");
-    assert_eq!(a.reported_at(t), None, "an Applied of the earlier reply covers no merge");
-    applied(&mut a, &c2);
-    assert!(a.reported.contains(&Reported::Merged(C, t)));
-    assert_eq!(a.reported_at(t), a.reported_at(s));
-    // U, with nothing logged, joins with every message reported: the merging reply asks no report
-    a.open.members.get_mut(&C).unwrap().insert(u, member());
-    let r = pull_at(&mut a, 1, plain_pull(Some(c2.clone()), vec![(u, None)], REPLY_BUDGET));
-    assert!(r.joins.is_empty() && !r.report, "merged, asking no report");
-    let c3 = r.cursor.unwrap().into_bytes();
-    applied(&mut a, &c2);
-    applied(&mut a, &c3);
-    assert_eq!(a.reported_at(u), None, "no Applied covers the reply yet");
-    a.log(s, 101);
-    let r = pull_at(&mut a, 1, plain_pull(Some(c3), vec![], REPLY_BUDGET));
-    assert!(r.report);
-    applied(&mut a, &r.cursor.unwrap().into_bytes());
-    assert!(a.reported.contains(&Reported::Merged(C, u)), "the next message asking a report covers the merge");
 }
 
 // spec/sync-streams.md §4 (Applying: a whole reply covers the members its Pull went out for;
@@ -1183,123 +1071,32 @@ fn a_member_refused_twice_is_not_named_again() {
     assert!(!p.b.streams.caught_up(C, &t), "not in the stream");
 }
 
-// spec/sync-opens.md §5 (Positions), spec/sync-judgement.md §4 (`known`): what a source
-// showed of S lasts while S is a member there or its stop is kept. Closed keeping its stop, S
-// keeps it and, opened again, rejoins from where it stood (not from the start); closed keeping
-// nothing, it goes; a kept stop goes once its connection ends (at the next tick).
+// spec/sync-opens.md §5 (Positions), spec/sync-judgement.md §4 (`known`): a unit shared no more keeps nothing of
+// where it stood or what the source showed: it is listed from the start where it is shared again. A reply to a
+// join from before it left moves nothing of it.
 #[test]
-fn what_a_source_showed_lasts_with_its_stop() {
-    let (mut p, s, x) = Pair::read_one();
-    let src = p.b.src();
-    assert!(knows(&p.b, src, s, x));
-    // kept: still known; opened again, it reads from where it stood
-    p.b.leave_as(p.now, s, false);
-    assert!(knows(&p.b, src, s, x), "kept with its stop");
-    let y = p.a.log(s, 101);
-    p.b.join(p.now, s);
-    p.run();
-    let last = p.sent_by_b(41).into_iter().last().unwrap();
-    assert!(matches!(last, Msg::Pull(q) if matches!(q.joins.as_slice(), [(z, Some(_))] if *z == s.name())), "rejoined from where it stood");
-    assert!(knows(&p.b, src, s, y));
-    // nothing kept: it goes
-    p.b.leave_as(p.now, s, true);
-    assert!(!knows(&p.b, src, s, x) && !knows(&p.b, src, s, y), "closed keeping nothing");
-    p.b.join_on(p.now, C, s);
-    p.run();
-    assert!(knows(&p.b, src, s, x), "listed again");
-    // a kept stop goes with its connection, at the next tick
-    p.b.leave_as(p.now, s, false);
-    p.b.streams.closed(C);
-    assert!(knows(&p.b, src, s, x));
-    p.b.with(p.now, |st, ctx| st.tick(ctx)).unwrap();
-    assert!(!knows(&p.b, src, s, x), "gone with the connection");
-}
-
-// spec/sync-opens.md §5 (Positions: a restart included): a stop kept when the node went
-// down (no connection end handled) goes at its start, with what the source showed and the class
-// it was listed under (row `o`).
-#[test]
-fn a_start_forgets_a_stop_a_crash_left() {
-    let (mut p, s, x) = Pair::read_one();
-    let src = p.b.src();
-    let Source::Record(rid) = src else { panic!("a record source") };
-    let listed = |side: &Side| side.store.with_read(|t| t.record_get_row(&rid, b'o', &s, b"")).unwrap().is_some();
-    p.b.leave_as(p.now, s, false);
-    assert!(knows(&p.b, src, s, x));
-    assert!(listed(&p.b));
-    p.b.restart_all(7);
-    assert!(!knows(&p.b, src, s, x), "forgotten at the start");
-    assert!(!listed(&p.b), "its listed class too");
-}
-
-// spec/sync-opens.md §5 (A record keeps),
-// spec/sync-judgement.md §4 (Deletes: judged from `known` alone, connected or not): whether a
-// source keeps S in a blind store, as it last joined S, lasts with what its stream showed: past its leaving
-// and a restart, moved by a join in the other class, gone with what it showed.
-#[test]
-fn the_class_a_source_joined_lasts_with_what_it_showed() {
-    let s = sid(1);
-    let mut p = Pair::sharing(&[s]);
-    let src = p.b.src();
-    let join = |side: &mut Side, now: u64, class: SourceClass| {
-        side.open.members.entry(C).or_default().insert(s, Member { class, own: SourceClass::Reader });
-        side.with(now, |st, ctx| st.member_moved(ctx, Moved::Joined(C, s)));
-    };
-    assert!(!p.b.streams.known().kept(src, &s), "joined as a reader");
-    p.b.leave(p.now, s);
-    join(&mut p.b, p.now, SourceClass::Store);
-    assert!(p.b.streams.known().kept(src, &s), "joined keeping S in a blind store");
-    let rec = p.b.open.record.unwrap();
-    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Released(C, rec)));
-    assert!(p.b.streams.known().kept(src, &s), "away");
-    p.b.restart_all(7);
-    assert!(p.b.streams.known().kept(src, &s), "after a restart");
-    join(&mut p.b, p.now, SourceClass::Reader);
-    assert!(!p.b.streams.known().kept(src, &s), "joined again as a reader");
-    p.b.leave(p.now, s);
-    join(&mut p.b, p.now, SourceClass::Store);
-    p.b.leave_as(p.now, s, true);
-    assert!(!p.b.streams.known().kept(src, &s), "gone with what it showed");
-}
-
-// spec/sync-opens.md §5 (Positions: dropped when either side's class of the unit changes): S pulled from a store
-// while kept in one here, and joined again as another class here or there, is joined from the start, whether it
-// left or its record was let go; under the classes it had, from where it stood.
-#[test]
-fn a_position_stands_under_its_classes_alone() {
-    for (own, class) in [(true, false), (false, true), (false, false)] {
-        for away in [false, true] {
-            let mut p = Pair::new();
-            let k = Unit::kept(Tid::from_bytes([10; 15]));
-            for side in [&mut p.a, &mut p.b] {
-                side.hold(k, Holding::Kept);
-            }
-            let m = |own, class| Member { class: if class { SourceClass::Reader } else { SourceClass::Store }, own: if own { SourceClass::Reader } else { SourceClass::Store } };
-            p.a.stamped(&k, 3000, true);
-            p.a.join(p.now, k);
-            p.b.join_as(p.now, C, k, m(false, false));
-            p.run();
-            let rec = p.b.open.record.unwrap();
-            match away {
-                true => {
-                    p.b.with(p.now, |st, cx| st.member_moved(cx, Moved::Released(C, rec)));
-                    p.a.streams.closed(C);
-                    p.a.join(p.now, k);
-                }
-                false => p.b.leave(p.now, k),
-            }
-            let pulls = p.sent_by_b(41).len();
-            match away {
-                true => {
-                    p.b.open.members.entry(C).or_default().insert(k, m(own, class));
-                    p.b.with(p.now, |st, cx| st.member_moved(cx, Moved::Taken(C, rec, false)));
-                }
-                false => p.b.join_as(p.now, C, k, m(own, class)),
-            }
-            p.run();
-            let from_start = p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins.contains(&(k.name(), None)) || q.cursor.is_none()));
-            assert_eq!(from_start, own || class, "own moved {own}, the source's {class}, away {away}");
+fn a_member_that_left_joins_from_the_start() {
+    for late in [false, true] {
+        let (mut p, s, t) = Pair::s_and_t();
+        let x = *held(&p.a, s).first().unwrap();
+        let from_start = |p: &Pair| p.sent_by_b(41).iter().filter(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(s.name(), None)])).count();
+        if late {
+            p.leave(s);
+            p.join(s);
+            p.run_with(|ab, m| ab && m.kind() == 42);
         }
+        p.leave(s);
+        assert!(!knows(&p.b, p.b.src(), s, x), "nothing it showed stays");
+        p.release();
+        p.a.log(t, 102);
+        p.run();
+        assert!(!knows(&p.b, p.b.src(), s, x));
+        let before = from_start(&p);
+        p.join(s);
+        p.run();
+        assert_eq!(from_start(&p), before + 1);
+        assert!(knows(&p.b, p.b.src(), s, x), "known, late {late}");
+        assert!(p.b.streams.caught_up(C, &s), "caught up, late {late}");
     }
 }
 
@@ -1357,7 +1154,7 @@ fn a_body_dropped_from_the_queue_as_no_longer_wanted_is_settled() {
     p.shared_read(t);
     p.run_with(|ab, m| ab && matches!(m, Msg::FetchReply { .. }));
     assert_eq!(p.held.len(), 1, "z's fetch reply held back");
-    p.b.leave_as(p.now, s, true);
+    p.b.leave(p.now, s);
     p.run();
     p.a.store.drop_entry(&s, &y, Vec::new()).unwrap();
     p.b.join_on(p.now, C, s);
@@ -1659,86 +1456,6 @@ fn full_ends_once_what_it_refused_left_its_source() {
     }
 }
 
-// spec/sync-streams.md §4 (Full: no longer full once a source lists S from the start other than
-// for a pull anew of this node's): a source that is a connection (no record) lists S whole at
-// each connection; what it refused deleted there while apart shows only as a deletion inside
-// that listing, yet full ends with it. A listing that still holds the refused entry ends full
-// and refuses it again, full once more.
-#[test]
-fn a_listing_from_the_start_shows_what_it_refused_left() {
-    for deleted in [false, true] {
-        let (mut p, k) = Pair::kept();
-        p.b.open.record = None;
-        let x = p.a.stamped(&k, 3000, true);
-        let y = p.a.stamped(&k, 3001, true);
-        p.b.store.set_caps(&caps(&[("bytes", 4000)]));
-        p.join(k);
-        p.run();
-        assert!(p.b.store.waits_room(&k));
-        let refused = if p.b.store.entry(&k, &x).unwrap().is_some() { y } else { x };
-        p.a.streams.closed(C);
-        p.b.streams.closed(C);
-        if deleted {
-            p.a.store.drop_entry(&k, &refused, Vec::new()).unwrap();
-        }
-        p.join(k);
-        p.run();
-        assert_eq!(p.b.store.waits_room(&k), !deleted, "full only while what it refused is there (deleted: {deleted})");
-        assert_eq!(p.a.streams.known().full(C, &k), !deleted);
-    }
-}
-
-// spec/sync-streams.md §4 (Full: per source), cost, hostile: with S full at three sources, each
-// deletion of an entry it never held shown on one source's stream (made up: that source lies)
-// pulls S from the start at that source alone and refetches what it refused there: n deletions,
-// n listings and n fetches at that source, none at the others, S full throughout.
-#[test]
-fn a_sign_at_one_source_pulls_anew_there_alone() {
-    const D: ConnId = ConnId(2);
-    const E: ConnId = ConnId(3);
-    for n in [1usize, 10] {
-        let (mut p, k) = Pair::kept();
-        p.a.stamped(&k, 3000, true);
-        p.a.stamped(&k, 3001, true);
-        p.b.store.set_caps(&caps(&[("bytes", 4000)]));
-        for (c, r) in [(D, 0xd), (E, 0xe)] {
-            let (rb, ra) = (p.b.new_record(r), p.a.new_record(r + 0x10));
-            p.b.open.records.insert(c, rb);
-            p.a.open.records.insert(c, ra);
-        }
-        for c in [C, D, E] {
-            p.a.join_on(p.now, c, k);
-            p.b.join_on(p.now, c, k);
-        }
-        // per connection: b's pulls of S from the start and its fetches; a's last cursor on C
-        let (pulls, fetches, cursor) = (RefCell::new(BTreeMap::<ConnId, usize>::new()), RefCell::new(BTreeMap::<ConnId, usize>::new()), RefCell::new(None));
-        let mut count = |ab: bool, conn: ConnId, m: &Msg| {
-            match m {
-                Msg::Pull(q) if !ab && q.joins == vec![(k.name(), None)] => *pulls.borrow_mut().entry(conn).or_default() += 1,
-                Msg::Fetch { .. } if !ab => *fetches.borrow_mut().entry(conn).or_default() += 1,
-                Msg::PullReply(r) if ab && conn == C && r.cursor.is_some() => *cursor.borrow_mut() = r.cursor.clone(),
-                Msg::Stream(st) if ab && conn == C && st.cursor.is_some() => *cursor.borrow_mut() = st.cursor.clone(),
-                _ => {}
-            }
-            false
-        };
-        p.run_on(&[C, D, E], &mut count);
-        assert!(p.b.store.waits_room(&k));
-        assert_eq!(p.b.store.room_marks(&k).unwrap().len(), 3, "marked at every source");
-        let (pulls0, fetches0) = (pulls.borrow().clone(), fetches.borrow().clone());
-        for i in 0..n {
-            let st = osis_proto::Stream { events: vec![(k.name(), Event::Deleted(BlobId([i as u8; 32])))], cursor: cursor.borrow().clone(), report: false, seq: 0 };
-            p.b.with(p.now, |t, c| t.message(c, C, Incoming::Push(Msg::Stream(Box::new(st)))));
-            p.run_on(&[C, D, E], &mut count);
-            assert!(p.b.store.waits_room(&k), "full throughout");
-        }
-        let more = |now: &BTreeMap<ConnId, usize>, then: &BTreeMap<ConnId, usize>, c: ConnId| now.get(&c).unwrap_or(&0) - then.get(&c).unwrap_or(&0);
-        let (pulls, fetches) = (pulls.borrow().clone(), fetches.borrow().clone());
-        assert_eq!([C, D, E].map(|c| more(&pulls, &pulls0, c)), [n, 0, 0], "listings anew (n: {n})");
-        assert_eq!([C, D, E].map(|c| more(&fetches, &fetches0, c)), [n, 0, 0], "fetches (n: {n})");
-    }
-}
-
 // spec/sync-streams.md §4 (Full: S is pulled again from the start from each source whose mark is
 // owed): a refused entry this connection settled while a message is still in hand is judged
 // again by the listing from the start, not counted settled: room grown, it is fetched and taken.
@@ -1827,7 +1544,9 @@ fn a_raise_to_read_fetches_anew_after_a_restart() {
             p.b.restart_all(seed);
         }
         p.a.streams.closed(C);
-        p.join(k);
+        p.a.join(p.now, k);
+        let rec = p.b.open.record.unwrap();
+        p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec, true)));
         let pulls = p.sent_by_b(41).len();
         p.run();
         p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.name(), None)]))
@@ -1871,7 +1590,7 @@ fn a_refusal_ends_when_its_entry_leaves_unannounced() {
             let (_, bytes) = osis_blob::frame(&pre, &[9; 300], &mut SeededRng::from_u64(9)).unwrap();
             let b = osis_blob::blob_id(&bytes);
             let e = Entry { class, expires: Some(Time(exp)), ..entry(&k, b, Some(1)) };
-            assert_eq!(p.a.store.take(&k, &e, bytes, &[]).unwrap(), Code::OK);
+            assert_eq!(p.a.store.take(&k, &e, bytes).unwrap(), Code::OK);
             p.b.store.settle_at(Time(exp)).unwrap();
             p.join(k);
             p.run();
@@ -2530,23 +2249,6 @@ fn an_ephemeral_write_not_listed_keeps_s_busy() {
     assert!(!p.a.streams.caught_up(C, &s), "S's ephemeral write is not pushed");
 }
 
-// spec/sync-status.md §1 (every message carrying an event of S served to the source is reported
-// applied), spec/sync-streams.md §4 (Reports: an Applied's `stored`, and a message with a cursor
-// asks a report while one served is not reported applied with `stored`): b reports a's first reply
-// with `stored` false (T's join from the start under way, so its cursor is not stored); the next
-// reply asks a report though it carries no event, and its Applied reports the position b stored.
-#[test]
-fn a_later_report_covers_what_was_served() {
-    let (p, s, _) = Pair::s_and_t();
-    let replies = p.sent_by_a(42);
-    assert!(matches!(replies.first(), Some(Msg::PullReply(r)) if r.report && !r.events.is_empty()));
-    assert!(matches!(replies.last(), Some(Msg::PullReply(r)) if r.report && r.events.is_empty()), "the join's reply asks a report: a stored one is owed");
-    let stored: Vec<bool> = p.sent_by_b(44).iter().map(|m| matches!(m, Msg::Applied { stored: true, .. })).collect();
-    assert_eq!(stored, [false, true], "b answered both, the last with its cursor stored");
-    assert!(p.a.reported_at(s).is_some(), "the position b stored is reported");
-    assert!(p.a.streams.caught_up(C, &s));
-}
-
 // spec/sync-status.md §1 (caught up: a member that joined after the source's first Pull waits for
 // a reply reading it for the source): a member joined after the source's last Pull was answered
 // is not caught up until the source's join of it is answered, though the stream is followed.
@@ -2568,36 +2270,6 @@ fn a_member_joined_after_the_pull_waits_for_its_join() {
     p.run();
     assert!(held(&p.b, s).contains(&e));
     assert!(p.a.streams.caught_up(C, &s), "the join answered and applied");
-}
-
-// spec/sync-streams.md §4 (Joining: a connection that takes a record pulls its members from
-// where the record holds them, with no join for a member at the stream's cursor), spec/sync-status.md
-// §1 (caught up: S joined after the source's first Pull waits for a reply reading it): b's record holds S at
-// the stream, but S is not a member when the record is taken (the first Pull covers T alone) and
-// opens after it. S's place is no longer the stream's: b joins S from where it stood, takes what a
-// logged meanwhile, and a counts it caught up.
-#[test]
-fn a_member_at_the_stream_opened_after_the_first_pull_joins() {
-    let (mut p, s, t) = Pair::s_and_t();
-    let rec = p.b.open.record.unwrap();
-    p.b.open.members.remove(&C);
-    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Released(C, rec)));
-    p.a.open.members.remove(&C);
-    p.a.streams.closed(C);
-    let away = p.a.log(s, 101);
-    // taken again with T alone a member; its first Pull answered
-    p.a.join(p.now, t);
-    p.b.open.members.entry(C).or_default().insert(t, member());
-    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec, false)));
-    p.run();
-    p.a.log(t, 102);
-    p.run();
-    // S opens on the connection
-    p.join(s);
-    p.run();
-    assert!(held(&p.b, s).contains(&away), "b takes what a logged of S meanwhile");
-    assert!(p.a.streams.caught_up(C, &s), "a reads S for b: caught up");
-    assert!(p.b.streams.caught_up(C, &s));
 }
 
 // spec/sync-streams.md §4 (Reports: a server sends no message asking a report while
@@ -2687,7 +2359,7 @@ fn an_applied_of_an_earlier_connection_reports_nothing() {
     p.b.streams.closed(C);
     p.join(s);
     p.run();
-    let Some(Msg::Applied { cursor: old, stored: true, anchor: None }) = p.sent_by_b(44).last().map(|m| (*m).clone()) else { panic!("b reported") };
+    let Some(Msg::Applied { cursor: old, anchor: None }) = p.sent_by_b(44).last().map(|m| (*m).clone()) else { panic!("b reported") };
     let at = p.a.store.position(old.as_bytes()).unwrap();
     assert!(p.a.streams.caught_up(C, &s));
     // a reconnect again: the last Applied is of the connection before
@@ -2699,7 +2371,7 @@ fn an_applied_of_an_earlier_connection_reports_nothing() {
     p.run_with(|ab, m| !ab && m.kind() == 44);
     assert!(held(&p.b, s).contains(&e));
     assert_eq!(p.a.store.position(old.as_bytes()).unwrap(), at, "the old cursor names the stream's position");
-    p.a.with(p.now, |st, c| st.message(c, C, Incoming::Push(Msg::Applied { cursor: old, stored: true, anchor: None })));
+    p.a.with(p.now, |st, c| st.message(c, C, Incoming::Push(Msg::Applied { cursor: old, anchor: None })));
     assert!(!p.a.streams.caught_up(C, &s), "an Applied of an earlier connection reported this one's push");
     p.release();
     p.run();
@@ -2874,7 +2546,7 @@ fn a_join_from_the_start_replaces_presence() {
     assert!(knows(&p.b, p.b.src(), s, y));
     // S leaves both sides, b keeping nothing of where it stood; a drops y and its deletion event
     // leaves the log, while the stream (T at it) reads on past the deletion horizon
-    p.b.leave_as(p.now, s, true);
+    p.b.leave(p.now, s);
     p.a.leave(p.now, s);
     p.a.store.drop_entry(&s, &y, Vec::new()).unwrap();
     p.now += TOMBSTONE_LIFETIME_MS + 1;
@@ -2946,39 +2618,6 @@ fn a_restored_store_is_not_counted_holding_what_it_took_after_the_backup() {
     assert!(matches!(pulls.first(), Some(Msg::Pull(q)) if q.anchor.is_some()), "a's first Pull names the anchor: {pulls:?}");
     assert!(p.sent_by_b(42).first().is_some_and(|m| matches!(m, Msg::PullReply(r) if r.whole && !r.trimmed)), "answered from the start");
     assert!(!knows(&p.a, p.a.src(), s, x), "not counted held at the restored store");
-}
-
-// spec/sync-opens.md §5 (Positions: a position kept only against the history it was taken in),
-// as above, with a second unit L whose y b took; on the reconnect L leaves
-// a's stream before the reply from the start comes, which covers no L. L keeps nothing of where it
-// stood at b: a counts b holding y no more and, shared again, L joins from the start (failed:
-// L rejoined from its kept position, a position of b's restored log too, listing nothing and
-// counting y held there).
-#[test]
-fn a_member_that_left_keeps_nothing_past_a_reply_from_the_start() {
-    let mut p = Pair::new();
-    p.b.table.held = true;
-    let (s, l) = (sid(1), sid(2));
-    p.b.log(s, 50);
-    p.shared_read(s);
-    p.shared_read(l);
-    p.run();
-    let backup = p.b.backup();
-    let y = p.a.log(l, 100);
-    p.run();
-    assert!(p.b.store.entry(&l, &y).unwrap().is_some() && knows(&p.a, p.a.src(), l, y), "b took y and a counts it");
-    p.b.restore(backup);
-    p.a.streams.closed(C);
-    p.take_again();
-    p.a.leave(p.now, l);
-    p.seen.clear();
-    p.run_with(|ab, m| ab && matches!(m, Msg::PullReply(_) | Msg::Stream(_)));
-    assert!(p.sent_by_b(42).first().is_some_and(|m| matches!(m, Msg::PullReply(r) if r.whole)), "answered from the start");
-    assert!(!knows(&p.a, p.a.src(), l, y), "y not counted held at the restored store");
-    p.a.join(p.now, l);
-    p.run_with(|ab, m| ab && matches!(m, Msg::PullReply(_) | Msg::Stream(_)));
-    let last = p.sent_by_a(41).into_iter().last().unwrap();
-    assert!(matches!(last, Msg::Pull(q) if q.joins.iter().any(|(z, c)| *z == l.name() && c.is_none())), "L joins from the start: {last:?}");
 }
 
 // spec/sync-streams.md §4 (Reports: a newer anchor waits until a reply on the connection checked
@@ -3105,9 +2744,9 @@ fn an_applied_with_no_anchor_counts_nothing() {
     p.run_with(|ab, m| !ab && m.kind() == 44);
     let mut stripped = 0;
     for (_, f) in std::mem::take(&mut p.held) {
-        let Msg::Applied { cursor, stored, anchor } = f.msg() else { continue };
+        let Msg::Applied { cursor, anchor } = f.msg() else { continue };
         stripped += usize::from(anchor.is_some());
-        p.a.with(p.now, |st, c| st.message(c, C, Incoming::Push(Msg::Applied { cursor, stored, anchor: None })));
+        p.a.with(p.now, |st, c| st.message(c, C, Incoming::Push(Msg::Applied { cursor, anchor: None })));
     }
     p.run();
     assert!(stripped > 0 && p.b.store.entry(&s, &x).unwrap().is_some(), "b took x and anchored its Applied");
@@ -3213,11 +2852,11 @@ fn a_refusal_told_before_an_earlier_apply_stands_for_the_report() {
 fn a_requester_never_reporting_is_refused_past_the_window() {
     let s = sid(1);
     let mut p = Pair::sharing(&[s]);
-    p.a.log(s, 100);
     let window = osis_proto::limits::REPORT_WINDOW;
     let mut cursor = None;
     let mut answered = Vec::new();
     for i in 0..window + 3 {
+        p.a.log(s, 100 + i);
         let id = TOP_BIT | (1000 + i as u32);
         let pull = Pull { id, ..plain_pull(cursor.clone(), Vec::new(), REPLY_BUDGET) };
         p.a.with(p.now, |st, c| st.message(c, C, Incoming::Request(id, Msg::Pull(Box::new(pull)))));
@@ -3530,60 +3169,6 @@ fn a_rejoin_from_where_it_stood_writes_no_place() {
     assert_eq!(p.b.store.committed(), before + 1, "commits for a release and a take from where S stood");
 }
 
-// spec/sync-streams.md §4 (Joining): a member that left at the stream's cursor, still
-// stored as at it, is stored at that cursor once the stream moves on without it: after a restart
-// it rejoins from there and takes what came since.
-#[test]
-fn a_member_left_at_the_stream_rejoins_from_there_after_the_cursor_moved() {
-    let mut p = Pair::new();
-    let (s1, s2) = (sid(1), sid(2));
-    p.a.log(s1, 100);
-    p.a.log(s2, 101);
-    p.shared_read(s1);
-    p.shared_read(s2);
-    p.run();
-    p.b.leave(p.now, s1);
-    p.run();
-    let z = p.a.log(s1, 102);
-    p.a.log(s2, 103);
-    p.now += 1_000;
-    p.run();
-    assert!(!knows(&p.b, p.b.src(), s1, z), "not pulled while left");
-    p.b.restart_all(9);
-    p.b.join(p.now, s2);
-    p.b.join(p.now, s1);
-    p.run();
-    assert!(knows(&p.b, p.b.src(), s1, z), "rejoined from where it stood, not from the moved cursor");
-}
-
-// spec/sync-streams.md §4 (Joining: a connection that takes a record pulls its members from where
-// the record holds them, with no join for one that left the stream at its cursor): t left with
-// the connection at the cursor, s earlier, before entries of s the stream passed while s was
-// away; on the next connection t is pulled with no join, s joins from where it stopped and gets
-// what was logged meanwhile.
-#[test]
-fn only_a_member_stopped_at_the_cursor_rejoins_with_no_join() {
-    let (mut p, s, t) = Pair::s_and_t();
-    p.a.leave(p.now, s);
-    p.b.leave(p.now, s);
-    let away = p.a.log(s, 101);
-    p.a.log(t, 102);
-    p.run();
-    for x in [&mut p.a, &mut p.b] {
-        x.leave(p.now, t);
-        x.streams.closed(C);
-    }
-    let pulls = p.sent_by_b(41).len();
-    p.join(s);
-    p.join(t);
-    p.run();
-    let first = p.sent_by_b(41).into_iter().nth(pulls).unwrap();
-    assert!(matches!(first, Msg::Pull(q) if q.joins.len() == 1 && q.joins[0].0 == s.name() && q.joins[0].1.is_some()), "s joins from where it stopped, t with no join: {first:?}");
-    let src = p.b.src();
-    assert!(knows(&p.b, src, s, away), "what s missed while away");
-}
-
-
 // spec/sync-streams.md §4 (Joining), spec/sync-judgement.md §6 (Raised to read): S raised
 // to read while its source is away, its record's place held in memory: the record's next take
 // joins S from the start there.
@@ -3605,20 +3190,6 @@ fn a_pull_anew_while_away_reaches_the_place_held() {
     p.run();
     assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.name(), None)])), "joined from the start");
     assert!(p.b.store.entry(&k, &x).unwrap().is_some());
-}
-
-// spec/sync-streams.md §4 (Joining: no reply applied after a member left moves where it stood,
-// nor a pull of it from the start since): the reply to b's join of S arrives after S left again
-// and was raised to read (pulled anew there); S's next join is from the start, so what b refused
-// kept in a blind store is shown again.
-#[test]
-fn a_reply_after_its_member_left_moves_nothing_of_it() {
-    let (mut p, k, _) = reply_held_past_a_leave();
-    p.release();
-    let pulls = p.sent_by_b(41).len();
-    p.b.join_on(p.now, C, k);
-    p.run();
-    assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.name(), None)])), "joined from the start");
 }
 
 // spec/sync-status.md §1 (caught up: on the connection S is open on, this node's last Pull there
@@ -3671,26 +3242,6 @@ fn a_push_after_the_release_moves_no_cursor() {
     p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec, false)));
     p.run();
     assert!(knows(&p.b, p.b.src(), s, x), "pulled from where the record stood");
-}
-
-// spec/sync-opens.md §5 (Positions: a stop kept lasts the connection it closed on): S
-// closed keeping its stop, its connection ends and its record is taken again with S opened on
-// the new connection before the next tick: the stop the old connection kept going at that tick
-// leaves S's place on the new one as it stands.
-#[test]
-fn a_stop_reopened_before_its_tick_stays() {
-    let (mut p, s, x) = Pair::read_one();
-    let rec = p.b.open.record.unwrap();
-    p.b.leave_as(p.now, s, false);
-    p.a.streams.closed(C);
-    p.b.streams.closed(C);
-    p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Taken(C, rec, false)));
-    p.a.join(p.now, s);
-    p.b.join(p.now, s);
-    p.b.with(p.now, |st, ctx| st.tick(ctx)).unwrap();
-    assert!(knows(&p.b, p.b.src(), s, x), "what the source showed of S stays");
-    p.run();
-    assert!(p.b.streams.caught_up(C, &s));
 }
 
 // spec/sync-opens.md §6 (whether or not a connection holds the record),
@@ -3803,46 +3354,6 @@ fn a_began_event_in_a_listing_from_the_start_pulls_nothing_again() {
     assert_eq!(from_start(&p), pulls, "S pulled from the start again");
 }
 
-/// b keeps S in a blind store and joins it from where it stopped (a leave and a join), the join's reply
-/// held back; S leaves again and is raised to read (pulled anew there). The pair, S and where the
-/// held-back join said S stopped.
-fn reply_held_past_a_leave() -> (Pair, Unit, Vec<u8>) {
-    let (mut p, k) = Pair::kept();
-    p.a.stamped(&k, 3000, true);
-    p.join(k);
-    p.run();
-    p.b.leave(p.now, k);
-    p.b.join(p.now, k);
-    p.run_with(|ab, m| ab && m.kind() == 42);
-    assert_eq!(p.held.len(), 1, "the join's reply held back");
-    let Some(Msg::Pull(q)) = p.sent_by_b(41).last().copied() else { panic!("b's join") };
-    let [(_, Some(stopped))] = q.joins.as_slice() else { panic!("joined from where it stopped: {q:?}") };
-    let stopped = stopped.clone().into_bytes();
-    p.b.leave(p.now, k);
-    p.b.hold(k, Holding::Read);
-    p.b.with(p.now, |st, ctx| st.tick(ctx)).unwrap();
-    (p, k, stopped)
-}
-
-// spec/sync-streams.md §4 (Joining: no reply applied after a member left moves where it stood, nor
-// a join of it after it was shared again): as above, but S is shared again (a join from the
-// start) before the old join's reply lands, and leaves again before the new join's reply; S's
-// next join is from the start.
-#[test]
-fn a_reply_after_its_member_opened_again_moves_nothing_of_it() {
-    let (mut p, k, _) = reply_held_past_a_leave();
-    p.b.join(p.now, k);
-    p.release();
-    p.run_with(|ab, m| ab && m.kind() == 42);
-    assert!(matches!(p.sent_by_b(41).last(), Some(Msg::Pull(q)) if q.joins == vec![(k.name(), None)]), "opened again: joined from the start");
-    p.b.leave(p.now, k);
-    p.release();
-    let pulls = p.sent_by_b(41).len();
-    p.b.join_on(p.now, C, k);
-    p.run();
-    assert!(p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.name(), None)])), "joined from the start");
-}
-
 // spec/sync-streams.md §1 (Stall: what the peer owes), §4 (Pushes; Reports): what `a`'s stream
 // waits on `b` for. With a member shared and no Pull of `b`'s come, its first Pull; with its
 // Applied lost, a report of each message asking one (by the oldest's number); neither once `b`
@@ -3893,8 +3404,7 @@ fn a_reply_delivered_again_is_ignored() {
 }
 
 // spec/sync-streams.md §4 (Sends counted: the requester tells each entry the messages it reports
-// carried that it does not hold, before the Applied), spec/sync-status.md §2 (By a source's
-// report): b applies a push announcing x as its row while x's fetch is held back and reports it
+// carried that it does not hold, before the Applied), spec/sync-status.md §2: b applies a push announcing x as its row while x's fetch is held back and reports it
 // applied with y, which came inline; b tells x not held (14) before that Applied, so a counts b
 // holding y and never x, the body
 // b lacks (else a could count its own commit held elsewhere and drop its only copy). Once b takes
