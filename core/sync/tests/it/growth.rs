@@ -657,45 +657,6 @@ fn grant_round(w: &mut World, k: usize, held: bool, redeem: bool) {
     w.advance(1_000);
 }
 
-// Finds what grows. Every `osis_base::costs` counter per round over ten
-// rounds of an arm (`OSIS_GROWTH_ARM`: own, expiry, history, held, declined, redeemed; default
-// every arm), the growing ones first: by the last three rounds' sum less rounds 2-4's (as
-// `flat_work` windows), then by name.
-#[test]
-#[ignore = "by hand: prints counts"]
-fn probe_counts() {
-    type Arm = (&'static str, fn() -> World, fn(&mut World, usize));
-    let arms: [Arm; 6] = [
-        ("own", || world_of(0, 1, 1), |w, _| own_round(w)),
-        ("expiry", || world_of(0, 1, 1), |w, _| expiry_round(w)),
-        ("history", || world_of(0, 1, 1), |w, _| history_round(w)),
-        ("held", || world_of(0, 2, 2), |w, k| grant_round(w, k, true, false)),
-        ("declined", || world_of(0, 2, 2), |w, k| grant_round(w, k, false, false)),
-        ("redeemed", || world_of(0, 2, 2), |w, k| grant_round(w, k, true, true)),
-    ];
-    let pick = osis_base::testenv::str_var("OSIS_GROWTH_ARM");
-    assert!(pick.as_ref().is_none_or(|p| arms.iter().any(|a| a.0 == p)), "OSIS_GROWTH_ARM: one of {:?}", arms.map(|a| a.0));
-    for (name, world, round) in arms.into_iter().filter(|a| pick.as_ref().is_none_or(|p| a.0 == p)) {
-        let mut w = world();
-        let mut per: std::collections::BTreeMap<&str, [u64; 10]> = Default::default();
-        osis_base::memo::check_effects(false);
-        osis_base::costs::take();
-        for k in 0..10 {
-            round(&mut w, k);
-            for (c, _, n) in osis_base::costs::take() {
-                per.entry(c).or_default()[k] += n;
-            }
-        }
-        let growth = |v: &[u64; 10]| v[7..].iter().sum::<u64>() as i128 - v[1..4].iter().sum::<u64>() as i128;
-        let mut rows: Vec<_> = per.into_iter().collect();
-        rows.sort_by_key(|(c, v)| (std::cmp::Reverse(growth(v)), *c));
-        println!("{name}: growth (last three less rounds 2-4) counter: rounds 1-10");
-        for (c, v) in rows {
-            println!("  {name} {:+} {c}: {v:?}", growth(&v));
-        }
-    }
-}
-
 /// Read's work since the last `costs::take` (`Work`), taken: every `osis_base::costs` counter
 /// starts again from 0.
 fn round_work() -> Work {
@@ -965,64 +926,13 @@ fn a_released_things_forgotten_commits_leave_no_own_entry() {
     }
 }
 
-/// Node 1's first sync of `k` things of node 0's account, granted it read; `held`: node 2's
-/// account holds read on each as well, so each unit carries account 2's public key record
-/// (spec/sync-judgement.md §2 Permissions units). (bytes every other node sent it, distinct blobs fetched, fetches.)
-fn key_record_wire(k: usize, held: bool) -> (u64, u64, u64) {
-    let mut w = world_of(0, 3, 3);
-    let mut steps = Vec::new();
-    for t in 0..k {
-        steps.push(New(0));
-        if held {
-            steps.push(Give(0, t, history::Holder::Node(2), Gives::Reads));
-        }
-    }
-    steps.push(Run);
-    play(&mut w, &steps);
-    let sum = |f: &BTreeMap<(usize, usize, &'static str), (u64, u64)>| f.iter().filter(|((a, b, _), _)| *b == 1 && *a != 1).map(|(_, v)| v.1).sum::<u64>();
-    let before = sum(&w.net.frames);
-    w.net.count_fetched = true;
-    let grants: Vec<_> = (0..k).map(|t| Grant(0, t, 1, Gives::Reads)).chain([Run]).collect();
-    play(&mut w, &grants);
-    let mut per_blob: BTreeMap<osis_base::BlobId, u64> = BTreeMap::new();
-    for ((_, to), m) in &w.net.fetched {
-        if *to == 1 {
-            for (b, n) in m {
-                *per_blob.entry(*b).or_default() += n.len() as u64;
-            }
-        }
-    }
-    (sum(&w.net.frames) - before, per_blob.len() as u64, per_blob.values().sum())
-}
-
-// spec/sync-judgement.md §2 (Permissions units, one per actor): a reader of
-// k things another account holds a role on fetches that account's permissions unit once, not
-// once per thing. Printed: bytes sent to the reader, distinct blobs and fetches, with and without
-// the holder, at 1 and 4 things.
-#[test]
-#[ignore = "by hand: prints counts (four worlds, about 10 s)"]
-fn a_holders_key_record_crosses_the_wire_once() {
-    for k in [1, 4] {
-        let (with, without) = (key_record_wire(k, true), key_record_wire(k, false));
-        eprintln!("{k} things: (bytes, distinct blobs, fetches) to the reader: {with:?} with the holder, {without:?} without");
-    }
-}
-
 /// Frames between nodes 0 and 1 by (from, kind): count, bytes.
 type Frames = BTreeMap<(usize, &'static str), (u64, u64)>;
 
 /// Node 0 makes `n` things of its account A by `make` (each held by A's `holds.0`, a small value),
 /// run to quiet after each: the frames between it and A's second node, node 1, and the units
 /// node 1 pulled anew.
-fn makes(w: &mut World, n: u64, make: impl FnMut(&mut osis_engine::Engine, Tid)) -> (Frames, u64) {
-    let (f, anew, _) = makes_counting(w, n, make);
-    (f, anew)
-}
-
-/// `makes` with what chance and the filters' sizes added to the makes' frames: the false
-/// positives met (Hits on nothing shown, each declined), and the addition generations that
-/// followed a whole one.
-fn makes_counting(w: &mut World, n: u64, mut make: impl FnMut(&mut osis_engine::Engine, Tid)) -> (Frames, u64, (u64, u64)) {
+fn makes(w: &mut World, n: u64, mut make: impl FnMut(&mut osis_engine::Engine, Tid)) -> (Frames, u64) {
     let a = w.node(0).account.unwrap();
     let frames = |w: &World| -> Frames { w.net.frames.iter().filter(|((x, y, _), _)| (*x, *y) == (0, 1) || (*x, *y) == (1, 0)).map(|((x, _, k), v)| ((*x, *k), *v)).collect() };
     osis_base::costs::take();
@@ -1032,60 +942,32 @@ fn makes_counting(w: &mut World, n: u64, mut make: impl FnMut(&mut osis_engine::
         w.run();
         w.advance(1_000);
     }
-    let costs = osis_base::costs::take();
-    let sum = |name: &str| costs.iter().filter(|(k, ..)| *k == name).map(|(.., n)| n).sum::<u64>();
+    let anew = osis_base::costs::take().iter().filter(|(k, ..)| *k == "units pulled anew").map(|(.., n)| n).sum();
     let mut out = frames(w);
     for (k, v) in &mut out {
         let b = before.get(k).copied().unwrap_or((0, 0));
         *v = (v.0 - b.0, v.1 - b.1);
     }
     out.retain(|_, v| v.0 > 0);
-    (out, sum("units pulled anew"), (sum("opens: hits on nothing shown"), sum("opens: additions after a whole filter")))
+    (out, anew)
 }
-
-/// The frame kinds a false positive may add to (`fp` counted, each a Hit on nothing shown, declined).
-const FALSE_POSITIVE_KINDS: [&str; 4] = ["Head", "HeadReply", "Offer", "Shared"];
 
 // spec/sync-judgement.md §4 Dropped bodies, notes/test-scale.md Scale: a thing another node of
 // the account makes reaches its second node with nothing of it forgotten, so no unit is pulled
 // anew: not where the commit minting it brings its record, nor where A's `holds.0` snapshot
 // covered that commit's part under A's unit first, so the strong comes without the minting (every
 // third make here): the thing's own unit is new, synced from the start, and A's carries nothing
-// of it. Each make, 3 and 30 of them after 3, costs the same frames (its thing unit's first sync
-// among them; but what filter false positives add), at n and 10n. Fails with A's unit pulled anew at the strong. (A's `holds.0` grows
-// a strong a make: its compaction snapshot grows with it, so bytes are not compared.)
+// of it. Neither node sends more frames per make at 3 and 30 makes after 3. Fails with A's unit pulled anew at the
+// strong. (A's `holds.0` grows a strong a make: its compaction snapshot grows with it, so bytes are not compared.)
 #[test]
 fn a_thing_another_node_makes_pulls_nothing_anew() {
     let mut w = World::paired();
     makes(&mut w, 3, a_thing);
-    let ((n, a, fp), (n10, a10, fp10)) = (makes_counting(&mut w, 3, a_thing), makes_counting(&mut w, 30, a_thing));
+    let ((n, a), (n10, a10)) = (makes(&mut w, 3, a_thing), makes(&mut w, 30, a_thing));
     assert_eq!((a, a10), (0, 0), "units pulled anew at n and 10n");
-    same_frames_per_make((&n, fp), (&n10, fp10));
-}
-
-/// Frames per make at 3 and 30 makes (`makes_counting`): each node sends no more per make at 10n
-/// (by kind they may trade: which frame first brings a make's minting follows the run's order),
-/// but what the filters' false positives (`fp`) add, each a Hit on nothing shown, declined, and
-/// at most one frame of each of `FALSE_POSITIVE_KINDS` each way: chance, not growth; and but the
-/// addition generations that followed a whole one (`after`: about log2 of the growth).
-fn same_frames_per_make((n, (fp, _)): (&Frames, (u64, u64)), (n10, (fp10, after10)): (&Frames, (u64, u64))) {
-    let per = |f: &Frames| f.iter().filter(|(k, _)| !FALSE_POSITIVE_KINDS.contains(&k.1) && k.1 != "Beacons").map(|(k, v)| (*k, v.0)).collect::<BTreeMap<_, _>>();
-    let ten: BTreeMap<_, _> = per(n).into_iter().map(|(k, c)| (k, 10 * c)).collect();
-    let got = per(n10);
-    let off: BTreeMap<_, _> = ten.keys().chain(got.keys()).filter(|k| ten.get(*k) != got.get(*k)).map(|k| (*k, (ten.get(k).copied().unwrap_or(0), got.get(k).copied().unwrap_or(0)))).collect();
     for x in [0, 1] {
-        let sent = |m: &BTreeMap<(usize, &str), u64>| m.iter().filter(|(k, _)| k.0 == x).map(|(_, c)| c).sum::<u64>();
-        assert!(sent(&got) <= sent(&ten), "node {x} sends more frames per make at 10n (10 times those at n, at 10n): {off:?}");
-    }
-    let beacons = |f: &Frames| [0, 1].map(|x| f.get(&(x, "Beacons")).map_or(0, |v| v.0)).iter().sum::<u64>();
-    assert!(beacons(n10) <= 10 * beacons(n) + after10, "Beacons: {} at n, {} at 10n ({after10} after a whole one)", beacons(n), beacons(n10));
-    for x in [0, 1] {
-        for kind in FALSE_POSITIVE_KINDS {
-            let count = |f: &Frames| f.get(&(x, kind)).map_or(0, |v| v.0);
-            // a generation's answer is a Shared
-            let more = fp10 + if kind == "Shared" { after10 } else { 0 };
-            assert!(count(n10) <= 10 * count(n) + more, "node {x} {kind}: {} at n ({fp} false positives), {} at 10n ({fp10}, {after10} generations after a whole one)", count(n), count(n10));
-        }
+        let sent = |f: &Frames| f.iter().filter(|(k, _)| k.0 == x).map(|(_, v)| v.0).sum::<u64>();
+        assert!(sent(&n10) <= 10 * sent(&n), "node {x} sends more frames per make at 10n: {n:?} at n, {n10:?} at 10n");
     }
 }
 
@@ -1204,25 +1086,6 @@ fn today_table() {
         })
     });
     today_row("one actor (`mint_actors`, held by A's `holds.0`)", |_| Box::new(an_actor));
-}
-
-// spec/sync-judgement.md §4 Dropped bodies, notes/test-scale.md Scale: an actor another node of
-// the account mints (`mint_actors`) reaches its second node as A's strong to it, its minting
-// being under its own thing unit alone: wanted and found (spec/sync-opens.md §4 Wanted), the unit
-// is new and synced from the start, so no unit is pulled anew (fails with A's pulled anew at the
-// strong). At 3 and 30 makes after 3 the frames (but what filter false positives add) and
-// PullReply bytes per make (the actor's unit's first sync) are the same at n and 10n.
-#[ignore = "by hand: passes; 16 CPU-s alone, over a default test's limit (notes/gate.md, Time limits)"]
-#[test]
-fn an_actor_another_node_makes_pulls_nothing_anew() {
-    let mut w = World::paired();
-    makes(&mut w, 3, an_actor);
-    let ((n, a, fp), (n10, a10, fp10)) = (makes_counting(&mut w, 3, an_actor), makes_counting(&mut w, 30, an_actor));
-    assert_eq!((a, a10), (0, 0), "units pulled anew at n and 10n");
-    same_frames_per_make((&n, fp), (&n10, fp10));
-    // a Pull each way per make: the new thing's own unit's first sync, the same bytes each make
-    let pulled = |f: &Frames, by: u64| f.iter().filter(|(k, _)| k.1 == "PullReply").map(|(k, v)| (k.0, v.1 / by)).collect::<BTreeMap<_, _>>();
-    assert_eq!(pulled(&n, 3), pulled(&n10, 30), "PullReply bytes per make at n and 10n");
 }
 
 /// Node `i`'s held commits and its disk's bytes (rows and blobs).

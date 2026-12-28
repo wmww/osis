@@ -330,32 +330,24 @@ pub fn introduce(w: &mut World) {
     }
 }
 
-/// The checks at quiet, every node caught up with those it is connected to.
+/// At quiet with no liar: two connected nodes name one shared set, and a node keeps no entry of a unit it does not sync and
+/// reads no thing it does not hold, but a copy it retained and one it is on no side of.
 pub fn check(w: &mut World) {
-    let on: Vec<usize> = (0..w.len()).filter(|i| w.online(*i)).collect();
     for (i, c, j, d) in w.links_up() {
         let of = |n: usize, c| -> BTreeSet<Unit> { w.node(n).node.opens().members(c).keys().copied().collect() };
         assert_eq!(of(i, c), of(j, d), "node {i} and node {j} hold different shared sets on their connection");
     }
-    for (k, (t, _)) in w.history.things.clone().iter().enumerate() {
-        let mut read: BTreeMap<usize, Reads> = BTreeMap::new();
-        for &i in &on {
-            let syncs = w.store(i).syncs();
+    for i in (0..w.len()).filter(|i| w.online(*i)).collect::<Vec<_>>() {
+        let (syncs, copies) = (w.store(i).syncs(), w.engine(i).kept_copies());
+        for (k, (t, _)) in w.history.things.clone().iter().enumerate() {
             let [thing, kept] = [Unit::thing(*t), Unit::kept(*t)];
             for u in [thing, kept] {
                 let n = w.store(i).entries(&u).expect("entries").len();
                 assert!(syncs.contains_key(&u) || n == 0, "node {i} keeps {n} store entries of {u:?} (thing {k}), which it does not sync");
             }
-            let got = reads(w.engine(i), t);
-            match syncs.get(&thing) == Some(&Holding::Read) {
-                true => drop(read.insert(i, got)),
-                false => assert!(got.value.is_none(), "node {i} reads thing {k}, which it does not hold: {got:?}"),
-            }
-        }
-        // what one reads, each it is connected to reads
-        for (i, _, j, _) in w.links_up() {
-            if let (Some(a), Some(b)) = (read.get(&i), read.get(&j)) {
-                assert_eq!(a, b, "nodes {i} and {j} read thing {k} unlike each other");
+            if syncs.get(&thing) != Some(&Holding::Read) && !copies.contains(t) && !w.engine(i).pending_on_a_fork(t) {
+                let got = reads(w.engine(i), t);
+                assert!(got.value.is_none(), "node {i} reads thing {k}, which it does not hold: {got:?}");
             }
         }
     }

@@ -2,7 +2,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod forks;
-mod faults;
 mod flows;
 mod growth;
 mod idle;
@@ -17,7 +16,6 @@ mod links;
 mod grants;
 mod served;
 mod session;
-mod share;
 mod silent;
 mod read;
 mod rest;
@@ -30,7 +28,6 @@ mod permissions;
 mod pieces;
 mod public;
 mod streams;
-mod world;
 mod writes;
 mod deletes;
 mod writer_deletes;

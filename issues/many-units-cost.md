@@ -3,7 +3,7 @@
 > Priority: low
 > Tags: sync, engine, performance
 
-A face of issues/work-grows-past-change.md. Counted now: core/sync/tests/it/idle.rs (an idle reconnect is flat), first.rs (each blob of a first sync fetched once), growth.rs (a grant). `idle::probe_counts` and `first::probe_first` (ignored) print every counter.
+A face of issues/work-grows-past-change.md. Counted now: core/sync/tests/it/idle.rs (an idle reconnect is flat), first.rs (each blob of a first sync fetched once), growth.rs (a grant). `idle::flat` compares every counter of an idle reconnect and of a small commit.
 
 ## Known
 - **Two nodes dialing each other at once**: the reconnect reads the log's bounds about a hundred times more when the reader's dial is the one kept (`idle::an_idle_reconnect_*` passes within its slack). Start from who reads those rows ("store rows read" of `osis_base::costs`).

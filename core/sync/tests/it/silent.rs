@@ -5,7 +5,7 @@
 
 use crate::deletes::four;
 use crate::harness::lies::Lie;
-use crate::harness::{Loss, Seen, World, bare_pair};
+use crate::harness::{Seen, World, bare_pair};
 use osis_base::{Ak, Tid, Value};
 use osis_engine::Mutation;
 use osis_sync::session::STALL_TIMEOUT_MS;
@@ -96,7 +96,7 @@ fn a_peer_that_never_answers_a_naming_is_closed_at_the_stall_bound() {
 fn a_slow_honest_peer_is_not_cut() {
     let (mut w, t, _) = four();
     w.trace = true;
-    w.net.loss = Loss { delay: 1000, delay_ms: STALL_TIMEOUT_MS / 3, ..Loss::NONE };
+    w.net.delay_ms = STALL_TIMEOUT_MS / 3;
     let links = w.links_of(2);
     write(&mut w, 2, t);
     assert!(synced_within(&mut w, 2, t, 4 * STALL_TIMEOUT_MS).is_some(), "writer 2 synced");

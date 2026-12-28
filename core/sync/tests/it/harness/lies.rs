@@ -4,7 +4,7 @@
 //! after the Hello through the lie and encodes what comes out with the real encoder. A lie can
 //! also answer what the node hears (a refusal, a `full` event), and send what the node never
 //! would: names it knows (`Knows`), and whatever anyone sent it. What it signs is `bent`'s. Several
-//! lies go one after the other. The network itself never alters content (`Loss` is content-blind).
+//! lies go one after the other. The network itself never alters content.
 
 use osis_base::{BlobId, CommitId, Tid};
 use osis_blob::{Certificates, Stamp, Unit, UnitName, Wrap};
@@ -25,8 +25,6 @@ pub enum Lie {
     Unanswering,
     /// Sends no Applied: it never reports what it is served, though it pulls on.
     Unreporting,
-    /// Lies in its own log by omission: its stream and pull replies show no added entry.
-    Withhold,
     /// Lies in its own log: shows each entry it adds as deleted.
     Forget,
     /// Says it is full for every unit it is shown an entry of (spec/sync-streams.md §4 Full),
@@ -437,11 +435,11 @@ impl Liar {
             }
             (Lie::Claims, Msg::Prove { id, proofs }) => vec![Msg::Prove { id, proofs: self.claims(c, proofs) }],
             (Lie::Claims, Msg::Proved { id, proofs }) => vec![Msg::Proved { id, proofs: self.claims(c, proofs) }],
-            (Lie::Withhold | Lie::Forget | Lie::RefuseRoles | Lie::Crosses(_) | Lie::Omits(_) | Lie::Vouches | Lie::Bares, Msg::Stream(mut s)) => {
+            (Lie::Forget | Lie::RefuseRoles | Lie::Crosses(_) | Lie::Omits(_) | Lie::Vouches | Lie::Bares, Msg::Stream(mut s)) => {
                 s.events = self.log(l, s.events);
                 vec![Msg::Stream(s)]
             }
-            (Lie::Withhold | Lie::Forget | Lie::RefuseRoles | Lie::Crosses(_) | Lie::Omits(_) | Lie::Vouches | Lie::Bares, Msg::PullReply(mut r)) => {
+            (Lie::Forget | Lie::RefuseRoles | Lie::Crosses(_) | Lie::Omits(_) | Lie::Vouches | Lie::Bares, Msg::PullReply(mut r)) => {
                 r.events = self.log(l, r.events);
                 vec![Msg::PullReply(r)]
             }
@@ -492,7 +490,6 @@ impl Liar {
         events
             .into_iter()
             .filter_map(|(s, e)| match (l, e) {
-                (Lie::Withhold, Event::Added { .. }) => None,
                 (Lie::RefuseRoles | Lie::Omits(Of::Roles), Event::Added { wrap, .. }) if wrap.is_open() => None,
                 (Lie::Omits(Of::Content), Event::Added { wrap, .. }) if !wrap.is_open() => None,
                 (Lie::Omits(Of::Permissions), _) if s.0[0] == 2 => None,

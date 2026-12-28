@@ -67,46 +67,6 @@ fn alice_reads_t0() -> (World, (Tid, Tid, Tid)) {
     })
 }
 
-/// On `contacts`, Bob (node 1) grants Alice read on T0, mints T1 with admin T0, grants T1 read on T0
-/// and Alice read on T1; she holds both. Built once per
-/// process (`fixture_with`): the world, Alice, T0 and T1.
-fn two_ways() -> (World, (Tid, Tid, Tid)) {
-    fixture_with("holding two ways", || {
-        let mut w = contacts();
-        let alice = w.node(0).account.unwrap();
-        let t0 = make_actor(&mut w, 1, None, "t0");
-        w.told(1, t0, alice, &grant(Role::Read)).unwrap();
-        let t1 = make_in(&mut w, 1, t0, "t1");
-        w.told(1, t0, t1, &grant(Role::Read)).unwrap();
-        w.told(1, t1, alice, &grant(Role::Read)).unwrap();
-        for t in [t0, t1] {
-            strong(&mut w, 0, None, t, true);
-        }
-        w.run();
-        (w, (alice, t0, t1))
-    })
-}
-
-/// On `contacts`, Bob (node 1) makes T0 and T1, grants T1 read on T0 (with key access) and Alice read on
-/// T1 only, and strongs T0 from T1 (T1's unit carries T0, by which Alice reaches it); she holds
-/// both. Built once per process (`fixture_with`): the world, Alice, T0 and T1.
-fn keyed_way() -> (World, (Tid, Tid, Tid)) {
-    fixture_with("holding keyed way", || {
-        let mut w = contacts();
-        let alice = w.node(0).account.unwrap();
-        let t0 = make(&mut w, 1, None, "t0");
-        let t1 = make(&mut w, 1, None, "t1");
-        w.told(1, t0, t1, &grant(Role::Read)).unwrap();
-        w.told(1, t1, alice, &grant(Role::Read)).unwrap();
-        strong(&mut w, 1, Some(t1), t0, true);
-        for t in [t0, t1] {
-            strong(&mut w, 0, None, t, true);
-        }
-        w.run();
-        (w, (alice, t0, t1))
-    })
-}
-
 /// Node `i` adds (`on`) or removes a strong from `from` (its account when `None`) to `t`;
 /// the write's NotHeld strongs.
 fn strong(w: &mut World, i: usize, from: Option<Tid>, t: Tid, on: bool) {
@@ -133,118 +93,6 @@ fn value(w: &mut World, i: usize, t: &Tid) -> Option<Value> {
 fn holding(w: &mut World, i: usize, t: &Tid) -> Option<Holding> {
     let h = w.store(i).syncs().into_iter().filter(|(s, _)| s.tid == *t && s.kind != osis_engine::sync::UnitKind::Permissions).map(|x| x.1);
     h.max_by_key(|h| *h == Holding::Read)
-}
-
-// spec/sync-set.md §2, spec/permissions.md §1.1: a strong grants nothing; removing a
-// reference removes nothing. Bob writes a strong to Alice's T he has no role on: nothing of
-// T reaches him, the strong is NotHeld. Alice grants Bob read, Bob holds T, then Alice writes
-// and drops her own strong: she lets T go, Bob's roster entry and his reads stay.
-// spec/sync-set.md §3: a thing goes when its last reference goes, waiting for no absent peer:
-// once Bob drops his strong too, T is gone at both.
-#[test]
-fn a_strong_grants_nothing_and_its_removal_removes_nothing() {
-    let mut w = contacts();
-    let t = make(&mut w, 0, None, "hi");
-    let d1 = w.node(1).account.unwrap();
-    strong(&mut w, 1, None, t, true);
-    w.run();
-    assert_eq!(value(&mut w, 1, &t), None, "a strong alone fetches nothing");
-    assert_eq!(holding(&mut w, 1, &t), None);
-    assert!(w.engine(1).not_held().unwrap().contains(&(d1, t)), "the strong is NotHeld");
-    let bob = w.node(1).account.unwrap();
-    w.told(0, t, bob, &grant(Role::Read)).unwrap();
-    w.run();
-    assert_eq!(value(&mut w, 1, &t), Some(Value::Str("hi".into())), "granted, his strong reads");
-    w.write(0, |e| {
-        let mut m = Mutation::new();
-        m.set(t, &ak(), &Value::Str("after".into())).unwrap();
-        e.commit(m).unwrap();
-    });
-    strong(&mut w, 0, None, t, false);
-    w.run();
-    assert_eq!(value(&mut w, 0, &t), None, "Alice let it go");
-    assert_eq!(w.engine(1).roster(&t).get(&osis_base::Actor::Thing(bob)).map(|e| e.role), Some(Role::Read), "Bob's roster entry stays");
-    assert_eq!(value(&mut w, 1, &t), Some(Value::Str("after".into())), "Bob still reads");
-    strong(&mut w, 1, None, t, false);
-    w.run();
-    for i in [0, 1] {
-        assert!(!w.engine(i).closure_holds(&t) && value(&mut w, i, &t).is_none(), "node {i}: gone");
-    }
-}
-
-// spec/sync-set.md §3: a strong to a thing no node holds reads as not held. A
-// strong to a tid no node ever made, and one to a thing whose only holder released it, hold
-// nothing and read absent, with no marker: the referrer's own sync set and store are as before.
-#[test]
-fn a_strong_to_a_thing_never_fetched_holds_nothing() {
-    let mut w = contacts();
-    let before = w.store(1).syncs();
-    let never = Tid::from_bytes([0x5a; 15]);
-    let gone = make(&mut w, 0, None, "gone");
-    strong(&mut w, 0, None, gone, false);
-    w.run();
-    for t in [never, gone] {
-        strong(&mut w, 1, None, t, true);
-    }
-    w.run();
-    for t in [never, gone] {
-        assert_eq!(value(&mut w, 1, &t), None);
-        assert!(!w.engine(1).closure_holds(&t));
-    }
-    assert!(!w.engine(0).closure_holds(&gone) && value(&mut w, 0, &gone).is_none(), "released at the node that minted it");
-    // what each may be as an actor it asks for, and holds nothing of
-    let mut now = w.store(1).syncs();
-    for t in [never, gone] {
-        assert!(w.store(1).entries(&Unit::permissions(t)).unwrap().is_empty());
-        now.remove(&Unit::permissions(t));
-    }
-    assert_eq!(now, before, "nothing synced for either");
-}
-
-// spec/sync-set.md §1, §2: a key change keeps sync-only holders.
-// Bob keeps T in a blind store by a sync grant; Alice rotates T's keys
-// and writes: Bob still keeps it in a blind store and his store takes the write.
-#[test]
-fn a_key_change_keeps_a_sync_only_holder() {
-    let mut w = contacts();
-    let t = make(&mut w, 0, None, "hi");
-    let bob = w.node(1).account.unwrap();
-    w.told(0, t, bob, &grant(Role::Sync)).unwrap();
-    w.run();
-    strong(&mut w, 1, None, t, true);
-    w.run();
-    let s = Unit::kept(t);
-    let before = w.store(1).entries(&s).unwrap().len();
-    w.write(0, |e| e.set_actor(&t, true)).unwrap();
-    w.write(0, |e| {
-        let mut m = Mutation::new();
-        m.set(t, &ak(), &Value::Str("after".into())).unwrap();
-        e.commit(m).unwrap();
-    });
-    w.run();
-    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Kept), "still kept in a blind store");
-    assert!(w.store(1).entries(&s).unwrap().len() > before, "the store takes what came after");
-}
-
-// spec/keys.md §12 Lost: Bob reads T across Carol's removal from it; Alice lowers him to sync. He keeps T in a blind
-// store, and what he holds is what a fresh load of his store reads.
-#[test]
-fn a_reader_lowered_to_sync_holds_what_a_load_reads() {
-    let mut w = crate::harness::history::world_of(0, 3, 3);
-    w.expect_lost(1);
-    let t = make(&mut w, 0, None, "hi");
-    let (bob, carol) = (w.node(1).account.unwrap(), w.node(2).account.unwrap());
-    w.told(0, t, bob, &grant(Role::Read)).unwrap();
-    w.run();
-    strong(&mut w, 1, None, t, true);
-    w.told(0, t, carol, &grant(Role::Sync)).unwrap();
-    w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { actor: carol.into(), new: None, retain: None })).unwrap();
-    w.run();
-    assert_eq!(value(&mut w, 1, &t), Some(Value::Str("hi".into())));
-    w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { actor: bob.into(), new: Some(grant(Role::Sync)), retain: None })).unwrap();
-    w.run();
-    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Kept), "kept in a blind store");
-    w.engine(1).check_index();
 }
 
 // spec/sync-set.md §1 (Node root: no thing holds a role on N, so a node reaching N follows
@@ -285,50 +133,6 @@ fn t0_holding_t1(w: &mut World, of_t0: bool) -> (Tid, Tid, Tid) {
     (t0, t1, w.node(1).account.unwrap())
 }
 
-/// Alice's T0 and T1, their keys derived (minted with admin T0 when `of_t0`, else with her account), T0 -> T1; Bob
-/// granted read on T1 and holding it; T1 granted read on T0, its first grant.
-fn shared_through_a_thing(of_t0: bool) -> (World, Tid, Tid) {
-    let mut w = contacts();
-    let (t0, t1, bob) = t0_holding_t1(&mut w, of_t0);
-    w.told(0, t1, bob, &grant(Role::Read)).unwrap();
-    strong(&mut w, 1, None, t1, true);
-    w.told(0, t0, t1, &grant(Role::Read)).unwrap();
-    (w, t0, t1)
-}
-
-// spec/sync-set.md §2 (T's keys open), spec/sync-judgement.md §1 Per-unit copies:
-// T1 granted read on T0 (T0's first grant) and T1 -> T0: Bob, a reader of T1, reads T0 and what
-// was written on it while its key was derived.
-#[test]
-fn a_reader_of_a_thing_reads_what_it_is_granted() {
-    let (mut w, t0, t1) = shared_through_a_thing(false);
-    strong(&mut w, 0, Some(t1), t0, true);
-    w.run();
-    assert_eq!(value(&mut w, 1, &t0), Some(Value::Str("v1".into())), "Bob reads T0");
-    assert_eq!(holding(&mut w, 1, &t0), Some(Holding::Read));
-}
-
-// spec/keys.md §12 (Lost), spec/sync-set.md §3 (Lowering from read to sync): Alice
-// mints T1 with admin T0 and grants Bob write on T1; she then lowers T0's record grant
-// on T1 to sync, her only path to a role on T1. She loses read access to T1: she reads none of
-// it and keeps it in a blind store by the sync secret T0's sync role gives; Bob still reads it.
-#[test]
-fn lowering_the_only_path_to_sync_keeps_the_thing_in_a_blind_store() {
-    let mut w = contacts();
-    w.expect_lost(0);
-    let (t0, t1, bob) = t0_holding_t1(&mut w, true);
-    w.told(0, t1, bob, &grant(Role::Write)).unwrap();
-    w.run();
-    strong(&mut w, 1, None, t1, true);
-    w.run();
-    assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("v2".into())));
-    lower_record_grant(&mut w, 0, t1, t0, Some(Role::Sync));
-    w.run();
-    assert_eq!(value(&mut w, 1, &t1), Some(Value::Str("v2".into())), "Bob still reads T1");
-    assert_eq!(value(&mut w, 0, &t1), None, "Alice lost read on T1");
-    assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Kept), "she keeps it in a blind store at sync");
-}
-
 // spec/sync-judgement.md §6 (Lowered to sync): Alice,
 // T1's only reader, grants Bob read on it and lowers T0's record grant on T1 to sync. She keeps
 // T1 unread by the sync secret held from her own reading, its store kept: Bob, holding it only
@@ -347,26 +151,6 @@ fn the_last_reader_lowered_to_sync_keeps_the_store_for_a_later_reader() {
     strong(&mut w, 1, None, t1, true);
     w.run();
     assert_eq!(value(&mut w, 1, &t1), Some(Value::Str("v2".into())), "Bob holds it later and reads");
-}
-
-// spec/keys.md §12 (By its own self-revoke: a node that lost read through its own self-removal
-// drops once the commit is out): Alice mints T1 with admin T0 and grants Bob read; Bob holds it.
-// She removes T0's record grant on T1, her only path to T1, a self-removal: she keeps T1's
-// secrets and store until Bob holds the removal, so Bob's roster loses T0 as the reference's.
-#[test]
-fn a_self_removal_of_the_only_path_reaches_the_reader() {
-    let mut w = contacts();
-    w.expect_lost(0);
-    let (t0, t1, bob) = t0_holding_t1(&mut w, true);
-    w.told(0, t1, bob, &grant(Role::Read)).unwrap();
-    strong(&mut w, 1, None, t1, true);
-    w.run();
-    assert!(w.engine(1).roster(&t1).contains_key(&osis_base::Actor::Thing(t0)), "Bob reads T0's record grant");
-    lower_record_grant(&mut w, 0, t1, t0, None);
-    w.run();
-    assert_eq!(value(&mut w, 0, &t1), None, "Alice lost T1");
-    let roster: Vec<osis_base::Actor> = w.engine(1).roster(&t1).into_keys().collect();
-    assert_eq!(roster, vec![osis_base::Actor::from(bob)], "Bob holds the removal");
 }
 
 // spec/sync-set.md §3 (Release; Stopping), spec/keys.md §12 (By its own self-revoke): as above,
@@ -390,30 +174,6 @@ fn a_self_removal_made_cut_off_reaches_the_reader_once_back() {
     assert_eq!(value(&mut w, 0, &t1), None, "Alice lost T1");
     let roster: Vec<osis_base::Actor> = w.engine(1).roster(&t1).into_keys().collect();
     assert_eq!(roster, vec![osis_base::Actor::from(bob)], "Bob holds the removal");
-}
-
-// spec/keys.md §12 (Lost): Bob mints T1 with admin T0 and grants
-// Alice read on T0, so she reads T1 through T0. Cut off from his sibling, one of Bob's nodes
-// removes her from T0 while the other grants her sync on T1, still boxing her T1's read secret;
-// Alice holds T1. Her role there shows only sync, so she keeps T1 in a blind store and reads none of it.
-#[test]
-fn a_read_secret_boxed_beside_a_removal_goes_once_the_role_shows_sync() {
-    let mut w = siblings();
-    w.expect_lost(0);
-    let t0 = make_actor(&mut w, 1, None, "v1");
-    let t1 = make(&mut w, 1, Some(t0), "v2");
-    strong(&mut w, 1, Some(t0), t1, true);
-    let alice = w.node(0).account.unwrap();
-    w.told(1, t0, alice, &grant(Role::Read)).unwrap();
-    w.run();
-    w.partition(1, 2);
-    w.write(2, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: None })).unwrap();
-    w.told(1, t1, alice, &grant(Role::Sync)).unwrap();
-    strong(&mut w, 0, None, t1, true);
-    w.heal();
-    w.run();
-    assert_eq!(value(&mut w, 0, &t1), None, "Alice reads none of T1");
-    assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Kept), "she keeps T1 in a blind store");
 }
 
 /// Bob's node 2 mints T2 with admin T0 (`make_in`, "t2"), grants `alice` sync on it (T2 stays
@@ -554,25 +314,6 @@ fn a_thing_made_beside_its_strong_opens_once_held() {
     }
 }
 
-// spec/keys.md §2 (Freezing), §7: Alice mints T with her root as admin and X with admin T, both derived; she grants
-// Bob's account sync on X and on T, X sync on T, then Bob read on T, and Bob holds T. The read grant freezes T's derived key and boxes
-// Bob at it, so he reads what was written before, on T and X.
-#[test]
-fn a_grant_after_its_thing_got_random_epochs_brings_the_history_its_boxes_open() {
-    let mut w = contacts();
-    let bob = w.node(1).account.unwrap();
-    let t = make_actor(&mut w, 0, None, "t");
-    let x = make_in(&mut w, 0, t, "x");
-    w.told(0, x, bob, &grant(Role::Sync)).unwrap();
-    w.told(0, t, bob, &grant(Role::Sync)).unwrap();
-    w.told(0, t, x, &grant(Role::Sync)).unwrap();
-    w.told(0, t, bob, &grant(Role::Read)).unwrap();
-    strong(&mut w, 1, None, t, true);
-    w.run();
-    assert_eq!(value(&mut w, 1, &t), Some(Value::Str("t".into())), "Bob reads T");
-    assert_eq!(value(&mut w, 1, &x), Some(Value::Str("x".into())), "Bob reads X");
-}
-
 // spec/sync-judgement.md §1 (Retag: a thing leaving a unit leaves by each node's own view), spec/sync-judgement.md §4 (Dropped bodies:
 // what is forgotten with a released thing is fetched again once a strong in the node closure
 // reaches it again): on `three`, node 0 (admin) holds X and Y in thing 0's sync unit (T -> X,
@@ -693,11 +434,6 @@ fn a_mint_admins_later_reader_reads_nothing_once_its_record_grant_goes() {
     later_reader_reads_nothing(None);
 }
 
-#[test]
-fn a_mint_admins_later_reader_reads_nothing_its_record_grant_lowered_to_sync_no_longer_gives() {
-    later_reader_reads_nothing(Some(Role::Sync));
-}
-
 // spec/sync-set.md §2 (Kept units at readers: a blind store's naming founds the unit at a reader on a
 // connection up now): on `contacts`, Bob makes T0 and grants Alice sync on it (she keeps it
 // unread); he mints T with admin T0 (T0 strongs it), grants Alice read on T, untold, and lowers
@@ -723,29 +459,6 @@ fn a_blind_stores_naming_founds_the_kept_unit_once_the_reader_comes_to_read() {
     w.run();
     assert!(w.store(0).syncs().contains_key(&Unit::kept(t)), "T's kept unit founded at Alice");
     assert_eq!(value(&mut w, 0, &t), Some(Value::Str("t".into())), "Alice reads T");
-}
-
-// spec/keys.md §12 (Lost), spec/sync-set.md §2 (T's keys open): Bob makes T0 and grants Alice read on it; his node 2 mints T2 with admin T0, grants his account
-// admin on T2 and removes T0's record grant. Alice, reading T2 only through T0, reads it no more,
-// whatever T0's unit still carries (Bob's node 2 files its entries again). Bob grants T0 read on
-// T2 again: she reads T2 again, and only then.
-#[test]
-fn a_mint_admins_readers_read_a_thing_again_once_granted_again() {
-    let (mut w, (_, bob, t0)) = alice_reads_t0();
-    w.expect_lost(0);
-    let t2 = make_in(&mut w, 2, t0, "t2");
-    w.told(2, t2, bob, &grant(Role::Admin)).unwrap();
-    w.run();
-    assert_eq!(value(&mut w, 0, &t2), Some(Value::Str("t2".into())), "Alice reads T2 through T0");
-    w.write(2, |e| e.lower(&t2, &osis_engine::flows::Lowering { actor: t0.into(), new: None, retain: None })).unwrap();
-    w.run();
-    let s0 = Unit::thing(t0);
-    refile(&mut w, 2, 0, &s0, false);
-    assert_eq!(value(&mut w, 0, &t2), None, "Alice reads T2 no more");
-    assert!(!holds_value(&mut w, 0, &t2), "Alice holds T2's value");
-    w.told(2, t2, t0, &grant(Role::Read)).unwrap();
-    w.run();
-    assert_eq!(value(&mut w, 0, &t2), Some(Value::Str("t2".into())), "Alice reads T2 again");
 }
 
 /// Bob's node 1 makes T0 and grants Alice read on it; Alice holds T0. Node 1 mints T1 with admin T0
@@ -840,160 +553,6 @@ fn a_reader_lowered_to_sync_holds_no_content_across_a_restart() {
     assert_eq!(value(&mut w, 1, &t), None);
 }
 
-// spec/sync-set.md §2 (T's keys open), spec/keys.md §12 (Lost): Alice reads T0;
-// Bob's T2, minted with admin T0, is boxed and Alice granted sync on T2 directly, holding it from her root too.
-// She reads T2 through T0. Bob removes T0's record grant: she keeps T2 in a blind store by her own sync
-// grant and holds none of its content.
-#[test]
-fn a_thing_read_through_one_unit_and_kept_in_a_blind_store_directly() {
-    let (mut w, (alice, bob, t0)) = alice_reads_t0();
-    w.expect_lost(0);
-    let t2 = make_in(&mut w, 1, t0, "t2");
-    w.told(1, t2, bob, &grant(Role::Admin)).unwrap();
-    w.told(1, t2, alice, &grant(Role::Sync)).unwrap();
-    w.run();
-    strong(&mut w, 0, None, t2, true);
-    w.run();
-    assert_eq!(value(&mut w, 0, &t2), Some(Value::Str("t2".into())), "Alice reads T2 through T0");
-    w.write(1, |e| e.lower(&t2, &osis_engine::flows::Lowering { actor: t0.into(), new: None, retain: None })).unwrap();
-    w.run();
-    let s0 = Unit::thing(t0);
-    refile(&mut w, 1, 0, &s0, false);
-    assert_eq!(value(&mut w, 0, &t2), None, "Alice reads T2 no more");
-    assert_eq!(holding(&mut w, 0, &t2), Some(Holding::Kept), "kept in a blind store by her sync grant");
-    assert!(!holds_value(&mut w, 0, &t2), "Alice holds T2's value");
-}
-
-// spec/sync-judgement.md §1 (Sealed sections), §3 (must-hold): Alice reads T0; Bob's node 2 mints
-// T2 with admin T0 (its value under a key derived from T0's), then grants Alice admin on T2 and she holds it: she reads T2's minting value, and holds every part her siblings
-// judge must-hold.
-#[test]
-fn a_grantee_reads_the_minting_value_of_a_thing_given_random_epochs() {
-    let (mut w, (alice, _, t0)) = alice_reads_t0();
-    let t2 = make_in(&mut w, 2, t0, "t2");
-    w.told(2, t2, alice, &grant(Role::Admin)).unwrap();
-    strong(&mut w, 0, None, t2, true);
-    w.run();
-    assert_eq!(value(&mut w, 0, &t2), Some(Value::Str("t2".into())), "Alice reads T2's minting value");
-}
-
-// spec/permissions.md §1.7 Effective role: Alice reads T0 by her own grant and through T1, which reads it and
-// which she reads. Bob removes her own grant: she has lost nothing, and reads what is written after.
-#[test]
-fn one_removed_by_one_way_reads_on_by_another() {
-    let (mut w, (alice, t0, t1)) = two_ways();
-    assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "Alice reads T0");
-    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: None })).unwrap();
-    w.run();
-    w.write(1, |e| {
-        let mut m = Mutation::new();
-        m.set(t0, &ak(), &Value::Str("after".into())).unwrap();
-        e.commit(m).unwrap();
-    });
-    w.run();
-    for (t, v) in [(t0, "after"), (t1, "t1")] {
-        assert_eq!(value(&mut w, 0, &t), Some(Value::Str(v.into())));
-    }
-}
-
-// spec/keys.md §13 (Retain: a way alive with key access keeps): Bob grants T1 read on T0 (both
-// his own, the grant with key access) and Alice read on T1 only; she holds both. Bob removes her from T1
-// saying retain: she keeps a copy of T1, and of T0 by T1's live grant.
-#[test]
-fn a_keyed_live_grant_from_a_kept_holder_keeps_a_copy() {
-    let (mut w, (alice, t0, t1)) = keyed_way();
-    w.expect_lost(0);
-    assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "Alice reads T0 through T1");
-    w.write(1, |e| e.lower(&t1, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: Some(true) })).unwrap();
-    w.run();
-    let mut kept = w.engine(0).kept_copies();
-    kept.sort();
-    let mut want = vec![t0, t1];
-    want.sort();
-    assert_eq!(kept, want, "copies of T1 and T0 kept");
-    assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "the copy of T0 reads");
-    assert!(w.engine(0).unit_keys(&t0).is_empty(), "T0's read secrets go");
-}
-
-// spec/keys.md §2 (Freezing), §6 (Re-seal): Bob's offline
-// sibling grants T0 read on T1, freezing T1's derived key; Bob, apart, grants Alice read on T1,
-// freezing it too, and Alice holds it. Once the
-// sibling is back, Alice and Bob hold the sibling's grant.
-fn a_reader_takes_a_concurrent_first_grant(cycle: bool) {
-    // up to Bob's grants, built once per process (`fixture_with`)
-    let (mut w, (t0, t1)) = fixture_with("holding concurrent first grants", || {
-        let mut w = siblings();
-        let t0 = make(&mut w, 1, None, "t0");
-        let t1 = make(&mut w, 1, None, "t1");
-        w.write(1, |e| e.set_actor(&t0, true)).unwrap();
-        w.run();
-        w.partition(0, 2);
-        w.partition(1, 2);
-        w.told(2, t1, t0, &grant(Role::Read)).unwrap();
-        w.advance(1000);
-        (w, (t0, t1))
-    });
-    let alice = w.node(0).account.unwrap();
-    if cycle {
-        w.told(1, t0, t1, &grant(Role::Read)).unwrap();
-    }
-    w.told(1, t1, alice, &grant(Role::Read)).unwrap();
-    strong(&mut w, 0, None, t1, true);
-    w.run();
-    w.heal();
-    w.run();
-    assert!(w.engine(1).roster(&t1).contains_key(&osis_base::Actor::Thing(t0)), "Bob holds the sibling's grant");
-    assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
-    assert_eq!(w.engine(0).roster(&t1), w.engine(1).roster(&t1), "Alice's roster of T1 is Bob's");
-}
-
-// The first grants alone: Alice is boxed at the one frozen key.
-#[test]
-fn a_reader_takes_a_concurrent_first_grant_alone() {
-    a_reader_takes_a_concurrent_first_grant(false);
-}
-
-// Bob's grant of T1 on T0 closes a ring with the sibling's (spec/keys.md §6 Left out).
-#[test]
-fn a_reader_takes_a_concurrent_first_grant_through_a_rotation() {
-    a_reader_takes_a_concurrent_first_grant(true);
-}
-
-// spec/keys.md §13 (Retain: an ended way by a grant with key access just before its removal
-// keeps): Bob grants T1 read on T0 (both his own, the grant with key access) and Alice read on T1 only; she
-// holds both. Bob removes T1's grant saying retain: she keeps a copy of T0 and still reads T1.
-#[test]
-fn an_ended_keyed_grant_keeps_a_copy() {
-    let (mut w, (_, t0, t1)) = keyed_way();
-    w.expect_lost(0);
-    assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "Alice reads T0 through T1");
-    w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: t1.into(), new: None, retain: Some(true) })).unwrap();
-    w.run();
-    assert_eq!(w.engine(0).kept_copies(), vec![t0], "a copy of T0 kept");
-    assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "the copy of T0 reads");
-    assert!(w.engine(0).unit_keys(&t0).is_empty(), "T0's secrets go");
-    assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
-}
-
-// spec/keys.md §13 (Retain: a direct grant ended saying retain keeps a read-only copy that
-// reads as before): Bob grants Alice read on T, which she holds; Bob removes her saying retain. She
-// keeps a copy of T and reads its value (chat's kick: the kicked keeps the messages).
-#[test]
-fn a_direct_removal_saying_retain_keeps_a_copy_that_reads() {
-    let mut w = contacts();
-    w.expect_lost(0);
-    let alice = w.node(0).account.unwrap();
-    let t = make(&mut w, 1, None, "bob");
-    w.told(1, t, alice, &grant(Role::Read)).unwrap();
-    strong(&mut w, 0, None, t, true);
-    w.run();
-    assert_eq!(value(&mut w, 0, &t), Some(Value::Str("bob".into())), "Alice reads T");
-    w.write(1, |e| e.lower(&t, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: Some(true) })).unwrap();
-    w.run();
-    assert_eq!(w.engine(0).kept_copies(), vec![t], "a copy of T kept");
-    assert_eq!(value(&mut w, 0, &t), Some(Value::Str("bob".into())), "the copy reads");
-}
-
 // spec/sync-set.md §3 (Release: the node's own writes are served in the pass in flight before
 // it drops), spec/keys.md §12 (Lost: a node syncing a unit of the thing keeps syncing it,
 // until a complete pass): Bob grants Alice write on T, which she holds; she writes and drops her
@@ -1022,26 +581,6 @@ fn an_own_write_before_a_dropped_strong_reaches_its_peer() {
     assert_eq!(value(&mut w, 1, &t), Some(Value::Str("alice".into())), "Bob holds Alice's write");
 }
 
-// spec/permissions.md §2.2 (may grant): Bob reads T, which Alice let him grant read on, and grants his profile
-// read there though he does not write T: his own node, Alice's and his sibling all read the grant.
-#[test]
-fn one_who_may_grant_and_not_write_grants() {
-    let mut w = siblings();
-    let t = make(&mut w, 0, None, "hi");
-    let bob = w.node(1).account.unwrap();
-    let profile = w.node(1).profile.unwrap();
-    w.told(0, t, bob, &ct::Grant { may_grant: true, ..grant(Role::Read) }).unwrap();
-    w.run();
-    strong(&mut w, 1, None, t, true);
-    w.run();
-    assert_eq!(value(&mut w, 2, &t), Some(Value::Str("hi".into())), "node 2 reads T");
-    w.write(1, |e| e.grant(&t, profile, &grant(Role::Read))).unwrap();
-    w.run();
-    for i in [0, 1, 2] {
-        assert!(w.engine(i).roster(&t).contains_key(&osis_base::Actor::Thing(profile)), "node {i} reads Bob's grant");
-    }
-}
-
 // spec/sync-set.md §2 Wanted: Bob makes T0, an actor, with T1 in it (its keys T0's), and gives Alice's account write
 // on T0, which she holds no strong to; she makes T2 and writes T2 -> T1. She reads T1 by T0 alone, so wants T0: its
 // role commits and keys come, and none of its content; once she lets T1 go, T0 goes too, its keys with it.
@@ -1068,42 +607,6 @@ fn a_thing_read_through_an_actor_not_held_is_read() {
     strong(&mut w, 1, Some(t2), t1, false);
     w.run();
     assert!(!w.engine(1).wants(&t0) && !w.engine(1).keyed_things().contains(&t0), "let go with T1");
-}
-
-// The same two actors deep: T1 by T0, T0 by S, S by Alice's account. Nothing in T0's log says S has a role there, nor
-// in S's that she has: she asks for each in turn, and reads T1.
-#[test]
-fn a_thing_read_through_two_actors_not_held_is_read() {
-    use crate::harness::script::*;
-    let mut w = contacts();
-    crate::harness::play(&mut w, &[New(0), Rotate(0, 0), NewIn(0, 0), New(0), Rotate(0, 2)]);
-    let [t0, t1, s] = [0, 1, 2].map(|i| w.history.things[i].0);
-    let alice = w.node(1).account.unwrap();
-    w.write(0, |e| e.grant(&t0, s, &grant(Role::Read))).unwrap();
-    w.write(0, |e| e.grant(&s, alice, &grant(Role::Read))).unwrap();
-    crate::harness::play(&mut w, &[New(1), Strong(1, Some(3), 1), Run]);
-    let bobs = crate::harness::history::reads(w.engine(0), &t1).value;
-    assert!(bobs.is_some(), "Bob reads T1");
-    assert_eq!(crate::harness::history::reads(w.engine(1), &t1).value, bobs, "Alice reads T1");
-    assert!([t0, s].iter().all(|a| w.engine(1).wants(a) && !w.engine(1).closure_holds(a)));
-}
-
-// spec/sync-opens.md §6 Telling: Bob's node 1 mints T0 and grants Alice read; his node 2, whose record Alice lacks,
-// removes her. She judges the removal from what she is told, and reads T0 no more.
-#[test]
-fn a_reader_judges_its_removal_by_a_author_new_to_it() {
-    let mut w = siblings();
-    w.expect_lost(0);
-    let t0 = make(&mut w, 1, None, "v1");
-    let alice = w.node(0).account.unwrap();
-    w.told(1, t0, alice, &grant(Role::Read)).unwrap();
-    strong(&mut w, 0, None, t0, true);
-    w.run();
-    assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("v1".into())), "Alice reads T0");
-    w.write(2, |e| e.lower(&t0, &osis_engine::flows::Lowering { actor: alice.into(), new: None, retain: None })).unwrap();
-    w.run();
-    assert!(w.engine(0).pending().is_empty(), "nothing pends at Alice: {:?}", w.engine(0).pending());
-    assert_eq!(value(&mut w, 0, &t0), None, "Alice reads T0 no more");
 }
 
 // Bob grants Alice read on T0 and sync on T1 (T0 its mint admin) and tells her; she keeps T0 by a

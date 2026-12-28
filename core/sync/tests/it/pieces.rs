@@ -253,7 +253,7 @@ fn a_blob_framed_under_another_prefix_is_dropped_once_its_lists_resolve() {
     assert!(w.store(1).entry(&s, &framed).unwrap().is_none(), "no entry of the framed blob");
 }
 
-/// Entries examined as parked (`store: parked examined`) at node 2, a reader, while a rotation of
+/// Entries tried again unopened (`store: shut entries tried`) at node 2, a reader, while a rotation of
 /// `t` moves S's read secrets after node 0 wrote a large value of `kib` KiB, and its pieces.
 fn reopened_by_a_rotation(w: &mut World, t: Tid, kib: usize) -> (u64, usize) {
     let mut v = vec![0u8; kib << 10];
@@ -264,7 +264,7 @@ fn reopened_by_a_rotation(w: &mut World, t: Tid, kib: usize) -> (u64, usize) {
     osis_base::costs::take();
     play(w, &[Rotate(0, 0), Run]);
     let taken = osis_base::costs::take();
-    (taken.iter().filter(|(k, _, _)| *k == "store: parked examined").map(|(_, _, n)| n).sum(), live(w, 0, &t).len())
+    (taken.iter().filter(|(k, _, _)| *k == "store: shut entries tried").map(|(_, _, n)| n).sum(), live(w, 0, &t).len())
 }
 
 // spec/sync.md §2 (work in proportion to change), spec/sync-judgement.md §1 (chunk and tree-node
@@ -279,5 +279,5 @@ fn a_rotation_opens_no_piece_again() {
     };
     let (small, large) = (at(256), at(2560));
     assert!(large.1 >= 4 * small.1, "pieces: {small:?} {large:?}");
-    assert!(large.0 <= small.0, "parked entries examined: {} at n, {} at 10n", small.0, large.0);
+    assert!(large.0 <= small.0, "entries tried: {} at n, {} at 10n", small.0, large.0);
 }

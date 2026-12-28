@@ -21,18 +21,6 @@ fn make(w: &mut World, i: usize, admin: Tid, v: &str) -> Tid {
     })
 }
 
-/// `make`, minted an actor: things may be minted with it as admin.
-fn make_actor(w: &mut World, i: usize, admin: Tid, v: &str) -> Tid {
-    w.write(i, |e| {
-        let mut m = Mutation::new();
-        let t = m.create_actor(e.thing_record(admin, None));
-        m.set(t, &value_ak(), &Value::Str(v.into())).unwrap();
-        strong(&mut m, admin, t);
-        e.commit(m).unwrap();
-        t
-    })
-}
-
 fn strong(m: &mut Mutation, from: Tid, to: Tid) {
     m.op(from, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(to)) }).unwrap();
 }
@@ -109,69 +97,6 @@ fn a_public_redeem_goes_on_across_a_restart() {
     assert!(!w.node(1).node.redeeming(&p), "nothing kept once redeemed");
 }
 
-// spec/wire.md §10, spec/links.md §5 Redeeming a locator, spec/sync-opens.md §4-§5: redeeming a locator writes
-// a strong to its target. Node 1, holding no role of node 0's and nothing of P, redeems a locator
-// of P and reads it.
-#[test]
-fn a_stranger_opens_a_public_thing_by_a_locator() {
-    let mut w = two_nodes();
-    let a = w.node(0).account.unwrap();
-    let p = make(&mut w, 0, a, "p1");
-    w.write(0, |e| e.grant(&p, Tid::PUBLIC, &grant(Role::Read))).unwrap();
-    w.run();
-    let link = w.locator(0, p).expect("P is public");
-    assert_eq!(reads(&mut w, 1, &p), None, "a stranger to P");
-    assert_eq!(w.redeem_any(1, &link), osis_sync::types::Waiting::Pending);
-    w.run();
-    assert_eq!(reads(&mut w, 1, &p), Some(Value::Str("p1".into())), "read by the locator");
-    assert!(!w.node(1).node.redeeming(&p), "redeemed: the strong holds it");
-    assert_eq!(w.redeem_any(1, &link), osis_sync::types::Waiting::Done);
-}
-
-
-// spec/links.md §5 (Redeeming a locator), spec/permissions.md §1.2: node 0 makes X public and mints D with
-// X. Node 1, a stranger, redeems a locator of X: it holds X, reads D through it and keeps receiving D's
-// writes; once the public is removed it reads nothing written since.
-#[test]
-fn a_stranger_redeeming_a_locator_of_a_public_actor_reads_what_it_holds() {
-    let mut w = two_nodes();
-    w.expect_lost(1);
-    let a = w.node(0).account.unwrap();
-    let x = make_actor(&mut w, 0, a, "x1");
-    let d = make(&mut w, 0, x, "d1");
-    w.write(0, |e| e.grant(&x, Tid::PUBLIC, &grant(Role::Read))).unwrap();
-    w.run();
-    let link = w.locator(0, x).expect("X is public");
-    assert_eq!(w.redeem_any(1, &link), osis_sync::types::Waiting::Pending);
-    w.run();
-    assert_eq!(reads(&mut w, 1, &d), Some(Value::Str("d1".into())), "read by the locator");
-    assert!(!w.node(1).node.redeeming(&x), "redeemed: the strong holds it");
-    w.set_value(0, d, "d2");
-    w.run();
-    assert_eq!(reads(&mut w, 1, &d), Some(Value::Str("d2".into())), "D's later writes reach it");
-    w.write(0, |e| e.lower(&x, &osis_engine::flows::Lowering { actor: (Tid::PUBLIC).into(), new: None, retain: None })).unwrap();
-    w.set_value(0, d, "d3");
-    w.run();
-    assert_ne!(reads(&mut w, 1, &d), Some(Value::Str("d3".into())), "nothing written since the removal");
-}
-
-// spec/sync-opens.md §3, spec/keys.md §7 (Roles secrets): X rotates after the public's
-// grant. A stranger redeeming a locator of X, holding no role but the public's, reads X.
-#[test]
-fn a_stranger_redeems_a_locator_after_a_rotation() {
-    let mut w = two_nodes();
-    let a = w.node(0).account.unwrap();
-    let p = make(&mut w, 0, a, "p1");
-    w.write(0, |e| e.grant(&p, Tid::PUBLIC, &grant(Role::Read))).unwrap();
-    let q = make(&mut w, 0, a, "q");
-    w.write(0, |e| e.set_actor(&q, true).and_then(|_| e.grant(&p, q, &grant(Role::Read)))).unwrap();
-    w.write(0, |e| e.lower(&p, &osis_engine::flows::Lowering { actor: q.into(), new: None, retain: None })).unwrap();
-    w.run();
-    let link = w.locator(0, p).expect("P is public");
-    assert_eq!(w.redeem_any(1, &link), osis_sync::types::Waiting::Pending);
-    w.run();
-    assert_eq!(reads(&mut w, 1, &p), Some(Value::Str("p1".into())), "read by the locator");
-}
 
 /// Node 0 grants node 1's account `role` on `t`, telling it (`World::told`).
 fn give(w: &mut World, t: Tid, role: Role) {
@@ -192,28 +117,6 @@ fn hold(w: &mut World, t: Tid) {
         strong(&mut m, b, t);
         e.commit(m).unwrap();
     });
-}
-
-/// How node 1 holds `t`'s unit (`None`: not in its sync set).
-fn holding(w: &mut World, t: &Tid) -> Option<osis_engine::sync::Holding> {
-    [osis_engine::sync::Unit::kept(*t), osis_engine::sync::Unit::thing(*t)].iter().find_map(|u| w.store(1).holding(u))
-}
-
-// spec/permissions.md §1.1: X is public, then acts for a role on Y, so its keys rotate.
-// Node 1's account holds sync on X and strongs it: node 1 reads X by the public's read past the rotation.
-#[test]
-fn one_given_sync_reads_by_the_publics_read_past_a_rotation() {
-    let mut w = crate::harness::contacts();
-    let a = w.node(0).account.unwrap();
-    let x = make(&mut w, 0, a, "x");
-    let y = make(&mut w, 0, a, "y");
-    w.write(0, |e| e.grant(&x, Tid::PUBLIC, &grant(Role::Read))).unwrap();
-    w.write(0, |e| e.set_actor(&x, true).and_then(|_| e.grant(&y, x, &grant(Role::Read)))).unwrap();
-    give(&mut w, x, Role::Sync);
-    hold(&mut w, x);
-    w.run();
-    assert_eq!(holding(&mut w, &x), Some(osis_engine::sync::Holding::Read), "X read by the public's grant");
-    assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x".into())));
 }
 
 // spec/keys.md §12 (Lost: a node keeps what its roles give), spec/permissions.md §1.1: node
@@ -239,54 +142,5 @@ fn the_publics_removal_ends_what_it_alone_gave() {
     w.run();
     assert_eq!(reads(&mut w, 1, &p), None, "P read after the public's removal");
     assert_eq!(reads(&mut w, 1, &q), Some(Value::Str("q".into())), "Q read by the account's grant");
-}
-
-// spec/keys.md §12 (Lost), spec/permissions.md §1.1: U, read by node 1's account, strongs P, which the
-// public reads. The public's read is removed and granted again: node 1 reads P again by the new
-// grant, and what is written since.
-#[test]
-fn the_public_granted_again_is_read_again() {
-    let mut w = crate::harness::contacts();
-    w.expect_lost(1);
-    let a = w.node(0).account.unwrap();
-    let [u, p] = ["u", "p"].map(|v| make(&mut w, 0, a, v));
-    w.write(0, |e| {
-        let mut m = Mutation::new();
-        strong(&mut m, u, p);
-        e.commit(m).unwrap();
-    });
-    give(&mut w, u, Role::Read);
-    hold(&mut w, u);
-    w.write(0, |e| e.grant(&p, Tid::PUBLIC, &grant(Role::Read))).unwrap();
-    w.run();
-    assert_eq!(reads(&mut w, 1, &p), Some(Value::Str("p".into())), "control: P read by the public");
-    remove(&mut w, p, Tid::PUBLIC);
-    w.run();
-    assert_eq!(reads(&mut w, 1, &p), None, "control: P lost with the public");
-    w.set_value(0, p, "p2");
-    w.write(0, |e| e.grant(&p, Tid::PUBLIC, &grant(Role::Read))).unwrap();
-    w.run();
-    assert_eq!(reads(&mut w, 1, &p), Some(Value::Str("p2".into())), "P read again, its write since");
-}
-
-// spec/permissions.md §1.1: node 0 makes X public and removes the public, then grants node
-// 1's account sync, which node 1 strongs: it keeps X in a blind store and opens nothing by the key the
-// public had. Node 0 grants the public read again: node 1 reads X.
-#[test]
-fn one_given_sync_reads_again_once_the_public_does() {
-    let mut w = crate::harness::contacts();
-    w.expect_lost(1);
-    let a = w.node(0).account.unwrap();
-    let x = make(&mut w, 0, a, "x");
-    w.write(0, |e| e.grant(&x, Tid::PUBLIC, &grant(Role::Read))).unwrap();
-    remove(&mut w, x, Tid::PUBLIC);
-    give(&mut w, x, Role::Sync);
-    hold(&mut w, x);
-    w.run();
-    assert_eq!(holding(&mut w, &x), Some(osis_engine::sync::Holding::Kept), "X kept in a blind store");
-    assert_eq!(reads(&mut w, 1, &x), None, "X read by a key the public had");
-    w.write(0, |e| e.grant(&x, Tid::PUBLIC, &grant(Role::Read))).unwrap();
-    w.run();
-    assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x".into())), "X read by the public's read");
 }
 

@@ -1,11 +1,11 @@
 //! The one sync test harness (notes/sync-test-harness.md): a deterministic world of product
 //! nodes (engine, store, `osis_sync::Node`) in one process, one manual clock that jumps to the
 //! next wake (each node reading its wall clock through its own skew), a seeded rng, and a network of real
-//! encoded frames routed by the network map (`netmap`). Every node output goes through
+//! encoded frames. Every node output goes through
 //! `osis_sync::apply` into the network (`Net`, the test `Links`), and every node input through
 //! `World::deliver`, the one place a node is stepped: a test can reach a node's engine and status
 //! but never its `handle`, so no test can drop an output. Faults are content-blind: the network
-//! loses, repeats and delays sends (`Loss`), partitions and cuts; a node's device fails a durable
+//! delays sends (`Net::delay_ms`), partitions and cuts; a node's device fails a durable
 //! write (`DiskFault`) or loses power; a hostile node is an honest one whose frames pass through
 //! a `Lie` (`lies`). Fixtures are worlds built once per process through the product's own flows
 //! and copied per test (`fixture`). A hand world is a list of `Step`s (`play`).
@@ -18,7 +18,6 @@ pub mod forge;
 pub mod bent;
 pub mod history;
 pub mod lies;
-pub mod netmap;
 mod quiet;
 pub mod trace;
 
@@ -30,7 +29,6 @@ use osis_proto::FrameDecoder;
 use osis_blob::{Address, Unit};
 use osis_store::{Fault, Faults, MemoryBackend, MemoryRoot};
 use osis_sync::{ConnId, Input, Links, Node, NodeKey, Out, Store, SyncConfig, apply};
-use netmap::{NetMap, Route, Uplink, Who};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -177,30 +175,6 @@ impl Seen {
     }
 }
 
-/// The network's content-blind faults, per send of bytes, each in thousandths: the send is lost
-/// and its connection resets (`drop`: an ordered stream never delivers past a hole, so both ends
-/// are told it closed); it arrives, then its connection resets (`dup`: its sender cannot tell it
-/// arrived and sends it again on a later connection, the one way a message repeats over an
-/// ordered stream, which never repeats within itself); or it is held back 1..=`delay_ms` ms
-/// (`delay`), later bytes on its connection queued behind it, so delay reorders across
-/// connections, never within one. Drawn from the world's seed in send order; all zero, nothing
-/// is drawn.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Loss {
-    pub drop: u16,
-    pub dup: u16,
-    pub delay: u16,
-    pub delay_ms: u64,
-}
-
-impl Loss {
-    pub const NONE: Loss = Loss { drop: 0, dup: 0, delay: 0, delay_ms: 0 };
-
-    fn none(&self) -> bool {
-        self.drop == 0 && self.dup == 0 && (self.delay == 0 || self.delay_ms == 0)
-    }
-}
-
 /// What a device does at a planned durable write (`osis_store::Fault`), named here so a printed
 /// script compiles with `use crate::harness::script::*`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -241,11 +215,12 @@ enum Gives {
 /// time), the wakes asked.
 #[derive(Clone, Default)]
 pub struct Net {
-    pub map: NetMap,
+    /// The node listening with each dialable key.
+    keys: BTreeMap<[u8; 32], usize>,
     /// Each end of each connection up: (node, its conn) -> (peer, the peer's conn).
     links: BTreeMap<(usize, ConnId), (usize, ConnId)>,
     queue: VecDeque<(usize, Input)>,
-    /// Inputs held back (`Loss::delay`), by (due, order).
+    /// Inputs held back (`Net::delay_ms`), by (due, order).
     delayed: BTreeMap<(Time, u64), (usize, Input)>,
     /// Per receiving end, the due time of its last held-back input: later ones wait behind it.
     held_until: BTreeMap<(usize, ConnId), Time>,
@@ -297,28 +272,21 @@ pub struct Net {
     pub dials: Vec<(usize, ConnId, [u8; 32])>,
     /// Every dial that came up: (dialer, target node).
     pub ups: Vec<(usize, usize)>,
-    pub loss: Loss,
-    /// What the faults did so far: (lost, arrived then reset, held back).
-    pub faulted: (u64, u64, u64),
+    /// Every send of bytes arrives so long after it was made, in order on its connection.
+    pub delay_ms: u64,
     rng_seed: u64,
     ephemerals: u64,
-    draws: u64,
-}
-
-/// splitmix64: one deterministic draw.
-fn mix(mut z: u64) -> u64 {
-    z = z.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    z ^ (z >> 31)
 }
 
 impl Net {
-    fn blocked(&self, a: Who, b: Who) -> bool {
-        match (a, b) {
-            (Who::Node(x), Who::Node(y)) => self.cut_off.contains(&(x.min(y), x.max(y))),
-            _ => false,
-        }
+    /// The node listening with `key`.
+    pub fn node_of(&self, key: &[u8; 32]) -> Option<usize> {
+        self.keys.get(key).copied()
+    }
+
+    /// What node `i`'s `peer://` URL lists: its public address.
+    pub fn items(&self, i: usize) -> Vec<String> {
+        vec![format!("8.0.{}.{}:47380", i / 256, i % 256)]
     }
 
     /// A fresh ephemeral key for a dialer (spec/sync-transport.md §1): deterministic per world.
@@ -327,12 +295,6 @@ impl Net {
         let mut k = [0u8; 32];
         SeededRng::from_u64(self.rng_seed ^ self.ephemerals.rotate_left(17)).fill_bytes(&mut k);
         NodeKey(k)
-    }
-
-    /// The next fault draw, in 0..1000.
-    fn draw(&mut self) -> u64 {
-        self.draws += 1;
-        mix(self.rng_seed ^ self.draws.wrapping_mul(0x2545_f491_4f6c_dd1d)) % 1000
     }
 
     /// `input` to `to`'s end `tc`, `delay` ms from now and never before what that end already
@@ -368,19 +330,18 @@ impl Net {
 
     fn dial(&mut self, from: usize, conn: ConnId, to: &Address) {
         self.dials.push((from, conn, to.key));
-        if self.map.node_of(&to.key).is_some_and(|t| self.hang.contains(&t)) {
+        let target = self.node_of(&to.key);
+        if target.is_some_and(|t| self.hang.contains(&t)) {
             return;
         }
-        let route = self.map.node_of(&to.key).filter(|t| *t != from && self.online.get(*t) == Some(&true)).and_then(|t| Some((t, self.map.route(from, t, &to.url, |a, b| self.blocked(a, b))?)));
-        let Some((target, route)) = route else {
+        let listed = |t: usize| osis_transport::p2p::items(&to.url).is_ok_and(|x| x.direct.iter().any(|a| self.items(t).contains(&a.to_string())));
+        let reached = |t: &usize| *t != from && self.online.get(*t) == Some(&true) && !self.cut_off.contains(&(from.min(*t), from.max(*t))) && listed(*t);
+        let Some(target) = target.filter(reached) else {
             self.queue.push_back((from, Input::Down { conn, error: "unreachable".into() }));
             return;
         };
-        let rank = match route {
-            Route::Lan(_) => 0,
-            Route::Public | Route::Punch(_) => 1,
-            Route::Relay(_) => 2,
-        };
+        // a direct route
+        let rank = 1;
         let n = self.accepted.get_mut(target).map(|a| {
             *a += 1;
             *a
@@ -440,7 +401,7 @@ impl Net {
         *w += bytes.len() as u64;
         let total = *w;
         if !self.mute.contains(&from) && !self.deaf.contains(&to) {
-            self.carry(from, conn, to, tc, bytes);
+            self.push(to, tc, Input::Bytes { conn: tc, bytes: bytes.to_vec() }, self.delay_ms);
         }
         self.queue.push_back((from, Input::Taken { conn, bytes: total }));
     }
@@ -494,30 +455,6 @@ impl Net {
             let osis_proto::Event::Added { blob, wrap, .. } = e else { continue };
             entry(&s, &wrap);
             self.tapped.extend(blob.map(|b| (wrap, b)));
-        }
-    }
-
-    /// `bytes` from `from`'s end `conn` to `to`'s end `tc`, through the faults.
-    fn carry(&mut self, from: usize, conn: ConnId, to: usize, tc: ConnId, bytes: &[u8]) {
-        let bytes = || Input::Bytes { conn: tc, bytes: bytes.to_vec() };
-        if self.loss.none() {
-            return self.push(to, tc, bytes(), 0);
-        }
-        let (l, r) = (self.loss, self.draw());
-        let (drop, dup, delay) = (u64::from(l.drop), u64::from(l.dup), u64::from(l.delay));
-        if r < drop {
-            self.faulted.0 += 1;
-            self.reset(from, conn);
-        } else if r < drop + dup {
-            self.faulted.1 += 1;
-            self.push(to, tc, bytes(), 0);
-            self.reset(from, conn);
-        } else if r < drop + dup + delay && l.delay_ms > 0 {
-            self.faulted.2 += 1;
-            let d = 1 + self.draw() * l.delay_ms / 1000;
-            self.push(to, tc, bytes(), d);
-        } else {
-            self.push(to, tc, bytes(), 0);
         }
     }
 
@@ -621,9 +558,6 @@ pub struct World {
     pub net: Net,
     /// Hostile nodes: each one's frames pass through its lie.
     liars: BTreeMap<usize, Liar>,
-    /// Nodes that lied in their own log (`Lie::Withhold`, `Lie::Forget`) at some point: what
-    /// their peers recorded of their logs stays as told after they tell the truth again.
-    pub(crate) lied_log: BTreeSet<usize>,
     /// Paired nodes not yet seen in their account, each with its pairer (`pairs_entered`).
     pairing: BTreeMap<usize, usize>,
     /// Deliveries so far.
@@ -717,15 +651,13 @@ impl World {
     /// the draws (notes/testing.md, Seeds are 0).
     pub fn new(seed: u64) -> World {
         let seed = seed ^ osis_base::testenv::u64_var("OSIS_SYNC_SALT").unwrap_or(0);
-        let mut net = Net { rng_seed: seed ^ 0x6e65_7421, now: START, ..Net::default() };
-        net.map = NetMap::default();
+        let net = Net { rng_seed: seed ^ 0x6e65_7421, now: START, ..Net::default() };
         World {
             clock: Arc::new(ManualClock::new(START)),
             rng: SeededRng::from_u64(seed),
             nodes: Vec::new(),
             net,
             liars: BTreeMap::new(),
-            lied_log: BTreeSet::new(),
             pairing: BTreeMap::new(),
             deliveries: 0,
             run_from: 0,
@@ -834,10 +766,10 @@ impl World {
     }
 
     /// At quiet, each paired node whose pairer it could reach this run (both on, no partition
-    /// between them, no loss, no liar) holds its account at a role (notes/accounts.md
+    /// between them, no liar) holds its account at a role (notes/accounts.md
     /// Pairing): it entered by the account's locator.
     fn pairs_entered(&mut self) {
-        let clean = self.net.loss.none() && self.liars.is_empty();
+        let clean = self.liars.is_empty();
         for (j, i) in self.pairing.clone() {
             let Some(a) = self.node(j).account else {
                 self.pairing.remove(&j);
@@ -856,7 +788,7 @@ impl World {
     /// dial lists of its node thing, its account and the profile), as the product's `listen`
     /// does; then it is stepped.
     pub fn publish(&mut self, i: usize) {
-        let (key, items) = (self.node(i).key.0, self.net.map.items(i));
+        let (key, items) = (self.node(i).key.0, self.net.items(i));
         let also: Vec<Tid> = self.node(i).account.into_iter().chain(self.node(i).profile).collect();
         self.write(i, |e| e.publish_dial(key, items, &also)).expect("publish dial");
     }
@@ -865,7 +797,7 @@ impl World {
     /// the node's dialable key and where it is reached, as first-contact hints).
     pub fn make_link(&mut self, i: usize, target: Tid, role: osis_base::Role) -> osis_blob::ShareLink {
         let me = self.node(i).account.expect("an account");
-        let peers = osis_blob::link_peers(self.node(i).key.0, &self.net.map.items(i), &self.node(i).node.config().dial);
+        let peers = osis_blob::link_peers(self.node(i).key.0, &self.net.items(i), &self.node(i).node.config().dial);
         let spec = osis_engine::flows::LinkSpec { target, role, until: None, peers, single_use: false };
         self.write(i, |e| e.create_link(&me, &spec)).expect("a link").0
     }
@@ -874,7 +806,7 @@ impl World {
     /// makes it: the node's dialable key and where it is reached, as first-contact hints); `None`
     /// while the thing `target`'s key derives from owns no unit at node `i`.
     pub fn locator(&mut self, i: usize, target: Tid) -> Option<osis_blob::Link> {
-        let peers = osis_blob::link_peers(self.node(i).key.0, &self.net.map.items(i), &self.node(i).node.config().dial);
+        let peers = osis_blob::link_peers(self.node(i).key.0, &self.net.items(i), &self.node(i).node.config().dial);
         self.write(i, |e| e.locator(&target, peers)).map(osis_blob::Link::Locator)
     }
 
@@ -975,8 +907,7 @@ impl World {
         self.rng.fill_bytes(&mut key);
         let key = NodeKey(key);
         let node = Node::open(engine, store.clone(), SyncConfig { key: Some(key), ..SyncConfig::default() }, Box::new(SeededRng::from_u64(seed ^ 2)));
-        self.net.map.place(i, &[0], Uplink::Public, &[]);
-        self.net.map.listen(i, key.0);
+        self.net.keys.insert(key.0, i);
         self.net.online.push(true);
         self.net.accepted.push(0);
         self.nodes.push(WNode { node, disk, store, clock, key, account: None, profile: None });
@@ -1136,7 +1067,7 @@ impl World {
 
     /// Node `i`'s address: its dialable key and what its `peer://` URL lists.
     pub fn address(&self, i: usize) -> Address {
-        Address { url: osis_transport::peer_url(&self.net.map.items(i)), key: self.node(i).key.0 }
+        Address { url: osis_transport::peer_url(&self.net.items(i)), key: self.node(i).key.0 }
     }
 
     fn tick(&mut self, i: usize) {
@@ -1400,6 +1331,9 @@ impl World {
                 self.must_holds();
                 self.wanted_blobs_in_reach();
                 self.heard();
+                if self.liars.is_empty() {
+                    history::check(self);
+                }
             });
         }
     }
@@ -1633,9 +1567,6 @@ impl World {
 
     /// Node `i`'s frames pass through `lie` from now on (`None`: it tells the truth again).
     pub fn lie(&mut self, i: usize, lie: Option<Lie>) {
-        if matches!(lie, Some(Lie::Withhold | Lie::Forget)) {
-            self.lied_log.insert(i);
-        }
         match lie {
             Some(l) => self.lies(i, &[l]),
             None => drop(self.liars.remove(&i)),
@@ -1715,7 +1646,6 @@ impl World {
             nodes,
             net: self.net.clone(),
             liars: self.liars.clone(),
-            lied_log: self.lied_log.clone(),
             pairing: self.pairing.clone(),
             deliveries: 0,
             run_from: 0,
@@ -1851,10 +1781,7 @@ pub enum Step {
     Heal,
     /// Cut the connections between two nodes (both told); they may dial again.
     Cut(usize, usize),
-    PowerOff(usize),
-    PowerOn(usize),
     /// The network's faults from now on.
-    Lossy(Loss),
     /// The differential's writes (`history`), each by node i: mints a thing with its account as admin
     /// (`New`) or with thing k as admin (`NewIn`), a value written, held by a strong from where it
     /// was made; writes thing k; gives a holder a role on thing k (`Give`: nothing more);
@@ -1881,7 +1808,6 @@ pub enum Step {
 #[allow(unused_imports)]
 pub mod script {
     pub use super::DiskFault::*;
-    pub use super::Loss;
     pub use super::Step::*;
     pub use super::history::Gives::*;
     pub use super::history::Holder;
@@ -1898,9 +1824,6 @@ pub fn step(w: &mut World, s: &Step) -> String {
         Step::Partition(a, b) => w.partition(*a, *b),
         Step::Heal => w.heal(),
         Step::Cut(a, b) => w.cut(*a, *b),
-        Step::PowerOff(i) => w.power_off(*i),
-        Step::PowerOn(i) => w.power_on(*i),
-        Step::Lossy(l) => w.net.loss = *l,
         Step::New(..) | Step::NewIn(..) | Step::Write(..) | Step::Give(..) | Step::Grant(..) | Step::Lower(..) | Step::Remove(..) | Step::Rotate(..) | Step::Strong(..) | Step::Unstrong(..) | Step::Pair(..) | Step::Unpair(..) => return history::step(w, s),
     }
     String::new()

@@ -34,7 +34,7 @@ mod verdicts;
 #[cfg(test)]
 mod view_sim;
 pub use cutoff::{Cutoff, Tables as CutoffTables};
-pub use effects::{Effects, Feed, HeldReads, Removals};
+pub use effects::{Effects, Feed, Removals};
 pub use verdicts::Verdicts;
 
 /// Removal stamps a container keeps before any pruning (`Table::removed`). Performance switch: at 0

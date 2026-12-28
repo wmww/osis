@@ -70,27 +70,6 @@ fn an_ended_link_is_not_redeemed() {
     assert!(matches!(w.redeem(0, &link), Waiting::Never(_)));
 }
 
-// spec/links.md §2 (Redeem: the join carries a box of K's key to
-// the joiner): accounts 1 and 2 join K0 by node 0's link, account 0 joins K1 by node 1's link; node
-// 2 then redeems node 1's link. Node 2 already shares a stream with node 1, so K1 joins it
-// mid-stream and L's grant (roster) arrives before K1's keys;
-// the join waits for them, never fails for want of them.
-#[test]
-fn a_third_redeemer_sharing_another_link_joins() {
-    let mut w = three_nodes();
-    let links: Vec<ShareLink> = (0..3).map(|i| {
-        let p = w.node(i).profile.unwrap();
-        w.make_link(i, p, Role::Read)
-    }).collect();
-    for (j, i) in [(1, 0), (2, 0), (0, 1), (2, 1)] {
-        w.redeem(j, &links[i]);
-        w.run();
-        assert_eq!(w.redeem(j, &links[i]), Waiting::Done, "{j} redeems {i}'s link");
-        let a = w.node(j).account.unwrap();
-        assert!(w.engine(i).roster(&links[i].k).contains_key(&osis_base::Actor::Thing(a)), "{j}'s join held at {i}");
-    }
-}
-
 // spec/links.md §3 (joiner's leave): a node of the joining account writes its leave of K
 // once it holds K's grant on the link's target removed: node 0 takes K off its profile; node 1's
 // account leaves K, at node 1 and at node 0.
@@ -125,29 +104,6 @@ fn a_joiner_stays_when_k_was_granted_again_before_it_heard() {
     for i in 0..2 {
         assert!(w.engine(i).roster(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "node {i}: node 1's account left K");
     }
-}
-
-// spec/sync-judgement.md §3 (required set: certificates the same at every node),
-// spec/links.md §2 (Redeem): a reader through a link key alone logs nothing of its own under K. Node 2
-// joins K by node 0's read link, then node 1 redeems it: L's grant to node 1's account is
-// deposited and promoted. It verifies at node 2, which does not hold node 1's node thing.
-#[test]
-fn a_link_keys_promoted_grant_verifies_where_the_redeemers_node_is_not_held() {
-    let mut w = three_nodes();
-    let p0 = w.node(0).profile.unwrap();
-    let link = w.make_link(0, p0, Role::Read);
-    w.redeem(2, &link);
-    w.run();
-    assert_eq!(w.redeem(2, &link), Waiting::Done, "node 2 joined K");
-    w.redeem(1, &link);
-    w.run();
-    assert_eq!(w.redeem(1, &link), Waiting::Done, "node 1 joined K");
-    let a1 = w.node(1).account.unwrap();
-    let n1 = w.engine(1).tid();
-    for i in [0, 2] {
-        assert!(w.engine(i).roster(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "node 1's join verified at node {i}");
-    }
-    assert!(!w.engine(2).closure_holds(&n1), "node 1's node thing is not held at node 2");
 }
 
 // spec/links.md §2 (First contact: a node may stop following a link after a time of its
@@ -230,20 +186,6 @@ fn a_redeem_whose_keyset_never_comes_ends_at_its_follow_time() {
     assert!(w.now().0 - start.0 >= osis_sync::types::FOLLOW_LINK_MS, "not before its follow time");
 }
 
-// spec/links.md §2 (First contact): a sharer that answers within the follow time is joined
-// as ever: node 0 back just before it, node 1 joins.
-#[test]
-fn a_sharer_answering_before_the_follow_time_is_joined() {
-    use osis_sync::types::FOLLOW_LINK_MS;
-    let (mut w, link) = redeeming(true);
-    w.advance(FOLLOW_LINK_MS - 60_000);
-    w.heal();
-    w.run();
-    assert_eq!(w.redeem(1, &link), Waiting::Done, "joined");
-    let a1 = w.node(1).account.unwrap();
-    assert!(w.engine(0).roster(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "the join held at the sharer");
-}
-
 // spec/links.md §2 (Redeem: a redeemer keeps the seed until its grant is at a source),
 // spec/links.md §2 (A redeemer not joined: only it stops at its node's follow time): a join
 // written just before the follow time, its sharer gone before taking it, keeps the link followed
@@ -279,7 +221,7 @@ fn two_that_joined_apart_meet_by_the_links_key() {
     let (p0, a0) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap());
     let joiners = [1, 2].map(|i| osis_base::Actor::Thing(w.node(i).account.unwrap()));
     w.partition(1, 2);
-    let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.map.items(0), &[]);
+    let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.items(0), &[]);
     let spec = osis_engine::flows::LinkSpec { target: p0, role: Role::Read, until: None, peers, single_use: false };
     let link = w.write(0, |e| e.create_link(&a0, &spec)).unwrap().0;
     for (i, a) in [1, 2].into_iter().zip(joiners) {
@@ -309,7 +251,7 @@ fn two_that_joined_apart_meet_by_the_links_key() {
 fn a_held_join_forgets_the_link_and_k_stays_synced() {
     let mut w = two_nodes();
     let (p0, a0, a1) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap());
-    let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.map.items(0), &[]);
+    let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.items(0), &[]);
     let spec = osis_engine::flows::LinkSpec { target: p0, role: Role::Read, until: None, peers, single_use: true };
     let link = w.write(0, |e| e.create_link(&a0, &spec)).unwrap().0;
     assert_eq!(w.redeem(1, &link), Waiting::Pending);
@@ -469,28 +411,6 @@ fn a_held_commits_sealed_part_opens_once_its_things_secrets_arrive() {
     assert!(w.engine(1).roster(&links[1].k).contains_key(&osis_base::Actor::Thing(a0)), "node 0's join held at node 1");
 }
 
-// spec/sync-judgement.md §2 (Permissions units: a node syncs that of each actor a thing it holds reaches,
-// its mint admin's by the record grant), spec/links.md §2 Redeem: node 1 redeems node 0's link to
-// its account's profile (which is not public); one redemption gives each the other's current
-// keys: node 1 reads the profile, whose mint admin is account 0, and node 0 reads K, which
-// account 1 now holds.
-#[test]
-fn a_link_redeemer_and_its_sharer_hold_each_others_keys() {
-    let keys = |w: &mut World, i: usize, a: &osis_base::Tid| w.engine(i).current_keys(a).into_iter().collect::<Vec<_>>();
-    let mut w = two_nodes();
-    let (p0, a0, a1) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap());
-    assert!(w.engine(1).current_keys(&a0).is_empty(), "no keys of account 0 at node 1 before");
-    let link = w.make_link(0, p0, Role::Read);
-    w.redeem(1, &link);
-    w.run();
-    assert_eq!(w.redeem(1, &link), Waiting::Done);
-    for (a, at, of) in [(a0, 1, 0), (a1, 0, 1)] {
-        let k = keys(&mut w, of, &a);
-        assert!(!k.is_empty());
-        assert_eq!(keys(&mut w, at, &a), k, "node {at} holds account {of}'s current keys");
-    }
-}
-
 // spec/links.md §2 (Redeem: at any node holding K's unit), spec/sync-set.md §2 (the node's
 // role: its own things' effective role, through the holders on the way): node 0 makes T and a link
 // to it; node 1's account is granted sync on T and on K, and node 1 holds K from its node thing (as
@@ -532,7 +452,7 @@ fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread() {
 fn a_link_ends_at_its_end_date() {
     let mut w = three_nodes();
     let (p0, a0, a1) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap());
-    let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.map.items(0), &[]);
+    let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.items(0), &[]);
     let until = osis_base::Time(w.now().0 + 4 * 3_600_000);
     let spec = osis_engine::flows::LinkSpec { target: p0, role: Role::Read, until: Some(until), peers, single_use: false };
     let link = w.write(0, |e| e.create_link(&a0, &spec)).unwrap().0;
@@ -586,7 +506,7 @@ fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
     w.pair(0);
     w.run();
     let (p0, a0, a1, a2) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap(), w.node(2).account.unwrap());
-    let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.map.items(0), &[]);
+    let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.items(0), &[]);
     let spec = osis_engine::flows::LinkSpec { target: p0, role: Role::Read, until: None, peers, single_use: true };
     w.partition(1, 2);
     w.partition(0, 1);

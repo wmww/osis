@@ -715,6 +715,38 @@ fn dial_work_follows_change() {
     assert!(one_n > 0 && one_10n == one_n, "one unit's change: {one_n} at n, {one_10n} at 10n");
 }
 
+#[derive(Default)]
+struct Record(Vec<String>);
+
+impl osis_sync::Links for Record {
+    fn dial(&mut self, conn: ConnId, _: &Address) {
+        self.0.push(format!("dial {}", conn.0));
+    }
+    fn send(&mut self, conn: ConnId, _: &[u8]) {
+        self.0.push(format!("send {}", conn.0));
+    }
+    fn close(&mut self, conn: ConnId) {
+        self.0.push(format!("close {}", conn.0));
+    }
+    fn wake(&mut self, at: Option<osis_base::Mono>) {
+        self.0.push(format!("wake {at:?}"));
+    }
+}
+
+// Sync's one place of outputs, notes/sync-driver.md, The step: sends and dials leave
+// in the order made, closes after them, then one wake, the last given (none given: the wake left
+// as it was).
+#[test]
+fn apply_orders_closes_and_the_wake_last() {
+    let a = Address { url: String::new(), key: [0; 32] };
+    let mut r = Record::default();
+    osis_sync::apply(vec![osis_sync::Out::Wake(Some(osis_base::Mono(9))), osis_sync::Out::Close(ConnId(1)), osis_sync::Out::Send(ConnId(2), vec![]), osis_sync::Out::Wake(Some(osis_base::Mono(4))), osis_sync::Out::Dial(ConnId(3), a.clone()), osis_sync::Out::Send(ConnId(1), vec![])], &mut r);
+    assert_eq!(r.0, ["send 2", "dial 3", "send 1", "close 1", "wake Some(Mono(4))"]);
+    let mut r = Record::default();
+    osis_sync::apply(vec![osis_sync::Out::Dial(ConnId(3), a)], &mut r);
+    assert_eq!(r.0, ["dial 3"]);
+}
+
 // ---- by hand: the product's links over real QUIC ----
 
 /// A node over in-memory disks, on the system clock.

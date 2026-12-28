@@ -258,11 +258,6 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
         self.fx().reads_held()
     }
 
-    /// Its rows' held reads per key, by container (`Effects::held_reads`).
-    pub fn held_reads(&self) -> Vec<super::HeldReads> {
-        self.fx().held_reads()
-    }
-
     /// Whether `k` is followed (has a row or will at the next refresh).
     pub fn follows(&self, k: &K) -> bool {
         self.fx().wants(k)

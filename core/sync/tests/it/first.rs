@@ -53,7 +53,6 @@ struct Cost {
     /// Blobs fetched that the minting node (node 0) holds no entry of at the end, which a reader
     /// fetches or not as timing has it.
     lost: BTreeSet<BlobId>,
-    costs: Vec<(&'static str, u64)>,
 }
 
 impl Cost {
@@ -77,7 +76,6 @@ fn first(w: &mut World) -> Cost {
         e.1 -= b;
     }
     out.retain(|_, v| v.0 > 0);
-    let costs = osis_base::costs::take().into_iter().map(|(k, _, n)| (k, n)).collect();
     let mut unkept: BTreeMap<usize, Vec<BlobId>> = BTreeMap::new();
     let mut lost = BTreeSet::new();
     let mut carriers = BTreeMap::new();
@@ -94,7 +92,7 @@ fn first(w: &mut World) -> Cost {
             }
         }
     }
-    Cost { deliveries: w.deliveries - d, frames: out, fetched: w.net.fetched.clone(), unkept, carriers, lost, costs }
+    Cost { deliveries: w.deliveries - d, frames: out, fetched: w.net.fetched.clone(), unkept, carriers, lost }
 }
 
 /// `first` over the closure of `n` members, once per process (a world is a function of its seed).
@@ -128,7 +126,7 @@ fn a_new_reader_logs_no_copy_of_what_its_source_holds() {
 // in Fetches of up to `MAX_FETCH_IDS` whatever units they are under, so a first sync's round
 // trips do not grow per member but by two: each member is an actor, whose permissions
 // unit is named by itself. The run's order moves the count by up to 16 with no trend (171,
-// 153, 163, 157 and 195 deliveries at 1, 2, 5, 10 and 20 members, `probe_first`), so the sizes
+// 153, 163, 157 and 195 deliveries at 1, 2, 5, 10 and 20 members), so the sizes
 // compared are far enough apart that a third delivery per member would show past it.
 #[test]
 fn a_first_sync_of_n_units_takes_the_same_round_trips() {
@@ -254,25 +252,5 @@ fn restarts_hold_no_pass_past_its_wait() {
     w.advance(PASS_WAIT_MS / 4 + 60_000);
     assert!(w.node(0).node.status_of(&s).is_some_and(|x| x.pass_waits.is_none()), "the pass ended");
     assert!(must_hold_logged(&mut w, &s), "node 2's bodies logged");
-}
-
-/// By hand: every counter and the frame census of the first sync at n and 10n members
-/// (`--ignored --nocapture`). What issues/many-units-cost.md counts.
-#[test]
-#[ignore = "by hand: prints counts"]
-fn probe_first() {
-    for n in [N, 2, LARGE, 10 * N, 4 * LARGE] {
-        let mut w = closure(n);
-        let c = first(&mut w);
-        println!("F{n} deliveries {}", c.deliveries);
-        println!("F{n} unkept {:?}", c.unkept);
-        println!("F{n} fetched twice {:?}", c.fetched.iter().map(|(k, v)| (k, v.values().filter(|x| x.len() > 1).count())).collect::<Vec<_>>());
-        for ((a, b, k), (count, bytes)) in &c.frames {
-            println!("  F{n} {a}->{b} {k} {count} {bytes}");
-        }
-        for (k, v) in &c.costs {
-            println!("  F{n} {k} {v}");
-        }
-    }
 }
 

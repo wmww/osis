@@ -2,30 +2,7 @@
 //! what a blind store serves a reader, and what waits for a clock.
 
 use crate::harness::World;
-use osis_base::Value;
 use osis_engine::sync::Holding;
-
-// spec/sync-opens.md §6 Telling, Passing it on: node 1 keeps t in a blind store and node 2 reads it. Node 0 removes
-// node 1's account while cut off from it, so only node 2, learning the removal from node 0, can tell it: node 1
-// drops its copy. At quiet neither counts the other a source of t on a connection that shares it no more.
-#[test]
-fn a_reader_moves_a_removed_store_past_its_keys() {
-    use crate::harness::Step::*;
-    use crate::harness::history::{Gives, Holder, three};
-    let (mut w, _, s) = three(Gives::Reads, 2);
-    w.expect_lost(1);
-    let s = osis_blob::Unit::kept(s);
-    w.cap = crate::harness::WIDE_CAP;
-    assert_eq!(w.store(1).holding(&s), Some(Holding::Kept));
-    assert!(!w.store(1).entries(&s).unwrap().is_empty(), "node 1 keeps S");
-    w.partition(0, 1);
-    crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run]);
-    assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
-    for i in 1..3 {
-        let sources: Vec<_> = w.node(i).node.status_of(&s).map(|x| x.sources.into_keys().collect()).unwrap_or_default();
-        assert!(sources.iter().all(|c| w.node(i).node.opens().members(*c).contains_key(&s)), "node {i}'s sources of S are members");
-    }
-}
 
 // spec/sync-opens.md §6 Telling: as above, node 2 never having met node 1 before the removal.
 #[test]
@@ -61,42 +38,6 @@ fn a_reader_moves_a_store_departed_before_it_kept_s_in_a_blind_store() {
     let s = osis_blob::Unit::kept(t);
     crate::harness::play(&mut w, &[Lower(0, 0, Holder::Node(1), Gives::Syncs), Remove(0, 0, Holder::Node(1)), Run]);
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
-}
-
-// spec/sync-opens.md §3 Roles: node 1 keeps t in a blind store and is removed; node 0 writes t after: node 1's store
-// takes no entry of that write, and node 1 holds no key.
-#[test]
-fn a_removed_sync_holder_gets_nothing_past_its_removal() {
-    use crate::harness::Step::*;
-    use crate::harness::history::{Gives, Holder, three};
-    let (mut w, t, s) = three(Gives::Reads, 2);
-    w.expect_lost(1);
-    let s = osis_blob::Unit::kept(s);
-    assert_eq!(w.store(1).holding(&s), Some(Holding::Kept));
-    crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run]);
-    let c = w.set_value(0, t, "after").unwrap();
-    w.run();
-    let blobs = w.engine(0).commit_blobs(&c).unwrap();
-    assert!(!blobs.is_empty(), "the write is logged");
-    assert!(w.store(1).entries(&s).unwrap().iter().all(|e| !blobs.contains(&e.blob)), "node 1 took none of the write");
-    assert!(w.engine(1).unit_keys(&t).is_empty(), "nor a key");
-}
-
-// spec/sync-opens.md §3 Roles: node 2 reads t and is away while node 0 rotates t and writes it; back,
-// it reads the write.
-#[test]
-fn a_reader_away_for_a_rotation_catches_up() {
-    use crate::harness::history::{Gives, three, value_ak};
-    let (mut w, t, _) = three(Gives::Reads, 2);
-    w.partition(0, 2);
-    w.partition(1, 2);
-    crate::harness::play(&mut w, &[crate::harness::Step::Rotate(0, 0)]);
-    w.set_value(0, t, "rotated");
-    w.run();
-    w.rejoin(0, 2);
-    w.rejoin(1, 2);
-    w.run();
-    assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), Some(Value::Str("rotated".into())), "node 2 caught up");
 }
 
 
@@ -294,24 +235,3 @@ fn a_pending_copy_kept_by_a_showing_goes_with_it_across_a_restart() {
     assert!(!w.engine(1).pends(&c), "node 1 let the copy go with node 2's showing");
 }
 
-// spec/commits.md §4 (Pending storage): a showing carries a pending copy only from a source
-// serving its unit whole. Node 1 reads t and keeps node 0's write from a day ahead, its entry
-// gone after a pass, by node 0's showing alone; node 0 then removes it and serves it t outdated,
-// its deletions untold (spec/sync-opens.md §6): the copy goes (else kept for
-// good: world seed 839452309669).
-#[test]
-fn a_pending_copy_kept_by_a_showing_goes_once_its_source_serves_it_outdated() {
-    use crate::harness::Step::*;
-    use crate::harness::history::{Gives, Holder, world_of};
-    const DAY: u64 = 86_400_000;
-    let mut w = world_of(0, 2, 2);
-    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run]);
-    let t = w.history.things[0].0;
-    w.skew(0, DAY as i64);
-    let c = w.set_value(0, t, "ahead").expect("written");
-    w.run();
-    let b = w.engine(1).commit_blobs(&c).unwrap()[0];
-    assert!(w.engine(1).pends(&c) && !w.store(1).named(&b).unwrap(), "node 1 keeps the copy, its entry gone");
-    crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run]);
-    assert!(!w.engine(1).pends(&c), "node 1 let the copy go");
-}

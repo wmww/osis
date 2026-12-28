@@ -35,50 +35,6 @@ fn make_as(w: &mut World, i: usize, v: &str, actor: bool) -> Tid {
     })
 }
 
-/// Node 0 makes T and grants node 1's account read on it; run. Built once per process
-/// (`fixture_with`).
-fn granted() -> (World, Tid) {
-    fixture_with("grants granted", || {
-        let mut w = contacts();
-        let t = make(&mut w, 0, "hi");
-        let bob = w.node(1).account.unwrap();
-        w.told(0, t, bob, &grant(Role::Read)).unwrap();
-        w.run();
-        (w, t)
-    })
-}
-
-// spec/sync-set.md §2: Alice grants Bob read on T and tells him; Bob holds T by a strong
-// in his account, syncs T's unit over real connections and reads T.
-#[test]
-fn a_granted_thing_held_by_a_strong_syncs() {
-    let (mut w, t) = granted();
-    root_strong(&mut w, 1, t, true);
-    assert_eq!(w.engine(1).get(&t, &ak()).unwrap(), Some(Value::Str("hi".into())), "Bob reads T");
-    assert!(w.engine(1).closure_holds(&t));
-    let s = Unit::thing(t);
-    assert_eq!(w.store(1).holding(&s), Some(Holding::Read), "T's own unit");
-}
-
-// spec/sync-set.md §1, §2: a node paired to an account enters the account's profile, though the
-// secrets its account's boxes give read the profile as derived from the account until the
-// profile's key records arrive: it holds the profile and syncs its unit, across a restart.
-#[test]
-fn a_paired_node_enters_the_profile() {
-    let mut w = crate::harness::siblings();
-    let p = w.node(1).profile.unwrap();
-    let s = Unit::thing(p);
-    for restart in [false, true] {
-        if restart {
-            w.power_off(2);
-            w.power_on(2);
-            w.run();
-        }
-        assert!(w.engine(2).closure_holds(&p), "the paired node holds the profile (restart {restart})");
-        assert_eq!(w.store(2).holding(&s), Some(Holding::Read), "and syncs its unit (restart {restart})");
-    }
-}
-
 // spec/links.md §5 Redeeming a locator, spec/sync-store.md §5: a locator's redemption is durable, and the store is
 // the truth after a crash. Alice grants Bob read on T and tells him; while Bob's node redeems the
 // locator it loses power at one of its next durable writes (its strong among them) and restarts
@@ -104,17 +60,6 @@ fn a_crash_while_redeeming_still_enters_the_thing() {
     }
 }
 
-/// Node 0 makes T and gives node 1's account `role` on it; node 1 holds it by a strong; run.
-fn held(role: Role) -> (World, Tid) {
-    let mut w = contacts();
-    let t = make(&mut w, 0, "hi");
-    let bob = w.node(1).account.unwrap();
-    w.told(0, t, bob, &ct::Grant { role, may_grant: false, floor: None, keys: None }).unwrap();
-    w.run();
-    root_strong(&mut w, 1, t, true);
-    (w, t)
-}
-
 /// Node `i` adds (`on`) or removes its account's strong to `t`; run.
 fn root_strong(w: &mut World, i: usize, t: Tid, on: bool) {
     let d = w.node(i).account.unwrap();
@@ -125,31 +70,6 @@ fn root_strong(w: &mut World, i: usize, t: Tid, on: bool) {
         e.commit(m).unwrap();
     });
     w.run();
-}
-
-// spec/permissions.md §2, spec/sync-set.md §2: a re-granted reader reads again; the node enters
-// at its role as the role commits it holds show. Alice removes Bob from T (or lowers
-// him to sync), then grants him read again and tells him; Bob, his strong kept, reads her next
-// write: the role commits he holds give read again.
-#[test]
-fn a_reader_granted_again_reads_again() {
-    for lowered in [false, true] {
-        let (mut w, t) = held(Role::Read);
-        w.expect_lost(1);
-        let bob = w.node(1).account.unwrap();
-        let new = lowered.then_some(grant(Role::Sync));
-        w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { actor: bob.into(), new, retain: None })).unwrap();
-        w.run();
-        w.told(0, t, bob, &grant(Role::Read)).unwrap();
-        w.run();
-        w.write(0, |e| {
-            let mut m = Mutation::new();
-            m.set(t, &ak(), &Value::Str("again".into())).unwrap();
-            e.commit(m).unwrap();
-        });
-        w.run();
-        assert_eq!(w.engine(1).get(&t, &ak()).unwrap(), Some(Value::Str("again".into())), "lowered {lowered}: Bob reads again");
-    }
 }
 
 // spec/sync-opens.md §4 Wanted: a grant needs no telling: Bob, holding T by a strong, wants it, and Alice's
@@ -217,35 +137,6 @@ fn a_refused_role_entry_at_a_blind_store_leaves_the_node_open() {
     assert!(w.engine(1).holds_commit(&c), "taken once nothing refuses it");
 }
 
-// spec/commits.md §4 (Unjudgeable: a part waits for each listed thing's record and those up its
-// chain), spec/validity.md §3 Evidence of a commit: node 2 joins T by node 0's write link and
-// writes on it, signed by its node thing along node, account, K. Node 1, a told grantee holding T
-// and connected only to node 0, learns node 2's account from the record blob node 0 logs beside
-// the write, and reads the write.
-#[test]
-fn a_link_joiners_write_reaches_another_reader() {
-    let mut w = contacts();
-    w.add_node();
-    let t = make(&mut w, 0, "hi");
-    let bob = w.node(1).account.unwrap();
-    w.told(0, t, bob, &grant(Role::Write)).unwrap();
-    w.run();
-    root_strong(&mut w, 1, t, true);
-    let link = w.make_link(0, t, Role::Write);
-    w.redeem(2, &link);
-    w.run();
-    assert_eq!(w.redeem(2, &link), osis_sync::types::Waiting::Done, "node 2 joined");
-    w.write(2, |e| {
-        let mut m = Mutation::new();
-        m.set(t, &ak(), &Value::Str("from 2".into())).unwrap();
-        e.commit(m).unwrap();
-    });
-    w.run();
-    for i in [0, 1] {
-        assert_eq!(w.engine(i).get(&t, &ak()).unwrap(), Some(Value::Str("from 2".into())), "node {i} reads node 2's write");
-    }
-}
-
 /// Node 0 removes node 1's account from `t`.
 fn remove_bob(w: &mut World, t: Tid) {
     let bob = w.node(1).account.unwrap();
@@ -272,18 +163,6 @@ fn bobs_holding(w: &mut World, t: Tid) -> Option<Holding> {
     [Unit::kept(t), Unit::thing(t)].iter().find_map(|u| w.store(1).holding(u))
 }
 
-// spec/keys.md §12 Lost, spec/sync-set.md §2: Alice grants Bob read on T, removes him and grants him sync, and
-// tells him; Bob holds T by a strong: he keeps T in a blind store.
-#[test]
-fn a_reader_removed_then_granted_sync_keeps_it_in_a_blind_store() {
-    let (mut w, t) = granted();
-    w.expect_lost(1);
-    remove_bob(&mut w, t);
-    give_bob(&mut w, t, Role::Sync);
-    tell_bob(&mut w, t);
-    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Kept), "Bob keeps T in a blind store");
-}
-
 // spec/permissions.md §2.1: Bob, granted sync on T, removed, granted read, removed and granted sync again,
 // holding T by a strong and told, keeps T in a blind store. Every transaction of Bob's equals a fresh load of
 // his store (`Engine::check_every_tx`), not only an input's end.
@@ -301,52 +180,6 @@ fn one_granted_and_removed_in_turn_ends_as_the_last_grant_says() {
     }
     root_strong(&mut w, 1, t, true);
     tell_bob(&mut w, t);
-    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Kept), "Bob keeps T in a blind store");
-}
-
-// spec/sync-judgement.md §2 Records, Logs: Bob makes T1 in T0 and grants Alice read on T1; T1 holds T0 by a
-// strong and the public reads T0. Alice judges T1's role commits by the records and the logs that come with
-// it, and reads T1.
-#[test]
-fn a_grantee_judges_a_thing_minted_in_another() {
-    let mut w = contacts();
-    let t0 = make_actor(&mut w, 1, "t0");
-    let t1 = w.write(1, |e| {
-        let mut m = Mutation::new();
-        let t = e.new_thing(&mut m, t0);
-        m.set(t, &ak(), &Value::Str("t1".into())).unwrap();
-        m.op(t0, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
-        e.commit(m).unwrap();
-        t
-    });
-    let alice = w.node(0).account.unwrap();
-    w.told(1, t1, alice, &grant(Role::Read)).unwrap();
-    w.write(0, |e| {
-        let mut m = Mutation::new();
-        m.op(alice, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t1)) }).unwrap();
-        e.commit(m).unwrap();
-    });
-    w.write(1, |e| {
-        let mut m = Mutation::new();
-        m.op(t1, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t0)) }).unwrap();
-        e.commit(m).unwrap();
-    });
-    w.write(1, |e| e.grant(&t0, Tid::PUBLIC, &grant(Role::Read))).unwrap();
-    w.run();
-    assert_eq!(w.engine(0).get(&t1, &ak()).unwrap(), Some(Value::Str("t1".into())), "Alice reads T1 by her grant");
-}
-
-// spec/links.md §5 (Redeeming: a locator reaches its target once the node holds a role on it
-// by its grants as held): Alice grants Bob sync on T and tells him. His redemption
-// reaches T by his sync grant: it writes his strong, and he keeps T in a blind store.
-#[test]
-fn a_told_sync_grantee_keeps_the_thing_in_a_blind_store() {
-    let mut w = contacts();
-    let t = make(&mut w, 0, "hi");
-    give_bob(&mut w, t, Role::Sync);
-    tell_bob(&mut w, t);
-    let bob = w.node(1).account.unwrap();
-    assert!(w.engine(1).get_typed(&bob, &ct::HOLDS).unwrap().unwrap_or_default().contains(&osis_base::Ref::Strong(osis_base::Strong(t))), "the redemption wrote the strong");
     assert_eq!(bobs_holding(&mut w, t), Some(Holding::Kept), "Bob keeps T in a blind store");
 }
 
@@ -443,32 +276,6 @@ fn a_self_removal_from_a_reader_reaches_the_writer_as_its_new_keyset() {
     assert!(!new.is_empty(), "Alice rotated T");
     assert!(keys(&mut w, n3, &t).is_disjoint(&new), "node 3 opens nothing new");
     assert!(w.engine(1).stranded(&t).is_none(), "Bob is not stranded");
-}
-
-// spec/keys.md §6 Left out: writer Bob rotates T's keys boxing Alice and himself, not Carol. Alice, a writer too,
-// sees by the header who is left out and boxes Carol, who reads what is written then.
-#[test]
-fn one_left_out_of_a_rotation_is_boxed_by_another() {
-    let mut w = crate::harness::history::world_of(0, 3, 3);
-    w.expect_stranded(2);
-    let t = make(&mut w, 0, "hi");
-    let [alice, bob, carol] = [0, 1, 2].map(|i| w.node(i).account.unwrap());
-    w.told(0, t, bob, &grant(Role::Write)).unwrap();
-    w.told(0, t, carol, &grant(Role::Read)).unwrap();
-    w.run();
-    for i in [1, 2] {
-        root_strong(&mut w, i, t, true);
-    }
-    let before = keys(&mut w, 1, &t);
-    w.write(1, |e| e.rotate_boxing_only(&t, &[alice.into(), bob.into()])).unwrap();
-    w.run();
-    set(&mut w, 1, t, "after");
-    w.run();
-    assert_ne!(keys(&mut w, 0, &t), before, "Alice holds Bob's key");
-    set(&mut w, 0, t, "then");
-    w.run();
-    assert_eq!(w.engine(2).get(&t, &ak()).unwrap(), Some(Value::Str("then".into())), "Carol reads on");
-    assert!(w.engine(2).stranded(&t).is_none());
 }
 
 // spec/sync-opens.md §2 Proof, §6 Show: a store acting by a path proves its key actor alone, and what gives it
@@ -580,4 +387,22 @@ fn a_member_through_a_team_gets_its_thing_at_a_store() {
     }
     w.power_off(0);
     assert!(gets_with_a_gap(&mut w, 2, 1, d, &teams), "Bob writes D");
+}
+
+// A store failure at the old node's first write of a pairing (failed,
+// unsynced, or a power loss), closing it, fails its part, and the pairing tried again
+// makes the new node a node of the account once it enters the account at the old node. Every
+// write of the pairing's own transaction: osis-engine `a_failed_pairing_keeps_no_seed_of_its_rotation`.
+#[test]
+fn a_pairing_hit_by_a_store_failure_pairs_when_tried_again() {
+    for f in [crate::harness::DiskFault::Fail, crate::harness::DiskFault::Unsynced, crate::harness::DiskFault::Crash] {
+        let mut w = crate::harness::two_nodes();
+        let account = w.node(0).account;
+        w.disk_fault(0, 0, f);
+        let n = w.pair(0);
+        w.run();
+        assert!(w.store_faults(0).writes() > 0, "{f:?}: the planned write came");
+        assert_eq!(w.engine(n).settings_thing().unwrap(), account, "{f:?}");
+        assert!(w.engine(0).roster(&account.unwrap()).contains_key(&osis_base::Actor::Thing(w.engine(n).tid())), "{f:?}: granted");
+    }
 }

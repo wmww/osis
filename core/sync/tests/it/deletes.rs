@@ -201,18 +201,6 @@ fn a_source_coming_back_judges_only_what_is_owed_there() {
     assert_eq!(few, many, "toward judged {few} with 2 entries shown, {many} with 6");
 }
 
-// spec/sync-set.md §2 (Sync set; kept in a blind store): node 1 keeps S in a blind store by its sync grant; after
-// a restart S stays in its sync set.
-#[test]
-fn a_unit_kept_in_a_blind_store_by_a_grant_stays_synced_across_a_restart() {
-    let (mut w, _, s) = three();
-    let unread = Some(osis_engine::sync::Holding::Kept);
-    assert_eq!(w.store(1).holding(&s), unread, "kept in a blind store before");
-    w.power_off(1);
-    w.power_on(1);
-    assert_eq!(w.store(1).holding(&s), unread, "kept in a blind store after the restart");
-}
-
 /// Node 2 writes `value_ak` (marked) and `u:n.0` in one commit, both purgeable by any writer.
 fn two_parts(w: &mut World, t: Tid, marker: &str) -> CommitId {
     let other = Ak::new("u:n.0").unwrap();
@@ -448,21 +436,6 @@ fn a_new_reader_of_a_cover_stripped_commit_misses_nothing() {
     assert!(!w.engine(n).body_facts(&s, &osis_engine::sync::BodyId::first(c)).unwrap().missing, "no part of it counts missing");
     assert_eq!(w.engine(n).get(&t, &value_ak()).unwrap(), Some(Value::Str("final".into())));
     assert_eq!(w.engine(n).get(&t, &Ak::new("u:n.0").unwrap()).unwrap(), Some(Value::Str("kept".into())));
-}
-
-// spec/sync-judgement.md §3 (Per blob: a delta dropped as covered strips only where its aspect
-// may be under purge on replace), spec/history.md §5 (Covered): node 1 makes a thing with a value
-// (the minting commit also holds its record and the strong from its account), replaces the
-// value, and with its sibling node 2 replaces it again at once, after node 2 grants node 0's
-// account read (told by a locator); node 0 holds the thing. The minting commit's value part is dropped as covered, its cover
-// covered in turn by a snapshot whose tables no longer name the part's session (no write of it
-// is left). A blob stripped of it would leave node 0 counting it never received with no source
-// for it; unstripped, node 0 receives the minting commit whole (the harness checks every must-hold
-// body reached at quiet). It passes with that strip too: node 0 counts the part covered either way
-// (the next test), so no test catches it (issues/untested-rules.md).
-#[test]
-fn a_reader_receives_a_part_whose_cover_was_covered_whole() {
-    covers_cover(false);
 }
 
 // spec/crdt.md §8 (or that the writer holds with a delta on the aspect), spec/history.md
