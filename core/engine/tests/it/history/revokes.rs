@@ -229,11 +229,11 @@ fn a_reader_made_a_writer_vouches_for_what_it_had_in_time() {
 // a witness, and what was written on it.
 #[test]
 fn a_thing_minted_before_a_revoke_stays_with_a_witness() {
-    for witnessed in [false, true] {
-        let away = if witnessed { A } else { B };
-        let h = play(&[apart(away), B.mints("note"), B.sets("text").on("note"), A.revokes(B), meet()]);
-        check(&h, |n| assert_eq!(n.read_on("note").as_deref(), witnessed.then_some("text")));
-    }
+    // (minted by B itself: what it wrote as the account and nobody had in time waits for a word, as tests/it/actors.rs tells)
+    let h = play(&[apart(B), B.mints("note").its_writers_alone(), B.sets("text").on("note"), A.revokes(B), meet()]);
+    check(&h, |n| assert_eq!(n.read_on("note"), None));
+    let h = play(&[apart(A), B.mints("note"), B.sets("text").on("note"), A.revokes(B), meet()]);
+    check(&h, |n| assert_eq!(n.read_on("note").as_deref(), Some("text")));
 }
 
 // spec/validity.md §1.7 Words: a revoke lists what its author had, replaced, compacted or not.

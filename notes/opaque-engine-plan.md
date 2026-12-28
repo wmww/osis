@@ -55,19 +55,22 @@ Left:
 1. `cargo test -p osis-sync --test it -- zz_probe_succession` fails, no more on a succession's basis: *node 0 wrote 2 own commits partway through an input* (core/sync/tests/it/harness/mod.rs). Not traced. Look at what writes with `Work::own_wait` set: a revoke replaces keys at once (`act::replace_behind`, called in `flows::grants::lower_in`), and `ready` before a write. An earlier run of it, on an older tree, ended in `check_index`: a snapshot of `holds.0` on a node's own root whose list of carried commits perm had otherwise than the index. That may still be there.
 2. Rules from the spec's review, not in yet: a node opens what a cause told of seals to it while that commit pends for its basis (`open::may_open` skips what pends); beside a rival not gone by, words are owed only for what came before it held that rival (`vouches::fallen`). An actor's record names its thing (`actors_named`): being put in.
 3. Stories to add: a revoked admin names F on a thing of their own that an honest node reads, and gains nothing; rival successions; a word's three writers; hidden then worded; an actor lost, and closed; a second signature stripped or false; two things with roles on each other at rest; compacted text and grants the actor made after a revoke.
-4. The old tests: main.rs has their modules commented out. `common/ear.rs` and `keys/*` are on the old types; `common/world.rs` is the new harness and has no ears.
+4. The old tests: `history`, `compaction`, `covered`, `pages`, `values`, `faults`, `refusals` and the new `facade` run on actors. `common/ear.rs`, `keys/*` and `waits` are on the old types. In a history, one commit cannot write THING as a writer and a thing minted with it as THING's actor (`mints_shared` grants each writer on both); and what somebody revoked wrote as the actor, unseen until then, reads differently by when it came, so no history has it.
+   `history::kept::covers_of_many_lifetimes_come_to_rest` has not been run.
+   `counts` still finds: *a long role history*, where each of n grants heard has every commit asked again (`waits::missing` by *index: hidden*, `vouches: fallen` by *perm: on*: a commit's row reads the whole of its thing's grants) and every seal opened again; *an account*, where revoking a node writes some seven rows a thing at once; *a first sync*, a little over linear.
 5. `told` is padded to 64 KiB, so it goes as a page beside the succession, and who takes a key unit fetches that too before it goes by the new keys. Were it kept under the paging threshold, the commit alone would do.
 6. Growth: `actor.0`, `seeds.0` and `succession.0` are only added to, and nothing drops what is spent. An issue is to be filed.
+
+7. **A witness's word against a succession is not written** (`history::revokes::a_thing_minted_before_a_revoke_stays_with_a_witness`, second history, and `history::needed::a_write_on_a_thing_waits_for_the_strong_to_it`, second). B mints *note* as F and writes on it, and C has that in time; A, away, revokes B and replaces F's keys. C hears the revoke, and as no pass is under way replaces F's keys itself before it hears A's succession, so there are two rivals. It vouches for B's strong on THING against the revoke, but never for B's text on *note* against either succession, so everybody else holds the text pending for good. Both passed before 969ed266b1..30c502ed71 with the merges between; not traced (`Perm::unsaid`, or `flows::vouches::owed` asking for its role on *note*).
 
 To check:
 - `Held::succession`'s maker is read as perm is given the succession: opened later it touches the commit (`seeds::open_maker`).
 - `Perms::moved` stamps an actor whose succession went only if perm names it in `Changed::signed`.
-- `State::things_of`, `seeds::open_makers` and `Perms::sides_moved` cost all that is held, on every call.
+- `seeds::open_makers` and `Perms::sides_moved` cost all that is held, on every call.
 - `make_actor` and `act::ready` take no look at whether the pass has ended.
 
 ## Where the design is silent, or will not do
-1. **A dial entry is keyed by its node root**, so one on a thing others read shows the node. A node keeps one only where N itself has a role.
-2. **Granting to an actor known by its tid** needs its key unit from somebody who holds it: sync asks for it as for a wanted thing.
+1. **Granting to an actor known by its tid** needs its key unit from somebody who holds it: sync asks for it as for a wanted thing.
 
 ## Tests (core/engine/tests/it)
 Go, as their subject goes:
