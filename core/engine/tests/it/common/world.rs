@@ -144,9 +144,17 @@ impl World {
 
     /// Node `i` is handed `all`, one by one.
     pub fn hears(&mut self, i: usize, all: &[Package]) {
+        for x in all {
+            assert!(self.hears_some(i, std::slice::from_ref(x)));
+        }
+    }
+
+    /// The same, some of which it may refuse; whether it took all.
+    pub fn hears_some(&mut self, i: usize, all: &[Package]) -> bool {
         self.ear.told(i, &all.iter().map(|p| p.id).collect());
-        all.iter().for_each(|x| _ = self.nodes[i].receive(x).unwrap());
+        let took = all.iter().filter(|x| self.nodes[i].receive(x).is_ok()).count();
         self.note(i);
+        took == all.len()
     }
 
     /// The ear takes the commits node `i` has that nobody had before: those it made.
@@ -207,16 +215,17 @@ impl World {
         Ok(())
     }
 
-    /// Two nodes, neither hearing the other, each revoke an actor on `on`: a fork, on which each is on its own side.
-    pub fn crosses(&mut self, on: &str, [(a, ends_b), (b, ends_a)]: [(usize, &str); 2]) {
+    /// Two nodes, neither hearing the other, each revoke an actor on `on`: a fork, on which each is on its own side. What each wrote.
+    pub fn crosses(&mut self, on: &str, [(a, ends_b), (b, ends_a)]: [(usize, &str); 2]) -> [Vec<Package>; 2] {
         let t = self.is(on);
-        for (by, who, other) in [(a, ends_b, b), (b, ends_a, a)] {
-            let who = self.is(who);
-            self.nodes[by].engine.lower(&t, &Lowering { actor: who, new: None, retain: None }).unwrap();
-            let n = self.did(by, Act::Role(t, who, None));
-            self.ear.falls.entry(other).or_default().insert(n);
-        }
+        let made = [(a, ends_b, b), (b, ends_a, a)].map(|(by, who, other)| self.made_by(by, |w| {
+            let who = w.is(who);
+            w.nodes[by].engine.lower(&t, &Lowering { actor: who, new: None, retain: None }).unwrap();
+            let n = w.did(by, Act::Role(t, who, None));
+            w.ear.falls.entry(other).or_default().insert(n);
+        }));
         self.tick();
+        made
     }
 
     /// The last act falls, for whoever wrote it was revoked before.
@@ -259,12 +268,28 @@ impl World {
         self.nodes[i].engine.node_role(&self.is(on))
     }
 
+    /// The sides on which node `from` meets node `to`: in one connection a side is one actor, here `to` tries each it has.
+    fn meets(&self, from: usize, to: usize) -> Vec<std::sync::Arc<(osis_engine::sync::Roles, osis_engine::sync::Roles)>> {
+        let (a, b) = (&self.nodes[from].engine, &self.nodes[to].engine);
+        b.names().iter().flat_map(|(peer, _)| a.names().into_iter().map(|(own, _)| a.common(&own, peer)).collect::<Vec<_>>()).collect()
+    }
+
+    /// Node `from` tells node `to` of the writes that ended its roles on what it holds (spec/sync-opens.md §6).
+    fn says_what_ended(&mut self, from: usize, to: usize) {
+        for t in self.things.values().filter(|t| self.nodes[to].engine.closure_holds(t)).copied().collect::<Vec<_>>() {
+            let ended: BTreeSet<CommitId> = self.meets(from, to).iter().flat_map(|x| self.nodes[from].engine.roles_ended(&t, &x.1)).collect();
+            if !ended.is_empty() {
+                let shown = self.nodes[from].engine.shown(&ended).unwrap();
+                self.nodes[to].engine.take_shown(&shown).unwrap();
+            }
+        }
+    }
+
     /// The units node `from` serves node `to`: each it holds that a role of `to`'s actors gives, and the key units both sync.
     fn shared(&self, from: usize, to: usize) -> Vec<Unit> {
         let (a, b) = (&self.nodes[from].engine, &self.nodes[to].engine);
         let all: BTreeSet<Tid> = self.things.values().copied().chain(self.nodes.iter().map(|p| p.engine.tid())).collect();
-        // in one connection a side is one actor: here `to` tries each it has
-        let sides: Vec<_> = b.names().iter().flat_map(|(peer, _)| a.names().into_iter().map(|(own, _)| a.common(&own, peer)).collect::<Vec<_>>()).collect();
+        let sides = self.meets(from, to);
         let mut out: Vec<Unit> = all.iter().filter(|t| a.syncs_keys(t) && b.syncs_keys(t)).map(|t| Unit::keys(*t)).collect();
         for t in all.iter().filter(|t| a.closure_holds(t)) {
             let served = a.served(t);
@@ -332,6 +357,7 @@ impl World {
                 for u in self.shared(from, i) {
                     any |= self.serve(from, i, &u);
                 }
+                self.says_what_ended(from, i);
             }
             if !any {
                 break;

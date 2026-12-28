@@ -153,14 +153,6 @@ impl State {
         self.as_behind(a, f, |b| b.missing(&due, |k| held.contains(k) && !waits(k)))
     }
 
-    /// The lower successions of `f` this node goes by that no whole one it goes by names: those a whole one names (spec/actors.md §2).
-    fn lower_now(&self, f: &Tid) -> Vec<CommitId> {
-        let goes_by = self.perm().keys(f).actors().goes_by(f);
-        let named: BTreeSet<CommitId> = goes_by.iter().filter_map(|c| self.ix.commits.get(c)).flat_map(|m| m.header.role.iter().flat_map(|r| r.basis.clone()).collect::<Vec<_>>()).collect();
-        let lower = |c: &CommitId| self.ix.held.succession(c).is_some_and(|s| matches!(s.gives, ct::Gives::Lower { .. }));
-        goes_by.into_iter().filter(|c| lower(c) && !named.contains(c)).collect()
-    }
-
     /// `ring_for` the keys of `f` alone.
     fn ring_of(&self, f: &Tid) -> Ring {
         let mut ring = Ring::default();
@@ -286,7 +278,7 @@ fn succeed(tx: &mut Tx<'_>, a: Tid, f: Tid, level: Role, by: Signer, gives: ct::
     let mut m = Mutation::new();
     m.set(f, &ct::SUCCESSION, &ct::Succession::new(gives, Some(sealed)))?;
     if level == Role::Admin {
-        m.head = Some(osis_commit::RoleHead { basis: tx.core.lower_now(&f), ..Default::default() });
+        m.head = Some(osis_commit::RoleHead { basis: tx.core.perm().keys(&f).actors().takes_in(&f, by.by().keys()).into_iter().collect(), ..Default::default() });
     }
     m.author(f);
     m.signed(by, level);

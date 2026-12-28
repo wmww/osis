@@ -394,6 +394,7 @@ fn a_writer_replaces_what_it_may_and_an_admin_the_rest() {
     w.grants(2, "T", "F", Write);
     w.tell();
     let (a, me) = (w.is("A"), w.is("#3"));
+    let mut was = w.nodes[2].copy().unwrap();
     let left = w.nodes[3].engine.leave(&a, me, None).unwrap();
     let told = w.nodes[3].engine.package(&left.commits[0]).unwrap().unwrap();
     w.tick();
@@ -408,12 +409,47 @@ fn a_writer_replaces_what_it_may_and_an_admin_the_rest() {
     w.away = [3].into();
     w.tell();
     assert_eq!(successions(&w, 2, "F"), 2, "the admin's");
+    // §2 Takes in: it names the writer's, and whoever is handed it alone waits for that
+    let f = w.is("F");
+    let all: Vec<_> = on(&mut w.nodes[0], &f).into_iter().filter(|p| w.nodes[0].engine.header(&p.id).unwrap().aspects[0].ak.as_str() == "succession.0").collect();
+    let names = |p: &osis_engine::peer::Package| w.nodes[0].engine.header(&p.id).unwrap().role.clone().unwrap().basis;
+    assert_eq!((names(&all[0]), names(&all[1])), (vec![], vec![all[0].id]));
+    let mut p = was.copy().unwrap();
+    p.receive(&all[1]).unwrap();
+    assert!(p.engine.pends(&all[1].id));
+    p.receive(&all[0]).unwrap();
+    assert!(p.engine.header(&all[1].id).is_some() && p.engine.pending().is_empty());
     for i in [0, 1] {
         w.writes(i, "T", &format!("by {i}")).unwrap();
         w.tell();
         assert_eq!(w.reads(2, "T"), Some(format!("by {i}")));
     }
     w.shut();
+}
+
+// §2 Takes in: a succession names nothing but successions of its own actor, and a lower one nothing: any other is bad input, held by
+// nobody; one that names what is not held waits
+#[test]
+fn a_succession_that_names_another_commit() {
+    let mut w = account();
+    let c = w.writes(1, "T", "content").unwrap();
+    w.tell();
+    let (f, t) = (w.is("F"), w.is("T"));
+    let grants = on(&mut w.nodes[1], &t)[0].id;
+    // a lower one that its maker alone has
+    let mut has_lower = w.nodes[1].copy().unwrap();
+    let lower_one = has_lower.engine.succeed_naming(f, &[], true).unwrap().unwrap();
+    for (names, lower, taken, waits) in [(vec![], false, true, false), (vec![], true, true, false), (vec![c], false, false, false), (vec![grants], false, false, false), (vec![lower_one], false, false, true), (vec![c], true, false, false)] {
+        let mut by = if names == [lower_one] { has_lower.copy().unwrap() } else { w.nodes[1].copy().unwrap() };
+        let Ok(Some(id)) = by.engine.succeed_naming(f, &names, lower) else { panic!("{names:?}") };
+        let bytes = by.engine.take_forged(&id).unwrap();
+        for i in [0, 2] {
+            let mut p = w.nodes[i].copy().unwrap();
+            let r = p.engine.ingest(&bytes, Vec::new());
+            assert_eq!((p.engine.holds_commit(&id), p.engine.pends(&id)), (taken, waits), "node {i}, {names:?}, lower {lower}: {r:?}");
+            assert_eq!(r.is_ok(), taken || waits, "{r:?}");
+        }
+    }
 }
 
 // §8 Rest, issue of things with roles on each other: A's actor F is an admin of B, B's actor G one of A. A revoke on either replaces

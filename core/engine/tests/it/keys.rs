@@ -14,6 +14,7 @@ use Role::*;
 mod floors;
 mod hostile;
 mod leaving;
+mod named;
 mod retained;
 mod sides;
 

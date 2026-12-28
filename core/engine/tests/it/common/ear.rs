@@ -107,6 +107,11 @@ impl Ear {
         self.acts.iter_mut().last().into_iter().for_each(|a| _ = a.2.insert(c));
     }
 
+    /// Every commit made.
+    pub fn all(&self) -> impl Iterator<Item = &CommitBlob> {
+        self.commits.values().map(|x| &x.0)
+    }
+
     pub fn has(&self, c: &CommitId) -> bool {
         self.commits.contains_key(c)
     }

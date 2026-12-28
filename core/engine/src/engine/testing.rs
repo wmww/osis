@@ -318,6 +318,22 @@ impl Engine {
         self.commit_hostile(m)
     }
 
+    /// Signs a succession of `f` naming `names`, as a hostile writer: a lower one, or a whole one.
+    #[doc(hidden)]
+    pub fn succeed_naming(&mut self, f: Tid, names: &[CommitId], lower: bool) -> Result<Option<CommitId>> {
+        use osis_schema::core_types::{Gives, SUCCESSION, Succession};
+        let level = if lower { osis_base::Role::Write } else { osis_base::Role::Admin };
+        let by = self.core.signer(&f, level).ok_or(Error::NotActor(f))?;
+        let key = self.run(|tx| Ok(osis_crypto::ActorSecret::from_seed(&osis_crypto::Secret32::random(&mut *tx.rng)).key().clone()))?;
+        let gives = if lower { Gives::Lower { write: key, read: None } } else { Gives::Whole(osis_base::KeySet { admin: key, write: None, read: None }) };
+        let mut m = crate::Mutation::new();
+        m.set(f, &SUCCESSION, &Succession::new(gives, None))?;
+        m.head = Some(osis_commit::RoleHead { basis: names.to_vec(), ..Default::default() });
+        m.author(f);
+        m.signed(by, level);
+        self.commit_hostile(m)
+    }
+
     /// Names `f`, an actor of `a`, on `x` as if it were one of that one, as a hostile admin of `x` would.
     #[doc(hidden)]
     pub fn claim_actor(&mut self, a: &Tid, x: &Tid, f: Tid) -> Result<()> {

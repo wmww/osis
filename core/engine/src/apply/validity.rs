@@ -236,7 +236,7 @@ fn succession_of(h: &View, id: &CommitId, received: u64, s: &ct::Succession, tel
             osis_perm::Gives::Keys(osis_perm::Keys { admin, write, read: k(&s.read).unwrap_or(write) })
         }
     };
-    Some(Successor { it: osis_perm::Succession { id: *id, actor: h.by.actor, ts: h.ts, received, signed: h.by.keys().to_vec(), gives, maker: None }, gives: given, tells })
+    Some(Successor { it: osis_perm::Succession { id: *id, actor: h.by.actor, ts: h.ts, received, signed: h.by.keys().to_vec(), names: h.names.clone(), gives, maker: None }, gives: given, tells })
 }
 
 /// Whether content part `a` of commit `h`, `received` then, is by a replaced key, with no word for it here
