@@ -157,23 +157,7 @@ pub fn on(p: &mut Peer, t: &Tid) -> Vec<Package> {
 
 /// What part `ai` of `b` reads as, where it has no page of its own.
 pub fn read(b: &osis_commit::CommitBlob, ai: usize) -> Option<Value> {
-    read_paged(b, ai, &Default::default())
-}
-
-/// The pages of commits, by blob.
-#[derive(Clone, Default)]
-pub struct Pages(pub std::collections::BTreeMap<osis_base::BlobId, Vec<u8>>);
-
-impl osis_crdt::PageSource for Pages {
-    fn get(&mut self, l: &osis_base::Link) -> Result<Vec<u8>, osis_crdt::PageError> {
-        let b = self.0.get(&l.blob).ok_or(osis_crdt::PageError::Missing)?;
-        osis_blob::open(b, &osis_crypto::Secret32::from_bytes(l.key)).map(|x| x.1.to_vec()).map_err(|_| osis_crdt::PageError::Corrupt)
-    }
-}
-
-pub fn read_paged(b: &osis_commit::CommitBlob, ai: usize, pages: &Pages) -> Option<Value> {
-    let mut interner = osis_crdt::Interner::new();
-    osis_commit::read_part_whole(&b.header, &b.id(), ai, osis_crdt::Checked::verified(&b.part(ai)?.delta), &mut interner, Some(&mut pages.clone())).ok()?.fragment().read()
+    ear::read_paged(b, ai, &Default::default())
 }
 
 /// What the content snapshot `pack` holds in its one part.

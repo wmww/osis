@@ -1608,11 +1608,6 @@ fn make_account(e: &mut Engine) -> osis_engine::Result<Account> {
     Ok(Account { thing, actor, home, profile })
 }
 
-/// What part `ai` of `b` reads as (the ear's).
-fn read(b: &osis_commit::CommitBlob, ai: usize) -> Option<osis_base::Value> {
-    osis_commit::read_part_whole(&b.header, &b.id(), ai, osis_crdt::Checked::verified(&b.part(ai)?.delta), &mut osis_crdt::Interner::new(), None).ok()?.fragment().read()
-}
-
 /// A plain grant of `role`: no may-grant flag or floor.
 pub fn grant(role: osis_base::Role) -> osis_schema::core_types::Grant {
     osis_schema::core_types::Grant { role, may_grant: false, floor: None }

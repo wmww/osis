@@ -120,6 +120,7 @@ impl Story {
                 }
                 if !self.ear.whole(&c) && let Some(p) = w.engine(i).package(&c).unwrap() {
                     self.ear.made(i, CommitBlob::decode(&p.bytes).unwrap());
+                    self.ear.pages.0.extend(p.blobs);
                 }
             }
             for (_, e) in w.entries(i) {

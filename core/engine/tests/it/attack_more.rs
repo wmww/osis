@@ -2,6 +2,7 @@
 //! lowered roles, several nodes and actors, two friends. Each test says what should hold.
 
 use crate::attack::*;
+use crate::common::ear::{Pages, read_paged};
 use crate::common::world::World;
 use crate::common::*;
 use crate::links::shared_by;
@@ -556,7 +557,7 @@ fn table(to: Option<Role>, again: Option<Role>, two: bool, other: bool, first_da
 // spec/actors.md §4.2, What a date takes, down its table: a giving, a lowering, words for them by oneself and by a second actor of one's own,
 // by one left each role below admin and one given a role again. What a writer wrote itself it may take back
 #[test]
-#[ignore = "by hand: 72 worlds"]
+#[ignore = "by hand: 54 worlds"]
 fn a_date_takes_no_more_than_the_role_left_would() {
     let mut wrong = vec![];
     for (to, again) in [(None, None), (Some(Sync), None), (Some(Read), None), (Some(Write), None), (None, Some(Read)), (None, Some(Write)), (Some(Read), Some(Write)), (Some(Sync), Some(Read)), (None, Some(Sync))] {

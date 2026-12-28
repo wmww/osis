@@ -16,6 +16,23 @@ use osis_schema::core_types as ct;
 use osis_schema::{Codec, RawKey};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// The pages of commits, by blob.
+#[derive(Clone, Default)]
+pub struct Pages(pub BTreeMap<BlobId, Vec<u8>>);
+
+impl osis_crdt::PageSource for Pages {
+    fn get(&mut self, l: &osis_base::Link) -> Result<Vec<u8>, osis_crdt::PageError> {
+        let b = self.0.get(&l.blob).ok_or(osis_crdt::PageError::Missing)?;
+        osis_blob::open(b, &Secret32::from_bytes(l.key)).map(|x| x.1.to_vec()).map_err(|_| osis_crdt::PageError::Corrupt)
+    }
+}
+
+/// What part `ai` of `b` reads as.
+pub fn read_paged(b: &CommitBlob, ai: usize, pages: &Pages) -> Option<Value> {
+    let mut interner = osis_crdt::Interner::new();
+    osis_commit::read_part_whole(&b.header, &b.id(), ai, osis_crdt::Checked::verified(&b.part(ai)?.delta), &mut interner, Some(&mut pages.clone())).ok()?.fragment().read()
+}
+
 /// What the test did.
 #[derive(Clone, Debug)]
 pub enum Act {
@@ -41,7 +58,7 @@ pub struct Ear {
     commits: BTreeMap<CommitId, (CommitBlob, usize, usize, BTreeSet<usize>)>,
     blobs: BTreeMap<BlobId, (Wrap, Vec<u8>)>,
     /// The pages of role commits, in the clear beside them.
-    pub pages: super::Pages,
+    pub pages: Pages,
 }
 
 /// The secrets a party has: of actors, and symmetric ones.
@@ -144,7 +161,7 @@ impl Ear {
         let things: Vec<Tid> = self.acts.iter().filter_map(|a| if let Act::Thing(t, _) = a.0 { Some(t) } else { None }).collect();
         let parts: Vec<(Tid, String, Value)> = self.commits.values().flat_map(|(b, ..)| b.parts.iter().filter_map(|p| {
             let a = b.header.aspects.get(p.ai).filter(|a| ct::is_role_aspect(a.ak.as_str()))?;
-            Some((a.tid, a.ak.as_str().to_string(), super::read_paged(b, p.ai, &self.pages)?))
+            Some((a.tid, a.ak.as_str().to_string(), read_paged(b, p.ai, &self.pages)?))
         })).collect();
         let sealed_to: BTreeMap<ct::SealId, BTreeSet<ActorKeyId>> = parts.iter().filter(|p| p.1 == "keys.0").filter_map(|p| ct::KEYS.decode(&p.2).ok()).flat_map(|k| k.sealed_to).collect();
         loop {
@@ -266,7 +283,7 @@ impl Ear {
         let r = self.reach(first);
         self.commits.iter().filter(|(_, (b, ..))| b.parts.iter().any(|p| {
             let Some(a) = b.header.aspects.get(p.ai).filter(|a| a.ak.as_str() == "succession.0") else { return false };
-            let told = super::read_paged(b, p.ai, &self.pages).and_then(|v| ct::Succession::from_value(&v).ok()).and_then(|s| s.told);
+            let told = read_paged(b, p.ai, &self.pages).and_then(|v| ct::Succession::from_value(&v).ok()).and_then(|s| s.told);
             told.and_then(|x| r.try_all(|k| osis_crypto::open_told(&a.tid, k, &x).ok())).is_some()
         })).map(|x| *x.0).collect()
     }
