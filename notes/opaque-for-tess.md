@@ -24,12 +24,12 @@
 7. An address a node gives out is longer, as it carries the node's name. One written down before does not work alone.
 8. A server takes part as its node root, which its address names (`osis link redeem --in node`), with one grant of sync for each thing it is to keep. Given a role by its account, it is not found by its address. Never give it the account, or it sees the nodes.
 9. Whoever was in a chat before a server was added cannot use that server until another member, up at the same time, has told them of the grant.
-10. What was granted to a group has to be redeemed for a thing of the group's (`--in`): redeemed as oneself, nobody answers. Making a thing for a group takes that too.
+10. What was granted to a team has to be redeemed for a thing of the team's (`--in`): redeemed as oneself, nobody answers. Making a thing for a team takes that too.
 11. `osis-chat relay` is gone: adding a server is one grant (`osis-chat add NODE --role sync`), as a link needs none of its own.
 12. A link that has ended reads as "nobody answered" (issues/ended-link-reads-as-nobody-answered.md).
 
 ## Walked by hand
-With real processes on one machine, over QUIC: pairing, a thing shared between accounts, a chat of three by a link, a server that reads nothing between two never up together, a node revoked with the others down, a member revoked, two admins and two nodes revoking each other apart, a group writing as one. All work, but that one who gives way in a fork tells nobody else yet, and `osis sync` without a thing does not end on a node that joined something.
+With real processes on one machine, over QUIC: pairing, a thing shared between accounts, a chat of three by a link, a server that reads nothing between two never up together, a node revoked with the others down, a member revoked, two admins and two nodes revoking each other apart, a team writing as one. All work, but that one who gives way in a fork tells nobody else yet, and `osis sync` without a thing does not end on a node that joined something.
 
 ## What still shows
 - When an actor's keys change, and that two actors' keys changed together.
