@@ -26,10 +26,10 @@ fn budget_minimal_commit() {
     let mut w = Writer::new(at, form.own_source(author, osis_base::CommitId([0; 32])), 1);
     let fragment = create(&mut w, &AnyView, &Value::Str("hello".into())).unwrap();
     let d = encode_delta(&Delta { nonce: [1; 16], fragment }, &writer_ctx(form, Kind::Content, at, author, 1, 2), None).unwrap();
-    let mut b = CommitBuilder::new(Kind::Content, at, author, osis_commit::Path::through(Tid::from_bytes([2; 24])), form);
+    let mut b = CommitBuilder::new(Kind::Content, at, form);
     b.aspects.push(AspectWrite::new(Tid::from_bytes([3; 24]), Ak::new("app:title.0").unwrap(), 1, 2, d));
-    let key = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([5; 32]));
-    let c = b.build(&key, &|_: &Tid| Some(osis_crypto::Secret32::from_bytes([1; 32])), &mut MemoryBlobs::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap().commit;
+    let by = osis_crypto::Signer::new(author, [osis_crypto::ActorSecret::from_seed(&osis_crypto::Secret32::from_bytes([5; 32]))]).unwrap();
+    let c = b.build(&by, &[], &|_: &Tid| Some(osis_crypto::Secret32::from_bytes([1; 32])), &mut MemoryBlobs::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap().commit;
     assert_budget("minimal content commit plaintext", c.encode().len(), 350 + osis_crypto::SIGNATURE_LEN);
 }
 
