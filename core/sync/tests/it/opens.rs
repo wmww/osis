@@ -637,6 +637,29 @@ fn a_connection_that_began_without_a_record_comes_to_one() {
     assert_eq!(w.nodes[0].opens.record(c0), at0);
 }
 
+// §5, §6: a role that ends as the dialer's Resume is on its way: it is told once, before the Resumed, and hears it
+#[test]
+fn an_end_told_as_a_record_is_asked_for_is_heard() {
+    let mut w = through_an_actor();
+    w.nodes[1].facts.succeeded.insert(t(F), 1);
+    let (c1, c0) = w.connect(1, 0);
+    w.nodes[0].facts.succeeded.insert(t(F), 1);
+    let asks = |w: &Nodes| w.nodes[1].ends.conns[&c1].out.iter().any(|m| matches!(m, Msg::Resume { .. }));
+    for _ in 0..100 {
+        w.nodes.iter_mut().for_each(Node::settle);
+        if asks(&w) {
+            break;
+        }
+        w.deliver(0, 1, c0, c1);
+        w.deliver(1, 0, c1, c0);
+    }
+    assert!(asks(&w));
+    w.writes(&[0], t(1), 3, (t(F), None));
+    w.run();
+    assert_eq!(w.nodes[1].facts.grants(&t(1))[&t(F)], (3, None), "told");
+    assert_eq!(w.both(0, 1), []);
+}
+
 // §2 Proof: one that proves its actor's new keys once it is told of them keeps all the two share, and what it said meanwhile
 // is taken then
 #[test]

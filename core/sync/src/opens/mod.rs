@@ -1060,11 +1060,15 @@ impl Opens {
         let Some(c) = self.conns.get(&conn) else { return };
         let Phase::Resuming { nonce, listed, .. } = &c.phase else { return };
         let (bind, nonce, of, listed) = (c.bind, *nonce, c.of(), listed.clone());
-        // what the peer sent before it answered is of what the two shared until then: it waits for no answer but to a request
+        // what the peer sent before it answered is of what the two shared until then, but for what it says of roles, which it
+        // says once
         self.release(conn, moved);
         for m in self.conns.get_mut(&conn).map(|c| { c.held_bytes = 0; std::mem::take(&mut c.held) }).unwrap_or_default() {
-            if let Incoming::Request(id, _) = m {
-                ctx.wire.answer(conn, id, Msg::Error { id, code: Code::DECLINED });
+            match m {
+                Incoming::Request(id, _) => ctx.wire.answer(conn, id, Msg::Error { id, code: Code::DECLINED }),
+                Incoming::Push(Msg::Ended { address, shown }) => self.told_ended(ctx, conn, &address, &shown),
+                Incoming::Push(Msg::Show { address, shown }) => self.told_shown(ctx, conn, &address, &shown),
+                _ => {}
             }
         }
         let (d, l) = bind.challenges();
