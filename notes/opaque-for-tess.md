@@ -8,7 +8,7 @@
 - **Two questions, judged apart**: is this commit really that actor's, by keys; and might the actor do it, by the grants on that thing, by main's rules of lists, vouches and forks.
 - Revoking a node from an account changes the actor's keys, and those of each actor below that they open.
 
-It is your outline (keys give the ability to act as an actor, role holders keep the tree below, nobody syncs upward), but for two things: an actor's keys are not written on every thing it has a role on, and each commit is also signed by who made it, seen only one step in.
+It is your outline (keys give the ability to act as an actor, those with a role keep the tree below, nobody syncs upward), but for two things: an actor's keys are not written on every thing it has a role on, and each commit is also signed by who made it, seen only one step in.
 
 ## Premises that hold
 - Nobody outside sees who is behind an actor. Two attackers searched all that an outsider, a contact and a blind store hold or are sent.
