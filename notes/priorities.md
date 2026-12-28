@@ -10,7 +10,7 @@ Reorder as things land and findings come in. Where a failure sits in code that a
 ## Now
 Actors with keys (notes/actors.md) are built through core, libs, cli and app. What is left of it:
 - issues/who-left-revokes-dated-before-its-leave.md, critical; issues/kept-where-had-in-time-alone.md.
-- issues/a-party-that-gives-way-tells-nobody.md, issues/sync-on-actors-unfinished.md, issues/engine-on-actors-unchecked.md.
+- issues/a-node-alone-never-rests-in-a-loop.md, issues/sync-on-actors-unfinished.md, issues/engine-on-actors-unchecked.md.
 - issues/readers-keys-cost-words.md, issues/actor-aspects-grow.md, issues/history-less-grant.md.
 
 **Bring it to Tess** when a rule needs something vision/ does not say or contradicts, when a promise would have to be weakened, or when a fix adds a mechanism.

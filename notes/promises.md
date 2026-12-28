@@ -29,7 +29,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [fork-side-or-pending] **A node reading a forked thing is on a side or holds it pending; a pending thing, and what is reached by its actor alone, cannot be read or written**: holds.
 - [fork-blind-store] **A node keeping a forked thing in a blind store syncs every side and takes none**: holds, but serves some who have a role on no side (store-serves-by-no-side).
 - [fork-switchable] **A fork with a default side stays listed, and its side can be switched**: holds except resource-limits (a flood pushes forks off the list).
-- [fork-resolves] **A fork ends everywhere once a party is revoked on every side**: holds except fork-ends-when-a-party-is-revoked-everywhere, vouches-open-forks-unasked. One of two parties that gives way ends it for good, except a-party-that-gives-way-tells-nobody.
+- [fork-resolves] **A fork ends everywhere once a party is revoked on every side**: holds except fork-ends-when-a-party-is-revoked-everywhere, vouches-open-forks-unasked. One of two parties that gives way ends it for good.
 
 ## Across everything (spec/overview.md, Properties)
 - [role-acts-stand] **What a role allows is not defended against**: holds. Not testable: it promises no behaviour.

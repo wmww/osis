@@ -46,7 +46,6 @@ Do not sample the checks by transaction count: no small test then sees a fault t
 
 ## The ears
 `core/engine/tests/it/common/ear.rs` (its module doc says how it judges), in the engine's keys `World` and, by path, osis-sync's `World`. Reading a failure: "party 2 opens Part(..)" says its secrets open it, not that it was sent it; what it was sent or served by is judged apart (`served`).
-- What a node gives is judged at the millisecond it was sent, before whatever the sender made or applied after (`Engine::clock_last`): a grant and its revoke often share one.
 - Excuses are the windows of issues/revoked-party-reads-until-actors-rotate.md. A new one is written there first. After a change to the ear, plant the faults issues/structural-guards.md, 1, names and see them found.
 
 ## A hostile node
