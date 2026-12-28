@@ -205,13 +205,24 @@ fn gives_of(d: &Fragment) -> Option<(ct::Succession, bool)> {
     s.gives().map(|_| (s, tells))
 }
 
-/// Whether part `d` on `succession.0` of header `h` is one alone, on its author, in a commit that names no other
-/// (spec/actors.md §2).
+/// Whether part `d` on `succession.0` of header `h` is one alone, on its author, in a commit that names nothing but, where it is
+/// whole, commits in its basis (spec/commits.md §2). What these are: `names_successions`.
 pub(crate) fn check_succession(h: &Header, d: &Fragment) -> Result<()> {
     let alone = h.aspects.len() == 1 && h.aspects.first().is_some_and(|a| a.tid == h.by.actor);
-    // Invariant: it names no commit, so whoever holds the key unit alone waits for nothing that the unit does not carry
-    let names_none = h.list.is_none() && h.role.as_ref() == Some(&osis_commit::RoleHead::default());
-    if alone && names_none && gives_of(d).is_some() { Ok(()) } else { Err(Error::BadInput("a succession.0 that is no succession")) }
+    let given = gives_of(d).and_then(|x| x.0.gives());
+    let whole = matches!(given, Some(ct::Gives::Whole(_) | ct::Gives::Nothing));
+    let names = h.role.as_ref().is_some_and(|r| *r == osis_commit::RoleHead { basis: r.basis.iter().filter(|_| whole).copied().collect(), ..Default::default() });
+    if alone && h.list.is_none() && names && given.is_some() { Ok(()) } else { Err(Error::BadInput("a succession.0 that is no succession")) }
+}
+
+/// Whether what succession `h` names and this node holds is all successions of its actor.
+/// Invariant: whoever holds the key unit alone waits for nothing that the unit does not carry.
+pub(crate) fn names_successions(core: &State, h: &Header) -> Result<()> {
+    let other = |c: &CommitId| core.ix.commits.contains_key(c) && core.ix.held.succession(c).is_none_or(|s| s.it.actor != h.by.actor);
+    match h.role.iter().flat_map(|r| &r.basis).any(other) {
+        true => Err(Error::BadInput("a succession that names another commit")),
+        false => Ok(()),
+    }
 }
 
 /// The succession that role commit `id` of view `h` holds.

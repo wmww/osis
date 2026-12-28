@@ -753,7 +753,7 @@ fn role_head(tx: &Tx<'_>, m: &mut Mutation) -> Result<osis_commit::RoleHead> {
     }
     let mut head = match m.head.take() {
         Some(h) => h,
-        // judged by its keys alone (spec/actors.md §2)
+        // (what one names it says itself: `keys::act::succeed`)
         None if m.aspects.keys().any(|k| k.1.as_str() == "succession.0") => Default::default(),
         None => tx.core.role_head(&t),
     };

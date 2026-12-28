@@ -191,7 +191,7 @@ impl Case {
         let mine = self.opens(s, s.knows[node], PERSON + node as u8, Some(node));
         let mine = |k: &ActorKeyId| mine.contains(&number(k));
         let b = Behind { actor: &tid(x), roles: &roles, seeds: &seeds, actors: &actors };
-        if !b.dues(|_| false, mine).is_empty() {
+        if !b.dues(|_| false, mine, |_, to| to.iter().all(mine)).is_empty() {
             return (!(self.rule == Rule::Lazy && self.reads.iter().any(|e| e.0 == x)), Vec::new());
         }
         (false, b.missing(&BTreeMap::new(), mine))

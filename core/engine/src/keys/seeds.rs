@@ -372,8 +372,8 @@ impl State {
         let out = |k: &ActorKeyId| by(k).is_some_and(|(c, l, _)| !self.maker_in(c, *l));
         let out_known = |k: &ActorKeyId| by(k).is_some_and(|(c, l, _)| known(c) && !self.maker_in(c, *l));
         self.as_behind(a, actor, |b| {
-            let now = b.dues(out_known, |k| held.contains(k));
-            let all = b.dues(out, |k| held.contains(k));
+            let now = b.dues(out_known, |k| held.contains(k), |x, to| self.opens_to(x, to));
+            let all = b.dues(out, |k| held.contains(k), |x, to| self.opens_to(x, to));
             all.into_iter().map(|(l, why)| {
                 let at_once = now.get(&l).filter(|w| !matches!(w, SeedWhy::Absent(_)));
                 (l, SeedDue { why: at_once.copied().unwrap_or(why), after_pass: at_once.is_none() })
@@ -466,7 +466,11 @@ pub(crate) fn open(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
                     });
                 }
             }
-            file(tx, &c, a, |p| _ = p.left.insert(ak.as_str().to_string(), left));
+            // (what was read stays read once its key goes)
+            file(tx, &c, a, |p| {
+                let had = p.left.remove(ak.as_str());
+                p.left.insert(ak.as_str().to_string(), left.into_iter().filter(|k| had.as_ref().is_none_or(|h| h.contains(k))).collect());
+            });
         }
     }
     Ok(any)

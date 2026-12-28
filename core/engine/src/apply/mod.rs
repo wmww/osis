@@ -773,6 +773,9 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
             Ok(()) => {}
             Err(l) => return Ok(Exam::Refused(lacking(&h, l))),
         };
+        if h.aspects.iter().any(|a| a.ak.as_str() == "succession.0") {
+            validity::names_successions(tx.core, &h)?;
+        }
         if let Some(r) = lacks.first().and(aside.reason.clone()).or(waits).or_else(|| basis_wait(tx.core, &h)) {
             validity::note_said(tx.core, &h, id, &out.whole);
             return Ok(Exam::Pending(r));

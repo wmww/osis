@@ -302,7 +302,7 @@ impl Account {
         f(&Behind { actor: &F, roles: &self.roles, seeds: &self.held(), actors: &self.actors }, &self.rings[&by])
     }
     fn is_due(&self, by: u8) -> Vec<Role> {
-        self.with(by, |b, r| b.dues(|_| false, |k| r.secret(&F, k).is_some())).into_keys().collect()
+        self.with(by, |b, r| b.dues(|_| false, |k| r.secret(&F, k).is_some(), |a, to| to.iter().all(|k| r.secret(a, k).is_some()))).into_keys().collect()
     }
     /// `by` adds the seals it can; everybody opens what they can.
     fn reseal(&mut self, by: u8, rng: &mut SeededRng) -> Vec<SeedTo> {

@@ -440,6 +440,7 @@ fn what_makes_an_actors_keys_due() {
         ("a reader's keys replaced", |s| drop(s.actors.insert(tid(61), view(61, &[whole(62, &[61])], &[]))), &[(Role::Read, NotAsked(tid(61)))], 0),
         ("one joins as writer", |s| { s.roles.insert(tid(70), Role::Write); }, &[], 2),
         ("one joins and the node has no seed", |s| { s.roles.insert(tid(70), Role::Read); s.open = false }, &[(Role::Read, Absent(tid(70)))], 0),
+        ("another joins and the node has no seed", |s| { s.roles.insert(tid(71), Role::Read); s.actors.insert(tid(71), plain_actors(&[71])[&tid(71)].clone()); s.open = false }, &[], 0),
         ("one joins that is closed", |s| { s.roles.insert(tid(70), Role::Read); s.open = false; s.actors.insert(tid(70), view(70, &[Succeeded { gives: Gives::Nothing, ..whole(9, &[70]) }], &[])); }, &[], 0),
         ("one joins of a key nothing is sealed to", |s| { s.roles.insert(tid(70), Role::Read); s.open = false; s.actors.insert(tid(70), unsealable(70)); }, &[], 0),
         ("the public reads", |s| { s.roles.insert(Tid::PUBLIC, Role::Read); s.open = false }, &[], 0),
@@ -451,7 +452,7 @@ fn what_makes_an_actors_keys_due() {
         let mut s = base();
         change(&mut s);
         let of = Behind { actor: &tid(F), roles: &s.roles, seeds: &s.seeds, actors: &s.actors };
-        let is_due = of.dues(|k| s.out == Some(*k), |_| s.open);
+        let is_due = of.dues(|k| s.out == Some(*k), |_| s.open, |a, _| *a == tid(70));
         assert_eq!(is_due, why.iter().copied().collect(), "{name}");
         assert_eq!(of.missing(&is_due, |_| s.open).len(), *owed, "{name}");
     }
@@ -469,7 +470,7 @@ fn an_actor_is_left_out_while_its_keys_lead_back() {
     seeds.extend(seed(3, 3, &[(1, &[1])]));
     let judge = |seeds: &SeedSeals, actors: &Actors| {
         let of = Behind { actor: &tid(1), roles: &roles, seeds, actors };
-        (of.dues(|_| false, |_| true).is_empty(), of.missing(&BTreeMap::new(), |_| true), of.planned(Role::Admin))
+        (of.dues(|_| false, |_| true, |_, _| true).is_empty(), of.missing(&BTreeMap::new(), |_| true), of.planned(Role::Admin))
     };
     assert_eq!(judge(&seeds, &actors), (true, vec![], vec![]));
     // of a new key of 3's, sealed to 1's new one
