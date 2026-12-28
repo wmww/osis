@@ -106,6 +106,7 @@ fn world() -> World {
     World { net, frames, one, two, account, out, shared }
 }
 
+// promise: opaque
 // The outsider sees one person: each node's writes by the account's actor, and nowhere, in what it was sent or stored, a
 // node root, its keys or the account.
 #[test]

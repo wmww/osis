@@ -1,4 +1,4 @@
-# What of vision/ does not fit opaque actors
+# What of vision/ does not fit actors with keys
 > Summary: Where vision/ and the design of notes/actors.md say different things, for Tess to change.
 > Priority: normal
 > Tags: notes, tess-call

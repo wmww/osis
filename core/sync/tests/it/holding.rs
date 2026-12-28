@@ -464,12 +464,12 @@ fn a_blind_stores_naming_founds_the_kept_unit_once_the_reader_comes_to_read() {
 /// (with a key of its own by a grant of Bob's admin when `key1`), then T2 with admin T1. Each record grant
 /// stands: (world, T0, T1, T2). Built once per process per `key1` (`fixture_with`).
 fn chain_of_three(key1: bool) -> (World, Tid, Tid, Tid) {
-    let (w, (t0, t1, t2)) = fixture_with(&format!("holding chain {key1}"), || record_chain_built(key1));
+    let (w, (t0, t1, t2)) = fixture_with(&format!("holding chain {key1}"), || chain_built(key1));
     (w, t0, t1, t2)
 }
 
-/// `record_chain_of_three`, built.
-fn record_chain_built(key1: bool) -> (World, (Tid, Tid, Tid)) {
+/// `chain_of_three`, built.
+fn chain_built(key1: bool) -> (World, (Tid, Tid, Tid)) {
     let (mut w, (_, bob, t0)) = alice_reads_t0();
     let t1 = make_in(&mut w, 1, t0, "t1");
     if key1 {

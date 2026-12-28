@@ -119,6 +119,7 @@ fn a_node_revoked_from_an_account_acts_as_it_no_more() {
     w.shut();
 }
 
+// promise: had-in-time
 #[test]
 fn what_was_had_in_time_stays() {
     let mut w = account();
@@ -131,6 +132,7 @@ fn what_was_had_in_time_stays() {
     }
 }
 
+// promise: successions-settle
 #[test]
 fn two_revokes_made_apart_settle() {
     let mut w = World::new(5);
@@ -521,6 +523,7 @@ fn things_with_roles_on_each_other_come_to_rest() {
     w.shut();
 }
 
+// promise: replaced-keys
 // §Properties, Replaced keys give nothing: node 1, revoked and holding F's old keys, makes up something after each honest step: a write,
 // a grant to itself, a revoke of T's own admin, a succession of its own, all dated now. Nodes 0 and 2, which had the succession first,
 // read on as if it had made nothing

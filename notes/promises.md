@@ -17,30 +17,30 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [closure-synced] **The node root's closure is what a node stores and syncs** (spec/sync-set.md): holds.
 - [closure-collected] **A thing out of the closure is collected**: holds except zero-growth (a tombstone each). Syncing a thing again after its release is untested (sync-tests-owed).
 - [unknown-schemas] **Unknown schemas and wrong types are not refused at sync**: holds.
-- [any-actors] **A thing may have any number of actors: things, keys, the public**: holds; a rotation for many thousands is unchecked (actor-key-churn).
+- [any-actors] **A thing may be granted to any number of actors, the public among them**: holds; a rotation for many thousands is unchecked (actor-key-churn).
 - [roles-nest] **Roles nest; sync receives without decrypting**: holds.
-- [may-grant] **May-grant gives up to the actor's own role** (spec/permissions.md §2.3): holds where every hop of the path is admin or carries the flag.
-- [least-role] **A role through a chain is the least of the chain**: holds.
+- [may-grant] **May-grant gives up to the actor's own role** (spec/permissions.md §2.3): holds.
+- [least-role] **Who acts as a thing's actor has the lesser of its grant and their own role on that thing**: holds.
 - [common-synced] **Connected nodes sync what they have in common; a thing comes with what it reads of its closure**: holds except two-lacking-each-others-grants-do-not-meet, role-commit-past-a-message.
 - [edits-merge] **Edits merge with no user intervention, recursively**: holds except put-over-an-expiring-entry.
 - [commit-any-parts] **A commit has any number of parts on any number of things**: holds except revoke-list-cost (rule: a revoke listing over two million commits cannot be written).
 
 ## Forks (vision/forks.md)
-- [fork-side-or-pending] **A node reading a forked thing is on a side or holds it pending; a pending thing, and what it holds roles on, cannot be read or written**: holds.
+- [fork-side-or-pending] **A node reading a forked thing is on a side or holds it pending; a pending thing, and what is reached by its actor alone, cannot be read or written**: holds.
 - [fork-blind-store] **A node keeping a forked thing in a blind store syncs every side and takes none**: holds, but serves some who have a role on no side (store-serves-by-no-side).
 - [fork-switchable] **A fork with a default side stays listed, and its side can be switched**: holds except resource-limits (a flood pushes forks off the list).
-- [fork-resolves] **A fork ends everywhere once a party is revoked on every side**: holds except fork-ends-when-a-party-is-revoked-everywhere, vouches-open-forks-unasked. One of two parties that gives way ends it for good.
+- [fork-resolves] **A fork ends everywhere once a party is revoked on every side**: holds except fork-ends-when-a-party-is-revoked-everywhere, vouches-open-forks-unasked. One of two parties that gives way ends it for good, except a-party-that-gives-way-tells-nobody.
 
 ## Across everything (spec/overview.md, Properties)
 - [role-acts-stand] **What a role allows is not defended against**: holds. Not testable: it promises no behaviour.
-- [hostile-writers] **Hostile writers are bounded**: holds except false-copies-loop-covers (one writer's snapshot keeps replaced content purged on replace), overlap-among-valid-commits, forged-copy-undetected, keys-after-the-build (a reader with may-grant forces rotations), dial-candidates, resource-limits, side-judgement-work, freed-row-held-by-foreign-entry.
+- [hostile-writers] **Hostile writers are bounded**: holds except false-copies-loop-covers (one writer's snapshot keeps replaced content purged on replace), overlap-among-valid-commits, forged-copy-undetected, keys-after-the-build (a reader with may-grant forces rotations), dial-candidates, resource-limits, side-judgement-work, freed-row-held-by-foreign-entry, a-succession-dated-back-takes-what-its-author-granted. A real node that cheats is not tried (sync-on-actors-unfinished).
 - [hostile-readers] **Hostile readers can only waste storage**: holds except leaving-node-trusts-one-reader, keys-after-the-build (with may-grant they force rotations).
 - [availability-only] **A node holding data it cannot read is trusted for availability only**: holds.
 - [deletion-binds] **Deletion and revoke bind the honest nodes that receive them**: holds except strip-behind-a-gap (a value to be purged on replace stays in blind stores), snapshot-keeps-late-revoked-write, revoked-key-writes-show-far.
 - [no-coordinator] **No coordinator, consensus, sequencer or registry**: holds.
 - [offline-operations] **Every operation completes with no other node online**: holds, but a node that may not rotate a thing writes nothing there while a rotation is due (rule: spec/keys.md §5).
 - [offline-returns] **A node offline for any time returns, and its edits merge**: holds except a node that lost its role, which drops unsent writes (rule: spec/keys.md §12). Past `ROLE_KEEP` with role changes meanwhile nothing tests it.
-- [own-verification] **Each node verifies for itself**: holds except forged-copy-undetected, stated-path-certificates.
+- [own-verification] **Each node verifies for itself**: holds except forged-copy-undetected.
 - [determinism] **Determinism**: holds except purge-history-expiry (two nodes can list different history), rotations-first-or-last-pends, order-gaps, ephemeral-history-setting-late, changed-turns-on-compaction (when a thing last changed).
 - [ephemeral-converges] **Ephemeral data converges like durable data** (spec/sync-compaction.md §2): holds.
 - [too-large-refused] **A write too large for one commit is refused whole**: holds.
@@ -59,7 +59,13 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [same-thing-other-cost] **Same thing, other cost**: holds except history-less-grant.
 - [no-combining] **No combining**: holds except a-vouch-dated-back-settles-a-fork (notes/vouches.md).
 - [revoked-never-held] **Revoked is never held** (notes/principles.md): broken, revoked-holds-what-never-held-lacks, store-serves-by-no-side.
-- [no-taking-back] **A revoked reader stops reading new content once someone who knows rotated and a writer wrote**: holds except revoked-party-reads-until-actors-rotate, revoke-undoes-grants-on-things-not-synced (an actor whose making was cut tells its revokes to nobody), left-out-actor-sealed-to-an-old-key (things that read each other).
+- [no-taking-back] **A revoked reader stops reading new content once someone who knows rotated and a writer wrote**: holds except revoked-party-reads-until-actors-rotate.
+
+## Actors (spec/actors.md, Properties)
+- [opaque] **Who is behind an actor is seen by those with a role on the thing behind it alone**: holds.
+- [had-in-time] **Replacing an actor's keys hides nothing that came in time where somebody still in has spoken for it**: holds except a-succession-dated-back-takes-what-its-author-granted (a node that holds the commits, dated after it), kept-where-had-in-time-alone.
+- [replaced-keys] **Replaced keys give nothing**: holds, but at a node that has not heard of the succession (revoked-key-writes-show-far).
+- [successions-settle] **Successions made apart settle with no user**: holds except kept-where-had-in-time-alone (nodes that never rest, 3 in 20,000 random runs).
 
 ## CRDT (spec/crdt.md)
 - [read-alike] **Two implementations read any delta or snapshot alike, however its writer encoded it**: holds.
@@ -85,15 +91,15 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 
 ## Versioning (spec/versioning.md)
 - [old-data-readable] **Old data stays readable; no migrations**: unknown until a release. Not testable: nothing is old yet (schema-compat-check, conformance vectors).
-- [nothing-discarded] **Nothing a node cannot read is discarded, refused or crashed on**, but in a permissions unit (§2): holds except parked-kept-for-good (a blind store lets go of a role entry it cannot read). Untested: that a node hands on what it cannot read, and reads it after an upgrade.
+- [nothing-discarded] **Nothing a node cannot read is discarded, refused or crashed on**, but in a key unit (§2): holds except parked-kept-for-good (a blind store lets go of a role entry it cannot read). Untested: that a node hands on what it cannot read, and reads it after an upgrade.
 
 ## Design principles (notes/principles.md)
 - [same-stuff] **How a thing came to exist matters to nothing afterwards**: holds except history-less-grant (what a newcomer reads depends on whether a key is derived).
 - [no-incidental-dependence] **No incidental dependence**: holds except what depends on whether a node compacted first (covered-drop-final, snapshot-keeps-late-revoked-write, changed-turns-on-compaction), reach-page-linked-twice, list-naming-a-snapshot-not-held.
 - [no-designated-node] **No designated node**: holds; a seal one reader lacks waits for a writer (keys-after-the-build).
 - [history-verified] **History is verified or absent**: holds except history-less-grant. Untested: that a forged version is listed nowhere as valid.
-- [close-leaks] **Repeated writes and making and releasing things grow nothing without bound**: holds except zero-growth, revoke-list-cost, keep-alive-never-sheds, superseded-entries-at-blind-stores.
+- [close-leaks] **Repeated writes and making and releasing things grow nothing without bound**: holds except zero-growth, revoke-list-cost, keep-alive-never-sheds, superseded-entries-at-blind-stores, actor-aspects-grow. For repeated writes and things made and released: unknown, as their tests are off (sync-on-actors-unfinished).
 - [forks-permanent] **No rule waits for nodes to agree on a fork**: holds.
 - [options-keep-property] **Options keep their property**: holds except covered-drop-final (a late purge beside purge on replace; rule: spec/history.md §5), strip-behind-a-gap, history-of-a-half-replaced-delta.
 - [app-engages-any-state] **An app never crashes on or refuses a state osis allows**: holds except app-revoked-node, field-rows-too-large. Untested but for aspects of a wrong shape.
-- [spec-defines] **The spec defines the implementation**: holds except stated-path-certificates, spec-contradictions. Not testable: checked by the conformance vectors and by the models built from the spec alone.
+- [spec-defines] **The spec defines the implementation**: holds except spec-contradictions. Not testable: checked by the conformance vectors and by the models built from the spec alone.
