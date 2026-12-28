@@ -22,6 +22,7 @@ Swept whole: osis-base, osis-commit, osis-proto, osis-blob, osis-store, osis-tra
 
 ## osis-engine
 Judging and dropping, by weight:
+- `keys/lost.rs` `read_then`: an ended grant saying retain keeps a copy only for a node that read by it just before (spec/keys.md §13).
 - `retention/snapshot.rs`: an invalid snapshot gives nothing (`live_part`, `valid_at`, five sites; spec/validity.md §2.4).
 - `retention/purge.rs` `rejudge_carried`: only a valid snapshot's facts count (spec/history.md §8); whose purge it is (`*who == purge_author`); `want == had`, what a request takes of a forgotten commit, judged again as a role moves.
 - `retention/pending.rs` `strip_carried_waiting`: a waiting snapshot that carries a purged value loses it on disk while it waits. `stripped_joined`: a part no request drops is fetched again.

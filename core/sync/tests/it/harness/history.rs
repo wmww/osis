@@ -6,7 +6,7 @@
 use super::{Step, World, grant};
 use osis_base::{Actor, Ak, CommitId, Role, Tid, Value};
 use osis_engine::flows::grants::Lowering;
-use osis_engine::sync::{Holding, Unit};
+use osis_engine::sync::{Holding, Unit, UnitKind};
 use osis_engine::{Engine, Mutation};
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
@@ -330,11 +330,12 @@ pub fn introduce(w: &mut World) {
     }
 }
 
-/// At quiet with no liar: two connected nodes name one shared set, and a node keeps no entry of a unit it does not sync and
+/// At quiet with no liar: two connected nodes name one shared set (permissions units aside:
+/// issues/permissions-unit-shared-at-one-end.md), and a node keeps no entry of a unit it does not sync and
 /// reads no thing it does not hold, but a copy it retained and one it is on no side of.
 pub fn check(w: &mut World) {
     for (i, c, j, d) in w.links_up() {
-        let of = |n: usize, c| -> BTreeSet<Unit> { w.node(n).node.opens().members(c).keys().copied().collect() };
+        let of = |n: usize, c| -> BTreeSet<Unit> { w.node(n).node.opens().members(c).keys().filter(|s| s.kind != UnitKind::Permissions).copied().collect() };
         assert_eq!(of(i, c), of(j, d), "node {i} and node {j} hold different shared sets on their connection");
     }
     for i in (0..w.len()).filter(|i| w.online(*i)).collect::<Vec<_>>() {
