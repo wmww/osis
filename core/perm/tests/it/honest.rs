@@ -173,6 +173,9 @@ fn run(plan: &Plan, evs: &[Ev], gone: Option<usize>, at_once: bool, rules: Rules
         t.add(w, story(plan, evs, gone, Some(&net)));
     }
     for (i, who, x, yes, no) in net.written(&live) {
+        if lone {
+            break;
+        }
         t.count("texts", 1);
         // (where nobody who counts it may say so, it stays with those who had it)
         if !no.is_empty() && yes.iter().any(|&p| net.levels(p).get(&x) >= Some(&Write)) {
