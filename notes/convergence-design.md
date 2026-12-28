@@ -19,6 +19,13 @@ A drop whose reason cannot be checked again without the body (a stripped cover, 
 - **When**: once no new commit is written and every link has synced since. Where only a writer can make data reachable, once a writer has synced.
 - **Allowed loss**: what no honest node in reach shows is gone at every node alike.
 
+## What cannot all hold
+Four sets of promises conflict, each by a short argument: two runs that look the same to one node ask for opposite answers.
+- **Equal admins, no coordinator, a revoke is final, everyone can read**: Alice revokes Mallory; Mallory signs a revoke of Alice with an earlier date. Swap who is honest and the commits are the same. Hence forks.
+- **Reading at once, and never reading on a role that has ended**: a new node holds a thing's record alone. osis reads at once, and waits for a pass only before it forgets.
+- **Prompt deletion, and a revoke that undoes what the revoked party did**: the last copy may be gone. Vision accepts it.
+- **Deleted stays deleted, offline for any time, no trace kept**: a node that forgot a deletion cannot tell an old write from a new one. Something must be remembered, though perhaps one entry per author rather than one per deletion.
+
 ## Drops
 - Expiry is final everywhere. Every other drop is final while its inputs stand, and in effect once nobody shows the body. No marker records that.
 - A purge is exactly as final as its author's role at the time. When it falls, the body comes back from any node holding it.
