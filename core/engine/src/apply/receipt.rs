@@ -58,8 +58,8 @@ impl Engine {
     /// holds a live write of a lowered node that stands only through a cover (a session write
     /// of the node, or a commit-form write, whose commit is not held here: forgotten under a
     /// cover, or never received), this node writes a fresh snapshot from its whole
-    /// state, which the list names. An aspect this node may not snapshot writes none.
-    pub(crate) fn own_cover(&mut self, scope: &LoweringScope) -> Result<BTreeSet<CommitId>> {
+    /// state as `by`, the lowerer, which the list names. An aspect this node may not snapshot writes none.
+    pub(crate) fn own_cover(&mut self, scope: &LoweringScope, by: Tid) -> Result<BTreeSet<CommitId>> {
         let mut by_aspect: BTreeMap<(Tid, Ak), BTreeSet<Tid>> = BTreeMap::new();
         for (node, t, ak) in self.scope_aspects(scope) {
             // an own cover is a content snapshot (spec/wire.md §4 field 12)
@@ -73,8 +73,8 @@ impl Engine {
                 if !crate::retention::snapshot::carried_only(tx, t, ak, &|x| nodes.contains(x), None)? {
                     continue;
                 }
-                if crate::retention::snapshot::may_snapshot(tx, t, ak, false, tx.core.peek_ts())? == crate::engine::write::MayWrite::Yes
-                    && let Some(s) = crate::retention::snapshot::write_snapshot(tx, t, ak, false, None, true)?
+                if crate::retention::snapshot::may_snapshot(tx.core, t, ak, false, false) == crate::engine::write::MayWrite::Yes
+                    && let Some(s) = crate::retention::snapshot::write_snapshot(tx, t, ak, false, None, false, Some(by))?
                 {
                     named.insert(s);
                 }

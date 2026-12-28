@@ -16,6 +16,7 @@ use crate::engine::write::{AspectMut, check_authority, commit_in};
 use crate::engine::{Engine, Mutation};
 use crate::error::{Error, Result};
 use osis_base::{Ak, CommitId, Role, Tid, Ts};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The local ephemeral write path's own state (everything else is Core's).
 #[derive(Clone, Default)]
@@ -85,12 +86,15 @@ impl Engine {
             let among = m.confined.map(|c| self.core.behind([(c, Role::Admin)]));
             m.author.or_else(|| self.core.writer(&things, among.as_ref())).ok_or(Error::Permission { tid: things.first().map_or(node, |x| x.0), needs: level })
         };
+        let owns: BTreeSet<bool> = eph_ops.iter().map(|x| x.0 == node).collect();
+        let authors = owns.into_iter().map(|own| Ok((own, author(own)?))).collect::<Result<BTreeMap<bool, Tid>>>()?;
+        let author = |t: &Tid| authors.get(&(*t == node)).copied().unwrap_or(node);
         let mut signals = Vec::new();
         for (tid, ak, am) in &eph_ops {
             if !self.core.exists(tid) {
                 return Err(Error::UnknownThing(*tid));
             }
-            check_authority(&self.core, author(*tid == node)?, &|_| None, tid, ak.as_str())?;
+            check_authority(&self.core, author(tid), &|_| None, tid, ak.as_str())?;
             if am.purge_by.is_some_and(|r| r != osis_base::PurgeBy::Writer) {
                 return Err(Error::Misuse("an ephemeral write's purge-by is `writer`"));
             }
@@ -117,7 +121,7 @@ impl Engine {
             let mut fires = Vec::new();
             for part in [own, others] {
                 let Some(first) = part.first() else { continue };
-                let by = author(first.0 == node)?;
+                let by = author(&first.0);
                 let ts = if fires.is_empty() { ts } else { self.core.next_ts() };
                 let built = self.relay(&part, ts, by)?;
                 fires.push((part, ts, by, built));
