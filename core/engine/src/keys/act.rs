@@ -8,7 +8,7 @@ use crate::engine::{Engine, Mutation, State, Tx};
 use crate::error::{Error, Result};
 use crate::flows::Done;
 use osis_base::memo::{Effects, Verdicts};
-use osis_base::{ActorKeyId, CommitId, KeyId, KeySet, Role, Tid, Weak};
+use osis_base::{ActorKeyId, CommitId, KeyId, LevelKeys, Role, Tid, Weak};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_crypto::{ActorSecret, Secret32, ActingKeys};
 use osis_keys::{Actors, Counts, Earlier, Found, KeyWriter, Made, Readers, Ring, Said, SeedTo, SeedWhy, ThingKeys};
@@ -208,7 +208,7 @@ pub(crate) fn make_actor(tx: &mut Tx<'_>, a: Tid, done: &mut Done) -> Result<Tid
     ready(tx, a, done)?;
     let fresh: Vec<(Role, ActorSecret)> = osis_keys::LEVELS.into_iter().map(|l| (l, ActorSecret::from_seed(&Secret32::random(&mut *tx.rng)))).collect();
     let [(_, admin), (_, write), (_, read)] = fresh.as_slice() else { return Err(Error::Misuse("levels")) };
-    let set = KeySet { admin: admin.key().clone(), write: Some(write.key().clone()), read: Some(read.key().clone()) };
+    let set = LevelKeys { admin: admin.key().clone(), write: Some(write.key().clone()), read: Some(read.key().clone()) };
     let (record, opener) = crate::identity::actor_record(set, &a, &mut *tx.rng);
     let f = record.tid();
     crate::apply::atomic::learn_record(tx, record.clone())?;

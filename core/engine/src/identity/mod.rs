@@ -1,7 +1,7 @@
 //! Who the node is (spec/actors.md §1, spec/sync-set.md §1): an actor with nothing behind it, its node root, of one key
 //! whose seed never leaves the node. Creation records of new things (spec/data-model.md §1).
 
-use osis_base::{CreationRecord, KeySet, Tid};
+use osis_base::{CreationRecord, LevelKeys, Tid};
 use osis_crypto::{ActorSecret, CryptoRng, Secret32, ActingKeys};
 
 /// The node root and its key.
@@ -18,7 +18,7 @@ impl Identity {
         let key = ActorSecret::from_seed(&seed);
         // it is of no thing: bytes that open to none
         let of = osis_base::hash::derive_key("osis node root of", seed.expose());
-        let record = CreationRecord::actor(KeySet::one(key.key().clone()), of, nonce);
+        let record = CreationRecord::actor(LevelKeys::one(key.key().clone()), of, nonce);
         Identity { tid: record.tid(), key, record }
     }
 
@@ -57,7 +57,7 @@ pub fn thing_record(admin: Tid, expires: Option<u64>, rng: &mut dyn CryptoRng) -
 }
 
 /// The record of a fresh actor of `thing`, with its first keys, and what opens its commitment to it.
-pub fn actor_record(keys: KeySet, thing: &Tid, rng: &mut dyn CryptoRng) -> (CreationRecord, [u8; 32]) {
+pub fn actor_record(keys: LevelKeys, thing: &Tid, rng: &mut dyn CryptoRng) -> (CreationRecord, [u8; 32]) {
     let opener = nonce(rng);
     (CreationRecord::actor(keys, osis_crypto::actor_of(thing, &opener), nonce(rng)), opener)
 }

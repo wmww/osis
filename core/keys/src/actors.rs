@@ -1,7 +1,7 @@
 //! An actor's keys as a node goes by them (spec/actors.md §2, §3): which are current at each level, and how any
 //! other stands. Which successions count and which it goes by is osis-perm's.
 
-use osis_base::{ActorKey, ActorKeyId, CommitId, KeySet, Role, Tid};
+use osis_base::{ActorKey, ActorKeyId, CommitId, LevelKeys, Role, Tid};
 use osis_schema::core_types::Gives;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -71,9 +71,9 @@ struct Set {
 impl ActorView {
     /// Of an actor of first keys `first`, `goes_by` telling the successions the node goes by. One signed with a key of
     /// no set given is left out.
-    pub fn of(first: &KeySet, successions: &[Succeeded], goes_by: impl Fn(&CommitId) -> bool) -> ActorView {
+    pub fn of(first: &LevelKeys, successions: &[Succeeded], goes_by: impl Fn(&CommitId) -> bool) -> ActorView {
         let mut public = BTreeMap::new();
-        let mut whole = |s: &KeySet| {
+        let mut whole = |s: &LevelKeys| {
             public.extend(s.keys().map(|(_, k)| (k.id(), k.clone())));
             LEVELS.map(|l| Some(s.at(l).id()))
         };
@@ -91,7 +91,7 @@ impl ActorView {
                 let keys = match &s.gives {
                     Gives::Whole(k) => Some(whole(k)),
                     Gives::Lower { write, read } => {
-                        let k = whole(&KeySet { admin: write.clone(), write: None, read: read.clone() });
+                        let k = whole(&LevelKeys { admin: write.clone(), write: None, read: read.clone() });
                         let [_, w, r] = k;
                         Some([None, w, r])
                     }

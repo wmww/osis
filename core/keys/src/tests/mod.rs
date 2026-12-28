@@ -7,7 +7,7 @@ mod tables;
 mod walks;
 
 use crate::{ActorView, Actors, Counts, Found, Said, Succeeded};
-use osis_base::{ActorKey, ActorKeyId, CommitId, KEM_KEY_LEN, KeyId, KeySet, SIGN_KEY_LEN, Tid, Weak};
+use osis_base::{ActorKey, ActorKeyId, CommitId, KEM_KEY_LEN, KeyId, LevelKeys, SIGN_KEY_LEN, Tid, Weak};
 use osis_schema::core_types::{Gives, Keys, SealId, Secrets};
 use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
@@ -42,11 +42,11 @@ pub fn aids(ks: &[u8]) -> BTreeSet<ActorKeyId> {
 }
 /// A whole succession `n` replacing the sets of admin keys `by` with one key for every level, `n`.
 pub fn whole(n: u8, by: &[u8]) -> Succeeded {
-    Succeeded { id: commit(n), by: by.iter().map(|k| aid(*k)).collect(), gives: Gives::Whole(KeySet::one(public(n))) }
+    Succeeded { id: commit(n), by: by.iter().map(|k| aid(*k)).collect(), gives: Gives::Whole(LevelKeys::one(public(n))) }
 }
 /// An actor of first key `first`, of these successions, all but `not` gone by.
 pub fn view(first: u8, successions: &[Succeeded], not: &[u8]) -> Arc<ActorView> {
-    Arc::new(ActorView::of(&KeySet::one(public(first)), successions, |c| !not.contains(&c.0[0])))
+    Arc::new(ActorView::of(&LevelKeys::one(public(first)), successions, |c| !not.contains(&c.0[0])))
 }
 /// Actors `ns`, each by the one key of its number.
 pub fn plain_actors(ns: &[u8]) -> Actors {

@@ -4,7 +4,7 @@
 use crate::actors::{Actors, LEVELS, Stands, stand};
 use crate::held::SealedTo;
 use crate::{Error, Ring};
-use osis_base::{ActorKey, ActorKeyId, KeySet, Role, Tid, Weak};
+use osis_base::{ActorKey, ActorKeyId, LevelKeys, Role, Tid, Weak};
 use osis_crypto::{ActorSecret, CryptoRng, KemPublicKey, SealSlot, Secret32, ActingKeys, make_seal};
 use osis_schema::core_types::{ActorNames, Gives, SeedId, SeedName, SeedSeal, Seeds};
 use std::collections::{BTreeMap, BTreeSet};
@@ -181,7 +181,7 @@ impl Behind<'_> {
         let admin = (level == Role::Admin).then(&mut fresh);
         let (w, r) = (write.key().clone(), read.key().clone());
         let gives = match &admin {
-            Some(a) => Gives::Whole(KeySet { admin: a.key().clone(), write: Some(w), read: Some(r) }),
+            Some(a) => Gives::Whole(LevelKeys { admin: a.key().clone(), write: Some(w), read: Some(r) }),
             None => Gives::Lower { write: w, read: Some(r) },
         };
         let secrets: Vec<(Role, ActorSecret)> = admin.map(|a| (Role::Admin, a)).into_iter().chain([(Role::Write, write), (Role::Read, read)]).collect();

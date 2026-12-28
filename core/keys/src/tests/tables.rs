@@ -2,7 +2,7 @@
 
 use super::{aid, aids, at, commit, ids, key, plain_actors, public, said, tid, view, whole};
 use crate::{ActorView, Actors, Behind, Counts, Error, Found, Grants, LEVELS, Readers, Record, RoleLog, Said, Seal, SealOf, Sealing, SeedSeals, SeedTo, SeedWhy, Stands, Succeeded, ThingKeys, Why, due, key_id, may_carry, missing, needs_write, plan, seal_at, well_formed};
-use osis_base::{ActorKeyId, CommitId, KeyId, KeySet, Role, Tid};
+use osis_base::{ActorKeyId, CommitId, KeyId, LevelKeys, Role, Tid};
 use osis_schema::core_types::{Gives, HistoryEntry, KeyRecord, Keys, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -23,7 +23,7 @@ const ME: u8 = 50;
 /// An actor whose one key signs, and is none to seal to.
 fn unsealable(n: u8) -> std::sync::Arc<ActorView> {
     let key = osis_base::ActorKey::new([n; osis_base::SIGN_KEY_LEN], [0xff; osis_base::KEM_KEY_LEN]);
-    std::sync::Arc::new(ActorView::of(&KeySet::one(key), &[], |_| true))
+    std::sync::Arc::new(ActorView::of(&LevelKeys::one(key), &[], |_| true))
 }
 
 /// A thing of key 10, read by this node's actor and by actor 2.
@@ -82,7 +82,7 @@ fn what_makes_a_rotation_due() {
 // spec/actors.md §2, §3: how each key stands, for each way successions meet
 #[test]
 fn how_an_actors_keys_stand() {
-    let set = |a, w, r| KeySet { admin: public(a), write: Some(public(w)), read: Some(public(r)) };
+    let set = |a, w, r| LevelKeys { admin: public(a), write: Some(public(w)), read: Some(public(r)) };
     let by = |n: u8, by: &[u8], gives| Succeeded { id: commit(n), by: by.iter().map(|k| aid(*k)).collect(), gives };
     let lower = |n, of: &[u8], w, r| by(n, of, Gives::Lower { write: public(w), read: Some(public(r)) });
     // a whole one replaces also what came lower of the set; one lower leaves the admin key
@@ -119,7 +119,7 @@ fn how_an_actors_keys_stand() {
         assert!(v.for_read(&aid(3)) && !v.for_read(&aid(2)) && !v.for_read(&aid(1)));
     }
     // one key for every level: a lower succession leaves it for admin alone
-    let v = ActorView::of(&KeySet::one(public(1)), &[lower(1, &[1], 22, 23)], |_| true);
+    let v = ActorView::of(&LevelKeys::one(public(1)), &[lower(1, &[1], 22, 23)], |_| true);
     assert_eq!(LEVELS.map(|l| v.current(l).clone()), [&[1][..], &[22], &[23]].map(aids));
     assert!(v.stands(Role::Write, &aid(1)) == Stands::Replaced && !v.old(&aid(1)));
 }
@@ -419,7 +419,7 @@ fn what_makes_an_actors_keys_due() {
         out: Option<ActorKeyId>,
         open: bool,
     }
-    let set = KeySet { admin: public(1), write: Some(public(2)), read: Some(public(3)) };
+    let set = LevelKeys { admin: public(1), write: Some(public(2)), read: Some(public(3)) };
     let base = || {
         let mut actors = plain_actors(&[50, 60, 61, 70]);
         actors.insert(tid(F), std::sync::Arc::new(ActorView::of(&set, &[], |_| true)));
@@ -481,7 +481,7 @@ fn an_actor_is_left_out_while_its_keys_lead_back() {
     let to = aids(&[21]);
     assert_eq!(judge(&seeds, &actors), (true, vec![SeedTo { key: aid(11), actor: tid(2), to }], vec![]), "a seal of the key it leads to, and none of one that replaces it");
     // nor one whose keys lead to another that came with the key
-    let set = KeySet { admin: public(1), write: Some(public(4)), read: None };
+    let set = LevelKeys { admin: public(1), write: Some(public(4)), read: None };
     let actors = Actors::from([(tid(1), std::sync::Arc::new(ActorView::of(&set, &[], |_| true))), (tid(2), view(2, &[], &[]))]);
     assert_eq!(judge(&seed(2, 2, &[(1, &[4])]), &actors).1.iter().map(|s| s.key).collect::<Vec<_>>(), [aid(4)]);
 }
@@ -490,7 +490,7 @@ fn an_actor_is_left_out_while_its_keys_lead_back() {
 #[test]
 fn a_seal_of_a_seed_needs_its_level() {
     use osis_schema::core_types::{SeedId, SeedSeal, Seeds};
-    let set = KeySet { admin: public(1), write: Some(public(2)), read: Some(public(3)) };
+    let set = LevelKeys { admin: public(1), write: Some(public(2)), read: Some(public(3)) };
     let actors = Actors::from([(tid(1), std::sync::Arc::new(ActorView::of(&set, &[], |_| true)))]);
     let seal = || SeedSeal { keys: aids(&[5]), sealed: osis_base::Value::Bytes(Vec::new()) };
     let seeds = Seeds { seals: [1, 2, 3, 9].map(|k| (SeedId { of: tid(1).into(), key: aid(k), to: tid(5).into() }, seal())).into(), ..Seeds::default() };

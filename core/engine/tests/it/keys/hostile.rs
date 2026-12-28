@@ -269,7 +269,7 @@ fn an_actor_that_nothing_seals_to() {
     let mut w = shared(4, &[("#1", Admin), ("#2", Write), ("#3", Read)]);
     let (t, me) = (w.is("t"), w.is("#1"));
     let k = osis_base::ActorKey::new([7; osis_base::SIGN_KEY_LEN], [0xff; osis_base::KEM_KEY_LEN]);
-    let bad = osis_base::CreationRecord::actor(osis_base::KeySet { admin: k, write: None, read: None }, [0; 32], [0; 32]);
+    let bad = osis_base::CreationRecord::actor(osis_base::LevelKeys { admin: k, write: None, read: None }, [0; 32], [0; 32]);
     w.nodes.iter_mut().for_each(|p| _ = p.engine.learn_records(vec![bad.clone()]).unwrap());
     w.nodes[1].engine.grant_by(&t, bad.tid(), &grant(Read), me).unwrap().unwrap();
     w.tell();

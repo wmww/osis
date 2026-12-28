@@ -7,7 +7,7 @@ use crate::{codec_enum, codec_struct};
 use crate::keys::Aspect;
 use crate::path::{Path, PathError, PathErrorKind};
 use crate::statics::CORE;
-use osis_base::{ActorKey, ActorKeyId, Ak, CommitId, CreationRecord, KeyId, KeySet, Ref, Role, Value, Time, Weak};
+use osis_base::{ActorKey, ActorKeyId, Ak, CommitId, CreationRecord, KeyId, LevelKeys, Ref, Role, Value, Time, Weak};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Role aspects (spec/data-model.md §9): fixed retention, spec/commits.md §2.
@@ -133,7 +133,7 @@ codec_struct! {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Gives {
     /// A whole set, signed for with admin keys.
-    Whole(KeySet),
+    Whole(LevelKeys),
     /// The keys for write and read, signed for with write keys; `read` `None`: that for write.
     Lower { write: ActorKey, read: Option<ActorKey> },
     /// None: the actor is closed, signed for with admin keys.
@@ -143,7 +143,7 @@ pub enum Gives {
 impl Succession {
     pub fn new(gives: Gives, told: Option<Vec<u8>>) -> Succession {
         let (admin, write, read) = match gives {
-            Gives::Whole(KeySet { admin, write, read }) => (Some(admin), write, read),
+            Gives::Whole(LevelKeys { admin, write, read }) => (Some(admin), write, read),
             Gives::Lower { write, read } => (None, Some(write), read),
             Gives::Nothing => (None, None, None),
         };
@@ -156,7 +156,7 @@ impl Succession {
             return None;
         }
         match (self.admin.clone(), self.write.clone(), self.read.clone()) {
-            (Some(admin), write, read) => Some(Gives::Whole(KeySet { admin, write, read })),
+            (Some(admin), write, read) => Some(Gives::Whole(LevelKeys { admin, write, read })),
             (None, Some(write), read) => Some(Gives::Lower { write, read }),
             (None, None, None) => Some(Gives::Nothing),
             (None, None, Some(_)) => None,

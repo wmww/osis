@@ -123,7 +123,7 @@ impl fmt::Debug for ActorKey {
 
 /// An actor's keys (spec/crypto.md §3 Key set). A level with no key of its own has that of the level above it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct KeySet {
+pub struct LevelKeys {
     pub admin: ActorKey,
     pub write: Option<ActorKey>,
     pub read: Option<ActorKey>,
@@ -133,10 +133,10 @@ const SET_ADMIN: i64 = 0;
 const SET_WRITE: i64 = 1;
 const SET_READ: i64 = 2;
 
-impl KeySet {
+impl LevelKeys {
     /// One key for every level.
-    pub fn one(key: ActorKey) -> KeySet {
-        KeySet { admin: key, write: None, read: None }
+    pub fn one(key: ActorKey) -> LevelKeys {
+        LevelKeys { admin: key, write: None, read: None }
     }
     /// The key of the level of `role`; sync, which has none, reads as read.
     pub fn at(&self, role: Role) -> &ActorKey {
@@ -159,11 +159,11 @@ impl KeySet {
         Value::Map(own.into_iter().filter_map(|(f, k)| Some((Value::Int(f), k?.to_value()))).collect())
     }
     /// Reads a `key_set`: no key in it twice, no other field.
-    pub fn from_value(v: &Value) -> Option<KeySet> {
+    pub fn from_value(v: &Value) -> Option<LevelKeys> {
         let Value::Map(m) = v else { return None };
         let key = |f: i64| m.get(&Value::Int(f)).map(|v| ActorKey::from_value(v).ok_or(())).transpose().ok();
-        let set = KeySet { admin: key(SET_ADMIN)??, write: key(SET_WRITE)?, read: key(SET_READ)? };
-        let (KeySet { admin, write, read }, n) = (&set, set.keys().count());
+        let set = LevelKeys { admin: key(SET_ADMIN)??, write: key(SET_WRITE)?, read: key(SET_READ)? };
+        let (LevelKeys { admin, write, read }, n) = (&set, set.keys().count());
         let twice = write.as_ref() == Some(admin) || read.as_ref() == Some(admin) || write.is_some() && write == read;
         (m.len() == n && !twice).then_some(set)
     }
@@ -229,7 +229,7 @@ pub struct CreationRecord {
 pub enum Origin {
     /// An actor: its first keys, and what commits it to the thing it is the actor of without naming it (`osis_crypto::actor_of`), or
     /// random bytes where it is of none.
-    Actor { keys: KeySet, of: [u8; 32] },
+    Actor { keys: LevelKeys, of: [u8; 32] },
     /// Any other thing: its mint admin, an actor (spec/permissions.md §1.3).
     MintedWith(Tid),
 }
@@ -246,7 +246,7 @@ impl CreationRecord {
         CreationRecord { origin: Origin::MintedWith(admin), nonce, expires: None }
     }
     /// An actor with these first keys and commitment `of`.
-    pub fn actor(keys: KeySet, of: [u8; 32], nonce: [u8; 32]) -> CreationRecord {
+    pub fn actor(keys: LevelKeys, of: [u8; 32], nonce: [u8; 32]) -> CreationRecord {
         CreationRecord { origin: Origin::Actor { keys, of }, nonce, expires: None }
     }
     /// The record's value; its canonical encoding is what the tid hashes.
@@ -274,7 +274,7 @@ impl CreationRecord {
         let of = m.get(&Value::Int(REC_OF));
         let origin = match (m.get(&Value::Int(REC_ADMIN)), m.get(&Value::Int(REC_KEYS))) {
             (Some(Value::Weak(admin)), None) if of.is_none() => Origin::MintedWith(*admin),
-            (None, Some(k)) => Origin::Actor { keys: KeySet::from_value(k)?, of: of?.as_array()? },
+            (None, Some(k)) => Origin::Actor { keys: LevelKeys::from_value(k)?, of: of?.as_array()? },
             _ => return None,
         };
         let expires = match m.get(&Value::Int(REC_EXPIRES)) {
@@ -316,7 +316,7 @@ impl CreationRecord {
         }
     }
     /// An actor's first keys; `None`: the thing is no actor.
-    pub fn keys(&self) -> Option<&KeySet> {
+    pub fn keys(&self) -> Option<&LevelKeys> {
         match &self.origin {
             Origin::MintedWith(_) => None,
             Origin::Actor { keys, .. } => Some(keys),
@@ -722,8 +722,8 @@ mod tests {
     fn creation_record_bytes() {
         let (admin, nonce, of) = ("07".repeat(24), "01".repeat(32), "02".repeat(32));
         let thing = CreationRecord::with_admin(Tid::from_bytes([7; 24]), [1; 32]);
-        let one = CreationRecord::actor(KeySet::one(key(9)), [2; 32], [1; 32]);
-        let three = CreationRecord::actor(KeySet { admin: key(9), write: Some(key(8)), read: Some(key(7)) }, [2; 32], [1; 32]);
+        let one = CreationRecord::actor(LevelKeys::one(key(9)), [2; 32], [1; 32]);
+        let three = CreationRecord::actor(LevelKeys { admin: key(9), write: Some(key(8)), read: Some(key(7)) }, [2; 32], [1; 32]);
         for (rec, bytes) in [
             (thing.clone(), format!("a2 00 d90655 5818{admin} 02 5820{nonce}")),
             (CreationRecord { expires: Some(5), ..thing }, format!("a3 00 d90655 5818{admin} 02 5820{nonce} 03 05")),
@@ -750,14 +750,14 @@ mod tests {
         };
         let set = |f: i64, v: Value| with(&|m| { m.insert(Value::Int(f), v.clone()); });
         assert!(set(REC_EXPIRES, Value::Int(0)));
-        assert!(!set(REC_KEYS, KeySet::one(key(9)).to_value()), "both");
+        assert!(!set(REC_KEYS, LevelKeys::one(key(9)).to_value()), "both");
         assert!(!with(&|m| { m.remove(&Value::Int(REC_ADMIN)); }), "neither");
         for (f, v) in [(REC_NONCE, Value::Bytes(vec![1; 31])), (REC_EXPIRES, Value::Int(-1)), (REC_EXPIRES, Value::Bool(true)), (5, Value::Int(0)), (REC_OF, Value::Bytes(vec![2; 32])), (REC_ADMIN, Value::Int(0))] {
             assert!(!set(f, v.clone()), "{f} {v:?}");
         }
-        assert!(!with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEYS), KeySet::one(key(9)).to_value()); m.insert(Value::Int(REC_OF), Value::Bytes(vec![2; 32])); m.insert(Value::Int(REC_EXPIRES), Value::Int(1)); }), "an actor that expires");
+        assert!(!with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEYS), LevelKeys::one(key(9)).to_value()); m.insert(Value::Int(REC_OF), Value::Bytes(vec![2; 32])); m.insert(Value::Int(REC_EXPIRES), Value::Int(1)); }), "an actor that expires");
         let keys = |v: Value| with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEYS), v.clone()); m.insert(Value::Int(REC_OF), Value::Bytes(vec![2; 32])); });
-        assert!(!with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEYS), KeySet::one(key(9)).to_value()); }), "an actor of no commitment");
+        assert!(!with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEYS), LevelKeys::one(key(9)).to_value()); }), "an actor of no commitment");
         let set = |ks: &[(i64, Value)]| keys(Value::Map(ks.iter().map(|(f, k)| (Value::Int(*f), k.clone())).collect()));
         let [a, b, c] = [9, 8, 7].map(|n| key(n).to_value());
         assert!(set(&[(0, a.clone())]) && set(&[(0, a.clone()), (2, b.clone())]) && set(&[(0, a.clone()), (1, b.clone()), (2, c.clone())]));
@@ -775,12 +775,12 @@ mod tests {
     // spec/crypto.md §3 Key set: a level with no key of its own has that of the level above
     #[test]
     fn a_level_has_the_key_above() {
-        let at = |s: &KeySet| [Role::Admin, Role::Write, Role::Read].map(|r| s.at(r).clone());
-        let one = KeySet::one(key(1));
+        let at = |s: &LevelKeys| [Role::Admin, Role::Write, Role::Read].map(|r| s.at(r).clone());
+        let one = LevelKeys::one(key(1));
         assert_eq!(at(&one), [1, 1, 1].map(key));
-        assert_eq!(at(&KeySet { write: Some(key(2)), ..one.clone() }), [1, 2, 2].map(key));
-        assert_eq!(at(&KeySet { read: Some(key(3)), ..one.clone() }), [1, 1, 3].map(key));
-        let all = KeySet { write: Some(key(2)), read: Some(key(3)), ..one };
+        assert_eq!(at(&LevelKeys { write: Some(key(2)), ..one.clone() }), [1, 2, 2].map(key));
+        assert_eq!(at(&LevelKeys { read: Some(key(3)), ..one.clone() }), [1, 1, 3].map(key));
+        let all = LevelKeys { write: Some(key(2)), read: Some(key(3)), ..one };
         assert_eq!(all.keys().map(|(r, k)| (r, k.clone())).collect::<Vec<_>>(), [(Role::Admin, key(1)), (Role::Write, key(2)), (Role::Read, key(3))]);
     }
 

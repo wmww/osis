@@ -4,7 +4,7 @@
 use super::generated_header;
 use crate::file::{Record, VecFile};
 use crate::hex;
-use osis_base::{ActorKeyId, CreationRecord, KeyId, KeySet, Limits, Role, Tid, Value, Time, Weak, decode, encode};
+use osis_base::{ActorKeyId, CreationRecord, KeyId, LevelKeys, Limits, Role, Tid, Value, Time, Weak, decode, encode};
 use osis_schema::core_types::*;
 use osis_schema::{RawKey, Schema, Type, core_schema, validate_write};
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,11 +34,11 @@ fn samples() -> Vec<(&'static str, &'static str, Value)> {
         seals: BTreeMap::from([(seal_to(weak(13)), sealed()), (seal_to(Weak(Tid::PUBLIC)), Value::Bytes(vec![16; 32]))]),
         history: BTreeMap::from([(key(1), HistoryEntry { nonce: [7; 16], roles: BTreeSet::from([key(7)]), sealed: vec![17; 64] })]),
     };
-    let succession = Succession::new(Gives::Whole(KeySet { admin: public(20), write: Some(public(21)), read: Some(public(22)) }), Some(vec![23; 60]));
+    let succession = Succession::new(Gives::Whole(LevelKeys { admin: public(20), write: Some(public(21)), read: Some(public(22)) }), Some(vec![23; 60]));
     let hidden = |n| Hidden::from([(key(1), vec![n; 60])]);
     vec![
         ("created thing", "created.0", CREATED.encode(&CreationRecord::with_admin(tid(1), [2; 32]))),
-        ("created actor", "created.0", CREATED.encode(&CreationRecord::actor(KeySet::one(public(3)), [7; 32], [4; 32]))),
+        ("created actor", "created.0", CREATED.encode(&CreationRecord::actor(LevelKeys::one(public(3)), [7; 32], [4; 32]))),
         ("grants", "roles.0", ROLES.encode(&grants)),
         ("actors", "actor.0", ACTOR.encode(&hidden(24))),
         ("seeds", "seeds.0", SEEDS.encode(&hidden(25))),

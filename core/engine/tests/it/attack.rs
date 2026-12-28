@@ -4,7 +4,7 @@
 
 use crate::common::world::World;
 use crate::common::*;
-use osis_base::{ActorKeyId, CommitId, CreationRecord, KeySet, Role, Tid, Ts, Value};
+use osis_base::{ActorKeyId, CommitId, CreationRecord, LevelKeys, Role, Tid, Ts, Value};
 use osis_commit::{AspectWrite, CommitBlob, CommitBuilder, Form, Kind, writer_ctx};
 use osis_crdt::{Delta, Op, PathOp, Writer, encode_delta};
 use osis_engine::Mutation;
@@ -90,7 +90,7 @@ impl Forger {
 
     fn whole(&mut self, by: &ActingKeys, at: u64) -> (Package, ActingKeys) {
         let k = self.fresh();
-        (self.succession(by, at, ct::Gives::Whole(KeySet { admin: k.key().clone(), write: None, read: None })), ActingKeys::new(by.by().actor, [k]).unwrap())
+        (self.succession(by, at, ct::Gives::Whole(LevelKeys { admin: k.key().clone(), write: None, read: None })), ActingKeys::new(by.by().actor, [k]).unwrap())
     }
 }
 

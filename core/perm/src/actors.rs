@@ -5,7 +5,7 @@
 //! successions held. Which of rivals a node goes by reads its trust and whom it sees to be out (`Unit::go_by`).
 
 use osis_base::flat::{Map, Set};
-use osis_base::{ActorKeyId, CommitId, KeySet, Role, Tid, Ts};
+use osis_base::{ActorKeyId, CommitId, LevelKeys, Role, Tid, Ts};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -22,7 +22,7 @@ impl Keys {
     pub fn one(k: ActorKeyId) -> Keys {
         Keys { admin: Some(k), write: k, read: k }
     }
-    pub fn of(s: &KeySet) -> Keys {
+    pub fn of(s: &LevelKeys) -> Keys {
         Keys { admin: Some(s.at(Role::Admin).id()), write: s.at(Role::Write).id(), read: s.at(Role::Read).id() }
     }
     fn all(&self) -> impl Iterator<Item = ActorKeyId> {

@@ -36,7 +36,7 @@ fn fixed_lengths_and_unknown_cases() {
     assert_eq!(e.kind, PathErrorKind::UnknownCase(9));
     assert_eq!(e.path, p![osis_schema::osis_base::Weak(tid(1)), FieldId(0)]);
     // created.0: an unknown case of an actor's key parks; both admin and keys is bad input.
-    let rec = CreationRecord::actor(osis_base::KeySet::one(osis_base::ActorKey::new([3; osis_base::SIGN_KEY_LEN], [5; osis_base::KEM_KEY_LEN])), [6; 32], [4; 32]).to_value();
+    let rec = CreationRecord::actor(osis_base::LevelKeys::one(osis_base::ActorKey::new([3; osis_base::SIGN_KEY_LEN], [5; osis_base::KEM_KEY_LEN])), [6; 32], [4; 32]).to_value();
     let Value::Map(mut f) = rec else { panic!() };
     let known = f.get(&Value::Int(1)).unwrap().clone();
     let later = Value::Map([(Value::Int(0), key(7, 40))].into_iter().collect());
@@ -55,7 +55,7 @@ fn fixed_lengths_and_unknown_cases() {
 fn what_a_succession_gives() {
     let key = |n| osis_base::ActorKey::new([n; osis_base::SIGN_KEY_LEN], [n; osis_base::KEM_KEY_LEN]);
     let (a, b, c) = (key(1), key(2), key(3));
-    let set = |write, read| osis_base::KeySet { admin: a.clone(), write, read };
+    let set = |write, read| osis_base::LevelKeys { admin: a.clone(), write, read };
     for gives in [Gives::Whole(set(None, None)), Gives::Whole(set(None, Some(b.clone()))), Gives::Whole(set(Some(b.clone()), Some(c.clone()))), Gives::Lower { write: b.clone(), read: None }, Gives::Lower { write: b.clone(), read: Some(c.clone()) }, Gives::Nothing] {
         let s = Succession::new(gives.clone(), Some(vec![1]));
         assert_eq!(SUCCESSION.decode(&SUCCESSION.encode(&s)).unwrap().gives(), Some(gives));

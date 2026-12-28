@@ -326,7 +326,7 @@ impl Engine {
         let level = if lower { osis_base::Role::Write } else { osis_base::Role::Admin };
         let by = self.core.acting_keys(&f, level).ok_or(Error::NotActor(f))?;
         let key = self.run(|tx| Ok(osis_crypto::ActorSecret::from_seed(&osis_crypto::Secret32::random(&mut *tx.rng)).key().clone()))?;
-        let gives = if lower { Gives::Lower { write: key, read: None } } else { Gives::Whole(osis_base::KeySet { admin: key, write: None, read: None }) };
+        let gives = if lower { Gives::Lower { write: key, read: None } } else { Gives::Whole(osis_base::LevelKeys { admin: key, write: None, read: None }) };
         let mut m = crate::Mutation::new();
         m.set(f, &SUCCESSION, &Succession::new(gives, None))?;
         m.head = Some(osis_commit::RoleHead { basis: names.to_vec(), ..Default::default() });

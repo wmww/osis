@@ -53,11 +53,11 @@ pub fn thing() -> VecFile {
 /// Records of actors, by the seeds of their first keys (admin, write, read, where each has its own): with one key, with three,
 /// and a link's, whose one seed gives the nonce too.
 pub fn key() -> VecFile {
-    use osis_base::KeySet;
+    use osis_base::LevelKeys;
     let seed = |n: u8| osis_crypto::Secret32::from_bytes([n; 32]);
     let public = |n: u8| osis_crypto::ActorSecret::from_seed(&seed(n)).key().clone();
-    let one = CreationRecord::actor(KeySet::one(public(3)), [7; 32], [4; 32]);
-    let three = CreationRecord::actor(KeySet { admin: public(3), write: Some(public(5)), read: Some(public(6)) }, [7; 32], [4; 32]);
+    let one = CreationRecord::actor(LevelKeys::one(public(3)), [7; 32], [4; 32]);
+    let three = CreationRecord::actor(LevelKeys { admin: public(3), write: Some(public(5)), read: Some(public(6)) }, [7; 32], [4; 32]);
     let link = osis_blob::ShareLink::actor(&seed(3)).1;
     let mut cases = Vec::new();
     for (name, seeds, rec) in [("an actor of one key", vec![3], one), ("an actor of three keys", vec![3, 5, 6], three), ("a link's actor", vec![3], link)] {

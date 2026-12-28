@@ -2,7 +2,7 @@
 
 use super::{at, commit, said};
 use crate::{ActorView, Actors, Behind, Earlier, Found, Grants, KeyWriter, Made, Readers, Ring, Said, Seal, SeedSeals, SeedTo, Succeeded, ThingKeys, derived_id, due, granted, hide, missing, rest, take_seeds, well_formed};
-use osis_base::{ActorKey, KeyId, KeySet, Role, Tid, Weak};
+use osis_base::{ActorKey, KeyId, LevelKeys, Role, Tid, Weak};
 use osis_crypto::{ActorSecret, Secret32, SeededRng};
 use osis_schema::core_types::{ActorNames, Gives, Keys, Secrets, Seeds};
 use proptest::prelude::*;
@@ -27,8 +27,8 @@ fn ring_of(n: u8) -> Ring {
     r.act_as(&tid(n), secret(n));
     r
 }
-fn one(key: &ActorKey) -> KeySet {
-    KeySet::one(key.clone())
+fn one(key: &ActorKey) -> LevelKeys {
+    LevelKeys::one(key.clone())
 }
 
 /// X's parts as every node holds them, with one writer's ring.
@@ -271,7 +271,7 @@ fn a_key_nothing_carries_is_added_to_the_history() {
 
 /// F with its first set, the seeds of it sealed on the thing behind it to admin 0, writer 5 and reader 6.
 struct Account {
-    first: KeySet,
+    first: LevelKeys,
     successions: Vec<Succeeded>,
     roles: BTreeMap<Tid, Role>,
     actors: Actors,
@@ -283,7 +283,7 @@ struct Account {
 impl Account {
     fn new(rng: &mut SeededRng) -> Account {
         let [a, w, r] = [15, 16, 17].map(secret);
-        let first = KeySet { admin: a.key().clone(), write: Some(w.key().clone()), read: Some(r.key().clone()) };
+        let first = LevelKeys { admin: a.key().clone(), write: Some(w.key().clone()), read: Some(r.key().clone()) };
         let mut out = Account { first, successions: Vec::new(), roles: [(tid(0), Role::Admin), (tid(5), Role::Write), (tid(6), Role::Read)].into(), actors: Scene::new().actors, parts: Vec::new(), rings: [0, 5, 6, 7].map(|n| (n, ring_of(n))).into() };
         out.view();
         [a, w, r].into_iter().for_each(|k| out.rings.get_mut(&0).unwrap().act_as(&F, k));
