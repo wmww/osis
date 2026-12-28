@@ -208,7 +208,7 @@ fn pushed(w: &World, ids: &[Id]) -> (World, BTreeMap<Id, Id>) {
         let c = &w.commits[i];
         let mut kind = c.kind.clone();
         match &mut kind {
-            Kind::Grant { frontier: l, .. } | Kind::Vouch { list: l, .. } | Kind::Cover { carries: l } => *l = l.iter().map(|j| map[j]).collect(),
+            Kind::Grant { list: l, .. } | Kind::Vouch { list: l, .. } | Kind::Cover { carries: l } => *l = l.iter().map(|j| map[j]).collect(),
             _ => {}
         }
         out.put(c.key, c.author, c.ts, &c.path, c.on, kind, &c.direct);
@@ -248,13 +248,13 @@ pub fn as_self_revokes(w: &World) -> Option<(World, View)> {
     // on the grants it ends, so a write on such a grant names the self-revoke of it (else a
     // lowering of it would put the self-revoke in question, finding 14)
     for i in 0..w.commits.len() {
-        let Kind::Grant { frontier, .. } = &w.commits[i].kind else { continue };
+        let Kind::Grant { list, .. } = &w.commits[i].kind else { continue };
         let ends = |j: Id| w.sets(i) == rw.sets(j);
-        let named: Vec<Id> = extra.iter().flat_map(|(c, js)| js.iter().copied().filter(move |&j| frontier.iter().any(|&e| w.names(e, *c)) || ends(j))).collect();
+        let named: Vec<Id> = extra.iter().flat_map(|(c, js)| js.iter().copied().filter(move |&j| list.iter().any(|&e| w.names(e, *c)) || ends(j))).collect();
         if named.is_empty() {
             continue;
         }
-        let mut f = frontier.clone();
+        let mut f = list.clone();
         f.extend(named);
         rw.edit(i, |k| k.listing(f));
     }

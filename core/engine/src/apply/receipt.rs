@@ -1,30 +1,30 @@
 //! Receipts (spec/validity.md §1.7 Words, notes/revoking.md): what a lowering's
-//! frontier lists, by commit ID only. A held commit counts as received at its meta's receipt
+//! list names, by commit ID only. A held commit counts as received at its meta's receipt
 //! time. Pending and parked commits are not received; snapshot frontiers and `Absorbed` are no
 //! receipts (spec/crdt.md §8).
 
 use crate::engine::{Core, Engine};
 use crate::error::Result;
 use osis_base::{Ak, CommitId, Tid, Time};
-use osis_schema::core_types::{Frontier, is_role_class};
+use osis_schema::core_types::{CommitList, is_role_class};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Engine {
-    /// The frontier a lowering stamped now must embed (spec/validity.md §1.7 Words), by commit ID:
+    /// The list a lowering stamped now must embed (spec/validity.md §1.7 Words), by commit ID:
     /// per aspect the scope puts in question and per lowered node, that node's commits this
     /// node received by `as_of` (at their meta's receipt time; bodies held, dropped or compacted
     /// alike; memory commits as durable ones, a forgotten one not received); and, where it falls
     /// below write, its held commits acting for that thing; and every purge request whose right
     /// may rest on a role it puts in question (`retention::requests_resting_on`). This node's own receipts only. A lowering stamps it as
-    /// of now; an earlier `as_of` gives the frontier as of then.
-    pub fn frontier(&mut self, scope: &LoweringScope, as_of: Time) -> Result<Frontier> {
-        Ok(self.frontier_and_requests(scope, as_of)?.0)
+    /// of now; an earlier `as_of` gives the list as of then.
+    pub fn list(&mut self, scope: &LoweringScope, as_of: Time) -> Result<CommitList> {
+        Ok(self.list_and_requests(scope, as_of)?.0)
     }
 
-    /// `frontier_and_requests` fitted to the list bound (`fit`): what is left out of content the
+    /// `list_and_requests` fitted to the list bound (`fit`): what is left out of content the
     /// lowerer's own vouches name instead.
-    pub(crate) fn frontier_fitted(&mut self, scope: &LoweringScope, as_of: Time, keep: &BTreeSet<CommitId>) -> Result<Frontier> {
-        let (mut f, content, requests) = self.frontier_and_requests(scope, as_of)?;
+    pub(crate) fn list_fitted(&mut self, scope: &LoweringScope, as_of: Time, keep: &BTreeSet<CommitId>) -> Result<CommitList> {
+        let (mut f, content, requests) = self.list_and_requests(scope, as_of)?;
         f.commits.extend(keep.iter().copied());
         let out: Vec<CommitId> = content.into_iter().chain(requests).filter(|c| !keep.contains(c)).collect();
         fit(&mut f, &out, self.core.faults.list_bound.unwrap_or(osis_commit::MAX_LIST_BYTES));
@@ -52,13 +52,13 @@ impl Engine {
         aspects
     }
 
-    /// The lowerer's own cover (spec/validity.md §1.7, Own cover): the frontier lists every
+    /// The lowerer's own cover (spec/validity.md §1.7, Own cover): the list names every
     /// received commit of the lowered nodes this node still holds, so only what it no longer
     /// holds the ID of needs another word. For each aspect `scope` puts in question whose state
     /// holds a live write of a lowered node that stands only through a cover (a session write
     /// of the node, or a commit-form write, whose commit is not held here: forgotten under a
     /// cover, or never received), this node writes a fresh snapshot from its whole
-    /// state, which the frontier names. An aspect this node may not snapshot writes none.
+    /// state, which the list names. An aspect this node may not snapshot writes none.
     pub(crate) fn own_cover(&mut self, scope: &LoweringScope) -> Result<BTreeSet<CommitId>> {
         let mut by_aspect: BTreeMap<(Tid, Ak), BTreeSet<Tid>> = BTreeMap::new();
         for (node, t, ak) in self.scope_aspects(scope) {
@@ -83,14 +83,14 @@ impl Engine {
         })
     }
 
-    /// `frontier`, the plain-content commits it lists (received last
+    /// `list`, the plain-content commits it lists (received last
     /// first) and the requests it lists (received last first): what `fit` leaves out when it is
     /// over the list bound, in that order.
-    pub(crate) fn frontier_and_requests(&mut self, scope: &LoweringScope, as_of: Time) -> Result<(Frontier, Vec<CommitId>, Vec<CommitId>)> {
+    pub(crate) fn list_and_requests(&mut self, scope: &LoweringScope, as_of: Time) -> Result<(CommitList, Vec<CommitId>, Vec<CommitId>)> {
         let admin_class = |ak: &Ak| is_role_class(ak.as_str()) || ak.admin_only();
         let aspects = self.scope_aspects(scope);
         self.run(|tx| {
-            let mut f = Frontier::default();
+            let mut f = CommitList::default();
             // (received, commit) of the plain-content commits
             let mut content: Vec<(std::cmp::Reverse<u64>, CommitId)> = Vec::new();
             for (node, t, ak) in aspects.iter().cloned() {
@@ -105,7 +105,7 @@ impl Engine {
                     }
                 }
             }
-            // a request's right ends with the role unless the frontier lists it (spec/history.md
+            // a request's right ends with the role unless the list names it (spec/history.md
             // §2): one this node received stays rightful, whatever became of its body and on
             // whatever aspect its own delta lies
             let mut requests = Vec::new();
@@ -151,14 +151,14 @@ impl Engine {
     }
 }
 
-/// Leaves out of frontier `f` as many of `out` (in order) as it takes to fit `max` encoded bytes
+/// Leaves out of list `f` as many of `out` (in order) as it takes to fit `max` encoded bytes
 /// (spec/validity.md §1.7 Words): first the plain-content commits received last, which the
 /// lowerer's own vouches name instead (`flows::vouches`), then the purge requests received last, so
 /// that requests never make an actor impossible to lower (a
 /// hostile actor's flood is what it received last). What is over `max` without them stays over:
 /// `build` refuses it.
-pub(crate) fn fit(f: &mut Frontier, out: &[CommitId], max: usize) {
-    let size = |f: &Frontier| osis_base::cbor::encoded_len(&osis_schema::Codec::to_value(f));
+pub(crate) fn fit(f: &mut CommitList, out: &[CommitId], max: usize) {
+    let size = |f: &CommitList| osis_base::cbor::encoded_len(&osis_schema::Codec::to_value(f));
     let each = osis_base::cbor::encoded_len(&osis_base::Value::bytes(&[0u8; 32]));
     let mut left = out.iter();
     let mut now = size(f);
@@ -179,19 +179,19 @@ mod tests {
     // spec/validity.md §1.7 Words: over the bound the requests received last go first, never another
     // listed commit; with none left it stays over, for `build` to refuse.
     #[test]
-    fn frontier_over_the_bound_leaves_out_requests() {
+    fn a_list_over_the_bound_leaves_out_requests() {
         let id = |i: u32| {
             let mut b = [0u8; 32];
             b[..4].copy_from_slice(&i.to_be_bytes());
             CommitId(b)
         };
-        let size = |f: &Frontier| osis_base::cbor::encoded_len(&osis_schema::Codec::to_value(f));
-        let all = Frontier { commits: (0..2000).map(id).collect() };
+        let size = |f: &CommitList| osis_base::cbor::encoded_len(&osis_schema::Codec::to_value(f));
+        let all = CommitList { commits: (0..2000).map(id).collect() };
         let requests: Vec<CommitId> = (1000..2000).rev().map(id).collect();
         let mut f = all.clone();
         fit(&mut f, &requests, size(&all));
         assert_eq!(f, all, "it fits");
-        let max = size(&Frontier { commits: (0..1500).map(id).collect() });
+        let max = size(&CommitList { commits: (0..1500).map(id).collect() });
         fit(&mut f, &requests, max);
         assert!(size(&f) <= max);
         assert_eq!(f.commits, (0..1500).map(id).collect::<BTreeSet<_>>(), "the oldest requests stay");
@@ -204,9 +204,9 @@ mod tests {
 /// grants write (`scope_of`).
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct LoweringScope {
-    /// Author -> things whose role-class and admin-only aspects the frontier lists its commits on.
+    /// Author -> things whose role-class and admin-only aspects the list names its commits on.
     pub roles: BTreeMap<Tid, BTreeSet<Tid>>,
-    /// Author -> things on whose every aspect the frontier lists its commits.
+    /// Author -> things on whose every aspect the list names its commits.
     pub content: BTreeMap<Tid, BTreeSet<Tid>>,
 }
 
@@ -215,7 +215,7 @@ pub struct LoweringScope {
 /// the things they write (a grant-class part by its path, a delta along it:
 /// `osis_perm::paths::Paths::resting`). Of those not held (forgotten under a cover, or never
 /// received: Own cover), who could have signed one and where: whatever reaches the actor by held
-/// grants and records, on whatever the target reaches. The frontier lists each author's received
+/// grants and records, on whatever the target reaches. The list names each author's received
 /// commits on those things: every commit resting on the grants, and those of the same authors
 /// there along other paths, which a list names to no effect.
 ///

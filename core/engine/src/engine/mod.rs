@@ -210,12 +210,12 @@ pub struct View {
     /// thing whose path is not known is judged invalid. `None` where the path is in the clear.
     pub paths: Option<Arc<Decided>>,
     /// A memory commit (the ephemeral marker): held in memory, never durable to node-sync,
-    /// receipts or lowering frontiers.
+    /// receipts or lowerings' lists.
     pub memory: bool,
     pub aspects: Vec<AspectView>,
-    /// A role commit's frontier (`validity::header_frontier`; perm's adaptation reads it
+    /// A role commit's list (`validity::header_list`; perm's adaptation reads it
     /// for lowerings); `None` on other kinds.
-    pub frontier: Option<Arc<osis_perm::Frontier>>,
+    pub list: Option<Arc<osis_perm::CommitList>>,
     /// It carries a request, a purge or a release (`Header::purge`; `retention::lasting`).
     pub purges: bool,
     /// The header's own-cover marker (spec/wire.md §4 field 12; `retention::others_own_cover`).
@@ -254,7 +254,7 @@ impl View {
             paths,
             memory: h.ephemeral.is_some(),
             aspects: h.aspects.iter().map(|a| AspectView { tid: a.tid, ak: a.ak.clone(), lo: a.lo, hi: a.hi, replaces: a.replaces, original_floor: a.original_floor }).collect(),
-            frontier: if h.kind == osis_commit::Kind::Role { crate::apply::validity::header_frontier(h) } else { None },
+            list: if h.kind == osis_commit::Kind::Role { crate::apply::validity::header_list(h) } else { None },
             purges: !h.purge.is_empty(),
             own_cover: h.own_cover,
             names: h.role.iter().flat_map(|r| r.names()).copied().collect(),

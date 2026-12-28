@@ -18,7 +18,7 @@ mod shapes;
 use crate::common::{seeded, sharded};
 use osis_base::{Ak, CommitId, Actor, Role, KeyActorId, Tid, Ts, Time};
 use osis_perm::paths::{Commit, Content, Delta, DeltaClass, GrantWrite, Key, Part, PartKind, Paths, Right, Side, Verdict};
-use osis_perm::{Grant, Frontier, WriteId};
+use osis_perm::{Grant, CommitList, WriteId};
 use roles_model::paths::loops;
 use roles_model::paths::{self as m, Id, Kind, Rules, Thing, TinyKind, View, World};
 use std::collections::{BTreeMap, BTreeSet};
@@ -80,8 +80,8 @@ pub fn model_cid(w: &World, i: Id) -> CommitId {
 }
 
 /// A list naming `l`.
-pub fn ids(l: &[u64]) -> Frontier {
-    Frontier::new(l.iter().map(|&c| cid(c)))
+pub fn ids(l: &[u64]) -> CommitList {
+    CommitList::new(l.iter().map(|&c| cid(c)))
 }
 
 /// A part on `on` along `path`.
@@ -91,7 +91,7 @@ pub fn part(on: u32, path: &[u32], kind: PartKind) -> Part {
 
 /// A write of `actor`'s grant, with a list or none.
 pub fn grant(on: u32, path: &[u32], actor: impl Into<Actor>, value: Option<Grant>, list: Option<&[u64]>) -> Part {
-    part(on, path, PartKind::Grant(GrantWrite { actor: actor.into(), value, frontier: list.map(ids) }))
+    part(on, path, PartKind::Grant(GrantWrite { actor: actor.into(), value, list: list.map(ids) }))
 }
 
 /// A delta of `aspect`, its purge author the author.
@@ -122,7 +122,7 @@ fn role(r: roles_model::Role) -> Option<Role> {
 /// destruction on `created.0`), covers its snapshots, vouches on `vouches.0`.
 fn delta(w: &World, i: Id) -> Delta {
     let k = &w.commits[i];
-    let ids = |s: &m::Set| Frontier::new(s.iter().map(|&j| model_cid(w, j)));
+    let ids = |s: &m::Set| CommitList::new(s.iter().map(|&j| model_cid(w, j)));
     let (aspect, class) = match &k.kind {
         Kind::Content => ("doc.0", DeltaClass::Plain),
         Kind::Purge { names } => {
@@ -137,7 +137,7 @@ fn delta(w: &World, i: Id) -> Delta {
 }
 
 /// A world as one node's input: its held parts, commits by the model's commit ID, each
-/// part's frontier cut to the leaves the node sees; and the model part each `WriteId` is.
+/// part's list cut to the leaves the node sees; and the model part each `WriteId` is.
 pub struct Input {
     pub records: BTreeMap<Tid, Actor>,
     pub commits: Vec<Commit>,
@@ -172,10 +172,10 @@ pub fn input(w: &World, v: &View) -> Input {
             ids.insert(i, WriteId(cid(c as u64), n as u32));
             let k = &w.commits[i];
             let kind = match &k.kind {
-                Kind::Grant { actor, role: r, frontier, may_grant } => {
+                Kind::Grant { actor, role: r, list, may_grant } => {
                     let value = role(*r).map(|v| Grant { role: v, may_grant: *may_grant, floor: None });
-                    let frontier = (!w.unlisted.contains(&i)).then(|| Frontier::new(frontier.iter().map(|&j| model_cid(w, j))));
-                    PartKind::Grant(GrantWrite { actor: self::actor(*actor), value, frontier })
+                    let list = (!w.unlisted.contains(&i)).then(|| CommitList::new(list.iter().map(|&j| model_cid(w, j))));
+                    PartKind::Grant(GrantWrite { actor: self::actor(*actor), value, list })
                 }
                 Kind::Close => PartKind::Close,
                 Kind::Make => PartKind::Delta(made::makes()),

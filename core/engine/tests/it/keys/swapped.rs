@@ -224,11 +224,11 @@ fn in_an_edit_of_a_signal() {
 fn in_a_vouch() {
     names_every_id_in(|w, t, m| {
         let g = w.things["G"];
-        let ends = |b: &CommitBlob| b.header.frontier.is_some();
+        let ends = |b: &CommitBlob| b.header.list.is_some();
         let of = |on: Tid, role: bool| w.made.iter().rev().map(|p| CommitBlob::decode(&p.bytes).unwrap()).find(|b| b.header.aspects[0].tid == on && ends(b) == role).unwrap().id();
         let op = osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Bytes(of(g, true).0.to_vec())) };
         m.op(t, &ct::VOUCHES, op).unwrap();
-        m.frontier(osis_engine::Frontier::new([of(t, false), of(g, false)]));
+        m.list(osis_engine::CommitList::new([of(t, false), of(g, false)]));
     });
 }
 

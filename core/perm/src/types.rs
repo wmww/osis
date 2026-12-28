@@ -49,23 +49,23 @@ pub fn lowers(new: Option<&Grant>, old: Option<&Grant>) -> bool {
     }
 }
 
-/// What a lowerer had received (spec/validity.md §1.7; spec/data-model.md §9 `frontier`):
+/// What a lowerer had received (spec/validity.md §1.7; spec/data-model.md §9 `list`):
 /// commit IDs of the commits resting on the lowered hop that the lowerer received,
 /// ascending and distinct (shared with the header that carried them: 32 B an ID).
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
-pub struct Frontier(Arc<[CommitId]>);
+pub struct CommitList(Arc<[CommitId]>);
 
-impl Frontier {
-    /// The frontier of `ids`, in any order.
-    pub fn new(ids: impl IntoIterator<Item = CommitId>) -> Frontier {
+impl CommitList {
+    /// The list of `ids`, in any order.
+    pub fn new(ids: impl IntoIterator<Item = CommitId>) -> CommitList {
         let ids: BTreeSet<CommitId> = ids.into_iter().collect();
-        Frontier(ids.into_iter().collect())
+        CommitList(ids.into_iter().collect())
     }
 
-    /// The frontier of `ids`, ascending and distinct already (a header's).
-    pub fn of_sorted(ids: Arc<[CommitId]>) -> Frontier {
-        debug_assert!(ids.is_sorted_by(|a, b| a < b), "frontier IDs ascending and distinct");
-        Frontier(ids)
+    /// The list of `ids`, ascending and distinct already (a header's).
+    pub fn of_sorted(ids: Arc<[CommitId]>) -> CommitList {
+        debug_assert!(ids.is_sorted_by(|a, b| a < b), "list IDs ascending and distinct");
+        CommitList(ids)
     }
 
     /// Its commit IDs, ascending.
@@ -78,7 +78,7 @@ impl Frontier {
         self.0.clone()
     }
 
-    /// Whether the frontier covers the writes of `commit`: it lists the commit's ID.
+    /// Whether the list covers the writes of `commit`: it lists the commit's ID.
     pub fn covers(&self, commit: &CommitId) -> bool {
         self.0.binary_search(commit).is_ok()
     }
@@ -108,9 +108,9 @@ pub struct RoleCommit {
     /// `Path`).
     pub listed: Vec<Tid>,
     pub direct: osis_base::format::PathMarks,
-    /// Its frontier (an explicit lowering's list, spec/validity.md §1.7), resolved from its
+    /// Its list (an explicit lowering's, spec/validity.md §1.7), resolved from its
     /// link if large.
-    pub frontier: Option<Arc<Frontier>>,
+    pub list: Option<Arc<CommitList>>,
     pub ops: Vec<GrantOp>,
 }
 

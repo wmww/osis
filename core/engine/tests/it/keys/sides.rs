@@ -596,12 +596,12 @@ fn a_revoke_by_one_lowered_before_makes_a_key_that_counts() {
 fn a_thing_left_with_no_current_key_gets_one() {
     let (mut w, all) = lowered_and_raised();
     let (t, zero) = (w.things["t"], w.actor("#0"));
-    let lowering = |w: &World, c: &CommitId| w.nodes[1].engine.header(c).unwrap().frontier.is_some();
+    let lowering = |w: &World, c: &CommitId| w.nodes[1].engine.header(c).unwrap().list.is_some();
     let list: BTreeSet<CommitId> = all.iter().filter(|c| !lowering(&w, c)).copied().collect();
     assert_eq!(list.len() + 1, all.len());
     let mut m = Mutation::new();
     m.op(t, &ct::ROLES, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(osis_schema::Codec::to_value(&zero))], op: osis_crdt::Op::Put(osis_schema::Codec::to_value(&grant(Read))) }).unwrap();
-    m.frontier(osis_perm::Frontier::new(list));
+    m.list(osis_perm::CommitList::new(list));
     // dated before its own node heard of the lowering, which else would vouch for it
     m.dated(all.iter().map(|c| w.nodes[1].engine.header(c).unwrap().ts).max().map(|ts| osis_base::Ts::from_u64(ts.to_u64() + 1).unwrap()).unwrap());
     w.nodes[1].engine.commit_hostile(m).unwrap().unwrap();

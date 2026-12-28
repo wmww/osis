@@ -157,7 +157,7 @@ impl PWorld {
                 continue;
             }
             let list: Vec<Id> = (0..self.w.commits.len())
-                .filter(|&i| self.w.commits[i].on == T1 && self.w.hops(i).contains(&h) && self.got(i, n, rts) && !self.w.in_frontier(r, i))
+                .filter(|&i| self.w.commits[i].on == T1 && self.w.hops(i).contains(&h) && self.got(i, n, rts) && !self.w.in_list(r, i))
                 .filter(|&i| matches!(self.w.commits[i].kind, Kind::Content) || matches!(self.w.commits[i].kind, Kind::Purge { .. }))
                 .collect();
             if !list.is_empty() {
@@ -449,7 +449,7 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
     let ra = if s.ra_admin { Role::Admin } else { Role::Write };
     let xa2 = [Role::None, Role::Write, Role::Admin][s.rx as usize].min(ra);
     // the own cover stands while H's revoke applies: B listed it, or B revoked nobody
-    let own_stands = m.rh.is_none_or(|rh| w.in_frontier(rh, m.r));
+    let own_stands = m.rh.is_none_or(|rh| w.in_list(rh, m.r));
     // the roles a request holds by the story (admin, write), a witness's word counted;
     // a witness is an honest writer that received it by the revoke's `ts` (B, W; K by A2's share)
     let story = |q: Id, held: &Set| -> (bool, bool) {
@@ -460,7 +460,7 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
         // B's cut at 3) it comes after that write (spec/validity.md §1, spec/history.md §11 Destruction)
         let destroy = matches!(c.kind, Kind::Purge { names: Names::Destroy });
         let base = match (c.author, c.path.as_slice()) {
-            (H, _) => by(if m.rh.is_some_and(|rh| held.contains(&rh) && !w.in_frontier(rh, q)) { Role::None } else { Role::Admin }),
+            (H, _) => by(if m.rh.is_some_and(|rh| held.contains(&rh) && !w.in_list(rh, q)) { Role::None } else { Role::Admin }),
             (B, _) => by(Role::Admin),
             (W, _) => by(Role::Write),
             (K, _) => by(ra),
@@ -468,16 +468,16 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
             (X, [A2]) => by(if c.ts > 1 { xa2 } else { Role::None }),
             // X along [ORG]: past B's cut of (ORG, T1) at 3 and M's of (X, ORG), each answered by
             // its own list alone, after X's grant (stamped 1); a destruction alike (spec/history.md §2)
-            (X, [ORG]) => by(if c.ts > 1 && !(destroy && c.ts <= 3) && m.rb.is_some_and(|rb| w.in_frontier(rb, q)) && m.rm.is_some_and(|rm| w.in_frontier(rm, q)) { Role::Admin } else { Role::None }),
+            (X, [ORG]) => by(if c.ts > 1 && !(destroy && c.ts <= 3) && m.rb.is_some_and(|rb| w.in_list(rb, q)) && m.rm.is_some_and(|rm| w.in_list(rm, q)) { Role::Admin } else { Role::None }),
             // X along [A]: before the revoke, kept by H's list where X's grant on A (stamped 1)
             // gave it admin: a list answers its cut, never a role the path did not give
             // (the list falls to B's later revoke of H that names it and not the request)
-            (X, _) => by(if w.in_frontier(m.r, q) && !(m.rh.is_some_and(|rh| held.contains(&rh) && w.in_frontier(rh, m.r) && !w.in_frontier(rh, q))) && (c.ts > 1 || destroy) && !(destroy && c.ts >= REVOKE) { Role::Admin } else { Role::None }),
+            (X, _) => by(if w.in_list(m.r, q) && !(m.rh.is_some_and(|rh| held.contains(&rh) && w.in_list(rh, m.r) && !w.in_list(rh, q))) && (c.ts > 1 || destroy) && !(destroy && c.ts >= REVOKE) { Role::Admin } else { Role::None }),
             _ => (false, false),
         };
         let mut req = base;
         // (stamped after the revoke, nothing vouches for it: it is no edit made before it)
-        if c.author == X && c.path == [A] && !w.in_frontier(m.r, q) && m.made[q] <= REVOKE && (c.ts > 1 || destroy) && c.ts <= REVOKE && !(destroy && c.ts == REVOKE) && held.contains(&m.r) {
+        if c.author == X && c.path == [A] && !w.in_list(m.r, q) && m.made[q] <= REVOKE && (c.ts > 1 || destroy) && c.ts <= REVOKE && !(destroy && c.ts == REVOKE) && held.contains(&m.r) {
             for (wit, r) in [(B, Role::Admin), (W, Role::Write), (K, ra)] {
                 if m.got(q, wit, REVOKE) {
                     req = (req.0 || r == Role::Admin, req.1 || r >= Role::Write && !destroy);
@@ -601,7 +601,7 @@ pub fn purge_run_from(start: u64, n: u64, rules: &Rules) -> PStats {
             // (a revoke whose list names what is dated after it is no honest one)
             let m = purge_world(i, rules);
             let ids = || 0..m.w.commits.len();
-            if !ids().any(|r| ids().any(|j| m.w.in_frontier(r, j) && m.w.commits[j].ts > m.w.commits[r].ts)) {
+            if !ids().any(|r| ids().any(|j| m.w.in_list(r, j) && m.w.commits[j].ts > m.w.commits[r].ts)) {
                 purge_check(&m, rules, st);
             }
         }

@@ -486,7 +486,7 @@ fn a_link_ends_at_its_end_date() {
 /// owes the revoke but waits for a complete pass of K's unit, which waits for node 3 (a peer
 /// whose record holds it) up to `PASS_WAIT_MS`. Meanwhile node 1, cut off from node 0, hears node
 /// 2's join and loses by its view. At the wait's end node 0, holding node 1's join alone,
-/// ends the link by its duty (sync's `Life`): its frontier drops node 2's. Then every node but node 3
+/// ends the link by its duty (sync's `Life`): its list drops node 2's. Then every node but node 3
 /// is reachable again, and run to quiet. Node 1 lost its role, but its join may still stand, so
 /// it keeps dialing the sharer (`Engine::join_unsettled`). Returns the world, the link, node 1's
 /// and node 2's accounts. Built once per process (`fixture_with`).

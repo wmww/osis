@@ -2,7 +2,7 @@
 //! lowered actors, audits, key actors, floors, what stands, the earliest expiry.
 
 use osis_base::{Actor, Ak, ActorKeys, CommitId, CreationRecord, KEM_KEY_LEN, KeyActorId, Role, Tid, Time, Ts};
-use osis_perm::{At, Frontier, Grant, GrantOp, Held, HeldSet, Point, RoleCommit, Timeline, WriteId};
+use osis_perm::{At, CommitList, Grant, GrantOp, Held, HeldSet, Point, RoleCommit, Timeline, WriteId};
 use osis_perm::paths::{Delta, DeltaClass, Part, PartKind, Side};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -69,16 +69,16 @@ impl World {
         self.records.insert(t, r);
         t
     }
-    /// Commit `id` at `at` ms signed as `by` (by its record's key), writing `ops`; `frontier`:
+    /// Commit `id` at `at` ms signed as `by` (by its record's key), writing `ops`; `list`:
     /// every commit held so far (an explicit lowering's).
-    fn write(&mut self, id: u8, at: u64, by: Tid, ops: Vec<GrantOp>, frontier: bool) -> CommitId {
+    fn write(&mut self, id: u8, at: u64, by: Tid, ops: Vec<GrantOp>, list: bool) -> CommitId {
         let key = self.records[&by].key_actor().unwrap().id();
-        self.write_by(id, at, (by, key, &[]), ops, frontier)
+        self.write_by(id, at, (by, key, &[]), ops, list)
     }
     /// `write` by key actor `key` along the things `path`.
-    fn write_by(&mut self, id: u8, at: u64, (by, key, path): (Tid, KeyActorId, &[Tid]), ops: Vec<GrantOp>, frontier: bool) -> CommitId {
-        let f = frontier.then(|| Arc::new(Frontier::new(self.commits.keys().copied())));
-        let c = RoleCommit { id: CommitId([id; 32]), ts: ms(at), author: by, key, listed: path.to_vec(), direct: 0, frontier: f, ops };
+    fn write_by(&mut self, id: u8, at: u64, (by, key, path): (Tid, KeyActorId, &[Tid]), ops: Vec<GrantOp>, list: bool) -> CommitId {
+        let f = list.then(|| Arc::new(CommitList::new(self.commits.keys().copied())));
+        let c = RoleCommit { id: CommitId([id; 32]), ts: ms(at), author: by, key, listed: path.to_vec(), direct: 0, list: f, ops };
         self.commits.insert(c.id, Arc::new(c));
         CommitId([id; 32])
     }
@@ -199,7 +199,7 @@ fn what_stands() {
     assert!(stands(&w, fallen));
     let id = w.write(3, 30, a, vec![op(t, b, None)], true);
     let cut = w.commits[&id].as_ref().clone();
-    w.commits.insert(id, Arc::new(RoleCommit { frontier: Some(Arc::new(Frontier::new([CommitId([1; 32])]))), ..cut }));
+    w.commits.insert(id, Arc::new(RoleCommit { list: Some(Arc::new(CommitList::new([CommitId([1; 32])]))), ..cut }));
     assert!(!stands(&w, fallen) && stands(&w, id));
     // by one that never held the role
     let forged = w.write_by(4, 40, (c, keys(3).id(), &[]), vec![op(t, a, None)], true);

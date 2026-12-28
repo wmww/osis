@@ -36,7 +36,7 @@ pub fn swapped(e: &mut Engine, b: &CommitBlob, x: &[u8], y: &[u8]) -> Option<Com
         Actor::Key(k) => Actor::Key(KeyActorId(id(k.0))),
     };
     let mut cb = CommitBuilder::new(h.kind, h.ts, h.author, Path { things: path.things.iter().map(|t| tid(*t)).collect(), ..path.clone() }, h.form);
-    cb.frontier = h.frontier.as_ref().map(|f| f.iter().map(|c| CommitId(id(c.0))).collect::<BTreeSet<_>>().into_iter().collect());
+    cb.list = h.list.as_ref().map(|f| f.iter().map(|c| CommitId(id(c.0))).collect::<BTreeSet<_>>().into_iter().collect());
     cb.undoes = h.undoes.map(|c| CommitId(id(c.0)));
     cb.purge = h.purge.iter().map(|i| match i {
         PurgeItem::Aspect { tid: t, ak } => PurgeItem::Aspect { tid: tid(*t), ak: ak.clone() },
@@ -81,7 +81,7 @@ pub fn grafted(e: &mut Engine, own: &CommitBlob, from: &CommitBlob) -> Option<Co
     let (h, f) = (&own.header, &from.header);
     let (Paths::One(path), on) = (&h.path, h.aspects.first()?.tid) else { return None };
     let mut cb = CommitBuilder::new(h.kind, h.ts, h.author, path.clone(), h.form);
-    (cb.role, cb.frontier) = (h.role.clone(), h.frontier.clone());
+    (cb.role, cb.list) = (h.role.clone(), h.list.clone());
     for p in &from.parts {
         let a = f.aspects.get(p.ai)?;
         cb.aspects.push(AspectWrite::new(on, a.ak.clone(), a.lo, a.hi, p.delta.to_vec()));

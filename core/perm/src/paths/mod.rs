@@ -14,7 +14,7 @@ pub(crate) mod path;
 mod vouch;
 
 use crate::graph::Records;
-use crate::types::{Frontier, Grant, WriteId};
+use crate::types::{CommitList, Grant, WriteId};
 use judge::Reading;
 pub use judge::Verdict;
 use look::Look;
@@ -96,7 +96,7 @@ pub struct GrantWrite {
     /// `None`: a revoke.
     pub value: Option<Grant>,
     /// Its list, naming commits whole (spec/validity.md §1.1 Terms).
-    pub frontier: Option<Frontier>,
+    pub list: Option<CommitList>,
 }
 
 /// A delta judged as content (spec/validity.md §2).
@@ -121,9 +121,9 @@ pub enum DeltaClass {
     /// A snapshot's delta, carrying copies of these commits' writes on its thing and
     /// aspect; a list naming the snapshot names them (spec/validity.md §2.4 Copies). `own`: marked
     /// as its author's own cover (spec/validity.md §2.4 Own cover).
-    Snapshot { carries: Frontier, own: bool },
+    Snapshot { carries: CommitList, own: bool },
     /// A vouch (spec/validity.md §1.7 Words): the commit whose lowerings it speaks against, and its commit's list.
-    Vouch { of: CommitId, list: Frontier },
+    Vouch { of: CommitId, list: CommitList },
     /// A purge request on this part's thing (spec/history.md §8 Purge): an edit, judged as a delta
     /// along its path for its right. `destroy`: a request on `created.0`, a closing part
     /// (spec/history.md §11 Destruction).

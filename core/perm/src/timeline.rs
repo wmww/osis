@@ -26,7 +26,7 @@ pub struct Held {
     /// `PartKind::None` where nothing is read.
     pub parts: Vec<paths::Part>,
     /// Its grant writes, where it has any that count: op k is `WriteId(id, k)` in this layer's
-    /// queries, along the path the commit states for its target, the frontier naming commits
+    /// queries, along the path the commit states for its target, the list naming commits
     /// whole.
     pub role: Option<Arc<RoleCommit>>,
     /// The held snapshots' deltas carrying copies of its writes (spec/validity.md §2.4
@@ -42,12 +42,12 @@ impl Held {
     }
 
     /// Its parts and its grant writes as `paths`' input: op k is part `parts.len() + k`, along
-    /// the path the commit states for its target, the frontier naming commits whole.
+    /// the path the commit states for its target, the list naming commits whole.
     pub fn commit(&self) -> paths::Commit {
         let mut parts = self.parts.clone();
         if let Some(r) = &self.role {
-            let list = r.frontier.as_ref().map(|f| (**f).clone());
-            parts.extend(r.ops.iter().map(|o| paths::Part { on: o.target, path: r.path_to(&o.target).to_vec(), direct: r.direct, kind: paths::PartKind::Grant(paths::GrantWrite { actor: o.actor, value: o.grant, frontier: list.clone() }) }));
+            let list = r.list.as_ref().map(|f| (**f).clone());
+            parts.extend(r.ops.iter().map(|o| paths::Part { on: o.target, path: r.path_to(&o.target).to_vec(), direct: r.direct, kind: paths::PartKind::Grant(paths::GrantWrite { actor: o.actor, value: o.grant, list: list.clone() }) }));
         }
         paths::Commit { id: self.id, ts: self.ts, author: self.author, key: self.key, parts }
     }

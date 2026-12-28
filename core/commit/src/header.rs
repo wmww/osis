@@ -317,11 +317,11 @@ impl PurgeItem {
 pub enum ListField {
     Aspects,
     Purge,
-    Frontier,
+    Commits,
 }
 
 impl ListField {
-    pub const ALL: [ListField; 3] = [ListField::Aspects, ListField::Purge, ListField::Frontier];
+    pub const ALL: [ListField; 3] = [ListField::Aspects, ListField::Purge, ListField::Commits];
 }
 
 /// Root links of the lists that go by link; `None` = inline.
@@ -329,7 +329,7 @@ impl ListField {
 pub struct Links {
     pub aspects: Option<Link>,
     pub purge: Option<Link>,
-    pub frontier: Option<Link>,
+    pub list: Option<Link>,
 }
 
 impl Links {
@@ -337,14 +337,14 @@ impl Links {
         match f {
             ListField::Aspects => self.aspects.as_ref(),
             ListField::Purge => self.purge.as_ref(),
-            ListField::Frontier => self.frontier.as_ref(),
+            ListField::Commits => self.list.as_ref(),
         }
     }
     pub fn set(&mut self, f: ListField, l: Option<Link>) {
         let slot = match f {
             ListField::Aspects => &mut self.aspects,
             ListField::Purge => &mut self.purge,
-            ListField::Frontier => &mut self.frontier,
+            ListField::Commits => &mut self.list,
         };
         *slot = l;
     }
@@ -373,10 +373,10 @@ pub struct Header {
     pub undoes: Option<CommitId>,
     /// 16 random bytes, which a split commit's path keys take (spec/crypto.md §4 Path entry).
     pub blind: [u8; 16],
-    /// The frontier's commit IDs, ascending and distinct (spec/data-model.md §9 `frontier`,
+    /// The list's commit IDs, ascending and distinct (spec/data-model.md §9 `commit_list`,
     /// exactly `{0: set<32-byte ID>}` on the wire, inline or linked): read straight from its
-    /// bytes, shared with what judges it (osis-perm's `Frontier`).
-    pub frontier: Option<Arc<[CommitId]>>,
+    /// bytes, shared with what judges it (osis-perm's `CommitList`).
+    pub list: Option<Arc<[CommitId]>>,
     pub links: Links,
     /// Set on an ephemeral commit (kept in memory by every node, never stored).
     pub ephemeral: Option<EphClass>,
@@ -449,8 +449,8 @@ fn put_opt<T>(out: &mut Vec<u8>, x: Option<T>, put: impl FnOnce(&mut Vec<u8>, T)
 }
 
 impl Header {
-    /// Appends list `f` (or the frontier's value) as it would sit inline; false for an absent
-    /// frontier.
+    /// Appends list `f` (or the lowering's) as it would sit inline; false for an absent
+    /// list.
     fn put_list(&self, out: &mut Vec<u8>, f: ListField) -> bool {
         match f {
             ListField::Aspects => {
@@ -471,16 +471,16 @@ impl Header {
                 put_array(out, self.purge.len());
                 self.purge.iter().for_each(|p| put_purge(out, p));
             }
-            ListField::Frontier => match &self.frontier {
-                Some(ids) => put_frontier(out, ids),
+            ListField::Commits => match &self.list {
+                Some(ids) => put_list_value(out, ids),
                 None => return false,
             },
         }
         true
     }
 
-    /// The canonical bytes of list `f` (or the frontier's value) as it would sit inline; `None`
-    /// for an absent frontier.
+    /// The canonical bytes of list `f` (or the lowering's) as it would sit inline; `None`
+    /// for an absent list.
     pub fn list_bytes(&self, f: ListField) -> Option<Vec<u8>> {
         let mut out = Vec::new();
         self.put_list(&mut out, f).then_some(out)
@@ -488,11 +488,11 @@ impl Header {
 
     fn put_position(&self, out: &mut Vec<u8>, f: ListField) {
         match (f, self.links.get(f)) {
-            (ListField::Frontier, Some(l)) => {
+            (ListField::Commits, Some(l)) => {
                 put_array(out, 1);
                 put_link(out, l);
             }
-            (ListField::Frontier, None) => put_opt(out, self.frontier.as_deref(), put_frontier),
+            (ListField::Commits, None) => put_opt(out, self.list.as_deref(), put_list_value),
             (_, Some(l)) => put_link(out, l),
             (_, None) => {
                 self.put_list(out, f);
@@ -553,7 +553,7 @@ impl Header {
         position(self, out, ListField::Purge);
         put_opt(out, self.undoes, |out, c| put_bytes(out, &c.0));
         put_bytes(out, &self.blind);
-        position(self, out, ListField::Frontier);
+        position(self, out, ListField::Commits);
         put_opt(out, self.ephemeral, |out, c| put_uint(out, c as u64));
         if flags != 0 {
             put_uint(out, flags);
@@ -579,7 +579,7 @@ impl Header {
         match f {
             ListField::Aspects => self.aspects.is_empty(),
             ListField::Purge => self.purge.is_empty(),
-            ListField::Frontier => self.frontier.is_none(),
+            ListField::Commits => self.list.is_none(),
         }
     }
 }
@@ -759,12 +759,12 @@ fn read_purge(r: &mut Reader<'_>) -> Result<PurgeItem, Error> {
     }
 }
 
-/// The commit IDs of a frontier's bytes: exactly `{0: set<32-byte ID>}` (spec/wire.md §4), read
+/// The commit IDs of a lowering's list's bytes: exactly `{0: set<32-byte ID>}` (spec/wire.md §4), read
 /// as they come (32 B an ID held, against 34 sent).
-pub fn frontier_ids(bytes: &[u8]) -> Result<Arc<[CommitId]>, Error> {
+pub fn list_ids(bytes: &[u8]) -> Result<Arc<[CommitId]>, Error> {
     let mut r = Reader::new(bytes);
     if r.map()? != 1 || r.uint()? != 0 {
-        return Err(Error::Malformed("frontier"));
+        return Err(Error::Malformed("commit list"));
     }
     r.tag(TAG_SET)?;
     let ids = read_items(&mut r, MIN_ID, |r| Ok(CommitId(r.fixed::<32>()?)))?;
@@ -772,9 +772,9 @@ pub fn frontier_ids(bytes: &[u8]) -> Result<Arc<[CommitId]>, Error> {
     Ok(ids.into())
 }
 
-/// Appends the frontier of `ids` (ascending, distinct): `{0: set<32-byte ID>}`, canonical.
-pub fn put_frontier(out: &mut Vec<u8>, ids: &[CommitId]) {
-    debug_assert!(ids.is_sorted_by(|a, b| a < b), "frontier IDs ascending and distinct");
+/// Appends the list of `ids` (ascending, distinct): `{0: set<32-byte ID>}`, canonical.
+pub fn put_list_value(out: &mut Vec<u8>, ids: &[CommitId]) {
+    debug_assert!(ids.is_sorted_by(|a, b| a < b), "list IDs ascending and distinct");
     put_map(out, 1);
     put_uint(out, 0);
     head(out, MAJOR_TAG, TAG_SET);
@@ -787,21 +787,21 @@ pub fn put_frontier(out: &mut Vec<u8>, ids: &[CommitId]) {
 impl Header {
     /// Fills list `f` from its canonical bytes.
     pub(crate) fn read_list(&mut self, f: ListField, bytes: &[u8]) -> Result<(), Error> {
-        if f == ListField::Frontier {
-            self.frontier = Some(frontier_ids(bytes)?);
+        if f == ListField::Commits {
+            self.list = Some(list_ids(bytes)?);
             return Ok(());
         }
         let r = &mut Reader::new(bytes);
         match f {
             ListField::Aspects => (self.aspects, self.role) = read_things(r, self.kind.is_role())?,
             ListField::Purge => self.purge = read_items(r, MIN_PURGE, read_purge)?,
-            ListField::Frontier => {}
+            ListField::Commits => {}
         }
         Ok(r.end()?)
     }
 
     fn take_position(&mut self, f: ListField, v: Item, stored: bool) -> Result<(), Error> {
-        let inner = if f == ListField::Frontier {
+        let inner = if f == ListField::Commits {
             match item::opt(v)? {
                 None => return Ok(()),
                 Some(x) => x,
@@ -838,7 +838,7 @@ impl Header {
             [m] => item::uint(*m)?,
             _ => return Err(Error::Malformed("header arity")),
         };
-        let Some([_, author, path, kind, ts, form, aspects, purge, undoes, blind, frontier, ephemeral]) = all.get(..12).and_then(|x| <[Item; 12]>::try_from(x).ok()) else {
+        let Some([_, author, path, kind, ts, form, aspects, purge, undoes, blind, list, ephemeral]) = all.get(..12).and_then(|x| <[Item; 12]>::try_from(x).ok()) else {
             return Err(Error::Malformed("header arity"));
         };
         let (author, key) = match author.as_list() {
@@ -860,14 +860,14 @@ impl Header {
             purge: Vec::new(),
             undoes: item::opt(undoes)?.map(|c| item::bytes(c).map(CommitId)).transpose()?,
             blind: item::bytes(blind)?,
-            frontier: None,
+            list: None,
             links: Links::default(),
             ephemeral: item::opt(ephemeral)?.map(|c| EphClass::from_id(item::uint(c)?).ok_or(Error::Malformed("ephemeral marker"))).transpose()?,
             own_cover: flags & 1 != 0,
         };
         h.take_position(ListField::Aspects, aspects, stored)?;
         h.take_position(ListField::Purge, purge, stored)?;
-        h.take_position(ListField::Frontier, frontier, stored)?;
+        h.take_position(ListField::Commits, list, stored)?;
         Ok(h)
     }
 

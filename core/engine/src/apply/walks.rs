@@ -15,7 +15,7 @@
 //! the delta), and a tree node's children lie a level below it. Who writes the input: any writer
 //! of a commit a node waits for.
 //!
-//! Blob waits (notes/sync-facade.md, Blob waits): each waiting slot keeps its walk's frontier
+//! Blob waits (notes/sync-facade.md, Blob waits): each waiting slot keeps its walk's edge
 //! (`Indexes::walks`, memory only, put back by value with the indexes): the blobs it lacks, each
 //! with where it lies, and the position trees they lie in; nothing of what it reached and holds
 //! (that is the store's). Indexed by the blobs it lacks (`Indexes::lacked`), the walk table's
@@ -27,7 +27,7 @@
 //! one delta could reach again: a page linked twice is refused by the decoders (`osis_crdt`
 //! `fetch_page`), and a value's nodes reached again are a held check each.
 //! Invariants: memory is O(the blobs a slot lacks), so W commits over one held tree keep W
-//! frontiers, never W copies of the tree (who writes the input: any writer of commits a node keeps
+//! edges, never W copies of the tree (who writes the input: any writer of commits a node keeps
 //! pending); a fill of P pages, each linked once, costs O(P) walk steps and one checked decode per
 //! part, whatever batching or order the node serving the pages picks (who drives it: any peer
 //! serving them); a pass costs at most the held blobs it reaches, each once.
@@ -97,7 +97,7 @@ struct Shape {
     refs: usize,
 }
 
-/// One walk: where it stopped. Between passes it keeps only its frontier, so its memory follows
+/// One walk: where it stopped. Between passes it keeps only its edge, so its memory follows
 /// what it lacks, never what it reached. Its maps are persistent: a kept walk is copied whole by
 /// a mark (`Core::mark`) for a pointer each.
 #[derive(Clone, Debug, Default, PartialEq)]

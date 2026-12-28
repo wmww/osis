@@ -95,7 +95,7 @@ fn role_commit() -> CommitBlob {
     built(b)
 }
 
-/// A compaction snapshot carrying the author's session's write (spec/crdt.md §8: its frontier
+/// A compaction snapshot carrying the author's session's write (spec/crdt.md §8: its frontiers
 /// names that session, which occurs in the fragment).
 fn snapshot() -> CommitBlob {
     let at = ts(1_700_000_002_000);
@@ -112,7 +112,7 @@ fn snapshot() -> CommitBlob {
 }
 
 /// An ephemeral commit (spec/commits.md §2): a commit-form content snapshot with the marker,
-/// carrying a write under a session of its author (spec/crdt.md §2.1) and that session's frontier.
+/// carrying a write under a session of its author (spec/crdt.md §2.1) and its frontiers.
 fn ephemeral(class: osis_commit::EphClass) -> CommitBlob {
     let at = ts(1_700_000_004_000);
     let session = osis_crdt::Session { node: AUTHOR, nonce: [0x27; osis_crdt::SESSION_NONCE_LEN] };
@@ -243,7 +243,7 @@ fn more_accepted() -> Vec<Record> {
     a.purge_by = retention::ROLE_PURGE_BY;
     b.aspects.push(a);
     b.role = Some(RoleHead { basis: vec![CommitId([0x53; 32]), CommitId([0x54; 32])], supersedes: vec![], beside: vec![CommitId([0x55; 32])], retains: vec![] });
-    b.frontier = Some(std::sync::Arc::from([CommitId([0x51; 32]), CommitId([0x52; 32])]));
+    b.list = Some(std::sync::Arc::from([CommitId([0x51; 32]), CommitId([0x52; 32])]));
     out.push(record("role lowering with its basis and list", "spec/wire.md §4; spec/commits.md §2; spec/validity.md §1.7", &built(b)));
     // a linked aspect list (above CHUNK_THRESHOLD)
     let at = ts(1_700_000_007_000);

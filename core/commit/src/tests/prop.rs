@@ -33,7 +33,7 @@ prop_compose! {
         purge in proptest::collection::vec((proptest::option::of(any::<[u8; 32]>()), tid()), 0..3),
         undoes in proptest::option::of(any::<[u8; 32]>()),
         blind in any::<[u8; 16]>(),
-        frontier in proptest::option::of(0u8..4),
+        list in proptest::option::of(0u8..4),
         links in proptest::collection::vec(proptest::option::of(link()), 3),
         says in (proptest::collection::btree_set(any::<[u8; 32]>(), 0..3), proptest::collection::btree_set(any::<[u8; 32]>(), 0..3), proptest::collection::btree_set(any::<[u8; 32]>(), 0..3)),
     ) -> Header {
@@ -60,7 +60,7 @@ prop_compose! {
                 None => PurgeItem::Aspect { tid, ak: Ak::new("p.0").unwrap() },
             }).collect(),
             undoes: undoes.map(CommitId), blind,
-            frontier: frontier.map(|n| (0..n).map(|i| CommitId([i; 32])).collect()),
+            list: list.map(|n| (0..n).map(|i| CommitId([i; 32])).collect()),
             links: l,
             ephemeral: None,
             own_cover: false,
@@ -88,7 +88,7 @@ prop_compose! {
                         h.role = None;
                     }
                     ListField::Purge => h.purge.clear(),
-                    ListField::Frontier => h.frontier = None,
+                    ListField::Commits => h.list = None,
                 }
             }
         }
@@ -159,10 +159,10 @@ proptest! {
     #[test]
     fn reader_accepts_only_what_decode_does(h in header(), ids in proptest::collection::btree_set(any::<[u8; 32]>(), 0..4), kids in proptest::collection::vec((link(), 0u64..1 << 20), 1..4), seed in 1u64..) {
         let ids: Vec<CommitId> = ids.into_iter().map(CommitId).collect();
-        let mut frontier = Vec::new();
-        crate::put_frontier(&mut frontier, &ids);
+        let mut list = Vec::new();
+        crate::put_list_value(&mut list, &ids);
         let lists: Vec<(ListField, Vec<u8>)> = ListField::ALL.into_iter().map(|f| {
-            let b = if f == ListField::Frontier { frontier.clone() } else { h.list_bytes(f).unwrap() };
+            let b = if f == ListField::Commits { list.clone() } else { h.list_bytes(f).unwrap() };
             (f, b)
         }).collect();
         let node = tree::node_plaintext(3, &kids).unwrap();

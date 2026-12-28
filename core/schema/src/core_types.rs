@@ -146,9 +146,9 @@ codec_struct! {
     pub struct Secrets { 0 seals: BTreeMap<SealId, Value>, 1 history: BTreeMap<KeyId, HistoryEntry> }
 }
 codec_struct! {
-    /// Revoke frontier: the commit IDs the lowerer received (spec/validity.md §1.7 Words).
+    /// A lowering's list: the commit IDs the lowerer received (spec/validity.md §1.7 Words).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
-    pub struct Frontier { 0 commits: BTreeSet<CommitId> }
+    pub struct CommitList { 0 commits: BTreeSet<CommitId> }
 }
 codec_struct! {
     /// One thing's limits at a node keeping it in a blind store, in place of the policy's.

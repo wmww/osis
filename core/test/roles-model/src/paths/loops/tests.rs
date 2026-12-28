@@ -188,7 +188,7 @@ fn cut_off(w: &World, on: &Set, h: Id) -> bool {
     let author = w.commits[h].author;
     let set = |i: Id| w.sets(i) == Some((author, A));
     let grant = on.iter().filter(|&&g| set(g) && w.lowers(g).is_none()).map(|&g| w.key(g)).chain((author == 1).then_some((0, 0, 0))).max();
-    grant.is_none_or(|g| on.iter().any(|&r| set(r) && w.lowers(r).is_some() && !w.leave(r) && w.key(r) > g && !w.in_frontier(r, h)))
+    grant.is_none_or(|g| on.iter().any(|&r| set(r) && w.lowers(r).is_some() && !w.leave(r) && w.key(r) > g && !w.in_list(r, h)))
 }
 
 type Act = (Thing, Thing, Role, Set);
@@ -283,7 +283,7 @@ fn every(fam: &Family, r: &Rules) -> crate::Findings<String> {
                 starts.push((base, trust, roles));
             }
         }
-        let show = |x: &World| format!("{:?}", x.commits.iter().map(|c| match &c.kind { Kind::Grant { actor, role, frontier, .. } => (c.ts, c.author, *role, *actor, frontier.clone()), _ => unreachable!() }).collect::<Vec<_>>());
+        let show = |x: &World| format!("{:?}", x.commits.iter().map(|c| match &c.kind { Kind::Grant { actor, role, list, .. } => (c.ts, c.author, *role, *actor, list.clone()), _ => unreachable!() }).collect::<Vec<_>>());
         for (base, trust, roles) in starts {
         if outcome(&w, r, &held, &trust).0 != base {
             f.failed(vec!["still: trust in what stood moves the reading".into()], &format!("{trust:?} {}", show(&w)));

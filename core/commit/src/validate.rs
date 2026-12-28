@@ -11,7 +11,7 @@ use osis_schema::core_types::{is_role_class, never_compacted};
 impl Header {
     /// Checks the rules of spec/commits.md §2, and the layout rules decoding leaves to this or a
     /// builder's input can break: sort orders, ranges, kinds and aspect classes, fixed retention,
-    /// expiry, purge, frontier. Linked lists must be resolved first.
+    /// expiry, purge, list. Linked lists must be resolved first.
     pub fn validate(&self) -> Result<(), Error> {
         if !self.is_resolved() {
             return Err(Error::Missing);
@@ -119,8 +119,8 @@ impl Header {
         if self.aspects.iter().any(|a| a.ak.as_str() == PURGE && !self.purge.iter().any(|p| *p.tid() == a.tid)) {
             return Err(Error::Invalid("purge.0 on a thing without a purge item"));
         }
-        if self.frontier.is_some() && kind != Kind::Role {
-            return Err(Error::Invalid("frontier outside a role commit"));
+        if self.list.is_some() && kind != Kind::Role {
+            return Err(Error::Invalid("a list outside a role commit"));
         }
         // an own cover is a durable snapshot (spec/wire.md §4 field 12)
         if self.own_cover && (kind != Kind::Snapshot || self.ephemeral.is_some()) {

@@ -61,10 +61,10 @@ fn a_row_moving_far_touches_that_row() {
 fn exhaustive_small() {
     fn lists() -> Vec<Vec<(u32, u32)>> {
         let mut out = vec![Vec::new()];
-        let mut frontier = vec![Vec::new()];
+        let mut reached = vec![Vec::new()];
         for _ in 0..4 {
             let mut next = Vec::new();
-            for l in &frontier {
+            for l in &reached {
                 for k in 0..4 {
                     for v in 0..2 {
                         let mut x: Vec<(u32, u32)> = l.clone();
@@ -77,7 +77,7 @@ fn exhaustive_small() {
                 }
             }
             out.extend(next.iter().cloned());
-            frontier = next;
+            reached = next;
         }
         out
     }

@@ -8,7 +8,7 @@ use super::parts::{Key, Parts};
 use super::path::shape;
 use super::{Changed, Commit, Content, DeltaClass, PartKind, Right};
 use crate::graph::Records;
-use crate::types::{Frontier, WriteId};
+use crate::types::{CommitList, WriteId};
 use osis_base::{Ak, CommitId, Actor, Role, Tid, Ts};
 use osis_base::flat::{Map, SetMap};
 use std::collections::BTreeSet;
@@ -50,7 +50,7 @@ pub enum FactClass {
     /// (`Store::carried`).
     Snapshot { own: bool },
     /// Its commit's list.
-    Vouch(Frontier),
+    Vouch(CommitList),
     /// A purge request; a destruction where true.
     Purge(bool),
 }
@@ -229,7 +229,7 @@ impl<S: Store> Facts<S> {
                 match &p.kind {
                     PartKind::Grant(ew) => {
                         role = true;
-                        out.listed.extend(ew.frontier.iter().flat_map(|f| f.commits()));
+                        out.listed.extend(ew.list.iter().flat_map(|f| f.commits()));
                     }
                     PartKind::Delta(d) => {
                         let f = Self::fact(records, c, id, p, d);
@@ -239,7 +239,7 @@ impl<S: Store> Facts<S> {
                         }
                         let carries = match &d.class {
                             DeltaClass::Snapshot { carries, .. } => carries.clone(),
-                            _ => Frontier::default(),
+                            _ => CommitList::default(),
                         };
                         if matches!(f.class, FactClass::Snapshot { .. }) {
                             out.snapshots.push((c.id, carries.commits().to_vec()));

@@ -29,8 +29,8 @@ pub use apply::walks::Wants;
 pub use apply::receipt::LoweringScope;
 pub use engine::{Engine, MintAdmin, Mutation};
 pub use engine::view::View;
-/// A lowering's frontier, as `Mutation::frontier` takes it.
-pub use osis_perm::Frontier;
+/// A lowering's list, as `Mutation::list` takes it.
+pub use osis_perm::CommitList;
 pub use error::{Error, Result};
 pub use ephemeral::Written;
 pub use events::{Cause, Event, CommitChange, Origin};

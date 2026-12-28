@@ -408,7 +408,7 @@ impl Words {
     /// The words by which lowering `r` does not strike `x`, which needs `role`. None: its list names content `x`.
     fn against(&self, w: &World, r: Id, x: Id, role: Role) -> Option<Vec<usize>> {
         let lasts = !w.grant_class(x) && !matches!(w.commits[x].kind, Kind::Purge { .. });
-        if lasts && w.in_frontier(r, x) {
+        if lasts && w.in_list(r, x) {
             return None;
         }
         let vouches = matches!(w.commits[x].kind, Kind::Cover { .. } | Kind::Vouch { .. });
@@ -573,7 +573,7 @@ pub fn case_of(w: &World, rules: &Rules, v: &View) -> Built {
     for &x in &spoken {
         let roles: &[Role] = if w.grant_class(x) { &[Role::Admin] } else if matches!(w.commits[x].kind, Kind::Purge { .. }) { &[Role::Admin, Role::Write] } else { &[] };
         for &role in roles {
-            ids.iter().copied().filter(|&r| revoke(r) && w.in_frontier(r, x)).for_each(|r| word_of(r, x, role));
+            ids.iter().copied().filter(|&r| revoke(r) && w.in_list(r, x)).for_each(|r| word_of(r, x, role));
             spoken.iter().copied().filter(|&v| v != x && matches!(&w.commits[v].kind, Kind::Vouch { revoke, .. } if speaks(w, v, *revoke, x))).for_each(|v| word_of(v, x, role));
         }
         if matches!(w.commits[x].kind, Kind::Vouch { .. }) {
@@ -600,7 +600,7 @@ pub fn case_of(w: &World, rules: &Rules, v: &View) -> Built {
             // a leave asks after nothing before it; what is no revoke took nothing then
             // (what a list names is answered by its word)
             let asked = leaves && how != Judging::LeavesByNeed;
-            revoke(r) && (asked || !met(r)) && (how.spec() || !w.in_frontier(r, i))
+            revoke(r) && (asked || !met(r)) && (how.spec() || !w.in_list(r, i))
         };
         if rules.close != Close::Off && w.expires.get(&e.0).is_some_and(|&x| key.0 >= x) {
             return vec![];
@@ -628,7 +628,7 @@ pub fn case_of(w: &World, rules: &Rules, v: &View) -> Built {
     for (k, &i) in ids.iter().enumerate() {
         let common = |out: &mut Vec<Vec<Way>>| {
             if how == Judging::IdleLeaves && w.leave(i) {
-                let cuts = ids.iter().enumerate().filter(|(_, &r)| w.sets(r) == w.sets(i) && revoke(r) && w.key(r) > w.key(i) && w.cid(r) != w.cid(i) && !w.in_frontier(r, i)).map(|(k, _)| Cut::of(word[k])).collect();
+                let cuts = ids.iter().enumerate().filter(|(_, &r)| w.sets(r) == w.sets(i) && revoke(r) && w.key(r) > w.key(i) && w.cid(r) != w.cid(i) && !w.in_list(r, i)).map(|(k, _)| Cut::of(word[k])).collect();
                 out.push(vec![Way { by: None, cuts }]);
             } else if w.leave(i) && !w.rests(i).contains(&w.sets(i).unwrap()) {
                 out.push(ways(i, w.sets(i).unwrap(), w.key(i), false, None));

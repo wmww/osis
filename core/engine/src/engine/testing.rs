@@ -291,7 +291,7 @@ impl Engine {
         }
         m.retains = retains.to_vec();
         if let Some(l) = list {
-            m.frontier(osis_perm::Frontier::new(l.iter().copied()));
+            m.list(osis_perm::CommitList::new(l.iter().copied()));
         }
         self.commit_hostile(m)
     }

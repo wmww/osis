@@ -13,7 +13,7 @@ use osis_commit::{Decoded, Header, Kind};
 use osis_base::{Ak, CommitId, CreationRecord, Actor, Role, KeyActorId, Tid, Value};
 use osis_crdt::{Dot, Fragment};
 use osis_perm::paths::{Content, Delta, DeltaClass, Part, PartKind};
-use osis_perm::{At, Grant, GrantOp, Frontier, Point, RoleCommit, WriteId};
+use osis_perm::{At, Grant, GrantOp, CommitList, Point, RoleCommit, WriteId};
 use osis_schema::core_types as ct;
 use osis_schema::{Codec, Type, typed_read};
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,9 +43,9 @@ pub(crate) fn schema_grant(e: &Grant) -> ct::Grant {
     ct::Grant { role: e.role, may_grant: e.may_grant, floor: e.floor, keys: None }
 }
 
-/// The header's frontier (inline, or resolved from its link), sharing its IDs.
-pub(crate) fn header_frontier(h: &Header) -> Option<Arc<Frontier>> {
-    h.frontier.clone().map(|ids| Arc::new(Frontier::of_sorted(ids)))
+/// The header's list (inline, or resolved from its link), sharing its IDs.
+pub(crate) fn header_list(h: &Header) -> Option<Arc<CommitList>> {
+    h.list.clone().map(|ids| Arc::new(CommitList::of_sorted(ids)))
 }
 
 /// Whether `ak` holds grant writes (`roles.0`): perm reads them.
@@ -207,7 +207,7 @@ pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Pa
         return;
     }
     let keys = ops.iter().filter_map(|o| if let Actor::Key(k) = o.actor { parts.keys.get(&k).cloned() } else { None }).collect();
-    core.st.ix.held.add_commit(RoleCommit { id: *id, ts: h.ts, author: h.author, key: signing_key(core, h), listed: p.things.clone(), direct: p.direct, frontier: h.frontier.clone(), ops }, keys);
+    core.st.ix.held.add_commit(RoleCommit { id: *id, ts: h.ts, author: h.author, key: signing_key(core, h), listed: p.things.clone(), direct: p.direct, list: h.list.clone(), ops }, keys);
 }
 
 /// The key that signed held commit `h` (spec/wire.md §4 field 1): the one its header names, else
@@ -279,7 +279,7 @@ pub(crate) fn taken(core: &State, h: &Header, id: &CommitId, parts: &[(usize, De
     let (path, direct) = (p.to(&t).to_vec(), p.direct);
     let kinds = h.aspects.iter().map(kind).chain(h.destroys().map(|_| PartKind::Close));
     let parts = kinds.map(|kind| Part { on: t, path: path.clone(), direct, kind }).collect();
-    let role = (!ops.is_empty()).then(|| Arc::new(RoleCommit { id: *id, ts: h.ts, author: h.author, key, listed: path.clone(), direct, frontier: header_frontier(h), ops }));
+    let role = (!ops.is_empty()).then(|| Arc::new(RoleCommit { id: *id, ts: h.ts, author: h.author, key, listed: path.clone(), direct, list: header_list(h), ops }));
     let c = osis_perm::Held { id: *id, ts: h.ts, author: h.author, key, parts, role, carriers: Vec::new() };
     core.timelines().takes(&c, &carried.iter().map(|(t, r)| (*t, r.actor())).collect()).map(|()| gives)
 }
@@ -537,9 +537,9 @@ fn read(core: &crate::engine::State, id: &CommitId, h: &Header, view: &View, car
         }
         let class = if h.kind.is_compaction() {
             // a list naming it names the held commits it carries (spec/validity.md §2.4 Copies)
-            let carries = if carries { Frontier::new(crate::retention::snapshot::carried(core, id, &a.tid, &a.ak)) } else { Frontier::default() };
+            let carries = if carries { CommitList::new(crate::retention::snapshot::carried(core, id, &a.tid, &a.ak)) } else { CommitList::default() };
             DeltaClass::Snapshot { carries, own: h.own_cover }
-        } else if let Some((of, list)) = core.ix.said.get(id).and_then(|p| p.against).zip(view.frontier.as_ref()).filter(|_| ak == osis_commit::retention::VOUCHES) {
+        } else if let Some((of, list)) = core.ix.said.get(id).and_then(|p| p.against).zip(view.list.as_ref()).filter(|_| ak == osis_commit::retention::VOUCHES) {
             DeltaClass::Vouch { of, list: (**list).clone() }
         } else if ct::is_role_class(ak) {
             DeltaClass::RoleClass
@@ -875,7 +875,7 @@ pub(crate) fn grant_writes<'f>(parts: impl IntoIterator<Item = (Tid, &'f Ak, &'f
 /// Whether grant writes `writes` (actor, new grant) on `t` would leave it, holding an admin
 /// grant now, its record grant included while it stands, with none (notes/api.md, The last admin).
 /// Reads `t`'s own grants alone: an audit a write makes drops none of the writes its writer holds (its
-/// frontier lists them, `Engine::lowering_frontier`), so it leaves no other thing so at the writer.
+/// list names them, `Engine::lowering_list`), so it leaves no other thing so at the writer.
 pub(crate) fn leaves_no_admin(core: &Core, t: &Tid, writes: &[(Actor, Option<Grant>)]) -> bool {
     let admin = |e: &Grant| e.role == Role::Admin;
     let now: Vec<(Actor, Grant)> = match core.timelines().on(t) {
@@ -896,7 +896,7 @@ fn left_adminless(core: &Core, changed: &[(Tid, Actor, Option<Grant>)]) -> Optio
     })
 }
 
-/// Writer rules of a role commit that need its deltas: the last admin (notes/api.md), and a frontier exactly
+/// Writer rules of a role commit that need its deltas: the last admin (notes/api.md), and a list exactly
 /// where an explicit write audits (spec/validity.md §1.7, spec/wire.md §4 position 12).
 pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Decoded)]) -> Result<()> {
     if h.kind != Kind::Role {
@@ -908,17 +908,17 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
     let selfr = |target: &Tid, m: &Actor| self_revoke(core, &me, target, m, h.ts);
     // the last admin (notes/api.md, The last admin): `Engine::leaving_adminless` says it is meant. A list by one who is no
     // admin here answers its own revoke, and makes it one again
-    let answers = |t: &Tid| h.frontier.is_some() && core.timelines().role(&me, t, At::now(h.ts)) != Some(Role::Admin);
+    let answers = |t: &Tid| h.list.is_some() && core.timelines().role(&me, t, At::now(h.ts)) != Some(Role::Admin);
     if !core.flows.leaves_adminless() && let Some(t) = left_adminless(core, &changed).filter(|t| !answers(t)) {
         return Err(Error::LeavesNoAdmin(t));
     }
-    // a frontier rides on an explicit write that audits (spec/validity.md §1.7): one
+    // a list rides on an explicit write that audits (spec/validity.md §1.7): one
     // below the grant as restored, a revoke (of an absent grant too, spec/permissions.md §2.1) included
-    if h.frontier.is_some() && !changed.iter().any(|(target, m, new)| lists(core, m, target, *new)) && !changed.is_empty() {
+    if h.list.is_some() && !changed.iter().any(|(target, m, new)| lists(core, m, target, *new)) && !changed.is_empty() {
         return Err(Error::BadInput("a list on a commit that takes nothing"));
     }
     // and each such write carries one: without, it would take nothing
-    if h.frontier.is_none() && changed.iter().any(|(target, m, new)| !selfr(target, m) && core.timelines().role(&me, target, At::now(h.ts)) == Some(Role::Admin) && lists(core, m, target, *new)) {
+    if h.list.is_none() && changed.iter().any(|(target, m, new)| !selfr(target, m) && core.timelines().role(&me, target, At::now(h.ts)) == Some(Role::Admin) && lists(core, m, target, *new)) {
         return Err(Error::BadInput("a write that takes from a grant with no list"));
     }
     Ok(())

@@ -340,12 +340,12 @@ impl World {
                 }
             }
             Sign::Lists => {
-                let received = osis_engine::Frontier::new(all.iter().filter(|b| b.header.author == me).map(CommitBlob::id));
-                for b in roles.iter().filter(|b| b.header.frontier.is_some()) {
+                let received = osis_engine::CommitList::new(all.iter().filter(|b| b.header.author == me).map(CommitBlob::id));
+                for b in roles.iter().filter(|b| b.header.list.is_some()) {
                     for t in [x.trap, x.thing] {
                         let op = osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Bytes(b.id().0.to_vec())) };
                         let mut m = Mutation::new();
-                        m.frontier(received.clone());
+                        m.list(received.clone());
                         if m.op(t, &ct::VOUCHES, op).is_ok() {
                             let _ = self.write(EVE, |e| e.commit_hostile(m));
                         }

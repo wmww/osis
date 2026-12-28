@@ -200,7 +200,7 @@ fn owed(tx: &mut Tx<'_>, t: Tid, on: &BTreeSet<CommitId>) -> Result<Words> {
 /// Of the commits the list of `c` names, those held whose words are asked for as other words fall (spec/validity.md §1.7): role
 /// commits, but vouches, and purge requests.
 pub(crate) fn asking_named<'a>(st: &'a State, c: &CommitId) -> impl Iterator<Item = CommitId> + use<'a> {
-    let list = st.ix.commits.get(c).and_then(|m| m.view.frontier.clone());
+    let list = st.ix.commits.get(c).and_then(|m| m.view.list.clone());
     let ids = list.map(|l| l.commits().to_vec()).unwrap_or_default();
     ids.into_iter().filter(|x| st.ix.commits.get(x).is_some_and(|m| m.view.purges || m.view.kind.is_role() && st.ix.said.get(x).is_none_or(|p| p.against.is_none())))
 }
@@ -225,7 +225,7 @@ fn write(tx: &mut Tx<'_>, t: Tid, words: &Words) -> Result<()> {
             let by = vouch_of(tx.core, t, role).ok_or(Error::Permission { tid: t, needs: Role::Write })?;
             let mut m = Mutation::new();
             m.op(t, &ct::VOUCHES, PathOp { path: vec![], op: Op::Add(Value::bytes(&r.0)) })?;
-            m.frontier(osis_perm::Frontier::new(some.iter().copied()));
+            m.list(osis_perm::CommitList::new(some.iter().copied()));
             m.path = by.parts.into_iter().next().map(|p| osis_commit::Path { purge: 0, things: p.path, direct: p.direct });
             Engine::commit_tx(tx, m)?;
         }

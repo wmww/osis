@@ -93,7 +93,7 @@ const ARITY: Error = Malformed("a thing's aspects arity");
 const UNSORTED: Error = Malformed("list items not sorted and distinct");
 
 const ONE_THING: Error = Malformed("a role commit of other than one thing");
-const FRONTIER: Error = Invalid("frontier outside a role commit");
+const LIST: Error = Invalid("a list outside a role commit");
 const RELAY: Error = Invalid("relay-only commit not a snapshot, or with an expiry or an undo");
 const UNPLACED: Error = Invalid("purge item on a thing without its purge.0");
 const UNPURGED: Error = Invalid("purge request naming role-class deltas or purge.0");
@@ -136,7 +136,7 @@ fn content_headers() {
         ("two deltas ending apart", &|h| h.aspects.push(AspectEntry { ak: ak("app:title.10"), expires: Some(FOREVER), ..h.aspects[0].clone() }), Ok(())),
         ("the second expired as written", &|h| h.aspects.push(AspectEntry { ak: ak("app:title.10"), expires: Some(wall), ..h.aspects[0].clone() }), Err(Invalid("expires not after the commit's ts"))),
         ("purging a record by commit", &|h| h.purge = vec![PurgeItem::Commit { tid: t(3), ak: ak("created.0"), ts: ts(1), src: osis_crdt::Source::commit(CommitId([7; 32])) }], Err(DESTROYS)),
-        ("a frontier", &|h| h.frontier = Some([].into()), Err(FRONTIER)),
+        ("a list", &|h| h.list = Some([].into()), Err(LIST)),
         ("an own cover", &|h| h.own_cover = true, Err(OWN_COVER)),
     ]);
 }
@@ -156,7 +156,7 @@ fn other_kinds_of_header() {
         ("revokes saying retain, each kind of actor", &|h| says(h).retains = vec![Actor::Key(KeyActorId([9; 32])), Actor::PUBLIC, t(7).into()], Ok(())),
         ("one twice", &|h| says(h).retains = vec![t(7).into(); 2], Err(UNSORTED)),
         ("out of order", &|h| says(h).retains = vec![t(7).into(), Actor::Key(KeyActorId([9; 32]))], Err(UNSORTED)),
-        ("a lowering's frontier", &|h| h.frontier = Some([].into()), Ok(())),
+        ("a lowering's list", &|h| h.list = Some([].into()), Ok(())),
         ("superseded keys with no keys.0", &|h| says(h).supersedes = vec![KeyId([1; 32])], Err(Invalid("superseded keys without a new one"))),
         ("a commit twice in its basis", &|h| says(h).basis = vec![CommitId([1; 32]); 2], Err(UNSORTED)),
         ("a commit beside its basis twice", &|h| says(h).beside = vec![CommitId([1; 32]); 2], Err(UNSORTED)),
@@ -240,7 +240,7 @@ fn header_fields() {
     const SIZE: Error = Malformed("expected a byte string of its length");
     const LOSSY: Error = Malformed("not canonical");
     const FIELDS: Error = Malformed("header arity");
-    const FRONTIER: Error = Malformed("frontier");
+    const LIST: Error = Malformed("commit list");
     let (me, int) = (Value::bytes(t(1).as_bytes()), Value::Int);
     let Value::List(fields) = header_value(&sample_header()) else { unreachable!() };
     let set = |i: usize, v: Value| move |h: &mut Vec<Value>| h[i] = v.clone();
@@ -259,10 +259,10 @@ fn header_fields() {
         ("a short session nonce", &set(5, list(&[int(1), bytes(15)])), Err(SIZE)),
         ("a short blind", &set(9, bytes(15)), Err(SIZE)),
         ("ephemeral marker 2", &set(11, list(&[int(2)])), Err(Malformed("ephemeral marker"))),
-        ("a frontier of another shape", &set(10, list(&[int(5)])), Err(Cbor(Shape))),
-        ("a frontier of no set", &set(10, list(&[Value::Map([(int(0), list(&[]))].into())])), Err(Cbor(Shape))),
-        ("a frontier under field 1", &set(10, list(&[Value::Map([(int(1), Value::Set(Default::default()))].into())])), Err(FRONTIER)),
-        ("a frontier of two fields", &set(10, list(&[Value::Map([(int(0), Value::Set(Default::default())), (int(1), int(0))].into())])), Err(FRONTIER)),
+        ("a list of another shape", &set(10, list(&[int(5)])), Err(Cbor(Shape))),
+        ("a list of no set", &set(10, list(&[Value::Map([(int(0), list(&[]))].into())])), Err(Cbor(Shape))),
+        ("a list under field 1", &set(10, list(&[Value::Map([(int(1), Value::Set(Default::default()))].into())])), Err(LIST)),
+        ("a list of two fields", &set(10, list(&[Value::Map([(int(0), Value::Set(Default::default())), (int(1), int(0))].into())])), Err(LIST)),
         ("flags 0", &|h| h.push(int(0)), Err(LOSSY)),
         ("a reserved flag", &|h| h.push(int(2)), Err(LOSSY)),
         ("a field past the flags", &|h| h.extend([int(1), int(1)]), Err(FIELDS)),
@@ -296,10 +296,10 @@ fn header_fields() {
     }
     assert_eq!(linked(&[things([3, 4]), vec![0]].concat()), Err(Cbor(osis_base::DecodeError::Trailing)));
     let mut b = encode(&Value::Map([(int(0), Value::Set([bytes(32), Value::Bytes(vec![8; 32])].into()))].into()));
-    assert_eq!(frontier_ids(&b).unwrap().len(), 2);
+    assert_eq!(list_ids(&b).unwrap().len(), 2);
     let at = b.len() - 68;
     b[at..].rotate_left(34);
-    assert_eq!(frontier_ids(&b), Err(Malformed("list items not sorted and distinct")));
+    assert_eq!(list_ids(&b), Err(Malformed("list items not sorted and distinct")));
     // a purge item by commit names a session or a commit; items have two to four fields
     let purge = |p: &[Value]| {
         let mut f = fields.clone();

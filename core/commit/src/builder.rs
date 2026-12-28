@@ -58,8 +58,8 @@ pub struct CommitBuilder {
     pub aspects: Vec<AspectWrite>,
     pub purge: Vec<PurgeItem>,
     pub undoes: Option<CommitId>,
-    /// The frontier of an explicit lowering, its commit IDs ascending and distinct (spec/validity.md §1.7 Words).
-    pub frontier: Option<std::sync::Arc<[CommitId]>>,
+    /// The list of an explicit lowering, its commit IDs ascending and distinct (spec/validity.md §1.7 Words).
+    pub list: Option<std::sync::Arc<[CommitId]>>,
     /// What a role commit says besides (`Header::role`), set on one alone.
     pub role: Option<RoleHead>,
     /// The ephemeral marker (an ephemeral commit, spec/commits.md §2).
@@ -101,7 +101,7 @@ fn build_err(e: Error) -> Error {
 
 impl CommitBuilder {
     pub fn new(kind: Kind, ts: Ts, author: Tid, path: Path, form: Form) -> CommitBuilder {
-        CommitBuilder { kind, ts, author, path, split: None, form, aspects: Vec::new(), purge: Vec::new(), undoes: None, frontier: None, role: (kind == Kind::Role).then(RoleHead::default), ephemeral: None, own_cover: false, key: None, max_blob: MAX_BLOB }
+        CommitBuilder { kind, ts, author, path, split: None, form, aspects: Vec::new(), purge: Vec::new(), undoes: None, list: None, role: (kind == Kind::Role).then(RoleHead::default), ephemeral: None, own_cover: false, key: None, max_blob: MAX_BLOB }
     }
 
     /// Builds the header (lists above `CHUNK_THRESHOLD` go by link through `sink`), signs it,
@@ -182,7 +182,7 @@ impl CommitBuilder {
             purge,
             undoes: self.undoes,
             blind,
-            frontier: self.frontier,
+            list: self.list,
             links: Links::default(),
             ephemeral: self.ephemeral,
             own_cover: self.own_cover,

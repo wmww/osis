@@ -47,8 +47,8 @@ fn role() -> CommitBuilder {
     b
 }
 
-/// A frontier whose list goes by link in several chunks.
-fn big_frontier() -> std::sync::Arc<[CommitId]> {
+/// A lowering's list that goes by link in several chunks.
+fn big_list() -> std::sync::Arc<[CommitId]> {
     let ids: std::collections::BTreeSet<CommitId> = (0..20_000u32).map(|i| CommitId(osis_base::hash::hash(&i.to_le_bytes()))).collect();
     ids.into_iter().collect()
 }
@@ -132,7 +132,7 @@ fn list_overflow_links() {
     verify_blob(&back, &key().verifying_key(), &dedup, None).unwrap();
 }
 
-// A list no receiver would resolve (`MAX_LIST_BYTES`) fails at its author, so a lowering's frontier
+// A list no receiver would resolve (`MAX_LIST_BYTES`) fails at its author, so a lowering's list
 // too large stamps nothing only the author could apply.
 #[test]
 fn list_over_the_bound_refused_at_the_author() {
@@ -140,26 +140,26 @@ fn list_over_the_bound_refused_at_the_author() {
     let mut sink = MemoryBlobs::default();
     // the most IDs that fit the bound, and one more
     let of = |n: usize| -> std::sync::Arc<[CommitId]> { (0..n as u32).map(|i| { let mut b = [0u8; 32]; b[..4].copy_from_slice(&i.to_be_bytes()); CommitId(b) }).collect() };
-    let len = |ids: &[CommitId]| { let mut out = Vec::new(); crate::put_frontier(&mut out, ids); out.len() };
+    let len = |ids: &[CommitId]| { let mut out = Vec::new(); crate::put_list_value(&mut out, ids); out.len() };
     let room = (MAX_LIST_BYTES - len(&of(0)) - 4) / 34;
     let mut fits = b.clone();
-    fits.frontier = Some(of(room));
-    assert!(len(fits.frontier.as_ref().unwrap()) <= MAX_LIST_BYTES && len(&of(room + 1)) > MAX_LIST_BYTES);
+    fits.list = Some(of(room));
+    assert!(len(fits.list.as_ref().unwrap()) <= MAX_LIST_BYTES && len(&of(room + 1)) > MAX_LIST_BYTES);
     let built = build(fits, &mut sink).unwrap();
-    let link = built.commit.header.links.frontier.expect("linked");
+    let link = built.commit.header.links.list.expect("linked");
     assert_eq!(read_list(&link, &built.commit.header.list_secret(&sec(0xd0, &t(1))), &mut sink, MAX_LIST_BYTES).unwrap().len(), len(&of(room)));
     let mut over = b;
-    over.frontier = Some(of(room + 1));
+    over.list = Some(of(room + 1));
     assert!(matches!(build(over, &mut sink), Err(Error::TooLarge("header list"))));
     // a hand-built commit past the bound is bad input at every receiver, not a local refusal
     let d = sec(0xd0, &t(1));
     let mut prefix = || crate::keys::Prefix { salt: [7; 16], expiry: None };
     let mut h = built.commit.header.clone();
-    h.frontier = None;
+    h.list = None;
     let mut bytes = Vec::new();
-    crate::put_frontier(&mut bytes, &of(room + 1));
+    crate::put_list_value(&mut bytes, &of(room + 1));
     let big = write_list(&bytes, &h.list_secret(&d), &mut sink, &mut prefix).unwrap();
-    h.links.frontier = Some(big);
+    h.links.list = Some(big);
     let e = h.resolve(&mut sink, &d).unwrap_err();
     assert!(matches!(e, Error::Invalid(_)), "{e:?}");
     assert_eq!(osis_base::Classified::class(&e), osis_base::ErrorClass::BadInput);
@@ -171,7 +171,7 @@ fn list_over_the_bound_refused_at_the_author() {
 #[test]
 fn a_linked_list_serves_its_own_commit_only() {
     let mut b = role();
-    b.frontier = Some(big_frontier());
+    b.list = Some(big_list());
     let mut sink = MemoryBlobs::default();
     let built = build(b, &mut sink).unwrap();
     let d = sec(0xd0, &t(1));
@@ -179,7 +179,7 @@ fn a_linked_list_serves_its_own_commit_only() {
         let mut back = Header::decode(&h.encode())?;
         back.resolve(sink, &d).map(|()| back)
     };
-    assert_eq!(own(&built.commit.header, &mut sink).unwrap().frontier, built.commit.header.frontier);
+    assert_eq!(own(&built.commit.header, &mut sink).unwrap().list, built.commit.header.list);
     // the same list under any other header: a later ts, another blind
     let mut later = built.commit.header.clone();
     later.ts = ts(1_000_001);

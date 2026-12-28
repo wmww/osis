@@ -286,7 +286,7 @@ impl crate::engine::Engine {
         let (Actor::Thing(a), Actor::Key(key)) = (actor, self.core.key_actor_of(None)?) else { return Ok(()) };
         let Some((mut things, direct, _)) = crate::engine::write::path_with(&self.core, me, &|_| None, &a, osis_perm::Need::Role(Role::Admin), self.core.peek_ts()) else { return Ok(()) };
         things.extend((a != me).then_some(a));
-        let kind = PartKind::Grant(GrantWrite { actor, value: None, frontier: None });
+        let kind = PartKind::Grant(GrantWrite { actor, value: None, list: None });
         // (first of its `ts`: that one ends the least)
         let leave = Commit { id: CommitId([0; 32]), ts, author: me, key, parts: vec![Part { on: target, path: things.clone(), direct, kind }] };
         let mut then = tl.paths().clone();

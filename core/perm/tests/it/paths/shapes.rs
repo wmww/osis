@@ -8,7 +8,7 @@ use super::made;
 use super::{cid, commit, delta_on, ids, ms, own, t};
 use osis_base::{Ak, Actor, CommitId, Role, KeyActorId, Tid, Ts};
 use osis_perm::paths::{Changed, Commit, Content, Delta, DeltaClass, GrantWrite, Part, PartKind, Paths, Right, Verdict};
-use osis_perm::{Grant, Frontier, WriteId};
+use osis_perm::{Grant, CommitList, WriteId};
 use roles_model::Rng;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -135,7 +135,7 @@ fn hostile_shapes_judge_alike_without_panicking() {
 }
 
 /// A random soup of parts over 8 things: records with cycles, paths repeating things, any actor,
-/// value (may-grant, floor), frontier (naming any commit, held or not), deltas of every
+/// value (may-grant, floor), list (naming any commit, held or not), deltas of every
 /// class; several parts per commit; ties in `ts` and author.
 pub(super) fn soup(i: u64) -> (BTreeMap<Tid, Actor>, Vec<Commit>) {
     let mut r = Rng(i);
@@ -166,7 +166,7 @@ pub(super) fn soup(i: u64) -> (BTreeMap<Tid, Actor>, Vec<Commit>) {
             let path = (0..r.below(4)).map(|_| t(thing(&mut r))).collect();
             let pick = r.below(8);
             let kind = if pick <= 2 {
-                let ids = |r: &mut Rng| Frontier::new((0..r.below(4)).map(|_| cid(r.below(40) as u64)));
+                let ids = |r: &mut Rng| CommitList::new((0..r.below(4)).map(|_| cid(r.below(40) as u64)));
                 let class = match r.below(5) {
                     0 => DeltaClass::Plain,
                     1 => DeltaClass::RoleClass,
@@ -184,9 +184,9 @@ pub(super) fn soup(i: u64) -> (BTreeMap<Tid, Actor>, Vec<Commit>) {
                     may_grant: r.below(2) == 0,
                     floor: (r.below(6) == 0).then(|| r.below(3) as u64),
                 });
-                let frontier = (r.below(4) > 0).then(|| Frontier::new((0..r.below(4)).map(|_| cid(r.below(40) as u64))));
+                let list = (r.below(4) > 0).then(|| CommitList::new((0..r.below(4)).map(|_| cid(r.below(40) as u64))));
                 let actor = if r.below(4) == 0 { Actor::Key(key(&mut r)) } else { Actor::Thing(t(thing(&mut r))) };
-                PartKind::Grant(GrantWrite { actor, value, frontier })
+                PartKind::Grant(GrantWrite { actor, value, list })
             };
             parts.push(Part { on, path, direct: 0, kind });
         }

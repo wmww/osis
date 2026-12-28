@@ -317,10 +317,10 @@ pub fn tiny_trace(w: &World) -> String {
         let by = if c.key == own_key(c.author) { String::new() } else { format!(" by {}", name(&c.key)) };
         // the thing written and the path, where it is not A by the direct grant
         let at = if c.on == A && c.path.is_empty() { String::new() } else { format!(" on {} via {:?}", name(&c.on), c.path.iter().map(name).collect::<Vec<_>>()) };
-        if let Kind::Grant { actor, role, frontier, may_grant } = &c.kind {
+        if let Kind::Grant { actor, role, list, may_grant } = &c.kind {
             let what = format!("{role:?}{}", if *may_grant { " may grant" } else { "" });
             let part = if w.parts(c.cid) > 1 { format!(" (commit {})", c.cid) } else { String::new() };
-            s += &format!("  {i}: {}{by} ts {}{part}{at}: {} := {what} listing {:?}\n", name(&c.author), c.ts, name(actor), frontier.iter().collect::<Vec<_>>());
+            s += &format!("  {i}: {}{by} ts {}{part}{at}: {} := {what} listing {:?}\n", name(&c.author), c.ts, name(actor), list.iter().collect::<Vec<_>>());
         } else if matches!(c.kind, Kind::Content) {
             s += &format!("  {i}: {}{by} ts {}{at}: content\n", name(&c.author), c.ts);
         } else {

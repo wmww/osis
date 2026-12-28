@@ -30,7 +30,7 @@ pub enum Kind {
     Grant {
         actor: Thing,
         role: Role,
-        frontier: Set,
+        list: Set,
         /// The may-grant flag (notes/write-path.md §1 G1): its actor may add actors up to
         /// its role. An admin grant lets its actor grant every role below admin whatever this says.
         may_grant: bool,
@@ -83,7 +83,7 @@ impl Kind {
     }
     /// A grant write setting `actor`'s grant to `role`, listing nothing.
     pub fn set(actor: Thing, role: Role) -> Kind {
-        Kind::Grant { actor, role, frontier: Set::new(), may_grant: false }
+        Kind::Grant { actor, role, list: Set::new(), may_grant: false }
     }
     /// With the may-grant flag.
     pub fn may_grant(mut self) -> Kind {
@@ -93,8 +93,8 @@ impl Kind {
         self
     }
     pub fn listing(mut self, f: Set) -> Kind {
-        if let Kind::Grant { frontier, .. } = &mut self {
-            *frontier = f;
+        if let Kind::Grant { list, .. } = &mut self {
+            *list = f;
         }
         self
     }
@@ -180,7 +180,7 @@ pub const fn is_key(t: Thing) -> bool {
     t >= KEYS
 }
 
-/// A frontier naming the commits of `ids` whole.
+/// A list naming the commits of `ids` whole.
 pub fn list(ids: &[Id]) -> Set {
     ids.iter().copied().collect()
 }
@@ -413,13 +413,13 @@ impl World {
     pub fn purge_author(&self, i: Id) -> Thing {
         self.chain(i).get(self.commits[i].pa).copied().unwrap_or(self.commits[i].on)
     }
-    /// A grant write setting `actor`'s grant on `on`, listing `frontier`.
-    pub fn grant(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, actor: Thing, role: Role, frontier: &[Id]) -> Id {
-        self.push(author, ts, path, on, Kind::set(actor, role).listing(list(frontier)))
+    /// A grant write setting `actor`'s grant on `on`, listing `named`.
+    pub fn grant(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, actor: Thing, role: Role, named: &[Id]) -> Id {
+        self.push(author, ts, path, on, Kind::set(actor, role).listing(list(named)))
     }
     /// `grant` with the may-grant flag.
-    pub fn grant_flagged(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, actor: Thing, role: Role, frontier: &[Id]) -> Id {
-        self.push(author, ts, path, on, Kind::set(actor, role).may_grant().listing(list(frontier)))
+    pub fn grant_flagged(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, actor: Thing, role: Role, named: &[Id]) -> Id {
+        self.push(author, ts, path, on, Kind::set(actor, role).may_grant().listing(list(named)))
     }
     pub fn vouch(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, revoke: Id, list: &[Id]) -> Id {
         self.push(author, ts, path, on, Kind::Vouch { revoke, list: list.iter().copied().collect() })
@@ -492,16 +492,16 @@ impl World {
             _ => None,
         }
     }
-    /// `r`'s frontier names `j` (spec/validity.md §1.1 Terms: an entry names its commit whole,
+    /// `r`'s list names `j` (spec/validity.md §1.1 Terms: an entry names its commit whole,
     /// every part on every thing).
-    pub(crate) fn in_frontier(&self, r: Id, j: Id) -> bool {
-        matches!(&self.commits[r].kind, Kind::Grant { frontier, .. } if frontier.iter().any(|&c| self.names(c, j)))
+    pub(crate) fn in_list(&self, r: Id, j: Id) -> bool {
+        matches!(&self.commits[r].kind, Kind::Grant { list, .. } if list.iter().any(|&c| self.names(c, j)))
     }
     /// A list entry `c` names commit `j`: it is `j`'s commit, or a cover carrying `j`.
     pub fn names(&self, c: Id, j: Id) -> bool {
         self.cid(c) == self.cid(j) || matches!(&self.commits[c].kind, Kind::Cover { carries } if carries.contains(&j))
     }
-    /// The honest frontier of a lowering of `grant`: every commit resting on it (through it, or a
+    /// The honest list of a lowering of `grant`: every commit resting on it (through it, or a
     /// self-revoke of it) that `received`.
     pub fn through(&self, grant: Grant, received: impl Fn(Id) -> bool) -> Vec<Id> {
         (0..self.commits.len()).filter(|&i| received(i) && (self.rests(i).contains(&grant) || (self.leave(i) && self.sets(i) == Some(grant)))).collect()
@@ -635,7 +635,7 @@ fn content(w: &World, rules: &Rules, v: &View, st: &loops::Standing) -> Set {
     v.held.iter().copied().filter(|&i| !w.grant_class(i) && w.well(i)).filter(|&i| {
         let (hops, pos) = (w.rests(i), w.pos(i));
         // an own cover stands while a lowering by its writer naming it applies (spec/validity.md §1.8)
-        let lowering = |l: &Id| w.lowers(*l).is_some() && !w.leave(*l) && st.word.contains(l) && w.commits[*l].author == w.commits[i].author && w.key(*l) >= pos && w.in_frontier(*l, i);
+        let lowering = |l: &Id| w.lowers(*l).is_some() && !w.leave(*l) && st.word.contains(l) && w.commits[*l].author == w.commits[i].author && w.key(*l) >= pos && w.in_list(*l, i);
         rules.own_cover && w.commits[i].own && hops.iter().all(|&e| st.role(w, e, pos) >= Role::Write) && st.applied.iter().any(lowering)
             || loops::upheld(w, st, hops, pos, Role::Write, &|r| loops::said(w, st, r, i, Role::Write))
     }).collect()

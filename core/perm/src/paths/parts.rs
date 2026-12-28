@@ -5,7 +5,7 @@ use super::judge::{Asks, Class};
 use super::path::shape;
 use super::{Commit, Delta, DeltaClass, Part, PartKind};
 use crate::graph::Records;
-use crate::types::{Frontier, Grant, WriteId};
+use crate::types::{CommitList, Grant, WriteId};
 use osis_base::flat::{Map, Set, SetMap};
 use osis_base::{Actor, CommitId, Role, Tid, Time, Ts};
 use std::collections::{BTreeMap, BTreeSet};
@@ -103,7 +103,7 @@ pub(super) struct Item {
     pub e: E,
     pub value: Option<Grant>,
     /// A lowering's list, or a vouch's.
-    pub list: Option<Frontier>,
+    pub list: Option<CommitList>,
     /// Of a vouch, the commit whose lowerings it speaks against. It has no act, and its key is the start of its `ts`.
     pub vouch: Option<CommitId>,
     /// Its path's grants; none where not `well`.
@@ -399,7 +399,7 @@ impl Parts {
                 on: *on,
                 e,
                 value: grant.and_then(|w| w.value),
-                list: vouch.map(|v| v.1).or(grant.and_then(|w| w.frontier.as_ref())).cloned(),
+                list: vouch.map(|v| v.1).or(grant.and_then(|w| w.list.as_ref())).cloned(),
                 vouch: vouch.map(|v| v.0),
                 hops,
                 well,

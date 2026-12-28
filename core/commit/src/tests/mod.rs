@@ -49,7 +49,7 @@ pub(crate) fn sample_header() -> Header {
         purge: vec![],
         undoes: Some(CommitId([4; 32])),
         blind: [5; 16],
-        frontier: None,
+        list: None,
         links: Links::default(),
         ephemeral: None,
         own_cover: false,

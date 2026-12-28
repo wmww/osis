@@ -55,7 +55,7 @@ pub struct Mutation {
     /// Purge items by commit ID, named by their stamp at commit (`Core::purge_item`).
     pub(crate) purge_named: Vec<(CommitId, Tid, Ak)>,
     pub(crate) undoes: Option<CommitId>,
-    pub(crate) frontier: Option<osis_perm::Frontier>,
+    pub(crate) list: Option<osis_perm::CommitList>,
     /// Role flows judge their own authority (may-grant grants, self-revokes).
     pub(crate) unchecked: bool,
     /// The thing signed as where it is not the node's (commit form).
@@ -100,7 +100,7 @@ fn ak_of<K: RawKey>(key: &K) -> Result<Ak> {
 
 impl Mutation {
     pub fn new() -> Mutation {
-        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), acts_for: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, author: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, path: None, supersedes: Vec::new(), seals_to: Vec::new(), head: None, retains: Vec::new() }
+        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), acts_for: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, list: None, unchecked: false, author: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, path: None, supersedes: Vec::new(), seals_to: Vec::new(), head: None, retains: Vec::new() }
     }
 
     /// The thing this node acts for (header field 2); default the node itself.
@@ -253,8 +253,8 @@ impl Mutation {
         self
     }
     /// The list of an explicit lowering or a vouch (role flows).
-    pub fn frontier(&mut self, f: osis_perm::Frontier) -> &mut Self {
-        self.frontier = Some(f);
+    pub fn list(&mut self, f: osis_perm::CommitList) -> &mut Self {
+        self.list = Some(f);
         self
     }
 
@@ -734,7 +734,7 @@ pub(crate) struct CommitPlan {
     pub creates: Creates,
     pub purge: Vec<PurgeItem>,
     pub undoes: Option<CommitId>,
-    pub frontier: Option<osis_perm::Frontier>,
+    pub list: Option<osis_perm::CommitList>,
     /// The thing it is signed as: the node, or a thing a key it holds holds a grant on.
     pub author: Tid,
     /// The key it is signed by where that is not `author`'s record's (the header names it).
@@ -944,7 +944,7 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
     b.aspects = writes;
     b.purge = plan.purge;
     b.undoes = plan.undoes;
-    b.frontier = plan.frontier.map(|f| f.ids());
+    b.list = plan.list.map(|f| f.ids());
     b.role = plan.role;
     b.own_cover = plan.own_cover;
     // a commit built in a memory transaction is a memory commit (spec/commits.md §2, §3)
@@ -1106,7 +1106,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         Some(s) => (s, tx.core.key_for(&s).ok_or(Error::Misuse("no key held with a grant on the author"))?.1),
         None => (tx.core.tid(), None),
     };
-    if m.undoes.is_some() && !(m.creates.is_empty() && m.aspects.is_empty() && m.purge.is_empty() && m.purge_named.is_empty() && m.frontier.is_none()) {
+    if m.undoes.is_some() && !(m.creates.is_empty() && m.aspects.is_empty() && m.purge.is_empty() && m.purge_named.is_empty() && m.list.is_none()) {
         return Err(Error::Misuse("an undo mutation carries no other ops"));
     }
     let core_schema = Arc::new(osis_schema::core_schema().clone());
@@ -1191,7 +1191,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         Kind::Role => Some(role_head(tx, &mut m)?),
         _ => None,
     };
-    let base = CommitPlan { kind, ts, acts_for: m.acts_for.unwrap_or(node), form: Form::Commit, creates: std::mem::take(&mut m.creates), purge: std::mem::take(&mut m.purge), undoes: None, frontier: m.frontier.take(), author: node, key, role, own_cover: false, frozen_on, path: m.path.take() };
+    let base = CommitPlan { kind, ts, acts_for: m.acts_for.unwrap_or(node), form: Form::Commit, creates: std::mem::take(&mut m.creates), purge: std::mem::take(&mut m.purge), undoes: None, list: m.list.take(), author: node, key, role, own_cover: false, frozen_on, path: m.path.take() };
     if !m.unchecked {
         check_acts(tx.core, node, &|t| base.creates.get(t), &base.acts_for, ts)?;
     }

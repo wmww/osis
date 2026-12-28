@@ -39,7 +39,7 @@ fn list_reader_bounds() {
 /// Links `bytes` as list `f` of a header holding nothing else.
 fn linked_as(f: ListField, bytes: &[u8], d: &osis_crypto::Secret32, m: &mut MemoryBlobs) -> Header {
     let mut h = sample_header();
-    (h.aspects, h.purge, h.frontier) = (vec![], vec![], None);
+    (h.aspects, h.purge, h.list) = (vec![], vec![], None);
     let mut salt = 0u64;
     let link = write_list(bytes, &h.list_secret_for(d, &|g| g == f), m, &mut || {
         salt += 1;
@@ -85,12 +85,12 @@ fn hostile_list_refused_by_shape() {
     let mut m = MemoryBlobs::default();
     let n = 8 << 20;
     let maps = array(n / 3, |_| vec![0xa1, 0, 0]);
-    let mut in_frontier = vec![0xa1, 0];
-    in_frontier.extend(&maps);
+    let mut in_list = vec![0xa1, 0];
+    in_list.extend(&maps);
     let mut in_set = vec![0xa1, 0];
     osis_base::cbor::head(&mut in_set, 6, osis_base::format::TAG_SET);
     in_set.extend(&maps);
-    let cases = [(ListField::Aspects, &maps), (ListField::Purge, &maps), (ListField::Frontier, &maps), (ListField::Frontier, &in_frontier), (ListField::Frontier, &in_set)];
+    let cases = [(ListField::Aspects, &maps), (ListField::Purge, &maps), (ListField::Commits, &maps), (ListField::Commits, &in_list), (ListField::Commits, &in_set)];
     let headers: Vec<_> = cases.map(|(f, bytes)| (f, linked_as(f, bytes, &d, &mut m))).into();
     let start = peak_mib();
     for (f, mut h) in headers {

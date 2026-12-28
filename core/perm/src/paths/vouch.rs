@@ -4,7 +4,7 @@ use super::content::FactClass;
 use super::judge::{Asks, Class};
 use super::look::Look;
 use super::parts::{giving, Key, Need, E};
-use super::{Commit, Content, Delta, DeltaClass, Frontier, Part, PartKind, Paths, Store, Verdict};
+use super::{Commit, Content, Delta, DeltaClass, CommitList, Part, PartKind, Paths, Store, Verdict};
 use crate::types::WriteId;
 use osis_base::{CommitId, Role, Tid};
 use std::collections::{BTreeMap, BTreeSet};
@@ -66,7 +66,7 @@ impl<S: Store + Clone> Paths<S> {
             let vouches: Vec<Commit> = (0u64..).zip(&words).map(|(n, (r, l))| {
                 let mut id = [0xff; 32];
                 id[..8].copy_from_slice(&n.to_be_bytes());
-                let kind = PartKind::Delta(Delta { class: DeltaClass::Vouch { of: *r, list: Frontier::new(l.iter().copied()) }, ..part.clone() });
+                let kind = PartKind::Delta(Delta { class: DeltaClass::Vouch { of: *r, list: CommitList::new(l.iter().copied()) }, ..part.clone() });
                 Commit { id: CommitId(id), parts: vec![Part { kind, ..at.clone() }], ..by.clone() }
             }).collect();
             let mut then = self.clone();

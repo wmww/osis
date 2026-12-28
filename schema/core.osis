@@ -102,7 +102,7 @@ type grant = struct {
 aspect roles.0: map<any, grant>;
 
 /// A set of 32-byte commit IDs.
-type frontier = struct {
+type commit_list = struct {
     commits 0: set<blob>,
 };
 

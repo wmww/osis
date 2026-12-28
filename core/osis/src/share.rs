@@ -462,7 +462,7 @@ impl Osis {
         Err(Error::Invalid(format!("{actor} still reaches {target}")))
     }
 
-    /// Lowers or revokes the grant of `m` on `t`: the lowering with this node's frontier and the
+    /// Lowers or revokes the grant of `m` on `t`: the lowering with this node's list and the
     /// target's rotation, in one commit (spec/permissions.md §2, spec/keys.md §5 When, spec/validity.md §1.7 Words).
     fn lower(&self, t: Tid, m: Actor, role: Option<Role>, o: SetRoleOpts) -> Result<()> {
         self.engine(|e| {

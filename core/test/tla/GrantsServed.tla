@@ -3,7 +3,7 @@
 \* hold part of it (spec/sync-opens.md §3, §6).
 \* World: T's founders A and B hold admin from its minting; P and N are granted ("give") and
 \*   revoked ("end") by either, each write made on what its author holds (`saw`, what a
-\*   lowering's frontier lists) and naming what of it the author may hand on (`knows`: naming a
+\*   lowering's list lists) and naming what of it the author may hand on (`knows`: naming a
 \*   write whose own basis is lost would hold the new one back for good). Every node wants T. Links never change: two nodes not linked never meet.
 \* Validity: a write by a founder is void where a standing end of that founder was written without
 \*   it. Two founders' ends of each other are a fork: a node reads by its side (its own end, else

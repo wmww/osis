@@ -940,7 +940,7 @@ fn covered_body<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, sai: u
 /// through a cover: a session write of such a node, or a commit-form write, whose commit is not
 /// held here (forgotten under a cover, or never received: a snapshot carried it here; a
 /// commit-form write's author is unknown without its header, so any such write counts). What a
-/// revoke's frontier can no longer name by ID (spec/validity.md §1.7 Own cover). Only
+/// revoke's list can no longer name by ID (spec/validity.md §1.7 Own cover). Only
 /// writes stamped from `since` on (or whose stamp the state does not carry). Read only where a
 /// cover can stand for a commit: a snapshot held.
 pub(crate) fn carried_only(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, of: &dyn Fn(&Tid) -> bool, since: Option<Ts>) -> Result<bool> {
@@ -1069,7 +1069,7 @@ pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, t
     absorbed.retain(|c, _| listed.contains(&osis_crdt::Source::commit(*c)));
     let facts = facts_of(tx, &tid, &ak, &st)?;
     let purge_by = osis_commit::retention::SNAPSHOT_PURGE_BY;
-    let plan = CommitPlan { kind, ts, acts_for: node, form: Form::Commit, creates: Default::default(), purge: Vec::new(), undoes: None, frontier: None, author: node, key: None, role: None, own_cover, frozen_on: Default::default(), path: None };
+    let plan = CommitPlan { kind, ts, acts_for: node, form: Form::Commit, creates: Default::default(), purge: Vec::new(), undoes: None, list: None, author: node, key: None, role: None, own_cover, frozen_on: Default::default(), path: None };
     let d = Resolved { tid, ak, fragment: Fragment::default(), lo: 0, hi: 0, settled: crate::engine::write::Settled { purge_by, purge_on_replace: false, expires }, replaces: None, original_floor: 0, snapshot: Some(crate::engine::write::SnapshotPart { state: st, frontiers, absorbed, facts }), chunks: Vec::new() };
     build_and_apply(tx, plan, vec![d])
 }

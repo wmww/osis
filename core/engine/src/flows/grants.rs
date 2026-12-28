@@ -65,9 +65,9 @@ fn reads(g: Option<&PermGrant>) -> bool {
 
 /// A grant of `grant` to `actor` on `target`, or a raise of it, signed as `author` (none: the node
 /// thing), with its seals at every tip this node holds (spec/keys.md §6). An admin's, or a may-grant
-/// grant where the path gives that (spec/permissions.md §2.3). `frontier`: the list a grant that audits
+/// grant where the path gives that (spec/permissions.md §2.3). `list`: the list a grant that audits
 /// carries.
-pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, actor: Actor, grant: &Grant, frontier: Option<osis_perm::Frontier>, history: History) -> Result<Done> {
+pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, actor: Actor, grant: &Grant, list: Option<osis_perm::CommitList>, history: History) -> Result<Done> {
     // the writer's check on a grant to the public (spec/permissions.md §2.4)
     if actor == Actor::PUBLIC && (grant.role > Role::Read || grant.may_grant) {
         return Err(Error::Misuse("the public is granted at most read, without may-grant"));
@@ -136,9 +136,9 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
         }
     };
     put_grant(&mut m, target, actor, &grant)?;
-    if let Some(f) = frontier {
+    if let Some(f) = list {
         // it audits: below the grant as restored (spec/validity.md §1.1)
-        m.frontier(f);
+        m.list(f);
     }
     if !admin {
         m.unchecked();
@@ -208,8 +208,8 @@ pub(crate) fn revoke(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, actor: impl
 /// (spec/keys.md §5); a self-revoke neither. With `others`, an explicit revoke of those grants too,
 /// under the same list and one rotation. With `trusting`, one by an admin this node's reading has
 /// lowered (`Engine::trusting`).
-pub(crate) fn lower_in(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Actor], frontier: Option<osis_perm::Frontier>, trusting: Option<Trusting>) -> Result<Done> {
-    let mut p = lowering(tx, author, target, d, others, frontier)?;
+pub(crate) fn lower_in(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Actor], list: Option<osis_perm::CommitList>, trusting: Option<Trusting>) -> Result<Done> {
+    let mut p = lowering(tx, author, target, d, others, list)?;
     let mut done = Done::default();
     let keys = match trusting {
         // its authority, path, basis and rotation as read trusting it
@@ -265,7 +265,7 @@ struct Lowered {
     gone: BTreeSet<Actor>,
 }
 
-fn lowering(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Actor], frontier: Option<osis_perm::Frontier>) -> Result<Lowered> {
+fn lowering(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Actor], list: Option<osis_perm::CommitList>) -> Result<Lowered> {
     let who = tx.core.key_actor_of(author)?;
     let ts = now_ts(tx.core);
     let tl = tx.core.timelines().get(&target).ok_or(Error::UnknownThing(target))?;
@@ -307,8 +307,8 @@ fn lowering(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, oth
         let n = naming(tx.core, &d.actor, n.clone())?;
         put_grant(&mut m, target, d.actor, &n)?;
     }
-    if !selfr && let Some(f) = frontier {
-        m.frontier(f);
+    if !selfr && let Some(f) = list {
+        m.list(f);
     }
     let gone = if selfr { BTreeSet::new() } else { was_reading.into_iter().filter(|a| *a != d.actor || !reads(new_p.as_ref())).collect() };
     Ok(Lowered { m, selfr, admin, gone })
@@ -320,7 +320,7 @@ impl Engine {
     /// path it states, the basis it names and the rotation it carries, read in a trial holding it
     /// trusted, undone after. `None` where its reading gives it admin, or for a self-revoke;
     /// `Permission` where trusting it gives none.
-    fn trusting(&mut self, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Actor], frontier: &Option<osis_perm::Frontier>) -> Result<Option<Trusting>> {
+    fn trusting(&mut self, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Actor], list: &Option<osis_perm::CommitList>) -> Result<Option<Trusting>> {
         let who = self.core.key_actor_of(author)?;
         let admin = |st: &State| st.usable(&target, st.role_now(who, &target)) == Some(Role::Admin);
         let ts = self.core.peek_ts();
@@ -329,15 +329,15 @@ impl Engine {
             return Ok(None);
         }
         let refused = || Error::Permission { tid: target, needs: Role::Admin };
-        frontier.as_ref().ok_or_else(refused)?;
+        list.as_ref().ok_or_else(refused)?;
         let grants: Vec<(Actor, Tid)> = std::iter::once(d.actor).chain(others.iter().copied()).map(|a| (a, target)).collect();
         let (things, direct, _) = self.core.trusting_path(author.unwrap_or(self.core.tid()), target, &grants, ts).ok_or_else(refused)?;
         let path = osis_commit::Path { purge: 0, things, direct };
-        let (d, frontier, others) = (d.clone(), frontier.clone(), others.to_vec());
+        let (d, list, others) = (d.clone(), list.clone(), others.to_vec());
         self.undone(|tx| {
             // the basis is of what was held before the lowering
             let held: BTreeSet<CommitId> = tx.core.on_thing(&target).collect();
-            let mut p = lowering(tx, author, target, &d, &others, frontier)?;
+            let mut p = lowering(tx, author, target, &d, &others, list)?;
             let gone = p.gone.clone();
             p.m.path = Some(path.clone());
             p.m.unchecked();
@@ -390,16 +390,16 @@ impl Engine {
     /// received or not. `then` runs in the same transaction.
     pub(crate) fn grant_signed_then(&mut self, author: Option<Tid>, target: Tid, actor: Actor, grant: &Grant, history: History, then: impl FnOnce(&mut Tx<'_>) -> Result<()>) -> Result<Done> {
         let who = self.core.key_actor_of(author)?;
-        let audits = self.core.role_now(who, &target) == Some(Role::Admin) && self.needs_frontier(&target, actor, Some(grant));
-        let (frontier, covers) = match audits {
+        let audits = self.core.role_now(who, &target) == Some(Role::Admin) && self.needs_list(&target, actor, Some(grant));
+        let (list, covers) = match audits {
             true => {
                 let ops = vec![osis_perm::GrantOp { target, actor, grant: Some(perm_grant(grant)), retain: false }];
-                self.lowering_frontier(target, ops)?
+                self.lowering_list(target, ops)?
             }
             false => (None, Vec::new()),
         };
         let mut done = self.run(|tx| {
-            let done = grant_history(tx, author, target, actor, grant, frontier, history)?;
+            let done = grant_history(tx, author, target, actor, grant, list, history)?;
             then(tx)?;
             Ok(done)
         })?;
@@ -410,16 +410,16 @@ impl Engine {
     /// Whether an explicit write of `grant` (`None`: a revoke) on `actor`'s grant on `target`, stamped
     /// now, carries its author's list (spec/validity.md §1.7): a revoke always, another write below admin when it
     /// takes anything.
-    pub fn needs_frontier(&self, target: &Tid, actor: impl Into<Actor>, grant: Option<&Grant>) -> bool {
+    pub fn needs_list(&self, target: &Tid, actor: impl Into<Actor>, grant: Option<&Grant>) -> bool {
         crate::apply::validity::lists(&self.core, &actor.into(), target, grant.map(perm_grant))
     }
 
-    /// The frontier grant writes `ops` on `target`, stamped now, carry (spec/validity.md §1.7
+    /// The list grant writes `ops` on `target`, stamped now, carry (spec/validity.md §1.7
     /// List): what this node received of the commits resting on the grants they lower
     /// (`receipt::scope_of`), and its own cover of what it no longer holds the ID of
-    /// (`own_cover`). Returns the frontier and the own covers, which the caller's `Done` carries
+    /// (`own_cover`). Returns the list and the own covers, which the caller's `Done` carries
     /// before the lowering. `None`: an unknown target.
-    fn lowering_frontier(&mut self, target: Tid, ops: Vec<osis_perm::GrantOp>) -> Result<(Option<osis_perm::Frontier>, Vec<CommitId>)> {
+    fn lowering_list(&mut self, target: Tid, ops: Vec<osis_perm::GrantOp>) -> Result<(Option<osis_perm::CommitList>, Vec<CommitId>)> {
         let as_of = self.core.now();
         if self.core.timelines().get(&target).is_none() {
             return Ok((None, Vec::new()));
@@ -427,14 +427,14 @@ impl Engine {
         let grants: Vec<(Actor, Tid)> = ops.iter().map(|o| (o.actor, o.target)).collect();
         let scope = crate::apply::receipt::scope_of(&self.core, &grants);
         let mut keep: BTreeSet<CommitId> = BTreeSet::new();
-        let mut f = self.frontier_fitted(&scope, as_of, &keep)?;
+        let mut f = self.list_fitted(&scope, as_of, &keep)?;
         let named = self.own_cover(&scope)?;
         if !named.is_empty() {
             keep.extend(named.iter().copied());
-            f = self.frontier_fitted(&scope, as_of, &keep)?;
+            f = self.list_fitted(&scope, as_of, &keep)?;
         }
         let list = self.writers_list(target, &ops, f.commits);
-        Ok((Some(osis_perm::Frontier::new(list)), named.into_iter().collect()))
+        Ok((Some(osis_perm::CommitList::new(list)), named.into_iter().collect()))
     }
 
     /// Lowers or revokes `d.actor`'s grant on `target` (spec/permissions.md §2, spec/validity.md §1): an
@@ -466,11 +466,11 @@ impl Engine {
         let old = self.core.timelines().get(&t).and_then(|tl| tl.edges_at(None).get(&d.actor, &t).copied());
         let (new, retain) = written(&self.core, &t, old.as_ref(), d)?;
         let ops = std::iter::once((d.actor, new.as_ref().map(perm_grant), retain)).chain(others.iter().map(|x| (*x, None, false))).map(|(actor, grant, retain)| osis_perm::GrantOp { target: t, actor, grant, retain }).collect();
-        let (frontier, covers) = if self.needs_frontier(&t, d.actor, new.as_ref()) { self.lowering_frontier(t, ops)? } else { (None, Vec::new()) };
-        let trusting = self.trusting(author, t, d, others, &frontier)?;
+        let (list, covers) = if self.needs_list(&t, d.actor, new.as_ref()) { self.lowering_list(t, ops)? } else { (None, Vec::new()) };
+        let trusting = self.trusting(author, t, d, others, &list)?;
         let d = d.clone();
         let mut done = self.run(|tx| {
-            let done = lower_in(tx, author, t, &d, others, frontier, trusting)?;
+            let done = lower_in(tx, author, t, &d, others, list, trusting)?;
             then(tx)?;
             Ok(done)
         })?;

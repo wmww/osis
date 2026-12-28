@@ -1069,7 +1069,7 @@ impl Run {
                 let against = of.as_ref().map_or_else(|| self.p.revoke.expect("a revoke"), |v| self.p.values[v].commit);
                 let mut m = Mutation::new();
                 m.op(t, &ct::VOUCHES, PathOp { path: vec![], op: Op::Add(Value::bytes(&against.0)) })?;
-                m.frontier(osis_engine::Frontier::new([self.p.values[v].commit]));
+                m.list(osis_engine::CommitList::new([self.p.values[v].commit]));
                 let made = e.commit_hostile(m)?;
                 self.forged.extend(made.and_then(|c| Some((c, e.take_forged(&c)?))));
                 made.is_some()

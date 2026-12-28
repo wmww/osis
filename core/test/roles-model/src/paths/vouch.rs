@@ -23,7 +23,7 @@ pub fn takes(w: &World, i: Id) -> bool {
 #[cfg(test)]
 fn list_of(w: &World, i: Id) -> Option<&Set> {
     match &w.commits[i].kind {
-        Kind::Grant { frontier, .. } => Some(frontier),
+        Kind::Grant { list, .. } => Some(list),
         Kind::Vouch { list, .. } => Some(list),
         _ => None,
     }

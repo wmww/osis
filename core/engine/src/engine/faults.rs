@@ -27,7 +27,7 @@ pub struct Faults {
     /// (spec/permissions.md §2.4 Granting to a thing).
     pub shown: BTreeSet<Tid>,
     /// The list bound, instead of `MAX_LIST_BYTES`: what `receipt::fit` fits a
-    /// frontier to and each listing is cut to; a thing list, written inline only, fits the smaller
+    /// list to and each listing is cut to; a thing list, written inline only, fits the smaller
     /// of it and `CHUNK_THRESHOLD`.
     pub list_bound: Option<usize>,
     /// The units pulled anew (`flows::pull_anew`) since a test peer last took them

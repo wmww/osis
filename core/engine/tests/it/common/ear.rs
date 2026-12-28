@@ -542,7 +542,7 @@ impl Act {
         }
         way.push(on);
         let hops = way.windows(2).map(|w| (Actor::Thing(w[0]), w[1])).chain(h.key.map(|k| (Actor::Key(k), h.author))).collect();
-        let list = h.frontier.as_ref().map(|f| f.iter().copied().collect());
+        let list = h.list.as_ref().map(|f| f.iter().copied().collect());
         Act { ts: h.ts, by: h.author, key: h.key, on, names: r.names().copied().collect(), hops, list, ends: Vec::new(), closes: false, gives: BTreeMap::new(), rotates: false, after }
     }
 
@@ -554,7 +554,7 @@ impl Act {
             _ => h.author,
         };
         let own = |a: &Actor| *a == Actor::Thing(last) || h.key.is_some_and(|k| *a == Actor::Key(k));
-        let put = self.gives.keys().filter(|a| h.frontier.is_some() || own(a)).copied();
+        let put = self.gives.keys().filter(|a| h.list.is_some() || own(a)).copied();
         self.ends = reset.into_iter().filter(|a| !self.gives.contains_key(a)).chain(put).collect();
     }
 }

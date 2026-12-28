@@ -4,7 +4,7 @@
 > Tags: engine, perm, performance, spec, tess-call
 
 By code and spec (spec/validity.md §1.7); nothing run.
-- **Writer**: `frontier_and_requests` walks every held commit by anyone on everything the target reaches, once per author in scope. It should look up by thing and author.
+- **Writer**: `list_and_requests` walks every held commit by anyone on everything the target reaches, once per author in scope. It should look up by thing and author.
 - **Reader**: the list goes into memory whole, rebuilt at each open, and is kept whole and for good by every node holding the revoke. Each later revoke of the same actor lists everything again.
 
 **Direction.** A large list is already a chunk tree of fixed-size ids: check once that it is sorted, then seek. Nothing changes on the wire. The cap, `receipt::fit` and the leave-out of what does not fit go.
