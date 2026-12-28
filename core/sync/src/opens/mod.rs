@@ -64,16 +64,18 @@ pub enum Moved {
     Taken(ConnId, RecordId, bool),
     /// `conn` let record R go.
     Released(ConnId, RecordId),
+    /// Whoever goes by this name was found on `conn`, which this side dialed.
+    Found(ConnId, Name),
     /// This side, the dialer, showed an actor on `conn`, whose peer goes by this name.
     Showed(ConnId, Name, Tid),
-    /// `conn` closes as nobody is to be met there until something changes; the name found there.
-    Useless(ConnId, Option<Name>),
+    /// `conn` closes as nobody is to be met there until something changes.
+    Useless(ConnId),
 }
 
 impl Moved {
     pub fn conn(&self) -> Option<ConnId> {
         match self {
-            Moved::Joined(c, _) | Moved::Left(c, ..) | Moved::Taken(c, ..) | Moved::Released(c, _) | Moved::Showed(c, ..) | Moved::Useless(c, _) => Some(*c),
+            Moved::Joined(c, _) | Moved::Left(c, ..) | Moved::Taken(c, ..) | Moved::Released(c, _) | Moved::Found(c, _) | Moved::Showed(c, ..) | Moved::Useless(c) => Some(*c),
             Moved::Counts(c, ..) => *c,
             Moved::Gone(..) => None,
         }
@@ -794,7 +796,7 @@ impl Opens {
     fn found(&mut self, ctx: &mut Ctx, conn: ConnId, found: Option<([u8; 32], Proof)>, moved: &mut Vec<Moved>) {
         let Some(b) = ctx.wire.bind(conn).filter(|_| !self.conns.contains_key(&conn)) else { return };
         let Some((tag, proof)) = found else {
-            moved.push(Moved::Useless(conn, None));
+            moved.push(Moved::Useless(conn));
             return ctx.wire.close(conn, "nobody sought is there");
         };
         let (d, l) = b.challenges();
@@ -802,6 +804,7 @@ impl Opens {
             return ctx.wire.close(conn, "found what was not sought");
         };
         self.join(conn, b, Some((proof.by.actor, name)));
+        moved.push(Moved::Found(conn, name));
         if let Some(c) = self.conns.get_mut(&conn) {
             c.claims.push(Claim::new(proof, b.binding, true));
         }
@@ -959,7 +962,7 @@ impl Opens {
             }
             None if !stands => if waits { self.no_record(ctx, conn) },
             _ => {
-                moved.push(Moved::Useless(conn, Some(name)));
+                moved.push(Moved::Useless(conn));
                 ctx.wire.close(conn, "nobody to show there");
             }
         }

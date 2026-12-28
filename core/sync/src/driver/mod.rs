@@ -753,12 +753,8 @@ impl Node {
                 self.driver.dials.sharing(c, self.opens.shares_any(c));
                 match &m {
                     Moved::Showed(_, name, own) => self.driver.dials.found(c, *name, Some(*own), self.mono),
-                    Moved::Useless(_, name) => {
-                        self.driver.useless.insert(c);
-                        if let Some(name) = name {
-                            self.driver.dials.found(c, *name, None, self.mono);
-                        }
-                    }
+                    Moved::Found(_, name) => self.driver.dials.found(c, *name, None, self.mono),
+                    Moved::Useless(_) => drop(self.driver.useless.insert(c)),
                     _ => {}
                 }
             }

@@ -456,7 +456,7 @@ impl Status {
                 }
             }
             Moved::Released(_, rid) => self.released(Source::Record(rid)),
-            Moved::Showed(..) | Moved::Useless(..) => {}
+            Moved::Found(..) | Moved::Showed(..) | Moved::Useless(..) => {}
         }
     }
 

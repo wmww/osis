@@ -88,7 +88,7 @@ pub enum State {
     /// No dial of its own under way.
     Idle,
     Dialing(ConnId),
-    /// Up, with nobody shown there yet.
+    /// Up, with nobody found there yet.
     Up(ConnId),
 }
 
@@ -101,6 +101,8 @@ struct Target {
     tried: Option<Mono>,
     /// Not there, or nothing shared with it: due only after a change.
     quiet: bool,
+    /// Found on this connection, where nobody was shown to it yet: looked for on no other meanwhile.
+    met: Option<ConnId>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -174,6 +176,7 @@ impl Cand {
 struct Dialed {
     key: Key,
     to: Address,
+    at: Mono,
     /// What it looks for, once up.
     seeks: Vec<Option<Name>>,
     found: Option<Name>,
@@ -512,15 +515,15 @@ impl Dials {
         }
     }
 
-    /// Whoever goes by `name` was found on `conn`; `shown`: whom of this node's was shown there, so that its
-    /// candidate is free for another. The other names it looked for were passed over.
+    /// Whoever goes by `name` was found on `conn`; `shown`: whom of this node's was shown there, once one was. The other
+    /// names it looked for were passed over: its candidate is free for them from here, whoever is shown on `conn` and when.
     pub fn found(&mut self, conn: ConnId, name: Name, shown: Option<Tid>, now: Mono) {
         let Some(d) = self.conns.get_mut(&conn) else { return };
         d.found = Some(name);
-        let key = d.key;
+        let (key, at) = (d.key, d.at);
         let Some(c) = self.cands.get_mut(&key) else { return };
         if d.seeks == [None] {
-            let t = Target { given: 0, tried: c.last, quiet: false };
+            let t = Target { given: 0, tried: Some(at), quiet: false, met: None };
             c.targets.entry(Some(name)).or_insert(t);
             self.found_at.entry(name).or_default().insert(key);
         } else {
@@ -531,15 +534,19 @@ impl Dials {
             }
         }
         d.seeks = vec![Some(name)];
-        if let Some(own) = shown && c.state == State::Up(conn) {
-            c.state = State::Idle;
-            if let Some(t) = c.targets.get_mut(&Some(name)) {
+        if let Some(t) = c.targets.get_mut(&Some(name)) {
+            t.met = shown.is_none().then_some(conn);
+            if shown.is_some() {
                 t.tried = None;
             }
-            let at = c.last.unwrap_or(now);
-            self.showed.entry(name).or_default().extend([(Some(own), at), (None, at)]);
-            self.settled(key, now);
         }
+        if c.state == State::Up(conn) {
+            c.state = State::Idle;
+        }
+        if let Some(own) = shown {
+            self.showed.entry(name).or_default().extend([(Some(own), at), (None, at)]);
+        }
+        self.settled(key, now);
     }
 
     /// The time is `now`: candidates whose pause ended are due.
@@ -574,7 +581,7 @@ impl Dials {
             let conn = ConnId(self.next_conn);
             c.state = State::Dialing(conn);
             c.last = Some(now);
-            self.conns.insert(conn, Dialed { key, to: to.clone(), seeks: Vec::new(), found: None });
+            self.conns.insert(conn, Dialed { key, to: to.clone(), at: now, seeks: Vec::new(), found: None });
             self.in_flight.insert(conn);
             self.work.touched += 1;
             self.work.dials += 1;
@@ -636,6 +643,9 @@ impl Dials {
         if matches!(c.state, State::Dialing(x) | State::Up(x) if x == conn) {
             c.state = State::Idle;
         }
+        if let Some(t) = c.targets.get_mut(&d.found) {
+            t.met.take_if(|x| *x == conn);
+        }
         if quiet {
             for n in d.seeks {
                 // a name found where all were looked for, and not there now: all are again
@@ -667,7 +677,7 @@ impl Dials {
                 self.lacking.get(n).map_or_else(|| Some(showed(&None)), |l| l.iter().map(showed).min())
             }
         };
-        c.into_iter().flat_map(|c| &c.targets).filter(|x| !x.1.quiet).filter_map(move |(n, t)| Some((*n, due(n)?.max(after(t.tried)))))
+        c.into_iter().flat_map(|c| &c.targets).filter(|x| !x.1.quiet && x.1.met.is_none()).filter_map(move |(n, t)| Some((*n, due(n)?.max(after(t.tried)))))
     }
 
     /// An idle candidate waits until a name and an address of it are due; one with nobody to look for, for nothing.

@@ -24,6 +24,7 @@ Engine work that sync drives is in the `life` module, one effect per kind: role 
 ## Dials
 Candidates, reasons and retries: the doc of `driver/dials.rs`.
 - A candidate is a transport key. An address says where the key is, whoever gave it, so every name of the key is looked for at each, and a dial that fails holds the address back for all of them. Candidates by name dialed a node that was off once per name, and never looked for a link's name at a configured address.
+- A connection is of the one name found on it: from then on the key's other names are dialed for by themselves, whether anybody is shown on that connection or not.
 - A name is paced per actor shown there. So one that joined by a link is met as itself at once when the link's actor is done, and a peer that closes each connection is dialed no more often for it.
 - Dials are decided last in a step: what a close leaves due has no other wake.
 - A dialed connection closes when nothing is shared or under way. A served one is never closed for sharing nothing.

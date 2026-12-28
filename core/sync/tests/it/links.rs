@@ -44,6 +44,22 @@ fn three_nodes() -> World {
     })
 }
 
+// spec/sync-opens.md §1 (Whom to dial): a sharer known by other names too, configured with its address, is met by the link's
+// though the listener answers to another first, whose keys the redeemer does not know.
+#[test]
+fn a_link_is_redeemed_at_a_sharer_configured_by_another_name() {
+    let mut w = two_nodes();
+    let p = w.node(1).account.unwrap().profile;
+    let link = w.make_link(1, p, Role::Read);
+    let linked = link.peers[0].name;
+    let first = w.engine(1).names().into_iter().map(|x| x.1).filter(|n| *n < linked).min().expect("one sought before the link's: another seed");
+    let a = w.address(1);
+    w.configure(0, |c| c.dial = vec![(Some(first), a)]);
+    assert_eq!(w.redeem(0, &link), Waiting::Pending);
+    w.run();
+    assert!(!w.node(0).node.redeeming(&actor(&link)) && w.engine(0).closure_holds(&p), "joined");
+}
+
 // spec/sync-set.md §2 (Sync set: a link's target while its redeemer redeems it): the link text is untrusted. A link
 // naming a thing node 1 holds changes nothing of how node 1 syncs it.
 #[test]

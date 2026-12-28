@@ -706,6 +706,32 @@ fn a_name_that_comes_while_its_key_is_dialed_waits_for_no_pause() {
     }
 }
 
+// spec/sync-opens.md §1 (whom to dial): one found that is shown nobody yet, its keys not known, keeps its connection and no
+// other name of the key: these are dialed at once, whether it closes or not, and it is dialed on no second one while it is up.
+#[test]
+fn one_found_and_shown_nobody_keeps_no_other_name_waiting() {
+    let at = addr(1);
+    let (known, link) = ([1; 32], [2; 32]);
+    let mut d = Dials::default();
+    d.configure(&[(Some(known), at.clone())], T0);
+    let (c, _) = d.dial(T0, MAX_PEERS).remove(0);
+    d.hint(&[DialHint { name: link, dialable: at.key, urls: vec![at.url.clone()] }], T0);
+    d.changed(T0, true);
+    d.up(c, T0);
+    assert_eq!(d.seeks(c), [known, link]);
+    d.found(c, known, None, T0);
+    let (other, _) = d.dial(T0, MAX_PEERS).remove(0);
+    d.up(other, T0);
+    assert_eq!(d.seeks(other), [link]);
+    d.found(other, link, Some(Tid::from_bytes([9; 24])), T0);
+    d.cover(link, [].into(), T0);
+    let later = Mono(T0.0 + REDIAL_MS);
+    d.tick(later);
+    assert_eq!(d.dial(later, MAX_PEERS), [], "it is up");
+    d.ended(c, false, later);
+    assert_eq!(d.dial(later, MAX_PEERS).len(), 1, "looked for again");
+}
+
 // spec/sync-opens.md §1 (Redial): each actor is shown at a name once a pause: another that comes to be shown there, as one
 // that joined does once the link's actor is done, goes at once.
 #[test]
