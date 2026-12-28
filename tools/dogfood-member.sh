@@ -1,15 +1,15 @@
 #!/bin/sh
 # One machine's side of a dogfood build update (notes/dogfood.md, Update the build).
 #   tools/dogfood-member.sh build PIN                  in a claimed worktree: build osis and osis-chat at PIN into ~/osis-dogfood/bin/{osis,osis-chat}-SHORT
-#   tools/dogfood-member.sh shared PIN LISTEN            the shared node: new store shared-SHORT, its contact link (card) and account, its daemon listening at LISTEN (quic://IP:PORT)
-#   tools/dogfood-member.sh create NAME PIN ADDR SHARED  new own store NAME-SHORT dialing ADDR (URL#KEY): the shared node's contact added, a new channel, its link,
-#                                                      `osis-chat relay` to the shared node's account, the locators of the channel and K
-#                                                      (SHARED: its shared-SHORT dir copied here, or card and account files)
-#   tools/dogfood-member.sh accept PIN DIR             on the shared node: keep the channel and K in a blind store by redeeming
-#                                                      their locators (DIR: the creator's NAME-SHORT dir copied here, or its locator files)
+#   tools/dogfood-member.sh shared PIN LISTEN            the shared node: new store shared-SHORT, its node root (node) and a link to a thing of that (card), by which who redeems it can grant it, its daemon listening at LISTEN (quic://IP:PORT)
+#   tools/dogfood-member.sh create NAME PIN ADDR SHARED  new own store NAME-SHORT dialing ADDR (URL#KEY.NAME): the shared node met by its card, a new channel, sync on it
+#                                                      granted to the shared node, then its link and locator
+#                                                      (SHARED: its shared-SHORT dir copied here, or card and node files)
+#   tools/dogfood-member.sh accept PIN DIR             on the shared node: keep the channel in a blind store by redeeming
+#                                                      its locator (DIR: the creator's NAME-SHORT dir copied here, or its locator file)
 #   tools/dogfood-member.sh join NAME PIN ADDR LINK    new own store NAME-SHORT dialing ADDR, joined by LINK through the shared node
 #   tools/dogfood-member.sh start NAME PIN             its daemon again after a stop (`systemctl --user stop UNIT`); NAME shared: the shared node
-# Store dirs keep address, chat, k, link, locator-chat, locator-k, cursor (members) or card, account, address, listen (the shared node): never commit them.
+# Store dirs keep address, chat, link, locator, cursor (members) or card, node, address, listen (the shared node): never commit them.
 # Every command runs with --no-lan: members reach the shared node by its address alone, and a node on
 # the local network (another build's, a test's) is no one to meet.
 # OSIS_DOGFOOD: the state directory (default ~/osis-dogfood); OSIS_DOGFOOD_UNIT: the user units' name prefix
@@ -54,8 +54,10 @@ shared)
 	need "$bin"; fresh "$dir"
 	printf %s "$listen" > "$dir/listen"
 	"$bin" --no-lan -s "$dir/store" init >/dev/null
-	"$bin" --no-lan -s "$dir/store" whoami | awk '$1 == "me" { print $2 }' > "$dir/account"
-	"$bin" --no-lan -s "$dir/store" contact link > "$dir/card"
+	"$bin" --no-lan -s "$dir/store" whoami | awk '$1 == "node" { print $2 }' > "$dir/node"
+	# as its node root, whom its address names: members find it by that alone
+	t=$("$bin" --no-lan -s "$dir/store" create --admin node dogfood:card.0 true)
+	"$bin" --no-lan -s "$dir/store" link make "$t" read --single-use > "$dir/card"
 	t=$(date +%s)
 	shared_daemon "$s" "$bin" "$dir"
 	# its first line is the address, once it listens (this run's: the unit's journal outlives it)
@@ -74,26 +76,27 @@ create)
 	o() { "$bin" --no-lan -s "$dir/store" --dial "$addr" --timeout 60s "$@"; }
 	c() { "$chat" --no-lan -s "$dir/store" --dial "$addr" --timeout 60s "$@"; }
 	o init >/dev/null
-	# the shared node's account, by its contact link
-	[ "$(o contact add "$(cat "$shared/card")")" = "$(cat "$shared/account")" ] || { echo "the card is not the shared node's account" >&2; exit 1; }
+	# the shared node known here, so that it can be granted
+	x=$(o link redeem "$(cat "$shared/card")")
+	o grants "$x" | grep -q "$(cat "$shared/node") admin" || { echo "the card is not the shared node's" >&2; exit 1; }
 	c create --name channel > "$dir/chat"
 	t=$(cat "$dir/chat")
-	c link "$t" > "$dir/link"
-	o link ls "$t" | awk '{ print $1 }' > "$dir/k"
 	# written now; exit 6 (not delivered) until the shared node holds the channel (`accept`)
-	"$chat" --no-lan -s "$dir/store" --dial "$addr" --timeout 5s relay "$t" "$(cat "$shared/account")" >/dev/null || [ $? -eq 6 ]
-	o link locator "$t" > "$dir/locator-chat"
-	o link locator "$(cat "$dir/k")" > "$dir/locator-k"
+	"$chat" --no-lan -s "$dir/store" --dial "$addr" --timeout 5s add "$t" "$(cat "$shared/node")" --role sync >/dev/null || [ $? -eq 6 ]
 	c --json read "$t" | cursor > "$dir/cursor"
 	daemon "$U-$name-$s" "$bin" "$dir" "$addr" "$chat"
+	# made while the shared node is connected (it shares the card's thing) and granted: else they do not name it
+	o sync --thing "$x"
+	t=$(cat "$dir/chat")
+	c link "$t" > "$dir/link"
+	o link locator "$t" > "$dir/locator"
 	echo "$dir"
 	;;
 accept)
 	pin=$1 from=$2; s=$(short "$pin"); bin="$DF/bin/osis-$s"; dir="$DF/shared-$s"
-	# through the shared node's daemon: redeeming each locator holds it, kept in a blind store by the
-	# sync grant `osis-chat relay` wrote this account (the creator's daemon dials the shared node)
-	"$bin" --no-lan -s "$dir/store" --timeout 60s link redeem "$(cat "$from/locator-chat")" >/dev/null
-	"$bin" --no-lan -s "$dir/store" --timeout 60s link redeem "$(cat "$from/locator-k")" >/dev/null
+	# through the shared node's daemon: redeeming the locator holds it, kept in a blind store by the
+	# sync granted its node root (the creator's daemon dials the shared node)
+	"$bin" --no-lan -s "$dir/store" --timeout 60s link redeem --in node "$(cat "$from/locator")" >/dev/null
 	"$bin" --no-lan -s "$dir/store" status
 	;;
 join)

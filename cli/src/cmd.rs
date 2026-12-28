@@ -118,7 +118,7 @@ pub(crate) fn within<T>(limit: Option<Duration>, f: impl Future<Output = osis::R
 /// `wait` of a call judging a link: nothing says it never will, so past `--timeout` it says
 /// what is known, and that nothing was left half done.
 pub(crate) fn confirm<T>(ctx: &Ctx<'_>, f: impl Future<Output = osis::Result<T>>) -> anyhow::Result<T> {
-    race(ctx.timeout()?, f).unwrap_or_else(|| Err(Error::Network("could not confirm this link yet; trying again is safe".into()))).map_err(Into::into)
+    race(ctx.timeout()?, f).unwrap_or_else(|| Err(Error::Network("nobody answered for this link in time: it may have ended, no node that has the thing may be reachable (--dial), or who joins may have no role there; trying again is safe".into()))).map_err(Into::into)
 }
 
 /// Waits within `--timeout` until `done`, asked now and whenever what `watch` subscribes to calls
@@ -1065,13 +1065,16 @@ fn body_text(b: &osis::Body<Value>) -> String {
     }
 }
 
-/// One line per commit: place, ts, author, kind, in effect or reverted, what it reverts, then
+/// One line per commit: place, ts, author, kind, in effect or reverted, what it reverts, who wrote as the author, then
 /// each part `T/AK valid|invalid body`.
 fn commit_line(ctx: &Ctx<'_>, c: &osis::Commit) -> String {
     let i = &c.stamp;
     let mut l = format!("{} {} {} {} {}", c.pos(), ts_text(ctx.g.raw, i.written.0), i.author.to_uri(), name_in(&KINDS, c.kind), if c.in_effect { "in-effect" } else { "reverted" });
     if let Some(r) = &c.reverts {
         l += &format!(" reverts={r}");
+    }
+    if !i.behind.is_empty() {
+        l += &format!(" behind={}", i.behind.iter().map(Tid::to_uri).collect::<Vec<_>>().join(","));
     }
     for (t, ak, p) in c.parts() {
         l += &format!(" | {}{} {} {}", t.to_uri(), ak.as_str(), if p.valid { "valid" } else { "invalid" }, body_text(&p.body));
@@ -1091,6 +1094,7 @@ fn commit_j(c: &osis::Commit) -> J {
         ("ts", J::int(i.written.0)),
         ("received", J::int(i.received.0)),
         ("author", J::tid(i.author)),
+        ("behind", J::tids(&i.behind)),
         ("kind", J::str(name_in(&KINDS, c.kind))),
         ("in_effect", J::Bool(c.in_effect)),
         ("reverts", J::opt(c.reverts.as_ref().map(|r| J::str(r.to_string())))),

@@ -210,6 +210,7 @@ fn message_line(db: &ReadOnly, c: Tid, json: bool, k: &Commit) -> anyhow::Result
             J::obj([
                 ("id", J::str(k.stamp.id.to_string())),
                 ("sender", J::tid(sender)),
+                ("behind", J::tids(&k.stamp.behind)),
                 ("name", opt_str(name)),
                 ("time", J::int(time)),
                 ("state", J::str(s)),

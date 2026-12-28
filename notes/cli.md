@@ -21,8 +21,10 @@ Commands and flags are documented in `cli/src/args.rs` (`osis --help`). The valu
 - **Named keys**: with a registered schema, values print and parse by name and writes are checked. `--raw` shows and takes the stored, numbered form.
 - **Paths**: without a schema `[n]` is a map key when writing, and is refused where the saved value is a list. It never silently writes a map over a list.
 - **`write` scripts**: one script is one commit. A line's token is one value. `create --as NAME` makes `$NAME` usable after it.
-- **Pairing** is two lines the user carries between nodes. Both commands stay until the new node's dial entry is on the account and at the offering node (the last act of pairing), so neither leaves the other without its one source, and an offer whose node never came adds no node.
-- **Thin client**: `--node ADDR --client-secret FILE`, with no store. It must name an admin when creating (`create --admin G`).
+- **Pairing** is two lines the user carries between nodes. Both commands stay until the new node's dial entry (the first new one, as none says whose it is) is on the account and at the offering node (the last act of pairing), so neither leaves the other without its one source, and an offer whose node never came adds no node.
+- **Thin client**: `--node ADDR --client-secret FILE`, with no store. It has no home, so it names an admin and a holder when creating (`create --admin G --in H`).
+- **As whom**: a write is by one actor, and what is written on a thing is written as whoever may write that thing. So `create --admin G` for a group's actor G takes `--in` a thing written as G, or `--in node`, and a locator of what was granted to G is redeemed with `--in` such a thing. A server joins with `--in node`: it is then found by its address alone.
+- **Addresses** are `URL#KEY.NAME` as `serve` prints them. One without the name serves only where the node is known otherwise, as from a link.
 - **`-v`** prints the node's notifications to stderr while a networked command runs.
 
 ## Value syntax
@@ -40,18 +42,18 @@ list   := "[" (value ","?)* "]"                set := "#{" (value ","?)* "}"
 map    := "{" (key ":" value ","?)* "}"        key := value | field-name (typed struct) | "name"
 enum   := "#" (u64 | case-name) ("(" value ")")?
 tag    := "tag(" u64 "," value ")"             (unknown tag; content as its value, or h'…' raw if undecodable)
-alias  := "me" | "node" | "$" name   (input only)
+alias  := "me" | "home" | "node" | "public" | "$" name   (input only)
 typed  : timestamp := RFC 3339 (bare; `T` separator; real calendar dates; printed UTC, ms when nonzero; ints accepted)
          duration  := "-"? (digits ("d"|"h"|"m"|"s"|"ms"))+   (printed largest unit first; "0s")
 ```
-- `me` is the person's account (osis-account; `whoami` prints it and `node`, the node root): the default mint admin and holding thing of `create`, `leave`'s default actor, `link redeem`'s joiner. A client with a thing of its own: that thing; a node acting for no account: its node root. `init` makes the node and its account.
+- `me` is the actor of the person's account (osis-account): whom others grant, `create`'s default admin and `leave`'s default actor. `home` holds what `me` makes: the default holder of `create` and `link redeem`, where links and clients are kept. `whoami` prints both and `node`, the node root. On a client `me` is its actor, and it has no home; on a node acting for no account both are its node root. `init` makes the node and its account.
 - A struct prints as a map with field names (unknown ids numbered); untyped it is a map with int keys. Option is `#none` / `#some(v)`. Timestamps outside years 0..=9999 print as ints.
 - Whitespace anywhere between tokens; trailing commas allowed; duplicate map keys or set elements are errors; `null` is not a value. JSON input works where unambiguous: string-keyed objects read as maps, or with a schema as the struct.
 - Paths: `.name`/`.id` field, `#name`/`#id` case payload, `[i]` list index, `[value]` map key, `{value}` set element; concatenated; empty = the aspect.
 - Flags: durations `30s`, `5m`, `1h30m`, `0`; timestamps RFC 3339 or ms; `--purge-by` admin, author_or_admin or writer over the key's default (what history keeps is the thing's `retention^.0`); roles `read`, `write`, `admin` (`none` on `set-role`). Arguments: literal, `@FILE`, or `-` (stdin).
 
 ## JSON mapping
-One JSON document per command; streaming commands print JSON lines. int → number; float → number with `.` or exponent, `"NaN"`/`"Infinity"`/`"-Infinity"` strings; string → string; strong → `{"$strong": "osis://…"}`, weak → `{"$weak": …}`; blob → `{"$blob": base64url}`; set → `{"$set": [...]}`; enum → `{"$case": name-or-id, "$payload": v}` (payload omitted when none); typed struct → object by field name (unknown ids as decimal strings); map with only string keys, none a marker (`$blob`, `$set`, `$case`, `$payload`, `$map`, `$tag`, `$bytes`, `$strong`, `$weak`) → object; every other map → `{"$map": [[k, v], …]}`, so an object never reads as a marker form; unknown tag → `{"$tag": N, "$bytes": base64url of the content}`; timestamps and durations stay ms ints. Results name tids by API names (`tid`, `thing`, `actor`, `node`, `me`, `commit`). Errors on stderr: `{"error": {"kind", "message", "tid", "needs"}}`; kind is the API `Error` variant, `Usage`, `Cli` or `Other`.
+One JSON document per command; streaming commands print JSON lines. int → number; float → number with `.` or exponent, `"NaN"`/`"Infinity"`/`"-Infinity"` strings; string → string; strong → `{"$strong": "osis://…"}`, weak → `{"$weak": …}`; blob → `{"$blob": base64url}`; set → `{"$set": [...]}`; enum → `{"$case": name-or-id, "$payload": v}` (payload omitted when none); typed struct → object by field name (unknown ids as decimal strings); map with only string keys, none a marker (`$blob`, `$set`, `$case`, `$payload`, `$map`, `$tag`, `$bytes`, `$strong`, `$weak`) → object; every other map → `{"$map": [[k, v], …]}`, so an object never reads as a marker form; unknown tag → `{"$tag": N, "$bytes": base64url of the content}`; timestamps and durations stay ms ints. Results name tids by API names (`tid`, `thing`, `actor`, `node`, `me`, `home`, `commit`). Errors on stderr: `{"error": {"kind", "message", "tid", "needs"}}`; kind is the API `Error` variant, `Usage`, `Cli` or `Other`.
 
 ## Exit codes
 | code | meaning |

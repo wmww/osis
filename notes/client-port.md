@@ -1,5 +1,5 @@
 # Client port: the API over a connection
-> Summary: Using the `osis` API from another process or machine: who a session acts as, the wire choices, clients' things, the unix socket, rejected designs. Code: `core/osis/src/port/`, `core/osis/src/thin.rs`.
+> Summary: Using the `osis` API from another process or machine: who a session acts as, the wire choices, clients' actors, the unix socket, rejected designs. Code: `core/osis/src/port/`, `core/osis/src/thin.rs`.
 
 A **client** is anything using the client protocol. A **thin client** is one that is no node: it holds no keys or store and signs nothing. A handle is a node with a store or a thin client of one node, never both. The wire rules are spec/wire.md §11.2 and spec/sync-transport.md §6. What is left to build: issues/cli-proxy.md.
 
@@ -9,8 +9,8 @@ A row of the protocol is one API call, run on the session's handle, with each ty
 
 ## 0. Who acts
 - **A main session is the node.** A process of the daemon's user on its unix socket acts as the node itself. That is default policy, not a rule of the model.
-- **A client session** holds a bearer secret and acts as its client's thing, whose roles decide every read and write.
-- A commit from either is signed by the node. A client's thing is on the commit's path.
+- **A client session** holds a bearer secret and acts as its client's actor, whose roles decide every read and write.
+- A commit from either is made by the node: a client's as its actor, whose keys the node has.
 
 ## 1. Handle
 A thin client's every call goes to its node. With the node down a call fails `Network` at once: there are no stale reads.
@@ -31,16 +31,16 @@ A thin client's every call goes to its node. With the node down a call fails `Ne
 - **Decoder limits**: `MAX_WRITE_OPS`.
 - **One worker per node** serves every connection, so a slow call delays the others. Workers per connection would not shorten the worst stall, as a write holds the engine for its whole commit. A request never runs under the handle's lock: it would deadlock on re-entry.
 
-## 3. Clients' things
-`add_client(admin, until)` mints a thing for the client, with the account as mint admin, and records it with a hash of its secret in `clients^.0` on the node root. That entry stays there, read by no other node: it makes the node sign as itself for the thing named (issues/settings.md).
-- **An ordinary thing.** The node administers it through the account, so a node revoked from the account stops acting as it by the ordinary rules, and the thing keeps its grants.
-- **One rule**: every request and every send checks the client's entry, and every row runs on `Osis::act_as(thing)`. No scope or role is cached. `act_as` is crate-private, as sharing, sync and process-wide calls do not honour it yet (issues/act-as-several.md).
+## 3. Clients' actors
+`add_client(keeper, until)` mints a thing as whom the node writes `keeper`, held by it, gives it an actor, and records that with a hash of the client's secret in `clients^.0` on the node root. That entry stays there, read by no other node (issues/settings.md). The thing behind the actor never shows in the API.
+- **An ordinary actor.** The node has its keys only by its role on the thing behind it, so a node revoked from the account stops acting as it by the ordinary rules, and the actor keeps its grants.
+- **One rule**: every request and every send checks the client's entry, and every row runs on `Osis::act_as(actor)`. No scope or role is cached. `act_as` is crate-private, as sharing, sync and process-wide calls do not honour it yet (issues/act-as-several.md).
 - **What it may not read is `UnknownThing`**, exactly like an unknown tid. A new `Reader` method must add its own hidden check: a gate on `Reader` alone has leaked reads.
-- **Writes are judged as built** (`check_confined`), not by the call that recorded them. A created thing's mint admin must be a thing the client's thing writes. A client writes no blob link: one to a hidden value would send that blob to readers of what it writes.
-- **Only the client's node can enforce this.** Other nodes judge the node's own roles. So what a client wrote stays valid after its roles are lowered.
+- **Writes are judged as built** (`check_confined`), not by the call that recorded them. A client creates nothing with its own actor as mint admin, as that goes with it. A client writes no blob link: one to a hidden value would send that blob to readers of what it writes.
+- **Only the client's node can enforce this.** Other nodes judge the node's own roles. What a client wrote in time stays valid after its roles are lowered, as anybody's.
 - **Kept copy** (spec/keys.md §13): readable through an actor the copy hangs on, or with a role on both its mint admin and such an actor. A mere reader of that actor reads no copy, else later readers would get what it once read.
-- **Revert and undo** need the client's thing's roles on all that is touched. Undo is shared by all of a client's connections.
-- **Status** shows a client's thing only what it may read, and as connected only the connections that are a source of that.
+- **Revert and undo** need the client's roles on all that is touched. Undo is shared by all of a client's connections.
+- **Status** shows a client only what it may read, and as connected only the connections that are a source of that.
 - **Ending a client**: an ended session gets no answer and hears nothing more. `remove_client` may be called again after a crash.
 - **No call blocks for ever**: a stall timer runs on the oldest call with no reply bytes.
 
@@ -58,6 +58,5 @@ A thin client's every call goes to its node. With the node down a call fails `Ne
 - **A separate socket or program**: two transports, two logins, two lifecycles. **A message kind per method**: every new method would change the wire.
 - **Signed capability tokens**: a second signature format and a revocation list.
 - **Commits signed by the client**: it signs a header it cannot check without the node's code.
-- **Scope lists kept by the node**: a request would carry the node's full power. Acting as the client's thing makes the engine's role check the one bound.
+- **Scope lists kept by the node**: a request would carry the node's full power. Acting as the client's actor makes the engine's role check the one bound.
 - **Thin nodes by default**: a node of an account can administer it, so a limited one needs another threat model.
-- **A thing with its own key per client**: the node would sign by a second key, and the record could name no admin.
