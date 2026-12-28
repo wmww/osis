@@ -19,7 +19,7 @@ use std::sync::{Arc, OnceLock};
 pub type Name = [u8; 32];
 
 /// The two sides of a connection or a record (spec/sync-opens.md §3 Sides), each the actors of it with the most each
-/// gives. The peer's is empty while no proof of its stands.
+/// gives. The peer's is the public alone while no proof of its stands.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Sides {
     pub own: Roles,
@@ -126,13 +126,15 @@ fn seen(engine: &Engine, x: &Shown) -> Seen {
     let stands = x.record || by(false);
     let mut sides = Sides::default();
     if let Some(own) = &x.own {
-        sides.own = [By::Tid(*own), By::May(*own)].into_iter().map(|a| (a, Role::Admin)).collect();
+        let alone = |a: Tid| [By::Tid(a), By::May(a)].into_iter().map(|a| (a, Role::Admin)).collect::<Roles>();
+        // what the public has takes no proof
+        sides = Sides { own: alone(*own), peer: alone(Tid::PUBLIC) };
         if let Some(peer) = x.peer.as_ref().filter(|_| stands || by(true)) {
             let both = engine.common(own, peer);
             sides = Sides { own: both.0.clone(), peer: both.1.clone() };
             if !stands {
                 // one side of a fork of its keys: served what is kept in a blind store
-                sides.peer.retain(|a, _| matches!(a, By::May(_)));
+                sides.peer.retain(|a, _| matches!(a, By::May(_)) || a.actor().is_public());
             }
         }
     }
@@ -338,7 +340,7 @@ impl Holds for NodeHolds<'_, '_> {
     }
 
     fn asks_as(&mut self, name: &Name) -> BTreeSet<(Tid, bool)> {
-        self.redeem.asks_as(name)
+        self.redeem.asks_as(self.cx.engine, name)
     }
 
     fn meets_as(&mut self, peer: &Tid) -> BTreeSet<Tid> {

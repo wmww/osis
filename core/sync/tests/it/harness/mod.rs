@@ -789,11 +789,11 @@ impl World {
         self.redeem_any(i, &osis_blob::Link::Share(link.clone()))
     }
 
-    /// Node `i` redeems a link of either format for its account (else its node root).
+    /// Node `i` redeems a link of either format, held from its account's home (else its node root).
     pub fn redeem_any(&mut self, i: usize, link: &osis_blob::Link) -> osis_sync::types::Waiting {
         let n = self.node_mut(i);
-        let joiner = n.account.map_or_else(|| n.node.engine().tid(), |a| a.actor);
-        let w = n.node.redeem(link, joiner);
+        let holder = n.account.map_or_else(|| n.node.engine().tid(), |a| a.home);
+        let w = n.node.redeem(link, holder);
         self.deliver(i, Input::Wrote);
         w
     }

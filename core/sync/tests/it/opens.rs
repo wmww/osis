@@ -119,7 +119,7 @@ impl Facts {
         let stands = x.record || x.claims.iter().any(|c| c.proof.by == proof(c.proof.by.actor, epoch(&c.proof.by.actor)).by);
         let sides = match (x.own, x.peer.filter(|_| stands)) {
             (Some(own), Some(peer)) => self.sides(own, peer),
-            (Some(own), None) => Sides { own: [(By::Tid(own), Role::Admin)].into(), peer: Roles::new() },
+            (Some(own), None) => Sides { own: [(By::Tid(own), Role::Admin)].into(), peer: [(By::Tid(Tid::PUBLIC), Role::Admin)].into() },
             _ => Sides::default(),
         };
         Seen { sides: sides.into(), stands, forged: false, signs: x.own.filter(|_| !x.record).map(|a| proof(a, epoch(&a)).by) }
@@ -543,6 +543,19 @@ fn the_public_needs_no_proof() {
     w.writes(&[0], t(2), 1, (Tid::PUBLIC, Some(Read)));
     w.run();
     assert!(!w.sent.iter().any(|(_, m)| matches!(m, Msg::Show { .. })));
+}
+
+// §3: nor of one whose keys are not known here, so whose proof does not stand: it gets what the public reads, and nothing
+// its actor alone does
+#[test]
+fn a_stranger_gets_what_the_public_reads() {
+    let mut w = Nodes::new(2);
+    w.writes(&[0], t(1), 1, (Tid::PUBLIC, Some(Read)));
+    w.writes(&[0], t(2), 1, (a(1), Some(Read)));
+    w.nodes[1].facts.epochs.insert(a(1), 1);
+    w.nodes[1].facts.strongs.extend([t(1), t(2)]);
+    w.connect(1, 0);
+    assert_eq!(w.shares(0, 1), [(Unit::thing(t(1)), (Wanted, Reader))].into());
 }
 
 const A: u8 = 8;

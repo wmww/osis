@@ -39,7 +39,6 @@ mod streams;
 mod driver;
 // (not on actors yet) mod ears;
 // (not on actors yet) mod ephemeral;
-// (not on actors yet) mod reach;
 
 /// Test binaries only (notes/architecture.md §5, `mimalloc`).
 #[global_allocator]

@@ -750,7 +750,7 @@ async fn dial_up<T: osis_transport::Transport>(ta: T, tb: T, url: &str) {
     let mut a = real_node(1, sa.public_key());
     let mut la = TransportLinks::new(Arc::new(ta), clock.clone());
     let root = b.engine().tid();
-    let peers = osis_blob::link_peers(b.engine().name_on(&root).expect("it writes its node root"), addr_b.key, std::slice::from_ref(&addr_b.url), &[]);
+    let peers = vec![DialHint { name: b.engine().name_on(&root).expect("it writes its node root"), dialable: addr_b.key, urls: vec![addr_b.url.clone()] }];
     let link = osis_blob::Link::Locator(b.engine().locator(&root, peers).expect("a locator"));
     let me = a.engine().tid();
     assert_eq!(a.redeem(&link, me), osis_sync::types::Waiting::Pending);

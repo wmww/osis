@@ -475,15 +475,14 @@ impl Node {
         out.push(Out::Wake(self.next_wake()));
     }
 
-    /// Redeems a link (spec/links.md §2 Redeem) for `joiner` (an own thing or a thing its own
-    /// things administer, such as the node's account, spec/links.md §2 Redeem): a share link's
+    /// Redeems a link (spec/links.md §2 Redeem) to hold its target from `holder`, as whom this node writes that: a share link's
     /// first contact, kept until the join is held elsewhere, `Done` once the join is written; a
     /// locator's, `Done` once the node closure holds its target (spec/links.md §5 Redeeming a locator).
-    pub fn redeem(&mut self, link: &osis_blob::Link, joiner: osis_base::Tid) -> Waiting {
+    pub fn redeem(&mut self, link: &osis_blob::Link, holder: osis_base::Tid) -> Waiting {
         // its follow time runs from now (`FOLLOW_LINK_MS`)
         self.read_clocks();
         let mut out = Vec::new();
-        let w = self.redeem.redeem(&mut cx!(self, &mut out), link, joiner);
+        let w = self.redeem.redeem(&mut cx!(self, &mut out), link, holder);
         self.driver.pending.extend(out);
         w
     }
@@ -580,7 +579,7 @@ impl Node {
         for n in d.fx.lacks.due() {
             // a link's actor is shown where its link says alone
             let meets = |p: &osis_base::Tid| engine.meets_as(p).into_iter().filter(|a| !redeem.redeeming(a)).collect();
-            if let Some((_, lacks)) = d.fx.lacks.settle(&n, || opens.lacks(&n, &redeem.asks_as(&n), meets)) {
+            if let Some((_, lacks)) = d.fx.lacks.settle(&n, || opens.lacks(&n, &redeem.asks_as(engine, &n), meets)) {
                 d.dials.cover(n, lacks, now);
             }
         }
@@ -631,7 +630,7 @@ impl Node {
     fn keep_or_close(&mut self, out: &mut Vec<Out>) {
         let mut close = Vec::new();
         for c in self.driver.dials.dialed_conns() {
-            if !self.driver.sessions.get(c).is_some_and(|s| s.dialer && s.closing().is_none()) || !self.opens.idle(c, |s| self.streams.read_out(c, s)) || self.opens.shown_on(c).is_some_and(|(own, name)| self.redeem.asks_as(&name).iter().any(|a| a.0 == own)) {
+            if !self.driver.sessions.get(c).is_some_and(|s| s.dialer && s.closing().is_none()) || !self.opens.idle(c, |s| self.streams.read_out(c, s)) || self.opens.shown_on(c).is_some_and(|(own, name)| self.redeem.asks_as(&self.engine, &name).iter().any(|a| a.0 == own)) {
                 continue;
             }
             if self.driver.sessions.get_mut(c).is_some_and(Session::quiet) {

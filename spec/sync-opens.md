@@ -6,7 +6,7 @@
 ## Properties
 - **A revoked party gets nothing new**: a node holding a revoke serves the revoked party nothing of what it lost but the write that ended its role. One that goes by a succession serves whoever shows the replaced keys nothing but the key unit.
 - **Whoever has a role gets in**: every node that holds a peer's grants serves it, and a peer whose grant a node lacks hands it over (§6 Show).
-- **What a stranger learns**: of a thing it has no role on, only what a node not holding it would answer; and only if it knows a node's name, which actor is found there, and whether a thing of that actor's side names an actor whose tid it knows.
+- **What a stranger learns**: of a thing neither it nor the public has a role on, only what a node not holding it would answer; and only if it knows a node's name, which actor is found there, and whether a thing of that actor's side names an actor whose tid it knows.
 - **What a peer learns** of this node: its transport address (a relayed peer too, spec/sync-transport.md §3), the one actor it shows, that actor's node name, and the addresses of the things and actors it names there. The transport address is the same for all of a node's actors. No message says that two of them are one node's.
 - **The node root** is shown only to who has a role on a thing the node root has a grant on.
 
@@ -37,8 +37,8 @@
 - **One actor**: a side never shows a second one on a connection. When its actor's keys change it sends Prove again, which replaces its earlier proof.
 
 ## 3. What a peer is served as
-- **Sides**: X's side and the peer's start as the actors I and J they show, while the proofs stand. Where an actor of each side has a grant of read or above on one thing, those of that thing's own actors join both sides whose creation record opens to that thing (spec/actors.md §7). Nothing else does: an admin of a thing may name any actor there, and one that is not the thing's would else be lent to whoever shares it. Both ends come to the same sides where they hold the same grants.
-- A side's **role** on thing T is the best that T's grants give an actor of it or the public, by the grants the node holds now, at its own clock. More than read counts as read. A node keeping T in a blind store takes the best over its readings (spec/sync-store.md §3).
+- **Sides**: X's side and the peer's start as the actors I and J they show, while the proofs stand; the public is of every side, with no proof. Where an actor of each side has a grant of read or above on one thing, those of that thing's own actors join both sides whose creation record opens to that thing (spec/actors.md §7). Nothing else does: an admin of a thing may name any actor there, and one that is not the thing's would else be lent to whoever shares it. Both ends come to the same sides where they hold the same grants.
+- A side's **role** on thing T is the best that T's grants give an actor of it, by the grants the node holds now, at its own clock. More than read counts as read. A node keeping T in a blind store takes the best over its readings (spec/sync-store.md §3).
 - Sync or above gives T's grants whole and its kept unit; read or above, its thing unit too.
 - A request naming a thing the peer's side has no role on is answered as for a thing not held (but see §6).
 - What a node does with what a peer sends never rests on the peer's role, only on what the data proves.
