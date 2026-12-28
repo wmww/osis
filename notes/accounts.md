@@ -30,7 +30,7 @@ Two texts, carried by whatever means the users have (a QR code, the clipboard).
 Whoever holds an offer can pair a node of their own with it. It is good once, while the `Offering` is kept. A node coming back after its revoke is paired as a new node: granting the old one again would bring back every write its key made on A after the revoke.
 
 ## A server
-A node that keeps a person's things unread gets sync on **the home and what it holds, never on the account**: whoever keeps A sees its grants, the nodes. On the home it sees F alone. It is found by the address it gives out, which carries its name, and needs to write nothing. To grant it, it must be known: it redeems a link to some thing first.
+A node that keeps a person's things unread gets sync on **the home and on each thing to keep, never on the account**: whoever keeps A sees its grants, the nodes. On the home it sees F alone. The one granted is its node root, whom the address it gives out names: so it is found by that alone, and needs to write nothing. To grant it, it must be known: a link of its to some thing is redeemed first (notes/dogfood.md).
 
 ## Revoking a node
 `Account::revoke_node` revokes it on A and replaces F's keys, and then those of every realm and client F leads to, at once. It needs nobody else online. It says erase unless the user says otherwise. It clears the dial entries on A and the profile, as none says whose it is: each node left puts its own back. It returns the account's links that still work, since the revoked node keeps their seeds. The rule is any actor's (spec/actors.md §8). For an account it means:
