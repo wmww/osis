@@ -65,7 +65,7 @@ A taking that no side can hold falls (spec/validity.md §1.5, 3), but trust is a
 ## Content
 - `Changed` tells the engine what to judge again: per grant the earliest key it changed from and the latest lowering concerned, per key of an actor from when on, never a list of deltas. No verdict is stored here.
 - A snapshot carries the held commits whose counters meet a write its held body holds, never what its list claims. A list that names a snapshot names what it carries, for that thing and aspect; one not held names nothing.
-- Delta facts are read through a trait (`Store`), so they could come from the engine's store instead of memory (issues/memory-per-commit.md). Today `MemStore` is the only one.
+- **The delta-facts seam**: delta facts are read through a trait (`Store`), so they could come from the engine's store instead of memory (issues/memory-per-commit.md). Today `MemStore` is the only one.
 
 ## Checking
 - `tests/it/live.rs`: random worlds of anybody's grants, words, successions and content at any date (`roles_model::worlds`), coming and going in batches, with choices of every kind. After every update all is as roles-model reads it, and what moved is told; at the end, opened again from what is kept.

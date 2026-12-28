@@ -202,7 +202,7 @@ impl<'a> Look<'a> {
         *now = pruned(std::mem::take(now));
     }
 
-    /// Whether what `x` asks for, at the start of `pos` by the holder of `grant`, has the role it needs there (spec/validity.md
+    /// Whether what `x` asks for, at the start of `pos` by whoever has `grant`, has the role it needs there (spec/validity.md
     /// §2.1), by the words for it.
     pub fn upheld(&self, grant: &(Tid, Tid), pos: Key, x: &Asks<'_>) -> bool {
         let need = Need::Role(x.role);

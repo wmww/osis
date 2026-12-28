@@ -165,7 +165,7 @@ fn a_hidden_grant_matters_until_an_admin_has_spoken() {
     let mut new = node();
     // (all of it in the batch that brings T's record would do; here T is read for the first time with the hidden grant there)
     new.sync(&Moves { records: &[(tid(T), None)], ..Moves::default() }, &BTreeMap::new());
-    new.sync(&Moves { records: &[(tid(T), Some(tid(ANN)))], commits: &[&start[..], &[late.clone()]].concat(), successions: &[next(10, &[20], 21, 10, 10)], ..Moves::default() }, &BTreeMap::new());
+    new.sync(&Moves { records: &[(tid(T), Some(tid(ANN)))], commits: &[&start[..], std::slice::from_ref(&late)].concat(), successions: &[next(10, &[20], 21, 10, 10)], ..Moves::default() }, &BTreeMap::new());
     new.end_batch();
     assert_eq!(new.pending(), BTreeSet::from([tid(T)]));
     give(&mut new, &[word(by(12, ANN, 10, 12, 12), &[8], &[10])], &[]);

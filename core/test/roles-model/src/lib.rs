@@ -18,7 +18,7 @@ pub enum Role {
 /// Seeded xorshift generator: every history is a seed (0 included).
 pub struct Rng(pub u64);
 impl Rng {
-    /// Generator `th` (a thread's, or a world's: `each_world`) of a search seeded `seed`.
+    /// Generator `th` (a thread's, or a world's) of a search seeded `seed`.
     pub fn thread(seed: u64, th: usize) -> Rng {
         Rng(seed ^ (th as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15))
     }

@@ -2,6 +2,8 @@
 //! a revoke (spec/actors.md §5.4, §7, §8) and what that comes to. Keys are symbols, and a revoked party keeps all it ever
 //! opened. What a node reads, says and goes by is osis-perm's; who seals what to whom is this file's.
 
+#![allow(clippy::type_complexity)]
+
 use crate::common::{delta, key, ms, tid};
 use osis_base::{ActorKeyId, CommitId, Role, Tid};
 use osis_perm::{Commit, CommitList, Content, DeltaClass, Gives, Grant, GrantWrite, Keys, Maker, Moves, Part, PartKind, Perm, Rivals, Side, Succession, WriteId};
@@ -608,7 +610,7 @@ impl Net {
         Ok(true)
     }
 
-    /// The list of a lowering of (`h`, `x`) by the holder of `by` (spec/validity.md §1.7, §1.8).
+    /// The list of a lowering of (`h`, `x`) by the actor of `by` (spec/validity.md §1.7, §1.8).
     fn list(&self, p: usize, h: &Tid, x: &Tid, by: &(Tid, Tid)) -> CommitList {
         let perm = &self.nodes[p].perm;
         let mut all = perm.resting(h, x);
@@ -859,8 +861,8 @@ impl Net {
 
     pub fn story(&self) -> String {
         self.all.iter().enumerate().filter(|x| x.0 < 26 || x.0 + 14 > self.all.len()).map(|(i, r)| match &r.body {
-            Body::On(c) => format!("  {i}: P{} on {:?} as {:?} keys {:?} at {}: {:?} {:?}\n", r.who as isize, short(&r.on), short(&c.author), c.signed.iter().map(|k| ks(k)).collect::<Vec<_>>(), c.ts.wall_ms().0, c.parts.iter().map(|p| match &p.kind { PartKind::Grant(g) => format!("{:?}: {:?} list {:?}", short(&g.actor), g.value.map(|v| v.role), g.list.as_ref().map(|l| l.commits().iter().map(crate::common::uncid).collect::<Vec<_>>())), _ => "text".into() }).collect::<Vec<_>>(), c.word.as_ref().map(|w| (w.names.commits().iter().map(crate::common::uncid).collect::<Vec<_>>(), w.against.iter().map(crate::common::uncid).collect::<Vec<_>>()))),
-            Body::Next(s) => format!("  {i}: P{} next of {:?} signed {:?} at {} gives {:?} seals {:?}\n", r.who as isize, short(&s.actor), s.signed.iter().map(|k| ks(k)).collect::<Vec<_>>(), s.ts.wall_ms().0, match s.gives { Gives::Keys(k) => LEVELS.iter().filter_map(|&l| at(&k, l)).map(|k| ks(&k)).collect::<Vec<_>>(), Gives::Nothing => vec![] }, r.seals.iter().map(|s| (ks(&s.key), short(&s.to))).collect::<Vec<_>>()),
+            Body::On(c) => format!("  {i}: P{} on {:?} as {:?} keys {:?} at {}: {:?} {:?}\n", r.who as isize, short(&r.on), short(&c.author), c.signed.iter().map(ks).collect::<Vec<_>>(), c.ts.wall_ms().0, c.parts.iter().map(|p| match &p.kind { PartKind::Grant(g) => format!("{:?}: {:?} list {:?}", short(&g.actor), g.value.map(|v| v.role), g.list.as_ref().map(|l| l.commits().iter().map(crate::common::uncid).collect::<Vec<_>>())), _ => "text".into() }).collect::<Vec<_>>(), c.word.as_ref().map(|w| (w.names.commits().iter().map(crate::common::uncid).collect::<Vec<_>>(), w.against.iter().map(crate::common::uncid).collect::<Vec<_>>()))),
+            Body::Next(s) => format!("  {i}: P{} next of {:?} signed {:?} at {} gives {:?} seals {:?}\n", r.who as isize, short(&s.actor), s.signed.iter().map(ks).collect::<Vec<_>>(), s.ts.wall_ms().0, match s.gives { Gives::Keys(k) => LEVELS.iter().filter_map(|&l| at(&k, l)).map(|k| ks(&k)).collect::<Vec<_>>(), Gives::Nothing => vec![] }, r.seals.iter().map(|s| (ks(&s.key), short(&s.to))).collect::<Vec<_>>()),
             Body::Seals => format!("  {i}: P{} seals {:?}\n", r.who, r.seals.iter().map(|s| (ks(&s.key), short(&s.to))).collect::<Vec<_>>()),
         }).collect()
     }

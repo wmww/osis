@@ -660,7 +660,7 @@ impl<S: Store + Clone> Perm<S> {
         self.acts_of(c).filter(|(_, it)| it.takes()).map(|(_, it)| it.id).collect()
     }
 
-    /// Which of the commits `list` a lowering by the holder of `grant` leaves out (spec/validity.md §1.8): those
+    /// Which of the commits `list` a lowering by whoever has `grant` leaves out (spec/validity.md §1.8): those
     /// whose acts all fell, and those that would strike it.
     /// Invariant: no end that stands in the node's reading is left out where its author has admin there, or the
     /// lowering would fell what its own basis rests on, and the key it makes would not count (spec/commits.md §2).

@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: perm
 
-Smallest story (osis-perm `tests/it/honest.rs`): Ann and Ben are admins behind F, which has admin on T. Ben, as F, revokes Zed from T. Ann, who has not heard of it, lowers Ben to read and replaces F's keys. Ben's revoke reaches her late: it is hidden to her and to all others, rightly. Ben had it in time, so at his node Zed is out for good. Before, the lowering's list told him it fell.
+Tests: `honest_revokes_settle_large`, `honest_revokes_settle_gone`. Smallest story: Ann and Ben are admins behind F, which has admin on T. Ben, as F, revokes Zed from T. Ann, who has not heard of it, lowers Ben to read and replaces F's keys. Ben's revoke reaches her late: it is hidden to her and to all others, rightly. Ben had it in time, so at his node Zed is out for good. Before, the lowering's list told him it fell.
 
 A second, rarer (1 or 2 of 20,000 runs), of a text and an admin: Ann revokes Zed, and Ben, who has not heard, replaces F's keys for another revoke. Zed, who has not heard either, writes as F. Ben has the text in time against his own succession, not against Ann's, which is dated earlier. He goes by his own, and once the two come together goes on counting it. Whoever had Ann's first does not, and nobody may say they had it in time against hers.
 

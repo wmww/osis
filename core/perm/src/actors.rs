@@ -2,7 +2,7 @@
 //! commit's keys take to be its actor's (`Auth`): nothing, or words.
 //!
 //! Invariant: successions are judged by their keys alone, so what an actor's sets are is a function of its record and the
-//! successions held. Which of rivals a node goes by reads its trust and whom it sees to be out (`Actors::go_by`).
+//! successions held. Which of rivals a node goes by reads its trust and whom it sees to be out (`Unit::go_by`).
 
 use osis_base::flat::{Map, Set};
 use osis_base::{ActorKeyId, CommitId, KeySet, Role, Tid, Ts};
@@ -112,7 +112,7 @@ struct Unit {
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Auth(Arc<Vec<Test>>);
 
-/// Every group must have a term that holds; none: it fails.
+/// Each of several asks for one of its terms; none: it fails.
 type Test = Option<Vec<Vec<Term>>>;
 
 /// Holds for what came by `until`, with a word against `word`, or where the later test `next` does.
@@ -455,18 +455,18 @@ impl Unit {
             }
             let of = get(&self.sets, x)?;
             let family = mine.iter().filter_map(|&m| get(&self.sets, m)).any(|m| m.lower && m.family.intersection(&of.family).next().is_some());
-            let mut groups: Vec<(bool, Vec<Term>)> = vec![];
+            let mut kinds: Vec<(bool, Vec<Term>)> = vec![];
             for y in next {
                 let s = get(&self.sets, y)?;
                 let until = if mine.contains(&x) || !s.lower && family { s.ts.wall_ms().0.min(s.received.saturating_sub(1)) } else { 0 };
                 // (a word against what it came by says nothing)
                 let t = Term { until, word: s.by.filter(|_| !under.contains(&y)), next: at.get(&y).copied() };
-                match groups.iter_mut().find(|g| rivals == Rivals::Any && g.0 == s.lower) {
+                match kinds.iter_mut().find(|g| rivals == Rivals::Any && g.0 == s.lower) {
                     Some(g) => g.1.push(t),
-                    None => groups.push((s.lower, vec![t])),
+                    None => kinds.push((s.lower, vec![t])),
                 }
             }
-            Some(groups.into_iter().map(|g| g.1).collect())
+            Some(kinds.into_iter().map(|g| g.1).collect())
         };
         Auth(Arc::new(order.iter().map(|&x| test(x)).collect()))
     }
@@ -658,8 +658,8 @@ impl Actors {
     /// Those trusted that have rivals: what a node keeps across restarts, as it goes by all others whatever it trusts.
     pub fn answers(&self) -> BTreeSet<CommitId> {
         let of = |u: &Arc<Unit>| {
-            let groups = u.sets.iter().flat_map(|s| [&s.whole, &s.low]).filter(|l| l.len() > 1);
-            groups.flatten().filter_map(|&x| u.by(x)).filter(|s| self.trust.contains(s)).collect::<Vec<_>>()
+            let kinds = u.sets.iter().flat_map(|s| [&s.whole, &s.low]).filter(|l| l.len() > 1);
+            kinds.flatten().filter_map(|&x| u.by(x)).filter(|s| self.trust.contains(s)).collect::<Vec<_>>()
         };
         self.units.values().filter(|u| u.sets.len() > 2).flat_map(of).collect()
     }
@@ -673,8 +673,8 @@ impl Actors {
     pub fn choose(&mut self, s: &CommitId) -> Moved {
         let Some(f) = self.held.get(s).map(|s| s.actor) else { return Moved::default() };
         if let Some(u) = self.units.get(&f) {
-            let groups = u.sets.iter().flat_map(|x| [&x.whole, &x.low]);
-            for r in groups.filter(|l| l.iter().any(|&x| u.by(x) == Some(*s))).flatten().filter_map(|&x| u.by(x)) {
+            let kinds = u.sets.iter().flat_map(|x| [&x.whole, &x.low]);
+            for r in kinds.filter(|l| l.iter().any(|&x| u.by(x) == Some(*s))).flatten().filter_map(|&x| u.by(x)) {
                 self.trust.remove(&r);
             }
         }
