@@ -35,8 +35,8 @@ fn what_fell_is_trusted_no_more() {
     assert!(rd.role(CAROL, A) == Out && rd.role(BOB, A) == Out);
 }
 
-/// Bob takes back his removal of Carol by a leave dated before it. Today that ends their fork at every
-/// node. Here the leave joins the loop. What ends it for nodes on a side is to grant her again and leave.
+/// Bob takes back his removal of Carol by a leave dated before it: no side can hold that removal, so their fork is over at
+/// every node, whatever it trusted. To grant her again and leave ends it for nodes on a side alone.
 #[test]
 fn one_of_a_pair_gives_way() {
     let pair = || {
@@ -45,13 +45,14 @@ fn one_of_a_pair_gives_way() {
         let cb = w.grant(CAROL, 6, &[], A, BOB, Out, &[g[0]]);
         (w, bc, cb)
     };
-    let (mut w, bc, _) = pair();
+    let (mut w, bc, cb) = pair();
     w.grant(BOB, 4, &[], A, BOB, Out, &[]);
-    assert_eq!(open(&w, &LOOPS, &[]), 1);
-    // the leave takes the ground of his removal, so a node on his side asks
-    assert_eq!(open(&w, &LOOPS, &[bc]), 1);
-    assert_eq!(judge(&w, &LOOPS, &choose_loop(&w, &LOOPS, &View::all(&w), bc)).role(CAROL, A), Out);
-    assert_eq!(open(&w, &but(Judging::Yields), &[]), 0);
+    assert_eq!(open(&w, &but(Judging::Shown), &[]), 1);
+    for t in [&[][..], &[bc], &[cb]] {
+        assert_eq!(open(&w, &LOOPS, t), 0);
+        let rd = read(&w, &LOOPS, t).rd;
+        assert!(rd.role(CAROL, A) == Admin && rd.role(BOB, A) == Out);
+    }
     let (mut w, bc, cb) = pair();
     w.grant(BOB, 9, &[], A, CAROL, Admin, &[]);
     w.grant(BOB, 10, &[], A, BOB, Out, &[]);
@@ -61,7 +62,6 @@ fn one_of_a_pair_gives_way() {
     }
     assert_eq!(open(&w, &LOOPS, &[]), 1);
 }
-
 /// Removed and granted again, twice; a leave and a return; two admins who hand the role to and fro; an
 /// account whose devices remove each other, which forks the account and leaves the thing alone.
 #[test]
@@ -533,7 +533,7 @@ fn a_counter_removal_is_a_choice() {
 }
 
 /// A purge request stands only where every removal of its author names it, as a grant does, and no
-/// addendum speaks for one: a second removal by an admin who had not received it undoes the purge. Today
+/// vouch speaks for one: a second removal by an admin who had not received it undoes the purge. Today
 /// the first alone is asked.
 #[test]
 fn a_second_removal_asks_after_a_purge_too() {
@@ -561,21 +561,6 @@ fn a_grant_with_no_list_only_gives() {
     }
 }
 
-/// Bob's write falls to a removal that does not name it, stands again by a re-grant, and is then named by a second
-/// removal, whose writer read it valid: it stays.
-#[test]
-fn a_removal_that_took_down_a_re_grant_answers_the_earlier_one() {
-    let mut w = World::new(&[(ALICE, A)]);
-    w.grant(ALICE, 1, &[], A, BOB, Write, &[]);
-    let c = w.content(BOB, 2, &[], A);
-    w.grant(ALICE, 3, &[], A, BOB, Out, &[]);
-    assert!(!read(&w, &LOOPS, &[]).rd.valid.contains(&c));
-    w.grant(ALICE, 4, &[], A, BOB, Write, &[]);
-    assert!(read(&w, &LOOPS, &[]).rd.valid.contains(&c));
-    w.grant(ALICE, 6, &[], A, BOB, Out, &[c]);
-    assert!(read(&w, &LOOPS, &[]).rd.valid.contains(&c));
-}
-
 /// Bob and Carol each removed Alice and she both of them: one loop of four. Whoever sides with her answers twice,
 /// and the second answer does not withdraw the first, or the two questions would take turns for ever.
 #[test]
@@ -592,25 +577,6 @@ fn an_answer_is_not_asked_again() {
         v.trust = stood(&w, &LOOPS, &v);
     }
     assert!(open_loops(&w, &LOOPS, &v).is_empty() && hers.iter().all(|x| v.trust.contains(x)));
-}
-
-/// Alice removed Bob without his write D and let him in again; Carol removed him naming D; he left. D stands by
-/// Carol's removal, which answers Alice's. Dave and Carol then removed each other: on her side D stands, on his it
-/// does not, so a store may need it and is not sure of it.
-#[test]
-fn a_removal_that_answers_is_open_too() {
-    let (mut w, g) = team(&[BOB, CAROL, DAVE]);
-    let d = w.content(BOB, 3, &[], A);
-    let r = w.grant(ALICE, 5, &[], A, BOB, Out, &[g[0]]);
-    let again = w.grant(ALICE, 6, &[], A, BOB, Admin, &[]);
-    w.grant(CAROL, 8, &[], A, BOB, Out, &[d, r, again]);
-    let cd = w.grant(CAROL, 9, &[], A, DAVE, Out, &[g[2]]);
-    w.grant(BOB, 9, &[], A, BOB, Out, &[]);
-    let dc = w.grant(DAVE, 10, &[], A, CAROL, Out, &[g[1]]);
-    let valid = |t: Id| judge(&w, &LOOPS, &View::all(&w).trusting(&[t])).valid.contains(&d);
-    assert!(valid(cd) && !valid(dc));
-    let (sure, may) = content_of(&w, &LOOPS, &View::all(&w));
-    assert!(may.contains(&d) && !sure.contains(&d));
 }
 
 /// Carol removed Bob, and Dave removed Frank, who had made Bob an admin; a node trusts both. Erin's removal of Dave from

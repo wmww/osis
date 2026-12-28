@@ -18,7 +18,7 @@ So `a` may go only if `m` stands in every future. **Either every party able to t
 | **Keep** | never, while anyone could be revoked | storage grows with every rewrite: ruled out |
 | **First receipt** | once one other writer has signed that it received it | a write a writer took in never falls, so two revoked parties together can write for ever by backdating |
 
-First receipt would do away with content lists, addenda, snapshots that turn invalid and the own cover, for a receipt per write. It is not taken.
+First receipt would do away with content lists, snapshots that turn invalid and the own cover, for a receipt per write. It is not taken.
 
 ## A valid witness, and fetching back
 The remaining kind gives up a part of 3: a revoked party's write stands while the revoke lists it or a writer not revoked took it in before hearing of the revoke; a node drops replaced data only under a valid write it took in itself, and fetches it back when that write falls. It gives in more places than hoped (modelled):

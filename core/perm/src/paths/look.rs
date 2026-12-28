@@ -1,7 +1,7 @@
 //! What a reading gives: the role timeline (spec/validity.md §1.6), and the clauses content shares with the acts
 //! (§2.1, §2.5).
 
-use super::judge::{Reading, Sight, Verdict};
+use super::judge::{Asks, Reading, Sight, Two, Verdict};
 use super::parts::{giving, taking, Act, Item, Key, Lvl, Need, Parts, Slot, E, END, FIRST};
 use crate::types::{Grant, WriteId};
 use osis_base::{Actor, Role, Tid, Ts};
@@ -104,9 +104,33 @@ impl<'a> Look<'a> {
         self.p.part(id).is_some_and(|(s, it)| it.acts(s).any(|a| self.helps(a) && (a == giving(s) || it.takes())))
     }
 
-    /// Whether a lowering of `grant` among those `later` picks strikes self-removal `it`: it does not name it.
-    pub fn struck(&self, grant: &(Actor, Tid), it: &Item, later: impl Fn(&Item) -> bool) -> bool {
-        self.e(grant).is_some_and(|e| self.r.on(e, it.key.last(), END).any(|s| later(self.p.it(s)) && !self.p.it(s).names(&it.id.0) && self.strikes(taking(s))))
+    /// Asks `f` of this, words read as this side reads them: the node's own reading, as surely.
+    fn hears<T>(&self, f: impl FnOnce(&dyn Fn(Slot, &Asks<'_>) -> bool) -> T) -> T {
+        let (up, may) = (|a| self.r.verdict(a) == Verdict::Stands, |a| self.r.verdict(a) != Verdict::Falls);
+        let two = Two::new(&up, &may, false, self.one);
+        let s = if matches!(self.side, Side::May | Side::Of(..)) { two.may() } else { two.sure() };
+        f(&|r, x| self.r.said(self.p, &s, r, x))
+    }
+
+    /// Whether a word stands by which lowering `r` does not strike self-removal `it`.
+    pub fn said(&self, r: Slot, it: &Item) -> bool {
+        self.hears(|said| said(r, &it.asks()))
+    }
+
+    /// Whether a later lowering of grant `e` strikes self-removal `it`.
+    pub fn struck(&self, e: E, it: &Item) -> bool {
+        self.hears(|said| self.r.on(e, it.key.last(), END).any(|s| self.p.it(s).lowering() && self.strikes(taking(s)) && !said(s, &it.asks())))
+    }
+
+    /// The lowerings of grant `e` after `k` that stand and leave less than `need`, or whatever they leave (`any`).
+    pub fn standing_since(&self, e: E, k: Key, need: Need, any: bool) -> Vec<Slot> {
+        self.r.on(e, k, END).filter(|&s| self.p.it(s).lowering() && (any || !need.met(self.p.it(s).after())) && self.r.verdict(taking(s)) == Verdict::Stands).collect()
+    }
+
+    /// The parts whose words by which lowering `r` does not strike `x` stand.
+    pub fn words(&self, r: Slot, x: &Asks<'_>) -> Vec<Slot> {
+        let (up, may) = (|a| self.r.verdict(a) == Verdict::Stands, |a| self.r.verdict(a) != Verdict::Falls);
+        self.r.speaking(self.p, r, x).filter(|&w| self.r.keeps(self.p, &Two::new(&up, &may, false, &[]).sure(), w, x)).collect()
     }
 
     /// The last lowering later than `it` that strikes it, for a grant it rests on.
@@ -114,7 +138,7 @@ impl<'a> Look<'a> {
         let need = Need::Role(it.gives()?);
         let cut = |s: &Slot| {
             let x = self.p.it(*s);
-            x.lowering() && !need.met(x.after()) && !x.names(&it.id.0) && self.strikes(taking(*s))
+            x.lowering() && !need.met(x.after()) && self.strikes(taking(*s)) && !self.said(*s, it)
         };
         it.hops.iter().flat_map(|&e| self.r.on(e, it.key.last(), END).rev().find(cut)).map(|s| self.p.it(s)).max_by_key(|x| x.key).map(|x| x.id.0)
     }
@@ -179,37 +203,21 @@ impl<'a> Look<'a> {
         *now = pruned(std::mem::take(now));
     }
 
-    /// Whether a part at the start of `pos` along `hops` holds `r` (spec/validity.md §2.1), `named` saying which lowerings
-    /// answer for it.
-    pub fn upheld(&self, hops: &[(Actor, Tid)], pos: Key, r: Role, named: &dyn Fn(&Item) -> bool) -> bool {
-        hops.iter().all(|h| {
-            let Some(e) = self.e(h) else { return false };
-            let need = Need::Role(r);
-            let cuts: Vec<(Slot, &Item)> = self.r.on(e, pos, END).map(|s| (s, self.p.it(s))).filter(|(_, it)| it.lowering() && !need.met(it.after())).collect();
-            // the last that took down a re-grant answers for all before it: its writer read the part valid by that
-            let last = cuts.iter().rposition(|(s, it)| named(it) && self.helps(taking(*s)) && self.r.has(self.p, self, e, need, it.key.first()));
-            let from = if last.is_some() { pos } else { FIRST };
-            let mut cuts: Vec<Act> = cuts.iter().skip(last.unwrap_or(0)).filter(|(_, it)| !named(it)).map(|(s, _)| taking(*s)).collect();
-            if !self.r.acting(self.p, self, e, pos) || cuts.iter().any(|&a| self.strikes(a)) {
-                return false;
-            }
-            cuts.extend(self.r.closers(self.p, e, pos));
-            self.r.given(self.p, self, e, need, from, pos, cuts)
+    /// Whether a part at the start of `pos` along `hops` holds the role `x` needs (spec/validity.md §2.1), by the words for `x`.
+    pub fn upheld(&self, hops: &[(Actor, Tid)], pos: Key, x: &Asks<'_>) -> bool {
+        let need = Need::Role(x.role);
+        self.hears(|said| {
+            hops.iter().all(|h| {
+                let Some(e) = self.e(h) else { return false };
+                let cuts: Vec<(Slot, bool)> = self.r.on(e, pos, END).map(|s| (s, self.p.it(s))).filter(|(_, it)| it.lowering() && !need.met(it.after())).map(|(s, _)| (s, said(s, x))).collect();
+                let mut cuts: Vec<Act> = cuts.iter().filter(|x| !x.1).map(|x| taking(x.0)).collect();
+                if !self.r.acting(self.p, self, e, pos) || cuts.iter().any(|&a| self.strikes(a)) {
+                    return false;
+                }
+                cuts.extend(self.r.closers(self.p, e, pos));
+                self.r.given(self.p, self, e, need, pos, cuts)
+            })
         })
-    }
-
-    /// Whether the path of `hops` is granted again for `r`, and `pos` after its first point (spec/validity.md §2.5).
-    pub fn regranted(&self, hops: &[(Actor, Tid)], pos: Key, r: Role) -> bool {
-        hops.iter().all(|h| self.has(h, r, END) && self.first(h, r).is_some_and(|k| k == FIRST || k < pos))
-    }
-
-    /// The first point of `grant` for `r` (spec/validity.md §2.5).
-    pub fn first(&self, grant: &(Actor, Tid), r: Role) -> Option<Key> {
-        let e = self.e(grant)?;
-        if self.p.ed(e).record {
-            return Some(FIRST);
-        }
-        self.r.on(e, FIRST, END).find(|&s| self.gives(s, self.p.it(s)) && self.p.it(s).value.is_some_and(|v| v.role >= r)).map(|s| self.p.it(s).key)
     }
 
     /// Whether a closing part closes thing `g`, for a part of `ts` where given.

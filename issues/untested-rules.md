@@ -22,7 +22,7 @@ Swept whole: osis-base, osis-commit, osis-proto, osis-blob, osis-store, osis-tra
 
 ## osis-engine
 Judging and dropping, by weight:
-- `retention/snapshot.rs`: an invalid snapshot gives nothing (`live_part`, `valid_at`, five sites; spec/validity.md §2.6).
+- `retention/snapshot.rs`: an invalid snapshot gives nothing (`live_part`, `valid_at`, five sites; spec/validity.md §2.4).
 - `retention/purge.rs` `rejudge_carried`: only a valid snapshot's facts count (spec/history.md §8); whose purge it is (`*who == purge_author`); `want == had`, what a request takes of a forgotten commit, judged again as a role moves.
 - `retention/pending.rs` `strip_carried_waiting`: a waiting snapshot that carries a purged value loses it on disk while it waits. `stripped_joined`: a part no request drops is fetched again.
 - `retention/freed.rs` `lost`: a piece another source still links is not released.
@@ -32,7 +32,7 @@ Judging and dropping, by weight:
 - `flows/grants.rs`: whoever may only grant on may not grant without history. `refs/kept.rs` `counted` (issues/ephemeral-history-holds-nothing.md).
 - `closure/mod.rs`: only a thing held read reaches by its strongs; only one pending on a fork tells the difference.
 - A part stamped after a thing's destruction, arriving while the creation is held, waits as on an unknown thing (spec/history.md §11).
-- (sample) `apply/walks.rs` `w.missing.contains_key(..)`, `p.nest + 1`; `apply/validity.rs` `h.kind != Kind::Role`, `at == p`; `apply/atomic.rs` `n.dropped(ai)`, `h.kind.has_own_writes()`; `engine/write.rs` `rec.expires()`; `engine/pages.rs` a key named twice, and an edit against a length no longer the text's; `retention/` `drops.rs` `why == DropFor::Cover`, `mod.rs` `purged_unlisted`, `forget.rs` `Fate::Stays`, `compact.rs` `role_kept` and `is_gone`, `freed.rs` `m.stripped(ai)`; `undo/mod.rs` `!memory` beside the undo expiry.
+- (sample) `apply/walks.rs` `w.missing.contains_key(..)`, `p.nest + 1`; `apply/validity.rs` `h.kind != Kind::Role`, `at == p`; `apply/atomic.rs` `n.dropped(ai)`, `h.kind.has_own_writes()`; `engine/write.rs` `rec.expires()`; `engine/pages.rs` a key named twice, and an edit against a length no longer the text's; `retention/` `drops.rs` `why == DropFor::Cover`, `mod.rs` `purged_unlisted`, `forget.rs` `Fate::Stays`, `compact.rs` `is_role_class` and `is_gone`, `freed.rs` `m.stripped(ai)`; `undo/mod.rs` `!memory` beside the undo expiry.
 
 Keys: 20 planted at random in `keys/` and `engine/roles.rs`, 7 caught. The rest are guards another check repeats, or turn on a commit only a hostile writer signs: a key added at one that does not rest on its ends, a revoke saying retain counted as a grant of read.
 

@@ -81,32 +81,22 @@ fn a_destruction_falls_with_a_later_cut_as_any_request() {
     }
 }
 
-/// Finding 41 (notes/reference-models.md (roles-model paths)): X purges by whole aspect at 4 as itself; B, an admin,
-/// receives it; H, which did not, removes X at 6 listing nothing; B's addendum at 7 names the request.
-/// spec/validity.md §2.3 Addenda keeps an edit a remaining writer vouches for having received by
-/// then; the draft (no addendum vouches for a purge request) drops it, so H's message comes back.
-#[test]
-#[ignore = "issues/addenda-gaps.md"]
-fn repro_a_request_only_a_witness_received_stands() {
-    let (w, h) = witnessed();
-    assert!(read(&w, &Rules::spec(), &[]).purged.contains(&h));
-}
-
+/// X purges by whole aspect at 4 as itself; B, an admin, receives it; H, which did not, removes X at 6 listing nothing; B's vouch at 7
+/// names the request.
 fn witnessed() -> (World, Id) {
     let mut w = base();
     let h = content(&mut w, H, 2, &[A], PurgeBy::Admin);
     let q = w.request(X, 4, &[A], T1, Names::Aspect);
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-    w.addendum(B, 7, &[A], T1, r, &[q]);
+    w.vouch(B, 7, &[A], T1, r, &[q]);
     (w, h)
 }
 
-/// The fix proposed for finding 41 (`Rules::purge_addenda`): an addendum by a holder of the role the
-/// class needs vouches for the request: B's (admin) keeps the admin right; W's (write) only the
+/// A vouch by a holder of the role the class needs keeps the request: B's (admin) keeps the admin right; W's (write) only the
 /// write right, so H's admin delta stays.
 #[test]
-fn an_addendum_by_a_holder_of_the_class_keeps_a_request() {
-    let rules = Rules { purge_addenda: true, ..Rules::spec() };
+fn a_vouch_by_a_holder_of_the_class_keeps_a_request() {
+    let rules = Rules::spec();
     let (w, h) = witnessed();
     for trust in [vec![], vec![w.commits.len() - 2]] {
         assert!(read(&w, &rules, &trust).purged.contains(&h), "{trust:?}");
@@ -116,7 +106,7 @@ fn an_addendum_by_a_holder_of_the_class_keeps_a_request() {
     let any = content(&mut w, H, 2, &[A], PurgeBy::Writer);
     let q = w.request(X, 4, &[A], T1, Names::Aspect);
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-    w.addendum(W, 7, &[], T1, r, &[q]);
+    w.vouch(W, 7, &[], T1, r, &[q]);
     assert_eq!(read(&w, &rules, &[r]).purged, Set::from([any]));
     assert!(!read(&w, &rules, &[r]).purged.contains(&h));
 }
@@ -202,48 +192,38 @@ fn an_own_cover_whose_path_gave_no_role_stands_by_nothing() {
 /// request made after the removal is witnessed by no one.
 #[test]
 fn a_request_made_after_the_removal_is_kept_by_no_witness() {
-    let rules = Rules { purge_addenda: true, ..Rules::spec() };
+    let rules = Rules::spec();
     let mut w = base();
     let h = content(&mut w, H, 2, &[A], PurgeBy::Admin);
     let q = w.request(X, 4, &[A], T1, Names::Aspect);
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-    // an honest addendum lists what its writer received by the removal's `ts`: the hostile party's request
-    // made after it is in no honest addendum; a colluding writer's is a writer's word (as content)
-    w.addendum(B, 7, &[A], T1, r, &[]);
+    // an honest vouch lists what its writer received by the removal's `ts`: the hostile party's request
+    // made after it is in no honest vouch; a colluding writer's is a writer's word (as content)
+    w.vouch(B, 7, &[A], T1, r, &[]);
     assert!(!read(&w, &rules, &[r]).purged.contains(&h), "{q}");
 }
 
-/// Purge worlds at small size: the draft's purge rules hold every
-/// required gate but `purge witnessed` (finding 41), which its fix closes; a right read at its key alone
-/// fails safety.
+/// Purge worlds at small size: the rules hold every check; a right read at its key alone fails safety.
 #[test]
 #[ignore = "property"]
 fn purge_worlds_hold_plain() {
     let n = 400;
     let st = purge_run_from(0, n, &Rules::spec());
     st.print("paths-purge");
-    let others: u64 = st.fails.iter().filter(|(k, _)| **k != "purge witnessed").map(|(_, n)| n).sum();
-    assert!(others == 0 && st.fails.contains_key("purge witnessed"), "{:?} {:?}", st.fails, st.first);
+    assert!(st.failures() == 0, "{:?} {:?}", st.fails, st.first);
     for k in ["purge kept", "purge safety", "alike", "could hold", "own cover", "bodies"] {
         assert!(st.checked.get(k).is_some_and(|n| *n > 0), "no {k} check ran");
     }
-    let st = purge_run_from(0, n, &Rules { purge_addenda: true, ..Rules::spec() });
-    assert!(st.failures() == 0, "{:?} {:?}", st.fails, st.first);
     assert!(purge_run_from(0, n, &Rules { purge_at_key: true, ..Rules::spec() }).fails.contains_key("purge safety"));
     assert!(purge_run_from(0, n, &Rules { own_cover: false, ..Rules::spec() }).fails.contains_key("own cover"));
 }
 
-/// As `purge_worlds_hold_plain` at the gate's size (4,000 worlds a rule set, about 16 CPU-s each):
-/// the draft's purge rules hold every required gate but `purge witnessed` (finding 41), which its
-/// fix (`purge_addenda`) closes.
+/// As `purge_worlds_hold_plain` at the gate's size (4,000 worlds, about 16 CPU-s).
 #[test]
 #[ignore = "property"]
 fn purge_worlds_hold_large() {
     let st = purge_run_from(0, 4000, &Rules::spec());
     // the noted counts are the run's to read
     st.print("paths-purge");
-    let others: u64 = st.fails.iter().filter(|(k, _)| **k != "purge witnessed").map(|(_, n)| n).sum();
-    assert!(others == 0 && st.fails.contains_key("purge witnessed"), "{:?} {:?}", st.fails, st.first);
-    let st = purge_run_from(0, 4000, &Rules { purge_addenda: true, ..Rules::spec() });
     assert!(st.failures() == 0, "{:?} {:?}", st.fails, st.first);
 }

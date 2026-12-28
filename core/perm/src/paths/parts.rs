@@ -1,8 +1,9 @@
 //! The grant-class parts held, as acts on interned grants (spec/validity.md §1.1, §1.3): what each part gives and
-//! takes, what it rests on and needs there. Which stand is `judge`'s.
+//! takes, what it rests on and needs there, and what lists and vouches name. Which stand is `judge`'s.
 
+use super::judge::{Asks, Class};
 use super::path::shape;
-use super::{Commit, Part, PartKind};
+use super::{Commit, Delta, DeltaClass, Part, PartKind};
 use crate::types::{Frontier, Grant, WriteId};
 use osis_base::flat::{Map, Set, SetMap};
 use osis_base::{Actor, CommitId, Role, Tid, Time, Ts};
@@ -90,17 +91,20 @@ pub(super) fn levels(v: Option<&Grant>) -> (Lvl, Lvl) {
     (v.map(|v| v.role), v.filter(|v| v.lets_grant()).map(|v| v.role))
 }
 
-/// A grant-class part, or a making.
+/// A grant-class part, a making or a vouch.
 #[derive(Clone)]
 pub(super) struct Item {
     pub key: Key,
     pub id: WriteId,
     pub author: Tid,
     pub on: Tid,
-    /// The grant it is on; of a closing part and a making, its thing's close (`GrantInfo::closer`).
+    /// The grant it is on; of any other part, its thing's close (`GrantInfo::closer`).
     pub e: E,
     pub value: Option<Grant>,
+    /// A lowering's list, or a vouch's.
     pub list: Option<Frontier>,
+    /// Of a vouch, the commit whose lowerings it speaks against. It has no act, and its key is the start of its `ts`.
+    pub vouch: Option<CommitId>,
     /// Its path's grants; none where not `well`.
     pub hops: Vec<E>,
     /// Its members name no thing twice, its marks are valid and its commit sets no grant twice.
@@ -119,10 +123,14 @@ pub(super) struct Item {
 impl Item {
     fn nil() -> Item {
         let none = Tid::from_bytes([0; 15]);
-        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), author: none, on: none, e: E::MAX, value: None, list: None, hops: vec![], well: false, leave: false, close: false, make: false, under: vec![], could: false }
+        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), author: none, on: none, e: E::MAX, value: None, list: None, vouch: None, hops: vec![], well: false, leave: false, close: false, make: false, under: vec![], could: false }
     }
     pub fn ts(&self) -> Ts {
         self.key.ts
+    }
+    /// Whether it is no grant-class part.
+    pub fn idle(&self) -> bool {
+        self.make || self.vouch.is_some()
     }
     /// What its value gives and lets grant.
     pub fn after(&self) -> (Lvl, Lvl) {
@@ -130,11 +138,11 @@ impl Item {
     }
     /// The role it gives, where it holds a giving.
     pub fn gives(&self) -> Lvl {
-        if self.make || self.close || self.leave { None } else { self.after().0 }
+        if self.idle() || self.close || self.leave { None } else { self.after().0 }
     }
     /// A lowering (spec/validity.md §1.1).
     pub fn lowering(&self) -> bool {
-        !(self.make || self.close || self.leave) && self.list.is_some() && self.after().0 < ADMIN
+        !(self.idle() || self.close || self.leave) && self.list.is_some() && self.after().0 < ADMIN
     }
     /// Whether it holds a taking.
     pub fn takes(&self) -> bool {
@@ -147,7 +155,7 @@ impl Item {
     /// Its acts. A giving below admin with no list has one more, which takes nothing: an act needing admin in its
     /// place (spec/validity.md §1.3).
     pub fn acts(&self, s: Slot) -> impl Iterator<Item = Act> + use<> {
-        let on = self.well && self.could && !self.make;
+        let on = self.well && self.could && !self.idle();
         let g = on && self.gives().is_some();
         let t = on && (self.takes() || self.by_flag());
         g.then_some(giving(s)).into_iter().chain(t.then_some(taking(s)))
@@ -162,6 +170,14 @@ impl Item {
     }
     pub fn names(&self, c: &CommitId) -> bool {
         self.list.as_ref().is_some_and(|l| l.covers(c))
+    }
+    /// What a word for its acts is asked for.
+    pub fn asks(&self) -> Asks<'_> {
+        Asks { names: std::slice::from_ref(&self.id.0), on: self.on, role: Role::Admin, class: Class::Asked }
+    }
+    /// Whether it gives words (spec/validity.md §1.7): a lowering with a list, or a vouch.
+    pub fn speaks(&self) -> bool {
+        self.lowering() || self.vouch.is_some()
     }
 }
 
@@ -218,13 +234,20 @@ pub(super) struct Parts {
     freed: Vec<Slot>,
     pub ids: Map<WriteId, Slot>,
     pub commits: Map<CommitId, Arc<Vec<Slot>>>,
+    /// Per commit, the held parts whose list names it; and per lowering's commit and commit named, the vouches.
+    pub named: SetMap<CommitId, Slot>,
+    pub vouched: SetMap<(CommitId, CommitId), Slot>,
+    /// The held commits whose words are asked for as other words fall: with a grant-class part or a purge request.
+    asking: Set<CommitId>,
+    /// Those each part that speaks names.
+    speaks: SetMap<Slot, CommitId>,
     pub due: Due,
 }
 
 impl Parts {
     pub fn new(records: &BTreeMap<Tid, Actor>) -> Parts {
         let nil = GrantInfo { name: (Actor::Thing(Tid::from_bytes([0; 15])), Tid::from_bytes([0; 15])), record: false, close: false, closer: None, on: Set::new(), resting: Set::new(), could: Set::new(), makes: Set::new() };
-        let mut w = Parts { mint: records.iter().map(|(t, h)| (*t, *h)).collect(), grants: Tab::new(nil), held_by: SetMap::default(), expires: Map::new(), firsts_made: Set::new(), closes: Set::new(), grant_ids: Map::new(), items: Tab::new(Item::nil()), free: imbl::Vector::new(), freed: vec![], ids: Map::new(), commits: Map::new(), due: Due::default() };
+        let mut w = Parts { mint: records.iter().map(|(t, h)| (*t, *h)).collect(), grants: Tab::new(nil), held_by: SetMap::default(), expires: Map::new(), firsts_made: Set::new(), closes: Set::new(), grant_ids: Map::new(), items: Tab::new(Item::nil()), free: imbl::Vector::new(), freed: vec![], ids: Map::new(), commits: Map::new(), named: SetMap::default(), vouched: SetMap::default(), asking: Set::new(), speaks: SetMap::default(), due: Due::default() };
         for (t, a) in records {
             w.intern((*a, *t));
         }
@@ -303,11 +326,32 @@ impl Parts {
         self.due.moved.extend(acts);
     }
 
-    /// The acts reading what grant `e` gives after `k`: those resting on it, and the conditions of the may-grant grants on it.
+    /// The acts reading what grant `e` gives after `k`: those resting on it, those a vouch resting on it speaks for, and the
+    /// conditions of the may-grant grants on it.
     pub fn reading_grant(&self, e: E, k: Key) -> impl Iterator<Item = Act> + '_ {
         let ed = self.ed(e);
         let on = ed.on.range((k, 0)..).filter(|x| self.it(x.1).by_flag()).map(|x| giving(x.1));
-        ed.resting.range((k, 0)..).flat_map(|x| self.it(x.1).acts(x.1)).chain(on)
+        let vouched = ed.resting.range((k, 0)..).filter(|x| self.it(x.1).vouch.is_some()).flat_map(|x| self.spoken_for(x.1));
+        ed.resting.range((k, 0)..).flat_map(|x| self.it(x.1).acts(x.1)).chain(on).chain(vouched)
+    }
+
+    /// The commits whose words from part `w`, or from a list that rests on such words, are asked for as others fall.
+    pub fn spoken(&self, w: Slot) -> BTreeSet<CommitId> {
+        let (mut out, mut todo) = (BTreeSet::new(), vec![w]);
+        while let Some(w) = todo.pop() {
+            for c in self.speaks.of(&w) {
+                if out.insert(*c) {
+                    todo.extend(self.commits.get(c).into_iter().flat_map(|v| v.iter()).filter(|&&s| self.it(s).lowering()));
+                }
+            }
+        }
+        crate::count::walked(out.len() as u64);
+        out
+    }
+
+    /// The acts among them.
+    fn spoken_for(&self, w: Slot) -> impl Iterator<Item = Act> + '_ {
+        self.spoken(w).into_iter().flat_map(|c| self.commits.get(&c).into_iter().flat_map(|v| v.iter())).flat_map(|&s| self.it(s).acts(s))
     }
 
     pub fn grant(&self, actor: &Actor, target: &Tid) -> Option<E> {
@@ -323,17 +367,17 @@ impl Parts {
         self.ids.get(id).map(|&s| (s, self.it(s)))
     }
 
-    /// The held commits with a grant-class part resting on (actor, target).
+    /// The held commits with a grant-class part or a vouch resting on (actor, target).
     pub fn resting(&self, actor: &Actor, target: &Tid) -> BTreeSet<CommitId> {
-        self.grant(actor, target).into_iter().flat_map(|e| self.ed(e).resting.iter()).map(|x| x.0.commit).collect()
+        self.grant(actor, target).into_iter().flat_map(|e| self.ed(e).resting.iter()).map(|x| self.it(x.1).id.0).collect()
     }
 
     /// The held commits with a grant-class part on or resting on (actor, target).
     pub fn through(&self, actor: &Actor, target: &Tid) -> BTreeSet<CommitId> {
-        self.grant(actor, target).map(|e| self.ed(e)).into_iter().flat_map(|e| e.on.iter().chain(&e.resting).chain(&e.makes)).map(|x| x.0.commit).collect()
+        self.grant(actor, target).map(|e| self.ed(e)).into_iter().flat_map(|e| e.on.iter().chain(&e.resting).chain(&e.makes)).map(|x| self.it(x.1).id.0).collect()
     }
 
-    /// A commit's grant-class parts and makings as items.
+    /// A commit's grant-class parts, makings and vouches as items.
     fn compile(&mut self, c: &Commit) -> Vec<Item> {
         let mut sets: BTreeSet<(Actor, Tid)> = BTreeSet::new();
         let twice = c.parts.iter().any(|p| matches!(&p.kind, PartKind::Grant(w) if !sets.insert((w.actor, p.on))));
@@ -341,12 +385,13 @@ impl Parts {
         for (n, p) in (0u32..).zip(&c.parts) {
             let Part { on, path, direct, kind } = p;
             let (close, make) = (kind.closes(), kind.makes());
-            let grant = match kind {
-                PartKind::Grant(w) => Some(w),
-                _ if close || make => None,
+            let (grant, vouch) = match kind {
+                PartKind::Grant(w) => (Some(w), None),
+                PartKind::Delta(Delta { class: DeltaClass::Vouch { of, list }, .. }) => (None, Some((*of, list))),
+                _ if close || make => (None, None),
                 _ => continue,
             };
-            let sh = shape(&self.mint, c.key, c.author, path, *direct, *on, grant.map(|w| w.actor), true);
+            let sh = shape(&self.mint, c.key, c.author, path, *direct, *on, grant.map(|w| w.actor), vouch.is_none());
             let well = sh.well && (make || !twice);
             let hops: Vec<E> = if well { sh.hops.iter().map(|&h| self.intern(h)).collect() } else { vec![] };
             let e = self.intern((grant.map_or(Actor::Thing(*on), |w| w.actor), *on));
@@ -354,13 +399,14 @@ impl Parts {
             under.sort_unstable();
             under.dedup();
             out.push(Item {
-                key: Key { ts: c.ts, author: c.author, commit: c.id, part: n },
+                key: if vouch.is_some() { Key { part: n, ..Key::start(c.ts) } } else { Key { ts: c.ts, author: c.author, commit: c.id, part: n } },
                 id: WriteId(c.id, n),
                 author: c.author,
                 on: *on,
                 e,
                 value: grant.and_then(|w| w.value),
-                list: grant.and_then(|w| w.frontier.clone()),
+                list: vouch.map(|v| v.1).or(grant.and_then(|w| w.frontier.as_ref())).cloned(),
+                vouch: vouch.map(|v| v.0),
                 hops,
                 well,
                 leave: sh.leave,
@@ -377,6 +423,12 @@ impl Parts {
     pub fn take(&mut self, commits: &[&Commit]) {
         for c in commits {
             let mut slots = vec![];
+            if c.parts.iter().any(|p| matches!(p.kind, PartKind::Grant(_) | PartKind::Delta(Delta { class: DeltaClass::Purge { .. }, .. })) || p.kind.closes()) {
+                self.asking.insert(c.id);
+                for s in self.named.of(&c.id).iter().copied().collect::<Vec<_>>() {
+                    self.speaks.insert(s, c.id);
+                }
+            }
             for it in self.compile(c) {
                 let s = match self.free.pop_back() {
                     Some(s) => s,
@@ -387,6 +439,7 @@ impl Parts {
                 };
                 self.index(&it, s, true);
                 self.items[s] = it;
+                self.move_vouched(s);
                 slots.push(s);
             }
             self.commits.insert(c.id, Arc::new(slots));
@@ -410,8 +463,17 @@ impl Parts {
         if it.close {
             mark(&mut self.closes, k, on);
         }
-        if !it.make {
+        if !it.idle() {
             mark(&mut self.grants[it.e].on, k, on);
+        }
+        for c in it.list.iter().flat_map(|l| l.commits()) {
+            self.named.mark(*c, s, on);
+            if let Some(r) = it.vouch {
+                self.vouched.mark((r, *c), s, on);
+            }
+            if !on || self.asking.contains(c) {
+                self.speaks.mark(s, *c, on);
+            }
         }
     }
 
@@ -420,10 +482,23 @@ impl Parts {
         for c in commits {
             for &s in self.commits.remove(c).iter().flat_map(|v| v.iter()) {
                 self.set_could(s, false);
+                self.move_vouched(s);
                 let it = std::mem::replace(&mut self.items[s], Item::nil());
                 self.index(&it, s, false);
                 self.freed.push(s);
             }
+            self.asking.remove(c);
+            for s in self.named.of(c).iter().copied().collect::<Vec<_>>() {
+                self.speaks.remove(&s, c);
+            }
+        }
+    }
+
+    /// Vouch `s` came or goes: the acts it speaks for are judged again.
+    fn move_vouched(&mut self, s: Slot) {
+        if self.it(s).vouch.is_some() {
+            let acts: Vec<Act> = self.spoken_for(s).collect();
+            self.due.moved.extend(acts);
         }
     }
 
@@ -476,7 +551,13 @@ impl Parts {
                 return out;
             }
             if it.lowering() {
-                out.extend(self.ed(it.e).resting.range(..(it.key.first(), 0)).filter(|x| !it.names(&x.0.commit)).flat_map(|x| self.it(x.1).acts(x.1)));
+                // those it may strike, and those kept by a word it may strike
+                for x in self.ed(it.e).resting.range(..(it.key.first(), 0)) {
+                    out.extend(self.it(x.1).acts(x.1));
+                    if self.it(x.1).speaks() {
+                        out.extend(self.spoken_for(x.1));
+                    }
+                }
             }
         }
         out.extend(self.reading_grant(it.e, it.key.last()));

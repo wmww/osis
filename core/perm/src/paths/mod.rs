@@ -11,6 +11,7 @@ mod judge;
 mod look;
 mod parts;
 pub(crate) mod path;
+mod vouch;
 
 use crate::types::{Frontier, Grant, WriteId};
 use judge::Reading;
@@ -26,6 +27,7 @@ pub use content::{Fact, FactClass, MemStore, Pair, Store};
 pub use look::{Side, Values};
 pub use parts::Key;
 pub use path::Mint;
+pub use vouch::Words;
 
 /// The grants a part signed by `key` as `author` on `on` along `path` (hops `direct` marked) rests
 /// on, its key hop first, as they are read here (spec/permissions.md §1.4 Hops); `actor` for an
@@ -101,7 +103,7 @@ pub struct GrantWrite {
 pub struct Delta {
     pub aspect: Ak,
     /// The role its aspect needs: write; admin for an admin-only aspect, `keys.0`,
-    /// `secrets.0` and a snapshot carrying one (spec/validity.md §2.6, Snapshot).
+    /// `secrets.0` and a snapshot carrying one (spec/validity.md §2.4, Snapshot).
     pub needs: Role,
     /// Its purge author: an index into its members [author, A1..Ak, the thing] (spec/history.md
     /// §2 Purge author); past them, bad input.
@@ -116,12 +118,11 @@ pub enum DeltaClass {
     /// A role part judged like content (`secrets.0`, `keys.0`, `actor.0`, spec/validity.md §1.1).
     RoleClass,
     /// A snapshot's delta, carrying copies of these commits' writes on its thing and
-    /// aspect; a list naming the snapshot names them (spec/validity.md §2.6 Copies). `own`: marked
-    /// as its author's own cover (spec/validity.md §2.6 Own cover).
+    /// aspect; a list naming the snapshot names them (spec/validity.md §2.4 Copies). `own`: marked
+    /// as its author's own cover (spec/validity.md §2.4 Own cover).
     Snapshot { carries: Frontier, own: bool },
-    /// The `addenda.0` entries its delta creates (spec/validity.md §2.3 Addenda), each an addendum: per
-    /// removal its key names, the list its value holds.
-    Addendum { entries: BTreeMap<CommitId, Frontier> },
+    /// A vouch (spec/validity.md §1.7 Words): the commit whose lowerings it speaks against, and its commit's list.
+    Vouch { of: CommitId, list: Frontier },
     /// A purge request on this part's thing (spec/history.md §8 Purge): an edit, judged as a delta
     /// along its path for its right. `destroy`: a request on `created.0`, a closing part
     /// (spec/history.md §11 Destruction).
@@ -141,7 +142,7 @@ pub struct Right {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Content {
     Valid,
-    /// Not valid, but shown by a valid snapshot's copy (spec/validity.md §2.6 Copies).
+    /// Not valid, but shown by a valid snapshot's copy (spec/validity.md §2.4 Copies).
     Copied,
     Invalid,
 }
@@ -154,8 +155,7 @@ pub struct Forks {
 }
 
 /// What an update changed in the node's own reading. A delta's verdict can change only where: it is in `parts` (new), a
-/// grant of its path is in `grants` at a key before its position, in `cuts` at a key at or after it, or in
-/// `regrant`, its commit is in `named`, or an addendum so reached names it; and between `Content::Copied` and
+/// grant of its path is in `grants` at a key before its position, or in `cuts` at a key at or after it, its commit is in `named`, or a vouch so reached names it; and between `Content::Copied` and
 /// `Content::Invalid` alone where its commit is in `carried`. A request's right changes only there too.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Changed {
@@ -163,17 +163,13 @@ pub struct Changed {
     pub parts: BTreeSet<WriteId>,
     /// Per grant (actor, target), the earliest key from which what it gives may have changed.
     pub grants: BTreeMap<(Actor, Tid), Key>,
-    /// Per grant, the latest key of a lowering that came or went, or before which what it gives may have changed
-    /// (whether it took down a re-grant, spec/validity.md §2.1).
+    /// Per grant, the latest key of a lowering that came or went, or before which what it gives may have changed.
     pub cuts: BTreeMap<(Actor, Tid), Key>,
-    /// Grants whose role in the end or first point (spec/validity.md §2.5 Re-grant) changed.
-    pub regrant: BTreeSet<(Actor, Tid)>,
-    /// Commits whose namers changed: listed by a list or an addendum that went or was read
-    /// further, carried by a snapshot a held list names that came, went or changed what it
+    /// Commits the words for which moved: named by a list that came or went, or resting on a grant that moved, carried by a snapshot a held list names that came, went or changed what it
     /// carries; an own cover a lowering of its author lists that came to stand or no more.
     pub named: BTreeSet<CommitId>,
     /// Commits, none in `named`, that a snapshot no held list names came or went carrying: a
-    /// list alone reads what a snapshot carries for validity (spec/validity.md §2.6 Copies),
+    /// list alone reads what a snapshot carries for validity (spec/validity.md §2.4 Copies),
     /// so each can only have turned a copy or stopped being one. A reader holding a copy
     /// invalid judges none of them again.
     pub carried: BTreeSet<CommitId>,
@@ -193,6 +189,8 @@ pub struct Paths<S: Store = MemStore> {
     /// undecided: else they are one.
     open: Reading,
     own: Option<Reading>,
+    /// The acts the two may read otherwise.
+    apart: Set<Act>,
     /// What tells the sides apart, worked out when first asked (`Reading::parts`).
     parted: std::sync::OnceLock<Arc<Vec<Vec<judge::Part>>>>,
     /// The open forks of the node's own reading, worked out once while no act moves (`open_forks`).
@@ -201,7 +199,7 @@ pub struct Paths<S: Store = MemStore> {
     trust: Set<WriteId>,
     /// The takings whose verdict and trust differ: they stand untrusted, or are trusted and fell.
     loose: BTreeSet<WriteId>,
-    /// What a node held is given again (`resume`): what stands with nothing trusted counts as trusted.
+    /// What a node held is given again (`resume`): what stands whatever it trusts counts as trusted.
     resuming: bool,
     facts: content::Facts<S>,
 }
@@ -236,7 +234,7 @@ pub struct Moves<'a> {
 impl<S: Store> Paths<S> {
     /// An empty held set over `records` and `trust`, delta facts kept in `store`.
     pub fn with_store(records: &BTreeMap<Tid, Actor>, trust: BTreeSet<WriteId>, store: S) -> Paths<S> {
-        Paths { parts: Parts::new(records), open: Reading::default(), own: None, parted: Default::default(), forked: Arc::default(), trust: trust.into_iter().collect(), loose: BTreeSet::new(), resuming: false, facts: content::Facts::new(records, store) }
+        Paths { parts: Parts::new(records), open: Reading::default(), own: None, apart: Set::new(), parted: Default::default(), forked: Arc::default(), trust: trust.into_iter().collect(), loose: BTreeSet::new(), resuming: false, facts: content::Facts::new(records, store) }
     }
 
     /// Adds held commits (a commit already held is ignored).
@@ -267,16 +265,11 @@ impl<S: Store> Paths<S> {
         }
         let held: BTreeSet<CommitId> = given.iter().map(|c| c.id).chain(m.gone.iter().copied()).filter(|c| self.holds(c)).collect();
         let held: Vec<CommitId> = held.into_iter().collect();
+        let lists = held.iter().flat_map(|c| self.parts.commits.get(c)).flat_map(|v| v.iter()).filter_map(|&s| self.parts.it(s).list.as_ref()).flat_map(|l| l.commits().iter().copied()).collect();
         self.parts.forget(&held);
-        let mut taken = self.facts.forget(&held);
+        let mut taken = self.facts.forget(&held, lists);
         self.parts.take(&given);
         let t = self.facts.take(&given);
-        // a list given names what it names, whether or not a reading moved: reported
-        for p in given.iter().flat_map(|c| &c.parts) {
-            if let PartKind::Grant(GrantWrite { frontier: Some(f), .. }) = &p.kind {
-                taken.listed.extend(f.commits().iter().copied());
-            }
-        }
         (taken.role, taken.deltas) = (t.role, t.deltas);
         taken.listed.extend(t.listed);
         taken.snapshots.extend(t.snapshots);
@@ -298,20 +291,18 @@ impl<S: Store> Paths<S> {
         let before = self.open.clone();
         self.parted = Default::default();
         let mut moved = self.open.update(p);
-        if self.open.open.is_empty() {
-            self.own = None;
-        } else {
-            let due = &p.due;
-            let mut own = self.own.clone().unwrap_or_else(|| before.clone());
-            let new = due.gone.is_empty() && due.moved.is_subset(&due.new);
-            let rests = self.loose.is_empty() && !due.new.iter().any(|&a| self.trust.contains(&p.it(slot(a)).id));
-            if !(new && own.takes_in(p, &due.new, rests)) {
-                own = self.settled().0;
-            }
-            self.own = Some(own);
+        // (what the open reading leaves undecided, or what the node trusts, may be read otherwise by the node's own)
+        moved.extend(self.apart.iter());
+        let due = &p.due;
+        let mut own = self.own.take().unwrap_or(before);
+        let new = due.gone.is_empty() && due.moved.is_subset(&due.new);
+        let rests = self.loose.is_empty() && !due.new.iter().any(|&a| self.trust.contains(&p.it(slot(a)).id));
+        let start = self.doubted();
+        self.apart = start.open.clone();
+        if !self.apart.is_empty() {
+            self.own = Some(if new && own.takes_in(p, &due.new, rests) { own } else { self.settle(start).0 });
         }
-        // (what is undecided in the open reading may be read otherwise by the node's own)
-        moved.extend(before.open.iter().chain(self.open.open.iter()));
+        moved.extend(self.apart.iter());
         moved
     }
 
@@ -392,7 +383,7 @@ impl<S: Store> Paths<S> {
             }
         }
         for c in &taken.role {
-            ch.parts.extend(self.parts.commits.get(c).into_iter().flat_map(|v| v.iter()).map(|&s| self.parts.it(s)).filter(|it| !it.make).map(|it| it.id));
+            ch.parts.extend(self.parts.commits.get(c).into_iter().flat_map(|v| v.iter()).map(|&s| self.parts.it(s)).filter(|it| !it.idle()).map(|it| it.id));
         }
         for (&g, k) in &things {
             ch.closes.insert(g);
@@ -409,25 +400,25 @@ impl<S: Store> Paths<S> {
             ch.grants.insert(name, k);
             let last = [&old, &new].into_iter().filter_map(|l| l.r.on(e, k, END).rev().map(|s| l.p.it(s)).find(|it| it.lowering()).map(|it| it.key)).chain(cuts.get(&e).copied()).max();
             ch.cuts.extend(last.map(|k| (name, k)));
-            let ends = |l: &Look<'_>| (l.last_role(&name), [Role::Write, Role::Admin].map(|r| l.first(&name, r)));
-            if ends(&old) != ends(&new) {
-                ch.regrant.insert(name);
-            }
         }
         for (id, on) in loose {
             if on { self.loose.insert(id) } else { self.loose.remove(&id) };
         }
-        // a list naming a snapshot names what it carries: of a list that went or was read
-        // further, and of a snapshot that came, went or changed while a list names it (one held,
+        // a purge request reads the words of what rests on a grant that moved
+        for e in ch.grants.keys().filter_map(|g| self.parts.grant(&g.0, &g.1)) {
+            let on = self.parts.ed(e).resting.iter().filter(|x| self.parts.it(x.1).speaks());
+            ch.named.extend(on.flat_map(|x| self.parts.spoken(x.1)));
+        }
+        // a list naming a snapshot names what it carries: of a list that came or went, and of a snapshot that came, went or changed while a list names it (one held,
         // or one that went with it)
         let through = self.facts.carried_by(&taken.listed);
         for (s, carried) in taken.snapshots {
-            let listed = taken.listed.contains(&s) || self.facts.in_a_list(&s);
+            let listed = taken.listed.contains(&s) || self.parts.named.contains_key(&s);
             if listed { &mut ch.named } else { &mut ch.carried }.extend(carried);
         }
         ch.named.extend(taken.listed);
         ch.named.extend(through);
-        let own = self.facts.own_listed(&ch.parts);
+        let own = self.facts.own_listed(&self.parts, &ch.parts);
         ch.named.extend(own);
         ch.carried.retain(|c| !ch.named.contains(c));
         ch.parts.extend(taken.deltas);
@@ -441,14 +432,14 @@ impl<S: Store> Paths<S> {
         &self.trust
     }
 
-    /// Of the trust set, what an undecided act of the open reading holds: all else stands by itself, so this is what
-    /// a node keeps across restarts.
+    /// Of the trust set, what the open reading may read otherwise: all else stands by itself, so this is what a node keeps
+    /// across restarts.
     pub fn answers(&self) -> BTreeSet<WriteId> {
-        self.open.open.iter().filter(|&&a| a == taking(slot(a))).map(|&a| self.parts.it(slot(a)).id).filter(|w| self.trust.contains(w)).collect()
+        self.apart.iter().filter(|&&a| a == taking(slot(a))).map(|&a| self.parts.it(slot(a)).id).filter(|w| self.trust.contains(w)).collect()
     }
 
     /// Trusts `answers`, what a node kept (`answers`): it is given what it held next, up to the end of a batch, and all
-    /// that stands there with nothing trusted was trusted too.
+    /// that stands there whatever is trusted was trusted too.
     pub fn resume(&mut self, answers: BTreeSet<WriteId>) {
         self.trust = answers.into_iter().collect();
         self.resuming = true;
@@ -459,9 +450,9 @@ impl<S: Store> Paths<S> {
         self.resuming
     }
 
-    /// Whether an act is undecided with nothing trusted: else every reading is one.
+    /// Whether trust may tell a reading from the open one.
     pub fn unsettled(&self) -> bool {
-        !self.open.open.is_empty()
+        !self.apart.is_empty()
     }
 
     /// Whether the takings that stand are the trust set, so that the end of a batch moves nothing.
@@ -472,13 +463,19 @@ impl<S: Store> Paths<S> {
     /// The end of a batch: the trust set becomes the takings that stand.
     pub fn trust_what_stands(&mut self) {
         self.resuming = false;
-        for w in std::mem::take(&mut self.loose) {
+        let loose = std::mem::take(&mut self.loose);
+        if loose.is_empty() {
+            return;
+        }
+        for w in loose {
             if word(&self.parts, self.reading(), &w) == Verdict::Stands {
                 self.trust.insert(w);
             } else {
                 self.trust.remove(&w);
             }
         }
+        // (what it trusts now stands: where that differs from the open reading, it was apart already)
+        self.apart = self.doubted().open;
     }
 
     /// Replaces the trust set.
@@ -488,30 +485,43 @@ impl<S: Store> Paths<S> {
         self.forked = Arc::default();
         self.parts.begin();
         let was = self.reading().clone();
-        let mut moved: BTreeSet<Act> = self.open.open.iter().copied().collect();
-        self.own = (!moved.is_empty()).then(|| self.settled().0);
+        let mut moved: BTreeSet<Act> = self.apart.iter().copied().collect();
+        let start = self.doubted();
+        self.apart = start.open.clone();
+        self.own = (!self.apart.is_empty()).then(|| self.settle(start).0);
+        moved.extend(self.apart.iter());
         moved.extend(turned.iter().filter_map(|w| self.parts.ids.get(w)).map(|&s| taking(s)));
         let parts = self.parts.clone();
         self.finish(&parts, &was, moved, content::Taken::default())
     }
 
-    /// The node's own reading worked out from the open one, and the loops its trust settled.
-    fn settled(&self) -> (Reading, Vec<Vec<Act>>) {
-        self.settled_by(&|w| self.trust.contains(w) || self.resuming && word(&self.parts, &self.open, w) == Verdict::Stands, &|_| false)
+    /// The open reading with all open that this node's trust may settle otherwise.
+    fn doubted(&self) -> Reading {
+        self.trusting(&|w| self.trust.contains(w), &|_| false, |t| self.open.doubted(&self.parts, t))
     }
 
-    /// `settled`, trusting what `trusts` holds and choosing what `picks` does.
-    fn settled_by(&self, trusts: &dyn Fn(&WriteId) -> bool, picks: &dyn Fn(&WriteId) -> bool) -> (Reading, Vec<Vec<Act>>) {
+    /// `start` (`doubted`) settled on by this node's trust, and the loops that settled.
+    fn settle(&self, start: Reading) -> (Reading, Vec<Vec<Act>>) {
+        let was = start.clone();
+        self.trusting(&|w| self.trust.contains(w) || self.resuming && word(&self.parts, &was, w) == Verdict::Stands, &|_| false, |t| start.under(&self.parts, t))
+    }
+
+    /// `f` of trust in what `trusts` holds, choosing what `picks` does.
+    fn trusting<T>(&self, trusts: &dyn Fn(&WriteId) -> bool, picks: &dyn Fn(&WriteId) -> bool, f: impl FnOnce(&judge::Trust<'_>) -> T) -> T {
         let id = |a: Act| self.parts.it(slot(a)).id;
-        self.open.under(&self.parts, &judge::Trust { trusts: &|a| trusts(&id(a)), picks: &|a| picks(&id(a)) })
+        f(&judge::Trust { trusts: &|a| trusts(&id(a)), picks: &|a| picks(&id(a)) })
     }
 
     /// The forks held. Cost: what is undecided in the open reading.
     pub fn forks(&self) -> Forks {
-        if self.open.open.is_empty() {
+        let start = self.doubted();
+        if start.open.is_empty() {
             return Forks::default();
         }
-        Forks { open: self.open_forks().to_vec(), settled: self.settled().1.into_iter().map(|l| self.takings_in(l)).collect() }
+        let (own, settled) = self.settle(start);
+        // (one that reads alike with nothing trusted is over for everybody: spec/validity.md §1.5, 3)
+        let apart = |l: &Vec<Act>| l.iter().any(|&a| own.verdict(a) != self.open.verdict(a));
+        Forks { open: self.open_forks().to_vec(), settled: settled.into_iter().filter(apart).map(|l| self.takings_in(l)).collect() }
     }
 
     /// The open ones of `forks`. Cost: what is undecided in the node's own reading, once until an act moves.
@@ -533,7 +543,7 @@ impl<S: Store> Paths<S> {
                 trust.retain(|t| !f.contains(t));
             }
         }
-        let own = self.settled_by(&|w| trust.contains(w), &|w| picks.contains(w)).0;
+        let own = self.trusting(&|w| trust.contains(w), &|w| picks.contains(w), |t| self.open.doubted(&self.parts, t).under(&self.parts, t)).0;
         self.parts.ids.values().map(|&s| (s, self.parts.it(s))).filter(|(s, it)| it.takes() && own.verdict(taking(*s)) == Verdict::Stands).map(|x| x.1.id).collect()
     }
 
@@ -549,8 +559,9 @@ impl<S: Store> Paths<S> {
     /// changed), and `carriers` are the held snapshots carrying it:
     /// giving it again would change nothing.
     pub fn reads(&self, c: &Commit, carriers: &[WriteId]) -> bool {
-        // makings and closing parts carry no list, so they are read as given once held
-        let own = c.parts.iter().filter(|p| p.kind.closes() || p.kind.makes()).count();
+        // makings, closing parts and vouches are read as given once held
+        let vouch = |p: &Part| matches!(p.kind, PartKind::Delta(Delta { class: DeltaClass::Vouch { .. }, .. }));
+        let own = c.parts.iter().filter(|p| p.kind.closes() || p.kind.makes() || vouch(p)).count();
         self.parts.commits.get(&c.id).map_or(0, |v| v.len()) == own && !c.parts.iter().any(|p| matches!(p.kind, PartKind::Grant(_))) && self.facts.reads(c) && self.facts.carriers_moved(&c.id, carriers).is_empty()
     }
 
@@ -561,19 +572,12 @@ impl<S: Store> Paths<S> {
 
     /// Whether held grant-class part `id` applies: an act of it stands (spec/validity.md §1.6). None for one not held.
     pub fn applies(&self, id: &WriteId) -> Option<bool> {
-        self.parts.part(id).filter(|x| !x.1.make).map(|_| self.look().applies(id))
+        self.parts.part(id).filter(|x| !x.1.idle()).map(|_| self.look().applies(id))
     }
 
     /// Whether taking `id` stands; none for a part that takes nothing.
     pub fn taken(&self, id: &WriteId) -> Option<bool> {
         self.parts.part(id).filter(|x| x.1.takes()).map(|x| self.reading().verdict(taking(x.0)) == Verdict::Stands)
-    }
-
-    /// Whether `id` is a lowering that stands and leaves less than `role` (spec/validity.md §2.1 Cut) of a grant that
-    /// once gave it.
-    pub fn cuts(&self, id: &WriteId, role: Role) -> bool {
-        let l = self.look();
-        self.parts.part(id).is_some_and(|(_, it)| l.lowers(it) && it.after().0 < Some(role) && l.first(&self.parts.ed(it.e).name, role).is_some_and(|k| k < it.key))
     }
 
     /// The last lowering that strikes grant write `id` from after it.
@@ -588,7 +592,7 @@ impl<S: Store> Paths<S> {
 
     /// The grant-class parts of held commit `c`.
     fn acts_of(&self, c: &CommitId) -> impl Iterator<Item = (parts::Slot, &Item)> {
-        self.parts.commits.get(c).into_iter().flat_map(|v| v.iter()).map(|&s| (s, self.parts.it(s))).filter(|(_, it)| !it.make)
+        self.parts.commits.get(c).into_iter().flat_map(|v| v.iter()).map(|&s| (s, self.parts.it(s))).filter(|(_, it)| !it.idle())
     }
 
     /// The takings of held commit `c`.
@@ -638,7 +642,7 @@ impl<S: Store> Paths<S> {
             let on = |a: Act| it.acts(s).any(|x| x == a).then(|| r.verdict(a));
             (it.id, [on(giving(s)), on(taking(s)).filter(|_| it.takes())])
         };
-        self.parts.ids.values().filter(|&&s| !self.parts.it(s).make).map(of).filter(|x| self.could(&x.0)).collect()
+        self.parts.ids.values().filter(|&&s| !self.parts.it(s).idle()).map(of).filter(|x| self.could(&x.0)).collect()
     }
 
     /// Whether end `id` stands for keys (spec/commits.md §2 Basis), read as `side`: it applies, or is a self-removal
@@ -648,12 +652,7 @@ impl<S: Store> Paths<S> {
         let Some((_, it)) = self.parts.part(id) else { return false };
         // its path, and no lowering of its grant that does not name it: read as an act's needs are
         let idle = || it.leave && it.well && it.could && {
-            let name = |&e: &E| self.parts.ed(e).name;
-            let hops: Vec<(Actor, Tid)> = it.hops.iter().map(name).collect();
-            let later = |x: &Item| x.key.first() > it.key.first() && x.lowering();
-            // (a commit's own parts say nothing to each other)
-            let path = hops.iter().all(|h| l.has(h, Role::Admin, it.key.first()) && !l.struck(h, it, |x| later(x)));
-            path && !l.struck(&name(&it.e), it, later)
+            it.hops.iter().all(|&h| l.has(&self.parts.ed(h).name, Role::Admin, it.key.first()) && !l.struck(h, it)) && !l.struck(it.e, it)
         };
         l.applies(id) || idle()
     }
@@ -706,12 +705,17 @@ impl<S: Store> Paths<S> {
         self.facts.reached(ch)
     }
 
-    /// The held commits resting on (actor, target) (spec/validity.md §1.7 List): those
+    /// The held commits resting on (actor, target) (spec/validity.md §1.7 Words): those
     /// with a grant-class part resting on it or a delta stated along it.
     pub fn resting(&self, actor: &Actor, target: &Tid) -> BTreeSet<CommitId> {
         let mut out = self.parts.resting(actor, target);
         out.extend(self.facts.along(&(*actor, *target)));
         out
+    }
+
+    /// The held role commits with a part resting on (actor, target).
+    pub fn acts_resting(&self, actor: &Actor, target: &Tid) -> BTreeSet<CommitId> {
+        self.parts.resting(actor, target)
     }
 
     /// The held commits with a delta along (actor, target).
@@ -752,7 +756,7 @@ impl<S: Store> Paths<S> {
     }
 
     /// Commits a valid snapshot carries that no valid held delta of its thing and aspect is: shown
-    /// by the snapshot's copy alone (spec/validity.md §2.6 Copies).
+    /// by the snapshot's copy alone (spec/validity.md §2.4 Copies).
     pub fn copies(&self) -> BTreeSet<CommitId> {
         self.facts.copies(&self.look())
     }

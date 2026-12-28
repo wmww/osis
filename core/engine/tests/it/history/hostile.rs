@@ -26,7 +26,7 @@ fn an_admins_aspect_is_an_admins_to_write() {
     check(&h, |n| assert_eq!(n.value(THING, NOTICE), Some(s("notice"))));
 }
 
-// spec/validity.md §2.6: a reader's snapshot gives nothing, covers nothing and voids no copy in
+// spec/validity.md §2.4: a reader's snapshot gives nothing, covers nothing and voids no copy in
 // another's.
 #[test]
 fn a_readers_snapshot_changes_nothing() {
@@ -38,7 +38,7 @@ fn a_readers_snapshot_changes_nothing() {
     }
 }
 
-// spec/validity.md §2.6: a writer's snapshot vouches for what it carries, true or not, as the
+// spec/validity.md §2.4: a writer's snapshot vouches for what it carries, true or not, as the
 // writer could have written it itself. Of two copies of one write the greater reads
 // (spec/crdt.md §4.1), the longer text here. It falls with its writer, and the true write reads
 // again.
@@ -81,7 +81,7 @@ fn a_commit_on_used_counters_voids_both() {
     check(&h, |n| assert_eq!(n.read().as_deref(), Some("old")));
     let h = play(&[A.sets("old"), B.sets("one"), A.snapshots(), B.repeats("one", B.sets("two"))]);
     check(&h, |n| assert_eq!(n.read().as_deref(), Some("one")));
-    // removed, on counters a removal and a snapshot cover (spec/validity.md §1.7 List: IDs, never counters)
+    // removed, on counters a removal and a snapshot cover (spec/validity.md §1.7 Words: IDs, never counters)
     let h = play(&[B.sets("one"), A.sets("two"), A.snapshots(), apart(B), A.removes(B), B.repeats("one", B.sets("evil")), meet()]);
     check(&h, |n| assert_eq!(n.read().as_deref(), Some("two")));
 }

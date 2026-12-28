@@ -611,7 +611,7 @@ impl super::Core {
             // what faulted, tried again at an open
             drops_aside: _, covers_aside: _,
             // each with memos, and waits of this run's passes
-            flows: _, asked: _, applying: _, addenda_owed: _, compaction: _,
+            flows: _, asked: _, applying: _, vouches: _, compaction: _,
             faults: _,
             #[cfg(debug_assertions)]
             unchecked: _,

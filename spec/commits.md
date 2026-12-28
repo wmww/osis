@@ -29,7 +29,7 @@ Encoding: spec/wire.md §4.
   - optional purge request (spec/history.md §8) and optional `undoes: commit ID` (spec/history.md §14);
   - a 16-byte random blind (spec/crypto.md §4 Path entry);
   - for a role commit, its basis and what it holds beside it (§2), the keys it supersedes (spec/keys.md §1), and the actors whose revoke in it says retain (spec/permissions.md §2.2);
-  - for a role commit lowering by an explicit write, its list (spec/validity.md §1.7 List);
+  - for a role commit lowering by an explicit write, or a vouch, its list (spec/validity.md §1.7 Words);
   - for a snapshot, the own-cover mark (spec/validity.md §1.7 Own cover);
   - the signature (spec/crypto.md §2).
 - **Commit ID** = BLAKE3 of the canonical header without the signature; the signature is over the commit ID.
@@ -50,8 +50,8 @@ A commit is of one kind, content or role.
 - **Content commit**: one with no delta on a role aspect (spec/data-model.md §9).
 - **`created.0`** is carried by a thing's first durable commit, of either kind, as exactly one write setting the thing's record (typed by the `creation` struct, spec/data-model.md §9). A commit whose only deltas are `created.0`, none expiring, is a role commit.
 - **Snapshot**: a content commit marked so, whose deltas each stand for an aspect's state (spec/crdt.md §8), with no writes of its own and empty counter ranges (spec/sync-compaction.md §1).
-  - Its writer may write the aspect, and a receiver judges it as any delta of its author (spec/validity.md §2.6).
-  - Never compacted, so in no snapshot: a role aspect, as the role timeline reads every grant write (spec/validity.md §1.4) and keys go as they are spent (spec/keys.md §9); `addenda.0`, each read for itself (spec/validity.md §2.3); `purge.0`, as a request goes to a node by it (spec/history.md §8).
+  - Its writer may write the aspect, and a receiver judges it as any delta of its author (spec/validity.md §2.4).
+  - Never compacted, so in no snapshot: a role aspect, as the role timeline reads every grant write (spec/validity.md §1.4) and keys go as they are spent (spec/keys.md §9); `purge.0`, as a request goes to a node by it (spec/history.md §8).
 - **Ephemeral commit**: a content commit marked so, writing ephemeral value aspects (`+`, spec/data-model.md §2). It holds its author's own writes, or is a snapshot of one aspect: the writer's state of it, every author's writes under their stamps, but for writes of a delta with an `expires` (spec/crdt.md §8). It is held in memory only (spec/sync-compaction.md §2 Holding).
 - **Relay-only commit**: a commit marked so, writing ephemeral signals (`+~`) in commit form, its deltas laid out as a snapshot's with empty tables. Its deltas never page: each must fit a blob alone, and one linking a page is bad input. It has no `undoes` and no delta with an `expires`. It is delivered and never held (spec/sync-compaction.md §2 Relay-only commits).
 - Ephemeral and relay-only commits carry no `created.0`, no purge request and no list by link, and give every delta purge-by `writer`. In all else they are verified, judged and applied as the durable commit of their kind.
@@ -60,8 +60,8 @@ A commit is of one kind, content or role.
 ### Role commits
 - **Role commit**: one with deltas on role aspects only, `created.0` beside them or alone, or a **destruction** (spec/history.md §11). None of its deltas has an `expires`; their retention is fixed (spec/history.md §2), and no purge request names them.
 - It writes **one thing**. Role changes on several things, or beside content, are several commits, made in one transaction at the writer and arriving one by one; each stands without the others.
-- It carries any number of grant writes, each judged alone (spec/validity.md §1.4), and at most one list, that of every lowering it makes (spec/validity.md §1.7 List).
-- **Held whole**: a role commit is held only with the `roles.0` and `actor.0` parts its header lists. A blob of one that lacks such a part, or whose such part is bad input, is bad input: the commit counts as not received. So a node reads each grant write a held commit makes, and who withholds a part withholds the commit. While such a part waits (§4 Apply), the commit pends.
+- It carries any number of grant writes, each judged alone (spec/validity.md §1.4), and at most one list: that of every lowering it makes, or a vouch's (spec/validity.md §1.7 Words).
+- **Held whole**: a role commit is held only with the `roles.0`, `actor.0` and `vouches.0` parts its header lists. A blob of one that lacks such a part, or whose such part is bad input, is bad input: the commit counts as not received. So a node reads each grant write a held commit makes, and who withholds a part withholds the commit. While such a part waits (§4 Apply), the commit pends.
 - A role commit names in its header the role commits its writer held, in two lists:
   - **Basis**: of its thing's role commits, those that are valid in the writer's reading and rest only on ends that stand there, less any that the basis of another of them reaches.
     - A commit **rests on** the ends among itself and the commits its basis reaches. An **end** is a commit that holds a lowering (spec/validity.md §1.1), a self-revoke or a closing part. It **stands** in a reading in which each of these does. A self-revoke that falls only for finding nothing to lower counts as standing here: two ends of one grant both stand.
@@ -93,14 +93,14 @@ What is **bad input** is dropped, and nothing marks it: it is judged again if it
   - `created.0` in a snapshot, an ephemeral or a relay-only commit;
   - a snapshot of an aspect never compacted (§2 Snapshot);
   - a role commit writing more than one thing, or naming an actor whose revoke says retain without a `roles.0` aspect;
-  - a role, `addenda.0` or `purge.0` aspect whose purge-by is not its fixed one (spec/history.md §2 Fixed retention), or `expires` on one;
+  - a role aspect or `purge.0` whose purge-by is not its fixed one (spec/history.md §2 Fixed retention), or `expires` on one;
   - an `expires` not after the commit's `ts`, or any on a role commit;
   - a content snapshot's delta whose purge-by is not `writer`;
   - purge on replace on a delta of a snapshot or role commit, of a signal or of an aspect of fixed retention;
   - a purge item naming a thing on which the commit has no `purge.0` delta, or a `purge.0` delta on a thing no item names;
   - a purge item naming a role aspect or `purge.0`;
   - a purge item on `created.0` in any commit but a destruction, or any other in a role commit;
-  - a lowering's list outside a role commit.
+  - a list outside a role commit, or a `vouches.0` aspect beside another or with no list.
 - **No part of the commit**: bytes that do not match the header's delta hash, a part index naming no aspect, and a part whose markers its commit does not take (§2 Markers and kinds) are dropped as if they never came. Any copy matching the hash is taken.
 - **Path entries**: a split commit's entry for a thing T (spec/wire.md §4 `Split`) that its committed key does not open, whose plaintext is no padded path list, whose list breaks a `Path`'s rules, lists T other than last, or whose things leave out the purge author, makes T's parts hold nothing, at every reader of T alike, as bytes not matching their hash do.
 - **A delta** that matches is bad input when:

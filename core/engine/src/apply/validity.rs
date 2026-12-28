@@ -74,131 +74,14 @@ fn names_keys(a: &Actor, f: &Fragment) -> bool {
     }
 }
 
+/// Whether a role commit is held only with its part on `ak` (spec/commits.md §2 Held whole).
+pub(crate) fn whole_ak(ak: &str) -> bool {
+    grant_ak(ak) || ak == osis_commit::retention::ACTOR || ak == osis_commit::retention::VOUCHES
+}
+
 /// Whether `ak`'s writes reach perm instead of a state: grant writes and creation records.
 pub(crate) fn perm_ak(ak: &str) -> bool {
     grant_ak(ak) || ak == "created.0"
-}
-
-/// What a held `addenda.0` delta says (`Indexes::addenda`): its commit's key and the entries it
-/// creates.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Addendum {
-    pub point: Point,
-    pub entries: Vec<AddendumEntry>,
-}
-
-/// An addendum entry: the removal (or rotation) its key names and the commits it lists.
-pub(crate) type AddendumEntry = (CommitId, Arc<BTreeSet<CommitId>>);
-
-/// What a commit's `addenda.0` deltas say (`Indexes::addenda`), per thing: the removals the
-/// entries name and the commit IDs each lists, none for a delta whose body is not held.
-/// Persisted beside the record (`index::ADDENDA`), so an open decodes no body.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct AddendaParts(pub Vec<(Tid, Vec<AddendumEntry>)>);
-
-impl AddendaParts {
-    /// The parts of commit `id` as the index holds them.
-    pub(crate) fn from_index(core: &Core, id: &CommitId, aspects: &[crate::engine::AspectView]) -> AddendaParts {
-        let mut out = Vec::new();
-        for a in aspects.iter().filter(|a| ct::is_addenda(a.ak.as_str())) {
-            if let Some(v) = core.ix.addenda.get(&(a.tid, *id)) {
-                out.push((a.tid, v.entries.clone()));
-            }
-        }
-        AddendaParts(out)
-    }
-}
-
-/// The entries an `addenda.0` delta (part `ai` of commit `id`) creates: per entry, the removal
-/// its key names and the commit IDs its `frontier` value lists. An entry keyed by no 32-byte
-/// commit ID or reading no `frontier` says nothing.
-fn entries_of(h: &Header, id: &CommitId, ai: usize, d: &Decoded) -> Vec<AddendumEntry> {
-    let own = Owned::of(h, id, ai);
-    let mut es = Vec::new();
-    for (dot, k, f) in entries(d.fragment()) {
-        if !own.as_ref().is_some_and(|o| o.owns(dot.origin())) {
-            continue;
-        }
-        let Some(Value::Bytes(r)) = k else { continue };
-        let Ok(r) = <[u8; 32]>::try_from(r.as_slice()) else { continue };
-        let Some(lists) = f.and_then(|f| f.read()).and_then(|v| typed(&v, "frontier")).and_then(|v| ct::Frontier::from_value(&v).ok()) else { continue };
-        es.push((CommitId(r), Arc::new(lists.commits)));
-    }
-    es
-}
-
-/// Indexes what commit `id` (at `point`) says as an addendum (`Indexes::addenda`).
-pub(crate) fn index_addenda(core: &mut Core, point: Point, parts: &AddendaParts) {
-    for (t, es) in &parts.0 {
-        set_addendum(core, *t, point.commit, Some(Addendum { point, entries: es.clone() }));
-    }
-}
-
-/// Indexes commit `id`'s addendum deltas (spec/validity.md §2.3, Addenda): every `addenda.0`
-/// delta its header names is its author's write, whether its body is held or not; `parts`, the
-/// bodies just held, say its entries. A delta of a commit other than a content one is no
-/// addendum.
-pub(crate) fn note_addenda(core: &mut Core, h: &Header, id: &CommitId, parts: &[(usize, Decoded)]) {
-    if h.kind != Kind::Content {
-        return;
-    }
-    let point = Point { ts: h.ts, node: h.author, commit: *id };
-    let mut out = Vec::new();
-    for (ai, a) in h.aspects.iter().enumerate().filter(|(_, a)| ct::is_addenda(a.ak.as_str())) {
-        match parts.iter().find(|(x, _)| *x == ai) {
-            Some((_, d)) => out.push((a.tid, entries_of(h, id, ai, d))),
-            None if !core.ix.addenda.contains_key(&(a.tid, *id)) => out.push((a.tid, Vec::new())),
-            None => {}
-        }
-    }
-    index_addenda(core, point, &AddendaParts(out));
-}
-
-/// Forgets what addendum part `ai` of commit `id` says, its body dropped: it stays its author's
-/// write, listing nothing (spec/validity.md §2.3, Addenda).
-pub(crate) fn forget_addendum_body(core: &mut Core, id: &CommitId, tid: &Tid) {
-    if let Some(a) = core.ix.addenda.get(&(*tid, *id)).filter(|a| !a.entries.is_empty()) {
-        let point = a.point;
-        set_addendum(core, *tid, *id, Some(Addendum { point, entries: Vec::new() }));
-    }
-}
-
-/// Forgets what commit `id` said as an addendum (`unindex_commit`). One listing nothing (its
-/// body not held, as for every forgettable commit) vouches for nothing: its thing's validity
-/// stays as judged.
-pub(crate) fn forget_addenda(core: &mut Core, id: &CommitId, aspects: &[crate::engine::AspectView]) {
-    for a in aspects.iter().filter(|a| ct::is_addenda(a.ak.as_str())) {
-        set_addendum(core, a.tid, *id, None);
-    }
-}
-
-/// Sets (or, `None`, removes) what commit `id` says as an addendum on `t`, with its entries'
-/// keys (`Indexes::addenda_keyed`); returns what it said before.
-fn set_addendum(core: &mut Core, t: Tid, id: CommitId, a: Option<Addendum>) -> Option<Arc<Addendum>> {
-    core.ix.held.touch_commit(id);
-    let was = match a {
-        Some(a) => {
-            for (r, _) in &a.entries {
-                core.ix.addenda_keyed.insert(*r, (t, id));
-            }
-            core.ix.addenda.insert((t, id), Arc::new(a))
-        }
-        None => core.ix.addenda.remove(&(t, id)),
-    };
-    let now = core.ix.addenda.get(&(t, id)).cloned();
-    for (r, _) in was.iter().flat_map(|w| w.entries.iter()) {
-        if !now.as_ref().is_some_and(|n| n.entries.iter().any(|(x, _)| x == r)) {
-            core.ix.addenda_keyed.remove(r, &(t, id));
-        }
-    }
-    // what it lists reads it against a rotation (`Judge::counts`)
-    for c in was.iter().chain(&now).flat_map(|x| x.entries.iter().flat_map(|(_, l)| l.iter())) {
-        if core.ix.commits.contains_key(c) {
-            core.ix.held.touch_commit(*c);
-        }
-    }
-    core.update_timelines();
-    was
 }
 
 /// Entries of a `roles.0` (map) fragment: (dot, key, fragment).
@@ -391,7 +274,7 @@ fn unknown_above(m: &Tid, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> Op
 /// Whether this build reads the grant parts of `blob` (commit `id`, header `h`), pages it lacks aside: no other can be
 /// judged by `taken`, so none is taken from a permissions unit, to which anyone may bring one (spec/sync-store.md §3).
 pub(crate) fn readable(h: &Header, id: &CommitId, blob: &osis_commit::CommitBlob) -> bool {
-    let mut grants = blob.parts.iter().filter(|p| h.aspects.get(p.ai).is_some_and(|a| grant_ak(a.ak.as_str()) || a.ak.as_str() == osis_commit::retention::ACTOR));
+    let mut grants = blob.parts.iter().filter(|p| h.aspects.get(p.ai).is_some_and(|a| whole_ak(a.ak.as_str())));
     let mut interner = osis_crdt::Interner::new();
     // what is bad is refused as such when it is taken
     grants.all(|p| osis_commit::delta_ctx(h, id, p.ai, &mut interner).is_ok_and(|cx| osis_crdt::decode_delta(&p.delta, &cx, &mut interner, None).err().is_none_or(|e| osis_base::Classified::class(&e) != osis_base::ErrorClass::Parked)))
@@ -681,17 +564,11 @@ fn read(core: &crate::engine::State, id: &CommitId, h: &Header, view: &View, car
             continue;
         }
         let class = if h.kind.is_compaction() {
-            // a list naming it names the held commits it carries (spec/validity.md §2.6 Copies)
+            // a list naming it names the held commits it carries (spec/validity.md §2.4 Copies)
             let carries = if carries { Frontier::new(crate::retention::snapshot::carried(core, id, &a.tid, &a.ak)) } else { Frontier::default() };
             DeltaClass::Snapshot { carries, own: h.own_cover }
-        } else if ct::is_addenda(ak) && h.kind == Kind::Content {
-            // every entry it creates is an addendum, two keyed by one removal listing both
-            // lists; without its body it lists nothing
-            let mut lists: BTreeMap<CommitId, BTreeSet<CommitId>> = BTreeMap::new();
-            for (r, l) in core.ix.addenda.get(&(a.tid, *id)).map(|x| x.entries.as_slice()).unwrap_or_default() {
-                lists.entry(*r).or_default().extend(l.iter().copied());
-            }
-            DeltaClass::Addendum { entries: lists.into_iter().map(|(r, l)| (r, Frontier::new(l))).collect() }
+        } else if let Some((of, list)) = core.ix.said.get(id).and_then(|p| p.against).zip(view.frontier.as_ref()).filter(|_| ak == osis_commit::retention::VOUCHES) {
+            DeltaClass::Vouch { of, list: (**list).clone() }
         } else if ct::is_role_class(ak) {
             DeltaClass::RoleClass
         } else {
@@ -919,7 +796,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
     }
     drop(judge_span);
     // a held valid memory snapshot turned invalid (a compactor's lowering not listing it,
-    // spec/validity.md §2.6): its covered bodies were forgotten here and deleted at peers by any
+    // spec/validity.md §2.4): its covered bodies were forgotten here and deleted at peers by any
     // writer, so a writer still holding valid memory parts of the aspect owes a snapshot of what
     // it holds, stamped after every held snapshot (spec/sync-compaction.md §2;
     // `retention::resnapshots`), unless it holds a valid one stamped after the fallen (a rebuild

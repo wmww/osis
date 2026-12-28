@@ -3,7 +3,7 @@
 use crate::header::FOREVER;
 use crate::Error;
 use osis_base::Ts;
-use osis_schema::core_types::{is_addenda, is_role_class, RetentionEntry};
+use osis_schema::core_types::{is_role_class, RetentionEntry};
 use osis_schema::{AspectDefaults, History, PurgeBy};
 
 /// The fixed purge-by of what has fixed retention: `admin`.
@@ -24,22 +24,19 @@ pub const ROLES: &str = osis_schema::core_types::ROLES.as_str();
 /// The AK of whether a thing is an actor.
 pub const ACTOR: &str = osis_schema::core_types::ACTOR.as_str();
 
+/// The AK of what a vouch speaks against (spec/validity.md §1.7 Words).
+pub const VOUCHES: &str = osis_schema::core_types::VOUCHES.as_str();
+
 /// The AK of a thing's history setting (spec/history.md §3 The setting).
 pub const RETENTION: &str = osis_schema::core_types::RETENTION.as_str();
 
 /// The AK of what carries a purge request on each thing it names.
 pub const PURGE: &str = osis_schema::core_types::PURGE.as_str();
 
-/// Role aspects and `addenda.0`: fixed `ROLE_PURGE_BY`, each replaced delta kept
-/// `ROLE_KEEP` after replaced.
-pub fn role_kept(ak: &str) -> bool {
-    is_role_class(ak) || is_addenda(ak)
-}
-
-/// Fixed purge-by of an AK, if it has one (role aspects, `addenda.0`, `purge.0`): no
+/// Fixed purge-by of an AK, if it has one (role aspects, `purge.0`): no
 /// setting governs it.
 pub fn fixed_purge_by(ak: &str) -> Option<PurgeBy> {
-    (role_kept(ak) || ak == PURGE).then_some(ROLE_PURGE_BY)
+    (is_role_class(ak) || ak == PURGE).then_some(ROLE_PURGE_BY)
 }
 
 /// Purge-by of a write: the fixed one, else the commit's override, else the schema's default

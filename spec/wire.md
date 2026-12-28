@@ -120,7 +120,7 @@ By position. A header breaking a rule given here is bad input, as is one with a 
 7. `purge`: the purge request (spec/history.md §8), `[PurgeItem*]` sorted by canonical bytes, distinct, empty when there is none: `[tid, ak]` the whole aspect, `[tid, ak, ts, source]` by commit, `source` the commit's own writes' source (spec/crdt.md §2.1): 31 bytes, a session, or 32, a commit-form commit's ID.
 8. `undoes`: `Opt(commit_id)` (spec/history.md §14).
 9. `blind`: 16 random bytes (spec/crypto.md §4 Path entry).
-10. `list`: `Opt(frontier)`, the list of the commit's lowerings made as explicit writes (spec/validity.md §1.7 List), a value of the core schema's `frontier` type (spec/data-model.md §9), exactly `{0: set<32-byte commit ID>}`.
+10. `list`: `Opt(frontier)`, the list of the commit's lowerings made as explicit writes, or of its vouch (spec/validity.md §1.7 Words), a value of the core schema's `frontier` type (spec/data-model.md §9), exactly `{0: set<32-byte commit ID>}`.
 11. `ephemeral`: `Opt(uint)`, the ephemeral marker (spec/commits.md §2): 0 an ephemeral commit, 1 a relay-only one.
     - Either has `kind` 2 and `form` 0, or `kind` 0; no `purge`, no list by link, no `created.0` aspect; and every aspect's purge-by is `writer`.
     - A relay-only commit is of `kind` 2, with no `undoes` and no aspect with an `expires`; a delta of it linking a page is bad input.

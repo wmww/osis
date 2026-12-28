@@ -24,35 +24,36 @@ fn a_removal_tells_what_it_undid() {
     assert!(told[0], "the first node had the write before the removal");
 }
 
-// spec/validity.md §2.5: granted again, the writer has all it wrote back, the gap included.
+// spec/validity.md §2.1, §1.8: granted again, the writer writes from then on. What fell stays fallen, what it wrote while out
+// too, and its own node does not vouch for it.
 #[test]
-fn a_grant_after_a_removal_gives_back_what_it_undid() {
+fn a_grant_after_a_removal_gives_nothing_back() {
     let h = play(&[apart(B), B.adds("before"), A.removes(B), B.adds("gap"), meet(), A.grants(B, Write), B.adds("after")]);
-    check(&h, |n| assert_eq!(n.tags(), ["after", "before", "gap"]));
+    check(&h, |n| assert_eq!(n.tags(), ["after"]));
 }
 
-// spec/validity.md §2.3: a writer who had an edit before the removal vouches for it.
+// spec/validity.md §1.7: a writer who had an edit before the removal vouches for it.
 #[test]
 fn an_edit_another_writer_had_in_time_stays() {
     let h = play(&[apart(A), B.adds("witnessed"), C.adds("carol"), A.removes(B), meet()]);
     check(&h, |n| assert_eq!(n.tags(), ["carol", "witnessed"]));
 }
 
-// spec/validity.md §2.3: a witness removed unheard takes its word with it.
+// spec/validity.md §1.7: a witness removed unheard takes its word with it.
 #[test]
 fn a_witness_removed_unheard_vouches_for_nothing() {
     let h = play(&[apart(A), B.adds("witnessed"), A.removes(B), A.removes(C), meet()]);
     check(&h, |n| assert_eq!(n.tags(), [] as [&str; 0]));
 }
 
-// spec/validity.md §2.6: a snapshot vouches for what it carries, its writer still a writer.
+// spec/validity.md §2.4: a snapshot vouches for what it carries, its writer still a writer.
 #[test]
 fn a_snapshot_vouches_for_what_it_carries() {
     let h = play(&[apart(A), B.adds("carried"), C.snapshots(), B.adds("late"), A.removes(B), meet()]);
     check(&h, |n| assert_eq!(n.tags(), ["carried", "late"]));
 }
 
-// spec/validity.md §2.6: the same for a write no writer had in time: the snapshot alone keeps it.
+// spec/validity.md §2.4: the same for a write no writer had in time: the snapshot alone keeps it.
 // What another writer received after the removal, and did not carry, goes.
 #[test]
 fn a_snapshot_vouches_for_a_write_made_after_the_removal() {
@@ -60,7 +61,7 @@ fn a_snapshot_vouches_for_a_write_made_after_the_removal() {
     check(&h, |n| assert_eq!(n.tags(), ["carried"]));
 }
 
-// spec/validity.md §2.6: a snapshot falls with its writer, and what it alone vouched for with it;
+// spec/validity.md §2.4: a snapshot falls with its writer, and what it alone vouched for with it;
 // a write that stands by its own commit stays.
 #[test]
 fn a_removed_writers_snapshot_vouches_for_nothing() {
@@ -68,7 +69,7 @@ fn a_removed_writers_snapshot_vouches_for_nothing() {
     check(&h, |n| assert_eq!(n.tags(), ["alice"]));
 }
 
-// spec/validity.md §2.6 A snapshot that turns invalid: what a node dropped as covered by it comes
+// spec/validity.md §2.4 A snapshot that turns invalid: what a node dropped as covered by it comes
 // back, from what the snapshot before it carried.
 #[test]
 fn what_a_fallen_snapshot_covered_comes_back() {
@@ -87,7 +88,7 @@ fn a_removal_by_a_removed_admin_undoes_nothing() {
     });
 }
 
-// spec/validity.md §1.7 List: what a lowered admin granted stays where the lowerer had it.
+// spec/validity.md §1.7 Words: what a lowered admin granted stays where the lowerer had it.
 #[test]
 fn a_grant_seen_before_its_author_is_lowered_stays() {
     for end in [A.lowers(C, Write), A.removes(C)] {
@@ -202,7 +203,7 @@ fn a_lowered_admin_keeps_its_content_and_loses_its_settings() {
     });
 }
 
-// spec/validity.md §2.3: an admin vouches for what needed admin, a writer does not.
+// spec/validity.md §1.7: an admin vouches for what needed admin, a writer does not.
 #[test]
 fn only_an_admin_vouches_for_a_setting() {
     for role in [Write, Admin] {
@@ -213,7 +214,7 @@ fn only_an_admin_vouches_for_a_setting() {
     }
 }
 
-// spec/validity.md §2.4 Writing addenda: a reader who had an edit in time vouches for it once it may
+// spec/validity.md §1.8: a reader who had an edit in time vouches for it once it may
 // write.
 #[test]
 fn a_reader_made_a_writer_vouches_for_what_it_had_in_time() {
@@ -224,7 +225,7 @@ fn a_reader_made_a_writer_vouches_for_what_it_had_in_time() {
     }
 }
 
-// spec/validity.md §2.4 Writing addenda: a thing whose strong was undone comes back with the word of
+// spec/validity.md §1.8: a thing whose strong was undone comes back with the word of
 // a witness, and what was written on it.
 #[test]
 fn a_thing_minted_before_a_removal_stays_with_a_witness() {
@@ -235,7 +236,7 @@ fn a_thing_minted_before_a_removal_stays_with_a_witness() {
     }
 }
 
-// spec/validity.md §1.7 List: a removal lists what its author had, replaced, compacted or not.
+// spec/validity.md §1.7 Words: a removal lists what its author had, replaced, compacted or not.
 #[test]
 fn a_removal_keeps_the_history_its_author_had() {
     let h = play(&[A.keeps(DAY), B.sets("one"), B.sets("two"), C.snapshots(), A.removes(B)]);
@@ -245,7 +246,7 @@ fn a_removal_keeps_the_history_its_author_had() {
     });
 }
 
-// spec/validity.md §2.6 A snapshot that turns invalid: an older snapshot that lacks the write does
+// spec/validity.md §2.4 A snapshot that turns invalid: an older snapshot that lacks the write does
 // not stand in for the one that carried it.
 #[test]
 fn a_fallen_snapshot_brings_back_the_one_it_covered() {
@@ -266,7 +267,7 @@ fn a_write_by_either_side_of_a_fork_reads_alike() {
 #[test]
 fn each_removal_judges_what_came_before_it() {
     let h = play(&[apart(B), B.adds("one"), A.removes(B), meet(), A.grants(B, Write), B.adds("two"), apart(B), B.adds("three"), A.removes(B), meet()]);
-    check(&h, |n| assert_eq!(n.tags(), ["one", "two"]));
+    check(&h, |n| assert_eq!(n.tags(), ["two"]));
 }
 
 // spec/validity.md §1.7 Own cover: what a remover compacted so long ago that it forgot the commit
@@ -295,15 +296,7 @@ fn an_undone_delete_gives_its_text_back() {
     check(&h, |n| assert_eq!(n.text(), "abc"));
 }
 
-// spec/history.md §12 Forgetting: what every node judged invalid so long ago that it forgot it
-// still comes back with a grant.
-#[test]
-fn a_grant_gives_back_what_was_forgotten_since() {
-    let h = play(&[apart(B), B.adds("unseen"), A.removes(B), meet(), wait(60 * DAY), A.grants(B, Write)]);
-    check(&h, |n| assert_eq!(n.tags(), ["unseen"]));
-}
-
-// spec/validity.md §2.4 Writing addenda: a writer that had the removal already vouches for nothing
+// spec/validity.md §1.8: a writer that had the removal already vouches for nothing
 // that comes after it, though stamped before: its clock behind the remover's.
 #[test]
 fn a_writer_that_had_the_removal_vouches_for_nothing_after_it() {

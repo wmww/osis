@@ -11,7 +11,7 @@ use osis_commit::{Form, Header, Kind};
 use osis_crdt::{Fragment, Frontiers};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// What a held snapshot carries (spec/crdt.md §4.7 Gone writes, spec/validity.md §2.6 Copies): per
+/// What a held snapshot carries (spec/crdt.md §4.7 Gone writes, spec/validity.md §2.4 Copies): per
 /// source, the counters of the writes its held body holds (`Fragment::write_ranges`). The commits
 /// it carries copies of are the held ones whose counters on the aspect meet a write (`carried`,
 /// `carriers`): what the body holds, never what its frontiers or `Absorbed` claim (spec/crdt.md
@@ -83,7 +83,7 @@ impl Carried {
     }
 }
 
-/// The held commits held snapshot `s` of `(tid, ak)` carries copies of (spec/validity.md §2.6
+/// The held commits held snapshot `s` of `(tid, ak)` carries copies of (spec/validity.md §2.4
 /// Copies: a list naming `s` names them): those with a delta on the aspect whose counters meet a
 /// write its held body holds, found per run in `ix.ranges`, no body read; none while its body is
 /// not held (no row). A void commit is carried by none: the walk reads nothing of it, and the
@@ -751,7 +751,7 @@ pub(crate) fn covered_join<R: crate::engine::reads::Reads>(tx: &mut R, s: &Commi
         return Ok(Some(false));
     }
     let ends = |x: &CommitId, ai: usize| tx.st().ix.commits.get(x).and_then(|m| m.header.ends(ai));
-    // an invalid snapshot gives nothing, so covers nothing (spec/validity.md §2.6); an expiring
+    // an invalid snapshot gives nothing, so covers nothing (spec/validity.md §2.4); an expiring
     // one only what ends with it (`expiry_covers`)
     if !crate::apply::copies::snapshot_valid(tx.st(), s, tid, ak) || !expiry_covers(ends(s, sai), ends(c, cai)) {
         return Ok(Some(false));
@@ -782,7 +782,7 @@ pub(crate) fn covered_join<R: crate::engine::reads::Reads>(tx: &mut R, s: &Commi
         return Ok(Some(false));
     }
     let is_snapshot = m.header.kind.is_compaction();
-    // a valid snapshot body's copies all count (spec/validity.md §2.6): it must carry them
+    // a valid snapshot body's copies all count (spec/validity.md §2.4): it must carry them
     // all; an invalid one gives nothing, its copies of writes a received valid delta supplies
     // are left out
     let strip = is_snapshot && !crate::apply::copies::snapshot_valid(tx.st(), c, tid, ak);
@@ -1186,7 +1186,7 @@ mod tests {
     use super::Spans;
     use osis_crdt::{Session, Source};
 
-    // spec/validity.md §2.6 Copies: a snapshot carries exactly the commits whose counters meet
+    // spec/validity.md §2.4 Copies: a snapshot carries exactly the commits whose counters meet
     // a write its body holds, so runs join where they meet or touch and keep every gap.
     #[test]
     fn runs_keep_their_gaps() {

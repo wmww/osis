@@ -39,6 +39,10 @@ pub enum Judging {
     Spec,
     /// Control: `Spec`, and a leave stands also where there is nothing to leave.
     IdleLeaves,
+    /// Control: `Spec`, and what falls read either way stays an open fork.
+    Shown,
+    /// Control: `Spec`, and a word stands once given.
+    WordsLast,
     /// Control: `Spec`, and every trusted removal of a loop stands, whatever strikes it.
     Forced,
 }
@@ -48,19 +52,38 @@ impl Judging {
         self == Judging::IfNone || self.spec()
     }
     fn spec(self) -> bool {
-        matches!(self, Judging::Spec | Judging::IdleLeaves | Judging::Forced)
+        matches!(self, Judging::Spec | Judging::IdleLeaves | Judging::Forced | Judging::Shown | Judging::WordsLast)
     }
 }
 
-/// One way a need is met: by a standing act (none: a record grant) while none of `cuts` stands.
+/// A taking that shuts a way, unless one of the words `but` for what asks stands (spec/validity.md §1.7).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cut {
+    pub by: usize,
+    pub but: Vec<usize>,
+    /// Of a list's word: it strikes that only where one of these keeps the list's own lowering from it, as the word says
+    /// nothing where that falls.
+    pub with: Vec<usize>,
+}
+
+impl Cut {
+    fn of(by: usize) -> Cut {
+        Cut { by, but: vec![], with: vec![] }
+    }
+    /// Whether it strikes where `strike` does and the words `said` holds stand.
+    fn hits(&self, strike: &dyn Fn(usize) -> bool, said: &[bool]) -> bool {
+        strike(self.by) && (self.with.is_empty() || self.with.iter().any(|&x| strike(x))) && !self.but.iter().any(|&x| said[x])
+    }
+}
+
+/// One way a need is met: by a standing act (none: a record grant) while none of `cuts` strikes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Way {
     pub by: Option<usize>,
-    pub cuts: Vec<usize>,
+    pub cuts: Vec<Cut>,
 }
 
-/// Acts by number; no act rests on itself through its sources alone. An act stands iff each of
-/// its needs has a way.
+/// Acts and words by number. One stands iff each of its needs has a way; those that only hold each other up fall.
 #[derive(Clone, Debug, Default)]
 pub struct Case {
     pub needs: Vec<Vec<Vec<Way>>>,
@@ -68,6 +91,9 @@ pub struct Case {
     pub strikes: Vec<bool>,
     /// Who made each act.
     pub author: Vec<Thing>,
+    /// The words of lists: asked for where their lowering stands, they rest on no grant of their own.
+    pub lists: BTreeSet<usize>,
+    pub words: BTreeSet<usize>,
 }
 
 /// What is worked out by reasons alone: what surely stands, and what may.
@@ -98,7 +124,7 @@ impl Case {
         loop {
             let mut moved = false;
             for i in 0..out.len() {
-                if !out[i] && fixed[i].unwrap_or_else(|| self.needs[i].iter().all(|n| n.iter().any(|w| w.by.is_none_or(|g| out[g]) && !w.cuts.iter().any(|&r| strike(r))))) {
+                if !out[i] && fixed[i].unwrap_or_else(|| self.needs[i].iter().all(|n| n.iter().any(|w| w.by.is_none_or(|g| out[g]) && !w.cuts.iter().any(|c| c.hits(strike, &out))))) {
                     out[i] = true;
                     moved = true;
                 }
@@ -107,6 +133,13 @@ impl Case {
                 return out;
             }
         }
+    }
+
+    /// What stands where of the takings only those `strike` holds do.
+    fn only(&self, strike: &dyn Fn(usize) -> bool) -> Vec<bool> {
+        let (none, word) = (vec![None; self.needs.len()], |x| self.words.contains(&x));
+        let words = self.stands(&|x| word(x) || strike(x), &none);
+        self.stands(&|x| word(x) && words[x] || strike(x), &none)
     }
 
     /// Settles every act whose reasons are settled (`fixed`: those settled already).
@@ -154,8 +187,12 @@ impl Case {
         while let Some(&a) = up.get(k) {
             k += 1;
             for w in self.needs[a].iter().flatten() {
-                near.extend(&w.cuts);
-                up.extend(w.by.filter(|g| !up.contains(g)));
+                near.extend(w.cuts.iter().filter(|c| !c.but.iter().any(|&x| on[x])).map(|c| c.by));
+                for g in w.by.into_iter().chain(w.cuts.iter().flat_map(|c| c.but.iter().copied())) {
+                    if !up.contains(&g) {
+                        up.push(g);
+                    }
+                }
             }
         }
         near.iter().all(|&r| !on[r] || !self.strikes[r] || all(r))
@@ -175,8 +212,8 @@ impl Case {
         let (mut void, mut decided, mut reads) = (vec![], vec![], 0);
         let trusted = |r: usize| self.strikes[r] && how != Judging::Untrusted && trust(r);
         // what the trusted takings take down gives nothing to them (a condition is no giver)
-        let asked: BTreeSet<usize> = self.needs.iter().flatten().flatten().flat_map(|w| w.cuts.iter().copied()).filter(|&x| !self.strikes[x]).collect();
-        let up = self.stands(&trusted, &vec![None; n]);
+        let asked: BTreeSet<usize> = self.needs.iter().flatten().flatten().flat_map(|w| w.cuts.iter().map(|c| c.by)).filter(|&x| !self.strikes[x]).chain(self.lists.iter().copied()).collect();
+        let up = self.only(&trusted);
         let grounds = |low: &[bool]| (0..n).map(|x| up[x] || low[x] || self.strikes[x] || asked.contains(&x)).collect::<Vec<bool>>();
         loop {
             let Known { low, high } = self.known(&fixed, &mut reads);
@@ -191,10 +228,13 @@ impl Case {
                 let mut stand = match how {
                     _ if !taken.is_empty() || of.is_empty() => vec![],
                     // (the variants beside `Spec` are of before trust had to defend itself)
-                    _ if !matches!(how, Judging::Spec | Judging::IdleLeaves) => of,
+                    _ if !matches!(how, Judging::Spec | Judging::IdleLeaves | Judging::Shown | Judging::WordsLast) => of,
                     _ if self.rests(l, &of, &trusted, &fixed, how) => of,
                     _ => self.defends(&of, &low, &grounds(&low), &fixed),
                 };
+                if taken.is_empty() && stand.is_empty() && how.spec() && how != Judging::Shown {
+                    taken = strikes.iter().copied().filter(|&r| self.falls_either_way(r, &fixed, &mut reads)).collect();
+                }
                 if taken.is_empty() && stand.is_empty() {
                     stand = strikes.iter().copied().filter(|&r| picks(r)).collect();
                 }
@@ -232,24 +272,42 @@ impl Case {
         }
     }
 
+    /// Whether taking `r` falls by settling both read as standing and read as fallen: no side can hold it.
+    fn falls_either_way(&self, r: usize, fixed: &[Option<bool>], reads: &mut u64) -> bool {
+        [true, false].into_iter().all(|v| {
+            let mut f = fixed.to_vec();
+            f[r] = Some(v);
+            let Known { low, high } = self.known(&f, reads);
+            !self.needs[r].iter().all(|n| n.iter().any(|w| w.by.is_none_or(|g| high[g]) && !w.cuts.iter().any(|c| c.hits(&|x| low[x], &high))))
+        })
+    }
+
     /// The sides where some of the undecided takings `on`, all those on one grant, stands (`taken`), or those where none does:
     /// what surely stands on each of them, and what falls (spec/validity.md §5.3). None where there is no such side. A
     /// taking may stand by trust alone, whatever strikes it: only of two that strike each other does one surely fall.
     fn given_that(&self, s: &Settled, on: &[usize], taken: bool) -> Option<Part> {
         let n = self.needs.len();
         let (mut up, mut down) = (s.stands.clone(), (0..n).map(|a| !s.stands[a] && !s.open[a]).collect::<Vec<bool>>());
-        let live = |w: &&Way| w.by.is_none_or(|g| s.stands[g] || s.open[g]) && !w.cuts.iter().any(|&c| s.stands[c]);
-        let strikes = |x: usize, y: usize| self.needs[y].iter().any(|n| n.iter().filter(live).all(|w| w.cuts.contains(&x)));
-        // one that strikes what it comes from may fall for that alone
+        // (one that a word may answer shuts nothing for certain)
+        let shuts = |c: &Cut| !c.but.iter().any(|&x| s.stands[x] || s.open[x]);
+        let live = |w: &&Way| w.by.is_none_or(|g| s.stands[g] || s.open[g]) && !w.cuts.iter().any(|c| shuts(c) && s.stands[c.by]);
+        let strikes = |x: usize, y: usize| self.needs[y].iter().any(|n| n.iter().filter(live).all(|w| w.cuts.iter().any(|c| c.by == x && shuts(c))));
+        let may = |x: usize| s.stands[x] || s.open[x];
+        // one that strikes what it comes from, but where a word surely answers, may fall for that alone
+        let counts = |c: &&Cut| !c.but.iter().any(|&x| s.stands[x]) && (c.with.is_empty() || c.with.iter().any(|&x| may(x)));
         let own = |t: usize| {
             let (mut from, mut k) = (vec![t], 0);
             while let Some(&a) = from.get(k) {
                 k += 1;
                 for w in self.needs[a].iter().flatten().filter(live) {
-                    if w.cuts.contains(&t) {
+                    if w.cuts.iter().filter(counts).any(|c| c.by == t) {
                         return true;
                     }
-                    from.extend(w.by.filter(|g| !from.contains(g)));
+                    for g in w.by.into_iter().chain(w.cuts.iter().filter(counts).flat_map(|c| c.but.iter().copied())) {
+                        if !from.contains(&g) {
+                            from.push(g);
+                        }
+                    }
                 }
             }
             false
@@ -265,10 +323,10 @@ impl Case {
                 if !down[a] && self.strikes[a] && some.iter().any(|l| l.iter().all(|&x| x != a && strikes(x, a) && strikes(a, x))) {
                     (down[a], moved) = (true, true);
                 }
-                if !down[a] && !self.strikes[a] && (some.iter().any(|l| l.iter().all(|&x| strikes(x, a))) || self.needs[a].iter().any(|n| n.iter().all(|w| w.by.is_some_and(|g| down[g]) || w.cuts.iter().any(|&c| up[c])))) {
+                if !down[a] && !self.strikes[a] && (some.iter().any(|l| l.iter().all(|&x| strikes(x, a))) || self.needs[a].iter().any(|n| n.iter().all(|w| w.by.is_some_and(|g| down[g]) || w.cuts.iter().any(|c| up[c.by] && c.but.iter().all(|&x| down[x]))))) {
                     (down[a], moved) = (true, true);
                 }
-                if !up[a] && self.needs[a].iter().all(|n| n.iter().any(|w| w.by.is_none_or(|g| up[g]) && w.cuts.iter().all(|&c| down[c]))) && !(self.strikes[a] && own(a)) {
+                if !up[a] && self.needs[a].iter().all(|n| n.iter().any(|w| w.by.is_none_or(|g| up[g]) && w.cuts.iter().all(|c| down[c.by] || c.but.iter().any(|&x| up[x])))) && !(self.strikes[a] && own(a)) {
                     (up[a], moved) = (true, true);
                     some.push(vec![a]);
                 }
@@ -292,10 +350,11 @@ impl Case {
             let mut out = vec![];
             for w in self.needs[i].iter().flatten() {
                 // (a way already shut says nothing)
-                if w.by.is_some_and(|g| !high[g]) || w.cuts.iter().any(|&r| low[r]) {
+                if w.by.is_some_and(|g| !high[g]) || w.cuts.iter().any(|c| c.hits(&|x| low[x], high)) {
                     continue;
                 }
-                out.extend(w.by.into_iter().chain(w.cuts.iter().copied()).filter(|&x| open[x]));
+                let cuts = w.cuts.iter().filter(|c| c.hits(&|x| high[x], low)).flat_map(|c| c.but.iter().chain(&c.with).copied().chain([c.by]));
+                out.extend(w.by.into_iter().chain(cuts).filter(|&x| open[x]));
             }
             out
         };
@@ -328,6 +387,37 @@ pub struct Built {
     /// Per part, what it takes (the act itself where it gives nothing).
     pub word: Vec<usize>,
     pub case: Case,
+    pub words: Words,
+}
+
+/// The words held (spec/validity.md §1.7), each by who gives it (a lowering with a list, or a vouch), the part it is for and
+/// the role that needs. A vouch's words for content are one, named by itself.
+#[derive(Clone, Default)]
+pub struct Words {
+    at: BTreeMap<(Id, Id, Role), usize>,
+   vouches: Vec<Id>,
+}
+
+impl Words {
+    /// The words by which lowering `r` does not strike `x`, which needs `role`. None: its list names content `x`.
+    fn against(&self, w: &World, r: Id, x: Id, role: Role) -> Option<Vec<usize>> {
+        let lasts = !w.grant_class(x) && !matches!(w.commits[x].kind, Kind::Purge { .. });
+        if lasts && w.in_frontier(r, x) {
+            return None;
+        }
+        let vouches = matches!(w.commits[x].kind, Kind::Cover { .. } | Kind::Vouch { .. });
+        let by = self.vouches.iter().filter(|_| !vouches).filter(|&&v| speaks(w, v, r, x)).map(|&v| self.at[&(v, if lasts { v } else { x }, role)]);
+        Some(self.at.get(&(r, x, role)).copied().into_iter().chain(by).collect())
+    }
+    /// Whether one of them stands, `on` saying which do.
+    fn said(&self, w: &World, on: &dyn Fn(usize) -> bool, r: Id, x: Id, role: Role) -> bool {
+        self.against(w, r, x, role).is_none_or(|v| v.into_iter().any(on))
+    }
+}
+
+/// Whether vouch `v` names `x` against lowering `r`, for its own thing.
+fn speaks(w: &World, v: Id, r: Id, x: Id) -> bool {
+    matches!(&w.commits[v].kind, Kind::Vouch { removal, list } if w.cid(*removal) == w.cid(r) && list.iter().any(|&c| w.names(c, x))) && w.commits[v].on == w.commits[x].on && w.pos(v) > w.key(r)
 }
 
 /// Some of the sides: what stands on every one of them, what may on one, and takings one of which stands (none: not known).
@@ -365,13 +455,13 @@ impl Sides {
     /// What holds on some side as far as this tells: of each grant, on those where it was taken or on those where not.
     /// `ask` is told how to read the acts.
     fn may(&self, w: &World, ask: &dyn Fn(&Acts) -> Set) -> Set {
-        let of = |k: &Part| ask(&Acts { w, ids: &self.b.ids, gives: &|x| k.high[self.b.act[self.at(x)]], takes: &|x| k.low[self.b.word[self.at(x)]], answers: &|x| k.high[self.b.word[self.at(x)]], one: &|x| k.one.contains(&self.b.word[self.at(x)]) });
+        let of = |k: &Part| ask(&Acts { w, ids: &self.b.ids, gives: &|x| k.high[self.b.act[self.at(x)]], takes: &|x| k.low[self.b.word[self.at(x)]], said: &|r, x| self.b.words.said(w, &|a| k.high[a], r, x, Role::Write), one: &|x| k.one.contains(&self.b.word[self.at(x)]) });
         self.parts.iter().map(|p| p.iter().map(of).reduce(|a, b| a.union(&b).copied().collect()).unwrap_or_default()).reduce(|a, b| a.intersection(&b).copied().collect()).unwrap()
     }
     /// What holds on every side.
     fn surely(&self, w: &World, ask: &dyn Fn(&Acts) -> Set) -> Set {
         let k = &self.parts[0][0];
-        ask(&Acts { w, ids: &self.b.ids, gives: &|x| k.low[self.b.act[self.at(x)]], takes: &|x| k.high[self.b.word[self.at(x)]], answers: &|x| k.low[self.b.word[self.at(x)]], one: &|_| false })
+        ask(&Acts { w, ids: &self.b.ids, gives: &|x| k.low[self.b.act[self.at(x)]], takes: &|x| k.high[self.b.word[self.at(x)]], said: &|r, x| self.b.words.said(w, &|a| k.low[a], r, x, Role::Write), one: &|_| false })
     }
 }
 
@@ -449,6 +539,8 @@ pub fn case_of(w: &World, rules: &Rules, v: &View) -> Built {
         // what could not have applied is as never received (spec/validity.md §1.8)
         ids.retain(|i| could.contains(i));
     }
+    let spoken: Vec<Id> = v.held.iter().copied().filter(|&i| how.spec() && w.well(i)).collect();
+    let mut words = Words { vouches: spoken.iter().copied().filter(|&i| matches!(w.commits[i].kind, Kind::Vouch { .. })).collect(), ..Words::default() };
     let mut names: Vec<(Id, Thing, Id)> = vec![];
     let act: Vec<usize> = ids.iter().map(|&i| {
         let apart = if how == Judging::Whole { 0 } else { i };
@@ -467,11 +559,26 @@ pub fn case_of(w: &World, rules: &Rules, v: &View) -> Built {
         }
     }
     let word: Vec<usize> = ids.iter().zip(&act).map(|(&i, a)| if two(i) { twin[a] } else { *a }).collect();
-    let n = names.len() + twin.len();
+    let mut n = names.len() + twin.len();
     let removal = |i: Id| w.lowers(i).is_some() && !w.leave(i) && !only_gives(w, i);
-    // the ways act `i` has grant `e`
-    let ways = |i: Id, e: Grant, flag: bool| -> Vec<Way> {
-        let (n, key) = (need(w, i, e, flag), w.key(i));
+    let mut word_of = |c: Id, x: Id, role: Role| {
+        words.at.entry((c, x, role)).or_insert_with(|| { n += 1; n - 1 });
+    };
+    for &x in &spoken {
+        let roles: &[Role] = if w.grant_class(x) { &[Role::Admin] } else if matches!(w.commits[x].kind, Kind::Purge { .. }) { &[Role::Admin, Role::Write] } else { &[] };
+        for &role in roles {
+            ids.iter().copied().filter(|&r| removal(r) && w.in_frontier(r, x)).for_each(|r| word_of(r, x, role));
+            spoken.iter().copied().filter(|&v| v != x && matches!(&w.commits[v].kind, Kind::Vouch { removal, .. } if speaks(w, v, *removal, x))).for_each(|v| word_of(v, x, role));
+        }
+        if matches!(w.commits[x].kind, Kind::Vouch { .. }) {
+            word_of(x, x, Role::Write);
+        }
+    }
+    let lists: BTreeSet<usize> = words.at.iter().filter(|x| w.grant_class(x.0.0)).map(|x| *x.1).collect();
+    // the ways act `i` has grant `e`; those of a word of `i`'s for `of`, which needs a role
+    let ways = |i: Id, e: Grant, key: Key, flag: bool, of: Option<(Id, Role)>| -> Vec<Way> {
+        let list = of.is_some() && w.grant_class(i);
+        let n = of.map_or_else(|| need(w, i, e, flag), |x| Need::Role(x.1));
         let leaves = w.leave(i) && w.sets(i) == Some(e);
         let met = |r: Id| { let (a, g) = leaves_at(w, r); n.met(a, g) };
         let cut = |g: Option<Id>, r: Id| -> bool {
@@ -485,8 +592,9 @@ pub fn case_of(w: &World, rules: &Rules, v: &View) -> Built {
                 return !met(r);
             }
             // a leave asks after nothing before it; what is no removal took nothing then
+            // (what a list names is answered by its word)
             let asked = leaves && how != Judging::LeavesByNeed;
-            removal(r) && (asked || !met(r)) && !w.in_frontier(r, i)
+            removal(r) && (asked || !met(r)) && (how.spec() || !w.in_frontier(r, i))
         };
         if rules.close != Close::Off && w.expires.get(&e.0).is_some_and(|&x| key.0 >= x) {
             return vec![];
@@ -496,25 +604,32 @@ pub fn case_of(w: &World, rules: &Rules, v: &View) -> Built {
             return vec![];
         }
         let from = |g: Option<Id>| {
-            let mut cuts: Vec<usize> = ids.iter().enumerate().filter(|(_, &r)| cut(g, r)).map(|(k, _)| word[k]).collect();
+            let asked = |r: Id| if !how.spec() || w.key(r) < key { Some(vec![]) } else { let (x, role) = of.unwrap_or((i, Role::Admin)); words.against(w, r, x, role) };
+            // (a list speaks where its lowering stands: what strikes that asks after no word of it)
+            let moot = |r: Id| list && (w.key(r) < key || words.against(w, r, i, Role::Admin).unwrap_or_default().is_empty());
+            let with = |r: Id| if list { words.against(w, r, i, Role::Admin).unwrap_or_default() } else { vec![] };
+            let mut cuts: Vec<Cut> = ids.iter().enumerate().filter(|(_, &r)| cut(g, r) && !moot(r)).filter_map(|(k, &r)| Some(Cut { by: word[k], but: asked(r)?, with: with(r) })).collect();
             cuts.dedup();
             Way { by: g.map(|g| act[ids.iter().position(|&x| x == g).unwrap()]), cuts }
         };
         let gives = |g: &Id| w.sets(*g) == Some(e) && !w.leave(*g) && w.key(*g) < key && (w.cid(*g), w.commits[*g].on) != (w.cid(i), w.commits[i].on) && met(*g) && (leaves || w.commits[*g].ts <= key.0);
+        if list {
+            return vec![from(None)];
+        }
         (w.is_record(e) && n.met(Role::Admin, Role::Admin)).then(|| from(None)).into_iter().chain(ids.iter().copied().filter(gives).map(|g| from(Some(g)))).collect()
     };
-    let mut case = Case { needs: vec![vec![]; n], strikes: vec![false; n], author: vec![0; n] };
+    let mut case = Case { needs: vec![vec![]; n], strikes: vec![false; n], author: vec![0; n], lists, words: words.at.values().copied().collect() };
     for (k, &i) in ids.iter().enumerate() {
         let common = |out: &mut Vec<Vec<Way>>| {
             if how == Judging::IdleLeaves && w.leave(i) {
-                let cuts = ids.iter().enumerate().filter(|(_, &r)| w.sets(r) == w.sets(i) && removal(r) && w.key(r) > w.key(i) && w.cid(r) != w.cid(i) && !w.in_frontier(r, i)).map(|(k, _)| word[k]).collect();
+                let cuts = ids.iter().enumerate().filter(|(_, &r)| w.sets(r) == w.sets(i) && removal(r) && w.key(r) > w.key(i) && w.cid(r) != w.cid(i) && !w.in_frontier(r, i)).map(|(k, _)| Cut::of(word[k])).collect();
                 out.push(vec![Way { by: None, cuts }]);
             } else if w.leave(i) && !w.rests(i).contains(&w.sets(i).unwrap()) {
-                out.push(ways(i, w.sets(i).unwrap(), false));
+                out.push(ways(i, w.sets(i).unwrap(), w.key(i), false, None));
             }
         };
         for (atom, flag) in [(act[k], flagged(i))].into_iter().chain(twin.get(&act[k]).map(|&t| (t, false))) {
-            case.needs[atom].extend(w.rests(i).iter().map(|&e| ways(i, e, flag)));
+            case.needs[atom].extend(w.rests(i).iter().map(|&e| ways(i, e, w.key(i), flag, None)));
             common(&mut case.needs[atom]);
             if how == Judging::MakingStands {
                 for &e in w.rests(i) {
@@ -528,13 +643,21 @@ pub fn case_of(w: &World, rules: &Rules, v: &View) -> Built {
         }
         case.strikes[word[k]] |= takes(w, i);
     }
+    for (&(c, x, role), &a) in &words.at {
+        let of = Some((x, role));
+        if how == Judging::WordsLast {
+            continue;
+        }
+        case.needs[a] = w.rests(c).iter().map(|&e| ways(c, e, if w.grant_class(c) { w.key(c) } else { w.pos(c) }, false, of)).collect();
+        case.author[a] = w.commits[c].author;
+    }
     if how.if_none() {
         // it has a grant where a write giving it one stands and nothing standing took that since
         for (k, &i) in ids.iter().enumerate().filter(|(_, &i)| flagged(i)) {
             let probe = |g: Option<Id>| {
                 let at = w.commits[i].ts;
                 let after = |r: Id| (w.closes(r) == w.sets(i).map(|e| e.0) && w.commits[r].ts < at) || w.sets(r) == w.sets(i) && !only_gives(w, r) && w.key(r) < w.key(i) && g.is_none_or(|g| w.key(g) < w.key(r)) && leaves_at(w, r).0 == Role::None;
-                Way { by: g.map(|g| act[ids.iter().position(|&x| x == g).unwrap()]), cuts: ids.iter().enumerate().filter(|(_, &r)| after(r)).map(|(k, _)| word[k]).collect() }
+                Way { by: g.map(|g| act[ids.iter().position(|&x| x == g).unwrap()]), cuts: ids.iter().enumerate().filter(|(_, &r)| after(r)).map(|(k, _)| Cut::of(word[k])).collect() }
             };
             let e = w.sets(i).unwrap();
             // (what a thing not made yet, or closed, holds gives nothing)
@@ -546,13 +669,13 @@ pub fn case_of(w: &World, rules: &Rules, v: &View) -> Built {
             let has = case.needs.len() - 1;
             // (an admin's own word asks after none)
             let free = case.needs.len();
-            case.needs.push(vec![vec![Way { by: None, cuts: vec![has] }, Way { by: Some(word[k]), cuts: vec![] }]]);
+            case.needs.push(vec![vec![Way { by: None, cuts: vec![Cut::of(has)] }, Way { by: Some(word[k]), cuts: vec![] }]]);
             case.strikes.push(false);
             case.author.push(0);
             case.needs[act[k]].push(vec![Way { by: Some(free), cuts: vec![] }]);
         }
     }
-    Built { ids, act, word, case }
+    Built { ids, act, word, case, words }
 }
 
 pub fn settled(w: &World, rules: &Rules, v: &View) -> (Built, Settled) {
@@ -574,10 +697,11 @@ pub fn standing(w: &World, rules: &Rules, v: &View) -> Standing {
         applied: act.union(&word).copied().collect(),
         word,
         ids: b.ids.clone(),
+        said: b.words.at.values().copied().filter(|&a| s.stands[a]).collect(),
+        words: b.words.clone(),
         records: w.record_hops(),
         ..Standing::default()
     };
-    st.first = first_points(w, &st);
     let on: BTreeSet<Grant> = b.ids.iter().filter_map(|&i| w.sets(i)).chain(st.records.iter().copied()).collect();
     st.on = on.iter().map(|&e| (e, b.ids.iter().copied().filter(|&i| w.sets(i) == Some(e) || w.closes(i) == Some(e.0) || w.makes(i) == Some(e.0)).collect())).collect();
     st.finals = on.into_iter().map(|e| (e, st.role(w, e, (u32::MAX, 0, 0)))).collect();
@@ -589,8 +713,8 @@ struct Acts<'a> {
     ids: &'a [Id],
     gives: &'a dyn Fn(Id) -> bool,
     takes: &'a dyn Fn(Id) -> bool,
-    /// The removals that stand where one helps content: it answers an earlier one.
-    answers: &'a dyn Fn(Id) -> bool,
+    /// Whether a word for content the second names keeps it from the first.
+    said: &'a dyn Fn(Id, Id) -> bool,
     /// Removals of which one stands, whichever: they strike what they all would. (None: not so.)
     one: &'a dyn Fn(Id) -> bool,
 }
@@ -624,15 +748,12 @@ impl Acts<'_> {
         (w.is_record(e) && free(None)) || self.ids.iter().any(|&g| on(&g) && (self.gives)(g) && gives(w, g) && w.key(g) < pos && value(g) >= r && free(Some(g)))
     }
 
-    /// Whether a content part at `pos` stamped `ts` along `hops` has role `r`, `names` saying which removals'
-    /// lists, or addenda against them, name it. A later removal that names it also answers for
-    /// the earlier ones of its grant where that gave `r` just before it.
+    /// Whether a content part at `pos` along `hops` has role `r`, `names` saying against which removals a word for it stands.
     fn upheld(&self, hops: &[Grant], pos: Key, r: Role, names: &dyn Fn(Id) -> bool) -> bool {
         let w = self.w;
         let named = |x: Id| w.key(x) > pos && names(x);
         hops.iter().all(|&e| {
-            let last = self.ids.iter().copied().filter(|&x| w.sets(x) == Some(e) && w.lowers(x).is_some() && !w.leave(x) && takes(w, x) && (self.answers)(x) && leaves_at(w, x).0 < r && named(x) && self.has(e, w.key(x), r, false, &|_| false)).map(|x| w.key(x)).max();
-            self.has(e, pos, r, true, &|x| named(x) || last.is_some_and(|k| w.key(x) < k))
+            self.has(e, pos, r, true, &named)
         })
     }
 }
@@ -641,13 +762,13 @@ impl Acts<'_> {
 /// falls only for finding nothing to leave.
 pub fn end_stands(w: &World, rules: &Rules, v: &View, i: Id) -> bool {
     let st = &standing(w, rules, v);
-    let named = |r: Id| w.key(r) > w.key(i) && w.in_frontier(r, i);
+    let named = |r: Id| w.key(r) > w.key(i) && said(w, st, r, i, Role::Admin);
     // (what gives nothing has an idle act here besides, which is no word)
     let bare = w.leave(i) || matches!(w.commits[i].kind, Kind::Grant { role, .. } if role == Role::None);
     st.applied.contains(&i) && (!bare || st.takes.contains(&i))
         || (w.leave(i)
             && upheld(w, st, w.rests(i), w.key(i), Role::Admin, &named)
-            && !st.takes.iter().any(|&r| w.sets(r) == w.sets(i) && w.lowers(r).is_some() && !w.leave(r) && w.key(r) > w.key(i) && !w.in_frontier(r, i)))
+            && !st.takes.iter().any(|&r| w.sets(r) == w.sets(i) && w.lowers(r).is_some() && !w.leave(r) && w.key(r) > w.key(i) && !said(w, st, r, i, Role::Admin)))
 }
 
 /// Whether grant write `i` gives a role.
@@ -662,25 +783,16 @@ pub struct Standing {
     /// The parts standing by what they give or by what they take, and those by the latter.
     pub applied: Set,
     pub word: Set,
+    /// The words, and those that stand.
+    words: Words,
+    said: BTreeSet<usize>,
     gives: BTreeMap<Id, Key>,
     takes: Set,
     records: BTreeSet<Grant>,
-    /// Per grant its standing givings, each its role and key.
-    first: BTreeMap<Grant, Vec<(Role, Key)>>,
     /// Per grant the parts on it, and those closing the thing that holds it.
     on: BTreeMap<Grant, Vec<Id>>,
     /// Per grant what it gives in the end.
     pub finals: BTreeMap<Grant, Role>,
-}
-
-fn first_points(w: &World, st: &Standing) -> BTreeMap<Grant, Vec<(Role, Key)>> {
-    let mut out: BTreeMap<Grant, Vec<(Role, Key)>> = BTreeMap::new();
-    for (&i, &k) in &st.gives {
-        if let Kind::Grant { role, .. } = &w.commits[i].kind {
-            out.entry(w.sets(i).unwrap()).or_default().push((*role, k));
-        }
-    }
-    out
 }
 
 impl Standing {
@@ -688,41 +800,32 @@ impl Standing {
     pub fn role(&self, w: &World, e: Grant, pos: Key) -> Role {
         // (a grant nothing is on: its thing may be closed still)
         let ids = self.on.get(&e).unwrap_or(&self.ids);
-        let acts = Acts { w, ids, gives: &|x| self.gives.contains_key(&x), takes: &|x| self.takes.contains(&x), answers: &|_| false, one: &|_| false };
+        let acts = Acts { w, ids, gives: &|x| self.gives.contains_key(&x), takes: &|x| self.takes.contains(&x), said: &|_, _| false, one: &|_| false };
         [Role::Admin, Role::Write, Role::Read].into_iter().find(|&r| acts.has(e, pos, r, false, &|_| false)).unwrap_or(Role::None)
-    }
-    /// The first point of grant `e` for role `r`.
-    pub fn first(&self, e: Grant, r: Role) -> Option<Key> {
-        if self.records.contains(&e) {
-            return Some((0, 0, 0));
-        }
-        self.first.get(&e)?.iter().filter(|x| x.0 >= r).map(|x| x.1).min()
     }
 }
 
 /// `Acts::upheld` of what stands.
 pub(super) fn upheld(w: &World, a: &Standing, hops: &[Grant], pos: Key, r: Role, names: &dyn Fn(Id) -> bool) -> bool {
-    Acts { w, ids: &a.ids, gives: &|x| a.gives.contains_key(&x), takes: &|x| a.takes.contains(&x), answers: &|x| a.takes.contains(&x), one: &|_| false }.upheld(hops, pos, r, names)
+    Acts { w, ids: &a.ids, gives: &|x| a.gives.contains_key(&x), takes: &|x| a.takes.contains(&x), said: &|_, _| false, one: &|_| false }.upheld(hops, pos, r, names)
 }
 
-/// Plain content and addenda judged by the same sentence as acts, needing write: what stands, and what may on
-/// some side of an open fork. Two clauses are content's own: an addendum answers a removal, and a path granted
-/// again counts from its first point (spec/validity.md §2.2, §2.4).
+/// Whether a word stands by which lowering `r` does not strike `x`, needing `role`.
+pub(super) fn said(w: &World, st: &Standing, r: Id, x: Id, role: Role) -> bool {
+    st.words.said(w, &|k| st.said.contains(&k), r, x, role)
+}
+
+/// Plain content and vouches judged by the same sentence as acts, needing write: what stands, and what may on
+/// some side of an open fork.
 pub fn content_of(w: &World, rules: &Rules, v: &View) -> (Set, Set) {
-    let read = |acts: &Acts, vouch: &Set| -> Set {
-        let first = |e: Grant, pos: Key| w.is_record(e) || acts.ids.iter().any(|&g| w.sets(g) == Some(e) && self::gives(w, g) && (acts.gives)(g) && matches!(w.commits[g].kind, Kind::Grant { role, .. } if role >= Role::Write) && w.key(g) < pos);
-        let again = |hops: &[Grant], pos: Key| hops.iter().all(|&e| acts.has(e, (u32::MAX, 0, 0), Role::Write, false, &|_| false) && first(e, pos));
-        v.held.iter().copied().filter(|&x| w.well(x) && matches!(w.commits[x].kind, Kind::Content | Kind::Addendum { .. })).filter(|&x| {
+    let all = |acts: &Acts| -> Set {
+        v.held.iter().copied().filter(|&x| w.well(x) && matches!(w.commits[x].kind, Kind::Content | Kind::Vouch { .. })).filter(|&x| {
             let pos = w.pos(x);
-            let names = |r: Id| w.in_frontier(r, x) || (matches!(w.commits[x].kind, Kind::Content) && vouch.iter().any(|&a| matches!(&w.commits[a].kind, Kind::Addendum { removal, list }
-                if w.commits[a].on == w.commits[x].on && w.commits[a].author != w.commits[x].author && list.iter().any(|&c| w.names(c, x)) && w.cid(*removal) == w.cid(r) && w.key(r) < w.pos(a))));
+            let names = |r: Id| (acts.said)(r, x);
             let hops = w.rests(x);
-            acts.upheld(hops, pos, Role::Write, &names) || again(hops, pos)
+            acts.upheld(hops, pos, Role::Write, &names)
         }).collect()
     };
-    // (an addendum's writer's path gives write just before it)
-    let gave = |acts: &Acts, a: Id| matches!(w.commits[a].kind, Kind::Addendum { .. }) && w.rests(a).iter().all(|&e| acts.has(e, w.pos(a), Role::Write, false, &|_| false));
-    let all = |acts: &Acts| read(acts, &read(acts, &Set::new()).iter().copied().filter(|&a| gave(acts, a)).collect());
     if !v.trust.is_empty() {
         // a node's own reading: an undecided act is read as helps, and as hinders
         let (b, s) = settled(w, rules, v);
@@ -784,9 +887,9 @@ pub fn choose_loop(w: &World, rules: &Rules, v: &View, r: Id) -> View {
 
 /// What a part's two acts are read as: what it gives and what it takes, each whether it stands and whether it is
 /// undecided.
-pub type Words = BTreeMap<Id, [(bool, bool); 2]>;
+pub type Verdicts = BTreeMap<Id, [(bool, bool); 2]>;
 
-pub fn verdicts(w: &World, rules: &Rules, v: &View) -> Words {
+pub fn verdicts(w: &World, rules: &Rules, v: &View) -> Verdicts {
     let (b, s) = settled(w, rules, v);
     b.ids.iter().enumerate().map(|(k, &i)| (i, [b.act[k], b.word[k]].map(|a| (s.stands[a], s.open[a])))).collect()
 }
@@ -798,7 +901,7 @@ fn is_end(w: &World, i: Id) -> bool {
 }
 
 /// The takings from grant `e` that would strike a removal resting on it, of those `may` leave out: `on` what stands of them in the writer's reading.
-fn against(w: &World, e: Grant, on: &Words, may: &Set) -> Set {
+fn against(w: &World, e: Grant, on: &Verdicts, may: &Set) -> Set {
     let mut writes: Vec<Id> = on.keys().copied().filter(|&x| w.sets(x) == Some(e)).collect();
     writes.sort_by_key(|&x| w.key(x));
     let mut since = vec![];
@@ -833,10 +936,46 @@ pub fn left_out(w: &World, rules: &Rules, v: &View, hops: &[Grant], all: &Set) -
     out
 }
 
-/// The loops trust settled, each its takings.
+/// Whether each of `new`, acts and vouches of `held`, falls where every other part is read as `on`.
+pub fn falls_by(w: &World, rules: &Rules, held: &Set, on: &Verdicts, new: &Set) -> bool {
+    let b = case_of(w, rules, &View { held: held.clone(), trust: Set::new() });
+    let mut fixed = vec![None; b.case.needs.len()];
+    for (k, &i) in b.ids.iter().enumerate().filter(|x| !new.contains(x.1)) {
+        if let Some([gives, takes]) = on.get(&i) {
+            fixed[b.word[k]] = Some(takes.0);
+            fixed[b.act[k]] = Some(gives.0);
+        }
+    }
+    let high = b.case.known(&fixed, &mut 0).high;
+    b.none_of(new, &|a| high[a])
+}
+
+/// Whether `trust` alone takes each of `new` down.
+pub fn taken_by(w: &World, rules: &Rules, held: &Set, trust: &Set, new: &Set) -> bool {
+    let b = case_of(w, rules, &View { held: held.clone(), trust: Set::new() });
+    let trusted: BTreeSet<usize> = b.ids.iter().zip(&b.word).filter(|(i, _)| trust.contains(i)).map(|x| *x.1).collect();
+    let up = b.case.only(&|a| trusted.contains(&a));
+    b.none_of(new, &|a| up[a])
+}
+
+impl Built {
+    /// Whether `on` holds no act of the parts `new` and no word they give.
+    fn none_of(&self, new: &Set, on: &dyn Fn(usize) -> bool) -> bool {
+        !self.ids.iter().enumerate().any(|(k, i)| new.contains(i) && (on(self.act[k]) || on(self.word[k]))) && !self.words.at.iter().any(|(k, &a)| new.contains(&k.0) && on(a))
+    }
+}
+
+/// The words that stand, each by who gives it and the part it is for.
+pub fn words(w: &World, rules: &Rules, v: &View) -> BTreeSet<(Id, Id)> {
+    let (b, s) = settled(w, rules, v);
+    b.words.at.iter().filter(|x| s.stands[*x.1]).map(|x| (x.0.0, x.0.1)).collect()
+}
+
+/// The loops trust settled, each its takings, but one that reads alike with nothing trusted: it is over for everybody.
 pub fn settled_loops(w: &World, rules: &Rules, v: &View) -> Vec<Vec<Id>> {
     let (b, s) = settled(w, rules, v);
-    s.decided.iter().map(|l| strikers(w, &b, |k| l.contains(&k))).collect()
+    let open = b.case.settle(&|_| false, rules.judging);
+    s.decided.iter().filter(|l| l.iter().any(|&a| (s.stands[a], s.open[a]) != (open.stands[a], open.open[a]))).map(|l| strikers(w, &b, |k| l.contains(&k))).collect()
 }
 
 /// The role each of `of`, a grant and a point, gives there.

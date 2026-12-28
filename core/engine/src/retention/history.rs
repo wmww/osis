@@ -4,7 +4,7 @@
 //!
 //! A delta is in history while every setting in force since its own `ts` keeps it: so only the
 //! run of settings keeping the AK's history up to the current one counts (`Kept::run`), and one
-//! made before that run is out for good, whatever is set later. Role aspects and `addenda.0`
+//! made before that run is out for good, whatever is set later. Role aspects
 //! have no setting: each body is kept `ROLE_KEEP` (compactor policy, not history); `purge.0` has
 //! none.
 
@@ -24,7 +24,7 @@ pub(crate) struct Kept {
     /// up to the current one: from when each, and how long after it is replaced it keeps a write
     /// (`osis_commit::retention::keeps`; `FOREVER`: for good). Empty: no history.
     run: Arc<[(Ts, u64)]>,
-    /// Fixed retention: `ROLE_KEEP` after replaced (role-class, `addenda.0`).
+    /// Fixed retention: `ROLE_KEEP` after replaced (role-class).
     role: bool,
 }
 
@@ -32,7 +32,7 @@ pub(crate) struct Kept {
 /// held valid settings, a memo of what it read. O(the thing's held settings) when computed.
 pub(crate) fn of(core: &State, tid: &Tid, ak: &Ak) -> Kept {
     let a = ak.as_str();
-    if osis_commit::retention::role_kept(a) {
+    if osis_schema::core_types::is_role_class(a) {
         return Kept { role: true, ..Kept::default() };
     }
     if osis_commit::retention::fixed_purge_by(a).is_some() {

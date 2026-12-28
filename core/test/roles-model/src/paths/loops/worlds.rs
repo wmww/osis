@@ -30,7 +30,7 @@ pub fn any_world(rng: &mut Rng, acts: usize) -> World {
     w
 }
 
-/// Admins of one thing or two that mostly remove each other, with content, addenda and returns between.
+/// Admins of one thing or two that mostly remove each other, with content, vouches and returns between.
 pub fn mostly_removals(rng: &mut Rng, acts: usize) -> World {
     let (deep, cast) = (pick(rng, 3) == 0, 2 + pick(rng, 3));
     let acts = acts + 3;
@@ -51,8 +51,8 @@ pub fn mostly_removals(rng: &mut Rng, acts: usize) -> World {
             0..=2 => { w.push(who, ts, &path, at, Kind::Content); }
             3 => {
                 let rs: Vec<Id> = (0..w.commits.len()).filter(|&i| w.lowers(i).is_some()).collect();
-                let cs: Vec<Id> = (0..w.commits.len()).filter(|&i| matches!(w.commits[i].kind, Kind::Content)).collect();
-                if !rs.is_empty() { let r = rs[pick(rng, rs.len())]; w.addendum(who, w.commits[r].ts + 1 + pick(rng, 3) as u32, &path, at, r, &cs); }
+                let cs: Vec<Id> = (0..w.commits.len()).filter(|&i| i % 3 != 0 || matches!(w.commits[i].kind, Kind::Content)).collect();
+                if !rs.is_empty() { let r = rs[pick(rng, rs.len())]; w.vouch(who, w.commits[r].ts + 1 + pick(rng, 3) as u32, &path, at, r, &cs); }
             }
             4 if deep => { w.push(who, ts, &[], M, if pick(rng, 3) == 0 { Kind::Make } else { Kind::Close }); }
             _ => { let i = w.push(who, ts, &path, at, k); if pick(rng, 5) == 0 { w.unlisted.insert(i); } }
@@ -79,8 +79,17 @@ pub fn any_act(w: &mut World, rng: &mut Rng, ts: u32) {
         let l: Vec<Id> = w.through(grant, |_| true).into_iter().filter(|_| half < 3 || (half == 3 && rng.below(2) == 0)).collect();
         k.listing(list(&l))
     };
-    match rng.below(14) {
+    match rng.below(16) {
         0 => { w.push_signed(key, who, ts, &[], M, Kind::Close); }
+        1 | 14 => {
+            // against any lowering, for anything
+            let rs: Vec<Id> = (0..w.commits.len()).filter(|&i| w.lowers(i).is_some()).collect();
+            let l: Set = (0..w.commits.len()).filter(|_| rng.below(2) == 0).collect();
+            match rs.get(rng.below(rs.len().max(1))) {
+                Some(&r) => w.push_signed(key, who, w.commits[r].ts + 5 * rng.below(5) as u32, &path, on, Kind::Vouch { removal: r, list: l }),
+                None => w.push_signed(key, who, ts, &path, on, Kind::Content),
+            };
+        }
         2 => {
             // a key of `who`, added or taken by whoever acts as them
             let k = Kind::set(KEYS | (60 + rng.below(2) as Thing), if rng.below(2) == 0 { Admin } else { Out });

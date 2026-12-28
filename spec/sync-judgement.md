@@ -104,7 +104,7 @@ Every judgement is made again when an event moves what it read, and only then: a
 
 ## 5. Logged again once
 - When a store shows a must-hold body deleted and the delete does not stand (§4 Neither), a node logs it again once, as a fresh encryption under a new blob ID.
-- If that is deleted too, the delete stands, within `TOMBSTONE_LIFETIME`, until an input of the body's verdict moves at this node: a commit with a part on one of the body's aspects, or on an aspect of its things that is no content (roles, record, setting, addenda, `purge.0`), is held, dropped, fetched again or judged otherwise. Then the node logs it once more.
+- If that is deleted too, the delete stands, within `TOMBSTONE_LIFETIME`, until an input of the body's verdict moves at this node: a commit with a part on one of the body's aspects, or on an aspect of its things that is no content (role aspects, record, setting, `purge.0`), is held, dropped, fetched again or judged otherwise. Then the node logs it once more.
 - This is kept per (store, body) with the peer's record, across restarts; for a peer with no record, for the connection.
 
 ## 6. Kept in a blind store

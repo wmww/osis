@@ -12,7 +12,7 @@ use osis_blob::Certificates;
 use osis_commit::{CommitBlob, Kind};
 use osis_engine::Mutation;
 use osis_engine::flows::Lowering;
-use osis_schema::{Codec, RawKey};
+use osis_schema::RawKey;
 use osis_schema::core_types::{self as ct, Grant};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -340,12 +340,13 @@ impl World {
                 }
             }
             Sign::Lists => {
-                let received = ct::Frontier { commits: all.iter().filter(|b| b.header.author == me).map(CommitBlob::id).collect() };
+                let received = osis_engine::Frontier::new(all.iter().filter(|b| b.header.author == me).map(CommitBlob::id));
                 for b in roles.iter().filter(|b| b.header.frontier.is_some()) {
                     for t in [x.trap, x.thing] {
-                        let op = osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(Value::Bytes(b.id().0.to_vec()))], op: osis_crdt::Op::Put(received.to_value()) };
+                        let op = osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Bytes(b.id().0.to_vec())) };
                         let mut m = Mutation::new();
-                        if m.op(t, &ct::ADDENDA, op).is_ok() {
+                        m.frontier(received.clone());
+                        if m.op(t, &ct::VOUCHES, op).is_ok() {
                             let _ = self.write(EVE, |e| e.commit_hostile(m));
                         }
                     }

@@ -3,7 +3,7 @@
 
 Principle: **a small set of concepts that compose**: things, actors, three kinds of them, four ordered roles. A changing set of people is managed in one place by making it an actor; nesting (a company, its departments, their people) follows and is not built in. Roles live on grants, never on references.
 
-Other permission notes: revoke and lists: notes/revoking.md; what a write states and how it is judged: notes/write-path.md, notes/path-form.md; addenda: notes/addenda.md; an actor's grants in the open: notes/permissions-unit.md; links: notes/links.md; who may purge: notes/deletion.md; the walk: notes/perm-paths.md; keys: notes/keys.md; forks: notes/forks.md; grants without history: notes/history-less-grant.md.
+Other permission notes: revoke and lists: notes/revoking.md; what a write states and how it is judged: notes/write-path.md, notes/path-form.md; vouches: notes/vouches.md; an actor's grants in the open: notes/permissions-unit.md; links: notes/links.md; who may purge: notes/deletion.md; the walk: notes/perm-paths.md; keys: notes/keys.md; forks: notes/forks.md; grants without history: notes/history-less-grant.md.
 
 ## Concepts
 - Any thing may be shared with any actors: people, agents, organizations, a single note. Identity is the tid, so keys change freely.

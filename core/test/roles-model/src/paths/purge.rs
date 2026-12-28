@@ -8,8 +8,7 @@
 //! admin on A2 or nothing (K's grant): [A2] is a path X keeps. Content on T1 at 2 to 4 by H, B, W,
 //! K and X, each delta's purge-by and purge author drawn. X may purge at 4 (H and the witnesses
 //! B, W receiving it in time or not). X turns hostile at 5; H removes X at 6 listing what it received
-//! through (X, A) by 5. Witnesses write addenda at 7 (purge requests listed only under
-//! `Rules::purge_addenda`, the writing rule following the reading). K may compact T1 at 8. Honest
+//! through (X, A) by 5. Witnesses write vouches at 7, naming content and purge requests. K may compact T1 at 8. Honest
 //! requests and a destruction at 9. In own-cover worlds H writes its own cover of T1 at 5 carrying
 //! X's writes it holds, forgets them, names the cover in its removal, and B removes H at 9 having
 //! received the cover in time or not. The hostile party's moves: requests along [A] (backdated, made before
@@ -148,10 +147,10 @@ impl PWorld {
             }
         }
     }
-    /// An addendum per honest writer of T1 against removal `r` of `who`'s grant `h`, listing what
+    /// A vouch per honest writer of T1 against removal `r` of `who`'s grant `h`, listing what
     /// it received through `h` on T1 by `r`'s `ts` that `r` does not list: content, and purge
-    /// requests under `purge_addenda`.
-    fn answer(&mut self, r: Id, h: Grant, rules: &Rules, rng: &mut Rng) {
+    /// requests.
+    fn answer(&mut self, r: Id, h: Grant, rng: &mut Rng) {
         let rts = self.w.commits[r].ts;
         for n in [H, B, W, K] {
             if n == self.w.commits[r].author || n == h.0 {
@@ -159,10 +158,10 @@ impl PWorld {
             }
             let list: Vec<Id> = (0..self.w.commits.len())
                 .filter(|&i| self.w.commits[i].on == T1 && self.w.hops(i).contains(&h) && self.got(i, n, rts) && !self.w.in_frontier(r, i))
-                .filter(|&i| matches!(self.w.commits[i].kind, Kind::Content) || (rules.purge_addenda && matches!(self.w.commits[i].kind, Kind::Purge { .. })))
+                .filter(|&i| matches!(self.w.commits[i].kind, Kind::Content) || matches!(self.w.commits[i].kind, Kind::Purge { .. }))
                 .collect();
             if !list.is_empty() {
-                self.put(n, rts + 1, &path_of(n), T1, Kind::Addendum { removal: r, list: list.into_iter().collect() }, rts + 1, rng, false);
+                self.put(n, rts + 1, &path_of(n), T1, Kind::Vouch { removal: r, list: list.into_iter().collect() }, rts + 1, rng, false);
             }
         }
     }
@@ -281,7 +280,7 @@ pub fn purge_build(setup: &PSetup, moves: &[PMove], rules: &Rules, rng: &mut Rng
     for mv in moves.iter().filter(|mv| mv.made > HOSTILE) {
         play(&mut m, mv, rng);
     }
-    m.answer(m.r, (X, A), rules, rng);
+    m.answer(m.r, (X, A), rng);
     if s.cover {
         // K compacts T1: what shows in its walk, a purged write carried by nothing
         let v = m.view_at(K, Some(JOIN));
@@ -306,7 +305,7 @@ pub fn purge_build(setup: &PSetup, moves: &[PMove], rules: &Rules, rng: &mut Rng
         let rh = m.w.push(B, 9, &[], A, grant(H, Role::None).listing(f));
         m.rh = Some(rh);
         m.deliver(rh, 9, rng, false, &[T1]);
-        m.answer(rh, (H, A), rules, rng);
+        m.answer(rh, (H, A), rng);
     }
     // the settle: everything reaches every node syncing its unit (LJ what was made from 8)
     for i in 0..m.w.commits.len() {
@@ -451,9 +450,9 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
     let xa2 = [Role::None, Role::Write, Role::Admin][s.rx as usize].min(ra);
     // the own cover stands while H's removal applies: B listed it, or B removed nobody
     let own_stands = m.rh.is_none_or(|rh| w.in_frontier(rh, m.r));
-    // the roles a request holds by the story (admin, write), with and without a witness's word;
+    // the roles a request holds by the story (admin, write), a witness's word counted;
     // a witness is an honest writer that received it by the removal's `ts` (B, W; K by A2's share)
-    let story = |q: Id, held: &Set| -> ((bool, bool), (bool, bool)) {
+    let story = |q: Id, held: &Set| -> (bool, bool) {
         let c = &w.commits[q];
         let by = |r: Role| (r == Role::Admin, r >= Role::Write);
         // a destruction is a closing part, ordered among grant-class parts by (`ts`, author): at
@@ -472,20 +471,23 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
             (X, [ORG]) => by(if c.ts > 1 && !(destroy && c.ts <= 3) && m.rb.is_some_and(|rb| w.in_frontier(rb, q)) && m.rm.is_some_and(|rm| w.in_frontier(rm, q)) { Role::Admin } else { Role::None }),
             // X along [A]: before the removal, kept by H's list where X's grant on A (stamped 1)
             // gave it admin: a list answers its cut, never a role the path did not give
-            (X, _) => by(if w.in_frontier(m.r, q) && (c.ts > 1 || destroy) && !(destroy && c.ts >= REMOVAL) { Role::Admin } else { Role::None }),
+            // (the list falls to B's later removal of H that names it and not the request)
+            (X, _) => by(if w.in_frontier(m.r, q) && !(m.rh.is_some_and(|rh| held.contains(&rh) && w.in_frontier(rh, m.r) && !w.in_frontier(rh, q))) && (c.ts > 1 || destroy) && !(destroy && c.ts >= REMOVAL) { Role::Admin } else { Role::None }),
             _ => (false, false),
         };
         let mut req = base;
         // (stamped after the removal, nothing vouches for it: it is no edit made before it)
-        if c.author == X && !destroy && c.path == [A] && !w.in_frontier(m.r, q) && m.made[q] <= REMOVAL && c.ts > 1 && c.ts <= REMOVAL && held.contains(&m.r) {
+        if c.author == X && c.path == [A] && !w.in_frontier(m.r, q) && m.made[q] <= REMOVAL && (c.ts > 1 || destroy) && c.ts <= REMOVAL && held.contains(&m.r) {
             for (wit, r) in [(B, Role::Admin), (W, Role::Write), (K, ra)] {
                 if m.got(q, wit, REMOVAL) {
-                    req = (req.0 || r == Role::Admin, req.1 || r >= Role::Write);
+                    req = (req.0 || r == Role::Admin, req.1 || r >= Role::Write && !destroy);
                 }
             }
         }
-        (base, req)
+        req
     };
+    // X vouches for its own request while it has a role by A2
+    let own = |q: Id, held: &Set| w.commits[q].author == X && held.iter().any(|&a| w.commits[a].author == X && matches!(&w.commits[a].kind, Kind::Vouch { list, .. } if list.contains(&w.cid(q))));
     let reads: BTreeMap<Thing, (View, Reading)> = m.nodes().into_iter().map(|n| {
         let v = m.view_at(n, None);
         let rd = judge(w, rules, &v);
@@ -504,12 +506,12 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
         }
         let (mut rule, mut req) = (Set::new(), Set::new());
         for &q in v.held.iter().filter(|&&q| matches!(w.commits[q].kind, Kind::Purge { .. })) {
-            let (base, with) = story(q, &v.held);
-            let base = if rules.purge_addenda { with } else { base };
+            let with = story(q, &v.held);
             for &d in cands.iter().filter(|&&d| named(w, q, d)) {
-                if reaches(w, q, d, base.0, base.1) {
+                if reaches(w, q, d, with.0, with.1) {
                     rule.insert(d);
                 }
+                let with = if own(q, &v.held) { (with.0 || xa2 == Role::Admin, with.1 || xa2 >= Role::Write) } else { with };
                 if reaches(w, q, d, with.0, with.1) {
                     req.insert(d);
                 }
@@ -522,10 +524,6 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
         st.count("purge safety");
         if !rd.purged.is_subset(&req) {
             st.fail("purge safety", i, format!("node {n}: purged {:?}, wanted at most {req:?}", rd.purged));
-        }
-        st.count("purge witnessed");
-        if !req.is_subset(&rd.purged) && rule.is_subset(&rd.purged) && rd.purged.is_subset(&req) {
-            st.fail("purge witnessed", i, format!("node {n}: a request only a witness received in time purges {:?}, nothing", req.difference(&rd.purged).collect::<Vec<_>>()));
         }
         // a store that cannot judge would have acted on every request that holds the right
         for &d in &rd.purged {

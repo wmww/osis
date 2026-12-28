@@ -239,11 +239,10 @@ fn lowered_writes(n: usize) -> (World, Tid, Vec<CommitId>, Vec<Held>) {
 // one carrying a purge request, leave no header at the other nodes, nor a store entry anywhere,
 // the author included (it keeps its own commits for its user): every node's store and the
 // others' engines hold the same at 10 and 20 such writes (both past what arms a compaction of the value), the purge took nothing, and nothing of
-// them is held at nodes 0 and 2. Then a re-grant makes them valid again: the author logs them
-// again and every node reads its last write. Fails if a node keeps its entry of a body judged
+// them is held at nodes 0 and 2. A new grant brings none of them back. Fails if a node keeps its entry of a body judged
 // invalid, the author included, or the engine keeps a commit known only for invalid parts.
 #[test]
-fn a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant() {
+fn a_lowered_writers_invalid_writes_leave_nothing() {
     let (_, _, _, few) = lowered_writes(10);
     let (mut w, t, bad, many) = lowered_writes(20);
     // the author keeps its own commits for its user: its engine is not compared
@@ -259,34 +258,36 @@ fn a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant() {
     let a1 = w.node(1).account.unwrap();
     w.write(0, |e| e.grant(&t, a1, &grant(Role::Write))).unwrap();
     w.run();
-    for i in 0..3 {
-        assert_eq!(w.engine(i).get(&t, &value_ak()).unwrap(), Some(Value::Str("w0019".into())), "node {i} reads the re-granted writer's last write");
-    }
     for i in [0, 2] {
-        // the write carrying the request, held for good; a snapshot may carry the others
-        assert!(w.engine(i).holds_commit(&bad[0]), "node {i} holds it valid again");
-        assert_eq!(w.engine(i).get(&t, &note).unwrap(), None, "node {i}: the request valid again purges");
+        assert!(bad.iter().all(|c| !w.engine(i).holds_commit(c)), "node {i} holds none again");
+        assert_eq!(w.engine(i).get(&t, &note).unwrap(), Some(Value::Str("mine".into())));
     }
 }
 
 // spec/history.md §10 (Invalid deltas: valid again, fetched from any holder), spec/history.md
-// §12 (Forgetting: no entry of a blob of it is known): node 2 judges a lowered writer's write invalid, its
-// author never having heard of the lowering, and the re-grant reaches node 2 while the author is
-// away: node 2 reads the write from node 3, which keeps S in a blind store and holds it. Fails if node 2
-// forgets the write while node 3 shows it and nothing brings it back.
+// §12 (Forgetting: no entry of a blob of it is known): node 2 judges a lowered writer's write invalid. Node 4 had it in time and
+// vouches, with node 3 alone in reach, which keeps S in a blind store and holds the write. Its author and node 4 away, node 2
+// reads the write from node 3. Fails if node 2 forgets the write while node 3 shows it and nothing brings it back.
 #[test]
-fn a_write_valid_again_before_its_author_hears_comes_from_a_store() {
-    let mut w = world_of(0, 4, 4);
+fn a_write_vouched_for_late_comes_from_a_store() {
+    let mut w = world_of(0, 5, 5);
     w.cap = crate::harness::WIDE_CAP;
-    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Reads), Grant(0, 0, 3, Gives::Syncs), Run]);
+    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Reads), Grant(0, 0, 3, Gives::Syncs), Grant(0, 0, 4, Gives::Writes), Run]);
     let t = w.history.things[0].0;
-    // two islands: {0, 2} hear the lowering, {1, 3} the write
-    for (a, b) in [(0, 1), (0, 3), (1, 2), (2, 3)] {
-        w.partition(a, b);
-    }
+    // only those of one of these reach each other
+    let only = |w: &mut World, islands: &[&[usize]]| {
+        w.heal();
+        for b in 0..5 {
+            for a in 0..b {
+                if !islands.iter().any(|i| i.contains(&a) && i.contains(&b)) {
+                    w.partition(a, b);
+                }
+            }
+        }
+        w.run();
+    };
+    only(&mut w, &[&[0, 2], &[1, 3, 4]]);
     let a1 = w.node(1).account.unwrap();
-    w.write(0, |e| e.lower(&t, &Lowering { actor: a1.into(), new: Some(grant(Role::Read)), retain: None })).unwrap();
-    w.run();
     let key = Ak::new("u:k.0").unwrap();
     let x = w.write(1, |e| {
         let mut m = Mutation::new();
@@ -294,69 +295,18 @@ fn a_write_valid_again_before_its_author_hears_comes_from_a_store() {
         e.commit(m).unwrap().unwrap()
     });
     w.run();
+    w.advance(1_000);
     let s = Unit::kept(t);
     let blobs = w.engine(1).commit_blobs(&x).unwrap();
     let at_store = |w: &mut World| w.store(3).entries(&s).unwrap().iter().any(|e| blobs.contains(&e.blob));
-    assert!(at_store(&mut w), "node 3 holds the write");
-    // the author goes away before hearing of the lowering; node 2 meets node 3
-    w.heal();
-    for b in [0, 2, 3] {
-        w.partition(1, b);
-    }
-    w.run();
-    assert_ne!(w.engine(2).get(&t, &key).unwrap(), Some(Value::Str("x".into())), "node 2 judges the write invalid");
+    w.write(0, |e| e.lower(&t, &Lowering { actor: a1.into(), new: Some(grant(Role::Read)), retain: None })).unwrap();
+    only(&mut w, &[&[0, 2, 3]]);
+    let reads = |w: &mut World| w.engine(2).get(&t, &key).unwrap() == Some(Value::Str("x".into()));
+    assert!(!reads(&mut w), "node 2 judges the write invalid");
     assert!(at_store(&mut w), "node 3 keeps its entry (none deleted for being invalid)");
-    w.write(0, |e| e.grant(&t, a1, &grant(Role::Write))).unwrap();
-    w.run();
-    assert_eq!(w.engine(2).get(&t, &key).unwrap(), Some(Value::Str("x".into())), "node 2 reads the write valid again, from node 3");
-}
-
-// spec/history.md §10 (Invalid deltas: valid again, received again from any holder),
-// spec/history.md §12 (Forgetting: an invalid commit carrying a request goes only where the
-// request holds the right over nothing): node 1's account, lowered to read on things 0 and 1,
-// writes on thing 0 and purges its own write on thing 1. Node 0 judges it invalid and its request
-// void, and forgets it; a re-grant of write on thing 1 alone gives the request force while the
-// commit's part on thing 0 stays invalid: every node reads the purge.
-#[test]
-fn a_request_given_force_again_reaches_a_node_that_forgot_it() {
-    let mut w = world_of(0, 2, 2);
-    // its write made while lowered falls
-    w.expect_fallen(1);
-    play(&mut w, &[New(0), New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 1, 1, Gives::Writes), Run]);
-    let (t, u) = (w.history.things[0].0, w.history.things[1].0);
-    let y = Ak::new("u:y.0").unwrap();
-    let mine = Some(Value::Str("mine".into()));
-    let own = w.write(1, |e| {
-        let mut m = Mutation::new();
-        m.set(u, &y, &Value::Str("mine".into())).unwrap().purge_by(u, &y, osis_schema::PurgeBy::Writer).unwrap();
-        e.commit(m).unwrap().unwrap()
-    });
-    w.run();
-    w.partition(0, 1);
-    let a1 = w.node(1).account.unwrap();
-    let read = || Some(grant(Role::Read));
-    for x in [t, u] {
-        w.write(0, |e| e.lower(&x, &Lowering { actor: a1.into(), new: read(), retain: None })).unwrap();
-    }
-    w.run();
-    w.advance(1_000);
-    let q = w.write(1, |e| {
-        let mut m = Mutation::new();
-        m.set(t, &value_ak(), &Value::Str("late".into())).unwrap();
-        m.purge_commit(own, u, y.clone());
-        e.commit(m).unwrap().unwrap()
-    });
-    w.heal();
-    w.run();
-    w.advance(TOMBSTONE_LIFETIME_MS + 2 * DAY_MS);
-    w.run();
-    assert!(!w.engine(0).holds_commit(&q), "node 0 forgot the invalid commit");
-    assert_eq!(w.engine(0).get(&u, &y).unwrap(), mine, "its request void at node 0");
-    w.write(0, |e| e.grant(&u, a1, &grant(Role::Write))).unwrap();
-    w.run();
-    for i in 0..2 {
-        assert_eq!(w.engine(i).get(&u, &y).unwrap(), None, "node {i} reads the purge given force");
-    }
+    only(&mut w, &[&[3, 4]]);
+    only(&mut w, &[&[2, 3]]);
+    assert!(reads(&mut w), "node 2 reads the write valid again, from node 3");
 }
 
 // spec/sync-opens.md §5 (Positions), spec/sync-streams.md §4 (Joining): a head move at a node keeping S in a blind store ends the

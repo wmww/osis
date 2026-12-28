@@ -63,12 +63,11 @@ fn a_value_written_over_stays_gone() {
 }
 
 // promise: crdt-ops
-// The admin removes a writer, away, and grants it write again; the writer, its clock a minute
-// behind, writes over a value, stamped before the removal, which the re-grant brings back. The
-// admin then lowers it to sync, listing the write: the value it replaced stays gone
-// (spec/validity.md §2.1: a cut taking down a re-grant answers its grant's earlier cuts).
+// The admin removes a writer, away, and grants it write again; the writer, not having heard, writes over a value, stamped
+// before the removal. That write is dropped, and the new grant does not bring it back (spec/validity.md §2.3): the value it
+// replaced reads on. What the writer writes once it has heard counts.
 #[test]
-fn a_write_granted_again_stays_once_its_writer_is_lowered() {
+fn a_new_grant_brings_back_no_write_a_removal_dropped() {
     let mut w = World::new(28, 2);
     let t = w.mint(1).unwrap();
     let old = w.write(1, t, 0).unwrap();
@@ -78,15 +77,14 @@ fn a_write_granted_again_stays_once_its_writer_is_lowered() {
     w.skew(0, -60_000);
     w.remove(1, t, 0).unwrap();
     w.grant(1, t, 0, Role::Write, GrantOpts::default()).unwrap();
+    w.write(0, t, 0).unwrap();
+    w.quiet();
+    w.check();
+    assert_eq!([0, 1].map(|i| w.read(i, t, 0)), [Some(old); 2]);
     let v = w.write(0, t, 0).unwrap();
     w.quiet();
     w.check();
-    assert_eq!(w.read(1, t, 0), Some(v), "granted again: the write stands");
-    w.lower(1, t, 0, Some(Role::Sync)).unwrap();
-    w.quiet();
-    w.check();
-    assert!(w.log.superseded.contains(&(t, 0, old)));
-    assert_eq!(w.read(1, t, 0), Some(v), "lowered: the write its list names stands");
+    assert_eq!([0, 1].map(|i| w.read(i, t, 0)), [Some(v); 2]);
 }
 
 // promise: wrong-clock
@@ -1976,9 +1974,9 @@ fn new_commit(w: &mut World, i: usize, f: impl FnOnce(&mut World)) -> osis::inte
 // promise: no-combining
 // Writer 1, cut off from the admin, writes and syncs with node 2 alone; the admin, not holding
 // the write, removes node 1. A reader holding the write vouches for nothing (spec/validity.md
-// §2.3 Addenda: a writer's), so the removed writer's write and the reader's holding of it do
+// §1.7: a writer's), so the removed writer's write and the reader's holding of it do
 // not combine into a write standing: it falls everywhere. Where node 2 is a writer, its
-// addendum keeps the write.
+// vouch keeps the write.
 #[test]
 fn a_cut_write_a_reader_held_falls_where_a_writers_stands() {
     for role in [Role::Read, Role::Write] {

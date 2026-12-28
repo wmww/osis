@@ -106,9 +106,8 @@ type frontier = struct {
     commits 0: set<blob>,
 };
 
-/// Answers to removals of someone's roles: by the removal's commit ID, the commits the writer
-/// of the answer vouches for (spec/validity.md §2).
-aspect addenda.0: map<blob, frontier>;
+/// The lowering its commit's list speaks against, by commit ID: a vouch (spec/validity.md §1.7).
+aspect vouches.0: set<blob>;
 
 // ---- Keys ----
 // Everything shared is encrypted under the thing's one read key. Whoever the roster lets read gets

@@ -4,10 +4,11 @@ use super::*;
 use play::unasked;
 
 /// Bob and Erin removed each other. Alice, on Erin's side, removes Bob, which ends the fork at every node. Carol's node had
-/// Bob's removal of Erin and has not heard Erin's of him: it vouches for Bob's, unasked, and the fork is open again.
-/// Had it heard both, it would not.
+/// Bob's removal of Erin in time: did it vouch for it, the fork would be open again. It vouches for nothing that opens one.
+/// It knows of Erin's removal of Bob, as a node takes Alice's only with the role commits of the thing that stood at hers
+/// (spec/commits.md §2 Basis, Held beside).
 #[test]
-fn an_unasked_vouch_opens_a_fork_that_an_admin_had_ended() {
+fn no_unasked_vouch_opens_a_fork_that_an_admin_had_ended() {
     for (b, e) in [(5, 6), (6, 5)] {
         let (mut f, g) = team(&[ALICE, BOB, CAROL, ERIN]);
         let start = f.w.commits.len();
@@ -17,17 +18,15 @@ fn an_unasked_vouch_opens_a_fork_that_an_admin_had_ended() {
         let r = f.w.grant(ALICE, 8, &[], A, BOB, Out, &[g[1]]);
         let j = at(&f, RULE, &[]);
         assert!(j.forks.is_empty() && is(&f, &j, ERIN, A) == Admin && is(&f, &j, BOB, A) == Out);
-        let trust = Vec::from_iter(j.trust(&f));
-        let (both, n) = unasked(f.clone(), start, CAROL, &[(b, m), (7, re), (9, r)]);
-        assert!(n == 0 && at(&both, RULE, &[]).forks.is_empty());
-        let (f, n) = unasked(f, start, CAROL, &[(b, m), (9, r)]);
-        assert_eq!(n, 1);
-        assert_eq!(at(&f, RULE, &[]).forks.len(), 1);
-        let j = at(&f, RULE, &trust);
-        assert!(j.forks.is_empty() && is(&f, &j, ERIN, A) == Admin);
+        let mut by_hand = f.clone();
+        by_hand.vouch(CAROL, 10, &[], A, r, &[m]);
+        assert_eq!(at(&by_hand, RULE, &[]).forks.len(), 1);
+        for heard in [[(b, m), (9, re), (9, r)], [(b, m), (b + 1, re), (9, r)]] {
+            let (f, n) = unasked(f.clone(), start, CAROL, &heard);
+            assert!(n == 0 && at(&f, RULE, &[]).forks.is_empty());
+        }
     }
 }
-
 /// Erin removes Carol and leaves out on purpose what Carol had just done. Another's node had it in time and vouches,
 /// unasked: a list cannot say "I had this, and it goes".
 #[test]
@@ -79,39 +78,20 @@ fn a_friend_in_good_standing_vouches_for_a_removal_made_up() {
     assert_eq!((wrote, is(&f, &at(&f, RULE, &[]), ALICE, A)), (1, Out));
 }
 
-/// Bob's purge of an aspect, shown to Carol alone; she removes Bob, naming it; Alice removes Carol, not having it. As the study
-/// advises for content (its list for good) it counts when it comes out, and a purge cannot be taken back.
+/// Bob's purge of an aspect, shown to Carol alone; she removes Bob, naming it; Alice removes Carol, not having it. It asks for
+/// a word as a grant does, so it does not count when it comes out. Erin had it in time, and hers keeps it.
 #[test]
-fn a_purge_kept_back_counts_where_lists_keep_content_for_good() {
-    let (mut f, g) = team(&[ALICE, BOB, CAROL]);
-    let purge = f.w.content(BOB, 3, &[], A);
+fn a_purge_kept_back_falls_with_the_friend_who_named_it() {
+    let (mut f, g) = team(&[ALICE, BOB, CAROL, ERIN]);
+    let purge = f.w.push(BOB, 3, &[], A, Kind::Purge { names: Names::Aspect });
     let rb = f.w.grant(CAROL, 5, &[], A, BOB, Out, &[g[1], purge]);
-    f.w.grant(ALICE, 8, &[], A, CAROL, Out, &[g[2], rb]);
-    assert!(!at(&f, RULE, &[]).any(purge));
-    assert!(at(&f, How { content: false, ..RULE }, &[]).any(purge));
+    let right = |f: &Facts, how| judge(&f.w, &rules(how), &View::all(&f.w)).rights.get(&purge).copied().unwrap_or_default();
+    assert!(right(&f, RULE).admin);
+    let ra = f.w.grant(ALICE, 8, &[], A, CAROL, Out, &[g[2], rb]);
+    assert!(!right(&f, RULE).admin && right(&f, LAST).admin);
+    f.vouch(ERIN, 9, &[], A, ra, &[purge]);
+    assert!(right(&f, RULE).admin && right(&f, RULE).write);
 }
-
-/// Bob removed Carol. Out, she removed Alice, which counted for nothing. A year later he takes his removal back: all she did
-/// while out counts from its date. Alice is out with all she did since, no fork, whatever a node trusts. A plain grant to
-/// Carol brings none of it back.
-#[test]
-fn taking_back_gives_what_was_done_while_out() {
-    let (mut f, g) = team(&[ALICE, BOB, CAROL]);
-    let rb = f.w.grant(BOB, 5, &[], A, CAROL, Out, &[g[2]]);
-    f.w.grant(CAROL, 6, &[], A, ALICE, Out, &[g[0]]);
-    let gd = f.w.grant(ALICE, 7, &[], A, DAVE, Write, &[]);
-    let trust = Vec::from_iter(at(&f, RULE, &[]).trust(&f));
-    let mut again = f.clone();
-    f.withdraw(BOB, 30, &[], A, rb);
-    for t in [&[][..], &trust] {
-        let j = at(&f, RULE, t);
-        assert!(j.forks.is_empty() && is(&f, &j, ALICE, A) == Out && !j.any(gd));
-    }
-    again.w.grant(BOB, 30, &[], A, CAROL, Admin, &[]);
-    let j = at(&again, RULE, &trust);
-    assert!(is(&again, &j, ALICE, A) == Admin && is(&again, &j, CAROL, A) == Admin && j.any(gd));
-}
-
 /// Without a new act: Bob lets Carol in again and leaves. Each side then has Carol in and Bob out, yet the two read what Carol
 /// did meanwhile apart, and the fork is open.
 #[test]
@@ -130,12 +110,10 @@ fn a_grant_and_a_leave_do_not_end_a_fork() {
 }
 
 /// Taking back with no new act. Bob dates his own leave to just before his removal of Carol. It takes that removal's ground,
-/// and Carol's removal of him strikes it: so no side holds his removal. Where the clause of loops speaks of any such removal,
-/// not of withdrawn ones, the fork is over at every node, whatever it trusted, and all he did before stays. A leave of today's
+/// and Carol's removal of him strikes it: so no side holds his removal. So the fork is over at every node, whatever it trusted, and all he did before stays. A leave of today's
 /// date ends nothing, so one who removed Carol for good reason and left later gives her nothing.
 #[test]
 fn a_leave_dated_before_the_removal_takes_it_back() {
-    let any = How { any: true, ..RULE };
     for (b, c) in [(5, 6), (6, 5)] {
         let (mut f, g) = team(&[BOB, CAROL]);
         let before = f.w.grant(BOB, 3, &[], A, DAVE, Write, &[]);
@@ -144,11 +122,11 @@ fn a_leave_dated_before_the_removal_takes_it_back() {
         let after = f.w.grant(BOB, 7, &[], A, MALLORY, Write, &[]);
         let mut late = f.clone();
         late.w.grant(BOB, 9, &[], A, BOB, Out, &[]);
-        assert_eq!(at(&late, any, &[]).forks.len(), 1);
+        assert_eq!(at(&late, RULE, &[]).forks.len(), 1);
         f.w.grant(BOB, 4, &[], A, BOB, Out, &[]);
-        assert_eq!(at(&f, RULE, &[]).forks.len(), 1);
+        assert_eq!(at(&f, Judging::Shown, &[]).forks.len(), 1);
         for t in [&[][..], &[rb], &[rc]] {
-            let j = at(&f, any, t);
+            let j = at(&f, RULE, t);
             assert!(j.forks.is_empty() && is(&f, &j, CAROL, A) == Admin && is(&f, &j, BOB, A) == Out && j.any(before) && !j.any(after), "{b} {c} {t:?}");
         }
     }
@@ -156,13 +134,13 @@ fn a_leave_dated_before_the_removal_takes_it_back() {
     let (mut f, g) = team(&[ALICE, BOB, CAROL]);
     let rb = f.w.grant(BOB, 4, &[], A, CAROL, Out, &[g[2]]);
     f.w.grant(ALICE, 8, &[], A, BOB, Out, &[g[1], rb]);
-    let trust = Vec::from_iter(at(&f, any, &[]).trust(&f));
+    let trust = Vec::from_iter(at(&f, RULE, &[]).trust(&f));
     f.w.grant(BOB, 3, &[], A, BOB, Out, &[]);
-    let j = at(&f, any, &[]);
+    let j = at(&f, RULE, &[]);
     assert!(j.forks.is_empty() && is(&f, &j, CAROL, A) == Out && j.takes(rb));
     f.w.grant(CAROL, 3, &[], A, ALICE, Out, &[g[0]]);
-    assert_eq!(at(&f, any, &[]).forks.len(), 1);
-    let j = at(&f, any, &trust);
+    assert_eq!(at(&f, RULE, &[]).forks.len(), 1);
+    let j = at(&f, RULE, &trust);
     assert!(j.forks.is_empty() && is(&f, &j, ALICE, A) == Admin && is(&f, &j, CAROL, A) == Out);
 }
 
@@ -171,7 +149,7 @@ fn a_leave_dated_before_the_removal_takes_it_back() {
 /// clause has it too.
 #[test]
 fn a_leave_dated_back_on_the_thing_one_is_removed_from() {
-    for how in [How { any: true, ..RULE }, How { any: true, act: false, ..RULE }] {
+    for how in [RULE] {
         for (back, c, b) in [(4, 5, 7), (6, 5, 7), (4, 7, 5)] {
             let (mut f, g) = team(&[BOB]);
             f.w.grant(9, 1, &[], A, D, Admin, &[]);
@@ -189,7 +167,6 @@ fn a_leave_dated_back_on_the_thing_one_is_removed_from() {
 /// ... and in rings of any length, for any of those in it.
 #[test]
 fn leaves_dated_back_settle_a_ring() {
-    let any = How { any: true, ..RULE };
     for n in 2..=6usize {
         let people: Vec<Thing> = (1..=n as Thing).collect();
         let (mut f, g) = team(&people);
@@ -199,7 +176,7 @@ fn leaves_dated_back_settle_a_ring() {
         for who in 1..1usize << n {
             let mut f = f.clone();
             (0..n).filter(|k| who >> k & 1 == 1).for_each(|k| { f.w.grant(people[k], 4, &[], A, people[k], Out, &[]); });
-            let j = at(&f, any, &[]);
+            let j = at(&f, RULE, &[]);
             assert!(j.forks.is_empty(), "{n} {who:b} {:?}", j.forks);
         }
     }

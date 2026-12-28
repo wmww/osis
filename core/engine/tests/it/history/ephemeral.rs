@@ -30,7 +30,7 @@ fn what_a_fallen_snapshot_carried_reads_again() {
     check(&h, |n| assert_eq!(status(n).as_deref(), Some("bob")));
 }
 
-// spec/validity.md §2.7: an ephemeral write is judged as a durable one.
+// spec/validity.md §2.5: an ephemeral write is judged as a durable one.
 #[test]
 fn an_ephemeral_write_needs_the_role() {
     let h = play(&[B.shows("bob"), A.lowers(C, Read), C.shows("evil").anyway()]);

@@ -36,11 +36,11 @@ A delta's **purge-by** names who may purge it: `admin` (the thing's admins), `au
 - The writer fills it from the schema's default for the AK (spec/data-model.md §2), or sets it per aspect. It never changes: to change it, purge and write again. Every snapshot delta's is `writer`.
 - **Purge author**: a commit names one, for every delta of it (spec/wire.md §4 field 2): the thing it is signed as, or another thing that lies on the path of every thing it writes (spec/permissions.md §1 Path).
 - **Who may purge**: a request (§8) may purge a delta it names when, judged at the request's key along its path for the delta's thing, it holds admin; or, under `writer`, write; or, under `author_or_admin`, write, where that path holds the delta's purge author, as the thing signed as or a listed thing.
-- **Holding a role**: a request holds role r exactly where a delta of its commit needing r, along its path, at its key would be valid (spec/validity.md §2). Each cut of its path takes that role as it takes an edit's validity: one whose list does not name the request takes it however early its `ts`; a re-grant gives it back to a request made in the gap. An addendum vouches for no request.
+- **Holding a role**: a request holds role r exactly where a delta of its commit needing r, along its path, at its key would be valid (spec/validity.md §2). Each cut of its path takes that role as it takes an edit's validity: one against which no word for the request stands (spec/validity.md §1.7) takes it however early its `ts`.
 - A node may purge a delta when a request it made now could; a snapshot may purge one when a request at its key and along its paths could.
 - **Could ever purge**: a request could ever purge a delta when it might purge it were each grant of its path for the delta's thing, its key hop included, at the highest role any held grant write ever gave on it, whatever that write's validity (a record grant and a record's key: admin). A destruction counts as a purge of an `admin` delta.
 - **Fixed retention**: these aspects take no setting (§3), promise no history, and have purge-by `admin`:
-  - role parts and `addenda.0`: each replaced one is kept (§4) for `ROLE_KEEP` after replaced;
+  - role parts: each replaced one is kept (§4) for `ROLE_KEEP` after replaced;
   - `purge.0`: no request may name it (§8), and it is never compacted (spec/commits.md §2 Snapshot).
 
 ## 3. The setting
@@ -92,7 +92,7 @@ Further:
 - Where the node cannot join the body, or lacks the snapshot's pages or body, nothing is established: the body is neither covered nor uncovered (spec/sync-judgement.md §3).
 - A body holding no delta is covered, unless it is session-form and the snapshot's `Frontiers` has an entry for its session short of its counters. A lasting header is must-hold all the same (spec/sync-judgement.md §3).
 - **Never received**: a valid delta of a held commit the node never received (spec/sync-judgement.md §3 Per blob) is covered by a held valid snapshot, not held as its leftover, whose tables reach it (spec/crdt.md §8), unless a held purge request naming it, that could ever purge it (§2), is stamped before the snapshot. Until then it counts as never received.
-- A delta dropped as covered stays covered while one of its covers carries it (spec/validity.md §2.6 A snapshot that turns invalid), whatever later snapshots' tables say.
+- A delta dropped as covered stays covered while one of its covers carries it (spec/validity.md §2.4 A snapshot that turns invalid), whatever later snapshots' tables say.
 - A snapshot cannot give back what it replaced. A dropped delta's writes live on as its cover's copies, which a purge naming it removes (§8).
 
 ## 7. Signals

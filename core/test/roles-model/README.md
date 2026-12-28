@@ -6,7 +6,7 @@ Independent of any osis crate and written from spec/, never patched to match the
 ## Modules
 - `paths.rs`: a world of commits (`World`), what a node holds and trusts (`View`), and its reading (`judge`): what stands, which content is valid, what copies show and what requests may purge.
 - `paths/loops.rs`: what stands (`Judging::Spec`, spec/validity.md §1, §5), on a node's own side and on every side of an open fork. The other values of `Judging` are controls and variants: notes/studies/what-stands.md.
-- `paths/vouch.rs`: the rule of notes/studies/vouching.md, studied and not built.
+- `paths/vouch.rs`: stories and searches of vouches (spec/validity.md §1.7, §1.8), read by the rule of `loops`. `tests/play.rs` has the writer's rule. Control `Judging::WordsLast`: a word stands once given; `Judging::Shown`: what no side can hold stays an open fork.
 - `paths/tiny.rs`, `paths/loops/worlds.rs`: small worlds of anybody's writes at any date. `paths/close.rs`, `paths/purge.rs`: worlds of closes and of purge requests, with the properties each must hold; `Rules` holds their controls.
 
 Findings that still bind the design: notes/reference-models.md.

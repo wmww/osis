@@ -61,7 +61,7 @@ impl Parts {
         }
         let hops: Vec<(Actor, Tid)> = it.hops.iter().map(|&h| self.ed(h).name).collect();
         let lowers = it.leave.then(|| (self.ed(it.e).name, Need::left(it.value.as_ref())));
-        let need = if it.make { Need::Role(Role::Admin) } else { need(it.gives()) };
+        let need = if it.make { Need::Role(Role::Admin) } else if it.vouch.is_some() { Need::Role(Role::Write) } else { need(it.gives()) };
         self.lacks(&self.mint, &Asks { hops: &hops, need, lowers }, &it.key).is_empty()
     }
 
@@ -89,6 +89,9 @@ impl Parts {
             }
         }
         self.items[s].could = now;
+        if self.it(s).vouch.is_some() {
+            return;
+        }
         if now {
             let acts: Vec<Act> = self.it(s).acts(s).collect();
             self.due.new.extend(acts);
@@ -150,7 +153,7 @@ impl Parts {
                     let adds = w.value.map(|v| v.role).filter(|_| !sh.leave);
                     Asks { hops: &sh.hops, need: need(adds), lowers: sh.leave.then(|| ((w.actor, p.on), Need::left(w.value.as_ref()))) }
                 }
-                PartKind::Delta(d) if !p.kind.closes() => Asks { hops: &sh.hops, need: Need::Role(d.needs), lowers: None },
+                PartKind::Delta(d) if !class => Asks { hops: &sh.hops, need: Need::Role(d.needs), lowers: None },
                 _ => Asks { hops: &sh.hops, need: Need::Role(Role::Admin), lowers: None },
             };
             let lacks = self.lacks(&mint, &asks, &at);

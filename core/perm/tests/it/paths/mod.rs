@@ -10,6 +10,7 @@ mod counts;
 mod hand;
 mod hand_content;
 mod hand_purge;
+mod hand_vouch;
 mod live;
 mod made;
 mod making;
@@ -100,7 +101,7 @@ fn role(r: roles_model::Role) -> Option<Role> {
 }
 
 /// A delta of the model's content-class kinds: content and purge requests on `doc.0` (a
-/// destruction on `created.0`), covers its snapshots, addenda on `addenda.0`.
+/// destruction on `created.0`), covers its snapshots, vouches on `vouches.0`.
 fn delta(w: &World, i: Id) -> Delta {
     let k = &w.commits[i];
     let ids = |s: &m::Set| Frontier::new(s.iter().map(|&j| model_cid(w, j)));
@@ -111,7 +112,7 @@ fn delta(w: &World, i: Id) -> Delta {
             (if destroy { "created.0" } else { "doc.0" }, DeltaClass::Purge { destroy })
         }
         Kind::Cover { carries } => ("doc.0", DeltaClass::Snapshot { carries: ids(carries), own: k.own }),
-        Kind::Addendum { removal, list } => ("addenda.0", DeltaClass::Addendum { entries: BTreeMap::from([(model_cid(w, *removal), ids(list))]) }),
+        Kind::Vouch { removal, list } => ("vouches.0", DeltaClass::Vouch { of: model_cid(w, *removal), list: ids(list) }),
         _ => unreachable!("content-class kinds only"),
     };
     Delta { aspect: Ak::new(aspect).unwrap(), needs: Role::Write, purge_author: w.chain(i).iter().position(|&t| t == w.purge_author(i)).unwrap() as u32, class }
@@ -217,7 +218,7 @@ pub fn compare(w: &World, v: &View, inp: &Input, p: &Paths) -> Option<String> {
             if a != (b == Some(Content::Valid)) {
                 return Some(format!("delta {i}: model valid {a}, here {b:?}"));
             }
-            if matches!(w.commits[i].kind, Kind::Content | Kind::Addendum { .. }) {
+            if matches!(w.commits[i].kind, Kind::Content | Kind::Vouch { .. }) {
                 let c = inp.commits.iter().find(|c| c.id == id.0).unwrap();
                 for (side, on) in [(Side::May, &high), (Side::Surely, &low)] {
                     let b = p.judge_as(c, id.1, side);

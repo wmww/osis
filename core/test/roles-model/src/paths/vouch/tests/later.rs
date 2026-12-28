@@ -1,4 +1,4 @@
-//! Two nodes hear one history of every kind of role write, vouch and withdrawal, in batches, and one of them is also
+//! Two nodes hear one history of every kind of role write, and vouch, in batches, and one of them is also
 //! given acts that fall by its reading and by what it trusts. After every later batch, and every choice of their user's,
 //! they read alike, or a fork is shown.
 
@@ -6,7 +6,7 @@ use super::*;
 use loops::worlds::{any_act, any_world, mostly_removals};
 use small::{control, differ, show};
 
-/// A vouch or a withdrawal on some removal, by anyone, along any path, at any date after it.
+/// A vouch on some removal, by anyone, along any path, at any date after it.
 fn a_word(f: &mut Facts, rng: &mut Rng) {
     let w = &f.w;
     let rs: Vec<Id> = (0..w.commits.len()).filter(|&i| removal(w, i)).collect();
@@ -16,12 +16,6 @@ fn a_word(f: &mut Facts, rng: &mut Rng) {
     let r = rs[rng.below(rs.len())];
     let c = &w.commits[r];
     let ts = c.ts + 1 + rng.below(12) as u32;
-    if rng.below(2) == 0 {
-        // mostly its own writer's
-        let (by, path, on) = (if rng.below(8) == 0 { 1 + rng.below(4) as Thing } else { c.author }, c.path.clone(), c.on);
-        f.withdraw(by, ts, &path, on, r);
-        return;
-    }
     let e = w.sets(r).unwrap();
     let struck: Vec<Id> = w.through(e, |i| w.commits[i].ts <= w.commits[r].ts).into_iter().filter(|&i| !is_content(w, i) || rng.below(3) == 0).collect();
     let named: Vec<Id> = struck.iter().filter_map(|&i| list_of(w, i)).flat_map(|l| l.iter().copied()).collect();
@@ -47,17 +41,17 @@ fn an_admins(f: &mut Facts, rng: &mut Rng, people: usize) {
     }
 }
 
-fn later(from: u64, n: u64, how: How, choices: bool) -> Findings<String> {
+fn later(from: u64, n: u64, how: Judging, choices: bool) -> Findings<String> {
     crate::family_on_every_core(n as usize, 1, |i, t: &mut Findings<String>| {
         let seed = from + i as u64;
         let mut rng = Rng::thread(0x1a7e_0002, seed as usize);
         let (acts, kind, people) = (3 + rng.below(7), seed % 4, 3 + rng.below(3));
         let mut f = match kind {
-            0 => Facts { w: any_world(&mut rng, acts), backs: Set::new() },
-            1 => Facts { w: mostly_removals(&mut rng, acts), backs: Set::new() },
+            0 => Facts { w: any_world(&mut rng, acts) },
+            1 => Facts { w: mostly_removals(&mut rng, acts) },
             _ => team(&(1..=people as Thing).collect::<Vec<_>>()).0,
         };
-        // (addenda of the generators' own are left as vouches)
+        // (vouches of the generators' own are left as vouches)
         for _ in 0..if kind < 2 { 1 + rng.below(3) } else { acts } {
             if kind < 2 { a_word(&mut f, &mut rng) } else { an_admins(&mut f, &mut rng, people) }
         }
@@ -114,11 +108,7 @@ fn later(from: u64, n: u64, how: How, choices: bool) -> Findings<String> {
                     return;
                 }
                 if !differ(&on[0], &on[1], &made, false).is_empty() {
-                    let party = |&x: &Id| f.backs.contains(&x) && on[0].forks.iter().flatten().any(|&r| f.w.cid(r) == f.w.cid(on_removal(&f.w, x).unwrap()));
-                    if !on[0].forks.is_empty() && made.iter().any(|x| party(x)) {
-                        // (that is what a withdrawal is for)
-                        t.count("a party of an open fork took its removal back", 1);
-                    } else if on[1].forks.is_empty() {
+                    if on[1].forks.is_empty() {
                         t.count("a made up act stands", made.iter().any(|&i| on[1].any(i)) as u64);
                         t.failed(vec!["later: ".into()], &format!("seed {seed} made up {made:?} moved {:?} held {:?} trust {:?}\n{}", differ(&on[0], &on[1], &made, false), held[1], trust, show(&f)));
                     } else {

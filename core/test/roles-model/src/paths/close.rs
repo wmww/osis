@@ -208,7 +208,7 @@ fn pushed(w: &World, ids: &[Id]) -> (World, BTreeMap<Id, Id>) {
         let c = &w.commits[i];
         let mut kind = c.kind.clone();
         match &mut kind {
-            Kind::Grant { frontier: l, .. } | Kind::Addendum { list: l, .. } | Kind::Cover { carries: l } => *l = l.iter().map(|j| map[j]).collect(),
+            Kind::Grant { frontier: l, .. } | Kind::Vouch { list: l, .. } | Kind::Cover { carries: l } => *l = l.iter().map(|j| map[j]).collect(),
             _ => {}
         }
         out.put(c.key, c.author, c.ts, &c.path, c.on, kind, &c.direct);

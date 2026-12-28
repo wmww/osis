@@ -189,7 +189,6 @@ fn other_kinds_of_header() {
         ("a last counter", &|h| h.aspects[0].hi = 1, Err(NO_COUNTERS)),
         ("session form", &|h| h.form = SESSION, Err(FORM)),
         ("a record", &|h| h.aspects[0].ak = ak("created.0"), Err(RECORD)),
-        ("addenda", &|h| h.aspects[0].ak = ak("addenda.0"), Err(SNAPSHOT)),
         ("what carries requests", &|h| h.aspects[0].ak = ak("purge.0"), Err(SNAPSHOT)),
         ("purgeable by admin", &|h| h.aspects[0].purge_by = PurgeBy::Admin, Err(Invalid("snapshot delta not purgeable by writer"))),
         ("purged on replace", &|h| h.aspects[0].purge_on_replace = true, Err(REPLACE)),

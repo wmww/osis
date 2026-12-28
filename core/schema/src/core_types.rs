@@ -11,7 +11,7 @@ use osis_base::{Actor, ActorKeys, Ak, CommitId, CreationRecord, KeyId, Ref, Role
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Role aspects (spec/data-model.md §9): fixed retention, spec/commits.md §2.
-pub const ROLE_CLASS: [&str; 4] = ["roles.0", "secrets.0", "keys.0", "actor.0"];
+pub const ROLE_CLASS: [&str; 5] = ["roles.0", "secrets.0", "keys.0", "actor.0", "vouches.0"];
 
 pub fn is_role_class(ak: &str) -> bool {
     ROLE_CLASS.contains(&ak)
@@ -24,23 +24,15 @@ pub fn never_compacted(ak: &str) -> bool {
     engine_written(ak)
 }
 
-/// The addenda aspect (spec/validity.md §2.3, Addenda).
-pub const ADDENDA_AK: &str = "addenda.0";
-
-/// Whether `ak` is the addenda aspect.
-pub fn is_addenda(ak: &str) -> bool {
-    ak == ADDENDA_AK
-}
-
 /// Whether `ak` is written by the engine's flows alone, never by an app's op: a role aspect,
-/// the addenda, the creation record or what carries a purge request, each decoded whole and
+/// the creation record or what carries a purge request, each decoded whole and
 /// judged by its own rule.
 pub fn engine_written(ak: &str) -> bool {
-    is_role_class(ak) || is_addenda(ak) || ak == "created.0" || ak == PURGE.as_str()
+    is_role_class(ak) || ak == "created.0" || ak == PURGE.as_str()
 }
 
 /// Whether `ak` is a thing's content: what a delete removes and a read of the thing counts: nothing
-/// the engine writes (no record, role, addendum or purge request) and no retention rule
+/// the engine writes (no record, role or purge request) and no retention rule
 /// (spec/history.md §3).
 pub fn is_content(ak: &str) -> bool {
     !engine_written(ak) && ak != "retention^.0"
@@ -179,7 +171,7 @@ codec_struct! {
     pub struct Secrets { 0 boxes: BTreeMap<BoxKey, Value>, 1 history: BTreeMap<KeyId, HistoryBox> }
 }
 codec_struct! {
-    /// Removal frontier: the commit IDs the lowerer received (spec/validity.md §1.7 List).
+    /// Removal frontier: the commit IDs the lowerer received (spec/validity.md §1.7 Words).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Frontier { 0 commits: BTreeSet<CommitId> }
 }
@@ -329,9 +321,8 @@ impl Codec for Actor {
 
 pub const CREATED: Aspect<CreationRecord> = Aspect::new("created.0", &CORE);
 pub const ROLES: Aspect<Roster> = Aspect::new("roles.0", &CORE);
-/// Removal commit ID -> what the author vouches for (spec/validity.md §2.3, Addenda).
-pub type Addenda = BTreeMap<Vec<u8>, Frontier>;
-pub const ADDENDA: Aspect<Addenda> = Aspect::new(ADDENDA_AK, &CORE);
+/// `vouches.0`: the lowering its commit's list speaks against (spec/validity.md §1.7 Words).
+pub const VOUCHES: Aspect<BTreeSet<Vec<u8>>> = Aspect::new("vouches.0", &CORE);
 pub const KEYS: Aspect<Keys> = Aspect::new("keys.0", &CORE);
 pub const SECRETS: Aspect<Secrets> = Aspect::new("secrets.0", &CORE);
 /// `actor.0`: whether the thing is an actor (spec/permissions.md §1.1).

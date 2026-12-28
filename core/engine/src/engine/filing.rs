@@ -36,13 +36,11 @@ impl Core {
         let had = self.ix.commits.get(&id).map(covers_of).unwrap_or_default();
         self.index_covers(&id, &had, &covers_of(&m));
         self.touches.note(&id, &m);
-        let addenda: Vec<Tid> = m.view.aspects.iter().enumerate().filter(|(ai, a)| osis_schema::core_types::is_addenda(a.ak.as_str()) && self.ix.commits.get(&id).is_some_and(|o| o.valid_at(*ai)) != m.valid_at(*ai)).map(|(_, a)| a.tid).collect();
         self.ix.held.touch_commit(id);
         let parts = m.parts();
         self.ix.commits.insert(id, m);
         crate::retention::drops::follow(&mut self.st.ix, &id, parts);
         self.index_kept_settings(&id);
-        self.addenda_moved(&id, &addenda);
         self.update_timelines();
     }
 
@@ -86,32 +84,13 @@ impl Core {
         }
     }
 
-    /// The verdicts of commit `id`'s addenda on `things` moved: what they list is touched and
-    /// judged again. Whether any was.
-    fn addenda_moved(&mut self, id: &CommitId, things: &[Tid]) -> bool {
-        let listed: BTreeSet<CommitId> = things.iter().filter_map(|t| self.ix.addenda.get(&(*t, *id))).flat_map(|x| x.entries.iter().flat_map(|(_, l)| l.iter().copied())).filter(|c| self.ix.commits.contains_key(c)).collect();
-        for c in &listed {
-            self.ix.held.touch_commit(*c);
-        }
-        !listed.is_empty()
-    }
-
     /// Re-indexes which parts of commit `id` are invalid here (call after setting `Meta::valid`).
     pub fn index_validity(&mut self, id: &CommitId) {
         let Some(m) = self.st.ix.commits.get(id) else { return };
         let parts = m.parts();
-        let mut addenda = Vec::new();
         for (ai, a) in m.view.aspects.iter().enumerate() {
             let k = (a.tid, a.ak.clone());
-            let flipped = if m.valid_at(ai) { self.st.ix.invalid.own(Filing(())).remove(&k, id) } else { self.st.ix.invalid.own(Filing(())).insert(k.clone(), *id) };
-            // an addendum's verdict is an input of the reading of what it lists against a
-            // rotation (`validity::Judge::counts`)
-            if flipped && osis_schema::core_types::is_addenda(a.ak.as_str()) {
-                addenda.push(a.tid);
-            }
-        }
-        if self.addenda_moved(id, &addenda) {
-            self.update_timelines();
+            if m.valid_at(ai) { self.st.ix.invalid.own(Filing(())).remove(&k, id) } else { self.st.ix.invalid.own(Filing(())).insert(k, *id) };
         }
         edits::index_validity(self, id);
         crate::retention::drops::follow(&mut self.st.ix, id, parts);

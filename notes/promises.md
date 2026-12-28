@@ -29,14 +29,14 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [fork-side-or-pending] **A node reading a forked thing is on a side or holds it pending; a pending thing, and what it holds roles on, cannot be read or written**: holds.
 - [fork-blind-store] **A node keeping a forked thing in a blind store syncs every side and takes none**: holds, but serves some who have a role on no side (store-serves-by-no-side).
 - [fork-switchable] **A fork with a default side stays listed, and its side can be switched**: holds except resource-limits (a flood pushes forks off the list).
-- [fork-resolves] **A fork ends everywhere once a party is revoked on every side**: not built, fork-ends-when-a-party-is-revoked-everywhere.
+- [fork-resolves] **A fork ends everywhere once a party is revoked on every side**: holds except fork-ends-when-a-party-is-revoked-everywhere, vouches-open-forks-unasked. A party that gives way ends it for good.
 
 ## Across everything (spec/overview.md, Properties)
 - [role-acts-stand] **What a role allows is not defended against**: holds. Not testable: it promises no behaviour.
 - [hostile-writers] **Hostile writers are bounded**: holds except false-copies-loop-covers (one writer's snapshot keeps replaced content purged on replace), overlap-among-valid-commits, forged-copy-undetected, keys-after-the-build (a reader with may-grant forces rotations), dial-candidates, resource-limits, side-judgement-work, freed-row-held-by-foreign-entry.
 - [hostile-readers] **Hostile readers can only waste storage**: holds except leaving-node-trusts-one-reader, keys-after-the-build (with may-grant they force rotations).
 - [availability-only] **A node holding data it cannot read is trusted for availability only**: holds.
-- [deletion-binds] **Deletion and revoke bind the honest nodes that receive them**: holds except addenda-gaps (a purge by a node later revoked is undone), strip-behind-a-gap (a value to be purged on replace stays in blind stores), snapshot-keeps-late-revoked-write, revoked-key-writes-show-far.
+- [deletion-binds] **Deletion and revoke bind the honest nodes that receive them**: holds except strip-behind-a-gap (a value to be purged on replace stays in blind stores), snapshot-keeps-late-revoked-write, revoked-key-writes-show-far.
 - [no-coordinator] **No coordinator, consensus, sequencer or registry**: holds.
 - [offline-operations] **Every operation completes with no other node online**: holds, but a node that may not rotate a thing writes nothing there while a rotation is due (rule: spec/keys.md §5).
 - [offline-returns] **A node offline for any time returns, and its edits merge**: holds except a node that lost its role, which drops unsent writes (rule: spec/keys.md §12). Past `ROLE_KEEP` with role changes meanwhile nothing tests it.
@@ -45,7 +45,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [ephemeral-converges] **Ephemeral data converges like durable data** (spec/sync-compaction.md §2): holds.
 - [too-large-refused] **A write too large for one commit is refused whole**: holds.
 - [commit-whole] **A node applies at once every part of a commit that is valid and applicable there; one applicable later joins alone then**: holds (notes/whole-commits.md).
-- [part-authorized] **Each part is authorized on its own thing**: holds except covered-drop-final (a snapshot that turns invalid takes others' writes with it; rule: spec/validity.md §2.6).
+- [part-authorized] **Each part is authorized on its own thing**: holds except covered-drop-final (a snapshot that turns invalid takes others' writes with it; rule: spec/validity.md §2.4).
 - [wrong-clock] **A wrong clock harms only that node's own writes**: holds except pass-wait-clock-reset-at-boot.
 
 ## Confidentiality (spec/crypto.md, Properties)
@@ -57,9 +57,9 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 ## Permissions (spec/permissions.md, Properties)
 - [who-holds-roles] **A thing never depends on who its actors are**: holds.
 - [same-thing-other-cost] **Same thing, other cost**: holds except history-less-grant.
-- [no-combining] **No combining**: holds (notes/addenda.md).
+- [no-combining] **No combining**: holds except a-vouch-dated-back-settles-a-fork (notes/vouches.md).
 - [removed-never-held] **Revoked is never held** (notes/principles.md): broken, revoked-holds-what-never-held-lacks, store-serves-by-no-side.
-- [no-taking-back] **A revoked reader stops reading new content once someone who knows rotated and a writer wrote**: holds except revoked-party-reads-until-actors-rotate, revoke-undoes-grants-on-things-not-synced (an actor whose making was cut tells its revokes to nobody), a-grant-kept-back-and-named-counts (who was revoked brings in another), left-out-actor-sealed-to-an-old-key (things that read each other).
+- [no-taking-back] **A revoked reader stops reading new content once someone who knows rotated and a writer wrote**: holds except revoked-party-reads-until-actors-rotate, revoke-undoes-grants-on-things-not-synced (an actor whose making was cut tells its revokes to nobody), left-out-actor-sealed-to-an-old-key (things that read each other).
 
 ## CRDT (spec/crdt.md)
 - [read-alike] **Two implementations read any delta or snapshot alike, however its writer encoded it**: holds.

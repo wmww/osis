@@ -29,7 +29,8 @@ fn a_false_claim_stands_alone() {
 fn an_edit_falls_and_stands_with_its_writer() {
     let cut = [A.keeps(u64::MAX), B.fires("one"), apart(B), B.fires("two").in_place_of("one"), A.removes(B), meet()];
     check(&play(&cut), |n| assert_eq!(listed(n), ["one"]));
-    check(&play(&[&cut[..], &[A.grants(B, Write)]].concat()), |n| assert_eq!(listed(n), ["two"]));
+    let had = [A.keeps(u64::MAX), B.fires("one"), apart(A), B.fires("two").in_place_of("one"), A.removes(B), meet()];
+    check(&play(&had), |n| assert_eq!(listed(n), ["two"]));
     let late = [A.keeps(u64::MAX), A.lowers(B, Read), B.fires("one").anyway(), A.grants(B, Write), B.fires("two").in_place_of("one")];
     check(&play(&late), |_| {});
 }

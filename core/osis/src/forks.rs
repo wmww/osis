@@ -45,7 +45,11 @@ impl Osis {
 
     /// Makes one removal of a fork count at this node, whatever the others say, until another is chosen: other nodes
     /// may stand on another side until they switch, and read something else then. Switching may re-read everything the
-    /// fork touches and is slow on a long history. `Invalid` when no fork held has that removal; `Unsupported` on a
+    /// fork touches and is slow on a long history.
+    ///
+    /// Choosing the removal of yourself, in a fork that a removal of this node's own made, **gives way for everybody**: it then
+    /// counts at every node, whichever side they stood on, and nobody is asked any more. You are out: what you did by that role
+    /// since falls too, and only a new grant lets you in again. `Invalid` when no fork held has that removal; `Unsupported` on a
     /// client with a thing of its own.
     pub fn choose_side(&self, commit: CommitId, actor: Option<Actor>) -> Result<()> {
         if !self.has_store() {
@@ -55,5 +59,4 @@ impl Osis {
             Err(osis_engine::Error::UnknownCommit(_)) => Err(Error::Invalid("no fork here has that removal".into())),
             r => Ok(r?),
         })
-    }
-}
+    }}

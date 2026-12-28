@@ -1,14 +1,14 @@
 //! Role flows (spec/permissions.md; notes/engine-roles.md, Writing): grants and removals with what
-//! they write of keys, addenda, links. They build role commits with `Mutation` (`sign_as` for another
+//! they write of keys, vouches, links. They build role commits with `Mutation` (`sign_as` for another
 //! thing this node signs as, `frontier`, `unchecked` where the may-grant and self-removal rules decide
 //! authority) and return the commits written. What they write of keys is `crate::keys`' to say.
 
-pub(crate) mod addenda;
 mod create;
 pub(crate) mod followed;
 pub mod grants;
 pub(crate) mod links;
 pub(crate) mod node;
+pub(crate) mod vouches;
 
 pub use grants::{Lowering, Removal};
 pub use links::{HeldLink, LINK_SEED, LinkSpec};
@@ -26,15 +26,15 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 crate::engine::group::derived! {
-/// What the role flows keep: links, addenda owed.
+/// What the role flows keep: links.
 pub(crate) struct Kept {
     /// `Engine::held_links`.
     links: Memo<(), Arc<Vec<HeldLink>>> = "held links",
     /// Link key actors held by `Engine::hold_link` until `drop_link` (making a link, a redeem, bearer
     /// use).
     held: BTreeMap<KeyActorId, Arc<KeyActor>>,
-    /// This node's own role on a thing now, a row while a removal's decide reads it
-    /// (`flows::addenda::Decides`): a role change on the thing that leaves it as it was moves no
+    /// This node's own role on a thing now, a row while what is owed there reads it
+    /// (`flows::vouches::Owed`): a role change on the thing that leaves it as it was moves no
     /// reader.
     own_roles: Cutoff<Tid, Option<Role>> = "own roles",
     /// The grant writes signed meanwhile may leave a thing with no admin

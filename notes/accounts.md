@@ -32,7 +32,7 @@ A node paired after a backdated fork takes the side the dates give, under which 
 ## Revoking a node
 `Account::remove_node` is one role commit R: the revoke with its list, and A's rotation. It says erase unless the user says otherwise, and drops the node's entries on A and the profile. It returns the account's links that still work, since the revoked node keeps their seeds. The rule is any actor's (notes/revoking.md). For an account it means:
 - **The revoker's own standing is safe**: its list leaves out every role write of the revoked node with which the revoke would not apply.
-- **On a thing the revoker does not hold**, its list names nothing. There the revoked node's content stands only by addenda, and its role writes not at all.
+- **On a thing the revoker does not hold**, its list names nothing. There what the revoked node did stands only by the vouches of others (notes/vouches.md).
 - **A write nobody had received** cannot be told from a backdated one. It is discarded, and the app is told. A node still in its owner's hands should be synced first; a lost one is revoked at once.
 - **Other things learn of R** by A's log, which any node holding the thing and A brings.
 

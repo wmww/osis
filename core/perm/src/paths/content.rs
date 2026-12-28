@@ -1,9 +1,10 @@
 //! Content (spec/validity.md §2): a delta's validity, a point query on a reading of the acts (`Look`) and what names the
 //! delta. Delta facts are read through the `Store` seam (notes/perm-paths.md, The delta-facts seam); in memory
-//! stay only role commits' facts and the lists naming commits. No verdict is stored.
+//! stay only which commits are role commits. No verdict is stored.
 
+use super::judge::{Asks, Class};
 use super::look::Look;
-use super::parts::{Item, Key};
+use super::parts::{Key, Parts};
 use super::path::shape;
 use super::{Changed, Commit, Content, DeltaClass, PartKind, Right};
 use crate::types::{Frontier, WriteId};
@@ -47,21 +48,10 @@ pub enum FactClass {
     /// Whether it is its author's own cover. The commits it carries are the store's
     /// (`Store::carried`).
     Snapshot { own: bool },
-    /// Its entries: per removal, the list.
-    Addendum(BTreeMap<CommitId, Frontier>),
+    /// Its commit's list.
+    Vouch(Frontier),
     /// A purge request; a destruction where true.
     Purge(bool),
-}
-
-impl FactClass {
-    /// An addendum's listed commits, over all its entries (one listed by two, twice).
-    fn listed(&self) -> impl Iterator<Item = &CommitId> {
-        let entries = match self {
-            FactClass::Addendum(es) => Some(es.values()),
-            _ => None,
-        };
-        entries.into_iter().flatten().flat_map(|l| l.commits())
-    }
 }
 
 /// The delta facts content reads, by point lookups (notes/perm-paths.md, The delta-facts seam):
@@ -74,8 +64,6 @@ pub trait Store {
     fn get(&self, id: &WriteId) -> Option<Fact>;
     /// The deltas of commit `c` (on thing `on`).
     fn of_commit(&self, c: &CommitId, on: Option<&Tid>) -> Vec<WriteId>;
-    /// The addenda whose list holds `c`.
-    fn listing(&self, c: &CommitId) -> Vec<WriteId>;
     /// The snapshots carrying `c`.
     fn carrying(&self, c: &CommitId) -> Vec<WriteId>;
     /// The commits snapshot `s` carries.
@@ -96,7 +84,6 @@ pub trait Store {
 pub struct MemStore {
     facts: Map<WriteId, Arc<Fact>>,
     by_commit_on: SetMap<(CommitId, Tid), WriteId>,
-    listing: SetMap<CommitId, WriteId>,
     carrying: SetMap<CommitId, WriteId>,
     /// `carrying` by snapshot: one entry each way per (snapshot, commit it carries).
     carried: SetMap<WriteId, CommitId>,
@@ -122,25 +109,14 @@ fn in_range(m: &SetMap<Pair, (Key, WriteId)>, e: &Pair, from: Bound<Key>, to: Bo
 }
 
 impl MemStore {
-    /// Every index entry `f` has: (commit, thing), what it lists, its addenda grants, an own
-    /// cover's author (what a snapshot carries follows `carry`).
+    /// Every index entry `f` has: (commit, thing), its grants, an own cover's author (what a snapshot carries follows `carry`).
     fn index(&mut self, f: &Fact, add: bool) {
         set(&mut self.by_commit_on, (f.commit(), f.on), f.id, add);
         for e in &f.hops {
             set(&mut self.through, *e, (f.pos, f.id), add);
         }
-        match &f.class {
-            FactClass::Addendum(_) => {
-                for x in f.class.listed() {
-                    set(&mut self.listing, *x, f.id, add);
-                }
-            }
-            FactClass::Snapshot { own } => {
-                if *own {
-                    set(&mut self.own, f.author, f.id, add);
-                }
-            }
-            FactClass::Plain | FactClass::Role | FactClass::Purge(_) => {}
+        if let FactClass::Snapshot { own: true } = &f.class {
+            set(&mut self.own, f.author, f.id, add);
         }
     }
 }
@@ -175,9 +151,6 @@ impl Store for MemStore {
             None => self.by_commit_on.range((*c, Tid::from_bytes([0; 15]))..).take_while(|(k, _)| k.0 == *c).flat_map(|(_, v)| v.into_iter().copied()).collect(),
         }
     }
-    fn listing(&self, c: &CommitId) -> Vec<WriteId> {
-        self.listing.get(c).into_iter().flatten().copied().collect()
-    }
     fn carrying(&self, c: &CommitId) -> Vec<WriteId> {
         self.carrying.get(c).into_iter().flatten().copied().collect()
     }
@@ -199,33 +172,17 @@ impl Store for MemStore {
     }
 }
 
-/// What a held role commit is, for the addenda rule and own covers (content commits are the
-/// store's alone).
-#[derive(Clone)]
-pub(super) struct CommitFacts {
-    author: Tid,
-    /// Its grant writes' frontiers.
-    lists: Vec<(WriteId, Frontier)>,
-}
-
 #[derive(Clone)]
 pub(super) struct Facts<S> {
     mint: Map<Tid, Actor>,
     /// The held role commits (a commit with a role part).
-    commits: Map<CommitId, Arc<CommitFacts>>,
-    /// Per commit, the frontiers (grant writes) naming it.
-    named: SetMap<CommitId, WriteId>,
+    commits: osis_base::flat::Set<CommitId>,
     pub store: S,
 }
 
 impl<S: Store> Facts<S> {
     pub(super) fn new(records: &BTreeMap<Tid, Actor>, store: S) -> Facts<S> {
-        Facts { mint: records.iter().map(|(t, h)| (*t, *h)).collect(), commits: Map::new(), named: SetMap::default(), store }
-    }
-
-    /// The grant writes whose list names commit `c`.
-    fn named(&self, c: &CommitId) -> impl Iterator<Item = WriteId> + '_ {
-        self.named.get(c).into_iter().flatten().copied()
+        Facts { mint: records.iter().map(|(t, h)| (*t, *h)).collect(), commits: osis_base::flat::Set::new(), store }
     }
 
     /// Thing `t`'s record actor (`None`: its record went).
@@ -243,12 +200,12 @@ impl<S: Store> Facts<S> {
 
     /// Whether commit `c` is held here (as a role commit, or by its deltas).
     pub(super) fn holds(&self, c: &CommitId) -> bool {
-        self.commits.contains_key(c) || !self.store.of_commit(c, None).is_empty()
+        self.commits.contains(c) || !self.store.of_commit(c, None).is_empty()
     }
 
-    /// Entries kept in memory: role commits, the frontiers' names.
+    /// Entries kept in memory: role commits.
     pub(super) fn footprint(&self) -> u64 {
-        (self.commits.len() + self.named.len()) as u64
+        self.commits.len() as u64
     }
 
     /// The facts of delta `d`, part `p` of commit `c`, under ID `id`.
@@ -260,7 +217,7 @@ impl<S: Store> Facts<S> {
             DeltaClass::Plain => FactClass::Plain,
             DeltaClass::RoleClass => FactClass::Role,
             DeltaClass::Snapshot { own, .. } => FactClass::Snapshot { own: *own },
-            DeltaClass::Addendum { entries } => FactClass::Addendum(entries.clone()),
+            DeltaClass::Vouch { list, .. } => FactClass::Vouch(list.clone()),
             DeltaClass::Purge { destroy } => FactClass::Purge(*destroy),
         };
         Fact { id, ts: c.ts, author: c.author, pos: Key::start(c.ts), on: p.on, aspect: d.aspect.clone(), needs: d.needs, class, hops: sh.hops, well: sh.well && purge_author }
@@ -276,8 +233,7 @@ impl<S: Store> Facts<S> {
     }
 
     /// The verdict part `ix` of `c` has as a delta of the held set, held or not (a point query,
-    /// as `content`; `None` where it is no delta). One not held is named by what is held, and
-    /// an addendum's own vouching reads the held addenda's stored verdicts.
+    /// as `content`; `None` where it is no delta). One not held is named by what is held.
     pub(super) fn judge(&self, tl: &Look<'_>, c: &Commit, ix: u32) -> Option<Content> {
         let p = c.parts.get(usize::try_from(ix).ok()?)?;
         let PartKind::Delta(d) = &p.kind else { return None };
@@ -285,12 +241,11 @@ impl<S: Store> Facts<S> {
         Some(self.verdict(tl, &f))
     }
 
-    /// Takes in new commits (the walks took their grant-class parts). Returns the new deltas, the
-    /// snapshots with what each carries, and the addenda that arrived.
+    /// Takes in new commits (the walks took their grant-class parts). Returns the new deltas, what their lists name, and the
+    /// snapshots with what each carries.
     pub(super) fn take(&mut self, commits: &[&Commit]) -> Taken {
         let mut out = Taken::default();
         for c in commits {
-            let mut cf = CommitFacts { author: c.author, lists: vec![] };
             let mut role = false;
             let mut facts = vec![];
             for (ix, p) in (0u32..).zip(c.parts.iter()) {
@@ -298,13 +253,14 @@ impl<S: Store> Facts<S> {
                 match &p.kind {
                     PartKind::Grant(ew) => {
                         role = true;
-                        if let Some(f) = &ew.frontier {
-                            cf.lists.push((id, f.clone()));
-                        }
+                        out.listed.extend(ew.frontier.iter().flat_map(|f| f.commits()));
                     }
                     PartKind::Delta(d) => {
                         let f = self.fact(c, id, p, d);
-                        role |= matches!(f.class, FactClass::Role);
+                        role |= matches!(f.class, FactClass::Role | FactClass::Vouch(_));
+                        if let FactClass::Vouch(l) = &f.class {
+                            out.listed.extend(l.commits());
+                        }
                         let carries = match &d.class {
                             DeltaClass::Snapshot { carries, .. } => carries.clone(),
                             _ => Frontier::default(),
@@ -323,40 +279,24 @@ impl<S: Store> Facts<S> {
                 self.store.put(f, carries.commits());
             }
             if role {
-                for (id, f) in &cf.lists {
-                    for x in f.commits() {
-                        self.named.insert(*x, *id);
-                    }
-                }
                 out.role.push(c.id);
-                self.commits.insert(c.id, Arc::new(cf));
+                self.commits.insert(c.id);
             }
         }
         out
     }
 
-    /// Forgets held commits: each delta leaves the store (no verdict was stored but an
-    /// addendum's); a frontier or an addendum forgotten changes what names the commits it
-    /// listed, which `listed` reports, a snapshot those it carried (`snapshots`). Work: per
-    /// delta its path and lists.
-    pub(super) fn forget(&mut self, commits: &[CommitId]) -> Taken {
-        let mut out = Taken::default();
+    /// Forgets held commits, `lists` those of their lowerings: a list forgotten changes what names the commits it held, which
+    /// `listed` reports, a snapshot those it carried (`snapshots`). Work: per delta its path and lists.
+    pub(super) fn forget(&mut self, commits: &[CommitId], lists: BTreeSet<CommitId>) -> Taken {
+        let mut out = Taken { listed: lists, ..Taken::default() };
         for c in commits {
-            if let Some(cf) = self.commits.remove(c) {
-                for (id, f) in &cf.lists {
-                    for x in f.commits() {
-                        self.named.remove(x, id);
-                        out.listed.insert(*x);
-                    }
-                }
-            }
+            self.commits.remove(c);
             for id in self.store.of_commit(c, None) {
                 let carried = self.store.carried(&id);
                 let Some(f) = self.store.remove(&id) else { continue };
-                match &f.class {
-                    FactClass::Addendum(_) => out.listed.extend(f.class.listed()),
-                    FactClass::Snapshot { .. } => out.snapshots.push((*c, carried)),
-                    _ => {}
+                if let FactClass::Snapshot { .. } = &f.class {
+                    out.snapshots.push((*c, carried));
                 }
             }
         }
@@ -372,11 +312,6 @@ impl<S: Store> Facts<S> {
             }
         }
         out
-    }
-
-    /// Whether a held list names commit `c`: a frontier or an addendum.
-    pub(super) fn in_a_list(&self, c: &CommitId) -> bool {
-        self.named(c).next().is_some() || !self.addenda_listing(c).is_empty()
     }
 
     /// The held snapshots that carry commit `c` and are not of `by`, or are of `by` and do not
@@ -421,31 +356,9 @@ impl<S: Store> Facts<S> {
 
     // ---- judging a delta ----
 
-    /// Whether `f` is an addendum: one of a content commit.
-    fn is_addendum(&self, f: &Fact) -> bool {
-        matches!(f.class, FactClass::Addendum(..)) && !self.commits.contains_key(&f.commit())
-    }
-
-    /// The addenda listing commit `c`.
-    fn addenda_listing(&self, c: &CommitId) -> Vec<WriteId> {
-        self.store.listing(c).into_iter().filter(|a| !self.commits.contains_key(&a.0)).collect()
-    }
-
-    /// The namers of delta `d`: the frontiers and addenda listing its commit, or a snapshot of
-    /// its thing and aspect carrying it.
-    fn namers(&self, d: &Fact) -> Vec<Namer> {
-        let mut out = vec![];
-        for c in self.named_as(d) {
-            out.extend(self.named(&c).map(Namer::Write));
-            out.extend(self.addenda_listing(&c).into_iter().map(Namer::Addendum));
-        }
-        crate::count::walked(out.len() as u64);
-        out
-    }
-
     /// The commits a list names `d` by: its own, and those of the snapshots on its thing and
-    /// aspect carrying it (spec/validity.md §2.6 Copies).
-    fn named_as(&self, d: &Fact) -> Vec<CommitId> {
+    /// aspect carrying it (spec/validity.md §2.4 Copies).
+    pub(super) fn named_as(&self, d: &Fact) -> Vec<CommitId> {
         let mut commits = vec![d.commit()];
         for s in self.carriers(&d.commit()) {
             if let Some(sd) = self.store.get(&s)
@@ -459,74 +372,27 @@ impl<S: Store> Facts<S> {
         commits
     }
 
-    /// The held lowerings whose list names `d`, and with `addenda` those a valid addendum vouches for `d` against
-    /// (spec/validity.md §2.1 Answered).
-    fn answered(&self, tl: &Look<'_>, d: &Fact, addenda: bool) -> BTreeSet<WriteId> {
-        let mut out = BTreeSet::new();
-        for n in self.namers(d) {
-            match n {
-                Namer::Write(id) => {
-                    out.insert(id);
-                }
-                Namer::Addendum(a) if addenda => out.extend(self.store.get(&a).into_iter().flat_map(|a| self.vouches(tl, &a, d))),
-                Namer::Addendum(_) => {}
-            }
-        }
-        out
-    }
-
-    /// Whether the delta is plain content, which alone an addendum may vouch for (spec/validity.md
-    /// §2.3): a plain delta of a content commit carrying no purge request; no addendum.
-    fn vouchable(&self, d: &Fact) -> bool {
-        matches!(d.class, FactClass::Plain)
-            && !self.commits.contains_key(&d.commit())
-            && !self.store.of_commit(&d.commit(), None).iter().any(|id| self.store.get(id).is_some_and(|f| matches!(f.class, FactClass::Purge(_))))
-    }
-
-    /// The lowerings addendum `a` vouches against for `d` (spec/validity.md §2.3): its removal's parts after `d` and
-    /// before `a`, where its other conditions hold. (Which of them cut `d`'s path is `Look::upheld`'s.)
-    fn vouches(&self, tl: &Look<'_>, a: &Fact, d: &Fact) -> Vec<WriteId> {
-        let FactClass::Addendum(entries) = &a.class else { return vec![] };
-        if a.on != d.on || a.author == d.author || !self.vouchable(d) || !d.well {
-            return vec![];
-        }
-        let need = d.needs.max(Role::Write);
-        if !a.hops.iter().all(|h| tl.has(h, need, a.pos)) || !self.base(tl, a) {
-            return vec![];
-        }
-        // each entry naming `d`, against its own removal
-        let named = self.named_as(d);
-        let removals = entries.iter().filter(|(_, l)| named.iter().any(|c| l.commits().binary_search(c).is_ok())).map(|(r, _)| r);
-        let parts = removals.flat_map(|r| tl.p.commits.get(r)).flat_map(|v| v.iter()).map(|&s| tl.p.it(s));
-        parts.filter(|it| it.key >= d.pos && it.key < a.pos).map(|it| it.id).collect()
-    }
-
-    /// An own cover (spec/validity.md §2.6 Own cover): its path gave the role it needs just before its
+    /// An own cover (spec/validity.md §2.4 Own cover): its path gave the role it needs just before its
     /// position, and a lowering that stands, signed as its author and not earlier, lists it.
     fn own_cover(&self, tl: &Look<'_>, d: &Fact) -> bool {
         matches!(d.class, FactClass::Snapshot { own: true })
             && d.hops.iter().all(|h| tl.has(h, d.needs, d.pos))
-            && self.named(&d.commit()).any(|w| tl.p.part(&w).is_some_and(|(_, it)| it.author == d.author && it.key >= d.pos && tl.lowers(it)))
+            && tl.p.named.of(&d.commit()).iter().map(|&s| tl.p.it(s)).any(|it| it.author == d.author && it.key >= d.pos && tl.lowers(it))
     }
 
-    /// Valid for `r` by its path (spec/validity.md §2.1, §2.5), addenda aside.
-    fn by_path(&self, tl: &Look<'_>, d: &Fact, r: Role) -> bool {
-        d.well && (tl.upheld(&d.hops, d.pos, r, &|_| false) || self.upheld(tl, d, r, false) || tl.regranted(&d.hops, d.pos, r))
-    }
-
-    fn upheld(&self, tl: &Look<'_>, d: &Fact, r: Role, addenda: bool) -> bool {
-        let by = self.answered(tl, d, addenda);
-        !by.is_empty() && tl.upheld(&d.hops, d.pos, r, &|it: &Item| by.contains(&it.id))
-    }
-
-    /// Valid, addenda aside.
-    fn base(&self, tl: &Look<'_>, d: &Fact) -> bool {
-        self.by_path(tl, d, d.needs) || d.well && self.own_cover(tl, d)
+    /// Valid for `r` by its path (spec/validity.md §2.1, §2.3).
+    pub(super) fn by_path(&self, tl: &Look<'_>, d: &Fact, r: Role) -> bool {
+        let class = match d.class {
+            FactClass::Purge(_) => Class::Asked,
+            FactClass::Plain | FactClass::Role => Class::Kept,
+            FactClass::Snapshot { .. } | FactClass::Vouch(_) => Class::Listed,
+        };
+        d.well && (tl.upheld(&d.hops, d.pos, &Asks { names: &self.named_as(d), on: d.on, role: r, class }))
     }
 
     /// Whether `d` is valid (spec/validity.md §2).
     fn valid(&self, tl: &Look<'_>, d: &Fact) -> bool {
-        self.base(tl, d) || d.well && self.vouchable(d) && self.upheld(tl, d, d.needs, true)
+        self.by_path(tl, d, d.needs) || d.well && self.own_cover(tl, d)
     }
 
     fn verdict(&self, tl: &Look<'_>, d: &Fact) -> Content {
@@ -544,9 +410,9 @@ impl<S: Store> Facts<S> {
     }
 
     /// The held snapshots carrying held commit `c`: none for a role commit, which no snapshot
-    /// carries (spec/validity.md §2.6 Copies: role commits are never compacted).
+    /// carries (spec/validity.md §2.4 Copies: role commits are never compacted).
     fn carriers(&self, c: &CommitId) -> Vec<WriteId> {
-        if self.commits.contains_key(c) { vec![] } else { self.store.carrying(c) }
+        if self.commits.contains(c) { vec![] } else { self.store.carrying(c) }
     }
 
     /// Carried by a valid snapshot of its thing and aspect.
@@ -574,7 +440,7 @@ impl<S: Store> Facts<S> {
             if !self.valid(tl, &s) {
                 continue;
             }
-            for c in self.store.carried(&id).iter().filter(|c| !self.commits.contains_key(*c)) {
+            for c in self.store.carried(&id).iter().filter(|c| !self.commits.contains(*c)) {
                 let valid_held = self.store.of_commit(c, Some(&s.on)).iter().filter_map(|n| self.store.get(n)).any(|d| d.aspect == s.aspect && self.valid(tl, &d));
                 if !valid_held && *c != s.commit() {
                     out.insert(*c);
@@ -586,13 +452,13 @@ impl<S: Store> Facts<S> {
 
     // ---- a purge request's right (spec/history.md §2 Holding a role), by point query ----
 
-    /// The right request `q` holds: admin, and write, each as a delta of it needing that role is valid, no addendum
-    /// vouching; a destruction, a closing part, admin alone, where it stands (spec/history.md §11 Destruction).
+    /// The right request `q` holds: admin, and write, each as a delta of it needing that role is valid; a
+    /// destruction, a closing part, admin alone, where it stands (spec/history.md §11 Destruction).
     fn right_fact(&self, tl: &Look<'_>, q: &Fact) -> Right {
         match q.class {
             FactClass::Purge(true) => {
                 // one not held (a writer's check of its own): its path gives admin before it
-                let admin = if tl.p.part(&q.id).is_some() { tl.applies(&q.id) } else { q.well && tl.upheld(&q.hops, q.pos, Role::Admin, &|_| false) };
+                let admin = if tl.p.part(&q.id).is_some() { tl.applies(&q.id) } else { q.well && tl.upheld(&q.hops, q.pos, &Asks { names: &[], on: q.on, role: Role::Admin, class: Class::Asked }) };
                 Right { admin, write: false }
             }
             FactClass::Purge(false) => Right { admin: self.by_path(tl, q, Role::Admin), write: self.by_path(tl, q, Role::Write) },
@@ -607,21 +473,16 @@ impl<S: Store> Facts<S> {
     }
 
     /// The own covers that a lowering among `parts` (whose status changed) lists, by its author:
-    /// such a cover's validity reads that lowering (spec/validity.md §2.6 Own cover).
-    pub(super) fn own_listed(&self, parts: &BTreeSet<WriteId>) -> BTreeSet<CommitId> {
+    /// such a cover's validity reads that lowering (spec/validity.md §2.4 Own cover).
+    pub(super) fn own_listed(&self, p: &Parts, parts: &BTreeSet<WriteId>) -> BTreeSet<CommitId> {
         let mut out = BTreeSet::new();
-        for id in parts {
-            let Some(cf) = self.commits.get(&id.0).filter(|cf| cf.lists.iter().any(|(w, _)| w == id)) else { continue };
-            for s in self.store.own_covers(&cf.author) {
-                if self.store.get(&s).is_some() && self.named(&s.0).any(|n| n == *id) {
-                    out.insert(s.0);
-                }
-            }
+        for (_, it) in parts.iter().filter_map(|id| p.part(id)).filter(|x| x.1.list.is_some()) {
+            out.extend(self.store.own_covers(&it.author).into_iter().map(|w| w.0).filter(|c| it.names(c)));
         }
         out
     }
 
-    /// The deltas `ch` reaches (`Changed`), and those an addendum among them lists.
+    /// The deltas `ch` reaches (`Changed`), and those a vouch among them names.
     pub(super) fn reached(&self, ch: &Changed) -> BTreeSet<WriteId> {
         let mut out: BTreeSet<WriteId> = ch.parts.iter().filter(|id| self.store.get(id).is_some()).copied().collect();
         for (e, k) in &ch.grants {
@@ -630,14 +491,11 @@ impl<S: Store> Facts<S> {
         for (e, k) in &ch.cuts {
             out.extend(self.store.through(e, Bound::Unbounded, Bound::Included(*k)));
         }
-        for e in &ch.regrant {
-            out.extend(self.store.through(e, Bound::Unbounded, Bound::Unbounded));
-        }
         for c in &ch.named {
             out.extend(self.store.of_commit(c, None));
         }
-        let listed = out.iter().filter_map(|id| self.store.get(id)).filter(|f| self.is_addendum(f)).flat_map(|f| f.class.listed().flat_map(|c| self.targets(c, f.on)).collect::<Vec<_>>());
-        let listed: Vec<WriteId> = listed.collect();
+        let lists = out.iter().filter_map(|id| self.store.get(id)).filter_map(|f| if let FactClass::Vouch(l) = f.class { Some((l, f.on)) } else { None });
+        let listed: Vec<WriteId> = lists.flat_map(|(l, on)| l.commits().iter().flat_map(|c| self.targets(c, on)).collect::<Vec<_>>()).collect();
         out.extend(listed);
         out
     }
@@ -658,21 +516,13 @@ impl<S: Store> Facts<S> {
     }
 }
 
-/// Who names a commit in a list.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Namer {
-    Write(WriteId),
-    Addendum(WriteId),
-}
-
 /// What `Facts::take` found, or `Facts::forget` let go.
 #[derive(Default)]
 pub(super) struct Taken {
     /// The role commits taken.
     pub role: Vec<CommitId>,
     pub deltas: Vec<WriteId>,
-    /// Commits whose namers changed: listed by an addendum or a frontier that went or was read
-    /// further.
+    /// Commits named by a list that came or went.
     pub listed: BTreeSet<CommitId>,
     /// The snapshots taken or forgotten, and those that came to carry a commit or stopped, each
     /// with the commits concerned.

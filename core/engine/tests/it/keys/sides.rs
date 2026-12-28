@@ -326,7 +326,7 @@ fn a_node_with_no_side_vouches_once_it_takes_one() {
     w.nodes[2].engine.end_batch().unwrap();
     assert!(w.made_by(2, |w| w.nodes[2].engine.passes_in_flight(&BTreeSet::new()).unwrap()).is_empty());
     let said = w.made_by(2, |w| w.sides(2, 0));
-    assert!(said.iter().any(|x| CommitBlob::decode(&x.bytes).unwrap().header.aspects.iter().any(|a| a.ak.as_str() == "addenda.0")), "{said:?}");
+    assert!(said.iter().any(|x| CommitBlob::decode(&x.bytes).unwrap().header.aspects.iter().any(|a| a.ak.as_str() == "vouches.0")), "{said:?}");
     // dropped as invalid, it comes again once vouched for
     for x in [&zero, &seen, &said, &seen] {
         w.hears_of(4, x);
@@ -565,6 +565,7 @@ fn a_grant_that_changes_nothing_writes_nothing() {
 /// reads it.
 fn lowered_and_raised() -> (World, Vec<CommitId>) {
     let mut w = World::new(3);
+    w.nodes[1].clock.advance(10_000);
     w.make(&["t"]);
     w.given(&[("t", "#2", Read), ("t", "#1", Write)]);
     let of_t = |w: &World| w.nodes[1].engine.commit_ids().into_iter().filter(|c| w.nodes[1].engine.header(c).is_some_and(|h| h.kind.is_role() && h.author == w.node(0) && h.things().contains(&w.things["t"]))).collect::<Vec<_>>();
@@ -601,6 +602,8 @@ fn a_thing_left_with_no_current_key_gets_one() {
     let mut m = Mutation::new();
     m.op(t, &ct::ROLES, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(osis_schema::Codec::to_value(&zero))], op: osis_crdt::Op::Put(osis_schema::Codec::to_value(&grant(Read))) }).unwrap();
     m.frontier(osis_perm::Frontier::new(list));
+    // dated before its own node heard of the lowering, which else would vouch for it
+    m.dated(all.iter().map(|c| w.nodes[1].engine.header(c).unwrap().ts).max().map(|ts| osis_base::Ts::from_u64(ts.to_u64() + 1).unwrap()).unwrap());
     w.nodes[1].engine.commit_hostile(m).unwrap().unwrap();
     w.tell();
     let stand = |w: &World| w.nodes[1].engine.keys_stand(&t);

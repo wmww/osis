@@ -247,7 +247,12 @@ impl Mutation {
         self
     }
 
-    /// The frontier of an explicit lowering (role flows).
+    /// Stamps it `ts`, not now: a leave by which a party gives way (`Engine::give_way`), or what a hostile one dates back.
+    pub fn dated(&mut self, ts: Ts) -> &mut Self {
+        self.ts = Some(ts);
+        self
+    }
+    /// The list of an explicit lowering or a vouch (role flows).
     pub fn frontier(&mut self, f: osis_perm::Frontier) -> &mut Self {
         self.frontier = Some(f);
         self

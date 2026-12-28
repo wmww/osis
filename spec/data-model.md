@@ -120,7 +120,7 @@ A value too large to sit in a delta is a tree of blobs, and a link stands in its
 
 - Core aspects are durable, and `notification~0` is the one signal among them.
 - A core aspect names a thing by a weak, but `holds.0` holds refs. The zero tid in `roles.0` names the public (spec/permissions.md §1).
-- **Role aspects** are `roles.0`, `keys.0`, `secrets.0` and `actor.0`: their writes go in role commits (spec/commits.md §2). They, `addenda.0` and `purge.0` have fixed retention (spec/history.md §2 Fixed retention).
+- **Role aspects** are `roles.0`, `keys.0`, `secrets.0`, `actor.0` and `vouches.0`: their writes go in role commits (spec/commits.md §2). They and `purge.0` have fixed retention (spec/history.md §2 Fixed retention).
 - A grant in `roles.0` is keyed by its actor: a weak naming a thing, or a 32-byte blob, a key actor's ID. It holds the role, the may-grant flag (`may_grant`), optionally `floor` and, for a key actor only and always, its public keys (`keys`) (spec/permissions.md §2).
 
 | aspect | owner |
@@ -129,7 +129,7 @@ A value too large to sit in a delta is a tree of blobs, and a link stands in its
 | `name.0`, `body.0` | content any app uses |
 | `holds.0`, `tag.0` | §8 |
 | `roles.0` | reads as what the role timeline gives in the end, key actors included (spec/permissions.md §1, §2, spec/validity.md §1.6), not as the join of its deltas |
-| `addenda.0` | spec/validity.md §2.3 Addenda; read per delta, never as state, and never compacted |
+| `vouches.0` | a set that a vouch adds one element to, the commit ID of the lowering its commit's list speaks against (spec/validity.md §1.7 Words); read per delta, never as state |
 | `keys.0`, `secrets.0` | spec/keys.md §1, §3, §7, layouts spec/wire.md §7; only added to, and read per delta, never as state |
 | `actor.0` | whether the thing is an actor, spec/permissions.md §1.1 |
 | `dial.0` | each node's dial entry by node root, each node writing its own (spec/sync-set.md §1, spec/sync-opens.md §1) |

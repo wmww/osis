@@ -323,6 +323,8 @@ pub fn tiny_trace(w: &World) -> String {
             s += &format!("  {i}: {}{by} ts {}{part}{at}: {} := {what} listing {:?}\n", name(&c.author), c.ts, name(holder), frontier.iter().collect::<Vec<_>>());
         } else if matches!(c.kind, Kind::Content) {
             s += &format!("  {i}: {}{by} ts {}{at}: content\n", name(&c.author), c.ts);
+        } else {
+            s += &format!("  {i}: {}{by} ts {}{at}: {:?}\n", name(&c.author), c.ts, c.kind);
         }
     }
     s

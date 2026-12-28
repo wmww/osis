@@ -33,23 +33,12 @@ fn an_admins(w: &mut World, rng: &mut Rng, people: usize, from: usize) {
 }
 
 /// Whether each part of `new` falls where the rest is read as `on`, and by what `v` trusts alone.
-fn fall(w: &World, r: &Rules, v: &View, on: &Words, new: &Set) -> (bool, bool) {
-    let b = case_of(w, r, v);
-    let mut fixed = vec![None; b.case.needs.len()];
-    for (k, i) in b.ids.iter().enumerate() {
-        if let Some([gives, takes]) = on.get(i).filter(|_| !new.contains(i)) {
-            fixed[b.word[k]] = Some(takes.0);
-            fixed[b.act[k]] = Some(gives.0);
-        }
-    }
-    let trusted: BTreeSet<usize> = b.ids.iter().zip(&b.word).filter(|x| v.trust.contains(x.0)).map(|x| *x.1).collect();
-    let (high, up) = (b.case.known(&fixed, &mut 0).high, b.case.stands(&|x| trusted.contains(&x), &vec![None; fixed.len()]));
-    let none = |on: &[bool]| b.ids.iter().enumerate().filter(|(_, i)| new.contains(i)).all(|(k, _)| !on[b.act[k]] && !on[b.word[k]]);
-    (none(&high), none(&up))
+fn fall(w: &World, r: &Rules, v: &View, on: &Verdicts, new: &Set) -> (bool, bool) {
+    (falls_by(w, r, &v.held, on, new), taken_by(w, r, &v.held, &v.trust, new))
 }
 
 /// What `i` is read as; one that could not have applied, as fallen.
-fn word(on: &Words, i: Id) -> [(bool, bool); 2] {
+fn word(on: &Verdicts, i: Id) -> [(bool, bool); 2] {
     on.get(&i).copied().unwrap_or_default()
 }
 

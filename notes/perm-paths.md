@@ -12,7 +12,8 @@ The rules: spec/validity.md §1, §2, §5, spec/permissions.md. Why: notes/studi
 | `paths/could.rs` | what could have applied; a part that could not has no act |
 | `paths/judge.rs` | a `Reading`: verdicts, settling, loops, and keeping it |
 | `paths/look.rs` | a reading asked: what a grant gives when, and the clauses content shares |
-| `paths/content.rs` | deltas, lists, addenda, snapshots, who may purge |
+| `paths/content.rs` | deltas, snapshots, who may purge |
+| `paths/vouch.rs` | what fell to a lowering, what of it a node may vouch for, what keeps a grant |
 | `paths/mod.rs` | `Paths`: the two readings, the trust set, forks, `Changed` |
 | `timeline.rs` | grants, effective roles, tenures over it |
 
@@ -33,6 +34,15 @@ Ranks are what makes stopping early right: two acts that each hold the other up 
 **New acts that move nothing are taken in as they are** (`Reading::takes_in`): those no held act reads, and those that all fall by a reading whose every standing taking is trusted (proved in the study). Without that a revoked admin has everything under whom they strike read again by each act anybody makes.
 
 **Trust** is moved by the caller at the end of a batch (`trust_what_stands`), never within one. It is the takings that stand, no others. Only `answers()`, those undecided in the open reading, need keeping on disk.
+
+## Words
+- **A vouch is an item with no act**, at the start of its `ts`. A **word** (a list's or a vouch's, for one act) is no act either but a question asked of a reading (`Reading::said`, `keeps`). It goes forward in time, so it ends. Each is answered once per question (`Told`), or many revokes naming one act would make it exponential.
+- **What strikes a list's own lowering asks after no word of that list**, read as a strike is. Without it a vouch a revoked admin made up moves a node's side.
+- **Acts can hold each other up**, as a vouch is later than the act it is for. So `Reading::standing` is a least fixpoint, and what only holds itself up falls (`unfounded`).
+- A giving, taking or vouch is read by all that the lists and vouches resting on its grant name (`Parts::spoken`).
+
+## Falls read either way
+A taking that no side can hold falls (spec/validity.md §1.5, 3), but trust is asked first. The open reading trusts nothing, so the node's own opens again each loop settled so in which it trusts a taking (`Reading::doubted`), and what hangs on it. So what stands in the open reading need not stand in the node's own. Such a loop is listed as a fork only where the two read it apart.
 
 ## What it costs
 Counted at n and 10n in `core/perm/tests/it/paths/counts.rs`, in parts read.

@@ -91,7 +91,7 @@ pub enum Hold {
     /// Every delta of it dropped (as covered, expired or purged), with what it keeps.
     Dropped(Dropped),
     /// None of its deltas held here: a part that may still arrive late, or never, or one dropped
-    /// under a cover since turned invalid (`retention::drops`) (spec/validity.md §2.6: a
+    /// under a cover since turned invalid (`retention::drops`) (spec/validity.md §2.4: a
     /// snapshot's copies of their writes count).
     Missing(Missing),
 }
@@ -520,15 +520,6 @@ pub struct Indexes {
     /// What each held `retention^.0` delta of a thing reading as a setting says, in key order,
     /// valid or not (spec/history.md §3 The setting; `validity::setting_now` reads the current one).
     pub retention: Sole<crate::apply::validity::Setting, JNested<Tid, Point, Arc<osis_schema::core_types::RetentionSetting>>>,
-    /// Every held `addenda.0` delta (spec/validity.md §2.3, Addenda), by (thing, commit):
-    /// its author's write whether its body is held or not, with the entries its body says while
-    /// held (`validity::note_addenda`, `validity::forget_addendum_body`).
-    pub addenda: JMap<(Tid, CommitId), Arc<crate::apply::validity::Addendum>>,
-    /// `addenda` by the removal an entry is keyed by: (thing, addendum commit).
-    pub addenda_keyed: JSetMap<CommitId, (Tid, CommitId)>,
-    /// What each held removal gathers (`flows::addenda::Gathered`), as the gather table last
-    /// judged it (`Tables::addenda`), read by its decide (`Core::addenda_owed`). Memory only.
-    pub addenda_gathered: Sole<crate::flows::addenda::Gathering, JMap<CommitId, Arc<crate::flows::addenda::Gathered>>> = apart,
     /// Retained copies, each by the actors it hangs on (`keys::lost`).
     pub kept: Facts<crate::keys::lost::Retained>,
     /// Per commit, the parts with a kept references row (`refs::kept`, its `PARTS` rows): source,
@@ -552,8 +543,8 @@ pub enum Step {
     Part,
     /// One write owed of a thing's keys (`keys::act::finish`).
     Keys,
-    /// The addenda one removal owes written (`flows::addenda::write_owed`).
-    Addenda,
+    /// The vouches owed on one thing written (`flows::vouches::write_owed`).
+    Vouches,
     /// One purge-on-replace cover written (`retention::replace`).
     Cover,
     /// One owed re-snapshot written (`retention::resnapshots`).
@@ -613,7 +604,7 @@ pub struct Core {
     pub(crate) work: work::Work,
     /// What the keys owed are judged by.
     pub(crate) duties: crate::keys::act::Duties,
-    /// What the role flows keep: secrets and boxes read, link keys, addenda owed.
+    /// What the role flows keep: secrets and boxes read, link keys.
     pub(crate) flows: crate::flows::Kept,
     /// What each unit carries, as derived.
     pub(crate) units: crate::per_unit::Carried,
@@ -625,9 +616,9 @@ pub struct Core {
     pub(crate) asked: crate::waits::Kept,
     /// The tables that take waiting copies in.
     pub(crate) applying: crate::apply::Kept,
-    /// What each gathered removal owes at this node and may write now (`flows::addenda::Decides`),
-    /// followed: settled at each transaction's end that moved what it read.
-    pub(crate) addenda_owed: crate::flows::addenda::Decides,
+    /// What this node may owe a vouch for on each thing (`flows::vouches::Owed`), followed: settled at each transaction's end
+    /// that moved what it read.
+    pub(crate) vouches: crate::flows::vouches::Owed,
     /// The pend table (`pend`), its subjects the pending set's keys; out only while it
     /// judges (`pend::due`).
     pub(crate) pend: Option<crate::apply::pend::Table>,
@@ -785,13 +776,6 @@ impl Core {
     /// only for those upstream of a changed grant's holder or a new record, and only down from
     /// its target or that record; what is below a new record has a new record chain.
     pub(crate) fn timelines_changed(&mut self, c: osis_perm::Changed) {
-        // the deltas new in the walk, by the hops they are stated through and their receipt
-        // (`held::Timelines::stated_to`): one not held as a commit here at receipt 0, in every window
-        for w in &c.walk.parts {
-            let Some((hops, _)) = self.timelines.paths().rests(w) else { continue };
-            let got = self.ix.commits.get(&w.0).map_or(0, |m| m.received.0);
-            self.timelines.stated_came(w.0, &hops, got);
-        }
         // the commits whose walk verdicts may have moved (`held::Timelines::verdicts`): a grant
         // write that is new or whose status moved, with its commit's other parts (a may-grant
         // grant's boxes rest on how it applies, `validity::Judge::by_path`); an un-making whose
@@ -799,7 +783,9 @@ impl Core {
         // change reaches (`osis_perm::paths::Changed`)
         let ops: BTreeSet<CommitId> = c.ops.iter().map(|w| w.0).collect();
         let unmakings = c.walk.parts.iter().filter(|w| self.ix.commits.get(&w.0).is_some_and(|m| m.header.aspects.get(w.1 as usize).is_some_and(|a| crate::apply::validity::unmaking(&self.st, &w.0, a)))).map(|w| w.0);
-        let moved: BTreeSet<CommitId> = ops.iter().copied().chain(unmakings).chain(c.reached.iter().map(|w| w.0)).collect();
+        // and the role commits resting on a grant whose lowerings moved: what strikes one already fallen
+        let struck = c.walk.cuts.keys().flat_map(|(a, t)| self.timelines.paths().acts_resting(a, t));
+        let moved: BTreeSet<CommitId> = ops.iter().copied().chain(unmakings).chain(c.reached.iter().map(|w| w.0)).chain(struck).collect();
         self.timelines.verdicts_moved(moved.into_iter());
     }
 
@@ -1034,7 +1020,7 @@ impl Core {
 
             applying: Default::default(),
             work: Default::default(),
-            addenda_owed: Default::default(),
+            vouches: Default::default(),
             pend: None,
             faults: Default::default(),
             #[cfg(debug_assertions)]
@@ -1213,10 +1199,10 @@ pub(crate) fn sound<T>(reads: &osis_store::Reads, r: Result<T>) -> Result<T> {
 /// The transaction's end, steps 1 and 2 (notes/engine.md): the flows while their writes bring
 /// things into the node closure.
 fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
-    // explicit lowerings applied get this node's addenda (spec/validity.md §2.4 Writing addenda),
+    // what fell to a lowering and this node had in time gets its vouch (spec/validity.md §1.8),
     // on what the node closure holds as this transaction leaves it (a node writes only
     // what it holds, spec/sync-set.md §2 Writing). The flows' own writes may bring
-    // things into the node closure (an addendum makes the content it vouches for
+    // things into the node closure (a vouch makes the content it names
     // valid, strongs included): what waits for them joins and the flows run again,
     // until nothing enters.
     let mut flows = osis_base::loop_guard::LoopGuard::new("Engine::run (the flows' writes bringing things into the node closure)");
@@ -1244,7 +1230,7 @@ fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         }
         // a commit pends only while carried (spec/commits.md §4 Pending storage)
         r = then(r, || crate::apply::carriers::settle(tx));
-        r = then(r, || crate::flows::addenda::write_owed(tx));
+        r = then(r, || crate::flows::vouches::write_owed(tx));
         r = then(r, || crate::closure::settle(tx));
         if r.is_err() || !crate::closure::entering(tx) {
             break;
@@ -1262,8 +1248,8 @@ fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
 /// asks and covers; then destructions and what nothing held needs any more.
 fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     // the drop table's acts (`retention::drops`): a body judged invalid goes at the end of the
-    // transaction that judged it (spec/history.md §10 Invalid), after this node's addenda vouched
-    // for what they list, and a drop no reason holds any more is fetched again; a memory
+    // transaction that judged it (spec/history.md §10 Invalid), after this node vouched
+    // for what it had in time, and a drop no reason holds any more is fetched again; a memory
     // transaction acts on memory parts only
     r = then(r, || crate::retention::drops::settle(tx));
     // each history cursor where its verdict stands, made or gone as its aspect turns dated or not

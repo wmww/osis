@@ -26,7 +26,7 @@ The engine calls nothing of sync's: no hook or callback. Sync reads it through `
 **The writer step's end** (`Engine::step_end`) runs the acts that need a transaction of their own, while any is due, whatever entry point began the step. No entry point settles by hand.
 
 ## Own writes
-A commit the node writes unasked (an addendum, a cover, a rotation it owes) is written only at the end of an input: a batch of deliveries, or a whole writer step. Partway through, the verdicts are judged but acts that write wait. Otherwise what a node writes would depend on how its input was cut up. A failure of such a write is reported and stays due, and never fails the transaction.
+A commit the node writes unasked (a vouch, a cover, a rotation it owes) is written only at the end of an input: a batch of deliveries, or a whole writer step. Partway through, the verdicts are judged but acts that write wait. Otherwise what a node writes would depend on how its input was cut up. A failure of such a write is reported and stays due, and never fails the transaction.
 
 ## Where state lives
 A fact or derived value is a private field of the module that owns it, and other modules go through its functions.

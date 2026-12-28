@@ -534,11 +534,6 @@ pub struct Timelines {
     /// Every actor's role on a thing on the current grants (`osis_perm::Timeline::roles_on_now`)
     /// walked since a grant or record into what it reaches changed.
     roles: Now<Tid, Arc<BTreeMap<Actor, Role>>>,
-    /// The held commits with deltas in the walk, each with the hops they are stated through and
-    /// its receipt (`stated_to`).
-    stated_by: OrdMap<CommitId, Arc<BTreeSet<Stated>>>,
-    /// Per hop and receipt, the commits of `stated_by` there.
-    stated_at: OrdMap<Stated, u32>,
     /// Per grant, the places of its history stamped present (`history_to`): each `ts` a change
     /// stamped where an applied write held it, kept until one no longer does (`placed`).
     placed: OrdSet<Placed>,
@@ -547,15 +542,9 @@ pub struct Timelines {
 /// A grant (actor, target) and a place (`ts`) of its history (`Timelines::placed`).
 type Placed = ((Actor, Tid), u64);
 
-/// A hop (actor, target) and a receipt (wall-clock ms) a held delta is stated through
-/// (`Timelines::stated_to`).
-type Stated = ((Actor, Tid), u64);
-
 /// A point `Timelines::restore` puts the timeline back to.
 pub(crate) struct TlMark {
     of: osis_perm::Timeline,
-    stated_by: OrdMap<CommitId, Arc<BTreeSet<Stated>>>,
-    stated_at: OrdMap<Stated, u32>,
     placed: OrdSet<Placed>,
     changes: u64,
 }
@@ -620,9 +609,6 @@ struct TlStamps {
     verdicts: Stamps,
     /// Each grant's history by key `ts` (`Timelines::history_to`), ordered range stamps.
     history: Stamps,
-    /// The held deltas stated through each hop by receipt (`Timelines::stated_to`), ordered
-    /// range stamps.
-    stated: Stamps,
 }
 
 impl Default for TlStamps {
@@ -637,7 +623,6 @@ impl Default for TlStamps {
             unsettled: Stamps::named("timelines: unsettled").restored(),
             verdicts: Stamps::named("timelines: verdicts").restored(),
             history: Stamps::named("timelines: history").restored(),
-            stated: Stamps::named("timelines: stated").restored(),
         }
     }
 }
@@ -655,8 +640,8 @@ impl TlStamps {
             Read::Verdicts(_) => &self.verdicts,
         }
     }
-    fn all(&self) -> [&Stamps; 10] {
-        [&self.whole, &self.into, &self.held, &self.things, &self.known, &self.closed, &self.unsettled, &self.verdicts, &self.history, &self.stated]
+    fn all(&self) -> [&Stamps; 9] {
+        [&self.whole, &self.into, &self.held, &self.things, &self.known, &self.closed, &self.unsettled, &self.verdicts, &self.history]
     }
     fn read(&self, r: &Read) {
         self.of(r).read(r);
@@ -873,53 +858,13 @@ impl Timelines {
     }
 
     /// The timeline for the history of grant `e` (actor, target) up to and at key `ts`: which of
-    /// its writes there apply and what each found (`Timeline::is_applied`, `Timeline::cuts`), with
+    /// its writes there apply and what each found (`Timeline::is_applied`), with
     /// the record grant of its target. Read as a range of its keys (`Stamps::read_range`): a
     /// change of its history at a later key moves nothing here.
     pub fn history_to(&self, e: &(Actor, Tid), ts: osis_base::Ts) -> &osis_perm::Timeline {
         self.stamps.history.read_range(e, 0, ts.to_u64());
         self.stamps.history.read(&Record(e.1));
         &self.of
-    }
-
-    /// The held deltas stated through hop `e` (`osis_perm::paths::Paths::along`) received at
-    /// or before `ms` (wall clock), as a range by receipt: one received later moves nothing
-    /// here. The facts of each (its header, its stated path, its receipt) are its commit's own.
-    pub fn stated_to(&self, e: &(Actor, Tid), ms: u64) -> BTreeSet<CommitId> {
-        self.stamps.stated.read_range(e, 0, ms);
-        self.of.paths().along(&e.0, &e.1)
-    }
-
-    /// Commit `id`'s deltas came into the walk stated through `hops`, received at `ms`
-    /// (`stated_to`).
-    pub(crate) fn stated_came(&mut self, id: CommitId, hops: &[(Actor, Tid)], ms: u64) {
-        let mut set = self.stated_by.get(&id).map(|s| (**s).clone()).unwrap_or_default();
-        for e in hops {
-            if set.insert((*e, ms)) {
-                self.changes += 1;
-                *self.stated_at.entry((*e, ms)).or_default() += 1;
-                self.stamps.stated.wrote_at(e, ms, |_, _| false);
-            }
-        }
-        self.stated_by.insert(id, Arc::new(set));
-    }
-
-
-
-    /// Commit `id` left the held set: its deltas leave `stated_to`, and the stamps of a range of
-    /// receipts no delta holds any more go (`Stamps::wrote_at`).
-    pub(crate) fn stated_went(&mut self, id: &CommitId) {
-        let Some(set) = self.stated_by.remove(id) else { return };
-        self.changes += 1;
-        for (e, ms) in set.iter() {
-            let left = self.stated_at.get(&(*e, *ms)).map_or(0, |n| n.saturating_sub(1));
-            match left {
-                0 => self.stated_at.remove(&(*e, *ms)),
-                n => self.stated_at.insert((*e, *ms), n),
-            };
-            let at = &self.stated_at;
-            self.stamps.stated.wrote_at(e, *ms, |lo, hi| at.range((*e, lo)..=(*e, hi)).next().is_none());
-        }
     }
 
     /// The walk's verdicts on `ids`' parts moved (`verdicts`).
@@ -1030,7 +975,7 @@ impl Timelines {
         // the whole of it as role state: a delta coming or going moves no grant write's
         // standing and no grant (what reads a delta's verdict is judged again by `Changed::reached`)
         let w = &c.walk;
-        if !c.ops.is_empty() || !c.created.is_empty() || !c.held.is_empty() || !w.grants.is_empty() || !w.cuts.is_empty() || !w.regrant.is_empty() {
+        if !c.ops.is_empty() || !c.created.is_empty() || !c.held.is_empty() || !w.grants.is_empty() || !w.cuts.is_empty() {
             self.stamps.wrote(&Read::Whole, true);
         }
         // an answer moves only where a changed thing reaches its thing: a grant or record into
@@ -1122,7 +1067,7 @@ impl Timelines {
 
     /// A point to put the timeline back to (`restore`): a clone of what it holds.
     pub(crate) fn mark(&self) -> TlMark {
-        TlMark { of: self.of.clone(), stated_by: self.stated_by.clone(), stated_at: self.stated_at.clone(), placed: self.placed.clone(), changes: self.changes }
+        TlMark { of: self.of.clone(), placed: self.placed.clone(), changes: self.changes }
     }
 
     /// Puts back the timeline of mark `m` (the held set put back beside it, `Held::restore`),
@@ -1132,7 +1077,7 @@ impl Timelines {
         if m.changes == self.changes {
             return;
         }
-        (self.of, self.stated_by, self.stated_at, self.placed, self.changes) = (m.of, m.stated_by, m.stated_at, m.placed, m.changes);
+        (self.of, self.placed, self.changes) = (m.of, m.placed, m.changes);
         self.ways.clear();
         self.roles.clear();
     }

@@ -29,12 +29,12 @@ fn a_commit_on_a_thing_let_go_keeps_its_other_parts() {
     check(&h, |n| assert!(n.lists("here") && !n.has("note")));
 }
 
-// spec/commits.md §4 Judged again: a write on a thing waits until the strong to it stands.
+// spec/commits.md §4 Judged again: a write on a thing waits until the strong to it stands, here by B's vouch.
 #[test]
 fn a_write_on_a_thing_waits_for_the_strong_to_it() {
     let h = play(&[A.grants(C, Role::Admin), apart(C), C.mints("note"), C.sets("text").on("note"), A.removes(C), meet()]);
     check(&h, |n| assert!(!n.has("note")));
-    let h = play(&[A.grants(C, Role::Admin), apart(C), C.mints("note"), C.sets("text").on("note"), A.removes(C), meet(), A.grants(C, Role::Write)]);
+    let h = play(&[A.grants(C, Role::Admin), apart(A), C.mints("note"), C.sets("text").on("note"), A.removes(C), meet()]);
     check(&h, |n| assert_eq!(n.read_on("note").as_deref(), Some("text")));
 }
 

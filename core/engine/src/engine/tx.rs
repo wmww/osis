@@ -546,11 +546,6 @@ impl Tx<'_> {
                 }
             }
         }
-        // likewise what an addendum says (`validity::note_addenda` read it from the body)
-        if meta.view.aspects.iter().any(|a| osis_schema::core_types::is_addenda(a.ak.as_str())) {
-            let p = crate::apply::validity::AddendaParts::from_index(self.core, id, &meta.view.aspects);
-            index::put_addenda(self, id, &p, shred)?;
-        }
         Ok(())
     }
 
@@ -560,8 +555,7 @@ impl Tx<'_> {
         self.txn.remove_local(&records::commit_key(id), Shred::Yes)?;
         crate::apply::remove_page_index(self, id, None)?;
         crate::per_unit::opened::forget(self, id);
-        index::remove_perm(self, id)?;
-        index::remove_addenda(self, id)
+        index::remove_perm(self, id)
     }
 
     /// The blob of the stored record of commit `id`, decoded once per write of the record

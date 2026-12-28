@@ -49,7 +49,7 @@ Each modelled by a hand world with a control (`loops/tests/features.rs`) and in 
 - **Closes**: a close strikes every later act through the closed thing, on whatever grant, also one given after it.
 - **Makings**: a thing's grants count from a making that could have applied, which need not stand. If it had to, revoking the admin who made an account an actor would take every role of that account.
 
-**Content** is judged by the same sentence, needing write. Three clauses stay its own: addenda, a path granted again, snapshots.
+**Content** is judged by the same sentence, needing write. Two clauses stay its own: a path granted again, and snapshots.
 
 ## What users lose
 - **Two revokes of one admin keep only what both name**, without vouching. Alice had Bob's grant of Erin and Carol had not: Erin falls, with no fork, whoever was first.

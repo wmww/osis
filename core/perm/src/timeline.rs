@@ -29,7 +29,7 @@ pub struct Held {
     /// queries, along the path the commit states for its target, the frontier naming commits
     /// whole.
     pub role: Option<Arc<RoleCommit>>,
-    /// The held snapshots' deltas carrying copies of its writes (spec/validity.md §2.6
+    /// The held snapshots' deltas carrying copies of its writes (spec/validity.md §2.4
     /// Copies). A snapshot's own part lists the commits it carries among those held
     /// (`DeltaClass::Snapshot`): the two say the same of every pair held.
     pub carriers: Vec<WriteId>,
@@ -464,11 +464,6 @@ impl<S: Store> Timeline<S> {
     /// `is_applied`, read as `side`.
     pub fn applies_as(&self, w: &WriteId, side: Side) -> bool {
         self.part_of(w).is_some_and(|p| self.paths.applies_as(&p, side))
-    }
-
-    /// Whether grant write `w` is a cut below `role` (`Paths::cuts`).
-    pub fn cuts(&self, w: &WriteId, role: Role) -> bool {
-        self.part_of(w).is_some_and(|p| self.paths.cuts(&p, role))
     }
 
     /// `Paths::cut_by` of grant write `w`.

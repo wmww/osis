@@ -143,9 +143,6 @@ fn unreceive(tx: &mut Tx<'_>, id: &CommitId, ais: &BTreeSet<usize>, rest: Option
         if m.stripped(ai) {
             super::leftover::remove(tx, &a.tid, &a.ak, id, ai)?;
         }
-        if osis_schema::core_types::is_addenda(a.ak.as_str()) {
-            crate::apply::validity::forget_addendum_body(tx.core, id, &a.tid);
-        }
         if a.ak.as_str() == osis_commit::retention::RETENTION {
             crate::apply::validity::forget_setting(tx.core, &a.tid, id);
         }

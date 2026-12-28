@@ -10,8 +10,10 @@
 //! Invariant: what stays settled has its reasons among what stays settled, in rank order, so it is as settling
 //! everything afresh would have it (`tests/it/paths/live.rs`).
 
-use super::parts::{giving, slot, taking, Act, Key, Need, Parts, Slot, ADMIN, E, END, FIRST};
+use super::parts::{giving, slot, taking, Act, Item, Key, Need, Parts, Slot, ADMIN, E, END, FIRST};
 use osis_base::flat::{Map, Set, SetMap};
+use osis_base::{CommitId, Role, Tid};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -38,18 +40,153 @@ pub(super) trait Sight {
     }
 }
 
-struct By<H, K>(H, K, bool);
+/// A `Sight` that words are asked of.
+pub(super) trait Hears: Sight {
+    /// Whether vouch `v` may speak for what `x` is.
+    fn heeds(&self, _v: Slot, _x: &Asks<'_>) -> bool {
+        true
+    }
+    /// How the words of what may strike a list's own lowering are read: as a strike is. None: each stands.
+    fn other(&self) -> Option<Box<dyn Hears + '_>>;
+    /// The words answered so far, or an act the same two questions would be asked of again for each lowering.
+    fn told(&self) -> &Told;
+}
 
-impl<H: Fn(Act) -> bool, K: Fn(Act) -> bool> Sight for By<H, K> {
+/// Per part that speaks, and commit and thing it speaks for, whether that word stands.
+pub(super) type Told = RefCell<BTreeMap<(Slot, CommitId, Tid), bool>>;
+
+/// A set of acts: those that help, or those that strike.
+type Acts<'a> = &'a dyn Fn(Act) -> bool;
+
+/// Whether a vouch may speak for what asks.
+type Heeds<'a> = &'a dyn Fn(Slot, &Asks<'_>) -> bool;
+
+/// Acts that stand, and acts that may: what helps on the one side strikes on the other.
+pub(super) struct Two<'a> {
+    up: Acts<'a>,
+    may: Acts<'a>,
+    all: bool,
+    one: &'a [Act],
+    /// Of what is read as may be, and as surely.
+    told: (Told, Told),
+}
+
+/// `Two` read as helps what is asked (`.1`), or as hinders it.
+pub(super) struct Read<'a>(&'a Two<'a>, bool);
+
+impl<'a> Two<'a> {
+    pub fn new(up: Acts<'a>, may: Acts<'a>, all: bool, one: &'a [Act]) -> Two<'a> {
+        Two { up, may, all, one, told: Default::default() }
+    }
+    pub fn sure(&'a self) -> Read<'a> {
+        Read(self, false)
+    }
+    pub fn may(&'a self) -> Read<'a> {
+        Read(self, true)
+    }
+}
+
+impl Sight for Read<'_> {
     fn helps(&self, a: Act) -> bool {
-        (self.0)(a)
+        if self.1 { (self.0.may)(a) } else { (self.0.up)(a) }
     }
     fn strikes(&self, a: Act) -> bool {
-        (self.1)(a)
+        if self.1 { (self.0.up)(a) } else { (self.0.may)(a) }
     }
     fn fallen(&self) -> bool {
-        self.2
+        self.0.all
     }
+    fn sure_of(&self, cuts: &[Act]) -> bool {
+        self.1 && !self.0.one.is_empty() && self.0.one.iter().all(|a| cuts.contains(a))
+    }
+}
+
+impl Hears for Read<'_> {
+    fn other(&self) -> Option<Box<dyn Hears + '_>> {
+        Some(Box::new(Read(self.0, !self.1)))
+    }
+    fn told(&self) -> &Told {
+        if self.1 { &self.0.told.0 } else { &self.0.told.1 }
+    }
+}
+
+/// Acts read each its own way, the rest as `other` says.
+struct By<'a> {
+    helps: Acts<'a>,
+    strikes: Acts<'a>,
+    heeds: Option<Heeds<'a>>,
+    other: Option<&'a dyn Hears>,
+    told: Told,
+}
+
+impl Sight for By<'_> {
+    fn helps(&self, a: Act) -> bool {
+        (self.helps)(a)
+    }
+    fn strikes(&self, a: Act) -> bool {
+        (self.strikes)(a)
+    }
+    fn fallen(&self) -> bool {
+        true
+    }
+}
+
+impl Hears for By<'_> {
+    fn heeds(&self, v: Slot, x: &Asks<'_>) -> bool {
+        self.heeds.is_none_or(|f| f(v, x))
+    }
+    fn other(&self) -> Option<Box<dyn Hears + '_>> {
+        self.other.map(|o| Box::new(o) as Box<dyn Hears + '_>)
+    }
+    fn told(&self) -> &Told {
+        &self.told
+    }
+}
+
+impl Sight for &dyn Hears {
+    fn helps(&self, a: Act) -> bool {
+        (**self).helps(a)
+    }
+    fn strikes(&self, a: Act) -> bool {
+        (**self).strikes(a)
+    }
+    fn fallen(&self) -> bool {
+        (**self).fallen()
+    }
+    fn sure_of(&self, cuts: &[Act]) -> bool {
+        (**self).sure_of(cuts)
+    }
+}
+
+impl Hears for &dyn Hears {
+    fn heeds(&self, v: Slot, x: &Asks<'_>) -> bool {
+        (**self).heeds(v, x)
+    }
+    fn other(&self) -> Option<Box<dyn Hears + '_>> {
+        (**self).other()
+    }
+    fn told(&self) -> &Told {
+        (**self).told()
+    }
+}
+
+/// What a word is asked for (spec/validity.md §1.7).
+pub(super) struct Asks<'a> {
+    /// The commits by which a list names it: its own, first, and those of the snapshots carrying it.
+    pub names: &'a [CommitId],
+    pub on: Tid,
+    pub role: Role,
+    pub class: Class,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Class {
+    /// An act or a purge request: each word falls to a later lowering of its writer against which none stands for the same.
+    Asked,
+    /// Other content: a list's word is for good, a vouch's falls with the vouch.
+    Kept,
+    /// A vouch or a snapshot, for which no vouch speaks.
+    Listed,
 }
 
 #[derive(Clone, Default)]
@@ -57,15 +194,33 @@ pub(super) struct Reading {
     /// Per settled act, whether it stands, and its rank.
     st: Map<Act, (bool, u64)>,
     pub open: Set<Act>,
-    /// The undecided takings not known to stay so whatever loop they are in: one that neither falls by itself nor is
-    /// trusted does not come to while acts are only opened.
-    ask: Set<Act>,
     /// Per grant, the parts on it with an act that has not fallen.
     live: Map<(E, Key), Slot>,
-    /// The loops worked out, each its acts and whether trust settled it.
-    loops: Map<u64, (Arc<Vec<Act>>, bool)>,
+    /// The loops worked out, each its acts and what settled it.
+    loops: Map<u64, (Arc<Vec<Act>>, Rule)>,
     in_loop: SetMap<Act, u64>,
     rank: u64,
+}
+
+/// What settled a loop (spec/validity.md §1.5): takings in it that fall by themselves, those trusted or chosen, or those that
+/// fall read either way.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rule {
+    Own,
+    Trust,
+    Either,
+}
+
+/// Undecided acts that all wait on each other, and none on another; and per act, those that wait on it.
+struct Loop {
+    acts: Vec<Act>,
+    waits: BTreeSet<(Act, Act)>,
+}
+
+impl Loop {
+    fn near(&self, a: Act) -> impl Iterator<Item = Act> + '_ {
+        self.waits.range((a, 0)..=(a, Act::MAX)).map(|x| x.1)
+    }
 }
 
 /// What a node adds to the rule (spec/validity.md §5): the takings it trusts, and those its user is choosing.
@@ -83,7 +238,33 @@ pub(super) struct Part {
 }
 
 /// Which acts stand where only some strike, each asked once.
-type Known = std::cell::RefCell<BTreeMap<Act, bool>>;
+type Known = RefCell<BTreeMap<Act, bool>>;
+
+/// How acts are read to say which stand (`Reading::standing`): `fixed` ones so, the takings `strikes` holds striking.
+/// `gives`: whether a grant may give a role, for a condition (none: no condition fails). `heeds`, `other`: as `Sight`'s.
+struct Where<'a> {
+    fixed: &'a dyn Fn(Act) -> Option<bool>,
+    strikes: Acts<'a>,
+    gives: Option<Acts<'a>>,
+    heeds: Option<Heeds<'a>>,
+    other: Option<&'a dyn Hears>,
+}
+
+/// What may stand or fall with others: an act, or the word of a part for one (its part).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Node {
+    Act(Act),
+    Word(Slot, Slot),
+}
+
+/// How a node may be given one grant it rests on, none of it shut for certain: the undecided lowerings since that would strike
+/// it, then the grant's givings from the last on (none: its record), each with the undecided takings after it and before the one
+/// listed before. No giving: it is not given.
+#[derive(Default)]
+struct Ways {
+    later: Vec<Act>,
+    given: Vec<(Vec<Act>, Option<Act>)>,
+}
 
 impl Reading {
     /// Act `a`'s verdict; `Falls` for one not held.
@@ -101,34 +282,34 @@ impl Reading {
     }
 
     /// `on`, as `s` reads it.
-    fn seen<'a>(&'a self, p: &'a Parts, s: &impl Sight, e: E, from: Key, to: Key) -> impl DoubleEndedIterator<Item = Slot> + 'a {
+    fn seen<'a>(&'a self, p: &'a Parts, s: &(impl Sight + ?Sized), e: E, from: Key, to: Key) -> impl DoubleEndedIterator<Item = Slot> + 'a {
         let all = s.fallen().then(|| p.ed(e).on.range((from, 0)..(to, 0)).map(|x| x.1).inspect(|_| crate::count::walked(1)));
         let live = (!s.fallen()).then(|| self.on(e, from, to));
         all.into_iter().flatten().chain(live.into_iter().flatten())
     }
 
     /// Whether what `e` gives just before `k` meets `need` (spec/validity.md §1.4 Given, Strikes, Close, Making).
-    pub fn has(&self, p: &Parts, s: &impl Sight, e: E, need: Need, k: Key) -> bool {
-        self.acting(p, s, e, k) && self.given(p, s, e, need, FIRST, k, self.closers(p, e, k).collect())
+    pub fn has(&self, p: &Parts, s: &(impl Sight + ?Sized), e: E, need: Need, k: Key) -> bool {
+        self.acting(p, s, e, k) && self.given(p, s, e, need, k, self.closers(p, e, k).collect())
     }
 
     /// Whether `e`'s actor holds roles just before `k`: made one, and not closed.
-    pub fn acting(&self, p: &Parts, s: &impl Sight, e: E, k: Key) -> bool {
+    pub fn acting(&self, p: &Parts, s: &(impl Sight + ?Sized), e: E, k: Key) -> bool {
         let shut = |c: E| self.seen(p, s, c, FIRST, Key::start(k.ts)).any(|x| s.strikes(taking(x)));
         p.acting(e, k) && !p.ed(e).closer.is_some_and(shut)
     }
 
     #[allow(clippy::too_many_arguments)]
-    /// `has` of `e`'s writes alone, those that take below `from` disregarded. `cuts`: undecided takings that would take from what
+    /// `has` of `e`'s writes alone. `cuts`: undecided takings that would take from what
     /// asks besides.
-    pub fn given(&self, p: &Parts, s: &impl Sight, e: E, need: Need, from: Key, k: Key, mut cuts: Vec<Act>) -> bool {
+    pub fn given(&self, p: &Parts, s: &(impl Sight + ?Sized), e: E, need: Need, k: Key, mut cuts: Vec<Act>) -> bool {
         for x in self.seen(p, s, e, FIRST, k).rev() {
             let it = p.it(x);
             let met = need.met(it.after());
             if met && it.gives().is_some() && s.helps(giving(x)) {
                 return !s.sure_of(&cuts);
             }
-            if !met && it.takes() && it.key >= from {
+            if !met && it.takes() {
                 if s.strikes(taking(x)) {
                     return false;
                 }
@@ -143,27 +324,61 @@ impl Reading {
         p.ed(e).closer.into_iter().flat_map(move |c| self.on(c, FIRST, Key::start(k.ts))).map(taking).filter(|&a| self.verdict(a) == Verdict::Open)
     }
 
-    /// Per grant act `a` rests on, the ways it may be given: each by whom (none: a record grant), and the undecided takings that
-    /// would shut it.
-    fn ways(&self, p: &Parts, a: Act) -> Vec<Vec<(Option<Act>, Vec<Act>)>> {
-        p.needs(a).map(|(e, need)| self.ways_on(p, a, e, need)).collect()
+    /// The acts settled as standing, and those not fallen.
+    fn up(&self) -> impl Fn(Act) -> bool + '_ {
+        |a| self.verdict(a) == Verdict::Stands
+    }
+    fn may(&self) -> impl Fn(Act) -> bool + '_ {
+        |a| self.verdict(a) != Verdict::Falls
     }
 
-    fn ways_on(&self, p: &Parts, a: Act, e: E, need: Need) -> Vec<(Option<Act>, Vec<Act>)> {
-        let it = p.it(slot(a));
-        let (k, sure) = (it.key.first(), By(|_| false, |x| self.verdict(x) == Verdict::Stands, false));
-        let mut out = vec![];
-        let mut cuts: Vec<Act> = self.later(p, &sure, a, e, need).collect();
-        if !self.acting(p, &sure, e, k) || cuts.iter().any(|&x| sure.strikes(x)) {
+    /// The grants `n` rests on, each with what it needs there.
+    fn rests(&self, p: &Parts, n: Node) -> Vec<(E, Need)> {
+        match n {
+            Node::Act(a) => p.needs(a).collect(),
+            Node::Word(w, _) => p.it(w).hops.iter().map(|&e| (e, Need::Role(Role::Admin))).collect(),
+        }
+    }
+
+    /// How `n` may be given `e`. `s`: these verdicts read as surely, and as may be.
+    fn ways(&self, p: &Parts, s: &Two<'_>, n: Node, e: E, need: Need) -> Ways {
+        let (w, x) = match n {
+            Node::Act(a) => (slot(a), slot(a)),
+            Node::Word(w, x) => (w, x),
+        };
+        let (it, x) = (p.it(w), p.it(x).asks());
+        let (k, sure, may) = (it.key.first(), s.sure(), s.may());
+        let list = matches!(n, Node::Word(..)) && it.vouch.is_none();
+        let mut out = Ways::default();
+        for r in self.later(p, &may, it, e, need, matches!(n, Node::Act(_))).filter(|&r| may.helps(r)) {
+            if list && !self.said(p, &may, slot(r), &it.asks()) || self.said(p, &sure, slot(r), &x) {
+                continue;
+            }
+            if self.verdict(r) == Verdict::Stands && !self.said(p, &may, slot(r), &x) && (!list || self.said(p, &sure, slot(r), &it.asks())) {
+                return Ways::default();
+            }
+            out.later.push(r);
+        }
+        if list {
+            out.given.push((vec![], None));
             return out;
         }
-        cuts.retain(|&x| self.verdict(x) == Verdict::Open);
-        cuts.extend(self.closers(p, e, k));
+        out.given = self.givings(p, &may, e, need, k);
+        out
+    }
+
+    /// `Ways::given`, of what gives `e` before `k`.
+    fn givings(&self, p: &Parts, may: &(impl Sight + ?Sized), e: E, need: Need, k: Key) -> Vec<(Vec<Act>, Option<Act>)> {
+        let mut out = vec![];
+        if !self.acting(p, may, e, k) {
+            return out;
+        }
+        let mut cuts: Vec<Act> = self.closers(p, e, k).collect();
         for x in self.on(e, FIRST, k).rev() {
             let it = p.it(x);
             let met = need.met(it.after());
             if met && it.gives().is_some() && self.verdict(giving(x)) != Verdict::Falls {
-                out.push((Some(giving(x)), cuts.clone()));
+                out.push((std::mem::take(&mut cuts), Some(giving(x))));
             }
             if !met && it.takes() {
                 match self.verdict(taking(x)) {
@@ -174,9 +389,15 @@ impl Reading {
             }
         }
         if p.ed(e).record && need.met((ADMIN, ADMIN)) {
-            out.push((None, cuts));
+            out.push((cuts, None));
         }
         out
+    }
+
+    /// The words by which lowering `r` may not strike act `x`, but those that fall for certain.
+    fn words(&self, p: &Parts, s: &Two<'_>, r: Act, x: Slot) -> Vec<Node> {
+        let (it, may) = (p.it(x), s.may());
+        self.speaking(p, slot(r), &it.asks()).filter(|&w| self.keeps(p, &may, w, &it.asks())).map(|w| Node::Word(w, x)).collect()
     }
 
     /// The grants by which this, the open reading, tells sides apart, each with the undecided takings on it: one that surely was
@@ -205,22 +426,32 @@ impl Reading {
     /// does one surely fall.
     fn given_that(&self, p: &Parts, on: &[Act], taken: bool) -> Option<Part> {
         let mut r = self.clone();
+        let (up, may) = (self.up(), self.may());
+        let s = &Two::new(&up, &may, false, &[]);
+        let ways = |n: Node| self.rests(p, n).into_iter().map(move |(e, need)| self.ways(p, s, n, e, need));
         // whether `x` shuts every way by which `a` may be given something it rests on
-        let struck = |x: Act, a: Act| self.ways(p, a).iter().any(|n| n.iter().all(|w| w.1.contains(&x)));
+        let struck = |x: Act, a: Act| ways(Node::Act(a)).any(|w| w.given.first().is_none_or(|g| g.0.contains(&x)) || w.later.contains(&x) && self.words(p, s, x, slot(a)).is_empty());
         // one that strikes what it comes from may fall for that alone
         let own = |t: Act| {
-            let (mut seen, mut todo) = (BTreeSet::new(), vec![t]);
-            while let Some(a) = todo.pop() {
-                if !seen.insert(a) {
+            let (mut seen, mut todo) = (BTreeSet::new(), vec![Node::Act(t)]);
+            while let Some(n) = todo.pop() {
+                if !seen.insert(n) {
                     continue;
                 }
-                for (g, cuts) in self.ways(p, a).into_iter().flatten() {
-                    if cuts.contains(&t) {
+                let x = match n {
+                    Node::Act(a) => slot(a),
+                    Node::Word(_, x) => x,
+                };
+                for w in ways(n).filter(|w| !w.given.is_empty()) {
+                    if w.later.iter().chain(w.given.iter().flat_map(|g| &g.0)).any(|&c| c == t) {
                         return true;
                     }
-                    todo.extend(g);
+                    todo.extend(w.later.iter().flat_map(|&c| self.words(p, s, c, x)));
+                    todo.extend(w.given.iter().filter_map(|g| g.1).map(Node::Act));
                 }
-                todo.extend((a == giving(slot(a)) && p.it(slot(a)).by_flag()).then_some(taking(slot(a))));
+                if let Node::Act(a) = n && a == giving(slot(a)) && p.it(slot(a)).by_flag() {
+                    todo.push(Node::Act(taking(slot(a))));
+                }
             }
             false
         };
@@ -237,7 +468,7 @@ impl Reading {
             while let Some(l) = some.pop() {
                 let Some(&x) = l.first() else { continue };
                 let each = |a: Act| l.iter().all(|&x| x != a && struck(x, a));
-                let against: BTreeSet<Act> = self.ways(p, x).into_iter().flatten().flat_map(|w| w.1).filter(|&a| strikes(p, a) && each(a) && l.iter().all(|&x| struck(a, x))).collect();
+                let against: BTreeSet<Act> = ways(Node::Act(x)).flat_map(|w| w.later.into_iter().chain(w.given.into_iter().flat_map(|g| g.0))).filter(|&a| strikes(p, a) && each(a) && l.iter().all(|&x| struck(a, x))).collect();
                 let given: Vec<Act> = p.readers(x).into_iter().filter(|&a| self.open.contains(&a) && !strikes(p, a) && each(a)).collect();
                 for a in against.into_iter().chain(given).filter(|a| !down.contains(a)).collect::<Vec<_>>() {
                     down.insert(a);
@@ -269,31 +500,85 @@ impl Reading {
         (!on.iter().all(|a| down.contains(a)) || !taken).then(|| Part { r, one: if taken { on.to_vec() } else { vec![] } })
     }
 
-    /// The lowerings on `e` after `k` that would strike what needs `need` there and that `named` does not answer for.
-    fn later<'a>(&'a self, p: &'a Parts, s: &impl Sight, a: Act, e: E, need: Need) -> impl Iterator<Item = Act> + 'a {
-        let it = p.it(slot(a));
-        // (a leave not named undoes nothing its remover named, whatever the lowering leaves)
-        let any = it.leave && it.e == e;
-        self.seen(p, s, e, it.key.last(), END).filter(move |&x| p.it(x).lowering() && (any || !need.met(p.it(x).after())) && !p.it(x).names(&it.id.0)).map(taking)
+    /// The lowerings on `e` later than `it` that would strike what needs `need` there, but for a word. `own`: `it` itself asks.
+    fn later<'a>(&'a self, p: &'a Parts, s: &(impl Sight + ?Sized), it: &'a Item, e: E, need: Need, own: bool) -> impl Iterator<Item = Act> + 'a {
+        // (a leave no word answers for undoes nothing its remover named, whatever the lowering leaves)
+        let any = own && it.leave && it.e == e;
+        self.seen(p, s, e, it.key.last(), END).filter(move |&x| p.it(x).lowering() && (any || !need.met(p.it(x).after()))).map(taking)
     }
 
-    /// Whether `a` stands as `s` reads the acts; `against` reads them the other way, for a condition.
-    fn holds(&self, p: &Parts, a: Act, s: &impl Sight, against: &impl Sight) -> bool {
+    /// Whether a later lowering on `e` strikes what `x` asks for, which `it` holds and needs `need` there.
+    fn struck(&self, p: &Parts, s: &impl Hears, it: &Item, e: E, need: Need) -> bool {
+        self.later(p, s, it, e, need, true).any(|r| s.strikes(r) && !self.said(p, s, slot(r), &it.asks()))
+    }
+
+    /// The parts that speak for `x` against lowering `r` (spec/validity.md §1.7): it, where its list names it, and vouches.
+    pub fn speaking<'a>(&self, p: &'a Parts, r: Slot, x: &'a Asks<'_>) -> impl Iterator<Item = Slot> + 'a {
+        let it = p.it(r);
+        let vouches = x.names.iter().filter(|_| x.class != Class::Listed).flat_map(move |c| p.vouched.of(&(it.id.0, *c)).iter().copied().collect::<Vec<_>>());
+        let vouches = vouches.inspect(|_| crate::count::walked(1)).filter(move |&v| p.it(v).on == x.on && p.it(v).well && it.key < p.it(v).key);
+        x.names.iter().any(|c| it.names(c)).then_some(r).into_iter().chain(vouches)
+    }
+
+    /// Whether a word stands by which lowering `r` does not strike `x`.
+    pub fn said(&self, p: &Parts, s: &(impl Hears + ?Sized), r: Slot, x: &Asks<'_>) -> bool {
+        self.speaking(p, r, x).any(|w| self.keeps(p, s, w, x))
+    }
+
+    /// Whether the word of `w` for `x` stands: its writer had what `x` needs, and no lowering since struck that but one against
+    /// which a word for `x` stands. A list speaks where its lowering stands, so what strikes that asks after no word of it.
+    pub fn keeps(&self, p: &Parts, s: &(impl Hears + ?Sized), w: Slot, x: &Asks<'_>) -> bool {
+        let it = p.it(w);
+        let list = it.vouch.is_none();
+        if list && x.class != Class::Asked {
+            return true;
+        }
+        if !list && !s.heeds(w, x) {
+            return false;
+        }
+        let own;
+        let x = if x.class == Class::Kept {
+            own = Asks { names: std::slice::from_ref(&it.id.0), class: Class::Listed, ..*x };
+            &own
+        } else {
+            x
+        };
+        let Some(c) = x.names.first() else { return false };
+        let at = (w, *c, x.on);
+        if let Some(&v) = s.told().borrow().get(&at) {
+            return v;
+        }
+        let need = Need::Role(x.role);
+        // whether lowering `r` takes the list's own with it but for a word
+        let with = |r: Act| !list || {
+            let own = it.asks();
+            match s.other() {
+                Some(o) => self.said(p, &*o, slot(r), &own),
+                None => self.speaking(p, slot(r), &own).next().is_some(),
+            }
+        };
+        let v = it.hops.iter().all(|&e| (list || self.has(p, s, e, need, it.key.first())) && !self.later(p, s, it, e, need, false).any(|r| s.strikes(r) && with(r) && !self.said(p, s, slot(r), x)));
+        s.told().borrow_mut().insert(at, v);
+        v
+    }
+
+    /// Whether `a` stands as `s` reads the acts, surely or as may be; a condition is read the other way.
+    fn holds(&self, p: &Parts, a: Act, s: &Two<'_>, may: bool) -> bool {
         let it = p.it(slot(a));
-        let k = it.key.first();
-        p.needs(a).all(|(e, need)| self.has(p, s, e, need, k) && !self.later(p, s, a, e, need).any(|x| s.strikes(x)))
-            && (a != giving(slot(a)) || !it.by_flag() || s.helps(taking(slot(a))) || !self.has(p, against, it.e, Need::Role(osis_base::Role::Read), k))
+        let (k, s, against) = (it.key.first(), Read(s, may), Read(s, !may));
+        p.needs(a).all(|(e, need)| self.has(p, &s, e, need, k) && !self.struck(p, &s, it, e, need))
+            && (a != giving(slot(a)) || !it.by_flag() || s.helps(taking(slot(a))) || !self.has(p, &against, it.e, Need::Role(Role::Read), k))
     }
 
     /// `a`'s verdict by its reasons, each act of rank `below` or more read as open.
     fn judge(&self, p: &Parts, a: Act, below: u64) -> Verdict {
         let is = |x: Act, up: bool| self.st.get(&x).is_some_and(|&(on, r)| on == up && r < below);
         // (one not held is on no grant, so none asks about it)
-        let all = below < u64::MAX;
-        let (sure, may) = (By(|x| is(x, true), |x| !is(x, false), all), By(|x| !is(x, false), |x| is(x, true), all));
-        if self.holds(p, a, &sure, &may) {
+        let (up, may) = (|x| is(x, true), |x| !is(x, false));
+        let s = Two::new(&up, &may, below < u64::MAX, &[]);
+        if self.holds(p, a, &s, false) {
             Verdict::Stands
-        } else if self.holds(p, a, &may, &sure) {
+        } else if self.holds(p, a, &s, true) {
             Verdict::Open
         } else {
             Verdict::Falls
@@ -302,75 +587,60 @@ impl Reading {
 
     /// The undecided acts `a` waits on (spec/validity.md §1.5).
     fn waits(&self, p: &Parts, a: Act) -> BTreeSet<Act> {
-        let it = p.it(slot(a));
-        let (mut out, live) = (BTreeSet::new(), By(|_| false, |_| false, false));
-        for (e, need) in p.needs(a) {
-            if self.waits_on(p, it.key, e, need, &mut out) {
-                out.extend(self.later(p, &live, a, e, need).filter(|x| self.open.contains(x)));
+        let (up, may) = (self.up(), self.may());
+        let s = &Two::new(&up, &may, false, &[]);
+        let (mut out, mut seen, mut todo) = (BTreeSet::new(), BTreeSet::new(), vec![Node::Act(a)]);
+        while let Some(n) = todo.pop() {
+            if !seen.insert(n) {
+                continue;
+            }
+            for w in self.rests(p, n).into_iter().map(|(e, need)| self.ways(p, s, n, e, need)).filter(|w| !w.given.is_empty()) {
+                for &c in &w.later {
+                    match n {
+                        Node::Act(a) => todo.extend(self.words(p, s, c, slot(a))),
+                        Node::Word(l, x) => {
+                            todo.extend(self.words(p, s, c, x));
+                            todo.extend((p.it(l).vouch.is_none()).then(|| self.words(p, s, c, l)).into_iter().flatten());
+                        }
+                    }
+                }
+                out.extend(w.later);
+                w.given.into_iter().for_each(|(cuts, g)| out.extend(cuts.into_iter().chain(g)));
             }
         }
         // a condition: that its own lowering stands, or the grant gives nothing
+        let it = p.it(slot(a));
         let word = self.verdict(taking(slot(a)));
         if a == giving(slot(a)) && it.by_flag() && word != Verdict::Stands {
-            let (sure, may) = (By(|x| self.verdict(x) == Verdict::Stands, |x| self.verdict(x) != Verdict::Falls, false), By(|x| self.verdict(x) != Verdict::Falls, |x| self.verdict(x) == Verdict::Stands, false));
-            let read = Need::Role(osis_base::Role::Read);
-            let k = it.key.first();
-            if self.has(p, &may, it.e, read, k) {
-                out.extend((word == Verdict::Open).then_some(taking(slot(a))));
-                if !self.has(p, &sure, it.e, read, k) {
-                    self.waits_on(p, it.key, it.e, read, &mut out);
+            let (read, k) = (Need::Role(Role::Read), it.key.first());
+            if self.has(p, &s.may(), it.e, read, k) {
+                out.insert(taking(slot(a)));
+                if !self.has(p, &s.sure(), it.e, read, k) {
+                    self.givings(p, &s.may(), it.e, read, k).into_iter().for_each(|(cuts, g)| out.extend(cuts.into_iter().chain(g)));
                 }
             }
         }
+        out.retain(|x| self.open.contains(x));
         out
-    }
-
-    /// The undecided acts that decide whether `e` meets `need` just before `key`'s commit, into `out`; whether it may.
-    fn waits_on(&self, p: &Parts, key: Key, e: E, need: Need, out: &mut BTreeSet<Act>) -> bool {
-        let k = key.first();
-        if !p.acting(e, k) {
-            return false;
-        }
-        let (mut may, mut cuts) = (false, vec![]);
-        for x in p.ed(e).closer.into_iter().flat_map(|c| self.on(c, FIRST, Key::start(key.ts))) {
-            match self.verdict(taking(x)) {
-                Verdict::Stands => return false,
-                Verdict::Open => cuts.push(taking(x)),
-                Verdict::Falls => {}
-            }
-        }
-        let mut give = |g: Option<Act>, cuts: &mut Vec<Act>| {
-            may = true;
-            out.extend(cuts.drain(..).chain(g));
-        };
-        for x in self.on(e, FIRST, k).rev() {
-            let it = p.it(x);
-            let met = need.met(it.after());
-            if met && it.gives().is_some() {
-                match self.verdict(giving(x)) {
-                    Verdict::Stands => give(None, &mut cuts),
-                    Verdict::Open => give(Some(giving(x)), &mut cuts),
-                    Verdict::Falls => {}
-                }
-            }
-            if !met && it.takes() {
-                match self.verdict(taking(x)) {
-                    Verdict::Stands => return may,
-                    Verdict::Open => cuts.push(taking(x)),
-                    Verdict::Falls => {}
-                }
-            }
-        }
-        if p.ed(e).record && need.met((ADMIN, ADMIN)) {
-            give(None, &mut cuts);
-        }
-        may
     }
 
     /// Whether undecided taking `r` falls even with no other undecided act striking or failing a condition (spec/validity.md
     /// §1.5, 1).
     fn takes_own(&self, p: &Parts, r: Act) -> bool {
-        !self.standing(p, r, &Known::default(), &|a| self.settled(a), &|x| x == r || self.verdict(x) == Verdict::Stands, None)
+        let (up, may) = (self.up(), self.may());
+        let s = Two::new(&up, &may, false, &[]);
+        !self.standing(p, r, &Known::default(), &Where { fixed: &|a| self.settled(a), strikes: &|x| x == r || up(x), gives: None, heeds: None, other: Some(&s.sure()) })
+    }
+
+    /// Whether undecided taking `r` of loop `l` falls by settling both read as standing and read as fallen (spec/validity.md
+    /// §1.5, 3). What it waits on is in the loop, so nothing else is settled.
+    fn falls_either_way(&self, p: &Parts, l: &Loop, r: Act) -> bool {
+        [true, false].into_iter().all(|v| {
+            let mut on = self.clone();
+            on.settle(p, r, v);
+            on.work(p, l.near(r).collect(), &|a| l.near(a).collect(), &|on| on.judge(p, r, u64::MAX) == Verdict::Stands);
+            on.judge(p, r, u64::MAX) == Verdict::Falls
+        })
     }
 
     /// `a`'s settled verdict.
@@ -381,36 +651,53 @@ impl Reading {
         }
     }
 
-    /// Whether `a` stands where exactly the takings `strikes` holds strike and `fixed` acts are read so: its grounds are read
-    /// back, as givers are earlier. `gives`: whether a grant may give a role, for a condition (none: no condition fails).
-    fn standing(&self, p: &Parts, a: Act, known: &Known, fixed: &dyn Fn(Act) -> Option<bool>, strikes: &dyn Fn(Act) -> bool, gives: Option<&dyn Fn(Act) -> bool>) -> bool {
+    /// Whether `a` stands read as `w` says. Acts that only hold each other up do not: a vouch is later than the act it is for.
+    fn standing(&self, p: &Parts, a: Act, known: &Known, w: &Where<'_>) -> bool {
+        // per act asked for, those it may help; and those that stand
+        let (mut asked, mut up): (BTreeMap<Act, BTreeSet<Act>>, BTreeSet<Act>) = (BTreeMap::from([(a, BTreeSet::new())]), BTreeSet::new());
         let mut todo = vec![a];
-        while let Some(&a) = todo.last() {
-            if known.borrow().contains_key(&a) {
-                todo.pop();
+        if let Some(&v) = known.borrow().get(&a) {
+            return v;
+        }
+        while let Some(x) = todo.pop() {
+            if up.contains(&a) {
+                break;
+            }
+            if up.contains(&x) {
                 continue;
             }
-            // the givers met, not worked out yet
-            let ask = std::cell::RefCell::new(vec![]);
-            let helps = |x: Act| {
-                fixed(x).or_else(|| known.borrow().get(&x).copied()).unwrap_or_else(|| {
-                    ask.borrow_mut().push(x);
-                    false
-                })
+            // the givers met, not known to stand
+            let ask = RefCell::new(vec![]);
+            let holds = {
+                let helps = |y: Act| {
+                    (w.fixed)(y).or_else(|| known.borrow().get(&y).copied()).unwrap_or_else(|| {
+                        up.contains(&y) || {
+                            ask.borrow_mut().push(y);
+                            false
+                        }
+                    })
+                };
+                let s = By { helps: &helps, strikes: w.strikes, heeds: w.heeds, other: w.other, told: Told::default() };
+                let it = p.it(slot(x));
+                p.needs(x).all(|(e, need)| self.has(p, &s, e, need, it.key.first()) && !self.struck(p, &s, it, e, need))
+                    && w.gives.is_none_or(|gives| x != giving(slot(x)) || !it.by_flag() || s.helps(taking(slot(x))) || !gives(x))
             };
-            let s = By(helps, strikes, true);
-            let it = p.it(slot(a));
-            let holds = p.needs(a).all(|(e, need)| self.has(p, &s, e, need, it.key.first()) && !self.later(p, &s, a, e, need).any(|x| s.strikes(x)))
-                && gives.is_none_or(|gives| a != giving(slot(a)) || !it.by_flag() || s.helps(taking(slot(a))) || !gives(a));
-            let ask = ask.into_inner();
-            if holds || ask.is_empty() {
-                known.borrow_mut().insert(a, holds);
-                todo.pop();
-            } else {
-                todo.extend(ask);
+            if holds {
+                up.insert(x);
+                todo.extend(asked.get(&x).into_iter().flatten());
+                continue;
+            }
+            for y in ask.into_inner() {
+                let on = asked.entry(y).or_insert_with(|| {
+                    todo.push(y);
+                    BTreeSet::new()
+                });
+                on.insert(x);
             }
         }
-        known.borrow().get(&a) == Some(&true)
+        let stands = up.contains(&a);
+        known.borrow_mut().extend(asked.into_keys().map(|x| (x, up.contains(&x))).filter(|x| x.1 || !stands));
+        stands
     }
 
     /// The trusted takings of loop `l` that stand (spec/validity.md §1.5, 2): all, where trust is at rest there, else the greatest
@@ -421,20 +708,28 @@ impl Reading {
         if set.is_empty() || self.at_rest(p, l, &set, &trusts) {
             return set;
         }
-        // what the trusted takings take down gives them nothing
-        let up = Known::default();
-        let ground = |x: Act| self.verdict(x) == Verdict::Stands || x == taking(slot(x)) || self.standing(p, x, &up, &|_| None, &trusts, None);
+        let (sure, may) = (self.up(), self.may());
+        let s = Two::new(&sure, &may, false, &[]);
+        let sure = s.sure();
+        // what the trusted takings take down gives them nothing, by an act or a vouch
+        let none = |_: Act| None;
+        let (words, up) = (Known::default(), Known::default());
+        let first = |x: Act| self.standing(p, x, &words, &Where { fixed: &none, strikes: &trusts, gives: None, heeds: None, other: None });
+        let first = By { helps: &first, strikes: &trusts, heeds: None, other: None, told: Told::default() };
+        let left_up = |x: Act| self.standing(p, x, &up, &Where { fixed: &none, strikes: &trusts, gives: None, heeds: None, other: Some(&first) });
+        let alone = By { helps: &left_up, strikes: &trusts, heeds: None, other: Some(&first), told: Told::default() };
+        let ground = |x: Act| self.verdict(x) == Verdict::Stands || x == taking(slot(x)) || left_up(x);
+        let heeds = |v: Slot, x: &Asks<'_>| self.keeps(p, &sure, v, x) || self.keeps(p, &alone, v, x);
         loop {
             // what is left standing by the set alone, and what stands where all that strikes
             let (left, held) = (Known::default(), Known::default());
             let mine = |x: Act| set.contains(&x) || self.verdict(x) == Verdict::Stands;
-            let leaves = |x: Act| self.settled(x).unwrap_or_else(|| self.standing(p, x, &left, &|a| self.settled(a), &mine, None));
-            let gives = |a: Act| {
-                let it = p.it(slot(a));
-                self.has(p, &By(leaves, mine, true), it.e, Need::Role(osis_base::Role::Read), it.key.first())
-            };
+            let settled = |x: Act| self.settled(x);
+            let leaves = |x: Act| self.settled(x).unwrap_or_else(|| self.standing(p, x, &left, &Where { fixed: &settled, strikes: &mine, gives: None, heeds: None, other: Some(&sure) }));
+            let beside = By { helps: &leaves, strikes: &mine, heeds: None, other: Some(&sure), told: Told::default() };
+            let gives = |a: Act| self.has(p, &beside, p.it(slot(a)).e, Need::Role(Role::Read), p.it(slot(a)).key.first());
             let fixed = |x: Act| self.settled(x).or_else(|| (!ground(x)).then_some(false));
-            let keep: Vec<Act> = set.iter().copied().filter(|&a| self.standing(p, a, &held, &fixed, &leaves, Some(&gives))).collect();
+            let keep: Vec<Act> = set.iter().copied().filter(|&a| self.standing(p, a, &held, &Where { fixed: &fixed, strikes: &leaves, gives: Some(&gives), heeds: Some(&heeds), other: Some(&beside) })).collect();
             if keep.len() == set.len() {
                 return keep;
             }
@@ -453,32 +748,50 @@ impl Reading {
         let none = |_: Act| false;
         on.work_out(p, &[], near, &Trust { trusts: &none, picks: &none });
         let new = |x: Act| strikes(p, x) && on.verdict(x) == Verdict::Stands && !trusts(x);
-        let (mut seen, mut todo): (BTreeSet<Act>, Vec<Act>) = (l.iter().copied().collect(), l.to_vec());
+        let mut todo: Vec<Node> = l.iter().copied().map(Node::Act).collect();
+        let mut seen: BTreeSet<Node> = todo.iter().copied().collect();
         if l.iter().any(|&x| new(x)) {
             return false;
         }
-        while let Some(a) = todo.pop() {
-            let it = p.it(slot(a));
-            let k = it.key.first();
+        let (up, may) = (on.up(), on.may());
+        let s = Two::new(&up, &may, true, &[]);
+        while let Some(n) = todo.pop() {
+            let (w, x, act) = match n {
+                Node::Act(a) => (slot(a), slot(a), true),
+                Node::Word(w, x) => (w, x, false),
+            };
+            let (it, asks) = (p.it(w), p.it(x).asks());
+            let (k, list) = (it.key.first(), !act && it.vouch.is_none());
             // (its own lowering is an admin's word for it)
-            let mut up: Vec<Act> = if it.by_flag() && a == giving(slot(a)) { vec![taking(slot(a))] } else { vec![] };
-            for (e, need) in p.needs(a).filter(|x| p.acting(x.0, k)) {
-                let mut given = p.ed(e).record && need.met((ADMIN, ADMIN));
-                for (_, x) in p.ed(e).on.range((FIRST, 0)..(k, 0)) {
-                    let met = need.met(p.it(*x).after());
-                    if met && p.it(*x).gives().is_some() {
+            let mut from: Vec<Node> = if it.by_flag() && n == Node::Act(giving(w)) { vec![Node::Act(taking(w))] } else { vec![] };
+            for (e, need) in self.rests(p, n).into_iter().filter(|x| p.acting(x.0, k)) {
+                let mut given = list || p.ed(e).record && need.met((ADMIN, ADMIN));
+                for (_, y) in p.ed(e).on.range((FIRST, 0)..(k, 0)).filter(|_| !list) {
+                    let met = need.met(p.it(*y).after());
+                    if met && p.it(*y).gives().is_some() {
                         given = true;
-                        up.push(giving(*x));
-                    } else if !met && given && new(taking(*x)) {
+                        from.push(Node::Act(giving(*y)));
+                    } else if !met && given && new(taking(*y)) {
                         return false;
                     }
                 }
-                let shut = || p.ed(e).closer.into_iter().flat_map(|c| on.on(c, FIRST, Key::start(it.ts()))).any(|x| new(taking(x)));
-                if given && (shut() || on.later(p, &By(|_| false, |_| false, false), a, e, need).any(new)) {
+                if !given {
+                    continue;
+                }
+                if !list && p.ed(e).closer.into_iter().flat_map(|c| on.on(c, FIRST, Key::start(it.ts()))).any(|y| new(taking(y))) {
                     return false;
                 }
+                for r in on.later(p, &s.sure(), it, e, need, act) {
+                    if list && self.speaking(p, slot(r), &it.asks()).next().is_none() {
+                        continue;
+                    }
+                    if new(r) && !on.said(p, &s.sure(), slot(r), &asks) {
+                        return false;
+                    }
+                    from.extend(self.speaking(p, slot(r), &asks).map(|w| Node::Word(w, x)));
+                }
             }
-            todo.extend(up.into_iter().filter(|&x| seen.insert(x)));
+            todo.extend(from.into_iter().filter(|&y| seen.insert(y)));
         }
         true
     }
@@ -487,7 +800,6 @@ impl Reading {
 
     fn settle(&mut self, p: &Parts, a: Act, stands: bool) {
         self.open.remove(&a);
-        self.ask.remove(&a);
         self.st.insert(a, (stands, self.rank));
         self.rank += 1;
         self.follow_live(p, a);
@@ -495,9 +807,6 @@ impl Reading {
 
     fn put_open(&mut self, p: &Parts, a: Act) {
         self.open.insert(a);
-        if strikes(p, a) {
-            self.ask.insert(a);
-        }
         self.follow_live(p, a);
     }
 
@@ -536,7 +845,6 @@ impl Reading {
             self.reopen(p, *a, &mut opened);
             self.st.remove(a);
             self.open.remove(a);
-            self.ask.remove(a);
             self.live.remove(&(*e, *k));
         }
         for &a in &due.new {
@@ -549,20 +857,25 @@ impl Reading {
             self.look_again(p, a, &mut opened);
             touched.insert(a);
         }
-        let mut k = 0;
-        while let Some(&a) = opened.get(k) {
-            k += 1;
-            if self.open.contains(&a) {
-                for x in p.readers(a) {
-                    self.look_again(p, x, &mut opened);
-                }
-            }
-        }
+        self.spread(p, &mut opened);
         let mut out: BTreeSet<Act> = opened.iter().copied().collect();
         let none = |_: Act| false;
         out.extend(self.work_out(p, &opened, touched, &Trust { trusts: &none, picks: &none }));
         out.extend(due.gone.keys());
         out
+    }
+
+    /// Opens every act whose reasons of lower rank no longer settle it so, as those `opened` hold came open.
+    fn spread(&mut self, p: &Parts, opened: &mut Vec<Act>) {
+        let mut k = 0;
+        while let Some(&a) = opened.get(k) {
+            k += 1;
+            if self.open.contains(&a) {
+                for x in p.readers(a) {
+                    self.look_again(p, x, opened);
+                }
+            }
+        }
     }
 
     /// Takes in new acts `new` where that moves no act held: each settles by its reasons, and either none held reads one, or
@@ -574,7 +887,7 @@ impl Reading {
         for &a in new {
             next.put_open(p, a);
         }
-        next.work(p, new.clone());
+        next.work(p, new.clone(), &|a| p.readers(a), &|_| false);
         let apart = || new.iter().all(|&a| p.readers(a).is_subset(new));
         let all = |v: &dyn Fn(Verdict) -> bool| new.iter().all(|&a| v(next.verdict(a)));
         let ok = all(&|v| v != Verdict::Open) && (at_rest && all(&|v| v == Verdict::Falls) || apart());
@@ -593,77 +906,100 @@ impl Reading {
         }
     }
 
-    /// Settles by their reasons `todo` and what follows. The open acts that read one it settled.
+    /// Settles by their reasons `todo` and what follows, those that only hold each other up as fallen. The open acts that read
+    /// one it settled. `readers`: what may move with an act; `done`: whether to stop.
     ///
     /// In rounds: what reads many acts settled at once is judged once for all of them. Else each of k removals that
     /// fall has all that hangs on whom they strike judged again, beside the rest of the k.
-    fn work(&mut self, p: &Parts, mut todo: BTreeSet<Act>) -> BTreeSet<Act> {
-        let (mut near, mut round) = (BTreeSet::new(), BTreeSet::new());
+    fn work(&mut self, p: &Parts, mut todo: BTreeSet<Act>, readers: &dyn Fn(Act) -> BTreeSet<Act>, done: &dyn Fn(&Reading) -> bool) -> BTreeSet<Act> {
+        let (mut near, mut round, mut left) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         loop {
             if round.is_empty() {
                 round = std::mem::take(&mut todo);
             }
-            let Some(a) = round.pop_first() else { break };
-            if !self.open.contains(&a) {
-                continue;
+            let settled = match round.pop_first() {
+                Some(a) if self.open.contains(&a) => match self.judge(p, a, u64::MAX) {
+                    Verdict::Open => {
+                        left.insert(a);
+                        continue;
+                    }
+                    v => vec![(a, v == Verdict::Stands)],
+                },
+                Some(_) => continue,
+                None => self.unfounded(p, &std::mem::take(&mut left)).into_iter().map(|a| (a, false)).collect(),
+            };
+            if settled.is_empty() {
+                return near;
             }
-            let v = self.judge(p, a, u64::MAX);
-            if v == Verdict::Open {
-                continue;
-            }
-            self.settle(p, a, v == Verdict::Stands);
-            for x in p.readers(a) {
-                if self.open.contains(&x) {
-                    near.insert(x);
-                    todo.insert(x);
+            for (a, stands) in settled {
+                self.settle(p, a, stands);
+                if done(self) {
+                    return near;
+                }
+                for x in readers(a) {
+                    if self.open.contains(&x) {
+                        near.insert(x);
+                        todo.insert(x);
+                    }
                 }
             }
         }
-        near
+    }
+
+    /// The open acts that `of`, or what they rest on, hold up with nothing else under them.
+    fn unfounded(&self, p: &Parts, of: &BTreeSet<Act>) -> Vec<Act> {
+        let (up, may) = (self.up(), self.may());
+        let s = Two::new(&up, &may, false, &[]);
+        let sure = s.sure();
+        let gives = |a: Act| self.has(p, &sure, p.it(slot(a)).e, Need::Role(Role::Read), p.it(slot(a)).key.first());
+        let known = Known::default();
+        for &a in of.iter().filter(|a| self.open.contains(*a)) {
+            self.standing(p, a, &known, &Where { fixed: &|a| self.settled(a), strikes: &up, gives: Some(&gives), heeds: None, other: Some(&sure) });
+        }
+        known.into_inner().into_iter().filter(|x| !x.1).map(|x| x.0).collect()
     }
 
     /// Settles what is open by its reasons, then loop by loop (spec/validity.md §1.5), from what was `opened` and the
-    /// open acts `touched`: a loop comes to be worked out only where one of its acts was touched, or with an act opened
-    /// it holds a taking that falls by itself or is trusted. The acts it settled.
+    /// open acts `touched`: a loop reads otherwise only where one of its acts was, or reads one that was. The acts it settled.
     fn work_out(&mut self, p: &Parts, opened: &[Act], mut touched: BTreeSet<Act>, trust: &Trust<'_>) -> BTreeSet<Act> {
         let mut out = BTreeSet::new();
         let was = self.open.clone();
         let mut todo: BTreeSet<Act> = opened.iter().copied().chain(touched.iter().copied()).collect();
-        let mut first = true;
+        touched.extend(opened);
         loop {
-            touched.extend(self.work(p, std::mem::take(&mut todo)));
+            touched.extend(self.work(p, std::mem::take(&mut todo), &|a| p.readers(a), &|_| false));
             let mut roots: BTreeSet<Act> = std::mem::take(&mut touched);
-            if std::mem::take(&mut first) {
-                for a in self.ask.iter().copied().collect::<Vec<_>>() {
-                    if (trust.trusts)(a) || (trust.picks)(a) || self.takes_own(p, a) {
-                        roots.insert(a);
-                    } else {
-                        self.ask.remove(&a);
-                    }
-                }
-            }
             roots.retain(|a| self.open.contains(a));
-            for l in self.bottoms(p, &roots) {
+            for found in self.bottoms(p, &roots) {
+                let l = &found.acts;
+                if !l.iter().any(|a| roots.contains(a)) {
+                    continue;
+                }
                 let strikes = || l.iter().copied().filter(|&a| strikes(p, a));
-                let mut to = false;
+                let mut by = Rule::Own;
                 let mut set: Vec<Act> = strikes().filter(|&r| self.takes_own(p, r)).collect();
                 if set.is_empty() {
-                    to = true;
-                    set = self.trusted(p, &l, trust);
+                    by = Rule::Trust;
+                    set = self.trusted(p, l, trust);
                 }
                 if set.is_empty() {
+                    by = Rule::Either;
+                    set = strikes().filter(|&r| self.falls_either_way(p, &found, r)).collect();
+                }
+                if set.is_empty() {
+                    by = Rule::Trust;
                     set = strikes().filter(|&r| (trust.picks)(r)).collect();
                 }
                 if set.is_empty() {
                     continue;
                 }
                 let id = self.rank;
-                for &a in &l {
+                for &a in l {
                     self.in_loop.insert(a, id);
                 }
-                self.loops.insert(id, (Arc::new(l), to));
+                self.loops.insert(id, (Arc::new(found.acts), by));
                 for a in set {
-                    self.settle(p, a, to);
+                    self.settle(p, a, by == Rule::Trust);
                     let near: Vec<Act> = p.readers(a).into_iter().filter(|x| self.open.contains(x)).collect();
                     todo.extend(near.iter().copied());
                     touched.extend(near);
@@ -671,16 +1007,13 @@ impl Reading {
             }
             if todo.is_empty() {
                 out.extend(was.iter().filter(|a| !self.open.contains(*a)));
-                if !out.is_empty() {
-                    self.ask = self.open.iter().copied().filter(|&a| strikes(p, a)).collect();
-                }
                 return out;
             }
         }
     }
 
     /// The loops reached from `roots` that wait on nothing outside themselves (Tarjan's, without recursion).
-    fn bottoms(&self, p: &Parts, roots: &BTreeSet<Act>) -> Vec<Vec<Act>> {
+    fn bottoms(&self, p: &Parts, roots: &BTreeSet<Act>) -> Vec<Loop> {
         struct Node {
             num: usize,
             low: usize,
@@ -690,7 +1023,7 @@ impl Reading {
             done: bool,
         }
         let mut seen: BTreeMap<Act, Node> = BTreeMap::new();
-        let (mut stack, mut out): (Vec<Act>, _) = (vec![], vec![]);
+        let (mut stack, mut out): (Vec<Act>, Vec<Loop>) = (vec![], vec![]);
         for &r in roots {
             let mut call = vec![r];
             while let Some(&v) = call.last() {
@@ -726,7 +1059,8 @@ impl Reading {
                         }
                     }
                     if shut {
-                        out.push(l.into_iter().collect());
+                        let waits = l.iter().filter_map(|&x| Some((x, seen.get(&x)?))).flat_map(|(x, n)| n.to.iter().map(move |&y| (y, x))).collect();
+                        out.push(Loop { acts: l.into_iter().collect(), waits });
                     }
                 }
             }
@@ -734,21 +1068,31 @@ impl Reading {
         out
     }
 
-    /// This, an open reading, settled on under `trust` from what is undecided in it: that reading, and the loops
-    /// trust settled (spec/validity.md §5.1).
-    pub fn under(&self, p: &Parts, trust: &Trust<'_>) -> (Reading, Vec<Vec<Act>>) {
+    /// This, an open reading, with all open that `trust` may settle otherwise: what is undecided in it, and what hangs on a loop
+    /// whose takings fell read either way though one is trusted, as trust is asked before that (spec/validity.md §1.5).
+    pub fn doubted(&self, p: &Parts, trust: &Trust<'_>) -> Reading {
         let mut own = self.clone();
+        let mut opened = vec![];
+        for l in self.loops.values().filter(|l| l.1 == Rule::Either && l.0.iter().any(|&a| strikes(p, a) && (trust.trusts)(a))) {
+            l.0.iter().for_each(|&a| own.reopen(p, a, &mut opened));
+        }
+        own.spread(p, &mut opened);
+        own
+    }
+
+    /// This, `doubted`, settled on under `trust` (spec/validity.md §5.1): that reading, and the loops trust settled.
+    pub fn under(mut self, p: &Parts, trust: &Trust<'_>) -> (Reading, Vec<Vec<Act>>) {
+        let was = self.loops.clone();
         let all: Vec<Act> = self.open.iter().copied().collect();
-        own.ask = all.iter().copied().filter(|&a| strikes(p, a)).collect();
-        own.work_out(p, &all, BTreeSet::new(), trust);
-        let decided = own.loops.iter().filter(|(id, l)| l.1 && !self.loops.contains_key(*id)).map(|x| x.1 .0.to_vec()).collect();
-        (own, decided)
+        self.work_out(p, &all, BTreeSet::new(), trust);
+        let decided = self.loops.iter().filter(|(id, l)| l.1 == Rule::Trust && !was.contains_key(*id)).map(|x| x.1 .0.to_vec()).collect();
+        (self, decided)
     }
 
     /// The open forks (spec/validity.md §1.5, 3), each its takings.
     pub fn forks(&self, p: &Parts) -> Vec<Vec<Act>> {
         let roots = self.open.iter().copied().collect();
-        self.bottoms(p, &roots)
+        self.bottoms(p, &roots).into_iter().map(|l| l.acts).collect()
     }
 
 }

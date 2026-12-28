@@ -83,9 +83,9 @@ pub struct Log {
     /// Writes and clears (thing, aspect, the value read before, whether a write, writer) not yet
     /// known to stand: one stands once a quiet passes with its writer still a writer (the admin
     /// then holds it, and a removal keeps what the remover received); one whose writer is removed
-    /// first may be undone (spec/validity.md §2.3 Addenda), so it supersedes nothing. Nor does one whose writer
+    /// first may be undone (spec/validity.md §1.7 Words), so it supersedes nothing. Nor does one whose writer
     /// was told since that it lost access, more often than when it wrote (last, `losses`), as of a removal whose
-    /// re-grant came after it: it drops what nobody else holds yet (spec/keys.md §12 Lost).
+    /// new grant came after it, or that a write of its own fell: none comes back (spec/validity.md §2.3).
     pending: Vec<(Tid, usize, Option<i64>, bool, usize, u64)>,
     /// Aspects a standing write set: read as some value by every reader unless cleared.
     pub stood: BTreeSet<(Tid, usize)>,
@@ -892,9 +892,9 @@ impl World {
         Ok(())
     }
 
-    /// How often node `i` was told it lost access to `t`.
+    /// How often node `i` was told it lost access to `t`, or that a write of its own there fell.
     fn losses(&self, i: usize, t: Tid) -> u64 {
-        crate::common::notified(self.db(i)).into_iter().filter(|(k, _)| matches!(k, N::LostAccess(x) if x.thing.0 == t)).map(|x| x.1).sum()
+        crate::common::notified(self.db(i)).into_iter().filter(|(k, _)| matches!(k, N::LostAccess(x) if x.thing.0 == t) || matches!(k, N::OwnWriteInvalid(x) if x.things.iter().any(|w| w.0 == t))).map(|x| x.1).sum()
     }
 
     /// Node `i`'s write (`set`) or clear at aspect `k` of `t` replaced `before`: pending until it

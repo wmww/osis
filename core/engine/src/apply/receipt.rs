@@ -1,4 +1,4 @@
-//! Receipts (spec/validity.md §1.7 List, notes/revoking.md): what a lowering's
+//! Receipts (spec/validity.md §1.7 Words, notes/revoking.md): what a lowering's
 //! frontier lists, by commit ID only. A held commit counts as received at its meta's receipt
 //! time. Pending and parked commits are not received; snapshot frontiers and `Absorbed` are no
 //! receipts (spec/crdt.md §8).
@@ -10,7 +10,7 @@ use osis_schema::core_types::{Frontier, is_role_class};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Engine {
-    /// The frontier a lowering stamped now must embed (spec/validity.md §1.7 List), by commit ID:
+    /// The frontier a lowering stamped now must embed (spec/validity.md §1.7 Words), by commit ID:
     /// per aspect the scope puts in question and per lowered node, that node's commits this
     /// node received by `as_of` (at their meta's receipt time; bodies held, dropped or compacted
     /// alike; memory commits as durable ones, a forgotten one not received); and, where it falls
@@ -22,7 +22,7 @@ impl Engine {
     }
 
     /// `frontier_and_requests` fitted to the list bound (`fit`): what is left out of content the
-    /// lowerer's own addenda list instead.
+    /// lowerer's own vouches name instead.
     pub(crate) fn frontier_fitted(&mut self, scope: &LoweringScope, as_of: Time, keep: &BTreeSet<CommitId>) -> Result<Frontier> {
         let (mut f, content, requests) = self.frontier_and_requests(scope, as_of)?;
         f.commits.extend(keep.iter().copied());
@@ -83,7 +83,7 @@ impl Engine {
         })
     }
 
-    /// `frontier`, the plain-content commits it lists (what addenda may list, received last
+    /// `frontier`, the plain-content commits it lists (received last
     /// first) and the requests it lists (received last first): what `fit` leaves out when it is
     /// over the list bound, in that order.
     pub(crate) fn frontier_and_requests(&mut self, scope: &LoweringScope, as_of: Time) -> Result<(Frontier, Vec<CommitId>, Vec<CommitId>)> {
@@ -91,7 +91,7 @@ impl Engine {
         let aspects = self.scope_aspects(scope);
         self.run(|tx| {
             let mut f = Frontier::default();
-            // (received, commit) of the plain-content commits: those addenda may list
+            // (received, commit) of the plain-content commits: 
             let mut content: Vec<(std::cmp::Reverse<u64>, CommitId)> = Vec::new();
             for (node, t, ak) in aspects.iter().cloned() {
                 let plain = !admin_class(&ak);
@@ -118,6 +118,14 @@ impl Engine {
                     }
                 }
             }
+            // and what asks for its own word of the commits those name (spec/validity.md §1.7 Words): theirs fall with them
+            let named: BTreeSet<CommitId> = f.commits.iter().flat_map(|c| crate::flows::vouches::asking_named(&tx.core.st, c)).collect();
+            for x in named {
+                let Some(m) = tx.core.ix.commits.get(&x).filter(|m| m.received.0 <= as_of.0) else { continue };
+                if f.commits.insert(x) && m.view.purges {
+                    requests.push((std::cmp::Reverse(m.received.0), x));
+                }
+            }
             requests.sort();
             requests.dedup();
             content.sort();
@@ -129,7 +137,7 @@ impl Engine {
 
 impl Engine {
     /// What of `list`, the commits this node received resting on the grants `ops` lower on `target`, the list names
-    /// (spec/validity.md §1.8 What a list leaves out).
+    /// (spec/validity.md §1.8).
     pub(crate) fn writers_list(&self, target: Tid, ops: &[osis_perm::GrantOp], mut list: BTreeSet<CommitId>) -> BTreeSet<CommitId> {
         let core = &self.core;
         let (who, ts, key) = (core.tid(), core.peek_ts(), core.id.actor().id());
@@ -144,9 +152,8 @@ impl Engine {
 }
 
 /// Leaves out of frontier `f` as many of `out` (in order) as it takes to fit `max` encoded bytes
-/// (spec/validity.md §1.7 List): first the plain-content commits received last, which the
-/// lowerer's own addenda list instead (`flows::addenda`), then the purge requests received last,
-/// each losing its right, so that requests never make a role holder impossible to lower (a
+/// (spec/validity.md §1.7 Words): first the plain-content commits received last, which the
+/// lowerer's own vouches name instead (`flows::vouches`), then the purge requests received last, so that requests never make a role holder impossible to lower (a
 /// hostile holder's flood is what it received last). What is over `max` without them stays over:
 /// `build` refuses it.
 pub(crate) fn fit(f: &mut Frontier, out: &[CommitId], max: usize) {
@@ -168,7 +175,7 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
 
-    // spec/validity.md §1.7 List: over the bound the requests received last go first, never another
+    // spec/validity.md §1.7 Words: over the bound the requests received last go first, never another
     // listed commit; with none left it stays over, for `build` to refuse.
     #[test]
     fn frontier_over_the_bound_leaves_out_requests() {

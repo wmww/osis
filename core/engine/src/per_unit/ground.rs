@@ -1,7 +1,7 @@
 //! Ground marks (spec/sync-judgement.md §5 Logged again once): per aspect, how many durable
 //! transactions changed a held commit with a part on it (a part applied, dropped, fetched again,
 //! turned valid or invalid, its purges judged again); per thing, how many changed one on its
-//! role-class, setting, purge or addenda aspects (`is_content` false). A body's mark sums
+//! role-class, setting or purge aspects (`is_content` false). A body's mark sums
 //! its aspects' and their things' (`Engine::ground_mark`), so it moves with any move of what its
 //! verdict reads here, and never goes down while the body is held (an aspect's mark dropped as it
 //! holds nothing passes to its thing's). Durable, so a stand of "logged again once" compares the mark it was taken

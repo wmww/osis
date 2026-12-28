@@ -100,7 +100,6 @@ An index: a few words for each term used outside the file that defines it, and w
 - **Snapshot**: a commit whose deltas stand for aspects' states (spec/commits.md §2, spec/crdt.md §8).
 
 ### Permissions and validity
-- **Addendum**: a writer's entry vouching, against a cut, for content it had received (spec/validity.md §2.3).
 - **Close**, **making**: a thing's end as an actor, at its destruction or its un-making, and when it becomes one (spec/permissions.md §1.5).
 - **Cut**: a lowering that leaves a hop of a delta's path below the role the delta needs (spec/validity.md §2.1).
 - **Effective role**: the best role an actor holds on a thing along any path of grants (spec/permissions.md §1.7).
@@ -115,7 +114,7 @@ An index: a few words for each term used outside the file that defines it, and w
 - **Own cover**: a snapshot a lowering's writer makes so its list can name commits it forgot (spec/validity.md §1.7).
 - **Own things**: the things a node's key actors hold grants on; it signs only as them (spec/permissions.md §1.1).
 - **Path**: the things a commit writes a thing along, from the thing it is signed as (spec/permissions.md §1.4). A `Split` header seals each thing's under its **path key** (spec/commits.md §1 One path, spec/crypto.md §4 Path entry).
-- **Re-grant**: a path granted again, restoring its writes since its first point (spec/validity.md §2.5).
+- **Word**: what keeps an act from a lowering of what it rests on: the lowering's list names it, or a **vouch** does, a role commit of another who had received it (spec/validity.md §1.7).
 - **Rests on**: what a part depends on: each grant of its stated path (spec/validity.md §1.1).
 - **Role timeline**: what each grant gives at every point; what a thing's **grants** give now is its end (spec/validity.md §1.6).
 - **Stands**, **falls**, **strikes**: whether an act counts, and what takes it (spec/validity.md §1.4). A part **applies** where an act of it stands (§1.6 there); a delta that counts is **valid** (§2.1 there).

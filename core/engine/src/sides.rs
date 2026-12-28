@@ -264,7 +264,42 @@ impl crate::engine::Engine {
         if !forks.open.iter().chain(&forks.settled).any(|f| !f.is_disjoint(&picks)) {
             return Err(Error::UnknownCommit(commit));
         }
+        self.give_way(&picks)?;
         self.run(|tx| choose_in(tx, &picks))
+    }
+
+    /// Where taking `picks`, of a fork held, takes a grant this node acts by, and the fork holds takings of its own, ends the
+    /// fork for every node in its favour: a leave of that grant dated just before those, so that no side can hold them
+    /// (spec/validity.md §1.5, 3, §1.8 Giving way).
+    fn give_way(&mut self, picks: &BTreeSet<WriteId>) -> Result<()> {
+        let (me, who) = (self.core.tid(), self.core.key_actor_of(None)?);
+        let tl = self.core.timelines();
+        let forks = tl.forks();
+        let Some(fork) = forks.open.iter().chain(&forks.settled).find(|f| !f.is_disjoint(picks)) else { return Ok(()) };
+        let Some((_, Some(actor), target)) = picks.iter().find_map(|w| tl.taking(w)) else { return Ok(()) };
+        let mine = fork.iter().filter(|w| !picks.contains(*w)).filter_map(|w| self.core.ix.commits.get(&w.0)).filter(|m| m.view.author == me).map(|m| m.view.ts).min();
+        let Some(ts) = mine.and_then(|t| osis_base::Ts::from_u64(t.to_u64().checked_sub(1)?)) else { return Ok(()) };
+        // along the way to the actor, as any leave
+        let path = match actor {
+            Actor::Thing(a) => crate::engine::write::path_with(&self.core, me, &|_| None, &a, osis_perm::Need::Role(Role::Admin), self.core.peek_ts()).map(|(mut things, direct, _)| {
+                things.extend((a != me).then_some(a));
+                osis_commit::Path { purge: 0, things, direct }
+            }),
+            _ => (actor == who).then(osis_commit::Path::default),
+        };
+        let Some(path) = path else { return Ok(()) };
+        let mut m = crate::Mutation::new();
+        m.path = Some(path);
+        m.unchecked();
+        m.dated(ts);
+        self.leaving_adminless(|e| e.run(|tx| {
+            crate::flows::grants::removal(tx, &mut m, target, actor)?;
+            crate::engine::Engine::commit_tx(tx, m).map(drop).map_err(|e| match e {
+                // no date fits between the grant and what it made by it at once
+                Error::Permission { .. } => Error::Misuse("a removal made the moment its writer was let in"),
+                e => e,
+            })
+        }))
     }
 
     /// `f` of this node's state, all of it undone after: the transaction rolls back, and what

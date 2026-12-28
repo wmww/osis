@@ -31,7 +31,7 @@ Tess: every stored row is attributable to what the node holds, and releasing eve
 A grant is data of its target. A grantee learns of one by syncing the target, by following a strong to it, or by being told by a locator (spec/permissions.md §2.4). Core tells a grantee nothing, and a grant nobody is told of is a valid state.
 
 ## Writing
-**A node writes only what it holds** (`Error::NotHeld`), checked after the transaction settles, so holding and writing in one transaction passes. Otherwise a node could read its own write on a thing outside every closure, never released. Addenda owed on a thing not held are not written either.
+**A node writes only what it holds** (`Error::NotHeld`), checked after the transaction settles, so holding and writing in one transaction passes. Otherwise a node could read its own write on a thing outside every closure, never released. Vouches owed on a thing not held wait until it is.
 
 ## Fetched again
 A thing newly held is pulled from the start at every source, and the node's own deletion marks on it end: it may have been released and reached again. The exception is a thing whose record came in the pass still in flight with nothing of it dropped since (`needed::Waits::brought`), so a thing made elsewhere pulls nothing twice. Content goes out only through two functions, so none is forgotten around that mark.

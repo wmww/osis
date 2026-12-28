@@ -50,8 +50,8 @@ tables! {
     walk_keeps: crate::apply::walks::Keeps = |st: &State| crate::apply::walks::keeps(&st.ix.walks);
     /// The paths table (`apply::paths`), its subjects the held split commits.
     paths: crate::apply::paths::Table = |st: &State| crate::apply::paths::table(&st.ix.commits);
-    /// The addenda gather table (`flows::addenda`), its subjects the held removals.
-    addenda: crate::flows::addenda::Table = |st: &State| crate::flows::addenda::table(&st.ix.commits);
+    /// The table of what fell to a lowering though this node had it in time (`flows::vouches`), its subjects the held commits.
+    fallen: crate::flows::vouches::Table = |st: &State| crate::flows::vouches::table(&st.ix.commits);
     /// The validity table (`apply::validity`), its subjects the held commits.
     validity: crate::apply::validity::Table = |st: &State| crate::apply::validity::table(&st.ix.commits);
     /// The purge rights table (`retention::purge`), its subjects the held commits.

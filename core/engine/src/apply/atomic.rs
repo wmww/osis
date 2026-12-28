@@ -57,7 +57,7 @@ fn overlaps(core: &Core, id: &CommitId, h: &Header) -> BTreeSet<CommitId> {
 
 /// Joins `delta` (a whole delta, or one piece of one: spec/crdt.md §8) into the state of
 /// `(tid, ak)`: the ordinary valid join (a valid delta holds no write of an invalid one, and a
-/// valid snapshot's copies all join, spec/validity.md §2.6), after the
+/// valid snapshot's copies all join, spec/validity.md §2.4), after the
 /// gone list (`remove_gone_writes`): the one join-time predicate, so no value a delta held
 /// gone here reaches the state from any body (an undelete's copy of a char, a stale
 /// copy, a snapshot's); the same predicate ends every rebuild.
@@ -290,7 +290,7 @@ fn joins(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, parts: &
 /// never compared with their own delta's, and those of a delta invalid here count through it);
 /// an invalid part joins nothing and changes nothing: un-merge takes exactly an invalid delta's
 /// own writes (spec/crdt.md §4.6), which no other delta carries (§3.3: no foreign stamps outside
-/// snapshots), and an invalid snapshot gives nothing (spec/validity.md §2.6).
+/// snapshots), and an invalid snapshot gives nothing (spec/validity.md §2.4).
 #[allow(clippy::too_many_arguments)]
 fn join_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &CommitBlob, ai: usize, part: PartRef<'_>, v: bool, j: &mut Joins) -> Result<()> {
     let Some(a) = h.aspects.get(ai) else { return Ok(()) };
@@ -526,7 +526,6 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
         tx.core.events.notify(crate::Note::refused(osis_schema::core_types::Refusal::DoubleSigned, Some(h.author), Vec::new(), Some(id), ""), tx.core.mono);
     }
     filing::index_commit(tx.core, &id, &view);
-    validity::note_addenda(tx.core, &h, &id, &parts.whole);
     validity::note_role_parts(tx.core, &h, &id, &parts.whole);
     tx.core.update_timelines();
     let valid = validity::parts_valid(tx.core, &h, &view, &id);
@@ -679,7 +678,6 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     }
     let late = parts.ais();
     let mut held_changed = note_created(tx, &h, &parts.whole)?;
-    validity::note_addenda(tx.core, &h, id, &parts.whole);
     validity::note_role_parts(tx.core, &h, id, &parts.whole);
     if h.kind.is_role() {
         judge_late(tx, &h, id, &parts, &mut meta);
@@ -1087,7 +1085,7 @@ pub(crate) fn rebuilt(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut carrying: Option<
         debug_assert!(snapshots || !snap, "snapshot {c:?} of {tid:?} {ak:?} held and stored, not in `ix.snapshots`");
         // an invalid part joins nothing, but its body is held: un-merge takes exactly an invalid
         // delta's own writes, all its body carries (spec/crdt.md §3.3, §4.6), and an invalid
-        // snapshot gives nothing (spec/validity.md §2.6)
+        // snapshot gives nothing (spec/validity.md §2.4)
         if !valid && listed.is_none() {
             continue;
         }

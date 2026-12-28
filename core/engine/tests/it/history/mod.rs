@@ -12,7 +12,6 @@
 //! write: `A.purges("one")` purges the write of "one".
 #![allow(dead_code)] // the acts are the model's, whether or not a test plays each yet
 
-mod addenda;
 mod ephemeral;
 mod erased;
 mod hostile;
@@ -28,6 +27,7 @@ mod parts;
 mod removals;
 mod rules;
 mod signals;
+mod vouches;
 
 use crate::common::*;
 use osis_base::{Ak, CommitId, PurgeBy, Role, Strong, Tid, Time, Value};
@@ -146,7 +146,7 @@ enum What {
     FalseCopy { of: Of, part: Part, among: bool },
     /// Signs a second commit on the counters of the write so named, doing what `part` does.
     Repeat(String, Part),
-    /// Signs an addendum against the last removal, or against the write so named, listing the write so named.
+    /// Signs a vouch against the last removal, or against the write so named, for the write so named.
     Vouch(String, Option<String>),
     /// Its node is opened again.
     Restart,
@@ -519,7 +519,7 @@ impl Who {
         self.step(What::FalseCopy { of: Of::Writer(what.by), part: what.only(), among: false })
     }
 
-    /// Signs an addendum saying this writer had the write of `v` before the last removal.
+    /// Signs a vouch saying this writer had the write of `v` before the last removal.
     pub fn vouches_for(self, v: &str) -> Step {
         self.step(What::Vouch(v.into(), None))
     }
@@ -1066,11 +1066,10 @@ impl Run {
                 self.send(i, bytes)?
             }
             What::Vouch(v, of) => {
-                use osis_schema::Codec;
                 let against = of.as_ref().map_or_else(|| self.p.removal.expect("a removal"), |v| self.p.values[v].commit);
-                let list = ct::Frontier { commits: [self.p.values[v].commit].into() };
                 let mut m = Mutation::new();
-                m.op(t, &ct::ADDENDA, PathOp { path: vec![PathSeg::Key(Value::bytes(&against.0))], op: Op::Put(list.to_value()) })?;
+                m.op(t, &ct::VOUCHES, PathOp { path: vec![], op: Op::Add(Value::bytes(&against.0)) })?;
+                m.frontier(osis_engine::Frontier::new([self.p.values[v].commit]));
                 let made = e.commit_hostile(m)?;
                 self.forged.extend(made.and_then(|c| Some((c, e.take_forged(&c)?))));
                 made.is_some()

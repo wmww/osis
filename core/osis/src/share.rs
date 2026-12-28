@@ -487,7 +487,7 @@ impl Osis {
     }
 
     /// Lowers or removes the grant of `m` on `t`: the lowering with this node's frontier and the
-    /// target's rotation, in one commit (spec/permissions.md §2, spec/keys.md §5 When, spec/validity.md §1.7 List).
+    /// target's rotation, in one commit (spec/permissions.md §2, spec/keys.md §5 When, spec/validity.md §1.7 Words).
     fn lower(&self, t: Tid, m: Actor, role: Option<Role>, o: SetRoleOpts) -> Result<()> {
         let new = self.lowered_grant(t, m, role)?;
         let fd = flows::Lowering { actor: m, new, retain: o.retain_copy };

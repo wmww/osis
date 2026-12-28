@@ -219,17 +219,16 @@ fn in_an_edit_of_a_signal() {
     });
 }
 
-// spec/validity.md §2.3: what it says it had received before a removal.
+// spec/validity.md §1.7: what it says it had received before a removal.
 #[test]
-fn in_an_addendum() {
+fn in_a_vouch() {
     names_every_id_in(|w, t, m| {
-        use osis_schema::Codec;
         let g = w.things["G"];
         let ends = |b: &CommitBlob| b.header.frontier.is_some();
         let of = |on: Tid, role: bool| w.made.iter().rev().map(|p| CommitBlob::decode(&p.bytes).unwrap()).find(|b| b.header.aspects[0].tid == on && ends(b) == role).unwrap().id();
-        let list = ct::Frontier { commits: [of(t, false), of(g, false)].into() };
-        let op = osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(Value::Bytes(of(g, true).0.to_vec()))], op: osis_crdt::Op::Put(list.to_value()) };
-        m.op(t, &ct::ADDENDA, op).unwrap();
+        let op = osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Bytes(of(g, true).0.to_vec())) };
+        m.op(t, &ct::VOUCHES, op).unwrap();
+        m.frontier(osis_engine::Frontier::new([of(t, false), of(g, false)]));
     });
 }
 

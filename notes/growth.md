@@ -11,7 +11,7 @@ Tests: engine `sessions::`, osis-sync `growth::`, engine `scale::`. Numbers belo
 Each has an issue, or should be raised when touched.
 - **Map and set removals** leave a tombstone each (10 to 40 B) until the collection is replaced. A path `put` over a live key is a removal: 27 B in one session, 72 B when each is a new session. issues/zero-growth.md.
 - **Deleted text and list elements** leave 3 to 4 B each in the snapshot until a reset, since placing an element needs its ancestors. Each session with surviving text leaves about 36 B. issues/zero-growth.md, Sequence dead records.
-- **A revoke's list** names every commit of the revoked party its writer still held, at 32 B each, and outlives those commits. Addenda repeat it per writer. They travel with every unit that needs them as evidence. issues/zero-growth.md, issues/revoke-list-cost.md.
+- **A revoke's list** names every commit of the revoked party its writer still held, at 32 B each, and outlives those commits. A vouch, for good too, holds 32 B per act or write it names that no word kept yet: at most one per node, revoke and thing. Both travel with every unit that needs them as evidence. issues/zero-growth.md, issues/revoke-list-cost.md.
 - **Hostile role commits**: every reader keeps and logs a revoked admin's backdated ones whole, and no cap applies. issues/resource-limits.md.
 - **Pending copies** that a source keeps showing. issues/resource-limits.md.
 

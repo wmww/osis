@@ -36,7 +36,7 @@
   - the units of a link it is redeeming (§4).
 - **Kept units at readers**: a node reading T syncs T's kept unit too, exactly while some peer, connected or with a record, names that unit as a store, or wants T where T's grants give it sync and no more. It shares it with every peer that names it.
 - **Not held**: a strong whose target the node does not hold is no error. The write that adds it succeeds, and the node reports it (`not_held`, §1 Notifications).
-- **Writing** and **Minting a thing**: the commits of one storage transaction may mint a thing, or write one outside the node closure, only if that thing is in the node closure at the transaction's end. Else the node refuses them all (`Invalid`). An addendum the node owes (spec/validity.md §2) on a thing it does not hold waits until it does.
+- **Writing** and **Minting a thing**: the commits of one storage transaction may mint a thing, or write one outside the node closure, only if that thing is in the node closure at the transaction's end. Else the node refuses them all (`Invalid`). A vouch the node owes (spec/validity.md §1.8) on a thing it does not hold waits until it does.
 - **Cost**: a change of the node closure costs work in proportion to what it adds or removes; a record or role change, to the units it changes. A change of an actor writes its permissions unit, whatever number of things it has roles on.
 
 ## 3. Release

@@ -90,7 +90,7 @@ A grant write sets one actor's grant on a thing; an explicit write needs admin a
 
 ### 2.3 Kinds
 Every grant write is judged as one of three kinds (spec/validity.md §1.3 Needs): explicit, self-revoke, may-grant grant.
-- **Explicit**: a grant write that is neither of the other two. It needs admin along its path on the target (§1.4). A write of another actor's grant whose path ends at the target is explicit. A lowering carries a list (spec/validity.md §1.7 List); an explicit write below admin without one takes nothing from what the grant gives already.
+- **Explicit**: a grant write that is neither of the other two. It needs admin along its path on the target (§1.4). A write of another actor's grant whose path ends at the target is explicit. A lowering carries a list (spec/validity.md §1.7 Words); an explicit write below admin without one takes nothing from what the grant gives already.
 - **Self-revoke**: a grant write on grant (X, T) whose path ends at X: X is its last listed thing, or the thing it is signed as where it lists none. A write on key actor k's grant on S, in a commit signed by k as S that states no thing for S, is a self-revoke too, its path empty.
   - It needs admin on X along its path (a thing leaving by itself: its key hop alone; a key actor: nothing), that the grant give more than it leaves (spec/validity.md §1.3), and no role on the target. One that finds nothing to lower applies nothing. It carries no rotation (spec/keys.md §5 When) and no list.
   - It only lowers: it leaves the lesser of its value and what the grant gave, in role and may-grant flag, and strikes only what is later. A later lowering of the grant keeps it only by naming it (spec/validity.md §1.4).

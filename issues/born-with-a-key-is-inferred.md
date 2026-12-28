@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: security, engine
 
-`State::derived_keys` (core/engine/src/keys/read.rs) gives none for a thing "whose first commit made it a key of its own". It takes for that any held commit with the thing's `created.0` and a valid `keys.0` part. `created.0` is valid whoever signs it, as often as they like (spec/validity.md §2.6).
+`State::derived_keys` (core/engine/src/keys/read.rs) gives none for a thing "whose first commit made it a key of its own". It takes for that any held commit with the thing's `created.0` and a valid `keys.0` part. `created.0` is valid whoever signs it, as often as they like (spec/validity.md §2.4).
 
 By reading, not run: a writer of a derived thing D (spec/keys.md §2) signs D's record again with a key record that counts. Each node then holds no derived key of D: no history entry carries them (`State::earlier_keys`), and one granted later opens nothing written before. Revoking the writer does not heal it, as the part stays valid.
 

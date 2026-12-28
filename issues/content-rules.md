@@ -30,5 +30,5 @@ The re-snapshot duty and a forgotten commit's name go with the purge design (iss
 **A cancelled write and what it replaced.** A revoked writer's write counts only where a party still holding the role received it before the revoke's claimed time. Mallory's `m` replaces `a`; no history is kept; Carol takes `m` in late, and the revoke cancels it.
 - Every node must then read `a`. At Alice, who never took `m` in, `a` is the current value, not history. Reading nothing instead would let a revoked party blank values by writes that do not count.
 - Carol's node may have dropped `a`. It fetches it from any node that did not take `m` in.
-- **Snapshots break the rule today**: one made before its author heard of the revoke vouches for all it carries, `m` among it. It should vouch for what its author had received in time, as an addendum does.
+- **Snapshots break the rule today**: one made before its author heard of the revoke vouches for all it carries, `m` among it. It should vouch for what its author had received in time, as a vouch does.
 - **What stays lost**: `a`, where every node that held it took `m` in before hearing of the revoke. All then read nothing. A revoked party can bring it about by reaching the right nodes first. Keeping `a` until nothing can cancel `m` is ruled out: an admin that never returns would break zero growth.

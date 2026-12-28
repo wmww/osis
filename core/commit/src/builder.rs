@@ -58,7 +58,7 @@ pub struct CommitBuilder {
     pub aspects: Vec<AspectWrite>,
     pub purge: Vec<PurgeItem>,
     pub undoes: Option<CommitId>,
-    /// The frontier of an explicit lowering, its commit IDs ascending and distinct (spec/validity.md §1.7 List).
+    /// The frontier of an explicit lowering, its commit IDs ascending and distinct (spec/validity.md §1.7 Words).
     pub frontier: Option<std::sync::Arc<[CommitId]>>,
     /// What a role commit says besides (`Header::role`), set on one alone.
     pub role: Option<RoleHead>,

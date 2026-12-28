@@ -76,7 +76,7 @@ fn expiry_due(st: &State, c: &CommitId, m: &Meta, ai: usize) -> bool {
 /// Whether dropped part `ai` of `m` (commit `c`, dropped as `d`) stays dropped for its own reason,
 /// from what is held now (notes/convergence-design.md point 5):
 /// - As covered, while a held valid snapshot on its chain of covers carries it (`Chains`;
-///   spec/validity.md §2.6), and while a cover may drop it by what keeps it (`bounds::cover_due`,
+///   spec/validity.md §2.4), and while a cover may drop it by what keeps it (`bounds::cover_due`,
 ///   the bound read from the date its drop kept and the setting timeline now: a setting heard
 ///   late that puts it back makes it missing, fetched back, spec/history.md §4 Fetched back).
 /// - As invalid, while it is invalid, or a signal past its keep bound (spec/history.md §10).
@@ -183,7 +183,7 @@ pub(crate) fn follow(ix: &mut Indexes, id: &CommitId, parts: usize) {
 }
 
 /// The chains table (`Tables::chains`): per subject, whether a held valid snapshot on its chain
-/// of covers carries it (spec/validity.md §2.6: one carries as the covers it dropped under do),
+/// of covers carries it (spec/validity.md §2.4: one carries as the covers it dropped under do),
 /// each link judged from its direct covers alone: one that carries (`super::carries`), or a
 /// dropped one carried in turn (its flag, `Subjects::chained`), through forgotten coverers'
 /// kept covers. A new cover dropping the last one moves that link, and the links below it only
@@ -272,7 +272,7 @@ pub(crate) fn settle_chains(tx: &mut Tx<'_>) -> Result<()> {
 
 /// Brings every part whose drop verdict moved into line (`due`), validity judged again between
 /// rounds (an act reopening a part marks its commit stale), until none differs; partway through
-/// an input while addenda wait, none dropping as invalid.
+/// an input while vouches wait, none dropping as invalid.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let mut guard = osis_base::loop_guard::LoopGuard::new("retention::drops::settle (validity flips moving drops)");
     loop {
@@ -282,10 +282,10 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         // the chains each covered drop reads
         settle_chains(tx)?;
         let mut due = due(tx);
-        // partway through an input, while addenda wait (`engine::own`), a body judged invalid
-        // stays till its end, where they vouch for what they list first
+        // partway through an input, while vouches wait (`engine::own`), a body judged invalid
+        // stays till its end, as a vouch may keep it
         let invalid = |v: &Option<DropFor>| *v == Some(DropFor::Invalid);
-        if tx.core.addenda_owed.may_be_due() && !tx.core.writes_own(due.iter().any(|(_, v)| invalid(v))) {
+        if tx.core.vouches.may_be_due() && !tx.core.writes_own(due.iter().any(|(_, v)| invalid(v))) {
             due.retain(|(_, v)| !invalid(v));
         }
         if due.is_empty() {

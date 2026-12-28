@@ -35,16 +35,16 @@ pub enum Kind {
         /// its role. An admin grant lets its holder grant every role below admin whatever this says.
         may_grant: bool,
     },
-    /// `removal` names a part of the removal's commit: an addendum is keyed by commit ID
-    /// (spec/validity.md §2.3 Addenda), so it answers every cut that commit makes.
-    Addendum { removal: Id, list: Set },
+    /// `removal` names a part of the removal's commit: a vouch is keyed by commit ID
+    /// (spec/validity.md §1.7 Words), so it answers every cut that commit makes.
+    Vouch { removal: Id, list: Set },
     /// A purge request (spec/history.md §8 Purge; spec/history.md §2): it names
     /// deltas on its thing (`Names`) and drops each it holds a right over (`purges`). Content-class,
     /// judged as a content write along its path.
     Purge { names: Names },
     /// A compaction snapshot of its thing (spec/history.md §5 Covered), carrying the content
     /// commits on it that showed at its writer. Content-class, judged as a content write along its
-    /// path. A list or addendum naming it names what it carries (an own cover).
+    /// path. A list or vouch naming it names what it carries (an own cover).
     Cover { carries: Set },
     /// An un-making of its thing G (`actor.0` false, spec/permissions.md §1.5): a closing part
     /// (`World::closes`), as a request destroying G is.
@@ -151,20 +151,17 @@ pub struct Rules {
     /// A request holds the author right over a delta only where its own chain ([author, path..]) holds the
     /// delta's purge author (notes/write-path.md §1). False: its path giving write on the thing suffices.
     pub purge_chain: bool,
-    /// Variant, proposed: an addendum vouches for a purge request as for content, by a writer holding the
-    /// role the class needs. False (spec/history.md §2): none does.
-    pub purge_addenda: bool,
     /// Variant: a request holds a role iff its path gives it at its key; no later cut takes the right.
     pub purge_at_key: bool,
     /// A cover marked as its writer's own is also valid, where its path gave write just before it, while a
     /// lowering by its writer at or after it that applies names it, whatever cuts its path later
-    /// (spec/validity.md §2.6 Own cover). False: judged as any cover.
+    /// (spec/validity.md §2.4 Own cover). False: judged as any cover.
     pub own_cover: bool,
 }
 
 impl Rules {
     pub const fn spec() -> Rules {
-        Rules { judging: loops::Judging::Spec, close: Close::Rule, purge_chain: true, purge_addenda: false, purge_at_key: false, own_cover: true }
+        Rules { judging: loops::Judging::Spec, close: Close::Rule, purge_chain: true, purge_at_key: false, own_cover: true }
     }
 }
 
@@ -424,8 +421,8 @@ impl World {
     pub fn grant_flagged(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, holder: Thing, role: Role, frontier: &[Id]) -> Id {
         self.push(author, ts, path, on, Kind::set(holder, role).may_grant().listing(list(frontier)))
     }
-    pub fn addendum(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, removal: Id, list: &[Id]) -> Id {
-        self.push(author, ts, path, on, Kind::Addendum { removal, list: list.iter().copied().collect() })
+    pub fn vouch(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, removal: Id, list: &[Id]) -> Id {
+        self.push(author, ts, path, on, Kind::Vouch { removal, list: list.iter().copied().collect() })
     }
     pub fn edit(&mut self, i: Id, f: impl FnOnce(Kind) -> Kind) {
         let k = std::mem::replace(&mut self.commits[i].kind, Kind::Content);
@@ -627,44 +624,21 @@ pub fn judge(w: &World, rules: &Rules, v: &View) -> Reading {
         _ => Set::new(),
     };
     let copied: Set = valid.iter().flat_map(carried).filter(|j| !valid.contains(j)).collect();
-    let rights: BTreeMap<Id, Right> = v.held.iter().filter(|&&q| matches!(w.commits[q].kind, Kind::Purge { .. })).map(|&q| (q, right_of(w, rules, &st, &valid, q))).collect();
+    let rights: BTreeMap<Id, Right> = v.held.iter().filter(|&&q| matches!(w.commits[q].kind, Kind::Purge { .. })).map(|&q| (q, right_of(w, rules, &st, q))).collect();
     let purged = purges(w, rules, v, &rights, &copied);
     let (keys, roles): (BTreeMap<Grant, Role>, BTreeMap<Grant, Role>) = st.finals.iter().map(|(&e, &r)| (e, r)).partition(|(e, _)| is_key(e.0));
     Reading { applied: st.applied, valid, purged, rights, copied, roles, keys: keys.into_iter().filter(|(_, r)| *r > Role::None).collect() }
 }
 
-/// Whether a part along `hops` at `pos` is valid by re-grant for `r` (spec/validity.md §2.5): every grant
-/// gives `r` in the end, and the part is ordered after the first standing write giving it, on each.
-fn regranted(st: &loops::Standing, hops: &[Grant], pos: Key, r: Role) -> bool {
-    hops.iter().all(|e| st.finals.get(e).is_some_and(|x| *x >= r) && st.first(*e, r).is_some_and(|k| k == (0, 0, 0) || pos > k))
-}
-
-/// Whether addendum `a` answers removal `r` for part `i`: on the same thing, by another author, against `r`,
-/// naming `i`.
-fn vouches(w: &World, a: Id, r: Id, i: Id) -> bool {
-    let (c, d) = (&w.commits[a], &w.commits[i]);
-    matches!(&c.kind, Kind::Addendum { removal, list } if c.on == d.on && c.author != d.author && w.cid(r) == w.cid(*removal) && w.pos(i) < w.key(r) && w.key(r) < w.pos(a) && list.iter().any(|&x| w.names(x, i)))
-}
-
-/// The valid content-class commits. Addenda are judged first, as no addendum vouches for one
-/// (spec/validity.md §2.3); those whose path gives write then vouch for plain content.
+/// The valid content-class commits.
 fn content(w: &World, rules: &Rules, v: &View, st: &loops::Standing) -> Set {
-    let judged = |vouching: &Set| -> Set {
-        v.held.iter().copied().filter(|&i| !w.grant_class(i) && w.well(i)).filter(|&i| {
-            let (hops, pos) = (w.rests(i), w.pos(i));
-            // an own cover stands while a lowering by its writer naming it applies (spec/validity.md §2.6)
-            let lowering = |l: &Id| w.lowers(*l).is_some() && !w.leave(*l) && st.word.contains(l) && w.commits[*l].author == w.commits[i].author && w.key(*l) >= pos && w.in_frontier(*l, i);
-            if rules.own_cover && w.commits[i].own && hops.iter().all(|&e| st.role(w, e, pos) >= Role::Write) && st.applied.iter().any(lowering) {
-                return true;
-            }
-            let plain = matches!(w.commits[i].kind, Kind::Content);
-            let named = |r: Id| w.in_frontier(r, i) || plain && vouching.iter().any(|&a| vouches(w, a, r, i));
-            loops::upheld(w, st, hops, pos, Role::Write, &named) || regranted(st, hops, pos, Role::Write)
-        }).collect()
-    };
-    let gives = |a: &Id| matches!(w.commits[*a].kind, Kind::Addendum { .. }) && w.rests(*a).iter().all(|&e| st.role(w, e, w.pos(*a)) >= Role::Write);
-    let vouching = judged(&Set::new()).iter().copied().filter(gives).collect();
-    judged(&vouching)
+    v.held.iter().copied().filter(|&i| !w.grant_class(i) && w.well(i)).filter(|&i| {
+        let (hops, pos) = (w.rests(i), w.pos(i));
+        // an own cover stands while a lowering by its writer naming it applies (spec/validity.md §1.8)
+        let lowering = |l: &Id| w.lowers(*l).is_some() && !w.leave(*l) && st.word.contains(l) && w.commits[*l].author == w.commits[i].author && w.key(*l) >= pos && w.in_frontier(*l, i);
+        rules.own_cover && w.commits[i].own && hops.iter().all(|&e| st.role(w, e, pos) >= Role::Write) && st.applied.iter().any(lowering)
+            || loops::upheld(w, st, hops, pos, Role::Write, &|r| loops::said(w, st, r, i, Role::Write))
+    }).collect()
 }
 
 /// The content the held purge requests hold a right over (spec/history.md §2), of commits held and of those a
@@ -715,16 +689,16 @@ impl Right {
 
 /// `Right` of part `q`: a destruction holds the `admin` right alone (`created.0` is purgeable by
 /// admin), where it stands as a closing part (spec/history.md §11 Destruction).
-fn right_of(w: &World, rules: &Rules, st: &loops::Standing, valid: &Set, q: Id) -> Right {
+fn right_of(w: &World, rules: &Rules, st: &loops::Standing, q: Id) -> Right {
     if w.closes(q).is_some() {
         return Right { admin: st.applied.contains(&q), write: false };
     }
-    Right { admin: holds(w, rules, st, valid, q, Role::Admin), write: holds(w, rules, st, valid, q, Role::Write) }
+    Right { admin: holds(w, rules, st, q, Role::Admin), write: holds(w, rules, st, q, Role::Write) }
 }
 
 /// Whether request `q` holds role `r` on its thing (spec/history.md §2: exactly when a
 /// delta of it needing `r`, along its path, at its key would be valid, spec/validity.md §2.1).
-fn holds(w: &World, rules: &Rules, st: &loops::Standing, valid: &Set, q: Id, r: Role) -> bool {
+fn holds(w: &World, rules: &Rules, st: &loops::Standing, q: Id, r: Role) -> bool {
     let (hops, pos) = (w.rests(q), w.pos(q));
     if !w.well(q) {
         return false;
@@ -733,8 +707,7 @@ fn holds(w: &World, rules: &Rules, st: &loops::Standing, valid: &Set, q: Id, r: 
     if rules.purge_at_key {
         return gives(q);
     }
-    let named = |x: Id| w.in_frontier(x, q) || (rules.purge_addenda && valid.iter().any(|&a| vouches(w, a, x, q) && gives(a)));
-    loops::upheld(w, st, hops, pos, r, &named) || regranted(st, hops, pos, r)
+    loops::upheld(w, st, hops, pos, r, &|x| loops::said(w, st, x, q, r))
 }
 
 /// The evidence closure of `unit` over `avail` (spec/validity.md §3 Evidence of a commit): the

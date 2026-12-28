@@ -16,7 +16,10 @@ enum Lists {
 }
 
 fn list_of(w: &World, v: &View, r: Id, how: Lists) -> Set {
-    let all: Set = w.through(w.sets(r).unwrap(), |i| v.held.contains(&i) && w.cid(i) != w.cid(r)).into_iter().map(|i| w.cid(i)).collect();
+    let mut all: Set = w.through(w.sets(r).unwrap(), |i| v.held.contains(&i) && w.cid(i) != w.cid(r)).into_iter().map(|i| w.cid(i)).collect();
+    // and what the lists of those name
+    let named = all.iter().flat_map(|&c| w.part_ids(c)).filter_map(|i| match &w.commits[i].kind { Kind::Grant { frontier, .. } => Some(frontier), _ => None }).flatten().filter(|i| v.held.contains(i)).map(|&i| w.cid(i));
+    all.extend(named.collect::<Set>());
     let mut out = left_out(w, &LOOPS, v, w.rests(r), &all);
     match how {
         Lists::Rule => {}

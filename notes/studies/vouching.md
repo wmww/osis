@@ -18,7 +18,6 @@ Both are acts on an earlier revoke, need admin, are dated after it, and stand or
 ## Who writes what, and when
 - **A node vouches unasked** when a revoke strikes an act that it had received before the revoke, by the revoke's `ts` and before it heard of it, and that would stand with its word. One commit per thing, for all such acts and revokes at once. What another admin's standing vouch keeps already needs no second. So each admin writes at most one per revoke and thing, and one more if a vouch falls (modelled).
 - **It leaves out** what fell in its own reading, and what takes the revoke's own ground: that is a fork, for people to settle (as §1.8 for a list). If its own role was taken by what it had, it vouches for no revoke at all, or two honest nodes could open a fork.
-- **By hand**: an admin may vouch for acts received later. That is a restore, never automatic.
 - **A withdrawal** is always a user's.
 
 ## Taking back with no new act
@@ -29,7 +28,7 @@ The clause for loops need not speak of withdrawals: **in a loop that trust does 
 - What it does not do: take back a revoke and stay in. A new grant lets Carol in again, without what she did meanwhile. A withdrawal outside a fork gives that back too: had she revoked Alice while out, Alice is out at every node, unasked, with all she did since (modelled).
 - A new grant to Carol and a leave of today do not end a fork: the sides still read apart what she did meanwhile (modelled).
 
-The searches of Why it holds pass with the general clause (`How::any`): every world of 3 people and 4 acts and of 4 and 4, 200,000 random worlds, 3,000 of honest admins.
+The searches of Why it holds pass with the general clause : every world of 3 people and 4 acts and of 4 and 4, 200,000 random worlds, 3,000 of honest admins.
 
 ## Stories
 **Dave.** Alice revokes Bob from Org. She does not sync D, where Bob had let Dave in, and Carol does.
@@ -40,7 +39,7 @@ The searches of Why it holds pass with the general clause (`How::any`): every wo
 - So the vouch must be seen. D's admins are told: "Bob was revoked from Org. Kept on Carol's word: Mallory is an admin. Keep or revoke?" Revoking Mallory undoes it.
 - What Mallory did meanwhile falls unless that revoke names it.
 
-**Bob concedes.** Bob and Carol revoked each other. Bob presses "take back". At every node Carol is in and Bob out, and nobody is asked, nodes on Bob's side included. What Bob did since Carol revoked him goes too, and Carol may restore it by hand. If both take it back, both are in.
+**Bob concedes.** Bob and Carol revoked each other. Bob presses "take back". At every node Carol is in and Bob out, and nobody is asked, nodes on Bob's side included. What Bob did since Carol revoked him goes too. If both take it back, both are in.
 
 ## Why it holds
 **Proved** for a node with no side. Let X be a reading of everything but H with nothing open, where each verdict has its reason, and let every act of H fall by X. Settling with H can only leave acts undecided, or agree with X:
@@ -61,13 +60,13 @@ The searches of Why it holds pass with the general clause (`How::any`): every wo
 Each control fails: a list that keeps for good what it names, a vouch that outlives its writer, a withdrawal that counts wherever it has ground, no vouching at all, and the hand worlds' own.
 
 ## Cases that stay wrong
-- **What no other admin had falls**, and so does what only those had whose own role rests on it. No rule can tell it from an act made up later (proved: the two worlds hold the same commits). An admin restores it by hand.
+- **What no other admin had falls**, and so does what only those had whose own role rests on it. No rule can tell it from an act made up later (proved: the two worlds hold the same commits). What is wanted again is done again.
 - **Two let in by the revoked one cannot vouch for each other.** Bob let Carol and Dave into D, and only they sync it: both fall. The same worlds as above.
 - **What cannot stand beside the revoke that took it, or beside its voucher's own role, falls** though an admin had it: Bob had revoked Alice, whose revoke of him it is.
 - **A vouch for a revoke may hang on its own list.** Carol revoked Alice, who had let Dave in, and her list names his grant. Erin revokes Carol without having heard of that. Dave cannot vouch for Carol's revoke: his own role would rest on a list that he himself keeps up. Somebody else has to.
 - **After a user's choice in a loop**, which nothing signed supports, a made-up act can still move a later reading: 3 of 200,000 worlds with choices. The rule has this without the two acts too (notes/studies/what-stands.md, Later batches).
 - **A made-up act can open a fork also at a node that held a side**, where a vouch names a revoke and not all that its list keeps: 11 of the 1.5 million worlds. It is shown, and moves nothing.
-- **A vouch opens a fork that an admin had ended.** Bob and Erin revoked each other, and Alice revokes Bob, which ends it everywhere. Carol's node had heard Bob's revoke of Erin alone, and vouches for it unasked: a node with no side is asked again (modelled, `an_unasked_vouch_opens_a_fork_that_an_admin_had_ended`). A list's silence reads as "had not heard", also where it means "this goes". So keeping what anybody had, and ending a fork by revoking a party (vision/forks.md, Network-wide resolution), do not go together.
+- **A vouch opens a fork that an admin had ended.** Bob and Erin revoked each other, and Alice revokes Bob, which ends it everywhere. Carol's node had heard Bob's revoke of Erin alone, and vouches for it unasked: a node with no side is asked again (modelled, `no_unasked_vouch_opens_a_fork_that_an_admin_had_ended`). A list's silence reads as "had not heard", also where it means "this goes". So keeping what anybody had, and ending a fork by revoking a party (vision/forks.md, Network-wide resolution), do not go together.
 - **Leaving out does not undo.** Erin revokes Carol and leaves out what Carol had just done; any other node that had it vouches for it (modelled). What she wants gone she undoes by name.
 - **A friend in good standing** vouches for a revoke of Alice that Bob, out, dates back. Alice is out at every node with all she did since that date. Carol could do so by a revoke of her own, but that one goes with Carol. After this one a fork between Alice and Bob stays until Bob is revoked once more (modelled).
 - **One honest fork of two vouches**: Carol's node had Bob's revoke of Erin alone, and Erin's node his revoke of Carol alone. Somebody chooses.
@@ -80,13 +79,13 @@ Each control fails: a list that keeps for good what it names, a vouch that outli
 
 ## What it replaces
 In spec/validity.md:
-- **The exception for roles** goes, and with it "Nothing vouches for a role write" (notes/revoking.md). The property "what a revoker had received stands, what nobody had falls" is one sentence for grants and content.
-- **Addenda are the same rule**: whoever could write a thing may vouch for a write to it. Modelled for plain content judged as an act that needs write. These clauses of §2.3 then go: not signed as W, no addendum vouches for an addendum, a role commit's is none, and plain content alone, as far as purges are concerned (argued; issues/addenda-gaps.md).
-- **issues/a-grant-kept-back-and-named-counts.md** is closed by the clause on words, with no rule of its own.
+- **The exception for roles** goes, by which nobody's word but the list's counted for one. The property "what a revoker had received stands, what nobody had falls" is one sentence for grants and content.
+- **Addenda are the same rule**: whoever could write a thing may vouch for a write to it. Modelled for plain content judged as an act that needs write. The clauses that kept an addendum apart then go.
+- **A grant shown to a friend alone, who names it**, counts no more once the friend is revoked, with no rule of its own.
 
 What stays content's own: an addendum is sealed, while a vouch for a role is in the open, since roles are read without keys. A path granted again and snapshots stay as they are, own covers too: a list that names an own cover makes it valid, which no word does.
 
-For content I would leave out the clause on words. There a list names every commit ever received, and each later revoke would name them again. The price: Carol's list or addendum may name a text of Bob's that nobody else ever had, and it counts when it comes out. It is one commit fixed before she was revoked, not a door. But a purge request is content too, and one held back so destroys a whole aspect when it comes out (modelled). So purge requests go with the grants. The text of it: notes/studies/vouching-spec-text.md.
+For content I would leave out the clause on words. There a list names every commit ever received, and each later revoke would name them again. The price: Carol's list or addendum may name a text of Bob's that nobody else ever had, and it counts when it comes out. It is one commit fixed before she was revoked, not a door. But a purge request is content too, and one held back so destroys a whole aspect when it comes out (modelled). So purge requests go with the grants. The text of it: spec/validity.md §1.7.
 
 ## Rejected
 
@@ -113,6 +112,6 @@ Yan makes M an actor, and thing T lets M write. Xia, offline, revokes Yan from M
 |---|---|---|
 | A. M keeps its roles (today) | Zed of M goes on writing T | Bob, who reads T but not M, is told nothing of who leaves M. Yan, revoked, goes on reading and writing T through him. And if M was never an actor, Yan can date a making back once out, and switch M's roles on (modelled) |
 | B. M keeps them, and shows who has a role on it to outsiders | Bob sees that Yan is out | Yan, revoked from a private M, dates a making back, and who came to M since is open to strangers |
-| C. **M has no role anywhere until an admin of M vouches for the making** | Zed's writes to T are gone from view until an admin of M presses "restore". Then all are back, from the first day (modelled) | everyone with a role on M is off its things because two admins were out of touch. The admins of M are told at once |
+| C. **M has no role anywhere until it is made an actor again** | Zed's writes to T are gone from view, and stay so. An admin of M makes it an actor again, and all write on from then | everyone with a role on M is off its things because two admins were out of touch. The admins of M are told at once |
 
-I recommend C. It fails closed, it needs no rule beyond the two above, and one press ends it.
+I recommend C. It fails closed, needs no rule beyond the two above, and a new making ends it, from then on.

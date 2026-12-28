@@ -1,4 +1,4 @@
-//! Grant writes (spec/permissions.md §2, spec/keys.md §5-§8, spec/validity.md §1.7 List): grants with the
+//! Grant writes (spec/permissions.md §2, spec/keys.md §5-§8, spec/validity.md §1.7 Words): grants with the
 //! grantee's boxes, changes, removals and lowerings with the target's rotation, may-grant grants
 //! and self-removals, and the list a lowering carries.
 

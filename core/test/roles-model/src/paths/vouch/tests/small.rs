@@ -1,4 +1,4 @@
-//! Every small world of full admins of one thing: removals with any list, grants, leaves, vouches and withdrawals, in any
+//! Every small world of full admins of one thing: removals with any list, grants, leaves and vouches, in any
 //! order of dates. Of each, every one or two acts that fall by the reading of the rest are what removed ones made up.
 
 use super::*;
@@ -43,11 +43,6 @@ fn next(f: &Facts, z: Size) -> Vec<Facts> {
             }
         }
         for r in (start..w.commits.len()).filter(|&r| removal(w, r)) {
-            if w.commits[r].author == p {
-                let mut g = f.clone();
-                g.withdraw(p, ts, &[], A, r);
-                out.push(g);
-            }
             for l in subsets(&of(w.sets(r).unwrap().0, w.key(r))).into_iter().filter(|l| !l.is_empty()) {
                 let mut g = f.clone();
                 g.vouch(p, ts, &[], A, r, &l);
@@ -62,8 +57,7 @@ pub fn show(f: &Facts) -> String {
     let w = &f.w;
     w.commits.iter().enumerate().filter(|x| x.1.ts > 1).map(|(i, c)| match &c.kind {
         Kind::Grant { holder, role, frontier, may_grant, .. } => format!("{i}: {} at {} on {} via {:?}: {holder} := {role:?}{} naming {:?}", c.author, c.ts, c.on, c.path, if *may_grant { " flag" } else { "" }, frontier.iter().collect::<Vec<_>>()),
-        Kind::Addendum { removal, .. } if f.backs.contains(&i) => format!("{i}: {} at {} on {} via {:?}: withdraws {removal}", c.author, c.ts, c.on, c.path),
-        Kind::Addendum { removal, list } => format!("{i}: {} at {} on {} via {:?}: vouches against {removal} for {:?}", c.author, c.ts, c.on, c.path, list.iter().collect::<Vec<_>>()),
+        Kind::Vouch { removal, list } => format!("{i}: {} at {} on {} via {:?}: vouches against {removal} for {:?}", c.author, c.ts, c.on, c.path, list.iter().collect::<Vec<_>>()),
         k => format!("{i}: {} at {} on {} via {:?}: {k:?}", c.author, c.ts, c.on, c.path),
     }).collect::<Vec<_>>().join("\n")
 }
@@ -82,7 +76,7 @@ fn unspoken(f: &Facts, r: &Reading) -> Vec<Id> {
     }).collect()
 }
 
-fn check(f: &Facts, how: How, start: usize, t: &mut Findings<String>) {
+fn check(f: &Facts, how: Judging, start: usize, t: &mut Findings<String>) {
     let all = f.all();
     let n = f.w.commits.len();
     t.worlds += 1;
@@ -133,7 +127,7 @@ fn check(f: &Facts, how: How, start: usize, t: &mut Findings<String>) {
     }
 }
 
-fn every(z: Size, how: How, stride: usize) -> Findings<String> {
+fn every(z: Size, how: Judging, stride: usize) -> Findings<String> {
     let (f, _) = team(&(1..=z.people as Thing).collect::<Vec<_>>());
     let mut heads = vec![f];
     for _ in 0..z.acts.min(3) {
@@ -168,8 +162,8 @@ fn every_small_world_plain() {
 #[ignore = "property"]
 fn the_controls_fail_plain() {
     let small = |how, acts| every(Size { people: 3, acts }, control(how), 1).kinds;
-    assert!(small("act", 3).contains_key("unspoken") && small("falls", 4).contains_key("unspoken") && small("eager", 4).contains_key("new node"));
-    let none = play::play(0, 300, RULE, play::Manner { vouches: false, ..play::MANNER });
+    assert!(small("last", 3).contains_key("unspoken"));
+    let none = play::play(0, 300, RULE, play::Manner { vouches: false });
     assert!(none.kinds.contains_key("lost"), "{:?}", none.kinds);
 }
 
@@ -186,20 +180,11 @@ fn every_small_world() {
     }
 }
 
-pub fn control(name: &str) -> How {
+pub fn control(name: &str) -> Judging {
     match name {
         "" => RULE,
-        "any" => How { any: true, ..RULE },
-        "content" => How { content: false, ..RULE },
-        "eager" => How { eager: true, ..RULE },
-        "narrow" => How { narrow: true, ..RULE },
-        "first" => How { first: true, ..RULE },
-        "falls" => How { falls: false, ..RULE },
-        "later" => How { later: false, ..RULE },
-        "back" => How { own_back: false, ..RULE },
-        "reason" => How { reason: false, ..RULE },
-        "act" => How { act: false, ..RULE },
-        "concede" => How { concede: false, ..RULE },
+        "last" => LAST,
+        "shown" => Judging::Shown,
         _ => panic!("no control {name}"),
     }
 }

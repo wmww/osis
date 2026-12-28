@@ -1,5 +1,5 @@
 //! Input no model generator makes: hostile shapes (long and made-up paths, cycles, a repeated actor, extreme times;
-//! addenda and snapshots naming what they should not), and random soups of parts and deltas. Each must judge without
+//! vouches and snapshots naming what they should not), and random soups of parts and deltas. Each must judge without
 //! panicking and read the same however its commits arrive.
 //! spec/permissions.md §1.4 Path, spec/validity.md §1.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
@@ -172,12 +172,12 @@ pub(super) fn soup(i: u64) -> (BTreeMap<Tid, Actor>, Vec<Commit>) {
                     0 => DeltaClass::Plain,
                     1 => DeltaClass::RoleClass,
                     2 => DeltaClass::Snapshot { carries: ids(&mut r), own: false },
-                    3 => DeltaClass::Addendum { entries: BTreeMap::from([(cid(r.below(40) as u64), ids(&mut r))]) },
+                    3 => DeltaClass::Vouch { of: cid(r.below(40) as u64), list: ids(&mut r) },
                     _ => DeltaClass::Purge { destroy: r.below(2) == 0 },
                 };
                 let needs = [Role::Write, Role::Admin][r.below(2)];
                 let destroy = matches!(class, DeltaClass::Purge { destroy: true });
-                let aspect = Ak::new(if destroy { "created.0" } else { ["doc.0", "addenda.0"][r.below(2)] }).unwrap();
+                let aspect = Ak::new(if destroy { "created.0" } else { ["doc.0", "vouches.0"][r.below(2)] }).unwrap();
                 PartKind::Delta(Delta { aspect, needs, purge_author: r.below(3) as u32, class })
             } else {
                 let value = (r.below(4) > 0).then(|| Grant {
@@ -209,7 +209,7 @@ fn random_part_soups_judge_alike_however_they_arrive() {
 }
 
 fn delta(on: u32, path: &[u32], needs: Role, class: DeltaClass) -> Part {
-    let aspect = Ak::new(if matches!(class, DeltaClass::Addendum { .. }) { "addenda.0" } else { "doc.0" }).unwrap();
+    let aspect = Ak::new(if matches!(class, DeltaClass::Vouch { .. }) { "vouches.0" } else { "doc.0" }).unwrap();
     Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Delta(Delta { aspect, needs, purge_author: 0, class }) }
 }
 
@@ -218,10 +218,10 @@ fn ids(l: &[u64]) -> Frontier {
 }
 
 // spec/validity.md §1, §2: hostile
-// addenda and snapshots judge without panicking, read alike however they arrive, and keep
+// vouches and snapshots judge without panicking, read alike however they arrive, and keep
 // nothing they should not.
 #[test]
-fn hostile_addenda_and_snapshots_judge_alike_without_panicking() {
+fn hostile_vouches_and_snapshots_judge_alike_without_panicking() {
     let mut rng = Rng(11);
     let admin = Some(Grant::new(Role::Admin));
     let gy = commit(1, ms(1), H, vec![grant(A, &[], Y, admin, Some(&[]))]);
@@ -230,9 +230,9 @@ fn hostile_addenda_and_snapshots_judge_alike_without_panicking() {
     let rz = commit(4, ms(4), H, vec![grant(A, &[], Z, None, Some(&[]))]);
     let base = [gy, gz, zc, rz];
     let with = |more: Vec<Commit>| base.iter().cloned().chain(more).collect::<Vec<_>>();
-    // an addendum keyed by a grant and by itself, naming role commits and itself
+    // a vouch keyed by a grant and by itself, naming role commits and itself
     for (removal, list) in [(1, vec![2, 1]), (9, vec![9, 3]), (2, vec![3])] {
-        let ad = commit(9, ms(6), Y, vec![delta(T1, &[A], Role::Write, DeltaClass::Addendum { entries: BTreeMap::from([(cid(removal), ids(&list))]) })]);
+        let ad = commit(9, ms(6), Y, vec![delta(T1, &[A], Role::Write, DeltaClass::Vouch { of: cid(removal), list: ids(&list) })]);
         let p = robust(&records(), &with(vec![ad]), &mut rng);
         assert_eq!(p.content(&WriteId(cid(3), 0)), Some(Content::Invalid), "{removal} {list:?}");
     }
@@ -262,9 +262,9 @@ fn hostile_addenda_and_snapshots_judge_alike_without_panicking() {
     }
 }
 
-// spec/validity.md §2.3 Addenda: thousands of addenda naming one commit: judging it reads each once.
+// spec/validity.md §1.7 Words: thousands of vouches naming one commit: judging it reads each once.
 #[test]
-fn thousands_of_addenda_naming_one_commit_cost_one_read_each() {
+fn thousands_of_vouches_naming_one_commit_cost_one_read_each() {
     let admin = Some(Grant::new(Role::Admin));
     let mut per = vec![];
     for k in [200u64, 2000] {
@@ -275,8 +275,8 @@ fn thousands_of_addenda_naming_one_commit_cost_one_read_each() {
             commit(4, ms(4), H, vec![grant(A, &[], Z, None, Some(&[]))]),
         ];
         // Z's own (vouching for nothing of its author), then one by Y that vouches
-        c.extend((0..k).map(|i| commit(100 + i, ms(5), Z, vec![delta(T1, &[A], Role::Write, DeltaClass::Addendum { entries: BTreeMap::from([(cid(4), ids(&[3]))]) })])));
-        c.push(commit(99, ms(6), Y, vec![delta(T1, &[A], Role::Write, DeltaClass::Addendum { entries: BTreeMap::from([(cid(4), ids(&[3]))]) })]));
+        c.extend((0..k).map(|i| commit(100 + i, ms(5), Z, vec![delta(T1, &[A], Role::Write, DeltaClass::Vouch { of: cid(4), list: ids(&[3]) })])));
+        c.push(commit(99, ms(6), Y, vec![delta(T1, &[A], Role::Write, DeltaClass::Vouch { of: cid(4), list: ids(&[3]) })]));
         let p = made::evaluate(&records(), BTreeSet::new(), &c);
         let was = osis_perm::commits_walked();
         assert_eq!(p.content(&WriteId(cid(3), 0)), Some(Content::Valid));

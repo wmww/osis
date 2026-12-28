@@ -330,11 +330,12 @@
 //! every node settles for itself. Its own removal counts for it, else what it read before the fork came. Where that
 //! says nothing, as at a node that got both at once, reads and writes of the thing, and of what it holds a role on, fail
 //! `Pending`, and a `fork` notification (`core::NOTIFICATION`) tells of it. `forks` lists what makes each fork and who
-//! would hold a role by it, `choose_side` picks one, there or anywhere else.
+//! would hold a role by it, `choose_side` picks one, there or anywhere else. One of the two who picks
+//! the other's ends it for everybody.
 //!
 //! Lowering or removing a role writes at once. It keeps what this node and every other writer had
-//! received of the actor's work by then (the writers vouch for it); what reached no writer is undone
-//! until the actor is granted the role again. To keep more, sync first, for at most so long:
+//! received of the actor's work by then: their nodes vouch for it by themselves. What reached none is undone, and a new grant
+//! brings none of it back. To keep more, sync first, for at most so long:
 //! ```no_run
 //! # use osis::{Osis, Role, SetRoleOpts, SyncScope, Tid};
 //! # use std::time::Duration;

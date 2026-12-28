@@ -12,7 +12,7 @@ A body leaves in one of four ways: covered and past what keeps it, expired, purg
 
 ## Invalid bodies
 Dropped at the end of the transaction that judged them, with no rebuild, as they gave nothing. Role commits are kept whole, and so are this node's own commits, whose user may write them again.
-- **Nobody deletes an invalid body at other nodes.** A store's copy is where it comes back from after a re-grant or a late addendum, once its author is gone.
+- **Nobody deletes an invalid body at other nodes.** A store's copy is where it comes back from after a late vouch or a switch of side, once its author is gone.
 
 ## Bodies coming back
 Whether a dropped part stays dropped, and why, is one verdict of what is held (`retention::drops`).

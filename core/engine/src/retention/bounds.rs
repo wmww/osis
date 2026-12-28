@@ -93,7 +93,7 @@ pub(crate) fn in_history<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize,
     let st = tx.st();
     let Some(m) = st.ix.commits.get(c) else { return Ok(false) };
     // a role body is kept, not history (spec/history.md §2 Fixed retention)
-    let role = m.header.aspects.get(ai).is_none_or(|a| osis_commit::retention::role_kept(a.ak.as_str()));
+    let role = m.header.aspects.get(ai).is_none_or(|a| osis_schema::core_types::is_role_class(a.ak.as_str()));
     if role || in_history_until(st, m, ai, None) <= now {
         return Ok(false);
     }

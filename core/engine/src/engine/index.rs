@@ -32,8 +32,6 @@ pub(super) const METAS: &[u8] = b"node/metas";
 const RETENTION: &[u8] = b"node/retention";
 const ORIGINALS: &[u8] = b"node/originals";
 const SNAPSHOTS: &[u8] = b"node/snapshots";
-/// What each addendum commit says (`validity::AddendaParts`), by commit ID.
-pub(super) const ADDENDA: &[u8] = b"node/addenda";
 /// Per role commit, what perm's adaptation reads of its held `roles.0` parts (`validity::PermParts`): written with the commit record (`Tx::put_commit`), so an open
 /// adapts these rows instead of decoding the bodies.
 pub(super) const PERM_PARTS: &[u8] = b"node/perm";
@@ -88,23 +86,12 @@ pub(crate) fn put_perm(tx: &mut Tx<'_>, id: &CommitId, parts: &crate::apply::val
     put_commit_row(tx, PERM_PARTS, id, parts, shred)
 }
 
-/// Writes an addendum commit's `ADDENDA` row (with its record).
-pub(crate) fn put_addenda(tx: &mut Tx<'_>, id: &CommitId, parts: &crate::apply::validity::AddendaParts, shred: Shred) -> Result<()> {
-    put_commit_row(tx, ADDENDA, id, parts, shred)
-}
-
 /// Removes a commit's `PERM_PARTS` row, shredded (with its record).
 pub(crate) fn remove_perm(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
     remove_commit_row(tx, PERM_PARTS, id)
 }
 
-/// Removes a commit's `ADDENDA` row, shredded (with its record).
-pub(crate) fn remove_addenda(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
-    remove_commit_row(tx, ADDENDA, id)
-}
-
-/// Writes commit `id`'s row of index `name`, a table keyed by commit: a durable one's (a role
-/// commit, an addendum).
+/// Writes commit `id`'s row of index `name`, a table keyed by commit: a role commit's.
 fn put_commit_row<T: Rec>(tx: &mut Tx<'_>, name: &[u8], id: &CommitId, row: &T, shred: Shred) -> Result<()> {
     let t = tx.txn.index(name)?;
     tx.txn.table_put_in(t, &id.0, enc(row), shred, false)?;
@@ -128,24 +115,6 @@ fn load_commit_rows<T: Rec>(tx: &mut Tx<'_>, name: &[u8]) -> Result<BTreeMap<Com
         Ok(())
     })?;
     Ok(out)
-}
-
-/// Every addendum's `ADDENDA` row, from the in-memory index (after a rebuild, which read the
-/// bodies).
-fn write_addenda_all(tx: &mut Tx<'_>) -> Result<()> {
-    let ids: Vec<CommitId> = tx.core.ix.addenda.keys().map(|(_, c)| *c).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
-    for id in ids {
-        let Some(aspects) = tx.core.ix.commits.get(&id).map(|m| m.view.aspects.clone()) else { continue };
-        let parts = crate::apply::validity::AddendaParts::from_index(tx.core, &id, &aspects);
-        put_addenda(tx, &id, &parts, Shred::No)?;
-    }
-    Ok(())
-}
-
-/// The `ADDENDA` rows (what each addendum commit says); an error when one does not decode (the
-/// open then rebuilds).
-pub(crate) fn load_addenda(tx: &mut Tx<'_>) -> Result<BTreeMap<CommitId, crate::apply::validity::AddendaParts>> {
-    load_commit_rows(tx, ADDENDA)
 }
 
 /// Every role commit's `PERM_PARTS` row, from its record (after a rebuild).
@@ -416,13 +385,12 @@ pub(crate) fn write_all(tx: &mut Tx<'_>) -> Result<()> {
     tx.txn.drop_indexes()?;
     // the tables memory rows go to exist whatever they hold: a memory transaction registering
     // one would write it durably (a table's registration is always durable)
-    for name in [METAS, SNAPSHOTS, ADDENDA, super::refs::TO, super::refs::FROM, super::refs::LINKS, super::refs::WAITS] {
+    for name in [METAS, SNAPSHOTS, super::refs::TO, super::refs::FROM, super::refs::LINKS, super::refs::WAITS] {
         tx.txn.index(name)?;
     }
     super::refs::write_all(tx)?;
     super::refs::kept::write_all(tx)?;
     write_perm_all(tx)?;
-    write_addenda_all(tx)?;
     store_facts(tx, true)?;
     write(tx, true)?;
     tx.txn.put_local(VERSION_KEY, VERSION.as_bytes(), Shred::No)?;

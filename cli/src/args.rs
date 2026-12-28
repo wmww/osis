@@ -442,7 +442,7 @@ pub struct OpArgs {
 pub enum ForkCmd {
     /// List the removals in each: `FORK COMMIT THING AUTHOR ACTOR|- [stands]`, then how many were left out
     Ls,
-    /// Make a removal count: its commit and whom it removed (none: it closed the thing)
+    /// Make a removal count: its commit and whom it removed (none: it closed the thing). The one of yourself, against one this node made: you are out, at every node
     Choose { commit: String, actor: Option<String> },
 }
 

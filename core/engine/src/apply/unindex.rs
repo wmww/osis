@@ -53,11 +53,8 @@ pub(crate) fn unindex_unreceived(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
 /// `marks`: forgotten as covered, purged, spent or invalid, so it leaves its marks and its
 /// blobs' rows go; else as never received.
 fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
-    crate::flows::addenda::forget(tx.core, id);
     // the indexes change
     tx.core.touch();
-    // its deltas leave what a removal's gathering reads (`flows::addenda::gather`)
-    tx.core.st.timelines.stated_went(id);
     // its bodies leave with the record
     let held: Vec<usize> = tx.core.ix.commits.get(id).map(|m| (0..m.view.aspects.len()).filter(|ai| m.holds(*ai) && !m.stripped(*ai)).collect()).unwrap_or_default();
     tx.pin_states(id, &held)?;
@@ -102,7 +99,6 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
             core.ix.forgotten.put(Forgotten(()), k, v.ts);
         }
     }
-    super::validity::forget_addenda(core, id, &v.aspects);
     crate::engine::edits::unindex_commit(core, id, v);
     super::atomic::unvoid(core, id);
     super::set_pending(tx, id, None);

@@ -1,5 +1,5 @@
 # Write path: what a write states and how it is judged
-> Summary: Why a write is judged by the path it states alone: key actors, may-grant, the purge author, re-grant, closes, how a revoke's list is chosen, where evidence is; rejected alternatives.
+> Summary: Why a write is judged by the path it states alone: key actors, may-grant, the purge author, closes, how a revoke's list is chosen, where evidence is; rejected alternatives.
 
 **Principle: a write states how it holds its role, and is judged by that statement alone; what a reader needs to check the statement reaches it as a function of what it holds.** Core knows things, actors, roles, a write's stated path and its named purge author; it has no concept of an account, a profile or a home.
 
@@ -17,7 +17,7 @@ The rules: spec/permissions.md §1-§2, spec/validity.md §1-§3, spec/history.m
 So no kind of thing signs: a node root is an ordinary thing minted with its node's key actor, and a link's secret is the seed of one granted on the link's thing. Where a key was the only admin there is no remedy, since two parties holding one key cannot be told apart (issues/recovery-design.md).
 
 ## 1. Paths
-**Rule: a write is judged along the one path it states, hop by hop, and a revoke is judged in the world its list makes.** A write falls with its path's revoke unless named, vouched for or re-granted, though another path would have held, and its writer's node may write it again along a current one. **Keys do not follow paths**: whom a key is sealed to is read from the grants on the thing (spec/keys.md §4).
+**Rule: a write is judged along the one path it states, hop by hop, and a revoke is judged in the world its list makes.** A write falls with its path's revoke unless named or vouched for, though another path would have held, and its writer's node may write it again along a current one. **Keys do not follow paths**: whom a key is sealed to is read from the grants on the thing (spec/keys.md §4).
 
 - **Why descent** (hops down the record chain need no listing): record grants are grants like any, and whether a thing's key is derived or its own never changes which paths are valid.
 - **A write acts only as things on its path**: its purge author is S or a listed thing.
@@ -35,7 +35,6 @@ Who may purge an edit is fixed when it is written, so the write names one of its
 
 ### Judging content
 - **A cut answers for itself alone.** Read as "a list of any cut of P names it", any later revoker of a writer of A revives what A wrote through a thing it had lost.
-- **Re-granted**: every hop of P gives r in the final state, and the delta is ordered after P's first point, the latest over P's hops of each hop's first standing giving of r. A revoked party's backdated grant never applies, so it moves no first point back. The cost: one granted by the revoked party, dropped with it and granted again loses its writes from before; nothing in the held commits tells that grant from the revoked party's backdated one. Rejected: counting each hop's first write whatever its granter held, or a dropped grant whose granter held the role at its key.
 
 ### Closes
 An actor's close (its destruction or un-making, spec/permissions.md §1.5 Close) ends every role it holds, for validity, the grants and keys, from its point, and for good.

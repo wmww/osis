@@ -549,3 +549,136 @@ fn a_client_sees_a_links_joiners() {
     assert!(joined(&alice).iter().any(|a| a.actor == org));
     assert_eq!(joined(&alice.acting_as(client)), joined(&alice));
 }
+
+/// Alice's Org with Bob and Carol its admins, and Doc, which Org administers and Alice does not hold: Bob let Dave write it.
+struct Office {
+    alice: osis::Osis,
+    bob: osis::Osis,
+    carol: osis::Osis,
+    dave: osis::Osis,
+    org: osis::Tid,
+    doc: osis::Tid,
+    clock: std::sync::Arc<osis::internals::ManualClock>,
+}
+
+fn takes_up(from: &osis::Osis, to: &osis::Osis, t: osis::Tid) {
+    let mut w = to.write();
+    w.hold(to.node(), t).unwrap();
+    w.commit().unwrap();
+    crate::common::told(from, to, t);
+}
+
+fn office() -> Office {
+    let clock = crate::common::clock();
+    let [alice, bob, carol, dave] = [1, 2, 3, 4].map(|i| osis::internals::create(crate::common::cfg(i, osis::MemStore::new(), &clock)).unwrap());
+    mesh(&[&alice, &bob, &carol, &dave]);
+    let org = alice.commit_with(|w| w.create_held()).unwrap();
+    alice.set_actor(org, true).unwrap();
+    for x in [&bob, &carol] {
+        alice.grant(org, x.author(), Role::Admin, Default::default()).unwrap();
+        takes_up(&alice, x, org);
+        deliver(&alice, x);
+    }
+    let doc = bob.commit_with(|w| { let d = w.create(org, None)?; w.hold(bob.node(), d)?; Ok(d) }).unwrap();
+    bob.grant(doc, dave.author(), Role::Write, Default::default()).unwrap();
+    takes_up(&bob, &carol, doc);
+    takes_up(&bob, &dave, doc);
+    deliver(&bob, &carol);
+    deliver(&bob, &dave);
+    Office { alice, bob, carol, dave, org, doc, clock }
+}
+
+fn note(db: &osis::Osis, t: osis::Tid) -> Option<osis::Value> {
+    db.at(t, untyped("t:x.0")).get().unwrap()
+}
+
+// spec/validity.md §1.7, §1.8, through sync: Alice revokes Bob from Org and does not hold Doc, so her list says nothing of what
+// he did there. Dave is out as his node hears of it, and in again by Carol's, which had Bob's grant in time and says so unasked.
+// Erin, whom Bob let in unseen by Carol, stays out.
+#[test]
+fn whom_a_revoked_admin_let_in_stays_on_anothers_word() {
+    let Office { alice, bob, carol, dave, org, doc, clock } = office();
+    { let mut w = dave.write(); w.at(doc, untyped("t:x.0")).set(&s("dave's")).unwrap(); w.commit().unwrap(); }
+    deliver(&dave, &carol);
+    let erin = db(5);
+    mesh(&[&bob, &erin]);
+    bob.grant(doc, erin.author(), Role::Read, Default::default()).unwrap();
+    clock.advance(1_000);
+    alice.set_role(org, bob.author(), None, SetRoleOpts::default()).unwrap();
+    assert!(alice.grants(doc).unwrap().is_empty(), "alice does not hold it");
+    deliver(&alice, &dave);
+    assert_eq!(dave.role_on(doc).unwrap(), None, "nobody else has spoken");
+    deliver(&alice, &carol);
+    deliver(&bob, &carol);
+    let role = |x: &osis::Osis| carol.grants(doc).unwrap().get(&x.author().into()).map(|g| g.role);
+    assert_eq!((role(&dave), role(&erin)), (Some(Role::Write), None));
+    // (what he dropped as he was out is asked for once he is in)
+    deliver(&carol, &dave);
+    deliver(&carol, &dave);
+    assert_eq!(dave.role_on(doc).unwrap(), Some(Role::Write));
+    assert_eq!((note(&carol, doc), note(&dave, doc)), (Some(s("dave's")), Some(s("dave's"))));
+    assert!(!carol.grants(org).unwrap().contains_key(&bob.author().into()));
+}
+
+// spec/validity.md §1.7: Carol revoked Bob, naming whom he had let in, and Alice revokes Carol. Alice's list names that grant too,
+// as Carol's word for it falls with her, so nobody needs to vouch.
+#[test]
+fn a_revokes_list_names_what_the_lists_it_names_keep() {
+    let clock = crate::common::clock();
+    let [alice, bob, carol, dave] = [1, 2, 3, 4].map(|i| osis::internals::create(crate::common::cfg(i, osis::MemStore::new(), &clock)).unwrap());
+    mesh(&[&alice, &bob, &carol, &dave]);
+    let t = alice.commit_with(|w| w.create_held()).unwrap();
+    for x in [&bob, &carol] {
+        alice.grant(t, x.author(), Role::Admin, Default::default()).unwrap();
+        takes_up(&alice, x, t);
+        deliver(&alice, x);
+    }
+    bob.grant(t, dave.author(), Role::Write, Default::default()).unwrap();
+    for (from, to, out) in [(&bob, &carol, &bob), (&carol, &alice, &carol)] {
+        deliver(from, to);
+        clock.advance(1_000);
+        to.set_role(t, out.author(), None, SetRoleOpts::default()).unwrap();
+    }
+    assert!(alice.grants(t).unwrap().contains_key(&dave.author().into()));
+    let vouched = alice.engine(|e| e.commit_ids().iter().any(|c| e.header(c).unwrap().aspects.iter().any(|a| a.ak.as_str() == "vouches.0")));
+    assert!(!vouched);
+}
+
+// spec/validity.md §1.5, 3, §1.8 Giving way: A removed B, B removed D and D removed A, and C, who hears them all, has no side: the
+// thing is pending there. B gives way: B is out at every node, B's removal of D falls and D's of A stands, and nobody is asked.
+#[test]
+fn one_who_gives_way_ends_the_fork_for_everybody() {
+    let clock = crate::common::clock();
+    let [a, b, c, d] = [1, 2, 3, 4].map(|i| osis::internals::create(crate::common::cfg(i, osis::MemStore::new(), &clock)).unwrap());
+    mesh(&[&a, &b, &c, &d]);
+    let g = a.commit_with(|w| w.create_held()).unwrap();
+    for (x, role) in [(&b, Role::Admin), (&c, Role::Read)] {
+        a.grant(g, x.author(), role, Default::default()).unwrap();
+        takes_up(&a, x, g);
+        deliver(&a, x);
+    }
+    // a ring of three leaves whoever hears it with no side
+    a.grant(g, d.author(), Role::Admin, Default::default()).unwrap();
+    takes_up(&a, &d, g);
+    [&b, &c, &d].iter().for_each(|x| deliver(&a, x));
+    clock.advance(1_000);
+    for (x, y) in [(&a, &b), (&b, &d), (&d, &a)] {
+        x.set_role(g, y.author(), None, SetRoleOpts::default()).unwrap();
+    }
+    [&a, &b, &d].iter().for_each(|x| deliver(x, &c));
+    c.settle();
+    assert!(matches!(c.grants(g), Err(Error::Pending { .. })));
+    deliver(&d, &b);
+    deliver(&a, &b);
+    let (forks, _) = b.forks().unwrap();
+    let of_b = forks.iter().flatten().find(|t| t.actor == Some(b.author().into())).unwrap().clone();
+    b.choose_side(of_b.commit, of_b.actor).unwrap();
+    deliver(&b, &c);
+    c.settle();
+    let who = |db: &osis::Osis| [&a, &b, &d].map(|x| db.grants(g).unwrap().contains_key(&x.author().into()));
+    assert_eq!(c.forks().unwrap().0.len(), 0);
+    assert_eq!(who(&c), [false, false, true], "b's removal of d fell, so d's of a stands");
+    { let mut w = d.write(); w.at(g, untyped("t:x.0")).set(&s("d's")).unwrap(); w.commit().unwrap(); }
+    deliver(&d, &c);
+    assert_eq!(note(&c, g), Some(s("d's")));
+}

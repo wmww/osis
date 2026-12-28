@@ -13,35 +13,36 @@ fn then(steps: &[Step]) -> Played {
     play(&[&boxed()[..], steps].concat())
 }
 
-// §2.1: a cut of any grant on the way undoes what its author had not seen, and a grant of it again gives it back.
+// §2.1: a cut of any grant on the way undoes what its author had not seen, and a grant of it again gives nothing back.
 #[test]
 fn a_cut_of_any_grant_on_the_way() {
     for (cut, again) in [(A.lowers(THING, Read).on("box"), A.grants(THING, Write).on("box")), (A.removes(B), A.grants(B, Write))] {
         let away = [apart(B), B.adds("unseen").on("box"), cut, meet()];
         check(&then(&away), |n| assert_eq!(n.tags_on("box"), ["seen"]));
-        check(&then(&[&away[..], &[again]].concat()), |n| assert_eq!(n.tags_on("box"), ["seen", "unseen"]));
+        check(&then(&[&away[..], &[again]].concat()), |n| assert_eq!(n.tags_on("box"), ["seen"]));
     }
 }
 
-// §2.1, spec/permissions.md §1.4: another path, given since, upholds nothing that was not stated along it; what is
-// written then states it, and outlives the first.
+// §2.1, §1.8, spec/permissions.md §1.4: another path, given since, upholds nothing that was not stated along it: what
+// was falls but for a word, which its writer has by the other path. What is written then states it, and outlives the first.
 #[test]
 fn another_path_upholds_nothing_not_stated_along_it() {
     let cut = A.lowers(THING, Read).on("box");
     let h = then(&[apart(B), B.adds("unseen").on("box"), A.grants(B, Write).on("box"), cut.clone(), meet(), B.adds("after").on("box")]);
-    check(&h, |n| assert_eq!(n.tags_on("box"), ["after", "seen"]));
+    check(&h, |n| assert_eq!(n.tags_on("box"), ["after", "seen", "unseen"]));
+    assert_eq!(h.writers_of("vouches.0"), [B]);
     let h = then(&[A.grants(B, Write).on("box"), apart(B), B.adds("by itself").on("box"), cut, meet()]);
     check(&h, |n| assert_eq!(n.tags_on("box"), ["by itself", "seen"]));
 }
 
-// §2.5 First point: a grant gives back what came after the first that gave the role, nothing before.
+// §2.1: a grant gives nothing from before it, neither the first nor one that follows a lowering.
 #[test]
-fn a_grant_gives_nothing_from_before_the_first() {
+fn a_grant_gives_nothing_from_before_it() {
     let steps = [A.posts("old"), B.posts("early").anyway(), A.grants(B, Admin)];
     check(&play(&steps), |n| assert_eq!(n.value(THING, NOTICE), Some(s("old"))));
     let gap = [A.lowers(B, Write), B.posts("in the gap").anyway()];
     check(&play(&[&steps[..], &gap].concat()), |n| assert_eq!(n.value(THING, NOTICE), Some(s("old"))));
-    check(&play(&[&steps[..], &gap, &[A.grants(B, Admin)]].concat()), |n| assert_eq!(n.value(THING, NOTICE), Some(s("in the gap"))));
+    check(&play(&[&steps[..], &gap, &[A.grants(B, Admin)]].concat()), |n| assert_eq!(n.value(THING, NOTICE), Some(s("old"))));
 }
 
 // §2.4: a witness that wrote only through the grant cut says so once it may write by another.
@@ -94,7 +95,6 @@ fn a_commit_through_two_holders() {
     let both = B.sets("here").on("left box").with(B.sets("there").on("right box"));
     let steps: Vec<Step> = made.chain([apart(B), both, A.removes(B).on("left"), meet()]).collect();
     check(&play(&steps), |n| assert_eq!((n.read_on("left box").as_deref(), n.read_on("right box").as_deref()), (Some("old left"), Some("there"))));
-    check(&play(&[&steps[..], &[A.grants(B, Write).on("left")]].concat()), |n| assert_eq!(n.read_on("left box").as_deref(), Some("here")));
 }
 
 // spec/keys.md §12 Lost, spec/crypto.md Deleted stays deleted: who loses the last role on the way to a thing holds

@@ -256,9 +256,6 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     }
     // a part missing (again) and dropped is dropped, as an open reads it: received
     m.set_hold(ai, Hold::Dropped(Dropped { covered_by, why, peer_delete_from, dated, setting, superseded: false, strips: false }));
-    if osis_schema::core_types::is_addenda(a.ak.as_str()) {
-        crate::apply::validity::forget_addendum_body(tx.core, c, &a.tid);
-    }
     if let Some(blob) = tx.get_commit(c)? {
         let rest = osis_commit::rewrite(&blob, |x| x == ai);
         tx.put_commit(c, &rest, &m, Shred::Yes, None)?;
@@ -272,7 +269,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     // the one path (notes/engine-validity.md, Flips against dropped data): the aspect is rebuilt from what is
     // held now, shredded (every local copy of the body goes,
     // spec/history.md §8). A valid snapshot dropped vouches no more for invalid deltas' writes
-    // it carried (spec/validity.md §2.6). A destroyed thing's aspects rebuild once, after its last part (`retention::destroy`).
+    // it carried (spec/validity.md §2.4). A destroyed thing's aspects rebuild once, after its last part (`retention::destroy`).
     // An invalid part gave nothing (`apply::rebuilt`): its drop leaves the state as it is.
     if a.ak.signal() {
         crate::engine::refs::note(tx, &a.tid, &a.ak, fire_refs)?;
@@ -292,7 +289,7 @@ pub(super) fn covers_named(core: &State, x: &CommitId, tid: &Tid, ak: &Ak) -> Ve
 
 /// The known commits that covered dropped part `ai` of `c` when it dropped, or covered such a
 /// coverer dropped in turn, and so on (`Dropped::covered_by`), through forgotten coverers
-/// (spec/validity.md §2.6: one carries as the covers it dropped under do).
+/// (spec/validity.md §2.4: one carries as the covers it dropped under do).
 pub(crate) fn coverers(core: &Core, c: &CommitId, ai: usize) -> Vec<CommitId> {
     let Some(a) = core.ix.commits.get(c).and_then(|m| m.view.aspects.get(ai)) else { return Vec::new() };
     let (tid, ak) = (a.tid, a.ak.clone());
@@ -711,11 +708,6 @@ fn put_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, mut m: crate::engine::
     }
     let fresh = !m.stripped(ai);
     m.set_hold(ai, Hold::Leftover { own_live });
-    // a leftover says no entries (spec/validity.md §2.3, Addenda: a list counts while its
-    // body is held)
-    if osis_schema::core_types::is_addenda(a.ak.as_str()) {
-        crate::apply::validity::forget_addendum_body(tx.core, c, &a.tid);
-    }
     // its delta's links join the freed set: the leftover still links what it keeps
     if fresh {
         freed::free_part(tx, c, ai)?;

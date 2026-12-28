@@ -390,29 +390,6 @@ impl<T: Rec> Rec for Option<T> {
         }
     }
 }
-impl Rec for crate::apply::validity::AddendaParts {
-    fn to(&self) -> Value {
-        Value::List(self.0.iter().map(|(t, es)| Value::List(vec![t.to(), Value::List(es.iter().map(|(r, l)| Value::List(vec![r.to(), Value::List(l.iter().map(Rec::to).collect())])).collect())])).collect())
-    }
-    fn from(v: &Value) -> Option<Self> {
-        let Value::List(x) = v else { return None };
-        let mut out = Vec::with_capacity(x.len());
-        for p in x {
-            let Value::List(p) = p else { return None };
-            let [t, Value::List(items)] = p.as_slice() else { return None };
-            let es = items
-                .iter()
-                .map(|e| {
-                    let Value::List(e) = e else { return None };
-                    let [r, Value::List(l)] = e.as_slice() else { return None };
-                    Some((Rec::from(r)?, Arc::new(l.iter().map(Rec::from).collect::<Option<_>>()?)))
-                })
-                .collect::<Option<Vec<_>>>()?;
-            out.push((Rec::from(t)?, es));
-        }
-        Some(crate::apply::validity::AddendaParts(out))
-    }
-}
 
 impl Rec for crate::apply::validity::PermParts {
     fn to(&self) -> Value {

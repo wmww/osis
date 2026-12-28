@@ -402,7 +402,7 @@ fn sweep(how: How, part: Part) -> BTreeSet<Step> {
         return w.kinds;
     }
     w.how = of(Part::Removing);
-    // a write of one removed since, which node 1 has: it owes an addendum
+    // a write of one removed since, which node 1 has: it owes a vouch
     set(&mut w.nodes[2], t, &REG, "unseen").unwrap();
     for pk in &w.note() {
         w.take("a write", 1, pk);
@@ -505,7 +505,7 @@ macro_rules! sweeps {
 sweeps! {
     writing: Writing [Step::Part, Step::Cover, Step::Resnapshot],
     hearing: Hearing [Step::Part, Step::Commit],
-    removing: Removing [Step::Part, Step::Keys, Step::Addenda, Step::Drop],
+    removing: Removing [Step::Part, Step::Keys, Step::Vouches, Step::Drop],
     told: Told [Step::Part, Step::Keys, Step::Drop],
     leaving: Leaving [Step::Part, Step::Keys, Step::Drop],
 }

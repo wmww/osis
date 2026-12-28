@@ -194,8 +194,8 @@ impl<'a> PartsRead<'a> {
     }
 }
 
-/// A commit's examined parts. Those of role aspects, `created.0` and `addenda.0` are
-/// decoded whole: their readers (perm's grants, rotations, creation records, the addenda index)
+/// A commit's examined parts. Those of role aspects and `created.0` are
+/// decoded whole: their readers (perm's grants, rotations, creation records)
 /// read them whole, and they hold rosters of thousands, or a frontier's worth of commit IDs, not
 /// millions of elements; the rest are streamed.
 pub(crate) struct Parts {
@@ -764,7 +764,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         aside.add(wait, [p.ai]);
     }
     if h.role.is_some() && !hostile && !tx.core.ix.commits.contains_key(id) {
-        let grants = |a: &osis_commit::AspectEntry| validity::grant_ak(a.ak.as_str()) || a.ak.as_str() == osis_commit::retention::ACTOR;
+        let grants = |a: &osis_commit::AspectEntry| validity::whole_ak(a.ak.as_str());
         let lacks: Vec<usize> = h.aspects.iter().enumerate().filter(|(ai, a)| grants(a) && !out.whole.iter().any(|x| x.0 == *ai)).map(|x| x.0).collect();
         if let Some(r) = lacks.iter().find_map(|ai| unjudged.get(ai)) {
             return Ok(Exam::Awaits(r.clone()));
@@ -1963,11 +1963,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
             let parts = grants.remove(&id).ok_or(Error::Corrupt("grants row missing"))?;
             validity::hold_role_commit(tx.core, &v, &path, &id, &parts);
         }
-        // what each addendum says, from its row
-        for (id, parts) in crate::engine::index::load_addenda(tx)? {
-            let Some(v) = tx.core.ix.commits.get(&id).map(|m| m.view.clone()) else { continue };
-            validity::index_addenda(tx.core, osis_perm::Point { ts: v.ts, node: v.author, commit: id }, &parts);
-        }
         drop(_s);
     } else {
         // applied commits, each record decoded once per write of it (`Core::decoded`, kept as
@@ -2001,7 +1996,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
             if blob.header.kind.is_compaction() {
                 snaps.push(blob.clone());
             }
-            if blob.header.kind.is_role() || blob.header.aspects.iter().any(|a| a.ak.as_str() == osis_commit::retention::RETENTION || osis_schema::core_types::is_addenda(a.ak.as_str())) {
+            if blob.header.kind.is_role() || blob.header.aspects.iter().any(|a| a.ak.as_str() == osis_commit::retention::RETENTION) {
                 bodies.push(blob);
             }
         }
@@ -2038,7 +2033,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
             }
             let read = PartsRead::of(&b.header, &parts);
             validity::note_settings(tx.core, &b.header, &id, &parts);
-            validity::note_addenda(tx.core, &b.header, &id, &parts);
             if !b.header.kind.is_role() {
                 continue;
             }
