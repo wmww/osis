@@ -6,7 +6,7 @@
 ## Properties
 - **A revoked party gets nothing new**: a node holding a revoke serves the revoked party nothing of what it lost but the write that ended its role. One that goes by a succession serves whoever shows the replaced keys nothing but the key unit.
 - **Whoever has a role gets in**: every node that holds a peer's grants serves it, and a peer whose grant a node lacks hands it over (§6 Show).
-- **What a stranger learns**: of a thing it has no role on, only what a node not holding it would answer; and which actor is found at a name only if it knows that name.
+- **What a stranger learns**: of a thing it has no role on, only what a node not holding it would answer; and only if it knows a node's name, which actor is found there, and whether a thing of that actor's side names an actor whose tid it knows.
 - **What a peer learns** of this node: its transport address (a relayed peer too, spec/sync-transport.md §3), the one actor it shows, that actor's node name, and the addresses of the things and actors it names there. The transport address is the same for all of a node's actors. No message says that two of them are one node's.
 - **The node root** is shown only to who has a role on a thing the node root has a grant on.
 
@@ -16,7 +16,7 @@
 - **Whom to dial**: a node dials these within `max_peers` (local policy), which counts only the transport keys it dialed that share something with it. It never dials its own key. It dials a name whose actor it does not know, one it redeems a link or locator at, and one where an actor of its own is to be shown (§2 Whom to show) and is on no connection to that name yet.
 - **Keep or close**: the dialer closes a connection that shares nothing: no unit but by Answering alone (§4), nothing either side sent still unanswered, no other message come between a Ping it sent after that and the Pong, and no link or locator being redeemed that names the peer. A listener closes none for sharing nothing.
 - **Redial**: a node dials again no sooner than `REDIAL_MS` (local policy) after its last dial of that peer, and one that shared nothing only after a change that could make it share something. A new address, or a link starting to be redeemed, dials at once. It tries every address it knows of a peer in turn, and no peer due waits for ever behind others. **Dial timeout**: a dial not up within `DIAL_TIMEOUT_MS` (local policy) has failed.
-- **One connection per pair**: two connections are of one pair where this side shows the same actor on both and the peer the same actor under the same node name, or both found the same record (§5). A node may so hold several connections to one node, each with other actors. One stays, the same at both ends:
+- **One connection per pair**: two connections are of one pair where this side shows the same actor on both and the peer the same actor under the same node name, its proof standing on both, or both found the same record (§5). So nobody closes a connection by claiming its actor. A node may so hold several connections to one node, each with other actors. One stays, the same at both ends:
   1. where one side dialed both, the one it dialed later;
   2. else the one of better rank (spec/sync-transport.md §1);
   3. else the one of smaller `BLAKE3(key = r, dialer challenge || listener challenge)`, `r` each connection's pair key.
@@ -27,7 +27,7 @@
 - **A node's actors** here are its node root, each actor of which it holds the read keys, and the actor L of each link it is redeeming (spec/links.md §2).
 - **Proof** of an actor F: signatures by the keys of level read of each current set of F the prover holds (spec/actors.md §3), over the verifier's challenge and the listener's transport key (spec/wire.md §11.2). It claims no role.
   - It **stands** while each of its signatures verifies and it passes every set of F the verifier goes by, as a commit made now would at level read (spec/actors.md §4.2); at a node keeping the thing asked for in a blind store, any current set.
-  - One by keys the verifier does not hold yet stands once F's key unit came and it does.
+  - One by keys the verifier does not hold yet stands once F's key unit came and it does. Until then the one before it, on the same connection, counts for as long as it stands. One whose signatures are false closes the connection.
 - **Exchange**, after the Hellos:
   1. The dialer sends Seek: a tag for each name it looks for there, those known with the transport key it dialed or, where none is or on the LAN (spec/sync-transport.md §4), all it knows.
   2. The listener answers Found with the first tag that is of one of its own names, and a proof of that name's actor; or with none, on which the dialer closes.
@@ -59,7 +59,7 @@ A unit is **shared** on a connection while both sides name it in fitting classes
   | **open** | the key unit of each actor that a thing's grants name | a peer to which it names that thing as reader or store; as wanted, only in answer |
   | **open** | the key unit of each of a thing's own actors (spec/actors.md §7) | a peer to which it names that thing's thing unit: a store told of it beside the thing would learn whose actor it is |
   | **open** | the key unit of the actor it shows | every peer |
-  | **open** | the key unit of the actor the peer shows, by any keys that actor has had | that peer, where the grants of a thing of this side name that actor, or this side sought its name |
+  | **open** | the key unit of the actor the peer shows, whether or not its keys are known here | that peer, where the grants of a thing of this side name that actor, or this side sought its name |
 
 - **Fitting**: a thing unit named by two readers; a kept unit named by readers and stores in any mix; a key unit named by both; a wanted thing with whichever unit of it the other side names.
 - **Source**: a peer sharing a unit, a **reader** source or a **store** source by its class there.
@@ -78,15 +78,15 @@ A unit is **shared** on a connection while both sides name it in fitting classes
 - **Cost**: finding costs in proportion to the smaller side's units, a reconnect to what changed on either side. Two nodes with near-identical large sets and no record must find the difference in proportion to it (required; no mechanism is specified yet).
 
 ## 5. Records
-Two nodes that each showed an actor to the other keep a **record** of each other as these, so that a reconnect costs only what changed. It decides no role.
+Two nodes that each showed an actor to the other, by a proof that stands, keep a **record** of each other as these, so that a reconnect costs only what changed. It decides no role.
 
 - **Pair key** `r`, 32 bytes known to the two alone, finds the record. With its Prove the dialer sends Resume: a fresh nonce and, for each record it holds of the two actors shown and the listener's node name, latest first, `BLAKE3(key = r, "resume" || listener transport key || dialer challenge || listener challenge)`. The listener answers `BLAKE3(key = r, "resumed" || ...)` of the first it holds of the same two actors and the dialer's node name, else none.
   - On no match both make a record with `r = kdf("pair key", dialer nonce, listener nonce)`: the listener before its answer goes, the dialer when it reads it.
-  - Where the dialer shows nobody yet, or L of a link, it sends NoRecord, no record is kept, and the pair key is `kdf("pair key", dialer challenge, listener challenge)`.
-- **A record keeps**: both sides' actors, the peer's node name, and whether its proof stood; both sides' latest statements, and which of this side's were answered; for each shared unit the cursor and what the source showed (spec/sync-streams.md §4, spec/sync-judgement.md §4-§5); and the record positions. A connection taking a record starts from these and first states every change since. A node that cannot tell the changes finds again (§4).
+  - Where the dialer shows nobody yet, or L of a link, or the listener refuses the Resume as the dialer's proof does not stand, the dialer sends NoRecord, no record is kept, and the pair key is `kdf("pair key", dialer challenge, listener challenge)`.
+- **A record keeps**: both sides' actors and the peer's node name; both sides' latest statements, and which of this side's were answered; for each shared unit the cursor and what the source showed (spec/sync-streams.md §4, spec/sync-judgement.md §4-§5); and the record positions. A connection taking a record starts from these and first states every change since. A node that cannot tell the changes finds again (§4).
 - **Record position**: `[incarnation, count]`, moving at each write the peer's copy rests on. Incarnations are 16 random bytes, drawn at the first such write after a store start. Each statement and answer carries its sender's position, and at Resume each side names the latest it has of the other's. Where a side is told a position its record never had, or is not told one it gave, as after a store was restored, both drop the record and find again.
 - **One record per pair**: when a connection takes a record, every other of the same two actors and node name goes. Past `RECORD_BUDGET` the least recently used go. Nothing else is kept of a peer.
-- **Who the peer may be**, while it is away, is the actor its record names, where its proof stood, with the roles the grants held now still give its side.
+- **Who the peer may be**, while it is away, is the actor its record names, with the roles the grants held now still give its side.
 - **Positions**: a cursor of a unit is tied to the source's log of it in the class it was shared in. It is dropped, and the unit read from the start, when the unit is shared no more or either side's class of it changes, when the source began holding the unit again, or with the record.
 
 ## 6. A role that ended
