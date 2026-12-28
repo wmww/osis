@@ -33,9 +33,6 @@ The first place for a test of what commits do at a node: notes/test-design.md, H
 ## Skips that miss
 A skip on process-wide writes (`memo::Quiet`, a `Cutoff`'s due keys) must save work alone (notes/engine.md, Quiet). Debug builds make every skip miss with `OSIS_QUIET_MISS=1`. Reads, store or commits moving under it is a bug.
 
-## Counts beside neighbours
-`osis_base::costs::beside(target, neighbours)`, by hand, runs a count test alone, then beside and after each neighbour, and panics at the first difference. `OSIS_TRACE_CALLERS=<text>` prints who began each transaction or wrote each stamp.
-
 ## Debug checks
 Every debug-build test also checks that incremental state equals state built from scratch:
 - **Rebuild check** (`apply::atomic::check_rebuilt`): a touched aspect's state equals one rebuilt from its bodies.

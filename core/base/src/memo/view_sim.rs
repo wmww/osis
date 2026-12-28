@@ -2,8 +2,7 @@
 //! view): writer writes, clock moves (back too), refreshes, publishes and reads interleaved with
 //! reads at the last few views at times of their own; every answer is compared with a fresh
 //! computation over the state it reads (the view's copy at the read's time, or the live state at
-//! the writer's). Values are small, so a key often changes and changes back; rows read the time
-//! from a value-set point on, so refreshes narrow them in place; prefixes are first read at random
+//! the writer's). Values are small, so a key often changes and changes back; prefixes are first read at random
 //! points, by the writer or a view. An `Effects` follows some of the derived values at the writer:
 //! after each `due` and the settles of what it gave, every followed value is what a fresh
 //! computation gives, a value it calls current (`current`) is too, and a follower saying nothing
@@ -119,9 +118,8 @@ impl Live {
     fn row_of(&self, k: u8) -> u32 {
         let (v, x) = (self.get(k), self.get(k + 1));
         let reached = self.clock.reached(100 + 20 * u64::from(x));
-        // only some rows read the time from now on: the others' starts move with the data
         let end = 150 + 20 * u64::from(x);
-        let alive = v == 1 && self.clock.at(|now| (now < end, Some(end)));
+        let alive = v == 1 && !self.clock.reached(end);
         u32::from(v >= 2) * 4 + u32::from(reached) * 2 + u32::from(alive)
     }
 
@@ -154,7 +152,7 @@ impl Live {
     fn timed(&self, k: u8) -> u32 {
         self.timed.get(&k, || {
             let end = 120 + 30 * u64::from(self.get(k));
-            self.clock.at(|now| (u32::from(now < end), Some(end)))
+            u32::from(!self.clock.reached(end))
         })
     }
 

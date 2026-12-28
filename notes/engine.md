@@ -38,7 +38,7 @@ A value derived from mutable facts depends on exactly what it read (`osis_base::
 
 ### Stamps
 Every container of mutable facts stamps its changes and records its reads (`memo::Stamps`), from one process-wide sequence. The containers are the store, `Core`'s indexes, the timelines, and sync's module state.
-A key never written shares a stamp with others of its hash bucket, so a reader may run again needlessly, but never keeps a stale answer. A rolled-back transaction moves nothing that read the node's state, the sync store's aside.
+Keys never written share one stamp, which dropping removal stamps moves, so a reader may run again needlessly, but never keeps a stale answer. A rolled-back transaction moves nothing that read the node's state, the sync store's aside.
 
 ### Memos
 `Memo::get(k, f)` keeps `f`'s answer while every stamp it read stands. There is nothing to invalidate and nothing to do at a rollback. A memo that reads another copies its reads: a memo over n inputs read by n readers costs n² reads per change. Put a cutoff at such a fan-in.

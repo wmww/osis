@@ -59,13 +59,10 @@ impl State {
 
     // ---- roles ----
 
-    /// Every actor's effective role on `a` now (spec/permissions.md §1.7), read on the memo clock up to the first
-    /// time a record closes an actor they depend on.
+    /// Every actor's effective role on `a` now (spec/permissions.md §1.7), read on the memo clock over the
+    /// times no record closes an actor they depend on.
     pub(crate) fn roles_in(&self, a: &Tid) -> Arc<BTreeMap<Actor, Role>> {
-        self.time.at(|now| {
-            let (roles, until) = self.timelines().roles_now(a, crate::flows::ts_at(now));
-            (roles, until.map(|u| u.0))
-        })
+        self.time.at(|now| self.timelines().roles_now(a, crate::flows::ts_at(now)))
     }
 
     /// Effective role of `who` on `tid` now.

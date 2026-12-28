@@ -6,7 +6,7 @@
 //! The node gives it the held commits as `paths`' input (`HeldSet`), naming what moved since
 //! the last update; any order of updates reads as from scratch over what is held.
 
-use crate::graph::{Edges, EdgesAt, Need, Records, View, RECORD_GRANT};
+use crate::graph::{Edges, EdgesAt, Need, Records, Times, View, RECORD_GRANT};
 use crate::paths::{self, Forks, Key, MemStore, Moves, Paths, Side, Store, Values};
 use crate::types::{Grant, GrantOp, Point, RoleCommit, WriteId};
 use osis_base::{record_chain, ChainStep, CommitId, CreationRecord, Actor, Role, KeyActorId, Tid, Ts, Time};
@@ -611,14 +611,14 @@ impl<S: Store> Timeline<S> {
         self.values(actor, target, None, side).into_iter().next()
     }
 
-    /// Roles read as `side`: the higher over the sides of each two, the lowest over those (`Paths::parts`), and the earliest
-    /// time of `View::roles_to`.
-    fn each_part(&self, side: Side, of: impl Fn(Side) -> (BTreeMap<Actor, Role>, Option<Time>)) -> (BTreeMap<Actor, Role>, Option<Time>) {
-        let (mut out, mut until) = (None::<BTreeMap<Actor, Role>>, None::<Time>);
+    /// Roles read as `side`: the higher over the sides of each two, the lowest over those (`Paths::parts`), and the times
+    /// that holds over.
+    fn each_part(&self, side: Side, of: impl Fn(Side) -> (BTreeMap<Actor, Role>, Times)) -> (BTreeMap<Actor, Role>, Times) {
+        let (mut out, mut holds) = (None::<BTreeMap<Actor, Role>>, 0..u64::MAX);
         for v in self.paths.parts(side) {
             let mut some: BTreeMap<Actor, Role> = BTreeMap::new();
             for (roles, u) in v.into_iter().map(&of) {
-                until = until.into_iter().chain(u).min();
+                holds = holds.start.max(u.start)..holds.end.min(u.end);
                 for (a, r) in roles {
                     let x = some.entry(a).or_insert(r);
                     *x = r.max(*x);
@@ -629,7 +629,7 @@ impl<S: Store> Timeline<S> {
                 Some(o) => o.into_iter().filter_map(|(a, r)| Some((a, r.min(*some.get(&a)?)))).collect(),
             });
         }
-        (out.unwrap_or_default(), until)
+        (out.unwrap_or_default(), holds)
     }
 
     /// The floor of `actor`'s grant on `thing` (spec/keys.md §8): what it says, at least that of the
@@ -714,9 +714,9 @@ impl<S: Store> Timeline<S> {
         Arc::new(self.roles_on_without(thing, at, &BTreeSet::new()))
     }
 
-    /// `roles_on` on the current grants at `ts`, read as `side`, and the earliest time a record closes an actor on the way: the
-    /// answer holds at any later ts before it.
-    pub fn roles_on_now(&self, thing: &Tid, ts: Ts, side: Side) -> (Arc<BTreeMap<Actor, Role>>, Option<Time>) {
+    /// `roles_on` on the current grants at `ts`, read as `side`, and the times that holds over: no
+    /// record closes an actor on the way between them.
+    pub fn roles_on_now(&self, thing: &Tid, ts: Ts, side: Side) -> (Arc<BTreeMap<Actor, Role>>, Times) {
         let (r, u) = self.each_part(side, |s| View::at(&self.edges_as(s), ts).roles_to(thing, &BTreeSet::new()));
         (Arc::new(r), u)
     }
@@ -728,9 +728,8 @@ impl<S: Store> Timeline<S> {
     }
 
     /// Every thing's way into `thing` giving `need` on the current grants at `ts`
-    /// (`graph::Ways`), and the earliest time a record closes an actor on the way: the answer holds at any
-    /// later ts before it, while no grant changes.
-    pub fn ways_now(&self, thing: &Tid, need: Need, ts: Ts) -> (crate::graph::Ways, Option<Time>) {
+    /// (`graph::Ways`), and the times that holds over, as `roles_on_now`.
+    pub fn ways_now(&self, thing: &Tid, need: Need, ts: Ts) -> (crate::graph::Ways, Times) {
         let grants = self.edges_at(None);
         View::at(&grants, ts).ways_to(thing, need)
     }

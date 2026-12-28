@@ -8,6 +8,7 @@
 //! (`created`), everything else per key of each map. `Timelines` holds perm's timelines over
 //! it, its reads stamped by what they can see (`Read`).
 
+use osis_perm::graph::Times;
 use osis_perm::paths::Side;
 use super::maps::Indexed;
 use osis_base::memo::Stamps;
@@ -549,13 +550,10 @@ pub(crate) struct TlMark {
     changes: u64,
 }
 
-/// A cache of reads of the current grants: each answer with the ts it was read at and the
-/// time it holds before, so it answers any ts between; dropped where a grant or record into
+/// A cache of reads of the current grants: each answer with the times it holds over; dropped where a grant or record into
 /// a thing it reached changes (`moved`).
 /// Persistent: each committed view copies it (`State::view_copy`).
-struct Now<K: Ord + Clone, V: Clone>(std::sync::Mutex<OrdMap<K, ReadAt<V>>>);
-/// An answer, the ts it was read at, and the time it holds before.
-type ReadAt<V> = (V, osis_base::Ts, Option<osis_base::Time>);
+struct Now<K: Ord + Clone, V: Clone>(std::sync::Mutex<OrdMap<K, (V, Times)>>);
 
 impl<K: Ord + Clone, V: Clone> Default for Now<K, V> {
     fn default() -> Self {
@@ -581,18 +579,16 @@ impl<K: Ord + Clone, V: Clone> Now<K, V> {
             }
         }
     }
-    /// The answer for `k` at `ts`, read by `read` (the answer and the time it holds before) unless one held
-    /// answers it.
-    fn at(&self, k: K, ts: osis_base::Ts, read: impl FnOnce() -> (V, Option<osis_base::Time>)) -> (V, Option<osis_base::Time>) {
-        let held = |e: &&ReadAt<V>| e.1 <= ts && e.2.is_none_or(|u| ts.wall_ms() < u);
-        if let Some((v, _, until)) = self.0.lock().ok().and_then(|m| m.get(&k).filter(held).cloned()) {
-            return (v, until);
+    /// The answer for `k` at `ts` and the times it holds over, read by `read` unless one held answers it.
+    fn at(&self, k: K, ts: osis_base::Ts, read: impl FnOnce() -> (V, Times)) -> (V, Times) {
+        if let Some(e) = self.0.lock().ok().and_then(|m| m.get(&k).filter(|e| e.1.contains(&ts.wall_ms().0)).cloned()) {
+            return e;
         }
-        let (v, until) = read();
+        let e = read();
         if let Ok(mut m) = self.0.lock() {
-            m.insert(k, (v.clone(), ts, until));
+            m.insert(k, e.clone());
         }
-        (v, until)
+        e
     }
 }
 
@@ -927,18 +923,18 @@ impl Timelines {
         // the search reads the grants on everything that reaches `thing`
         self.stamps.read(&Read::Whole);
         let (ways, _) = self.ways.at((*thing, need), ts, || {
-            let (w, until) = self.of.ways_now(thing, need, ts);
-            (Arc::new(w), until)
+            let (w, holds) = self.of.ways_now(thing, need, ts);
+            (Arc::new(w), holds)
         });
         ways.path(self.of.records(), node)
     }
 
-    /// Every actor's effective role on `thing` on the current grants at `ts`, and the time
-    /// before which they hold, read as `roles_on` is.
-    pub fn roles_now(&self, thing: &Tid, ts: osis_base::Ts) -> (Arc<BTreeMap<Actor, Role>>, Option<osis_base::Time>) {
-        let (roles, until) = self.roles.at(*thing, ts, || self.of.roles_on_now(thing, ts, Side::Own));
+    /// Every actor's effective role on `thing` on the current grants at `ts`, and the times
+    /// they hold over, read as `roles_on` is.
+    pub fn roles_now(&self, thing: &Tid, ts: osis_base::Ts) -> (Arc<BTreeMap<Actor, Role>>, Times) {
+        let (roles, holds) = self.roles.at(*thing, ts, || self.of.roles_on_now(thing, ts, Side::Own));
         self.read_into(thing, &roles);
-        (roles, until)
+        (roles, holds)
     }
 
     /// `actor`'s effective role on `thing` at `at` (`roles_on`).

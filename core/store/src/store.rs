@@ -353,7 +353,7 @@ impl Stamping {
     }
     /// Stamps again what was written after the first `len` of the log, and forgets it. Each is
     /// stamped as removed, whether the undo leaves it there or not: a removal moves the key and
-    /// keeps no stamp of its own for it (a row there reads at its bucket's), so a row created and
+    /// keeps no stamp of its own for it (a row there reads as one never written), so a row created and
     /// undone leaves no stamp behind.
     fn undo_to(&mut self, len: usize) {
         osis_base::memo::undoing(|| {
@@ -509,8 +509,6 @@ impl Store {
     /// Starts a transaction; reads see its own writes. Drop it to abort. `Error::Broken` once
     /// the store is closed (`closed`).
     pub fn transaction<'a>(&'a mut self, rng: &'a mut dyn CryptoRngCore) -> Result<Transaction<'a>, Error> {
-        #[cfg(debug_assertions)]
-        osis_base::trace::caller(|| "tx begun".to_string());
         // a suspended transaction not resumed is dropped: what it wrote is undone
         self.stamping.undo_to(0);
         let d = self.pager.begin()?;

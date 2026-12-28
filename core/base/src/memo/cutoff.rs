@@ -2,7 +2,7 @@
 //! does, not when what it read moved to the same value.
 
 use super::effects::Moved;
-use super::{Due, Effects, Horizon, Ids, Lazy, Quiet, Span, Stamped, Unrecorded, depend_spans, hash, lock, reading, recorded_frame, row_moves, spans_hold, starts_later, writes};
+use super::{Due, Effects, Horizon, Ids, Lazy, Quiet, Span, Stamped, Unrecorded, depend_spans, hash, lock, reading, recorded_frame, same_spans, spans_hold, writes};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
@@ -21,8 +21,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 ///
 /// A row holds over the times its derivation does (`Clock`), and a read of it holds over them
 /// too: every read of a row checks the row's interval at its judging time (`Lazy::row_holds`).
-/// A row's stamp moves when its value or its interval changes, but for an interval that only
-/// starts later (`row_moves`), which narrows the row in place.
+/// A row's stamp moves when its value or its interval changes: a follower wakes at the end it
+/// copied, and a read at an older view must not take an interval its view's row did not hold.
 ///
 /// A read at a view (`Horizon::read`) takes a row only when it is valid there: its stamp at most
 /// the view's, not due at the view's publish (`freeze`), holding at the read's time. Else it
@@ -220,7 +220,7 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
     }
 
     /// Key `k` settled (`m`: its value, when it moved) over `spans`: its row and spans written,
-    /// the row's stamp moved when its value or interval changed (`row_moves`). Whether it moved.
+    /// the row's stamp moved when its value or interval changed. Whether it moved.
     fn write_row(&self, k: &K, m: Moved<V>, spans: Box<[Span]>) -> bool {
         let mut rows = lock(&self.rows);
         let mut all = lock(&self.fx.spans);
@@ -232,29 +232,15 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
                 None => return false,
             },
         };
-        let old = all.get(&h).map(|s| &**s).unwrap_or_default();
-        let interval = row_moves(old, &spans);
-        let moved = match rows.map.get(k) == Some(&value) {
-            false => {
-                rows.insert(k.clone(), value);
-                true
-            }
-            true if interval => {
-                rows.replace(k.clone(), value);
-                true
-            }
-            true => {
-                if starts_later(old, &spans) {
-                    lock(&rows.stamps.0).narrowed(h);
-                }
-                false
-            }
-        };
+        let same = rows.map.get(k) == Some(&value) && same_spans(all.get(&h).map(|s| &**s).unwrap_or_default(), &spans);
+        if !same {
+            rows.replace(k.clone(), value);
+        }
         match spans.is_empty() {
             true => all.remove(&h),
             false => all.insert(h, spans),
         };
-        moved
+        !same
     }
 
     /// Key `k`'s row after a writer's refresh that failed with `failed`.
@@ -394,7 +380,7 @@ mod tests {
         let alive = |(m, clock, at): &mut (&Stamped<u8, u64>, &Clock, Option<u64>), k: &u8| -> Result<bool, ()> {
             let live = *m.get(k).ok_or(())?;
             let end = at.unwrap_or(live);
-            Ok(clock.at(|now| (now < end, Some(end))))
+            Ok(!clock.reached(end))
         };
         assert_eq!(Cutoff::get_in(&mut (&m, &clock, None), |_| &c, &1, alive), Ok(true));
         let v = Horizon::publish(Due::default());
@@ -424,55 +410,6 @@ mod tests {
         let _held = c.fx();
         let cycle = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| c.fx.stale_keys()));
         assert!(cycle.is_err(), "this thread's own hold: a cycle");
-    }
-
-    // notes/engine.md, Per-key rows. A row refreshed to the
-    // same value whose interval only starts later narrows in place: its readers keep their
-    // answers; set back before the new start, a follower over it is due (one that judged nothing
-    // while the clock stood ahead too) and a memo over it derives again.
-    #[test]
-    fn a_row_refreshed_to_a_later_start_narrows_in_place() {
-        let mut clock = Clock::default();
-        clock.set(100);
-        let mut m: Stamped<u8, u8> = Stamped::default();
-        m.insert(1, 10);
-        let c: Cutoff<u8, bool> = Cutoff::new("test cutoff");
-        let from_now = |(m, clock): &mut (&Stamped<u8, u8>, &Clock), k: &u8| -> Result<bool, ()> {
-            clock.until(None);
-            Ok(*m.get(k).ok_or(())? > 5)
-        };
-        let row = |m: &Stamped<u8, u8>, clock: &Clock| Cutoff::get_in(&mut (m, clock), |_| &c, &1, from_now).unwrap();
-        let memo: Memo<u8, bool> = Memo::new("test later start");
-        let runs = Cell::new(0);
-        let ask = |m: &Stamped<u8, u8>, clock: &Clock| {
-            memo.get(&1, || {
-                runs.set(runs.get() + 1);
-                row(m, clock)
-            })
-        };
-        let mut e: Effects<u8, bool> = Effects::new("test follower");
-        e.want(1);
-        e.due();
-        e.settle(&1, || row(&m, &clock));
-        let mut f: Effects<u8, bool> = Effects::new("test follower away");
-        f.want(1);
-        f.due();
-        f.settle(&1, || row(&m, &clock));
-        clock.set(110);
-        assert!(f.due().is_empty());
-        assert!(ask(&m, &clock));
-        clock.set(150);
-        m.insert(1, 11);
-        assert!(!Cutoff::refresh_in(&mut (&m, &clock), |_| &c, from_now).unwrap(), "a later start writes nothing");
-        assert!(e.due().is_empty(), "the follower holds");
-        runs.set(0);
-        assert!(ask(&m, &clock));
-        assert_eq!(runs.get(), 0, "the reader holds");
-        clock.set(120);
-        assert_eq!(e.due(), [1], "set back before the row's start: the follower is due");
-        assert_eq!(f.due(), [1], "past its last due, before the start narrowed to while it judged nothing");
-        assert!(ask(&m, &clock));
-        assert_eq!(runs.get(), 1, "before the row's start: the reader derives again");
     }
 
     // notes/engine.md, Derived values. A reader of a key moves only when

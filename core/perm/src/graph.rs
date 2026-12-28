@@ -266,16 +266,35 @@ pub struct View<'a> {
     edges: &'a Edges,
     over: Option<&'a Overlay>,
     pub ts: Ts,
+    /// The wall ms at which every record looked at so far leaves its actor as at `ts`, open or closed.
+    holds: std::cell::Cell<(u64, u64)>,
 }
+
+/// The wall ms an answer holds over, on the grants it was read from.
+pub type Times = std::ops::Range<u64>;
 
 impl<'a> View<'a> {
     pub fn new(records: &'a Records, edges: &'a Edges, ts: Ts) -> View<'a> {
-        View { records, edges, over: None, ts }
+        View { records, edges, over: None, ts, holds: (0, u64::MAX).into() }
     }
     /// A view of a past grant state.
     pub fn at(edges: &'a EdgesAt<'a>, ts: Ts) -> View<'a> {
         let over = Some(&edges.over).filter(|o| !o.is_empty());
-        View { records: edges.records, edges: edges.base, over, ts }
+        View { records: edges.records, edges: edges.base, over, ts, holds: (0, u64::MAX).into() }
+    }
+
+    /// Whether `actor`'s record leaves it open here, kept in `holds`.
+    fn is_open(&self, actor: &Actor) -> bool {
+        let Some(x) = self.records.closing(actor) else { return true };
+        let (from, to) = self.holds.get();
+        let open = self.ts.wall_ms() < x;
+        self.holds.set(if open { (from, to.min(x.0)) } else { (from.max(x.0), to) });
+        open
+    }
+
+    fn holds(&self) -> Times {
+        let (from, to) = self.holds.get();
+        from..to
     }
 
     /// Whether the overlay or a write sets (actor, target): its record grant is then
@@ -288,7 +307,7 @@ impl<'a> View<'a> {
 
     /// `f` on each value of each grant of `actor`, none where its record closed it: (target, value).
     fn each_target(&self, actor: &Actor, mut f: impl FnMut(&Tid, &Grant)) {
-        if !self.records.is_open(actor, self.ts) {
+        if !self.is_open(actor) {
             return;
         }
         let mut f = |t: &Tid, gs: &[Grant]| gs.iter().for_each(|g| f(t, g));
@@ -310,7 +329,7 @@ impl<'a> View<'a> {
 
     /// `f` on each value of each grant on `target` whose actor its record leaves open: (actor, value).
     fn each_actor(&self, target: &Tid, mut f: impl FnMut(&Actor, &Grant)) {
-        let mut f = |m: &Actor, gs: &[Grant]| if self.records.is_open(m, self.ts) { gs.iter().for_each(|g| f(m, g)) };
+        let mut f = |m: &Actor, gs: &[Grant]| if self.is_open(m) { gs.iter().for_each(|g| f(m, g)) };
         let over = self.over.filter(|o| has(&o.targets, target));
         for (m, e) in self.edges.actors(target) {
             if over.is_none_or(|o| o.get(m, target).is_none()) {
@@ -371,8 +390,7 @@ impl<'a> View<'a> {
     /// searched backward from `y` over the edges not in `skip`, each named (target, actor), and
     /// the earliest time a record closes an actor it followed: the answer holds at any later ts before
     /// that, while no grant on a thing it reaches changes.
-    pub(crate) fn roles_to(&self, y: &Tid, skip: &BTreeSet<(Tid, Actor)>) -> (BTreeMap<Actor, Role>, Option<Time>) {
-        let mut expires: Option<Time> = None;
+    pub(crate) fn roles_to(&self, y: &Tid, skip: &BTreeSet<(Tid, Actor)>) -> (BTreeMap<Actor, Role>, Times) {
         let mut best: BTreeMap<_, Role> = BTreeMap::from([(Actor::Thing(*y), Role::Admin)]);
         let mut stack = vec![*y];
         while let Some(t) = stack.pop() {
@@ -380,7 +398,6 @@ impl<'a> View<'a> {
             let mut up = Vec::new();
             self.each_actor(&t, |m, e| {
                 if !skip.contains(&(t, *m)) {
-                    expires = expires.into_iter().chain(self.records.closing(m)).min();
                     up.push((*m, level.min(e.role)));
                 }
             });
@@ -392,20 +409,19 @@ impl<'a> View<'a> {
             }
         }
         osis_base::costs::count("perm: roles walked", best.len() as u64);
-        (best, expires)
+        (best, self.holds())
     }
 
     /// The ways into `y` giving at least `need` (`Ways`): breadth first, backward from `y`, over
     /// edges each giving `need` or more (for `Need::MayGrant`, each also
     /// giving admin or carrying the flag: spec/permissions.md §2.3 Path's may-grant), actors
-    /// taken in the order the grant state lists them; with the earliest time as `roles_to`. A
+    /// taken in the order the grant state lists them; with the times it holds as `roles_to`. A
     /// mint ancestor two or more record grants up reaches a thing by its direct grant only as a hop
     /// marked direct (spec/permissions.md §1.4 Path, Direct mark): ways are the fewest
     /// edges (a descent counts each record grant), then the fewest marked hops, so a far mint
     /// ancestor's direct grant is stated wherever it gives the need: a write rests on the one
     /// grant rather than the record chain. The breadth-first search, ties to fewer marks. O(things reaching `y` × their edges into it × log).
-    pub(crate) fn ways_to(&self, y: &Tid, need: Need) -> (Ways, Option<Time>) {
-        let mut expires: Option<Time> = None;
+    pub(crate) fn ways_to(&self, y: &Tid, need: Need) -> (Ways, Times) {
         let mut next: BTreeMap<Tid, Tid> = BTreeMap::new();
         let mut settled: BTreeSet<Tid> = BTreeSet::new();
         // (edges, marked hops, order met) → (thing, the thing it reaches next)
@@ -427,7 +443,6 @@ impl<'a> View<'a> {
                 let gives = e.role >= role && (!lets || e.lets_grant());
                 // a key actor signs as a thing it holds a grant on: a way starts at that thing
                 if let Some(m) = m.thing().filter(|_| gives) {
-                    expires = expires.into_iter().chain(self.records.expires(&m)).min();
                     found.push((m, up.contains(&m)));
                 }
             });
@@ -439,7 +454,7 @@ impl<'a> View<'a> {
             }
         }
         osis_base::costs::count("perm: ways walked", next.len() as u64 + 1);
-        (Ways { to: *y, next }, expires)
+        (Ways { to: *y, next }, self.holds())
     }
 }
 

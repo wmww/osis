@@ -137,10 +137,9 @@ impl State {
         if self.timelines().unsettled().is_none() {
             return self.roles_in(a);
         }
-        self.fork_views.roles.get(a, || self.time.at(|now| {
-            let (roles, until) = self.timelines().unsettled().map(|tl| tl.roles_on_now(a, crate::flows::ts_at(now), Side::May)).unwrap_or_default();
-            (roles, until.map(|u| u.0))
-        }))
+        self.fork_views.roles.get(a, || {
+            self.time.at(|now| self.timelines().unsettled().map_or((Arc::default(), 0..u64::MAX), |tl| tl.roles_on_now(a, crate::flows::ts_at(now), Side::May)))
+        })
     }
 
     /// `actor`'s grant on `t` now, read as `side`.

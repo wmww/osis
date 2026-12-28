@@ -805,11 +805,6 @@ fn granting_costs_read_what_the_grant_changed() {
     flat_work(&work, "held", &[0, 1, 2]);
 }
 
-// notes/test-harnesses.md, Counts beside neighbours. By hand: the decline
-// arm's state and counts alone, during and after the module's default tests (`OSIS_NEIGHBOURS`
-// picks some) are the same.
-#[cfg(debug_assertions)]
-
 // Its decline arm (spec/sync-set.md §2: nothing else makes a node hold a thing it is granted a
 // role on; spec/permissions.md §2): as the grant and redeem arm's grant rounds, the grant never
 // held from the grantee's account: the stranded report it sent goes with its unit being read.

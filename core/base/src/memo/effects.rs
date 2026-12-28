@@ -5,7 +5,7 @@
 
 #[cfg(debug_assertions)]
 use super::at_power;
-use super::{ClockCell, Dep, Ids, Logged, Span, Table, bucket, copied, judged, lazy_of, lock, recorded_frame, spans_hold};
+use super::{ClockCell, Dep, Ids, Logged, Span, Table, copied, judged, lazy_of, lock, recorded_frame, spans_hold};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
 use std::marker::PhantomData;
@@ -58,39 +58,31 @@ pub struct Effects<K, V> {
 
 /// The followed keys (by `seq`) whose last values hold over an interval of one clock, by its
 /// ends and starts: a key is due once the judging time is at or past its end, or before its
-/// start (settled at a later judging time, or the clock set back). A judging time before the
-/// last one seen (the clock set back) may be due every key: a cutoff row a key read may have
-/// narrowed its start in place since, logged where the time stood then (`Logged::Narrowed`), so
-/// each is checked again.
+/// start (settled at a later judging time, or the clock set back).
 #[derive(Clone)]
 struct Timed {
     clock: Arc<ClockCell>,
     ends: BTreeSet<(u64, u64)>,
     starts: BTreeSet<(u64, u64)>,
-    /// The judging time at the last `due` or settle.
-    seen: u64,
 }
 
 impl Timed {
     fn new(clock: Arc<ClockCell>) -> Timed {
-        Timed { clock, ends: BTreeSet::new(), starts: BTreeSet::new(), seen: 0 }
+        Timed { clock, ends: BTreeSet::new(), starts: BTreeSet::new() }
     }
 
-    /// The keys whose intervals the judging time is out of now, and every key if it went back.
+    /// The keys whose intervals the judging time is out of now.
     fn left(&self) -> Vec<u64> {
         let t = judged(&self.clock);
-        if t < self.seen {
-            return self.ends.iter().map(|(_, n)| *n).collect();
-        }
         let ended = self.ends.range(..=(t, u64::MAX)).map(|(_, n)| *n);
         let early = self.starts.range((t.saturating_add(1), 0)..).map(|(_, n)| *n);
         ended.chain(early).collect()
     }
 
-    /// Whether some key's interval the judging time is out of, or it went back.
+    /// Whether some key's interval the judging time is out of.
     fn any_left(&self) -> bool {
         let t = judged(&self.clock);
-        t < self.seen || self.ends.first().is_some_and(|(e, _)| *e <= t) || self.starts.last().is_some_and(|(s, _)| *s > t)
+        self.ends.first().is_some_and(|(e, _)| *e <= t) || self.starts.last().is_some_and(|(s, _)| *s > t)
     }
 }
 
@@ -161,11 +153,11 @@ struct Indexed {
     at: u64,
     /// Keys that read the container whole.
     whole: HashSet<u64, Ids>,
-    /// Keys that read each key of it, as (hash read, key), and the hashes read at their
-    /// bucket's absent stamp, by bucket: a removal moves those of its bucket. One ordered set,
+    /// Keys that read each key of it, as (hash read, key). One ordered set,
     /// not a set per hash: most hashes have one reader.
     keys: BTreeSet<(u64, u64)>,
-    buckets: HashMap<usize, HashSet<u64, Ids>, Ids>,
+    /// The hashes read without a stamp of their own (`Table::absent`): a prune moves them.
+    absent: HashSet<u64, Ids>,
     /// Reads indexed here: the mark goes with the last.
     reads: usize,
 }
@@ -378,13 +370,12 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         let given = std::mem::take(&mut self.pending);
         let mut maybe: HashSet<u64, Ids> = HashSet::default();
         if full {
-            for t in self.clocks.values_mut() {
+            for t in self.clocks.values() {
                 maybe.extend(t.left());
-                t.seen = judged(&t.clock);
             }
         }
-        // per container a prune moved buckets of since the marks (and nothing moved whole), the
-        // keys written, removed or pruned (by hash)
+        // per container pruned since the marks (and nothing moved whole), the keys written or
+        // removed (by hash)
         let mut pruned: HashMap<usize, HashSet<u64, Ids>, Ids> = HashMap::default();
         for (p, ix) in self.tables.iter_mut() {
             // a cutoff's rows not yet refreshed move their readers as a write would
@@ -411,27 +402,26 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
             }
             // any change moves what read it whole
             maybe.extend(ix.whole.iter().cloned());
-            let mut buckets = HashSet::new();
+            let mut prunes = false;
             for c in &changes {
                 match c {
                     Logged::Key { h, .. } => maybe.extend(ix.readers(*h)),
-                    Logged::Bucket(h) => {
-                        maybe.extend(ix.readers(*h));
-                        buckets.insert(bucket(*h));
+                    Logged::Pruned(hs) => {
+                        hs.iter().for_each(|h| maybe.extend(ix.readers(*h)));
+                        prunes = true;
                     }
-                    Logged::Narrowed(h) => maybe.extend(ix.readers(*h)),
                     Logged::Whole => {}
                     Logged::All => maybe.extend(ix.keys.iter().map(|(_, k)| *k)),
                 }
             }
-            if buckets.is_empty() {
+            if !prunes {
                 continue;
             }
-            for x in buckets.iter().filter_map(|b| ix.buckets.get(b)).flatten() {
+            for x in &ix.absent {
                 maybe.extend(ix.readers(*x));
             }
             if !changes.iter().any(|c| matches!(c, Logged::All)) {
-                // keys written: a prune (`Logged::Bucket`) writes none, its keys absent before and after
+                // keys written: a prune writes none, its keys absent before and after
                 let named = changes.iter().filter_map(|c| match c {
                     Logged::Key { h, .. } => Some(*h),
                     _ => None,
@@ -447,9 +437,9 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         // nothing: the stamps say which did. A key absent now and written by nothing since moved
         // only with a pruned removal (`Table::prune`), its own or another key's: it was absent at
         // the read too (read present, its removal is a write since), so its value stands, read
-        // again at the bucket's stamp now. Not for a key given before: the
+        // again at the stamp now. Not for a key given before: the
         // write that moved it may be in an earlier `due`'s log
-        let bucket_only = |d: &Dep| -> bool {
+        let pruned_only = |d: &Dep| -> bool {
             let Some(h) = d.key() else { return false };
             let Some(named) = pruned.get(&(Arc::as_ptr(&d.table) as usize)) else { return false };
             !named.contains(&h) && !lock(&d.table).keys.contains_key(&h) && !lazy_of(&d.table).is_some_and(|l| l.stale(Some(h)))
@@ -464,7 +454,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
                 }
                 if !d.holds() {
                     stale = true;
-                    moved = was_given || !bucket_only(d);
+                    moved = was_given || !pruned_only(d);
                 }
             }
             if moved {
@@ -611,7 +601,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         let old_deps = std::mem::replace(&mut old.deps, frame.deps.clone());
         if old_deps.len() == frame.deps.len() && old_deps.iter().zip(&frame.deps).all(|(a, b)| a.id() == b.id()) {
             // the same reads again: the index holds `k` under each already
-            self.reindex_buckets(&frame.deps);
+            self.reindex_absent(&frame.deps);
         } else {
             // by difference: a run reading most of what the last read (one more thing in a
             // unit) moves the index by what changed (each list holds a read once, `Frame::note`)
@@ -620,7 +610,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
             let gone: Vec<Dep> = old_deps.iter().filter(|d| !now.contains(&d.id())).cloned().collect();
             let (kept, came): (Vec<Dep>, Vec<Dep>) = frame.deps.iter().cloned().partition(|d| was.contains(&d.id()));
             self.unindex(n, &gone);
-            self.reindex_buckets(&kept);
+            self.reindex_absent(&kept);
             self.index(n, &came);
         }
         self.unindex_spans(n, &old_spans);
@@ -652,7 +642,6 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
     fn index_spans(&mut self, k: u64, spans: &[Span]) {
         for s in spans {
             let t = self.clocks.entry(Arc::as_ptr(&s.clock) as usize).or_insert_with(|| Timed::new(s.clock.clone()));
-            t.seen = t.seen.max(judged(&s.clock));
             t.ends.insert((s.end(), k));
             if s.from > 0 {
                 t.starts.insert((s.from, k));
@@ -681,7 +670,7 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
                 let mut t = lock(&d.table);
                 let at = t.seq;
                 t.mark(at);
-                Indexed { table: d.table.clone(), at, whole: HashSet::default(), keys: BTreeSet::new(), buckets: HashMap::default(), reads: 0 }
+                Indexed { table: d.table.clone(), at, whole: HashSet::default(), keys: BTreeSet::new(), absent: HashSet::default(), reads: 0 }
             });
             ix.reads += 1;
             match d.key() {
@@ -690,25 +679,25 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
                 }
                 Some(h) => {
                     ix.keys.insert((h, k));
-                    // only a key read at its bucket's absent stamp moves with another's removal
-                    // (one read present has a stamp of its own: its own removal names it); a
-                    // change since the read leaves `k` due at once (`settle`)
+                    // only a key read without a stamp of its own moves with a prune of others (one
+                    // with a stamp: its own names it); a change since the read leaves `k` due at
+                    // once (`settle`)
                     if !lock(&ix.table).keys.contains_key(&h) {
-                        ix.buckets.entry(bucket(h)).or_default().insert(h);
+                        ix.absent.insert(h);
                     }
                 }
             }
         }
     }
 
-    /// `index` for reads `k` is indexed under already: only a key read at its bucket's absent
-    /// stamp now joins its bucket (one present at the earlier read was not in it).
-    fn reindex_buckets(&mut self, deps: &[Dep]) {
+    /// `index` for reads `k` is indexed under already: a key read without a stamp of its own now
+    /// joins `Indexed::absent` (one present at the earlier read was not in it).
+    fn reindex_absent(&mut self, deps: &[Dep]) {
         for d in deps {
             let Some(h) = d.key() else { continue };
             let Some(ix) = self.tables.get_mut(&(Arc::as_ptr(&d.table) as usize)) else { continue };
             if !lock(&ix.table).keys.contains_key(&h) {
-                ix.buckets.entry(bucket(h)).or_default().insert(h);
+                ix.absent.insert(h);
             }
         }
     }
@@ -722,14 +711,8 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
                     ix.whole.remove(&k);
                 }
                 Some(h) => {
-                    if ix.keys.remove(&(h, k))
-                        && ix.readers(h).next().is_none()
-                        && let Some(b) = ix.buckets.get_mut(&bucket(h))
-                    {
-                        b.remove(&h);
-                        if b.is_empty() {
-                            ix.buckets.remove(&bucket(h));
-                        }
+                    if ix.keys.remove(&(h, k)) && ix.readers(h).next().is_none() {
+                        ix.absent.remove(&h);
                     }
                 }
             }
@@ -830,7 +813,7 @@ impl<K: Hash + Eq + Clone, V: Clone> Clone for Effects<K, V> {
             .values()
             .map(|ix| {
                 let table = cloned_table(&ix.table, ix.at);
-                (Arc::as_ptr(&table) as usize, Indexed { table, at: ix.at, whole: ix.whole.clone(), keys: ix.keys.clone(), buckets: ix.buckets.clone(), reads: ix.reads })
+                (Arc::as_ptr(&table) as usize, Indexed { table, at: ix.at, whole: ix.whole.clone(), keys: ix.keys.clone(), absent: ix.absent.clone(), reads: ix.reads })
             })
             .collect();
         Effects {
@@ -932,12 +915,6 @@ mod tests {
     use super::super::{Clock, Memo, Stamped, StampedSet, Stamps};
     use super::*;
 
-    /// A key other than 100 whose stamp shares 100's bucket.
-    fn bucket_mate() -> u8 {
-        let b = bucket(super::super::hash(&100u8));
-        (0..=255u8).find(|x| bucket(super::super::hash(x)) == b && *x != 100).unwrap()
-    }
-
     // notes/local-store.md, Failed reads. An answer made over a failed read is kept by no memo,
     // one reading that memo included, and a key settled over one is due again though nothing
     // it read was written.
@@ -1011,14 +988,14 @@ mod tests {
         e.want(2);
         assert_eq!(e.due(), [2]);
         assert_eq!(e.settle(&2, || read(&m, &s, 2)), Some((None, 7)), "wanted again: reported anew");
-        // a read of an absent key moves with its own removal alone, not another's of its bucket
+        // a read of an absent key moves with its own removal alone, not another's
         e.want(100);
         e.settle(&100, || read(&m, &s, 100));
-        let removed = bucket_mate();
+        let removed = 101;
         m.insert(removed, 1);
         let _ = e.due();
         m.remove(&removed);
-        assert_eq!(e.due(), Vec::<u8>::new(), "a removal in the bucket of an absent key read");
+        assert_eq!(e.due(), Vec::<u8>::new(), "a removal beside an absent key read");
         m.insert(100, 1);
         m.remove(&100);
         assert_eq!(e.due(), [100], "the key read came and went");
@@ -1112,10 +1089,10 @@ mod tests {
         m.remove(&100);
         assert_eq!(e.due(), [1]);
         e.settle(&1, || read(&m));
-        let other = bucket_mate();
+        let other = 101;
         m.insert(other, 1);
         m.remove(&other);
-        assert_eq!(e.due(), Vec::<u8>::new(), "another key of its bucket came and went");
+        assert_eq!(e.due(), Vec::<u8>::new(), "another key came and went");
         m.insert(100, 1);
         m.stamps.wrote_all();
         assert_eq!(e.due(), [1], "everything moved");
@@ -1125,14 +1102,14 @@ mod tests {
     }
 
     // Removal stamps stay as many as the keys stamped otherwise (at least
-    // the buckets): past that they are pruned, which moves each pruned key's bucket. A reader of
+    // `PRUNE_MIN`): past that they are pruned, which moves every absent key's stamp. A reader of
     // an absent key nothing wrote since moves not (its value stands), its own removal pruned
     // included; one of a key present with no
     // stamp of its own (since `wrote_all`) that was written, removed and pruned moves, at the
     // `due` after and at each later one until settled, whatever prunes came between.
     #[test]
     fn a_prune_moves_the_readers_of_what_it_pruned_alone() {
-        let ab = super::super::ABSENT_BUCKETS as u16;
+        let ab = super::super::PRUNE_MIN as u16;
         // removes keys `from..` until a prune, stamps bounded throughout
         let churn = |m: &mut Stamped<u16, u8>, from: u16| {
             let was = lock(&m.stamps.0).absent;
@@ -1141,7 +1118,7 @@ mod tests {
                 m.remove(&k);
                 assert!(lock(&m.stamps.0).removed.len() <= ab as usize, "removal stamps bounded");
             }
-            assert_ne!(lock(&m.stamps.0).absent, was, "a prune moved buckets");
+            assert_ne!(lock(&m.stamps.0).absent, was, "pruned");
         };
         let mut m: Stamped<u16, u8> = Stamped::default();
         let mut e: Effects<u16, u8> = Effects::new("test pruned");
@@ -1151,9 +1128,9 @@ mod tests {
             churn(&mut m, 1000 * i);
             assert_eq!(e.due(), Vec::<u16>::new(), "nothing wrote the absent key read");
         }
-        assert_ne!(m.stamps.stamp(&5000u16), was, "its bucket moved");
+        assert_ne!(m.stamps.stamp(&5000u16), was, "its stamp moved");
         m.insert(5000, 1);
-        assert_eq!(e.due(), [1], "read again at its bucket's stamp: its own write moves it");
+        assert_eq!(e.due(), [1], "read again at the stamp a prune left: its own write moves it");
         let mut m: Stamped<u16, u8> = Stamped::default();
         let mut e: Effects<u16, u8> = Effects::new("test pruned own");
         m.insert(9, 1);
@@ -1179,19 +1156,19 @@ mod tests {
     }
 
     // A prune hides no write beside it: in the window of a prune that
-    // moved the bucket of what a reader read, a write under a prefix it scanned, of an absent
+    // moved the stamp of what a reader read, a write under a prefix it scanned, of an absent
     // key it read (in this container or another), or of one written, removed and pruned there,
     // moves it; one given by a write and pruned before its settle stays due until settled.
     #[test]
     fn a_prune_hides_no_write_beside_it() {
-        let ab = super::super::ABSENT_BUCKETS as u16;
+        let ab = super::super::PRUNE_MIN as u16;
         let churn = |m: &mut Stamped<u16, u8>, from: u16| {
             let was = lock(&m.stamps.0).absent;
             for k in from..from + 4 * ab {
                 m.insert(k, 1);
                 m.remove(&k);
             }
-            assert_ne!(lock(&m.stamps.0).absent, was, "a prune moved buckets");
+            assert_ne!(lock(&m.stamps.0).absent, was, "pruned");
         };
         // a prefix scanned, nothing under it
         let s = Stamps::default();
@@ -1207,7 +1184,7 @@ mod tests {
                 s.wrote_bytes(&k, true);
                 s.wrote_bytes(&k, false);
             }
-            assert_ne!(lock(&s.0).absent, was, "a prune moved buckets");
+            assert_ne!(lock(&s.0).absent, was, "pruned");
         };
         churn_bytes(&s, 0);
         assert_eq!(e.due(), Vec::<u16>::new(), "nothing written under the prefix");
@@ -1248,7 +1225,7 @@ mod tests {
     }
 
     // Nothing reacts to what did not change: a reader of an absent key is
-    // not moved by removing another absent key of its bucket, by `update` adding a key there and
+    // not moved by removing another absent key, by `update` adding a key there and
     // editing it in place, nor by that key's removal.
     #[test]
     fn an_absent_key_moves_only_with_its_own_changes() {
@@ -1256,15 +1233,15 @@ mod tests {
         let mut e: Effects<u8, u8> = Effects::new("test absent");
         let read = |m: &Stamped<u8, u8>| m.get(&100).copied().unwrap_or(0);
         settle_once(&mut e, || read(&m));
-        let other = bucket_mate();
+        let other = 101;
         assert_eq!(m.remove(&other), None);
         m.update(other, |v| Some(v.unwrap_or(0) + 1));
         m.update(other, |v| Some(v.unwrap_or(0) + 1));
         m.update(other, |v| v);
         assert_eq!(m.get(&other), Some(&2));
-        assert_eq!(e.due(), Vec::<u8>::new(), "nothing of its bucket changed");
+        assert_eq!(e.due(), Vec::<u8>::new(), "its key did not change");
         m.update(other, |_| None);
-        assert_eq!(e.due(), Vec::<u8>::new(), "another key of its bucket removed");
+        assert_eq!(e.due(), Vec::<u8>::new(), "another key removed");
     }
 
     // A settle that fails records nothing: the key stays due, its next
@@ -1440,7 +1417,7 @@ mod tests {
         c.set(10);
         assert_eq!(c.next_wake(), None);
         let mut e: Effects<u8, bool> = Effects::new("test timed");
-        settle_once(&mut e, || c.until(Some(30)) >= 30);
+        settle_once(&mut e, || c.reached(30));
         assert_eq!(c.next_wake(), Some(30), "its interval's end, ahead");
         c.set(29);
         assert!(e.idle());
@@ -1448,18 +1425,18 @@ mod tests {
         c.set(30);
         assert!(!e.idle(), "its end passed: work owed with nothing written");
         assert_eq!(e.due(), [1], "its horizon reached");
-        assert_eq!(e.settle(&1, || c.until(None) >= 30), Some((Some(false), true)));
+        assert_eq!(e.settle(&1, || c.reached(30)), Some((Some(false), true)));
         assert_eq!(c.next_wake(), None);
         c.set(60);
         assert_eq!(e.due(), Vec::<u8>::new());
         c.set(20);
         assert_eq!(e.due(), [1], "the clock went back before its start");
-        e.settle(&1, || c.until(Some(50)) >= 50);
-        let mut l: Effects<u8, u64> = Effects::new("test later");
+        e.settle(&1, || c.reached(50));
+        let mut l: Effects<u8, bool> = Effects::new("test later");
         {
             let _j = c.judging(45);
             assert_eq!(e.due(), Vec::<u8>::new());
-            settle_once(&mut l, || c.until(None));
+            settle_once(&mut l, || c.reached(45));
         }
         assert_eq!(l.due(), [1], "settled at a later time: due at the writer's");
         let mut w: Effects<u8, u64> = Effects::new("test whole");
@@ -1473,23 +1450,23 @@ mod tests {
         two.want(1);
         two.want(2);
         two.due();
-        two.settle(&1, || c.until(Some(70)) >= 70);
-        two.settle(&2, || other.until(Some(40)) >= 40);
+        two.settle(&1, || c.reached(70));
+        two.settle(&2, || other.reached(40));
         assert_eq!(two.next(), Some(40), "the earliest end of its keys, of any clock");
     }
 
-    // The time a judgement reads (`Clock::now`) holds only as far as the
-    // judgement bounded it: unbounded (outside every `at`), any move of the clock
-    // moves it; inside an `at`, only reaching that deadline does.
+    // The time a judgement reads whole (`Clock::now`) moves it at any move of the clock; one read
+    // `at` moves it only out of the times it gave.
     #[test]
     fn a_time_read_unbounded_moves_with_the_clock() {
         let mut c = Clock::default();
         c.set(10);
         let mut e: Effects<u8, u64> = Effects::new("test time");
+        let century = |now: u64| (now / 100, now / 100 * 100..(now / 100 + 1) * 100);
         let read = |c: &Clock, k: u8| match k {
             1 => c.now() / 100,
-            2 => c.at(|now| (now / 100, Some(100))),
-            _ => c.at(|now| (now / 100, Some(100))) + c.now() / 100,
+            2 => c.at(century),
+            _ => c.at(century) + c.now() / 100,
         };
         for k in 1..=3 {
             e.want(k);
@@ -1498,7 +1475,7 @@ mod tests {
             e.settle(&k, || read(&c, k));
         }
         c.set(11);
-        assert_eq!(e.due(), [1, 3], "unbounded: every move; bounded: not before 100");
+        assert_eq!(e.due(), [1, 3], "whole: every move; at: not before 100");
         for k in [1, 3] {
             e.settle(&k, || read(&c, k));
         }

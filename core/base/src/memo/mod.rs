@@ -37,13 +37,12 @@ pub use cutoff::{Cutoff, Tables as CutoffTables};
 pub use effects::{Effects, Feed, HeldReads, Removals};
 pub use verdicts::Verdicts;
 
-/// Keys without a stamp of their own share one per bucket of their hash (`Table::absent`).
-/// Performance switch: at 1 every pruning moves what read any key without a stamp; at infinity
-/// each would keep one, which stamps never written cannot (nothing names them).
-const ABSENT_BUCKETS: usize = 64;
+/// Removal stamps a container keeps before any pruning (`Table::removed`). Performance switch: at 0
+/// a container emptied key by key prunes at each removal; at infinity none is ever dropped.
+const PRUNE_MIN: usize = 64;
 
-/// The change stamps of one container: one per key with a stamp of its own, one per bucket of
-/// the other keys, one for the whole; and, while a reader holds a mark on it (`Effects`, `Feed`),
+/// The change stamps of one container: one per key with a stamp of its own, one for all the
+/// others, one for the whole; and, while a reader holds a mark on it (`Effects`, `Feed`),
 /// a log of its changes since the oldest mark.
 #[derive(Clone, Debug)]
 struct Table {
@@ -53,17 +52,17 @@ struct Table {
     /// The whole container's stamp: `seq` at its last change, or what an undone `Undoable`
     /// stretch restored it to. Equal at two times, every stamp of the container is.
     ver: u64,
-    /// Per bucket of key hashes, the stamp of every key of the bucket without one of its own: a
-    /// key never written since the stamps were (absent, or present from before: an open, a
-    /// `wrote_all`), or one whose removal stamp was pruned (`prune`), which moves its bucket.
-    absent: [u64; ABSENT_BUCKETS],
+    /// The stamp of every key without one of its own: a key never written since the stamps were
+    /// (absent, or present from before: an open, a `wrote_all`), or one whose removal stamp was
+    /// pruned (`prune`), which moves it.
+    absent: u64,
     /// `ver` at the last write or removal of each key, by the key's hash, and at the last write
     /// under each prefix read (`Stamps::read_prefix`). Two keys sharing a hash share a stamp: a
     /// write of one moves what read the other, never the reverse of that. A removed key keeps
     /// its stamp, so a removal moves what read that key alone.
     keys: HashMap<u64, u64, Ids>,
     /// The keys of `keys` stamped by a removal. Bounded by the keys stamped otherwise (at least
-    /// `ABSENT_BUCKETS`): past that they are pruned into their buckets (`prune`), so the stamps
+    /// `PRUNE_MIN`): past that they are pruned (`prune`), so the stamps
     /// stay proportional to what the container holds, whatever it removed.
     removed: std::collections::HashSet<u64, Ids>,
     /// The prefixes read (`read_prefix`), by length: a byte key's write (`wrote_bytes`) stamps
@@ -99,8 +98,7 @@ trait Lazy: Send + Sync {
     /// The hashes of the rows that may be stale.
     fn stale_keys(&self) -> Vec<u64>;
     /// Whether the time this thread judges at is inside the interval the row of hash `key`
-    /// holds over now (`None`: every row's): a refresh to the same value that only starts later
-    /// narrows it in place, writing nothing (`Cutoff::refresh_in`).
+    /// holds over (`None`: every row's).
     fn row_holds(&self, key: Option<u64>) -> bool;
 }
 
@@ -115,25 +113,21 @@ enum Logged {
     /// A key written or removed (`present`), by hash; the key itself when it was added through
     /// `Stamps::wrote_added` (`Feed`) or removed through `Stamps::wrote_removed` (`Removals`).
     Key { h: u64, present: bool, added: Option<Arc<dyn std::any::Any + Send + Sync>> },
-    /// Key `h`'s removal stamp was pruned (`Table::prune`): its bucket moved.
-    Bucket(u64),
+    /// These keys' removal stamps were pruned (`Table::prune`): `Table::absent` moved.
+    Pruned(Arc<[u64]>),
     /// The container changed but no key's value (`Stamps::moved`).
     Whole,
     /// The container changed in a way no key names (`Stamps::wrote_all`, a drop).
     All,
-    /// Key `h`'s cutoff row narrowed its start in place, its stamp unmoved (`Cutoff::write_row`):
-    /// a follower that read it checks its interval again.
-    Narrowed(u64),
 }
 
 impl std::fmt::Debug for Logged {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Logged::Key { h, present, added } => write!(f, "Key({h:x}, {present}, {})", added.is_some()),
-            Logged::Bucket(h) => write!(f, "Bucket({h:x})"),
+            Logged::Pruned(hs) => write!(f, "Pruned({hs:x?})"),
             Logged::Whole => write!(f, "Whole"),
             Logged::All => write!(f, "All"),
-            Logged::Narrowed(h) => write!(f, "Narrowed({h:x})"),
         }
     }
 }
@@ -141,7 +135,7 @@ impl std::fmt::Debug for Logged {
 impl Default for Table {
     #[track_caller]
     fn default() -> Table {
-        Table { seq: 0, ver: 0, absent: [0; ABSENT_BUCKETS], keys: HashMap::default(), removed: Default::default(), prefixes: BTreeMap::new(), log: Default::default(), marks: BTreeMap::new(), name: None, born: std::panic::Location::caller(), undoable: false, restored: false, lazy: None, stratum: None }
+        Table { seq: 0, ver: 0, absent: 0, keys: HashMap::default(), removed: Default::default(), prefixes: BTreeMap::new(), log: Default::default(), marks: BTreeMap::new(), name: None, born: std::panic::Location::caller(), undoable: false, restored: false, lazy: None, stratum: None }
     }
 }
 
@@ -149,7 +143,7 @@ impl Table {
     fn stamp(&self, key: Option<u64>) -> u64 {
         match key {
             None => self.ver,
-            Some(h) => self.keys.get(&h).copied().unwrap_or_else(|| self.absent.get(bucket(h)).copied().unwrap_or(0)),
+            Some(h) => self.keys.get(&h).copied().unwrap_or(self.absent),
         }
     }
 
@@ -170,28 +164,20 @@ impl Table {
             self.removed.remove(&h);
             false
         } else {
-            self.removed.insert(h) && self.removed.len() > (self.keys.len() - self.removed.len()).max(ABSENT_BUCKETS)
+            self.removed.insert(h) && self.removed.len() > (self.keys.len() - self.removed.len()).max(PRUNE_MIN)
         }
     }
 
-    /// Drops every removal stamp: each key falls back to its bucket's stamp, moved to now, so
-    /// what read it (or any key of the bucket without a stamp) moves. Amortized over the
+    /// Drops every removal stamp: each key falls back to the stamp of keys without one, moved to
+    /// now, so what read any of those moves. Amortized over the
     /// removals since the last prune, as many as the keys stamped otherwise.
     fn prune(&mut self) {
-        let v = self.tick();
-        for h in std::mem::take(&mut self.removed) {
-            self.keys.remove(&h);
-            if let Some(a) = self.absent.get_mut(bucket(h)) {
-                *a = v;
-            }
-            self.log(Logged::Bucket(h));
+        self.absent = self.tick();
+        let gone: Arc<[u64]> = std::mem::take(&mut self.removed).into_iter().collect();
+        for h in &*gone {
+            self.keys.remove(h);
         }
-    }
-
-    /// Key `h`'s cutoff row narrowed in place: logged for followers, no stamp moved.
-    fn narrowed(&mut self, h: u64) {
-        self.seq = STAMPS.fetch_add(1, Ordering::AcqRel) + 1;
-        self.log(Logged::Narrowed(h));
+        self.log(Logged::Pruned(gone));
     }
 
     /// Logs change `e` at `ver`, while some reader holds a mark; counts it in `writes`.
@@ -200,17 +186,6 @@ impl Table {
         // a debug check's writes owe the measured code no follow
         if !crate::costs::pausing() {
             WRITES_HERE.set(WRITES_HERE.get() + 1);
-            #[cfg(debug_assertions)]
-            crate::trace::caller(|| {
-                let what = match &e {
-                    Logged::Key { h, present, .. } => format!("key {h:x}{}", if *present { "" } else { " removed" }),
-                    Logged::Bucket(h) => format!("bucket of {h:x}"),
-                    Logged::Whole => "whole".to_string(),
-                    Logged::All => "all".to_string(),
-                    Logged::Narrowed(h) => format!("narrowed {h:x}"),
-                };
-                format!("stamp write {} {what}", self.cause(false))
-            });
         }
         if !self.marks.is_empty() {
             self.log.push_back((self.seq, e));
@@ -270,10 +245,6 @@ impl Table {
 /// The process's one stamp sequence: every container's stamps come from it, so stamps of
 /// different containers compare, and a view's horizon (`Horizon`) is a point in it.
 static STAMPS: AtomicU64 = AtomicU64::new(0);
-
-fn bucket(h: u64) -> usize {
-    (h % ABSENT_BUCKETS as u64) as usize
-}
 
 fn lock<T>(t: &Mutex<T>) -> MutexGuard<'_, T> {
     t.lock().unwrap_or_else(|e| e.into_inner())
@@ -470,7 +441,7 @@ impl Stamps {
         #[cfg(debug_assertions)]
         undo_all(&self.0);
         let v = t.tick();
-        t.absent = [v; ABSENT_BUCKETS];
+        t.absent = v;
         t.keys.clear();
         t.removed.clear();
         t.log(Logged::All);
@@ -594,9 +565,9 @@ type TableKey = (usize, Option<u64>);
 struct Saved {
     table: Arc<Mutex<Table>>,
     ver: u64,
-    /// Per key moved, its own stamp (`None`: its bucket's) and whether it was a removal's.
+    /// Per key moved, its own stamp (`None`: it had none) and whether it was a removal's.
     keys: HashMap<u64, (Option<u64>, bool), Ids>,
-    absent: Option<[u64; ABSENT_BUCKETS]>,
+    absent: Option<u64>,
     /// A restored table's keys the stretch wrote with themselves, logged again by its undo
     /// (`Stamps::restored`).
     relog: HashMap<u64, Arc<dyn std::any::Any + Send + Sync>, Ids>,
@@ -714,7 +685,7 @@ fn relog_note(t: &Arc<Mutex<Table>>, table: &Table, h: u64, key: Arc<dyn std::an
 
 /// Table `t` (`table`, locked) of an undoable container is about to move its whole stamp, the
 /// stamp of key `written` (a write the container's undo must write again) and of keys `also`
-/// (a prune's, a `wrote_all`'s), and its buckets' stamps if `absent`: the innermost `Undoable`
+/// (a prune's, a `wrote_all`'s), and `Table::absent` if `absent`: the innermost `Undoable`
 /// stretch keeps them as they were before its first move of each.
 fn undo_note(t: &Arc<Mutex<Table>>, table: &Table, written: Option<u64>, also: &[u64], absent: bool) {
     if !table.undoable {
@@ -933,7 +904,7 @@ impl Drop for Stamps {
         let mut t = lock(&self.0);
         t.seq = u64::MAX;
         t.ver = u64::MAX;
-        t.absent = [u64::MAX; ABSENT_BUCKETS];
+        t.absent = u64::MAX;
         t.keys.clear();
         t.removed.clear();
         t.log(Logged::All);
@@ -1055,9 +1026,6 @@ pub(crate) struct Frame {
     deps: Vec<Dep>,
     /// Each dep's place in `deps`, by `Dep::id`.
     seen: HashMap<(usize, Option<u64>), usize, Ids>,
-    /// `Clock` bounds held over this frame (`Clock::at`): while one is, the
-    /// time it reads is that bound's (`Clock::now`).
-    bounded: u32,
     /// The times its answer holds over, one span per clock read (`Clock`).
     spans: Vec<Span>,
     /// A read failed while it was open (`read_failed`): its answer is not kept.
@@ -1842,8 +1810,7 @@ impl<K: Ord + Hash, V> Stamped<K, V> {
         self.stamps.wrote(&k, true);
         self.map.insert(k, v)
     }
-    /// Removes `k`; a removal of an absent key changes nothing and stamps nothing (it would
-    /// move the stamp of every absent key of its bucket).
+    /// Removes `k`; a removal of an absent key changes nothing and stamps nothing.
     pub fn remove(&mut self, k: &K) -> Option<V> {
         let v = self.map.remove(k);
         if v.is_some() {
@@ -1852,8 +1819,7 @@ impl<K: Ord + Hash, V> Stamped<K, V> {
         v
     }
     /// Sets `k` to what `f` makes of its value, handed over owned (`None`: absent, removed): an
-    /// edit in place, stamped as an insert, never a removal and an insert (which would move the
-    /// stamp of every absent key of `k`'s bucket); absent before and after stamps nothing. `f`
+    /// edit in place, stamped as an insert, never a removal and an insert; absent before and after stamps nothing. `f`
     /// holds the only copy, so a shared value (`Arc::make_mut`) is edited, not copied.
     pub fn update(&mut self, k: K, f: impl FnOnce(Option<V>) -> Option<V>) {
         let was = self.map.remove(&k);
@@ -1904,8 +1870,8 @@ impl<K: Ord + Hash + Clone + Send + Sync + 'static, V> Stamped<K, V> {
 /// answer holds. It holds the writer's time, which only the writer sets (`set`); a read judges
 /// at a time of its own over it (`judging`), seen by every read of the clock on its thread. A
 /// derivation keeps the interval of times its answer holds over (`Span`), and a hit needs the
-/// judging time inside it: `reached(t)` holds on its side of `t`; a time read bounded until `t`
-/// (`until`, `at`) from the time read to `t`; one read whole (`now`) at that time alone.
+/// judging time inside it: `reached(t)` holds on its side of `t`; `at` over the times its function
+/// gives; one read whole (`now`) at that time alone.
 /// So nothing is stamped as time passes, nothing a read does writes the clock, and a time set
 /// back needs no case of its own.
 pub struct Clock(Arc<ClockCell>);
@@ -1954,7 +1920,7 @@ fn copied_clock(c: &Arc<ClockCell>) -> Arc<ClockCell> {
 struct Span {
     clock: Arc<ClockCell>,
     from: u64,
-    /// The earliest deadline it read (`until`, `reached`): where a follower's wake goes.
+    /// The earliest deadline it read: where a follower's wake goes.
     to: u64,
     /// It read the time whole (`Clock::now`): it holds at `from` alone, and any move of the
     /// time is due without a wake, as it was before intervals.
@@ -1991,20 +1957,9 @@ fn spans_hold(s: &[Span]) -> bool {
     s.iter().all(Span::holds)
 }
 
-/// Whether a cutoff row refreshed to the same value, its spans from `old` to `now`, writes its
-/// stamp: unless `now` only starts later than `old` on some clocks (the same clocks, the same
-/// ends). Such a row narrows in place: every read of a row checks the row's interval at its
-/// judging time (`Lazy::row_holds`), and a view's row is still its own (narrower than at the
-/// view, the same value). Any other change of interval writes: a follower wakes at the end it
-/// copied, and a read at an older view must not take an interval its view's row did not hold.
-fn row_moves(old: &[Span], now: &[Span]) -> bool {
-    old.len() != now.len() || now.iter().any(|n| !old.iter().any(|o| o.same_clock(n) && o.whole == n.whole && o.end() == n.end() && o.from <= n.from))
-}
-
-/// Whether a row kept in place from spans `old` to `now` (`row_moves` false) starts later on
-/// some clock: it narrowed, and a reader copied the old start (`Logged::Narrowed`).
-fn starts_later(old: &[Span], now: &[Span]) -> bool {
-    now.iter().any(|n| old.iter().any(|o| o.same_clock(n) && o.from < n.from))
+/// Whether spans `a` and `b` are the same intervals of the same clocks.
+fn same_spans(a: &[Span], b: &[Span]) -> bool {
+    a.len() == b.len() && a.iter().all(|x| b.iter().any(|y| y.same_clock(x) && (y.from, y.end(), y.whole) == (x.from, x.end(), x.whole)))
 }
 
 /// The memo computing on this thread, if any, holds only from `from` to `to` on clock `c`
@@ -2078,15 +2033,6 @@ impl Clock {
         Judging(std::marker::PhantomData)
     }
 
-    /// The judging time, for a reader whose answer holds until `t` (`None`: at every later
-    /// time). A `t` already reached bounds nothing.
-    pub fn until(&self, t: Option<u64>) -> u64 {
-        let now = judged(&self.0);
-        let to = t.filter(|t| *t > now).unwrap_or(u64::MAX);
-        record_span(&self.0, now, to, false);
-        now
-    }
-
     /// Whether the judging time is at or past `t`, for a reader whose answer turns there: it
     /// holds on that side of `t`, at every time.
     pub fn reached(&self, t: u64) -> bool {
@@ -2099,26 +2045,22 @@ impl Clock {
     }
 
     /// The judging time, for a reader that judges by it: inside a memo or `Effects` settle
-    /// computing (`computing`), the time as a bound held over its frame reads it (
-    /// `at`: the answer holds until that deadline), else a read of that time alone: an answer
-    /// that bounds nothing holds at no other time. A memo computing inside a bound opens a
-    /// frame of its own, bounded by nothing.
+    /// computing (`computing`), a read of that time alone, as an answer that bounds nothing holds
+    /// at no other.
     pub fn now(&self) -> u64 {
         let now = judged(&self.0);
-        if computing() && !FRAMES.with(|fr| fr.borrow().last().is_some_and(|f| f.bounded > 0)) {
+        if computing() {
             record_span(&self.0, now, u64::MAX, true);
         }
         now
     }
 
-    /// `f`'s answer at the time, for a reader whose answer holds until the time `f` gives with
-    /// it (`None`: at every later time): `until` of that; the time `f` reads inside (`now`) is
-    /// the one it is given.
-    pub fn at<T>(&self, f: impl FnOnce(u64) -> (T, Option<u64>)) -> T {
-        let held = Bound::hold();
-        let (out, t) = f(judged(&self.0));
-        drop(held);
-        self.until(t);
+    /// `f`'s answer at the time, for a reader whose answer holds over the times `f` gives with it.
+    pub fn at<T>(&self, f: impl FnOnce(u64) -> (T, std::ops::Range<u64>)) -> T {
+        let now = judged(&self.0);
+        let (out, holds) = f(now);
+        debug_assert!(holds.contains(&now), "an answer at {now} said to hold over {holds:?}");
+        record_span(&self.0, holds.start, holds.end, false);
         out
     }
 
@@ -2147,36 +2089,6 @@ pub struct Judging(std::marker::PhantomData<*const ()>);
 impl Drop for Judging {
     fn drop(&mut self) {
         JUDGING.with(|j| j.borrow_mut().pop());
-    }
-}
-
-/// The frame computing when it was made reads the time bounded while it lives (`Clock::at`).
-struct Bound(Option<usize>);
-
-impl Bound {
-    fn hold() -> Bound {
-        if !computing() {
-            return Bound(None);
-        }
-        Bound(FRAMES.with(|fr| {
-            let mut fr = fr.borrow_mut();
-            let i = fr.len().checked_sub(1)?;
-            let f = fr.get_mut(i)?;
-            f.bounded += 1;
-            Some(i)
-        }))
-    }
-}
-
-impl Drop for Bound {
-    fn drop(&mut self) {
-        if let Some(i) = self.0 {
-            FRAMES.with(|fr| {
-                if let Some(f) = fr.borrow_mut().get_mut(i) {
-                    f.bounded = f.bounded.saturating_sub(1);
-                }
-            });
-        }
     }
 }
 
@@ -2433,32 +2345,33 @@ mod tests {
         assert!(!ask(&stamps), "the removal of a key read without a stamp");
     }
 
-    // A clock read whole holds its reader at that time alone; read until
-    // `t`, from the time read up to `t` (not a millisecond before), so a move back before that
-    // time moves it. A memo's reads register no wake.
+    // A clock read whole holds its reader at that time alone; `reached(t)`, on its side of `t`, a
+    // move back past it included. A memo's reads register no wake.
     #[test]
     fn the_clock_moves_readers_whole_or_at_their_horizon() {
         let mut clock = Clock::default();
         clock.set(100);
-        let (whole, until, ever): (Memo<(), u64>, Memo<(), u64>, Memo<(), u64>) = (Memo::new("test whole"), Memo::new("test until"), Memo::new("test ever"));
-        let ask = |c: &Clock| (whole.get(&(), || c.now()), until.get(&(), || u64::from(c.until(Some(200)) >= 200)), ever.get(&(), || c.until(None).min(1)));
-        let ran = || costs_of(["test whole", "test until", "test ever"]);
+        let (whole, reached, past): (Memo<(), u64>, Memo<(), bool>, Memo<(), bool>) = (Memo::new("test whole"), Memo::new("test reached"), Memo::new("test past"));
+        let ask = |c: &Clock| (whole.get(&(), || c.now()), reached.get(&(), || c.reached(200)), past.get(&(), || c.reached(50)));
+        let ran = || costs_of(["test whole", "test reached", "test past"]);
         crate::costs::take();
-        assert_eq!(ask(&clock), (100, 0, 1));
+        assert_eq!(ask(&clock), (100, false, true));
         clock.set(199);
-        assert_eq!(ask(&clock), (199, 0, 1), "before its horizon an `until` reader holds");
+        assert_eq!(ask(&clock), (199, false, true), "before its horizon a reader holds");
         assert_eq!(ran(), [2, 1, 1]);
         clock.set(200);
-        assert_eq!(ask(&clock), (200, 1, 1), "at its horizon it moves");
+        assert_eq!(ask(&clock), (200, true, true), "at its horizon it moves");
         assert_eq!(ran(), [1, 1, 0]);
-        clock.set(150);
-        assert_eq!(ask(&clock), (150, 0, 1), "a move back moves the readers it leaves out");
-        assert_eq!(ran(), [1, 1, 0]);
+        clock.set(50);
+        assert_eq!(ask(&clock), (50, false, true), "a move back moves the readers it leaves out");
+        clock.set(49);
+        assert_eq!(ask(&clock), (49, false, false));
+        assert_eq!(ran(), [2, 1, 1]);
         assert_eq!(clock.next_wake(), None, "memos register no wake");
     }
 
     // notes/committed-views.md, Time is an input. A read judges at
-    // its own time (`judging`) and writes nothing: an answer judged before an `until` misses
+    // its own time (`judging`) and writes nothing: an answer judged before a `reached` misses
     // after it with no clock write, the writer's time and wakes stay as they were, and one
     // judged at an earlier time than the writer's sees that time.
     #[test]
@@ -2466,7 +2379,7 @@ mod tests {
         let mut clock = Clock::default();
         clock.set(100);
         let until: Memo<(), bool> = Memo::new("test scoped until");
-        let ask = |c: &Clock| until.get(&(), || c.until(Some(200)) >= 200);
+        let ask = |c: &Clock| until.get(&(), || c.reached(200));
         crate::costs::take();
         {
             let _j = clock.judging(150);
@@ -2474,37 +2387,13 @@ mod tests {
         }
         {
             let _j = clock.judging(250);
-            assert!(ask(&clock), "past its `until`: a miss, though nothing was written");
+            assert!(ask(&clock), "past its horizon: a miss, though nothing was written");
         }
         assert_eq!(costs_of(["test scoped until"]), [2]);
         assert!(!ask(&clock), "the writer's time, still 100, judges before it");
         assert_eq!((clock.0.now.load(Ordering::Acquire), clock.next_wake()), (100, None), "nothing written");
         let _j = clock.judging(50);
         assert!(!ask(&clock), "an earlier time");
-    }
-
-    // A reader of a horizon already reached keeps its answer as the clock
-    // moves on and moves when the clock goes back past it.
-    #[test]
-    fn a_reached_horizon_reader_moves_when_the_clock_goes_back() {
-        let mut clock = Clock::default();
-        clock.set(100);
-        let (past, now): (Memo<(), u64>, Memo<(), u64>) = (Memo::new("test past"), Memo::new("test now"));
-        let ask = |c: &Clock| (past.get(&(), || u64::from(c.reached(50))), now.get(&(), || u64::from(c.until(Some(100)) >= 100)));
-        let ran = || costs_of(["test past", "test now"]);
-        crate::costs::take();
-        assert_eq!(ask(&clock), (1, 1));
-        clock.set(300);
-        assert_eq!(ask(&clock), (1, 1), "a forward move keeps a reached answer");
-        assert_eq!(ran(), [1, 1]);
-        clock.set(40);
-        assert_eq!(ask(&clock), (0, 0), "a move back moves it");
-        assert_eq!(ran(), [1, 1]);
-        clock.set(50);
-        assert_eq!(ask(&clock), (1, 0));
-        clock.set(100);
-        assert_eq!(ask(&clock), (1, 1));
-        assert_eq!(ran(), [1, 1]);
     }
 
     // The schedules count a key's hits over its answers (`Checks`): a key computed again before
@@ -2561,7 +2450,7 @@ mod tests {
     // notes/engine-verdicts.md, Cost (ranges of an ordered run). A range read of an
     // ordered run moves with a write of a place inside it, its ends included, a place going
     // too, never with one outside it or in another run, whatever the range's alignment
-    // (removal stamps unpruned: a prune moves buckets, amortized).
+    // (removal stamps unpruned: a prune moves absent keys, amortized).
     #[test]
     fn a_range_read_moves_with_writes_inside_it_alone() {
         prune_removals(false);
@@ -2592,7 +2481,7 @@ mod tests {
 
     // A scan of a prefix moves with a write or removal of any key under it
     // made after the scan, never with one elsewhere; a removal moves what read an absent key of
-    // its bucket only.
+    // the keys without a stamp.
     #[test]
     fn a_prefix_read_moves_with_keys_under_it() {
         let stamps = Stamps::default();
@@ -2616,7 +2505,7 @@ mod tests {
         ask(&stamps);
         assert_eq!(runs("test prefix"), 2, "a key under it came, one went");
         // a removal moves what read the key removed alone, whether it had a stamp of its own
-        // or not; removals pruned past the bound move their buckets
+        // or not; removals pruned past the bound move every absent key
         let absent: Memo<u64, bool> = Memo::new("test absent");
         let keys: Vec<u64> = (0..200).collect();
         for k in &keys {
@@ -2641,12 +2530,12 @@ mod tests {
         stamps.wrote(&1000u64, false);
         ask(&stamps);
         assert_eq!(runs("test absent"), 0, "a key no one read removed");
-        for k in 2000..2000 + ABSENT_BUCKETS as u64 {
+        for k in 2000..2000 + PRUNE_MIN as u64 {
             stamps.wrote(&k, false);
         }
-        assert!(lock(&stamps.0).removed.len() <= ABSENT_BUCKETS, "removal stamps pruned");
+        assert!(lock(&stamps.0).removed.len() <= PRUNE_MIN, "removal stamps pruned");
         ask(&stamps);
-        assert!(runs("test absent") > 0, "a prune moves the buckets");
+        assert!(runs("test absent") > 0, "a prune moves absent keys");
     }
 
     /// A view of nothing due, at the stamps of now.
@@ -2712,7 +2601,7 @@ mod tests {
         let ask = |m: &Stamped<u8, u8>, c: &Clock| {
             memo.get(&1, || {
                 let end = 100 + 10 * u64::from(m.get(&1).copied().unwrap_or(0));
-                c.at(|now| (now < end, Some(end)))
+                !c.reached(end)
             })
         };
         assert!(ask(&m, &c));
@@ -2721,17 +2610,5 @@ mod tests {
         memo.amend(&1, g, true);
         c.set(120);
         assert!(!ask(&m, &c), "past the end the patched state holds to");
-    }
-
-    // `row_moves`: a row kept to the same value writes its stamp unless it only starts later
-    // on the same clocks: a clock dropped, or a time read whole where it was bounded, writes.
-    #[test]
-    fn a_row_moves_unless_it_only_starts_later() {
-        let (a, b) = (Clock::default(), Clock::default());
-        let s = |c: &Clock, from, to, whole| Span { clock: c.0.clone(), from, to, whole };
-        assert!(!row_moves(&[s(&a, 10, 50, false)], &[s(&a, 20, 50, false)]), "a later start");
-        assert!(row_moves(&[s(&a, 10, 50, false), s(&b, 10, 50, false)], &[s(&a, 10, 50, false)]), "a clock dropped");
-        assert!(row_moves(&[s(&a, 10, 11, false)], &[s(&a, 10, 11, true)]), "read whole");
-        assert!(row_moves(&[s(&a, 10, 50, false), s(&b, 20, 60, false)], &[s(&a, 20, 60, false), s(&b, 20, 60, false)]), "a span matched only by another clock's");
     }
 }

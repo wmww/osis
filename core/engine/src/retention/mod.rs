@@ -355,8 +355,7 @@ pub(crate) fn kept_purged(core: &Core, c: &CommitId, m: &crate::engine::Meta) ->
     if m.view.purges || m.view.kind != Kind::Content || core.ix.pending.contains_key(c) {
         return false;
     }
-    // read on the memo clock: the answer holds until the part's expiry
-    let purged = |ai: usize| m.dropped(ai).is_some_and(|d| d.why == DropFor::Other) && m.header.aspects.get(ai).is_some_and(|a| held_purged(core, c, &a.tid, &a.ak, ai, core.time.until(a.expires)));
+    let purged = |ai: usize| m.dropped(ai).is_some_and(|d| d.why == DropFor::Other) && m.header.aspects.get(ai).is_some_and(|a| held_purged(core, c, &a.tid, &a.ak, ai));
     let n = m.view.aspects.len();
     // a thing's first commit stays (its `created.0` part never drops)
     let created = m.header.aspects.iter().any(|a| a.ak.as_str() == osis_commit::retention::CREATED);
@@ -449,12 +448,12 @@ pub(crate) fn is_gone(core: &State, c: &CommitId, ai: usize) -> bool {
 }
 
 /// Whether part `ai` of `c` on `(tid, ak)` is gone for a purge request: its own writes
-/// on the gone list, not past its expiry (an expired one is gone for good).
-pub(crate) fn held_purged(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak, ai: usize, now: u64) -> bool {
+/// on the gone list, not past its expiry (an expired one is gone for good), read on the memo clock.
+pub(crate) fn held_purged(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak, ai: usize) -> bool {
     if !core.ix.gone.contains_key(&(*tid, ak.clone())) {
         return false;
     }
-    core.ix.commits.get(c).is_some_and(|m| m.header.ends(ai).is_none_or(|t| t > now)) && is_gone(core, c, ai)
+    core.ix.commits.get(c).is_some_and(|m| m.header.ends(ai).is_none_or(|t| !core.time.reached(t))) && is_gone(core, c, ai)
 }
 
 /// The writes delta `ai` of `id` holds as its own: its counters or commit ID, a

@@ -299,10 +299,10 @@ fn what_could_have_applied_is_taken() {
     assert!(reach.contains(&n.into()) && reach.contains(&b.into()) && !reach.contains(&x.into()) && !reach.contains(&y.into()));
 }
 
-// `Timeline::roles_on_now`: an actor whose record expires holds roles until then, and the answer holds until the
-// earliest such time the walk followed.
+// `Timeline::roles_on_now`: an actor whose record expires holds roles until then, and the answer holds between
+// the times such a record on the walk ends at.
 #[test]
-fn roles_now_hold_until_the_earliest_expiry() {
+fn roles_now_hold_between_expiries() {
     let mut w = World::default();
     let a = w.keyed(1);
     let mut expiring = |n: u8, at| {
@@ -316,7 +316,7 @@ fn roles_now_hold_until_the_earliest_expiry() {
     w.write(1, 10, a, vec![op(t, b, Some(Grant::new(Role::Read))), op(t, c, Some(Grant::new(Role::Read)))], false);
     let (roles, u) = w.timeline().roles_on_now(&t, ms(20), osis_perm::paths::Side::Own);
     assert_eq!((roles.get(&b.into()), roles.get(&c.into())), (Some(&Role::Read), Some(&Role::Read)));
-    assert_eq!(u, Some(Time(200)));
+    assert_eq!(u, 0..200);
     let (roles, u) = w.timeline().roles_on_now(&t, ms(200), osis_perm::paths::Side::Own);
-    assert_eq!((roles.get(&b.into()), roles.get(&c.into()), u), (Some(&Role::Read), None, Some(Time(300))));
+    assert_eq!((roles.get(&b.into()), roles.get(&c.into()), u), (Some(&Role::Read), None, 200..300));
 }
