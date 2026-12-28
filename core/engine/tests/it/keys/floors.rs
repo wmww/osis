@@ -151,18 +151,37 @@ fn a_grant_without_history_behind_an_actor() {
     }
 }
 
-// The same where the actor is made after: whoever has write on A from now on mints with F, and writes it
+// The same where the actor is made after, and who is let in is an actor itself: whoever has write on A from now on mints with F, and
+// writes it
 #[test]
 fn one_without_history_mints_with_an_actor_made_since() {
-    let mut w = World::new(3);
-    w.make(0, "A", "#0", &[1, 2]);
-    w.writes(0, "A", "of A").unwrap();
-    w.grants_anew(0, "A", "#1", Write);
-    w.tell();
-    w.actor(0, "F", "A");
-    w.tell();
-    w.make(1, "d", "F", &[0]);
-    w.writes(1, "d", "one").unwrap();
-    w.tell();
-    w.all_read("d", &[0, 1], "one");
+    for (through, purges) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut w = World::new(3);
+        w.make(1, "B", "#1", &[]);
+        w.actor(1, "G", "B");
+        w.make(0, "A", "#0", &[1, 2]);
+        w.tell();
+        let who = if through { "G" } else { "#1" };
+        w.writes(0, "A", "of A").unwrap();
+        w.grants_anew(0, "A", who, Write);
+        w.tell();
+        if purges {
+            let mut m = Mutation::new();
+            m.purge(osis_commit::PurgeItem::Aspect { tid: w.is("A"), ak: REG.name() });
+            w.nodes[1].engine.commit(m).unwrap().unwrap();
+            w.tick();
+            w.tell();
+            w.writes(1, "A", "its own").unwrap();
+            w.tell();
+        }
+        w.actor(0, "F", "A");
+        w.tell();
+        let (a, f) = (w.is("A"), w.is("F"));
+        assert!(w.nodes[1].engine.actors_of(&a).contains(&f), "through {through}, purges {purges}");
+        w.make(1, "d", "F", &[0]);
+        w.writes(1, "d", "one").unwrap();
+        w.tell();
+        w.all_read("d", &[0, 1], "one");
+        w.shut();
+    }
 }
