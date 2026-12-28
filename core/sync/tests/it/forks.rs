@@ -281,7 +281,7 @@ fn fork_store(seed: u64) {
     }
 }
 
-// spec/sync-judgement.md §2 Permissions units: the fork inside an actor that never acted, over streams. N, whose admins 1
+// spec/sync-judgement.md §2 Permissions units: the fork of an actor that never acted, over streams. N, whose admins 1
 // and 2 revoked each other, reads M; 0 and 3 write M and each heard one of them. 4 writes T by itself and syncs M's and
 // N's units: it comes to hold the fork of N, no keys of M but its side's, and all come to rest.
 #[test]

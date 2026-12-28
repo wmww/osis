@@ -49,7 +49,7 @@ The last line stays: the issue's second example has no loop.
 
 Each saves the 166 words or less, and each still leaks without point 2 (modelled for the last two; read for the others). No revoked party gains by any.
 
-**The last one, against vision/crypto.md (Sealing keys).** With point 2 it leaks nowhere (modelled), and a revoke deep inside an actor works at the next writer, with no rotation on the way up. But a seal is 1.2 KB:
+**The last one, against vision/crypto.md (Sealing keys).** With point 2 it leaks nowhere (modelled), and a revoke several actors down works at the next writer, with no rotation on the way up. But a seal is 1.2 KB:
 - *An account of 5 nodes.* A thing two accounts share takes 10 seals a rotation, not 2. A sixth node needs a seal on every shared thing, not one in all.
 - *An organization of 1,000 people.* A doc shared with it takes 5,000 seals, 5.8 MB, not one. A lost phone costs that again for each such doc, against 1.2 MB once and a small rotation per doc.
 

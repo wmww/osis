@@ -8,6 +8,6 @@ A model goes once the design it checks is built and tests carry its controls (no
 ## What no model covers
 - **Forks**: a ring of three revokes; a store taking a delete only where its path holds on every side the stamp's does (spec/sync-store.md §4).
 - **Whom a key is sealed to by a writer that heard half**: notes/studies/seal-basis-model.py, a study's; floors and derived keys not.
-- **Floors, derived keys and freezing**, and a history seal checked against an end inside an actor (spec/keys.md §7).
+- **Floors, derived keys and freezing**, and a history seal checked against an end on an actor (spec/keys.md §7).
 - **Permissions units at rest**: `GrantsServed` has one thing and no actor above it.
 - **Several writers awake**: each rotates once per cause, so the work is times the nodes awake.

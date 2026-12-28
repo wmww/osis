@@ -68,10 +68,10 @@ fn a_revoked_device_costs_the_others_the_same_at_n_and_10n() {
 }
 
 // promise: work-proportional
-// spec/sync-judgement.md Properties (One permissions unit per actor): a grant inside an actor and its lowering write the
+// spec/sync-judgement.md Properties (One permissions unit per actor): a grant on an actor and its lowering write the
 // actor's permissions unit alone, so they cost whoever syncs what it reads the same with 20 things as with 2.
 #[test]
-fn a_change_inside_an_actor_costs_the_same_at_n_and_10n() {
+fn a_change_on_an_actor_costs_the_same_at_n_and_10n() {
     let change = |n| {
         let (mut w, _) = account(n);
         let (a, key) = (w.node(0).account.unwrap(), osis_crypto::KeyActor::from_seed(&osis_crypto::Secret32::from_bytes([9; 32])));

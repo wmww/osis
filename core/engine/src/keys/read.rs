@@ -486,7 +486,7 @@ impl State {
     /// One whose record went is spent (spec/keys.md §9), and its own ends went with its record: where `carried`, it rests on all the keys
     /// carrying it do, as their writers held its record. Without that a side of a fork would hand on what the other
     /// side made.
-    /// Invariant: whoever an end or a close inside an actor left out opens no key sealed to the actor's keys
+    /// Invariant: whoever an end or a close on an actor left out opens no key sealed to the actor's keys
     /// since, so those count as the thing's own do.
     fn rests(&self, t: &Tid, k: &KeyId, carried: bool) -> Option<BTreeSet<Ground>> {
         let (mut out, mut seen, mut go) = (BTreeSet::new(), BTreeSet::from([(*t, *k)]), vec![(*t, *k)]);

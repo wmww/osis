@@ -4,7 +4,7 @@
 use super::*;
 
 // §3, spec/permissions.md §1.7: a peer has the greatest of the least roles along the paths up from its key actor, on a
-// thing and inside an actor at any depth, by the grants held here; and nothing once one of them ends.
+// thing and through actors at any depth, by the grants held here; and nothing once one of them ends.
 #[test]
 fn a_peer_is_served_by_the_walk_up_from_its_key() {
     let mut w = World::new(3);

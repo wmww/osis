@@ -78,7 +78,7 @@ fn build_team() -> World {
     w
 }
 
-// Who has M's permissions unit alone reads its grants and its current keys as who holds it, step by step, a fork inside it,
+// Who has M's permissions unit alone reads its grants and its current keys as who holds it, step by step, a fork of it,
 // two admins that revoke each other, among them.
 #[test]
 fn a_permissions_unit_judges_as_the_actor_held() {

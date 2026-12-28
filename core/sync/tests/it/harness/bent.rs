@@ -433,7 +433,7 @@ impl World {
             w.discover(TWIN, i);
         }
         w.run();
-        // a change inside the team, one of the thing, one of what only Alice has
+        // a change on the team, one of the thing, one of what only Alice has
         let reader = w.node(READER).account.unwrap();
         w.told(ALICE, x.team, reader, &grant(Role::Read)).unwrap();
         sets(&mut w, ALICE, x.own, "two");

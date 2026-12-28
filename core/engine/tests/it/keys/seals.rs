@@ -119,11 +119,11 @@ fn build_forked() -> World {
     w
 }
 
-// The fork inside: t's writer has N's permissions unit by M's, and is asked for a side. With either it counts M's key of
+// M's fork: t's writer has N's permissions unit by M's, and is asked for a side. With either it counts M's key of
 // that side alone, rotates t no more than it must, and whom that side revoked opens no key of t made after (the ears hear
 // to that).
 #[test]
-fn a_fork_inside_an_actor_two_down() {
+fn a_fork_of_an_actor_two_down() {
     for with in [1, 2] {
         let mut w = forked();
         let before = w.made_of("t");
