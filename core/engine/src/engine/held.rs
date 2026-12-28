@@ -298,6 +298,7 @@ impl Held {
         self.of_actor.insert((f, id));
         self.successions.insert(id, Arc::new(s));
         self.rest.wrote(&Row::Unit(&f), true);
+        self.rest.wrote(&Row::Id(&id), true);
         self.commits_moved.insert(id);
     }
     /// The held successions of `actor`, whatever comes of them.
@@ -313,6 +314,12 @@ impl Held {
     }
 
     // ---- what perm takes ----
+
+    /// The succession held under this ID.
+    pub fn succession(&self, id: &CommitId) -> Option<&Arc<Successor>> {
+        self.rest.read(&Row::Id(id));
+        self.successions.get(id)
+    }
 
     /// Drops the grant writes, or the succession, of the commit with this ID, no longer held. Invariant: perm reads only held
     /// commits (`apply::unindex`), so its held set is a function of the held commits, as an open finds it.
@@ -420,6 +427,10 @@ impl std::ops::Deref for Perms {
 }
 
 impl Perms {
+    /// Perm unstamped: for what gives it its moves and reads what they changed.
+    pub(crate) fn peek(&self) -> &Perm {
+        &self.of
+    }
     /// Perm for what depends on the grants of `thing` alone: its record, the grant writes held on it and how each stands.
     pub fn on(&self, thing: &Tid) -> &Perm {
         self.stamps.on.read(thing);

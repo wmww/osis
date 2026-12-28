@@ -45,15 +45,11 @@ pub struct Part {
     pub seals: BTreeSet<SealId>,
     /// The keys its `secrets.0` has history entries at.
     pub history: BTreeSet<KeyId>,
-    /// What its `actor.0` writes.
-    pub actor: Option<bool>,
-    /// Of a vouch, the lowering it speaks against (spec/validity.md §1.7).
-    pub against: Option<CommitId>,
 }
 
 impl Part {
     fn of(thing: Tid) -> Part {
-        Part { thing, keys: Keys::default(), seals: BTreeSet::new(), history: BTreeSet::new(), actor: None, against: None }
+        Part { thing, keys: Keys::default(), seals: BTreeSet::new(), history: BTreeSet::new() }
     }
     /// What the parts `bodies` (by AK) of a role commit on `thing` say.
     pub(crate) fn said(thing: Tid, bodies: &[(&str, &Fragment)]) -> Part {
@@ -67,8 +63,6 @@ impl Part {
                     let s = secrets_body(f).unwrap_or_default();
                     (self.seals, self.history) = (s.seals.into_keys().collect(), s.history.into_keys().collect());
                 }
-                "actor.0" => self.actor = f.read().and_then(|v| ct::ACTOR.decode(&v).ok()),
-                "vouches.0" => self.against = vouch_body(f),
                 _ => {}
             }
         }
@@ -86,12 +80,12 @@ impl Part {
 
 impl Rec for Part {
     fn to(&self) -> Value {
-        Value::List(vec![self.thing.to(), self.keys.to_value(), self.seals.to_value(), self.history.to_value(), self.actor.to_value(), self.against.to()])
+        Value::List(vec![self.thing.to(), self.keys.to_value(), self.seals.to_value(), self.history.to_value()])
     }
     fn from(v: &Value) -> Option<Part> {
         let Value::List(x) = v else { return None };
-        let [thing, keys, seals, history, actor, against] = x.as_slice() else { return None };
-        Some(Part { thing: Rec::from(thing)?, keys: Keys::from_value(keys).ok()?, seals: Codec::from_value(seals).ok()?, history: Codec::from_value(history).ok()?, actor: Codec::from_value(actor).ok()?, against: Rec::from(against)? })
+        let [thing, keys, seals, history] = x.as_slice() else { return None };
+        Some(Part { thing: Rec::from(thing)?, keys: Keys::from_value(keys).ok()?, seals: Codec::from_value(seals).ok()?, history: Codec::from_value(history).ok()? })
     }
 }
 
@@ -135,13 +129,6 @@ pub(crate) fn secrets_body(f: &Fragment) -> Option<Secrets> {
     ct::SECRETS.decode(&added(f)?).ok().filter(|s| !s.seals.is_empty() || !s.history.is_empty())
 }
 
-/// The one commit ID a `vouches.0` delta adds; `None`: bad input.
-fn vouch_body(f: &Fragment) -> Option<CommitId> {
-    let ids = ct::VOUCHES.decode(&f.read()?).ok()?;
-    let one = ids.first().filter(|_| ids.len() == 1)?;
-    Some(CommitId(one.as_slice().try_into().ok()?))
-}
-
 /// Refuses a `keys.0` or `secrets.0` part that breaks a rule of its layout or does more than add
 /// (spec/keys.md §1, spec/wire.md §7), judged alone: what the two say of each other is checked by whoever
 /// opens them (`Founds`).
@@ -153,8 +140,8 @@ pub(crate) fn check_part(h: &osis_commit::Header, (ai, d): &(usize, osis_commit:
             Ok(osis_keys::well_formed(&a.tid, &r.supersedes, &keys, None)?)
         }
         "secrets.0" => secrets_body(d.fragment()).map(drop).ok_or(crate::error::Error::BadInput("secrets.0 does other than add")),
-        // (a vouch is its one part and a list: spec/validity.md §1.7)
-        "vouches.0" if h.list.is_none() || h.aspects.len() != 1 || vouch_body(d.fragment()).is_none() => Err(crate::error::Error::BadInput("vouches.0 that is no vouch")),
+        // (a vouch is its one part and a list: spec/actors.md §5.1)
+        "vouches.0" if h.list.is_none() || h.aspects.len() != 1 || r.against.is_empty() => Err(crate::error::Error::BadInput("vouches.0 that is no vouch")),
         _ => Ok(()),
     }
 }
@@ -176,8 +163,6 @@ pub(crate) fn forget_part(ix: &mut Indexes, id: &CommitId, ak: &str) {
     match ak {
         "keys.0" => p.keys = Keys::default(),
         "secrets.0" => (p.seals, p.history) = Default::default(),
-        "actor.0" => p.actor = None,
-        "vouches.0" => p.against = None,
         _ => return,
     }
     if p == Part::of(p.thing) {

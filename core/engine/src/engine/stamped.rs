@@ -19,7 +19,7 @@ pub struct State {
     /// The paged maps' key index hash key, derived from the node's seed (`engine::pages`): fixed
     /// for the node, so a reader opening a paged state reads it as the writer laid it out.
     pub key_salt: [u8; 32],
-    pub(crate) timelines: held::Perms,
+    pub(crate) perm: held::Perms,
     /// The local schema of each app AK, registered or written with here (`records::SCHEMAS`):
     /// typed views for undo and large-value write-back, also after a restart (snapshots need
     /// none). Never from the wire. Indexed: a failed transaction's registration goes with its
@@ -62,12 +62,12 @@ impl State {
     /// they stand (persistent maps: a pointer copy a field), the memos, cutoffs and clock shared
     /// with this state's, so a read at the view takes and keeps derived values by the view rule.
     pub(crate) fn view_copy(&self) -> State {
-        let State { ix, id, key_salt, timelines, schemas, time, keys, link_actors, retained, kept_on, fork_views, followed, reach, kept_at_readers, flights, loose } = self;
+        let State { ix, id, key_salt, perm, schemas, time, keys, link_actors, retained, kept_on, fork_views, followed, reach, kept_at_readers, flights, loose } = self;
         State {
             ix: ix.clone(),
             id: id.clone(),
             key_salt: *key_salt,
-            timelines: timelines.clone(),
+            perm: perm.clone(),
             schemas: schemas.clone(),
             time: time.share(),
             keys: keys.share(),

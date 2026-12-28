@@ -66,7 +66,7 @@ use osis_base::{Ak, BlobId, Clock, CommitId, Tid, Ts, Time};
 use osis_crdt::{Dot, Fragment, SourceKind};
 use osis_crypto::{CryptoRng, SeededRng};
 use maps::{Indexed, JMap, JNested, JSet, JSetMap, Sole};
-use crate::engine::Point;
+pub use held::Point;
 use osis_store::{Shred, Store};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -195,8 +195,8 @@ pub struct View {
     pub kind: osis_commit::Kind,
     pub form: Form,
     pub author: Tid,
-    /// The key actor it names as signing it (`Header::key`); `None`: its author's record's.
-    pub key: Option<osis_base::KeyActorId>,
+    /// The author with the keys that signed it.
+    pub by: osis_base::SignedBy,
     /// A memory commit (the ephemeral marker): held in memory, never durable to node-sync,
     /// receipts or lowerings' lists.
     pub memory: bool,
@@ -236,8 +236,8 @@ impl View {
             ts: h.ts,
             kind: h.kind,
             form: h.form,
-            author: h.author,
-            key: h.key,
+            author: h.author(),
+            by: h.by.clone(),
             memory: h.ephemeral.is_some(),
             aspects: h.aspects.iter().map(|a| AspectView { tid: a.tid, ak: a.ak.clone(), lo: a.lo, hi: a.hi, replaces: a.replaces, original_floor: a.original_floor }).collect(),
             list: if h.kind == osis_commit::Kind::Role { crate::apply::validity::header_list(h) } else { None },
@@ -317,7 +317,7 @@ impl Owned {
     }
     pub fn of(h: &Header, id: &CommitId, ai: usize) -> Option<Owned> {
         let a = h.aspects.get(ai)?;
-        Some(Owned::of_form(h.form, h.author, id, a.lo, a.hi))
+        Some(Owned::of_form(h.form, h.author(), id, a.lo, a.hi))
     }
     /// `of` from the commit's `View`.
     pub fn of_view(v: &View, id: &CommitId, ai: usize) -> Option<Owned> {
@@ -507,7 +507,7 @@ pub enum Step {
 /// persistent, `maps`).
 pub(crate) struct CoreMark {
     ix: Indexes,
-    timelines: held::TlMark,
+    perm: held::PermMark,
     trusted: crate::sides::Kept,
     schemas: JMap<String, Arc<osis_schema::Schema>>,
     events: (usize, usize),
@@ -692,17 +692,22 @@ impl crate::engine::State {
         held.into_iter().flatten().filter_map(move |(_, c)| Some((*c, self.ix.commits.get(c)?.aspect(&t, ak.as_ref()?)?)))
     }
 
-    /// Whether `a`'s record closed it: its `expires` has passed (spec/permissions.md §1.5 Close).
-    pub(crate) fn expired(&self, a: &osis_base::Tid) -> bool {
-        a.thing().and_then(|t| self.created(&t)?.expires()).is_some_and(|x| self.time.reached(x))
-    }
-
     /// Whether `t` is destroyed (spec/history.md §11): its record's `expires` has passed, or a destruction of it
     /// stands. A thing whose record is not held is unknown, not destroyed.
     /// Invariant: read off the record and the role commits alone, which come to whoever holds the thing, so a node
     /// that never held what was written on it judges as one that did.
     pub fn destroyed(&self, t: &Tid) -> bool {
-        self.expired(t) || self.created(t).is_some() && self.perm().closers(t).any(|c| self.ix.commits.get(&c).is_some_and(|m| m.header.destroys().is_some()))
+        self.created(t).is_some_and(|r| r.expires().is_some_and(|x| self.time.reached(x)) || self.destroyers(t).next().is_some())
+    }
+
+    /// The held destructions of `t` that stand.
+    pub(crate) fn destroyers(&self, t: &Tid) -> impl Iterator<Item = CommitId> + '_ {
+        let ak = Ak::new(osis_commit::retention::PURGE).ok();
+        let on = ak.and_then(|ak| self.ix.by_aspect.get(&(*t, ak)));
+        on.into_iter().flatten().map(|x| x.1).filter(|c| {
+            let destroys = |m: &Meta| m.header.destroys().is_some();
+            self.ix.commits.get(c).is_some_and(|m| destroys(m) && self.perm().verdicts(c).request_roles(&osis_perm::WriteId(*c, crate::apply::validity::request_part(&m.header, 0))).is_some_and(|r| r.admin))
+        })
     }
 
     /// The held aspects of `t` and their commits (a range of `by_aspect`).
@@ -724,56 +729,63 @@ impl Core {
         self.ix.by_aspect.get(k).into_iter().flatten().map(|x| x.1)
     }
 
-    /// Notes what a timeline update changed (`osis_perm::Changed`): a role at any point moves
-    /// only for those upstream of a changed grant's actor or a new record, and only down from
-    /// its target or that record; what is below a new record has a new record chain.
-    pub(crate) fn perm_changed(&mut self, c: osis_perm::Changed) {
-        // the commits whose walk verdicts may have moved (`held::Perms::verdicts`): a grant
-        // write that is new or whose status moved, with its commit's other parts (a may-grant
-        // grant's seals rest on how it applies, `validity::Judge::by_path`); an un-making whose
-        // status moved (its body joins `actor.0` where the walk applies it); the deltas the walk's
-        // change reaches (`osis_perm::Changed`)
-        let ops: BTreeSet<CommitId> = c.ops.iter().map(|w| w.0).collect();
-        let unmakings = c.walk.parts.iter().filter(|w| self.ix.commits.get(&w.0).is_some_and(|m| m.header.aspects.get(w.1 as usize).is_some_and(|a| crate::apply::validity::unmaking(&self.st, &w.0, a)))).map(|w| w.0);
-        // and the role commits resting on a grant whose lowerings moved: what strikes one already fallen
-        let struck = c.walk.cuts.keys().flat_map(|(a, t)| self.perm.paths().acts_resting(a, t));
-        let moved: BTreeSet<CommitId> = ops.iter().copied().chain(unmakings).chain(c.reached.iter().map(|w| w.0)).chain(struck).collect();
+    /// Notes what an update of perm changed (`osis_perm::Changed`): the commits whose verdicts may have moved
+    /// (`held::Perms::verdicts`) are those of a grant write that is new or whose standing moved, with its commit's other parts (a
+    /// may-grant grant's seals rest on how it applies, `validity::judged_by`), the deltas it reaches, and the role commits
+    /// resting on a grant whose lowerings moved: what strikes one already fallen.
+    pub(crate) fn perm_changed(&mut self, c: &osis_perm::Changed) {
+        let perm = self.perm.peek();
+        let struck = c.cuts.keys().flat_map(|(a, t)| perm.acts_resting(a, t));
+        let moved: BTreeSet<CommitId> = c.parts.iter().map(|w| w.0).chain(perm.reached(c).into_iter().map(|w| w.0)).chain(struck).collect();
         self.perm.verdicts_moved(moved.into_iter());
     }
 
-    /// The first of `ids` the walk reads behind the index (`held::Perms::behind`), uncounted.
+    /// The first of `ids` perm reads behind the index (`held::Perms::behind`), uncounted.
     #[cfg(debug_assertions)]
     pub(crate) fn walk_behind<'a>(&self, ids: impl Iterator<Item = &'a CommitId>) -> Option<CommitId> {
-        osis_base::costs::paused(|| osis_perm::uncounted(|| memo::unrecorded(|| self.perm.behind(self, ids))))
+        let read = |id: &CommitId| Some((crate::apply::validity::reading(self, id)?, self.carriers(id)));
+        osis_base::costs::paused(|| osis_perm::uncounted(|| memo::unrecorded(|| self.perm.behind(ids.filter_map(read)))))
     }
 
-    /// The walk to change in place (`sides`), brought up to the held set first.
-    pub(crate) fn perm_mut(&mut self) -> &mut held::Perms {
+    /// The held snapshots carrying held commit `id`.
+    fn carriers(&self, id: &CommitId) -> Vec<osis_perm::WriteId> {
+        let m = self.ix.commits.get(id).filter(|_| !self.ix.void.contains(id));
+        m.map(|m| crate::retention::snapshot::carriers(self, id, &m.view)).unwrap_or_default()
+    }
+
+    /// Changes perm in place (`sides`), brought up to the held set first.
+    pub(crate) fn change_perm(&mut self, f: impl FnOnce(&mut osis_perm::Perm) -> osis_perm::Changed) {
         self.update_perm();
-        &mut self.perm
+        let c = self.st.perm.change(f);
+        self.perm_changed(&c);
     }
 
-    /// Gives the walk the held set's changes since it last took them: what moved, or `None`
-    /// when nothing was touched.
-    fn walk_held(&mut self) -> Option<osis_perm::Changed> {
-        if !self.ix.held.is_touched() {
-            return None;
-        }
-        let touched = self.ix.held.take_touched();
-        let commits = self.ix.held.take_touched_commits();
-        let mut tl = std::mem::take(&mut self.perm);
-        let changed = tl.update(&*self, &commits, &touched);
-        self.perm = tl;
-        Some(changed)
-    }
-
-    /// Brings the walk up to the held set; what moved in it waits for `rejudge_all`.
+    /// Gives perm the held set's changes since it last took them; what moved in it waits for `rejudge_all`.
     pub fn update_perm(&mut self) {
-        let _s = osis_base::costs::span("timelines");
-        if let Some(changed) = self.walk_held() {
-            self.perm_changed(changed.clone());
-            crate::sides::after_update(self, &changed);
+        if !self.ix.held.is_touched() {
+            return;
         }
+        let _s = osis_base::costs::span("perm");
+        let (things, ids) = self.ix.held.take_moves();
+        let st = &self.st;
+        let rec = |t: &Tid| st.ix.held.created(t);
+        let records: Vec<_> = things.iter().map(|t| (*t, rec(t).map(|r| r.mint_admin().unwrap_or(*t)))).collect();
+        let actors: Vec<_> = things.iter().map(|t| (*t, rec(t).and_then(|r| r.keys()).map(osis_perm::Keys::of))).filter(|(t, k)| k.is_some() || st.perm.peek().actors().is_actor(t)).collect();
+        let mut gone = Vec::new();
+        let (mut commits, mut successions, mut carriers) = (Vec::new(), Vec::new(), BTreeMap::new());
+        for id in &ids {
+            match crate::apply::validity::reading(st, id) {
+                Some(c) => {
+                    commits.push(c);
+                    carriers.insert(*id, self.carriers(id));
+                }
+                None => gone.push(*id),
+            }
+            successions.extend(st.succession(id));
+        }
+        let c = self.st.perm.update(&osis_perm::Moves { records: &records, actors: &actors, gone: &gone, commits: &commits, successions: &successions }, &carriers);
+        self.perm_changed(&c);
+        crate::sides::after_update(self, &ids);
     }
 
     /// Whether a validity verdict, whether a request may purge, or how far a path is judged may be due for `rejudged`
@@ -823,7 +835,7 @@ impl Core {
         debug_assert!(!self.ix.held.is_touched(), "a mark with the walk behind the held set");
         CoreMark {
             ix: self.ix.clone(),
-            timelines: self.perm.mark(),
+            perm: self.perm.mark(),
             trusted: self.trusted.clone(),
             schemas: self.schemas.clone(),
             events: self.events.queued(),
@@ -878,7 +890,7 @@ impl Core {
         let old_held = std::mem::replace(&mut m.ix.held, held);
         self.ix = m.ix;
         self.ix.held.restore(old_held);
-        self.perm.restore(m.timelines);
+        self.perm.restore(m.perm);
         self.schemas = m.schemas;
         self.events.truncate(m.events);
         self.work = m.work;
@@ -931,7 +943,7 @@ impl Core {
                 fork_views: Default::default(),
                 kept_on: memo::Cutoff::new("history holds targets"),
                 id,
-                timelines: held::Perms::default(),
+                perm: held::Perms::default(),
                 ix: Indexes::default(),
                 schemas: JMap::default(),
                 time: Default::default(),
