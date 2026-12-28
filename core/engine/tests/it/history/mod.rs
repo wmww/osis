@@ -771,11 +771,11 @@ struct Stage {
     thing: [Tid; 2],
 }
 
-/// The writers' nodes with the thing, and its actor.
-type Stage = Option<(Nodes, [Tid; 2])>;
+/// The writers' nodes with the thing, and its actor, once made.
+type Staged = Option<(Nodes, [Tid; 2])>;
 
 thread_local! {
-    static STAGE: std::cell::RefCell<std::mem::ManuallyDrop<Stage>> = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
+    static STAGE: std::cell::RefCell<std::mem::ManuallyDrop<Staged>> = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// The three writers and the reader before any history: built once per test thread.

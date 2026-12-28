@@ -61,15 +61,12 @@ Rules found while building, which the code states where they stand:
 Left:
 1. The old tests of keys: `tests/it/keys.rs` and `keys/*` are on the old types and off in main.rs. `common/ear.rs` is new and small: what each node opens from its root's key alone, of every ciphertext made, judged by the test's script; `World::shut` holds every node to it. It knows no floors (a grant without history), no links and no sides of a fork: a test of these needs it to learn them first. To bring over, by weight: `sides`, a grant without history and a spent key's floor (keys.rs), `retained`, `leaving`, `peers`, `swapped`, `withheld`. Their subject went: *stated*, permissions units, paths.
 2. Stories not written: a word's three writers one by one, hidden then worded at a node that had it after, a second signature stripped or false.
-3. `counts`, the only failures of the crate besides:
-   `history::kept::covers_of_many_lifetimes_come_to_rest` has not been run.
-   `counts` still finds: *a long role history*, where each of n grants heard has every commit asked again (`waits::missing` by *index: hidden*, `vouches: fallen` by *perm: on*: a commit's row reads the whole of its thing's grants) and every seal opened again; *an account*, where revoking a node writes some seven rows a thing at once; *a first sync*, a little over linear.
-4. `told` is padded to 64 KiB, so it goes as a page beside the succession, and who takes a key unit fetches that too before it goes by the new keys. Were it kept under the paging threshold, the commit alone would do.
+3. `told` is padded to 64 KiB, so it goes as a page beside the succession, and who takes a key unit fetches that too before it goes by the new keys. Were it kept under the paging threshold, the commit alone would do.
 
 To check:
 - `Held::succession`'s maker is read as perm is given the succession: opened later it touches the commit (`seeds::open_maker`).
 - `Perms::moved` stamps an actor whose succession went only if perm names it in `Changed::signed`.
-- `seeds::open_makers` and `Perms::sides_moved` cost all that is held, on every call.
+- `State::behind` walks every thing with an actor each time a grant on one moves, and `counts` has no case of many (*many actors on one thing* mints them, and passes).
 - `make_actor` and `act::ready` take no look at whether the pass has ended.
 
 ## Where the design is silent, or will not do

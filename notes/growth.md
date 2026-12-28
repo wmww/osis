@@ -11,7 +11,7 @@ Tests: engine `sessions::`, osis-sync `growth::`, engine `scale::`. Numbers belo
 Each has an issue, or should be raised when touched.
 - **Map and set removals** leave a tombstone each (10 to 40 B) until the collection is replaced. A path `put` over a live key is a removal: 27 B in one session, 72 B when each is a new session. issues/zero-growth.md.
 - **Deleted text and list elements** leave 3 to 4 B each in the snapshot until a reset, since placing an element needs its ancestors. Each session with surviving text leaves about 36 B. issues/zero-growth.md, Sequence dead records.
-- **A revoke's list** names every commit of the revoked party its writer still held, at 32 B each, and outlives those commits. A vouch, for good too, holds 32 B per act or write it names that no word kept yet: at most one per node, revoke and thing. Both travel with every unit that needs them as evidence. issues/zero-growth.md, issues/revoke-list-cost.md.
+- **A revoke's list** names every commit of the revoked party its writer still held, at 32 B each, and outlives those commits. A vouch, for good too, holds 32 B per act or write it names that no word kept yet: at most one per node, revoke or succession, and thing. So revoking a node from an account costs one vouch on each thing written as the account (spec/actors.md §5.4; `counts::an_account_of_many_things`). Both travel with every unit that needs them as evidence. issues/zero-growth.md, issues/revoke-list-cost.md.
 - **Hostile role commits**: every reader keeps and logs a revoked admin's backdated ones whole, and no cap applies. issues/resource-limits.md.
 - **Pending copies** that a source keeps showing. issues/resource-limits.md.
 
@@ -33,7 +33,8 @@ Inherent while the grants' history must be judged from scratch (spec/commits.md 
 
 ## Grows with what is held, and leaves with it
 - **A commit's header and record** (about 690 B) stay after its bodies drop, until the commit is forgotten (spec/history.md §12): content goes once a snapshot covers it; role, creation and purge commits stay. The first commit of a thing and its record (about 450 B) stay while the thing is held.
-- **Permissions units**: every role commit of each actor that has or had a role on a held thing, at any number of hops, kept while the thing is held, whether the grant that reaches the actor ended or never applied (spec/sync-judgement.md §2 Permissions units). It grows with the actors' membership changes, not with the things. Bounded only as their writers are: issues/resource-limits.md.
+- **Key units**: the record and every succession of each actor that has or had a role on a held thing, one step and no further, kept while the thing is held (spec/sync-judgement.md §2 Key units). It grows with how often the actor's keys were replaced. Bounded only as those who hold its keys are: issues/resource-limits.md.
+- **What a node opened of actors**, behind them: a row per role commit that hides seeds or names, one per seed (about 80 B), and one per commit that says who made it (about 130 B).
 - **Per unit**: a head row, the log's head, how it is held, a moved-at row: about 300 B in all.
 - **Per peer**: one record, within `RECORD_BUDGET` (256 MiB, the least recently used evicted; a forgotten record is a first contact).
 - **Per held entry** in the node log: 154 B, one however often it changes. A deletion's row lasts `TOMBSTONE_LIFETIME`.
