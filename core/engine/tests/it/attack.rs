@@ -18,16 +18,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use Role::*;
 
 /// Who signs by hand: the key pairs it has.
-struct Forger {
-    secrets: Vec<ActorSecret>,
+pub struct Forger {
+    pub secrets: Vec<ActorSecret>,
     rng: SeededRng,
     n: u8,
-    records: BTreeMap<Tid, CreationRecord>,
+    pub records: BTreeMap<Tid, CreationRecord>,
 }
 
 impl Forger {
     /// All that node `i` comes to by its root alone.
-    fn of(w: &World, i: usize) -> Forger {
+    pub fn of(w: &World, i: usize) -> Forger {
         let mut f = Forger { secrets: w.ear.secrets(w.nodes[i].engine.identity().key()), rng: SeededRng::from_u64(77), n: 0, records: BTreeMap::new() };
         for t in w.things.values().copied().chain(w.nodes.iter().map(|p| p.engine.tid())) {
             if let Some(r) = w.nodes.iter().find_map(|p| p.engine.core.created(&t).cloned()) {
@@ -37,24 +37,24 @@ impl Forger {
         f
     }
 
-    fn fresh(&mut self) -> ActorSecret {
+    pub fn fresh(&mut self) -> ActorSecret {
         let s = ActorSecret::from_seed(&Secret32::random(&mut self.rng));
         self.secrets.push(s.clone());
         s
     }
 
     /// It as `f`, by the key `k`; none where it has it not.
-    fn by_key(&self, f: Tid, k: ActorKeyId) -> Option<ActingKeys> {
+    pub fn by_key(&self, f: Tid, k: ActorKeyId) -> Option<ActingKeys> {
         ActingKeys::new(f, self.secrets.iter().filter(|s| s.id() == k).cloned())
     }
 
     /// It as `f`, by `f`'s first key of level `l`.
-    fn first(&self, f: Tid, l: Role) -> Option<ActingKeys> {
+    pub fn first(&self, f: Tid, l: Role) -> Option<ActingKeys> {
         self.by_key(f, self.records[&f].keys()?.at(l).id())
     }
 
     /// Role commit of parts `parts` dated `at` (wall ms), with `more` set on it.
-    fn role(&mut self, by: &ActingKeys, at: u64, parts: &[(Tid, &str, Value)], more: impl FnOnce(&mut CommitBuilder)) -> Package {
+    pub fn role(&mut self, by: &ActingKeys, at: u64, parts: &[(Tid, &str, Value)], more: impl FnOnce(&mut CommitBuilder)) -> Package {
         let ts = Ts::make(osis_base::Time(at), 0).unwrap();
         let mut cb = CommitBuilder::new(Kind::Role, ts, Form::Commit);
         for (t, a, v) in parts {
@@ -71,35 +71,35 @@ impl Forger {
         pack(self.build(cb, by))
     }
 
-    fn build(&mut self, cb: CommitBuilder, by: &ActingKeys) -> CommitBlob {
+    pub fn build(&mut self, cb: CommitBuilder, by: &ActingKeys) -> CommitBlob {
         let records = &self.records;
         let dedup = |t: &Tid| records.get(t).map(|r| osis_crypto::dedup_secret(r.nonce()));
         cb.build(by, &[], &dedup, &mut osis_commit::MemoryBlobs::default(), &mut self.rng).unwrap().commit
     }
 
-    fn succession(&mut self, by: &ActingKeys, at: u64, gives: ct::Gives) -> Package {
+    pub fn succession(&mut self, by: &ActingKeys, at: u64, gives: ct::Gives) -> Package {
         let v = ct::Succession::new(gives, None).to_value();
         self.role(by, at, &[(by.by().actor, "succession.0", v)], |_| ())
     }
 
     /// A lower one of `by`'s actor, to keys of its own.
-    fn lower(&mut self, by: &ActingKeys, at: u64) -> (Package, ActingKeys) {
+    pub fn lower(&mut self, by: &ActingKeys, at: u64) -> (Package, ActingKeys) {
         let k = self.fresh();
         (self.succession(by, at, ct::Gives::Lower { write: k.key().clone(), read: None }), ActingKeys::new(by.by().actor, [k]).unwrap())
     }
 
-    fn whole(&mut self, by: &ActingKeys, at: u64) -> (Package, ActingKeys) {
+    pub fn whole(&mut self, by: &ActingKeys, at: u64) -> (Package, ActingKeys) {
         let k = self.fresh();
         (self.succession(by, at, ct::Gives::Whole(LevelKeys { admin: k.key().clone(), write: None, read: None })), ActingKeys::new(by.by().actor, [k]).unwrap())
     }
 }
 
-fn pack(b: CommitBlob) -> Package {
+pub fn pack(b: CommitBlob) -> Package {
     Package { id: b.id(), bytes: b.encode(), blobs: vec![], under: Default::default() }
 }
 
 /// A of nodes 0, 1 at `mallory`, 3 and 4, with actor F, at `role` on T, minted by node 2.
-fn account(mallory: Role, role: Role) -> World {
+pub fn account(mallory: Role, role: Role) -> World {
     let mut w = World::new(6);
     w.make(0, "A", "#0", &[1, 3, 4]);
     w.grants(0, "A", "#1", mallory);
@@ -115,19 +115,19 @@ fn account(mallory: Role, role: Role) -> World {
 }
 
 /// Shows `p` to nodes `to`.
-fn show(w: &mut World, to: &[usize], p: &Package) {
+pub fn show(w: &mut World, to: &[usize], p: &Package) {
     for i in to {
         _ = w.nodes[*i].receive(p);
         w.nodes[*i].engine.tick().unwrap();
     }
 }
 
-fn now(w: &World) -> u64 {
+pub fn now(w: &World) -> u64 {
     use osis_base::Clock as _;
     w.nodes[0].clock.now_wall_ms().0
 }
 
-fn commits(w: &World, i: usize) -> usize {
+pub fn commits(w: &World, i: usize) -> usize {
     w.nodes[i].engine.commit_ids().len()
 }
 

@@ -16,7 +16,7 @@ const HOUR: u64 = 3_600_000;
 
 /// Node 0 shares `t`, minted with the actor F of the account `A` it has with node 1, by a link kept at their home `H`: nodes 2 and 3
 /// know nothing of it.
-fn shared_by(spec: impl FnOnce(&mut LinkSpec)) -> (World, ShareLink) {
+pub fn shared_by(spec: impl FnOnce(&mut LinkSpec)) -> (World, ShareLink) {
     let mut w = World::new(4);
     w.make(0, "A", "#0", &[1]);
     w.grants(0, "A", "#1", Admin);
@@ -44,7 +44,7 @@ impl World {
         self.nodes.iter().for_each(|p| p.clock.advance(ms));
     }
 
-    fn follows(&mut self, i: usize, link: &ShareLink) {
+    pub fn follows(&mut self, i: usize, link: &ShareLink) {
         self.nodes[i].engine.follow_link(link).unwrap();
         self.has_link(i, link);
         self.tell();
@@ -54,7 +54,7 @@ impl World {
         self.nodes[i].engine.unfollow_link(&ShareLink::actor(&link.seed).1.tid()).unwrap();
     }
 
-    fn joins(&mut self, i: usize, link: &ShareLink) -> Result<(), Error> {
+    pub fn joins(&mut self, i: usize, link: &ShareLink) -> Result<(), Error> {
         let me = self.nodes[i].engine.tid();
         self.nodes[i].engine.redeem(link, me, link.single_use)?;
         self.unfollows(i, link);
@@ -77,7 +77,7 @@ impl World {
     }
 
     /// Node `who`'s role on the target as node `i` reads it.
-    fn joined(&self, i: usize, who: usize) -> Option<Role> {
+    pub fn joined(&self, i: usize, who: usize) -> Option<Role> {
         self.nodes[i].engine.core.role_now(&self.nodes[who].engine.tid(), &self.is("t"))
     }
 
