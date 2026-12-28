@@ -821,7 +821,7 @@ pub(crate) fn check_states(tx: &mut Tx<'_>, aspects: BTreeSet<(Tid, Ak)>) -> Res
                     continue;
                 }
                 let bound = tx.core.held_snapshots(&k).find(|x| x.1 == c).map(|x| x.4.clone());
-                debug_assert!(bound.is_some_and(|b| b.spans().holds(held.spans())), "held snapshot {c:?} on {tid:?} {ak:?}: its carried bounds miss a write it holds");
+                debug_assert!(bound.is_some_and(|b| b.holds(&held)), "held snapshot {c:?} on {tid:?} {ak:?}: its carried bounds miss a write it holds");
             }
         }
         // the state as stored, through the one reader (`Tx::load_lazy`), not the cache
@@ -830,6 +830,9 @@ pub(crate) fn check_states(tx: &mut Tx<'_>, aspects: BTreeSet<(Tid, Ak)>) -> Res
         // an aspect has a unit exactly while it has a state (what lists aspects, `Tx::state_aks`)
         let unit = osis_base::costs::paused(|| tx.txn.get_aspect(&tid, &ak))?.is_some();
         debug_assert_eq!(unit, got.is_some(), "{tid:?} {ak:?}: an aspect unit without a state, or a state without one");
+        if let (Some(f), Some(idx)) = (&got, tx.core.pages.get(&k)) {
+            osis_base::costs::paused(|| crate::engine::pages::check_indexes(&mut tx.txn, &tid, &ak, idx, f))?;
+        }
         // and the reference index, derived from it (a signal's from its held fires)
         osis_base::costs::paused(|| if ak.signal() { crate::engine::refs::check_fires(tx, &tid, &ak) } else { crate::engine::refs::check(tx, &tid, &ak, got.as_ref()) })?;
         // and the strongs its held bodies hold where its history holds them (`refs::kept`)

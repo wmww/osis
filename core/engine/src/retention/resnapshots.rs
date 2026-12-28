@@ -203,7 +203,7 @@ fn write_owed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>> {
     Ok(tx
         .step(crate::engine::Step::Resnapshot, |tx| {
             tx.in_class(memory, |tx| {
-                super::snapshot::write_snapshot(tx, tid, ak, memory)?;
+                super::snapshot::write_snapshot(tx, tid, ak, memory, None, false)?;
                 if floor > 0 {
                     super::snapshot::write_expiring(tx, tid, ak, &owed.held)?;
                 }

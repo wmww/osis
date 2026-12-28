@@ -12,7 +12,7 @@ The gate is CPU-bound, so only less work shortens it. A full gate takes about 4,
 4. **Debug checks that cost what is held**: `checked_verdicts` and `check_seals` at every drop. Check what a transaction touched.
 5. **Our own allocations**: `Value` trees for schema reads, fragment clones, a formatted string per derived key.
 6. **Each CLI call opens the store** and judges everything held (issues/start-cost-grows-with-held.md), so a test of k calls is square in k.
-7. **Fixed-seed samples among default tests** (`engine::pages` `seq_placement_differential_*`) and properties whose planted faults the default tests catch: keep a hand-written test for what they alone catch, and delete them. Costliest: roles-model's two large families, the world driver, `forks::a_store_serves_every_side_of_a_fork_plain`.
+7. **Fixed-seed samples among default tests** and properties whose planted faults the default tests catch: keep a hand-written test for what they alone catch, and delete them. Costliest: roles-model's two large families, the world driver, `forks::a_store_serves_every_side_of_a_fork_plain`.
 
 Rejected: a higher `opt-level` for dependencies (a few percent); fake or remembered crypto in tests (tests and product would differ).
 

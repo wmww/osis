@@ -117,7 +117,7 @@ pub(crate) struct Owed {
     waits: bool,
     /// The cover it writes next, by its end: a cover lasts as long as what it covers
     /// (spec/history.md §5 Covered), so it is one per end among the owed bodies, from the state a
-    /// write ending then dies in (`snapshot::write_cover`), the latest first, one at a time: a
+    /// write ending then dies in (`snapshot::write_snapshot`), the latest first, one at a time: a
     /// later one covers an earlier body no write ending between keeps alive.
     cover: Option<Option<u64>>,
     /// The bodies `cover` is for, any end: one that is still among them after covers nothing new.
@@ -297,7 +297,7 @@ fn act(tx: &mut Tx<'_>, k: &(Tid, Ak), v: &Owed, cover: bool) -> Result<()> {
     if let Some(ends) = v.cover.filter(|_| cover) {
         let on = ground(tx.core, k);
         let wrote = tx.step(Step::Cover, |tx| {
-            if tx.in_class(memory, |tx| super::snapshot::write_cover(tx, tid, ak, memory, ends))?.is_none() {
+            if tx.in_class(memory, |tx| super::snapshot::write_snapshot(tx, tid, ak, memory, ends, false))?.is_none() {
                 return Ok(true);
             }
             let skip = tx.core.faults.skip_writer_rules;
@@ -364,7 +364,7 @@ crate::engine::group::indexes! {
 pub struct Waiting {
     /// Aspects holding a purge-on-replace body this node would cover, a re-snapshot owed or a
     /// weighing the trigger owes (`compact::owe_unwritable`), that this node may not snapshot yet
-    /// (`snapshot::snapshot_waits`): the subjects of the may-write table
+    /// (`write::may_write_held`): the subjects of the may-write table
     /// (`retention::replace::wake_covers`), read by the trigger table (`compact::judge`). Not
     /// persisted: an open judges every held purge-on-replace aspect again, and the trigger owes
     /// a weighing of every aspect it may not write (`compact::act`).
@@ -403,13 +403,12 @@ pub(crate) fn table(st: &State) -> Table {
     osis_base::memo::Verdicts::new("may write", STRATUM, on.feed(), on.removals())
 }
 
-/// The may-write verdict of waiting aspect `k` (`snapshot::snapshot_waits`), the rule it entered
+/// The may-write verdict of waiting aspect `k` (`write::may_write_held`), the rule it entered
 /// the waits by: its thing's record chain, setting and destruction.
 fn judge_wait(j: &mut Judge<'_, '_>, k: &(Tid, Ak)) -> MayWrite {
     // scale checks: judged only as what it reads moves
     osis_base::costs::count("may write: judged", 1);
-    // a read failing judges it waiting still: judged again when what it read moves
-    super::snapshot::snapshot_waits(j, &k.0, &k.1).unwrap_or(MayWrite::Later)
+    crate::engine::write::may_write_held(j.st(), &k.0)
 }
 
 /// The waiting aspects whose verdict turned (`judge_wait`): each leaves the waits. The

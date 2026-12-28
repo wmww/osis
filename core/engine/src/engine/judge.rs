@@ -293,9 +293,12 @@ impl<'j, 'a> Judge<'j, 'a> {
     }
 
     /// `apply::basis_wait`.
-    pub(crate) fn basis_wait(&self, id: &CommitId, h: &Header) -> Option<CommitId> {
-        let gives = self.st().ix.pend_gives.get(id);
-        crate::apply::basis_wait(self.st(), h, gives.map_or(&[], |x| &x.1))
+    pub(crate) fn basis_wait(&self, id: &CommitId, h: &Header) -> Option<Reason> {
+        let gives = match self.st().ix.pending.get(id) {
+            Some(Reason::Basis { gives, .. }) => gives.as_slice(),
+            _ => &[],
+        };
+        crate::apply::basis_wait(self.st(), h, gives)
     }
 
     /// What part `a` of `h` waits for (`apply::part_wait`).

@@ -164,7 +164,7 @@ impl Engine {
             let a = s.tid;
             let own = (s.kind != UnitKind::Permissions).then(|| [crate::waits::missing::wanted_since(st, &a), st.ix.end_from.get(&a).copied()]).into_iter().flatten().flatten();
             // and of an actor's unit, after what came of each thing whose keys wait for it (`State::complete_pass`)
-            let on = st.ix.held.named_on(a).chain(st.ix.pend_to.get(&a).into_iter().flatten().map(|x| &x.0)).copied().filter(|_| s.kind == UnitKind::Permissions).filter(|t| st.ix.closure.reads_now(t) && st.reaches(t).contains(&a));
+            let on = st.ix.held.named_on(a).copied().chain(st.pending_gives(&a).filter(|x| x.1 == a).map(|x| x.0)).filter(|_| s.kind == UnitKind::Permissions).filter(|t| st.ix.closure.reads_now(t) && st.reaches(t).contains(&a));
             let since = own.chain(st.role_arrival(&a)).chain(on.filter_map(|t| st.role_arrival(&t))).fold(0, u64::max);
             st.ix.passes.get(s).is_none_or(|b| *b <= since).then_some(since)
         })

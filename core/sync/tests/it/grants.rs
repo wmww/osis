@@ -538,7 +538,7 @@ fn gets_with_a_gap(w: &mut World, bob: usize, from: usize, d: Tid, teams: &[Tid]
         e.commit(m).unwrap();
     });
     let g = teams[0];
-    while !w.engine(bob).core.ix.pend_to.get(&g).is_some_and(|x| x.iter().any(|x| x.0 == d)) {
+    while !w.engine(bob).core.pending_gives(&g).any(|x| x == (d, g)) {
         assert!(w.step_or_wake(), "D's grant reaches node {bob}");
     }
     w.partition(from, bob);

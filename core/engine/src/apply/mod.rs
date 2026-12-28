@@ -84,8 +84,9 @@ pub enum Reason {
     /// Unjudgeable: a content part on a thing the node does not hold whole (outside the node
     /// closure, spec/commits.md §4 Outside the node closure), until it enters.
     Outside(Tid),
-    /// A role commit naming this one, not held (spec/commits.md §2 Basis).
-    Basis(CommitId),
+    /// A role commit on `on` naming this one, not held (spec/commits.md §2 Basis). It gives `gives` a role: they count
+    /// for reach while it pends (spec/sync-judgement.md §3), or whom it names would never come.
+    Basis { names: CommitId, on: Tid, gives: Vec<Tid> },
     /// A role commit no part of which could have applied, that pended for something else before that was known: these
     /// grants lacked a write (`Ingested::Refused`), each with its place among what `Timelines::could_at` counts.
     Ungranted(Vec<((Actor, Tid), u64)>),
@@ -777,11 +778,8 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
             Ok(gives) => gives,
             Err(l) => return Ok(Exam::Refused(l)),
         };
-        if let Some(r) = lacks.first().and(aside.reason.clone()).or(waits).or_else(|| basis_wait(tx.core, &h, &gives).map(Reason::Basis)) {
+        if let Some(r) = lacks.first().and(aside.reason.clone()).or(waits).or_else(|| basis_wait(tx.core, &h, &gives)) {
             validity::note_said(tx.core, &h, id, &out.whole);
-            if matches!(r, Reason::Basis(_)) {
-                waits::note_gives(tx.core, id, &h, gives);
-            }
             return Ok(Exam::Pending(r));
         }
     }
@@ -924,14 +922,14 @@ pub(crate) fn key_wait(core: &crate::engine::State, h: &Header, author: &Creatio
     matches!(commit_key(core, h, author), Ok(None)).then_some(Reason::MissingChain(h.author))
 }
 
-/// The first role commit that role commit `h`, which gives the actors `gives` a role, names and this node does not
-/// hold: `h` waits for it.
+/// The wait of role commit `h`, which gives the actors `gives` a role, for the first role commit it names that this
+/// node does not hold.
 /// Invariant: whoever holds a key record holds every removal its writer held, on its thing and on those that read it
 /// (spec/commits.md §2 Basis).
 /// Invariant: a name of a commit on a thing that `h`'s own does not reach is of none held, wherever that one is held:
 /// else who holds both things takes `h` and rests its own on it, and those reach nobody who holds this one alone, a
 /// removal among them.
-pub(crate) fn basis_wait(core: &crate::engine::State, h: &Header, gives: &[Tid]) -> Option<CommitId> {
+pub(crate) fn basis_wait(core: &crate::engine::State, h: &Header, gives: &[Tid]) -> Option<Reason> {
     let t = h.aspects.first()?.tid;
     let on = |c: &CommitId| core.ix.commits.get(c).filter(|m| m.header.role.is_some()).and_then(|m| Some(m.view.aspects.first()?.tid));
     let mut reached: Option<BTreeSet<Tid>> = None;
@@ -941,7 +939,8 @@ pub(crate) fn basis_wait(core: &crate::engine::State, h: &Header, gives: &[Tid])
             reached.get_or_insert_with(|| core.reached_from(gives.iter().copied().chain([t])).into_iter().chain(gives.iter().copied()).collect()).contains(&x)
         })
     };
-    h.role.as_ref()?.names().find(|c| !taken(c)).copied()
+    let names = *h.role.as_ref()?.names().find(|c| !taken(c))?;
+    Some(Reason::Basis { names, on: t, gives: gives.to_vec() })
 }
 
 /// The author's record of commit `h`, else what it waits for whole: that record, or the record
@@ -1494,7 +1493,7 @@ pub(crate) fn apply_local(tx: &mut Tx<'_>, blob: &CommitBlob, signed: osis_commi
             Reason::UnknownCreated(_) => "own commit not applicable: a thing's record is unknown",
             Reason::Outside(_) => "own commit not applicable: a thing outside the node closure",
             Reason::Drift => "own commit not applicable: ts drift",
-            Reason::Basis(_) => "own commit not applicable: a role commit it names is not held",
+            Reason::Basis { .. } => "own commit not applicable: a role commit it names is not held",
             Reason::Ungranted(_) => "own commit not applicable: nothing could have granted it",
             Reason::WaitBlobs => "own commit not applicable: blobs missing",
             Reason::Parked | Reason::Unexamined | Reason::Fault => "own commit not applicable: parked",

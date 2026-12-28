@@ -7,7 +7,7 @@ use crate::engine::{Core, Tx};
 use osis_base::{BlobId, CommitId, CreationRecord, Tid};
 use std::collections::BTreeSet;
 
-/// Asked for by every change of `pending`, `pend_since`, `pend_gives` and its two maps (`maps::Sole`).
+/// Asked for by every change of `pending`, `pend_since`, `pend_gives` (`maps::Sole`).
 pub struct Pending(());
 
 /// What of pending commit `id` nothing carries waits from now, for the passes in flight now
@@ -19,33 +19,31 @@ pub(crate) fn grace_from_now(core: &mut Core, id: &CommitId) {
     }
 }
 
-/// Role commit `id` comes to pend for what it names, giving `gives` a role: they count for reach.
-pub(crate) fn note_gives(core: &mut Core, id: &CommitId, h: &osis_commit::Header, gives: Vec<Tid>) {
-    let Some(t) = h.aspects.first().map(|a| a.tid).filter(|_| !gives.is_empty()) else { return };
-    forget_gives(core, id);
-    for m in &gives {
-        core.ix.pend_on.own(Pending(())).insert(t, (*m, *id));
-        core.ix.pend_to.own(Pending(())).insert(*m, (t, *id));
+/// The things and actors `Indexes::pend_gives` files a commit pending for `r` under.
+fn gives(r: Option<&Reason>) -> BTreeSet<Tid> {
+    match r {
+        Some(Reason::Basis { on, gives, .. }) if !gives.is_empty() => gives.iter().chain([on]).copied().collect(),
+        _ => BTreeSet::new(),
     }
-    core.ix.pend_gives.own(Pending(())).insert(*id, std::sync::Arc::new((t, gives)));
 }
 
-fn forget_gives(core: &mut Core, id: &CommitId) {
-    let Some(x) = core.ix.pend_gives.get(id).cloned() else { return };
-    for m in &x.1 {
-        core.ix.pend_on.own(Pending(())).remove(&x.0, &(*m, *id));
-        core.ix.pend_to.own(Pending(())).remove(m, &(x.0, *id));
+impl crate::engine::State {
+    /// Each pair of a thing and an actor a commit pending for what it names gives a role on it, `t` one of the two.
+    pub fn pending_gives<'a>(&'a self, t: &Tid) -> impl Iterator<Item = (Tid, Tid)> + 'a {
+        self.ix.pend_gives.get(t).into_iter().flatten().filter_map(|c| match self.ix.pending.get(c) {
+            Some(Reason::Basis { on, gives, .. }) => Some(gives.iter().map(|m| (*on, *m))),
+            _ => None,
+        }).flatten()
     }
-    core.ix.pend_gives.own(Pending(())).remove(id);
 }
 
 /// Commit `id` pends for `r` (`None`: no more). The one door
 /// to `Indexes::pending`: what its last examination found follows it (`pend::found`).
 pub(crate) fn set_pending(tx: &mut Tx<'_>, id: &CommitId, r: Option<Reason>) {
     let core = &mut *tx.core;
-    if !matches!(&r, Some(Reason::Basis(_))) {
-        forget_gives(core, id);
-    }
+    let (was, is) = (gives(core.ix.pending.get(id)), gives(r.as_ref()));
+    was.difference(&is).for_each(|t| _ = core.ix.pend_gives.own(Pending(())).remove(t, id));
+    is.difference(&was).for_each(|t| _ = core.ix.pend_gives.own(Pending(())).insert(*t, *id));
     match r {
         Some(r) => {
             if !core.ix.pending.contains_key(id) {

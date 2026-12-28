@@ -74,7 +74,7 @@ impl Engine {
                     continue;
                 }
                 if crate::retention::snapshot::may_snapshot(tx, t, ak, false, tx.core.peek_ts())? == crate::engine::write::MayWrite::Yes
-                    && let Some(s) = crate::retention::snapshot::write_own_cover(tx, t, ak)?
+                    && let Some(s) = crate::retention::snapshot::write_snapshot(tx, t, ak, false, None, true)?
                 {
                     named.insert(s);
                 }

@@ -369,26 +369,6 @@ fn widen<T: PartialEq>(base: &[T], mid: &Range<usize>) -> Option<Range<usize>> {
     Some(lo..hi)
 }
 
-/// Where `edit` of `base` into `new` resolves at base's own indices when the read has base's
-/// length and matches base there (`EditWindow`); `None` when that stretch of base occurs
-/// elsewhere in base (then it matches the whole read). A node holding a list in part reads the
-/// list there and nowhere else for it.
-pub fn edit_window<T: PartialEq>(base: &[T], new: &[T]) -> Option<EditWindow> {
-    let (pre, suf) = trim(base, new, &|x: &T, y: &T| x == y);
-    let r = widen(base, &(pre..base.len() - suf))?;
-    Some(EditWindow { pre, suf, lo: r.start, hi: r.end })
-}
-
-/// An edit's window (`edit_window`): the common prefix and suffix of base and new, and the
-/// stretch `lo..hi` of base (its changed middle and `CTX` elements each side) it is resolved at.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EditWindow {
-    pub pre: usize,
-    pub suf: usize,
-    pub lo: usize,
-    pub hi: usize,
-}
-
 /// What `window` found.
 enum Window {
     Here(Rebase),

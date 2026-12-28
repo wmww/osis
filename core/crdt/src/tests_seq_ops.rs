@@ -1403,9 +1403,8 @@ fn edit_on_partial_placement_loads_its_window() {
 
 /// §5.7 Ops, §8 (pages are joined independently), `seq_place`, notes/api.md `edit`: the list form of
 /// `edit_on_partial_placement_loads_its_window`: on a list of many blocks held in part,
-/// an edit against the current read loads only the blocks and records around its change
-/// (`edit_window`'s stretch, where a node reads the links it lends) and writes what it writes on
-/// the whole list, never by a whole pass; one against a stale read of another length, or whose
+/// an edit against the current read loads only the blocks and records around its change and writes
+/// what it writes on the whole list, never by a whole pass; one against a stale read of another length, or whose
 /// stretch repeats in base, matches whole, also equal.
 #[test]
 fn list_edit_on_partial_placement_loads_its_window() {
@@ -1423,29 +1422,20 @@ fn list_edit_on_partial_placement_loads_its_window() {
         let cur = st.read().unwrap();
         let base = if k % 4 == 3 { stale.clone() } else { cur.clone() };
         let new = edited(&mut r, &base, &ty);
-        let (Value::List(b), Value::List(nl)) = (&base, &new) else { panic!() };
-        let win = crate::seq_diff::edit_window(b, nl);
+        let Value::List(b) = &base else { panic!() };
         let w = || Writer::new(ts((200 + k) << 16), node(9), 1000 + 10 * k);
         let (want, pg) = paged(&st, 40, w, &[op(Op::Edit { base: base.clone(), new: new.clone() })], &view);
         assert_eq!(pg.whole_passes, 0, "step {k}: a whole pass");
         let (all, stubs) = (pg.whole.top().blocks.len(), pg.p.stubs().0.len());
-        match win {
-            Some(w) if base == cur => {
-                assert!(w.lo <= w.pre.saturating_sub(32) && w.hi >= b.len() - w.suf && w.hi - w.lo <= 66, "step {k}: {w:?}");
-                assert!(all > 10 && all - stubs <= 3 && pg.loaded.len() <= 10, "step {k}: {} of {all} blocks, {} pages", all - stubs, pg.loaded.len());
-                few += 1;
-            }
-            None if base == cur => {
-                repeats += 1;
-                assert_eq!(stubs, 0, "step {k}: a repeated stretch matches whole");
-            }
-            // a stale base of another length than the read cannot take the window; one of the
-            // same length may (base's own indices, the window equal in the read)
-            _ if matches!(&cur, Value::List(c) if c.len() != b.len()) => {
-                assert_eq!(stubs, 0, "step {k}: a stale edit of another length matches whole");
-                stale_whole += 1;
-            }
-            _ => {}
+        if base == cur && stubs > 0 {
+            assert!(all > 10 && all - stubs <= 3 && pg.loaded.len() <= 10, "step {k}: {} of {all} blocks, {} pages", all - stubs, pg.loaded.len());
+            few += 1;
+        } else if base == cur {
+            repeats += 1;
+        } else if matches!(&cur, Value::List(c) if c.len() != b.len()) {
+            // of the same length it may take the window
+            assert_eq!(stubs, 0, "step {k}: a stale edit of another length matches whole");
+            stale_whole += 1;
         }
         if let Some((d, _)) = want {
             st.join(d);

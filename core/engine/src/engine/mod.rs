@@ -446,12 +446,8 @@ pub struct Indexes {
     /// purge author where it differs, from the header), as a held commit's, and the thing whose record
     /// or chain it awaits (`apply::pend::Found::needs`).
     pub pend_by: Sole<crate::apply::pend::Finding, JSetMap<Tid, CommitId>> = apart,
-    /// Per commit that pends for what it names, its thing and the actors its grant writes give a role: they count for
-    /// reach (spec/sync-judgement.md §3), or whom it names would never come. Derived from `pending`, never persisted.
-    pub pend_gives: Sole<crate::apply::waits::Pending, JMap<CommitId, Arc<(Tid, Vec<Tid>)>>> = apart,
-    /// `pend_gives` by thing, and by actor: the other of the two, and the commit.
-    pub pend_on: Sole<crate::apply::waits::Pending, JSetMap<Tid, (Tid, CommitId)>> = apart,
-    pub pend_to: Sole<crate::apply::waits::Pending, JSetMap<Tid, (Tid, CommitId)>> = apart,
+    /// The commits pending for what they name (`Reason::Basis`), by their thing and by each actor they give a role.
+    pub pend_gives: Sole<crate::apply::waits::Pending, JSetMap<Tid, CommitId>> = apart,
     pub void: Facts<crate::apply::atomic::Void>,
     /// The links dropped bodies freed.
     pub freed: crate::retention::freed::FreedLinks,

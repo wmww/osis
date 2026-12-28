@@ -741,7 +741,7 @@ pub(crate) struct CommitPlan {
     pub key: Option<osis_base::KeyActorId>,
     /// What a role commit names of its thing's others (spec/commits.md §2 Basis).
     pub role: Option<osis_commit::RoleHead>,
-    /// The own-cover marker (`retention::snapshot::write_own_cover`).
+    /// The own-cover marker (`retention::snapshot::write_snapshot`).
     pub own_cover: bool,
     /// The things whose derived key it records: their paths go through their mint admin
     /// (`role_path`).
@@ -1300,17 +1300,13 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
             Some(f) => super::pages::op_paths(&am.ops, &mut |v| super::large::lookup_form(v, &f.dedup))?,
             None => super::pages::op_paths(&am.ops, &mut |v| Ok(v.clone()))?,
         };
-        // a list edit's items by content hash and its window (what the pages it needs follow from)
-        let edits = match &framing {
-            Some(f) => super::large::list_edits(&am.ops, am.schema.as_deref(), ak.as_str(), &f.dedup)?,
-            None => Vec::new(),
-        };
         let lo = match form {
             Form::Commit => next_ctr,
             // a session's counters: memory rows, gone with the session
             Form::Session(n) => tx.txn.counter(&tid, &ak, &n)?,
         };
-        let attached = tx.load_for_ops(&tid, &ak, paths, &am.ops, &edits, &osis_crdt::Dot::new(own_source(form, node), lo))?;
+        let whole = framing.is_some() && am.ops.iter().any(|o| super::large::edits_large(o, am.schema.as_deref(), ak.as_str()));
+        let attached = tx.load_for_ops(&tid, &ak, paths, &am.ops, whole)?;
         // depth counts a value as read (spec/data-model.md §5): checked before large values
         // become links, which count as leaves after
         let view = am.schema.as_ref().and_then(|s| s.view(ak.as_str()));
@@ -1325,7 +1321,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         // in memory (spec/data-model.md §6)
         let mut chunks = Vec::new();
         if let Some(framing) = &framing {
-            chunks = super::large::chunk_ops(tx, &tid, &ak, &mut am.ops, &edits, am.schema.as_deref(), framing, &m.fresh)?;
+            chunks = super::large::chunk_ops(tx, &tid, &ak, &mut am.ops, am.schema.as_deref(), framing, &m.fresh)?;
         }
         let empty = Fragment::default();
         // map removals carry their key only where keys are public ids (spec/crdt.md §5.6)

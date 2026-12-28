@@ -1,7 +1,7 @@
 //! One transaction with the engine's in-memory state (`Tx`): its classes and steps, and its
 //! reads and writes of states, commit records and local rows.
 
-use super::{Core, Hold, Meta, Step, blobs, decode_commit_record, index, large, pages, records, refs, state};
+use super::{Core, Hold, Meta, Step, blobs, decode_commit_record, index, pages, records, refs, state};
 use crate::error::{Error, Result};
 use osis_base::{Ak, CommitId, Tid, Time};
 use osis_commit::CommitBlob;
@@ -272,16 +272,16 @@ impl Tx<'_> {
     }
 
     /// Loads what `ops` on `(tid, ak)` read: the `paths` they address (`pages::op_paths`), else
-    /// (ops by index into paged sequences, `edits`) the pages they attach to through the stored
-    /// placements (`pages::attach_ops`; `new`: the first element the ops would create), else the
-    /// whole state. Whether they attached (`run_attached`).
-    pub(crate) fn load_for_ops(&mut self, tid: &Tid, ak: &Ak, paths: Option<Vec<pages::OpPath>>, ops: &[osis_crdt::PathOp], edits: &[Option<large::ListEdit>], new: &osis_crdt::Dot) -> Result<bool> {
+    /// (ops by index into paged sequences) the pages they attach to through the stored
+    /// placements (`pages::attach_ops`), else, or where `whole`, the whole state. Whether they
+    /// attached (`run_attached`).
+    pub(crate) fn load_for_ops(&mut self, tid: &Tid, ak: &Ak, paths: Option<Vec<pages::OpPath>>, ops: &[osis_crdt::PathOp], whole: bool) -> Result<bool> {
         if let Some(paths) = paths {
             self.ensure_at(tid, ak, paths.iter().map(|p| (p.path.as_slice(), p.below)))?;
             return Ok(false);
         }
         self.load_lazy(tid, ak)?;
-        if self.held_in_part(tid, ak) && self.with_pages(tid, ak, |txn, idx, f| pages::attach_ops(txn, tid, ak, idx, f, ops, edits, new))? == Some(true) {
+        if !whole && self.held_in_part(tid, ak) && self.with_pages(tid, ak, |txn, idx, f| pages::attach_ops(txn, tid, ak, idx, f, ops))? == Some(true) {
             return Ok(true);
         }
         self.load(tid, ak)?;

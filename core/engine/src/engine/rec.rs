@@ -290,22 +290,14 @@ impl Rec for osis_crdt::Frontiers {
         Some(out)
     }
 }
-impl Rec for crate::retention::snapshot::Spans {
+impl Rec for crate::retention::snapshot::Carried {
     fn to(&self) -> Value {
         Value::List(self.entries().map(|(s, lo, hi)| Value::List(vec![s.to(), Value::uint(lo), Value::uint(hi)])).collect())
     }
     fn from(v: &Value) -> Option<Self> {
         let Value::List(x) = v else { return None };
         let e = x.iter().map(<(osis_crdt::Source, usize, usize) as Rec>::from).collect::<Option<Vec<_>>>()?;
-        Some(crate::retention::snapshot::Spans::of(e.into_iter().map(|(s, lo, hi)| (s, lo as u64, hi as u64))))
-    }
-}
-impl Rec for crate::retention::snapshot::Carried {
-    fn to(&self) -> Value {
-        self.spans().to()
-    }
-    fn from(v: &Value) -> Option<Self> {
-        Some(crate::retention::snapshot::Carried::of(Rec::from(v)?))
+        Some(crate::retention::snapshot::Carried::of(e.into_iter().map(|(s, lo, hi)| (s, lo as u64, hi as u64))))
     }
 }
 impl<T: Rec + Ord> Rec for BTreeSet<T> {

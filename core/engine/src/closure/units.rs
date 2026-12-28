@@ -94,7 +94,7 @@ impl State {
     /// The things `t` reaches in one step.
     pub(crate) fn reaches(&self, t: &Tid) -> BTreeSet<Tid> {
         let granted = self.timelines().on(t).map(|on| on.ever_granted()).unwrap_or_default();
-        granted.iter().filter_map(Actor::thing).chain(self.mint_admin(t)).chain(self.ix.pend_on.get(t).into_iter().flatten().map(|x| x.0)).filter(|m| m != t && self.may_have_unit(m)).collect()
+        granted.iter().filter_map(Actor::thing).chain(self.mint_admin(t)).chain(self.pending_gives(t).filter(|x| x.0 == *t).map(|x| x.1)).filter(|m| m != t && self.may_have_unit(m)).collect()
     }
 
     /// What the things of `from` reach.
@@ -122,7 +122,7 @@ impl State {
         let mut seen = BTreeSet::from([*m]);
         let mut go = vec![*m];
         while let Some(y) = go.pop() {
-            for x in self.ix.held.named_on(y).chain(self.ix.pend_to.get(&y).into_iter().flatten().map(|x| &x.0)).copied().filter(|x| self.reaches(x).contains(&y)).collect::<Vec<_>>() {
+            for x in self.ix.held.named_on(y).copied().chain(self.pending_gives(&y).filter(|x| x.1 == y).map(|x| x.0)).filter(|x| self.reaches(x).contains(&y)).collect::<Vec<_>>() {
                 if seen.insert(x) {
                     if at(&x) {
                         return true;

@@ -137,10 +137,8 @@ fn a_map_edited_by_key_is_as_a_plain_one() {
     }
 }
 
-// spec/crdt.md §5: what two writers who had not heard each other make of each kind of value, at both, whichever came
-// first.
-#[test]
-fn two_writers_at_once_on_every_kind_of_value() {
+/// Two nodes that write a thing.
+fn two() -> (Vec<Peer>, Tid) {
     let mut nodes = Nodes::new(2, 6).peers;
     let who = [0, 1].map(|i| nodes[i].engine.tid());
     let mut m = Mutation::new();
@@ -152,6 +150,62 @@ fn two_writers_at_once_on_every_kind_of_value() {
         nodes[1].receive(&x).unwrap();
     }
     nodes[1].engine.passes_in_flight(&Default::default()).unwrap();
+    (nodes, t)
+}
+
+// spec/crdt.md §5.7, §6, §8: a text and a list in pages edited by index at two nodes at once, each holding none of
+// it loaded, read alike at both once each has the other's edits, whole and by index.
+#[test]
+fn two_writers_at_once_in_a_paged_sequence() {
+    for (a, n) in [(&TEXT, 2_500), (&LIST, 200)] {
+        let (mut nodes, t) = two();
+        let (k, mut made) = (a.name(), 0);
+        let mut fresh = |n: usize| -> Vec<Value> {
+            let of: Vec<String> = (0..n).map(|_| { made += 1; if n > 0 && k == TEXT.name() { char::from(b'a' + (made * 7 % 26) as u8).to_string() } else { format!("item {made:030}") } }).collect();
+            if k == TEXT.name() { vec![s(&of.concat())] } else { of.iter().map(|x| s(x)).collect() }
+        };
+        let mut rng = SeededRng::from_u64(3);
+        let mut pick = |n: usize| (rng.next_u64() % n.max(1) as u64) as usize;
+        let first = write(&mut nodes[0], t, k.as_str(), vec![], Op::Insert { at: 0, items: fresh(n) }).unwrap();
+        let first = nodes[0].engine.package(&first).unwrap().unwrap();
+        nodes[1].receive(&first).unwrap();
+        for step in 0..12 {
+            nodes.iter().for_each(|p| p.clock.advance(1_000));
+            let made: Vec<_> = nodes.iter_mut().map(|p| (0..1 + step % 3).map(|_| {
+                p.engine.forget_cached(&t, &k);
+                let len = match p.engine.get(&t, &k).unwrap() { Some(Value::Str(x)) => x.len(), Some(Value::List(x)) => x.len(), x => panic!("{x:?}") };
+                p.engine.forget_cached(&t, &k);
+                let (at, most) = (pick(len - 100), if pick(4) == 0 { 90 } else { 4 });
+                let op = match pick(3) {
+                    0 => Op::Insert { at, items: fresh(1 + pick(most)) },
+                    1 => Op::Delete { at, len: 1 + pick(most) },
+                    _ => Op::Move { at, len: 1 + pick(4), to: pick(len - 100) },
+                };
+                let c = write(p, t, k.as_str(), vec![], op);
+                c.map(|c| p.engine.package(&c).unwrap().unwrap())
+            }).collect::<Vec<_>>()).collect();
+            for (i, p) in nodes.iter_mut().enumerate() {
+                p.engine.forget_cached(&t, &k);
+                made[1 - i].iter().flatten().for_each(|x| _ = p.receive(x).unwrap());
+            }
+            let whole = nodes[0].engine.get(&t, &k).unwrap().unwrap();
+            assert_eq!(nodes[1].engine.get(&t, &k).unwrap().as_ref(), Some(&whole), "{k:?}, step {step}");
+            for p in &mut nodes {
+                p.engine.forget_cached(&t, &k);
+                let at = pick(1_000).min(90);
+                let want = match &whole { Value::Str(x) => s(&x[at..at + 40]), Value::List(x) => Value::List(x[at..at + 40].to_vec()), _ => panic!() };
+                assert_eq!(p.engine.get_range(&t, &k, &[], at..at + 40).unwrap(), Some(want), "{k:?}, step {step}");
+            }
+        }
+        nodes.iter_mut().for_each(|p| p.engine.check_index());
+    }
+}
+
+// spec/crdt.md §5: what two writers who had not heard each other make of each kind of value, at both, whichever came
+// first.
+#[test]
+fn two_writers_at_once_on_every_kind_of_value() {
+    let (mut nodes, t) = two();
     let int = Value::Int;
     let field = |i| vec![PathSeg::Field(i)];
     let at = |k: &str| vec![PathSeg::Key(s(k))];

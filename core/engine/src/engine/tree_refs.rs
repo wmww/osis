@@ -63,7 +63,6 @@ fn roots_of(tx: &mut Tx<'_>, t: &Tid, s: &Source) -> Result<Vec<Link>> {
     }
     roots.sort_unstable_by_key(|l| l.blob);
     roots.dedup();
-    // this crate's tests: the pieces' roots are the whole read's
     Ok(roots)
 }
 
@@ -278,9 +277,6 @@ impl Reach {
 
 }
 
-impl ThingReach {
-}
-
 /// The counted reaches of things (the module doc): a stamped container in `State`. A thing is
 /// counted from its first count until a failed step or transaction that counted it, or its
 /// record going, drops its count (`forget`). A clone shares each thing's count until one side
@@ -483,8 +479,4 @@ fn counted<T>(tx: &mut Tx<'_>, t: &Tid, states: bool, answer: impl FnOnce(&[&Rea
         assert_eq!(counted, fresh, "tree refs of {t:?} counted apart from a fresh walk");
     }
     Ok(out)
-}
-
-
-impl super::Engine {
 }

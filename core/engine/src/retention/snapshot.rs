@@ -21,16 +21,18 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Memory: one `(lo, hi)` per run of consecutive counters of a source: a session writing the
 /// aspect alone is one run however many writes the body holds of it; one writing other aspects
 /// between is a run per stretch, at most one per commit carried.
+///
+/// The runs `lo..hi` of a source: ascending, disjoint, none adjacent to the next.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Carried(Spans);
+pub struct Carried(BTreeMap<osis_crdt::Source, Vec<(u64, u64)>>);
 
-/// Per source, counters as runs `lo..hi`: ascending, disjoint, none adjacent to the next.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Spans(BTreeMap<osis_crdt::Source, Vec<(u64, u64)>>);
-
-impl Spans {
+impl Carried {
+    /// Adds every write `f` holds.
+    pub(crate) fn add(&mut self, f: &Fragment) {
+        f.write_ranges(&mut |src, lo, hi| self.add_run(src, lo, hi));
+    }
     /// Adds counters `lo..hi` of `src`, joined with the runs they meet or touch.
-    fn add(&mut self, src: &osis_crdt::Source, lo: u64, hi: u64) {
+    fn add_run(&mut self, src: &osis_crdt::Source, lo: u64, hi: u64) {
         if lo >= hi {
             return;
         }
@@ -39,47 +41,31 @@ impl Spans {
         let run = v.get(from..to).into_iter().flatten().fold((lo, hi), |(a, b), r| (a.min(r.0), b.max(r.1)));
         v.splice(from..to, [run]);
     }
-    /// Whether a counter of `src` in `lo..hi` is here.
-    fn meets(&self, src: &osis_crdt::Source, lo: u64, hi: u64) -> bool {
+    /// Whether it holds a counter of `src` in `lo..hi`.
+    fn meets_run(&self, src: &osis_crdt::Source, lo: u64, hi: u64) -> bool {
         self.0.get(src).is_some_and(|v| v.get(v.partition_point(|r| r.1 <= lo)).is_some_and(|r| r.0 < hi))
     }
-    /// Whether a write of `own` is here.
-    fn meets_owned<'a>(&self, own: impl IntoIterator<Item = &'a Owned>) -> bool {
+    /// Whether it holds a write of `own`.
+    pub(crate) fn meets<'a>(&self, own: impl IntoIterator<Item = &'a Owned>) -> bool {
         own.into_iter().any(|o| match o {
-            Owned::Range { src, lo, hi } => self.meets(src, *lo, *hi),
+            Owned::Range { src, lo, hi } => self.meets_run(src, *lo, *hi),
             Owned::Commit(c) => self.0.contains_key(&osis_crdt::Source::commit(*c)),
-            Owned::Dots { src, ctrs } => ctrs.iter().any(|c| self.meets(src, *c, c.saturating_add(1))),
+            Owned::Dots { src, ctrs } => ctrs.iter().any(|c| self.meets_run(src, *c, c.saturating_add(1))),
         })
     }
+    /// Whether it holds all `o` does.
     #[cfg(debug_assertions)]
-    pub(crate) fn holds(&self, o: &Spans) -> bool {
+    pub(crate) fn holds(&self, o: &Carried) -> bool {
         o.entries().all(|(s, lo, hi)| self.0.get(s).is_some_and(|v| v.get(v.partition_point(|r| r.1 <= lo)).is_some_and(|r| r.0 <= lo && hi <= r.1)))
     }
     /// Its runs: (source, lo, hi).
     pub(crate) fn entries(&self) -> impl Iterator<Item = (&osis_crdt::Source, u64, u64)> {
         self.0.iter().flat_map(|(s, v)| v.iter().map(move |(lo, hi)| (s, *lo, *hi)))
     }
-    pub(crate) fn of(v: impl IntoIterator<Item = (osis_crdt::Source, u64, u64)>) -> Spans {
-        let mut out = Spans::default();
-        v.into_iter().for_each(|(s, lo, hi)| out.add(&s, lo, hi));
+    pub(crate) fn of(v: impl IntoIterator<Item = (osis_crdt::Source, u64, u64)>) -> Carried {
+        let mut out = Carried::default();
+        v.into_iter().for_each(|(s, lo, hi)| out.add_run(&s, lo, hi));
         out
-    }
-}
-
-impl Carried {
-    /// Adds every write `f` holds.
-    pub(crate) fn add(&mut self, f: &Fragment) {
-        f.write_ranges(&mut |src, lo, hi| self.0.add(src, lo, hi));
-    }
-    /// Whether it holds a write of `own`.
-    pub(crate) fn meets<'a>(&self, own: impl IntoIterator<Item = &'a Owned>) -> bool {
-        self.0.meets_owned(own)
-    }
-    pub(crate) fn spans(&self) -> &Spans {
-        &self.0
-    }
-    pub(crate) fn of(writes: Spans) -> Carried {
-        Carried(writes)
     }
 }
 
@@ -93,7 +79,7 @@ pub(crate) fn carried(core: &crate::engine::State, s: &CommitId, tid: &Tid, ak: 
     let Some(row) = core.held_snapshots(&(*tid, ak.clone())).find(|x| x.1 == *s) else { return Vec::new() };
     let zero = CommitId([0; 32]);
     let mut out = Vec::new();
-    for (src, runs) in &row.4.spans().0 {
+    for (src, runs) in &row.4.0 {
         match src.kind() {
             osis_crdt::SourceKind::Commit(c) => out.extend(core.ix.commits.get(c).filter(|m| by_id(m.view.kind, m.view.form) && m.view.aspect(tid, ak.as_str()).is_some()).map(|_| *c)),
             osis_crdt::SourceKind::Session(_) => {
@@ -120,8 +106,8 @@ pub(crate) fn carriers(core: &crate::engine::State, c: &CommitId, v: &crate::eng
     let src = v.form.own_source(v.author, *c);
     let mut out = Vec::new();
     for a in &v.aspects {
-        let meets = |w: &Spans| if v.form.counted() { a.lo < a.hi && w.meets(&src, a.lo, a.hi) } else { by_id(v.kind, v.form) && w.0.contains_key(&src) };
-        for x in core.held_snapshots(&(a.tid, a.ak.clone())).filter(|x| x.1 != *c && meets(x.4.spans())) {
+        let meets = |w: &Carried| if v.form.counted() { a.lo < a.hi && w.meets_run(&src, a.lo, a.hi) } else { by_id(v.kind, v.form) && w.0.contains_key(&src) };
+        for x in core.held_snapshots(&(a.tid, a.ak.clone())).filter(|x| x.1 != *c && meets(&x.4)) {
             out.extend(core.ix.commits.get(&x.1).and_then(|m| m.view.aspect(&a.tid, a.ak.as_str())).map(|sai| osis_perm::WriteId(x.1, sai as u32)));
         }
     }
@@ -193,14 +179,6 @@ fn superseded<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak, all: &[Owned], 
     Ok(out)
 }
 
-/// The writes of `(tid, ak)` with an end, sorted (`sorted_owns`: a lookup per dot): every held
-/// delta's with an expiry, and those held from expiring snapshots alone (`expiring_copies`: a
-/// holder granted without history holds no delta of them; their copies end at its expiry,
-/// spec/crdt.md §4.7).
-fn expiring_writes(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Vec<Owned>> {
-    ending_before(tx, tid, ak, None)
-}
-
 /// What a body of `(tid, ak)` lasting to `life` (`None`: no expiry) is judged against for death
 /// (spec/crdt.md §4.8: only a write lasting at least as long supersedes): the writes ending
 /// sooner, sorted, and what only they superseded (`superseded`). A piece of the state without
@@ -246,7 +224,9 @@ pub(crate) fn judged_state<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak, f:
 }
 
 /// The writes of `(tid, ak)` ending before `life` (`None`: every write with an end), sorted
-/// (`expiring_writes`).
+/// (`sorted_owns`: a lookup per dot): every held delta's with an expiry, and those held from
+/// expiring snapshots alone (`expiring_copies`: a holder granted without history holds no delta of
+/// them; their copies end at its expiry, spec/crdt.md §4.7).
 fn ending_before<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak, life: Option<u64>) -> Result<Vec<Owned>> {
     let sooner = |t: u64| life.is_none_or(|l| t < l);
     let mut expiring: Vec<Owned> = tx
@@ -518,7 +498,7 @@ pub(crate) fn write_expiring(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, owed: &BTreeSe
         })
         .collect();
     // the writes with an end; one none carries (past, or not live) ends before any
-    let mut all = expiring_writes(tx, tid, ak)?;
+    let mut all = ending_before(tx, tid, ak, None)?;
     all.extend(carriers.values().flatten().cloned());
     all.sort();
     all.dedup();
@@ -978,13 +958,13 @@ pub(crate) fn carried_only(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, of: &dyn Fn(&Tid
 }
 
 /// Whether this node may write a snapshot of `(tid, ak)` stamped `ts`: what it waits for among
-/// the held inputs (`snapshot_waits`), then as the node that writes on the thing (`Core::me`),
+/// the held inputs (`write::may_write_held`), then as the node that writes on the thing (`Core::me`),
 /// holding the strictest role a write the snapshot carries could need (`need_to_snapshot`; tests
 /// may write one a receiver judges invalid). `write_snapshot`'s check, so what a
 /// purge-on-replace cover, the compaction trigger and an owed re-snapshot ask.
 pub(crate) fn may_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ts: Ts) -> Result<MayWrite> {
     let (me, skip) = (tx.core.tid(), tx.core.faults.skip_writer_rules);
-    may_snapshot_by(tx, tid, ak, need_to_snapshot(ak, memory, skip), |st| crate::engine::write::role_of(st, &me, tid, ts))
+    may_snapshot_by(tx, tid, need_to_snapshot(ak, memory, skip), |st| crate::engine::write::role_of(st, &me, tid, ts))
 }
 
 /// `may_snapshot` as a verdict reads it (`replace::judge`): the role on the current grants at the
@@ -992,7 +972,7 @@ pub(crate) fn may_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ts
 /// write's own check at its stamp keeps the last word.
 pub(crate) fn may_snapshot_now<R: Reads + ?Sized>(r: &mut R, tid: &Tid, ak: &Ak, memory: bool, skip: bool) -> Result<MayWrite> {
     let me = r.st().tid();
-    may_snapshot_by(r, tid, ak, need_to_snapshot(ak, memory, skip), |st| st.role_now(me, tid))
+    may_snapshot_by(r, tid, need_to_snapshot(ak, memory, skip), |st| st.role_now(me, tid))
 }
 
 /// Whether the role and the thing let this node write a
@@ -1008,10 +988,10 @@ fn need_to_snapshot(ak: &Ak, memory: bool, skip: bool) -> Option<osis_base::Role
     (!(skip && memory)).then(|| crate::engine::write::required_role(ak.as_str()))
 }
 
-/// The one rule of `may_snapshot`: what it waits for (`snapshot_waits`), then the role `need`
+/// The one rule of `may_snapshot`: what it waits for (`write::may_write_held`), then the role `need`
 /// against this node's, as `role` reads it.
-fn may_snapshot_by<R: Reads + ?Sized>(r: &mut R, tid: &Tid, ak: &Ak, need: Option<osis_base::Role>, role: impl FnOnce(&State) -> Option<osis_base::Role>) -> Result<MayWrite> {
-    let held = snapshot_waits(r, tid, ak)?;
+fn may_snapshot_by<R: Reads + ?Sized>(r: &mut R, tid: &Tid, need: Option<osis_base::Role>, role: impl FnOnce(&State) -> Option<osis_base::Role>) -> Result<MayWrite> {
+    let held = crate::engine::write::may_write_held(r.st(), tid);
     if held == MayWrite::Later {
         return Ok(MayWrite::Later);
     }
@@ -1021,37 +1001,13 @@ fn may_snapshot_by<R: Reads + ?Sized>(r: &mut R, tid: &Tid, ak: &Ak, need: Optio
     Ok(held)
 }
 
-/// What a snapshot of `(tid, ak)` waits for among the held inputs, whatever the role: the thing takes
-/// writes here (`write::may_write_held`: setting, destruction, a fork pending). A thing whose snapshot
-/// may only `Later` waits (`Indexes::cover_waiting`) on this one rule, the may-write table's
-/// verdict (`replace::wake_covers`).
-pub(crate) fn snapshot_waits<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, _ak: &Ak) -> Result<MayWrite> {
-    Ok(crate::engine::write::may_write_held(tx.st(), tid))
-}
-
-/// `Engine::snapshot` in `tx` (`memory`: the aspect is ephemeral, `tx` in the memory class):
-/// a snapshot of `(tid, ak)` from this node's whole state, applied here.
-pub(crate) fn write_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool) -> Result<Option<CommitId>> {
-    snapshot_from_state(tx, tid, ak, memory, None, false)
-}
-
-/// A cover of `(tid, ak)` ending at `ends` (spec/history.md §4 Purge on replace: a cover lasts as
-/// long as what it covers): `write_snapshot` for a lasting one, else an expiring snapshot from
-/// this node's whole state as it reads just before then (`snapshot_state`), its tables claiming
-/// nothing (spec/crdt.md §8). One ending by the stamp it would carry is none (`None`): what it
-/// would cover has ended.
-pub(crate) fn write_cover(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ends: Option<u64>) -> Result<Option<CommitId>> {
-    snapshot_from_state(tx, tid, ak, memory, ends, false)
-}
-
-/// This node's own cover of durable `(tid, ak)` at a removal (spec/validity.md §1.7, Own
-/// cover): `write_snapshot` marked so (spec/wire.md §4 field 12).
-pub(crate) fn write_own_cover(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<CommitId>> {
-    snapshot_from_state(tx, tid, ak, false, None, true)
-}
-
-/// `write_snapshot`, ending at `ends` (`write_cover`), an own cover when `own_cover`.
-fn snapshot_from_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ends: Option<u64>, own_cover: bool) -> Result<Option<CommitId>> {
+/// Writes and applies a snapshot of `(tid, ak)` from this node's whole state (`memory`: the aspect
+/// is ephemeral, `tx` in the memory class). One ending at `ends` (spec/history.md §4 Purge on
+/// replace: a cover lasts as long as what it covers) is of the state as it reads just before then
+/// (`snapshot_state`), its tables claiming nothing (spec/crdt.md §8); none (`None`) where the stamp
+/// it would carry is past that: what it would cover has ended. `own_cover`: this node's own cover
+/// at a removal, marked so (spec/validity.md §1.7 Own cover, spec/wire.md §4 field 12).
+pub(crate) fn write_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ends: Option<u64>, own_cover: bool) -> Result<Option<CommitId>> {
     let (tid, ak) = (*tid, ak.clone());
     // what no write can show any more goes first, by one ordinary commit: its bodies die and the
     // snapshot does not carry it (spec/sync-compaction.md §1)
@@ -1096,7 +1052,7 @@ fn snapshot_from_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ends: 
 /// on the aspect (`held_sources`, spec/crdt.md §8: so a covered part stays reached by the
 /// snapshot covering its cover, while no source outlives the commits held), with the facts of
 /// the commits it carries, expiring at `expires` (an expiring snapshot, `write_expiring`), an own
-/// cover when `own_cover` (`write_own_cover`).
+/// cover when `own_cover` (`write_snapshot`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, ts: Ts, node: Tid, mut frontiers: Frontiers, mut absorbed: std::collections::BTreeMap<CommitId, Tid>, expires: Option<u64>, own_cover: bool) -> Result<CommitId> {
     let kind = Kind::Snapshot;
@@ -1159,7 +1115,7 @@ impl Engine {
             if memory {
                 tx.set_memory();
             }
-            write_snapshot(tx, &tid, &ak, memory)
+            write_snapshot(tx, &tid, &ak, memory, None, false)
         })
     }
 
@@ -1183,7 +1139,7 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
-    use super::Spans;
+    use super::Carried;
     use osis_crdt::{Session, Source};
 
     // spec/validity.md §2.4 Copies: a snapshot carries exactly the commits whose counters meet
@@ -1191,11 +1147,11 @@ mod tests {
     #[test]
     fn runs_keep_their_gaps() {
         let (a, b) = (Source::session(Session::from_bytes(&[1; 31])), Source::session(Session::from_bytes(&[2; 31])));
-        let s = Spans::of([(a.clone(), 5, 7), (a.clone(), 1, 3), (a.clone(), 3, 4), (a.clone(), 9, 10), (b.clone(), 4, 5), (a.clone(), 6, 9)]);
+        let s = Carried::of([(a.clone(), 5, 7), (a.clone(), 1, 3), (a.clone(), 3, 4), (a.clone(), 9, 10), (b.clone(), 4, 5), (a.clone(), 6, 9)]);
         assert_eq!(s.entries().map(|(x, lo, hi)| (x == &a, lo, hi)).collect::<Vec<_>>(), [(true, 1, 4), (true, 5, 10), (false, 4, 5)]);
         for (lo, hi, want) in [(0, 1, false), (0, 2, true), (4, 5, false), (3, 5, true), (4, 6, true), (10, 20, false), (9, 10, true)] {
-            assert_eq!(s.meets(&a, lo, hi), want, "{lo}..{hi}");
+            assert_eq!(s.meets_run(&a, lo, hi), want, "{lo}..{hi}");
         }
-        assert!(!s.meets(&b, 3, 4) && s.meets(&b, 4, 5) && !s.meets(&b, 5, 6));
+        assert!(!s.meets_run(&b, 3, 4) && s.meets_run(&b, 4, 5) && !s.meets_run(&b, 5, 6));
     }
 }

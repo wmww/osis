@@ -121,13 +121,10 @@ fn schema_path(p: &[PathSeg]) -> Path {
 
 /// The root links the state holds under `path`, by content hash.
 fn held_links(state: Option<&Fragment>, path: &[PathSeg]) -> HashMap<[u8; 32], Link> {
-    by_hash(state.and_then(|f| f.at(path)).filter(|f| f.present()).and_then(|f| f.read()).as_slice())
-}
-
-/// The links inside `vs`, by content hash.
-fn by_hash(vs: &[Value]) -> HashMap<[u8; 32], Link> {
     let mut out = Vec::new();
-    vs.iter().for_each(|v| links_in(v, &mut out));
+    if let Some(v) = state.and_then(|f| f.at(path)).filter(|f| f.present()).and_then(|f| f.read()) {
+        links_in(&v, &mut out);
+    }
     out.into_iter().map(|l| (l.hash, l)).collect()
 }
 
@@ -143,62 +140,17 @@ fn op_type<'s>(schema: Option<&'s Schema>, ak: &str, path: &[PathSeg]) -> (&'s S
     (s, ty, text)
 }
 
-/// A list `edit` before its items are chunked (`list_edits`): base's items with their large
-/// parts as links by content hash (no blob written), whether chunking changes base or new, and
-/// where the edit resolves at base's own indices by those forms (`osis_crdt::edit_window`).
-/// The links the list lends the edit are those its read holds there (`window_links`), so a node
-/// holding the list in part resolves it from the pages there; else every link the list holds.
-#[derive(Clone, Debug)]
-pub(crate) struct ListEdit {
-    base: Vec<Value>,
-    pub(crate) large: bool,
-    pub(crate) win: Option<osis_crdt::EditWindow>,
-}
-
-impl ListEdit {
-    /// Base's length.
-    pub(crate) fn base_len(&self) -> usize {
-        self.base.len()
-    }
-}
-
 /// `v` chunked without writing blobs: a large value as the link (content hash) a write gives it.
 fn hashed(v: &Value, dedup: &Secret32) -> Result<Value> {
     Ok(osis_blob::chunk_value(&mut HashSink::new(dedup.clone()), LargeParams::FORMAT, v)?)
 }
 
-/// The `ListEdit` of each op that is a list `edit` (others `None`), large parts hashed under
-/// `dedup`.
-pub(crate) fn list_edits(ops: &[PathOp], schema: Option<&Schema>, ak: &str, dedup: &Secret32) -> Result<Vec<Option<ListEdit>>> {
-    let mut hash = |v: &Value, _: Option<&Link>| hashed(v, dedup);
-    let mut out = Vec::with_capacity(ops.len());
-    for op in ops {
-        let Op::Edit { base, new: new @ Value::List(_) } = &op.op else {
-            out.push(None);
-            continue;
-        };
-        let (s, ty, text) = op_type(schema, ak, &op.path);
-        if text {
-            out.push(None);
-            continue;
-        }
-        let (mut b, mut n) = (base.clone(), new.clone());
-        chunk_value(&mut b, s, &ty, None, &mut hash)?;
-        chunk_value(&mut n, s, &ty, None, &mut hash)?;
-        let large = b != *base || n != *new;
-        let (Value::List(b), Value::List(n)) = (b, n) else {
-            out.push(None);
-            continue;
-        };
-        let win = osis_crdt::edit_window(&b, &n);
-        out.push(Some(ListEdit { base: b, large, win }));
-    }
-    Ok(out)
-}
-
-/// `v` with every link reduced to its content hash.
-fn hash_only(v: &Value) -> Value {
-    map_links(v, &|l| Value::link(Link { hash: l.hash, blob: BlobId([0; 32]), suite: 0, key: [0; 32], salt: [0; 16] }))
+/// Whether `op` is a list `edit` whose base or new items hold large values: what those match is
+/// looked for in the whole list (`chunk_op`).
+pub(crate) fn edits_large(op: &PathOp, schema: Option<&Schema>, ak: &str) -> bool {
+    let Op::Edit { base, new: new @ Value::List(_) } = &op.op else { return false };
+    let (s, ty, text) = op_type(schema, ak, &op.path);
+    !text && [base, new].iter().any(|v| !large_positions(s, v, &ty).is_empty())
 }
 
 /// `v` with every link replaced by `f`'s value for it.
@@ -213,30 +165,13 @@ pub(crate) fn map_links(v: &Value, f: &dyn Fn(&Link) -> Value) -> Value {
     }
 }
 
-/// The links list `list` lends edit `e` by content hash: those of its elements at the edit's
-/// window when it has base's length and reads there as base does by content hash; `None` else
-/// (then every link it holds), or where something there is not loaded.
-pub(crate) fn window_links(list: &Fragment, e: &ListEdit) -> Option<HashMap<[u8; 32], Link>> {
-    let w = e.win?;
-    if list.visible_len()? != e.base.len() {
-        return None;
-    }
-    let dots = list.visible_range(w.lo..w.hi)?;
-    let Value::List(vals) = list.read_elems(&dots)? else { return None };
-    let base = e.base.get(w.lo..w.hi)?;
-    if vals.len() != base.len() || vals.iter().zip(base).any(|(v, b)| hash_only(v) != hash_only(b)) {
-        return None;
-    }
-    Some(by_hash(&vals))
-}
-
 /// Chunks the large positions of an op's value (untyped writes are classified as `any`);
 /// large values `state` holds at the positions a `set`/`replace` overwrites are reused. A list
-/// `edit` (`edit`: its `ListEdit`) chunks `new`'s items as an insert's, except that an item the
-/// list lends it (by content hash, `window_links`) keeps its link, and `base`'s items become
-/// links by content hash (`hash`: the value's place without writing blobs) so they match the
-/// list's read; at its window, base's and new's common items outside it take base's form.
-pub(crate) fn chunk_op(op: &mut PathOp, schema: Option<&Schema>, ak: &str, state: Option<&Fragment>, edit: Option<&ListEdit>, put: &mut Put<'_>, hash: &mut dyn FnMut(&Value) -> Result<Value>) -> Result<()> {
+/// `edit` chunks `new`'s items as an insert's, except that an item the list holds (by content
+/// hash) keeps its link, and `base`'s items become links by content hash (`hash`: the value's
+/// place without writing blobs) so they match the list's read.
+pub(crate) fn chunk_op(op: &mut PathOp, schema: Option<&Schema>, ak: &str, state: Option<&Fragment>, put: &mut Put<'_>, hash: &mut dyn FnMut(&Value) -> Result<Value>) -> Result<()> {
+    let whole = edits_large(op, schema, ak);
     let PathOp { path, op } = op;
     // large map keys on the path: the link the state holds for the key, else a new tree
     for i in 0..path.len() {
@@ -275,38 +210,12 @@ pub(crate) fn chunk_op(op: &mut PathOp, schema: Option<&Schema>, ak: &str, state
         }
         Op::Add(v) => chunk_value(v, s, &ty, None, put),
         // a list's (a text's edit holds strings)
-        Op::Edit { base, new } if !text && matches!(new, Value::List(_)) => {
-            if edit.is_some_and(|e| !e.large) {
-                return Ok(());
-            }
-            let at_win = edit.and_then(|e| Some((e.win?, window_links(&state?.at(path)?, e)?)));
-            let held = match &at_win {
-                Some((_, h)) => h.clone(),
-                None => held_links(state, path),
-            };
+        Op::Edit { base, new } if whole => {
+            let held = held_links(state, path);
             chunk_value(base, s, &ty, None, &mut |v, _| match hash(v)? {
                 Value::Link(l) => Ok(Value::link(held.get(&l.hash).copied().unwrap_or(*l))),
                 small => Ok(small),
             })?;
-            // the common items outside the window as base's (what the list there lends, or the
-            // content hash: never written, only matched)
-            if let (Some((w, _)), Value::List(b), Value::List(n)) = (&at_win, &*base, &mut *new) {
-                let (bl, nl) = (b.len(), n.len());
-                for (j, x) in n.iter_mut().enumerate() {
-                    let i = if j < w.pre {
-                        j
-                    } else if j + w.suf >= nl {
-                        j + bl - nl
-                    } else {
-                        continue;
-                    };
-                    if !(w.lo..w.hi).contains(&i)
-                        && let Some(v) = b.get(i)
-                    {
-                        *x = v.clone();
-                    }
-                }
-            }
             // an item twice in `new` gets one tree; hashing first costs one more pass over the
             // items not held, and spares writing the (usually many) unchanged ones
             let mut made: HashMap<[u8; 32], Value> = HashMap::new();
@@ -359,7 +268,7 @@ pub(crate) fn lookup_form(v: &Value, dedup: &Secret32) -> Result<Value> {
 /// written afresh). Returns the blobs written (reused ones are not). `fresh`: blobs never
 /// reused.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn chunk_ops(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, ops: &mut [PathOp], edits: &[Option<ListEdit>], schema: Option<&Schema>, framing: &Framing, fresh: &BTreeSet<BlobId>) -> Result<Vec<BlobId>> {
+pub(crate) fn chunk_ops(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, ops: &mut [PathOp], schema: Option<&Schema>, framing: &Framing, fresh: &BTreeSet<BlobId>) -> Result<Vec<BlobId>> {
     // what the ops address is loaded (`commit_in`)
     tx.load_lazy(tid, ak)?;
     let state = tx.core.states.get(&(*tid, ak.clone())).and_then(Option::as_ref);
@@ -385,8 +294,8 @@ pub(crate) fn chunk_ops(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, ops: &mut [PathOp],
         Ok(out)
     };
     let mut hash = |v: &Value| hashed(v, &framing.dedup);
-    for (i, op) in ops.iter_mut().enumerate() {
-        chunk_op(op, schema, ak.as_str(), state, edits.get(i).and_then(Option::as_ref), &mut put, &mut hash)?;
+    for op in ops {
+        chunk_op(op, schema, ak.as_str(), state, &mut put, &mut hash)?;
     }
     Ok(written)
 }
@@ -646,13 +555,13 @@ impl Engine {
                 continue;
             }
             // judged with no commit pending on the aspect (spec/sync-store.md §1), and only
-            // while a snapshot of it would not wait (`snapshot_waits`: every write it would carry
+            // while a snapshot of it would not wait (`write::may_write_held`: every write it would carry
             // may go now). It writes the live value alone,
             // where that value's tree reaches a lost blob (`relink_field`): current state, so
             // the floor clause binds it not; a blob only replaced versions reach is never written
             // (`a_repair_after_a_grant_without_history_passes_on_live_state_alone`)
             let k = (tid, ak.clone());
-            if self.read(|tx| Ok(pending_on(tx, &k.0, &k.1)? || crate::retention::snapshot::snapshot_waits(tx, &k.0, &k.1)? != crate::engine::write::MayWrite::Yes))? {
+            if self.read(|tx| Ok(pending_on(tx, &k.0, &k.1)? || crate::engine::write::may_write_held(tx.core, &k.0) != crate::engine::write::MayWrite::Yes))? {
                 continue;
             }
             // one field failing (a blob not held, a value too large) leaves the others

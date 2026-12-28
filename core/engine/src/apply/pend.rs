@@ -132,7 +132,7 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
     if j.drifts(h.ts) {
         head.push(Reason::Drift);
     }
-    head.extend(j.basis_wait(id, &h).map(Reason::Basis));
+    head.extend(j.basis_wait(id, &h));
     if let Some(Reason::Ungranted(lacks)) = j.pending(id).filter(|_| meta.is_none()) {
         head.push(Reason::Ungranted(j.st().timelines().could_at(lacks.iter().map(|x| x.0).collect())));
     }

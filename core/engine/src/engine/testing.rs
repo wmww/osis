@@ -468,7 +468,7 @@ impl Engine {
                 .filter(|(c, r)| {
                     let local = match r {
                         Reason::Drift | Reason::Fault | Reason::Parked | Reason::Outside(_) => true,
-                        Reason::Basis(_) | Reason::Ungranted(_) | Reason::MissingChain(_) | Reason::UnknownCreated(_) | Reason::WaitBlobs | Reason::Unexamined => false,
+                        Reason::Basis { .. } | Reason::Ungranted(_) | Reason::MissingChain(_) | Reason::UnknownCreated(_) | Reason::WaitBlobs | Reason::Unexamined => false,
                     };
                     let carried = j.st().ix.carriers.contains_key(c) || crate::apply::carriers::in_memory_lane(&mut j, c);
                     !(local && carried)
