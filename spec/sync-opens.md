@@ -32,7 +32,7 @@
   1. The dialer sends Seek: a tag for each name it looks for there, those known with the transport key it dialed or, where none is or on the LAN (spec/sync-transport.md §4), all it knows.
   2. The listener answers Found with the first tag that is of one of its own names, and a proof of that name's actor; or with none, on which the dialer closes.
   3. The dialer sends Prove: a proof of one actor (Whom to show), with its own node name for it. The name is its sender's word: it only finds records and pairs.
-- **Whom to show**: a dialer redeeming a link found at a peer of that link shows L, and one following a locator the actor it redeems it as. Any other checks that the listener's proof stands and shows an actor I of its own that is granted a role on a thing whose grants name the listener's actor J too, J being none of its own, but none that joins the side of another such actor (§3 Sides), and that is on no connection to that name yet. With none to show it closes.
+- **Whom to show**: a dialer redeeming a link found at a peer of that link shows L, and one following a locator the actor it redeems it as. Any other checks that the listener's proof stands and shows an actor I of its own, J being the listener's and none of its own, where on a thing whose grants name J I is granted a role too, or which the node reads by the public's grant alone and is of I's side (§4 Of a side); but none that joins the side of another such actor (§3 Sides), and that is on no connection to that name yet. With none to show it closes.
   - Where the listener's proof is by keys the dialer does not know as J's, or by replaced ones, the dialer shows nobody yet and sends NoRecord (§5). There whoever lacks J's newest keys takes J's key unit from the other (§4 Naming). Once the proof stands the dialer goes on as above.
 - **One actor**: a side never shows a second one on a connection. When its actor's keys change it sends Prove again, which replaces its earlier proof.
 
@@ -57,6 +57,7 @@ A unit is **shared** on a connection while both sides name it in fitting classes
   | **store** | the kept unit of each thing it keeps in a blind store | a peer whose side has sync or above there |
   | **wanted** | the thing unit of each thing it wants (spec/sync-set.md §2 Wanted) | every peer |
   | **open** | the key unit of each actor that a thing's grants name | a peer to which it names that thing as reader or store; as wanted, only in answer |
+  | **open** | the key unit of each of a thing's own actors (spec/actors.md §7) | a peer to which it names that thing's thing unit: a store told of it beside the thing would learn whose actor it is |
   | **open** | the key unit of the actor it shows | every peer |
   | **open** | the key unit of the actor the peer shows, by any keys that actor has had | that peer, where the grants of a thing of this side name that actor, or this side sought its name |
 

@@ -11,20 +11,20 @@ fn l(n: u8) -> osis_blob::Unit {
     osis_blob::Unit::kept(Tid::from_bytes([n; 24]))
 }
 
-// a record is found by its peer's node root alone (spec/sync-opens.md §5)
+// a record is found by whom it is of alone (spec/sync-opens.md §5)
 #[test]
-fn a_record_is_found_by_its_peers_node_root() {
+fn a_record_is_found_by_whom_it_is_of() {
     let (_d, mut rng, mut s) = fresh(cfg());
     let id = create(&mut s, &mut rng, 1, 2);
     let mut t = s.transaction(&mut rng).unwrap();
-    assert_eq!(t.record(&id).unwrap().map(|r| r.node), Some(tid(2)));
-    assert_eq!(t.records_of(&tid(2)).unwrap().iter().map(|r| r.id).collect::<Vec<_>>(), [id]);
-    assert!(t.records_of(&tid(3)).unwrap().is_empty());
+    assert_eq!(t.record(&id).unwrap().map(|r| r.of), Some([2; 32]));
+    assert_eq!(t.records_of(&[2; 32]).unwrap().iter().map(|r| r.id).collect::<Vec<_>>(), [id]);
+    assert!(t.records_of(&[3; 32]).unwrap().is_empty());
 }
 
 fn create(s: &mut Store, rng: &mut SeededRng, r: u8, thing: u8) -> RecordId {
     let mut t = s.transaction(rng).unwrap();
-    let id = t.record_create([r; 32], &tid(thing)).unwrap();
+    let id = t.record_create([r; 32], &[thing; 32]).unwrap();
     t.commit().unwrap();
     id
 }
@@ -89,7 +89,7 @@ fn eviction_drops_the_least_recently_used_not_in_use_whole() {
     assert!(t.record(&a).unwrap().is_none(), "the least recently used not in use goes");
     assert!(t.record(&c).unwrap().is_some(), "a record in use stays");
     assert!(t.record(&b).unwrap().is_some());
-    assert!(t.records_of(&tid(1)).unwrap().is_empty(), "with its thing rows");
+    assert!(t.records_of(&[1; 32]).unwrap().is_empty(), "with its thing rows");
     assert!(t.record_tag_rows(&a, b'm').unwrap().is_empty() && t.record_wide_rows(&a, b'F').unwrap().is_empty(), "and its rows");
     assert!(t.records_with_row(&l(1), b'm', b"", 10).unwrap().is_empty(), "and their index");
     assert!(t.records_total().unwrap() < total - 1000);
@@ -108,11 +108,11 @@ fn a_copied_or_restored_store_keeps_its_records_as_of_the_copy() {
     let copy = d.copy();
     let mut t = s.transaction(&mut rng).unwrap();
     t.record_put_wide_row(&a, b'c', b"", b"later".to_vec()).unwrap();
-    let b = t.record_create([2; 32], &tid(1)).unwrap();
+    let b = t.record_create([2; 32], &[1; 32]).unwrap();
     t.commit().unwrap();
     let mut c = reopen(&copy);
     let mut t = c.transaction(&mut rng).unwrap();
-    let held = t.records_of(&tid(1)).unwrap();
+    let held = t.records_of(&[1; 32]).unwrap();
     assert_eq!(held.len(), 1, "the record made after the copy is not in it");
     assert_eq!(held[0].r, [1; 32], "the pair key is the copy's own, as it was");
     assert_eq!(t.record_get_wide_row(&a, b'c', b"").unwrap(), None, "and its rows as of the copy");

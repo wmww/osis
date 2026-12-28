@@ -21,7 +21,7 @@
 - **Entry**: a blob held under a unit in a node's store, with the wrap that gives its key and, where it has one, a stamp. To **log** an entry is to write it in the node's own store. A peer **pulls** what it lacks; an entry is **held at** a peer when this node knows it there (spec/sync-judgement.md §4 `known`).
 - **Role entry**: an entry that every node holding its unit can open: the thing's role commits and creation record (spec/sync-store.md §2).
 - **Peer**: a node this node has a connection to. A **source** of unit S: a peer sharing S on a connection up now.
-- **Writer** of a unit: a node whose role on the unit's thing is write or above. It **stamps** entries for the nodes that cannot read them (spec/sync-store.md §4).
+- **Writer** of a unit: a node one of whose actors has write or above on the unit's thing. It **stamps** entries for the nodes that cannot read them (spec/sync-store.md §4).
 
 ## 2. One kind of node
 - Whether a node reads data is a property of the pair (node, thing), never of the node. No node is a server, relay or home by kind, and every feature works without one and without internet.
@@ -35,7 +35,7 @@
 - **Work in proportion to change**: every rule is driven by events (an entry, key, grant, closure or connection change), and each event re-judges only what it touches. Nothing re-derives a whole unit, store or connection on a timer; an idle node does no work per unit.
 
 ## 3. Holdings
-A node holds thing T by its role on T, read from T's grants (spec/sync-set.md §2):
+A node holds thing T by the best role T's grants give an actor of its own (spec/sync-opens.md §2) or the public (spec/sync-set.md §2):
 - **Read**, at read or above, whether or not it can open T's keys yet. It holds T's thing unit and judges every entry of it by the full rules (spec/sync-judgement.md §3-§5). While it serves a blind store of T it holds T's kept unit too.
 - **Kept in a blind store**, at sync. It holds T's kept unit and judges only T's grants, its actors' keys and signatures (spec/sync-judgement.md §6).
 
