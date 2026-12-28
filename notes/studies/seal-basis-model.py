@@ -15,19 +15,28 @@ STRIP    no       spent parts stay
 REACH    held     the units of actors are synced by the grants held
          pending  ... and by those of a commit that pends
 
+LEFT     back     an actor is left out while its keys lead back to an old key, by the parts held
+         known    ... in a loop, while a key of it was made not knowing a revoke held on a thing of the loop; such a key is due
+         both     ... for either
+         grants   ... knowing the grants that make the loop too
+         asked, gasked   both and grants, such a key due where its thing lacks a seal in the loop
+         idle, gidle   both and grants, such a key not due for it
+
 `Told`, `Any`: as in core/test/tla/told_of.py. `Pends`: an honest node cannot take what another honest one holds.
 `Bounded`: no rest though nodes hear before they write; `Early`: none where they write before.
 
-    python3 seal-basis-model.py [STATES]   every world, about 4 minutes
-    python3 seal-basis-model.py TAKE UNHEARD STRIP REACH WORLD [STATES]   the failures, step by step
+    python3 seal-basis-model.py [STATES]   every world, or those WORLDS names; 10 minutes at 6000
+    python3 seal-basis-model.py TAKE UNHEARD STRIP REACH LEFT WORLD [STATES]   the failures, step by step
 """
+import os
 import random
 import sys
 from functools import lru_cache
 
-TAKE, UNHEARD, STRIP, REACH = "whole", "old", "loops", "pending"
-OPTS = ("TAKE", "UNHEARD", "STRIP", "REACH")
-BY_ID, SEEN = [], {}
+TAKE, UNHEARD, STRIP, REACH = "whole", "old", "any", "pending"
+LEFT = "gasked"
+OPTS = ("TAKE", "UNHEARD", "STRIP", "REACH", "LEFT")
+BY_ID, SEEN, THINGS = [], {}, set()
 
 
 class C:
@@ -64,6 +73,7 @@ def closure(c):
 class View:
     def __init__(self, st):
         self.st = held, gone, side = st
+        self.stales = {}
         every = self.every = [BY_ID[c] for c in sorted(held)]
         lost = {c.id for c in every for d in every if c.on == d.on and d.by in c.takes and c.by in d.takes
                 and c.id not in d.held and d.id not in c.held and c.by != side} if side else set()
@@ -117,6 +127,22 @@ class View:
                         seen.add(a); go.append(a)
         return seen
 
+    def below(self, t):
+        """The things that read `t`, directly or through others."""
+        seen, go = set(), [t]
+        while go:
+            for a in self.readers.get(go.pop(), ()):
+                if a in THINGS and a not in seen: seen.add(a); go.append(a)
+        return seen
+
+    def stale(self, t):
+        """The current keys of `t` made not knowing a revoke held on a thing in a loop with it."""
+        if t not in self.stales:
+            loop = {x for x in self.below(t) if t in self.below(x)}
+            turns = {c.id for c in self.every if c.id not in self.fell and c.on in loop | {t} and (c.takes or c.closes or LEFT in ("grants", "gidle", "gasked") and c.by != "init" and c.gives & (loop | {t}))} if loop else set()
+            self.stales[t] = {k for k in self.current(t) if not turns <= closure(k)}
+        return self.stales[t]
+
     def reads(self, who, t):
         seen, go = {t}, [t]
         while go:
@@ -149,20 +175,24 @@ def told_to(cid):
 def writes(w, v, n, t): return n in w["writes"].get(t, ()) and n in v.readers.get(t, ())
 
 
-def seal(w, v, t, a, k):
+def seal(w, v, t, a, k, revokes=False):
     if a not in w["things"]: return frozenset()
     to = v.current(a)
-    if not to or any(BY_ID[j].on == t and (k is None or j not in v.current(t)) for j in v.walk(to)): return None
+    if LEFT != "back" and t in v.below(a) and (revokes or v.stale(a)): return None
+    if not to or LEFT != "known" and any(BY_ID[j].on == t and (k is None or j not in v.current(t)) for j in v.walk(to)): return None
     return to
 
 
 def walked(w, v, readers):
+    if LEFT != "back":
+        on = {a for a in readers if a in w["things"]}
+        return on.union(*(v.below(a) for a in on))
     ks = {j for a in readers if a in w["things"] for j in v.current(a)}
     return {a for a in readers if a in w["things"]} | {BY_ID[j].on for j in v.walk(ks)}
 
 
-def rotation(w, v, t, readers):
-    s = [(None, a, to) for a in sorted(readers) for to in [seal(w, v, t, a, None)] if to is not None]
+def rotation(w, v, t, readers, revokes=False):
+    s = [(None, a, to) for a in sorted(readers) for to in [seal(w, v, t, a, None, revokes)] if to is not None]
     marks = {a for c in v.every for a in c.gives if c.on == t and a in v.closed}
     return dict(key=True, over=v.current(t), seals=s, marks=marks, walked=walked(w, v, readers) | marks)
 
@@ -174,6 +204,8 @@ def due(w, v, n, t, passed):
     if not writes(w, v, n, t): return False
     cur, rs = v.current(t), v.readers.get(t, ())
     if not cur or not cur <= mine(n, v.st): return True
+    if LEFT in ("known", "both", "grants") and v.stale(t): return True
+    if LEFT in ("asked", "gasked") and v.stale(t) and any(t in v.readers.get(y, ()) and not any(a == t for a, _ in v.seals.get(k, ())) for y in v.below(t) if t in v.below(y) for k in v.current(y)): return True
     for k in cur:
         if BY_ID[k].by != "init" and not v.reads(BY_ID[k].by, t): return True
         for a, to in v.seals.get(k, ()):
@@ -212,7 +244,7 @@ def event(w, n, st, e):
         s = [(k, a, to) for k in sorted(v.current(t) & mine(n, st)) for to in [seal(w, v, t, a, k)] if to is not None]
         return commit(t, n, st, gives=[a], seals=s, walked=walked(w, v, {a}))
     if not set(a) <= v.readers.get(t, set()): return None
-    return commit(t, n, st, takes=a, **rotation(w, v, t, v.readers[t] - set(a)))
+    return commit(t, n, st, takes=a, **rotation(w, v, t, v.readers[t] - set(a), True))
 
 
 def leak(w, c, knows):
@@ -288,6 +320,14 @@ def with_what_spent(st, cid, source):
     return out
 
 
+def whole(st, cid): return settle((st[0], st[1] - {cid}, st[2]))
+
+
+def fetched(st, source):
+    """The parts `st` lacks that `source` still has, and that are not spent by what `st` holds."""
+    return [c for c in sorted(st[1] & source[0] - source[1]) if c not in whole(st, c)[1]]
+
+
 def add_all(st, cids, gone): return settle((st[0] | cids, st[1] | (cids & gone), st[2]))
 
 
@@ -303,6 +343,8 @@ def steps(w, s, honest_only=False):
             for e in left:
                 if w["events"][e][0] == n and (c := event(w, n, held[i], w["events"][e])):
                     yield i, (c if isinstance(c, C) else None), (c if isinstance(c, str) else None), left - {e}, f"{n}: {w['events'][e][1:]}"
+        for h in held:
+            for cid in fetched(held[i], h): yield i, BY_ID[cid], ("part",), left, f"{n} hears the parts of"
         for cid in sorted(pool - held[i][0]):
             if True:
                 # whole or without its spent parts, as some node has it
@@ -315,6 +357,7 @@ def steps(w, s, honest_only=False):
 def after(s, i, c, side, left, why):
     held, _, pool = s
     st = held[i]
+    if side == ("part",): return held[:i] + (whole(st, c.id),) + held[i + 1:], left, pool
     if isinstance(side, tuple): return held[:i] + (add_all(st, *map(frozenset, side)),) + held[i + 1:], left, pool
     st = settle((st[0], st[1], side)) if side else add(st, c.id, why.endswith("header of"))
     return held[:i] + (st,) + held[i + 1:], left, pool | ({c.id} if c else set())
@@ -330,12 +373,13 @@ def rest(w, s, here, how, rng, cap):
     """Those of index `here` act and share, one step at a time, till nothing is left to do: the state, or why not."""
     made, passed = 0, False
     held, left, pool = list(s[0]), s[1], s[2]
-    for _ in range(4000):
+    for _ in range(1200):
         opts = []
         for i in here:
             c = act(w, w["nodes"][i], held[i], passed)
             if c: opts.append((0, i, c, False))
             for j in here:
+                opts += [(1, i, BY_ID[cid], None) for cid in fetched(held[i], held[j])]
                 for cid in sorted(held[j][0] - held[i][0]):
                     x = with_what_spent(held[i], cid, held[j])
                     if x == {cid} and takes_(w, w["nodes"][i], held[i], cid, held[j][0], cid in held[j][1]): opts.append((1, i, BY_ID[cid], cid in held[j][1]))
@@ -355,6 +399,7 @@ def rest(w, s, here, how, rng, cap):
         else: do = [rng.choice(opts)]
         for k, i, c, g in do:
             if k == 0: made += 1
+            if g is None: held[i] = whole(held[i], c.id); continue
             if isinstance(g, tuple): held[i] = add_all(held[i], *g); continue
             if c.id not in held[i][0] and (k == 0 or takes_(w, w["nodes"][i], held[i], c.id, frozenset().union(*(held[j][0] for j in here)), g)): held[i] = add(held[i], c.id, g)
         if made > cap: return None, made
@@ -365,7 +410,7 @@ def start(w):
     held, keys = {n: frozenset() for n in w["nodes"]}, {}
     for t in w["things"]:
         c = commit(t, "init", (frozenset(), frozenset(), None), gives=w["reads"][t], key=True,
-                   seals=[(None, a, frozenset([keys[a]] if a in keys else [])) for a in w["reads"][t]])
+                   seals=[(None, a, frozenset([keys[a]] if a in keys else [])) for a in w["reads"][t] if (t, a) not in w.get("lacks", ())])
         keys[t] = c.id
     v = view((frozenset(keys.values()), frozenset(), None))
     for n in w["nodes"]:
@@ -401,7 +446,7 @@ def judge(w, s, fail, rng, tries, cap):
 
 
 def explore(w, most=20_000, seed=0, every=7):
-    reset(); rng = random.Random(seed)
+    reset(); rng = random.Random(seed); THINGS.clear(); THINGS.update(w["things"])
     s0 = start(w); seen, go, found = {s0: None}, [s0], {}
 
     def fail(kind, why, s):
@@ -469,6 +514,17 @@ W = {
     # H writes T and M: a rotation of M shown to whom it likes, and hostile names and seals on T
     "junk": world("MT", {"M": "DHR", "T": ["B", "D", "H", "M", "X"]}, {"M": "DH", "T": "DBH"}, [("H", "take", "M", "R"), ("H", "junk", "T", None), ("B", "take", "T", "X")], 8, removed="X", liars="H"),
     "false": world("MT", {"M": "DR", "T": ["B", "D", "H", "M"]}, {"M": "D", "T": "DBH"}, [("H", "false", "T", "M"), ("D", "take", "T", "H")], 8, removed="H", readers="R", liars="H"),
+    # a revoke before the loop is closed; D writes both, W writes M alone
+    "old": world("MT", {"M": "DW", "T": ["A", "B", "D", "M"]}, {"M": "DW", "T": "DB"}, [("D", "take", "T", "A"), ("D", "give", "M", "T")]),
+    # W writes M and has no seal of its key: it makes one, with no revoke about
+    "locked": world("MT", {"M": "DW", "T": ["B", "D", "M"]}, {"M": "DW", "T": "DB"}, [("D", "give", "M", "T")], lacks={("M", "W")}),
+    # revokes apart on both things of the loop, by who writes one alone
+    "both-revoke": world("MT", {"M": ["D", "W", "X"], "T": ["A", "B", "D", "M"]}, {"M": "DW", "T": "DB"}, [("D", "give", "M", "T"), ("B", "take", "T", "A"), ("W", "take", "M", "X")], removed="AX", holds={"W": "M", "B": "T"}),
+    "ring3-both": world("NMT", {"N": ["D", "V", "Y"], "M": ["D", "W", "N"], "T": ["A", "B", "D", "M"]}, {"N": "DV", "M": "DW", "T": "DB"}, [("D", "give", "N", "T"), ("B", "take", "T", "A"), ("V", "take", "N", "Y")], removed="AY", holds={"W": "M", "B": "T", "V": "N"}),
+    # ... R reads each through the other alone
+    "both-through": world("MT", {"M": ["D", "W", "X", "R"], "T": ["A", "B", "D", "M"]}, {"M": "W", "T": "B"}, [("W", "give", "M", "T"), ("B", "take", "T", "A"), ("W", "take", "M", "X")], removed="AX", holds={"W": "MT", "B": "MT", "R": "MT", "D": "MT"}, readers="R"),
+    # the loop is opened beside a revoke
+    "open": world("MT", {"M": "DR", "T": ["A", "B", "D", "M"]}, {"M": "D", "T": "DB"}, [("D", "give", "M", "T"), ("B", "take", "T", "A"), ("D", "take", "M", "T")], readers="R"),
     # H names on T a commit of Z, that B holds and D does not
     "far": world("ZT", {"Z": "BH", "T": ["A", "B", "D", "H"]}, {"Z": "BH", "T": "DBH"}, [("H", "far", "T", "Z"), ("B", "take", "T", "A")], 8, liars="H"),
 }
@@ -476,25 +532,25 @@ W = {
 
 def cell(x):
     globals().update(zip(OPTS, x))
-    name, most = x[4:]
+    name, most = x[5:]
     found, n, whole = explore(W[name], most)
     return " ".join(sorted(found)) + f" {n}{'' if whole else '+'}"
 
 
 def main():
-    if len(sys.argv) >= 6:
-        globals().update(zip(OPTS, sys.argv[1:5]))
-        found, n, _ = explore(W[sys.argv[5]], int(sys.argv[6]) if len(sys.argv) > 6 else 6000)
+    if len(sys.argv) >= 7:
+        globals().update(zip(OPTS, sys.argv[1:6]))
+        found, n, _ = explore(W[sys.argv[6]], int(sys.argv[7]) if len(sys.argv) > 7 else 6000)
         for k, st in found.items(): print(k, *st, sep="\n    ")
         print(n); return
     from multiprocessing import get_context
     most = int(sys.argv[1]) if len(sys.argv) > 1 else 5000
-    ways = [("own", "wait", "any", "pending"), ("whole", "old", "no", "pending"), ("whole", "old", "any", "pending"), ("whole", "void", "loops", "pending"), ("whole", "old", "loops", "pending"),
-            ("whole", "old", "no", "held"), ("loose", "old", "no", "pending")]
-    jobs = [(*w, n, most) for n in W for w in ways]
+    ways = [("whole", "old", "any", "pending", x) for x in ("back", "gasked")]
+    names = os.environ.get("WORLDS", "").split() or list(W)
+    jobs = [(*w, n, most) for n in names for w in ways]
     with get_context("fork").Pool(6, maxtasksperchild=1) as p: out = dict(zip(jobs, p.imap(cell, jobs, chunksize=1)))
     print("| world |", " | ".join("-".join(w) for w in ways), "|")
-    for n in W: print("|", n, "|", " | ".join(out[(*w, n, most)] for w in ways), "|", flush=True)
+    for n in names: print("|", n, "|", " | ".join(out[(*w, n, most)] for w in ways), "|", flush=True)
 
 
 if __name__ == "__main__": main()
