@@ -68,7 +68,7 @@ pub(crate) mod tag {
     pub(crate) const STAND: u8 = b's';
     pub(crate) const SEEN: u8 = b'd';
     // opens (`opens::records`): the record's own state and position (record-wide); a unit it shares; a
-    // statement whose answer is unread (record-wide, by unit name); per permissions unit this side's class, and the
+    // statement whose answer is unread (record-wide, by unit name); per key unit this side's class, and the
     // addresses the peer did (record-wide, by name); what the peer was last shown of a thing; a unit the
     // peer says it keeps in a blind store, or wants (record-wide, by name)
     pub(crate) const OPENS: u8 = b'R';

@@ -45,7 +45,7 @@ impl Life {
     /// seed went is followed no more once it settles owing nothing.
     pub fn settle(&mut self, engine: &mut Engine) -> Result<bool> {
         if !self.links.due().is_empty()
-            && let Some((_, ks)) = self.links.try_settle(&(), || engine.held_links().isolate().map(|v| v.map(|v| v.iter().map(|h| h.actor).collect()).unwrap_or_default()))?
+            && let Some((_, ks)) = self.links.try_settle(&(), || engine.held_links().isolate().map(|v| v.map(|v| v.iter().map(|h| h.l).collect()).unwrap_or_default()))?
         {
             for k in ks {
                 if !self.ends.wants(&k) {
@@ -59,7 +59,7 @@ impl Life {
                 Some((_, Some(true))) => acted |= engine.end_link(&k).isolate()?.is_some(),
                 // the pass it waits for is asked for in this step: nothing else may come to wake the node
                 Some((_, Some(false))) => acted = true,
-                Some(_) if !engine.held_links().isolate()?.is_some_and(|v| v.iter().any(|h| h.actor == k)) => self.ends.unwant(&k),
+                Some(_) if !engine.held_links().isolate()?.is_some_and(|v| v.iter().any(|h| h.l == k)) => self.ends.unwant(&k),
                 _ => {}
             }
         }

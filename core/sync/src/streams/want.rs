@@ -14,7 +14,7 @@
 
 use super::{Ctx, Rank, Streams, known::Row, pull::class};
 use crate::types::{Unit, opens};
-use osis_base::{Actor, BlobId, Tid};
+use osis_base::{BlobId, Tid};
 use osis_blob::{Stamp, Wrap};
 use osis_base::memo::{Effects, Feed, Stamped, Stamps, StampedSet};
 use osis_engine::sync::Holding;
@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Want {
     No,
-    /// Not judged yet: a role entry shown of its unit, or of a permissions unit its thing reaches, is still to come
+    /// Not judged yet: a role entry shown of its unit, or of a key unit of an actor its thing names, is still to come
     /// (spec/sync-store.md §3 Roles first).
     Wait,
     /// Its stamp is none the grants here give write: the sources showing it are told, and it is judged again
@@ -75,12 +75,12 @@ pub(super) struct Wants {
     ///
     /// Invariant: a write wakes those waiting on its grant alone, so no stranger sets what a write costs.
     refused: Stamped<(Unit, BlobId), Lacks>,
-    by_grant: BTreeMap<(Actor, Tid), BTreeSet<(Unit, BlobId)>>,
-    grants: Option<Feed<(Actor, Tid)>>,
+    by_grant: BTreeMap<(Tid, Tid), BTreeSet<(Unit, BlobId)>>,
+    grants: Option<Feed<(Tid, Tid)>>,
     pieces: Option<Feed<BlobId>>,
 }
 
-type Lacks = BTreeSet<(Actor, Tid)>;
+type Lacks = BTreeSet<(Tid, Tid)>;
 
 impl std::fmt::Debug for Wants {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -235,14 +235,14 @@ fn judge_one(ctx: &mut Ctx, roles_in: &mut dyn FnMut(&mut Ctx) -> bool, s: &Unit
     }
 }
 
-/// Whether a connection showing entry `b` of S has shown its role entries whole, those of S and of the permissions units its
+/// Whether a connection showing entry `b` of S has shown its role entries whole, those of S and of the key units its
 /// thing reaches, and each of them is here (spec/sync-store.md §3 Roles first).
 ///
 /// Invariant: a stamp is judged by the grants its source's own role entries make, so one of a writer revoked
 /// there is taken by nobody who was shown the revoke. An entry its sources do not give holds back nothing
 /// (`Wants::unplaced`), and a source that lists without end only what it shows.
 fn roles_in(ctx: &mut Ctx, at: &Roles, s: &Unit, b: &BlobId) -> bool {
-    let mut units = ctx.ground.permissions(s);
+    let mut units = ctx.ground.keys(s);
     units.push(*s);
     at.sharing.get(s).into_iter().flatten().any(|(c, src)| {
         let shows = |u: &Unit, b: &BlobId| at.known.knows(*src, u, b) || at.known.knows(crate::store::Source::Conn(*c), u, b);

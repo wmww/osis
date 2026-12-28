@@ -153,8 +153,8 @@ impl Live<'_, '_> {
         if !s.is_kept() || wrap.is_open() || !self.cx.engine.writes(&s.tid) {
             return Ok(None);
         }
-        let Some(w) = self.cx.engine.signs_as(&s.tid) else { return Ok(None) };
-        Stamp::sign(&w.key, w.by, &s.name(), b, wrap, self.cx.rng).map(Some).map_err(|_| crate::types::Error::Fault(crate::types::UNSIGNED))
+        let Some(w) = self.cx.engine.signs_on(&s.tid, None) else { return Ok(None) };
+        Stamp::sign(&w, &s.name(), b, wrap, self.cx.rng).map(Some).map_err(|_| crate::types::Error::Fault(crate::types::UNSIGNED))
     }
 
     /// Logs `m` as this node's own entry of S.
@@ -332,8 +332,8 @@ impl Ground for Live<'_, '_> {
     fn role_entry(&mut self, s: &Unit, c: &BodyId) -> bool {
         self.cx.engine.role_entry(s, c)
     }
-    fn permissions(&mut self, s: &Unit) -> Vec<Unit> {
-        self.cx.engine.permissions_of(&s.tid)
+    fn keys(&mut self, s: &Unit) -> Vec<Unit> {
+        self.cx.engine.keys_of(&s.tid).0
     }
     fn holdings_moved(&mut self) -> Vec<Unit> {
         match self.first(SYNCS) {
@@ -405,8 +405,8 @@ impl Ground for Live<'_, '_> {
         self.cx.engine.wrap_for(s, &e.blob, &e.wrap)
     }
     fn stamp(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
-        let (Some(e), Some(w)) = (self.cx.store.entry(s, b)?, self.cx.engine.signs_as(&s.tid)) else { return Ok(()) };
-        let stamp = Stamp::sign(&w.key, w.by, &s.name(), b, &e.wrap, self.cx.rng).map_err(|_| crate::types::Error::Fault(crate::types::UNSIGNED))?;
+        let (Some(e), Some(w)) = (self.cx.store.entry(s, b)?, self.cx.engine.signs_on(&s.tid, None)) else { return Ok(()) };
+        let stamp = Stamp::sign(&w, &s.name(), b, &e.wrap, self.cx.rng).map_err(|_| crate::types::Error::Fault(crate::types::UNSIGNED))?;
         self.cx.store.set_stamp(s, b, stamp)
     }
     fn own_tombstones(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BlobId>> {
@@ -546,9 +546,10 @@ impl Ground for Live<'_, '_> {
         Ok(())
     }
     fn delete(&mut self, conn: ConnId, s: &Unit, b: &BlobId, salt: Option<[u8; 16]>) -> Result<Option<RequestId>> {
-        let Some(w) = self.cx.engine.signs_as(&s.tid) else { return Ok(None) };
-        let Some((x, to)) = self.sessions.get_mut(conn).and_then(|x| x.binding().map(|b| b.said(!x.dialer)).map(|to| (x, to))) else { return Ok(None) };
-        let item = DeleteItem::sign(&w.key, (*w.by).clone(), &s.name(), &to, *b, salt, self.cx.rng).map_err(|_| crate::types::Error::Fault(crate::types::UNSIGNED))?;
+        // as an actor of this side there alone
+        let Some(w) = self.opens.own_side(conn).and_then(|side| self.cx.engine.signs_on(&s.tid, Some(side))) else { return Ok(None) };
+        let Some((x, to)) = self.sessions.get_mut(conn).and_then(|x| x.binding().map(|b| b.said(!x.dialer, w.by())).map(|to| (x, to))) else { return Ok(None) };
+        let item = DeleteItem::sign(&w, &s.name(), &to, *b, salt, self.cx.rng).map_err(|_| crate::types::Error::Fault(crate::types::UNSIGNED))?;
         Ok(Some(x.request(To::Read, Msg::Delete { id: 0, unit: s.name(), items: vec![item] })))
     }
     fn set_stand(&mut self, at: &Source, s: &Unit, c: &BodyId, stand: &Stand) -> Result<()> {
@@ -665,7 +666,7 @@ impl Ground for Live<'_, '_> {
     }
     fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Unit>> {
         let mut out = self.cx.engine.carrying(t).local()?;
-        out.extend(Some(Unit::permissions(*t)).filter(|u| self.cx.store.holding(u).is_some()));
+        out.extend(Some(Unit::keys(*t)).filter(|u| self.cx.store.holding(u).is_some()));
         Ok(out)
     }
     fn drop_blob(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
@@ -708,16 +709,16 @@ fn stand_key(c: &BodyId) -> Vec<u8> {
 }
 
 /// A peer's Delete on `conn` (spec/sync-store.md §6 Delete), each item judged by the grants held here
-/// (`Engine::deletes`) and answered.
+/// (`Engine::may_delete`) and answered.
 pub(super) fn take_delete(cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, conn: ConnId, id: RequestId, unit: &crate::types::UnitName, items: &[DeleteItem]) -> Result<()> {
-    let said = sessions.get(conn).and_then(|x| Some(x.binding()?.said(x.dialer)));
+    let at = sessions.get(conn).and_then(|x| Some((*x.binding()?, x.dialer)));
     let s = cx.store.unit_named(unit).filter(|s| opens.agreed(conn) && opens.member(conn, s).is_some());
     let codes = match s {
         None => vec![Code::UNKNOWN_UNIT; items.len()],
         Some(s) => {
             let engine = &*cx.engine;
-            let to = |k: &osis_crypto::VerifyingKey, d: &DeleteItem| said.as_ref().is_some_and(|to| d.verify(k, &s.name(), to).is_ok());
-            cx.store.take_delete(&s, items, &mut |d, stamp| engine.deletes(&s.tid, &d.by, stamp.map(|x| &*x.by)) && engine.along_key(&d.by).is_some_and(|k| to(&k, d)))?
+            let signed = |d: &DeleteItem| at.zip(engine.keys_named(&d.by)).is_some_and(|((b, listener), keys)| d.verify(&keys, &s.name(), &b.said(listener, &d.by)).is_ok());
+            cx.store.take_delete(&s, items, &mut |d, stamp| engine.may_delete(&s.tid, &d.by, stamp.map(|x| &*x.by)) && signed(d))?
         }
     };
     if let Some(x) = sessions.get_mut(conn) {

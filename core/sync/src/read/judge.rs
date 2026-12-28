@@ -739,7 +739,7 @@ pub(crate) fn toward(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId, at:
 }
 
 /// spec/sync-judgement.md §4 Role entries first: the source, not full, lacks a role entry this node judges S, or
-/// a permissions unit its thing reaches that the two share, must hold (not present there and not deleted there; one it refused
+/// a key unit of an actor its thing names that the two share, must hold (not present there and not deleted there; one it refused
 /// included), read from the own store and the source's stream, never from what was sent. So a body goes or comes
 /// back there only once what the judgement rests on is there, and the store judges a delete by the grants it was
 /// made by. `c` itself waits for no other copy of itself.
@@ -747,7 +747,7 @@ fn role_wait(g: &mut impl Ground, mine: &Mine, at: Source, full: bool, s: &Unit,
     if full {
         return Ok(false);
     }
-    let mut units = g.permissions(s);
+    let mut units = g.keys(s);
     units.retain(|u| g.source(u, &at).is_some());
     units.push(*s);
     for u in units {

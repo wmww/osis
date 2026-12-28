@@ -4,7 +4,7 @@
 use super::{Conn, Ctx, Due, Opens};
 use crate::types::{ConnId, RecordId, SourceClass, Unit};
 use osis_base::memo::Stamps;
-use osis_base::{Actor, CommitId, Tid};
+use osis_base::{CommitId, Tid};
 use osis_blob::Certificates;
 use osis_proto::Msg;
 use osis_proto::limits::REPLY_BUDGET;
@@ -108,7 +108,11 @@ impl Opens {
     pub(super) fn show_ended(&mut self, ctx: &mut Ctx, conn: ConnId) {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         for t in std::mem::take(&mut c.show.ended) {
-            let new: BTreeSet<CommitId> = ctx.holds.ended(&t, &c.proven).into_iter().filter(|w| c.show.told.insert(*w)).collect();
+            // nothing of a thing that is not of this side is told of
+            if ![Unit::thing(t), Unit::kept(t)].iter().any(|s| self.set.naming(s).is_some_and(|n| n.of_side(&c.sides.own))) {
+                continue;
+            }
+            let new: BTreeSet<CommitId> = ctx.holds.ended(&t, &c.sides.peer).into_iter().filter(|w| c.show.told.insert(*w)).collect();
             if !new.is_empty() {
                 for shown in pages(ctx.holds.shown(&new)) {
                     ctx.wire.push(conn, Msg::Ended { address: address(&t), shown });
@@ -148,7 +152,8 @@ impl Opens {
                 continue;
             }
             // once per grants: a peer that holds no such thing takes nothing of it
-            let given = ctx.holds.given(&t);
+            let Some(own) = self.conns.get(&conn).map(|c| c.sides.own.clone()) else { return };
+            let given = ctx.holds.given(&t, &own);
             let mark = osis_base::hash::hash(&given.iter().flat_map(|c| c.0).collect::<Vec<u8>>());
             let Some(r) = self.records.get_mut(&rid).filter(|r| !given.is_empty() && r.shown.get(&t) != Some(&mark)) else { continue };
             if self.conns.get_mut(&conn).is_none_or(|c| c.show.sent.insert(t, mark) == Some(mark)) {
@@ -178,12 +183,12 @@ impl Opens {
         }
     }
 
-    /// Whether `conn`'s peer, refusing T, is shown what gives this node its role there: T is held, the peer has
+    /// Whether `conn`'s peer, refusing T, is shown what gives this side its role there: T is held, each side has
     /// a role on it by more than the public, and the two share nothing of it.
     fn shows(&self, conn: ConnId, t: &Tid) -> bool {
         let Some(c) = self.conns.get(&conn) else { return false };
         [Unit::thing(*t), Unit::kept(*t)].iter().any(|s| {
-            self.set.naming(s).is_some_and(|n| matches!(n.class, SourceClass::Reader | SourceClass::Store) && c.actors.keys().any(|a| *a.actor() != Actor::PUBLIC && n.to.contains_key(a)))
+            self.set.naming(s).is_some_and(|n| matches!(n.class, SourceClass::Reader | SourceClass::Store) && [&c.sides.own, &c.sides.peer].iter().all(|side| side.keys().any(|a| !a.actor().is_public() && n.to.contains_key(a))))
         }) && !c.rec.is_some_and(|r| self.shares(r, t))
     }
 

@@ -88,8 +88,8 @@ struct Driver {
     /// What opens follows of the node, and leave.
     opens: crate::opens::holds::Fx,
     leave: crate::leave::Feeds,
-    /// What this node proves by signature, as last looked at.
-    proving: Proving,
+    /// Connections that end as nobody is to be met there until something changes.
+    useless: BTreeSet<ConnId>,
     /// What the client port's owner has to answer or forget (`Node::port`).
     port: Vec<PortEvent>,
     /// Outputs made outside a step (`Node::redeem`), carried out with the next step's.
@@ -107,24 +107,6 @@ struct Driver {
     delivering: BTreeSet<u64>,
     /// The things a held ephemeral part falls on (`Engine::fell_feed`).
     fell: Option<osis_base::memo::Feed<osis_base::Tid>>,
-}
-
-/// What this node proves by signature (`session::claims`), read again only as it moves.
-#[derive(Clone)]
-struct Proving(Effects<(), crate::session::Claims>);
-
-impl std::fmt::Debug for Proving {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Proving")
-    }
-}
-
-impl Default for Proving {
-    fn default() -> Proving {
-        let mut fx = Effects::new("driver: claims");
-        fx.want(());
-        Proving(fx)
-    }
 }
 
 /// The client port as the node's owner sees it (spec/wire.md §11.2 kinds 24-29): sync carries
@@ -310,7 +292,6 @@ impl Node {
         }
         if !self.engine.closed() {
             self.owe();
-            self.proving(&mut out);
             self.dial(&mut out);
             self.keep_or_close(&mut out);
             for c in self.driver.sessions.closing() {
@@ -508,7 +489,7 @@ impl Node {
         w
     }
 
-    /// Whether link K (a locator: its target) is being redeemed here (`redeem`): not joined
+    /// Whether the link of actor `k` (a locator: its target) is being redeemed here (`redeem`): not joined
     /// yet or the join not yet held at a source, and not ended or given up
     /// (`FOLLOW_LINK_MS`).
     pub fn redeeming(&self, k: &osis_base::Tid) -> bool {
@@ -574,27 +555,9 @@ impl Node {
             Input::Wrote => {
                 self.driver.dials.configure(&self.cfg.dial, self.mono);
             }
-            Input::Discovered { addr } => self.driver.dials.offer(Why::Discovered, addr, self.mono),
+            Input::Discovered { addr } => self.driver.dials.offer(Why::Discovered, None, addr, self.mono),
         }
         Ok(())
-    }
-
-    /// spec/sync-opens.md §2: on each connection where this node now holds a key actor it did not prove there, it proves
-    /// again. One it holds no more stands proved there until then.
-    fn proving(&mut self, out: &mut Vec<Out>) {
-        let fx = &mut self.driver.proving.0;
-        if fx.due().is_empty() {
-            return;
-        }
-        let engine = &mut self.engine;
-        let Some((_, now)) = fx.settle(&(), || crate::session::claims(&engine.provers())) else { return };
-        let stale: Vec<ConnId> = self.driver.sessions.conns().filter(|c| self.driver.sessions.get(*c).is_some_and(|s| s.acted_for().is_some_and(|was| !now.is_subset(was)))).collect();
-        for c in stale {
-            let mut cx = cx!(self, out);
-            if let Some(s) = self.driver.sessions.get_mut(c) {
-                s.prove(&mut cx);
-            }
-        }
     }
 
     /// The dials the node makes now (spec/sync-opens.md §1): the dial peers that moved, a change
@@ -606,10 +569,21 @@ impl Node {
         let redeem = &self.redeem;
         // the links' peers
         let all = || {
-            redeem.dial_hints().into_iter().filter_map(|h| Some(Address { url: h.urls.first()?.clone(), key: h.dialable })).collect()
+            redeem.dial_hints().into_iter().collect()
         };
         if let Some(hints) = d.fx.hints_moved(all) {
             d.dials.hint(&hints, now);
+        }
+        for (n, known) in d.dials.renamed() {
+            if known { d.fx.lacks.want(n) } else { d.fx.lacks.unwant(&n) }
+        }
+        let (engine, opens) = (&self.engine, &self.opens);
+        for n in d.fx.lacks.due() {
+            // a link's actor is shown where its link says alone
+            let meets = |p: &osis_base::Tid| engine.meets_as(p).into_iter().filter(|a| !redeem.redeeming(a)).collect();
+            if let Some((_, lacks)) = d.fx.lacks.settle(&n, || opens.lacks(&n, &redeem.asks_as(&n), meets)) {
+                d.dials.cover(n, lacks, now);
+            }
         }
         // a link or locator followed anew asks its peers for what they may now share, at once
         let changed = (self.opens.changed_end(), redeem.follows());
@@ -652,13 +626,13 @@ impl Node {
     /// Keep or close (spec/sync-opens.md §1), for the connections this node dialed (it never
     /// closes one it serves for sharing nothing, spec/sync-transport.md §5; those it dialed are
     /// at most `max_peers` sharing ones plus those about to close, so each step reads them all):
-    /// one whose shared set has no member that counts, with nothing of opens under way, no link or locator redeemed here naming it, and a quiet peer (`Session::quiet`:
+    /// one whose shared set has no member that counts, with nothing of opens under way, no link or locator redeemed on it, and a quiet peer (`Session::quiet`:
     /// whatever the peer sent in answer to this side has arrived) closes; its candidate is
     /// dialed again after a change.
     fn keep_or_close(&mut self, out: &mut Vec<Out>) {
         let mut close = Vec::new();
         for c in self.driver.dials.dialed_conns() {
-            if !self.driver.sessions.get(c).is_some_and(|s| s.dialer && s.closing().is_none()) || !self.opens.idle(c, |s| self.streams.read_out(c, s)) || self.driver.dials.dialed_to(c).is_some_and(|a| self.redeem.redeeming_at(&a.key)) {
+            if !self.driver.sessions.get(c).is_some_and(|s| s.dialer && s.closing().is_none()) || !self.opens.idle(c, |s| self.streams.read_out(c, s)) || self.opens.shown_on(c).is_some_and(|(own, name)| self.redeem.asks_as(&name).iter().any(|a| a.0 == own)) {
                 continue;
             }
             if self.driver.sessions.get_mut(c).is_some_and(Session::quiet) {
@@ -666,7 +640,7 @@ impl Node {
             }
         }
         for c in close {
-            self.driver.dials.closed_quiet(c, self.mono);
+            self.driver.useless.insert(c);
             out.push(Out::Close(c));
             self.closed(c, "shares nothing", out);
         }
@@ -711,7 +685,7 @@ impl Node {
         let sessions = &mut self.driver.sessions;
         let mut known = true;
         match m.to() {
-            Some(To::Opens) => self.opens.live(&mut cx, sessions, &mut self.driver.opens, |o, x| o.message(x, conn, m, &mut moved)),
+            Some(To::Opens) => self.opens.live(&mut cx, sessions, &mut self.driver.opens, (&self.driver.dials, &self.redeem), |o, x| o.message(x, conn, m, &mut moved)),
             Some(To::Streams) => {
                 if matches!(m, Incoming::Reply(..)) {
                     self.opens.answered_a_pull(conn);
@@ -757,7 +731,7 @@ impl Node {
         let mut cx = cx!(self, out);
         for m in moved.drain(..) {
             if let Moved::Joined(conn, s) = &m
-                && s.kind != osis_blob::UnitKind::Permissions
+                && s.kind != osis_blob::UnitKind::Keys
                 && self.opens.member(*conn, s).is_some_and(|x| x.own == SourceClass::Wanted)
             {
                 self.leave.named(cx.store, s)?;
@@ -765,10 +739,15 @@ impl Node {
             osis_base::costs::scoped("status", || self.status.moved(&self.driver.sessions, &self.opens, &m));
             if let Some(c) = m.conn() {
                 self.driver.dials.sharing(c, self.opens.shares_any(c));
-                if let Moved::Taken(..) = &m
-                    && let Some((Some(node), _)) = self.opens.peer(c)
-                {
-                    self.driver.dials.paired(c, node, self.mono);
+                match &m {
+                    Moved::Showed(_, name) => self.driver.dials.found(c, *name, true, self.mono),
+                    Moved::Useless(_, name) => {
+                        self.driver.useless.insert(c);
+                        if let Some(name) = name {
+                            self.driver.dials.found(c, *name, false, self.mono);
+                        }
+                    }
+                    _ => {}
                 }
             }
             self.streams.live(&mut cx, &mut self.driver.sessions, &self.opens, |st, x| st.member_moved(x, m));
@@ -789,10 +768,8 @@ impl Node {
             log_conn(&detail);
         }
         let s = self.driver.sessions.remove(conn);
-        if let Some((Some(node), _)) = self.opens.peer(conn) {
-            self.driver.dials.proved(conn, node);
-        }
-        self.driver.dials.ended(conn, self.mono);
+        let useless = self.driver.useless.remove(&conn);
+        self.driver.dials.ended(conn, useless, self.mono);
         if self.driver.clients.remove(&conn) && s.is_none() {
             self.driver.port.push(PortEvent::Closed(conn));
         }
@@ -826,7 +803,7 @@ impl Node {
             // the starts first: the links redeem has the engine follow, and the kept units this node's records
             // found it holding as a reader (spec/sync-set.md §2 Kept units at readers), are part of the sync set
             let mut acted = acts.by(Act::Start, osis_base::costs::scoped("redeem", || self.redeem.start(&mut cx))?);
-            self.opens.live(&mut cx, &mut self.driver.sessions, &mut self.driver.opens, |o, x| o.start(x, &mut moved))?;
+            self.opens.live(&mut cx, &mut self.driver.sessions, &mut self.driver.opens, (&self.driver.dials, &self.redeem), |o, x| o.start(x, &mut moved))?;
             for (t, on) in self.opens.founding() {
                 cx.engine.set_kept_at_readers(t, on).local()?;
                 acted |= acts.by(Act::Opens, true);
@@ -838,7 +815,7 @@ impl Node {
             let sessions = &mut self.driver.sessions;
             let mut asks = Vec::new();
             acted |= acts.by(Act::Read, self.read.settle(&mut cx, sessions, &self.opens, &self.streams, &self.status, &mut asks)?);
-            let settled = osis_base::costs::scoped("opens", || self.opens.live(&mut cx, sessions, &mut self.driver.opens, |o, x| o.settle(x, &mut moved)))?;
+            let settled = osis_base::costs::scoped("opens", || self.opens.live(&mut cx, sessions, &mut self.driver.opens, (&self.driver.dials, &self.redeem), |o, x| o.settle(x, &mut moved)))?;
             acted |= acts.by(Act::Opens, settled);
             self.moved(&mut moved, out)?;
             acted |= acts.by(Act::Opens, self.release(out)?);
@@ -911,6 +888,7 @@ impl Node {
             self.status.record_gone(id);
         }
         for id in self.opens.unloaded() {
+            self.driver.opens.unloaded(id);
             self.streams.record_left(id);
         }
         Ok(())

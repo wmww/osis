@@ -813,12 +813,12 @@ impl Store {
     // Writes a peer brings
 
     /// An entry pulled by a node keeping S in a blind store (spec/sync-store.md §6 Taking an entry), or of a
-    /// permissions unit, with its bytes: a role entry, or one whose stamp its caller judged. Refused: S read, or not kept in a blind store and no role entry (14); an
+    /// key unit, with its bytes: a role entry, or one whose stamp its caller judged. Refused: S read, or not kept in a blind store and no role entry (14); an
     /// oversized (3) or malformed (2) blob; a relay-only one (14: relay-only rules); its prefix expiry passed
     /// (7); its blob ID tombstoned (6); past S's caps (12) unless a role entry: S full (`wait_room`).
     pub fn take(&mut self, s: &Unit, e: &Entry, bytes: Vec<u8>) -> Result<Code> {
         let mut g = self.lock();
-        // a permissions unit, and a wanted thing's: role entries alone, which any node holding the unit is served
+        // a key unit, and a wanted thing's: role entries alone, which any node holding the unit is served
         if !matches!(g.holding(s), Some(Holding::Kept)) && !(matches!(g.holding(s), Some(Holding::Wanted | Holding::Open)) && e.role()) {
             return Ok(Code::DECLINED);
         }

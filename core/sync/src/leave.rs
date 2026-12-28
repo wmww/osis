@@ -188,7 +188,7 @@ impl Leave {
             // to be held again before it stopped: kept as it was
             self.out.unwant(&s);
             self.leaving.remove(&s);
-            if s.kind != osis_blob::UnitKind::Permissions {
+            if s.kind != osis_blob::UnitKind::Keys {
                 self.lost.want(s.tid);
             }
             if g.synced(&s) != Some(h) {

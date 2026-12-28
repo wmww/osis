@@ -83,7 +83,7 @@ pub enum Opening {
     Pends,
     /// It opened to a role commit no part of which could have applied by what is held here (spec/sync-store.md §3): as
     /// one never received, and wanted again once a write comes on one of these grants.
-    Refused(BTreeSet<(osis_base::Actor, osis_base::Tid)>),
+    Refused(BTreeSet<(osis_base::Tid, osis_base::Tid)>),
     /// It opened and is bad, or its bytes are not its ID's: asked again elsewhere.
     Bad,
 }
@@ -112,8 +112,8 @@ pub trait Ground {
     /// Whether a store of S takes `stamp` of entry `b` under `wrap` now: it verifies, and its path gives write
     /// by the grants held here (`Engine::stamp_taken`).
     fn stamp_taken(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap, stamp: &Stamp) -> bool;
-    /// The permissions units of the actors S's thing reaches, by which its stamps are judged beside its own role entries.
-    fn permissions(&mut self, _s: &Unit) -> Vec<Unit> {
+    /// The key units of the actors S's thing names, by which its stamps are judged beside its own role entries.
+    fn keys(&mut self, _s: &Unit) -> Vec<Unit> {
         Vec::new()
     }
     /// Whether record blob `b` was opened here: it counts while held here or shown at a source, and a fetch
@@ -122,7 +122,7 @@ pub trait Ground {
         false
     }
     /// The grants a write of which came or went since the last call: a role commit refused for one is wanted again.
-    fn grants_written(&mut self, _f: &mut Option<osis_base::memo::Feed<(osis_base::Actor, osis_base::Tid)>>) -> Vec<(osis_base::Actor, osis_base::Tid)> {
+    fn grants_written(&mut self, _f: &mut Option<osis_base::memo::Feed<(osis_base::Tid, osis_base::Tid)>>) -> Vec<(osis_base::Tid, osis_base::Tid)> {
         Vec::new()
     }
     /// The blobs a commit here has come to wait for since the last call.
@@ -786,15 +786,15 @@ impl Ground for EngineGround<'_> {
         self.engine.stamp_taken(s, b, wrap, stamp)
     }
 
-    fn permissions(&mut self, s: &Unit) -> Vec<Unit> {
-        self.engine.permissions_of(&s.tid)
+    fn keys(&mut self, s: &Unit) -> Vec<Unit> {
+        self.engine.keys_of(&s.tid).0
     }
 
     fn counted(&mut self, _s: &Unit, b: &BlobId) -> bool {
         self.engine.record_blob(b).is_some()
     }
 
-    fn grants_written(&mut self, f: &mut Option<osis_base::memo::Feed<(osis_base::Actor, osis_base::Tid)>>) -> Vec<(osis_base::Actor, osis_base::Tid)> {
+    fn grants_written(&mut self, f: &mut Option<osis_base::memo::Feed<(osis_base::Tid, osis_base::Tid)>>) -> Vec<(osis_base::Tid, osis_base::Tid)> {
         match f {
             Some(f) => f.added(),
             None => {
@@ -816,7 +816,7 @@ impl Ground for EngineGround<'_> {
         let mut out = Vec::new();
         for (_, made) in self.engine.take_relays(&mut *self.rng).local()? {
             for (s, m) in made {
-                let stamp = self.engine.signs_as(&s.tid).map(|w| Stamp::sign(&w.key, w.by, &s.name(), &m.id, &m.wrap, &mut *self.rng)).transpose().map_err(|_| Error::Fault(crate::types::UNSIGNED))?;
+                let stamp = self.engine.signs_on(&s.tid, None).map(|w| Stamp::sign(&w, &s.name(), &m.id, &m.wrap, &mut *self.rng)).transpose().map_err(|_| Error::Fault(crate::types::UNSIGNED))?;
                 out.push((s, Relay { blob: m.id, bytes: m.bytes, wrap: m.wrap, stamp }));
             }
         }

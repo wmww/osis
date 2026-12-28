@@ -9,7 +9,7 @@
 ## 1. Framing, clock and flow control
 - **Framing**: messages in frames over an ordered byte stream (spec/wire.md §11). Every message has a fixed maximum size; every list is paged.
 - **Clocks**: a node uses its own wall clock alone, to stamp values and judge stamped ones; nothing a peer sends changes it. Each Hello carries it. A node SHOULD estimate a peer's offset from Ping and Pong, round trips corrected, and tell its user of one above a few seconds. **Waits** that end with the node's run use a monotonic clock.
-- **Requester**: either side keeps at most `WINDOW` in flight: per unanswered request, its frame length plus its reply allowance. That is `MAX_MESSAGE` for Prove, `max_reply` for a Fetch, Want, Pull, Call or Sub, `SMALL_REPLY` for any other.
+- **Requester**: either side keeps at most `WINDOW` in flight: per unanswered request, its frame length plus its reply allowance. That is `MAX_MESSAGE` for Seek, `max_reply` for a Fetch, Want, Pull, Call or Sub, `SMALL_REPLY` for any other.
 - **Reply bound**: a reply to a Pull, Fetch or Want holds, in request or log order, the items that fit `max_reply`, and ends before the first that does not. One asked at `REPLY_BUDGET` holds at least one. The requester asks for the rest again.
 - **Closing**: a peer MUST NOT close a connection over bytes it has not yet written while they are below `WINDOW + 2 × (MAX_MESSAGE + 4)` plus its own bytes in flight, and MAY beyond.
 - **Unanswered requests**: a peer MAY close a connection on which the requests it received and has not answered, counted as the Requester counts them, pass `WINDOW + 2 × MAX_MESSAGE + 4`.

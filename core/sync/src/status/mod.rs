@@ -54,22 +54,12 @@ use osis_proto::limits::PASS_WAIT_MS;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// The connection holding a source now, and who its peer proved there: readers are counted by
-/// identity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Up {
-    pub conn: ConnId,
-    pub node: Option<osis_base::Tid>,
-}
-
 /// A source of S: a peer with S open on a connection up now (spec/sync-status.md §1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Src {
     pub class: SourceClass,
     /// Its record, else the connection.
     pub at: Source,
-    /// The node it proved: readers are counted by identity.
-    pub node: Option<osis_base::Tid>,
 }
 
 impl Src {
@@ -317,7 +307,7 @@ pub struct Status {
     of_source: BTreeMap<Source, BTreeSet<Unit>>,
     /// Per source, the connection holding it now (stamped per source: a take or release moves
     /// only what read it).
-    up: Stamped<Source, Up>,
+    up: Stamped<Source, ConnId>,
     /// The (S, own commit) pairs gained and lost since the last settle (`Ground::own_feed`).
     own_feed: Option<osis_engine::sync::OwnFeed>,
     /// Read units whose own commits are to be taken whole (followed afresh).
@@ -415,9 +405,9 @@ impl std::fmt::Debug for Status {
 
 /// S's sources now: its members a connection holds, by that connection. Stamped reads of S's
 /// members and of each member's connection, so a take or release moves only what read it.
-fn sources_of(members: &Stamped<Unit, Arc<BTreeMap<Source, SourceClass>>>, up: &Stamped<Source, Up>, s: &Unit) -> BTreeMap<ConnId, Src> {
+fn sources_of(members: &Stamped<Unit, Arc<BTreeMap<Source, SourceClass>>>, up: &Stamped<Source, ConnId>, s: &Unit) -> BTreeMap<ConnId, Src> {
     let Some(m) = members.get(s) else { return BTreeMap::new() };
-    m.iter().filter_map(|(src, class)| up.get(src).map(|u| (u.conn, Src { class: *class, at: *src, node: u.node }))).collect()
+    m.iter().filter_map(|(src, class)| up.get(src).map(|c| (*c, Src { class: *class, at: *src }))).collect()
 }
 
 impl Status {
@@ -426,9 +416,6 @@ impl Status {
     /// A member or a record moved (the driver hands each `Moved` here as to streams): a member
     /// opening or closing moves its S; a take or release moves only the record's connection.
     pub fn moved(&mut self, sessions: &Sessions, opens: &Opens, m: &Moved) {
-        let up = |conn: ConnId| {
-            Up { conn, node: sessions.get(conn).and_then(|x| x.proven().node) }
-        };
         match *m {
             Moved::Joined(conn, s) => {
                 let Some(member) = opens.member(conn, &s) else { return };
@@ -439,7 +426,7 @@ impl Status {
                 }
                 // a record kept nowhere is its connection: up while it has a member
                 if matches!(src, Source::Conn(_)) && !self.up.contains_key(&src) {
-                    self.taken(src, up(conn));
+                    self.taken(src, conn);
                 }
                 self.opened(s, src, member.class);
             }
@@ -456,7 +443,7 @@ impl Status {
             },
             Moved::Taken(conn, rid, read) => {
                 let src = Source::Record(rid);
-                self.taken(src, up(conn));
+                self.taken(src, conn);
                 // read from its rows: its members are learned now
                 if read {
                     for (s, m) in opens.members(conn).iter().filter(|(s, _)| opens.counts(src, s)) {
@@ -538,10 +525,10 @@ impl Status {
     /// Member S of the source at `at` closed on `conn`: what it showed counts for held elsewhere at the next
     /// settle still (what it showed and its close come in one step).
     pub fn left(&mut self, s: Unit, conn: ConnId, at: Source) {
-        let up = self.up.get(&at).copied().filter(|u| u.conn == conn);
+        let up = self.up.get(&at).copied().filter(|u| *u == conn);
         let Some(class) = self.drop_member(s, at) else { return };
-        if let Some(u) = up {
-            self.leaving.entry(s).or_default().insert(conn, Src { class, at, node: u.node });
+        if up.is_some() {
+            self.leaving.entry(s).or_default().insert(conn, Src { class, at });
         }
     }
 

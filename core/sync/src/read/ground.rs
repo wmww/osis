@@ -4,7 +4,7 @@
 //! stamped read, so `Effects` follows it, and each feed (`*_added`) is a cursor over an index's
 //! own log; `Live` is the product's, a test's ground is a table of stamped values.
 //!
-//! A unit is judged here where this node opens it (`reads`: read, or an actor's permissions unit), and, kept in a blind
+//! A unit is judged here where this node opens it (`reads`: read, or an actor's key unit), and, kept in a blind
 //! store, its role entries alone: the ground names no other body of one.
 
 use crate::session::RequestId;
@@ -120,8 +120,8 @@ pub trait Ground {
         let _ = (s, c);
         false
     }
-    /// The permissions units by which a stamp or delete on S is judged beside its own role entries (`Engine::permissions_of`).
-    fn permissions(&mut self, s: &Unit) -> Vec<Unit> {
+    /// The key units by which a stamp or delete on S is judged beside its own role entries (`Engine::keys_of`).
+    fn keys(&mut self, s: &Unit) -> Vec<Unit> {
         let _ = s;
         Vec::new()
     }

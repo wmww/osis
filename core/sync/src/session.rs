@@ -1,23 +1,22 @@
 //! Wire and session (spec/wire.md §11.1-§11.2, spec/sync-streams.md §1-§2, spec/sync-opens.md
-//! §1 Dial timeout, §2 Connection proofs, spec/sync-transport.md §1): one connection's frames,
-//! Hello and its negotiation, connection proofs, request ids and where each message goes, the
+//! §1 Dial timeout, spec/sync-transport.md §1): one connection's frames,
+//! Hello and its negotiation, request ids and where each message goes, the
 //! window, pushes, the stall clock, unanswered requests received, clock samples; and the
 //! deadlines of dials not up yet.
 //!
 //! Pure: messages in, frames out. No I/O and no clock read: time comes in an input (`Cx::now`,
 //! `Sessions::set_now`), and what the transport took on a connection as `Sessions::taken`.
 //!
-//! State, per connection, in memory: Hello and the challenges, proofs shown and proven, request
+//! State, per connection, in memory: Hello and the challenges, request
 //! ids and their order, the window, the stall clock, unanswered-in bytes, the bytes written and
-//! taken. Depends on osis-proto and the engine's proof calls (`provers`).
+//! taken. Depends on osis-proto. Who the two sides are is `opens`'.
 
 use crate::types::{ConnId, Cx, NodeKey, Out};
 use osis_base::{Mono, Time};
 use osis_proto::frame::MAX_HELLO_BODY;
-use osis_proto::limits::{MAX_ID, MAX_MESSAGE, MAX_PROOFS, NO_RECORD_ID, REPLY_BUDGET, SMALL_REPLY, TOP_BIT, WINDOW};
+use osis_proto::limits::{MAX_ID, MAX_MESSAGE, NO_RECORD_ID, REPLY_BUDGET, SMALL_REPLY, TOP_BIT, WINDOW};
 use osis_proto::msg::{Flow, answers, peek_head};
-use osis_proto::prove::verified;
-use osis_proto::{ClockSamples, Code, FrameDecoder, Hello, Msg, OFFSET_REPORT_MS, OffsetSample, PROTOCOL_VERSION, Proof, Prover, encode_frame, negotiate};
+use osis_proto::{ClockSamples, Code, FrameDecoder, Hello, Msg, OFFSET_REPORT_MS, OffsetSample, PROTOCOL_VERSION, encode_frame, negotiate};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// A request's id on its connection (spec/wire.md §11.2).
@@ -52,8 +51,8 @@ const OTHER_BYTES: u64 = CLOSING + UNANSWERED;
 /// One message received, by role.
 #[derive(Clone, Debug)]
 pub enum Incoming {
-    /// The peer's proofs are done (`Session::proven`): opens begins.
-    Proved,
+    /// The peer's Hello is in, at the dialer: opens begins the exchange (spec/sync-opens.md §2).
+    Greeted,
     /// A request of the peer's: answered with `Session::answer` and its id.
     Request(RequestId, Msg),
     /// The answer to a request the module `To` sent. A Pull or Fetch the peer skipped (a later
@@ -88,7 +87,7 @@ enum Due {
 /// The module a received message goes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum To {
-    /// Proved; Resume, NoRecord; Units, Ended, Show.
+    /// Greeted; Seek, Prove, Resume, NoRecord; Units, Ended, Show.
     Opens,
     /// Pull, Fetch, Want; Stream, Applied.
     Streams,
@@ -104,10 +103,10 @@ impl Incoming {
     /// Which module takes this message; `None` for one no module takes.
     pub fn to(&self) -> Option<To> {
         match self {
-            Incoming::Proved => Some(To::Opens),
+            Incoming::Greeted => Some(To::Opens),
             Incoming::Reply(to, ..) => Some(*to),
             Incoming::Request(_, m) | Incoming::Push(m) => match m.kind() {
-                34 | 36 | 37 | 40 | 52..=54 => Some(To::Opens),
+                32 | 34 | 36 | 37 | 40 | 52..=54 => Some(To::Opens),
                 19 | 41 | 43 | 44 | 47 => Some(To::Streams),
                 14 => Some(To::Read),
                 24 | 25 | 27 | 28 if matches!(self, Incoming::Request(..)) => Some(To::Port),
@@ -122,28 +121,6 @@ impl Incoming {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Close(pub &'static str);
 
-/// The key actors the peer proved on this connection (spec/sync-opens.md §2), each signature verified here.
-/// What they give is judged by the grants (`Engine::peer_actors`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Proven {
-    /// The peer's node root: its first proof's, where the key that signed made it.
-    pub node: Option<osis_base::Tid>,
-    pub keys: osis_engine::sync::Proved,
-}
-
-impl Proven {
-    pub fn is_empty(&self) -> bool {
-        self.keys.is_empty()
-    }
-}
-
-/// The key actors this node proves now.
-pub type Claims = osis_engine::sync::Proved;
-
-pub fn claims(provers: &[osis_engine::sync::Prover]) -> Claims {
-    provers.iter().map(|p| p.key.id()).collect()
-}
-
 /// What binds a signature or tag to this connection (spec/wire.md §11.1 Transport key,
 /// spec/sync-opens.md §3-§5): both Hello challenges and the listener's transport key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,28 +131,18 @@ pub struct Binding {
 }
 
 impl Binding {
-    /// What a side signs for the other on this connection, `by_listener` the one signing: its receiver alone can
+    /// What `by` signs for the other side on this connection, `by_listener` the one signing: its receiver alone can
     /// check it so (`osis_crypto::proof_digest`).
-    pub fn said(&self, by_listener: bool) -> [u8; 32] {
-        osis_crypto::proof_digest(by_listener, if by_listener { &self.dialer_challenge } else { &self.listener_challenge }, &self.listener_key)
+    pub fn said(&self, by_listener: bool, by: &osis_base::SignedBy) -> [u8; 32] {
+        osis_crypto::proof_digest(by_listener, if by_listener { &self.dialer_challenge } else { &self.listener_challenge }, &self.listener_key, by)
     }
-}
-
-/// Where the proof exchange stands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Proofs {
-    /// Before the peer's Hello.
-    Hello,
-    /// The dialer's Prove out (dialer), or not received yet (listener).
-    Proving,
-    Done,
 }
 
 /// A request this side made: waiting for the window, or sent and not answered.
 #[derive(Clone, Debug)]
 struct Req {
     kind: u64,
-    /// The module its answer goes to; `None`: the session's own (Prove, Ping).
+    /// The module its answer goes to; `None`: the session's own (Ping).
     by: Option<To>,
     /// Its frame length plus its reply allowance (spec/sync-streams.md §1 Requester).
     cost: u64,
@@ -202,9 +169,6 @@ pub struct Session {
     challenge: [u8; 32],
     binding: Option<Binding>,
     frames: FrameDecoder,
-    proofs: Proofs,
-    proven: Proven,
-    acted_for: Option<Claims>,
     /// The wall clock (Hello, Ping and Pong carry it) and the monotonic one (the stall clock).
     now: Time,
     mono: Mono,
@@ -248,7 +212,7 @@ pub struct Session {
     /// the last one came back with nothing before it.
     probe: Option<(RequestId, u64)>,
     quiet: Option<u64>,
-    /// A client connection (`client`): the dialer proves nothing.
+    /// A client connection (`client`): the dialer shows nobody.
     client: bool,
 }
 
@@ -269,9 +233,6 @@ impl Session {
             challenge,
             binding: None,
             frames,
-            proofs: Proofs::Hello,
-            proven: Proven::default(),
-            acted_for: None,
             now: cx.now,
             mono: cx.mono,
             up_at: cx.mono,
@@ -306,14 +267,14 @@ impl Session {
     }
 
     /// Makes this a client connection (spec/sync-transport.md §6): the owner's own, to use a
-    /// node's client port. Its dialer sends no Prove, so it proves no thing, keeps no record and
+    /// node's client port. Its dialer sends no Seek, so it shows nobody, keeps no record and
     /// opens nothing (spec/sync-opens.md §2-§3): no pair rule closes it beside a sync connection
     /// to the same node. Set before the peer's Hello.
     pub fn client(&mut self) {
         self.client = true;
     }
 
-    /// Takes bytes received; proofs run here. `Err`: the connection closes (with the Error frame
+    /// Takes bytes received. `Err`: the connection closes (with the Error frame
     /// queued that a broken frame is answered by).
     pub fn receive(&mut self, bytes: &[u8], cx: &mut Cx) -> Result<Vec<Incoming>, Close> {
         (self.now, self.mono) = (cx.now, cx.mono);
@@ -330,7 +291,7 @@ impl Session {
                 }
             };
             if self.binding.is_none() {
-                self.hello(&body, cx)?;
+                self.hello(&body, &mut ins)?;
             } else {
                 self.frames_in += 1;
                 own |= self.frame(body, cx, &mut ins)?;
@@ -396,23 +357,6 @@ impl Session {
     /// Why a module closed the connection, if one did.
     pub fn closing(&self) -> Option<&'static str> {
         self.closing
-    }
-
-    /// What the peer proved: empty until `Incoming::Proved`.
-    pub fn proven(&self) -> &Proven {
-        &self.proven
-    }
-
-    /// Whether the proof exchange is done (`Incoming::Proved` was reported).
-    pub fn proofs_done(&self) -> bool {
-        self.proofs == Proofs::Done
-    }
-
-    /// The claims this node acted for when it proved on this connection (its Prove, or its
-    /// Proved); none before it proved, and on a
-    /// client connection.
-    pub fn acted_for(&self) -> Option<&Claims> {
-        self.acted_for.as_ref()
     }
 
     /// The challenges and the listener's key, once the peer's Hello came.
@@ -605,8 +549,8 @@ impl Session {
         Some(r)
     }
 
-    /// The peer's Hello: the version, the challenges, then the proofs (the dialer's first).
-    fn hello(&mut self, body: &[u8], cx: &mut Cx) -> Result<(), Close> {
+    /// The peer's Hello: the version, the challenges, then opens' exchange.
+    fn hello(&mut self, body: &[u8], ins: &mut Vec<Incoming>) -> Result<(), Close> {
         let Ok(h) = Hello::decode(body) else {
             self.error(0, Code::MALFORMED);
             return Err(Close("malformed hello"));
@@ -615,36 +559,11 @@ impl Session {
         self.frames.set_max(MAX_MESSAGE);
         let (dialer_challenge, listener_challenge) = if self.dialer { (self.challenge, h.challenge) } else { (h.challenge, self.challenge) };
         self.binding = Some(Binding { dialer_challenge, listener_challenge, listener_key: self.listener_key.0 });
-        self.proofs = Proofs::Proving;
         if self.dialer && !self.client {
-            self.prove(cx);
+            ins.push(Incoming::Greeted);
         }
         self.next_ping();
         Ok(())
-    }
-
-    /// This side's Prove (spec/sync-opens.md §2 Proof), the dialer's first and either's once it holds
-    /// a key actor it did not prove: its node's, then its links'.
-    pub fn prove(&mut self, cx: &mut Cx) {
-        let Some(b) = self.binding else { return };
-        let challenge = if self.dialer { b.listener_challenge } else { b.dialer_challenge };
-        let proofs = self.signed(cx, !self.dialer, &challenge);
-        self.send_request(None, Msg::Prove { id: 0, proofs });
-    }
-
-    /// This node's proofs over `challenge`, by `by_listener`, in proof order, at most
-    /// `MAX_PROOFS`.
-    fn signed(&mut self, cx: &mut Cx, by_listener: bool, challenge: &[u8; 32]) -> Vec<Proof> {
-        let provers = cx.engine.provers();
-        self.acted_for = Some(claims(&provers));
-        let listener = self.listener_key.0;
-        provers.into_iter().take(MAX_PROOFS).filter_map(|x| Prover { key: x.key, record: x.record }.sign(by_listener, challenge, &listener, cx.rng).ok()).collect()
-    }
-
-    /// What verified proofs show.
-    fn judge(&self, proofs: Vec<Proof>) -> Proven {
-        let node = proofs.first().and_then(Proof::node);
-        Proven { node, keys: proofs.iter().map(|p| p.key.id()).collect() }
     }
 
     /// One frame after Hello: whether it is a reply to the oldest request out, the stall clock's
@@ -661,7 +580,7 @@ impl Session {
             }
         };
         match m.flow() {
-            Flow::Request => self.on_request(m, len, cx, ins).map(|()| false),
+            Flow::Request => self.on_request(m, len, ins).map(|()| false),
             Flow::Reply => self.on_reply(m, cx, ins),
             Flow::Push => {
                 ins.push(Incoming::Push(m));
@@ -670,7 +589,7 @@ impl Session {
         }
     }
 
-    fn on_request(&mut self, m: Msg, len: u64, cx: &mut Cx, ins: &mut Vec<Incoming>) -> Result<(), Close> {
+    fn on_request(&mut self, m: Msg, len: u64, ins: &mut Vec<Incoming>) -> Result<(), Close> {
         let id = m.id();
         if self.unanswered.contains_key(&id) {
             self.error(id, Code::MALFORMED);
@@ -683,31 +602,12 @@ impl Session {
         }
         self.unanswered.insert(id, cost);
         self.unanswered_bytes += cost;
-        // answered here (Ping, Prove) or handed on
+        // answered here (Ping) or handed on
         match m {
             Msg::Ping { .. } => self.answer(id, Msg::Pong { id, wall_ms: self.now.0 }),
-            Msg::Prove { proofs, .. } => self.proved_to(id, proofs, cx, ins),
             m => ins.push(Incoming::Request(id, m)),
         }
         Ok(())
-    }
-
-    /// The peer's Prove, its proofs judged. The dialer's first is answered with the listener's own
-    /// (spec/sync-opens.md §2 Proof); a later one, of either side, with none.
-    fn proved_to(&mut self, id: RequestId, proofs: Vec<Proof>, cx: &mut Cx, ins: &mut Vec<Incoming>) {
-        let Some(b) = self.binding.filter(|_| self.proofs == Proofs::Done || !self.dialer && self.proofs == Proofs::Proving) else {
-            return self.answer(id, Msg::Error { id, code: Code::MALFORMED });
-        };
-        let challenge = if self.dialer { b.dialer_challenge } else { b.listener_challenge };
-        let proven = self.judge(verified(proofs, self.dialer, &challenge, &b.listener_key));
-        let proofs = match self.proofs {
-            Proofs::Done => Default::default(),
-            _ => self.signed(cx, true, &b.dialer_challenge),
-        };
-        self.proven = proven;
-        self.proofs = Proofs::Done;
-        self.answer(id, Msg::Proved { id, proofs });
-        ins.push(Incoming::Proved);
     }
 
     /// A reply: dropped unless it answers a request out, by its kind. Whether it was the oldest.
@@ -732,24 +632,15 @@ impl Session {
         self.settled(id);
         match by {
             Some(to) => ins.push(Incoming::Reply(to, id, m)),
-            None => self.own_reply(kind, m, cx, ins)?,
+            None => self.own_reply(kind, m, cx),
         }
         self.pump();
         Ok(oldest)
     }
 
-    /// The answer to the session's own Prove or Ping.
-    fn own_reply(&mut self, kind: u64, m: Msg, cx: &mut Cx, ins: &mut Vec<Incoming>) -> Result<(), Close> {
+    /// The answer to the session's own Ping.
+    fn own_reply(&mut self, kind: u64, m: Msg, cx: &mut Cx) {
         match (kind, m) {
-            // a later Prove of this side's was judged
-            (32, Msg::Proved { .. }) if self.proofs == Proofs::Done => {}
-            (32, Msg::Proved { proofs, .. }) => {
-                let Some(b) = self.binding else { return Ok(()) };
-                self.proven = self.judge(verified(proofs, true, &b.dialer_challenge, &b.listener_key));
-                self.proofs = Proofs::Done;
-                ins.push(Incoming::Proved);
-            }
-            (32, _) => return Err(Close("proofs refused")),
             (2, Msg::Pong { id, .. }) if self.probe.is_some_and(|(p, _)| p == id) => {
                 // the peer answered the probe after everything it sent before it: quiet when
                 // nothing else came between
@@ -773,7 +664,6 @@ impl Session {
             }
             _ => self.ping = None,
         }
-        Ok(())
     }
 
     /// Keep or close (spec/sync-opens.md §1): this side has nothing under way on the connection.
@@ -809,7 +699,7 @@ impl Session {
 /// A request's reply allowance (spec/sync-streams.md §1 Requester).
 fn allowance(m: &Msg) -> u64 {
     match m {
-        Msg::Prove { .. } => MAX_MESSAGE as u64,
+        Msg::Seek { .. } => MAX_MESSAGE as u64,
         Msg::Fetch { max_reply, .. } | Msg::Want { max_reply, .. } | Msg::Call { max_reply, .. } | Msg::Sub { max_reply, .. } => *max_reply,
         Msg::Pull(p) => p.max_reply,
         _ => SMALL_REPLY as u64,

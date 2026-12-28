@@ -2,14 +2,15 @@
 //! or it shares something; its changes are written at the end of the node's step (`Opens::flush`), before the
 //! step's sends go.
 
-use super::{Member, RecPos, Record};
+use super::{Member, RecPos, Record, Sides};
 use crate::store::rows::tag::{ASKED, OPEN, MEMBER, OPENS, OWING, RECORD_AT, SHOWN};
 use crate::types::{RecordId, SourceClass, Unit, UnitName};
-use osis_base::{Actor, KeyActorId, Role, Tid};
-use osis_engine::sync::By;
+use osis_base::{Role, Tid};
+use osis_engine::sync::{By, Roles};
 use osis_proto::RecordAt;
 use osis_store::{Error, R, Transaction, W};
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// What changed of a record since it was last written.
 #[derive(Clone, Debug, Default)]
@@ -42,31 +43,35 @@ fn of_byte<T: Copy>(all: &[T], b: u8) -> Res<T> {
     all.get(usize::from(b)).copied().ok_or_else(corrupt)
 }
 
-/// Found or not, the position told, the actors the peer was then.
+/// Whom it is of, found or not, the position told, the sides then.
 fn encode_core(r: &Record) -> Vec<u8> {
     let mut w = W::new();
-    w.u8(u8::from(r.found)).u64(r.told);
-    for (a, role) in &r.actors {
-        let (kind, id) = a.parts();
-        w.u8(kind).raw(id);
-        w.u8(byte_of(&ROLES, role));
+    let Some((own, peer, name)) = &r.of else { return Vec::new() };
+    w.raw(own.as_bytes()).raw(peer.as_bytes()).raw(name).u8(u8::from(r.found)).u64(r.told);
+    for (peer, side) in [(0, &r.told_as.own), (2, &r.told_as.peer)] {
+        for (a, role) in side {
+            w.u8(peer | u8::from(matches!(a, By::May(_)))).raw(a.actor().as_bytes()).u8(byte_of(&ROLES, role));
+        }
     }
     w.take()
 }
 
 fn decode_core(v: &[u8], r: &mut Record) -> Res<()> {
     let mut d = R::new(v);
+    r.of = Some((Tid::from_bytes(d.array()?), Tid::from_bytes(d.array()?), d.array()?));
     (r.found, r.told) = (d.u8()? == 1, d.u64()?);
+    let (mut own, mut peer) = (Roles::new(), Roles::new());
     while !d.is_empty() {
-        let kind = d.u8()?;
-        let a = if kind & 1 == 0 { Actor::Thing(Tid::from_bytes(d.array()?)) } else { Actor::Key(KeyActorId(d.array()?)) };
-        let a = match kind >> 1 {
-            0 => By::Actor(a),
-            1 => By::May(a),
+        let (kind, a) = (d.u8()?, Tid::from_bytes(d.array()?));
+        let a = if kind & 1 == 0 { By::Tid(a) } else { By::May(a) };
+        let side = match kind >> 1 {
+            0 => &mut own,
+            1 => &mut peer,
             _ => return Err(corrupt()),
         };
-        r.actors.insert(a, of_byte(&ROLES, d.u8()?)?);
+        side.insert(a, of_byte(&ROLES, d.u8()?)?);
     }
+    r.told_as = Arc::new(Sides { own, peer });
     Ok(())
 }
 
@@ -105,10 +110,8 @@ fn name_of(k: &[u8]) -> Res<UnitName> {
 /// Record `id` as its rows hold it: none once it is gone. O(what it shares).
 pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId) -> Res<Option<Record>> {
     let Some(rec) = t.record(id)? else { return Ok(None) };
-    let mut r = Record { r: rec.r, kept: true, ..Record::default() };
-    if let Some(v) = t.record_get_wide_row(id, OPENS, b"")? {
-        decode_core(&v, &mut r)?;
-    }
+    let mut r = Record { r: rec.r, ..Record::default() };
+    decode_core(&t.record_get_wide_row(id, OPENS, b"")?.ok_or_else(corrupt)?, &mut r)?;
     r.pos = pos(t, id)?;
     for (s, _, v) in t.record_tag_rows(id, MEMBER)? {
         let [class, own] = v.as_slice() else { return Err(corrupt()) };
