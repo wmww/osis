@@ -198,7 +198,7 @@ fn scene(part: Part) -> (World, Things) {
         hold(&mut w, EVE, x.thing);
         // it hands the link on to a key of its own
         x.link = Some(l.k);
-        let key = osis_crypto::KeyActor::from_seed(&osis_crypto::Secret32::from_bytes([9; 32]));
+        let key = osis_crypto::ActorSecret::from_seed(&osis_crypto::Secret32::from_bytes([9; 32]));
         w.ears.acts_as(EVE, &key);
         let on = Grant { may_grant: true, keys: Some(key.keys().clone()), ..grant(Role::Read) };
         w.write(EVE, |e| e.hold_link(&l.seed)).unwrap();
