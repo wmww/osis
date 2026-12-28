@@ -361,7 +361,7 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
         }),
         method::LISTING => on(args, |(a, q): (Address, crate::CommitQuery)| Ok(fitted(h.listing_here(&a, &q, limit)?, limit))),
         method::LISTED_COMMIT => on(args, |(a, id)| h.listed_here(&a, id)),
-        method::MAKE_LINK => on(args, |(t, role, keeper, until, single_use)| h.make_link(t, role, keeper, crate::LinkOpts { until, single_use })),
+        method::MAKE_LINK => on(args, |(t, role, kept_on, until, single_use)| h.make_link(t, role, kept_on, crate::LinkOpts { until, single_use })),
         method::LOCATOR => on(args, |(t,)| h.locator(t)),
         method::BACKLINKS => on(args, |(t, q)| h.backlinks(t, &q)),
         method::HOLDS => on(args, |(by, t)| h.holds(by, t)),
@@ -378,7 +378,7 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
         method::ROTATE_PEER_ADDRESS => on(args, |()| h.rotate_peer_address()),
         method::FORKS => on(args, |()| h.forks()),
         method::CHOOSE_SIDE => on(args, |(commit, took)| h.choose_side(commit, took)),
-        method::ADD_CLIENT => on(args, |(keeper, until)| h.add_client(keeper, until)),
+        method::ADD_CLIENT => on(args, |(kept_on, until)| h.add_client(kept_on, until)),
         method::CLIENTS => on(args, |()| h.clients()),
         method::REMOVE_CLIENT => on(args, |(t,)| h.remove_client(t)),
         method::ROTATE_CLIENT_SECRET => on(args, |(t,)| h.rotate_client_secret(t)),
@@ -419,8 +419,8 @@ fn wait_row(h: &crate::Osis, method: u64, args: Value) -> Result<Pending> {
             Ok(pending(h.syncing(s)))
         }
         method::REDEEM => {
-            let (l, holder): (crate::Link, Tid) = Form::from_wire(args)?;
-            Ok(pending(h.redeeming(&l, holder)?))
+            let (l, held_from): (crate::Link, Tid) = Form::from_wire(args)?;
+            Ok(pending(h.redeeming(&l, held_from)?))
         }
         method::WAIT_KNOWN => {
             let (actor,) = Form::from_wire(args)?;

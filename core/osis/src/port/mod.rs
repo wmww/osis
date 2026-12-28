@@ -58,7 +58,7 @@ pub mod method {
     pub const LISTING: u64 = 16;
     /// `[address, commit id] -> Opt(commit)` (`AspectRef::commit`)
     pub const LISTED_COMMIT: u64 = 17;
-    /// `[tid, role, keeper, Opt(until), single_use] -> link text` (`make_link`)
+    /// `[tid, role, kept_on, Opt(until), single_use] -> link text` (`make_link`)
     pub const MAKE_LINK: u64 = 18;
     /// `[tid] -> link text` (`locator`)
     pub const LOCATOR: u64 = 23;
@@ -92,7 +92,7 @@ pub mod method {
     pub const FORKS: u64 = 41;
     /// `[commit id, took] -> []` (`choose_side`)
     pub const CHOOSE_SIDE: u64 = 42;
-    /// `[keeper, Opt(until)] -> [actor, secret]` (`add_client`)
+    /// `[kept_on, Opt(until)] -> [actor, secret]` (`add_client`)
     pub const ADD_CLIENT: u64 = 43;
     /// `[] -> [client*]` (`clients`)
     pub const CLIENTS: u64 = 44;
@@ -105,7 +105,7 @@ pub mod method {
 
     /// `[sync scope] -> []` (`wait_synced`), scope `[0]` all, `[1, tid]`.
     pub const WAIT_SYNCED: u64 = 27;
-    /// `[link text, holder] -> tid` (`redeem`)
+    /// `[link text, held_from] -> tid` (`redeem`)
     pub const REDEEM: u64 = 29;
     /// `[tid] -> []` (`wait_known`)
     pub const WAIT_KNOWN: u64 = 33;

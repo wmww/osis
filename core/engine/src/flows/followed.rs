@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 #[derive(Clone, Default)]
 pub(crate) struct Followed {
-    /// Per thing followed, what it is redeemed for: the actor of each link to it, and the holder of each locator.
+    /// Per thing followed, what it is redeemed for: the actor of each link to it, and the thing each locator.
     by: Stamped<Tid, BTreeSet<Tid>>,
     /// Per link, by its actor: its key and its target.
     links: BTreeMap<Tid, (Arc<ActorSecret>, Tid)>,
@@ -23,7 +23,7 @@ impl Followed {
     pub(crate) fn contains(&self, t: &Tid) -> bool {
         self.by.contains_key(t)
     }
-    /// The actors of the links and the holders of the locators that `t` is redeemed for.
+    /// The actors of the links and the things the locators that `t` is redeemed for.
     pub(crate) fn redeemed_for(&self, t: &Tid) -> BTreeSet<Tid> {
         self.by.get(t).cloned().unwrap_or_default()
     }
@@ -69,8 +69,8 @@ impl Followed {
         self.settle(target);
         Some(target)
     }
-    pub(crate) fn locate(&mut self, target: Tid, holder: Tid) {
-        self.locators.insert((target, holder));
+    pub(crate) fn locate(&mut self, target: Tid, held_from: Tid) {
+        self.locators.insert((target, held_from));
         self.settle(target);
     }
     /// Lets each locator of `target` go.

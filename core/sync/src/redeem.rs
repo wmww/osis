@@ -40,7 +40,7 @@ const ROWS: &[u8] = b"r/";
 const PEERS: &[u8] = b"p/";
 
 /// A link or locator being redeemed, by a link's actor L or a locator's target. Its durable row (`r/`):
-/// `[joined: 0 | 1 commit][since][holder][link text]`.
+/// `[joined: 0 | 1 commit][since][held_from][link text]`.
 #[derive(Clone, Debug, PartialEq)]
 struct Pending {
     link: Link,
@@ -48,7 +48,7 @@ struct Pending {
     since: Time,
     /// The thing the target is held from: whoever this node writes it as (`Engine::writes_as`) joins, or wants a
     /// locator's target.
-    holder: Tid,
+    held_from: Tid,
     /// The join of a share link, once written.
     joined: Option<CommitId>,
 }
@@ -73,10 +73,10 @@ fn unfollow(cx: &mut Cx, link: &Link, k: &Tid) -> Result<()> {
     .local()
 }
 
-/// Whether nothing is left to write for `l`: whoever writes `holder` here has a role on its target, and no lower one than
+/// Whether nothing is left to write for `l`: whoever writes `held_from` here has a role on its target, and no lower one than
 /// the link would give.
-fn joined(engine: &Engine, l: &ShareLink, holder: &Tid) -> bool {
-    let Some(joiner) = engine.writes_as(holder) else { return false };
+fn joined(engine: &Engine, l: &ShareLink, held_from: &Tid) -> bool {
+    let Some(joiner) = engine.writes_as(held_from) else { return false };
     let on = engine.served(&l.target);
     let role = |a: &Tid| on.get(&By::Tid(*a)).copied();
     role(&joiner) >= Some(Role::Read) && role(&joiner) >= role(&link_actor(l))
@@ -93,7 +93,7 @@ impl Pending {
     fn encode(&self) -> Result<Vec<u8>> {
         let text = self.link.to_text().map_err(|_| crate::types::Error::Fault("link text"))?;
         let joined = self.joined.map_or(vec![0], |c| [&[1u8][..], &c.0].concat());
-        Ok([joined, self.since.0.to_be_bytes().to_vec(), self.holder.as_bytes().to_vec(), text.into_bytes()].concat())
+        Ok([joined, self.since.0.to_be_bytes().to_vec(), self.held_from.as_bytes().to_vec(), text.into_bytes()].concat())
     }
 
     fn decode(v: &[u8]) -> Option<Pending> {
@@ -102,9 +102,9 @@ impl Pending {
             _ => (Some(CommitId(v.get(1..33)?.try_into().ok()?)), v.get(33..)?),
         };
         let since = Time(u64::from_be_bytes(rest.get(..8)?.try_into().ok()?));
-        let holder = Tid::from_bytes(rest.get(8..8 + osis_base::format::TID_LEN)?.try_into().ok()?);
+        let held_from = Tid::from_bytes(rest.get(8..8 + osis_base::format::TID_LEN)?.try_into().ok()?);
         let link = Link::from_text(std::str::from_utf8(rest.get(8 + osis_base::format::TID_LEN..)?).ok()?).ok()?;
-        Some(Pending { link, since, holder, joined })
+        Some(Pending { link, since, held_from, joined })
     }
 }
 
@@ -191,12 +191,12 @@ impl Redemptions {
     /// is held elsewhere, `Done` once the join is written; a locator durable until the strong
     /// to its target is written (`Done` once the node closure holds it, spec/links.md §5 Redeeming a locator).
     /// A store failure closes the node (`OrFail`): it can never be redeemed in this open.
-    pub fn redeem(&mut self, cx: &mut Cx, link: &Link, holder: Tid) -> Waiting {
-        let r = self.begin(cx, link, holder);
+    pub fn redeem(&mut self, cx: &mut Cx, link: &Link, held_from: Tid) -> Waiting {
+        let r = self.begin(cx, link, held_from);
         r.or_fail(cx.engine, cx.store).unwrap_or(Waiting::Never("the node closed: its store failed"))
     }
 
-    fn begin(&mut self, cx: &mut Cx, link: &Link, holder: Tid) -> Result<Waiting> {
+    fn begin(&mut self, cx: &mut Cx, link: &Link, held_from: Tid) -> Result<Waiting> {
         self.start(cx)?;
         let k = key_of(link);
         match link {
@@ -211,9 +211,9 @@ impl Redemptions {
                 }
                 return Ok(Waiting::Done);
             }
-            _ if self.pending.get(&k).is_some_and(|p| p.holder == holder) => return Ok(Waiting::Pending),
+            _ if self.pending.get(&k).is_some_and(|p| p.held_from == held_from) => return Ok(Waiting::Pending),
             // joined (here or at a sibling), the link forgotten or never followed here: nothing to write
-            Link::Share(l) if joined(cx.engine, l, &holder) => return Ok(Waiting::Done),
+            Link::Share(l) if joined(cx.engine, l, &held_from) => return Ok(Waiting::Done),
             Link::Share(l) if cx.engine.link_ended(l) => return Ok(Waiting::Never("the link has ended")),
             _ => {}
         }
@@ -221,7 +221,7 @@ impl Redemptions {
         if self.pending.contains_key(&k) {
             unfollow(cx, link, &k)?;
         }
-        let p = Pending { link: link.clone(), since: cx.now, holder, joined: None };
+        let p = Pending { link: link.clone(), since: cx.now, held_from, joined: None };
         let row = p.encode()?;
         cx.store.with_tx(|t| t.put_local(&key(ROWS, &k), &row, Shred::Yes))?;
         self.follow(cx, k, p)?;
@@ -233,7 +233,7 @@ impl Redemptions {
     pub fn asks_as(&self, engine: &Engine, name: &Name) -> BTreeSet<(Tid, bool)> {
         self.pending.iter().filter(|(_, p)| peers(&p.link).iter().any(|h| h.name == *name)).filter_map(|(k, p)| match p.link {
             Link::Share(_) => Some((*k, true)),
-            Link::Locator(_) => Some((engine.writes_as(&p.holder)?, false)),
+            Link::Locator(_) => Some((engine.writes_as(&p.held_from)?, false)),
         }).collect()
     }
 
@@ -247,7 +247,7 @@ impl Redemptions {
     fn follow(&mut self, cx: &mut Cx, k: Tid, p: Pending) -> Result<()> {
         match &p.link {
             Link::Share(l) => cx.engine.follow_link(l).map(drop),
-            Link::Locator(l) => cx.engine.follow_locator(l, p.holder),
+            Link::Locator(l) => cx.engine.follow_locator(l, p.held_from),
         }
         .local()?;
         self.follows += 1;
@@ -277,7 +277,7 @@ impl Redemptions {
                 }
                 // a refused write (what the link's admin wrote) is tried again at the next change of what it read
                 (Stage::Ready, Link::Share(l)) => {
-                    let Some(c) = cx.engine.redeem(l, p.holder, l.single_use).isolate()?.and_then(|d| d.commits.first().copied()) else { continue };
+                    let Some(c) = cx.engine.redeem(l, p.held_from, l.single_use).isolate()?.and_then(|d| d.commits.first().copied()) else { continue };
                     self.ready.unwant(&k);
                     let p = Pending { joined: Some(c), ..p };
                     let row = p.encode()?;
@@ -287,7 +287,7 @@ impl Redemptions {
                     acted = true;
                 }
                 // followed on until the strong brings the target in, once its role entries are held here
-                (Stage::Ready, Link::Locator(l)) => acted |= cx.engine.redeem_locator(l, &p.holder).isolate()?.is_some(),
+                (Stage::Ready, Link::Locator(l)) => acted |= cx.engine.redeem_locator(l, &p.held_from).isolate()?.is_some(),
             }
         }
         for k in self.held.due() {
@@ -358,7 +358,7 @@ impl Redemptions {
 fn stage(engine: &mut Engine, p: &Pending) -> Result<Stage> {
     let until = Time(p.since.0.saturating_add(FOLLOW_LINK_MS));
     Ok(match &p.link {
-        Link::Share(l) if joined(engine, l, &p.holder) || engine.link_ended(l) => Stage::Over,
+        Link::Share(l) if joined(engine, l, &p.held_from) || engine.link_ended(l) => Stage::Over,
         Link::Share(l) if engine.redeemable(l) => Stage::Ready,
         Link::Locator(l) if engine.reaches(&l.target) => if engine.holds_by_strong(&l.target).local()? { Stage::Over } else { Stage::Ready },
         // the node's own settings thing (pairing) is followed until held: no time ends it

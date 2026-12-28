@@ -32,8 +32,8 @@ fn shared(opts: &osis_chat::Options) -> (Arc<ManualClock>, Osis, Osis, Tid) {
     a.grant(c, crate::common::account(&b).unwrap(), Role::Write, GrantOpts::default()).unwrap();
     // `a` tells `b` (its locator of the chat), which `b` follows and holds the chat by
     let link = a.engine(|e| e.locator(&c, Vec::new())).unwrap();
-    let holder = crate::common::home(&b).unwrap();
-    b.engine(|e| e.follow_locator(&link, holder)).unwrap();
+    let held_from = crate::common::home(&b).unwrap();
+    b.engine(|e| e.follow_locator(&link, held_from)).unwrap();
     { let mut w = b.write(); w.hold(b.node(), c).unwrap(); w.commit().unwrap(); }
     (clock, a, b, c)
 }

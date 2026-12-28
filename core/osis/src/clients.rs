@@ -51,36 +51,36 @@ impl Osis {
     /// and the secret, shown only here. Grants decide what the client reaches
     /// (it starts with none).
     ///
-    /// It is kept on `keeper`, a thing this node has admin on (`Permission` otherwise): this node acts as the client only while
+    /// It is kept on `kept_on`, a thing this node has admin on (`Permission` otherwise): this node acts as the client only while
     /// it has that role. Name a thing of the account this node acts for, and revoking the node from the account ends what
     /// its clients do. An `until` not in the future is `Invalid`.
     /// `Unsupported` on a client with an actor of its own.
-    pub fn add_client(&self, keeper: Tid, until: Option<Time>) -> Result<(Tid, ClientSecret)> {
+    pub fn add_client(&self, kept_on: Tid, until: Option<Time>) -> Result<(Tid, ClientSecret)> {
         if !self.has_store() {
-            return self.forward(crate::port::method::ADD_CLIENT, (keeper, until));
+            return self.forward(crate::port::method::ADD_CLIENT, (kept_on, until));
         }
         let now = self.now()?;
         if until.is_some_and(|u| u <= now) {
             return Err(Error::Invalid("a client's until must be in the future".into()));
         }
-        if self.role_on(keeper)?.is_none_or(|r| r < Role::Admin) {
-            return Err(Error::Permission { tid: keeper, needs: Role::Admin });
+        if self.role_on(kept_on)?.is_none_or(|r| r < Role::Admin) {
+            return Err(Error::Permission { tid: kept_on, needs: Role::Admin });
         }
         let secret = ClientSecret::generate();
         // Invariant: the node has the client's keys only by its role on the thing behind the client, which it has as whom it
-        // writes `keeper`, never by a grant of its own: so a node revoked from the account can act as none of its clients
-        // (notes/accounts.md Revoking). `keeper` holds the thing by a strong: its readers may hold it, and what only this node
+        // writes `kept_on`, never by a grant of its own: so a node revoked from the account can act as none of its clients
+        // (notes/accounts.md Revoking). `kept_on` holds the thing by a strong: its readers may hold it, and what only this node
         // held of it would have no source, so no wait on everything would end.
         let actor = self.locked(|l| -> Result<Tid> {
             let e = l.engine();
             // all land at once: a crash leaves no client half made
             e.stage();
             let made = (|| {
-                let admin = crate::share::writes_as(e, keeper)?;
+                let admin = crate::share::writes_as(e, kept_on)?;
                 let rec = e.thing_record(admin, None);
                 let mut m = osis_engine::Mutation::new();
                 let thing = m.create(rec);
-                m.op(keeper, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(thing)) })?;
+                m.op(kept_on, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(thing)) })?;
                 e.write(m)?;
                 let (actor, _) = e.make_actor(&thing)?;
                 let mut m = osis_engine::Mutation::new();
@@ -129,8 +129,8 @@ impl Osis {
             self.engine(|x| x.lower(&t, &Lowering { actor, new: None, retain: None }))?;
         }
         // let go where it is held, while this node may still write there
-        let keepers: Vec<Tid> = self.backlinks(thing, &crate::BacklinkQuery { aspect: Some(crate::read::ak_of(&ct::HOLDS)?), ..Default::default() })?.backlinks.into_iter().map(|b| b.tid).collect();
-        for k in keepers {
+        let kept_on: Vec<Tid> = self.backlinks(thing, &crate::BacklinkQuery { aspect: Some(crate::read::ak_of(&ct::HOLDS)?), ..Default::default() })?.backlinks.into_iter().map(|b| b.tid).collect();
+        for k in kept_on {
             if self.role_on(k)? >= Some(Role::Write) {
                 let mut w = self.write();
                 w.unhold(k, thing)?;

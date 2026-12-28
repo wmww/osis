@@ -461,17 +461,17 @@ impl Osis {
     }
 
     /// Makes a share link to `target` with `role` (read or above: `Invalid` below). Anyone
-    /// holding the link can redeem it until `until` or `end_link`. It is kept on `keeper`, a thing this node has admin on
-    /// (`Permission` otherwise): every node that reads `keeper` lists it (`links`), and any with admin on `target` ends
+    /// holding the link can redeem it until `until` or `end_link`. It is kept on `kept_on`, a thing this node has admin on
+    /// (`Permission` otherwise): every node that reads `kept_on` lists it (`links`), and any with admin on `target` ends
     /// it (`end_link`). Whoever joins by it has a grant on `target` of their own. Others with a role on `target` see the link
     /// as one more actor.
-    pub fn make_link(&self, target: Tid, role: Role, keeper: Tid, opts: LinkOpts) -> Result<Link> {
+    pub fn make_link(&self, target: Tid, role: Role, kept_on: Tid, opts: LinkOpts) -> Result<Link> {
         if !self.has_store() {
-            return self.forward(crate::port::method::MAKE_LINK, (target, role, keeper, opts.until, opts.single_use));
+            return self.forward(crate::port::method::MAKE_LINK, (target, role, kept_on, opts.until, opts.single_use));
         }
         let peers = self.link_peers(target)?;
         let spec = flows::LinkSpec { target, role, until: opts.until.map(|t| osis_base::Time(t.0)), peers, single_use: opts.single_use };
-        let link = self.engine(|e| e.create_link(&keeper, &spec))?.0;
+        let link = self.engine(|e| e.create_link(&kept_on, &spec))?.0;
         Ok(Link(link.to_text().map_err(bad("link"))?))
     }
 
@@ -552,35 +552,35 @@ impl Osis {
         })
     }
 
-    /// Redeems a link for `holder`: reaches what it names and joins it, returning the thing.
-    /// `holder` is a thing this node writes (`node()` among them): it holds what the link names by a strong from its
-    /// `holds.0`, and whichever actor this node writes `holder` as is given the role. Returns once the join is written here; it waits for the
+    /// Redeems a link for `held_from`: reaches what it names and joins it, returning the thing.
+    /// `held_from` is a thing this node writes (`node()` among them): it holds what the link names by a strong from its
+    /// `holds.0`, and whichever actor this node writes `held_from` as is given the role. Returns once the join is written here; it waits for the
     /// link's node meanwhile, for about an hour from the first call (this
     /// node's policy), then fails with `Network` and keeps nothing: redeem it again to try again. A
     /// link known here to give that actor no more than it has, or to have ended while it has a role, joins
     /// nothing and returns at once. What a share link holds is kept
     /// until the join is held elsewhere or the node gives up, a dropped call included. A locator
-    /// joins nothing: `holder` holds the thing by its strong, written once the thing is
+    /// joins nothing: `held_from` holds the thing by its strong, written once the thing is
     /// found public or this node is found to hold a role on it.
-    pub async fn redeem(&self, link: &Link, holder: Tid) -> Result<Tid> {
+    pub async fn redeem(&self, link: &Link, held_from: Tid) -> Result<Tid> {
         if !self.has_store() {
-            return self.remote_wait(crate::port::method::REDEEM, (link.clone(), holder))?.await;
+            return self.remote_wait(crate::port::method::REDEEM, (link.clone(), held_from))?.await;
         }
-        self.redeeming(link, holder)?.await
+        self.redeeming(link, held_from)?.await
     }
 
     /// `redeem` here, as a future holding nothing of the node (the port runs it for a main
     /// session).
-    pub(crate) fn redeeming(&self, link: &Link, holder: Tid) -> Result<impl std::future::Future<Output = Result<Tid>> + Send + 'static> {
+    pub(crate) fn redeeming(&self, link: &Link, held_from: Tid) -> Result<impl std::future::Future<Output = Result<Tid>> + Send + 'static> {
         let link = link.parse()?;
         let target = link.target();
-        let joiner = self.engine(|e| writes_as(e, holder))?;
+        let joiner = self.engine(|e| writes_as(e, held_from))?;
         let mut started = false;
         // a locator is redeemed whatever this node reaches, since its redeem writes the joiner's strong
         // (spec/links.md §5)
         let locator = matches!(link, osis_blob::Link::Locator(_));
         Ok(self.waiting(move |db| {
-            if locator && let Some(e) = redeem_started(db, &link, holder, &mut started) {
+            if locator && let Some(e) = redeem_started(db, &link, held_from, &mut started) {
                 return Some(e);
             }
             let reached = db.engine(|e| {
@@ -593,7 +593,7 @@ impl Osis {
             if reached {
                 return Some(Ok(target));
             }
-            redeem_started(db, &link, holder, &mut started).or_else(|| redeem_over(db, &link))
+            redeem_started(db, &link, held_from, &mut started).or_else(|| redeem_over(db, &link))
         }))
     }
 
@@ -652,14 +652,14 @@ fn joined_by(e: &mut osis_engine::Engine, t: Tid, actor: Tid) -> Result<Option<T
     Ok(None)
 }
 
-/// Starts redeeming `link` for `holder` on a redeem's first check: an error when the node can never
+/// Starts redeeming `link` for `held_from` on a redeem's first check: an error when the node can never
 /// redeem it.
-fn redeem_started<R>(db: &Osis, link: &osis_blob::Link, holder: Tid, started: &mut bool) -> Option<Result<R>> {
+fn redeem_started<R>(db: &Osis, link: &osis_blob::Link, held_from: Tid, started: &mut bool) -> Option<Result<R>> {
     if std::mem::replace(started, true) {
         return None;
     }
     let w = db.locked(|l| {
-        let w = l.node.redeem(link, holder);
+        let w = l.node.redeem(link, held_from);
         l.handle(osis_sync::Input::Wrote);
         w
     });

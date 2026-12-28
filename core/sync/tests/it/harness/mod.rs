@@ -795,8 +795,8 @@ impl World {
     /// Node `i` redeems a link of either format, held from its account's home (else its node root).
     pub fn redeem_any(&mut self, i: usize, link: &osis_blob::Link) -> osis_sync::types::Waiting {
         let n = self.node_mut(i);
-        let holder = n.account.map_or_else(|| n.node.engine().tid(), |a| a.home);
-        let w = n.node.redeem(link, holder);
+        let held_from = n.account.map_or_else(|| n.node.engine().tid(), |a| a.home);
+        let w = n.node.redeem(link, held_from);
         self.deliver(i, Input::Wrote);
         w
     }

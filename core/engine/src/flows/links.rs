@@ -46,9 +46,9 @@ pub struct LinkSpec {
 }
 
 impl Engine {
-    /// Creates a link to `spec.target`: its actor's grant there, with may-grant, and a thing keeping the seed, held from `keeper` and
-    /// minted with whom this node writes `keeper` as. Returns the link and the seed thing.
-    pub fn create_link(&mut self, keeper: &Tid, spec: &LinkSpec) -> Result<(ShareLink, Tid, Done)> {
+    /// Creates a link to `spec.target`: its actor's grant there, with may-grant, and a thing keeping the seed, held from `kept_on` and
+    /// minted with whom this node writes `kept_on` as. Returns the link and the seed thing.
+    pub fn create_link(&mut self, kept_on: &Tid, spec: &LinkSpec) -> Result<(ShareLink, Tid, Done)> {
         if spec.role < Role::Read {
             return Err(Error::Misuse("a link gives read or above: grant sync to the actor instead"));
         }
@@ -58,23 +58,23 @@ impl Engine {
             Ok(())
         })?;
         let l = self.hold_link(&seed)?;
-        let made = self.run(|tx| create_link_in(tx, *keeper, spec, &seed, l));
+        let made = self.run(|tx| create_link_in(tx, *kept_on, spec, &seed, l));
         self.drop_link(&l)?;
         let (keep, done) = made?;
         Ok((ShareLink { seed, target: spec.target, peers: spec.peers.clone(), until: spec.until, single_use: spec.single_use }, keep, done))
     }
 
     /// Redeems a link whose target is held (`redeemable`): as its actor, a may-grant grant with the link's role of whom this node
-    /// writes `holder` as, and a strong to the target from `holder`;
+    /// writes `held_from` as, and a strong to the target from `held_from`;
     /// `single_use` also revokes the link's own grant, in the same transaction. Leaves the seed held as it was: a redeemer proves
     /// the link's actor until its join is at a source (spec/links.md §2).
-    pub fn redeem(&mut self, link: &ShareLink, holder: Tid, single_use: bool) -> Result<Done> {
+    pub fn redeem(&mut self, link: &ShareLink, held_from: Tid, single_use: bool) -> Result<Done> {
         let l = link_actor(link);
         let held = self.core.link_actors.contains_key(&l);
         if !held {
             self.hold_link(&link.seed)?;
         }
-        let res = self.redeem_in(l, link, holder, single_use);
+        let res = self.redeem_in(l, link, held_from, single_use);
         if held {
             return res;
         }
@@ -101,9 +101,9 @@ impl Engine {
         self.link_role(link).is_some() && self.judged(|st| st.write_key(&link.target).is_some())
     }
 
-    fn redeem_in(&mut self, l: Tid, link: &ShareLink, holder: Tid, single_use: bool) -> Result<Done> {
+    fn redeem_in(&mut self, l: Tid, link: &ShareLink, held_from: Tid, single_use: bool) -> Result<Done> {
         let target = link.target;
-        let joiner = self.writes_as(&holder).ok_or(Error::Permission { tid: holder, needs: Role::Write })?;
+        let joiner = self.writes_as(&held_from).ok_or(Error::Permission { tid: held_from, needs: Role::Write })?;
         let role = self.link_role(link).ok_or(Error::Misuse("the link has ended, or its grant is not held here"))?;
         let grant = Grant { role, may_grant: false, floor: None };
         self.grant_signed_then(Some(l), target, joiner, &grant, History::All, move |tx| {
@@ -111,14 +111,14 @@ impl Engine {
             if single_use {
                 lower_in(tx, Some(l), target, &Lowering { actor: l, new: None, retain: Some(false) }, &[], None, None)?;
             }
-            hold_from(tx, holder, target).map(drop)
+            hold_from(tx, held_from, target).map(drop)
         })
     }
 
-    /// Redeems a locator (spec/links.md §5 Redeeming a locator): a strong to its target from `holder`, unless the node closure holds the
+    /// Redeems a locator (spec/links.md §5 Redeeming a locator): a strong to its target from `held_from`, unless the node closure holds the
     /// target by a strong, and nothing else. Written once the link reaches the target here (`reaches`).
-    pub fn redeem_locator(&mut self, link: &osis_blob::Locator, holder: &Tid) -> Result<Done> {
-        let (t, h) = (link.target, *holder);
+    pub fn redeem_locator(&mut self, link: &osis_blob::Locator, held_from: &Tid) -> Result<Done> {
+        let (t, h) = (link.target, *held_from);
         if !self.reaches(&t) {
             return Err(Error::Misuse("the link's target is not reached here"));
         }
@@ -249,13 +249,13 @@ fn link_actor(link: &ShareLink) -> Tid {
     ShareLink::actor(&link.seed).1.tid()
 }
 
-/// A strong to `t` from `holder`, unless the node closure has one.
-fn hold_from(tx: &mut Tx<'_>, holder: Tid, t: Tid) -> Result<Option<osis_base::CommitId>> {
+/// A strong to `t` from `held_from`, unless the node closure has one.
+fn hold_from(tx: &mut Tx<'_>, held_from: Tid, t: Tid) -> Result<Option<osis_base::CommitId>> {
     if crate::closure::held_by_strong(tx, &t)? {
         return Ok(None);
     }
     let mut m = Mutation::new();
-    m.op(holder, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) })?;
+    m.op(held_from, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) })?;
     Engine::commit_tx(tx, m)
 }
 
@@ -273,8 +273,8 @@ fn let_seeds_go(tx: &mut Tx<'_>, keeps: &[Tid]) -> Result<()> {
     Ok(())
 }
 
-fn create_link_in(tx: &mut Tx<'_>, keeper: Tid, spec: &LinkSpec, seed: &Secret32, l: Tid) -> Result<(Tid, Done)> {
-    let sharer = tx.core.writer(&[(keeper, Role::Write)], None).ok_or(Error::Permission { tid: keeper, needs: Role::Write })?;
+fn create_link_in(tx: &mut Tx<'_>, kept_on: Tid, spec: &LinkSpec, seed: &Secret32, l: Tid) -> Result<(Tid, Done)> {
+    let sharer = tx.core.writer(&[(kept_on, Role::Write)], None).ok_or(Error::Permission { tid: kept_on, needs: Role::Write })?;
     let mut done = Done::default();
     // the link's actor, by itself
     let mut m = Mutation::new();
@@ -290,7 +290,7 @@ fn create_link_in(tx: &mut Tx<'_>, keeper: Tid, spec: &LinkSpec, seed: &Secret32
         kept.insert(Value::Int(3), Value::Int(i64::try_from(t.0).map_err(|_| Error::Misuse("a link's end date is out of range"))?));
     }
     m.op(keep, &super::ak(LINK_SEED)?, PathOp { path: Vec::new(), op: Op::Set(Value::Map(kept)) })?;
-    m.op(keeper, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(Value::Strong(keep)) })?;
+    m.op(kept_on, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(Value::Strong(keep)) })?;
     m.author(sharer);
     done.add(Engine::commit_tx(tx, m)?);
     Ok((keep, done))

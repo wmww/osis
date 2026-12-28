@@ -620,11 +620,11 @@ pub fn make_link(ctx: &mut Ctx<'_>, t: &str, role: &str, o: LinkOpts) -> anyhow:
 }
 
 /// `link redeem`: prints the thing joined.
-pub fn redeem(ctx: &mut Ctx<'_>, link: &str, holder: Option<&str>) -> anyhow::Result<()> {
+pub fn redeem(ctx: &mut Ctx<'_>, link: &str, held_from: Option<&str>) -> anyhow::Result<()> {
     let l: osis::Link = ctx.arg_text(link)?.parse()?;
-    let holder = holder.map_or_else(|| ctx.home(), |h| ctx.tid(h))?;
-    let t = confirm(ctx, ctx.db.redeem(&l, holder))?;
-    if holder != ctx.db.node() && ctx.db.role_on(t)? == Some(Role::Sync) {
+    let held_from = held_from.map_or_else(|| ctx.home(), |h| ctx.tid(h))?;
+    let t = confirm(ctx, ctx.db.redeem(&l, held_from))?;
+    if held_from != ctx.db.node() && ctx.db.role_on(t)? == Some(Role::Sync) {
         eprintln!("note: kept unread as this account: who knows this node by its address alone will not find it here. On a server, grant its node instead and redeem with --in node");
     }
     ctx.one("tid", t.to_uri())
@@ -1342,9 +1342,9 @@ fn serve(ctx: &mut Ctx<'_>, listen: &[String]) -> anyhow::Result<()> {
 fn clients(ctx: &mut Ctx<'_>, c: &ClientsCmd) -> anyhow::Result<()> {
     use osis_schema::osis_base::hex;
     match c {
-        ClientsCmd::Add { keeper, until } => {
-            let keeper = keeper.as_ref().map_or_else(|| ctx.home(), |k| ctx.tid(k))?;
-            let (actor, secret) = ctx.db.add_client(keeper, opt_ts(until)?)?;
+        ClientsCmd::Add { kept_on, until } => {
+            let kept_on = kept_on.as_ref().map_or_else(|| ctx.home(), |k| ctx.tid(k))?;
+            let (actor, secret) = ctx.db.add_client(kept_on, opt_ts(until)?)?;
             let s = hex::encode(secret.expose());
             ctx.emit(&[format!("{} {s}", actor.to_uri())], J::obj([("actor", J::tid(actor)), ("secret", J::str(s.clone()))]))
         }

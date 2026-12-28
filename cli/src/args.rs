@@ -467,7 +467,7 @@ pub enum ClientsCmd {
         /// The thing it is kept on (default: `home`): this node acts for the client while it has
         /// admin on that
         #[arg(long, value_name = "T")]
-        keeper: Option<String>,
+        kept_on: Option<String>,
         /// When it ends
         #[arg(long, value_name = "TS")]
         until: Option<String>,

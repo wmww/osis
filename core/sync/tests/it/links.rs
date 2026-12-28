@@ -104,8 +104,8 @@ fn the_last_holder_a_link_is_redeemed_for_is_the_one() {
     });
     w.grants(0, t, f, &grant(Role::Read)).unwrap();
     let link = w.locator(0, t).unwrap();
-    for holder in [home, theirs] {
-        assert_eq!(w.node_mut(1).node.redeem(&link, holder), Waiting::Pending);
+    for held_from in [home, theirs] {
+        assert_eq!(w.node_mut(1).node.redeem(&link, held_from), Waiting::Pending);
         w.write(1, |_| ());
         w.advance(120_000);
     }
