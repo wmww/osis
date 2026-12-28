@@ -2,9 +2,10 @@
 //! succession, though it was had in time or its writer is in; and what of that would stand by its word.
 
 use crate::content::{FactClass, Store};
-use crate::judge::{Asks, Verdict};
+use crate::actors::Rivals;
+use crate::judge::{Asks, Class, Verdict};
 use crate::look::Look;
-use crate::parts::{giving, Key, Need, E};
+use crate::parts::{giving, Dated, Key, Need, E};
 use crate::perm::Perm;
 use crate::types::{Commit, CommitList, Content, Word, WriteId};
 use osis_base::{ActorKeyId, CommitId, Role, Tid};
@@ -51,6 +52,32 @@ impl<S: Store + Clone> Perm<S> {
                 Some(r) => r.admin || r.write,
                 None => self.content(id) == Some(Content::Valid),
             })
+            || self.parts.actors.succession(c).is_some_and(|s| self.dated_on(&s.actor, on).iter().any(|d| d.by == *c && self.takes_by_date(d, &s.actor)))
+    }
+
+    /// What successions of `f` may take of what is held on `on`, by their dates.
+    fn dated_on(&self, f: &Tid, on: &Tid) -> BTreeSet<Dated> {
+        let acts = self.parts.grant(f, on).into_iter().flat_map(|e| self.parts.ed(e).resting.iter()).filter_map(|x| self.parts.it(x.1).dated);
+        let texts = self.parts.actors.late(f).into_iter().flat_map(|(k, after, by)| self.facts.store.signed(f, &k, after, by)).filter_map(|id| self.facts.store.get(&id)).filter(|t| t.on == *on);
+        let texts = texts.flat_map(|t| {
+            let by = self.parts.actors.auth(f, &t.signed, t.needs, Rivals::Own).dated(t.received);
+            by.into_iter().map(move |by| Dated { by, on: *on, need: Need::Role(t.needs) })
+        });
+        acts.chain(texts).collect()
+    }
+
+    /// Whether `d`, of `f`, takes what it does here.
+    fn takes_by_date(&self, d: &Dated, f: &Tid) -> bool {
+        self.look().takes_by_date(&d.by, &Asks { names: &[], on: d.on, role: Role::Admin, class: Class::Asked, author: *f, other: None }, d.need)
+    }
+
+    /// Whether what held commit `c` does on `on` may be taken by the date of its author's succession `s`, by one who trusts
+    /// nothing (spec/actors.md §5.4).
+    fn may_be_dated(&self, c: &CommitId, on: &Tid, s: &CommitId, author: &Tid) -> bool {
+        let items = self.parts.commits.get(c).into_iter().flat_map(|v| v.iter()).filter(|&&x| self.parts.it(x).on == *on);
+        let needs = items.flat_map(|&x| if self.parts.it(x).idle() { vec![Need::Role(Role::Write)] } else { self.parts.it(x).acts(x).map(|a| self.parts.need_dated(a)).collect() });
+        let facts = self.facts.store.of_commit(c, Some(on)).into_iter().filter_map(|id| self.facts.store.get(&id)).map(|f| Need::Role(f.needs));
+        needs.chain(facts).any(|need| self.may_take(Dated { by: *s, on: *on, need }, author))
     }
 
     /// Held commit `c`: its author, keys and when it came.
@@ -100,8 +127,9 @@ impl<S: Store + Clone> Perm<S> {
         let Some(x) = self.as_whole(c, on, l) else { return BTreeSet::new() };
         // (of a rival on a line of its own only what came before it: whatever is written since fails it too, a vouch as well, so
         // there would be no end to it)
+        let had = |s: &CommitId| self.parts.actors.goes_by(&author).contains(s) && self.parts.actors.succession(s).is_some_and(|x| received < x.received) && !self.may_be_dated(c, on, s, &author);
         let before = |s: &CommitId| !self.parts.actors.apart(&author, s) || self.parts.actors.succession(s).is_some_and(|s| received < s.received);
-        against.into_iter().filter(|(s, in_time)| (is_in && before(s) || counts && *in_time) && !self.look().spoken(s, &x, l)).map(|x| x.0).collect()
+        against.into_iter().filter(|(s, in_time)| (is_in && before(s) || counts && (*in_time || had(s))) && !self.look().spoken(s, &x, l)).map(|x| x.0).collect()
     }
 
     /// The lowerings against which a word for held commit `c` on `on` is owed: those it fell to that no word answers, of the
@@ -122,13 +150,25 @@ impl<S: Store + Clone> Perm<S> {
         // (a vouch says nothing against what takes its own keys: it would need a word itself, and so on without end)
         let level = self.parts.actors.level(&by.author, &by.signed).unwrap_or(Role::Sync);
         let own = self.parts.actors.against(&by.author, &by.signed, level, by.received);
+        // first that a succession a lowering of its actor's grant does not name goes on taking what it does by its date: what that
+        // takes is not to be spoken for
+        let mut dated = Words::new();
+        for f in self.parts.on_thing.of(on).iter().map(|&e| self.parts.ed(e).name.0).filter(|f| *f != by.author) {
+            for d in self.dated_on(&f, on) {
+                for r in self.unnamed(&d, &f, &by.author) {
+                    dated.entry(r).or_default().insert(d.by);
+                }
+            }
+        }
+        dated = self.vouching(by, on, dated);
+        let mut with = self.clone();
+        with.add(&vouches(by, on, &dated, 0));
         for c in of {
-            for s in self.unsaid(c, on, || is_in(c)).into_iter().filter(|s| !own.contains_key(s)) {
+            for s in with.unsaid(c, on, || is_in(c)).into_iter().filter(|s| !own.contains_key(s)) {
                 out.entry(s).or_default().insert(*c);
             }
         }
-        let mut with = self.clone();
-        with.add(&vouches(by, on, &out));
+        with.add(&vouches(by, on, &out, 1));
         // (what would not stand is not said)
         out = out.into_iter().map(|(s, l)| (s, l.into_iter().filter(|c| with.says(c, on, &s)).collect::<BTreeSet<_>>())).filter(|x| !x.1.is_empty()).collect();
         let mut low = Words::new();
@@ -137,7 +177,9 @@ impl<S: Store + Clone> Perm<S> {
                 low.entry(r).or_default().insert(*c);
             }
         }
-        out.extend(with.vouching(by, on, low));
+        for (r, l) in with.vouching(by, on, low).into_iter().chain(dated) {
+            out.entry(r).or_default().extend(l);
+        }
         // those named against the same go together
         let mut per: BTreeMap<CommitId, BTreeSet<CommitId>> = BTreeMap::new();
         for (r, l) in out {
@@ -150,6 +192,28 @@ impl<S: Store + Clone> Perm<S> {
             words.entry(a).or_default().insert(c);
         }
         words.into_iter().map(|(a, n)| Word { on: *on, names: CommitList::new(n), against: a.into_iter().collect() }).collect()
+    }
+
+    /// The things on which succession `s` would go on taking what it does by its date, were a word for that said against a
+    /// lowering of its actor's grant that it came in time against (`owed`).
+    pub fn struck_dates(&self, s: &CommitId) -> BTreeSet<Tid> {
+        let Some(f) = self.parts.actors.succession(s).map(|s| s.actor) else { return BTreeSet::new() };
+        let things = self.parts.grant_ids.range((f, Tid::from_bytes([0; 24]))..).map(|x| x.0).take_while(|g| g.0 == f).map(|g| g.1);
+        things.filter(|t| self.dated_on(&f, t).iter().any(|d| d.by == *s && !self.unnamed(d, &f, &Tid::PUBLIC).is_empty())).collect()
+    }
+
+    /// The lowerings that strike `d`, what a succession of `f` took by its date, no word for that standing: those it came in time
+    /// against, but of the grant `by` rests on.
+    fn unnamed(&self, d: &Dated, f: &Tid, by: &Tid) -> Vec<CommitId> {
+        let l = self.look();
+        let Some((e, it, c)) = self.parts.grant(f, &d.on).and_then(|e| Some((e, self.parts.as_dated(*d, *f, e)?, self.parts.actors.succession(&d.by)?))) else { return vec![] };
+        if self.takes_by_date(d, f) || !l.r.has(l.p, &l, e, d.need, it.key.first()) {
+            return vec![];
+        }
+        let mut of = BTreeSet::new();
+        strikers(&l, e, d.need, it.key.last(), None, &it.asks(), &mut of);
+        let in_time = |r: &CommitId| self.acts_of(r).all(|(_, r)| c.received <= r.key.ts.wall_ms().0 && c.received < r.received && self.parts.ed(r.e).name.0 != *by);
+        of.into_iter().filter(in_time).collect()
     }
 
     /// Whether a word for `c` on `on` against succession `s` stands.
@@ -166,10 +230,10 @@ impl<S: Store + Clone> Perm<S> {
         let took: Vec<WriteId> = words.keys().flat_map(|r| self.takings(r)).filter(|w| self.taken(w) == Some(true)).collect();
         while !words.is_empty() {
             let mut then = self.clone();
-            then.add(&vouches(by, on, &words));
+            then.add(&vouches(by, on, &words, 2));
             let sound = !took.iter().any(|w| then.taken(w) != Some(true)) && then.last_role(&by.author, on) == self.last_role(&by.author, on) && forks(&then).is_subset(&was);
             let n = words.values().map(BTreeSet::len).sum::<usize>();
-            words.values_mut().for_each(|l| l.retain(|c| if sound { then.counts(c, on) } else { self.takings(c).is_empty() }));
+            words.values_mut().for_each(|l| l.retain(|c| if sound { then.counts(c, on) } else { self.takings(c).is_empty() && !self.parts.actors.holds(c) }));
             if words.values().map(BTreeSet::len).sum::<usize>() == n {
                 let gains = sound && words.values().flatten().any(|c| !self.counts(c, on));
                 return if gains { words } else { Words::new() };
@@ -180,12 +244,15 @@ impl<S: Store + Clone> Perm<S> {
     }
 }
 
-/// `by` as vouches with `words`, one each. (IDs no commit has: what they are orders nothing.)
-fn vouches(by: &Commit, on: &Tid, words: &Words) -> Vec<Commit> {
+/// `by` as vouches with `words`, one each. (IDs no commit has, others for each `set`: what they are orders nothing.)
+fn vouches(by: &Commit, on: &Tid, words: &Words, set: u8) -> Vec<Commit> {
     let one = |(n, (r, l)): (u64, (&CommitId, &BTreeSet<CommitId>))| {
         let mut id = [0xff; 32];
         for (d, s) in id.iter_mut().zip(n.to_be_bytes()) {
             *d = s;
+        }
+        if let Some(d) = id.last_mut() {
+            *d = set;
         }
         Commit { id: CommitId(id), word: Some(Word { on: *on, names: CommitList::new(l.iter().copied()), against: vec![*r] }), parts: vec![], ..by.clone() }
     };

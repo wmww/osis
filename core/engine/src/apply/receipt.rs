@@ -118,6 +118,11 @@ impl Engine {
                     }
                 }
             }
+            // the successions by which what those did after is taken (spec/actors.md §4.2)
+            for node in scope.roles.keys() {
+                let went = tx.core.perm().keys(node).actors().goes_by(node);
+                f.commits.extend(went.into_iter().filter(|s| tx.core.ix.commits.get(s).is_some_and(|m| m.received.0 <= as_of.0)));
+            }
             // and what asks for its own word of the commits those name (spec/validity.md §1.7 Words): theirs fall with them
             let named: BTreeSet<CommitId> = f.commits.iter().flat_map(|c| crate::flows::vouches::asking_named(&tx.core.st, c)).collect();
             for x in named {

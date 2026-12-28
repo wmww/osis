@@ -23,9 +23,11 @@ A grant write has at most two acts: what it gives and what it takes. A commit's 
 - `Unit::new` works out an actor's sets from nothing at each succession that comes or goes, in rounds: a succession counts once all its keys are known. So nothing depends on the order they came in.
 - A key given by two successions stands in two sets, and what it signs replaces both. Giving way (spec/actors.md §8) rests on that.
 - A lower set may come of rivals. It is over on the line of each that is replaced, and stands on the others'.
-- **`Auth`** is a list of tests over words, the same for all signed alike. It knows no time of receipt: it holds the last ms at which each succession was still ahead. So `Changed::signed` says per key after which ms commits read otherwise, and content had in time is not looked at again.
+- **`Auth`** is a list of tests over words, the same for all signed alike. It knows no time of receipt: it holds the last ms at which each succession was still ahead, by its date and by when it came. So `Changed::signed` says per key after which ms commits read otherwise, and content had in time is not looked at again.
 - **In time is only for keys on the line the node goes by.** Else a rival made by one long revoked turns good once an honest succession takes it along.
 - Where the line has no choice before a set, a commit by it is asked from that set on, not from the first.
+
+- **What a succession takes by its date** (spec/actors.md §4.2) is an act: `Dated` (succession, thing, need), an item on no grant, resting on the actor's. It is there while a held grant write or word may fall to it (`Parts::follow_dated`), under an ID no commit has, by which it is trusted and kept (`Perm::dated` says of what). For content, on which nothing rests, it is asked anew each time (`Reading::takes_by_date`), so no delta makes an act.
 
 ## Two readings
 - **The open reading** trusts no taking (spec/validity.md §5.3). Stores and spent keys ask it, as `Side::May` or `Side::Surely`: each undecided act is read as helps the question, or as hinders it. `May` is asked besides of the **parts** (`Perm::parts`): per contested grant, once as if a taking on it stood and once as if none did.
@@ -53,6 +55,13 @@ Ranks are what makes stopping early right: two acts that each hold the other up 
 ## A loop with no taking
 As a list's word is struck only where the list's own lowering is kept, an act can stand just where it falls: whoever vouches for a lowering and not for what its list names of their own ground makes one, once that lowering is chosen. There is no taking to choose, so all of it falls (spec/validity.md §1.5, 1), or the thing would stay pending for ever. An honest node writes no such vouch (`Perm::owed`).
 
+## Two stories
+Why a date is judged as an act and neither believed nor ignored. A node holds, each by keys current when it came: F lets in X, X revokes F, then a succession of F dated before both.
+- F is Mallory's own actor, X is Bob, whom she let in. The succession is her revenge: believed, Bob and all she ever let in lose the thing.
+- F is an account that just revoked Zed, X is Zed's friend. The succession is honest: ignored, the friend has the thing.
+
+The node sees the same in both, so it is a fork, and it stays where it was. Where nobody revoked F the date is believed; where the revoke rests on nothing the date takes, it is not. A made-up leave of F is such a fork as well.
+
 ## Falls read either way
 A taking that no side can hold falls (spec/validity.md §1.5, 3), but trust is asked first. The open reading trusts nothing, so the node's own opens again each loop settled so in which it trusts a taking (`Reading::doubted`), and what hangs on it. So what stands in the open reading need not stand in the node's own. Such a loop is listed as a fork only where the two read it apart.
 
@@ -69,4 +78,4 @@ A taking that no side can hold falls (spec/validity.md §1.5, 3), but trust is a
 
 ## Checking
 - `tests/it/live.rs`: random worlds of anybody's grants, words, successions and content at any date (`roles_model::worlds`), coming and going in batches, with choices of every kind. After every update all is as roles-model reads it, and what moved is told; at the end, opened again from what is kept.
-- `tests/it/honest.rs`: people with a node each, through up to three actors, who act by the writers' rules (`net.rs`): that they settle with no user, what is lost, and that what a revoked one makes up beside them moves nothing. `controls` turns the writers' rules off one by one.
+- `tests/it/honest.rs`: people with a node each, through up to three actors, who act by the writers' rules (`net.rs`): that they settle with no user, what is lost, and that what a revoked one makes up beside them moves nothing, new keys of its own among it. `controls` turns the writers' rules off one by one.

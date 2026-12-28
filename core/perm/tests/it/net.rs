@@ -72,6 +72,9 @@ pub struct Node {
     seals: BTreeMap<(ActorKeyId, Tid), Seal>,
     opened: BTreeSet<ActorKeyId>,
     pub scope: BTreeSet<Tid>,
+    /// The things whose record it holds: it comes with the founder's grants, or a thing would count as read before
+    /// (issues/a-thing-counts-as-read-too-early.md).
+    records: BTreeSet<Tid>,
 }
 
 /// Who has a role on what: things, each with whether it has an actor, and its grants to people and things.
@@ -92,6 +95,8 @@ pub enum Who {
 pub enum Ev {
     Revoke(usize, usize, Who),
     Lower(usize, usize, Who),
+    /// One, or an actor it acts as, gives up what it has on a thing.
+    Leave(usize, usize),
     Grant(usize, usize, Who, Role),
     Write(usize, usize),
     Sync(usize, usize),
@@ -145,13 +150,12 @@ impl Net {
         let mut actors: Vec<(Tid, Option<Keys>)> = (0..plan.people).map(|p| (person(p), Some(Keys::one(own(p))))).collect();
         actors.extend(plan.things.iter().enumerate().filter(|x| x.1.0).map(|(n, _)| (actor(n), Some(first(n)))));
         // (a thing's founder is its first admin)
-        let mut records: Vec<(Tid, Option<Tid>)> = plan.things.iter().enumerate().map(|(n, t)| (thing(n), Some(who(t.1[0].0)))).collect();
-        records.extend(actors.iter().map(|a| (a.0, Some(a.0))));
+        let records: Vec<(Tid, Option<Tid>)> = actors.iter().map(|a| (a.0, Some(a.0))).collect();
         let mut perm = Perm::default();
         perm.sync(&Moves { records: &records, actors: &actors, ..Moves::default() }, &BTreeMap::new());
         let mut net = Net { plan: plan.clone(), rules, all: vec![], nodes: vec![], now: 1, keys: 0, texts: 0 };
         for p in 0..plan.people {
-            net.nodes.push(Node { perm: perm.clone(), held: BTreeMap::new(), bare: BTreeSet::new(), seals: BTreeMap::new(), opened: BTreeSet::from([own(p)]), scope: net.under(Who::P(p)) });
+            net.nodes.push(Node { perm: perm.clone(), held: BTreeMap::new(), bare: BTreeSet::new(), seals: BTreeMap::new(), opened: BTreeSet::from([own(p)]), scope: net.under(Who::P(p)), records: BTreeSet::new() });
         }
         for (n, (has, grants)) in plan.things.iter().enumerate() {
             let mint = who(grants[0].0);
@@ -229,13 +233,15 @@ impl Net {
         }
         let seals: Vec<Seal> = new.iter().filter(|&&i| self.nodes[p].scope.contains(&self.all[i].on)).flat_map(|&i| self.all[i].seals.clone()).collect();
         let bare: BTreeSet<usize> = new.iter().copied().filter(|&i| matches!(self.all[i].body, Body::Next(_)) && !self.nodes[p].scope.contains(&self.all[i].on)).collect();
+        let records: Vec<(Tid, Option<Tid>)> = (0..self.plan.things.len()).filter(|&n| !self.nodes[p].records.contains(&thing(n)) && new.contains(&n)).map(|n| (thing(n), Some(who(self.plan.things[n].1[0].0)))).collect();
         let n = &mut self.nodes[p];
+        n.records.extend(records.iter().map(|r| r.0));
         n.bare.retain(|i| !new.contains(i));
         n.bare.extend(bare);
         for i in new {
             n.held.entry(i).or_insert(self.now);
         }
-        n.perm.sync(&Moves { commits: &commits, successions: &successions, ..Moves::default() }, &BTreeMap::new());
+        n.perm.sync(&Moves { records: &records, commits: &commits, successions: &successions, ..Moves::default() }, &BTreeMap::new());
         n.perm.end_batch();
         for s in seals {
             n.seals.insert((s.key, s.to), s);
@@ -254,6 +260,8 @@ impl Net {
         let (a, b) = (&self.nodes[p], &self.nodes[q]);
         let more = |i: &usize| a.bare.contains(i) && !b.bare.contains(i) && a.scope.contains(&self.all[*i].on);
         let new: Vec<usize> = b.held.keys().copied().filter(|&i| (!a.held.contains_key(&i) || more(&i)) && (matches!(self.all[i].body, Body::Next(_)) || self.nodes[p].scope.contains(&self.all[i].on))).collect();
+        // (each at a ms of its own, as one that had read a thing before had what was there in time)
+        self.now += u64::from(!new.is_empty());
         self.take(p, new)
     }
 
@@ -598,6 +606,20 @@ impl Net {
                     self.nodes[q].scope = self.under(Who::P(q));
                 }
             }
+            Ev::Leave(p, n) => {
+                let x = thing(n);
+                if !self.nodes[p].scope.contains(&x) {
+                    return Ok(false);
+                }
+                let lev = self.levels(p);
+                let Some(w) = self.ways(p, &x, Role::Sync).into_iter().filter(|w| lev.get(&w.0) == Some(&Role::Admin)).find_map(|w| Some((w.0, self.signs(p, &w.0, Role::Admin)?, w.2))) else { return Ok(false) };
+                let h = w.0;
+                // (nobody could replace the keys of an actor whose thing has no admin left)
+                if !self.roles(p, &x).iter().any(|(a, r)| *a != h && *r == Role::Admin) {
+                    return Ok(false);
+                }
+                self.write_by(p, x, Role::Admin, w, |c| Commit { parts: vec![Part { on: x, kind: PartKind::Grant(GrantWrite { actor: h, value: None, list: None }) }], ..c });
+            }
             Ev::Revoke(p, n, h) | Ev::Lower(p, n, h) => {
                 let x = thing(n);
                 let to = if matches!(e, Ev::Lower(..)) { Some(Role::Read) } else { None };
@@ -611,7 +633,7 @@ impl Net {
             }
         }
         let p = match e {
-            Ev::Sync(p, _) | Ev::Write(p, _) | Ev::Grant(p, ..) | Ev::Revoke(p, ..) | Ev::Lower(p, ..) => p,
+            Ev::Sync(p, _) | Ev::Write(p, _) | Ev::Grant(p, ..) | Ev::Revoke(p, ..) | Ev::Lower(p, ..) | Ev::Leave(p, _) => p,
         };
         self.alone(p)?;
         Ok(true)
@@ -673,16 +695,16 @@ impl Net {
         let ts = ms(if rng.below(2) == 0 { 2 + rng.below(self.now as usize) as u64 } else { self.now });
         let id = cid(self.all.len());
         // as itself, or as an actor it once was behind
-        let own = Keys::one(key(1000 * (1 + p as u32)));
-        let (f, k, on) = if of.is_empty() || rng.below(3) == 0 { (person(p), own, None) } else { let (n, k) = of[rng.below(of.len())]; (actor(n), k, Some(n)) };
+        let own: Vec<Keys> = self.sets(person(p));
+        let (f, k, on) = if of.is_empty() || rng.below(3) == 0 { (person(p), own[rng.below(own.len())], None) } else { let (n, k) = of[rng.below(of.len())]; (actor(n), k, Some(n)) };
         let top = k.admin.filter(|a| self.nodes[p].opened.contains(a));
         let inner_author = on.map(|n| InnerAuthor { thing: thing(n), actor: person(p), signed: vec![key(1000 * (1 + p as u32))], inner: None });
-        if let (Some(n), 0 | 1) = (on, rng.below(4)) {
+        if rng.below(4) < 2 {
             let mut new = || { self.keys += 1; key(1_000_000 + self.keys) };
             let keys = Keys { admin: top.map(|_| new()), write: new(), read: new() };
             self.nodes[p].opened.extend(keys.admin.into_iter().chain([keys.write, keys.read]));
             let s = Succession { id, actor: f, ts, received: self.now, signed: vec![top.unwrap_or(k.write)], gives: Gives::Keys(keys), names: vec![], inner_author: None };
-            self.all.push(Rec { gives_way: false, body: Body::Next(s), on: thing(n), who: p, inner_author, level: top.map_or(Role::Write, |_| Role::Admin), seals: vec![], causes: vec![], text: None });
+            self.all.push(Rec { gives_way: false, body: Body::Next(s), on: on.map_or(person(p), thing), who: p, inner_author, level: top.map_or(Role::Write, |_| Role::Admin), seals: vec![], causes: vec![], text: None });
         } else {
             let n = rng.below(self.plan.things.len());
             let x = thing(n);
@@ -708,8 +730,13 @@ impl Net {
     }
 
     fn sets(&self, f: Tid) -> Vec<Keys> {
-        let n = (0..self.plan.things.len()).find(|&n| actor(n) == f).unwrap() as u32;
-        let first = Keys { admin: Some(key(1000 * (100 + n))), write: key(1000 * (100 + n) + 1), read: key(1000 * (100 + n) + 2) };
+        let first = match (0..self.plan.things.len()).find(|&n| actor(n) == f) {
+            Some(n) => {
+                let k = 1000 * (100 + n as u32);
+                Keys { admin: Some(key(k)), write: key(k + 1), read: key(k + 2) }
+            }
+            None => Keys::one(key(1000 * short(&f))),
+        };
         let next = self.all.iter().filter_map(|r| if let Body::Next(s) = &r.body { Some(s) } else { None }).filter(|s| s.actor == f).filter_map(|s| if let Gives::Keys(k) = s.gives { Some(k) } else { None });
         std::iter::once(first).chain(next).collect()
     }
@@ -840,15 +867,26 @@ impl Net {
         (roles, texts)
     }
 
-    /// Whether something is undecided at `p`, or a fork of grants stands there.
+    /// Whether a thing is pending at `p`, on a fork of grants or a hidden role commit that matters.
     pub fn open_at(&self, p: usize) -> bool {
-        !self.nodes[p].perm.undecided().is_empty()
+        !self.nodes[p].perm.pending().is_empty()
     }
 
     /// Whether what a hostile party made up counts at `p`.
     pub fn made_up_counts(&self, p: usize, i: usize) -> bool {
         let Body::On(c) = &self.all[i].body else { return false };
         self.levels(p).contains_key(&self.all[i].on) && (0..c.parts.len() as u32).any(|k| { let id = WriteId(c.id, k); self.nodes[p].perm.content(&id) == Some(Content::Valid) || self.nodes[p].perm.applies(&id) == Some(true) })
+    }
+
+    /// Whether a thing with an actor has nobody of `live` left as an admin.
+    pub fn adminless(&self, live: &[usize]) -> bool {
+        (0..self.plan.things.len()).any(|n| self.plan.things[n].0 && !live.iter().any(|&p| self.levels(p).get(&thing(n)) == Some(&Role::Admin)))
+    }
+
+    /// Whether `bad` has a role here on what commit `i` of `b` is on, as `p` reads it with nothing made up: who revoked it had that role by a grant
+    /// that `p` heard of too late, and only the revoker itself speaks for that.
+    pub fn still_in_at(&self, p: usize, bad: usize, i: usize, b: &Net) -> bool {
+        self.roles(p, &b.all[i].on).contains_key(&person(bad))
     }
 
     pub fn successions(&self) -> usize {

@@ -9,7 +9,7 @@ A second, rarer (1 or 2 of 20,000 runs), of a text and an admin: Ann revokes Zed
 
 **Reach**: 35 of 19,758 random runs of honest people end so. It takes an act that reached a node before the succession's date, and nobody left who had it so and may speak for it. It gives nobody a role at any other node. In 3 of the runs nodes never rest: he seals a read key to an actor that has a role by his reading alone, that makes the key due for the others, they replace it, he seals the next.
 
-**A rule for successions dated back** (issues/a-succession-dated-back-takes-what-its-author-granted.md) mends none of it: here the date is honest and the act came before it. One that goes by receipt adds cases, as more is then had by a node alone.
+**What a date takes** (spec/actors.md §4.2) mends none of it: here the date is honest and the act came before it. Once an actor is out of a thing, what came after a succession's date and before it may add cases, as more is then had by a node alone.
 
 ## Directions, neither modelled
 1. **Rest first, by a writer's rule**: a node adds no seal to an actor whose role hangs on an act that needs a word against a succession, has none, and for which the node may say none. The replacing without end stops, and no reading changes.

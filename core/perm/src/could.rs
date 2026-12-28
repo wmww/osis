@@ -36,6 +36,9 @@ impl Parts {
     /// Whether held part `s` could have applied.
     fn could_now(&self, s: Slot) -> bool {
         let it = self.it(s);
+        if it.dated.is_some() {
+            return true;
+        }
         if !it.well || !it.idle() && self.is_record(&(it.on, it.on)) {
             return false;
         }
@@ -68,12 +71,12 @@ impl Parts {
         }
         self.items[s].could = now;
         self.follow_doubt(s);
-        if idle {
-            return;
-        }
         if now {
             let acts: Vec<Act> = self.it(s).acts(s).collect();
             self.due.new.extend(acts);
+        }
+        if idle {
+            return;
         }
         self.due.coulds.insert(e);
         if self.it(s).value.is_none() {

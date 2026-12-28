@@ -748,7 +748,7 @@ impl Core {
         let struck = c.cuts.keys().flat_map(|(a, t)| perm.acts_resting(a, t));
         // (a commit that pends for a word is named by it before perm holds it)
         let waiting = c.named.iter().filter(|c| !perm.holds(c)).copied();
-        let moved: BTreeSet<CommitId> = c.parts.iter().map(|w| w.0).chain(perm.reached(c).into_iter().map(|w| w.0)).chain(struck).chain(waiting).collect();
+        let moved: BTreeSet<CommitId> = c.parts.iter().map(|w| w.0).chain(perm.reached(c).into_iter().map(|w| w.0)).chain(struck).chain(waiting).chain(c.dates.iter().copied()).collect();
         self.perm.verdicts_moved(moved.into_iter());
     }
 

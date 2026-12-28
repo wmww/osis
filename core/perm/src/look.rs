@@ -2,7 +2,7 @@
 //! (§2.1, §2.5).
 
 use crate::judge::{Asks, Read, Reading, Sight, Two, Verdict};
-use crate::parts::{giving, taking, Act, Item, Key, Lvl, Need, Parts, Slot, E, END, FIRST};
+use crate::parts::{giving, taking, Act, Dated, Item, Key, Lvl, Need, Parts, Slot, E, END, FIRST};
 use crate::types::{Grant, WriteId};
 use crate::actors::Rivals;
 use osis_base::{CommitId, Role, Tid};
@@ -224,7 +224,7 @@ impl<'a> Look<'a> {
         let it = self.p.it(s);
         let level = if it.idle() { Role::Write } else { it.gives().unwrap_or(Role::Admin) };
         let x = it.asks();
-        let lacks = it.auth(level).lacks(it.received, |c| self.spoken(c, &x, level));
+        let lacks = it.auth(level).lacks(it.received, |c| self.spoken(c, &x, level), |c| self.takes_by_date(c, &x, self.need_dated(s)));
         self.hears(|h| lacks.iter().any(|c| {
             let of: Vec<Slot> = self.p.vouched.range((*c, CommitId([0; 32]))..).take_while(|x| x.0.0 == *c).flat_map(|x| x.1.into_iter().copied().collect::<Vec<_>>()).collect();
             of.into_iter().any(|w| self.p.it(w).on == it.on && self.r.keeps(self.p, h, w, &self.p.it(w).asks()))
@@ -235,7 +235,18 @@ impl<'a> Look<'a> {
     pub fn is_mine(&self, s: Slot) -> bool {
         let it = self.p.it(s);
         let level = if it.idle() { Role::Write } else { it.gives().unwrap_or(Role::Admin) };
-        self.hears(|h| self.r.mine(self.p, h, s, level))
+        self.hears(|h| self.r.mine(self.p, h, s, level, self.need_dated(s)))
+    }
+
+    /// What a succession's date needs to take part `s`, asked as `is_mine` asks.
+    fn need_dated(&self, s: Slot) -> Need {
+        let it = self.p.it(s);
+        if it.idle() { Need::Role(Role::Write) } else { self.p.need_dated(if it.gives().is_some() { giving(s) } else { taking(s) }) }
+    }
+
+    /// Whether succession `c` takes what `x` asks for by its date, where that needed `need`.
+    pub fn takes_by_date(&self, c: &CommitId, x: &Asks<'_>, need: Need) -> bool {
+        self.hears(|h| self.r.takes_by_date(self.p, h, &x.author, Dated { by: *c, on: x.on, need }))
     }
 
     /// Whether self-revoke `it` is its author's.
@@ -255,7 +266,7 @@ impl<'a> Look<'a> {
             Side::Surely => Rivals::All,
         };
         let auth = self.p.actors.auth(&x.author, keys, x.role, rivals);
-        self.hears(|s| self.r.authored(self.p, s, &auth, received, x, x.role))
+        self.hears(|s| self.r.authored(self.p, s, &auth, received, x, x.role, Need::Role(x.role)))
     }
 }
 

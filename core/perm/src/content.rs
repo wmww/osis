@@ -74,8 +74,9 @@ pub trait Store {
     /// Every delta of grant `e`, positioned within (`from`, `to`): the index that
     /// turns `Changed` into the deltas to judge again.
     fn through(&self, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId>;
-    /// Every delta of `actor` signed with `key` among others and, where with it alone, received later than `after`.
-    fn signed(&self, actor: &Tid, key: &ActorKeyId, after: u64) -> Vec<WriteId>;
+    /// Every delta of `actor` signed with `key` among others and, where with it alone, received later than `after` and not later than
+    /// `by`.
+    fn signed(&self, actor: &Tid, key: &ActorKeyId, after: u64, by: u64) -> Vec<WriteId>;
     /// Every delta held (full readings: tests, forks).
     fn all(&self) -> Vec<WriteId>;
 }
@@ -166,9 +167,12 @@ impl Store for MemStore {
     fn through(&self, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId> {
         in_range(&self.through, e, from, to)
     }
-    fn signed(&self, actor: &Tid, key: &ActorKeyId, after: u64) -> Vec<WriteId> {
-        let lo = (after.saturating_add(1), WriteId(CommitId([0; 32]), 0));
-        self.signed.get(&(*actor, *key)).into_iter().flat_map(|s| s.range(lo..)).map(|x| x.1).collect()
+    fn signed(&self, actor: &Tid, key: &ActorKeyId, after: u64, by: u64) -> Vec<WriteId> {
+        let at = |t: u64| (t, WriteId(CommitId([0; 32]), 0));
+        let (from, end) = (at(after.saturating_add(1)), at(by.saturating_add(1)));
+        let Some(s) = self.signed.get(&(*actor, *key)) else { return vec![] };
+        // (those signed with several stand at the end)
+        s.range(from..end).chain(s.range(at(u64::MAX)..)).map(|x| x.1).collect()
     }
     fn all(&self) -> Vec<WriteId> {
         self.facts.keys().copied().collect()
@@ -481,7 +485,10 @@ impl<S: Store> Facts<S> {
             out.extend(self.store.of_commit(c, None));
         }
         for ((f, k), after) in &ch.signed {
-            out.extend(self.store.signed(f, k, *after));
+            out.extend(self.store.signed(f, k, *after, u64::MAX));
+        }
+        for (f, k, after, by) in &ch.dated {
+            out.extend(self.store.signed(f, k, *after, *by));
         }
         out
     }

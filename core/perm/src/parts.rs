@@ -60,7 +60,7 @@ pub(super) const FIRST: Key = Key { ts: Ts::ZERO, author: Tid::from_bytes([0; 24
 pub(super) const END: Key = Key { ts: Ts::MAX, author: Tid::from_bytes([0xff; 24]), commit: CommitId([0xff; 32]), part: u32::MAX };
 
 /// What an act needs of one grant it rests on (spec/validity.md §1.3).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum Need {
     /// That it give a role.
     Role(Role),
@@ -90,7 +90,31 @@ pub(super) fn levels(v: Option<&Grant>) -> (Lvl, Lvl) {
     (v.map(|v| v.role), v.filter(|v| v.lets_grant()).map(|v| v.role))
 }
 
-/// A grant write, or a commit's words.
+/// What succession `by` takes on a thing by its date: what its actor did there that came after that and before the
+/// succession, and needed `need` of the actor's grant (spec/actors.md §4.2). An act as any, resting on that grant.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) struct Dated {
+    pub by: CommitId,
+    pub on: Tid,
+    pub need: Need,
+}
+
+impl Dated {
+    /// No commit has it: the succession is on no thing.
+    pub fn id(&self) -> WriteId {
+        let mut b = b"osis perm dated".to_vec();
+        b.extend(self.by.0);
+        b.extend(self.on.as_bytes());
+        let n = match self.need {
+            Need::Role(r) => r as u32,
+            Need::Lets(r) => 8 + r as u32,
+            Need::Above(..) => 16,
+        };
+        WriteId(CommitId(osis_base::hash::hash(&b)), n)
+    }
+}
+
+/// A grant write, a commit's words, or what a succession takes by its date.
 #[derive(Clone)]
 pub(super) struct Item {
     pub key: Key,
@@ -116,6 +140,10 @@ pub(super) struct Item {
     pub auth: [Auth; 3],
     /// It could have applied (`could`): else it is read as not held.
     pub could: bool,
+    /// What a succession takes by its date: it is on no grant.
+    pub dated: Option<Dated>,
+    /// Those that may take this one.
+    pub under: Vec<Slot>,
 }
 
 /// A commit's words, by their `WriteId` index.
@@ -124,11 +152,11 @@ pub(super) const WORDS: u32 = u32::MAX;
 impl Item {
     fn nil() -> Item {
         let none = Tid::PUBLIC;
-        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), author: none, signed: Arc::new([]), received: 0, on: none, e: E::MAX, value: None, list: None, against: None, by: E::MAX, well: false, leave: false, auth: Default::default(), could: false }
+        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), author: none, signed: Arc::new([]), received: 0, on: none, e: E::MAX, value: None, list: None, against: None, by: E::MAX, well: false, leave: false, auth: Default::default(), could: false, dated: None, under: vec![] }
     }
     /// Whether it is no grant write.
     pub fn idle(&self) -> bool {
-        self.against.is_some()
+        self.against.is_some() || self.dated.is_some()
     }
     /// What its value gives and lets grant.
     pub fn after(&self) -> (Lvl, Lvl) {
@@ -144,7 +172,7 @@ impl Item {
     }
     /// Whether it holds a taking.
     pub fn takes(&self) -> bool {
-        self.leave || self.lowering()
+        self.leave || self.lowering() || self.dated.is_some()
     }
     /// Whether its giving stands only by an admin's word or where the grant gives nothing (a may-grant grant).
     pub fn by_flag(&self) -> bool {
@@ -153,7 +181,7 @@ impl Item {
     /// Its acts. A giving below admin with no list has one more, which takes nothing: an act needing admin in its
     /// place (spec/validity.md §1.3).
     pub fn acts(&self, s: Slot) -> impl Iterator<Item = Act> + use<> {
-        let on = self.well && self.could && !self.idle();
+        let on = self.well && self.could && self.against.is_none();
         let g = on && self.gives().is_some();
         let t = on && (self.takes() || self.by_flag());
         g.then_some(giving(s)).into_iter().chain(t.then_some(taking(s)))
@@ -180,11 +208,14 @@ impl Item {
     }
     /// What a word for its acts is asked for.
     pub fn asks(&self) -> Asks<'_> {
+        if let Some(d) = &self.dated {
+            return Asks { names: std::slice::from_ref(&d.by), on: self.on, role: Role::Admin, class: Class::Asked, author: self.author, other: None };
+        }
         Asks { names: std::slice::from_ref(&self.id.0), on: self.on, role: Role::Admin, class: if self.idle() { Class::Listed } else { Class::Asked }, author: self.author, other: (!self.leave).then_some(Role::Admin) }
     }
     /// Whether it gives words (spec/actors.md §5): a lowering with a list, or a commit's own.
     pub fn speaks(&self) -> bool {
-        self.lowering() || self.idle()
+        self.lowering() || self.against.is_some()
     }
 }
 
@@ -230,6 +261,10 @@ pub(super) struct Parts {
     free: imbl::Vector<Slot>,
     freed: Vec<Slot>,
     pub ids: Map<WriteId, Slot>,
+    /// What successions take by their dates of the parts held, by succession, and the parts each may take.
+    pub dated: Map<Dated, Slot>,
+    dated_by: SetMap<CommitId, Slot>,
+    taking_of: SetMap<Slot, Slot>,
     pub commits: Map<CommitId, Arc<Vec<Slot>>>,
     /// The held parts of each actor.
     pub by_author: SetMap<Tid, Slot>,
@@ -248,7 +283,7 @@ pub(super) struct Parts {
 impl Parts {
     pub fn new() -> Parts {
         let nil = GrantInfo { name: (Tid::PUBLIC, Tid::PUBLIC), record: false, on: Set::new(), resting: Set::new(), could: Set::new() };
-        Parts { records: Map::new(), actors: Actors::default(), forced: Set::new(), grants: Tab::new(nil), grant_ids: Map::new(), on_thing: SetMap::default(), items: Tab::new(Item::nil()), free: imbl::Vector::new(), freed: vec![], ids: Map::new(), commits: Map::new(), by_author: SetMap::default(), named: SetMap::default(), vouched: SetMap::default(), asking: Set::new(), speaks: SetMap::default(), doubt: Set::new(), due: Due::default() }
+        Parts { records: Map::new(), actors: Actors::default(), forced: Set::new(), grants: Tab::new(nil), grant_ids: Map::new(), on_thing: SetMap::default(), items: Tab::new(Item::nil()), free: imbl::Vector::new(), freed: vec![], ids: Map::new(), dated: Map::new(), dated_by: SetMap::default(), taking_of: SetMap::default(), commits: Map::new(), by_author: SetMap::default(), named: SetMap::default(), vouched: SetMap::default(), asking: Set::new(), speaks: SetMap::default(), doubt: Set::new(), due: Due::default() }
     }
 
     pub fn is_record(&self, (actor, target): &(Tid, Tid)) -> bool {
@@ -311,8 +346,109 @@ impl Parts {
                 self.follow_doubt(s);
                 self.due.moved.extend(acts);
                 self.move_spoken(s);
+                self.follow_dated(s, true);
             }
         }
+    }
+
+    /// What of its author's grant is needed by what a succession's date may take of `it`, at each level it is asked at.
+    fn dated_needs(it: &Item) -> Vec<(Role, Need)> {
+        if it.against.is_some() {
+            // (its author's own word for another commit asks no role: any will do)
+            let own = [Role::Read, Role::Write, Role::Admin];
+            return own.iter().flat_map(|&l| [(l, Need::Role(l)), (l, Need::Role(Role::Sync))]).collect();
+        }
+        let gives = it.gives().map(|r| (r, Need::Lets(r)));
+        let takes = it.leave.then_some((Role::Admin, Need::Role(Role::Sync))).or((it.lowering() || it.by_flag()).then_some((Role::Admin, Need::Role(Role::Admin))));
+        gives.into_iter().chain(takes).collect()
+    }
+
+    /// The acts by which successions may take part `s` by their dates: made where the first part needs one, gone with the last.
+    fn follow_dated(&mut self, s: Slot, held: bool) {
+        let it = self.it(s);
+        let (author, e, on, was) = (it.author, it.by, it.on, it.under.clone());
+        let of = |(l, need): (Role, Need)| it.auth(l).dated(it.received).into_iter().map(move |by| Dated { by, on, need });
+        let want: BTreeSet<Dated> = if held { Self::dated_needs(it).into_iter().flat_map(of).collect() } else { BTreeSet::new() };
+        let now: Vec<Slot> = want.into_iter().filter_map(|d| self.dated.get(&d).copied().or_else(|| self.make_dated(d, author, e))).collect();
+        for x in was.iter().filter(|x| !now.contains(x)) {
+            self.taking_of.remove(x, &s);
+            if self.taking_of.of(x).is_empty() {
+                self.drop_dated(*x);
+            }
+        }
+        for x in &now {
+            self.taking_of.insert(*x, s);
+        }
+        if now != was {
+            self.items[s].under = now;
+        }
+    }
+
+    /// `d` as an item, of `author` whose grant there is `e`.
+    pub fn as_dated(&self, d: Dated, author: Tid, e: E) -> Option<Item> {
+        let ts = self.actors.succession(&d.by)?.ts;
+        Some(Item { key: Key { ts, author, commit: d.by, part: d.id().1 }, id: d.id(), author, on: d.on, by: e, well: true, auth: [Auth::yes(), Auth::yes(), Auth::yes()], dated: Some(d), ..Item::nil() })
+    }
+
+    fn make_dated(&mut self, d: Dated, author: Tid, e: E) -> Option<Slot> {
+        let it = self.as_dated(d, author, e)?;
+        let (id, k) = (it.id, it.key);
+        let s = self.slot(it);
+        self.ids.insert(id, s);
+        self.dated.insert(d, s);
+        self.dated_by.insert(d.by, s);
+        mark(&mut self.grants[e].resting, (k, s), true);
+        self.due.could.insert((k, s));
+        self.ask_for(d.by);
+        Some(s)
+    }
+
+    fn drop_dated(&mut self, s: Slot) {
+        self.set_could(s, false);
+        let it = std::mem::replace(&mut self.items[s], Item::nil());
+        let Some(d) = it.dated else { return };
+        self.ids.remove(&it.id);
+        self.dated.remove(&d);
+        self.dated_by.remove(&d.by, &s);
+        mark(&mut self.grants[it.by].resting, (it.key, s), false);
+        self.due.could.remove(&(it.key, s));
+        if self.dated_by.of(&d.by).is_empty() {
+            self.ask_no_more(&d.by);
+        }
+        self.freed.push(s);
+    }
+
+    /// `it` in a slot of its own.
+    fn slot(&mut self, it: Item) -> Slot {
+        match self.free.pop_back() {
+            Some(s) => {
+                self.items[s] = it;
+                s
+            }
+            None => {
+                self.items.push(it);
+                self.items.len() - 1
+            }
+        }
+    }
+
+    fn ask_for(&mut self, c: CommitId) {
+        self.asking.insert(c);
+        for s in self.named.of(&c).iter().copied().collect::<Vec<_>>() {
+            self.speaks.insert(s, c);
+        }
+    }
+
+    fn ask_no_more(&mut self, c: &CommitId) {
+        self.asking.remove(c);
+        for s in self.named.of(c).iter().copied().collect::<Vec<_>>() {
+            self.speaks.remove(&s, c);
+        }
+    }
+
+    /// The parts of commit `c`, or what succession `c` takes by its date.
+    fn of_name(&self, c: &CommitId) -> impl Iterator<Item = Slot> + '_ {
+        self.commits.get(c).into_iter().flat_map(|v| v.iter().copied()).chain(self.dated_by.of(c).iter().copied().collect::<Vec<_>>())
     }
 
     fn auths(&self, c: &CommitId, author: &Tid, signed: &[ActorKeyId]) -> [Auth; 3] {
@@ -362,7 +498,7 @@ impl Parts {
 
     /// The acts among them.
     fn spoken_for(&self, w: Slot) -> impl Iterator<Item = Act> + '_ {
-        self.spoken(w).into_iter().flat_map(|c| self.commits.get(&c).into_iter().flat_map(|v| v.iter())).flat_map(|&s| self.it(s).acts(s))
+        self.spoken(w).into_iter().flat_map(|c| self.of_name(&c).collect::<Vec<_>>()).flat_map(|s| self.it(s).acts(s))
     }
 
     pub fn grant(&self, actor: &Tid, target: &Tid) -> Option<E> {
@@ -386,7 +522,7 @@ impl Parts {
 
     /// The held commits of `actor` on `target` with a grant write or words.
     pub fn resting(&self, actor: &Tid, target: &Tid) -> BTreeSet<CommitId> {
-        self.grant(actor, target).into_iter().flat_map(|e| self.ed(e).resting.iter()).map(|x| self.it(x.1).id.0).collect()
+        self.grant(actor, target).into_iter().flat_map(|e| self.ed(e).resting.iter()).map(|x| self.it(x.1)).filter(|it| it.dated.is_none()).map(|it| it.id.0).collect()
     }
 
     /// A commit's grant writes and words as items.
@@ -415,11 +551,13 @@ impl Parts {
                 leave: by == e,
                 auth: auth.clone(),
                 could: false,
+                dated: None,
+                under: vec![],
             });
         }
         if let Some(w) = &c.word {
             let by = self.intern((c.author, w.on));
-            out.push(Item { key: Key { part: WORDS, ..Key::start(c.ts) }, id: WriteId(c.id, WORDS), author: c.author, signed, received: c.received, on: w.on, e: E::MAX, value: None, list: Some(w.names.clone()), against: Some(w.against.clone().into()), by, well: true, leave: false, auth, could: false });
+            out.push(Item { key: Key { part: WORDS, ..Key::start(c.ts) }, id: WriteId(c.id, WORDS), author: c.author, signed, received: c.received, on: w.on, e: E::MAX, value: None, list: Some(w.names.clone()), against: Some(w.against.clone().into()), by, well: true, leave: false, auth, could: false, dated: None, under: vec![] });
         }
         out
     }
@@ -429,10 +567,7 @@ impl Parts {
         for c in commits {
             let mut slots = vec![];
             if c.word.is_some() || c.parts.iter().any(|p| matches!(p.kind, PartKind::Grant(_) | PartKind::Delta(Delta { class: DeltaClass::Purge { .. }, .. }))) {
-                self.asking.insert(c.id);
-                for s in self.named.of(&c.id).iter().copied().collect::<Vec<_>>() {
-                    self.speaks.insert(s, c.id);
-                }
+                self.ask_for(c.id);
             }
             for it in self.compile(c) {
                 let s = match self.free.pop_back() {
@@ -445,6 +580,7 @@ impl Parts {
                 self.index(&it, s, true);
                 self.items[s] = it;
                 self.move_spoken(s);
+                self.follow_dated(s, true);
                 slots.push(s);
             }
             self.commits.insert(c.id, Arc::new(slots));
@@ -482,14 +618,12 @@ impl Parts {
             for &s in self.commits.remove(c).iter().flat_map(|v| v.iter()) {
                 self.set_could(s, false);
                 self.move_spoken(s);
+                self.follow_dated(s, false);
                 let it = std::mem::replace(&mut self.items[s], Item::nil());
                 self.index(&it, s, false);
                 self.freed.push(s);
             }
-            self.asking.remove(c);
-            for s in self.named.of(c).iter().copied().collect::<Vec<_>>() {
-                self.speaks.remove(&s, c);
-            }
+            self.ask_no_more(c);
         }
     }
 
@@ -505,11 +639,17 @@ impl Parts {
     pub fn need(&self, a: Act) -> (E, Need) {
         let it = self.it(slot(a));
         let need = match it.gives() {
+            _ if let Some(d) = it.dated => d.need,
             _ if it.leave => Need::left(it.value.as_ref()),
             Some(r) if a == giving(slot(a)) => Need::Lets(r),
             _ => Need::Role(Role::Admin),
         };
         (it.by, need)
+    }
+
+    /// What a succession's date needs to take act `a` with: what the act does of that grant, but any role for a self-revoke.
+    pub fn need_dated(&self, a: Act) -> Need {
+        if self.it(slot(a)).leave { Need::Role(Role::Sync) } else { self.need(a).1 }
     }
 
     /// The acts whose judging reads act `a`.
@@ -522,6 +662,15 @@ impl Parts {
                 out.insert(giving(s));
             }
             if !it.takes() {
+                return out;
+            }
+            if it.dated.is_some() {
+                for &x in self.taking_of.of(&s) {
+                    out.extend(self.it(x).acts(x));
+                    if self.it(x).speaks() {
+                        out.extend(self.spoken_for(x));
+                    }
+                }
                 return out;
             }
             if it.lowering() {

@@ -33,7 +33,7 @@ Beside its author's signature a commit carries its inner author's, sealed for th
 - **Behind one actor**, an edit or a purge as its author is anybody's who may write as it.
 - **One commit writes as one actor.** A write over things of two identities is two.
 - **Whoever holds replaced write keys** may date a succession back, and so hide what the actor wrote at that level until somebody behind it writes words.
-- **Whoever holds replaced admin keys of their own actor**: issues/a-succession-dated-back-takes-what-its-author-granted.md.
+- **Who left a thing where it was admin** takes others along by a date before its leave: issues/who-left-revokes-dated-before-its-leave.md.
 - **A role of sync on the thing behind** an actor does not let one act as it.
 - An actor whose keys are all lost is lost.
 - **What still shows**: when an actor's keys change; how deep its writers stand and how many are behind it, roughly, by sizes; the network address.

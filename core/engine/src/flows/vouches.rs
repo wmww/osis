@@ -59,8 +59,12 @@ pub(crate) fn speaks_for(st: &State, h: &osis_commit::Header, sigs: &osis_commit
 
 fn fallen(st: &State, c: &CommitId) -> Arc<BTreeSet<Tid>> {
     osis_base::costs::count("vouches: judged", 1);
-    // (a succession is judged by its keys alone, a creation record rests on no grant, and the walk holds nothing of one alone)
-    let Some(m) = st.ix.commits.get(c).filter(|m| m.view.aspects.iter().any(|a| !matches!(a.ak.as_str(), "created.0" | "succession.0"))) else { return Arc::default() };
+    // (what a succession takes by its date may be struck: spec/actors.md §4.2)
+    if st.ix.commits.get(c).is_some_and(|m| m.view.aspects.iter().any(|a| a.ak.as_str() == "succession.0")) {
+        return Arc::new(st.perm().dates(c).struck_dates(c));
+    }
+    // (a creation record rests on no grant, and the walk holds nothing of one alone)
+    let Some(m) = st.ix.commits.get(c).filter(|m| m.view.aspects.iter().any(|a| a.ak.as_str() != "created.0")) else { return Arc::default() };
     let perm = st.perm().words_for(c, &m.view.by.actor);
     let fell = perm.fell_to(c).into_iter().filter(|(_, rs)| rs.iter().any(|r| window(st, c, r))).map(|x| x.0);
     let things: BTreeSet<Tid> = m.view.aspects.iter().map(|a| a.tid).collect();

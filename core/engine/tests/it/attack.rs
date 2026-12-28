@@ -275,16 +275,14 @@ fn own_keys(mint: bool, back: bool) -> [[(Option<Role>, Option<String>); 2]; 2] 
     [was, state(&mut w)]
 }
 
-// The same shape on the revoked one's own actor, whose keys nobody ever replaced: what it gave and wrote in time stays
+// spec/actors.md §4.2, What a date takes: on the revoked one's own actor, whose keys nobody ever replaced, what it gave and wrote in time stays
 #[test]
-#[ignore = "fault: a revoked founder's own succession, dated back, takes everybody's role and text (spec/actors.md §2, §4.2)"]
 fn a_revoked_founder_replaces_its_own_keys_and_takes_nobody_along() {
     let [was, is] = own_keys(true, true);
     assert_eq!(is, was);
 }
 
 #[test]
-#[ignore = "fault: a revoked admin's own succession, dated back, takes the roles it gave and its text (spec/actors.md §2, §4.2)"]
 fn a_revoked_admin_replaces_its_own_keys_and_takes_nobody_along() {
     let [was, is] = own_keys(false, true);
     assert_eq!(is, was);
@@ -297,6 +295,84 @@ fn keys_replaced_with_an_honest_date_take_nobody_along() {
         let [was, is] = own_keys(mint, false);
         assert_eq!(is, was, "minted by it: {mint}");
     }
+}
+
+// spec/actors.md §4.2, What a date takes: Mallory, just revoked from A, whose actor F administers T, lets a friend in on T as F and shows
+// that to an admin of T who has not heard. It falls once the succession comes, and still falls once F is out of T: by one who names the
+// succession, or by one who had heard of neither, and the other says so. (Who had heard of the grant alone and keeps it by its list
+// lets the friend in itself.)
+#[test]
+fn what_a_revoked_admin_made_up_stays_down_once_its_actor_is_out() {
+    for heard in [true, false] {
+        let mut w = World::new(5);
+        w.make(0, "A", "#0", &[1]);
+        w.grants(0, "A", "#1", Admin);
+        w.tell();
+        w.actor(0, "F", "A");
+        w.tell();
+        w.make(2, "T", "#2", &[0, 1, 3, 4]);
+        w.grants(2, "T", "F", Admin);
+        w.grants(2, "T", "#4", Admin);
+        w.tell();
+        w.away = [1, 4].into();
+        w.revokes(0, "A", "#1").unwrap();
+        w.grants(1, "T", "#3", Write);
+        w.serve(1, 2, &Unit::keys(w.is("F")));
+        let t = w.is("T");
+        let friend = w.nodes[1].engine.commit_ids().into_iter().filter(|c| !w.nodes[2].engine.commit_ids().contains(c)).filter(|c| w.nodes[1].engine.header(c).unwrap().aspects.iter().all(|a| a.tid == t)).collect::<Vec<_>>();
+        for c in friend {
+            let p = w.nodes[1].engine.package(&c).unwrap().unwrap();
+            show(&mut w, if heard { &[2, 4] } else { &[2] }, &p);
+        }
+        let has = |w: &World, i: usize| w.nodes[i].engine.core.perm().grant(&w.is("#3"), &t, osis_perm::Side::Own).map(|g| g.role);
+        assert_eq!([2, 4].map(|i| has(&w, i)), [Some(Write), heard.then_some(Write)], "before anybody heard");
+        w.tick();
+        w.tell();
+        assert_eq!(has(&w, 2), None, "once the succession came");
+        if heard {
+            w.away = [1].into();
+            w.tell();
+        }
+        w.revokes(4, "T", "F").unwrap();
+        w.away = [1].into();
+        w.tell();
+        w.tell();
+        for i in [2, 4] {
+            assert_eq!((has(&w, i), w.nodes[i].engine.forks_held().len()), (None, 0), "node {i}, F out by one who had heard: {heard}");
+        }
+    }
+}
+
+// spec/actors.md §4.2, spec/validity.md §5.2: the friend has revoked F before the succession comes. What that takes by its date is a
+// party of a fork: the node stays where it was, until its user chooses the succession
+#[test]
+fn what_a_succession_takes_by_its_date_is_listed_and_chosen() {
+    let mut w = World::new(4);
+    w.make(0, "A", "#0", &[1]);
+    w.grants(0, "A", "#1", Admin);
+    w.tell();
+    w.actor(0, "F", "A");
+    w.tell();
+    w.make(2, "T", "#2", &[0, 1, 3]);
+    w.grants(2, "T", "F", Admin);
+    w.tell();
+    w.away = [0].into();
+    w.revokes(0, "A", "#1").unwrap();
+    w.grants(1, "T", "#3", Admin);
+    w.tell();
+    w.revokes(3, "T", "F").unwrap();
+    w.tell();
+    let (t, f, friend) = (w.is("T"), w.is("F"), w.is("#3"));
+    let has = |w: &World| [f, friend].map(|a| w.nodes[2].engine.core.perm().grant(&a, &t, osis_perm::Side::Own).map(|g| g.role));
+    assert_eq!(has(&w), [None, Some(Admin)]);
+    w.away = [1, 3].into();
+    w.tell();
+    assert_eq!(has(&w), [None, Some(Admin)], "where it was");
+    let forks = w.nodes[2].engine.forks_held();
+    let s = forks.iter().flatten().find(|x| x.actor.is_none()).expect("the succession is a party").clone();
+    assert_eq!((forks.len(), s.thing, s.author, s.stands, s.roles.get(&f), s.roles.get(&friend)), (1, t, f, false, Some(&Admin), None));
+    w.nodes[2].engine.choose(s.commit, None).unwrap();
+    assert_eq!(has(&w), [Some(Admin), None]);
 }
 
 /// Two accounts of one person: node 0 behind A (actor F) and B (actor G), T shared with F and G by node 2.

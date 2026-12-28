@@ -93,8 +93,8 @@ impl Core {
     fn open_parties(&self) -> BTreeMap<(CommitId, u32), ForkFound> {
         let forks = self.perm.peek().forks();
         let takings = forks.open.iter().flatten().filter_map(|w| {
-            let (author, actor, thing) = self.taking(w)?;
-            Some(((w.0, w.1), ForkFound { thing: Weak(thing), author: Weak(author), actor: Some(Weak(actor)), commit: w.0 }))
+            let t = self.taking(w)?;
+            Some(((w.0, w.1), ForkFound { thing: Weak(t.thing), author: Weak(t.author), actor: t.actor.map(Weak), commit: t.commit }))
         });
         let keys = forks.keys.iter().flat_map(|f| f.rivals.iter().map(|c| ((*c, 0), ForkFound { thing: Weak(f.actor), author: Weak(f.actor), actor: None, commit: *c })));
         takings.filter(|x| self.shows_fork(&x.1.thing.0)).chain(keys).collect()
@@ -122,10 +122,20 @@ impl Core {
 }
 
 impl State {
-    /// The author, actor and thing of held grant write `w`.
-    fn taking(&self, w: &WriteId) -> Option<(Tid, Tid, Tid)> {
+    /// Held grant write `w`, or what a succession takes by its date (spec/actors.md §4.2), as it is reported.
+    fn taking(&self, w: &WriteId) -> Option<Taking> {
+        let perm = self.perm().peek();
+        let stands = perm.taken(w) == Some(true);
+        if let Some((commit, thing)) = perm.dated(w) {
+            return Some(Taking { commit, thing, author: self.succession(&commit)?.actor, actor: None, stands, roles: BTreeMap::new() });
+        }
         let g = self.ix.held.grants(&w.0)?;
-        g.ops.iter().find(|o| o.0 == w.1).map(|o| (g.author, o.1.actor, g.on))
+        g.ops.iter().find(|o| o.0 == w.1).map(|o| Taking { commit: w.0, thing: g.on, author: g.author, actor: Some(o.1.actor), stands, roles: BTreeMap::new() })
+    }
+
+    /// The takings of fork `f` that `t` reports: one, or all of a succession there.
+    fn picks(&self, f: &BTreeSet<WriteId>, t: &Taking) -> BTreeSet<WriteId> {
+        f.iter().filter(|w| self.taking(w).is_some_and(|x| (x.commit, x.thing, x.actor) == (t.commit, t.thing, t.actor))).copied().collect()
     }
 
     /// The role every actor may have on `a` now (spec/validity.md §5.3): what a store answers by.
@@ -154,11 +164,12 @@ impl State {
     fn forks(&self, max: usize, shown: bool) -> (Vec<Vec<Taking>>, usize) {
         let perm = self.perm();
         let forks = perm.forks();
-        let of = |w: &WriteId| {
-            let (author, actor, thing) = self.taking(w)?;
-            Some((Some(*w), Taking { commit: w.0, thing, author, actor: Some(actor), stands: perm.taken(w) == Some(true), roles: BTreeMap::new() }))
+        let of = |f: &BTreeSet<WriteId>| {
+            let mut seen = BTreeSet::new();
+            let all = f.iter().filter_map(|w| self.taking(w)).filter(|t| seen.insert((t.commit, t.thing, t.actor))).collect::<Vec<_>>();
+            all.into_iter().map(|t| (Some(self.picks(f, &t)), t)).collect::<Vec<_>>()
         };
-        let things = forks.open.iter().chain(&forks.settled).map(|f| f.iter().filter_map(of).collect::<Vec<_>>()).filter(|f| !shown || f.iter().any(|t| self.shows_fork(&t.1.thing)));
+        let things = forks.open.iter().chain(&forks.settled).map(of).filter(|f| !shown || f.iter().any(|t| self.shows_fork(&t.1.thing)));
         let keys = forks.keys.iter().map(|f| f.rivals.iter().map(|c| (None, Taking { commit: *c, thing: f.actor, author: f.actor, actor: None, stands: f.by.contains(c), roles: BTreeMap::new() })).collect());
         // a hidden role commit that matters stands beside the successions that hide it (spec/actors.md §5.3)
         let hides = perm.matters().into_iter().filter(|x| !shown || self.shows_fork(&x.0)).flat_map(|(t, cs)| cs.into_iter().map(move |c| (t, c))).map(|(t, c)| self.hidden_beside(&t, &c));
@@ -175,7 +186,7 @@ impl State {
             let listed: Vec<Taking> = order.into_values().take(left).map(|(w, mut t)| {
                 if let Some(w) = w {
                     let mut on = perm.peek().clone();
-                    on.choose(&[w].into());
+                    on.choose(&w);
                     t.roles = on.grants(&t.thing, Side::Own).into_iter().filter_map(|(a, v)| Some((a, v.first()?.role))).collect();
                 }
                 t
@@ -191,7 +202,7 @@ impl State {
 
 impl State {
     /// Hidden role commit `c` of `t`, a taking for each grant it writes, beside each succession that hides it, which stands.
-    fn hidden_beside(&self, t: &Tid, c: &CommitId) -> Vec<(Option<WriteId>, Taking)> {
+    fn hidden_beside(&self, t: &Tid, c: &CommitId) -> Vec<(Option<BTreeSet<WriteId>>, Taking)> {
         let Some(m) = self.ix.commits.get(c) else { return Vec::new() };
         let by = &m.view.by;
         let mut on = osis_perm::Perm::clone(self.perm());
@@ -231,22 +242,19 @@ impl crate::engine::Engine {
         if let Some((t, _)) = hidden.iter().find(|x| x.1 == commit) {
             return self.choose_hidden(*t, Some(commit));
         }
-        let Some(actor) = actor else {
-            if !forks.keys.iter().any(|f| f.rivals.contains(&commit)) {
-                // it hides what matters: each thing is read without that
-                if hidden.is_empty() {
-                    return Err(Error::UnknownCommit(commit));
-                }
-                return hidden.into_iter().try_for_each(|(t, _)| self.choose_hidden(t, None));
-            }
+        let picks: BTreeSet<WriteId> = forks.open.iter().chain(&forks.settled).flatten().filter(|w| self.core.taking(w).is_some_and(|t| t.commit == commit && t.actor == actor)).copied().collect();
+        if actor.is_none() && forks.keys.iter().any(|f| f.rivals.contains(&commit)) {
             return self.run(|tx| {
                 tx.core.change_perm(|p| p.choose_keys(&commit));
                 crate::apply::take_in(tx)
             });
-        };
-        let picks: BTreeSet<WriteId> = self.core.perm().takings(&commit).into_iter().filter(|w| self.core.taking(w).is_some_and(|t| t.1 == actor)).collect();
-        if !forks.open.iter().chain(&forks.settled).any(|f| !f.is_disjoint(&picks)) {
-            return Err(Error::UnknownCommit(commit));
+        }
+        if picks.is_empty() {
+            // a succession may hide what matters: each thing is read without that
+            if actor.is_some() || hidden.is_empty() {
+                return Err(Error::UnknownCommit(commit));
+            }
+            return hidden.into_iter().try_for_each(|(t, _)| self.choose_hidden(t, None));
         }
         self.give_way(&picks)?;
         // one input move: every judgement letting a part in is judged again in this transaction (`apply::take_in`), so it
@@ -279,7 +287,7 @@ impl crate::engine::Engine {
     fn give_way(&mut self, picks: &BTreeSet<WriteId>) -> Result<()> {
         let forks = self.core.perm().forks();
         let Some(fork) = forks.open.iter().chain(&forks.settled).find(|f| !f.is_disjoint(picks)) else { return Ok(()) };
-        let Some((_, me, target)) = picks.iter().find_map(|w| self.core.taking(w)) else { return Ok(()) };
+        let Some((me, target)) = picks.iter().find_map(|w| self.core.taking(w)).and_then(|t| Some((t.actor?, t.thing))) else { return Ok(()) };
         let Some(acting_keys) = self.core.acting_keys(&me, Role::Admin) else { return Ok(()) };
         let mine: Vec<(WriteId, osis_base::Ts)> = fork.iter().filter(|w| !picks.contains(*w)).filter_map(|w| Some((*w, self.core.ix.commits.get(&w.0).filter(|m| m.view.author == me)?.view.ts))).collect();
         let Some(ts) = mine.iter().map(|m| m.1).min().and_then(|t| osis_base::Ts::from_u64(t.to_u64().checked_sub(1)?)) else { return Ok(()) };

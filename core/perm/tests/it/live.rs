@@ -1,7 +1,7 @@
 //! What a node reads kept as commits come and go, batch by batch, with choices, against the model after every move
 //! (spec/validity.md, Determined; §5.1; spec/actors.md §3 to §5).
 
-use crate::common::{compare, give, part, start, trust, uncid};
+use crate::common::{compare, give, part, place, start, trust, uncid};
 use osis_perm::{Changed, Content, Perm, RequestRoles, WriteId};
 use roles_model::model::{Id, Model, View, World};
 use roles_model::{worlds, Rng};
@@ -95,7 +95,7 @@ fn one(i: u64, out: &mut Ran) -> Result<(), String> {
             0 | 1 if !l.is_empty() => {
                 let l: Vec<&WriteId> = l[rng.below(l.len())].iter().collect();
                 let x = *l[rng.below(l.len())];
-                v.trust = Model::new(&w, &v).choose(part(&x));
+                v.trust = Model::new(&w, &v).choose(place(&p, &x));
                 p.choose(&BTreeSet::from([x]))
             }
             2 | 3 if !f.keys.is_empty() => {
@@ -139,9 +139,13 @@ fn end(w: &World, v: &mut View, p: &mut Perm) -> Result<(), String> {
     p.end_batch();
     let m = Model::new(w, v);
     let (trusts, keys) = (m.stood(), m.goes_by());
+    let read = m.read();
+    let asked = read.takings_of(&(0..read.case.needs.len()).collect::<Vec<usize>>());
     (v.trust, v.keys) = (trusts, keys);
-    if trust(p) != v.trust {
-        return Err(format!("trusts {:?}, the model {:?}", trust(p), v.trust));
+    // (each knows some of what a succession may take by its date that nothing asks for)
+    let (ours, dated) = (trust(p), |x: &(Id, usize)| x.1 >= 100);
+    if ours.iter().any(|x| asked.contains(x) && !v.trust.contains(x)) || v.trust.iter().any(|x| !dated(x) && !ours.contains(x)) {
+        return Err(format!("trusts {ours:?}, the model {:?}", v.trust));
     }
     let keys: BTreeSet<Id> = p.actors().trust().map(|s| uncid(&s)).collect();
     if keys != v.keys {

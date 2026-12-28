@@ -105,8 +105,20 @@ fn verdicts(p: &Perm, open: bool) -> m::Verdicts {
     p.verdicts(open).iter().map(|(id, v)| (part(id), v.map(of))).collect()
 }
 
+/// `part`, or what a succession takes by its date as the model names that.
+pub fn place(p: &Perm, x: &WriteId) -> (Id, usize) {
+    let roles = [roles_model::Role::Sync, roles_model::Role::Read, roles_model::Role::Write, roles_model::Role::Admin];
+    match p.dated(x) {
+        Some((s, t)) => {
+            let r = roles[x.1 as usize % 8];
+            (uncid(&s), m::hiding(u32::from_be_bytes(t.as_bytes()[..4].try_into().unwrap()), if x.1 < 8 { m::Need::Role(r) } else { m::Need::Lets(r) }))
+        }
+        None => part(x),
+    }
+}
+
 pub fn trust(p: &Perm) -> BTreeSet<(Id, usize)> {
-    p.trust().iter().map(part).collect()
+    p.trust().iter().map(|x| place(p, x)).collect()
 }
 
 /// Where `p` reads otherwise than the model does `v`.
@@ -139,7 +151,7 @@ pub fn compare(w: &World, v: &View, p: &Perm) -> Option<String> {
     if p.undecided() != undecided.iter().map(|&t| tid(t)).collect() {
         return Some(format!("undecided: the model {undecided:?}, perm {:?}", p.undecided()));
     }
-    let forks: BTreeSet<BTreeSet<(Id, usize)>> = p.open_forks().iter().map(|f| f.iter().map(part).collect()).collect();
+    let forks: BTreeSet<BTreeSet<(Id, usize)>> = p.open_forks().iter().map(|f| f.iter().map(|x| place(p, x)).collect()).collect();
     if forks != model.forks() {
         return Some(format!("forks: the model {:?}, perm {forks:?}", model.forks()));
     }

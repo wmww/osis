@@ -8,7 +8,7 @@
 - Honest work stays through changes of keys, by blind stores and for nodes long away. Revokes made apart settle with no user.
 - Main's rules of what stands, lists, vouches and forks carry over, among actors on one thing.
 
-**Open and critical**: one who was once admin can change the keys of their own actor, dated back, and take a thing from everybody they had let in (issues/a-succession-dated-back-takes-what-its-author-granted.md). The rule against it is being modelled.
+**Open and critical**: one who was admin and has left can revoke others by a date before that, and take a thing from everybody they had let in (issues/who-left-revokes-dated-before-its-leave.md). Main has this too.
 
 **Cannot be had, by the nature of the design**
 - A revoke at once where the actor has not the role below that it takes, or where the revoker does not know of what lies below.

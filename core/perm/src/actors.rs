@@ -119,10 +119,13 @@ pub struct Auth(Arc<Vec<Test>>);
 /// Each of several asks for one of its terms; none: it fails.
 type Test = Option<Vec<Vec<Term>>>;
 
-/// Holds for what came by `until`, with a word against `word`, or where the later test `next` does.
+/// Holds for what came by `until`, with a word against `word`, or where the later test `next` does; and for what came by `late`,
+/// before succession `by`, unless its date takes that (spec/actors.md §4.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Term {
     until: u64,
+    late: u64,
+    by: Option<CommitId>,
     word: Option<CommitId>,
     next: Option<usize>,
 }
@@ -135,13 +138,23 @@ impl Auth {
     pub fn asks(&self, received: u64) -> BTreeSet<CommitId> {
         self.0.iter().flatten().flatten().flatten().filter(|t| t.until < received).filter_map(|t| t.word).collect()
     }
-    /// Whether it holds for what came at `received`, `word` saying whether one against a succession stands.
-    pub fn holds(&self, received: u64, mut word: impl FnMut(&CommitId) -> bool) -> bool {
+    /// The successions whose date takes what came at `received`, where they may: it came after that, and before them.
+    pub fn dated(&self, received: u64) -> BTreeSet<CommitId> {
+        self.0.iter().flatten().flatten().flatten().filter(|t| t.until < received && received <= t.late).filter_map(|t| t.by).collect()
+    }
+    /// Whether it holds for what came at `received`, `word` saying whether one against a succession stands, whatever a
+    /// succession's date may take being taken.
+    pub fn holds(&self, received: u64, word: impl FnMut(&CommitId) -> bool) -> bool {
+        self.holds_by(received, word, |_| true)
+    }
+    /// `holds`, `takes` saying whether the date of a succession takes what came after it.
+    pub fn holds_by(&self, received: u64, mut word: impl FnMut(&CommitId) -> bool, mut takes: impl FnMut(&CommitId) -> bool) -> bool {
         // (a test names only later ones)
         let mut out = vec![false; self.0.len()];
         for (n, t) in self.0.iter().enumerate().rev() {
             let next = |t: &Term| t.next.and_then(|n| out.get(n).copied()).unwrap_or(false);
-            let ok = t.as_ref().is_some_and(|t| t.iter().all(|g| g.iter().any(|t| received <= t.until || next(t)) || g.iter().any(|t| t.word.is_some_and(|s| word(&s)))));
+            let mut late = |t: &Term| received <= t.late && t.by.is_some_and(|s| !takes(&s));
+            let ok = t.as_ref().is_some_and(|t| t.iter().all(|g| g.iter().any(|t| received <= t.until || next(t)) || g.iter().any(&mut late) || g.iter().any(|t| t.word.is_some_and(|s| word(&s)))));
             if let Some(x) = out.get_mut(n) {
                 *x = ok;
             }
@@ -149,12 +162,16 @@ impl Auth {
         out.first().copied().unwrap_or(false)
     }
     /// The successions against which a word is missing, of what came at `received`, where it does not hold.
-    pub fn lacks(&self, received: u64, mut word: impl FnMut(&CommitId) -> bool) -> BTreeSet<CommitId> {
+    pub fn lacks(&self, received: u64, mut word: impl FnMut(&CommitId) -> bool, mut takes: impl FnMut(&CommitId) -> bool) -> BTreeSet<CommitId> {
         let mut out = BTreeSet::new();
         let (mut seen, mut todo) = (BTreeSet::new(), vec![0]);
         while let Some(n) = todo.pop() {
             let Some(Some(t)) = self.0.get(n).filter(|_| seen.insert(n)) else { continue };
-            for g in t.iter().filter(|g| !g.iter().any(|t| received <= t.until)) {
+            let mut had = |t: &Term| received <= t.until || received <= t.late && t.by.is_some_and(|s| !takes(&s));
+            for g in t {
+                if g.iter().any(&mut had) {
+                    continue;
+                }
                 out.extend(g.iter().filter_map(|t| t.word).filter(|s| !word(s)));
                 todo.extend(g.iter().filter_map(|t| t.next));
             }
@@ -476,9 +493,10 @@ impl Unit {
             let mut kinds: Vec<(bool, Vec<Term>)> = vec![];
             for y in next {
                 let s = get(&self.sets, y)?;
-                let until = if mine.contains(&x) || !s.lower && family { s.ts.wall_ms().0.min(s.received.saturating_sub(1)) } else { 0 };
+                let before = if mine.contains(&x) || !s.lower && family { s.received.saturating_sub(1) } else { 0 };
+                let until = s.ts.wall_ms().0.min(before);
                 // (a word against what it came by says nothing)
-                let t = Term { until, word: s.by.filter(|_| !under.contains(&y)), next: at.get(&y).copied() };
+                let t = Term { until, late: before, by: s.by, word: s.by.filter(|_| !under.contains(&y)), next: at.get(&y).copied() };
                 match kinds.iter_mut().find(|g| rivals == Rivals::Any && g.0 == s.lower) {
                     Some(g) => g.1.push(t),
                     None => kinds.push((s.lower, vec![t])),
@@ -632,6 +650,16 @@ impl Actors {
         let of: BTreeSet<Ix> = keys.iter().filter_map(|k| u.with.get(k)).flatten().copied().filter(|&x| u.level(x, keys) == Some(Role::Admin)).collect();
         let lows = of.iter().filter_map(|&x| get(&u.sets, x)).flat_map(|s| s.lows.iter().copied());
         lows.filter(|y| u.on.contains(y)).filter_map(|y| u.by(y)).collect()
+    }
+
+    /// Per key of `f`, the ms after which and by which came what it signed that a succession may take by its date.
+    pub fn late(&self, f: &Tid) -> Vec<(ActorKeyId, u64, u64)> {
+        let Some(u) = self.units.get(f).filter(|u| u.sets.len() > 1) else { return vec![] };
+        let of = |k: &ActorKeyId| {
+            let terms = [Role::Read, Role::Write, Role::Admin].into_iter().flat_map(|l| u.auth(&[*k], l, Rivals::All).0.iter().flatten().flatten().flatten().copied().collect::<Vec<_>>());
+            terms.filter(|t| t.until < t.late).map(|t| (*k, t.until, t.late)).reduce(|a, b| (a.0, a.1.min(b.1), a.2.max(b.2)))
+        };
+        u.with.keys().filter_map(of).collect()
     }
 
     /// The successions of `f` this node goes by.

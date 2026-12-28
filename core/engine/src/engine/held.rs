@@ -473,6 +473,11 @@ impl Perms {
         self.stamps.keys.read(author);
         self.verdicts(id)
     }
+    /// Perm for the things on which what succession `id` takes by its date is struck (`Perm::struck_dates`).
+    pub fn dates(&self, id: &CommitId) -> &Perm {
+        self.stamps.verdicts.read(id);
+        &self.of
+    }
     /// Perm to ask what may be on some side (`osis_perm::Side`); none while its own reading says all.
     pub fn unsettled(&self) -> Option<&Perm> {
         self.stamps.sides.read(&());

@@ -263,6 +263,21 @@ fn behind_an_actor_a_rival_goes_with_who_made_it() {
     assert_eq!(p.actors().goes_by(&tid(F)), BTreeSet::from([cid(11)]));
 }
 
+// spec/actors.md §3.3, 1: Zed replaced F's keys, was revoked from A, and let in there again. One left out in an earlier batch is not left
+// out for good: beside a rival by Ben, who is out, the node goes by Zed's.
+#[test]
+fn one_let_in_again_is_left_out_no_more() {
+    let inner_author = |a: u32| Some(InnerAuthor { thing: tid(A), actor: tid(a), signed: vec![key(10 * a)], inner: None });
+    let mut p = with(Role::Write, Role::Write);
+    give(&mut p, &[grant(by(5, ANN, 10, 3, 3), A, ZED, Some(Role::Admin), None)], &[]);
+    give(&mut p, &[], &[Succession { inner_author: inner_author(ZED), ..next(10, &[20], 21, 10, 10) }, Succession { inner_author: inner_author(BEN), ..next(11, &[20], 22, 11, 10) }]);
+    assert_eq!(p.actors().goes_by(&tid(F)), BTreeSet::from([cid(10)]));
+    give(&mut p, &[grant(by(12, ANN, 10, 12, 12), A, ZED, None, Some(&[]))], &[]);
+    give(&mut p, &[grant(by(13, ANN, 10, 13, 13), A, ZED, Some(Role::Admin), None)], &[]);
+    assert_eq!(p.kept().out, BTreeSet::from([cid(11)]));
+    assert_eq!(p.actors().goes_by(&tid(F)), BTreeSet::from([cid(10)]));
+}
+
 // spec/actors.md §5.3: F granted Ben with keys since replaced. One who never read T holds it pending for that; once an admin has spoken
 // against that succession, and not for the grant, it matters no more. One who had read T goes on reading it.
 #[test]
@@ -294,4 +309,69 @@ fn what_a_word_upholds_through_another_is_told() {
     assert_eq!(reads(&p, 11), Some(Content::Hidden));
     let ch = p.sync(&Moves { commits: &[word(by(13, ZED, 30, 13, 13), &[12], &[10])], ..Moves::default() }, &BTreeMap::new());
     assert_eq!((reads(&p, 11), p.reached(&ch).contains(&WriteId(cid(11), 0))), (Some(Content::Valid), true));
+}
+
+/// Zed as F lets Ben in, by keys Ann then replaced with a succession dated before that and heard after it.
+fn made_up(more: &[Commit]) -> Perm {
+    let mut p = with(Role::Admin, Role::Read);
+    give(&mut p, &[grant(by(9, F, 20, 12, 12), T, BEN, Some(Role::Admin), None)], &[]);
+    give(&mut p, more, &[]);
+    assert!(p.gives(&tid(BEN), &tid(T), Role::Admin, None, osis_perm::Side::Own));
+    give(&mut p, &[], &[next(10, &[20], 21, 10, 20)]);
+    p
+}
+fn is_admin(p: &Perm, a: u32) -> bool {
+    p.gives(&tid(a), &tid(T), Role::Admin, None, osis_perm::Side::Own)
+}
+
+// spec/actors.md §4.2: what came after the date falls while F is in on T, and still when F leaves by its new keys, or is revoked by one who
+// went by the succession and names it.
+#[test]
+fn a_date_goes_on_taking_once_its_actor_is_out() {
+    let mut p = made_up(&[]);
+    assert!(!is_admin(&p, BEN) && p.forks() == Default::default());
+    let mut left = p.clone();
+    give(&mut left, &[grant(by(11, F, 21, 30, 30), T, F, None, None)], &[]);
+    assert!(!is_admin(&left, BEN) && !is_admin(&left, F));
+    let list: Vec<usize> = p.resting(&tid(F), &tid(T)).iter().map(crate::common::uncid).filter(|c| *c != 9).collect();
+    assert_eq!(list, [10]);
+    give(&mut p, &[grant(by(11, ANN, 10, 30, 30), T, F, None, Some(&list))], &[]);
+    assert!(!is_admin(&p, BEN) && !is_admin(&p, F));
+}
+
+// spec/actors.md §4.2, §5.4: Ann revoked F without having heard of the succession, whose date takes nothing then. Zed, an admin who had it
+// first, says so; what Zed holds by its side of a fork alone it says nothing for.
+#[test]
+fn one_who_had_the_succession_says_so_to_who_revokes() {
+    let mut p = with(Role::Admin, Role::Admin);
+    give(&mut p, &[grant(by(9, F, 20, 12, 12), T, BEN, Some(Role::Write), None)], &[]);
+    give(&mut p, &[], &[next(10, &[20], 21, 10, 20)]);
+    give(&mut p, &[grant(by(11, ANN, 10, 30, 31), T, F, None, Some(&[9]))], &[]);
+    assert_eq!(p.applies(&WriteId(cid(9), 0)), Some(true));
+    assert_eq!(owed(&p, ZED, 30, 32, &[9, 11], false), BTreeMap::from([(cid(11), BTreeSet::from([cid(10)]))]));
+    give(&mut p, &[word(by(12, ZED, 30, 32, 32), &[10], &[11])], &[]);
+    assert_eq!(p.applies(&WriteId(cid(9), 0)), Some(false));
+}
+
+// spec/actors.md §4.2: Ben, let in so, revoked F before the succession came. Nothing tells this from a founder's revenge on Ben: it is a fork,
+// and the node stays where it was, says nothing for that unasked, and its user may choose the succession.
+#[test]
+fn a_revoke_that_rests_on_what_a_date_takes_is_a_fork() {
+    let mut p = made_up(&[grant(by(8, BEN, 40, 13, 13), T, F, None, Some(&[9]))]);
+    assert!(is_admin(&p, BEN) && !is_admin(&p, F));
+    let f = p.forks();
+    assert_eq!((f.open.len(), f.settled.len()), (0, 1));
+    assert_eq!(owed(&p, ANN, 10, 30, &[8, 9], false), BTreeMap::new());
+    let s = f.settled[0].iter().find(|w| p.dated(w) == Some((cid(10), tid(T)))).copied().unwrap();
+    p.choose(&BTreeSet::from([s]));
+    assert!(!is_admin(&p, BEN) && is_admin(&p, F));
+}
+
+// spec/actors.md §4.2: F let Ben in and Ann revoked F, its list naming that. F then replaces its own keys, dated back.
+#[test]
+fn one_revoked_takes_nothing_by_a_date() {
+    let mut p = made_up(&[grant(by(8, ANN, 10, 13, 13), T, F, None, Some(&[9]))]);
+    assert!(is_admin(&p, BEN) && !is_admin(&p, F) && p.forks() == Default::default());
+    give(&mut p, &[grant(by(11, F, 21, 11, 40), T, BEN, None, Some(&[]))], &[]);
+    assert!(is_admin(&p, BEN));
 }

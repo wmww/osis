@@ -54,6 +54,10 @@ pub struct Changed {
     pub named: BTreeSet<CommitId>,
     /// Per actor and key, the ms after which commits signed with it came that may be its actor's no more, or now.
     pub signed: BTreeMap<(Tid, ActorKeyId), u64>,
+    /// What may be taken by a succession's date, or no more: per actor and key, the ms after which and by which it came. And the
+    /// successions.
+    pub dated: BTreeSet<(Tid, ActorKeyId, u64, u64)>,
+    pub dates: BTreeSet<CommitId>,
     /// The grants a write of which came or went as one that could have applied (`Perm::could`).
     pub could: BTreeSet<(Tid, Tid)>,
 }
@@ -75,6 +79,8 @@ impl Changed {
             *at = (*at).min(t);
         }
         self.named.extend(o.named);
+        self.dated.extend(o.dated);
+        self.dates.extend(o.dates);
         self.could.extend(o.could);
     }
 }
@@ -195,7 +201,7 @@ impl<S: Store + Clone> Perm<S> {
         // a word whose own author moved may speak otherwise for content
         let words = signed.actors.iter().flat_map(|f| self.parts.by_author.of(f).iter().copied().collect::<Vec<_>>()).filter(|&s| self.parts.it(s).speaks());
         ch.named.extend(words.flat_map(|s| self.parts.told_by(s)).collect::<Vec<_>>());
-        ch.signed = signed.keys;
+        ch.and(Changed { signed: signed.keys, ..Changed::default() });
         ch
     }
 
@@ -298,7 +304,7 @@ impl<S: Store + Clone> Perm<S> {
             let mut perm = self.clone();
             let ch = perm.show(&hidden);
             // (the same parts, so the same acts by number)
-            let [was, now] = [self.reading(), perm.reading()].map(|r| r.open.iter().copied().filter(|&a| a == giving(slot(a)) || self.parts.it(slot(a)).takes()).collect::<BTreeSet<Act>>());
+            let [was, now] = [self.reading(), perm.reading()].map(|r| r.open.iter().copied().filter(|&a| (a == giving(slot(a)) || self.parts.it(slot(a)).takes()) && self.parts.it(slot(a)).dated.is_none()).collect::<BTreeSet<Act>>());
             ch.parts.iter().filter_map(|id| perm.parts.part(id)).map(|x| x.1.on).chain(was.symmetric_difference(&now).map(|&a| self.parts.it(slot(a)).on)).collect()
         })
     }
@@ -367,17 +373,21 @@ impl<S: Store + Clone> Perm<S> {
     /// Leaves out the rivals whose every line ends with one made by somebody out, until that moves nothing. One left out a
     /// second time stays out.
     fn leave_out(&mut self) -> Changed {
-        let (mut ch, mut twice) = (Changed::default(), BTreeSet::new());
+        // (those left out so far in this batch, and those left out a second time)
+        let (mut ch, mut once, mut twice) = (Changed::default(), BTreeSet::new(), BTreeSet::new());
         loop {
             let inner_authors = self.parts.actors.inner_authors();
             let was: BTreeSet<CommitId> = self.parts.actors.out().iter().copied().collect();
             let mut out: BTreeSet<CommitId> = inner_authors.iter().filter(|(_, m)| !m.iter().any(|(l, m)| self.is_in(m, *l))).map(|x| x.0).collect();
-            // (one gone from it is noted, and is not let back again)
             out.extend(twice.iter().copied());
             if out == was {
                 return ch;
             }
-            twice.extend(was.difference(&out).copied().collect::<Vec<_>>());
+            for s in out.difference(&was) {
+                if !once.insert(*s) {
+                    twice.insert(*s);
+                }
+            }
             let next = self.sign(|p| (p.actors.set_out(out.iter().copied().collect()), BTreeSet::new()));
             ch.and(next);
         }
@@ -413,6 +423,10 @@ impl<S: Store + Clone> Perm<S> {
                 loose.push((id, *on != self.trust.contains(&it.id)));
             } else {
                 loose.push((id, self.trust.contains(&id)));
+            }
+            // (what a succession takes by its date is told of by what that takes)
+            if o.as_ref().or(n.as_ref()).is_some_and(|x| x.0.dated.is_some()) {
+                continue;
             }
             let (Some((it, stood)), moved) = (o.as_ref().or(n.as_ref()), o.as_ref().map(|x| x.1) != n.as_ref().map(|x| x.1)) else { continue };
             if n.is_some() && (o.is_none() || moved) {
@@ -465,6 +479,16 @@ impl<S: Store + Clone> Perm<S> {
         let own = self.facts.own_listed(&self.parts, &ch.parts);
         ch.named.extend(own);
         ch.parts.extend(taken.deltas);
+        // what a succession takes by its date goes by its actor's grant, and by who names it
+        let named = ch.named.iter().filter_map(|c| self.parts.actors.succession(c)).map(|s| s.actor);
+        let of: BTreeSet<Tid> = ch.grants.keys().map(|g| g.0).chain(named).collect();
+        for f in of {
+            let late = self.parts.actors.late(&f);
+            if !late.is_empty() {
+                ch.dated.extend(late.into_iter().map(|(k, after, by)| (f, k, after, by)));
+                ch.dates.extend(self.parts.actors.goes_by(&f));
+            }
+        }
         ch
     }
 
@@ -616,7 +640,7 @@ impl<S: Store + Clone> Perm<S> {
     /// Whether an act of a grant write of `on`'s things is undecided in the node's own reading, per thing.
     pub fn undecided(&self) -> BTreeSet<Tid> {
         // (the second act of a giving that only gives is none of the rule's: `Item::acts`)
-        self.reading().open.iter().map(|&a| (a, self.parts.it(slot(a)))).filter(|(a, it)| *a == giving(slot(*a)) || it.takes()).map(|x| x.1.on).collect()
+        self.reading().open.iter().map(|&a| (a, self.parts.it(slot(a)))).filter(|x| x.1.dated.is_none()).filter(|(a, it)| *a == giving(slot(*a)) || it.takes()).map(|x| x.1.on).collect()
     }
 
     // ---- readings ----
@@ -646,6 +670,18 @@ impl<S: Store + Clone> Perm<S> {
     /// Whether taking `id` stands; none for a part that takes nothing.
     pub fn taken(&self, id: &WriteId) -> Option<bool> {
         self.parts.part(id).filter(|x| x.1.takes()).map(|x| self.reading().verdict(taking(x.0)) == Verdict::Stands)
+    }
+
+    /// The succession and the thing, where `id` is what that takes there by its date (spec/actors.md §4.2).
+    pub fn dated(&self, id: &WriteId) -> Option<(CommitId, Tid)> {
+        self.parts.part(id)?.1.dated.map(|d| (d.by, d.on))
+    }
+
+    /// Whether succession `d.by` of `f` may take `d` by its date with nothing trusted.
+    pub(super) fn may_take(&self, d: parts::Dated, f: &Tid) -> bool {
+        let r = &self.open;
+        let (up, may) = (|a: Act| r.verdict(a) == Verdict::Stands, |a: Act| r.verdict(a) != Verdict::Falls);
+        r.takes_by_date(&self.parts, &judge::Two::new(&up, &may, false, &[]).sure(), f, d)
     }
 
     /// The last lowering that strikes grant write `id` from after it.
@@ -757,6 +793,8 @@ impl<S: Store + Clone> Perm<S> {
     pub fn resting(&self, actor: &Tid, target: &Tid) -> BTreeSet<CommitId> {
         let mut out = self.parts.resting(actor, target);
         out.extend(self.facts.along(&(*actor, *target)));
+        // (by which its successions go on taking what they do by their dates: spec/validity.md §1.7)
+        out.extend(self.parts.actors.goes_by(actor));
         out
     }
 
@@ -820,7 +858,7 @@ impl<S: Store + Clone> Perm<S> {
 
     /// The grants what gives may differ from side to side: those with an undecided act of the open reading on them.
     pub fn unsure(&self) -> BTreeSet<(Tid, Tid)> {
-        self.open.open.iter().map(|&a| self.parts.ed(self.parts.it(slot(a)).e).name).collect()
+        self.open.open.iter().map(|&a| self.parts.it(slot(a))).filter(|it| it.dated.is_none()).map(|it| self.parts.ed(it.e).name).collect()
     }
 
     /// Whether (actor, target) gives `r` just before `key` (`None`: in the end), read as `side`.

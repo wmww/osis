@@ -10,7 +10,7 @@
 //! Invariant: what stays settled has its reasons among what stays settled, in rank order, so it is as settling
 //! everything afresh would have it (`tests/it/live.rs`).
 
-use crate::parts::{giving, slot, taking, Act, Item, Key, Need, Parts, Slot, ADMIN, E, END, FIRST};
+use crate::parts::{giving, slot, taking, Act, Dated, Item, Key, Need, Parts, Slot, ADMIN, E, END, FIRST};
 use osis_base::flat::{Map, Set, SetMap};
 use crate::actors::Auth;
 use osis_base::{CommitId, Role, Tid};
@@ -58,7 +58,7 @@ pub(super) trait Hears: Sight {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Asked {
     Word(Slot, CommitId, Role),
-    Mine(Slot, Role),
+    Mine(Slot, Role, Need),
 }
 
 pub(super) type Told = RefCell<BTreeMap<Asked, bool>>;
@@ -410,12 +410,44 @@ impl Reading {
             Node::Own(w, l) => (w, l),
         };
         let it = p.it(w);
-        if self.mine(p, &s.sure(), w, l) {
+        if self.mine(p, &s.sure(), w, l, self.dated_need(p, n)) {
             return vec![];
         }
         let x = it.asks();
         let words = it.auth(l).asks(it.received).into_iter().flat_map(|c| self.spoken_of(p, &c, &x).collect::<Vec<_>>());
         words.filter(|&v| self.own_word(p, &s.may(), v, &x, l)).flat_map(|v| if p.it(v).author == x.author { vec![Node::Own(v, l)] } else { vec![Node::Word(v, w)] }).collect()
+    }
+
+    /// What the date of a succession needs to take what makes `n` its author's.
+    fn dated_need(&self, p: &Parts, n: Node) -> Need {
+        match n {
+            Node::Act(a) => p.need_dated(a),
+            Node::Word(..) => Need::Role(Role::Admin),
+            Node::Own(..) => Need::Role(Role::Sync),
+        }
+    }
+
+    /// The takings by a succession's date that may make `n` its author's no more.
+    fn dates(&self, p: &Parts, n: Node) -> Vec<Act> {
+        let (w, l) = match n {
+            Node::Act(a) => (slot(a), p.it(slot(a)).level(a)),
+            Node::Word(w, _) if p.it(w).against.is_some() => (w, Role::Admin),
+            Node::Word(..) => return vec![],
+            Node::Own(w, l) => (w, l),
+        };
+        let (it, need) = (p.it(w), self.dated_need(p, n));
+        it.auth(l).dated(it.received).into_iter().filter_map(|by| p.dated.get(&Dated { by, on: it.on, need })).map(|&x| taking(x)).collect()
+    }
+
+    /// Those of `dates` that `n`'s being its author's still hangs on: none where it surely is, by other keys or a word.
+    fn waits_dates(&self, p: &Parts, s: &Two<'_>, n: Node) -> Vec<Act> {
+        let (w, l) = match n {
+            Node::Act(a) => (slot(a), p.it(slot(a)).level(a)),
+            Node::Word(w, _) => (w, Role::Admin),
+            Node::Own(w, l) => (w, l),
+        };
+        let all = self.dates(p, n);
+        if all.is_empty() || self.mine(p, &s.sure(), w, l, self.dated_need(p, n)) { vec![] } else { all }
     }
 
     /// The grants by which this, the open reading, tells sides apart, each with the undecided takings on it: one that surely was
@@ -457,6 +489,9 @@ impl Reading {
                     continue;
                 }
                 todo.extend(self.signing(p, s, n));
+                if self.waits_dates(p, s, n).contains(&t) {
+                    return true;
+                }
                 let x = match n {
                     Node::Act(a) => slot(a),
                     Node::Word(_, x) | Node::Own(x, _) => x,
@@ -579,7 +614,7 @@ impl Reading {
         };
         // (names go by hash, so none speaks for itself; else what is asked again on the way does not hold)
         s.told().borrow_mut().insert(at, false);
-        let v = (list || self.mine(p, s, w, x.role) && self.has(p, s, it.by, need, it.key.first())) && !self.later(p, s, it, it.by, need, false).any(|r| s.strikes(r) && with(r) && !self.said(p, s, slot(r), x));
+        let v = (list || self.mine(p, s, w, x.role, Need::Role(x.role)) && self.has(p, s, it.by, need, it.key.first())) && !self.later(p, s, it, it.by, need, false).any(|r| s.strikes(r) && with(r) && !self.said(p, s, slot(r), x));
         s.told().borrow_mut().insert(at, v);
         v
     }
@@ -594,27 +629,39 @@ impl Reading {
     /// Whether word `w` against a succession stands for `x` at level `l` (spec/actors.md §5.2).
     pub fn own_word(&self, p: &Parts, s: &(impl Hears + ?Sized), w: Slot, x: &Asks<'_>, l: Role) -> bool {
         if p.it(w).author == x.author {
-            return self.mine(p, s, w, l);
+            return self.mine(p, s, w, l, Need::Role(Role::Sync));
         }
         x.other.is_some_and(|r| self.keeps(p, s, w, &Asks { role: r.max(l), class: if x.class == Class::Listed { Class::Asked } else { x.class }, ..*x }))
     }
 
-    /// Whether held part `w` is its author's at level `l` (spec/actors.md §4.2).
-    pub fn mine(&self, p: &Parts, s: &(impl Hears + ?Sized), w: Slot, l: Role) -> bool {
+    /// Whether held part `w` is its author's at level `l` (spec/actors.md §4.2), a succession's date taking it by `need`.
+    pub fn mine(&self, p: &Parts, s: &(impl Hears + ?Sized), w: Slot, l: Role, need: Need) -> bool {
         let it = p.it(w);
-        let at = Asked::Mine(w, l);
+        let at = Asked::Mine(w, l, need);
         if let Some(&v) = s.told().borrow().get(&at) {
             return v;
         }
         s.told().borrow_mut().insert(at, false);
-        let v = self.authored(p, s, it.auth(l), it.received, &it.asks(), l);
+        let v = self.authored(p, s, it.auth(l), it.received, &it.asks(), l, need);
         s.told().borrow_mut().insert(at, v);
         v
     }
 
-    /// Whether what `x` asks for is its author's at level `l`, by `auth` and the words for it.
-    pub fn authored(&self, p: &Parts, s: &(impl Hears + ?Sized), auth: &Auth, received: u64, x: &Asks<'_>, l: Role) -> bool {
-        auth.holds(received, |c| self.spoken_of(p, c, x).any(|w| self.own_word(p, s, w, x, l)))
+    /// Whether what `x` asks for is its author's at level `l`, by `auth`, the words for it and what may take it by its date.
+    #[allow(clippy::too_many_arguments)]
+    pub fn authored(&self, p: &Parts, s: &(impl Hears + ?Sized), auth: &Auth, received: u64, x: &Asks<'_>, l: Role, need: Need) -> bool {
+        auth.holds_by(received, |c| self.spoken_of(p, c, x).any(|w| self.own_word(p, s, w, x, l)), |c| self.takes_by_date(p, s, &x.author, Dated { by: *c, on: x.on, need }))
+    }
+
+    /// Whether succession `d.by` of `f` takes `d` by its date (spec/actors.md §4.2), read as what strikes.
+    pub fn takes_by_date(&self, p: &Parts, s: &(impl Hears + ?Sized), f: &Tid, d: Dated) -> bool {
+        if let Some(&x) = p.dated.get(&d) {
+            return s.strikes(taking(x));
+        }
+        // (asked for content alone, which nothing rests on, it is no act that is kept)
+        let Some((e, it)) = p.grant(f, &d.on).and_then(|e| Some((e, p.as_dated(d, *f, e)?))) else { return false };
+        let holds = |s: &dyn Hears| self.has(p, s, e, d.need, it.key.first()) && !self.struck(p, &s, &it, e, d.need);
+        s.other().is_none_or(|o| holds(&*o))
     }
 
     /// Whether `a` stands as `s` reads the acts, surely or as may be; a condition is read the other way.
@@ -622,7 +669,7 @@ impl Reading {
         let it = p.it(slot(a));
         let (k, s, against) = (it.key.first(), Read(s, may), Read(s, !may));
         let (e, need) = p.need(a);
-        self.mine(p, &s, slot(a), it.level(a)) && self.has(p, &s, e, need, k) && !self.struck(p, &s, it, e, need)
+        self.mine(p, &s, slot(a), it.level(a), p.need_dated(a)) && self.has(p, &s, e, need, k) && !self.struck(p, &s, it, e, need)
             && (a != giving(slot(a)) || !it.by_flag() || s.helps(taking(slot(a))) || !self.has(p, &against, it.e, Need::Role(Role::Sync), k))
     }
 
@@ -651,6 +698,7 @@ impl Reading {
                 continue;
             }
             todo.extend(self.signing(p, s, n));
+            out.extend(self.waits_dates(p, s, n));
             for w in self.rests(p, n).into_iter().map(|(e, need)| self.ways(p, s, n, e, need)).filter(|w| !w.given.is_empty()) {
                 for &c in &w.later {
                     match n {
@@ -738,7 +786,7 @@ impl Reading {
                 let s = By { helps: &helps, strikes: w.strikes, heeds: w.heeds, other: w.other, told: Told::default() };
                 let it = p.it(slot(x));
                 let (e, need) = p.need(x);
-                self.mine(p, &s, slot(x), it.level(x)) && self.has(p, &s, e, need, it.key.first()) && !self.struck(p, &s, it, e, need)
+                self.mine(p, &s, slot(x), it.level(x), p.need_dated(x)) && self.has(p, &s, e, need, it.key.first()) && !self.struck(p, &s, it, e, need)
                     && w.gives.is_none_or(|gives| x != giving(slot(x)) || !it.by_flag() || s.helps(taking(slot(x))) || !gives(x))
             };
             if holds {
@@ -816,6 +864,9 @@ impl Reading {
         let s = Two::new(&up, &may, true, &[]);
         while let Some(n) = todo.pop() {
             todo.extend(on.signing(p, &Two::new(&none, &may, true, &[]), n).into_iter().filter(|&y| seen.insert(y)));
+            if self.dates(p, n).into_iter().any(new) {
+                return false;
+            }
             let (w, x, act) = match n {
                 Node::Act(a) => (slot(a), slot(a), true),
                 Node::Word(w, x) => (w, x, false),

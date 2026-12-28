@@ -1,13 +1,14 @@
 # Actors
-> Summary: Who acts, and by which keys: actors and their key sets, successions, the keys a node goes by where several succeed one, when a commit is authored, words, hidden role commits, who wrote a commit for those behind its author, the actor of a thing and its seeds, when keys are due and who replaces them, closing.
+> Summary: Who acts, and by which keys: actors and their key sets, successions, the keys a node goes by where several succeed one, when a commit is authored and what a succession takes by its date, words, hidden role commits, who wrote a commit for those behind its author, the actor of a thing and its seeds, when keys are due and who replaces them, closing.
 
-**Principle:** a thing has grants, an actor has keys. A grant names an actor, and whoever judges a commit sees the actor's keys and nothing behind them.
+**Principle:** a thing has grants, an actor has keys. A grant names an actor, and whoever judges a commit sees the actor's keys and nothing behind them. What a party takes by a date it writes, it takes as in any act of its own.
 
 ## Properties
 - **Opaque**: who may act as an actor is seen by those with a role on the thing behind it, and by nobody else, but that one just revoked sees who was left. Others see that its keys changed, at which level and when, and by the size of what a succession carries roughly how many have a role behind it. Somebody who dials nodes sees how many an actor names.
-- **Two questions**: whose commit it is goes by the keys that signed it (§4); what its author may do goes by the grants on the thing written (spec/validity.md). A succession changes nothing in the second, a grant nothing in the first but who may speak a word (§5).
+- **Two questions**: whose commit it is goes by the keys that signed it (§4); what its author may do goes by the grants on the thing written (spec/validity.md). A succession changes nothing in the second, a grant nothing in the first but who may speak a word (§5) and what a date takes (§4.2).
 - **Had in time stays**: replacing an actor's keys hides nothing at a node that had it in time, and nothing anywhere once somebody still in, or with the role for it on the thing written, who had it in time has spoken for it.
-- **Replaced keys give nothing**: at a node that goes by a succession, nothing made up by the keys it replaced is authored, now or after any later succession, but by the word of one who could have made the like. One who holds replaced keys can leave a fork of the actor's keys, no more (§3.4).
+- **One revoked takes nobody along**: at a node that had read a thing, whoever is revoked there takes from nobody what they had of it by replacing keys of its own, whatever date it writes, but where the revoke itself rests on what that date takes. Then it is a fork, and the node stays on the side it was on.
+- **Replaced keys give nothing**: at a node that goes by a succession, nothing made up by the keys it replaced is authored, now or after any later succession, but by the word of one who could have made the like, or on a side of a fork. One who holds replaced keys can leave a fork of the actor's keys (§3.4), or one of a thing at a node it reached before the succession did, no more.
 - **Honest successions settle**: where those left behind an actor hold the keys that successions made apart gave, the next one ends it at every node, with no user.
 - **Determined**: which commits are authored at a node is a function of the commits it holds, when each came, and its trust set (§3.3).
 
@@ -59,7 +60,7 @@ A node signs with the key of the lowest level that will do, of **each** current 
 A commit is **authored at level l**, for a thing T it writes, where it **passes** the first set of F at l. It passes a set X where it is signed with a key of level l or above of X or of a set that came of X, and
 - where the node goes by no succession replacing X, it is signed with such a key of X itself;
 - else, for each succession S that the node goes by and that replaces X, one of these holds:
-  - **in time**: it is signed with such a key of X itself or, where S is whole, of a lower set that came of X, and the node received it by the `ts` of S and at an earlier millisecond than S, both by its wall clock;
+  - **in time**: it is signed with such a key of X itself or, where S is whole, of a lower set that came of X; the node received it at an earlier millisecond than S, and by the `ts` of S, both by its wall clock, or S does not take it by its date (below);
   - a **word** for it against S stands, at level l (§5), and its keys are of no set that came by S, where l is admin by whole successions alone;
   - it passes the set S gives.
 
@@ -68,6 +69,10 @@ A lower succession is not asked about where l is admin; where the commit is sign
 - Each part of a commit is judged so on its own thing, as words are.
 - A part counts for no more than the highest level it is authored at (spec/validity.md §1.3). One authored at none that it needs is **unauthored**.
 - When each commit came is kept with it, for as long as it is held.
+- **What a date takes**: what a commit c of F does on T and a node received before S but after S's `ts`, S takes by a **taking** of F's on T (spec/validity.md §1.1). There is one for each T and each need: what c's part needs of F's grant on T, but any role for a self-revoke, and for a word of F's own for another commit of F's (§5.2). It
+  - rests on F's grant on T, and needs that of it. It is F's at every level;
+  - is ordered by S's key, (`ts`, F, commit ID of S);
+  - stands, falls, waits on others and is trusted as any act (spec/validity.md §1.4, §1.5). A list or a word on T that names S speaks for it. Nothing else of S is judged on T.
 
 ### 4.3 What an unauthored one is
 - It is **hidden**: it counts for nothing, as if not held. It is not dropped for that. It counts from when it becomes authored.
@@ -96,7 +101,7 @@ A **word** is what a role commit W on T says for a commit c on T, against a lowe
 
 ### 5.4 Words written unasked
 After each batch, and before it replaces any keys, a node writes on T all the words it has to say there. It has one to say for a commit c of an actor F, against a succession S of F that it holds, whether or not it goes by S, where c does not pass S without it, the vouch itself does, the word would stand (§5.2) and none does, and
-- the node counts c, and received it in time (§4.2) against S; or
+- the node counts c, and received it before S, and by the `ts` of S or, going by S, where, read with nothing trusted (spec/validity.md §5.3), S surely takes none of it by its date. So a node says nothing for what it counts by its side of a fork alone; or
 - the node wrote c itself, or is behind F and who wrote c is in (§6), whenever it came; but where S is on a line that has not come together with the one the node goes by (§3.4), only if c came before S.
 
 Commits that it has the same to say of go in one vouch, others in others.

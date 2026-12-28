@@ -25,7 +25,7 @@ Whose a commit is comes first, and is spec/actors.md's. This file says what its 
 - A **grant write** (spec/permissions.md §2) is **on** the grant (actor, thing) it writes. Any other part is judged as content (§2), by the role it needs; for `keys.0` and `secrets.0` spec/keys.md §1 says which.
 - **Act**: what a grant write gives, or what it takes. One that does both is two acts. Each act is judged alone, whatever becomes of the others of its commit.
   - A **giving**: a grant write, no self-revoke (spec/permissions.md §2.3), whose value gives a role.
-  - A **taking**: a lowering or a self-revoke.
+  - A **taking**: a lowering, a self-revoke, or what a succession takes by its date (spec/actors.md §4.2).
 - **Lowering**: a grant write, no self-revoke, that leaves less than admin, in a commit with a list (§1.7). Without a list it takes nothing.
 - **Rests on**: a part rests on the grant of its author on its thing. A self-revoke rests on the grant it lowers, which is that one.
 
@@ -40,6 +40,7 @@ What an act needs of the grant it rests on, and the level (spec/actors.md §4.2)
 | a giving of role r | that it let grant r (spec/permissions.md §2.2) | r |
 | a lowering | that it give admin | admin |
 | a self-revoke | that it give more than the write leaves: a higher role, or more that it lets grant | admin |
+| what a succession takes by its date | what that needed of it (spec/actors.md §4.2) | none |
 
 A giving below admin is a **may-grant grant** where it does not stand as an admin's word: its own lowering does not stand or, with no list, an act needing admin in its place would not. It then stands only where the grant it is on also gives nothing (§1.6) just before it. That is its **condition**.
 
@@ -64,7 +65,7 @@ The condition of a may-grant grant settles it alike. When nothing more settles, 
 An undecided act **waits on** each undecided act that may still turn it:
 - one that would give it the grant it rests on, with no standing strike since;
 - one that would strike it since such a giver or a standing one, unless a word that stands answers it; and, for each word that may answer it, one that the word waits on in these ways, by its writer's grant and by whose it is. A list's word waits also so on each word that may keep its lowering from a later one, though another does already;
-- for each word by which it may be its author's, one that this word waits on in these ways;
+- for each word by which it may be its author's, one that this word waits on in these ways; and each taking by a succession's date that may take it, or such a word;
 - while its condition is undecided, one that the condition waits on in the same way.
 
 A **loop** is a set of undecided acts, each waiting, directly or through others of it, on every other, and none on an undecided act outside it. Each is worked out by itself, by the first of these that settles an act of it. Then settling goes on, until every loop left is an open fork.
@@ -95,6 +96,7 @@ What a lowering's list holds:
 - **All that rests on what it lowers**: for each grant that the commit lowers, the commits of its actor on the thing that the writer's node A had received as of the commit's `ts`; and of what the lists of these name, the purge requests and the role commits but vouches that A had received by then. Out of these it leaves what §1.8 and the bound (below) say.
   - It names commits by ID, never by counters, whether A still holds their bodies, or dropped or compacted them.
 - **Received**: A decrypted the commit's header and verified its signatures, whether or not it holds or applies its deltas. Relaying is not receiving. A commit forgotten at A (spec/history.md §12) is not received, nor is an ephemeral one that A forgot or has restarted since (spec/sync-compaction.md §2).
+  - It names also each succession of that actor that A had received by then and goes by, so that this goes on taking what it does by its date (spec/actors.md §4.2).
 - The list MUST NOT hold a commit A had not received by then.
 - **A commit with a list** makes lowerings alone, or is a vouch. A grant or raise goes in a commit of its own, and no other commit carries a list. This is the writer's rule: a receiver refuses only the lists that spec/commits.md §4 Header faults does.
 - **Own cover**: a commit A no longer holds cannot be listed. So before the lowering, A writes a snapshot of each aspect in whose state a live write of a commit it would list stands only through a cover, as A forgot the commit or never received it. The snapshot is of A's whole state, marked as its **own cover** (spec/wire.md §4 field 12, bit 0), stamped before the lowering and named by its list. An aspect A may not snapshot gets none.
@@ -108,7 +110,7 @@ Every node reads a word as written. What it names is its writer's choice, which 
 - It names every other act its writer had received, a lowering of its own ground that a later grant stands over among them.
 - **Against more than itself**: a commit is against a lowering or a succession only where its writer could say so of each commit it names. The rest goes in vouches.
 - A lowering is stamped at once, with what its writer had received. A client that wants to keep more MAY first sync the thing, for as long as it chooses.
-- **Unasked**, on each thing N of its node closure (spec/sync-set.md §2 Writing), a node vouches against a lowering R for all on N that it had received in time, and that a list would name by the rules above and R's does not. R's own writer does so too, for what the bound left out. (Against successions: spec/actors.md §5.4.)
+- **Unasked**, on each thing N of its node closure (spec/sync-set.md §2 Writing), a node vouches against a lowering R for all on N that it had received in time, and that a list would name by the rules above and R's does not. R's own writer does so too, for what the bound left out. (Against successions: spec/actors.md §5.4.) It vouches so for a succession that a list would name, where that would then take something on N by its date, and speaks for nothing of what it takes.
   - **In time**: by R's `ts`, and at an earlier millisecond than the node received R, both by its wall clock.
   - **When**: whenever some of it would stand by the vouch and no word for that stands, whatever brought this up: R applying, a role held again, a switched side, a word that fell.
   - **Not** against a lowering of the grant that the vouch rests on: who is let in again brings back nothing of their own.
@@ -171,7 +173,7 @@ An invalid delta influences nothing: every read is a function of the valid write
 A **fork** is a loop that trust alone can settle (§1.5): people who cut each other off, none having seen the others. Nothing signed says who is right, so each node reads it by its own **trust set**. Sides are never merged, and none is picked for everyone. A fork of an actor's keys (spec/actors.md §3.4) is read, reported and chosen alike.
 
 ### 5.1 Trust set
-- The **trust set** is the takings and successions a node trusts: what a grant write takes, never what it gives. It is the node's own. It is kept across restarts, and past the release of a taking's thing while the node holds its commit. Nothing on the wire carries it, and no other node shares it, one behind the same actor included.
+- The **trust set** is the takings and successions a node trusts: what a grant write takes, never what it gives, and what a succession takes by its date beside the succession itself. It is the node's own. It is kept across restarts, and past the release of a taking's thing while the node holds its commit. Nothing on the wire carries it, and no other node shares it, one behind the same actor included.
 - A **batch** is what a node takes in handling one input (a message received, a call, a timer). What fell due while a node was closed is a batch once it opens, after all it held. Neither `ts`, IDs nor arrival order orders anything within one.
 - After each batch the node reads all it holds under the trust set it had before. The trust set then becomes the takings that stand in that reading and the successions it goes by there, and no other. So a node's side of a fork is what it read before the fork reached it. It has none where both sides came in one batch, nor where what it read cannot defend itself against what came, as in a loop of three.
 - **Own writes**: every commit a node writes unasked (vouches, successions, rotations, re-seals, covers, snapshots) it writes on its reading after a batch.
@@ -179,7 +181,7 @@ A **fork** is a loop that trust alone can settle (§1.5): people who cut each ot
 ### 5.2 Choosing
 - A node reports each open fork, once per taking or succession in it. It lists those it holds, and those its trust settled. For each it says who would hold a role, or which keys would count, were it chosen.
 - A **choice** of its user names a taking of a fork, open or settled by trust. The node reads again: where that taking is in what would be an open fork, it stands, whatever strikes it, and settling goes on. The trust set then becomes the takings that stand (§5.1). Where no open fork held the taking, the node first stops trusting every taking of the forks its trust settled that hold it.
-- One that names a succession puts it in the trust set in place of its rivals.
+- One that names a succession puts it in the trust set in place of its rivals. One that names what a succession takes on a thing by its date is a choice of that taking.
 - What a user may choose of hidden role commits: spec/actors.md §5.3.
 - **Its own**: the takings in a commit the node makes are chosen by making it, all as one choice. Its own are the commits it made, not those its keys signed: one reaching it from outside is another party's.
 

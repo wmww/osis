@@ -6,6 +6,7 @@ Independent of any osis crate and written from spec/actors.md, spec/validity.md 
 - `model.rs`: a world of commits (`World`), what a node holds and goes by (`View`), and its reading (`Model`), worked out from nothing each time: whose a commit is, what stands, which content counts, what is hidden and matters.
 - `case.rs`: acts and words that uphold and strike each other, settled by reasons and then loop by loop (spec/validity.md §1.4, §1.5), and the sides of open forks (§5.3). It knows nothing of grants or keys.
 - `worlds.rs`: random worlds of anybody's commits at any date.
+- `tests/dated.rs`: what a succession takes by its date (spec/actors.md §4.2): one revoked who replaces its own keys, and an honest succession beside what the old keys made up. Taking out the act of the date fails the first in a third of the worlds.
 
 ## Not modelled
 - Snapshots and copies, limits, clocks ahead, the bytes of anything.

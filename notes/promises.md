@@ -33,7 +33,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 
 ## Across everything (spec/overview.md, Properties)
 - [role-acts-stand] **What a role allows is not defended against**: holds. Not testable: it promises no behaviour.
-- [hostile-writers] **Hostile writers are bounded**: holds except false-copies-loop-covers (one writer's snapshot keeps replaced content purged on replace), overlap-among-valid-commits, forged-copy-undetected, keys-after-the-build (a reader with may-grant forces rotations), dial-candidates, resource-limits, side-judgement-work, freed-row-held-by-foreign-entry, a-succession-dated-back-takes-what-its-author-granted. A real node that cheats is not tried (sync-on-actors-unfinished).
+- [hostile-writers] **Hostile writers are bounded**: holds except false-copies-loop-covers (one writer's snapshot keeps replaced content purged on replace), overlap-among-valid-commits, forged-copy-undetected, keys-after-the-build (a reader with may-grant forces rotations), dial-candidates, resource-limits, side-judgement-work, freed-row-held-by-foreign-entry, who-left-revokes-dated-before-its-leave. A real node that cheats is not tried (sync-on-actors-unfinished).
 - [hostile-readers] **Hostile readers can only waste storage**: holds except leaving-node-trusts-one-reader, keys-after-the-build (with may-grant they force rotations).
 - [availability-only] **A node holding data it cannot read is trusted for availability only**: holds.
 - [deletion-binds] **Deletion and revoke bind the honest nodes that receive them**: holds except strip-behind-a-gap (a value to be purged on replace stays in blind stores), snapshot-keeps-late-revoked-write, revoked-key-writes-show-far.
@@ -63,7 +63,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 
 ## Actors (spec/actors.md, Properties)
 - [opaque] **Who is behind an actor is seen by those with a role on the thing behind it alone**: holds.
-- [had-in-time] **Replacing an actor's keys hides nothing that came in time where somebody still in has spoken for it**: holds except a-succession-dated-back-takes-what-its-author-granted (a node that holds the commits, dated after it), kept-where-had-in-time-alone.
+- [had-in-time] **Replacing an actor's keys hides nothing that came in time where somebody still in has spoken for it**: holds except who-left-revokes-dated-before-its-leave, kept-where-had-in-time-alone.
 - [replaced-keys] **Replaced keys give nothing**: holds, but at a node that has not heard of the succession (revoked-key-writes-show-far).
 - [successions-settle] **Successions made apart settle with no user**: holds except kept-where-had-in-time-alone (nodes that never rest, 3 in 20,000 random runs).
 

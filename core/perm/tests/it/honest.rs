@@ -119,6 +119,12 @@ fn event(rng: &mut Rng, plan: &Plan) -> Ev {
     }
 }
 
+/// `event`, or now and then somebody leaves.
+fn event_or_leave(rng: &mut Rng, plan: &Plan) -> Ev {
+    let (p, n) = (rng.below(plan.people), rng.below(plan.things.len()));
+    if rng.below(8) == 0 { Ev::Leave(p, n) } else { event(rng, plan) }
+}
+
 /// One history, all alive hearing all of it in the end: whether it comes to what is wanted.
 fn run(plan: &Plan, evs: &[Ev], gone: Option<usize>, at_once: bool, rules: Rules, rng: &mut Rng, t: &mut Tally) {
     let mut net = Net::new(plan, rules);
@@ -211,13 +217,25 @@ fn hostile(n: u64, seed: u64, rules: Rules) -> Tally {
         let mut a = Net::new(&plan, rules);
         let bad = rng.below(plan.people);
         let live: Vec<usize> = all.iter().copied().filter(|&p| p != bad).collect();
-        let mut evs: Vec<Ev> = (0..rng.below(4)).map(|_| event(&mut rng, &plan)).collect();
+        let mut evs: Vec<Ev> = vec![];
+        for _ in 0..rng.below(6) {
+            // (much of it the bad one's: whom it let in, what it wrote)
+            let (n, q) = (rng.below(plan.things.len()), rng.below(plan.people));
+            evs.push(match rng.below(6) {
+                0 => Ev::Grant(bad, n, P(q), [Write, Admin][rng.below(2)]),
+                1 => Ev::Write(bad, n),
+                2 => Ev::Sync(bad, q),
+                _ => event_or_leave(&mut rng, &plan),
+            });
+        }
+        // (one that left revokes others by a date before that: issues/who-left-revokes-dated-before-its-leave.md)
+        evs.retain(|e| !matches!(e, Ev::Leave(p, _) if *p == bad));
         // every way of the bad one's into anything goes
         let by = plan.things.iter().enumerate().flat_map(|(n, x)| x.1.iter().filter(|w| w.0 == P(bad)).map(move |_| n)).collect::<Vec<_>>();
         for n in by {
             evs.extend(live.iter().map(|&p| Ev::Revoke(p, n, P(bad))));
         }
-        let rest: Vec<Ev> = (0..1 + rng.below(5)).map(|_| event(&mut rng, &plan)).filter(|e| !touches(e, bad)).collect();
+        let rest: Vec<Ev> = (0..1 + rng.below(5)).map(|_| event_or_leave(&mut rng, &plan)).filter(|e| !touches(e, bad)).collect();
         let play = |net: &mut Net, evs: &[Ev], rng: &mut Rng, live: &[usize]| -> bool {
             evs.iter().filter(|e| !matches!(e, Ev::Sync(p, q) if p == q)).all(|&e| net.act(e).is_ok()) && net.settle(live, false, rng).is_ok()
         };
@@ -232,7 +250,14 @@ fn hostile(n: u64, seed: u64, rules: Rules) -> Tally {
                 let to = live[rng.below(live.len())];
                 made.push(b.make_up(bad, to, &mut rng));
             }
-            let (ok, too) = (a.act(*e).is_ok(), b.act(*e).is_ok());
+            let (one, two) = (a.act(*e), b.act(*e));
+            // (who came after is asked by a founder's own new keys, and does nothing there before it answers)
+            if let (Ok(true), Ok(false), Ev::Revoke(p, ..) | Ev::Lower(p, ..) | Ev::Grant(p, ..) | Ev::Write(p, _) | Ev::Leave(p, _)) = (&one, &two, *e) && b.open_at(p) {
+                t.runs += 1;
+                t.count("one who came after waits for its user", 1);
+                return;
+            }
+            let (ok, too) = (one.is_ok(), two.is_ok());
             if !ok {
                 t.skipped += 1;
                 return;
@@ -246,7 +271,8 @@ fn hostile(n: u64, seed: u64, rules: Rules) -> Tally {
         let to = live[rng.below(live.len())];
         made.push(b.make_up(bad, to, &mut rng));
         let (mut r1, mut r2) = (Rng::thread(seed, 7), Rng::thread(seed, 7));
-        if a.settle(&live, false, &mut r1).is_err() || a.is_fork(&live) {
+        // (nor where the last admins left or were revoked apart: nobody is left to replace the keys)
+        if a.settle(&live, false, &mut r1).is_err() || a.is_fork(&live) || a.adminless(&live) {
             t.skipped += 1;
             return;
         }
@@ -261,10 +287,16 @@ fn hostile(n: u64, seed: u64, rules: Rules) -> Tally {
                 t.count("a fork is left open", 1);
                 continue;
             }
+            // (one let in since: issues/a-revoked-founder-speaks-to-who-comes-after.md)
+            let new = rest.iter().any(|e| matches!(e, Ev::Grant(_, _, P(q), _) if *q == p));
+            if new && a.reading(p) != b.reading(p) {
+                t.count("one who came after reads otherwise", 1);
+                continue;
+            }
             if a.reading(p) != b.reading(p) {
                 t.add("a node reads otherwise for what was made up".into(), format!("P{p}: {:?}\nbeside it: {:?}\n{}", a.reading(p), b.reading(p), story(&plan, &rest, Some(bad), Some(&b))));
             }
-            if let Some(&i) = made.iter().find(|&&i| b.made_up_counts(p, i)) {
+            if let Some(&i) = made.iter().find(|&&i| b.made_up_counts(p, i) && !a.still_in_at(p, bad, i, &b)) {
                 t.add("what was made up counts".into(), format!("{i} at P{p}\n{}", story(&plan, &rest, Some(bad), Some(&b))));
             }
         }
@@ -280,7 +312,7 @@ fn hostile(n: u64, seed: u64, rules: Rules) -> Tally {
 fn touches(e: &Ev, bad: usize) -> bool {
     match *e {
         Ev::Sync(p, q) => p == bad || q == bad,
-        Ev::Write(p, _) => p == bad,
+        Ev::Write(p, _) | Ev::Leave(p, _) => p == bad,
         Ev::Grant(p, _, h, _) | Ev::Revoke(p, _, h) | Ev::Lower(p, _, h) => p == bad || h == P(bad),
     }
 }
