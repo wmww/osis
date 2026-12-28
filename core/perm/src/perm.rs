@@ -105,20 +105,14 @@ pub struct Perm<S: Store = MemStore> {
     unread: BTreeSet<Tid>,
     /// The hidden role commits a user took as authored.
     taken: Set<CommitId>,
-    /// This with every hidden role commit read as authored, worked out when first asked; none where nothing is hidden.
-    shown: OnceLock<Option<Arc<Shown<S>>>>,
+    /// The things on which hidden role commits matter, worked out when first asked.
+    shown: OnceLock<BTreeSet<Tid>>,
 }
 
 impl Default for Perm<MemStore> {
     fn default() -> Self {
         Perm::with_store(MemStore::default())
     }
-}
-
-/// A node's sight with what is hidden read as authored, and the things on which that has other acts stand.
-struct Shown<S: Store> {
-    perm: Perm<S>,
-    on: BTreeSet<Tid>,
 }
 
 /// One update of everything that moved.
@@ -273,15 +267,9 @@ impl<S: Store + Clone> Perm<S> {
         if side == Side::May { std::iter::once(vec![Side::Of(usize::MAX, 0)]).chain(self.parted().iter().enumerate().map(of).filter(|v| !v.is_empty())).collect() } else { vec![vec![side]] }
     }
 
-    /// Whether `ask` holds, asked as `side`: some side is of what is authored alone, or of what is hidden too, and what is sure
-    /// is so on both.
-    fn holds_as(&self, side: Side, ask: impl Fn(&Perm<S>, &Look<'_>) -> bool) -> bool {
-        let on = |p: &Perm<S>| p.parts(side).iter().all(|v| v.iter().any(|&s| ask(p, &p.on(s))));
-        match (side, self.shown()) {
-            (Side::May, Some(p)) => on(self) || on(p),
-            (Side::Surely, Some(p)) => on(self) && on(p),
-            _ => on(self),
-        }
+    /// Whether `ask` holds, asked as `side`.
+    fn holds_as(&self, side: Side, ask: impl Fn(&Look<'_>) -> bool) -> bool {
+        self.parts(side).iter().all(|v| v.iter().any(|&s| ask(&self.on(s))))
     }
 
     // ---- hidden role commits (spec/actors.md §5.3) ----
@@ -293,25 +281,26 @@ impl<S: Store + Clone> Perm<S> {
         self.parts.doubt.iter().copied().filter(|&s| !l.is_mine(s)).map(|s| self.parts.it(s).id.0).collect()
     }
 
-    /// This with all that is hidden read as authored.
-    fn shows(&self) -> Option<&Shown<S>> {
-        self.shown.get_or_init(|| {
-            let hidden = self.hidden();
-            (!hidden.is_empty()).then(|| {
-                let mut perm = self.clone();
-                let ch = perm.show(&hidden);
-                perm.shown = OnceLock::from(None);
-                // (the same parts, so the same acts by number)
-                let open = [self.reading(), perm.reading()].map(|r| r.open.iter().copied().filter(|&a| a == giving(slot(a)) || self.parts.it(slot(a)).takes()).collect::<BTreeSet<Act>>());
-                let [was, now] = &open;
-                let on = ch.parts.iter().filter_map(|id| perm.parts.part(id)).map(|x| x.1.on).chain(was.symmetric_difference(now).map(|&a| self.parts.it(slot(a)).on)).collect();
-                Arc::new(Shown { perm, on })
-            })
-        }).as_deref()
+    /// Those of them that may matter: none that lacks a word against a succession where an admin of its thing has spoken
+    /// against that one.
+    fn unspoken(&self) -> BTreeSet<CommitId> {
+        let l = self.look();
+        self.parts.doubt.iter().copied().filter(|&s| !l.is_mine(s) && !l.passed_over(s)).map(|s| self.parts.it(s).id.0).collect()
     }
 
-    fn shown(&self) -> Option<&Perm<S>> {
-        self.shows().map(|x| &x.perm)
+    /// This with all that is hidden and may matter read as authored.
+    fn matter_on(&self) -> &BTreeSet<Tid> {
+        self.shown.get_or_init(|| {
+            let hidden = self.unspoken();
+            if hidden.is_empty() {
+                return BTreeSet::new();
+            }
+            let mut perm = self.clone();
+            let ch = perm.show(&hidden);
+            // (the same parts, so the same acts by number)
+            let [was, now] = [self.reading(), perm.reading()].map(|r| r.open.iter().copied().filter(|&a| a == giving(slot(a)) || self.parts.it(slot(a)).takes()).collect::<BTreeSet<Act>>());
+            ch.parts.iter().filter_map(|id| perm.parts.part(id)).map(|x| x.1.on).chain(was.symmetric_difference(&now).map(|&a| self.parts.it(slot(a)).on)).collect()
+        })
     }
 
     fn show(&mut self, commits: &BTreeSet<CommitId>) -> Changed {
@@ -326,9 +315,9 @@ impl<S: Store + Clone> Perm<S> {
     /// The things on which other acts would stand were each hidden role commit read as authored, each with those of them it
     /// has.
     pub fn matters(&self) -> BTreeMap<Tid, BTreeSet<CommitId>> {
-        let Some(Shown { on, .. }) = self.shows() else { return BTreeMap::new() };
+        let on = self.matter_on();
         let mut out: BTreeMap<Tid, BTreeSet<CommitId>> = BTreeMap::new();
-        for c in self.hidden() {
+        for c in self.unspoken() {
             for &s in self.parts.commits.get(&c).iter().flat_map(|v| v.iter()) {
                 if on.contains(&self.parts.it(s).on) {
                     out.entry(self.parts.it(s).on).or_default().insert(c);
@@ -781,17 +770,10 @@ impl<S: Store + Clone> Perm<S> {
     /// The verdict part `ix` of `c` has as a delta over what is held, read as `side`, whether `c` is held or not
     /// (`None`: no delta).
     pub fn judge_as(&self, c: &Commit, ix: u32, side: Side) -> Option<Content> {
-        let on = |p: &Perm<S>, ok: &dyn Fn(Option<Content>) -> bool| p.parts(side).iter().all(|v| v.iter().any(|&s| ok(p.facts.judge(&p.on(s), c, ix))));
+        let on = |ok: &dyn Fn(Option<Content>) -> bool| self.parts(side).iter().all(|v| v.iter().any(|&s| ok(self.facts.judge(&self.on(s), c, ix))));
         let own = self.facts.judge(&self.on(side), c, ix)?;
-        let has = |want: Content| {
-            let ok = |c: Option<Content>| c == Some(Content::Valid) || c == Some(want);
-            match (side, self.shown()) {
-                (Side::May, Some(p)) => on(self, &ok) || on(p, &ok),
-                (Side::Surely, Some(p)) => on(self, &ok) && on(p, &ok),
-                _ => on(self, &ok),
-            }
-        };
-        Some(if has(Content::Valid) { Content::Valid } else if own == Content::Copied || has(Content::Copied) { Content::Copied } else { Content::Invalid })
+        let has = |want: Content| on(&|c| c == Some(Content::Valid) || c == Some(want));
+        Some(if has(Content::Valid) { Content::Valid } else if has(Content::Copied) { Content::Copied } else if own == Content::Valid { Content::Invalid } else { own })
     }
 
     /// The roles part `ix` of `c`, a purge request, holds over what is held, whether `c` is held
@@ -829,15 +811,8 @@ impl<S: Store + Clone> Perm<S> {
 
     /// What (actor, target) gives just before `key` (`None`: in the end), read as `side`.
     pub fn values(&self, actor: &Tid, target: &Tid, key: Option<&Key>, side: Side) -> Values {
-        let on = |p: &Perm<S>| {
-            let of = |s: &Side| p.on(*s).values(&(*actor, *target), key.copied().unwrap_or(END));
-            p.parts(side).iter().map(|v| v.iter().map(of).reduce(look::either).unwrap_or_default()).reduce(|a, b| look::both(&a, &b)).unwrap_or_default()
-        };
-        match (side, self.shown()) {
-            (Side::May, Some(p)) => look::either(on(self), on(p)),
-            (Side::Surely, Some(p)) => look::both(&on(self), &on(p)),
-            _ => on(self),
-        }
+        let of = |s: &Side| self.on(*s).values(&(*actor, *target), key.copied().unwrap_or(END));
+        self.parts(side).iter().map(|v| v.iter().map(of).reduce(look::either).unwrap_or_default()).reduce(|a, b| look::both(&a, &b)).unwrap_or_default()
     }
 
     /// The grants what gives may differ from side to side: those with an undecided act of the open reading on them.
@@ -847,7 +822,7 @@ impl<S: Store + Clone> Perm<S> {
 
     /// Whether (actor, target) gives `r` just before `key` (`None`: in the end), read as `side`.
     pub fn gives(&self, actor: &Tid, target: &Tid, r: Role, key: Option<&Key>, side: Side) -> bool {
-        self.holds_as(side, |_, l| l.has(&(*actor, *target), r, key.copied().unwrap_or(END)))
+        self.holds_as(side, |l| l.has(&(*actor, *target), r, key.copied().unwrap_or(END)))
     }
 
     /// The role (actor, target) gives just before `key` (`None`: in the end), read as `side`.

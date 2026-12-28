@@ -89,7 +89,10 @@ impl<S: Store + Clone> Perm<S> {
         let counts = self.counts(c, on);
         let look = self.look();
         let Some(x) = self.as_whole(c, on, l) else { return BTreeSet::new() };
-        against.into_iter().filter(|&(s, in_time)| (is_in || counts && in_time) && !look.spoken(&s, &x, l)).map(|x| x.0).collect()
+        // (of a rival on a line of its own only what came before it: whatever is written since fails it too, a vouch as well, so
+        // there would be no end to it)
+        let before = |s: &CommitId| !self.parts.actors.apart(&author, s) || self.parts.actors.succession(s).is_some_and(|s| received < s.received);
+        against.into_iter().filter(|(s, in_time)| (is_in && before(s) || counts && *in_time) && !look.spoken(s, &x, l)).map(|x| x.0).collect()
     }
 
     /// The lowerings against which a word for held commit `c` on `on` is owed: those it fell to that no word answers, of the

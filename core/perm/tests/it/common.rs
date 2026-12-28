@@ -157,13 +157,7 @@ pub fn compare(w: &World, v: &View, p: &Perm) -> Option<String> {
         return Some(format!("matters: the model {theirs:?}, perm {matters:?}"));
     }
     let gs: Vec<m::Grant> = w.things.keys().flat_map(|&t| w.actors.keys().map(move |&a| (a, t))).collect();
-    let mut sides = model.sides(&gs);
-    if let Some(v) = model.shown() {
-        for (g, x) in Model::new(w, &v).sides(&gs) {
-            let at = sides.get_mut(&g).unwrap();
-            *at = (at.0 && x.0, at.1 || x.1);
-        }
-    }
+    let sides = model.sides(&gs);
     for ((g, r), x) in sides {
         let of = |side| p.gives(&tid(g.0), &tid(g.1), role(r).unwrap(), None, side);
         let y = (of(Side::Surely), of(Side::May));

@@ -419,6 +419,73 @@ impl<'a> Model<'a> {
     }
 }
 
+/// How a commit may get past a succession: it came in time; it is of what that gave, or after; a word.
+enum Asked {
+    InTime,
+    Next,
+    Word(Node),
+}
+
+impl Model<'_> {
+    /// What each succession that replaces set `x` asks of commit `c` at level `l`, by the set it gave (spec/actors.md §4.2):
+    /// none where it is no commit of that set's, or of what came of it.
+    fn asked_by(&self, c: Id, x: usize, l: Role, how: Rivals, leave: bool) -> Option<Vec<(usize, Vec<Asked>)>> {
+        let com = &self.w.commits[c];
+        let u = self.units.get(&com.author)?;
+        let of = |x: usize| u.sets[x].keys.is_some_and(|k| k.best(&com.keys) >= l);
+        let mine: Vec<usize> = (0..u.sets.len()).filter(|&y| of(y)).collect();
+        if !mine.iter().any(|&y| u.came(y, x)) {
+            return None;
+        }
+        let goes = |y: &usize| how != OWN || u.on.contains(y);
+        let mut next: Vec<(bool, usize)> = u.after(x, false).into_iter().filter(goes).map(|y| (false, y)).collect();
+        if l < Role::Admin && u.sets[x].keys.is_none_or(|k| k.best(&com.keys) < Role::Admin) {
+            next.extend(u.after(x, true).into_iter().filter(goes).map(|y| (true, y)));
+        }
+        if next.is_empty() {
+            return of(x).then(Vec::new);
+        }
+        Some(next.into_iter().map(|(lower, y)| {
+            let s = u.sets[y].by.unwrap();
+            let own = of(x) || !lower && mine.iter().any(|&z| u.sets[z].lower && u.whole_of(z).intersection(&u.whole_of(x)).next().is_some());
+            let got = self.v.held[&c];
+            let mut ways = vec![];
+            if own && got <= self.w.commits[s].ts && got < self.v.held[&s] {
+                ways.push(Asked::InTime);
+            }
+            if mine.iter().any(|&z| u.came(z, y)) {
+                ways.push(Asked::Next);
+            } else {
+                for v in self.speakers(s, c) {
+                    if self.w.commits[v].author == com.author {
+                        ways.push(Asked::Word(Node::Own(v, c, l, None)));
+                    } else if !leave {
+                        ways.push(Asked::Word(Node::Own(v, c, l, Some(self.role_for(c, l)))));
+                    }
+                }
+            }
+            (y, ways)
+        }).collect())
+    }
+
+    fn asked(&self, c: Id, x: usize, l: Role, leave: bool) -> Vec<(usize, Vec<Asked>)> {
+        self.asked_by(c, x, l, OWN, leave).unwrap_or_default()
+    }
+
+    /// The role with which another actor's word says that commit `c` is its author's at level `l` (spec/actors.md §5.2).
+    fn role_for(&self, c: Id, l: Role) -> Role {
+        let parts = self.w.parts(c);
+        if parts.iter().any(|p| matches!(p, Piece::Content { .. })) { l } else { Role::Admin }
+    }
+
+    /// The held commits whose own words name `x` against `r`, on its thing.
+    fn speakers(&self, r: Id, x: Id) -> Vec<Id> {
+        let w = self.w;
+        self.v.held.keys().copied().filter(|&v| w.on(v).is_some() && w.on(v) == w.on(x) && w.words(v).is_some_and(|(n, a)| n.contains(&x) && a.contains(&r))).collect()
+    }
+
+}
+
 /// The case being made of what a node holds.
 struct Build<'a> {
     m: &'a Model<'a>,
@@ -464,19 +531,13 @@ impl Build<'_> {
         if listed {
             out.push(self.n(Node::Word(r.0, true, (x, class, role))));
         }
-        for v in self.speakers(r.0, x) {
+        for v in self.m.speakers(r.0, x) {
             if class != Class::Listed && (w.commits[v].ts, 0, 0) > w.key(r.0) {
                 // (a vouch for content speaks while itself is spared)
                 out.push(self.n(Node::Word(v, false, if class == Class::Kept { (v, Class::Listed, role) } else { (x, class, role) })));
             }
         }
         Some(out)
-    }
-
-    /// The held commits whose own words name `x` against `r`, on its thing.
-    fn speakers(&self, r: Id, x: Id) -> Vec<Id> {
-        let w = self.m.w;
-        self.m.v.held.keys().copied().filter(|&v| w.on(v).is_some() && w.on(v) == w.on(x) && w.words(v).is_some_and(|(n, a)| n.contains(&x) && a.contains(&r))).collect()
     }
 
     /// The ways author `a` of `x` has what `need` asks of its grant on `on` at `key`. `of`: that of a word for a commit needing
@@ -530,56 +591,21 @@ impl Build<'_> {
     /// Whose commit `c` is at level `l`, asked of set `x` (spec/actors.md §4.2). None: it is.
     fn pass(&mut self, c: Id, x: usize, l: Role, how: Rivals, leave: bool) -> Vec<Vec<Way>> {
         let m = self.m;
-        let (w, com) = (m.w, &m.w.commits[c]);
-        let nobody = vec![vec![]];
-        let Some(u) = m.units.get(&com.author) else { return nobody };
-        let of = |x: usize| u.sets[x].keys.is_some_and(|k| k.best(&com.keys) >= l);
-        let mine: Vec<usize> = (0..u.sets.len()).filter(|&y| of(y)).collect();
-        if !mine.iter().any(|&y| u.came(y, x)) {
-            return nobody;
-        }
-        let goes = |y: &usize| how != OWN || u.on.contains(y);
-        let mut next: Vec<(bool, usize)> = u.after(x, false).into_iter().filter(goes).map(|y| (false, y)).collect();
-        if l < Role::Admin && u.sets[x].keys.is_none_or(|k| k.best(&com.keys) < Role::Admin) {
-            next.extend(u.after(x, true).into_iter().filter(goes).map(|y| (true, y)));
-        }
-        if next.is_empty() {
-            return if of(x) { vec![] } else { nobody };
-        }
+        let Some(asked) = m.asked_by(c, x, l, how, leave) else { return vec![vec![]] };
         let mut out: Vec<(bool, Vec<Way>)> = vec![];
-        for (lower, y) in next {
-            let s = u.sets[y].by.unwrap();
-            let own = of(x) || !lower && mine.iter().any(|&z| u.sets[z].lower && u.whole_of(z).intersection(&u.whole_of(x)).next().is_some());
-            let got = m.v.held[&c];
-            let mut ways = vec![];
-            if own && got <= w.commits[s].ts && got < m.v.held[&s] {
-                ways.push(Way { by: None, cuts: vec![] });
-            }
-            let came = mine.iter().any(|&z| u.came(z, y));
-            if came {
-                ways.extend(self.sure(Node::Pass(c, y, l, how, leave)));
-            } else {
-                for v in self.speakers(s, c) {
-                    let other = if leave { None } else { Some(self.role_for(c, l)) };
-                    if w.commits[v].author == com.author {
-                        ways.extend(self.sure(Node::Own(v, c, l, None)));
-                    } else if other.is_some() {
-                        ways.extend(self.sure(Node::Own(v, c, l, other)));
-                    }
-                }
-            }
+        for (y, ways) in asked {
+            let lower = m.units[&m.w.commits[c].author].sets[y].lower;
+            let ways: Vec<Way> = ways.into_iter().map(|a| match a {
+                Asked::InTime => Way { by: None, cuts: vec![] },
+                Asked::Next => Way { by: Some(self.n(Node::Pass(c, y, l, how, leave))), cuts: vec![] },
+                Asked::Word(n) => Way { by: Some(self.n(n)), cuts: vec![] },
+            }).collect();
             match out.iter_mut().find(|o| how == ANY && o.0 == lower) {
                 Some(o) => o.1.extend(ways),
                 None => out.push((lower, ways)),
             }
         }
         out.into_iter().map(|x| x.1).collect()
-    }
-
-    /// The role with which another actor's word says that commit `c` is its author's at level `l` (spec/actors.md §5.2).
-    fn role_for(&self, c: Id, l: Role) -> Role {
-        let parts = self.m.w.parts(c);
-        if parts.iter().any(|p| matches!(p, Piece::Content { .. })) { l } else { Role::Admin }
     }
 
     fn mine(&mut self, c: Id, l: Role, how: Rivals, leave: bool) -> Vec<Vec<Way>> {
@@ -703,6 +729,9 @@ impl Model<'_> {
                     b.n(Node::Pass(c, 0, l, OWN, false));
                     b.n(Node::Pass(c, 0, l, OWN, true));
                 }
+                if self.w.words(c).is_some() {
+                    b.n(Node::Word(c, false, (c, Class::Listed, Role::Admin)));
+                }
             }
         }
         while let Some(n) = b.todo.pop() {
@@ -779,9 +808,55 @@ impl Model<'_> {
         }).map(|x| x.0).collect()
     }
 
-    /// This node's sight with all that is hidden read as authored.
+    /// Those that may matter: none that lacks a word against a succession where an admin of its thing has spoken against that.
+    pub fn unspoken(&self) -> Set {
+        let r = self.read();
+        let up = |n: Node| r.s.stands[r.nodes[&n]];
+        // where admins of a thing have spoken: (the thing, the succession)
+        let mut spoken: BTreeSet<(Tid, Id)> = BTreeSet::new();
+        for &v in self.v.held.keys() {
+            if let Some((names, against)) = self.w.words(v).filter(|_| up(Node::Word(v, false, (v, Class::Listed, Role::Admin)))) {
+                spoken.extend(against.iter().filter(|_| !names.is_empty()).map(|&s| (self.w.on(v).unwrap(), s)));
+            }
+        }
+        let over = |c: Id, l: Role, leave: bool| {
+            let on = self.w.on(c).unwrap();
+            let u = &self.units[&self.w.commits[c].author];
+            let (mut todo, mut seen) = (vec![0], BTreeSet::new());
+            while let Some(x) = todo.pop() {
+                if !seen.insert(x) {
+                    continue;
+                }
+                // each succession asked of it there, that nothing answers
+                for (y, ways) in self.asked(c, x, l, leave) {
+                    if ways.iter().any(|w| matches!(w, Asked::InTime)) {
+                        continue;
+                    }
+                    if ways.iter().any(|w| matches!(w, Asked::Next)) {
+                        todo.push(y);
+                    } else if !ways.iter().any(|w| matches!(w, Asked::Word(n) if up(*n))) && spoken.contains(&(on, u.sets[y].by.unwrap())) {
+                        return true;
+                    }
+                }
+            }
+            false
+        };
+        let mine = |c: Id, l: Role, leave: bool| self.v.taken.contains(&c) || up(Node::Pass(c, 0, l.max(Role::Read), OWN, leave));
+        self.could.iter().filter(|&&(c, p)| {
+            let (l, leave) = match p {
+                None => (Role::Write, false),
+                Some(p) => match self.w.grant((c, p)) {
+                    Some(g) => (if self.w.gives((c, p)) { g.1.max(Role::Read) } else { Role::Admin }, self.w.leave((c, p))),
+                    None => return false,
+                },
+            };
+            !mine(c, l, leave) && !over(c, l, leave)
+        }).map(|x| x.0).collect()
+    }
+
+    /// This node's sight with all that is hidden and may matter read as authored.
     pub fn shown(&self) -> Option<View> {
-        let hidden = self.hidden();
+        let hidden = self.unspoken();
         (!hidden.is_empty()).then(|| {
             let mut v = self.v.clone();
             v.taken.extend(hidden);

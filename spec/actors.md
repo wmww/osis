@@ -4,7 +4,7 @@
 **Principle:** a thing has grants, an actor has keys. A grant names an actor, and whoever judges a commit sees the actor's keys and nothing behind them.
 
 ## Properties
-- **Opaque**: who may act as an actor is seen by those with a role on the thing behind it, and by nobody else. Others see that its keys changed, at which level, and when.
+- **Opaque**: who may act as an actor is seen by those with a role on the thing behind it, and by nobody else, but that one just revoked sees who was left. Others see that its keys changed, at which level and when, and by the size of what a succession carries roughly how many have a role behind it. Somebody who dials nodes sees how many an actor names.
 - **Two questions**: whose commit it is goes by the keys that signed it (§4); what its author may do goes by the grants on the thing written (spec/validity.md). A succession changes nothing in the second, a grant nothing in the first but who may speak a word (§5).
 - **Had in time stays**: replacing an actor's keys hides nothing at a node that had it in time, and nothing anywhere once somebody still in, or with the role for it on the thing written, who had it in time has spoken for it.
 - **Replaced keys give nothing**: at a node that goes by a succession, nothing made up by the keys it replaced is authored, now or after any later succession, but by the word of one who could have made the like. One who holds replaced keys can leave a fork of the actor's keys, no more (§3.4).
@@ -14,6 +14,7 @@
 ## 1. Actors and keys
 - **Actor**: a tid whose creation record holds its first **key set**, or **the public** (spec/permissions.md §1.1). It has admin on itself. Nobody else has a role on it, and a grant write on it counts for nothing.
 - **Key set**: one key for each **level**, admin, write and read. The one for write may be that for admin, and the one for read that for write. Each key signs, and is sealed to (spec/crypto.md).
+- **Of a thing**: the record of an actor holds a hash of the tid of the thing it is minted for and 32 random bytes, or, where it is for none, 32 random bytes in place of it. Nothing tells the two apart but the bytes hashed (§7).
 - A **key** is named by its **ID**, a hash of its public keys. Its **level in a set** is the highest it stands for there.
 - **Key unit**: the creation record and the successions of an actor, in the clear. It is no secret to who knows the tid, though a node may refuse to give it (spec/sync-opens.md §4). It names no thing and no other actor.
 
@@ -87,15 +88,17 @@ A **word** is what a role commit W on T says for a commit c on T, against a lowe
 - **No word holds itself up**: what stands by words is the least set for which these rules hold.
 
 ### 5.3 Hidden role commits
-A hidden role commit of T that could have applied (spec/validity.md §1.9) **matters** where other acts on T would stand were all such read as authored.
+- A hidden role commit of T that could have applied (spec/validity.md §1.9) **may matter** while each word it lacks is against a succession that no admin of T has spoken against there: no commit on T whose author has admin on it has a word, for whatever, that stands against that one.
+- It **matters** where, were all that may matter read as authored, an act on T would stand or fall otherwise, one of its own among them.
 - A node that has not read T holds T **pending** (spec/validity.md §5.4) while one matters. Its user may choose: to take one as authored, or to read T without them.
-- One that has read T, at the end of a batch before, keeps its reading.
-- A blind store reads T both ways: with every such commit, and with none. What may be asked of it (spec/validity.md §5.3) holds where it does in one, and what is sure, where it does in both.
+- One that has read T, at the end of a batch before, keeps its reading. So does a blind store always: a hidden role commit gives nobody anything there.
 
 ### 5.4 Words written unasked
-After each batch, and before it replaces any keys, a node writes one vouch on T with all the words it has to say there. It has one to say for a commit c of an actor F, against a succession S of F that it holds, whether or not it goes by S, where c does not pass S without it, the vouch itself does, the word would stand (§5.2) and none does, and
+After each batch, and before it replaces any keys, a node writes on T all the words it has to say there. It has one to say for a commit c of an actor F, against a succession S of F that it holds, whether or not it goes by S, where c does not pass S without it, the vouch itself does, the word would stand (§5.2) and none does, and
 - the node counts c, and received it in time (§4.2) against S; or
-- the node is behind F, and who wrote c is in (§6), whenever it came.
+- the node is behind F, and who wrote c is in (§6), whenever it came; but where S is on a line that has not come together with the one the node goes by (§3.4), only if c came before S.
+
+Commits that it has the same to say of go in one vouch, others in others.
 
 ## 6. Who wrote it
 - **Behind an actor F** are those with a role on the thing whose actor F is (§7).
@@ -106,24 +109,26 @@ After each batch, and before it replaces any keys, a node writes one vouch on T 
 - Its sealed bytes are fixed by the header (spec/commits.md §1). A copy of a commit whose bytes are absent or do not match is bad input. One that whoever is behind F opens and finds false is by nobody who is in.
 
 ## 7. The actor of a thing
-- An admin of a thing A gives it an actor: it mints an actor F, and writes F's tid on A. Nothing in F's key unit names A. A grant meant for those with a role on A names F.
+- An admin of a thing A gives it an actor: it mints an actor F for A (§1), and writes F's tid with the 32 bytes to A's `actor.0`. An entry whose bytes and A's tid do not hash to what F's record holds is no actor of A. A grant meant for those with a role on A names F.
 - **Several**: admins may do so apart. A then has each of these actors, and all below holds for each.
-- **Seeds**: every key of F has a seed. It stands on A, sealed to each actor with the role of its level or above on A, to that one's current keys of the same level, all together.
+- **Seeds**: every key of F has a seed. It stands on A, sealed to each actor that is **to have it**: each with the role of its level or above on A, but the public, that has a current key of that level with a valid KEM key (spec/crypto.md §1), and is not left out (below). It is sealed to that one's current keys of the level, all together.
+- A seal of a seed counts only from an actor with the role of that seed's level on A.
 - Whoever opens a seed checks it against F's key unit. One that does not give a key of F is read as absent.
 - **With the succession**: a succession of F carries one more part, sealed and padded, that only those behind F open. It holds
   - the new seeds, each sealed to every actor that is to have it, as they stand on A; and
   - its **causes**: the role commits on A that made it due, whole.
 
-  The part is sealed under the newest read key of A that its author held from before the causes. Whoever is behind F and takes the succession takes both from it as if they had come on A.
+  The part is sealed under the newest read key of A that its author held from before the causes. Where there is no cause it is sealed under A's newest read key. Whoever is behind F and takes the succession takes both from it as if they had come on A.
+- A node opens what is sealed to it, in a cause too, whether or not the commit it came in pends: opening decides nothing.
 - **Left out**: a seed of a key k is sealed to no actor G one of whose current keys leads back to a key that k replaced, or that one before it replaced, or to another that comes with k. A key **leads back** to each key that its own seed is sealed to, and to all that these lead back to, by what a node behind them holds. The seal is added once it does not.
-- Whoever holds a seed adds the seals that A's grants ask for and lack, but none of a key that is due (§8), and, while a cause of the succession that gave the key is not held, none to an actor it left out.
+- Whoever holds a seed adds the seals to those that are to have it and lack one, but none of a key that is due (§8), and, while a cause of the succession that gave the key is not held, none to an actor it left out.
 - The seeds of F's earlier read keys stand under A's read key and go with its history (spec/keys.md §7).
 
 ## 8. Replacing keys
-- **Due**: a current key of F is due, at a node behind F, where
-  - its seed is sealed, on A, to a key that is not current, or to an actor without the role of its level there;
+- **Due**: a key of F that is current on some line is due, at a node behind F that may replace it, where
+  - its seed is sealed, on A, by a seal that counts, to a key that is current on no line, or to an actor without the role of its level there;
   - who made it is not in (§6), unless it is of the first set; or
-  - an actor with the role of its level on A, not left out (§7), cannot have its seed from A.
+  - the node acts through an actor that is to have its seed (§7), and does not open it.
 
   Rivals alone make nothing due.
 - **Who**: who holds an admin key of each current set of F makes a whole succession, where a key of admin is due or it may anyway. Else a writer makes a lower one.

@@ -144,6 +144,19 @@ impl Auth {
         }
         out.first().copied().unwrap_or(false)
     }
+    /// The successions against which a word is missing, of what came at `received`, where it does not hold.
+    pub fn lacks(&self, received: u64, mut word: impl FnMut(&CommitId) -> bool) -> BTreeSet<CommitId> {
+        let mut out = BTreeSet::new();
+        let (mut seen, mut todo) = (BTreeSet::new(), vec![0]);
+        while let Some(n) = todo.pop() {
+            let Some(Some(t)) = self.0.get(n).filter(|_| seen.insert(n)) else { continue };
+            for g in t.iter().filter(|g| !g.iter().any(|t| received <= t.until)) {
+                out.extend(g.iter().filter_map(|t| t.word).filter(|s| !word(s)));
+                todo.extend(g.iter().filter_map(|t| t.next));
+            }
+        }
+        out
+    }
     /// The last ms at which what came then needs no word (0: never).
     pub fn until(&self) -> u64 {
         let mut out = vec![0; self.0.len()];
@@ -580,6 +593,16 @@ impl Actors {
     /// The successions of `f` this node goes by.
     pub fn goes_by(&self, f: &Tid) -> BTreeSet<CommitId> {
         self.units.get(f).into_iter().flat_map(|u| u.on.iter().filter_map(|&x| u.by(x))).collect()
+    }
+
+    /// Whether `f`'s succession `s` is on a line of its own still: this node does not go by it, and what that line ends with is
+    /// not what it goes by.
+    pub fn apart(&self, f: &Tid, s: &CommitId) -> bool {
+        let Some(u) = self.units.get(f) else { return false };
+        let Some(x) = (0..u.sets.len()).find(|&x| u.by(x) == Some(*s)) else { return false };
+        let keys = |x: &Ix| get(&u.sets, *x).and_then(|s| s.keys);
+        let mine: Vec<Option<Keys>> = u.on.iter().filter(|x| u.ends(**x) == BTreeSet::from([**x])).map(keys).collect();
+        !u.on.contains(&x) && !u.ends(x).iter().any(|e| mine.contains(&keys(e)))
     }
 
     /// The successions of `f` that a commit signed with `keys`, received at `received`, does not pass by itself, on whatever

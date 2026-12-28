@@ -219,6 +219,18 @@ impl<'a> Look<'a> {
         self.hears(|h| self.r.spoken_of(self.p, c, x).any(|w| self.r.own_word(self.p, h, w, x, l)))
     }
 
+    /// Whether hidden part `s` lacks a word against a succession against which an admin of its thing has spoken.
+    pub fn passed_over(&self, s: Slot) -> bool {
+        let it = self.p.it(s);
+        let level = if it.idle() { Role::Write } else { it.gives().unwrap_or(Role::Admin) };
+        let x = it.asks();
+        let lacks = it.auth(level).lacks(it.received, |c| self.spoken(c, &x, level));
+        self.hears(|h| lacks.iter().any(|c| {
+            let of: Vec<Slot> = self.p.vouched.range((*c, CommitId([0; 32]))..).take_while(|x| x.0.0 == *c).flat_map(|x| x.1.into_iter().copied().collect::<Vec<_>>()).collect();
+            of.into_iter().any(|w| self.p.it(w).on == it.on && self.r.keeps(self.p, h, w, &self.p.it(w).asks()))
+        }))
+    }
+
     /// Whether held part `s` is its author's at some level one of its acts, or its words, need.
     pub fn is_mine(&self, s: Slot) -> bool {
         let it = self.p.it(s);
