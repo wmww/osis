@@ -102,12 +102,12 @@ struct Changed { grants, reached, authored: BTreeSet<CommitId>, actors: BTreeSet
 ```
 
 ## Where the design is silent, or will not do
-1. **An ignored succession can go round.** What counts of F's keys behind F rests on A's grants, those on the keys of A's actors, and where one of these is behind T and F has a role on T, that comes back to F. "Ignored" falls as more counts, so there is no least set. Proposed: `ignored` is read from the reading the last batch left, as trust is, never within one. It is then a node's own, as going by a key first had is.
-2. **A succession whose author is lost** (To settle): the seeds go in the succession itself, each sealed as on A, all under the newest read key of A its writer held before, padded. One commit, so who has the new keys' public half has the seeds. The one revoked opens the envelope and no seal. Seeds on A are then those added later.
-3. **Words must name vouches and snapshots** against a succession, though never against a lowering (spec/validity.md §1.7): all by the old key is in question.
-4. **How deep a writer stands** shows in the length of the nested second signature, 3.4 KB a step, unless padded.
-5. **A dial entry is keyed by its node root**, so one on a thing others read shows the node. A node keeps one only where N itself has a role.
-6. **Granting to an actor known by its tid** needs its key unit from somebody who holds it: sync asks for it as for a wanted thing.
+spec/actors.md answers how an ignored rival comes to rest (§3.3) and how seeds reach those behind (§7). Left:
+1. **Things with roles on each other never rest at one node.** By spec/actors.md §8 a key is due where its seed is sealed to a key that is not current. F, of A, has a role on T, and G, of T, on A. F is replaced, its seeds sealed to G's keys; G's seeds are sealed to F's old ones, so G is due; that makes F due again, and so on in one input. Proposed: *Rest*, under Own writes.
+2. **Whoever hands a commit on can strip its second signature**, and then an honest writer or rotator reads as nobody who is in (spec/actors.md §6), so its keys are due again. The header has to hold a hash of it.
+3. **How deep a writer stands** shows in the length of the nested second signature, 3.4 KB a step, unless padded.
+4. **A dial entry is keyed by its node root**, so one on a thing others read shows the node. A node keeps one only where N itself has a role.
+5. **Granting to an actor known by its tid** needs its key unit from somebody who holds it: sync asks for it as for a wanted thing.
 
 ## Tests (core/engine/tests/it)
 Go, as their subject goes:
