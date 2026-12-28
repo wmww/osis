@@ -22,9 +22,11 @@ pub struct Rules {
     /// Whose set was made by who is out is due.
     pub maker: bool,
     pub gives_way: bool,
+    /// Whether keys are replaced at all.
+    pub at_once: bool,
 }
 
-pub const RULES: Rules = Rules { words: true, by_author: true, left_out: true, causes: true, maker: true, gives_way: true };
+pub const RULES: Rules = Rules { words: true, by_author: true, left_out: true, causes: true, maker: true, gives_way: true, at_once: true };
 
 #[derive(Clone, Debug)]
 struct Seal {
@@ -52,6 +54,8 @@ struct Rec {
     level: Role,
     seals: Vec<Seal>,
     causes: Vec<usize>,
+    /// Its number among the texts people wrote.
+    text: Option<usize>,
 }
 
 #[derive(Clone)]
@@ -96,6 +100,7 @@ pub struct Net {
     pub nodes: Vec<Node>,
     pub now: u64,
     keys: u32,
+    texts: usize,
 }
 
 pub fn person(p: usize) -> Tid {
@@ -139,7 +144,7 @@ impl Net {
         records.extend(actors.iter().map(|a| (a.0, Some(a.0))));
         let mut perm = Perm::default();
         perm.sync(&Moves { records: &records, actors: &actors, ..Moves::default() }, &BTreeMap::new());
-        let mut net = Net { plan: plan.clone(), rules, all: vec![], nodes: vec![], now: 1, keys: 0 };
+        let mut net = Net { plan: plan.clone(), rules, all: vec![], nodes: vec![], now: 1, keys: 0, texts: 0 };
         for p in 0..plan.people {
             net.nodes.push(Node { perm: perm.clone(), held: BTreeMap::new(), bare: BTreeSet::new(), seals: BTreeMap::new(), opened: BTreeSet::from([own(p)]), scope: net.under(Who::P(p)) });
         }
@@ -157,7 +162,7 @@ impl Net {
             let seals = grants.iter().flat_map(|&(w, r)| LEVELS.into_iter().filter(move |&l| *has && r >= l).map(move |l| (w, l))).map(|(w, l)| Seal { key: at(&first(n), l).unwrap(), to: who(w), level: l, by: [of(w, l)].into() }).collect();
             let id = cid(net.all.len());
             let c = Commit { id, ts: ms(1), received: 1, author: mint, signed: vec![by], word: None, parts };
-            net.all.push(Rec { body: Body::On(c), on: thing(n), who: usize::MAX, maker: None, level: Role::Admin, seals, causes: vec![] });
+            net.all.push(Rec { body: Body::On(c), on: thing(n), who: usize::MAX, maker: None, level: Role::Admin, seals, causes: vec![], text: None });
         }
         for p in 0..plan.people {
             let mine = (0..net.all.len()).filter(|&i| net.nodes[p].scope.contains(&net.all[i].on)).collect();
@@ -321,7 +326,7 @@ impl Net {
     fn write_by(&mut self, p: usize, x: Tid, l: Role, (author, signed, maker): (Tid, Vec<ActorKeyId>, Option<Maker>), of: impl FnOnce(Commit) -> Commit) -> usize {
         self.now += 1;
         let c = of(Commit { id: cid(self.all.len()), ts: ms(self.now), received: self.now, author, signed, word: None, parts: vec![] });
-        self.push(p, Rec { body: Body::On(c), on: x, who: p, maker, level: l, seals: vec![], causes: vec![] })
+        self.push(p, Rec { body: Body::On(c), on: x, who: p, maker, level: l, seals: vec![], causes: vec![], text: None })
     }
 
     // ---- what a node does by itself ----
@@ -413,6 +418,9 @@ impl Net {
 
     /// `p` replaces the keys of one actor that are due. Whether it did.
     fn replace(&mut self, p: usize) -> bool {
+        if !self.rules.at_once {
+            return false;
+        }
         let lev = self.levels(p);
         let mut due: Vec<(Tid, Tid, bool)> = vec![];
         for x in &self.nodes[p].scope {
@@ -447,7 +455,7 @@ impl Net {
         let causes = self.nodes[p].held.keys().copied().filter(|&i| self.all[i].on == x && matches!(self.all[i].body, Body::On(_))).collect();
         let s = Succession { id: cid(self.all.len()), actor: f, ts: ms(self.now), received: self.now, signed, gives: Gives::Keys(keys), maker: None };
         let maker = Some(Maker { thing: x, actor: way.0, signed: way.1, inner: way.2.map(Box::new) });
-        self.push(p, Rec { body: Body::Next(s), on: x, who: p, maker, level: l, seals, causes });
+        self.push(p, Rec { body: Body::Next(s), on: x, who: p, maker, level: l, seals, causes, text: None });
         let n = &mut self.nodes[p];
         n.opened.extend(keys.admin.into_iter().chain([keys.write, keys.read]));
         true
@@ -489,7 +497,7 @@ impl Net {
             }
             if !add.is_empty() {
                 self.now += 1;
-                self.push(p, Rec { body: Body::Seals, on: x, who: p, maker: None, level: Role::Read, seals: add, causes: vec![] });
+                self.push(p, Rec { body: Body::Seals, on: x, who: p, maker: None, level: Role::Read, seals: add, causes: vec![], text: None });
                 return true;
             }
         }
@@ -519,7 +527,7 @@ impl Net {
             let gives = Gives::Keys(if l == Role::Admin { *to } else { Keys { admin: None, ..*to } });
             self.now += 1;
             let s = Succession { id: cid(self.all.len()), actor: f, ts: ms(self.now), received: self.now, signed: vec![own], gives, maker: None };
-            self.push(p, Rec { body: Body::Next(s), on: x, who: p, maker: None, level: l, seals: vec![], causes: vec![] });
+            self.push(p, Rec { body: Body::Next(s), on: x, who: p, maker: None, level: l, seals: vec![], causes: vec![], text: None });
             return true;
         }
         false
@@ -559,7 +567,9 @@ impl Net {
                     return Ok(false);
                 }
                 let Some(w) = self.ways(p, &x, Role::Write).into_iter().next() else { return Ok(false) };
-                self.write_by(p, x, Role::Write, w, |c| Commit { parts: vec![Part { on: x, kind: PartKind::Delta(delta(Role::Write, DeltaClass::Plain)) }], ..c });
+                let i = self.write_by(p, x, Role::Write, w, |c| Commit { parts: vec![Part { on: x, kind: PartKind::Delta(delta(Role::Write, DeltaClass::Plain)) }], ..c });
+                self.all[i].text = Some(self.texts);
+                self.texts += 1;
             }
             Ev::Grant(p, n, h, r) => {
                 let x = thing(n);
@@ -641,13 +651,8 @@ impl Net {
 
     // ---- hostile acts ----
 
-    /// Whatever `p` ever opened or made.
-    pub fn opened(&self, p: usize) -> &BTreeSet<ActorKeyId> {
-        &self.nodes[p].opened
-    }
-
     /// `p` makes up something with keys it holds of `f`, dated `ts`, and shows it to `to` alone.
-    pub fn make_up(&mut self, p: usize, to: usize, rng: &mut Rng) -> Option<usize> {
+    pub fn make_up(&mut self, p: usize, to: usize, rng: &mut Rng) -> usize {
         self.now += 1;
         let of: Vec<(usize, Keys)> = (0..self.plan.things.len()).filter(|&n| self.plan.things[n].0).flat_map(|n| self.sets(actor(n)).into_iter().map(move |k| (n, k))).filter(|(_, k)| k.admin.is_some_and(|a| self.nodes[p].opened.contains(&a)) || self.nodes[p].opened.contains(&k.write)).collect();
         let ts = ms(if rng.below(2) == 0 { 2 + rng.below(self.now as usize) as u64 } else { self.now });
@@ -662,7 +667,7 @@ impl Net {
             let keys = Keys { admin: top.map(|_| new()), write: new(), read: new() };
             self.nodes[p].opened.extend(keys.admin.into_iter().chain([keys.write, keys.read]));
             let s = Succession { id, actor: f, ts, received: self.now, signed: vec![top.unwrap_or(k.write)], gives: Gives::Keys(keys), maker: None };
-            self.all.push(Rec { body: Body::Next(s), on: thing(n), who: p, maker, level: top.map_or(Role::Write, |_| Role::Admin), seals: vec![], causes: vec![] });
+            self.all.push(Rec { body: Body::Next(s), on: thing(n), who: p, maker, level: top.map_or(Role::Write, |_| Role::Admin), seals: vec![], causes: vec![], text: None });
         } else {
             let n = rng.below(self.plan.things.len());
             let x = thing(n);
@@ -678,11 +683,11 @@ impl Net {
             // now and then with words for its friends' made-up acts, against whatever took them
             let word = (rng.below(3) == 0).then(|| osis_perm::Word { on: x, names: some(rng), against: (0..self.all.len()).filter(|&i| matches!(self.all[i].body, Body::Next(_)) || self.all[i].on == x).map(cid).collect() });
             let c = Commit { id, ts, received: self.now, author: f, signed: vec![top.unwrap_or(k.write)], word, parts: vec![Part { on: x, kind }] };
-            self.all.push(Rec { body: Body::On(c), on: x, who: p, maker, level, seals: vec![], causes: vec![] });
+            self.all.push(Rec { body: Body::On(c), on: x, who: p, maker, level, seals: vec![], causes: vec![], text: None });
         }
         let i = self.all.len() - 1;
         self.take(to, vec![i]);
-        Some(i)
+        i
     }
 
     fn sets(&self, f: Tid) -> Vec<Keys> {
@@ -780,7 +785,7 @@ impl Net {
     }
 
     /// Of what people wrote as content: per one, who, on what, and at which of `live` that read it it does not count.
-    pub fn texts(&self, live: &[usize]) -> Vec<(usize, usize, Tid, Vec<usize>, Vec<usize>)> {
+    pub fn written(&self, live: &[usize]) -> Vec<(usize, usize, Tid, Vec<usize>, Vec<usize>)> {
         let mut out = vec![];
         for (i, r) in self.all.iter().enumerate() {
             let Body::On(c) = &r.body else { continue };
@@ -798,11 +803,35 @@ impl Net {
         self.reaches(live, x, Role::Write).contains(&person(p))
     }
 
-    /// What honest commits, those before `n` and but `not`, read as at node `p`.
-    pub fn reading(&self, p: usize, not: &BTreeSet<usize>) -> (BTreeMap<Tid, BTreeMap<Tid, Role>>, BTreeMap<usize, Content>) {
-        let roles = self.nodes[p].scope.iter().map(|x| (*x, self.roles(p, x))).collect();
-        let texts = self.nodes[p].perm.contents().into_iter().map(|(w, c)| (crate::common::uncid(&w.0), c)).filter(|x| !not.contains(&x.0)).collect();
+    /// What node `p` reads: the roles on each thing it has one on, and whether each text it holds counts, by its number among
+    /// those people wrote.
+    pub fn reading(&self, p: usize) -> (BTreeMap<Tid, BTreeMap<Tid, Role>>, BTreeMap<usize, bool>) {
+        let lev = self.levels(p);
+        let roles = self.nodes[p].scope.iter().filter(|x| lev.contains_key(x)).map(|x| (*x, self.roles(p, x))).collect();
+        let texts = self.nodes[p].held.keys().filter_map(|&i| if let Body::On(c) = &self.all[i].body { Some((self.all[i].text?, c.id, self.all[i].on)) } else { None }).filter(|t| lev.contains_key(&t.2)).map(|(n, id, _)| (n, self.nodes[p].perm.content(&WriteId(id, 0)) == Some(Content::Valid))).collect();
         (roles, texts)
+    }
+
+    /// Whether something is undecided at `p`, or a fork of grants stands there.
+    pub fn open_at(&self, p: usize) -> bool {
+        !self.nodes[p].perm.undecided().is_empty()
+    }
+
+    /// Whether what a hostile party made up counts at `p`.
+    pub fn made_up_counts(&self, p: usize, i: usize) -> bool {
+        let Body::On(c) = &self.all[i].body else { return false };
+        (0..c.parts.len() as u32).any(|k| { let id = WriteId(c.id, k); self.nodes[p].perm.content(&id) == Some(Content::Valid) || self.nodes[p].perm.applies(&id) == Some(true) })
+    }
+
+    pub fn successions(&self) -> usize {
+        self.all.iter().filter(|r| matches!(r.body, Body::Next(_))).count()
+    }
+    pub fn whole(&self) -> usize {
+        self.all.iter().filter(|r| matches!(r.body, Body::Next(_)) && r.level == Role::Admin).count()
+    }
+    /// Whether `p` has a role on thing `n` through anything.
+    pub fn still_any(&self, live: &[usize], p: usize, n: usize) -> bool {
+        self.reaches(live, &thing(n), Role::Sync).contains(&person(p))
     }
 
     pub fn commits(&self) -> usize {

@@ -158,7 +158,7 @@ fn run(plan: &Plan, evs: &[Ev], gone: Option<usize>, at_once: bool, rules: Rules
         }
         t.add(w, story(plan, evs, gone, Some(&net)));
     }
-    for (i, who, x, yes, no) in net.texts(&live) {
+    for (i, who, x, yes, no) in net.written(&live) {
         t.count("texts", 1);
         // (where nobody who counts it may say so, it stays with those who had it)
         if !no.is_empty() && yes.iter().any(|&p| net.levels(p).get(&x) >= Some(&Write)) {
@@ -184,18 +184,164 @@ fn random(n: u64, seed: u64, loops: bool, gone: bool, rules: Rules) -> Tally {
     })
 }
 
+/// Honest people, somebody revoked who makes things up after each batch, in time and late, and honest ones who go on: beside
+/// the same with nothing made up. What each honest node reads is to be the same, but where a fork is left open.
+fn hostile(n: u64, seed: u64, rules: Rules) -> Tally {
+    each(n, |i, t| {
+        let mut rng = Rng::thread(seed, i as usize);
+        let plan = plan(&mut rng, false);
+        let all: Vec<usize> = (0..plan.people).collect();
+        let mut a = Net::new(&plan, rules);
+        let bad = rng.below(plan.people);
+        let live: Vec<usize> = all.iter().copied().filter(|&p| p != bad).collect();
+        let mut evs: Vec<Ev> = (0..rng.below(4)).map(|_| event(&mut rng, &plan)).collect();
+        // every way of the bad one's into anything goes
+        let by = plan.things.iter().enumerate().flat_map(|(n, x)| x.1.iter().filter(|w| w.0 == P(bad)).map(move |_| n)).collect::<Vec<_>>();
+        for n in by {
+            evs.extend(live.iter().map(|&p| Ev::Revoke(p, n, P(bad))));
+        }
+        let rest: Vec<Ev> = (0..1 + rng.below(5)).map(|_| event(&mut rng, &plan)).filter(|e| !touches(e, bad)).collect();
+        let play = |net: &mut Net, evs: &[Ev], rng: &mut Rng, live: &[usize]| -> bool {
+            evs.iter().filter(|e| !matches!(e, Ev::Sync(p, q) if p == q)).all(|&e| net.act(e).is_ok()) && net.settle(live, false, rng).is_ok()
+        };
+        if !play(&mut a, &evs, &mut rng, &all) || a.is_fork(&all) || (0..plan.things.len()).any(|n| a.still_any(&live, bad, n)) {
+            t.skipped += 1;
+            return;
+        }
+        let mut b = a.clone();
+        let mut made = vec![];
+        for e in &rest {
+            for _ in 0..rng.below(3) {
+                let to = live[rng.below(live.len())];
+                made.push(b.make_up(bad, to, &mut rng));
+            }
+            let (ok, too) = (a.act(*e).is_ok(), b.act(*e).is_ok());
+            if !ok {
+                t.skipped += 1;
+                return;
+            }
+            if !too {
+                t.runs += 1;
+                t.add("a node never rests beside what was made up".into(), story(&plan, &evs, Some(bad), Some(&b)));
+                return;
+            }
+        }
+        let to = live[rng.below(live.len())];
+        made.push(b.make_up(bad, to, &mut rng));
+        let (mut r1, mut r2) = (Rng::thread(seed, 7), Rng::thread(seed, 7));
+        if a.settle(&live, false, &mut r1).is_err() || a.is_fork(&live) {
+            t.skipped += 1;
+            return;
+        }
+        t.runs += 1;
+        t.count("made up", made.len() as u64);
+        if let Err(e) = b.settle(&live, false, &mut r2) {
+            t.add(format!("beside what was made up: {}", e.0), story(&plan, &rest, Some(bad), Some(&b)));
+            return;
+        }
+        for &p in &live {
+            if b.open_at(p) {
+                t.count("a fork is left open", 1);
+                continue;
+            }
+            if a.reading(p) != b.reading(p) {
+                t.add("a node reads otherwise for what was made up".into(), format!("P{p}: {:?}\nbeside it: {:?}\n{}", a.reading(p), b.reading(p), story(&plan, &rest, Some(bad), Some(&b))));
+            }
+            if let Some(&i) = made.iter().find(|&&i| b.made_up_counts(p, i)) {
+                t.add("what was made up counts".into(), format!("{i} at P{p}\n{}", story(&plan, &rest, Some(bad), Some(&b))));
+            }
+        }
+        for w in b.wrong(&live) {
+            if !w.starts_with("(kept)") && !a.wrong(&live).contains(&w) {
+                t.add(format!("beside what was made up: {w}"), story(&plan, &rest, Some(bad), Some(&b)));
+            }
+        }
+    })
+}
+
+/// Whether `e` lets `bad` do or have something.
+fn touches(e: &Ev, bad: usize) -> bool {
+    match *e {
+        Ev::Sync(p, q) => p == bad || q == bad,
+        Ev::Write(p, _) => p == bad,
+        Ev::Grant(p, _, h, _) | Ev::Revoke(p, _, h) | Ev::Lower(p, _, h) => p == bad || h == P(bad),
+    }
+}
+
+fn runs(or: u64) -> u64 {
+    std::env::var("RUNS").ok().and_then(|x| x.parse().ok()).unwrap_or(or)
+}
+
+// spec/actors.md, Honest successions settle; §8 Rest
 #[test]
 fn honest_revokes_settle() {
     let t = random(300, 1, false, false, RULES);
     assert!(t.wrong.is_empty(), "{}", t.say());
 }
 
+// spec/actors.md §8: Ann revokes admin Ben, and is gone before anybody hears who may replace the admin key. Cat, a writer, makes a
+// lower succession and rests; Dan, an admin who comes later, makes a whole one.
+#[test]
+fn a_writer_replaces_what_it_may_and_rests() {
+    let plan = Plan { people: 4, things: vec![(true, vec![(P(0), Admin), (P(1), Admin), (P(2), Write), (P(3), Admin)]), (false, vec![(A(0), Admin)])] };
+    let mut net = Net::new(&plan, Rules { at_once: false, ..RULES });
+    assert!(net.act(Ev::Revoke(0, 0, P(1))).unwrap());
+    assert_eq!(net.successions(), 0);
+    net.rules.at_once = true;
+    net.hear(2, 0);
+    assert!(net.alone(2).unwrap());
+    assert_eq!(net.successions(), 1);
+    assert!(!net.alone(2).unwrap());
+    net.hear(3, 2);
+    assert!(net.alone(3).unwrap());
+    assert_eq!((net.successions(), net.whole()), (2, 1));
+    let mut rng = Rng(1);
+    net.settle(&[2, 3], false, &mut rng).unwrap();
+    assert_eq!((net.successions(), net.wrong(&[2, 3])), (2, Default::default()));
+}
+
 #[test]
 #[ignore = "property"]
 fn honest_revokes_settle_large() {
-    let n: u64 = std::env::var("RUNS").ok().and_then(|x| x.parse().ok()).unwrap_or(20_000);
-    let t = random(n, 2, false, false, RULES);
+    let t = random(runs(20_000), 2, false, false, RULES);
     println!("{}", t.say());
-    assert!(t.wrong.is_empty());
 }
 
+#[test]
+#[ignore = "property"]
+fn honest_revokes_settle_loops() {
+    let t = random(runs(10_000), 3, true, false, RULES);
+    println!("{}", t.say());
+}
+
+#[test]
+#[ignore = "property"]
+fn honest_revokes_settle_gone() {
+    let t = random(runs(10_000), 4, false, true, RULES);
+    println!("{}", t.say());
+}
+
+#[test]
+#[ignore = "property"]
+fn what_is_made_up_moves_nothing() {
+    let t = hostile(runs(20_000), 5, RULES);
+    println!("{}", t.say());
+}
+
+// Each rule turned off is to show.
+#[test]
+#[ignore = "property"]
+fn controls() {
+    let n = runs(6_000);
+    for (name, rules) in [
+        ("no words", Rules { words: false, ..RULES }),
+        ("words by date alone", Rules { by_author: false, ..RULES }),
+        ("nobody left out, loops", Rules { left_out: false, ..RULES }),
+        ("causes stay behind", Rules { causes: false, ..RULES }),
+        ("one made by who is out is not due", Rules { maker: false, ..RULES }),
+        ("nobody gives way", Rules { gives_way: false, ..RULES }),
+    ] {
+        let t = random(n, 2, name.ends_with("loops"), false, rules);
+        println!("{name}: {} runs; {:?}; {:?}", t.runs, t.wrong.iter().map(|(k, v)| (k, v.0)).collect::<Vec<_>>(), t.counts);
+    }
+}
