@@ -198,8 +198,8 @@ enum Node {
     /// Commit x is its author's at the level: from set y on. Asked of a self-revoke, or of any other part, and by what that
     /// needs of the grant.
     Pass(Id, usize, Role, Rivals, bool, Need),
-    /// W's word that x is its author's at the level, of the part (its need of another's role).
-    Own(Id, Id, Role, Option<Role>),
+    /// W's word that x is its author's at the level, where a date takes x by the need (and what x needs of another's role).
+    Own(Id, Id, Role, Need, Option<Role>),
     /// A part of content has the role by its author's grant, and is its author's.
     Counts(Id, usize, Role, Rivals),
 }
@@ -493,9 +493,9 @@ impl Model<'_> {
             } else {
                 for v in self.speakers(s, c) {
                     if self.w.commits[v].author == com.author {
-                        ways.push(Asked::Word(Node::Own(v, c, l, None)));
+                        ways.push(Asked::Word(Node::Own(v, c, l, need, None)));
                     } else if !leave {
-                        ways.push(Asked::Word(Node::Own(v, c, l, Some(self.role_for(c, l)))));
+                        ways.push(Asked::Word(Node::Own(v, c, l, need, Some(self.role_for(c, l)))));
                     }
                 }
             }
@@ -706,8 +706,8 @@ impl Build<'_> {
             }
             Node::Hides(s, on, need) => vec![self.ways((s, None), on, w.key(s), need, None, false)],
             Node::Pass(c, x, l, how, leave, need) => self.pass(c, x, l, how, leave, need),
-            Node::Own(v, x, l, other) => match other {
-                None => self.mine(v, l, OWN, false, Need::Role(Role::Sync)),
+            Node::Own(v, x, l, need, other) => match other {
+                None => self.mine(v, l, OWN, false, need),
                 Some(role) => {
                     // as the word of a vouch against a lowering, for what it names
                     let content = w.parts(x).iter().any(|p| matches!(p, Piece::Content { .. }));
@@ -771,8 +771,9 @@ impl Model<'_> {
                     // (what a succession takes of it by its date it takes, and is trusted for, whether or not anything asks yet)
                     for l in [Role::Read, Role::Write, Role::Admin] {
                         b.n(Node::Pass(c, 0, l, OWN, false, Need::Role(l)));
-                        b.n(Node::Pass(c, 0, l, OWN, false, Need::Role(Role::Sync)));
+                        b.n(Node::Pass(c, 0, l, OWN, false, Need::Lets(l)));
                     }
+                    b.n(Node::Pass(c, 0, Role::Admin, OWN, false, Need::Role(Role::Sync)));
                     b.n(Node::Word(c, false, (c, Class::Listed, Role::Admin)));
                 }
             }

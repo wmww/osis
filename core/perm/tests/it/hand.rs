@@ -375,3 +375,18 @@ fn one_revoked_takes_nothing_by_a_date() {
     give(&mut p, &[grant(by(11, F, 21, 11, 40), T, BEN, None, Some(&[]))], &[]);
     assert!(is_admin(&p, BEN));
 }
+
+// spec/actors.md §4.2: Ann, the founder, replaced her own keys and said for her grant to Zed that it was hers. Zed leaves her read. Ann
+// replaces her keys again, dated before that word: to one who came after the first time, the word counts still, and with it Zed's revoke.
+#[test]
+fn a_date_takes_a_word_as_what_it_speaks_for() {
+    let mut p = node();
+    let next = |id: usize, k: u32, gives: u32, ts: u64, at: u64| Succession { actor: tid(ANN), ..next(id, &[k], gives, ts, at) };
+    give(&mut p, &[], &[next(5, 10, 11, 5, 9)]);
+    give(&mut p, &[grant(by(1, ANN, 10, 2, 10), T, ZED, Some(Role::Admin), None), word(by(6, ANN, 11, 7, 10), &[1], &[5])], &[]);
+    give(&mut p, &[grant(by(7, ZED, 30, 12, 12), T, ANN, Some(Role::Read), Some(&[1, 5, 6]))], &[]);
+    assert!(is_admin(&p, ZED) && !is_admin(&p, ANN));
+    give(&mut p, &[], &[next(8, 11, 12, 6, 20)]);
+    // (Zed's revoke rests on it: a fork, and the node stays)
+    assert!(is_admin(&p, ZED) && !is_admin(&p, ANN) && p.forks().open.is_empty());
+}

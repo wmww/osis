@@ -268,7 +268,7 @@ struct Where<'a> {
 enum Node {
     Act(Act),
     Word(Slot, Slot),
-    Own(Slot, Role),
+    Own(Slot, Role, Need),
 }
 
 /// How a node may be given one grant it rests on, none of it shut for certain: the undecided lowerings since that would strike
@@ -407,15 +407,16 @@ impl Reading {
             Node::Act(a) => (slot(a), p.it(slot(a)).level(a)),
             Node::Word(w, _) if p.it(w).idle() => (w, Role::Admin),
             Node::Word(..) => return vec![],
-            Node::Own(w, l) => (w, l),
+            Node::Own(w, l, _) => (w, l),
         };
         let it = p.it(w);
-        if self.mine(p, &s.sure(), w, l, self.dated_need(p, n)) {
+        let need = self.dated_need(p, n);
+        if self.mine(p, &s.sure(), w, l, need) {
             return vec![];
         }
         let x = it.asks();
         let words = it.auth(l).asks(it.received).into_iter().flat_map(|c| self.spoken_of(p, &c, &x).collect::<Vec<_>>());
-        words.filter(|&v| self.own_word(p, &s.may(), v, &x, l)).flat_map(|v| if p.it(v).author == x.author { vec![Node::Own(v, l)] } else { vec![Node::Word(v, w)] }).collect()
+        words.filter(|&v| self.own_word(p, &s.may(), v, &x, l, need)).flat_map(|v| if p.it(v).author == x.author { vec![Node::Own(v, l, need)] } else { vec![Node::Word(v, w)] }).collect()
     }
 
     /// What the date of a succession needs to take what makes `n` its author's.
@@ -423,7 +424,7 @@ impl Reading {
         match n {
             Node::Act(a) => p.need_dated(a),
             Node::Word(..) => Need::Role(Role::Admin),
-            Node::Own(..) => Need::Role(Role::Sync),
+            Node::Own(_, _, need) => need,
         }
     }
 
@@ -433,7 +434,7 @@ impl Reading {
             Node::Act(a) => (slot(a), p.it(slot(a)).level(a)),
             Node::Word(w, _) if p.it(w).against.is_some() => (w, Role::Admin),
             Node::Word(..) => return vec![],
-            Node::Own(w, l) => (w, l),
+            Node::Own(w, l, _) => (w, l),
         };
         let (it, need) = (p.it(w), self.dated_need(p, n));
         it.auth(l).dated(it.received).into_iter().filter_map(|by| p.dated.get(&Dated { by, on: it.on, need })).map(|&x| taking(x)).collect()
@@ -444,7 +445,7 @@ impl Reading {
         let (w, l) = match n {
             Node::Act(a) => (slot(a), p.it(slot(a)).level(a)),
             Node::Word(w, _) => (w, Role::Admin),
-            Node::Own(w, l) => (w, l),
+            Node::Own(w, l, _) => (w, l),
         };
         let all = self.dates(p, n);
         if all.is_empty() || self.mine(p, &s.sure(), w, l, self.dated_need(p, n)) { vec![] } else { all }
@@ -494,7 +495,7 @@ impl Reading {
                 }
                 let x = match n {
                     Node::Act(a) => slot(a),
-                    Node::Word(_, x) | Node::Own(x, _) => x,
+                    Node::Word(_, x) | Node::Own(x, ..) => x,
                 };
                 for w in ways(n).filter(|w| !w.given.is_empty()) {
                     if w.later.iter().chain(w.given.iter().flat_map(|g| &g.0)).any(|&c| c == t) {
@@ -627,9 +628,10 @@ impl Reading {
     }
 
     /// Whether word `w` against a succession stands for `x` at level `l` (spec/actors.md §5.2).
-    pub fn own_word(&self, p: &Parts, s: &(impl Hears + ?Sized), w: Slot, x: &Asks<'_>, l: Role) -> bool {
+    /// `need`: by what a succession's date takes that, and so its author's own word for it.
+    pub fn own_word(&self, p: &Parts, s: &(impl Hears + ?Sized), w: Slot, x: &Asks<'_>, l: Role, need: Need) -> bool {
         if p.it(w).author == x.author {
-            return self.mine(p, s, w, l, Need::Role(Role::Sync));
+            return self.mine(p, s, w, l, need);
         }
         x.other.is_some_and(|r| self.keeps(p, s, w, &Asks { role: r.max(l), class: if x.class == Class::Listed { Class::Asked } else { x.class }, ..*x }))
     }
@@ -650,7 +652,7 @@ impl Reading {
     /// Whether what `x` asks for is its author's at level `l`, by `auth`, the words for it and what may take it by its date.
     #[allow(clippy::too_many_arguments)]
     pub fn authored(&self, p: &Parts, s: &(impl Hears + ?Sized), auth: &Auth, received: u64, x: &Asks<'_>, l: Role, need: Need) -> bool {
-        auth.holds_by(received, |c| self.spoken_of(p, c, x).any(|w| self.own_word(p, s, w, x, l)), |c| self.takes_by_date(p, s, &x.author, Dated { by: *c, on: x.on, need }))
+        auth.holds_by(received, |c| self.spoken_of(p, c, x).any(|w| self.own_word(p, s, w, x, l, need)), |c| self.takes_by_date(p, s, &x.author, Dated { by: *c, on: x.on, need }))
     }
 
     /// Whether succession `d.by` of `f` takes `d` by its date (spec/actors.md §4.2), read as what strikes.

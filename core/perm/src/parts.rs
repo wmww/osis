@@ -354,9 +354,9 @@ impl Parts {
     /// What of its author's grant is needed by what a succession's date may take of `it`, at each level it is asked at.
     fn dated_needs(it: &Item) -> Vec<(Role, Need)> {
         if it.against.is_some() {
-            // (its author's own word for another commit asks no role: any will do)
-            let own = [Role::Read, Role::Write, Role::Admin];
-            return own.iter().flat_map(|&l| [(l, Need::Role(l)), (l, Need::Role(Role::Sync))]).collect();
+            // (what it speaks for may be any act, or content)
+            let levels = [Role::Read, Role::Write, Role::Admin];
+            return levels.iter().flat_map(|&l| [(l, Need::Role(l)), (l, Need::Lets(l))]).chain([(Role::Read, Need::Lets(Role::Sync)), (Role::Admin, Need::Role(Role::Sync))]).collect();
         }
         let gives = it.gives().map(|r| (r, Need::Lets(r)));
         let takes = it.leave.then_some((Role::Admin, Need::Role(Role::Sync))).or((it.lowering() || it.by_flag()).then_some((Role::Admin, Need::Role(Role::Admin))));

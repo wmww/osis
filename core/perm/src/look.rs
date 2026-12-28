@@ -215,8 +215,8 @@ impl<'a> Look<'a> {
     }
 
     /// Whether a word for `x` against succession `c` stands, at level `l`.
-    pub fn spoken(&self, c: &CommitId, x: &Asks<'_>, l: Role) -> bool {
-        self.hears(|h| self.r.spoken_of(self.p, c, x).any(|w| self.r.own_word(self.p, h, w, x, l)))
+    pub fn spoken(&self, c: &CommitId, x: &Asks<'_>, l: Role, need: Need) -> bool {
+        self.hears(|h| self.r.spoken_of(self.p, c, x).any(|w| self.r.own_word(self.p, h, w, x, l, need)))
     }
 
     /// Whether hidden part `s` lacks a word against a succession against which an admin of its thing has spoken.
@@ -224,7 +224,7 @@ impl<'a> Look<'a> {
         let it = self.p.it(s);
         let level = if it.idle() { Role::Write } else { it.gives().unwrap_or(Role::Admin) };
         let x = it.asks();
-        let lacks = it.auth(level).lacks(it.received, |c| self.spoken(c, &x, level), |c| self.takes_by_date(c, &x, self.need_dated(s)));
+        let lacks = it.auth(level).lacks(it.received, |c| self.spoken(c, &x, level, self.need_dated(s)), |c| self.takes_by_date(c, &x, self.need_dated(s)));
         self.hears(|h| lacks.iter().any(|c| {
             let of: Vec<Slot> = self.p.vouched.range((*c, CommitId([0; 32]))..).take_while(|x| x.0.0 == *c).flat_map(|x| x.1.into_iter().copied().collect::<Vec<_>>()).collect();
             of.into_iter().any(|w| self.p.it(w).on == it.on && self.r.keeps(self.p, h, w, &self.p.it(w).asks()))

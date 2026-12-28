@@ -74,10 +74,15 @@ impl<S: Store + Clone> Perm<S> {
     /// Whether what held commit `c` does on `on` may be taken by the date of its author's succession `s`, by one who trusts
     /// nothing (spec/actors.md §5.4).
     fn may_be_dated(&self, c: &CommitId, on: &Tid, s: &CommitId, author: &Tid) -> bool {
+        self.dated_needs(c, on).into_iter().any(|need| self.may_take(Dated { by: *s, on: *on, need }, author))
+    }
+
+    /// By what a succession's date takes what held commit `c` does on `on`, each part.
+    fn dated_needs(&self, c: &CommitId, on: &Tid) -> Vec<Need> {
         let items = self.parts.commits.get(c).into_iter().flat_map(|v| v.iter()).filter(|&&x| self.parts.it(x).on == *on);
         let needs = items.flat_map(|&x| if self.parts.it(x).idle() { vec![Need::Role(Role::Write)] } else { self.parts.it(x).acts(x).map(|a| self.parts.need_dated(a)).collect() });
         let facts = self.facts.store.of_commit(c, Some(on)).into_iter().filter_map(|id| self.facts.store.get(&id)).map(|f| Need::Role(f.needs));
-        needs.chain(facts).any(|need| self.may_take(Dated { by: *s, on: *on, need }, author))
+        needs.chain(facts).collect()
     }
 
     /// Held commit `c`: its author, keys and when it came.
@@ -129,7 +134,7 @@ impl<S: Store + Clone> Perm<S> {
         // there would be no end to it)
         let had = |s: &CommitId| self.parts.actors.goes_by(&author).contains(s) && self.parts.actors.succession(s).is_some_and(|x| received < x.received) && !self.may_be_dated(c, on, s, &author);
         let before = |s: &CommitId| !self.parts.actors.apart(&author, s) || self.parts.actors.succession(s).is_some_and(|s| received < s.received);
-        against.into_iter().filter(|(s, in_time)| (is_in && before(s) || counts && (*in_time || had(s))) && !self.look().spoken(s, &x, l)).map(|x| x.0).collect()
+        against.into_iter().filter(|(s, in_time)| (is_in && before(s) || counts && (*in_time || had(s))) && !self.all_spoken(c, on, s, &x, l)).map(|x| x.0).collect()
     }
 
     /// The lowerings against which a word for held commit `c` on `on` is owed: those it fell to that no word answers, of the
@@ -216,11 +221,16 @@ impl<S: Store + Clone> Perm<S> {
         of.into_iter().filter(in_time).collect()
     }
 
+    /// Whether for each part of `c` on `on` a word against succession `s` stands.
+    fn all_spoken(&self, c: &CommitId, on: &Tid, s: &CommitId, x: &Asks<'_>, l: Role) -> bool {
+        self.dated_needs(c, on).into_iter().all(|need| self.look().spoken(s, x, l, need))
+    }
+
     /// Whether a word for `c` on `on` against succession `s` stands.
     fn says(&self, c: &CommitId, on: &Tid, s: &CommitId) -> bool {
         let Some((author, keys, _)) = self.signed(c) else { return false };
         let Some(l) = self.level(c, on, &author, &keys) else { return false };
-        self.as_whole(c, on, l).is_some_and(|x| self.look().spoken(s, &x, l))
+        self.as_whole(c, on, l).is_some_and(|x| self.all_spoken(c, on, s, &x, l))
     }
 
     /// What of `words` against lowerings, had in time, `by` says: as far as it would then count, where it does not now.

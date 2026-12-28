@@ -63,8 +63,8 @@ impl Sim {
         let vs = m.verdicts(false);
         let of = |ok: &dyn Fn((Id, usize)) -> bool| vs.iter().filter(|(&x, _)| matches!(self.w.parts(x.0)[x.1], Piece::Grant { actor, .. } if actor == a) && ok(x)).map(|(x, _)| (self.w.commits[x.0].ts, self.w.commits[x.0].author, x.0)).max();
         let up = |x: (Id, usize), k: usize| vs[&x][k].is_some_and(|b| b.0);
-        let r = of(&|x| up(x, 1) && self.w.commits[x.0].author != a && matches!(self.w.parts(x.0)[x.1], Piece::Grant { role: Role::None, list: Some(_), .. }));
-        r.is_some() && r > of(&|x| self.w.gives(x) && up(x, 0))
+        let r = of(&|x| up(x, 1) && self.w.commits[x.0].author != a && matches!(self.w.parts(x.0)[x.1], Piece::Grant { role: Role::None | Read, list: Some(_), .. }));
+        r.is_some() && r >= of(&|x| self.w.gives(x) && up(x, 0))
     }
     /// All a node reads of the commits `ok`.
     fn said(&self, at: Tid, ok: &dyn Fn(Id) -> bool) -> Said {
@@ -155,7 +155,8 @@ fn hostile(s: &mut Sim, bad: Tid, keys: &mut Vec<KeyId>, r: &mut Rng) -> Id {
 }
 
 /// One who is revoked makes up anything: where a node reads it as revoked, nothing it read of others' or of what the revoked one did before changes.
-fn revoked(seed: u64, leave: bool) -> Result<bool, String> {
+/// `to`: 3 to revoke it, 4 to leave it read.
+fn revoked(seed: u64, leave: bool, to: usize) -> Result<bool, String> {
     let mut r = Rng::thread(seed, 1);
     let n = 3 + pick(&mut r, 2) as Tid;
     let founder = 1 + pick(&mut r, n as usize) as Tid;
@@ -174,8 +175,8 @@ fn revoked(seed: u64, leave: bool) -> Result<bool, String> {
     let by: Vec<Tid> = good.iter().copied().filter(|&a| s.role(a, a) == Admin && s.role(a, bad) > Role::None).collect();
     if by.is_empty() { return Ok(false) }
     let b = by[pick(&mut r, by.len())];
-    s.act(b, bad, 3);
-    if two[1] != bad { s.act(b, two[1], 3); }
+    s.act(b, bad, to);
+    if two[1] != bad { s.act(b, two[1], to); }
     let mut keys = two.map(|b| vec![s.first_key[&b], s.first_key[&b] + 1]);
     let mut made = Set::new();
     let mut did = false;
@@ -187,9 +188,17 @@ fn revoked(seed: u64, leave: bool) -> Result<bool, String> {
         let a = good[pick(&mut r, good.len())];
         if s.role(a, a) == Role::None || two.iter().any(|&b| !s.revoked(a, b)) { continue }
         did = true;
-        let was = s.said(a, &|c| !made.contains(&c));
+        // (what its own grant gave aside: a leave of its own that is hidden gives it back what the lowering left)
+        let own = |c: Id| s.w.parts(c).iter().any(|p| matches!(p, Piece::Grant { actor, .. } if two.contains(actor)));
+        let others: Set = (0..s.w.commits.len()).filter(|&c| !made.contains(&c) && !own(c)).collect();
+        let left = |b: Tid| s.v[&a].held.keys().any(|&c| s.w.commits[c].author == b && own(c));
+        let had = two.map(|b| s.role(a, b).max(if left(b) { Read } else { Role::None }));
+        let was = s.said(a, &|c| others.contains(&c));
         s.hear(a, if pick(&mut r, 2) == 0 { &new } else { &all });
-        let is = s.said(a, &|c| !made.contains(&c));
+        let is = s.said(a, &|c| others.contains(&c));
+        if let Some(b) = two.iter().zip(had).find(|&(&b, had)| s.role(a, b) > had).map(|x| x.0) {
+            return Err(format!("{}\nnode {a}: {b} has more than it was left", s.log.join("\n")));
+        }
         if was != is {
             let d: Vec<_> = was.iter().filter(|(x, v)| is.get(x) != Some(v)).map(|(x, v)| (x, v, is.get(x))).collect();
             return Err(format!("{}\nnode {a}, bad {bad}: {d:?}", s.log.join("\n")));
@@ -269,8 +278,10 @@ fn runs() -> u64 { std::env::var("RUNS").ok().and_then(|x| x.parse().ok()).unwra
 // spec/actors.md, One revoked takes nobody along
 #[test]
 fn one_revoked_takes_nobody_along() {
-    assert_eq!(many("revoked", runs(), |i, _| revoked(i, false)), 0);
-    assert_eq!(many("revoked, others leave", runs(), |i, _| revoked(i, true)), 0);
+    for (to, name) in [(3, "revoked"), (4, "left read")] {
+        assert_eq!(many(name, runs(), |i, _| revoked(i, false, to)), 0);
+        assert_eq!(many(&format!("{name}, others leave"), runs(), |i, _| revoked(i, true, to)), 0);
+    }
 }
 
 // spec/actors.md, Replaced keys give nothing
