@@ -31,7 +31,7 @@ pub struct Row {
 /// `t` with what it is to this node, if anything.
 fn label(core: &Core, t: &Tid) -> String {
     let what = if core.tid() == *t {
-        " (node thing)"
+        " (node root)"
     } else {
         ""
     };
@@ -142,7 +142,7 @@ impl Engine {
 
     /// Debug builds: why `t` is still held, from the retention rule's own needs
     /// (`retention::needed::search`): rooted (in the node closure, by its path of strongs from
-    /// the node thing and their contexts, or otherwise), the chain of needs to the first rooted
+    /// the node root and their contexts, or otherwise), the chain of needs to the first rooted
     /// thing, or that nothing rooted needs it and which judgement it waits for.
     #[doc(hidden)]
     pub fn why_kept(&mut self, t: &Tid) -> String {

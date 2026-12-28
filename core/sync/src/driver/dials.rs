@@ -24,7 +24,7 @@
 //! slots). Connections others made take none of them.
 //!
 //! One node may be known by several keys (its dial list's, the one it announces on the LAN), and dial
-//! this one too. So a candidate remembers the node thing it last proved, and is not dialed while any
+//! this one too. So a candidate remembers the node root it last proved, and is not dialed while any
 //! connection of that node lasts (`paired`).
 //!
 //! Work follows change: the due candidates wait in priority order, the waiting ones by time, the
@@ -95,7 +95,7 @@ struct Cand {
     /// Its distinct addresses, each with the count of reasons giving it.
     addrs: BTreeMap<Address, usize>,
     state: State,
-    /// The node thing it proved on its last connection that kept a record.
+    /// The node root it proved on its last connection that kept a record.
     node: Option<Tid>,
     /// Its last dial.
     last: Option<Mono>,
@@ -171,7 +171,7 @@ pub trait Peers {
     /// The units whose dial peers may have moved since the last call, those that left the
     /// sync set included.
     fn due(&mut self) -> Vec<Unit>;
-    /// S's dial peers now, each with its node thing (empty: S is not synced).
+    /// S's dial peers now, each with its node root (empty: S is not synced).
     fn peers(&mut self, s: &Unit) -> Arc<Vec<(Tid, Address)>>;
 }
 

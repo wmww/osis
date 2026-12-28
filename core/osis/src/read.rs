@@ -345,7 +345,7 @@ impl Reader<'_> {
         Ok(self.e.aspects_within(&tid, Some(self.limit))?)
     }
 
-    /// The key actor node thing `t` was minted with; none for any other thing.
+    /// The key actor node root `t` was minted with; none for any other thing.
     pub(crate) fn key_of_node(&self, t: Tid) -> Option<Actor> {
         self.e.core.created(&t).and_then(|r| r.key_actor()).map(|k| Actor::Key(k.id()))
     }

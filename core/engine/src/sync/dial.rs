@@ -35,15 +35,15 @@ impl Engine {
     }
 
     /// Publishes where this node is dialed (spec/sync-transport.md §3, §5 Key change;
-    /// spec/sync-set.md §1): its own entry, keyed by its node thing, dialable key `dialable` to
+    /// spec/sync-set.md §1): its own entry, keyed by its node root, dialable key `dialable` to
     /// the `peer://` URL of the items it listens at, in the `dial.0` of each of `on` it may write
-    /// (its account and the account's profile); other nodes' entries stay. Its node thing's
+    /// (its account and the account's profile); other nodes' entries stay. Its node root's
     /// `dial.0` (read by nobody else) keeps its own entry, the record of what it published last. Only where it changed.
     pub fn publish_dial(&mut self, dialable: [u8; 32], items: Vec<String>, on: &[Tid]) -> Result<()> {
         self.write_dial(ct::Dial { key: dialable.to_vec(), urls: vec![peer_url(&items)] }, on)
     }
 
-    /// Keeps this node's dial entry on `things` (its node thing's `dial_on^.0`, in place of the
+    /// Keeps this node's dial entry on `things` (its node root's `dial_on^.0`, in place of the
     /// things named before), written now on each it may write (`republish_dial`): the osis
     /// library's `publish_dial_on`.
     pub fn publish_dial_on(&mut self, things: &[Tid]) -> Result<()> {
@@ -57,14 +57,14 @@ impl Engine {
         self.republish_dial(things)
     }
 
-    /// `publish_dial` again with what this node published last (its node thing's entry), on
+    /// `publish_dial` again with what this node published last (its node root's entry), on
     /// `on`: where the things it keeps its entry on changed. Nothing before its first listen.
     pub fn republish_dial(&mut self, on: &[Tid]) -> Result<()> {
         let Some(last) = self.own_dial()? else { return Ok(()) };
         self.write_dial(last, on)
     }
 
-    /// `republish_dial` the things its node thing's `dial_on^.0` names: each such thing
+    /// `republish_dial` the things its node root's `dial_on^.0` names: each such thing
     /// writable here since (an account's, arriving after its pairing) gets the entry it lacks.
     /// Which things lack it is a memo (`dial_owed`), so a pass end that moved none of what
     /// decides it costs nothing.
@@ -89,7 +89,7 @@ impl Engine {
         Ok(Some(Arc::new((last, lacking))))
     }
 
-    /// What this node published last: its node thing's own entry.
+    /// What this node published last: its node root's own entry.
     fn own_dial(&mut self) -> Result<Option<ct::Dial>> {
         let n = self.core.tid();
         Ok(self.get_typed(&n, &ct::DIAL)?.unwrap_or_default().remove(&Weak(n)))
@@ -101,7 +101,7 @@ impl Engine {
         self.write_entry(&d, &lacking)
     }
 
-    /// Of its node thing and `on`, those whose `dial.0` lacks entry `d` and that it may write
+    /// Of its node root and `on`, those whose `dial.0` lacks entry `d` and that it may write
     /// now: a node writes only what it holds, so a thing not here yet (an account just paired
     /// into) gets the entry at a later pass's end or listen.
     fn dial_lacking(&mut self, d: &ct::Dial, on: &[Tid]) -> Result<Vec<Tid>> {

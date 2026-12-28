@@ -295,7 +295,7 @@ pub fn deliver(from: &Osis, to: &Osis) {
 }
 
 /// Two nodes sharing one home on one clock, commits travelling by `deliver`: `a` makes the home
-/// (minted with its node thing, held from it) and grants `b` admin on it; each holds it and keeps
+/// (minted with its node root, held from it) and grants `b` admin on it; each holds it and keeps
 /// its settings on it, which makes it their `home`. The arrangement an account library makes, with
 /// no account.
 pub fn shared() -> (Osis, Osis, Arc<ManualClock>) {
@@ -405,7 +405,7 @@ impl Held for Write<'_> {
     }
 }
 
-/// The notifications on `db`'s node thing (notes/notifications.md), each as its newest
+/// The notifications on `db`'s node root (notes/notifications.md), each as its newest
 /// edit reads, oldest first; what is due is written first.
 pub fn notifications(db: &Osis) -> Vec<osis::core::Notification> {
     db.engine(|_| ());

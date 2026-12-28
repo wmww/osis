@@ -135,7 +135,7 @@ fn watch_thing_all_aspects() {
 }
 
 // notes/notifications.md, Who reads them: malformed data from a peer is a `refused`
-// notification, heard by an ordinary `on_fire` on the node thing, never an error the app must
+// notification, heard by an ordinary `on_fire` on the node root, never an error the app must
 // handle beyond the ingest call.
 #[test]
 fn a_malformed_commit_is_a_refused_notification() {

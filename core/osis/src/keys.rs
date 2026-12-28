@@ -94,18 +94,18 @@ pub mod core {
     /// that thing's admins set any node's, `at(s, CAPS).path(p![Weak(node)])`. Absent: the
     /// defaults.
     pub use osis_schema::core_types::CAPS;
-    /// Where each node is dialed, by its node thing: its entry written by `publish_dial_on`, kept
+    /// Where each node is dialed, by its node root: its entry written by `publish_dial_on`, kept
     /// by it alone; an admin drops the entry of a node that is no longer one of the thing's.
     pub use osis_schema::core_types::{DIAL, Dial};
-    /// On a node thing (`node()`): the thing this node keeps its settings on
+    /// On a node root (`node()`): the thing this node keeps its settings on
     /// (`settings_thing()`).
     pub use osis_schema::core_types::SETTINGS;
     pub use osis_schema::core_types::{Caps, ThingCaps};
-    /// On a node thing (`node()`): what the node tells its user, fired by the node alone and
+    /// On a node root (`node()`): what the node tells its user, fired by the node alone and
     /// read by it alone: errors and warnings about its data, its peers and its store, each a
     /// `Notification` naming what it is about. Listen with `at(db.node(), NOTIFICATION).on_fire`,
     /// list with `fired`; a report's later occurrences raise its `count`, an edit of the same
-    /// fire (`versions`). Kept as the node thing's `RETENTION` says (written at first start; a
+    /// fire (`versions`). Kept as the node root's `RETENTION` says (written at first start; a
     /// setting keeping none turns them off). A kind this build does not know reads as `kind:
     /// None`, its `message` and `details` still there.
     pub use osis_schema::core_types::NOTIFICATION;

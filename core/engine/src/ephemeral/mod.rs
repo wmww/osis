@@ -42,9 +42,9 @@ impl Engine {
 
     /// Writes `m` as one commit, durable or memory. `Clash` when the ops ask for both (a new
     /// thing's record is durable, so a `+` write on a thing created in the same mutation is one), or
-    /// signals beside either. Its writes on the node thing beside others go in a commit of
+    /// signals beside either. Its writes on the node root beside others go in a commit of
     /// their own in the same transaction (spec/sync-set.md §1), so a thing the node holds from
-    /// its node thing is made in one transaction with its strong. When the
+    /// its node root is made in one transaction with its strong. When the
     /// commit or any op fails, nothing applies. `None` when no commit is written.
     pub fn write(&mut self, mut m: Mutation) -> Result<Option<Written>> {
         let node = self.core.tid();
@@ -113,7 +113,7 @@ impl Engine {
             if !m.unchecked {
                 crate::engine::write::check_acts(&self.core, node, &|_| None, &acts_for, ts)?;
             }
-            // on the node thing beside others: a relay-only commit of their own (spec/sync-set.md §1),
+            // on the node root beside others: a relay-only commit of their own (spec/sync-set.md §1),
             // both built before either fires, so a failure fires neither
             let (own, others): (Vec<_>, Vec<_>) = signals.into_iter().partition(|s| s.0 == node);
             let mut fires = Vec::new();

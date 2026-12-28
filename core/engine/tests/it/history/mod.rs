@@ -161,7 +161,7 @@ enum What {
 #[derive(Clone, Debug)]
 struct Mint {
     name: String,
-    /// The thing named its mint admin; `None`: the node thing of the node minting it.
+    /// The thing named its mint admin; `None`: the node root of the node minting it.
     admin: Option<String>,
     actor: bool,
 }

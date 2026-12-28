@@ -27,7 +27,7 @@ fn t(n: u8) -> Tid {
     Tid::from_bytes([n; 15])
 }
 
-/// Node `n`'s node thing, and its key actor.
+/// Node `n`'s node root, and its key actor.
 fn node(n: usize) -> Tid {
     t(200 + n as u8)
 }
@@ -1274,7 +1274,7 @@ fn the_later_of_one_dialer_stays_and_else_the_better_rank() {
     }
 }
 
-// §5: where either side proved no node thing the two share by what is proven, and neither keeps anything of it
+// §5: where either side proved no node root the two share by what is proven, and neither keeps anything of it
 #[test]
 fn one_that_proves_no_node_leaves_no_record() {
     for silent in [0, 1] {

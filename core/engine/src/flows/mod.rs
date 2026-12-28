@@ -130,7 +130,7 @@ impl Engine {
     }
 
     /// Follows a link being redeemed (spec/sync-set.md §4, spec/links.md §2): holds its key actor, and K
-    /// and the target as strongs of the node thing would, until `unfollow_link`.
+    /// and the target as strongs of the node root would, until `unfollow_link`.
     pub fn follow_link(&mut self, link: &osis_blob::ShareLink) -> Result<KeyActorId> {
         let a = Arc::new(KeyActor::from_seed(&link.seed));
         let l = a.id();
@@ -162,7 +162,7 @@ impl Engine {
         self.refollow([*target].into_iter())
     }
 
-    /// The node thing's follow of `ts` moved: the node closure judges them again.
+    /// The node root's follow of `ts` moved: the node closure judges them again.
     fn refollow(&mut self, ts: impl Iterator<Item = Tid>) -> Result<()> {
         let ts: Vec<Tid> = ts.collect();
         self.run(|tx| {

@@ -1,17 +1,17 @@
 //! Realms and accounts over osis (schema/realm.osis): arrangements of ordinary things, read by no
 //! rule of core. A realm is a thing whose actors are its members (`Realm`); what is made in it is
 //! minted with it as admin and held from its `holds.0`. A person's account (notes/accounts.md)
-//! is a realm its nodes hold admin (pair, revoke) or write on, each writing as its own node thing
+//! is a realm its nodes hold admin (pair, revoke) or write on, each writing as its own node root
 //! through it: the person's home. It holds its profile (what its contacts read about the person;
 //! not public unless the app grants the public read on it). Contacts are made by links
 //! (`Realm::contact_link`, `Realm::add_contact`): one redemption makes each side known to the other,
 //! so each may grant the other roles. "Me", for a person, is the account
-//! (`Account::thing`); a node itself is its node thing (`Osis::node`).
+//! (`Account::thing`); a node itself is its node root (`Osis::node`).
 //!
 //! Pairing a new node is transport-agnostic: the app carries two texts between the nodes (a QR
 //! code, the clipboard, a local socket), the pairing channel of notes/accounts.md: the offer
 //! (a single-use link to an empty thing made for the offer and the account's locator, each naming
-//! where to reach the offering node, the account's profile, and a one-time secret) and the new node's request (its node thing,
+//! where to reach the offering node, the account's profile, and a one-time secret) and the new node's request (its node root,
 //! authenticated by the secret). The new node joins the offer's link; only
 //! once the offering node holds that join is it granted.
 
@@ -158,7 +158,7 @@ pub struct Account {
 /// A node of an account and its role on the account (`Account::nodes`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AccountNode {
-    /// Its node thing.
+    /// Its node root.
     pub node: Tid,
     /// Admin: it pairs and revokes nodes; write: it writes as the account, no more.
     pub role: Role,
@@ -173,7 +173,7 @@ impl Account {
             return Err(Error::Invalid(format!("this node acts for {} already", a.thing)));
         }
         let node = db.node();
-        // A and its profile, held: A by the node thing, naming A its settings thing, the profile
+        // A and its profile, held: A by the node root, naming A its settings thing, the profile
         // by A, in one transaction (notes/accounts.md Minting)
         let mut w = db.write();
         let a = w.create_actor(node)?;
@@ -190,7 +190,7 @@ impl Account {
     }
 
     /// The account `db`'s node acts for, if any: the thing it keeps its settings on, which its
-    /// node thing holds write or admin on (as `nodes` counts it). None once it learns its
+    /// node root holds write or admin on (as `nodes` counts it). None once it learns its
     /// revoke (`revoke_node`) or a lowering below write; `make` then makes it another.
     pub fn of(db: &ReadOnly) -> Result<Option<Account>> {
         Ok(db.settings_thing()?.map(|thing| Account { thing }))
@@ -208,7 +208,7 @@ impl Account {
         Realm { thing: self.thing }
     }
 
-    /// The account's nodes: the node things granted write or admin on it. The others on it (a
+    /// The account's nodes: the node roots granted write or admin on it. The others on it (a
     /// realm, a client's thing) are none, nor is one not known here to be a node (`ActorKind::Unknown`).
     pub fn nodes(&self, db: &ReadOnly) -> Result<Vec<AccountNode>> {
         let direct = db.actors(self.thing)?.into_iter().filter(|h| h.through.is_empty() && h.kind == ActorKind::Node && h.role >= Role::Write);
@@ -403,7 +403,7 @@ impl Offering {
 
     /// Accepts the new node's request to this offer: once the new node's join of the offer's
     /// link is here (it joins on `Joining::finish`), makes it an admin node of the account and
-    /// returns its node thing. Until then the account is not written: an offer whose node never
+    /// returns its node root. Until then the account is not written: an offer whose node never
     /// comes adds no node. The offer is used up. `Invalid` for a request to another offer;
     /// `Unsupported` on a client with a thing of its own.
     pub async fn accept(self, req: &PairRequest) -> Result<Tid> {

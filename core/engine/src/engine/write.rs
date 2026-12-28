@@ -302,7 +302,7 @@ pub(crate) fn role_with(core: &Core, node: Tid, records: Records<'_>, tid: &Tid,
     }
 }
 
-/// May `node` (its node thing or a link key it signs as) write `ak` of `tid` at `ts`? Things not
+/// May `node` (its node root or a link key it signs as) write `ak` of `tid` at `ts`? Things not
 /// held yet (`records`: those the commit creates) take their mint admin's, through mint admins
 /// the commit creates too.
 pub(crate) fn check_authority(core: &Core, node: Tid, records: Records<'_>, tid: &Tid, ak: &str, ts: Ts) -> Result<()> {
@@ -1002,7 +1002,7 @@ impl Engine {
 
     /// Tests: writes in `m` the strong that holds `t`, minted with admin `admin` (spec/sync-set.md §2
     /// Minting a thing): from `admin` where that is a thing `m` makes or the node holds, else from
-    /// the node thing.
+    /// the node root.
     #[doc(hidden)]
     #[allow(clippy::expect_used)] // tests: an op on a static core aspect
     pub fn hold_where_it_lives(&self, m: &mut Mutation, t: Tid, admin: Tid) {
@@ -1026,10 +1026,10 @@ impl Engine {
 }
 
 /// Commits `m` in `tx` as one commit (`commit_mutation`), the things it mints as actors first
-/// (`acting::mint_actors_in`) and its writes on the node thing after, in a commit of their own
+/// (`acting::mint_actors_in`) and its writes on the node root after, in a commit of their own
 /// where it writes anything else (spec/sync-set.md §1): a commit carrying a shared thing never
-/// shows its readers that the node thing was written. The commit of `m`'s other writes, else
-/// the node thing's; none when it changes nothing.
+/// shows its readers that the node root was written. The commit of `m`'s other writes, else
+/// the node root's; none when it changes nothing.
 pub(crate) fn commit_in(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option<CommitId>> {
     // a request goes with a write of `purge.0` on each thing it names (spec/history.md §8 Purge)
     let purged: BTreeSet<Tid> = m.purge.iter().map(|p| *p.tid()).chain(m.purge_named.iter().map(|x| x.1)).collect();
@@ -1058,7 +1058,7 @@ pub(crate) fn commit_in(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option<Commi
     Ok(id.or(other))
 }
 
-/// The writes of `m` on node thing `n`, taken out into a mutation of their own where `m` writes
+/// The writes of `m` on node root `n`, taken out into a mutation of their own where `m` writes
 /// anything else too (`commit_in`).
 fn node_part(m: &mut Mutation, n: Tid) -> Option<Mutation> {
     let others = m.creates.keys().any(|t| *t != n) || !m.purge.is_empty() || m.aspects.keys().any(|k| k.0 != n);

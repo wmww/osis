@@ -75,7 +75,7 @@ fn rejections() {
         ("ping", &[1], int(0), ID),
         ("notify", &[1], int(27), ID),
         ("no record", &[1], int(top | 1), ID),
-        ("prove", &[2], nodes(1, 2), Error::Malformed("proofs of two node things")),
+        ("prove", &[2], nodes(1, 2), Error::Malformed("proofs of two node roots")),
         ("prove", &[2, 1, 2], list(std::slice::from_ref(&one)), Error::Malformed("proof record")),
         ("status", &[2], none.clone(), Error::Malformed("status codes")),
         ("delete", &[2], bytes(32), Error::Malformed("message")),

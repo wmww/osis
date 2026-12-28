@@ -50,11 +50,11 @@ struct Fabric {
     /// Per receiving end held back: the hold that stopped it, and the bytes sent to it since, in
     /// order.
     held: BTreeMap<(usize, ConnId), (u64, Vec<u8>)>,
-    /// Per node thing, the place of the last notification checked.
+    /// Per node root, the place of the last notification checked.
     notified: BTreeMap<Tid, crate::CommitPos>,
 }
 
-/// A notification a test expects: of the node (its node thing) and the kind given.
+/// A notification a test expects: of the node (its node root) and the kind given.
 type Expected = Arc<dyn Fn(Tid, &osis_schema::core_types::NotificationKind) -> bool + Send + Sync>;
 
 /// A message on its way, as a hold judges it (`ManualNet::hold`): sent by node `from` to node `to`.
@@ -263,7 +263,7 @@ impl ManualNet {
         }
     }
 
-    /// From now on, notifications of node thing `node` of a kind `f` takes are expected: every
+    /// From now on, notifications of node root `node` of a kind `f` takes are expected: every
     /// other one a node on this network fires fails the next `run` or `advance`. A notification
     /// reports a problem (notes/notifications.md), so an honest run fires none but those
     /// its test provokes.

@@ -87,7 +87,7 @@ pub fn small_leaves() -> osis_store::StoreConfig {
     osis_store::StoreConfig { arity: 4, page_max: 512, ..Default::default() }
 }
 
-/// `n` nodes at `T0`, each holding what it is granted by of the others: their node things' role commits.
+/// `n` nodes at `T0`, each holding what it is granted by of the others: their node roots' role commits.
 pub struct Nodes {
     pub peers: Vec<Peer>,
 }

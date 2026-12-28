@@ -55,7 +55,7 @@ pub struct Node {
     seed: u64,
     /// Its place on the network now (a restart joins again).
     fab: usize,
-    /// Its node thing, which holds its roles.
+    /// Its node root, which holds its roles.
     pub party: Tid,
     pub online: bool,
 }
@@ -100,7 +100,7 @@ pub struct Log {
     /// Locators redeemed (t, i, j): node `j` holds node `i`'s locator of `t` as an address of `i`
     /// while it holds a role on `t` (spec/links.md §5).
     pub handed: BTreeSet<(Tid, usize, usize)>,
-    /// (t, i): node `i` holds `t` by a strong of its node thing (minted, or a locator redeemed,
+    /// (t, i): node `i` holds `t` by a strong of its node root (minted, or a locator redeemed,
     /// until `unhold`): only these sync `t` (promise `closure-decides-sync`). A thing held through
     /// another thing's strong is not modeled.
     pub held: BTreeSet<(Tid, usize)>,
@@ -325,7 +325,7 @@ impl World {
         let db = if create { osis::internals::create(c) } else { osis::internals::open(c) }.unwrap();
         #[cfg(debug_assertions)]
         if traced.is_some() {
-            eprintln!("n{i} is node thing {} (seed {seed})", db.node());
+            eprintln!("n{i} is node root {} (seed {seed})", db.node());
         }
         self.joined += 1;
         // a global address: only those go in a dial entry (spec/sync-transport.md §3)
@@ -706,7 +706,7 @@ impl World {
     }
 
     /// Admin node `i` grants node `j` `role` on `t` by a share link `j` redeems (spec/links.md §2):
-    /// `j`'s node thing joins the link's thing, which holds `role` on `t`.
+    /// `j`'s node root joins the link's thing, which holds `role` on `t`.
     pub fn link(&mut self, i: usize, t: Tid, j: usize, role: Role) -> osis::Result<()> {
         let ks = |w: &Self| w.db(i).links().map(|v| v.into_iter().map(|l| l.id.thing()).collect::<BTreeSet<_>>());
         let before = ks(self)?;
@@ -742,7 +742,7 @@ impl World {
         r.map(drop)
     }
 
-    /// Node `i` drops its node thing's strong to `t`: it holds `t` no more, whatever its role.
+    /// Node `i` drops its node root's strong to `t`: it holds `t` no more, whatever its role.
     pub fn unhold(&mut self, i: usize, t: Tid) -> osis::Result<()> {
         let me = self.party(i);
         crate::common::TestWrites::commit_with(self.db(i), |x| x.unhold(me, t))?;
@@ -763,7 +763,7 @@ impl World {
         self.expect(j, move |k| matches!(k, N::NotHeld(x) if x.target.0 == t));
     }
 
-    /// Node `j` leaves `t`: its node thing's grant there ends (`Osis::leave`).
+    /// Node `j` leaves `t`: its node root's grant there ends (`Osis::leave`).
     pub fn leave(&mut self, j: usize, t: Tid) -> osis::Result<()> {
         self.db(j).leave(self.party(j), t, SetRoleOpts::default())?;
         self.log.roles.entry(t).or_default().remove(&j);

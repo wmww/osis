@@ -258,7 +258,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
                     b(&p[1], 64)?;
                     opt_of(&p[2], |r| ok(CreationRecord::from_value(r).is_some_and(|r| r.key_actor() == Some(&key)), "record"))
                 })?;
-                ok(arr(v)?.iter().filter(|p| matches!(arr(p).map(|p| &p[2]), Ok(Value::List(r)) if !r.is_empty())).count() <= 1, "node things")
+                ok(arr(v)?.iter().filter(|p| matches!(arr(p).map(|p| &p[2]), Ok(Value::List(r)) if !r.is_empty())).count() <= 1, "node roots")
             };
             n(1).and_then(|_| proofs(&a[0]))
         }

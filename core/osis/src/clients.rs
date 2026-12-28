@@ -1,12 +1,12 @@
-//! Clients of this node by a secret (notes/client-port.md §3): `clients^.0` on the node thing
+//! Clients of this node by a secret (notes/client-port.md §3): `clients^.0` on the node root
 //! (spec/data-model.md §9, spec/sync-set.md §1) lists a thing per client, by a weak, with
 //! the hash of its bearer secret
 //! and its end. The node mints the thing (minted with the admin `add_client` names, the account where
 //! the node acts for one, like a link's K) and acts as it for the client's session (the client port, spec/wire.md §11.2); what the client may read and write is
-//! that thing's grants, nothing else. `clients^.0` is admin-only on the node thing, which the node
-//! alone holds admin on unless it grants it: an entry makes the node sign as its node thing for
+//! that thing's grants, nothing else. `clients^.0` is admin-only on the node root, which the node
+//! alone holds admin on unless it grants it: an entry makes the node sign as its node root for
 //! the thing it names, so it is no setting a sibling writes (unlike
-//! `caps^.0`, spec/sync-set.md §1: a sibling naming the node thing, or another account of the
+//! `caps^.0`, spec/sync-set.md §1: a sibling naming the node root, or another account of the
 //! node, would sign as the node).
 
 use crate::error::{Error, Result};

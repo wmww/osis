@@ -370,7 +370,7 @@ fn one_and_ten<T>(mut w: World, mut round: impl FnMut(&mut World, usize), end: i
 }
 
 /// A round: node 0 mints a thing with its account D as admin held from D, and one minted
-/// with its node thing (held from the node thing, `Engine::create_with_admin`), writes each, removes every strong to them and runs (a pass
+/// with its node root (held from the node root, `Engine::create_with_admin`), writes each, removes every strong to them and runs (a pass
 /// releases them).
 fn own_round(w: &mut World) {
     use osis_schema::core_types::HOLDS;
@@ -424,7 +424,7 @@ fn aged(w: &mut World) -> Held {
     held(w, 0)
 }
 
-/// Node `i` snapshots its node thing's and account's `holds.0`.
+/// Node `i` snapshots its node root's and account's `holds.0`.
 fn snapshot_roots(w: &mut World, i: usize) {
     use osis_schema::core_types::HOLDS;
     let (root, d) = (w.engine(i).tid(), w.node(i).account.unwrap());
@@ -487,7 +487,7 @@ fn fresh_node() -> (World, Held) {
 
 // promise: close-leaks
 // Releasing everything, its own-things arm (notes/node-closure.md, Storage owners), spec/sync-set.md §3 (Nothing of R stays): what a node mints with its account as admin, its account
-// and its node thing, written and then released, leaves its rows and blobs as a fresh node's of the
+// and its node root, written and then released, leaves its rows and blobs as a fresh node's of the
 // same account once tombstones have aged out, at 1 and 10 rounds: but the roots' set tombstones,
 // a few bytes per removal (the round's strongs), and `cv/` (flat).
 // A mismatch prints the rows a fresh node lacks and why each thing they name is kept (`leaked`:
@@ -539,7 +539,7 @@ fn expired_things_return_storage_to_a_fresh_nodes() {
 
 /// A round: node 0 mints A with its account as admin, keeping 10 minutes of history whose
 /// strongs hold their targets (`history_holds_targets`), and B, held by A alone: A's strong to B
-/// is removed (B held by A's history), then the node thing's to A.
+/// is removed (B held by A's history), then the node root's to A.
 fn history_round(w: &mut World) {
     use osis_schema::core_types::{self as ct, HOLDS};
     let d = w.node(0).account.unwrap();
@@ -588,7 +588,7 @@ fn history_round(w: &mut World) {
 
 // Releasing everything, its history arm, spec/data-model.md §8 What counts, spec/sync-set.md
 // §3: a thing whose history holds its strongs' targets, released with what only its history
-// held, leaves its rows and blobs as a fresh node's, at 1 and 10 rounds: but the node thing's set
+// held, leaves its rows and blobs as a fresh node's, at 1 and 10 rounds: but the node root's set
 // tombstones (one removal a round).
 #[test]
 fn releasing_held_history_returns_storage_to_a_fresh_nodes() {
@@ -978,7 +978,7 @@ fn a_thing_another_node_makes_pulls_nothing_anew() {
 // A's compactions among them, neither node keeps any commit blob's bytes: each is made again from
 // its record and seal. The blob bytes kept grow by one record blob per make: the new thing unit's
 // certificates (spec/sync-judgement.md §2 Records), which nothing makes again. The log of
-// the other node's node thing is left out.
+// the other node's node root is left out.
 #[test]
 fn a_make_keeps_no_commit_blob_bytes_once_its_holds_part_is_covered() {
     let mut w = World::paired();
@@ -1096,7 +1096,7 @@ fn commits_and_bytes(w: &mut World, i: usize) -> (u64, u64) {
 }
 
 // spec/sync-set.md §1 (Node root), notes/growth.md: what a hold and a release cost. Node 1 holds
-// `K` things its account holds from its node thing, one write each, then releases each. Per hold
+// `K` things its account holds from its node root, one write each, then releases each. Per hold
 // and per release: the commits node 1 writes and keeps, the bytes its disk grows by, and what its
 // sibling, node 2, grows by (nothing of node 1's strongs reaches it).
 #[test]

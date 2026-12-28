@@ -1,15 +1,15 @@
-//! Durable per-peer records (spec/sync-opens.md §5): one per node thing a peer proved, found by it and
+//! Durable per-peer records (spec/sync-opens.md §5): one per node root a peer proved, found by it and
 //! the pair key both hold, never by a transport key.
 //!
 //! The rule: a record says only what need not be sent again, so losing one is a first contact.
-//! The record itself is its pair key, the peer's node thing and its place in the LRU order; all
+//! The record itself is its pair key, the peer's node root and its place in the LRU order; all
 //! else is rows the modules of osis-sync keep in it (`record_put_row`), each module under its
 //! own tags and each row written by the transaction that makes it true. A record and every row
 //! of it go together (`records_evict`), and a unit leaving the node leaves every record
 //! (`records_forget_unit`), but for the rows a module removes itself.
 //!
 //! Rows, all catalog rows under `kind::RECORD`, keyed by a random ID so no row key holds r:
-//! `m` meta (total bytes, LRU sequence); `c id` the record; `a thing id` the index by the peer's node thing;
+//! `m` meta (total bytes, LRU sequence); `c id` the record; `a thing id` the index by the peer's node root;
 //! `u seq id` least recently used first; `x id tag unit key` a module's row about a unit;
 //! `X unit tag id` which records hold rows about a unit, by tag: what leaves with it;
 //! `k tag len key unit id` which records hold a row with a key, about which units
@@ -51,7 +51,7 @@ pub struct Record {
     pub id: RecordId,
     /// The pair key: 32 bytes only the two nodes know.
     pub r: [u8; 32],
-    /// The peer's node thing.
+    /// The peer's node root.
     pub node: Tid,
     /// Its place in the LRU order: higher is more recent.
     pub used: u64,
@@ -164,7 +164,7 @@ impl Transaction<'_> {
         self.cat_get(&core_key(id))?.map(|b| Record::decode(*id, &b)).transpose()
     }
 
-    /// A new record with pair key `r` of the peer that proved node thing `node`, the most recently used.
+    /// A new record with pair key `r` of the peer that proved node root `node`, the most recently used.
     pub fn record_create(&mut self, r: [u8; 32], node: &Tid) -> Result<RecordId, Error> {
         let mut id = [0u8; 16];
         self.rng().fill_bytes(&mut id);
@@ -187,7 +187,7 @@ impl Transaction<'_> {
         Ok(out)
     }
 
-    /// The records of node thing `node`, most recently used first. O(those).
+    /// The records of node root `node`, most recently used first. O(those).
     pub fn records_of(&mut self, node: &Tid) -> Result<Vec<Record>, Error> {
         let mut ids = Vec::new();
         self.cat_each(&[THING, node.as_bytes()].concat(), |_, k, _| {

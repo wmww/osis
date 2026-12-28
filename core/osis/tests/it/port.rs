@@ -223,7 +223,7 @@ fn a_thin_client_answers_nothing_of_its_own_notes_client_port() {
     u(cl.add_client(cl.node(), None).map(drop));
     u(cl.clients().map(drop));
     u(cl.grant(t, w.client, Role::Read, osis::GrantOpts::default()));
-    // the node thing is the node's alone (notes/notifications.md, Who reads them)
+    // the node root is the node's alone (notes/notifications.md, Who reads them)
     assert!(cl.at(cl.node(), osis::core::NOTIFICATION).fired(&Default::default()).unwrap().commits.is_empty());
     u(cl.make_link(t, Role::Read, cl.author(), Default::default()).map(drop));
     u(cl.publish_dial_on(&[t]));
@@ -853,7 +853,7 @@ fn a_dropped_wait_ends_at_the_node_notes_client_port() {
 }
 
 // notes/client-port.md §2, notes/notifications.md (Who reads them): a main session listening
-// on the node thing's notifications through a socket hears the node's (here: a callback of the
+// on the node root's notifications through a socket hears the node's (here: a callback of the
 // node's that panicked), by the commit listener filter like any fire.
 #[test]
 fn notifications_through_a_socket_notes_client_port() {
@@ -879,9 +879,9 @@ fn notifications_through_a_socket_notes_client_port() {
 }
 
 // spec/sync-set.md §1 (Node root): a main session acts as its node, so it holds and lets go of
-// things by its node thing.
+// things by its node root.
 #[test]
-fn a_main_session_holds_by_its_node_thing() {
+fn a_main_session_holds_by_its_node_root() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let (_dir, a, cl) = daemon(&net, &c, 1, "port-root");

@@ -482,7 +482,7 @@ const NODE_KEY: &str = "sync/node-key";
 /// The app record present while a session is open: written at open, removed by a clean close
 /// (notes/notifications.md, Failed store).
 const SESSION: &str = "session";
-/// How long the node thing keeps a notification, written at first start (`Osis::create`): long
+/// How long the node root keeps a notification, written at first start (`Osis::create`): long
 /// enough to read what happened while no app ran. At 0 none is kept (notifications off), at
 /// infinity they grow with the node's life.
 const NOTIFICATION_KEEP_MS: u64 = 30 * 24 * 3_600_000;
@@ -515,7 +515,7 @@ impl Osis {
         let [part, sync] = osis_store::Store::create_parts(b, r, Default::default(), &mut *rng(&cfg, 4)).map_err(|e| told_of(&store, e))?;
         let sync = osis_sync::Store::open(sync, rng(&cfg, 1)).map_err(sync_err)?;
         let mut engine = Engine::create(part, sync.cipher(), clock.clone(), rng(&cfg, 0))?;
-        // the node thing keeps its notifications (spec/sync-set.md §1): an app may change it
+        // the node root keeps its notifications (spec/sync-set.md §1): an app may change it
         let keep = osis_schema::History::AfterReplaced(NOTIFICATION_KEEP_MS);
         let mut m = osis_engine::Mutation::new();
         m.set(engine.tid(), &ct::RETENTION, &ct::RetentionSetting::of(ct::NOTIFICATION.name(), keep))?;
@@ -652,7 +652,7 @@ impl ReadOnly {
         ReadOnly { inner, user: true, acting: None, tracking: None }
     }
 
-    /// This node's own thing, the node thing: what it signs as and holds roles as, and what holds
+    /// This node's own thing, the node root: what it signs as and holds roles as, and what holds
     /// what this node keeps (`Write::hold(node(), t)`: this node alone syncs and keeps `t` so) and
     /// names the thing it keeps its settings on (`core::SETTINGS`, read by `settings_thing`). No
     /// other node reads it unless granted a role on it, as on any thing. Its writes beside others in a
@@ -663,7 +663,7 @@ impl ReadOnly {
     }
 
     /// The thing this handle writes as: the author of its writes (`Stamp::author`) and the holder
-    /// whose roles they use. On a node, its node thing (`node()`); on a client with its own
+    /// whose roles they use. On a node, its node root (`node()`); on a client with its own
     /// thing, that thing.
     pub fn author(&self) -> Tid {
         self.acting.unwrap_or_else(|| self.inner.thin.get().map_or(self.inner.node, |t| t.author))

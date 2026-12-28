@@ -161,11 +161,11 @@ pub fn tiny_detached(i: u64, n: usize) -> World {
     w
 }
 
-/// A small world of accounts as ordinary things (spec/permissions.md §1.2, notes/accounts.md): node things H, B,
+/// A small world of accounts as ordinary things (spec/permissions.md §1.2, notes/accounts.md): node roots H, B,
 /// N5, Z, N6, each minted with its own key (so its key holds admin on it), and A minted with
 /// H as mint admin, T1 with A. `n` commits at random `ts`, each signed by a party's own key as
 /// itself, or (one in two) by RK or TK as A or as a party (the key's grant there);
-/// on A (one in two), T1 or a party's node thing; acting as itself where it writes its own thing,
+/// on A (one in two), T1 or a party's node root; acting as itself where it writes its own thing,
 /// else by its direct grant or (one in two, past a party) through A: [N, A, T1] and [N, A, N']. Half
 /// the worlds open with H granting RK admin on A at 1, half with B granting RK admin on B (a
 /// node's second key), a quarter with N5 granting TK write on N5; a key signs as A, as the party
@@ -173,8 +173,8 @@ pub fn tiny_detached(i: u64, n: usize) -> World {
 /// distinct holders: a key's grant (one in three: admin, write or read, with or
 /// without the flag, or none; a key lowering its own among them), A's (one in six off A), else a
 /// party's (admin, write, read or none), listing each earlier
-/// write with probability one half. Pairing is a grant to a node thing, revoke the ordinary
-/// revoke, a node's key rotation a key grant on its node thing and the lowering of the old one.
+/// write with probability one half. Pairing is a grant to a node root, revoke the ordinary
+/// revoke, a node's key rotation a key grant on its node root and the lowering of the old one.
 pub fn tiny_keys(i: u64, n: usize) -> World {
     let mut rng = Rng::thread(0x0e75, i as usize);
     let mut w = account();

@@ -6,7 +6,7 @@
 //! each one typed value under a name like `note:title.0`, so many apps can share one thing and each
 //! read the parts it understands. A thing references others in its values.
 //! A running osis with its own store is a **node**, and `Osis` is a handle to one. A node writes as
-//! its own thing, its **node thing** (`node()`), holds roles as it, and holds what its node thing
+//! its own thing, its **node root** (`node()`), holds roles as it, and holds what its node root
 //! reaches by strong references. A person, an organization or
 //! a shared space is a thing like any other, holding roles on others; an account (a person's
 //! identity held by a set of nodes) is an arrangement of things a library makes (osis-account).
@@ -14,7 +14,7 @@
 //! # A first write
 //! A thing is minted with an admin, its mint admin, usually the thing it lives in: whoever reads that reads
 //! it. A thing is minted only where something holds it: a strong reference from a thing this node
-//! holds, written in the same write. Here the node thing is both.
+//! holds, written in the same write. Here the node root is both.
 //! ```
 //! use osis::{Config, MemStore, Osis, Store, Value};
 //! let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
@@ -279,7 +279,7 @@
 //!
 //! # Sync
 //! Everything works with nobody online; sync catches up whenever two nodes meet. A node syncs what
-//! its node thing holds with every node it reaches that holds it too; `status` says how that stands.
+//! its node root holds with every node it reaches that holds it too; `status` says how that stands.
 //! ```
 //! # use osis::{Config, MemStore, Osis, Store};
 //! let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;

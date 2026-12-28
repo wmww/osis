@@ -1189,7 +1189,7 @@ fn a_former_admin_granted_again_redeems_the_locator() {
 }
 
 // promise: convergence
-// An admin logs a revoked writer's node thing minting for a moment and withdraws it with the
+// An admin logs a revoked writer's node root minting for a moment and withdraws it with the
 // record it awaits; a reader that fetched the minting in between pends it. Still pending after a
 // pass, its entry leaves and, shown nowhere, the pending commit goes (spec/sync-judgement.md §1
 // Unjudged blobs; gate seed 208062627705, shrunk: node 2 pended it at quiet for good).
@@ -2134,7 +2134,7 @@ fn a_thing_whose_mint_admin_is_gone_works_as_any() {
 }
 
 // promise: same-stuff
-// A node thing, minted with the node's key, is a thing like any other: its node writes there and
+// A node root, minted with the node's key, is a thing like any other: its node writes there and
 // shares read on it with another node, which reads it; revoked, that node reads nothing written
 // after.
 #[test]

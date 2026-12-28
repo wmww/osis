@@ -282,7 +282,7 @@ fn a_revoked_node_no_longer_acts_through_its_client() {
     assert_eq!(db.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("by the client"), "the revoked node's write as the client holds nowhere else");
 }
 
-// notes/accounts.md Revoking: a node acts for the account its node thing holds a grant on;
+// notes/accounts.md Revoking: a node acts for the account its node root holds a grant on;
 // revoked (erasing), it acts for none, at a client of it alike, live and after a restart, and it
 // makes an account of its own.
 #[test]
@@ -295,7 +295,7 @@ fn a_revoked_node_acts_for_no_account() {
     let store = o.store.clone();
     let b = crate::join(&net, db, a, o);
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();
-    // a client of b's (its thing b's node thing's, so it outlives the revoke) reads as b
+    // a client of b's (its thing b's node root's, so it outlives the revoke) reads as b
     let (_, secret) = b.add_client(b.node(), None).unwrap();
     let client = |net: &ManualNet, b: &Osis| {
         let addr = b.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
@@ -329,7 +329,7 @@ fn a_revoked_node_acts_for_no_account() {
     assert_eq!(mine.nodes(&b).unwrap(), [AccountNode { node: b.node(), role: Role::Admin }]);
 }
 
-// notes/accounts.md: a node acts for the account while its node thing's grant on it gives
+// notes/accounts.md: a node acts for the account while its node root's grant on it gives
 // write or admin, as `nodes` counts it: from pairing on (before it syncs), until it is lowered to read.
 #[test]
 fn a_node_acts_for_the_account_while_it_may_write() {

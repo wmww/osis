@@ -334,7 +334,7 @@ fn through_teams(w: &mut World, bob: usize, deep: usize) -> (Tid, Vec<Tid>) {
     (d, teams)
 }
 
-/// Node `bob` holds `d` by a strong in its node thing. Once `d`'s grant to the first team is there, waiting for what it names of
+/// Node `bob` holds `d` by a strong in its node root. Once `d`'s grant to the first team is there, waiting for what it names of
 /// the team, `from` is cut off from it until every
 /// pass under way ended, so the teams it names are asked for in a later pass; run. Whether it writes `d`.
 fn gets_with_a_gap(w: &mut World, bob: usize, from: usize, d: Tid, teams: &[Tid]) -> bool {

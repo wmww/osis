@@ -1,7 +1,7 @@
-//! The node closure (spec/sync-set.md §2): what the walk from the node thing by strongs reaches, each
+//! The node closure (spec/sync-set.md §2): what the walk from the node root by strongs reaches, each
 //! thing held as the node's role there gives it, read or kept in a blind store.
 //!
-//! `Closure` is a spanning tree over the things reached, rooted at the node thing. The walk goes on
+//! `Closure` is a spanning tree over the things reached, rooted at the node root. The walk goes on
 //! from a thing held read alone, to each target of its strongs. A target's class (`class_of`) is the
 //! node's role there; one whose roster is not held, or that gives no role, is reached and not held: it
 //! is wanted (spec/sync-opens.md §4), and nothing is reached through it.
@@ -84,7 +84,7 @@ pub enum Class {
 pub struct Closure {
     /// The things reached.
     reached: JSet<Tid>,
-    /// Each reached thing but the node thing: the referrer it hangs from in the tree.
+    /// Each reached thing but the node root: the referrer it hangs from in the tree.
     parent: JMap<Tid, Tid>,
     children: JSetMap<Tid, Tid>,
     /// Each thing held read: the targets of its strongs.
@@ -234,7 +234,7 @@ impl Closure {
         }
     }
 
-    /// Tests and debugging (`Engine::why_kept`): the tree's path to `t`, from the node thing.
+    /// Tests and debugging (`Engine::why_kept`): the tree's path to `t`, from the node root.
     #[cfg(debug_assertions)]
     pub(crate) fn path(&self, t: &Tid) -> Option<Vec<Tid>> {
         let mut path = vec![*self.reached.get(t)?];
@@ -386,7 +386,7 @@ fn class_of(st: &crate::engine::State, x: &Tid) -> Option<Class> {
 }
 
 /// The targets of `x`'s strongs, `x` aside: in its current values and in its held history, fires
-/// included (`refs::kept`); of the node thing, also the things of the links it is redeeming.
+/// included (`refs::kept`); of the node root, also the things of the links it is redeeming.
 fn strongs_of(tx: &mut Tx<'_>, x: &Tid) -> Result<BTreeSet<Tid>> {
     let mut out: BTreeSet<Tid> = crate::engine::refs::from(&mut tx.txn, x)?.into_iter().filter(|r| crate::engine::refs::holds_target(r.kind, &r.ak)).map(|r| r.target).collect();
     out.extend(crate::engine::refs::kept::from(tx, x)?.into_iter().filter(|r| r.1 == RefKind::Strong).map(|r| r.0));
@@ -412,7 +412,7 @@ fn strong_to(tx: &mut Tx<'_>, x: &Tid, y: &Tid) -> Result<bool> {
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     // the strongs held history holds, as its bodies moved
     crate::engine::refs::kept::settle(tx)?;
-    // before the node's first start there is no node thing to walk from
+    // before the node's first start there is no node root to walk from
     if tx.core.created(&tx.core.tid()).is_none() {
         return Ok(());
     }
@@ -575,7 +575,7 @@ pub fn strongs_in(v: &osis_base::Value, out: &mut BTreeSet<Tid>) {
     });
 }
 
-/// Debug: the node closure as followed equals one walked afresh from the node thing, its tree
+/// Debug: the node closure as followed equals one walked afresh from the node root, its tree
 /// hanging every thing reached from a referrer (`Engine::check_index`, `Engine::check_closure`).
 pub(crate) fn check_whole(tx: &mut Tx<'_>) -> Result<()> {
     let n = tx.core.tid();

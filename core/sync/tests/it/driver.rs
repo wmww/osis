@@ -436,14 +436,14 @@ struct Table {
 }
 
 impl Table {
-    /// S's dial peers `a`, each the entry of the node thing `node(key)`.
+    /// S's dial peers `a`, each the entry of the node root `node(key)`.
     fn set(&mut self, s: Unit, a: Vec<Address>) {
         self.peers.insert(s, Arc::new(a.into_iter().map(|a| (node(&a.key), a)).collect()));
         self.due.push(s);
     }
 }
 
-/// The node thing a test dial peer's entry is keyed by.
+/// The node root a test dial peer's entry is keyed by.
 fn node(key: &[u8; 32]) -> Tid {
     Tid::from_bytes(key[..15].try_into().unwrap())
 }

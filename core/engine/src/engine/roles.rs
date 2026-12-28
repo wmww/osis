@@ -29,7 +29,7 @@ impl State {
         std::iter::once(self.id.actor()).chain(self.link_actors.values().map(|a| &**a))
     }
 
-    /// Whether the node acts as `a` itself: by its key actor, or as its node thing.
+    /// Whether the node acts as `a` itself: by its key actor, or as its node root.
     pub(crate) fn acts_as(&self, a: &Actor) -> bool {
         match a {
             Actor::Thing(t) => *t == self.tid(),
@@ -46,7 +46,7 @@ impl State {
     /// header names (`None`: the one `thing`'s record names): the record's where the node holds it,
     /// else the first held one with a grant on `thing`. The walk judges what the grant gives.
     pub(crate) fn key_for(&self, thing: &Tid) -> Option<(&SigningSecret, Option<KeyActorId>)> {
-        // the node thing signs before any commit carries its record
+        // the node root signs before any commit carries its record
         if *thing == self.tid() {
             return Some((self.id.actor().sign(), None));
         }

@@ -205,7 +205,7 @@ impl Peer {
     }
 
     /// This node keeps the nodes `who` (a contact, a peer it will grant): a strong to each in its
-    /// node thing's `holds.0`, so their records stay once received (spec/history.md §12 What a held
+    /// node root's `holds.0`, so their records stay once received (spec/history.md §12 What a held
     /// thing needs; a strong to a thing it holds no role on enters nothing). One commit; none
     /// when it keeps each already. Whether it wrote.
     pub fn know(&mut self, who: &[osis_base::Tid]) -> Result<bool> {

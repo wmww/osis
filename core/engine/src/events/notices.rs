@@ -1,5 +1,5 @@
 //! Notifications in memory (notes/notifications.md, Coalescing and the bound): what the
-//! node noted and has yet to write as fires of `notification~0` on its node thing
+//! node noted and has yet to write as fires of `notification~0` on its node root
 //! (`Engine::write_notifications`). One open report per (kind, subject), at most `SUBJECTS` per
 //! kind, the rest of a kind in one overflow report: a report's first occurrence is a fire, later
 //! ones raise its count, written as an edit at intervals doubling from `FIRST_EDIT_MS` up to

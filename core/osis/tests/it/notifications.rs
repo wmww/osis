@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! Notifications (notes/notifications.md): fires of `notification~0` on the node thing,
+//! Notifications (notes/notifications.md): fires of `notification~0` on the node root,
 //! by the node, kept as its setting says, coalesced per (kind, subject).
 
 use crate::common::*;
@@ -8,7 +8,7 @@ use osis::internals::Internals as _;
 use osis::internals::engine::events::notices::{FIRST_EDIT_MS, SUBJECTS};
 use osis::{CommitFrom, CommitQuery, Osis, Tid, Value};
 
-/// Every notification fire on `db`'s node thing with its edits: (fires, edits).
+/// Every notification fire on `db`'s node root with its edits: (fires, edits).
 fn commits(db: &Osis) -> (usize, usize) {
     db.engine(|_| ());
     let node = db.node();
@@ -105,11 +105,11 @@ fn a_session_ended_without_closing_is_told_at_the_next_open() {
     assert_eq!(unclosed(&db), 1, "the failed session told");
 }
 
-// notes/notifications.md, Writing: the node thing keeps its notifications as its
+// notes/notifications.md, Writing: the node root keeps its notifications as its
 // setting says, written at first start; a setting keeping none turns them off (a writer writes
 // no fire its setting would not keep, spec/history.md §7).
 #[test]
-fn the_node_things_setting_keeps_notifications_or_turns_them_off() {
+fn the_node_roots_setting_keeps_notifications_or_turns_them_off() {
     let db = db(0);
     let node = db.node();
     let set = db.at(node, osis::core::RETENTION).get().unwrap().unwrap();

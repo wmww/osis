@@ -390,7 +390,7 @@ impl Ctx<'_> {
     }
 
     /// Who `me` is: the person's account this node acts for (osis-account); on a client with a
-    /// thing of its own, that thing; on a node acting for no account, its node thing.
+    /// thing of its own, that thing; on a node acting for no account, its node root.
     pub fn me(&self) -> anyhow::Result<Tid> {
         if self.db.author() != self.db.node() {
             return Ok(self.db.author());

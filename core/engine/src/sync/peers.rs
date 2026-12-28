@@ -20,7 +20,7 @@ use osis_perm::paths::Side;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// A key actor this node proves (spec/sync-opens.md §2 Proof), with its node thing's record for its node's own.
+/// A key actor this node proves (spec/sync-opens.md §2 Proof), with its node root's record for its node's own.
 #[derive(Clone)]
 pub struct Prover {
     pub key: KeyActor,

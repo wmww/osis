@@ -285,7 +285,7 @@ impl<'d> Write<'d> {
     /// shared directly it may be up to ten times lighter to make and sync than one shared directly.
     /// A thin client's thing goes with the client, so it is refused as admin (`Invalid` at commit).
     ///
-    /// The same write must hold it: a strong to it from a thing this node holds, its node thing
+    /// The same write must hold it: a strong to it from a thing this node holds, its node root
     /// among them (`hold`), else the commit is `Invalid`. It syncs with
     /// what holds it.
     pub fn create(&mut self, admin: Tid, expires: Option<Expiry>) -> Result<Tid> {

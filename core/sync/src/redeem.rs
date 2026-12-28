@@ -23,7 +23,7 @@
 //! written in the joiner's `holds.0` (`Engine::redeem_locator`), and the locator forgotten once the node closure
 //! holds the target by that strong, its peers kept as a joined link's are. It is kept as a share link's is (a row
 //! `r/` under its target, not shredded: no secret). Its follow time is a share link's, except that a locator to
-//! the thing the node thing's `settings^.0` names (pairing, notes/accounts.md) is followed until held.
+//! the thing the node root's `settings^.0` names (pairing, notes/accounts.md) is followed until held.
 
 use crate::status::Status;
 use crate::types::{Cx, FOLLOW_LINK_MS, FromEngine, OrFail, Result, Unit, Waiting};

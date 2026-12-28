@@ -46,7 +46,7 @@ impl World {
     /// Principle "Revoked is never held": once the world is quiet, each node that lost a role on a
     /// thing (its role now below the highest it was given) and has seen that (it answers the
     /// role the log gives it) holds, opens and lists of the thing exactly what its twin does: a
-    /// node joined now with the same contacts, holding the same things by its node thing's
+    /// node joined now with the same contacts, holding the same things by its node root's
     /// strong, and given its roles now, never more. Any difference fails, naming it. Forked things
     /// are not judged (their roles are a side's). Joins the twins and quiets the world. How many
     /// (thing, node) pairs it judged.
@@ -95,7 +95,7 @@ impl World {
                 let given = role(self, &u, x);
                 let by = self.log.roles.get(&u).into_iter().flatten().find(|(i, r)| **i != j && **i != x && Some(**r) >= given.map(|g| g.min(Role::Read)) && self.log.held.contains(&(u, **i)) && self.nodes[**i].db.is_some()).map(|(i, _)| *i);
                 // one it cannot dial (or holding no role, which no holder answers) it holds by its
-                // strong alone, as one written into its node thing
+                // strong alone, as one written into its node root
                 if !by.filter(|_| given.is_some()).is_some_and(|i| self.hand(i, u, x).is_ok()) {
                     let me = self.party(x);
                     // a strong to a thing it holds no role on names a thing it does not hold

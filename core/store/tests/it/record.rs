@@ -11,9 +11,9 @@ fn l(n: u8) -> osis_blob::Unit {
     osis_blob::Unit::kept(Tid::from_bytes([n; 15]))
 }
 
-// a record is found by its peer's node thing alone (spec/sync-opens.md §5)
+// a record is found by its peer's node root alone (spec/sync-opens.md §5)
 #[test]
-fn a_record_is_found_by_its_peers_node_thing() {
+fn a_record_is_found_by_its_peers_node_root() {
     let (_d, mut rng, mut s) = fresh(cfg());
     let id = create(&mut s, &mut rng, 1, 2);
     let mut t = s.transaction(&mut rng).unwrap();

@@ -264,14 +264,14 @@ impl Engine {
         Ok(head.is_none_or(|h| osis_blob::prefix_salt(&h) == Some(f.link.salt)).then_some(f))
     }
 
-    /// The thing holding this node's settings (spec/sync-set.md §1): its node thing's `settings^.0`, while it writes
+    /// The thing holding this node's settings (spec/sync-set.md §1): its node root's `settings^.0`, while it writes
     /// that.
     pub fn settings_thing(&mut self) -> Result<Option<Tid>> {
         let Some(t) = self.settings_named()? else { return Ok(None) };
         Ok(self.judged(|st| st.role_now(st.tid(), &t)).filter(|r| *r >= osis_base::Role::Write).map(|_| t))
     }
 
-    /// The thing its node thing's `settings^.0` names, whatever this node holds of it.
+    /// The thing its node root's `settings^.0` names, whatever this node holds of it.
     pub fn settings_named(&mut self) -> Result<Option<Tid>> {
         let n = self.core.tid();
         Ok(self.get_typed(&n, &osis_schema::core_types::SETTINGS)?.map(|w| w.0))
@@ -300,14 +300,14 @@ impl Engine {
     }
 
     /// Whether this node publishes a `dial.0` entry (a reader can pull from it,
-    /// spec/sync-judgement.md §4 Own store; `publish_dial`: its node thing's list keeps it).
+    /// spec/sync-judgement.md §4 Own store; `publish_dial`: its node root's list keeps it).
     pub fn publishes_dial(&mut self) -> Result<bool> {
         let n = self.core.tid();
         Ok(self.get_typed(&n, &osis_schema::core_types::DIAL)?.is_some_and(|d| !d.is_empty()))
     }
 
     /// The nodes this node may dial for S (spec/sync-opens.md §1 Whom to dial), each at the
-    /// address it is known by here, with the node thing its entry is keyed by: of S read, those the `dial.0` lists of S's things name (the driver never dials its own
+    /// address it is known by here, with the node root its entry is keyed by: of S read, those the `dial.0` lists of S's things name (the driver never dials its own
     /// key). A memo per unit; for dialing only, never proof.
     pub fn dial_peers(&mut self, s: &Unit) -> Result<Arc<Vec<(Tid, Address)>>> {
         osis_base::memo::Memo::get_in(self, |e| &e.core.facade.dial_peers, s, |e| e.dial_peers_now(s))

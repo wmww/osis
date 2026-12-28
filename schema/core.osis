@@ -25,7 +25,7 @@ type actor_keys = struct {
 
 /// How a thing was created (spec/wire.md §3). Exactly one of `admin` and `key` is set:
 /// - `admin`: the thing's mint admin;
-/// - `key`: the thing is minted with this key actor (a node thing with its node's), which holds
+/// - `key`: the thing is minted with this key actor (a node root with its node's), which holds
 ///   admin on it from the start.
 /// `link`, only beside `admin`: the thing is a share link's thing K, made for this target.
 /// `expires`, only beside `admin`: the wall ms the thing ends at, whole, whatever any later
@@ -54,7 +54,7 @@ aspect body.0: markdown;
 // What a thing holds (spec/data-model.md §8): a strong says its target belongs with this thing,
 // a weak only points.
 
-/// Strongs and weaks. A node holds what its node thing reaches by strongs; a tag tags what its
+/// Strongs and weaks. A node holds what its node root reaches by strongs; a tag tags what its
 /// `holds.0` references.
 aspect holds.0: set<ref>;
 
@@ -180,19 +180,19 @@ type dial = struct {
     urls 1: list<string>,
 };
 
-/// The thing's dial list: each node's dial entry, by its node thing (spec/sync-set.md §1), each
+/// The thing's dial list: each node's dial entry, by its node root (spec/sync-set.md §1), each
 /// node keeping its own. Its readers dial them, for dialing only.
 aspect dial.0: map<weak, dial>;
 
 // ---- Nodes ----
-// A node's settings (spec/sync-set.md §1): its entries, keyed by its node thing, on the thing its
-// node thing's `settings^.0` names (an account), which that thing's admins write; and, on the node
+// A node's settings (spec/sync-set.md §1): its entries, keyed by its node root, on the thing its
+// node root's `settings^.0` names (an account), which that thing's admins write; and, on the node
 // thing, what only the node decides.
 
-/// On a node thing: the thing holding this node's settings, its entries there.
+/// On a node root: the thing holding this node's settings, its entries there.
 admin aspect settings^.0: weak;
 
-/// On a node thing: the things this node keeps its dial entry on, besides the node thing
+/// On a node root: the things this node keeps its dial entry on, besides the node root
 /// (spec/sync-set.md §1).
 admin aspect dial_on^.0: set<weak>;
 
@@ -211,7 +211,7 @@ type caps = struct {
     things 1: map<weak, thing_caps>,
 };
 
-/// Each node's caps, by its node thing.
+/// Each node's caps, by its node root.
 admin aspect caps^.0: map<weak, caps>;
 
 /// A thin client: an app that uses this node's data from elsewhere instead of keeping its own.
@@ -222,7 +222,7 @@ type client = struct {
     until 1: option<timestamp>,
 };
 
-/// The thin clients this node serves, by the client's thing (on the node thing: the node acts
+/// The thin clients this node serves, by the client's thing (on the node root: the node acts
 /// for the thing an entry names, so only the node writes them).
 admin aspect clients^.0: map<weak, client>;
 
@@ -265,7 +265,7 @@ aspect purge.0: timestamp;
 
 
 // ---- Notifications ----
-// What a node tells its user (spec/sync-set.md §1): fires on its own node thing, by the node.
+// What a node tells its user (spec/sync-set.md §1): fires on its own node root, by the node.
 // They name things, actors and commits, never a value of another thing.
 
 /// Why data from another node was refused.
@@ -366,5 +366,5 @@ type notification = struct {
     last 5: timestamp,
 };
 
-/// On a node thing: what the node tells its user, fired by the node alone.
+/// On a node root: what the node tells its user, fired by the node alone.
 signal notification~0: notification;

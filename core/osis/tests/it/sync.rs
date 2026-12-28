@@ -325,7 +325,7 @@ fn an_ended_links_joiner_stays_until_revoked() {
     a.end_link(id).unwrap();
     assert!(a.links().unwrap().is_empty(), "ended");
     a.end_link(id).unwrap();
-    // the joiner: b's node thing, as it named (spec/links.md §2 Redeem)
+    // the joiner: b's node root, as it named (spec/links.md §2 Redeem)
     let joiner = b.node();
     let joined = |a: &Osis| a.actors(t).unwrap().into_iter().any(|h| h.actor == joiner);
     assert!(joined(&a), "the joiner keeps its role");
@@ -402,7 +402,7 @@ fn grant_stranger(db: &Osis, t: osis::Tid, to: &Osis, role: Role) {
 
 // spec/links.md §5 Redeeming a locator, spec/sync-set.md §2: B reads S by a locator; H, an actor on S's
 // roster, is followed there, and gives B no role, granted read on it, until B holds it: redeeming
-// H's locator makes B's node thing hold H.
+// H's locator makes B's node root hold H.
 #[test]
 fn a_locator_of_a_followed_actor_is_held_by_its_joiner() {
     use osis::GrantOpts;
@@ -432,7 +432,7 @@ fn a_locator_of_a_followed_actor_is_held_by_its_joiner() {
 }
 
 // spec/links.md §5 Redeeming a locator: a reader revoked and granted again reaches the thing by a
-// locator again. B's node thing still holds T by the strong its first redeem wrote; its role there
+// locator again. B's node root still holds T by the strong its first redeem wrote; its role there
 // went with its revoke, so T is outside its node closure until it learns its grant again.
 #[test]
 fn a_reader_revoked_and_granted_again_redeems_a_locator() {
@@ -580,8 +580,8 @@ fn an_actors_kind_is_not_guessed() {
     assert!(kinds.iter().all(|k| matches!(k, osis::ActorKind::Unknown | osis::ActorKind::Node)), "{kinds:?}");
 }
 
-// spec/sync-opens.md §6 Show: a joiner of a single-use link holds K by its node thing alone once L leaves, and the
-// sharer has none of that thing's log, so K is refused it. Its Show carries what makes its node thing an actor and
+// spec/sync-opens.md §6 Show: a joiner of a single-use link holds K by its node root alone once L leaves, and the
+// sharer has none of that thing's log, so K is refused it. Its Show carries what makes its node root an actor and
 // its keys, so the sharer follows that log, takes its key proof and knows it: it may grant it.
 #[test]
 fn a_single_use_joiner_is_known_to_the_sharer() {

@@ -1176,7 +1176,7 @@ fn notification_line(n: &osis::core::Notification, key: Option<&DynamicAspectKey
     }
 }
 
-/// The notification a commit event on the node thing carries, as it reads now.
+/// The notification a commit event on the node root carries, as it reads now.
 fn notification_of(node: Tid, e: &osis::CommitEvent) -> Option<osis::core::Notification> {
     let osis::CommitEvent::Commit { commit: Some(c), .. } = e else { return None };
     match c.at(node, osis::core::NOTIFICATION)?.body {

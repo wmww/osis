@@ -128,7 +128,7 @@ pub struct Ears {
 }
 
 impl Ears {
-    /// One party for each node, by its node thing and key actor, and one outsider that is nobody.
+    /// One party for each node, by its node root and key actor, and one outsider that is nobody.
     pub fn new<'a>(nodes: impl IntoIterator<Item = (Tid, &'a KeyActor)>) -> Ears {
         let mut e = Ears { parties: vec![Party { actors: [Actor::PUBLIC].into(), ..Party::default() }], ..Ears::default() };
         e.log.parties = vec![[Actor::PUBLIC].into()];
@@ -148,12 +148,12 @@ impl Ears {
         self.parties.len() - 1
     }
 
-    /// The node thing of party `p`, a node.
+    /// The node root of party `p`, a node.
     pub fn node(&self, p: usize) -> Tid {
         self.parties[p].node.expect("a node")
     }
 
-    /// Whether party `p` is the node whose node thing is `t`.
+    /// Whether party `p` is the node whose node root is `t`.
     pub fn is(&self, p: usize, t: &Tid) -> bool {
         self.parties[p].node == Some(*t)
     }

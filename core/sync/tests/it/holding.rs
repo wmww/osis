@@ -101,7 +101,7 @@ fn holding(w: &mut World, i: usize, t: &Tid) -> Option<Holding> {
 // the account, so follows N's log (on the account's roster): it never learns X, opens none of
 // N's content and receives none of N's strong commits. Node 1 reads X.
 #[test]
-fn a_node_things_strongs_reach_no_other_node() {
+fn a_node_roots_strongs_reach_no_other_node() {
     let mut w = siblings();
     let y = make(&mut w, 2, None, "y");
     w.run();

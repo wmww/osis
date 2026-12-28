@@ -14,7 +14,7 @@ use osis_crypto::{Domain, KeyActor, Signature, VerifyingKey, proof_digest};
 #[derive(Clone)]
 pub struct Prover {
     pub key: KeyActor,
-    /// The creation record of the prover's node thing, for its own key actor.
+    /// The creation record of the prover's node root, for its own key actor.
     pub record: Option<CreationRecord>,
 }
 
@@ -30,12 +30,12 @@ pub struct Proof {
     /// The key actor that signed.
     pub key: ActorKeys,
     pub sig: Signature,
-    /// The record of the prover's node thing, which names `key`.
+    /// The record of the prover's node root, which names `key`.
     pub record: Option<CreationRecord>,
 }
 
 impl Proof {
-    /// The node thing it proves.
+    /// The node root it proves.
     pub fn node(&self) -> Option<Tid> {
         self.record.as_ref().map(CreationRecord::tid)
     }
@@ -104,12 +104,12 @@ mod tests {
         assert_eq!(verified(vec![bad, good, also], false, &c, &l), Vec::new(), "a bad first proof ends it");
     }
 
-    // spec/wire.md §11.2 Prove: a record is that of a node thing of the key that signs
+    // spec/wire.md §11.2 Prove: a record is that of a node root of the key that signs
     #[test]
     fn a_record_names_the_key_that_signs() {
         let mut p = prover(9).sign(false, &[1; 32], &[2; 32]);
         p.record = prover(8).record;
-        assert!(Proof::from_value(p.to_value()).is_err(), "another key's node thing");
+        assert!(Proof::from_value(p.to_value()).is_err(), "another key's node root");
         p.record = Some(CreationRecord::with_admin(Tid::from_bytes([1; 15]), [9; 32]));
         assert!(Proof::from_value(p.to_value()).is_err(), "a thing minted with a thing");
         p.record = None;

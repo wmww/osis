@@ -366,7 +366,7 @@ fn a_held_locators_peers_stay_dial_hints() {
 }
 
 // spec/links.md §2 (A redeemer not joined within a time of its node's choosing: a locator to
-// the thing its node thing's settings name is followed until held),
+// the thing its node root's settings name is followed until held),
 // notes/accounts.md (Pairing): node 1, paired to node 0's account, is off for longer than a
 // redeem's follow time before it meets node 0; back on, it still enters its account. Failed with
 // the follow time ending the pairing's locator: the node gave it up at its start and never entered.
@@ -413,7 +413,7 @@ fn a_held_commits_sealed_part_opens_once_its_things_secrets_arrive() {
 
 // spec/links.md §2 (Redeem: at any node holding K's unit), spec/sync-set.md §2 (the node's
 // role: its own things' effective role, through the holders on the way): node 0 makes T and a link
-// to it; node 1's account is granted sync on T and on K, and node 1 holds K from its node thing (as
+// to it; node 1's account is granted sync on T and on K, and node 1 holds K from its node root (as
 // `chat relay` and its host's `osis hold`), so it keeps K in a blind store; node 2 redeems while it reaches
 // node 1 only, and reads T.
 #[test]

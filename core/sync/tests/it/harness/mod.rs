@@ -139,7 +139,7 @@ pub struct WNode {
     pub store: Store,
     clock: Arc<NodeClock>,
     pub key: NodeKey,
-    /// Its account (notes/accounts.md): the thing it acts for, signing as its node thing.
+    /// Its account (notes/accounts.md): the thing it acts for, signing as its node root.
     pub account: Option<Tid>,
     /// Its account's profile thing.
     pub profile: Option<Tid>,
@@ -733,8 +733,8 @@ impl World {
     }
 
     /// A new node paired at admin as a node of node `i`'s account (notes/accounts.md
-    /// Pairing, its offer's link aside): node `i` is shown its node thing and grants it, and hands
-    /// back A's locator, which it redeems for its node thing; then it publishes where it is dialed.
+    /// Pairing, its offer's link aside): node `i` is shown its node root and grants it, and hands
+    /// back A's locator, which it redeems for its node root; then it publishes where it is dialed.
     pub fn pair(&mut self, i: usize) -> usize {
         let j = self.add_bare_node();
         let (acc, profile) = (self.node(i).account.expect("an account"), self.node(i).profile);
@@ -745,7 +745,7 @@ impl World {
             r => drop(r.expect("pair")),
         }
         // A's locator, naming where the pairer is dialed: the new node redeems it for its
-        // node thing, entering A by its role at the pairer
+        // node root, entering A by its role at the pairer
         let link = self.locator(i, acc).expect("A's locator");
         self.write(j, |e| {
             let (n, mut m) = (e.tid(), osis_engine::Mutation::new());
@@ -785,7 +785,7 @@ impl World {
     }
 
     /// Node `i` publishes its address as it listens (`Engine::publish_dial`: its entry in the
-    /// dial lists of its node thing, its account and the profile), as the product's `listen`
+    /// dial lists of its node root, its account and the profile), as the product's `listen`
     /// does; then it is stepped.
     pub fn publish(&mut self, i: usize) {
         let (key, items) = (self.node(i).key.0, self.net.items(i));
@@ -876,7 +876,7 @@ impl World {
         self.redeem_any(i, &osis_blob::Link::Share(link.clone()))
     }
 
-    /// Node `i` redeems a link of either format for its account (else its node thing).
+    /// Node `i` redeems a link of either format for its account (else its node root).
     pub fn redeem_any(&mut self, i: usize, link: &osis_blob::Link) -> osis_sync::types::Waiting {
         // who saw a link's seed has it for good
         if let osis_blob::Link::Share(l) = link {

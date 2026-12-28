@@ -666,11 +666,11 @@ fn shown(f: &mut Fields) -> Result<([u8; 32], Certificates), Error> {
     Ok((address, shown))
 }
 
-/// `[proof*]`: past `MAX_PROOFS`, or of two node things, refused whole.
+/// `[proof*]`: past `MAX_PROOFS`, or of two node roots, refused whole.
 fn proofs(f: &mut Fields) -> Result<Vec<Proof>, Error> {
     let proofs: Vec<Proof> = f.list(0, MAX_PROOFS, "proofs")?.into_iter().map(Proof::from_value).collect::<Result<_, _>>()?;
     if proofs.iter().filter(|p| p.record.is_some()).count() > 1 {
-        return Err(Error::Malformed("proofs of two node things"));
+        return Err(Error::Malformed("proofs of two node roots"));
     }
     Ok(proofs)
 }

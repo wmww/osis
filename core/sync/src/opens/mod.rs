@@ -136,7 +136,7 @@ impl RecPos {
 }
 
 /// What is kept of a peer (spec/sync-opens.md §5). One not `kept` serves a connection on which either side
-/// proved no node thing, and goes with it.
+/// proved no node root, and goes with it.
 #[derive(Clone, Debug, Default)]
 struct Record {
     r: [u8; 32],
@@ -494,7 +494,7 @@ impl Opens {
         self.records.get(&id).filter(|r| r.kept).map(|_| id)
     }
 
-    /// The node thing `conn`'s peer proved, and the actors it is served as.
+    /// The node root `conn`'s peer proved, and the actors it is served as.
     pub fn peer(&self, conn: ConnId) -> Option<(Option<Tid>, &Roles)> {
         self.conns.get(&conn).map(|c| (c.node, &c.actors))
     }
@@ -683,7 +683,7 @@ impl Opens {
         if !bind.dialer {
             return;
         }
-        // both sides must have proved a node thing: the listener refuses where this side proved none
+        // both sides must have proved a node root: the listener refuses where this side proved none
         let Some(node) = node else { return self.no_record(ctx, conn) };
         let held = ctx.store.with_read(|t| t.records_of(&node));
         let mut listed: Vec<(RecordId, [u8; 32])> = self.ok(held).unwrap_or_default().into_iter().map(|r| (r.id, r.r)).collect();
@@ -711,7 +711,7 @@ impl Opens {
         self.agree(conn, id);
     }
 
-    /// A new record: one of a node thing is written now, before an answer names it.
+    /// A new record: one of a node root is written now, before an answer names it.
     fn new_record(&mut self, ctx: &mut Ctx, r: [u8; 32], node: Option<Tid>) -> RecordId {
         let made = node.map(|n| ctx.store.with_tx(|t| t.record_create(r, &n))).transpose();
         let id = self.ok(made).flatten().unwrap_or_else(|| random(ctx.holds.rng()));

@@ -708,7 +708,7 @@ impl crate::engine::State {
         &self.timelines
     }
 
-    /// This node's tid: its node thing, which it writes as and holds roles as
+    /// This node's tid: its node root, which it writes as and holds roles as
     /// (spec/permissions.md §1.2, own things).
     pub(crate) fn tid(&self) -> Tid {
         self.id.tid()
@@ -1441,7 +1441,7 @@ impl Engine {
     }
 
     /// A new node over an empty store, a part of the file `blobs` is in: a fresh signing key and
-    /// its node thing (`bootstrap`), landed with what the file staged before, its making among it
+    /// its node root (`bootstrap`), landed with what the file staged before, its making among it
     /// (`Store::create_parts`): a file that is a store has its node.
     pub fn create(store: Store, blobs: Arc<dyn osis_store::Ciphertext>, clock: Arc<dyn Clock>, mut rng: Box<dyn osis_crypto::NodeRng>) -> Result<Engine> {
         let mut seed = [0u8; 32];
@@ -1449,7 +1449,7 @@ impl Engine {
         let store_rng = SeededRng::from_seed(seed);
         let id = Identity::generate(&mut *rng);
         let mut e = Engine::over(store, store_rng, blobs, clock, rng, id);
-        // the signing seed, then the node thing's creation nonce
+        // the signing seed, then the node root's creation nonce
         let seed_bytes = [e.core.id.seed().expose().as_slice(), e.core.id.record().nonce()].concat();
         // a new store: its (empty) persisted index is current
         e.stage();
@@ -1536,7 +1536,7 @@ impl Engine {
         self.core.is_actor(tid)
     }
 
-    /// This node's tid: its node thing, which it writes as.
+    /// This node's tid: its node root, which it writes as.
     pub fn tid(&self) -> Tid {
         self.core.tid()
     }

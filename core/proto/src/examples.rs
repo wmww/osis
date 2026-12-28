@@ -25,7 +25,7 @@ pub struct Fixture {
     /// Its thing unit's name.
     pub unit: osis_blob::UnitName,
     pub writer: KeyActor,
-    /// How it signs: as its node thing, through an account.
+    /// How it signs: as its node root, through an account.
     pub by: std::sync::Arc<Along>,
 }
 

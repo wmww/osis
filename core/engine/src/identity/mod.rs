@@ -1,11 +1,11 @@
 //! Who the node is (spec/permissions.md §1.1, spec/sync-set.md §1): its key actor, a 32-byte seed that
-//! never leaves it, and the node thing minted with it, which it signs as. Creation records of new
+//! never leaves it, and the node root minted with it, which it signs as. Creation records of new
 //! things (spec/data-model.md §1).
 
 use osis_base::{CreationRecord, Tid};
 use osis_crypto::{CryptoRngCore, KeyActor, Secret32};
 
-/// The node's key actor and its node thing.
+/// The node's key actor and its node root.
 #[derive(Clone)]
 pub struct Identity {
     seed: Secret32,
@@ -15,7 +15,7 @@ pub struct Identity {
 }
 
 impl Identity {
-    /// The node of seed `seed`, its node thing minted with creation nonce `nonce`.
+    /// The node of seed `seed`, its node root minted with creation nonce `nonce`.
     pub fn node(seed: Secret32, nonce: [u8; 32]) -> Identity {
         let actor = KeyActor::from_seed(&seed);
         let record = CreationRecord::with_key(actor.keys().clone(), nonce);
@@ -30,11 +30,11 @@ impl Identity {
         Identity::node(seed, nonce)
     }
 
-    /// The node thing's tid.
+    /// The node root's tid.
     pub fn tid(&self) -> Tid {
         self.tid
     }
-    /// The node thing's record.
+    /// The node root's record.
     pub fn record(&self) -> &CreationRecord {
         &self.record
     }

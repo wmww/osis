@@ -126,7 +126,7 @@ pub struct Close(pub &'static str);
 /// What they give is judged by the roster (`Engine::peer_actors`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Proven {
-    /// The peer's node thing: its first proof's, where the key that signed made it.
+    /// The peer's node root: its first proof's, where the key that signed made it.
     pub node: Option<osis_base::Tid>,
     pub keys: osis_engine::sync::Proved,
 }

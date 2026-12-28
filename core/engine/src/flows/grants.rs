@@ -361,7 +361,7 @@ impl Engine {
 
 impl State {
 
-    /// Whom a commit signed as `author` (none: the node thing) acts by: the key actor signing it.
+    /// Whom a commit signed as `author` (none: the node root) acts by: the key actor signing it.
     pub(crate) fn key_actor_of(&self, author: Option<Tid>) -> Result<Actor> {
         let s = author.unwrap_or(self.tid());
         let (_, named) = self.key_for(&s).ok_or(Error::Misuse("no key held with a grant on the author"))?;

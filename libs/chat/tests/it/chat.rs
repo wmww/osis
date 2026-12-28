@@ -191,10 +191,10 @@ fn texts(db: &Osis, c: Tid) -> Vec<String> {
 
 // notes/dogfood.md (the shared node), spec/sync-set.md §2 The node's role, spec/links.md §2 Redeeming, spec/links.md §2
 // Redeem: a node of its own account, granted sync on the chat and its link's K by `relay` and told
-// of both by locators, keeps both in a blind store by holding them from its node thing; a member
+// of both by locators, keeps both in a blind store by holding them from its node root; a member
 // joins by the link and syncs both ways with the admin through that node alone, the two never meeting.
 #[test]
-fn a_member_joins_and_syncs_through_a_relay_holding_from_its_node_thing() {
+fn a_member_joins_and_syncs_through_a_relay_holding_from_its_node_root() {
     let c0 = clock();
     let net = ManualNet::new(c0.clone());
     let host = on(&net, 30, &c0);
@@ -210,7 +210,7 @@ fn a_member_joins_and_syncs_through_a_relay_holding_from_its_node_thing() {
     let k = alice.links().unwrap().into_iter().find(|l| l.target == c).unwrap().id.thing();
     assert_eq!(relay(&alice, c, host_acc.thing()).unwrap(), [c, k]);
     net.run();
-    // the host is told of both by Alice's locators, and holds each from its node thing
+    // the host is told of both by Alice's locators, and holds each from its node root
     let root = host.node();
     for t in [c, k] {
         drive(&net, host.redeem(&alice.locator(t).unwrap(), root)).unwrap();
