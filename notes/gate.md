@@ -15,7 +15,7 @@ The gate runs once per reviewed change. Each tool's header has its exact rules.
 2. The selection (below), printed with its commands.
 3. The builds. When a manifest changed, first `cargo deny` and the unification check (notes/build.md, Feature unification).
 4. `osis schema check` on every schema file.
-5. Side by side: clippy; the GUI's tests, lints and Android lint when libs/kit/ or app/ changed, else `cargo check` of the GUI packages a core change reaches; a check of the fuzz targets.
+5. Side by side: clippy; `cargo check --release` of the CLIs, the one build without debug assertions; the GUI's tests, lints and Android lint when libs/kit/ or app/ changed, else `cargo check` of the GUI packages a core change reaches; a check of the fuzz targets.
 6. One `tools/heavy` hold: the selected default tests and properties.
 7. The summary (`tools/gate_failures.py`): one line per failure, with replay lines. What it cannot account for counts as a failure.
 

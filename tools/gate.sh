@@ -173,9 +173,11 @@ android() { step app/android/with-ndk aarch64-linux-android cargo clippy -p osis
 gui_check() { step cargo check $gui_checked --all-targets --locked; }
 # shellcheck disable=SC2086
 gui_tests() { echo "expect gate.gui-tests" >> "$sel"; tested gate.gui-tests "$tmp/gui.log" python3 "$tools/targets.py" --watch cargo test $gui_tested --locked --no-fail-fast; }
+# what a debug build alone declares, used outside one: no other step builds without debug assertions
+release() { step cargo check --release --locked -p osis-cli -p osis-chat-cli; }
 # the fuzz targets are a workspace of their own: nothing else compiles them
 fuzz() { cd core/test/fuzz; step cargo +nightly fuzz check --dev --fuzz-dir .; }
-beside ${gui_tested:+gui_tests} lints ${gui_tested:+android} ${gui_checked:+gui_check} $(grep -x fuzz "$sel" || true)
+beside ${gui_tested:+gui_tests} lints ${core:+release} ${gui_tested:+android} ${gui_checked:+gui_check} $(grep -x fuzz "$sel" || true)
 
 # The tests, in one hold of the box-wide heavy lock (notes/build.md, Heavy lock), ahead of waiting
 # by-hand holds; its lock wait goes to $HEAVY_WAIT_FILE. A failing stage ends neither the hold nor the
