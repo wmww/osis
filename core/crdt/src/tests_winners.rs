@@ -939,9 +939,27 @@ fn a_join_reads_rows_by_what_it_changes() {
     let (small, big) = (per_write(30), per_write(300));
     eprintln!("row reads, writes per write: {small:?} at n, {big:?} at 10n");
     assert!(big.0 <= small.0 * 1.2 && big.1 <= small.1 * 1.2, "{small:?} at n, {big:?} at 10n");
-    // its own row and the one below it, its position's tops, its victim's row; ancestors' tops
-    // once per join
-    assert!(small.0 <= 5.0, "{small:?} per write");
+    // its own row, its position's tops, its victim's row and the ones beside each; ancestors'
+    // tops once per join
+    assert!(small.0 <= 10.0, "{small:?} per write");
+}
+
+/// notes/test-scale.md Scale: a presence write on a text (typing all deleted again in its commit)
+/// supersedes only another at its position, so its join reads as many rows whatever the text's
+/// length.
+#[test]
+fn a_presence_write_reads_no_row_below_it() {
+    let reads = |n: usize| {
+        let mut w = Writer::new(ts(1 << 16), x(), 1);
+        let text = crate::ops::create(&mut w, &crate::testutil::TyView(Ty::Text), &s_(&"a".repeat(n))).unwrap();
+        let mut ix = Held::new(Counting { rows: MemRows::default(), reads: 0, writes: 0 });
+        ix.join(&body(0), &BodyWrites::of(&text, true), &[]).unwrap();
+        ix.rows.reads = 0;
+        let empty = Fragment::Seq(Seq::new(true, Meta { reset: None, w: Some(Stamp::new(ts(2 << 16), node(2), 1)) }, BTreeMap::new()));
+        ix.join(&body(1), &BodyWrites::of(&empty, true), &[]).unwrap();
+        ix.rows.reads
+    };
+    assert_eq!(reads(1_000), reads(10_000));
 }
 
 /// §4.8 When, Revival: a lasting register value `a` overwritten only by `b`, ending at 10, has

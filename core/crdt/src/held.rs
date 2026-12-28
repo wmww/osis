@@ -26,10 +26,15 @@
 //! A sequence element's position has its bucket before it, and its own writes (creation,
 //! position, flag, element reset) live in the bucket's row.
 //!
-//! A change (a body joining or leaving, `date_every`) reads each position's tops once and
-//! keeps the rows it writes (`Held::tops`, `Held::cells`), so a walk up a write's ancestors or
-//! across the kinds at its position reads rows only where a kind there was written after it: a
-//! join reads a few rows per write, whatever its depth and the writes held.
+//! A change (a body joining or leaving, `date_every`) reads each position's tops once
+//! (`Held::tops`), so a walk up a write's ancestors or across the kinds at its position reads
+//! rows only where a kind there was written after it: a join reads a few rows per write, whatever
+//! its depth and the writes held.
+//!
+//! **Why an index**: dating every body again by one pass over all of them costs, for the bodies
+//! of a register / a map / a text typed 20 edits a commit (release build): at 100 bodies
+//! 2 / 3 / 22 ms, at 1,000 24 / 34 / 225 ms, at 10,000 250 / 430 / 2,300 ms, for each write to an
+//! aspect that keeps history. A join into the kept rows costs 0.2 / 0.2 / 0.7 ms at every size.
 //!
 //! Lifetimes (§4.8: only a superseder lasting at least as long counts). A write lasts as long as
 //! the longest body holding it (`End`: its expiry, `None` lasting); each holder dates it at the
@@ -759,22 +764,12 @@ impl Tops {
     }
 }
 
-/// Stamps `(lo, hi)` of two writes of one kind at one position with none between (`lo` `None`:
-/// none below `hi`).
-type Gap = (Option<Stamp>, Stamp);
-
 /// A position's tops as a change reads and writes them (`Held::tops`).
 #[derive(Clone, Debug)]
 struct At {
     tops: Tops,
     /// Changed since read: written at `flush`.
     dirty: bool,
-    /// Nothing was held at or below it when read: its `W` rows are those the change wrote
-    /// (`Held::cells`).
-    fresh: bool,
-    /// Per kind and end, the gaps between its writes the change read, once its writes move no
-    /// key.
-    gaps: BTreeMap<(Kind, End), Vec<Gap>>,
 }
 
 /// A body's own writes: at points (with whether each wins in it), and per
@@ -818,8 +813,6 @@ pub struct Held<R: Rows> {
     revived: bool,
     /// The tops of the positions the change under way read, until `flush`.
     tops: Positions<At>,
-    /// The `W` rows the change under way wrote, by key (`None`: gone), until `flush`.
-    cells: BTreeMap<Vec<u8>, Option<Cell>>,
 }
 
 fn inv(b: &[u8]) -> Vec<u8> {
@@ -868,7 +861,7 @@ fn min_ts(a: Option<Ts>, b: Option<Ts>) -> Option<Ts> {
 
 impl<R: Rows> Held<R> {
     pub fn new(rows: R) -> Held<R> {
-        Held { rows, dated: BTreeMap::new(), moved: BTreeSet::new(), revived: false, tops: Positions::default(), cells: BTreeMap::new() }
+        Held { rows, dated: BTreeMap::new(), moved: BTreeSet::new(), revived: false, tops: Positions::default() }
     }
 
     /// Whether a write still held read again since the last call: a write with an end left the
@@ -932,22 +925,10 @@ impl<R: Rows> Held<R> {
     /// end of its kind there whose greatest is at or after `s` (its position's tops read first),
     /// none read at a fresh position.
     fn point(&mut self, pos: &[Step], kind: Kind, s: &Stamp) -> Result<Option<(End, Cell)>, R::Err> {
-        let at = self.at(pos)?;
-        let fresh = at.fresh;
-        let ends: Vec<End> = at.tops.own.range((kind, None)..).take_while(|x| x.0.0 == kind).filter(|x| x.1 >= s).map(|x| x.0.1).collect();
+        let ends: Vec<End> = self.at(pos)?.tops.own.range((kind, None)..).take_while(|x| x.0.0 == kind).filter(|x| x.1 >= s).map(|x| x.0.1).collect();
         for e in ends {
-            let key = point_key(pos, kind, e, s);
-            if let Some(c) = self.cells.get(&key) {
-                match c {
-                    Some(c) => return Ok(Some((e, c.clone()))),
-                    None => continue,
-                }
-            }
-            if fresh {
-                continue;
-            }
-            if let Some(c) = self.stored_cell(&key)? {
-                return Ok(Some((e, c)));
+            if let Some(b) = self.rows.get(&point_key(pos, kind, e, s))? {
+                return Ok(Some((e, Cell::decode(&b)?)));
             }
         }
         Ok(None)
@@ -955,31 +936,15 @@ impl<R: Rows> Held<R> {
 
     /// Whether a write of kind `kind` ending at `e` stamped `s` is held at point `pos`.
     fn point_in(&mut self, pos: &[Step], kind: Kind, e: End, s: &Stamp) -> Result<bool, R::Err> {
-        let key = point_key(pos, kind, e, s);
-        if let Some(c) = self.cells.get(&key) {
-            return Ok(c.is_some());
-        }
-        if self.at(pos)?.fresh {
-            return Ok(false);
-        }
-        Ok(self.stored_cell(&key)?.is_some())
+        Ok(self.rows.get(&point_key(pos, kind, e, s))?.is_some())
     }
 
-    fn stored_cell(&mut self, key: &[u8]) -> Result<Option<Cell>, R::Err> {
-        match self.rows.get(key)? {
-            Some(b) => Ok(Some(Cell::decode(&b)?)),
-            None => Ok(None),
-        }
-    }
-
-    /// Writes the write keyed `key` (`None`: gone), kept for the change's later reads.
+    /// Writes the write keyed `key` (`None`: gone).
     fn put_cell(&mut self, key: &[u8], c: Option<Cell>) -> Result<(), R::Err> {
         match &c {
-            Some(c) => self.rows.put(key, &c.encode())?,
-            None => self.rows.del(key)?,
+            Some(c) => self.rows.put(key, &c.encode()),
+            None => self.rows.del(key),
         }
-        self.cells.insert(key.to_vec(), c);
-        Ok(())
     }
 
     fn bucket(&mut self, pos: &[Step]) -> Result<Bucket, R::Err> {
@@ -1014,7 +979,6 @@ impl<R: Rows> Held<R> {
     /// Writes the tops the change moved and the `D` rows `redate` moved; the change's reads
     /// are forgotten.
     fn flush(&mut self) -> Result<(), R::Err> {
-        self.cells.clear();
         // in position order: the pages a store lays out may depend on the order of its writes,
         // and the map's order differs between processes
         let mut moved: Vec<(Pos, At)> = std::mem::take(&mut self.tops).into_iter().filter(|x| x.1.dirty).collect();
@@ -1046,18 +1010,11 @@ impl<R: Rows> Held<R> {
     /// The tops of `pos`, read once per change.
     fn at(&mut self, pos: &[Step]) -> Result<&mut At, R::Err> {
         if !self.tops.contains_key(pos) {
-            // below a fresh position, nothing was held either
-            let under_fresh = (0..pos.len()).rev().find_map(|n| self.tops.get(pos.get(..n).unwrap_or_default())).is_some_and(|a| a.fresh);
-            let tops = match under_fresh {
-                true => None,
-                false => self.rows.get(&pos_key(b'A', pos))?,
-            };
-            let tops = match tops {
+            let tops = match self.rows.get(&pos_key(b'A', pos))? {
                 Some(b) => Tops::decode(&b)?,
                 None => Tops::default(),
             };
-            let fresh = tops.all.is_none();
-            self.tops.insert(pos.to_vec(), At { tops, dirty: false, fresh, gaps: BTreeMap::new() });
+            self.tops.insert(pos.to_vec(), At { tops, dirty: false });
         }
         Ok(self.tops.get_mut(pos).ok_or(Corrupt("held writes: tops"))?)
     }
@@ -1199,35 +1156,20 @@ impl<R: Rows> Held<R> {
     fn pred(&mut self, pos: &[Step], k: Kind, e: End, before: Option<&Stamp>) -> Result<Option<Stamp>, R::Err> {
         let Some(top) = self.at(pos)?.tops.own.get(&(k, e)).cloned() else { return Ok(None) };
         let Some(before) = before.filter(|b| top >= **b) else { return Ok(Some(top)) };
-        let gaps = self.at(pos)?.gaps.get(&(k, e));
-        if let Some((lo, _)) = gaps.into_iter().flatten().find(|(lo, hi)| lo.as_ref().is_none_or(|l| l < before) && before <= hi) {
-            return Ok(lo.clone());
-        }
-        let lo = self.edge(pos, k, e, None, Some(before), true)?;
-        // `before` written by this change: held, with none between
-        if matches!(self.cells.get(&point_key(pos, k, e, before)), Some(Some(_))) {
-            self.at(pos)?.gaps.entry((k, e)).or_default().push((lo.clone(), before.clone()));
-        }
-        Ok(lo)
+        self.edge(pos, k, e, None, Some(before), true)
     }
 
     /// The least stamp of kind `k` ending at `e` at point `pos` above `after`: by its tops, read
     /// in the rows only where one of that kind and end there is stamped after `after`.
     fn succ(&mut self, pos: &[Step], k: Kind, e: End, after: &Stamp) -> Result<Option<Stamp>, R::Err> {
-        let at = self.at(pos)?;
-        if at.tops.own.get(&(k, e)).is_none_or(|t| t <= after) {
+        if self.at(pos)?.tops.own.get(&(k, e)).is_none_or(|t| t <= after) {
             return Ok(None);
-        }
-        let gaps = at.gaps.get(&(k, e));
-        if let Some((_, hi)) = gaps.into_iter().flatten().find(|(lo, hi)| lo.as_ref().is_none_or(|l| l <= after) && after < hi) {
-            return Ok(Some(hi.clone()));
         }
         self.edge(pos, k, e, Some(after), None, false)
     }
 
     /// The greatest (`back`) or least stamp of kind `k` ending at `e` at point `pos` above
-    /// `after` and below `before`: in the rows the change wrote at a fresh position, else in the
-    /// stored rows.
+    /// `after` and below `before`.
     fn edge(&mut self, pos: &[Step], k: Kind, e: End, after: Option<&Stamp>, before: Option<&Stamp>, back: bool) -> Result<Option<Stamp>, R::Err> {
         let prefix = class_key(pos, k, e);
         let from = match after {
@@ -1250,13 +1192,8 @@ impl<R: Rows> Held<R> {
         if from >= to {
             return Ok(None);
         }
-        let key = if self.tops.get(pos).is_some_and(|a| a.fresh) {
-            let mut written = self.cells.range::<[u8], _>((Bound::Included(&from[..]), Bound::Excluded(&to[..]))).filter(|x| x.1.is_some()).map(|x| x.0.clone());
-            if back { written.next_back() } else { written.next() }
-        } else {
-            let found = if back { self.rows.scan_back(&from, &to, 1)? } else { self.rows.scan(&from, &to, 1)? };
-            found.into_iter().next().map(|x| x.0)
-        };
+        let found = if back { self.rows.scan_back(&from, &to, 1)? } else { self.rows.scan(&from, &to, 1)? };
+        let key = found.into_iter().next().map(|x| x.0);
         match key {
             Some(key) => Ok(Some(Rd(key.get(prefix.len()..).unwrap_or_default()).stamp()?)),
             None => Ok(None),
@@ -1582,7 +1519,6 @@ impl<R: Rows> Held<R> {
     /// `date`: the deaths it moves are dated (else none is: `place`).
     fn change(&mut self, body: &Body, own: Own, join: bool, date: bool) -> Result<(), R::Err> {
         self.moved.insert(body.c);
-        self.tops.values_mut().for_each(|a| a.gaps.clear());
         let probes = if join || !date { Vec::new() } else { self.ending(body, &own)? };
         // the writes whose coming, going or end may move a death, each with the
         // longest end it had or has, and the positions whose tops they move
@@ -1591,11 +1527,6 @@ impl<R: Rows> Held<R> {
         let mut lowered: Vec<(Pos, Stamp)> = Vec::new();
         // the kinds and ends whose greatest write left a position
         let mut recount: BTreeSet<(Pos, Kind, End)> = BTreeSet::new();
-        // a write coming into a kind and end at a position and the one there below it (`gaps`),
-        // and the writes coming and going there
-        let mut read: Vec<((Pos, Kind, End), Gap)> = Vec::new();
-        let mut added: BTreeMap<(Pos, Kind, End), Vec<Stamp>> = BTreeMap::new();
-        let mut taken: BTreeMap<(Pos, Kind, End), Vec<Stamp>> = BTreeMap::new();
         let mut moved: BTreeSet<Moved> = BTreeSet::new();
         for (pos, kind, stamp, wins) in own.points {
             let (was, old) = match self.point(&pos, kind, &stamp)? {
@@ -1619,27 +1550,15 @@ impl<R: Rows> Held<R> {
                 && now != Some(e)
             {
                 self.put_cell(&point_key(&pos, kind, e, &stamp), None)?;
-                taken.entry((pos.clone(), kind, e)).or_default().push(stamp.clone());
                 if self.at(&pos)?.tops.own.get(&(kind, e)) == Some(&stamp) {
                     recount.insert((pos.clone(), kind, e));
                 }
             }
             if let Some(e) = now {
-                if was != Some(e) {
-                    // the one of its kind and end below it, for `pred`: its top there when it
-                    // comes above it, else read
-                    let top = self.at(&pos)?.tops.own.get(&(kind, e)).cloned();
-                    let lo = match &top {
-                        Some(t) if *t >= stamp => self.pred(&pos, kind, e, Some(&stamp))?,
-                        t => t.clone(),
-                    };
-                    read.push(((pos.clone(), kind, e), (lo, stamp.clone())));
-                    added.entry((pos.clone(), kind, e)).or_default().push(stamp.clone());
-                    if top.is_none_or(|t| t < stamp) {
-                        let at = self.at(&pos)?;
-                        at.tops.own.insert((kind, e), stamp.clone());
-                        at.dirty = true;
-                    }
+                let at = self.at(&pos)?;
+                if at.tops.own.get(&(kind, e)).is_none_or(|t| *t < stamp) {
+                    at.tops.own.insert((kind, e), stamp.clone());
+                    at.dirty = true;
                 }
                 self.put_cell(&point_key(&pos, kind, e, &stamp), Some(new.clone()))?;
             }
@@ -1658,15 +1577,6 @@ impl<R: Rows> Held<R> {
                 sources.push((Won { path: path_of(&pos), kind, stamp }, life));
             } else if new_end {
                 moved.insert(Moved::Point(pos, kind, stamp));
-            }
-        }
-        // a gap holding another write the change added, or below one it took, is none
-        for ((pos, k, e), (lo, hi)) in read {
-            let key = (pos, k, e);
-            let between = added.get(&key).into_iter().flatten().any(|x| lo.as_ref().is_none_or(|l| l < x) && x < &hi);
-            let lost = lo.as_ref().is_some_and(|l| taken.get(&key).into_iter().flatten().any(|x| x == l));
-            if !between && !lost {
-                self.at(&key.0)?.gaps.entry((k, e)).or_default().push((lo, hi));
             }
         }
         for (pos, kind, e) in recount {
@@ -1792,7 +1702,9 @@ impl<R: Rows> Held<R> {
         if is_point(&pos) {
             out.insert(Moved::Point(pos.clone(), s.kind, s.stamp.clone()));
         }
-        for q in self.below(&pos, floor.as_ref())? {
+        // only a write superseding those below its position moves their deaths
+        let down = can_supersede(s.kind, s.kind, false);
+        for q in if down { self.below(&pos, floor.as_ref())? } else { vec![pos.clone()] } {
             if q.last().and_then(Step::bucket).is_some() {
                 out.insert(Moved::Bucket(q));
                 continue;
