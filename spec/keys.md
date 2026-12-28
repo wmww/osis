@@ -45,7 +45,7 @@ A thing read only through its mint admin needs no seals: its key follows its min
   - D has a key record.
 - A thing minted with a key actor has a sealed key from its first commit, which holds its first key record.
 - While D is derived it has one current key per current key of M, derived from that key, the **base**, and D's tid (spec/crypto.md §3). It has no record, and no rotation of its own.
-- **Freezing**: a grant of read or above on a derived D records D's newest current derived key, in the grant's commit: its record, naming the base; a seal to the grantee and one to M, sealed to the base; and a history entry (§7). From then on that key is a key of D as any other. A grant without history (§8) on a derived D freezes too, and then rotates.
+- **Freezing**: a grant of read or above on a derived D records D's newest current derived key, in the grant's commit: its record, naming the base; a seal to the grantee and one to M, sealed to the base; and a history entry (§7). From then on that key is a key of D as any other. A grant without history (§8) freezes too, with no seal to its grantee, and rotates D in the same commit.
 
 ## 3. Seals
 A **seal** is one key of X sealed to one actor of X (bytes: spec/wire.md §7). `keys.0` or `secrets.0` names both in the clear, and `secrets.0` holds the sealed bytes.
