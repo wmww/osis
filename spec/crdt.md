@@ -406,7 +406,7 @@ A **snapshot**'s delta stands for an aspect's state (spec/history.md §5). Besid
 - **Absorbed** lists every commit-form commit whose writes in this aspect the writer has applied, and whose source occurs in the fragment or that the writer holds with a delta on the aspect: the commit ID, once, then its author's 24-byte tid.
 - **Absence**: a commit the tables do not name left no write in the fragment. A reader takes it for that, never for "not received". Neither table is a receipt (spec/validity.md §1.7): they serve covering (spec/history.md §5).
 - **Facts** holds one entry per `Commits` entry, in table order: what that commit's writes are judged by where its header is not held, by a purge (spec/history.md §8) and for purge on replace (spec/history.md §3).
-  - `by` is the `by` of the commit's delta on this aspect (spec/wire.md §4): its purge-by and whether it is purged on replace. Under `author_or_admin` the entry adds the commit's purge author (spec/history.md §2) where that is not its author, a session's tid or the tid its `Absorbed` entry names. A `Derived` source's entry is that of its underlying source's commit.
+  - `by` is the `by` of the commit's delta on this aspect (spec/wire.md §4): its purge-by and whether it is purged on replace. Under `author_or_admin` the entry adds the commit's author where the tables do not give it, as its session's tid or in its `Absorbed` entry. A `Derived` source's entry is that of its underlying source's commit.
   - Statements about one commit **join**: purged on replace where either says so; purge-by `writer` gives way to the other's; two equal ones stay; any other two give `admin`.
   - A writer states the join of what it holds stated of the commit: by its header, and by the `Facts` of every held valid snapshot of the aspect carrying its writes.
 - Bad input:
@@ -414,7 +414,7 @@ A **snapshot**'s delta stands for an aspect's state (spec/history.md §5). Besid
   - a `Frontiers` entry missing, repeated, out of order or naming a source of another kind;
   - a stamp whose ts is above the snapshot's own;
   - a `Facts` `by` that is none of spec/wire.md §4;
-  - a `Facts` purge author equal to the author or beside another purge-by than `author_or_admin`, or none there where `Absorbed` does not name the author, or two entries of one commit (a `Derived` source's and its origin's) stating otherwise.
+  - a `Facts` author that the tables give, or beside another purge-by than `author_or_admin`, or none there where the tables do not give it, or two entries of one commit (a `Derived` source's and its origin's) stating otherwise.
 
 **Values**: a snapshot's copy of a value never outlives the value. So an aspect with writes that expire takes several snapshots: one without an expiry, and one for each time writes end at.
 - **Without an expiry**, a snapshot carries its writer's state as it reads once every write with an end has ended: the join of the bodies the writer holds, each without the writes of a delta with an expiry, expired or not, those it holds only from snapshots with an expiry, and those gone at it (§4.7). A write whose delta's header it holds is judged by that delta; one a body without an expiry carries does not end. It carries the live content of every other delta, whatever its purge-by.

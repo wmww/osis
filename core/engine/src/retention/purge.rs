@@ -20,7 +20,7 @@ use std::sync::Arc;
 type Request = (CommitId, Arc<Header>);
 
 /// What a request judges a delta by (spec/history.md §8 Purge): its thing and aspect, its stamp
-/// (`ts` and own source), its purge author and purge-by, and whether it has writes of
+/// (`ts` and own source), its author and purge-by, and whether it has writes of
 /// its own. From the header where held (`of`), else for the copies held snapshots carry of a
 /// commit this node does not hold, from their `Facts` (`rejudge_carried`).
 #[derive(Clone, Debug)]
@@ -93,7 +93,7 @@ pub(crate) fn by_writing(core: &Core, items: &[PurgeItem], who: &Tid) -> bool {
 
 /// The authors of what `items` name who may purge it as that.
 pub(crate) fn authors(core: &Core, items: &[PurgeItem]) -> BTreeSet<Tid> {
-    facts_named(core, items).into_iter().filter_map(|f| f.purge_author).collect()
+    facts_named(core, items).into_iter().filter_map(|f| f.author).collect()
 }
 
 /// Whether commit `pc` (header `p`: a purge request or a snapshot) may purge
@@ -114,7 +114,7 @@ fn may_purge_t(core: &Core, p: &Header, pc: &CommitId, t: &Target) -> bool {
 
 /// The role a request (or a snapshot) holds on one `(thing, aspect)` it may drop
 /// deltas of, whatever the delta (spec/history.md §2): admin, write or none. Which deltas it
-/// lets it purge follows from the delta's purge-by and purge author alone (`gives`), so what
+/// lets it purge follows from the delta's purge-by and author alone (`gives`), so what
 /// it may purge moves only as this does: what the grades table follows (`Grades`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Grade(u8);
@@ -146,7 +146,7 @@ impl Grade {
 
     /// Whether it lets `who` purge a delta judged by `f`.
     fn gives(self, f: &osis_crdt::Fact, who: &Tid) -> bool {
-        self.0 & Grade::ADMIN != 0 || self.0 & Grade::WRITE != 0 && (f.by.writer() || f.purge_author == Some(*who))
+        self.0 & Grade::ADMIN != 0 || self.0 & Grade::WRITE != 0 && (f.by.writer() || f.author == Some(*who))
     }
 }
 
@@ -248,7 +248,7 @@ pub(crate) fn stands(core: &State, p: &Header, pc: &CommitId, a: &AspectEntry, c
 /// inputs only widen it.
 fn authors_could(core: &crate::engine::State, p: &Header, tid: &Tid, f: &osis_crdt::Fact) -> bool {
     let could = |r: Role| core.ix.held.ever(tid, r).contains(&p.author());
-    could(Role::Admin) || (f.by.writer() || f.purge_author == Some(p.author())) && could(Role::Write)
+    could(Role::Admin) || (f.by.writer() || f.author == Some(p.author())) && could(Role::Write)
 }
 
 /// Whether a request with header `p` names delta `a` of commit `c` (header `ch`), signed by ones
@@ -257,7 +257,7 @@ fn could_stand(core: &crate::engine::State, p: &Header, a: &AspectEntry, ch: &He
     names(p, a, ch, c) && authors_could(core, p, &a.tid, &super::snapshot::header_fact(ch.author(), a))
 }
 
-/// Whether snapshot `s` may stand for body `(tid, ak)` of `c`: its purge author may purge it
+/// Whether snapshot `s` may stand for body `(tid, ak)` of `c`: its author may purge it
 /// (`may_purge`; spec/history.md §2). Without it the snapshot still carries the body's live
 /// writes and leaves it may-hold, but no node drops it for this snapshot. Either class (a memory
 /// delta's purge-by is `writer`).

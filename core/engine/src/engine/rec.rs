@@ -184,7 +184,7 @@ impl Rec for Time {
     }
 }
 use osis_crdt::Fact;
-rec!(Fact { by, on_replace, purge_author });
+rec!(Fact { by, on_replace, author });
 use crate::engine::Point;
 use osis_perm::Grant;
 rec!(Point { ts, node, commit });

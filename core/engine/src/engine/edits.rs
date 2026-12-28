@@ -1,6 +1,6 @@
 //! Signal edits (spec/history.md §7 Signals). A durable signal's part naming `replaces` is an
 //! honored version of the named fire while that fire is listed, valid and unreplaced, by the same
-//! verified purge author, and sorts before it; the version then lists under the original.
+//! author, and sorts before it; the version then lists under the original.
 //!
 //! The rule, one derived state: `versions` is every valid claim (`index_commit`,
 //! `index_validity`); `originals` is every fire's place but the honored versions'. A claim's status
@@ -30,8 +30,8 @@ fn signal_parts(v: &View) -> impl Iterator<Item = (usize, &AspectView)> + '_ {
     v.aspects.iter().enumerate().filter(move |(_, a)| !v.memory && durable_signal(&a.ak))
 }
 
-/// The `versions` key of `v`'s claim at `a`, if any: keyed by its purge author (spec/history.md
-/// §7 Signals: the same verified purge author).
+/// The `versions` key of `v`'s claim at `a`, if any: keyed by its author (spec/history.md
+/// §7 Signals: the same author).
 fn claim(v: &View, a: &AspectView) -> Option<(Tid, Ak, CommitId, Tid)> {
     Some((a.tid, a.ak.clone(), a.replaces?, v.author))
 }
@@ -125,7 +125,7 @@ fn original(tx: &mut Tx<'_>, o: &CommitId, tid: &Tid, ak: &Ak) -> Result<bool> {
 }
 
 /// Puts claim `(ts, v)` where it belongs, the fold of its named commit judged as `fold` (`None`: it
-/// is no valid claim under a purge author's original, so it stands alone). Returns whether it moved.
+/// is no valid claim under an original of its author's, so it stands alone). Returns whether it moved.
 fn place(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, ts: Ts, v: &CommitId, fold: Option<(Ts, CommitId, bool)>) -> bool {
     let at = (ts, *v);
     let folds = fold.is_some_and(|(ots, o, ok)| ok && (ots, o) < at);
@@ -262,7 +262,7 @@ impl super::Engine {
         self.read(|tx| original(tx, &o, &tid, &ak))
     }
 
-    /// The valid claims naming `o` on `(tid, ak)` by `o`'s purge author, honored or not: what a purge of
+    /// The valid claims naming `o` on `(tid, ak)` by `o`'s author, honored or not: what a purge of
     /// `o` names besides it.
     pub fn claims_on(&self, tid: &Tid, ak: &Ak, o: &CommitId) -> Vec<CommitId> {
         let Some(author) = self.core.ix.commits.get(o).map(|m| m.view.author) else { return Vec::new() };

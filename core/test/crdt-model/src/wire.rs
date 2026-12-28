@@ -1223,7 +1223,7 @@ pub fn decode_snapshot(bytes: &[u8], cx: &mut Ctx) -> Result<(Frag, Vec<(Source,
         (Item::Bytes(n), sources, commits, f, fr) if n.len() == 16 => {
             cx.load_sources(sources)?;
             cx.load_commits(commits)?;
-            // one per commit entry: a `by` (spec/wire.md §4), `author_or_admin` with a purge author
+            // one per commit entry: a `by` (spec/wire.md §4), `author_or_admin` with an author
             // where not the author (not modeled)
             let by = |x: &Item, all: &[u64]| x.uint().is_ok_and(|c| all.contains(&c));
             let fact = |x: &Item| match x {

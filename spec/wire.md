@@ -343,7 +343,7 @@ Kinds 24-29, between a node and the clients of its API (spec/sync-transport.md Â
   | 31 | set role | `[target, actor, Opt(role), opts] -> []`, opts `[Opt(retain_copy), leave_adminless]`; main only |
   | 32 | leave | `[actor, target, opts] -> []`, opts as row 31; a client's session only for `actor` its client's thing (else code 3) |
   | 35 | make actor | `[tid] -> actor`: gives the thing an actor; main only |
-  | 37 | links | `[] -> [[link, target, role, Opt(until), single_use]*]`, link the link's thing; main only |
+  | 37 | links | `[] -> [[link, target, role, Opt(until), single_use]*]`, link its actor L; main only |
   | 38 | end link | `[link] -> []`; main only |
   | 39 | publish dial on | `[[tid*]] -> []`; main only |
   | 40 | rotate peer address | `[] -> []`; main only |

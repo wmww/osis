@@ -463,7 +463,6 @@ impl Engine {
 
     fn row(&mut self, c: &CommitId, shown: &dyn Fn(&mut Engine, &Tid) -> bool, budget: usize, itself: Option<(Tid, Ak)>) -> Result<Option<CommitRow>> {
         let Some(m) = self.core.ix.commits.get(c) else { return Ok(None) };
-        // its one purge author, in the clear
         let (kind, node, ts, received) = (m.view.kind, m.view.author, m.view.ts, m.received);
         let header = m.header.clone();
         let things: Vec<(usize, Tid, bool)> = m.view.aspects.iter().enumerate().map(|(ai, a)| (ai, a.tid, itself.as_ref().is_some_and(|(t, k)| *t == a.tid && *k == a.ak))).collect();

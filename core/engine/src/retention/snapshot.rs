@@ -610,10 +610,10 @@ pub(crate) fn frontiers_now(tx: &Tx<'_>, tid: &Tid, ak: &Ak) -> Frontiers {
     frontiers
 }
 
-/// What delta `a` of a commit whose purge author is `purge_author` is judged by, as a snapshot
+/// What delta `a` of a commit by `author` is judged by, as a snapshot
 /// carrying its writes states it (spec/crdt.md §8 `Facts`).
-pub(crate) fn header_fact(purge_author: Tid, a: &osis_commit::AspectEntry) -> osis_crdt::Fact {
-    osis_crdt::Fact::new(a.purge_by, purge_author, a.purge_on_replace)
+pub(crate) fn header_fact(author: Tid, a: &osis_commit::AspectEntry) -> osis_crdt::Fact {
+    osis_crdt::Fact::new(a.purge_by, author, a.purge_on_replace)
 }
 
 /// The carried commits `(ts, origin source)` whose writes `f` holds.

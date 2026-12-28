@@ -669,7 +669,7 @@ fn expired_undelete_hides_alike() {
 
 /// A snapshot of a set whose `n` elements each carry a write by a commit of their own: half
 /// commit-form commits (each its own `Sources` entry, `Absorbed` with its author, a `Facts`
-/// entry naming a purge author), half one session's commits (`Commits` entries), and `n`
+/// entry naming an author), half one session's commits (`Commits` entries), and `n`
 /// frontier-only sessions (`Sources` and `Frontiers` entries). The shape any writer reaches by
 /// writing `n` commits whose writes survive in one aspect.
 fn many_commits(n: u64) -> crate::Snapshot {
@@ -747,10 +747,10 @@ fn absorbed_names_a_commit_once() {
     assert!(e.to_string().contains("absorbed commit repeated"), "streamed: {e}");
 }
 
-/// §8 Facts: under `author_or_admin` a fact naming no purge author means the commit's author, so
-/// one of a commit-form commit `Absorbed` does not list is bad input.
+/// §8 Facts: under `author_or_admin` a fact names its commit's author where the tables do not, so one naming none for
+/// a commit-form commit `Absorbed` does not list is bad input.
 #[test]
-fn a_fact_of_a_commit_with_no_author_names_its_purge_author() {
+fn a_fact_of_a_commit_the_tables_give_no_author_names_it() {
     let mut s = many_commits(1);
     for ((_, src), f) in &mut s.facts {
         if let crate::SourceKind::Commit(c) = src.kind() {
@@ -762,7 +762,7 @@ fn a_fact_of_a_commit_with_no_author_names_its_purge_author() {
     let Value::List(mut items) = osis_base::decode(&root, &osis_base::Limits::DEFAULT).unwrap() else { panic!() };
     items[5] = Value::List(vec![]);
     let e = decode_snapshot(&osis_base::encode(&Value::List(items)), &scx(), &mut Interner::new(), None).unwrap_err();
-    assert!(e.to_string().contains("fact naming no purge author"), "{e}");
+    assert!(e.to_string().contains("fact naming no author"), "{e}");
 }
 
 /// §8: a root table pages as element arrays do: wherever it is cut, and each page linked once

@@ -5,7 +5,7 @@
 
 ## Properties
 - Data stays readable forever: nothing on the wire is reused, removed or given a new meaning in place.
-- A node reads everything but the items unknown to it, and stores and relays those, but in a permissions unit (§2).
+- A node reads everything but the items unknown to it, and stores and relays those, but in a key unit (§2).
 - There are no migrations and no agreement on who has upgraded.
 - These rules bind released formats only (spec/overview.md, Reading the spec: Pre-release).
 
@@ -24,7 +24,7 @@ Local storage, indexes, the node-to-node protocol (which negotiates its own vers
   - A **commit** is parked whole, and pending (spec/commits.md §4).
   - A **blob** of an unknown framing version (spec/wire.md §5) is stored and relayed as a durable blob with no expiry.
   - A role aspect's value the node cannot type (an unknown role case) counts as not received, and what depends on it stays pending.
-- **In a permissions unit** nothing is parked: anyone who knows an actor's tid may bring an entry, so a node takes only what it can read and judge (spec/sync-store.md §3). So a node that hears of an actor by older builds alone judges it without the role commits they cannot read, until it meets a build that reads them.
+- **In a key unit** nothing is parked: anyone who knows an actor's tid may bring an entry, so a node takes only what it can read and judge (spec/sync-store.md §3). One it cannot read counts as never received, and is asked for again on a later connection. So a node judges such an actor by the keys it knew before, until its build reads the newer ones.
 - Malformed data (non-canonical bytes, out-of-range indices, a violated grammar rule) is bad input and MUST be rejected, never parked.
 
 ## 3. Schemas and AKs

@@ -111,18 +111,18 @@ pub struct Snapshot {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Fact {
     pub by: osis_base::PurgeBy,
-    /// Set exactly under `author_or_admin`, which alone reads it.
-    pub purge_author: Option<Tid>,
+    /// The commit's: set exactly under `author_or_admin`, which alone reads it.
+    pub author: Option<Tid>,
     /// Purged on replace (spec/history.md §3).
     pub on_replace: bool,
 }
 
 impl Fact {
     /// Purgeable by admins alone, kept when replaced.
-    pub const ADMIN: Fact = Fact { by: osis_base::PurgeBy::Admin, purge_author: None, on_replace: false };
+    pub const ADMIN: Fact = Fact { by: osis_base::PurgeBy::Admin, author: None, on_replace: false };
 
-    pub fn new(by: osis_base::PurgeBy, purge_author: Tid, on_replace: bool) -> Fact {
-        Fact { by, purge_author: (by == osis_base::PurgeBy::AuthorOrAdmin).then_some(purge_author), on_replace }
+    pub fn new(by: osis_base::PurgeBy, author: Tid, on_replace: bool) -> Fact {
+        Fact { by, author: (by == osis_base::PurgeBy::AuthorOrAdmin).then_some(author), on_replace }
     }
 
     /// Both statements: purged on replace where either says so, purgeable only by whom both let.
@@ -133,7 +133,7 @@ impl Fact {
         let who = match (self.by, o.by) {
             (Writer, _) => o,
             (_, Writer) => self,
-            _ if (self.by, self.purge_author) == (o.by, o.purge_author) => self,
+            _ if (self.by, self.author) == (o.by, o.author) => self,
             _ => Fact::ADMIN,
         };
         Fact { on_replace: self.on_replace || o.on_replace, ..who }
@@ -398,9 +398,9 @@ impl<'p> Enc<'p> {
         self.put_table(out, self.commits.len(), |enc, i, out| {
             let Some(c) = enc.commits.get(i) else { return };
             let src = fact_source(&c.src);
-            let author = author_of(&src, absorbed);
+            let implied = author_of(&src, absorbed);
             let f = facts.get(&(c.ts, src)).copied().unwrap_or(Fact::ADMIN);
-            match f.purge_author.filter(|a| Some(*a) != author) {
+            match f.author.filter(|a| Some(*a) != implied) {
                 None => put_uint(out, f.by.to_wire(f.on_replace)),
                 Some(a) => {
                     put_array(out, 2);
@@ -804,22 +804,22 @@ impl<'a> Dec<'a> {
     /// states otherwise than another of its commit (a `Derived` source's entry and its origin's).
     pub(crate) fn add_fact(&self, k: usize, f: Item, absorbed: &BTreeMap<CommitId, Tid>, out: &mut Facts) -> Result<(), Error> {
         let c = self.commits.get(k).ok_or(Error::Malformed("facts not one per commit entry"))?;
-        let (by, purge_author) = match f.as_list().map(List::tuple) {
+        let (by, stated) = match f.as_list().map(List::tuple) {
             Some(Some([by, a])) if a.as_tid().is_some() => (as_uint(by)?, a.as_tid()),
             Some(_) => return Err(Error::Malformed("fact")),
             None => (as_uint(f)?, None),
         };
         let (by, on_replace) = osis_base::PurgeBy::from_wire(by).ok_or(Error::Malformed("fact class"))?;
         let src = fact_source(&c.src);
-        let author = author_of(&src, absorbed);
-        if purge_author.is_some() && (purge_author == author || by != osis_base::PurgeBy::AuthorOrAdmin) {
-            return Err(Error::Malformed("fact naming a purge author that is its commit's author or unread"));
+        let implied = author_of(&src, absorbed);
+        if stated.is_some() && (stated == implied || by != osis_base::PurgeBy::AuthorOrAdmin) {
+            return Err(Error::Malformed("fact naming an author the tables give or nothing reads"));
         }
-        let purge_author = match by {
-            osis_base::PurgeBy::AuthorOrAdmin => Some(purge_author.or(author).ok_or(Error::Malformed("fact naming no purge author"))?),
+        let author = match by {
+            osis_base::PurgeBy::AuthorOrAdmin => Some(stated.or(implied).ok_or(Error::Malformed("fact naming no author"))?),
             _ => None,
         };
-        let fact = Fact { by, purge_author, on_replace };
+        let fact = Fact { by, author, on_replace };
         if out.insert((c.ts, src), fact).is_some_and(|f| f != fact) {
             return Err(Error::Malformed("two facts of one commit"));
         }

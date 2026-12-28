@@ -371,8 +371,8 @@ pub struct Indexes {
     /// The places listing walks on a durable signal: every fire but the honored versions, valid
     /// or not (`edits`, persisted).
     pub originals: Sole<edits::Folding, JSetMap<(Tid, Ak), (Ts, CommitId)>>,
-    /// A durable signal's valid parts claiming `replaces`, per (thing, aspect, named commit, purge author):
-    /// (`ts`, version). Forged claims are keyed under another purge author and are never read (`edits`).
+    /// A durable signal's valid parts claiming `replaces`, per (thing, aspect, named commit, author):
+    /// (`ts`, version). Forged claims are keyed under another author and are never read (`edits`).
     pub versions: Sole<edits::Folding, JSetMap<(Tid, Ak, CommitId, Tid), (Ts, CommitId)>>,
     /// Snapshots held per aspect, with their frontiers and `Absorbed`: the bodies
     /// carrying a write besides its own (spec/history.md §5).
@@ -417,8 +417,7 @@ pub struct Indexes {
     pub listing_told: listing::Told,
     /// The pending commits by what their found verdicts await (`apply::pend::Await`).
     pub awaits: Sole<crate::apply::pend::Finding, JSetMap<crate::apply::pend::Await, CommitId>> = apart,
-    /// Pending commits per thing they need held (`retention::needed`): its author (and
-    /// purge author where it differs, from the header), as a held commit's, and the thing whose record
+    /// Pending commits per thing they need held (`retention::needed`): its author, as a held commit's, and the thing whose record
     /// or chain it awaits (`apply::pend::Found::needs`).
     pub pend_by: Sole<crate::apply::pend::Finding, JSetMap<Tid, CommitId>> = apart,
     /// The pending commits by each thing they write on (`pend::Found::on`).

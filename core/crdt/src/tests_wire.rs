@@ -338,14 +338,14 @@ fn snap_ok(b: &[u8], cx: &DeltaCtx) -> bool {
     decode_snapshot(b, cx, &mut Interner::new(), None).is_ok()
 }
 
-/// §8 Facts: a fact names a purge author under `author_or_admin` alone, and never its commit's
-/// author (node 1's session here).
+/// §8 Facts: a fact names an author under `author_or_admin` alone, and never the one the tables
+/// give (node 1's session here).
 #[test]
-fn a_fact_naming_a_purge_author_it_implies_or_never_reads_is_bad_input() {
+fn a_fact_naming_an_author_it_implies_or_never_reads_is_bad_input() {
     let reg = l(vec![i(0), l(vec![i(1)]), i(1), i(7)]);
     for (by, a, ok) in [(2, 7, true), (6, 7, true), (2, 1, false), (1, 7, false), (3, 7, false), (5, 7, false)] {
         let (b, cx) = snap_facts(vec![], vec![], reg.clone(), Some(l(vec![l(vec![i(by), Value::Bytes(tid(a).as_bytes().to_vec())])])));
-        assert_eq!(snap_ok(&b, &cx), ok, "by {by}, purge author {a}");
+        assert_eq!(snap_ok(&b, &cx), ok, "by {by}, author {a}");
     }
 }
 

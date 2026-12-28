@@ -42,15 +42,16 @@ In the order in which the principles build.
 | spec/crdt.md | one merge rule: the later stamp wins and a reset prunes older writes; join is a lattice |
 | spec/commits.md | a commit is one signed, atomic set of deltas, each judged alone |
 | spec/history.md | a body drops only as covered, by expiry, by purge or as invalid, or with its thing at release |
-| spec/permissions.md | a role reaches only along stated paths of grants |
+| spec/permissions.md | a thing says who may do what with it, by grants to actors, and nothing else does |
+| spec/actors.md | a thing has grants, an actor has keys; whoever judges a commit sees the actor's keys and nothing behind them |
 | spec/validity.md | a part stands by its reasons: what it rests on was given by something that stands, and nothing that stands has taken it away |
 | spec/keys.md | a thing has one read key at a time, sealed to every actor that reads it; a writer replaces it wherever adding seals cannot bring it to what the grants ask |
 | spec/crypto.md | suite 1 fixes every algorithm and derivation |
-| spec/links.md | a link is a thing actor K granted on the target and a key actor L holding a role on K; redeeming is a may-grant grant by L |
+| spec/links.md | a link is an actor L granted on the target with may-grant, whose keys come of the seed in the link's text; redeeming is a may-grant grant by L |
 | spec/sync.md | how sync goes, its words, and what every node does alike |
 | spec/sync-set.md | a node holds exactly its node closure |
 | spec/sync-store.md | a unit is synced under its thing's address; a node that cannot read it takes from a writer what the writer signs, judged by the thing's grants as it holds it now |
-| spec/sync-opens.md | a peer is served a thing as its grants, as the serving node holds them, give the key actors the peer proved on this connection |
+| spec/sync-opens.md | each side of a connection is one actor; a peer is served a thing as the grants the serving node holds give the actor it showed |
 | spec/sync-judgement.md | a reader's store holds what its own judgement says a unit needs; a body leaves it only for a reason every node holding it sees after one exchange |
 | spec/sync-compaction.md | how covering snapshots are made and what they drop; ephemeral commits |
 | spec/sync-streams.md | each open unit is pulled from each peer by one stream; a gap is repaired by reading again |
@@ -63,7 +64,7 @@ An index: a few words for each term used outside the file that defines it, and w
 
 ### Data and merging
 - **AK**: an aspect's key; its **markers** say whether it is admin-only (`^`), ephemeral (`+`), a signal (`~`) (spec/data-model.md §2).
-- **Creation record**: what a thing's tid hashes: its mint admin, a nonce (spec/data-model.md §1).
+- **Creation record**: what a tid hashes: a thing's mint admin and a nonce, or an actor's first key set (spec/data-model.md §1).
 - **Dead** write: one superseded by writes lasting at least as long (spec/crdt.md §4.8). **Gone** write: one removed by expiry or purge, as if never held (spec/crdt.md §4.7).
 - **Dedup secret**: a thing's key for keyed content hashes (spec/data-model.md §7, spec/crypto.md §3).
 - **Dot**: a write's identity, its **source** (who wrote it) and a counter (spec/crdt.md §2.1). **Stamp**: a write's place in the order, a timestamp and a dot (spec/crdt.md §2.2). **Delta stamp**: the stamp of a delta's resets and register writes (spec/crdt.md §2.3).
@@ -71,15 +72,15 @@ An index: a few words for each term used outside the file that defines it, and w
 - **Link** in a value: what reads a large value's chunk tree (spec/data-model.md §6).
 - **Live**: a map entry or sequence element that shows (spec/crdt.md §1, §5.6, §5.7).
 - **Reset**: a write that prunes older writes below it (spec/crdt.md §1).
-- **Role aspects**: `roles.0`, `keys.0`, `secrets.0`, `actor.0` (spec/data-model.md §9). **Role parts**: deltas on them.
 - **Tag**: a thing with `holds.0` and `tag.0`, tagging what it holds (spec/data-model.md §8).
 - **Un-merge**: recomputing a state without the writes of invalid deltas (spec/crdt.md §4.6).
 - **Write**: the smallest unit of authorship, carrying a stamp (spec/crdt.md §1).
+- **Role aspects**: those that hold grants, keys, seeds, successions and vouches (spec/data-model.md §9). **Role parts**: deltas on them.
 
 ### Commits and history
 - **Accessible history**, or **in history**: the valid deltas that every setting since they were made keeps, the current value's among them; **out of history** once not, for good (spec/history.md §3).
-- **Author** of a commit: the thing it is signed as (spec/commits.md §1).
-- **Basis** of a role commit: the role commits of its thing its writer held; the **ends** it **rests on**, those that take a grant down or close the thing, and whether each **stands** in a reading (spec/commits.md §2).
+- **Author** of a commit: the actor whose keys sign it (spec/actors.md §4). **Inner author**: who wrote it one step behind the author, told to those behind that one alone (spec/commits.md §1 Inner author).
+- **Basis** of a role commit: the role commits of its thing its writer held; the **ends** it **rests on**, those that take a grant down or destroy the thing, and whether each **stands** in a reading (spec/commits.md §2).
 - **Body**: a commit's blob, its held deltas each in its thing's section (spec/history.md §1).
 - **Carrier**: what keeps a pending commit stored, such as an entry (spec/commits.md §4 Pending storage).
 - **Covered**: said of a body a valid snapshot stands in for (spec/history.md §5).
@@ -92,34 +93,36 @@ An index: a few words for each term used outside the file that defines it, and w
 - **Live write** of a body: one of its writes the node's state still holds (spec/history.md §1).
 - **Parked**: not yet received, because this build cannot interpret it (spec/versioning.md §2).
 - **Pending** commit: one that cannot be judged yet; a part alone **waits** (spec/commits.md §4). **Unjudgeable**: one, or a part, whose evidence has not arrived (spec/commits.md §4).
-- **Purge-by**, **purge author**: who may purge a delta, and the one author a commit names for that (spec/history.md §2).
+- **Purge-by**: who may purge a delta (spec/history.md §2).
 - **Purge on replace**: a replaced body dropped as soon as a valid snapshot covers it (spec/history.md §4).
 - **Relay-only** commit: one of ephemeral signals, delivered and never held (spec/commits.md §2).
 - **Replaced** body: one holding a dead write (spec/history.md §1).
 - **Setting**: a thing's retention rules (spec/history.md §3).
 - **Snapshot**: a commit whose deltas stand for aspects' states (spec/commits.md §2, spec/crdt.md §8).
 
+### Actors
+- **Actor**: a tid whose creation record holds its first **key set**: a key for each **level**, admin, write and read (spec/actors.md §1).
+- **Authored**: said of a commit that a node takes to be its author's (spec/actors.md §4). One that is not is **hidden** (spec/actors.md §4.3).
+- **Behind** an actor: those with a role on the thing whose actor it is (spec/actors.md §6).
+- **Key unit**: an actor's creation record and successions, in the open (spec/actors.md §1).
+- **Seed** of an actor's key: what it is made of, sealed on the thing behind the actor to those with the role of its level (spec/actors.md §7).
+- **Succession**: a commit that gives an actor new keys in place of some; **rivals**: those that replace the same ones (spec/actors.md §2, §3).
+- **Word**: what a role commit says for another commit against a lowering or a succession; a **vouch** holds words alone (spec/actors.md §5).
+
 ### Permissions and validity
-- **Close**, **making**: a thing's end as an actor, at its destruction or its un-making, and when it becomes one (spec/permissions.md §1.5).
-- **Cut**: a lowering that leaves a hop of a delta's path below the role the delta needs (spec/validity.md §2.1).
-- **Effective role**: the best role an actor holds on a thing along any path of grants (spec/permissions.md §1.7).
-- **Evidence** of a commit: the role commits a node needs to judge its path (spec/validity.md §3).
+- **Cut**: a lowering that leaves a delta's author less than the role the delta needs (spec/validity.md §2.1).
+- **Evidence** of a commit: what a node needs to judge it (spec/validity.md §3).
 - **Grant write**: a write granting, changing or revoking a grant (spec/permissions.md §2.1), of three kinds: **explicit**, **self-revoke**, **may-grant grant** (spec/permissions.md §2.3).
-- **Grant-class part**: a grant write or a part closing a thing; an **act** is what one gives or takes (spec/validity.md §1.1).
-- **Key hop**: the grant by which a key actor signs as a thing, the first hop of a path (spec/permissions.md §1.2).
-- **List** of a lowering: the commits its writer had received that rest on the hops it lowers (spec/validity.md §1.7).
-- **Lowering**: a grant write with a list, no self-revoke, giving below admin at its `ts` (spec/validity.md §1.1).
+- **Act**: what a grant write gives, or what it takes (spec/validity.md §1.1).
+- **List** of a lowering: the commits its writer had received that rest on the grants it lowers (spec/validity.md §1.7).
+- **Lowering**: a grant write with a list, no self-revoke, that leaves less than admin (spec/validity.md §1.1).
 - **May-grant**: a grant's flag letting its actor add actors up to its role (spec/permissions.md §2.2).
-- **Mint admin**: the admin a thing's creation record names. Its grant is the **record grant**; the mint admins upward are the **record chain** (spec/permissions.md §1.3).
+- **Mint admin**: the admin a thing's creation record names. Its grant is the **record grant** (spec/permissions.md §1.3).
 - **Own cover**: a snapshot a lowering's writer makes so its list can name commits it forgot (spec/validity.md §1.7).
-- **Own things**: the things a node's key actors hold grants on; it signs only as them (spec/permissions.md §1.1).
-- **Path**: the things a commit writes a thing along, from the thing it is signed as (spec/permissions.md §1.4). A `Split` header seals each thing's under its **path key** (spec/commits.md §1 One path, spec/crypto.md §4 Path entry).
-- **Word**: what keeps an act from a lowering of what it rests on: the lowering's list names it, or a **vouch** does, a role commit of another who had received it (spec/validity.md §1.7).
-- **Rests on**: what a part depends on: each grant of its stated path (spec/validity.md §1.1).
+- **Rests on**: what a part depends on: its author's grant on its thing (spec/validity.md §1.1).
 - **Role timeline**: what each grant gives at every point; what a thing's **grants** give now is its end (spec/validity.md §1.6).
 - **Stands**, **falls**, **strikes**: whether an act counts, and what takes it (spec/validity.md §1.4). A part **applies** where an act of it stands (§1.6 there); a delta that counts is **valid** (§2.1 there).
-- **Well formed**: said of a part whose path and marks are as they must be; any other counts for nothing (spec/permissions.md §1.4).
-- **Fork**, **side**, **trust set**: revokes that take each other's ground in a loop, what a node reads of one, and the takings it trusts (spec/validity.md §5).
+- **Fork**, **side**, **trust set**: revokes that take each other's ground in a loop, what a node reads of one, and the takings and successions it trusts (spec/validity.md §5).
 
 ### Keys
 - **Counts**: said of a key a commit of which stands in the node's reading (spec/keys.md §14); **frozen**: of one that cannot be judged yet.
@@ -133,7 +136,7 @@ An index: a few words for each term used outside the file that defines it, and w
 - **Passing on**: when a node may encrypt another's content under a key (spec/keys.md §10).
 - **Re-seal**: adding the seal a reading actor lacks (spec/keys.md §6).
 - **Roles secret**: what opens the other things' role commits a unit carries, and no content (spec/crypto.md §3).
-- **Seal**: a read key sealed to one actor (spec/keys.md §3). **Sealing key**: the key pair derived from a thing's read key, to which other things' keys are sealed for it (spec/keys.md §1).
+- **Seal**: a read key sealed to one actor, to its current keys for read together (spec/keys.md §3).
 - **Spent** key: one whose record and seals nothing needs (spec/keys.md §9).
 
 ### Nodes and sync
@@ -145,13 +148,14 @@ An index: a few words for each term used outside the file that defines it, and w
 - **Dialable key**: a node's P2P transport key, published in its `dial.0` entries (spec/sync-transport.md §1). **Transport key**: the key the transport authenticated for a side of a connection (spec/wire.md §11.1).
 - **Entry**: a blob held under a unit in a node's store; to **log** one is to write it there (spec/sync.md §1).
 - **Known**: the entries a node knows a source holds, each a **row** (spec/sync-judgement.md §4).
-- **Link's thing**, **joiner**, **redeem**: a shareable grant's actor, and its use (spec/links.md §1, §2). **Locator**: a link holding no secret (spec/links.md §5).
-- **Main session**, **client session**: a session acting as the node, and one acting as a client thing by a bearer secret (spec/sync-transport.md §6).
+- **Joiner**, **redeem**: who takes up a link, and how (spec/links.md §2, §3). **Locator**: a link holding no secret (spec/links.md §5).
+- **Main session**, **client session**: a session acting as the node, and one acting as the actor of a client's thing by a bearer secret (spec/sync-transport.md §6).
 - **Must-hold**, **may-hold**, **must-not-hold**: a node's judgement of each body at a unit (spec/sync-judgement.md §3).
 - **Node closure**: what a node holds, reached from its **node root** by strongs (spec/sync-set.md §1, §2). **Release**: dropping a thing that left it (spec/sync-set.md §3).
 - **Node log**, **cursor**, **incarnation**: a store's one sequence of entry events, a sealed position in it, and its run since a store start (spec/sync-streams.md §3).
-- **Permissions unit** of an actor: its grants and public keys, in the open; the actors a thing **reaches**: those it is judged by (spec/sync-judgement.md §2).
-- **Proof**: what shows that a peer holds a key actor: a signature over the connection (spec/sync-opens.md §2).
+- **Names**: the actors whose key units a node syncs beside a thing (spec/sync-judgement.md §2).
+- **Node name**: what a node goes by as one of its actors (spec/sync-opens.md §2).
+- **Proof**: what shows that a peer acts as an actor: signatures by its keys over the connection (spec/sync-opens.md §2).
 - **Reading** of a store: who may hold a role on some side of the forks it holds (spec/sync-store.md §3).
 - **Record** of a pair: what a node keeps of a peer between connections (spec/sync-opens.md §5).
 - **Role entry**: an entry open to every node holding its unit (spec/sync-store.md §2).
@@ -161,6 +165,6 @@ An index: a few words for each term used outside the file that defines it, and w
 - **Stamp** of an entry: a writer's signature that a store takes it on (spec/sync-store.md §4).
 - **Stranded**: a node whose role is read and that opens no current key (spec/sync-status.md §4).
 - **Sync set**: the units a node syncs (spec/sync-set.md §2).
-- **Unit**: what nodes sync under one name, a **thing unit**, a **kept unit** or a **permissions unit** (spec/sync.md §1, spec/sync-set.md §2).
+- **Unit**: what nodes sync under one name, a **thing unit**, a **kept unit** or a **key unit** (spec/sync.md §1, spec/sync-set.md §2).
 - **Want**: whether an announced row's entry is taken (spec/sync-judgement.md §4). **Wanted** thing: one a node needs whose grants it does not hold (spec/sync-opens.md §4).
 - **Writer** of a unit: a node whose role on its thing is write or above (spec/sync.md §1).
