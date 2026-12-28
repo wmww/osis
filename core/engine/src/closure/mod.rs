@@ -25,7 +25,7 @@ use osis_base::{Actor, RefKind, Role, Tid};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
-crate::engine::group::derived! {
+crate::engine::declare::derived! {
 /// What follows the node closure: the sync set and its rows.
 pub(crate) struct Kept {
     /// `Engine::sync_unit` per thing.

@@ -350,7 +350,7 @@ fn a_fact_naming_a_purge_author_it_implies_or_never_reads_is_bad_input() {
 }
 
 /// §8 Facts: statements join as a lattice, so the join of several states no less than each, in any
-/// order and grouping.
+/// order and layout.
 #[test]
 fn facts_join_as_a_lattice() {
     use osis_base::PurgeBy::{Admin, AuthorOrAdmin, Writer};

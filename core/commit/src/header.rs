@@ -366,7 +366,7 @@ pub struct Header {
     pub ts: Ts,
     pub form: Form,
     pub aspects: Vec<AspectEntry>,
-    /// What a role commit says besides, in its one aspect group (spec/wire.md §4 `Role`); none in
+    /// What a role commit says besides, in its one aspect list (spec/wire.md §4 `Role`); none in
     /// any other, nor while its aspect list is not resolved.
     pub role: Option<RoleHead>,
     pub purge: Vec<PurgeItem>,
@@ -391,7 +391,7 @@ fn put_tid_bytes(out: &mut Vec<u8>, t: &Tid) {
     put_bytes(out, t.as_bytes());
 }
 
-/// An aspect's seven items on the wire, inside its thing's group: its fields but its tid.
+/// An aspect's seven items on the wire, inside its thing's list: its fields but its tid.
 fn put_aspect(out: &mut Vec<u8>, a: &AspectEntry) {
     put_text(out, a.ak.as_str());
     put_uint(out, a.lo);
@@ -454,10 +454,10 @@ impl Header {
     fn put_list(&self, out: &mut Vec<u8>, f: ListField) -> bool {
         match f {
             ListField::Aspects => {
-                // `[Group+]`, `Group := [tid, Role?, (seven items per aspect)+]`: one per thing
-                let groups: Vec<&[AspectEntry]> = self.aspects.chunk_by(|a, b| a.tid == b.tid).collect();
-                put_array(out, groups.len());
-                for g in groups {
+                // `[ThingParts+]`, `ThingParts := [tid, Role?, (seven items per aspect)+]`: one per thing
+                let things: Vec<&[AspectEntry]> = self.aspects.chunk_by(|a, b| a.tid == b.tid).collect();
+                put_array(out, things.len());
+                for g in things {
                     let Some(first) = g.first() else { continue };
                     put_array(out, 1 + usize::from(self.role.is_some()) + ASPECT_ITEMS * g.len());
                     put_tid_bytes(out, &first.tid);
@@ -630,7 +630,7 @@ impl Signed {
 
 // About the fewest bytes an item takes: what a list reserves for by its count, so a count the bytes
 // cannot pay for reserves nothing. A wrong value only costs a reallocation.
-const MIN_GROUP: usize = 58;
+const MIN_THING_PARTS: usize = 58;
 const MIN_PURGE: usize = 20;
 const MIN_ID: usize = 33;
 const MIN_ACTOR: usize = 16;
@@ -665,17 +665,17 @@ fn read_purge_by(r: &mut Reader<'_>) -> Result<(PurgeBy, bool), Error> {
     PurgeBy::from_wire(r.uint()?).ok_or(Error::Malformed("purge-by class"))
 }
 
-/// Items per aspect in a group (spec/wire.md §4 `Group`).
+/// Items per aspect in a thing's list (spec/wire.md §4 `ThingParts`).
 const ASPECT_ITEMS: usize = 7;
 
-/// A thing's group of wire aspects `[tid, Role?, (ak, lo, hi, by, expires, hash, replaces)+]`, its
+/// A thing's list of wire aspects `[tid, Role?, (ak, lo, hi, by, expires, hash, replaces)+]`, its
 /// `Role` there in a role commit's alone: the aspects strictly ascending by `ak` (`aspect_order`).
-fn read_group(r: &mut Reader<'_>, role: bool) -> Result<(Tid, Option<RoleHead>, Vec<AspectEntry>), Error> {
+fn read_thing_parts(r: &mut Reader<'_>, role: bool) -> Result<(Tid, Option<RoleHead>, Vec<AspectEntry>), Error> {
     let n = r.array()?;
     let head = 1 + usize::from(role);
     let count = match n.checked_sub(head) {
         Some(x) if x > 0 && x % ASPECT_ITEMS == 0 => x / ASPECT_ITEMS,
-        _ => return Err(Error::Malformed("aspect group arity")),
+        _ => return Err(Error::Malformed("a thing's aspects arity")),
     };
     let tid = read_tid(r)?;
     let says = role.then(|| RoleHead::read(r)).transpose()?;
@@ -692,22 +692,22 @@ fn read_group(r: &mut Reader<'_>, role: bool) -> Result<(Tid, Option<RoleHead>, 
     Ok((tid, says, aspects))
 }
 
-/// The groups of an aspect list, by tid strictly ascending (as `read_items` holds other lists'
-/// items by their bytes, which a group's length head would order instead): a repeated chunk of the
+/// The things of an aspect list, by tid strictly ascending (as `read_items` holds other lists'
+/// items by their bytes, which a thing's length head would order instead): a repeated chunk of the
 /// list ends the read where it starts.
-/// With what a role commit says in its one group.
-fn read_groups(r: &mut Reader<'_>, role: bool) -> Result<(Vec<AspectEntry>, Option<RoleHead>), Error> {
+/// With what a role commit says on its one thing.
+fn read_things(r: &mut Reader<'_>, role: bool) -> Result<(Vec<AspectEntry>, Option<RoleHead>), Error> {
     let n = r.array()?;
     if role && n != 1 {
         return Err(Error::Malformed("a role commit of other than one thing"));
     }
-    let mut out = Vec::with_capacity(n.min(r.remaining() / MIN_GROUP));
+    let mut out = Vec::with_capacity(n.min(r.remaining() / MIN_THING_PARTS));
     let mut says = None;
     let mut prev: Option<Tid> = None;
     for _ in 0..n {
-        let (tid, s, aspects) = read_group(r, role)?;
+        let (tid, s, aspects) = read_thing_parts(r, role)?;
         if prev.is_some_and(|p| p >= tid) {
-            return Err(Error::Malformed("aspect groups not sorted and distinct"));
+            return Err(Error::Malformed("things not sorted and distinct"));
         }
         prev = Some(tid);
         out.extend(aspects);
@@ -793,7 +793,7 @@ impl Header {
         }
         let r = &mut Reader::new(bytes);
         match f {
-            ListField::Aspects => (self.aspects, self.role) = read_groups(r, self.kind.is_role())?,
+            ListField::Aspects => (self.aspects, self.role) = read_things(r, self.kind.is_role())?,
             ListField::Purge => self.purge = read_items(r, MIN_PURGE, read_purge)?,
             ListField::Frontier => {}
         }

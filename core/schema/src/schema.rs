@@ -242,7 +242,7 @@ impl Schema {
         out
     }
 
-    /// A reference to a type of its own recursive group must pass the referencing definition's
+    /// A reference to a type of its own recursive set of types must pass the referencing definition's
     /// parameters unchanged (regular recursion); otherwise expansion never repeats an instance.
     fn irregular_recursion(&self) -> Vec<(String, String)> {
         let edges: BTreeMap<&str, Vec<&str>> = self

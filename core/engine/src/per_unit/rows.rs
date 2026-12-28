@@ -11,7 +11,7 @@ use osis_base::{CommitId, Tid};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-crate::engine::group::derived! {
+crate::engine::declare::derived! {
 pub(crate) struct Rows {
     /// `Engine::body_units` per commit.
     units: Cutoff<CommitId, Arc<BTreeSet<Unit>>> = "units: of a commit",

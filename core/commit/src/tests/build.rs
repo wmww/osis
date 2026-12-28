@@ -207,7 +207,7 @@ fn mixed() -> CommitBlob {
 // spec/wire.md §4, spec/sync-judgement.md §1: one section per reader; a
 // reader opens its section and nothing else (invariant: a non-reader learns only the `ai`
 // list and the size), the opened parts verify alone, a sealed section is copied verbatim into
-// a fresh encryption and still opens there; the prefix groups are the distinct key sets.
+// a fresh encryption and still opens there; the prefix names the distinct key sets.
 #[test]
 fn sections_per_reader() {
     let c = mixed();
@@ -368,7 +368,7 @@ fn purge_rewrite() {
 }
 
 // spec/commits.md §1 (commit fits a blob): the
-// writer's bound counts a section per thing and a commitment group per key set, not per
+// writer's bound counts a section per thing and a commitment per key set, not per
 // aspect: 2500 things of three writes each build, and seal well within it.
 #[test]
 fn many_writes_per_thing_fit_one_blob() {

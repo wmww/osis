@@ -109,7 +109,7 @@ impl Ctx {
         }
     }
     /// Fill `sources` and `commits` from a fragment: sources in order of first appearance in the
-    /// fragment's encoding; commits grouped by source index, ascending ts, base = smallest counter of that
+    /// fragment's encoding; commits ordered by source index, ascending ts, base = smallest counter of that
     /// commit's stamps in the fragment.
     fn collect(&mut self, f: &Frag) {
         self.sources.clear();

@@ -62,7 +62,7 @@ fn rejections() {
     let bytes = |n: usize| Value::Bytes(vec![1; n]);
     let top = u64::from(crate::limits::TOP_BIT);
     let unit = Value::Bytes(vec![0; 33]);
-    let group = |u: u8, id: u8| list(&[Value::Bytes([vec![0], vec![u; 32]].concat()), list(&[Value::Bytes(vec![id; 32])])]);
+    let of = |u: u8, id: u8| list(&[Value::Bytes([vec![0], vec![u; 32]].concat()), list(&[Value::Bytes(vec![id; 32])])]);
     let asks = |u: u8| list(&[Value::Bytes([vec![0], vec![u; 32]].concat()), list(&[list(&[bytes(32), list(&[int(5)])])])]);
     let deep = (0..70).fold(int(0), |v, _| list(&[v]));
     let (full, refused, at) = (list(&[int(2), yes.clone()]), |code| list(&[int(4), bytes(32), int(code)]), list(&[list(&[bytes(16), int(1)])]));
@@ -85,7 +85,7 @@ fn rejections() {
         ("sub", &[2], int(REPLY_BUDGET as u64 + 1), REPLY),
         ("fetch", &[3], none.clone(), Error::Malformed("fetch ids")),
         ("fetch", &[3, 0, 1], none.clone(), Error::Malformed("fetch ids")),
-        ("fetch", &[3], list(&[group(1, 7), group(2, 7)]), Error::Malformed("fetch: a blob ID twice")),
+        ("fetch", &[3], list(&[of(1, 7), of(2, 7)]), Error::Malformed("fetch: a blob ID twice")),
         ("want", &[3], list(&[asks(1), asks(1)]), Error::Malformed("want: a body twice under one unit")),
         ("fetch reply", &[2, 0, 1], list(&[list(&[bytes(10), bytes(56), none.clone()])]), BLOB("wrap length")),
         ("auth of a client's thing", &[2], list(&[bytes(31)]), Error::Malformed("client secret")),

@@ -1,7 +1,7 @@
 //! A module's own state, declared as one struct with private fields by the module that owns it and
 //! held as one field of `Indexes`, `State` or `Core`: others go through the module's functions.
 
-/// Declares a group of indexes (`maps`, `facts::Facts`) and its `Indexed` impl, so none is left
+/// Declares a set of indexes (`maps`, `facts::Facts`) and its `Indexed` impl, so none is left
 /// out of a commit, the write count or the index check. An index marked `= apart` differs from
 /// one loaded afresh by design (an event, a work list, a table's output judged again at an
 /// open), or is compared on its own: the check does not compare it entry by entry, and a node opened again is
@@ -17,7 +17,7 @@ macro_rules! indexes {
 
         impl Default for $name {
             fn default() -> Self {
-                let mut g = $name { $($f: $crate::engine::group::or_default!($($init)?),)* };
+                let mut g = $name { $($f: $crate::engine::declare::or_default!($($init)?),)* };
                 $crate::engine::maps::Indexed::name(&mut g, "");
                 g
             }
@@ -50,10 +50,10 @@ macro_rules! indexes {
                 Ok(())
             }
             fn tables<'a>(&'a self, _: &'static str, out: &mut Vec<(&'static str, &'a dyn $crate::engine::maps::Table)>) {
-                $($crate::engine::group::compared!(self, $f, out $(, $apart)?);)*
+                $($crate::engine::declare::compared!(self, $f, out $(, $apart)?);)*
             }
             fn apart<'a>(&'a self, out: &mut Vec<(&'static str, &'a dyn $crate::engine::maps::Table)>) {
-                $($crate::engine::group::reopened!(self, $f, out $(, $apart)?);)*
+                $($crate::engine::declare::reopened!(self, $f, out $(, $apart)?);)*
             }
         }
     };
@@ -71,7 +71,7 @@ macro_rules! or_default {
 }
 pub(crate) use or_default;
 
-/// One index of a group as the index check compares it (`indexes`).
+/// One index of a set as the index check compares it (`indexes`).
 macro_rules! compared {
     ($s:ident, $f:ident, $out:ident) => {
         $s.$f.tables(stringify!($f), $out)
@@ -82,7 +82,7 @@ macro_rules! compared {
 }
 pub(crate) use compared;
 
-/// One index of a group as a node opened again is held to it (`indexes`).
+/// One index of a set as a node opened again is held to it (`indexes`).
 macro_rules! reopened {
     ($s:ident, $f:ident, $out:ident) => {
         $s.$f.apart($out)
@@ -97,12 +97,12 @@ macro_rules! reopened {
 }
 pub(crate) use reopened;
 
-/// Declares a group of memos and cutoffs (`osis_base::memo`), each with the name its costs go by
+/// Declares a set of memos and cutoffs (`osis_base::memo`), each with the name its costs go by
 /// (`= "name"`), and of what is kept in memory beside them.
 macro_rules! derived {
     (shared $($rest:tt)*) => {
-        $crate::engine::group::derived! { $($rest)* }
-        $crate::engine::group::shared! { $($rest)* }
+        $crate::engine::declare::derived! { $($rest)* }
+        $crate::engine::declare::shared! { $($rest)* }
     };
     ($(#[$o:meta])* $v:vis struct $name:ident { $($(#[$a:meta])* $fv:vis $f:ident: $t:ty $(= $n:literal)?,)* }) => {
         $(#[$o])*
@@ -113,7 +113,7 @@ macro_rules! derived {
 
         impl Default for $name {
             fn default() -> Self {
-                $name { $($f: $crate::engine::group::named!($t $(, $n)?),)* }
+                $name { $($f: $crate::engine::declare::named!($t $(, $n)?),)* }
             }
         }
     };
@@ -131,7 +131,7 @@ macro_rules! named {
 }
 pub(crate) use named;
 
-/// A group of `State` (`derived`): its answers are a committed view's too (`State::view_copy`).
+/// A set of `State` (`derived`): its answers are a committed view's too (`State::view_copy`).
 macro_rules! shared {
     ($(#[$o:meta])* $v:vis struct $name:ident { $($(#[$a:meta])* $fv:vis $f:ident: $t:ty = $n:literal,)* }) => {
         impl $name {

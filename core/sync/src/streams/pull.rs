@@ -418,8 +418,8 @@ impl Pulling {
     }
 }
 
-/// A Fetch's groups of `pairs`: each run of one unit's blobs, in order.
-fn grouped(pairs: &[(Unit, BlobId)]) -> Vec<(crate::types::UnitName, Vec<BlobId>)> {
+/// What a Fetch of `pairs` asks: each run of one unit's blobs, in order.
+fn by_unit(pairs: &[(Unit, BlobId)]) -> Vec<(crate::types::UnitName, Vec<BlobId>)> {
     let mut out: Vec<(Unit, Vec<BlobId>)> = Vec::new();
     for (s, b) in pairs {
         match out.last_mut() {
@@ -1258,7 +1258,7 @@ impl Streams {
             }
             let Some(c) = pick else { return };
             let pairs: Vec<(Unit, BlobId)> = ids.iter().map(|(_, s, b)| (*s, *b)).collect();
-            let Some(id) = ctx.wire.request(conn, Msg::Fetch { id: 0, max_reply: REPLY_BUDGET as u64, ids: grouped(&pairs) }) else { return };
+            let Some(id) = ctx.wire.request(conn, Msg::Fetch { id: 0, max_reply: REPLY_BUDGET as u64, ids: by_unit(&pairs) }) else { return };
             for (k, s, b) in &ids {
                 p.queue.take(k);
                 // one that counts for nothing holds back no other source
@@ -1284,7 +1284,7 @@ impl Streams {
         items.retain(|f| of.contains_key(&f.blob_id) && seen.insert(f.blob_id));
         let rest: Vec<(Unit, BlobId)> = if items.is_empty() { Vec::new() } else { ids.iter().filter(|(_, b)| !seen.contains(b)).copied().collect() };
         if !rest.is_empty()
-            && let Some(again) = ctx.wire.request(conn, Msg::Fetch { id: 0, max_reply: REPLY_BUDGET as u64, ids: grouped(&rest) })
+            && let Some(again) = ctx.wire.request(conn, Msg::Fetch { id: 0, max_reply: REPLY_BUDGET as u64, ids: by_unit(&rest) })
         {
             for (_, b) in rest.iter().filter(|(s, _)| ctx.shared.counts(p.src, s)) {
                 self.asked.insert(*b, (conn, ctx.mono));

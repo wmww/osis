@@ -256,10 +256,10 @@ pub enum Msg {
     /// One code per item of a Delete, in order.
     Status { id: Id, codes: Vec<Code> },
     Delete { id: Id, unit: UnitName, items: Vec<DeleteItem> },
-    /// Blob IDs to fetch, grouped by unit (each blob ID once; at most `MAX_FETCH_IDS` in all).
+    /// Blob IDs to fetch, by unit (each blob ID once; at most `MAX_FETCH_IDS` in all).
     Fetch { id: Id, max_reply: u64, ids: Vec<(UnitName, Vec<BlobId>)> },
     FetchReply { id: Id, items: Vec<Fetched> },
-    /// Bodies asked for, grouped by unit (spec/sync-judgement.md §4 Asked by ID; at most
+    /// Bodies asked for, by unit (spec/sync-judgement.md §4 Asked by ID; at most
     /// `MAX_FETCH_IDS` in all, each once per unit).
     Want { id: Id, max_reply: u64, ids: Vec<(UnitName, Vec<WantId>)> },
     /// One item per body asked, in request order, a prefix of them.
@@ -796,21 +796,21 @@ fn opt_cursor_of(f: &mut Fields) -> Result<Option<Cursor>, Error> {
     f.opt()?.map(|v| dec::bytes(v, MAX_CURSOR_BYTES, "cursor").and_then(Cursor::new)).transpose()
 }
 
-/// A Fetch's groups: a unit and its blob IDs, at most `MAX_FETCH_IDS` blob IDs in all, each
+/// What a Fetch asks: a unit and its blob IDs, at most `MAX_FETCH_IDS` blob IDs in all, each
 /// blob ID once (a FetchReply item names its blob ID alone).
 fn fetch_ids(f: &mut Fields) -> Result<Vec<(UnitName, Vec<BlobId>)>, Error> {
-    let groups = id_groups(f, "fetch ids", |v, what| dec::fixed(v, what).map(BlobId))?;
+    let asked = ids_by_unit(f, "fetch ids", |v, what| dec::fixed(v, what).map(BlobId))?;
     let mut seen = std::collections::BTreeSet::new();
-    if !groups.iter().flat_map(|(_, ids)| ids).all(|b| seen.insert(*b)) {
+    if !asked.iter().flat_map(|(_, ids)| ids).all(|b| seen.insert(*b)) {
         return Err(Error::Malformed("fetch: a blob ID twice"));
     }
-    Ok(groups)
+    Ok(asked)
 }
 
 /// `[[unit, [id+]]+]`, at most `MAX_FETCH_IDS` IDs in all.
-fn id_groups<T>(f: &mut Fields, what: &'static str, id: fn(Value, &'static str) -> Result<T, Error>) -> Result<Vec<(UnitName, Vec<T>)>, Error> {
+fn ids_by_unit<T>(f: &mut Fields, what: &'static str, id: fn(Value, &'static str) -> Result<T, Error>) -> Result<Vec<(UnitName, Vec<T>)>, Error> {
     let mut left = MAX_FETCH_IDS;
-    // a group holds an ID or more, so the IDs left bound the groups too
+    // a unit's list holds an ID or more, so the IDs left bound the lists too
     f.tuples(1, usize::MAX, what, |g| {
         let s = unit(g)?;
         let ids: Vec<T> = g.list(1, left, what)?.into_iter().map(|v| id(v, what)).collect::<Result<_, _>>()?;
@@ -819,16 +819,16 @@ fn id_groups<T>(f: &mut Fields, what: &'static str, id: fn(Value, &'static str) 
     })
 }
 
-/// A Want's groups: a unit and the bodies asked of it, at most `MAX_FETCH_IDS` in all, each once
+/// What a Want asks: a unit and the bodies asked of it, at most `MAX_FETCH_IDS` in all, each once
 /// per unit.
 fn want_ids(f: &mut Fields) -> Result<Vec<(UnitName, Vec<WantId>)>, Error> {
     let body = |v, what| dec::tuple(v, what, |g| Ok(WantId { commit: CommitId(g.fixed()?), ends: g.opt()?.map(|t| dec::uint(t, what)).transpose()? }));
-    let groups = id_groups(f, "want ids", body)?;
+    let asked = ids_by_unit(f, "want ids", body)?;
     let mut seen = std::collections::BTreeSet::new();
-    if !groups.iter().flat_map(|(s, ids)| ids.iter().map(move |c| (s, c))).all(|x| seen.insert(x)) {
+    if !asked.iter().flat_map(|(s, ids)| ids.iter().map(move |c| (s, c))).all(|x| seen.insert(x)) {
         return Err(Error::Malformed("want: a body twice under one unit"));
     }
-    Ok(groups)
+    Ok(asked)
 }
 
 fn joins(f: &mut Fields) -> Result<Vec<Join>, Error> {

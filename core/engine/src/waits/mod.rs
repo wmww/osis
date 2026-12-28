@@ -7,7 +7,7 @@ pub(crate) mod redeliver;
 use osis_base::CommitId;
 use osis_base::memo::Stamped;
 
-crate::engine::group::derived! {
+crate::engine::declare::derived! {
 /// What sync is asked for.
 pub(crate) struct Kept {
     /// The commits whose held entries are wanted opened again (`Engine::redeliver_feed`), each

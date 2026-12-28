@@ -279,15 +279,15 @@ fn prune_page(f: &Fragment, e: Option<&Stamp>, carry: &mut Vec<(Eid, Entry)>) ->
     let one = |f: Fragment| prune_stable(&f, e).map(drop);
     match f {
         Fragment::Map(m) => {
-            let mut group: Vec<(Eid, Entry)> = std::mem::take(carry);
+            let mut run: Vec<(Eid, Entry)> = std::mem::take(carry);
             for (id, en) in &m.entries {
-                if group.first().is_some_and(|(g, _)| g.dot != id.dot) {
-                    one(Fragment::Map(Map::new(Meta::default(), group.drain(..).collect())))?;
+                if run.first().is_some_and(|(g, _)| g.dot != id.dot) {
+                    one(Fragment::Map(Map::new(Meta::default(), run.drain(..).collect())))?;
                 }
-                group.push((id.clone(), en.clone()));
+                run.push((id.clone(), en.clone()));
             }
-            one(Fragment::Map(Map::new(Meta::default(), group.iter().cloned().collect())))?;
-            *carry = group;
+            one(Fragment::Map(Map::new(Meta::default(), run.iter().cloned().collect())))?;
+            *carry = run;
             Ok(())
         }
         Fragment::Bag(b) => b.elems.iter().try_for_each(|(d, x)| one(Fragment::Bag(Bag { kind: b.kind, meta: Meta::default(), elems: BTreeMap::from([(d.clone(), x.clone())]) }))),

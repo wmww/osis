@@ -251,8 +251,8 @@ fn paging() {
 /// small pages has 2 and 3 page levels. Encoding puts and decoding fetches every page
 /// once (linear in the pages); a read of one element fetches one page per level; an edit of one
 /// element changes a few leaf pages whatever n (content-defined cuts resync). Link pages change
-/// above them, and after them too where the leaf count moves and groups close by count: at
-/// these fan-outs every group does, at the format's (512 against a 1/256 hash cut) about one in
+/// above them, and after them too where the leaf count moves and pages close by count: at
+/// these fan-outs every page does, at the format's (512 against a 1/256 hash cut) about one in
 /// seven. (The encoder's memory per level: codec `tests_levels`.)
 #[test]
 fn page_levels_scale() {
@@ -383,9 +383,9 @@ fn pages_under(cas: &Cas, top: &[osis_base::Link]) -> usize {
     top.iter().map(|l| 1 + page_links(cas, l).map_or(0, |ls| pages_under(cas, &ls))).sum()
 }
 
-/// Links grouped level by level into link pages of `n` while the level's list is above the
+/// Links paged level by level into link pages of `n` while the level's list is above the
 /// target: the root list.
-fn grouped(cas: &mut Cas, mut links: Vec<osis_base::Link>, params: PageParams, n: usize) -> Vec<osis_base::Link> {
+fn link_pages(cas: &mut Cas, mut links: Vec<osis_base::Link>, params: PageParams, n: usize) -> Vec<osis_base::Link> {
     let len = |ls: &[osis_base::Link]| osis_base::encode(&Value::List(ls.iter().copied().map(Value::link).collect())).len();
     while len(&links) > params.target {
         links = links.chunks(n).map(|g| link_page(cas, g)).collect();
@@ -409,11 +409,11 @@ fn with_root(bytes: &[u8], top: &[osis_base::Link]) -> Vec<u8> {
 }
 
 /// §8, spec/wire.md §6: for a set paged at three levels, both decoders read any tree over its
-/// leaf pages that keeps the shape: groups of two (a deeper tree), one group boundary moved, a
+/// leaf pages that keeps the shape: pages of two (a deeper tree), one page boundary moved, a
 /// level left out, the leaves themselves. They refuse single-link pages below or above, and
 /// leaves at two depths. Either way each page is fetched at most once.
 #[test]
-fn a_link_tree_groups_as_its_writer_likes() {
+fn a_link_tree_is_paged_as_its_writer_likes() {
     use crate::stream::stream_delta;
     let params = PageParams { target: 1500, cut: ChunkParams { min: 16, max: 512, mask_bits: 6 }, fanout: 8, ..PageParams::FORMAT };
     let st = big_set(1000, 1);
@@ -433,15 +433,15 @@ fn a_link_tree_groups_as_its_writer_likes() {
         let streamed = stream_delta(&b, &snap_cx(), &mut Interner::new(), Some(&mut *cas), &mut |_| Ok(()));
         assert!(streamed.is_ok() == reads && cas.fetched <= most, "{what}: streamed {:?}, {} fetched of {most}", streamed.map(|_| ()), cas.fetched);
     };
-    let twos = grouped(&mut cas, leaves.clone(), params, 2);
-    check(&mut cas, &twos, true, "groups of two");
-    let sevens = grouped(&mut cas, leaves.clone(), params, 7);
+    let twos = link_pages(&mut cas, leaves.clone(), params, 2);
+    check(&mut cas, &twos, true, "pages of two");
+    let sevens = link_pages(&mut cas, leaves.clone(), params, 7);
     check(&mut cas, &sevens, true, "a link before the fan-out");
     let lower: Vec<osis_base::Link> = top.iter().flat_map(|l| page_links(&cas, l).unwrap()).collect();
     check(&mut cas, &lower, true, "a level left out");
     check(&mut cas, &leaves, true, "the leaves as the root");
     let wrapped: Vec<osis_base::Link> = leaves.iter().map(|l| link_page(&mut cas, &[*l])).collect();
-    let below = grouped(&mut cas, wrapped, params, 8);
+    let below = link_pages(&mut cas, wrapped, params, 8);
     check(&mut cas, &below, false, "single-link pages below");
     let above = link_page(&mut cas, &top);
     let alone = link_page(&mut cas, &[above]);

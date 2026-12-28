@@ -12,7 +12,7 @@ use osis_store::Shred;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-crate::engine::group::derived! {
+crate::engine::declare::derived! {
 pub(crate) struct Memos {
     /// `Engine::part_keeps` per commit but for the clock (`retention::bounds::commit_bounds`,
     /// `memo`).

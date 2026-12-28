@@ -308,16 +308,16 @@ fn prune_dot(recs: &mut Vec<(Eid, Entry)>, e: Option<&Stamp>, ch: &mut Changes) 
 /// Prunes every record of a map under `e` (§4.2, §5.6).
 fn prune_entries(m: &mut Map, e: Option<&Stamp>, ch: &mut Changes) {
     let mut out = BTreeMap::new();
-    let mut group: Vec<(Eid, Entry)> = Vec::new();
+    let mut run: Vec<(Eid, Entry)> = Vec::new();
     for (id, en) in std::mem::take(&mut m.entries) {
-        if group.first().is_some_and(|(g, _)| g.dot != id.dot) {
-            prune_dot(&mut group, e, ch);
-            out.extend(group.drain(..));
+        if run.first().is_some_and(|(g, _)| g.dot != id.dot) {
+            prune_dot(&mut run, e, ch);
+            out.extend(run.drain(..));
         }
-        group.push((id, en));
+        run.push((id, en));
     }
-    prune_dot(&mut group, e, ch);
-    out.extend(group);
+    prune_dot(&mut run, e, ch);
+    out.extend(run);
     m.entries = out;
 }
 

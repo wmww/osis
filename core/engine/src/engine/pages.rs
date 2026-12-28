@@ -63,9 +63,9 @@ struct PageSet {
     whole: bool,
     /// A sequence's stored placement.
     place: Place,
-    /// Its block list's group rows as stored, by first block ID (`write_place` writes those
+    /// Its block list's stretch rows as stored, by first block ID (`write_place` writes those
     /// that change).
-    groups: BTreeMap<u64, Vec<u8>>,
+    stretches: BTreeMap<u64, Vec<u8>>,
     /// A change of the sequence may be under way (`ensure_touch`, until `write_touched`): the
     /// stored placement may no longer be the records' (`place_whole` leaves it).
     pending: bool,
@@ -77,7 +77,7 @@ struct PageSet {
 impl PageSet {
     /// A set with no page loaded and its placement not read.
     fn new(id: u32, salt: [u8; 32], path: KeyedPath, enc: Encoding) -> PageSet {
-        PageSet { id, salt, path, enc, loaded: BTreeMap::new(), whole: false, place: Place::Unread, groups: BTreeMap::new(), pending: false, relay: false }
+        PageSet { id, salt, path, enc, loaded: BTreeMap::new(), whole: false, place: Place::Unread, stretches: BTreeMap::new(), pending: false, relay: false }
     }
     fn prefix(&self) -> Vec<u8> {
         self.id.to_be_bytes().to_vec()
@@ -796,12 +796,12 @@ impl osis_crdt::PageWalk for StoredPages<'_, '_> {
 // A paged sequence keeps its placement (`osis_crdt::SeqPlace`: every node in order, hidden ones
 // included, with its depth, parent and grant, in blocks with their visible counts and least
 // depths, and a dot → block map in chunks by dot) in the aspect's placement table:
-// - top (`set ‖ 0`): `[cap, map entries, [waiting dot*], [broken-cycle dot*], [group*],
-//   newest]`, the groups by first block ID in order, newest `[ts, dot]` a stamp at or above
+// - top (`set ‖ 0`): `[cap, map entries, [waiting dot*], [broken-cycle dot*], [stretch*],
+//   newest]`, the stretches by first block ID in order, newest `[ts, dot]` a stamp at or above
 //   every position write's, or `[]`;
-// - group (`set ‖ 0 ‖ u64 first block ID`): `[[block ID, rows, shown, least depth, shift
+// - stretch (`set ‖ 0 ‖ u64 first block ID`): `[[block ID, rows, shown, least depth, shift
 //   step]*]`, the blocks in order from the first and from each block whose ID is a multiple of
-//   `GROUP` (so a block added or removed changes its own group's row alone), a block's depth
+//   `STRETCH` (so a block added or removed changes its own stretch's row alone), a block's depth
 //   shift the sum of its and every earlier block's steps (so a subtree moving by depth changes
 //   the rows at its ends alone);
 // - block (`set ‖ 1 ‖ u64 ID`): `[[source*], [row*]]`, a row `[source, ctr, span or n, flags,
@@ -823,9 +823,9 @@ impl osis_crdt::PageWalk for StoredPages<'_, '_> {
 // exact whenever present, and a read never writes. Rebuildable: the unit tag names its
 // rules.
 
-/// Blocks per group row of the block list, on average: a group starts at each block whose ID is
+/// Blocks per stretch row of the block list, on average: a stretch starts at each block whose ID is
 /// a multiple of it.
-const GROUP: usize = 32;
+const STRETCH: usize = 32;
 
 /// The page target of `set`'s pages.
 fn is_seq(set: &PageSet) -> bool {
@@ -849,7 +849,7 @@ enum Place {
     Held(SeqPlace),
 }
 
-/// A placement row key: kind 0 the top, 1 a block, 2 the chunk list, 3 a chunk, 4 a group
+/// A placement row key: kind 0 the top, 1 a block, 2 the chunk list, 3 a chunk, 4 a stretch
 /// (next to the top: an edit writes both).
 fn place_key(set: &PageSet, kind: u8, id: u64) -> Vec<u8> {
     let mut k = set.prefix();
@@ -1025,26 +1025,26 @@ fn parse_chunk(b: &[u8]) -> Option<Vec<(Dot, usize)>> {
     Some(out)
 }
 
-fn top_row(t: &PlaceTop, groups: &[(u64, Vec<u8>)]) -> Vec<u8> {
+fn top_row(t: &PlaceTop, stretches: &[(u64, Vec<u8>)]) -> Vec<u8> {
     let dots = |x: &[Dot]| Value::List(x.iter().map(dot_value).collect());
     let newest = t.newest.as_ref().map_or(Value::List(Vec::new()), |s| Value::List(vec![Value::uint(s.ts.to_u64()), dot_value(&s.dot)]));
-    osis_base::encode(&Value::List(vec![Value::uint(t.cap as u64), Value::uint(t.map_len as u64), dots(&t.waiting), dots(&t.cyc), Value::List(groups.iter().map(|g| Value::uint(g.0)).collect()), newest]))
+    osis_base::encode(&Value::List(vec![Value::uint(t.cap as u64), Value::uint(t.map_len as u64), dots(&t.waiting), dots(&t.cyc), Value::List(stretches.iter().map(|g| Value::uint(g.0)).collect()), newest]))
 }
 
-/// The group rows of `t` in order, by first block ID.
-fn group_rows(t: &PlaceTop) -> Vec<(u64, Vec<u8>)> {
-    let mut groups: Vec<(u64, Vec<Value>)> = Vec::new();
+/// The stretch rows of `t` in order, by first block ID.
+fn stretch_rows(t: &PlaceTop) -> Vec<(u64, Vec<u8>)> {
+    let mut stretches: Vec<(u64, Vec<Value>)> = Vec::new();
     let mut prev = 0i64;
     for b in &t.blocks {
         let step = b.shift.wrapping_sub(prev);
         prev = b.shift;
         let v = Value::List(vec![Value::uint(b.id as u64), Value::uint(b.len as u64), Value::uint(b.shown as u64), Value::Int(b.min), Value::Int(step)]);
-        match groups.last_mut() {
-            Some(g) if b.id % GROUP != 0 => g.1.push(v),
-            _ => groups.push((b.id as u64, vec![v])),
+        match stretches.last_mut() {
+            Some(g) if b.id % STRETCH != 0 => g.1.push(v),
+            _ => stretches.push((b.id as u64, vec![v])),
         }
     }
-    groups.into_iter().map(|(k, g)| (k, osis_base::encode(&Value::List(g)))).collect()
+    stretches.into_iter().map(|(k, g)| (k, osis_base::encode(&Value::List(g)))).collect()
 }
 
 fn chunks_row(t: &PlaceTop) -> Vec<u8> {
@@ -1054,7 +1054,7 @@ fn chunks_row(t: &PlaceTop) -> Vec<u8> {
 }
 
 /// The top and chunk list of a stored placement (`None`: damaged).
-fn parse_top(top: &[u8], groups: &BTreeMap<u64, Vec<u8>>, chunks: &[u8]) -> Option<PlaceTop> {
+fn parse_top(top: &[u8], stretches: &BTreeMap<u64, Vec<u8>>, chunks: &[u8]) -> Option<PlaceTop> {
     let row = decode_row(top)?;
     let [cap, map_len, Value::List(waiting), Value::List(cyc), Value::List(keys), Value::List(newest)] = <[Value; 6]>::try_from(row).ok()? else { return None };
     // the newest position write's stamp
@@ -1065,13 +1065,13 @@ fn parse_top(top: &[u8], groups: &BTreeMap<u64, Vec<u8>>, chunks: &[u8]) -> Opti
     };
     let n = |v: &Value| int(v).and_then(|x| usize::try_from(x).ok());
     let dots = |x: &[Value]| x.iter().map(|d| dot_of(d).ok()).collect::<Option<Vec<_>>>();
-    // the groups the top lists, each once, no other
-    if keys.len() != groups.len() || keys.iter().collect::<BTreeSet<_>>().len() != keys.len() {
+    // the stretches the top lists, each once, no other
+    if keys.len() != stretches.len() || keys.iter().collect::<BTreeSet<_>>().len() != keys.len() {
         return None;
     }
     let mut all = Vec::new();
     for k in &keys {
-        all.extend(decode_row(groups.get(&u64::try_from(int(k)?).ok()?)?)?);
+        all.extend(decode_row(stretches.get(&u64::try_from(int(k)?).ok()?)?)?);
     }
     let mut prev = 0i64;
     let blocks = all
@@ -1109,25 +1109,25 @@ fn held(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &mut PageSet) -> Res
     }
     let _s = osis_base::costs::span("placement open");
     let mut p = None;
-    set.groups.clear();
+    set.stretches.clear();
     if let Some(pt) = txn.table(tid, ak, PLACE_TABLE)?
         && let (Some(top), Some(chunks)) = (txn.table_get(pt, &place_key(set, 0, 0))?, txn.table_get(pt, &place_key(set, 2, 0))?)
     {
         let (start, end) = (place_key(set, 4, 0), [set.prefix(), vec![1]].concat());
-        let mut groups = BTreeMap::new();
+        let mut stretches = BTreeMap::new();
         let mut ok = true;
         scan_table(txn, pt, &start, Some(&end), |k, v| {
             match k.get(start.len() - 8..).and_then(|x| <[u8; 8]>::try_from(x).ok()) {
                 Some(id) => {
-                    groups.insert(u64::from_be_bytes(id), v);
+                    stretches.insert(u64::from_be_bytes(id), v);
                 }
                 None => ok = false,
             }
             Ok(())
         })?;
-        p = ok.then(|| parse_top(&top, &groups, &chunks)).flatten().and_then(|t| SeqPlace::from_top(&t));
+        p = ok.then(|| parse_top(&top, &stretches, &chunks)).flatten().and_then(|t| SeqPlace::from_top(&t));
         if p.is_some() {
-            set.groups = groups;
+            set.stretches = stretches;
         }
     }
     set.place = p.clone().map_or(Place::Missing, Place::Held);
@@ -1198,7 +1198,7 @@ fn write_place(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &mut PageSet,
         // all of it, over nothing
         None => {
             clear_placement(txn, pt, set, shred)?;
-            set.groups.clear();
+            set.stretches.clear();
             let chunks = std::iter::once(None).chain(top.chunks.iter().cloned().map(Some)).collect();
             PlaceDiff { blocks: top.blocks.iter().map(|b| b.id).collect(), gone: Vec::new(), chunks, dir: true }
         }
@@ -1217,18 +1217,18 @@ fn write_place(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &mut PageSet,
     if d.dir {
         put_place(txn, pt, place_key(set, 2, 0), false, chunks_row(&top))?;
     }
-    let groups = group_rows(&top);
-    for (k, g) in &groups {
-        if set.groups.get(k) != Some(g) {
+    let stretches = stretch_rows(&top);
+    for (k, g) in &stretches {
+        if set.stretches.get(k) != Some(g) {
             put_place(txn, pt, place_key(set, 4, *k), false, g.clone())?;
         }
     }
-    let kept: BTreeSet<u64> = groups.iter().map(|g| g.0).collect();
-    for k in set.groups.keys().filter(|k| !kept.contains(k)) {
+    let kept: BTreeSet<u64> = stretches.iter().map(|g| g.0).collect();
+    for k in set.stretches.keys().filter(|k| !kept.contains(k)) {
         txn.table_remove(pt, &place_key(set, 4, *k), shred)?;
     }
-    put_place(txn, pt, place_key(set, 0, 0), false, top_row(&top, &groups))?;
-    set.groups = groups.into_iter().collect();
+    put_place(txn, pt, place_key(set, 0, 0), false, top_row(&top, &stretches))?;
+    set.stretches = stretches.into_iter().collect();
     set.place = Place::Held(cur.clone());
     Ok(true)
 }
@@ -1258,7 +1258,7 @@ fn invalidate_placement(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, set: &mut
         txn.table_remove(pt, &place_key(set, 0, 0), shred)?;
     }
     set.place = Place::Missing;
-    set.groups.clear();
+    set.stretches.clear();
     Ok(())
 }
 

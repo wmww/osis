@@ -510,7 +510,7 @@ impl Engine {
     }
 
     /// What this node derives and what it owes, by kind and then by key, as text: what a node opened again over the
-    /// same store must come to as well. Every index but those declared this run's alone (`group::indexes`,
+    /// same store must come to as well. Every index but those declared this run's alone (`declare::indexes`,
     /// `= session`), every table's verdicts, and what sync is asked for. Empty transactions settle it first.
     #[doc(hidden)]
     pub fn standing(&mut self) -> Result<BTreeMap<&'static str, BTreeMap<String, String>>> {
@@ -541,7 +541,7 @@ impl Engine {
     }
 }
 
-/// The indexes `IndexDigest::tables` holds as entries, by name (`group::indexes`).
+/// The indexes `IndexDigest::tables` holds as entries, by name (`declare::indexes`).
 fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
     let mut out = Vec::new();
     ix.tables("", &mut out);

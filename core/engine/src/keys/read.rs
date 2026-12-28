@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::sync::Arc;
 
-crate::engine::group::derived! {
+crate::engine::declare::derived! {
 shared
 /// What is kept of each thing's keys as read.
 pub(crate) struct Views {

@@ -195,7 +195,7 @@ fn socket_dir_rules() {
     let open = d.0.join("open");
     std::fs::create_dir(&open).unwrap();
     std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(matches!(socket_dir(&open, uid), Err(Error::Storage(_))), "group/other access");
+    assert!(matches!(socket_dir(&open, uid), Err(Error::Storage(_))), "open to others");
     let link = d.0.join("link");
     std::os::unix::fs::symlink(&ok, &link).unwrap();
     assert!(matches!(socket_dir(&link, uid), Err(Error::Storage(_))), "a symlink");

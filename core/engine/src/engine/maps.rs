@@ -14,7 +14,7 @@ use std::borrow::Borrow;
 use std::collections::BTreeMap;
 use std::hash::Hash;
 use std::ops::Deref;
-pub use osis_base::flat::{Groups, Inner, Members, SetGroups};
+pub use osis_base::flat::{ByKey, Inner, Members, SetByKey};
 use osis_base::flat::{NestMap, SetMap};
 
 /// What an index does at the end of a transaction.
@@ -41,7 +41,7 @@ pub trait Indexed {
     /// Its entries for the index check (`Core::same_index`), by name; a stored fact's are
     /// compared with the store's rows themselves (`checked`).
     fn tables<'a>(&'a self, _name: &'static str, _out: &mut Vec<(&'static str, &'a dyn Table)>) {}
-    /// The indexes within it that the index check leaves out and an open gives all the same (`group::indexes`,
+    /// The indexes within it that the index check leaves out and an open gives all the same (`declare::indexes`,
     /// `= apart`), by name: compared with a node opened again (`Engine::standing`).
     fn apart<'a>(&'a self, _out: &mut Vec<(&'static str, &'a dyn Table)>) {}
     /// Panics unless the store's rows are these, each in its class.
@@ -450,7 +450,7 @@ impl<K: Ord + Clone + std::fmt::Debug, T: Ord + Clone + std::fmt::Debug> std::fm
 
 impl<K: Ord + Clone, T: Ord + Clone> JSetMap<K, T> {
     /// Each key with its members: a read of the whole map.
-    pub fn iter(&self) -> SetGroups<'_, K, T> {
+    pub fn iter(&self) -> SetByKey<'_, K, T> {
         self.stamps.read_all();
         self.set.iter()
     }
@@ -459,7 +459,7 @@ impl<K: Ord + Clone, T: Ord + Clone> JSetMap<K, T> {
         self.iter().map(|(k, _)| k)
     }
     /// Each key in `r` with its members: a read of the whole map.
-    pub fn range<R: std::ops::RangeBounds<K>>(&self, r: R) -> SetGroups<'_, K, T> {
+    pub fn range<R: std::ops::RangeBounds<K>>(&self, r: R) -> SetByKey<'_, K, T> {
         self.stamps.read_all();
         self.set.range(r)
     }
@@ -502,7 +502,7 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, T: Ord + Clone + Send + Sync
         JSetMap { run: Some(run), ..JSetMap::default() }
     }
     /// Each key in `range` with its members, all of run `r` (`by_run`): a read of that run alone.
-    pub fn run<R: std::ops::RangeBounds<K>>(&self, r: u64, range: R) -> SetGroups<'_, K, T> {
+    pub fn run<R: std::ops::RangeBounds<K>>(&self, r: u64, range: R) -> SetByKey<'_, K, T> {
         debug_assert!(self.run.is_some(), "a run read of a map without runs");
         self.stamps.read(&Run(r));
         self.set.range(range)
@@ -636,12 +636,12 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, K2: Ord + Clone, V: Clone> J
         self.map.get(k)
     }
     /// Each key with its entries: a read of the whole map.
-    pub fn iter(&self) -> Groups<'_, K, K2, V> {
+    pub fn iter(&self) -> ByKey<'_, K, K2, V> {
         self.stamps.read_all();
         self.map.iter()
     }
     /// Each key in `r` with its entries: a read of the whole map.
-    pub fn range<R: std::ops::RangeBounds<K>>(&self, r: R) -> Groups<'_, K, K2, V> {
+    pub fn range<R: std::ops::RangeBounds<K>>(&self, r: R) -> ByKey<'_, K, K2, V> {
         self.stamps.read_all();
         self.map.range(r)
     }

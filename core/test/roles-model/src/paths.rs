@@ -282,11 +282,11 @@ impl World {
             _ => panic!("a commit of several parts carries grant writes"),
         });
         let ids: Vec<Id> = parts.into_iter().map(|k| self.put(key, author, ts, path, on, k, direct)).collect();
-        self.group(&ids);
+        self.as_one(&ids);
         ids
     }
     /// Makes `ids` (consecutive in key order, as `commit` orders them) one commit.
-    pub fn group(&mut self, ids: &[Id]) {
+    pub fn as_one(&mut self, ids: &[Id]) {
         let cid = ids[0];
         let sets: Vec<Grant> = ids.iter().filter_map(|&i| self.sets(i)).collect();
         let twice = sets.iter().collect::<BTreeSet<_>>().len() < sets.len();
@@ -384,7 +384,7 @@ impl World {
                 self.content_as(author, ts, path, on, ix.expect("the purge author is a member of every thing's path"))
             })
             .collect();
-        self.group(&ids);
+        self.as_one(&ids);
         ids
     }
     /// A purge request by `purge_author` on `on`, along `path`.

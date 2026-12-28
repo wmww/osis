@@ -2,7 +2,7 @@
 
 use crate::blob::{CommitBlob, Part, Sigs};
 use crate::header::{AspectEntry, Form, Header, Kind, Links, ListField, PurgeItem, RoleHead, aspect_order, purge_bytes};
-use crate::groups::{COMMIT_PAST_BLOB, blob_bound};
+use crate::ends::{COMMIT_PAST_BLOB, blob_bound};
 use crate::keys::Prefix;
 use crate::lists::{BlobSink, write_list};
 use crate::Error;

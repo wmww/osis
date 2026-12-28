@@ -178,7 +178,7 @@ fn a_vouch_answers_every_cut_its_revokes_commit_makes() {
     let zc = w.content(Z, 3, &[A2], T1);
     let r = w.push(H, 6, &[], A, Kind::set(X, Gone));
     let cut = w.push(H, 6, &[A], T1, Kind::set(A2, Gone));
-    w.group(&[r, cut]);
+    w.as_one(&[r, cut]);
     w.vouch(B, 7, &[A], T1, r, &[zc]);
     agree_all(&w, &[]);
     assert_eq!(verdict(&w, &all(&w, &[]), zc), Some(Content::Valid));
@@ -790,7 +790,7 @@ fn a_list_entry_keeps_every_grant_class_part_of_its_commit() {
         w.grant(H, 1, &[], A, X, Admin, &[]);
         let on_t1 = w.push(X, 2, &[A], T1, Kind::set(K, Write));
         let on_a = w.push(X, 2, &[], A, Kind::set(B, Write));
-        w.group(&[on_t1, on_a]);
+        w.as_one(&[on_t1, on_a]);
         w.grant(H, 4, &[], A, X, Gone, &[on_t1][..usize::from(listed)]);
         agree_all(&w, &[]);
     }

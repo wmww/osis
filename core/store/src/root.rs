@@ -185,7 +185,7 @@ mod file {
             let mut buf = osis_crypto::Zeroizing::new(Vec::new());
             match File::open(&self.path) {
                 Ok(mut f) => {
-                    // a root file open to group or others becomes owner-only
+                    // a root file open to others than their owner becomes owner-only
                     let _ = crate::backend::restrict_to_owner(&self.path);
                     f.read_to_end(&mut buf).map_err(io)?;
                 }

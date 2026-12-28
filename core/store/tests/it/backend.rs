@@ -149,7 +149,7 @@ mod file {
     }
 
     // spec/crypto.md, Deleted stays deleted (nothing on the device yields what it may no
-    // longer read): existing store files open to group or others become owner-only on open.
+    // longer read): existing store files open to others than their owner become owner-only on open.
     #[cfg(unix)]
     #[test]
     fn existing_store_files_become_owner_only() {

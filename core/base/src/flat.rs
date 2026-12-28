@@ -166,7 +166,7 @@ fn inner_of<'a, K: Ord, K2: Ord, V>(map: &'a Flat<K, K2, V>, k: &K) -> Option<In
 }
 
 /// Each key of a run of a flattened map with its entries, ascending: a seek per key.
-pub struct Groups<'a, K, K2, V> {
+pub struct ByKey<'a, K, K2, V> {
     map: &'a Flat<K, K2, V>,
     /// The first entry of the next key.
     next: Option<&'a K>,
@@ -174,16 +174,16 @@ pub struct Groups<'a, K, K2, V> {
     last: Option<&'a K>,
 }
 
-impl<'a, K: Ord, K2: Ord, V> Groups<'a, K, K2, V> {
+impl<'a, K: Ord, K2: Ord, V> ByKey<'a, K, K2, V> {
     fn new(map: &'a Flat<K, K2, V>, lo: Bound<Probe<'_, K, K2>>, hi: Bound<Probe<'_, K, K2>>) -> Self {
         let mut run = entries(map, lo, hi);
         let next = run.next().map(|e| &e.0.0);
         let last = run.next_back().map(|e| &e.0.0).or(next);
-        Groups { map, next, last }
+        ByKey { map, next, last }
     }
 }
 
-impl<'a, K: Ord, K2: Ord, V> Iterator for Groups<'a, K, K2, V> {
+impl<'a, K: Ord, K2: Ord, V> Iterator for ByKey<'a, K, K2, V> {
     type Item = (&'a K, Inner<'a, K, K2, V>);
     fn next(&mut self) -> Option<Self::Item> {
         let k = self.next?;
@@ -263,9 +263,9 @@ impl<'a, K: Ord, T: Ord> IntoIterator for Members<'a, K, T> {
 }
 
 /// Each key of a run of a `SetMap` with its members.
-pub type SetGroups<'a, K, T> = std::iter::Map<Groups<'a, K, T, ()>, fn((&'a K, Inner<'a, K, T, ()>)) -> (&'a K, Members<'a, K, T>)>;
+pub type SetByKey<'a, K, T> = std::iter::Map<ByKey<'a, K, T, ()>, fn((&'a K, Inner<'a, K, T, ()>)) -> (&'a K, Members<'a, K, T>)>;
 
-fn set_groups<'a, K: Ord, T: Ord>(g: Groups<'a, K, T, ()>) -> SetGroups<'a, K, T> {
+fn set_by_key<'a, K: Ord, T: Ord>(g: ByKey<'a, K, T, ()>) -> SetByKey<'a, K, T> {
     g.map(|(k, i)| (k, Members(i)))
 }
 
@@ -325,17 +325,17 @@ impl<K: Ord + Clone, T: Ord + Clone> SetMap<K, T> {
         gone
     }
     /// Each key with its members.
-    pub fn iter(&self) -> SetGroups<'_, K, T> {
-        set_groups(Groups::new(&self.set, Bound::Unbounded, Bound::Unbounded))
+    pub fn iter(&self) -> SetByKey<'_, K, T> {
+        set_by_key(ByKey::new(&self.set, Bound::Unbounded, Bound::Unbounded))
     }
     /// The keys with members.
     pub fn keys(&self) -> impl Iterator<Item = &K> {
         self.iter().map(|(k, _)| k)
     }
     /// Each key in `r` with its members.
-    pub fn range<R: RangeBounds<K>>(&self, r: R) -> SetGroups<'_, K, T> {
+    pub fn range<R: RangeBounds<K>>(&self, r: R) -> SetByKey<'_, K, T> {
         let (lo, hi) = key_bounds(&r);
-        set_groups(Groups::new(&self.set, lo, hi))
+        set_by_key(ByKey::new(&self.set, lo, hi))
     }
     /// Every (key, member), as a map to nothing.
     pub fn entries(&self) -> &OrdMap<(K, T), ()> {
@@ -404,13 +404,13 @@ impl<K: Ord + Clone, K2: Ord + Clone, V: Clone> NestMap<K, K2, V> {
         !gone.is_empty()
     }
     /// Each key with its entries.
-    pub fn iter(&self) -> Groups<'_, K, K2, V> {
-        Groups::new(&self.map, Bound::Unbounded, Bound::Unbounded)
+    pub fn iter(&self) -> ByKey<'_, K, K2, V> {
+        ByKey::new(&self.map, Bound::Unbounded, Bound::Unbounded)
     }
     /// Each key in `r` with its entries.
-    pub fn range<R: RangeBounds<K>>(&self, r: R) -> Groups<'_, K, K2, V> {
+    pub fn range<R: RangeBounds<K>>(&self, r: R) -> ByKey<'_, K, K2, V> {
         let (lo, hi) = key_bounds(&r);
-        Groups::new(&self.map, lo, hi)
+        ByKey::new(&self.map, lo, hi)
     }
     /// Every entry by `(key, inner key)`.
     pub fn entries(&self) -> &OrdMap<(K, K2), V> {

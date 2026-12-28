@@ -878,7 +878,7 @@ mod tests {
         crate::codec::root_tables(dec, s, c)
     }
 
-    /// §3.2, §3.3: tables in order of first appearance, commits grouped by `Src` then
+    /// §3.2, §3.3: tables in order of first appearance, commits ordered by `Src` then
     /// `ts` with delta-coded wall times and bases; bare forms where possible; decoding inverts.
     #[test]
     fn tables_round_trip() {

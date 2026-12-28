@@ -122,7 +122,7 @@ fn a_new_reader_logs_no_copy_of_what_its_source_holds() {
 
 // spec/sync-streams.md §4 (Joining: opens from one Offer batch join in one Pull; Bodies: a
 // requester fetches every body announced without bytes), spec/wire.md §11.2 (Fetch: blob IDs
-// grouped by unit): the members' opens go in one Offer, their joins in one Pull, their bodies
+// by unit): the members' opens go in one Offer, their joins in one Pull, their bodies
 // in Fetches of up to `MAX_FETCH_IDS` whatever units they are under, so a first sync's round
 // trips do not grow per member but by two: each member is an actor, whose permissions
 // unit is named by itself. The run's order moves the count by up to 16 with no trend (171,

@@ -1,7 +1,7 @@
 //! LAN discovery (spec/sync-transport.md §4): announcements of a transport key fresh per
 //! network join, never the dialable key, and nothing else (no tag, secret or signature): a
 //! datagram `"osis lan 2"` || key || be16 port, broadcast on the IPv4 LAN and multicast to the
-//! IPv6 all-nodes group. `LanSocket` sends and hears them (`Lan`: UDP sockets; `nat::MemLan`: a
+//! IPv6 all-nodes address. `LanSocket` sends and hears them (`Lan`: UDP sockets; `nat::MemLan`: a
 //! LAN segment of the NAT model) and tells a network change. `Joined` is one join's state: its own
 //! key and the keys it handed up lately. `P2p::discover` runs the loop. A LAN listener serves
 //! ALPN `osis-lan` only, so a connection's rank (`p2p::Alpn::rank`) needs no record of what was
@@ -23,21 +23,21 @@ pub fn broadcast(port: u16) -> SocketAddr {
     SocketAddr::new(IpAddr::V4(std::net::Ipv4Addr::BROADCAST), port)
 }
 
-/// The IPv6 link-local all-nodes group.
+/// The IPv6 link-local all-nodes address.
 pub const ALL_NODES: Ipv6Addr = Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 1);
 
-/// Where IPv6 announcements are sent: the all-nodes group at `port`, no interface named
+/// Where IPv6 announcements are sent: the all-nodes address at `port`, no interface named
 /// (`Lan`'s `announce` sends it on every interface, `targets`).
 pub fn multicast(port: u16) -> SocketAddr {
     SocketAddr::new(IpAddr::V6(ALL_NODES), port)
 }
 
-/// The all-nodes group at `port` on the interface with index `scope`.
+/// The all-nodes address at `port` on the interface with index `scope`.
 pub fn multicast_on(port: u16, scope: u32) -> SocketAddr {
     SocketAddr::V6(SocketAddrV6::new(ALL_NODES, port, 0, scope))
 }
 
-/// Where an announcement to `to` goes: the all-nodes group with no interface named goes to it
+/// Where an announcement to `to` goes: the all-nodes address with no interface named goes to it
 /// on each interface of `scopes` (spec/sync-transport.md §4: every link the machine is on), or out the
 /// default multicast interface when there is none; any other address as it is.
 pub fn targets(to: SocketAddr, scopes: &[u32]) -> Vec<SocketAddr> {
@@ -166,7 +166,7 @@ pub const PACE_MS: u64 = 50;
 pub struct LanConfig {
     /// The port announcements are heard on (`PORT`; 0: any, for tests).
     pub port: u16,
-    /// Where announcements go: the broadcast address and the all-nodes group at `PORT`, then
+    /// Where announcements go: the broadcast address and the all-nodes address at `PORT`, then
     /// any further addresses configured. An IPv6 one goes only when the socket has IPv6.
     pub to: Vec<SocketAddr>,
     /// Where each join's listener binds, tried in order (`peer://[::]:0`, both families; then
@@ -241,7 +241,7 @@ pub type LanFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = R
 pub trait LanSocket: Send + Sync + 'static {
     /// Whether IPv6 announcements go out and are heard.
     fn has_v6(&self) -> bool;
-    /// Sends an announcement to `to`: the broadcast address or all-nodes group at the
+    /// Sends an announcement to `to`: the broadcast address or all-nodes address at the
     /// announcement port, or one address.
     fn announce<'a>(&'a self, a: &'a Announce, to: SocketAddr) -> LanFuture<'a, ()>;
     /// The next announcement heard, and its sender's address.
@@ -285,13 +285,13 @@ fn bind_v4(port: u16) -> std::io::Result<tokio::net::UdpSocket> {
     tokio::net::UdpSocket::from_std(s.into())
 }
 
-/// An IPv6-only UDP socket at `port`, in the all-nodes group.
+/// An IPv6-only UDP socket at `port`, hearing the all-nodes address.
 fn bind_v6(port: u16) -> std::io::Result<tokio::net::UdpSocket> {
     let s = shared_udp(socket2::Domain::IPV6)?;
     // beside the IPv4 socket of the same port
     s.set_only_v6(true)?;
     s.bind(&SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), port).into())?;
-    // IPv6 machines are in the group anyway; joining makes delivery explicit where that matters
+    // IPv6 machines hear it anyway; joining makes delivery explicit where that matters
     let _ = s.join_multicast_v6(&ALL_NODES, 0);
     tokio::net::UdpSocket::from_std(s.into())
 }
@@ -318,11 +318,11 @@ impl LanSocket for Lan {
         self.own6.is_some()
     }
 
-    /// Sends an announcement to `to` (the broadcast address or the all-nodes group at the
-    /// announcement port, or one address) on this node's own socket of its family. The all-nodes group with no
+    /// Sends an announcement to `to` (the broadcast address or the all-nodes address at the
+    /// announcement port, or one address) on this node's own socket of its family. The all-nodes address with no
     /// interface named goes out every up interface with IPv6, each with its scope (`targets`,
     /// `v6_scopes`, looked up at each call: interfaces come and go); if every one of those
-    /// sends fails, it goes out the default multicast interface. The hearing socket joins the group on
+    /// sends fails, it goes out the default multicast interface. The hearing socket joins it on
     /// each of those interfaces at each call ("already joined" ignored): Linux delivers to it
     /// anyway (`IPV6_MULTICAST_ALL`), BSD stacks only on interfaces it joined, and interfaces
     /// come and go under one socket.
@@ -524,7 +524,7 @@ mod tests {
         assert!(j.heard(&other, from).is_some() && j.heard(&other, from).is_some() && j.recent.is_empty(), "nothing remembered");
     }
 
-    // spec/sync-transport.md §4: IPv6 announcements go to the all-nodes group on every link the machine is
+    // spec/sync-transport.md §4: IPv6 announcements go to the all-nodes address on every link the machine is
     // on, each send naming its interface; with no interface known, out the default one.
     #[test]
     fn v6_targets_per_interface() {
@@ -546,7 +546,7 @@ mod tests {
         assert!(t.iter().all(|a| matches!(a, SocketAddr::V6(v) if *v.ip() == ALL_NODES && v.port() == PORT)));
         assert_eq!(t[1].to_string(), "[ff02::1%10]:47380");
         assert_eq!(targets(multicast(PORT), &[]), vec![multicast(PORT)]);
-        // a scoped group, the IPv4 broadcast and one address go as they are
+        // a scoped multicast address, the IPv4 broadcast and one address go as they are
         for to in [multicast_on(PORT, 7), broadcast(PORT), "[fe80::9%2]:5".parse().unwrap(), "[2001:db8::1]:5".parse().unwrap()] {
             assert_eq!(targets(to, &scopes), vec![to]);
         }
@@ -604,7 +604,7 @@ mod tests {
         }
     }
 
-    // spec/sync-transport.md §4: an announcement to the all-nodes group goes out every IPv6 link, each
+    // spec/sync-transport.md §4: an announcement to the all-nodes address goes out every IPv6 link, each
     // send naming its interface (a scope no interface has fails); copies looped back are heard
     // from that link's address (by hand: real sockets and interfaces; a machine whose firewall drops
     // multicast, as the dev VM's, hears none, so hearing is checked only when something comes).

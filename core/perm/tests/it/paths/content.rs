@@ -74,7 +74,7 @@ pub fn world(i: u64) -> (World, View) {
                     let on_a = |w: &mut World| w.push(s, ts, &[], m::A, Kind::set(h, a).listing(fa.clone()));
                     let on_t = |w: &mut World| w.push(s, ts, &[m::A], m::T1, Kind::set(m::A2, role).listing(ft.clone()));
                     let ids = if h == s { [on_t(&mut w), on_a(&mut w)] } else { [on_a(&mut w), on_t(&mut w)] };
-                    w.group(&ids);
+                    w.as_one(&ids);
                 }
             }
             3 | 4 => {

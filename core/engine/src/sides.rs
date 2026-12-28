@@ -14,7 +14,7 @@ use osis_schema::core_types::ForkFound;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-crate::engine::group::derived! {
+crate::engine::declare::derived! {
 shared
 /// What is derived of the forks held.
 pub(crate) struct Views {

@@ -1270,7 +1270,7 @@ struct Entry<V> {
     value: V,
     /// What the answer read, those of one container side by side (`Entry::new`).
     deps: Arc<[Dep]>,
-    groups: Box<[Group]>,
+    runs: Box<[Run]>,
     /// The times it holds over: a hit needs this thread's judging time inside.
     spans: Box<[Span]>,
     /// The newest stamp it saw: a read at a view older than it does not take it (`Horizon`).
@@ -1283,7 +1283,7 @@ struct Entry<V> {
 /// stamp when they last all held (`None`: not looked at yet). While it stands every stamp of the
 /// container does (`Table::ver`), so they hold without a key looked up: a hit costs a lock per
 /// container read, not a lookup per key, until the container changes.
-struct Group {
+struct Run {
     start: usize,
     end: usize,
     /// The whole stamp plus one (0: not looked at; a dropped container's wraps to 0, never
@@ -1291,9 +1291,9 @@ struct Group {
     held_at: AtomicU64,
 }
 
-impl Clone for Group {
-    fn clone(&self) -> Group {
-        Group { start: self.start, end: self.end, held_at: AtomicU64::new(self.held_at.load(Ordering::Relaxed)) }
+impl Clone for Run {
+    fn clone(&self) -> Run {
+        Run { start: self.start, end: self.end, held_at: AtomicU64::new(self.held_at.load(Ordering::Relaxed)) }
     }
 }
 
@@ -1302,12 +1302,12 @@ impl<V> Entry<V> {
         let mut deps = deps.to_vec();
         deps.sort_by_key(|d| Arc::as_ptr(&d.table) as usize);
         let deps: Arc<[Dep]> = deps.into();
-        let groups = groups(&deps);
+        let runs = runs_of(&deps);
         Entry {
             value,
             #[cfg(debug_assertions)]
-            checks: Checks::new(&deps, &groups, was),
-            groups,
+            checks: Checks::new(&deps, &runs, was),
+            runs,
             newest: deps.iter().map(|d| d.seen).max().unwrap_or(0),
             deps,
             spans,
@@ -1322,10 +1322,10 @@ impl<V> Entry<V> {
         if view.is_some_and(|v| self.newest > v.h) || !spans_hold(&self.spans) {
             return false;
         }
-        self.groups.iter().all(|g| {
+        self.runs.iter().all(|g| {
             let deps = self.deps.get(g.start..g.end).unwrap_or_default();
             let Some(first) = deps.first() else { return true };
-            let Some(lazy) = Self::group_stamps_hold(g, deps) else { return false };
+            let Some(lazy) = Self::run_stamps_hold(g, deps) else { return false };
             lazy.is_none_or(|l| {
                 deps.iter().all(|d| {
                     let due = match view {
@@ -1340,12 +1340,12 @@ impl<V> Entry<V> {
 
     /// Whether every read still has the stamp it saw, whatever cutoff rows are due.
     fn stamps_hold(&self) -> bool {
-        self.groups.iter().all(|g| Self::group_stamps_hold(g, self.deps.get(g.start..g.end).unwrap_or_default()).is_some())
+        self.runs.iter().all(|g| Self::run_stamps_hold(g, self.deps.get(g.start..g.end).unwrap_or_default()).is_some())
     }
 
-    /// Whether the reads `deps` of group `g` have their stamps: then the cutoff whose rows
+    /// Whether the reads `deps` of run `g` have their stamps: then the cutoff whose rows
     /// they are, if any.
-    fn group_stamps_hold(g: &Group, deps: &[Dep]) -> Option<Option<Arc<dyn Lazy>>> {
+    fn run_stamps_hold(g: &Run, deps: &[Dep]) -> Option<Option<Arc<dyn Lazy>>> {
         let Some(first) = deps.first() else { return Some(None) };
         let t = lock(&first.table);
         let ver = t.ver.wrapping_add(1);
@@ -1359,13 +1359,13 @@ impl<V> Entry<V> {
     }
 }
 
-/// The runs of `deps` reading one container (`Group`).
-fn groups(deps: &[Dep]) -> Box<[Group]> {
-    let mut out: Vec<Group> = Vec::new();
+/// The runs of `deps` reading one container (`Run`).
+fn runs_of(deps: &[Dep]) -> Box<[Run]> {
+    let mut out: Vec<Run> = Vec::new();
     for (i, d) in deps.iter().enumerate() {
         match out.last_mut() {
             Some(g) if deps.get(g.start).is_some_and(|x| Arc::ptr_eq(&x.table, &d.table)) => g.end = i + 1,
-            _ => out.push(Group { start: i, end: i + 1, held_at: AtomicU64::new(0) }),
+            _ => out.push(Run { start: i, end: i + 1, held_at: AtomicU64::new(0) }),
         }
     }
     out.into()
@@ -1395,20 +1395,20 @@ struct Checks {
 #[cfg(debug_assertions)]
 impl Checks {
     /// An answer's, carrying the key's counts from the answer it replaces (`was`).
-    fn new(deps: &[Dep], groups: &[Group], was: Option<Checks>) -> Checks {
+    fn new(deps: &[Dep], runs: &[Run], was: Option<Checks>) -> Checks {
         let (moved, hits) = was.map_or((0, 0), |c| (c.moved, c.hits));
-        Checks { at: moves(deps, groups), moved, hits }
+        Checks { at: moves(deps, runs), moved, hits }
     }
 
     /// A hit on an answer that read `deps`: whether
     /// to compare it.
-    fn hit(&mut self, deps: &[Dep], groups: &[Group]) -> bool {
+    fn hit(&mut self, deps: &[Dep], runs: &[Run]) -> bool {
         if comparing() {
             return false;
         }
         self.hits += 1;
         let often = self.hits > 1 && at_power(self.hits, 4);
-        let at = moves(deps, groups);
+        let at = moves(deps, runs);
         if at == self.at {
             return often;
         }
@@ -1424,12 +1424,12 @@ fn at_power(n: u64, step: u32) -> bool {
     n.is_power_of_two() && n.trailing_zeros().is_multiple_of(step)
 }
 
-/// The changes so far of the containers an entry read (`deps` in its `groups`), summed: it moves
+/// The changes so far of the containers an entry read (`deps` in its `runs`), summed: it moves
 /// exactly when one of them changed (each count only grows; a dropped container's goes to
 /// `u64::MAX`).
 #[cfg(debug_assertions)]
-fn moves(deps: &[Dep], groups: &[Group]) -> u128 {
-    groups.iter().filter_map(|g| deps.get(g.start)).map(|d| u128::from(lock(&d.table).ver)).sum()
+fn moves(deps: &[Dep], runs: &[Run]) -> u128 {
+    runs.iter().filter_map(|g| deps.get(g.start)).map(|d| u128::from(lock(&d.table).ver)).sum()
 }
 
 /// A function of `K` and of what it reads through stamped containers, computed again only when
@@ -1567,7 +1567,7 @@ impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
             let mut entries = lock(&self.entries);
             if let Some(e) = entries.map.get_mut(k).filter(|e| e.hits(view.as_deref())) {
                 #[cfg(debug_assertions)]
-                let check = e.checks.hit(&e.deps, &e.groups);
+                let check = e.checks.hit(&e.deps, &e.runs);
                 #[cfg(not(debug_assertions))]
                 let check = false;
                 return Some(Hit { value: e.value.clone(), deps: e.deps.clone(), spans: e.spans.clone(), check });

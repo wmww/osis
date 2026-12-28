@@ -20,7 +20,7 @@ use std::ffi::OsString;
 use std::sync::{Arc, Mutex, mpsc};
 
 #[derive(Parser, Debug)]
-#[command(name = "osis-chat", version, about = "Group chat over osis", disable_help_subcommand = true)]
+#[command(name = "osis-chat", version, about = "Chats over osis", disable_help_subcommand = true)]
 pub struct Cli {
     #[command(flatten)]
     pub g: Global,

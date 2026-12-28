@@ -20,7 +20,7 @@ impl Header {
         ord(!self.aspects.is_empty(), "no aspects")?;
         ord(self.aspects.is_sorted_by(|a, b| aspect_order(&a.tid, a.ak.as_str()) < aspect_order(&b.tid, b.ak.as_str())), "aspects not sorted and distinct")?;
         ord(strictly_ascending(&self.purge, purge_bytes), "purge not sorted and distinct")?;
-        // a role commit writes one thing, and says what its thing's group holds besides
+        // a role commit writes one thing, and says what its thing's list holds besides
         ord(self.role.is_some() == self.kind.is_role(), "what a role commit says, elsewhere or missing")?;
         if let Some(r) = &self.role {
             ord(self.things().len() == 1, "a role commit of other than one thing")?;

@@ -147,7 +147,7 @@ fn due(tx: &mut Tx<'_>) -> Vec<(Part, Option<DropFor>)> {
     out
 }
 
-crate::engine::group::indexes! {
+crate::engine::declare::indexes! {
 /// What the drop tables judge and say.
 pub struct Subjects {
     /// The parts dropped or judged invalid (`subject`): the drop table's

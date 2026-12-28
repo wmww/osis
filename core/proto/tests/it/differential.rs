@@ -202,7 +202,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         11 => n(1).and_then(|_| list(&a[0], 1, 1024, u)),
         14 => n(2).and_then(|_| unit(&a[0])).and_then(|_| list(&a[1], 1, 1024, ditem)),
         19 => n(2).and_then(|_| max_reply(&a[0])).and_then(|_| {
-            // groups of a unit and its blob IDs, 1024 IDs in all
+            // lists of a unit and its blob IDs, 1024 IDs in all
             let ids = std::cell::RefCell::new(std::collections::BTreeSet::new());
             list(&a[1], 1, 1024, |g| {
                 let p = tuple(g, 2)?;
@@ -320,7 +320,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
             }, "units")
         }),
         47 => n(2).and_then(|_| max_reply(&a[0])).and_then(|_| {
-            // groups of a unit and the bodies asked of it (a commit ID, its expiry), each once per
+            // lists of a unit and the bodies asked of it (a commit ID, its expiry), each once per
             // unit, 1024 in all
             let seen = std::cell::RefCell::new(std::collections::BTreeSet::new());
             list(&a[1], 1, 1024, |g| {

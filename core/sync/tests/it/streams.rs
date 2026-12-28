@@ -1172,7 +1172,7 @@ fn a_counted_record_blob_is_not_fetched_again() {
     assert!(p.b.streams.caught_up(C, &s));
 }
 
-// spec/wire.md §11.2 (Fetch: blob IDs grouped by unit, each a member of the connection's
+// spec/wire.md §11.2 (Fetch: blob IDs by unit, each a member of the connection's
 // shared set, an ID of a unit it does not share there answered with none, items in request
 // order): one Fetch asks bodies of several units; the source answers each ID under its own
 // unit. Under u, which a holds and does not share with b, the blob a holds is answered as a
@@ -1805,7 +1805,7 @@ fn a_false_wrap_of_one_source_shuts_no_reader_out() {
 }
 
 // spec/sync-streams.md §4 (Bodies: what a Fetch answered with nothing counts as not held at that
-// source until it announces the entry again), spec/wire.md §11.2 (Fetch: blob IDs grouped by sync
+// source until it announces the entry again), spec/wire.md §11.2 (Fetch: blob IDs by sync
 // ID): one Fetch asks z under s3 and x under s1 (two messages in hand); the source answers none of
 // x and leaves z for later. x stays failed under s1 there when the same blob is announced under s2
 // and taken there while both messages are in hand, so s1's message applies once s3's does.

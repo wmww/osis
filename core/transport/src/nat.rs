@@ -12,7 +12,7 @@
 //!
 //! A LAN segment is a broadcast domain a host joins at an address of its own there
 //! (`MemUdp::on_lan`, several for a host on several links): an announcement socket (`MemLan`)
-//! delivers one sent to the broadcast address or the all-nodes group to every socket at that
+//! delivers one sent to the broadcast address or the all-nodes address to every socket at that
 //! port on each segment the sender is on, showing the sender's address there. Packets between two hosts' addresses on a shared
 //! segment pass directly, whatever NATs they are behind.
 

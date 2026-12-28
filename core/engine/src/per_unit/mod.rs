@@ -16,7 +16,7 @@ use osis_base::memo::Memo;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-crate::engine::group::derived! {
+crate::engine::declare::derived! {
 /// What each unit carries, as derived.
 pub(crate) struct Carried {
     /// `Engine::piece_below` per piece link: a node's links, decoded once while held.

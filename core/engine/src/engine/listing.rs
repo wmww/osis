@@ -219,7 +219,7 @@ pub(crate) fn purged_keep(core: &State, c: &CommitId, ai: usize) -> u64 {
 /// leaving history by the setting alone are told by `retention::leaving`.
 pub(crate) type Ends = Verdicts<(CommitId, usize), Option<u64>>;
 
-super::group::indexes! {
+super::declare::indexes! {
 /// What the listing ends table acted on.
 pub struct Told {
     /// Per drop table subject the listing bound last told (the listing ends table's output,

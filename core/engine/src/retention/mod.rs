@@ -61,7 +61,7 @@ pub(crate) use purge::{check_request, known_purged, lasting, note_requests, purg
 pub(crate) use snapshot::covered;
 pub(crate) use bounds::{Killed, mark_killed, mark_bounded};
 
-crate::engine::group::derived! {
+crate::engine::declare::derived! {
 shared
 /// What retention derives from the held set.
 pub(crate) struct Derived {

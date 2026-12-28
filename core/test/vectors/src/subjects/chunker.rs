@@ -75,7 +75,7 @@ impl osis_crdt::PageSink for PageRec {
     }
 }
 
-/// `chunker/pages.vec`: page split and link-page grouping of an element array (spec/crdt.md §8,
+/// `chunker/pages.vec`: page split and link pages of an element array (spec/crdt.md §8,
 /// spec/wire.md §6) by content hash alone. Element `i` is the byte string of the 1024 bytes at
 /// offset `1024 i` of the input (of 64 bytes, at small pages); dedup secret `07`. The format's
 /// pages reach two levels only at about a gigabyte per level more, so a case at small pages

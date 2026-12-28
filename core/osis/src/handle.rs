@@ -537,7 +537,7 @@ impl Osis {
     }
 
     fn start(mut engine: Engine, sync: osis_sync::Store, clock: Arc<dyn Clock>, store: Store, cfg: &Config, salt: u64) -> Result<Osis> {
-        // store files open to group or others: tightened where possible (best effort), else
+        // store files open to others than their owner: tightened where possible (best effort), else
         // reported
         if let Store::Dir(p) = &store {
             for f in [p.clone(), p.join("db.redb"), p.join("root")] {

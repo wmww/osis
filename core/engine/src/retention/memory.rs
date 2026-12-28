@@ -133,7 +133,7 @@ pub(crate) fn drop_superseded_by(tx: &mut Tx<'_>, id: &CommitId) -> Result<BTree
 /// A part's aspect, author and least place (`Supersedable`).
 type Place = (Tid, Ak, Tid, Vec<osis_crdt::Place>);
 
-crate::engine::group::indexes! {
+crate::engine::declare::indexes! {
 /// The held parts of plain memory commits that expire, where a later part finds those it
 /// supersedes.
 pub struct Supersedable {

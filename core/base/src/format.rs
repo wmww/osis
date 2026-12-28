@@ -34,7 +34,7 @@ pub const CHUNK_THRESHOLD: usize = 128 * KIB;
 /// commit as bad input; 0 would leave lists inline-only, infinity a hostile header unbounded
 /// memory. Tess's choice; about 140 GB of chunks in one commit, 1.9e6 frontier IDs. fixed.
 pub const MAX_LIST_BYTES: usize = 64 * MIB;
-/// A fragment's links are grouped into link pages above this (spec/wire.md §2, §6). fixed.
+/// A fragment's links go into link pages above this (spec/wire.md §2, §6). fixed.
 pub const PAGE_TARGET: usize = 64 * KIB;
 /// Most items in a durable delta's root fragment or one of its pages: one per CBOR head, one
 /// more per byte of a text string, so never more than the blob's bytes (spec/crdt.md §8,

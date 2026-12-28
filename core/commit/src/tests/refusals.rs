@@ -89,7 +89,7 @@ const REPLACE: Error = Invalid("purge on replace of a delta that is no value's w
 const FORM: Error = Invalid("session form outside a content commit");
 const OWN_COVER: Error = Invalid("own cover not a durable snapshot");
 const DESTROYS: Error = Invalid("a destruction that is no role commit of its own, or another purge request on one");
-const GROUP: Error = Malformed("aspect group arity");
+const ARITY: Error = Malformed("a thing's aspects arity");
 const UNSORTED: Error = Malformed("list items not sorted and distinct");
 
 const ONE_THING: Error = Malformed("a role commit of other than one thing");
@@ -163,7 +163,7 @@ fn other_kinds_of_header() {
         ("a commit in its basis and beside it", &|h| (says(h).basis, says(h).beside) = (vec![CommitId([1; 32])], vec![CommitId([1; 32])]), Err(Malformed("a role head's lists not sorted and distinct"))),
         ("its basis out of order", &|h| says(h).basis = vec![CommitId([2; 32]), CommitId([1; 32])], Err(UNSORTED)),
         ("two things", &|h| h.aspects.push(AspectEntry { tid: t(4), ..h.aspects[0].clone() }), Err(ONE_THING)),
-        ("no basis at all", &|h| h.role = None, Err(GROUP)),
+        ("no basis at all", &|h| h.role = None, Err(ARITY)),
     ]);
     // a destruction is a role commit of its own (spec/history.md §11)
     let mut destruction = role("roles.0");
@@ -268,18 +268,18 @@ fn header_fields() {
         ("a field past the flags", &|h| h.extend([int(1), int(1)]), Err(FIELDS)),
         ("a field missing", &|h| drop(h.pop()), Err(FIELDS)),
     ]);
-    // the one group `[tid, ak, lo, hi, by, expires, hash, replaces]`
-    let Value::List(groups) = &fields[6] else { unreachable!() };
-    let Value::List(group) = &groups[0] else { unreachable!() };
+    // the one thing `[tid, ak, lo, hi, by, expires, hash, replaces]`
+    let Value::List(things) = &fields[6] else { unreachable!() };
+    let Value::List(parts) = &things[0] else { unreachable!() };
     let id = bytes(32);
     let judge = |g: &Vec<Value>| {
         let mut f = fields.clone();
         f[6] = list(&[list(g)]);
         read(&f)
     };
-    table(group, &judge, &[
-        ("no aspect", &|g| g.truncate(1), Err(GROUP)),
-        ("an aspect cut short", &|g| g.truncate(7), Err(GROUP)),
+    table(parts, &judge, &[
+        ("no aspect", &|g| g.truncate(1), Err(ARITY)),
+        ("an aspect cut short", &|g| g.truncate(7), Err(ARITY)),
         ("purge-by 0", &set(4, int(0)), Err(Malformed("purge-by class"))),
         ("purge-by 4", &set(4, int(4)), Err(Malformed("purge-by class"))),
         ("two expiries", &set(5, list(&[int(1), int(2)])), Err(Malformed("aspect expires arity"))),
@@ -287,14 +287,14 @@ fn header_fields() {
         ("a replaced fire's floor 0", &set(7, list(&[id.clone(), int(0)])), Err(Malformed("aspect replaces floor 0"))),
         ("a third item in it", &set(7, list(&[id.clone(), int(1), int(1)])), Err(Malformed("aspect replaces arity"))),
     ]);
-    // a linked list is read without the header's re-encode: its groups ascend, with nothing after
-    let groups = |tids: [u8; 2]| encode(&list(&tids.map(|n| list(&[&[Value::bytes(t(n).as_bytes())], &group[1..]].concat()))));
+    // a linked list is read without the header's re-encode: its things ascend, with nothing after
+    let things = |tids: [u8; 2]| encode(&list(&tids.map(|n| list(&[&[Value::bytes(t(n).as_bytes())], &parts[1..]].concat()))));
     let linked = |b: &[u8]| sample_header().read_list(ListField::Aspects, b);
-    linked(&groups([3, 4])).unwrap();
+    linked(&things([3, 4])).unwrap();
     for tids in [[4, 3], [3, 3]] {
-        assert_eq!(linked(&groups(tids)), Err(Malformed("aspect groups not sorted and distinct")));
+        assert_eq!(linked(&things(tids)), Err(Malformed("things not sorted and distinct")));
     }
-    assert_eq!(linked(&[groups([3, 4]), vec![0]].concat()), Err(Cbor(osis_base::DecodeError::Trailing)));
+    assert_eq!(linked(&[things([3, 4]), vec![0]].concat()), Err(Cbor(osis_base::DecodeError::Trailing)));
     let mut b = encode(&Value::Map([(int(0), Value::Set([bytes(32), Value::Bytes(vec![8; 32])].into()))].into()));
     assert_eq!(frontier_ids(&b).unwrap().len(), 2);
     let at = b.len() - 68;

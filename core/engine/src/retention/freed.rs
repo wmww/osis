@@ -92,7 +92,7 @@ impl Fact for FreedRows {
     }
 }
 
-crate::engine::group::indexes! {
+crate::engine::declare::indexes! {
 /// The freed links of every thing.
 pub struct FreedLinks {
     /// By (blob, thing): the freed table's subjects.

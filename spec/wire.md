@@ -81,7 +81,7 @@ Author    := tid | [tid, key_actor]       ; the thing signed as; the key actor's
 Paths     := Path | Split                  ; `path`: one Path for every thing written, or the split form
 Path      := [index, tid*, marks?]         ; the purge-author index, the listed things A1..Ak, the hops marked direct
 Split     := [Opt(tid), [bytes+]]          ; the purge author (absent: the author), one sealed path per thing written
-Group     := [tid, Role?, Aspect+]         ; a thing written: what a role commit says of keys and earlier ones, and the thing's aspects, each its seven items in turn
+ThingParts := [tid, Role?, Aspect+]         ; a thing written: what a role commit says of keys and earlier ones, and the thing's aspects, each its seven items in turn
 Role      := [[commit_id*], [key_id*], [commit_id*], [actor*]]   ; its basis; the keys it supersedes; what it holds beside its basis; the actors whose revoke in it says retain
 Aspect    := ak, lo, hi, by, expires, hash, replaces   ; replaces := [] | [commit_id] | [commit_id, floor]
 PurgeItem := [tid, ak] | [tid, ak, ts, source]
@@ -109,8 +109,8 @@ By position. A header breaking a rule given here is bad input, as is one with a 
 3. `kind`: 0 content, 1 role, 2 snapshot (spec/commits.md §2).
 4. `ts` (spec/crdt.md §2.2).
 5. `form`: 0 commit form, or `[1, nonce]` session form with the session's 16-byte nonce (spec/commits.md §3).
-6. `aspects`: `[Group+]`, one per thing written, ascending by tid, distinct; each its thing's aspects ascending by the canonical bytes of `ak`, distinct. The header's **parts** are all their aspects in turn, one part each.
-   - A role commit has one group, and only it has a `Role`: its **basis** (spec/commits.md §2), empty for the thing's first commit; the keys of the thing its new key supersedes (spec/keys.md §1), empty where it writes no record without a `base`; the role commits it holds beside its basis (spec/commits.md §2 Held beside), none of them in the basis; and the actors whose revoke in it says retain (spec/permissions.md §2.2), as `roles.0` keys them. Each list is ascending (the actors by canonical bytes), distinct.
+6. `aspects`: `[ThingParts+]`, one per thing written, ascending by tid, distinct; each its thing's aspects ascending by the canonical bytes of `ak`, distinct. The header's **parts** are all their aspects in turn, one part each.
+   - A role commit writes one thing, and only its list has a `Role`: its **basis** (spec/commits.md §2), empty for the thing's first commit; the keys of the thing its new key supersedes (spec/keys.md §1), empty where it writes no record without a `base`; the role commits it holds beside its basis (spec/commits.md §2 Held beside), none of them in the basis; and the actors whose revoke in it says retain (spec/permissions.md §2.2), as `roles.0` keys them. Each list is ascending (the actors by canonical bytes), distinct.
    - `ak`: text (spec/data-model.md §2), at most `MAX_AK_BYTES`.
    - `lo`, `hi`: the counter range, `lo = hi = 0` for kind 2, else `1 <= lo < hi`.
    - `by`: the purge-by (spec/history.md §2), plus 4 where the delta is purged on replace (spec/history.md §3).

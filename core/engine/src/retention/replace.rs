@@ -359,7 +359,7 @@ fn mark_strips(tx: &mut Tx<'_>, parts: &[Part]) -> Result<()> {
     Ok(())
 }
 
-crate::engine::group::indexes! {
+crate::engine::declare::indexes! {
 /// The may-write table's subjects.
 pub struct Waiting {
     /// Aspects holding a purge-on-replace body this node would cover, a re-snapshot owed or a

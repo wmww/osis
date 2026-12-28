@@ -14,7 +14,7 @@ pub(crate) mod decoded;
 pub(crate) mod edits;
 pub(crate) mod faults;
 pub(crate) mod filing;
-pub(crate) mod group;
+pub(crate) mod declare;
 pub(crate) mod checks;
 pub(crate) mod held;
 pub mod listing;
@@ -368,7 +368,7 @@ impl Owned {
     }
 }
 
-group::indexes! {
+declare::indexes! {
 /// `Core`'s indexes (`maps`): persistent, so a mark is a clone.
 #[doc(hidden)]
 pub struct Indexes {

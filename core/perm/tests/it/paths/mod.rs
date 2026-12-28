@@ -136,7 +136,7 @@ fn delta(w: &World, i: Id) -> Delta {
     Delta { aspect: Ak::new(aspect).unwrap(), needs: Role::Write, purge_author: w.chain(i).iter().position(|&t| t == w.purge_author(i)).unwrap() as u32, class }
 }
 
-/// A world as one node's input: its held parts, commits grouped by the model's commit ID, each
+/// A world as one node's input: its held parts, commits by the model's commit ID, each
 /// part's frontier cut to the leaves the node sees; and the model part each `WriteId` is.
 pub struct Input {
     pub records: BTreeMap<Tid, Actor>,

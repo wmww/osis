@@ -231,7 +231,7 @@ impl Value {
     }
 }
 
-/// Position of a value's first encoded byte group, for ordering across kinds: major type, then
+/// Position of a value's first encoded byte, for ordering across kinds: major type, then
 /// (for tags) the tag number, then (for major 7) false < true < float.
 fn kind_key(v: &Value) -> (u8, u64) {
     match v {

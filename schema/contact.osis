@@ -1,6 +1,6 @@
 //! Contacts and profiles. A contact is any thing with one or more of these aspects, kept by whoever
 //! made it; a profile is the same aspects on a person's own profile thing, written by that person.
-//! Display name: `name.0`; notes: `body.0`; groups of contacts: tags.
+//! Display name: `name.0`; notes: `body.0`; sets of contacts: tags.
 revision 1;
 
 /// An entry's label (home, work, mobile, ...) and whether it is the preferred one of its kind.

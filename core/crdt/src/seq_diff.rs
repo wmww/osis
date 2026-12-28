@@ -250,16 +250,16 @@ fn apply(w: &mut Writer, text: bool, steps: &[Step], rb: &Rebase, pair: PairFn, 
         }
     }
     // the inserts: creation runs, one per gap
-    let mut groups: Vec<(Option<usize>, Vec<usize>)> = Vec::new();
+    let mut runs: Vec<(Option<usize>, Vec<usize>)> = Vec::new();
     for s in steps {
         if let Step::Ins(a, j) = s {
-            match groups.last_mut() {
+            match runs.last_mut() {
                 Some((ga, js)) if ga == a => js.push(*j),
-                _ => groups.push((*a, vec![*j])),
+                _ => runs.push((*a, vec![*j])),
             }
         }
     }
-    for (a, js) in groups {
+    for (a, js) in runs {
         let mut cs = Vec::with_capacity(js.len());
         for j in js {
             cs.push(content(w, j)?);

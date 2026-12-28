@@ -1,4 +1,4 @@
-//! Group chat. A chat is one thing, and everyone in the chat has write on it.
+//! Chats. A chat is one thing, and everyone in the chat has write on it.
 revision 1;
 
 /// Who may delete a message (admins always may).

@@ -1483,14 +1483,14 @@ impl Lin {
     fn flip(&mut self, flags: Vec<Flag>) {
         let mut by: Vec<(usize, Flag)> = flags.into_iter().filter_map(|f| Some((self.at.get(&f.0)?, f))).collect();
         by.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.0.cmp(&b.1.0)));
-        for group in by.chunk_by(|a, b| a.0 == b.0) {
-            if group.first().is_some_and(|g| !self.p.held(g.0)) {
+        for run in by.chunk_by(|a, b| a.0 == b.0) {
+            if run.first().is_some_and(|g| !self.p.held(g.0)) {
                 continue;
             }
-            let Some(x) = group.first().and_then(|g| self.p.blocks.get_mut(g.0)).map(Arc::make_mut) else { continue };
+            let Some(x) = run.first().and_then(|g| self.p.blocks.get_mut(g.0)).map(Arc::make_mut) else { continue };
             for row in &mut x.rows {
-                let Ok(i) = group.binary_search_by(|g| g.1.0.cmp(&row.dot)) else { continue };
-                let Some((_, (_, now, ch))) = group.get(i) else { continue };
+                let Ok(i) = run.binary_search_by(|g| g.1.0.cmp(&row.dot)) else { continue };
+                let Some((_, (_, now, ch))) = run.get(i) else { continue };
                 let now = *now;
                 row.ch = *ch;
                 if row.shown == now {

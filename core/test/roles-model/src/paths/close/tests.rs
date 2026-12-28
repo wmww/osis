@@ -107,7 +107,7 @@ fn a_destruction_closes_by_request_or_expiry() {
 
 // spec: spec/validity.md §1.2 (Order)
 #[test]
-fn of_two_groups_closing_each_other_the_earlier_close_stands() {
+fn of_two_actors_closing_each_other_the_earlier_close_stands() {
     for first in [G1, G2] {
         let mut w = World::new(&records());
         w.grant(P2, 1, &[], G2, G1, Role::Admin, &[]);

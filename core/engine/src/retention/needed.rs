@@ -197,7 +197,7 @@ pub(crate) enum Fate {
     Unjudged,
 }
 
-crate::engine::group::indexes! {
+crate::engine::declare::indexes! {
 /// What waits on the end of the passes in flight.
 pub struct Waits {
     /// Things outside the node closure waiting to be judged for what a held thing needs, each

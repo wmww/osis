@@ -10,7 +10,7 @@ use osis_base::{Ak, Tid};
 use osis_store::Shred;
 use std::ops::Bound;
 
-crate::engine::group::indexes! {
+crate::engine::declare::indexes! {
 /// The lists: read as their map, changed here alone.
 pub struct Gone {
     gone: JSetMap<(Tid, Ak), Owned>,

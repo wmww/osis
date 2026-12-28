@@ -25,7 +25,7 @@ use osis_schema::core_types as ct;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-crate::engine::group::derived! {
+crate::engine::declare::derived! {
 /// What the role flows keep: links.
 pub(crate) struct Kept {
     /// `Engine::held_links`.

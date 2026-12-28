@@ -24,7 +24,7 @@ use osis_crypto::Secret32;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-crate::engine::group::derived! {
+crate::engine::declare::derived! {
 /// What sync asks most.
 pub(crate) struct Memos {
     /// `Engine::dial_peers` per unit.

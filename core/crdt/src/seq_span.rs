@@ -262,15 +262,15 @@ pub(crate) fn coalesce(m: Elems) -> Elems {
 pub(crate) fn coalesce_fresh(m: &mut Elems, fresh: &[Dot]) {
     let mut fresh = fresh.to_vec();
     fresh.sort();
-    // groups of fresh keys next to each other in `m`
-    let mut groups: Vec<Vec<Dot>> = Vec::new();
+    // runs of fresh keys next to each other in `m`
+    let mut runs: Vec<Vec<Dot>> = Vec::new();
     for k in fresh {
-        match groups.last_mut() {
+        match runs.last_mut() {
             Some(g) if g.last().is_some_and(|p| m.range(p..=&k).nth(2).is_none()) => g.push(k),
-            _ => groups.push(vec![k]),
+            _ => runs.push(vec![k]),
         }
     }
-    for g in groups.into_iter().filter(|g| g.len() > 1) {
+    for g in runs.into_iter().filter(|g| g.len() > 1) {
         let held: Elems = g.into_iter().filter_map(|k| m.remove(&k).map(|e| (k, e))).collect();
         m.extend(coalesce(held));
     }

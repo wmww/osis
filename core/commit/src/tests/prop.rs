@@ -193,7 +193,7 @@ proptest! {
 
     // spec/wire.md §4, spec/sync-judgement.md §1: sections partition the commit's deltas by reader, each
     // opens under its reader's secret alone and the opened parts verify; a non-reader's copy
-    // carries the others' sections verbatim; the prefix groups are one per key set.
+    // carries the others' sections verbatim; the prefix names each key set once.
     #[test]
     fn sections_partition(classes in proptest::collection::vec((0u8..3, 0u8..4), 1..8), exp in any::<bool>(), split in 1usize..4) {
         let c = commit(&classes, exp);

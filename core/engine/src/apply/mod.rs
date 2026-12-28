@@ -45,7 +45,7 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-crate::engine::group::derived! {
+crate::engine::declare::derived! {
 /// The tables that take waiting copies in.
 pub(crate) struct Kept {
     /// The pend verdict of each copy an examination running began on (`pend::examining`), taken
@@ -2189,7 +2189,7 @@ pub(crate) fn held_part_at<R: Reads + ?Sized>(tx: &mut R, id: &CommitId, ai: usi
 /// and tables decoded once (`osis_crdt::Opened`), and each read fetching the pages holding its
 /// positions alone (`PageIndex`, found by the first read of the part and kept per write of its
 /// record, `Core::decoded`). A read costs its positions' pages, flat in the part's size, and a
-/// judgement reading many groups of positions decodes the root once
+/// judgement reading many batches of positions decodes the root once
 /// (`retention::snapshot::covered_body`).
 pub(crate) struct PartAt {
     /// What `each_held_piece` returns: `None` when no part is held, else a snapshot's frontiers

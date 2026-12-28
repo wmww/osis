@@ -821,7 +821,7 @@ pub(crate) fn covered_join<R: crate::engine::reads::Reads>(tx: &mut R, s: &Commi
     }
     // the snapshot holds the body's live writes as the body does, judged on its part at the
     // body's positions: with its writes under the body's dots taken out and the body joined
-    // back, its canonical bytes are unchanged (`covered_body`, a group of pieces at a time). A
+    // back, its canonical bytes are unchanged (`covered_body`, a batch of pieces at a time). A
     // copy the snapshot holds otherwise leaves the body uncovered whichever wins the copy order
     // (spec/crdt.md §4.1): the body is kept.
     Ok(Some(body.unchanged))
@@ -835,7 +835,7 @@ struct CoveredBody {
     /// A snapshot body's facts.
     facts: Option<osis_crdt::Facts>,
     part_bytes: u64,
-    /// Some group was judged.
+    /// Some batch was judged.
     judged: bool,
     /// The snapshot's part at the body's positions, its writes under the body's dots taken
     /// out and the body joined back, encodes as before.
@@ -844,10 +844,10 @@ struct CoveredBody {
 
 /// Reads body `c` a piece at a time (`each_held_piece`; `strip`: an invalid snapshot's copies
 /// of what a valid delta supplies taken out): its writes by dot, then judges it against the
-/// snapshot's part at its positions (`held_part_at`) in groups of its pages, each with its
+/// snapshot's part at its positions (`held_part_at`) in batches of its pages, each with its
 /// skeleton (where pages meet: their paths' records and resets), so a judgment holds the skeleton and pages of about the two parts' root bytes, not the body.
-/// Positions join independently (spec/crdt.md §4.1), so the groups' judgments are the whole
-/// body's. A body that fits one group is read once.
+/// Positions join independently (spec/crdt.md §4.1), so the batches' judgments are the whole
+/// body's. A body that fits one batch is read once.
 #[allow(clippy::too_many_arguments)]
 fn covered_body<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, sai: usize, c: &CommitId, cai: usize, strip: bool, tid: &Tid, ak: &Ak) -> Result<CoveredBody> {
     let root = |tx: &mut R, x: &CommitId, ai: usize| -> Result<usize> { Ok(tx.get_commit(x)?.and_then(|b| b.part(ai).map(|p| p.delta.len())).unwrap_or(0)) };
@@ -855,7 +855,7 @@ fn covered_body<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, sai: u
     let mut out = CoveredBody { held: false, gives: None, facts: None, part_bytes: 0, judged: false, unchanged: true };
     let mut ix = osis_crdt::CopyIndex::default();
     let mut skeleton: Option<Fragment> = None;
-    // the body joined while it fits one group
+    // the body joined while it fits one batch
     let (mut whole, mut size, mut fits, mut whole_only) = (Fragment::default(), 0usize, true, false);
     let read = |tx: &mut R, mut f: Fragment| {
         if strip {
@@ -869,14 +869,14 @@ fn covered_body<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, sai: u
             osis_crdt::Piece::Skeleton(f) => f,
             osis_crdt::Piece::Page { path, fragment, .. } => {
                 // a page below a map entry meets the snapshot's whole record there
-                // (`Fragment::positions_at`), every page of it: judged in one group
+                // (`Fragment::positions_at`), every page of it: judged in one batch
                 whole_only |= path.iter().any(|s| matches!(s, osis_crdt::Step::Entry(_)));
                 fragment
             }
         };
         let f = read(tx, f);
         ix.extend(f.copy_index());
-        // the skeleton, in every group, counts in none
+        // the skeleton, in every batch, counts in none
         if skeleton.is_none() {
             skeleton = Some(f.clone());
         } else {
@@ -893,20 +893,20 @@ fn covered_body<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, sai: u
     })?;
     out.held = body_gives.is_some();
     out.facts = body_gives.flatten().map(|x| x.2);
-    // the snapshot's root and tables decoded once, each group reading its own pages
+    // the snapshot's root and tables decoded once, each batch reading its own pages
     let mut snap = crate::apply::PartAt::open(tx, s, sai)?;
     let gives = snap.gives.clone().flatten();
-    let mut judge = |tx: &mut R, out: &mut CoveredBody, group: Fragment| -> Result<()> {
-        osis_base::costs::count("covered: groups judged", 1);
-        let mut part = snap.at(tx, &group)?;
-        osis_base::costs::peak("covered: body group held", group.approx_bytes() as u64);
+    let mut judge = |tx: &mut R, out: &mut CoveredBody, batch: Fragment| -> Result<()> {
+        osis_base::costs::count("covered: batches judged", 1);
+        let mut part = snap.at(tx, &batch)?;
+        osis_base::costs::peak("covered: body batch held", batch.approx_bytes() as u64);
         out.part_bytes = out.part_bytes.saturating_add(part.approx_bytes() as u64);
         if !std::mem::replace(&mut out.judged, true) {
             out.gives = gives.clone();
         }
         let before = crate::engine::state::encode(&part)?;
         part.remove_writes(&|d| ix.holds(d));
-        part.join(group);
+        part.join(batch);
         out.unchanged &= crate::engine::state::encode(&part)? == before;
         Ok(())
     };
@@ -915,23 +915,23 @@ fn covered_body<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, sai: u
         return Ok(out);
     }
     let skeleton = skeleton.unwrap_or_default();
-    let (mut group, mut size, mut first) = (skeleton.clone(), 0usize, true);
+    let (mut batch, mut size, mut first) = (skeleton.clone(), 0usize, true);
     crate::apply::each_held_piece(tx, c, cai, &mut |tx, f| {
-        // the skeleton heads every group
+        // the skeleton heads every batch
         if std::mem::take(&mut first) {
             return Ok(());
         }
         let f = read(tx, f);
         size = size.saturating_add(f.approx_bytes());
-        group.join(f);
+        batch.join(f);
         if size > room {
-            judge(tx, &mut out, std::mem::replace(&mut group, skeleton.clone()))?;
+            judge(tx, &mut out, std::mem::replace(&mut batch, skeleton.clone()))?;
             size = 0;
         }
         Ok(())
     })?;
     if size > 0 || !out.judged {
-        judge(tx, &mut out, group)?;
+        judge(tx, &mut out, batch)?;
     }
     Ok(out)
 }

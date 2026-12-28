@@ -8,7 +8,6 @@ One job, with nothing else in flight, no behaviour changed. The words: notes/ter
 ## To rename
 | Old | New | Where |
 |---|---|---|
-| **group** | the commit's **part** on a thing, in a header | `Group` (core/commit, core/proto); then core/perm/tests/it/paths/close.rs ("groups that hold roles"), `engine::group` (macros declaring a module's indexes and memos), expiries and pages in core/crdt, core/commit/src/groups.rs (a blob's expiry and what a purge leaves). Best left with no use at all in core: each keeps the word alive |
 | **frontier** of a lowering | its **list** | `frontier` in schema/core.osis, `Header::frontier`, modules, comments. A snapshot's `Frontiers` (spec/crdt.md §8) is another thing |
 | **purge right**, **right holder** | who **may purge** | `holds_right`, `judge_right`, comments, roles-model |
 | **kept history**, **keep at least**, **compaction snapshot**, **role-class**, **examined again** | **accessible history**, **keep bound**, **snapshot**, **role part**, **judged again** | comments, tests |

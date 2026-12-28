@@ -30,8 +30,8 @@ A commit the node writes unasked (a vouch, a cover, a rotation it owes) is writt
 
 ## Where state lives
 A fact or derived value is a private field of the module that owns it, and other modules go through its functions.
-- **Indexes**: a module declares its own with `group::indexes!` and holds them as one field of `Indexes`. The macro gives the commit, the rollback, the stored rows and the index check, so none can leave an index out. One read all over the engine is a field of `Indexes` itself, changed through a token only its owner's module can make (`Sole`, as `Facts`). What a held commit's record gives is filed in one place, `engine/filing.rs`.
-- **Memos and cutoffs**: `group::derived!`, one field of `Core`, or of `State` where a verdict or a committed view reads them.
+- **Indexes**: a module declares its own with `declare::indexes!` and holds them as one field of `Indexes`. The macro gives the commit, the rollback, the stored rows and the index check, so none can leave an index out. One read all over the engine is a field of `Indexes` itself, changed through a token only its owner's module can make (`Sole`, as `Facts`). What a held commit's record gives is filed in one place, `engine/filing.rs`.
+- **Memos and cutoffs**: `declare::derived!`, one field of `Core`, or of `State` where a verdict or a committed view reads them.
 
 ## Derived values
 A value derived from mutable facts depends on exactly what it read (`osis_base::memo`; its docs state each part's contract). Hand-kept derived state has been the main source of bugs, so use this before any cache or flag of your own. What still sits behind hand-kept keys: issues/derived-state-recomputed.md.

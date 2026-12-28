@@ -53,7 +53,7 @@ fn links_len(links: &[Link]) -> usize {
 /// value bytes are one element, a page of fields a map), each page put through the sink as it
 /// closes, its link going to the link levels (`Levels`); at the end the top level's `[Link+]`.
 /// Holds the bytes of one page's elements (all of them while the array may still be plain) and
-/// per link level at most a target's links or one open group. The collecting pass keeps nothing.
+/// per link level at most a target's links or one open page. The collecting pass keeps nothing.
 pub(crate) struct Pager {
     map: bool,
     keep: bool,
@@ -175,21 +175,21 @@ impl Pager {
 
 /// The link levels above a paged array's leaf pages (§8, spec/wire.md §6), built as links come.
 /// Level 0 holds the leaf pages' links, level `k + 1` the links of level `k`'s link pages. A level
-/// holds its links while their list fits the page target; past it, it groups them by the
-/// node rule into link pages as groups close, each page's link going to the level above.
+/// holds its links while their list fits the page target; past it, it pages them by the
+/// node rule into link pages as each closes, each page's link going to the level above.
 /// The first level that fits is the array's `[Link+]`. Memory: per level a target's links or one
-/// open group (at most the fan-out); the depth grows as the array needs, about
+/// open page (at most the fan-out); the depth grows as the array needs, about
 /// log_fanout of its pages.
 #[derive(Default)]
 struct Levels(Vec<Level>);
 
 #[derive(Default)]
 struct Level {
-    /// The level's links while it fits the target; once grouping, the open group's.
+    /// The level's links while it fits the target; once paging, the open page's.
     links: Vec<Link>,
-    /// `links_len(links) - head`, while not grouping.
+    /// `links_len(links) - head`, while not paging.
     size: usize,
-    grouping: bool,
+    paging: bool,
 }
 
 impl Levels {
@@ -199,7 +199,7 @@ impl Levels {
             self.0.resize_with(k + 1, Level::default);
         }
         let Some(lv) = self.0.get_mut(k) else { return Err(Error::Mismatch("link level")) };
-        if lv.grouping {
+        if lv.paging {
             lv.links.push(link);
             return self.close(k, params, sink);
         }
@@ -210,8 +210,8 @@ impl Levels {
         if head_len(lv.links.len() as u64).saturating_add(lv.size) <= params.target || lv.links.len() < 2 {
             return Ok(());
         }
-        // grouped from here: the held links go into groups as they would have come
-        lv.grouping = true;
+        // paged from here: the held links go into pages as they would have come
+        lv.paging = true;
         for l in std::mem::take(&mut lv.links) {
             let Some(lv) = self.0.get_mut(k) else { return Err(Error::Mismatch("link level")) };
             lv.links.push(l);
@@ -220,17 +220,17 @@ impl Levels {
         Ok(())
     }
 
-    /// Closes level `k`'s open group when the node rule ends it after its last link: a link
-    /// whose hash starts with a zero byte, from the group's second, or the fan-out.
+    /// Closes level `k`'s open page when the node rule ends it after its last link: a link
+    /// whose hash starts with a zero byte, from the page's second, or the fan-out.
     fn close(&mut self, k: usize, params: PageParams, sink: &mut dyn PageSink) -> Result<(), Error> {
         let Some(lv) = self.0.get_mut(k) else { return Err(Error::Mismatch("link level")) };
         let n = lv.links.len();
         let zero = lv.links.last().is_some_and(|l| l.hash.first() == Some(&0));
-        if (n >= 2 && zero) || n >= params.fanout { self.put_group(k, params, sink) } else { Ok(()) }
+        if (n >= 2 && zero) || n >= params.fanout { self.put_link_page(k, params, sink) } else { Ok(()) }
     }
 
-    /// Level `k`'s open group as a link page, its link to level `k + 1`.
-    fn put_group(&mut self, k: usize, params: PageParams, sink: &mut dyn PageSink) -> Result<(), Error> {
+    /// Level `k`'s open page as a link page, its link to level `k + 1`.
+    fn put_link_page(&mut self, k: usize, params: PageParams, sink: &mut dyn PageSink) -> Result<(), Error> {
         let Some(lv) = self.0.get_mut(k) else { return Err(Error::Mismatch("link level")) };
         let mut page = Vec::with_capacity(links_len(&lv.links));
         put_links(&mut page, &lv.links);
@@ -239,16 +239,16 @@ impl Levels {
         self.push(k + 1, link, params, sink)
     }
 
-    /// The last group of each grouping level, from the bottom, then the first level that fits.
+    /// The last page of each paging level, from the bottom, then the first level that fits.
     fn finish(mut self, params: PageParams, sink: &mut dyn PageSink, out: &mut Vec<u8>) -> Result<(), Error> {
         let mut k = 0;
         while let Some(lv) = self.0.get(k) {
-            if !lv.grouping {
+            if !lv.paging {
                 put_links(out, &lv.links);
                 return Ok(());
             }
             if !lv.links.is_empty() {
-                self.put_group(k, params, sink)?;
+                self.put_link_page(k, params, sink)?;
             }
             k += 1;
         }
@@ -265,7 +265,7 @@ fn re<'s>(sink: &'s mut Option<&mut dyn PageSink>) -> Option<&'s mut dyn PageSin
 }
 
 /// An element array as written (§8, spec/wire.md §6): itself at or below the sink's page target,
-/// else `[Link+]` to pages, grouped into levels of link pages until a level's list fits the
+/// else `[Link+]` to pages, paged into levels of link pages until a level's list fits the
 /// target (`Levels`). Pages are put
 /// through the sink; `None` is fine only for an array that does not page.
 pub fn page_array(mut pages: Option<&mut dyn PageSink>, items: &[Value]) -> Result<Vec<u8>, Error> {
@@ -1246,7 +1246,7 @@ mod tests_levels {
     }
 
     /// spec/wire.md §6, notes/decode-bounds.md: the link levels hold at most a target's links or
-    /// one open group per level, whatever the array's size: at 10^3, 10^4 and 10^5 leaf pages
+    /// one open page per level, whatever the array's size: at 10^3, 10^4 and 10^5 leaf pages
     /// (4, 5 and 6 page levels at these parameters, leaves included) the most held is the levels
     /// times the larger of the two, and the levels grow by one per tenfold.
     #[test]
@@ -1274,7 +1274,7 @@ mod tests_levels {
     }
 
     /// spec/wire.md §6, the grind: a writer who knows the dedup secret can make every link hash
-    /// begin with a zero byte, closing every group at two links. At the format's sizes the tree
+    /// begin with a zero byte, closing every page at two links. At the format's sizes the tree
     /// is then binary below a root list of a target's links: link levels about log2(leaves /
     /// root links), so a point read or a sync's page discovery takes that many link pages more
     /// (at 2^16 leaf pages, 1 GiB at least, 8), and link pages number about the leaves (each a
@@ -1318,7 +1318,7 @@ mod tests_levels {
     }
 
     /// Content-addressed links whose hash begins with a zero byte for about one plaintext in
-    /// `1 / zero` (the node rule's cut), so groups close by hash as often as by count.
+    /// `1 / zero` (the node rule's cut), so pages close by hash as often as by count.
     #[derive(Default)]
     struct Biased {
         zero: f64,
@@ -1359,7 +1359,7 @@ mod tests_levels {
     /// spec/wire.md §6, page by page: no tree the encoder builds is ever refused, whatever order
     /// its pages arrive in and whichever of them a reader holds (a page is placed once the link
     /// page naming it is held, as sync's walk and the decoder meet it): fan-outs 2, 3, 4 and 7,
-    /// groups closing by hash and by count, trees to 6 levels or more, random arrival orders, some
+    /// pages closing by hash and by count, trees to 6 levels or more, random arrival orders, some
     /// held whole and some with random subtrees never delivered.
     #[test]
     fn honest_trees_pass_in_any_order_and_subset() {
