@@ -4,7 +4,7 @@
 
 use libfuzzer_sys::fuzz_target;
 use osis_base::{ActorKeyId, BlobId, KeyId, Limits, Tid, decode};
-use osis_crypto::{SealSlot, HISTORY_NONCE_LEN, KemSecret, Secret32, decrypt_blob, open_hidden, open_history, open_maker, open_public_seal, open_seal, open_sealed, unpad, unwrap};
+use osis_crypto::{SealSlot, HISTORY_NONCE_LEN, KemSecret, Secret32, decrypt_blob, open_hidden, open_history, open_inner_author, open_public_seal, open_seal, open_sealed, unpad, unwrap};
 use osis_schema::core_types as ct;
 use osis_schema::RawKey;
 
@@ -18,7 +18,7 @@ fuzz_target!(|data: &[u8]| {
         let _ = open_history(&thing, &key, &s, nonce, 1, sealed);
     }
     let _ = open_hidden(&thing, "seeds.0", &key, &s, data);
-    let _ = open_maker(&[7; 32], &s, data);
+    let _ = open_inner_author(&[7; 32], &s, data);
     let _ = unwrap(&s, &BlobId([5; 32]), data);
     let prefix = data.first().map_or(0, |b| usize::from(*b));
     let _ = decrypt_blob(data, prefix, &s);

@@ -245,7 +245,7 @@ impl View {
             list: if h.kind == osis_commit::Kind::Role { crate::apply::validity::header_list(h) } else { None },
             purges: !h.purge.is_empty(),
             own_cover: h.own_cover,
-            made: h.maker.is_some(),
+            made: h.inner_author.is_some(),
             names: h.role.iter().flat_map(|r| r.names()).copied().collect(),
             retains: h.role.iter().flat_map(|r| &r.retains).copied().collect(),
         }
@@ -466,8 +466,8 @@ pub struct Indexes {
     /// What held commits hide of things' actors, opened; the seeds that gave; who made each (`keys::seeds`).
     pub hidden: Facts<crate::keys::seeds::Hidden> = apart,
     pub held_seeds: Facts<crate::keys::seeds::HeldSeeds> = apart,
-    pub makers: Facts<crate::keys::seeds::Makers> = apart,
-    /// By author, the held commits that say who made them and are not among `makers`.
+    pub inner_authors: Facts<crate::keys::seeds::InnerAuthors> = apart,
+    /// By author, the held commits that say who made them and are not among `inner_authors`.
     pub unmade: Sole<filing::Filing, JSetMap<Tid, CommitId>> = apart,
     /// Things whose destruction was acted on (`State::destroyed`, `retention::destroy::settle`), until it
     /// falls or the thing is released.

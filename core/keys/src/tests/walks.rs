@@ -422,7 +422,7 @@ impl Fork {
         let readers: Readers = (0..3).filter(|p| !Self::out(&reading, *p)).map(|p| (tid(p as u8), 0)).collect();
         let t = self.counting(n, rule);
         let open = self.opens(n);
-        due(&t, &Grants { readers: &readers, maker_reads: &|_| true }, &plain_actors(&[0, 1, 2]), Some(&|k| open.contains(&k.0[0]))).is_some()
+        due(&t, &Grants { readers: &readers, rotator_reads: &|_| true }, &plain_actors(&[0, 1, 2]), Some(&|k| open.contains(&k.0[0]))).is_some()
             // the model's: a revoke applied here that a current key was not made knowing
             || rule == ForkRule::AllCount && t.records.iter().filter(|(k, _)| t.current().contains(k)).any(|(_, r)| reading.iter().any(|e| !r.commits.iter().flat_map(|c| self.log(n).ends(c).unwrap()).collect::<BTreeSet<_>>().contains(&commit(*e))))
     }
@@ -565,7 +565,7 @@ impl Hostile {
         let t = self.thing();
         let current = t.current();
         let some = current.iter().any(|k| self.opens(HONEST, k));
-        let due = due(&t, &Grants { readers: &self.readers(), maker_reads: &|_| true }, &plain_actors(&[HONEST, W]), Some(&|k| self.opens(HONEST, k) || last && some)).is_some();
+        let due = due(&t, &Grants { readers: &self.readers(), rotator_reads: &|_| true }, &plain_actors(&[HONEST, W]), Some(&|k| self.opens(HONEST, k) || last && some)).is_some();
         if !due && !current.iter().all(|k| self.opens(HONEST, k)) {
             return Err("Live");
         }
@@ -655,7 +655,7 @@ impl Over {
     }
     fn step(&self, n: usize, held: &BTreeSet<Put>) -> Option<BTreeSet<Put>> {
         let (t, actors, readers) = (self.thing(n, held), self.actors(n), Readers::from([(tid(M), 0)]));
-        let why = due(&t, &Grants { readers: &readers, maker_reads: &|_| true }, &actors, None);
+        let why = due(&t, &Grants { readers: &readers, rotator_reads: &|_| true }, &actors, None);
         // what is sealed to a key it never hears of is due after the pass
         let put = if why.is_some() {
             let p = plan(&t, &readers, &actors, false);

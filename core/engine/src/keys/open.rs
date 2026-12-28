@@ -122,7 +122,7 @@ fn open_behind(tx: &mut Tx<'_>, t: &Tid, new: bool) -> Result<bool> {
     for f in tx.core.actors_of(t) {
         more |= super::seeds::open_told_of(tx, &f)?;
         if any {
-            more |= super::seeds::open_makers(tx, &f)?;
+            more |= super::seeds::open_inner_authors(tx, &f)?;
             // what is sealed to it may open now
             let on: Vec<Tid> = tx.core.ix.held.named_on(f).copied().collect();
             on.into_iter().for_each(|x| tx.core.duties.open(x));

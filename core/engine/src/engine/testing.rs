@@ -253,10 +253,10 @@ impl Engine {
         self.core.role_now(actor, t) >= Some(osis_base::Role::Write)
     }
 
-    /// Everything it keeps of keys that no outsider may have: the actors behind a thing, seeds and makers (tests plant and look for it).
+    /// Everything it keeps of keys that no outsider may have: the actors behind a thing, seeds and inner authors (tests plant and look for it).
     #[doc(hidden)]
     pub fn behind_kept(&self) -> String {
-        format!("{:?} {:?} {:?}", self.core.ix.hidden.iter().collect::<Vec<_>>(), self.core.ix.held_seeds.iter().map(|x| *x.0).collect::<Vec<_>>(), self.core.ix.makers.iter().collect::<Vec<_>>())
+        format!("{:?} {:?} {:?}", self.core.ix.hidden.iter().collect::<Vec<_>>(), self.core.ix.held_seeds.iter().map(|x| *x.0).collect::<Vec<_>>(), self.core.ix.inner_authors.iter().collect::<Vec<_>>())
     }
 
     /// Whether key `k` of `t` counts in this node's reading, or is derived.

@@ -121,11 +121,11 @@ fn a_second_signature_stripped_or_anothers() {
     });
     let other = x.w.made_by(0, |w| _ = w.writes(0, "T", "other").unwrap()).remove(0);
     let own = CommitBlob::decode(&other.bytes).unwrap();
-    assert!(own.sigs.maker.is_some());
+    assert!(own.sigs.inner_author.is_some());
     let mut stripped = own.clone();
-    stripped.sigs.maker = None;
+    stripped.sigs.inner_author = None;
     let mut anothers = own.clone();
-    anothers.sigs.maker = CommitBlob::decode(&x.c.bytes).unwrap().sigs.maker;
+    anothers.sigs.inner_author = CommitBlob::decode(&x.c.bytes).unwrap().sigs.inner_author;
     for i in [2, 6] {
         for b in [&stripped, &anothers] {
             let mut p = x.w.nodes[i].copy().unwrap();
@@ -147,13 +147,13 @@ fn a_node_speaks_for_what_one_still_in_wrote() {
         let key = x.w.nodes[2].engine.core.created(&f).unwrap().keys().unwrap().at(Write).id();
         let old = x.w.ear.secrets(x.w.nodes[1].engine.identity().key()).into_iter().find(|s| s.id() == key).unwrap();
         let under = if opens { x.early.engine.secrets_held(&x.w.is("A")).reads.pop().unwrap() } else { osis_crypto::Secret32::from_bytes([9; 32]) };
-        let maker = osis_crypto::ActingKeys::new(x.w.nodes[of].engine.tid(), [x.w.nodes[of].engine.identity().key().clone()]).unwrap();
+        let inner_author = osis_crypto::ActingKeys::new(x.w.nodes[of].engine.tid(), [x.w.nodes[of].engine.identity().key().clone()]).unwrap();
         let was = CommitBlob::decode(&x.c.bytes).unwrap();
         let mut cb = osis_commit::CommitBuilder::new(was.header.kind, was.header.ts, was.header.form);
         let a = &was.header.aspects[0];
         cb.aspects.push(osis_commit::AspectWrite::new(t, a.ak.clone(), a.lo, a.hi, was.parts[0].delta.to_vec()));
         let nonce = *x.w.nodes[2].engine.core.created(&t).unwrap().nonce();
-        let behind = osis_commit::Behind { key: &osis_crypto::ReadKey::new(under), by: &maker };
+        let behind = osis_commit::Behind { key: &osis_crypto::ReadKey::new(under), by: &inner_author };
         let b = cb.build(&osis_crypto::ActingKeys::new(f, [old]).unwrap(), &[behind], &|_| Some(osis_crypto::dedup_secret(&nonce)), &mut osis_commit::MemoryBlobs::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap().commit;
         let pack = Package { id: b.id(), bytes: b.encode(), ..x.c.clone() };
         x.early.receive(&pack).unwrap();

@@ -686,8 +686,8 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     *known = Some(signed);
     h.validate()?;
     // Invariant: the ID covers what says who made it, so nobody hands the commit on without it, or with another's
-    if h.maker != blob.sigs.maker.as_ref().map(|m| osis_base::hash::hash(m)) {
-        return Err(Error::BadInput("not the maker its header names"));
+    if h.inner_author != blob.sigs.inner_author.as_ref().map(|m| osis_base::hash::hash(m)) {
+        return Err(Error::BadInput("not the inner author its header names"));
     }
     if let Some(r) = unjudgeable {
         return Ok(Exam::Awaits(r));

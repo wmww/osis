@@ -354,7 +354,7 @@ fn an_outsider_does_not_see_how_deep_a_writer_is() {
         let c = w.writes(i, "T", ["one", "two"][i]).unwrap();
         w.tell();
         let p = w.nodes[2].engine.package(&c).unwrap().unwrap();
-        CommitBlob::decode(&p.bytes).unwrap().sigs.maker.map(|m| m.len())
+        CommitBlob::decode(&p.bytes).unwrap().sigs.inner_author.map(|m| m.len())
     });
     assert_eq!(sizes[0], sizes[1], "bytes of the second signature, by one direct and one through B");
 }

@@ -72,7 +72,7 @@ fn stamp(e: &Engine, c: osis_engine::Creation, acting: Option<Tid>) -> Stamp {
 /// Who wrote commit `c` as its author, a step in at a time, as far as this node opened it (`Stamp::behind`), and where
 /// `acting`, as that one may see: a step is seen by who reads the thing it is a role on.
 pub(crate) fn behind(e: &Engine, c: &osis_base::CommitId, acting: Option<Tid>) -> Vec<Tid> {
-    let first = e.core.ix.makers.get(c);
+    let first = e.core.ix.inner_authors.get(c);
     // (the public stands for one whose signature is false)
     let steps = std::iter::successors(first, |m| m.inner.as_deref()).take_while(|m| !m.actor.is_public());
     steps.take_while(|m| acting.is_none_or(|a| e.readable_by(&a, &m.thing))).map(|m| m.actor).collect()

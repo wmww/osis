@@ -13,7 +13,7 @@ use crate::error::Result;
 use osis_base::{ActorKeyId, CommitId, KeyId, Role, Tid, Value, Weak};
 use osis_crypto::{ActorSecret, SealSlot, Secret32, ActingKeys, open_hidden, open_seal, open_told};
 use osis_keys::{ActorView, Actors, Behind, SealsOf, SeedSeals, SeedWhy, Succeeded};
-use osis_perm::{Maker, Side};
+use osis_perm::{InnerAuthor, Side};
 use super::read::sure;
 use osis_base::memo::Cutoff;
 use osis_schema::Codec;
@@ -99,31 +99,31 @@ impl Fact for HeldSeeds {
 
 /// Who made a commit, as this node opened it and checked the signature (spec/actors.md §6): asked once. The public as its
 /// actor: a signature that does not verify, by nobody who is in.
-pub struct Makers(());
+pub struct InnerAuthors(());
 
-impl Rec for Maker {
+impl Rec for InnerAuthor {
     fn to(&self) -> Value {
         let signed = Value::List(self.signed.iter().map(|k| Value::bytes(&k.0)).collect());
         Value::List(vec![self.thing.to(), self.actor.to(), signed, Value::List(self.inner.iter().map(|m| m.to()).collect())])
     }
-    fn from(v: &Value) -> Option<Maker> {
+    fn from(v: &Value) -> Option<InnerAuthor> {
         let Value::List(x) = v else { return None };
         let [thing, actor, Value::List(signed), Value::List(inner)] = x.as_slice() else { return None };
-        let inner = inner.first().map(|m| <Maker as Rec>::from(m).map(Box::new).ok_or(())).transpose().ok()?;
-        Some(Maker { thing: Rec::from(thing)?, actor: Rec::from(actor)?, signed: signed.iter().map(|k| k.as_array().map(ActorKeyId)).collect::<Option<_>>()?, inner })
+        let inner = inner.first().map(|m| <InnerAuthor as Rec>::from(m).map(Box::new).ok_or(())).transpose().ok()?;
+        Some(InnerAuthor { thing: Rec::from(thing)?, actor: Rec::from(actor)?, signed: signed.iter().map(|k| k.as_array().map(ActorKeyId)).collect::<Option<_>>()?, inner })
     }
 }
 
-impl Fact for Makers {
+impl Fact for InnerAuthors {
     const PREFIX: &'static [u8] = b"km/";
-    type Map = JMap<CommitId, Maker>;
+    type Map = JMap<CommitId, InnerAuthor>;
     type By = ();
 }
 
 /// Commit `id` is held no more. The seeds it gave stay: what they open was had.
 pub(crate) fn forget_commit(ix: &mut crate::engine::Indexes, id: &CommitId) {
     ix.hidden.take(Hidden(()), id);
-    ix.makers.take(Makers(()), id);
+    ix.inner_authors.take(InnerAuthors(()), id);
 }
 
 /// The key pairs of an actor's seeds held (`State::secrets_of`): the same where they are of the same keys.
@@ -338,13 +338,13 @@ impl State {
     }
 
     /// Whether who made commit `c` is in at `level` (spec/actors.md §6); not where that is not known.
-    pub(crate) fn maker_in(&self, c: &CommitId, level: Role) -> bool {
-        self.ix.makers.get(c).is_some_and(|m| {
-            sure(Cutoff::get_in(&mut &*self, |s| &s.keys.makers_in, &(m.clone(), level), |s, (m, l)| Ok(s.read_maker_in(m, *l))))
+    pub(crate) fn inner_author_in(&self, c: &CommitId, level: Role) -> bool {
+        self.ix.inner_authors.get(c).is_some_and(|m| {
+            sure(Cutoff::get_in(&mut &*self, |s| &s.keys.inner_authors_in, &(m.clone(), level), |s, (m, l)| Ok(s.read_inner_author_in(m, *l))))
         })
     }
 
-    pub(crate) fn read_maker_in(&self, m: &Maker, level: Role) -> bool {
+    pub(crate) fn read_inner_author_in(&self, m: &InnerAuthor, level: Role) -> bool {
         // (read by the grants and keys of each step alone)
         std::iter::successors(Some(m), |m| m.inner.as_deref()).for_each(|m| _ = (self.perm().on(&m.thing), self.perm().keys(&m.actor)));
         self.perm().peek().is_in(m, level)
@@ -368,9 +368,9 @@ impl State {
             (s.it.id, level, s.keys().map(|k| k.id()).collect())
         }).collect();
         let by = |k: &ActorKeyId| made.iter().find(|x| x.2.contains(k));
-        let known = |c: &CommitId| self.ix.makers.get(c).is_some() || self.ix.commits.get(c).is_some_and(|m| m.header.maker.is_none());
-        let out = |k: &ActorKeyId| by(k).is_some_and(|(c, l, _)| !self.maker_in(c, *l));
-        let out_known = |k: &ActorKeyId| by(k).is_some_and(|(c, l, _)| known(c) && !self.maker_in(c, *l));
+        let known = |c: &CommitId| self.ix.inner_authors.get(c).is_some() || self.ix.commits.get(c).is_some_and(|m| m.header.inner_author.is_none());
+        let out = |k: &ActorKeyId| by(k).is_some_and(|(c, l, _)| !self.inner_author_in(c, *l));
+        let out_known = |k: &ActorKeyId| by(k).is_some_and(|(c, l, _)| known(c) && !self.inner_author_in(c, *l));
         self.as_behind(a, actor, |b| {
             let now = b.dues(out_known, |k| held.contains(k), |x, to| self.opens_to(x, to));
             let all = b.dues(out, |k| held.contains(k), |x, to| self.opens_to(x, to));
@@ -571,25 +571,25 @@ pub(crate) fn open_told_of(tx: &mut Tx<'_>, f: &Tid) -> Result<bool> {
 }
 
 /// Opens who made each held commit by `f` that says so and was not opened yet.
-pub(crate) fn open_makers(tx: &mut Tx<'_>, f: &Tid) -> Result<bool> {
+pub(crate) fn open_inner_authors(tx: &mut Tx<'_>, f: &Tid) -> Result<bool> {
     let new: Vec<CommitId> = tx.core.ix.unmade.get(f).into_iter().flatten().copied().collect();
     let mut any = false;
     for c in new {
-        any |= open_maker(tx, &c)?;
+        any |= open_inner_author(tx, &c)?;
     }
     Ok(any)
 }
 
 /// Opens who made held commit `c`, where this node is behind its author.
-pub(crate) fn open_maker(tx: &mut Tx<'_>, c: &CommitId) -> Result<bool> {
+pub(crate) fn open_inner_author(tx: &mut Tx<'_>, c: &CommitId) -> Result<bool> {
     let c = *c;
-    let says = tx.core.ix.commits.get(&c).is_some_and(|m| m.header.maker.is_some() && !tx.core.things_of(&m.view.by.actor).is_empty());
+    let says = tx.core.ix.commits.get(&c).is_some_and(|m| m.header.inner_author.is_some() && !tx.core.things_of(&m.view.by.actor).is_empty());
     let mut any = false;
     if says {
         let Some(b) = tx.get_commit(&c)? else { return Ok(false) };
         let Some(h) = tx.core.ix.commits.get(&c).map(|m| m.header.clone()) else { return Ok(false) };
-        if let Some(m) = maker(&tx.core.st, &h, &b.sigs) {
-            any |= tx.core.ix.makers.put(Makers(()), c, m);
+        if let Some(m) = inner_author(&tx.core.st, &h, &b.sigs) {
+            any |= tx.core.ix.inner_authors.put(InnerAuthors(()), c, m);
             crate::engine::filing::made(tx.core, &c);
             tx.core.ix.held.touch_commit(c);
             tx.core.update_perm();
@@ -609,20 +609,20 @@ pub(crate) fn told(st: &State, f: &Tid, sealed: &[u8]) -> Option<(Tid, Successio
 
 /// Opens who made held commit `c` (spec/actors.md §6), a step in at a time as far as this node reads, once: `None` where this
 /// node is not behind its author, or its key has not come.
-pub(crate) fn maker(st: &State, h: &osis_commit::Header, sigs: &osis_commit::Sigs) -> Option<Maker> {
-    let of = h.maker_digest()?;
+pub(crate) fn inner_author(st: &State, h: &osis_commit::Header, sigs: &osis_commit::Sigs) -> Option<InnerAuthor> {
+    let of = h.inner_digest()?;
     let step = |f: &Tid, sealed: &[u8]| {
-        st.things_of(f).into_iter().find_map(|a| st.read_keys_of(&a).into_iter().find_map(|(_, k)| osis_commit::Maker::open(&of, sealed, &k).ok()?).map(|m| (a, m)))
+        st.things_of(f).into_iter().find_map(|a| st.read_keys_of(&a).into_iter().find_map(|(_, k)| osis_commit::InnerAuthor::open(&of, sealed, &k).ok()?).map(|m| (a, m)))
     };
-    type On = (Tid, osis_commit::Maker);
-    fn made(st: &State, of: &[u8; 32], (a, m): On, step: &dyn Fn(&Tid, &[u8]) -> Option<On>) -> Maker {
+    type On = (Tid, osis_commit::InnerAuthor);
+    fn made(st: &State, of: &[u8; 32], (a, m): On, step: &dyn Fn(&Tid, &[u8]) -> Option<On>) -> InnerAuthor {
         let known = st.ix.held.keys_of(&m.by.actor);
         let keys: Option<Vec<_>> = m.by.keys().iter().map(|k| known.get(k).cloned()).collect();
         let held = keys.is_some_and(|k| m.verify(of, &k).is_ok());
         let inner = m.inner.as_ref().and_then(|i| step(&m.by.actor, i)).map(|x| Box::new(made(st, of, x, step)));
-        Maker { thing: a, actor: if held { m.by.actor } else { Tid::PUBLIC }, signed: m.by.keys().to_vec(), inner }
+        InnerAuthor { thing: a, actor: if held { m.by.actor } else { Tid::PUBLIC }, signed: m.by.keys().to_vec(), inner }
     }
-    Some(made(st, &of, step(&h.by.actor, sigs.maker.as_deref()?)?, &step))
+    Some(made(st, &of, step(&h.by.actor, sigs.inner_author.as_deref()?)?, &step))
 }
 
 /// The role `side` may read `who` to have on `t`, whom it may act as included.

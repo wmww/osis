@@ -375,7 +375,7 @@ fn an_ephemeral_commit_waits_for_its_pages_once_signed() {
     let pk = Forged { aspect: "t:emap+.0", ..HONEST }.by(&mut nodes[0], t);
     let e = &mut nodes[1].engine;
     let mut forged = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
-    forged.sigs = osis_commit::Sigs::signed(&pk.id, &osis_crypto::ActingKeys::new(forged.header.author(), [osis_crypto::ActorSecret::from_seed(&osis_crypto::Secret32::from_bytes([5; 32]))]).unwrap(), forged.sigs.maker.clone(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
+    forged.sigs = osis_commit::Sigs::signed(&pk.id, &osis_crypto::ActingKeys::new(forged.header.author(), [osis_crypto::ActorSecret::from_seed(&osis_crypto::Secret32::from_bytes([5; 32]))]).unwrap(), forged.sigs.inner_author.clone(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
     assert_eq!(e.ingest_memory(&forged.encode()).unwrap_err().class(), ErrorClass::BadInput);
     assert!(!e.pends(&pk.id));
     assert_eq!(e.ingest_memory(&pk.bytes).unwrap(), osis_engine::Ingested::Pending(pk.id, Reason::WaitBlobs));

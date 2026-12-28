@@ -69,9 +69,9 @@ pub fn seals() -> VecFile {
     let hidden = seal_hidden(&thing, "seeds.0", &key, &secret, b"value", &mut FixedRng::new(&[&nonce])).unwrap();
     cases.push(own("hidden value", "spec/crypto.md §4 Hidden value", hidden).with("thing", hex(thing.as_bytes())).with("ak", "seeds.0").with("key", hex(&key.0)));
     let digest = [0x25; 32];
-    let maker = seal_maker(&digest, &secret, b"value", &mut FixedRng::new(&[&nonce])).unwrap();
-    assert_eq!(maker.len(), nonce.len() + 8 + 16, "five bytes and the marker, to a power of two");
-    cases.push(own("maker", "spec/crypto.md §4 Maker", maker).with("maker-digest", hex(&digest)));
+    let inner_author = seal_inner_author(&digest, &secret, b"value", &mut FixedRng::new(&[&nonce])).unwrap();
+    assert_eq!(inner_author.len(), nonce.len() + 8 + 16, "five bytes and the marker, to a power of two");
+    cases.push(own("inner author", "spec/crypto.md §4 Inner author", inner_author).with("inner-digest", hex(&digest)));
     let told = seal_told(&actor, &secret, b"value", &mut FixedRng::new(&[&nonce])).unwrap();
     assert_eq!(told.len(), nonce.len() + 65_536 + 16);
     cases.push(own("told", "spec/crypto.md §4 Told", told).with("actor", hex(actor.as_bytes())));

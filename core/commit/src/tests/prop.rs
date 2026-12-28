@@ -32,7 +32,7 @@ prop_compose! {
         aspects in proptest::collection::vec(aspect(), 0..4),
         purge in proptest::collection::vec((proptest::option::of(any::<[u8; 32]>()), tid()), 0..3),
         undoes in proptest::option::of(any::<[u8; 32]>()),
-        maker in proptest::option::of(any::<[u8; 32]>()),
+        inner_author in proptest::option::of(any::<[u8; 32]>()),
         list in proptest::option::of(0u8..4),
         links in proptest::collection::vec(proptest::option::of(link()), 3),
         says in (proptest::collection::btree_set(any::<[u8; 32]>(), 0..3), proptest::collection::btree_set(any::<[u8; 32]>(), 0..3), proptest::collection::btree_set(any::<[u8; 32]>(), 0..3)),
@@ -55,7 +55,7 @@ prop_compose! {
             list: list.map(|n| (0..n).map(|i| CommitId([i; 32])).collect()),
             links: l,
             ephemeral: None,
-            maker,
+            inner_author,
             own_cover: false,
         };
         // the lists' rule: sorted and distinct

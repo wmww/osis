@@ -33,8 +33,8 @@ pub(crate) struct Views {
     pub(crate) actors: Cutoff<Tid, BTreeSet<Tid>> = "keys: a thing's actors",
     /// `State::names`.
     pub(crate) names: Cutoff<Tid, BTreeSet<Tid>> = "keys: whom a thing names",
-    /// `State::maker_in`.
-    pub(crate) makers_in: Cutoff<(osis_perm::Maker, Role), bool> = "keys: who is in",
+    /// `State::inner_author_in`.
+    pub(crate) inner_authors_in: Cutoff<(osis_perm::InnerAuthor, Role), bool> = "keys: who is in",
     /// `State::role_reading`.
     readings: Memo<Tid, Arc<Reading>> = "keys: role commits",
     /// `State::seeds_due`.
@@ -66,7 +66,7 @@ impl Views {
         self.seals.freeze(due);
         self.actors.freeze(due);
         self.names.freeze(due);
-        self.makers_in.freeze(due);
+        self.inner_authors_in.freeze(due);
     }
 
     /// Brings the rows up to date (`Engine::follow`): only to keep work small, as a read of one due
@@ -75,7 +75,7 @@ impl Views {
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.actors, |s, a| Ok(s.read_actors_of(a))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.names, |s, t| Ok(s.read_names(t))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.seals, |s, f| Ok(Arc::new(s.read_seals_of(f)))));
-        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.makers_in, |s, (m, l)| Ok(s.read_maker_in(m, *l))));
+        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.inner_authors_in, |s, (m, l)| Ok(s.read_inner_author_in(m, *l))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.behind, |s, ()| Ok(s.read_node_actors())));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.readers, |s, t| Ok(Arc::new(s.read_readers(t)))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.rows, |s, t| Ok(s.read_keys(t))));
@@ -417,11 +417,11 @@ impl State {
         // Invariant: keys that signed beside one replaced since are as good as before: whoever was revoked from the author
         // held them or not, and those it held were replaced too
         let current = |f: &Tid, k: &ActorKeyId| self.actor_view(f).is_some_and(|v| [Role::Admin, Role::Write, Role::Read].iter().any(|l| v.current(*l).contains(k)));
-        let maker_reads = |c: &CommitId| self.ix.commits.get(c).is_none_or(|m| {
+        let rotator_reads = |c: &CommitId| self.ix.commits.get(c).is_none_or(|m| {
             let by = &m.header.by;
             (readers.contains_key(&by.actor) || readers.contains_key(&Tid::PUBLIC)) && by.keys().iter().any(|k| current(&by.actor, k))
         });
-        f(&self.thing_keys(t), &Grants { readers: &readers, maker_reads: &maker_reads }, &actors)
+        f(&self.thing_keys(t), &Grants { readers: &readers, rotator_reads: &rotator_reads }, &actors)
     }
 
     /// Whether the node may encrypt under `t`'s write key (spec/keys.md §10): it holds it, and neither a rotation of `t` nor

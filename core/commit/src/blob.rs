@@ -1,4 +1,4 @@
-//! Commit blob plaintext `[Header, [sig+], Opt(maker), [Section*]]` and its
+//! Commit blob plaintext `[Header, [sig+], Opt(inner_author), [Section*]]` and its
 //! opened form, the commit's held parts (spec/wire.md §4).
 //!
 //! Confidentiality invariants (spec/wire.md §4, spec/sync-judgement.md §1):
@@ -30,7 +30,7 @@ pub struct Part {
 }
 
 /// A commit as a node holds it: the header, its signatures and the parts it opened (its stored form,
-/// `[Header, [sig+], Opt(maker), [Part*]]`; without parts, the commit blob plaintext without sections).
+/// `[Header, [sig+], Opt(inner_author), [Part*]]`; without parts, the commit blob plaintext without sections).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommitBlob {
     pub header: Header,
@@ -44,14 +44,14 @@ pub struct CommitBlob {
 pub struct Sigs {
     /// Over the commit ID, by each key the header names.
     pub signatures: Signatures,
-    /// Who made it, sealed: the bytes whose hash the header holds (`Header::maker`).
-    pub maker: Option<Arc<[u8]>>,
+    /// Who made it, sealed: the bytes whose hash the header holds (`Header::inner_author`).
+    pub inner_author: Option<Arc<[u8]>>,
 }
 
 impl Sigs {
-    /// The signatures of commit `id` by `by`, beside `maker`.
-    pub fn signed(id: &CommitId, by: &ActingKeys, maker: Option<Arc<[u8]>>, rng: &mut dyn CryptoRng) -> Result<Sigs, Error> {
-        Ok(Sigs { signatures: by.sign(Domain::Commit, &id.0, rng)?, maker })
+    /// The signatures of commit `id` by `by`, beside `inner_author`.
+    pub fn signed(id: &CommitId, by: &ActingKeys, inner_author: Option<Arc<[u8]>>, rng: &mut dyn CryptoRng) -> Result<Sigs, Error> {
+        Ok(Sigs { signatures: by.sign(Domain::Commit, &id.0, rng)?, inner_author })
     }
 
     /// Bytes they take in a blob.
@@ -64,25 +64,25 @@ impl Sigs {
     fn encode_into(&self, out: &mut Vec<u8>) {
         put_array(out, self.signatures.iter().len());
         self.signatures.iter().for_each(|s| put_bytes(out, s.as_bytes()));
-        put_array(out, usize::from(self.maker.is_some()));
-        self.maker.iter().for_each(|m| put_bytes(out, m));
+        put_array(out, usize::from(self.inner_author.is_some()));
+        self.inner_author.iter().for_each(|m| put_bytes(out, m));
     }
 
-    fn read(sigs: Item, maker: Item) -> Result<Sigs, Error> {
+    fn read(sigs: Item, inner_author: Item) -> Result<Sigs, Error> {
         let bytes = |v: Item, what| v.as_bytes().map(<[u8]>::to_vec).ok_or(Error::Malformed(what));
         let raw = item::list(sigs)?.iter().map(|s| bytes(s, "commit signature")).collect::<Result<Vec<_>, _>>()?;
-        let maker = item::opt(maker)?.map(|m| bytes(m, "who made a commit")).transpose()?;
-        Ok(Sigs { signatures: Signatures::from_raw(raw.iter().map(Vec::as_slice))?, maker: maker.map(Arc::from) })
+        let inner_author = item::opt(inner_author)?.map(|m| bytes(m, "who made a commit")).transpose()?;
+        Ok(Sigs { signatures: Signatures::from_raw(raw.iter().map(Vec::as_slice))?, inner_author: inner_author.map(Arc::from) })
     }
 
-    /// Whether they are what goes with `h`: one signature per key it names, and the maker it holds the hash of. So no
+    /// Whether they are what goes with `h`: one signature per key it names, and the inner author it holds the hash of. So no
     /// copy says less of who made the commit than another.
     fn check(&self, h: &Header) -> Result<(), Error> {
         if self.signatures.iter().len() != h.by.keys().len() {
             return Err(Error::Malformed("signatures other than one per key"));
         }
-        if self.maker.as_ref().map(|m| osis_base::hash::hash(m)) != h.maker {
-            return Err(Error::Malformed("another maker than the header's"));
+        if self.inner_author.as_ref().map(|m| osis_base::hash::hash(m)) != h.inner_author {
+            return Err(Error::Malformed("another inner author than the header's"));
         }
         Ok(())
     }

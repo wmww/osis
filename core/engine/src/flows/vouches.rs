@@ -47,14 +47,14 @@ fn window(st: &State, c: &CommitId, r: &CommitId) -> bool {
 /// Whether who wrote `c`, an actor's this node is behind, is in (spec/actors.md §6).
 fn wrote_in(st: &State, c: &CommitId) -> bool {
     let admin = st.ix.commits.get(c).is_some_and(|m| m.view.aspects.iter().any(|a| crate::engine::write::required_role(a.ak.as_str()) == Role::Admin));
-    st.maker_in(c, if admin { Role::Admin } else { Role::Write })
+    st.inner_author_in(c, if admin { Role::Admin } else { Role::Write })
 }
 
 /// Whether this node would speak for `h`, content by replaced keys (spec/actors.md §4.3, §5.4): it signs as the author now, and opens
 /// that who wrote it is in, by the grants and keys behind the author.
 /// Invariant (security): a replaced key alone never comes in so: who is in signed the second signature, by keys current there.
 pub(crate) fn speaks_for(st: &State, h: &osis_commit::Header, sigs: &osis_commit::Sigs) -> bool {
-    st.signs(&h.author()) >= Some(Role::Write) && crate::keys::seeds::maker(st, h, sigs).is_some_and(|m| st.read_maker_in(&m, Role::Write))
+    st.signs(&h.author()) >= Some(Role::Write) && crate::keys::seeds::inner_author(st, h, sigs).is_some_and(|m| st.read_inner_author_in(&m, Role::Write))
 }
 
 fn fallen(st: &State, c: &CommitId) -> Arc<BTreeSet<Tid>> {

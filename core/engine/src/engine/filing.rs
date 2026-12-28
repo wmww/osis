@@ -177,13 +177,13 @@ pub(crate) fn index_commit(core: &mut Core, id: &CommitId, h: &super::View) {
             core.ix.ranges.own(Filing(())).insert((a.tid, a.ak.clone(), h.form.own_source(h.author, *id)), (a.lo, *id), a.hi);
         }
     }
-    if h.made && core.ix.makers.get(id).is_none() {
+    if h.made && core.ix.inner_authors.get(id).is_none() {
         core.ix.unmade.own(Filing(())).insert(h.by.actor, *id);
     }
     edits::index_commit(core, id, h);
 }
 
-/// Who made commit `id` is opened (`keys::seeds::Makers`).
+/// Who made commit `id` is opened (`keys::seeds::InnerAuthors`).
 pub(crate) fn made(core: &mut Core, id: &CommitId) {
     let Some(f) = core.ix.commits.get(id).map(|m| m.view.by.actor) else { return };
     core.ix.unmade.own(Filing(())).remove(&f, id);

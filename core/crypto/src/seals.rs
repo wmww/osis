@@ -149,7 +149,7 @@ fn open_under(purpose: &str, key: &Secret32, ad: &[u8], sealed: &[u8]) -> Result
     aead::open(kdf(purpose, key.expose(), nonce).expose(), &ZERO_NONCE, ad, ct).map(Zeroizing::new)
 }
 
-/// The length to which a padded part of `len` bytes, its marker among them, is brought (spec/crypto.md §4 Maker, Told).
+/// The length to which a padded part of `len` bytes, its marker among them, is brought (spec/crypto.md §4 Inner author, Told).
 type Pad = fn(usize) -> Option<usize>;
 
 fn power_of_two(len: usize) -> Option<usize> {
@@ -201,14 +201,14 @@ fn hidden_ad(thing: &Tid, ak: &str, id: &KeyId) -> Vec<u8> {
     encode(&Value::List(vec![Value::bytes(thing.as_bytes()), Value::Str(ak.into()), Value::bytes(&id.0)]))
 }
 
-/// Who made a commit, under a read key of the thing behind its author (spec/crypto.md §4 Maker). `of`: the hash its
-/// makers sign (spec/wire.md §4).
-pub fn seal_maker(of: &[u8; 32], key: &Secret32, plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
-    seal_padded(kdf::MAKER, power_of_two, key, of, plaintext, rng)
+/// Who made a commit, under a read key of the thing behind its author (spec/crypto.md §4 Inner author). `of`: the hash its
+/// inner authors sign (spec/wire.md §4).
+pub fn seal_inner_author(of: &[u8; 32], key: &Secret32, plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
+    seal_padded(kdf::INNER_AUTHOR, power_of_two, key, of, plaintext, rng)
 }
 
-pub fn open_maker(of: &[u8; 32], key: &Secret32, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
-    open_padded(kdf::MAKER, power_of_two, key, of, sealed)
+pub fn open_inner_author(of: &[u8; 32], key: &Secret32, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
+    open_padded(kdf::INNER_AUTHOR, power_of_two, key, of, sealed)
 }
 
 /// What a succession of `actor` tells those behind it, under a read key of their thing (spec/crypto.md §4 Told).
@@ -284,15 +284,15 @@ mod tests {
         }
         // a padded part shows its size alone, to the power of two
         for (n, len) in [(0, 1), (1, 2), (3, 4), (4, 8), (4095, 4096), (4096, 8192)] {
-            let m = seal_maker(&[1; 32], &sec(1), &vec![7; n], &mut rng).unwrap();
+            let m = seal_inner_author(&[1; 32], &sec(1), &vec![7; n], &mut rng).unwrap();
             assert_eq!(m.len(), len + UNDER_OVERHEAD, "{n}");
-            assert_eq!(open_maker(&[1; 32], &sec(1), &m).unwrap()[..], vec![7; n]);
-            assert_eq!((open_maker(&[2; 32], &sec(1), &m), open_maker(&[1; 32], &sec(2), &m)), (Err(Error::Decrypt), Err(Error::Decrypt)));
+            assert_eq!(open_inner_author(&[1; 32], &sec(1), &m).unwrap()[..], vec![7; n]);
+            assert_eq!((open_inner_author(&[2; 32], &sec(1), &m), open_inner_author(&[1; 32], &sec(2), &m)), (Err(Error::Decrypt), Err(Error::Decrypt)));
         }
-        assert_eq!(open_maker(&[1; 32], &sec(1), &[0; 15]), Err(Error::Malformed("no nonce")));
+        assert_eq!(open_inner_author(&[1; 32], &sec(1), &[0; 15]), Err(Error::Malformed("no nonce")));
         for padded in [&[0, 0][..], &[7, 0x80, 0, 0, 0, 0, 0, 0], &[7, 1]] {
-            let m = seal_under(kdf::MAKER, &sec(1), &[1; 32], padded, &mut rng).unwrap();
-            assert_eq!(open_maker(&[1; 32], &sec(1), &m), Err(Error::BadPadding));
+            let m = seal_under(kdf::INNER_AUTHOR, &sec(1), &[1; 32], padded, &mut rng).unwrap();
+            assert_eq!(open_inner_author(&[1; 32], &sec(1), &m), Err(Error::BadPadding));
         }
         let t = seal_told(&THING, &sec(1), b"x", &mut rng).unwrap();
         assert_eq!(open_told(&THING, &sec(1), &t).unwrap()[..], *b"x");

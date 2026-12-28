@@ -27,7 +27,7 @@ impl State {
     /// The succession held under `id` as perm takes it, with who made it where that was opened here.
     pub(crate) fn succession(&self, id: &osis_base::CommitId) -> Option<osis_perm::Succession> {
         let s = self.ix.held.succession(id)?;
-        Some(osis_perm::Succession { maker: self.ix.makers.get(id).cloned(), ..s.it.clone() })
+        Some(osis_perm::Succession { inner_author: self.ix.inner_authors.get(id).cloned(), ..s.it.clone() })
     }
 
     /// Every actor's role on `a` now.

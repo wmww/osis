@@ -1,4 +1,4 @@
-//! Who made a commit, one step at a time (spec/wire.md §4 Maker, spec/actors.md §6): beside its author's signatures, those of
+//! Who made a commit, one step at a time (spec/wire.md §4 Inner author, spec/actors.md §6): beside its author's signatures, those of
 //! the actor its writer has its role by on the thing behind the author, sealed for the readers of that thing; and so on in.
 
 use crate::Error;
@@ -19,14 +19,14 @@ pub struct Behind<'a> {
 
 /// A step opened. Who signed is not checked yet (`verify`).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Maker {
+pub struct InnerAuthor {
     pub by: SignedBy,
     signatures: Signatures,
     /// The next step in, sealed under a read key of the thing behind `by`'s actor; none where it has none.
     pub inner: Option<Vec<u8>>,
 }
 
-/// What a maker signs of a commit of `Header::maker_digest` `of`: BLAKE3 of `[of, actor, [key_id+]]`.
+/// What an inner author signs of a commit of `Header::inner_digest` `of`: BLAKE3 of `[of, actor, [key_id+]]`.
 fn signs(of: &[u8; 32], by: &SignedBy) -> [u8; 32] {
     let mut out = Vec::new();
     put_array(&mut out, 3);
@@ -46,7 +46,7 @@ fn put_by(out: &mut Vec<u8>, by: &SignedBy) {
 pub(crate) fn seal(of: &[u8; 32], behind: &[Behind], rng: &mut dyn CryptoRng) -> Result<Option<Vec<u8>>, Error> {
     let mut inner: Option<Vec<u8>> = None;
     for b in behind.iter().rev() {
-        let signatures = b.by.sign(Domain::Maker, &signs(of, b.by.by()), rng)?;
+        let signatures = b.by.sign(Domain::InnerAuthor, &signs(of, b.by.by()), rng)?;
         let mut pt = Vec::new();
         put_array(&mut pt, 4);
         put_by(&mut pt, b.by.by());
@@ -54,28 +54,28 @@ pub(crate) fn seal(of: &[u8; 32], behind: &[Behind], rng: &mut dyn CryptoRng) ->
         signatures.iter().for_each(|s| put_bytes(&mut pt, s.as_bytes()));
         put_array(&mut pt, usize::from(inner.is_some()));
         inner.iter().for_each(|i| put_bytes(&mut pt, i));
-        inner = Some(osis_crypto::seal_maker(of, b.key.secret(), &pt, rng)?);
+        inner = Some(osis_crypto::seal_inner_author(of, b.key.secret(), &pt, rng)?);
     }
     Ok(inner)
 }
 
-impl Maker {
-    /// Opens a step, `Sigs::maker` or the `inner` of the one before, of a commit of `Header::maker_digest` `of`. `None`:
+impl InnerAuthor {
+    /// Opens a step, `Sigs::inner_author` or the `inner` of the one before, of a commit of `Header::inner_digest` `of`. `None`:
     /// `key` is not the one it is under. An error: no such thing, whatever opens it.
-    pub fn open(of: &[u8; 32], sealed: &[u8], key: &ReadKey) -> Result<Option<Maker>, Error> {
-        let pt = match osis_crypto::open_maker(of, key.secret(), sealed) {
+    pub fn open(of: &[u8; 32], sealed: &[u8], key: &ReadKey) -> Result<Option<InnerAuthor>, Error> {
+        let pt = match osis_crypto::open_inner_author(of, key.secret(), sealed) {
             Ok(pt) => pt,
             Err(osis_crypto::Error::Decrypt) => return Ok(None),
             Err(e) => return Err(e.into()),
         };
-        let Some([actor, keys, sigs, inner]) = item::list(Item::parse(&pt, &LIMITS)?)?.tuple() else { return Err(Error::Malformed("maker arity")) };
-        let bytes = |v: Item| v.as_bytes().map(<[u8]>::to_vec).ok_or(Error::Malformed("maker"));
+        let Some([actor, keys, sigs, inner]) = item::list(Item::parse(&pt, &LIMITS)?)?.tuple() else { return Err(Error::Malformed("inner author arity")) };
+        let bytes = |v: Item| v.as_bytes().map(<[u8]>::to_vec).ok_or(Error::Malformed("inner author"));
         let raw = item::list(sigs)?.iter().map(bytes).collect::<Result<Vec<_>, _>>()?;
-        Ok(Some(Maker { by: read_by(actor, keys)?, signatures: Signatures::from_raw(raw.iter().map(Vec::as_slice))?, inner: item::opt(inner)?.map(bytes).transpose()? }))
+        Ok(Some(InnerAuthor { by: read_by(actor, keys)?, signatures: Signatures::from_raw(raw.iter().map(Vec::as_slice))?, inner: item::opt(inner)?.map(bytes).transpose()? }))
     }
 
     /// Whether `by` signed: `keys` are those it names, in its order.
     pub fn verify(&self, of: &[u8; 32], keys: &[ActorKey]) -> Result<(), Error> {
-        self.signatures.verify(Domain::Maker, &signs(of, &self.by), &self.by, keys).map_err(|_| Error::BadSignature)
+        self.signatures.verify(Domain::InnerAuthor, &signs(of, &self.by), &self.by, keys).map_err(|_| Error::BadSignature)
     }
 }

@@ -6,7 +6,7 @@
 
 use crate::common::{delta, key, ms, tid};
 use osis_base::{ActorKeyId, CommitId, Role, Tid};
-use osis_perm::{Commit, CommitList, Content, DeltaClass, Gives, Grant, GrantWrite, Keys, Maker, Moves, Part, PartKind, Perm, Rivals, Side, Succession, WriteId};
+use osis_perm::{Commit, CommitList, Content, DeltaClass, Gives, Grant, GrantWrite, Keys, InnerAuthor, Moves, Part, PartKind, Perm, Rivals, Side, Succession, WriteId};
 use roles_model::Rng;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,7 +22,7 @@ pub struct Rules {
     /// A succession brings its causes with it.
     pub causes: bool,
     /// Whose set was made by who is out is due.
-    pub maker: bool,
+    pub inner_author: bool,
     pub gives_way: bool,
     /// A whole succession names the lower ones it takes in.
     pub names: bool,
@@ -30,7 +30,7 @@ pub struct Rules {
     pub at_once: bool,
 }
 
-pub const RULES: Rules = Rules { words: true, by_author: true, left_out: true, causes: true, maker: true, gives_way: true, names: true, at_once: true };
+pub const RULES: Rules = Rules { words: true, by_author: true, left_out: true, causes: true, inner_author: true, gives_way: true, names: true, at_once: true };
 
 #[derive(Clone, Debug)]
 struct Seal {
@@ -54,7 +54,7 @@ struct Rec {
     /// The thing it is on; of a succession, the one behind its actor.
     on: Tid,
     who: usize,
-    maker: Option<Maker>,
+    inner_author: Option<InnerAuthor>,
     level: Role,
     seals: Vec<Seal>,
     causes: Vec<usize>,
@@ -167,7 +167,7 @@ impl Net {
             let seals = grants.iter().flat_map(|&(w, r)| LEVELS.into_iter().filter(move |&l| *has && r >= l).map(move |l| (w, l))).map(|(w, l)| Seal { key: at(&first(n), l).unwrap(), to: who(w), level: l, by: [of(w, l)].into() }).collect();
             let id = cid(net.all.len());
             let c = Commit { id, ts: ms(1), received: 1, author: mint, signed: vec![by], word: None, parts };
-            net.all.push(Rec { gives_way: false, body: Body::On(c), on: thing(n), who: usize::MAX, maker: None, level: Role::Admin, seals, causes: vec![], text: None });
+            net.all.push(Rec { gives_way: false, body: Body::On(c), on: thing(n), who: usize::MAX, inner_author: None, level: Role::Admin, seals, causes: vec![], text: None });
         }
         for p in 0..plan.people {
             let mine = (0..net.all.len()).filter(|&i| net.nodes[p].scope.contains(&net.all[i].on)).collect();
@@ -199,9 +199,9 @@ impl Net {
     }
 
     /// What node `p` opens of who made something.
-    fn seen(&self, p: usize, m: &Option<Maker>) -> Option<Maker> {
+    fn seen(&self, p: usize, m: &Option<InnerAuthor>) -> Option<InnerAuthor> {
         let m = m.as_ref().filter(|m| self.nodes[p].scope.contains(&m.thing))?;
-        Some(Maker { inner: self.seen(p, &m.inner.clone().map(|x| *x)).map(Box::new), ..m.clone() })
+        Some(InnerAuthor { inner: self.seen(p, &m.inner.clone().map(|x| *x)).map(Box::new), ..m.clone() })
     }
 
     /// Node `p` takes commits `new` in one batch.
@@ -223,7 +223,7 @@ impl Net {
         for &i in &new {
             match &self.all[i].body {
                 Body::On(c) => commits.push(Commit { received: self.now, ..c.clone() }),
-                Body::Next(s) => successions.push(Succession { received: self.nodes[p].held.get(&i).copied().unwrap_or(self.now), maker: self.seen(p, &self.all[i].maker), ..s.clone() }),
+                Body::Next(s) => successions.push(Succession { received: self.nodes[p].held.get(&i).copied().unwrap_or(self.now), inner_author: self.seen(p, &self.all[i].inner_author), ..s.clone() }),
                 Body::Seals => {}
             }
         }
@@ -293,12 +293,12 @@ impl Net {
     }
 
     /// The actors through which `p` may write on `x` at `l`, itself first, each with what it signs with and who that is.
-    fn ways(&self, p: usize, x: &Tid, l: Role) -> Vec<(Tid, Vec<ActorKeyId>, Option<Maker>)> {
+    fn ways(&self, p: usize, x: &Tid, l: Role) -> Vec<(Tid, Vec<ActorKeyId>, Option<InnerAuthor>)> {
         let lev = self.levels(p);
         self.ways_by(p, x, l, &lev, &mut BTreeSet::new())
     }
 
-    fn ways_by(&self, p: usize, x: &Tid, l: Role, lev: &BTreeMap<Tid, Role>, on: &mut BTreeSet<Tid>) -> Vec<(Tid, Vec<ActorKeyId>, Option<Maker>)> {
+    fn ways_by(&self, p: usize, x: &Tid, l: Role, lev: &BTreeMap<Tid, Role>, on: &mut BTreeSet<Tid>) -> Vec<(Tid, Vec<ActorKeyId>, Option<InnerAuthor>)> {
         let mut out = vec![];
         for (h, r) in self.roles(p, x) {
             if r < l || lev.get(&h) < Some(&l) {
@@ -311,7 +311,7 @@ impl Net {
             };
             if on.insert(y) {
                 if let Some((g, signed, inner)) = self.ways_by(p, &y, l, lev, on).into_iter().next() {
-                    out.push((h, keys, Some(Maker { thing: y, actor: g, signed, inner: inner.map(Box::new) })));
+                    out.push((h, keys, Some(InnerAuthor { thing: y, actor: g, signed, inner: inner.map(Box::new) })));
                 }
                 on.remove(&y);
             }
@@ -328,10 +328,10 @@ impl Net {
     }
 
     /// `p` writes on `x` by a way.
-    fn write_by(&mut self, p: usize, x: Tid, l: Role, (author, signed, maker): (Tid, Vec<ActorKeyId>, Option<Maker>), of: impl FnOnce(Commit) -> Commit) -> usize {
+    fn write_by(&mut self, p: usize, x: Tid, l: Role, (author, signed, inner_author): (Tid, Vec<ActorKeyId>, Option<InnerAuthor>), of: impl FnOnce(Commit) -> Commit) -> usize {
         self.now += 1;
         let c = of(Commit { id: cid(self.all.len()), ts: ms(self.now), received: self.now, author, signed, word: None, parts: vec![] });
-        self.push(p, Rec { gives_way: false, body: Body::On(c), on: x, who: p, maker, level: l, seals: vec![], causes: vec![], text: None })
+        self.push(p, Rec { gives_way: false, body: Body::On(c), on: x, who: p, inner_author, level: l, seals: vec![], causes: vec![], text: None })
     }
 
     // ---- what a node does by itself ----
@@ -350,7 +350,7 @@ impl Net {
                     let by = Commit { id: cid(self.all.len()), ts: ms(self.now + 1), received: self.now + 1, author: w.0, signed: w.1.clone(), word: None, parts: vec![] };
                     let is_in = |c: &CommitId| {
                         let r = &self.all[crate::common::uncid(c)];
-                        self.rules.by_author && (r.who == p || self.seen(p, &r.maker).is_some_and(|m| self.nodes[p].perm.is_in(&m, r.level)))
+                        self.rules.by_author && (r.who == p || self.seen(p, &r.inner_author).is_some_and(|m| self.nodes[p].perm.is_in(&m, r.level)))
                     };
                     let say = self.nodes[p].perm.owed(&by, &x, &of, &is_in);
                     // (all of them: one may stand only by another)
@@ -409,9 +409,9 @@ impl Net {
             return true;
         }
         let by = n.held.keys().find(|&&i| matches!(&self.all[i].body, Body::Next(s) if matches!(s.gives, Gives::Keys(g) if [g.admin, Some(g.write), Some(g.read)].contains(&Some(k)))));
-        if let Some(&i) = by.filter(|_| self.rules.maker) {
+        if let Some(&i) = by.filter(|_| self.rules.inner_author) {
             let level = if self.all[i].level == Role::Admin { Role::Admin } else { Role::Write };
-            if !self.seen(p, &self.all[i].maker).is_some_and(|m| n.perm.is_in(&m, level)) {
+            if !self.seen(p, &self.all[i].inner_author).is_some_and(|m| n.perm.is_in(&m, level)) {
                 return true;
             }
         }
@@ -467,9 +467,9 @@ impl Net {
         let seals = self.seals(p, &x, &keys, &old);
         let causes = self.nodes[p].held.keys().copied().filter(|&i| self.all[i].on == x && matches!(self.all[i].body, Body::On(_))).collect();
         let names = if whole && self.rules.names { self.nodes[p].perm.actors().takes_in(&f, &signed).into_iter().collect() } else { vec![] };
-        let s = Succession { id: cid(self.all.len()), actor: f, ts: ms(self.now), received: self.now, signed, gives: Gives::Keys(keys), names, maker: None };
-        let maker = Some(Maker { thing: x, actor: way.0, signed: way.1, inner: way.2.map(Box::new) });
-        self.push(p, Rec { gives_way: false, body: Body::Next(s), on: x, who: p, maker, level: l, seals, causes, text: None });
+        let s = Succession { id: cid(self.all.len()), actor: f, ts: ms(self.now), received: self.now, signed, gives: Gives::Keys(keys), names, inner_author: None };
+        let inner_author = Some(InnerAuthor { thing: x, actor: way.0, signed: way.1, inner: way.2.map(Box::new) });
+        self.push(p, Rec { gives_way: false, body: Body::Next(s), on: x, who: p, inner_author, level: l, seals, causes, text: None });
         let n = &mut self.nodes[p];
         n.opened.extend(keys.admin.into_iter().chain([keys.write, keys.read]));
         true
@@ -511,7 +511,7 @@ impl Net {
             }
             if !add.is_empty() {
                 self.now += 1;
-                self.push(p, Rec { gives_way: false, body: Body::Seals, on: x, who: p, maker: None, level: Role::Read, seals: add, causes: vec![], text: None });
+                self.push(p, Rec { gives_way: false, body: Body::Seals, on: x, who: p, inner_author: None, level: Role::Read, seals: add, causes: vec![], text: None });
                 return true;
             }
         }
@@ -540,9 +540,9 @@ impl Net {
             let (f, x) = (s.actor, r.on);
             let gives = Gives::Keys(if l == Role::Admin { *to } else { Keys { admin: None, ..*to } });
             self.now += 1;
-            let s = Succession { id: cid(self.all.len()), actor: f, ts: ms(self.now), received: self.now, signed: vec![own], gives, names: vec![], maker: None };
-            let maker = Some(Maker { thing: x, actor: person(p), signed: vec![key(1000 * (1 + p as u32))], inner: None });
-            self.push(p, Rec { gives_way: true, body: Body::Next(s), on: x, who: p, maker, level: l, seals: vec![], causes: vec![], text: None });
+            let s = Succession { id: cid(self.all.len()), actor: f, ts: ms(self.now), received: self.now, signed: vec![own], gives, names: vec![], inner_author: None };
+            let inner_author = Some(InnerAuthor { thing: x, actor: person(p), signed: vec![key(1000 * (1 + p as u32))], inner: None });
+            self.push(p, Rec { gives_way: true, body: Body::Next(s), on: x, who: p, inner_author, level: l, seals: vec![], causes: vec![], text: None });
             return true;
         }
         false
@@ -676,13 +676,13 @@ impl Net {
         let own = Keys::one(key(1000 * (1 + p as u32)));
         let (f, k, on) = if of.is_empty() || rng.below(3) == 0 { (person(p), own, None) } else { let (n, k) = of[rng.below(of.len())]; (actor(n), k, Some(n)) };
         let top = k.admin.filter(|a| self.nodes[p].opened.contains(a));
-        let maker = on.map(|n| Maker { thing: thing(n), actor: person(p), signed: vec![key(1000 * (1 + p as u32))], inner: None });
+        let inner_author = on.map(|n| InnerAuthor { thing: thing(n), actor: person(p), signed: vec![key(1000 * (1 + p as u32))], inner: None });
         if let (Some(n), 0 | 1) = (on, rng.below(4)) {
             let mut new = || { self.keys += 1; key(1_000_000 + self.keys) };
             let keys = Keys { admin: top.map(|_| new()), write: new(), read: new() };
             self.nodes[p].opened.extend(keys.admin.into_iter().chain([keys.write, keys.read]));
-            let s = Succession { id, actor: f, ts, received: self.now, signed: vec![top.unwrap_or(k.write)], gives: Gives::Keys(keys), names: vec![], maker: None };
-            self.all.push(Rec { gives_way: false, body: Body::Next(s), on: thing(n), who: p, maker, level: top.map_or(Role::Write, |_| Role::Admin), seals: vec![], causes: vec![], text: None });
+            let s = Succession { id, actor: f, ts, received: self.now, signed: vec![top.unwrap_or(k.write)], gives: Gives::Keys(keys), names: vec![], inner_author: None };
+            self.all.push(Rec { gives_way: false, body: Body::Next(s), on: thing(n), who: p, inner_author, level: top.map_or(Role::Write, |_| Role::Admin), seals: vec![], causes: vec![], text: None });
         } else {
             let n = rng.below(self.plan.things.len());
             let x = thing(n);
@@ -698,7 +698,7 @@ impl Net {
             // now and then with words for its friends' made-up acts, against whatever took them
             let word = (rng.below(3) == 0).then(|| osis_perm::Word { on: x, names: some(rng), against: (0..self.all.len()).filter(|&i| matches!(self.all[i].body, Body::Next(_)) || self.all[i].on == x).map(cid).collect() });
             let c = Commit { id, ts, received: self.now, author: f, signed: vec![top.unwrap_or(k.write)], word, parts: vec![Part { on: x, kind }] };
-            self.all.push(Rec { gives_way: false, body: Body::On(c), on: x, who: p, maker, level, seals: vec![], causes: vec![], text: None });
+            self.all.push(Rec { gives_way: false, body: Body::On(c), on: x, who: p, inner_author, level, seals: vec![], causes: vec![], text: None });
         }
         let i = self.all.len() - 1;
         if matches!(self.all[i].body, Body::Next(_)) || self.nodes[to].scope.contains(&self.all[i].on) {

@@ -69,7 +69,7 @@ impl Scene {
         self.add(out);
     }
     fn is_due(&self, readers: &Readers) -> bool {
-        due(&self.keys, &Grants { readers, maker_reads: &|_| true }, &self.actors, None).is_some()
+        due(&self.keys, &Grants { readers, rotator_reads: &|_| true }, &self.actors, None).is_some()
     }
     /// What `ring` opens of the parts still kept: those writing at an unspent key.
     fn opened(&self, mut ring: Ring) -> Ring {

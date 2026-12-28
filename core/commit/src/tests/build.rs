@@ -180,11 +180,11 @@ fn a_linked_list_serves_its_own_commit_only() {
         back.resolve(sink, &d).map(|()| back)
     };
     assert_eq!(own(&built.commit.header, &mut sink).unwrap().list, built.commit.header.list);
-    // the same list under any other header: a later ts, another maker
+    // the same list under any other header: a later ts, another inner author
     let mut later = built.commit.header.clone();
     later.ts = ts(1_000_001);
-    let maker = Header { maker: Some([9; 32]), ..built.commit.header.clone() };
-    for h in [later, maker] {
+    let inner_author = Header { inner_author: Some([9; 32]), ..built.commit.header.clone() };
+    for h in [later, inner_author] {
         assert!(matches!(own(&h, &mut sink), Err(Error::Corrupt)), "{:?}", own(&h, &mut sink).map(|h| h.id()));
     }
 }

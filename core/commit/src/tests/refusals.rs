@@ -270,7 +270,7 @@ fn header_fields() {
         ("dot form 1 alone", &set(5, int(1)), Err(Malformed("dot form"))),
         ("dot form 2", &set(5, list(&[int(2), bytes(16)])), Err(Malformed("dot form"))),
         ("a short session nonce", &set(5, list(&[int(1), bytes(15)])), Err(SIZE)),
-        ("a short maker", &set(11, list(&[bytes(31)])), Err(SIZE)),
+        ("a short inner author", &set(11, list(&[bytes(31)])), Err(SIZE)),
         ("ephemeral marker 2", &set(10, list(&[int(2)])), Err(Malformed("ephemeral marker"))),
         ("a list of another shape", &set(9, list(&[int(5)])), Err(Cbor(Shape))),
         ("a list of no set", &set(9, list(&[Value::Map([(int(0), list(&[]))].into())])), Err(Cbor(Shape))),
@@ -335,15 +335,15 @@ fn secret() -> Secret32 {
 fn opened_blobs() {
     const ORDER: Error = Malformed("parts not sorted and distinct");
     const ARITY: Error = Malformed("commit blob arity");
-    const MAKER: Error = Malformed("another maker than the header's");
+    const INNER_AUTHOR: Error = Malformed("another inner author than the header's");
     let judge = |c: &CommitBlob| CommitBlob::decode(&c.encode()).map(drop);
     table(&one_commit(), &judge, &[
         ("a part twice", &|c| c.parts.push(c.parts[0].clone()), Err(ORDER)),
         ("a delta that is no array", &|c| c.parts[0].delta = vec![3], Err(Malformed("part delta"))),
         ("no part", &|c| c.parts.clear(), Ok(())),
-        ("a maker the header does not hold", &|c| c.sigs.maker = Some([1][..].into()), Err(MAKER)),
-        ("a header's maker missing", &|c| c.header.maker = Some([1; 32]), Err(MAKER)),
-        ("its maker", &|c| (c.header.maker, c.sigs.maker) = (Some(osis_base::hash::hash(&[1])), Some([1][..].into())), Ok(())),
+        ("an inner author the header does not hold", &|c| c.sigs.inner_author = Some([1][..].into()), Err(INNER_AUTHOR)),
+        ("a header's inner author missing", &|c| c.header.inner_author = Some([1; 32]), Err(INNER_AUTHOR)),
+        ("its inner author", &|c| (c.header.inner_author, c.sigs.inner_author) = (Some(osis_base::hash::hash(&[1])), Some([1][..].into())), Ok(())),
     ]);
     let Value::List(items) = osis_base::decode(&one_commit().encode(), &osis_base::Limits::DEFAULT).unwrap() else { unreachable!() };
     let judge = |c: &Vec<Value>| CommitBlob::decode(&encode(&list(c))).map(drop);

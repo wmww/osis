@@ -3,7 +3,7 @@
 //! by a point query on that (`look`, `content`), and a purge request's roles as a delta of it needing each role
 //! (spec/history.md §2 Holding a role). Which deltas a request names is the engine's.
 
-use crate::actors::{Actors, KeyFork, Keys, Maker, Moved, Succession};
+use crate::actors::{Actors, KeyFork, Keys, InnerAuthor, Moved, Succession};
 use crate::content::{self, MemStore, Store};
 use crate::could::Lacks;
 use crate::judge::{self, Reading, Verdict};
@@ -354,7 +354,7 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     /// Whether who wrote something at level `l` is in (spec/actors.md §6).
-    pub fn is_in(&self, m: &Maker, l: Role) -> bool {
+    pub fn is_in(&self, m: &InnerAuthor, l: Role) -> bool {
         self.last_role(&m.actor, &m.thing).0 >= Some(l)
             && (self.parts.actors.auth(&m.actor, &m.signed, l, crate::Rivals::Own).holds(u64::MAX, |_| false) || m.inner.as_ref().is_some_and(|i| self.is_in(i, l)))
     }
@@ -369,9 +369,9 @@ impl<S: Store + Clone> Perm<S> {
     fn leave_out(&mut self) -> Changed {
         let (mut ch, mut twice) = (Changed::default(), BTreeSet::new());
         loop {
-            let makers = self.parts.actors.makers();
+            let inner_authors = self.parts.actors.inner_authors();
             let was: BTreeSet<CommitId> = self.parts.actors.out().iter().copied().collect();
-            let mut out: BTreeSet<CommitId> = makers.iter().filter(|(_, m)| !m.iter().any(|(l, m)| self.is_in(m, *l))).map(|x| x.0).collect();
+            let mut out: BTreeSet<CommitId> = inner_authors.iter().filter(|(_, m)| !m.iter().any(|(l, m)| self.is_in(m, *l))).map(|x| x.0).collect();
             // (one gone from it is noted, and is not let back again)
             out.extend(twice.iter().copied());
             if out == was {

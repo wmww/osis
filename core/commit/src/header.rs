@@ -346,9 +346,9 @@ pub struct Header {
     pub links: Links,
     /// Set on an ephemeral commit (kept in memory by every node, never stored).
     pub ephemeral: Option<EphClass>,
-    /// The hash of who made it, sealed (`Sigs::maker`; spec/wire.md §4 Maker): none where its author has nothing
+    /// The hash of who made it, sealed (`Sigs::inner_author`; spec/wire.md §4 Inner author): none where its author has nothing
     /// behind it.
-    pub maker: Option<[u8; 32]>,
+    pub inner_author: Option<[u8; 32]>,
     /// A content snapshot that is its writer's own cover at a revoke (spec/validity.md §1.7,
     /// Own cover; spec/wire.md §4 field 12): only its writer drops a body under it.
     pub own_cover: bool,
@@ -477,24 +477,24 @@ impl Header {
     }
 
     pub(crate) fn encode_into(&self, out: &mut Vec<u8>) {
-        self.encode_with(out, &|_| false, self.maker);
+        self.encode_with(out, &|_| false, self.inner_author);
     }
 
     /// The header's canonical bytes with each list `linked` names written empty, whether it is linked yet or not, and
-    /// `maker` in its place.
-    fn skeleton(&self, linked: &dyn Fn(ListField) -> bool, maker: Option<[u8; 32]>) -> Vec<u8> {
+    /// `inner_author` in its place.
+    fn skeleton(&self, linked: &dyn Fn(ListField) -> bool, inner_author: Option<[u8; 32]>) -> Vec<u8> {
         let mut out = Vec::new();
-        self.encode_with(&mut out, linked, maker);
+        self.encode_with(&mut out, linked, inner_author);
         out
     }
 
-    /// What its makers sign and are sealed for (spec/wire.md §4 Maker): BLAKE3 of the skeleton without its own field
+    /// What its inner authors sign and are sealed for (spec/wire.md §4 Inner author): BLAKE3 of the skeleton without its own field
     /// and the hash of each linked list. `None` while a linked list is not resolved.
-    pub fn maker_digest(&self) -> Option<[u8; 32]> {
-        self.is_resolved().then(|| self.maker_digest_for(&|f| self.links.get(f).is_some()))
+    pub fn inner_digest(&self) -> Option<[u8; 32]> {
+        self.is_resolved().then(|| self.inner_digest_for(&|f| self.links.get(f).is_some()))
     }
 
-    pub(crate) fn maker_digest_for(&self, linked: &dyn Fn(ListField) -> bool) -> [u8; 32] {
+    pub(crate) fn inner_digest_for(&self, linked: &dyn Fn(ListField) -> bool) -> [u8; 32] {
         let hashes: Vec<[u8; 32]> = ListField::ALL.into_iter().filter(|f| linked(*f)).filter_map(|f| self.list_bytes(f)).map(|b| osis_base::hash::hash(&b)).collect();
         let mut out = Vec::new();
         put_array(&mut out, 2);
@@ -513,10 +513,10 @@ impl Header {
     }
 
     pub(crate) fn list_secret_for(&self, author_dedup: &Secret32, linked: &dyn Fn(ListField) -> bool) -> Secret32 {
-        osis_crypto::kdf::kdf("header list", author_dedup.expose(), &self.skeleton(linked, self.maker))
+        osis_crypto::kdf::kdf("header list", author_dedup.expose(), &self.skeleton(linked, self.inner_author))
     }
 
-    fn encode_with(&self, out: &mut Vec<u8>, empty: &dyn Fn(ListField) -> bool, maker: Option<[u8; 32]>) {
+    fn encode_with(&self, out: &mut Vec<u8>, empty: &dyn Fn(ListField) -> bool, inner_author: Option<[u8; 32]>) {
         let position = |out: &mut Vec<u8>, f| if empty(f) { put_array(out, 0) } else { self.put_position(out, f) };
         // the flags are trailing, absent when zero
         let flags = self.flags();
@@ -533,7 +533,7 @@ impl Header {
         put_opt(out, self.undoes, |out, c| put_bytes(out, &c.0));
         position(out, ListField::Commits);
         put_opt(out, self.ephemeral, |out, c| put_uint(out, c as u64));
-        put_opt(out, maker, |out, m| put_bytes(out, &m));
+        put_opt(out, inner_author, |out, m| put_bytes(out, &m));
         if flags != 0 {
             put_uint(out, flags);
         }
@@ -826,7 +826,7 @@ impl Header {
             [m] => item::uint(*m)?,
             _ => return Err(Error::Malformed("header arity")),
         };
-        let Some([_, author, keys, kind, ts, form, aspects, purge, undoes, list, ephemeral, maker]) = all.get(..12).and_then(|x| <[Item; 12]>::try_from(x).ok()) else {
+        let Some([_, author, keys, kind, ts, form, aspects, purge, undoes, list, ephemeral, inner_author]) = all.get(..12).and_then(|x| <[Item; 12]>::try_from(x).ok()) else {
             return Err(Error::Malformed("header arity"));
         };
         let mut h = Header {
@@ -841,7 +841,7 @@ impl Header {
             list: None,
             links: Links::default(),
             ephemeral: item::opt(ephemeral)?.map(|c| EphClass::from_id(item::uint(c)?).ok_or(Error::Malformed("ephemeral marker"))).transpose()?,
-            maker: item::opt(maker)?.map(item::bytes).transpose()?,
+            inner_author: item::opt(inner_author)?.map(item::bytes).transpose()?,
             own_cover: flags & 1 != 0,
         };
         h.take_position(ListField::Aspects, aspects, stored)?;

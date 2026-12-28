@@ -49,7 +49,7 @@ pub enum SeedWhy {
     /// The seed is sealed to an actor without the role, or to a key of it that was replaced.
     NotAsked(Tid),
     /// Who made it is out.
-    Maker,
+    InnerAuthor,
     /// An actor that is to have the seed, whose keys the judging node holds, and which gives it none: this holds only after a complete
     /// pass.
     Absent(Tid),
@@ -91,20 +91,20 @@ impl Behind<'_> {
     }
 
     /// Each level at which a current key of F is itself due (spec/actors.md §8), with why: whoever replaces one replaces those
-    /// below with it, and one who may not leaves it to who may. `maker_out`: whether who made a key is out; `opens`: whether the
+    /// below with it, and one who may not leaves it to who may. `inner_author_out`: whether who made a key is out; `opens`: whether the
     /// node holds a seed; `mine`: whether it holds these keys of an actor, by which it would open a seal.
     ///
     /// Invariant: that another lacks a seal is no reason, as one let in without history does not see those from before.
     /// Invariant: a seal to a rival's keys that the node does not go by makes nothing due, or the two sides of a fork of
     /// one actor's keys would replace the keys of another without end.
-    pub fn dues(&self, maker_out: impl Fn(&ActorKeyId) -> bool, opens: impl Fn(&ActorKeyId) -> bool, mine: impl Fn(&Tid, &BTreeSet<ActorKeyId>) -> bool) -> BTreeMap<Role, SeedWhy> {
+    pub fn dues(&self, inner_author_out: impl Fn(&ActorKeyId) -> bool, opens: impl Fn(&ActorKeyId) -> bool, mine: impl Fn(&Tid, &BTreeSet<ActorKeyId>) -> bool) -> BTreeMap<Role, SeedWhy> {
         let why = |k: &ActorKeyId, level: Role| {
             let bad = |(a, to): &&SealedTo| self.roles.get(a).is_none_or(|r| *r < level) || stand(self.actors, a, level, to) == Stands::Replaced;
             if let Some((a, _)) = self.seals(k).find(bad) {
                 return Some(SeedWhy::NotAsked(*a));
             }
-            if maker_out(k) {
-                return Some(SeedWhy::Maker);
+            if inner_author_out(k) {
+                return Some(SeedWhy::InnerAuthor);
             }
             let absent = self.asked(level).find(|a| !opens(k) && self.sealing(level, a, self.behind(k)).is_some_and(|to| mine(a, &to)));
             absent.map(|a| SeedWhy::Absent(*a))

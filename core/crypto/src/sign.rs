@@ -19,18 +19,18 @@ pub enum Domain {
     /// A proof on a connection of a thing a node acts for (spec/sync-opens.md §2, spec/wire.md §11.2).
     ConnectionProof,
     /// Who made a commit, for those behind its author (spec/crypto.md §2).
-    Maker,
+    InnerAuthor,
 }
 
 impl Domain {
-    pub const ALL: [Domain; 5] = [Domain::Commit, Domain::Stamp, Domain::Delete, Domain::ConnectionProof, Domain::Maker];
+    pub const ALL: [Domain; 5] = [Domain::Commit, Domain::Stamp, Domain::Delete, Domain::ConnectionProof, Domain::InnerAuthor];
     pub const fn as_str(self) -> &'static str {
         match self {
             Domain::Commit => "osis v1 commit",
             Domain::Stamp => "osis v1 stamp",
             Domain::Delete => "osis v1 delete",
             Domain::ConnectionProof => "osis v1 connection proof",
-            Domain::Maker => "osis v1 commit maker",
+            Domain::InnerAuthor => "osis v1 commit inner author",
         }
     }
     /// The `osis_base::costs` count a verification in this domain adds to.
@@ -40,7 +40,7 @@ impl Domain {
             Domain::Stamp => "verify: stamp",
             Domain::Delete => "verify: delete",
             Domain::ConnectionProof => "verify: connection proof",
-            Domain::Maker => "verify: maker",
+            Domain::InnerAuthor => "verify: inner author",
         }
     }
 }

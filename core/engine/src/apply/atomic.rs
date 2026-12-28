@@ -543,7 +543,7 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
         tx.put_commit(&id, blob, &meta, Shred::No, h.kind.is_role().then(|| read.perm()))?;
     }
     note_held_rules(tx, &h, &id, &parts)?;
-    crate::keys::seeds::open_maker(tx, &id)?;
+    crate::keys::seeds::open_inner_author(tx, &id)?;
     after_store(tx, &j);
     {
         let _s = osis_base::costs::span("apply: retention");

@@ -62,17 +62,17 @@ pub struct Succession {
     /// Of a whole one, the lower successions it takes in (spec/actors.md §2).
     pub names: Vec<CommitId>,
     /// Who made it, where this node is behind the actor and opened that (spec/actors.md §6).
-    pub maker: Option<Maker>,
+    pub inner_author: Option<InnerAuthor>,
 }
 
 /// Who wrote a commit, a step in: `actor` through which its writer has its role on `thing`, the keys of it that signed, and
 /// where this node is behind that one too, who wrote it there.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Maker {
+pub struct InnerAuthor {
     pub thing: Tid,
     pub actor: Tid,
     pub signed: Vec<ActorKeyId>,
-    pub inner: Option<Box<Maker>>,
+    pub inner: Option<Box<InnerAuthor>>,
 }
 
 /// A set, by its place in `Unit::sets`: the first is 0, and each comes after those it comes of.
@@ -706,21 +706,21 @@ impl Actors {
         self.renew([f].into(), false)
     }
 
-    /// The rivals made by those behind whom this node is, each with the makers of the last of its lines (none: not known).
-    pub fn makers(&self) -> Vec<(CommitId, Vec<(Role, Maker)>)> {
+    /// The rivals made by those behind whom this node is, each with the inner authors of the last of its lines (none: not known).
+    pub fn inner_authors(&self) -> Vec<(CommitId, Vec<(Role, InnerAuthor)>)> {
         let mut out = vec![];
         for u in self.units.values().filter(|u| u.sets.len() > 2) {
             for l in u.sets.iter().flat_map(|s| [&s.whole, &s.low]).filter(|l| l.len() > 1) {
-                let last = |x: Ix| -> Option<Vec<(Role, Maker)>> {
+                let last = |x: Ix| -> Option<Vec<(Role, InnerAuthor)>> {
                     // (keys given twice are whoever's of those that gave them)
                     let same = |e: Ix| (0..u.sets.len()).filter(move |&y| get(&u.sets, y).and_then(|s| s.keys) == get(&u.sets, e).and_then(|s| s.keys));
                     let all: BTreeSet<Ix> = u.ends(x).into_iter().flat_map(same).collect();
                     all.into_iter().map(|e| {
                         let s = get(&u.sets, e)?;
-                        Some((if s.lower { Role::Write } else { Role::Admin }, self.held.get(&s.by?)?.maker.clone()?))
+                        Some((if s.lower { Role::Write } else { Role::Admin }, self.held.get(&s.by?)?.inner_author.clone()?))
                     }).collect()
                 };
-                // (one whose makers it cannot tell: it is not behind the actor)
+                // (one whose inner authors it cannot tell: it is not behind the actor)
                 let all: Option<Vec<_>> = l.iter().map(|&x| Some((u.by(x)?, last(x)?))).collect();
                 out.extend(all.into_iter().flatten());
             }

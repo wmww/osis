@@ -14,7 +14,7 @@ pub struct Grants<'a> {
     pub readers: &'a Readers,
     /// Whether who made a role commit still reads the thing, its author by the grants and by keys that are current: it holds
     /// the key, whomever it sealed it to. Asked of each commit that makes the key count.
-    pub maker_reads: &'a dyn Fn(&CommitId) -> bool,
+    pub rotator_reads: &'a dyn Fn(&CommitId) -> bool,
 }
 
 /// How a key is sealed to an actor (spec/keys.md §6).
@@ -44,7 +44,7 @@ pub enum Why {
     /// A seal there is not asked for: its actor does not read the thing, or a key it is sealed to was replaced.
     NotAsked(Tid),
     /// Who made the key does not read the thing.
-    Maker,
+    Rotator,
     /// The key's floor forbids a reading actor's seal.
     Floor(Tid),
     /// The judging writer does not open the key.
@@ -92,8 +92,8 @@ pub fn due(keys: &ThingKeys, grants: &Grants, actors: &Actors, opens: Option<&dy
                 unknown = Some(Why::Unknown(*actor));
             }
         }
-        if !r.commits.iter().all(grants.maker_reads) {
-            return Some(Why::Maker);
+        if !r.commits.iter().all(grants.rotator_reads) {
+            return Some(Why::Rotator);
         }
         if let Some((a, _)) = grants.readers.iter().find(|(_, floor)| r.floor < keys.within(**floor)) {
             return Some(Why::Floor(*a));

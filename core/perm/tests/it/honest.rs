@@ -368,7 +368,7 @@ fn controls() {
         ("words by date alone", Rules { by_author: false, ..RULES }),
         ("nobody left out, loops", Rules { left_out: false, ..RULES }),
         ("causes stay behind", Rules { causes: false, ..RULES }),
-        ("one made by who is out is not due", Rules { maker: false, ..RULES }),
+        ("one made by who is out is not due", Rules { inner_author: false, ..RULES }),
         ("nobody gives way", Rules { gives_way: false, ..RULES }),
     ] {
         for gone in [false, true] {

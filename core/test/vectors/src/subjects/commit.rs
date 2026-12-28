@@ -286,7 +286,7 @@ fn more_accepted() -> Vec<Record> {
 }
 
 /// A commit by an actor of two rival keys, writing two things, made by an actor on the thing behind it, and by another on the thing behind
-/// that one (spec/wire.md §4 Maker).
+/// that one (spec/wire.md §4 Inner author).
 fn made_behind() -> Record {
     let at = ts(1_700_000_005_000);
     let mut b = CommitBuilder::new(Kind::Content, at, SESSION);
@@ -295,19 +295,19 @@ fn made_behind() -> Record {
     }
     let secret = |n: u8| ActorSecret::from_seed(&s32(n));
     let by = ActingKeys::new(AUTHOR, [secret(0x35), secret(0x37)]).unwrap();
-    let makers = [(ReadKey::new(s32(0x3a)), Tid::from_bytes([0x25; 24]), 0x3b), (ReadKey::new(s32(0x3c)), Tid::from_bytes([0x26; 24]), 0x3d)];
-    let acting = makers.clone().map(|(_, t, seed)| ActingKeys::new(t, [secret(seed)]).unwrap());
-    let behind: Vec<Behind> = makers.iter().zip(&acting).map(|((key, ..), by)| Behind { key, by }).collect();
+    let inner_authors = [(ReadKey::new(s32(0x3a)), Tid::from_bytes([0x25; 24]), 0x3b), (ReadKey::new(s32(0x3c)), Tid::from_bytes([0x26; 24]), 0x3d)];
+    let acting = inner_authors.clone().map(|(_, t, seed)| ActingKeys::new(t, [secret(seed)]).unwrap());
+    let behind: Vec<Behind> = inner_authors.iter().zip(&acting).map(|((key, ..), by)| Behind { key, by }).collect();
     let (bl, randomness) = build_recorded(b, &by, &behind, 0x38, &mut MemoryBlobs::default());
     let c = bl.commit;
-    let digest = c.header.maker_digest().unwrap();
-    let mut r = record("made behind its author, whose keys are rivals", "spec/wire.md §1, §4 Maker", &c, &randomness).with("rival-seed", hex(s32(0x37).expose())).with("maker-digest", hex(&digest));
-    let mut sealed = c.sigs.maker.clone().map(|m| m.to_vec());
-    for (i, (key, actor, seed)) in makers.iter().enumerate() {
-        let m = Maker::open(&digest, &sealed.unwrap(), key).unwrap().unwrap();
+    let digest = c.header.inner_digest().unwrap();
+    let mut r = record("made behind its author, whose keys are rivals", "spec/wire.md §1, §4 Inner author", &c, &randomness).with("rival-seed", hex(s32(0x37).expose())).with("inner-digest", hex(&digest));
+    let mut sealed = c.sigs.inner_author.clone().map(|m| m.to_vec());
+    for (i, (key, actor, seed)) in inner_authors.iter().enumerate() {
+        let m = InnerAuthor::open(&digest, &sealed.unwrap(), key).unwrap().unwrap();
         m.verify(&digest, &[secret(*seed).key().clone()]).unwrap();
         assert_eq!(m.by.actor, *actor);
-        r = r.with(&format!("maker-{i}-read-key"), hex(key.secret().expose())).with(&format!("maker-{i}-actor"), hex(actor.as_bytes())).with(&format!("maker-{i}-seed"), hex(s32(*seed).expose()));
+        r = r.with(&format!("inner-{i}-read-key"), hex(key.secret().expose())).with(&format!("inner-{i}-actor"), hex(actor.as_bytes())).with(&format!("inner-{i}-seed"), hex(s32(*seed).expose()));
         sealed = m.inner;
     }
     assert_eq!(sealed, None);

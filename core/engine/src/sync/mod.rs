@@ -335,7 +335,7 @@ impl Engine {
     pub fn made_by(&self, c: &CommitId) -> Vec<Tid> {
         self.judged(|st| {
             let mut out: Vec<Tid> = st.ix.commits.get(c).map(|m| m.view.author).into_iter().collect();
-            let mut at = st.ix.makers.get(c);
+            let mut at = st.ix.inner_authors.get(c);
             while let Some(m) = at.filter(|m| !m.actor.is_public()) {
                 out.push(m.actor);
                 at = m.inner.as_deref();

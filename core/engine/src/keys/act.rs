@@ -162,13 +162,13 @@ impl State {
     }
 
     /// The role commits on `a` that made keys of `f` due by `why`: the writes that last took their grants from whom they were for.
-    fn causes(&self, a: &Tid, why: impl Iterator<Item = SeedWhy>, makers: &[CommitId]) -> BTreeSet<CommitId> {
+    fn causes(&self, a: &Tid, why: impl Iterator<Item = SeedWhy>, inner_authors: &[CommitId]) -> BTreeSet<CommitId> {
         let out = why.filter_map(|w| if let SeedWhy::NotAsked(x) = w { Some(x) } else { None });
-        let makers = makers.iter().filter_map(|c| self.ix.makers.get(c)).map(|m| m.actor);
+        let inner_authors = inner_authors.iter().filter_map(|c| self.ix.inner_authors.get(c)).map(|m| m.actor);
         let perm = self.perm().on(a);
         // (one whose keys were replaced, its role here as it was, was taken nothing here)
         let takes = |x: Tid| perm.last(&x, a, None).filter(|(w, _)| perm.end(w)).map(|(w, _)| w.0);
-        out.chain(makers).filter_map(takes).collect()
+        out.chain(inner_authors).filter_map(takes).collect()
     }
 
     /// The newest read key of `a` this node held from before `causes`: whoever is behind its actors and lacks these opens it.
@@ -242,7 +242,7 @@ pub(crate) fn replace(tx: &mut Tx<'_>, a: Tid, f: Tid, done: &mut Done) -> Resul
     let st = &tx.core.st;
     let Some(level) = st.replaces(&a, &f) else { return Ok(false) };
     let due = st.seeds_due(&a, &f);
-    let made: Vec<CommitId> = st.ix.held.successions(&f).map(|s| s.it.id).filter(|c| !st.maker_in(c, Role::Write)).collect();
+    let made: Vec<CommitId> = st.ix.held.successions(&f).map(|s| s.it.id).filter(|c| !st.inner_author_in(c, Role::Write)).collect();
     let causes = st.causes(&a, due.into_values(), &made);
     let mut ring = st.ring_of(&f);
     let r = st.as_behind(&a, &f, |b| b.replace(level, &mut ring, &mut *tx.rng))?;

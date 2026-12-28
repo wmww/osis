@@ -48,8 +48,8 @@ pub const HISTORY: &str = "history";
 pub const WRAP: &str = "wrap";
 /// Section key from a thing's read key or a blob key (spec/crypto.md §4).
 pub const SECTION: &str = "section";
-/// The key of who made a commit (spec/crypto.md §4 Maker).
-pub const MAKER: &str = "maker";
+/// The key of who made a commit (spec/crypto.md §4 Inner author).
+pub const INNER_AUTHOR: &str = "inner author";
 /// The key of what a succession tells those behind its actor (spec/crypto.md §4 Told).
 pub const TOLD: &str = "told";
 /// The key of a role part's value hidden from all but the thing's readers (spec/crypto.md §4 Hidden value).
@@ -78,7 +78,7 @@ pub const ACTOR_OF: &str = "actor of";
 pub const LINK_OF: &str = "link of";
 
 /// Every kdf purpose, for distinctness checks and vectors.
-pub const PURPOSES: [&str; 23] = [SIGN, KEM, KEY_CHECK, THING_READ, ROLES, HISTORY, WRAP, SECTION, MAKER, TOLD, HIDDEN, DELTA, LINK, LINK_TREE, PIECE_SALT, RECORD, RECORD_SALT, PAIR_KEY, ADDRESS, NODE_NAME, LINK_NONCE, ACTOR_OF, LINK_OF];
+pub const PURPOSES: [&str; 23] = [SIGN, KEM, KEY_CHECK, THING_READ, ROLES, HISTORY, WRAP, SECTION, INNER_AUTHOR, TOLD, HIDDEN, DELTA, LINK, LINK_TREE, PIECE_SALT, RECORD, RECORD_SALT, PAIR_KEY, ADDRESS, NODE_NAME, LINK_NONCE, ACTOR_OF, LINK_OF];
 
 // Full derive_key contexts used directly (not through `kdf`).
 /// Dedup secret from the creation nonce (spec/crypto.md §3).

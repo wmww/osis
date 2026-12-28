@@ -460,7 +460,7 @@ fn a_succession_that_names_another_commit() {
     w.tell();
     let (f, t) = (w.is("F"), w.is("T"));
     let grants = on(&mut w.nodes[1], &t)[0].id;
-    // a lower one that its maker alone has
+    // a lower one that its inner author alone has
     let mut has_lower = w.nodes[1].copy().unwrap();
     let id = |b: &[u8]| osis_commit::CommitBlob::decode(b).unwrap().id();
     let lower_one = id(&has_lower.engine.succeed_naming(f, &[], true).unwrap());

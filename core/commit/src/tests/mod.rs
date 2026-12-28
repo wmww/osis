@@ -1,7 +1,7 @@
 //! Unit tests (spec/wire.md §4, spec/commits.md): header round trips here, one module per area.
 
 mod build;
-mod maker;
+mod inner_author;
 mod prop;
 mod refusals;
 mod review;
@@ -48,7 +48,7 @@ pub(crate) fn sample_header() -> Header {
         list: None,
         links: Links::default(),
         ephemeral: None,
-        maker: None,
+        inner_author: None,
         own_cover: false,
     }
 }
@@ -58,7 +58,7 @@ pub(crate) fn sample_header() -> Header {
 fn who_signs_is_in_the_id() {
     let mut ids = std::collections::BTreeSet::from([sample_header().id()]);
     let by = |t, ks: &[u8]| SignedBy::new(t, ks.iter().map(|k| ActorKeyId([*k; 32]))).unwrap();
-    for h in [Header { by: by(t(2), &[7]), ..sample_header() }, Header { by: by(t(1), &[8]), ..sample_header() }, Header { by: by(t(1), &[8, 7]), ..sample_header() }, Header { maker: Some([1; 32]), ..sample_header() }] {
+    for h in [Header { by: by(t(2), &[7]), ..sample_header() }, Header { by: by(t(1), &[8]), ..sample_header() }, Header { by: by(t(1), &[8, 7]), ..sample_header() }, Header { inner_author: Some([1; 32]), ..sample_header() }] {
         assert_eq!(Header::decode(&h.encode()).unwrap(), h);
         assert!(ids.insert(h.id()));
     }

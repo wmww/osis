@@ -41,7 +41,7 @@ fn what_makes_a_rotation_due() {
         keys: ThingKeys,
         actors: Actors,
         readers: Readers,
-        maker: bool,
+        rotator: bool,
         open: BTreeSet<KeyId>,
     }
     type Change = fn(&mut S);
@@ -57,17 +57,17 @@ fn what_makes_a_rotation_due() {
         ("an actor closed", |s| drop(s.actors.insert(tid(2), view(2, &[Succeeded { gives: Gives::Nothing, ..whole(1, &[2]) }], &[]))), Some(Why::NotAsked(tid(2))), 0),
         ("replaced by rivals, and sealed to one", |s| { s.actors.insert(tid(2), view(2, &[whole(3, &[2]), whole(4, &[2])], &[])); keyed(&mut s.keys, 11, 0, &[10], &[(ME, &[ME]), (2, &[3])]); s.open = ids(&[11]) }, None, 0),
         ("a key of an actor not known", |s| drop(s.keys.seals.insert(key(10), [(tid(2), aids(&[3])), (tid(ME), aids(&[ME]))].into())), Some(Why::Unknown(tid(2))), 0),
-        ("that and another reason", |s| { s.keys.seals.insert(key(10), [(tid(2), aids(&[3])), (tid(ME), aids(&[ME]))].into()); s.maker = false }, Some(Why::Maker), 0),
-        ("a maker that does not read, with no seal to show it", |s| s.maker = false, Some(Why::Maker), 0),
+        ("that and another reason", |s| { s.keys.seals.insert(key(10), [(tid(2), aids(&[3])), (tid(ME), aids(&[ME]))].into()); s.rotator = false }, Some(Why::Rotator), 0),
+        ("a rotator that does not read, with no seal to show it", |s| s.rotator = false, Some(Why::Rotator), 0),
         ("a reader whose floor is above the key's", |s| s.readers.extend([(tid(8), 1)]), Some(Why::Floor(tid(8))), 0),
         ("a key this writer does not open", |s| s.open.clear(), Some(Why::Locked), 0),
         ("a junk key beside the good one", |s| keyed(&mut s.keys, 11, 0, &[], &[]), Some(Why::Locked), 0),
         ("no current key", |s| s.keys = ThingKeys::default(), Some(Why::NoKey), 0),
     ];
     for (name, change, why, owed) in table {
-        let mut s = S { keys: plain(), actors: plain_actors(&[ME, 2, 8]), readers: Readers::from([(tid(ME), 0), (tid(2), 0)]), maker: true, open: ids(&[10]) };
+        let mut s = S { keys: plain(), actors: plain_actors(&[ME, 2, 8]), readers: Readers::from([(tid(ME), 0), (tid(2), 0)]), rotator: true, open: ids(&[10]) };
         change(&mut s);
-        assert_eq!(due(&s.keys, &Grants { readers: &s.readers, maker_reads: &|_| s.maker }, &s.actors, Some(&|k| s.open.contains(k))), *why, "{name}");
+        assert_eq!(due(&s.keys, &Grants { readers: &s.readers, rotator_reads: &|_| s.rotator }, &s.actors, Some(&|k| s.open.contains(k))), *why, "{name}");
         let missing = |keys: &ThingKeys| missing(keys, &s.readers, &s.actors, |k| s.open.contains(k));
         let more = missing(&s.keys);
         assert_eq!(more.len(), *owed, "{name}");
@@ -219,7 +219,7 @@ fn a_copied_record_takes_nothing_from_its_key() {
 #[test]
 fn a_seal_to_a_rivals_key_is_not_there() {
     let readers = Readers::from([(tid(2), 0), (tid(3), 0)]);
-    let grants = Grants { readers: &readers, maker_reads: &|_| true };
+    let grants = Grants { readers: &readers, rotator_reads: &|_| true };
     let added = Said { seals: seals(10, &[(2, 22)]), ..Said::default() };
     let t = ThingKeys::of(&[made(10, 1, Counts::Yes, &[(3, 3)]), added], &forked());
     assert_eq!(due(&t, &grants, &forked(), None), None);
@@ -396,7 +396,7 @@ fn a_fallen_key_is_kept_and_sealed_to_nobody() {
         t.carries.insert(key(11), ids(carries));
         t.named.extend(ids(if named { &[10] } else { &[] }));
         let what = format!("named {named}, carried {carries:?}");
-        assert_eq!(due(&t, &Grants { readers: &readers, maker_reads: &|_| true }, &actors, None), None, "{what}: it is no current key");
+        assert_eq!(due(&t, &Grants { readers: &readers, rotator_reads: &|_| true }, &actors, None), None, "{what}: it is no current key");
         assert!(missing(&t, &readers, &actors, |_| true).iter().all(|s| s.key != key(10)), "{what}");
         assert_eq!(t.unspent().contains(&key(10)), kept, "{what}");
     }
@@ -407,7 +407,7 @@ fn seed(of: u8, k: u8, to: &[(u8, &[u8])]) -> SeedSeals {
     SeedSeals::from([(tid(of), std::sync::Arc::new(BTreeMap::from([(aid(k), to.iter().map(|(a, ks)| (tid(*a), aids(ks))).collect())])))])
 }
 
-// spec/actors.md §8 Due: a key is due where a seal of its seed is not asked for, its maker is out or one who is
+// spec/actors.md §8 Due: a key is due where a seal of its seed is not asked for, its inner author is out or one who is
 // to have it lacks it and the node cannot help
 #[test]
 fn what_makes_an_actors_keys_due() {
@@ -428,7 +428,7 @@ fn what_makes_an_actors_keys_due() {
         S { seeds, actors, roles: BTreeMap::from([(tid(50), Role::Admin), (tid(60), Role::Write), (tid(61), Role::Read)]), out: None, open: true }
     };
     type Change = fn(&mut S);
-    use SeedWhy::{Absent, Maker, NotAsked};
+    use SeedWhy::{Absent, InnerAuthor, NotAsked};
     // what is due, and how many seals are missing
     type Row<'a> = (&'a str, Change, &'a [(Role, SeedWhy)], usize);
     let table: &[Row] = &[
@@ -444,7 +444,7 @@ fn what_makes_an_actors_keys_due() {
         ("one joins that is closed", |s| { s.roles.insert(tid(70), Role::Read); s.open = false; s.actors.insert(tid(70), view(70, &[Succeeded { gives: Gives::Nothing, ..whole(9, &[70]) }], &[])); }, &[], 0),
         ("one joins of a key nothing is sealed to", |s| { s.roles.insert(tid(70), Role::Read); s.open = false; s.actors.insert(tid(70), unsealable(70)); }, &[], 0),
         ("the public reads", |s| { s.roles.insert(Tid::PUBLIC, Role::Read); s.open = false }, &[], 0),
-        ("the maker of a key is out", |s| s.out = Some(aid(2)), &[(Role::Write, Maker)], 0),
+        ("the inner author of a key is out", |s| s.out = Some(aid(2)), &[(Role::Write, InnerAuthor)], 0),
         ("sealed on the other side of a fork", |s| drop(s.actors.insert(tid(61), view(60, &[whole(61, &[60]), whole(62, &[60])], &[61]))), &[], 1),
         ("sealed to a key not known", |s| drop(std::sync::Arc::make_mut(s.seeds.get_mut(&tid(F)).unwrap()).insert(aid(3), [(tid(50), aids(&[50])), (tid(60), aids(&[60])), (tid(61), aids(&[99]))].into())), &[], 0),
     ];

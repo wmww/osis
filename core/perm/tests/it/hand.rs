@@ -3,7 +3,7 @@
 
 use crate::common::{cid, delta, key, list, ms, tid};
 use osis_base::{CommitId, Role, Tid};
-use osis_perm::{Commit, Content, DeltaClass, Gives, Grant, GrantWrite, Keys, Maker, Moves, Part, PartKind, Perm, Succession, Word, WriteId};
+use osis_perm::{Commit, Content, DeltaClass, Gives, Grant, GrantWrite, Keys, InnerAuthor, Moves, Part, PartKind, Perm, Succession, Word, WriteId};
 use std::collections::{BTreeMap, BTreeSet};
 
 const ANN: u32 = 1;
@@ -39,7 +39,7 @@ fn word(c: Commit, names: &[usize], against: &[usize]) -> Commit {
     Commit { word: Some(Word { on: tid(T), names: list(names), against: against.iter().map(|&s| cid(s)).collect() }), ..c }
 }
 fn next(id: usize, signed: &[u32], gives: u32, ts: u64, at: u64) -> Succession {
-    Succession { id: cid(id), actor: tid(F), ts: ms(ts), received: at, signed: signed.iter().map(|&k| key(k)).collect(), gives: Gives::Keys(Keys::one(key(gives))), names: vec![], maker: None }
+    Succession { id: cid(id), actor: tid(F), ts: ms(ts), received: at, signed: signed.iter().map(|&k| key(k)).collect(), gives: Gives::Keys(Keys::one(key(gives))), names: vec![], inner_author: None }
 }
 /// One batch.
 fn give(p: &mut Perm, commits: &[Commit], successions: &[Succession]) {
@@ -253,11 +253,11 @@ fn what_came_after_the_date_is_not_said_to_be_had_in_time() {
 // revoked from A it goes by Ann's.
 #[test]
 fn behind_an_actor_a_rival_goes_with_who_made_it() {
-    let maker = |a: u32| Some(Maker { thing: tid(A), actor: tid(a), signed: vec![key(10 * a)], inner: None });
+    let inner_author = |a: u32| Some(InnerAuthor { thing: tid(A), actor: tid(a), signed: vec![key(10 * a)], inner: None });
     let mut p = with(Role::Write, Role::Write);
     give(&mut p, &[grant(by(5, ANN, 10, 3, 3), A, BEN, Some(Role::Admin), None)], &[]);
-    give(&mut p, &[], &[Succession { maker: maker(BEN), ..next(10, &[20], 21, 10, 10) }]);
-    give(&mut p, &[], &[Succession { maker: maker(ANN), ..next(11, &[20], 22, 11, 11) }]);
+    give(&mut p, &[], &[Succession { inner_author: inner_author(BEN), ..next(10, &[20], 21, 10, 10) }]);
+    give(&mut p, &[], &[Succession { inner_author: inner_author(ANN), ..next(11, &[20], 22, 11, 11) }]);
     assert_eq!(p.actors().goes_by(&tid(F)), BTreeSet::from([cid(10)]));
     give(&mut p, &[grant(by(12, ANN, 10, 9, 12), A, BEN, None, Some(&[]))], &[]);
     assert_eq!(p.actors().goes_by(&tid(F)), BTreeSet::from([cid(11)]));

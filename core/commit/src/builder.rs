@@ -138,7 +138,7 @@ impl CommitBuilder {
             list: self.list,
             links: Links::default(),
             ephemeral: self.ephemeral,
-            maker: None,
+            inner_author: None,
             own_cover: self.own_cover,
         };
         header.validate().map_err(build_err)?;
@@ -147,9 +147,9 @@ impl CommitBuilder {
         let mut list_blobs = Vec::new();
         let lists: Vec<(ListField, Vec<u8>)> = ListField::ALL.into_iter().filter_map(|f| header.list_bytes(f).map(|b| (f, b))).filter(|(_, b)| b.len() > CHUNK_THRESHOLD).collect();
         let linked = |f| lists.iter().any(|(g, _)| *g == f);
-        // what the makers sign covers the lists whole, and the keys of linked ones what the makers signed
-        let maker: Option<std::sync::Arc<[u8]>> = crate::maker::seal(&header.maker_digest_for(&linked), behind, rng)?.map(Into::into);
-        header.maker = maker.as_ref().map(|m| osis_base::hash::hash(m));
+        // what the inner authors sign covers the lists whole, and the keys of linked ones what the inner authors signed
+        let inner_author: Option<std::sync::Arc<[u8]>> = crate::inner_author::seal(&header.inner_digest_for(&linked), behind, rng)?.map(Into::into);
+        header.inner_author = inner_author.as_ref().map(|m| osis_base::hash::hash(m));
         // keyed to this header alone, before any is linked (`Header::list_secret`)
         let list_key = if lists.is_empty() {
             None
@@ -181,7 +181,7 @@ impl CommitBuilder {
         }
 
         let id = header.id();
-        let sigs = Sigs::signed(&id, by, maker, rng)?;
+        let sigs = Sigs::signed(&id, by, inner_author, rng)?;
         let parts = deltas.into_iter().enumerate().map(|(ai, delta)| Part { ai, delta }).collect();
         let commit = CommitBlob { header, sigs, parts };
         // paging keeps deltas far below a blob; a commit whose paged roots still pass it is
