@@ -1,48 +1,58 @@
 # Opaque actors
-> Summary: The design being built on this branch: an actor is a thing whose grants go to keys alone, and the thing behind it keeps the secrets of those keys, sealed to whoever has a role there. So nobody who sees an actor sees who may act as it. Built from the grants, revokes, vouches, forks and seals there are.
+> Summary: The design being built on this branch: an actor is an identity that acts by keys and shows nothing else; a thing says who may do what with it, and may have an actor, whose keys it keeps for those with a role on it. Whose commit it is and what its author may do are two questions, judged apart. What that gives, what goes, what was turned down.
 
-What is wanted, what was modelled, what cannot be had: notes/studies/actor-keys.md. There an actor's keys were a kind of their own, with rules of their own. Here they are key actors, and the rules are those of spec/permissions.md, spec/validity.md and spec/keys.md.
+What is wanted, what was modelled and what cannot be had: notes/studies/actor-keys.md.
 
-**Principle: a thing says who may do what with it. An actor only acts.** Who may act as an actor is said on the thing behind it, to those with a role there.
+**Principle: a thing has grants, an actor has keys.** A grant on a thing names an actor. Who may act as that actor is said on the thing behind it, and seen by those with a role there.
 
-## The parts
-- **The thing** A: data and grants, as any. Its grants are seen by those with a role on it. A is no actor, and nothing about it is open.
-- **Its actor** F: a thing of its own, minted with a fresh key actor, holding no data. A grant to "A" on some thing T names F. F's tid is not found from A's, and A's not from F's.
-- **Acting keys**: key actors that have admin on F. Their public halves stand in F's grants. Their seeds are kept on A, each sealed to the acting keys of the actors that have admin on A.
-- **A lower role on A** has an actor of its own, made when first needed: **W** for write, with write on F; **R** for read, with read on F. Each is a thing as F is, with acting keys that have admin on it. The seeds of W's are sealed to whoever has write or above on A, those of R's to whoever has read or above.
-  - So whoever may act at a level may also replace the keys of that level, and nobody replaces those of a higher one.
-  - An actor X with write on A: A's seeds for W go to the acting keys of X and of X's W. Those of a level go to the levels of X that have at least that.
-- **A node root** is an actor with its node's own key. It has no thing behind it.
+## Concepts
+- **Actor**: a tid whose creation record holds a first **key set**. It acts by its keys, and nobody is granted anything on it. A node root is one, a link's key is one, and a thing may have one.
+- **Key set**: a key for admin, and for write and read where these differ from it. Each signs, and is sealed to. Acting by the key of a level gives at most that role.
+- **Succession**: an actor's keys are replaced by a commit on the actor signed with the keys it replaces, at the level of admin for a whole set, of write for write and read. An actor's record and successions are its **key unit**, all that is ever shown of it.
+- **A thing's actor**: a thing A has one once an admin of A makes one: mints an actor F and writes F's tid on A. A grant meant for A names F. F's tid does not lead to A, nor A's to F but for those who read A.
+- **The seeds** of F's keys stand on A, each sealed to the actors with that role on A, to their key of the same level. Whoever opens one checks it against F's key unit, so a false one does nothing. Whoever holds a seed adds the seals that A's grants ask for and lack.
+- **A person's account** is a thing A. Its nodes' roots have roles on it. Others see its actor.
 
-F, W and R have no grants but to key actors, W and R. So a path is the acting key's actor, F where that is W or R, and T: never longer, and it names nobody.
+## Two questions
+**1. Whose commit is it?** A commit names its author, an actor, and is signed with a key of it. It is the author's, at a node, where one of these holds:
+- the key is **current** there: no succession the node goes by replaces it;
+- the node had the commit **in time**: before the date of each succession that replaces the key, and before it received that one;
+- a **word** for it stands: a role commit on the same thing that names it, itself its author's, by the same author, or by another whose role would allow what the commit does.
 
-## Acting
-- A node holds the acting keys whose seeds it opens: with its own key, those of the things its node root has a role on; with these, those of the things such an actor has a role on; and so on down. It holds (syncs, reads) each thing on the way.
-- On T it signs as F with F's acting key, or as W or R through F, by the lowest that will do.
-- F's read key is sealed to its acting keys, W and R. So T's read key is sealed to F, and things minted with admin F derive theirs, all as today.
+One that is nobody's yet is held, hidden and never dropped for it. It is judged again as words come.
 
-## Revoking
-Ann revokes Bob from A.
-1. On A: Bob's grant goes, and A's read key is rotated, as today.
-2. **An acting key is due** where its seed is sealed on A to an acting key that has no more the role on A that it needs: that of an actor whose grant went, or one that was itself revoked from its actor.
-3. Whoever opens a due key replaces it: with it they grant a new key actor admin on that actor; with the new one they revoke the old, with a list; and on A they seal the new seed to those left. One transaction, made at once by the revoker, by others as they see it due.
-4. That makes keys due on each thing B on which A's actor has a role. A node that holds B goes on there.
-5. **The list names commits on the actor itself alone.** Commit IDs of other things are nobody's business there. On each thing T the revoke strikes what the old key signed, and nodes there vouch for what they had in time (spec/validity.md §1.8), the revoker's own among them.
-6. **One's own commits** a node vouches for whenever it wrote them before it heard, whatever the date of the revoke.
+**2. What may its author do?** Judged on the thing alone, by the grants on it, among named actors: the commits that are their author's, by the rules of what stands, lists, vouches and forks (spec/validity.md §1). A succession changes nothing here. A commit by a key of a lower level than it needs counts for nothing.
 
-## Two replace one key apart
-The two revokes of the old key take away each other's ground: a fork, on the actor. A node behind it that opens both new keys ends it, unasked: the one of higher ID **gives way** (spec/validity.md §1.8), by a self-revoke dated before its own revoke. The key left is due if it is open to one the other side left out, and is replaced. A replacement by one who is out, by A's own grants, always gives way where its key can be opened. Where it cannot, the fork stands: that is a revoked admin's, and as it must be.
+So a revoke of an actor from a thing has a list as today, and a replaced key has none.
 
-## What is not to be seen
-- F's creation record names a key. A's names whom it was minted with, and goes to nobody outside.
-- A connection proves one actor's keys, not all a node holds (notes/studies/actor-keys.md, Connections).
-- A session nonce is fresh for each thing and actor. What more than one party may sign is in commit form anyway (spec/commits.md §3).
-- Seeds are sealed on A by name, as A's grants are seen there.
+**Words are written unasked.** A node with the role for it names, on each thing it holds, what it had in time and is not yet named against that succession; its own commits whenever it made them before it heard; and those of an author still behind the actor, as far as it can tell. A word by the key that is next replaced is named in turn, not what it names.
 
-## Links
-A link's key acts for one thing: it is granted on the target, with the may-grant flag, and grants the joiner's actor there. No thing stands between, whose grants would show who joined.
+## Replacing keys
+- **Due**: a level of F's keys, where on A a seed of it is sealed to a key that is no longer current, or to an actor without that role on A; or where whoever made the current one is out, by A's grants; or a current one's seed is not to be had from A by those with the role.
+- **When**: the revoker at once, F's keys and those of each actor below that then become due and that it holds. Others after a complete pass, if it is still due.
+- **What**: every level the revoked one had and those below. New seeds are random, sealed on A to those left.
+- **Two at once**: successions made apart leave rival keys. A node behind F signs with all it holds and is current. The next succession replaces them all, signed with each. Behind F, one made by who is out by A's grants is ignored.
+- **A node that is only outside** goes by the key it had first until a succession replaces both. If it had neither first, it takes what is signed by all, and else that is a fork of F's keys, reported and chosen as any fork.
 
-## Open
-- **A replacement seen by an outsider alone**: Ann replaces F's key, reaches only Zoe, who follows F, and is lost. Nobody opens the new key. The seeds could go along on F too, under A's read key and padded.
-- **Who wrote it, for those behind F**: a second signature, sealed for them. By it more old commits are saved, too.
-- Which old rules go once no path is longer than this.
+## Read keys
+T's read key is sealed to the read key of each actor that reads it, to all its current ones together. It is due where one of these was replaced. A thing minted with admin F derives its read key from F's, while nobody else reads it. All else as spec/keys.md has it for actors that are keys.
+
+## What goes
+- Paths, hops, descents, direct marks, record chains above one step; split paths.
+- Makings and closes of actors, roles held through actors, effective roles, reach at any depth, evidence of other things' grants.
+- Permissions units that show grants; the open list of a revoke.
+- Key actors as a kind beside things; the thing signed as beside the key that signs.
+- What keys rest on inside other things (held beside, frozen by an actor's commits), left out, but for seeds of things with roles on each other.
+- The thing between a link and its target.
+
+## Losses
+Within an actor: purge by the author, a deputize level for each, proof to outsiders of who it was. One commit writes as one actor. Who only has sync on A does not act as F. An actor that is lost to all its keys is lost.
+
+## To settle in the build
+- **A succession seen by an outsider alone**, its author then lost: nobody opens the new keys. Seeds could go beside it on F, under A's read key and padded.
+- **Who wrote it, for those behind F**: a second signature, sealed for them.
+- **Things with roles on each other**: their seeds may be replaced without end. Not to rest is allowed; not to loop at one node alone is a must.
+- **One connection shows one actor.**
+
+## Turned down
+**An actor as a thing whose grants go to key actors, a replaced key being a revoked one.** It needs no new rule for successions, but a revoke strikes all that rests on the key, on every thing: snapshots that alone carry old text, the grants the actor made to others, words themselves. Three replacements made apart stay a fork. What an actor may do does not change with its keys, so no rule about that should run.
