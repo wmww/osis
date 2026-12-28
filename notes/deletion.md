@@ -11,14 +11,11 @@ An app that needs data gone for good purges or expires it. The word for a thing 
 ## Gone writes
 A write lives by its own delta. At its expiry or purge all the delta's writes go and nothing else does (spec/crdt.md §4.7). What they had replaced reads again wherever a body holding it is held.
 - An element whose creation is gone is not created. In a sequence, what was anchored at it moves to the end. Weak support for heavily edited text was preferred to an exception (Tess).
-- It is judged by clock and requests, never by what the node holds. So a node that never held the body reads the same.
-- Each delta of an undo that copies back an expiring value must expire no later. Only the writer checks that.
 
 ## Who may purge
 - Each delta says who may purge it: admins only (the default), its author too, or any writer. **No set leaves out admins**: otherwise a writer could fill a thing with content nobody can remove.
 - **A purge request is an edit.** It counts exactly where a delta needing that role, along the path the request states, at its time, would be valid. So it stands and falls like any edit.
 - A keep bound binds compaction, never a purge.
-- A purge also removes the write from every snapshot carrying it, or the compactor's copy would outlive it.
 - **The request stays whole** at every node and store for good, or one that was away reads the value on. **Lasting headers** (spec/history.md §8) are apart from that: a purged permanent delta keeps its own header for good, so that history lists it as purged at every node, new ones included.
 
 ## A purge follows the role timeline
@@ -32,7 +29,7 @@ What users can see of this:
 - That holds even where a third writer had received it, unlike for a message: addenda do not yet vouch for purges. There is no reason for the difference. The fix is modelled and not built (issues/addenda-gaps.md).
 - Until it is revoked, an admin key can delete for good anything it reaches.
 
-No purge case is harder than content: every pair of histories nobody can tell apart here is one of plain content, or a fork between admins. The rules are checked by roles-model's purge worlds (`src/paths/purge.rs`), whose controls each fail. How the engine does it: notes/engine-retention.md.
+How the engine does it: notes/engine-retention.md. What changes with vision's Purge: issues/purge-history-expiry.md.
 
 ## Creation records
 **A node applies nothing it cannot judge.** A part whose record or path is not held waits (notes/pending.md). Its seals are opened all the same, for reading only: one proves itself by what it opens, and it is how a grantee reaches the unit whose only key is in the grant.
@@ -49,6 +46,5 @@ Authority that passed through it stands as its history says. Records are identit
 - So its role history travels with whatever relies on it, and so do its record, with its expiry, and every destruction. The commit that made it does not: the first commit of a thing may name others it wrote, and a permissions unit is open to anyone. A destruction is a commit of its own for the same reason.
 - Keys through it end at the next rotation of what it held roles on, as after a revoke.
 - Cutting the authority as well was rejected: past writes need the same history anyway.
-- What only its references held is released without notice.
 
 There is no delete call. Undoing a creation removes the reference and leaves the thing live. `Osis::destroy` or an expiry destroys.

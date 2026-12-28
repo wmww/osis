@@ -22,13 +22,10 @@ XChaCha20-Poly1305 does not bind a ciphertext to one key: whoever picks both key
 
 ## Costs
 - A seal is about 1.2 KB, one per actor and key. A joint seal seals once per key of the actor it names.
-- A history entry grows by 32 bytes and a name per earlier key, and goes once a newer key carries what it did.
 - An actor's public key is about 1.2 KB: too big for a QR code, so a contact by QR code is a link.
 
 ## Traps in osis-crypto
 - **Keys are checked when parsed**, so sealing to a parsed key never fails. Hold keys in their parsed type, never as bytes parsed again per use.
-- Derived secret keys live with the seed they come from, in wiped memory. A held read key is a `ReadKey`; ask it for what derives from it.
-- Crypto builds every seal's associated data from its slot, so a seal opens only in its own place.
 
 ## Rejected
 - A node's keys as the only sealing target: a granter would need the grantee's list of nodes, and each new node new grants from everyone.

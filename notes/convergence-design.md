@@ -45,8 +45,4 @@ A part a node opened only by another side's keys waits, so a change of side brin
 - Every role commit that could have applied (spec/validity.md §1.9) is held whole, applied or not: it may count later.
 - Lost rows cost one pull from the start.
 
-## What is open
-Faces still diverging: issues/diverged-while-held.md, issues/covered-drop-final.md, issues/sync-unbuilt.md.
-
-## Models
-Retired (notes/testing.md, Models): Converge (rows and judging again, against the old final refusals, each of which diverges), Incarnation, Routes, and `Unjudged` (notes/pending.md). Not modelled: several bodies or stores, asks by ID, forks.
+Faces still diverging: issues/diverged-while-held.md. The models are retired (Converge, Incarnation, Routes, `Unjudged`: notes/testing.md, Models). Not modelled: several bodies or stores, asks by ID, forks.

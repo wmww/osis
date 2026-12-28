@@ -26,13 +26,10 @@ A link names where to look: its sharer's key with its relays, and up to three no
 ## Why not something ready made
 - **iroh** would give relaying, hole punching and moving a live connection, for about 190 crates, its own fork of quinn, and a design around dedicated relay servers.
 - **rust-libp2p** is the most decentralized, and the model for our relaying and hole punching. Most of it is not needed, since peers come from osis data.
-- **Veilid** brings its own storage model.
 - **Syncthing** shows that plain volunteer relays and devices that cannot read work. Its discovery servers are the central part we avoid.
 - **Noise over TCP** in place of QUIC: no C code, but we would need our own multiplexing, flow control and keep-alive.
-- **Tor** would hide addresses from peers and relays. It could be one more transport.
 
 ## Implementation
-- **Rank** (how good a route is) comes from the protocol the listener chose, so both ends agree and an announcement cannot claim a better one.
 - **Closing**: the dialer finishes, reads to the end, then closes. The other side waits for that, since closing first can cut off the last bytes.
 - **Handshakes** have no deadline, so any link speed connects, and they run beside each other, so a silent client blocks nobody.
 - **Each dial binds its own UDP socket**, else a listener could link a dialer's connections by port.
@@ -41,8 +38,7 @@ A link names where to look: its sharer's key with its relays, and up to three no
 - **A relay never waits on a target**: it opens a forwarded stream at once or answers busy. Each forwarded stream has its own window, so one nobody reads holds up no other in that direction. The other direction shares one window (issues/p2p-own.md).
 - **A node lists an address only if it is global**, on a route out, as of when the listener started. Nothing checks it from outside, as that would need a relay. So a node behind NAT lists none.
 - **Two nodes behind one NAT** meet by LAN discovery: local addresses are never offered for punching. A target behind a symmetric NAT stays relayed.
-- **A LAN join** announces a few times and stops: everyone dials a newcomer and answers it with an announcement, else it could dial nobody: a link pasted into an app opened last named a node it had no way to reach. Network changes are seen by polling local addresses, so a move to another network with the same addresses goes unseen.
-- **In tests** the in-process net runs on model time, so a seed gives the same interleaving, and real relay and punching code runs over a model of NATs. It has no loss or delay.
+- **A LAN join** announces a few times and stops: everyone dials a newcomer and answers it with an announcement, else it could dial nobody: a link pasted into an app opened last named a node it had no way to reach.
 
 ## Not checked
 - Android's LAN permissions and multicast lock.

@@ -30,4 +30,3 @@ A note is `name.0` and `body.0`, both core. `body.0` is the one freeform markdow
 - Recurrence and zone resolution as a shared library: the app's `time` does it.
 - Import and export for vCard and iCalendar.
 - Files (a blob with a mime type).
-- Scenarios over several nodes (a notebook shared through a tag, a profile overridden, a shared calendar).

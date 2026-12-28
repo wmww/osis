@@ -3,7 +3,7 @@
 
 **The rule**: storage follows live data and the history a setting keeps, never the number of writes ever made. Writing a value again and again, or making and releasing things again and again, does not grow a node's storage without bound. A long-lived thing may grow modestly with the role changes made on it.
 
-**Tess's session rule**: nothing grows per session that would otherwise hold steady. A steady aspect overwritten and compacted, or a session that writes nothing, leaves nothing. A write that adds permanent data anyway may carry more.
+**Tess's session rule**: nothing grows per session that would otherwise hold steady. A write that adds permanent data anyway may carry more.
 
 Tests: engine `sessions::`, osis-sync `growth::`, engine `scale::`. Numbers below are measured or estimated sizes to compare with, not promises.
 
@@ -28,7 +28,6 @@ Inherent while the grants' history must be judged from scratch (spec/commits.md 
 - A replaced setting (`retention^.0`), one body per change by an admin, while the aspect has had history since.
 - Lasting headers (spec/history.md §8): about 300 B per permanent delta purged.
 - Purge requests: the header and its `purge.0`, never compacted (spec/history.md §8 Reaches every node), at every node and under every unit of the thing: an entry of about 450 B naming one commit, and 90 B more per further one, whatever is purged, for good, also once what they name has ended (issues/zero-growth.md). Each grant without history has every one encrypted again (spec/keys.md §10 A purge request). A wide request is read by each later write of its aspect (issues/long-aspect-cost.md).
-- A purge-on-replace aspect keeps nothing extra, but each edit writes and logs its whole state.
 
 ## Grows with what is held, and leaves with it
 - **A commit's header and record** (about 690 B) stay after its bodies drop, until the commit is forgotten (spec/history.md §12): content goes once a snapshot covers it; role, creation and purge commits stay. The first commit of a thing and its record (about 450 B) stay while the thing is held.
@@ -36,7 +35,5 @@ Inherent while the grants' history must be judged from scratch (spec/commits.md 
 - **Per unit**: a head row, the log's head, how it is held, a moved-at row: about 300 B in all.
 - **Per peer**: one record, within `RECORD_BUDGET` (256 MiB, the least recently used evicted; a forgotten record is a first contact).
 - **Per held entry** in the node log: 154 B, one however often it changes. A deletion's row lasts `TOMBSTONE_LIFETIME`.
-- **Rows derived from held data** (references, pages, held writes, history cursors, indexes) go with the data and can be rebuilt.
-- **Notifications**: a bounded number per kind and hour, kept 30 days.
 - **Expired and purged parts**: a row of about 33 B each, until a snapshot covers them and the commit is forgotten.
 - **A superseded body at a blind store** stays until somebody who may purge it holds a snapshot covering it.

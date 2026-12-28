@@ -20,18 +20,11 @@ By hand: `cargo test -p osis-sync --test it growth::today_table -- --ignored --n
 - A small commit is two signatures (its own and the stamp) and one check of each at a reader.
 - Memory grows by about 60 KB per small commit over two nodes: issues/memory-per-commit.md.
 
-## Accounts at n and 10n nodes
-Measured before a thing had one key, and not since; the shape holds, the numbers are too high.
-- **Pairing** is one grant with one seal, whatever the account's size. The new node and its pairer walk the grants.
-- **Revoking a node** is one rotation, a seal per node left. Nothing is written per unshared thing, but each such thing's class is judged again (issues/plain-class-per-thing.md).
-
 ## What each cost is for
 Load-bearing, though it looks removable:
 - **Hash per aspect** in the header: a part can be purged alone and the header still verifies.
 - **The stamp beside the commit's signature**: the signature is for readers, who must learn the author; the stamp is for stores, who must not.
 - **The wrap**: one ciphertext serves several units. **The salt, the nonces and the padding**: they stop a guess from being confirmed. **The record's 32-byte nonce**: the only secret all keyed hashes of the thing rest on.
-
-Not load-bearing: the delta hash in `ou/` rows, the salt in `bp/`, and the nonce of a `created.0` part.
 
 **Floors**, estimated from the format: an empty thing about 80 B sent when made beside others and about 550 B alone; a small commit about 470 B sent and 600 B stored.
 
@@ -47,6 +40,7 @@ An actor's record travels in the rotation that gives it keys (`Engine::mint_acto
 - Putting the record with the first content instead was rejected: the rotation would wait for it at every receiver.
 
 ## Open
+- Not load-bearing: the delta hash in `ou/` rows, the salt in `bp/`, and the nonce of a `created.0` part.
 - **An actor's rotation is sealed twice** where a copy is made for a unit whose readers could open the shared blob. Deciding by what they can hold saves about 4 KB an actor.
 - **Entry rows in the sync store** take about 850 B for a thing alone.
 - **Pairing** mints an empty thing, only so that its link carries nothing of the account. A link to the profile, which the new node gets anyway, would save it, if such a link is safe to hand out once.

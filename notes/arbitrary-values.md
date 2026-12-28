@@ -23,6 +23,4 @@ Each only made a bug unlikely. What holds in its place needs no number.
 - `MAX_DRIFT` 1 h: how far ahead a commit's time may lie. `ROLE_KEEP` 90 days: how long an offline node can be away and still sync cleanly. `TOMBSTONE_LIFETIME` 30 days: a node away longer logs a deleted entry again.
 - `PASS_WAIT_MS` 1 h: a complete pass goes on without a peer away longer, at the cost of an extra seal or a concurrent key later.
 - `MAX_LIST_BYTES` 64 MiB: a lowering whose list passes about 1.9 million commits cannot be written (issues/revoke-list-cost.md).
-- `MAX_READ` 1 GiB: a larger value can only be streamed.
 - `FOLLOW_LINK_MS` 1 h: a redeem whose sharer has not answered by then fails, and the user tries again.
-- `DEFAULT_IDLE_COMMIT` 2 s: the most typing a crash loses.

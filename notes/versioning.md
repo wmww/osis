@@ -1,5 +1,5 @@
 # Versioning: conventions and rationale
-> Summary: Schema evolution above spec/versioning.md: transitions between old and new forms, which form to write, hard changes, a worked example, what is built.
+> Summary: Schema evolution above spec/versioning.md: transitions between old and new forms, which form to write, hard changes, what is built.
 
 Before a release none of this constrains today's formats: they change in place.
 
@@ -31,11 +31,6 @@ Two nodes deciding differently leave a mix that reads correctly. Where the new f
 - **Enums**: cases are never removed. A new case is a value old readers cannot express, so where they matter it goes into a new item.
 - **The same ID with a new meaning**: never. No checker can catch it.
 - **A new required field**: give it a default, or make a new struct.
-
-## Worked example
-v1 has `task { 1 title: string, 2 done: bool }`. v2 wants a status enum and shareable tasks.
-- Add `3 status: option<status>`. v2 reads status and falls back to done; it sets done from status. Only blocked tasks look wrong to old apps.
-- Add `4 ref: option<strong>`, converted per task when shared. An old app's edit of the inline copy wins when newer.
 
 ## Rejected
 - Conversion code or a lens language in the schema format, or mirroring between forms done by the core.

@@ -33,7 +33,7 @@ A 256-way tree of keys: leaves are unit keys, each node lists its children's key
 - A closed node lands nothing: a commit that failed may be staged in one part alone.
 
 ## Row padding
-A freed page keeps an old row's length, and a length difference across a drop would confirm a guess. So each row is padded inside its encryption to a Padmé size, and unit rows to at least 512 B. Row names stay readable: they show the pattern of writes, never content. Naming each row by a hash of its own key would close that.
+A freed page keeps an old row's length, and a length difference across a drop would confirm a guess. So each row is padded inside its encryption to a Padmé size, and unit rows to at least 512 B. Row names stay readable: they show the pattern of writes, never content.
 
 ## Shred semantics
 `Shred::Yes` makes the previous bytes unrecoverable at commit. `Shred::No` rewrites may stay recoverable until a later shred on the same path. Every `drop_*` shreds. A table page whose entries move elsewhere is always shredded.
@@ -45,7 +45,6 @@ A freed page keeps an old row's length, and a length difference across a drop wo
 - A commit answers with its outcome: landed, not applied, or unknown (a failed sync). The API: `Error::Storage`, `Error::OutcomeUnknown`, then `Error::Closed`.
 - **An open must read the disk, not the cache.** It syncs the redb file and drops its cached pages first. Only Linux and Android can do that: elsewhere an open after a failed sync fails until the process restarts.
 - Opening also repairs a root record whose sync failed (`RootStorage::repair`). Without that the store could move on to a root the disk lacks.
-- Testing this: cut the power straight after the faulted commit, on a store of a few hundred rows. A later commit, or a store of one page, hides the bug.
 
 ## Failed reads
 **Principle**: a failed read is no fact of the node's state, so no outcome rests on one, however the code took the error.
@@ -55,14 +54,14 @@ A freed page keeps an old row's length, and a length difference across a drop wo
 - It does not close the store: one unreadable row would close the node at every read of it. A read that fails inside a commit does, as a failed write, and so does one in the work after a commit (a writer step's end) or in a sync step: what that work took out of memory only an open derives again, passing failure or not.
 
 ## Versions and rollback
-What stores nothing takes no version, so stored bytes depend only on what was stored. Large transactions write rows early, under a journal; the next `begin` rolls back what an aborted one left. A transaction on top of staged ones writes early only once it commits, as its abort must leave theirs.
+Large transactions write rows early, under a journal; the next `begin` rolls back what an aborted one left. A transaction on top of staged ones writes early only once it commits, as its abort must leave theirs.
 
 ## Making and opening
 **Principle**: a store's data is never written over, and nothing about a damaged one is guessed.
 - A store is made by its first landing, whose commit point is the root, as of any landing that shreds. The node's first rows are in it, so a store has a node or is none.
 - So rows with a pointer row (`r`) once had a root. `create` refuses them, and a root with no rows. Only a file with neither is made anew: it is empty, or its making was cut short.
 - `open` makes no file. It tells a lost root, lost rows, and a root and rows of two times (`Error::RootGone`, `RowsGone`, `Apart`).
-- redb panics on a file cut short or damaged. `RedbBackend` answers each panic as `Damaged`. A row is authenticated, so damage never reads as other data; a blob is checked by its name where it is read. Not told: a whole file put back from an earlier moment of the same root.
+- redb panics on a file cut short or damaged. `RedbBackend` answers each panic as `Damaged`. A row is authenticated, so damage never reads as other data; a blob is checked by its name where it is read.
 
 ## Savepoints
 Nested. What is not landed is kept in persistent maps, so a savepoint is a clone of them, and so is a view of what is staged. Nothing is written early while one is open.
@@ -76,7 +75,7 @@ The engine's blobs live in the node's store of ciphertext (`cipher.rs`), the oth
 - A commit the engine forgets takes sync's entries of its blobs with it, so no sweep is needed.
 
 ## Stamps
-Rows carry stamps for the memo system (notes/engine.md, Derived values; families: the doc of `Stamping`). Writing a row's own bytes again stamps nothing. Read "does any row under this prefix exist" through `cat_any`, which depends only on the first such row.
+Rows carry stamps for the memo system (notes/engine.md, Derived values). Read "does any row under this prefix exist" through `cat_any`, which depends only on the first such row.
 
 ## Memory overlay
 Rows of ephemeral aspects and of memory commits live in memory (`overlay.rs`); the engine says each row's class (notes/engine-store.md, Local records). A row already in memory stays there, and one over a durable row is a bug. The node log and peer records are durable whatever the mode, so osis-sync keeps its memory part in a second store.
@@ -86,7 +85,5 @@ Rows of ephemeral aspects and of memory commits live in memory (`overlay.rs`); t
 
 ## Implementation
 - **Backends** (`Backend`): `MemoryBackend`, where `record_history` keeps every value ever written for the forensic tests, and `RedbBackend` (pure Rust; SQLite was rejected for its C build). redb refuses every call after an I/O error until it is opened again.
-- **One handle**: every read needs `&mut`, so the node holds the store behind one lock, and a long streaming read takes turns with writers page by page.
 - **`Faults`** plans failures over every durable write: fail, crash, or succeed unsynced.
-- Work per landing: the units it changed, plus a tree path. Scale tests count bytes handed to the store, and a path steps up a level at 256 slots.
 - Files are created readable by their owner only, and tightened on open.

@@ -7,8 +7,6 @@
 - **A strong grants nothing.** It says the target belongs to this closure, and anyone knowing a tid may write one. Removing one revokes nothing.
 - **A thing goes when its last reference goes.** That is the intended result, never a risk to design around.
 - **A weak keeps nothing.** What a node keeps outside its closure is only what held things need (spec/history.md §12).
-- **Core holds only what cannot be built correctly on top of it.** Home, contact lists and what is on my other nodes are built above.
-- Node and account state are ordinary things and aspects. What is local is local by where it sits.
 - **No set only grows.** Every stored row has an owner.
 
 A sync unit stops where its thing has no read access to the next one. So a thing granted read on a large table carries just the rows it references.
@@ -20,13 +18,10 @@ Tess: every stored row is attributable to what the node holds, and releasing eve
 - **Derived rows** are owned by what they derive from, and follow it: never a sweep.
 - A copy kept after a revoke belongs to the user, until erased.
 
-Releasing everything also leaves some things for a bounded time: deletion markers, and role changes under a former grantee's unit. Work per operation must not walk them (issues/many-units-cost.md).
-
 ## The structure
 - **The node root** is the walk's start. No thing holds a role on it, so its references reach no other node. Its writes go in commits of their own, so no reader of a shared thing sees them.
 - Each thing reached is read or kept in a blind store, by the node's role on its grants, whether or not its key has come. One whose grants are not held is **wanted**. Every thing also brings the permissions units of its mint admin and its actors (`closure/units.rs`).
 - Two trees share this: the node closure, and the sync set, where what another node of the account syncs leads nowhere.
-- Debug builds compare both with a walk from scratch. That check shares the rules, so they need behaviour tests.
 
 ## The node's role
 - `Engine::role_on` is the role a write is checked by: the best that its key actors and the public hold, if the node syncs the thing. A link's key actor gives at most read.
