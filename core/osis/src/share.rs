@@ -316,50 +316,37 @@ pub(crate) fn actors_in(r: &crate::read::Reader<'_>, target: Tid) -> Result<Vec<
 
 impl ReadOnly {
     /// Everyone who holds a role on `target`, directly or through a thing that holds one (an account
-    /// through an organization, a joiner through a link), nearest first. An actor holding by several ways is
-    /// listed once per way: the shortest to each grant it holds them by, and a longer one when it
-    /// gives more, so its best role is among its entries. Who holds through a thing:
-    /// `actors` of that thing, or those here with it in `through`. Grants one level down, with
-    /// `may_grant` and whether a grant goes with a membership: `grants`. Nothing behind a thing
-    /// this node (on a client with a thing of its own, that thing) does not read: its roster is not
-    /// shown here (`grants`).
+    /// through an organization, a joiner through a link), nearest first. An actor is listed once per
+    /// way it holds by: the shortest to each grant, and a longer one that gives more, so its best
+    /// role is among its entries. Who holds through a thing: those with it in `through`. The grants
+    /// on `target` alone, with `may_grant`: `grants`. Behind a thing this node (on a client with a
+    /// thing of its own, that thing) does not read, nobody is listed.
     pub fn actors(&self, target: Tid) -> Result<Vec<ActorRole>> {
         self.thing_read(target, "actors", crate::port::method::ACTORS, crate::watch::Filter::Due(crate::watch::Watch::RoleGraph), move |r| actors_in(r, target))
     }
 }
 
 impl Osis {
-    /// Grants `actor` `role` on `target`: adds an actor, raises a role, or changes
-    /// `may_grant` (left out of `opts`, it goes). It never waits and never lowers a role: a role below
-    /// the actor's present one is `Invalid` and takes `set_role`.
+    /// Grants `actor` `role` on `target`: adds an actor, raises its role, or changes its
+    /// `may_grant` (left out of `opts`, it goes, as a lowered role does: `set_role`). It never
+    /// lowers a role: one below the actor's present role is `Invalid` and takes `set_role`.
     ///
-    /// `set_role` also adds and raises, and this overlap is on purpose: `grant` is the call that
-    /// does not block and takes no role away, for sync code and for callers that mean only that, and
-    /// the only one that sets `may_grant`. What it does take away, it takes as `set_role`
-    /// does: taking `may_grant` away undoes the grants the
-    /// actor made by it that this node had not received, and a role below one the actor had before
-    /// (it left) undoes what it wrote with that role that this
-    /// node had not received.
+    /// `set_role` also adds and raises. The overlap is on purpose: `grant` is the call that takes no
+    /// role away, and the only one that sets `may_grant`.
     ///
-    /// A thing's first grant to anyone but its mint admin also gives it its keys, so every
-    /// actor of a role on it can read it.
+    /// Nothing tells the actor of its grant: hand it a `locator`, or reference `target` from a
+    /// thing it syncs already.
     ///
-    /// The grant is `target`'s: the actor's nodes learn of it only by being told (`locator`,
-    /// handed over by any means) or by a reference to `target` they already sync. Nothing tells
-    /// them here; the grant stands all the same.
+    /// `Actor::PUBLIC` makes `target` public: everyone may read it, at any node holding it, with
+    /// what it holds by a strong. Read at most, no `may_grant` (`Invalid`). `set_role(target,
+    /// Actor::PUBLIC, None, ..)` makes it private again, for what is written from then on.
     ///
-    /// `Actor::PUBLIC` makes `target` public: everyone may read it, from any node holding
-    /// it (`locator`); a thing it holds by a strong is read with it. Read at most, no
-    /// `may_grant` (`Invalid`); `set_role(target, Actor::PUBLIC, None, ..)` makes it private again,
-    /// for what is written from then on.
-    ///
-    /// Needs admin on the target (or `may_grant` with a role of at least `role`, for someone with no grant yet), else `Permission`.
-    /// The actor has to be known here, else `UnknownThing`: a thing this node reads, or one with a role
-    /// on a thing it reads that has taken that up (joined by its link, redeemed its locator); a role granted to it by
-    /// another and not taken up makes nobody known. `wait_known` waits for one on its way; a key actor is named by
-    /// its `KeyActor` the first time.
-    /// To share with many, grant one thing they all hold a role on. `Unsupported` on
-    /// a client with a thing of its own.
+    /// Needs admin on `target`, or for an actor with no grant yet `may_grant` with a role of at
+    /// least `role`; else `Permission`. The actor has to be known here, else `UnknownThing`: a thing
+    /// this node reads, or one that has taken up a role on a thing this node reads (joined by its
+    /// link, redeemed its locator). `wait_known` waits for one on its way. A key actor is named by
+    /// its `KeyActor` the first time. To share with many, grant one thing they all hold a role on.
+    /// `Unsupported` on a client with a thing of its own.
     pub fn grant(&self, target: Tid, actor: impl Into<Grantee>, role: Role, opts: GrantOpts) -> Result<()> {
         let who = actor.into();
         if !self.has_store() {
@@ -390,42 +377,35 @@ impl Osis {
         Ok(())
     }
 
-    /// Makes `actor`'s role on `target` this one: raises, lowers, or with `None` removes. The usual
-    /// way to change a role (`grant` says why both exist). A role that does not change writes
-    /// nothing. Someone with no role gets a `grant` with default options, or with `None` nothing is
-    /// written, unless another side of a fork gives it one: removing it ends that for every node. `may_grant` stays as it is: `grant`
-    /// sets it.
+    /// Makes `actor`'s role on `target` this one: raises, lowers, or with `None` removes it. The
+    /// usual way to change a role. One that does not change writes nothing. An actor with none gets
+    /// a `grant` with default options; with `None` nothing is written, unless another side of a fork
+    /// gives it a role, which this ends for every node. `may_grant` stays as it is: `grant` sets it.
     ///
-    /// Lowering or removing a role writes at once, keeping what this node has received of the
-    /// actor's work and what any other writer had received before the removal. What reached no writer in time (an offline
-    /// node, a reader or a node keeping it in a blind store alone) is undone until the actor is granted the role again. To
-    /// keep more, sync first: `wait_synced(SyncScope::Thing(target))` under your runtime's timeout,
-    /// removing anyway when it times out or fails (crate docs, Sharing). A raise waits
-    /// for nothing.
+    /// Lowering or removing a role writes at once and waits for nothing. Of the actor's work by it,
+    /// what this node or any other writer had received by then stays. What had reached none of them
+    /// (written offline, or received by readers and blind stores alone) is undone, and a new grant
+    /// brings none of it back. To keep more, call `wait_synced(SyncScope::Thing(target))` first,
+    /// under your runtime's timeout, and remove anyway when it times out or fails.
     ///
-    /// `SetRoleOpts::retain_copy` with a role is `Invalid`.
+    /// A removal goes on until no way the actor has in (`actors`) is left. Failed midway, the ways
+    /// already removed stay so: call again. An actor who joined by a link this node may end
+    /// (`end_link`) is removed and the link ended in one commit, as it may have kept the link's
+    /// text; the link's other joiners stay. A joiner's role can only be removed (`Invalid`
+    /// otherwise; `grant` gives it one of its own). A role held through another actor (a realm, a
+    /// link this node does not administer) is `Invalid`, naming the actor to set the role on; where
+    /// that one's grants are not shown here (`actors`), the call cannot tell, and the role stays.
     ///
-    /// A removal follows every way the actor has in (`actors`) until none is left: dropped or
-    /// failed midway, the ways already removed stay so (call again). An actor who
-    /// joined by a link this node may end (`end_link`) is removed and the link ended in one commit:
-    /// it may have kept the link's text. The link then stops working for anyone who has not used
-    /// it yet (make a new one), and its other joiners stay. A joiner's role cannot be changed, only
-    /// removed (`Invalid`; `grant` gives it a role of its own). Nor can this call reach through
-    /// another actor (a realm, a link this node does not administer): `Invalid`, naming the actor to set
-    /// the role on. An actor holding a role through one whose roster is not shown here (`actors`) keeps it, and the
-    /// call cannot tell.
+    /// A writer that changed the keys so that only it can read locks the others out; removing it,
+    /// or lowering it below write, recovers. Without the keys made by a writer that stays, the role
+    /// is lowered all the same, and nothing is written on the thing here until that writer changes
+    /// them or is removed too.
     ///
-    /// A writer that changed the keys so only it can read locks the others out; removing it (or
-    /// lowering it below write) here recovers: the new keys replace the ones it made. Lacking keys
-    /// made by a writer it keeps, the lowering applies without changing the keys, and nothing is
-    /// written under the thing here until that writer changes them (or is removed too).
-    ///
-    /// A change that would leave `target` with no admin (its last admin removed, lowered or
-    /// leaving) is `LeavesNoAdmin` unless `SetRoleOpts::leave_adminless` says it is meant: nobody
-    /// can change the grants of such a thing again, nor delete it; its actors keep their roles.
-    ///
-    /// `UnknownThing` while `target` is not known here, `Permission` where this node may not read it.
-    /// `Unsupported` on a client with a thing of its own.
+    /// `LeavesNoAdmin` where `target` would have no admin left, unless
+    /// `SetRoleOpts::leave_adminless` says it is meant: nobody can then change its grants or
+    /// destroy it, and its actors keep their roles. `SetRoleOpts::retain_copy` with a role is
+    /// `Invalid`. `UnknownThing` while `target` is not known here, `Permission` where this node may
+    /// not read it, `Unsupported` on a client with a thing of its own.
     pub fn set_role(&self, target: Tid, actor: impl Into<Actor>, role: Option<Role>, o: SetRoleOpts) -> Result<()> {
         let actor = actor.into();
         if !self.has_store() {

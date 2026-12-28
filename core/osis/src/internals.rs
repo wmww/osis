@@ -237,6 +237,8 @@ pub struct Knobs {
     pub clock: Option<std::sync::Arc<dyn osis_base::Clock>>,
     /// Seed for a deterministic rng in place of OS randomness.
     pub seed: Option<u64>,
+    /// Inactivity before a text session commits, in place of the usual one.
+    pub idle_commit: Option<std::time::Duration>,
     /// Called by a text session's save between taking its snapshot and committing it.
     pub text_save: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
     /// Called by the driver task after each step it makes, once it let the node go; the driver

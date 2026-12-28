@@ -40,12 +40,6 @@ impl DynamicAspectKey {
         let ty = s.aspects.get(self.ak.as_str())?.ty.clone();
         Some(crate::value_type::nested(s, ty))
     }
-
-    /// Who besides admins may purge a write through this key, unless the write says otherwise
-    /// (`AspectWrite::purge_by`): as its schema declares, else only admins.
-    pub fn default_purge_by(&self) -> crate::PurgeBy {
-        self.defaults().purge_by
-    }
 }
 
 impl osis_schema::AspectKey for DynamicAspectKey {}
@@ -173,14 +167,6 @@ pub mod core {
 /// # let (db, t) = osis::internals::checks::node().unwrap();
 /// # let mut w = db.write();
 /// let _ = db.at(t, PING).on_change(|_, _| {});
-/// ```
-///
-/// `keep_alive` on a signal:
-/// ```compile_fail,E0599
-/// # use osis::{CommitQuery, p, internals::checks::{N, PING}};
-/// # let (db, t) = osis::internals::checks::node().unwrap();
-/// # let mut w = db.write();
-/// let _ = db.at(t, PING).keep_alive(&1);
 /// ```
 ///
 /// `set` on a signal:

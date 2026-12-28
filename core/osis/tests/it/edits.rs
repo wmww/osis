@@ -38,7 +38,7 @@ fn listed(db: &Osis, t: Tid) -> Vec<(CommitId, Body<Value>, Option<CommitId>)> {
     let page = db.at(t, key()).fired(&page(CommitFrom::Oldest, 100)).unwrap();
     page.commits.iter().map(|c| {
         let p = part(c, t, &log());
-        (c.stamp.id, p.body, p.edited.and_then(|e| e.commit()))
+        (c.stamp.id, p.body, p.edited.map(|e| e.to_string().split_once('/').unwrap().1.parse().unwrap()))
     }).collect()
 }
 

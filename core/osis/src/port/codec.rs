@@ -397,7 +397,7 @@ form_struct!(Backlink, "backlink", [ak, tid, kind]);
 form_struct!(BacklinkQuery, "query", [aspect, after, limit]);
 form_struct!(BacklinkPage, "page", [backlinks, more]);
 form_struct!(ActorRole, "actor", [actor, kind, role, through]);
-form_struct!(CommitQuery, "query", [from, limit, authors, kinds, reverts, reverted_by, in_effect]);
+form_struct!(CommitQuery, "query", [from, limit, authors, kinds, in_effect]);
 form_struct!(CommitPage, "page", [commits, more]);
 form_struct!(PathOp, "path op", [path, op]);
 

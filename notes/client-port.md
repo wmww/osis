@@ -18,7 +18,7 @@ A thin client's every call goes to its node. With the node down a call fails `Ne
 - **Watches**: remote and local callbacks run on one thread, in order of arrival.
 - **Trust**: a thin client verifies nothing. Connect only to a node you trust for everything you read there.
 - **Per process**, not per thing: peers, clients, links, forks, policies. A client session gets `Unsupported` for these.
-- **Never through a socket**, since they need this process to be the node: `read(|r| ..)`, `listen`, `edit_text`, `keep_alive`, opening or making a store, pairing.
+- **Never through a socket**, since they need this process to be the node: `read(|r| ..)`, `listen`, `edit_text`, opening or making a store, pairing.
 
 ## 2. Wire
 - **Typing is the client's.** Values cross untyped, and the client checks a write against its schema before sending.

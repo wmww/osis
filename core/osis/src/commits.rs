@@ -65,10 +65,6 @@ pub struct CommitQuery {
     pub authors: Vec<Tid>,
     /// Of any of these kinds.
     pub kinds: Vec<CommitKind>,
-    /// Reverts of this commit.
-    pub reverts: Option<CommitId>,
-    /// The commit this one reverts.
-    pub reverted_by: Option<CommitId>,
     /// Whether no revert in effect reverts it.
     pub in_effect: Option<bool>,
 }
@@ -328,8 +324,6 @@ fn commit_of(r: &mut Reader<'_>, rel: &mut Relations, row: CommitRow, limit: usi
 fn matches(q: &CommitQuery, c: &Commit) -> bool {
     (q.authors.is_empty() || q.authors.contains(&c.stamp.author))
         && (q.kinds.is_empty() || q.kinds.contains(&c.kind))
-        && q.reverts.is_none_or(|x| c.reverts == Some(x))
-        && q.reverted_by.is_none_or(|x| c.reverted_by.contains(&x))
         && q.in_effect.is_none_or(|b| c.in_effect == b)
 }
 

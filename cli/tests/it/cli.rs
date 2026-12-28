@@ -134,8 +134,6 @@ fn things_and_aspects_plan_cli_4() {
     s.ok(&["set", "--purge-by", "writer", &t, "note:n.0", "5"]);
     assert_eq!(s.code(&["set", "--purge-by", "nobody", &t, "note:n.0", "6"]), 2);
     assert_eq!(s.ok(&["get", &t, "note:n.0"]).line(), "5");
-    let aks = s.ok(&["aspects", &t]).out;
-    assert!(aks.contains("note:title.0") && aks.contains("created.0"), "{aks}");
     let show = s.ok(&["show", &t]).out;
     assert!(show.contains("note:title.0\t\"hi\"") && show.contains("role\tadmin") && show.contains("created.0\t{admin: weak(osis://"), "{show}");
     s.ok(&["rm", &t, "note:title.0"]);
@@ -433,7 +431,7 @@ fn commits_undo_redo_plan_cli_4() {
     assert_eq!(id_of(&next), undone, "undo reverted what --next undo listed");
     assert_eq!(s.code(&["writes", "--next", "undo"]), 2, "--next needs a scope");
     assert_eq!(s.code(&["writes", "--thing", &t, "--next", "nope"]), 2);
-    let rev = s.ok(&["writes", "--thing", &t, "--reverts", undone]).out;
+    let rev = s.ok(&["writes", "--thing", &t, "--kind", "revert"]).out;
     assert_eq!(rev.lines().count(), 1, "{rev}");
     assert!(rev.contains(" revert in-effect reverts="), "{rev}");
     s.ok(&["redo", "--aspect", &t, "a:x.0"]);
@@ -600,7 +598,7 @@ fn named_keys_with_schema_plan_cli_1() {
     assert!(call(&["set", t, "todo:ping+~0", "1"], "").2.contains("fire"));
     assert!(call(&["fire", t, "todo:count.0", "1"], "").2.contains("set"));
     assert_eq!(call(&["get", t, "todo:ping+~0"], "").0, 3, "absent");
-    assert!(!call(&["aspects", t], "").1.contains("todo:ping+~0"));
+    assert!(!call(&["show", t], "").1.contains("todo:ping+~0"));
     assert_eq!(call(&["schema", "check", f.to_str().unwrap()], "").1, "ok revision 1\n");
     // a schema that does not parse: exit 7
     let bad = d.join("bad.osis");
@@ -621,10 +619,9 @@ fn inspect_and_diag_plan_cli_4() {
     let t = s.ok(&["create", "a:b.0", "1"]).line().to_string();
     let o = s.ok(&["inspect", "thing", &t]).out;
     assert!(o.contains("aspect a:b.0 commits=1"), "{o}");
-    // notes/api.md Reads: `show` names the creating commit; `now` the clock
+    // notes/api.md Reads: `show` names the creating commit
     let shown = s.ok(&["show", &t]).out;
     assert!(shown.contains("created\t"), "{shown}");
-    assert!(!s.ok(&["now"]).out.trim().is_empty());
     assert!(s.ok(&["inspect", "thing", "me"]).out.contains("\nkeys: opens 1 of 1 current"));
     let id = id_of(&s.ok(&["writes", "--thing", &s.kept_thing()]).out).to_string();
     assert!(s.ok(&["inspect", "commit", &id]).out.contains("Header"));

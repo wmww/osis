@@ -279,7 +279,7 @@
 //!
 //! # Sync
 //! Everything works with nobody online; sync catches up whenever two nodes meet. A node syncs what
-//! its account holds with every node it reaches that holds it too; `status` says how that stands.
+//! its node thing holds with every node it reaches that holds it too; `status` says how that stands.
 //! ```
 //! # use osis::{Config, MemStore, Osis, Store};
 //! let db = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
@@ -471,7 +471,6 @@ mod error;
 mod handle;
 #[doc(hidden)]
 pub mod internals;
-mod keep;
 mod keys;
 mod large;
 mod manual_net;
@@ -498,7 +497,6 @@ pub use error::{Error, Result};
 pub use forks::Taking;
 pub use handle::{Close, Config, AppConfig, MemStore, Osis, ReadOnly, Store, WeakOsis};
 pub use net::{Lan, Runtime};
-pub use keep::KeepAlive;
 pub use keys::{DynamicAspectKey, core};
 pub use large::ValueStream;
 pub use read::{AspectRef, Grant, Grants, PathRef, Stamp};

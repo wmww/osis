@@ -99,9 +99,6 @@ pub struct Write<'d> {
     /// A thing that must still be known (`Reader::knows`) when the write commits, checked under
     /// the commit's lock: a text session never recreates a thing deleted since it knew it.
     pub(crate) alive: Option<Tid>,
-    /// A kept value's rewrite (`keep::KeepAlive`): it commits nothing once this reads false,
-    /// checked under the commit's lock.
-    pub(crate) kept: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// Why a chained modifier (`purge_by`, `expires`, `purge_on_replace`) could not be recorded: `commit` fails
     /// with it.
     refused: Option<Error>,
@@ -110,7 +107,7 @@ pub struct Write<'d> {
 impl Osis {
     /// A new write acting as `author()`.
     pub fn write(&self) -> Write<'_> {
-        Write { db: self, ops: Vec::new(), keys: Vec::new(), key_ix: BTreeMap::new(), acts_as: self.author(), created: Vec::new(), alive: None, kept: None, refused: None }
+        Write { db: self, ops: Vec::new(), keys: Vec::new(), key_ix: BTreeMap::new(), acts_as: self.author(), created: Vec::new(), alive: None, refused: None }
     }
 
     /// Destroys `tid` for everyone: every node drops the thing, whole, and ignores what is written on it later.
@@ -376,9 +373,6 @@ impl<'d> Write<'d> {
         let ra = db.read_as();
         db.locked(|l| {
             let e = l.engine();
-            if self.kept.as_ref().is_some_and(|k| !k.load(std::sync::atomic::Ordering::Acquire)) {
-                return Ok(None);
-            }
             if let Some(t) = self.alive
                 && !crate::read::knows_in(e, t)?
             {
@@ -553,8 +547,8 @@ impl<'w, 'd, K: AspectKey> AspectWrite<'w, 'd, K> {
         self
     }
 
-    /// Who besides admins may purge this write, instead of as the key says
-    /// (`DynamicAspectKey::default_purge_by`); checked at commit (`Invalid`).
+    /// Who besides admins may purge this write, instead of as the key's schema says (nobody, where
+    /// it says nothing); checked at commit (`Invalid`).
     pub fn purge_by(self, by: PurgeBy) -> Self {
         self.with(|tid, key| WriteOp::PurgeBy { tid, key, by })
     }

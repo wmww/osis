@@ -1,5 +1,5 @@
 //! The osis API over the new sync: status, waits, listening, links and grants' keys,
-//! `keep_alive`, and the client port's node side; nodes on one in-process test network
+//! and the client port's node side; nodes on one in-process test network
 //! (`internals::ManualNet`) with one manual clock, or with no network at all.
 
 use crate::common::{Held as _, TestWrites as _};
@@ -183,17 +183,6 @@ fn a_link_names_its_target_and_this_node() {
     assert_eq!(parsed.peers.first().map(|p| p.dialable), Some(addr.key()));
     assert!(a.links().unwrap().iter().any(|x| x.target == t && x.role == Role::Read));
     assert!(matches!(a.make_link(t, Role::Sync, a.node(), LinkOpts::default()), Err(Error::Invalid(_))));
-}
-
-// spec/history.md §9 (expiry), spec/sync-compaction.md §2 (: a value that lives while its author is there):
-// `keep_alive` renews an ephemeral value with a default expiry; any other key is refused.
-#[test]
-fn keep_alive_needs_an_ephemeral_key_and_a_runtime_notes_ephemeral() {
-    let db = db(13);
-    let mut w = db.write();
-    let t = w.create_held().unwrap();
-    w.commit().unwrap();
-    assert!(matches!(db.at(t, osis::core::NAME).keep_alive(&"x".to_string()), Err(Error::Invalid(_))));
 }
 
 // ---- the client port (spec/wire.md §11.2 kinds 24-29, spec/sync-transport.md §6) ----

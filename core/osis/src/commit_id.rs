@@ -50,11 +50,6 @@ impl CommitPos {
         self.0.ts.wall_ms()
     }
 
-    /// The commit at this place (none at a time's).
-    pub fn commit(&self) -> Option<CommitId> {
-        (self.0 != engine::CommitPos::time(self.0.ts)).then_some(CommitId(self.0.id))
-    }
-
     pub(crate) fn of(ts: Ts, id: CommitId) -> CommitPos {
         CommitPos(engine::CommitPos { ts, id: id.0 })
     }

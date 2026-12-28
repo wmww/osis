@@ -17,8 +17,9 @@ use std::time::Duration;
 
 /// Default bound on what one read holds in memory: 64 MiB.
 const DEFAULT_LIMIT: usize = 64 << 20;
-/// Default inactivity before a text session commits.
-const DEFAULT_IDLE_COMMIT: Duration = Duration::from_secs(2);
+/// Inactivity before a text session commits. Minor: at 0 every keystroke is a commit, at infinity
+/// typing reaches others only as the session is committed or dropped.
+const IDLE_COMMIT: Duration = Duration::from_secs(2);
 
 /// A store in memory; clones share it, so a test can close a node and open it again. Like a
 /// store in a directory, it is one node's until that node is closed (`InUse`).
@@ -89,8 +90,6 @@ pub struct AppConfig {
     /// to, and of the aspect's state as held in memory (about 100 times its value for maps of small
     /// entries); past it the read fails `TooLarge` (read by stream or path).
     pub read_limit: usize,
-    /// A text session commits after this much inactivity.
-    pub idle_commit: Duration,
     /// Where watch callbacks run (default: a dispatcher thread).
     pub dispatch: Dispatcher,
     /// Test hooks.
@@ -100,7 +99,7 @@ pub struct AppConfig {
 
 impl Default for AppConfig {
     fn default() -> AppConfig {
-        AppConfig { read_limit: DEFAULT_LIMIT, idle_commit: DEFAULT_IDLE_COMMIT, dispatch: Dispatcher::Thread, internals: Default::default() }
+        AppConfig { read_limit: DEFAULT_LIMIT, dispatch: Dispatcher::Thread, internals: Default::default() }
     }
 }
 
@@ -155,6 +154,7 @@ pub(crate) struct Inner {
     pub dispatch: Dispatch,
     pub node: Tid,
     pub limit: usize,
+    /// Inactivity before a text session commits.
     pub idle_commit: Duration,
     /// `Knobs::text_save`.
     pub text_save: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -616,7 +616,7 @@ impl Osis {
             dispatch,
             node,
             limit: cfg.app.read_limit,
-            idle_commit: cfg.app.idle_commit,
+            idle_commit: cfg.app.internals.idle_commit.unwrap_or(IDLE_COMMIT),
             text_save: cfg.app.internals.text_save.clone(),
             clock: clock.clone(),
             schemas: Mutex::new(Vec::new()),

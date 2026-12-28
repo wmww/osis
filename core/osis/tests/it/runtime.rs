@@ -1,9 +1,8 @@
 //! A handle on a real runtime (notes/api.md Handle and lifecycle; `Runtime::Own`, `Runtime::Tokio`):
-//! close and reopen, stores in use or unwritable, `keep_alive`, a text session's idle commit,
+//! close and reopen, stores in use or unwritable, a text session's idle commit,
 //! and the client socket's directory rules. Real timers run here; no assert is on wall time.
 
 use crate::common::*;
-use osis::internals::Internals as _;
 use osis::{Error, Osis, Runtime, Store, Value};
 use std::time::Duration;
 
@@ -110,55 +109,12 @@ fn a_store_open_elsewhere_is_in_use() {
 fn own(c: &std::sync::Arc<osis::internals::ManualClock>) -> Osis {
     let mut o = cfg(0, osis::MemStore::new(), c);
     o.runtime = Runtime::Own;
-    o.app.idle_commit = Duration::from_millis(20);
+    o.app.internals.idle_commit = Some(Duration::from_millis(20));
     osis::internals::create(o).unwrap()
 }
 
-// notes/ephemeral.md Values that live while their author is there: a kept-alive value (expiring
-// 60 ms after each write) is rewritten while its `KeepAlive` lives and is gone by its expiry once dropped; a key without a default expiry is refused, and so is a
-// handle with no runtime. Expiry reads a manual clock moved only here, the rewrites run on real
-// timers, so no scheduling gap lets a value lapse.
-#[test]
-fn keep_alive_rewrites_until_dropped() {
-    let c = clock();
-    let db = own(&c);
-    db.register_schema("c.osis", "revision 1;\nexpires(60ms) ephemeral aspect c:on+.0: int;\nephemeral aspect c:flag+.0: int;\n").unwrap();
-    let (on, flag) = (db.aspect_key("c:on+.0").unwrap(), db.aspect_key("c:flag+.0").unwrap());
-    let t = db.commit_with(|w| w.create_held()).unwrap();
-    assert!(matches!(db.at(t, flag).keep_alive(&Value::Int(1)), Err(Error::Invalid(_))), "no default expiry");
-    let none = osis::internals::create(cfg(1, osis::MemStore::new(), &c)).unwrap();
-    none.register_schema("c.osis", "revision 1;\nexpires(60ms) ephemeral aspect c:on+.0: int;\n").unwrap();
-    let u = none.commit_with(|w| w.create_held()).unwrap();
-    assert!(matches!(none.at(u, none.aspect_key("c:on+.0").unwrap()).keep_alive(&Value::Int(1)), Err(Error::Network(_))), "no runtime");
-    let ka = db.at(t, on.clone()).keep_alive(&Value::Int(1)).unwrap();
-    let get = || db.at(t, on.clone()).get().unwrap();
-    // the commit the value reads from: a rewrite is a new one
-    let newest = || db.engine(|e| e.places(&[(t, on.name())], osis_engine::engine::listing::CommitFrom::Newest, 1).first().map(|p| p.id));
-    assert_eq!(get(), Some(Value::Int(1)));
-    // after each rewrite seen the clock moves 20 ms: five moves outlast the first write's 60 ms
-    for _ in 0..5 {
-        let before = newest();
-        let end = std::time::Instant::now() + Duration::from_secs(20);
-        while newest() == before {
-            assert!(std::time::Instant::now() < end, "no rewrite");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        c.advance(20);
-        assert_eq!(get(), Some(Value::Int(1)));
-    }
-    drop(ka);
-    // a read waits for a rewrite under way as the drop came, if any: none lands after it, so past
-    // the expiry the value is gone for good
-    get();
-    c.advance(61);
-    assert_eq!(get(), None, "rewritten after the drop");
-    // past the timer's next turns
-    std::thread::sleep(Duration::from_millis(90));
-    assert_eq!(get(), None, "rewritten after the drop");
-}
-
 // notes/api.md Text editing sessions, notes/principles.md (Core permits: one commit per editing
-// pause): with a runtime, a session commits after `idle_commit` without edits, with no further
+// pause): with a runtime, a session commits after a pause without edits, with no further
 // edit or call.
 #[test]
 fn a_text_session_commits_when_idle() {

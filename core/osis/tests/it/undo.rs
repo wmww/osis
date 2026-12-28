@@ -246,7 +246,8 @@ fn ephemeral_undo_from_kept_history() {
     assert!(all.iter().all(|e| e.kind == CommitKind::Content && e.in_effect && db.engine(|x| x.holds_memory(&e.stamp.id.raw()))));
     let u = db.undo(&scope).unwrap().unwrap();
     assert_eq!(get(), int(1));
-    let found = db.writes(&scope, &CommitQuery { reverts: Some(all[0].stamp.id), ..Default::default() }).unwrap().commits;
+    let found = db.writes(&scope, &CommitQuery { kinds: vec![CommitKind::Revert], ..Default::default() }).unwrap().commits;
+    assert_eq!(found[0].reverts, Some(all[0].stamp.id));
     assert_eq!(found.iter().map(|e| (e.stamp.id, e.kind)).collect::<Vec<_>>(), vec![(u.stamp.id, CommitKind::Revert)]);
     db.undo(&scope).unwrap().unwrap();
     assert_eq!(get(), None, "absent before the first write");

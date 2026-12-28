@@ -60,8 +60,7 @@ impl Osis {
     /// This node acts as the client only through `admin`, so the client acts for whoever
     /// administers `admin` and no longer than this node administers it: name the account this
     /// node acts for, and removing the node from the account ends what its clients do there.
-    /// `Permission` unless this node administers `admin` (minting the thing writes its keys and
-    /// steps, admin-only); an `until` not in the future is `Invalid`.
+    /// `Permission` unless this node administers `admin`; an `until` not in the future is `Invalid`.
     /// `Unsupported` on a client with a thing of its own.
     pub fn add_client(&self, admin: Tid, until: Option<Time>) -> Result<(Tid, ClientSecret)> {
         if !self.has_store() {
@@ -112,9 +111,8 @@ impl Osis {
     /// the entry goes. `false` when there is no entry. The entry stays, ended, until every role is
     /// gone, so a failure or a crash halfway is retried by calling this again.
     ///
-    /// Unlike `set_role` and `remove_node`, this takes no options and never waits: all a client
-    /// wrote went through this node, so there is nothing elsewhere to catch up on, and a client's
-    /// thing has no node to keep a copy. A role this node may not remove fails here.
+    /// Nothing the client wrote is undone: all of it went through this node. It keeps no copy, as no
+    /// node is its own. Fails where this node may not remove one of its roles.
     /// `Unsupported` on a client with a thing of its own.
     pub fn remove_client(&self, thing: Tid) -> Result<bool> {
         if !self.has_store() {

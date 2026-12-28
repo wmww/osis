@@ -852,10 +852,9 @@ aspect t:rec.0: rec;
     // no schema: nothing to say
     assert_eq!(db.aspect_key("t:other.0").unwrap().value_type(), None);
     assert_eq!(untyped("t:rec.0").value_type(), None);
-    assert_eq!(key.default_purge_by(), osis::PurgeBy::Admin);
 }
 
-// notes/api.md Commits: a commit's and a place's text form names what it was made from, an entry's or a commit's, and anything else is `Invalid`; a time's place names no commit and comes before what was written then; a place past the last time there is names the end, whichever way a page goes
+// notes/api.md Commits: a commit's and a place's text form names what it was made from, an entry's or a commit's, and anything else is `Invalid`; a time's place comes before what was written then; a place past the last time there is names the end, whichever way a page goes
 #[test]
 fn commit_places_and_text_forms_api_design() {
     use osis::{CommitFrom as F, CommitPos as P, Time};
@@ -870,11 +869,9 @@ fn commit_places_and_text_forms_api_design() {
     let pages = |f: F| db.writes(&one(t, &k), &page(f, 10)).unwrap().commits;
     let pos = pages(F::Newest)[0].pos();
     assert_eq!(pos, done.pos());
-    assert_eq!(pos.commit(), Some(done.stamp.id));
     assert_eq!(pos.at(), done.stamp.written);
     let (zero, at, end) = (P::time(Time(0)), P::time(done.stamp.written), P::time(Time(u64::MAX)));
     assert!(zero < at && at < pos && pos < end);
-    assert_eq!((at.commit(), end.commit()), (None, None));
     // texts round-trip and sort as places do, a short time's too
     let early = P::time(Time(1));
     assert!(early.to_string() < at.to_string() && at.to_string() < pos.to_string(), "{early} {at} {pos}");

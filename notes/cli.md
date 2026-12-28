@@ -4,7 +4,7 @@
 Commands and flags are documented in `cli/src/args.rs` (`osis --help`). The value syntax, JSON mapping and exit codes below belong there too (issues/cli-docs-in-code.md).
 
 ## Design
-- **One call**: a command is one API call plus parsing and printing. What the API lacks says "not built yet: NAME", never a workaround here. A call that only means something while its process lives (`keep_alive`, `edit_text`) has no command.
+- **One call**: a command is one API call plus parsing and printing. What the API lacks says "not built yet: NAME", never a workaround here. A call that only means something while its process lives (`edit_text`) has no command.
 - **Store**: `-s DIR`, else `OSIS_STORE`, else `$XDG_DATA_HOME/osis/default`. The store directory also keeps the list of registered schema files. There is no other CLI state.
 - **Daemon**: when the store is locked, the command runs inside the process holding it, over its socket, with the same output and exit codes (notes/client-port.md).
   - It tries once. Whoever holds the lock may be an app that serves no socket, and retrying would make every such call wait.

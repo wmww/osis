@@ -19,7 +19,7 @@ Part of moving agent orchestration onto osis; useful for any remote control of m
 
 ## Data model
 One context thing per box, whose readers are everyone who may see the box; outpost is its admin. In it:
-- **The box thing**: `specs`, durable, and `vitals`, ephemeral and renewed (`osis::KeepAlive`). Vitals present means the box is up.
+- **The box thing**: `specs`, durable, and `vitals`, ephemeral, rewritten before it expires. Vitals present means the box is up.
 - **The console**, on which the box's commanders hold write and nothing else. Its one aspect is the request signal, durable, so a request fired while the box is offline waits.
 - **Runs**: one thing per taken request, written by outpost only, held by the context thing's `holds.0`. State as a value (running, exited with a code, killed, refused with a reason, lost); output as a durable signal, one fire per chunk.
 

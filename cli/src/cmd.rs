@@ -411,10 +411,6 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
         Cmd::Edit { t, ak, base } => edit(ctx, &t, &ak, base),
         Cmd::Write => write_script(ctx),
         Cmd::Show { t, width } => show(ctx, &t, width),
-        Cmd::Aspects { t } => {
-            let a = db.aspects(ctx.tid(&t)?)?;
-            ctx.list(&a.iter().map(|a| a.as_str().to_string()).collect::<Vec<_>>())
-        }
         Cmd::Backlinks { t, watch: false, .. } => {
             let t = ctx.tid(&t)?;
             let (mut q, mut all) = (osis::BacklinkQuery::default(), Vec::new());
@@ -493,14 +489,6 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             }).collect();
             let j = J::Arr(hs.iter().map(|h| J::obj([("actor", J::str(h.actor.to_string())), ("kind", J::str(format!("{:?}", h.kind))), ("role", J::str(h.role.name())), ("through", J::tids(&h.through))])).collect());
             ctx.emit(&lines, j)
-        }
-        Cmd::Now => {
-            let n = db.now()?.0;
-            ctx.emit(&[ts_text(ctx.g.raw, n)], J::obj([("now", J::int(n))]))
-        }
-        Cmd::Role { t } => {
-            let r = db.role_on(ctx.tid(&t)?)?;
-            ctx.emit(&[r.map_or("none", Role::name).to_string()], J::obj([("role", J::opt(r.map(|r| J::str(r.name()))))]))
         }
         Cmd::Grant { t, actor, role, may_grant, reads } => {
             let t = ctx.tid(&t)?;
@@ -1052,8 +1040,6 @@ fn listing(ctx: &mut Ctx<'_>, at: &Listed, l: &ListArgs) -> anyhow::Result<()> {
         limit: Some(l.max),
         authors: l.author.iter().map(|a| ctx.tid(a)).collect::<anyhow::Result<_>>()?,
         kinds: l.kind.iter().map(|k| parse_in(&KINDS, "kind", k)).collect::<anyhow::Result<_>>()?,
-        reverts: l.reverts.as_deref().map(parse_id).transpose()?,
-        reverted_by: l.reverted_by.as_deref().map(parse_id).transpose()?,
         in_effect: l.in_effect,
     };
     let page = match at {

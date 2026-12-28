@@ -529,7 +529,7 @@ impl ReadOnly {
         self.thing_read(tid, "created", crate::port::method::CREATED, Filter::Due(Watch::CommitsOf(tid)), move |r| r.created(tid))
     }
 
-    /// When the thing's content last changed (membership and sharing are no content write, a delete
+    /// When the thing's content last changed (a grant is no content write, a delete
     /// is); its creation if never since. A commit known here only from a `CommitKind::Snapshot` is
     /// not seen.
     pub fn changed(&self, tid: Tid) -> Result<Option<Stamp>> {

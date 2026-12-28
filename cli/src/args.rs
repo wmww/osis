@@ -115,12 +115,6 @@ pub struct ListArgs {
     /// content, revert, role or snapshot (repeatable)
     #[arg(long, value_name = "KIND")]
     pub kind: Vec<String>,
-    /// Reverts of commit C
-    #[arg(long, value_name = "C")]
-    pub reverts: Option<String>,
-    /// The commit C reverts
-    #[arg(long, value_name = "C")]
-    pub reverted_by: Option<String>,
     /// Only commits in effect (true) or reverted (false)
     #[arg(long, value_name = "BOOL")]
     pub in_effect: Option<bool>,
@@ -208,8 +202,6 @@ pub enum Cmd {
         #[arg(long, default_value_t = 100)]
         width: usize,
     },
-    /// Aspect keys of a thing
-    Aspects { t: String },
     /// Things whose current values reference T, as `tid aspect` lines: every page; with --watch
     /// the first page, again on each change
     Backlinks {
@@ -286,13 +278,9 @@ pub enum Cmd {
         #[arg(long)]
         count: Option<usize>,
     },
-    /// This node's role on T
-    Role { t: String },
-    /// Everyone holding a role on T, directly or through another thing: actor, kind, role, when it
-    /// ends, and the things in between, one line per way it has
+    /// Everyone holding a role on T, directly or through another thing: actor, kind, role and
+    /// the things in between, one line per way it has
     Actors { t: String },
-    /// This node's clock
-    Now,
     /// Grant ACTOR ROLE (sync, read, write, admin) on T, or change the grant's --may-grant (no
     /// ROLE: as it is). Never lowers. Waits until T's other nodes hold the grant (exit 6 past --timeout: done here, it goes on as this node syncs)
     Grant {
