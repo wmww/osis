@@ -1,9 +1,11 @@
 //! A link's first contact over real connections (spec/links.md §2 First contact):
 //! the redeemer dials the sharer node by the link's peers, shows the link's actor there, and joins the target.
 
-use crate::harness::{World, fixture, fixture_with, two_nodes};
+use crate::harness::Step::*;
+use crate::harness::history::{Gives, world_of};
+use crate::harness::{World, contacts, fixture, fixture_with, grant, play, two_nodes};
 use osis_base::{Role, Tid};
-use osis_blob::ShareLink;
+use osis_blob::{ShareLink, Unit};
 use osis_sync::types::Waiting;
 
 /// The link's actor.
@@ -65,7 +67,7 @@ fn a_link_text_never_moves_another_things_unit() {
 #[test]
 fn an_ended_link_is_not_redeemed() {
     let mut w = world_of(0, 2, 2);
-    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Run]);
+    play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Run]);
     let link = w.make_link(0, w.history.things[0].0, Role::Read);
     w.write(0, |e| e.end_link(&actor(&link))).unwrap();
     w.run();
@@ -78,7 +80,7 @@ fn an_ended_link_is_not_redeemed() {
 // as another actor, and the first alone may have a role to come.
 #[test]
 fn the_last_holder_a_link_is_redeemed_for_is_the_one() {
-    let mut w = crate::harness::contacts();
+    let mut w = contacts();
     let (home, me) = (w.node(1).account.unwrap().home, w.node(1).account.unwrap().actor);
     // F, the actor of a thing of node 1's, has a role on T; node 1's own actor has none
     let [m, theirs] = [0, 1].map(|_| w.write(1, |e| {
@@ -89,7 +91,7 @@ fn the_last_holder_a_link_is_redeemed_for_is_the_one() {
         t
     }));
     let f = w.write(1, |e| e.make_actor(&m)).unwrap().0;
-    w.write(1, |e| e.grant(&theirs, f, &crate::harness::grant(Role::Admin))).unwrap();
+    w.write(1, |e| e.grant(&theirs, f, &grant(Role::Admin))).unwrap();
     w.write(1, |e| e.lower(&theirs, &osis_engine::flows::Lowering { actor: me, new: None, retain: None })).unwrap();
     assert_eq!(w.engine(1).writes_as(&theirs), Some(f));
     let (h0, a0) = (w.node(0).account.unwrap().home, w.node(0).account.unwrap().actor);
@@ -100,7 +102,7 @@ fn the_last_holder_a_link_is_redeemed_for_is_the_one() {
         e.commit(x).unwrap();
         t
     });
-    w.grants(0, t, f, &crate::harness::grant(Role::Read)).unwrap();
+    w.grants(0, t, f, &grant(Role::Read)).unwrap();
     let link = w.locator(0, t).unwrap();
     for holder in [home, theirs] {
         assert_eq!(w.node_mut(1).node.redeem(&link, holder), Waiting::Pending);
@@ -365,10 +367,10 @@ fn a_paired_node_off_past_the_follow_time_still_enters_its_account() {
 // blind store, and a link to it naming node 1 beside itself; node 2 redeems it while it reaches node 1 only, and reads T.
 #[test]
 fn a_link_is_redeemed_at_a_node_keeping_its_target_unread() {
-    use crate::harness::history::{Gives, value_ak, world_of};
+    use crate::harness::history::value_ak;
     use crate::harness::script::*;
     let mut w = world_of(0, 3, 3);
-    crate::harness::play(&mut w, &[New(0), Write(0, 0), Grant(0, 0, 1, Gives::Syncs), Run]);
+    play(&mut w, &[New(0), Write(0, 0), Grant(0, 0, 1, Gives::Syncs), Run]);
     let t = w.history.things[0].0;
     let store = w.node(1).account.unwrap().actor;
     let name = w.engine(1).names().into_iter().find(|x| x.0 == store).unwrap().1;
@@ -443,8 +445,8 @@ fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
     w.expect_lost(1);
     w.expect_lost(2);
     w.expect_stranded(2);
-    // node 1's join counts for nothing by its own view meanwhile
-    w.expect(|i, k| i == 1 && matches!(k, osis_schema::core_types::NotificationKind::OwnWriteInvalid(_)));
+    // the join of each counts for nothing by its own view, one meanwhile and one at the end
+    w.expect(|i, k| [1, 2].contains(&i) && matches!(k, osis_schema::core_types::NotificationKind::OwnWriteInvalid(_)));
     w.pair(0);
     w.run();
     let (p0, a0, a1, a2) = (w.node(0).account.unwrap().profile, w.node(0).account.unwrap().home, w.node(1).account.unwrap().actor, w.node(2).account.unwrap().actor);
