@@ -115,6 +115,11 @@ fn commit(rng: &mut Rng, m: &Mix, w: &World, fresh: &mut KeyId) -> Commit {
             (false, 1 | 2) => Some(Keys(Some(a), a, a)),
             (false, 3) => Some(Keys(Some(a), b, c)),
             // (now and then a key had before)
+            // (or gives way to a set given before)
+            (false, 5) if pick(rng, 2) == 0 => {
+                let l: Vec<Keys> = w.commits.iter().filter(|c| c.author == author).filter_map(|c| if let Kind::Next(Some(k)) = c.kind { Some(k) } else { None }).filter(|k| k.0.is_some()).collect();
+                l.get(pick(rng, l.len())).copied().or(Some(Keys(Some(a), b, b)))
+            }
             (false, 4) if pick(rng, 3) == 0 => Some(Keys(Some(a), all[pick(rng, all.len())].0, b)),
             (false, _) => Some(Keys(Some(a), b, b)),
         };

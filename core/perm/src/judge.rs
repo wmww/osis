@@ -466,7 +466,8 @@ impl Reading {
                         return true;
                     }
                     todo.extend(w.later.iter().flat_map(|&c| self.words(p, s, c, x)));
-                    todo.extend(w.given.iter().filter_map(|g| g.1).map(Node::Act));
+                    // (what stands on every side falls for nothing)
+                    todo.extend(w.given.iter().filter_map(|g| g.1).filter(|&g| self.verdict(g) != Verdict::Stands).map(Node::Act));
                 }
                 if let Node::Act(a) = n && a == giving(slot(a)) && p.it(slot(a)).by_flag() {
                     todo.push(Node::Act(taking(slot(a))));

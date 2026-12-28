@@ -12,7 +12,7 @@ pub type Tid = u32;
 pub type KeyId = u32;
 
 /// The keys of a set: admin's (none in what a lower succession gives), write's and read's.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Keys(pub Option<KeyId>, pub KeyId, pub KeyId);
 
 impl Keys {
@@ -306,6 +306,17 @@ impl<'a> Model<'a> {
             }
             u.sets.extend(new);
         }
+        // a key given twice stands in several sets: what it signs replaces each, but one that came of what it gives, or that
+        // another of them came of
+        for y in 1..u.sets.len() {
+            let (c, lower) = (u.sets[y].by.unwrap(), u.sets[y].lower);
+            for x in 0..u.sets.len() {
+                let signed = u.sets[x].keys.is_some_and(|b| self.w.commits[c].keys.iter().any(|&k| if lower { b.1 == k } else { b.0 == Some(k) }));
+                if signed && x != y && !u.came(y, x) && !u.came(x, y) {
+                    u.sets[y].of.insert(x);
+                }
+            }
+        }
         let mut todo = vec![0];
         while let Some(x) = todo.pop() {
             if u.on.insert(x) {
@@ -343,7 +354,9 @@ impl<'a> Model<'a> {
                     continue;
                 }
                 let l = u.after(x, lower);
-                if l.len() > 1 && l.iter().any(|&y| u.ends(y) != u.ends(l[0])) {
+                // (by the keys they end with)
+                let ends = |y: usize| -> BTreeSet<Option<Keys>> { u.ends(y).into_iter().map(|e| u.sets[e].keys).collect() };
+                if l.len() > 1 && l.iter().any(|&y| ends(y) != ends(l[0])) {
                     out.insert(l.iter().map(|&y| u.sets[y].by.unwrap()).collect());
                 }
             }

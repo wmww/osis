@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// The keys of one set by name: of each level the key a commit at it is signed with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Keys {
     /// None: the pair for write and read that a lower succession gives.
     pub admin: Option<ActorKeyId>,
@@ -251,7 +251,42 @@ impl Unit {
                 }
             }
         }
+        u.by_key(held);
         u
+    }
+
+    /// A key given twice stands in several sets: what it signs replaces each, but one that came of what it gives.
+    fn by_key(&mut self, held: &[Arc<Succession>]) {
+        if !self.with.values().any(|v| v.len() > 1) {
+            return;
+        }
+        for y in 1..self.sets.len() {
+            let Some((by, lower)) = get(&self.sets, y).and_then(|s| Some((s.by?, s.lower))) else { continue };
+            let Some(s) = held.iter().find(|s| s.id == by) else { continue };
+            for x in self.replaced(s).unwrap_or_default() {
+                // (nor one that another it replaces came of)
+                if self.above_of(y).contains(&x) || self.above_of(x).contains(&y) {
+                    continue;
+                }
+                if let Some(s) = self.sets.get_mut(y) {
+                    s.of.push(x);
+                }
+                if let Some(x) = self.sets.get_mut(x) {
+                    if lower { x.low.push(y) } else { x.whole.push(y) };
+                }
+            }
+        }
+    }
+
+    /// All that `x` came of.
+    fn above_of(&self, x: Ix) -> BTreeSet<Ix> {
+        let (mut above, mut todo) = (BTreeSet::new(), self.before(x));
+        while let Some(x) = todo.pop() {
+            if above.insert(x) {
+                todo.extend(self.before(x));
+            }
+        }
+        above
     }
 
     /// The sets `s` replaces, none where one of its keys is of no known set of the level asked; not known yet: `None`.
@@ -281,12 +316,7 @@ impl Unit {
         if of.len() < 2 {
             return of;
         }
-        let (mut above, mut todo) = (BTreeSet::new(), of.iter().flat_map(|&x| self.before(x)).collect::<Vec<_>>());
-        while let Some(x) = todo.pop() {
-            if above.insert(x) {
-                todo.extend(self.before(x));
-            }
-        }
+        let above: BTreeSet<Ix> = of.iter().flat_map(|&x| self.above_of(x)).collect();
         of.into_iter().filter(|x| !above.contains(x)).collect()
     }
 
@@ -420,7 +450,10 @@ impl Unit {
     fn rivals(&self) -> Vec<Ends> {
         let of = |l: &Vec<Ix>| -> Option<Ends> {
             let l: Ends = l.iter().map(|&x| (x, self.ends(x))).collect();
-            (l.len() > 1 && l.windows(2).any(|w| matches!(w, [a, b] if a.1 != b.1))).then_some(l)
+            // (they come together also where one gave the keys another ends with: spec/actors.md §8 Giving way)
+            let keys = |x: &BTreeSet<Ix>| x.iter().map(|&x| get(&self.sets, x).and_then(|s| s.keys)).collect::<Vec<_>>();
+            let same = |a: &BTreeSet<Ix>, b: &BTreeSet<Ix>| { let (a, b) = (keys(a), keys(b)); a.iter().all(|k| b.contains(k)) && b.iter().all(|k| a.contains(k)) };
+            (l.len() > 1 && l.windows(2).any(|w| matches!(w, [a, b] if !same(&a.1, &b.1)))).then_some(l)
         };
         self.on.iter().filter_map(|&x| get(&self.sets, x)).flat_map(|s| [&s.whole, &s.low]).filter_map(of).collect()
     }
@@ -433,7 +466,9 @@ impl Unit {
     fn current(&self, l: Role, all: bool) -> Vec<Keys> {
         let goes = |x: &Ix| all || self.on.contains(x);
         let on = (0..self.sets.len()).filter(goes);
-        on.filter(|&x| !self.whole(x).any(|y| goes(&y))).filter_map(|x| get(&self.sets, x)).filter(|s| if l == Role::Admin { !s.lower } else { !s.low.iter().any(goes) }).filter_map(|s| s.keys).collect()
+        // (a lower set that came of rivals goes with one of them on that one's line alone)
+        let left = |f: &Ix| get(&self.sets, *f).is_some_and(|f| !f.whole.iter().any(goes));
+        on.filter(|&x| if all { get(&self.sets, x).is_some_and(|s| s.family.iter().any(left)) } else { !self.whole(x).any(|y| goes(&y)) }).filter_map(|x| get(&self.sets, x)).filter(|s| if l == Role::Admin { !s.lower } else { !s.low.iter().any(goes) }).filter_map(|s| s.keys).collect()
     }
 }
 

@@ -245,7 +245,8 @@ impl Case {
                         return true;
                     }
                     for g in w.by.into_iter().chain(w.cuts.iter().filter(counts).flat_map(|c| c.but.iter().copied())) {
-                        if !from.contains(&g) {
+                        // (what stands on every side falls for nothing)
+                        if !s.stands[g] && !from.contains(&g) {
                             from.push(g);
                         }
                     }

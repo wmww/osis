@@ -107,8 +107,11 @@ impl<S: Store + Clone> Perm<S> {
     /// lowering is for people, so then it speaks for no taking, and where the rest would, for nothing.
     pub fn owed(&self, by: &Commit, on: &Tid, of: &BTreeSet<CommitId>, is_in: &dyn Fn(&CommitId) -> bool) -> Vec<Word> {
         let mut out = Words::new();
+        // (a vouch says nothing against what takes its own keys: it would need a word itself, and so on without end)
+        let level = self.parts.actors.level(&by.author, &by.signed).unwrap_or(Role::Sync);
+        let own = self.parts.actors.against(&by.author, &by.signed, level, by.received);
         for c in of {
-            for s in self.unsaid(c, on, is_in(c)) {
+            for s in self.unsaid(c, on, is_in(c)).into_iter().filter(|s| !own.contains_key(s)) {
                 out.entry(s).or_default().insert(*c);
             }
         }

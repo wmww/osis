@@ -33,7 +33,7 @@ Below, a set also stands for the pair of write and read keys that a lower succes
 From the first set on, a node **goes by** each succession it picks (§3.3) among those that replace a set it has come to, and comes to the set that one gives. What it comes to and no succession it goes by replaces is **current** there.
 
 ### 3.2 Rivals
-Successions of one kind, whole or lower, that replace the same set are **rivals**. Rivals may come together again: one succession may replace what each gave.
+Successions of one kind, whole or lower, that replace the same set are **rivals**. Rivals may come together again: one succession may replace what each gave, or one line end by giving the keys of another (§8 Giving way).
 
 ### 3.3 Which it picks
 Of the rivals that replace a set, a node picks:
@@ -45,7 +45,7 @@ Of the rivals that replace a set, a node picks:
 - Where things have roles on each other, 1 may turn on itself: a rival left out by it a second time within one batch stays out until the next.
 
 ### 3.4 Forks of keys
-While rivals have not come together, they are a **fork** of F's keys. A node reports it, and its user may choose (spec/validity.md §5.2): the node then goes by the chosen succession in place of its rivals. A fork of the keys makes nothing pending by itself (§5.3).
+Rivals come together where all their lines end with the same keys. Until then they are a **fork** of F's keys. A node reports it, and its user may choose (spec/validity.md §5.2): the node then goes by the chosen succession in place of its rivals. A fork of the keys makes nothing pending by itself (§5.3).
 
 ## 4. Authored
 A commit names one author, an actor F, and is signed with one or more keys of F.
@@ -93,7 +93,7 @@ A hidden role commit of T that could have applied (spec/validity.md §1.9) **mat
 - A blind store reads T both ways: with every such commit, and with none. What may be asked of it (spec/validity.md §5.3) holds where it does in one, and what is sure, where it does in both.
 
 ### 5.4 Words written unasked
-After each batch, and before it replaces any keys, a node writes one vouch on T with all the words it has to say there. It has one to say for a commit c of an actor F, against a succession S of F that it holds, whether or not it goes by S, where c does not pass S without it, the word would stand (§5.2) and none does, and
+After each batch, and before it replaces any keys, a node writes one vouch on T with all the words it has to say there. It has one to say for a commit c of an actor F, against a succession S of F that it holds, whether or not it goes by S, where c does not pass S without it, the vouch itself does, the word would stand (§5.2) and none does, and
 - the node counts c, and received it in time (§4.2) against S; or
 - the node is behind F, and who wrote c is in (§6), whenever it came.
 
@@ -129,6 +129,7 @@ After each batch, and before it replaces any keys, a node writes one vouch on T 
 - **Who**: who holds an admin key of each current set of F makes a whole succession, where a key of admin is due or it may anyway. Else a writer makes a lower one.
 - **What**: it is signed with a key of each current set its writer holds, those of rivals it does not go by among them, and so replaces them all. New seeds are random, and sealed on A to the actors that have the role.
 - **When**: whoever revokes or lowers on A at once: F's keys, then those of each actor that these make due and that it may replace. Anyone else after a complete pass (spec/sync-status.md §1), where it is still due.
+- **Giving way**: whoever made a set that is current on a line, and is not in any more, replaces it, signed with its key alone, by the keys of the current set that it goes by, where that is another. It does so where it goes by one only. So those who had its line first come to the keys of those still in.
 - Words come first (§5.4), then keys.
 - **Rest**: a node by itself comes to a point where it has nothing due that it may replace and no seal to add, whatever roles things have on each other.
 
