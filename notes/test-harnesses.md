@@ -24,13 +24,11 @@ A setup many tests share is built once per process (`osis_base::copying::cached`
 - **Doing**: public calls only (`mint`, `grant`, `hand`, `share`, `remove`, `lower`, `write`, `clear`). The exception is a hostile node's commit (`forge`, `take`), since no honest node makes or serves one.
 - **Faults**: `online(i, false)`, `restart`, `power_loss`, `run_failing` (the n-th durable write fails), `skew`, `hold` (a slow link), lost bytes. `quiet()` brings every node online and delivers until nothing is due.
 - **`World::check`**, after a quiet, judges from the world's log alone, never from what a node says of itself: readers reached by one another read alike; nobody reads what it was never given or what was written after its revoke; overwritten values are gone; standing values are read; nothing pends without a reason. A node cut off from who made a key may be told it is stranded (`World::may_strand`).
-- **Named tests** build a short history, call `check` and assert their promise. Grants through things and to the public are outside the log (`mint_unlogged`). State probes (`read_secrets`, `opened_by`, `record`, `forensic`) are for a test whose promise no read shows, never for `check`.
 - **Revoked is never held** (`World::removed_never_held`): a node that lost a role is compared with a twin that never had it. Off in the driver until issues/revoked-holds-what-never-held-lacks.md closes.
-- **The driver** (`promises_hold_of_any_history_plain`) plays seeded histories on three or four nodes, forks included, and checks at each quiet. Replaying and shrinking: notes/test-harnesses.md, Env vars and seeds.
 - **It cannot state**: hostile peers beyond forged commits; keys sealed to a revoked actor; in the driver, grants through things, two forks of one thing, a party switching sides, clocks drifting at a rate; a device failing inside a call (issues/sync-tests-owed.md); a purged part stripped from a stored blob, which osis-sync `deletes::` checks.
 
 ## Histories
-The engine's `tests/it/history` (notes/test-design.md, History tests): the first place for a test of what commits do at a node. Add an act to `Who`, or what a write says of itself to `Step`, rather than set a world up by hand. A failure names the `Way`, the aspect and each commit as `#n by B`, n its place in the history. To reduce a failing pair, play its steps alone and take steps out.
+The first place for a test of what commits do at a node: notes/test-design.md, History tests. A failure names the `Way`, the aspect and each commit as `#n by B`. To reduce a failing pair, play its steps alone and take steps out.
 
 ## Skips that miss
 A skip on process-wide writes (`memo::Quiet`, a `Cutoff`'s due keys) must save work alone (notes/engine.md, Quiet). Debug builds make every skip miss with `OSIS_QUIET_MISS=1`. Reads, store or commits moving under it is a bug.
@@ -50,24 +48,20 @@ Whole checks run when an engine is dropped, and only where its own work covers t
 Do not sample the checks by transaction count: no small test then sees a fault that grows.
 
 ## The ears
-`core/engine/tests/it/common/ear.rs`, in the engine's keys `World` and, by path, osis-sync's `World`. One party a node, and one that is nobody.
-- Every party is taken to have every ciphertext made. So a failure "party 2 opens Part(..)" says its secrets open it, not that it was sent it. What it was sent or served by is judged apart (`Ears::served`).
-- The judge is a small replay of the role commits (`Log`), by stamps. Each way to a thing is judged alone. A commit whose author is marked `hostile` is its own to give away, and what it grants counts for a party only where that party holds its grants part (`Log::granted`): a header grants nobody.
-- What a node gives is judged at the millisecond it was sent, before whatever the sender made or applied after (`Engine::clock_last`): a grant and its revoke often share one. A stamp given on an entry reaches the things of its path, as a commit's path does. A permissions unit is anyone's: naming one is wrong only of what never was an actor.
-- Excuses are the windows of issues/revoked-party-reads-until-actors-rotate.md, computed from who was linked to whom at each quiet. A new one is written there first.
+`core/engine/tests/it/common/ear.rs` (its module doc says how it judges), in the engine's keys `World` and, by path, osis-sync's `World`. Reading a failure: "party 2 opens Part(..)" says its secrets open it, not that it was sent it; what it was sent or served by is judged apart (`Ears::served`).
+- What a node gives is judged at the millisecond it was sent, before whatever the sender made or applied after (`Engine::clock_last`): a grant and its revoke often share one.
+- Excuses are the windows of issues/revoked-party-reads-until-actors-rotate.md. A new one is written there first. After a change to the ear, plant the faults issues/structural-guards.md, 1, names and see them found.
 
 ## A hostile node
-osis-sync's `harness/bent.rs`, played by `tests/it/bent.rs` (`one_bend_plain`, `two_bends_plain`). Eve is a real node in one of ten parts (a stranger, the admin of a trap, one revoked, a store, a link's joiner, a side of a fork), with a second node of her own. She does what her node does, bent in one or two ways: a `Lie` over what she says, or a `Sign`, commits no honest node makes. One story for all, judged at each quiet by the ears and at the end by `World::stands` and what it cost.
-- A new way to cheat is a `Lie` or a `Sign`, never a script: it is then tried in every part and with every other.
-- One whose role ended does not hear of it (`Lie::Unhearing`), as an unmodified node would stop.
-- What she forges counts in the log from when it was made, whatever time it says (`Ears::forged`).
-- **Controls**: put back, it finds a role joined from two sides of a fork; an end told to who claims an actor; a link left open by a second key; a Show reaching past the end it tells of, or naming an actor the shower holds the thing without. What does not show in what a node opens, holds or is served is left to ordinary tests (the engine's `keys/peers.rs`, `keys/swapped.rs`; osis-sync's `opens.rs`, `writer_deletes.rs`).
+osis-sync's `harness/bent.rs`, played by `tests/it/bent.rs` (`one_bend_plain`, `two_bends_plain`). Eve is a real node in one of ten parts, with a second node of her own. She does what her node does, bent in one or two ways: a `Lie` over what she says, or a `Sign`, commits no honest node makes. A new way to cheat is a `Lie` or a `Sign`, never a script: it is then tried in every part and with every other.
+- One whose role ended does not hear of it (`Lie::Unhearing`), as an unmodified node would stop. What she forges counts in the log from when it was made, whatever time it says (`Ears::forged`).
+- What does not show in what a node opens, holds or is served is left to ordinary tests (the engine's `keys/peers.rs`, `keys/swapped.rs`; osis-sync's `opens.rs`, `writer_deletes.rs`).
 
 ## Opened again
-`common::reopened` holds a node to `Engine::standing`, what it derives and owes, over an open. A difference names the index or table, the key, and both values. An index no open gives is declared `= session` where its module declares it, with why in its doc. A new field of `Core` does not compile until `Core::standing` places it.
+`common::reopened` holds a node to `Engine::standing`, what it derives and owes, over an open. An index no open gives is declared `= session` where its module declares it, with why in its doc.
 
 ## Loop guards
-A fixpoint loop ends in an error past a bound computed from its size, in every build (`osis_base::loop_guard::LoopGuard`), naming its last rounds. In the engine that is a fault (`Error::Endless`): a received commit that brings it is set aside, a write that does is refused, one thing's keys wait for the next input. In sync it fails a debug build at once and leaves the loop in a release (`types::restless`).
+A fixpoint loop ends in an error past a bound computed from its size, in every build (`osis_base::loop_guard`). In the engine that is a fault (`Error::Endless`): a received commit that brings it is set aside, a write that does is refused, one thing's keys wait for the next input. In sync it fails a debug build at once and leaves the loop in a release (`types::restless`).
 
 ## Why kept and row dumps
 Debug builds (`engine/explain.rs`):

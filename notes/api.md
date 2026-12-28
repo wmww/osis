@@ -100,18 +100,10 @@ Stored data never fails a typed read. An unknown case or a wrong type reads `Non
 The API reports only authorship it can verify, from the signed header of a commit held here. A value known only from a snapshot reports the snapshot, or nothing. To keep proof of every author, keep the aspect's history for ever.
 
 ## Footguns closed
-Keep them closed.
-- A form saved with `set` wipes what another node added: `edit` and path operations.
-- A large value fills memory: the read limit.
-- A repeated message is lost to `set`: a log of events is a signal.
-- A listener never ended, or a change missed before it began: `Subscription`, and `on_change` with its first call.
-- A callback deadlocks: none runs under a lock, and any call is allowed inside one.
-- Reads that need a runtime: data calls are synchronous.
-- A commit per keystroke: the text session.
+Keep them closed. A form saved with `set` wipes what another node added (`edit`, path operations). A repeated message is lost to `set` (a log of events is a signal). A listener never ended, or a change missed before it began (`Subscription`, `on_change` with its first call). A callback deadlocks (none runs under a lock). A commit per keystroke (the text session).
 
 ## Rejected shapes
 - Everything `async`: local operations never wait, and every GUI would carry a runtime.
 - An entity layer typing whole things: aspects belong to different schemas and apps.
 - Reads that subscribe through an ambient context: hidden.
 - `set` diffing against the app's last read: `edit` takes the base.
-- A default admin or membership.

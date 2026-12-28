@@ -42,8 +42,7 @@ A node forgets a content commit once every part was dropped as covered and nothi
 **What this can lose**: a cover reaching a node before a revoke that does not list it, then counting for nothing, loses the writes only it carried. Keeping the previous snapshot everywhere, or a receipt per covered commit, was rejected as too costly.
 
 ## The compaction trigger
-A writer compacts once what a snapshot would free passes twice the snapshot's size (`retention/compact.rs`). Readers weigh nothing.
-- A body counts only where a cover would drop it, so nothing counted is left after the snapshot. Snapshots do not count, or two writers would compact each other's for good.
+A writer compacts once what a snapshot would free passes twice the snapshot's size (`retention/compact.rs`). A body counts only where a cover would drop it; snapshots do not count, or two writers would compact each other's for good.
 
 ## When a body was replaced
 A body kept for D goes D after the earliest valid write replacing it that the node holds. The date is a function of the held bodies (`bounds::held_date`), never of arrival.
@@ -53,10 +52,10 @@ A body kept for D goes D after the earliest valid write replacing it that the no
 - Other nodes' copies are deleted `MAX_DRIFT` later, once every clock agrees.
 
 ### Rows
-Each replaced part on a dated aspect has a row, and the aspect's held writes are kept in pages (`osis_crdt::PagedRows`) from its first death, so a restart dates nothing. Debug builds compare them with rows built from nothing.
+Each replaced part on a dated aspect has a row, and the aspect's held writes are kept in pages (`osis_crdt::PagedRows`) from its first death, so a restart dates nothing.
 
 ### Leaving history
-Deltas of an aspect leave in the order they were replaced, so each aspect keeps a cursor, with since when its settings keep history. The clock wakes the node at the first place past it. A setting change walks the places it moves, and where it moves the since, the deltas written between, live ones too (`leaving.rs`).
+Deltas of an aspect leave in the order they were replaced, so each aspect keeps a cursor, and the clock wakes the node at the first place past it (`leaving.rs`). A setting change walks the places it moves.
 
 ## The setting
 Everything reads the setting through `history::of`. Leaving history is final, a late longer setting keeps only what was still in, and shrinking acts at once.

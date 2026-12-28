@@ -20,7 +20,7 @@ A blob held under several units keeps the wraps of the others: only the purged u
 ## Key tree
 A 256-way tree of keys: leaves are unit keys, each node lists its children's keys encrypted under its own, and the root lives in platform storage.
 - A delete writes fresh keys up the path and stores the new root last. Until the root is durable the old tree still opens, so only then is the deletion complete.
-- It has only the levels its slots need. A fixed depth would reseal empty levels at every commit of a small store. Slots are never reused.
+- It has only the levels its slots need. A fixed depth would reseal empty levels at every commit of a small store.
 - The only root storage built overwrites a small file (`FileRoot`). Hardware keystores: issues/root-key-erasure-tier.md.
 
 ## Landing
@@ -41,7 +41,7 @@ A freed page keeps an old row's length, and a length difference across a drop wo
 ## Failed writes
 **Principle**: a commit reported landed is durable; one not known to be durable is `Err`.
 - After a failed sync the bytes sit in the page cache. Reads see them, a power cut may drop them, and Linux never writes them again, so nothing built on top is known durable.
-- **So a failed durable write closes the store**: every call fails until it is opened again, which reads what the disk holds. The node closes with it. There is no recovery in place: everything held in memory would have to be derived again, which is what an open does. A panic under the node's lock closes the node for the same reason.
+- **So a failed durable write closes the store**: every call fails until it is opened again, which reads what the disk holds. The node closes with it. There is no recovery in place: everything held in memory would have to be derived again, which is what an open does.
 - A commit answers with its outcome: landed, not applied, or unknown (a failed sync). The API: `Error::Storage`, `Error::OutcomeUnknown`, then `Error::Closed`.
 - **An open must read the disk, not the cache.** It syncs the redb file and drops its cached pages first. Only Linux and Android can do that: elsewhere an open after a failed sync fails until the process restarts.
 - Opening also repairs a root record whose sync failed (`RootStorage::repair`). Without that the store could move on to a root the disk lacks.
@@ -50,7 +50,6 @@ A freed page keeps an old row's length, and a length difference across a drop wo
 **Principle**: a failed read is no fact of the node's state, so no outcome rests on one, however the code took the error.
 - **Work over a failed read fails** (`Reads`): a transaction, a read, a view's read and a load each give that failure at their end, in place of the answer or the fault the code made of it, and nothing commits. So code under one may take a failed read as any default, and needs no arm for it. A savepoint rolled back keeps the failure.
 - **Nothing keeps an answer made over one** (`memo::read_failed`): no memo holds it, and a followed key stays due.
-- Code around a whole transaction or read still meets the failure as an `Err`, and must return it.
 - It does not close the store: one unreadable row would close the node at every read of it. A read that fails inside a commit does, as a failed write, and so does one in the work after a commit (a writer step's end) or in a sync step: what that work took out of memory only an open derives again, passing failure or not.
 
 ## Versions and rollback
@@ -64,7 +63,7 @@ Large transactions write rows early, under a journal; the next `begin` rolls bac
 - redb panics on a file cut short or damaged. `RedbBackend` answers each panic as `Damaged`. A row is authenticated, so damage never reads as other data; a blob is checked by its name where it is read.
 
 ## Savepoints
-Nested. What is not landed is kept in persistent maps, so a savepoint is a clone of them, and so is a view of what is staged. Nothing is written early while one is open.
+What is not landed is kept in persistent maps, so a savepoint is a clone of them, and so is a view of what is staged. Nothing is written early while one is open.
 
 ## Tables
 A B+tree with pages of up to 8 KiB; every entry fits a page alone. Not content-defined pages: local pages need no independence from history. Separators hold keys exactly, so a shredded key leaves no copy.
@@ -79,9 +78,6 @@ Rows carry stamps for the memo system (notes/engine.md, Derived values). Read "d
 
 ## Memory overlay
 Rows of ephemeral aspects and of memory commits live in memory (`overlay.rs`); the engine says each row's class (notes/engine-store.md, Local records). A row already in memory stays there, and one over a durable row is a bug. The node log and peer records are durable whatever the mode, so osis-sync keeps its memory part in a second store.
-
-## Node log
-`nodelog.rs` implements spec/sync-streams.md §3. An entry is logged when it can be served, its row and bytes both held, not when it is merely known. One added and removed within one flush logs nothing.
 
 ## Implementation
 - **Backends** (`Backend`): `MemoryBackend`, where `record_history` keeps every value ever written for the forensic tests, and `RedbBackend` (pure Rust; SQLite was rejected for its C build). redb refuses every call after an I/O error until it is opened again.
