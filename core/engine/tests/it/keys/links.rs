@@ -109,6 +109,30 @@ fn a_stranger_joins_by_a_link() {
     assert!(w.hears(3, &c), "who saw the seed reads until the link ends");
 }
 
+// spec/validity.md §5.4: a fork on a link's thing, heard of whole, leaves who redeems the link its target, and the join.
+#[test]
+fn a_link_redeemed_while_two_of_its_admins_revoke_each_other() {
+    let (mut w, link) = shared_by(|_| ());
+    for i in [1, 3] {
+        w.nodes[i].engine.hold(Strong(link.k)).unwrap();
+    }
+    w.given(&[("K", "#1", Admin), ("K", "#3", Admin)]);
+    for (by, who) in [(1, 3), (3, 1)] {
+        let actor = Actor::Thing(w.node(who));
+        w.nodes[by].engine.lower(&link.k, &Lowering { actor, new: None, retain: None }).unwrap();
+    }
+    w.note();
+    w.nodes[2].engine.follow_link(&link).unwrap();
+    w.ears.acts_as(2, &osis_crypto::KeyActor::from_seed(&link.seed));
+    w.nodes[2].engine.begin_batch();
+    w.sync(2);
+    w.nodes[2].engine.end_batch().unwrap();
+    let forks = w.nodes[2].engine.forks_held();
+    assert!(!forks.is_empty() && forks.iter().flatten().all(|t| !t.stands), "it takes no side");
+    assert!(!w.nodes[2].engine.pending_on_a_fork(&w.things["t"]) && w.reads(2, "t").is_some());
+    w.joins(2, &link).unwrap();
+}
+
 // §2: a link is worth what K's grant on the target it names is, whatever its text says.
 #[test]
 fn a_link_naming_another_target() {

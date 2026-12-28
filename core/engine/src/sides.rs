@@ -153,14 +153,17 @@ impl State {
     /// Whether this node holds `a` pending (spec/validity.md §5.4). It keeps `a` as one kept in a blind store
     /// (`closure::class_of`), writes nothing there (`write::check_role`, `State::node_role`) and the API reads nothing of it.
     pub fn fork_pending(&self, a: &Tid) -> bool {
-        if *a == self.tid() || self.timelines().unsettled().is_none() {
+        if self.timelines().unsettled().is_none() {
             return false;
         }
         self.fork_views.pending.get(&(), || {
+            // Invariant: another admin of these takes nothing from the node that it reads through them. Never told by its
+            // key actors' grants, as any admin of a forked thing may give them one there
+            let own = |t: &Tid| *t == self.tid() || self.followed.link_actors().any(|k| k == t);
             let mut out = BTreeSet::new();
             let mut stack: Vec<Tid> = self.timelines().unsettled().map(|tl| tl.paths().undecided()).unwrap_or_default().into_iter().filter(|t| self.shows_fork(t)).collect();
             while let Some(x) = stack.pop() {
-                if out.insert(x) {
+                if !own(&x) && out.insert(x) {
                     let next: Vec<Tid> = self.ix.held.mint_admin_of(&x).chain(self.ix.held.named_on(&x)).copied().collect();
                     stack.extend(next.into_iter().filter(|y| !out.contains(y) && self.roles_may(y).contains_key(&Actor::Thing(x))));
                 }

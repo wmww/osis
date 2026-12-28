@@ -192,7 +192,7 @@ What a node owes every side it reads from the rule worked out with nothing trust
 - A node judges by this a thing it keeps in a blind store (spec/sync-store.md §3 Readings), and which keys are spent (spec/keys.md §9).
 
 ### 5.4 Pending
-- A node holds **pending** each thing it reads, by its reading or by what may be (§5.3), on which an act is undecided in its reading, and each thing on which a pending thing holds, or may hold, a role (its record grant among them); never an own thing (spec/permissions.md §1.1).
+- A node holds **pending** each thing it reads, by its reading or by what may be (§5.3), on which an act is undecided in its reading, and each thing on which a pending thing holds, or may hold, a role (its record grant among them); never its node root, nor the thing of a link it is redeeming (spec/links.md §2).
 - It keeps a pending thing as one kept in a blind store (spec/sync-set.md §2), its role there the best it may have, and keeps its keys. It writes, rotates and re-seals nothing there, and every API read or write of it fails as pending, until no act that made it so is undecided.
 
 ### 5.5 Keys on a side

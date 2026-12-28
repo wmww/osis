@@ -641,3 +641,29 @@ fn what_falls_due_while_closed_takes_no_side() {
         assert!(!x.nodes[2].engine.pending_on_a_fork(&x.things["t"]), "closed {closed}");
     }
 }
+
+// spec/validity.md §5.4: a node root is never pending at its node, and nothing pends through it. Two others are admins of node
+// 0's node root and revoke each other there; node 0 hears of both at once and goes on with what it made.
+#[test]
+fn a_fork_on_the_node_root_leaves_the_node_its_things() {
+    let mut w = World::new(3);
+    w.make(&["t"]);
+    let n = w.node(0);
+    w.things.insert("N", n);
+    for i in [1, 2] {
+        w.nodes[i].engine.hold(osis_base::Strong(n)).unwrap();
+    }
+    w.given(&[("N", "#1", Admin), ("N", "#2", Admin)]);
+    for (by, who) in [(1, 2), (2, 1)] {
+        let actor = Actor::Thing(w.node(who));
+        w.nodes[by].engine.lower(&n, &Lowering { actor, new: None, retain: None }).unwrap();
+    }
+    w.note();
+    w.nodes[0].engine.begin_batch();
+    w.sync(0);
+    w.nodes[0].engine.end_batch().unwrap();
+    let e = &w.nodes[0].engine;
+    assert!(e.forks_held().iter().flatten().all(|t| !t.stands) && !e.forks_held().is_empty(), "it takes no side");
+    assert!(!e.pending_on_a_fork(&n) && !e.pending_on_a_fork(&w.things["t"]));
+    w.writes(0, "t", "one").unwrap();
+}

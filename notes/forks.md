@@ -38,7 +38,7 @@ What follows:
 - A new or long-offline node gets both at once and has no side.
 
 ## Pending and ending
-- **Pending** covers the forked thing and all that it holds roles on. It is kept as in a blind store: it syncs, its keys stay, it can be neither read nor written, and the node does no upkeep on it.
+- **Pending** covers the forked thing and all that it holds roles on, but starts at and goes through neither the node root nor the thing of a link being redeemed. It is kept as in a blind store: it syncs, its keys stay, it can be neither read nor written, and the node does no upkeep on it.
   - It is that wide on purpose. Counting only what the node reads through the forked thing lets a node with its own grant on Y act on Y by one side, and seal keys to the forked actor there.
   - Rejected: showing what every side agrees on. It needed three rules of its own.
   - The price: a revoked admin can blank a thing and what it holds roles on, at new and long-offline nodes, until their users choose. It never takes it. For a fork on an account that is everything the account reaches. A node with nobody to ask stays pending.
