@@ -35,7 +35,7 @@ use crate::events::notices::Note;
 use osis_schema::core_types::Refusal;
 use osis_commit::{CommitBlob, Decoded, Header, Kind, delta_ctx, verify_part};
 use osis_base::format::MAX_DRIFT_MS;
-use osis_base::{Actor, BlobId, ChainStep, Classified, CommitId, CreationRecord, ErrorClass, Tid, Value, Time};
+use osis_base::{Tid, BlobId, ChainStep, Classified, CommitId, CreationRecord, ErrorClass, Value, Time};
 use osis_crdt::Interner;
 use osis_crypto::{VerifyingKey, dedup_secret};
 use osis_blob::BlobReader;
@@ -87,7 +87,7 @@ pub enum Reason {
     Basis { names: CommitId, on: Tid },
     /// A role commit no part of which could have applied, that pended for something else before that was known: these
     /// grants lacked a write (`Ingested::Refused`), each with its place among what `Timelines::could_at` counts.
-    Ungranted(Vec<((Actor, Tid), u64)>),
+    Ungranted(Vec<((Tid, Tid), u64)>),
     /// `ts` more than `MAX_DRIFT` ahead of the wall clock.
     Drift,
     /// A page of a paged delta or a blob of a linked header list has not arrived.
@@ -112,7 +112,7 @@ pub enum Ingested {
     Pending(CommitId, Reason),
     /// A role commit no part of which could have applied, as never received (spec/sync-store.md §3): the grants that
     /// lacked a write for one to.
-    Refused(CommitId, BTreeSet<(Actor, Tid)>),
+    Refused(CommitId, BTreeSet<(Tid, Tid)>),
     /// Kept as bytes: this build cannot interpret part of it (spec/versioning.md §2).
     Parked(CommitId),
 }
@@ -128,7 +128,7 @@ pub(crate) enum Exam {
     /// naming what each part awaits (`pend`).
     Awaits(Reason),
     /// A role commit this node does not take: the grants that lacked a write (`validity::taken`).
-    Refused(BTreeSet<(Actor, Tid)>),
+    Refused(BTreeSet<(Tid, Tid)>),
 }
 
 /// Parts of an examined commit that wait alone (`examine`): the first reason, the others, and which.
@@ -955,7 +955,7 @@ fn thing_wait(
     }
     // the author's grant on the thing: the record's, or one a held write ordered before the part makes. A role commit is
     // taken by what could have applied (`validity::taken`)
-    let who = osis_base::Actor::Thing(h.author);
+    let who = h.author;
     let granted = h.author == a.tid || record(&a.tid).is_some_and(|r| r.actor() == who) || core.ix.held.writes_on(who, &a.tid, None).next().is_some_and(|w| w.ts < h.ts);
     (h.role.is_none() && !granted).then_some(Reason::MissingChain(h.author))
 }
@@ -1118,7 +1118,7 @@ fn ingest_class(tx: &mut Tx<'_>, mut blob: CommitBlob, origin: Origin) -> Result
         }
         // one that pended is kept so while something carries it: whoever gave it was told it was taken
         Exam::Refused(lacks) if tx.core.ix.pending.contains_key(&id) => {
-            let r = Reason::Ungranted(tx.core.timelines().could_at(lacks));
+            let r = Reason::Ungranted(tx.core.perm().could_at(lacks));
             pend(tx, &id, PendingKind::Pending, known, &blob.encode(), r.clone())?;
             Ingested::Pending(id, r)
         }
@@ -1985,7 +1985,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     }
     // the role commits given to the walk at once (held one by one, each update would judge the
     // grants anew)
-    tx.core.update_timelines();
+    tx.core.update_perm();
     if fast {
         let _s = osis_base::costs::span("open: walks");
         crate::engine::index::update_timelines_loaded(tx)?;

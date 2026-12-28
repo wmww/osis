@@ -133,7 +133,7 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
     }
     head.extend(j.basis_wait(&h));
     if let Some(Reason::Ungranted(lacks)) = j.pending(id).filter(|_| meta.is_none()) {
-        head.push(Reason::Ungranted(j.st().timelines().could_at(lacks.iter().map(|x| x.0).collect())));
+        head.push(Reason::Ungranted(j.st().perm().could_at(lacks.iter().map(|x| x.0).collect())));
     }
     let mut parts = Vec::new();
     for p in &copy.parts {

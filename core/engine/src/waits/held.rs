@@ -11,7 +11,7 @@ use crate::engine::facts::Fact;
 use crate::engine::maps::{JMap, JSet};
 use crate::engine::{Engine, Indexes, Tx};
 use crate::error::Result;
-use osis_base::{Actor, CommitId, Role, Tid};
+use osis_base::{Tid, CommitId, Role};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -91,14 +91,14 @@ fn own_self_revoke(st: &crate::engine::State, c: &CommitId) -> bool {
 }
 
 /// Whether commit `c` holds an applied self-revoke below read of an actor and thing `of` is true of.
-pub(crate) fn self_revokes(st: &crate::engine::State, c: &CommitId, of: impl Fn(&Actor, &Tid) -> bool) -> bool {
+pub(crate) fn self_revokes(st: &crate::engine::State, c: &CommitId, of: impl Fn(&Tid, &Tid) -> bool) -> bool {
     let (Some(m), Some(rc)) = (st.ix.commits.get(c), st.ix.held.grant_commit(c)) else { return false };
-    let tl = st.timelines().verdicts(c);
+    let tl = st.perm().verdicts(c);
     (0u32..).zip(&rc.ops).any(|(i, op)| {
         // its path ends at the actor whose grant it lowers
         let ends_at = crate::apply::validity::stated(&m.header, &m.view, &op.target).map(|(along, ..)| along.last().copied().unwrap_or(m.header.author));
         let of_itself = match op.actor {
-            Actor::Thing(t) => ends_at == Some(t) && op.target != t,
+            t => ends_at == Some(t) && op.target != t,
             Actor::Key(k) => op.target == m.header.author && crate::apply::validity::signing_key(st, &m.view) == k,
         };
         let gone = op.grant.is_none_or(|g| g.role < Role::Read);

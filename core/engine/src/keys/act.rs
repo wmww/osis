@@ -8,7 +8,7 @@ use crate::engine::{Engine, Mutation, State, Tx};
 use crate::error::{Error, Result};
 use crate::flows::Done;
 use osis_base::memo::{Effects, Verdicts};
-use osis_base::{Actor, ActorKeys, CommitId, CreationRecord, KeyActorId, KeyId, Role, Tid};
+use osis_base::{Tid, ActorKeys, CommitId, CreationRecord, KeyActorId, KeyId, Role};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_keys::{Counts, Earlier, Found, Ground, KeyWriter, Made, Readers, Ring, Rotation, Said, ThingKeys, World};
 use osis_schema::Codec;
@@ -142,7 +142,7 @@ impl KeyWrite {
     fn at(st: &State, t: Tid, change: impl FnOnce(&mut Readers), ends: &BTreeSet<Ground>) -> KeyWrite {
         let mut readers = Readers::clone(&st.key_readers(&t));
         change(&mut readers);
-        let world = st.key_world(readers.keys().filter_map(Actor::thing).chain([t]).chain(st.mint_admin(&t)), |x| st.thing_keys(x));
+        let world = st.key_world(readers.keys().copied().chain([t]).chain(st.mint_admin(&t)), |x| st.thing_keys(x));
         let earlier = st.earlier_keys(&t, &st.thing_keys(&t));
         let allowed = earlier.iter().filter(|k| st.may_carry(&t, k, ends)).copied().collect();
         let closed = st.closed_readers(&t);
@@ -183,7 +183,7 @@ impl KeyWrite {
     }
 
     /// Seals to `actor` every tip held that has no seal to it, its floor permitting.
-    pub(crate) fn seal_at_tips(&mut self, tx: &mut Tx<'_>, actor: &Actor) -> Result<()> {
+    pub(crate) fn seal_at_tips(&mut self, tx: &mut Tx<'_>, actor: &Tid) -> Result<()> {
         let floor = self.readers.get(actor).copied().unwrap_or(0);
         let sealed = |k: &KeyId| self.world.get(&self.thing).is_some_and(|t| t.sealed(k, actor));
         let seals: Vec<_> = osis_keys::granted(&self.world, &self.thing, actor, floor, |k| self.ring.holds(&self.thing, k)).into_iter().filter(|s| !sealed(&s.key)).collect();

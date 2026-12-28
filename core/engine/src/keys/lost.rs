@@ -7,7 +7,7 @@ use crate::engine::facts::Fact;
 use crate::engine::maps::JMap;
 use crate::engine::{Engine, State, Tx};
 use crate::error::Result;
-use osis_base::{Actor, KeyId, Role, Tid};
+use osis_base::{Tid, KeyId, Role};
 use osis_perm::{At, Point};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,7 +16,7 @@ pub struct Retained(());
 
 impl Fact for Retained {
     const PREFIX: &'static [u8] = b"K/";
-    type Map = JMap<Tid, BTreeSet<Actor>>;
+    type Map = JMap<Tid, BTreeSet<Tid>>;
     type By = ();
 }
 
@@ -42,7 +42,7 @@ impl State {
     /// loses no role, its release drops it.
     fn role_given(&self, a: &Tid) -> Option<Role> {
         let roles = if self.fork_pending(a) { self.roles_may(a) } else { self.roles_in(a) };
-        self.key_actors().map(|k| Actor::Key(k.id())).chain([Actor::PUBLIC]).filter_map(|x| roles.get(&x).copied()).max()
+        self.key_actors().map(|k| Actor::Key(k.id())).chain([Tid::PUBLIC]).filter_map(|x| roles.get(&x).copied()).max()
     }
 
     /// The loss of read on `a`, while this node holds keys or content of it.
@@ -61,11 +61,11 @@ impl State {
     /// of an actor it administers, last changed by a self-revoke. One another ended makes the loss
     /// another's, though the node left by another way itself first.
     fn left_itself(&self, a: &Tid) -> bool {
-        let administers = |x: &Actor| self.acts_as(x) || x.thing().is_some_and(|t| self.own_role(&t) == Some(Role::Admin));
+        let administers = |x: &Tid| self.acts_as(x) || x.thing().is_some_and(|t| self.own_role(&t) == Some(Role::Admin));
         let (mut seen, mut go, mut left) = (BTreeSet::from([*a]), vec![*a], false);
         while let Some(x) = go.pop() {
-            go.extend(self.mint_admin(&x).filter(|m| !administers(&Actor::Thing(*m)) && seen.insert(*m)));
-            let Some(tl) = self.timelines().get(&x) else { continue };
+            go.extend(self.mint_admin(&x).filter(|m| !administers(m) && seen.insert(*m)));
+            let Some(tl) = self.perm().get(&x) else { continue };
             for h in self.ix.held.actors_of(&x) {
                 if !administers(h) {
                     go.extend(h.thing().filter(|t| !t.is_public() && seen.insert(*t)));
@@ -82,16 +82,16 @@ impl State {
 
     /// `a` and every thing a role on it comes through, by any grant ever held there.
     fn reaching(&self, a: &Tid) -> BTreeSet<Tid> {
-        self.ix.held.upstream(Actor::Thing(*a)).iter().filter_map(Actor::thing).collect()
+        self.ix.held.upstream(*a).iter().copied().collect()
     }
 
     /// Whether this node acts as `m`, or reads the thing it is.
-    pub(crate) fn has(&self, m: &Actor) -> bool {
-        *m == Actor::PUBLIC || self.acts_as(m) || m.thing().is_some_and(|t| self.role_given(&t) >= Some(Role::Read))
+    pub(crate) fn has(&self, m: &Tid) -> bool {
+        *m == Tid::PUBLIC || self.acts_as(m) || m.thing().is_some_and(|t| self.role_given(&t) >= Some(Role::Read))
     }
 
     /// The ways to `a` the timeline shows.
-    fn ways(&self, a: &Tid) -> BTreeMap<Actor, Way> {
+    fn ways(&self, a: &Tid) -> BTreeMap<Tid, Way> {
         let ended = self.ended_on(a).into_iter().filter(|(_, (_, _, r))| *r >= Role::Read).map(|(m, (retains, end, _))| (m, Way { retains, end }));
         let standing = self.grants_now(a).into_iter().filter(|(_, g)| g.role >= Role::Read).map(|(m, _)| (m, Way { retains: true, end: None }));
         ended.chain(standing).collect()
@@ -102,25 +102,25 @@ impl State {
     /// retain, read through just before. The least such set, so copies never keep each other.
     ///
     /// An actor lost too, and not acted on yet, is judged with them: whichever goes first, the copies are the same.
-    fn copies(&self, of: &BTreeSet<Tid>) -> BTreeMap<Tid, BTreeSet<Actor>> {
-        let mut ways: BTreeMap<Tid, BTreeMap<Actor, Way>> = BTreeMap::new();
+    fn copies(&self, of: &BTreeSet<Tid>) -> BTreeMap<Tid, BTreeSet<Tid>> {
+        let mut ways: BTreeMap<Tid, BTreeMap<Tid, Way>> = BTreeMap::new();
         let mut go: Vec<Tid> = of.iter().copied().collect();
         while let Some(a) = go.pop() {
             if let std::collections::btree_map::Entry::Vacant(e) = ways.entry(a) {
                 let to = e.insert(self.ways(&a));
-                go.extend(to.keys().filter_map(Actor::thing).filter(|m| self.ix.kept.contains_key(m) || self.loss(m).is_some()));
+                go.extend(to.keys().copied().filter(|m| self.ix.kept.contains_key(m) || self.loss(m).is_some()));
             }
         }
-        let read_then = |m: &Actor, end: Option<Point>| {
+        let read_then = |m: &Tid, end: Option<Point>| {
             let (Some(p), Some(t)) = (end, m.thing()) else { return true };
-            self.acts_as(m) || self.timelines().on(&t).is_some() && self.key_actors().any(|k| self.timelines().role(&Actor::Key(k.id()), &t, At::before(p)) >= Some(Role::Read))
+            self.acts_as(m) || self.perm().on(&t).is_some() && self.key_actors().any(|k| self.perm().role(&Actor::Key(k.id()), &t, At::before(p)) >= Some(Role::Read))
         };
-        let mut kept: BTreeMap<Tid, BTreeSet<Actor>> = BTreeMap::new();
+        let mut kept: BTreeMap<Tid, BTreeSet<Tid>> = BTreeMap::new();
         loop {
             let mut grew = false;
             for (a, ways) in &ways {
-                let has = |m: &Actor| self.has(m) || m.thing().is_some_and(|t| kept.contains_key(&t));
-                let via: BTreeSet<Actor> = ways.iter().filter(|(m, w)| w.retains && has(m) && read_then(m, w.end)).map(|x| *x.0).collect();
+                let has = |m: &Tid| self.has(m) || m.thing().is_some_and(|t| kept.contains_key(&t));
+                let via: BTreeSet<Tid> = ways.iter().filter(|(m, w)| w.retains && has(m) && read_then(m, w.end)).map(|x| *x.0).collect();
                 if !via.is_empty() && kept.get(a) != Some(&via) {
                     kept.insert(*a, via);
                     grew = true;

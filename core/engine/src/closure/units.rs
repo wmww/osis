@@ -10,7 +10,7 @@ use crate::engine::{Engine, State};
 use crate::error::Result;
 use crate::sync::{Holding, Unit};
 use osis_base::memo::{Effects, Feed, Stamped, StampedSet, Unrecorded};
-use osis_base::{Actor, CommitId, Tid};
+use osis_base::{Tid, CommitId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -44,8 +44,8 @@ impl State {
 
     /// The things `t` reaches in one step.
     pub(crate) fn reaches(&self, t: &Tid) -> BTreeSet<Tid> {
-        let granted = self.timelines().on(t).map(|on| on.ever_granted()).unwrap_or_default();
-        granted.iter().filter_map(Actor::thing).chain(self.mint_admin(t)).chain(self.pending_gives(t).filter(|x| x.0 == *t).map(|x| x.1)).filter(|m| m != t && self.may_have_unit(m)).collect()
+        let granted = self.perm().on(t).map(|on| on.ever_granted()).unwrap_or_default();
+        granted.iter().copied().chain(self.mint_admin(t)).chain(self.pending_gives(t).filter(|x| x.0 == *t).map(|x| x.1)).filter(|m| m != t && self.may_have_unit(m)).collect()
     }
 
     /// Whether a thing this node holds or wants reaches `m`, so its permissions unit is in the sync set: a wanted

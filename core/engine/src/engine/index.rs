@@ -308,14 +308,14 @@ fn write(tx: &mut Tx<'_>, all: bool) -> Result<()> {
     Ok(())
 }
 
-/// `Core::update_timelines` at open: the walk over every held commit, read from the loaded
+/// `Core::update_perm` at open: the walk over every held commit, read from the loaded
 /// index (the timeline is derived state, built again at each open).
 pub(crate) fn update_timelines_loaded(tx: &mut Tx<'_>) -> Result<()> {
     let ids: Vec<CommitId> = tx.core.ix.commits.keys().copied().collect();
     for id in ids {
         tx.core.ix.held.touch_commit(id);
     }
-    tx.core.update_timelines();
+    tx.core.update_perm();
     Ok(())
 }
 
@@ -429,7 +429,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
         super::edits::load_original(tx.core, k, x);
     }
     for (k, v) in scan::<Tid>(tx, RETENTION)? {
-        for (p, s) in dec::<Vec<(osis_perm::Point, std::sync::Arc<osis_schema::core_types::RetentionSetting>)>>(&v)? {
+        for (p, s) in dec::<Vec<(crate::engine::Point, std::sync::Arc<osis_schema::core_types::RetentionSetting>)>>(&v)? {
             crate::apply::validity::hold_setting(tx.core, k, p, s);
         }
     }

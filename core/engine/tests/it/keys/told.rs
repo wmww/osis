@@ -24,7 +24,7 @@ impl World {
 
 /// #0 makes `t` a key it seals to `to` alone; what it adds since is held back.
 fn sealed_to(w: &mut World, t: &str, to: &[&str]) {
-    let actors: Vec<Actor> = to.iter().map(|a| w.actor(a)).collect();
+    let actors: Vec<Tid> = to.iter().map(|a| w.actor(a)).collect();
     let tid = w.things[t];
     w.nodes[0].engine.rotate_sealing_only(&tid, &actors).unwrap();
     let before = w.made.len();

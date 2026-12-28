@@ -39,7 +39,7 @@ impl Engine {
             }
             go.extend(self.core.created(&x).and_then(|r| r.actor().thing()));
             go.extend(roles.iter().filter(|(h, _)| h.things().contains(&x)).map(|(h, _)| h.author));
-            go.extend(self.core.ix.held.actors_of(&x).filter_map(osis_base::Actor::thing));
+            go.extend(self.core.ix.held.actors_of(&x).copied());
         }
         let on = roles.into_iter().filter(|(h, _)| h.things().iter().any(|t| of.contains(t)));
         on.map(|(_, c)| self.shown(&[c].into())).collect()
@@ -173,7 +173,7 @@ impl Engine {
 
     /// Rotates `t` as a hostile writer would: the new key sealed to those of `sealed` alone.
     #[doc(hidden)]
-    pub fn rotate_sealing_only(&mut self, t: &Tid, sealed: &[osis_base::Actor]) -> Result<()> {
+    pub fn rotate_sealing_only(&mut self, t: &Tid, sealed: &[osis_base::Tid]) -> Result<()> {
         let (t, sealed) = (*t, sealed.to_vec());
         self.run(|tx| {
             let mut w = crate::keys::act::KeyWrite::new(&tx.core.st, t, |r| r.retain(|a, _| sealed.contains(a)));
@@ -207,7 +207,7 @@ impl Engine {
     /// Whether an act is undecided with nothing trusted (spec/validity.md §5.3).
     #[doc(hidden)]
     pub fn unsettled(&self) -> bool {
-        self.core.timelines().unsettled().is_some()
+        self.core.perm().unsettled().is_some()
     }
 
     /// `State::fork_pending`.
@@ -243,7 +243,7 @@ impl Engine {
     /// Whether the path `by` states to `t` gives write in this node's own reading.
     #[doc(hidden)]
     pub fn writes_along(&self, t: &Tid, by: &osis_blob::Along) -> bool {
-        self.core.along_hops(by, t).is_some_and(|hops| hops.iter().all(|h| self.core.writes_by(osis_perm::paths::Side::Own, h)))
+        self.core.along_hops(by, t).is_some_and(|hops| hops.iter().all(|h| self.core.writes_by(osis_perm::Side::Own, h)))
     }
 
     /// Whether key `k` of `t` counts in this node's reading, or is derived.
@@ -266,13 +266,13 @@ impl Engine {
 
     /// Grants as thing `author`, by a key held for it (a link's), which no flow does with a grant of its choosing.
     #[doc(hidden)]
-    pub fn grant_as(&mut self, author: Tid, target: Tid, actor: osis_base::Actor, grant: &osis_schema::core_types::Grant) -> Result<crate::flows::Done> {
+    pub fn grant_as(&mut self, author: Tid, target: Tid, actor: osis_base::Tid, grant: &osis_schema::core_types::Grant) -> Result<crate::flows::Done> {
         self.grant_signed_then(Some(author), target, actor, grant, crate::flows::grants::History::All, |_| Ok(()))
     }
 
     /// Revokes the grants of `actors` on `t`, all in one commit.
     #[doc(hidden)]
-    pub fn revoke_all(&mut self, t: &Tid, actors: &[osis_base::Actor]) -> Result<crate::flows::Done> {
+    pub fn revoke_all(&mut self, t: &Tid, actors: &[osis_base::Tid]) -> Result<crate::flows::Done> {
         let (first, others) = actors.split_first().ok_or(Error::Misuse("nobody"))?;
         self.revoke_signed_then(None, t, &crate::flows::grants::Lowering { actor: *first, new: None, retain: None }, others, |_| Ok(()))
     }
@@ -280,7 +280,7 @@ impl Engine {
     /// Signs a role commit on `t` as a hostile node would, with the list `list` where it has one: its `roles.0` writes `grants`,
     /// a revoke ending an entry no commit made, and its header says `retains` retain.
     #[doc(hidden)]
-    pub fn sign_role(&mut self, t: &Tid, list: Option<&[CommitId]>, grants: &[(osis_base::Actor, Option<osis_schema::core_types::Grant>)], retains: &[osis_base::Actor]) -> Result<Option<CommitId>> {
+    pub fn sign_role(&mut self, t: &Tid, list: Option<&[CommitId]>, grants: &[(osis_base::Tid, Option<osis_schema::core_types::Grant>)], retains: &[osis_base::Tid]) -> Result<Option<CommitId>> {
         let mut m = crate::Mutation::new();
         let dot = osis_crdt::Dot::new(osis_crdt::Source::commit(CommitId([9; 32])), 1);
         for (a, g) in grants {
@@ -298,7 +298,7 @@ impl Engine {
 
     /// Signs a role commit on `t` granting `actor` `grant` along `path`, whatever gives it, as a hostile writer.
     #[doc(hidden)]
-    pub fn grant_along(&mut self, t: &Tid, actor: osis_base::Actor, grant: &osis_schema::core_types::Grant, path: osis_commit::Path) -> Result<Option<CommitId>> {
+    pub fn grant_along(&mut self, t: &Tid, actor: osis_base::Tid, grant: &osis_schema::core_types::Grant, path: osis_commit::Path) -> Result<Option<CommitId>> {
         let mut m = crate::Mutation::new();
         crate::flows::put_grant(&mut m, *t, actor, grant)?;
         m.path = Some(path);
@@ -529,7 +529,7 @@ impl Engine {
     /// Whether a grant write of commit `c` on `t` applies in the settled walk (tests).
     #[doc(hidden)]
     pub fn grant_write_applied(&self, t: &Tid, c: &CommitId) -> bool {
-        self.core.timelines().get(t).is_some_and(|tl| tl.held_on(*t).any(|(w, mc, _)| mc.id == *c && tl.is_applied(&w)))
+        self.core.perm().get(t).is_some_and(|tl| tl.held_on(*t).any(|(w, mc, _)| mc.id == *c && tl.is_applied(&w)))
     }
 
     /// The first held commit whose flags differ from what judging it now gives (tests: after an
@@ -558,7 +558,7 @@ fn commit_digest(m: &super::Meta) -> (CommitDigest, (&osis_base::Time, &crate::e
 /// The role timelines' verdicts `Core::perm_digest` shows: per held thing its grants (`None`: no
 /// timeline), then every applied grant write and every held one not applied, and the keyless
 /// grants.
-type PermParts = (Vec<(Tid, Option<BTreeMap<osis_base::Actor, osis_perm::Grant>>)>, BTreeSet<osis_perm::WriteId>, BTreeSet<osis_perm::WriteId>);
+type PermParts = (Vec<(Tid, Option<BTreeMap<osis_base::Tid, osis_perm::Grant>>)>, BTreeSet<osis_perm::WriteId>, BTreeSet<osis_perm::WriteId>);
 
 impl super::Core {
     /// `Engine::index_digest`.
@@ -623,7 +623,7 @@ impl super::Core {
         tables.standing().into_iter().filter(|(n, _)| *n != "redeliver").for_each(|(n, of)| put(n, of.into_iter().filter(|x| acts(n, &x.1)).collect()));
         put("pend", pend.as_ref().map(|t| t.standing()).unwrap_or_default());
         put("keys owed", duties.standing());
-        put("trusted", st.timelines.answers().iter().map(|w| (format!("{w:?}"), String::new())).collect());
+        put("trusted", st.perm.answers().iter().map(|w| (format!("{w:?}"), String::new())).collect());
         put("schemas", st.schemas.iter().map(|(k, _)| (k.clone(), String::new())).collect());
         out
     }
@@ -657,13 +657,13 @@ impl super::Core {
         let held = &self.ix.held;
         // from scratch: one update over every held commit and record, under the same trust set
         let full = from_scratch.then(|| {
-            let mut tl = self.timelines().emptied();
+            let mut tl = self.perm().emptied();
             let commits: BTreeSet<CommitId> = self.ix.commits.keys().copied().collect();
             let things: BTreeSet<Tid> = held.all_things().into_iter().collect();
             tl.update(self, &commits, &things);
             tl
         });
-        let get = |t: &Tid| full.as_ref().or_else(|| self.timelines().get(t));
+        let get = |t: &Tid| full.as_ref().or_else(|| self.perm().get(t));
         let (mut grants, mut applied, mut dropped) = (Vec::new(), BTreeSet::new(), BTreeSet::new());
         for t in held.all_things() {
             let Some(tl) = get(&t) else {

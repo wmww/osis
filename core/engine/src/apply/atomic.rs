@@ -483,7 +483,7 @@ pub(crate) fn learn_record(tx: &mut Tx<'_>, rec: CreationRecord) -> Result<bool>
     let key = [records::CREATED, t.as_bytes()].concat();
     tx.txn.put_local(&key, &osis_base::encode(&rec.to_value()), Shred::No)?;
     tx.core.ix.held.create(rec);
-    tx.core.update_timelines();
+    tx.core.update_perm();
     // judged once the pass that brought it ends (`retention::needed`)
     tx.core.note_brought(t);
     tx.core.note_arrived(t);
@@ -509,7 +509,7 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     let read = super::PartsRead::of(&h, &parts.whole);
     if h.kind.is_role() {
         validity::hold_role_commit(tx.core, &view, &id, read.perm());
-        tx.core.update_timelines();
+        tx.core.update_perm();
         held_changed = true;
     }
 
@@ -522,12 +522,12 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
             tx.core.ix.void.put(Void(()), *c, ());
             tx.core.ix.held.touch_commit(*c);
         }
-        tx.core.update_timelines();
+        tx.core.update_perm();
         tx.core.events.notify(crate::Note::refused(osis_schema::core_types::Refusal::DoubleSigned, Some(h.author), Vec::new(), Some(id), ""), tx.core.mono);
     }
     filing::index_commit(tx.core, &id, &view);
     validity::note_role_parts(tx.core, &h, &id, &parts.whole);
-    tx.core.update_timelines();
+    tx.core.update_perm();
     let valid = validity::parts_valid(tx.core, &h, &view, &id);
     let missing: BTreeSet<usize> = (0..h.aspects.len()).filter(|ai| !parts.has(*ai)).collect();
     let hold = (0..h.aspects.len()).map(|ai| if missing.contains(&ai) { Hold::Missing(Missing::Plain) } else { Hold::Body }).collect();
@@ -645,7 +645,7 @@ fn pend_again(tx: &mut Tx<'_>, judged: &BTreeSet<CommitId>) -> Result<()> {
         super::carriers::forget(tx, id)?;
         super::unindex_unreceived(tx, id)?;
         // the next is judged by what is held then
-        tx.core.update_timelines();
+        tx.core.update_perm();
     }
     Ok(())
 }
@@ -703,7 +703,7 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
 
 /// The late parts of role commit `id` judged on arrival (`meta` updated).
 fn judge_late(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &Parts, meta: &mut Meta) {
-    tx.core.update_timelines();
+    tx.core.update_perm();
     let mut flipped = false;
     for ai in parts.ais() {
         let v = validity::part_valid(tx.core, h, &meta.view, id, ai);

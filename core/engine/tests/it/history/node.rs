@@ -204,7 +204,7 @@ impl Played {
         b.iter().flat_map(|b| b.header.aspects.iter().map(|a| a.tid)).collect()
     }
 
-    fn actor(&self, a: &osis_base::Actor) -> String {
+    fn actor(&self, a: &osis_base::Tid) -> String {
         a.thing().map_or_else(|| format!("{a:?}"), |t| self.name(&t))
     }
 

@@ -43,7 +43,7 @@ pub(crate) mod destroy;
 pub(crate) mod drops;
 pub(crate) mod needed;
 /// A request's point in a `Goes` (`ts`, author, commit ID).
-pub use osis_perm::Point;
+pub use crate::engine::Point;
 pub(crate) mod forget;
 pub mod freed;
 pub(crate) mod memory;
@@ -256,7 +256,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     crate::apply::forget_snapshot(tx.core, &a.tid, &a.ak, c);
     if osis_schema::core_types::is_role_aspect(a.ak.as_str()) {
         crate::apply::unjudge_part(tx.core, c, ai);
-        tx.core.update_timelines();
+        tx.core.update_perm();
     }
     // the one path (notes/engine-validity.md, Flips against dropped data): the aspect is rebuilt from what is
     // held now, shredded (every local copy of the body goes,

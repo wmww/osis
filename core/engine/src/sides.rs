@@ -7,8 +7,8 @@ use crate::engine::{records, Core, State, Tx};
 use crate::error::{Error, Result};
 use crate::events::Origin;
 use osis_base::memo::Memo;
-use osis_base::{Actor, CommitId, Role, Tid, Value, Weak};
-use osis_perm::paths::{Commit, GrantWrite, Part, PartKind, Side};
+use osis_base::{Tid, CommitId, Role, Value, Weak};
+use osis_perm::{Commit, GrantWrite, Part, PartKind, Side};
 use osis_perm::{At, WriteId};
 use osis_schema::core_types::ForkFound;
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,7 +19,7 @@ shared
 /// What is derived of the forks held.
 pub(crate) struct Views {
     /// `State::roles_may`.
-    roles: Memo<Tid, Arc<BTreeMap<Actor, Role>>> = "roles on some side",
+    roles: Memo<Tid, Arc<BTreeMap<Tid, Role>>> = "roles on some side",
     /// The things this node holds pending (`State::fork_pending`).
     pending: Memo<(), Arc<BTreeSet<Tid>>> = "fork pending",
 }
@@ -32,11 +32,11 @@ pub struct Taking {
     pub thing: Tid,
     pub author: Tid,
     /// Whom it takes a grant from; none for a close.
-    pub actor: Option<Actor>,
+    pub actor: Option<Tid>,
     /// It stands here: the node trusts it.
     pub stands: bool,
     /// Who would hold a grant on `thing` were it chosen, with its role.
-    pub roles: BTreeMap<Actor, Role>,
+    pub roles: BTreeMap<Tid, Role>,
 }
 
 /// What this node keeps on disk of its trust set, and what it told its user.
@@ -57,13 +57,13 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
         answers.extend(kept.into_iter().map(|(c, i)| WriteId(c, i)));
     }
     tx.core.trusted.answers = Arc::new(answers.clone());
-    tx.core.timelines_mut().change(|t| t.resume(answers));
+    tx.core.perm_mut().change(|t| t.resume(answers));
     Ok(())
 }
 
 /// Writes the record where what must be kept moved.
 pub(crate) fn persist(tx: &mut Tx<'_>) -> Result<()> {
-    let now = tx.core.timelines.answers();
+    let now = tx.core.perm.answers();
     if now == *tx.core.trusted.answers {
         return Ok(());
     }
@@ -82,21 +82,21 @@ pub(crate) fn persist(tx: &mut Tx<'_>) -> Result<()> {
 /// Invariant: only `apply::apply_local` (a commit this engine built) gives `Local`, kept in the commit's record: a copy
 /// reaching it from outside is another party's.
 pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
-    let paths = core.timelines.paths();
+    let paths = core.perm.paths();
     if paths.resuming() {
         return;
     }
     for id in c.fresh.iter().filter(|s| core.ix.commits.get(s).is_some_and(|m| m.origin == Origin::Local)).copied().collect::<Vec<_>>() {
-        let picks = core.timelines.paths().takings(&id);
-        if picks.iter().any(|w| core.timelines.paths().taken(w) == Some(false)) {
+        let picks = core.perm.paths().takings(&id);
+        if picks.iter().any(|w| core.perm.paths().taken(w) == Some(false)) {
             choose(core, &picks);
         }
     }
 }
 
 fn choose(core: &mut Core, picks: &BTreeSet<WriteId>) {
-    let changed = core.timelines_mut().change(|t| t.choose(picks));
-    core.timelines_changed(changed);
+    let changed = core.perm_mut().change(|t| t.choose(picks));
+    core.perm_changed(changed);
 }
 
 /// Chooses the takings `picks` as one input move: every judgement letting a part in is judged again in this transaction
@@ -110,41 +110,41 @@ impl Core {
     /// All this node held is given again: it trusts what stands, before anything that waited is taken in (that is new to
     /// it), and tells of no fork it held.
     pub(crate) fn resumed(&mut self) {
-        self.timelines_mut().trust_what_stands();
-        self.trusted.told = self.timelines.paths().open_forks().iter().flatten().copied().collect();
+        self.perm_mut().trust_what_stands();
+        self.trusted.told = self.perm.paths().open_forks().iter().flatten().copied().collect();
     }
 
     /// The end of a batch (spec/validity.md §5.1): this node trusts the takings that stand, and tells of each taking come
     /// into an open fork on what it shows. Whether the record is to be written again.
     pub(crate) fn batch_ends(&mut self) -> bool {
-        self.timelines_mut().trust_what_stands();
-        let open: BTreeSet<WriteId> = self.timelines.paths().open_forks().iter().filter(|f| self.shows(f)).flatten().copied().collect();
+        self.perm_mut().trust_what_stands();
+        let open: BTreeSet<WriteId> = self.perm.paths().open_forks().iter().filter(|f| self.shows(f)).flatten().copied().collect();
         for w in open.iter().filter(|w| !self.trusted.told.contains(w)) {
-            if let Some((author, actor, thing)) = self.timelines.taking(w) {
+            if let Some((author, actor, thing)) = self.perm.taking(w) {
                 let n = crate::Note::fork(ForkFound { thing: Weak(thing), author: Weak(author), actor, commit: w.0 });
                 self.events.notify(n, self.mono);
             }
         }
         self.trusted.told = open;
         self.events.flush();
-        self.timelines.answers() != *self.trusted.answers
+        self.perm.answers() != *self.trusted.answers
     }
 }
 
 impl State {
     /// The role every actor may have on `a` now (spec/validity.md §5.3): what a store answers by.
-    pub(crate) fn roles_may(&self, a: &Tid) -> Arc<BTreeMap<Actor, Role>> {
-        if self.timelines().unsettled().is_none() {
+    pub(crate) fn roles_may(&self, a: &Tid) -> Arc<BTreeMap<Tid, Role>> {
+        if self.perm().unsettled().is_none() {
             return self.roles_in(a);
         }
         self.fork_views.roles.get(a, || {
-            self.time.at(|now| self.timelines().unsettled().map_or((Arc::default(), 0..u64::MAX), |tl| tl.roles_on_now(a, crate::flows::ts_at(now), Side::May)))
+            self.time.at(|now| self.perm().unsettled().map_or((Arc::default(), 0..u64::MAX), |tl| tl.roles_on_now(a, crate::flows::ts_at(now), Side::May)))
         })
     }
 
     /// `actor`'s grant on `t` now, read as `side`.
-    pub(crate) fn grant_by(&self, side: Side, t: &Tid, actor: &Actor) -> Option<osis_perm::Grant> {
-        match self.timelines().unsettled().filter(|_| side != Side::Own) {
+    pub(crate) fn grant_by(&self, side: Side, t: &Tid, actor: &Tid) -> Option<osis_perm::Grant> {
+        match self.perm().unsettled().filter(|_| side != Side::Own) {
             None => self.grant_held(t, actor),
             Some(tl) => tl.grant_as(actor, t, side).filter(|_| !self.expired(actor)),
         }
@@ -153,7 +153,7 @@ impl State {
     /// Whether this node holds `a` pending (spec/validity.md §5.4). It keeps `a` as one kept in a blind store
     /// (`closure::class_of`), writes nothing there (`write::check_role`, `State::node_role`) and the API reads nothing of it.
     pub fn fork_pending(&self, a: &Tid) -> bool {
-        if self.timelines().unsettled().is_none() {
+        if self.perm().unsettled().is_none() {
             return false;
         }
         self.fork_views.pending.get(&(), || {
@@ -161,11 +161,11 @@ impl State {
             // key actors' grants, as any admin of a forked thing may give them one there
             let own = |t: &Tid| *t == self.tid() || self.followed.link_actors().any(|k| k == t);
             let mut out = BTreeSet::new();
-            let mut stack: Vec<Tid> = self.timelines().unsettled().map(|tl| tl.paths().undecided()).unwrap_or_default().into_iter().filter(|t| self.shows_fork(t)).collect();
+            let mut stack: Vec<Tid> = self.perm().unsettled().map(|tl| tl.paths().undecided()).unwrap_or_default().into_iter().filter(|t| self.shows_fork(t)).collect();
             while let Some(x) = stack.pop() {
                 if !own(&x) && out.insert(x) {
                     let next: Vec<Tid> = self.ix.held.mint_admin_of(&x).chain(self.ix.held.named_on(&x)).copied().collect();
-                    stack.extend(next.into_iter().filter(|y| !out.contains(y) && self.roles_may(y).contains_key(&Actor::Thing(x))));
+                    stack.extend(next.into_iter().filter(|y| !out.contains(y) && self.roles_may(y).contains_key(&x)));
                 }
             }
             Arc::new(out)
@@ -178,14 +178,14 @@ impl State {
     }
 
     fn shows(&self, fork: &BTreeSet<WriteId>) -> bool {
-        fork.iter().filter_map(|w| self.timelines().taking(w)).any(|(_, _, t)| self.shows_fork(&t))
+        fork.iter().filter_map(|w| self.perm().taking(w)).any(|(_, _, t)| self.shows_fork(&t))
     }
 
     /// The forks held, those open and those its trust settled, each its takings; at most `max` takings, and how many are
     /// left out. `shown`: those on what this node shows alone. Whoever signs any number hides nobody else's: each author's first comes before
     /// anyone's second.
     fn forks(&self, max: usize, shown: bool) -> (Vec<Vec<Taking>>, usize) {
-        let forks = self.timelines().forks();
+        let forks = self.perm().forks();
         let ts = crate::flows::ts_at(self.time.now());
         let (mut left, mut over, mut out) = (max, 0, Vec::new());
         for f in forks.open.into_iter().chain(forks.settled).filter(|f| !shown || self.shows(f)) {
@@ -194,17 +194,17 @@ impl State {
             let mut of = BTreeMap::new();
             let mut seen = BTreeSet::new();
             for w in &f {
-                let Some((author, actor, thing)) = self.timelines().taking(w) else { continue };
+                let Some((author, actor, thing)) = self.perm().taking(w) else { continue };
                 if !seen.insert((w.0, actor)) {
                     continue;
                 }
                 let n = nth.entry(author).or_default();
-                of.insert((*n, w.0, actor), (author, thing, self.timelines().paths().taken(w) == Some(true)));
+                of.insert((*n, w.0, actor), (author, thing, self.perm().paths().taken(w) == Some(true)));
                 *n += 1;
             }
             over += of.len().saturating_sub(left);
             let listed: Vec<Taking> = of.into_iter().take(left).map(|((_, commit, actor), (author, thing, stands))| {
-                let mut on: osis_perm::Timeline = (**self.timelines()).clone();
+                let mut on: osis_perm::Timeline = (**self.perm()).clone();
                 on.choose(&on.takings_from(&commit, actor));
                 let roles = on.grants(&thing, At::now(ts)).into_iter().map(|(a, g)| (a, g.role)).collect();
                 Taking { commit, thing, author, actor, stands, roles }
@@ -236,8 +236,8 @@ impl crate::engine::Engine {
 
     /// Chooses the taking from `actor` (none: the close) in `commit`, one of a fork held (spec/validity.md §5.2);
     /// `UnknownCommit` where there is none.
-    pub fn choose(&mut self, commit: CommitId, actor: Option<Actor>) -> Result<()> {
-        let tl = self.core.timelines();
+    pub fn choose(&mut self, commit: CommitId, actor: Option<Tid>) -> Result<()> {
+        let tl = self.core.perm();
         let picks = tl.takings_from(&commit, actor);
         let forks = tl.forks();
         if !forks.open.iter().chain(&forks.settled).any(|f| !f.is_disjoint(&picks)) {
@@ -253,14 +253,14 @@ impl crate::engine::Engine {
     /// and would leave whoever stood on this node's side with none.
     fn give_way(&mut self, picks: &BTreeSet<WriteId>) -> Result<()> {
         let me = self.core.tid();
-        let tl = self.core.timelines();
+        let tl = self.core.perm();
         let forks = tl.forks();
         let Some(fork) = forks.open.iter().chain(&forks.settled).find(|f| !f.is_disjoint(picks)) else { return Ok(()) };
         let Some((_, Some(actor), target)) = picks.iter().find_map(|w| tl.taking(w)) else { return Ok(()) };
         let mine: Vec<(WriteId, osis_base::Ts)> = fork.iter().filter(|w| !picks.contains(*w)).filter_map(|w| Some((*w, self.core.ix.commits.get(&w.0).filter(|m| m.view.author == me)?.view.ts))).collect();
         let Some(ts) = mine.iter().map(|m| m.1).min().and_then(|t| osis_base::Ts::from_u64(t.to_u64().checked_sub(1)?)) else { return Ok(()) };
         // along the way to the actor, as any leave
-        let (Actor::Thing(a), Actor::Key(key)) = (actor, self.core.key_actor_of(None)?) else { return Ok(()) };
+        let (a, Actor::Key(key)) = (actor, self.core.key_actor_of(None)?) else { return Ok(()) };
         let Some((mut things, direct, _)) = crate::engine::write::path_with(&self.core, me, &|_| None, &a, osis_perm::Need::Role(Role::Admin), self.core.peek_ts()) else { return Ok(()) };
         things.extend((a != me).then_some(a));
         let kind = PartKind::Grant(GrantWrite { actor, value: None, list: None });

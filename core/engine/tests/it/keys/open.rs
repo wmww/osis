@@ -99,7 +99,7 @@ fn a_role_commit_that_never_could_have_applied_is_held_by_nobody() {
     let mut w = team();
     let m = w.things["M"];
     let [two, six] = ["#2", "#6"].map(|a| w.actor(a));
-    type Junk<'a> = (&'a str, usize, Vec<(Actor, Option<ct::Grant>)>);
+    type Junk<'a> = (&'a str, usize, Vec<(Tid, Option<ct::Grant>)>);
     let junk: [Junk; 5] = [
         ("a stranger's grant", 6, vec![(six, Some(grant(Read)))]),
         ("a stranger's leave", 6, vec![(six, None)]),
@@ -316,7 +316,7 @@ fn a_second_destruction_stands_once_the_first_falls() {
     let first = destroys(&mut w, 1);
     let second = destroys(&mut w, 2);
     let revoke = w.aside(0, |w| w.revokes(0, "M", "#1"));
-    let on_t = |w: &World, i: usize| w.nodes[i].engine.grants(&w.things["t"]).contains_key(&Actor::Thing(m));
+    let on_t = |w: &World, i: usize| w.nodes[i].engine.grants(&w.things["t"]).contains_key(&m);
     for i in [3, 4] {
         for p in &first {
             w.serves(i, p).unwrap();

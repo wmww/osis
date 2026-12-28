@@ -10,9 +10,9 @@ use crate::engine::records::{self, Rd};
 use crate::engine::judge::Judge;
 use crate::engine::{Core, State, Engine, Tx};
 use crate::error::{Error, Result};
-use osis_base::{Actor, Ak, CommitId, Tid, Ts};
+use osis_base::{Tid, Ak, CommitId, Ts};
 use osis_commit::{AspectEntry, Header, PurgeItem};
-use osis_perm::Point;
+use crate::engine::Point;
 use osis_store::Shred;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -156,7 +156,7 @@ fn view_of(core: &State, p: &Header, pc: &CommitId) -> Arc<crate::engine::View> 
 /// valid; a request's as the walk judges its item there along the path it states for
 /// the thing (`judge_request`: a point query over what is held, the request held yet or not; a
 /// writer checks its own before it applies, its split paths opened by the roles secrets it
-/// holds), read through the walk's verdicts on `pc` alone (`held::Timelines::verdicts`).
+/// holds), read through the walk's verdicts on `pc` alone (`held::Perms::verdicts`).
 pub(crate) fn grade(core: &State, p: &Header, pc: &CommitId, tid: &Tid, ak: &Ak) -> Grade {
     if core.ix.void.contains(pc) {
         return Grade::default();
@@ -164,13 +164,13 @@ pub(crate) fn grade(core: &State, p: &Header, pc: &CommitId, tid: &Tid, ak: &Ak)
     if p.kind.is_compaction() {
         let valid = core.ix.commits.get(pc).is_some_and(|m| m.aspect(tid, ak).is_some_and(|ai| m.valid_at(ai)));
         let at = osis_perm::At::before(Point { ts: p.ts, node: p.author, commit: *pc });
-        return if valid { Grade::of_role(core.timelines().role(&osis_base::Actor::Thing(p.author), tid, at)) } else { Grade::default() };
+        return if valid { Grade::of_role(core.perm().role(&p.author, tid, at)) } else { Grade::default() };
     }
     // its items on one (thing, aspect) are one request there: one path, one grade
     let Some(j) = p.purge.iter().position(|it| it.tid() == tid && it.ak() == ak) else { return Grade::default() };
     let view = view_of(core, p, pc);
     let reading = crate::apply::validity::reading_of(core, pc, p, &view).deltas();
-    match core.timelines().verdicts(pc).paths().judge_request(&reading, crate::apply::validity::request_part(p, j)) {
+    match core.perm().verdicts(pc).paths().judge_request(&reading, crate::apply::validity::request_part(p, j)) {
         Some(r) => Grade::of(r.admin, r.write),
         None => Grade::default(),
     }
@@ -228,7 +228,7 @@ pub(crate) fn stands(core: &State, p: &Header, pc: &CommitId, a: &AspectEntry, c
 /// inputs only widen it.
 fn authors_could(core: &crate::engine::State, p: &Header, tid: &Tid, f: &osis_crdt::Fact) -> bool {
     let held = &core.ix.held;
-    let in_set = |s: BTreeSet<Actor>, t: &Tid| s.contains(&Actor::Thing(*t));
+    let in_set = |s: BTreeSet<Tid>, t: &Tid| s.contains(t);
     let could = |who: &Tid| {
         in_set(held.ever_admins(tid), who)
             || (f.by.writer() && in_set(held.ever_writers(tid), who))
@@ -357,10 +357,10 @@ pub(crate) fn requests_resting_on(core: &Core, node: &Tid, things: &BTreeSet<Tid
     let mut reach: BTreeMap<Tid, bool> = BTreeMap::new();
     let mut out = Vec::new();
     for (pc, m) in core.ix.commits.iter().filter(|(_, m)| m.view.purges) {
-        if !(m.view.author == *node || writers.contains(&Actor::Thing(m.view.author))) {
+        if !(m.view.author == *node || writers.contains(&m.view.author)) {
             continue;
         }
-        let on = |t: &Tid| *reach.entry(*t).or_insert_with(|| things.contains(t) || core.ix.held.ever_writers(t).iter().filter_map(Actor::thing).any(|x| things.contains(&x)));
+        let on = |t: &Tid| *reach.entry(*t).or_insert_with(|| things.contains(t) || core.ix.held.ever_writers(t).iter().copied().any(|x| things.contains(&x)));
         if m.header.purge.iter().map(|i| *i.tid()).collect::<BTreeSet<_>>().iter().any(on) {
             out.push(*pc);
         }

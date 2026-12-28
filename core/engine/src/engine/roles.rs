@@ -2,7 +2,7 @@
 //! the role that gives it on each thing (spec/sync-set.md §2 The node's role).
 
 use super::State;
-use osis_base::{Actor, ActorKeys, CreationRecord, KeyActorId, Role, Tid};
+use osis_base::{Tid, ActorKeys, CreationRecord, KeyActorId, Role};
 use osis_crypto::{KeyActor, Secret32, SigningSecret, dedup_secret};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -30,9 +30,9 @@ impl State {
     }
 
     /// Whether the node acts as `a` itself: by its key actor, or as its node root.
-    pub(crate) fn acts_as(&self, a: &Actor) -> bool {
+    pub(crate) fn acts_as(&self, a: &Tid) -> bool {
         match a {
-            Actor::Thing(t) => *t == self.tid(),
+            t => *t == self.tid(),
             Actor::Key(k) => *k == self.id.actor().id() || self.link_actors.contains_key(k),
         }
     }
@@ -61,12 +61,12 @@ impl State {
 
     /// Every actor's effective role on `a` now (spec/permissions.md §1.7), read on the memo clock over the
     /// times no record closes an actor they depend on.
-    pub(crate) fn roles_in(&self, a: &Tid) -> Arc<BTreeMap<Actor, Role>> {
-        self.time.at(|now| self.timelines().roles_now(a, crate::flows::ts_at(now)))
+    pub(crate) fn roles_in(&self, a: &Tid) -> Arc<BTreeMap<Tid, Role>> {
+        self.time.at(|now| self.perm().roles_now(a, crate::flows::ts_at(now)))
     }
 
     /// Effective role of `who` on `tid` now.
-    pub fn role_now(&self, who: impl Into<Actor>, tid: &Tid) -> Option<Role> {
+    pub fn role_now(&self, who: Tid, tid: &Tid) -> Option<Role> {
         self.roles_in(tid).get(&who.into()).copied()
     }
 
@@ -78,16 +78,16 @@ impl State {
 
     /// The node's role on `a` (spec/sync-set.md §2 The node's role) where `roles` are had there: the best its key
     /// actors and the public hold, where `a`'s grants count.
-    pub(crate) fn role_here_by(&self, roles: &BTreeMap<Actor, Role>, a: &Tid) -> Option<Role> {
+    pub(crate) fn role_here_by(&self, roles: &BTreeMap<Tid, Role>, a: &Tid) -> Option<Role> {
         let own = self.key_actors().filter_map(|k| roles.get(&Actor::Key(k.id())).copied()).max().filter(|_| self.grants_count(a));
-        own.max(roles.get(&Actor::PUBLIC).copied())
+        own.max(roles.get(&Tid::PUBLIC).copied())
     }
 
     /// The node's role on `a`: by its own reading, and where that gives none, sync where it may have one, so a node
     /// that reads no side keeps serving every one. Of a thing pending on a fork, the best it may have
     /// (spec/validity.md §5.4).
     pub(crate) fn role_here(&self, a: &Tid) -> Option<Role> {
-        let may = || self.timelines().unsettled().and_then(|_| self.role_here_by(&self.roles_may(a), a));
+        let may = || self.perm().unsettled().and_then(|_| self.role_here_by(&self.roles_may(a), a));
         if self.fork_pending(a) {
             return may();
         }
@@ -123,7 +123,7 @@ impl State {
     /// Whether a closing part the walk applies closes `tid` (spec/permissions.md §1.5), or it was
     /// destroyed.
     pub(crate) fn closed(&self, tid: &Tid) -> bool {
-        self.timelines().closed(tid) || self.destroyed(tid)
+        self.perm().closed(tid) || self.destroyed(tid)
     }
 
     // ---- the role a writer may use ----
@@ -160,7 +160,7 @@ impl crate::Engine {
     /// thing it holds or whose permissions unit it syncs, so that its own comes here as it moves.
     pub fn grantable(&self, t: &Tid) -> bool {
         let shown = self.core.faults.shown.contains(t);
-        let comes = |st: &State| st.ix.closure.holds(t) || st.ix.held.named_on(*t).any(|x| (st.ix.closure.holds(x) || st.syncs_permissions(x)) && st.grant_now(x, &Actor::Thing(*t)).is_some());
+        let comes = |st: &State| st.ix.closure.holds(t) || st.ix.held.named_on(*t).any(|x| (st.ix.closure.holds(x) || st.syncs_permissions(x)) && st.grant_now(x, t).is_some());
         self.judged(|st| (shown || comes(st)) && st.is_actor(t) && crate::flows::grants::actor_keys_held(st, t))
     }
 

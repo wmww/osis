@@ -3,7 +3,7 @@
 // osis-sync's harness has it too, and each uses what it needs
 #![allow(dead_code)]
 
-use osis_base::{Actor, CommitId, KeyActorId, Tid, Value};
+use osis_base::{Tid, CommitId, KeyActorId, Value};
 use osis_commit::{AspectWrite, CommitBlob, CommitBuilder, Path, Paths, PurgeItem};
 use osis_engine::Engine;
 use osis_schema::core_types as ct;
@@ -31,8 +31,8 @@ pub fn swapped(e: &mut Engine, b: &CommitBlob, x: &[u8], y: &[u8]) -> Option<Com
     let Paths::One(path) = &h.path else { return None };
     let id = |i: [u8; 32]| if i[..] == *x { y.try_into().unwrap() } else { i };
     let tid = |t: Tid| if t.as_bytes()[..] == *x { Tid::from_bytes(y.try_into().unwrap()) } else { t };
-    let actor = |a: Actor| match a {
-        Actor::Thing(t) => Actor::Thing(tid(t)),
+    let actor = |a: Tid| match a {
+        t => tid(t),
         Actor::Key(k) => Actor::Key(KeyActorId(id(k.0))),
     };
     let mut cb = CommitBuilder::new(h.kind, h.ts, h.author, Path { things: path.things.iter().map(|t| tid(*t)).collect(), ..path.clone() }, h.form);

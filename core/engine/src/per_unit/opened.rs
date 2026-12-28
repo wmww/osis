@@ -105,7 +105,7 @@ impl State {
     /// nowhere and handed to nobody, until that side is taken or the fork ends (spec/keys.md §10).
     /// Invariant: the nodes of one side read alike, whoever of them opens the other's keys.
     pub(crate) fn waits_for_side(&self, c: &CommitId, ai: usize, t: &Tid) -> bool {
-        if self.timelines().unsettled().is_none() {
+        if self.perm().unsettled().is_none() {
             return false;
         }
         let ai = part_index(ai);

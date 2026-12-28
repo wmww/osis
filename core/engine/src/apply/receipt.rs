@@ -141,9 +141,9 @@ impl Engine {
     pub(crate) fn writers_list(&self, target: Tid, ops: &[osis_perm::GrantOp], mut list: BTreeSet<CommitId>) -> BTreeSet<CommitId> {
         let core = &self.core;
         let (who, ts, key) = (core.tid(), core.peek_ts(), core.id.actor().id());
-        let grants: Vec<(osis_base::Actor, Tid)> = ops.iter().map(|o| (o.actor, o.target)).collect();
+        let grants: Vec<(osis_base::Tid, Tid)> = ops.iter().map(|o| (o.actor, o.target)).collect();
         let path = crate::engine::write::path_with(core, who, &|_| None, &target, osis_perm::Need::Role(osis_base::Role::Admin), ts).or_else(|| core.trusting_path(who, target, &grants, ts));
-        let tl = core.timelines();
+        let tl = core.perm();
         let hops = path.and_then(|(things, direct, _)| tl.path_hops(key, who, &things, direct, target)).unwrap_or_default();
         let out = tl.paths().unlisted(&list, &hops);
         list.retain(|c| !out.contains(c));
@@ -213,17 +213,17 @@ pub struct LoweringScope {
 /// What lowering the grants `grants` (actor, target) puts in question (spec/validity.md §1.7
 /// List): every commit with a part resting on one of them. Of those held, their authors and
 /// the things they write (a grant-class part by its path, a delta along it:
-/// `osis_perm::paths::Paths::resting`). Of those not held (forgotten under a cover, or never
+/// `osis_perm::Paths::resting`). Of those not held (forgotten under a cover, or never
 /// received: Own cover), who could have signed one and where: whatever reaches the actor by held
 /// grants and records, on whatever the target reaches. The list names each author's received
 /// commits on those things: every commit resting on the grants, and those of the same authors
 /// there along other paths, which a list names to no effect.
 ///
 /// A key's grant (k, S) holds up only commits signed by k as S (its key hop): their author is S.
-pub(crate) fn scope_of(core: &Core, grants: &[(osis_base::Actor, Tid)]) -> LoweringScope {
+pub(crate) fn scope_of(core: &Core, grants: &[(osis_base::Tid, Tid)]) -> LoweringScope {
     let mut scope = LoweringScope::default();
     for (actor, target) in grants {
-        for c in core.timelines().paths().resting(actor, target) {
+        for c in core.perm().paths().resting(actor, target) {
             let Some(m) = core.ix.commits.get(&c) else { continue };
             let things: BTreeSet<Tid> = m.view.aspects.iter().map(|a| a.tid).collect();
             scope.roles.entry(m.view.author).or_default().extend(things.iter().copied());
@@ -231,8 +231,8 @@ pub(crate) fn scope_of(core: &Core, grants: &[(osis_base::Actor, Tid)]) -> Lower
         }
         let below = core.ix.held.reach(&BTreeSet::from([*target]));
         let authors: BTreeSet<Tid> = match actor {
-            osis_base::Actor::Thing(_) => core.ix.held.upstream(*actor).iter().filter_map(osis_base::Actor::thing).collect(),
-            osis_base::Actor::Key(_) => BTreeSet::from([*target]),
+            _ => core.ix.held.upstream(*actor).iter().copied().collect(),
+            Actor::Key(_) => BTreeSet::from([*target]),
         };
         for author in authors {
             scope.roles.entry(author).or_default().extend(below.iter().copied());

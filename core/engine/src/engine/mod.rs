@@ -66,7 +66,7 @@ use osis_base::{Ak, BlobId, Clock, CommitId, Tid, Ts, Time};
 use osis_crdt::{Dot, Fragment, SourceKind};
 use osis_crypto::{CryptoRng, SeededRng};
 use maps::{Indexed, JMap, JNested, JSet, JSetMap, Sole};
-use osis_perm::Point;
+use crate::engine::Point;
 use osis_store::{Shred, Store};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -211,7 +211,7 @@ pub struct View {
     /// The role commits a role commit names (spec/commits.md §2).
     pub names: Vec<CommitId>,
     /// The actors whose revoke it says retains (spec/keys.md §13 Retain).
-    pub retains: Vec<osis_base::Actor>,
+    pub retains: Vec<osis_base::Tid>,
 }
 
 /// One aspect entry as `View` keeps it.
@@ -665,12 +665,12 @@ impl crate::engine::State {
         self.created(t).is_some() && !self.destroyed(t)
     }
 
-    /// The walk over the held set (`held::Timelines`), the one way to read it. Every change of
-    /// the held set is given to it before the change returns (`update_timelines`; a batch
+    /// The walk over the held set (`held::Perms`), the one way to read it. Every change of
+    /// the held set is given to it before the change returns (`update_perm`; a batch
     /// operation gives its changes at its end and reads no walk before): no read sees it behind.
-    pub fn timelines(&self) -> &held::Timelines {
+    pub fn timelines(&self) -> &held::Perms {
         debug_assert!(!self.ix.held.is_touched(), "the walk read behind the held set");
-        &self.timelines
+        &self.perm
     }
 
     /// This node's tid: its node root, which it writes as and holds roles as
@@ -693,7 +693,7 @@ impl crate::engine::State {
     }
 
     /// Whether `a`'s record closed it: its `expires` has passed (spec/permissions.md §1.5 Close).
-    pub(crate) fn expired(&self, a: &osis_base::Actor) -> bool {
+    pub(crate) fn expired(&self, a: &osis_base::Tid) -> bool {
         a.thing().and_then(|t| self.created(&t)?.expires()).is_some_and(|x| self.time.reached(x))
     }
 
@@ -702,7 +702,7 @@ impl crate::engine::State {
     /// Invariant: read off the record and the role commits alone, which come to whoever holds the thing, so a node
     /// that never held what was written on it judges as one that did.
     pub fn destroyed(&self, t: &Tid) -> bool {
-        self.expired(&osis_base::Actor::Thing(*t)) || self.created(t).is_some() && self.timelines().closers(t).any(|c| self.ix.commits.get(&c).is_some_and(|m| m.header.destroys().is_some()))
+        self.expired(t) || self.created(t).is_some() && self.perm().closers(t).any(|c| self.ix.commits.get(&c).is_some_and(|m| m.header.destroys().is_some()))
     }
 
     /// The held aspects of `t` and their commits (a range of `by_aspect`).
@@ -727,30 +727,30 @@ impl Core {
     /// Notes what a timeline update changed (`osis_perm::Changed`): a role at any point moves
     /// only for those upstream of a changed grant's actor or a new record, and only down from
     /// its target or that record; what is below a new record has a new record chain.
-    pub(crate) fn timelines_changed(&mut self, c: osis_perm::Changed) {
-        // the commits whose walk verdicts may have moved (`held::Timelines::verdicts`): a grant
+    pub(crate) fn perm_changed(&mut self, c: osis_perm::Changed) {
+        // the commits whose walk verdicts may have moved (`held::Perms::verdicts`): a grant
         // write that is new or whose status moved, with its commit's other parts (a may-grant
         // grant's seals rest on how it applies, `validity::Judge::by_path`); an un-making whose
         // status moved (its body joins `actor.0` where the walk applies it); the deltas the walk's
-        // change reaches (`osis_perm::paths::Changed`)
+        // change reaches (`osis_perm::Changed`)
         let ops: BTreeSet<CommitId> = c.ops.iter().map(|w| w.0).collect();
         let unmakings = c.walk.parts.iter().filter(|w| self.ix.commits.get(&w.0).is_some_and(|m| m.header.aspects.get(w.1 as usize).is_some_and(|a| crate::apply::validity::unmaking(&self.st, &w.0, a)))).map(|w| w.0);
         // and the role commits resting on a grant whose lowerings moved: what strikes one already fallen
-        let struck = c.walk.cuts.keys().flat_map(|(a, t)| self.timelines.paths().acts_resting(a, t));
+        let struck = c.walk.cuts.keys().flat_map(|(a, t)| self.perm.paths().acts_resting(a, t));
         let moved: BTreeSet<CommitId> = ops.iter().copied().chain(unmakings).chain(c.reached.iter().map(|w| w.0)).chain(struck).collect();
-        self.timelines.verdicts_moved(moved.into_iter());
+        self.perm.verdicts_moved(moved.into_iter());
     }
 
-    /// The first of `ids` the walk reads behind the index (`held::Timelines::behind`), uncounted.
+    /// The first of `ids` the walk reads behind the index (`held::Perms::behind`), uncounted.
     #[cfg(debug_assertions)]
     pub(crate) fn walk_behind<'a>(&self, ids: impl Iterator<Item = &'a CommitId>) -> Option<CommitId> {
-        osis_base::costs::paused(|| osis_perm::uncounted(|| memo::unrecorded(|| self.timelines.behind(self, ids))))
+        osis_base::costs::paused(|| osis_perm::uncounted(|| memo::unrecorded(|| self.perm.behind(self, ids))))
     }
 
     /// The walk to change in place (`sides`), brought up to the held set first.
-    pub(crate) fn timelines_mut(&mut self) -> &mut held::Timelines {
-        self.update_timelines();
-        &mut self.timelines
+    pub(crate) fn perm_mut(&mut self) -> &mut held::Perms {
+        self.update_perm();
+        &mut self.perm
     }
 
     /// Gives the walk the held set's changes since it last took them: what moved, or `None`
@@ -761,17 +761,17 @@ impl Core {
         }
         let touched = self.ix.held.take_touched();
         let commits = self.ix.held.take_touched_commits();
-        let mut tl = std::mem::take(&mut self.timelines);
+        let mut tl = std::mem::take(&mut self.perm);
         let changed = tl.update(&*self, &commits, &touched);
-        self.timelines = tl;
+        self.perm = tl;
         Some(changed)
     }
 
     /// Brings the walk up to the held set; what moved in it waits for `rejudge_all`.
-    pub fn update_timelines(&mut self) {
+    pub fn update_perm(&mut self) {
         let _s = osis_base::costs::span("timelines");
         if let Some(changed) = self.walk_held() {
-            self.timelines_changed(changed.clone());
+            self.perm_changed(changed.clone());
             crate::sides::after_update(self, &changed);
         }
     }
@@ -823,7 +823,7 @@ impl Core {
         debug_assert!(!self.ix.held.is_touched(), "a mark with the walk behind the held set");
         CoreMark {
             ix: self.ix.clone(),
-            timelines: self.timelines.mark(),
+            timelines: self.perm.mark(),
             trusted: self.trusted.clone(),
             schemas: self.schemas.clone(),
             events: self.events.queued(),
@@ -878,7 +878,7 @@ impl Core {
         let old_held = std::mem::replace(&mut m.ix.held, held);
         self.ix = m.ix;
         self.ix.held.restore(old_held);
-        self.timelines.restore(m.timelines);
+        self.perm.restore(m.timelines);
         self.schemas = m.schemas;
         self.events.truncate(m.events);
         self.work = m.work;
@@ -931,7 +931,7 @@ impl Core {
                 fork_views: Default::default(),
                 kept_on: memo::Cutoff::new("history holds targets"),
                 id,
-                timelines: held::Timelines::default(),
+                timelines: held::Perms::default(),
                 ix: Indexes::default(),
                 schemas: JMap::default(),
                 time: Default::default(),

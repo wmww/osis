@@ -4,7 +4,7 @@
 //! the node ends where one nothing failed at ends.
 
 use crate::common::*;
-use osis_base::{Actor, CommitId, Role, Strong, Tid, Value};
+use osis_base::{Tid, CommitId, Role, Strong, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_engine::engine::Step;
 use osis_engine::flows::Lowering;
@@ -407,7 +407,7 @@ fn sweep(how: How, part: Part) -> BTreeSet<Step> {
     for pk in &w.note() {
         w.take("a write", 1, pk);
     }
-    let lower = |on: Tid, a: Tid| move |p: &mut Peer| p.engine.lower(&on, &Lowering { actor: Actor::Thing(a), new: None, retain: None }).map(drop);
+    let lower = |on: Tid, a: Tid| move |p: &mut Peer| p.engine.lower(&on, &Lowering { actor: a, new: None, retain: None }).map(drop);
     w.op("a revoke from a thing", 0, false, lower(t, who[2]));
     for pk in &w.note() {
         w.take("the revoke at a witness", 1, pk);

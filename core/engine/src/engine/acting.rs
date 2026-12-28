@@ -9,7 +9,7 @@ use super::{Engine, Tx};
 use crate::error::{Error, Result};
 use crate::undo::Reverted;
 use crate::flows::Done;
-use osis_base::{Actor, Ak, CommitId, Role, Tid, Ts};
+use osis_base::{Tid, Ak, CommitId, Role, Ts};
 use std::collections::BTreeSet;
 
 impl crate::engine::State {
@@ -90,7 +90,7 @@ impl Engine {
     }
 
     /// The things `actor` holds a current grant on.
-    pub fn grants_of(&self, actor: impl Into<Actor>) -> Vec<Tid> {
+    pub fn grants_of(&self, actor: Tid) -> Vec<Tid> {
         let a = actor.into();
         self.judged(|st| {
             let on: Vec<Tid> = st.ix.held.named_on(a).copied().collect();

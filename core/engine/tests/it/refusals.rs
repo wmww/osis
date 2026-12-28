@@ -1,7 +1,7 @@
 //! What a node refuses to write, and why: one act a row, with the error. Nothing of a refused act is written.
 
 use crate::common::*;
-use osis_base::{Actor, Role, Strong, Tid, Value};
+use osis_base::{Tid, Role, Strong, Value};
 use osis_engine::flows::Lowering;
 use osis_engine::peer::Peer;
 use osis_engine::{Error, Mutation, Result};
@@ -40,7 +40,7 @@ fn retain(p: &mut Peer, t: Tid, e: RetentionEntry) -> Result<()> {
 }
 
 fn lower(p: &mut Peer, t: Tid, who: Tid, new: Option<ct::Grant>, retain: Option<bool>) -> Result<()> {
-    p.engine.lower(&t, &Lowering { actor: Actor::Thing(who), new, retain }).map(drop)
+    p.engine.lower(&t, &Lowering { actor: who, new, retain }).map(drop)
 }
 
 type Row = (&'static str, usize, fn(&mut Peer, &[Tid; 3], Tid) -> Result<()>, fn(&Error) -> bool);
@@ -56,7 +56,7 @@ const ROWS: &[Row] = &[
     ("a lowering that raises", 0, |p, who, t| lower(p, t, who[2], Some(grant(Role::Write)), None), |e| matches!(e, Error::Misuse(_))),
     ("a lowering that says retain", 0, |p, who, t| lower(p, t, who[1], Some(grant(Role::Read)), Some(true)), |e| matches!(e, Error::Misuse(_))),
     ("the last admin goes", 0, |p, who, t| lower(p, t, who[0], None, None), |e| matches!(e, Error::LeavesNoAdmin(_))),
-    ("the public is given write", 0, |p, _, t| p.engine.grant(&t, Actor::Thing(Tid::from_bytes([0; 24])), &grant(Role::Write)).map(drop), |e| matches!(e, Error::Misuse(_))),
+    ("the public is given write", 0, |p, _, t| p.engine.grant(&t, Tid::from_bytes([0; 24]), &grant(Role::Write)).map(drop), |e| matches!(e, Error::Misuse(_))),
     ("a key actor without its keys", 0, |p, _, t| p.engine.grant(&t, Actor::Key(osis_base::KeyActorId([7; 32])), &grant(Role::Read)).map(drop), |e| matches!(e, Error::Misuse(_))),
     ("a grant without history to one who reads", 0, |p, who, t| p.engine.grant_with(&t, who[2], &grant(Role::Write), osis_engine::flows::grants::History::None).map(drop), |e| matches!(e, Error::Misuse(_))),
     ("a setting written in part", 0, |p, _, t| { let mut m = Mutation::new(); m.op(t, &ct::RETENTION, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(1)], op: osis_crdt::Op::Set(Value::Bool(true)) })?; p.commit(m).map(drop) }, |e| matches!(e, Error::Misuse(_))),
@@ -84,5 +84,5 @@ fn what_a_node_refuses_to_write() {
     // asked to, the last admin goes
     let mut w = set();
     let (me, t) = (w.who[0], w.t);
-    w.nodes[0].engine.leaving_adminless(|e| e.lower(&t, &Lowering { actor: Actor::Thing(me), new: None, retain: None })).unwrap();
+    w.nodes[0].engine.leaving_adminless(|e| e.lower(&t, &Lowering { actor: me, new: None, retain: None })).unwrap();
 }

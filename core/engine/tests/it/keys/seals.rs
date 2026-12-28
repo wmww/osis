@@ -137,7 +137,7 @@ fn the_lies_of_a_writer() {
     type Lie = fn(&World, &KeyId, &mut Keys, &mut Secrets);
     let lies: [(&str, Lie); 5] = [
         ("a stranger's seal", |_, k, keys, secrets| {
-            let b = SealId { key: *k, actor: Actor::Thing(Tid::from_bytes([7; 24])) };
+            let b = SealId { key: *k, actor: Tid::from_bytes([7; 24]) };
             keys.sealed_to.insert(b, [KeyId([8; 32])].into());
             secrets.seals.insert(b, Value::Bytes(vec![7; 1200]));
         }),
@@ -153,7 +153,7 @@ fn the_lies_of_a_writer() {
             keys.sealed_to.insert(b, BTreeSet::new());
             secrets.seals.remove(&b);
         }),
-        ("a mark of a stranger", |_, k, keys, _| drop(keys.sealed_to.insert(SealId { key: *k, actor: Actor::Thing(Tid::from_bytes([7; 24])) }, BTreeSet::new()))),
+        ("a mark of a stranger", |_, k, keys, _| drop(keys.sealed_to.insert(SealId { key: *k, actor: Tid::from_bytes([7; 24]) }, BTreeSet::new()))),
     ];
     let mut w = written();
     for (what, lie) in lies {

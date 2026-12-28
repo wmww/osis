@@ -21,7 +21,7 @@ use crate::engine::maps::{Indexed, JMap, JSet, JSetMap};
 use crate::engine::{Engine, Tx};
 use crate::error::Result;
 use osis_base::memo::{Effects, Memo};
-use osis_base::{Actor, RefKind, Role, Tid};
+use osis_base::{Tid, RefKind, Role};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
@@ -356,13 +356,13 @@ impl crate::engine::State {
     /// Whether `t`'s keys open `x` (spec/sync-set.md §2 Readable closure): `t`'s effective role on `x`
     /// is read or above, the public's counting.
     pub(crate) fn keys_open(&self, t: &Tid, x: &Tid) -> bool {
-        let reads = |a: Actor| self.role_now(a, x) >= Some(Role::Read);
-        self.created(x).is_some() && (t == x || reads(Actor::Thing(*t)) || reads(Actor::PUBLIC))
+        let reads = |a: Tid| self.role_now(a, x) >= Some(Role::Read);
+        self.created(x).is_some() && (t == x || reads(*t) || reads(Tid::PUBLIC))
     }
 
     /// Whether the public reads `a`, as `a`'s role commits held here show it.
     pub(crate) fn public_reads(&self, a: &Tid) -> bool {
-        self.grant_now(a, &Actor::PUBLIC).is_some_and(|e| e.role >= Role::Read)
+        self.grant_now(a, &Tid::PUBLIC).is_some_and(|e| e.role >= Role::Read)
     }
 }
 

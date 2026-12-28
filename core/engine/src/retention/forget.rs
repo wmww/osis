@@ -256,7 +256,7 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>) -> Result<()> {
         parts.insert(id, ais);
     }
     // the timelines follow the held set once, whatever it forgot whole (`Core::mark`)
-    tx.core.update_timelines();
+    tx.core.update_perm();
     // pending and parked commits (and late parts waiting under an applied commit's ID) on the
     // things reached, by the things their headers write on (`pend::Found::on`), and those not
     // examined yet: a walk of the pending set, on this rare path

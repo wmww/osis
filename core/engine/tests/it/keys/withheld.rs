@@ -15,7 +15,7 @@ impl World {
     /// Node `by` signs a role commit on `on`, its header saying `retains` retain, which every other node gets `keep` of.
     pub(super) fn signs(&mut self, by: usize, on: &str, list: bool, grants: &[(&str, Option<Role>)], retains: &[&str], keep: &[&str]) -> Package {
         let t = self.things[on];
-        let retains: Vec<Actor> = retains.iter().map(|a| self.actor(a)).collect();
+        let retains: Vec<Tid> = retains.iter().map(|a| self.actor(a)).collect();
         let grants: Vec<_> = grants.iter().map(|(a, r)| (self.actor(a), r.map(grant))).collect();
         let c = self.nodes[by].engine.sign_role(&t, list.then_some(&[][..]), &grants, &retains).unwrap().unwrap();
         self.nodes.iter().for_each(|p| p.clock.advance(1_000));

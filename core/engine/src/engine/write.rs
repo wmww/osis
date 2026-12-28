@@ -9,7 +9,7 @@ use super::blobs::{ListBlobs, TxBlobs};
 use super::{Core, Engine, State, Tx};
 use crate::error::{Error, Result};
 use osis_commit::{AspectWrite, CommitBuilder, Form, Kind, PurgeItem, writer_ctx};
-use osis_base::{Ak, BlobId, ChainStep, CommitId, CreationRecord, Actor, Role, Tid, Ts, Value, Time, record_chain};
+use osis_base::{Ak, BlobId, ChainStep, CommitId, CreationRecord, Tid, Role, Ts, Value, Time, record_chain};
 use osis_crdt::{AnyView, DeltaBuilder, CounterRange, Delta, Fragment, Op, PathOp, Source, View, Writer, encode_delta};
 use osis_blob::{BlobWriter, Framing};
 use osis_perm::At;
@@ -76,7 +76,7 @@ pub struct Mutation {
     /// is held as it is made (`State::role_head`).
     pub(crate) head: Option<osis_commit::RoleHead>,
     /// The actors whose revoke in a role commit says retain (spec/keys.md §13 Retain).
-    pub(crate) retains: Vec<Actor>,
+    pub(crate) retains: Vec<Tid>,
 }
 
 impl Default for Mutation {
@@ -263,7 +263,7 @@ pub(crate) fn required_role(ak: &str) -> Role {
 }
 
 pub fn role_of(core: &crate::engine::State, node: &Tid, tid: &Tid, ts: Ts) -> Option<Role> {
-    core.timelines().role(&Actor::Thing(*node), tid, At::now(ts))
+    core.perm().role(node, tid, At::now(ts))
 }
 
 /// What a fire its thing's setting keeps no history for fails with (spec/history.md §7 Signals:

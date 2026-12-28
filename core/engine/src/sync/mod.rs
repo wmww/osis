@@ -199,7 +199,7 @@ impl Engine {
     }
 
     /// Whether `who` may have at least `role` on `t` on some side (spec/sync-store.md §3 Readings).
-    pub fn may_have(&self, t: &Tid, who: &osis_base::Actor, role: osis_base::Role) -> bool {
+    pub fn may_have(&self, t: &Tid, who: &osis_base::Tid, role: osis_base::Role) -> bool {
         self.judged(|st| st.roles_may(t).get(who) >= Some(&role))
     }
 
@@ -209,8 +209,8 @@ impl Engine {
     }
 
     /// A cursor over the grants a write of which comes or goes as one that could have applied from now on.
-    pub fn could_feed(&self) -> osis_base::memo::Feed<(osis_base::Actor, osis_base::Tid)> {
-        self.core.timelines().could_feed()
+    pub fn could_feed(&self) -> osis_base::memo::Feed<(osis_base::Tid, osis_base::Tid)> {
+        self.core.perm().could_feed()
     }
 
     /// A cursor over the commits this node stops holding from now on (`memo::Removals`):

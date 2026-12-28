@@ -12,11 +12,11 @@ use crate::engine::State;
 use crate::error::Result;
 use crate::sync::presented::proved;
 use crate::sync::{Holding, Proved, Unit, UnitKind};
-use osis_base::{Actor, CommitId, CreationRecord, KeyActorId, Role, Tid};
+use osis_base::{Tid, CommitId, CreationRecord, KeyActorId, Role};
 use osis_blob::{Along, Certificates, Stamp};
 use osis_crypto::{KeyActor, SigningSecret, VerifyingKey};
 use osis_perm::Need;
-use osis_perm::paths::Side;
+use osis_perm::Side;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -34,15 +34,15 @@ pub struct Prover {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum By {
     /// In this node's own reading.
-    Actor(Actor),
+    Tid(Tid),
     /// On some side of the forks held (spec/validity.md §5.3): by what a thing kept in a blind store is served.
-    May(Actor),
+    May(Tid),
 }
 
 impl By {
-    pub fn actor(&self) -> &Actor {
+    pub fn actor(&self) -> &Tid {
         match self {
-            By::Actor(a) | By::May(a) => a,
+            By::Tid(a) | By::May(a) => a,
         }
     }
 
@@ -50,7 +50,7 @@ impl By {
     pub fn parts(&self) -> (u8, &[u8]) {
         let may = if matches!(self, By::May(_)) { 2 } else { 0 };
         match self.actor() {
-            Actor::Thing(t) => (may, t.as_bytes()),
+            t => (may, t.as_bytes()),
             Actor::Key(k) => (may | 1, &k.0),
         }
     }
@@ -71,7 +71,7 @@ impl State {
     /// How a role on `t` is read for others here (spec/sync-store.md §3): by this node's own reading where it reads `t`,
     /// else by what may be on some side.
     fn read_as(&self, t: &Tid) -> Side {
-        let own = self.ix.closure.class(t) == Some(Class::Read) || self.timelines().unsettled().is_none();
+        let own = self.ix.closure.class(t) == Some(Class::Read) || self.perm().unsettled().is_none();
         if own { Side::Own } else { Side::May }
     }
 
@@ -87,7 +87,7 @@ impl State {
     /// What `Engine::peer_actors` gives.
     fn peer_actors_now(&self, p: &Proved) -> Roles {
         let mut out = self.counts_here(p);
-        if self.timelines().unsettled().is_some() {
+        if self.perm().unsettled().is_some() {
             // (what it is by its keys alone: a way from them must be of one side, whole)
             out.extend(proved(p).map(|a| (By::May(a), Role::Admin)));
         }
@@ -99,21 +99,21 @@ impl State {
     fn served_now(&self, t: &Tid) -> Roles {
         match self.read_as(t) {
             Side::May => self.roles_may(t).iter().map(|(a, r)| (By::May(*a), *r)).collect(),
-            _ => self.grants_now(t).into_iter().map(|(a, g)| (By::Actor(a), g.role)).collect(),
+            _ => self.grants_now(t).into_iter().map(|(a, g)| (By::Tid(a), g.role)).collect(),
         }
     }
 
     /// Per actor `of` whose grant on `t` ended, the write that did it; or, where `role` is still left of what they
     /// gave, per one that fell below read. None where `role` is read or above. A grant that fell with what its
     /// author had ended by the write that took that.
-    fn ended_by(&self, t: &Tid, role: Option<Role>, of: impl Fn(&Actor) -> bool) -> impl Iterator<Item = CommitId> {
-        let ends: Vec<(Actor, osis_perm::Point)> = match (self.timelines().on(t), role) {
+    fn ended_by(&self, t: &Tid, role: Option<Role>, of: impl Fn(&Tid) -> bool) -> impl Iterator<Item = CommitId> {
+        let ends: Vec<(Tid, crate::engine::Point)> = match (self.perm().on(t), role) {
             (None, _) | (_, Some(Role::Read | Role::Write | Role::Admin)) => Vec::new(),
             (Some(on), Some(_)) => on.actors_below_read().into_iter().collect(),
             (Some(_), None) => self.ended_on(t).into_iter().filter_map(|(a, x)| Some((a, x.1?))).collect(),
         };
         let mut out: BTreeSet<CommitId> = ends.into_iter().filter(|(a, _)| of(a)).map(|x| x.1.commit).collect();
-        if let (Some(on), None) = (self.timelines().on(t), role) {
+        if let (Some(on), None) = (self.perm().on(t), role) {
             let fell = on.actors_held().filter(|a| of(a)).flat_map(|a| on.held_by(*a)).filter(|(w, _, o)| o.grant.is_some() && !on.is_applied(w));
             for (w, c, _) in fell {
                 match on.cut_by(&w) {
@@ -132,32 +132,32 @@ impl State {
         let key = crate::apply::validity::signing_key(self, &m.view);
         let gone = self.ended_on(t);
         let below = on.actors_below_read();
-        let hops = self.timelines().path_hops(key, m.header.author, &along, marks, *t).into_iter().flatten();
+        let hops = self.perm().path_hops(key, m.header.author, &along, marks, *t).into_iter().flatten();
         hops.filter(|h| h.1 == *t).filter_map(|(a, _)| gone.get(&a).and_then(|g| g.1).or(below.get(&a).copied()).map(|p| p.commit)).collect()
     }
 
     /// The writes on `t` by which writes held here against the grants of `by` do not apply: each that ended a grant
     /// such a write's path goes along. One who holds only the write against them, on the other side of a fork,
     /// gives them a role again by these alone.
-    fn defends(&self, t: &Tid, by: &[Actor]) -> BTreeSet<CommitId> {
-        let Some(on) = self.timelines().on(t) else { return BTreeSet::new() };
+    fn defends(&self, t: &Tid, by: &[Tid]) -> BTreeSet<CommitId> {
+        let Some(on) = self.perm().on(t) else { return BTreeSet::new() };
         let against: Vec<CommitId> = by.iter().flat_map(|a| on.held_by(*a)).filter(|(w, _, o)| !on.is_applied(w) && o.grant.is_none_or(|g| on.grant_at(&o.actor, None).is_some_and(|now| g.role < now.role))).map(|x| x.1.id).collect();
         against.iter().flat_map(|c| self.hops_ended(t, &on, c)).collect()
     }
 
     /// The grants the path `by` states to `t` rests on.
-    pub(crate) fn along_hops(&self, by: &Along, t: &Tid) -> Option<Vec<(Actor, Tid)>> {
-        self.timelines().path_hops(self.along_key(by)?, by.author, by.path.to(t), by.path.direct, *t)
+    pub(crate) fn along_hops(&self, by: &Along, t: &Tid) -> Option<Vec<(Tid, Tid)>> {
+        self.perm().path_hops(self.along_key(by)?, by.author, by.path.to(t), by.path.direct, *t)
     }
 
     /// Whether `hop` gives write now, read as `side`.
-    pub(crate) fn writes_by(&self, side: Side, hop: &(Actor, Tid)) -> bool {
+    pub(crate) fn writes_by(&self, side: Side, hop: &(Tid, Tid)) -> bool {
         self.grant_by(side, &hop.1, &hop.0).is_some_and(|g| g.role >= Role::Write)
     }
 
     /// Whether every one of `hops` gives write now, read as `side`: on one side, where any will do (spec/validity.md §5.3).
-    fn writes_all(&self, side: Side, hops: &[(Actor, Tid)]) -> bool {
-        match self.timelines().unsettled().filter(|_| side != Side::Own) {
+    fn writes_all(&self, side: Side, hops: &[(Tid, Tid)]) -> bool {
+        match self.perm().unsettled().filter(|_| side != Side::Own) {
             None => hops.iter().all(|h| self.writes_by(side, h)),
             Some(tl) => !hops.iter().any(|h| self.expired(&h.0)) && tl.gives_along(hops, Role::Write, side),
         }
@@ -207,7 +207,7 @@ impl Engine {
                 return BTreeSet::new();
             }
             let roles = st.counts_here(p);
-            st.ended_by(t, role, |a| roles.contains_key(&By::Actor(*a))).collect()
+            st.ended_by(t, role, |a| roles.contains_key(&By::Tid(*a))).collect()
         })
     }
 
@@ -215,7 +215,7 @@ impl Engine {
     /// (spec/sync-opens.md §6 Passing it on).
     pub fn own_role_ended(&self, t: &Tid) -> Option<CommitId> {
         self.judged(|st| {
-            st.ended_by(t, st.role_here(t), |a| *a == Actor::PUBLIC || st.acts_as(a) || a.thing().is_some_and(|m| st.role_here(&m).is_some())).max_by_key(|c| st.ix.commits.get(c).map(|m| (m.header.ts, *c)))
+            st.ended_by(t, st.role_here(t), |a| *a == Tid::PUBLIC || st.acts_as(a) || a.thing().is_some_and(|m| st.role_here(&m).is_some())).max_by_key(|c| st.ix.commits.get(c).map(|m| (m.header.ts, *c)))
         })
     }
 
@@ -224,9 +224,9 @@ impl Engine {
     pub fn role_given_by(&self, t: &Tid) -> BTreeSet<CommitId> {
         self.judged(|st| {
             let ts = crate::flows::ts_at(st.time.now());
-            let path = st.node_role(t).and_then(|role| st.timelines().path_now(&st.tid(), t, Need::Role(role), ts));
-            let hops = path.and_then(|(things, direct, _)| st.timelines().path_hops(st.id.actor().id(), st.tid(), &things, direct, *t)).unwrap_or_default();
-            let (Some((a, _)), Some(on)) = (hops.last(), st.timelines().on(t)) else { return BTreeSet::new() };
+            let path = st.node_role(t).and_then(|role| st.perm().path_now(&st.tid(), t, Need::Role(role), ts));
+            let hops = path.and_then(|(things, direct, _)| st.perm().path_hops(st.id.actor().id(), st.tid(), &things, direct, *t)).unwrap_or_default();
+            let (Some((a, _)), Some(on)) = (hops.last(), st.perm().on(t)) else { return BTreeSet::new() };
             on.in_force(a).into_iter().chain(st.defends(t, &[*a])).collect()
         })
     }
@@ -331,7 +331,7 @@ impl Engine {
             }
             let (key, named) = st.key_for(&me)?;
             let ts = crate::flows::ts_at(st.time.now());
-            let (things, direct, _) = if *t == me { Default::default() } else { st.timelines().path_now(&me, t, Need::Role(Role::Write), ts)? };
+            let (things, direct, _) = if *t == me { Default::default() } else { st.perm().path_now(&me, t, Need::Role(Role::Write), ts)? };
             Some(SignsAs { by: Arc::new(Along { author: me, key: named, path: osis_commit::Path { purge: 0, things, direct } }), key: key.clone() })
         })
     }
@@ -390,9 +390,9 @@ impl State {
             return false;
         }
         self.grants_now(t).into_iter().filter(|(_, g)| g.role >= least).any(|(a, _)| match a {
-            a if a == Actor::PUBLIC => true,
+            a if a == Tid::PUBLIC => true,
             Actor::Key(_) => !self.acts_as(&a),
-            Actor::Thing(m) => !self.acts_as(&a) && self.others_may(&m, Role::Sync, seen),
+            m => !self.acts_as(&a) && self.others_may(&m, Role::Sync, seen),
         })
     }
 }

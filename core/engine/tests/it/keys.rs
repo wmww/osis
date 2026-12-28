@@ -7,7 +7,7 @@
 
 use crate::common::ear::{Ears, read as part};
 use crate::common::*;
-use osis_base::{Actor, CommitId, KeyId, Role, Strong, Tid, Value};
+use osis_base::{Tid, CommitId, KeyId, Role, Strong, Value};
 use osis_commit::CommitBlob;
 use osis_engine::flows::Lowering;
 use osis_engine::flows::grants::History;
@@ -85,10 +85,10 @@ impl World {
     }
 
     /// The actor `name` is: a thing's, or `#i` for node i's own thing.
-    fn actor(&self, name: &str) -> Actor {
+    fn actor(&self, name: &str) -> Tid {
         match name.strip_prefix('#') {
-            Some(i) => Actor::Thing(self.node(i.parse().unwrap())),
-            None => Actor::Thing(self.things[name]),
+            Some(i) => self.node(i.parse().unwrap()),
+            None => self.things[name],
         }
     }
 
@@ -762,7 +762,7 @@ fn forked() -> World {
     w.given(&[("t", "#1", Admin), ("t", "#2", Write), ("t", "#3", Write)]);
     let t = w.things["t"];
     for (by, who) in [(1, 0), (0, 1)] {
-        let a = Actor::Thing(w.node(who));
+        let a = w.node(who);
         w.nodes[by].engine.lower(&t, &Lowering { actor: a, new: None, retain: None }).unwrap();
     }
     w.tell();
@@ -829,7 +829,7 @@ fn each_side_of_a_fork_has_its_own_keys_above() {
     w.given(&[("M", "#1", Admin), ("M", "#2", Write), ("M", "#3", Write), ("M", "#4", Read), ("T", "M", Write)]);
     let m = w.things["M"];
     for (by, who) in [(1, 0), (0, 1)] {
-        let a = Actor::Thing(w.node(who));
+        let a = w.node(who);
         w.nodes[by].engine.lower(&m, &Lowering { actor: a, new: None, retain: None }).unwrap();
     }
     w.tell();

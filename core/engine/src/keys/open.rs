@@ -7,7 +7,7 @@ use super::act::Duties;
 use super::{Founds, Opened, Secret};
 use crate::engine::{State, Tx};
 use crate::error::Result;
-use osis_base::{Actor, CommitId, KeyId, Role, Tid};
+use osis_base::{Tid, CommitId, KeyId, Role};
 use osis_keys::Ring;
 use osis_schema::core_types::{Keys, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,9 +23,9 @@ impl State {
             let Some(p) = self.ix.said.get(c) else { return false };
             let found = self.ix.found.get(c);
             let sealed = p.seals.iter().filter(|b| !found.is_some_and(|f| f.seals.contains_key(b))).any(|b| match b.actor {
-                a if a == Actor::PUBLIC => true,
+                a if a == Tid::PUBLIC => true,
                 Actor::Key(_) => self.acts_as(&b.actor),
-                Actor::Thing(m) => p.keys.sealed_to.get(b).is_some_and(|to| !to.is_empty() && to.iter().all(|k| self.read_key(&m, k).is_some())),
+                m => p.keys.sealed_to.get(b).is_some_and(|to| !to.is_empty() && to.iter().all(|k| self.read_key(&m, k).is_some())),
             });
             sealed || p.history.iter().any(|at| !found.is_some_and(|f| f.history.contains_key(at)) && self.read_key(t, at).is_some())
         };

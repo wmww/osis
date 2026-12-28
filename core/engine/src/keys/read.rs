@@ -6,10 +6,10 @@
 use super::Secret;
 use crate::engine::{State, thing_run};
 use osis_base::memo::{Cutoff, Memo};
-use osis_base::{Actor, CommitId, KeyId, Role, Tid};
+use osis_base::{Tid, CommitId, KeyId, Role};
 use osis_commit::RoleHead;
 use osis_crypto::{ReadKey, Secret32};
-use osis_perm::paths::Side;
+use osis_perm::Side;
 use osis_keys::{Counts, Ground, Heard, Readers, RoleLog, Grants, Seal, ThingKeys, Why, World};
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
@@ -99,23 +99,23 @@ impl State {
     /// `by`.
     fn end(&self, by: Side, t: &Tid, c: &CommitId, m: &crate::engine::Meta) -> (bool, bool) {
         let closes: Vec<u32> = (0u32..).zip(&m.header.aspects).filter(|(_, a)| crate::apply::validity::unmaking(self, c, a)).map(|x| x.0).chain(m.header.destroys().map(|_| crate::apply::validity::request_part(&m.header, 0))).collect();
-        match self.timelines().unsettled().filter(|_| by != Side::Own) {
-            None => self.timelines().on(t).map_or((false, true), |on| (on.is_end(c, &closes), on.stands(c, &closes))),
+        match self.perm().unsettled().filter(|_| by != Side::Own) {
+            None => self.perm().on(t).map_or((false, true), |on| (on.is_end(c, &closes), on.stands(c, &closes))),
             Some(tl) => (tl.is_end(c, &closes), tl.stands(c, &closes, by)),
         }
     }
 
     /// Whether part `ai` of role commit `c` is valid, read as `by`.
     fn key_part_valid(&self, by: Side, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
-        match self.timelines().unsettled().filter(|_| by != Side::Own) {
+        match self.perm().unsettled().filter(|_| by != Side::Own) {
             None => m.valid_at(ai),
-            Some(tl) => u32::try_from(ai).ok().and_then(|ai| tl.judge(&crate::apply::validity::judged_by(self, tl, by, c, &m.header, &m.view), ai, by)) == Some(osis_perm::paths::Content::Valid),
+            Some(tl) => u32::try_from(ai).ok().and_then(|ai| tl.judge(&crate::apply::validity::judged_by(self, tl, by, c, &m.header, &m.view), ai, by)) == Some(osis_perm::Content::Valid),
         }
     }
 
     /// `t`'s keys as they may stand on some side (spec/keys.md §9): one that counts on some side alone is frozen.
     fn keys_may(&self, t: &Tid) -> Arc<ThingKeys> {
-        if self.timelines().unsettled().is_none() {
+        if self.perm().unsettled().is_none() {
             return self.thing_keys(t);
         }
         self.keys.may.get(t, || self.named(t, self.keys_by(t, |x| self.read_roles(true, x).heard)))
@@ -252,7 +252,7 @@ impl State {
 
     /// What judging or writing `t`'s keys reads: its keys, its reading actors' and what those lead to.
     pub(crate) fn world_of(&self, t: &Tid) -> World {
-        self.key_world(self.key_readers(t).keys().filter_map(Actor::thing).chain([*t]), |x| self.thing_keys(x))
+        self.key_world(self.key_readers(t).keys().copied().chain([*t]), |x| self.thing_keys(x))
     }
 
     /// The reading actors of `t`, each with its floor (spec/keys.md §4, §8): read with no clock.
@@ -261,17 +261,17 @@ impl State {
     }
 
     pub(crate) fn read_readers(&self, t: &Tid) -> Readers {
-        let Some(on) = self.timelines().on(t) else {
+        let Some(on) = self.perm().on(t) else {
             return self.created(t).map(|r| (r.actor(), 0)).into_iter().collect();
         };
         // nothing can be sealed to a key actor of an invalid key: it gets no seal, and no rotation fails for it
-        let sealable = |a: &Actor| !matches!(a, Actor::Key(k) if self.keys_of(k).is_some_and(|k| osis_crypto::KemPublicKey::from_slice(k.kem()).is_err()));
+        let sealable = |a: &Tid| !matches!(a, Actor::Key(k) if self.keys_of(k).is_some_and(|k| osis_crypto::KemPublicKey::from_slice(k.kem()).is_err()));
         self.standing(t).into_iter().filter(|(a, r)| *r >= Role::Read && sealable(a)).map(|(a, _)| (a, on.floor(&a))).collect()
     }
 
     /// Each actor whose grant on `t` stands, with its role.
-    pub(crate) fn standing(&self, t: &Tid) -> Vec<(Actor, Role)> {
-        let Some(on) = self.timelines().on(t) else {
+    pub(crate) fn standing(&self, t: &Tid) -> Vec<(Tid, Role)> {
+        let Some(on) = self.perm().on(t) else {
             return self.created(t).map(|r| (r.actor(), Role::Admin)).into_iter().collect();
         };
         on.actors().into_iter().filter(|(a, _)| !a.thing().is_some_and(|m| self.closed(&m))).map(|(a, g)| (a, g.role)).collect()
@@ -280,12 +280,12 @@ impl State {
     /// Whether `who` reads `t` by the grants that stand, as keys read a thing's grants: with no clock
     /// (spec/keys.md §4 Reading actors).
     /// Invariant: whether a rotation is due never turns on when a node looks.
-    pub(crate) fn reads_standing(&self, who: &Actor, t: &Tid) -> bool {
+    pub(crate) fn reads_standing(&self, who: &Tid, t: &Tid) -> bool {
         let mut seen = BTreeSet::from([*t]);
         let mut go = vec![*t];
         while let Some(x) = go.pop() {
             for a in self.key_readers(&x).keys() {
-                if a == who || *a == Actor::PUBLIC {
+                if a == who || *a == Tid::PUBLIC {
                     return true;
                 }
                 go.extend(a.thing().filter(|m| seen.insert(*m)));
@@ -298,9 +298,9 @@ impl State {
     /// one whose record is not held.
     pub(crate) fn derives_from(&self, t: &Tid) -> Option<Tid> {
         let m = self.mint_admin(t)?;
-        let me = Actor::Thing(m);
-        let on = self.timelines().on(t)?;
-        let given = |a: &Actor, g: &Option<osis_perm::Grant>| *a != me && g.is_some_and(|g| g.role >= Role::Read);
+        let me = m;
+        let on = self.perm().on(t)?;
+        let given = |a: &Tid, g: &Option<osis_perm::Grant>| *a != me && g.is_some_and(|g| g.role >= Role::Read);
         let sealed = on.applied().any(|(_, o)| o.target == *t && given(&o.actor, &o.grant))
             || !on.grant_at(&me, None).is_some_and(|g| g.role >= Role::Read)
             || self.closed(&m)
@@ -412,7 +412,7 @@ impl State {
 
     /// The floor the node reads `t` from: the least of those of its ways there.
     pub(crate) fn own_floor(&self, t: &Tid) -> u64 {
-        self.key_readers(t).iter().filter(|(a, _)| **a == Actor::PUBLIC || self.acts_as(a) || a.thing().is_some_and(|m| self.role_here(&m) >= Some(Role::Read))).map(|x| *x.1).min().unwrap_or(0)
+        self.key_readers(t).iter().filter(|(a, _)| **a == Tid::PUBLIC || self.acts_as(a) || a.thing().is_some_and(|m| self.role_here(&m) >= Some(Role::Read))).map(|x| *x.1).min().unwrap_or(0)
     }
 
     // ---- what is due ----
@@ -446,7 +446,7 @@ impl State {
     /// The seals this node adds at `t`'s keys now (spec/keys.md §6 Re-seal): in a loop, where `t` reads the actor the seal is
     /// to, once all is heard, as what tells that the actor's key leads back to an old one of `t` goes as spent.
     pub(crate) fn seals_owed(&self, t: &Tid) -> Vec<Seal> {
-        let loops = |s: &Seal| s.actor.thing().is_some_and(|m| self.reads_standing(&Actor::Thing(*t), &m));
+        let loops = |s: &Seal| s.actor.thing().is_some_and(|m| self.reads_standing(t, &m));
         self.seals_missing(t).into_iter().filter(|s| !loops(s) || self.keys_heard(t)).collect()
     }
 
@@ -528,7 +528,7 @@ impl State {
         let Some(t) = self.ix.commits.get(c).and_then(|m| m.view.aspects.first().map(|a| a.tid)) else { return End::Stands };
         match self.role_reading(&t).fallen.contains(c) {
             false => End::Stands,
-            true if self.ix.commits.get(c).is_some_and(|m| self.timelines().unsettled().is_some() && self.end(Side::May, &t, c, m).1) => End::Elsewhere,
+            true if self.ix.commits.get(c).is_some_and(|m| self.perm().unsettled().is_some() && self.end(Side::May, &t, c, m).1) => End::Elsewhere,
             true => End::Void,
         }
     }
@@ -538,7 +538,7 @@ impl State {
     pub(crate) fn rests_now(&self, t: &Tid) -> BTreeSet<Ground> {
         let r = self.role_reading(t);
         let own = self.role_head(t).basis.iter().filter_map(|c| r.log.ends(c)).flatten().map(Ground::End).collect::<Vec<_>>();
-        let actors: Vec<Tid> = self.key_readers(t).keys().filter_map(Actor::thing).filter(|m| !m.is_public()).collect();
+        let actors: Vec<Tid> = self.key_readers(t).keys().copied().filter(|m| !m.is_public()).collect();
         let below = actors.iter().flat_map(|m| self.thing_keys(m).current().into_iter().filter_map(|k| self.rests(m, &k, true)).flatten().collect::<Vec<_>>());
         own.into_iter().chain(self.closed_readers(t).into_iter().map(Ground::Closed)).chain(below).collect()
     }
@@ -556,7 +556,7 @@ impl State {
     /// `role_head` of the held commits `among` gives.
     pub(crate) fn role_head_of(&self, t: &Tid, among: impl Fn(&CommitId) -> bool) -> RoleHead {
         let r = self.role_reading(t);
-        let on = self.timelines().on(t);
+        let on = self.perm().on(t);
         let applied = |c: &CommitId| among(c) && (on.as_ref().is_some_and(|on| on.applied().any(|(x, _)| x.id == *c)) || self.ix.said.get(c).is_some_and(|p| p.actor == Some(false)) && self.part_counts(c, t, "actor.0"));
         let valid = |c: &CommitId| {
             let m = self.ix.commits.get(c);
@@ -609,7 +609,7 @@ impl State {
         let Some(p) = self.ix.said.get(c).filter(|p| p.keyed()) else { return false };
         let ops = self.ix.held.grant_commit(c).map(|r| r.ops.as_slice()).unwrap_or_default();
         let gives = |o: &osis_perm::GrantOp| o.grant.is_some_and(|g| g.role >= Role::Read);
-        let granted: BTreeSet<Actor> = ops.iter().filter(|o| gives(o)).map(|o| o.actor).collect();
+        let granted: BTreeSet<Tid> = ops.iter().filter(|o| gives(o)).map(|o| o.actor).collect();
         !osis_keys::needs_write(&p.keys, &p.seals, &p.history, &granted, self.mint_admin(&p.thing)) && (0u32..).zip(ops).filter(|(_, o)| gives(o)).all(|(i, _)| tl.applies_as(&osis_perm::WriteId(*c, i), side))
     }
 }
@@ -658,7 +658,7 @@ impl State {
     /// The writer of each seal at `keys` of `t` this node should open and does not, and of each key with none for
     /// it, as its signed commits say: what it sees, no verdict.
     fn stranded_by(&self, t: &Tid, keys: &BTreeSet<KeyId>) -> BTreeSet<Tid> {
-        let reads = |a: &Actor| *a == Actor::PUBLIC || self.acts_as(a) || a.thing().is_some_and(|m| self.role_here(&m) >= Some(Role::Read));
+        let reads = |a: &Tid| *a == Tid::PUBLIC || self.acts_as(a) || a.thing().is_some_and(|m| self.role_here(&m) >= Some(Role::Read));
         let mut out = BTreeSet::new();
         for k in keys {
             let (mut rotator, mut bad) = (None, BTreeSet::new());

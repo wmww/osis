@@ -104,7 +104,7 @@ impl View {
     }
 
     /// The role timeline's grants of `thing` (spec/permissions.md §1.1).
-    pub fn grants(&self, thing: &Tid) -> BTreeMap<osis_base::Actor, Grant> {
+    pub fn grants(&self, thing: &Tid) -> BTreeMap<osis_base::Tid, Grant> {
         self.judged(|st| st.grants(thing))
     }
 

@@ -8,7 +8,7 @@ use crate::engine::{Engine, State, Tx};
 use crate::error::{Error, Result};
 use crate::keys::act::{self, KeyWrite};
 use crate::Mutation;
-use osis_base::{Actor, CommitId, Role, Tid};
+use osis_base::{Tid, CommitId, Role};
 use osis_keys::Readers;
 use osis_perm::{At, Grant as PermGrant};
 use osis_schema::core_types::{self as ct, Grant};
@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 /// A role-lowering grant write: `actor`'s new grant on the target (`None` revokes it).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Lowering {
-    pub actor: Actor,
+    pub actor: Tid,
     pub new: Option<Grant>,
     /// A revoke's word (`new` `None`): retain or erase; `None`: the thing's default in force
     /// (spec/keys.md §13 Retain).
@@ -26,10 +26,10 @@ pub struct Lowering {
 
 /// `g` as a grant entry of `a`: one of a key actor holds its public keys, whatever it says
 /// (spec/permissions.md §2.2 `keys`).
-fn naming(core: &State, a: &Actor, mut g: Grant) -> Result<Grant> {
+fn naming(core: &State, a: &Tid, mut g: Grant) -> Result<Grant> {
     g.keys = match a {
         Actor::Key(k) => Some(core.keys_of(k).cloned().ok_or(Error::Misuse("the key actor's public keys are not held"))?),
-        Actor::Thing(_) => None,
+        _ => None,
     };
     Ok(g)
 }
@@ -67,15 +67,15 @@ fn reads(g: Option<&PermGrant>) -> bool {
 /// thing), with its seals at every tip this node holds (spec/keys.md §6). An admin's, or a may-grant
 /// grant where the path gives that (spec/permissions.md §2.3). `list`: the list a grant that audits
 /// carries.
-pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, actor: Actor, grant: &Grant, list: Option<osis_perm::CommitList>, history: History) -> Result<Done> {
+pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, actor: Tid, grant: &Grant, list: Option<osis_perm::CommitList>, history: History) -> Result<Done> {
     // the writer's check on a grant to the public (spec/permissions.md §2.4)
-    if actor == Actor::PUBLIC && (grant.role > Role::Read || grant.may_grant) {
+    if actor == Tid::PUBLIC && (grant.role > Role::Read || grant.may_grant) {
         return Err(Error::Misuse("the public is granted at most read, without may-grant"));
     }
     let who = tx.core.key_actor_of(author)?;
     let role = tx.core.usable(&target, tx.core.role_now(who, &target));
     let ts = now_ts(tx.core);
-    let (held, may_grant, author_floor) = match tx.core.timelines().get(&target) {
+    let (held, may_grant, author_floor) = match tx.core.perm().get(&target) {
         Some(tl) => (tl.edges_at(None).get(&actor, &target).copied(), tl.may_grant(&who, &target, At::now(ts)), author_floor(tx.core, &who, &target)),
         None => (None, None, 0),
     };
@@ -97,8 +97,8 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
             let keys = grant.keys.take().or_else(|| tx.core.keys_of(k).cloned()).filter(|x| x.id() == *k);
             grant.keys = Some(keys.ok_or(Error::Misuse("a key actor is granted a role with its public keys"))?);
         }
-        Actor::Thing(m) if !m.is_public() && !tx.core.is_actor(m) => return Err(Error::NotActor(*m)),
-        Actor::Thing(_) => grant.keys = None,
+        m if !m.is_public() && !tx.core.is_actor(m) => return Err(Error::NotActor(*m)),
+        _ => grant.keys = None,
     }
     // by the actor's own grant it would take nothing, and so apply nowhere (spec/validity.md §1.3)
     if held == Some(perm_grant(&grant)) {
@@ -119,11 +119,11 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, a
             if let Some(k) = &grant.keys {
                 w.knows(k.clone());
             }
-            if let Some(a) = tx.core.derives_from(&target).filter(|a| Actor::Thing(*a) != actor) {
+            if let Some(a) = tx.core.derives_from(&target).filter(|a| *a != actor) {
                 w.freeze(tx, &a)?;
             }
             // an actor with keys not held here would get no seal (spec/permissions.md §2.4)
-            if let Actor::Thing(x) = actor
+            if let x = actor
                 && !actor_keys_held(&tx.core.st, &x)
             {
                 return Err(Error::Misuse("the actor's current keys are not held"));
@@ -167,9 +167,9 @@ pub(crate) fn actor_keys_held(st: &State, m: &Tid) -> bool {
 }
 
 /// The floor of whom `who` grants by on `target` (spec/keys.md §8): that of the last grant of its path.
-fn author_floor(core: &State, who: &Actor, target: &Tid) -> u64 {
-    let Some(on) = core.timelines().on(target) else { return 0 };
-    let reaches = |a: &Actor| a == who || a.thing().is_some_and(|m| core.role_now(who, &m).is_some());
+fn author_floor(core: &State, who: &Tid, target: &Tid) -> u64 {
+    let Some(on) = core.perm().on(target) else { return 0 };
+    let reaches = |a: &Tid| a == who || a.thing().is_some_and(|m| core.role_now(who, &m).is_some());
     on.actors().into_iter().map(|x| x.0).filter(reaches).map(|a| on.floor(&a)).min().unwrap_or(0)
 }
 
@@ -177,14 +177,14 @@ fn author_floor(core: &State, who: &Actor, target: &Tid) -> u64 {
 /// walk created (spec/permissions.md §2.1), whatever the `roles.0` state says of it (a void
 /// revoke resets it in the state while the grant stands). At most one: a role commit creates
 /// one entry per actor.
-fn current_entry(tx: &mut Tx<'_>, target: &Tid, actor: &Actor) -> Result<Option<(osis_crdt::Dot, osis_base::Value)>> {
-    let Some(c) = tx.core.timelines().get(target).and_then(|tl| tl.in_force(actor, target)) else { return Ok(None) };
+fn current_entry(tx: &mut Tx<'_>, target: &Tid, actor: &Tid) -> Result<Option<(osis_crdt::Dot, osis_base::Value)>> {
+    let Some(c) = tx.core.perm().get(target).and_then(|tl| tl.in_force(actor, target)) else { return Ok(None) };
     Ok(crate::apply::validity::entry_made(tx, &c, actor)?.map(|d| (d, entry_key(actor))))
 }
 
 /// Resets `actor`'s current entry on `target` in `m`, if it has one (spec/permissions.md §2.1):
 /// every grant write does, so an actor's k-th write carries one reset, not k.
-pub(crate) fn reset_current(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, actor: impl Into<Actor>) -> Result<bool> {
+pub(crate) fn reset_current(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, actor: Tid) -> Result<bool> {
     let actor = actor.into();
     let Some(e) = current_entry(tx, &target, &actor)? else { return Ok(false) };
     m.dead_resets.entry((target, super::ak("roles.0")?)).or_default().push(e);
@@ -195,7 +195,7 @@ pub(crate) fn reset_current(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, acto
 /// with none (a mint admin's record grant, stored nowhere, or a grant already revoked) gets an
 /// entry of this delta reset in it: a revoke naming the actor whose creation every reader
 /// holds (spec/permissions.md §2.1), so it applies in any arrival order.
-pub(crate) fn revoke(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, actor: impl Into<Actor>) -> Result<()> {
+pub(crate) fn revoke(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, actor: Tid) -> Result<()> {
     let actor = actor.into();
     if !reset_current(tx, m, target, actor)? {
         m.fresh_resets.entry((target, super::ak("roles.0")?)).or_default().push(entry_key(&actor));
@@ -208,7 +208,7 @@ pub(crate) fn revoke(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, actor: impl
 /// (spec/keys.md §5); a self-revoke neither. With `others`, an explicit revoke of those grants too,
 /// under the same list and one rotation. With `trusting`, one by an admin this node's reading has
 /// lowered (`Engine::trusting`).
-pub(crate) fn lower_in(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Actor], list: Option<osis_perm::CommitList>, trusting: Option<Trusting>) -> Result<Done> {
+pub(crate) fn lower_in(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Tid], list: Option<osis_perm::CommitList>, trusting: Option<Trusting>) -> Result<Done> {
     let mut p = lowering(tx, author, target, d, others, list)?;
     let mut done = Done::default();
     let keys = match trusting {
@@ -235,9 +235,9 @@ pub(crate) fn lower_in(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lo
 
 /// The rotation a write on `target` taking `gone` below read carries: none where it takes nobody, the
 /// node may not rotate, or the thing's keys follow its mint admin's still.
-fn rotation(tx: &mut Tx<'_>, target: Tid, gone: &BTreeSet<Actor>) -> Result<Option<KeyWrite>> {
+fn rotation(tx: &mut Tx<'_>, target: Tid, gone: &BTreeSet<Tid>) -> Result<Option<KeyWrite>> {
     let readers = tx.core.key_readers(&target);
-    let mint = tx.core.mint_admin(&target).map(Actor::Thing);
+    let mint = tx.core.mint_admin(&target).map(Tid::Thing);
     let sealed = tx.core.derives_from(&target).is_none() || mint.is_some_and(|m| gone.contains(&m));
     if !sealed || !tx.core.writes_keys(&target) || !gone.iter().any(|a| readers.contains_key(a)) {
         return Ok(None);
@@ -262,14 +262,14 @@ struct Lowered {
     /// Its author holds admin on the target in this node's reading now.
     admin: bool,
     /// The actors it takes below read; none for a self-revoke.
-    gone: BTreeSet<Actor>,
+    gone: BTreeSet<Tid>,
 }
 
-fn lowering(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Actor], list: Option<osis_perm::CommitList>) -> Result<Lowered> {
+fn lowering(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Tid], list: Option<osis_perm::CommitList>) -> Result<Lowered> {
     let who = tx.core.key_actor_of(author)?;
     let ts = now_ts(tx.core);
-    let tl = tx.core.timelines().get(&target).ok_or(Error::UnknownThing(target))?;
-    let grant_of = |a: &Actor| tl.edges_at(None).get(a, &target).copied();
+    let tl = tx.core.perm().get(&target).ok_or(Error::UnknownThing(target))?;
+    let grant_of = |a: &Tid| tl.edges_at(None).get(a, &target).copied();
     let old = grant_of(&d.actor);
     let (new, retain) = written(tx.core, &target, old.as_ref(), d)?;
     let new_p = new.as_ref().map(perm_grant);
@@ -287,7 +287,7 @@ fn lowering(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, oth
         }
         all.push(*o);
     }
-    let was_reading: BTreeSet<Actor> = all.iter().filter(|a| reads(grant_of(a).as_ref())).copied().collect();
+    let was_reading: BTreeSet<Tid> = all.iter().filter(|a| reads(grant_of(a).as_ref())).copied().collect();
     let selfr = old.is_some() && crate::apply::validity::self_revoke(tx.core, &who, &target, &d.actor, ts);
     let admin = tx.core.usable(&target, tx.core.role_now(who, &target)) == Some(Role::Admin);
     if selfr && !others.is_empty() {
@@ -320,17 +320,17 @@ impl Engine {
     /// path it states, the basis it names and the rotation it carries, read in a trial holding it
     /// trusted, undone after. `None` where its reading gives it admin, or for a self-revoke;
     /// `Permission` where trusting it gives none.
-    fn trusting(&mut self, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Actor], list: &Option<osis_perm::CommitList>) -> Result<Option<Trusting>> {
+    fn trusting(&mut self, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Tid], list: &Option<osis_perm::CommitList>) -> Result<Option<Trusting>> {
         let who = self.core.key_actor_of(author)?;
         let admin = |st: &State| st.usable(&target, st.role_now(who, &target)) == Some(Role::Admin);
         let ts = self.core.peek_ts();
-        let old = self.core.timelines().get(&target).and_then(|tl| tl.edges_at(None).get(&d.actor, &target).copied());
+        let old = self.core.perm().get(&target).and_then(|tl| tl.edges_at(None).get(&d.actor, &target).copied());
         if admin(&self.core) || old.is_some() && crate::apply::validity::self_revoke(&self.core, &who, &target, &d.actor, ts) {
             return Ok(None);
         }
         let refused = || Error::Permission { tid: target, needs: Role::Admin };
         list.as_ref().ok_or_else(refused)?;
-        let grants: Vec<(Actor, Tid)> = std::iter::once(d.actor).chain(others.iter().copied()).map(|a| (a, target)).collect();
+        let grants: Vec<(Tid, Tid)> = std::iter::once(d.actor).chain(others.iter().copied()).map(|a| (a, target)).collect();
         let (things, direct, _) = self.core.trusting_path(author.unwrap_or(self.core.tid()), target, &grants, ts).ok_or_else(refused)?;
         let path = osis_commit::Path { purge: 0, things, direct };
         let (d, list, others) = (d.clone(), list.clone(), others.to_vec());
@@ -362,7 +362,7 @@ impl Engine {
 impl State {
 
     /// Whom a commit signed as `author` (none: the node root) acts by: the key actor signing it.
-    pub(crate) fn key_actor_of(&self, author: Option<Tid>) -> Result<Actor> {
+    pub(crate) fn key_actor_of(&self, author: Option<Tid>) -> Result<Tid> {
         let s = author.unwrap_or(self.tid());
         let (_, named) = self.key_for(&s).ok_or(Error::Misuse("no key held with a grant on the author"))?;
         let key = named.or_else(|| self.created(&s).and_then(|r| r.key_actor()).map(|k| k.id())).unwrap_or(self.id.actor().id());
@@ -375,12 +375,12 @@ impl Engine {
     /// Grants `actor` the grant `grant` on `target`, or raises its grant (spec/permissions.md §2.4), as
     /// an admin of the target or by a may-grant. A key actor is granted with its public keys
     /// (spec/permissions.md §2.2), unless they are held.
-    pub fn grant(&mut self, target: &Tid, actor: impl Into<Actor>, grant: &Grant) -> Result<Done> {
+    pub fn grant(&mut self, target: &Tid, actor: Tid, grant: &Grant) -> Result<Done> {
         self.grant_with(target, actor, grant, History::All)
     }
 
     /// `grant` handing `history` of what was written before it (spec/keys.md §8 Floors).
-    pub fn grant_with(&mut self, target: &Tid, actor: impl Into<Actor>, grant: &Grant, history: History) -> Result<Done> {
+    pub fn grant_with(&mut self, target: &Tid, actor: Tid, grant: &Grant, history: History) -> Result<Done> {
         self.grant_signed_then(None, *target, actor.into(), grant, history, |_| Ok(()))
     }
 
@@ -388,7 +388,7 @@ impl Engine {
     /// the grant as restored (spec/validity.md §1.1). Invariant: an explicit write that audits
     /// carries its author's list, else every write of the actor's it puts in question drops,
     /// received or not. `then` runs in the same transaction.
-    pub(crate) fn grant_signed_then(&mut self, author: Option<Tid>, target: Tid, actor: Actor, grant: &Grant, history: History, then: impl FnOnce(&mut Tx<'_>) -> Result<()>) -> Result<Done> {
+    pub(crate) fn grant_signed_then(&mut self, author: Option<Tid>, target: Tid, actor: Tid, grant: &Grant, history: History, then: impl FnOnce(&mut Tx<'_>) -> Result<()>) -> Result<Done> {
         let who = self.core.key_actor_of(author)?;
         let audits = self.core.role_now(who, &target) == Some(Role::Admin) && self.needs_list(&target, actor, Some(grant));
         let (list, covers) = match audits {
@@ -410,7 +410,7 @@ impl Engine {
     /// Whether an explicit write of `grant` (`None`: a revoke) on `actor`'s grant on `target`, stamped
     /// now, carries its author's list (spec/validity.md §1.7): a revoke always, another write below admin when it
     /// takes anything.
-    pub fn needs_list(&self, target: &Tid, actor: impl Into<Actor>, grant: Option<&Grant>) -> bool {
+    pub fn needs_list(&self, target: &Tid, actor: Tid, grant: Option<&Grant>) -> bool {
         crate::apply::validity::lists(&self.core, &actor.into(), target, grant.map(perm_grant))
     }
 
@@ -421,10 +421,10 @@ impl Engine {
     /// before the lowering. `None`: an unknown target.
     fn lowering_list(&mut self, target: Tid, ops: Vec<osis_perm::GrantOp>) -> Result<(Option<osis_perm::CommitList>, Vec<CommitId>)> {
         let as_of = self.core.now();
-        if self.core.timelines().get(&target).is_none() {
+        if self.core.perm().get(&target).is_none() {
             return Ok((None, Vec::new()));
         }
-        let grants: Vec<(Actor, Tid)> = ops.iter().map(|o| (o.actor, o.target)).collect();
+        let grants: Vec<(Tid, Tid)> = ops.iter().map(|o| (o.actor, o.target)).collect();
         let scope = crate::apply::receipt::scope_of(&self.core, &grants);
         let mut keep: BTreeSet<CommitId> = BTreeSet::new();
         let mut f = self.list_fitted(&scope, as_of, &keep)?;
@@ -446,7 +446,7 @@ impl Engine {
 
     /// Whether writing `new` (`None`: a revoke) on `actor`'s grant on `target` would leave `target`
     /// with no admin here, so that it is refused unless meant (`leaving_adminless`).
-    pub fn leaves_no_admin(&self, target: &Tid, actor: impl Into<Actor>, new: Option<&Grant>) -> bool {
+    pub fn leaves_no_admin(&self, target: &Tid, actor: Tid, new: Option<&Grant>) -> bool {
         crate::apply::validity::leaves_no_admin(&self.core, target, &[(actor.into(), new.map(perm_grant))])
     }
 
@@ -461,9 +461,9 @@ impl Engine {
 
     /// `lower` signed as `author` that also revokes `others` in the same commit under one rotation
     /// (spec/commits.md §2; `d.new` must then be `None`), then `then` in the same transaction.
-    pub(crate) fn revoke_signed_then(&mut self, author: Option<Tid>, target: &Tid, d: &Lowering, others: &[Actor], then: impl FnOnce(&mut Tx<'_>) -> Result<()>) -> Result<Done> {
+    pub(crate) fn revoke_signed_then(&mut self, author: Option<Tid>, target: &Tid, d: &Lowering, others: &[Tid], then: impl FnOnce(&mut Tx<'_>) -> Result<()>) -> Result<Done> {
         let t = *target;
-        let old = self.core.timelines().get(&t).and_then(|tl| tl.edges_at(None).get(&d.actor, &t).copied());
+        let old = self.core.perm().get(&t).and_then(|tl| tl.edges_at(None).get(&d.actor, &t).copied());
         let (new, retain) = written(&self.core, &t, old.as_ref(), d)?;
         let ops = std::iter::once((d.actor, new.as_ref().map(perm_grant), retain)).chain(others.iter().map(|x| (*x, None, false))).map(|(actor, grant, retain)| osis_perm::GrantOp { target: t, actor, grant, retain }).collect();
         let (list, covers) = if self.needs_list(&t, d.actor, new.as_ref()) { self.lowering_list(t, ops)? } else { (None, Vec::new()) };
@@ -481,7 +481,7 @@ impl Engine {
     /// How this node may revoke `actor`'s grant on `target` now, if at all: a self-revoke (admin on the
     /// actor its only authority for it, spec/permissions.md §2.3), or an explicit lowering (admin on
     /// the target).
-    pub fn may_revoke(&self, target: &Tid, actor: impl Into<Actor>) -> Result<Option<Revoke>> {
+    pub fn may_revoke(&self, target: &Tid, actor: Tid) -> Result<Option<Revoke>> {
         let (actor, who) = (actor.into(), self.core.key_actor_of(None)?);
         if crate::apply::validity::self_revoke(&self.core, &who, target, &actor, now_ts(&self.core)) {
             return Ok(Some(Revoke::SelfRevoke));

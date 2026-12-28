@@ -11,7 +11,7 @@ fn apart(things: &[&'static str], on: &str, given: &[(&str, &str, Role)], betwee
     w.make(things);
     w.given(given);
     for (by, who) in [(1, 0), (0, 1)] {
-        let (t, a) = (w.things[on], Actor::Thing(w.node(who)));
+        let (t, a) = (w.things[on], w.node(who));
         w.nodes[by].engine.lower(&t, &Lowering { actor: a, new: None, retain: None }).unwrap();
         w.nodes.iter().for_each(|p| p.clock.advance(1_000));
     }

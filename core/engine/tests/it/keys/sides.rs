@@ -246,7 +246,7 @@ fn a_revoke_answered_is_a_choice_at_who_answers() {
             theirs.iter().for_each(|x| w.hears_of(i, x));
             assert_eq!(w.on(i, "t", "#0"), None);
         }
-        let all: Vec<Actor> = revokers.iter().map(|a| w.actor(a)).collect();
+        let all: Vec<Tid> = revokers.iter().map(|a| w.actor(a)).collect();
         let back = w.made_by(0, |w| drop(w.nodes[0].engine.revoke_all(&t, &all).unwrap()));
         w.hears_of(3, &back);
         for v in ["mine", "mine again"] {
@@ -655,7 +655,7 @@ fn a_fork_on_the_node_root_leaves_the_node_its_things() {
     }
     w.given(&[("N", "#1", Admin), ("N", "#2", Admin)]);
     for (by, who) in [(1, 2), (2, 1)] {
-        let actor = Actor::Thing(w.node(who));
+        let actor = w.node(who);
         w.nodes[by].engine.lower(&n, &Lowering { actor, new: None, retain: None }).unwrap();
     }
     w.note();

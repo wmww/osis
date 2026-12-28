@@ -18,9 +18,9 @@ use crate::Mutation;
 use crate::engine::write::{MayWrite, may_write_on, path_with};
 use crate::engine::{Core, Engine, State, Step, Tx};
 use crate::error::{Error, Result};
-use osis_base::{Actor, CommitId, Role, Tid, Ts, Value};
+use osis_base::{Tid, CommitId, Role, Ts, Value};
 use osis_crdt::{Op, PathOp};
-use osis_perm::paths::{Delta, DeltaClass, Part, PartKind, Words};
+use osis_perm::{Delta, DeltaClass, Part, PartKind, Words};
 use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -51,7 +51,7 @@ fn fallen(st: &State, c: &CommitId) -> Arc<BTreeSet<Tid>> {
     if st.ix.commits.get(c).is_none_or(|m| m.view.aspects.iter().all(|a| a.ak.as_str() == "created.0")) {
         return Arc::default();
     }
-    let fell = st.timelines().verdicts(c).paths().fell_to(c);
+    let fell = st.perm().verdicts(c).paths().fell_to(c);
     Arc::new(fell.into_iter().filter(|(_, rs)| rs.iter().any(|r| window(st, c, r))).map(|x| x.0).collect())
 }
 
@@ -180,21 +180,21 @@ fn owed(tx: &mut Tx<'_>, t: Tid, on: &BTreeSet<CommitId>) -> Result<Words> {
     }
     let st = &tx.core.st;
     let Some(by) = vouch_of(tx.core, t, role) else { return Ok(Words::new()) };
-    let own = by.parts.iter().filter_map(|p| st.timelines().path_hops(by.key, by.author, &p.path, p.direct, t)).flatten().collect::<BTreeSet<_>>();
+    let own = by.parts.iter().filter_map(|p| st.perm().path_hops(by.key, by.author, &p.path, p.direct, t)).flatten().collect::<BTreeSet<_>>();
     // (who was let in again does not undo their own revoke)
     let own = |r: &CommitId| st.ix.held.grant_commit(r).is_some_and(|c| c.ops.iter().any(|o| own.contains(&(o.actor, o.target))));
     let (mut words, mut read) = (Words::new(), BTreeSet::from([t]));
     for c in on {
         let Some(m) = st.ix.commits.get(c) else { continue };
         read.extend(crate::apply::validity::chain(&m.header, &m.view, &t).into_iter().flatten());
-        for r in st.timelines().verdicts(c).paths().fell_to(c).remove(&t).unwrap_or_default().into_iter().filter(|r| window(st, c, r) && !own(r)) {
+        for r in st.perm().verdicts(c).paths().fell_to(c).remove(&t).unwrap_or_default().into_iter().filter(|r| window(st, c, r) && !own(r)) {
             words.entry(r).or_default().insert(*c);
         }
     }
     read.extend(by.parts.iter().flat_map(|p| p.path.iter().copied()));
     // what would count is read of the grants these rest on
-    read.iter().filter_map(|t| st.timelines().on(t)).for_each(|on| _ = on.timeline());
-    Ok(osis_base::memo::unrecorded(|| st.timelines().paths().vouching(&by, words)))
+    read.iter().filter_map(|t| st.perm().on(t)).for_each(|on| _ = on.timeline());
+    Ok(osis_base::memo::unrecorded(|| st.perm().paths().vouching(&by, words)))
 }
 
 /// Of the commits the list of `c` names, those held whose words are asked for as other words fall (spec/validity.md §1.7): role
@@ -206,12 +206,12 @@ pub(crate) fn asking_named<'a>(st: &'a State, c: &CommitId) -> impl Iterator<Ite
 }
 
 /// A vouch of this node's on `t` stamped now, along its path of `role` there, whatever it names.
-fn vouch_of(core: &Core, t: Tid, role: Option<Role>) -> Option<osis_perm::paths::Commit> {
+fn vouch_of(core: &Core, t: Tid, role: Option<Role>) -> Option<osis_perm::Commit> {
     let (me, ts): (Tid, Ts) = (core.tid(), core.peek_ts());
     let (path, direct, _) = path_with(core, me, &|_| None, &t, osis_perm::Need::Role(role?), ts)?;
     let Actor::Key(key) = core.key_actor_of(None).ok()? else { return None };
     let kind = PartKind::Delta(Delta { aspect: super::ak(osis_commit::retention::VOUCHES).ok()?, needs: Role::Write, purge_author: 0, class: DeltaClass::Vouch { of: CommitId([0; 32]), list: Default::default() } });
-    Some(osis_perm::paths::Commit { id: CommitId([0; 32]), ts, author: me, key, parts: vec![Part { on: t, path, direct, kind }] })
+    Some(osis_perm::Commit { id: CommitId([0; 32]), ts, author: me, key, parts: vec![Part { on: t, path, direct, kind }] })
 }
 
 /// Writes `words` on `t`: a vouch per lowering, and more where a list has no room.

@@ -47,7 +47,7 @@ impl World {
     }
 
     fn on_link(&self, i: usize, who: usize) -> bool {
-        self.nodes[i].engine.grants(&self.things["K"]).contains_key(&Actor::Thing(self.node(who)))
+        self.nodes[i].engine.grants(&self.things["K"]).contains_key(&self.node(who))
     }
 
     /// Whether node `i` is to end the link once a pass of K has ended.

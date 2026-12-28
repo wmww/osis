@@ -3,7 +3,7 @@
 //! Every phase the engine counts is compared, the store's among them: a new one is held to it unasked.
 
 use crate::common::*;
-use osis_base::{Actor, CommitId, Role, Strong, Tid, Time, Value};
+use osis_base::{Tid, CommitId, Role, Strong, Time, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_engine::flows::Lowering;
 use osis_engine::flows::grants::History;
@@ -246,7 +246,7 @@ fn beside_a_long_history() {
             m.purge_commit(made[n / 2], t, TAGS.name());
             p.commit(m).unwrap();
         });
-        go("a writer revoked", Linear, &mut |p| drop(p.engine.lower(&t, &Lowering { actor: Actor::Thing(who[0]), new: None, retain: None }).unwrap()));
+        go("a writer revoked", Linear, &mut |p| drop(p.engine.lower(&t, &Lowering { actor: who[0], new: None, retain: None }).unwrap()));
         go("an open", Linear, &mut |p| p.restart(1).unwrap());
         out
     });
@@ -296,7 +296,7 @@ fn beside_a_long_role_history() {
             nodes[0].clock.advance(1_000);
             match i % 2 {
                 0 => drop(nodes[0].engine.grant(&t, who, &grant(Role::Read)).unwrap()),
-                _ => drop(nodes[0].engine.lower(&t, &Lowering { actor: Actor::Thing(who), new: None, retain: None }).unwrap()),
+                _ => drop(nodes[0].engine.lower(&t, &Lowering { actor: who, new: None, retain: None }).unwrap()),
             }
         }
         let [a, b] = nodes.get_disjoint_mut([0, 1]).unwrap();
@@ -307,7 +307,7 @@ fn beside_a_long_role_history() {
         let pk = lacks(a, b).pop().unwrap();
         let (_, arrives) = measured(b, |p| _ = p.receive(&pk).unwrap());
         let (_, write) = measured(a, |p| _ = add(p, t, "new"));
-        let (_, revoke) = measured(a, |p| drop(p.engine.lower(&t, &Lowering { actor: Actor::Thing(who), new: None, retain: None }).unwrap()));
+        let (_, revoke) = measured(a, |p| drop(p.engine.lower(&t, &Lowering { actor: who, new: None, retain: None }).unwrap()));
         let (_, open) = measured(a, |p| p.restart(1).unwrap());
         vec![("all of them heard", Linear, heard), ("one more", Flat, next), ("its arrival", Flat, arrives), ("a write", Flat, write), ("a revoke", Rereads, revoke), ("an open", Linear, open)]
     });
@@ -329,7 +329,7 @@ fn many_actors_on_one_thing() {
         let (_, granted) = measured(p, |p| drop(p.engine.grant(&t, a, &grant(Role::Read)).unwrap()));
         add(p, t, "first");
         let (_, write) = measured(p, |p| _ = add(p, t, "new"));
-        let (_, revoke) = measured(p, |p| drop(p.engine.lower(&t, &Lowering { actor: Actor::Thing(who), new: None, retain: None }).unwrap()));
+        let (_, revoke) = measured(p, |p| drop(p.engine.lower(&t, &Lowering { actor: who, new: None, retain: None }).unwrap()));
         let (_, after) = measured(p, |p| _ = add(p, t, "after"));
         let (_, again) = measured(p, |p| _ = add(p, t, "again"));
         vec![("a grant", Rereads, granted), ("a write", Flat, write), ("a revoke", Linear, revoke), ("the write after it, which rotates", Linear, after), ("the next", Flat, again)]
@@ -361,7 +361,7 @@ fn an_account_of_many_things() {
             let left = p.engine.left_closure();
             p.engine.released(&left).unwrap();
         });
-        go("the device revoked", Rereads, &mut |p| drop(p.engine.lower(&a, &Lowering { actor: Actor::Thing(who), new: None, retain: None }).unwrap()));
+        go("the device revoked", Rereads, &mut |p| drop(p.engine.lower(&a, &Lowering { actor: who, new: None, retain: None }).unwrap()));
         go("an open", Linear, &mut |p| p.restart(1).unwrap());
         out
     });

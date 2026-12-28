@@ -19,7 +19,7 @@
 // osis-sync's World has one too, and each world asks what it needs
 #![allow(dead_code)]
 
-use osis_base::{Actor, CommitId, CreationRecord, KeyActorId, KeyId, Role, Tid, Ts, Value};
+use osis_base::{Tid, CommitId, CreationRecord, KeyActorId, KeyId, Role, Ts, Value};
 use osis_blob::Wrap;
 use osis_commit::{CommitBlob, Envelope, Header, Kind};
 use osis_crypto::{SealSlot, KemSecret, KeyActor, ReadKey, Secret32};
@@ -38,7 +38,7 @@ enum What {
     /// The read key of a thing derived at its mint admin's.
     Derived(ReadKey),
     /// A key actor.
-    Actor(KeyActor),
+    Tid(KeyActor),
     /// A blob key or a roles secret.
     Other,
 }
@@ -47,7 +47,7 @@ impl What {
     fn kem(&self) -> Option<&KemSecret> {
         match self {
             What::Read(k) | What::Derived(k) => Some(k.kem()),
-            What::Actor(a) => Some(a.kem()),
+            What::Tid(a) => Some(a.kem()),
             What::Other => None,
         }
     }
@@ -61,7 +61,7 @@ enum Shut {
     /// A section of a commit, in a blob whose key is the secret named.
     Section(usize, Arc<Header>, osis_commit::Section),
     /// The layers of a seal still shut: its bytes, what opened the outer ones, the key it is of.
-    Seal(Arc<(Tid, KeyId, Actor, BTreeSet<KeyId>)>, Value, Vec<usize>),
+    Seal(Arc<(Tid, KeyId, Tid, BTreeSet<KeyId>)>, Value, Vec<usize>),
     History(Tid, KeyId, ct::HistoryEntry),
 }
 
@@ -93,7 +93,7 @@ struct Origin {
 
 #[derive(Clone, Default)]
 struct Party {
-    actors: BTreeSet<Actor>,
+    actors: BTreeSet<Tid>,
     node: Option<Tid>,
     has: BTreeSet<usize>,
     /// The steps not its own yet, of the first `met`.
@@ -130,8 +130,8 @@ pub struct Ears {
 impl Ears {
     /// One party for each node, by its node root and key actor, and one outsider that is nobody.
     pub fn new<'a>(nodes: impl IntoIterator<Item = (Tid, &'a KeyActor)>) -> Ears {
-        let mut e = Ears { parties: vec![Party { actors: [Actor::PUBLIC].into(), ..Party::default() }], ..Ears::default() };
-        e.log.parties = vec![[Actor::PUBLIC].into()];
+        let mut e = Ears { parties: vec![Party { actors: [Tid::PUBLIC].into(), ..Party::default() }], ..Ears::default() };
+        e.log.parties = vec![[Tid::PUBLIC].into()];
         nodes.into_iter().for_each(|(t, a)| e.joins(t, a));
         e
     }
@@ -139,7 +139,7 @@ impl Ears {
     /// One more node: the party after those there, before the outsider.
     pub fn joins(&mut self, t: Tid, a: &KeyActor) {
         let n = self.nodes();
-        self.parties.insert(n, Party { node: Some(t), actors: [Actor::PUBLIC, Actor::Thing(t)].into(), ..Party::default() });
+        self.parties.insert(n, Party { node: Some(t), actors: [Tid::PUBLIC, t].into(), ..Party::default() });
         self.acts_as(n, a);
     }
 
@@ -161,7 +161,7 @@ impl Ears {
     /// Parties `a` and `b` are of one hand: what one has the other has.
     pub fn one_hand(&mut self, a: usize, b: usize) {
         self.hand = Some((a, b));
-        let all: BTreeSet<Actor> = self.parties[a].actors.union(&self.parties[b].actors).copied().collect();
+        let all: BTreeSet<Tid> = self.parties[a].actors.union(&self.parties[b].actors).copied().collect();
         [a, b].iter().for_each(|p| self.parties[*p].actors = all.clone());
         self.log.parties = self.parties.iter().map(|p| p.actors.clone()).collect();
     }
@@ -170,7 +170,7 @@ impl Ears {
     pub fn acts_as(&mut self, p: usize, a: &KeyActor) {
         self.parties[p].actors.insert(Actor::Key(a.id()));
         self.log.parties = self.parties.iter().map(|p| p.actors.clone()).collect();
-        let id = self.secret(osis_base::hash::hash(a.keys().sign()), What::Actor(a.clone()));
+        let id = self.secret(osis_base::hash::hash(a.keys().sign()), What::Tid(a.clone()));
         self.parties[p].has.insert(id);
     }
 
@@ -261,7 +261,7 @@ impl Ears {
         let part = |ak: &str| new.iter().find(|ai| h.aspects[**ai].ak.as_str() == ak).and_then(|ai| read(b, *ai));
         let act = self.log.acts.get_mut(&id).expect("put above");
         if let Some(Value::Map(m)) = part("roles.0") {
-            act.gives.extend(m.iter().filter_map(|(a, g)| Some((Actor::from_value(a).ok()?, ct::Grant::from_value(g).ok()?))));
+            act.gives.extend(m.iter().filter_map(|(a, g)| Some((Tid::from_value(a).ok()?, ct::Grant::from_value(g).ok()?))));
             act.ends(h, resets(b, &new));
         }
         match part("actor.0").and_then(|v| ct::ACTOR.decode(&v).ok()) {
@@ -284,7 +284,7 @@ impl Ears {
         // what a seal is to is in the part beside
         let keys = keys.or_else(|| h.aspects.iter().position(|a| a.ak.as_str() == "keys.0").and_then(|ai| read(b, ai)).and_then(|v| ct::KEYS.decode(&v).ok())).unwrap_or_default();
         for (b, v) in secrets.seals {
-            if let (Actor::PUBLIC, Ok(s)) = (b.actor, osis_crypto::open_public_seal(&v)) {
+            if let (Tid::PUBLIC, Ok(s)) = (b.actor, osis_crypto::open_public_seal(&v)) {
                 let s = self.secret(*s.expose(), What::Read(ReadKey::new(s.clone())));
                 self.steps.push(Step { needs: vec![], gives: vec![s], items: vec![] });
                 continue;
@@ -479,7 +479,7 @@ impl Ears {
         let at = Origin { on: *t, ts: now, by, after: self.log.quiets.len() };
         let sides: BTreeSet<Option<Tid>> = [None].into_iter().chain(self.log.readings(&by)).collect();
         // when the last of the ways of `who` to `t` ended
-        let ended = |who: &BTreeSet<Actor>| {
+        let ended = |who: &BTreeSet<Tid>| {
             let ways = sides.iter().flat_map(|s| self.log.lost_ways(*s, who, &at, Role::Sync).into_iter().map(move |w| (*s, w)));
             ways.flat_map(|(side, (way, _, lost))| lost.into_iter().filter_map(move |(i, a)| Some(self.log.ended_by(side, &way[i], &a, now)?.1.ts)).collect::<Vec<_>>()).max()
         };
@@ -520,14 +520,14 @@ struct Act {
     by: Tid,
     key: Option<KeyActorId>,
     on: Tid,
-    ends: Vec<Actor>,
+    ends: Vec<Tid>,
     closes: bool,
-    gives: BTreeMap<Actor, ct::Grant>,
+    gives: BTreeMap<Tid, ct::Grant>,
     /// Whether it makes a key.
     rotates: bool,
     names: Vec<CommitId>,
     /// The grants of the path it states, each by its actor and the thing it is on.
-    hops: Vec<(Actor, Tid)>,
+    hops: Vec<(Tid, Tid)>,
     /// Of a revoke that keeps what its writer had received: what it names so.
     list: Option<BTreeSet<CommitId>>,
     after: usize,
@@ -541,19 +541,19 @@ impl Act {
             way.extend(p.to(&on));
         }
         way.push(on);
-        let hops = way.windows(2).map(|w| (Actor::Thing(w[0]), w[1])).chain(h.key.map(|k| (Actor::Key(k), h.author))).collect();
+        let hops = way.windows(2).map(|w| (w[0], w[1])).chain(h.key.map(|k| (Actor::Key(k), h.author))).collect();
         let list = h.list.as_ref().map(|f| f.iter().copied().collect());
         Act { ts: h.ts, by: h.author, key: h.key, on, names: r.names().copied().collect(), hops, list, ends: Vec::new(), closes: false, gives: BTreeMap::new(), rotates: false, after }
     }
 
     /// Whose grants it takes down, `reset` those its `roles.0` resets: each it revokes, each it puts under a list, and one
     /// its path ends at (spec/permissions.md §2.3).
-    fn ends(&mut self, h: &Header, reset: BTreeSet<Actor>) {
+    fn ends(&mut self, h: &Header, reset: BTreeSet<Tid>) {
         let last = match &h.path {
             osis_commit::Paths::One(p) => p.to(&self.on).last().copied().unwrap_or(h.author),
             _ => h.author,
         };
-        let own = |a: &Actor| *a == Actor::Thing(last) || h.key.is_some_and(|k| *a == Actor::Key(k));
+        let own = |a: &Tid| *a == last || h.key.is_some_and(|k| *a == Actor::Key(k));
         let put = self.gives.keys().filter(|a| h.list.is_some() || own(a)).copied();
         self.ends = reset.into_iter().filter(|a| !self.gives.contains_key(a)).chain(put).collect();
     }
@@ -570,7 +570,7 @@ struct Given {
 /// Who holds what on what, at a point.
 #[derive(Clone, Default)]
 struct Grants {
-    on: BTreeMap<Tid, BTreeMap<Actor, Given>>,
+    on: BTreeMap<Tid, BTreeMap<Tid, Given>>,
     /// The things with keys of their own.
     keyed: BTreeSet<Tid>,
     /// The things that hold no role any more.
@@ -590,7 +590,7 @@ struct Quiet {
 #[derive(Clone, Default)]
 pub struct Log {
     acts: BTreeMap<CommitId, Act>,
-    admins: BTreeMap<Tid, Actor>,
+    admins: BTreeMap<Tid, Tid>,
     /// The things minted with a thing.
     derived: Vec<Tid>,
     /// The content written.
@@ -600,7 +600,7 @@ pub struct Log {
     quiets: Vec<Quiet>,
     /// When each party was given each role commit, where the world says.
     given: BTreeMap<(usize, CommitId), Ts>,
-    parties: Vec<BTreeSet<Actor>>,
+    parties: Vec<BTreeSet<Tid>>,
     /// The nodes that write what no honest one does: what they write is theirs to give away.
     pub hostile: BTreeSet<Tid>,
     /// Two used one single-use link: whichever won, what the link's key signed stands here.
@@ -613,8 +613,8 @@ pub struct Log {
 
 impl Log {
     /// Whom `a` is signed as: the key actor it names, which has what its grants give, else the thing whose own key it is.
-    fn signs_as(&self, a: &Act) -> BTreeSet<Actor> {
-        let thing = (a.key.is_none() || self.raced).then_some(Actor::Thing(a.by));
+    fn signs_as(&self, a: &Act) -> BTreeSet<Tid> {
+        let thing = (a.key.is_none() || self.raced).then_some(a.by);
         a.key.map(Actor::Key).into_iter().chain(thing).collect()
     }
 
@@ -649,7 +649,7 @@ impl Log {
     /// heard the other.
     fn crossed(&self) -> Vec<(CommitId, CommitId)> {
         let ends = |a: &Act, b: &Act, r: &Grants| {
-            let by: BTreeSet<Actor> = [Actor::Thing(b.by)].into();
+            let by: BTreeSet<Tid> = [b.by].into();
             let admin = |r: &Grants| r.role(&by, &a.on).is_some_and(|x| x.role == Role::Admin);
             let mut then = r.clone();
             then.on.entry(a.on).or_default().retain(|x, _| !a.ends.contains(x));
@@ -685,7 +685,7 @@ impl Log {
 
     /// Whether `a`, the `n`th of `acts`, by which its author ends `e` as an admin, takes its own power with it: it has
     /// it by what rests on `e`'s grant and its list does not keep (spec/validity.md §1.5). Such a one ends nothing.
-    fn unmakes_itself(&self, acts: &[(&CommitId, &Act)], n: usize, a: &Act, e: &Actor) -> bool {
+    fn unmakes_itself(&self, acts: &[(&CommitId, &Act)], n: usize, a: &Act, e: &Tid) -> bool {
         let Some(list) = &a.list else { return false };
         let goes = |(c, x): &(&CommitId, &Act)| x.hops.contains(&(*e, a.on)) && !list.contains(c) && !(x.gives.is_empty() && x.ends.is_empty());
         let gone: BTreeSet<CommitId> = acts[..n].iter().filter(|x| goes(x)).map(|x| *x.0).collect();
@@ -694,7 +694,7 @@ impl Log {
         }
         let before: BTreeSet<CommitId> = acts[..n].iter().map(|x| *x.0).filter(|c| !gone.contains(c)).collect();
         let but = self.acts.keys().filter(|c| !before.contains(c)).copied().collect();
-        let by: BTreeSet<Actor> = [Actor::Thing(a.by)].into_iter().chain(a.key.map(Actor::Key)).collect();
+        let by: BTreeSet<Tid> = [a.by].into_iter().chain(a.key.map(Actor::Key)).collect();
         self.walk_but(&but, a.ts, true, |_, _| ()).role(&by, &a.on).is_none_or(|x| x.role < Role::Admin)
     }
 
@@ -713,7 +713,7 @@ impl Log {
             let writes = has.is_some_and(|x| x.role >= Role::Write);
             let on = r.on.entry(a.on).or_default();
             // one's own that leaves a lower role; one that leaves no less does nothing (spec/permissions.md §2.3)
-            let own: BTreeMap<Actor, bool> = a.ends.iter().filter(|e| !admin && by.contains(e)).map(|e| (*e, a.gives.get(e).is_none_or(|g| on.get(e).is_some_and(|o| g.role < o.role)))).collect();
+            let own: BTreeMap<Tid, bool> = a.ends.iter().filter(|e| !admin && by.contains(e)).map(|e| (*e, a.gives.get(e).is_none_or(|g| on.get(e).is_some_and(|o| g.role < o.role)))).collect();
             for e in &a.ends {
                 // an admin's, or one's own
                 if ends && (admin && !self.unmakes_itself(&acts, n, a, e) || own.get(e) == Some(&true)) {
@@ -753,11 +753,11 @@ impl Log {
     }
 
     /// Why the party that is `who` may not open `o`, if it may not.
-    fn wrong(&self, who: &BTreeSet<Actor>, o: &Origin) -> Option<String> {
+    fn wrong(&self, who: &BTreeSet<Tid>, o: &Origin) -> Option<String> {
         if self.hostile.contains(&o.by) {
             return None;
         }
-        let by: BTreeSet<Actor> = [Actor::Thing(o.by)].into();
+        let by: BTreeSet<Tid> = [o.by].into();
         let mut why = None;
         // the readings its writer may have written in; one no reading gives the role, in any
         let sides = self.readings(&o.by);
@@ -780,7 +780,7 @@ impl Log {
 
     /// Whether `who` reads `o` through a window issues/revoked-party-reads-until-actors-rotate.md names: by a way
     /// it lost, each loss on it one that had not reached whoever wrote `o`, or a later grant or key above it.
-    fn excused(&self, side: Option<Tid>, who: &BTreeSet<Actor>, o: &Origin) -> bool {
+    fn excused(&self, side: Option<Tid>, who: &BTreeSet<Tid>, o: &Origin) -> bool {
         let later = self.acts.values().filter(|a| a.ts > o.ts && (a.rotates || !a.gives.is_empty())).map(|a| Origin { on: o.on, ts: a.ts, by: a.by, after: a.after });
         [o.clone()].into_iter().chain(later).any(|at| {
             self.lost_ways(side, who, &at, Role::Read).iter().any(|(way, since, lost)| since.is_none_or(|s| s <= o.ts) && lost.iter().all(|(i, a)| !self.reached(side, way, *i, a, &at)))
@@ -788,7 +788,7 @@ impl Log {
     }
 
     /// Whether `who` had `need` by a way it lost, each loss on it one that `o`'s author had not heard of.
-    fn unheard(&self, side: Option<Tid>, who: &BTreeSet<Actor>, o: &Origin, need: Role) -> bool {
+    fn unheard(&self, side: Option<Tid>, who: &BTreeSet<Tid>, o: &Origin, need: Role) -> bool {
         self.lost_ways(side, who, o, need).iter().any(|(way, _, lost)| {
             lost.iter().all(|(i, a)| self.ended_by(side, &way[*i], a, o.ts).is_some_and(|x| self.party(&o.by).is_some_and(|w| !self.heard_by(side, way, *i, Some(x), o.ts, o.after).contains(&w))))
         })
@@ -797,13 +797,13 @@ impl Log {
     /// The ways `who` once had to `o`'s thing at `need`, from when each reads, with the hops of each that `o` finds
     /// gone, by the place of their thing and their actor.
     #[allow(clippy::type_complexity)]
-    fn lost_ways(&self, side: Option<Tid>, who: &BTreeSet<Actor>, o: &Origin, need: Role) -> Vec<(Vec<Tid>, Option<Ts>, Vec<(usize, Actor)>)> {
+    fn lost_ways(&self, side: Option<Tid>, who: &BTreeSet<Tid>, o: &Origin, need: Role) -> Vec<(Vec<Tid>, Option<Ts>, Vec<(usize, Tid)>)> {
         let then = self.replay(side, o.ts, |_, _| ());
         let ever = self.walk(side, o.ts, false, |_, _| ());
-        let stands = |t: &Tid, a: &Actor| then.on.get(t).and_then(|g| g.get(a)).is_some_and(|g| g.role >= need) && a.thing().is_none_or(|m| !then.closed.contains(&m));
+        let stands = |t: &Tid, a: &Tid| then.on.get(t).and_then(|g| g.get(a)).is_some_and(|g| g.role >= need) && a.thing().is_none_or(|m| !then.closed.contains(&m));
         ever.ways(who, &o.on).into_iter().filter(|x| x.1.role >= need).filter_map(|(way, x)| {
             let hops = way.iter().enumerate().filter_map(|(i, t)| Some((i, match way.get(i + 1) {
-                Some(m) => Actor::Thing(*m),
+                Some(m) => *m,
                 None => *ever.on.get(t)?.keys().find(|a| who.contains(a))?,
             })));
             let lost: Vec<_> = hops.filter(|(i, a)| !stands(&way[*i], a)).collect();
@@ -812,11 +812,11 @@ impl Log {
     }
 
     fn party(&self, by: &Tid) -> Option<usize> {
-        self.parties.iter().position(|p| p.contains(&Actor::Thing(*by)))
+        self.parties.iter().position(|p| p.contains(by))
     }
 
     /// The last act by `to` that took `a`'s grant on `t` down, or closed `a`: not one that came to nothing.
-    fn ended_by(&self, side: Option<Tid>, t: &Tid, a: &Actor, to: Ts) -> Option<(&CommitId, &Act)> {
+    fn ended_by(&self, side: Option<Tid>, t: &Tid, a: &Tid, to: Ts) -> Option<(&CommitId, &Act)> {
         let (mut was, mut by) = (self.admins.get(t).filter(|x| *x == a).map(|_| Role::Admin), None);
         self.replay(side, to, |(c, x), r| {
             let is = r.on.get(t).and_then(|g| g.get(a)).filter(|_| a.thing().is_none_or(|m| !r.closed.contains(&m)));
@@ -850,9 +850,9 @@ impl Log {
     /// Whether the loss of `a`'s grant on the `i`th thing of `way` has reached who wrote `o`: where it has
     /// heard of it, and every actor between has a writer that had, and came to rest since, to give it a new key.
     /// Where the loss brought no key itself, so has the actor it is of.
-    fn reached(&self, side: Option<Tid>, way: &[Tid], i: usize, a: &Actor, o: &Origin) -> bool {
+    fn reached(&self, side: Option<Tid>, way: &[Tid], i: usize, a: &Tid, o: &Origin) -> bool {
         let t = &way[i];
-        let is = |by: &BTreeSet<Actor>, r: &Grants, t: &Tid, role| r.role(by, t).is_some_and(|x| x.role >= role);
+        let is = |by: &BTreeSet<Tid>, r: &Grants, t: &Tid, role| r.role(by, t).is_some_and(|x| x.role >= role);
         let then = self.replay(side, o.ts, |_, _| ());
         let act = self.ended_by(side, t, a, o.ts);
         let keyless = i > 0 && act.is_none_or(|x| !x.1.rotates);
@@ -872,7 +872,7 @@ impl Log {
 impl Grants {
     /// What whoever is all of `who` holds on `t`: the greatest role of any way there, with the earliest it may
     /// read from by one that reads.
-    fn role(&self, who: &BTreeSet<Actor>, t: &Tid) -> Option<Given> {
+    fn role(&self, who: &BTreeSet<Tid>, t: &Tid) -> Option<Given> {
         self.ways(who, t).into_iter().map(|w| w.1).reduce(|a, b| Given {
             role: a.role.max(b.role),
             may_grant: a.may_grant || b.may_grant,
@@ -885,16 +885,16 @@ impl Grants {
     }
 
     /// Every way `who` has to `t`: the things on it, `t` first, and what it gives.
-    fn ways(&self, who: &BTreeSet<Actor>, t: &Tid) -> Vec<(Vec<Tid>, Given)> {
+    fn ways(&self, who: &BTreeSet<Tid>, t: &Tid) -> Vec<(Vec<Tid>, Given)> {
         self.from(who, t, &mut Vec::new())
     }
 
-    fn from(&self, who: &BTreeSet<Actor>, t: &Tid, on: &mut Vec<Tid>) -> Vec<(Vec<Tid>, Given)> {
+    fn from(&self, who: &BTreeSet<Tid>, t: &Tid, on: &mut Vec<Tid>) -> Vec<(Vec<Tid>, Given)> {
         let mut out = Vec::new();
         // every grant of the way lets grant: an admin's, or one that says so
         let lets = |g: &Given| g.may_grant || g.role == Role::Admin;
         on.push(*t);
-        if who.contains(&Actor::Thing(*t)) {
+        if who.contains(t) {
             out.push((on.clone(), Given { role: Role::Admin, may_grant: false, since: None }));
         }
         for (a, g) in self.on.get(t).into_iter().flatten().filter(|(a, _)| a.thing().is_none_or(|m| !self.closed.contains(&m))) {
@@ -916,13 +916,13 @@ impl Grants {
 }
 
 /// The actors whose grants the `roles.0` part of `b` among `ais` resets.
-fn resets(b: &CommitBlob, ais: &[usize]) -> BTreeSet<Actor> {
+fn resets(b: &CommitBlob, ais: &[usize]) -> BTreeSet<Tid> {
     let mut interner = osis_crdt::Interner::new();
     let id = b.id();
     let part = ais.iter().find(|ai| b.header.aspects[**ai].ak.as_str() == "roles.0").and_then(|ai| Some((*ai, b.part(*ai)?)));
     let read = part.and_then(|(ai, p)| osis_commit::read_part_whole(&b.header, &id, ai, osis_crdt::Checked::verified(&p.delta), &mut interner, None).ok());
     let Some(osis_crdt::SlotRef::Frag(osis_crdt::Fragment::Map(m))) = read.as_ref().and_then(|d| d.fragment().slot(osis_crdt::Encoding::Map)) else { return BTreeSet::new() };
-    m.entries().filter(|(_, reset, ..)| reset.is_some()).filter_map(|(_, _, k, _)| Actor::from_value(k?).ok()).collect()
+    m.entries().filter(|(_, reset, ..)| reset.is_some()).filter_map(|(_, _, k, _)| Tid::from_value(k?).ok()).collect()
 }
 
 /// What part `ai` of `b` reads as.

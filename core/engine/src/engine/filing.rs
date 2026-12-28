@@ -41,7 +41,7 @@ impl Core {
         self.ix.commits.insert(id, m);
         crate::retention::drops::follow(&mut self.st.ix, &id, parts);
         self.index_kept_settings(&id);
-        self.update_timelines();
+        self.update_perm();
     }
 
     pub(crate) fn take_meta(&mut self, id: &CommitId) -> Option<Meta> {
@@ -95,11 +95,11 @@ impl Core {
         let Some(m) = self.st.ix.commits.get(id) else { return };
         let mut moved = Vec::new();
         for (ai, a) in m.view.aspects.iter().enumerate().filter(|(_, a)| a.ak.as_str() == osis_commit::retention::RETENTION) {
-            let has: Vec<osis_perm::Point> = self.st.ix.retention.get(&a.tid).map(|l| l.keys().filter(|p| p.commit == *id).copied().collect()).unwrap_or_default();
+            let has: Vec<crate::engine::Point> = self.st.ix.retention.get(&a.tid).map(|l| l.keys().filter(|p| p.commit == *id).copied().collect()).unwrap_or_default();
             match m.hold(ai) {
                 Some(Hold::Body | Hold::Leftover { .. }) => {}
                 Some(Hold::Dropped(Dropped { why: DropFor::Cover, setting: Some((ts, s)), .. })) => {
-                    let p = osis_perm::Point { ts: *ts, node: m.header.author, commit: *id };
+                    let p = crate::engine::Point { ts: *ts, node: m.header.author, commit: *id };
                     if !has.contains(&p) {
                         moved.push((a.tid, Some((p, s.clone()))));
                     }
@@ -151,7 +151,7 @@ pub(crate) fn note_carried(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId, c
         x.4 = c;
     }
     core.ix.held.touch_commit(*id);
-    core.update_timelines();
+    core.update_perm();
 }
 
 /// Forgets snapshot `id` of `(tid, ak)` when its body drops: its index entry is derived from
@@ -164,7 +164,7 @@ pub(crate) fn forget_snapshot(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId
         core.ix.on_replace.own(Filing(())).remove(&k, &at);
         // it carries nothing from here on (`retention::snapshot::carried`)
         core.ix.held.touch_commit(*id);
-        core.update_timelines();
+        core.update_perm();
     }
 }
 

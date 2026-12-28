@@ -24,7 +24,7 @@ impl Fact for Forgotten {
 /// the mirror of `index_commit` and the rest of `apply_verified`.
 pub(crate) fn unindex_commit(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
     unindex(tx, id, true)?;
-    tx.core.update_timelines();
+    tx.core.update_perm();
     Ok(())
 }
 
@@ -33,7 +33,7 @@ pub(crate) fn unindex_commit(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
 /// rows of its blobs as this node opened or sealed them (`per_unit::bodies`) stay with the blobs, which
 /// the sync store may keep (an own entry, opened again once the thing reads again); a release
 /// drops them, and the store's own entries of them (`per_unit::bodies::forget`). The caller gives
-/// the timelines the held set's change (`Core::update_timelines`) once it has forgotten all it
+/// the timelines the held set's change (`Core::update_perm`) once it has forgotten all it
 /// forgets: each update re-walks the components touched.
 pub(crate) fn unindex_unreceived(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
     // every thing it writes on had something forgotten (a part waiting on one outside the node
