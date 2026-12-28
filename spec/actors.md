@@ -26,7 +26,7 @@ A **succession** is a role commit on an actor F, signed with keys of F, that giv
 - It counts for nothing where one of the keys it is signed with is no key of F of that level, or where it gives a key that F had before it on the way to it. While such a key is only not known yet, the succession waits.
 - It is judged by nothing else: not by its date, a word, or a grant.
 
-Below, a set also stands for the pair of write and read keys that a lower succession gives. It **comes of** each set its succession replaces, and of what those come of. The first set comes of none.
+Below, a set also stands for the pair of write and read keys that a lower succession gives. It **comes of** each set its succession replaces, a whole one also of the lower sets that came of those, and of what all these come of. The first set comes of none.
 
 ## 3. The keys a node goes by
 ### 3.1 Current
@@ -122,9 +122,8 @@ After each batch, and before it replaces any keys, a node writes one vouch on T 
 ## 8. Replacing keys
 - **Due**: a current key of F is due, at a node behind F, where
   - its seed is sealed, on A, to a key that is not current, or to an actor without the role of its level there;
-  - who made it is not in (§6), unless it is of the first set;
-  - an actor with the role of its level on A, not left out (§7), cannot have its seed from A;
-  - or one of a higher level is due.
+  - who made it is not in (§6), unless it is of the first set; or
+  - an actor with the role of its level on A, not left out (§7), cannot have its seed from A.
 
   Rivals alone make nothing due.
 - **Who**: who holds an admin key of each current set of F makes a whole succession, where a key of admin is due or it may anyway. Else a writer makes a lower one.
