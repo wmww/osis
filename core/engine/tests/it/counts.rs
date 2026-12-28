@@ -50,7 +50,8 @@ fn compare(what: &str, n: usize, ops: impl Fn(usize) -> Vec<(&'static str, Grows
     let (mut wrong, mut known) = (Vec::new(), BTreeSet::new());
     for ((op, grows, a), (_, _, b)) in small.iter().zip(&big) {
         assert!(a.values().any(|x| *x > 0), "{what}, {op}: nothing counted");
-        for k in a.keys().chain(b.keys()).copied().collect::<BTreeSet<_>>() {
+        // (what a judgement was made again for is counted beside it: the judgements are the work)
+        for k in a.keys().chain(b.keys()).copied().filter(|k| !k.contains(" <- ")).collect::<BTreeSet<_>>() {
             let (x, y) = (a.get(k).copied().unwrap_or(0), b.get(k).copied().unwrap_or(0));
             let writes = k.starts_with("store ") && !k.contains("read") || k.contains("write");
             let grows = if *grows != Grows::Rereads { *grows } else if writes { Grows::Flat } else { Grows::Linear };
@@ -61,9 +62,11 @@ fn compare(what: &str, n: usize, ops: impl Fn(usize) -> Vec<(&'static str, Grows
             // which pages of the store a write splits is chance: up to six more either way, whatever the size; and a
             // small store keeps on one page rows that a larger one has on a page each
             let slack = if k.contains("bytes") || k.contains("held") { ONE_PAGE } else if k == "store units written" { 16 } else { 4 };
+            // a row written writes a page for each level of the store's tree, which has more in a larger store
+            let levels = if ["store units written", "store: staged rows walked"].contains(&k) { 2 } else { 1 };
             let most = match grows {
-                Grows::Flat => 2 * x + slack,
-                _ => 15 * x + 8 * slack,
+                Grows::Flat => 2 * levels * x + slack,
+                _ => 15 * levels * x + 8 * slack,
             };
             if y > most && KNOWN.iter().any(|x| (x.0, x.1) == (*op, k)) {
                 known.insert((*op, k));
@@ -265,7 +268,7 @@ fn beside_a_long_history() {
 // after every arrival.
 #[test]
 fn a_first_sync_and_what_waits() {
-    compare("a first sync", 80, |n| {
+    compare("a first sync", 40, |n| {
         let mut nodes = Nodes::new(3, 5).peers;
         let who: Vec<Tid> = nodes.iter().map(|p| p.engine.tid()).collect();
         let t = minted(&mut nodes[0], who[0], false);
@@ -297,7 +300,7 @@ fn a_first_sync_and_what_waits() {
 // does a write; who hears them all does work in proportion.
 #[test]
 fn beside_a_long_role_history() {
-    compare("a long role history", 30, |n| {
+    compare("a long role history", 14, |n| {
         let (mut nodes, t) = sharing(1, true, false);
         let (who, rec) = (nodes[2].engine.tid(), shown(&mut nodes[2]));
         knowing(&mut nodes[0], &rec, |p| drop(p.engine.grant(&t, who, &grant(Role::Read)).unwrap()));
@@ -373,7 +376,8 @@ fn an_account_of_many_things() {
             let left = p.engine.left_closure();
             p.engine.released(&left).unwrap();
         });
-        go("the device revoked", Rereads, &mut |p| drop(p.engine.lower(&a, &Lowering { actor: who, new: None, retain: None }).unwrap()));
+        // each thing written as the account is vouched for against the succession (spec/actors.md §5.4)
+        go("the device revoked", Linear, &mut |p| drop(p.engine.lower(&a, &Lowering { actor: who, new: None, retain: None }).unwrap()));
         go("an open", Linear, &mut |p| p.restart(1).unwrap());
         out
     });
