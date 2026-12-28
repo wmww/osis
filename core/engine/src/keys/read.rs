@@ -22,7 +22,9 @@ pub(crate) struct Views {
     /// `State::actor_view`.
     pub(crate) actor: Memo<Tid, Arc<osis_keys::ActorView>> = "keys: an actor's",
     /// `State::node_actors`.
-    pub(crate) behind: Memo<(), Arc<BTreeMap<Tid, Role>>> = "keys: whom the node is",
+    pub(crate) behind: Cutoff<(), Arc<BTreeMap<Tid, Role>>> = "keys: whom the node is",
+    /// `State::secrets_of`.
+    pub(crate) secrets: Memo<Tid, super::seeds::Pairs> = "keys: an actor's seeds",
     /// `State::seed_seals`.
     pub(crate) seeds: Memo<(), Arc<osis_keys::SeedSeals>> = "keys: seals of seeds",
     /// `State::role_reading`.
@@ -47,6 +49,7 @@ pub(crate) struct Views {
 impl Views {
     /// Every row due now, for a view published now (`memo::Cutoff::freeze`).
     pub(crate) fn freeze(&self, due: &mut osis_base::memo::Due) {
+        self.behind.freeze(due);
         self.rows.freeze(due);
         self.readers.freeze(due);
         self.unspent.freeze(due);
@@ -57,6 +60,7 @@ impl Views {
     /// Brings the rows up to date (`Engine::follow`): only to keep work small, as a read of one due
     /// refreshes it.
     pub(crate) fn follow(st: &State) {
+        sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.behind, |s, ()| Ok(s.read_node_actors())));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.readers, |s, t| Ok(Arc::new(s.read_readers(t)))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.rows, |s, t| Ok(s.read_keys(t))));
         sure(Cutoff::refresh_in(&mut &*st, |s| &s.keys.unspent, |s, t| Ok(Arc::new(s.read_unspent(&s.keys_may(t))))));
