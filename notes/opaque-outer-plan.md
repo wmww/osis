@@ -4,7 +4,9 @@
 X is this node, N its node root, I an actor it shows, J one a peer shows, F the actor of an account A, G that of a realm O, T a thing.
 
 ## 1. Connections
-**Principle: each side of a connection is one actor, and what is said there is what those two actors know of each other.**
+**Principle: each side of a connection is one actor, and what is said there is what those two actors know of each other.** The rules: spec/sync-opens.md §2-§4 (*sides* there is the common set here).
+
+The node name stays only while it is this small. Where building it asks for a rule of its own beyond spec/sync-opens.md §2, stop and tell the coordinator: one actor per connection, the peer known by its transport key, would do for now.
 
 - **Common**: what I and J share. Start from {I} on one side and {J} on the other. A thing on which some actor of each side has read is common, and *its* actors then join both sides. Least set. T is shared where both sides have a role on it. Both ends compute the same from grants both see, so nothing shared or refused tells of an actor behind another. Two nodes of A meet as their node roots and share all that A, and the realms it is in, lead to: one connection. An outsider on T meets F and shares only what grants F.
 - **Whom X shows J** (`meets_as`): each of its actors granted on a thing that J is granted on, but those that join the common set of another. So N shows only to who has a role on a thing N is granted on. Mostly one. Two where J is on one thing with F and on another with G, and does not read O.
@@ -19,7 +21,7 @@ proof := [actor, [key_id+], [sig+]]
 ```
 1. The dialer seeks the names it knows at that address. A listener with none of them says so, and the dialer closes: neither has shown anything.
 2. The listener shows the actor of the first name it has. Who knows the name knows the actor already.
-3. The dialer checks the proof and shows one of `meets_as(J)` not connected there yet, or for a link its L, for a locator the joiner's actor. It gives its own name for that actor, which finds records and pairs, and proves nothing.
+3. The dialer checks the proof (by keys it lacks or knows replaced: it shows nobody until J's key unit has gone to whoever lacks it) and shows one of `meets_as(J)` not connected there yet, or for a link its L, for a locator the joiner's actor. It gives its own name for that actor, which finds records and pairs, and proves nothing.
 4. Records, then the shared set, as today. A side never shows a second actor. It proves the same one again when its keys change.
 
 - **A proof is by the read keys** of every current set held: no more is ever needed to be served, and a higher key would show who may write. No creation record goes with it: each side always names its own actor's key unit, and a proof by keys not held yet is checked when that comes.
@@ -81,7 +83,7 @@ One commit is by one actor, N acts on A and F on what the person makes. So holdi
 ## 7. Order
 1. Delete (done, read only by a parser, as the engine does not compile): the walks and kinds of `core/osis`, their users in cli and chat, the joiner's leave in `core/sync`, their tests. Kit and libs/account still use them.
 2. `core/proto` (done, tested): Seek, Found, Prove; its §11.2 of spec/wire.md; `node_name`, `seek_tag` in osis-crypto.
-3. spec/sync-opens.md, sync-store.md §3-§4, sync-status.md §2, sync-transport.md §5-§6.
+3. The sync specs (done): spec/sync-opens.md, sync-store.md, sync-status.md §2, sync-transport.md. Where they and this plan differ, they are right. Left to whoever owns the files: `dial.0` keyed by node name (spec/sync-set.md §1, data-model.md §9), a name in a link's `peer` (spec/wire.md §10), *Wanted* and *To be waited for* by sides (spec/sync-set.md §2-§3), spec/sync.md's words, spec/links.md.
 4. `core/sync`: `session` (one proof each way), `opens` (`mine` beside `actors`, no walk), `dials` (names), `redeem`, `life`, then `store` and `streams` (stamps, deletes).
 5. `core/osis`, then `libs/account`, `libs/chat`, kit, app, cli, bench; notes with each.
 
@@ -112,10 +114,11 @@ struct HeldLink { actor: Tid, target: Tid, until: Option<Time>, single_use: bool
 ```
 Of the formats: `DialHint` and a link's `peer` with a name, `dial.0` keyed by it.
 
-## Where the design is silent, or will not do
+## What it costs
+All of it is approved, and Tess is told.
 1. **Home cannot be the account** (Accounts). notes/accounts.md says the contrary today.
 2. **A `Write` over things of two identities is refused.** Today it is one commit, by Tess's rule (`the_owners_rule_one_write_through_different_actors_is_one_commit`).
-3. **Within a group, an edit or a purge by the author** is anybody's who may act as the group. Readers behind the actor could hold a replacement to the same maker; outsiders cannot.
+3. **Within a group, an edit or a purge by the author** is anybody's who may act as the group. No rule mends it.
 4. **Two nodes that know no common name do not meet**: one of O and an outsider who only knows F's, with T granted to G. The locator or link that told the outsider of T carries G's name, which mends it where one was used.
 5. **Whoever reads a profile sees its other contacts**, as the grants on a thing are seen by its readers. Today too; hiding nodes does not hide friends.
 6. **The clock** in Hello and Ping is the same on all of a node's connections: a clue as the address is.

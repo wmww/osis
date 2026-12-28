@@ -6,8 +6,8 @@
 ## 1. Streams and addresses
 - A node **address** is a transport URL plus the node's transport key, which whoever dials it MUST check.
 - **Transport key**: an ML-DSA-65 key pair (FIPS 204) from a 32-byte seed. Only the handshake carries the public key. Everywhere else, and wherever this specification gives a transport key's bytes, it is named by its 32-byte hash: BLAKE3 of its DER SubjectPublicKeyInfo (RFC 9881).
-- **Node keys**: a node listens under its **dialable key**, and a fresh one per network join on the LAN (§4). A dialer uses a fresh key per connection. None of them is the node's key actor: who a side is, it proves inside the session (spec/sync-opens.md §2).
-- **Keys and reach**: a dialable key and the node's `peer://` URL (§3) are published in its `dial.0` entries alone (spec/sync-set.md §1), for dialing only, never as proof. Others learn them there, from a link, a configured address or a connection. No other address is published: nodes exchange them on a connection (§3 Hole punching) or find them on the LAN.
+- **Node keys**: a node listens under its **dialable key**, and a fresh one per network join on the LAN (§4). A dialer uses a fresh key per connection. None of them is a key of an actor: who a side is, it shows inside the session (spec/sync-opens.md §2).
+- **Keys and reach**: a dialable key and the node's `peer://` URL (§3) are published in its `dial.0` entries alone (spec/sync-set.md §1), each under a node name (spec/sync-opens.md §2), for dialing only, never as proof. A node has one dialable key for all its actors: with its addresses it is a clue that they are one node's, to whoever reads entries of two. Others learn them there, from a link, a configured address or a connection. No other address is published: nodes exchange them on a connection (§3 Hole punching) or find them on the LAN.
 - **Rank**: each connection has a rank, the same at both ends, lower better: 0 direct with session protocol `osis-lan` (§3), 1 any other direct one, 2 relayed. It is all sync learns of how a peer is reached (spec/sync-opens.md §1 One connection per pair).
 - A node MAY close a connection whose peer sends no Hello (spec/wire.md §11.1) within a time it sets.
 
@@ -53,7 +53,7 @@ A node announces nothing that is stable across networks or means anything to str
 
 - **A receiver ignores** any other datagram, its own key, and a source address that cannot be on its LAN. Those that can: IPv4 loopback 127/8, private (10/8, 172.16/12, 192.168/16) and link-local 169.254/16; IPv6 loopback, unique-local fc00::/7 and link-local fe80::/10.
 - **Answering**: a node hearing a key it does not remember sends its own announcement once to the datagram's source address and port, so that each can dial the other, whichever joined first.
-- **Dialing**: it dials each announcer once per join, at the datagram's source address (an IPv6 link-local one on the interface it came on) and the announced port. It paces its dials, and what it remembers is bounded (local policy). An announcement proves nothing until a connection authenticated the key.
+- **Dialing**: it dials each announcer once per join, at the datagram's source address (an IPv6 link-local one on the interface it came on) and the announced port. It paces its dials, and what it remembers is bounded (local policy). An announcement proves nothing until a connection authenticated the key. There the dialer seeks every node name it knows (spec/sync-opens.md §2), so a stranger learns no actor of either.
 
 ## 5. One key and served connections
 - **One key**: a node listens under its dialable key everywhere but on the LAN (§4) and its unix socket (§6). Every connection, dialed or taken, serves everything the node serves: sync and the client port (spec/wire.md §11.2 kinds 24-29).
@@ -62,12 +62,12 @@ A node announces nothing that is stable across networks or means anything to str
 
 ## 6. Local and client sessions
 - **`unix:///path`**: a path socket, no TLS. Each side reads the other's uid from the kernel (`SO_PEERCRED`) and accepts only its own. A side's key is BLAKE3(`"osis v1 unix peer"` ‖ be32(uid)). Only a local client dials one, never a node by an address from synced data.
-- A **main session**, on the unix socket only, acts as the node itself. A **client session**, on a keyed transport whose dialer pinned the node's key, acts as a client's thing by a bearer secret, which is never sent on another transport.
+- A **main session**, on the unix socket only, acts as the node itself. A **client session**, on a keyed transport whose dialer pinned the node's key, acts as the actor of a client's thing (spec/actors.md §7) by a bearer secret, which is never sent on another transport.
 - **Auth** (spec/wire.md §11.2) opens either: a main session's without a secret, a client session's with its own. The secret binds the session to the client's thing of the `clients^.0` entry whose `secret_hash` is its BLAKE3 (compared in constant time) and whose `until` has not passed.
   - Error 1: any other Auth (no matching entry, a secret missing or out of place, a second one in a client session), and a Call or Sub before an Auth was answered.
   - Error 4: past `MAX_CONNS_PER_CLIENT` live sessions of one client, or `max_clients` of all.
 - **End of a client session**: when its entry goes, its `secret_hash` changes or its `until` passes. Each request is checked against these as it runs.
-- **A client's roles**: every method of a client session runs as its client's thing, by that thing's roles at that time. This is the client's node's own rule: the node signs the commits as its node root, along a path through the client's thing (spec/wire.md §4 field 2), and receivers judge that path (spec/validity.md §1.4).
+- **A client's roles**: every method of a client session runs as the actor of its client's thing, by that actor's roles at that time. This is the client's node's own rule: the node signs the commits as that actor, by its keys, and receivers judge that actor alone.
   - A thing the client's thing may not read, retained copies it reads aside (spec/keys.md §13 Retain), answers as one the node does not know.
   - A write it may not make is code 3; a `link` value in a write is code 8.
   - A revert needs its roles on every write it makes and everything the reverted commit touched, and names nothing it may not read (code 3).
@@ -75,4 +75,4 @@ A node announces nothing that is stable across networks or means anything to str
 - **Notifies**: a Notify of a value filter (spec/wire.md §11.2: filters 0-3 and 7) goes only when its value reads otherwise than the last one sent; an error read always goes. Each is read as the session's thing when it is sent.
 - **Write nonces**: a write carries a nonce below 2^62, from 1 per (identity, session id). A client whose connection ended dials again with its session id, sends Auth, and resends each unanswered write with bit 62 set. The node answers a nonce it remembers with its first result.
   - A node holding no outcomes for the session, as after a restart, answers a marked write it does not remember with code 12 and does not run it, until the session's next unmarked one.
-- **Client connection**: a client that dials to use the client port sends no Prove, keeps no record and is served no units.
+- **Client connection**: a client that dials to use the client port sends no Seek, so it is shown no actor, keeps no record and is served no units.

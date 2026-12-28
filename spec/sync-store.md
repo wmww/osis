@@ -1,13 +1,13 @@
 # Sync: units and the store
-> Summary: Blobs, units and how a blob's key is wrapped for each, what a node keeping a thing in a blind store judges and by which grants, stamps and deletes signed by a writer with its path, what the one store per node holds, taking and deleting entries, expiry, relay-only blobs and caps.
+> Summary: Blobs, units and how a blob's key is wrapped for each, what a node keeping a thing in a blind store judges and by which grants, stamps and deletes signed as an actor with write, what the one store per node holds, taking and deleting entries, expiry, relay-only blobs and caps.
 
 **Principle:** a node that cannot read a thing takes from its writers what they sign, judged by the thing's grants as the node holds them now. It needs no trust in the peer that brings it.
 
 ## Properties
-- **Forgeries teach nothing**: a store takes a role commit, a stamp or a delete only on a signature and a path that the grants it holds bear out.
-- **A revoked writer stops**: once a store holds a writer's revoke, at any depth of its path, it takes no new stamp or delete of it, whatever time it claims. What it held stays.
-- **What a store learns**: the thing's grants and those of the actors it reaches; which node stamped or deleted each entry, along which path; the number, size, timing and expiry of entries. No content, and nothing of the other things in the kept unit: no tid, grants or structure.
-- **Writers at stores**: a current writer can stamp and delete any entry of its units at a store until the store holds its revoke. Readers lose nothing by it: they log each entry again (spec/sync-judgement.md §5).
+- **Forgeries teach nothing**: a store takes a role commit, a stamp or a delete only on signatures by an actor that the grants it holds give the role, by keys that are that actor's.
+- **A revoked writer stops**: once a store holds a writer's revoke, or a succession that replaces the keys it signs with, it takes no new stamp or delete of it, whatever time it claims. What it held stays.
+- **What a store learns**: the thing's grants and the key units of the actors they name; as which actor each entry was stamped or deleted, and nothing of who is behind that actor; the number, size, timing and expiry of entries. No content, and nothing of the other things in the kept unit: no tid, grants or structure.
+- **Writers at stores**: a current writer can stamp and delete any entry of its units at a store until the store holds its revoke or that succession. Readers lose nothing by it: they log each entry again (spec/sync-judgement.md §5).
 - **Stores serve every side** of a fork, for as long as it stands. No side deletes there what a writer of the other stamped, so one side's purge may wait there until the fork ends.
 
 ## 1. Blobs
@@ -26,7 +26,7 @@ A thing's units are named by its address (spec/sync.md §1), so actors come and 
 
   | blob | wrap |
   |---|---|
-  | **role entry**: T's role commits and what they link (pages, pieces of their header's lists), T's creation record (spec/sync-judgement.md §2 Records), and every entry of a permissions unit | open: every node holding the unit reads it, a blind store too |
+  | **role entry**: T's role commits and what they link (pages, pieces of their header's lists), T's creation record (spec/sync-judgement.md §2 Records), and every entry of a key unit | open: every node holding the unit reads it, a blind store too |
   | in a kept unit, a certificate of another thing, its creation record among them, or a blob with role parts of one (spec/sync-judgement.md §2 Inside a kept unit) | under the **roles secret** of a key of T, which an actor granted without history has too |
   | any other commit | under a key of T |
   | any other chunk, tree node or page | random filler: the link to it gives its key |
@@ -34,20 +34,24 @@ A thing's units are named by its address (spec/sync.md §1), so actors come and 
   The key of T is its newest current one (spec/keys.md §10).
 
 ## 3. Roles at a store
-A node keeping T in a blind store holds T's role entries and the permissions units T reaches. It judges them as a reader does, and reads from them its own role, its peers' and that of whoever signs a stamp.
+A node keeping T in a blind store holds T's role entries and the key units of the actors T's grants name. It judges them as a reader does, and reads from them its own role, its peers' and that of whoever signs a stamp.
 
-- **Readings**: it takes no side of a fork. A role counts at a store where it may be held on some side (spec/validity.md §5.3).
+- **Readings**: it takes no side of a fork. A role counts at a store where it may be held on some side (spec/validity.md §5.3), and a key of an actor's where it is current by one of the actor's rivals (spec/actors.md §3).
 - **Taken on their own signature**: a role commit or record blob needs no stamp, whoever brings it, and counts toward no cap. So a self-revoke, a may-grant grant or a join by a link reaches every store without a writer.
   - A role commit is taken where a part of it could have applied (spec/validity.md §1.9), a record where something held needs it, and what a role commit links where a role commit held or waiting links it. Any other is as never received, and asked for again once that turns.
-  - Every node takes the entries of a permissions unit by this rule alone. One it cannot read (spec/versioning.md §2) is as never received, and asked for again on a later connection.
-- **Roles first**: on every connection, the role entries of a unit that the receiver lacks, and those of the permissions units its thing reaches, go before any other entry, stamp or delete of it. A stamp is judged only once the source showing it has listed those units to their end and every role entry it shows of them is here, but for those it does not give.
+  - Every node takes the entries of a key unit on what spec/actors.md §2 asks of a succession, and by nothing else. One it cannot read (spec/versioning.md §2) is as never received, and asked for again on a later connection.
+- **Roles first**: on every connection, the role entries of a unit that the receiver lacks, and the key units of the actors its thing's grants name, go before any other entry, stamp or delete of it. A stamp is judged only once the source showing it has listed those units to their end and every role entry it shows of them is here, but for those it does not give.
 
 ## 4. Stamps and deletes
-- A **stamp** vouches for one entry (a blob and its wrap) under one unit. A **delete** names one entry the same way. Each states, as a commit does, the thing and key actor it is signed as and the path to the unit's thing, and is signed by that key actor (spec/wire.md §9).
-- **Judged**: a store takes a stamp or delete only where its path gives write on T by the grants the store holds now, on some side of any fork. A delete also needs each grant of its path to give write on every side, or to be in the path of the entry's stamp too. Neither states a time. One whose evidence (spec/validity.md §3) the store lacks is not taken.
+- A **stamp** vouches for one entry (a blob and its wrap) under one unit. A **delete** names one entry the same way. Each names an actor and is signed by keys of it (spec/wire.md §9): one of level write of each current set its writer holds, as a commit is (spec/actors.md §4.1).
+- **Judged**: a store takes neither unless the unit's thing T, by the grants the store holds now, gives the actor write on some side of any fork. Neither states a time. And
+  - a **stamp** is by keys of level write or above, one of them current;
+  - a **delete** is by such a key of each current set, or by one of the keys the entry's stamp is by; and the grant gives write on every side, or is that of the stamp's actor too.
+
+  One whose evidence (spec/validity.md §3) or keys the store lacks is not taken.
 - A stamp is good at every store, and stays good once taken: its entry leaves only by a delete, expiry or caps. A reader keeps the stamp an entry came with, so any node holding a stamped entry may pass it on.
 - **Said to one store**: a delete rests on what one store holds beside the entry (spec/sync-judgement.md §4 Deletes), so it is signed for one connection to it and no other takes it.
-- **Writers stamp**: a writer of T stamps every entry its judgement says the unit needs and a store lacks, where it has no stamp the store would take. A blob ID the store has deleted goes again only as a fresh encryption.
+- **Writers stamp**: a writer of T stamps every entry its judgement says the unit needs and a store lacks, where it has no stamp the store would take: so one whose stamp's keys were replaced before the store had it is stamped anew. A commit that counts by a word alone (spec/actors.md §5) is stamped as any. A blob ID the store has deleted goes again only as a fresh encryption.
 - A node that does not write T brings a store only role entries and entries a writer stamped. A commit it makes on another thing in T's kept unit reaches T's stores through a writer of T.
 
 ## 5. The store per unit
