@@ -19,7 +19,6 @@
 use crate::codec::{R, W};
 use crate::store::{PAGE, Shred, Transaction, kind, tail};
 use crate::Error;
-use osis_base::Tid;
 use osis_blob::{UNIT_LEN, Unit};
 use std::collections::BTreeSet;
 
