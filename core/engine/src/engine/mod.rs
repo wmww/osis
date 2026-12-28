@@ -742,7 +742,9 @@ impl Core {
     pub(crate) fn perm_changed(&mut self, c: &osis_perm::Changed) {
         let perm = self.perm.peek();
         let struck = c.cuts.keys().flat_map(|(a, t)| perm.acts_resting(a, t));
-        let moved: BTreeSet<CommitId> = c.parts.iter().map(|w| w.0).chain(perm.reached(c).into_iter().map(|w| w.0)).chain(struck).collect();
+        // (a commit that pends for a word is named by it before perm holds it)
+        let waiting = c.named.iter().filter(|c| !perm.holds(c)).copied();
+        let moved: BTreeSet<CommitId> = c.parts.iter().map(|w| w.0).chain(perm.reached(c).into_iter().map(|w| w.0)).chain(struck).chain(waiting).collect();
         self.perm.verdicts_moved(moved.into_iter());
     }
 

@@ -163,6 +163,32 @@ fn a_node_back_after_several_successions_keeps_its_writes() {
     assert_eq!(w.reads(2, "T"), Some("and on".into()));
 }
 
+// spec/actors.md §4.3: what pends for a word is taken as the word comes, though nothing else does
+#[test]
+fn a_word_brings_in_what_waits_for_it() {
+    let mut w = account();
+    w.away = [2].into();
+    let c = w.writes(1, "T", "in time").unwrap();
+    w.tell();
+    w.away = [1, 2].into();
+    w.revokes(0, "A", "#1").unwrap();
+    w.tell();
+    let (t, f) = (w.is("T"), w.is("F"));
+    let [a, _, o] = &mut w.nodes[..] else { unreachable!() };
+    let on = |p: &osis_engine::peer::Peer, c: &osis_base::CommitId, t: Tid, ak: &str| p.engine.header(c).unwrap().aspects.iter().any(|a| a.tid == t && a.ak.as_str() == ak);
+    let ids = a.engine.commit_ids();
+    let one = |t, ak| ids.iter().copied().find(|c| on(a, c, t, ak)).unwrap();
+    let [gone, word] = [one(f, "succession.0"), one(t, "vouches.0")];
+    let pass = o.engine.open_pass();
+    for (x, waits) in [(gone, true), (c, true), (word, false)] {
+        let pk = a.engine.package(&x).unwrap().unwrap();
+        o.receive(&pk).unwrap();
+        assert_eq!(o.engine.header(&c).is_none(), waits);
+    }
+    o.engine.close_pass(pass).unwrap();
+    assert_eq!(w.reads(2, "T"), Some("in time".into()));
+}
+
 // what a revoked node made as F in time stays, compacted text and the grants it gave as well, and whoever comes later has them too
 #[test]
 fn what_a_revoked_node_compacted_and_granted_stays() {
