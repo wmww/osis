@@ -8,7 +8,7 @@
 - **Same thing, other cost**: sharing a thing, changing its admins, or whether its key is derived or sealed, never changes its identity or how it behaves, only what it costs. Every act on a thing is allowed under the same conditions, made by whoever may make it with what it holds.
 - **No combining**: roles held by different parties never combine into a role neither holds alone.
 - **No taking back**: a party that held a key keeps everything it opens and may hand it on; revoking an actor re-encrypts no content.
-- **Who sees the grants**: the grants of a thing that is or was an actor are open. Whoever knows its tid may read who holds or held a role on it, and since when: for an account, its nodes; for a link's thing, who joined. The grants of any other thing are seen by those with a role on it, sync included, and by nobody else. No grants say what an actor has roles on.
+- **Who sees the grants**: the grants of a thing that is or was an actor are open. Whoever knows its tid may read who holds or held a role on it, and since when: for an account, its nodes; for a link's thing, who joined. So may they read the list of a revoke or lowering there (spec/validity.md §1.7): the IDs of the commits its writer had received that rest on the grant, those on other things among them, and so about how much the actor wrote through it. The grants of any other thing are seen by those with a role on it, sync included, and by nobody else. No grants say what an actor has roles on.
 
 ## 1. Roles and paths
 An actor holds a role on a thing by a grant, and a commit acts on a thing only along the path it states.
