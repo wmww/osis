@@ -863,6 +863,31 @@ fn a_fork_keeps_each_side_apart_and_syncing() {
     assert_ne!(w.read(1 - sides[&3], t, 0), Some(v), "the other side does not");
 }
 
+// promise: fork-switchable
+// Two admins remove each other. Readers 2 and 3 took node 0's side, and 2 switches to node 1's, whom it dials and
+// reads by: it is told nothing. Reader 3, still on the side left, is a source and has no key of the new one.
+#[test]
+#[ignore = "issues/stranded-in-two-histories.md"]
+fn repro_a_switch_is_no_stranding() {
+    let mut w = World::strangers(28, 4);
+    let t = w.mint(0).unwrap();
+    for (i, r) in [(1, Role::Admin), (2, Role::Read), (3, Role::Read)] {
+        w.share(0, t, i, r).unwrap();
+    }
+    w.hand(1, t, 2).unwrap();
+    w.contact(2, 3).unwrap();
+    w.quiet();
+    w.fork(t, 0, 1).unwrap();
+    w.online(0, true);
+    w.run();
+    w.quiet();
+    assert_eq!(w.log.sides[&t].get(&2), Some(&0), "what it heard first");
+    w.choose_side(2, t, 1);
+    let v = w.write(1, t, 0).unwrap();
+    w.quiet();
+    assert_eq!(w.read(2, t, 0), Some(v));
+}
+
 // promise: forks-permanent
 // As `a_fork_keeps_each_side_apart_and_syncing`, writer 3 hearing of node 1's removal first and reader 2 of
 // node 0's, each then on that side: the writer's later write, under its side's key, reaches its

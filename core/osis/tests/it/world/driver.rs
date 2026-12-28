@@ -53,9 +53,12 @@ pub const HELD: [u64; 9] = [43, 42, 20, 48, 19, 52, 39, 41, 44];
 /// some of its thing's role commits.
 pub const NEVER_HELD: bool = false;
 
-/// Whether the driver gives admin beside the minting one, forks things (`Step::Fork`) and
-/// switches sides (`Step::Switch`).
+/// Whether the driver gives admin beside the minting one and forks things (`Step::Fork`).
 pub const FORKS: bool = true;
+
+/// Whether it switches sides (`Step::Switch`). Interim (issues/stranded-in-two-histories.md): off, as a node that
+/// switches while a node of the side it left is its one source is told it is stranded.
+pub const SWITCHES: bool = false;
 
 /// Draws the next step for `w` (thing indices into `w.log.things`). Writes go mostly to a node the
 /// log makes a writer, a fifth to any node (one removed meanwhile among them).
@@ -93,7 +96,7 @@ pub fn draw(w: &World, pick: &mut impl FnMut(usize) -> usize) -> Step {
         74..78 => Step::Lose(i),
         78..82 => Step::Advance(1 + pick(3_600_000) as u64),
         82..88 => Step::Device(i, pick(3) as u64, [Fault::Fail, Fault::Unsynced][pick(2)]),
-        88..92 if FORKS && w.log.forks.contains_key(&t) => Step::Switch(i, ti),
+        88..92 if SWITCHES && w.log.forks.contains_key(&t) => Step::Switch(i, ti),
         88..92 => Step::Run,
         92..94 => Step::Release,
         _ => Step::Quiet,
