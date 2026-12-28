@@ -93,7 +93,7 @@ impl State {
     /// The ways to `a` the timeline shows.
     fn ways(&self, a: &Tid) -> BTreeMap<Actor, Way> {
         let ended = self.ended_on(a).into_iter().filter(|(_, (_, _, r))| *r >= Role::Read).map(|(m, (retains, end, _))| (m, Way { retains, end }));
-        let standing = self.roster_of(a).into_iter().filter(|(_, g)| g.role >= Role::Read).map(|(m, _)| (m, Way { retains: true, end: None }));
+        let standing = self.grants_now(a).into_iter().filter(|(_, g)| g.role >= Role::Read).map(|(m, _)| (m, Way { retains: true, end: None }));
         ended.chain(standing).collect()
     }
 

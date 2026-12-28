@@ -789,19 +789,19 @@ impl ReadOnly {
     }
 
     /// Queues the engine's events for the dispatcher, then what `moved` names that none of them
-    /// told (`Dispatch::moved`): a roster event for each watched roster that reads otherwise, and
+    /// told (`Dispatch::moved`): a grants event for each thing watched for its grants that read otherwise, and
     /// a call to each followed tracked read that does (no event reaches those).
-    fn drain(&self, l: &mut Locked, (mut rosters, ids): (Vec<Tid>, Vec<u64>)) {
+    fn drain(&self, l: &mut Locked, (mut grants, ids): (Vec<Tid>, Vec<u64>)) {
         while let Ok(e) = l.events.try_recv() {
-            if let Event::Roster { thing } | Event::Created { thing } = &e {
-                rosters.retain(|t| t != thing);
+            if let Event::Grants { thing } | Event::Created { thing } = &e {
+                grants.retain(|t| t != thing);
             }
             l.seq += 1;
             self.inner.dispatch.send(l.seq, Msg::Event(e));
         }
-        for thing in rosters {
+        for thing in grants {
             l.seq += 1;
-            self.inner.dispatch.send(l.seq, Msg::Event(Event::Roster { thing }));
+            self.inner.dispatch.send(l.seq, Msg::Event(Event::Grants { thing }));
         }
         // a tracked read the role graph decides hears only its own answer moving
         for id in ids {

@@ -178,11 +178,11 @@ fn two_nodes_remote_watch() {
     assert_eq!(w.current().unwrap(), Some(Value::Int(9)));
 }
 
-// spec/permissions.md §1.5 Close, notes/api.md Watching: an actor that expires leaves a roster with no commit; a
-// watcher there hears it then (the node wakes at that time), and a watched roster that loses none meanwhile is
+// spec/permissions.md §1.5 Close, notes/api.md Watching: an actor that expires leaves the grants with no commit; a
+// watcher there hears it then (the node wakes at that time), and a watched thing that loses none meanwhile is
 // neither called nor read again, nor one no longer watched.
 #[test]
-fn an_actor_expiring_tells_a_roster_watcher() {
+fn an_actor_expiring_tells_a_grants_watcher() {
     let c = clock();
     let net = osis::internals::ManualNet::new(c.clone());
     // its strongs are written before it holds what they name
@@ -226,14 +226,14 @@ fn an_actor_expiring_tells_a_roster_watcher() {
     carol.settle();
     assert_eq!(rx.try_iter().count(), 0, "nothing ended yet");
     let read = |cs: &[(&str, Duration, u64)]| cs.iter().find(|x| x.0 == "watch: follows").map_or(0, |x| x.2);
-    assert_eq!(read(&osis::internals::costs::take()), 0, "no watched roster read again");
+    assert_eq!(read(&osis::internals::costs::take()), 0, "no watched thing's grants read again");
     net.advance(60_000);
     carol.settle();
     let told: Vec<_> = rx.try_iter().collect();
     assert_eq!(told.len(), 1, "{told:?}");
     assert_eq!(told[0].0, g);
     assert!(!told[0].1.contains_key(&brief[0].into()));
-    assert_eq!(read(&osis::internals::costs::take()), 1, "the one roster that lost one");
+    assert_eq!(read(&osis::internals::costs::take()), 1, "the one thing's grants that lost one");
     drop(subs.pop());
     net.advance(60_000);
     carol.settle();
@@ -612,7 +612,7 @@ fn path_listener_hears_an_expiry_and_a_purge() {
 // notes/api.md Watching (a callback reads as its subscriber), spec/sync-transport.md §6 (A client's
 // roles): every local watch taken on a handle acting as a thing tells what that thing
 // reads and nothing else. Invariant: after the node writes a thing the client may not read and
-// changes its roster, no watch on it tells anything past its first call (absent, no grants).
+// changes its grants, no watch on it tells anything past its first call (absent, no grants).
 // Differential: each watch's last word equals the acting handle's own read, which on the hidden
 // thing differs from the node's. Inputs: the node writes and grants; the client's roles come
 // from the node's grants only.
@@ -645,7 +645,7 @@ fn a_watch_reads_as_its_acting_subscriber() {
         let x = c.clone();
         subs.push(a.on_write(&osis::Scope::Thing(t), move |_, e| log(&x, format!("{e:?}"))).unwrap());
         watches.extend([(t, "value", v), (t, "path", p), (t, "thing", th), (t, "grants", g), (t, "writes", c)]);
-        // tracked reads: a value and a roster
+        // tracked reads: a value and a thing's grants
         a.tracking(&set).at(t, k.clone()).get().unwrap();
         a.tracking(&set).grants(t).unwrap();
     }
@@ -698,7 +698,7 @@ fn a_watch_reads_as_its_acting_subscriber() {
     assert!(bad.is_empty(), "{bad:#?}");
 }
 
-// notes/api.md Watching (a callback reads as its subscriber; a followed roster per thing and
+// notes/api.md Watching (a callback reads as its subscriber; followed grants per thing and
 // reader), spec/permissions.md §1.5 Close: an expiry that ends only an
 // acting thing's way to a thing (through `brief` and `grp`, a holder of the thing, at a node that
 // reads both but administers neither, so no commit on either follows) is told to that
@@ -706,7 +706,7 @@ fn a_watch_reads_as_its_acting_subscriber() {
 // not move). Differential: the client's last word equals its handle's read, which then differs
 // from the node's. Inputs: alice grants the thing and `grp`; bob's clock passes.
 #[test]
-fn an_expiry_ending_a_clients_way_in_tells_its_roster_watch() {
+fn an_expiry_ending_a_clients_way_in_tells_its_grants_watch() {
     let c = clock();
     let net = osis::internals::ManualNet::new(c.clone());
     // its strongs are written before it holds what they name
@@ -736,7 +736,7 @@ fn an_expiry_ending_a_clients_way_in_tells_its_roster_watch() {
     }
     deliver(&alice, &bob);
     let a = bob.acting_as(client);
-    assert!(a.grants(t).unwrap().contains_key(&grp.into()), "the client reads t's roster through brief and grp");
+    assert!(a.grants(t).unwrap().contains_key(&grp.into()), "the client reads t's grants through brief and grp");
     let (atx, arx) = channel();
     let (ntx, nrx) = channel();
     let _s = (a.on_grants_change(t, move |_, g| atx.send(g.unwrap()).unwrap()).unwrap(), bob.on_grants_change(t, move |_, g| ntx.send(g.unwrap()).unwrap()).unwrap());
@@ -745,7 +745,7 @@ fn an_expiry_ending_a_clients_way_in_tells_its_roster_watch() {
     net.advance(90_000);
     bob.settle();
     assert!(a.grants(t).unwrap().is_empty() && !bob.grants(t).unwrap().is_empty(), "the case is reached");
-    assert_eq!(arx.try_iter().last(), Some(a.grants(t).unwrap()), "the client's watch heard the roster hidden");
+    assert_eq!(arx.try_iter().last(), Some(a.grants(t).unwrap()), "the client's watch heard the grants hidden");
     assert_eq!(nrx.try_iter().count(), 0, "the node's view did not move");
 }
 

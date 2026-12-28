@@ -57,7 +57,7 @@ struct Table {
     /// times one was asked for.
     bodies: BTreeMap<osis_base::CommitId, Vec<u8>>,
     asked: usize,
-    /// The writers the roster here gives write, by `writer`: a stamp of another is taken by no store.
+    /// The writers the grants here give write, by `writer`: a stamp of another is taken by no store.
     writers: StampedSet<u8>,
     /// Set: the one `sealed` wrap a key held here opens.
     opens_by: Option<u8>,
@@ -603,7 +603,7 @@ fn entry(s: &Unit, b: BlobId, w: Option<u8>) -> Entry {
 
 impl Side {
     /// A fresh blob of `n` bytes in this side's store under `s`, stamped by writer 1, or (not `good`) by
-    /// writer 2, to whom no roster here gives a role.
+    /// writer 2, to whom no grants here give a role.
     fn stamped(&mut self, s: &Unit, n: usize, good: bool) -> BlobId {
         self.takes(s, n, Some(if good { 1 } else { 2 }))
     }
@@ -3083,10 +3083,10 @@ fn holds(p: &Pair, k: Unit, b: BlobId) -> bool {
     p.b.store.entry(&k, &b).unwrap().is_some()
 }
 
-// Judged by the roster held now: a stamp of one the roster gives no write is refused and told, its row kept,
-// and the entry taken once the roster gives it, its bytes held under another unit or not
+// Judged by the grants held now: a stamp of one the grants give no write is refused and told, its row kept,
+// and the entry taken once the grants give it, its bytes held under another unit or not
 #[test]
-fn a_stamp_refused_is_taken_once_the_roster_gives_write() {
+fn a_stamp_refused_is_taken_once_the_grants_give_write() {
     for elsewhere in [false, true] {
         let (mut p, k) = Pair::kept();
         let x = p.a.stamped(&k, 500, false);
@@ -3106,7 +3106,7 @@ fn a_stamp_refused_is_taken_once_the_roster_gives_write() {
     }
 }
 
-// Roles first: what a source shows of the roster is here before a stamp is judged, so one of a writer whose
+// Roles first: what a source shows of the grants is here before a stamp is judged, so one of a writer whose
 // revoke the source holds is never taken, whichever the source logged first, listed or pushed, by one page or
 // many. Taken once, a stamp stays good.
 #[test]
@@ -3273,10 +3273,10 @@ fn a_new_stamp_replaces_only_one_no_store_takes() {
 }
 
 // spec/sync-judgement.md §4 (What a source holds: each row's want judged again when what it reads moves),
-// notes/principles.md (work in proportion to what changes): b refuses n entries of a writer its roster lacks,
-// keeping their rows. The roster giving it write judges each of the n wants once; held, they are judged no more.
+// notes/principles.md (work in proportion to what changes): b refuses n entries of a writer its grants lack,
+// keeping their rows. The grants coming to give it write, each of the n wants is judged once; held, they are judged no more.
 #[test]
-fn a_roster_move_judges_the_wants_it_moves_alone() {
+fn a_move_of_the_grants_judges_the_wants_it_moves_alone() {
     let count = |n: usize| {
         let (mut p, k) = Pair::kept();
         let x: Vec<BlobId> = (0..n).map(|i| p.a.stamped(&k, 500 + i, false)).collect();
@@ -3290,17 +3290,17 @@ fn a_roster_move_judges_the_wants_it_moves_alone() {
             osis_base::costs::take().iter().filter(|(name, _, _)| *name == "streams: wants").map(|(_, _, c)| c).sum::<u64>()
         };
         let moved = judged(&mut p, 2);
-        assert!(x.iter().all(|b| holds(&p, k, *b)), "each taken once the roster moved");
+        assert!(x.iter().all(|b| holds(&p, k, *b)), "each taken once the grants moved");
         (moved, judged(&mut p, 3))
     };
     assert_eq!(count(3), (3, 0));
     assert_eq!(count(30), (30, 0));
 }
 
-// spec/sync-opens.md §4 Wanted: one that wants a thing is served its roster alone, and is the rest's once it
+// spec/sync-opens.md §4 Wanted: one that wants a thing is served its grants alone, and is the rest's once it
 // holds the thing
 #[test]
-fn a_wanter_is_served_the_roster_alone() {
+fn a_wanter_is_served_the_grants_alone() {
     let (mut p, k) = Pair::kept();
     let (role, x) = (p.a.takes(&k, 400, None), p.a.stamped(&k, 500, true));
     p.b.hold(k, Holding::Wanted);
@@ -3322,7 +3322,7 @@ fn a_wanter_is_served_the_roster_alone() {
 }
 
 // spec/sync-opens.md §4 Wanted: one that wants a thing serves nothing of it, listed or pushed, to a peer that says it
-// holds it and that no roster here gives a role (`Shared::gives`)
+// holds it and that no grants here give a role (`Shared::gives`)
 #[test]
 fn a_wanter_serves_nothing_of_what_it_wants() {
     let (mut p, k) = Pair::kept();

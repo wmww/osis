@@ -1,9 +1,9 @@
 //! Whom a peer is served as, and what the two sides share (spec/sync-opens.md §2-§6).
 //!
-//! **Principle:** a peer is served a thing as the roster held here gives the actors it proved on this
+//! **Principle:** a peer is served a thing as the grants held here give the actors it proved on this
 //! connection. Two facts decide it, kept apart so each change costs what it moves: the actors a peer is
 //! served as (`Conn::actors`, from the key actors it proved), and the actors each unit is named to (`Naming::to`,
-//! from its thing's roster). Nothing here walks a grant: the engine answers (`Holds`).
+//! from its thing's grants). Nothing here walks a grant: the engine answers (`Holds`).
 //!
 //! - `share`: what this side names, statements, finding, and the shared set computed from the two sides'.
 //! - `show`: the write that ended a role, the grants that give one, and passing on an end of this node's own.
@@ -531,7 +531,7 @@ impl Opens {
     }
 
     /// Whether a peer is to be waited for on S (spec/sync-set.md §3): one sharing it, connected or by its
-    /// record, that the roster held here still gives a role; or one connected that named it, or was
+    /// record, that the grants held here still give a role; or one connected that named it, or was
     /// named it and did not answer yet, or did not state yet what it shares, which its stall bounds.
     pub fn waited(&self, s: &Unit) -> bool {
         self.stamps.peers.read(s);
@@ -556,7 +556,7 @@ impl Opens {
         self.conns.values().any(names)
     }
 
-    /// Whether a connected peer shares S without a role there by the roster held here, so only by what is about
+    /// Whether a connected peer shares S without a role there by the grants held here, so only by what is about
     /// to end: one leaving by a self-revoke is waited for until it holds it (spec/keys.md §12).
     pub fn leavers(&self, s: &Unit) -> Vec<ConnId> {
         if s.kind == UnitKind::Permissions {

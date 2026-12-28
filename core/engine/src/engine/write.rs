@@ -394,7 +394,7 @@ pub(crate) enum Stated {
 /// aspects need there (`path_with`, memoized per (thing, role)), through the thing the commit
 /// acts for, named as purge author, where it acts for one (to it, it, then its path to the
 /// thing). One path in the clear where every thing's own path is read off one `Path`
-/// (`Path::one_of`) and that path tells no reader of a thing written a roster fact it could not
+/// (`Path::one_of`) and that path tells no reader of a thing written a fact of the grants it could not
 /// read already (`clear_tells_nothing`); else the split form. Never a longer route for one thing
 /// so that one path serves all. A role commit states `role_path`. A commit where no path gives the role on a thing it writes is
 /// refused (past the writer's rules, `skip_writer_rules`, it states `plain_path`). A path listing more than `MAX_PATH_THINGS` things is refused.
@@ -579,13 +579,13 @@ fn forced_split(things: usize) -> bool {
 // For Tess 3 (notes/path-form.md, One path): the rule below closes what the clear
 // form shows; "accept" drops it (one path wherever one serves), "always seal" never states the
 // clear form for a commit writing two things or more.
-/// Whether one path `q` in the clear tells no reader of a thing the commit writes a roster fact
+/// Whether one path `q` in the clear tells no reader of a thing the commit writes a fact of the grants
 /// it could not read already (notes/path-form.md, One path). Every thing's chain up to
 /// the end is a prefix of each reader's own. On the empty path every thing hangs off the author:
 /// that the author holds a role on what it writes is what "written by the author" shows. Else what
 /// `q` adds, for a thing `t` one hop past its end (not the end itself), is `t`'s last grant, read by
 /// the readers of every other thing `w` written.
-/// They read it already where `t`'s key derives from `w`'s (`w` on `t`'s record chain: `w`'s readers read `t` whole, roster and record), or
+/// They read it already where `t`'s key derives from `w`'s (`w` on `t`'s record chain: `w`'s readers read `t` whole, grants and record), or
 /// where that grant is `t`'s record grant (by descent) and `w` descends from `t` (`w`'s readers
 /// hold `w`'s record chain, `t`'s record on it).
 fn clear_tells_nothing(core: &Core, plan: &CommitPlan, q: &osis_commit::Path, each: &BTreeMap<Tid, (osis_commit::Path, bool)>) -> bool {

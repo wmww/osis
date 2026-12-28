@@ -705,7 +705,7 @@ fn stand_key(c: &BodyId) -> Vec<u8> {
     [&c.commit.0[..], &c.ends.map_or(0, |t| t.0).to_be_bytes(), &[u8::from(c.header)]].concat()
 }
 
-/// A peer's Delete on `conn` (spec/sync-store.md §6 Delete), each item judged by the roster held here
+/// A peer's Delete on `conn` (spec/sync-store.md §6 Delete), each item judged by the grants held here
 /// (`Engine::deletes`) and answered.
 pub(super) fn take_delete(cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, conn: ConnId, id: RequestId, unit: &crate::types::UnitName, items: &[DeleteItem]) -> Result<()> {
     let said = sessions.get(conn).and_then(|x| Some(x.binding()?.said(x.dialer)));

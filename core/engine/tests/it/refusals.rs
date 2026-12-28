@@ -72,13 +72,13 @@ fn what_a_node_refuses_to_write() {
     let mut wrong = Vec::new();
     for (what, by, act, want) in ROWS {
         let mut w = set();
-        let (held, roster) = (w.nodes[*by].engine.held_body_ids(&w.t, &REG.name()), w.nodes[*by].engine.roster(&w.t));
+        let (held, grants) = (w.nodes[*by].engine.held_body_ids(&w.t, &REG.name()), w.nodes[*by].engine.grants(&w.t));
         match act(&mut w.nodes[*by], &w.who, w.t) {
             Err(e) if want(&e) => {}
             x => wrong.push(format!("{what}: {x:?}")),
         }
         let e = &w.nodes[*by].engine;
-        assert_eq!((e.held_body_ids(&w.t, &REG.name()), e.roster(&w.t)), (held, roster), "{what}: wrote");
+        assert_eq!((e.held_body_ids(&w.t, &REG.name()), e.grants(&w.t)), (held, grants), "{what}: wrote");
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
     // asked to, the last admin goes

@@ -3,7 +3,7 @@
 //!
 //! `Closure` is a spanning tree over the things reached, rooted at the node root. The walk goes on
 //! from a thing held read alone, to each target of its strongs. A target's class (`class_of`) is the
-//! node's role there; one whose roster is not held, or that gives no role, is reached and not held: it
+//! node's role there; one whose grants are not held, or that give no role, is reached and not held: it
 //! is wanted (spec/sync-opens.md §4), and nothing is reached through it.
 //!
 //! Work follows change (spec/sync-set.md §2 Cost): each reached thing's class is followed by an
@@ -374,7 +374,7 @@ pub(crate) fn reads(core: &crate::engine::State, t: &Tid) -> bool {
 }
 
 /// How the node holds reached thing `x` (spec/sync-set.md §2): by its role there, whether or not a
-/// key of it has come. None where `x`'s record is not held or its roster gives no role. A destroyed thing is
+/// key of it has come. None where `x`'s record is not held or its grants give no role. A destroyed thing is
 /// held as any: what judges its destruction stays while something here reaches it (spec/history.md §11), or it
 /// would be wanted, found and let go again without end.
 fn class_of(st: &crate::engine::State, x: &Tid) -> Option<Class> {

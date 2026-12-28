@@ -56,11 +56,11 @@ impl World {
 }
 
 impl World {
-    /// What node `i` makes of `t`: its roster, its current keys, the commits on it that it hands on with which of their
+    /// What node `i` makes of `t`: its grants, its current keys, the commits on it that it hands on with which of their
     /// parts are valid and what undoes each, and what it reads and lists.
     fn makes_of(&mut self, i: usize, t: &Tid) -> Vec<String> {
         let e = &mut self.nodes[i].engine;
-        let mut out = vec![format!("{:?}", e.roster(t)), format!("{:?}", e.current_keys(t))];
+        let mut out = vec![format!("{:?}", e.grants(t)), format!("{:?}", e.current_keys(t))];
         let pending: BTreeSet<CommitId> = e.pending().into_iter().map(|x| x.0).collect();
         for c in e.commit_ids().into_iter().filter(|c| !pending.contains(c)).collect::<BTreeSet<_>>() {
             let h = e.header(&c).unwrap();

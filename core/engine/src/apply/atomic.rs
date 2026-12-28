@@ -569,7 +569,7 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
         tx.core.events.queue(Event::Changed { cause: Cause::Validity, changed: flipped });
     }
     for a in h.aspects.iter().filter(|a| validity::grant_ak(a.ak.as_str())) {
-        tx.core.events.queue(Event::Roster { thing: a.tid });
+        tx.core.events.queue(Event::Grants { thing: a.tid });
     }
     for a in h.aspects.iter().filter(|a| a.ak.as_str() == "created.0") {
         tx.core.events.queue(Event::Created { thing: a.tid });

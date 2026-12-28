@@ -1,4 +1,4 @@
-//! What the roster says between two nodes (spec/sync-opens.md, spec/sync-store.md §3-§4): the key actors this node
+//! What the grants say between two nodes (spec/sync-opens.md, spec/sync-store.md §3-§4): the key actors this node
 //! proves, the role a peer's give it on a thing, the role commits shown for a role given or ended, and the path a stamp
 //! or a delete is judged along.
 //!
@@ -94,12 +94,12 @@ impl State {
         out
     }
 
-    /// Each actor `t`'s roster gives a role, with it; of what is read as what may be on some side, each that has one by any
+    /// Each actor `t`'s grants give a role, with it; of what is read as what may be on some side, each that has one by any
     /// way, whole.
     fn served_now(&self, t: &Tid) -> Roles {
         match self.read_as(t) {
             Side::May => self.roles_may(t).iter().map(|(a, r)| (By::May(*a), *r)).collect(),
-            _ => self.roster_of(t).into_iter().map(|(a, g)| (By::Actor(a), g.role)).collect(),
+            _ => self.grants_now(t).into_iter().map(|(a, g)| (By::Actor(a), g.role)).collect(),
         }
     }
 
@@ -299,7 +299,7 @@ impl Engine {
         for (n, v) in shown.commits.iter().enumerate() {
             let bytes = osis_base::cbor::encode(v);
             let Ok(b) = osis_commit::CommitBlob::decode(&bytes) else { continue };
-            // only what a roster is made of is taken in the clear
+            // only what grants are made of is taken in the clear
             if b.header.kind.is_role() && !self.core.ix.commits.contains_key(&b.id()) {
                 take(self.ingest(&bytes, Vec::new()).map(drop))?;
                 // Invariant: nothing a peer adds is kept but what the commit waits for
@@ -367,8 +367,8 @@ impl Engine {
 
     // ---- who else holds what ----
 
-    /// Whether some node other than this one may read `t`, or hold it at all, by its roster: an actor on it at
-    /// `least` or above that is neither this node nor one whose roster names none other.
+    /// Whether some node other than this one may read `t`, or hold it at all, by its grants: an actor on it at
+    /// `least` or above that is neither this node nor one whose grants name none other.
     pub fn others_may(&self, t: &Tid, least: Role) -> bool {
         self.judged(|st| st.others_may(t, least, &mut BTreeSet::new()))
     }
@@ -389,7 +389,7 @@ impl State {
         if !seen.insert(*t) {
             return false;
         }
-        self.roster_of(t).into_iter().filter(|(_, g)| g.role >= least).any(|(a, _)| match a {
+        self.grants_now(t).into_iter().filter(|(_, g)| g.role >= least).any(|(a, _)| match a {
             a if a == Actor::PUBLIC => true,
             Actor::Key(_) => !self.acts_as(&a),
             Actor::Thing(m) => !self.acts_as(&a) && self.others_may(&m, Role::Sync, seen),

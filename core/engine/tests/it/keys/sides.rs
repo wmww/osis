@@ -30,7 +30,7 @@ impl World {
 
     /// Which of admins 0 and 1 are on `t` at node `i`.
     fn admins(&self, i: usize) -> [bool; 2] {
-        let r = self.nodes[i].engine.roster(&self.things["t"]);
+        let r = self.nodes[i].engine.grants(&self.things["t"]);
         ["#0", "#1"].map(|n| r.contains_key(&self.actor(n)))
     }
 }
@@ -95,7 +95,7 @@ impl World {
     }
 
     fn on(&self, i: usize, t: &str, who: &str) -> Option<Role> {
-        self.nodes[i].engine.roster(&self.things[t]).get(&self.actor(who)).map(|g| g.role)
+        self.nodes[i].engine.grants(&self.things[t]).get(&self.actor(who)).map(|g| g.role)
     }
 }
 
@@ -516,7 +516,7 @@ fn what_is_owed_covers_every_side() {
             sides += 1;
             let store = &w.nodes[4].engine;
             for x in [m, t] {
-                for (a, g) in at.engine.roster(&x) {
+                for (a, g) in at.engine.grants(&x) {
                     assert!(store.may_have(&x, &a, g.role), "seed {seed}: {a:?} has {:?} on a side", g.role);
                 }
                 let (needs, kept) = (at.engine.unspent_here(&x), w.nodes[5].engine.unspent_keys(&x));

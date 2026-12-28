@@ -489,7 +489,7 @@ impl World {
             let all = super::history::reads(self.engine(ALICE), &t);
             for i in HONEST {
                 let role = self.ears.role(i, &t, side, now);
-                if part.sides() && role.is_some() && !self.engine(i).roster(&t).contains_key(&Actor::Thing(self.node(ALICE).account.unwrap())) {
+                if part.sides() && role.is_some() && !self.engine(i).grants(&t).contains_key(&Actor::Thing(self.node(ALICE).account.unwrap())) {
                     // on the other side
                     continue;
                 }

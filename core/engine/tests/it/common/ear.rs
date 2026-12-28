@@ -569,7 +569,7 @@ struct Given {
 
 /// Who holds what on what, at a point.
 #[derive(Clone, Default)]
-struct Roster {
+struct Grants {
     on: BTreeMap<Tid, BTreeMap<Actor, Given>>,
     /// The things with keys of their own.
     keyed: BTreeSet<Tid>,
@@ -648,9 +648,9 @@ impl Log {
     /// Pairs of acts whose authors end each other as admins, by themselves or by an actor they read, neither having
     /// heard the other.
     fn crossed(&self) -> Vec<(CommitId, CommitId)> {
-        let ends = |a: &Act, b: &Act, r: &Roster| {
+        let ends = |a: &Act, b: &Act, r: &Grants| {
             let by: BTreeSet<Actor> = [Actor::Thing(b.by)].into();
-            let admin = |r: &Roster| r.role(&by, &a.on).is_some_and(|x| x.role == Role::Admin);
+            let admin = |r: &Grants| r.role(&by, &a.on).is_some_and(|x| x.role == Role::Admin);
             let mut then = r.clone();
             then.on.entry(a.on).or_default().retain(|x, _| !a.ends.contains(x));
             admin(r) && !admin(&then)
@@ -672,13 +672,13 @@ impl Log {
         out
     }
 
-    /// The rosters in the reading that trusts `side`, after each act that stands, oldest first, up to `to`.
-    fn replay(&self, side: Option<Tid>, to: Ts, each: impl FnMut(&(&CommitId, &Act), &Roster)) -> Roster {
+    /// The grants in the reading that trusts `side`, after each act that stands, oldest first, up to `to`.
+    fn replay(&self, side: Option<Tid>, to: Ts, each: impl FnMut(&(&CommitId, &Act), &Grants)) -> Grants {
         self.walk(side, to, true, each)
     }
 
     /// `replay`, or where not `ends` as if nothing given had ever ended.
-    fn walk(&self, side: Option<Tid>, to: Ts, ends: bool, each: impl FnMut(&(&CommitId, &Act), &Roster)) -> Roster {
+    fn walk(&self, side: Option<Tid>, to: Ts, ends: bool, each: impl FnMut(&(&CommitId, &Act), &Grants)) -> Grants {
         let fallen: BTreeSet<CommitId> = side.iter().flat_map(|s| self.crossed().into_iter().filter_map(|(a, b)| if self.acts[&a].by == *s { Some(b) } else { (self.acts[&b].by == *s).then_some(a) })).collect();
         self.walk_but(&fallen, to, ends, each)
     }
@@ -699,8 +699,8 @@ impl Log {
     }
 
     /// `walk` of all acts but `fallen`.
-    fn walk_but(&self, fallen: &BTreeSet<CommitId>, to: Ts, ends: bool, mut each: impl FnMut(&(&CommitId, &Act), &Roster)) -> Roster {
-        let mut r = Roster::default();
+    fn walk_but(&self, fallen: &BTreeSet<CommitId>, to: Ts, ends: bool, mut each: impl FnMut(&(&CommitId, &Act), &Grants)) -> Grants {
+        let mut r = Grants::default();
         for (t, a) in &self.admins {
             r.on.entry(*t).or_default().insert(*a, Given { role: Role::Admin, may_grant: false, since: None });
         }
@@ -766,7 +766,7 @@ impl Log {
         for side in sides.into_iter().filter(|s| !some || wrote(s)) {
             let mut may = false;
             // by one way alone: one that gives sync and all of history adds nothing to one that reads from a point on
-            let reads = |r: &Roster| r.ways(who, &o.on).iter().any(|(_, x)| x.role >= Role::Read && x.since.is_none_or(|s| s <= o.ts));
+            let reads = |r: &Grants| r.ways(who, &o.on).iter().any(|(_, x)| x.role >= Role::Read && x.since.is_none_or(|s| s <= o.ts));
             let then = self.replay(side, o.ts, |_, _| ());
             may |= reads(&then);
             self.replay(side, Ts::MAX, |(_, a), r| may |= a.ts >= o.ts && reads(r));
@@ -852,7 +852,7 @@ impl Log {
     /// Where the loss brought no key itself, so has the actor it is of.
     fn reached(&self, side: Option<Tid>, way: &[Tid], i: usize, a: &Actor, o: &Origin) -> bool {
         let t = &way[i];
-        let is = |by: &BTreeSet<Actor>, r: &Roster, t: &Tid, role| r.role(by, t).is_some_and(|x| x.role >= role);
+        let is = |by: &BTreeSet<Actor>, r: &Grants, t: &Tid, role| r.role(by, t).is_some_and(|x| x.role >= role);
         let then = self.replay(side, o.ts, |_, _| ());
         let act = self.ended_by(side, t, a, o.ts);
         let keyless = i > 0 && act.is_none_or(|x| !x.1.rotates);
@@ -869,7 +869,7 @@ impl Log {
     }
 }
 
-impl Roster {
+impl Grants {
     /// What whoever is all of `who` holds on `t`: the greatest role of any way there, with the earliest it may
     /// read from by one that reads.
     fn role(&self, who: &BTreeSet<Actor>, t: &Tid) -> Option<Given> {

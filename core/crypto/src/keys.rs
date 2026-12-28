@@ -66,7 +66,7 @@ impl ReadKey {
     pub fn check(&self, thing: &Tid) -> [u8; 32] {
         roles_check(&self.roles_secret(), thing)
     }
-    /// Opens the rosters a unit carries, and no content (spec/sync-store.md §2 Wraps).
+    /// Opens the grants a unit carries, and no content (spec/sync-store.md §2 Wraps).
     pub fn roles_secret(&self) -> Secret32 {
         kdf(kdf::ROLES, self.secret().expose(), b"")
     }

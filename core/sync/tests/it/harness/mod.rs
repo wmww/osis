@@ -967,7 +967,7 @@ impl World {
     }
 
     /// Debug builds: node `i`'s view of thing `t`, for a sync failure that would otherwise need
-    /// prints across engine and osis-sync: the roster it reads, each held commit writing `t`
+    /// prints across engine and osis-sync: the grants it reads, each held commit writing `t`
     /// (`describe_commit`), how it syncs `t` and its open members of
     /// `t`'s units. Node tids are marked `(n<j>)`, accounts `(account of n<j>)`.
     #[cfg(debug_assertions)]
@@ -983,9 +983,9 @@ impl World {
         }
         let name = |x: String| names.iter().fold(x, |d, (tid, n)| d.replace(tid, &format!("{tid} ({n})")));
         let mut out = vec![format!("n{i}'s view of {}:", name(t.to_string()))];
-        let roster = self.engine(i).roster(t);
-        out.push(format!("  roster ({}):", roster.len()));
-        out.extend(roster.iter().map(|(h, e)| name(format!("    {h:?}: {e:?}"))));
+        let grants = self.engine(i).grants(t);
+        out.push(format!("  grants ({}):", grants.len()));
+        out.extend(grants.iter().map(|(h, e)| name(format!("    {h:?}: {e:?}"))));
         let on = t.to_string();
         let e = self.engine(i);
         let commits: Vec<String> = e.commit_ids().iter().filter_map(|c| e.describe_commit(c)).filter(|d| d.split_once(" on [").is_some_and(|(_, parts)| parts.contains(&on))).collect();

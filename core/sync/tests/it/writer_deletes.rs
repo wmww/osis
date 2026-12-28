@@ -1,5 +1,5 @@
 //! Deletes at a node keeping S in a blind store (spec/sync-store.md §6 Delete, spec/history.md §8 At
-//! stores): such a store cannot judge validity, so it takes a Delete signed by a writer by the roster
+//! stores): such a store cannot judge validity, so it takes a Delete signed by a writer by the grants
 //! it holds and nothing else. World: deletes.rs's `three` (node 0 admin, node 1 keeping thing 0
 //! unread, node 2 a writer).
 use crate::harness::Step::*;

@@ -522,7 +522,7 @@ impl Node {
             Scope::Thing(t) => engine.carrying(&t).map(|x| x.into_iter().collect()).local(),
             Scope::All => Ok(Vec::new()),
         };
-        // by the rosters, not by who has S open: a unit just joined is open at no peer yet
+        // by the grants, not by who has S open: a unit just joined is open at no peer yet
         let store = &self.store;
         self.status.wait(&self.streams, scope, |_| carrying, |s| engine.others_may_hold(s).local().or_fail(engine, store).unwrap_or(true))
     }

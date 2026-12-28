@@ -1,5 +1,5 @@
 //! What is derived of things' keys (spec/keys.md §1, §2, §4): per thing, the role commits held as their
-//! bases name each other, its keys as what counts leaves them, its roster as keys read it, and the
+//! bases name each other, its keys as what counts leaves them, its grants as keys read it, and the
 //! keys this node opens there. Every answer is a function of the state, kept while what it read
 //! stands.
 
@@ -10,7 +10,7 @@ use osis_base::{Actor, CommitId, KeyId, Role, Tid};
 use osis_commit::RoleHead;
 use osis_crypto::{ReadKey, Secret32};
 use osis_perm::paths::Side;
-use osis_keys::{Counts, Ground, Heard, Readers, RoleLog, Roster, Seal, ThingKeys, Why, World};
+use osis_keys::{Counts, Ground, Heard, Readers, RoleLog, Grants, Seal, ThingKeys, Why, World};
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -286,7 +286,7 @@ impl State {
         on.actors().into_iter().filter(|(a, _)| !a.thing().is_some_and(|m| self.closed(&m))).map(|(a, g)| (a, g.role)).collect()
     }
 
-    /// Whether `who` reads `t` by the grants that stand, as keys read a roster: with no clock
+    /// Whether `who` reads `t` by the grants that stand, as keys read a thing's grants: with no clock
     /// (spec/keys.md §4 Reading actors).
     /// Invariant: whether a rotation is due never turns on when a node looks.
     pub(crate) fn reads_standing(&self, who: &Actor, t: &Tid) -> bool {
@@ -443,7 +443,7 @@ impl State {
             return None;
         }
         let opens = |k: &KeyId| self.read_key(t, k).is_some();
-        self.with_roster(t, |w, r| osis_keys::due(w, r, self.writes_keys(t).then_some(&opens as &dyn Fn(&KeyId) -> bool)))
+        self.with_grants(t, |w, r| osis_keys::due(w, r, self.writes_keys(t).then_some(&opens as &dyn Fn(&KeyId) -> bool)))
     }
 
     /// Whether what this node holds of `t`'s keys is all there is to hear now: no pass is under way, or a complete one
@@ -461,14 +461,14 @@ impl State {
 
     /// The seals this node may add at `t`'s keys.
     pub(crate) fn seals_missing(&self, t: &Tid) -> Vec<Seal> {
-        self.with_roster(t, |w, r| osis_keys::missing(w, r, |k| self.read_key(t, k).is_some()))
+        self.with_grants(t, |w, r| osis_keys::missing(w, r, |k| self.read_key(t, k).is_some()))
     }
 
-    fn with_roster<T>(&self, t: &Tid, f: impl FnOnce(&World, &Roster) -> T) -> T {
+    fn with_grants<T>(&self, t: &Tid, f: impl FnOnce(&World, &Grants) -> T) -> T {
         let readers = self.key_readers(t);
         let author_reads = |c: &CommitId| self.ix.commits.get(c).is_none_or(|m| self.reads_standing(&Actor::Key(crate::apply::validity::signing_key(self, &m.view)), t));
-        let roster = Roster { thing: t, readers: &readers, author_reads: &author_reads };
-        f(&self.world_of(t), &roster)
+        let grants = Grants { thing: t, readers: &readers, author_reads: &author_reads };
+        f(&self.world_of(t), &grants)
     }
 
     /// Whether the node may encrypt under `t`'s write key (spec/keys.md §10): it holds it, and no

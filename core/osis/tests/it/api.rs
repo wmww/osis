@@ -386,7 +386,7 @@ fn tree_in_one_commit() {
     // delivery again brings it
     deliver(&a, &b);
     for (i, t) in [x, y, z].into_iter().enumerate() {
-        assert_eq!(b.engine(|e| e.roster(&t)).get(&[crate::common::home(&a), x, y][i].into()).map(|e| e.role), Some(Role::Admin), "its mint admin");
+        assert_eq!(b.engine(|e| e.grants(&t)).get(&[crate::common::home(&a), x, y][i].into()).map(|e| e.role), Some(Role::Admin), "its mint admin");
         assert!(b.created(t).unwrap().is_some());
         assert_eq!(b.at(t, untyped("t:x.0")).get().unwrap(), Some(Value::Int(i as i64)));
     }

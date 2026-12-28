@@ -45,7 +45,7 @@ pub struct KeyWriter<'a> {
     pub thing: Tid,
     pub world: &'a World,
     pub ring: &'a mut Ring,
-    /// Public keys of the key actors on the roster.
+    /// Public keys of the key actors the grants name.
     pub key_actors: &'a BTreeMap<KeyActorId, ActorKeys>,
     pub earlier: Earlier<'a>,
     pub rng: &'a mut dyn CryptoRngCore,

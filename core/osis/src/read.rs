@@ -206,9 +206,9 @@ impl Reader<'_> {
     }
 
     /// Whether `tid`'s `ak` reads as absent here: a thing hidden from the acting thing, or a
-    /// roster (`roles.0`) not shown here (`shows_roster`, as `grants`).
+    /// grants (`roles.0`) not shown here (`shows_grants`, as `grants`).
     fn unshown(&self, tid: Tid, ak: &Ak) -> bool {
-        self.hidden(tid) || ak.as_str() == "roles.0" && !self.shows_roster(tid)
+        self.hidden(tid) || ak.as_str() == "roles.0" && !self.shows_grants(tid)
     }
 
     /// The stored value of `tid` (its tid returned too), large values still links.
@@ -351,7 +351,7 @@ impl Reader<'_> {
     }
 
     /// What kind of actor `a` is on `at`, a thing's from its creation record. A link's thing is one only on the
-    /// target its record names, whose readers are shown its roster (`shows_roster`): elsewhere nothing
+    /// target its record names, whose readers are shown its grants (`shows_grants`): elsewhere nothing
     /// may be shown behind it, and the record is its creator's word.
     pub(crate) fn actor_kind(&self, a: Actor, at: Tid) -> crate::ActorKind {
         let Actor::Thing(t) = a else { return crate::ActorKind::Key };
@@ -366,7 +366,7 @@ impl Reader<'_> {
         }
     }
 
-    /// The grants on `thing`, shown only to a reader of it (`shows_roster`).
+    /// The grants on `thing`, shown only to a reader of it (`shows_grants`).
     pub fn grants(&self, thing: Tid) -> Result<Grants> {
         self.pending(thing)?;
         Ok(self.grants_shown(thing))
@@ -374,16 +374,16 @@ impl Reader<'_> {
 
     /// `grants`, none of a thing pending on a fork.
     pub(crate) fn grants_shown(&self, thing: Tid) -> Grants {
-        if !self.shows_roster(thing) {
+        if !self.shows_grants(thing) {
             return Grants::new();
         }
-        self.e.roster(&thing).into_iter().map(|(m, e)| (m, Grant { role: e.role, may_grant: e.may_grant, from_now: e.floor.is_some() })).collect()
+        self.e.grants(&thing).into_iter().map(|(m, e)| (m, Grant { role: e.role, may_grant: e.may_grant, from_now: e.floor.is_some() })).collect()
     }
 
-    /// Whether `thing`'s roster is shown here: to a reader of it, or of the target of a link's thing
+    /// Whether `thing`'s grants are shown here: to a reader of it, or of the target of a link's thing
     /// (its joiners are the target's). A node holds grant writes of things it does not
     /// read (actors' permissions units, spec/sync-judgement.md §2 Permissions units), which are not its to show.
-    pub(crate) fn shows_roster(&self, thing: Tid) -> bool {
+    pub(crate) fn shows_grants(&self, thing: Tid) -> bool {
         let reads = |t: &Tid| match self.acting {
             Some(a) => self.e.readable_by(&a, t),
             None => self.e.node_role(t) >= Some(osis_base::Role::Read),

@@ -1,6 +1,6 @@
 //! The store per unit alone (osis_sync::store): one test per rule of spec/sync-store.md §5-§6 and
 //! spec/sync-streams.md §3 it implements, crash and reopen at every durable write of an operation, and its
-//! costs counted at n and 10n. It judges no stamp and no roster: those are its caller's.
+//! costs counted at n and 10n. It judges no stamp and no grants: those are its caller's.
 
 use osis_base::format::{MAX_DRIFT_MS, TOMBSTONE_LIFETIME_MS};
 use osis_base::{BlobId, Tid, Time};
@@ -118,7 +118,7 @@ fn entries_refused_and_taken() {
     assert_eq!(st.kept_bytes(&b).unwrap().unwrap(), bytes);
 }
 
-// spec/sync-opens.md §4 Wanted: a wanted thing's unit takes its roster alone, and no delete; a unit read or not
+// spec/sync-opens.md §4 Wanted: a wanted thing's unit takes its grants alone, and no delete; a unit read or not
 // held takes nothing a peer brings this way
 #[test]
 fn a_wanted_unit_takes_role_entries_alone() {
@@ -135,7 +135,7 @@ fn a_wanted_unit_takes_role_entries_alone() {
 }
 
 // promise: holding-deletes-nothing
-// spec/sync-store.md §6 Delete: an item is judged by its caller's roster, given the stamp of the entry it names;
+// spec/sync-store.md §6 Delete: an item is judged by its caller's grants, given the stamp of the entry it names;
 // a role entry is never deleted, whoever signs; one refused changes nothing, and the rest are judged alone
 #[test]
 fn a_delete_goes_as_its_caller_judges_but_never_of_a_role_entry() {

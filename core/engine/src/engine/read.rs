@@ -1,4 +1,4 @@
-//! Reads (notes/api.md Reads): aspect values from local state, `roles.0` as the role timeline's roster (spec/permissions.md §1.1) and
+//! Reads (notes/api.md Reads): aspect values from local state, `roles.0` as the role timeline gives it (spec/permissions.md §1.1) and
 //! roles.
 
 use super::{Engine, State};
@@ -10,13 +10,13 @@ use osis_schema::RawKey;
 use osis_schema::Codec;
 use std::collections::BTreeMap;
 
-/// The value of `tid`'s `roles.0`: the roster, each key actor with its public keys (spec/data-model.md §9).
+/// The value of `tid`'s `roles.0`: the grants, each key actor with its public keys (spec/data-model.md §9).
 pub(crate) fn roles_value(st: &State, tid: &Tid) -> Option<Value> {
     let value = |a: &Actor, e: &Grant| {
         let keys = if let Actor::Key(k) = a { st.keys_of(k).cloned() } else { None };
         osis_schema::core_types::Grant { keys, ..crate::apply::validity::schema_grant(e) }.to_value()
     };
-    let all: osis_base::ValueMap = st.roster_of(tid).iter().map(|(a, e)| (a.to_value(), value(a, e))).collect();
+    let all: osis_base::ValueMap = st.grants_now(tid).iter().map(|(a, e)| (a.to_value(), value(a, e))).collect();
     (!all.is_empty()).then_some(Value::Map(all))
 }
 
@@ -35,13 +35,13 @@ pub(crate) fn lookup_path(st: &State, tid: &Tid, path: &[osis_crdt::PathSeg]) ->
 }
 
 impl State {
-    /// The role timeline's roster of `thing` as a read gives it: none for a thing not here.
-    pub(crate) fn roster(&self, thing: &Tid) -> BTreeMap<Actor, Grant> {
-        if self.exists(thing) { self.roster_of(thing) } else { BTreeMap::new() }
+    /// The role timeline's grants on `thing` as a read gives them: none for a thing not here.
+    pub(crate) fn grants(&self, thing: &Tid) -> BTreeMap<Actor, Grant> {
+        if self.exists(thing) { self.grants_now(thing) } else { BTreeMap::new() }
     }
 
-    /// `thing`'s roster now.
-    pub(crate) fn roster_of(&self, thing: &Tid) -> BTreeMap<Actor, Grant> {
+    /// `thing`'s grants now.
+    pub(crate) fn grants_now(&self, thing: &Tid) -> BTreeMap<Actor, Grant> {
         let mut out = BTreeMap::new();
         for (a, g) in self.timelines().on(thing).map(|on| on.actors()).unwrap_or_default() {
             // of several values the highest comes first
@@ -52,7 +52,7 @@ impl State {
         out
     }
 
-    /// `actor`'s grant on `thing` now, as `roster_of` reads it, without reading the rest.
+    /// `actor`'s grant on `thing` now, as `grants_now` reads it, without reading the rest.
     pub(crate) fn grant_now(&self, thing: &Tid, actor: &Actor) -> Option<Grant> {
         self.exists(thing).then(|| self.grant_held(thing, actor)).flatten()
     }
@@ -153,9 +153,9 @@ impl Engine {
         self.view()?.has_content(tid)
     }
 
-    /// The role timeline's roster of `thing` (spec/permissions.md §1.1).
-    pub fn roster(&self, thing: &Tid) -> BTreeMap<Actor, Grant> {
-        self.judged(|st| st.roster(thing))
+    /// The role timeline's grants of `thing` (spec/permissions.md §1.1).
+    pub fn grants(&self, thing: &Tid) -> BTreeMap<Actor, Grant> {
+        self.judged(|st| st.grants(thing))
     }
 
     /// This node's role on `tid` now (`State::node_role`), as it may use it.

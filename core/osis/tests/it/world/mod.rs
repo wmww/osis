@@ -437,7 +437,7 @@ impl World {
             let holders: BTreeSet<Tid> = self.db(p).actors(t)?.into_iter().filter(|h| h.role >= Role::Read).filter_map(|h| h.actor.thing()).collect();
             let unheard: BTreeSet<usize> = self.log.revoked.get(&t).into_iter().flatten().copied().filter(|j| holders.contains(&self.party(*j))).collect();
             let unseen: BTreeSet<usize> = self.readers(&t).into_iter().filter(|j| ![a, b].contains(j) && !holders.contains(&self.party(*j)) && self.log.granter.get(&(t, *j)).is_some_and(|g| g.0 == q) && !writes(self, q, *j).is_subset(&writes(self, p, *j))).collect();
-            // read off the party's own roster: one the log has it receiving cannot be void or unseen
+            // read off the party's own grants: one the log has it receiving cannot be void or unseen
             let known = self.log.known.get(&p);
             assert!(unheard.iter().all(|j| !known.is_some_and(|k| k.contains(&(t, *j)))), "node {p} holds a revoke from {t} of {unheard:?} yet reads it a holder");
             let heard = self.log.heard.get(&p);

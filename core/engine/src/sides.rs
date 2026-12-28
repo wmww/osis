@@ -172,7 +172,7 @@ impl State {
         }).contains(a)
     }
 
-    /// Whether this node shows a fork on `t`: it reads `t`, or may. Another's roster is not its to show.
+    /// Whether this node shows a fork on `t`: it reads `t`, or may. Another's grants are not its to show.
     pub fn shows_fork(&self, t: &Tid) -> bool {
         self.role_here_by(&self.roles_may(t), t) >= Some(Role::Read)
     }
@@ -206,7 +206,7 @@ impl State {
             let listed: Vec<Taking> = of.into_iter().take(left).map(|((_, commit, actor), (author, thing, stands))| {
                 let mut on: osis_perm::Timeline = (**self.timelines()).clone();
                 on.choose(&on.takings_from(&commit, actor));
-                let roles = on.roster(&thing, At::now(ts)).into_iter().map(|(a, g)| (a, g.role)).collect();
+                let roles = on.grants(&thing, At::now(ts)).into_iter().map(|(a, g)| (a, g.role)).collect();
                 Taking { commit, thing, author, actor, stands, roles }
             }).collect();
             left -= listed.len();

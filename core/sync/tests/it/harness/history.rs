@@ -231,7 +231,7 @@ fn strong(w: &mut World, i: usize, from: Option<usize>, k: usize, on: bool) -> R
     }).map(|_| String::new()).map_err(|e| e.to_string())
 }
 
-/// What a node reads of a thing: the history's value and the roster's roles.
+/// What a node reads of a thing: the history's value and the roles granted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reads {
     pub value: Option<Value>,
@@ -240,7 +240,7 @@ pub struct Reads {
 
 pub fn reads(e: &mut Engine, t: &Tid) -> Reads {
     let value = e.get(t, &value_ak()).ok().flatten();
-    let roles = e.roster(t).into_iter().map(|(h, grant)| (h, grant.role)).collect();
+    let roles = e.grants(t).into_iter().map(|(h, grant)| (h, grant.role)).collect();
     Reads { value, roles }
 }
 

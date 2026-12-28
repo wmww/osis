@@ -37,7 +37,7 @@ impl State {
     }
 
     /// Whether `m` is or was an actor: a role commit of its own holds a valid part writing its `actor.0` true. Any
-    /// other thing has no permissions unit, whatever roster names it.
+    /// other thing has no permissions unit, whatever grants name it.
     pub(crate) fn was_actor(&self, m: &Tid) -> bool {
         self.ix.said.by().get(m).into_iter().flatten().any(|c| self.ix.said.get(c).is_some_and(|p| p.actor == Some(true)) && self.part_counts(c, m, "actor.0"))
     }
@@ -107,7 +107,7 @@ impl State {
     }
 
     /// Whether a thing this node holds or wants reaches `m`, so its permissions unit is in the sync set: a wanted
-    /// thing's roster is judged by those it reaches before it gives this node a role.
+    /// thing's grants are judged by those it reaches before it gives this node a role.
     pub(crate) fn syncs_permissions(&self, m: &Tid) -> bool {
         self.may_have_unit(m) && (self.brings_units(m) || self.reached_by(m, &mut |x| self.brings_units(x)))
     }
@@ -336,7 +336,7 @@ impl Engine {
     }
 
     /// The things this node wants (spec/sync-opens.md §4 Wanted): each a strong, a link or a locator
-    /// names, whose roster it does not hold or that gives it no role; or an actor it reads a held thing by.
+    /// names, whose grants it does not hold or that give it no role; or an actor it reads a held thing by.
     pub fn wants(&self, t: &Tid) -> bool {
         self.core.closure.sync_rows.ways.contains(t) || self.core.ix.closure.wants(t) || self.core.followed.is_locator_target(t) && !self.core.ix.closure.holds(t)
     }

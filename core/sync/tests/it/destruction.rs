@@ -37,7 +37,7 @@ fn gone(w: &mut World, i: usize, t: Tid) {
     let e = w.engine(i);
     assert!(!e.knows(&t), "node {i}: t known");
     assert!(!e.has_content(&t).unwrap(), "node {i}: content");
-    assert!(e.roster(&t).is_empty(), "node {i}: roster");
+    assert!(e.grants(&t).is_empty(), "node {i}: grants");
     assert_eq!(e.get(&t, &value_ak()).unwrap(), None, "node {i}: its value");
     let mut m = Mutation::new();
     m.set(t, &value_ak(), &Value::Str("late".into())).unwrap();

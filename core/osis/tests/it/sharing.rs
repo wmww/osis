@@ -347,11 +347,11 @@ fn mesh(dbs: &[&osis::Osis]) {
 // spec/permissions.md, Who holds roles (a role M holds on G never depends on who is in M),
 // spec/sync-judgement.md §2 (Permissions units): Carol reads G, which organization M (Bob's, Alice a reader of it
 // too) writes; Bob revokes Erin, a writer of M. Carol's node holds the revoke with M's new key
-// by M's permissions unit (it is how G's writers count Erin out), but it shows her no roster of M, before or after: only
-// G's, and M's to Bob, nor M's `roles.0` (read as the roster). Once Carol reads M her watch on M's grants hears its roster, and hears it
+// by M's permissions unit (it is how G's writers count Erin out), but it shows her no grants of M, before or after: only
+// G's, and M's to Bob, nor M's `roles.0` (read as its grants). Once Carol reads M her watch on M's grants hears its grants, and hears it
 // hidden once she reads it no more.
 #[test]
-fn a_parents_reader_sees_no_roster_of_its_member_org() {
+fn a_parents_reader_sees_no_grants_of_its_member_org() {
     let (alice, bob, carol, erin) = (db(1), db(2), db(3), db(4));
     let all = [&alice, &bob, &carol, &erin];
     mesh(&all);
@@ -371,17 +371,17 @@ fn a_parents_reader_sees_no_roster_of_its_member_org() {
     { let mut w = carol.write(); w.hold(carol.node(), g).unwrap(); w.commit().unwrap(); }
     crate::common::told(&alice, &carol, g);
     mesh(&all);
-    assert!(carol.grants(g).unwrap().contains_key(&m.into()), "G's roster shows to its reader");
-    assert!(carol.grants(m).unwrap().is_empty(), "no roster of M");
+    assert!(carol.grants(g).unwrap().contains_key(&m.into()), "G's grants show to its reader");
+    assert!(carol.grants(m).unwrap().is_empty(), "no grants of M");
     let roles = || carol.at(m, osis::DynamicAspectKey::untyped(osis::Ak::new("roles.0").unwrap())).get().unwrap();
     assert_eq!(roles(), None, "nor M's `roles.0`");
     bob.set_role(m, erin.author(), None, SetRoleOpts::default()).unwrap();
     mesh(&all);
     assert!(!bob.grants(m).unwrap().contains_key(&erin.author().into()), "Erin left M");
-    assert!(carol.grants(m).unwrap().is_empty(), "no roster of M once Erin left");
+    assert!(carol.grants(m).unwrap().is_empty(), "no grants of M once Erin left");
     assert!(carol.actors(g).unwrap().iter().all(|h| h.actor != erin.author()), "nor through G's holders");
-    // once Carol reads M (a roster change on a thing M holds through, not on M's), her watch on M's grants
-    // hears its roster
+    // once Carol reads M (the grants change on a thing M holds through, not on M), her watch on M's grants
+    // hears its grants
     let t = bob.commit_with(|w| w.create_held()).unwrap();
     bob.set_actor(t, true).unwrap();
     bob.grant(m, t, Role::Read, Default::default()).unwrap();
@@ -397,14 +397,14 @@ fn a_parents_reader_sees_no_roster_of_its_member_org() {
     }
     mesh(&all);
     assert_eq!(carol.role_on(m).unwrap(), Some(Role::Read), "Carol reads M through T");
-    assert!(carol.grants(m).unwrap().contains_key(&t.into()), "M's roster shows to its reader");
+    assert!(carol.grants(m).unwrap().contains_key(&t.into()), "M's grants show to its reader");
     assert!(roles().is_some(), "M's `roles.0` too");
     assert!(heard.lock().unwrap().last().is_some_and(|g| g.contains_key(&t.into())), "her watch heard it: {:?}", heard.lock().unwrap());
-    // and once she no longer reads M (T's roster changed, M's not), it hears the roster hidden
+    // and once she no longer reads M (T's grants changed, M's not), it hears the grants hidden
     bob.set_role(t, carol.author(), None, SetRoleOpts::default()).unwrap();
     mesh(&all);
     assert_eq!(carol.role_on(m).unwrap(), None, "Carol left T");
-    assert!(carol.grants(m).unwrap().is_empty(), "no roster of M");
+    assert!(carol.grants(m).unwrap().is_empty(), "no grants of M");
     assert_eq!(roles(), None, "nor its `roles.0`");
     assert!(heard.lock().unwrap().last().is_some_and(|g| g.is_empty()), "her watch heard it hidden: {:?}", heard.lock().unwrap());
 }
@@ -439,17 +439,17 @@ fn given(from: &osis::Osis, to: &osis::Osis, t: osis::Tid, role: Role) {
 }
 
 // notes/api-design.md: what a node is not shown is no "nothing to do". A node keeping a thing in a blind store
-// is shown no roster, yet its leave ends its role; taking a role away on a thing it does not know or
+// is shown no grants, yet its leave ends its role; taking a role away on a thing it does not know or
 // may not change is refused.
 #[test]
-fn a_role_change_where_no_roster_is_shown_does_not_pass_as_done() {
+fn a_role_change_where_no_grants_are_shown_does_not_pass_as_done() {
     let (alice, bob) = alice_knows_bob();
     let (g, x) = alice.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
     assert!(matches!(bob.set_role(x, alice.author(), None, SetRoleOpts::default()), Err(Error::UnknownThing { tid }) if tid == x));
     assert!(matches!(bob.leave(bob.author(), x, SetRoleOpts::default()), Err(Error::UnknownThing { tid }) if tid == x));
     given(&alice, &bob, g, Role::Sync);
     assert_eq!(bob.role_on(g).unwrap(), Some(Role::Sync));
-    assert!(bob.grants(g).unwrap().is_empty(), "shown no roster");
+    assert!(bob.grants(g).unwrap().is_empty(), "shown no grants");
     assert!(matches!(bob.set_role(g, alice.author(), None, SetRoleOpts::default()), Err(Error::Permission { tid, needs: Role::Admin }) if tid == g));
     bob.leave(bob.author(), g, SetRoleOpts::default()).unwrap();
     assert_eq!(bob.role_on(g).unwrap(), None);

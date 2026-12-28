@@ -8,7 +8,7 @@ use osis_engine::sync::Unit;
 use osis_engine::flows::Lowering;
 
 // spec/sync-opens.md §6 Telling: node 0 revokes node 2 from t and writes. Node 2 shares t with node 0 and
-// with node 1, which keeps it in a blind store and may be behind: each answers by its own roster, and
+// with node 1, which keeps it in a blind store and may be behind: each answers by its own grants, and
 // node 2 goes quiet.
 #[test]
 fn a_revoked_reader_asking_two_sources_at_two_heads_goes_quiet() {
@@ -64,7 +64,7 @@ fn a_revoke_is_logged_before_what_was_written_after_it() {
 }
 
 // notes/accounts.md, spec/permissions.md §1: a node paired to an account pairs another
-// (pairing): the third node is on D's roster and joins (`paired`), reading the rotation that
+// (pairing): the third node is granted on D and joins (`paired`), reading the rotation that
 // added the second.
 #[test]
 fn a_paired_node_pairs_another() {

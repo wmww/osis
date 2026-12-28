@@ -93,7 +93,7 @@ fn held_of(core: &Core, t: &Tid) -> String {
 }
 
 
-/// `t`'s roster as keys read it, its keys and what this node opens of them.
+/// `t`'s grants as keys read it, its keys and what this node opens of them.
 fn key_lines(core: &Core, t: &Tid, out: &mut String) {
     let _ = write!(out, "\n  readers for keys: {:?}", core.key_readers(t));
     let keys = core.thing_keys(t);

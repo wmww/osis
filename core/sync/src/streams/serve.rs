@@ -152,7 +152,7 @@ impl Page {
     }
 }
 
-/// Whether entry `e` of S is shown the peer on `conn`: one that wants S's thing reads its roster alone, and
+/// Whether entry `e` of S is shown the peer on `conn`: one that wants S's thing reads its grants alone, and
 /// is served the rest from the start once it holds it.
 ///
 /// Invariant: sharing S is no leave to read it where this node wants S's thing (`Opens::gives`).

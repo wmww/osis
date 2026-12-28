@@ -66,8 +66,8 @@ fn a_role_commit_brings_its_pages_and_its_list() {
     for i in [1, 2] {
         let e = w.engine(i);
         assert!(e.holds_commit(&paged) && e.holds_commit(&listed) && e.pending().is_empty(), "node {i}");
-        let roster = e.roster(&m);
-        assert!(!roster.contains_key(&members[0]) && members[1..].iter().all(|a| roster.contains_key(a)), "node {i}");
+        let grants = e.grants(&m);
+        assert!(!grants.contains_key(&members[0]) && members[1..].iter().all(|a| grants.contains_key(a)), "node {i}");
     }
 }
 

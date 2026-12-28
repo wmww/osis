@@ -1325,13 +1325,13 @@ fn a_role_through_things_is_the_least_of_each_chain() {
 }
 
 // promise: grants, blind-store-learns, one-kind-of-node
-// Node 1 keeps t in a blind store and reads u; node 2 reads t alone. Node 2 sees t's roster; node 1
+// Node 1 keeps t in a blind store and reads u; node 2 reads t alone. Node 2 sees t's grants; node 1
 // reads nothing of t, holding none of t's keys, and the API
-// shows it no roster of t (it shows none of a thing not read, though a blind store holds the
-// roster: spec/sync-store.md §3); node 2, holding no role on u, sees
-// nothing of u's roster.
+// shows it no grants of t (it shows none of a thing not read, though a blind store holds the
+// grants: spec/sync-store.md §3); node 2, holding no role on u, sees
+// nothing of u's grants.
 #[test]
-fn a_blind_store_learns_neither_roster_nor_content() {
+fn a_blind_store_learns_neither_grants_nor_content() {
     let mut w = World::new(28, 3);
     let (t, u) = (w.mint(0).unwrap(), w.mint(0).unwrap());
     w.share(0, t, 1, Role::Sync).unwrap();
@@ -1340,13 +1340,13 @@ fn a_blind_store_learns_neither_roster_nor_content() {
     let (vt, vu) = (w.write(0, t, 0).unwrap(), w.write(0, u, 0).unwrap());
     w.quiet();
     w.check();
-    let roster = |i: usize, x: Tid| w.db(i).actors(x).map(|hs| hs.iter().map(|h| (h.actor, h.role)).collect::<BTreeSet<_>>());
+    let grants = |i: usize, x: Tid| w.db(i).actors(x).map(|hs| hs.iter().map(|h| (h.actor, h.role)).collect::<BTreeSet<_>>());
     let want: BTreeSet<_> = [(w.party(0).into(), Role::Admin), (w.party(1).into(), Role::Sync), (w.party(2).into(), Role::Read)].into();
-    assert_eq!(roster(2, t).unwrap(), want, "a reader sees the roster");
+    assert_eq!(grants(2, t).unwrap(), want, "a reader sees the grants");
     assert_eq!((w.read(2, t, 0), w.read(1, u, 0)), (Some(vt), Some(vu)));
     assert_eq!(w.read(1, t, 0), None, "the blind store reads nothing");
-    assert!(roster(1, t).is_ok_and(|r| r.is_empty()), "nor the roster: {:?}", roster(1, t));
-    assert!(roster(2, u).is_ok_and(|r| r.is_empty()), "nor does a stranger to u: {:?}", roster(2, u));
+    assert!(grants(1, t).is_ok_and(|r| r.is_empty()), "nor the grants: {:?}", grants(1, t));
+    assert!(grants(2, u).is_ok_and(|r| r.is_empty()), "nor does a stranger to u: {:?}", grants(2, u));
     assert!(w.read_secrets(1, t).is_empty());
     let (held, opened) = w.opened_by(1, t, &w.read_secrets(0, t));
     assert!(!opened.is_empty(), "node 1 holds t's entries, which t's read secrets open: {} of {}", opened.len(), held.len());
@@ -1760,7 +1760,7 @@ fn a_reader_that_left_holds_what_a_node_never_granted_does() {
 // promise: revoked-never-held
 // Node 1 holds write on p, which held read on x and was revoked from it; later x gains a reader.
 // Node 1 holds of x what a twin does that holds write on q, never granted on x, both holding x
-// by a strong: nothing of x's content or of its roster after p left.
+// by a strong: nothing of x's content or of its grants after p left.
 #[test]
 #[ignore = "issues/revoked-holds-what-never-held-lacks.md"]
 fn a_holder_of_a_thing_revoked_holds_what_one_never_granted_does() {

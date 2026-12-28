@@ -112,7 +112,7 @@ fn world(deep: bool) -> (World, Tid, Tid) {
 /// A revoked key writes on (issues/revoked-key-writes-show-far.md): the network splits (X meets only Eve,
 /// Alice and Eve only Carol, K nobody); X revokes K's account from A, and rotates A (and O); then K, unaware,
 /// writes T through A and meets Carol's store alone. Eve reads T through A alone, and holds the revoke.
-/// Carol, keeping T in a blind store, syncs A's permissions unit, on T's roster or `deep`er, and takes the revoke there
+/// Carol, keeping T in a blind store, syncs A's permissions unit, with a grant on T or `deep`er, and takes the revoke there
 /// from Eve; so she serves K nothing and takes none of its stamps, and Alice, who meets only Carol, has the revoke too.
 fn revoked_key_writes(deep: bool) {
     let (mut w, a, t) = world(deep);
@@ -148,13 +148,13 @@ fn revoked_key_writes(deep: bool) {
     }
 }
 
-// spec/sync-judgement.md §2 (Permissions units): A is on T's roster.
+// spec/sync-judgement.md §2 (Permissions units): A has a role on T.
 #[test]
 fn a_revoke_from_an_actor_reaches_what_it_acts_on() {
     revoked_key_writes(false);
 }
 
-// spec/sync-judgement.md §2 (Reach): A is on the roster of O, which is on T's.
+// spec/sync-judgement.md §2 (Reach): A has a role on O, which has one on T.
 #[test]
 fn a_revoke_from_an_actor_further_up_reaches_too() {
     revoked_key_writes(true);

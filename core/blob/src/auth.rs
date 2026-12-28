@@ -1,6 +1,6 @@
 //! Stamps and deletes (spec/sync-store.md §4, spec/wire.md §9): what a writer of a unit's thing signs
 //! for nodes that cannot read it, with the path it writes along. Whether that path gives write is
-//! judged by the roster a node holds now; here is only whose signature it is, and over what.
+//! judged by the grants a node holds now; here is only whose signature it is, and over what.
 
 use crate::cbor::get_bytes;
 use crate::{Error, UnitName, Wrap};

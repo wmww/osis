@@ -1,6 +1,6 @@
 //! The role timeline (spec/validity.md §1): the acts (`paths::Paths`) over what a node holds, read per actor. They
 //! answer per grant (what it gives before a key); this layer keeps the grant state those histories
-//! end in and answers what is asked across grants: effective roles (spec/permissions.md §1.7 Effective role), rosters, tenures,
+//! end in and answers what is asked across grants: effective roles (spec/permissions.md §1.7 Effective role), grants, tenures,
 //! the default path, at the end or just before a key.
 //!
 //! The node gives it the held commits as `paths`' input (`HeldSet`), naming what moved since
@@ -437,7 +437,7 @@ impl<S: Store> Timeline<S> {
         self.paths.takes(&c.commit(), carried)
     }
 
-    /// The actors a grant write on `t` that could have applied puts a grant of: whom `t` reaches by its roster
+    /// The actors a grant write on `t` that could have applied puts a grant of: whom `t` reaches by them
     /// (spec/sync-judgement.md §2 Reach).
     pub fn ever_granted(&self, t: &Tid) -> impl Iterator<Item = Actor> + '_ {
         self.held_on(*t).filter(|(w, _, o)| o.grant.is_some() && self.could(w)).map(|x| x.2.actor)
@@ -580,8 +580,8 @@ impl<S: Store> Timeline<S> {
         out
     }
 
-    /// The roster of `thing` (spec/validity.md §1.6): what its grants give at `at`.
-    pub fn roster(&self, thing: &Tid, at: At) -> BTreeMap<Actor, Grant> {
+    /// The grants on `thing` (spec/validity.md §1.6): what each gives at `at`.
+    pub fn grants(&self, thing: &Tid, at: At) -> BTreeMap<Actor, Grant> {
         let grants = self.edges_at(at.point);
         // an actor past its record's `expires` holds nothing (spec/permissions.md §1.5 Close)
         // (of several values the highest comes first)

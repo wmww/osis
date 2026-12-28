@@ -1,4 +1,4 @@
-//! Who opens what, as rosters change (spec/keys.md): nodes that give each other every unit they share, sealed
+//! Who opens what, as grants change (spec/keys.md): nodes that give each other every unit they share, sealed
 //! as a sync carries it, and an ear (`common::ear`) for each, for one outsider and for whoever saw a link, which
 //! opens all it can of all of it and fails the test where the log gives it no right to, whenever all is at rest.
 //!
@@ -643,7 +643,7 @@ fn a_destruction_that_falls_leaves_the_keys() {
     assert!(before.iter().flatten().any(|a| a == "keys.0"));
     p.receive(&gone).unwrap();
     assert!(p.engine.destroyed(&t));
-    // its roster and keys are held still, its seals not
+    // its grants and keys are held still, its seals not
     assert_eq!(held(p), before);
     revoke.last().into_iter().for_each(|x| _ = p.receive(x).unwrap());
     assert!(!p.engine.destroyed(&t));

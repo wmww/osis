@@ -17,7 +17,7 @@ pub struct Held {
     /// Of them, those its own secrets of the thing open.
     pub opened: BTreeSet<BlobId>,
     /// The thing's keys it holds, and those it holds the roles secret of alone (which opens the
-    /// rosters a unit carries, and no content).
+    /// grants a unit carries, and no content).
     pub secrets: (BTreeSet<KeyId>, BTreeSet<KeyId>),
     /// The commits its engine holds with a part on the thing.
     pub commits: BTreeSet<osis::internals::RawCommitId>,

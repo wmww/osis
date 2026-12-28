@@ -87,7 +87,7 @@ fn a_grant_is_found_by_a_strong_alone() {
 
 // spec/sync-store.md Properties (a reader gets in at a store): Alice grants Bob read and tells him while Bob's
 // node reaches only Carol's node, which keeps T in a blind store; Alice's node goes off. Bob's node names T
-// wanted there, is served its kept unit by the roster the store holds, and reads T: no reader of T online.
+// wanted there, is served its kept unit by the grants the store holds, and reads T: no reader of T online.
 #[test]
 fn a_grantee_gets_in_at_a_store_with_no_reader_online() {
     let mut w = crate::harness::history::world_of(0, 3, 3);
@@ -101,7 +101,7 @@ fn a_grantee_gets_in_at_a_store_with_no_reader_online() {
     assert_eq!(w.store(1).holding(&s), Some(Holding::Kept), "Carol's node keeps T in a blind store");
     // the grant reaches Carol's store; Alice's node goes off as soon as Bob's holds the locator
     w.told(0, t, bob, &grant(Role::Read)).unwrap();
-    while !w.node(2).node.redeeming(&t) || !w.engine(1).roster(&t).contains_key(&osis_base::Actor::Thing(bob)) {
+    while !w.node(2).node.redeeming(&t) || !w.engine(1).grants(&t).contains_key(&osis_base::Actor::Thing(bob)) {
         assert!(w.step_or_wake(), "the locator reaches Bob");
     }
     w.power_off(0);
@@ -305,7 +305,7 @@ fn a_store_shows_the_path_its_peer_had_not_heard_of() {
     root_strong(&mut w, 1, t, true);
     let s = Unit::kept(t);
     assert_eq!(w.store(1).holding(&s), Some(Holding::Kept), "Bob keeps T in a blind store, by M");
-    assert!(!w.engine(2).roster(&m).contains_key(&osis_base::Actor::Thing(bob)), "Carol has not heard");
+    assert!(!w.engine(2).grants(&m).contains_key(&osis_base::Actor::Thing(bob)), "Carol has not heard");
     w.power_off(0);
     let c = w.write(2, |e| {
         let mut b = Mutation::new();
@@ -403,6 +403,6 @@ fn a_pairing_hit_by_a_store_failure_pairs_when_tried_again() {
         w.run();
         assert!(w.store_faults(0).writes() > 0, "{f:?}: the planned write came");
         assert_eq!(w.engine(n).settings_thing().unwrap(), account, "{f:?}");
-        assert!(w.engine(0).roster(&account.unwrap()).contains_key(&osis_base::Actor::Thing(w.engine(n).tid())), "{f:?}: granted");
+        assert!(w.engine(0).grants(&account.unwrap()).contains_key(&osis_base::Actor::Thing(w.engine(n).tid())), "{f:?}: granted");
     }
 }

@@ -16,7 +16,7 @@
 //! or none (an entry and its log event, a removal and its tombstone). Every row change stamps
 //! (osis-store `Stamping`; the memory log and feeds their own `Stamps`), so memos may read it. Expiry,
 //! tombstone ends and the caps giving way run in `settle`. It decrypts
-//! nothing and judges no stamp and no peer: every secret and roster lives above it. It learns which units the node
+//! nothing and judges no stamp and no peer: every secret and grant lives above it. It learns which units the node
 //! holds, and how, from the engine's sync set, and its caps from the engine's `caps^.0`.
 
 mod cipher;
@@ -851,7 +851,7 @@ impl Store {
     }
 
     /// Delete items for S (spec/sync-store.md §6 Delete), each judged alone and answered with the first that
-    /// holds: 13 S not held; 14 S read here; 1 where `takes`, the roster's judgement of the item and of the
+    /// holds: 13 S not held; 14 S read here; 1 where `takes`, the judgement by the grants of the item and of the
     /// stamp of the entry it names, refuses it, or the entry is a role entry; 0 otherwise: the entry gone, leaving
     /// a tombstone, or not held, or its blob not bearing the salt the item names.
     pub fn take_delete(&mut self, s: &Unit, items: &[DeleteItem], takes: &mut dyn FnMut(&DeleteItem, Option<&Stamp>) -> bool) -> Result<Vec<Code>> {

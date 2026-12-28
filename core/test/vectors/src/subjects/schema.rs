@@ -18,7 +18,7 @@ fn tid(n: u8) -> Tid {
 fn samples() -> Vec<(&'static str, &'static str, Value)> {
     let actor = osis_base::ActorKeys::new([3; 32], [4; osis_base::KEM_KEY_LEN]);
     let grant = |role| Grant { role, may_grant: false, floor: None, keys: None };
-    let roster: Roster = BTreeMap::from([
+    let grants: Grants = BTreeMap::from([
         (Actor::Thing(tid(5)), Grant { may_grant: true, floor: Some(3), ..grant(Role::Write) }),
         (Actor::PUBLIC, grant(Role::Read)),
         (Actor::Key(actor.id()), Grant { keys: Some(actor.clone()), ..grant(Role::Admin) }),
@@ -38,7 +38,7 @@ fn samples() -> Vec<(&'static str, &'static str, Value)> {
     vec![
         ("created thing", "created.0", CREATED.encode(&CreationRecord::with_admin(tid(1), [2; 32]))),
         ("created with a key", "created.0", CREATED.encode(&CreationRecord::with_key(actor, [4; 32]))),
-        ("roster", "roles.0", ROLES.encode(&roster)),
+        ("grants", "roles.0", ROLES.encode(&grants)),
         ("actor", "actor.0", ACTOR.encode(&true)),
         ("keys", "keys.0", KEYS.encode(&keys)),
         ("secrets", "secrets.0", SECRETS.encode(&secrets)),

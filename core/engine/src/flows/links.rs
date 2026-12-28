@@ -214,7 +214,7 @@ impl Engine {
     /// node's or one it administers.
     pub fn joiner_of(&self, k: &Tid) -> Option<Actor> {
         let mint = self.core.created(k).map(osis_base::CreationRecord::actor);
-        self.judged(|st| st.roster_of(k).into_iter().find(|(a, g)| Some(*a) != mint && !(g.may_grant && a.thing().is_none()) && st.joins(a)).map(|x| x.0))
+        self.judged(|st| st.grants_now(k).into_iter().find(|(a, g)| Some(*a) != mint && !(g.may_grant && a.thing().is_none()) && st.joins(a)).map(|x| x.0))
     }
 
     /// Whether a join of link's thing `k` granting a joiner this node acts as is held while the grant of

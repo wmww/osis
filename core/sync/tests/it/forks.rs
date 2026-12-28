@@ -58,14 +58,14 @@ fn switches(seed: u64) -> [usize; 2] {
     crate::harness::play(&mut w, &[Run, Heal, Run]);
     let reads = |w: &mut World, i: usize| w.engine(i).get(&t, &value_ak()).unwrap();
     assert_eq!(reads(&mut w, 0), Some(x.clone()), "a reads its own write");
-    let roster = w.engine(2).roster(&t);
-    assert!(!roster.contains_key(&osis_base::Actor::Thing(a)) && roster.contains_key(&osis_base::Actor::Thing(b)), "c on b's side");
+    let grants = w.engine(2).grants(&t);
+    assert!(!grants.contains_key(&osis_base::Actor::Thing(a)) && grants.contains_key(&osis_base::Actor::Thing(b)), "c on b's side");
     assert_ne!(reads(&mut w, 2), Some(x.clone()), "a's write excluded on b's side");
     let holds = |w: &mut World, i: usize| flood.iter().filter(|c| w.engine(i).holds_commit(c)).count();
     let held = [1, 2].map(|i| holds(&mut w, i));
     takes_side(&mut w, 2, a);
-    let roster = w.engine(2).roster(&t);
-    assert!(roster.contains_key(&osis_base::Actor::Thing(a)) && !roster.contains_key(&osis_base::Actor::Thing(b)), "c on a's side");
+    let grants = w.engine(2).grants(&t);
+    assert!(grants.contains_key(&osis_base::Actor::Thing(a)) && !grants.contains_key(&osis_base::Actor::Thing(b)), "c on a's side");
     w.run();
     assert_eq!((reads(&mut w, 2), holds(&mut w, 2)), (Some(x), 12), "a's writes fetched");
     held
@@ -92,7 +92,7 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_epoch() {
     // the revoke alone rotates nothing: the next write does
     write_own(&mut w, 0, t, 1);
     w.run();
-    assert!(!w.engine(2).roster(&t).contains_key(&osis_base::Actor::Thing(b)), "c holds a's revoke of b");
+    assert!(!w.engine(2).grants(&t).contains_key(&osis_base::Actor::Thing(b)), "c holds a's revoke of b");
     let entries = |w: &mut World| -> Vec<osis_sync::types::Entry> { w.store(2).entries(&s).unwrap().into_iter().filter(|e| e.own && w.engine(2).blob_commit(&e.blob) == Some(x)).collect() };
     // c's log of x lost: logged afresh under a's key
     let mut st = w.store(2).clone();
@@ -106,7 +106,7 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_epoch() {
     crate::harness::play(&mut w, &[Heal, Run]);
     takes_side(&mut w, 2, b);
     w.run();
-    assert!(!w.engine(2).roster(&t).contains_key(&osis_base::Actor::Thing(a)), "c on b's side");
+    assert!(!w.engine(2).grants(&t).contains_key(&osis_base::Actor::Thing(a)), "c on b's side");
     let now: Vec<_> = w.store(2).entries(&s).unwrap().into_iter().filter(|e| w.engine(2).blob_commit(&e.blob) == Some(x)).collect();
     assert!(!now.is_empty(), "x is logged at c");
     for e in &now {

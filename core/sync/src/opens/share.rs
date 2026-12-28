@@ -153,7 +153,7 @@ fn unit_of(kind: u8, t: Tid) -> Unit {
     }
 }
 
-/// This side's class for S toward a peer served as `actors`, where it names it: the role the roster gives
+/// This side's class for S toward a peer served as `actors`, where it names it: the role the grants give
 /// them is what S needs, read for a thing unit, sync for a kept one. A wanted thing is named to anyone; a
 /// permissions unit as `open_class` says.
 fn named_to(n: Option<&Naming>, s: &Unit, actors: &Roles) -> Option<SourceClass> {
@@ -165,7 +165,7 @@ fn named_to(n: Option<&Naming>, s: &Unit, actors: &Roles) -> Option<SourceClass>
     }
 }
 
-/// The role a peer served as `actors` has by `n`'s roster.
+/// The role a peer served as `actors` has by `n`'s grants.
 pub(super) fn role_of(n: &Naming, actors: &Roles) -> Option<Role> {
     actors.iter().filter_map(|(a, most)| n.to.get(a).map(|r| *r.min(most))).max()
 }
@@ -275,7 +275,7 @@ impl Opens {
     /// may name a thing to that reaches S's actor, to one it names a wanted thing where this node acts through that
     /// actor, and to one that names it.
     ///
-    /// Invariant: beside a wanted thing no actor but those this node acts through: what it learned of the roster
+    /// Invariant: beside a wanted thing no actor but those this node acts through: what it learned of the grants
     /// elsewhere it tells nobody.
     fn open_class(&self, rid: RecordId, s: &Unit) -> Option<SourceClass> {
         self.set.naming.get(s)?;
@@ -325,7 +325,7 @@ impl Opens {
     }
 
     /// Whether `conn`'s peer is served S, not only pulled from: where this node wants S's thing, only a peer the
-    /// roster gives a role as far as it is held here. A permissions unit is anyone's.
+    /// grants give a role as far as it is held here. A permissions unit is anyone's.
     ///
     /// Invariant: a wanted thing is named to every peer and taken from whoever says it holds it, so that the two
     /// share it says nothing of the peer.
@@ -338,7 +338,7 @@ impl Opens {
         }
     }
 
-    /// Whether what `rid` shares of S stands by the roster held here now.
+    /// Whether what `rid` shares of S stands by the grants held here now.
     pub(super) fn serves(&self, rid: RecordId, s: &Unit) -> bool {
         self.records.get(&rid).is_some_and(|r| !r.asides.contains(s)) && self.actors_of(rid).is_some_and(|a| self.serves_as(rid, a, s))
     }

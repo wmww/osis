@@ -1020,7 +1020,7 @@ impl Run {
                 undo.is_some()
             }
             What::Snapshot => {
-                let admin = e.roster(&t).get(&self.p.people[&x.by].into()).is_some_and(|g| g.role == Role::Admin);
+                let admin = e.grants(&t).get(&self.p.people[&x.by].into()).is_some_and(|g| g.role == Role::Admin);
                 let on: Vec<Ak> = e.all_aspects()?.into_iter().filter(|(x, a)| *x == t && (a.as_str().starts_with("t:") && !a.signal() || admin && *a == ct::RETENTION.name())).map(|x| x.1).collect();
                 let mut any = false;
                 for a in on {

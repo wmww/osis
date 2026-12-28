@@ -69,7 +69,7 @@ struct Relayed {
     records: Vec<osis_base::CreationRecord>,
 }
 
-/// What a node shows: the reads and errors by aspect, the listed history, the rosters, and what
+/// What a node shows: the reads and errors by aspect, the listed history, the grants, and what
 /// waits.
 type Shown = BTreeMap<String, String>;
 
@@ -345,9 +345,9 @@ impl<'a> Node<'a> {
             Way::Writer => {
                 n.peer = h.writer.borrow_mut().take().unwrap();
                 n.fell = n.peer.engine.fell_feed();
-                n.peer.engine.roster(&h.things[THING]).get(&h.people[&A].into())?;
+                n.peer.engine.grants(&h.things[THING]).get(&h.people[&A].into())?;
                 // what it reads by itself alone is no reader's to compare
-                let reads = |t: &Tid, who: Tid| n.peer.engine.roster(t).get(&who.into()).is_some_and(|g| g.role >= Role::Read);
+                let reads = |t: &Tid, who: Tid| n.peer.engine.grants(t).get(&who.into()).is_some_and(|g| g.role >= Role::Read);
                 if h.things.values().any(|t| *t != h.things[THING] && reads(t, h.people[&A]) && !reads(t, h.things[THING])) {
                     return None;
                 }
@@ -662,9 +662,9 @@ impl<'a> Node<'a> {
         e.check_closure();
         for (n, t) in &self.of.things {
             out.insert(format!("{n} held"), (e.closure_holds(t) && !e.destroyed(t)).to_string());
-            let roster = e.roster(t);
-            if !roster.is_empty() {
-                out.insert(format!("{n} roster"), roster.iter().map(|(h, g)| format!("{}: {g:?}", self.of.actor(h))).collect::<Vec<_>>().join(", "));
+            let grants = e.grants(t);
+            if !grants.is_empty() {
+                out.insert(format!("{n} grants"), grants.iter().map(|(h, g)| format!("{}: {g:?}", self.of.actor(h))).collect::<Vec<_>>().join(", "));
             }
         }
         // whether each write can be undone here, and would change anything
@@ -802,6 +802,6 @@ impl<'a> Node<'a> {
 
     /// The same on thing `t`.
     pub fn role_on(&self, t: &str, who: impl Into<Holder>) -> Option<Role> {
-        self.peer.engine.roster(&self.thing(t)).get(&self.of.holder(&who.into()).into()).map(|g| g.role)
+        self.peer.engine.grants(&self.thing(t)).get(&self.of.holder(&who.into()).into()).map(|g| g.role)
     }
 }

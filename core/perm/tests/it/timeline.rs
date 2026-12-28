@@ -141,19 +141,19 @@ fn a_leave_is_unanswered_until_a_lowering() {
 }
 
 // spec/permissions.md §1.1, §1.7: a key actor holds roles as a thing does, through things too, and is on
-// the roster; the one a thing is minted with holds admin from the start
+// the grants; the one a thing is minted with holds admin from the start
 #[test]
 fn a_key_actor_holds_roles_like_any() {
     let (mut w, a, b, _, t) = three();
     let k = KeyActorId([7; 32]);
     w.write(1, 10, a, vec![GrantOp { target: t, actor: k.into(), grant: Some(Grant::new(Role::Write)), retain: false }, op(t, b, Some(Grant::new(Role::Read)))], false);
     let tl = w.timeline();
-    assert!(tl.roster(&t, At::now(ms(50))).contains_key(&k.into()));
+    assert!(tl.grants(&t, At::now(ms(50))).contains_key(&k.into()));
     assert_eq!(tl.role(&k.into(), &t, At::now(ms(50))), Some(Role::Write));
     let (of_a, of_b) = (keys(1).id().into(), keys(2).id().into());
     assert_eq!((tl.role(&of_a, &a, At::END), tl.role(&of_a, &t, At::END)), (Some(Role::Admin), Some(Role::Admin)));
     assert_eq!(tl.role(&of_b, &t, At::END), Some(Role::Read), "at the least role of its path");
-    assert_eq!(tl.roster(&a, At::END).keys().copied().collect::<Vec<_>>(), vec![of_a]);
+    assert_eq!(tl.grants(&a, At::END).keys().copied().collect::<Vec<_>>(), vec![of_a]);
     w.write(2, 20, b, vec![GrantOp { target: b, actor: of_b, grant: None, retain: false }], false);
     assert_eq!(w.timeline().role(&of_b, &t, At::END), None, "its own leave of the thing it was minted with");
 }

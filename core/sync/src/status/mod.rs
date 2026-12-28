@@ -210,7 +210,7 @@ pub trait Ground: Net {
     /// unit's, any; a role commit, where another may hold S's thing at all; any other's only
     /// where one may read it (`Engine::others_may`).
     fn others_hold(&mut self, s: &Unit, c: &CommitId) -> bool;
-    /// Some peer is to be waited for on S (`Opens::waited`): none the roster gives nothing. Stamped.
+    /// Some peer is to be waited for on S (`Opens::waited`): none the grants give nothing. Stamped.
     fn waited(&mut self, s: &Unit) -> bool;
     /// A connected peer was named S and did not answer yet (`Opens::naming`). Stamped.
     fn naming(&mut self, s: &Unit) -> bool;
@@ -1086,7 +1086,7 @@ fn body_held_at(g: &mut impl Ground, s: &Unit, id: &BodyId, sources: &mut Option
         if let Some(f) = sources.take() {
             *srcs = f();
         }
-        // a peer the roster gives nothing, as one that leaves by the same self-revoke, holds nothing for those
+        // a peer the grants give nothing, as one that leaves by the same self-revoke, holds nothing for those
         // who stay
         // (asked last: it moves with every connection)
         for (conn, src) in srcs.iter() {

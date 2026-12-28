@@ -4,7 +4,7 @@
 //! - **Stored facts** (`Said`, `Founds`, `Opened`): what each held role commit says of keys in the clear,
 //!   what of that this node found true opening it, and the secrets that gave. Nothing else about keys is
 //!   kept.
-//! - **Derived** (`read`): per thing, its keys as what counts leaves them, its roster as keys read it,
+//! - **Derived** (`read`): per thing, its keys as what counts leaves them, its grants as keys read it,
 //!   whether a rotation is due, what seals and history are missing.
 //! - **Acts**: `open` opens what the seals held give; `act` writes rotations, seals and history, at a
 //!   call's own commit or at an input's end; `lost` drops what a lost role gave, and keeps copies.

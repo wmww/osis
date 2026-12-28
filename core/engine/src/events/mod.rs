@@ -61,9 +61,9 @@ pub enum Event {
     Joined { id: CommitId, origin: Origin, author: Tid, purge_author: Tid, ts: Ts, received: Time },
     /// Aspects changed outside a commit's application.
     Changed { cause: Cause, changed: Vec<(Tid, Ak)> },
-    /// The role timeline's roster of `thing` may have changed.
-    Roster { thing: Tid },
-    /// A creation record arrived: `thing`'s mint-admin grant, the start of its roster.
+    /// The role timeline's grants of `thing` may have changed.
+    Grants { thing: Tid },
+    /// A creation record arrived: `thing`'s mint-admin grant, its first.
     Created { thing: Tid },
     /// A reference index row naming each of these targets on that aspect appeared or went
     /// (`refs`): their backlinks changed. Only once a backlinks watch was asked for

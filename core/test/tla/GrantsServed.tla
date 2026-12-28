@@ -1,5 +1,5 @@
----- MODULE RosterServed ----
-\* One thing T's roster served by the roster itself, between several nodes that each
+---- MODULE GrantsServed ----
+\* One thing T's grants served by themselves, between several nodes that each
 \* hold part of it (spec/sync-opens.md §3, §6).
 \* World: T's founders A and B hold admin from its minting; P and N are granted ("give") and
 \*   revoked ("end") by either, each write made on what its author holds (`saw`, what a
@@ -8,7 +8,7 @@
 \* Validity: a write by a founder is void where a standing end of that founder was written without
 \*   it. Two founders' ends of each other are a fork: a node reads by its side (its own end, else
 \*   the one it held first, else a choice).
-\* Meet(s, r): r proves its own holder to s, and s answers by its own roster alone:
+\* Meet(s, r): r proves its own holder to s, and s answers by its own grants alone:
 \*   r holds a role there: every role write s holds with all that its author held (whole);
 \*   r held one there and holds it no more, and r holds anything of T: what ended it (the notice);
 \*   r unknown there, r no holder-to-be-served there but a holder at itself, s unknown to r: r
@@ -42,7 +42,7 @@ RoleIn(H, sd, x) ==
   /\ IF x \in Founders THEN \A e \in Stand(H \ {0}, sd) : log[e].who # x
      ELSE LET V == Valid(H \ {0}, sd, x) IN V # {} /\ log[MaxS(V)].k = "give"
 Role(a, x) == RoleIn(held[a], side[a], x)
-\* what ended x's role in a's roster ({} where a knows nothing of x)
+\* what ended x's role in the grants a holds ({} where a knows nothing of x)
 Notice(a, x) ==
   LET H == held[a] \ {0} V == Valid(H, side[a], x) IN
   IF Role(a, x) THEN {}
@@ -131,7 +131,7 @@ Next == \/ \E a \in Founders, x \in Nodes, k \in {"give", "end"} : Write(a, k, x
 Spec == Init /\ [][Next]_vars
 
 Settled == done /\ ~ENABLED Sync
-\* linked nodes that both hold a role (each by its own roster) on one side hold the same roster
+\* linked nodes that both hold a role (each by its own grants) on one side hold the same grants
 Converge == Settled => \A a, b \in Nodes :
   Linked(a, b) /\ Holds(a) /\ Holds(b) /\ Role(a, a) /\ Role(b, b) /\ side[a] = side[b] => Whole(a) = Whole(b)
 \* a node some linked node knows revoked, the two on one side, holds nothing

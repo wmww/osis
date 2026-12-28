@@ -87,6 +87,6 @@ fn a_revoke_in_pages_is_told() {
     w.run();
     w.rejoin(0, 1);
     w.run();
-    assert!(!w.engine(0).roster(&t).contains_key(&bob));
+    assert!(!w.engine(0).grants(&t).contains_key(&bob));
     assert!(!w.engine(1).closure_holds(&t), "Bob knows, and lets it go");
 }

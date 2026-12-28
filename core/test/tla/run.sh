@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs RosterServed.tla's TLC instances: run.sh [cfg...]   (no cfg: every one below; RS_full alone is a
+# Runs GrantsServed.tla's TLC instances: run.sh [cfg...]   (no cfg: every one below; RS_full alone is a
 # whole hold). Run by the branch that edits the model or its spec sections. TLC_WORKERS: default 1, inside
 # a tools/heavy hold every core. TLC_KEEP_LOGS=<dir> copies each log there. Downloads tla2tools.jar
 # into ~/.cache/tla/ if missing. Exits 1 on a TLC error or a result other than the one listed: a
@@ -25,7 +25,7 @@ instances=(
   "RSC_causal.cfg fail:NoLater"                # negative control: a write handed on without what its author held: a revoked node reads a later end
   "RSC_side.cfg fail:NoLoop"                   # negative control: forgetting T forgets the side of a fork: the other side lets it in again
   "RSC_saw.cfg fail:NoLaterSaw"                # open finding: an admin told of an end it cannot hand on writes a grant a node not told serves to the revoked one
-  "RSC_key.cfg fail:NoLater"                   # negative control: served by possession of the roster's key
+  "RSC_key.cfg fail:NoLater"                   # negative control: served by possession of the thing's key
   "RSC_silent.cfg fail:Learns"                 # negative control: an ended holder is told nothing
 )
 
@@ -44,7 +44,7 @@ for line in "${instances[@]}"; do
   [ $# -eq 0 ] || [[ " $* " == *" ${cfg%.cfg} "* || " $* " == *" $cfg "* ]] || continue
   log="$meta/$cfg.log"
   (cd "$here" && java -XX:+UseParallelGC -cp "$jar" tlc2.TLC -workers "$workers" \
-     -metadir "$meta/states" -config "$cfg" RosterServed) >"$log" 2>&1 || true
+     -metadir "$meta/states" -config "$cfg" GrantsServed) >"$log" 2>&1 || true
   rm -rf "$meta/states"
   got=error
   if grep -q 'No error has been found' "$log"; then got=pass

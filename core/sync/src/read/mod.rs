@@ -3,7 +3,7 @@
 //!
 //! Principle: a reader's store of S holds what its own judgement says S needs; a body leaves it
 //! only for a reason every holder sees after one exchange; a node acts at a peer only over what
-//! that peer's stream showed (`known`), deletes there only by a Delete its roster takes, and
+//! that peer's stream showed (`known`), deletes there only by a Delete its grants take, and
 //! every delete and every logging again is bounded by a move of the body's verdict inputs here.
 //! A node keeping S in a blind store judges its role entries so, and nothing else of it.
 //!

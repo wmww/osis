@@ -197,7 +197,7 @@ impl<'a> PartsRead<'a> {
 
 /// A commit's examined parts. Those of role aspects and `created.0` are
 /// decoded whole: their readers (perm's grants, rotations, creation records)
-/// read them whole, and they hold rosters of thousands, or a frontier's worth of commit IDs, not
+/// read them whole, and they hold grants by the thousand, or a frontier's worth of commit IDs, not
 /// millions of elements; the rest are streamed.
 pub(crate) struct Parts {
     /// The commit's signature, checked (`signature`).

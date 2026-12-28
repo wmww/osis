@@ -179,7 +179,7 @@ fn tracked_path_reads_their_own_position() {
     assert_eq!(fired(&db, &n), 1);
 }
 
-// `role_on` has no address of its own: it hears every roster and key change, and tells on a
+// `role_on` has no address of its own: it hears every change of grants and keys, and tells on a
 // changed answer only.
 #[test]
 fn role_on_hears_roles_and_compares() {
@@ -195,7 +195,7 @@ fn role_on_hears_roles_and_compares() {
     deliver(&a, &b);
     b.settle();
     let _ = other;
-    assert_eq!(fired(&b, &n), 0, "another thing's roster: the answer here is unchanged");
+    assert_eq!(fired(&b, &n), 0, "another thing's grants: the answer here is unchanged");
 }
 
 // spec/permissions.md §1.5 Close, notes/api.md Watching: an actor that expires ends the roles held through it with no

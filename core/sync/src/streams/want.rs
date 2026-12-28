@@ -10,7 +10,7 @@
 //! Invariant: an entry some source shows is either held, tombstoned, refused by its want, under
 //! way at one connection, or waiting for a connection showing it (`unplaced`). Inputs: the rows
 //! (written only by what the source's stream showed, so a source can make this node judge only
-//! what it shows), the store's entries and tombstones, and the engine's keys and rosters; no peer's word decides beyond its own rows.
+//! what it shows), the store's entries and tombstones, and the engine's keys and grants; no peer's word decides beyond its own rows.
 
 use super::{Ctx, Rank, Streams, known::Row, pull::class};
 use crate::types::{Unit, opens};
@@ -28,8 +28,8 @@ pub(super) enum Want {
     /// Not judged yet: a role entry shown of its unit, or of a permissions unit its thing reaches, is still to come
     /// (spec/sync-store.md §3 Roles first).
     Wait,
-    /// Its stamp is none the roster here gives write: the sources showing it are told, and it is judged again
-    /// as the roster moves.
+    /// Its stamp is none the grants here give write: the sources showing it are told, and it is judged again
+    /// as the grants move.
     Refused,
     /// Its bytes are held (under another unit) and the entry is wanted: taken with them (as at its
     /// announcement, `pull::stage`, which a start or a failed take may have passed).
@@ -218,7 +218,7 @@ fn judge_one(ctx: &mut Ctx, roles_in: &mut dyn FnMut(&mut Ctx) -> bool, s: &Unit
     };
     match holding {
         // a role entry on its own signature; any other by its stamp, as `take_body` takes it, so one refused
-        // wants nothing until the roster that refused it moves
+        // wants nothing until the grants that refused it move
         _ if wrap.is_open() => match ctx.ground.counted(s, b) && !bytes_held && opens(holding) {
             true => Want::No,
             false => take(Rank::Role),
@@ -238,7 +238,7 @@ fn judge_one(ctx: &mut Ctx, roles_in: &mut dyn FnMut(&mut Ctx) -> bool, s: &Unit
 /// Whether a connection showing entry `b` of S has shown its role entries whole, those of S and of the permissions units its
 /// thing reaches, and each of them is here (spec/sync-store.md §3 Roles first).
 ///
-/// Invariant: a stamp is judged by the roster its source's own role entries make, so one of a writer revoked
+/// Invariant: a stamp is judged by the grants its source's own role entries make, so one of a writer revoked
 /// there is taken by nobody who was shown the revoke. An entry its sources do not give holds back nothing
 /// (`Wants::unplaced`), and a source that lists without end only what it shows.
 fn roles_in(ctx: &mut Ctx, at: &Roles, s: &Unit, b: &BlobId) -> bool {

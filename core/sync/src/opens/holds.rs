@@ -1,4 +1,4 @@
-//! What opens reads of its node: the engine's answers on keys, proofs and rosters, and what of them may have
+//! What opens reads of its node: the engine's answers on keys, proofs and grants, and what of them may have
 //! moved. Opens never asks how an answer comes about.
 
 use crate::types::{ConnId, Cx, FromEngine, Holding, Result, SourceClass, Unit, class_of};
@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Naming {
     pub class: SourceClass,
-    /// The actors its thing's roster gives a role, with it: of a wanted thing, as far as it is held.
+    /// The actors its thing's grants give a role, with it: of a wanted thing, as far as it is held.
     pub to: Roles,
     /// Of a permissions unit, the things that reach its actor in one step, and whether this node acts through it.
     pub on: BTreeSet<Tid>,

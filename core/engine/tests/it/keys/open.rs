@@ -78,7 +78,7 @@ fn build_team() -> World {
     w
 }
 
-// Who has M's permissions unit alone reads its roster and its current keys as who holds it, step by step, a fork inside it,
+// Who has M's permissions unit alone reads its grants and its current keys as who holds it, step by step, a fork inside it,
 // two admins that revoke each other, among them.
 #[test]
 fn a_permissions_unit_judges_as_the_actor_held() {
@@ -132,7 +132,7 @@ fn what_a_permissions_unit_holds() {
 }
 
 // promise: grants
-// A thing that never was an actor has no permissions unit, whatever roster names it (hostile): who holds it serves none.
+// A thing that never was an actor has no permissions unit, whatever grants name it (hostile): who holds it serves none.
 #[test]
 fn a_thing_that_never_was_an_actor_has_no_permissions_unit() {
     let mut w = World::new(3);
@@ -141,7 +141,7 @@ fn a_thing_that_never_was_an_actor_has_no_permissions_unit() {
     let (p, t) = (w.things["p"], w.things["T"]);
     w.nodes[1].engine.sign_role(&t, None, &[(Actor::Thing(p), Some(grant(Read)))], &[]).unwrap().unwrap();
     w.tell();
-    assert!(w.nodes[0].engine.roster(&t).contains_key(&w.actor("#1")));
+    assert!(w.nodes[0].engine.grants(&t).contains_key(&w.actor("#1")));
     for i in [0, 1] {
         assert!(!w.nodes[i].engine.syncs_permissions(&p), "node {i} holds it");
         assert!(w.logs(i, Unit::permissions(p)).is_empty(), "node {i}");
@@ -375,7 +375,7 @@ fn a_revoke_stands_again_once_its_authors_falls() {
     }
 }
 
-// Two nodes that hold the same, each on its side of a fork, log the same role commits, a thing's roster and an actor's
+// Two nodes that hold the same, each on its side of a fork, log the same role commits, a thing's grants and an actor's
 // permissions unit alike.
 #[test]
 fn both_sides_of_a_fork_log_the_same() {
@@ -394,7 +394,7 @@ fn both_sides_of_a_fork_log_the_same() {
         }
     }
     let m = w.things["M"];
-    assert!(w.nodes[0].engine.roster(&m) != w.nodes[1].engine.roster(&m), "each on its side");
+    assert!(w.nodes[0].engine.grants(&m) != w.nodes[1].engine.grants(&m), "each on its side");
     for u in [Unit::thing(m), Unit::permissions(m)] {
         assert_eq!(w.logs(0, u), w.logs(1, u), "{u:?}");
     }
@@ -417,7 +417,7 @@ fn a_second_destruction_stands_once_the_first_falls() {
     let first = destroys(&mut w, 1);
     let second = destroys(&mut w, 2);
     let revoke = w.aside(0, |w| w.revokes(0, "M", "#1"));
-    let on_t = |w: &World, i: usize| w.nodes[i].engine.roster(&w.things["t"]).contains_key(&Actor::Thing(m));
+    let on_t = |w: &World, i: usize| w.nodes[i].engine.grants(&w.things["t"]).contains_key(&Actor::Thing(m));
     for i in [3, 4] {
         for p in &first {
             w.serves(i, p).unwrap();

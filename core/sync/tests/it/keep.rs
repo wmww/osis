@@ -98,7 +98,7 @@ fn a_blind_store_and_its_reader_judge_a_new_nodes_grant() {
     w.partition(0, 2);
     crate::harness::play(&mut w, &[Pair(0), Partition(3, 2), Run, Give(3, 0, Holder::Public, Syncs), Run]);
     for i in [0, 1, 2] {
-        assert!(w.engine(i).roster(&t).contains_key(&osis_base::Actor::Thing(osis_base::Tid::PUBLIC)), "node {i} judges node 3's grant");
+        assert!(w.engine(i).grants(&t).contains_key(&osis_base::Actor::Thing(osis_base::Tid::PUBLIC)), "node {i} judges node 3's grant");
     }
 }
 
@@ -150,7 +150,7 @@ fn a_blind_store_serves_a_revoked_holder_its_revoke_alone() {
         assert!(held.is_empty(), "node 2 was served what was written after its revoke: {held:?}");
     }
     let account = w.node(2).account.unwrap();
-    assert!(!w.engine(2).roster(&t).contains_key(&osis_base::Actor::Thing(account)), "node 2 knows its revoke");
+    assert!(!w.engine(2).grants(&t).contains_key(&osis_base::Actor::Thing(account)), "node 2 knows its revoke");
     assert!(w.store(2).entries(&s).unwrap_or_default().is_empty(), "node 2 dropped its copy");
 }
 

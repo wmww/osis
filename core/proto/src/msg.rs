@@ -29,7 +29,7 @@ impl Code {
     pub const RATE_LIMITED: Code = Code(4);
     pub const TOMBSTONED: Code = Code(6);
     pub const EXPIRED: Code = Code(7);
-    /// No stamp the roster a store holds gives write to (spec/sync-store.md §6).
+    /// No stamp the grants a store holds give write to (spec/sync-store.md §6).
     pub const NO_STAMP: Code = Code(9);
     pub const UNSUPPORTED: Code = Code(11);
     pub const STORAGE_CAP: Code = Code(12);
@@ -169,7 +169,7 @@ pub enum SourceClass {
     Reader,
     /// It keeps S in a blind store (1).
     Store,
-    /// It wants S's thing, whose roster it does not hold, by its thing unit (2).
+    /// It wants S's thing, whose grants it does not hold, by its thing unit (2).
     Wanted,
     /// It syncs S, an actor's permissions unit, which is anyone's (3).
     Open,

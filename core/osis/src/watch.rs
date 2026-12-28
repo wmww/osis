@@ -139,11 +139,11 @@ impl Filter {
     /// The slots it is found at.
     fn slots(&self) -> Vec<Slot> {
         match self {
-            // a roster shows only to a reader of the thing (`Reader::shows_roster`), as `Grants`
+            // grants show only to a reader of the thing (`Reader::shows_grants`), as `Grants`
             Filter::Aspect(t, ak, _) if ak.as_str() == "roles.0" => vec![Slot::Aspect(*t, ak.clone()), Slot::Roles],
             Filter::Aspect(t, ak, _) => vec![Slot::Aspect(*t, ak.clone())],
             Filter::Thing(t) | Filter::Due(Watch::Thing(t)) => vec![Slot::Thing(*t)],
-            // the roster shows only to a reader of the thing (`Reader::shows_roster`): a role change
+            // the grants show only to a reader of the thing (`Reader::shows_grants`): a role change
             // anywhere may show or hide it
             Filter::Grants(t) => vec![Slot::Grants(*t), Slot::Roles],
             Filter::Commits(crate::commits::Address::Fired(t, ak) | crate::commits::Address::Versions(t, ak, _)) => vec![Slot::Commits(*t, ak.clone())],
@@ -354,8 +354,8 @@ impl std::fmt::Debug for Dispatcher {
 }
 
 /// What the watch layer follows as `Effects` values, so that a change no event tells (an actor
-/// expiring: a role or roster read follows the memo clock up to the next such time,
-/// `Engine::clock_next`) is told (`Dispatch::moved`): each watched roster's grants
+/// expiring: a role or grants read follows the memo clock up to the next such time,
+/// `Engine::clock_next`) is told (`Dispatch::moved`): each watched thing's grants
 /// (`Filter::Grants`, one key per thing and reader watching it, as that reader reads them) and each tracked read the role graph decides
 /// (`Filter::follows`, one key per listener, its read in `answers`).
 struct Follows {
@@ -507,7 +507,7 @@ impl Dispatch {
     }
 
     /// What `Follows` follows that reads otherwise since last asked, under the engine lock: the
-    /// watched rosters, and the tracked reads, a change told by no event moved too (an actor
+    /// watched grants, and the tracked reads, a change told by no event moved too (an actor
     /// expiring). Work in proportion to what moved what they read; a key just followed is read,
     /// not told.
     pub fn moved(&self, e: &mut osis_engine::Engine) -> (Vec<Tid>, Vec<u64>) {
@@ -631,7 +631,7 @@ fn targets(sh: &Shared, seq: u64, m: &Msg) -> Vec<(Arc<Sub>, Pre)> {
         ids.into_iter().filter_map(|id| r.sub(id, seq)).map(|s| (s, Pre::Ready(d.clone()))).collect()
     };
     if let Some((changed, origin)) = aspect_event(m) {
-        // a role change told by no `Event::Roster` (an expiry, a purge, lost access): its grants too
+        // a role change told by no `Event::Grants` (an expiry, a purge, lost access): its grants too
         let derived = matches!(m, Msg::Event(Event::Changed { .. }));
         let mut grants = BTreeSet::new();
         let mut hits: BTreeSet<(u64, usize)> = BTreeSet::new();
@@ -706,7 +706,7 @@ fn targets(sh: &Shared, seq: u64, m: &Msg) -> Vec<(Arc<Sub>, Pre)> {
         return out;
     }
     match m {
-        Msg::Event(Event::Roster { thing } | Event::Created { thing }) => {
+        Msg::Event(Event::Grants { thing } | Event::Created { thing }) => {
             let mut out: Vec<_> = due(&[Slot::Grants(*thing)], Delivery::Grants);
             out.extend(due(&[Slot::Roles], Delivery::Due));
             out

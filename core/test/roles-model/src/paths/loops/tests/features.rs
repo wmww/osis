@@ -348,7 +348,7 @@ fn any(from: u64, n: u64, r: &Rules, keeps: bool) -> crate::Findings<String> {
         f.count("content", (0..n).filter(|&i| !w.grant_class(i)).count() as u64);
         f.count("content valid", low.len() as u64);
         if r.judging.spec() {
-            rosters(&w, r, &v, from + i as u64, f);
+            grants(&w, r, &v, from + i as u64, f);
         }
         let ((low, high), here) = (content_of(&w, r, &bare), content_of(&w, r, &v).0);
         if !low.is_subset(&here) || !here.is_subset(&high) {
@@ -388,7 +388,7 @@ fn any(from: u64, n: u64, r: &Rules, keeps: bool) -> crate::Findings<String> {
 
 /// A node on a side reads no role a store does not think may be held, and has every role it is
 /// sure of; and whatever stands could have applied.
-fn rosters(w: &World, r: &Rules, v: &View, seed: u64, f: &mut crate::Findings<String>) {
+fn grants(w: &World, r: &Rules, v: &View, seed: u64, f: &mut crate::Findings<String>) {
     let p = standing(w, r, v);
     let s = sides_of(w, r, &v.held);
     let grants: BTreeSet<Grant> = (0..w.commits.len()).filter_map(|i| w.sets(i)).chain(w.records.iter().copied()).collect();

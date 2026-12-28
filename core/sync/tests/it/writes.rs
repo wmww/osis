@@ -36,7 +36,7 @@ fn join(n: usize) -> (u64, u64) {
 fn joined(w: &mut World, link: &ShareLink) {
     let me = Actor::Thing(w.node(1).account.unwrap());
     for i in [0, 1] {
-        assert!(w.engine(i).roster(&link.k).contains_key(&me), "node {i}: joined");
+        assert!(w.engine(i).grants(&link.k).contains_key(&me), "node {i}: joined");
     }
 }
 

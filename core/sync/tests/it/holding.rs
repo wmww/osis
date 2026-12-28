@@ -98,7 +98,7 @@ fn holding(w: &mut World, i: usize, t: &Tid) -> Option<Holding> {
 // spec/sync-set.md §1 (Node root: no thing holds a role on N, so a node reaching N follows
 // its log alone): node 1, of an account, holds X (minted with its node
 // thing N as admin) by a strong from N, and its sibling's thing Y too. Its sibling, node 2, reads
-// the account, so follows N's log (on the account's roster): it never learns X, opens none of
+// the account, so follows N's log (it has a role on the account): it never learns X, opens none of
 // N's content and receives none of N's strong commits. Node 1 reads X.
 #[test]
 fn a_node_roots_strongs_reach_no_other_node() {
@@ -172,8 +172,8 @@ fn a_self_revoke_made_cut_off_reaches_the_reader_once_back() {
     w.heal();
     w.run();
     assert_eq!(value(&mut w, 0, &t1), None, "Alice lost T1");
-    let roster: Vec<osis_base::Actor> = w.engine(1).roster(&t1).into_keys().collect();
-    assert_eq!(roster, vec![osis_base::Actor::from(bob)], "Bob holds the revoke");
+    let grants: Vec<osis_base::Actor> = w.engine(1).grants(&t1).into_keys().collect();
+    assert_eq!(grants, vec![osis_base::Actor::from(bob)], "Bob holds the revoke");
 }
 
 /// Bob's node 2 mints T2 with admin T0 (`make_in`, "t2"), grants `alice` sync on it (T2 stays

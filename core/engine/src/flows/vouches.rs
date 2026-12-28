@@ -193,7 +193,7 @@ fn owed(tx: &mut Tx<'_>, t: Tid, on: &BTreeSet<CommitId>) -> Result<Words> {
     }
     read.extend(by.parts.iter().flat_map(|p| p.path.iter().copied()));
     // what would count is read of the grants these rest on
-    read.iter().filter_map(|t| st.timelines().on(t)).for_each(|on| _ = on.grants());
+    read.iter().filter_map(|t| st.timelines().on(t)).for_each(|on| _ = on.timeline());
     Ok(osis_base::memo::unrecorded(|| st.timelines().paths().vouching(&by, words)))
 }
 

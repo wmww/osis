@@ -1029,7 +1029,7 @@ impl Streams {
                 }
                 Err(e) => return self.failed(Err(e)),
             },
-            // anything else on its stamp, by the roster once every role entry shown is here (Roles first):
+            // anything else on its stamp, by the grants once every role entry shown is here (Roles first):
             // until then its row stays, wanting it
             Some(Holding::Kept) if !self.roles_in(ctx, &s, &b) => {}
             Some(Holding::Kept) if !stamp.as_ref().is_some_and(|st| ctx.ground.stamp_taken(&s, &b, &e.wrap, st)) => self.refused(conn, s, b, Code::NO_STAMP),

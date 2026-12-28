@@ -1,4 +1,4 @@
-//! What the roster says between two nodes (spec/sync-opens.md §2, §3, §6, spec/sync-store.md §4): the key actors
+//! What the grants say between two nodes (spec/sync-opens.md §2, §3, §6, spec/sync-store.md §4): the key actors
 //! are given as proved, since who signed is sync's to check.
 
 use super::*;
@@ -94,7 +94,7 @@ fn a_store_takes_content_and_deletes_of_writers_alone() {
 }
 
 // spec/sync-store.md §4 Judged, Properties (a revoked writer stops): a stamp and a delete are judged by the
-// roster held now, at any depth of the path.
+// grants held now, at any depth of the path.
 #[test]
 fn a_revoked_writer_stamps_nothing() {
     let mut w = World::new(4);
@@ -196,7 +196,7 @@ fn a_reader_serves_by_its_own_side_what_an_actor_it_keeps_reads() {
     w.note();
     w.sync(2);
     let e = &w.nodes[2].engine;
-    assert!(!e.roster(&w.things["M"]).contains_key(&w.actor("#1")), "by node 2's reading it is out");
+    assert!(!e.grants(&w.things["M"]).contains_key(&w.actor("#1")), "by node 2's reading it is out");
     let p = w.proven(1);
     assert_eq!(e.peer_role(&t, &p), None);
     let (actors, served) = (e.peer_actors(&p), e.served(&t));
@@ -256,7 +256,7 @@ fn a_reader_serves_no_member_of_the_other_side() {
     w.sync(2);
     let e = &w.nodes[2].engine;
     assert!(!e.forks_held().is_empty() || e.syncs_permissions(&m));
-    assert!(!e.roster(&m).contains_key(&w.actor("#1")), "by node 2's reading it is out");
+    assert!(!e.grants(&m).contains_key(&w.actor("#1")), "by node 2's reading it is out");
     assert_eq!(e.peer_role(&t, &w.proven(1)), None);
 }
 

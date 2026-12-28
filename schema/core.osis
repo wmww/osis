@@ -110,7 +110,7 @@ type frontier = struct {
 aspect vouches.0: set<blob>;
 
 // ---- Keys ----
-// Everything shared is encrypted under the thing's one read key. Whoever the roster lets read gets
+// Everything shared is encrypted under the thing's one read key. Whoever the grants let read gets
 // it in a seal. When someone stops reading, a writer makes a new key (a rotation) and seals it to
 // those who remain (spec/keys.md).
 
@@ -119,7 +119,7 @@ type sealed = enum {
     x25519_mlkem768 1 (blob),
 };
 
-/// One read key of the thing, as everyone holding the roster sees it (spec/keys.md §1). Its ID is
+/// One read key of the thing, as everyone holding the grants sees it (spec/keys.md §1). Its ID is
 /// the hash of the thing's tid and this record (spec/wire.md §7).
 type key_record = struct {
     /// Which set of algorithms the key is used with.

@@ -378,7 +378,7 @@ fn signed(id: u64, ts: u64, key: KeyActorId, author: u32, parts: Vec<Part>) -> C
 }
 
 // spec/permissions.md §1.2, §2: a key hop's grant is a grant like any (Keys K1 to K5 of
-// notes/write-path.md). A thing acting as itself writes its own roster and key grants by
+// notes/write-path.md). A thing acting as itself writes its own grants and key grants by
 // its key hop alone, as any admin of it: KX's
 // record key grants KB admin on KX and a second key write; the second key signs content as KX
 // (write) but grants nothing (explicit, needs admin); the record key lowering its own grant, acting

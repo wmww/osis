@@ -361,7 +361,7 @@ impl Osis {
             if let Actor::Thing(t) = actor {
                 known_actor(e, t)?;
             }
-            let cur = e.roster(&target).remove(&actor);
+            let cur = e.grants(&target).remove(&actor);
             if cur.is_some_and(|x| role < x.role) {
                 return Err(Error::Invalid("a lower role takes set_role".into()));
             }
@@ -414,7 +414,7 @@ impl Osis {
         if role.is_some() && o.retain_copy.is_some() {
             return Err(Error::Invalid("retain_copy is for revoking a role: there is no copy to retain while a role remains".into()));
         }
-        // with no roster shown, "no role to take away" would be a guess
+        // with no grants shown, "no role to take away" would be a guess
         if !self.has_record(target) {
             return Err(Error::UnknownThing { tid: target });
         }
@@ -468,7 +468,7 @@ impl Osis {
         self.engine(|e| {
             let new = match role {
                 Some(role) => {
-                    let cur = e.roster(&t).remove(&m).ok_or(Error::Invalid(format!("{m} holds no role on {t}")))?;
+                    let cur = e.grants(&t).remove(&m).ok_or(Error::Invalid(format!("{m} holds no role on {t}")))?;
                     Some(ct::Grant { role, may_grant: cur.may_grant, floor: cur.floor, keys: None })
                 }
                 None => None,
@@ -509,8 +509,8 @@ impl Osis {
             [k] if links.contains(k) => Some(*k),
             _ => None,
         }).collect();
-        // the roster as held: it is not shown to a node keeping the target in a blind store, which leaves too
-        if self.engine(|e| e.roster(&target).contains_key(&actor.into())) {
+        // the grants as held: they are not shown to a node keeping the target in a blind store, which leaves too
+        if self.engine(|e| e.grants(&target).contains_key(&actor.into())) {
             on.insert(target);
         }
         if on.is_empty() {
@@ -681,10 +681,10 @@ impl Osis {
             let held = e.held_links()?.to_vec();
             Ok(held.into_iter().filter_map(|h| {
                 e.node_role(&h.k).filter(|_| !h.until.is_some_and(|t| e.reached(t)))?;
-                let g = e.roster(&h.k).remove(&Actor::Key(h.l))?;
+                let g = e.grants(&h.k).remove(&Actor::Key(h.l))?;
                 // the least of what the link's thing holds on the target and what the link gives of it. With the
                 // target not here yet, what the link was made with
-                let on = e.roster(&h.target).get(&Actor::Thing(h.k)).map(|x| x.role);
+                let on = e.grants(&h.target).get(&Actor::Thing(h.k)).map(|x| x.role);
                 if on.is_none() && e.grant_gone(&h.target, h.k) {
                     return None;
                 }

@@ -1,4 +1,4 @@
-//! A key's seals against what the roster asks now (spec/keys.md §4-§6). One comparison gives both
+//! A key's seals against what the grants ask now (spec/keys.md §4-§6). One comparison gives both
 //! duties: a seal that is asked for and absent is added (`missing`), and where adding cannot mend the
 //! key, the thing is rotated (`due`).
 
@@ -7,9 +7,9 @@ use crate::Readers;
 use osis_base::{Actor, CommitId, KeyId, Tid};
 use std::collections::BTreeSet;
 
-/// A thing's roster, as keys read it.
+/// A thing's grants, as keys read them.
 #[derive(Clone, Copy)]
-pub struct Roster<'a> {
+pub struct Grants<'a> {
     pub thing: &'a Tid,
     pub readers: &'a Readers,
     /// Whether the author of a role commit that made a key reads the thing: it holds the key, whomever
@@ -38,7 +38,7 @@ pub struct Seal {
     pub to: BTreeSet<KeyId>,
 }
 
-/// Why adding seals cannot bring a key to what the roster asks.
+/// Why adding seals cannot bring a key to what the grants ask.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Why {
     /// It has no current key.
@@ -81,34 +81,34 @@ pub fn seal_at(world: &World, x: &Tid, k: &KeyId, actor: &Actor, floor: u64) -> 
     Some(sealing(world, x, keys.floor(k)?, actor, keys.within(floor), &|k| !current.contains(k)))
 }
 
-/// Whether a seal is one the roster asks for (spec/keys.md §4 Asked), `actor` reading the thing. A key of the actor's
+/// Whether a seal is one the grants ask for (spec/keys.md §4 Asked), `actor` reading the thing. A key of the actor's
 /// with no record held is not current: who sealed honestly named the commit of it, which is held then.
-fn asked(world: &World, roster: &Roster, actor: &Actor, to: &BTreeSet<KeyId>) -> bool {
+fn asked(world: &World, grants: &Grants, actor: &Actor, to: &BTreeSet<KeyId>) -> bool {
     let m = actor.thing().and_then(|m| world.get(&m));
     let current = m.map(|m| m.current()).unwrap_or_default();
-    roster.readers.contains_key(actor) && to.is_subset(&current)
+    grants.readers.contains_key(actor) && to.is_subset(&current)
 }
 
 /// Why a rotation of a thing of a sealed key is due at a node (spec/keys.md §4 Due), `opens` the keys it opens
 /// where it writes the thing.
 /// It reads the current keys alone: what was written under the others is out already.
-pub fn due(world: &World, roster: &Roster, opens: Option<&dyn Fn(&KeyId) -> bool>) -> Option<Why> {
+pub fn due(world: &World, grants: &Grants, opens: Option<&dyn Fn(&KeyId) -> bool>) -> Option<Why> {
     let none = ThingKeys::default();
-    let keys = world.get(roster.thing).map_or(&none, |k| k);
+    let keys = world.get(grants.thing).map_or(&none, |k| k);
     let current = keys.current();
     if current.is_empty() {
         return Some(Why::NoKey);
     }
     for (k, r) in keys.records.iter().filter(|(k, _)| current.contains(k)) {
         for (actor, to) in keys.seals.get(k).into_iter().flatten() {
-            if !asked(world, roster, actor, to) {
+            if !asked(world, grants, actor, to) {
                 return Some(Why::NotAsked(*actor));
             }
         }
-        if !r.commits.iter().all(roster.author_reads) {
+        if !r.commits.iter().all(grants.author_reads) {
             return Some(Why::Author);
         }
-        if let Some((a, _)) = roster.readers.iter().find(|(_, floor)| r.floor < keys.within(**floor)) {
+        if let Some((a, _)) = grants.readers.iter().find(|(_, floor)| r.floor < keys.within(**floor)) {
             return Some(Why::Floor(*a));
         }
         // Invariant: any one key, not the last: things above seal to every current key of an actor, so one
@@ -120,17 +120,17 @@ pub fn due(world: &World, roster: &Roster, opens: Option<&dyn Fn(&KeyId) -> bool
     None
 }
 
-/// The seals the roster asks for that are absent and may be added, at each tip `opens` says the node
+/// The seals the grants ask for that are absent and may be added, at each tip `opens` says the node
 /// holds (spec/keys.md §6 Re-seal).
-pub fn missing(world: &World, roster: &Roster, opens: impl Fn(&KeyId) -> bool) -> Vec<Seal> {
-    let Some(keys) = world.get(roster.thing) else { return Vec::new() };
+pub fn missing(world: &World, grants: &Grants, opens: impl Fn(&KeyId) -> bool) -> Vec<Seal> {
+    let Some(keys) = world.get(grants.thing) else { return Vec::new() };
     let mut out = Vec::new();
     for k in keys.tips().into_iter().filter(opens) {
-        for (actor, floor) in roster.readers {
+        for (actor, floor) in grants.readers {
             if keys.sealed(&k, actor) {
                 continue;
             }
-            if let Some(Sealing::To(to)) = seal_at(world, roster.thing, &k, actor, *floor) {
+            if let Some(Sealing::To(to)) = seal_at(world, grants.thing, &k, actor, *floor) {
                 out.push(Seal { key: k, actor: *actor, to });
             }
         }

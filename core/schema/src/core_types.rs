@@ -118,7 +118,7 @@ codec_struct! {
     pub struct Grant { 0 role: Role, 1 may_grant: bool, 2 floor: Option<u64>, 3 keys: Option<ActorKeys> }
 }
 codec_struct! {
-    /// One read key as everyone holding the roster sees it (spec/keys.md §1); `base`: the mint
+    /// One read key as everyone holding the grants sees it (spec/keys.md §1); `base`: the mint
     /// admin's key it derives from (spec/keys.md §2).
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct KeyRecord { 0 suite: u64, 1 n: u64, 2 check: [u8; 32], 3 kem: KemKey, 4 floor: u64, 5 base: Option<KeyId> }
@@ -276,7 +276,7 @@ codec_struct! {
 }
 
 /// Grants by actor (spec/data-model.md §9 `roles.0`).
-pub type Roster = BTreeMap<Actor, Grant>;
+pub type Grants = BTreeMap<Actor, Grant>;
 
 /// How `roles.0` names an actor: a weak for a thing or the public, a key actor's ID.
 impl Codec for Actor {
@@ -295,7 +295,7 @@ impl Codec for Actor {
 }
 
 pub const CREATED: Aspect<CreationRecord> = Aspect::new("created.0", &CORE);
-pub const ROLES: Aspect<Roster> = Aspect::new("roles.0", &CORE);
+pub const ROLES: Aspect<Grants> = Aspect::new("roles.0", &CORE);
 /// `vouches.0`: the lowering its commit's list speaks against (spec/validity.md §1.7 Words).
 pub const VOUCHES: Aspect<BTreeSet<Vec<u8>>> = Aspect::new("vouches.0", &CORE);
 pub const KEYS: Aspect<Keys> = Aspect::new("keys.0", &CORE);

@@ -1,4 +1,4 @@
-//! `osis_sync::opens` alone (spec/sync-opens.md §2-§6): nodes whose rosters are plain facts (`Facts`), joined by
+//! `osis_sync::opens` alone (spec/sync-opens.md §2-§6): nodes whose grants are plain facts (`Facts`), joined by
 //! links that carry messages in order. A test states what each node holds and reads what the two share.
 
 use osis_base::{Actor, CommitId, KeyActorId, Role, Tid, Value};
@@ -40,7 +40,7 @@ fn a(n: usize) -> Actor {
     Actor::Key(key(n))
 }
 
-/// What a node holds, as the engine would say it. A roster is the writes held: the latest of each actor
+/// What a node holds, as the engine would say it. Its grants are the writes held: the latest of each actor
 /// counts, a write's number being its time.
 struct Facts {
     me: usize,
@@ -71,7 +71,7 @@ impl Facts {
         Facts { me, rng: SeededRng::from_u64(me as u64), strongs: BTreeSet::new(), writes: BTreeMap::new(), kept: BTreeSet::new(), actors: BTreeMap::new(), proven: BTreeMap::new(), was: Was::default(), counted: Default::default() }
     }
 
-    fn roster(&self, x: &Tid) -> BTreeMap<Actor, (u8, Option<Role>)> {
+    fn grants(&self, x: &Tid) -> BTreeMap<Actor, (u8, Option<Role>)> {
         self.writes.get(x).into_iter().flatten().map(|(n, (a, r))| (*a, (*n, *r))).collect()
     }
 
@@ -89,7 +89,7 @@ impl Facts {
         loop {
             let before = out.clone();
             for x in self.writes.keys() {
-                let role = self.roster(x).iter().filter_map(|(a, r)| Some(r.1?.min(*before.get(a)?))).max();
+                let role = self.grants(x).iter().filter_map(|(a, r)| Some(r.1?.min(*before.get(a)?))).max();
                 if let Some(r) = role {
                     out.insert(Actor::Thing(*x), r);
                 }
@@ -108,7 +108,7 @@ impl Facts {
         let mut out = BTreeMap::new();
         let of = |class, to| Naming { class, to, on: BTreeSet::new(), acts: false };
         for x in &self.strongs {
-            let to: Roles = self.roster(x).into_iter().filter_map(|(a, (_, r))| Some((By::Actor(a), r?))).collect();
+            let to: Roles = self.grants(x).into_iter().filter_map(|(a, (_, r))| Some((By::Actor(a), r?))).collect();
             match acts.get(&Actor::Thing(*x)) {
                 Some(Role::Sync) => drop(out.insert(Unit::kept(*x), of(SourceClass::Store, to))),
                 Some(_) => {
@@ -134,7 +134,7 @@ impl Holds for Facts {
 
     fn due(&mut self) -> Due {
         let acts = self.acts();
-        let gone = |x: &Tid| if acts.contains_key(&Actor::Thing(*x)) { None } else { self.roster(x).iter().filter(|(a, r)| acts.contains_key(a) && r.1.is_none()).map(|(_, r)| r.0).max() };
+        let gone = |x: &Tid| if acts.contains_key(&Actor::Thing(*x)) { None } else { self.grants(x).iter().filter(|(a, r)| acts.contains_key(a) && r.1.is_none()).map(|(_, r)| r.0).max() };
         let now = Was {
             units: self.units_now(&acts),
             peers: self.proven.iter().map(|(c, p)| (*c, self.served_as(p))).collect(),
@@ -173,9 +173,9 @@ impl Holds for Facts {
     }
 
     fn ended(&mut self, x: &Tid, p: &Proved) -> BTreeSet<CommitId> {
-        let (mut roster, as_) = (self.roster(x), self.served_as(p));
-        roster.retain(|a, _| as_.contains_key(&By::Actor(*a)));
-        let role = roster.values().filter_map(|r| r.1).max();
+        let (mut grants, as_) = (self.grants(x), self.served_as(p));
+        grants.retain(|a, _| as_.contains_key(&By::Actor(*a)));
+        let role = grants.values().filter_map(|r| r.1).max();
         // where a role is left, what fell to it from read; else what went
         let fell = |a: &Actor, n: u8| self.writes[x].range(..n).any(|(_, w)| w.0 == *a && w.1 > Some(Sync));
         let ended = |a: &Actor, r: &(u8, Option<Role>)| match role {
@@ -183,12 +183,12 @@ impl Holds for Facts {
             Some(Sync) => r.1 == Some(Sync) && fell(a, r.0),
             Some(_) => false,
         };
-        roster.iter().filter(|(a, r)| ended(a, r)).map(|(_, r)| commit(r.0)).collect()
+        grants.iter().filter(|(a, r)| ended(a, r)).map(|(_, r)| commit(r.0)).collect()
     }
 
     fn given(&mut self, x: &Tid) -> BTreeSet<CommitId> {
         let acts = self.acts();
-        self.roster(x).into_iter().filter(|(a, r)| acts.contains_key(a) && r.1.is_some()).map(|(_, r)| commit(r.0)).collect()
+        self.grants(x).into_iter().filter(|(a, r)| acts.contains_key(a) && r.1.is_some()).map(|(_, r)| commit(r.0)).collect()
     }
 
     fn shown(&mut self, seeds: &BTreeSet<CommitId>) -> Certificates {
@@ -474,7 +474,7 @@ use SourceClass::{Open, Reader, Store as Blind, Wanted};
 // §3, §4 Fitting: two readers share the thing unit, a reader and a store the kept unit, held by the reader for
 // that store alone; a party with no role shares nothing
 #[test]
-fn what_two_share_is_what_each_roster_gives_the_other() {
+fn what_two_share_is_what_the_grants_each_holds_give_the_other() {
     let mut w = Nodes::new(4);
     for (n, i, r) in [(1, 0, Writes), (2, 1, Read), (3, 2, Sync)] {
         w.writes(&[0, 1, 2], t(1), n, (a(i), Some(r)));
@@ -805,8 +805,8 @@ fn two_connections_of_a_pair_leave_one() {
 
 // ---- §4 Wanted, logs ----
 
-// §4 Wanted: a thing whose roster a node lacks is found at whoever its proofs give a role: its reader's unit for
-// a reader, the kept unit, held for it, for a store; and named as what it is once the roster is here
+// §4 Wanted: a thing whose grants a node lacks is found at whoever its proofs give a role: its reader's unit for
+// a reader, the kept unit, held for it, for a store; and named as what it is once the grants are here
 #[test]
 fn a_wanted_thing_is_found_by_the_role_the_peer_gives() {
     for (role, unit, class) in [(Read, Unit::thing(t(1)), Reader), (Sync, Unit::kept(t(1)), Blind)] {
@@ -817,9 +817,9 @@ fn a_wanted_thing_is_found_by_the_role_the_peer_gives() {
         w.connect(1, 0);
         assert_eq!(w.shares(1, 0), BTreeMap::from([(unit, (Reader, Wanted))]), "wanted at {role:?}");
         assert_eq!(w.both(0, 1), [unit]);
-        // its roster came by that unit
-        let roster = w.nodes[0].facts.writes[&t(1)].clone();
-        w.nodes[1].facts.writes.insert(t(1), roster);
+        // its grants came by that unit
+        let grants = w.nodes[0].facts.writes[&t(1)].clone();
+        w.nodes[1].facts.writes.insert(t(1), grants);
         w.run();
         assert_eq!(w.shares(1, 0), BTreeMap::from([(unit, (Reader, class))]), "held at {role:?}");
         assert_eq!(w.both(0, 1), [unit]);
@@ -1033,9 +1033,9 @@ fn a_unit_named_anew_as_the_peer_lets_it_go_is_shared_at_both() {
 }
 
 // §4 Wanted: what this node wants is pulled from whoever repeats the name it was told and says it holds it, and served to
-// none but whom the roster gives a role; an actor's unit is served to anyone
+// none but whom the grants give a role; an actor's unit is served to anyone
 #[test]
-fn a_wanted_thing_is_served_by_the_roster_alone() {
+fn a_wanted_thing_is_served_by_the_grants_alone() {
     let (x, m) = (t(1), t(9));
     let mut w = Nodes::new(2);
     w.nodes[0].facts.strongs.insert(x);
@@ -1056,8 +1056,8 @@ fn a_wanted_thing_is_served_by_the_roster_alone() {
     assert_eq!(given(&w), [Some(true); 2]);
 }
 
-// Properties (A node wanting a thing tells nothing of its roster): beside it a node names the actors it acts through, at
-// any depth, and no other the peer did not name first, whatever it learned of the roster elsewhere
+// Properties (A node wanting a thing tells nothing of its grants): beside it a node names the actors it acts through, at
+// any depth, and no other the peer did not name first, whatever it learned of the grants elsewhere
 #[test]
 fn a_wanted_thing_names_a_peer_only_the_actors_acted_through() {
     let (x, m, n, o) = (t(1), t(7), t(8), t(9));
@@ -1097,12 +1097,12 @@ fn ended() -> Nodes {
 fn a_party_whose_role_ended_is_told_the_write() {
     let mut w = ended();
     w.run();
-    assert_eq!(w.nodes[1].facts.roster(&t(1))[&a(1)], (3, None), "told");
+    assert_eq!(w.nodes[1].facts.grants(&t(1))[&a(1)], (3, None), "told");
     assert_eq!(w.both(0, 1), []);
     let mut w = ended();
     w.cut(0, 1);
     w.connect(1, 0);
-    assert_eq!(w.nodes[1].facts.roster(&t(1))[&a(1)], (3, None), "told as it comes back");
+    assert_eq!(w.nodes[1].facts.grants(&t(1))[&a(1)], (3, None), "told as it comes back");
     assert_eq!(w.both(0, 1), []);
 }
 
@@ -1121,7 +1121,7 @@ fn a_party_is_told_how_its_role_ended_at_a_first_meeting() {
             w.writes(&[0], t(n), 2, (a(1), Some(Read)));
         }
         w.connect(1, 0);
-        assert_eq!(w.nodes[1].facts.roster(&t(1))[&a(1)], (3, left), "told");
+        assert_eq!(w.nodes[1].facts.grants(&t(1))[&a(1)], (3, left), "told");
         assert_eq!(w.both(0, 1), shared);
     }
 }
@@ -1140,7 +1140,7 @@ fn a_store_whose_role_ended_is_told_once_the_kept_unit_went() {
     w.nodes[0].settle();
     w.cut(0, 1);
     w.connect(1, 0);
-    assert_eq!(w.nodes[1].facts.roster(&t(1))[&a(1)], (3, None));
+    assert_eq!(w.nodes[1].facts.grants(&t(1))[&a(1)], (3, None));
 }
 
 // §6 Show: a party refused by a peer behind its newer grant shows it, whoever holds what: they meet again. One
@@ -1161,7 +1161,7 @@ fn a_newer_grant_is_shown_to_who_refuses() {
         }
         w.connect(0, 1);
         assert_eq!(w.both(0, 1), [Unit::thing(t(1))], "node {lister} lists");
-        assert_eq!(w.nodes[0].facts.roster(&t(1))[&a(1)], (4, Some(Read)));
+        assert_eq!(w.nodes[0].facts.grants(&t(1))[&a(1)], (4, Some(Read)));
     }
     let mut w = ended();
     w.sent.clear();
@@ -1188,15 +1188,15 @@ fn an_end_of_its_own_role_is_passed_on_before_it_forgets() {
     w.nodes[1].facts.strongs.remove(&t(1));
     w.run();
     for i in [0, 2] {
-        assert_eq!(w.nodes[i].facts.roster(&t(1))[&a(1)], (4, None), "node {i} heard");
+        assert_eq!(w.nodes[i].facts.grants(&t(1))[&a(1)], (4, None), "node {i} heard");
     }
     assert_eq!(w.both(1, 0), []);
 }
 
-// §6, spec/sync-set.md §3 To be waited for: a peer sharing a thing is, away or not; one the roster gives no role
+// §6, spec/sync-set.md §3 To be waited for: a peer sharing a thing is, away or not; one the grants give no role
 // is not
 #[test]
-fn a_peer_is_waited_for_while_the_roster_gives_it_a_role() {
+fn a_peer_is_waited_for_while_the_grants_give_it_a_role() {
     let mut w = Nodes::new(2);
     w.writes(&[0, 1], t(1), 1, (a(0), Some(Writes)));
     w.writes(&[0, 1], t(1), 2, (a(1), Some(Read)));
@@ -1389,7 +1389,7 @@ fn a_peer_named_a_unit_is_waited_for_until_it_answers() {
     w.nodes[0].settle();
     let waited = |w: &Nodes, n: u8| w.nodes[0].opens.waited(&Unit::thing(t(n)));
     assert!(waited(&w, 2), "named, no answer read");
-    assert!(!waited(&w, 3), "one the roster does not name is waited for by nobody");
+    assert!(!waited(&w, 3), "one the grants do not name is waited for by nobody");
     while w.deliver(0, 1, c0, c1) | w.deliver(1, 0, c1, c0) {}
     assert!(!waited(&w, 2), "it holds none");
 }
@@ -1504,7 +1504,7 @@ fn a_change_costs_its_own_statement_alone() {
 
 // §3-§5, whatever is lost: two nodes take things up and let them go, are given roles and lose them, lose messages,
 // connections and their memory, come back from a copy of their store, drop records past the budget; met once more
-// they share what their rosters and holdings then say, each naming the other's class
+// they share what their grants and holdings then say, each naming the other's class
 #[test]
 fn whatever_was_lost_two_share_what_stands() {
     for seed in osis_base::testenv::large(0..4000) {
@@ -1591,7 +1591,7 @@ fn whatever_was_lost_two_share_what_stands() {
                 w.connect(d, 1 - d);
             }
         }
-        let role = |n: u8| w.nodes[0].facts.roster(&t(n)).get(&a(1)).and_then(|r| r.1);
+        let role = |n: u8| w.nodes[0].facts.grants(&t(n)).get(&a(1)).and_then(|r| r.1);
         let want: Vec<Unit> = (1..3).filter(|n| w.nodes.iter().all(|x| x.facts.strongs.contains(&t(*n)))).filter_map(|n| Some(if role(n)? == Sync { Unit::kept(t(n)) } else { Unit::thing(t(n)) })).collect();
         let mut got = w.both(0, 1);
         got.sort_by_key(|u| u.tid);
@@ -1601,7 +1601,7 @@ fn whatever_was_lost_two_share_what_stands() {
 
 // promise: peer-word-bounded
 // §4: a stranger that says it keeps a thing in a blind store is waited for on nothing of it: not by a pass, nor by who
-// leaves the thing. One the roster gives a role is, until it is answered.
+// leaves the thing. One the grants give a role is, until it is answered.
 #[test]
 fn a_stranger_naming_a_thing_is_not_waited_for() {
     let mut w = Nodes::new(2);

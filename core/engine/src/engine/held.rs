@@ -690,7 +690,7 @@ impl std::ops::Deref for Timelines {
 }
 
 /// A thing's grants in the timeline (`Timelines::on`): what is read of them depends on the
-/// history of the grants on it alone (spec/validity.md §1: its roster, each actor's
+/// history of the grants on it alone (spec/validity.md §1: them, each actor's
 /// standing, the writes applied on them), and on the grant writes held on it (`held`).
 pub struct On<'a> {
     tl: &'a osis_perm::Timeline,
@@ -708,7 +708,7 @@ impl<'a> On<'a> {
     /// The timeline for what depends on its grants alone: their history (read on `on`) and the
     /// grant writes held on it with their standing (`held`), each stamped so; a reader reads
     /// nothing of another thing's grants through it.
-    pub fn grants(&self) -> &'a osis_perm::Timeline {
+    pub fn timeline(&self) -> &'a osis_perm::Timeline {
         self.stamps.read(&Read::Held(self.thing));
         self.tl
     }
@@ -752,9 +752,9 @@ impl<'a> On<'a> {
         self.tl.actors_into(&self.thing).filter_map(Actor::thing).for_each(|m| self.stamps.read(&Read::Closed(m)));
         self.tl.grants_of_closed(&self.thing)
     }
-    /// Its roster at `at` (`Timeline::roster`).
-    pub fn roster(&self, at: osis_perm::At) -> BTreeMap<Actor, osis_perm::Grant> {
-        self.tl.roster(&self.thing, at)
+    /// Its grants at `at` (`Timeline::grants`).
+    pub fn grants(&self, at: osis_perm::At) -> BTreeMap<Actor, osis_perm::Grant> {
+        self.tl.grants(&self.thing, at)
     }
     /// The grant write on it in force for `actor` (`Timeline::in_force`).
     pub fn in_force(&self, actor: &Actor) -> Option<osis_base::CommitId> {

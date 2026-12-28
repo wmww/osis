@@ -55,7 +55,7 @@ fn all(w: &World, i: usize) -> Vec<osis_base::BlobId> {
 }
 
 // spec/sync-opens.md §2 Proof, §3: the account's other nodes, and whoever it shares with, count its nodes as
-// it by its roster, so its keys changing takes nothing back and asks nothing again: as many messages with 20
+// it by its grants, so its keys changing takes nothing back and asks nothing again: as many messages with 20
 // things as with 2, no unit named again, and nothing fetched that was held.
 #[test]
 fn a_revoked_device_costs_the_others_the_same_at_n_and_10n() {
@@ -82,7 +82,7 @@ fn a_change_inside_an_actor_costs_the_same_at_n_and_10n() {
         w.run();
         w.write(0, |e| e.lower(&a, &osis_engine::flows::Lowering { actor: who, new: Some(g(osis_base::Role::Read)), retain: None })).unwrap();
         w.run();
-        assert_eq!(w.engine(1).roster(&a)[&who].role, osis_base::Role::Read, "node 1 has it by the unit");
+        assert_eq!(w.engine(1).grants(&a)[&who].role, osis_base::Role::Read, "node 1 has it by the unit");
         let bytes: u64 = w.net.between.iter().map(|(k, v)| v - sent.get(k).copied().unwrap_or(0)).sum();
         (w.deliveries - d, bytes)
     };

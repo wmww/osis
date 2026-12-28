@@ -320,7 +320,7 @@ fn seals_beside_a_grant_that_does_not_apply() {
     }
     for e in [&p.engine, &w.nodes[3].engine] {
         assert_eq!(e.part_valid(&grants.id, at), Some(false));
-        assert_eq!(e.roster(&w.things["t"]).get(&w.actor("#1")).map(|g| g.role), Some(Read));
+        assert_eq!(e.grants(&w.things["t"]).get(&w.actor("#1")).map(|g| g.role), Some(Read));
     }
     p.engine.close_pass(passes[0]).unwrap();
     w.nodes[3].engine.close_pass(passes[1]).unwrap();

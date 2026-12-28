@@ -43,7 +43,7 @@ pub enum Holding {
     Kept,
     /// An actor's permissions unit.
     Open,
-    /// Its thing wanted, its roster not held (spec/sync-opens.md §4 Wanted): for its role entries alone. Never in
+    /// Its thing wanted, its grants not held (spec/sync-opens.md §4 Wanted): for its role entries alone. Never in
     /// the engine's sync set: sync holds one while a peer names it.
     Wanted,
 }

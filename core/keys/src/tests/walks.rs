@@ -2,7 +2,7 @@
 //! Each weaker rule must break the invariant it is named for.
 
 use super::{commit, key, of, person, thing, tid};
-use crate::{SealOf, Counts, Heard, Readers, Record, RoleLog, Roster, Said, Seal, ThingKeys, World, due, may_carry, missing, plan, world};
+use crate::{SealOf, Counts, Heard, Readers, Record, RoleLog, Grants, Said, Seal, ThingKeys, World, due, may_carry, missing, plan, world};
 use osis_base::{Actor, CommitId, KeyId};
 use osis_schema::core_types::KemKey;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -180,12 +180,12 @@ impl Case {
     fn duty(&self, s: &State, node: usize, x: u8) -> (bool, Vec<Seal>) {
         let w = self.world(s, s.knows[node]);
         let readers = self.readers(x, x == self.on && Self::gone(s, s.knows[node]));
-        let roster = Roster { thing: &tid(x), readers: &readers, author_reads: &|_| true };
+        let grants = Grants { thing: &tid(x), readers: &readers, author_reads: &|_| true };
         let me = person(node as u8);
         let mine = self.opens(s, s.knows[node], &me, Some(node));
         let idle = self.rule == Rule::Lazy && self.reads.iter().any(|e| e.0 == x);
-        let due = due(&w, &roster, Some(&|k| mine.contains(k))).is_some();
-        (due && !idle, missing(&w, &roster, |k| mine.contains(k)))
+        let due = due(&w, &grants, Some(&|k| mine.contains(k))).is_some();
+        (due && !idle, missing(&w, &grants, |k| mine.contains(k)))
     }
     /// What `node` may do next of all it owes: a rotation before a seal.
     fn owed(&self, s: &State, node: usize) -> Vec<State> {
@@ -420,8 +420,8 @@ impl Fork {
         let readers: Readers = (0..3).filter(|p| !Self::out(&reading, *p)).map(|p| (person(p as u8), 0)).collect();
         let world = World::from([(tid(1), std::sync::Arc::new(self.counting(n, rule)))]);
         let open = self.opens(n);
-        let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true };
-        due(&world, &roster, Some(&|k| open.contains(&k.0[0]))).is_some()
+        let grants = Grants { thing: &tid(1), readers: &readers, author_reads: &|_| true };
+        due(&world, &grants, Some(&|k| open.contains(&k.0[0]))).is_some()
             // the model's: a revoke applied here that a current key was not made knowing
             || rule == ForkRule::AllCount && world[&tid(1)].records.iter().filter(|(k, _)| world[&tid(1)].current().contains(k)).any(|(_, r)| reading.iter().any(|e| !r.commits.iter().flat_map(|c| self.log(n).ends(c).unwrap()).collect::<BTreeSet<_>>().contains(&commit(*e))))
     }
@@ -569,8 +569,8 @@ impl Hostile {
     fn due(&self, x: u8, last: bool) -> bool {
         let (w, open) = (self.world(), self.opens(&person(x)));
         let blind = !w[&tid(x)].current().iter().any(|k| open.contains(k));
-        let roster = Roster { thing: &tid(x), readers: &self.readers(x), author_reads: &|_| true };
-        due(&w, &roster, Some(&|k| open.contains(k) || last && !blind)).is_some()
+        let grants = Grants { thing: &tid(x), readers: &self.readers(x), author_reads: &|_| true };
+        due(&w, &grants, Some(&|k| open.contains(k) || last && !blind)).is_some()
     }
     fn made(&self, x: u8) -> Hostile {
         let mut s = self.clone();
@@ -694,13 +694,13 @@ impl Over {
     fn step(&self, n: usize, held: &BTreeSet<Put>, x: u8, by: &[u8]) -> Option<BTreeSet<Put>> {
         let w = self.world(n, held);
         let readers: Readers = by.iter().map(|m| (thing(*m), 0)).collect();
-        let roster = Roster { thing: &tid(x), readers: &readers, author_reads: &|_| true };
-        let put = if due(&w, &roster, None).is_some() {
+        let grants = Grants { thing: &tid(x), readers: &readers, author_reads: &|_| true };
+        let put = if due(&w, &grants, None).is_some() {
             let p = plan(&w, &tid(x), &readers, false);
             let id = KeyId(osis_base::hash::hash(format!("{x} {} {n} {:?}", p.n, p.supersedes).as_bytes()));
             Put { x, made: Some((id, p.n, n, p.supersedes)), seals: p.seals.into_iter().map(|(a, to)| (id, a, to)).collect() }
         } else {
-            let seals: BTreeSet<_> = missing(&w, &roster, |_| true).into_iter().map(|s| (s.key, s.actor, s.to)).collect();
+            let seals: BTreeSet<_> = missing(&w, &grants, |_| true).into_iter().map(|s| (s.key, s.actor, s.to)).collect();
             (!seals.is_empty()).then_some(Put { x, made: None, seals })?
         };
         Some(held.iter().cloned().chain([put]).collect())

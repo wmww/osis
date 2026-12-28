@@ -401,7 +401,7 @@ fn grant_stranger(db: &Osis, t: osis::Tid, to: &Osis, role: Role) {
 }
 
 // spec/links.md §5 Redeeming a locator, spec/sync-set.md §2: B reads S by a locator; H, an actor on S's
-// roster, is followed there, and gives B no role, granted read on it, until B holds it: redeeming
+// grants, is followed there, and gives B no role, granted read on it, until B holds it: redeeming
 // H's locator makes B's node root hold H.
 #[test]
 fn a_locator_of_a_followed_actor_is_held_by_its_joiner() {
@@ -510,7 +510,7 @@ fn a_grant_needs_an_actor_known_here() {
     a.grant(u, bn, Role::Read, GrantOpts::default()).unwrap();
 }
 
-// spec/sync-judgement.md §2 Permissions units: an actor on a held thing's roster is synced by its permissions unit, not held; status lists
+// spec/sync-judgement.md §2 Permissions units: an actor with a grant on a held thing is synced by its permissions unit, not held; status lists
 // only what this node holds.
 #[test]
 fn status_lists_no_actor_not_held() {

@@ -519,7 +519,7 @@ impl Engine {
         Ok(self.core.standing())
     }
 
-    /// The role timelines' verdicts per thing (rosters, applied and dropped grant writes): of the components as held (`false`) or of one from-scratch
+    /// The role timelines' verdicts per thing (grants, applied and dropped grant writes): of the components as held (`false`) or of one from-scratch
     /// evaluation of the held set (tests: restored walks equal a from-scratch evaluation).
     #[doc(hidden)]
     pub fn perm_digest(&self, from_scratch: bool) -> String {
@@ -555,7 +555,7 @@ fn commit_digest(m: &super::Meta) -> (CommitDigest, (&osis_base::Time, &crate::e
     (d, (&m.received, &m.origin, &*m.view))
 }
 
-/// The role timelines' verdicts `Core::perm_digest` shows: per held thing its roster (`None`: no
+/// The role timelines' verdicts `Core::perm_digest` shows: per held thing its grants (`None`: no
 /// timeline), then every applied grant write and every held one not applied, and the keyless
 /// grants.
 type PermParts = (Vec<(Tid, Option<BTreeMap<osis_base::Actor, osis_perm::Grant>>)>, BTreeSet<osis_perm::WriteId>, BTreeSet<osis_perm::WriteId>);
@@ -664,26 +664,26 @@ impl super::Core {
             tl
         });
         let get = |t: &Tid| full.as_ref().or_else(|| self.timelines().get(t));
-        let (mut rosters, mut applied, mut dropped) = (Vec::new(), BTreeSet::new(), BTreeSet::new());
+        let (mut grants, mut applied, mut dropped) = (Vec::new(), BTreeSet::new(), BTreeSet::new());
         for t in held.all_things() {
             let Some(tl) = get(&t) else {
-                rosters.push((t, None));
+                grants.push((t, None));
                 continue;
             };
-            rosters.push((t, Some(tl.roster(&t, osis_perm::At::END))));
+            grants.push((t, Some(tl.grants(&t, osis_perm::At::END))));
             for (w, _, _) in tl.held_on(t) {
                 if tl.is_applied(&w) { &mut applied } else { &mut dropped }.insert(w);
             }
         }
-        (rosters, applied, dropped)
+        (grants, applied, dropped)
     }
 
     /// `Engine::perm_digest`.
     pub(crate) fn perm_digest(&self, from_scratch: bool) -> String {
         use std::fmt::Write;
-        let (rosters, applied, dropped) = self.perm_parts(from_scratch);
+        let (grants, applied, dropped) = self.perm_parts(from_scratch);
         let mut out = String::new();
-        for (t, r) in rosters {
+        for (t, r) in grants {
             let _ = match r {
                 Some(r) => writeln!(out, "{t:?} {r:?}"),
                 None => writeln!(out, "{t:?} no timeline"),

@@ -9,7 +9,7 @@
 //! along a path to it, and an expiry of an actor.
 //!
 //! Properties (`check`):
-//! - **after close**: no applied grant-class part, no valid content and no roster entry rests on a
+//! - **after close**: no applied grant-class part, no valid content and no grant rests on a
 //!   grant held by a closed thing for a `ts` after its close (the earliest applied closing part of
 //!   it, or its `expires`), read from the reading's applied set alone;
 //! - **final**: a grant to a closed thing by an admin of the target, written after, gives nothing;

@@ -90,7 +90,7 @@ fn after(ts: Ts) -> Ts {
     Ts::make(Time(ts.wall_ms().0 + 1_000), 0).unwrap()
 }
 
-/// A removal naming its key, which only a roster's are.
+/// A removal naming its key, which only `roles.0`'s are.
 fn keyed_removal(ts: Ts, x: u8) -> Fragment {
     osis_crdt::reset_entries(&writer(ts, x).keyed_removals(true), &[(Dot::new(source(x), 5), s("none"))])
 }

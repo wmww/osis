@@ -103,9 +103,9 @@ impl View {
         self.0.st.destroyed(tid)
     }
 
-    /// The role timeline's roster of `thing` (spec/permissions.md §1.1).
-    pub fn roster(&self, thing: &Tid) -> BTreeMap<osis_base::Actor, Grant> {
-        self.judged(|st| st.roster(thing))
+    /// The role timeline's grants of `thing` (spec/permissions.md §1.1).
+    pub fn grants(&self, thing: &Tid) -> BTreeMap<osis_base::Actor, Grant> {
+        self.judged(|st| st.grants(thing))
     }
 
 
