@@ -7,7 +7,7 @@
 use crate::harness::Step::*;
 use crate::harness::history::{Gives, world_of};
 use crate::harness::lies::Lie;
-use crate::harness::{World, grant, fixture_with, play};
+use crate::harness::{World, fixture_with, play};
 use osis_base::{Ak, BlobId, CommitId, Role, Tid, Value};
 use osis_engine::Mutation;
 use osis_engine::sync::Unit;
@@ -48,17 +48,10 @@ fn encryptions(w: &mut World, c: &CommitId) -> usize {
     w.engine(0).commit_blobs(c).unwrap().len()
 }
 
-/// Node 0 grants a new actor read on `t` (a role commit, no rotation).
+/// Node 0 grants an actor nobody acts as read on `t`, a link's (a role commit, no rotation).
 fn grant_reader(w: &mut World, t: Tid) -> Tid {
-    w.write(0, |e| {
-        let mut m = Mutation::new();
-        let me = e.tid();
-        let x = e.new_thing(&mut m, me);
-        e.commit(m).unwrap();
-        let x = e.make_actor(&x).unwrap().0;
-        e.grant(&t, x, &grant(Role::Read)).unwrap();
-        x
-    })
+    let link = w.make_link(0, t, Role::Read);
+    osis_blob::ShareLink::actor(&link.seed).1.tid()
 }
 
 fn restart(w: &mut World, i: usize) {
