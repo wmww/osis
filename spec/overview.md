@@ -122,7 +122,7 @@ An index: a few words for each term used outside the file that defines it, and w
 - **Fork**, **side**, **trust set**: revokes that take each other's ground in a loop, what a node reads of one, and the takings it trusts (spec/validity.md §5).
 
 ### Keys
-- **Counts**: said of a key made by a commit the reading takes whole (spec/keys.md §1).
+- **Counts**: said of a key a commit of which stands in the node's reading (spec/keys.md §14); **frozen**: of one that cannot be judged yet.
 - **Current**, **newest** key: the keys nothing supersedes, and the one written under (spec/keys.md §4).
 - **Derived** key: one that follows the mint admin's; **base**: the key it derives from (spec/keys.md §2).
 - **Due**: when a thing's key must be replaced (spec/keys.md §4). **Rotation**: a role commit making a new one (spec/keys.md §5).

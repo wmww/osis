@@ -25,7 +25,10 @@ Millions of small things under one account must cost about their content, and a 
 ## What counts
 - A key made on one side of a fork, or resting on a revoke that falls, must be nothing to the others, or the sides rotate against each other for ever. So every role commit names what its writer held, and a key counts only where the ends it rests on stand. The same holds for a key of a thing above that is sealed to it.
 - **What says a key fails is never dropped** (spec/keys.md §9). Dropped as spent, the key would count again, and with it whatever is sealed to it, at those nodes alone that had dropped it. Its seals do go, or a fork would keep a seal per actor for every rotation of the side that lost; should it count again it is as superseded, as nobody can tell any more whom it is sealed to.
-- **Only a key's own commit decides about it.** If a seal added later could, a hostile writer could unmake honest keys.
+- **Only a key's own commit decides about it.** If a seal added later could, a hostile writer could unmake honest keys. Anyone can sign a record again, so a bad copy takes nothing from a good one.
+- **A record's `n` is bounded** by the role commits before it: floors are compared by it, and one at the greatest number would leave every later key the same `n`.
+- **A rotation marks closed actors**: a close may stand on one side of a fork alone, and nothing else in the key says which reading made it.
+- **A superseded tip is sealed to an actor once**, whatever that seal is sealed to: the key it is sealed to may be held back together with a revoke, and a second seal would hand the tip to whom it revoked.
 - **Due is a comparison**, the seals there against those the grants ask for, never a list of causes. It reads no clock: nodes whose clocks differ would rotate against each other.
 - **A seal missing is added; a seal too many needs a new key.**
 - **A seal names its actor in the clear**, as the grant does (spec/keys.md §3). So every node counts the same keys, whether it holds the actor or only its permissions unit.
