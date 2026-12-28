@@ -413,55 +413,35 @@ fn named_refs<'a>(t: &'a Type, f: &mut dyn FnMut(&'a str, &'a [Type])) {
     t.children().into_iter().for_each(|c| named_refs(c, f));
 }
 
-/// Strongly connected components (iterative Tarjan): component number per node. A node alone
+/// Strongly connected components: component number per node. A node alone
 /// without a self-edge gets its own component like any other; callers compare components.
 pub(crate) fn sccs<'a>(edges: &BTreeMap<&'a str, Vec<&'a str>>) -> BTreeMap<&'a str, usize> {
-    let (mut index, mut low, mut comp) = (BTreeMap::new(), BTreeMap::<&str, usize>::new(), BTreeMap::new());
-    let (mut stack, mut on) = (Vec::new(), BTreeSet::new());
-    let (mut counter, mut ncomp) = (0usize, 0usize);
-    let none: Vec<&str> = Vec::new();
+    let next = |v: &str, i: usize| edges.get(v).and_then(|es| es.get(i)).copied();
+    // every node after what it reaches, but for what reaches it back
+    let (mut seen, mut order) = (BTreeSet::new(), Vec::new());
     for &s in edges.keys() {
-        if index.contains_key(s) {
-            continue;
+        let mut path = if seen.insert(s) { vec![(s, 0)] } else { Vec::new() };
+        while let Some((v, i)) = path.pop() {
+            let Some(w) = next(v, i) else {
+                order.push(v);
+                continue;
+            };
+            path.push((v, i + 1));
+            if seen.insert(w) {
+                path.push((w, 0));
+            }
         }
-        index.insert(s, counter);
-        low.insert(s, counter);
-        counter += 1;
-        stack.push(s);
-        on.insert(s);
-        let mut call: Vec<(&str, usize)> = vec![(s, 0)];
-        while let Some((v, i)) = call.last().copied() {
-            if let Some(&w) = edges.get(v).unwrap_or(&none).get(i) {
-                if let Some(top) = call.last_mut() {
-                    top.1 += 1;
-                }
-                if !index.contains_key(w) {
-                    index.insert(w, counter);
-                    low.insert(w, counter);
-                    counter += 1;
-                    stack.push(w);
-                    on.insert(w);
-                    call.push((w, 0));
-                } else if on.contains(w) {
-                    let iw = index.get(w).copied().unwrap_or(0);
-                    low.entry(v).and_modify(|l| *l = (*l).min(iw));
-                }
-            } else {
-                call.pop();
-                let lv = low.get(v).copied().unwrap_or(0);
-                if let Some(&(u, _)) = call.last() {
-                    low.entry(u).and_modify(|l| *l = (*l).min(lv));
-                }
-                if Some(&lv) == index.get(v) {
-                    while let Some(w) = stack.pop() {
-                        on.remove(w);
-                        comp.insert(w, ncomp);
-                        if w == v {
-                            break;
-                        }
-                    }
-                    ncomp += 1;
-                }
+    }
+    let mut back: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    edges.iter().flat_map(|(v, es)| es.iter().map(move |w| (*w, *v))).for_each(|(w, v)| back.entry(w).or_default().push(v));
+    // the last left is in a component nothing else left reaches: what reaches it is that component
+    let mut comp = BTreeMap::new();
+    for (n, s) in order.into_iter().rev().enumerate() {
+        let mut flood = vec![s];
+        while let Some(v) = flood.pop() {
+            if let std::collections::btree_map::Entry::Vacant(e) = comp.entry(v) {
+                e.insert(n);
+                flood.extend(back.get(v).into_iter().flatten());
             }
         }
     }

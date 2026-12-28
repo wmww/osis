@@ -1,10 +1,9 @@
 //! Ed25519 with strict verification over `domain || digest` (spec/crypto.md §1, §2).
 //! No batch verification: single verification is the only one, so the two trivially agree.
 
-use crate::{Error, Secret32, agility_value};
+use crate::{Error, Secret32};
 use ed25519_dalek::Sha512;
 use ed25519_dalek::hazmat::{ExpandedSecretKey, raw_sign};
-use osis_base::Value;
 use std::fmt;
 
 /// Signature domains, one per signed object (spec/crypto.md §2).
@@ -83,7 +82,7 @@ impl fmt::Debug for SigningSecret {
 
 /// Ed25519 public key, canonically encoded and not of small order: its bytes and the
 /// decompressed point, so it is parsed once, where it is decoded. The agility enum `signing_key`
-/// case 1 (spec/wire.md §3). Ordered and hashed by its bytes.
+/// case 1 (spec/wire.md §3).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct VerifyingKey(pub(crate) ed25519_dalek::VerifyingKey);
 
@@ -114,10 +113,6 @@ impl VerifyingKey {
         let s = ed25519_dalek::Signature::from_bytes(&sig.0);
         self.0.verify_strict(&domain.message(digest), &s).map_err(|_| Error::BadSignature)
     }
-    /// `1617([1, h'pk'])`.
-    pub fn to_value(&self) -> Value {
-        agility_value(&self.to_bytes())
-    }
 }
 
 /// Whether `b` encodes its y below p = 2^255 - 19 (the sign bit aside). That is all of
@@ -126,22 +121,6 @@ impl VerifyingKey {
 fn canonical_y(b: &[u8; 32]) -> bool {
     let [lo, mid @ .., hi] = b;
     *hi & 0x7f != 0x7f || mid.iter().any(|x| *x != 0xff) || *lo < 0xed
-}
-
-impl std::hash::Hash for VerifyingKey {
-    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
-        self.as_bytes().hash(h);
-    }
-}
-impl PartialOrd for VerifyingKey {
-    fn partial_cmp(&self, other: &VerifyingKey) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-impl Ord for VerifyingKey {
-    fn cmp(&self, other: &VerifyingKey) -> std::cmp::Ordering {
-        self.as_bytes().cmp(other.as_bytes())
-    }
 }
 
 impl fmt::Debug for VerifyingKey {
@@ -257,15 +236,6 @@ mod tests {
             carry = v >> 8;
         }
         assert_eq!(pk.verify(Domain::Commit, &digest, &sig), Err(Error::BadSignature));
-    }
-
-    // spec/wire.md §3: a signing_key is an enum value.
-    #[test]
-    fn agility_values() {
-        let sk = SigningSecret::from_seed(&Secret32::from_bytes([5; 32]));
-        let pk = sk.verifying_key();
-        let [_, _, _, _, _, _, hi, lo] = osis_base::format::TAG_ENUM.to_be_bytes();
-        assert_eq!(osis_base::encode(&pk.to_value())[..5], [0xd9, hi, lo, 0x82, 0x01]);
     }
 
     // notes/architecture.md §3: Debug of a private key shows only the public half

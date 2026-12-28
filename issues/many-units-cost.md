@@ -6,7 +6,7 @@
 A face of issues/work-grows-past-change.md. Counted now: core/sync/tests/it/idle.rs (an idle reconnect is flat), first.rs (each blob of a first sync fetched once), growth.rs (a grant). `idle::probe_counts` and `first::probe_first` (ignored) print every counter.
 
 ## Known
-- **Two nodes dialing each other at once**: the reconnect reads the log's bounds about a hundred times more when the reader's dial is the one kept (`idle::an_idle_reconnect_*` passes within its slack). Start from `costs::by_caller` on "store rows read".
+- **Two nodes dialing each other at once**: the reconnect reads the log's bounds about a hundred times more when the reader's dial is the one kept (`idle::an_idle_reconnect_*` passes within its slack). Start from who reads those rows ("store rows read" of `osis_base::costs`).
 - **Every handled input** scans several time indexes for the next wake (`Store::next_wake`). Keep the next wake instead.
 - **A first sync** sends a frame per unit each way, where a page would do.
 - **Lost access, credentials and stranded** read whole role timelines for each unit still followed.

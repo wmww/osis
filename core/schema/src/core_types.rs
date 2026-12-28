@@ -43,46 +43,27 @@ pub fn is_core_key(ak: &str) -> bool {
     osis_base::Ak::new(ak).is_ok_and(|a| a.core())
 }
 
-/// One-case agility enum over a blob with an optional fixed length.
-macro_rules! agility {
-    ($(#[$m:meta])* $name:ident, $variant:ident, $len:expr) => {
-        $(#[$m])*
-        #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-        pub enum $name {
-            $variant(Vec<u8>),
-        }
-        #[doc(hidden)]
-        impl Codec for $name {
-            fn to_value(&self) -> Value {
-                match self {
-                    $name::$variant(b) => rt::enum_value(1, Some(Value::Bytes(b.clone()))),
-                }
-            }
-            fn from_value(v: &Value) -> Result<$name, PathError> {
-                match v {
-                    Value::Enum(1, p) => {
-                        let b: Vec<u8> = rt::payload(1, p)?;
-                        let len: Option<usize> = $len;
-                        if len.is_some_and(|n| n != b.len()) {
-                            return Err(mismatch(concat!(stringify!($name), " of its fixed length")).within(crate::Step::Case(1)));
-                        }
-                        Ok($name::$variant(b))
-                    }
-                    _ => Err(rt::unknown_case(v)),
-                }
-            }
-        }
-    };
+/// `kem_key = enum { x25519_mlkem768 1 (blob) }`, `pk_x || pk_m`, 1216 bytes.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum KemKey {
+    X25519MlKem768(Vec<u8>),
 }
 
-agility!(
-    /// `kem_key = enum { x25519_mlkem768 1 (blob) }`, `pk_x || pk_m`, 1216 bytes.
-    KemKey, X25519MlKem768, Some(1216)
-);
-agility!(
-    /// `sealed = enum { x25519_mlkem768 1 (blob) }`, `ct_x || ct_m || AEAD`.
-    Sealed, X25519MlKem768, None
-);
+#[doc(hidden)]
+impl Codec for KemKey {
+    fn to_value(&self) -> Value {
+        let KemKey::X25519MlKem768(b) = self;
+        rt::enum_value(1, Some(Value::Bytes(b.clone())))
+    }
+    fn from_value(v: &Value) -> Result<KemKey, PathError> {
+        let Value::Enum(1, p) = v else { return Err(rt::unknown_case(v)) };
+        let b: Vec<u8> = rt::payload(1, p)?;
+        if b.len() != osis_base::KEM_KEY_LEN {
+            return Err(mismatch("KemKey of its fixed length").within(crate::Step::Case(1)));
+        }
+        Ok(KemKey::X25519MlKem768(b))
+    }
+}
 
 /// `created.0`: the creation record (spec/wire.md §3).
 #[doc(hidden)]
@@ -129,12 +110,6 @@ impl Codec for Address {
         let m = rt::struct_map(v)?;
         Ok(Address { url: rt::field(m, 0)?, key: rt::field(m, 1)? })
     }
-}
-codec_enum! {
-    /// A dot's source (spec/crdt.md §2.1); a session as `Sources` encodes it (spec/crdt.md
-    /// §3.2): the node's tid, then its 16-byte nonce.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub enum Source { 0 Commit(c: CommitId), 1 Session(s: [u8; 31]) }
 }
 codec_struct! {
     /// A role grant; `floor`: the `n` of the key its actor reads from, granted without history (spec/keys.md

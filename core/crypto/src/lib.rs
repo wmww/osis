@@ -34,10 +34,3 @@ pub use zeroize::Zeroizing;
 
 /// The only suite (spec/crypto.md §6): suite byte of wraps and links, suite of key records.
 pub const SUITE_1: u8 = 1;
-
-/// Agility enum case of every suite 1 key, signature and sealed box (spec/wire.md §3).
-const CASE_1: u64 = 1;
-
-fn agility_value(bytes: &[u8]) -> osis_base::Value {
-    osis_base::Value::Enum(CASE_1, Some(Box::new(osis_base::Value::Bytes(bytes.to_vec()))))
-}

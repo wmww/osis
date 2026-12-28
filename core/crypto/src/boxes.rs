@@ -3,10 +3,13 @@
 
 use crate::aead::{self, ZERO_NONCE};
 use crate::kdf::{self, kdf};
-use crate::{Error, KemPublicKey, KemSecret, Secret32, agility_value, open_sealed, seal};
+use crate::{Error, KemPublicKey, KemSecret, Secret32, open_sealed, seal};
 use osis_base::{Actor, KeyId, Limits, Tid, Value, decode, encode};
 use rand_core::CryptoRngCore;
 use zeroize::Zeroizing;
+
+/// The case of a suite 1 `sealed` value (spec/wire.md §3).
+const CASE_1: u64 = 1;
 
 /// What a box is of and to: the key `key` of `thing`, to `actor`, sealed to the actor's keys
 /// `to` (ascending; none for a key actor, whose one key is its own).
@@ -49,7 +52,7 @@ pub fn seal_box(slot: &BoxSlot, to: &[&KemPublicKey], secret: &Secret32, rng: &m
     let mut payload = Zeroizing::new(secret.expose().to_vec());
     let mut out = None;
     for pk in to.iter().rev() {
-        let v = agility_value(&seal(pk, &ad, &payload, rng)?);
+        let v = Value::Enum(CASE_1, Some(Box::new(Value::Bytes(seal(pk, &ad, &payload, rng)?))));
         payload = Zeroizing::new(encode(&v));
         out = Some(v);
     }
@@ -87,7 +90,7 @@ pub fn open_public_box(v: &Value) -> Result<Secret32, Error> {
 /// The bytes of a `sealed` value; another case parks.
 pub fn sealed_bytes(v: &Value) -> Result<Vec<u8>, Error> {
     match v {
-        Value::Enum(crate::CASE_1, Some(p)) => Ok(p.as_bytes().ok_or(Error::Malformed("sealed"))?.to_vec()),
+        Value::Enum(CASE_1, Some(p)) => Ok(p.as_bytes().ok_or(Error::Malformed("sealed"))?.to_vec()),
         Value::Enum(c, _) => Err(Error::UnknownSuite(*c)),
         _ => Err(Error::Malformed("sealed")),
     }

@@ -703,7 +703,6 @@ mod tests {
         assert_eq!(cut.steps.len(), 30);
     }
 
-    // a failure's kind drops which node, list or id found it; a shrink keeps to the original's
     // Iterations' seeds never collide where `round * k + i`
     // does (a grid wider than k), nor with a run's own seed
     #[test]

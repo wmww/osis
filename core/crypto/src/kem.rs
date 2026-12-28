@@ -2,9 +2,8 @@
 
 use crate::aead::{self, TAG_LEN, ZERO_NONCE};
 use crate::kdf::{HYBRID_KEM, KEM, kdf_xof};
-use crate::{Error, Secret32, agility_value};
+use crate::{Error, Secret32};
 use libcrux_ml_kem::mlkem768;
-use osis_base::Value;
 use rand_core::CryptoRngCore;
 use std::fmt;
 use std::sync::Arc;
@@ -46,7 +45,7 @@ impl fmt::Debug for X25519Secret {
 }
 
 /// Hybrid public key `pk_x || pk_m`, 1216 bytes, validated where it is decoded: the agility enum
-/// `kem_key` case 1. Ordered and hashed by its bytes.
+/// `kem_key` case 1.
 #[derive(Clone, PartialEq, Eq)]
 pub struct KemPublicKey(Arc<[u8; KEM_PUBLIC_LEN]>);
 
@@ -75,9 +74,6 @@ impl KemPublicKey {
         m.copy_from_slice(self.0.get(32..).unwrap_or(&[0; MLKEM_PK_LEN]));
         m.into()
     }
-    pub fn to_value(&self) -> Value {
-        agility_value(&self.0[..])
-    }
 }
 
 /// Whether X25519 public key `u` is of low order (on the curve or its twist): every clamped
@@ -99,22 +95,6 @@ fn low_order(u: &[u8; 32]) -> bool {
     // p - 1, p, p + 1: 0xec..0xee then all ones
     let near_p = (0xec..=0xee).contains(&lo) && rest.iter().take(30).all(|x| *x == 0xff) && rest.last() == Some(&0x7f);
     small || near_p || ORDER_8.contains(&m)
-}
-
-impl std::hash::Hash for KemPublicKey {
-    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
-        self.0[..].hash(h);
-    }
-}
-impl PartialOrd for KemPublicKey {
-    fn partial_cmp(&self, other: &KemPublicKey) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-impl Ord for KemPublicKey {
-    fn cmp(&self, other: &KemPublicKey) -> std::cmp::Ordering {
-        self.0[..].cmp(&other.0[..])
-    }
 }
 
 impl fmt::Debug for KemPublicKey {

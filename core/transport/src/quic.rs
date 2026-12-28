@@ -3,6 +3,7 @@
 //! RFC 7250 raw Ed25519 public keys: the listener's is its address key (pinned by the dialer), the
 //! dialer's a fresh key per connection. No certificates, no CA. Needs a tokio runtime.
 
+use crate::p2p::Sock;
 use crate::{Address, Connection, Error, ListenConfig, Listener, PublicKey, Transport};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{verify_tls13_signature_with_raw_key, WebPkiSupportedAlgorithms};
@@ -39,25 +40,27 @@ pub const MAX_STREAMS: u32 = 16;
 /// Handshakes in progress per listener: past it the oldest is dropped (`util::Bounded`).
 pub(crate) const MAX_INCOMING: usize = 1024;
 
-/// An endpoint's accept loop: every incoming connection's `handshake` in its own task
+/// What a listening socket hands to `accept`: a connection, its protocol and where it came from.
+type Accepted = (QuicConn, crate::p2p::Alpn, SocketAddr);
+
+/// An endpoint's accept loop: every incoming connection's handshake in its own task
 /// (`util::Bounded`, at most `MAX_INCOMING` at once; each ends at the QUIC idle timeout when the
 /// peer goes silent), so a silent or slow client blocks nobody; the
 /// connections it yields go into the returned channel for `accept`.
-fn accept_loop<C, HF>(ep: quinn::Endpoint, handshake: impl Fn(quinn::Incoming) -> HF + Send + 'static) -> tokio::sync::mpsc::Receiver<C>
-where
-    HF: std::future::Future<Output = Option<C>> + Send + 'static,
-    C: Send + 'static,
-{
+fn accept_loop(ep: quinn::Endpoint) -> tokio::sync::mpsc::Receiver<Accepted> {
     let (tx, rx) = tokio::sync::mpsc::channel(64);
     let hs = Arc::new(crate::util::Bounded::new(MAX_INCOMING));
     tokio::spawn(async move {
         while let Some(inc) = ep.accept().await {
-            let (tx, hand, hs) = (tx.clone(), handshake(inc), hs.clone());
+            let (tx, hs) = (tx.clone(), hs.clone());
             let (id, gate) = hs.start();
             tokio::spawn(async move {
                 let _ = crate::util::race(&gate, async {
-                    if let Some(c) = hand.await {
-                        let _ = tx.send(c).await;
+                    let from = canonical(inc.remote_address());
+                    let c = inc.await.map_err(handshake_err)?;
+                    let proto = protocol(&c).and_then(|p| crate::p2p::Alpn::of(&p));
+                    if let (Some(alpn), Some(c)) = (proto, keyed(c)) {
+                        let _ = tx.send((c, alpn, from)).await;
                     }
                     Ok(())
                 })
@@ -418,7 +421,6 @@ impl Quic {
     pub fn new() -> Quic {
         Quic
     }
-
 }
 
 impl Transport for Quic {
@@ -434,20 +436,14 @@ impl Transport for Quic {
     }
 
     async fn listen(&self, cfg: ListenConfig) -> Result<QuicListener, Error> {
-        let sa = resolve(&cfg.url).await?;
-        let (pk, me) = keypair(cfg.secret.as_bytes())?;
-        let sc = server_config(me, &[ALPN])?;
-        let udp = std::net::UdpSocket::bind(sa)?;
-        let ep = quinn::Endpoint::new(endpoint_config(cfg.secret.as_bytes(), udp.local_addr()?), Some(sc), udp, Arc::new(quinn::TokioRuntime)).map_err(|e| Error::Io(e.to_string()))?;
-        let local = ep.local_addr().map_err(|e| Error::Io(e.to_string()))?;
-        let rx = accept_loop(ep.clone(), |inc: quinn::Incoming| async move { keyed(inc.await.ok()?) });
-        Ok(QuicListener { ep, rx, addr: Address { url: format!("{SCHEME}://{local}"), key: pk } })
+        let sock = bind_sock(resolve(&cfg.url).await?, Some(&cfg.secret), &[ALPN])?;
+        let addr = Address { url: format!("{SCHEME}://{}", sock.local), key: cfg.secret.public_key() };
+        Ok(QuicListener { sock, addr })
     }
 }
 
 pub struct QuicListener {
-    ep: quinn::Endpoint,
-    rx: tokio::sync::mpsc::Receiver<QuicConn>,
+    sock: QuicSock,
     addr: Address,
 }
 
@@ -456,7 +452,7 @@ impl Listener for QuicListener {
 
     /// Clients whose handshake fails or stalls are skipped.
     async fn accept(&mut self) -> Result<QuicConn, Error> {
-        self.rx.recv().await.ok_or(Error::Closed)
+        self.sock.accept().await.map(|(c, ..)| c)
     }
 
     fn address(&self) -> Address {
@@ -465,17 +461,16 @@ impl Listener for QuicListener {
 
     /// Its endpoint serves under the new key (quinn's server config swapped).
     async fn relisten(&mut self, cfg: &ListenConfig) -> Result<bool, Error> {
-        if resolve(&cfg.url).await? != self.ep.local_addr()? {
+        if resolve(&cfg.url).await? != self.sock.local {
             return Ok(false);
         }
-        let (pk, me) = keypair(cfg.secret.as_bytes())?;
-        self.ep.set_server_config(Some(server_config(me, &[ALPN])?));
-        self.addr.key = pk;
+        self.sock.serve_as(&cfg.secret)?;
+        self.addr.key = cfg.secret.public_key();
         Ok(true)
     }
 
     fn close(&self) {
-        self.ep.close(0u32.into(), b"");
+        self.sock.close();
     }
 }
 
@@ -603,13 +598,7 @@ fn bind_sock(at: SocketAddr, secret: Option<&crate::StaticSecret>, serves: &'sta
     let ep = quinn::Endpoint::new(config, server, udp, std::sync::Arc::new(quinn::TokioRuntime))?;
     let local = ep.local_addr()?;
     let rx = match secret {
-        Some(_) => accept_loop(ep.clone(), |inc: quinn::Incoming| async move {
-            use crate::p2p::Alpn;
-            let from = canonical(inc.remote_address());
-            let c = inc.await.ok()?;
-            let alpn = Alpn::of(&protocol(&c)?)?;
-            Some((keyed(c)?, alpn, from))
-        }),
+        Some(_) => accept_loop(ep.clone()),
         None => tokio::sync::mpsc::channel(1).1,
     };
     Ok(QuicSock { ep, punch, local, serves, rx: tokio::sync::Mutex::new(rx) })
@@ -629,10 +618,10 @@ pub struct QuicSock {
     local: SocketAddr,
     /// The protocols it accepts, when bound with a secret.
     serves: &'static [&'static [u8]],
-    rx: tokio::sync::Mutex<tokio::sync::mpsc::Receiver<(QuicConn, crate::p2p::Alpn, SocketAddr)>>,
+    rx: tokio::sync::Mutex<tokio::sync::mpsc::Receiver<Accepted>>,
 }
 
-impl crate::p2p::Sock for QuicSock {
+impl Sock for QuicSock {
     type Conn = QuicConn;
 
     fn local(&self) -> SocketAddr {
@@ -667,7 +656,6 @@ impl crate::p2p::Sock for QuicSock {
         self.ep.close(0u32.into(), b"");
     }
 }
-
 
 #[cfg(test)]
 mod tests {
