@@ -572,7 +572,7 @@ fn a_reader_keeps_no_bytes_of_what_it_makes_again() {
         }
     }
     assert!(made > 0, "node 2 makes some blob again");
-    play(&mut w, &[Lower(0, 0, crate::harness::history::Holder::Node(2), Gives::Syncs), Run]);
+    play(&mut w, &[Lower(0, 0, crate::harness::history::Grantee::Node(2), Gives::Syncs), Run]);
     let mut lost = 0;
     for e in w.store(2).entries(&s).unwrap() {
         let bytes = w.bytes(2, &e.blob).expect("every entry kept has its bytes");
@@ -708,7 +708,7 @@ fn a_crash_at_any_write_leaves_each_blob_kept_or_made_again() {
         });
         w.run();
     };
-    let lower = |w: &mut World| play(w, &[Lower(0, 0, crate::harness::history::Holder::Node(2), Gives::Syncs), Run]);
+    let lower = |w: &mut World| play(w, &[Lower(0, 0, crate::harness::history::Grantee::Node(2), Gives::Syncs), Run]);
     let mut crashed = [0; 2];
     for (phase, n) in crashed.iter_mut().enumerate() {
         let mut base = w.copy();

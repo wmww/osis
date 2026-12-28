@@ -536,7 +536,7 @@ fn close() {
 // keeps it open: `Close::StillOpen` at once, no error. A callback still running: close waits for it, then the
 // node is closed; a callback that kept a clone of its handle: StillOpen.
 #[test]
-fn close_waits_or_names_holders() {
+fn close_waits_or_names_actors() {
     use std::sync::{Arc, Mutex};
     let db = db(0);
     let other = db.clone();
@@ -898,7 +898,7 @@ fn what_public_signatures_show_can_be_named_api_design() {
 
 // notes/api.md (`Reads`; spec/keys.md §8 Floors): a grant without history reads back as such; a
 // later grant keeps it unless it says `Reads::All` (never by default), and asking `FromNow` of a
-// holder that reads what came before is `Invalid`.
+// actor that reads what came before is `Invalid`.
 #[test]
 fn from_now_grant_is_kept_until_a_grant_shows_everything() {
     let db = common::db(41);
@@ -917,7 +917,7 @@ fn from_now_grant_is_kept_until_a_grant_shows_everything() {
     assert!(!db.grants(g).unwrap()[&n.into()].from_now, "Reads::All shows everything");
     db.grant(g, n, Role::Admin, Default::default()).unwrap();
     assert!(!db.grants(g).unwrap()[&n.into()].from_now, "kept: everything");
-    assert!(matches!(db.grant(g, n, Role::Admin, opts(osis::Reads::FromNow)), Err(Error::Invalid(_))), "a holder reading what came before");
+    assert!(matches!(db.grant(g, n, Role::Admin, opts(osis::Reads::FromNow)), Err(Error::Invalid(_))), "an actor reading what came before");
 }
 
 // notes/api.md Errors; notes/local-store.md, Failed writes: a write whose storage fails at any

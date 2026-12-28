@@ -316,19 +316,19 @@ impl<'d> Write<'d> {
     }
 
 
-    /// `holder` holds `t`: a strong to `t` in `holder`'s `holds.0`, so `t` syncs with `holder`
-    /// wherever `holder` is held and stays while some held thing holds it.
+    /// `by` holds `t`: a strong to `t` in `by`'s `holds.0`, so `t` syncs with `by`
+    /// wherever `by` is held and stays while some held thing holds it.
     /// Holding a thing minted in this write is what keeps it (`create`); holding one granted here
     /// syncs it. Held by `Osis::node`, this node alone holds it.
-    pub fn hold(&mut self, holder: Tid, t: Tid) -> Result<()> {
-        self.at(holder, crate::core::HOLDS).path(osis_schema::p![]).add(&Ref::Strong(Strong(t)))
+    pub fn hold(&mut self, by: Tid, t: Tid) -> Result<()> {
+        self.at(by, crate::core::HOLDS).path(osis_schema::p![]).add(&Ref::Strong(Strong(t)))
     }
 
-    /// `holder` holds `t` no more: every reference to `t` in `holder`'s `holds.0` goes, strong or
+    /// `by` holds `t` no more: every reference to `t` in `by`'s `holds.0` goes, strong or
     /// weak. What no held thing holds then leaves every node.
-    pub fn unhold(&mut self, holder: Tid, t: Tid) -> Result<()> {
+    pub fn unhold(&mut self, by: Tid, t: Tid) -> Result<()> {
         for r in [Ref::Strong(Strong(t)), Ref::Weak(Weak(t))] {
-            self.at(holder, crate::core::HOLDS).path(Path(vec![Step::Elem(Codec::to_value(&r))])).remove()?;
+            self.at(by, crate::core::HOLDS).path(Path(vec![Step::Elem(Codec::to_value(&r))])).remove()?;
         }
         Ok(())
     }

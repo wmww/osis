@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The role a history grants.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Gives {
-    /// Sync: the holder's nodes keep the thing in a blind store.
+    /// Sync: the actor's nodes keep the thing in a blind store.
     Syncs,
     Reads,
     Writes,
@@ -34,19 +34,19 @@ impl Gives {
 /// Who a grant names: node j's account, thing k (thing k's readers hold the role through it),
 /// or the public (spec/permissions.md §1.2: every party reads by it, at most read).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Holder {
+pub enum Grantee {
     Node(usize),
     Thing(usize),
     Public,
 }
 
-/// Printed as a script names it (`Holder::Node(1)`), so a printed step pastes into a test.
-impl std::fmt::Debug for Holder {
+/// Printed as a script names it (`Grantee::Node(1)`), so a printed step pastes into a test.
+impl std::fmt::Debug for Grantee {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Holder::Node(j) => write!(f, "Holder::Node({j})"),
-            Holder::Thing(k) => write!(f, "Holder::Thing({k})"),
-            Holder::Public => write!(f, "Holder::Public"),
+            Grantee::Node(j) => write!(f, "Grantee::Node({j})"),
+            Grantee::Thing(k) => write!(f, "Grantee::Thing({k})"),
+            Grantee::Public => write!(f, "Grantee::Public"),
         }
     }
 }
@@ -104,7 +104,7 @@ pub fn step(w: &mut World, s: &Step) -> String {
         Step::Grant(_, k, j, g) => {
             // a rule test's shorthand: the role given, node j told of it (node i's locator,
             // redeemed), then node j holds the thing from its account
-            let r = give(w, i, *k, Holder::Node(*j), *g);
+            let r = give(w, i, *k, Grantee::Node(*j), *g);
             if r.is_ok() && w.online(*j) {
                 if let Some(t) = thing(w, *k)
                     && let Some(l) = w.locator(i, t)
@@ -163,11 +163,11 @@ fn thing(w: &World, k: usize) -> Option<Tid> {
     w.history.things.get(k).map(|x| x.0)
 }
 
-fn holder_tid(w: &World, h: Holder) -> Option<Tid> {
+fn grantee_tid(w: &World, h: Grantee) -> Option<Tid> {
     match h {
-        Holder::Node(j) => (j < w.len()).then(|| w.node(j).account).flatten(),
-        Holder::Thing(k) => thing(w, k),
-        Holder::Public => Some(Tid::PUBLIC),
+        Grantee::Node(j) => (j < w.len()).then(|| w.node(j).account).flatten(),
+        Grantee::Thing(k) => thing(w, k),
+        Grantee::Public => Some(Tid::PUBLIC),
     }
 }
 
@@ -196,26 +196,26 @@ fn make(w: &mut World, i: usize, mint_admin: Option<usize>) -> Result<String, St
     Ok(format!("thing {}", h.things.len() - 1))
 }
 
-/// Node `i` gives holder `h` role `g` on thing `k`, telling nobody: the holder's nodes enter `k`
+/// Node `i` gives actor `h` role `g` on thing `k`, telling nobody: the actor's nodes enter `k`
 /// only by references they already follow.
-fn give(w: &mut World, i: usize, k: usize, h: Holder, g: Gives) -> Result<String, String> {
-    let (Some(t), Some(holder)) = (thing(w, k), holder_tid(w, h)) else { return Ok("skipped: no such thing or holder".into()) };
-    w.grants(i, t, holder, &grant(g.role())).map(|_| String::new()).map_err(|e| e.to_string())
+fn give(w: &mut World, i: usize, k: usize, h: Grantee, g: Gives) -> Result<String, String> {
+    let (Some(t), Some(actor)) = (thing(w, k), grantee_tid(w, h)) else { return Ok("skipped: no such thing or actor".into()) };
+    w.grants(i, t, actor, &grant(g.role())).map(|_| String::new()).map_err(|e| e.to_string())
 }
 
-/// Node `i` lowers holder `h` on thing `k` to `g`, or revokes it (`None`).
-fn lower(w: &mut World, i: usize, k: usize, h: Holder, g: Option<Gives>) -> Result<String, String> {
-    let (Some(t), Some(holder)) = (thing(w, k), holder_tid(w, h)) else { return Ok("skipped: no such thing or holder".into()) };
-    // the lowered holder's nodes, and those reading through it, lose read on t (through a thing,
+/// Node `i` lowers actor `h` on thing `k` to `g`, or revokes it (`None`).
+fn lower(w: &mut World, i: usize, k: usize, h: Grantee, g: Option<Gives>) -> Result<String, String> {
+    let (Some(t), Some(actor)) = (thing(w, k), grantee_tid(w, h)) else { return Ok("skipped: no such thing or actor".into()) };
+    // the lowered actor's nodes, and those reading through it, lose read on t (through a thing,
     // on what it holds roles on too) and writes the lowering left out fall
-    let chain = matches!(h, Holder::Thing(_));
+    let chain = matches!(h, Grantee::Thing(_));
     w.expect(move |_, k| {
         use osis_schema::core_types::NotificationKind as N;
         let on = |x: &osis_base::Weak| chain || x.0 == t;
         matches!(k, N::LostAccess(x) if on(&x.thing)) || matches!(k, N::OwnWriteInvalid(x) if x.things.iter().any(on))
     });
     let new = g.map(|g| grant(g.role()));
-    w.write(i, |e| e.lower(&t, &Lowering { actor: Actor::Thing(holder), new, retain: None })).map(|_| String::new()).map_err(|e| e.to_string())
+    w.write(i, |e| e.lower(&t, &Lowering { actor: Actor::Thing(actor), new, retain: None })).map(|_| String::new()).map_err(|e| e.to_string())
 }
 
 /// Node `i` adds or removes a strong from its account (`None`) or from thing `from` to

@@ -243,7 +243,7 @@ fn two_that_joined_apart_meet_by_the_links_key() {
 
 // spec/links.md §2 (Redeem: a redeemer keeps the seed until its grant is at a source and
 // SHOULD discard it then), spec/links.md §2 Redeeming, spec/sync-store.md §2
-// (Unit: every holder of a role on a thing syncs it through its unit):
+// (Unit: every actor with a role on a thing syncs it through its unit):
 // node 1 redeems node 0's single-use link; once node 0 holds the join, node 1 forgets the link (L
 // acted for no more) and syncs K read through D's strong to it: what node 0 writes
 // on K after reaches it. Redeeming the link again, L long gone, is done and writes no second join.
@@ -412,7 +412,7 @@ fn a_held_commits_sealed_part_opens_once_its_things_secrets_arrive() {
 }
 
 // spec/links.md §2 (Redeem: at any node holding K's unit), spec/sync-set.md §2 (the node's
-// role: its own things' effective role, through the holders on the way): node 0 makes T and a link
+// role: its own things' effective role, through the actors on the way): node 0 makes T and a link
 // to it; node 1's account is granted sync on T and on K, and node 1 holds K from its node root (as
 // `chat relay` and its host's `osis hold`), so it keeps K in a blind store; node 2 redeems while it reaches
 // node 1 only, and reads T.

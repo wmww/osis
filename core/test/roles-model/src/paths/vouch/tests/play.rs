@@ -363,11 +363,11 @@ pub fn play(from: u64, n: u64, how: Judging, manner: Manner) -> Findings<String>
                 }
             }
             // now revoked ones make things up
-            let holder = (1..PEOPLE).filter(|&m| p.nodes[m].syncs_d && p.read(m).forks.is_empty()).find(|&m| {
+            let actor = (1..PEOPLE).filter(|&m| p.nodes[m].syncs_d && p.read(m).forks.is_empty()).find(|&m| {
                 let r = p.read(m);
                 p.role(&r, m, D).0 == Admin
             });
-            let Some(m) = holder else { return };
+            let Some(m) = actor else { return };
             for _ in 0..1 + rng.below(6) {
                 let (mut g, old) = (p.f.clone(), p.f.w.commits.len());
                 let (who, ts) = (1 + rng.below(PEOPLE) as Thing, 2 + rng.below(p.now as usize) as u32);

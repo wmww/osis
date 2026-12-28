@@ -22,7 +22,7 @@ use osis_store::{Shred, Transaction};
 pub(crate) enum Removal {
     /// A tombstone keeps the identical blob out (a verified Delete, the node's own drop).
     Tomb(Tombstone),
-    /// Its expiry: every holder removes it alone, so no event and no tombstone.
+    /// Its expiry: every node holding it removes it alone, so no event and no tombstone.
     Expired,
     /// The caps gave way, or this node's judgement dropped it untombed: a deletion event, no
     /// tombstone (fetched again where present).

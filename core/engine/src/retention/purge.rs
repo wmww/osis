@@ -505,7 +505,7 @@ impl AspectRequests {
 /// Judges the held purge requests on `(tid, ak)` again (spec/history.md §8 Falling): a part one now
 /// drops is purged as on arrival; one gone for a purge that none drops any more
 /// counts as never received from here on: off the gone list, its leftover set aside
-/// (`unstrip`) and its writes gone from the state until a copy comes (sync fetches it; a holder
+/// (`unstrip`) and its writes gone from the state until a copy comes (sync fetches it; a node holding it
 /// logs it). A body stripped for carrying others' values stays held
 /// as its leftover (spec/history.md §8 Falling); no request names a snapshot (`names`). Cost: the aspect's requests
 /// and what they name, its snapshots' views, and with an aspect-wide request a walk of its parts, as

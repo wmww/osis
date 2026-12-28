@@ -174,8 +174,8 @@ impl Engine {
         self.public_reads(t) || self.core.exists(t) && self.core.role_here(t).is_some()
     }
 
-    /// Whether the held role history shows `holder` put on `thing` and its grant over
-    /// (spec/links.md §2 Redeem). A holder not seen yet says nothing: its grant may be
+    /// Whether the held role history shows `actor` put on `thing` and its grant over
+    /// (spec/links.md §2 Redeem). An actor not seen yet says nothing: its grant may be
     /// on its way.
     pub fn grant_gone(&self, thing: &Tid, actor: impl Into<Actor>) -> bool {
         self.judged(|st| st.ended_on(thing).contains_key(&actor.into()))

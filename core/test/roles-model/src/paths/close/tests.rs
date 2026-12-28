@@ -1,4 +1,4 @@
-//! Hand worlds of a holder's close (spec/permissions.md §1.5 Close).
+//! Hand worlds of an actor's close (spec/permissions.md §1.5 Close).
 
 use super::*;
 
@@ -20,7 +20,7 @@ fn base() -> World {
 
 // spec: spec/permissions.md §1.5 Close
 #[test]
-fn an_un_made_holders_roles_end_at_its_close_record_grants_included() {
+fn an_un_made_actors_roles_end_at_its_close_record_grants_included() {
     let mut w = base();
     let before = w.content(P2, 3, &[G1], A1);
     w.push(P1, 5, &[], G1, Kind::Close);
@@ -32,9 +32,9 @@ fn an_un_made_holders_roles_end_at_its_close_record_grants_included() {
     assert_eq!((rd.role(G1, A1), rd.role(G1, A2)), (Role::None, Role::None));
 }
 
-// spec: spec/permissions.md §1.5 Close (grant writes through the closed holder)
+// spec: spec/permissions.md §1.5 Close (grant writes through the closed actor)
 #[test]
-fn a_grant_through_a_closed_holder_stamped_after_its_close_does_not_apply() {
+fn a_grant_through_a_closed_actor_stamped_after_its_close_does_not_apply() {
     let mut w = World::new(&records());
     w.grant(P1, 1, &[], G1, P2, Role::Admin, &[]);
     w.grant(P3, 1, &[], A1, G1, Role::Admin, &[]);
@@ -77,7 +77,7 @@ fn a_close_falls_with_its_authors_revoke_unless_listed() {
 
 // spec: spec/permissions.md §1.5 Close (a later lowering is judged against the grant as restored)
 #[test]
-fn a_backdated_write_through_a_closed_holder_stands_until_the_targets_admin_cuts_it() {
+fn a_backdated_write_through_a_closed_actor_stands_until_the_targets_admin_cuts_it() {
     let mut w = base();
     w.push(P1, 5, &[], G1, Kind::Close);
     let backdated = w.content(P2, 4, &[G1], A1);

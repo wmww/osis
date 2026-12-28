@@ -239,7 +239,7 @@ pub(crate) fn held_date(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak) -> Re
     index(tx, tid, ak, Shred::No)?.date(c)
 }
 
-/// When held write `w` of `(tid, ak)` died for a holder ending at `ends` (`osis_crdt::Held::held`), by the aspect's held writes as last settled
+/// When held write `w` of `(tid, ak)` died for a body ending at `ends` (`osis_crdt::Held::held`), by the aspect's held writes as last settled
 /// (`settle_index`).
 pub(crate) fn held_write(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<Option<Ts>>> {
     index(tx, tid, ak, Shred::No)?.held(w, ends)

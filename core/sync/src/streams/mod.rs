@@ -320,7 +320,7 @@ pub struct Streams {
     asked: BTreeMap<BlobId, (ConnId, Mono)>,
     /// The connections each unit is a member on, with the source each is. Stamped: a want judged with no source
     /// up is judged again as one comes.
-    holders: Stamped<Unit, BTreeMap<ConnId, Source>>,
+    sharing: Stamped<Unit, BTreeMap<ConnId, Source>>,
     /// Per member on a connection, whether it ends S's first sync (`first_ends`). Bound: the
     /// members on connections up.
     first: First,
@@ -365,7 +365,7 @@ impl Streams {
         let known = Known::new(store.clone());
         let announced = known.announced_all();
         let wants = want::Wants::new(known.feed(), announced.as_ref().cloned().unwrap_or_default());
-        let mut st = Streams { serve: BTreeMap::new(), pull: BTreeMap::new(), places: BTreeMap::new(), shreds: store.shred_feed(), anew, known, wants, no_row: BTreeSet::new(), asked: BTreeMap::new(), holders: Stamped::new("streams: holders"), first: First { fx: Effects::new("streams: first sync"), past: BTreeSet::new() }, caught: StampedSet::default(), busy: PerConn::default(), pulling: PerConn::default(), listing: PerConn::default(), caught_at: Stamped::default(), pulls_sent: 0, relays: osis_proto::RelayGate::default(), fault: None, work: Work::default(), gone: BTreeSet::new(), delivery: None };
+        let mut st = Streams { serve: BTreeMap::new(), pull: BTreeMap::new(), places: BTreeMap::new(), shreds: store.shred_feed(), anew, known, wants, no_row: BTreeSet::new(), asked: BTreeMap::new(), sharing: Stamped::new("streams: sharing"), first: First { fx: Effects::new("streams: first sync"), past: BTreeSet::new() }, caught: StampedSet::default(), busy: PerConn::default(), pulling: PerConn::default(), listing: PerConn::default(), caught_at: Stamped::default(), pulls_sent: 0, relays: osis_proto::RelayGate::default(), fault: None, work: Work::default(), gone: BTreeSet::new(), delivery: None };
         st.failed(owed);
         st.failed(announced.map(drop));
         st
@@ -451,7 +451,7 @@ impl Streams {
             self.failed(r);
         }
         for s in ended.into_iter().chain(past) {
-            self.first.past(s, self.holders.get(&s).into_iter().flat_map(BTreeMap::keys));
+            self.first.past(s, self.sharing.get(&s).into_iter().flat_map(BTreeMap::keys));
         }
     }
 
@@ -532,7 +532,7 @@ impl Streams {
                 self.joined(ctx, conn, s);
                 self.wants.joined(&s);
                 // a member gaining another source: its other streams ask inline 0 again
-                for c in self.holders.get(&s).into_iter().flat_map(BTreeMap::keys) {
+                for c in self.sharing.get(&s).into_iter().flat_map(BTreeMap::keys) {
                     if let Some(p) = self.pull.get_mut(c) {
                         p.inline_check = true;
                     }
@@ -557,7 +557,7 @@ impl Streams {
 
     /// A held ephemeral part fell on a thing of each of `units` (`Engine::fell_feed`): each
     /// stream carrying one asks the peer's live ephemeral entries again (a Pull with
-    /// `ephemeral`), so what the fallen part superseded comes back from any holder
+    /// `ephemeral`), so what the fallen part superseded comes back from any peer holding it
     /// (spec/sync-compaction.md §2 Superseded parts, §1 A snapshot turning invalid).
     pub fn ephemeral_again(&mut self, ctx: &mut Ctx, units: &BTreeSet<Unit>) {
         let conns: Vec<ConnId> = self.pull.keys().copied().filter(|c| ctx.shared.members(*c).keys().any(|s| units.contains(s))).collect();
@@ -630,7 +630,7 @@ impl Streams {
         self.asked.retain(|_, (c, _)| *c != conn);
         let r = self.known.forget_source(Source::Conn(conn));
         self.failed(r);
-        let members: Vec<Unit> = self.holders.iter().filter(|(_, at)| at.contains_key(&conn)).map(|(s, _)| *s).collect();
+        let members: Vec<Unit> = self.sharing.iter().filter(|(_, at)| at.contains_key(&conn)).map(|(s, _)| *s).collect();
         for s in members {
             self.first.fx.unwant(&(conn, s));
             self.held_on(s, conn, None);
@@ -644,10 +644,10 @@ impl Streams {
 
     /// S is a member on `conn`, whose source is `at`, or no more.
     fn held_on(&mut self, s: Unit, conn: ConnId, at: Option<Source>) {
-        if self.holders.get(&s).and_then(|x| x.get(&conn)) == at.as_ref() {
+        if self.sharing.get(&s).and_then(|x| x.get(&conn)) == at.as_ref() {
             return;
         }
-        self.holders.update(s, |x| {
+        self.sharing.update(s, |x| {
             let mut x = x.unwrap_or_default();
             match at {
                 Some(src) => x.insert(conn, src),
@@ -708,7 +708,7 @@ impl Streams {
             for place in self.places.values_mut() {
                 place.forget(s);
             }
-            self.first.again(*s, self.holders.get(s).into_iter().flat_map(BTreeMap::keys));
+            self.first.again(*s, self.sharing.get(s).into_iter().flat_map(BTreeMap::keys));
         }
         self.untell_full(&shredded);
     }

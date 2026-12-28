@@ -165,7 +165,7 @@ impl State {
             for (k, _) in records.clone() {
                 shown.entry(*k).or_default().insert(*c);
             }
-            // a record of a derived key is the key its holders derive, or nothing
+            // a record of a derived key is the key its readers derive, or nothing
             let false_one = |(k, r): (&KeyId, &osis_schema::core_types::KeyRecord)| {
                 let mint = self.mint_admin(t);
                 r.base.is_some_and(|b| mint.is_some_and(|m| self.read_key(&m, &b).is_some()) && !derived.get(k).is_some_and(|(_, d)| osis_schema::core_types::KemKey::X25519MlKem768(d.sealing_key().as_bytes().to_vec()) == r.kem))

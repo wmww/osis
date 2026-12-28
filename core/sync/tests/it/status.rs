@@ -917,7 +917,7 @@ fn self_revoke_waits_while_a_peer_shares() {
 
 // spec/keys.md §12 (By its own self-revoke), spec/sync-set.md §3 (To be waited for): a peer leaving by
 // the self-revoke (the account's other node) that shares S keeps it waiting until it was told, held
-// elsewhere by a staying reader or not: no staying holder shares S with it once it holds the revoke.
+// elsewhere by a staying reader or not: no staying node shares S with it once it holds the revoke.
 #[test]
 fn self_revoke_waits_for_a_leaving_peer_to_be_told() {
     let mut t = revoke_under(&[S], cid(1));

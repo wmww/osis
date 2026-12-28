@@ -84,10 +84,10 @@ fn one_who_may_grant() {
     }
 }
 
-// spec/wire.md §4 `Split`: one commit on two things, each reached through a holder of its own: each part is judged
+// spec/wire.md §4 `Split`: one commit on two things, each reached through an actor of its own: each part is judged
 // by its own path.
 #[test]
-fn a_commit_through_two_holders() {
+fn a_commit_through_two_actors() {
     let made = ["left", "right"].into_iter().flat_map(|g| {
         let t = format!("{g} item");
         [A.mints(g).its_writers_alone().an_actor(), A.grants(B, Write).on(g), A.grants(THING, Read).on(g), A.mints(&t).under(g), A.grants(THING, Read).on(&t), A.sets(&format!("old {g}")).on(&t)]

@@ -33,8 +33,8 @@ impl World {
                     continue;
                 }
                 let Some(st) = self.node(j).node.status_of(&s) else { continue };
-                let holders: Vec<usize> = st.sources.iter().filter(|(_, x)| x.caught_up).filter_map(|(c, _)| peers.get(c).copied()).filter(|i| on.contains(i)).collect();
-                for i in holders {
+                let having: Vec<usize> = st.sources.iter().filter(|(_, x)| x.caught_up).filter_map(|(c, _)| peers.get(c).copied()).filter(|i| on.contains(i)).collect();
+                for i in having {
                     for id in musts.get(&i).and_then(|m| m.get(&s)).cloned().unwrap_or_default() {
                         // what it opens no entry of is not its to read; one fetched may wait to open
                         let blobs = self.engine(i).commit_blobs(&id.commit).unwrap();
@@ -48,7 +48,7 @@ impl World {
                 }
             }
         }
-        assert!(lost.is_empty(), "must-hold bodies a caught-up reader lacks at quiet (holder, reader, S, body): {lost:?}");
+        assert!(lost.is_empty(), "must-hold bodies a caught-up reader lacks at quiet (who has it, reader, S, body): {lost:?}");
     }
 
     /// Whether node `i`'s store has an entry of body `id` under `s`.

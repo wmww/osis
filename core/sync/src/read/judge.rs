@@ -432,9 +432,9 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
     };
     // judged invalid here, the body leaves the own store with no tombstone, so the node is no
     // refetch source of it and its commit becomes forgettable (spec/history.md §12 Forgetting);
-    // valid again, it counts missing and is fetched where shown, or pulled when a holder logs it
-    // again (the author keeps its own and logs it once valid: invariant, every honest holder
-    // judging it invalid drops its entry only while every holder judging it valid keeps it)
+    // valid again, it counts missing and is fetched where shown, or pulled when a node holding it logs it
+    // again (the author keeps its own and logs it once valid: invariant, every honest node
+    // judging it invalid drops its entry only while every node judging it valid keeps it)
     let invalid = f.as_ref().is_some_and(|f| f.invalid);
     if verdict == Verdict::MustNot(Why::OutsideRequired) || (verdict == Verdict::May && invalid) {
         j.acts.extend(ruled.iter().map(|b| Act::Unlog(*b)));

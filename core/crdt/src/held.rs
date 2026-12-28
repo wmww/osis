@@ -6,7 +6,7 @@
 //! Rows (keys relative to the aspect). A position's rows start with 0, a 16-byte hash per step
 //! of its path and 16 zero bytes, so they lie in path order: a position's own rows, then those
 //! of the positions below it. A body's start with 1 and its commit ID.
-//! - position + `W` + kind + end + stamp: a write: its holders, and when it died for each end
+//! - position + `W` + kind + end + stamp: a write: the bodies holding it, and when it died for each end
 //!   among them;
 //! - position + `B`: the writes on the sequence elements of one bucket (`Bucket`: `BUCKET`
 //!   consecutive counters of one source), run-length coded, so a run record costs a row per
@@ -37,8 +37,8 @@
 //! 100 commits of a text on. A join into the kept rows costs 0.1 to 0.4 ms at every size.
 //!
 //! Lifetimes (§4.8: only a superseder lasting at least as long counts). A write lasts as long as
-//! the longest body holding it (`End`: its expiry, `None` lasting); each holder dates it at the
-//! holder's own end (a body is judged as lasting as long as it does, spec/history.md §1). A
+//! the longest body holding it (`End`: its expiry, `None` lasting); each body dates it at the
+//! body's own end (a body is judged as lasting as long as it does, spec/history.md §1). A
 //! point's writes lie by kind, then end, then stamp, and its tops keep each kind's greatest per
 //! end, so the walks above read a class of writes lasting long enough as they read a kind: a
 //! lasting write's death reads only lasting writes, whatever expiring ones lie between.
@@ -508,20 +508,20 @@ fn point_key(pos: &[Step], kind: Kind, e: End, s: &Stamp) -> Vec<u8> {
 
 /// A body holding a write, and whether the write wins in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Holder {
+struct InBody {
     body: Body,
     wins: bool,
 }
 
 /// A write's row: who holds it, by (`ts`, commit), and when it died for each end among its
-/// holders (`None`: no held write lasting as long supersedes it), by end.
+/// bodies (`None`: no held write lasting as long supersedes it), by end.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Cell {
     deaths: Deaths,
-    holders: Vec<Holder>,
+    bodies: Vec<InBody>,
 }
 
-/// A write's deaths per end of its holders, by end (`order_end`).
+/// A write's deaths per end of its bodies, by end (`order_end`).
 type Deaths = Vec<(End, Option<Ts>)>;
 
 fn order_end(e: End) -> (bool, u64) {
@@ -545,7 +545,7 @@ fn read_deaths(r: &mut Rd<'_>) -> Result<Deaths, Corrupt> {
     Ok(out)
 }
 
-fn put_holders(out: &mut Vec<u8>, hs: &[Holder]) {
+fn put_bodies(out: &mut Vec<u8>, hs: &[InBody]) {
     put_u64(out, hs.len() as u64);
     for h in hs {
         out.extend_from_slice(&h.body.c.0);
@@ -555,7 +555,7 @@ fn put_holders(out: &mut Vec<u8>, hs: &[Holder]) {
     }
 }
 
-fn read_holders(r: &mut Rd<'_>) -> Result<Vec<Holder>, Corrupt> {
+fn read_bodies(r: &mut Rd<'_>) -> Result<Vec<InBody>, Corrupt> {
     let n = r.u64()?;
     let mut out = Vec::new();
     for _ in 0..n {
@@ -563,7 +563,7 @@ fn read_holders(r: &mut Rd<'_>) -> Result<Vec<Holder>, Corrupt> {
         let ts = r.ts()?;
         let ends = r.ends()?;
         let flags = r.u8()?;
-        out.push(Holder { body: Body { c, ts, snap: flags & 1 != 0, ends }, wins: flags & 2 != 0 });
+        out.push(InBody { body: Body { c, ts, snap: flags & 1 != 0, ends }, wins: flags & 2 != 0 });
     }
     Ok(out)
 }
@@ -572,31 +572,31 @@ impl Cell {
     fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
         put_deaths(&mut out, &self.deaths);
-        put_holders(&mut out, &self.holders);
+        put_bodies(&mut out, &self.bodies);
         out
     }
     fn decode(b: &[u8]) -> Result<Cell, Corrupt> {
         let mut r = Rd(b);
-        let c = Cell { deaths: read_deaths(&mut r)?, holders: read_holders(&mut r)? };
+        let c = Cell { deaths: read_deaths(&mut r)?, bodies: read_bodies(&mut r)? };
         r.end()?;
         Ok(c)
     }
-    /// How long the write lasts: as long as its longest holder.
+    /// How long the write lasts: as long as its longest body.
     fn life(&self) -> End {
-        self.holders.iter().map(|h| h.body.ends).reduce(longer).unwrap_or(None)
+        self.bodies.iter().map(|h| h.body.ends).reduce(longer).unwrap_or(None)
     }
-    /// The ends of its holders, each once, by end.
+    /// The ends of its bodies, each once, by end.
     fn lives(&self) -> Vec<End> {
-        let mut out: Vec<End> = self.holders.iter().map(|h| h.body.ends).collect();
+        let mut out: Vec<End> = self.bodies.iter().map(|h| h.body.ends).collect();
         out.sort_by_key(|e| order_end(*e));
         out.dedup();
         out
     }
-    /// When it died for a holder ending at `e`.
+    /// When it died for a body ending at `e`.
     fn death(&self, e: End) -> Option<Ts> {
         self.deaths.iter().find(|x| x.0 == e).and_then(|x| x.1)
     }
-    /// Its deaths fitted to its holders now: one per end among them, those already dated kept,
+    /// Its deaths fitted to its bodies now: one per end among them, those already dated kept,
     /// a new end undated. Whether an end is new (the write is to be dated again).
     fn fit(&mut self) -> bool {
         let lives = self.lives();
@@ -604,14 +604,14 @@ impl Cell {
         self.deaths = lives.into_iter().map(|e| (e, self.death(e))).collect();
         new
     }
-    /// The holders it dates (spec/history.md §1): those it wins in.
-    fn dated(&self) -> impl Iterator<Item = &Holder> {
-        self.holders.iter().filter(|h| h.wins)
+    /// The bodies it dates (spec/history.md §1): those it wins in.
+    fn dated(&self) -> impl Iterator<Item = &InBody> {
+        self.bodies.iter().filter(|h| h.wins)
     }
-    fn add(&mut self, h: Holder) {
-        self.holders.retain(|x| x.body.c != h.body.c);
-        let at = self.holders.partition_point(|x| (x.body.ts, x.body.c) < (h.body.ts, h.body.c));
-        self.holders.insert(at, h);
+    fn add(&mut self, h: InBody) {
+        self.bodies.retain(|x| x.body.c != h.body.c);
+        let at = self.bodies.partition_point(|x| (x.body.ts, x.body.c) < (h.body.ts, h.body.c));
+        self.bodies.insert(at, h);
     }
 }
 
@@ -620,22 +620,22 @@ impl Cell {
 struct Bucket(BTreeMap<u64, BTreeMap<(Kind, Stamp), Cell>>);
 
 impl Bucket {
-    /// Run-length coded: a holders table, then runs of consecutive counters of one kind, death
-    /// and holders whose stamps are their elements' own dots at one `ts` (a creation run), or
+    /// Run-length coded: a table of bodies, then runs of consecutive counters of one kind, death
+    /// and bodies whose stamps are their elements' own dots at one `ts` (a creation run), or
     /// one stamp (a flag write over a range).
     fn encode(&self, src: &Source) -> Vec<u8> {
-        /// A run: first counter, length, kind, first stamp, own-dot stamps, deaths, holders.
+        /// A run: first counter, length, kind, first stamp, own-dot stamps, deaths, bodies.
         type Run<'a> = (u64, u64, Kind, &'a Stamp, bool, &'a Deaths, usize);
-        let mut table: Vec<&Vec<Holder>> = Vec::new();
+        let mut table: Vec<&Vec<InBody>> = Vec::new();
         let mut runs: Vec<Run<'_>> = Vec::new();
         // by kind, stamp class, then counter, so a run's elements are adjacent
         let mut cells: Vec<((u64, Kind, &Stamp), &Cell, bool)> = self.cells().map(|(ctr, k, c)| ((ctr, k.0, &k.1), c, k.1.dot.src == *src && k.1.dot.ctr == ctr)).collect();
         cells.sort_by(|a, b| (a.0.1, a.2, a.0.2.ts).cmp(&(b.0.1, b.2, b.0.2.ts)).then_with(|| if a.2 { a.0.0.cmp(&b.0.0) } else { (a.0.2, a.0.0).cmp(&(b.0.2, b.0.0)) }));
         for (k, c, own) in cells {
-            let t = match table.iter().position(|x| **x == c.holders) {
+            let t = match table.iter().position(|x| **x == c.bodies) {
                 Some(t) => t,
                 None => {
-                    table.push(&c.holders);
+                    table.push(&c.bodies);
                     table.len() - 1
                 }
             };
@@ -654,7 +654,7 @@ impl Bucket {
         }
         let mut out = Vec::new();
         put_u64(&mut out, table.len() as u64);
-        table.iter().for_each(|hs| put_holders(&mut out, hs));
+        table.iter().for_each(|hs| put_bodies(&mut out, hs));
         for (lo, n, kind, stamp, own, deaths, t) in runs {
             put_u64(&mut out, lo);
             put_u64(&mut out, n);
@@ -674,14 +674,14 @@ impl Bucket {
         let mut r = Rd(b);
         let mut table = Vec::new();
         for _ in 0..r.u64()? {
-            table.push(read_holders(&mut r)?);
+            table.push(read_bodies(&mut r)?);
         }
         let mut out: BTreeMap<u64, BTreeMap<(Kind, Stamp), Cell>> = BTreeMap::new();
         while !r.0.is_empty() {
             let (lo, n, kind, own) = (r.u64()?, r.u64()?, kind_of(r.u8()?)?, r.u8()? != 0);
             let (ts, stamp) = if own { (Some(r.ts()?), None) } else { (None, Some(r.stamp()?)) };
             let deaths = read_deaths(&mut r)?;
-            let holders = table.get(r.u64()? as usize).ok_or(Corrupt("held writes row: holders"))?;
+            let bodies = table.get(r.u64()? as usize).ok_or(Corrupt("held writes row: bodies"))?;
             if n > BUCKET {
                 return Err(Corrupt("held writes row: run"));
             }
@@ -692,7 +692,7 @@ impl Bucket {
                     (None, Some(ts)) => Stamp { ts, dot: Dot::new(src.clone(), ctr) },
                     (None, None) => return Err(Corrupt("held writes row: run")),
                 };
-                out.entry(ctr).or_default().insert((kind, s), Cell { deaths: deaths.clone(), holders: holders.clone() });
+                out.entry(ctr).or_default().insert((kind, s), Cell { deaths: deaths.clone(), bodies: bodies.clone() });
             }
         }
         Ok(Bucket(out))
@@ -910,7 +910,7 @@ impl<R: Rows> Held<R> {
         }
     }
 
-    /// When held write `w` died for a holder ending at `ends` (`None`: not held; `Some(None)`:
+    /// When held write `w` died for a body ending at `ends` (`None`: not held; `Some(None)`:
     /// not dead).
     pub fn held(&mut self, w: &Won, ends: End) -> Result<Option<Option<Ts>>, R::Err> {
         let pos = pos_of(&w.path);
@@ -961,8 +961,8 @@ impl<R: Rows> Held<R> {
         if b.0.is_empty() { self.rows.del(&key) } else { self.rows.put(&key, &b.encode(&d.src)) }
     }
 
-    /// Notes a write going from `old` (its holders, deaths) to `new` in the bodies' dates: each
-    /// holder it dates counts at its death for the holder's end.
+    /// Notes a write going from `old` (its bodies, deaths) to `new` in the bodies' dates: each
+    /// body it dates counts at its death for the body's end.
     fn redate(&mut self, old: Option<&Cell>, new: Option<&Cell>) {
         for (c, sign) in [(old, -1), (new, 1)] {
             let Some(c) = c else { continue };
@@ -1273,7 +1273,7 @@ impl<R: Rows> Held<R> {
         Ok(out)
     }
 
-    /// When the write `kind` stamped `st` at point `pos` died for a holder ending
+    /// When the write `kind` stamped `st` at point `pos` died for a body ending
     /// at `min`, by the rows as they are (§4.8 When): the earliest `ts` among the writes lasting
     /// at least as long superseding it, which is the least stamp's (stamps order by `ts` first).
     fn point_death(&mut self, pos: &[Step], kind: Kind, st: &Stamp, min: End) -> Result<Option<Ts>, R::Err> {
@@ -1291,7 +1291,7 @@ impl<R: Rows> Held<R> {
         Ok(best)
     }
 
-    /// When the write `kind` stamped `st` on an element of bucket `pos` died for a holder ending
+    /// When the write `kind` stamped `st` on an element of bucket `pos` died for a body ending
     /// at `min`, `at`: the writes on that element: by those lasting at least as long (a text
     /// element's creation only by a delete beating the latest such undelete) and those above the
     /// sequence.
@@ -1312,7 +1312,7 @@ impl<R: Rows> Held<R> {
         Ok(best)
     }
 
-    /// The deaths of every write of bucket row `b` at `pos`, for each end among its holders
+    /// The deaths of every write of bucket row `b` at `pos`, for each end among its bodies
     /// (`plain`: for `EVERY` alone), by counter, kind and stamp.
     fn bucket_dates(&mut self, pos: &[Step], b: &Bucket, plain: bool) -> Result<Vec<(WriteKey, Deaths)>, R::Err> {
         let mut memos: BTreeMap<(bool, u64), Memo> = BTreeMap::new();
@@ -1338,7 +1338,7 @@ impl<R: Rows> Held<R> {
             if c.deaths == deaths {
                 continue;
             }
-            let new = Cell { deaths, holders: c.holders.clone() };
+            let new = Cell { deaths, bodies: c.bodies.clone() };
             self.redate(Some(c), Some(&new));
             b.set(ctr, kind, &st, Some(new));
         }
@@ -1487,7 +1487,7 @@ impl<R: Rows> Held<R> {
     /// The writes with an end body `b` holds alone, leaving: the writes they may revive (the
     /// writes whose plain death they may move), with those plain deaths before they leave.
     fn ending(&mut self, b: &Body, own: &Own) -> Result<Vec<(Moved, Plain)>, R::Err> {
-        let alone = |c: &Cell| c.life().is_some() && c.holders.iter().all(|h| h.body.c == b.c);
+        let alone = |c: &Cell| c.life().is_some() && c.bodies.iter().all(|h| h.body.c == b.c);
         let mut probes: BTreeSet<Moved> = BTreeSet::new();
         for (pos, kind, st, ..) in &own.points {
             if self.point(pos, *kind, st)?.is_some_and(|x| alone(&x.1)) {
@@ -1535,11 +1535,11 @@ impl<R: Rows> Held<R> {
             };
             let mut new = old.clone().unwrap_or_default();
             if join {
-                new.add(Holder { body: *body, wins });
+                new.add(InBody { body: *body, wins });
             } else {
-                new.holders.retain(|h| h.body.c != body.c);
+                new.bodies.retain(|h| h.body.c != body.c);
             }
-            let gone = new.holders.is_empty();
+            let gone = new.bodies.is_empty();
             if gone && old.is_none() {
                 continue;
             }
@@ -1596,11 +1596,11 @@ impl<R: Rows> Held<R> {
                 let old = bucket.get(*ctr, *kind, stamp).cloned();
                 let mut new = old.clone().unwrap_or_default();
                 if join {
-                    new.add(Holder { body: *body, wins: *wins });
+                    new.add(InBody { body: *body, wins: *wins });
                 } else {
-                    new.holders.retain(|h| h.body.c != body.c);
+                    new.bodies.retain(|h| h.body.c != body.c);
                 }
-                let gone = new.holders.is_empty();
+                let gone = new.bodies.is_empty();
                 let new_end = new.fit();
                 self.redate(old.as_ref(), Some(&new));
                 let (was, now) = (old.as_ref().map(Cell::life), (!gone).then(|| new.life()));
@@ -1669,7 +1669,7 @@ impl<R: Rows> Held<R> {
             deaths.push((e, self.point_death(pos, kind, st, e)?));
         }
         if deaths != c.deaths {
-            let new = Cell { deaths, holders: c.holders.clone() };
+            let new = Cell { deaths, bodies: c.bodies.clone() };
             self.redate(Some(c), Some(&new));
             self.put_cell(key, Some(new))?;
         }
@@ -1692,7 +1692,7 @@ impl<R: Rows> Held<R> {
     /// position at or below `s`'s, the greatest write stamped no later than `s` (every lower one
     /// is superseded by that one, which lasts as long, no later than by `s`); every write of a
     /// bucket there. None stamped before the `floor` of `s` lasting at least
-    /// to `life`: superseded by that reset, stamped before `s`, for every holder `s` counts for.
+    /// to `life`: superseded by that reset, stamped before `s`, for every body `s` counts for.
     /// So a reset reads only what came since the lasting reset before it.
     fn moved_by(&mut self, s: &Won, life: End, out: &mut BTreeSet<Moved>) -> Result<(), R::Err> {
         let pos = pos_of(&s.path);

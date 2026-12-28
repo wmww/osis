@@ -3,7 +3,7 @@
 //! fails the run it is in (`World::cap`). What a change costs by the things shared: `rotation`, `idle`.
 
 use crate::harness::Step::*;
-use crate::harness::history::{Gives, Holder, world_of};
+use crate::harness::history::{Gives, Grantee, world_of};
 use crate::harness::{World, fixture, grant, play};
 use osis_base::{Actor, Role, Tid};
 use osis_engine::flows::Lowering;
@@ -23,7 +23,7 @@ fn sharing() -> World {
             let (t, b) = (thing(&w, k), account(&w, 1));
             w.write(0, |e| e.grant(&t, b, &grant(Role::Admin))).unwrap();
         }
-        play(&mut w, &[New(0), Rotate(0, 0), Rotate(0, 2), Give(0, 0, Holder::Thing(2), Gives::Reads), Give(0, 2, Holder::Thing(0), Gives::Reads), Run]);
+        play(&mut w, &[New(0), Rotate(0, 0), Rotate(0, 2), Give(0, 0, Grantee::Thing(2), Gives::Reads), Give(0, 2, Grantee::Thing(0), Gives::Reads), Run]);
         // the first connection after first contact proves more than a later one
         opened_again(&mut w);
         w.cap = crate::harness::RULE_CAP;
@@ -60,7 +60,7 @@ fn fork(w: &mut World) {
 fn revoke(w: &mut World) {
     let keys = |w: &mut World| [0, 2].map(|k| { let t = thing(w, k); w.engine(0).current_keys(&t) });
     let before = keys(w);
-    play(w, &[Revoke(0, 0, Holder::Node(2)), Run]);
+    play(w, &[Revoke(0, 0, Grantee::Node(2)), Run]);
     let after = keys(w);
     assert!((0..2).all(|i| before[i].is_disjoint(&after[i])), "both rotated");
 }
@@ -79,7 +79,7 @@ type Change = (&'static str, fn(&mut World));
 /// Each made on what those before it left.
 const CHANGES: &[Change] = &[
     ("an edit", |w| play(w, &[Write(0, 0), Run])),
-    ("a grant", |w| play(w, &[Give(0, 0, Holder::Node(3), Gives::Reads), Run])),
+    ("a grant", |w| play(w, &[Give(0, 0, Grantee::Node(3), Gives::Reads), Run])),
     ("a revoke in a ring", revoke),
     ("a fork", fork),
 ];
@@ -106,12 +106,12 @@ fn writers_of_a_ring_that_meet_two_by_two_come_to_rest() {
     let (a, b, two) = (thing(&w, 0), thing(&w, 2), account(&w, 2));
     play(&mut w, &[Grant(0, 2, 2, Gives::Reads), Run]);
     w.write(0, |e| e.grant(&b, two, &grant(Role::Admin))).unwrap();
-    play(&mut w, &[Give(0, 0, Holder::Node(3), Gives::Reads), Give(0, 2, Holder::Node(3), Gives::Reads), Run]);
+    play(&mut w, &[Give(0, 0, Grantee::Node(3), Gives::Reads), Give(0, 2, Grantee::Node(3), Gives::Reads), Run]);
     let pairs = [(0, 1), (1, 2), (0, 2)];
     let apart = |but: Option<(usize, usize)>| pairs.iter().filter(|p| Some(**p) != but).map(|p| Partition(p.0, p.1)).chain((0..3).map(|i| Partition(i, 3))).collect::<Vec<_>>();
     play(&mut w, &apart(None));
     let before = w.engine(0).commit_ids().len();
-    play(&mut w, &[Revoke(1, 0, Holder::Node(3)), Revoke(2, 2, Holder::Node(3)), Rotate(0, 0), Rotate(0, 2)]);
+    play(&mut w, &[Revoke(1, 0, Grantee::Node(3)), Revoke(2, 2, Grantee::Node(3)), Rotate(0, 0), Rotate(0, 2)]);
     for p in pairs.into_iter().chain([pairs[0]]) {
         play(&mut w, &[Heal]);
         play(&mut w, &apart(Some(p)));

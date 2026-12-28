@@ -240,7 +240,7 @@ fn commands_run_through_the_daemon_plan_cli() {
     assert_eq!(ok(&["contact", "profile"]).trim(), acc.profile(&held).unwrap().unwrap().to_uri());
     assert_eq!(ok(&["contact", "add", &link, "--timeout", "60s"]).trim(), acc.thing().to_uri());
     ok(&["notifications"]);
-    // sharing, to a holder no other node holds, so a grant waits for nothing: this node's thing
+    // sharing, to an actor no other node holds, so a grant waits for nothing: this node's thing
     let x = s.node();
     ok(&["grant", &t, &x, "read"]);
     ok(&["set-role", &t, &x, "write"]);
@@ -462,7 +462,7 @@ fn commits_undo_redo_plan_cli_4() {
 #[test]
 fn sharing_commands_local_plan_cli_4() {
     let s = S::mem();
-    // minted with the account as admin, its one holder
+    // minted with the account as admin, its one actor
     let g = s.thing();
     let grants = s.ok(&["grants", &g]).out;
     let account = grants.strip_suffix(" admin\n").expect("the account alone").to_string();

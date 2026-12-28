@@ -189,7 +189,7 @@ impl Redemptions {
         match link {
             _ if self.pending.get(&k).is_some_and(|p| p.joined.is_some()) => return Ok(Waiting::Done),
             // a locator of a target held already adds its peers to the kept ones (spec/links.md §5): it
-            // may name a holder no other address reaches
+            // may name a node no other address reaches
             Link::Locator(l) if cx.engine.holds_by_strong(&k).local()? => {
                 if !l.peers.is_empty() && peers_kept(cx.engine, &k)? {
                     self.keep_peers(cx, k, &l.peers)?;

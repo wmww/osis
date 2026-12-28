@@ -64,13 +64,13 @@ impl Streams {
 
     /// `peer` (`None`: this node) as one of S's relay sources here: S's connections and this node.
     fn relay_source(&self, s: &Unit, peer: Option<ConnId>) -> RelaySource {
-        RelaySource { peer: peer.map(|c| c.0), of: self.holders.get(s).map_or(0, |h| h.len()) + 1 }
+        RelaySource { peer: peer.map(|c| c.0), of: self.sharing.get(s).map_or(0, |h| h.len()) + 1 }
     }
 
     /// Pushes a relay-only entry to every connection sharing S that runs, but `from`: one whose push does not
     /// fit is not pushed there (spec/sync-streams.md §2).
     fn pass_on(&mut self, ctx: &mut Ctx, from: Option<ConnId>, s: Unit, r: Relay) {
-        let to: Vec<ConnId> = self.holders.get(&s).into_iter().flat_map(BTreeMap::keys).copied().filter(|c| Some(*c) != from && ctx.shared.agreed(*c)).collect();
+        let to: Vec<ConnId> = self.sharing.get(&s).into_iter().flat_map(BTreeMap::keys).copied().filter(|c| Some(*c) != from && ctx.shared.agreed(*c)).collect();
         for c in to {
             if !ctx.shared.members(c).get(&s).is_some_and(|m| matches!(m.class, SourceClass::Reader | SourceClass::Store)) {
                 continue;

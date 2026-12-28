@@ -8,14 +8,14 @@ use crate::error::{Error, Result};
 use osis_base::CommitId;
 use osis_commit::CommitBlob;
 
-/// Bytes a holder spends per held part past its fragments (the part's and aspect's records, the
+/// Bytes a node spends per held part past its fragments (the part's and aspect's records, the
 /// header's aspect entry), as the compaction trigger weighs it (`part_weight`). Measured: about
-/// 2.3 KiB of RSS per part with one small write (release, x86-64). At 0 a holder of many small
+/// 2.3 KiB of RSS per part with one small write (release, x86-64). At 0 a node with many small
 /// parts waits for a snapshot as if they cost their bytes alone; at infinity every part
 /// triggers one.
 pub const PART_OVERHEAD: usize = 2048;
 
-/// A part of `bytes` with the per-part overhead a holder spends (`PART_OVERHEAD`), as the
+/// A part of `bytes` with the per-part overhead a node spends (`PART_OVERHEAD`), as the
 /// compaction trigger weighs it.
 pub(crate) fn part_weight(bytes: usize) -> usize {
     bytes.saturating_add(PART_OVERHEAD)

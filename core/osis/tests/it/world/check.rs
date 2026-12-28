@@ -35,7 +35,7 @@ impl World {
             let readers = self.judged(t);
             for (k, name) in ASPECTS.iter().enumerate() {
                 let reads: Vec<(usize, Option<i64>)> = readers.iter().map(|&i| (i, self.read(i, *t, k))).collect();
-                assert!(reads.windows(2).all(|p| p[0].1 == p[1].1), "convergence: holders of {t} read {name} unlike: {reads:?}");
+                assert!(reads.windows(2).all(|p| p[0].1 == p[1].1), "convergence: nodes holding {t} read {name} unlike: {reads:?}");
             }
         }
     }
@@ -67,7 +67,7 @@ impl World {
     }
 
     /// Promise `crdt-ops` (a register's set replaces what its writer read): a value some node
-    /// wrote over or removed after reading it is read by no holder once synced.
+    /// wrote over or removed after reading it is read by nobody once synced.
     // Of a forked thing neither this nor `standing_writes_arrive` holds: a side drops what the other
     // party wrote that its author had not seen (spec/validity.md §5), a write that stood among them.
     pub fn superseded_stays_gone(&self) {

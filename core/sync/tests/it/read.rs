@@ -1048,7 +1048,7 @@ fn a_missing_body_is_fetched_once_per_connection() {
 // spec/sync-judgement.md §4 (Dropped bodies: Asked by ID): a missing body is asked for by commit
 // ID from a source reading S though no stream shows an entry of it, once per connection however
 // often read settles, once more on each new one, never from a source keeping S in a blind store (it cannot
-// answer by ID), and no more once it stops counting missing. Fails without the ask (a holder
+// answer by ID), and no more once it stops counting missing. Fails without the ask (a node
 // whose own judgement logged nothing is never reached) or with it sent at each settle (a loop).
 #[test]
 fn a_missing_body_is_asked_for_by_id_once_per_connection() {
@@ -1409,7 +1409,7 @@ fn missing_body_keeps_out_an_entry_that_would_leave_at_once() {
 // spec/sync-judgement.md §3 (Per blob: as spare; one carrying a part counting as never received
 // here loses to none), §4 (Dropped bodies): a fetched entry that did not open stays beside the held entry it would lose to
 // while its part counts missing, so the fetch that brought it is not followed by a drop and a
-// fetch again (a revoked sync holder fetched and dropped its revoke's entry without end). Once
+// fetch again (a revoked actor of sync fetched and dropped its revoke's entry without end). Once
 // the part no longer counts missing it leaves as spare, its tombstone kept and nothing fetched.
 #[test]
 fn an_entry_giving_a_missing_part_stays_beside_the_one_it_loses_to() {
@@ -2433,7 +2433,7 @@ fn an_unjudgeable_entry_is_kept_then_judged() {
 // after what decides it last moved did): before S's first sync here ends, a peer's must-hold body
 // waits for a pass begun after its bodies last moved; its bodies read again unchanged move
 // nothing, so a pass begun before that read still ends the wait. Fails with every read of the
-// bodies counted as a move: a node cut off from S's other holders, whose wait ends only at
+// bodies counted as a move: a node cut off from the others sharing S, whose wait ends only at
 // `PASS_WAIT_MS`, then waits a pass more each time its bodies are read again; and with no pass
 // wanted for the wait.
 #[test]

@@ -92,10 +92,10 @@ fn witnessed() -> (World, Id) {
     (w, h)
 }
 
-/// A vouch by a holder of the role the class needs keeps the request: B's (admin) keeps the admin right; W's (write) only the
+/// A vouch by an actor of the role the class needs keeps the request: B's (admin) keeps the admin right; W's (write) only the
 /// write right, so H's admin delta stays.
 #[test]
-fn a_vouch_by_a_holder_of_the_class_keeps_a_request() {
+fn a_vouch_by_an_actor_of_the_class_keeps_a_request() {
     let rules = Rules::spec();
     let (w, h) = witnessed();
     for trust in [vec![], vec![w.commits.len() - 2]] {

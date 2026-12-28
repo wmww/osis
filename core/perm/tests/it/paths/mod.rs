@@ -172,7 +172,7 @@ pub fn input(w: &World, v: &View) -> Input {
             ids.insert(i, WriteId(cid(c as u64), n as u32));
             let k = &w.commits[i];
             let kind = match &k.kind {
-                Kind::Grant { holder: actor, role: r, frontier, may_grant } => {
+                Kind::Grant { actor, role: r, frontier, may_grant } => {
                     let value = role(*r).map(|v| Grant { role: v, may_grant: *may_grant, floor: None });
                     let frontier = (!w.unlisted.contains(&i)).then(|| Frontier::new(frontier.iter().map(|&j| model_cid(w, j))));
                     PartKind::Grant(GrantWrite { actor: self::actor(*actor), value, frontier })

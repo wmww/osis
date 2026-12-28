@@ -578,7 +578,7 @@ fn cut(h: &[Timed]) -> (Option<Frag>, Vec<(u64, Frag)>) {
     (lasting, expiring)
 }
 
-/// Snapshots cut (`cut`) against the history they are cut from: at every clock `t`, a holder of those snapshots alone
+/// Snapshots cut (`cut`) against the history they are cut from: at every clock `t`, one holding those snapshots alone
 /// (each expiring one dropped at its T) reads what the writer holding the history reads (from now: the current
 /// state, and every write that reads again when what superseded it ends); and a node holding the lasting snapshot
 /// and any of the expiring deltas reads as one holding those and the lasting deltas (§4.7 Snapshots: as without the
@@ -591,7 +591,7 @@ fn cut_reads_as_history(h: &[Timed], r: &mut Rng) -> Result<(), String> {
         let held_cut: Vec<Frag> = lasting.iter().cloned().chain(expiring.iter().filter(|e| e.0 > t).map(|e| e.1.clone())).collect();
         let (got, want) = (read(held(&held_cut, &|_| false)), read(state_at(h, t)));
         if got != want {
-            return Err(format!("at t {t}: the holder granted without history reads {got:?}, the history {want:?}"));
+            return Err(format!("at t {t}: the actor granted without history reads {got:?}, the history {want:?}"));
         }
     }
     for _ in 0..4 {
@@ -630,7 +630,7 @@ proptest! {
     #![proptest_config(ProptestConfig { cases: std::env::var("PROPTEST_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(64), .. ProptestConfig::default() })]
 
     /// spec/crdt.md §8 Values, spec/keys.md §11: snapshots cut as each
-    /// reads just before it ends give the holder granted without history what the history gives, at every clock.
+    /// reads just before it ends give the actor granted without history what the history gives, at every clock.
     #[test]
     fn cuts_read_as_history(seed in any::<u64>()) {
         let tys = cut_types();
@@ -655,7 +655,7 @@ enum Supersede {
     /// A part creating records superseded too, while no other held part writes into them: a removal of the
     /// superseder's entry, written where the part was dropped, leaves the part's entry live in the full join.
     Records,
-    /// A fall asks nothing again: a part dropped stays gone where a holder still has it.
+    /// A fall asks nothing again: a part dropped stays gone where a node still has it.
     NoAsk,
 }
 

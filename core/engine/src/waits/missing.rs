@@ -3,9 +3,9 @@
 //! moment it comes to have one (`Indexes::asks`, placed at the pass place, `Core::place`), until a
 //! complete pass of every unit read here carrying a thing it has a part on, begun after that,
 //! ends without them (none read: not before one is, `Ask::unread`). Then it is unanswered: sync
-//! asks no more, a part still fetched where a source's row shows it (that row, a holder
+//! asks no more, a part still fetched where a source's row shows it (that row, a source
 //! appearing, brings it back), and a content commit holding nothing else is forgotten as never
-//! received with its header (`Engine::forgettable`). So what counts missing with no holder costs
+//! received with its header (`Engine::forgettable`). So what counts missing with no source costs
 //! one pass of asking, and no mark of it outlives the commit.
 //!
 //! A writer's wait for a setting it knows of and does not hold (spec/history.md §3 Waiting for

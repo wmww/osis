@@ -810,19 +810,19 @@ impl World {
         self.write(i, |e| e.locator(&target, peers)).map(osis_blob::Link::Locator)
     }
 
-    /// Node `i` grants `holder` `grant` on `t`, shown `holder`'s role commits first where it holds none of them
+    /// Node `i` grants `actor` `grant` on `t`, shown `actor`'s role commits first where it holds none of them
     /// (spec/permissions.md §2.4: a granter holds the grantee's current keys).
-    pub fn grants(&mut self, i: usize, t: Tid, holder: Tid, grant: &osis_schema::core_types::Grant) -> osis_engine::Result<osis_engine::flows::Done> {
-        self.grants_with(i, t, holder, grant, osis_engine::flows::grants::History::All)
+    pub fn grants(&mut self, i: usize, t: Tid, actor: Tid, grant: &osis_schema::core_types::Grant) -> osis_engine::Result<osis_engine::flows::Done> {
+        self.grants_with(i, t, actor, grant, osis_engine::flows::grants::History::All)
     }
 
     /// `grants`, handing `history` of what was written before it.
-    pub fn grants_with(&mut self, i: usize, t: Tid, holder: Tid, grant: &osis_schema::core_types::Grant, history: osis_engine::flows::grants::History) -> osis_engine::Result<osis_engine::flows::Done> {
+    pub fn grants_with(&mut self, i: usize, t: Tid, actor: Tid, grant: &osis_schema::core_types::Grant, history: osis_engine::flows::grants::History) -> osis_engine::Result<osis_engine::flows::Done> {
         let pass = self.engine(i).open_pass();
-        if holder != Tid::PUBLIC && self.engine(i).current_keys(&holder).is_empty() {
-            let from = (0..self.len()).find(|&j| j != i && self.engine(j).closure_holds(&holder));
+        if actor != Tid::PUBLIC && self.engine(i).current_keys(&actor).is_empty() {
+            let from = (0..self.len()).find(|&j| j != i && self.engine(j).closure_holds(&actor));
             if let Some(j) = from {
-                let shown = self.engine(j).reached_shown(&holder)?;
+                let shown = self.engine(j).reached_shown(&actor)?;
                 for s in shown {
                     self.write(i, |e| e.take_shown(&s))?;
                 }
@@ -830,10 +830,10 @@ impl World {
         }
         let done = self.write(i, |e| {
             // only an actor is granted a role (spec/permissions.md §1.1): made one where node `i` may
-            if holder != Tid::PUBLIC && e.role_on(&holder) >= Some(osis_base::Role::Write) {
-                e.set_actor(&holder, true)?;
+            if actor != Tid::PUBLIC && e.role_on(&actor) >= Some(osis_base::Role::Write) {
+                e.set_actor(&actor, true)?;
             }
-            e.grant_with(&t, holder, grant, history)
+            e.grant_with(&t, actor, grant, history)
         });
         if !self.node_mut(i).node.engine().closed() {
             self.engine(i).close_pass(pass)?;
@@ -842,16 +842,16 @@ impl World {
     }
 
     /// `grants`, then the grantee is told (`tell`), as one handed a locator is (core tells no grantee).
-    pub fn told(&mut self, i: usize, t: Tid, holder: Tid, grant: &osis_schema::core_types::Grant) -> osis_engine::Result<osis_engine::flows::Done> {
-        let done = self.grants(i, t, holder, grant)?;
-        self.tell(i, t, holder);
+    pub fn told(&mut self, i: usize, t: Tid, actor: Tid, grant: &osis_schema::core_types::Grant) -> osis_engine::Result<osis_engine::flows::Done> {
+        let done = self.grants(i, t, actor, grant)?;
+        self.tell(i, t, actor);
         Ok(done)
     }
 
-    /// Node `i` tells `holder` of its role on `t`: each node acting for `holder` (or whose node
+    /// Node `i` tells `actor` of its role on `t`: each node acting for `actor` (or whose node
     /// thing it is) redeems node `i`'s locator of `t`.
-    pub fn tell(&mut self, i: usize, t: Tid, holder: Tid) {
-        let to: Vec<usize> = (0..self.len()).filter(|&j| j != i && (self.node(j).account == Some(holder) || self.nodes[j].node.engine().tid() == holder)).collect();
+    pub fn tell(&mut self, i: usize, t: Tid, actor: Tid) {
+        let to: Vec<usize> = (0..self.len()).filter(|&j| j != i && (self.node(j).account == Some(actor) || self.nodes[j].node.engine().tid() == actor)).collect();
         if !to.is_empty()
             && let Some(link) = self.locator(i, t)
         {
@@ -1487,7 +1487,7 @@ impl World {
             let waiting: Vec<String> = self.engine(*j).pending().into_iter().map(|(c, r)| format!("{c:?} {r:?}: {}", self.engine(*j).describe_commit(&c).unwrap_or_default())).collect();
             format!("{b:?}; pending at node {j}:\n  {}", waiting.join("\n  "))
         }).unwrap_or_default();
-        assert!(stalled.is_empty(), "commits waiting at quiet for a blob in reach (node, holder, S and whether caught up there, blob): {stalled:?}\nthe first: {first}");
+        assert!(stalled.is_empty(), "commits waiting at quiet for a blob in reach (node, who has it, S and whether caught up there, blob): {stalled:?}\nthe first: {first}");
     }
 
     /// Moves the clock by `ms` (tests about time only) and runs every wake up to then.
@@ -1710,8 +1710,8 @@ fn make_account(e: &mut Engine) -> osis_engine::Result<(Tid, Tid)> {
     let mut m = osis_engine::Mutation::new();
     let a = e.new_actor_in(&mut m, node);
     let profile = e.new_actor_in(&mut m, a);
-    for (holder, t) in [(node, a), (a, profile)] {
-        history::strong_in(&mut m, holder, t, true)?;
+    for (actor, t) in [(node, a), (a, profile)] {
+        history::strong_in(&mut m, actor, t, true)?;
     }
     m.set(node, &ct::SETTINGS, &osis_base::Weak(a))?;
     e.commit(m)?;
@@ -1784,19 +1784,19 @@ pub enum Step {
     /// The network's faults from now on.
     /// The differential's writes (`history`), each by node i: mints a thing with its account as admin
     /// (`New`) or with thing k as admin (`NewIn`), a value written, held by a strong from where it
-    /// was made; writes thing k; gives a holder a role on thing k (`Give`: nothing more);
+    /// was made; writes thing k; gives an actor a role on thing k (`Give`: nothing more);
     /// `Grant`, a rule test's shorthand: gives node j's account the role and node j holds the
-    /// thing from its account; lowers a holder to a role; revokes a holder (`Revoke`); rotates thing k's secrets; adds or removes a strong from its
+    /// thing from its account; lowers an actor to a role; revokes an actor (`Revoke`); rotates thing k's secrets; adds or removes a strong from its
     /// account (`None`) or from a thing to thing k; pairs a new node to its account (the next
     /// index); revokes node j from its account (`Unpair`: erasing, notes/accounts.md
     /// Revoking; node j acts for no account from then on).
     New(usize),
     NewIn(usize, usize),
     Write(usize, usize),
-    Give(usize, usize, history::Holder, history::Gives),
+    Give(usize, usize, history::Grantee, history::Gives),
     Grant(usize, usize, usize, history::Gives),
-    Lower(usize, usize, history::Holder, history::Gives),
-    Revoke(usize, usize, history::Holder),
+    Lower(usize, usize, history::Grantee, history::Gives),
+    Revoke(usize, usize, history::Grantee),
     Rotate(usize, usize),
     Strong(usize, Option<usize>, usize),
     Unstrong(usize, Option<usize>, usize),
@@ -1810,7 +1810,7 @@ pub mod script {
     pub use super::DiskFault::*;
     pub use super::Step::*;
     pub use super::history::Gives::*;
-    pub use super::history::Holder;
+    pub use super::history::Grantee;
     pub use super::lies::Lie::*;
 }
 

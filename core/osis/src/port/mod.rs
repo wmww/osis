@@ -64,7 +64,7 @@ pub mod method {
     pub const LOCATOR: u64 = 23;
     /// `[tid, query] -> page` (`backlinks`)
     pub const BACKLINKS: u64 = 5;
-    /// `[holder, tid] -> bool` (`holds`)
+    /// `[by, tid] -> bool` (`holds`)
     pub const HOLDS: u64 = 25;
     /// `[] -> [tid*]` (`retained_copies`)
     pub const RETAINED_COPIES: u64 = 26;

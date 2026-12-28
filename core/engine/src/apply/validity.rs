@@ -27,7 +27,7 @@ fn typed(v: &Value, name: &str) -> Option<Value> {
 }
 
 /// The grant a `roles.0` value reads as: `None` when it is not one, which makes the delta bad by
-/// itself (`check_holders_parts`).
+/// itself (`check_grants`).
 pub(crate) fn grant_of(v: &Value) -> Option<Grant> {
     Some(perm_grant(&ct::Grant::from_value(&typed(v, "grant")?).ok()?))
 }
@@ -53,9 +53,9 @@ pub(crate) fn grant_ak(ak: &str) -> bool {
     ak == "roles.0"
 }
 
-/// The holder a `roles.0` entry key names: a weak a thing, a `signing_key` value a key
-/// (spec/data-model.md §9); `None`: no holder (bad input as a created entry's key).
-pub(crate) fn holder_of(k: &Value) -> Option<Actor> {
+/// The actor a `roles.0` entry key names: a weak a thing, a `signing_key` value a key
+/// (spec/data-model.md §9); `None`: no actor (bad input as a created entry's key).
+pub(crate) fn actor_of(k: &Value) -> Option<Actor> {
     <Actor as osis_schema::Codec>::from_value(k).ok()
 }
 
@@ -90,9 +90,9 @@ fn entries(f: &Fragment) -> Vec<(Dot, Option<Value>, Option<Fragment>)> {
     m.entries().map(|(d, _, k, f)| (d.clone(), k.cloned(), f.cloned())).collect()
 }
 
-/// A grant aspect's entry as perm's adaptation reads it: dot, the holder its key names (`None`:
-/// a key naming no holder), and the grant its fragment reads (`None`: no fragment, an entry
-/// reset; a fragment reading no grant is bad input, `check_holders_parts`).
+/// A grant aspect's entry as perm's adaptation reads it: dot, the actor its key names (`None`:
+/// a key naming no actor), and the grant its fragment reads (`None`: no fragment, an entry
+/// reset; a fragment reading no grant is bad input, `check_grants`).
 pub(crate) type Entry = (Dot, Option<Actor>, Option<Grant>);
 
 /// What perm's adaptation reads of a role commit's held `roles.0` parts, by part index: a
@@ -115,10 +115,10 @@ impl PermParts {
             }
             let es = entries(d.fragment())
                 .into_iter()
-                // a removal record keyed by no holder acts on no holder's entry (spec/crdt.md §5.6)
-                .filter(|(_, k, x)| x.is_some() || k.as_ref().is_none_or(|k| holder_of(k).is_some()))
+                // a removal record keyed by no actor acts on no actor's entry (spec/crdt.md §5.6)
+                .filter(|(_, k, x)| x.is_some() || k.as_ref().is_none_or(|k| actor_of(k).is_some()))
                 .filter_map(|(d, k, x)| {
-                    let m = k.as_ref().and_then(holder_of);
+                    let m = k.as_ref().and_then(actor_of);
                     let grant = match x {
                         Some(x) => {
                             let v = x.read()?;
@@ -164,21 +164,21 @@ fn grant_ops(target: &Tid, retains: &[Actor], es: &[Entry], own: Option<&Owned>)
 
 /// A `roles.0` delta writing inside an entry it did not create is
 /// bad input (a grant change is remove + put, spec/permissions.md §2.1), and so is one holding a
-/// value that is no well-formed grant for its holder, or an entry it creates keyed by no holder
+/// value that is no well-formed grant for its actor, or an entry it creates keyed by no actor
 /// (spec/data-model.md §9), or doing otherwise than its header says (spec/commits.md §2): judged from the
 /// delta and its header alone, the one judgment of a grant's shape; perm never sees another.
-pub(crate) fn check_holders_parts(h: &Header, id: &CommitId, parts: &[(usize, Decoded)]) -> Result<()> {
+pub(crate) fn check_grants(h: &Header, id: &CommitId, parts: &[(usize, Decoded)]) -> Result<()> {
     for (ai, d) in parts {
         let Some(a) = h.aspects.get(*ai) else { continue };
         if !grant_ak(a.ak.as_str()) {
             continue;
         }
         let es = entries(d.fragment());
-        if es.iter().any(|(_, k, f)| f.as_ref().is_some_and(|f| f.read().as_ref().and_then(grant_of).is_none_or(|_| !k.as_ref().and_then(holder_of).is_some_and(|m| names_keys(&m, f))))) {
+        if es.iter().any(|(_, k, f)| f.as_ref().is_some_and(|f| f.read().as_ref().and_then(grant_of).is_none_or(|_| !k.as_ref().and_then(actor_of).is_some_and(|m| names_keys(&m, f))))) {
             return Err(Error::BadInput("a grant aspect's value that is no well-formed grant for it"));
         }
-        if es.iter().any(|(_, k, f)| f.is_some() && k.as_ref().is_none_or(|k| holder_of(k).is_none())) {
-            return Err(Error::BadInput("a grant aspect's entry keyed by no holder"));
+        if es.iter().any(|(_, k, f)| f.is_some() && k.as_ref().is_none_or(|k| actor_of(k).is_none())) {
+            return Err(Error::BadInput("a grant aspect's entry keyed by no actor"));
         }
         if h.kind.has_own_writes() {
             let own = Owned::of(h, id, *ai);
@@ -187,7 +187,7 @@ pub(crate) fn check_holders_parts(h: &Header, id: &CommitId, parts: &[(usize, De
             }
         }
         let Some(head) = &h.role else { continue };
-        let of = |put: bool| -> BTreeSet<Actor> { es.iter().filter(|e| e.2.is_some() == put).filter_map(|e| holder_of(e.1.as_ref()?)).collect() };
+        let of = |put: bool| -> BTreeSet<Actor> { es.iter().filter(|e| e.2.is_some() == put).filter_map(|e| actor_of(e.1.as_ref()?)).collect() };
         let (put, reset) = (of(true), of(false));
         if head.retains.iter().any(|a| put.contains(a) || !reset.contains(a)) {
             return Err(Error::BadInput("a revoke said to retain that the grant writes do not make"));
@@ -328,7 +328,7 @@ pub(crate) fn hops_to(mint: &BTreeMap<Tid, Actor>, key: KeyActorId, author: Tid,
     osis_perm::paths::hops(&|t| mint.get(t).copied(), key, author, path, marks, on, None, false)
 }
 
-/// The record chains of `members` (`record` the records read), each record's holder: what a
+/// The record chains of `members` (`record` the records read), each record's actor: what a
 /// path's descents and record grants read, a record's key included.
 pub(crate) fn chains(members: impl IntoIterator<Item = Tid>, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> BTreeMap<Tid, Actor> {
     let mut mint: BTreeMap<Tid, Actor> = BTreeMap::new();
@@ -846,9 +846,9 @@ pub(crate) fn lists(core: &State, actor: &Actor, target: &Tid, new: Option<Grant
     new.is_none_or(|g| g.role < Role::Admin && core.timelines().get(target).is_some_and(|tl| tl.takes_from(actor, target, new)))
 }
 
-/// The grant writes of a role commit's parts `(thing, ak, fragment)`, each `(target, holder, new
+/// The grant writes of a role commit's parts `(thing, ak, fragment)`, each `(target, actor, new
 /// grant)` once (`None`: revoked): a change is a reset and a put of one entry, the put the
-/// holder's new grant.
+/// actor's new grant.
 pub(crate) fn grant_writes<'f>(parts: impl IntoIterator<Item = (Tid, &'f Ak, &'f Fragment)>) -> Vec<(Tid, Actor, Option<Grant>)> {
     let mut changed: Vec<(Tid, Actor, Option<Grant>)> = Vec::new();
     for (t, ak, f) in parts {
@@ -857,11 +857,11 @@ pub(crate) fn grant_writes<'f>(parts: impl IntoIterator<Item = (Tid, &'f Ak, &'f
         }
         // (a reset is written at its actor's key, spec/permissions.md §2.1)
         for (_, k, frag) in entries(f) {
-            let Some(m) = k.as_ref().and_then(holder_of) else { continue };
+            let Some(m) = k.as_ref().and_then(actor_of) else { continue };
             changed.push((t, m, frag.and_then(|f| f.read()).as_ref().and_then(grant_of)));
         }
     }
-    // a change is remove + put of one entry: the put is the holder's new grant
+    // a change is remove + put of one entry: the put is the actor's new grant
     let mut net: BTreeMap<(Tid, Actor), Option<Grant>> = BTreeMap::new();
     for (t, m, e) in changed {
         let slot = net.entry((t, m)).or_insert(None);
@@ -872,7 +872,7 @@ pub(crate) fn grant_writes<'f>(parts: impl IntoIterator<Item = (Tid, &'f Ak, &'f
     net.into_iter().map(|((t, m), e)| (t, m, e)).collect()
 }
 
-/// Whether grant writes `writes` (holder, new grant) on `t` would leave it, holding an admin
+/// Whether grant writes `writes` (actor, new grant) on `t` would leave it, holding an admin
 /// grant now, its record grant included while it stands, with none (notes/api.md, The last admin).
 /// Reads `t`'s own grants alone: an audit a write makes drops none of the writes its writer holds (its
 /// frontier lists them, `Engine::lowering_frontier`), so it leaves no other thing so at the writer.

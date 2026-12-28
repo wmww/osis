@@ -350,7 +350,7 @@ fn what_names_a_revoke_made_by_one_revoked_before() {
     assert_eq!((w.role(6, "M", "#4"), w.nodes[6].engine.syncs_permissions(&m)), (None, true));
 }
 
-// A revoke by one revoked before it, unheard, is held and stands again once that one's revoke falls: at a holder and at a
+// A revoke by one revoked before it, unheard, is held and stands again once that one's revoke falls: at a node holding it and at a
 // blind store alike.
 #[test]
 fn a_revoke_stands_again_once_its_authors_falls() {
@@ -401,7 +401,7 @@ fn both_sides_of_a_fork_log_the_same() {
 }
 
 // spec/history.md §11: two admins destroy a thing, neither having heard the other. The later destruction, come after the
-// first, stands once the first falls, at a holder and at who has the permissions unit alone; so does any role commit
+// first, stands once the first falls, at a node holding the thing and at who has the permissions unit alone; so does any role commit
 // stamped after a destruction.
 #[test]
 fn a_second_destruction_stands_once_the_first_falls() {

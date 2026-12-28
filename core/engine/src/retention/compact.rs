@@ -1,9 +1,9 @@
 //! The compaction trigger (spec/sync-compaction.md §1 trigger), one for durable and ephemeral aspects: a
 //! node that may write a content aspect writes a snapshot of it once the bodies it holds of it
 //! that the snapshot would drop, two at least, cost more than `FACTOR` times the snapshot. What a
-//! body costs is what dropping it frees, what holders and peers pay for it: its deltas' bytes,
+//! body costs is what dropping it frees, what the nodes holding it and peers pay for it: its deltas' bytes,
 //! the pages they link, the tree blobs its values link that no live state links (`body_bytes`,
-//! `freed_under`), `PART_OVERHEAD` per part (`apply::memory::part_weight`, what a holder
+//! `freed_under`), `PART_OVERHEAD` per part (`apply::memory::part_weight`, what a node
 //! spends per part) and `ENTRY_CHARGE`. Bodies kept by history (a replaced one in history, the
 //! live ones there, spec/history.md §3) are not counted: no snapshot drops them; nor are bodies a
 //! held snapshot already covers (`covered_already`): they drop without a new one.
@@ -379,7 +379,7 @@ fn candidates(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, me: Tid) -> Result<Vec<Candid
 /// (node-sync's covered drops, the compaction agreement: `bounds::valid_snapshot_held`,
 /// `retention::own_kept_under`, `snapshot::drops_under`), so that it goes whether or not this
 /// node writes one: a new snapshot frees nothing by it, and counting it would make the trigger
-/// turn on whether a redundant body (a stale copy, a lagging holder's) passed through before
+/// turn on whether a redundant body (a stale copy, a lagging node's) passed through before
 /// its drop. A live own body under another node's snapshot stays (spec/sync-compaction.md §1 own bodies),
 /// so it counts.
 fn covered_already(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<bool> {

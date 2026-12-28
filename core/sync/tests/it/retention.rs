@@ -1,5 +1,5 @@
 //! Retention across nodes (spec/history.md §4 Keep bound): a body in history leaves no node by
-//! compaction, and right holders delete it at a node keeping S in a blind store only `MAX_DRIFT` after it
+//! compaction, and nodes that may purge it delete it at a node keeping S in a blind store only `MAX_DRIFT` after it
 //! left history. Node 0 (admin) keeps thing 0's value an hour after replaced; node 1's account
 //! syncs it (kept in a blind store), node 2's reads.
 
@@ -64,7 +64,7 @@ fn a_covered_body_in_history_stays_everywhere() {
     assert!(!entries_of(&mut w, 1, &s, &one).is_empty(), "node 1 lost a body in history");
 }
 
-// spec/history.md §4 (unread delete margin): right holders do not delete a body at a peer keeping
+// spec/history.md §4 (unread delete margin): nodes that may purge a body do not delete it at a peer keeping
 // it unread before `MAX_DRIFT` past its leaving history, on their clock. Past the hour (out of
 // history) and within the margin, node 1 still holds it, while the writer and the reader, whose
 // own entries follow the keep bound alone, dropped theirs.

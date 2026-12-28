@@ -52,7 +52,7 @@ pub fn tiny(i: u64, n: usize) -> World {
 }
 
 /// One commit of a small world: a random author, `ts` in 1..=n, one part or (one in four) two
-/// or three on distinct holders other than the author, each from `part` with its own list; on A,
+/// or three on distinct actors other than the author, each from `part` with its own list; on A,
 /// or (`t1`, one in three) on T1 through [A] (A's record grant giving admin).
 fn tiny_commit(w: &mut World, rng: &mut Rng, n: usize, t1: bool, part: impl Fn(Thing, &mut Rng) -> Kind) {
     let parties = [H, B, N5, Z, N6];
@@ -61,14 +61,14 @@ fn tiny_commit(w: &mut World, rng: &mut Rng, n: usize, t1: bool, part: impl Fn(T
     let ts = 1 + rng.below(n) as u32;
     let k = if rng.below(4) == 0 { 2 + rng.below(2) } else { 1 };
     let mut parts: Vec<Kind> = vec![];
-    let mut holders = vec![];
+    let mut actors = vec![];
     for _ in 0..k {
         let h = parties[rng.below(5)];
         let list: Vec<Id> = (0..w.commits.len()).filter(|_| rng.below(2) == 0).collect();
         let kind = part(h, rng);
         // the author's own grant on A is a self-revoke (applying only where it lowers)
-        if !holders.contains(&h) {
-            holders.push(h);
+        if !actors.contains(&h) {
+            actors.push(h);
             parts.push(kind.listing(list.iter().collect()));
         }
     }
@@ -106,7 +106,7 @@ pub fn tiny_flags(i: u64, n: usize) -> World {
 /// A small world of a thing detached from its folder (spec/permissions.md §1.4 Path,
 /// Direct mark): T1 minted with admin A, A with admin H, so H is T1's mint ancestor two record grants up. `n` commits by
 /// a random party at a random `ts`, one in five on A (granting or revoking a party's admin there,
-/// so it reaches T1 through [A]), else on T1: content, or setting a random holder's grant (A's is
+/// so it reaches T1 through [A]), else on T1: content, or setting a random actor's grant (A's is
 /// T1's record grant, a third of the time: revoking it detaches T1) to admin or none (half the time),
 /// listing each earlier write with probability one half. Each commit on T1 states, for H: the
 /// descent [], the descent through [A], [] with its hop marked direct (H's direct grant), or one in
@@ -170,7 +170,7 @@ pub fn tiny_detached(i: u64, n: usize) -> World {
 /// the worlds open with H granting RK admin on A at 1, half with B granting RK admin on B (a
 /// node's second key), a quarter with N5 granting TK write on N5; a key signs as A, as the party
 /// the opening grants it on, or as any party, a third each. Content one in five, else one part or (one in four) two or three on
-/// distinct holders: a key's grant (one in three: admin, write or read, with or
+/// distinct actors: a key's grant (one in three: admin, write or read, with or
 /// without the flag, or none; a key lowering its own among them), A's (one in six off A), else a
 /// party's (admin, write, read or none), listing each earlier
 /// write with probability one half. Pairing is a grant to a node root, revoke the ordinary
@@ -215,7 +215,7 @@ pub fn tiny_keys(i: u64, n: usize) -> World {
         }
         let m = if rng.below(4) == 0 { 2 + rng.below(2) } else { 1 };
         let mut parts: Vec<Kind> = vec![];
-        let mut holders = vec![];
+        let mut actors = vec![];
         for _ in 0..m {
             let list: Vec<Id> = (0..w.commits.len()).filter(|_| rng.below(2) == 0).collect();
             let (h, kind) = if rng.below(3) == 0 {
@@ -236,8 +236,8 @@ pub fn tiny_keys(i: u64, n: usize) -> World {
                     _ => Kind::set(h, Role::None),
                 })
             };
-            if h != s && h != on && !holders.contains(&h) {
-                holders.push(h);
+            if h != s && h != on && !actors.contains(&h) {
+                actors.push(h);
                 parts.push(kind.listing(list.iter().collect()));
             }
         }
@@ -317,10 +317,10 @@ pub fn tiny_trace(w: &World) -> String {
         let by = if c.key == own_key(c.author) { String::new() } else { format!(" by {}", name(&c.key)) };
         // the thing written and the path, where it is not A by the direct grant
         let at = if c.on == A && c.path.is_empty() { String::new() } else { format!(" on {} via {:?}", name(&c.on), c.path.iter().map(name).collect::<Vec<_>>()) };
-        if let Kind::Grant { holder, role, frontier, may_grant } = &c.kind {
+        if let Kind::Grant { actor, role, frontier, may_grant } = &c.kind {
             let what = format!("{role:?}{}", if *may_grant { " may grant" } else { "" });
             let part = if w.parts(c.cid) > 1 { format!(" (commit {})", c.cid) } else { String::new() };
-            s += &format!("  {i}: {}{by} ts {}{part}{at}: {} := {what} listing {:?}\n", name(&c.author), c.ts, name(holder), frontier.iter().collect::<Vec<_>>());
+            s += &format!("  {i}: {}{by} ts {}{part}{at}: {} := {what} listing {:?}\n", name(&c.author), c.ts, name(actor), frontier.iter().collect::<Vec<_>>());
         } else if matches!(c.kind, Kind::Content) {
             s += &format!("  {i}: {}{by} ts {}{at}: content\n", name(&c.author), c.ts);
         } else {

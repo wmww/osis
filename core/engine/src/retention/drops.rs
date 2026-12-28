@@ -83,7 +83,7 @@ fn expiry_due(st: &State, c: &CommitId, m: &Meta, ai: usize) -> bool {
 /// - Purged, expired or past its bounds, or with its thing's destruction: `other_stands`.
 ///
 /// Inputs: held commits' validity and drops, the gone lists (moved only by purge requests every
-/// holder judges alike), the destructions, the setting timelines and the clock.
+/// node holding the thing judges alike), the destructions, the setting timelines and the clock.
 /// Each is a function of the held set, so nodes holding the same keep the same drops.
 fn stands(st: &State, c: &CommitId, m: &Meta, ai: usize, d: &Dropped) -> bool {
     if ai >= m.header.aspects.len() {

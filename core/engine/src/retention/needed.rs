@@ -93,7 +93,7 @@ impl Engine {
 /// When a thing outside the node closure is judged (the module doc).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Since {
-    /// Released, named holder by a thing released, or arrived with no pass in flight: in this
+    /// Released, named an actor by a thing released, or arrived with no pass in flight: in this
     /// transaction.
     Now,
     /// Arrived or lost a need at pass place `p` (`Core::place`): once no pass begun at or before
@@ -460,8 +460,8 @@ pub(crate) fn rooted(core: &State, t: &Tid) -> Option<Root> {
 /// (`refs::to`), those a
 /// pending commit it signed or whose first awaited record it is (`Indexes::pend_by`) writes on
 /// (a record only another part awaits is due once the commit pends on it), and, in the node
-/// closure, those a held commit on it has a part missing on and those a grant write on it names
-/// holder. The rule (`holding`) and the explainer (`Engine::why_kept`)
+/// closure, those a held commit on it has a part missing on and those a grant write on it names an
+/// actor. The rule (`holding`) and the explainer (`Engine::why_kept`)
 /// both read it.
 pub(crate) fn needs(j: &mut Judge<'_, '_>, t: &Tid) -> Result<Vec<(Tid, Need)>> {
     let core = j.st();

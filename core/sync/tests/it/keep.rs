@@ -1,4 +1,4 @@
-//! Keeping S in a blind store end to end, in a world of product nodes: what a revoked holder is served and drops,
+//! Keeping S in a blind store end to end, in a world of product nodes: what a revoked actor is served and drops,
 //! what a blind store serves a reader, and what waits for a clock.
 
 use crate::harness::World;
@@ -8,7 +8,7 @@ use osis_engine::sync::Holding;
 #[test]
 fn a_reader_moves_a_revoked_store_it_never_showed_its_step() {
     use crate::harness::Step::*;
-    use crate::harness::history::{Gives, Holder, world_of};
+    use crate::harness::history::{Gives, Grantee, world_of};
     let mut w = world_of(0, 3, 3);
     w.expect_lost(1);
     w.cap = crate::harness::WIDE_CAP;
@@ -19,7 +19,7 @@ fn a_reader_moves_a_revoked_store_it_never_showed_its_step() {
     assert_eq!(w.store(1).holding(&s), Some(Holding::Kept));
     assert!(!w.store(1).entries(&s).unwrap().is_empty(), "node 1 keeps S");
     w.partition(0, 1);
-    crate::harness::play(&mut w, &[Revoke(0, 0, Holder::Node(1)), Run]);
+    crate::harness::play(&mut w, &[Revoke(0, 0, Grantee::Node(1)), Run]);
     w.rejoin(1, 2);
     crate::harness::play(&mut w, &[Run]);
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
@@ -30,13 +30,13 @@ fn a_reader_moves_a_revoked_store_it_never_showed_its_step() {
 #[test]
 fn a_reader_moves_a_store_departed_before_it_kept_s_in_a_blind_store() {
     use crate::harness::Step::*;
-    use crate::harness::history::{Gives, Holder, world_of};
+    use crate::harness::history::{Gives, Grantee, world_of};
     let mut w = world_of(0, 2, 2);
     w.expect_lost(1);
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Run]);
     let t = w.history.things[0].0;
     let s = osis_blob::Unit::kept(t);
-    crate::harness::play(&mut w, &[Lower(0, 0, Holder::Node(1), Gives::Syncs), Revoke(0, 0, Holder::Node(1)), Run]);
+    crate::harness::play(&mut w, &[Lower(0, 0, Grantee::Node(1), Gives::Syncs), Revoke(0, 0, Grantee::Node(1)), Run]);
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
 }
 
@@ -63,7 +63,7 @@ fn an_attach_costs_its_size_only_toward_blind_stores_of_the_enclosing_bag() {
     use crate::harness::script::*;
     for k in [1, 4] {
         let mut w = crate::harness::history::world_of(0, 3, 3);
-        let mut steps = vec![Partition(1, 2), New(0), New(0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Reads), Grant(0, 1, 2, Reads), Rotate(0, 0), Give(0, 1, Holder::Thing(0), Reads)];
+        let mut steps = vec![Partition(1, 2), New(0), New(0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Reads), Grant(0, 1, 2, Reads), Rotate(0, 0), Give(0, 1, Grantee::Thing(0), Reads)];
         steps.extend(std::iter::repeat_n(Write(0, 1), k));
         steps.push(Run);
         crate::harness::play(&mut w, &steps);
@@ -96,7 +96,7 @@ fn a_blind_store_and_its_reader_judge_a_new_nodes_grant() {
     let (mut w, t, _) = crate::harness::history::three(Reads, 2);
     w.cap = crate::harness::WIDE_CAP;
     w.partition(0, 2);
-    crate::harness::play(&mut w, &[Pair(0), Partition(3, 2), Run, Give(3, 0, Holder::Public, Syncs), Run]);
+    crate::harness::play(&mut w, &[Pair(0), Partition(3, 2), Run, Give(3, 0, Grantee::Public, Syncs), Run]);
     for i in [0, 1, 2] {
         assert!(w.engine(i).grants(&t).contains_key(&osis_base::Actor::Thing(osis_base::Tid::PUBLIC)), "node {i} judges node 3's grant");
     }
@@ -110,7 +110,7 @@ fn a_reader_served_by_a_blind_store_alone_judges_a_closure_things_other_writers(
     use crate::harness::script::*;
     let mut w = crate::harness::history::world_of(0, 4, 4);
     w.cap = crate::harness::WIDE_CAP;
-    let steps = [New(0), New(0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Reads), Grant(0, 1, 2, Reads), Rotate(0, 0), Give(0, 1, Holder::Thing(0), Reads), Strong(0, Some(0), 1), Grant(0, 1, 3, Writes), Run, Partition(2, 0), Partition(2, 3), Pair(3), Partition(2, 4), Run, Write(4, 1), Run];
+    let steps = [New(0), New(0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Reads), Grant(0, 1, 2, Reads), Rotate(0, 0), Give(0, 1, Grantee::Thing(0), Reads), Strong(0, Some(0), 1), Grant(0, 1, 3, Writes), Run, Partition(2, 0), Partition(2, 3), Pair(3), Partition(2, 4), Run, Write(4, 1), Run];
     crate::harness::play(&mut w, &steps);
     let d = w.history.things[1].0;
     let want = crate::harness::history::reads(w.engine(4), &d).value;
@@ -122,9 +122,9 @@ fn a_reader_served_by_a_blind_store_alone_judges_a_closure_things_other_writers(
 // t, then rotates it again. Node 2 comes back and meets node 1 alone: it is never served the write, learns its
 // revoke and drops its copy.
 #[test]
-fn a_blind_store_serves_a_revoked_holder_its_revoke_alone() {
+fn a_blind_store_serves_a_revoked_actor_its_revoke_alone() {
     use crate::harness::Step::*;
-    use crate::harness::history::{Gives, Holder, world_of};
+    use crate::harness::history::{Gives, Grantee, world_of};
     let mut w = world_of(0, 3, 3);
     w.expect_lost(2);
     w.cap = crate::harness::WIDE_CAP;
@@ -136,7 +136,7 @@ fn a_blind_store_serves_a_revoked_holder_its_revoke_alone() {
     }
     w.partition(0, 2);
     w.partition(1, 2);
-    crate::harness::play(&mut w, &[Revoke(0, 0, Holder::Node(2)), Run]);
+    crate::harness::play(&mut w, &[Revoke(0, 0, Grantee::Node(2)), Run]);
     let c = w.set_value(0, t, "after").unwrap();
     w.run();
     let after: Vec<_> = w.engine(0).commit_blobs(&c).unwrap().iter().copied().filter(|b| w.store(1).entry(&s, b).unwrap().is_some()).collect();

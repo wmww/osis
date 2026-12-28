@@ -283,7 +283,7 @@ fn every(fam: &Family, r: &Rules) -> crate::Findings<String> {
                 starts.push((base, trust, roles));
             }
         }
-        let show = |x: &World| format!("{:?}", x.commits.iter().map(|c| match &c.kind { Kind::Grant { holder, role, frontier, .. } => (c.ts, c.author, *role, *holder, frontier.clone()), _ => unreachable!() }).collect::<Vec<_>>());
+        let show = |x: &World| format!("{:?}", x.commits.iter().map(|c| match &c.kind { Kind::Grant { actor, role, frontier, .. } => (c.ts, c.author, *role, *actor, frontier.clone()), _ => unreachable!() }).collect::<Vec<_>>());
         for (base, trust, roles) in starts {
         if outcome(&w, r, &held, &trust).0 != base {
             f.failed(vec!["still: trust in what stood moves the reading".into()], &format!("{trust:?} {}", show(&w)));

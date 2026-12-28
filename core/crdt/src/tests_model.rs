@@ -147,7 +147,7 @@ fn mread(m: &Option<MFrag>) -> Option<osis_base::Value> {
 
 /// What the crdt answers that the model has no counterpart for, on state `x` before joining
 /// delta `y` (spec/history.md §1): the piece at `y`'s positions joins into `x` unchanged, so
-/// `contains` is sound (exact for a sequence); an honest holder of `y`'s writes holds them with
+/// `contains` is sound (exact for a sequence); one honestly holding `y`'s writes holds them with
 /// `y`'s payloads (covering copies); `y`'s writes the piece supersedes are those the whole state
 /// does (the engine dates a body's deaths at its positions, `retention::bounds::deaths`).
 fn piece_laws(x: &Fragment, y: &Fragment, honest: bool) {
@@ -165,7 +165,7 @@ fn piece_laws(x: &Fragment, y: &Fragment, honest: bool) {
         let mut p = part.clone();
         p.remove_writes(&|d| ix.holds(d));
         p.join(y.clone());
-        assert_eq!(p, part, "an honest holder's copies are the body's");
+        assert_eq!(p, part, "an honest node's copies are the body's");
     }
 }
 

@@ -1,4 +1,4 @@
-//! A holder's close (spec/permissions.md §1.5 Close): its un-making (`Kind::Close`), a request
+//! An actor's close (spec/permissions.md §1.5 Close): its un-making (`Kind::Close`), a request
 //! destroying it (`Names::Destroy`), both closing parts, or its record's `expires`.
 //!
 //! Random worlds: authors P1..P3 (own keys), actors G1 (P1's) and G2 (P2's), targets A1 (P3's) and
@@ -64,8 +64,8 @@ pub fn close_world(i: u64) -> CWorld {
     };
     let roles = [Role::Admin, Role::Write, Role::None];
     // the start: P1..P3 on the actors, an actor on the other, the actors on A1
-    for (on, by, holders) in [(G1, P1, [P2, P3, G2]), (G2, P2, [P1, P3, G1]), (A1, P3, [G1, G2, P1])] {
-        for h in holders {
+    for (on, by, actors) in [(G1, P1, [P2, P3, G2]), (G2, P2, [P1, P3, G1]), (A1, P3, [G1, G2, P1])] {
+        for h in actors {
             let r = pick(&mut rng, &roles);
             if r > Role::None {
                 w.grant(by, next(), &[], on, h, r, &[]);
@@ -87,17 +87,17 @@ pub fn close_world(i: u64) -> CWorld {
             }
             4..=6 => {
                 let on = pick(&mut rng, &[G1, G2, A1, A2]);
-                let holder = pick(&mut rng, &[P1, P2, P3, G1, G2]);
-                w.grant(s, t, path, on, holder, pick(&mut rng, &roles), &f);
+                let actor = pick(&mut rng, &[P1, P2, P3, G1, G2]);
+                w.grant(s, t, path, on, actor, pick(&mut rng, &roles), &f);
             }
             7 | 8 => {
-                // an actor's mint admin revokes a holder, listing part of what came before
+                // an actor's mint admin revokes one of its actors, listing part of what came before
                 let (g, m) = pick(&mut rng, &[(G1, P1), (G2, P2)]);
                 let f: Vec<Id> = (0..w.commits.len()).filter(|_| rng.below(4) > 0).collect();
                 w.grant(m, t, &[], g, pick(&mut rng, &[P1, P2, P3, G1, G2]), Role::None, &f);
             }
             _ => {
-                // most often a holder on the actor closes it directly, whose grant may fall later
+                // most often one with a role on the actor closes it directly, whose grant may fall later
                 let (g, s, path) = if rng.below(3) > 0 { let (g, m) = pick(&mut rng, &[(G1, P2), (G1, P3), (G2, P1), (G2, P3)]); (g, m, &[][..]) } else { (pick(&mut rng, &MIDS), s, path) };
                 if rng.below(3) > 0 {
                     w.push(s, t, path, g, Kind::Close);
@@ -151,7 +151,7 @@ pub fn close_check(cw: &CWorld, rules: &Rules, st: &mut CStats) {
             fails.push(format!("after close: {e:?} holds {r:?} in the end"));
         }
     }
-    // final: the target's record holder grants the closed thing admin after everything
+    // final: the target's mint admin grants the closed thing admin after everything
     let last = w.commits.iter().map(|c| c.ts).max().unwrap_or(1) + 1;
     for (&g, _) in &closed {
         for &(m, x) in records().iter().filter(|e| e.1 != g && e.0 != g && !MIDS.contains(&e.0)) {
@@ -228,7 +228,7 @@ pub fn as_self_revokes(w: &World) -> Option<(World, View)> {
     }
     for &c in &cl {
         let (g, ts) = (w.commits[c].on, w.commits[c].ts);
-        let regrant = |i: Id| matches!(&w.commits[i].kind, Kind::Grant { holder, role, .. } if *holder == g && *role > Role::None);
+        let regrant = |i: Id| matches!(&w.commits[i].kind, Kind::Grant { actor, role, .. } if *actor == g && *role > Role::None);
         if (0..w.commits.len()).any(|i| w.commits[i].ts > ts && regrant(i)) {
             return None;
         }

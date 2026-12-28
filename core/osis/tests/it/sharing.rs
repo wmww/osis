@@ -74,9 +74,9 @@ fn a_key_actor_is_granted_by_its_text() {
 }
 
 // spec/keys.md §13 Retain: only a grant at read or above retains, so revoking a sync
-// holder (a relay, `chat relay`) is a plain revoke, whatever it or the thing's default says.
+// actor (a relay, `chat relay`) is a plain revoke, whatever it or the thing's default says.
 #[test]
-fn a_sync_holder_is_revoked_whatever_retain_says() {
+fn a_sync_actor_is_revoked_whatever_retain_says() {
     let (alice, bob) = alice_knows_bob();
     let b = bob.author();
     let g = alice.commit_with(|w| w.create_held()).unwrap();
@@ -88,11 +88,11 @@ fn a_sync_holder_is_revoked_whatever_retain_says() {
     }
 }
 
-// notes/api.md Sharing and roles (`holders`): a holder through an organization is listed with the organization
-// between, at the least role along the way, after the organization itself (nearest first); a holder
+// notes/api.md Sharing and roles (`actors`): an actor through an organization is listed with the organization
+// between, at the least role along the way, after the organization itself (nearest first); an actor
 // holding by two ways is listed once per way.
 #[test]
-fn holders_list_every_way_nearest_first() {
+fn actors_list_every_way_nearest_first() {
     let (alice, bob) = alice_knows_bob();
     let b = bob.author();
     let (g, org) = alice.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
@@ -112,8 +112,8 @@ fn holders_list_every_way_nearest_first() {
 }
 
 // notes/api.md Sharing and roles (`leave`): leaving while holding no role there writes nothing; this node,
-// an admin of the target, leaving for another holder is `Invalid` (that is `set_role`'s) and
-// writes nothing, a link's join of the same holder included; a holder's own leave ends its role
+// an admin of the target, leaving for another actor is `Invalid` (that is `set_role`'s) and
+// writes nothing, a link's join of the same actor included; an actor's own leave ends its role
 // at once, and a link it made goes on, no longer listed by it.
 #[test]
 fn leave_ends_only_own_ways_and_refuses_before_writing() {
@@ -263,7 +263,7 @@ fn a_thing_pending_on_a_fork_is_not_read() {
 // which he reaches through organization H, and his own thing O, and mints a thing with admin G. Carol, who reads
 // both G and O, and Alice, who reads G alone, each read what that commit wrote on what they read.
 #[test]
-fn the_owners_rule_one_write_through_different_holders_is_one_commit() {
+fn the_owners_rule_one_write_through_different_actors_is_one_commit() {
     let (alice, bob, carol) = (db(1), db(2), db(3));
     let all = [&alice, &bob, &carol];
     mesh(&all);
@@ -379,7 +379,7 @@ fn a_parents_reader_sees_no_grants_of_its_member_org() {
     mesh(&all);
     assert!(!bob.grants(m).unwrap().contains_key(&erin.author().into()), "Erin left M");
     assert!(carol.grants(m).unwrap().is_empty(), "no grants of M once Erin left");
-    assert!(carol.actors(g).unwrap().iter().all(|h| h.actor != erin.author()), "nor through G's holders");
+    assert!(carol.actors(g).unwrap().iter().all(|h| h.actor != erin.author()), "nor through G's actors");
     // once Carol reads M (the grants change on a thing M holds through, not on M), her watch on M's grants
     // hears its grants
     let t = bob.commit_with(|w| w.create_held()).unwrap();

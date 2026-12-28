@@ -1,5 +1,5 @@
 //! Retention (spec/history.md §1-§12; spec/crdt.md §4.7, §4.8, §8). Principle: every drop that
-//! is not expiry or purge is a right holder's valid covering snapshot; a node without
+//! is not expiry or purge is a valid covering snapshot by one who may purge; a node without
 //! write drops nothing on its own but expired content. Here: when a body was replaced, judged from
 //! the held set when asked (for keep-for-D, `bounds`), purge on replace (`replace`: the replacing writer's cover, covered
 //! bodies dropped at every node), expiry at T (the body kept as its leftover), purge requests
@@ -154,7 +154,7 @@ pub(crate) fn own_kept_under(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &
 /// field 12; spec/validity.md §1.7, Own cover). It stands on that revoke, which may fall (its
 /// author revoked by an admin that never received it), so only the node that wrote it drops a
 /// body under it (spec/history.md §5 Covered), whether or not the revoke is held yet: every other
-/// holder keeps what it held as before.
+/// node keeps what it held as before.
 pub(crate) fn others_own_cover(core: &State, s: &CommitId) -> bool {
     core.ix.commits.get(s).is_some_and(|m| m.view.own_cover && m.origin != crate::events::Origin::Local)
 }
@@ -176,7 +176,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     let Some(a) = m.header.aspects.get(ai).cloned() else { return Ok(false) };
     // a part judged invalid drops as invalid, whatever else asks (spec/history.md §10): it
     // stays at peers and comes back once valid. As covered, a memory one would be forgotten,
-    // and a holder judging it valid again would find it gone for good
+    // and a node judging it valid again would find it gone for good
     let why = if why == DropFor::Cover && goes_invalid(tx.core, c, &m, ai) { DropFor::Invalid } else { why };
     let invalid = why == DropFor::Invalid;
     // a bare leftover stays but past its expiry under a cover, or while invalid: then it gives
@@ -308,7 +308,7 @@ pub(crate) fn carries(core: &State, s: &CommitId, tid: &Tid, ak: &Ak) -> bool {
 }
 
 /// Whether held part `ai` of `m` goes once judged invalid (spec/history.md §10): any but a
-/// role commit's (the role timeline and the possible holders read every held grant write, of any
+/// role commit's (the role timeline and the possible writers read every held grant write, of any
 /// validity, spec/validity.md §1, spec/commits.md §4) and a part of this node's own commit (its user is told the write was
 /// refused and may write it again from it, an `own_write_invalid` notification). A memory part
 /// goes as a durable one: its commit stays known while an entry of it is (`forgettable`).
@@ -741,9 +741,9 @@ fn unstrip(tx: &mut Tx<'_>, c: &CommitId, ai: usize, kept: bool) -> Result<()> {
 /// was what covered it (a purge of the write that replaced it brings that write back to life), so
 /// `s` leaves those parts' covers, and a forgotten coverer's kept covers (`handed::unname`); a part
 /// no other cover carries is missing again by its drop verdict (`drops`), asked for and judged on
-/// arrival against the covers held then. The strips are made only by gone lists every holder
+/// arrival against the covers held then. The strips are made only by gone lists every node
 /// judges alike, so nodes given the purge before or after the drop meet once the body comes from
-/// any holder; with none, it is gone alike. Cost: per strip, the parts on the aspect.
+/// any node; with none, it is gone alike. Cost: per strip, the parts on the aspect.
 fn stripped_cover(tx: &mut Tx<'_>, s: &CommitId, tid: &Tid, ak: &Ak) -> Result<()> {
     let named: Vec<CommitId> = tx.core.ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten().map(|x| x.1).filter(|c| tx.core.ix.commits.get(c).and_then(|m| m.aspect(tid, ak).and_then(|ai| m.dropped(ai))).is_some_and(|d| d.covered_by.contains(s))).collect();
     for c in named {

@@ -3,7 +3,7 @@
 //! the API layer that names sides (tools/policy.py, the coherence rule).
 
 use crate::harness::Step::*;
-use crate::harness::history::{Gives, Holder, value_ak, world_of};
+use crate::harness::history::{Gives, Grantee, value_ak, world_of};
 use crate::harness::{World, grant};
 use crate::harness::bent::{hold, make};
 use crate::hostile::gives;
@@ -135,11 +135,11 @@ fn write_own(w: &mut World, i: usize, t: Tid, n: usize) -> osis_base::CommitId {
 // spec/sync-store.md §3 (every side's readings), §4 (a delete holds on every side its entry's stamp does): admins a
 // (node 0) and b (node 1) of T revoke each other apart; node 3 is a's account's second node, node 4 b's. Each
 // side's members then reach one another only through node 2, which keeps T in a blind store and comes to hold both
-// revokes in an order drawn per seed. Drawn too: whether a side revokes the store's holder once the store holds the
+// revokes in an order drawn per seed. Drawn too: whether a side revokes the store's account once the store holds the
 // fork, and which side's reader is cut off while its side rotates three times. Each side writes and rotates at
-// random throughout. Each reader of a side keeping the store's holder holds every write its side made after the
+// random throughout. Each reader of a side keeping the store's account holds every write its side made after the
 // fork and none of the other's; a delete b signs of every entry takes none of a's side's where that side keeps the
-// store's holder. Fails with the store judging by its own reading alone, or dropping a key spent on that alone.
+// store's account. Fails with the store judging by its own reading alone, or dropping a key spent on that alone.
 // Every history starts from one fork (`fork`), built once per process.
 // Seeds: OSIS_SYNC_START, OSIS_SYNC_SEEDS (default 0..4; 0..40 under OSIS_FULL=1).
 #[test]
@@ -152,7 +152,7 @@ fn a_store_serves_every_side_of_a_fork_plain() {
 /// Admin node `i` rotates T (thing 0) once: it gives a fresh actor read and revokes it.
 fn rotate_once(w: &mut World, i: usize) {
     let k = w.history.things.len();
-    crate::harness::play(w, &[New(i), Rotate(i, k), Give(i, 0, Holder::Thing(k), Gives::Reads), Revoke(i, 0, Holder::Thing(k)), Run]);
+    crate::harness::play(w, &[New(i), Rotate(i, k), Give(i, 0, Grantee::Thing(k), Gives::Reads), Revoke(i, 0, Grantee::Thing(k)), Run]);
 }
 
 /// The fork every history of `a_store_serves_every_side_of_a_fork_plain` starts from, built once
@@ -223,14 +223,14 @@ fn fork_store(seed: u64) {
     }
     w.run();
     act(&mut w, &mut made, &mut draw);
-    // the store holds the fork: one side revokes the store's holder
+    // the store holds the fork: one side revokes the store's account
     if let Some(c) = cut {
         for m in [0, 1, 3, 4] {
             w.rejoin(m, 2);
         }
         w.run();
-        let holder = w.node(2).account.unwrap();
-        w.write(c, |e| e.lower(&t, &Lowering { actor: holder.into(), new: None, retain: None })).unwrap();
+        let account = w.node(2).account.unwrap();
+        w.write(c, |e| e.lower(&t, &Lowering { actor: account.into(), new: None, retain: None })).unwrap();
         w.run();
     }
     // a side's reader three rotations behind its head
@@ -263,14 +263,14 @@ fn fork_store(seed: u64) {
             assert!(!w.engine(other).holds_commit(c), "seed {seed}: node {other} holds none of the other side's writes");
         }
     }
-    // b's side not served there where it revoked the store's holder
+    // b's side not served there where it revoked the store's account
     let Some(by) = w.engine(1).signs_as(&t) else { panic!("seed {seed}: b writes T on its side") };
     let entries = w.store(2).entries(&s).unwrap();
     let items: Vec<osis_blob::DeleteItem> = entries.iter().map(|e| osis_blob::DeleteItem::sign(&by.key, (*by.by).clone(), &s.name(), &[0; 32], e.blob, None)).collect();
     let mut st = w.store(2).clone();
     let e = w.engine(2);
     st.take_delete(&s, &items, &mut |d, stamp| e.deletes(&t, &d.by, stamp.map(|x| &*x.by))).unwrap();
-    // a's side revoked the store's holder: not served there, its entries protected by no side
+    // a's side revoked the store's account: not served there, its entries protected by no side
     if cut == Some(0) {
         return;
     }

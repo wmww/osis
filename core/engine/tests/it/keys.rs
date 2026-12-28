@@ -338,7 +338,7 @@ impl World {
         self.ears.opens_of(i, c)
     }
 
-    /// Whether node `i` opens commit `c` on `on` as any other holder seals it afresh now (spec/keys.md §10).
+    /// Whether node `i` opens commit `c` on `on` as any other node encrypts it afresh now (spec/keys.md §10).
     fn is_passed(&mut self, i: usize, on: &str, c: &CommitId) -> bool {
         let t = self.things[on];
         let mut opened = false;
@@ -1079,7 +1079,7 @@ fn record(t: &Tid, key: &osis_crypto::ReadKey, n: u64) -> (KeyId, ct::KeyRecord)
     (osis_keys::key_id(t, &r), r)
 }
 
-// §2 Freezing: a record of a derived key that is not the key its holders derive counts for nothing there. A writer of
+// §2 Freezing: a record of a derived key that is not the key its readers derive counts for nothing there. A writer of
 // `t` through its mint admin records a false one: `t` stays derived, and is written with no rotation.
 #[test]
 fn a_false_record_of_a_derived_key() {

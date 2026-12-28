@@ -700,7 +700,7 @@ fn a_watch_reads_as_its_acting_subscriber() {
 
 // notes/api.md Watching (a callback reads as its subscriber; followed grants per thing and
 // reader), spec/permissions.md §1.5 Close: an expiry that ends only an
-// acting thing's way to a thing (through `brief` and `grp`, a holder of the thing, at a node that
+// acting thing's way to a thing (through `brief` and `grp`, an actor on the thing, at a node that
 // reads both but administers neither, so no commit on either follows) is told to that
 // client's grants watch at its time. Invariant: the node's own watch hears nothing (its view did
 // not move). Differential: the client's last word equals its handle's read, which then differs

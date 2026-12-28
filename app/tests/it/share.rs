@@ -27,7 +27,7 @@ fn two_people() -> (Data, Data) {
 }
 
 /// `d` accepts `t`, granted to it: its home holds it (a node writes only what it holds,
-/// spec/sync-set.md §2 Writing), and a sync brings what it now reaches (`Osis::grant`: a told holder
+/// spec/sync-set.md §2 Writing), and a sync brings what it now reaches (`Osis::grant`: a told actor
 /// reaches the thing once it holds it).
 fn accept(d: &Data, other: &Data, t: osis::Tid) {
     let mut w = d.db.write();

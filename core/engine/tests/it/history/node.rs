@@ -801,7 +801,7 @@ impl<'a> Node<'a> {
     }
 
     /// The same on thing `t`.
-    pub fn role_on(&self, t: &str, who: impl Into<Holder>) -> Option<Role> {
-        self.peer.engine.grants(&self.thing(t)).get(&self.of.holder(&who.into()).into()).map(|g| g.role)
+    pub fn role_on(&self, t: &str, who: impl Into<Grantee>) -> Option<Role> {
+        self.peer.engine.grants(&self.thing(t)).get(&self.of.grantee(&who.into()).into()).map(|g| g.role)
     }
 }

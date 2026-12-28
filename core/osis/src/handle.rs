@@ -636,7 +636,7 @@ impl Osis {
         let life = self.inner.life.0.clone();
         drop(self);
         // what still holds it besides user handles (a callback, an engine call, a timer) ends,
-        // then the driver task (in place on a multi-thread runtime: the holder may need that
+        // then the driver task (in place on a multi-thread runtime: the task holding the lock may need that
         // worker's tasks)
         let (users, closed, _) = crate::net::blocking(|| *life.cv.wait_while(lock(&life.m), |(users, closed, driver)| *users == 0 && !(*closed && !*driver)).unwrap_or_else(|e| e.into_inner()));
         if !closed {
@@ -662,7 +662,7 @@ impl ReadOnly {
         self.inner.thin.get().map_or(self.inner.node, |t| t.node)
     }
 
-    /// The thing this handle writes as: the author of its writes (`Stamp::author`) and the holder
+    /// The thing this handle writes as: the author of its writes (`Stamp::author`) and the actor
     /// whose roles they use. On a node, its node root (`node()`); on a client with its own
     /// thing, that thing.
     pub fn author(&self) -> Tid {
@@ -705,8 +705,8 @@ impl ReadOnly {
                 eprintln!("world {l}");
             }
         }
-        let holder = &self.inner.dispatch.shared.holder;
-        *lock(holder) = Some(std::thread::current().id());
+        let locked_by = &self.inner.dispatch.shared.locked_by;
+        *lock(locked_by) = Some(std::thread::current().id());
         g.stepped = false;
         // a writer step: what it follows (`Dispatch::moved`) is judged at now
         let now = g.engine().wall();
@@ -740,7 +740,7 @@ impl ReadOnly {
             g.seq += 1;
             self.inner.dispatch.send(g.seq, Msg::Status);
         }
-        *lock(holder) = None;
+        *lock(locked_by) = None;
         drop(g);
         self.inner.dispatch.wake();
         if stepped {

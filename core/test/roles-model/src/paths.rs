@@ -9,7 +9,7 @@
 //!   grant writes on one target (`World::commit`) is one part per write, consecutive in key order.
 //! - **Hops.** Consecutive members are joined by descent (the record grants down the mint chain) where the
 //!   first is a mint ancestor of the second and the path does not mark the pair direct
-//!   (`World::push_marked`), else by their direct grant. A grant write whose path ends at the holder of the
+//!   (`World::push_marked`), else by their direct grant. A grant write whose path ends at the actor of the
 //!   grant it sets is a leave.
 //! - **What stands** is `loops`' to say, of what a node holds and trusts (`View`). `judge` reads content, copies
 //!   and purge rights from it.
@@ -28,11 +28,11 @@ pub type Things = BTreeSet<Thing>;
 pub enum Kind {
     Content,
     Grant {
-        holder: Thing,
+        actor: Thing,
         role: Role,
         frontier: Set,
-        /// The may-grant flag (notes/write-path.md §1 G1): its holder may add holders up to
-        /// its role. An admin grant lets its holder grant every role below admin whatever this says.
+        /// The may-grant flag (notes/write-path.md §1 G1): its actor may add actors up to
+        /// its role. An admin grant lets its actor grant every role below admin whatever this says.
         may_grant: bool,
     },
     /// `revoke` names a part of the revoke's commit: a vouch is keyed by commit ID
@@ -81,9 +81,9 @@ impl Kind {
     pub fn purge(author: Thing) -> Kind {
         Kind::Purge { names: Names::Author(author) }
     }
-    /// A grant write setting `holder`'s grant to `role`, listing nothing.
-    pub fn set(holder: Thing, role: Role) -> Kind {
-        Kind::Grant { holder, role, frontier: Set::new(), may_grant: false }
+    /// A grant write setting `actor`'s grant to `role`, listing nothing.
+    pub fn set(actor: Thing, role: Role) -> Kind {
+        Kind::Grant { actor, role, frontier: Set::new(), may_grant: false }
     }
     /// With the may-grant flag.
     pub fn may_grant(mut self) -> Kind {
@@ -114,7 +114,7 @@ pub struct Commit {
     rest: Vec<Grant>,
     /// The path names no thing twice.
     well: bool,
-    /// A grant write whose path ends at its holder: a self-revoke.
+    /// A grant write whose path ends at its actor: a self-revoke.
     leave: bool,
     /// The purge author: an index into [author, path..] (notes/write-path.md §1).
     pa: usize,
@@ -129,7 +129,7 @@ pub struct Commit {
     pub direct: Vec<usize>,
 }
 
-/// How a holder's close is read (spec/permissions.md §1.5 Close): its un-making or destruction, or its record's
+/// How an actor's close is read (spec/permissions.md §1.5 Close): its un-making or destruction, or its record's
 /// `expires`, after which every grant it holds gives nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Close {
@@ -139,7 +139,7 @@ pub enum Close {
     Rule,
     /// Control: a close ends no role.
     Off,
-    /// Control: a grant write on a closed holder's grant after the close gives again.
+    /// Control: a grant write on a closed actor's grant after the close gives again.
     NotFinal,
 }
 
@@ -227,19 +227,19 @@ impl World {
         // a thing acting as itself (signed as the thing written, nothing listed) states no grant:
         // its key hop alone
         let itself = path.is_empty() && on == author;
-        // the path's end decides the class: a grant write whose path ends at the holder is a
+        // the path's end decides the class: a grant write whose path ends at the actor is a
         // self-revoke, as is a write by a key on its own key hop, acting as its thing (K4); any
         // other ends at the thing written
-        let own_hop = matches!(&kind, Kind::Grant { holder, .. } if itself && *holder == key);
-        let leave = own_hop || matches!(&kind, Kind::Grant { holder, .. } if all.last() == Some(holder));
+        let own_hop = matches!(&kind, Kind::Grant { actor, .. } if itself && *actor == key);
+        let leave = own_hop || matches!(&kind, Kind::Grant { actor, .. } if all.last() == Some(actor));
         if !leave && !itself {
             all.push(on);
         }
         let marks_ok = direct.iter().all(|&k| k + 1 < all.len() && self.joins(all[k], all[k + 1]).len() >= 2);
-        // a grant write whose holder is its target is not applied (spec/permissions.md §1.1)
-        let to_itself = matches!(&kind, Kind::Grant { holder, .. } if *holder == on);
+        // a grant write whose actor is its target is not applied (spec/permissions.md §1.1)
+        let to_itself = matches!(&kind, Kind::Grant { actor, .. } if *actor == on);
         let well = all.iter().collect::<BTreeSet<_>>().len() == all.len() && marks_ok && !to_itself;
-        // a key lowering its own grant is the holder itself: its path has no hop (it rests on
+        // a key lowering its own grant is the actor itself: its path has no hop (it rests on
         // the hop it gives up alone, as a self-revoke does)
         let rest = if well && !own_hop { self.path_hops(key, &all, direct) } else { vec![] };
         let i = self.commits.len();
@@ -253,12 +253,12 @@ impl World {
         all.first().map(|&s| (key, s)).into_iter().chain(joined).collect()
     }
     /// One commit of several grant writes on `on` along one path (spec/commits.md §2;
-    /// notes/write-path.md W7). Its parts take effect in holder order, but the parts on an
-    /// grant the commit's stated path (author, members, `on`) rests on last, whatever the holders'
+    /// notes/write-path.md W7). Its parts take effect in actor order, but the parts on an
+    /// grant the commit's stated path (author, members, `on`) rests on last, whatever the actors'
     /// order: its final hop (a self-revoke of its last thing, as in a single-use link redemption),
     /// the record grant a descent ends with, or its key hop (a key revoking itself acting as its
     /// thing). Two
-    /// parts on one holder's grant are bad input, applying nowhere (the `roles.0` delta's map keys
+    /// parts on one actor's grant are bad input, applying nowhere (the `roles.0` delta's map keys
     /// would repeat: spec/data-model.md deterministic CBOR).
     pub fn commit(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, parts: Vec<Kind>) -> Vec<Id> {
         self.commit_marked(author, ts, path, on, parts, &[])
@@ -278,7 +278,7 @@ impl World {
         }
         let own = self.path_hops(key, &all, direct);
         parts.sort_by_key(|k| match k {
-            Kind::Grant { holder, .. } => (own.contains(&(*holder, on)), *holder),
+            Kind::Grant { actor, .. } => (own.contains(&(*actor, on)), *actor),
             _ => panic!("a commit of several parts carries grant writes"),
         });
         let ids: Vec<Id> = parts.into_iter().map(|k| self.put(key, author, ts, path, on, k, direct)).collect();
@@ -310,7 +310,7 @@ impl World {
     pub fn part_ids(&self, cid: Id) -> impl Iterator<Item = Id> + '_ {
         (0..self.commits.len()).filter(move |&i| self.commits[i].cid == cid)
     }
-    /// The mint admin of `t`: the holder of its record grant.
+    /// The mint admin of `t`: whom its record grant names.
     fn mint_of(&self, t: Thing) -> Option<Thing> {
         self.records.iter().find(|e| e.1 == t).map(|e| e.0)
     }
@@ -413,13 +413,13 @@ impl World {
     pub fn purge_author(&self, i: Id) -> Thing {
         self.chain(i).get(self.commits[i].pa).copied().unwrap_or(self.commits[i].on)
     }
-    /// A grant write setting `holder`'s grant on `on`, listing `frontier`.
-    pub fn grant(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, holder: Thing, role: Role, frontier: &[Id]) -> Id {
-        self.push(author, ts, path, on, Kind::set(holder, role).listing(list(frontier)))
+    /// A grant write setting `actor`'s grant on `on`, listing `frontier`.
+    pub fn grant(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, actor: Thing, role: Role, frontier: &[Id]) -> Id {
+        self.push(author, ts, path, on, Kind::set(actor, role).listing(list(frontier)))
     }
     /// `grant` with the may-grant flag.
-    pub fn grant_flagged(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, holder: Thing, role: Role, frontier: &[Id]) -> Id {
-        self.push(author, ts, path, on, Kind::set(holder, role).may_grant().listing(list(frontier)))
+    pub fn grant_flagged(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, actor: Thing, role: Role, frontier: &[Id]) -> Id {
+        self.push(author, ts, path, on, Kind::set(actor, role).may_grant().listing(list(frontier)))
     }
     pub fn vouch(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, revoke: Id, list: &[Id]) -> Id {
         self.push(author, ts, path, on, Kind::Vouch { revoke, list: list.iter().copied().collect() })
@@ -448,15 +448,15 @@ impl World {
     pub fn key_hop(&self, i: Id) -> Grant {
         (self.commits[i].key, self.commits[i].author)
     }
-    /// A grant write on a key hop (its holder a key; Keys K3).
+    /// A grant write on a key hop (its actor a key; Keys K3).
     pub fn key_write(&self, i: Id) -> bool {
-        matches!(&self.commits[i].kind, Kind::Grant { holder, .. } if is_key(*holder))
+        matches!(&self.commits[i].kind, Kind::Grant { actor, .. } if is_key(*actor))
     }
     /// A path naming no thing twice (else bad input: the commit applies nowhere).
     pub fn well(&self, i: Id) -> bool {
         self.commits[i].well
     }
-    /// A self-revoke: a grant write whose stated path ends at the holder of the grant it sets.
+    /// A self-revoke: a grant write whose stated path ends at the actor of the grant it sets.
     pub fn leave(&self, i: Id) -> bool {
         self.commits[i].leave
     }
@@ -481,14 +481,14 @@ impl World {
     /// The grant a grant write sets.
     pub fn sets(&self, i: Id) -> Option<Grant> {
         match &self.commits[i].kind {
-            Kind::Grant { holder, .. } => Some((*holder, self.commits[i].on)),
+            Kind::Grant { actor, .. } => Some((*actor, self.commits[i].on)),
             _ => None,
         }
     }
     /// A grant write setting its grant to below admin.
     pub fn lowers(&self, i: Id) -> Option<Grant> {
         match &self.commits[i].kind {
-            Kind::Grant { holder, role, .. } if *role < Role::Admin => Some((*holder, self.commits[i].on)),
+            Kind::Grant { actor, role, .. } if *role < Role::Admin => Some((*actor, self.commits[i].on)),
             _ => None,
         }
     }
@@ -551,8 +551,8 @@ pub struct Reading {
 }
 
 impl Reading {
-    pub fn role(&self, holder: Thing, target: Thing) -> Role {
-        self.roles.get(&(holder, target)).copied().unwrap_or(Role::None)
+    pub fn role(&self, actor: Thing, target: Thing) -> Role {
+        self.roles.get(&(actor, target)).copied().unwrap_or(Role::None)
     }
     /// A commit shows: valid content, or a grant-class part that stands.
     pub fn shows(&self, i: Id) -> bool {
@@ -560,7 +560,7 @@ impl Reading {
     }
 }
 
-/// The highest role a value lets its holder grant by may-grant, as a hop of a path (G1): every
+/// The highest role a value lets its actor grant by may-grant, as a hop of a path (G1): every
 /// role at admin, its role where it carries the flag, else none.
 pub fn grantable(role: Role, flag: bool) -> Role {
     if role == Role::Admin || flag { role } else { Role::None }
@@ -578,7 +578,7 @@ enum Need {
 }
 
 impl Need {
-    /// Met by a grant giving `role` and letting its holder grant `grants` (`grantable`).
+    /// Met by a grant giving `role` and letting its actor grant `grants` (`grantable`).
     fn met(self, role: Role, grants: Role) -> bool {
         match self {
             Need::Role(r) => role >= r,

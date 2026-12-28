@@ -264,7 +264,7 @@ fn a_lowered_writers_invalid_writes_leave_nothing() {
     }
 }
 
-// spec/history.md §10 (Invalid deltas: valid again, fetched from any holder), spec/history.md
+// spec/history.md §10 (Invalid deltas: valid again, fetched from any node holding it), spec/history.md
 // §12 (Forgetting: no entry of a blob of it is known): node 2 judges a lowered writer's write invalid. Node 4 had it in time and
 // vouches, with node 3 alone in reach, which keeps S in a blind store and holds the write. Its author and node 4 away, node 2
 // reads the write from node 3. Fails if node 2 forgets the write while node 3 shows it and nothing brings it back.
@@ -340,7 +340,7 @@ fn a_revoke_relists_nothing_between_a_reader_and_a_store_at_n_and_10n() {
         assert!(entries >= n as u64, "the store holds every entry");
         let sent = |w: &World| (w.net.between.get(&(1, 2)).copied().unwrap_or(0), w.net.between.get(&(2, 1)).copied().unwrap_or(0));
         let before = sent(w);
-        play(w, &[Revoke(0, 0, crate::harness::history::Holder::Node(3)), Run]);
+        play(w, &[Revoke(0, 0, crate::harness::history::Grantee::Node(3)), Run]);
         let after = sent(w);
         (after.0 - before.0, after.1 - before.1, entries)
     };
@@ -643,12 +643,12 @@ fn grant_rounds(held: bool, redeem: bool) -> ([(World, Vec<Held>); 2], Vec<Work>
 
 /// `grant_rounds`' round `k`, uncounted.
 fn grant_round(w: &mut World, k: usize, held: bool, redeem: bool) {
-    use crate::harness::history::Holder;
+    use crate::harness::history::Grantee;
     if redeem && k == 0 {
         return redeem_round(w);
     }
-    let give = if held { Grant(0, k, 1, Gives::Reads) } else { Give(0, k, Holder::Node(1), Gives::Reads) };
-    let mut steps = vec![New(0), Write(0, k), give, Run, Write(0, k), Run, Revoke(0, k, Holder::Node(1)), Run];
+    let give = if held { Grant(0, k, 1, Gives::Reads) } else { Give(0, k, Grantee::Node(1), Gives::Reads) };
+    let mut steps = vec![New(0), Write(0, k), give, Run, Write(0, k), Run, Revoke(0, k, Grantee::Node(1)), Run];
     if held {
         steps.push(Unstrong(1, None, k));
     }
@@ -1138,11 +1138,11 @@ fn a_hold_and_a_release_cost() {
 // is there again, however often the thing comes back though the store deleted it.
 #[test]
 fn a_kept_unit_holds_one_record_entry_per_thing() {
-    use history::Holder;
+    use history::Grantee;
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
     let mut steps = vec![New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Writes), Run];
-    steps.extend((1..=3).flat_map(|k| [New(0), Give(0, k, Holder::Thing(0), Gives::Reads), Strong(0, Some(0), k)]));
+    steps.extend((1..=3).flat_map(|k| [New(0), Give(0, k, Grantee::Thing(0), Gives::Reads), Strong(0, Some(0), k)]));
     steps.push(Run);
     play(&mut w, &steps);
     let s = Unit::kept(w.history.things[0].0);

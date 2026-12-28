@@ -147,7 +147,7 @@ fn chat_runs_through_the_daemon() {
     assert!(after.contains(&format!("{two} ")) && !after.contains(": one"), "{after}");
     let watched = ok(&["watch", &c, "--after", &cursor, "--count", "1", "--timeout", "60s"]);
     assert!(watched.contains(": two"), "{watched}");
-    // to a holder no other node holds, so a grant waits for nothing: this node's thing
+    // to an actor no other node holds, so a grant waits for nothing: this node's thing
     let x = s.who("node");
     ok(&["add", &c, &x]);
     assert!(s.osis(&["grants", &c]).out.contains(&format!("{x} write")));

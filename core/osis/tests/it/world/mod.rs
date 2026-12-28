@@ -78,7 +78,7 @@ pub struct Log {
     /// Values written: (thing, aspect, value) -> the writing node.
     pub writes: BTreeMap<(Tid, usize, i64), usize>,
     /// Values a later write by a node reading them replaced or removed, that write standing: read
-    /// by no holder.
+    /// by nobody.
     pub superseded: BTreeSet<(Tid, usize, i64)>,
     /// Writes and clears (thing, aspect, the value read before, whether a write, writer) not yet
     /// known to stand: one stands once a quiet passes with its writer still a writer (the admin
@@ -292,17 +292,17 @@ impl World {
         self.reach(t, side, j, |i| self.log.sides.get(t).and_then(|s| s.get(&i)) == Some(&side))
     }
 
-    /// Whether `j` is reached on `t` from node `admin` through the holders `through` takes.
+    /// Whether `j` is reached on `t` from node `admin` through the actors `through` takes.
     fn reach(&self, t: &Tid, admin: usize, j: usize, through: impl Fn(usize) -> bool) -> bool {
         // a fork's parties hold the thing still, each on its own side
         let parties = self.log.forks.get(t).map(|(a, b)| [*a, *b]).into_iter().flatten();
-        let holders: BTreeSet<usize> = self.log.roles.get(t).into_iter().flatten().map(|(i, _)| *i).chain(parties).filter(|i| self.log.held.contains(&(*t, *i)) && through(*i)).collect();
+        let actors: BTreeSet<usize> = self.log.roles.get(t).into_iter().flatten().map(|(i, _)| *i).chain(parties).filter(|i| self.log.held.contains(&(*t, *i)) && through(*i)).collect();
         let holds = |u: &Tid, g: usize| self.log.roles.get(u).is_some_and(|r| r.contains_key(&g));
         let told = |a: usize, b: usize| self.log.contacts.contains(&(a, b)) || self.log.handed.iter().any(|(u, i, g)| (*i, *g) == (a, b) && holds(u, b));
         let linked = |a: usize, b: usize| told(a, b) || told(b, a);
         let (mut seen, mut todo) = (BTreeSet::from([admin]), vec![admin]);
         while let Some(a) = todo.pop() {
-            for &b in &holders {
+            for &b in &actors {
                 if !seen.contains(&b) && linked(a, b) {
                     seen.insert(b);
                     todo.push(b);
@@ -434,14 +434,14 @@ impl World {
         };
         let mut drops = Vec::new();
         for (p, q) in [(a, b), (b, a)] {
-            let holders: BTreeSet<Tid> = self.db(p).actors(t)?.into_iter().filter(|h| h.role >= Role::Read).filter_map(|h| h.actor.thing()).collect();
-            let unheard: BTreeSet<usize> = self.log.revoked.get(&t).into_iter().flatten().copied().filter(|j| holders.contains(&self.party(*j))).collect();
-            let unseen: BTreeSet<usize> = self.readers(&t).into_iter().filter(|j| ![a, b].contains(j) && !holders.contains(&self.party(*j)) && self.log.granter.get(&(t, *j)).is_some_and(|g| g.0 == q) && !writes(self, q, *j).is_subset(&writes(self, p, *j))).collect();
+            let actors: BTreeSet<Tid> = self.db(p).actors(t)?.into_iter().filter(|h| h.role >= Role::Read).filter_map(|h| h.actor.thing()).collect();
+            let unheard: BTreeSet<usize> = self.log.revoked.get(&t).into_iter().flatten().copied().filter(|j| actors.contains(&self.party(*j))).collect();
+            let unseen: BTreeSet<usize> = self.readers(&t).into_iter().filter(|j| ![a, b].contains(j) && !actors.contains(&self.party(*j)) && self.log.granter.get(&(t, *j)).is_some_and(|g| g.0 == q) && !writes(self, q, *j).is_subset(&writes(self, p, *j))).collect();
             // read off the party's own grants: one the log has it receiving cannot be void or unseen
             let known = self.log.known.get(&p);
-            assert!(unheard.iter().all(|j| !known.is_some_and(|k| k.contains(&(t, *j)))), "node {p} holds a revoke from {t} of {unheard:?} yet reads it a holder");
+            assert!(unheard.iter().all(|j| !known.is_some_and(|k| k.contains(&(t, *j)))), "node {p} holds a revoke from {t} of {unheard:?} yet reads it an actor");
             let heard = self.log.heard.get(&p);
-            assert!(unseen.iter().all(|j| !heard.is_some_and(|h| h.contains(&self.log.granter[&(t, *j)].1))), "node {p} received the grants on {t} of {unseen:?} yet reads them no holders");
+            assert!(unseen.iter().all(|j| !heard.is_some_and(|h| h.contains(&self.log.granter[&(t, *j)].1))), "node {p} received the grants on {t} of {unseen:?} yet reads them no actors");
             // a reader on the party's side whose keys it lacks its rotation seals nothing to it, until a
             // re-seal (spec/keys.md §6); on its side only it holds that key, so the reader may stay stranded
             // by its rotation until the party is back

@@ -302,10 +302,10 @@ fn winners_check(seed: u64, types: &[Ty], honest: bool) {
 }
 
 /// §4.8 with lifetimes: `bodies` ending at random (`None`: lasting), a write lasting as long as
-/// its longest holder. Each held write dies, for each end among its holders, at the earliest
+/// its longest body. Each held write dies, for each end among its bodies, at the earliest
 /// `ts` among the writes lasting at least as long superseding it (a text element's creation by
 /// a delete beating the latest such undelete); the index kept as bodies join and leave, a
-/// write's end moving with its holders, is the one built from those held, row for row, and
+/// write's end moving with its bodies, is the one built from those held, row for row, and
 /// dates as its rows do.
 fn lifetimes_check(bodies: &[Fragment], r: &mut crate::testutil::SeedRng) {
     let ends: Vec<crate::held::End> = bodies.iter().map(|_| [None, Some(1), Some(2)][r.below(3)]).collect();
@@ -667,7 +667,7 @@ fn held_set_dates(bodies: &[Fragment], w: &Won, want: &[Option<Option<Ts>>]) {
             }
             for (_, t) in k.into_iter().filter(|(k, _)| k == w) {
                 kills += 1;
-                assert!(has_w, "only a holder of {w:?} kills it");
+                assert!(has_w, "only a body of {w:?} kills it");
                 let (Some(Some(want)), Some(t)) = (dates[mask], t) else { panic!("a kill of {w:?} dated {t:?}, the held set {:?}", dates[mask]) };
                 assert!(t >= want, "a kill of {w:?} dated {t:?} before its held set's {want:?}");
             }
@@ -963,7 +963,7 @@ fn a_presence_write_reads_no_row_below_it() {
 }
 
 /// §4.8 When, Revival: a lasting register value `a` overwritten only by `b`, ending at 10, has
-/// no death (its lasting holder) and is dated at `b` for a holder ending no later; `b` leaving
+/// no death (its lasting body) and is dated at `b` for a body ending no later; `b` leaving
 /// revives it (the state holds it again). With a lasting `c` over it too, `a` dies at `c` and
 /// `b` leaving revives nothing. `b` held also by a lasting snapshot lasts: `a` dies at `b`.
 #[test]
@@ -995,7 +995,7 @@ fn a_write_only_a_sooner_ending_one_supersedes_lives_and_reads_again() {
     ix.join(&at(0, None), &BodyWrites::of(&a, true), &[]).unwrap();
     ix.join(&at(2, Some(10)), &BodyWrites::of(&b, true), &[]).unwrap();
     ix.join(&at(1, None), &BodyWrites::of(&b, true), &[]).unwrap();
-    assert_eq!(ix.held(&w(&sa), None).unwrap().unwrap(), Some(sb.ts), "a write lasts as long as its longest holder");
+    assert_eq!(ix.held(&w(&sa), None).unwrap().unwrap(), Some(sb.ts), "a write lasts as long as its longest body");
     assert_eq!(ix.date(&body(0).c).unwrap(), Some(sb.ts));
     ix.leave(&at(1, None)).unwrap();
     assert_eq!(ix.held(&w(&sa), None).unwrap().unwrap(), None);

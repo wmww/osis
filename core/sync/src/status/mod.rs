@@ -1119,7 +1119,7 @@ fn revoke_done<'a>(g: &mut impl Ground, c: &CommitId, ids: impl Iterator<Item = 
 /// A pass of S as its sources stand: every source waited on caught up from a Pull sent since it
 /// began, each recorded peer read at a connection since, or `PASS_WAIT_MS` past. With no source,
 /// not while some peer is to be waited for on S (`Opens::waited`: a unit just joined waits for
-/// its other holders as a leave does), nor while `keyless`. Nor while a connected peer is to say whether it shares
+/// the others holding it as a leave does), nor while `keyless`. Nor while a connected peer is to say whether it shares
 /// S, as one this node comes to share S with by a side it took.
 fn pass_now(g: &mut impl Ground, clock: &Clock, work: &mut Work, s: &Unit, p: &Pass, sources: &BTreeMap<ConnId, Src>, keyless: impl Fn() -> bool) -> Result<PassNow> {
     let mut read = BTreeSet::new();

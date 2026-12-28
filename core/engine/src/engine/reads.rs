@@ -37,7 +37,7 @@ pub(crate) trait Reads {
     fn state_part_at(&mut self, tid: &Tid, ak: &Ak, f: &Fragment) -> Result<Option<Fragment>>;
     /// Whether the held writes of `(tid, ak)` are kept (`retention::bounds::followed`).
     fn held_kept(&mut self, tid: &Tid, ak: &Ak) -> Result<bool>;
-    /// When held write `w` of `(tid, ak)` died for a holder ending at `ends`
+    /// When held write `w` of `(tid, ak)` died for a body ending at `ends`
     /// (`retention::bounds::held_write`).
     fn held_write(&mut self, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<Option<osis_base::Ts>>>;
     /// When held valid part `(tid, ak)` of `c` was replaced, on a dated aspect

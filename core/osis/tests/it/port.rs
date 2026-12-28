@@ -125,7 +125,7 @@ fn a_thin_client_creates_under_a_thing_it_writes_notes_client_port() {
 }
 
 // spec/wire.md §11.2 row 32 (A client's roles): a client leaves its own thing's role, and
-// only that: another holder's is `Permission`.
+// only that: another thing's is `Permission`.
 #[test]
 fn a_thin_client_leaves_its_own_role() {
     let w = world(Some(Role::Read));
@@ -962,5 +962,5 @@ fn a_clients_backlinks_list_what_it_reads() {
     let got: Vec<Tid> = cl.backlinks(w.t, &q).unwrap().backlinks.iter().map(|b| b.tid).collect();
     assert_eq!(got, [seen]);
     assert!(cl.holds(seen, w.t).unwrap());
-    assert!(!cl.holds(hidden, w.t).unwrap(), "a hidden holder holds nothing");
+    assert!(!cl.holds(hidden, w.t).unwrap(), "a hidden thing holds nothing");
 }

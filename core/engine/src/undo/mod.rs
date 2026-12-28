@@ -238,7 +238,7 @@ fn copied_expiry(core: &Core, tid: &Tid, ak: &Ak, carried: &[(u64, Owned)], d: &
     if let Some(e) = core.write_expiry(tid, ak, d) {
         return e;
     }
-    // a value held from an expiring snapshot alone (no delta of it known: a holder granted
+    // a value held from an expiring snapshot alone (no delta of it known: an actor granted
     // without history) lives as long as its longest-lived carrier (spec/crdt.md §4.7)
     if let Some(t) = carried.iter().filter(|(_, o)| o.owns(d)).map(|(t, _)| *t).max() {
         return Some(t);

@@ -707,7 +707,7 @@ fn many_commits(n: u64) -> crate::Snapshot {
 /// list, while the snapshot unpaged is over 100 targets. It decodes back to itself, checked,
 /// streamed, decode-only and read at no position (the covering read: tables whole, no leaf).
 /// Who writes the input: any writer of a snapshot of an aspect it may write; its pages come
-/// from whichever holder serves them.
+/// from whichever node serves them.
 #[test]
 fn root_tables_page_and_the_root_stays_bounded() {
     let s = many_commits(1000);

@@ -618,7 +618,7 @@ impl Engine {
     }
 
     /// A cursor over the blobs commits here come to wait for from now on (`blob_wants`;
-    /// `memo::Feed`; one may be waited for no more, `wants_blob`): what a holder of blobs outside
+    /// `memo::Feed`; one may be waited for no more, `wants_blob`): what a store of blobs outside
     /// the engine's store (sync's own store) looks up once, so a blob it took before any walk
     /// named it (a chunk arriving ahead of the node above it) is handed over when the walk
     /// reaches it.

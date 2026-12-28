@@ -671,7 +671,7 @@ impl Streams {
         if p.inline_check {
             p.inline_check = false;
             self.work.members += members.len() as u64;
-            let many = members.keys().any(|s| self.holders.get(s).is_some_and(|h| h.len() > 1));
+            let many = members.keys().any(|s| self.sharing.get(s).is_some_and(|h| h.len() > 1));
             let want = if many { 0 } else { INLINE_LIMIT };
             inline_moved = want != p.inline && p.first_sent;
             p.inline = want;
@@ -1063,7 +1063,7 @@ impl Streams {
             },
             _ => {}
         }
-        for c in self.holders.get(&s).into_iter().flat_map(BTreeMap::keys).chain(std::iter::once(&conn)) {
+        for c in self.sharing.get(&s).into_iter().flat_map(BTreeMap::keys).chain(std::iter::once(&conn)) {
             if let Some(p) = self.pull.get_mut(c) {
                 p.queue.drop(&s, &b);
             }
@@ -1145,7 +1145,7 @@ impl Streams {
     /// durable mark (`Store::reset_anew`). A place it loaded (its record not in memory) goes once written.
     /// O(the sources holding a place of S, and the connections).
     fn pull_anew(&mut self, ctx: &mut Ctx, s: Unit) {
-        let pulling: BTreeMap<Source, ConnId> = self.holders.get(&s).into_iter().flatten().map(|(c, src)| (*src, *c)).collect();
+        let pulling: BTreeMap<Source, ConnId> = self.sharing.get(&s).into_iter().flatten().map(|(c, src)| (*src, *c)).collect();
         let held: BTreeSet<Source> = self.places.keys().copied().collect();
         let stored = ctx.store.with_read(|t| {
             let mut out = BTreeSet::new();
@@ -1177,7 +1177,7 @@ impl Streams {
         });
         self.failed(r);
         // S's first sync starts anew where the store's mark went with the places (a raise)
-        self.first.again(s, self.holders.get(&s).into_iter().flat_map(BTreeMap::keys));
+        self.first.again(s, self.sharing.get(&s).into_iter().flat_map(BTreeMap::keys));
         // a place loaded here alone (its record not in memory) is in its rows
         for src in read.iter().filter(|src| !held.contains(src)) {
             self.places.remove(src);

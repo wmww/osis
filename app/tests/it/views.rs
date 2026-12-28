@@ -204,15 +204,15 @@ fn an_element_spec_embeds_a_view() {
     let e = create(&d, "event").unwrap();
     let home = d.home().unwrap();
     let mut wr = d.db.write();
-    let holder = wr.create(home, None).unwrap();
-    wr.hold(home, holder).unwrap();
-    wr.at(holder, TAG).set(&Tag { color: None }).unwrap();
-    wr.at(holder, COLLECTION)
+    let place = wr.create(home, None).unwrap();
+    wr.hold(home, place).unwrap();
+    wr.at(place, TAG).set(&Tag { color: None }).unwrap();
+    wr.at(place, COLLECTION)
         .set(&Collection { source: CollectionSource::Holds, having: Default::default(), order: CollectionOrder::Own, arrange: Arrange::Cards, element: Some(ElementSpec { view_type: "note".into(), config: BTreeMap::from([("compact".to_string(), "true".to_string())]) }) })
         .unwrap();
-    wr.hold(holder, e).unwrap();
+    wr.hold(place, e).unwrap();
     wr.commit().unwrap();
-    let n = open(&d, holder);
+    let n = open(&d, place);
     let col = content(&n);
     assert!(col.blocks().iter().any(|b| matches!(b, Block::List(l) if l.rows().iter().any(|r| matches!(r.item, Item::View(_))))));
     let el = col.children.iter().find(|c| c.spec.view_type == "note").unwrap();

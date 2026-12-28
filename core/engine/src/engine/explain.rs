@@ -106,7 +106,7 @@ fn key_lines(core: &Core, t: &Tid, out: &mut String) {
 
 /// `why_role`'s kept-copy line for `t` (`retention::forget`'s retain decision): whether it is
 /// held as a kept copy, whether a held path reads it (which keeps it whole instead), and the
-/// holders its kept mark (`Core::ix.kept`) hangs on.
+/// actors its kept mark (`Core::ix.kept`) hangs on.
 fn kept_lines(core: &Core, t: &Tid, out: &mut String) {
     let copy = if crate::retention::forget::is_copy(core, t) { "yes" } else { "no" };
     let marks = core.ix.kept.get(t).map_or("none".to_owned(), |hs| hs.iter().map(|h| format!("{h:?}")).collect::<Vec<_>>().join(", "));

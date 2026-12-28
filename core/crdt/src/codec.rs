@@ -633,7 +633,7 @@ impl TreePlace {
 /// therefore has about 2^(k-2) pages or more at depth k: a walk taking a level per round reaches
 /// depth k only after the author delivered that many pages (rounds at most about log2 of the
 /// pages delivered, plus two), whatever its shape. Who writes the input: any writer (a commit's
-/// pages), or a holder relaying them.
+/// pages), or a node relaying them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LinkTree {
     fanout: usize,

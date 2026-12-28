@@ -97,27 +97,27 @@ impl ReadOnly {
         self.read_answer(|| format!("{} {q:?}", thing_key("backlinks", tid)), filter(tid, q.aspect.as_ref(), self.acting.is_some()), move |r| r.backlinks(tid, &q2))
     }
 
-    /// Whether `holder` holds `t`: a strong to `t` in `holder`'s `holds.0` (`Write::hold`). One
+    /// Whether `by` holds `t`: a strong to `t` in `by`'s `holds.0` (`Write::hold`). One
     /// reference looked up, never the whole set; a tracked read hears only a reference to `t` in a
-    /// `holds.0` appearing or going. `false` when the handle may not read `holder`.
-    pub fn holds(&self, holder: Tid, t: Tid) -> Result<bool> {
+    /// `holds.0` appearing or going. `false` when the handle may not read `by`.
+    pub fn holds(&self, by: Tid, t: Tid) -> Result<bool> {
         if self.remote("holds")? {
-            return self.forward(crate::port::method::HOLDS, (holder, t));
+            return self.forward(crate::port::method::HOLDS, (by, t));
         }
         let on = HOLDS.name();
         let at = filter(t, Some(&on), self.acting.is_some());
-        self.read_answer(|| format!("holds {holder} {t}"), at, move |r| r.holds_strong(holder, t, &on))
+        self.read_answer(|| format!("holds {by} {t}"), at, move |r| r.holds_strong(by, t, &on))
     }
 }
 
 impl Reader<'_> {
-    /// Whether `holder`'s `holds.0` holds a strong to `t`, as the acting thing reads it.
-    fn holds_strong(&mut self, holder: Tid, t: Tid, on: &Ak) -> Result<bool> {
-        self.pending(holder)?;
-        if self.hidden(holder) {
+    /// Whether `by`'s `holds.0` holds a strong to `t`, as the acting thing reads it.
+    fn holds_strong(&mut self, by: Tid, t: Tid, on: &Ak) -> Result<bool> {
+        self.pending(by)?;
+        if self.hidden(by) {
             return Ok(false);
         }
-        Ok(self.e.references(&t, &holder, on, RefKind::Strong)?)
+        Ok(self.e.references(&t, &by, on, RefKind::Strong)?)
     }
 }
 

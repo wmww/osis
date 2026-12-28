@@ -37,7 +37,7 @@ fn shown(db: &Osis, c: Tid, id: CommitId) -> (String, bool) {
 // notes/chat.md Create, spec/history.md §9 (a write is one commit), spec/history.md §3 (The
 // setting), spec/keys.md §2: a chat is one commit holding its record, its settings, its
 // `retention^.0` (messages kept for good, the disappearing expiry, replacements refused when
-// editing is off, the retain default) and its holder's strong; minted with its holder, its key derived from the holder's until its
+// editing is off, the retain default) and its admin's strong; minted with that admin, its key derived from the admin's until its
 // first grant gives it one of its own; this account its admin.
 #[test]
 fn create_is_one_whole_commit() {
@@ -205,7 +205,7 @@ fn a_member_joins_and_syncs_through_a_relay_holding_from_its_node_root() {
     let account = osis_account::Account::make(&alice).unwrap();
     drive(&net, account.realm().add_contact(&alice, &contact)).unwrap();
     let c = create(&alice, &Options { name: "room".into(), ..Options::default() }, account.thing()).unwrap();
-    assert!(alice.holds(account.thing(), c).unwrap(), "held by its holder, so it reaches the account's other nodes");
+    assert!(alice.holds(account.thing(), c).unwrap(), "held by its mint admin, so it reaches the account's other nodes");
     let link = alice.make_link(c, Role::Write, account.thing(), LinkOpts::default()).unwrap();
     let k = alice.links().unwrap().into_iter().find(|l| l.target == c).unwrap().id.thing();
     assert_eq!(relay(&alice, c, host_acc.thing()).unwrap(), [c, k]);

@@ -282,7 +282,7 @@ impl Transaction<'_> {
         self.log_place(entry_slot(&unit, &blob), NodeEvent::Deleted { unit, blob, at })
     }
 
-    /// Drops an entry's slot and event with no deletion event: it left by a rule every holder
+    /// Drops an entry's slot and event with no deletion event: it left by a rule every node holding it
     /// applies alone (its expiry), so no reader needs telling. Whether it was in the log.
     pub fn log_remove(&mut self, l: &Unit, b: &BlobId) -> Result<bool, Error> {
         let slot = entry_slot(l, b);

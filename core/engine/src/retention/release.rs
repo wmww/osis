@@ -32,7 +32,7 @@ impl Engine {
     }
 
     /// Releases each of `ts` still outside the node closure (spec/sync-set.md §3): it and what
-    /// it was named holder on are judged in the same transaction by what the node holds of a
+    /// it was named an actor on are judged in the same transaction by what the node holds of a
     /// thing outside its node closure (`retention::needed::Holding`): its content goes as never
     /// received, its certificates stay while a held thing needs them, and the store's own
     /// entries of the commits it deleted whole go (`per_unit::bodies::forget`).
@@ -50,7 +50,7 @@ impl Engine {
             for t in &out {
                 tx.core.ix.closure.released(t);
             }
-            // and what each was named holder on: needed by it only while it was in the closure
+            // and what each was named an actor on: needed by it only while it was in the closure
             let named: Vec<Tid> = out.iter().flat_map(|t| tx.core.ix.held.named_on(t).copied().collect::<Vec<_>>()).collect();
             for t in out.iter().copied().chain(named) {
                 tx.core.ix.needed.released(t);

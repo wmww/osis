@@ -135,7 +135,7 @@ pub struct Dropped {
     /// covered is missing again (`retention::drops`).
     pub covered_by: BTreeSet<CommitId>,
     pub why: DropFor,
-    /// A part dropped as covered: the wall ms from which a right holder may delete its body at
+    /// A part dropped as covered: the wall ms from which a node that may purge it may delete its body at
     /// peers, `MAX_DRIFT` past its keep-at-least bound when it had one (0: at once). A local drop
     /// follows this node's clock alone; a delete at peers waits for every node's clock to agree
     /// (spec/history.md §4 Keep bounds).
@@ -143,7 +143,7 @@ pub struct Dropped {
     /// A part dropped as covered: when it was replaced, judged while held (`Dating`). What its
     /// drop rested on: it stands while out of history by it (`retention::drops`), so a setting
     /// heard late that puts it back in history makes it missing, fetched back (spec/history.md
-    /// §4 Fetched back). No earlier than holders holding more judge it (spec/history.md §1
+    /// §4 Fetched back). No earlier than nodes holding more judge it (spec/history.md §1
     /// Replaced at): at worst a body out of history at them is fetched back and judged again on
     /// arrival. Goes with the header.
     pub dated: Option<osis_base::Ts>,
@@ -760,7 +760,7 @@ impl Core {
     }
 
     /// Notes what a timeline update changed (`osis_perm::Changed`): a role at any point moves
-    /// only for those upstream of a changed grant's holder or a new record, and only down from
+    /// only for those upstream of a changed grant's actor or a new record, and only down from
     /// its target or that record; what is below a new record has a new record chain.
     pub(crate) fn timelines_changed(&mut self, c: osis_perm::Changed) {
         // the commits whose walk verdicts may have moved (`held::Timelines::verdicts`): a grant
@@ -928,7 +928,7 @@ impl Core {
     /// plain from expiring) and the count is distinct below 2^64 steps; another open of this node
     /// collides only if its random first 8 bytes equal these (or their flip) and the count
     /// windows overlap, about steps/2^127 a pair. A step needs a fallen write under the current
-    /// sessions, so steps never outnumber writes, and a session costs holders only through them.
+    /// sessions, so steps never outnumber writes, and a session costs other nodes only through them.
     pub(crate) fn fresh_session(&mut self) {
         let mut n = self.session.nonce;
         let count = nonce_count(&n).wrapping_add(1);

@@ -1229,7 +1229,7 @@ fn a_body_held_under_another_unit_is_taken() {
 // (Want): a body held at a peer whose stream shows no entry of it is asked for by commit
 // ID and taken as a fetched entry, recorded as no showing of the peer's; one the peer lacks is
 // answered none and asked no more. Work is per body asked: one ask and one lookup at the peer per
-// body, flat in the peer's history (h and 10h entries). Fails without the Want (a holder showing
+// body, flat in the peer's history (h and 10h entries). Fails without the Want (a node showing
 // nothing is never reached).
 #[test]
 fn a_body_no_stream_shows_comes_when_asked_by_id() {

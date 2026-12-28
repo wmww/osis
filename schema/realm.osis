@@ -1,4 +1,4 @@
-//! Realms, as the account library (osis-account) makes them. A realm is a thing whose holders are
+//! Realms, as the account library (osis-account) makes them. A realm is a thing whose actors are
 //! its members, each at a role: read sees what is in it, write takes part (chats, documents) and
 //! adds to it, admin also manages its members and details. In it is what it is mint admin of
 //! (minted with it as mint admin: stays when the member who minted it leaves) and what it holds a grant on (shared into it).

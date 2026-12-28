@@ -39,7 +39,7 @@ fn minting_an_account() {
     assert_eq!(key.len(), 1, "its entry on the account");
     assert_eq!(dials(&db, p), key, "and on the profile");
     assert!(matches!(Account::make(&db), Err(Error::Invalid(_))), "one account per node");
-    // its other holders of write are no nodes of it: a realm, a client's thing
+    // its other writers are no nodes of it: a realm, a client's thing
     let r = Realm::make(&db, a.realm(), "a realm").unwrap();
     let (client, _) = db.add_client(a.thing(), None).unwrap();
     for h in [r.thing(), client] {
@@ -207,7 +207,7 @@ fn links_are_the_accounts() {
     let id = db.links().unwrap()[0].id;
     db.leave(db.node(), t, SetRoleOpts::default()).unwrap();
     assert_eq!(db.links().unwrap().len(), 1, "the account's link stays");
-    // the link's thing waits for its key's holder: the account alone is waited on
+    // the link's thing waits for whoever has its key: the account alone is waited on
     let account = SyncScope::Thing(a.thing());
     drive(&net, db.wait_synced(account)).unwrap();
     drive(&net, b.wait_synced(account)).unwrap();

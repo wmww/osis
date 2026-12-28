@@ -229,7 +229,7 @@ impl Ears {
     }
 
     /// A commit as its writer made it, or what is held of it: what it says in the clear goes to the log, and
-    /// what it has for the holders of secrets to the rest.
+    /// what it has for those holding secrets to the rest.
     pub fn made(&mut self, b: &CommitBlob) {
         let (h, id) = (&b.header, b.id());
         // its lists go by link, which are not here: it says nothing yet

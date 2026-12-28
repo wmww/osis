@@ -32,7 +32,7 @@ fn eph_read(w: &mut crate::harness::World, i: usize, t: Tid) -> Option<osis_base
 // streams for their live ephemeral entries again, his tombstones of them lifted.
 #[test]
 fn a_superseder_falling_asks_again_for_what_it_superseded() {
-    use crate::harness::history::{Gives, Holder, three};
+    use crate::harness::history::{Gives, Grantee, three};
     use crate::harness::{Step, step};
     let (mut w, t, _) = three(Gives::Writes, 1);
     eph_sets(&mut w, 2, t, "zero");
@@ -43,7 +43,7 @@ fn a_superseder_falling_asks_again_for_what_it_superseded() {
     eph_sets(&mut w, 2, t, "two");
     w.run();
     assert_eq!(w.engine(2).memory_commits().len(), 2, "Bob forgot \"one\"");
-    step(&mut w, &Step::Lower(0, 0, Holder::Node(2), Gives::Reads));
+    step(&mut w, &Step::Lower(0, 0, Grantee::Node(2), Gives::Reads));
     w.run();
     w.rejoin(0, 1);
     w.run();

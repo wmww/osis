@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 /// What becomes of a relay-only entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RelayVerdict {
-    /// New: push it to the unit's other holders.
+    /// New: push it to the others sharing the unit.
     Push,
     /// Taken already within its window, or at or below the unit's floor: dropped.
     Seen,
@@ -20,7 +20,7 @@ pub enum RelayVerdict {
 }
 
 /// Per-unit relay rate (spec/sync-store.md §6 rate limits). Resource bound: each relay is pushed to
-/// every other holder of the unit (0: no ephemeral signals; infinity: a writer or a replayer of stamped
+/// every other node sharing the unit (0: no ephemeral signals; infinity: a writer or a replayer of stamped
 /// blobs sends traffic at line rate times subscribers).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RelayLimits {

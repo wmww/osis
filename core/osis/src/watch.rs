@@ -387,7 +387,7 @@ pub(crate) struct Shared {
     registry: Mutex<Registry>,
     /// The thread holding the engine lock, if any (a subscription dropped there must not wait
     /// for an in-flight call: that call may be waiting for the engine lock).
-    pub holder: Mutex<Option<ThreadId>>,
+    pub locked_by: Mutex<Option<ThreadId>>,
     /// The thread running callbacks: the dispatcher thread, or the one inside a pumping
     /// `settle`.
     thread: Mutex<Option<ThreadId>>,
@@ -456,7 +456,7 @@ impl Dispatch {
     }
 
     /// Queues a message with sequence number `seq` (taken under the engine lock; the lock's
-    /// holder calls `wake` once it released the lock).
+    /// one holding it calls `wake` once it released the lock).
     pub fn send(&self, seq: u64, m: Msg) {
         let _ = self.tx.send((seq, m));
         if self.wake.is_some() && !self.due.swap(true, Ordering::AcqRel) {
@@ -850,7 +850,7 @@ impl Drop for Subscription {
         drop((r, follows));
         s.removed.store(true, Ordering::Release);
         let me = std::thread::current().id();
-        if !sh.on_dispatcher() && *lock(&sh.holder) != Some(me) {
+        if !sh.on_dispatcher() && *lock(&sh.locked_by) != Some(me) {
             drop(lock(&s.cb));
         }
     }

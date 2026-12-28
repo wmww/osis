@@ -178,7 +178,7 @@ fn write_owed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>> {
     }
     // a snapshot the purge stripped goes at sources (`snapshot_first`): only a whole, valid one
     // carries (and with no named body applied here, it alone decides); and one under a key of
-    // at least the floor this node writes under (0 where `tid` was never granted without history): what a holder
+    // at least the floor this node writes under (0 where `tid` was never granted without history): what an actor
     // granted without history reads (spec/keys.md §11)
     let floor = tx.core.write_floor(tid);
     let mut snaps = Vec::new();
@@ -198,7 +198,7 @@ fn write_owed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>> {
         unowe(tx, tid, ak);
         return Ok(None);
     }
-    // a holder granted without history holds none of the expiring bodies below its floor: their
+    // an actor granted without history holds none of the expiring bodies below its floor: their
     // writes go beside the snapshot, in snapshots ending with them (`write_expiring`)
     Ok(tx
         .step(crate::engine::Step::Resnapshot, |tx| {

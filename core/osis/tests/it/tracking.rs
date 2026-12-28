@@ -221,13 +221,13 @@ fn an_actor_expiring_tells_tracked_role_reads() {
     { let mut w = bob.write(); w.hold(bob.node(), g).unwrap(); w.commit().unwrap(); }
     deliver(&alice, &bob);
     crate::common::told(&alice, &bob, g);
-    let ((_s1, roles, h1), (_s2, holders, h2)) = (tracked(&bob), tracked(&bob));
+    let ((_s1, roles, h1), (_s2, actors, h2)) = (tracked(&bob), tracked(&bob));
     assert_eq!(h1.role_on(g).unwrap(), Some(osis::Role::Read));
     assert!(h2.actors(g).unwrap().iter().any(|x| x.actor == bob.author()));
     net.advance(30_000);
-    assert_eq!((fired(&bob, &roles), fired(&bob, &holders)), (0, 0), "nothing ended yet");
+    assert_eq!((fired(&bob, &roles), fired(&bob, &actors)), (0, 0), "nothing ended yet");
     net.advance(60_000);
-    assert_eq!((fired(&bob, &roles), fired(&bob, &holders)), (1, 1), "it expired");
+    assert_eq!((fired(&bob, &roles), fired(&bob, &actors)), (1, 1), "it expired");
     assert_eq!(h1.role_on(g).unwrap(), None);
     assert!(!h2.actors(g).unwrap().iter().any(|x| x.actor == bob.author()));
 }
@@ -320,7 +320,7 @@ fn read_counts_say_what_a_pass_read_twice() {
     assert_eq!((by(&rs, "t:a.0"), by(&rs, "t:b.0")), (Some(1), None), "a second pass starts over");
 }
 
-// notes/api.md Tracked reads: a tracked `role_on` or `holders` reads again only when what it read
+// notes/api.md Tracked reads: a tracked `role_on` or `actors` reads again only when what it read
 // moved. At n and 10n tracked things, a grant on another thing calls none of their listeners
 // and reads none of them again.
 #[test]

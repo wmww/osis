@@ -40,7 +40,7 @@ use std::future::Future;
 pub type PublicKey = [u8; 32];
 
 /// Where a relay connection comes from: an IPv4 address (as IPv4-mapped IPv6), or the /64 of an
-/// IPv6 address (the usual allocation to one site; minor: a holder of a larger prefix counts as
+/// IPv6 address (the usual allocation to one site; minor: one having a larger prefix counts as
 /// many sources). A relay shares its connection slots (`evict_for`) and its rate by it.
 pub type Source = [u8; 16];
 

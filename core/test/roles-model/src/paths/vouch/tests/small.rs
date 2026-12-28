@@ -56,7 +56,7 @@ fn next(f: &Facts, z: Size) -> Vec<Facts> {
 pub fn show(f: &Facts) -> String {
     let w = &f.w;
     w.commits.iter().enumerate().filter(|x| x.1.ts > 1).map(|(i, c)| match &c.kind {
-        Kind::Grant { holder, role, frontier, may_grant, .. } => format!("{i}: {} at {} on {} via {:?}: {holder} := {role:?}{} naming {:?}", c.author, c.ts, c.on, c.path, if *may_grant { " flag" } else { "" }, frontier.iter().collect::<Vec<_>>()),
+        Kind::Grant { actor, role, frontier, may_grant, .. } => format!("{i}: {} at {} on {} via {:?}: {actor} := {role:?}{} naming {:?}", c.author, c.ts, c.on, c.path, if *may_grant { " flag" } else { "" }, frontier.iter().collect::<Vec<_>>()),
         Kind::Vouch { revoke, list } => format!("{i}: {} at {} on {} via {:?}: vouches against {revoke} for {:?}", c.author, c.ts, c.on, c.path, list.iter().collect::<Vec<_>>()),
         k => format!("{i}: {} at {} on {} via {:?}: {k:?}", c.author, c.ts, c.on, c.path),
     }).collect::<Vec<_>>().join("\n")

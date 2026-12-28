@@ -69,12 +69,12 @@ pub fn any_act(w: &mut World, rng: &mut Rng, ts: u32) {
     let (on, path): (Thing, Vec<Thing>) = match rng.below(5) { 0 | 1 => (A, vec![]), 2 => (M, vec![]), 3 => (DOC, vec![M]), _ => (DOC, vec![]) };
     let key = match rng.below(8) { 0 => KEYS | 60, 1 => KEYS | 61, _ => own_key(who) };
     let part = |rng: &mut Rng, w: &World| {
-        let holder = if rng.below(12) == 0 { M } else { 1 + rng.below(4) as Thing };
-        let mut k = Kind::set(holder, [Admin, Admin, Write, Read, Out, Out, Out][rng.below(7)]);
+        let actor = if rng.below(12) == 0 { M } else { 1 + rng.below(4) as Thing };
+        let mut k = Kind::set(actor, [Admin, Admin, Write, Read, Out, Out, Out][rng.below(7)]);
         if rng.below(4) == 0 {
             k = k.may_grant();
         }
-        let grant = (holder, on);
+        let grant = (actor, on);
         let half = rng.below(5);
         let l: Vec<Id> = w.through(grant, |_| true).into_iter().filter(|_| half < 3 || (half == 3 && rng.below(2) == 0)).collect();
         k.listing(list(&l))

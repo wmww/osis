@@ -27,7 +27,7 @@ pub trait Ciphertext: Send + Sync + Any {
     fn view(&self) -> Result<Arc<dyn BlobView>, Error>;
 
     /// Tests only: a copy of this store inside a world copy (`osis_base::copying::remap`: every
-    /// holder of this handle gets the same copy), on `clock` where the store keeps time.
+    /// user of this handle gets the same copy), on `clock` where the store keeps time.
     #[doc(hidden)]
     fn test_copy(self: Arc<Self>, clock: Arc<dyn osis_base::Clock>) -> Result<Arc<dyn Ciphertext>, Error>;
 }
@@ -113,7 +113,7 @@ pub trait CipherStore: Send + Any {
         Self: Sized;
 }
 
-/// Tests only: `store`'s copy inside a world copy (`osis_base::copying::remap`), so every holder
+/// Tests only: `store`'s copy inside a world copy (`osis_base::copying::remap`), so every user
 /// of one store (a node's engine and its sync) shares one copy.
 #[doc(hidden)]
 pub fn test_copy_shared<T: CipherStore>(store: &Arc<Mutex<T>>, clock: Arc<dyn osis_base::Clock>) -> Result<Arc<Mutex<T>>, Error> {
@@ -180,7 +180,7 @@ impl Drop for CipherTx<'_> {
     }
 }
 
-/// A store of blob ciphertexts only, the engine their one holder: an engine with no node.
+/// A store of blob ciphertexts only, the engine alone holding them: an engine with no node.
 pub struct BlobArea {
     store: Store,
     rng: Box<dyn osis_crypto::NodeRng>,

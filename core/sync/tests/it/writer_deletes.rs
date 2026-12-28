@@ -4,7 +4,7 @@
 //! unread, node 2 a writer).
 use crate::harness::Step::*;
 use crate::harness::lies::Lie;
-use crate::harness::history::{Gives, Holder, three};
+use crate::harness::history::{Gives, Grantee, three};
 use crate::harness::{World, play};
 use osis_base::{Ak, BlobId, CommitId, PurgeBy, Tid, Value};
 use osis_blob::{DeleteItem, Unit};
@@ -60,7 +60,7 @@ fn a_lowered_writers_delete_is_refused_where_its_lowering_is_held() {
     w.run();
     let b = entry(&mut w, 2, &s, &c);
     let old = item(&mut w, 2, &s, b).expect("node 2 writes thing 0");
-    play(&mut w, &[Lower(0, 0, Holder::Node(2), Gives::Reads), Run]);
+    play(&mut w, &[Lower(0, 0, Grantee::Node(2), Gives::Reads), Run]);
     assert!(item(&mut w, 2, &s, b).is_none(), "node 2 signs no delete");
     assert_eq!(take(&mut w, &s, old), Code::REFUSED);
     assert!(held(&w, &s, &b), "the blob stays");

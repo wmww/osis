@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 // promise: convergence, one-aspect-per-key
 // Nodes apart write the same aspect and others; once they exchange what they hold, every
-// holder reads alike, also one that restarted meanwhile, and lists the key written twice once.
+// node reads alike, also one that restarted meanwhile, and lists the key written twice once.
 #[test]
 fn writes_made_apart_read_alike_once_exchanged() {
     let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
@@ -376,7 +376,7 @@ fn an_admin_back_from_revoking_away_is_synced_within_a_redial() {
     assert!(r.is_ok() && ms <= osis::internals::REDIAL_MS, "{r:?} in {ms} ms");
 }
 
-// spec/sync-status.md §2 (what no other node may hold): a writer whose thing's only other holder
+// spec/sync-status.md §2 (what no other node may hold): a writer whose thing's only other actor
 // keeps it in a blind store is synced on it once the store holds the write in the kept unit: no
 // node could hold it in the thing unit, which the store follows for its role entries alone.
 #[test]
@@ -476,7 +476,7 @@ fn lost_messages_cost_no_wrong_view() {
 // A reader granted read with may_grant grants a third node read, which reads; write, above its
 // own role, it may not grant.
 #[test]
-fn a_holder_may_grant_up_to_its_own_role() {
+fn an_actor_may_grant_up_to_its_own_role() {
     let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
     let v = w.write(0, t, 0).unwrap();
@@ -1723,7 +1723,7 @@ fn a_reader_lowered_to_sync_holds_what_a_blind_store_does() {
 // An admin lowered to write, and a writer lowered to read, hold what a node only ever given the
 // lower role does: no secret of the role above it.
 #[test]
-fn a_holder_lowered_holds_what_one_given_the_lower_role_does() {
+fn an_actor_lowered_holds_what_one_given_the_lower_role_does() {
     for (from, to) in [(Role::Admin, Role::Write), (Role::Write, Role::Read)] {
         let mut w = World::new(28, 3);
         let t = w.mint(0).unwrap();
@@ -1763,7 +1763,7 @@ fn a_reader_that_left_holds_what_a_node_never_granted_does() {
 // by a strong: nothing of x's content or of its grants after p left.
 #[test]
 #[ignore = "issues/revoked-holds-what-never-held-lacks.md"]
-fn a_holder_of_a_thing_revoked_holds_what_one_never_granted_does() {
+fn an_actor_of_a_thing_revoked_holds_what_one_never_granted_does() {
     let mut w = World::new(28, 3);
     let x = w.mint(0).unwrap();
     let (p, q) = (mint_unlogged(&w, 0, true), mint_unlogged(&w, 0, true));
@@ -1801,7 +1801,7 @@ fn a_holder_of_a_thing_revoked_holds_what_one_never_granted_does() {
 // a strong: nothing (spec/keys.md §12 Lost).
 #[test]
 #[ignore = "issues/revoked-holds-what-never-held-lacks.md"]
-fn a_reader_of_a_holder_revoked_holds_of_its_thing_what_one_never_granted_does() {
+fn a_reader_of_an_actor_revoked_holds_of_its_thing_what_one_never_granted_does() {
     let mut w = World::new(28, 3);
     let x = w.mint(0).unwrap();
     let p = mint_unlogged(&w, 0, true);

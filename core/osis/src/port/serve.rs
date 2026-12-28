@@ -248,7 +248,7 @@ fn auth(db: &ReadOnly, conn: ConnId, secret: Option<[u8; 32]>, id: [u8; 16]) -> 
         (None, true) => Who::Main,
         (Some(s), false) if !matches!(had, Some(Who::Client { .. })) => {
             let hash = osis_base::hash::hash(&s);
-            let Some(thing) = holder(&current, &hash) else { return error(Code::REFUSED) };
+            let Some(thing) = client_of(&current, &hash) else { return error(Code::REFUSED) };
             let (mine, all) = db.locked(|l| {
                 let clients = || l.port.sessions.iter().filter(|(c, _)| **c != conn).filter_map(|(_, s)| s.who.ident());
                 (clients().filter(|a| *a == thing).count(), clients().count())
@@ -273,7 +273,7 @@ fn clients(db: &ReadOnly) -> Result<BTreeMap<Tid, [u8; 32]>> {
 }
 
 /// The client's thing of `current` whose secret hash is `hash` (compared in constant time).
-fn holder(current: &BTreeMap<Tid, [u8; 32]>, hash: &[u8; 32]) -> Option<Tid> {
+fn client_of(current: &BTreeMap<Tid, [u8; 32]>, hash: &[u8; 32]) -> Option<Tid> {
     current.iter().find(|(_, h)| same(&h[..], hash)).map(|(a, _)| *a)
 }
 
@@ -282,7 +282,7 @@ fn holder(current: &BTreeMap<Tid, [u8; 32]>, hash: &[u8; 32]) -> Option<Tid> {
 fn session(db: &ReadOnly, conn: ConnId) -> Result<Option<(Who, [u8; 16])>> {
     let Some((who, id)) = db.locked(|l| l.port.sessions.get(&conn).map(|s| (s.who, s.id))) else { return Ok(None) };
     if let Who::Client { thing, hash } = who
-        && holder(&clients(db)?, &hash) != Some(thing)
+        && client_of(&clients(db)?, &hash) != Some(thing)
     {
         let gone = db.locked(|l| l.port.sessions.remove(&conn));
         drop(gone);
@@ -364,7 +364,7 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
         method::MAKE_LINK => on(args, |(t, role, admin, until, single_use)| h.make_link(t, role, admin, crate::LinkOpts { until, single_use })),
         method::LOCATOR => on(args, |(t,)| h.locator(t)),
         method::BACKLINKS => on(args, |(t, q)| h.backlinks(t, &q)),
-        method::HOLDS => on(args, |(holder, t)| h.holds(holder, t)),
+        method::HOLDS => on(args, |(by, t)| h.holds(by, t)),
         method::RETAINED_COPIES => on(args, |()| h.retained_copies()),
         method::DROP_RETAINED_COPY => on(args, |(t,)| h.drop_retained_copy(t)),
         method::GRANT => on(args, |(t, who, role, o): (Tid, crate::Grantee, _, _)| h.grant(t, who, role, o)),

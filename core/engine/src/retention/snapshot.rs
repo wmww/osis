@@ -225,7 +225,7 @@ pub(crate) fn judged_state<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak, f:
 
 /// The writes of `(tid, ak)` ending before `life` (`None`: every write with an end), sorted
 /// (`sorted_owns`: a lookup per dot): every held delta's with an expiry, and those held from
-/// expiring snapshots alone (`expiring_copies`: a holder granted without history holds no delta of
+/// expiring snapshots alone (`expiring_copies`: an actor granted without history holds no delta of
 /// them; their copies end at its expiry, spec/crdt.md §4.7).
 fn ending_before<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak, life: Option<u64>) -> Result<Vec<Owned>> {
     let sooner = |t: u64| life.is_none_or(|l| t < l);
@@ -475,7 +475,7 @@ pub(crate) fn expiring_copies<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak)
 /// snapshot expiring then carrying the writes the bodies ending then give (`expiring_carriers`)
 /// as this node's state reads just before then (spec/crdt.md §8 Values): the join of the held
 /// bodies without the writes ending earlier, so what a write ending later superseded is in none.
-/// Joined with the lasting one, the holder granted without history reads at every time what this
+/// Joined with the lasting one, the actor granted without history reads at every time what this
 /// state reads then (each write while it lives, what it superseded after), and no copy outlives
 /// its write: each ends with its writes at every node, read or not. Its tables claim nothing
 /// (frontiers 0, nothing absorbed): it carries part of the state. The snapshots written.
@@ -750,7 +750,7 @@ pub(crate) fn covered_join<R: crate::engine::reads::Reads>(tx: &mut R, s: &Commi
     // before the snapshot is read, as below. A held body is judged by the join alone: a
     // snapshot whose writer held it behind a gap in its session carries its writes past its
     // own frontier, and saying otherwise here breaks the chain of covers (`retention::coverers`) a node
-    // with the body dropped judges by (a holder places it again, every pass, for that node to
+    // with the body dropped judges by (a node holding it places it again, every pass, for that node to
     // delete)
     if !m.holds(cai)
         && m.header.ephemeral.is_some()

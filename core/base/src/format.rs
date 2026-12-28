@@ -74,7 +74,7 @@ pub const MAX_DRIFT_MS: u64 = HOUR_MS;
 pub const ROLE_KEEP_MS: u64 = 90 * DAY_MS;
 /// Most things listed in one stated path (spec/wire.md §2, §4 `Path`; spec/permissions.md §1.4 Paths).
 /// Resource bound against hostile input: each listed thing costs a reader a point query per hop
-/// and, while unjudgeable, a wait on its record. 0: no write through a holder; unbounded: a junk
+/// and, while unjudgeable, a wait on its record. 0: no write through an actor; unbounded: a junk
 /// path parks a commit on as many records as its writer lists. fixed.
 pub const MAX_PATH_THINGS: usize = 64;
 

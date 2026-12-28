@@ -115,8 +115,8 @@ const LET_GO: u64 = 20;
 
 /// Node 0 (and node 1, `paired` into its account) holds things of one value: `alone` made each by a commit, then `n`
 /// ten a commit, in that order. A step lets go of `LET_GO` entries, things and units.
-fn holder(alone: usize, n: usize, paired: bool) -> (World, Vec<Tid>) {
-    fixture_with(&format!("writes holder {alone} {n} {paired}"), || {
+fn holding(alone: usize, n: usize, paired: bool) -> (World, Vec<Tid>) {
+    fixture_with(&format!("writes holding {alone} {n} {paired}"), || {
         let mut w = World::new(0);
         w.cap = crate::harness::WIDE_CAP;
         w.write_cap = u64::MAX;
@@ -157,7 +157,7 @@ fn let_go(m: &mut Mutation, me: Tid, t: Tid) {
     m.op(me, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Remove(Value::Strong(t)) }).unwrap();
 }
 
-/// A `holder`, as node 0 lets go of its first `n`: written, node 0 not stepped since. The others.
+/// A `holding`, as node 0 lets go of its first `n`: written, node 0 not stepped since. The others.
 fn letting_go(n: usize, (mut w, things): (World, Vec<Tid>)) -> (World, Vec<Tid>) {
     w.write_cap = u64::MAX;
     w.cap = u64::MAX;
@@ -182,7 +182,7 @@ fn held(w: &mut World, i: usize) -> (BTreeSet<Tid>, BTreeSet<Tid>) {
 /// A revoke reaching `n` things, `most` a step, the node killed after each step that lands any of it: it ends, each
 /// life letting go of as much as a step does, and what is left between two is a store any start goes on from. The lives.
 fn killed_letting_go(n: usize, most: u64) -> u64 {
-    let mut w = letting_go(n, holder(0, n, false)).0;
+    let mut w = letting_go(n, holding(0, n, false)).0;
     bound(&mut w, 0, most);
     let all = held(&mut w, 0).0;
     assert_eq!(all.len(), n);
@@ -216,7 +216,7 @@ fn a_large_revoke_killed_at_each_landing_ends() {
 #[test]
 fn no_landing_grows_with_what_a_revoke_reaches() {
     let most = |n: usize| {
-        let mut w = letting_go(n, holder(0, n, true)).0;
+        let mut w = letting_go(n, holding(0, n, true)).0;
         osis_base::costs::take();
         let steps = w.steps_of(0);
         w.write(0, |_| ());
@@ -253,7 +253,7 @@ fn at_most(was: &[(&str, u64)], now: &[(&str, u64)], times: u64, what: &str) {
 #[test]
 fn letting_go_reads_what_goes() {
     let all = |n: usize, rest: usize| {
-        let mut w = letting_go(n, holder(n, rest, false)).0;
+        let mut w = letting_go(n, holding(n, rest, false)).0;
         osis_base::memo::check_effects(false);
         osis_base::memo::prune_removals(false);
         osis_base::costs::take();
@@ -273,7 +273,7 @@ fn letting_go_reads_what_goes() {
 #[test]
 fn one_change_costs_the_same_whatever_is_held() {
     let at = |n: usize| {
-        let (mut w, things) = holder(0, n, false);
+        let (mut w, things) = holding(0, n, false);
         osis_base::memo::check_effects(false);
         osis_base::memo::prune_removals(false);
         let me = w.node(0).account.unwrap();
@@ -311,7 +311,7 @@ fn one_change_costs_the_same_whatever_is_held() {
 // few steps, the revoke not over.
 #[test]
 fn an_edit_made_while_letting_go_does_not_wait() {
-    let (mut w, rest) = letting_go(100, holder(0, 101, true));
+    let (mut w, rest) = letting_go(100, holding(0, 101, true));
     let t = rest[0];
     w.write(0, |_| ());
     let ak = crate::harness::history::value_ak();
@@ -333,7 +333,7 @@ fn an_edit_made_while_letting_go_does_not_wait() {
 #[test]
 #[ignore = "by hand: 10,000 things, minutes"]
 fn a_revoke_of_ten_thousand_things_ends() {
-    let mut w = letting_go(10_000, holder(0, 10_000, false)).0;
+    let mut w = letting_go(10_000, holding(0, 10_000, false)).0;
     bound(&mut w, 0, osis_sync::leave::LET_GO);
     let (from, began) = (w.steps_of(0), std::time::Instant::now());
     w.write(0, |_| ());
@@ -353,7 +353,7 @@ fn a_revoke_of_ten_thousand_things_killed_at_each_landing_ends() {
 // wake the node.
 #[test]
 fn what_a_step_leaves_over_goes_at_once() {
-    let mut w = letting_go(50, holder(0, 50, false)).0;
+    let mut w = letting_go(50, holding(0, 50, false)).0;
     w.write(0, |_| ());
     assert!(!held(&mut w, 0).0.is_empty(), "more than a step's");
     w.advance(0);

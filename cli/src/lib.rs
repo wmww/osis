@@ -260,7 +260,7 @@ fn open(sel: &Store, g: &Global, net: Network, use_daemon: bool) -> anyhow::Resu
 
 /// The daemon serving the store at `d`, as its main session (the node itself,
 /// notes/client-port.md §5). Nothing answering on its socket is `InUse`, saying why (the store's
-/// holder may serve no socket: the app, or a command); any other failure is itself. The daemon
+/// one holding it may serve no socket: the app, or a command); any other failure is itself. The daemon
 /// is this node, not another: reaching it is bounded by sync's dial and stall bounds, never
 /// `--timeout`, which bounds waits on other nodes alone.
 fn daemon(d: &Path, g: &Global) -> anyhow::Result<Osis> {

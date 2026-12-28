@@ -83,20 +83,20 @@ pub enum Who {
 
 /// Whom a role is given or taken from: a writer, or the thing so named, an actor.
 #[derive(Clone, Debug)]
-pub enum Holder {
+pub enum Grantee {
     Writer(Who),
     Thing(String),
 }
 
-impl From<Who> for Holder {
-    fn from(w: Who) -> Holder {
-        Holder::Writer(w)
+impl From<Who> for Grantee {
+    fn from(w: Who) -> Grantee {
+        Grantee::Writer(w)
     }
 }
 
-impl From<&str> for Holder {
-    fn from(t: &str) -> Holder {
-        Holder::Thing(t.into())
+impl From<&str> for Grantee {
+    fn from(t: &str) -> Grantee {
+        Grantee::Thing(t.into())
     }
 }
 
@@ -129,9 +129,9 @@ enum What {
     /// Writes a strong to the thing so named, or removes it; when that write ends, ms after it.
     Strong(String, bool, Option<u64>),
     /// A role, ending so many ms after, with or without may-grant.
-    Grant(Holder, Role, bool),
-    Revoke(Holder),
-    Lower(Holder, Role),
+    Grant(Grantee, Role, bool),
+    Revoke(Grantee),
+    Lower(Grantee, Role),
     Keep(RetentionEntry),
     Purge(String),
     PurgeAspect,
@@ -437,17 +437,17 @@ impl Who {
         self.step(What::Strong(t.into(), false, None))
     }
 
-    pub fn grants(self, to: impl Into<Holder>, role: Role) -> Step {
+    pub fn grants(self, to: impl Into<Grantee>, role: Role) -> Step {
         self.step(What::Grant(to.into(), role, false))
     }
 
     /// Takes `who`'s role away, keeping what this writer has seen of its writes.
-    pub fn revokes(self, who: impl Into<Holder>) -> Step {
+    pub fn revokes(self, who: impl Into<Grantee>) -> Step {
         self.step(What::Revoke(who.into()))
     }
 
     /// Lowers `who` to `role`, as `revokes`.
-    pub fn lowers(self, who: impl Into<Holder>, role: Role) -> Step {
+    pub fn lowers(self, who: impl Into<Grantee>, role: Role) -> Step {
         self.step(What::Lower(who.into(), role))
     }
 
@@ -738,10 +738,10 @@ pub struct Played {
 }
 
 impl Played {
-    fn holder(&self, h: &Holder) -> Tid {
+    fn grantee(&self, h: &Grantee) -> Tid {
         match h {
-            Holder::Writer(w) => self.people[w],
-            Holder::Thing(t) => self.things[t],
+            Grantee::Writer(w) => self.people[w],
+            Grantee::Thing(t) => self.things[t],
         }
     }
 
@@ -968,14 +968,14 @@ impl Run {
             }
             What::Grant(to, role, may_grant) => {
                 let g = ct::Grant { may_grant: *may_grant, ..grant(*role) };
-                !e.grant(&t, self.p.holder(to), &g)?.commits.is_empty()
+                !e.grant(&t, self.p.grantee(to), &g)?.commits.is_empty()
             }
             What::Revoke(who) => {
-                let done = e.lower(&t, &Lowering { actor: self.p.holder(who).into(), new: None, retain: None })?.commits;
+                let done = e.lower(&t, &Lowering { actor: self.p.grantee(who).into(), new: None, retain: None })?.commits;
                 self.p.revoke = done.last().copied().or(self.p.revoke);
                 !done.is_empty()
             }
-            What::Lower(who, role) => !e.lower(&t, &Lowering { actor: self.p.holder(who).into(), new: Some(grant(*role)), retain: None })?.commits.is_empty(),
+            What::Lower(who, role) => !e.lower(&t, &Lowering { actor: self.p.grantee(who).into(), new: Some(grant(*role)), retain: None })?.commits.is_empty(),
             What::Unmake => !e.set_actor(&t, false)?.commits.is_empty(),
             What::Keep(entry) => {
                 let mut m = Mutation::new();

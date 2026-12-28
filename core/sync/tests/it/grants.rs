@@ -230,7 +230,7 @@ fn keys(w: &mut World, i: usize, t: &Tid) -> std::collections::BTreeSet<osis_bas
 
 // spec/keys.md §5 (When: a revoke and its rotation are one role commit),
 // spec/sync-judgement.md §2 Permissions units: Bob's node 1 revokes node 3 from Bob's account. The revoke
-// makes Bob's new key, which reaches T's holders in its permissions unit; Alice, meeting only Carol's store, takes it
+// makes Bob's new key, which reaches T's readers in its permissions unit; Alice, meeting only Carol's store, takes it
 // with the revoke, rotates T before she writes and seals to Bob's new key: Bob reads
 // what she writes, node 3 holds none of T's keys since, and Bob is never stranded.
 #[test]

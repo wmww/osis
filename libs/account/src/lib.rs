@@ -421,8 +421,8 @@ impl Offering {
         if db.role_on(a)? != Some(Role::Admin) {
             return Err(Error::Permission { tid: a, needs: Role::Admin });
         }
-        // the grant waits for the node's join of the link: only a holder of the offer writes
-        // one, and the request, which only another holder of it could forge, names the node
+        // the grant waits for the node's join of the link: only who has the offer writes
+        // one, and the request, which only another who has it could forge, names the node
         let k = self.link.thing();
         until(|wake| db.on_grants_change(k, move |_, _| wake()), |_| Ok(db.grants(k)?.contains_key(&node.into()).then_some(()))).await?;
         db.wait_known(node).await?;

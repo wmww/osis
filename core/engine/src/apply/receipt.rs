@@ -154,8 +154,8 @@ impl Engine {
 /// Leaves out of frontier `f` as many of `out` (in order) as it takes to fit `max` encoded bytes
 /// (spec/validity.md §1.7 Words): first the plain-content commits received last, which the
 /// lowerer's own vouches name instead (`flows::vouches`), then the purge requests received last, so
-/// that requests never make a role holder impossible to lower (a
-/// hostile holder's flood is what it received last). What is over `max` without them stays over:
+/// that requests never make an actor impossible to lower (a
+/// hostile actor's flood is what it received last). What is over `max` without them stays over:
 /// `build` refuses it.
 pub(crate) fn fit(f: &mut Frontier, out: &[CommitId], max: usize) {
     let size = |f: &Frontier| osis_base::cbor::encoded_len(&osis_schema::Codec::to_value(f));
@@ -210,11 +210,11 @@ pub struct LoweringScope {
     pub content: BTreeMap<Tid, BTreeSet<Tid>>,
 }
 
-/// What lowering the grants `grants` (holder, target) puts in question (spec/validity.md §1.7
+/// What lowering the grants `grants` (actor, target) puts in question (spec/validity.md §1.7
 /// List): every commit with a part resting on one of them. Of those held, their authors and
 /// the things they write (a grant-class part by its path, a delta along it:
 /// `osis_perm::paths::Paths::resting`). Of those not held (forgotten under a cover, or never
-/// received: Own cover), who could have signed one and where: whatever reaches the holder by held
+/// received: Own cover), who could have signed one and where: whatever reaches the actor by held
 /// grants and records, on whatever the target reaches. The frontier lists each author's received
 /// commits on those things: every commit resting on the grants, and those of the same authors
 /// there along other paths, which a list names to no effect.
@@ -222,16 +222,16 @@ pub struct LoweringScope {
 /// A key's grant (k, S) holds up only commits signed by k as S (its key hop): their author is S.
 pub(crate) fn scope_of(core: &Core, grants: &[(osis_base::Actor, Tid)]) -> LoweringScope {
     let mut scope = LoweringScope::default();
-    for (holder, target) in grants {
-        for c in core.timelines().paths().resting(holder, target) {
+    for (actor, target) in grants {
+        for c in core.timelines().paths().resting(actor, target) {
             let Some(m) = core.ix.commits.get(&c) else { continue };
             let things: BTreeSet<Tid> = m.view.aspects.iter().map(|a| a.tid).collect();
             scope.roles.entry(m.view.author).or_default().extend(things.iter().copied());
             scope.content.entry(m.view.author).or_default().extend(things);
         }
         let below = core.ix.held.reach(&BTreeSet::from([*target]));
-        let authors: BTreeSet<Tid> = match holder {
-            osis_base::Actor::Thing(_) => core.ix.held.upstream(*holder).iter().filter_map(osis_base::Actor::thing).collect(),
+        let authors: BTreeSet<Tid> = match actor {
+            osis_base::Actor::Thing(_) => core.ix.held.upstream(*actor).iter().filter_map(osis_base::Actor::thing).collect(),
             osis_base::Actor::Key(_) => BTreeSet::from([*target]),
         };
         for author in authors {

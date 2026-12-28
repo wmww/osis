@@ -119,7 +119,7 @@ impl Mutation {
 
     /// Signs as `thing` by a key this node holds holding a grant on it (spec/permissions.md §1.2
     /// Signed as; `Core::key_for`): its record's key, else a key granted on it, in commit form
-    /// (its key holders share no counters).
+    /// (those holding its key share no counters).
     pub fn sign_as(&mut self, thing: Tid) -> &mut Self {
         self.author = Some(thing);
         self
@@ -436,7 +436,7 @@ pub(crate) fn stated_paths(core: &Core, plan: &CommitPlan, writes: &[AspectWrite
             return Ok(fallback);
         };
         if path.0.things.len() > osis_base::format::MAX_PATH_THINGS {
-            return Err(Error::Misuse("a path through more than MAX_PATH_THINGS (64) holders"));
+            return Err(Error::Misuse("a path through more than MAX_PATH_THINGS (64) things"));
         }
         each.insert(t, path);
     }
@@ -464,15 +464,15 @@ enum RoleWay {
     /// grant): the path giving may-grant at it on the thing (spec/permissions.md §2.3 Path's
     /// may-grant).
     MayGrant(Role),
-    /// A self-revoke of this holder's grant (every grant write on the thing lowers that grant, and
+    /// A self-revoke of this actor's grant (every grant write on the thing lowers that grant, and
     /// it is the author's own or the one the author's admin on the thing rests on alone,
-    /// `validity::self_revoke`): the path ending at the holder, giving admin on it
-    /// (spec/permissions.md §2.3 Self-revoke; the empty path where the holder is the author, or the
+    /// `validity::self_revoke`): the path ending at the actor, giving admin on it
+    /// (spec/permissions.md §2.3 Self-revoke; the empty path where the actor is the author, or the
     /// key signing as it).
     Leave(Tid),
 }
 
-/// The way of `grants` (a role commit's grant writes, (target, holder, new grant)) on thing `t`.
+/// The way of `grants` (a role commit's grant writes, (target, actor, new grant)) on thing `t`.
 fn role_way(core: &Core, plan: &CommitPlan, t: &Tid, grants: &[(Tid, Actor, Option<osis_perm::Grant>)]) -> Option<RoleWay> {
     let on: Vec<(Actor, Option<osis_perm::Grant>)> = grants.iter().filter(|(x, _, _)| x == t).map(|(_, h, e)| (*h, *e)).collect();
     let (h, _) = on.first()?;
@@ -504,7 +504,7 @@ fn role_way(core: &Core, plan: &CommitPlan, t: &Tid, grants: &[(Tid, Actor, Opti
 /// author giving its role there (`role_with`, so a rotation reaches every role it rotates and an
 /// admin's grant write admin), shortest by grants as for content (`path_with`); a compaction
 /// snapshot's, the role it needs (`required_role`); a may-grant grant's, the path giving the grant's
-/// role as may-grant; a self-revoke's, the path ending at the holder (`role_way`). A grant the
+/// role as may-grant; a self-revoke's, the path ending at the actor (`role_way`). A grant the
 /// author gives itself on a thing it reaches by descent states a path not ending at the author
 /// (which would make it a self-revoke): the path to the thing's mint admin, then the mint admin
 /// (its record grant the last hop). One `Path` serves every thing a role commit writes
@@ -546,7 +546,7 @@ fn role_path(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(
         };
         let Some((listed, direct)) = found.filter(|(l, _)| l.iter().collect::<BTreeSet<_>>().len() == l.len() && !l.contains(&node)) else { return Ok(None) };
         if listed.len() > osis_base::format::MAX_PATH_THINGS {
-            return Err(Error::Misuse("a path through more than MAX_PATH_THINGS (64) holders"));
+            return Err(Error::Misuse("a path through more than MAX_PATH_THINGS (64) things"));
         }
         each.insert(t, osis_commit::Path { purge: 0, things: listed, direct });
     }
@@ -678,7 +678,7 @@ pub(crate) fn mint_created(rec: &CreationRecord, ts: Ts, src: Source, lo: u64) -
 }
 
 /// Whether `f` is exactly what `mint_created` makes of `rec` under some source (spec/commits.md
-/// §2): no other write (losing junk every holder would keep) fits.
+/// §2): no other write (losing junk every node would keep) fits.
 pub(crate) fn writes_record(f: &Fragment, rec: &CreationRecord) -> bool {
     let writes = f.writes();
     let Some((first, Some(ts))) = writes.first() else { return false };
@@ -1007,8 +1007,8 @@ impl Engine {
     #[allow(clippy::expect_used)] // tests: an op on a static core aspect
     pub fn hold_where_it_lives(&self, m: &mut Mutation, t: Tid, admin: Tid) {
         let held = m.creates.contains_key(&admin) || m.actors.iter().any(|r| r.tid() == admin) || self.closure_holds(&admin);
-        let holder = if held { admin } else { self.core.tid() };
-        m.op(holder, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(Value::Strong(t)) }).expect("holds.0 takes a strong");
+        let by = if held { admin } else { self.core.tid() };
+        m.op(by, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(Value::Strong(t)) }).expect("holds.0 takes a strong");
     }
 
     /// The creation record of a new thing whose mint admin is `admin`, ending at `expires`

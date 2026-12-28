@@ -60,10 +60,10 @@ impl World {
     }
 
     /// Who holds M and who has its permissions unit alone hold the same current keys of it.
-    fn alike(&self, on: &str, holder: usize, followers: &[usize], at: &str) {
+    fn alike(&self, on: &str, of: usize, followers: &[usize], at: &str) {
         for i in followers {
             assert!(!self.nodes[*i].engine.closure_holds(&self.things[on]));
-            assert_eq!(self.keys_at(*i, on), self.keys_at(holder, on), "{at}: node {i}");
+            assert_eq!(self.keys_at(*i, on), self.keys_at(of, on), "{at}: node {i}");
         }
     }
 }

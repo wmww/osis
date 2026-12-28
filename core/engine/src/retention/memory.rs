@@ -35,7 +35,7 @@ pub(crate) fn vanish(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<
 /// parts; a snapshot's covered bodies likewise, §1 A snapshot turning invalid). Each part dropped
 /// as superseded on the aspect whose commit is still known is fetched again (its mark cleared,
 /// `drops` reopens it), and node-sync asks its peers for their live ephemeral entries of the
-/// units holding `tid` (`Core::fell`), so one forgotten comes back from any holder. Each is
+/// units holding `tid` (`Core::fell`), so one forgotten comes back from any peer holding it. Each is
 /// judged again on arrival: one a standing part supersedes drops again. Invariant: a node holds
 /// no part as superseded that no valid held part supersedes, beyond the time to fetch it again;
 /// the trigger is a held part's validity or purge, each judged alike from the held set.
@@ -217,7 +217,7 @@ fn drop_superseded_of(tx: &mut Tx<'_>, cands: BTreeSet<CommitId>, keep: Option<&
 /// memory snapshot covers (`covered`, spec/history.md §5) is dropped as covered at once, its keep
 /// bounds aside (memory class keeps none), and its commit forgotten once spent (`keep` aside: the
 /// commit being applied, its caller forgets it). Of covered-equal snapshots (equal `ts`) the higher commit ID
-/// goes, as on the durable path. A function of the commits held, so holders of the same ones
+/// goes, as on the durable path. A function of the commits held, so nodes holding the same ones
 /// keep the same bodies. Run when parts of a memory aspect turn valid, and for `new` alone when it
 /// applies or goes (a body judged against the held snapshots; a snapshot, every held
 /// body against it and it against the others): whether one body is covered by one snapshot
@@ -226,7 +226,7 @@ fn drop_superseded_of(tx: &mut Tx<'_>, cands: BTreeSet<CommitId>, keep: Option<&
 /// An author keeps its own bodies until one of its own snapshots covers them (notes/ephemeral.md
 /// What follows from memory): a cover drops live bodies, and a snapshot its compactor's lowering
 /// does not list falls (spec/validity.md §2.4), so what it covered would be gone at every
-/// holder; each author then still holds its own writes and logs them again once the fall is
+/// node; each author then still holds its own writes and logs them again once the fall is
 /// seen.
 pub(crate) fn drop_covered(tx: &mut Tx<'_>, aspects: &BTreeSet<(Tid, Ak)>, keep: Option<&CommitId>, new: Option<&CommitId>) -> Result<BTreeSet<CommitId>> {
     let mut dropped = BTreeSet::new();
@@ -394,7 +394,7 @@ impl Engine {
         }
         assert_eq!(self.core.ix.supersedable.parts.entries().len(), self.core.ix.supersedable.at.iter().count(), "supersedable: one key per filed part");
         // and each held part of a plain memory commit that expires is filed, under its least
-        // place: one left out is never superseded here, though it is at a holder that filed it
+        // place: one left out is never superseded here, though it is at a node that filed it
         let parts: Vec<(CommitId, usize)> = self.core.ix.commits.iter().filter(|(_, m)| plain_memory(m)).flat_map(|(c, m)| (0..m.parts()).filter(|ai| m.holds(*ai) && m.header.ends(*ai).is_some()).map(move |ai| (*c, ai))).collect();
         for (c, ai) in parts {
             let least = self.read(|tx| joined(tx, &c, ai))?.places().into_iter().next();

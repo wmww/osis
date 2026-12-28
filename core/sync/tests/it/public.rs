@@ -104,9 +104,9 @@ fn give(w: &mut World, t: Tid, role: Role) {
     w.told(0, t, b, &grant(role)).unwrap();
 }
 
-/// Node 0 revokes `holder` from `t`.
-fn revoke(w: &mut World, t: Tid, holder: Tid) {
-    w.write(0, |e| e.lower(&t, &osis_engine::flows::Lowering { actor: holder.into(), new: None, retain: None })).unwrap();
+/// Node 0 revokes `actor` from `t`.
+fn revoke(w: &mut World, t: Tid, actor: Tid) {
+    w.write(0, |e| e.lower(&t, &osis_engine::flows::Lowering { actor: actor.into(), new: None, retain: None })).unwrap();
 }
 
 /// Node 1's account strongs `t` from `holds.0`.

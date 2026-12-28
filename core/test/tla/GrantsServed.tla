@@ -8,16 +8,16 @@
 \* Validity: a write by a founder is void where a standing end of that founder was written without
 \*   it. Two founders' ends of each other are a fork: a node reads by its side (its own end, else
 \*   the one it held first, else a choice).
-\* Meet(s, r): r proves its own holder to s, and s answers by its own grants alone:
+\* Meet(s, r): r proves its own actor to s, and s answers by its own grants alone:
 \*   r holds a role there: every role write s holds with all that its author held (whole);
 \*   r held one there and holds it no more, and r holds anything of T: what ended it (the notice);
-\*   r unknown there, r no holder-to-be-served there but a holder at itself, s unknown to r: r
+\*   r unknown there, r no actor to be served there but one at itself, s unknown to r: r
 \*   shows s the grant r holds by (Intro); s then judges again at its next Meet;
 \*   else nothing.
 \*   r then judges its role over all it holds. None: it passes what ended it to the linked nodes
 \*   it does not know revoked (PassOn) and forgets T whole.
 \* Controls: Intro FALSE, PassOn FALSE, Serve "key" (any node holding anything of T is served
-\*   whole), Serve "silent" (an ended holder is told nothing), Causal FALSE (whole is all s holds), SideKept
+\*   whole), Serve "silent" (one whose role ended is told nothing), Causal FALSE (whole is all s holds), SideKept
 \*   FALSE (a node forgetting T forgets its side of a fork too). Hostile: N never forgets.
 \* ShowNewer: r shows its grant also to a node it knows as revoked.
 EXTENDS Naturals, Sequences, FiniteSets
@@ -137,7 +137,7 @@ Converge == Settled => \A a, b \in Nodes :
 \* a node some linked node knows revoked, the two on one side, holds nothing
 Learns == Settled => \A a, r \in Nodes :
   Linked(a, r) /\ Holds(a) /\ Notice(a, r) # {} /\ side[a] = side[r] /\ ~(Hostile /\ r = "N") => ~Holds(r)
-\* a granted node linked to a holder that knows it holds
+\* a granted node linked to an actor that knows it holds
 GetsIn == Settled => \A a, r \in Nodes :
   Linked(a, r) /\ Role(a, r) /\ (Holds(r) \/ side[r] = "-" \/ side[a] \in {"-", side[r]}) => Holds(r)
 \* both founders' ends reach both founders where they are linked

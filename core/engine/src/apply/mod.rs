@@ -884,7 +884,7 @@ fn judge_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part,
         return Err(Error::BadInput("carried write stamped after its commit"));
     }
     if rules && let Judged::Whole(part) = &judged {
-        validity::check_holders_parts(h, id, std::slice::from_ref(part))?;
+        validity::check_grants(h, id, std::slice::from_ref(part))?;
         crate::keys::check_part(h, part)?;
     }
     Ok(judged)

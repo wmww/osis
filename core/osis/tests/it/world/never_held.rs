@@ -85,16 +85,16 @@ impl World {
             }
             twins.push((j, x, things.clone()));
         }
-        // its grants reach every holder before it redeems
+        // its grants reach every actor before it redeems
         self.quiet();
         for (j, x, _) in twins.clone() {
             let held: Vec<Tid> = self.log.held.iter().filter(|(_, i)| *i == j).map(|(u, _)| *u).filter(|u| !self.log.forks.contains_key(u)).collect();
             for u in held {
                 // by a locator of a node holding a role there, as `j`'s was; a twin given no role
-                // there (no other admin could grant it) redeems none, no holder answering it
+                // there (no other admin could grant it) redeems none, no actor answering it
                 let given = role(self, &u, x);
                 let by = self.log.roles.get(&u).into_iter().flatten().find(|(i, r)| **i != j && **i != x && Some(**r) >= given.map(|g| g.min(Role::Read)) && self.log.held.contains(&(u, **i)) && self.nodes[**i].db.is_some()).map(|(i, _)| *i);
-                // one it cannot dial (or holding no role, which no holder answers) it holds by its
+                // one it cannot dial (or holding no role, which no actor answers) it holds by its
                 // strong alone, as one written into its node root
                 if !by.filter(|_| given.is_some()).is_some_and(|i| self.hand(i, u, x).is_ok()) {
                     let me = self.party(x);
@@ -119,7 +119,7 @@ impl World {
     /// Node `j`, which lost a role on `t` (`what` says how), holds of `t` exactly what node `x`,
     /// never given it, does (`Held`), `x`'s things in `twins` read as the node's.
     pub fn holds_alike(&self, j: usize, x: usize, t: Tid, twins: &[(Tid, Tid)], what: &str) {
-        // the twin and the node swap names: where the node still holds a role both are holders
+        // the twin and the node swap names: where the node still holds a role both are actors
         let twins: Vec<(Tid, Tid)> = twins.iter().copied().chain([(self.party(x), self.party(j)), (self.party(j), self.party(x))]).collect();
         let (mine, twin) = (self.held_of(j, t, &[]), self.held_of(x, t, &twins));
         if mine != twin {

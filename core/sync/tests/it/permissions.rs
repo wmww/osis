@@ -72,7 +72,7 @@ fn a_role_commit_brings_its_pages_and_its_list() {
 }
 
 // spec/sync-store.md §3 Taken on their own signature: node 1, which knows M's tid and has no role on it, logs in M's permissions
-// unit what nobody here can read: a wrap of a suite to come, and bytes under one of today's. Neither M's holder nor
+// unit what nobody here can read: a wrap of a suite to come, and bytes under one of today's. Neither who holds M nor
 // the blind store keeps or passes on either. A role commit a build cannot read is as never received by each of the
 // three, and taken once a newer one starts.
 #[test]

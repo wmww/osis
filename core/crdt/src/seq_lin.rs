@@ -1417,7 +1417,7 @@ impl Lin {
         if let Some(p) = &self.part {
             let before = p.count();
             for x in runs.iter().filter_map(|r| r.0.as_ref()).chain(flags.iter().map(|f| &f.0)) {
-                self.holder(x);
+                self.row_of(x);
             }
             // the dot-map chunks the new elements go into
             for d in runs.iter().flat_map(|r| &r.2) {
@@ -1430,7 +1430,7 @@ impl Lin {
                     self.p.end_of(self.p.base(b) + o, d);
                 }
                 if let Anchor::Dot(x) = anchor {
-                    self.holder(x);
+                    self.row_of(x);
                 }
             }
             if p.count() != before {
@@ -1539,7 +1539,7 @@ impl Lin {
     /// not placed; `None` if a row or chunk looked at is not loaded (a miss noted).
     fn placed(&self, x: &Dot) -> Option<Option<Option<Dot>>> {
         let before = self.part.as_ref().map(|p| p.count());
-        let Some((b, o)) = self.holder(x) else {
+        let Some((b, o)) = self.row_of(x) else {
             return (self.part.as_ref().map(|p| p.count()) == before).then_some(None);
         };
         let r = self.p.block(b).get(o)?;
@@ -1547,7 +1547,7 @@ impl Lin {
     }
 
     /// Block and offset of the row holding element `x`.
-    fn holder(&self, x: &Dot) -> Option<(usize, usize)> {
+    fn row_of(&self, x: &Dot) -> Option<(usize, usize)> {
         let (k, b) = self.at.at_or_before(x)?;
         let o = self.p.block(b).iter().position(|r| r.dot == *k)?;
         let r = self.p.block(b).get(o)?;
@@ -1556,7 +1556,7 @@ impl Lin {
 
     /// The row holding element `x` (placed), by block and offset, if `x` is its last element.
     fn ending(&self, x: &Dot) -> Option<(usize, usize)> {
-        let (b, o) = self.holder(x)?;
+        let (b, o) = self.row_of(x)?;
         let r = self.p.block(b).get(o)?;
         (x.ctr - r.dot.ctr + 1 == r.span).then_some((b, o))
     }
@@ -1567,7 +1567,7 @@ impl Lin {
     /// subtree; the pieces of a range without creation sit on `END` side by side. `false`:
     /// rebuild (the row is on a broken cycle).
     fn cut_row(&mut self, x: &Dot, work: &mut usize) -> bool {
-        let Some((b, o)) = self.holder(x) else {
+        let Some((b, o)) = self.row_of(x) else {
             *work += 1;
             return true;
         };

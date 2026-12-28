@@ -222,7 +222,7 @@ impl State {
 }
 
 impl Engine {
-    /// The entries commit `c` has under `u` as held here: what another holder of `u` is given of it.
+    /// The entries commit `c` has under `u` as held here: what another node sharing `u` is given of it.
     pub fn unit_entries(&mut self, u: &Unit, c: &CommitId) -> Result<Vec<Entry>> {
         let all = self.bodies_as(u, Holding::Read, c)?;
         let Some(m) = self.core.ix.commits.get(c) else { return Ok(Vec::new()) };
@@ -430,7 +430,7 @@ impl Engine {
         if h.ephemeral == Some(osis_commit::EphClass::Relay) {
             return Ok(Opened::Relayed(self.ingest_relay_blob(opened.commit)?));
         }
-        // one rule for every node holding a permissions unit, the actor's holder and a blind store alike
+        // one rule for every node holding a permissions unit, one that reads the actor and a blind store alike
         if u.kind == UnitKind::Permissions && !crate::apply::validity::readable(&h, &env.id(), &opened.commit) {
             return Ok(Opened::Commit(env.id(), Ingested::Refused(env.id(), BTreeSet::new())));
         }

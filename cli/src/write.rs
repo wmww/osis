@@ -104,13 +104,13 @@ pub fn create(ctx: &mut Ctx<'_>, w: &mut osis::Write<'_>, a: &CreateArgs, did: &
     if !a.pairs.len().is_multiple_of(2) {
         return Err(usage("create takes AK VALUE pairs"));
     }
-    let holder = match &a.in_ {
+    let place = match &a.in_ {
         Some(h) => ctx.tid(h)?,
         None => admin,
     };
     let t = if a.actor { w.create_actor(admin)? } else { w.create(admin, expiry(&a.e)?)? };
     // a thing is minted only where something holds it (spec/sync-set.md §2 Minting a thing)
-    w.hold(holder, t)?;
+    w.hold(place, t)?;
     for pair in a.pairs.chunks(2) {
         let key = ctx.aspect_key(&pair[0])?;
         let v = ctx.value(&pair[1], type_of(&key).as_ref())?;

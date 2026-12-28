@@ -79,10 +79,10 @@ fn strong(w: &mut World, i: usize, from: Option<Tid>, t: Tid, on: bool) {
     });
 }
 
-/// Node `i` lowers `holder`'s record grant on `t` to `to` (revokes it at `None`), leaving `t`
+/// Node `i` lowers `actor`'s record grant on `t` to `to` (revokes it at `None`), leaving `t`
 /// adminless if so.
-fn lower_record_grant(w: &mut World, i: usize, t: Tid, holder: Tid, to: Option<Role>) {
-    w.write(i, |e| e.leaving_adminless(|e| e.lower(&t, &osis_engine::flows::Lowering { actor: holder.into(), new: to.map(grant), retain: None }))).unwrap();
+fn lower_record_grant(w: &mut World, i: usize, t: Tid, actor: Tid, to: Option<Role>) {
+    w.write(i, |e| e.leaving_adminless(|e| e.lower(&t, &osis_engine::flows::Lowering { actor: actor.into(), new: to.map(grant), retain: None }))).unwrap();
 }
 
 fn value(w: &mut World, i: usize, t: &Tid) -> Option<Value> {
@@ -611,10 +611,10 @@ fn a_thing_read_through_an_actor_not_held_is_read() {
 
 // Bob grants Alice read on T0 and sync on T1 (T0 its mint admin) and tells her; she keeps T0 by a
 // weak: she reads T1 through T0, holding of T0 its role commits alone (spec/sync-set.md §2 Wanted). Away while Bob's node 2 revokes her from T0 and node 1 then
-// grants another holder read there (T0's records grow, so its record blob is logged anew). Back,
+// grants another actor read there (T0's records grow, so its record blob is logged anew). Back,
 // she is served T0's unit up to her revoke and judges it.
 #[test]
-fn a_stub_holder_away_judges_its_revoke_once_back() {
+fn a_stub_actor_away_judges_its_revoke_once_back() {
     let mut w = siblings();
     w.expect_lost(0);
     let t0 = make_actor(&mut w, 1, None, "v1");
