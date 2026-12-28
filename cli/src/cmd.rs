@@ -521,7 +521,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let t = ctx.tid(&t)?;
             ctx.one("link", db.locator(t)?)
         }
-        Cmd::Link(LinkCmd::Redeem { link }) => redeem(ctx, &link),
+        Cmd::Link(LinkCmd::Redeem { link, in_ }) => redeem(ctx, &link, in_.as_deref()),
         Cmd::Link(LinkCmd::Ls { t }) => {
             let mut ls = db.links()?;
             if let Some(t) = t {
@@ -620,9 +620,9 @@ pub fn make_link(ctx: &mut Ctx<'_>, t: &str, role: &str, o: LinkOpts) -> anyhow:
 }
 
 /// `link redeem`: prints the thing joined.
-pub fn redeem(ctx: &mut Ctx<'_>, link: &str) -> anyhow::Result<()> {
+pub fn redeem(ctx: &mut Ctx<'_>, link: &str, holder: Option<&str>) -> anyhow::Result<()> {
     let l: osis::Link = ctx.arg_text(link)?.parse()?;
-    let holder = ctx.home()?;
+    let holder = holder.map_or_else(|| ctx.home(), |h| ctx.tid(h))?;
     let t = confirm(ctx, ctx.db.redeem(&l, holder))?;
     ctx.one("tid", t.to_uri())
 }

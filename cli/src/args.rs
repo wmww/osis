@@ -497,7 +497,13 @@ pub enum LinkCmd {
     /// other node as `make`
     Locator { t: String },
     /// Join what LINK names; prints the thing
-    Redeem { link: String },
+    Redeem {
+        link: String,
+        /// The thing whose holds.0 holds it, joined as whom this node writes that (default: `home`). `node` for a server
+        /// that others find by its address alone
+        #[arg(long = "in", value_name = "H")]
+        in_: Option<String>,
+    },
     /// The account's working links (of thing T)
     Ls { t: Option<String> },
     /// End link ID (a join no writer received yet is undone)

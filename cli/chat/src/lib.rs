@@ -281,7 +281,7 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
             delivered(ctx, &[t])
         }
         Cmd::Link { chat, role, single_use } => make_link(ctx, &chat, &role, LinkOpts { until: None, single_use }),
-        Cmd::Join { link } => redeem(ctx, &link),
+        Cmd::Join { link } => redeem(ctx, &link, None),
         Cmd::Kick { chat, account, erase, retain_copy, purge } => {
             let (t, p) = (ctx.tid(&chat)?, ctx.tid(&account)?);
             // clap keeps --erase and --retain-copy apart: at most one is given
