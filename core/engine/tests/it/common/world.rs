@@ -5,7 +5,10 @@
 use super::ear::{Act, Ear};
 use super::*;
 use osis_base::{CommitId, Strong};
+use osis_blob::ShareLink;
+use osis_crypto::ActorSecret;
 use osis_engine::flows::Lowering;
+use osis_engine::flows::grants::History;
 use osis_engine::sync::{Entry, Opened, Unit, role_in};
 use osis_engine::{Error, Mutation};
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,6 +23,10 @@ pub struct World {
     pub away: BTreeSet<usize>,
     /// What each could open (`shut`).
     pub ear: Ear,
+    /// The links each node ever held.
+    links: BTreeMap<usize, Vec<ShareLink>>,
+    /// How often all came to rest.
+    rests: usize,
 }
 
 impl World {
@@ -27,7 +34,13 @@ impl World {
         let nodes: Vec<Peer> = (0..n as u64).map(|i| Peer::with(2_000 + i, T0, small_leaves()).unwrap()).collect();
         // for `found`, from the first thing told on
         nodes.iter().for_each(|p| p.backend.record_history());
-        World { nodes, sealed: BTreeMap::new(), rng: osis_crypto::SeededRng::from_u64(7), things: BTreeMap::new(), away: BTreeSet::new(), ear: Ear::default() }
+        World { nodes, sealed: BTreeMap::new(), rng: osis_crypto::SeededRng::from_u64(7), things: BTreeMap::new(), away: BTreeSet::new(), ear: Ear::default(), links: BTreeMap::new(), rests: 0 }
+    }
+
+    /// A copy of it as it stands.
+    pub fn copy(&mut self) -> World {
+        let nodes = osis_base::copying::copying(|| self.nodes.iter_mut().map(|p| p.copy().unwrap()).collect());
+        World { nodes, sealed: self.sealed.clone(), rng: osis_crypto::SeededRng::from_u64(7), things: self.things.clone(), away: self.away.clone(), ear: self.ear.clone(), links: self.links.clone(), rests: self.rests }
     }
 
     /// The thing or actor of this name, or `#i` for node i's root.
@@ -67,20 +80,69 @@ impl World {
     }
 
     pub fn grants(&mut self, by: usize, on: &str, to: &str, role: Role) {
+        self.grants_with(by, on, to, &grant(role), History::All);
+    }
+
+    /// Node `by` grants without history.
+    pub fn grants_anew(&mut self, by: usize, on: &str, to: &str, role: Role) {
+        self.grants_with(by, on, to, &grant(role), History::None);
+    }
+
+    pub fn grants_with(&mut self, by: usize, on: &str, to: &str, g: &ct::Grant, history: History) {
         let (t, a) = (self.is(on), self.is(to));
         // what is shown is kept while a pass is under way
         let pass = self.nodes[by].engine.open_pass();
         self.show(by, a);
-        self.nodes[by].engine.grant(&t, a, &grant(role)).unwrap();
+        self.nodes[by].engine.grant_with(&t, a, g, history).unwrap();
         self.nodes[by].engine.close_pass(pass).unwrap();
-        self.did(by, Act::Role(t, a, Some(role)));
+        self.did(by, if history == History::All { Act::Role(t, a, Some(g.role)) } else { Act::Anew(t, a, g.role) });
         self.tick();
     }
 
+    /// Node 0 grants each (on what, to whom, which), and then tells.
+    pub fn given(&mut self, all: &[(&str, &str, Role)]) {
+        all.iter().for_each(|(on, to, role)| self.grants(0, on, to, *role));
+        self.tell();
+    }
+
     /// Node `by` did `act`: the ear takes that, and what it wrote.
-    pub fn did(&mut self, by: usize, act: Act) {
-        self.ear.did(by, act);
+    pub fn did(&mut self, by: usize, act: Act) -> usize {
+        let n = self.ear.did(by, act);
         self.note(by);
+        n
+    }
+
+    /// Node `i` has the seed of `link` from now on.
+    pub fn has_link(&mut self, i: usize, link: &ShareLink) {
+        self.links.entry(i).or_default().push(link.clone());
+    }
+
+    /// Whom node `i` proves, or ever could, and the keys that takes.
+    fn proves(&self, i: usize) -> (BTreeSet<Tid>, Vec<ActorSecret>) {
+        let e = &self.nodes[i].engine;
+        let links = self.links.get(&i).into_iter().flatten().map(|l| ShareLink::actor(&l.seed));
+        std::iter::once((e.tid(), e.identity().key().clone())).chain(links.map(|(k, r)| (r.tid(), k))).unzip()
+    }
+
+    /// Whether node `i` could open content commit `c`, by all that was ever made.
+    pub fn opens(&self, i: usize, c: &CommitId) -> bool {
+        self.ear.opens(&self.proves(i).1, c)
+    }
+
+    /// What `does` has node `by` write, told nobody.
+    pub fn made_by(&mut self, by: usize, does: impl FnOnce(&mut World)) -> Vec<Package> {
+        let had: BTreeSet<CommitId> = self.nodes[by].engine.commit_ids().into_iter().collect();
+        does(self);
+        self.note(by);
+        let e = &mut self.nodes[by].engine;
+        let mut new: Vec<_> = e.commit_ids().into_iter().filter(|c| !had.contains(c)).map(|c| (e.header(&c).unwrap().ts, c)).collect();
+        new.sort();
+        new.iter().map(|(_, c)| e.package(c).unwrap().unwrap()).collect()
+    }
+
+    /// Node `i` is handed `all`, one by one.
+    pub fn hears(&mut self, i: usize, all: &[Package]) {
+        all.iter().for_each(|x| _ = self.nodes[i].receive(x).unwrap());
     }
 
     /// The ear takes the commits node `i` has that nobody had before: those it made.
@@ -93,9 +155,12 @@ impl World {
 
     /// Holds each node to what it may open of all that was ever made (`Ear::wrong`).
     pub fn shut(&self) {
-        for (i, p) in self.nodes.iter().enumerate() {
+        for i in 0..self.nodes.len() {
+            let (who, keys) = self.proves(i);
             // (its own it wrote)
-            let wrong: Vec<_> = self.ear.wrong(&p.engine.tid(), p.engine.identity().key()).into_iter().filter(|x| x.1 != i).collect();
+            let wrong: Vec<_> = self.ear.wrong(&who, &keys).into_iter().filter(|x| x.1 != i).collect();
+            let name = |t: &Tid| self.things.iter().find(|x| x.1 == t).map(|x| *x.0);
+            let wrong: Vec<_> = wrong.iter().map(|(c, by, t)| (c, by, name(t))).collect();
             assert!(wrong.is_empty(), "node {i} opens what it has no role to read, each (commit, writer, thing): {wrong:?}");
         }
     }
@@ -114,13 +179,50 @@ impl World {
     }
 
     pub fn revokes(&mut self, by: usize, on: &str, who: &str) -> Result<(), Error> {
+        self.revokes_saying(by, on, who, None)
+    }
+
+    /// The same, saying whether a copy may stay.
+    pub fn revokes_saying(&mut self, by: usize, on: &str, who: &str, retain: Option<bool>) -> Result<(), Error> {
         let (t, a) = (self.is(on), self.is(who));
-        let r = self.nodes[by].engine.lower(&t, &Lowering { actor: a, new: None, retain: None }).map(drop);
+        let r = self.nodes[by].engine.lower(&t, &Lowering { actor: a, new: None, retain }).map(drop);
         if r.is_ok() {
             self.did(by, Act::Role(t, a, None));
         }
         self.tick();
         r
+    }
+
+    pub fn lowers(&mut self, by: usize, on: &str, who: &str, role: Role) -> Result<(), Error> {
+        let (t, a) = (self.is(on), self.is(who));
+        self.nodes[by].engine.lower(&t, &Lowering { actor: a, new: Some(grant(role)), retain: None })?;
+        self.did(by, Act::Role(t, a, Some(role)));
+        self.tick();
+        Ok(())
+    }
+
+    /// Two nodes, neither hearing the other, each revoke an actor on `on`: a fork, on which each is on its own side.
+    pub fn crosses(&mut self, on: &str, [(a, ends_b), (b, ends_a)]: [(usize, &str); 2]) {
+        let t = self.is(on);
+        for (by, who, other) in [(a, ends_b, b), (b, ends_a, a)] {
+            let who = self.is(who);
+            self.nodes[by].engine.lower(&t, &Lowering { actor: who, new: None, retain: None }).unwrap();
+            let n = self.did(by, Act::Role(t, who, None));
+            self.ear.falls.entry(other).or_default().insert(n);
+        }
+        self.tick();
+    }
+
+    /// Node `i` takes the side of node `with` in every fork it holds.
+    pub fn sides(&mut self, i: usize, with: usize) {
+        let falls = self.ear.falls.get(&with).cloned().unwrap_or_default();
+        self.ear.falls.insert(i, falls);
+        assert!(!self.nodes[i].engine.forks_held().is_empty(), "node {i} holds no fork");
+        let stands: BTreeSet<_> = self.nodes[with].engine.forks_held().into_iter().flatten().filter(|t| t.stands).map(|t| (t.commit, t.actor)).collect();
+        for t in self.nodes[i].engine.forks_held().into_iter().flatten().filter(|t| !t.stands && stands.contains(&(t.commit, t.actor))) {
+            self.nodes[i].engine.choose(t.commit, t.actor).unwrap();
+        }
+        self.tick();
     }
 
     pub fn writes(&mut self, by: usize, on: &str, v: &str) -> Result<CommitId, Error> {
@@ -250,6 +352,12 @@ impl World {
             }
             self.tick();
             if was == (self.held(), self.nodes.iter().map(|p| p.engine.commit_ids().len()).sum()) {
+                // one of them opened again is as it was, another each time; but one that follows a link, which sync holds for it
+                self.rests += 1;
+                let here: Vec<usize> = (0..self.nodes.len()).filter(|i| !self.away.contains(i)).collect();
+                if let Some(i) = here.get(self.rests % here.len().max(1)).filter(|i| self.nodes[**i].engine.core.link_actors.is_empty()) {
+                    osis_base::costs::paused(|| reopened(&mut self.nodes[*i].copy().unwrap(), 5));
+                }
                 return round;
             }
         }

@@ -4,8 +4,9 @@
 //! - **Reach** (`Ear::reach`): a party starts from the key of its node root alone, and is taken to have every role commit in the
 //!   clear and every blob: what a blind store or a network gives up is nobody's protection. All that opens from there is its.
 //! - **The script** (`Act`): the grants, revokes, things and actors the test made, in order, each with who has heard of it.
-//! - **Judged** (`Ear::wrong`): a party opens a content commit only where, by what its writer had heard, it read the thing when
-//!   that was written, or where it reads it at some time since.
+//! - **Judged** (`Ear::wrong`): a party opens a content commit only where, by what its writer had heard and goes by, it read the
+//!   thing when that was written, or where it reads it at some time since; and one let in without history, nothing from before.
+//! - What it does not tell: through an actor one let in without history may read from before (issues/history-less-grant.md).
 
 use osis_base::{ActorKeyId, BlobId, CommitId, Role, Tid, Value};
 use osis_blob::Wrap;
@@ -24,12 +25,18 @@ pub enum Act {
     Actor(Tid, Tid),
     /// On the thing, to the actor; none: a revoke.
     Role(Tid, Tid, Option<Role>),
+    /// A grant without history.
+    Anew(Tid, Tid, Role),
+    /// A link's end on the thing: its actor and every join by it that whoever ended it had not received.
+    End(Tid, BTreeSet<Tid>),
 }
 
 #[derive(Clone, Default)]
 pub struct Ear {
     /// Each with the nodes that have heard of it.
     acts: Vec<(Act, BTreeSet<usize>)>,
+    /// The acts a node does not go by, being on another side of a fork.
+    pub falls: BTreeMap<usize, BTreeSet<usize>>,
     /// Every commit made, with its writer and how many acts there were.
     commits: BTreeMap<CommitId, (CommitBlob, usize, usize)>,
     blobs: BTreeMap<BlobId, (Wrap, Vec<u8>)>,
@@ -70,8 +77,15 @@ impl Reach {
 }
 
 impl Ear {
-    pub fn did(&mut self, by: usize, a: Act) {
+    /// Which act it is.
+    pub fn did(&mut self, by: usize, a: Act) -> usize {
         self.acts.push((a, [by].into()));
+        self.acts.len() - 1
+    }
+
+    /// Whether node `i` has heard of a grant on `t` to `a`.
+    pub fn knows(&self, i: usize, t: &Tid, a: &Tid) -> bool {
+        self.acts.iter().any(|x| x.1.contains(&i) && matches!(&x.0, Act::Role(on, to, Some(_)) if on == t && to == a))
     }
 
     /// Node `i` hears all that nodes `from` have.
@@ -92,14 +106,9 @@ impl Ear {
     }
 
     /// What whoever has `first` alone opens.
-    fn reach(&self, first: ActorSecret) -> Reach {
-        self.reach_of([first])
-    }
-
-    /// The same of several that share all they have.
-    fn reach_of(&self, first: impl IntoIterator<Item = ActorSecret>) -> Reach {
+    fn reach(&self, first: &[ActorSecret]) -> Reach {
         let mut r = Reach::default();
-        first.into_iter().for_each(|s| _ = r.actor(s));
+        first.iter().for_each(|s| _ = r.actor(s.clone()));
         let things: Vec<Tid> = self.acts.iter().filter_map(|a| if let Act::Thing(t, _) = a.0 { Some(t) } else { None }).collect();
         let parts: Vec<(Tid, String, Value)> = self.commits.values().flat_map(|(b, ..)| b.parts.iter().filter_map(|p| {
             let a = b.header.aspects.get(p.ai).filter(|a| ct::is_role_aspect(a.ak.as_str()))?;
@@ -159,52 +168,64 @@ impl Ear {
         r
     }
 
-    /// Whether `who` reads `t`, itself or as an actor of what it reads, after those of the first `upto` acts that `heard` has.
-    fn reads(&self, who: &Tid, t: &Tid, upto: usize, heard: Option<usize>) -> bool {
-        let mut roles: BTreeMap<Tid, BTreeMap<Tid, Role>> = BTreeMap::new();
+    /// Whether `who` reads what is written on `t` after the first `at` acts, itself or as an actor of what it reads, by those of the
+    /// first `upto` acts that node `by` goes by, all of them or those it has heard alone.
+    fn reads(&self, who: &BTreeSet<Tid>, t: &Tid, at: usize, upto: usize, by: usize, heard: bool) -> bool {
+        // each grant with the act from which on it reads
+        let mut roles: BTreeMap<Tid, BTreeMap<Tid, (Role, usize)>> = BTreeMap::new();
         let mut of: BTreeMap<Tid, BTreeSet<Tid>> = BTreeMap::new();
-        for (a, _) in self.acts.iter().take(upto).filter(|a| heard.is_none_or(|n| a.1.contains(&n))) {
+        let falls = |n: &usize| self.falls.get(&by).is_some_and(|f| f.contains(n));
+        for (n, (a, _)) in self.acts.iter().enumerate().take(upto).filter(|(n, a)| !falls(n) && (!heard || a.1.contains(&by))) {
             match a {
-                Act::Thing(t, admin) => drop(roles.entry(*t).or_default().insert(*admin, Role::Admin)),
+                Act::Thing(t, admin) => drop(roles.entry(*t).or_default().insert(*admin, (Role::Admin, 0))),
                 Act::Actor(f, a) => drop(of.entry(*a).or_default().insert(*f)),
-                Act::Role(t, a, Some(r)) => drop(roles.entry(*t).or_default().insert(*a, *r)),
+                Act::Role(t, a, Some(r)) => {
+                    let had = roles.entry(*t).or_default().entry(*a).or_insert((*r, 0));
+                    had.0 = *r;
+                }
+                Act::Anew(t, a, r) => drop(roles.entry(*t).or_default().insert(*a, (*r, n + 1))),
                 Act::Role(t, a, None) => drop(roles.entry(*t).or_default().remove(a)),
+                Act::End(t, gone) => roles.entry(*t).or_default().retain(|a, _| !gone.contains(a)),
             }
         }
-        let mut is = BTreeSet::from([*who]);
+        let mut is = who.clone();
         loop {
-            let more: BTreeSet<Tid> = roles.iter().filter(|(_, r)| r.iter().any(|(a, r)| *r >= Role::Read && is.contains(a))).flat_map(|(t, _)| of.get(t).into_iter().flatten().copied().chain([*t])).collect();
+            let reads = |r: &BTreeMap<Tid, (Role, usize)>, at: usize| r.iter().any(|(a, (r, from))| *r >= Role::Read && *from <= at && is.contains(a));
+            if roles.get(t).is_some_and(|r| reads(r, at)) {
+                return true;
+            }
+            let more: BTreeSet<Tid> = roles.iter().filter(|(_, r)| reads(r, usize::MAX)).flat_map(|(t, _)| of.get(t).into_iter().flatten().copied()).collect();
             if more.is_subset(&is) {
-                return is.contains(t);
+                return false;
             }
             is.extend(more);
         }
     }
 
-    /// The content commits that the node of root `root`, whose key is `first`, opens and never had a role to read, each as
+    /// The content commits that whoever is `who` and has `first`, the keys of these, opens and never had a role to read, each as
     /// (writer, thing).
-    pub fn wrong(&self, root: &Tid, first: &ActorSecret) -> Vec<(CommitId, usize, Tid)> {
-        let opens = self.reach(first.clone()).opens;
+    pub fn wrong(&self, who: &BTreeSet<Tid>, first: &[ActorSecret]) -> Vec<(CommitId, usize, Tid)> {
+        let opens = self.reach(first).opens;
         opens.iter().filter_map(|c| {
             let (b, by, at) = self.commits.get(c)?;
             let on: BTreeSet<Tid> = b.header.aspects.iter().filter(|a| !ct::is_role_aspect(a.ak.as_str()) && a.ak.as_str() != "created.0").map(|a| a.tid).collect();
-            let may = |t: &Tid| self.reads(root, t, *at, Some(*by)) || (*at..=self.acts.len()).any(|n| self.reads(root, t, n, None));
+            let may = |t: &Tid| self.reads(who, t, *at, *at, *by, true) || (*at..=self.acts.len()).any(|n| self.reads(who, t, *at, n, *by, false));
             on.into_iter().find(|t| !may(t) && self.acts.iter().any(|a| matches!(a.0, Act::Thing(x, _) if x == *t))).map(|t| (*c, *by, t))
         }).collect()
     }
 
     /// Whether those who have `first`, sharing all they have, open content commit `c`.
     pub fn open_together(&self, first: impl IntoIterator<Item = ActorSecret>, c: &CommitId) -> bool {
-        self.reach_of(first).opens.contains(c)
+        self.reach(&first.into_iter().collect::<Vec<_>>()).opens.contains(c)
     }
 
     /// Every key pair of an actor that whoever has `first` comes to: what it can sign with, whatever its node would.
     pub fn secrets(&self, first: &ActorSecret) -> Vec<ActorSecret> {
-        self.reach(first.clone()).actors.into_values().collect()
+        self.reach(std::slice::from_ref(first)).actors.into_values().collect()
     }
 
     /// Whether whoever has `first` opens content commit `c`.
-    pub fn opens(&self, first: &ActorSecret, c: &CommitId) -> bool {
-        self.reach(first.clone()).opens.contains(c)
+    pub fn opens(&self, first: &[ActorSecret], c: &CommitId) -> bool {
+        self.reach(first).opens.contains(c)
     }
 }

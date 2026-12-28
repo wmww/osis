@@ -48,13 +48,12 @@ fn the_ear_hears() {
     w.tell();
     let after = w.writes(0, "T", "after").unwrap();
     w.tell();
-    let key = |w: &World, i: usize| w.nodes[i].engine.identity().key().clone();
     for (i, opens) in [(0, [true, true]), (1, [true, false]), (2, [true, true])] {
-        assert_eq!([&before, &after].map(|c| w.ear.opens(&key(&w, i), c)), opens, "node {i}");
+        assert_eq!([&before, &after].map(|c| w.opens(i, c)), opens, "node {i}");
     }
     w.shut();
     // what node 0 opens by its key is none of node 1's to open
-    assert!(!w.ear.wrong(&w.is("#1"), &key(&w, 0)).is_empty());
+    assert!(!w.ear.wrong(&[w.is("#1")].into(), &[w.nodes[0].engine.identity().key().clone()]).is_empty());
 }
 
 #[test]

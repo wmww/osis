@@ -1,6 +1,7 @@
 //! Links (spec/links.md): a stranger takes the target up by the link's actor, joins, and stays by its own grant; what ends a
 //! link, for whom.
 
+use crate::common::ear::Act;
 use crate::common::world::World;
 use crate::common::*;
 use osis_base::{Role, Time};
@@ -30,6 +31,8 @@ fn shared_by(spec: impl FnOnce(&mut LinkSpec)) -> (World, ShareLink) {
     let home = w.is("H");
     let (link, keep, _) = w.nodes[0].engine.create_link(&home, &s).unwrap();
     w.things.insert("L", ShareLink::actor(&link.seed).1.tid());
+    [0, 1].into_iter().for_each(|i| w.has_link(i, &link));
+    w.did(0, Act::Role(w.is("t"), w.is("L"), Some(s.role)));
     w.things.insert("the seed", keep);
     w.after(1_000);
     w.tell();
@@ -43,6 +46,7 @@ impl World {
 
     fn follows(&mut self, i: usize, link: &ShareLink) {
         self.nodes[i].engine.follow_link(link).unwrap();
+        self.has_link(i, link);
         self.tell();
     }
 
@@ -54,8 +58,22 @@ impl World {
         let me = self.nodes[i].engine.tid();
         self.nodes[i].engine.redeem(link, me, link.single_use)?;
         self.unfollows(i, link);
+        self.did(i, Act::Role(link.target, me, Some(Write)));
+        if link.single_use {
+            self.did(i, Act::Role(link.target, ShareLink::actor(&link.seed).1.tid(), None));
+        }
         self.tick();
         Ok(())
+    }
+
+    /// Node `i` ends the link: `others`, by whom it was handed on, and each of nodes 2 and 3 whose join it has not heard go with it.
+    fn ends(&mut self, i: usize, others: &[&str]) {
+        let (l, t) = (self.is("L"), self.is("t"));
+        self.nodes[i].engine.end_link(&l).unwrap();
+        let late = ["#2", "#3"].into_iter().map(|n| self.is(n)).filter(|a| !self.ear.knows(i, &t, a));
+        let gone = late.chain(others.iter().map(|n| self.is(n))).chain([l]).collect();
+        self.did(i, Act::End(t, gone));
+        self.tick();
     }
 
     /// Node `who`'s role on the target as node `i` reads it.
@@ -102,6 +120,7 @@ fn a_stranger_joins_by_a_link() {
     w.unfollows(3, &link);
     w.tell();
     assert_eq!(w.reads(3, "t"), None);
+    w.shut();
 }
 
 // §4: a link of one use: the first join ends it; of two that raced, the sharer's revoke keeps the one it had, and the other reads
@@ -116,9 +135,7 @@ fn a_link_of_one_use_joined_twice() {
     w.sync(0);
     w.joins(3, &link).unwrap();
     assert!(w.due(0));
-    let l = w.is("L");
-    w.nodes[0].engine.end_link(&l).unwrap();
-    w.after(1_000);
+    w.ends(0, &[]);
     w.away.clear();
     w.tell();
     for i in [0, 1, 2] {
@@ -132,6 +149,7 @@ fn a_link_of_one_use_joined_twice() {
     assert_eq!(w.reads(2, "t").as_deref(), Some("two"));
     assert_ne!(w.reads(3, "t").as_deref(), Some("two"));
     assert!(w.joins(3, &link).is_err());
+    w.shut();
 }
 
 // §1 End date, §4: past its end date a link joins nobody who is honest, and either node of the sharer ends it: what was joined by
@@ -153,8 +171,7 @@ fn a_join_outlives_its_link_and_its_granters_keys() {
     assert!(w.nodes[0].engine.link_ended(&link) && !w.nodes[0].engine.redeemable(&link));
     assert!(w.due(1), "any node acting as the sharer");
     w.joins(3, &link).unwrap();
-    w.nodes[1].engine.end_link(&l).unwrap();
-    w.tick();
+    w.ends(1, &[]);
     w.tell();
     for i in [0, 1, 2] {
         assert_eq!((w.joined(i, 2), w.joined(i, 3)), (Some(Write), None), "node {i}");
@@ -168,6 +185,7 @@ fn a_join_outlives_its_link_and_its_granters_keys() {
     assert_eq!(w.reads(2, "t").as_deref(), Some("two"));
     assert_ne!(w.reads(3, "t").as_deref(), Some("two"));
     assert_eq!(w.told(2), Vec::<String>::new());
+    w.shut();
 }
 
 // §4: a link ends with every actor its may-grant was handed on to: whom one of these let in before stays as any joiner does, and
@@ -187,19 +205,21 @@ fn a_link_handed_on_ends_whole() {
     e.learn_records(vec![record]).unwrap();
     e.grant_as(l, t, l2, &g).unwrap();
     e.close_pass(pass).unwrap();
+    w.did(2, Act::Role(t, l2, Some(Write)));
+    w.has_link(2, &second);
     w.tick();
     w.joins(2, &link).unwrap();
     w.tell();
     w.follows(3, &second);
     w.joins(3, &second).unwrap();
     w.tell();
-    w.nodes[0].engine.end_link(&l).unwrap();
-    w.tick();
+    w.ends(0, &["L2"]);
     w.tell();
     assert_eq!((w.joined(0, 2), w.joined(0, 3)), (Some(Write), Some(Write)));
     for i in 0..4 {
         assert!(!w.nodes[i].engine.redeemable(&second) && !w.nodes[i].engine.redeemable(&link), "node {i}");
     }
+    w.shut();
 }
 
 // spec/validity.md §1.5: two nodes of the sharer end a link, one having received a join the other had not: neither revoked the
@@ -210,10 +230,8 @@ fn a_link_ended_by_two_is_no_fork() {
     w.follows(2, &link);
     w.joins(2, &link).unwrap();
     w.sync(0);
-    let l = w.is("L");
     for i in [0, 1] {
-        w.nodes[i].engine.end_link(&l).unwrap();
-        w.tick();
+        w.ends(i, &[]);
     }
     w.tell();
     assert_eq!([0, 1].map(|i| w.role(i, "t")), [Some(Admin); 2]);
