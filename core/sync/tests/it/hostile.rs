@@ -31,9 +31,12 @@ fn a_store_refuses_the_stamp_of_one_revoked() {
         hold(&mut w, i, x);
     }
     w.run();
-    // Carol finds Dan by his profile: neither writes T, so its dial list names neither
+    // Carol finds Bob by what T says of whom to dial, and both find Dan, who writes nothing there, by his profile
+    w.write(1, |e| e.publish_dial_on(&[t])).unwrap();
     let l = w.make_link(3, w.node(3).account.unwrap().profile, Role::Read);
-    w.redeem(2, &l);
+    for i in [1, 2] {
+        w.redeem(i, &l);
+    }
     w.run();
     for (i, j) in [(0, 2), (0, 3), (1, 3), (2, 3)] {
         w.partition(i, j);

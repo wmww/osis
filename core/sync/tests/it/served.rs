@@ -21,7 +21,7 @@ fn nodes(n: usize) -> World {
 
 /// Actors so many that a role commit granting them all has its part in pages.
 fn many() -> Vec<(Tid, Option<Grant>)> {
-    (0..=250).map(|n| (Tid::from_bytes([n; 24]), Some(grant(Role::Sync)))).collect()
+    (1..=250).map(|n| (Tid::from_bytes([n; 24]), Some(grant(Role::Sync)))).collect()
 }
 
 // spec/sync-store.md §3 Taken on their own signature, spec/sync-opens.md §4 Wanted: the pages of a role commit come with it
