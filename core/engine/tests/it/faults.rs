@@ -513,9 +513,9 @@ macro_rules! sweeps {
 sweeps! {
     writing: Writing [Step::Part, Step::Cover, Step::Resnapshot],
     hearing: Hearing [Step::Part, Step::Commit],
-    revoking: Revoking [Step::Part, Step::Keys, Step::Vouches, Step::Drop],
-    told: Told [Step::Part, Step::Keys, Step::Drop],
-    leaving: Leaving [Step::Part, Step::Keys, Step::Drop],
+    revoking: Revoking [Step::Commit, Step::Part, Step::Keys, Step::Vouches, Step::Drop],
+    told: Told [Step::Commit, Step::Part, Step::Keys, Step::Drop],
+    leaving: Leaving [Step::Commit, Step::Part, Step::Keys, Step::Drop],
 }
 
 // notes/engine.md, Transactions and rollback: what is committed between `stage` and `land` is read at once, and

@@ -330,6 +330,25 @@ impl Engine {
         self.core.ix.blob_parts.get(b).map(|x| x.commit)
     }
 
+    /// Who made held commit `c`: its author, then, as far as this node reads, who wrote it behind that one, one step in at a time
+    /// (spec/actors.md §6). A step whose signature does not verify ends it.
+    pub fn made_by(&self, c: &CommitId) -> Vec<Tid> {
+        self.judged(|st| {
+            let mut out: Vec<Tid> = st.ix.commits.get(c).map(|m| m.view.author).into_iter().collect();
+            let mut at = st.ix.makers.get(c);
+            while let Some(m) = at.filter(|m| !m.actor.is_public()) {
+                out.push(m.actor);
+                at = m.inner.as_deref();
+            }
+            out
+        })
+    }
+
+    /// Whether this node made held commit `c`, whoever it is by.
+    pub fn made_here(&self, c: &CommitId) -> bool {
+        self.judged(|st| st.ix.commits.get(c).is_some_and(|m| m.made_here()))
+    }
+
     /// Whether thing `t` was made here: a held commit that made it is this node's own. Such a
     /// node has no first sync of `t`'s unit to wait for (spec/sync-streams.md §5).
     pub fn minted_here(&self, t: &Tid) -> bool {

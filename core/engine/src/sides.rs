@@ -160,8 +160,10 @@ impl State {
         };
         let things = forks.open.iter().chain(&forks.settled).map(|f| f.iter().filter_map(of).collect::<Vec<_>>()).filter(|f| !shown || f.iter().any(|t| self.shows_fork(&t.1.thing)));
         let keys = forks.keys.iter().map(|f| f.rivals.iter().map(|c| (None, Taking { commit: *c, thing: f.actor, author: f.actor, actor: None, stands: f.by.contains(c), roles: BTreeMap::new() })).collect());
+        // a hidden role commit that matters stands beside the successions that hide it (spec/actors.md §5.3)
+        let hides = perm.matters().into_iter().filter(|x| !shown || self.shows_fork(&x.0)).flat_map(|(t, cs)| cs.into_iter().map(move |c| (t, c))).map(|(t, c)| self.hidden_beside(&t, &c));
         let (mut left, mut over, mut out) = (max, 0, Vec::new());
-        for f in things.chain(keys) {
+        for f in things.chain(keys).chain(hides) {
             let mut nth: BTreeMap<Tid, usize> = BTreeMap::new();
             let mut order = BTreeMap::new();
             for (w, t) in f {
@@ -187,6 +189,27 @@ impl State {
     }
 }
 
+impl State {
+    /// Hidden role commit `c` of `t`, a taking for each grant it writes, beside each succession that hides it, which stands.
+    fn hidden_beside(&self, t: &Tid, c: &CommitId) -> Vec<(Option<WriteId>, Taking)> {
+        let Some(m) = self.ix.commits.get(c) else { return Vec::new() };
+        let by = &m.view.by;
+        let mut on = osis_perm::Perm::clone(self.perm());
+        on.take_as_authored(*c);
+        let roles: BTreeMap<Tid, Role> = on.grants(t, Side::Own).into_iter().filter_map(|(a, v)| Some((a, v.first()?.role))).collect();
+        let writes = self.ix.held.grants(c).into_iter().flat_map(|g| g.ops.iter().map(|(_, o)| o.actor).collect::<Vec<_>>());
+        let taking = |commit, thing, actor, stands, roles| (None, Taking { commit, thing, author: by.actor, actor, stands, roles });
+        let hiding = self.perm().keys(&by.actor).actors().against(&by.actor, by.keys(), Role::Admin, m.received.0);
+        writes.map(|a| taking(*c, *t, Some(a), false, roles.clone())).chain(hiding.into_keys().map(|s| taking(s, by.actor, None, true, BTreeMap::new()))).collect()
+    }
+
+    /// The things on which hidden role commits matter, with those of them that `commit` is, or, a succession, hides.
+    fn hides(&self, commit: &CommitId) -> Vec<(Tid, CommitId)> {
+        let on = |t: &Tid, c: &CommitId| c == commit || self.hidden_beside(t, c).iter().any(|x| x.1.commit == *commit);
+        self.perm().matters().into_iter().flat_map(|(t, cs)| cs.into_iter().map(move |c| (t, c))).filter(|(t, c)| on(t, c)).collect()
+    }
+}
+
 impl crate::engine::Engine {
     /// The forks this node shows its user (`State::forks`).
     pub fn forks(&self, max: usize) -> (Vec<Vec<Taking>>, usize) {
@@ -199,13 +222,22 @@ impl crate::engine::Engine {
         self.core.forks(usize::MAX, false).0
     }
 
-    /// Chooses the taking from `actor`, or the succession (none), in `commit`, one of a fork held (spec/validity.md §5.2);
+    /// Chooses the taking from `actor`, or the succession (none), in `commit`, one of a fork held (spec/validity.md §5.2), or of what
+    /// `forks` lists for a hidden role commit: that is taken as authored, or its thing read without it;
     /// `UnknownCommit` where there is none.
     pub fn choose(&mut self, commit: CommitId, actor: Option<Tid>) -> Result<()> {
         let forks = self.core.perm().forks();
+        let hidden = self.core.hides(&commit);
+        if let Some((t, _)) = hidden.iter().find(|x| x.1 == commit) {
+            return self.choose_hidden(*t, Some(commit));
+        }
         let Some(actor) = actor else {
             if !forks.keys.iter().any(|f| f.rivals.contains(&commit)) {
-                return Err(Error::UnknownCommit(commit));
+                // it hides what matters: each thing is read without that
+                if hidden.is_empty() {
+                    return Err(Error::UnknownCommit(commit));
+                }
+                return hidden.into_iter().try_for_each(|(t, _)| self.choose_hidden(t, None));
             }
             return self.run(|tx| {
                 tx.core.change_perm(|p| p.choose_keys(&commit));

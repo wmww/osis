@@ -25,7 +25,7 @@ fn a_thing_held_again_reads_as_before() {
 // spec/history.md §12 A released thing: of a commit on two things what is on the one still held stays.
 #[test]
 fn a_commit_on_a_thing_let_go_keeps_its_other_parts() {
-    let h = play(&[A.keeps(DAY), A.mints("note"), B.sets("here").with(B.sets("there").on("note")), A.lets_go_of("note"), C.sets("later")]);
+    let h = play(&[vec![A.keeps(DAY)], A.mints_shared("note"), vec![B.sets("here").with(B.sets("there").on("note")), A.lets_go_of("note"), C.sets("later")]].concat());
     check(&h, |n| assert!(n.lists("here") && !n.has("note")));
 }
 

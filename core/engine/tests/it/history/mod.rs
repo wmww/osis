@@ -422,6 +422,12 @@ impl Who {
         self.step(What::Mint(Mint { name: t.into(), admin: Some(THING.into()), actor: false }))
     }
 
+    /// The same, granting each writer there itself, so that one commit of one actor may write on both.
+    pub fn mints_shared(self, t: &str) -> Vec<Step> {
+        let on = |x: Step| x.on(t);
+        vec![self.mints(t).its_writers_alone(), on(self.grants(THING, Role::Read)), on(self.grants(B, Role::Write)), on(self.grants(C, Role::Write))]
+    }
+
     /// Closes the actor of thing `t`.
     pub fn unmakes(self, t: &str) -> Step {
         self.step(What::Unmake).on(t)

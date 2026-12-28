@@ -31,7 +31,7 @@ const FEATURES: &[Feature] = &[
     ("commit of two parts", |n| [vec![B.sets(&v("left", n)).with(B.puts("k", &v("other", n)))], vec![C.sets(&v("over", n))]]),
     ("permanent", |n| [vec![A.keeps(100_000 * DAY + n.len() as u64)], vec![B.sets(&v("lasting", n)), C.sets(&v("newest", n))]]),
     ("signal", |n| [vec![B.fires(&v("ping", n))], vec![C.fires(&v("pong", n))]]),
-    ("destroyed", |n| [vec![A.mints(&v("note", n)), B.sets(&v("text", n)).on(&v("note", n))], vec![A.destroys(&v("note", n))]]),
+    ("destroyed", |n| [[A.mints_shared(&v("note", n)), vec![B.sets(&v("text", n)).on(&v("note", n))]].concat(), vec![A.destroys(&v("note", n))]]),
     ("ephemeral", |n| [vec![B.shows(&v("away", n)).expiring(DAY), B.shows(&v("typing", n)).expiring(2 * DAY)], vec![C.shows(&v("gone", n))]]),
     ("false copy", |n| [vec![B.sets(&v("true", n))], vec![C.misquotes(&v("true", n), B.sets(&v("a forgery", n)))]]),
 ];
