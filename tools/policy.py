@@ -261,9 +261,8 @@ def ignore_issues():
                     yield f"{rel}:{n}: #[ignore] names issues/{f}.md, which does not name the test {fn[1]}"
 
 
-# issues/deprecated-terms.md (Gone): a fully removed concept whose word has no other sense, so no
-# text may use it again. The registry itself and history logs are exempt. ASCII patterns (`re.A`), so
-# `prefilter` can lower the text.
+# tools/old-words.toml: words no text or code may use again. ASCII patterns (`re.A`), so `prefilter` can
+# lower the text.
 # Tess's files (CLAUDE.md, Ownership): agents never edit them, so no word check reads them.
 HUMAN_OWNED = ("README.md", "CLAUDE.md", "AGENTS.md", "vision/")
 OLD_WORDS = "tools/old-words.toml"

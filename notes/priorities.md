@@ -10,8 +10,7 @@ Reorder as things land and findings come in. Where a failure sits in code that a
 ## Now
 Main has open grants for actors (permissions units), one read key a thing, revokes judged by what stands, and vouches. In this order, then a handover to Plumb:
 1. **What is in hand lands**: sync's knowledge of peers, core/engine and core/perm read whole, the failures left on main traced. Nothing new is begun.
-2. **Vision's words** in the code, with nothing else in flight (issues/deprecated-terms.md).
-3. **The crypto of vision/crypto.md, whole**: ML-DSA-65 signatures, post-quantum TLS 1.3 over QUIC, 192-bit tids, and the crates for them (issues/post-quantum-crypto.md). Sealing has X25519 with ML-KEM-768 already. It changes every format and size; what small commits then cost is counted.
+2. **The crypto of vision/crypto.md, whole**: ML-DSA-65 signatures, post-quantum TLS 1.3 over QUIC, 192-bit tids, and the crates for them (issues/post-quantum-crypto.md). Sealing has X25519 with ML-KEM-768 already. It changes every format and size; what small commits then cost is counted.
 
 **Bring it to Tess** when a rule needs something vision/ does not say or contradicts, when a promise would have to be weakened, or when a fix adds a mechanism.
 
