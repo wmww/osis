@@ -33,6 +33,7 @@ mod writes;
 mod deletes;
 mod writer_deletes;
 mod again;
+mod attack;
 mod bare;
 // (not on actors yet) mod bent;
 mod destruction;

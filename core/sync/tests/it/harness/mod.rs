@@ -239,6 +239,8 @@ pub struct Net {
     pub fetched: BTreeMap<(usize, usize), Fetches>,
     /// Set: every byte each node was sent, by receiver (`World::found`).
     pub said: Option<BTreeMap<usize, Vec<u8>>>,
+    /// The same by the receiver's end of each connection, with the sender.
+    pub said_on: BTreeMap<(usize, ConnId, usize), Vec<u8>>,
     /// Each Fetch out, by its asker's end and id: per blob, how the asker held the unit it
     /// asked it under (`fetched`).
     asks: BTreeMap<(usize, ConnId, u32), BTreeMap<osis_base::BlobId, Option<osis_engine::sync::Holding>>>,
@@ -347,6 +349,7 @@ impl Net {
         self.bytes += bytes.len() as u64;
         if let Some(said) = &mut self.said {
             said.entry(to).or_default().extend(bytes);
+            self.said_on.entry((to, tc, from)).or_default().extend(bytes);
         }
         *self.between.entry((from, to)).or_default() += bytes.len() as u64;
         let (f, hello) = self.splitters.entry((from, conn)).or_default();

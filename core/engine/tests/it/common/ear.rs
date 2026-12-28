@@ -93,8 +93,13 @@ impl Ear {
 
     /// What whoever has `first` alone opens.
     fn reach(&self, first: ActorSecret) -> Reach {
+        self.reach_of([first])
+    }
+
+    /// The same of several that share all they have.
+    fn reach_of(&self, first: impl IntoIterator<Item = ActorSecret>) -> Reach {
         let mut r = Reach::default();
-        r.actor(first);
+        first.into_iter().for_each(|s| _ = r.actor(s));
         let things: Vec<Tid> = self.acts.iter().filter_map(|a| if let Act::Thing(t, _) = a.0 { Some(t) } else { None }).collect();
         let parts: Vec<(Tid, String, Value)> = self.commits.values().flat_map(|(b, ..)| b.parts.iter().filter_map(|p| {
             let a = b.header.aspects.get(p.ai).filter(|a| ct::is_role_aspect(a.ak.as_str()))?;
@@ -186,6 +191,16 @@ impl Ear {
             let may = |t: &Tid| self.reads(root, t, *at, Some(*by)) || (*at..=self.acts.len()).any(|n| self.reads(root, t, n, None));
             on.into_iter().find(|t| !may(t) && self.acts.iter().any(|a| matches!(a.0, Act::Thing(x, _) if x == *t))).map(|t| (*c, *by, t))
         }).collect()
+    }
+
+    /// Whether those who have `first`, sharing all they have, open content commit `c`.
+    pub fn open_together(&self, first: impl IntoIterator<Item = ActorSecret>, c: &CommitId) -> bool {
+        self.reach_of(first).opens.contains(c)
+    }
+
+    /// Every key pair of an actor that whoever has `first` comes to: what it can sign with, whatever its node would.
+    pub fn secrets(&self, first: &ActorSecret) -> Vec<ActorSecret> {
+        self.reach(first.clone()).actors.into_values().collect()
     }
 
     /// Whether whoever has `first` opens content commit `c`.
