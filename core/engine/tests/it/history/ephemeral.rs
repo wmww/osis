@@ -16,7 +16,7 @@ fn status(n: &mut Node) -> Option<String> {
 #[test]
 fn what_a_fallen_write_superseded_reads_again() {
     let (one, two) = (B.shows("one").expiring(DAY).with(B.logs("entry")), B.shows("two").expiring(2 * DAY));
-    for fall in [vec![apart(B), two.clone(), A.removes(B), meet()], vec![two, A.purges("two")]] {
+    for fall in [vec![apart(B), two.clone(), A.revokes(B), meet()], vec![two, A.purges("two")]] {
         let h = play(&[vec![one.clone()], fall].concat());
         check(&h, |n| assert_eq!(status(n).as_deref(), Some("one")));
     }
@@ -26,7 +26,7 @@ fn what_a_fallen_write_superseded_reads_again() {
 // writes a snapshot of its own.
 #[test]
 fn what_a_fallen_snapshot_carried_reads_again() {
-    let h = play(&[B.shows("bob"), apart(C), C.snapshots(), A.removes(C), meet()]);
+    let h = play(&[B.shows("bob"), apart(C), C.snapshots(), A.revokes(C), meet()]);
     check(&h, |n| assert_eq!(status(n).as_deref(), Some("bob")));
 }
 
@@ -35,14 +35,14 @@ fn what_a_fallen_snapshot_carried_reads_again() {
 fn an_ephemeral_write_needs_the_role() {
     let h = play(&[B.shows("bob"), A.lowers(C, Read), C.shows("evil").anyway()]);
     check(&h, |n| assert_eq!(status(n).as_deref(), Some("bob")));
-    let h = play(&[A.shows("alice"), apart(B), B.shows("unseen"), A.removes(B), meet()]);
+    let h = play(&[A.shows("alice"), apart(B), B.shows("unseen"), A.revokes(B), meet()]);
     check(&h, |n| assert_eq!(status(n).as_deref(), Some("alice")));
 }
 
-// spec/keys.md §10: one sealed under the key a removal made is judged by its path alone, whichever of the two
+// spec/keys.md §10: one sealed under the key a revoke made is judged by its path alone, whichever of the two
 // comes first.
 #[test]
-fn an_ephemeral_write_ahead_of_a_removal() {
-    let h = play(&[B.shows("bob"), A.removes(B), C.shows("carol")]);
+fn an_ephemeral_write_ahead_of_a_revoke() {
+    let h = play(&[B.shows("bob"), A.revokes(B), C.shows("carol")]);
     check(&h, |n| assert_eq!(status(n).as_deref(), Some("carol")));
 }

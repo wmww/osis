@@ -314,20 +314,20 @@ fn a_write_vouched_for_late_comes_from_a_store() {
 // rejoin from where they stopped, so what a reader and the store send each other per head move
 // does not grow with the n entries of S (no listing from the start either way), at n and 10n.
 // Node 0 makes thing 0, node 1's account syncs it (kept in a blind store), nodes 2 and 3 read it; two
-// copies of that world get n and 10n entries, then node 3's account is removed (a rotation of
+// copies of that world get n and 10n entries, then node 3's account is revoked (a rotation of
 // read and sync: node 1's head moves); counted between node 1 and node 2 (a reader, no writer),
 // each way. Bound: relisting sends at least each entry's ID, so 10n sends less than the IDs of
 // the entries it adds more than n does; what the head move's own traffic sends varies by a few
 // events and frames with the order things arrive in (a Delete both streamed and in a reply, a
 // Stream split in two with its Applied), whatever n.
 #[test]
-fn a_removal_relists_nothing_between_a_reader_and_a_store_at_n_and_10n() {
+fn a_revoke_relists_nothing_between_a_reader_and_a_store_at_n_and_10n() {
     let mut w = world_of(0, 4, 4);
     w.expect_lost(3);
     play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Grant(0, 0, 3, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let s = Unit::kept(t);
-    let removal = |w: &mut World, n: usize| {
+    let revoke = |w: &mut World, n: usize| {
         for i in 0..n {
             w.write(0, |e| {
                 let mut m = Mutation::new();
@@ -340,14 +340,14 @@ fn a_removal_relists_nothing_between_a_reader_and_a_store_at_n_and_10n() {
         assert!(entries >= n as u64, "the store holds every entry");
         let sent = |w: &World| (w.net.between.get(&(1, 2)).copied().unwrap_or(0), w.net.between.get(&(2, 1)).copied().unwrap_or(0));
         let before = sent(w);
-        play(w, &[Remove(0, 0, crate::harness::history::Holder::Node(3)), Run]);
+        play(w, &[Revoke(0, 0, crate::harness::history::Holder::Node(3)), Run]);
         let after = sent(w);
         (after.0 - before.0, after.1 - before.1, entries)
     };
     let mut large = w.copy();
-    let (a, b) = (removal(&mut w, 3), removal(&mut large, 30));
+    let (a, b) = (revoke(&mut w, 3), revoke(&mut large, 30));
     let relist = 32 * (b.2 - a.2);
-    assert!(b.0 < a.0 + relist && b.1 < a.1 + relist, "bytes (store to reader, reader to store) across a removal: {a:?} at n, {b:?} at 10n (entries last), relisting at least {relist} more\n{}", large.net.census());
+    assert!(b.0 < a.0 + relist && b.1 < a.1 + relist, "bytes (store to reader, reader to store) across a revoke: {a:?} at n, {b:?} at 10n (entries last), relisting at least {relist} more\n{}", large.net.census());
     // at quiet every byte sent is in a whole frame the census counts
     for (&(x, y), &bytes) in &large.net.between {
         let framed: u64 = large.net.frames.iter().filter(|((a, b, _), _)| (*a, *b) == (x, y)).map(|(_, t)| t.1).sum();
@@ -619,7 +619,7 @@ type Work = [u64; 3];
 
 /// Round `k`: node 0 mints a thing with its account as admin, writes it, and gives node 1's
 /// account read on it: node 1 holds it (`held`, a strong from its account) or declines (no
-/// strong); node 0 writes again, removes node 1's account, and both
+/// strong); node 0 writes again, revokes node 1's account, and both
 /// let the thing go (each its strong). The first by `redeem_round` with
 /// `redeem`. 1 and 10 rounds (`one_and_ten`), each ended by `settled`, with read's work per round
 /// of the ten. Each round starts and ends with a `costs::take`, which resets every counter: a
@@ -648,7 +648,7 @@ fn grant_round(w: &mut World, k: usize, held: bool, redeem: bool) {
         return redeem_round(w);
     }
     let give = if held { Grant(0, k, 1, Gives::Reads) } else { Give(0, k, Holder::Node(1), Gives::Reads) };
-    let mut steps = vec![New(0), Write(0, k), give, Run, Write(0, k), Run, Remove(0, k, Holder::Node(1)), Run];
+    let mut steps = vec![New(0), Write(0, k), give, Run, Write(0, k), Run, Revoke(0, k, Holder::Node(1)), Run];
     if held {
         steps.push(Unstrong(1, None, k));
     }
@@ -781,7 +781,7 @@ fn a_declined_grant_returns_storage_to_a_fresh_worlds() {
 // Releasing everything, its grant and redeem arm (spec/sync-set.md §3, spec/links.md §2 Redeeming, spec/permissions.md §2):
 // the first round grants by a link, redeemed and ended (`redeem_round`: the link's seed thing goes
 // with its end); each later round a thing granted to another account, held there, written, the
-// grantee removed and both sides letting it go. Each node is as a fresh world's once the role
+// grantee revoked and both sides letting it go. Each node is as a fresh world's once the role
 // keep and tombstones have passed, at 1 round (the redeem alone) and 10 (the
 // redeem and nine grants).
 #[test]
@@ -825,7 +825,7 @@ fn releasing_a_purged_thing_returns_storage_to_a_fresh_worlds() {
 }
 
 // Its fork arm (spec/validity.md §5 Forks; forks are permanent): nodes 0 and 1, of two
-// accounts each admin of thing 0, each remove the other's account while apart, then meet and
+// accounts each admin of thing 0, each revoke the other's account while apart, then meet and
 // both let it go: each node as a fresh world's, whichever side it is on.
 #[test]
 fn releasing_a_forked_thing_returns_storage_to_a_fresh_worlds() {
@@ -842,7 +842,7 @@ fn releasing_a_forked_thing_returns_storage_to_a_fresh_worlds() {
 }
 
 // Its retained copy arm (spec/keys.md §13 Retain: the user may erase a copy at any time,
-// with what is kept only through it): node 0 removes node 1's account from thing 0 saying
+// with what is kept only through it): node 0 revokes node 1's account from thing 0 saying
 // retain, so node 1 keeps a copy; both let it go and node 1 erases its copy: each node as a
 // fresh world's.
 #[test]

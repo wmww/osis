@@ -48,7 +48,7 @@ fn a_writers_false_copy_counts_until_its_writer_falls() {
         for (lie, read) in [(C.misquotes("real", B.sets("forged")), "forged"), (C.misquotes("real", B.sets("lie")), "real"), (C.invents(B.sets("evil")), "evil")] {
             let h = play(&[real.clone(), lie.clone()]);
             check(&h, |n| assert_eq!(n.read().as_deref(), Some(read)));
-            let h = play(&[real.clone(), apart(C), lie, A.removes(C), meet()]);
+            let h = play(&[real.clone(), apart(C), lie, A.revokes(C), meet()]);
             check(&h, |n| assert_eq!(n.read().as_deref(), Some("real")));
         }
     }
@@ -81,19 +81,19 @@ fn a_commit_on_used_counters_voids_both() {
     check(&h, |n| assert_eq!(n.read().as_deref(), Some("old")));
     let h = play(&[A.sets("old"), B.sets("one"), A.snapshots(), B.repeats("one", B.sets("two"))]);
     check(&h, |n| assert_eq!(n.read().as_deref(), Some("one")));
-    // removed, on counters a removal and a snapshot cover (spec/validity.md §1.7 Words: IDs, never counters)
-    let h = play(&[B.sets("one"), A.sets("two"), A.snapshots(), apart(B), A.removes(B), B.repeats("one", B.sets("evil")), meet()]);
+    // revoked, on counters a revoke and a snapshot cover (spec/validity.md §1.7 Words: IDs, never counters)
+    let h = play(&[B.sets("one"), A.sets("two"), A.snapshots(), apart(B), A.revokes(B), B.repeats("one", B.sets("evil")), meet()]);
     check(&h, |n| assert_eq!(n.read().as_deref(), Some("two")));
 }
 
-// spec/validity.md §2.1 Position: a write in the very millisecond of its writer's removal, or of
+// spec/validity.md §2.1 Position: a write in the very millisecond of its writer's revoke, or of
 // its grant, comes before it.
 #[test]
-fn a_write_at_the_moment_of_a_removal_or_a_grant_comes_before_it() {
-    let h = play(&[A.sets("old"), apart(B), A.removes(B), B.sets("evil").at_once(), meet()]);
+fn a_write_at_the_moment_of_a_revoke_or_a_grant_comes_before_it() {
+    let h = play(&[A.sets("old"), apart(B), A.revokes(B), B.sets("evil").at_once(), meet()]);
     check(&h, |n| assert_eq!(n.read().as_deref(), Some("old")));
     // nor does a snapshot made beside it keep it
-    let h = play(&[apart(B), apart(C), A.removes(B), B.adds("late").at_once(), C.adds("carol"), meet(), C.snapshots()]);
+    let h = play(&[apart(B), apart(C), A.revokes(B), B.adds("late").at_once(), C.adds("carol"), meet(), C.snapshots()]);
     check(&h, |n| assert_eq!(n.tags(), ["carol"]));
     let h = play(&[A.posts("old"), apart(B), A.grants(B, Admin), B.posts("evil").anyway().at_once(), meet()]);
     check(&h, |n| assert_eq!(n.value(THING, NOTICE), Some(s("old"))));

@@ -14,7 +14,7 @@ fn a_write_is_replaced_by_what_stands() {
     kept(vec![C.sets("over")], false);
     kept(vec![C.sets("over"), A.purges("over")], true);
     kept(vec![C.sets("brief").expiring(HOUR)], true);
-    kept(vec![apart(C), C.sets("unseen"), A.removes(C), meet()], true);
+    kept(vec![apart(C), C.sets("unseen"), A.revokes(C), meet()], true);
 }
 
 // §4 Dated per delta: each delta of a commit is dated and kept by its own writes.

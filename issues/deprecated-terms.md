@@ -8,7 +8,6 @@ One job, with nothing else in flight, no behaviour changed. The words: notes/ter
 ## To rename
 | Old | New | Where |
 |---|---|---|
-| **removal**, **self-removal** of a grant | **revoke**, **self-revoke** | `flows::Removal`, `self_removal`, `may_remove`, `remove_joiner`, the `osis` API and its docs, roles-model, tests. A collection's or a reference's `remove` stays |
 | **node thing** | **node root** | identifiers, comments, API docs |
 | **roster** | a thing's **grants** | identifiers, comments, API docs |
 | **holder** | **actor**, or say what holds what | comments, test names; `holds.0` is another thing |

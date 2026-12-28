@@ -19,8 +19,8 @@ fn alice_knows_bob() -> (osis::Osis, osis::Osis) {
 }
 
 // notes/api.md Sharing and roles: `grant` adds and raises, never lowers (`Invalid`, nothing
-// written); `set_role` to the present role writes nothing, lowers, and with `None` removes,
-// after which another removal writes nothing. Observed at the granting node.
+// written); `set_role` to the present role writes nothing, lowers, and with `None` revokes,
+// after which another revoke writes nothing. Observed at the granting node.
 #[test]
 fn grant_never_lowers_and_set_role_writes_only_changes() {
     let (alice, bob) = alice_knows_bob();
@@ -43,11 +43,11 @@ fn grant_never_lowers_and_set_role_writes_only_changes() {
     assert!(!alice.actors(g).unwrap().iter().any(|h| h.actor == b));
     let n = commits(&alice);
     alice.set_role(g, b, None, SetRoleOpts::default()).unwrap();
-    assert_eq!(commits(&alice), n, "no role, nothing to remove");
+    assert_eq!(commits(&alice), n, "no role, nothing to revoke");
 }
 
 // notes/api.md Sharing and roles, Key actors: one is granted by its text form, known nowhere before; from
-// then on it is named by its actor alone, and it is listed, raised, lowered and removed as any.
+// then on it is named by its actor alone, and it is listed, raised, lowered and revoked as any.
 #[test]
 fn a_key_actor_is_granted_by_its_text() {
     let (alice, bob, _) = shared();
@@ -73,10 +73,10 @@ fn a_key_actor_is_granted_by_its_text() {
     assert!(!alice.grants(g).unwrap().contains_key(&key.actor()));
 }
 
-// spec/keys.md §13 Retain: only a grant at read or above retains, so removing a sync
-// holder (a relay, `chat relay`) is a plain removal, whatever it or the thing's default says.
+// spec/keys.md §13 Retain: only a grant at read or above retains, so revoking a sync
+// holder (a relay, `chat relay`) is a plain revoke, whatever it or the thing's default says.
 #[test]
-fn a_sync_holder_is_removed_whatever_retain_says() {
+fn a_sync_holder_is_revoked_whatever_retain_says() {
     let (alice, bob) = alice_knows_bob();
     let b = bob.author();
     let g = alice.commit_with(|w| w.create_held()).unwrap();
@@ -84,7 +84,7 @@ fn a_sync_holder_is_removed_whatever_retain_says() {
     for retain_copy in [None, Some(true)] {
         alice.grant(g, b, Role::Sync, Default::default()).unwrap();
         alice.set_role(g, b, None, SetRoleOpts { retain_copy, ..Default::default() }).unwrap();
-        assert!(!alice.grants(g).unwrap().contains_key(&b.into()), "removed ({retain_copy:?})");
+        assert!(!alice.grants(g).unwrap().contains_key(&b.into()), "revoked ({retain_copy:?})");
     }
 }
 
@@ -155,8 +155,8 @@ fn leave_ends_only_own_ways_and_refuses_before_writing() {
 
 // promise: fork-switchable
 // spec/validity.md §5.1 (Trust set: a node's side is its own), notes/api.md Forks: two admins
-// remove each other, neither having seen the other's removal; a third node takes the side of the
-// removal it held first, is told, lists the fork and can switch; each party stands with
+// revoke each other, neither having seen the other's revoke; a third node takes the side of the
+// revoke it held first, is told, lists the fork and can switch; each party stands with
 // itself. A fork's id reads back from its text; a side of
 // another kind is `Invalid`.
 #[test]
@@ -186,7 +186,7 @@ fn forks_listed_told_and_chosen() {
     deliver(&b, &a);
     c.settle();
     let holds = |db: &osis::Osis, x: osis::Tid| db.grants(g).unwrap().contains_key(&x.into());
-    assert!(!holds(&c, a.author()) && holds(&c, b.author()), "b's removal was here first");
+    assert!(!holds(&c, a.author()) && holds(&c, b.author()), "b's revoke was here first");
     // what makes it, and who would hold a role by each
     let of = |listed: &[Vec<osis::Taking>], x: &osis::Osis| listed[0].iter().find(|f| f.author == x.author()).cloned().unwrap();
     let (listed, left) = c.forks().unwrap();
@@ -198,7 +198,7 @@ fn forks_listed_told_and_chosen() {
     assert!(would(&by_a, &a) && !would(&by_a, &b) && would(&by_b, &b) && !would(&by_b, &a));
     // it asks nothing, so it tells nothing
     assert!(!crate::common::notified(&c).iter().any(|(k, _)| matches!(k, osis::core::NotificationKind::Fork(_))));
-    assert!(matches!(c.choose_side(by_a.commit, Some(c.author().into())), Err(osis::Error::Invalid(_))), "no removal of c");
+    assert!(matches!(c.choose_side(by_a.commit, Some(c.author().into())), Err(osis::Error::Invalid(_))), "no revoke of c");
     for (take, x, y) in [(&by_a, &a, &b), (&by_b, &b, &a)] {
         c.choose_side(take.commit, take.actor).unwrap();
         assert!(holds(&c, x.author()) && !holds(&c, y.author()));
@@ -209,7 +209,7 @@ fn forks_listed_told_and_chosen() {
     assert!(holds(&b, b.author()) && !holds(&b, a.author()));
 }
 
-// spec/validity.md §5.4: three admins remove each other in a ring, so whoever hears it has no side. Until it takes one, all
+// spec/validity.md §5.4: three admins revoke each other in a ring, so whoever hears it has no side. Until it takes one, all
 // it asks of the thing fails as pending, and nothing the thing refers to is told.
 #[test]
 fn a_thing_pending_on_a_fork_is_not_read() {
@@ -346,7 +346,7 @@ fn mesh(dbs: &[&osis::Osis]) {
 
 // spec/permissions.md, Who holds roles (a role M holds on G never depends on who is in M),
 // spec/sync-judgement.md §2 (Permissions units): Carol reads G, which organization M (Bob's, Alice a reader of it
-// too) writes; Bob removes Erin, a writer of M. Carol's node holds the removal with M's new key
+// too) writes; Bob revokes Erin, a writer of M. Carol's node holds the revoke with M's new key
 // by M's permissions unit (it is how G's writers count Erin out), but it shows her no roster of M, before or after: only
 // G's, and M's to Bob, nor M's `roles.0` (read as the roster). Once Carol reads M her watch on M's grants hears its roster, and hears it
 // hidden once she reads it no more.
@@ -410,7 +410,7 @@ fn a_parents_reader_sees_no_roster_of_its_member_org() {
 }
 
 // notes/api.md (Sharing and roles, The last admin): the last admin's
-// removal, lowering or leave is `LeavesNoAdmin`, naming the thing, and changes nothing;
+// revoke, lowering or leave is `LeavesNoAdmin`, naming the thing, and changes nothing;
 // the same call with `leave_adminless` goes through, and the thing then has no admin.
 #[test]
 fn the_last_admin_is_refused_unless_meant() {
@@ -421,7 +421,7 @@ fn the_last_admin_is_refused_unless_meant() {
     // the thing's one admin: the account it was minted with
     let me = crate::common::home(&alice);
     let no_admin = |r: osis::Result<()>| matches!(r, Err(Error::LeavesNoAdmin { tid }) if tid == t);
-    assert!(no_admin(alice.set_role(t, me, None, SetRoleOpts::default())), "a removal");
+    assert!(no_admin(alice.set_role(t, me, None, SetRoleOpts::default())), "a revoke");
     assert!(no_admin(alice.set_role(t, me, Some(Role::Write), SetRoleOpts::default())), "a lowering");
     assert!(no_admin(alice.leave(me, t, SetRoleOpts::default())), "a leave");
     assert_eq!(alice.role_on(t).unwrap(), Some(Role::Admin), "nothing changed");
@@ -481,7 +481,7 @@ fn a_links_thing_is_a_link_on_its_target_alone() {
     assert_eq!(bob.role_on(g).unwrap(), None);
 }
 
-// `links` lists what works at the role it gives now: an admin of the target lowers or removes the link's thing
+// `links` lists what works at the role it gives now: an admin of the target lowers or revokes the link's thing
 // there like any actor.
 #[test]
 fn links_say_the_role_they_give_now() {
@@ -606,8 +606,8 @@ fn a_revokes_list_names_what_the_lists_it_names_keep() {
     assert!(!vouched);
 }
 
-// spec/validity.md §1.5, 3, §1.8 Giving way: A removed B, B removed D and D removed A, and C, who hears them all, has no side: the
-// thing is pending there. B gives way: B is out at every node, B's removal of D falls and D's of A stands, and nobody is asked.
+// spec/validity.md §1.5, 3, §1.8 Giving way: A revoked B, B revoked D and D revoked A, and C, who hears them all, has no side: the
+// thing is pending there. B gives way: B is out at every node, B's revoke of D falls and D's of A stands, and nobody is asked.
 #[test]
 fn one_who_gives_way_ends_the_fork_for_everybody() {
     let clock = crate::common::clock();
@@ -639,13 +639,13 @@ fn one_who_gives_way_ends_the_fork_for_everybody() {
     c.settle();
     let who = |db: &osis::Osis| [&a, &b, &d].map(|x| db.grants(g).unwrap().contains_key(&x.author().into()));
     assert_eq!(c.forks().unwrap().0.len(), 0);
-    assert_eq!(who(&c), [false, false, true], "b's removal of d fell, so d's of a stands");
+    assert_eq!(who(&c), [false, false, true], "b's revoke of d fell, so d's of a stands");
     { let mut w = d.write(); w.at(g, untyped("t:x.0")).set(&s("d's")).unwrap(); w.commit().unwrap(); }
     deliver(&d, &c);
     assert_eq!(note(&c, g), Some(s("d's")));
 }
 
-/// `office`, where Bob has made Frank an admin of Doc, all hearing it, and then removes him `after` ms.
+/// `office`, where Bob has made Frank an admin of Doc, all hearing it, and then revokes him `after` ms.
 fn office_with_frank(after: u64) -> (Office, osis::Osis) {
     let o = office();
     let frank = osis::internals::create(crate::common::cfg(5, osis::MemStore::new(), &o.clock)).unwrap();
@@ -659,13 +659,13 @@ fn office_with_frank(after: u64) -> (Office, osis::Osis) {
     (o, frank)
 }
 
-/// The removal of `actor` in a fork `db` lists.
-fn removal_of(db: &osis::Osis, actor: osis::Tid) -> osis::Taking {
+/// The revoke of `actor` in a fork `db` lists.
+fn revoke_of(db: &osis::Osis, actor: osis::Tid) -> osis::Taking {
     db.forks().unwrap().0.into_iter().flatten().find(|t| t.actor == Some(actor.into())).unwrap()
 }
 
-// spec/validity.md §1.8 Giving way, by a role through Org: Bob removes Frank by it, and Frank Org. Bob gives way, and Org is out for
-// all. Where he removed Frank in the instant he had let him in, no leave fits between: his choice is his node's alone, and
+// spec/validity.md §1.8 Giving way, by a role through Org: Bob revokes Frank by it, and Frank Org. Bob gives way, and Org is out for
+// all. Where he revoked Frank in the instant he had let him in, no leave fits between: his choice is his node's alone, and
 // Dave's node, on his side, is not asked.
 #[test]
 fn one_gives_way_for_the_organization_they_act_by() {
@@ -675,7 +675,7 @@ fn one_gives_way_for_the_organization_they_act_by() {
         for (from, to) in [(&bob, &carol), (&bob, &dave), (&frank, &carol), (&frank, &dave), (&frank, &bob)] {
             deliver(from, to);
         }
-        let t = removal_of(&bob, org);
+        let t = revoke_of(&bob, org);
         bob.choose_side(t.commit, t.actor).unwrap();
         assert!(!bob.grants(doc).unwrap().contains_key(&org.into()));
         [&carol, &dave].iter().for_each(|x| deliver(&bob, x));
@@ -686,8 +686,8 @@ fn one_gives_way_for_the_organization_they_act_by() {
     }
 }
 
-// spec/validity.md §1.8 Giving way: Bob removes Frank by a role of his own, Carol by Org's, and Frank both Bob and Org. Bob takes
-// the removal of Org, which he administers and did not act by: that is his node's choice alone, and Org keeps its role.
+// spec/validity.md §1.8 Giving way: Bob revokes Frank by a role of his own, Carol by Org's, and Frank both Bob and Org. Bob takes
+// the revoke of Org, which he administers and did not act by: that is his node's choice alone, and Org keeps its role.
 #[test]
 fn a_choice_against_ones_organization_takes_it_out_for_nobody_else() {
     let Office { bob, carol, dave, org, clock, .. } = office();
@@ -711,7 +711,7 @@ fn a_choice_against_ones_organization_takes_it_out_for_nobody_else() {
     for (from, to) in [(&bob, &dave), (&carol, &dave), (&frank, &dave), (&carol, &bob), (&frank, &bob)] {
         deliver(from, to);
     }
-    let t = removal_of(&bob, org);
+    let t = revoke_of(&bob, org);
     bob.choose_side(t.commit, t.actor).unwrap();
     deliver(&bob, &dave);
     assert!(dave.grants(page).unwrap().contains_key(&org.into()));

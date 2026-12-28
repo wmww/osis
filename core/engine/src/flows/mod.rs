@@ -1,6 +1,6 @@
-//! Role flows (spec/permissions.md; notes/engine-roles.md, Writing): grants and removals with what
+//! Role flows (spec/permissions.md; notes/engine-roles.md, Writing): grants and revokes with what
 //! they write of keys, vouches, links. They build role commits with `Mutation` (`sign_as` for another
-//! thing this node signs as, `frontier`, `unchecked` where the may-grant and self-removal rules decide
+//! thing this node signs as, `frontier`, `unchecked` where the may-grant and self-revoke rules decide
 //! authority) and return the commits written. What they write of keys is `crate::keys`' to say.
 
 mod create;
@@ -10,7 +10,7 @@ pub(crate) mod links;
 pub(crate) mod node;
 pub(crate) mod vouches;
 
-pub use grants::{Lowering, Removal};
+pub use grants::{Lowering, Revoke};
 pub use links::{HeldLink, LINK_SEED, LinkSpec};
 
 use crate::Mutation;

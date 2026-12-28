@@ -3,9 +3,9 @@
 use super::*;
 use play::unasked;
 
-/// Bob and Erin removed each other. Alice, on Erin's side, removes Bob, which ends the fork at every node. Carol's node had
-/// Bob's removal of Erin in time: did it vouch for it, the fork would be open again. It vouches for nothing that opens one.
-/// It knows of Erin's removal of Bob, as a node takes Alice's only with the role commits of the thing that stood at hers
+/// Bob and Erin revoked each other. Alice, on Erin's side, revokes Bob, which ends the fork at every node. Carol's node had
+/// Bob's revoke of Erin in time: did it vouch for it, the fork would be open again. It vouches for nothing that opens one.
+/// It knows of Erin's revoke of Bob, as a node takes Alice's only with the role commits of the thing that stood at hers
 /// (spec/commits.md §2 Basis, Held beside).
 #[test]
 fn no_unasked_vouch_opens_a_fork_that_an_admin_had_ended() {
@@ -27,10 +27,10 @@ fn no_unasked_vouch_opens_a_fork_that_an_admin_had_ended() {
         }
     }
 }
-/// Erin removes Carol and leaves out on purpose what Carol had just done. Another's node had it in time and vouches,
+/// Erin revokes Carol and leaves out on purpose what Carol had just done. Another's node had it in time and vouches,
 /// unasked: a list cannot say "I had this, and it goes".
 #[test]
-fn what_a_remover_leaves_out_on_purpose_comes_back() {
+fn what_a_revoker_leaves_out_on_purpose_comes_back() {
     let (mut f, g) = team(&[ALICE, CAROL, ERIN]);
     let start = f.w.commits.len();
     let gm = f.w.grant(CAROL, 5, &[], A, MALLORY, Admin, &[]);
@@ -40,10 +40,10 @@ fn what_a_remover_leaves_out_on_purpose_comes_back() {
     assert!(n == 1 && is(&f, &at(&f, RULE, &[]), MALLORY, A) == Admin);
 }
 
-/// Carol, an admin still, vouches for a removal of Alice that Bob made up after Alice removed him. Alice is out and Bob is in at
-/// every node, whatever it trusts. She could do as much by dating back a removal of her own.
+/// Carol, an admin still, vouches for a revoke of Alice that Bob made up after Alice revoked him. Alice is out and Bob is in at
+/// every node, whatever it trusts. She could do as much by dating back a revoke of her own.
 #[test]
-fn a_friend_in_good_standing_vouches_for_a_removal_made_up() {
+fn a_friend_in_good_standing_vouches_for_a_revoke_made_up() {
     let (mut f, g) = team(&[ALICE, BOB, CAROL, ERIN]);
     let gd = f.w.grant(ALICE, 5, &[], A, DAVE, Write, &[]);
     let r = f.w.grant(ALICE, 8, &[], A, BOB, Out, &[g[1]]);
@@ -56,8 +56,8 @@ fn a_friend_in_good_standing_vouches_for_a_removal_made_up() {
         let j = at(f, RULE, t);
         assert!(j.forks.is_empty() && is(f, &j, ALICE, A) == Out && is(f, &j, BOB, A) == Admin && !j.any(gd));
     }
-    // Erin removes Carol and leaves that out. Carol's own removal of Alice is undone at every node; of the one she vouched for
-    // a fork stays, and who had heard it goes on without Alice. Erin has to remove Bob again as well
+    // Erin revokes Carol and leaves that out. Carol's own revoke of Alice is undone at every node; of the one she vouched for
+    // a fork stays, and who had heard it goes on without Alice. Erin has to revoke Bob again as well
     let n = f.w.commits.len();
     for (f, forks) in [(&f, 1), (&own, 0)] {
         let mut f = f.clone();
@@ -78,7 +78,7 @@ fn a_friend_in_good_standing_vouches_for_a_removal_made_up() {
     assert_eq!((wrote, is(&f, &at(&f, RULE, &[]), ALICE, A)), (1, Out));
 }
 
-/// Bob's purge of an aspect, shown to Carol alone; she removes Bob, naming it; Alice removes Carol, not having it. It asks for
+/// Bob's purge of an aspect, shown to Carol alone; she revokes Bob, naming it; Alice revokes Carol, not having it. It asks for
 /// a word as a grant does, so it does not count when it comes out. Erin had it in time, and hers keeps it.
 #[test]
 fn a_purge_kept_back_falls_with_the_friend_who_named_it() {
@@ -109,11 +109,11 @@ fn a_grant_and_a_leave_do_not_end_a_fork() {
     }
 }
 
-/// Taking back with no new act. Bob dates his own leave to just before his removal of Carol. It takes that removal's ground,
-/// and Carol's removal of him strikes it: so no side holds his removal. So the fork is over at every node, whatever it trusted, and all he did before stays. A leave of today's
-/// date ends nothing, so one who removed Carol for good reason and left later gives her nothing.
+/// Taking back with no new act. Bob dates his own leave to just before his revoke of Carol. It takes that revoke's ground,
+/// and Carol's revoke of him strikes it: so no side holds his revoke. So the fork is over at every node, whatever it trusted, and all he did before stays. A leave of today's
+/// date ends nothing, so one who revoked Carol for good reason and left later gives her nothing.
 #[test]
-fn a_leave_dated_before_the_removal_takes_it_back() {
+fn a_leave_dated_before_the_revoke_takes_it_back() {
     for (b, c) in [(5, 6), (6, 5)] {
         let (mut f, g) = team(&[BOB, CAROL]);
         let before = f.w.grant(BOB, 3, &[], A, DAVE, Write, &[]);
@@ -130,7 +130,7 @@ fn a_leave_dated_before_the_removal_takes_it_back() {
             assert!(j.forks.is_empty() && is(&f, &j, CAROL, A) == Admin && is(&f, &j, BOB, A) == Out && j.any(before) && !j.any(after), "{b} {c} {t:?}");
         }
     }
-    // out by a third's removal that names Bob's of Carol, he dates such a leave back, alone or with a removal of Alice by Carol
+    // out by a third's revoke that names Bob's of Carol, he dates such a leave back, alone or with a revoke of Alice by Carol
     let (mut f, g) = team(&[ALICE, BOB, CAROL]);
     let rb = f.w.grant(BOB, 4, &[], A, CAROL, Out, &[g[2]]);
     f.w.grant(ALICE, 8, &[], A, BOB, Out, &[g[1], rb]);
@@ -144,11 +144,11 @@ fn a_leave_dated_before_the_removal_takes_it_back() {
     assert!(j.forks.is_empty() && is(&f, &j, ALICE, A) == Admin && is(&f, &j, CAROL, A) == Out);
 }
 
-/// The leave is of the grant that the other removal takes, on whatever thing, and may be dated between the two removals. Bob, by
-/// his role on A, removed Carol from D; she, by D's role on A, removed him from A. It needs no vouch: today's rule with the
+/// The leave is of the grant that the other revoke takes, on whatever thing, and may be dated between the two revokes. Bob, by
+/// his role on A, revoked Carol from D; she, by D's role on A, revoked him from A. It needs no vouch: today's rule with the
 /// clause has it too.
 #[test]
-fn a_leave_dated_back_on_the_thing_one_is_removed_from() {
+fn a_leave_dated_back_on_the_thing_one_is_revoked_from() {
     for how in [RULE] {
         for (back, c, b) in [(4, 5, 7), (6, 5, 7), (4, 7, 5)] {
             let (mut f, g) = team(&[BOB]);

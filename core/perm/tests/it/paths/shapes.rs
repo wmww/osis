@@ -79,7 +79,7 @@ fn a_part_is_taken_before_its_commits_own_path_part() {
     let granted = commit(1, ms(1), H, vec![grant(LK, &[A], Y, Some(Grant::new(Role::Admin)), Some(&[]))]);
     let both = commit(2, ms(3), Y, vec![grant(LK, &[], Y, None, None), grant(LK, &[], Z, Some(Grant::new(Role::Admin)), Some(&[]))]);
     let p = made::evaluate(&records(), BTreeSet::new(), &[granted, both]);
-    assert_eq!(p.applies(&WriteId(cid(2), 0)), Some(true), "the self-removal");
+    assert_eq!(p.applies(&WriteId(cid(2), 0)), Some(true), "the self-revoke");
     assert_eq!(p.applies(&WriteId(cid(2), 1)), Some(true), "the grant");
 }
 
@@ -225,13 +225,13 @@ fn hostile_vouches_and_snapshots_judge_alike_without_panicking() {
     let base = [gy, gz, zc, rz];
     let with = |more: Vec<Commit>| base.iter().cloned().chain(more).collect::<Vec<_>>();
     // a vouch keyed by a grant and by itself, naming role commits and itself
-    for (removal, list) in [(1, vec![2, 1]), (9, vec![9, 3]), (2, vec![3])] {
-        let ad = commit(9, ms(6), Y, vec![delta(T1, &[A], Role::Write, DeltaClass::Vouch { of: cid(removal), list: ids(&list) })]);
+    for (revoke, list) in [(1, vec![2, 1]), (9, vec![9, 3]), (2, vec![3])] {
+        let ad = commit(9, ms(6), Y, vec![delta(T1, &[A], Role::Write, DeltaClass::Vouch { of: cid(revoke), list: ids(&list) })]);
         let p = robust(&records(), &with(vec![ad]), &mut rng);
-        assert_eq!(p.content(&WriteId(cid(3), 0)), Some(Content::Invalid), "{removal} {list:?}");
+        assert_eq!(p.content(&WriteId(cid(3), 0)), Some(Content::Invalid), "{revoke} {list:?}");
     }
     // a snapshot claiming copies of commits not yet made, unknown, role commits and itself:
-    // copies are shown, never made valid; one by the removed party after its removal is invalid
+    // copies are shown, never made valid; one by the revoked party after its revoke is invalid
     for (author, ts, carries) in [(Y, 6, vec![3, 30, 31, 1, 9]), (Z, 6, vec![3, 9])] {
         let snap = commit(9, ms(ts), author, vec![delta(T1, &[A], Role::Write, DeltaClass::Snapshot { carries: ids(&carries), own: false })]);
         let p = robust(&records(), &with(vec![snap]), &mut rng);
@@ -285,7 +285,7 @@ fn request(on: u32, path: &[u32], destroy: bool) -> Part {
 
 // spec/history.md §2 Holding a role: hostile requests judge without panicking, read alike however
 // they arrive, and hold no right they should not: along a made-up path, on a made-up aspect, a
-// destruction by the removed Z; Y's (admin) along [A] holds both. A copy a held snapshot carries
+// destruction by the revoked Z; Y's (admin) along [A] holds both. A copy a held snapshot carries
 // is no copy once the snapshot is not held.
 #[test]
 fn hostile_requests_judge_alike_without_panicking() {

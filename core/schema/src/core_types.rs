@@ -146,7 +146,7 @@ codec_struct! {
     pub struct Secrets { 0 seals: BTreeMap<SealId, Value>, 1 history: BTreeMap<KeyId, HistoryEntry> }
 }
 codec_struct! {
-    /// Removal frontier: the commit IDs the lowerer received (spec/validity.md §1.7 Words).
+    /// Revoke frontier: the commit IDs the lowerer received (spec/validity.md §1.7 Words).
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Frontier { 0 commits: BTreeSet<CommitId> }
 }
@@ -227,7 +227,7 @@ impl RetentionEntry {
 
 codec_struct! {
     /// A thing's `retention^.0` setting: an entry by AK, `default` for every AK with no entry;
-    /// `retain`: a removal from the thing retains a read-only copy unless its remover says
+    /// `retain`: a revoke from the thing retains a read-only copy unless its revoker says
     /// otherwise; `history_holds_targets`: a strong in a held body of the thing's history holds
     /// its target, as a current one does.
     #[derive(Clone, Debug, Default, PartialEq, Eq)]

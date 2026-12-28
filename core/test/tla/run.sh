@@ -17,14 +17,14 @@ instances=(
   "RS_fork.cfg pass"
   "RS_founder.cfg pass"
   "RS_hostile.cfg pass"
-  "RS_line_given.cfg fail:Converge"            # open finding: two holders, each removed and granted again by the other's admin, meet only each other: neither serves the other
-  "RS_line_shown.cfg pass"                     # ... each showing its newer grant to a node it knows as removed: they meet
-  "RSC_shown_later.cfg fail:NoLater"           # ... its cost: a node truly removed is shown one later grant
+  "RS_line_given.cfg fail:Converge"            # open finding: two holders, each revoked and granted again by the other's admin, meet only each other: neither serves the other
+  "RS_line_shown.cfg pass"                     # ... each showing its newer grant to a node it knows as revoked: they meet
+  "RSC_shown_later.cfg fail:NoLater"           # ... its cost: a node truly revoked is shown one later grant
   "RSC_nointro.cfg fail:Converge"              # negative control: two holders who each lack the other's grant
-  "RSC_nopass.cfg fail:NoLoop"                 # negative control: a removed node forgets without telling a linked node behind
-  "RSC_causal.cfg fail:NoLater"                # negative control: a write handed on without what its author held: a removed node reads a later end
+  "RSC_nopass.cfg fail:NoLoop"                 # negative control: a revoked node forgets without telling a linked node behind
+  "RSC_causal.cfg fail:NoLater"                # negative control: a write handed on without what its author held: a revoked node reads a later end
   "RSC_side.cfg fail:NoLoop"                   # negative control: forgetting T forgets the side of a fork: the other side lets it in again
-  "RSC_saw.cfg fail:NoLaterSaw"                # open finding: an admin told of an end it cannot hand on writes a grant a node not told serves to the removed one
+  "RSC_saw.cfg fail:NoLaterSaw"                # open finding: an admin told of an end it cannot hand on writes a grant a node not told serves to the revoked one
   "RSC_key.cfg fail:NoLater"                   # negative control: served by possession of the roster's key
   "RSC_silent.cfg fail:Learns"                 # negative control: an ended holder is told nothing
 )

@@ -69,6 +69,6 @@ fn a_strong_no_read_shows_holds_nothing() {
     holds(vec![made.to_vec(), hidden.to_vec()], false);
     let past = [A.lowers(C, Role::Read), C.links("j", "note").anyway(), A.lets_go_of("note")];
     holds(vec![made.to_vec(), past.to_vec()], false);
-    let unseen = [apart(C), C.links("j", "note"), A.removes(C), meet(), A.lets_go_of("note")];
+    let unseen = [apart(C), C.links("j", "note"), A.revokes(C), meet(), A.lets_go_of("note")];
     holds(vec![made.to_vec(), unseen.to_vec()], false);
 }

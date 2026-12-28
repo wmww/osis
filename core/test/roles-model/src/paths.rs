@@ -35,9 +35,9 @@ pub enum Kind {
         /// its role. An admin grant lets its holder grant every role below admin whatever this says.
         may_grant: bool,
     },
-    /// `removal` names a part of the removal's commit: a vouch is keyed by commit ID
+    /// `revoke` names a part of the revoke's commit: a vouch is keyed by commit ID
     /// (spec/validity.md §1.7 Words), so it answers every cut that commit makes.
-    Vouch { removal: Id, list: Set },
+    Vouch { revoke: Id, list: Set },
     /// A purge request (spec/history.md §8 Purge; spec/history.md §2): it names
     /// deltas on its thing (`Names`) and drops each it holds a right over (`purges`). Content-class,
     /// judged as a content write along its path.
@@ -114,7 +114,7 @@ pub struct Commit {
     rest: Vec<Grant>,
     /// The path names no thing twice.
     well: bool,
-    /// A grant write whose path ends at its holder: a self-removal.
+    /// A grant write whose path ends at its holder: a self-revoke.
     leave: bool,
     /// The purge author: an index into [author, path..] (notes/write-path.md §1).
     pa: usize,
@@ -228,7 +228,7 @@ impl World {
         // its key hop alone
         let itself = path.is_empty() && on == author;
         // the path's end decides the class: a grant write whose path ends at the holder is a
-        // self-removal, as is a write by a key on its own key hop, acting as its thing (K4); any
+        // self-revoke, as is a write by a key on its own key hop, acting as its thing (K4); any
         // other ends at the thing written
         let own_hop = matches!(&kind, Kind::Grant { holder, .. } if itself && *holder == key);
         let leave = own_hop || matches!(&kind, Kind::Grant { holder, .. } if all.last() == Some(holder));
@@ -240,7 +240,7 @@ impl World {
         let to_itself = matches!(&kind, Kind::Grant { holder, .. } if *holder == on);
         let well = all.iter().collect::<BTreeSet<_>>().len() == all.len() && marks_ok && !to_itself;
         // a key lowering its own grant is the holder itself: its path has no hop (it rests on
-        // the hop it gives up alone, as a self-removal does)
+        // the hop it gives up alone, as a self-revoke does)
         let rest = if well && !own_hop { self.path_hops(key, &all, direct) } else { vec![] };
         let i = self.commits.len();
         self.commits.push(Commit { author, key, ts, path: path.to_vec(), on, kind, rest, well, leave, pa: 0, purge_by: PurgeBy::AuthorOrAdmin, own: false, cid: i, direct: direct.to_vec() });
@@ -255,8 +255,8 @@ impl World {
     /// One commit of several grant writes on `on` along one path (spec/commits.md §2;
     /// notes/write-path.md W7). Its parts take effect in holder order, but the parts on an
     /// grant the commit's stated path (author, members, `on`) rests on last, whatever the holders'
-    /// order: its final hop (a self-removal of its last thing, as in a single-use link redemption),
-    /// the record grant a descent ends with, or its key hop (a key removing itself acting as its
+    /// order: its final hop (a self-revoke of its last thing, as in a single-use link redemption),
+    /// the record grant a descent ends with, or its key hop (a key revoking itself acting as its
     /// thing). Two
     /// parts on one holder's grant are bad input, applying nowhere (the `roles.0` delta's map keys
     /// would repeat: spec/data-model.md deterministic CBOR).
@@ -421,8 +421,8 @@ impl World {
     pub fn grant_flagged(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, holder: Thing, role: Role, frontier: &[Id]) -> Id {
         self.push(author, ts, path, on, Kind::set(holder, role).may_grant().listing(list(frontier)))
     }
-    pub fn vouch(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, removal: Id, list: &[Id]) -> Id {
-        self.push(author, ts, path, on, Kind::Vouch { removal, list: list.iter().copied().collect() })
+    pub fn vouch(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, revoke: Id, list: &[Id]) -> Id {
+        self.push(author, ts, path, on, Kind::Vouch { revoke, list: list.iter().copied().collect() })
     }
     pub fn edit(&mut self, i: Id, f: impl FnOnce(Kind) -> Kind) {
         let k = std::mem::replace(&mut self.commits[i].kind, Kind::Content);
@@ -456,7 +456,7 @@ impl World {
     pub fn well(&self, i: Id) -> bool {
         self.commits[i].well
     }
-    /// A self-removal: a grant write whose stated path ends at the holder of the grant it sets.
+    /// A self-revoke: a grant write whose stated path ends at the holder of the grant it sets.
     pub fn leave(&self, i: Id) -> bool {
         self.commits[i].leave
     }
@@ -502,7 +502,7 @@ impl World {
         self.cid(c) == self.cid(j) || matches!(&self.commits[c].kind, Kind::Cover { carries } if carries.contains(&j))
     }
     /// The honest frontier of a lowering of `grant`: every commit resting on it (through it, or a
-    /// self-removal of it) that `received`.
+    /// self-revoke of it) that `received`.
     pub fn through(&self, grant: Grant, received: impl Fn(Id) -> bool) -> Vec<Id> {
         (0..self.commits.len()).filter(|&i| received(i) && (self.rests(i).contains(&grant) || (self.leave(i) && self.sets(i) == Some(grant)))).collect()
     }

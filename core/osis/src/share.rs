@@ -69,8 +69,8 @@ fn marked<R>(e: &mut osis_engine::Engine, adminless: bool, f: impl FnOnce(&mut o
 
 /// Refuses where this node may not end `actor`'s grant on `t` for `Osis::leave`.
 fn leave_allowed(e: &mut osis_engine::Engine, actor: Tid, t: Tid, own: bool) -> Result<()> {
-    match e.may_remove(&t, actor)? {
-        Some(flows::Removal::Explicit) if !own => Err(Error::Invalid(format!("this node is an admin of {t}: use set_role"))),
+    match e.may_revoke(&t, actor)? {
+        Some(flows::Revoke::Explicit) if !own => Err(Error::Invalid(format!("this node is an admin of {t}: use set_role"))),
         None if !own => Err(Error::Permission { tid: actor, needs: Role::Admin }),
         _ => Ok(()),
     }
@@ -94,7 +94,7 @@ pub struct ActorRole {
 /// How `Osis::set_role` takes a role away.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SetRoleOpts {
-    /// On removal: whether the actor's nodes retain a read-only copy of what it could read (`true`)
+    /// On revoke: whether the actor's nodes retain a read-only copy of what it could read (`true`)
     /// or erase it (`false`). `None`: the thing's default (`core::RetentionSetting::retain_copies`). `Invalid` when a role remains.
     pub retain_copy: Option<bool>,
     /// The change may leave the thing with no admin, for good: nobody can then change its
@@ -377,29 +377,29 @@ impl Osis {
         Ok(())
     }
 
-    /// Makes `actor`'s role on `target` this one: raises, lowers, or with `None` removes it. The
+    /// Makes `actor`'s role on `target` this one: raises, lowers, or with `None` revokes it. The
     /// usual way to change a role. One that does not change writes nothing. An actor with none gets
     /// a `grant` with default options; with `None` nothing is written, unless another side of a fork
     /// gives it a role, which this ends for every node. `may_grant` stays as it is: `grant` sets it.
     ///
-    /// Lowering or removing a role writes at once and waits for nothing. Of the actor's work by it,
+    /// Lowering or revoking a role writes at once and waits for nothing. Of the actor's work by it,
     /// what this node or any other writer had received by then stays. What had reached none of them
     /// (written offline, or received by readers and blind stores alone) is undone, and a new grant
     /// brings none of it back. To keep more, call `wait_synced(SyncScope::Thing(target))` first,
-    /// under your runtime's timeout, and remove anyway when it times out or fails.
+    /// under your runtime's timeout, and revoke anyway when it times out or fails.
     ///
-    /// A removal goes on until no way the actor has in (`actors`) is left. Failed midway, the ways
-    /// already removed stay so: call again. An actor who joined by a link this node may end
-    /// (`end_link`) is removed and the link ended in one commit, as it may have kept the link's
-    /// text; the link's other joiners stay. A joiner's role can only be removed (`Invalid`
+    /// A revoke goes on until no way the actor has in (`actors`) is left. Failed midway, the ways
+    /// already revoked stay so: call again. An actor who joined by a link this node may end
+    /// (`end_link`) is revoked and the link ended in one commit, as it may have kept the link's
+    /// text; the link's other joiners stay. A joiner's role can only be revoked (`Invalid`
     /// otherwise; `grant` gives it one of its own). A role held through another actor (a realm, a
     /// link this node does not administer) is `Invalid`, naming the actor to set the role on; where
     /// that one's grants are not shown here (`actors`), the call cannot tell, and the role stays.
     ///
-    /// A writer that changed the keys so that only it can read locks the others out; removing it,
+    /// A writer that changed the keys so that only it can read locks the others out; revoking it,
     /// or lowering it below write, recovers. Without the keys made by a writer that stays, the role
     /// is lowered all the same, and nothing is written on the thing here until that writer changes
-    /// them or is removed too.
+    /// them or is revoked too.
     ///
     /// `LeavesNoAdmin` where `target` would have no admin left, unless
     /// `SetRoleOpts::leave_adminless` says it is meant: nobody can then change its grants or
@@ -412,7 +412,7 @@ impl Osis {
             return self.forward(crate::port::method::SET_ROLE, (target, actor, role, o));
         }
         if role.is_some() && o.retain_copy.is_some() {
-            return Err(Error::Invalid("retain_copy is for removing a role: there is no copy to retain while a role remains".into()));
+            return Err(Error::Invalid("retain_copy is for revoking a role: there is no copy to retain while a role remains".into()));
         }
         // with no roster shown, "no role to take away" would be a guess
         if !self.has_record(target) {
@@ -426,11 +426,11 @@ impl Osis {
 
     /// `set_role`'s writes.
     fn change_role(&self, target: Tid, actor: Actor, role: Option<Role>, o: SetRoleOpts) -> Result<()> {
-        // each round removes one way `actor` holds by; the bound only guards against grants that never settle
+        // each round revokes one way `actor` holds by; the bound only guards against grants that never settle
         for _ in 0..16 {
             let Some(way) = self.actors(target)?.into_iter().find(|h| h.actor == actor) else {
                 let Some(r) = role else {
-                    // removed here, but another side of a fork gives it a role: this ends that everywhere
+                    // revoked here, but another side of a fork gives it a role: this ends that everywhere
                     let elsewhere = self.engine(|e| e.may_have(&target, &actor, Role::Sync));
                     return if elsewhere { self.lower(target, actor, None, o) } else { Ok(()) };
                 };
@@ -447,11 +447,11 @@ impl Osis {
                 }
                 [k] if self.own_link(*k, target) => {
                     if role.is_some() {
-                        return Err(Error::Invalid(format!("{actor} joined {target} by a link: it can only be removed")));
+                        return Err(Error::Invalid(format!("{actor} joined {target} by a link: it can only be revoked")));
                     }
                     // the link ends in the same commit, under one rotation (spec/links.md §4): a joiner may
                     // keep the seed; the others stay actors of K
-                    self.engine(|e| marked(e, o.leave_adminless, |e| e.remove_joiner(k, actor, o.retain_copy)))?;
+                    self.engine(|e| marked(e, o.leave_adminless, |e| e.revoke_joiner(k, actor, o.retain_copy)))?;
                 }
                 [k, ..] => return Err(Error::Invalid(format!("{actor} reaches {target} through {k}: set its role there"))),
             }
@@ -462,7 +462,7 @@ impl Osis {
         Err(Error::Invalid(format!("{actor} still reaches {target}")))
     }
 
-    /// Lowers or removes the grant of `m` on `t`: the lowering with this node's frontier and the
+    /// Lowers or revokes the grant of `m` on `t`: the lowering with this node's frontier and the
     /// target's rotation, in one commit (spec/permissions.md §2, spec/keys.md §5 When, spec/validity.md §1.7 Words).
     fn lower(&self, t: Tid, m: Actor, role: Option<Role>, o: SetRoleOpts) -> Result<()> {
         self.engine(|e| {
@@ -532,7 +532,7 @@ impl Osis {
         Ok(())
     }
 
-    /// The things this node retains a read-only copy of after being removed from them (for a client
+    /// The things this node retains a read-only copy of after being revoked from them (for a client
     /// with a thing of its own, those it reads). A copy reads as before, and nothing syncs or writes it.
     /// `drop_retained_copy` erases one.
     pub fn retained_copies(&self) -> Result<Vec<Tid>> {
@@ -695,14 +695,14 @@ impl Osis {
 
     /// Whether `k` is the thing of a link to `target` this node may end, working or ended: its record
     /// names the target, and this node is an admin of it (by its mint admin, spec/links.md
-    /// §1 Link). Invariant (security): only an admin of K removes L or a joiner from it
-    /// (engine `end_link`, `remove_joiner`; any other node's removal is judged invalid wherever it
+    /// §1 Link). Invariant (security): only an admin of K revokes L or a joiner from it
+    /// (engine `end_link`, `revoke_joiner`; any other node's revoke is judged invalid wherever it
     /// lands): a reader of K's mint admin lists the link (`links`) and ends nothing.
     fn own_link(&self, k: Tid, target: Tid) -> bool {
         self.engine(|e| e.core.created(&k).and_then(|r| r.link_target()) == Some(target) && e.node_role(&k) == Some(Role::Admin))
     }
 
-    /// Ends a link: nobody can use it from now on. Those who joined by it keep their role; to remove
+    /// Ends a link: nobody can use it from now on. Those who joined by it keep their role; to revoke
     /// one, `set_role`. Writes at once: a join this node has not received yet is undone (one another
     /// writer received stands, as `set_role` says). `Permission` unless this node is an admin of
     /// the link's `admin` (`make_link`); `Unsupported` on a client with a thing of its own.

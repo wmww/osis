@@ -924,11 +924,11 @@ pub(crate) fn key_wait(core: &crate::engine::State, h: &Header, author: &Creatio
 
 /// The wait of role commit `h`, which gives the actors `gives` a role, for the first role commit it names that this
 /// node does not hold.
-/// Invariant: whoever holds a key record holds every removal its writer held, on its thing and on those that read it
+/// Invariant: whoever holds a key record holds every revoke its writer held, on its thing and on those that read it
 /// (spec/commits.md §2 Basis).
 /// Invariant: a name of a commit on a thing that `h`'s own does not reach is of none held, wherever that one is held:
 /// else who holds both things takes `h` and rests its own on it, and those reach nobody who holds this one alone, a
-/// removal among them.
+/// revoke among them.
 pub(crate) fn basis_wait(core: &crate::engine::State, h: &Header, gives: &[Tid]) -> Option<Reason> {
     let t = h.aspects.first()?.tid;
     let on = |c: &CommitId| core.ix.commits.get(c).filter(|m| m.header.role.is_some()).and_then(|m| Some(m.view.aspects.first()?.tid));

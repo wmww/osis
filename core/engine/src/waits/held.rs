@@ -1,4 +1,4 @@
-//! What waits for sync's word (spec/sync-status.md §1-§3): own self-removals, until they are out
+//! What waits for sync's word (spec/sync-status.md §1-§3): own self-revokes, until they are out
 //! (spec/keys.md §12), and complete passes, the last noted per unit.
 //!
 //! Passes and role arrivals are ordered by one count, the pass place (`Core::place`): a role commit
@@ -15,7 +15,7 @@ use osis_base::{Actor, CommitId, Role, Tid};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-/// The self-removals sync waits on.
+/// The self-revokes sync waits on.
 pub struct Waiting(());
 
 impl Fact for Waiting {
@@ -78,20 +78,20 @@ pub(crate) fn forget_thing(tx: &mut Tx<'_>, a: &Tid) {
     tx.core.ix.role_arrivals.take(Arrivals(()), a);
 }
 
-/// Role commit `c` was applied in this transaction: it waits to be out where it is a self-removal of an
+/// Role commit `c` was applied in this transaction: it waits to be out where it is a self-revoke of an
 /// actor this node acts through, at every node of an account alike.
 pub(crate) fn wait_if_own(tx: &mut Tx<'_>, c: &CommitId) {
-    if !tx.core.ix.held_wait.contains(c) && own_self_removal(&tx.core.st, c) {
+    if !tx.core.ix.held_wait.contains(c) && own_self_revoke(&tx.core.st, c) {
         tx.core.ix.held_wait.put(Waiting(()), *c, ());
     }
 }
 
-fn own_self_removal(st: &crate::engine::State, c: &CommitId) -> bool {
-    self_removes(st, c, |a, _| st.has(a))
+fn own_self_revoke(st: &crate::engine::State, c: &CommitId) -> bool {
+    self_revokes(st, c, |a, _| st.has(a))
 }
 
-/// Whether commit `c` holds an applied self-removal below read of an actor and thing `of` is true of.
-pub(crate) fn self_removes(st: &crate::engine::State, c: &CommitId, of: impl Fn(&Actor, &Tid) -> bool) -> bool {
+/// Whether commit `c` holds an applied self-revoke below read of an actor and thing `of` is true of.
+pub(crate) fn self_revokes(st: &crate::engine::State, c: &CommitId, of: impl Fn(&Actor, &Tid) -> bool) -> bool {
     let (Some(m), Some(rc)) = (st.ix.commits.get(c), st.ix.held.grant_commit(c)) else { return false };
     let tl = st.timelines().verdicts(c);
     (0u32..).zip(&rc.ops).any(|(i, op)| {
@@ -107,19 +107,19 @@ pub(crate) fn self_removes(st: &crate::engine::State, c: &CommitId, of: impl Fn(
 }
 
 impl Engine {
-    /// The self-removals sync waits on (spec/sync-status.md §2).
-    pub fn waiting_removals(&self) -> Arc<BTreeSet<CommitId>> {
+    /// The self-revokes sync waits on (spec/sync-status.md §2).
+    pub fn waiting_revokes(&self) -> Arc<BTreeSet<CommitId>> {
         Arc::new(self.core.ix.held_wait.iter().copied().collect())
     }
 
-    /// Whether a self-removal this node waits on has a body under `s` (spec/sync-set.md §3 Stopping).
-    pub fn removal_waits_under(&self, s: &Unit) -> bool {
+    /// Whether a self-revoke this node waits on has a body under `s` (spec/sync-set.md §3 Stopping).
+    pub fn revoke_waits_under(&self, s: &Unit) -> bool {
         self.judged(|st| st.ix.held_wait.iter().filter_map(|c| st.ix.held.grant_commit(c)).any(|rc| rc.ops.iter().any(|op| op.target == s.tid)))
     }
 
     /// `c` is out (spec/keys.md §12 By its own self-revoke): held elsewhere, or no peer is to be waited
     /// for. What it lost is lost now (`Engine::lost`).
-    pub fn removal_done(&mut self, c: &CommitId) -> Result<()> {
+    pub fn revoke_done(&mut self, c: &CommitId) -> Result<()> {
         let c = *c;
         if !self.core.ix.held_wait.contains(&c) {
             return Ok(());

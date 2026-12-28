@@ -39,7 +39,7 @@ fn account(w: &World, i: usize) -> Tid {
     w.node(i).account.unwrap()
 }
 
-/// Admins 0 and 1 of thing 1 remove each other apart, node 2 down: it comes to hold both removals at once, so it is
+/// Admins 0 and 1 of thing 1 revoke each other apart, node 2 down: it comes to hold both revokes at once, so it is
 /// on no side, and keeps what it read.
 fn fork(w: &mut World) {
     let t = thing(w, 1);
@@ -56,11 +56,11 @@ fn fork(w: &mut World) {
     assert!(w.engine(2).pending_on_a_fork(&t), "node 2 is on no side");
 }
 
-/// Node 2 is removed from thing 0: that and the thing beside it in the ring rotate.
-fn removal(w: &mut World) {
+/// Node 2 is revoked from thing 0: that and the thing beside it in the ring rotate.
+fn revoke(w: &mut World) {
     let keys = |w: &mut World| [0, 2].map(|k| { let t = thing(w, k); w.engine(0).current_keys(&t) });
     let before = keys(w);
-    play(w, &[Remove(0, 0, Holder::Node(2)), Run]);
+    play(w, &[Revoke(0, 0, Holder::Node(2)), Run]);
     let after = keys(w);
     assert!((0..2).all(|i| before[i].is_disjoint(&after[i])), "both rotated");
 }
@@ -80,7 +80,7 @@ type Change = (&'static str, fn(&mut World));
 const CHANGES: &[Change] = &[
     ("an edit", |w| play(w, &[Write(0, 0), Run])),
     ("a grant", |w| play(w, &[Give(0, 0, Holder::Node(3), Gives::Reads), Run])),
-    ("a removal in a ring", removal),
+    ("a revoke in a ring", revoke),
     ("a fork", fork),
 ];
 
@@ -111,7 +111,7 @@ fn writers_of_a_ring_that_meet_two_by_two_come_to_rest() {
     let apart = |but: Option<(usize, usize)>| pairs.iter().filter(|p| Some(**p) != but).map(|p| Partition(p.0, p.1)).chain((0..3).map(|i| Partition(i, 3))).collect::<Vec<_>>();
     play(&mut w, &apart(None));
     let before = w.engine(0).commit_ids().len();
-    play(&mut w, &[Remove(1, 0, Holder::Node(3)), Remove(2, 2, Holder::Node(3)), Rotate(0, 0), Rotate(0, 2)]);
+    play(&mut w, &[Revoke(1, 0, Holder::Node(3)), Revoke(2, 2, Holder::Node(3)), Rotate(0, 0), Rotate(0, 2)]);
     for p in pairs.into_iter().chain([pairs[0]]) {
         play(&mut w, &[Heal]);
         play(&mut w, &apart(Some(p)));

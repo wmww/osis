@@ -1,11 +1,11 @@
-//! What a removed one makes up changes no later reading either: two nodes hear one history, and one of them is also
+//! What a revoked one makes up changes no later reading either: two nodes hear one history, and one of them is also
 //! given acts that fall by its reading. After every later batch they read alike, or a fork is shown.
 
-use super::worlds::{any_act, any_world, mostly_removals};
+use super::worlds::{any_act, any_world, mostly_revokes};
 use super::*;
 use crate::{Findings, Rng};
 
-/// Full admins of one thing who remove each other and let each other in, at any dates.
+/// Full admins of one thing who revoke each other and let each other in, at any dates.
 fn admins(rng: &mut Rng, acts: usize) -> World {
     let mut w = World::new(&[(9, A)]);
     let people = 3 + rng.below(4);
@@ -51,7 +51,7 @@ fn later(from: u64, n: u64, r: &Rules, choices: bool) -> Findings<String> {
         let kind = seed % 4;
         let mut w = match kind {
             0 => any_world(&mut rng, acts),
-            1 => mostly_removals(&mut rng, acts),
+            1 => mostly_revokes(&mut rng, acts),
             _ => admins(&mut rng, acts),
         };
         let start = w.commits.iter().take_while(|c| c.ts == 1).count();
@@ -100,7 +100,7 @@ fn later(from: u64, n: u64, r: &Rules, choices: bool) -> Findings<String> {
             for asked in 0.. {
                 let open = v.each_ref().map(|v| open_loops(&w, r, v));
                 let on = v.each_ref().map(|v| verdicts(&w, r, v));
-                // (one whose removal is undone, or who is let in again, is no removed one)
+                // (one whose revoke is undone, or who is let in again, is no revoked one)
                 let (falls, down) = fall(&w, r, &v[1], &on[0], &made);
                 if !falls || !down {
                     f.count("no longer made up", 1);

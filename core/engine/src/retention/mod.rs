@@ -130,7 +130,7 @@ pub(crate) fn drops_as_covered(m: &crate::engine::Meta, ai: usize, now: u64) -> 
 }
 
 /// Whether this node keeps held part `(tid, ak)` of `c` under cover `s` though `s` covers it:
-/// `s` is another node's own cover at a removal (`others_own_cover`), or `c` is a delta this node
+/// `s` is another node's own cover at a revoke (`others_own_cover`), or `c` is a delta this node
 /// wrote none of whose writes is dead (`bounds::dead`), which drops only under a cover it wrote
 /// (spec/sync-compaction.md §1 own bodies). The one judgment: the covered drops
 /// (`Engine::covered_drops`) and the compaction trigger's count (`compact::covered_already`) ask it.
@@ -150,10 +150,10 @@ pub(crate) fn own_kept_under(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &
     Ok(!bounds::dead(tx, c, ai)?)
 }
 
-/// Whether `s` is another node's own cover at a removal (its header's marker, spec/wire.md §4
-/// field 12; spec/validity.md §1.7, Own cover). It stands on that removal, which may fall (its
-/// author removed by an admin that never received it), so only the node that wrote it drops a
-/// body under it (spec/history.md §5 Covered), whether or not the removal is held yet: every other
+/// Whether `s` is another node's own cover at a revoke (its header's marker, spec/wire.md §4
+/// field 12; spec/validity.md §1.7, Own cover). It stands on that revoke, which may fall (its
+/// author revoked by an admin that never received it), so only the node that wrote it drops a
+/// body under it (spec/history.md §5 Covered), whether or not the revoke is held yet: every other
 /// holder keeps what it held as before.
 pub(crate) fn others_own_cover(core: &State, s: &CommitId) -> bool {
     core.ix.commits.get(s).is_some_and(|m| m.view.own_cover && m.origin != crate::events::Origin::Local)
@@ -319,8 +319,8 @@ fn goes_invalid(core: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize) 
 /// Whether part `ai` of `m` is judged invalid here and so is not held, nor missing: invalid,
 /// judgeable (a part judged on missing evidence is never judged invalid, spec/commits.md §4
 /// Unjudgeable: `apply::unjudgeable`), and neither a role commit's nor this node's own
-/// (`goes_invalid`); so a party removed here, on a
-/// side or not, has its writes dropped as a removed writer's, not held whole.
+/// (`goes_invalid`); so a party revoked here, on a
+/// side or not, has its writes dropped as a revoked writer's, not held whole.
 pub(crate) fn drops_invalid(core: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
     // one of another side of a fork waits, held
     let waits = || m.view.aspects.get(ai).is_some_and(|a| core.waits_for_side(c, ai, &a.tid));

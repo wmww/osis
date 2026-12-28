@@ -36,10 +36,10 @@ fn is(f: &Facts, r: &Reading, who: Thing, on: Thing) -> Role {
     r.now(f, who, on)
 }
 
-/// Alice removes Bob from A, not syncing D. Carol had what he did there and says so: it stays. The founder then removes
+/// Alice revokes Bob from A, not syncing D. Carol had what he did there and says so: it stays. The founder then revokes
 /// Carol, not having her word; Erin, who had Bob's acts too, gives hers.
 #[test]
-fn a_removal_far_away_takes_what_no_admin_vouches_for() {
+fn a_revoke_far_away_takes_what_no_admin_vouches_for() {
     let (mut f, _) = team(&[ALICE, BOB, CAROL, ERIN]);
     let gm = f.w.grant(ALICE, 2, &[A], D, MALLORY, Write, &[]);
     let gd = f.w.grant(BOB, 3, &[A], D, DAVE, Write, &[]);
@@ -55,7 +55,7 @@ fn a_removal_far_away_takes_what_no_admin_vouches_for() {
     assert_eq!(is(&f, &at(&f, RULE, &[]), DAVE, D), Out);
     assert_eq!(is(&f, &at(&f, LAST, &[]), DAVE, D), Write);
     let more = f.clone();
-    // against the first removal, or for Carol's word against the second: one is enough
+    // against the first revoke, or for Carol's word against the second: one is enough
     f.vouch(ERIN, 13, &[A], D, r, &[gd, out]);
     assert_eq!(is(&f, &at(&f, RULE, &[]), DAVE, D), Write);
     let mut f = more;
@@ -64,9 +64,9 @@ fn a_removal_far_away_takes_what_no_admin_vouches_for() {
     assert!(is(&f, &j, DAVE, D) == Write && is(&f, &j, MALLORY, D) == Write && j.forks.is_empty());
 }
 
-/// Two remove Bob, only Alice having his grant of Dave: her node vouches against Carol's removal. No fork, no date decides.
+/// Two revoke Bob, only Alice having his grant of Dave: her node vouches against Carol's revoke. No fork, no date decides.
 #[test]
-fn two_removals_of_one_admin_keep_what_either_had() {
+fn two_revokes_of_one_admin_keep_what_either_had() {
     for (a, c) in [(7, 9), (9, 7)] {
         let (mut f, g) = team(&[ALICE, BOB, CAROL]);
         let gd = f.w.grant(BOB, 3, &[], A, DAVE, Write, &[]);
@@ -80,7 +80,7 @@ fn two_removals_of_one_admin_keep_what_either_had() {
 }
 
 /// Bob's grant of Mallory was shown to Carol alone, who names it as she
-/// removes him. Alice removes Carol, naming her removal and not the grant.
+/// revokes him. Alice revokes Carol, naming her revoke and not the grant.
 #[test]
 fn a_grant_kept_back_and_named_by_a_friend_falls() {
     let (mut f, g) = team(&[ALICE, BOB, CAROL, ERIN]);
@@ -92,7 +92,7 @@ fn a_grant_kept_back_and_named_by_a_friend_falls() {
         let j = at(&f, RULE, t);
         assert!(is(&f, &j, MALLORY, A) == Out && is(&f, &j, BOB, A) == Out && is(&f, &j, CAROL, A) == Out && j.forks.is_empty());
     }
-    // Erin had it honestly, and says so of Alice's removal
+    // Erin had it honestly, and says so of Alice's revoke
     let mut more = f.clone();
     more.vouch(ERIN, 9, &[], A, rc, &[gm]);
     assert_eq!(is(&more, &at(&more, RULE, &[]), MALLORY, A), Admin);
@@ -102,8 +102,8 @@ fn a_grant_kept_back_and_named_by_a_friend_falls() {
     assert_eq!(is(&f, &at(&f, RULE, &[]), MALLORY, A), Admin);
 }
 
-/// Why a list names nothing that fell in its writer's reading (spec/validity.md §1.8): Alice's removal of Bob had taken his
-/// grant of Mallory, and Erin's removal of Carol names that grant. Carol, out, dates back a word for it, and it counts.
+/// Why a list names nothing that fell in its writer's reading (spec/validity.md §1.8): Alice's revoke of Bob had taken his
+/// grant of Mallory, and Erin's revoke of Carol names that grant. Carol, out, dates back a word for it, and it counts.
 #[test]
 fn a_list_that_names_what_fell_keeps_a_word_dated_back() {
     for (named, then) in [(true, Admin), (false, Out)] {
@@ -116,9 +116,9 @@ fn a_list_that_names_what_fell_keeps_a_word_dated_back() {
     }
 }
 
-/// Bob and Erin, both removed, vouch for each other's acts and words, at any dates: nothing counts.
+/// Bob and Erin, both revoked, vouch for each other's acts and words, at any dates: nothing counts.
 #[test]
-fn removed_friends_vouch_for_nothing() {
+fn revoked_friends_vouch_for_nothing() {
     for (b, e) in [(5, 7), (7, 5)] {
         for dates in 0..64 {
             let (mut f, g) = team(&[ALICE, BOB, CAROL, ERIN]);
@@ -136,7 +136,7 @@ fn removed_friends_vouch_for_nothing() {
     }
 }
 
-/// Bob let Carol and Dave in; Alice, far away, removes him. The two vouch for each other: neither has a role to do it by.
+/// Bob let Carol and Dave in; Alice, far away, revokes him. The two vouch for each other: neither has a role to do it by.
 /// It is what Bob could make up with two keys of his own. The founder's word, or either's by another path, is enough.
 #[test]
 fn two_whose_roles_rest_on_the_fallen_cannot_vouch_for_each_other() {
@@ -153,7 +153,7 @@ fn two_whose_roles_rest_on_the_fallen_cannot_vouch_for_each_other() {
     assert!(is(&f, &j, CAROL, D) == Admin && is(&f, &j, DAVE, D) == Admin);
 }
 
-/// Carol removed Alice, naming her grant of Dave. Erin removes Carol unaware. Dave's word cannot keep Carol's removal: his role
+/// Carol revoked Alice, naming her grant of Dave. Erin revokes Carol unaware. Dave's word cannot keep Carol's revoke: his role
 /// would rest on her list, which he keeps up himself. The founder's can.
 #[test]
 fn a_voucher_whose_role_rests_on_the_list_it_keeps() {
@@ -169,7 +169,7 @@ fn a_voucher_whose_role_rests_on_the_list_it_keeps() {
     }
 }
 
-/// Bob removed Mallory; Alice removes Bob unaware; Carol vouches for his removal. Mallory dates a removal of Carol back: a
+/// Bob revoked Mallory; Alice revokes Bob unaware; Carol vouches for his revoke. Mallory dates a revoke of Carol back: a
 /// fork at a node that takes no side, nothing at one that trusts what stood.
 #[test]
 fn a_contested_vouch_is_a_fork_and_trust_settles_it() {
@@ -185,9 +185,9 @@ fn a_contested_vouch_is_a_fork_and_trust_settles_it() {
     assert!(j.forks.is_empty() && is(&f, &j, MALLORY, A) == Out && is(&f, &j, CAROL, A) == Admin);
 }
 
-/// What an honest node does not vouch for unasked. Bob and Alice removed each other: Carol's word for his would settle their
-/// fork for him at every node, where nobody chose. And Bob had removed Carol and Erin when Alice, far away, removed him:
-/// did each vouch for the other's removal, or for both, two honest nodes would open a fork. So one whose own role was taken by
+/// What an honest node does not vouch for unasked. Bob and Alice revoked each other: Carol's word for his would settle their
+/// fork for him at every node, where nobody chose. And Bob had revoked Carol and Erin when Alice, far away, revoked him:
+/// did each vouch for the other's revoke, or for both, two honest nodes would open a fork. So one whose own role was taken by
 /// what it had vouches for no taking; an admin beside them does for both.
 #[test]
 fn what_a_node_does_not_vouch_for() {
@@ -257,9 +257,9 @@ fn a_writer_vouches_for_writes_alone() {
     assert!(j.any(text) && is(&f, &j, MALLORY, D) == Out);
 }
 
-/// A friend who left before Bob was removed dates a word to the days she was admin, naming that later removal.
+/// A friend who left before Bob was revoked dates a word to the days she was admin, naming that later revoke.
 #[test]
-fn a_word_is_later_than_the_removal_it_is_on() {
+fn a_word_is_later_than_the_revoke_it_is_on() {
     let (mut f, g) = team(&[ALICE, BOB, ERIN]);
     let gm = f.w.grant(BOB, 2, &[], A, MALLORY, Admin, &[]);
     f.w.grant(ERIN, 5, &[], A, ERIN, Out, &[]);
@@ -268,7 +268,7 @@ fn a_word_is_later_than_the_removal_it_is_on() {
     assert_eq!(is(&f, &at(&f, RULE, &[]), MALLORY, A), Out);
 }
 
-/// Every kind of act a removal takes, given back by a vouch: a grant by the may-grant flag, a lowering to write, a close, a making, an act through two things, and two parts of one commit.
+/// Every kind of act a revoke takes, given back by a vouch: a grant by the may-grant flag, a lowering to write, a close, a making, an act through two things, and two parts of one commit.
 #[test]
 fn a_vouch_keeps_every_kind_of_act() {
     let org = 7;
@@ -297,7 +297,7 @@ fn a_vouch_keeps_every_kind_of_act() {
     assert!(j.role(&f, (MALLORY, D), (19, 0, 0)) == Read && is(&f, &j, 21, D) == Write);
 }
 
-/// Carol was lowered to write, not removed: what she did as an admin asks for a word, what she wrote does not.
+/// Carol was lowered to write, not revoked: what she did as an admin asks for a word, what she wrote does not.
 #[test]
 fn a_lowering_asks_for_what_needs_more_than_it_leaves() {
     let (mut f, _) = team(&[ALICE, BOB, CAROL]);
@@ -311,8 +311,8 @@ fn a_lowering_asks_for_what_needs_more_than_it_leaves() {
     assert!(j.any(gd) && is(&f, &j, CAROL, A) == Write);
 }
 
-/// Yan makes M an actor and T grants M a role; Xia, offline, removes Yan from M. Today M's roles stand though the making
-/// fell, whether an admin of M vouches for it or not. So a making Yan dates back once removed switches M's roles on.
+/// Yan makes M an actor and T grants M a role; Xia, offline, revokes Yan from M. Today M's roles stand though the making
+/// fell, whether an admin of M vouches for it or not. So a making Yan dates back once revoked switches M's roles on.
 #[test]
 fn a_making_that_falls() {
     let (m, t, yan, xia, zed) = (11, 12, 2, 3, 4);

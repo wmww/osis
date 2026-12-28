@@ -248,7 +248,7 @@ type retention_entry = struct {
 type retention_setting = struct {
     /// By AK.
     rules 0: map<string, retention_entry>,
-    /// Whether someone whose access is removed may keep a copy, by default (spec/keys.md §13 Retain).
+    /// Whether someone whose access is revoked may keep a copy, by default (spec/keys.md §13 Retain).
     retain 1: bool,
     /// For every AK not in `rules`.
     default 2: option<retention_entry>,

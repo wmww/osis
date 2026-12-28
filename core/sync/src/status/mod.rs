@@ -18,7 +18,7 @@
 //! - per own commit under a read S: held elsewhere (§2), recorded on the entry durably
 //!   (`Store::set_elsewhere`);
 //! - per self-revoke the engine waits on: whether it is out (spec/keys.md §12 By its own self-revoke,
-//!   `removal_done`). Told to the engine (`Engine::removal_done`);
+//!   `revoke_done`). Told to the engine (`Engine::revoke_done`);
 //! - complete passes (spec/sync-status.md §1) of each unit the engine wants one of, a fresh Pull at each source,
 //!   ended by every source caught up since and every recorded peer read at its next connection,
 //!   or `PASS_WAIT_MS` on the monotonic clock; each end told to the engine
@@ -107,7 +107,7 @@ pub struct SyncStatus {
     /// Read with no current key opened, and a complete pass begun since it was found so is under way: what
     /// opens one may still come. Not synced.
     pub settling: bool,
-    /// Stranded here (spec/sync-status.md §4): whose writes left it so, as it sees, whom an admin may remove
+    /// Stranded here (spec/sync-status.md §4): whose writes left it so, as it sees, whom an admin may revoke
     /// where one was hostile.
     pub stranded: Option<BTreeSet<Tid>>,
     /// While a complete pass of S waits: the recorded peers it waits for.
@@ -182,7 +182,7 @@ pub trait Ground: Net {
     fn knows(&self, at: Source, conn: ConnId, s: &Unit, b: &BlobId) -> bool;
     /// The records holding S as a member (opens).
     fn records_holding(&mut self, s: &Unit) -> Result<BTreeSet<RecordId>>;
-    /// This node's commits and self-removals with a body under S (engine), whole: what a sync
+    /// This node's commits and self-revokes with a body under S (engine), whole: what a sync
     /// ID read afresh starts from.
     fn own_commits(&mut self, s: &Unit) -> Result<Arc<BTreeSet<CommitId>>>;
     /// Cursors over the (S, own commit) pairs `own_commits` gains and loses from now on (engine).
@@ -191,8 +191,8 @@ pub trait Ground: Net {
     fn follow_own(&mut self) -> Result<()>;
     /// Whether `c` is among `own_commits(s)` now (engine).
     fn own_has(&mut self, s: &Unit, c: &CommitId) -> bool;
-    /// The self-removals whose secrets wait on being held elsewhere (engine).
-    fn self_removals(&mut self) -> Arc<BTreeSet<CommitId>>;
+    /// The self-revokes whose secrets wait on being held elsewhere (engine).
+    fn self_revokes(&mut self) -> Arc<BTreeSet<CommitId>>;
     /// `c`'s bodies under S (engine): one per time its deltas end.
     fn bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BodyId>>;
     /// Read's verdict on body `c` under S.
@@ -214,11 +214,11 @@ pub trait Ground: Net {
     fn waited(&mut self, s: &Unit) -> bool;
     /// A connected peer was named S and did not answer yet (`Opens::naming`). Stamped.
     fn naming(&mut self, s: &Unit) -> bool;
-    /// The connections whose peer shares S by a role that ended, as a sibling's by the self-removal of what
+    /// The connections whose peer shares S by a role that ended, as a sibling's by the self-revoke of what
     /// both hold it through (`Opens::leavers`). Stamped.
     fn leavers(&mut self, s: &Unit) -> Vec<ConnId>;
-    /// Tells the engine sync is done waiting for a self-removal (what it lost is lost now).
-    fn removal_done(&mut self, c: &CommitId) -> Result<()>;
+    /// Tells the engine sync is done waiting for a self-revoke (what it lost is lost now).
+    fn revoke_done(&mut self, c: &CommitId) -> Result<()>;
     /// Whether the engine wants a complete pass of S, and the pass place the pass must begin
     /// after (`Engine::pass_wanted`).
     fn pass_wanted(&mut self, s: &Unit) -> Option<u64>;
@@ -300,8 +300,8 @@ pub struct Work {
     pub sources: u64,
     /// Own commits judged for held elsewhere.
     pub commits: u64,
-    /// Self-removals judged for done.
-    pub removals: u64,
+    /// Self-revokes judged for done.
+    pub revokes: u64,
 }
 
 #[derive(Clone)]
@@ -331,9 +331,9 @@ pub struct Status {
     by_commit: BTreeMap<CommitId, BTreeSet<Unit>>,
     /// Per read S, its own commits as `by_commit` holds them.
     own: BTreeMap<Unit, BTreeSet<CommitId>>,
-    removals_fx: Effects<(), Arc<BTreeSet<CommitId>>>,
-    removals: StampedSet<CommitId>,
-    /// Per self-removal: sync is done waiting for it (held, or not shared, under each read S).
+    revokes_fx: Effects<(), Arc<BTreeSet<CommitId>>>,
+    revokes: StampedSet<CommitId>,
+    /// Per self-revoke: sync is done waiting for it (held, or not shared, under each read S).
     release_fx: Effects<CommitId, bool>,
     wanted_fx: Effects<Unit, Option<u64>>,
     passes: Stamped<Unit, Pass>,
@@ -363,7 +363,7 @@ pub struct Status {
     resumed: bool,
     /// Sources that left since the last settle: what their streams showed still counts for held
     /// elsewhere at that settle (a source closing S in the step that showed an entry, as a peer applying this
-    /// node's self-removal does).
+    /// node's self-revoke does).
     leaving: BTreeMap<Unit, BTreeMap<ConnId, Src>>,
     work: Work,
 }
@@ -384,9 +384,9 @@ impl Default for Status {
             unheld: Stamped::default(),
             by_commit: BTreeMap::new(),
             own: BTreeMap::new(),
-            removals_fx: Effects::new("status: self-removals"),
-            removals: StampedSet::default(),
-            release_fx: Effects::new("status: self-removal done"),
+            revokes_fx: Effects::new("status: self-revokes"),
+            revokes: StampedSet::default(),
+            release_fx: Effects::new("status: self-revoke done"),
             wanted_fx: Effects::new("status: passes wanted"),
             passes: Stamped::default(),
             pass_fx: Effects::new("status: pass"),
@@ -698,21 +698,21 @@ impl Status {
         self.unheld.insert(s, n);
     }
 
-    /// Own commits under each read S, held elsewhere (§2); a self-removal sync is done waiting
+    /// Own commits under each read S, held elsewhere (§2); a self-revoke sync is done waiting
     /// for is told to the engine.
     fn held_elsewhere(&mut self, g: &mut impl Ground) -> Result<bool> {
         let mut acted = false;
-        self.removals_fx.want(());
-        if !self.removals_fx.due().is_empty()
-            && let Some(now) = whole(&mut self.removals_fx, || g.self_removals())
+        self.revokes_fx.want(());
+        if !self.revokes_fx.due().is_empty()
+            && let Some(now) = whole(&mut self.revokes_fx, || g.self_revokes())
         {
-            let gone: Vec<CommitId> = self.removals.iter().filter(|c| !now.contains(*c)).copied().collect();
+            let gone: Vec<CommitId> = self.revokes.iter().filter(|c| !now.contains(*c)).copied().collect();
             for c in gone {
-                self.removals.remove(&c);
+                self.revokes.remove(&c);
                 self.release_fx.unwant(&c);
             }
             for c in now.iter() {
-                if self.removals.insert(*c) {
+                if self.revokes.insert(*c) {
                     self.release_fx.want(*c);
                 }
             }
@@ -772,11 +772,11 @@ impl Status {
         // `held_pairs` or leaves it absent, which the judgement reads (a unit added after a
         // judgement can only keep it waiting)
         for c in self.release_fx.due() {
-            self.work.removals += 1;
+            self.work.revokes += 1;
             let (by_commit, held) = (&self.by_commit, &self.held_pairs);
-            let r = self.release_fx.try_settle(&c, || removal_done(g, &c, by_commit.get(&c).into_iter().flatten(), held));
+            let r = self.release_fx.try_settle(&c, || revoke_done(g, &c, by_commit.get(&c).into_iter().flatten(), held));
             if let Some((_, true)) = r? {
-                g.removal_done(&c)?;
+                g.revoke_done(&c)?;
                 acted = true;
             }
         }
@@ -1086,7 +1086,7 @@ fn body_held_at(g: &mut impl Ground, s: &Unit, id: &BodyId, sources: &mut Option
         if let Some(f) = sources.take() {
             *srcs = f();
         }
-        // a peer the roster gives nothing, as one that leaves by the same self-removal, holds nothing for those
+        // a peer the roster gives nothing, as one that leaves by the same self-revoke, holds nothing for those
         // who stay
         // (asked last: it moves with every connection)
         for (conn, src) in srcs.iter() {
@@ -1107,7 +1107,7 @@ fn body_held_at(g: &mut impl Ground, s: &Unit, id: &BodyId, sources: &mut Option
 /// Invariant (convergence): a peer leaving by `c` learns of it only from a node still sharing S with it, as those
 /// staying share S with it no more once they hold `c`: so this node keeps S until each such peer connected was
 /// told, however `c` is held elsewhere.
-fn removal_done<'a>(g: &mut impl Ground, c: &CommitId, ids: impl Iterator<Item = &'a Unit>, held_pairs: &StampedSet<(Unit, CommitId)>) -> Result<bool> {
+fn revoke_done<'a>(g: &mut impl Ground, c: &CommitId, ids: impl Iterator<Item = &'a Unit>, held_pairs: &StampedSet<(Unit, CommitId)>) -> Result<bool> {
     for s in ids {
         if !held_pairs.contains(&(*s, *c)) && g.waited(s) || !g.leavers(s).is_empty() {
             return Ok(false);

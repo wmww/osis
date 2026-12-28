@@ -1,7 +1,7 @@
 //! Realms and accounts over osis (schema/realm.osis): arrangements of ordinary things, read by no
 //! rule of core. A realm is a thing whose actors are its members (`Realm`); what is made in it is
 //! minted with it as admin and held from its `holds.0`. A person's account (notes/accounts.md)
-//! is a realm its nodes hold admin (pair, remove) or write on, each writing as its own node thing
+//! is a realm its nodes hold admin (pair, revoke) or write on, each writing as its own node thing
 //! through it: the person's home. It holds its profile (what its contacts read about the person;
 //! not public unless the app grants the public read on it). Contacts are made by links
 //! (`Realm::contact_link`, `Realm::add_contact`): one redemption makes each side known to the other,
@@ -34,8 +34,8 @@ pub mod schema {
 use schema::{CONTACTS, OF, PROFILE, REALM};
 
 /// A realm (schema/realm.osis): a thing whose actors are its members, at their roles. Members
-/// are added by `Osis::grant` or a link, changed and removed by `Osis::set_role`; a thing is
-/// shared into it by a grant to it. Its admins are equals: its mint admin's grant is removed like
+/// are added by `Osis::grant` or a link, changed and revoked by `Osis::set_role`; a thing is
+/// shared into it by a grant to it. Its admins are equals: its mint admin's grant is revoked like
 /// any. An account is one (`Account::realm`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Realm {
@@ -50,7 +50,7 @@ impl Realm {
 
     /// Makes a realm named `name` in `within` (a realm or the person's account): minted with
     /// `within` as admin, so `within`'s members are its first, and held from its `holds.0`. A
-    /// member removed keeps a read-only copy of what they could read unless their remover says
+    /// member revoked keeps a read-only copy of what they could read unless their revoker says
     /// otherwise.
     pub fn make(db: &Osis, within: Realm, name: &str) -> Result<Realm> {
         let mut w = db.write();
@@ -160,7 +160,7 @@ pub struct Account {
 pub struct AccountNode {
     /// Its node thing.
     pub node: Tid,
-    /// Admin: it pairs and removes nodes; write: it writes as the account, no more.
+    /// Admin: it pairs and revokes nodes; write: it writes as the account, no more.
     pub role: Role,
 }
 
@@ -191,7 +191,7 @@ impl Account {
 
     /// The account `db`'s node acts for, if any: the thing it keeps its settings on, which its
     /// node thing holds write or admin on (as `nodes` counts it). None once it learns its
-    /// removal (`remove_node`) or a lowering below write; `make` then makes it another.
+    /// revoke (`revoke_node`) or a lowering below write; `make` then makes it another.
     pub fn of(db: &ReadOnly) -> Result<Option<Account>> {
         Ok(db.settings_thing()?.map(|thing| Account { thing }))
     }
@@ -215,15 +215,15 @@ impl Account {
         Ok(direct.filter_map(|h| Some(AccountNode { node: h.actor.thing()?, role: h.role })).collect())
     }
 
-    /// Removes a node from the account (notes/accounts.md Revoking): its role removed, erasing unless `o.retain_copy` says retain, and its dial and settings
+    /// Revokes a node from the account (notes/accounts.md Revoking): its role revoked, erasing unless `o.retain_copy` says retain, and its dial and settings
     /// entries on the account and its profile dropped. It returns what is easy to forget: the
-    /// account's links still working. The removed node may have kept their text, so whoever holds it can
+    /// account's links still working. The revoked node may have kept their text, so whoever holds it can
     /// read and join through each until `end_link`, and ending them is the caller's choice.
     /// None when `node` was not one of the account's (its entries dropped where they stand). `Permission` unless this node is an admin
     /// node of the account; `Unsupported` on a client with a thing of its own.
-    pub fn remove_node(&self, db: &Osis, node: Tid, o: SetRoleOpts) -> Result<Vec<LinkInfo>> {
+    pub fn revoke_node(&self, db: &Osis, node: Tid, o: SetRoleOpts) -> Result<Vec<LinkInfo>> {
         let a = self.thing;
-        // its entries go whenever they stand, so a removal stopped halfway ends by calling again
+        // its entries go whenever they stand, so a revoke stopped halfway ends by calling again
         let entries = || -> Result<()> {
             let mut w = db.write();
             for t in std::iter::once(a).chain(self.realm().profile(db)?) {
@@ -242,7 +242,7 @@ impl Account {
             return Ok(Vec::new());
         }
         let role = || db.set_role(a, node, None, SetRoleOpts { retain_copy: Some(o.retain_copy.unwrap_or(false)), ..o });
-        // a node removing itself drops its entries first, while it may still write A
+        // a node revoking itself drops its entries first, while it may still write A
         if node == db.node() {
             entries()?;
             role()?;

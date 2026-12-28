@@ -179,7 +179,7 @@ fn held(w: &mut World, i: usize) -> (BTreeSet<Tid>, BTreeSet<Tid>) {
     (things, units.into_iter().filter(|s| s.kind == osis_blob::UnitKind::Thing).map(|s| s.tid).collect())
 }
 
-/// A removal reaching `n` things, `most` a step, the node killed after each step that lands any of it: it ends, each
+/// A revoke reaching `n` things, `most` a step, the node killed after each step that lands any of it: it ends, each
 /// life letting go of as much as a step does, and what is left between two is a store any start goes on from. The lives.
 fn killed_letting_go(n: usize, most: u64) -> u64 {
     let mut w = letting_go(n, holder(0, n, false)).0;
@@ -204,23 +204,23 @@ fn killed_letting_go(n: usize, most: u64) -> u64 {
     lives
 }
 
-// notes/sync-leave.md, So much a step: a removal reaching many things ends though the node is killed after every
+// notes/sync-leave.md, So much a step: a revoke reaching many things ends though the node is killed after every
 // landing of it.
 #[test]
-fn a_large_removal_killed_at_each_landing_ends() {
+fn a_large_revoke_killed_at_each_landing_ends() {
     killed_letting_go(50, LET_GO);
 }
 
-// notes/sync-leave.md, So much a step: no landing grows with the things a removal reaches, at the node that wrote it
+// notes/sync-leave.md, So much a step: no landing grows with the things a revoke reaches, at the node that wrote it
 // or another of its account; both end with none, and another call has the node between two landings.
 #[test]
-fn no_landing_grows_with_what_a_removal_reaches() {
+fn no_landing_grows_with_what_a_revoke_reaches() {
     let most = |n: usize| {
         let mut w = letting_go(n, holder(0, n, true)).0;
         osis_base::costs::take();
         let steps = w.steps_of(0);
         w.write(0, |_| ());
-        // one step is over and the removal is not: whoever waits for the node has it now
+        // one step is over and the revoke is not: whoever waits for the node has it now
         let between = held(&mut w, 0).0.len();
         w.run();
         assert_eq!((held(&mut w, 0).0.len(), held(&mut w, 1).0.len()), (0, 0));
@@ -307,8 +307,8 @@ fn one_change_costs_the_same_whatever_is_held() {
     }
 }
 
-// notes/sync-leave.md, So much a step: an edit made while a large removal goes on is held at the other node within a
-// few steps, the removal not over.
+// notes/sync-leave.md, So much a step: an edit made while a large revoke goes on is held at the other node within a
+// few steps, the revoke not over.
 #[test]
 fn an_edit_made_while_letting_go_does_not_wait() {
     let (mut w, rest) = letting_go(100, holder(0, 101, true));
@@ -329,10 +329,10 @@ fn an_edit_made_while_letting_go_does_not_wait() {
     assert!(left > 50 && steps < 8, "{steps} steps, {left} things still to go");
 }
 
-// notes/sync-leave.md, So much a step: a removal of 10,000 things ends at the product's bound.
+// notes/sync-leave.md, So much a step: a revoke of 10,000 things ends at the product's bound.
 #[test]
 #[ignore = "by hand: 10,000 things, minutes"]
-fn a_removal_of_ten_thousand_things_ends() {
+fn a_revoke_of_ten_thousand_things_ends() {
     let mut w = letting_go(10_000, holder(0, 10_000, false)).0;
     bound(&mut w, 0, osis_sync::leave::LET_GO);
     let (from, began) = (w.steps_of(0), std::time::Instant::now());
@@ -345,7 +345,7 @@ fn a_removal_of_ten_thousand_things_ends() {
 // The same, killed at each landing.
 #[test]
 #[ignore = "by hand: 10,000 things and a start of the node for each landing, an hour"]
-fn a_removal_of_ten_thousand_things_killed_at_each_landing_ends() {
+fn a_revoke_of_ten_thousand_things_killed_at_each_landing_ends() {
     eprintln!("{} lives", killed_letting_go(10_000, osis_sync::leave::LET_GO));
 }
 

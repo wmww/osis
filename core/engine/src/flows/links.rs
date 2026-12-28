@@ -1,7 +1,7 @@
 //! Share links (spec/links.md, spec/wire.md §10): K, an actor minted with the sharer's thing, granted on
 //! the target; L, the key actor of the link's seed, granted on K with may-grant. Redeeming is a
-//! may-grant grant signed as K by L, its own grant removed beside it where the link is single
-//! use; ending it and removing a joiner are lowerings by a sharer node.
+//! may-grant grant signed as K by L, its own grant revoked beside it where the link is single
+//! use; ending it and revoking a joiner are lowerings by a sharer node.
 
 use super::{Done, put_grant};
 use crate::Mutation;
@@ -46,7 +46,7 @@ pub struct LinkSpec {
     /// Nobody joins by it from this time on (spec/links.md §1 End date).
     pub until: Option<Time>,
     pub peers: Vec<osis_blob::DialHint>,
-    /// Its redemption removes L (spec/links.md §1 Single use).
+    /// Its redemption revokes L (spec/links.md §1 Single use).
     pub single_use: bool,
 }
 
@@ -67,7 +67,7 @@ impl Engine {
     }
 
     /// Redeems a link whose K and target are held (`redeemable`): as L, a may-grant grant of `joiner` on
-    /// K with the link's role; `single_use` also removes L's own grant, in the same transaction. Leaves
+    /// K with the link's role; `single_use` also revokes L's own grant, in the same transaction. Leaves
     /// the seed held as it was: a redeemer proves L until its join is at a source (spec/links.md §2).
     pub fn redeem(&mut self, link: &ShareLink, joiner: impl Into<Actor>, single_use: bool) -> Result<Done> {
         let l = KeyActor::from_seed(&link.seed).id();
@@ -192,7 +192,7 @@ impl Engine {
     /// §3, Joiner's leave): it holds K by a grant (`joiner_of`), and the held role
     /// history shows K's grant on the target K's record names gone. The caller
     /// leaves K (`leave_link`): sync's duty follows it per thing (`osis_sync::life`). Only K's
-    /// creator wrote that target, and it may remove any joiner anyway.
+    /// creator wrote that target, and it may revoke any joiner anyway.
     pub fn joined_link_ended(&self, k: &Tid) -> bool {
         let Some(target) = self.core.created(k).and_then(|r| r.link_target()) else { return false };
         self.joined_link(k) && self.grant_gone(&target, k)
@@ -219,7 +219,7 @@ impl Engine {
 
     /// Whether a join of link's thing `k` granting a joiner this node acts as is held while the grant of
     /// the key actor that signed it is lowered with no explicit write since: a single-use
-    /// race, whose removal by the sharer may still make that join stand (spec/links.md §2 Kept peers).
+    /// race, whose revoke by the sharer may still make that join stand (spec/links.md §2 Kept peers).
     pub fn join_unsettled(&self, k: &Tid) -> bool {
         let core = &self.core;
         let Some(tl) = core.timelines().get(k) else { return false };
@@ -230,13 +230,13 @@ impl Engine {
     }
 
     /// The leave of link's thing `k` by the joiner this node acts as (`joined_link_ended`): a
-    /// self-removal of its grant on K. Idempotent: once a leave is here, the grant is gone.
+    /// self-revoke of its grant on K. Idempotent: once a leave is here, the grant is gone.
     pub fn leave_link(&mut self, k: &Tid) -> Result<Done> {
         let Some(actor) = self.joiner_of(k) else { return Ok(Done::default()) };
         self.lower(k, &Lowering { actor, new: None, retain: None })
     }
 
-    /// Ends a link (spec/links.md §4): a sharer node's explicit removal from K of everyone who may add
+    /// Ends a link (spec/links.md §4): a sharer node's explicit revoke from K of everyone who may add
     /// actors to it (`link_adders`), with the sharer's list, L's grant among them where it is gone already (its entry is reset
     /// again, spec/permissions.md §2.1). K rotates in the same commit. The link ends with it, and so does its seed, where this node has it
     /// (`let_seeds_go`).
@@ -245,18 +245,18 @@ impl Engine {
         self.end_with(k, Lowering { actor: l, new: None, retain: Some(false) }, adders)
     }
 
-    /// The removal `d` from K, with `adders` in the same commit.
+    /// The revoke `d` from K, with `adders` in the same commit.
     fn end_with(&mut self, k: &Tid, d: Lowering, mut adders: BTreeSet<Actor>) -> Result<Done> {
         let keeps: Vec<Tid> = self.held_links()?.iter().filter(|h| h.k == *k).map(|h| h.keep).collect();
         adders.remove(&d.actor);
         // a stranger may have granted this node itself
         adders.remove(&self.core.key_actor_of(None)?);
         let others: Vec<Actor> = adders.into_iter().collect();
-        self.remove_signed_then(None, k, &d, &others, move |tx| let_seeds_go(tx, &keeps))
+        self.revoke_signed_then(None, k, &d, &others, move |tx| let_seeds_go(tx, &keeps))
     }
 
     /// Who may add actors to link's thing `k`, or could sign a grant as from before its own ended (no explicit
-    /// removal since): its link works while there is one. With a link key of K, ended or not. K's mint admin is
+    /// revoke since): its link works while there is one. With a link key of K, ended or not. K's mint admin is
     /// none of them. `None`: no link key's grant on K is held.
     ///
     /// Invariant (security): whoever holds the link may hand its may-grant on to a key of its own, so ending L
@@ -303,7 +303,7 @@ impl Engine {
     /// (`link_adders`), its end date come or L gone by its own leave. True once a complete pass of each unit of K
     /// read here began after this node first judged it so (noted here, which has `pass_wanted` ask for one;
     /// spec/sync-status.md §1), so the list covers the joins that reached K's sources while the link worked.
-    /// Idempotent across nodes: any one's removal ends it.
+    /// Idempotent across nodes: any one's revoke ends it.
     pub fn link_end_due(&mut self, k: &Tid) -> Result<Option<bool>> {
         // a writer step (it notes the cause it judged), judged at now
         if !osis_base::memo::computing() {
@@ -316,16 +316,16 @@ impl Engine {
         Ok(due.then(|| self.core.thing_passed_after(k, since)))
     }
 
-    /// Removes one joiner of a link and ends the link (spec/links.md §4): the joiner, which may still hold the
+    /// Revokes one joiner of a link and ends the link (spec/links.md §4): the joiner, which may still hold the
     /// seed, goes with everyone who may add actors to K, in one commit under one rotation; the remaining joiners
     /// need a new link. One ended already: the joiner alone.
-    pub fn remove_joiner(&mut self, k: &Tid, joiner: impl Into<Actor>, retain: Option<bool>) -> Result<Done> {
+    pub fn revoke_joiner(&mut self, k: &Tid, joiner: impl Into<Actor>, retain: Option<bool>) -> Result<Done> {
         let adders = self.link_adders(k).map(|x| x.1).unwrap_or_default();
         self.end_with(k, Lowering { actor: joiner.into(), new: None, retain }, adders)
     }
 }
 
-/// A link ends with L's removal from K: the things keeping its seed, which serve only a working
+/// A link ends with L's revoke from K: the things keeping its seed, which serve only a working
 /// link, lose their mint admin S's strong to them (spec/links.md §4), so each goes as any
 /// thing whose last reference goes (spec/sync-set.md §3).
 fn let_seeds_go(tx: &mut Tx<'_>, keeps: &[Tid]) -> Result<()> {
@@ -367,7 +367,7 @@ fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, seed: &Secret32
     w.knows(l.keys().clone());
     w.rotate(tx, false)?;
     act::commit(tx, m, w, &mut done)?;
-    // a joiner's removal from K reads K's default: the target's now
+    // a joiner's revoke from K reads K's default: the target's now
     if retains {
         let mut m = Mutation::new();
         m.set(k, &ct::RETENTION, &ct::RetentionSetting { retain: true, ..Default::default() })?;

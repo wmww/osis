@@ -10,7 +10,7 @@
 //! go, has ended (every source but those full or refusing caught up from a Pull sent after:
 //! `Status::heard_since`; no recorded peer and no clock is waited for), as that pass may bring what undoes it;
 //! at once with no source. Nor before an end of this node's own role went to every peer sharing the thing
-//! (`Opens::passed_on`), or while an own self-removal there is not out. Three things go so, each judged by one
+//! (`Opens::passed_on`), or while an own self-revoke there is not out. Three things go so, each judged by one
 //! `Effects` key over stamped reads:
 //!
 //! - a **loss** of read on a thing (`Engine::lost`): its keys and content (`Engine::lose`);
@@ -20,7 +20,7 @@
 //!   whose thing was just released.
 //!
 //! **One step lets go of so much** (`SyncConfig::let_go`): what is over stays due, and the node wakes again at once
-//! (`next_wake`). So a landing does not grow with what a removal reaches. What stays is as what waits for its
+//! (`next_wake`). So a landing does not grow with what a revoke reaches. What stays is as what waits for its
 //! pass: held, in the sync set, served, judged. Invariant: a thing is released in the step that shreds its
 //! units, so no landing holds the one without the other, where the unit's entries would be fetched again.
 //!
@@ -35,7 +35,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// `SyncConfig::let_go` by default. A minor consequence: each costs
 /// a few rows, a landing a few syncs of the disk. At 0 a step lets go of one thing, and many take as many landings;
-/// at infinity one landing holds all a removal reaches, and a node stopped before its end each time never gets
+/// at infinity one landing holds all a revoke reaches, and a node stopped before its end each time never gets
 /// there (notes/sync-leave.md, So much a step).
 pub const LET_GO: u64 = 256;
 
@@ -57,8 +57,8 @@ pub trait Ground {
     fn passed(&mut self, s: &Unit, since: u64) -> bool;
     /// The pass place now (`Engine::pass_place`).
     fn place(&mut self) -> u64;
-    /// Whether an own self-removal sync waits on has a body under S (`Engine::removal_waits_under`).
-    fn removal_waits(&mut self, s: &Unit) -> bool;
+    /// Whether an own self-revoke sync waits on has a body under S (`Engine::revoke_waits_under`).
+    fn revoke_waits(&mut self, s: &Unit) -> bool;
     /// Whether the write that ended this node's role on T, if one did, went to every peer sharing T.
     fn passed_on(&mut self, t: &Tid) -> bool;
     /// The things this node held keys of at the start.
@@ -300,7 +300,7 @@ impl Leave {
                         at
                     }
                 };
-                Ok::<_, crate::types::Error>(since > 0 && g.sourced(&s) && !g.passed(&s, since) || g.removal_waits(&s))
+                Ok::<_, crate::types::Error>(since > 0 && g.sourced(&s) && !g.passed(&s, since) || g.revoke_waits(&s))
             })?;
             let Some((_, waits)) = settled else { continue };
             if !waits {
@@ -382,10 +382,10 @@ fn release_due(g: &mut impl Ground, t: &Tid, releasing: &mut Stamped<Tid, Going>
             x
         }
     };
-    // Invariant (convergence): a unit carrying an own self-removal syncs until the removal is held
+    // Invariant (convergence): a unit carrying an own self-revoke syncs until the revoke is held
     // elsewhere or no peer is to be waited for there: the engine's own word, never a peer's
     // one whose loss waits still goes with it (`lose`)
-    Ok(heard(g, &units, since) && g.passed_on(t) && !units.iter().any(|s| g.removal_waits(s)) && g.lost(t).is_none())
+    Ok(heard(g, &units, since) && g.passed_on(t) && !units.iter().any(|s| g.revoke_waits(s)) && g.lost(t).is_none())
 }
 
 /// The cursors of `Live`.
@@ -449,8 +449,8 @@ impl Ground for Live<'_, '_> {
     fn place(&mut self) -> u64 {
         self.cx.engine.pass_place()
     }
-    fn removal_waits(&mut self, s: &Unit) -> bool {
-        self.cx.engine.removal_waits_under(s)
+    fn revoke_waits(&mut self, s: &Unit) -> bool {
+        self.cx.engine.revoke_waits_under(s)
     }
     fn passed_on(&mut self, t: &Tid) -> bool {
         self.cx.engine.own_role_ended(t).is_none_or(|w| self.opens.passed_on(t, w))

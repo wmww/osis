@@ -1,7 +1,7 @@
 //! Small worlds of content, vouches, covers and purges (notes/perm-paths.md): the model's `tiny`
 //! worlds hold grant writes alone, so these are drawn here over the model's `World` and judged by
 //! the model as the oracle. Account A (H's) mints T1, A2 is K's; at 1 H pairs B, X and N5, shares
-//! T1 with A2 at write, and K gives Z write on A2; halfway H removes X. Parties (X one in three)
+//! T1 with A2 at write, and K gives Z write on A2; halfway H revokes X. Parties (X one in three)
 //! write A's grants (admin or none,
 //! each listing earlier commits at random), T1's grants along [A] (A2's grant: write or
 //! none), content on T1 along [A] or [A2] (a purge author of the author or the listed thing),
@@ -32,20 +32,20 @@ pub fn world(i: u64) -> (World, View) {
     w.grant(m::K, 1, &[], m::A2, m::Z, Role::Write, &[]);
     let n = 4 + (i % 12) as usize;
     let pick = |rng: &mut Rng, xs: &[Id]| -> Option<Id> { (!xs.is_empty()).then(|| xs[rng.below(xs.len())]) };
-    let mut removal: Option<Id> = None;
+    let mut revoke: Option<Id> = None;
     for step in 0..n {
-        // halfway, H removes X from A at the middle tick, listing each earlier commit by one half
+        // halfway, H revokes X from A at the middle tick, listing each earlier commit by one half
         if step == n / 2 {
             let l: Vec<Id> = (0..w.commits.len()).filter(|_| rng.below(2) == 0).collect();
-            removal = Some(w.grant(m::H, 2 + (n / 2) as u32, &[], m::A, m::X, Role::None, &l));
+            revoke = Some(w.grant(m::H, 2 + (n / 2) as u32, &[], m::A, m::X, Role::None, &l));
         }
-        // X, the removed party, signs one in three
+        // X, the revoked party, signs one in three
         let s = if rng.below(3) == 0 { m::X } else { PARTIES[rng.below(PARTIES.len())] };
         let ts = 2 + rng.below(n) as u32;
         let earlier: Vec<Id> = (0..w.commits.len()).collect();
         let list = |rng: &mut Rng, f: &dyn Fn(Id) -> bool| -> Vec<Id> { earlier.iter().copied().filter(|&j| f(j) && rng.below(2) == 0).collect() };
-        let lowerings: Vec<Id> = match removal {
-            // against H's removal of X two times in three
+        let lowerings: Vec<Id> = match revoke {
+            // against H's revoke of X two times in three
             Some(r) if rng.below(3) > 0 => vec![r],
             _ => earlier.iter().copied().filter(|&j| w.lowers(j).is_some()).collect(),
         };
@@ -90,7 +90,7 @@ pub fn world(i: u64) -> (World, View) {
                 w.purge(s, ts, &[m::A], m::T1, author);
             }
             _ => {
-                // stamped after its removal, listing content before it
+                // stamped after its revoke, listing content before it
                 if let Some(r) = pick(&mut rng, &lowerings) {
                     let rts = w.commits[r].ts;
                     let x = w.sets(r).map(|e| e.0);

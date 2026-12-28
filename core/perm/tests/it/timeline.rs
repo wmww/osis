@@ -127,7 +127,7 @@ fn what_takes_from_a_grant() {
     assert!(takes(&w, Some(Grant::new(Role::Write))) && !takes(&w, Some(Grant { may_grant: true, ..Grant::new(Role::Write) })));
 }
 
-// A self-removal dropping only the may-grant flag: no lowering has answered for what the flag let grant.
+// A self-revoke dropping only the may-grant flag: no lowering has answered for what the flag let grant.
 #[test]
 fn a_leave_is_unanswered_until_a_lowering() {
     let (mut w, a, b, _, t) = three();
@@ -187,12 +187,12 @@ fn what_stands() {
     w.write(1, 10, a, vec![op(t, b, Some(Grant::new(Role::Admin))), op(t, c, Some(Grant::new(Role::Write)))], false);
     let leaves = w.write_by(2, 20, (c, keys(3).id(), &[]), vec![op(t, c, None)], false);
     // made elsewhere just before it was heard, so ordered first
-    let removes = w.write(3, 15, a, vec![op(t, c, None)], true);
+    let revokes = w.write(3, 15, a, vec![op(t, c, None)], true);
     let stands = |w: &World, id| w.timeline().stands(&id, &[], Side::Own);
-    assert!(w.timeline().is_applied(&WriteId(removes, 0)));
+    assert!(w.timeline().is_applied(&WriteId(revokes, 0)));
     assert!(!w.timeline().is_applied(&WriteId(leaves, 0)), "its grant gone before");
-    assert!(stands(&w, leaves) && stands(&w, removes));
-    // an admin's removal of another, and that admin removed by a list that leaves it out
+    assert!(stands(&w, leaves) && stands(&w, revokes));
+    // an admin's revoke of another, and that admin revoked by a list that leaves it out
     let (mut w, a, b, c, t) = three();
     w.write(1, 10, a, vec![op(t, b, Some(Grant::new(Role::Admin))), op(t, c, Some(Grant::new(Role::Write)))], false);
     let fallen = w.write_by(2, 20, (b, keys(2).id(), &[]), vec![op(t, c, None)], true);
@@ -230,11 +230,11 @@ fn what_takes_a_grant_down() {
     // who writes, of whom, what, with a list; whether it applies, and whether it is an end
     type Case = (&'static str, char, char, Option<Grant>, bool, [bool; 2]);
     let cases: [Case; 8] = [
-        ("a removal", 'a', 'c', None, true, [true, true]),
+        ("a revoke", 'a', 'c', None, true, [true, true]),
         ("a lowering", 'a', 'c', write(Role::Read), true, [true, true]),
         ("a lower role with no list", 'a', 'c', write(Role::Read), false, [true, false]),
-        ("a removal with no list", 'a', 'c', None, false, [false, false]),
-        ("a self-removal", 'c', 'c', None, false, [true, true]),
+        ("a revoke with no list", 'a', 'c', None, false, [false, false]),
+        ("a self-revoke", 'c', 'c', None, false, [true, true]),
         ("a self-lowering", 'c', 'c', write(Role::Read), false, [true, true]),
         ("a raise", 'a', 'c', write(Role::Admin), false, [true, false]),
         ("the same again", 'a', 'c', write(Role::Write), false, [true, false]),
@@ -249,9 +249,9 @@ fn what_takes_a_grant_down() {
     }
 }
 
-// spec/permissions.md §2.2: a removal retains as its header says
+// spec/permissions.md §2.2: a revoke retains as its header says
 #[test]
-fn what_a_removal_retains() {
+fn what_a_revoke_retains() {
     let (mut w, a, b, c, t) = three();
     let read = Some(Grant::new(Role::Read));
     w.write(1, 10, a, vec![op(t, b, read), op(t, c, read)], false);
@@ -261,7 +261,7 @@ fn what_a_removal_retains() {
     assert_eq!([b, c].map(|x| once[&x.into()].0), [true, false]);
 }
 
-// spec/validity.md §1.9: what a node takes and whom a thing reaches, where E's removal of B is held and stands. B, not
+// spec/validity.md §1.9: what a node takes and whom a thing reaches, where E's revoke of B is held and stands. B, not
 // having heard, made N an admin; what is signed through N, and all that names it, is taken in any order, and so is a grant
 // by one with the may-grant flag of an actor granted before. Nothing a reader or a stranger makes is, a leave of a
 // grant it never had or one raising its own among it (the model taken, `nested`).

@@ -53,7 +53,7 @@ impl RoleLog {
         Some(self.reached(id)?.0)
     }
     /// Whether what `id` writes of keys counts where `stands` are the ends that stand in the reading.
-    /// Invariant: a key made knowing one side's removal is nothing on the other side; else each side's
+    /// Invariant: a key made knowing one side's revoke is nothing on the other side; else each side's
     /// rotation is due for the other's for ever.
     /// Invariant: a key resting on what cannot be judged is used for nothing and handed to nobody, so who
     /// holds evidence back gains no key by it and stops no writer.
@@ -78,7 +78,7 @@ impl RoleLog {
     }
     /// What a commit of basis `basis` written now names beside it (spec/commits.md §2 Held beside), of
     /// the commits `applied` with a grant-class part applied in the writer's reading: those that nothing it
-    /// names reaches. Invariant: so whoever holds the commit holds every removal its writer read by,
+    /// names reaches. Invariant: so whoever holds the commit holds every revoke its writer read by,
     /// also one resting on an end that fell there.
     pub fn beside(&self, basis: &[CommitId], applied: impl Fn(&CommitId) -> bool) -> Vec<CommitId> {
         let basis: BTreeSet<CommitId> = basis.iter().copied().collect();
@@ -115,7 +115,7 @@ pub enum Ground {
 
 /// Whether a key resting on `earlier` may be carried at one resting on `at` (spec/keys.md §7), `void`
 /// the ends that stand on no side of any fork. Invariant: who opens a key was let read by every end it rests
-/// on, so a history never hands one side's keys to whom that side removed.
+/// on, so a history never hands one side's keys to whom that side revoked.
 pub fn may_carry<G: Ord>(earlier: &BTreeSet<G>, at: &BTreeSet<G>, void: impl Fn(&G) -> bool) -> bool {
     earlier.iter().all(|e| at.contains(e) || void(e))
 }

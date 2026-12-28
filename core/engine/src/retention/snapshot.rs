@@ -940,7 +940,7 @@ fn covered_body<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, sai: u
 /// through a cover: a session write of such a node, or a commit-form write, whose commit is not
 /// held here (forgotten under a cover, or never received: a snapshot carried it here; a
 /// commit-form write's author is unknown without its header, so any such write counts). What a
-/// removal's frontier can no longer name by ID (spec/validity.md §1.7 Own cover). Only
+/// revoke's frontier can no longer name by ID (spec/validity.md §1.7 Own cover). Only
 /// writes stamped from `since` on (or whose stamp the state does not carry). Read only where a
 /// cover can stand for a commit: a snapshot held.
 pub(crate) fn carried_only(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, of: &dyn Fn(&Tid) -> bool, since: Option<Ts>) -> Result<bool> {
@@ -1006,7 +1006,7 @@ fn may_snapshot_by<R: Reads + ?Sized>(r: &mut R, tid: &Tid, need: Option<osis_ba
 /// replace: a cover lasts as long as what it covers) is of the state as it reads just before then
 /// (`snapshot_state`), its tables claiming nothing (spec/crdt.md §8); none (`None`) where the stamp
 /// it would carry is past that: what it would cover has ended. `own_cover`: this node's own cover
-/// at a removal, marked so (spec/validity.md §1.7 Own cover, spec/wire.md §4 field 12).
+/// at a revoke, marked so (spec/validity.md §1.7 Own cover, spec/wire.md §4 field 12).
 pub(crate) fn write_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ends: Option<u64>, own_cover: bool) -> Result<Option<CommitId>> {
     let (tid, ak) = (*tid, ak.clone());
     // what no write can show any more goes first, by one ordinary commit: its bodies die and the

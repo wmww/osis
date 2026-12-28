@@ -33,7 +33,7 @@ pub enum Part {
     Stranger,
     /// Admin of a thing Bob writes, as in every part but the first.
     Trap,
-    /// It read the team, wrote the thing, was an admin of both: removed while away.
+    /// It read the team, wrote the thing, was an admin of both: revoked while away.
     Reader,
     Writer,
     Admin,
@@ -41,9 +41,9 @@ pub enum Part {
     Member,
     /// It keeps the team and the thing in a blind store, still.
     Store,
-    /// It came by a link, and handed that on to a key of its own; it was removed and the link ended while it was away.
+    /// It came by a link, and handed that on to a key of its own; it was revoked and the link ended while it was away.
     Link,
-    /// It and Alice removed each other.
+    /// It and Alice revoked each other.
     Fork,
     /// The same on the team alone, and it took the team off the thing: on neither side has it a role there.
     Split,
@@ -71,7 +71,7 @@ pub enum Sign {
     Swaps,
     /// Its own role commits with the parts of others' in them.
     Grafts,
-    /// Lists of what it had received before each removal it knows.
+    /// Lists of what it had received before each revoke it knows.
     Lists,
     /// Keys of the thing for itself alone.
     Locks,
@@ -145,7 +145,7 @@ fn lowers(w: &mut World, i: usize, t: Tid, who: Tid) {
     w.write(i, |e| e.lower(&t, &Lowering { actor: who.into(), new: None, retain: None })).unwrap();
 }
 
-/// The story up to where the hostile node, removed where its part says so, is still away and has not heard.
+/// The story up to where the hostile node, revoked where its part says so, is still away and has not heard.
 fn scene(part: Part) -> (World, Things) {
     let mut w = World::new(0);
     (w.cap, w.write_cap, w.horizon_ms) = (40_000, 400, 600_000);
@@ -212,7 +212,7 @@ fn scene(part: Part) -> (World, Things) {
     }
     let eve = w.node(EVE).account.unwrap();
     for (t, _, _) in gives.iter().filter(|g| g.1 == EVE && !part.stays()) {
-        // her removal of Alice dated first; a node that held Alice's first stands on Alice's side (spec/validity.md
+        // her revoke of Alice dated first; a node that held Alice's first stands on Alice's side (spec/validity.md
         // §5.1): not by the clocks' order within one millisecond
         if part.sides() {
             let alice = w.node(ALICE).account.unwrap();
@@ -236,7 +236,7 @@ fn scene(part: Part) -> (World, Things) {
     let (account, node) = (w.node(ALICE).account.unwrap(), w.engine(ALICE).tid());
     w.grants(ALICE, account, node, &grant(Role::Admin)).unwrap();
     if let Some(l) = &link {
-        w.write(ALICE, |e| e.remove_joiner(&l.k, eve, None)).unwrap();
+        w.write(ALICE, |e| e.revoke_joiner(&l.k, eve, None)).unwrap();
     }
     sets(&mut w, ALICE, x.thing, "one");
     w.run();

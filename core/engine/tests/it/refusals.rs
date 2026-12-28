@@ -48,7 +48,7 @@ type Row = (&'static str, usize, fn(&mut Peer, &[Tid; 3], Tid) -> Result<()>, fn
 const ROWS: &[Row] = &[
     ("a reader writes", 2, |p, _, t| { let mut m = Mutation::new(); m.set(t, &REG, &s("x"))?; p.commit(m).map(drop) }, |e| matches!(e, Error::Permission { needs: Role::Write, .. })),
     ("a writer grants", 1, |p, who, t| p.engine.grant(&t, who[2], &grant(Role::Write)).map(drop), |e| matches!(e, Error::Permission { needs: Role::Admin, .. })),
-    ("a writer removes", 1, |p, who, t| lower(p, t, who[2], None, None), |e| matches!(e, Error::Permission { needs: Role::Admin, .. })),
+    ("a writer revokes", 1, |p, who, t| lower(p, t, who[2], None, None), |e| matches!(e, Error::Permission { needs: Role::Admin, .. })),
     ("a writer sets what is kept", 1, |p, _, t| retain(p, t, RetentionEntry { history: Some(History::Forever), ..Default::default() }), |e| matches!(e, Error::Permission { needs: Role::Admin, .. })),
     ("a thing nothing is known of is written", 0, |p, _, _| { let mut m = Mutation::new(); m.set(Tid::from_bytes([9; 15]), &REG, &s("x"))?; p.commit(m).map(drop) }, |e| matches!(e, Error::UnknownThing(_))),
     ("what is no actor is granted a role", 0, |p, _, t| { let mut m = Mutation::new(); let me = p.engine.tid(); let x = p.engine.new_thing(&mut m, me); p.commit(m)?; p.engine.grant(&t, x, &grant(Role::Read)).map(drop) }, |e| matches!(e, Error::NotActor(_))),

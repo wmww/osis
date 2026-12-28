@@ -339,7 +339,7 @@ pub(crate) enum Holding {
     /// All of it: in the node closure or leaving it and not released yet, or a retained copy.
     Whole,
     /// Its certificates alone (its record, role parts and secrets, `forget::content`
-    /// not): a held thing needs it, or an own self-removal from it waits to be sealed.
+    /// not): a held thing needs it, or an own self-revoke from it waits to be sealed.
     Certificates,
     /// Nothing: it goes whole, with `reached`, every thing needing it (`search`).
     Nothing,
@@ -410,8 +410,8 @@ pub(crate) enum Root {
     Held,
     /// A retained copy (`keys::lost`, `forget::is_copy`).
     Copy,
-    /// An own self-removal from it waits to be sealed under its units.
-    SelfRemoval(osis_base::CommitId),
+    /// An own self-revoke from it waits to be sealed under its units.
+    SelfRevoke(osis_base::CommitId),
     /// A link or locator being redeemed names it (spec/sync-set.md §4): what a delivery brings toward
     /// reaching it stays for the next.
     Redeemed,
@@ -451,8 +451,8 @@ pub(crate) fn rooted(core: &State, t: &Tid) -> Option<Root> {
     if core.ix.awaits.contains_key(&crate::apply::Await::Record(*t)) {
         return Some(Root::Awaited);
     }
-    // an own self-removal from it waits to be sealed under its units (`waits::held::wait_if_own`)
-    core.ix.held_wait.iter().find(|c| core.ix.commits.get(c).is_some_and(|m| m.view.aspect(t, "roles.0").is_some())).map(|c| Root::SelfRemoval(*c))
+    // an own self-revoke from it waits to be sealed under its units (`waits::held::wait_if_own`)
+    core.ix.held_wait.iter().find(|c| core.ix.commits.get(c).is_some_and(|m| m.view.aspect(t, "roles.0").is_some())).map(|c| Root::SelfRevoke(*c))
 }
 
 /// The things that need `t` held (the module doc), but `t`, each with why (one thing may come

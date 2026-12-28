@@ -1,6 +1,6 @@
-//! Honest admins of a team A and of a thing D it administers, some not syncing D, who grant, lower, remove, leave, close
+//! Honest admins of a team A and of a thing D it administers, some not syncing D, who grant, lower, revoke, leave, close
 //! nothing, write and sync, each node writing lists and vouches by the writers' rule; everyone then
-//! hears all. After that removed ones make up acts and words of any date, the honest go on, and so again.
+//! hears all. After that revoked ones make up acts and words of any date, the honest go on, and so again.
 
 use super::*;
 use small::{control, differ, show};
@@ -28,7 +28,7 @@ struct Play {
     now: u32,
     how: Judging,
     manner: Manner,
-    /// (removal, voucher, thing): the vouches written.
+    /// (revoke, voucher, thing): the vouches written.
     wrote: BTreeMap<(Id, Thing, Thing), u32>,
     named: u64,
     commits: u64,
@@ -62,7 +62,7 @@ impl Play {
     }
     /// Whether `i` stands in `r`, a vouch by any word of it.
     fn stands(&self, r: &Reading, i: Id) -> bool {
-        r.any(i) || (on_removal(&self.f.w, i).is_some() && r.words.iter().any(|x| x.0 == i))
+        r.any(i) || (on_revoke(&self.f.w, i).is_some() && r.words.iter().any(|x| x.0 == i))
     }
     /// Whether `i` takes one of the grants `hops`, or closes its actor, with no standing giving on it since (spec/validity.md §1.8).
     fn against(&self, r: &Reading, i: Id, hops: &[Grant]) -> bool {
@@ -107,7 +107,7 @@ impl Play {
         self.nodes[n].trust = r.trust(&self.f);
         self.vouch(n);
     }
-    /// Whether `x` stands at `n`'s node, and the removals `rs` with it, by its word for `x` alone against each.
+    /// Whether `x` stands at `n`'s node, and the revokes `rs` with it, by its word for `x` alone against each.
     fn saves(&self, n: usize, rs: &Set, x: Id) -> bool {
         let on = self.f.w.commits[x].on;
         let (_, path) = self.role(&self.read(n), n, on);
@@ -131,20 +131,20 @@ impl Play {
             let on = |c: Id| w.sets(c) == Some(e) && takes(w, c) && r.takes(c) && w.cid(c) != w.cid(x) && left(w, c) < need;
             let since = |g: Option<Id>| r.on.keys().copied().filter(|&c| on(c) && g.is_none_or(|g| w.key(c) > w.key(g))).collect::<Vec<Id>>();
             let givers = r.on.keys().copied().filter(|&g| w.sets(g) == Some(e) && !w.leave(g) && r.gives(g) && w.key(g) < key(w, x) && left(w, g) >= need).map(Some);
-            let answered = |c: Id| word(c) || r.words.iter().any(|&(v, y)| y == x && on_removal(w, v).is_some_and(|o| w.cid(o) == w.cid(c)));
+            let answered = |c: Id| word(c) || r.words.iter().any(|&(v, y)| y == x && on_revoke(w, v).is_some_and(|o| w.cid(o) == w.cid(c)));
             let one = givers.chain(w.is_record(e).then_some(None)).find_map(|g| {
                 let cuts = since(g);
-                cuts.iter().all(|&c| w.key(c) > key(w, x)).then(|| cuts.into_iter().filter(|&c| removal(w, c) && !answered(c)).collect::<Set>())
+                cuts.iter().all(|&c| w.key(c) > key(w, x)).then(|| cuts.into_iter().filter(|&c| revoke(w, c) && !answered(c)).collect::<Set>())
             })?;
             all.extend(one.iter().copied());
         }
-        // (one that names it was removed too, and what took its word is asked apart)
+        // (one that names it was revoked too, and what took its word is asked apart)
         if all.iter().any(|&c| names(w, c, x)) {
             return None;
         }
         (!all.is_empty()).then_some(all)
     }
-    /// What `n` would vouch for on `on`, per removal, and the path: what it had in time of what a standing removal strikes and
+    /// What `n` would vouch for on `on`, per revoke, and the path: what it had in time of what a standing revoke strikes and
     /// nobody keeps, as far as that then stands with all its words given at once. None where its words would not stand.
     fn owed(&self, n: usize, on: Thing) -> Option<(Vec<Thing>, BTreeMap<Id, Vec<Id>>)> {
         let (w, me) = (&self.f.w, &self.nodes[n]);
@@ -153,13 +153,13 @@ impl Play {
         if role < Role::Write {
             return None;
         }
-        // (who was let in again does not undo their own removal)
+        // (who was let in again does not undo their own revoke)
         let all: Vec<Thing> = std::iter::once(n as Thing).chain(path.iter().copied()).chain([on]).collect();
         let mine: BTreeSet<Grant> = all.windows(2).map(|p| (p[0], p[1])).collect();
         let mut keep: BTreeMap<Id, Vec<Id>> = BTreeMap::new();
-        for r in me.held.iter().copied().filter(|&r| removal(w, r) && now.takes(r) && !mine.contains(&w.sets(r).unwrap())) {
+        for r in me.held.iter().copied().filter(|&r| revoke(w, r) && now.takes(r) && !mine.contains(&w.sets(r).unwrap())) {
             let in_time = |i: Id| me.got.get(&i).is_some_and(|&g| g <= w.commits[r].ts && g < me.got[&r]);
-            let said = |x: Id| names(w, r, x) || now.words.iter().any(|&(v, y)| y == (if is_content(w, x) { v } else { x }) && names(w, v, x) && on_removal(w, v).is_some_and(|o| w.cid(o) == w.cid(r)));
+            let said = |x: Id| names(w, r, x) || now.words.iter().any(|&(v, y)| y == (if is_content(w, x) { v } else { x }) && names(w, v, x) && on_revoke(w, v).is_some_and(|o| w.cid(o) == w.cid(r)));
             let l: Vec<Id> = self.asked(w.sets(r).unwrap(), &|x| x != r && in_time(x) && key(w, x) < w.key(r)).into_iter().filter(|&x| w.commits[x].on == on && !said(x) && (role == Role::Admin || is_content(w, x))).collect();
             if !l.is_empty() {
                 keep.insert(r, l);
@@ -297,7 +297,7 @@ pub fn play(from: u64, n: u64, how: Judging, manner: Manner) -> Findings<String>
             t.count("rounds", 1);
             let all = p.f.all();
             let end = read(&p.f, how, &all, &none);
-            // the same asked without the writers' rule: an act that one who is an admin yet had, before each removal it falls
+            // the same asked without the writers' rule: an act that one who is an admin yet had, before each revoke it falls
             // to was made and heard of
             if end.forks.is_empty() {
                 for x in (start.len()..p.f.w.commits.len()).filter(|&x| !made.contains(&x) && p.f.w.well(x) && (p.f.w.grant_class(x) || is_content(&p.f.w, x)) && !p.f.w.leave(x) && !end.any(x)) {
@@ -308,12 +308,12 @@ pub fn play(from: u64, n: u64, how: Judging, manner: Manner) -> Findings<String>
                         if !p.nodes[m].syncs_d || !differ(&end, &p.read(m), &Set::new(), false).is_empty() {
                             t.count("lost, had by one who reads otherwise", 1);
                         } else if !p.saves(m, &rs, x) {
-                            t.count("lost, taking the ground of a removal or a voucher, or opening a fork", 1);
+                            t.count("lost, taking the ground of a revoke or a voucher, or opening a fork", 1);
                         } else if takes(&p.f.w, x) && rs.iter().any(|&r| p.asked(p.f.w.sets(r).unwrap(), &|y| y != x && had(m, r)).iter().any(|&y| takes(&p.f.w, y))) {
                             // (what takes is vouched for all at once, or not at all)
                             t.count("lost, a taking had with others that take", 1);
                         } else if p.f.w.commits[x].author == m as Thing {
-                            // (one let in again, whose word for its own acts holds a removal that takes what let it in)
+                            // (one let in again, whose word for its own acts holds a revoke that takes what let it in)
                             t.count("lost, its writer's own, let in again", 1);
                         } else {
                             t.failed(vec!["lost: ".into()], &format!("seed {seed} {x} had by {m}, falls to {rs:?}\n{}", show(&p.f)));
@@ -322,15 +322,15 @@ pub fn play(from: u64, n: u64, how: Judging, manner: Manner) -> Findings<String>
                     t.count("acts nobody left in had", !(1..PEOPLE).any(|m| p.role(&end, m, on).0 == Role::Admin && rs.iter().all(|&r| had(m, r))) as u64);
                 }
             }
-            // forks between honest ones: some two in it had removed each other, along a ring
+            // forks between honest ones: some two in it had revoked each other, along a ring
             if round == 0 {
-                t.count("removals", (0..p.f.w.commits.len()).filter(|&r| removal(&p.f.w, r)).count() as u64);
-                t.count("removals answered", p.wrote.values().map(|&x| x as u64).sum());
+                t.count("revokes", (0..p.f.w.commits.len()).filter(|&r| revoke(&p.f.w, r)).count() as u64);
+                t.count("revokes answered", p.wrote.values().map(|&x| x as u64).sum());
                 t.count("vouching commits", p.commits);
                 t.count("commits named by vouches", p.named);
                 let most = p.wrote.values().copied().max().unwrap_or(0);
-                t.count("most of one admin on one removal and thing: over 1", (most > 1) as u64);
-                t.count("most of one admin on one removal and thing: over 2", (most > 2) as u64);
+                t.count("most of one admin on one revoke and thing: over 1", (most > 1) as u64);
+                t.count("most of one admin on one revoke and thing: over 2", (most > 2) as u64);
                 t.count("open forks after round 1", end.forks.len() as u64);
                 for l in &end.forks {
                     let cuts = |a: Id, b: Id| p.f.w.sets(a).is_some_and(|e| e.0 == p.f.w.commits[b].author && p.f.w.commits[a].author != p.f.w.commits[b].author);
@@ -352,7 +352,7 @@ pub fn play(from: u64, n: u64, how: Judging, manner: Manner) -> Findings<String>
                         false
                     });
                     if !ring {
-                        t.count("open forks where no removals of a ring are", 1);
+                        t.count("open forks where no revokes of a ring are", 1);
                         if manner != MANNER || t.get("shown one") == 0 {
                             t.count("shown one", 1);
                             if std::env::var("SHOW").is_ok() {
@@ -362,7 +362,7 @@ pub fn play(from: u64, n: u64, how: Judging, manner: Manner) -> Findings<String>
                     }
                 }
             }
-            // now removed ones make things up
+            // now revoked ones make things up
             let holder = (1..PEOPLE).filter(|&m| p.nodes[m].syncs_d && p.read(m).forks.is_empty()).find(|&m| {
                 let r = p.read(m);
                 p.role(&r, m, D).0 == Admin
@@ -380,7 +380,7 @@ pub fn play(from: u64, n: u64, how: Judging, manner: Manner) -> Findings<String>
                     2 => { g.w.grant(who, ts, path, on, to, Admin, &[]); }
                     3 => { g.w.grant(who, ts, &[], on, who, Out, &[]); }
                     _ => {
-                        let rs: Vec<Id> = (0..old).filter(|&r| removal(&p.f.w, r)).collect();
+                        let rs: Vec<Id> = (0..old).filter(|&r| revoke(&p.f.w, r)).collect();
                         if rs.is_empty() { continue }
                         let r = rs[rng.below(rs.len())];
                         let c = p.f.w.commits[r].clone();

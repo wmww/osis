@@ -59,7 +59,7 @@ impl Osis {
     ///
     /// This node acts as the client only through `admin`, so the client acts for whoever
     /// administers `admin` and no longer than this node administers it: name the account this
-    /// node acts for, and removing the node from the account ends what its clients do there.
+    /// node acts for, and revoking the node from the account ends what its clients do there.
     /// `Permission` unless this node administers `admin`; an `until` not in the future is `Invalid`.
     /// `Unsupported` on a client with a thing of its own.
     pub fn add_client(&self, admin: Tid, until: Option<Time>) -> Result<(Tid, ClientSecret)> {
@@ -78,7 +78,7 @@ impl Osis {
         let n = self.inner.node;
         // Invariant: the node reaches the thing only through `admin` (its path to it, then the
         // thing's record grant: spec/permissions.md §1.4 Path), never by a grant of its own, so the
-        // thing acts for `admin` no longer than the node may (a node removed from the account,
+        // thing acts for `admin` no longer than the node may (a node revoked from the account,
         // notes/accounts.md Revoking, loses its clients' roles there by the ordinary rules).
         // `admin` holds the thing by a strong, as it does a link's: its readers may hold it, and what
         // only this node held of it would have no source, so no wait on everything would end. The node
@@ -112,7 +112,7 @@ impl Osis {
     /// gone, so a failure or a crash halfway is retried by calling this again.
     ///
     /// Nothing the client wrote is undone: all of it went through this node. It keeps no copy, as no
-    /// node is its own. Fails where this node may not remove one of its roles.
+    /// node is its own. Fails where this node may not revoke one of its roles.
     /// `Unsupported` on a client with a thing of its own.
     pub fn remove_client(&self, thing: Tid) -> Result<bool> {
         if !self.has_store() {

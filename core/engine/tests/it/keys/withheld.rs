@@ -40,38 +40,38 @@ impl World {
 }
 
 // spec/commits.md §2 (the model withheld J0, J1): whoever holds a role can sign a role commit and hand out its header
-// alone, also after it was removed. It stops no writer and ends nobody, on the thing and on what reads it.
+// alone, also after it was revoked. It stops no writer and ends nobody, on the thing and on what reads it.
 #[test]
 fn a_header_alone_stops_nobody() {
     let every = ["#0", "#1", "#2", "#3"];
     for on in ["t", "M"] {
-        for removed in [false, true] {
+        for revoked in [false, true] {
             for (ends, gives, list) in [(&[][..], Read, false), (&[], Admin, false), (&every, Admin, true)] {
-                let mut w = osis_base::copying::cached(&format!("a header alone, removed {removed}"), || {
+                let mut w = osis_base::copying::cached(&format!("a header alone, revoked {revoked}"), || {
                     let mut w = World::new(4);
                     w.make(&["M", "t"]);
                     w.given(&[("M", "#1", Read), ("M", "#2", Read), ("t", "M", Read), ("t", "#1", Read), ("t", "#3", Write)]);
-                    if removed {
-                        w.removes(0, "t", "#1");
-                        w.removes(0, "M", "#1");
+                    if revoked {
+                        w.revokes(0, "t", "#1");
+                        w.revokes(0, "M", "#1");
                         w.note();
                         [0, 2, 3].into_iter().for_each(|i| w.sync(i));
                     }
                     w
                 }, World::copy);
-                let case = format!("{on}, removed {removed}, {ends:?}");
+                let case = format!("{on}, revoked {revoked}, {ends:?}");
                 w.gone.insert(1);
                 // its part ends them or gives itself admin: kept back
                 let says: Vec<(&str, Option<Role>)> = if ends.is_empty() { vec![("#1", Some(gives))] } else { ends.iter().map(|a| (*a, None)).collect() };
                 let junk = w.signs(1, on, list, &says, &[], &[]);
                 assert!([0, 2, 3].iter().all(|i| !w.nodes[*i].engine.holds_commit(&junk.id) && !w.nodes[*i].engine.pends(&junk.id)), "{case}");
-                w.removes(0, "M", "#2");
+                w.revokes(0, "M", "#2");
                 let c = w.writes(3, "t", "one").expect(&case);
                 w.tell();
-                assert_eq!(w.hears(1, &c), !removed, "{case}");
+                assert_eq!(w.hears(1, &c), !revoked, "{case}");
                 let c = w.writes(3, "t", "two").expect(&case);
                 w.tell();
-                assert!(!w.hears(2, &c) && w.hears(1, &c) != removed, "{case}");
+                assert!(!w.hears(2, &c) && w.hears(1, &c) != revoked, "{case}");
                 assert_eq!(w.reads(0, "t").as_deref(), Some("two"), "{case}");
             }
         }
@@ -79,16 +79,16 @@ fn a_header_alone_stops_nobody() {
 }
 
 // spec/commits.md §2 Held whole, §4 Judged alone: a commit whose grant part is bad input is as never received, whole: a
-// header saying retain of one it does not remove among them, or of one it puts again.
+// header saying retain of one it does not revoke among them, or of one it puts again.
 #[test]
 fn a_commit_with_a_bad_grant_part_is_none() {
     type Case = (&'static str, &'static [(&'static str, Option<Role>)], &'static [&'static str], bool);
     let cases: [Case; 5] = [
-        ("retains whom it removes", &[("#1", None)], &["#1"], true),
+        ("retains whom it revokes", &[("#1", None)], &["#1"], true),
         ("retains one besides", &[("#1", None)], &["#1", "#2"], false),
         ("retains another", &[("#1", None)], &["#2"], false),
         ("retains whom it lowers", &[("#1", Some(Read))], &["#1"], false),
-        ("retains whom it removes and puts again", &[("#1", None), ("#1", Some(Read))], &["#1"], false),
+        ("retains whom it revokes and puts again", &[("#1", None), ("#1", Some(Read))], &["#1"], false),
     ];
     for (name, grants, retains, good) in cases {
         let mut w = World::new(5);
@@ -111,19 +111,19 @@ const SHOWN: [Option<&[&str]>; 3] = [None, Some(&["keys.0", "secrets.0"]), Some(
 type Story = (&'static str, fn(&mut World, &'static str));
 
 const STORIES: [Story; 4] = [
-    ("removed", |w, on| w.removes(0, on, "#2")),
+    ("revoked", |w, on| w.revokes(0, on, "#2")),
     ("by one made admin", |w, on| {
         w.grants(0, on, "#1", Admin);
-        w.removes(1, on, "#2");
+        w.revokes(1, on, "#2");
     }),
     ("by one raised to admin", |w, on| {
         w.grants(0, on, "#1", Read);
         w.grants(0, on, "#1", Admin);
-        w.removes(1, on, "#2");
+        w.revokes(1, on, "#2");
     }),
     ("by one lowered since", |w, on| {
         w.grants(0, on, "#1", Admin);
-        w.removes(1, on, "#2");
+        w.revokes(1, on, "#2");
         w.tell();
         w.lowers(0, on, "#1", Write);
     }),
@@ -158,7 +158,7 @@ impl World {
 }
 
 // spec/commits.md §2 Held whole, spec/keys.md §1 Frozen (the model withheld's stories): a server that is W's only peer keeps back
-// what it likes. W is never stopped from writing, and never hands the removed party the key made without it: no
+// what it likes. W is never stopped from writing, and never hands the revoked party the key made without it: no
 // seal there, and no history that holds it. Once W hears the rest, all is as if it always had.
 //
 // Each story on the thing W writes, and on the actor it is read by, whose permissions unit W has.
@@ -179,7 +179,7 @@ macro_rules! keeps_back {
 }
 
 keeps_back! {
-    removed: "removed",
+    revoked: "revoked",
     by_one_made_admin: "by one made admin",
     by_one_raised_to_admin: "by one raised to admin",
     by_one_lowered_since: "by one lowered since",
@@ -274,8 +274,8 @@ fn kept_back(on: &'static str, story: &str) {
     }
 }
 
-// spec/keys.md §1 Frozen: a removal made through an actor whose permissions unit W is not shown, its grants kept
-// back, is not received: the next key rests on it, and W hands that on no more than the removal's own.
+// spec/keys.md §1 Frozen: a revoke made through an actor whose permissions unit W is not shown, its grants kept
+// back, is not received: the next key rests on it, and W hands that on no more than the revoke's own.
 #[test]
 fn a_key_resting_on_what_cannot_be_judged() {
     let mut w = World::new(5);
@@ -284,7 +284,7 @@ fn a_key_resting_on_what_cannot_be_judged() {
     let before = w.made.len();
     w.gone.insert(3);
     w.grants(0, "N", "#1", Admin);
-    w.removes(1, "t", "#2");
+    w.revokes(1, "t", "#2");
     w.tell();
     let (t, all) = (w.things["t"], ["#0", "#3", "#4", "N"].map(|a| w.actor(a)));
     w.nodes[0].engine.rotate_sealing_only(&t, &all).unwrap();
@@ -336,18 +336,18 @@ fn a_frozen_key_is_kept() {
     let before = w.made.len();
     w.gone.insert(3);
     w.grants(0, "t", "#4", Read);
-    w.removes(1, "t", "#2");
+    w.revokes(1, "t", "#2");
     w.tell();
     let (t, key) = (w.things["t"], w.current("t"));
-    let [grants, removes] = &w.made[before..] else { panic!("two role commits") };
-    let (grants, removes) = (grants.clone(), removes.clone());
+    let [grants, revokes] = &w.made[before..] else { panic!("two role commits") };
+    let (grants, revokes) = (grants.clone(), revokes.clone());
     // apart from the rest the grant is as nothing (§2 Held whole)
     assert!(w.serves(3, &showing(&grants, &["keys.0", "secrets.0"])).is_err());
     let pass = w.nodes[3].engine.open_pass();
     // whom the grant names something of
     let four = shown(&mut w.nodes[4]);
-    w.serves(3, &removes).unwrap();
-    assert!(w.nodes[3].engine.pends(&removes.id));
+    w.serves(3, &revokes).unwrap();
+    assert!(w.nodes[3].engine.pends(&revokes.id));
     assert_eq!(w.nodes[3].engine.frozen(&t), [key].into());
     let under = |w: &mut World, v| {
         let c = w.writes(3, "t", v).unwrap();
@@ -356,7 +356,7 @@ fn a_frozen_key_is_kept() {
     assert_ne!(under(&mut w, "meanwhile"), [key]);
     w.serves(3, &grants).unwrap();
     four.iter().for_each(|x| _ = w.serves(3, x).unwrap());
-    assert!(w.nodes[3].engine.holds_commit(&removes.id) && w.nodes[3].engine.frozen(&t).is_empty());
+    assert!(w.nodes[3].engine.holds_commit(&revokes.id) && w.nodes[3].engine.frozen(&t).is_empty());
     assert!(w.nodes[3].engine.current_keys(&t).contains(&key));
     w.nodes[3].engine.close_pass(pass).unwrap();
 }

@@ -1,6 +1,6 @@
 //! Status (spec/sync-status.md) on a fake ground: streams' caught up, full and refusals, opens'
 //! records, read's verdicts, the store's own entries and the engine's
-//! own commits, self-removals and wanted passes, each a stamped value, so `Status` follows them
+//! own commits, self-revokes and wanted passes, each a stamped value, so `Status` follows them
 //! as in a node. Sources come and go as opens' `Moved` would bring them (`joined`, `left`).
 
 use osis_base::memo::{Feed, Stamped, StampedSet};
@@ -73,7 +73,7 @@ struct Fake {
     knows: StampedSet<(Source, Unit, BlobId)>,
     records: Stamped<Unit, BTreeSet<RecordId>>,
     own: StampedSet<(Unit, CommitId)>,
-    removals: Stamped<(), Arc<BTreeSet<CommitId>>>,
+    revokes: Stamped<(), Arc<BTreeSet<CommitId>>>,
     verdicts: Stamped<(Unit, CommitId), Verdict>,
     entries: Stamped<(Unit, CommitId), Vec<BlobId>>,
     /// When a commit's second body under a unit ends, and the entries of it there.
@@ -87,7 +87,7 @@ struct Fake {
     shared: StampedSet<Unit>,
     /// Units a connected peer was named and has not answered for.
     naming: StampedSet<Unit>,
-    /// Per unit, the connections of the peers leaving by a self-removal under it that share it.
+    /// Per unit, the connections of the peers leaving by a self-revoke under it that share it.
     leavers: Stamped<Unit, BTreeSet<ConnId>>,
     told_held: Vec<CommitId>,
     /// (unit, commit) whose body no other node may hold there (`others_hold` false).
@@ -164,8 +164,8 @@ impl Ground for Fake {
     fn own_has(&mut self, s: &Unit, c: &CommitId) -> bool {
         self.own.contains(&(*s, *c))
     }
-    fn self_removals(&mut self) -> Arc<BTreeSet<CommitId>> {
-        self.removals.get(&()).cloned().unwrap_or_default()
+    fn self_revokes(&mut self) -> Arc<BTreeSet<CommitId>> {
+        self.revokes.get(&()).cloned().unwrap_or_default()
     }
     fn bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BodyId>> {
         let also = self.second.get(&(*s, *c)).map(|t| BodyId { ends: Some(*t), ..BodyId::first(*c) });
@@ -202,11 +202,11 @@ impl Ground for Fake {
     fn others_hold(&mut self, s: &Unit, c: &CommitId) -> bool {
         !self.unheld_by_others.contains(&(*s, *c))
     }
-    fn removal_done(&mut self, c: &CommitId) -> Result<()> {
+    fn revoke_done(&mut self, c: &CommitId) -> Result<()> {
         self.told_held.push(*c);
-        let mut r = self.removals.get(&()).map(|x| (**x).clone()).unwrap_or_default();
+        let mut r = self.revokes.get(&()).map(|x| (**x).clone()).unwrap_or_default();
         r.remove(c);
-        self.removals.insert((), Arc::new(r));
+        self.revokes.insert((), Arc::new(r));
         Ok(())
     }
     fn pass_wanted(&mut self, s: &Unit) -> Option<u64> {
@@ -376,7 +376,7 @@ fn full_or_refusing_source_named_not_waited_on() {
 }
 
 // spec/sync-status.md §2 (held elsewhere): what a source showed counts though it closes S in the same step, as a
-// peer applying this node's self-removal does; nothing it shows counts after.
+// peer applying this node's self-revoke does; nothing it shows counts after.
 #[test]
 fn what_a_source_showed_counts_as_it_leaves() {
     let mut t = T::new(&[(S, Holding::Read)]);
@@ -747,7 +747,7 @@ fn pass_begun_before_the_moment_counts_for_nothing() {
     assert!(t.g.wanted.get(&()).unwrap().is_empty());
 }
 
-// spec/sync-status.md §2 (held elsewhere): a peer counts for a self-removal only where a thing it proved holds a role on
+// spec/sync-status.md §2 (held elsewhere): a peer counts for a self-revoke only where a thing it proved holds a role on
 // the thing left with the leave applied. The account's other node, leaving by the same commit,
 // shows it and counts nothing; a staying reader's showing does. Roles-model leave, control
 // `-any-source`.
@@ -859,10 +859,10 @@ fn a_source_flip_judges_only_the_unheld() {
     assert!(a >= 1, "the unheld commit is judged again");
 }
 
-/// A node reading `ids` with self-removal `c` under each, logged as blob 1.
-fn removal_under(ids: &[Unit], c: CommitId) -> T {
+/// A node reading `ids` with self-revoke `c` under each, logged as blob 1.
+fn revoke_under(ids: &[Unit], c: CommitId) -> T {
     let mut t = T::new(&ids.iter().map(|s| (*s, Holding::Read)).collect::<Vec<_>>());
-    t.g.removals.insert((), Arc::new([c].into()));
+    t.g.revokes.insert((), Arc::new([c].into()));
     for s in ids {
         t.g.verdicts.insert((*s, c), Verdict::Must);
         t.g.entries.insert((*s, c), vec![blob(1)]);
@@ -871,23 +871,23 @@ fn removal_under(ids: &[Unit], c: CommitId) -> T {
     t
 }
 
-// spec/keys.md §12 (By its own self-revoke): a self-removal waits only while a peer shares it; with no
+// spec/keys.md §12 (By its own self-revoke): a self-revoke waits only while a peer shares it; with no
 // peer sharing S, the engine is told at once, whatever is held elsewhere.
 #[test]
-fn self_removal_no_peer_shares_done_at_once() {
-    let mut t = removal_under(&[S], cid(1));
+fn self_revoke_no_peer_shares_done_at_once() {
+    let mut t = revoke_under(&[S], cid(1));
     t.settle();
     assert!(!t.held(cid(1)), "held nowhere");
     assert_eq!(t.g.told_held, vec![cid(1)]);
 }
 
-// spec/keys.md §12 (By its own self-revoke): a self-removal with a body under
+// spec/keys.md §12 (By its own self-revoke): a self-revoke with a body under
 // no read unit here is done at once: nothing here could hand it to a peer.
 #[test]
-fn self_removal_under_no_unit_done_at_once() {
+fn self_revoke_under_no_unit_done_at_once() {
     let mut t = T::new(&[(S, Holding::Read)]);
     t.g.shared.insert(S);
-    t.g.removals.insert((), Arc::new([cid(1)].into()));
+    t.g.revokes.insert((), Arc::new([cid(1)].into()));
     t.settle();
     assert_eq!(t.g.told_held, vec![cid(1)]);
 }
@@ -895,9 +895,9 @@ fn self_removal_under_no_unit_done_at_once() {
 // spec/keys.md §12 (By its own self-revoke): a kept record of another
 // account holding S keeps the self-revoke waiting until that peer takes it, or the record goes.
 #[test]
-fn self_removal_waits_while_a_peer_shares() {
+fn self_revoke_waits_while_a_peer_shares() {
     // the peer connects and takes it
-    let mut t = removal_under(&[S], cid(1));
+    let mut t = revoke_under(&[S], cid(1));
     t.g.shared.insert(S);
     t.settle();
     t.at(1_000_000);
@@ -906,7 +906,7 @@ fn self_removal_waits_while_a_peer_shares() {
     t.shows(RB, S, blob(1));
     assert_eq!(t.g.told_held, vec![cid(1)]);
     // the record goes: nobody left to take it
-    let mut t = removal_under(&[S], cid(1));
+    let mut t = revoke_under(&[S], cid(1));
     t.g.shared.insert(S);
     t.settle();
     assert!(t.g.told_held.is_empty());
@@ -917,10 +917,10 @@ fn self_removal_waits_while_a_peer_shares() {
 
 // spec/keys.md §12 (By its own self-revoke), spec/sync-set.md §3 (To be waited for): a peer leaving by
 // the self-revoke (the account's other node) that shares S keeps it waiting until it was told, held
-// elsewhere by a staying reader or not: no staying holder shares S with it once it holds the removal.
+// elsewhere by a staying reader or not: no staying holder shares S with it once it holds the revoke.
 #[test]
-fn self_removal_waits_for_a_leaving_peer_to_be_told() {
-    let mut t = removal_under(&[S], cid(1));
+fn self_revoke_waits_for_a_leaving_peer_to_be_told() {
+    let mut t = revoke_under(&[S], cid(1));
     t.g.leavers.insert(S, [A].into());
     t.join(S, A, reader(RA, 1));
     t.join(S, B, reader(RB, 2));
@@ -936,8 +936,8 @@ fn self_removal_waits_for_a_leaving_peer_to_be_told() {
 // source holding the body in another entry (its stamped log, where this node keeps its own
 // unstamped one) holds it once its stream shows that entry, and nothing is recorded, as this node holds no entry of it.
 #[test]
-fn a_self_removal_held_in_another_entry_is_held_elsewhere() {
-    let mut t = removal_under(&[S], cid(1));
+fn a_self_revoke_held_in_another_entry_is_held_elsewhere() {
+    let mut t = revoke_under(&[S], cid(1));
     t.g.shared.insert(S);
     t.g.others.insert((S, cid(1)), vec![blob(2)]);
     t.join(S, B, reader(RB, 2));
@@ -952,9 +952,9 @@ fn a_self_removal_held_in_another_entry_is_held_elsewhere() {
 // spec/keys.md §12 (By its own self-revoke): done once, under each, it is
 // held elsewhere or no peer shares that unit; one shared and not held keeps it waiting.
 #[test]
-fn self_removal_judged_per_unit() {
+fn self_revoke_judged_per_unit() {
     let u = sid(2);
-    let mut t = removal_under(&[S, u], cid(1));
+    let mut t = revoke_under(&[S, u], cid(1));
     t.g.shared.insert(S);
     t.g.shared.insert(u);
     t.join(S, A, reader(RA, 2));
@@ -965,20 +965,20 @@ fn self_removal_judged_per_unit() {
     assert_eq!(t.g.told_held, vec![cid(1)], "u shared by nobody");
 }
 
-// spec/keys.md §12 (By its own self-revoke): a self-removal is judged when what it reads moves, never
+// spec/keys.md §12 (By its own self-revoke): a self-revoke is judged when what it reads moves, never
 // on an idle settle.
 #[test]
-fn self_removal_judged_only_on_change() {
-    let mut t = removal_under(&[S], cid(1));
+fn self_revoke_judged_only_on_change() {
+    let mut t = revoke_under(&[S], cid(1));
     t.g.shared.insert(S);
     t.settle();
-    let n = t.st.work().removals;
+    let n = t.st.work().revokes;
     t.at(5);
     t.at(10);
-    assert_eq!(t.st.work().removals, n, "nothing moved");
+    assert_eq!(t.st.work().revokes, n, "nothing moved");
     t.g.shared.remove(&S);
     t.settle();
-    assert_eq!(t.st.work().removals, n + 1);
+    assert_eq!(t.st.work().revokes, n + 1);
 }
 
 fn stranding() -> BTreeSet<Tid> {

@@ -1,4 +1,4 @@
-//! The check of principle "Removed is never held" (notes/principles.md): a node that lost a role
+//! The check of principle "Revoked is never held" (notes/principles.md): a node that lost a role
 //! holds, opens and is served nothing a node that never had it would.
 
 use super::World;
@@ -43,14 +43,14 @@ impl World {
         Held { entries, opened, secrets: (secrets.keys, secrets.roles), commits, actors }
     }
 
-    /// Principle "Removed is never held": once the world is quiet, each node that lost a role on a
+    /// Principle "Revoked is never held": once the world is quiet, each node that lost a role on a
     /// thing (its role now below the highest it was given) and has seen that (it answers the
     /// role the log gives it) holds, opens and lists of the thing exactly what its twin does: a
     /// node joined now with the same contacts, holding the same things by its node thing's
     /// strong, and given its roles now, never more. Any difference fails, naming it. Forked things
     /// are not judged (their roles are a side's). Joins the twins and quiets the world. How many
     /// (thing, node) pairs it judged.
-    pub fn removed_never_held(&mut self) -> usize {
+    pub fn revoked_never_held(&mut self) -> usize {
         let role = |w: &World, t: &Tid, j: usize| w.log.roles.get(t).and_then(|r| r.get(&j)).copied();
         let mut lost: BTreeMap<usize, Vec<Tid>> = BTreeMap::new();
         for (&(t, j), &peak) in &self.log.peak {
@@ -123,7 +123,7 @@ impl World {
         let twins: Vec<(Tid, Tid)> = twins.iter().copied().chain([(self.party(x), self.party(j)), (self.party(j), self.party(x))]).collect();
         let (mine, twin) = (self.held_of(j, t, &[]), self.held_of(x, t, &twins));
         if mine != twin {
-            panic!("removed-never-held: {what} holds unlike its twin (node {x}), never given more:\n{}", self.unlike(j, x, &mine, &twin));
+            panic!("revoked-never-held: {what} holds unlike its twin (node {x}), never given more:\n{}", self.unlike(j, x, &mine, &twin));
         }
     }
 

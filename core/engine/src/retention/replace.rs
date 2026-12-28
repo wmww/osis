@@ -29,7 +29,7 @@ type Part = (CommitId, usize);
 
 /// The held valid snapshot of `(tid, ak)` that covers held body `c`, holding the right over it
 /// when `right`, latest first (spec/history.md §5 Covered; of two covered-equal snapshots only the
-/// lower ID covers, spec/sync-compaction.md §1), never another node's own cover at a removal
+/// lower ID covers, spec/sync-compaction.md §1), never another node's own cover at a revoke
 /// (`others_own_cover`: only its writer drops under it).
 fn coverer<R: Reads>(r: &mut R, c: &CommitId, tid: &Tid, ak: &Ak, right: bool) -> Result<Option<CommitId>> {
     let mut snaps: Vec<(Ts, CommitId)> = r.st().held_snapshots(&(*tid, ak.clone())).map(|x| (x.0, x.1)).filter(|x| x.1 != *c).collect();

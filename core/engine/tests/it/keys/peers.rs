@@ -14,15 +14,15 @@ fn a_peer_is_served_by_the_walk_up_from_its_key() {
     assert_eq!(["A", "B", "t", "C"].map(|on| role(&w, on, 1)), [Some(Read), Some(Read), Some(Read), Some(Write)]);
     assert_eq!(role(&w, "t", 2), None, "a stranger");
     let made = w.made_of("t") + w.made_of("B");
-    w.removes(0, "A", "#1");
+    w.revokes(0, "A", "#1");
     assert_eq!(["A", "B", "t"].map(|on| role(&w, on, 1)), [None, None, Some(Sync)], "refused two actors up, by the other way still sync");
     assert_eq!(w.made_of("t") + w.made_of("B"), made, "with no new key made");
-    w.removes(0, "C", "#1");
+    w.revokes(0, "C", "#1");
     assert_eq!(role(&w, "t", 1), None);
 }
 
-// §6 Telling, Taking it, Show: whom a removal ended is shown that write alone and loses the role by it; one
-// holding a newer grant shows that to a peer that knows the removal alone, and is served again.
+// §6 Telling, Taking it, Show: whom a revoke ended is shown that write alone and loses the role by it; one
+// holding a newer grant shows that to a peer that knows the revoke alone, and is served again.
 #[test]
 fn an_ended_role_is_told_and_a_newer_one_shown() {
     let mut w = World::new(3);
@@ -32,9 +32,9 @@ fn an_ended_role_is_told_and_a_newer_one_shown() {
     let t = w.things["t"];
     let one = w.proven(1);
     assert_eq!(w.nodes[0].engine.roles_ended(&t, &one), [].into(), "a role that stands");
-    w.removes(2, "t", "#1");
+    w.revokes(2, "t", "#1");
     let ended = w.nodes[2].engine.roles_ended(&t, &one);
-    assert_eq!(ended.len(), 1, "it was removed");
+    assert_eq!(ended.len(), 1, "it was revoked");
     assert_eq!(w.nodes[2].engine.roles_ended(&t, &w.proven(0)), [].into(), "one that never had a role by this");
     let shown = w.nodes[2].engine.shown(&ended).unwrap();
     let pass = w.nodes[1].engine.open_pass();
@@ -42,7 +42,7 @@ fn an_ended_role_is_told_and_a_newer_one_shown() {
     assert_eq!(w.nodes[1].engine.acting_role(&w.node(1), &t), None);
     w.nodes[1].engine.close_pass(pass).unwrap();
 
-    // node 0 hears of the removal and grants again; node 2 hears nothing of it
+    // node 0 hears of the revoke and grants again; node 2 hears nothing of it
     w.note();
     w.sync(0);
     w.grants_with(0, "t", "#1", Read, History::All);
@@ -93,10 +93,10 @@ fn a_store_takes_content_and_deletes_of_writers_alone() {
     assert!(!store.stamp_taken(&osis_blob::Unit::thing(t), &b, &wrap, &good), "another unit");
 }
 
-// spec/sync-store.md §4 Judged, Properties (a removed writer stops): a stamp and a delete are judged by the
+// spec/sync-store.md §4 Judged, Properties (a revoked writer stops): a stamp and a delete are judged by the
 // roster held now, at any depth of the path.
 #[test]
-fn a_removed_writer_stamps_nothing() {
+fn a_revoked_writer_stamps_nothing() {
     let mut w = World::new(4);
     w.make(&["A", "t"]);
     w.given(&[("A", "#1", Write), ("t", "A", Write), ("t", "#2", Read), ("t", "#3", Sync)]);
@@ -107,7 +107,7 @@ fn a_removed_writer_stamps_nothing() {
     let one = by(&w, 1).expect("a writer through A");
     let store = |w: &World| (w.nodes[3].engine.stamps(&t, &one), w.nodes[3].engine.deletes(&t, &one, Some(&one)));
     assert_eq!(store(&w), (true, true));
-    w.removes(0, "A", "#1");
+    w.revokes(0, "A", "#1");
     w.tell();
     assert_eq!(store(&w), (false, false));
 }
@@ -120,10 +120,10 @@ fn a_side_deletes_only_what_its_writers_stamped() {
     w.make(&["t"]);
     w.given(&[("t", "#1", Admin), ("t", "#2", Write), ("t", "#3", Write), ("t", "#4", Sync)]);
     let t = w.things["t"];
-    // two admins remove each other's writer and each other, neither knowing of the other's
+    // two admins revoke each other's writer and each other, neither knowing of the other's
     for (by, other, writer) in [(0, "#1", "#3"), (1, "#0", "#2")] {
-        w.removes(by, "t", writer);
-        w.removes(by, "t", other);
+        w.revokes(by, "t", writer);
+        w.revokes(by, "t", other);
     }
     let by: Vec<_> = (0..4).map(|i| w.nodes[i].engine.signs_as(&t).map(|s| s.by)).collect();
     w.note();
@@ -147,9 +147,9 @@ fn a_store_serves_by_ways_whole_on_a_side() {
     let t = w.things["t"];
     let role = |w: &World, i: usize| w.nodes[3].engine.peer_role(&t, &w.proven(i));
     assert_eq!(role(&w, 1), Some(Admin));
-    w.removes(0, "M", "#1");
-    w.removes(1, "M", "#0");
-    w.removes(1, "t", "M");
+    w.revokes(0, "M", "#1");
+    w.revokes(1, "M", "#0");
+    w.revokes(1, "t", "M");
     w.note();
     w.sync(3);
     let e = &w.nodes[3].engine;
@@ -162,19 +162,19 @@ fn a_store_serves_by_ways_whole_on_a_side() {
     assert_eq!(actors.iter().filter_map(|(a, most)| served.get(a).map(|r| *r.min(most))).max(), None);
 }
 
-// spec/validity.md §5.3: Alice and node 1 remove each other; she lets node 3 in and out again. No side has it, so no store serves
-// it, takes its stamp, or keeps it a role at its own node. One in from before whom one side removed is served.
+// spec/validity.md §5.3: Alice and node 1 revoke each other; she lets node 3 in and out again. No side has it, so no store serves
+// it, takes its stamp, or keeps it a role at its own node. One in from before whom one side revoked is served.
 #[test]
 fn whom_one_side_let_in_and_out_no_store_serves() {
     let mut w = World::new(5);
     w.make(&["t"]);
     w.given(&[("t", "#1", Admin), ("t", "#2", Sync), ("t", "#4", Read)]);
     let t = w.things["t"];
-    w.removes(0, "t", "#1");
-    w.removes(1, "t", "#0");
+    w.revokes(0, "t", "#1");
+    w.revokes(1, "t", "#0");
     w.grants(0, "t", "#3", Write);
-    w.removes(0, "t", "#3");
-    w.removes(0, "t", "#4");
+    w.revokes(0, "t", "#3");
+    w.revokes(0, "t", "#4");
     w.note();
     w.sync(2);
     let role = |i: usize| w.nodes[2].engine.peer_role(&t, &w.proven(i));
@@ -189,10 +189,10 @@ fn a_reader_serves_by_its_own_side_what_an_actor_it_keeps_reads() {
     w.make(&["M", "t"]);
     w.given(&[("M", "#1", Admin), ("M", "#2", Sync), ("t", "M", Read), ("t", "#2", Read)]);
     let t = w.things["t"];
-    w.removes(0, "M", "#1");
+    w.revokes(0, "M", "#1");
     w.note();
     w.sync(2);
-    w.removes(1, "M", "#0");
+    w.revokes(1, "M", "#0");
     w.note();
     w.sync(2);
     let e = &w.nodes[2].engine;
@@ -248,10 +248,10 @@ fn a_reader_serves_no_member_of_the_other_side() {
     w.make(&["M", "t"]);
     w.given(&[("M", "#1", Admin), ("t", "M", Write), ("t", "#2", Read)]);
     let (m, t) = (w.things["M"], w.things["t"]);
-    w.removes(0, "M", "#1");
+    w.revokes(0, "M", "#1");
     w.note();
     w.sync(2);
-    w.removes(1, "M", "#0");
+    w.revokes(1, "M", "#0");
     w.note();
     w.sync(2);
     let e = &w.nodes[2].engine;
@@ -260,7 +260,7 @@ fn a_reader_serves_no_member_of_the_other_side() {
     assert_eq!(e.peer_role(&t, &w.proven(1)), None);
 }
 
-// §6 Telling: whose grant fell with what its author had is told the write that took that, be it a removal its
+// §6 Telling: whose grant fell with what its author had is told the write that took that, be it a revoke its
 // author had not heard of, or one it was made before that does not list it.
 #[test]
 fn a_grant_that_fell_with_its_author_is_told() {
@@ -269,12 +269,12 @@ fn a_grant_that_fell_with_its_author_is_told() {
         w.make(&["t"]);
         w.given(&[("t", "#1", Admin), ("t", "#2", Sync)]);
         let t = w.things["t"];
-        // one admin grants; the other, hearing nothing of it, removes that admin
+        // one admin grants; the other, hearing nothing of it, revokes that admin
         if apart {
             w.grants_with(1, "t", "#3", Read, History::All);
-            w.removes(0, "t", "#1");
+            w.revokes(0, "t", "#1");
         } else {
-            w.removes(0, "t", "#1");
+            w.revokes(0, "t", "#1");
             w.grants_with(1, "t", "#3", Read, History::All);
         }
         w.note();
@@ -283,10 +283,10 @@ fn a_grant_that_fell_with_its_author_is_told() {
         let e = &w.nodes[2].engine;
         assert_eq!(e.peer_role(&t, &p), None);
         let told = e.roles_ended(&t, &p);
-        let removal = w.nodes[0].engine.roles_ended(&t, &w.proven(1));
+        let revoke = w.nodes[0].engine.roles_ended(&t, &w.proven(1));
         let shown = w.nodes[2].engine.shown(&told).unwrap();
-        assert_eq!((told.len(), told), (1, removal), "apart: {apart}");
-        // nor is it shown the grant that fell, where the removal's author had not heard of it
+        assert_eq!((told.len(), told), (1, revoke), "apart: {apart}");
+        // nor is it shown the grant that fell, where the revoke's author had not heard of it
         let ids: Vec<_> = shown.commits.iter().map(|v| osis_commit::CommitBlob::decode(&osis_base::encode(v)).unwrap()).filter(|b| b.header.author == w.node(1) && b.header.aspects[0].tid == t).collect();
         assert!(ids.is_empty(), "apart: {apart}");
     }
@@ -301,8 +301,8 @@ fn a_store_takes_a_delete_no_fork_touches() {
     let on_t = actors.iter().map(|m| ("t", *m, Read)).chain([("t", "#2", Write), ("t", "#3", Write), ("t", "#4", Sync)]);
     w.given(&actors.iter().map(|m| (*m, "#1", Admin)).chain(on_t).collect::<Vec<_>>());
     for m in &actors {
-        w.removes(0, m, "#1");
-        w.removes(1, m, "#0");
+        w.revokes(0, m, "#1");
+        w.revokes(1, m, "#0");
     }
     let by: Vec<_> = [2, 3].map(|i| w.nodes[i].engine.signs_as(&w.things["t"]).expect("a writer").by).into();
     w.note();

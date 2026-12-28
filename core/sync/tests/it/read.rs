@@ -1273,10 +1273,10 @@ fn role_entries_first() {
 }
 
 // spec/sync-judgement.md §4 (Role entries first: a logging again waits for any role commit S must
-// hold here, own or pulled): a role commit this node pulled (a removal by another) that K lacks
+// hold here, own or pulled): a role commit this node pulled (a revoke by another) that K lacks
 // holds back a logging again toward K, so the body goes back there only once what this node's
 // judgement rests on is there too, and a node judging otherwise for want of it fetches it there
-// before it deletes (drop-rejoin: a node without the removal deletes a body logged again).
+// before it deletes (drop-rejoin: a node without the revoke deletes a body logged again).
 // Fails with own role commits alone waited for.
 #[test]
 fn a_logging_again_waits_for_every_role_commit_held() {
@@ -1409,7 +1409,7 @@ fn missing_body_keeps_out_an_entry_that_would_leave_at_once() {
 // spec/sync-judgement.md §3 (Per blob: as spare; one carrying a part counting as never received
 // here loses to none), §4 (Dropped bodies): a fetched entry that did not open stays beside the held entry it would lose to
 // while its part counts missing, so the fetch that brought it is not followed by a drop and a
-// fetch again (a removed sync holder fetched and dropped its removal's entry without end). Once
+// fetch again (a revoked sync holder fetched and dropped its revoke's entry without end). Once
 // the part no longer counts missing it leaves as spare, its tombstone kept and nothing fetched.
 #[test]
 fn an_entry_giving_a_missing_part_stays_beside_the_one_it_loses_to() {

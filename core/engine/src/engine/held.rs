@@ -27,7 +27,7 @@ pub struct Held {
     actors: OrdMap<Actor, OrdMap<Tid, usize>>,
     /// Thing -> actors named on it (the same pairs as `actors`).
     named: OrdMap<Tid, OrdSet<Actor>>,
-    /// Thing -> actor -> the points of the commits writing that grant (grants and removals), with
+    /// Thing -> actor -> the points of the commits writing that grant (grants and revokes), with
     /// counts: what a part's path wait reads (`validity::path_judged`).
     writes: OrdMap<Tid, OrdMap<Actor, OrdMap<Point, usize>>>,
     /// The public keys of each key actor a held record or grant names, with how many do.
@@ -136,7 +136,7 @@ impl Held {
         self.rest.read(&Row::MintAdminOf(t));
         self.mint_admin_of.get(t).into_iter().flatten()
     }
-    /// The things named as a actor on some thing (grant writes, a creation record naming its
+    /// The things named as an actor on some thing (grant writes, a creation record naming its
     /// mint admin).
     pub fn actors(&self) -> impl Iterator<Item = &Actor> {
         self.rest.read(&Row::Actors);
@@ -151,7 +151,7 @@ impl Held {
     fn commits_on_any(&self, t: &Tid) -> bool {
         self.commits.range((*t, CommitId([0; 32]))..=(*t, CommitId([0xff; 32]))).next().is_some()
     }
-    /// Things `actor` is named on as a actor (grant writes, a creation record naming its mint admin).
+    /// Things `actor` is named on as an actor (grant writes, a creation record naming its mint admin).
     pub fn named_on(&self, actor: impl Into<Actor>) -> impl Iterator<Item = &Tid> {
         let actor = actor.into();
         self.rest.read(&Row::Actor(&actor));
@@ -174,7 +174,7 @@ impl Held {
         self.named.get(thing).into_iter().flatten()
     }
 
-    /// The points of the commits with a grant write (a grant or a removal, of any validity) on
+    /// The points of the commits with a grant write (a grant or a revoke, of any validity) on
     /// `actor`'s grant on `thing`, ascending, those after `after` alone where given.
     pub fn writes_on(&self, actor: Actor, thing: &Tid, after: Option<&Point>) -> impl Iterator<Item = &Point> {
         use std::ops::Bound::{Excluded, Unbounded};

@@ -2,7 +2,7 @@
 //! the widest path over role edges, may-grant, the path search. Record grants
 //! (spec/permissions.md §1.3 Mint admin) are virtual: a mint admin's grant on its thing is read from the
 //! creation record (`Records`) unless a grant write set it (`Edges` holds the value written, or
-//! that it was removed), so things nobody shared cost the grant state nothing.
+//! that it was revoked), so things nobody shared cost the grant state nothing.
 
 use crate::types::{mark, Grant};
 use osis_base::format::PathMarks;
@@ -82,14 +82,14 @@ impl Records {
 }
 
 /// A grant state: every current `roles.0` grant set by a write (a record grant in force is read
-/// from the records, `Records`; one written over is here, one removed in `cut`). Persistent: a
+/// from the records, `Records`; one written over is here, one revoked in `cut`). Persistent: a
 /// clone is a pointer copy per map, and a write copies one path of each. A grant is a list of values
 /// (`paths::Values`), the highest first; none where it gives nothing.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Edges {
     /// Target -> actor -> grant.
     by_target: NestMap<Tid, Actor, Arc<[Grant]>>,
-    /// Record grants (actor, target) a write removed, with no value written since.
+    /// Record grants (actor, target) a write revoked, with no value written since.
     cut: Set<(Actor, Tid)>,
 }
 
@@ -99,7 +99,7 @@ impl Edges {
     fn explicit(&self, actor: &Actor, target: &Tid) -> Option<&[Grant]> {
         self.by_target.get2(target, actor).map(|g| &**g)
     }
-    /// Whether a write removed the record grant (actor, target).
+    /// Whether a write revoked the record grant (actor, target).
     fn is_cut(&self, actor: &Actor, target: &Tid) -> bool {
         self.cut.contains(&(*actor, *target))
     }

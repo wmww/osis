@@ -86,7 +86,7 @@ impl<S: Store + Clone> Paths<S> {
 }
 
 /// The commits of the standing lowerings after `k` that strike what needs `needs`, by which no word for `x` stands, into `out`.
-/// `own`: the grant a self-removal lowers.
+/// `own`: the grant a self-revoke lowers.
 fn strikers(l: &Look<'_>, needs: &[(E, Need)], k: Key, own: Option<E>, x: &Asks<'_>, out: &mut BTreeSet<CommitId>) {
     for &(e, need) in needs {
         for r in l.standing_since(e, k, need, own == Some(e)) {

@@ -14,7 +14,7 @@ pub(crate) struct Shape {
     /// Its members name no thing twice, its marks are valid, and a grant write's actor is not
     /// its target.
     pub well: bool,
-    /// A self-removal: a grant write whose path ends at the actor of the grant it sets, or a key
+    /// A self-revoke: a grant write whose path ends at the actor of the grant it sets, or a key
     /// lowering its own grant on the thing it signs as, acting as that thing.
     pub leave: bool,
     /// What it rests on in order: its key hop (key, author), then its path's grants; none where
@@ -40,8 +40,8 @@ fn joins(mint: Mint<'_>, p: Tid, q: Tid) -> Vec<(Actor, Tid)> {
 
 /// The shape of a part signed by `key` as `author` on `on` along `path` marking the hops
 /// `direct`; `actor` for a grant write (spec/permissions.md §1.4 Path). Members are
-/// [S, A1..Ak, T]; [S] where S acts as itself (T is S, nothing listed); a self-removal's end at its
-/// actor. A key's grant on S written by that key acting as S is its self-removal: it states no
+/// [S, A1..Ak, T]; [S] where S acts as itself (T is S, nothing listed); a self-revoke's end at its
+/// actor. A key's grant on S written by that key acting as S is its self-revoke: it states no
 /// hop. Every other part rests on its key hop (key, S) first, then each consecutive pair's
 /// joining grants. A hop marked direct is its pair's direct grant; a mark on a hop not otherwise
 /// read as a descent of two steps or more, or past the members, leaves the part not `well`
@@ -62,7 +62,7 @@ pub(crate) fn shape(mint: Mint<'_>, key: KeyActorId, author: Tid, path: &[Tid], 
     // no mark past the hops
     well &= (members.len() - 1..PathMarks::BITS as usize).all(|j| !marked(j));
     // Invariant: every part but a key's lowering of its own grant rests on its key hop first, so
-    // a key holding no grant on S (a stranger's, one removed, one never granted) gives nothing as
+    // a key holding no grant on S (a stranger's, one revoked, one never granted) gives nothing as
     // S whatever path it states (`hand_content::a_key_hops_grant_is_a_grant_like_any`). The key is the
     // one that signed: the caller hands the key the commit's signature was checked against.
     let mut hops = vec![(Actor::Key(key), author)];

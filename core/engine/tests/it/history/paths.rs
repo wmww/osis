@@ -16,7 +16,7 @@ fn then(steps: &[Step]) -> Played {
 // §2.1: a cut of any grant on the way undoes what its author had not seen, and a grant of it again gives nothing back.
 #[test]
 fn a_cut_of_any_grant_on_the_way() {
-    for (cut, again) in [(A.lowers(THING, Read).on("item"), A.grants(THING, Write).on("item")), (A.removes(B), A.grants(B, Write))] {
+    for (cut, again) in [(A.lowers(THING, Read).on("item"), A.grants(THING, Write).on("item")), (A.revokes(B), A.grants(B, Write))] {
         let away = [apart(B), B.adds("unseen").on("item"), cut, meet()];
         check(&then(&away), |n| assert_eq!(n.tags_on("item"), ["seen"]));
         check(&then(&[&away[..], &[again]].concat()), |n| assert_eq!(n.tags_on("item"), ["seen"]));
@@ -67,16 +67,16 @@ fn a_thing_closed_gives_no_role_from_then_on() {
 }
 
 // spec/permissions.md §2.3 May-grant grant: one who may grant adds an actor up to its own role, and changes or
-// removes none; its grant falls as any it makes unseen.
+// revokes none; its grant falls as any it makes unseen.
 #[test]
 fn one_who_may_grant() {
-    let given = [A.removes(B), A.removes(C), A.grants(B, Write).who_may_grant()];
-    let h = play_allowing(&[&given[..], &[B.grants(C, Admin), B.grants(C, Read), B.grants(C, Write), B.removes(C)]].concat());
+    let given = [A.revokes(B), A.revokes(C), A.grants(B, Write).who_may_grant()];
+    let h = play_allowing(&[&given[..], &[B.grants(C, Admin), B.grants(C, Read), B.grants(C, Write), B.revokes(C)]].concat());
     assert_eq!(h.refused.len(), 3, "{:#?}", h.refused);
     check(&h, |n| assert_eq!(n.role(C), Some(Read)));
     for (seen, role) in [(true, Some(Write)), (false, None)] {
         let granted = [B.grants(C, Write), C.adds("by C")];
-        let steps = if seen { [&given[..], &granted, &[A.removes(B)]].concat() } else { [&given[..], &[apart(A)], &granted, &[A.removes(B), meet()]].concat() };
+        let steps = if seen { [&given[..], &granted, &[A.revokes(B)]].concat() } else { [&given[..], &[apart(A)], &granted, &[A.revokes(B), meet()]].concat() };
         check(&play(&steps), |n| {
             assert_eq!(n.role(C), role);
             assert_eq!(n.tags(), if seen { vec!["by C"] } else { vec![] });
@@ -93,7 +93,7 @@ fn a_commit_through_two_holders() {
         [A.mints(g).its_writers_alone().an_actor(), A.grants(B, Write).on(g), A.grants(THING, Read).on(g), A.mints(&t).under(g), A.grants(THING, Read).on(&t), A.sets(&format!("old {g}")).on(&t)]
     });
     let both = B.sets("here").on("left item").with(B.sets("there").on("right item"));
-    let steps: Vec<Step> = made.chain([apart(B), both, A.removes(B).on("left"), meet()]).collect();
+    let steps: Vec<Step> = made.chain([apart(B), both, A.revokes(B).on("left"), meet()]).collect();
     check(&play(&steps), |n| assert_eq!((n.read_on("left item").as_deref(), n.read_on("right item").as_deref()), (Some("old left"), Some("there"))));
 }
 
@@ -101,6 +101,6 @@ fn a_commit_through_two_holders() {
 // nothing of it after.
 #[test]
 fn a_thing_no_path_reads_any_more_goes() {
-    let h = then(&[A.adds("ours").on("item"), A.removes(THING).on("item")]);
+    let h = then(&[A.adds("ours").on("item"), A.revokes(THING).on("item")]);
     check(&h, |n| assert!(!n.finds("ours")));
 }

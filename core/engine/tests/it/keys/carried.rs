@@ -4,7 +4,7 @@
 
 use super::*;
 
-/// Nodes 0 and 1, admins of `on`, remove each other; nodes 2 and 3 write, 2 on the side of node 0 and 3 on that of
+/// Nodes 0 and 1, admins of `on`, revoke each other; nodes 2 and 3 write, 2 on the side of node 0 and 3 on that of
 /// node 1, and node 4 reads `M`.
 fn apart(things: &[&'static str], on: &str, given: &[(&str, &str, Role)], between: impl FnOnce(&mut World)) -> World {
     let mut w = World::new(5);
@@ -43,14 +43,14 @@ fn goes_over(w: &mut World, i: usize, with: usize, t: &str) -> CommitId {
 fn no_key_made_knowing_an_end_of_its_thing() {
     let mut w = apart(&["t"], "t", &[("t", "#1", Admin), ("t", "#2", Write), ("t", "#3", Write)], |_| ());
     let c = goes_over(&mut w, 2, 1, "t");
-    assert!(!w.hears(1, &c), "removed on the side it was written on");
+    assert!(!w.hears(1, &c), "revoked on the side it was written on");
 }
 
 #[test]
 fn no_key_sealed_to_one_made_knowing_an_end() {
     let mut w = apart(&["M", "t"], "M", &[("M", "#1", Admin), ("M", "#2", Write), ("M", "#3", Write), ("t", "M", Write)], |_| ());
     let c = goes_over(&mut w, 2, 1, "t");
-    assert!(!w.hears(1, &c), "removed from M on the side it was written on");
+    assert!(!w.hears(1, &c), "revoked from M on the side it was written on");
 }
 
 // The keys of `d` are derived from M's until it is granted to another, on the side gone over to.
@@ -69,7 +69,7 @@ fn no_key_derived_of_one_made_knowing_an_end() {
     w.grants(2, "d", "N", Read);
     w.writes(2, "d", "last").unwrap();
     w.tell();
-    assert!(!w.hears(1, &c), "removed from M on the side it was written on");
+    assert!(!w.hears(1, &c), "revoked from M on the side it was written on");
 }
 
 // M closed on one side alone: no end of `t` or of a key says so but the mark.

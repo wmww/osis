@@ -93,7 +93,7 @@ impl PartKind {
 #[derive(Clone, Debug, PartialEq)]
 pub struct GrantWrite {
     pub actor: Actor,
-    /// `None`: a removal.
+    /// `None`: a revoke.
     pub value: Option<Grant>,
     /// Its list, naming commits whole (spec/validity.md §1.1 Terms).
     pub frontier: Option<Frontier>,
@@ -636,7 +636,7 @@ impl<S: Store> Paths<S> {
         self.parts.ids.values().filter(|&&s| !self.parts.it(s).idle()).map(of).filter(|x| self.could(&x.0)).collect()
     }
 
-    /// Whether end `id` stands for keys (spec/commits.md §2 Basis), read as `side`: it applies, or is a self-removal
+    /// Whether end `id` stands for keys (spec/commits.md §2 Basis), read as `side`: it applies, or is a self-revoke
     /// that falls only for finding nothing to lower.
     pub fn end_stands(&self, id: &WriteId, side: Side) -> bool {
         let l = self.on(side);
@@ -659,7 +659,7 @@ impl<S: Store> Paths<S> {
         self.parts.takes(c, carried)
     }
 
-    /// Whether held part `id` makes its commit an end (spec/commits.md §2 Basis): a lowering, a self-removal or a
+    /// Whether held part `id` makes its commit an end (spec/commits.md §2 Basis): a lowering, a self-revoke or a
     /// closing part.
     pub fn end(&self, id: &WriteId) -> bool {
         self.parts.part(id).is_some_and(|(_, it)| it.takes())
@@ -675,7 +675,7 @@ impl<S: Store> Paths<S> {
         self.look().last_giving(&(*actor, *target), k.copied().unwrap_or(END)).and_then(|it| Some((it.id, it.value?)))
     }
 
-    /// Whether a self-removal of (actor, target) applies with no lowering since.
+    /// Whether a self-revoke of (actor, target) applies with no lowering since.
     pub fn unanswered(&self, actor: &Actor, target: &Tid) -> bool {
         self.look().unanswered(&(*actor, *target))
     }

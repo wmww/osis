@@ -39,12 +39,12 @@ fn a_request_holds_each_class_of_its_named_deltas_alone() {
     assert_eq!(read(&w, &Rules::spec(), &[]).purged, Set::from([adm, other, own, any]));
 }
 
-/// A removed author's backdated request by whole aspect, and its backdated destruction, take
-/// nothing, trusted or not; listed by the removal they stand. The request read at its key alone
-/// (`-purge-at-key`, "gone means gone") erases what the removal holds out; a destruction is a
+/// A revoked author's backdated request by whole aspect, and its backdated destruction, take
+/// nothing, trusted or not; listed by the revoke they stand. The request read at its key alone
+/// (`-purge-at-key`, "gone means gone") erases what the revoke holds out; a destruction is a
 /// closing part, judged by the walk whatever that variant says (spec/history.md §11 Destruction).
 #[test]
-fn a_removed_authors_backdated_request_or_destruction_takes_nothing() {
+fn a_revoked_authors_backdated_request_or_destruction_takes_nothing() {
     for names in [Names::Aspect, Names::Destroy] {
         let mut w = base();
         let h = content(&mut w, H, 2, &[A], PurgeBy::Admin);
@@ -60,9 +60,9 @@ fn a_removed_authors_backdated_request_or_destruction_takes_nothing() {
 }
 
 /// A destruction is judged as any request (spec/history.md §11 Destruction): Z, admin of T1 by
-/// H's direct grant (or of A), destroys T1 at 4; H's removal of Z from that grant at 6, listing
+/// H's direct grant (or of A), destroys T1 at 4; H's revoke of Z from that grant at 6, listing
 /// nothing, takes its right, as it would from a hostile party's backdated destruction made after the
-/// removal (one held set); listed by the removal it stands.
+/// revoke (one held set); listed by the revoke it stands.
 #[test]
 fn a_destruction_falls_with_a_later_cut_as_any_request() {
     for on_thing in [true, false] {
@@ -81,7 +81,7 @@ fn a_destruction_falls_with_a_later_cut_as_any_request() {
     }
 }
 
-/// X purges by whole aspect at 4 as itself; B, an admin, receives it; H, which did not, removes X at 6 listing nothing; B's vouch at 7
+/// X purges by whole aspect at 4 as itself; B, an admin, receives it; H, which did not, revokes X at 6 listing nothing; B's vouch at 7
 /// names the request.
 fn witnessed() -> (World, Id) {
     let mut w = base();
@@ -127,20 +127,20 @@ fn a_request_reaches_the_copy_of_a_write_the_node_does_not_hold() {
     assert!(rd.copied.contains(&d) && rd.purged.contains(&d));
 }
 
-/// An own cover stands while the removal naming it applies (draft §5.2 Own cover): H forgot X's
-/// write under its own cover S and its removal of X names S; B later removes H listing the removal
+/// An own cover stands while the revoke naming it applies (draft §5.2 Own cover): H forgot X's
+/// write under its own cover S and its revoke of X names S; B later revokes H listing the revoke
 /// but not S (it had not received it). X's write shows at H by S's copy; judged as
-/// any cover, S falls with B's cut and the write H's removal kept is gone at H. B listing nothing,
-/// H's removal falls and S with it under both.
+/// any cover, S falls with B's cut and the write H's revoke kept is gone at H. B listing nothing,
+/// H's revoke falls and S with it under both.
 #[test]
-fn an_own_cover_stands_while_its_removal_applies() {
+fn an_own_cover_stands_while_its_revoke_applies() {
     for listed in [true, false] {
         let mut w = base();
         let x = w.content(X, 2, &[A], T1);
         let s = w.push(H, 5, &[A], T1, Kind::Cover { carries: Set::from([x]) });
         w.own_cover(s);
         let r = w.grant(H, 6, &[], A, X, Gone, &[s]);
-        // B lists what it received through (H, A): H's grants, and H's removal or not; never S
+        // B lists what it received through (H, A): H's grants, and H's revoke or not; never S
         let got: Vec<Id> = w.through((H, A), |i| i != s && (listed || i != r));
         let rh = w.grant(B, 9, &[], A, H, Gone, &got);
         let at_h = View::all(&w).without(&[x]).trusting(&[r, rh]);
@@ -150,13 +150,13 @@ fn an_own_cover_stands_while_its_removal_applies() {
     }
 }
 
-/// An own cover stands while its removal applies, whatever that removal takes from its grant at
+/// An own cover stands while its revoke applies, whatever that revoke takes from its grant at
 /// the node reading it (draft §5.2 Own cover: "an explicit lowering R the timeline applies"): a
-/// node holding H's removal of X but not H's grant of X (nothing to take there) reads H's own cover
-/// as H does. Read only where the removal falls, the cover would stand at H and fall at that node
+/// node holding H's revoke of X but not H's grant of X (nothing to take there) reads H's own cover
+/// as H does. Read only where the revoke falls, the cover would stand at H and fall at that node
 /// for want of an unrelated grant.
 #[test]
-fn an_own_cover_stands_while_its_removal_applies_whatever_it_takes_here() {
+fn an_own_cover_stands_while_its_revoke_applies_whatever_it_takes_here() {
     let mut w = base();
     let x = w.content(X, 2, &[A], T1);
     let s = w.push(H, 5, &[A], T1, Kind::Cover { carries: Set::from([x]) });
@@ -164,7 +164,7 @@ fn an_own_cover_stands_while_its_removal_applies_whatever_it_takes_here() {
     let r = w.grant(H, 6, &[], A, X, Gone, &[s]);
     let got: Vec<Id> = w.through((H, A), |i| i != s);
     let rh = w.grant(B, 9, &[], A, H, Gone, &got);
-    // the grant of X (commit 0) not held: the removal applies and takes nothing
+    // the grant of X (commit 0) not held: the revoke applies and takes nothing
     let v = View::all(&w).without(&[0, x]).trusting(&[r, rh]);
     let rd = judge(&w, &Rules::spec(), &v);
     assert!(rd.applied.contains(&r) && rd.valid.contains(&s) && rd.shows(x));
@@ -172,7 +172,7 @@ fn an_own_cover_stands_while_its_removal_applies_whatever_it_takes_here() {
 
 /// An own cover whose path gave its writer no role just before it stands by nothing (draft §5.2
 /// Own cover: "valid when its path gave the role S needs on the thing just before S's key"): Z,
-/// granted admin on A only after writing it, lists it in its removal of B.
+/// granted admin on A only after writing it, lists it in its revoke of B.
 #[test]
 fn an_own_cover_whose_path_gave_no_role_stands_by_nothing() {
     let mut w = base();
@@ -186,18 +186,18 @@ fn an_own_cover_whose_path_gave_no_role_stands_by_nothing() {
 }
 
 /// The pair (notes/deletion.md, A purge follows the role timeline): an honest X purging at 4, witnessed by
-/// B, before H removes it, and a hostile party with X's key making the same request in the window before the
-/// removal, witnessed by B. The held sets are one, so every rule reads them alike: keeping a witnessed
+/// B, before H revokes it, and a hostile party with X's key making the same request in the window before the
+/// revoke, witnessed by B. The held sets are one, so every rule reads them alike: keeping a witnessed
 /// request keeps the hostile party's window request too, as with content (accepted: the window), and a hostile party
-/// request made after the removal is witnessed by no one.
+/// request made after the revoke is witnessed by no one.
 #[test]
-fn a_request_made_after_the_removal_is_kept_by_no_witness() {
+fn a_request_made_after_the_revoke_is_kept_by_no_witness() {
     let rules = Rules::spec();
     let mut w = base();
     let h = content(&mut w, H, 2, &[A], PurgeBy::Admin);
     let q = w.request(X, 4, &[A], T1, Names::Aspect);
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-    // an honest vouch lists what its writer received by the removal's `ts`: the hostile party's request
+    // an honest vouch lists what its writer received by the revoke's `ts`: the hostile party's request
     // made after it is in no honest vouch; a colluding writer's is a writer's word (as content)
     w.vouch(B, 7, &[A], T1, r, &[]);
     assert!(!read(&w, &rules, &[r]).purged.contains(&h), "{q}");

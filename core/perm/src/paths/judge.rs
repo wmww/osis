@@ -401,7 +401,7 @@ impl Reading {
     }
 
     /// The grants by which this, the open reading, tells sides apart, each with the undecided takings on it: one that surely was
-    /// given, and that an undecided taking rests on. So a removed admin adds none, whomever they let in or take from.
+    /// given, and that an undecided taking rests on. So a revoked admin adds none, whomever they let in or take from.
     fn contested(&self, p: &Parts) -> BTreeMap<E, Vec<Act>> {
         let mut out: BTreeMap<E, Vec<Act>> = BTreeMap::new();
         let takings = || self.open.iter().copied().filter(|&a| strikes(p, a));
@@ -502,7 +502,7 @@ impl Reading {
 
     /// The lowerings on `e` later than `it` that would strike what needs `need` there, but for a word. `own`: `it` itself asks.
     fn later<'a>(&'a self, p: &'a Parts, s: &(impl Sight + ?Sized), it: &'a Item, e: E, need: Need, own: bool) -> impl Iterator<Item = Act> + 'a {
-        // (a leave no word answers for undoes nothing its remover named, whatever the lowering leaves)
+        // (a leave no word answers for undoes nothing its revoker named, whatever the lowering leaves)
         let any = own && it.leave && it.e == e;
         self.seen(p, s, e, it.key.last(), END).filter(move |&x| p.it(x).lowering() && (any || !need.met(p.it(x).after()))).map(taking)
     }
@@ -880,7 +880,7 @@ impl Reading {
 
     /// Takes in new acts `new` where that moves no act held: each settles by its reasons, and either none held reads one, or
     /// each falls and this is a reading `at_rest`, whose trusted takings are those that stand in it
-    /// (notes/studies/what-stands.md, Why it holds). Without this a removed admin has all that hangs on whomever
+    /// (notes/studies/what-stands.md, Why it holds). Without this a revoked admin has all that hangs on whomever
     /// they strike read again at each act anybody makes. False: not so, and nothing is taken in.
     pub fn takes_in(&mut self, p: &Parts, new: &BTreeSet<Act>, at_rest: bool) -> bool {
         let mut next = self.clone();
@@ -909,7 +909,7 @@ impl Reading {
     /// Settles by their reasons `todo` and what follows, those that only hold each other up as fallen. The open acts that read
     /// one it settled. `readers`: what may move with an act; `done`: whether to stop.
     ///
-    /// In rounds: what reads many acts settled at once is judged once for all of them. Else each of k removals that
+    /// In rounds: what reads many acts settled at once is judged once for all of them. Else each of k revokes that
     /// fall has all that hangs on whom they strike judged again, beside the rest of the k.
     fn work(&mut self, p: &Parts, mut todo: BTreeSet<Act>, readers: &dyn Fn(Act) -> BTreeSet<Act>, done: &dyn Fn(&Reading) -> bool) -> BTreeSet<Act> {
         let (mut near, mut round, mut left) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());

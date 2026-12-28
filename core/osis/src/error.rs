@@ -35,8 +35,8 @@ pub enum Error {
     /// A grant, or a `Write::create`, names as actor or admin a thing that is no actor: only an
     /// actor holds a role (`Write::create_actor`, `Osis::set_actor`).
     NotActor { tid: Tid },
-    /// This node has no side in a fork that `tid` depends on (its admins removed each other, and
-    /// nothing here says which removal counts), so it reads and writes nothing of `tid` until a
+    /// This node has no side in a fork that `tid` depends on (its admins revoked each other, and
+    /// nothing here says which revoke counts), so it reads and writes nothing of `tid` until a
     /// side is chosen (`Osis::forks`, `Osis::choose_side`). Not the caller's error: offer the
     /// choice to the user.
     Pending { tid: Tid },

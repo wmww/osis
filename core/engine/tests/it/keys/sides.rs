@@ -3,7 +3,7 @@
 
 use super::*;
 
-/// Admins 0 and 1 of `t`, with a write of each made before either heard the other, removed each other; nodes 2 and
+/// Admins 0 and 1 of `t`, with a write of each made before either heard the other, revoked each other; nodes 2 and
 /// 3 write it and have heard nothing of it. The commits of 0, then those of 1.
 fn apart() -> (World, [Vec<Package>; 2]) {
     let mut w = World::new(4);
@@ -11,7 +11,7 @@ fn apart() -> (World, [Vec<Package>; 2]) {
     w.given(&[("t", "#1", Admin), ("t", "#2", Write), ("t", "#3", Write)]);
     let before = w.made.len();
     for (by, who, v) in [(0, "#1", "by zero"), (1, "#0", "by one")] {
-        w.removes(by, "t", who);
+        w.revokes(by, "t", who);
         w.writes(by, "t", v).unwrap();
     }
     w.note();
@@ -109,8 +109,8 @@ fn a_node_with_no_side_waits_there_and_below() {
     w.writes(0, "T", "old").unwrap();
     w.tell();
     assert_eq!(w.reads(2, "T").as_deref(), Some("old"));
-    let one = w.made_by(1, |w| w.removes(1, "M", "#0"));
-    let zero = w.made_by(0, |w| w.removes(0, "M", "#1"));
+    let one = w.made_by(1, |w| w.revokes(1, "M", "#0"));
+    let zero = w.made_by(0, |w| w.revokes(0, "M", "#1"));
     w.nodes[2].engine.begin_batch();
     for x in [&one, &zero] {
         w.hears_of(2, x);
@@ -163,14 +163,14 @@ fn orders(n: usize) -> Vec<Vec<usize>> {
     orders(n - 1).into_iter().flat_map(|o| (0..n).map(move |at| { let mut o = o.clone(); o.insert(at, n - 1); o })).collect()
 }
 
-// §5.1, §5.2: forks over forks. Admins 0, 1 and 2, none hearing another, cross their removals; whatever order a node hears
+// §5.1, §5.2: forks over forks. Admins 0, 1 and 2, none hearing another, cross their revokes; whatever order a node hears
 // them in, opened again or not, the same choice reads the same.
 #[test]
 fn whatever_it_heard_first_one_choice_reads_alike() {
     let mut w = World::new(4);
     w.make(&["t"]);
     w.given(&[("t", "#1", Admin), ("t", "#2", Admin), ("t", "#3", Read)]);
-    let made: Vec<_> = [(1, "#0"), (0, "#1"), (1, "#2"), (2, "#1")].map(|(by, who)| w.made_by(by, |w| w.removes(by, "t", who))).into();
+    let made: Vec<_> = [(1, "#0"), (0, "#1"), (1, "#2"), (2, "#1")].map(|(by, who)| w.made_by(by, |w| w.revokes(by, "t", who))).into();
     for (i, order) in orders(made.len()).iter().enumerate() {
         let mut x = w.copy();
         for k in order {
@@ -184,7 +184,7 @@ fn whatever_it_heard_first_one_choice_reads_alike() {
     }
 }
 
-// §5.2 Choosing: 1 lowers 0, then removes it; 0, hearing neither, raises node 3 and removes 1 in between. All three are of
+// §5.2 Choosing: 1 lowers 0, then revokes it; 0, hearing neither, raises node 3 and revokes 1 in between. All three are of
 // one fork, those that stand among them.
 #[test]
 fn a_fork_lists_what_stands_in_it() {
@@ -196,9 +196,9 @@ fn a_fork_lists_what_stands_in_it() {
     let first = w.made_by(1, |w| _ = w.nodes[1].engine.lower(&t, &Lowering { actor: zero, new: Some(grant(Write)), retain: None }).unwrap());
     w.nodes.iter().for_each(|p| p.clock.advance(1_000));
     let raised = w.made_by(0, |w| w.grants_with(0, "t", "#3", Write, History::All));
-    let removed = w.made_by(0, |w| w.removes(0, "t", "#1"));
-    let second = w.made_by(1, |w| w.removes(1, "t", "#0"));
-    for x in [&first, &second, &raised, &removed] {
+    let revoked = w.made_by(0, |w| w.revokes(0, "t", "#1"));
+    let second = w.made_by(1, |w| w.revokes(1, "t", "#0"));
+    for x in [&first, &second, &raised, &revoked] {
         w.hears_of(3, x);
     }
     assert_eq!(w.admins(3), [false, true]);
@@ -209,7 +209,7 @@ fn a_fork_lists_what_stands_in_it() {
 // §5.2 Its own: who made a lowering reads by it, whatever it hears after, opened again too; §5: nothing signed without
 // the role makes a fork.
 #[test]
-fn a_remover_stands_by_its_own() {
+fn a_revoker_stands_by_its_own() {
     let (mut w, [zero, one]) = apart();
     w.hears_of(0, &one);
     w.hears_of(1, &zero);
@@ -225,34 +225,34 @@ fn a_remover_stands_by_its_own() {
     w.make(&["t"]);
     w.given(&[("t", "#1", Admin), ("t", "#2", Write), ("t", "#3", Read)]);
     w.signs(2, "t", true, &[("#0", None)], &[], &["roles.0"]);
-    let by = w.made_by(0, |w| w.removes(0, "t", "#2"));
+    let by = w.made_by(0, |w| w.revokes(0, "t", "#2"));
     w.hears_of(3, &by);
     assert_eq!(w.admins(3), [true, true]);
     assert!(w.nodes[3].engine.forks_held().is_empty());
     assert!(w.reads(3, "t").is_none() && !w.nodes[3].engine.pending_on_a_fork(&w.things["t"]));
 }
 
-// §5.2 Its own: who is removed answers by removing in turn, in one commit where two removed it: at its own node the answer
+// §5.2 Its own: who is revoked answers by revoking in turn, in one commit where two revoked it: at its own node the answer
 // stands and asks nothing, opened again too. Who has the answer second goes on as it was.
 #[test]
-fn a_removal_answered_is_a_choice_at_who_answers() {
-    for removers in [&["#1"][..], &["#1", "#2"]] {
+fn a_revoke_answered_is_a_choice_at_who_answers() {
+    for revokers in [&["#1"][..], &["#1", "#2"]] {
         let mut w = World::new(4);
         w.make(&["t"]);
         w.given(&[("t", "#1", Admin), ("t", "#2", Admin), ("t", "#3", Read)]);
         let t = w.things["t"];
-        let theirs: Vec<_> = (1..=removers.len()).map(|by| w.made_by(by, |w| w.removes(by, "t", "#0"))).collect();
+        let theirs: Vec<_> = (1..=revokers.len()).map(|by| w.made_by(by, |w| w.revokes(by, "t", "#0"))).collect();
         for i in [0, 3] {
             theirs.iter().for_each(|x| w.hears_of(i, x));
             assert_eq!(w.on(i, "t", "#0"), None);
         }
-        let all: Vec<Actor> = removers.iter().map(|a| w.actor(a)).collect();
-        let back = w.made_by(0, |w| drop(w.nodes[0].engine.remove_all(&t, &all).unwrap()));
+        let all: Vec<Actor> = revokers.iter().map(|a| w.actor(a)).collect();
+        let back = w.made_by(0, |w| drop(w.nodes[0].engine.revoke_all(&t, &all).unwrap()));
         w.hears_of(3, &back);
         for v in ["mine", "mine again"] {
-            assert_eq!((w.on(0, "t", "#0"), w.on(0, "t", "#1")), (Some(Admin), None), "{removers:?}");
+            assert_eq!((w.on(0, "t", "#0"), w.on(0, "t", "#1")), (Some(Admin), None), "{revokers:?}");
             assert!(!w.nodes[0].engine.pending_on_a_fork(&t) && w.writes(0, "t", v).is_ok());
-            assert_eq!((w.on(3, "t", "#0"), w.on(3, "t", "#1")), (None, Some(Admin)), "{removers:?}");
+            assert_eq!((w.on(3, "t", "#0"), w.on(3, "t", "#1")), (None, Some(Admin)), "{revokers:?}");
             assert!(w.nodes[3].engine.forks(usize::MAX).0.iter().flatten().any(|f| f.author == w.node(0) && !f.stands));
             w.nodes[0].restart(1).unwrap();
             w.nodes[3].restart(1).unwrap();
@@ -260,15 +260,15 @@ fn a_removal_answered_is_a_choice_at_who_answers() {
     }
 }
 
-// spec/validity.md §1.8: a list names nothing that fell at its writer. So an admin of one side who removes the other's ends
+// spec/validity.md §1.8: a list names nothing that fell at its writer. So an admin of one side who revokes the other's ends
 // the fork at every node, whatever side it was on.
 #[test]
-fn a_removal_by_a_third_ends_the_fork_everywhere() {
+fn a_revoke_by_a_third_ends_the_fork_everywhere() {
     let mut w = World::new(5);
     w.make(&["t"]);
     w.given(&[("t", "#1", Admin), ("t", "#2", Admin), ("t", "#3", Write), ("t", "#4", Write)]);
-    let one = w.made_by(1, |w| w.removes(1, "t", "#0"));
-    let zero = w.made_by(0, |w| w.removes(0, "t", "#1"));
+    let one = w.made_by(1, |w| w.revokes(1, "t", "#0"));
+    let zero = w.made_by(0, |w| w.revokes(0, "t", "#1"));
     for (i, all) in [(2, [&zero, &one]), (3, [&one, &zero])] {
         all.iter().for_each(|x| w.hears_of(i, x));
     }
@@ -278,7 +278,7 @@ fn a_removal_by_a_third_ends_the_fork_everywhere() {
     [&one, &zero].iter().for_each(|x| w.hears_of(4, x));
     w.nodes[4].engine.end_batch().unwrap();
     assert!(w.nodes[4].engine.pending_on_a_fork(&w.things["t"]));
-    let ends = w.made_by(2, |w| w.removes(2, "t", "#1"));
+    let ends = w.made_by(2, |w| w.revokes(2, "t", "#1"));
     [3, 4].iter().for_each(|i| w.hears_of(*i, &ends));
     for i in [2, 3, 4] {
         assert_eq!(w.admins(i), [true, false], "node {i}");
@@ -286,7 +286,7 @@ fn a_removal_by_a_third_ends_the_fork_everywhere() {
     }
 }
 
-// spec/commits.md §2 Basis: one is removed, and leaves not having heard it, so its leave finds nothing to take. A key made
+// spec/commits.md §2 Basis: one is revoked, and leaves not having heard it, so its leave finds nothing to take. A key made
 // by who heard the leave alone still counts, for everyone.
 #[test]
 fn a_key_resting_on_a_leave_of_nothing_counts() {
@@ -294,12 +294,12 @@ fn a_key_resting_on_a_leave_of_nothing_counts() {
     w.make(&["t"]);
     w.given(&[("t", "#1", Write), ("t", "#2", Write), ("t", "#3", Read)]);
     let t = w.things["t"];
-    let removal = w.made_by(0, |w| w.removes(0, "t", "#1"));
-    let leave = w.made_by(1, |w| w.removes(1, "t", "#1"));
+    let revoke = w.made_by(0, |w| w.revokes(0, "t", "#1"));
+    let leave = w.made_by(1, |w| w.revokes(1, "t", "#1"));
     w.hears_of(2, &leave);
     let wrote = w.made_by(2, |w| _ = w.writes(2, "t", "after").unwrap());
     let key = *w.keys_at(2, "t").first().unwrap();
-    w.hears_of(2, &removal);
+    w.hears_of(2, &revoke);
     for x in [&leave, &wrote] {
         w.hears_of(0, x);
     }
@@ -318,8 +318,8 @@ fn a_node_with_no_side_vouches_once_it_takes_one() {
     w.given(&[("t", "#1", Admin), ("t", "#2", Write), ("t", "#3", Write), ("t", "#4", Read)]);
     let seen = w.made_by(3, |w| _ = w.writes(3, "t", "witnessed").unwrap());
     w.hears_of(2, &seen);
-    let one = w.made_by(1, |w| w.removes(1, "t", "#0"));
-    let zero = w.made_by(0, |w| { w.removes(0, "t", "#1"); w.removes(0, "t", "#3") });
+    let one = w.made_by(1, |w| w.revokes(1, "t", "#0"));
+    let zero = w.made_by(0, |w| { w.revokes(0, "t", "#1"); w.revokes(0, "t", "#3") });
     w.nodes[2].engine.begin_batch();
     w.hears_of(2, &one);
     w.hears_of(2, &zero);
@@ -348,13 +348,13 @@ fn parted(through: Option<&'static str>) -> World {
     w.given(&[(on, "#1", Admin), (on, "#2", Write), (on, "#3", Write)]);
     if through.is_some() {
         // by the actor alone: the one who made it is an admin of it apart
-        w.removes(0, "t", "#0");
+        w.revokes(0, "t", "#0");
         w.tell();
     }
     w.writes(0, "t", "before").unwrap();
     w.tell();
-    let one = w.made_by(1, |w| w.removes(1, on, "#0"));
-    let zero = w.made_by(0, |w| w.removes(0, on, "#1"));
+    let one = w.made_by(1, |w| w.revokes(1, on, "#0"));
+    let zero = w.made_by(0, |w| w.revokes(0, on, "#1"));
     for (i, all) in [(2, [&zero, &one]), (3, [&one, &zero])] {
         all.iter().for_each(|x| w.hears_of(i, x));
     }
@@ -380,7 +380,7 @@ fn a_write_under_one_sides_key_waits_on_the_other() {
         let [before, three] = ["before", "by three"].map(|x| Some(x.to_string()));
         assert_eq!(reads(&mut w), [before.clone(), three.clone(), before.clone(), three.clone()], "{through:?}");
         assert!(w.hears(2, &c) && !w.hears(0, &c), "{through:?}: two opens it");
-        assert!(!w.is_passed(0, "t", &c), "{through:?}: the one removed is handed it");
+        assert!(!w.is_passed(0, "t", &c), "{through:?}: the one revoked is handed it");
         w.nodes[2].restart(1).unwrap();
         assert_eq!(w.reads(2, "t"), before, "{through:?}: opened again");
         w.sides(2, 1);
@@ -396,7 +396,7 @@ fn a_write_under_one_sides_key_waits_on_the_other() {
 }
 
 // spec/keys.md §10: a writer that heard of no fork goes on under the key both sides have, and both read it; so does
-// one under a key whose rotator was removed before it made it, where there is no fork.
+// one under a key whose rotator was revoked before it made it, where there is no fork.
 #[test]
 fn a_write_under_a_key_of_no_side_is_read_by_all() {
     let (mut w, [zero, one]) = apart();
@@ -411,12 +411,12 @@ fn a_write_under_a_key_of_no_side_is_read_by_all() {
     let mut w = World::new(4);
     w.make(&["t"]);
     w.given(&[("t", "#1", Admin), ("t", "#2", Write), ("t", "#3", Read)]);
-    // removed, and not having heard it, node 1 removes a reader
-    w.removes(0, "t", "#1");
-    let its = w.made_by(1, |w| w.removes(1, "t", "#3"));
+    // revoked, and not having heard it, node 1 revokes a reader
+    w.revokes(0, "t", "#1");
+    let its = w.made_by(1, |w| w.revokes(1, "t", "#3"));
     w.hears_of(2, &its);
     let wrote = w.made_by(2, |w| _ = w.writes(2, "t", "in good faith").unwrap());
-    // by hand: the ear takes a key for wrong whose rotator was removed unheard
+    // by hand: the ear takes a key for wrong whose rotator was revoked unheard
     let ended = w.made.iter().filter(|x| CommitBlob::decode(&x.bytes).unwrap().header.author == w.node(0)).cloned().collect::<Vec<_>>();
     w.hears_of(2, &ended);
     for i in [0, 3] {
@@ -425,12 +425,12 @@ fn a_write_under_a_key_of_no_side_is_read_by_all() {
         }
     }
     assert!(w.nodes[0].engine.forks_held().is_empty(), "no fork");
-    assert!(w.on(0, "t", "#3").is_some() && w.on(0, "t", "#1").is_none(), "the removal fell with its author");
+    assert!(w.on(0, "t", "#3").is_some() && w.on(0, "t", "#1").is_none(), "the revoke fell with its author");
     assert_eq!([0, 2, 3].map(|i| w.reads(i, "t")), [0; 3].map(|_| Some("in good faith".to_string())));
 }
 
 
-/// Nodes 0 to 3 lower, remove, grant, close, rotate and write on an actor `M` and on `t`, which it writes, each hearing
+/// Nodes 0 to 3 lower, revoke, grant, close, rotate and write on an actor `M` and on `t`, which it writes, each hearing
 /// the others now and then. Node 4 keeps both in a blind store and node 5 reads both: they have heard all, 5 dropping
 /// nothing. With it, how each of 0 to 3 ever stated its way to `t`.
 fn crossing(seed: u64) -> (World, Vec<std::sync::Arc<osis_blob::Along>>) {
@@ -569,7 +569,7 @@ fn lowered_and_raised() -> (World, Vec<CommitId>) {
     w.make(&["t"]);
     w.given(&[("t", "#2", Read), ("t", "#1", Write)]);
     let of_t = |w: &World| w.nodes[1].engine.commit_ids().into_iter().filter(|c| w.nodes[1].engine.header(c).is_some_and(|h| h.kind.is_role() && h.author == w.node(0) && h.things().contains(&w.things["t"]))).collect::<Vec<_>>();
-    w.removes(0, "t", "#1");
+    w.revokes(0, "t", "#1");
     w.tell();
     w.grants(0, "t", "#1", Admin);
     let all = of_t(&w);
@@ -577,12 +577,12 @@ fn lowered_and_raised() -> (World, Vec<CommitId>) {
 }
 
 // spec/validity.md §1.8: a list names a lowering of its writer that a later grant stands over. Left out it falls, and
-// with it all that rests on it, the key the removal makes among it.
+// with it all that rests on it, the key the revoke makes among it.
 #[test]
-fn a_removal_by_one_lowered_before_makes_a_key_that_counts() {
+fn a_revoke_by_one_lowered_before_makes_a_key_that_counts() {
     let (mut w, _) = lowered_and_raised();
     let t = w.things["t"];
-    w.removes(1, "t", "#0");
+    w.revokes(1, "t", "#0");
     assert_eq!(w.nodes[1].engine.keys_stand(&t), (1, 1, false, 0));
     w.tell();
     w.writes(1, "t", "two").unwrap();
@@ -590,7 +590,7 @@ fn a_removal_by_one_lowered_before_makes_a_key_that_counts() {
     assert_eq!(w.reads(2, "t").as_deref(), Some("two"));
 }
 
-// spec/keys.md §9: a removal whose list leaves that lowering out, as no writer's does, voids every key since (here one that lowers node 0 to read). The thing
+// spec/keys.md §9: a revoke whose list leaves that lowering out, as no writer's does, voids every key since (here one that lowers node 0 to read). The thing
 // has none only until the next write, which rotates first (an actor's writer rotates unasked).
 #[test]
 fn a_thing_left_with_no_current_key_gets_one() {
@@ -621,10 +621,10 @@ fn what_falls_due_while_closed_takes_no_side() {
     let mut w = World::new(3);
     w.make(&["t"]);
     w.given(&[("t", "#1", Admin), ("t", "#2", Write)]);
-    let zero = w.made_by(0, |w| w.removes(0, "t", "#1"));
+    let zero = w.made_by(0, |w| w.revokes(0, "t", "#1"));
     w.hears_of(2, &zero);
     w.nodes[1].clock.advance(3 * osis_base::format::MAX_DRIFT_MS);
-    let one = w.made_by(1, |w| w.removes(1, "t", "#0"));
+    let one = w.made_by(1, |w| w.revokes(1, "t", "#0"));
     w.hears_of(2, &one);
     assert!(w.nodes[2].engine.pends(&one.last().unwrap().id));
     assert_eq!(w.admins(2), [true, false]);

@@ -7,8 +7,8 @@ use osis_base::Time;
 const HOUR: u64 = 3_600_000;
 
 impl World {
-    /// Node 0 removes, saying `retain` or leaving it to the thing's setting.
-    fn removes_saying(&mut self, on: &str, who: &str, retain: Option<bool>) {
+    /// Node 0 revokes, saying `retain` or leaving it to the thing's setting.
+    fn revokes_saying(&mut self, on: &str, who: &str, retain: Option<bool>) {
         let (t, a) = (self.things[on], self.actor(who));
         self.nodes[0].engine.lower(&t, &Lowering { actor: a, new: None, retain }).unwrap();
         self.nodes.iter().for_each(|p| p.clock.advance(1_000));
@@ -35,7 +35,7 @@ fn read_by(way: &'static str) -> World {
 }
 
 #[test]
-fn a_removed_reader_keeps_a_copy_where_the_removal_says_so() {
+fn a_revoked_reader_keeps_a_copy_where_the_revoke_says_so() {
     for (says, default, keeps) in [(Some(true), false, true), (Some(false), true, false), (None, true, true), (None, false, false)] {
         let mut w = read_by("#1");
         let t = w.things["t"];
@@ -45,7 +45,7 @@ fn a_removed_reader_keeps_a_copy_where_the_removal_says_so() {
             w.nodes[0].engine.commit(m).unwrap();
             w.tell();
         }
-        w.removes_saying("t", "#1", says);
+        w.revokes_saying("t", "#1", says);
         let want = keeps.then(|| "the first value".to_string());
         assert_eq!((w.reads(1, "t"), w.device_has(1, "the first value")), (want.clone(), keeps), "{says:?}, by default {default}");
         assert_eq!(w.nodes[1].engine.keys_stand(&t).1, 0, "no key of it");
@@ -80,7 +80,7 @@ fn a_copy_keeps_its_fires() {
     }
     let fires = |w: &World| w.nodes[1].engine.places(&[(t, ping.clone())], osis_engine::engine::listing::CommitFrom::Oldest, usize::MAX).len();
     assert_eq!(fires(&w), 2);
-    w.removes_saying("t", "#1", Some(true));
+    w.revokes_saying("t", "#1", Some(true));
     assert_eq!(fires(&w), 2);
     w.nodes[1].restart(1).unwrap();
     assert_eq!(fires(&w), 2);
@@ -95,7 +95,7 @@ fn a_copy_dropped_by_its_user() {
     w.writes(0, "u", "another value").unwrap();
     w.tell();
     for t in ["t", "u"] {
-        w.removes_saying(t, "#1", Some(true));
+        w.revokes_saying(t, "#1", Some(true));
     }
     let t = w.things["t"];
     assert_eq!(w.nodes[1].engine.kept_copies().len(), 2);
@@ -109,17 +109,17 @@ fn a_copy_dropped_by_its_user() {
 fn a_copy_lasts_as_long_as_a_way_to_it() {
     for (of_the_actor, keeps) in [(None, true), (Some(true), true), (Some(false), false)] {
         let mut w = read_by("G");
-        w.removes_saying("t", "G", Some(true));
+        w.revokes_saying("t", "G", Some(true));
         assert!(w.reads(1, "t").is_some());
         if of_the_actor.is_some() {
-            w.removes_saying("G", "#1", of_the_actor);
+            w.revokes_saying("G", "#1", of_the_actor);
         }
         assert_eq!((w.reads(1, "t").is_some(), w.device_has(1, "the first value")), (keeps, keeps), "{of_the_actor:?}");
     }
-    // lost with the actor, it goes or stays as the actor's removal says
+    // lost with the actor, it goes or stays as the actor's revoke says
     for says in [true, false] {
         let mut w = read_by("G");
-        w.removes_saying("G", "#1", Some(says));
+        w.revokes_saying("G", "#1", Some(says));
         assert_eq!((w.reads(1, "t").is_some(), w.device_has(1, "the first value")), (says, says));
     }
 }
@@ -135,7 +135,7 @@ fn a_copy_ages() {
     m.expires(t, &REG, Time(now + 3 * HOUR)).unwrap();
     w.nodes[0].engine.commit(m).unwrap();
     w.tell();
-    w.removes_saying("t", "#1", Some(true));
+    w.revokes_saying("t", "#1", Some(true));
     assert_eq!(w.nodes[1].engine.keys_stand(&t).1, 0);
     assert_eq!(w.reads(1, "t").as_deref(), Some("a brief value"));
     w.nodes.iter_mut().for_each(|p| { p.clock.advance(4 * HOUR); p.tick().unwrap(); });

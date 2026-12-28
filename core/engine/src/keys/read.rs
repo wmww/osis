@@ -578,7 +578,7 @@ impl State {
 
     /// What a role commit on `t` of head `head`, sealing to the things `to`, names of others (spec/commits.md §2 Held
     /// beside): of each thing that reads `t`, directly or through others, the role commits held that nothing named reaches.
-    /// Invariant: so whoever holds a seal holds every removal its writer knew of below it, and seals to no key made
+    /// Invariant: so whoever holds a seal holds every revoke its writer knew of below it, and seals to no key made
     /// before one. And what is named once is reached from then on, so names grow with the role commits of who reads,
     /// not with rotations.
     pub(crate) fn names_below(&self, t: &Tid, head: &RoleHead, to: &[Tid]) -> Vec<CommitId> {

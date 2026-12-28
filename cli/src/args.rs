@@ -129,7 +129,7 @@ pub struct ListArgs {
 /// How a role is taken away.
 #[derive(Args, Debug, Clone, Default)]
 pub struct SetRoleFlags {
-    /// On a removal: the removed actor's nodes retain a read-only copy (true) or erase it (false); default: the thing's (`retention^.0`, field retain)
+    /// On a revoke: the revoked actor's nodes retain a read-only copy (true) or erase it (false); default: the thing's (`retention^.0`, field retain)
     #[arg(long = "retain-copy", value_name = "BOOL")]
     pub retain_copy: Option<bool>,
 }
@@ -296,8 +296,8 @@ pub enum Cmd {
         #[arg(long, value_name = "WHAT")]
         reads: Option<String>,
     },
-    /// Make ACTOR's role on T this one: sync, read, write, admin, or none to remove. A role waits as
-    /// `grant` does; a removal waits for nothing
+    /// Make ACTOR's role on T this one: sync, read, write, admin, or none to revoke. A role waits as
+    /// `grant` does; a revoke waits for nothing
     SetRole {
         t: String,
         actor: String,
@@ -308,7 +308,7 @@ pub enum Cmd {
         #[arg(long = "leave-adminless")]
         leave_adminless: bool,
     },
-    /// Remove this account's own grant on T, or with --actor that of a thing this node is an
+    /// Revoke this account's own grant on T, or with --actor that of a thing this node is an
     /// admin of (no catching up)
     Leave {
         t: String,
@@ -318,7 +318,7 @@ pub enum Cmd {
         #[arg(long = "leave-adminless")]
         leave_adminless: bool,
     },
-    /// List this node's read-only copies of what it was removed from, or erase THING's
+    /// List this node's read-only copies of what it was revoked from, or erase THING's
     Retained {
         #[arg(long, value_name = "THING")]
         drop: Option<String>,
@@ -329,7 +329,7 @@ pub enum Cmd {
     /// Contacts: accounts that read each other's profile by a link, so each may grant the other
     #[command(subcommand)]
     Contact(ContactCmd),
-    /// Forks: people who removed each other, and whose removal counts here
+    /// Forks: people who revoked each other, and whose revoke counts here
     #[command(subcommand)]
     Forks(ForkCmd),
     /// Sync connections up, then how each thing's sync stands
@@ -428,9 +428,9 @@ pub struct OpArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum ForkCmd {
-    /// List the removals in each: `FORK COMMIT THING AUTHOR ACTOR|- [stands]`, then how many were left out
+    /// List the revokes in each: `FORK COMMIT THING AUTHOR ACTOR|- [stands]`, then how many were left out
     Ls,
-    /// Make a removal count: its commit and whom it removed (none: it closed the thing). The one of yourself, against one this node made: you are out, at every node
+    /// Make a revoke count: its commit and whom it revoked (none: it closed the thing). The one of yourself, against one this node made: you are out, at every node
     Choose { commit: String, actor: Option<String> },
 }
 
@@ -446,10 +446,10 @@ pub enum PairCmd {
 pub enum NodeCmd {
     /// List them: `NODE ROLE`
     Ls,
-    /// Remove a node from this account, listing the links it can still use
-    Rm {
+    /// Revoke a node from this account, listing the links it can still use
+    Revoke {
         // its own id: `node` is the global `--node`'s, whose value this would become
-        #[arg(id = "removed_node", value_name = "NODE")]
+        #[arg(id = "revoked_node", value_name = "NODE")]
         node: String,
         #[command(flatten)]
         d: SetRoleFlags,

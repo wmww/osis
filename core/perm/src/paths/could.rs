@@ -13,7 +13,7 @@ use crate::types::WriteId;
 use osis_base::{Actor, Role, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Per grant a part rests on by its path, and what it needs of the one a self-removal lowers.
+/// Per grant a part rests on by its path, and what it needs of the one a self-revoke lowers.
 struct Asks<'a> {
     hops: &'a [(Actor, Tid)],
     need: Need,

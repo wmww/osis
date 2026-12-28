@@ -51,10 +51,10 @@ fn a_request_holds_each_class_of_its_named_deltas_alone() {
     assert_eq!((right(&w, &all(&w, &[]), by_w), right(&w, &all(&w, &[]), by_b)), (Right { admin: false, write: true }, BOTH));
 }
 
-// spec/history.md §2 Holding a role: a removed author's backdated request by whole aspect, and its
-// backdated destruction, hold nothing, trusted or not; listed by the removal they hold admin.
+// spec/history.md §2 Holding a role: a revoked author's backdated request by whole aspect, and its
+// backdated destruction, hold nothing, trusted or not; listed by the revoke they hold admin.
 #[test]
-fn a_removed_authors_backdated_request_or_destruction_takes_nothing() {
+fn a_revoked_authors_backdated_request_or_destruction_takes_nothing() {
     for names in [Names::Aspect, Names::Destroy] {
         let mut w = base();
         w.content(H, 2, &[A], T1);
@@ -69,9 +69,9 @@ fn a_removed_authors_backdated_request_or_destruction_takes_nothing() {
 }
 
 // spec/history.md §11 Destruction: a destruction is judged as any request: Z, admin of T1 by
-// H's direct grant (or of A), destroys T1 at 4; H's removal of Z from that grant at 6, listing
+// H's direct grant (or of A), destroys T1 at 4; H's revoke of Z from that grant at 6, listing
 // nothing, takes its right, as it would from a hostile party's backdated destruction made after the
-// removal (one held set); listed by the removal it stands.
+// revoke (one held set); listed by the revoke it stands.
 #[test]
 fn a_destruction_falls_with_a_later_cut_as_any_request() {
     for on_thing in [true, false] {
@@ -90,12 +90,12 @@ fn a_destruction_falls_with_a_later_cut_as_any_request() {
     }
 }
 
-// spec/validity.md §2.4: Own cover: an own cover stands while the removal naming it
-// applies: H forgot X's write under its own cover S and its removal of X names S; B later removes
-// H listing the removal but not S. X's write shows at H by S's copy; B listing nothing, H's removal
+// spec/validity.md §2.4: Own cover: an own cover stands while the revoke naming it
+// applies: H forgot X's write under its own cover S and its revoke of X names S; B later revokes
+// H listing the revoke but not S. X's write shows at H by S's copy; B listing nothing, H's revoke
 // falls and S with it.
 #[test]
-fn an_own_cover_stands_while_its_removal_applies() {
+fn an_own_cover_stands_while_its_revoke_applies() {
     for listed in [true, false] {
         let mut w = base();
         let x = w.content(X, 2, &[A], T1);
@@ -110,10 +110,10 @@ fn an_own_cover_stands_while_its_removal_applies() {
 }
 
 // spec/validity.md §2.4: Own cover, "a lowering R the timeline applies as an explicit write": an
-// own cover stands while its removal applies, whatever that removal takes from its grant here: a
-// node holding H's removal of X but not H's grant of X reads H's own cover as H does.
+// own cover stands while its revoke applies, whatever that revoke takes from its grant here: a
+// node holding H's revoke of X but not H's grant of X reads H's own cover as H does.
 #[test]
-fn an_own_cover_stands_while_its_removal_applies_whatever_it_takes_here() {
+fn an_own_cover_stands_while_its_revoke_applies_whatever_it_takes_here() {
     let mut w = base();
     let x = w.content(X, 2, &[A], T1);
     let s = w.push(H, 5, &[A], T1, Kind::Cover { carries: Set::from([x]) });
@@ -129,7 +129,7 @@ fn an_own_cover_stands_while_its_removal_applies_whatever_it_takes_here() {
 
 // spec/validity.md §2.4: Own cover, "every hop of its path gave the role S needs just
 // before S's key": an own cover whose path gave its writer no role just before it stands by
-// nothing: Z, granted admin on A only after writing it, lists it in its removal of B.
+// nothing: Z, granted admin on A only after writing it, lists it in its revoke of B.
 #[test]
 fn an_own_cover_whose_path_gave_no_role_stands_by_nothing() {
     let mut w = base();
@@ -141,7 +141,7 @@ fn an_own_cover_whose_path_gave_no_role_stands_by_nothing() {
     assert!(!shows(&w, &all(&w, &[r]), s));
 }
 
-// spec/history.md §2, spec/validity.md §1.7: a request the removal does not name is kept by the word of one who holds the role: an
+// spec/history.md §2, spec/validity.md §1.7: a request the revoke does not name is kept by the word of one who holds the role: an
 // admin's keeps both rights, a writer's the writer's.
 #[test]
 fn a_request_is_kept_by_a_vouch_as_far_as_its_writer_could() {
@@ -172,7 +172,7 @@ fn a_destruction_by_a_writer_takes_nothing() {
     assert_eq!(right(&w, &all(&w, &[]), by_b), ADMIN);
 }
 
-// spec/validity.md §1.4 Strikes: each removal asks for itself: one dated between a request and a removal that does not
+// spec/validity.md §1.4 Strikes: each revoke asks for itself: one dated between a request and a revoke that does not
 // list it, and listing it, gives it no right back.
 #[test]
 fn a_backdated_cut_listing_a_request_answers_no_later_one() {
@@ -188,8 +188,8 @@ fn a_backdated_cut_listing_a_request_answers_no_later_one() {
 }
 
 // spec/validity.md §2.4: Own cover, "signed as the thing S is signed as": an own cover stands only by
-// its own writer's lowering: B's removal of X lists H's own cover, H lists nothing of it, and B's
-// later removal of H (listing H's grants, not the cover) cuts it: it falls, and X's write it
+// its own writer's lowering: B's revoke of X lists H's own cover, H lists nothing of it, and B's
+// later revoke of H (listing H's grants, not the cover) cuts it: it falls, and X's write it
 // carried with it.
 #[test]
 fn an_own_cover_stands_only_by_its_writers_lowering() {

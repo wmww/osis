@@ -7,7 +7,7 @@ use super::{agree, agree_all, may_grant_world, paired, rows};
 use roles_model::paths::*;
 use roles_model::Role::{Admin, None as Gone, Read, Write};
 
-// ---- Descent, self-removal by path end ----
+// ---- Descent, self-revoke by path end ----
 
 #[test]
 fn descent_and_leaves() {
@@ -20,9 +20,9 @@ fn descent_and_leaves() {
             let low = w.grant(H, 5, &[A], D1, T1, Gone, &[]);
             (w, vec![vec![], vec![low]])
         }),
-        // spec/permissions.md §1.4 Direct mark: H takes admin on T1 (its direct grant, by [A]) and removes A's
+        // spec/permissions.md §1.4 Direct mark: H takes admin on T1 (its direct grant, by [A]) and revokes A's
         // record grant on T1 by the descent []: later content and grants by H stated along the descent or
-        // through [A] rest on the removed record grant and apply nowhere; marking the hop H to T1 direct
+        // through [A] rest on the revoked record grant and apply nowhere; marking the hop H to T1 direct
         // (H's own grant), they apply, as in the model.
         ("a_detached_things_owner_writes_it_only_by_a_marked_direct_hop", || {
             let mut w = account();
@@ -62,8 +62,8 @@ fn descent_and_leaves() {
             (w, vec![vec![]])
         }),
         // The hostile party with the far ancestor's key (spec/permissions.md §1.4 Path, Direct mark): backdated marked writes
-        // fall with the removal of H's direct grant, trusted or not.
-        ("a_removed_far_ancestors_backdated_marked_writes_fall", || {
+        // fall with the revoke of H's direct grant, trusted or not.
+        ("a_revoked_far_ancestors_backdated_marked_writes_fall", || {
             let mut w = account();
             let gh = w.push(H, 1, &[A], T1, Kind::set(H, Admin));
             let gb = w.push(H, 1, &[A], T1, Kind::set(B, Admin));
@@ -74,8 +74,8 @@ fn descent_and_leaves() {
             w.push(H, 4, &[], T1, Kind::set(N5, Admin));
             (w, vec![vec![], vec![r]])
         }),
-        // spec/validity.md §1.4: a lowering of h strikes a self-removal of h it does not name (control `-leave`).
-        ("a_backdated_leave_undoes_nothing_the_removed_node_made", || {
+        // spec/validity.md §1.4: a lowering of h strikes a self-revoke of h it does not name (control `-leave`).
+        ("a_backdated_leave_undoes_nothing_the_revoked_node_made", || {
             let (mut w, _, gb) = paired();
             let down = w.grant(X, 3, &[], A, B, Write, &[gb]);
             let g5 = w.grant(X, 3, &[], A, N5, Admin, &[]);
@@ -83,7 +83,7 @@ fn descent_and_leaves() {
             w.grant(X, 2, &[], A, X, Gone, &[]);
             (w, vec![vec![r], vec![]])
         }),
-        // spec/validity.md §1.4: a lowering strikes every self-removal of its grant it does not name,
+        // spec/validity.md §1.4: a lowering strikes every self-revoke of its grant it does not name,
         // whatever the leave needs (control `-leave-by-need`).
         ("a_lowered_partys_backdated_leave_undoes_nothing_listed", || {
             let mut w = account();
@@ -95,7 +95,7 @@ fn descent_and_leaves() {
             w.grant(X, 2, &[], A, X, Read, &[]);
             (w, vec![vec![], vec![r]])
         }),
-        ("a_actor_raises_no_fork_by_a_part_past_its_withheld_leave", || {
+        ("an_actor_raises_no_fork_by_a_part_past_its_withheld_leave", || {
             let mut w = account();
             w.grant(H, 1, &[], A, X, Read, &[]);
             let junk = w.grant(X, 3, &[], A, Z, Admin, &[]);
@@ -104,8 +104,8 @@ fn descent_and_leaves() {
             (w, vec![vec![], vec![r]])
         }),
         // A lowered party's backdated leave, then its honest leave after the lowering, then a
-        // removal listing neither.
-        ("a_lowered_then_removed_partys_leaves_undo_nothing_listed", || {
+        // revoke listing neither.
+        ("a_lowered_then_revoked_partys_leaves_undo_nothing_listed", || {
             let (mut w, ..) = paired();
             let g5 = w.grant(H, 1, &[], A, N5, Admin, &[]);
             let out = w.grant(X, 3, &[], A, N5, Gone, &[g5]);
@@ -126,7 +126,7 @@ fn descent_and_leaves() {
             w.grant(X, 2, &[A2], T1, A2, Gone, &[]);
             (w, vec![vec![], vec![r]])
         }),
-        // Leaves after a fork: X removes H, H removes X unseen, then each leaves (agreement only).
+        // Leaves after a fork: X revokes H, H revokes X unseen, then each leaves (agreement only).
         ("a_leave_after_a_fork", || {
             let (mut w, gx, gb) = paired();
             let xh = w.grant(X, 5, &[], A, H, Gone, &[gx, gb]);
@@ -135,14 +135,14 @@ fn descent_and_leaves() {
             w.grant(H, 8, &[], A, H, Read, &[]);
             (w, vec![vec![], vec![xh], vec![hx]])
         }),
-        ("a_backdated_leave_shields_nothing_from_the_removal", || {
+        ("a_backdated_leave_shields_nothing_from_the_revoke", || {
             let (mut w, ..) = paired();
             w.grant(X, 4, &[], A, Z, Admin, &[]);
             w.grant(X, 5, &[], A, X, Gone, &[]);
             let r = w.grant(H, 6, &[], A, X, Gone, &[]);
             (w, vec![vec![r], vec![]])
         }),
-        ("a_actor_things_leave_is_put_in_question_by_a_removal_of_its_grant", || {
+        ("an_actor_things_leave_is_put_in_question_by_a_revoke_of_its_grant", || {
             let mut w = account();
             w.grant(H, 1, &[], A, X, Admin, &[]);
             w.grant(H, 1, &[], A, B, Admin, &[]);
@@ -174,9 +174,9 @@ fn a_marked_final_hop_is_the_last_grant() {
     agree_all(&w, &[]);
 }
 
-// Two routes, two claims (spec/permissions.md §1.4 Path, Direct mark): a remover takes both, as the model.
+// Two routes, two claims (spec/permissions.md §1.4 Path, Direct mark): a revoker takes both, as the model.
 #[test]
-fn a_party_with_both_routes_is_cut_off_by_removing_both() {
+fn a_party_with_both_routes_is_cut_off_by_revoking_both() {
     for listed in [true, false] {
         let mut w = account();
         let gh = w.push(H, 1, &[A], T1, Kind::set(H, Admin));
@@ -193,7 +193,7 @@ fn a_party_with_both_routes_is_cut_off_by_removing_both() {
     }
 }
 
-// A self-removal rewriting its actor's own admin unchanged gives nothing: B's removal of H, taking H's grant of B, falls.
+// A self-revoke rewriting its actor's own admin unchanged gives nothing: B's revoke of H, taking H's grant of B, falls.
 #[test]
 fn a_self_rewrite_keeps_no_admin_its_grant_lost() {
     for rewrite in [false, true] {
@@ -211,9 +211,9 @@ fn a_self_rewrite_keeps_no_admin_its_grant_lost() {
 }
 
 // A grant along a marked direct hop of a
-// detached thing, under a removal listing other writes, and the grant or not.
+// detached thing, under a revoke listing other writes, and the grant or not.
 #[test]
-fn a_marked_hop_under_a_removal_with_a_list() {
+fn a_marked_hop_under_a_revoke_with_a_list() {
     for (marked, listed) in [(true, true), (true, false), (false, true)] {
         let mut w = account();
         let gs: Vec<Id> = [H, B, N5].iter().map(|&h| w.push(H, 1, &[A], T1, Kind::set(h, Admin))).collect();
@@ -228,10 +228,10 @@ fn a_marked_hop_under_a_removal_with_a_list() {
     }
 }
 
-// spec/permissions.md §2.3: a self-removal (a path ending at the actor) audits nothing and raises
+// spec/permissions.md §2.3: a self-revoke (a path ending at the actor) audits nothing and raises
 // nothing.
 #[test]
-fn a_self_removal_by_path_end_audits_nothing() {
+fn a_self_revoke_by_path_end_audits_nothing() {
     let (mut w, ..) = paired();
     w.grant(B, 2, &[], A, N5, Admin, &[]);
     w.grant(B, 3, &[], A, B, Gone, &[]);
@@ -262,11 +262,11 @@ fn a_self_lowering_is_put_in_question_like_a_leave() {
     agree_all(&w, &[]);
 }
 
-// ---- Mutual removal ----
+// ---- Mutual revoke ----
 
-// Two admins removing each other, at every held subset and trust.
+// Two admins revoking each other, at every held subset and trust.
 #[test]
-fn two_nodes_removing_each_other_never_leave_no_admin() {
+fn two_nodes_revoking_each_other_never_leave_no_admin() {
     let mut w = account();
     let gx = w.grant(H, 1, &[], A, X, Admin, &[]);
     let rh = w.grant(H, 6, &[], A, X, Gone, &[]);
@@ -280,7 +280,7 @@ fn two_nodes_removing_each_other_never_leave_no_admin() {
 }
 
 #[test]
-fn a_removed_admins_lowering_after_the_removal_holds_nothing() {
+fn a_revoked_admins_lowering_after_the_revoke_holds_nothing() {
     for by_z in [false, true] {
         let mut w = minted_by(M);
         let gh = w.grant(M, 1, &[], A, H, Admin, &[]);
@@ -310,7 +310,7 @@ fn a_removed_admins_lowering_after_the_removal_holds_nothing() {
 
 // spec/validity.md §1.7: nothing is exempt from a lowering's list.
 #[test]
-fn nothing_through_the_removed_grant_is_exempt() {
+fn nothing_through_the_revoked_grant_is_exempt() {
     let (mut w, ..) = paired();
     w.grant(X, 2, &[], A, Z, Admin, &[]);
     w.grant(Z, 3, &[], A, H, Admin, &[]);
@@ -320,7 +320,7 @@ fn nothing_through_the_removed_grant_is_exempt() {
 }
 
 #[test]
-fn a_removal_of_two_hops_holds_against_a_lowering_above_its_author() {
+fn a_revoke_of_two_hops_holds_against_a_lowering_above_its_author() {
     let (mut w, ..) = paired();
     w.grant(K, 1, &[], A2, X, Admin, &[]);
     let gs = w.grant(B, 2, &[A], T1, A2, Admin, &[]);
@@ -389,7 +389,7 @@ fn may_grant_grants() {
             (w, vec![vec![]])
         }),
         // spec/validity.md §1.4: a lowering falls in role or flag (control `-admin-falls`).
-        ("a_may_grant_grant_by_a_removed_writer_falls_unless_listed", || {
+        ("a_may_grant_grant_by_a_revoked_writer_falls_unless_listed", || {
             let mut w = may_grant_world();
             let z = w.push(X, 3, &[A2, GU], T1, Kind::set(Z, Read));
             w.push(X, 4, &[A2, GU], T1, Kind::set(N6, Read));
@@ -399,9 +399,9 @@ fn may_grant_grants() {
     ]);
 }
 
-// spec/permissions.md §2.3 (Self-revoke): it lowers in every component; a removal always lowers.
+// spec/permissions.md §2.3 (Self-revoke): it lowers in every component; a revoke always lowers.
 #[test]
-fn a_self_removal_lowers_in_every_component() {
+fn a_self_revoke_lowers_in_every_component() {
     for k in [Kind::set(Z, Gone), Kind::set(Z, Read).may_grant(), Kind::set(Z, Read)] {
         let mut w = may_grant_world();
         w.push(X, 2, &[A2, GU], T1, Kind::set(Z, Read));
@@ -454,7 +454,7 @@ fn a_flag_kept_below_the_granted_role_keeps_the_grants_it_still_covers() {
 
 // spec/validity.md §1.2: a commit's lowerings are judged each by itself.
 #[test]
-fn a_commits_removals_of_its_two_grounds_are_judged_apart() {
+fn a_commits_revokes_of_its_two_grounds_are_judged_apart() {
     let mut w = account();
     w.grant(H, 1, &[], A, B, Admin, &[]);
     w.grant(H, 1, &[], A, N5, Admin, &[]);
@@ -520,7 +520,7 @@ fn a_link_redemption_grants_once_and_ends_the_link() {
 }
 
 // spec/links.md §1 Single use: a single-use link redeemed twice, the sharer listing what it saw, at nodes
-// trusting nothing and trusting the removal.
+// trusting nothing and trusting the revoke.
 #[test]
 fn a_single_use_link_redeemed_twice_stays_with_the_redemption_the_sharer_listed() {
     // (the unseen redeemer's ts, the seen redeemer's ts, the sharer lists the unseen one's too, single use)

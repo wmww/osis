@@ -151,7 +151,7 @@ impl KeyWriter<'_> {
     ///
     /// Invariant: a key is carried at none of a higher floor, and at none whose reading does not apply
     /// the ends it rests on. Whoever opens the key at which it stands opens the entry, an actor granted
-    /// without history and one the other side of a fork removed among them.
+    /// without history and one the other side of a fork revoked among them.
     fn history(&mut self, out: &mut Made, at: &KeyId, floor: u64, earlier: &BTreeSet<KeyId>) -> Result<(), Error> {
         let held = self.held();
         let key = self.ring.key(&self.thing, at).cloned().ok_or(Error::Unable("history at a key not held"))?;

@@ -73,8 +73,8 @@ pub struct Log {
     pub things: Vec<(Tid, usize)>,
     /// Per thing, each node's role as its admin last set it.
     pub roles: BTreeMap<Tid, BTreeMap<usize, Role>>,
-    /// Per thing, the nodes removed from it or lowered to sync (none since granted read again).
-    pub removed: BTreeMap<Tid, BTreeSet<usize>>,
+    /// Per thing, the nodes revoked from it or lowered to sync (none since granted read again).
+    pub revoked: BTreeMap<Tid, BTreeSet<usize>>,
     /// Values written: (thing, aspect, value) -> the writing node.
     pub writes: BTreeMap<(Tid, usize, i64), usize>,
     /// Values a later write by a node reading them replaced or removed, that write standing: read
@@ -82,17 +82,17 @@ pub struct Log {
     pub superseded: BTreeSet<(Tid, usize, i64)>,
     /// Writes and clears (thing, aspect, the value read before, whether a write, writer) not yet
     /// known to stand: one stands once a quiet passes with its writer still a writer (the admin
-    /// then holds it, and a removal keeps what the remover received); one whose writer is removed
+    /// then holds it, and a revoke keeps what the revoker received); one whose writer is revoked
     /// first may be undone (spec/validity.md §1.7 Words), so it supersedes nothing. Nor does one whose writer
-    /// was told since that it lost access, more often than when it wrote (last, `losses`), as of a removal whose
+    /// was told since that it lost access, more often than when it wrote (last, `losses`), as of a revoke whose
     /// new grant came after it, or that a write of its own fell: none comes back (spec/validity.md §2.3).
     pending: Vec<(Tid, usize, Option<i64>, bool, usize, u64)>,
     /// Aspects a standing write set: read as some value by every reader unless cleared.
     pub stood: BTreeSet<(Tid, usize)>,
     /// Aspects any node cleared, its clear standing or not.
     pub cleared: BTreeSet<(Tid, usize)>,
-    /// Values written after a removal from the thing by a node holding it then: the removed never read them.
-    pub after_removal: BTreeMap<(Tid, usize, i64), BTreeSet<usize>>,
+    /// Values written after a revoke from the thing by a node holding it then: the revoked never read them.
+    pub after_revoke: BTreeMap<(Tid, usize, i64), BTreeSet<usize>>,
     /// Removals each node has received (by a quiet with it online, or its own).
     pub known: BTreeMap<usize, BTreeSet<(Tid, usize)>>,
     /// Contacts (i, j): node `j` can dial node `i` (`contact`).
@@ -106,21 +106,21 @@ pub struct Log {
     pub held: BTreeSet<(Tid, usize)>,
     /// Durable writes failed in a run, each closing its node (`run_failing`).
     pub failed_writes: usize,
-    /// Forks (`fork`): per thing, the two admins that removed each other, neither having seen
-    /// the other's removal. A forked thing's roles change no more.
+    /// Forks (`fork`): per thing, the two admins that revoked each other, neither having seen
+    /// the other's revoke. A forked thing's roles change no more.
     pub forks: BTreeMap<Tid, (usize, usize)>,
     /// Per forked thing, each node's side as the world chose it (`quiet`): the fork party whose
-    /// removal of the other counts there. Each party stands with itself.
+    /// revoke of the other counts there. Each party stands with itself.
     pub sides: BTreeMap<Tid, BTreeMap<usize, usize>>,
     /// Values written on a forked thing by a node on a side (a party, or a node put on one), and
     /// that side: read by no node on the other side.
     pub fork_writes: BTreeMap<(Tid, usize, i64), usize>,
-    /// Per (forked thing, party), the nodes removed from it whose removal that party had not
-    /// received when it removed the other: dropped on its side (spec/validity.md §1.4),
+    /// Per (forked thing, party), the nodes revoked from it whose revoke that party had not
+    /// received when it revoked the other: dropped on its side (spec/validity.md §1.4),
     /// so they hold their roles there.
     pub void: BTreeMap<(Tid, usize), BTreeSet<usize>>,
     /// Per (forked thing, party), the readers the other party granted read whose grant that party
-    /// had not received when it removed the other: dropped on its side (spec/validity.md §1.4),
+    /// had not received when it revoked the other: dropped on its side (spec/validity.md §1.4),
     /// so they read nothing there until it grants them read.
     pub dropped: BTreeMap<(Tid, usize), BTreeSet<usize>>,
     /// (thing, node): the node that last granted it its role, and that grant's number.
@@ -128,16 +128,16 @@ pub struct Log {
     /// Grants each node has received (by a quiet reaching it on the thing), by number.
     pub heard: BTreeMap<usize, BTreeSet<u64>>,
     grants: u64,
-    /// (forked thing, node): removed or lowered to sync after the fork by the party named, on
+    /// (forked thing, node): revoked or lowered to sync after the fork by the party named, on
     /// that party's side alone.
-    pub side_removed: BTreeMap<(Tid, usize), usize>,
+    pub side_revoked: BTreeMap<(Tid, usize), usize>,
     /// (forked thing, node): its role changed after the fork, on one side alone.
     pub fork_changed: BTreeSet<(Tid, usize)>,
     /// (forked thing, node): the party whose side the node's user chooses when it holds the
     /// fork pending (`quiet`), the one it heard first (the driver's `Step::Fork`).
     pub answers: BTreeMap<(Tid, usize), usize>,
     /// (thing, node): the highest role the node was ever given there. A role below it now is one
-    /// lost, judged by `removed_never_held`.
+    /// lost, judged by `revoked_never_held`.
     pub peak: BTreeMap<(Tid, usize), Role>,
     next: i64,
 }
@@ -282,7 +282,7 @@ impl World {
     /// Blind stores).
     pub fn reached_on(&self, t: &Tid, j: usize, side: usize) -> bool {
         // a node lowered to sync on one side only keeps no store of the other's
-        let store = |i: usize| self.log.roles.get(t).and_then(|r| r.get(&i)).is_some_and(|r| *r < Role::Read) && !self.log.side_removed.contains_key(&(*t, i));
+        let store = |i: usize| self.log.roles.get(t).and_then(|r| r.get(&i)).is_some_and(|r| *r < Role::Read) && !self.log.side_revoked.contains_key(&(*t, i));
         let on = |i: usize| self.log.sides.get(t).and_then(|s| s.get(&i)) == Some(&side) || store(i);
         self.reach(t, side, j, on)
     }
@@ -362,7 +362,7 @@ impl World {
     }
 
     /// Every node back online and delivered until quiet: each node reached on a thing (`reached`)
-    /// then holds its removals.
+    /// then holds its revokes.
     pub fn quiet(&mut self) {
         self.release_at_idle();
         for i in 0..self.nodes.len() {
@@ -400,14 +400,14 @@ impl World {
         }
         self.log.pending = waiting;
         self.choose_sides();
-        // each node reached on a thing then holds its removals; of one made on a fork's side,
+        // each node reached on a thing then holds its revokes; of one made on a fork's side,
         // each node on that side reached there
-        let all: Vec<(Tid, usize)> = self.log.removed.iter().flat_map(|(t, s)| s.iter().map(|j| (*t, *j))).collect();
+        let all: Vec<(Tid, usize)> = self.log.revoked.iter().flat_map(|(t, s)| s.iter().map(|j| (*t, *j))).collect();
         for i in 0..self.nodes.len() {
             let got: Vec<(Tid, usize)> = all
                 .iter()
                 .copied()
-                .filter(|(t, j)| match self.log.side_removed.get(&(*t, *j)) {
+                .filter(|(t, j)| match self.log.side_revoked.get(&(*t, *j)) {
                     Some(&p) => self.log.sides[t].get(&i) == Some(&p) && self.reached_on(t, i, p),
                     None => self.reached(t, i),
                 })
@@ -418,15 +418,15 @@ impl World {
         }
     }
 
-    /// Admins `a` and `b` of `t`, cut off, remove each other: neither has seen the other's
-    /// removal, so `t` forks (spec/validity.md §5).
+    /// Admins `a` and `b` of `t`, cut off, revoke each other: neither has seen the other's
+    /// revoke, so `t` forks (spec/validity.md §5).
     pub fn fork(&mut self, t: Tid, a: usize, b: usize) -> osis::Result<()> {
         self.online(a, false);
         self.online(b, false);
-        // a removal (or lowering) of the other party's that a party still reads as a reader: its
-        // own removal of that party does not list it, so its side drops it (`void`); a grant by
+        // a revoke (or lowering) of the other party's that a party still reads as a reader: its
+        // own revoke of that party does not list it, so its side drops it (`void`); a grant by
         // the other party it has not received neither, so its side drops that too (`dropped`). One it has received may
-        // give no role there yet, the grantee not known for an actor before its permissions unit comes: its removal
+        // give no role there yet, the grantee not known for an actor before its permissions unit comes: its revoke
         // lists that one, and its side keeps it
         let writes = |w: &World, p: usize, j: usize| -> BTreeSet<_> {
             let who = osis::Actor::Thing(w.party(j));
@@ -435,11 +435,11 @@ impl World {
         let mut drops = Vec::new();
         for (p, q) in [(a, b), (b, a)] {
             let holders: BTreeSet<Tid> = self.db(p).actors(t)?.into_iter().filter(|h| h.role >= Role::Read).filter_map(|h| h.actor.thing()).collect();
-            let unheard: BTreeSet<usize> = self.log.removed.get(&t).into_iter().flatten().copied().filter(|j| holders.contains(&self.party(*j))).collect();
+            let unheard: BTreeSet<usize> = self.log.revoked.get(&t).into_iter().flatten().copied().filter(|j| holders.contains(&self.party(*j))).collect();
             let unseen: BTreeSet<usize> = self.readers(&t).into_iter().filter(|j| ![a, b].contains(j) && !holders.contains(&self.party(*j)) && self.log.granter.get(&(t, *j)).is_some_and(|g| g.0 == q) && !writes(self, q, *j).is_subset(&writes(self, p, *j))).collect();
             // read off the party's own roster: one the log has it receiving cannot be void or unseen
             let known = self.log.known.get(&p);
-            assert!(unheard.iter().all(|j| !known.is_some_and(|k| k.contains(&(t, *j)))), "node {p} holds a removal from {t} of {unheard:?} yet reads it a holder");
+            assert!(unheard.iter().all(|j| !known.is_some_and(|k| k.contains(&(t, *j)))), "node {p} holds a revoke from {t} of {unheard:?} yet reads it a holder");
             let heard = self.log.heard.get(&p);
             assert!(unseen.iter().all(|j| !heard.is_some_and(|h| h.contains(&self.log.granter[&(t, *j)].1))), "node {p} received the grants on {t} of {unseen:?} yet reads them no holders");
             // a reader on the party's side whose keys it lacks its rotation seals nothing to it, until a
@@ -461,7 +461,7 @@ impl World {
         for (p, unheard, unseen) in drops {
             // a reader dropped on that side lost read there, and is told so
             for &j in &unseen {
-                self.removed_from(j, t);
+                self.revoked_from(j, t);
             }
             self.log.void.insert((t, p), unheard);
             self.log.dropped.insert((t, p), unseen);
@@ -490,7 +490,7 @@ impl World {
         }
     }
 
-    /// The fork party of `t` (`a` or `b`) whose removal counts at node `j`, as `j` lists the fork
+    /// The fork party of `t` (`a` or `b`) whose revoke counts at node `j`, as `j` lists the fork
     /// (none: it holds no such fork, or holds it pending).
     fn side_of(&self, j: usize, t: Tid, a: usize, b: usize) -> Option<usize> {
         let (pa, pb) = (self.party(a), self.party(b));
@@ -504,7 +504,7 @@ impl World {
         let (a, b) = self.log.forks[&t];
         let (forks, _) = self.db(j).forks().unwrap();
         let other = self.party(if side == a { b } else { a });
-        let f = forks.into_iter().flatten().find(|f| f.thing == t && f.author == self.party(side) && f.actor == Some(other.into())).expect("a removal of the fork");
+        let f = forks.into_iter().flatten().find(|f| f.thing == t && f.author == self.party(side) && f.actor == Some(other.into())).expect("a revoke of the fork");
         self.db(j).choose_side(f.commit, f.actor).unwrap();
         assert_eq!(self.side_of(j, t, a, b), Some(side));
         self.log.sides.get_mut(&t).unwrap().insert(j, side);
@@ -528,7 +528,7 @@ impl World {
     }
 
     /// Node `i` may be told it is stranded where it was cut off, or one who made the key it lacks was: a peer
-    /// passing a removal on shows it without its seals, and they come from who holds the key
+    /// passing a revoke on shows it without its seals, and they come from who holds the key
     /// (spec/sync-status.md §4).
     fn may_strand(&self, i: usize) {
         let (me, off) = (self.party(i), self.off.clone());
@@ -683,9 +683,9 @@ impl World {
     pub fn grant(&mut self, i: usize, t: Tid, j: usize, role: Role, o: GrantOpts) -> osis::Result<()> {
         self.granting(i, t, j, role, o)?;
         self.given(i, t, j, role);
-        self.log.removed.entry(t).or_default().remove(&j);
+        self.log.revoked.entry(t).or_default().remove(&j);
         // granted again: what came between is its to read (`Reads::Kept`)
-        for (x, gone) in self.log.after_removal.iter_mut() {
+        for (x, gone) in self.log.after_revoke.iter_mut() {
             if x.0 == t {
                 gone.remove(&j);
             }
@@ -716,7 +716,7 @@ impl World {
         // spec/links.md §2 Redeem: returned once joined, not once L reads t
         assert!(osis::internals::with_engine(self.db(j), |e| e.joined_link(&k)), "node {j} redeemed node {i}'s link to {t} unjoined");
         self.given(i, t, j, role);
-        self.log.removed.entry(t).or_default().remove(&j);
+        self.log.revoked.entry(t).or_default().remove(&j);
         Ok(())
     }
 
@@ -750,7 +750,7 @@ impl World {
         Ok(())
     }
 
-    /// Admin node `i` removes node `j` from `t`.
+    /// Admin node `i` revokes node `j` from `t`.
     pub fn remove(&mut self, i: usize, t: Tid, j: usize) -> osis::Result<()> {
         self.lower(i, t, j, None)
     }
@@ -758,7 +758,7 @@ impl World {
     /// Node `j` loses read on `t` (a lowering, or a chain giving it read gone): it is told so,
     /// of its writes there the lowering left out, which fall, and, left with no role, that a
     /// strong of its own names a thing it no longer holds.
-    pub fn removed_from(&self, j: usize, t: Tid) {
+    pub fn revoked_from(&self, j: usize, t: Tid) {
         self.expect(j, move |k| matches!(k, N::LostAccess(x) if x.thing.0 == t) || matches!(k, N::OwnWriteInvalid(x) if x.things.iter().any(|w| w.0 == t)));
         self.expect(j, move |k| matches!(k, N::NotHeld(x) if x.target.0 == t));
     }
@@ -767,7 +767,7 @@ impl World {
     pub fn leave(&mut self, j: usize, t: Tid) -> osis::Result<()> {
         self.db(j).leave(self.party(j), t, SetRoleOpts::default())?;
         self.log.roles.entry(t).or_default().remove(&j);
-        self.log.removed.entry(t).or_default().insert(j);
+        self.log.revoked.entry(t).or_default().insert(j);
         self.log.pending.retain(|p| (p.0, p.4) != (t, j));
         self.log.known.entry(j).or_default().insert((t, j));
         Ok(())
@@ -777,13 +777,13 @@ impl World {
     /// keeps receiving what it no longer reads).
     pub fn lower(&mut self, i: usize, t: Tid, j: usize, to: Option<Role>) -> osis::Result<()> {
         assert!(to.is_none_or(|r| r < Role::Read));
-        self.removed_from(j, t);
+        self.revoked_from(j, t);
         self.db(i).set_role(t, self.party(j), to, SetRoleOpts::default())?;
         match to {
             Some(r) => self.log.roles.entry(t).or_default().insert(j, r),
             None => self.log.roles.entry(t).or_default().remove(&j),
         };
-        self.log.removed.entry(t).or_default().insert(j);
+        self.log.revoked.entry(t).or_default().insert(j);
         self.log.pending.retain(|p| (p.0, p.4) != (t, j));
         self.log.known.entry(i).or_default().insert((t, j));
         Ok(())
@@ -898,7 +898,7 @@ impl World {
     }
 
     /// Node `i`'s write (`set`) or clear at aspect `k` of `t` replaced `before`: pending until it
-    /// stands. A write the log gives no role for (made before its writer heard of its removal) may
+    /// stands. A write the log gives no role for (made before its writer heard of its revoke) may
     /// stand or not.
     fn replaced(&mut self, i: usize, t: Tid, k: usize, before: Option<i64>, set: bool) {
         let writer = self.log.roles.get(&t).and_then(|r| r.get(&i)).is_some_and(|r| *r >= Role::Write);
@@ -923,14 +923,14 @@ impl World {
         if fork.is_some_and(|(a, b)| i != a && i != b) {
             gone.retain(|j| !party(*j));
         }
-        // a fork party knows the other's removal of it, and reads its own writes on its side
+        // a fork party knows the other's revoke of it, and reads its own writes on its side
         gone.remove(&i);
-        // a removal the writer's side dropped
+        // a revoke the writer's side dropped
         if let Some(side) = self.log.sides.get(&t).and_then(|s| s.get(&i)) {
             gone.retain(|j| !self.log.void.get(&(t, *side)).is_some_and(|v| v.contains(j)));
         }
         if !gone.is_empty() {
-            self.log.after_removal.insert((t, k, v), gone);
+            self.log.after_revoke.insert((t, k, v), gone);
         }
     }
 }
@@ -995,7 +995,7 @@ fn shown(w: &World, t: Tid) -> String {
 }
 
 // notes/test-harnesses.md (Copied worlds): a world copied mid-exchange, built fresh, goes on as it
-// does through writes, a removal (a rotation, a lost access told), a blind store, a node away and
+// does through writes, a revoke (a rotation, a lost access told), a blind store, a node away and
 // back, the clock past every redial, a restart and a power loss, and a write after the restart.
 #[test]
 fn a_copied_world_goes_on_as_its_original() {

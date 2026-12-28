@@ -79,7 +79,7 @@ fn strong(w: &mut World, i: usize, from: Option<Tid>, t: Tid, on: bool) {
     });
 }
 
-/// Node `i` lowers `holder`'s record grant on `t` to `to` (removes it at `None`), leaving `t`
+/// Node `i` lowers `holder`'s record grant on `t` to `to` (revokes it at `None`), leaving `t`
 /// adminless if so.
 fn lower_record_grant(w: &mut World, i: usize, t: Tid, holder: Tid, to: Option<Role>) {
     w.write(i, |e| e.leaving_adminless(|e| e.lower(&t, &osis_engine::flows::Lowering { actor: holder.into(), new: to.map(grant), retain: None }))).unwrap();
@@ -154,10 +154,10 @@ fn the_last_reader_lowered_to_sync_keeps_the_store_for_a_later_reader() {
 }
 
 // spec/sync-set.md §3 (Release; Stopping), spec/keys.md §12 (By its own self-revoke): as above,
-// but Alice removes the record grant while cut off from Bob, so T1's unit has no source: she still
-// keeps syncing it until Bob, back, holds the removal.
+// but Alice revokes the record grant while cut off from Bob, so T1's unit has no source: she still
+// keeps syncing it until Bob, back, holds the revoke.
 #[test]
-fn a_self_removal_made_cut_off_reaches_the_reader_once_back() {
+fn a_self_revoke_made_cut_off_reaches_the_reader_once_back() {
     let mut w = contacts();
     w.expect_lost(0);
     let (t0, t1, bob) = t0_holding_t1(&mut w, true);
@@ -173,11 +173,11 @@ fn a_self_removal_made_cut_off_reaches_the_reader_once_back() {
     w.run();
     assert_eq!(value(&mut w, 0, &t1), None, "Alice lost T1");
     let roster: Vec<osis_base::Actor> = w.engine(1).roster(&t1).into_keys().collect();
-    assert_eq!(roster, vec![osis_base::Actor::from(bob)], "Bob holds the removal");
+    assert_eq!(roster, vec![osis_base::Actor::from(bob)], "Bob holds the revoke");
 }
 
 /// Bob's node 2 mints T2 with admin T0 (`make_in`, "t2"), grants `alice` sync on it (T2 stays
-/// derived) and removes T0's record grant on it.
+/// derived) and revokes T0's record grant on it.
 fn unlinked_t2(w: &mut World, t0: Tid, alice: Tid) -> Tid {
     let t2 = make_in(w, 2, t0, "t2");
     w.told(2, t2, alice, &grant(Role::Sync)).unwrap();
@@ -187,10 +187,10 @@ fn unlinked_t2(w: &mut World, t0: Tid, alice: Tid) -> Tid {
 
 // spec/keys.md §12 (Lost: a node drops every local unit it can no longer read),
 // spec/sync.md §3: Bob's node 2 mints T0 and grants Alice read; his node 1 mints T1 with admin T0;
-// Alice holds both. Node 1 removes Alice from T0 while node 2, not yet knowing, grants her sync
+// Alice holds both. Node 1 revokes Alice from T0 while node 2, not yet knowing, grants her sync
 // on T1. Alice holds only sync on T1 and nothing on T0: she reads neither.
 #[test]
-fn a_reader_removed_as_a_sibling_grants_on_a_thing_minted_with_its_thing_reads_it_no_more() {
+fn a_reader_revoked_as_a_sibling_grants_on_a_thing_minted_with_its_thing_reads_it_no_more() {
     let mut w = siblings();
     w.expect_lost(0);
     let alice = w.node(0).account.unwrap();
@@ -318,7 +318,7 @@ fn a_thing_made_beside_its_strong_opens_once_held() {
 // what is forgotten with a released thing is fetched again once a strong in the node closure
 // reaches it again): on `three`, node 0 (admin) holds X and Y in thing 0's sync unit (T -> X,
 // T -> Y), node 1 keeps it in a blind store, node 2 writes it. Node 2, cut off, writes Y -> X and goes off
-// while node 0 removes T -> X, releases X and deletes its value at node 1. Node 2 then meets node
+// while node 0 revokes T -> X, releases X and deletes its value at node 1. Node 2 then meets node
 // 1 alone: its view still holds X, so it logs X's value there again; node 0, meeting node 1
 // alone, takes Y -> X and reads X again from the store.
 #[test]
@@ -378,9 +378,9 @@ fn refile(w: &mut World, from: usize, to: usize, s: &Unit, back: bool) {
 }
 
 // spec/sync-set.md §2 (T's keys open), spec/commits.md §4 (Outside the node closure), spec/keys.md
-// §12 (By its own self-removal), spec/sync-set.md §3 (To be waited for: a peer with no role on
-// T2 is none for that self-removal): Bob's node 1 makes T0 and grants Alice read on it; his node 2
-// mints T2 with admin T0 (its value under a key derived from T0's), grants Alice sync on T2 and removes T0's record grant. T0 holds no role on T2: no reader of T0 reads T2,
+// §12 (By its own self-revoke), spec/sync-set.md §3 (To be waited for: a peer with no role on
+// T2 is none for that self-revoke): Bob's node 1 makes T0 and grants Alice read on it; his node 2
+// mints T2 with admin T0 (its value under a key derived from T0's), grants Alice sync on T2 and revokes T0's record grant. T0 holds no role on T2: no reader of T0 reads T2,
 // its mint admin account's nodes included, and every entry under T0's unit filed again after the
 // loss by a writer of T0 (who holds them all) gives none of T2's content back.
 #[test]
@@ -388,7 +388,7 @@ fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes() {
     // in either order the entries are filed again in
     for back in [false, true] {
         let (mut w, (alice, _, t0)) = alice_reads_t0();
-        // Alice too, where she takes the grant before the removal
+        // Alice too, where she takes the grant before the revoke
         (0..3).for_each(|i| w.expect_lost(i));
         let t2 = unlinked_t2(&mut w, t0, alice);
         w.run();
@@ -407,7 +407,7 @@ fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes() {
 }
 
 // spec/permissions.md §1.3, spec/sync-set.md §2: Bob's node 1 makes T0 and grants Alice read on it; his node 2
-// mints T2 with admin T0, grants Alice sync on T2, untold, and removes T0's record grant (`to` None) or lowers it to
+// mints T2 with admin T0, grants Alice sync on T2, untold, and revokes T0's record grant (`to` None) or lowers it to
 // sync. Only then does Alice hold T0, whose unit carries T2's minting: she reads T0, and none of T2.
 fn later_reader_reads_nothing(to: Option<Role>) {
     let mut w = siblings();
@@ -503,7 +503,7 @@ fn a_reader_reads_down_a_chain_of_standing_record_grants() {
 }
 
 // spec/sync-set.md §2 (T's keys open), spec/keys.md §12 (Lost): as above, T1 of a sealed key; Bob
-// lowers T1's record grant on T2 to sync, or removes it (Alice then holds no secret of T2 by any
+// lowers T1's record grant on T2 to sync, or revokes it (Alice then holds no secret of T2 by any
 // seal: she read it by derivation alone). T0 reads T2 by no chain: Alice reads T2 no more and holds
 // none of its content, whatever T0's and T1's units carry (node 2 files them again), while
 // she reads T1 still.
@@ -610,11 +610,11 @@ fn a_thing_read_through_an_actor_not_held_is_read() {
 }
 
 // Bob grants Alice read on T0 and sync on T1 (T0 its mint admin) and tells her; she keeps T0 by a
-// weak: she reads T1 through T0, holding of T0 its role commits alone (spec/sync-set.md §2 Wanted). Away while Bob's node 2 removes her from T0 and node 1 then
+// weak: she reads T1 through T0, holding of T0 its role commits alone (spec/sync-set.md §2 Wanted). Away while Bob's node 2 revokes her from T0 and node 1 then
 // grants another holder read there (T0's records grow, so its record blob is logged anew). Back,
-// she is served T0's unit up to her removal and judges it.
+// she is served T0's unit up to her revoke and judges it.
 #[test]
-fn a_stub_holder_away_judges_its_removal_once_back() {
+fn a_stub_holder_away_judges_its_revoke_once_back() {
     let mut w = siblings();
     w.expect_lost(0);
     let t0 = make_actor(&mut w, 1, None, "v1");
@@ -649,10 +649,10 @@ fn a_stub_holder_away_judges_its_removal_once_back() {
     assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Kept), "she keeps T1 in a blind store");
 }
 
-// spec/sync-opens.md §6 Telling: as above, Alice away meanwhile, and node 1 removing K after. Back, she judges her
-// removal though another rotation followed it.
+// spec/sync-opens.md §6 Telling: as above, Alice away meanwhile, and node 1 revoking K after. Back, she judges her
+// revoke though another rotation followed it.
 #[test]
-fn a_reader_away_judges_its_removal_past_a_later_rotation() {
+fn a_reader_away_judges_its_revoke_past_a_later_rotation() {
     let mut w = siblings();
     w.expect_lost(0);
     let t0 = make(&mut w, 1, None, "v1");

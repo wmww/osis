@@ -110,8 +110,8 @@ impl Ground for Live<'_, '_> {
     fn own_has(&mut self, s: &Unit, c: &CommitId) -> bool {
         self.cx.engine.own_has(s, c)
     }
-    fn self_removals(&mut self) -> Arc<BTreeSet<CommitId>> {
-        self.cx.engine.waiting_removals()
+    fn self_revokes(&mut self) -> Arc<BTreeSet<CommitId>> {
+        self.cx.engine.waiting_revokes()
     }
     fn bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BodyId>> {
         Ok(self.cx.engine.unit_bodies(s, c).local()?.iter().map(|e| e.id()).collect())
@@ -156,8 +156,8 @@ impl Ground for Live<'_, '_> {
         let least = if self.cx.engine.role_commit(c) { Role::Sync } else { Role::Read };
         s.is_kept() || self.cx.engine.others_may(&s.tid, least)
     }
-    fn removal_done(&mut self, c: &CommitId) -> Result<()> {
-        self.cx.engine.removal_done(c).local()
+    fn revoke_done(&mut self, c: &CommitId) -> Result<()> {
+        self.cx.engine.revoke_done(c).local()
     }
     fn pass_wanted(&mut self, s: &Unit) -> Option<u64> {
         self.cx.engine.pass_wanted(s)

@@ -20,8 +20,8 @@ fn content(id: u64, at: u64, by: u32) -> Commit {
     commit(id, ms(at), by, vec![delta_on(A, &[], "doc.0", Role::Write, DeltaClass::Plain)])
 }
 
-/// Alice's A with Bob, Carol and Dave its admins, Bob removed by a list naming what he did, and n more people let in by
-/// Alice, each of whom wrote something, one in ten removed again. Trust in what stands.
+/// Alice's A with Bob, Carol and Dave its admins, Bob revoked by a list naming what he did, and n more people let in by
+/// Alice, each of whom wrote something, one in ten revoked again. Trust in what stands.
 fn team(n: u64) -> (BTreeMap<Tid, Actor>, Paths) {
     let recs = super::hand_records([(t(A), t(ALICE))]);
     let mut cs: Vec<Commit> = [BOB, CAROL, DAVE].iter().map(|&p| put(u64::from(p), 1, ALICE, p, Some(Role::Admin), None)).collect();
@@ -61,22 +61,22 @@ fn at_n_and_10n(first: &[Commit], last: &[Commit]) -> [u64; 2] {
 
 const LATE: u64 = 1 << 30;
 
-// One more act costs what it reads, whatever is held: a grant; a removal; an act that falls, a removed admin's removal of the
+// One more act costs what it reads, whatever is held: a grant; a revoke; an act that falls, a revoked admin's revoke of the
 // one all rests on among them, dated back or on, once and again; an honest act beside those.
 #[test]
 fn one_more_act_costs_what_it_reads() {
     let back = put(7, 3, BOB, ALICE, None, Some(vec![2]));
     let on = put(8, LATE, BOB, ALICE, None, Some(vec![2]));
     let grant = put(9, LATE + 1, ALICE, 60, Some(Role::Admin), None);
-    let removal = put(11, LATE + 2, ALICE, 60, None, Some(vec![]));
+    let revoke = put(11, LATE + 2, ALICE, 60, None, Some(vec![]));
     let none = put(12, LATE + 1, 1000, ALICE, None, Some(vec![]));
     let again = put(13, LATE + 3, BOB, ALICE, None, Some(vec![2]));
     let cases: [(&str, &[Commit], &[Commit]); 5] = [
-        ("a grant and its removal", &[], &[grant.clone(), removal.clone()]),
+        ("a grant and its revoke", &[], &[grant.clone(), revoke.clone()]),
         ("by a writer who may not", &[], &[none]),
-        ("a removed admin again", &[back.clone(), on.clone()], &[again]),
-        ("a grant beside what a removed admin made up", &[back.clone(), on.clone()], &[grant]),
-        ("a removal beside it", &[back, on, put(9, LATE + 1, ALICE, 60, Some(Role::Admin), None)], &[removal]),
+        ("a revoked admin again", &[back.clone(), on.clone()], &[again]),
+        ("a grant beside what a revoked admin made up", &[back.clone(), on.clone()], &[grant]),
+        ("a revoke beside it", &[back, on, put(9, LATE + 1, ALICE, 60, Some(Role::Admin), None)], &[revoke]),
     ];
     for (name, first, last) in cases {
         let [few, many] = at_n_and_10n(first, last);
@@ -85,9 +85,9 @@ fn one_more_act_costs_what_it_reads() {
     }
 }
 
-// k removals of one actor, none naming the others' acts: each costs what hangs on them.
+// k revokes of one actor, none naming the others' acts: each costs what hangs on them.
 #[test]
-fn k_removals_of_one_actor() {
+fn k_revokes_of_one_actor() {
     let cost = |k: u64| cost(&mut team(100).1, &(0..k).map(|i| put(20 + i, LATE + i, [ALICE, CAROL][i as usize % 2], DAVE, None, Some(vec![]))).collect::<Vec<_>>());
     let [few, many] = [10, 100].map(cost);
     println!("{few}, {many}");
@@ -104,7 +104,7 @@ fn what_takes_all_down_costs_one_pass() {
     out = [100u64, 1_000].map(|n| cost(&mut team(n).1, &[put(7, 6, CAROL, ALICE, None, Some(vec![3]))]));
     println!("{out:?}");
     assert!(out[1] <= 12 * out[0], "{out:?}");
-    // so does each removal by one removed that takes its own ground, beside an open fork
+    // so does each revoke by one revoked that takes its own ground, beside an open fork
     let made_up = |id| put(id, LATE + id, BOB, ALICE, None, Some(vec![]));
     out = [100u64, 1_000].map(|n| {
         let mut p = team(n).1;
@@ -119,7 +119,7 @@ fn what_takes_all_down_costs_one_pass() {
 }
 
 // What every side is owed, asked beside a fork (spec/validity.md §5.3): each grant costs what it comes from. Once of everybody,
-// n and 10n let in and removed by one side; once of the end of a chain, each let in twice by the one before.
+// n and 10n let in and revoked by one side; once of the end of a chain, each let in twice by the one before.
 #[test]
 fn who_may_hold_a_role_costs_what_it_comes_from() {
     let fork = [put(7, 200, CAROL, ALICE, None, Some(vec![2, 3, 4])), put(8, 201, ALICE, CAROL, None, Some(vec![]))];
@@ -147,9 +147,9 @@ fn who_may_hold_a_role_costs_what_it_comes_from() {
     assert!((short.1, long.1) == (1, 1) && long.0 <= 9 * short.0);
 }
 
-// A removed admin who takes from everybody tells no more sides apart: what its removals cost to read is what hangs on them.
+// A revoked admin who takes from everybody tells no more sides apart: what its revokes cost to read is what hangs on them.
 #[test]
-fn removals_of_everybody_split_nothing() {
+fn revokes_of_everybody_split_nothing() {
     let [few, many] = [100u32, 1_000].map(|n| {
         let mut p = team(u64::from(n)).1;
         p.add(&[put(7, 90, CAROL, ALICE, None, Some(vec![2, 3, 4])), put(8, 91, ALICE, CAROL, None, Some(vec![]))]);
@@ -162,11 +162,11 @@ fn removals_of_everybody_split_nothing() {
     assert!(few.1 == many.1 && many.0 <= 12 * few.0);
 }
 
-// A flood by one removed, each naming what the one it strikes was given by, so that no removal takes its own ground: once
+// A flood by one revoked, each naming what the one it strikes was given by, so that no revoke takes its own ground: once
 // a node trusts its side, a grant costs what reads the same grant, the end of a batch nothing, and listing the forks each
-// removal once beside each act that hangs on whom they strike, not once more for each other removal.
+// revoke once beside each act that hangs on whom they strike, not once more for each other revoke.
 #[test]
-fn a_flood_of_removals_by_one_removed() {
+fn a_flood_of_revokes_by_one_revoked() {
     let walked = |f: &mut dyn FnMut()| {
         let was = osis_perm::commits_walked();
         f();

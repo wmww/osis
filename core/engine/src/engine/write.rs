@@ -56,16 +56,16 @@ pub struct Mutation {
     pub(crate) purge_named: Vec<(CommitId, Tid, Ak)>,
     pub(crate) undoes: Option<CommitId>,
     pub(crate) frontier: Option<osis_perm::Frontier>,
-    /// Role flows judge their own authority (may-grant grants, self-removals).
+    /// Role flows judge their own authority (may-grant grants, self-revokes).
     pub(crate) unchecked: bool,
     /// The thing signed as where it is not the node's (commit form).
     pub(crate) author: Option<Tid>,
-    /// Map entries to reset whatever their liveness here (spec/crdt.md §5.6): an explicit removal
-    /// of a grant already removed (role flows).
+    /// Map entries to reset whatever their liveness here (spec/crdt.md §5.6): an explicit revoke
+    /// of a grant already revoked (role flows).
     pub(crate) dead_resets: BTreeMap<(Tid, Ak), Vec<(osis_crdt::Dot, Value)>>,
-    /// Map keys holding no entry to reset anyway (spec/permissions.md §2.1: a removal of a mint
+    /// Map keys holding no entry to reset anyway (spec/permissions.md §2.1: a revoke of a mint
     /// admin's record grant, stored nowhere): each gets an entry of the delta's own, at a fresh
-    /// counter, holding nothing but the reset, so the removal names its key and its creation is
+    /// counter, holding nothing but the reset, so the revoke names its key and its creation is
     /// the delta itself.
     pub(crate) fresh_resets: BTreeMap<(Tid, Ak), Vec<Value>>,
     /// Aspects whose hidden records this commit resets (`Fragment::sweep`, compaction).
@@ -81,7 +81,7 @@ pub struct Mutation {
     /// What a role commit names of its thing's others, where its flow read it (as `path`); none: what
     /// is held as it is made (`State::role_head`).
     pub(crate) head: Option<osis_commit::RoleHead>,
-    /// The actors whose removal in a role commit says retain (spec/keys.md §13 Retain).
+    /// The actors whose revoke in a role commit says retain (spec/keys.md §13 Retain).
     pub(crate) retains: Vec<Actor>,
     /// The path a role commit states, where its flow read it (a lowering by an admin its own
     /// reading has lowered: the path in the walk trusting it, `Core::trusting_path`).
@@ -258,7 +258,7 @@ impl Mutation {
         self
     }
 
-    /// Skips the plain role check (role flows judge may-grant grants and self-removals).
+    /// Skips the plain role check (role flows judge may-grant grants and self-revokes).
     pub(crate) fn unchecked(&mut self) -> &mut Self {
         self.unchecked = true;
         self
@@ -464,9 +464,9 @@ enum RoleWay {
     /// grant): the path giving may-grant at it on the thing (spec/permissions.md §2.3 Path's
     /// may-grant).
     MayGrant(Role),
-    /// A self-removal of this holder's grant (every grant write on the thing lowers that grant, and
+    /// A self-revoke of this holder's grant (every grant write on the thing lowers that grant, and
     /// it is the author's own or the one the author's admin on the thing rests on alone,
-    /// `validity::self_removal`): the path ending at the holder, giving admin on it
+    /// `validity::self_revoke`): the path ending at the holder, giving admin on it
     /// (spec/permissions.md §2.3 Self-revoke; the empty path where the holder is the author, or the
     /// key signing as it).
     Leave(Tid),
@@ -481,14 +481,14 @@ fn role_way(core: &Core, plan: &CommitPlan, t: &Tid, grants: &[(Tid, Actor, Opti
         Some(tl) => tl.edges_at(None).get(m, t).copied(),
         None => core.created(t).filter(|r| r.actor() == *m).map(|_| osis_perm::Grant::new(Role::Admin)),
     };
-    // a removal of an absent grant lowers (spec/permissions.md §2.3 Self-revoke)
+    // a revoke of an absent grant lowers (spec/permissions.md §2.3 Self-revoke)
     let lowers = on.iter().all(|(m, e)| m == h && osis_perm::types::lowers(e.as_ref(), old(m).as_ref()));
     // the key actor signing it, lowering its own grant on the thing it signs as, states no thing
     let signing = Actor::Key(plan.key.or_else(|| plan.creates.get(&node).or_else(|| core.created(&node)).and_then(|r| r.key_actor()).map(osis_base::ActorKeys::id)).unwrap_or(core.id.actor().id()));
     if lowers && *h == signing && *t == node {
         return Some(RoleWay::Leave(node));
     }
-    if let Some(m) = h.thing().filter(|m| lowers && (*m == node || crate::apply::validity::self_removal(core, &signing, t, h, plan.ts))) {
+    if let Some(m) = h.thing().filter(|m| lowers && (*m == node || crate::apply::validity::self_revoke(core, &signing, t, h, plan.ts))) {
         return Some(RoleWay::Leave(m));
     }
     let records: Records<'_> = &|x| plan.creates.get(x);
@@ -504,9 +504,9 @@ fn role_way(core: &Core, plan: &CommitPlan, t: &Tid, grants: &[(Tid, Actor, Opti
 /// author giving its role there (`role_with`, so a rotation reaches every role it rotates and an
 /// admin's grant write admin), shortest by grants as for content (`path_with`); a compaction
 /// snapshot's, the role it needs (`required_role`); a may-grant grant's, the path giving the grant's
-/// role as may-grant; a self-removal's, the path ending at the holder (`role_way`). A grant the
+/// role as may-grant; a self-revoke's, the path ending at the holder (`role_way`). A grant the
 /// author gives itself on a thing it reaches by descent states a path not ending at the author
-/// (which would make it a self-removal): the path to the thing's mint admin, then the mint admin
+/// (which would make it a self-revoke): the path to the thing's mint admin, then the mint admin
 /// (its record grant the last hop). One `Path` serves every thing a role commit writes
 /// (`Path::one_of`). `None` where no path gives what a thing needs.
 fn role_path(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(Tid, Actor, Option<osis_perm::Grant>)]) -> Result<Option<osis_commit::Path>> {

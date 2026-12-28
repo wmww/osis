@@ -94,7 +94,7 @@ fn a_key_numbered_past_its_basis() {
 }
 
 /// N, with admins #1 and #2, reads M, which #0 and #5 write and t is read by; #4 writes t and holds no more. #1 and #2
-/// removed each other: #0 heard the one and #5 the other, and each rotated M. #4 has heard nothing.
+/// revoked each other: #0 heard the one and #5 the other, and each rotated M. #4 has heard nothing.
 fn forked() -> World {
     osis_base::copying::cached("seals forked", build_forked, World::copy)
 }
@@ -108,8 +108,8 @@ fn build_forked() -> World {
     w.writes(4, "t", "old").unwrap();
     w.tell();
     let before = w.made_of("M");
-    w.removes(1, "N", "#2");
-    w.removes(2, "N", "#1");
+    w.revokes(1, "N", "#2");
+    w.revokes(2, "N", "#1");
     for others in [&[2, 5, 4][..], &[0, 1, 3, 4]] {
         w.gone = others.iter().copied().collect();
         w.tell();
@@ -120,7 +120,7 @@ fn build_forked() -> World {
 }
 
 // The fork inside: t's writer has N's permissions unit by M's, and is asked for a side. With either it counts M's key of
-// that side alone, rotates t no more than it must, and whom that side removed opens no key of t made after (the ears hear
+// that side alone, rotates t no more than it must, and whom that side revoked opens no key of t made after (the ears hear
 // to that).
 #[test]
 fn a_fork_inside_an_actor_two_down() {
@@ -200,9 +200,9 @@ fn the_lies_of_a_writer() {
 #[test]
 fn a_seal_to_a_key_that_fails() {
     let mut w = written();
-    // a writer of N once, removed since: its key could have applied, and fails
+    // a writer of N once, revoked since: its key could have applied, and fails
     w.grants(0, "N", "#3", Write);
-    w.removes(0, "N", "#3");
+    w.revokes(0, "N", "#3");
     w.note();
     [1, 2, 4].into_iter().for_each(|i| w.sync(i));
     let j = w.lies(3, "N", |_, _, _| ());
@@ -237,10 +237,10 @@ fn a_key_that_counts_again_once_its_seals_went() {
     w.given(&[("t", "#1", Admin), ("t", "#2", Admin), ("t", "#3", Read), ("t", "#4", Write), ("t", "#5", Read)]);
     let t = w.things["t"];
     w.gone.extend(0..6);
-    // #2 removes #1, which removes #3 unheard; #0, having heard neither, removes #2, so that one's removal falls
-    let ends_1 = w.aside(2, |w| w.removes(2, "t", "#1"));
-    let ends_3 = w.aside(1, |w| w.removes(1, "t", "#3"));
-    let ends_2 = w.aside(0, |w| w.removes(0, "t", "#2"));
+    // #2 revokes #1, which revokes #3 unheard; #0, having heard neither, revokes #2, so that one's revoke falls
+    let ends_1 = w.aside(2, |w| w.revokes(2, "t", "#1"));
+    let ends_3 = w.aside(1, |w| w.revokes(1, "t", "#3"));
+    let ends_2 = w.aside(0, |w| w.revokes(0, "t", "#2"));
     let k = *w.keys_at(1, "t").first().unwrap();
     for p in ends_1.iter().chain(&ends_3) {
         w.serves(4, p).unwrap();
@@ -250,7 +250,7 @@ fn a_key_that_counts_again_once_its_seals_went() {
     for p in &ends_2 {
         w.serves(4, p).unwrap();
     }
-    assert_eq!(w.role(4, "t", "#3"), None, "the removal that made it stands again");
+    assert_eq!(w.role(4, "t", "#3"), None, "the revoke that made it stands again");
     assert!(!w.keys_at(4, "t").contains(&k) && !w.nodes[4].engine.may_encrypt(&t));
     w.gone.clear();
     w.gone.insert(1);
@@ -327,7 +327,7 @@ fn seals_beside_a_grant_that_does_not_apply() {
 }
 
 // A ring of two and of three, rotated by a writer of X that holds X alone: X's new key is sealed to none whose current
-// keys one removed from X still opens, until they have moved on (§6 Left out), and all come to rest. It has
+// keys one revoked from X still opens, until they have moved on (§6 Left out), and all come to rest. It has
 // the grants of the ring by the permissions units.
 #[test]
 fn a_ring_through_a_writer_that_holds_one_thing() {
@@ -363,9 +363,9 @@ fn a_ring_through_a_writer_that_holds_one_thing() {
             assert_eq!(w.knows(1, on, &[to]), [*to], "{ring:?}: the writer of X");
             assert!(!w.nodes[1].engine.closure_holds(&w.things[on]));
         }
-        // the admin that holds X alone removes a reader and rotates; the rest of the ring hears later
+        // the admin that holds X alone revokes a reader and rotates; the rest of the ring hears later
         w.gone.insert(0);
-        w.removes(3, "X", "#2");
+        w.revokes(3, "X", "#2");
         w.tell();
         w.writes(1, "X", "after").unwrap();
         w.tell();

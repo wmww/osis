@@ -210,7 +210,7 @@ fn backlinks_out(b: &[osis::Backlink]) -> (Vec<String>, J) {
 fn needs_net(c: &Cmd) -> bool {
     matches!(
         c,
-        Cmd::Node(NodeCmd::Rm { .. })
+        Cmd::Node(NodeCmd::Revoke { .. })
             | Cmd::SetRole { .. }
             | Cmd::Grant { .. }
             | Cmd::Link(LinkCmd::Make { .. })
@@ -380,10 +380,10 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let ds = ctx.account()?.nodes(&db)?;
             ctx.emit(&ds.iter().map(|d| format!("{} {}", d.node.to_uri(), d.role.name())).collect::<Vec<_>>(), J::Arr(ds.iter().map(|d| J::obj([("node", J::tid(d.node)), ("role", J::str(d.role.name()))])).collect()))
         }
-        Cmd::Node(NodeCmd::Rm { node, d, end_links }) => {
+        Cmd::Node(NodeCmd::Revoke { node, d, end_links }) => {
             let n = ctx.tid(&node)?;
             let o = SetRoleOpts { retain_copy: d.retain_copy, ..SetRoleOpts::default() };
-            let open = ctx.account()?.remove_node(&db, n, o)?;
+            let open = ctx.account()?.revoke_node(&db, n, o)?;
             if end_links {
                 for l in &open {
                     db.end_link(l.id)?;
@@ -507,7 +507,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let role = if role == "none" { None } else { Some(parse_role(&role)?) };
             let (t, m, o) = (ctx.tid(&t)?, ctx.actor(&actor)?, SetRoleOpts { retain_copy: d.retain_copy, leave_adminless });
             db.set_role(t, m, role, o)?;
-            // a role given is a grant; a removal gives nobody anything and waits for nothing
+            // a role given is a grant; a revoke gives nobody anything and waits for nothing
             match role {
                 Some(_) => delivered(ctx, &[t]),
                 None => Ok(()),

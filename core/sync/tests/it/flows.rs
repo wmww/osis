@@ -7,11 +7,11 @@ use osis_engine::Mutation;
 use osis_engine::sync::Unit;
 use osis_engine::flows::Lowering;
 
-// spec/sync-opens.md §6 Telling: node 0 removes node 2 from t and writes. Node 2 shares t with node 0 and
+// spec/sync-opens.md §6 Telling: node 0 revokes node 2 from t and writes. Node 2 shares t with node 0 and
 // with node 1, which keeps it in a blind store and may be behind: each answers by its own roster, and
 // node 2 goes quiet.
 #[test]
-fn a_removed_reader_asking_two_sources_at_two_heads_goes_quiet() {
+fn a_revoked_reader_asking_two_sources_at_two_heads_goes_quiet() {
     use crate::harness::history::{Gives, three};
     let (mut w, t, _) = three(Gives::Reads, 1);
     w.expect_lost(2);
@@ -24,15 +24,15 @@ fn a_removed_reader_asking_two_sources_at_two_heads_goes_quiet() {
     })
     .unwrap();
     w.run();
-    assert_eq!(w.engine(2).get(&t, &osis_base::Ak::new("u:w.0").unwrap()).ok().flatten(), None, "node 2 reads nothing written after its removal");
+    assert_eq!(w.engine(2).get(&t, &osis_base::Ak::new("u:w.0").unwrap()).ok().flatten(), None, "node 2 reads nothing written after its revoke");
 }
 
 // spec/sync-judgement.md §4 (own store: what is logged together goes in `ts` order): node 0 writes
-// an aspect of t, removes node 2's account from t, and writes other aspects of t (none covering
+// an aspect of t, revokes node 2's account from t, and writes other aspects of t (none covering
 // another), all before its sync steps: one sync logs them all under S, in the order made. Enough writes that their commit IDs
 // do not sort in that order (asserted), so logging in ID order fails this.
 #[test]
-fn a_removal_is_logged_before_what_was_written_after_it() {
+fn a_revoke_is_logged_before_what_was_written_after_it() {
     use crate::harness::history::{Gives, three};
     let (mut w, t, s) = three(Gives::Reads, 1);
     w.expect_lost(2);

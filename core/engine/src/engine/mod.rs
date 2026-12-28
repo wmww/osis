@@ -222,7 +222,7 @@ pub struct View {
     pub own_cover: bool,
     /// The role commits a role commit names (spec/commits.md §2).
     pub names: Vec<CommitId>,
-    /// The actors whose removal it says retains (spec/keys.md §13 Retain).
+    /// The actors whose revoke it says retains (spec/keys.md §13 Retain).
     pub retains: Vec<osis_base::Actor>,
 }
 
@@ -459,7 +459,7 @@ pub struct Indexes {
     /// of events, not derived from the commits held, so no rebuild compares them.
     pub aspect_marks: Facts<crate::per_unit::ground::AspectMarks>,
     pub thing_marks: Facts<crate::per_unit::ground::ThingMarks>,
-    /// Self-removals waiting to be held elsewhere (`waits::held`).
+    /// Self-revokes waiting to be held elsewhere (`waits::held`).
     pub held_wait: Facts<crate::waits::held::Waiting>,
     /// Per pending commit, its carriers (`apply::carriers`, rows `pc/`): an event, not derived
     /// from the commits held, so no rebuild compares it.

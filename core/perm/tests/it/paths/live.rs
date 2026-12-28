@@ -11,14 +11,14 @@ use roles_model::paths::{self as m, Id, Set, View, World};
 use roles_model::Rng;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// World `i`: every kind of role write; admins that mostly remove each other; content with vouches and covers; purges and own
+/// World `i`: every kind of role write; admins that mostly revoke each other; content with vouches and covers; purges and own
 /// covers; closes.
 fn world(i: u64) -> World {
     let mut rng = Rng::thread(0x11fe, i as usize);
     let acts = 3 + rng.below(9);
     match i % 9 {
         0..=2 => worlds::any_world(&mut rng, acts),
-        3..=5 => worlds::mostly_removals(&mut rng, acts),
+        3..=5 => worlds::mostly_revokes(&mut rng, acts),
         6 => super::content::world(i).0,
         7 => m::purge_world(i, &rules()).w,
         _ => m::close_world(i).w,
@@ -171,11 +171,11 @@ fn check(w: &World, v: &View, p: &Paths, whole: &Input, base: &[Commit]) -> Resu
     }
 }
 
-// spec/validity.md §1.5, §5.1: Carol and Dave each removed Bob, one after the other, and he makes up a removal of the
-// founder, dated back. It falls and moves nothing. Then a removal of Dave from before his comes: all of it is one loop, in
-// which Carol's removal defends itself and Dave's falls, as without what Bob made up.
+// spec/validity.md §1.5, §5.1: Carol and Dave each revoked Bob, one after the other, and he makes up a revoke of the
+// founder, dated back. It falls and moves nothing. Then a revoke of Dave from before his comes: all of it is one loop, in
+// which Carol's revoke defends itself and Dave's falls, as without what Bob made up.
 #[test]
-fn what_a_removed_one_made_up_holds_up_no_trusted_removal() {
+fn what_a_revoked_one_made_up_holds_up_no_trusted_revoke() {
     use roles_model::Role::{Admin, None as Gone};
     let (h, bob, carol, dave, erin) = (m::H, m::B, m::X, m::N5, m::Z);
     let mut w = World::new(&[(h, m::A)]);
@@ -197,9 +197,9 @@ fn what_a_removed_one_made_up_holds_up_no_trusted_removal() {
     assert_eq!([first, second, made_up].map(|i| p.applies(&inp.ids[&i])), [Some(true), Some(false), Some(false)]);
 }
 
-// spec/validity.md §1.5, 2: Carol removed Bob. In one batch come his removal of her, dated later, by a grant she had made him
-// between, and her older lowering of her own role. With her removal read as standing his takes its own ground, so her
-// lowering stands: something new, against which her removal cannot defend itself. Control: what reads a trusted taking
+// spec/validity.md §1.5, 2: Carol revoked Bob. In one batch come his revoke of her, dated later, by a grant she had made him
+// between, and her older lowering of her own role. With her revoke read as standing his takes its own ground, so her
+// lowering stands: something new, against which her revoke cannot defend itself. Control: what reads a trusted taking
 // is not looked at again for loops.
 #[test]
 fn a_loop_that_trust_leaves_is_worked_out_too() {
@@ -207,9 +207,9 @@ fn a_loop_that_trust_leaves_is_worked_out_too() {
     let (h, bob, carol) = (m::H, m::B, m::X);
     let mut w = World::new(&[(h, m::A)]);
     let team = [bob, carol].map(|x| w.grant(h, 1, &[], m::A, x, Admin, &[]));
-    let removal = w.grant(carol, 5, &[], m::A, bob, Gone, &[]);
+    let revoke = w.grant(carol, 5, &[], m::A, bob, Gone, &[]);
     let late = [w.grant(carol, 7, &[], m::A, bob, Admin, &[]), w.grant(bob, 9, &[], m::A, carol, Gone, &[]), w.grant(carol, 3, &[], m::A, carol, Write, &[])];
-    let (_, p) = in_turn(&w, &[&team, &[removal], &late]);
+    let (_, p) = in_turn(&w, &[&team, &[revoke], &late]);
     assert_eq!(p.forks().open.len(), 1);
 }
 
@@ -229,8 +229,8 @@ fn in_turn(w: &World, batches: &[&[Id]]) -> (Input, Paths) {
     (inp, p)
 }
 
-// spec/validity.md §1.5: Bob and Carol removed each other, both heard at once, where Bob's earlier removal of Erin was trusted:
-// it waits on their fork, and is trusted no more. Erin's removal of Bob joins the two into one loop, which is open. Control:
+// spec/validity.md §1.5: Bob and Carol revoked each other, both heard at once, where Bob's earlier revoke of Erin was trusted:
+// it waits on their fork, and is trusted no more. Erin's revoke of Bob joins the two into one loop, which is open. Control:
 // only loops of what just came are worked out.
 #[test]
 fn a_new_act_joins_a_fork_with_what_waited_on_it() {
@@ -247,7 +247,7 @@ fn a_new_act_joins_a_fork_with_what_waited_on_it() {
 }
 
 // spec/validity.md §1.3, §5.4: Bob, an admin of the team, let Carol read the thing by a grant that only gives. The team's founder
-// lowers him to one who may grant, not naming that, and he removes the founder: a fork. His grant stands on either side,
+// lowers him to one who may grant, not naming that, and he revokes the founder: a fork. His grant stands on either side,
 // as what he is left with lets grant it, so nothing is undecided on the thing. Control: whether an admin's act in its
 // place would stand is taken for an undecided act, and the thing, which the team holds no role on any more, is pending.
 #[test]

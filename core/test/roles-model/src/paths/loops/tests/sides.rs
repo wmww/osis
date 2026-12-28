@@ -1,7 +1,7 @@
 //! What may be on some side (spec/validity.md §5.3) against the sides themselves: every reading a user's choices lead
 //! to from nothing trusted.
 
-use super::worlds::{any_world, mostly_removals};
+use super::worlds::{any_world, mostly_revokes};
 use super::*;
 use crate::{Findings, Rng};
 use Role::{Read, Write};
@@ -25,7 +25,7 @@ fn sides(w: &World, held: &Set, max: usize) -> Option<Vec<View>> {
     Some(out)
 }
 
-/// Admins of one thing, two of whom removed each other, and what they and others then did there.
+/// Admins of one thing, two of whom revoked each other, and what they and others then did there.
 fn quarrel(rng: &mut Rng, acts: usize) -> World {
     let mut w = World::new(&[(1, A)]);
     let g: Vec<Id> = (2..=4).map(|p| w.grant(1, 1, &[], A, p, Admin, &[])).collect();
@@ -47,7 +47,7 @@ fn quarrel(rng: &mut Rng, acts: usize) -> World {
     w
 }
 
-/// As `quarrel`, over an account M that holds a role on A: what removes a link of a path through M is on either.
+/// As `quarrel`, over an account M that holds a role on A: what revokes a link of a path through M is on either.
 fn through(rng: &mut Rng, acts: usize) -> World {
     const M: Thing = 7;
     let mut w = World::new(&[(1, M), (1, A)]);
@@ -74,7 +74,7 @@ fn enclosed(from: u64, n: u64) -> Findings<String> {
         let seed = from + i as u64;
         let mut rng = Rng::thread(0x51de, seed as usize);
         let acts = 2 + rng.below(7);
-        let w = match seed % 5 { 0 => any_world(&mut rng, acts), 1 => mostly_removals(&mut rng, acts), 2 => through(&mut rng, acts), _ => quarrel(&mut rng, acts) };
+        let w = match seed % 5 { 0 => any_world(&mut rng, acts), 1 => mostly_revokes(&mut rng, acts), 2 => through(&mut rng, acts), _ => quarrel(&mut rng, acts) };
         let held: Set = (0..w.commits.len()).collect();
         if open_loops(&w, &LOOPS, &View::all(&w)).is_empty() {
             return;
@@ -151,7 +151,7 @@ fn the_sides_are_enclosed() {
     }
 }
 
-/// Alice and Eve removed each other; then `more` came. Whether `who` may be read on A in the end, and whether some side has them.
+/// Alice and Eve revoked each other; then `more` came. Whether `who` may be read on A in the end, and whether some side has them.
 fn after(more: impl Fn(&mut World)) -> impl Fn(Thing) -> (bool, bool) {
     let mut w = World::new(&[(9, A)]);
     let g = [ALICE, EVE, FRANK].map(|p| w.grant(9, 1, &[], A, p, Admin, &[]));
@@ -172,8 +172,8 @@ const EVE: Thing = 7;
 const FRANK: Thing = 8;
 
 #[test]
-fn whom_one_side_let_in_and_removed_no_side_has() {
-    // by one person, directly and through whom they let in; a second removal by another of the side; a leave
+fn whom_one_side_let_in_and_revoked_no_side_has() {
+    // by one person, directly and through whom they let in; a second revoke by another of the side; a leave
     let may = after(|w| {
         w.grant(ALICE, 12, &[], A, BOB, Admin, &[]);
         w.grant(BOB, 13, &[], A, CAROL, Read, &[]);
@@ -184,7 +184,7 @@ fn whom_one_side_let_in_and_removed_no_side_has() {
         w.grant(ERIN, 13, &[], A, ERIN, Out, &[]);
     });
     assert_eq!([BOB, CAROL, DAVE, ERIN].map(&may), [(false, false); 4]);
-    // what the removal names stays; so does what is granted again, or was granted before and one side alone took
+    // what the revoke names stays; so does what is granted again, or was granted before and one side alone took
     let may = after(|w| {
         w.grant(9, 2, &[], A, DAVE, Read, &[]);
         w.grant(ALICE, 12, &[], A, BOB, Admin, &[]);
@@ -211,7 +211,7 @@ fn a_lowering_beside_a_fork_leaves_what_it_says() {
     assert_eq!([Read, Write].map(|r| some_side(&w, &sides_of(&w, &LOOPS, &held), &[(BOB, A)], (60, 0, 0), r).1), [true, false]);
 }
 
-/// One side let Dave in and Eve, on hers, took out Frank, who removes Dave: a side may have Dave only where Frank's removal falls.
+/// One side let Dave in and Eve, on hers, took out Frank, who revokes Dave: a side may have Dave only where Frank's revoke falls.
 /// No such side is, but that is found by more than one step, so he may be: wider than the sides, never narrower.
 /// This asserts a fault: issues/store-serves-by-no-side.md.
 #[test]
@@ -224,7 +224,7 @@ fn what_takes_two_steps_is_read_as_may() {
     assert_eq!(may(DAVE), (true, false));
 }
 
-/// Eve is an admin of the team, and the team of A. Alice removed Eve from the team; Eve, as the team, took it off A. On either side
+/// Eve is an admin of the team, and the team of A. Alice revoked Eve from the team; Eve, as the team, took it off A. On either side
 /// one link of her path is gone, a different one: no side gives her a role on A, though a side has each link.
 #[test]
 fn a_path_cut_at_another_link_on_each_side_gives_nothing() {

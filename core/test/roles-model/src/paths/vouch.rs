@@ -14,7 +14,7 @@ pub fn rules(how: Judging) -> Rules {
 }
 
 /// A lowering made as an explicit write: what vouches are on.
-pub fn removal(w: &World, i: Id) -> bool {
+pub fn revoke(w: &World, i: Id) -> bool {
     w.lowers(i).is_some() && !w.leave(i) && !w.unlisted.contains(&i)
 }
 pub fn takes(w: &World, i: Id) -> bool {
@@ -45,10 +45,10 @@ fn left(w: &World, i: Id) -> Role {
         _ => Role::None,
     }
 }
-/// The removal a vouch is on.
-pub fn on_removal(w: &World, v: Id) -> Option<Id> {
+/// The revoke a vouch is on.
+pub fn on_revoke(w: &World, v: Id) -> Option<Id> {
     match w.commits[v].kind {
-        Kind::Vouch { removal, .. } => Some(removal),
+        Kind::Vouch { revoke, .. } => Some(revoke),
         _ => None,
     }
 }

@@ -557,7 +557,7 @@ impl Opens {
     }
 
     /// Whether a connected peer shares S without a role there by the roster held here, so only by what is about
-    /// to end: one leaving by a self-removal is waited for until it holds it (spec/keys.md §12).
+    /// to end: one leaving by a self-revoke is waited for until it holds it (spec/keys.md §12).
     pub fn leavers(&self, s: &Unit) -> Vec<ConnId> {
         if s.kind == UnitKind::Permissions {
             return Vec::new();

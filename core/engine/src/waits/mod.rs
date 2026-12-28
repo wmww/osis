@@ -1,4 +1,4 @@
-//! What waits on word from peers, or on sync: complete passes and self-removals held elsewhere
+//! What waits on word from peers, or on sync: complete passes and self-revokes held elsewhere
 //! (`held`), parts asked for (`missing`), entries to open again (`redeliver`).
 
 pub(crate) mod held;

@@ -126,8 +126,8 @@ impl World {
         }
     }
 
-    /// Node `by` removes, telling nobody yet.
-    fn removes(&mut self, by: usize, on: &str, who: &str) {
+    /// Node `by` revokes, telling nobody yet.
+    fn revokes(&mut self, by: usize, on: &str, who: &str) {
         let (t, a) = (self.things[on], self.actor(who));
         self.nodes[by].engine.lower(&t, &Lowering { actor: a, new: None, retain: None }).unwrap();
         self.nodes.iter().for_each(|p| p.clock.advance(1_000));
@@ -388,18 +388,18 @@ fn the_ears_hear() {
     }
 }
 
-// §10: an admin removed and not knowing it removes a reader and makes a key; a writer that has heard only that writes
+// §10: an admin revoked and not knowing it revokes a reader and makes a key; a writer that has heard only that writes
 // under it. Whoever may read reads it, and whoever it was that made the key is no matter to the ears.
 #[test]
-fn a_write_under_the_key_of_one_removed() {
+fn a_write_under_the_key_of_one_revoked() {
     let mut w = World::new(5);
     w.make(&["t"]);
     w.given(&[("t", "#1", Admin), ("t", "#2", Write), ("t", "#3", Read), ("t", "#4", Read)]);
     w.gone.extend([1, 2]);
-    w.removes(0, "t", "#1");
+    w.revokes(0, "t", "#1");
     w.tell();
     w.gone.clear();
-    w.removes(1, "t", "#3");
+    w.revokes(1, "t", "#3");
     w.gone.extend([0, 3, 4]);
     w.tell();
     let c = w.writes(2, "t", "two").unwrap();
@@ -423,31 +423,31 @@ fn who_reads_an_actor_reads_what_it_reads() {
     }
 }
 
-// §Properties, Removed readers stop: what is written once the removal and what follows from it are told is
-// shut to the party removed, three actors deep; the rest read on.
+// §Properties, Revoked readers stop: what is written once the revoke and what follows from it are told is
+// shut to the party revoked, three actors deep; the rest read on.
 #[test]
-fn a_removal_three_actors_deep() {
+fn a_revoke_three_actors_deep() {
     let mut w = deep();
-    w.removes(0, "G3", "#1");
+    w.revokes(0, "G3", "#1");
     w.tell();
     let c = w.writes(3, "t", "two").unwrap();
     w.tell();
-    assert!(!w.hears(1, &c), "the one removed opens it");
+    assert!(!w.hears(1, &c), "the one revoked opens it");
     for i in [0, 2, 3, 4] {
         assert_eq!(w.reads(i, "t").as_deref(), Some("two"), "node {i}");
     }
     assert_eq!(w.reads(1, "t"), None, "lost is dropped");
 }
 
-// §5 When: the rotations a removal makes due are several commits. Its writer gone for good after any of them,
+// §5 When: the rotations a revoke makes due are several commits. Its writer gone for good after any of them,
 // the others who may write go on from what they hold.
 #[test]
 fn a_rotation_stopped_after_each_of_its_commits() {
     let mut all = deep();
-    all.removes(0, "G3", "#1");
+    all.revokes(0, "G3", "#1");
     let made = all.note();
     let whole = all.made.len() - made;
-    assert!(made > 2, "a removal three actors deep is one commit an actor at least");
+    assert!(made > 2, "a revoke three actors deep is one commit an actor at least");
     for stop in 1..=made {
         let mut w = all.copy();
         w.made.truncate(whole + stop);
@@ -455,7 +455,7 @@ fn a_rotation_stopped_after_each_of_its_commits() {
         w.tell();
         let c = w.writes(3, "t", "two").unwrap();
         w.tell();
-        assert!(!w.hears(1, &c), "stopped after {stop}: the one removed opens it");
+        assert!(!w.hears(1, &c), "stopped after {stop}: the one revoked opens it");
         for i in [2, 3, 4] {
             assert_eq!(w.reads(i, "t").as_deref(), Some("two"), "stopped after {stop}: node {i}");
         }
@@ -470,7 +470,7 @@ fn mutual() -> World {
     w
 }
 
-// §6 Left out: whichever of two things that read each other a party is removed from, it opens neither after,
+// §6 Left out: whichever of two things that read each other a party is revoked from, it opens neither after,
 // nor what they read, and whoever is left reads on by either.
 #[test]
 fn things_that_read_each_other() {
@@ -479,12 +479,12 @@ fn things_that_read_each_other() {
         let c = w.writes(3, "t", "one").unwrap();
         w.tell();
         assert!(w.hears(1, &c) && w.hears(2, &c), "both read it by X or through Y");
-        w.removes(0, from, who);
+        w.revokes(0, from, who);
         w.tell();
         for on in ["X", "Y", "t"] {
             let c = w.writes(3, on, "two").unwrap();
             w.tell();
-            assert!(!w.hears(gone, &c), "{who} removed from {from} opens {on}");
+            assert!(!w.hears(gone, &c), "{who} revoked from {from} opens {on}");
             assert_eq!(w.reads(stays, on).as_deref(), Some("two"), "{on} at node {stays}");
         }
     }
@@ -496,7 +496,7 @@ fn things_that_read_each_other_one_written_through_the_other() {
     let mut w = World::new(4);
     w.make(&["X", "Y"]);
     w.given(&[("X", "Y", Read), ("X", "#1", Read), ("X", "#3", Write), ("Y", "X", Write), ("Y", "#2", Read)]);
-    w.removes(0, "X", "#1");
+    w.revokes(0, "X", "#1");
     w.note();
     w.leaves(0);
     w.tell();
@@ -541,12 +541,12 @@ fn a_spent_key_keeps_its_floor() {
     w.make(&["G1", "G2", "G3", "t"]);
     w.grants_with(0, "t", "#1", Read, History::None);
     w.given(&[("t", "G1", Read), ("t", "G2", Read), ("t", "G3", Read)]);
-    w.removes(0, "t", "G1");
+    w.revokes(0, "t", "G1");
     w.tell();
     let under = w.current("t");
     // it is carried by the next, and that by the one after: neither's record is left
     for g in ["G2", "G3"] {
-        w.removes(0, "t", g);
+        w.revokes(0, "t", g);
         w.tell();
     }
     w.grants(0, "t", "#2", Read);
@@ -592,7 +592,7 @@ fn a_grant_without_history_on_a_mint_admin() {
 }
 
 // §4 Due, §Properties: a hostile writer makes a key sealed to nobody. The next writer to act replaces it, and
-// the admins see who made it and remove it.
+// the admins see who made it and revoke it.
 #[test]
 fn a_hostile_writers_key_sealed_to_nobody() {
     let mut w = World::new(4);
@@ -609,7 +609,7 @@ fn a_hostile_writers_key_sealed_to_nobody() {
     for i in 0..4 {
         assert_eq!(w.reads(i, "t").as_deref(), Some("two"), "node {i}");
     }
-    w.removes(0, "t", "#3");
+    w.revokes(0, "t", "#3");
     w.tell();
     assert!(w.hears(3, &c));
     let c = w.writes(2, "t", "three").unwrap();
@@ -625,14 +625,14 @@ fn a_destruction_that_falls_leaves_the_keys() {
     let mut w = World::new(4);
     w.make(&["t"]);
     w.given(&[("t", "#1", Admin), ("t", "#2", Write), ("t", "#3", Read)]);
-    w.removes(0, "t", "#3");
+    w.revokes(0, "t", "#3");
     w.tell();
     let t = w.things["t"];
     let gone = w.nodes[1].engine.destroy(&t).unwrap().commits[0];
     let gone = w.nodes[1].engine.package(&gone).unwrap().unwrap();
-    w.removes(0, "t", "#1");
+    w.revokes(0, "t", "#1");
     w.note();
-    let removal: Vec<_> = w.made.iter().filter(|x| CommitBlob::decode(&x.bytes).unwrap().header.author == w.node(0)).cloned().collect();
+    let revoke: Vec<_> = w.made.iter().filter(|x| CommitBlob::decode(&x.bytes).unwrap().header.author == w.node(0)).cloned().collect();
     let held = |p: &mut Peer| {
         let roles: Vec<_> = p.engine.commit_ids().into_iter().filter(|c| p.engine.header(c).is_some_and(|h| h.kind == osis_commit::Kind::Role && h.destroys().is_none() && h.aspects[0].tid == t)).collect();
         let parts = |c| { let b = CommitBlob::decode(&p.engine.package(c).unwrap().unwrap().bytes).unwrap(); b.parts.iter().map(|x| b.header.aspects[x.ai].ak.as_str().to_string()).filter(|a| ["roles.0", "keys.0"].contains(&a.as_str())).collect::<Vec<_>>() };
@@ -645,22 +645,22 @@ fn a_destruction_that_falls_leaves_the_keys() {
     assert!(p.engine.destroyed(&t));
     // its roster and keys are held still, its seals not
     assert_eq!(held(p), before);
-    removal.last().into_iter().for_each(|x| _ = p.receive(x).unwrap());
+    revoke.last().into_iter().for_each(|x| _ = p.receive(x).unwrap());
     assert!(!p.engine.destroyed(&t));
     let r = w.writes(2, "t", "on");
     assert!(r.is_ok(), "{r:?}");
 }
 
-// §7 Carried: a key made after a removal goes in no history at one made beside it, unheard, and sealed to the one removed.
+// §7 Carried: a key made after a revoke goes in no history at one made beside it, unheard, and sealed to the one revoked.
 #[test]
-fn a_rotation_made_beside_a_removal() {
+fn a_rotation_made_beside_a_revoke() {
     for through in [false, true] {
         let mut w = World::new(5);
         w.make(&["G", "t"]);
         w.given(&[("G", "#1", Read), ("t", "G", Read), ("t", "#2", Write), ("t", "#3", Write), ("t", "#4", Read)]);
         let t = w.things["t"];
         let all = ["#2", "#3", "#4", "#0", "G"].map(|a| w.actor(a));
-        w.removes(0, if through { "G" } else { "t" }, if through { "#1" } else { "G" });
+        w.revokes(0, if through { "G" } else { "t" }, if through { "#1" } else { "G" });
         w.nodes[0].engine.passes_in_flight(&BTreeSet::new()).unwrap();
         w.nodes[3].engine.rotate_sealing_only(&t, &all).unwrap();
         let secret = w.writes(0, "t", "a secret").unwrap();
@@ -731,8 +731,8 @@ fn role_commits_arriving_by_strides() {
 /// Every `step`th from the `from`th on, round and round.
 fn arriving(step: isize, from: isize) {
     let mut w = deep();
-    w.removes(0, "G3", "#1");
-    w.removes(4, "t", "G1");
+    w.revokes(0, "G3", "#1");
+    w.revokes(4, "t", "G1");
     w.grants_with(4, "t", "G2", Read, History::All);
     let new = w.note();
     let late = w.made.split_off(w.made.len() - new);
@@ -755,7 +755,7 @@ fn arriving(step: isize, from: isize) {
     assert_eq!(shown, [two(), None, two(), two(), two()]);
 }
 
-/// Two admins of `t`, nodes 0 and 1, removed each other, neither knowing of the other's; nodes 2 and 3 write
+/// Two admins of `t`, nodes 0 and 1, revoked each other, neither knowing of the other's; nodes 2 and 3 write
 /// it, 2 on the side of node 0 and 3 on that of node 1.
 fn forked() -> World {
     let mut w = World::new(4);
@@ -791,14 +791,14 @@ impl World {
     }
 }
 
-// §1 Counts: each side of a fork has its own current keys. Neither's remover opens what the other side writes,
+// §1 Counts: each side of a fork has its own current keys. Neither's revoker opens what the other side writes,
 // both sides come to rest, and one who switches reads the side it came to.
 #[test]
 fn each_side_of_a_fork_has_its_own_keys() {
     let mut w = forked();
     let (a, b) = (w.writes(2, "t", "by two").unwrap(), w.writes(3, "t", "by three").unwrap());
     w.tell();
-    assert!(!w.hears(1, &a) && !w.hears(0, &b), "a party removed on a side opens what it writes");
+    assert!(!w.hears(1, &a) && !w.hears(0, &b), "a party revoked on a side opens what it writes");
     w.sides(3, 0);
     w.tell();
     assert_eq!(w.reads(3, "t"), w.reads(2, "t"));
@@ -808,7 +808,7 @@ fn each_side_of_a_fork_has_its_own_keys() {
     assert!(!w.hears(1, &c));
 }
 
-// §1 Counts: a key resting on a removal that falls on a side is nothing there. A writer on one side rotates; a
+// §1 Counts: a key resting on a revoke that falls on a side is nothing there. A writer on one side rotates; a
 // writer on the other writes on with no rotation, though its part is valid there and its seals open to it.
 #[test]
 fn the_other_sides_key_is_no_current_key() {
@@ -841,7 +841,7 @@ fn each_side_of_a_fork_has_its_own_keys_above() {
     let a = w.writes(2, "T", "by two").unwrap();
     w.writes(3, "T", "by three").unwrap();
     w.tell();
-    assert!(!w.hears(1, &a), "removed from M on node 2's side");
+    assert!(!w.hears(1, &a), "revoked from M on node 2's side");
     assert!(w.hears(4, &a));
     assert_eq!(w.reads(4, "T"), w.reads(2, "T"));
 }
@@ -1031,12 +1031,12 @@ fn a_history_naming_another_things_key() {
     f.secrets.history.insert(at, ct::HistoryEntry { nonce: [0; 16], roles: BTreeSet::new(), sealed: vec![0; 80] });
     w.forges(2, "t", f);
     w.tell();
-    w.removes(0, "t", "#3");
+    w.revokes(0, "t", "#3");
     // the ears find it, where a writer of t is handed M's key
     w.tell();
 }
 
-// §1: a key is as good as its best commit. Node 1, removed from `M` by the commit that made `M`'s key, signs that
+// §1: a key is as good as its best commit. Node 1, revoked from `M` by the commit that made `M`'s key, signs that
 // key's record again, three times: the key stands at every node, for `M` and for `t` above it, and nobody rotates.
 #[test]
 fn a_copied_key_record_unmakes_no_key() {
@@ -1045,7 +1045,7 @@ fn a_copied_key_record_unmakes_no_key() {
     w.given(&[("M", "#1", Write), ("M", "#2", Write), ("t", "M", Read), ("t", "#2", Write)]);
     w.writes(2, "t", "one").unwrap();
     w.tell();
-    w.removes(0, "M", "#1");
+    w.revokes(0, "M", "#1");
     w.note();
     let (m, t) = (w.things["M"], w.things["t"]);
     let k = *w.nodes[0].engine.current_keys(&m).first().unwrap();
@@ -1108,7 +1108,7 @@ fn a_false_record_of_a_derived_key() {
     assert_eq!(w.reads(1, "t").as_deref(), Some("one"));
 }
 
-// §2: a thing's keys derive until a key of its own counts. A removed writer signs the record of `t` again beside a key
+// §2: a thing's keys derive until a key of its own counts. A revoked writer signs the record of `t` again beside a key
 // of its own making, as the first commit of a thing born with one would: that key counts for nothing, and what is
 // written goes on under the derived one, which counts where it is made.
 #[test]
@@ -1119,7 +1119,7 @@ fn a_record_signed_again_beside_a_key() {
     w.mint("t", "M");
     let t = w.things["t"];
     w.gone.insert(1);
-    w.removes(0, "M", "#1");
+    w.revokes(0, "M", "#1");
     w.tell();
     let mut f = Forged { record: true, ..Default::default() };
     f.keys.records.extend([record(&t, &osis_crypto::ReadKey::new(osis_crypto::Secret32::from_bytes([5; 32])), 1)]);
@@ -1187,7 +1187,7 @@ fn a_key_actor_that_nothing_seals_to() {
     let g = ct::Grant { keys: Some(keys.clone()), ..grant(Read) };
     w.nodes[1].engine.sign_role(&t, None, &[(Actor::Key(keys.id()), Some(g))], &[]).unwrap().unwrap();
     w.tell();
-    w.removes(0, "t", "#3");
+    w.revokes(0, "t", "#3");
     w.tell();
     let c = w.writes(2, "t", "two").unwrap();
     w.tell();

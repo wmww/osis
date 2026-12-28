@@ -3,7 +3,7 @@
 //! standing later act strikes for it. What strikes an act: a write leaving that grant less than
 //! the act needs, unless the write came later and names it; a leave or a close, only for acts dated
 //! after it. What can be worked out so, in any order, is settled (`Case::settle`, the well-founded reading). What
-//! is left goes round in loops: a removal that alone takes down its own ground falls; else the removals
+//! is left goes round in loops: a revoke that alone takes down its own ground falls; else the revokes
 //! trusted in the loop stand; else the loop is an open fork and its acts give nothing.
 //!
 //! An act is one grant-class part of a commit. One that gives and takes (a lowering that leaves a role, an
@@ -17,12 +17,12 @@ use super::*;
 pub enum Judging {
     /// The rule of this module.
     Loops,
-    /// Control: a removal that takes its own ground is a loop like any, shown as a fork.
+    /// Control: a revoke that takes its own ground is a loop like any, shown as a fork.
     SelfForks,
-    /// Control: trust in a removal settles nothing.
+    /// Control: trust in a revoke settles nothing.
     Untrusted,
-    /// Variant: a removal also falls where, were it to stand, its author's leave would too and
-    /// take its ground, so that a leave dated before one's own removal takes that back.
+    /// Variant: a revoke also falls where, were it to stand, its author's leave would too and
+    /// take its ground, so that a leave dated before one's own revoke takes that back.
     Yields,
     /// Control: a may-grant grant stands only where its actor has no grant (spec/permissions.md §2.3).
     IfNone,
@@ -31,7 +31,7 @@ pub enum Judging {
     /// Control: a thing holds roles only while a making of it stands, not from one that could have
     /// applied.
     MakingStands,
-    /// Control: a removal strikes no leave that still finds something to leave.
+    /// Control: a revoke strikes no leave that still finds something to leave.
     LeavesByNeed,
     /// The rule as spec/validity.md §1 states it: `Loops`, a may-grant grant standing only where its actor
     /// has no grant (`IfNone`), a grant below admin with no list only giving
@@ -43,7 +43,7 @@ pub enum Judging {
     Shown,
     /// Control: `Spec`, and a word stands once given.
     WordsLast,
-    /// Control: `Spec`, and every trusted removal of a loop stands, whatever strikes it.
+    /// Control: `Spec`, and every trusted revoke of a loop stands, whatever strikes it.
     Forced,
 }
 
@@ -87,7 +87,7 @@ pub struct Way {
 #[derive(Clone, Debug, Default)]
 pub struct Case {
     pub needs: Vec<Vec<Vec<Way>>>,
-    /// The acts that strike others: removals, and leaves (their author's own later acts).
+    /// The acts that strike others: revokes, and leaves (their author's own later acts).
     pub strikes: Vec<bool>,
     /// Who made each act.
     pub author: Vec<Thing>,
@@ -109,7 +109,7 @@ pub struct Settled {
     pub open: Vec<bool>,
     /// The loops nothing outside them settles, each its acts.
     pub loops: Vec<Vec<usize>>,
-    /// Removals fallen for taking their own ground.
+    /// Revokes fallen for taking their own ground.
     pub void: Vec<usize>,
     /// The loops trust settled.
     pub decided: Vec<Vec<usize>>,
@@ -423,7 +423,7 @@ impl Words {
 
 /// Whether vouch `v` names `x` against lowering `r`, for its own thing.
 fn speaks(w: &World, v: Id, r: Id, x: Id) -> bool {
-    matches!(&w.commits[v].kind, Kind::Vouch { removal, list } if w.cid(*removal) == w.cid(r) && list.iter().any(|&c| w.names(c, x))) && w.commits[v].on == w.commits[x].on && w.pos(v) > w.key(r)
+    matches!(&w.commits[v].kind, Kind::Vouch { revoke, list } if w.cid(*revoke) == w.cid(r) && list.iter().any(|&c| w.names(c, x))) && w.commits[v].on == w.commits[x].on && w.pos(v) > w.key(r)
 }
 
 /// Some of the sides: what stands on every one of them, what may on one, and takings one of which stands (none: not known).
@@ -448,7 +448,7 @@ impl Sides {
         for (k, &i) in b.ids.iter().enumerate().filter(|(k, &i)| takes(w, i) && s.open[b.word[*k]]) {
             on.entry(w.sets(i).or(w.closes(i).map(|g| (g, g))).unwrap()).or_default().push(b.word[k]);
         }
-        // (what nobody undecided took by moves no other's: a removed admin may take from everybody)
+        // (what nobody undecided took by moves no other's: a revoked admin may take from everybody)
         let used: BTreeSet<Grant> = b.ids.iter().enumerate().filter(|(k, &i)| takes(w, i) && s.open[b.word[*k]]).flat_map(|(_, &i)| w.rests(i).iter().flat_map(|&e| [e, (e.0, e.0)])).collect();
         let sure = |e: Grant| w.is_record(e) || e.0 == e.1 || b.ids.iter().enumerate().any(|(k, &i)| w.sets(i) == Some(e) && gives(w, i) && s.stands[b.act[k]]);
         let all = vec![Part { low: s.stands.clone(), high: (0..s.open.len()).map(|a| s.stands[a] || s.open[a]).collect(), one: vec![] }];
@@ -482,7 +482,7 @@ pub fn sides_of(w: &World, rules: &Rules, held: &Set) -> Sides {
     Sides::of(w, rules, held)
 }
 
-/// A removal, a leave or a close: what can strike an act.
+/// A revoke, a leave or a close: what can strike an act.
 pub fn takes(w: &World, i: Id) -> bool {
     !only_gives(w, i) && (w.lowers(i).is_some() || w.closes(i).is_some())
 }
@@ -566,15 +566,15 @@ pub fn case_of(w: &World, rules: &Rules, v: &View) -> Built {
     }
     let word: Vec<usize> = ids.iter().zip(&act).map(|(&i, a)| if two(i) { twin[a] } else { *a }).collect();
     let mut n = names.len() + twin.len();
-    let removal = |i: Id| w.lowers(i).is_some() && !w.leave(i) && !only_gives(w, i);
+    let revoke = |i: Id| w.lowers(i).is_some() && !w.leave(i) && !only_gives(w, i);
     let mut word_of = |c: Id, x: Id, role: Role| {
         words.at.entry((c, x, role)).or_insert_with(|| { n += 1; n - 1 });
     };
     for &x in &spoken {
         let roles: &[Role] = if w.grant_class(x) { &[Role::Admin] } else if matches!(w.commits[x].kind, Kind::Purge { .. }) { &[Role::Admin, Role::Write] } else { &[] };
         for &role in roles {
-            ids.iter().copied().filter(|&r| removal(r) && w.in_frontier(r, x)).for_each(|r| word_of(r, x, role));
-            spoken.iter().copied().filter(|&v| v != x && matches!(&w.commits[v].kind, Kind::Vouch { removal, .. } if speaks(w, v, *removal, x))).for_each(|v| word_of(v, x, role));
+            ids.iter().copied().filter(|&r| revoke(r) && w.in_frontier(r, x)).for_each(|r| word_of(r, x, role));
+            spoken.iter().copied().filter(|&v| v != x && matches!(&w.commits[v].kind, Kind::Vouch { revoke, .. } if speaks(w, v, *revoke, x))).for_each(|v| word_of(v, x, role));
         }
         if matches!(w.commits[x].kind, Kind::Vouch { .. }) {
             word_of(x, x, Role::Write);
@@ -597,10 +597,10 @@ pub fn case_of(w: &World, rules: &Rules, v: &View) -> Built {
             if w.key(r) < key {
                 return !met(r);
             }
-            // a leave asks after nothing before it; what is no removal took nothing then
+            // a leave asks after nothing before it; what is no revoke took nothing then
             // (what a list names is answered by its word)
             let asked = leaves && how != Judging::LeavesByNeed;
-            removal(r) && (asked || !met(r)) && (how.spec() || !w.in_frontier(r, i))
+            revoke(r) && (asked || !met(r)) && (how.spec() || !w.in_frontier(r, i))
         };
         if rules.close != Close::Off && w.expires.get(&e.0).is_some_and(|&x| key.0 >= x) {
             return vec![];
@@ -628,7 +628,7 @@ pub fn case_of(w: &World, rules: &Rules, v: &View) -> Built {
     for (k, &i) in ids.iter().enumerate() {
         let common = |out: &mut Vec<Vec<Way>>| {
             if how == Judging::IdleLeaves && w.leave(i) {
-                let cuts = ids.iter().enumerate().filter(|(_, &r)| w.sets(r) == w.sets(i) && removal(r) && w.key(r) > w.key(i) && w.cid(r) != w.cid(i) && !w.in_frontier(r, i)).map(|(k, _)| Cut::of(word[k])).collect();
+                let cuts = ids.iter().enumerate().filter(|(_, &r)| w.sets(r) == w.sets(i) && revoke(r) && w.key(r) > w.key(i) && w.cid(r) != w.cid(i) && !w.in_frontier(r, i)).map(|(k, _)| Cut::of(word[k])).collect();
                 out.push(vec![Way { by: None, cuts }]);
             } else if w.leave(i) && !w.rests(i).contains(&w.sets(i).unwrap()) {
                 out.push(ways(i, w.sets(i).unwrap(), w.key(i), false, None));
@@ -721,14 +721,14 @@ struct Acts<'a> {
     takes: &'a dyn Fn(Id) -> bool,
     /// Whether a word for content the second names keeps it from the first.
     said: &'a dyn Fn(Id, Id) -> bool,
-    /// Removals of which one stands, whichever: they strike what they all would. (None: not so.)
+    /// Revokes of which one stands, whichever: they strike what they all would. (None: not so.)
     one: &'a dyn Fn(Id) -> bool,
 }
 
 impl Acts<'_> {
     /// Whether grant `e` gives `r` to a part at `pos`:
     /// a standing write before it gives `r`, or it is a record grant, and nothing standing takes it below
-    /// since. What is ordered after the part takes where it is a removal, `answered` saying which do not.
+    /// since. What is ordered after the part takes where it is a revoke, `answered` saying which do not.
     fn has(&self, e: Grant, pos: Key, r: Role, later: bool, answered: &dyn Fn(Id) -> bool) -> bool {
         let w = self.w;
         let value = |x: Id| match &w.commits[x].kind {
@@ -754,7 +754,7 @@ impl Acts<'_> {
         (w.is_record(e) && free(None)) || self.ids.iter().any(|&g| on(&g) && (self.gives)(g) && gives(w, g) && w.key(g) < pos && value(g) >= r && free(Some(g)))
     }
 
-    /// Whether a content part at `pos` along `hops` has role `r`, `names` saying against which removals a word for it stands.
+    /// Whether a content part at `pos` along `hops` has role `r`, `names` saying against which revokes a word for it stands.
     fn upheld(&self, hops: &[Grant], pos: Key, r: Role, names: &dyn Fn(Id) -> bool) -> bool {
         let w = self.w;
         let named = |x: Id| w.key(x) > pos && names(x);
@@ -843,7 +843,7 @@ pub fn content_of(w: &World, rules: &Rules, v: &View) -> (Set, Set) {
     (s.surely(w, &all), s.may(w, &all))
 }
 
-/// The open forks: each open loop's removals, leaves, ends and closes, any of which a user may
+/// The open forks: each open loop's revokes, leaves, ends and closes, any of which a user may
 /// trust.
 pub fn open_loops(w: &World, rules: &Rules, v: &View) -> Vec<Vec<Id>> {
     let (b, s) = settled(w, rules, v);
@@ -906,7 +906,7 @@ fn is_end(w: &World, i: Id) -> bool {
     (w.lowers(i).is_some() && !only_gives(w, i)) || w.leave(i) || w.closes(i).is_some()
 }
 
-/// The takings from grant `e` that would strike a removal resting on it, of those `may` leave out: `on` what stands of them in the writer's reading.
+/// The takings from grant `e` that would strike a revoke resting on it, of those `may` leave out: `on` what stands of them in the writer's reading.
 fn against(w: &World, e: Grant, on: &Verdicts, may: &Set) -> Set {
     let mut writes: Vec<Id> = on.keys().copied().filter(|&x| w.sets(x) == Some(e)).collect();
     writes.sort_by_key(|&x| w.key(x));

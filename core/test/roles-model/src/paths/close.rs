@@ -13,9 +13,9 @@
 //!   grant held by a closed thing for a `ts` after its close (the earliest applied closing part of
 //!   it, or its `expires`), read from the reading's applied set alone;
 //! - **final**: a grant to a closed thing by an admin of the target, written after, gives nothing;
-//! - **as self-removals**: where no grant giving a role is written to a thing after its first
+//! - **as self-revokes**: where no grant giving a role is written to a thing after its first
 //!   closing part and it has no `expires`, the reading is the one where each closing part, besides
-//!   itself, is a self-removal of every grant its thing holds by the same author along the same path
+//!   itself, is a self-revoke of every grant its thing holds by the same author along the same path
 //!   (its lists naming them where they name it), closes ending nothing: a close puts nothing in
 //!   question, needs admin on its thing, and falls with what it rests on, exactly as those do;
 //! - **order**: the reading does not depend on the order the commits were pushed (every `ts`
@@ -91,7 +91,7 @@ pub fn close_world(i: u64) -> CWorld {
                 w.grant(s, t, path, on, holder, pick(&mut rng, &roles), &f);
             }
             7 | 8 => {
-                // an actor's mint admin removes a holder, listing part of what came before
+                // an actor's mint admin revokes a holder, listing part of what came before
                 let (g, m) = pick(&mut rng, &[(G1, P1), (G2, P2)]);
                 let f: Vec<Id> = (0..w.commits.len()).filter(|_| rng.below(4) > 0).collect();
                 w.grant(m, t, &[], g, pick(&mut rng, &[P1, P2, P3, G1, G2]), Role::None, &f);
@@ -166,15 +166,15 @@ pub fn close_check(cw: &CWorld, rules: &Rules, st: &mut CStats) {
             }
         }
     }
-    // as self-removals
-    // (at an open fork a self-removal on the forked thing is undecided, where the close is not)
+    // as self-revokes
+    // (at an open fork a self-revoke on the forked thing is undecided, where the close is not)
     let settled = loops::open_loops(w, rules, &v).is_empty();
-    if let Some((rw, rv)) = as_self_removals(w).filter(|_| settled) {
-        st.count("as self-removals", 1);
+    if let Some((rw, rv)) = as_self_revokes(w).filter(|_| settled) {
+        st.count("as self-revokes", 1);
         let off = Rules { close: Close::Off, ..*rules };
         let (a, b) = (seen(w, rules, &v), seen(&rw, &off, &rv));
         if a != b {
-            fails.push(format!("as self-removals: the readings differ: {a:?} / {b:?}"));
+            fails.push(format!("as self-revokes: the readings differ: {a:?} / {b:?}"));
         }
     }
     // order
@@ -216,9 +216,9 @@ fn pushed(w: &World, ids: &[Id]) -> (World, BTreeMap<Id, Id>) {
     (out, map)
 }
 
-/// The reference world of `as self-removals` (the module doc) and its view, where the world has
+/// The reference world of `as self-revokes` (the module doc) and its view, where the world has
 /// no expiry and no grant giving a role written to a thing after a closing part of it.
-pub fn as_self_removals(w: &World) -> Option<(World, View)> {
+pub fn as_self_revokes(w: &World) -> Option<(World, View)> {
     if !w.expires.is_empty() {
         return None;
     }
@@ -244,9 +244,9 @@ pub fn as_self_removals(w: &World) -> Option<(World, View)> {
             extra.entry(c).or_default().push(j);
         }
     }
-    // a list naming a closing part names its self-removals; a close rests on its path alone, not
-    // on the grants it ends, so a write on such a grant names the self-removal of it (else a
-    // lowering of it would put the self-removal in question, finding 14)
+    // a list naming a closing part names its self-revokes; a close rests on its path alone, not
+    // on the grants it ends, so a write on such a grant names the self-revoke of it (else a
+    // lowering of it would put the self-revoke in question, finding 14)
     for i in 0..w.commits.len() {
         let Kind::Grant { frontier, .. } = &w.commits[i].kind else { continue };
         let ends = |j: Id| w.sets(i) == rw.sets(j);

@@ -5,7 +5,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 
 ## Broken by design, not by a bug
 - [convergence] **Convergence** (spec/overview.md): holds except diverged-while-held (judgements kept after their inputs moved), sync-unbuilt (a reader reads nothing of an entry it took under a false wrap, among others), differential-classes. Design: notes/convergence-design.md. Nodes on different sides of a fork differ (spec-contradictions, 1).
-- [roster] **Who sees the grants** (spec/permissions.md): holds.
+- [grants] **Who sees the grants** (spec/permissions.md): holds.
 - [blind-store-learns] **What a node keeping data in a blind store learns** (spec/sync.md §2, spec/sync-store.md §2): holds except blind-store-learns-past-promise.
 - [work-proportional] **Work in proportion to change; an idle node does no work per unit** (spec/sync.md §2; notes/principles.md): holds except work-grows-past-change, which lists about thirty places.
 
@@ -17,7 +17,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [closure-synced] **The node root's closure is what a node stores and syncs** (spec/sync-set.md): holds.
 - [closure-collected] **A thing out of the closure is collected**: holds except zero-growth (a tombstone each). Syncing a thing again after its release is untested (sync-tests-owed).
 - [unknown-schemas] **Unknown schemas and wrong types are not refused at sync**: holds.
-- [any-holders] **A thing may have any number of actors: things, keys, the public**: holds; a rotation for many thousands is unchecked (actor-key-churn).
+- [any-actors] **A thing may have any number of actors: things, keys, the public**: holds; a rotation for many thousands is unchecked (actor-key-churn).
 - [roles-nest] **Roles nest; sync receives without decrypting**: holds.
 - [may-grant] **May-grant gives up to the actor's own role** (spec/permissions.md §2.3): holds where every hop of the path is admin or carries the flag.
 - [least-role] **A role through a chain is the least of the chain**: holds.
@@ -58,7 +58,7 @@ A bare name is an issue (issues/<name>.md); the case is described there. "Rule" 
 - [who-holds-roles] **A thing never depends on who its actors are**: holds.
 - [same-thing-other-cost] **Same thing, other cost**: holds except history-less-grant.
 - [no-combining] **No combining**: holds except a-vouch-dated-back-settles-a-fork (notes/vouches.md).
-- [removed-never-held] **Revoked is never held** (notes/principles.md): broken, revoked-holds-what-never-held-lacks, store-serves-by-no-side.
+- [revoked-never-held] **Revoked is never held** (notes/principles.md): broken, revoked-holds-what-never-held-lacks, store-serves-by-no-side.
 - [no-taking-back] **A revoked reader stops reading new content once someone who knows rotated and a writer wrote**: holds except revoked-party-reads-until-actors-rotate, revoke-undoes-grants-on-things-not-synced (an actor whose making was cut tells its revokes to nobody), left-out-actor-sealed-to-an-old-key (things that read each other).
 
 ## CRDT (spec/crdt.md)

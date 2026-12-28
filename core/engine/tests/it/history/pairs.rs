@@ -23,8 +23,8 @@ const FEATURES: &[Feature] = &[
     ("snapshot", |n| [vec![B.sets(&v("compacted", n)).with(B.adds(&v("tag", n)))], vec![C.snapshots()]]),
     ("undo", |n| [vec![C.sets(&v("right", n))], vec![B.sets(&v("mistake", n)), B.undoes(&v("mistake", n))]]),
     ("shorter history", |n| [vec![B.sets(&v("early", n)), C.sets(&v("later", n))], vec![wait(2 * HOUR), A.keeps(HOUR + n.len() as u64)]]),
-    ("removed", |n| [vec![B.sets(&v("seen", n))], vec![apart(B), B.sets(&v("unseen", n)), A.removes(B), meet()]]),
-    ("granted again", |n| [vec![B.sets(&v("before", n))], vec![A.removes(B), A.grants(B, Role::Write), B.sets(&v("back", n))]]),
+    ("revoked", |n| [vec![B.sets(&v("seen", n))], vec![apart(B), B.sets(&v("unseen", n)), A.revokes(B), meet()]]),
+    ("granted again", |n| [vec![B.sets(&v("before", n))], vec![A.revokes(B), A.grants(B, Role::Write), B.sets(&v("back", n))]]),
     ("write in another's entry", |n| [vec![B.puts("k", &v("entry", n))], vec![C.counts("k", 6 + n.len() as i64)]]),
     ("paged", |n| [vec![A.stuffs(), B.puts("k", &v("inside", n))], vec![C.puts("k", &v("instead", n))]]),
     ("paged set", |n| [vec![A.stuffs(), B.adds(&v("member", n))], vec![C.drops(&v("member", n))]]),
@@ -44,10 +44,10 @@ fn v(name: &str, n: &str) -> String {
 const REFUSED: &[(&str, &str, usize)] = &[
     // the undo would write back what is purged on replace
     ("undo", "purge on replace", 1),
-    // B writes after its removal
-    ("removed", "undo", 2),
-    ("removed", "removed", 1),
-    ("removed", "permanent", 1),
+    // B writes after its revoke
+    ("revoked", "undo", 2),
+    ("revoked", "revoked", 1),
+    ("revoked", "permanent", 1),
     // the entry went with the put that made it (issues/put-over-an-expiring-entry.md)
     ("purge", "write in another's entry", 1),
     ("expiry", "write in another's entry", 1),
@@ -132,7 +132,7 @@ rows! {
     snapshot: "snapshot",
     undo: "undo",
     shorter_history: "shorter history",
-    removed: "removed",
+    revoked: "revoked",
     granted_again: "granted again",
     write_in_anothers_entry: "write in another's entry",
     commit_of_two_parts: "commit of two parts",

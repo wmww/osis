@@ -70,7 +70,7 @@ impl Note {
 
     /// Read access lost.
     pub fn lost_access(thing: Tid, details: impl Into<String>) -> Note {
-        Note::new(K::LostAccess(About { thing: Weak(thing) }), "This device can no longer read a thing: its access was removed.", details)
+        Note::new(K::LostAccess(About { thing: Weak(thing) }), "This device can no longer read a thing: its access was revoked.", details)
     }
 
     /// A write made in the background that could not commit, and waits.
@@ -80,7 +80,7 @@ impl Note {
 
     /// A fork found.
     pub fn fork(x: ForkFound) -> Note {
-        Note::new(K::Fork(x), "People removed each other from a thing, none having seen the other's removal. Choose whose removal stands on this device.", "")
+        Note::new(K::Fork(x), "People revoked each other from a thing, none having seen the other's revoke. Choose whose revoke stands on this device.", "")
     }
 
     /// Stranded on `thing`; `by`: whose writes stranded it.

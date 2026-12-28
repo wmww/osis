@@ -69,10 +69,10 @@ fn pages_lost_with_a_connection_are_asked_for_again() {
     }
 }
 
-// spec/sync-opens.md §6 Telling: who was removed by a role commit in pages is told, pages and all, as no unit of the thing
+// spec/sync-opens.md §6 Telling: who was revoked by a role commit in pages is told, pages and all, as no unit of the thing
 // is served it any more.
 #[test]
-fn a_removal_in_pages_is_told() {
+fn a_revoke_in_pages_is_told() {
     let mut w = nodes(2);
     w.expect_lost(1);
     let t = make(&mut w, 0, false);

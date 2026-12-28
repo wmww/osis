@@ -528,7 +528,7 @@ struct Act {
     names: Vec<CommitId>,
     /// The grants of the path it states, each by its actor and the thing it is on.
     hops: Vec<(Actor, Tid)>,
-    /// Of a removal that keeps what its writer had received: what it names so.
+    /// Of a revoke that keeps what its writer had received: what it names so.
     list: Option<BTreeSet<CommitId>>,
     after: usize,
 }
@@ -546,7 +546,7 @@ impl Act {
         Act { ts: h.ts, by: h.author, key: h.key, on, names: r.names().copied().collect(), hops, list, ends: Vec::new(), closes: false, gives: BTreeMap::new(), rotates: false, after }
     }
 
-    /// Whose grants it takes down, `reset` those its `roles.0` resets: each it removes, each it puts under a list, and one
+    /// Whose grants it takes down, `reset` those its `roles.0` resets: each it revokes, each it puts under a list, and one
     /// its path ends at (spec/permissions.md §2.3).
     fn ends(&mut self, h: &Header, reset: BTreeSet<Actor>) {
         let last = match &h.path {
@@ -585,7 +585,7 @@ struct Quiet {
 }
 
 /// Who held which role when, from the role commits alone. Its own small reading of them: a commit stands where
-/// its author may make it by those that stand before it, in the order of their stamps. Of two who removed each
+/// its author may make it by those that stand before it, in the order of their stamps. Of two who revoked each
 /// other unheard, each stands in a reading of its own.
 #[derive(Clone, Default)]
 pub struct Log {

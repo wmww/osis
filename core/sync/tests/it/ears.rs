@@ -1,4 +1,4 @@
-//! One world with everyone the ears are for (harness, `World::heard`): who was removed two levels up, a blind store, one
+//! One world with everyone the ears are for (harness, `World::heard`): who was revoked two levels up, a blind store, one
 //! who is nobody, and the two sides of a fork at a store. (Who came by a link that ended: links.rs.) The ears judge it at each
 //! quiet; here it is said what each should have opened, so that they are known to hear.
 
@@ -19,7 +19,7 @@ impl World {
         c
     }
 
-    fn removes(&mut self, i: usize, t: Tid, who: Tid) {
+    fn revokes(&mut self, i: usize, t: Tid, who: Tid) {
         self.write(i, |e| e.lower(&t, &Lowering { actor: who.into(), new: None, retain: None })).unwrap();
     }
 }
@@ -54,7 +54,7 @@ fn nobody_opens_what_it_may_not() {
         }
     }
     let first = w.says(0, t, "first");
-    w.removes(0, g, who[3]);
+    w.revokes(0, g, who[3]);
     w.run();
     let second = w.says(0, t, "second");
     let heard = |w: &World, c: &CommitId| (0..5).map(|p| w.ears.opens_of(p, c)).collect::<Vec<_>>();
@@ -65,9 +65,9 @@ fn nobody_opens_what_it_may_not() {
         w.partition(0, i);
     }
     w.partition(1, 2);
-    w.removes(0, m, who[1]);
-    w.removes(1, m, who[0]);
-    w.removes(1, t, m);
+    w.revokes(0, m, who[1]);
+    w.revokes(1, m, who[0]);
+    w.revokes(1, t, m);
     w.run();
     w.heal();
     w.partition(0, 1);

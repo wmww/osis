@@ -37,8 +37,8 @@ impl Grant {
     }
 }
 
-/// `new` removes `old` or lowers it in every component (role, may-grant flag; a floor at least
-/// the old one: a lower floor hands history): the shape of a self-removal (spec/permissions.md §2.3).
+/// `new` revokes `old` or lowers it in every component (role, may-grant flag; a floor at least
+/// the old one: a lower floor hands history): the shape of a self-revoke (spec/permissions.md §2.3).
 pub fn lowers(new: Option<&Grant>, old: Option<&Grant>) -> bool {
     match (new, old) {
         (None, _) => true,
@@ -85,14 +85,14 @@ impl Frontier {
 }
 
 /// One `roles.0` grant write of a role commit: the grant of `actor` on `target`, `None`
-/// for a removal.
+/// for a revoke.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct GrantOp {
     pub target: Tid,
     /// A thing or a key.
     pub actor: Actor,
     pub grant: Option<Grant>,
-    /// Whether the header says its removal retains (spec/keys.md §13 Retain).
+    /// Whether the header says its revoke retains (spec/keys.md §13 Retain).
     pub retain: bool,
 }
 

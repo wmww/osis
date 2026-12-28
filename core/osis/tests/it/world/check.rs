@@ -43,10 +43,10 @@ impl World {
     /// Promises `reader-learns-only-what-it-may` and `no-taking-back`: every value read is one the
     /// world wrote there (values are unique in the world, so none of another thing or aspect); a
     /// node never given read on a thing (none, or sync only: keeping it in a blind store) reads nothing of
-    /// it; a removed node reads no value a node holding its removal wrote after it.
+    /// it; a revoked node reads no value a node holding its revoke wrote after it.
     pub fn reads_only_what_it_may(&self) {
         for t in self.log.roles.keys() {
-            let (readers, ever) = (self.readers(t), self.log.removed.get(t));
+            let (readers, ever) = (self.readers(t), self.log.revoked.get(t));
             for i in 0..self.nodes.len() {
                 for (k, name) in ASPECTS.iter().enumerate() {
                     let v = self.read(i, *t, k);
@@ -59,9 +59,9 @@ impl World {
                 }
             }
         }
-        for ((t, k, v), gone) in &self.log.after_removal {
+        for ((t, k, v), gone) in &self.log.after_revoke {
             for &i in gone {
-                assert_ne!(self.read(i, *t, *k), Some(*v), "no-taking-back: node {i}, removed from {t}, reads {} = {v} written after by node {}", ASPECTS[*k], self.log.writes[&(*t, *k, *v)]);
+                assert_ne!(self.read(i, *t, *k), Some(*v), "no-taking-back: node {i}, revoked from {t}, reads {} = {v} written after by node {}", ASPECTS[*k], self.log.writes[&(*t, *k, *v)]);
             }
         }
     }
@@ -90,7 +90,7 @@ impl World {
 
     /// Promise `forks-permanent` (notes/forks.md, Keys and content on a side): of a forked
     /// thing, the nodes of one side reached through that side's nodes (`reached_on`), but those
-    /// whose grant it dropped (`Log::dropped`), read alike; none of a side, nor one removed there,
+    /// whose grant it dropped (`Log::dropped`), read alike; none of a side, nor one revoked there,
     /// reads what a node on the other side wrote there, and one dropped there reads nothing
     /// written there since.
     pub fn sides_read_alike(&self) {
@@ -104,8 +104,8 @@ impl World {
                     assert!(reads.windows(2).all(|p| p[0].1 == p[1].1), "forks: side of node {side} on {t} reads {name} unlike: {reads:?}");
                 }
             }
-            let removed = self.log.side_removed.iter().filter(|((u, j), _)| u == t && !sides.contains_key(j)).map(|((_, j), s)| (j, s));
-            for (&i, &side) in sides.iter().chain(removed) {
+            let revoked = self.log.side_revoked.iter().filter(|((u, j), _)| u == t && !sides.contains_key(j)).map(|((_, j), s)| (j, s));
+            for (&i, &side) in sides.iter().chain(revoked) {
                 for (k, name) in ASPECTS.iter().enumerate() {
                     if let Some(v) = self.read(i, *t, k)
                         && let Some(&w) = self.log.fork_writes.get(&(*t, k, v))

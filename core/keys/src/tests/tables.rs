@@ -122,7 +122,7 @@ fn a_skipped_record_leaves_no_old_key_current() {
 }
 
 // spec/commits.md §2 Held beside: a commit names every applied role commit it rests on nothing of, the
-// newest of them, so whoever holds it holds the removal its writer read by
+// newest of them, so whoever holds it holds the revoke its writer read by
 #[test]
 fn what_a_writer_read_by_is_held_beside_its_basis() {
     let mut log = RoleLog::default();

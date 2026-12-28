@@ -402,7 +402,7 @@ impl Read {
                 break;
             }
             // what is logged together goes in its commits' `ts` order, so the own ones in the order
-            // they were made (spec/sync-judgement.md §4 Own store: a removal before what was
+            // they were made (spec/sync-judgement.md §4 Own store: a revoke before what was
             // written after it)
             let mut judged: Vec<_> = judged.into_iter().collect();
             judged.sort_by_cached_key(|((s, c), _)| (g.ts(&c.commit), *s, *c));

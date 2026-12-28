@@ -2,7 +2,7 @@
 \* One thing T's roster served by the roster itself, between several nodes that each
 \* hold part of it (spec/sync-opens.md §3, §6).
 \* World: T's founders A and B hold admin from its minting; P and N are granted ("give") and
-\*   removed ("end") by either, each write made on what its author holds (`saw`, what a
+\*   revoked ("end") by either, each write made on what its author holds (`saw`, what a
 \*   lowering's frontier lists) and naming what of it the author may hand on (`knows`: naming a
 \*   write whose own basis is lost would hold the new one back for good). Every node wants T. Links never change: two nodes not linked never meet.
 \* Validity: a write by a founder is void where a standing end of that founder was written without
@@ -15,11 +15,11 @@
 \*   shows s the grant r holds by (Intro); s then judges again at its next Meet;
 \*   else nothing.
 \*   r then judges its role over all it holds. None: it passes what ended it to the linked nodes
-\*   it does not know removed (PassOn) and forgets T whole.
+\*   it does not know revoked (PassOn) and forgets T whole.
 \* Controls: Intro FALSE, PassOn FALSE, Serve "key" (any node holding anything of T is served
 \*   whole), Serve "silent" (an ended holder is told nothing), Causal FALSE (whole is all s holds), SideKept
 \*   FALSE (a node forgetting T forgets its side of a fork too). Hostile: N never forgets.
-\* ShowNewer: r shows its grant also to a node it knows as removed.
+\* ShowNewer: r shows its grant also to a node it knows as revoked.
 EXTENDS Naturals, Sequences, FiniteSets
 CONSTANTS Links, MaxW, Intro, PassOn, Serve, FounderEnds, Hostile, Given, Causal, SideKept, ShowNewer
 \* told: (node, write) pairs a node got by PassOn alone
@@ -71,7 +71,7 @@ Served(s, r) ==
          [] Serve = "silent" -> {}
          [] OTHER -> Notice(s, r)
 
-\* r forgets T whole, passing on `why` to the linked nodes but `not` it does not know removed
+\* r forgets T whole, passing on `why` to the linked nodes but `not` it does not know revoked
 Forget(r, not, why) ==
   LET to == IF ~PassOn THEN {} ELSE
             {q \in Nodes \ not : Linked(r, q) /\ Holds(q) /\ (Known(r, q) => Role(r, q))}
@@ -134,7 +134,7 @@ Settled == done /\ ~ENABLED Sync
 \* linked nodes that both hold a role (each by its own roster) on one side hold the same roster
 Converge == Settled => \A a, b \in Nodes :
   Linked(a, b) /\ Holds(a) /\ Holds(b) /\ Role(a, a) /\ Role(b, b) /\ side[a] = side[b] => Whole(a) = Whole(b)
-\* a node some linked node knows removed, the two on one side, holds nothing
+\* a node some linked node knows revoked, the two on one side, holds nothing
 Learns == Settled => \A a, r \in Nodes :
   Linked(a, r) /\ Holds(a) /\ Notice(a, r) # {} /\ side[a] = side[r] /\ ~(Hostile /\ r = "N") => ~Holds(r)
 \* a granted node linked to a holder that knows it holds
@@ -148,9 +148,9 @@ LaterOk(r, w, B) ==
      => \/ \E g \in held[r] \ {0} : log[g].who = r /\ log[g].k = "give" /\ g \notin K
         \/ Role(r, r) /\ LET V == Valid(K, "-", r) IN
              IF V # {} THEN MaxS(V) \in held[r] ELSE Stand(K, "-") \subseteq held[r]
-\* no node holds a role write whose author knew that node removed, but what ended it, unless the
+\* no node holds a role write whose author knew that node revoked, but what ended it, unless the
 \* node holds a grant of its own that author did not know, or holds that end, void there. Apart: what a node leaving passed on
-\* of its own end, not knowing the receiver was removed before (told)
+\* of its own end, not knowing the receiver was revoked before (told)
 NoLater == \A r \in {"P", "N"} : \A w \in held[r] \ {0} : <<r, w>> \in told \/ LaterOk(r, w, log[w].knows)
 \* the same over all its author held, named or not
 NoLaterSaw == \A r \in {"P", "N"} : \A w \in held[r] \ {0} : <<r, w>> \in told \/ LaterOk(r, w, log[w].saw)

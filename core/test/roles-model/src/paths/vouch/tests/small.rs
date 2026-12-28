@@ -1,5 +1,5 @@
-//! Every small world of full admins of one thing: removals with any list, grants, leaves and vouches, in any
-//! order of dates. Of each, every one or two acts that fall by the reading of the rest are what removed ones made up.
+//! Every small world of full admins of one thing: revokes with any list, grants, leaves and vouches, in any
+//! order of dates. Of each, every one or two acts that fall by the reading of the rest are what revoked ones made up.
 
 use super::*;
 
@@ -42,7 +42,7 @@ fn next(f: &Facts, z: Size) -> Vec<Facts> {
                 out.push(g);
             }
         }
-        for r in (start..w.commits.len()).filter(|&r| removal(w, r)) {
+        for r in (start..w.commits.len()).filter(|&r| revoke(w, r)) {
             for l in subsets(&of(w.sets(r).unwrap().0, w.key(r))).into_iter().filter(|l| !l.is_empty()) {
                 let mut g = f.clone();
                 g.vouch(p, ts, &[], A, r, &l);
@@ -57,7 +57,7 @@ pub fn show(f: &Facts) -> String {
     let w = &f.w;
     w.commits.iter().enumerate().filter(|x| x.1.ts > 1).map(|(i, c)| match &c.kind {
         Kind::Grant { holder, role, frontier, may_grant, .. } => format!("{i}: {} at {} on {} via {:?}: {holder} := {role:?}{} naming {:?}", c.author, c.ts, c.on, c.path, if *may_grant { " flag" } else { "" }, frontier.iter().collect::<Vec<_>>()),
-        Kind::Vouch { removal, list } => format!("{i}: {} at {} on {} via {:?}: vouches against {removal} for {:?}", c.author, c.ts, c.on, c.path, list.iter().collect::<Vec<_>>()),
+        Kind::Vouch { revoke, list } => format!("{i}: {} at {} on {} via {:?}: vouches against {revoke} for {:?}", c.author, c.ts, c.on, c.path, list.iter().collect::<Vec<_>>()),
         k => format!("{i}: {} at {} on {} via {:?}: {k:?}", c.author, c.ts, c.on, c.path),
     }).collect::<Vec<_>>().join("\n")
 }
@@ -67,10 +67,10 @@ pub fn differ(a: &Reading, b: &Reading, but: &Set, open: bool) -> Vec<Id> {
     a.on.iter().filter(|(i, x)| !but.contains(i) && b.on.get(i).is_some_and(|y| (0..2).any(|k| x[k] != y[k] && !(open && y[k].1)))).map(|x| *x.0).collect()
 }
 
-/// Acts of removed ones that stand though nobody who is still in, or left by themselves, names them.
+/// Acts of revoked ones that stand though nobody who is still in, or left by themselves, names them.
 fn unspoken(f: &Facts, r: &Reading) -> Vec<Id> {
     let w = &f.w;
-    let out = |who: Thing, k: Key| r.on.keys().any(|&x| w.sets(x) == Some((who, A)) && removal(w, x) && r.takes(x) && w.key(x) > k);
+    let out = |who: Thing, k: Key| r.on.keys().any(|&x| w.sets(x) == Some((who, A)) && revoke(w, x) && r.takes(x) && w.key(x) > k);
     r.on.keys().copied().filter(|&i| r.any(i) && w.commits[i].ts > 1 && out(w.commits[i].author, w.key(i))).filter(|&i| {
         !(0..w.commits.len()).any(|c| names(w, c, i) && (r.any(c) || r.words.contains(&(c, i))) && !out(w.commits[c].author, w.key(c)))
     }).collect()
@@ -114,7 +114,7 @@ fn check(f: &Facts, how: Judging, start: usize, t: &mut Findings<String>) {
                 }
                 let trust = before.trust(f);
                 let (one, other) = (read(f, how, &rest, &trust), read(f, how, &all, &trust));
-                // (one the node's trust does not take down is no removed one's: who is let in again, or whose removal is undone)
+                // (one the node's trust does not take down is no revoked one's: who is let in again, or whose revoke is undone)
                 if !falls_by(f, how, &all, &one, &h) || !taken_by(f, how, &all, &trust, &h) {
                     continue;
                 }

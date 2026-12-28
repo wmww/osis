@@ -41,15 +41,15 @@ fn team(of: &[Thing]) -> (World, Vec<Id>) {
     (w, g)
 }
 
-/// What the old walk got wrong: two removed admins take out nobody.
+/// What the old walk got wrong: two revoked admins take out nobody.
 #[test]
-fn a_removal_whose_author_was_out_stands_nowhere() {
+fn a_revoke_whose_author_was_out_stands_nowhere() {
     let mut w = World::new(&[(MALLORY, A)]);
     let gb = w.grant(MALLORY, 1, &[], A, BOB, Admin, &[]);
     let gc = w.grant(MALLORY, 1, &[], A, CAROL, Admin, &[]);
     let ge = w.grant(CAROL, 10, &[], A, ERIN, Admin, &[]);
     let r = w.grant(CAROL, 21, &[], A, MALLORY, Out, &[gb, gc]);
-    // (Erin names what Carol's removal kept too, as vouching asks)
+    // (Erin names what Carol's revoke kept too, as vouching asks)
     let r2 = w.grant(ERIN, 55, &[], A, CAROL, Out, &[gb, gc, ge, r]);
     w.grant(CAROL, 12, &[], A, CAROL, Out, &[]);
     let x = w.grant(MALLORY, 43, &[], A, BOB, Out, &[]);
@@ -59,7 +59,7 @@ fn a_removal_whose_author_was_out_stands_nowhere() {
     }
 }
 
-/// The same issue's ring: A removes B, B removes C, C removes A. One fork, whatever the dates.
+/// The same issue's ring: A revokes B, B revokes C, C revokes A. One fork, whatever the dates.
 #[test]
 fn a_ring_is_one_fork() {
     for (a, b, c) in [(5, 6, 7), (7, 6, 5), (6, 5, 7)] {
@@ -71,7 +71,7 @@ fn a_ring_is_one_fork() {
         assert_eq!(open_loops(&w, &LOOPS, &View::all(&w)), [vec![ab, bc, ca]].map(|mut l| { l.sort_by_key(|&i| w.key(i)); l }));
         // one heard first defends itself no more: a node that trusted it asks too
         assert_eq!(open_loops(&w, &LOOPS, &View::all(&w).trusting(&[ab])).len(), 1);
-        // choosing one settles it: whom it removes is out, and so is what they did
+        // choosing one settles it: whom it revokes is out, and so is what they did
         let v = choose_loop(&w, &LOOPS, &View::all(&w), ab);
         assert_eq!(v.trust, stood(&w, &LOOPS, &v));
         let j = judged(&w, &LOOPS, &v);
@@ -97,7 +97,7 @@ fn an_idle_write_decides_nothing_unshown() {
     assert!(roles(&all) == roles(&less) && all.rd.valid == less.rd.valid || !all.open.is_empty(), "{again} {less_h} {r}");
 }
 
-/// Two admins remove each other: one fork, and trust in either settles it.
+/// Two admins revoke each other: one fork, and trust in either settles it.
 #[test]
 fn a_pair_is_a_fork_and_trust_settles_it() {
     let (mut w, g) = team(&[BOB, CAROL]);
@@ -106,16 +106,16 @@ fn a_pair_is_a_fork_and_trust_settles_it() {
     assert_eq!(open_loops(&w, &LOOPS, &View::all(&w)), [vec![bc, cb]]);
     assert!(read(&w, &LOOPS, &[bc]).rd.role(CAROL, A) == Out && read(&w, &LOOPS, &[bc]).rd.role(BOB, A) == Admin);
     assert!(read(&w, &LOOPS, &[cb]).rd.role(BOB, A) == Out && read(&w, &LOOPS, &[cb]).rd.role(CAROL, A) == Admin);
-    // Alice removing one, naming neither removal, ends it everywhere
+    // Alice revoking one, naming neither revoke, ends it everywhere
     w.grant(ALICE, 9, &[], A, BOB, Out, &[g[0]]);
     let j = read(&w, &LOOPS, &[]);
     assert!(j.open.is_empty() && j.rd.role(CAROL, A) == Admin && j.rd.role(BOB, A) == Out);
 }
 
-/// Bob, removed by Carol, dates a removal of her after it. Where Carol's is trusted nothing is
+/// Bob, revoked by Carol, dates a revoke of her after it. Where Carol's is trusted nothing is
 /// open.
 #[test]
-fn a_removed_one_opens_no_fork_with_a_later_date() {
+fn a_revoked_one_opens_no_fork_with_a_later_date() {
     let (mut w, g) = team(&[BOB, CAROL]);
     let cb = w.grant(CAROL, 6, &[], A, BOB, Out, &[g[0]]);
     w.grant(BOB, 9, &[], A, CAROL, Out, &[g[1]]);
@@ -123,10 +123,10 @@ fn a_removed_one_opens_no_fork_with_a_later_date() {
     assert!(j.open.is_empty() && j.rd.role(CAROL, A) == Admin && j.rd.role(BOB, A) == Out);
 }
 
-/// Carol removes Bob, who had made her admin, and does not name it: her removal falls alone.
+/// Carol revokes Bob, who had made her admin, and does not name it: her revoke falls alone.
 /// Control: shown as a fork.
 #[test]
-fn a_removal_taking_its_own_ground_falls() {
+fn a_revoke_taking_its_own_ground_falls() {
     let (mut w, g) = team(&[BOB]);
     let c = w.grant(BOB, 3, &[], A, CAROL, Admin, &[]);
     let r = w.grant(CAROL, 6, &[], A, BOB, Out, &[g[0]]);
@@ -135,10 +135,10 @@ fn a_removal_taking_its_own_ground_falls() {
     assert_eq!(read(&w, &but(Judging::SelfForks), &[]).open, [r]);
 }
 
-/// Bob made Carol admin, and she removes him, naming that. He dates a leave back to before it: as
-/// if he had never made her one. That is a fork, his leave one side; trust in her removal settles it.
+/// Bob made Carol admin, and she revokes him, naming that. He dates a leave back to before it: as
+/// if he had never made her one. That is a fork, his leave one side; trust in her revoke settles it.
 #[test]
-fn a_leave_dated_back_under_its_remover_is_a_fork() {
+fn a_leave_dated_back_under_its_revoker_is_a_fork() {
     let (mut w, _) = team(&[BOB]);
     let c = w.grant(BOB, 3, &[], A, CAROL, Admin, &[]);
     let r = w.grant(CAROL, 6, &[], A, BOB, Out, &[c]);
@@ -148,9 +148,9 @@ fn a_leave_dated_back_under_its_remover_is_a_fork() {
     assert!(j.open.is_empty() && j.rd.role(CAROL, A) == Admin && j.rd.role(BOB, A) == Out && !j.rd.applied.contains(&l));
 }
 
-/// Two removals of Bob, one having his grant of Erin: no fork, and it falls.
+/// Two revokes of Bob, one having his grant of Erin: no fork, and it falls.
 #[test]
-fn two_removals_of_one_are_no_fork() {
+fn two_revokes_of_one_are_no_fork() {
     for (first, second) in [(5, 6), (6, 5)] {
         let (mut w, g) = team(&[BOB, CAROL]);
         let e = w.grant(BOB, 3, &[], A, ERIN, Admin, &[]);
@@ -182,7 +182,7 @@ fn outcome(w: &World, r: &Rules, held: &Set, trust: &Set) -> (Set, bool, BTreeMa
     (on, open, rd.roles.into_iter().filter(|x| x.1 > Out).collect())
 }
 
-/// Whether act `h` rests on a grant that `on`, what stood before, ends for it: a standing removal
+/// Whether act `h` rests on a grant that `on`, what stood before, ends for it: a standing revoke
 /// after every standing grant of its author's does not name it, or its author never had one.
 fn cut_off(w: &World, on: &Set, h: Id) -> bool {
     let author = w.commits[h].author;
@@ -194,7 +194,7 @@ fn cut_off(w: &World, on: &Set, h: Id) -> bool {
 type Act = (Thing, Thing, Role, Set);
 
 /// Every trust set a node may come to with the whole of `w`: its commits after the first `from` reach it one
-/// at a time in any order, and its user chooses, and chooses again, among the removals of a loop.
+/// at a time in any order, and its user chooses, and chooses again, among the revokes of a loop.
 /// `keeps`: it goes on trusting what fell.
 fn trusts(w: &World, r: &Rules, from: usize, keeps: bool) -> BTreeSet<Set> {
     let n = w.commits.len();
@@ -232,13 +232,13 @@ struct Family {
     /// Then this many made up at any date by whoever is cut off, naming nothing or everything.
     made_up: usize,
     stride: usize,
-    /// Read also by nodes that a user's choices, or what they held, left trusting any of its removals.
+    /// Read also by nodes that a user's choices, or what they held, left trusting any of its revokes.
     sided: bool,
     /// Control: such a node goes on trusting what fell.
     keeps: bool,
 }
 
-/// Every world of a family: what those cut off make up changes no reading trusting the removals
+/// Every world of a family: what those cut off make up changes no reading trusting the revokes
 /// that stood, where no fork is open, and none trusting nothing unless a fork is shown; and trusting what stands moves nothing.
 fn every(fam: &Family, r: &Rules) -> crate::Findings<String> {
     let kinds: Vec<(Thing, Thing, Role)> = (1..=fam.people).flat_map(|a| (1..=fam.people).flat_map(move |b| [(a, b, Admin), (a, b, Out)])).filter(|&(a, b, r)| a != b || r == Out).collect();
@@ -249,7 +249,7 @@ fn every(fam: &Family, r: &Rules) -> crate::Findings<String> {
         let mut next = vec![];
         for acts in &worlds {
             for &(a, b, role) in &kinds {
-                // a list is a removal's, and names only what rests on what it lowers
+                // a list is a revoke's, and names only what rests on what it lowers
                 let may: Vec<Id> = if role == Admin || a == b { vec![] } else { (0..acts.len()).filter(|&j| acts[j].0 == b).collect() };
                 for bits in 0..1usize << may.len() {
                     let l: Set = may.iter().enumerate().filter(|(k, _)| bits >> k & 1 == 1).map(|(_, &j)| j).collect();
@@ -272,7 +272,7 @@ fn every(fam: &Family, r: &Rules) -> crate::Findings<String> {
         let (_, open, _) = outcome(&w, r, &held, &Set::new());
         f.count("forks", u64::from(open));
         if open_loops(&w, r, &View::all(&w)).iter().any(|l| l.len() < 2) {
-            f.failed(vec!["alone: a fork of one removal".into()], &format!("{:?}", worlds[i]));
+            f.failed(vec!["alone: a fork of one revoke".into()], &format!("{:?}", worlds[i]));
         }
         let mut starts: Vec<(Set, Set, BTreeMap<Grant, Role>)> = vec![];
         let all: BTreeSet<Set> = if fam.sided { trusts(&w, r, fam.team, fam.keeps) } else { BTreeSet::from([Set::new()]) };
@@ -300,14 +300,14 @@ fn every(fam: &Family, r: &Rules) -> crate::Findings<String> {
                 let mut fails = vec![];
                 let (now, open, has) = outcome(&x, r, &all, &trust);
                 if open {
-                    fails.push("asked: a fork is open at one trusting the removals".to_string());
+                    fails.push("asked: a fork is open at one trusting the revokes".to_string());
                 }
                 if !same(&now, &has) {
-                    fails.push("trusted: a removed one changes a reading that trusts the removals".to_string());
+                    fails.push("trusted: a revoked one changes a reading that trusts the revokes".to_string());
                 }
                 let (now, open, has) = outcome(&x, r, &all, &Set::new());
                 if settled && !open && !same(&now, &has) {
-                    fails.push("unshown: a removed one changes a reading and no fork is shown".to_string());
+                    fails.push("unshown: a revoked one changes a reading and no fork is shown".to_string());
                 }
                 f.count("hostile forks", u64::from(open));
                 f.failed(fails, &format!("{trust:?} {}", show(&x)));
@@ -341,7 +341,7 @@ const ANY: Family = Family { people: 3, team: 1, acts: 2, stand: false, made_up:
 fn every_tiny_world_holds() {
     let f = every(&ANY, &LOOPS);
     assert!(f.failures == 0 && f.get("hostile ends") > 0 && f.get("hostile forks") > 0, "{:?}", f.fail);
-    // the check finds a rule that lets one removal be a fork
+    // the check finds a rule that lets one revoke be a fork
     assert!(every(&ANY, &but(Judging::SelfForks)).kinds.contains_key("alone"));
 }
 

@@ -9,7 +9,7 @@
 //!   node holds (`Engine::held_links`), whether it ends the link now
 //!   (`Engine::link_end_due`: its end date come or its key gone, a complete pass of K's units after);
 //!   then it does (`Engine::end_link`). Any node of the sharer holding the seed does it:
-//!   a second one finds the first's removal and owes nothing.
+//!   a second one finds the first's revoke and owes nothing.
 //!
 //! A write refused for any reason but a store failure is tried again at the next move of what its value read.
 //! State: one value per thing followed; a restart settles every key afresh.

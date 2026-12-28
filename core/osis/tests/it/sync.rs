@@ -307,10 +307,10 @@ fn a_redeem_whose_sharer_never_answers_fails_at_the_follow_time() {
 }
 
 // spec/links.md §4 (Sharer's revoke; the seed thing goes): an ended link is listed no more and
-// ending it again changes nothing; its joiner keeps its role until set_role removes it,
+// ending it again changes nothing; its joiner keeps its role until set_role revokes it,
 // through the link's thing.
 #[test]
-fn an_ended_links_joiner_stays_until_removed() {
+fn an_ended_links_joiner_stays_until_revoked() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 46, &c);
@@ -330,7 +330,7 @@ fn an_ended_links_joiner_stays_until_removed() {
     let joined = |a: &Osis| a.actors(t).unwrap().into_iter().any(|h| h.actor == joiner);
     assert!(joined(&a), "the joiner keeps its role");
     a.set_role(t, joiner, None, osis::SetRoleOpts::default()).unwrap();
-    assert!(!joined(&a), "removed");
+    assert!(!joined(&a), "revoked");
 }
 
 // spec/links.md §2 Redeem: a share link's redeem returns once its join is written: at no message
@@ -365,7 +365,7 @@ fn a_redeem_returns_once_joined() {
 
 // spec/permissions.md §1.2, §2 (the public), spec/wire.md §10 (locator): a grant to the public lets every party read: a client's thing of the node
 // granted nothing, and a stranger node by a locator, which a private thing has none of. The
-// public holds read at most, and removing its grant makes the thing private again.
+// public holds read at most, and revoking its grant makes the thing private again.
 #[test]
 fn the_publics_grant_round_trip() {
     use osis::{GrantOpts, ActorKind, Tid};
@@ -431,11 +431,11 @@ fn a_locator_of_a_followed_actor_is_held_by_its_joiner() {
     assert_eq!(b.role_on(h).unwrap(), Some(Role::Read));
 }
 
-// spec/links.md §5 Redeeming a locator: a reader removed and granted again reaches the thing by a
+// spec/links.md §5 Redeeming a locator: a reader revoked and granted again reaches the thing by a
 // locator again. B's node thing still holds T by the strong its first redeem wrote; its role there
-// went with its removal, so T is outside its node closure until it learns its grant again.
+// went with its revoke, so T is outside its node closure until it learns its grant again.
 #[test]
-fn a_reader_removed_and_granted_again_redeems_a_locator() {
+fn a_reader_revoked_and_granted_again_redeems_a_locator() {
     use osis::SetRoleOpts;
     let c = clock();
     let net = ManualNet::new(c.clone());
@@ -456,7 +456,7 @@ fn a_reader_removed_and_granted_again_redeems_a_locator() {
     net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(x) if x.thing.0 == t));
     a.set_role(t, b.node(), None, SetRoleOpts::default()).unwrap();
     net.run();
-    assert_eq!(b.role_on(t).unwrap(), None, "removed");
+    assert_eq!(b.role_on(t).unwrap(), None, "revoked");
     grant_stranger(&a, t, &b, Role::Read);
     assert_eq!(drive(&net, b.redeem(&a.locator(t).unwrap(), b.node())).unwrap(), t);
     net.run();
@@ -489,7 +489,7 @@ fn a_grant_needs_an_actor_known_here() {
     net.run();
     a.grant(t, bn, Role::Read, GrantOpts::default()).unwrap();
     let k = a.links().unwrap().into_iter().find(|l| l.target == p).expect("the link").id.thing();
-    // t's removal
+    // t's revoke
     net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(x) if x.thing.0 == t));
     for x in [k, p] {
         b.leave(bn, x, SetRoleOpts::default()).unwrap();

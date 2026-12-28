@@ -23,7 +23,7 @@ impl World {
 }
 
 // promise: no-taking-back
-// spec/commits.md §2 Held beside: M reads T, and #2 is removed from M. T's next key, made since, is sealed to M's new one.
+// spec/commits.md §2 Held beside: M reads T, and #2 is revoked from M. T's next key, made since, is sealed to M's new one.
 // #1, that has T's commits and nothing newer of M, takes no commit that rests on it, so makes no key over T's new one
 // sealed to M's old one, which #2 opens.
 #[test]
@@ -32,8 +32,8 @@ fn who_has_not_heard_of_an_actors_new_key_waits_for_it() {
     w.make(&["M", "T"]);
     w.given(&[("M", "#2", Read), ("T", "M", Read), ("T", "#1", Write), ("T", "#3", Read)]);
     w.gone.insert(1);
-    w.removes(0, "M", "#2");
-    w.removes(0, "T", "#3");
+    w.revokes(0, "M", "#2");
+    w.revokes(0, "T", "#3");
     w.tell();
     let hidden = w.writes(0, "T", "hidden").unwrap();
     w.tell();
@@ -132,7 +132,7 @@ fn a_name_of_what_others_lack_holds_up_its_commit_alone() {
     w.given(&[("M", "#3", Read), ("t", "M", Read), ("t", "#1", Write), ("t", "#2", Write)]);
     let v = w.roles_on("v").last().unwrap().id;
     // so that the next key's commit names something of M
-    w.removes(0, "M", "#3");
+    w.revokes(0, "M", "#3");
     w.tell();
     let made = w.roles_on("t").into_iter().rev().find(|p| !w.names(p).is_empty()).unwrap();
     let named = w.names(&made)[0];
@@ -160,10 +160,10 @@ fn a_name_of_what_others_lack_holds_up_its_commit_alone() {
     [0, 2].iter().zip(passes).for_each(|(i, p)| w.nodes[*i].engine.close_pass(p).unwrap());
 }
 
-// spec/keys.md Properties, Growth: a reader is granted and removed again and again. What is kept of keys, and the names of
+// spec/keys.md Properties, Growth: a reader is granted and revoked again and again. What is kept of keys, and the names of
 // other things' commits, stay as after the first few.
 #[test]
-fn a_long_life_of_removals_keeps_no_more() {
+fn a_long_life_of_revokes_keeps_no_more() {
     let mut w = World::new(4);
     w.make(&["G", "t"]);
     w.given(&[("G", "#1", Read), ("t", "G", Read), ("t", "#2", Write)]);
@@ -178,7 +178,7 @@ fn a_long_life_of_removals_keeps_no_more() {
     let mut seen = Vec::new();
     for n in 1..=12 {
         w.grants(0, "t", "#3", Read);
-        w.removes(0, "t", "#3");
+        w.revokes(0, "t", "#3");
         w.tell();
         if n % 4 == 0 {
             seen.push(kept(&mut w));
@@ -189,7 +189,7 @@ fn a_long_life_of_removals_keeps_no_more() {
 }
 
 // Writers that hold different things of a loop of three and of what reads it, each hearing one commit at a time, in any
-// order, and acting at once: they come to rest, everyone reads, and nobody removed does.
+// order, and acting at once: they come to rest, everyone reads, and nobody revoked does.
 #[test]
 fn heard_one_commit_at_a_time_all_come_to_rest() {
     for seed in 0..2u64 {
@@ -213,8 +213,8 @@ fn heard_one_commit_at_a_time_all_come_to_rest() {
         };
         let before = w.made.len();
         // apart: a reader out of X, of G and with it of M, and a rotation of each
-        w.removes(1, "X", "#5");
-        w.removes(2, "G", "#5");
+        w.revokes(1, "X", "#5");
+        w.revokes(2, "G", "#5");
         for (i, on) in [(3, "X"), (4, "N"), (0, "M")] {
             let t = w.things[on];
             w.nodes[i].engine.rotate_now(&t).unwrap();
@@ -242,7 +242,7 @@ fn heard_one_commit_at_a_time_all_come_to_rest() {
 }
 
 // spec/keys.md §8: a key's floor is that of the actors it leaves out too. M, granted without history, reads T and T
-// reads M, which nobody here writes: T is rotated once for a removal, and is due no more.
+// reads M, which nobody here writes: T is rotated once for a revoke, and is due no more.
 #[test]
 fn a_floor_of_an_actor_left_out_rotates_nothing_again() {
     let mut w = World::new(3);
@@ -253,7 +253,7 @@ fn a_floor_of_an_actor_left_out_rotates_nothing_again() {
     w.grants(0, "M", "T", Read);
     w.leaves(0);
     let before = w.made.len();
-    w.removes(1, "T", "#2");
+    w.revokes(1, "T", "#2");
     w.note();
     assert_eq!(w.made.len() - before, 1);
     w.tell();

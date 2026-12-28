@@ -19,11 +19,11 @@ fn hears(w: &mut World, by: usize, m: Tid, at: &[usize]) -> Vec<bool> {
 
 // spec/sync-store.md §4 Judged: a store takes a stamp only where its path gives write by the roles it holds now. Bob
 // (node 1) writes T through M while Dan (node 3), who keeps T in a blind store, is away; Carol (node 2), a reader, takes
-// it from him alone, with his stamp. Alice (node 0) has it from him too, removes him from M, tells Dan and leaves.
-// Carol, meeting nobody else, passes Bob's write on to Dan as it came, with the removal: Dan refuses the stamp, though
+// it from him alone, with his stamp. Alice (node 0) has it from him too, revokes him from M, tells Dan and leaves.
+// Carol, meeting nobody else, passes Bob's write on to Dan as it came, with the revoke: Dan refuses the stamp, though
 // the write stands. (A writer holding the write, as Alice was, would stamp it again for Dan.)
 #[test]
-fn a_store_refuses_the_stamp_of_one_removed() {
+fn a_store_refuses_the_stamp_of_one_revoked() {
     let mut w = World::new(0);
     w.cap = crate::harness::RULE_CAP * 5;
     w.expect_lost(1);
@@ -66,7 +66,7 @@ fn a_store_refuses_the_stamp_of_one_removed() {
     w.lies(0, &[crate::harness::lies::Lie::Omits(crate::harness::lies::Of::Content)]);
     w.rejoin(0, 3);
     w.advance(60_000);
-    assert!(!w.engine(3).stamps(&t, &by), "Dan knows the removal");
+    assert!(!w.engine(3).stamps(&t, &by), "Dan knows the revoke");
     w.power_off(0);
     w.rejoin(2, 3);
     w.advance(60_000);

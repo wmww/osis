@@ -2,7 +2,7 @@
 //! clause answers; then random worlds of them all.
 
 use super::*;
-use super::super::worlds::{any_act, any_world, mostly_removals, DOC, M};
+use super::super::worlds::{any_act, any_world, mostly_revokes, DOC, M};
 use Role::{Read, Write};
 
 const DAVE: Thing = 4;
@@ -15,8 +15,8 @@ fn open(w: &World, r: &Rules, trust: &[Id]) -> usize {
     open_loops(w, r, &View::all(w).trusting(trust)).len()
 }
 
-/// Bob and Carol removed each other and a node took Bob's side; Alice ended it for Carol. Bob, out, dates
-/// back a removal of Alice. A node that goes on trusting Bob's first removal, which fell, reads both
+/// Bob and Carol revoked each other and a node took Bob's side; Alice ended it for Carol. Bob, out, dates
+/// back a revoke of Alice. A node that goes on trusting Bob's first revoke, which fell, reads both
 /// Carol and Bob out, unshown.
 #[test]
 fn what_fell_is_trusted_no_more() {
@@ -35,7 +35,7 @@ fn what_fell_is_trusted_no_more() {
     assert!(rd.role(CAROL, A) == Out && rd.role(BOB, A) == Out);
 }
 
-/// Bob takes back his removal of Carol by a leave dated before it: no side can hold that removal, so their fork is over at
+/// Bob takes back his revoke of Carol by a leave dated before it: no side can hold that revoke, so their fork is over at
 /// every node, whatever it trusted. To grant her again and leave ends it for nodes on a side alone.
 #[test]
 fn one_of_a_pair_gives_way() {
@@ -62,8 +62,8 @@ fn one_of_a_pair_gives_way() {
     }
     assert_eq!(open(&w, &LOOPS, &[]), 1);
 }
-/// Removed and granted again, twice; a leave and a return; two admins who hand the role to and fro; an
-/// account whose devices remove each other, which forks the account and leaves the thing alone.
+/// Revoked and granted again, twice; a leave and a return; two admins who hand the role to and fro; an
+/// account whose devices revoke each other, which forks the account and leaves the thing alone.
 #[test]
 fn honest_comings_and_goings() {
     let mut w = World::new(&[(ALICE, A)]);
@@ -145,7 +145,7 @@ fn a_flag_gives_and_takes_nothing() {
 }
 
 /// M, un-made, holds nothing from then on, whatever it is granted; what was done through it before
-/// stands. The un-making falls with its author's removal that does not name it. Control: a grant
+/// stands. The un-making falls with its author's revoke that does not name it. Control: a grant
 /// after the close gives again.
 #[test]
 fn a_close_is_a_leave_of_everything() {
@@ -164,7 +164,7 @@ fn a_close_is_a_leave_of_everything() {
     assert_eq!(on(&w, &LOOPS), [true, false, false, true]);
 }
 
-/// M holds roles from its making. Bob made it an actor and Alice removes him, not having received that. Its
+/// M holds roles from its making. Bob made it an actor and Alice revokes him, not having received that. Its
 /// role stays, as the making could have applied. Control: where it must stand, all M did goes.
 #[test]
 fn a_making_is_a_ground_that_need_not_stand() {
@@ -179,8 +179,8 @@ fn a_making_is_a_ground_that_need_not_stand() {
     assert!(stands(&w, &LOOPS, &[], late) && !stands(&w, &but(Judging::MakingStands), &[], late));
 }
 
-/// Keys are actors: a key's removal takes what it signed unnamed; a key that leaves ends itself alone;
-/// two keys of one account that remove each other are a fork of that account.
+/// Keys are actors: a key's revoke takes what it signed unnamed; a key that leaves ends itself alone;
+/// two keys of one account that revoke each other are a fork of that account.
 #[test]
 fn key_actors_are_actors() {
     let (k, k2) = (KEYS | 60, KEYS | 61);
@@ -218,10 +218,10 @@ fn a_link_used_twice_lets_in_whom_the_sharer_named() {
     assert_eq!(open(&w, &LOOPS, &[]), 0);
 }
 
-/// Alice removes Carol and makes Dave an admin, in one commit.
-/// Dave removes Alice naming no ground of his: that takes his own, and falls. Carol, out, dates a grant of Dave
-/// back. It gives his removal another ground while the loop is open, and falls with the trust in hers. What
-/// Alice gave must not stand by that trust, or his removal then stands on what it strikes.
+/// Alice revokes Carol and makes Dave an admin, in one commit.
+/// Dave revokes Alice naming no ground of his: that takes his own, and falls. Carol, out, dates a grant of Dave
+/// back. It gives his revoke another ground while the loop is open, and falls with the trust in hers. What
+/// Alice gave must not stand by that trust, or his revoke then stands on what it strikes.
 #[test]
 fn trust_is_in_what_a_write_takes() {
     let one = |r: &Rules| {
@@ -238,7 +238,7 @@ fn trust_is_in_what_a_write_takes() {
 }
 
 /// An act through Org on Doc needs every grant of its path, a record grant among them: Org's record grant
-/// removed takes it unless named, and so does Bob's removal from Org, seen by whoever judges Doc.
+/// revoked takes it unless named, and so does Bob's revoke from Org, seen by whoever judges Doc.
 #[test]
 fn every_grant_of_a_path_is_a_ground() {
     let mut w = World::new(&[(ALICE, M), (M, DOC)]);
@@ -255,7 +255,7 @@ fn every_grant_of_a_path_is_a_ground() {
     }
 }
 
-/// A leave its remover did not name undoes nothing the remover did name, also where the removal leaves more than
+/// A leave its revoker did not name undoes nothing the revoker did name, also where the revoke leaves more than
 /// the leave does. Control: a leave judged by its need.
 #[test]
 fn a_lowering_strikes_every_leave_it_does_not_name() {
@@ -289,7 +289,7 @@ fn any(from: u64, n: u64, r: &Rules, keeps: bool) -> crate::Findings<String> {
         let mut rng = Rng::thread(0x100b, (from + i as u64) as usize);
         let acts = 3 + rng.below(8);
         // (random acts by anybody seldom make a fork)
-        let w = if i % 2 == 0 { any_world(&mut rng, acts) } else { mostly_removals(&mut rng, acts) };
+        let w = if i % 2 == 0 { any_world(&mut rng, acts) } else { mostly_revokes(&mut rng, acts) };
         let start = w.commits.iter().take_while(|c| c.ts == 1).count();
         let n = w.commits.len();
         f.worlds += 1;
@@ -465,8 +465,8 @@ fn any_kind_of_write_holds() {
     }
 }
 
-/// Two ends of one grant both stand for keys (spec/commits.md §2 Basis): two leaves, a leave after a removal,
-/// two removals. A leave its remover did not name does not.
+/// Two ends of one grant both stand for keys (spec/commits.md §2 Basis): two leaves, a leave after a revoke,
+/// two revokes. A leave its revoker did not name does not.
 #[test]
 fn two_ends_of_one_grant_both_stand() {
     let end = |w: &World, i: Id| end_stands(w, &LOOPS, &View::all(w), i);
@@ -480,12 +480,12 @@ fn two_ends_of_one_grant_both_stand() {
     }
 }
 
-/// Alice removed Carol, Bob removed Alice and Carol removed Bob: a node's user chose hers, so it trusts that and
-/// Bob's. Carol then dates a leave between her removal and what she did after it. She had nothing to leave, so it
-/// falls. Control: it stands, takes her removal of Bob out of the ring, and with that Alice's of her falls to Bob's,
-/// unshown: Carol was never removed.
+/// Alice revoked Carol, Bob revoked Alice and Carol revoked Bob: a node's user chose hers, so it trusts that and
+/// Bob's. Carol then dates a leave between her revoke and what she did after it. She had nothing to leave, so it
+/// falls. Control: it stands, takes her revoke of Bob out of the ring, and with that Alice's of her falls to Bob's,
+/// unshown: Carol was never revoked.
 #[test]
-fn a_leave_of_nothing_undoes_no_trusted_removal() {
+fn a_leave_of_nothing_undoes_no_trusted_revoke() {
     let (mut w, g) = team(&[BOB, CAROL]);
     let ac = w.grant(ALICE, 35, &[], A, CAROL, Out, &[]);
     let ba = w.grant(BOB, 5, &[], A, ALICE, Out, &g);
@@ -499,8 +499,8 @@ fn a_leave_of_nothing_undoes_no_trusted_removal() {
     }
 }
 
-/// Bob and Carol removed each other. Alice, on Carol's side, removes Bob too. Her list leaves out what
-/// fell in her reading, his removal of Carol: that ends the fork at every node. Naming it leaves the fork open.
+/// Bob and Carol revoked each other. Alice, on Carol's side, revokes Bob too. Her list leaves out what
+/// fell in her reading, his revoke of Carol: that ends the fork at every node. Naming it leaves the fork open.
 #[test]
 fn a_list_that_leaves_out_what_fell_ends_the_fork() {
     for named in [false, true] {
@@ -518,10 +518,10 @@ fn a_list_that_leaves_out_what_fell_ends_the_fork() {
     }
 }
 
-/// Bob, removed, removes Carol back at his own node: it falls there, as hers stood first, until his choice of it,
+/// Bob, revoked, revokes Carol back at his own node: it falls there, as hers stood first, until his choice of it,
 /// which making it is.
 #[test]
-fn a_counter_removal_is_a_choice() {
+fn a_counter_revoke_is_a_choice() {
     let (mut w, g) = team(&[BOB, CAROL]);
     let cb = w.grant(CAROL, 5, &[], A, BOB, Out, &[]);
     let bc = w.grant(BOB, 9, &[], A, CAROL, Out, &[g[1]]);
@@ -532,11 +532,11 @@ fn a_counter_removal_is_a_choice() {
     assert!(rd.role(BOB, A) == Admin && rd.role(CAROL, A) == Out && stood(&w, &LOOPS, &v) == Set::from([bc]));
 }
 
-/// A purge request stands only where every removal of its author names it, as a grant does, and no
-/// vouch speaks for one: a second removal by an admin who had not received it undoes the purge. Today
+/// A purge request stands only where every revoke of its author names it, as a grant does, and no
+/// vouch speaks for one: a second revoke by an admin who had not received it undoes the purge. Today
 /// the first alone is asked.
 #[test]
-fn a_second_removal_asks_after_a_purge_too() {
+fn a_second_revoke_asks_after_a_purge_too() {
     let (mut w, _) = team(&[BOB, CAROL]);
     let c = w.content(ALICE, 2, &[], A);
     let q = w.request(BOB, 3, &[], A, Names::Aspect);
@@ -561,7 +561,7 @@ fn a_grant_with_no_list_only_gives() {
     }
 }
 
-/// Bob and Carol each removed Alice and she both of them: one loop of four. Whoever sides with her answers twice,
+/// Bob and Carol each revoked Alice and she both of them: one loop of four. Whoever sides with her answers twice,
 /// and the second answer does not withdraw the first, or the two questions would take turns for ever.
 #[test]
 fn an_answer_is_not_asked_again() {
@@ -579,12 +579,12 @@ fn an_answer_is_not_asked_again() {
     assert!(open_loops(&w, &LOOPS, &v).is_empty() && hers.iter().all(|x| v.trust.contains(x)));
 }
 
-/// Carol removed Bob, and Dave removed Frank, who had made Bob an admin; a node trusts both. Erin's removal of Dave from
-/// before his then comes: his falls, and Frank is back, also where Bob has made up a removal of Alice, dated back, which
-/// makes one loop of it all: Carol's removal defends itself, Dave's does not. Control: every trusted removal of a
-/// loop stands, and Frank stays out by what a removed one made up.
+/// Carol revoked Bob, and Dave revoked Frank, who had made Bob an admin; a node trusts both. Erin's revoke of Dave from
+/// before his then comes: his falls, and Frank is back, also where Bob has made up a revoke of Alice, dated back, which
+/// makes one loop of it all: Carol's revoke defends itself, Dave's does not. Control: every trusted revoke of a
+/// loop stands, and Frank stays out by what a revoked one made up.
 #[test]
-fn what_a_removed_one_made_up_holds_up_no_trusted_removal() {
+fn what_a_revoked_one_made_up_holds_up_no_trusted_revoke() {
     let frank = 9;
     for made_up in [false, true] {
         let (mut w, all) = team(&[frank, CAROL, DAVE, ERIN]);

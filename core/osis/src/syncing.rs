@@ -37,7 +37,7 @@ pub struct ThingSync {
     /// this node sends. Informational: they are not waited for.
     pub not_taking: usize,
     /// While `Stranded`: whose writes left it so. A writer stranding others shows here, as does
-    /// one that left this node out unknowingly; removing it is an admin's call.
+    /// one that left this node out unknowingly; revoking it is an admin's call.
     pub stranded_by: BTreeSet<Tid>,
 }
 

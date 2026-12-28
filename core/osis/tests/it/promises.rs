@@ -27,10 +27,10 @@ fn writes_made_apart_read_alike_once_exchanged() {
 }
 
 // promise: no-taking-back
-// A removed reader reads nothing written after its removal by a writer that received it,
-// though the reader was offline when it was removed.
+// A revoked reader reads nothing written after its revoke by a writer that received it,
+// though the reader was offline when it was revoked.
 #[test]
-fn a_removed_reader_reads_nothing_written_after() {
+fn a_revoked_reader_reads_nothing_written_after() {
     let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
     let before = w.write(0, t, 0).unwrap();
     w.quiet();
@@ -42,7 +42,7 @@ fn a_removed_reader_reads_nothing_written_after() {
     w.write(1, t, 1).unwrap();
     w.quiet();
     w.check();
-    assert!(!w.log.after_removal.is_empty(), "the check judges both writes");
+    assert!(!w.log.after_revoke.is_empty(), "the check judges both writes");
 }
 
 // promise: crdt-ops
@@ -63,11 +63,11 @@ fn a_value_written_over_stays_gone() {
 }
 
 // promise: crdt-ops
-// The admin removes a writer, away, and grants it write again; the writer, not having heard, writes over a value, stamped
-// before the removal. That write is dropped, and the new grant does not bring it back (spec/validity.md §2.3): the value it
+// The admin revokes a writer, away, and grants it write again; the writer, not having heard, writes over a value, stamped
+// before the revoke. That write is dropped, and the new grant does not bring it back (spec/validity.md §2.3): the value it
 // replaced reads on. What the writer writes once it has heard counts.
 #[test]
-fn a_new_grant_brings_back_no_write_a_removal_dropped() {
+fn a_new_grant_brings_back_no_write_a_revoke_dropped() {
     let mut w = World::new(28, 2);
     let t = w.mint(1).unwrap();
     let old = w.write(1, t, 0).unwrap();
@@ -232,7 +232,7 @@ fn a_device_failing_mid_exchange_closes_its_node_and_converges() {
 fn promises_hold_of_any_history_plain() {
     let seeds = osis::internals::base::testenv::Seeds::from_env("OSIS_WORLD_START", "OSIS_WORLD_SEEDS", osis::internals::base::testenv::large(0..160));
     let reached = seeds.run("promises_hold_of_any_history_plain", |s| format!("OSIS_WORLD_START={s} OSIS_WORLD_SEEDS=1"), |s| driver::history(s, driver::nodes(s), 120));
-    assert!(reached.contains(&true), "no history wrote over a value and after a removal: the driver draws neither");
+    assert!(reached.contains(&true), "no history wrote over a value and after a revoke: the driver draws neither");
 }
 
 // spec/links.md §5 (Redeeming a locator): a locator of a thing the node holds already is redeemed at once, and its
@@ -257,8 +257,8 @@ fn a_locator_of_a_held_thing_asks_its_peers() {
     assert_eq!(ups(&w), was + 1);
 }
 
-// The world's word on a node without a key (`World::may_strand`): a reader that hears of a removal from the one
-// removed, which has no seal for it, the remover then going, is told that one left it stranded, and reads on once
+// The world's word on a node without a key (`World::may_strand`): a reader that hears of a revoke from the one
+// revoked, which has no seal for it, the revoker then going, is told that one left it stranded, and reads on once
 // it is back.
 #[test]
 fn a_reader_whose_seal_went_with_its_writer_is_stranded_until_it_is_back() {
@@ -267,7 +267,7 @@ fn a_reader_whose_seal_went_with_its_writer_is_stranded_until_it_is_back() {
     w.hold(0, 43, Some(t));
     w.remove(0, t, 2).unwrap();
     while osis::internals::with_engine(w.db(1), |e| e.keys_stand(&t)).1 > 0 {
-        assert!(w.net.step(), "the one removed tells of its removal");
+        assert!(w.net.step(), "the one revoked tells of its revoke");
     }
     w.online(0, false);
     // an hour each: the pass it asks for the seal through, and the one after
@@ -307,7 +307,7 @@ fn replay_a_world_script_by_hand() {
 
 
 // promise: common-synced
-// A reader removed and granted again, told by a locator as the first time, reads the thing's
+// A reader revoked and granted again, told by a locator as the first time, reads the thing's
 // current value again.
 #[test]
 fn a_reader_granted_again_reads_by_a_locator() {
@@ -317,30 +317,30 @@ fn a_reader_granted_again_reads_by_a_locator() {
     w.share(1, t, 0, Role::Read).unwrap();
     w.remove(1, t, 0).unwrap();
     w.run();
-    assert_eq!(w.read(0, t, 0), None, "removed");
+    assert_eq!(w.read(0, t, 0), None, "revoked");
     w.share(1, t, 0, Role::Read).unwrap();
     w.quiet();
     assert_eq!(w.read(0, t, 0), Some(v));
 }
 
 // promise: deletion-binds
-// The admin, away, removes a writer whose last write a reader already holds, and clears what all
-// had read. Once the removal arrives, no other node reads that write or the cleared value.
+// The admin, away, revokes a writer whose last write a reader already holds, and clears what all
+// had read. Once the revoke arrives, no other node reads that write or the cleared value.
 #[test]
-fn a_removal_and_a_clear_bind_every_node_receiving_them() {
+fn a_revoke_and_a_clear_bind_every_node_receiving_them() {
     let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
     w.write(0, t, 0).unwrap();
     w.quiet();
     w.online(0, false);
     let late = w.write(1, t, 1).unwrap();
     w.run();
-    assert_eq!(w.read(2, t, 1), Some(late), "the reader holds the write before the removal");
+    assert_eq!(w.read(2, t, 1), Some(late), "the reader holds the write before the revoke");
     w.remove(0, t, 1).unwrap();
     w.clear(0, t, 0).unwrap();
     w.quiet();
     w.check();
     for i in [0, 2] {
-        assert_eq!((w.read(i, t, 0), w.read(i, t, 1)), (None, None), "node {i} reads the cleared value or the removed writer's {late}");
+        assert_eq!((w.read(i, t, 0), w.read(i, t, 1)), (None, None), "node {i} reads the cleared value or the revoked writer's {late}");
     }
 }
 
@@ -358,13 +358,13 @@ fn a_second_join_from_a_connected_sharer_waits_on_no_timer() {
     assert!(r.is_ok() && ms == 0, "{r:?} in {ms} ms");
 }
 
-// spec/sync-status.md §3, spec/sync-opens.md §4 (Finding): an admin that removed a reader and
+// spec/sync-status.md §3, spec/sync-opens.md §4 (Finding): an admin that revoked a reader and
 // lowered a writer to sync while away, back, is synced on the thing within a redial pause: the
-// store keeping it in a blind store holds its commits, and the removed reader, hearing its
-// removal between its size and its list, lists no kept unit it stopped syncing (else the admin
+// store keeping it in a blind store holds its commits, and the revoked reader, hearing its
+// revoke between its size and its list, lists no kept unit it stopped syncing (else the admin
 // joins it there until the connection stalls).
 #[test]
-fn an_admin_back_from_removing_away_is_synced_within_a_redial() {
+fn an_admin_back_from_revoking_away_is_synced_within_a_redial() {
     let (mut w, t) = World::sharing(28, 3, &[Role::Read, Role::Write]);
     w.quiet();
     w.online(0, false);
@@ -390,7 +390,7 @@ fn a_writer_is_synced_on_a_thing_only_a_blind_store_also_holds() {
 }
 
 // promise: offline-operations, no-coordinator
-// A node with no peer online mints, grants, writes, clears, makes a locator, removes a reader and
+// A node with no peer online mints, grants, writes, clears, makes a locator, revokes a reader and
 // lowers a writer to sync; once its peers are reached, each reads what was done.
 #[test]
 fn every_operation_completes_with_no_peer_online() {
@@ -492,7 +492,7 @@ fn a_holder_may_grant_up_to_its_own_role() {
 }
 
 // promise: common-synced
-// Two admins apart: node 0 grants node 2 read while node 1 removes node 3, a rotation the grant
+// Two admins apart: node 0 grants node 2 read while node 1 revokes node 3, a rotation the grant
 // does not seal to node 2. Once they meet, an admin re-seals node 1's key to node 2, and node 2
 // reads what node 1 writes under it (spec/keys.md §6; fails with re-seals off).
 #[test]
@@ -515,10 +515,10 @@ fn a_grant_raced_by_a_rotation_reads_once_resealed() {
 }
 
 // promise: close-leaks
-// A reader is removed, then a stranger to it is granted write: once all is exchanged the
+// A reader is revoked, then a stranger to it is granted write: once all is exchanged the
 // stranger holds no commit it cannot judge (spec/commits.md §4).
 #[test]
-fn a_removed_readers_commits_leave_no_stranger_pending() {
+fn a_revoked_readers_commits_leave_no_stranger_pending() {
     let mut w = World::strangers(17, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Read).unwrap();
@@ -529,10 +529,10 @@ fn a_removed_readers_commits_leave_no_stranger_pending() {
 }
 
 // promise: close-leaks
-// A writer is removed and goes offline, then a stranger to it is granted sync: once all is
+// A writer is revoked and goes offline, then a stranger to it is granted sync: once all is
 // exchanged the stranger holds no commit it cannot judge (spec/commits.md §4).
 #[test]
-fn a_removed_writers_commits_leave_no_blind_stranger_pending() {
+fn a_revoked_writers_commits_leave_no_blind_stranger_pending() {
     let mut w = World::strangers(89, 4);
     let t = w.mint(1).unwrap();
     w.share(1, t, 0, Role::Write).unwrap();
@@ -576,11 +576,11 @@ fn a_commit_on_several_things_applies_whole() {
 }
 
 // promise: part-authorized
-// A writer on two things writes both in one commit while the admin, apart, removes it from one:
+// A writer on two things writes both in one commit while the admin, apart, revokes it from one:
 // once all is exchanged the part on the other stands at every reader, the part on the thing it
-// was removed from at none, though a reader held the commit before the removal arrived.
+// was revoked from at none, though a reader held the commit before the revoke arrived.
 #[test]
-fn a_removal_from_one_thing_takes_only_that_part() {
+fn a_revoke_from_one_thing_takes_only_that_part() {
     let mut w = World::new(28, 3);
     let (t, u) = (w.mint(0).unwrap(), w.mint(0).unwrap());
     for x in [t, u] {
@@ -810,7 +810,7 @@ fn things_minted_apart_at_once_are_distinct() {
 
 // promise: no-server
 // Nodes 0 and 2 cannot dial each other: each only dials node 1, a reader of the thing. Writes
-// both ways and a removal reach through node 1.
+// both ways and a revoke reach through node 1.
 #[test]
 fn nodes_that_cannot_dial_each_other_sync_through_a_third() {
     let mut w = World::strangers(27, 3);
@@ -830,12 +830,12 @@ fn nodes_that_cannot_dial_each_other_sync_through_a_third() {
     w.write(0, t, 0).unwrap();
     w.quiet();
     w.check();
-    assert!(!w.log.after_removal.is_empty());
+    assert!(!w.log.after_revoke.is_empty());
 }
 
 // promise: forks-permanent
-// Two admins, cut off, remove each other; each writes after, at an aspect of its own. The readers
-// hear node 0's removal first, so they stand on its side (spec/validity.md §5.1); writer 3 goes over to node 1's. Readers on either side
+// Two admins, cut off, revoke each other; each writes after, at an aspect of its own. The readers
+// hear node 0's revoke first, so they stand on its side (spec/validity.md §5.1); writer 3 goes over to node 1's. Readers on either side
 // read as their side's party does, never the other party's later write, and a writer's later
 // write reaches its side alone.
 #[test]
@@ -864,7 +864,7 @@ fn a_fork_keeps_each_side_apart_and_syncing() {
 }
 
 // promise: fork-switchable
-// Two admins remove each other. Readers 2 and 3 took node 0's side, and 2 switches to node 1's, whom it dials and
+// Two admins revoke each other. Readers 2 and 3 took node 0's side, and 2 switches to node 1's, whom it dials and
 // reads by: it is told nothing. Reader 3, still on the side left, is a source and has no key of the new one.
 #[test]
 #[ignore = "issues/stranded-in-two-histories.md"]
@@ -889,7 +889,7 @@ fn repro_a_switch_is_no_stranding() {
 }
 
 // promise: forks-permanent
-// As `a_fork_keeps_each_side_apart_and_syncing`, writer 3 hearing of node 1's removal first and reader 2 of
+// As `a_fork_keeps_each_side_apart_and_syncing`, writer 3 hearing of node 1's revoke first and reader 2 of
 // node 0's, each then on that side: the writer's later write, under its side's key, reaches its
 // side alone (notes/forks.md, Keys and content on a side).
 #[test]
@@ -913,10 +913,10 @@ fn a_write_on_one_side_reaches_that_side_alone() {
 }
 
 // promise: forks-permanent
-// Reader 2 takes node 1's side (its removal heard first), is removed there, and node 0, the other
+// Reader 2 takes node 1's side (its revoke heard first), is revoked there, and node 0, the other
 // party, then grants it write. No grant on the other side moves a node's side (notes/forks.md, Trust and choosing): it reads nothing of node 0's side.
 #[test]
-fn a_node_removed_on_its_side_stays_there_through_the_other_partys_grant() {
+fn a_node_revoked_on_its_side_stays_there_through_the_other_partys_grant() {
     let (mut w, t) = World::sharing(28, 3, &[Role::Admin, Role::Read]);
     w.quiet();
     w.fork(t, 0, 1).unwrap();
@@ -976,7 +976,7 @@ fn a_fork_over_a_thing_kept_in_a_blind_store() {
 
 // promise: fork-blind-store, forks-permanent
 // Node 2 keeps t in a blind store holding both parties' locators; reader 3, a contact of the
-// store's alone, lacks node 1's locator. With node 0 away it hears node 1's removal of node 0
+// store's alone, lacks node 1's locator. With node 0 away it hears node 1's revoke of node 0
 // through the store first, so takes node 1's side, which it reaches through the store alone: node
 // 1's later write reaches it.
 #[test]
@@ -1004,8 +1004,8 @@ fn a_reader_reaches_its_side_through_a_blind_store_alone() {
 }
 
 // promise: forks-permanent, fork-switchable
-// Node 0 grants reader 3 while admin 1 is away; 0 and 1 then remove each other, 1 never having
-// heard the grant, so it falls on 1's side (spec/validity.md §1.4). Node 3 hears 1's removal
+// Node 0 grants reader 3 while admin 1 is away; 0 and 1 then revoke each other, 1 never having
+// heard the grant, so it falls on 1's side (spec/validity.md §1.4). Node 3 hears 1's revoke
 // of 0 first, through blind store 2: it lost read there and is told so (a fact, not a passing
 // state), takes 1's side, reads nothing 1 writes, and reads again once its user switches to 0's.
 #[test]
@@ -1060,7 +1060,7 @@ fn a_fork_party_redeems_the_other_partys_locator() {
     w.check();
 }
 
-// promise: removed-never-held
+// promise: revoked-never-held
 // A writer lowered to sync while away writes before it hears of it; once it hears, it drops what
 // it no longer reads, its own write too (losing access deletes): granted write again, it reads
 // what the admin holds, and its write is gone everywhere.
@@ -1088,15 +1088,15 @@ fn a_writer_lowered_while_away_loses_its_write_with_the_access() {
 #[test]
 fn a_writer_lowered_while_away_keeps_no_seal_of_its_own() {
     use crate::world::driver::{Step::*, replay};
-    replay(57, 3, &[Mint(2), Share(2, 0, 1, Role::Write), Share(2, 0, 0, Role::Write), Remove(2, 0, 1), Mint(1), Offline(1), Run, Offline(0), Write(1, 1, 0), Lower(2, 0, 0)]);
+    replay(57, 3, &[Mint(2), Share(2, 0, 1, Role::Write), Share(2, 0, 0, Role::Write), Revoke(2, 0, 1), Mint(1), Offline(1), Run, Offline(0), Write(1, 1, 0), Lower(2, 0, 0)]);
 }
 
 
 // promise: common-synced
-// A node told of a thing only by a locator is removed and granted read again, the removal
+// A node told of a thing only by a locator is revoked and granted read again, the revoke
 // reaching it before the grant: it keeps the locator's peers to dial and reads on.
 #[test]
-fn a_reader_removed_and_granted_again_keeps_dialing_by_its_locator() {
+fn a_reader_revoked_and_granted_again_keeps_dialing_by_its_locator() {
     let mut w = World::strangers(2, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 2, Role::Write).unwrap();
@@ -1113,11 +1113,11 @@ fn a_reader_removed_and_granted_again_keeps_dialing_by_its_locator() {
 }
 
 // promise: common-synced
-// A node lowered to sync is removed and granted write again; it hears the removal, but the
+// A node lowered to sync is revoked and granted write again; it hears the revoke, but the
 // granter goes away before the grant reaches it: it keeps dialing by the locator its own strong
 // still wants, and reads once the granter is back.
 #[test]
-fn a_node_hearing_only_its_removal_dials_on_for_the_grant_behind_it() {
+fn a_node_hearing_only_its_revoke_dials_on_for_the_grant_behind_it() {
     let mut w = World::strangers(4, 2);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
@@ -1134,12 +1134,12 @@ fn a_node_hearing_only_its_removal_dials_on_for_the_grant_behind_it() {
 }
 
 // promise: common-synced
-// A link's joiner removed keeps the link's peers as dial hints while its node closure names the
+// A link's joiner revoked keeps the link's peers as dial hints while its node closure names the
 // link's thing or target (spec/links.md §2 First contact, one lifetime for every kept peer row):
 // granted again with no link or locator handed, at its next start it dials the granter and reads
 // what it wrote. Fails where a link's peers end with the joiner's grant (nowhere to dial).
 #[test]
-fn a_link_joiner_removed_and_granted_again_dials_the_links_peers() {
+fn a_link_joiner_revoked_and_granted_again_dials_the_links_peers() {
     let mut w = World::strangers(4, 2);
     let t = w.mint(0).unwrap();
     w.link(0, t, 1, Role::Write).unwrap();
@@ -1159,7 +1159,7 @@ fn a_link_joiner_removed_and_granted_again_dials_the_links_peers() {
 }
 
 // promise: common-synced
-// A removed node keeps its locator's peers while its own strong wants the thing; once it closed
+// A revoked node keeps its locator's peers while its own strong wants the thing; once it closed
 // its connection to them as sharing nothing, a locator handed to it again dials them at once.
 #[test]
 fn a_locator_handed_again_dials_a_peer_gone_quiet() {
@@ -1180,30 +1180,30 @@ fn a_locator_handed_again_dials_a_peer_gone_quiet() {
 
 
 // promise: common-synced
-// A node that held admin, lowered to sync and removed, is granted write again: it redeems the
+// A node that held admin, lowered to sync and revoked, is granted write again: it redeems the
 // granter's locator (gate seed 417567612320, shrunk).
 #[test]
 fn a_former_admin_granted_again_redeems_the_locator() {
     use crate::world::driver::{Step::*, replay};
-    replay(417567612320, 3, &[Mint(2), Share(2, 0, 0, Role::Write), Lower(2, 0, 0), Quiet, Share(2, 0, 0, Role::Admin), Lower(2, 0, 0), Remove(2, 0, 0), Mint(2), Share(2, 1, 1, Role::Admin), Share(2, 0, 0, Role::Write)]);
+    replay(417567612320, 3, &[Mint(2), Share(2, 0, 0, Role::Write), Lower(2, 0, 0), Quiet, Share(2, 0, 0, Role::Admin), Lower(2, 0, 0), Revoke(2, 0, 0), Mint(2), Share(2, 1, 1, Role::Admin), Share(2, 0, 0, Role::Write)]);
 }
 
 // promise: convergence
-// An admin logs a removed writer's node thing minting for a moment and withdraws it with the
+// An admin logs a revoked writer's node thing minting for a moment and withdraws it with the
 // record it awaits; a reader that fetched the minting in between pends it. Still pending after a
 // pass, its entry leaves and, shown nowhere, the pending commit goes (spec/sync-judgement.md §1
 // Unjudged blobs; gate seed 208062627705, shrunk: node 2 pended it at quiet for good).
 #[test]
 fn an_entry_its_logger_withdrew_with_what_it_awaits_leaves_its_reader() {
     use crate::world::driver::{Step::*, replay};
-    replay(208062627705, 4, &[Mint(1), Share(1, 0, 3, Role::Write), Share(1, 0, 3, Role::Write), Mint(0), Share(0, 1, 2, Role::Write), Write(3, 0, 0), Remove(1, 0, 3), Device(1, 1, osis::internals::Fault::Fail), Share(1, 0, 2, Role::Admin)]);
+    replay(208062627705, 4, &[Mint(1), Share(1, 0, 3, Role::Write), Share(1, 0, 3, Role::Write), Mint(0), Share(0, 1, 2, Role::Write), Write(3, 0, 0), Revoke(1, 0, 3), Device(1, 1, osis::internals::Fault::Fail), Share(1, 0, 2, Role::Admin)]);
 }
 
 // promise: convergence
-// A writer removed, granted write again, writes and is granted write a third time: it keeps
+// A writer revoked, granted write again, writes and is granted write a third time: it keeps
 // syncing with the admin (seed 17740497786, shrunk).
 #[test]
-fn a_writer_removed_and_granted_write_twice_keeps_syncing() {
+fn a_writer_revoked_and_granted_write_twice_keeps_syncing() {
     let mut w = crate::world::driver::world(17740497786, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
@@ -1219,7 +1219,7 @@ fn a_writer_removed_and_granted_write_twice_keeps_syncing() {
 
 // promise: convergence
 // An admin lowered to sync is granted admin again while it still waits out its lost-access
-// pass, the key rotated by a writer's removal meanwhile: it reads what the admin
+// pass, the key rotated by a writer's revoke meanwhile: it reads what the admin
 // wrote meanwhile (seed 44, shrunk).
 #[test]
 fn a_node_lowered_to_sync_and_granted_again_within_its_wait_reads() {
@@ -1237,10 +1237,10 @@ fn a_node_lowered_to_sync_and_granted_again_within_its_wait_reads() {
 }
 
 // promise: convergence
-// A writer lowered to sync and removed, granted read again, reads what the admin reads
+// A writer lowered to sync and revoked, granted read again, reads what the admin reads
 // (gate seed 213656783744, shrunk).
 #[test]
-fn a_writer_lowered_removed_and_granted_read_again_reads() {
+fn a_writer_lowered_revoked_and_granted_read_again_reads() {
     let mut w = crate::world::driver::world(213656783744, 3);
     let t = w.mint(0).unwrap();
     w.write(0, t, 0).unwrap();
@@ -1276,7 +1276,7 @@ fn mint_unlogged(w: &World, i: usize, actor: bool) -> Tid {
     .unwrap()
 }
 
-// promise: least-role, any-holders, who-holds-roles
+// promise: least-role, any-actors, who-holds-roles
 // Node 1 holds write on g, which holds read on t, and read on h, which holds write on t: each
 // chain gives read, so node 1 reads t and may not write it. With g's grant gone it reads through h alone; with h's gone too, nothing written
 // after. Then t is made public: node 1 reads on as the public does, and so does node 2, which
@@ -1308,7 +1308,7 @@ fn a_role_through_things_is_the_least_of_each_chain() {
     w.quiet();
     assert_eq!(read(&w, 1), Some(Value::Int(3)), "through h alone");
     w.db(0).set_role(t, h, None, osis::SetRoleOpts::default()).unwrap();
-    w.removed_from(1, t);
+    w.revoked_from(1, t);
     set(&w, 0, 4).unwrap();
     w.quiet();
     assert_ne!(read(&w, 1), Some(Value::Int(4)), "no chain left");
@@ -1324,7 +1324,7 @@ fn a_role_through_things_is_the_least_of_each_chain() {
     w.check();
 }
 
-// promise: roster, blind-store-learns, one-kind-of-node
+// promise: grants, blind-store-learns, one-kind-of-node
 // Node 1 keeps t in a blind store and reads u; node 2 reads t alone. Node 2 sees t's roster; node 1
 // reads nothing of t, holding none of t's keys, and the API
 // shows it no roster of t (it shows none of a thing not read, though a blind store holds the
@@ -1504,7 +1504,7 @@ fn a_node_holding_both_lowerings_at_once_holds_the_thing_pending() {
     assert_eq!(w.read(2, t, 0), Some(v), "readable once a side is chosen");
 }
 
-/// Nodes 0 and 1 remove each other from `t` and then hear each other's removal, node `i` away: back, it hears both at once.
+/// Nodes 0 and 1 revoke each other from `t` and then hear each other's revoke, node `i` away: back, it hears both at once.
 fn hears_both_at_once(w: &mut World, t: Tid, i: usize) {
     w.online(i, false);
     w.fork(t, 0, 1).unwrap();
@@ -1514,7 +1514,7 @@ fn hears_both_at_once(w: &mut World, t: Tid, i: usize) {
 }
 
 // promise: fork-side-or-pending
-// Admins 1 and 2 each remove admin 0, who removes both; node 3 hears all of it at once. Its user answers twice, for node 0
+// Admins 1 and 2 each revoke admin 0, who revokes both; node 3 hears all of it at once. Its user answers twice, for node 0
 // each time (spec/validity.md §5.2): the second answer leaves the first standing, and nothing is asked any more.
 #[test]
 fn a_second_answer_withdraws_no_first() {
@@ -1525,9 +1525,9 @@ fn a_second_answer_withdraws_no_first() {
         w.online(i, false);
         w.expect(i, |k| matches!(k, osis::core::NotificationKind::Fork(_) | osis::core::NotificationKind::Stranded(_)));
     });
-    let removes = |w: &World, by: usize, whom: usize| w.db(by).set_role(t, w.party(whom), None, osis::SetRoleOpts::default()).unwrap();
+    let revokes = |w: &World, by: usize, whom: usize| w.db(by).set_role(t, w.party(whom), None, osis::SetRoleOpts::default()).unwrap();
     for (by, whom) in [(1, 0), (2, 0), (0, 1), (0, 2)] {
-        removes(&w, by, whom);
+        revokes(&w, by, whom);
     }
     (0..3).for_each(|i| w.online(i, true));
     w.run();
@@ -1540,7 +1540,7 @@ fn a_second_answer_withdraws_no_first() {
     };
     let first = of(&w, 1);
     w.db(3).choose_side(first.commit, first.actor).unwrap();
-    assert!(w.pending(3, t) && of(&w, 1).stands, "node 2's removal is asked about still");
+    assert!(w.pending(3, t) && of(&w, 1).stands, "node 2's revoke is asked about still");
     let second = of(&w, 2);
     w.db(3).choose_side(second.commit, second.actor).unwrap();
     assert!(!w.pending(3, t) && of(&w, 1).stands && of(&w, 2).stands);
@@ -1576,7 +1576,7 @@ fn what_a_pending_actor_holds_a_role_on_is_pending() {
 // promise: fork-side-or-pending
 // Node 1 leaves t and node 0 grants it read again, or (not having received the leave) lowers it
 // from write to read: a leave rests on no authority but node 1's own, so neither is a fork
-// (spec/validity.md §1.4, a self-removal's need). Node 2, reading t throughout, lists no fork,
+// (spec/validity.md §1.4, a self-revoke's need). Node 2, reading t throughout, lists no fork,
 // holds nothing pending and reads on.
 #[test]
 fn a_leave_and_a_grant_again_leave_readers_reading() {
@@ -1610,10 +1610,10 @@ fn a_leave_and_a_grant_again_leave_readers_reading() {
 }
 
 // promise: fork-side-or-pending
-// As above, but node 0 removed a from y before the fork: a holds no role on y on any side, so y,
+// As above, but node 0 revoked a from y before the fork: a holds no role on y on any side, so y,
 // which node 2 reads by its own grant, is not pending there.
 #[test]
-fn what_a_pending_actor_was_removed_from_is_not_pending() {
+fn what_a_pending_actor_was_revoked_from_is_not_pending() {
     let mut w = World::new(28, 3);
     let a = w.mint(0).unwrap();
     w.db(0).set_actor(a, true).unwrap();
@@ -1632,10 +1632,10 @@ fn what_a_pending_actor_was_removed_from_is_not_pending() {
 }
 
 // promise: fork-resolves
-// Admins 0 and 1 of t fork; admin 2, on both sides, takes node 0's and removes node 1: the fork ends at every node,
+// Admins 0 and 1 of t fork; admin 2, on both sides, takes node 0's and revokes node 1: the fork ends at every node,
 // listed nowhere, and every reader reads node 0's side, node 3 that never chose among them.
 #[test]
-fn a_fork_ends_once_a_party_is_removed_on_every_side() {
+fn a_fork_ends_once_a_party_is_revoked_on_every_side() {
     let (mut w, t) = World::sharing(28, 4, &[Role::Admin, Role::Admin, Role::Read]);
     w.quiet();
     w.fork(t, 0, 1).unwrap();
@@ -1687,12 +1687,12 @@ fn a_commit_past_the_blob_bound_is_refused_whole() {
 }
 
 
-// promise: removed-never-held
-// A reader removed holds, opens and lists of the thing nothing a node never given a role there
-// does, once it has heard of its removal (`World::removed_never_held`).
+// promise: revoked-never-held
+// A reader revoked holds, opens and lists of the thing nothing a node never given a role there
+// does, once it has heard of its revoke (`World::revoked_never_held`).
 #[test]
 #[ignore = "issues/revoked-holds-what-never-held-lacks.md"]
-fn a_removed_reader_holds_what_a_node_never_granted_does() {
+fn a_revoked_reader_holds_what_a_node_never_granted_does() {
     let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
     w.write(0, t, 0).unwrap();
     w.write(1, t, 1).unwrap();
@@ -1701,10 +1701,10 @@ fn a_removed_reader_holds_what_a_node_never_granted_does() {
     w.write(0, t, 0).unwrap();
     w.quiet();
     w.check();
-    w.removed_never_held();
+    w.revoked_never_held();
 }
 
-// promise: removed-never-held
+// promise: revoked-never-held
 // A reader lowered to sync holds what a node only ever given sync does.
 #[test]
 fn a_reader_lowered_to_sync_holds_what_a_blind_store_does() {
@@ -1716,10 +1716,10 @@ fn a_reader_lowered_to_sync_holds_what_a_blind_store_does() {
     w.write(0, t, 0).unwrap();
     w.quiet();
     w.check();
-    w.removed_never_held();
+    w.revoked_never_held();
 }
 
-// promise: removed-never-held
+// promise: revoked-never-held
 // An admin lowered to write, and a writer lowered to read, hold what a node only ever given the
 // lower role does: no secret of the role above it.
 #[test]
@@ -1737,11 +1737,11 @@ fn a_holder_lowered_holds_what_one_given_the_lower_role_does() {
         w.write(0, t, 0).unwrap();
         w.quiet();
         w.check();
-        assert_eq!(w.removed_never_held(), 1, "{from:?} to {to:?}");
+        assert_eq!(w.revoked_never_held(), 1, "{from:?} to {to:?}");
     }
 }
 
-// promise: removed-never-held
+// promise: revoked-never-held
 // A reader that leaves holds what a node never given a role there does.
 #[test]
 #[ignore = "issues/revoked-holds-what-never-held-lacks.md"]
@@ -1754,16 +1754,16 @@ fn a_reader_that_left_holds_what_a_node_never_granted_does() {
     w.write(0, t, 0).unwrap();
     w.quiet();
     w.check();
-    w.removed_never_held();
+    w.revoked_never_held();
 }
 
-// promise: removed-never-held
-// Node 1 holds write on p, which held read on x and was removed from it; later x gains a reader.
+// promise: revoked-never-held
+// Node 1 holds write on p, which held read on x and was revoked from it; later x gains a reader.
 // Node 1 holds of x what a twin does that holds write on q, never granted on x, both holding x
 // by a strong: nothing of x's content or of its roster after p left.
 #[test]
 #[ignore = "issues/revoked-holds-what-never-held-lacks.md"]
-fn a_holder_of_a_thing_removed_holds_what_one_never_granted_does() {
+fn a_holder_of_a_thing_revoked_holds_what_one_never_granted_does() {
     let mut w = World::new(28, 3);
     let x = w.mint(0).unwrap();
     let (p, q) = (mint_unlogged(&w, 0, true), mint_unlogged(&w, 0, true));
@@ -1777,7 +1777,7 @@ fn a_holder_of_a_thing_removed_holds_what_one_never_granted_does() {
     w.write(0, x, 0).unwrap();
     w.quiet();
     assert!(w.read(1, x, 0).is_some(), "node 1 reads x through p");
-    w.removed_from(1, x);
+    w.revoked_from(1, x);
     w.db(0).set_role(x, p, None, osis::SetRoleOpts::default()).unwrap();
     w.write(0, x, 0).unwrap();
     w.share(0, x, 2, Role::Read).unwrap();
@@ -1792,16 +1792,16 @@ fn a_holder_of_a_thing_removed_holds_what_one_never_granted_does() {
     w.expect(t, move |k| matches!(k, N::NotHeld(n) if n.target.0 == x));
     crate::common::TestWrites::commit_with(w.db(t), |c| c.hold(me, x)).unwrap();
     w.quiet();
-    w.holds_alike(1, t, x, &[(q, p)], &format!("node 1, a writer of p, removed from {x},"));
+    w.holds_alike(1, t, x, &[(q, p)], &format!("node 1, a writer of p, revoked from {x},"));
     w.check();
 }
 
-// promise: removed-never-held
-// Node 1 reads p, which reads x; node 1 is removed from p, so loses x too. It then holds of x what a node never granted does, holding x by
+// promise: revoked-never-held
+// Node 1 reads p, which reads x; node 1 is revoked from p, so loses x too. It then holds of x what a node never granted does, holding x by
 // a strong: nothing (spec/keys.md §12 Lost).
 #[test]
 #[ignore = "issues/revoked-holds-what-never-held-lacks.md"]
-fn a_reader_of_a_holder_removed_holds_of_its_thing_what_one_never_granted_does() {
+fn a_reader_of_a_holder_revoked_holds_of_its_thing_what_one_never_granted_does() {
     let mut w = World::new(28, 3);
     let x = w.mint(0).unwrap();
     let p = mint_unlogged(&w, 0, true);
@@ -1814,7 +1814,7 @@ fn a_reader_of_a_holder_removed_holds_of_its_thing_what_one_never_granted_does()
     w.write(0, x, 0).unwrap();
     w.quiet();
     assert!(w.read(1, x, 0).is_some(), "node 1 reads x through p");
-    w.removed_from(1, x);
+    w.revoked_from(1, x);
     w.remove(0, p, 1).unwrap();
     w.write(0, x, 0).unwrap();
     w.quiet();
@@ -1827,7 +1827,7 @@ fn a_reader_of_a_holder_removed_holds_of_its_thing_what_one_never_granted_does()
     w.expect(t, move |k| matches!(k, N::NotHeld(n) if n.target.0 == x));
     crate::common::TestWrites::commit_with(w.db(t), |c| c.hold(me, x)).unwrap();
     w.quiet();
-    w.holds_alike(1, t, x, &[], &format!("node 1, a reader of p, removed from p and so from {x},"));
+    w.holds_alike(1, t, x, &[], &format!("node 1, a reader of p, revoked from p and so from {x},"));
 }
 
 fn told_lost(w: &World, i: usize, t: Tid) -> bool {
@@ -1835,10 +1835,10 @@ fn told_lost(w: &World, i: usize, t: Tid) -> bool {
 }
 
 // notes/notifications.md (`lost_access`): node 1 reads t through g and h; it leaves g
-// itself, still reading t through h, and is then removed from h: it lost t to another's act, and
+// itself, still reading t through h, and is then revoked from h: it lost t to another's act, and
 // is told so.
 #[test]
-fn a_leave_then_a_removal_on_another_path_tells_lost_access() {
+fn a_leave_then_a_revoke_on_another_path_tells_lost_access() {
     let mut w = World::new(28, 2);
     let (t, g, h) = (w.mint(0).unwrap(), w.mint(0).unwrap(), w.mint(0).unwrap());
     for x in [g, h] {
@@ -1853,7 +1853,7 @@ fn a_leave_then_a_removal_on_another_path_tells_lost_access() {
     w.leave(1, g).unwrap();
     w.quiet();
     assert_eq!(w.read(1, t, 0), Some(v), "read through h");
-    w.removed_from(1, t);
+    w.revoked_from(1, t);
     w.remove(0, h, 1).unwrap();
     w.quiet();
     assert_eq!(w.read(1, t, 0), None);
@@ -1932,10 +1932,10 @@ fn a_readers_forged_write_is_read_by_no_one() {
 
 // promise: hostile-writers
 // A writer's write to an admin-only aspect is refused by its own node; committed past its
-// rules, no other node reads it. The admin sees the writer's junk and removes it while it is
+// rules, no other node reads it. The admin sees the writer's junk and revokes it while it is
 // away; what it writes then reaches no one (principles: the floor for a hostile writer).
 #[test]
-fn a_writer_is_bounded_by_its_role_and_its_removal() {
+fn a_writer_is_bounded_by_its_role_and_its_revoke() {
     let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
     w.quiet();
     let admin_only = crate::common::untyped("w:c^.0");
@@ -1955,15 +1955,15 @@ fn a_writer_is_bounded_by_its_role_and_its_removal() {
     w.write(1, t, 1).unwrap();
     w.quiet();
     w.check();
-    assert_eq!((w.read(0, t, 0), w.read(2, t, 1)), (Some(junk), None), "nothing written after its removal");
+    assert_eq!((w.read(0, t, 0), w.read(2, t, 1)), (Some(junk), None), "nothing written after its revoke");
 }
 
 // promise: own-verification
-// A write node 1 alone brings node 2 reads. Writer 1, away while the admin removes it, writes;
-// node 2, holding the removal, receives the write from node 1 alone: it judges it by what it
+// A write node 1 alone brings node 2 reads. Writer 1, away while the admin revokes it, writes;
+// node 2, holding the revoke, receives the write from node 1 alone: it judges it by what it
 // holds and reads none of it.
 #[test]
-fn a_write_only_its_removed_writer_carries_is_judged_by_the_receiver() {
+fn a_write_only_its_revoked_writer_carries_is_judged_by_the_receiver() {
     let (mut w, t) = World::sharing(28, 3, &[Role::Write, Role::Read]);
     w.quiet();
     w.online(0, false);
@@ -1978,7 +1978,7 @@ fn a_write_only_its_removed_writer_carries_is_judged_by_the_receiver() {
     let c = new_commit(&mut w, 1, |w| {
         w.write(1, t, 0).unwrap();
     });
-    // node 1, told its removal, would hold the write back: it is sent as made
+    // node 1, told its revoke, would hold the write back: it is sent as made
     let pk = osis::internals::with_engine(w.db(1), |e| e.package(&c).unwrap().expect("its package"));
     take(&w, 2, &pk.bytes, pk.blobs.clone(), c);
     assert_eq!(w.read(2, t, 0), Some(before), "node 2 reads node 1's write on its word");
@@ -1998,8 +1998,8 @@ fn new_commit(w: &mut World, i: usize, f: impl FnOnce(&mut World)) -> osis::inte
 
 // promise: no-combining
 // Writer 1, cut off from the admin, writes and syncs with node 2 alone; the admin, not holding
-// the write, removes node 1. A reader holding the write vouches for nothing (spec/validity.md
-// §1.7: a writer's), so the removed writer's write and the reader's holding of it do
+// the write, revokes node 1. A reader holding the write vouches for nothing (spec/validity.md
+// §1.7: a writer's), so the revoked writer's write and the reader's holding of it do
 // not combine into a write standing: it falls everywhere. Where node 2 is a writer, its
 // vouch keeps the write.
 #[test]
@@ -2024,8 +2024,8 @@ fn a_cut_write_a_reader_held_falls_where_a_writers_stands() {
 
 // promise: units-for-life
 // A thing's thing unit outlives its rotations: the entries of a write node 2 held under it
-// before node 1's removal (a rotation) it holds there still, beside what was written after;
-// node 2, away for the removal, catches up under the same unit.
+// before node 1's revoke (a rotation) it holds there still, beside what was written after;
+// node 2, away for the revoke, catches up under the same unit.
 #[test]
 fn a_things_unit_outlives_its_rotations() {
     use osis::internals::engine::sync::Unit;
@@ -2046,7 +2046,7 @@ fn a_things_unit_outlives_its_rotations() {
     let v = w.write(0, t, 1).unwrap();
     w.quiet();
     w.check();
-    assert!(keys(&w) > n, "the removal rotated");
+    assert!(keys(&w) > n, "the revoke rotated");
     assert_eq!(w.read(2, t, 1), Some(v));
     let after = held(&w, 2);
     assert!(blobs.is_subset(&after), "the write before the rotation is held under the unit still");
@@ -2076,8 +2076,8 @@ fn a_node_at_a_new_address_syncs_as_before() {
 }
 
 // promise: same-thing-other-cost
-// Node 0 mints t and makes node 1 an admin, which removes node 0: t keeps its tid and what it
-// reads, and node 1 does on it what node 0 did: writes, shares read with node 2 and removes it,
+// Node 0 mints t and makes node 1 an admin, which revokes node 0: t keeps its tid and what it
+// reads, and node 1 does on it what node 0 did: writes, shares read with node 2 and revokes it,
 // node 2 then reading nothing written after.
 #[test]
 fn a_thing_handed_to_another_admin_works_as_one_it_minted() {
@@ -2096,13 +2096,13 @@ fn a_thing_handed_to_another_admin_works_as_one_it_minted() {
     w.write(1, t, 0).unwrap();
     w.quiet();
     w.check();
-    assert!(!w.log.after_removal.is_empty(), "the check judges the write after");
+    assert!(!w.log.after_revoke.is_empty(), "the check judges the write after");
 }
 
 // promise: same-stuff
 // Node 0 mints u with another thing, g, as its mint admin; it then takes admin on u itself and
-// removes g, so nothing of how u came to exist holds a role on it. u works as any thing: node 0
-// writes, shares read with node 1, which reads, and removes it, node 1 then reading nothing
+// revokes g, so nothing of how u came to exist holds a role on it. u works as any thing: node 0
+// writes, shares read with node 1, which reads, and revokes it, node 1 then reading nothing
 // written after.
 #[test]
 fn a_thing_whose_mint_admin_is_gone_works_as_any() {
@@ -2130,12 +2130,12 @@ fn a_thing_whose_mint_admin_is_gone_works_as_any() {
     w.write(0, u, 0).unwrap();
     w.quiet();
     w.check();
-    assert!(!w.log.after_removal.is_empty(), "the check judges the write after");
+    assert!(!w.log.after_revoke.is_empty(), "the check judges the write after");
 }
 
 // promise: same-stuff
 // A node thing, minted with the node's key, is a thing like any other: its node writes there and
-// shares read on it with another node, which reads it; removed, that node reads nothing written
+// shares read on it with another node, which reads it; revoked, that node reads nothing written
 // after.
 #[test]
 fn a_node_thing_is_shared_like_any_thing() {
@@ -2153,7 +2153,7 @@ fn a_node_thing_is_shared_like_any_thing() {
     w.write(0, t, 0).unwrap();
     w.quiet();
     w.check();
-    assert!(!w.log.after_removal.is_empty(), "the check judges the write after");
+    assert!(!w.log.after_revoke.is_empty(), "the check judges the write after");
 }
 
 // promise: options-keep-property
@@ -2214,12 +2214,12 @@ fn a_join_does_not_wait_out_its_sharers_new_claim() {
 }
 
 // promise: convergence
-// Admin 0 of an organization that administers t, not holding t itself, removes admin 1, who had let node 3 write t; admin 2,
-// whose node had that grant, is away. Node 3 hears of the removal and is out. It is in again once node 2 is back and says so
+// Admin 0 of an organization that administers t, not holding t itself, revokes admin 1, who had let node 3 write t; admin 2,
+// whose node had that grant, is away. Node 3 hears of the revoke and is out. It is in again once node 2 is back and says so
 // unasked (spec/validity.md §1.8), and reads what node 2 had of its writes, with nobody writing anything; what it had sent to
 // nobody is gone (issues/unsent-writes-of-one-put-back.md).
 #[test]
-fn whom_a_removed_admin_let_in_waits_for_another_admin() {
+fn whom_a_revoked_admin_let_in_waits_for_another_admin() {
     use crate::common::{TestWrites as _, s, untyped};
     let mut w = World::strangers(28, 4);
     let org = w.mint(0).unwrap();
@@ -2242,7 +2242,7 @@ fn whom_a_removed_admin_let_in_waits_for_another_admin() {
     w.online(1, false);
     w.online(2, false);
     write(&w, "t:b.0");
-    w.removed_from(3, t);
+    w.revoked_from(3, t);
     w.db(0).set_role(org, one, None, Default::default()).unwrap();
     w.run();
     assert_eq!(stands(&w, 3), (None, [false; 2]));

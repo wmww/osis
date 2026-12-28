@@ -24,7 +24,7 @@ mod paged;
 mod paths;
 mod pairs;
 mod parts;
-mod removals;
+mod revokes;
 mod rules;
 mod signals;
 mod vouches;
@@ -130,7 +130,7 @@ enum What {
     Strong(String, bool, Option<u64>),
     /// A role, ending so many ms after, with or without may-grant.
     Grant(Holder, Role, bool),
-    Remove(Holder),
+    Revoke(Holder),
     Lower(Holder, Role),
     Keep(RetentionEntry),
     Purge(String),
@@ -146,7 +146,7 @@ enum What {
     FalseCopy { of: Of, part: Part, among: bool },
     /// Signs a second commit on the counters of the write so named, doing what `part` does.
     Repeat(String, Part),
-    /// Signs a vouch against the last removal, or against the write so named, for the write so named.
+    /// Signs a vouch against the last revoke, or against the write so named, for the write so named.
     Vouch(String, Option<String>),
     /// Its node is opened again.
     Restart,
@@ -442,11 +442,11 @@ impl Who {
     }
 
     /// Takes `who`'s role away, keeping what this writer has seen of its writes.
-    pub fn removes(self, who: impl Into<Holder>) -> Step {
-        self.step(What::Remove(who.into()))
+    pub fn revokes(self, who: impl Into<Holder>) -> Step {
+        self.step(What::Revoke(who.into()))
     }
 
-    /// Lowers `who` to `role`, as `removes`.
+    /// Lowers `who` to `role`, as `revokes`.
     pub fn lowers(self, who: impl Into<Holder>, role: Role) -> Step {
         self.step(What::Lower(who.into(), role))
     }
@@ -519,12 +519,12 @@ impl Who {
         self.step(What::FalseCopy { of: Of::Writer(what.by), part: what.only(), among: false })
     }
 
-    /// Signs a vouch saying this writer had the write of `v` before the last removal.
+    /// Signs a vouch saying this writer had the write of `v` before the last revoke.
     pub fn vouches_for(self, v: &str) -> Step {
         self.step(What::Vouch(v.into(), None))
     }
 
-    /// The same against the commit that wrote `of`, no removal.
+    /// The same against the commit that wrote `of`, no revoke.
     pub fn vouches_for_beside(self, v: &str, of: &str) -> Step {
         self.step(What::Vouch(v.into(), Some(of.into())))
     }
@@ -534,7 +534,7 @@ impl Who {
         self.step(What::Restart)
     }
 
-    /// What this writer's removals list is at most `bytes` long.
+    /// What this writer's revokes list is at most `bytes` long.
     pub fn lists_at_most(self, bytes: usize) -> Step {
         self.step(What::Room(bytes))
     }
@@ -724,8 +724,8 @@ pub struct Played {
     values: BTreeMap<String, Named>,
     /// The commits undoing another: what one writes back is a write of its own.
     undos: BTreeSet<CommitId>,
-    /// The last removal's commit.
-    removal: Option<CommitId>,
+    /// The last revoke's commit.
+    revoke: Option<CommitId>,
     now: Time,
     /// The commits with a part no build reads.
     garbled: BTreeSet<CommitId>,
@@ -825,7 +825,7 @@ pub fn play_allowing(steps: &[Step]) -> Played {
         apart: BTreeSet::new(),
         forged: BTreeMap::new(),
         lp,
-        p: Played { made: Vec::new(), things: [(THING.to_string(), thing)].into(), people, values: BTreeMap::new(), undos: BTreeSet::new(), removal: None, now: T0, garbled: BTreeSet::new(), reader: reader.into(), writer: None.into(), refused: Vec::new() },
+        p: Played { made: Vec::new(), things: [(THING.to_string(), thing)].into(), people, values: BTreeMap::new(), undos: BTreeSet::new(), revoke: None, now: T0, garbled: BTreeSet::new(), reader: reader.into(), writer: None.into(), refused: Vec::new() },
     };
     for (i, x) in steps.iter().enumerate() {
         // a step on a write that was refused is refused with it
@@ -970,9 +970,9 @@ impl Run {
                 let g = ct::Grant { may_grant: *may_grant, ..grant(*role) };
                 !e.grant(&t, self.p.holder(to), &g)?.commits.is_empty()
             }
-            What::Remove(who) => {
+            What::Revoke(who) => {
                 let done = e.lower(&t, &Lowering { actor: self.p.holder(who).into(), new: None, retain: None })?.commits;
-                self.p.removal = done.last().copied().or(self.p.removal);
+                self.p.revoke = done.last().copied().or(self.p.revoke);
                 !done.is_empty()
             }
             What::Lower(who, role) => !e.lower(&t, &Lowering { actor: self.p.holder(who).into(), new: Some(grant(*role)), retain: None })?.commits.is_empty(),
@@ -1066,7 +1066,7 @@ impl Run {
                 self.send(i, bytes)?
             }
             What::Vouch(v, of) => {
-                let against = of.as_ref().map_or_else(|| self.p.removal.expect("a removal"), |v| self.p.values[v].commit);
+                let against = of.as_ref().map_or_else(|| self.p.revoke.expect("a revoke"), |v| self.p.values[v].commit);
                 let mut m = Mutation::new();
                 m.op(t, &ct::VOUCHES, PathOp { path: vec![], op: Op::Add(Value::bytes(&against.0)) })?;
                 m.frontier(osis_engine::Frontier::new([self.p.values[v].commit]));

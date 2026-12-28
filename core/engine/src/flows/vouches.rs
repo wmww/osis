@@ -12,7 +12,7 @@
 //! before, so an open derives it anew and nothing about it is durable.
 //!
 //! Who writes each input: the lowerings and what fell are their authors' word, at any date. What this node vouches for it had
-//! received before it heard of the lowering, so a removed party makes it name nothing made up after that.
+//! received before it heard of the lowering, so a revoked party makes it name nothing made up after that.
 
 use crate::Mutation;
 use crate::engine::write::{MayWrite, may_write_on, path_with};
@@ -36,7 +36,7 @@ pub(crate) fn table(commits: &crate::engine::Commits) -> Table {
 }
 
 /// Whether commit `c` was received in lowering `r`'s window (spec/validity.md §1.8): by its `ts`, and at an earlier
-/// millisecond than it, both by the wall clock: a remover's fast clock lengthens nothing. Both facts of theirs never change
+/// millisecond than it, both by the wall clock: a revoker's fast clock lengthens nothing. Both facts of theirs never change
 /// while they are held.
 fn window(st: &State, c: &CommitId, r: &CommitId) -> bool {
     osis_base::memo::unrecorded(|| {
@@ -181,7 +181,7 @@ fn owed(tx: &mut Tx<'_>, t: Tid, on: &BTreeSet<CommitId>) -> Result<Words> {
     let st = &tx.core.st;
     let Some(by) = vouch_of(tx.core, t, role) else { return Ok(Words::new()) };
     let own = by.parts.iter().filter_map(|p| st.timelines().path_hops(by.key, by.author, &p.path, p.direct, t)).flatten().collect::<BTreeSet<_>>();
-    // (who was let in again does not undo their own removal)
+    // (who was let in again does not undo their own revoke)
     let own = |r: &CommitId| st.ix.held.grant_commit(r).is_some_and(|c| c.ops.iter().any(|o| own.contains(&(o.actor, o.target))));
     let (mut words, mut read) = (Words::new(), BTreeSet::from([t]));
     for c in on {

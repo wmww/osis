@@ -1,4 +1,4 @@
-//! What a device removed from an account costs its other nodes, and those they share with
+//! What a device revoked from an account costs its other nodes, and those they share with
 //! (spec/sync-opens.md §2 Proof): the account's keys rotate, and its permissions unit moves at every
 //! node that syncs it. And what a peer that does not take a thing up is sent. Counted at n and 10n
 //! things, never timed.
@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 type Frames = BTreeMap<(usize, usize, &'static str), (u64, u64)>;
 
 /// Node 0's account has `n` things, each read by node 1's account too, and nodes 2 and 4 beside node 0; quiet.
-/// The node to remove.
+/// The node to revoke.
 fn account(n: usize) -> (World, usize) {
     fixture_with(&format!("rotation {n}"), || {
         let mut w = world_of(0, 2, 3);
@@ -24,9 +24,9 @@ fn account(n: usize) -> (World, usize) {
     })
 }
 
-/// Removing it: the frames sent between the others, the blobs they fetched and those of them they had, and the
+/// Revoking it: the frames sent between the others, the blobs they fetched and those of them they had, and the
 /// deliveries.
-fn removal(n: usize) -> (Frames, usize, usize, u64) {
+fn revoke(n: usize) -> (Frames, usize, usize, u64) {
     let (mut w, gone) = account(n);
     let before = w.net.frames.clone();
     let held: BTreeMap<usize, Vec<osis_base::BlobId>> = [0, 1, 2].map(|i| (i, all(&w, i))).into();
@@ -58,8 +58,8 @@ fn all(w: &World, i: usize) -> Vec<osis_base::BlobId> {
 // it by its roster, so its keys changing takes nothing back and asks nothing again: as many messages with 20
 // things as with 2, no unit named again, and nothing fetched that was held.
 #[test]
-fn a_removed_device_costs_the_others_the_same_at_n_and_10n() {
-    let (small, large) = (removal(2), removal(20));
+fn a_revoked_device_costs_the_others_the_same_at_n_and_10n() {
+    let (small, large) = (revoke(2), revoke(20));
     // messages, and units named in them: a name is 33 bytes, the rest of a message a position whose width grows
     let units = |f: &Frames| f.iter().filter(|(k, _)| k.2 == "Units").map(|(_, v)| (v.0, v.1 / 33)).fold((0, 0), |a, v| (a.0 + v.0, a.1 + v.1));
     assert_eq!((small.2, large.2), (0, 0), "blobs fetched that were held");

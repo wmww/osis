@@ -29,7 +29,7 @@ impl Header {
                 return Err(Error::Invalid("superseded keys without a new one"));
             }
             if !r.retains.is_empty() && !self.aspects.iter().any(|a| a.ak.as_str() == ROLES) {
-                return Err(Error::Invalid("a removal said to retain without a grant write"));
+                return Err(Error::Invalid("a revoke said to retain without a grant write"));
             }
         }
         // one path in the clear for every thing, or the split form: an entry per thing written,

@@ -79,7 +79,7 @@ fn build_team() -> World {
 }
 
 // Who has M's permissions unit alone reads its roster and its current keys as who holds it, step by step, a fork inside it,
-// two admins that remove each other, among them.
+// two admins that revoke each other, among them.
 #[test]
 fn a_permissions_unit_judges_as_the_actor_held() {
     let mut w = team();
@@ -87,14 +87,14 @@ fn a_permissions_unit_judges_as_the_actor_held() {
         |w| w.grants(0, "M", "#2", Write),
         |w| w.writes(1, "M", "one").map(drop).unwrap(),
         |w| w.grants(0, "M", "#3", Admin),
-        |w| w.removes(3, "M", "#2"),
+        |w| w.revokes(3, "M", "#2"),
         |w| w.grants(0, "M", "#2", Read),
         |w| w.grants(3, "M", "#1", Admin),
-        |w| w.removes(1, "M", "#2"),
+        |w| w.revokes(1, "M", "#2"),
         |w| {
             // a fork: neither heard the other
-            w.removes(1, "M", "#3");
-            w.removes(3, "M", "#1");
+            w.revokes(1, "M", "#3");
+            w.revokes(3, "M", "#1");
         },
     ];
     let all = ["#0", "#1", "#2", "#3", "#4"];
@@ -131,7 +131,7 @@ fn what_a_permissions_unit_holds() {
     }
 }
 
-// promise: roster
+// promise: grants
 // A thing that never was an actor has no permissions unit, whatever roster names it (hostile): who holds it serves none.
 #[test]
 fn a_thing_that_never_was_an_actor_has_no_permissions_unit() {
@@ -206,7 +206,7 @@ fn a_role_commit_that_never_could_have_applied_is_held_by_nobody() {
         ("a stranger's leave", 6, vec![(six, None)]),
         ("a reader's grant", 2, vec![(six, Some(grant(Read)))]),
         ("a reader's grant to itself", 2, vec![(two, Some(grant(Admin)))]),
-        ("a reader's removal of another", 2, vec![(w.actor("#3"), None)]),
+        ("a reader's revoke of another", 2, vec![(w.actor("#3"), None)]),
     ];
     for (what, by, writes) in junk {
         let list = what.ends_with("another");
@@ -251,7 +251,7 @@ fn a_role_commit_that_never_could_have_applied_is_held_by_nobody() {
     }
     let c = paged(&mut w, 2, "M");
     assert!(matches!(w.serves(0, &c).unwrap(), Ingested::Pending(..)), "a reader's may be its leave");
-    let leave = w.aside(2, |w| w.removes(2, "M", "#2"));
+    let leave = w.aside(2, |w| w.revokes(2, "M", "#2"));
     for i in [0, 1, 4, 5] {
         w.serves(i, &leave[0]).unwrap();
         assert!(w.has(i, &leave[0]), "node {i}");
@@ -302,28 +302,28 @@ fn a_refused_role_commit_is_taken_once_its_grants_come() {
     }
 }
 
-// the model taken `nested`: E's removal of B is held and stands. B, not having heard, makes team N an admin of M; one in N removes
-// C; an admin that has not heard either removes D, naming that one. All of it lands at who holds E's removal and M's
+// the model taken `nested`: E's revoke of B is held and stands. B, not having heard, makes team N an admin of M; one in N revokes
+// C; an admin that has not heard either revokes D, naming that one. All of it lands at who holds E's revoke and M's
 // permissions unit alone, and D is out.
 #[test]
-fn what_names_a_removal_made_by_one_removed_before() {
+fn what_names_a_revoke_made_by_one_revoked_before() {
     let mut w = World::new(7);
     w.make(&["M", "N"]);
     w.given(&[("M", "#1", Admin), ("M", "#2", Admin), ("M", "#3", Read), ("M", "#4", Read), ("N", "#5", Admin)]);
     w.mint("t", "M");
     w.given(&[("t", "#6", Write)]);
     w.gone.extend([0, 6]);
-    let e = w.aside(0, |w| w.removes(0, "M", "#1"));
+    let e = w.aside(0, |w| w.revokes(0, "M", "#1"));
     let b = w.aside(1, |w| w.grants_with(1, "M", "N", Admin, History::All));
     let m = w.things["M"];
     let pass = w.nodes[5].engine.open_pass();
     let nina = w.aside(5, |w| {
         all_to(w, 1, "M", 5);
-        w.removes(5, "M", "#3");
+        w.revokes(5, "M", "#3");
     });
     let hal = w.aside(2, |w| {
         all_to(w, 5, "M", 2);
-        w.removes(2, "M", "#4");
+        w.revokes(2, "M", "#4");
     });
     w.nodes[5].engine.close_pass(pass).unwrap();
     for p in &e {
@@ -350,18 +350,18 @@ fn what_names_a_removal_made_by_one_removed_before() {
     assert_eq!((w.role(6, "M", "#4"), w.nodes[6].engine.syncs_permissions(&m)), (None, true));
 }
 
-// A removal by one removed before it, unheard, is held and stands again once that one's removal falls: at a holder and at a
+// A revoke by one revoked before it, unheard, is held and stands again once that one's revoke falls: at a holder and at a
 // blind store alike.
 #[test]
-fn a_removal_stands_again_once_its_authors_falls() {
+fn a_revoke_stands_again_once_its_authors_falls() {
     let mut w = World::new(6);
     w.make(&["t"]);
     w.given(&[("t", "#1", Admin), ("t", "#2", Admin), ("t", "#3", Read), ("t", "#4", Read), ("t", "#5", Sync)]);
     w.gone.extend(0..6);
-    let ends_1 = w.aside(2, |w| w.removes(2, "t", "#1"));
-    let ends_3 = w.aside(1, |w| w.removes(1, "t", "#3"));
-    // stamped after both: node 0 heard neither, and its list leaves #2's removal out
-    let ends_2 = w.aside(0, |w| w.removes(0, "t", "#2"));
+    let ends_1 = w.aside(2, |w| w.revokes(2, "t", "#1"));
+    let ends_3 = w.aside(1, |w| w.revokes(1, "t", "#3"));
+    // stamped after both: node 0 heard neither, and its list leaves #2's revoke out
+    let ends_2 = w.aside(0, |w| w.revokes(0, "t", "#2"));
     for i in [4, 5] {
         for p in ends_1.iter().chain(&ends_3) {
             w.serves(i, p).unwrap();
@@ -383,9 +383,9 @@ fn both_sides_of_a_fork_log_the_same() {
     w.make(&["M", "t"]);
     w.given(&[("M", "#1", Admin), ("M", "#2", Read), ("M", "#3", Read), ("t", "M", Read), ("t", "#4", Read)]);
     let rotate = |w: &mut World, by: usize| { let m = w.things["M"]; w.nodes[by].engine.rotate_now(&m).unwrap(); };
-    w.removes(0, "M", "#1");
-    w.removes(1, "M", "#0");
-    w.removes(1, "M", "#2");
+    w.revokes(0, "M", "#1");
+    w.revokes(1, "M", "#0");
+    w.revokes(1, "M", "#2");
     rotate(&mut w, 1);
     w.note();
     for i in [0, 1] {
@@ -416,17 +416,17 @@ fn a_second_destruction_stands_once_the_first_falls() {
     });
     let first = destroys(&mut w, 1);
     let second = destroys(&mut w, 2);
-    let removal = w.aside(0, |w| w.removes(0, "M", "#1"));
+    let revoke = w.aside(0, |w| w.revokes(0, "M", "#1"));
     let on_t = |w: &World, i: usize| w.nodes[i].engine.roster(&w.things["t"]).contains_key(&Actor::Thing(m));
     for i in [3, 4] {
         for p in &first {
             w.serves(i, p).unwrap();
         }
         assert!(!on_t(&w, i), "node {i}: closed");
-        for p in &removal {
+        for p in &revoke {
             w.serves(i, p).unwrap();
         }
-        assert!(removal.iter().all(|p| w.has(i, p)) && on_t(&w, i), "node {i}: the first fell");
+        assert!(revoke.iter().all(|p| w.has(i, p)) && on_t(&w, i), "node {i}: the first fell");
         for p in &second {
             w.serves(i, p).unwrap();
         }
@@ -434,25 +434,25 @@ fn a_second_destruction_stands_once_the_first_falls() {
     }
     // the second come between
     let mut w2 = w.copy();
-    for p in first.iter().chain(&second).chain(&removal) {
+    for p in first.iter().chain(&second).chain(&revoke) {
         w2.serves(0, p).unwrap();
     }
     assert!(!on_t(&w2, 0));
 }
 
-// spec/keys.md §7 (the model withheld, `gone`): M's key j, made after #1 was removed from M, is spent and its record gone at #3,
-// who is not on X, whose key is sealed to j. The other side of a fork takes that removal away; #3 takes its side, comes to
-// write X, and rotates it: whom the first side removed is handed nothing written there.
+// spec/keys.md §7 (the model withheld, `gone`): M's key j, made after #1 was revoked from M, is spent and its record gone at #3,
+// who is not on X, whose key is sealed to j. The other side of a fork takes that revoke away; #3 takes its side, comes to
+// write X, and rotates it: whom the first side revoked is handed nothing written there.
 #[test]
 fn a_key_whose_record_went_is_not_carried_across_a_fork() {
     let mut w = World::new(5);
     w.make(&["M", "X", "y"]);
     w.given(&[("M", "#1", Admin), ("M", "#2", Admin), ("M", "#4", Read), ("X", "M", Read), ("X", "#2", Admin), ("y", "M", Read), ("y", "#3", Write)]);
     let (m, x) = (w.things["M"], w.things["X"]);
-    // the other side, by #1, unheard: it removes #2, whose removal of #1 comes
+    // the other side, by #1, unheard: it revokes #2, whose revoke of #1 comes
     w.gone.insert(1);
-    let mut late = w.aside(1, |w| w.removes(1, "M", "#2"));
-    w.removes(2, "M", "#1");
+    let mut late = w.aside(1, |w| w.revokes(1, "M", "#2"));
+    w.revokes(2, "M", "#1");
     w.tell();
     let j = w.keys_at(3, "M");
     let hidden = w.writes(2, "X", "hidden").unwrap();
@@ -471,7 +471,7 @@ fn a_key_whose_record_went_is_not_carried_across_a_fork() {
     assert!(w.nodes[3].engine.may_encrypt(&x) || w.writes(3, "X", "mine").is_ok());
     let _ = w.writes(3, "X", "mine");
     w.note();
-    assert!(!w.hears(1, &hidden), "handed to whom the other side removed");
+    assert!(!w.hears(1, &hidden), "handed to whom the other side revoked");
 }
 
 // spec/keys.md §1 Who adds, §2 Freezing: a may-granter that only reads d records d's derived key beside its grant, while
@@ -530,18 +530,18 @@ fn who_a_grant_that_never_could_have_applied_names_is_not_kept() {
     assert_eq!([two, k].map(|x| w.nodes[3].engine.knows(&x)), [true, false]);
 }
 
-// spec/validity.md §1.9 (the model taken, `dropping`): #2, in M, removes #0 from t, naming what #3 did there by M's grant. It has
-// heard since that who granted #3 in M had been removed before, so nothing of #3's stands with it. It still hands on that
-// grant: a node served by it alone takes the removal.
+// spec/validity.md §1.9 (the model taken, `dropping`): #2, in M, revokes #0 from t, naming what #3 did there by M's grant. It has
+// heard since that who granted #3 in M had been revoked before, so nothing of #3's stands with it. It still hands on that
+// grant: a node served by it alone takes the revoke.
 #[test]
-fn a_removal_resting_on_a_grant_that_fell_since() {
+fn a_revoke_resting_on_a_grant_that_fell_since() {
     let mut w = World::new(6);
     w.make(&["M", "t"]);
     w.given(&[("M", "#1", Admin), ("M", "#2", Read), ("t", "M", Admin), ("t", "#1", Read), ("t", "#2", Admin), ("t", "#4", Read), ("t", "#5", Read)]);
     let m = w.things["M"];
     w.nodes[5].engine.unhold(Strong(m)).unwrap();
     w.gone.extend(0..6);
-    let ends = w.aside(0, |w| w.removes(0, "M", "#1"));
+    let ends = w.aside(0, |w| w.revokes(0, "M", "#1"));
     let grants = w.aside(1, |w| w.grants_with(1, "M", "#3", Admin, History::All));
     let pass = w.nodes[3].engine.open_pass();
     for p in &grants {
@@ -549,7 +549,7 @@ fn a_removal_resting_on_a_grant_that_fell_since() {
     }
     all_to(&mut w, 1, "M", 3);
     all_to(&mut w, 1, "t", 3);
-    let removes = w.aside(3, |w| w.removes(3, "t", "#4"));
+    let revokes = w.aside(3, |w| w.revokes(3, "t", "#4"));
     w.nodes[3].engine.close_pass(pass).unwrap();
     let pass = w.nodes[2].engine.open_pass();
     for p in &grants {
@@ -557,14 +557,14 @@ fn a_removal_resting_on_a_grant_that_fell_since() {
     }
     let three = w.node(3);
     w.serve(3, 2, &Unit::permissions(three));
-    for p in &removes {
+    for p in &revokes {
         w.serves(2, p).unwrap();
     }
     w.nodes[2].engine.close_pass(pass).unwrap();
     assert_eq!((w.role(2, "M", "#3"), w.role(2, "t", "#4")), (Some(Admin), None));
-    let last = w.aside(2, |w| w.removes(2, "t", "#1")).pop().unwrap();
+    let last = w.aside(2, |w| w.revokes(2, "t", "#1")).pop().unwrap();
     let names = |p: &Package, of: &Package| CommitBlob::decode(&p.bytes).unwrap().header.role.unwrap().names().any(|c| *c == of.id);
-    assert!(removes.iter().any(|p| names(&last, p)));
+    assert!(revokes.iter().any(|p| names(&last, p)));
     for p in &ends {
         w.serves(2, p).unwrap();
     }
@@ -575,7 +575,7 @@ fn a_removal_resting_on_a_grant_that_fell_since() {
     assert!(w.has(5, &last) && w.role(5, "t", "#1").is_none(), "{:?}", w.nodes[5].engine.pending());
 }
 
-// spec/history.md §11 Nobody writes on it after: #2, that has not heard of #1's destruction of M, removes one and then
+// spec/history.md §11 Nobody writes on it after: #2, that has not heard of #1's destruction of M, revokes one and then
 // another. Both are held where M is destroyed, the second, which names the first, waiting for nothing.
 #[test]
 fn role_commits_on_a_destroyed_thing_are_held() {
@@ -588,7 +588,7 @@ fn role_commits_on_a_destroyed_thing_are_held() {
         w.nodes[1].engine.destroy(&m).unwrap();
         w.nodes.iter().for_each(|p| p.clock.advance(1_000));
     });
-    let after = w.aside(2, |w| ["#0", "#3"].iter().for_each(|a| w.removes(2, "M", a)));
+    let after = w.aside(2, |w| ["#0", "#3"].iter().for_each(|a| w.revokes(2, "M", a)));
     for i in [3, 4] {
         for p in ends.iter().chain(&after) {
             w.serves(i, p).unwrap();

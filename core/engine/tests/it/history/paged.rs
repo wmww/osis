@@ -16,7 +16,7 @@ fn then(more: Vec<Step>) -> Vec<Step> {
 // it comes back with a grant.
 #[test]
 fn a_fill_falls_and_stands_with_its_writer() {
-    let away = [vec![apart(A), A.removes(B)], filled(), vec![meet(), C.puts("j", "after")]].concat();
+    let away = [vec![apart(A), A.revokes(B)], filled(), vec![meet(), C.puts("j", "after")]].concat();
     check_in_pages(&away, |n| assert_eq!((n.tags(), n.lines()), (vec!["a tag".to_string()], vec!["a line".to_string()])));
     check_in_pages(&[away, vec![A.grants(B, Role::Write)]].concat(), |n| assert_eq!(n.tags(), ["a tag"]));
 }

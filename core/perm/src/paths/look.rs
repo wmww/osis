@@ -94,7 +94,7 @@ impl<'a> Look<'a> {
         self.applied(grant, k).rev().find(|(s, it)| self.gives(*s, it)).map(|x| x.1)
     }
 
-    /// Whether a self-removal of `grant` applies with no lowering since.
+    /// Whether a self-revoke of `grant` applies with no lowering since.
     pub fn unanswered(self, grant: &(Actor, Tid)) -> bool {
         self.applied(grant, END).rev().map(|x| x.1).find(|it| self.lowers(it) || it.leave).is_some_and(|it| it.leave)
     }
@@ -111,12 +111,12 @@ impl<'a> Look<'a> {
         f(&if matches!(self.side, Side::May | Side::Of(..)) { two.may() } else { two.sure() })
     }
 
-    /// Whether a word stands by which lowering `r` does not strike self-removal `it`.
+    /// Whether a word stands by which lowering `r` does not strike self-revoke `it`.
     pub fn said(&self, r: Slot, it: &Item) -> bool {
         self.hears(|s| self.r.said(self.p, s, r, &it.asks()))
     }
 
-    /// Whether a later lowering of grant `e` strikes self-removal `it`.
+    /// Whether a later lowering of grant `e` strikes self-revoke `it`.
     pub fn struck(&self, e: E, it: &Item) -> bool {
         self.hears(|s| self.r.on(e, it.key.last(), END).any(|r| self.p.it(r).lowering() && self.strikes(taking(r)) && !self.r.said(self.p, s, r, &it.asks())))
     }

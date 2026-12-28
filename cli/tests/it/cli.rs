@@ -250,8 +250,8 @@ fn commands_run_through_the_daemon_plan_cli() {
     // pairing: the offer printed, the new node's request read back, the node printed once it came
     pair_through(&s, &held, &d);
     assert_eq!(ok(&["node", "ls"]).lines().count(), 2, "the paired node");
-    // a removal's role change is set-role's, above: here a thing that is no node of the account
-    ok(&["node", "rm", &y]);
+    // a revoke's role change is set-role's, above: here a thing that is no node of the account
+    ok(&["node", "revoke", &y]);
     drop(held);
 }
 
@@ -487,7 +487,7 @@ fn sharing_commands_local_plan_cli_4() {
     assert!(o.code == 0 && o.line().starts_with("osis://link/"), "{}", o.err);
     let stranger = S::mem().me();
     assert_eq!(s.code(&["grant", &g, &stranger, "read"]), 3, "keys unknown: add a contact first");
-    assert_eq!(s.code(&["node", "rm", &stranger]), 0, "no node of this account: nothing to do");
+    assert_eq!(s.code(&["node", "revoke", &stranger]), 0, "no node of this account: nothing to do");
     assert_eq!(s.code(&["grant", &g, "me", "superuser"]), 2);
     // `--reads` (`osis::Reads`): from-now or all; all, or none given, keeps the grant reading everything
     assert_eq!(s.code(&["grant", &g, "me", "admin", "--reads", "sometimes"]), 2);

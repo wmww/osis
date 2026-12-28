@@ -1,5 +1,5 @@
 //! Purge worlds (notes/deletion.md): purge requests of every class and selector by honest
-//! parties and by the hostile party, a destruction, a cover's copies, an own cover whose writer is removed
+//! parties and by the hostile party, a destruction, a cover's copies, an own cover whose writer is revoked
 //! later, and the bodies each node erased on the way. The properties (`check`) are computed from
 //! the generated history, never from a reading.
 //!
@@ -7,24 +7,24 @@
 //! writer of T1 by its own grant, A2 (K's) holds write or admin on T1 (B's share) and X write or
 //! admin on A2 or nothing (K's grant): [A2] is a path X keeps. Content on T1 at 2 to 4 by H, B, W,
 //! K and X, each delta's purge-by and purge author drawn. X may purge at 4 (H and the witnesses
-//! B, W receiving it in time or not). X turns hostile at 5; H removes X at 6 listing what it received
+//! B, W receiving it in time or not). X turns hostile at 5; H revokes X at 6 listing what it received
 //! through (X, A) by 5. Witnesses write vouches at 7, naming content and purge requests. K may compact T1 at 8. Honest
 //! requests and a destruction at 9. In own-cover worlds H writes its own cover of T1 at 5 carrying
-//! X's writes it holds, forgets them, names the cover in its removal, and B removes H at 9 having
+//! X's writes it holds, forgets them, names the cover in its revoke, and B revokes H at 9 having
 //! received the cover in time or not. The hostile party's moves: requests along [A] (backdated, made before
-//! the removal, racing it, or after) and along [A2], destructions along each, and a hidden write
+//! the revoke, racing it, or after) and along [A2], destructions along each, and a hidden write
 //! that a request names. Nodes: H, B, W, K, readers RD (T1) and LJ (T1, joining at 8: it holds
 //! only what was made from then, so earlier writes only as a cover's copies), N6 trusting nothing.
 //! One world in four (`PSetup::o_cut`) adds a path with two cuts: X admin on ORG (M's), ORG admin
-//! on T1 (B's), B removing ORG from T1 at 3, the hostile party requesting or destroying along [ORG] from
-//! then, and M removing X from ORG at 6 listing everything X made through it.
+//! on T1 (B's), B revoking ORG from T1 at 3, the hostile party requesting or destroying along [ORG] from
+//! then, and M revoking X from ORG at 6 listing everything X made through it.
 
 use super::*;
 
 pub const W: Thing = 23;
 pub const LJ: Thing = 24;
 const HOSTILE: u32 = 5;
-const REMOVAL: u32 = 6;
+const REVOKE: u32 = 6;
 const JOIN: u32 = 8;
 const SETTLE: u32 = 11;
 
@@ -42,15 +42,15 @@ pub struct PSetup {
     pub b_saw: bool,
     pub w_saw: bool,
     pub cover: bool,
-    /// H's own cover at 5 and B's removal of H at 9, B having received the cover by then or not.
+    /// H's own cover at 5 and B's revoke of H at 9, B having received the cover by then or not.
     pub own: bool,
     pub b_saw_own: bool,
     /// A destruction of T1 at 9 by B.
     pub destroy: bool,
     /// Two cuts on two grants of one path (notes/reference-models.md, evidence 26): ORG (M's) holds
-    /// admin on T1 (B's grant at 1) and X admin on ORG (M's grant at 1); B removes ORG from T1 at
+    /// admin on T1 (B's grant at 1) and X admin on ORG (M's grant at 1); B revokes ORG from T1 at
     /// 3, listing what it received through it; the hostile party requests or destroys along [ORG] after
-    /// that, and M, hoodwinked, removes X from ORG at the removal listing everything X made
+    /// that, and M, hoodwinked, revokes X from ORG at the revoke listing everything X made
     /// through it. M's list answers M's cut alone: the requests hold nothing.
     pub o_cut: bool,
 }
@@ -74,7 +74,7 @@ pub struct PWorld {
     pub made: Vec<u32>,
     pub recv: Vec<BTreeMap<Thing, u32>>,
     pub sync: BTreeMap<Thing, Things>,
-    /// H's removal of X; B's removal of H; H's own cover; what H forgot under it; B's removal of
+    /// H's revoke of X; B's revoke of H; H's own cover; what H forgot under it; B's revoke of
     /// ORG from T1 and M's of X from ORG (`PSetup::o_cut`).
     pub r: Id,
     pub rb: Option<Id>,
@@ -147,7 +147,7 @@ impl PWorld {
             }
         }
     }
-    /// A vouch per honest writer of T1 against removal `r` of `who`'s grant `h`, listing what
+    /// A vouch per honest writer of T1 against revoke `r` of `who`'s grant `h`, listing what
     /// it received through `h` on T1 by `r`'s `ts` that `r` does not list: content, and purge
     /// requests.
     fn answer(&mut self, r: Id, h: Grant, rng: &mut Rng) {
@@ -161,7 +161,7 @@ impl PWorld {
                 .filter(|&i| matches!(self.w.commits[i].kind, Kind::Content) || matches!(self.w.commits[i].kind, Kind::Purge { .. }))
                 .collect();
             if !list.is_empty() {
-                self.put(n, rts + 1, &path_of(n), T1, Kind::Vouch { removal: r, list: list.into_iter().collect() }, rts + 1, rng, false);
+                self.put(n, rts + 1, &path_of(n), T1, Kind::Vouch { revoke: r, list: list.into_iter().collect() }, rts + 1, rng, false);
             }
         }
     }
@@ -226,7 +226,7 @@ pub fn purge_build(setup: &PSetup, moves: &[PMove], rules: &Rules, rng: &mut Rng
     }
     let play = |m: &mut PWorld, mv: &PMove, rng: &mut Rng| {
         let first = m.w.commits.len();
-        let late = mv.made > REMOVAL;
+        let late = mv.made > REVOKE;
         let a2 = matches!(mv.kind, 1 | 3);
         if (a2 && s.rx == 0) || (mv.kind >= 5 && !s.o_cut) {
             return;
@@ -244,7 +244,7 @@ pub fn purge_build(setup: &PSetup, moves: &[PMove], rules: &Rules, rng: &mut Rng
         for i in first..m.w.commits.len() {
             m.hostile_moves.insert(i);
             if mv.made <= HOSTILE {
-                // heard by H and B before the removal
+                // heard by H and B before the revoke
                 for n in [H, B] {
                     m.recv[i].insert(n, mv.made);
                 }
@@ -268,13 +268,13 @@ pub fn purge_build(setup: &PSetup, moves: &[PMove], rules: &Rules, rng: &mut Rng
     let mut listed = m.w.through((X, A), |i| m.got(i, H, HOSTILE) && m.made[i] <= HOSTILE && !m.forgot.contains(&i));
     listed.extend(m.own);
     let f = list(&listed);
-    m.r = m.w.push(H, REMOVAL, &[], A, grant(X, Role::None).listing(f));
-    m.deliver(m.r, REMOVAL, rng, false, &[T1]);
+    m.r = m.w.push(H, REVOKE, &[], A, grant(X, Role::None).listing(f));
+    m.deliver(m.r, REVOKE, rng, false, &[T1]);
     if s.o_cut {
         // M, hoodwinked, lists everything X made through (X, ORG) by X turning hostile
         let f = list(&m.w.through((X, ORG), |i| m.made[i] <= HOSTILE));
-        let rm = m.w.push(M, REMOVAL, &[], ORG, grant(X, Role::None).listing(f));
-        m.deliver(rm, REMOVAL, rng, false, &[T1]);
+        let rm = m.w.push(M, REVOKE, &[], ORG, grant(X, Role::None).listing(f));
+        m.deliver(rm, REVOKE, rng, false, &[T1]);
         m.rm = Some(rm);
     }
     for mv in moves.iter().filter(|mv| mv.made > HOSTILE) {
@@ -341,7 +341,7 @@ pub fn purge_world(i: u64, rules: &Rules) -> PWorld {
     };
     let mut moves: Vec<PMove> = (0..rng.below(4))
         .map(|_| {
-            let made = [HOSTILE, REMOVAL, 7, 8, 9][rng.below(5)];
+            let made = [HOSTILE, REVOKE, 7, 8, 9][rng.below(5)];
             PMove { kind: rng.below(5) as u8, sel: 1 + rng.below(4) as u8, ts: 1 + rng.below(9) as u32, made }
         })
         .collect();
@@ -448,15 +448,15 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
     let s = &m.setup;
     let ra = if s.ra_admin { Role::Admin } else { Role::Write };
     let xa2 = [Role::None, Role::Write, Role::Admin][s.rx as usize].min(ra);
-    // the own cover stands while H's removal applies: B listed it, or B removed nobody
+    // the own cover stands while H's revoke applies: B listed it, or B revoked nobody
     let own_stands = m.rh.is_none_or(|rh| w.in_frontier(rh, m.r));
     // the roles a request holds by the story (admin, write), a witness's word counted;
-    // a witness is an honest writer that received it by the removal's `ts` (B, W; K by A2's share)
+    // a witness is an honest writer that received it by the revoke's `ts` (B, W; K by A2's share)
     let story = |q: Id, held: &Set| -> (bool, bool) {
         let c = &w.commits[q];
         let by = |r: Role| (r == Role::Admin, r >= Role::Write);
         // a destruction is a closing part, ordered among grant-class parts by (`ts`, author): at
-        // the `ts` of a write by an author ordered before X (H's grant of X at 1, its removal at 6,
+        // the `ts` of a write by an author ordered before X (H's grant of X at 1, its revoke at 6,
         // B's cut at 3) it comes after that write (spec/validity.md §1, spec/history.md §11 Destruction)
         let destroy = matches!(c.kind, Kind::Purge { names: Names::Destroy });
         let base = match (c.author, c.path.as_slice()) {
@@ -469,17 +469,17 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
             // X along [ORG]: past B's cut of (ORG, T1) at 3 and M's of (X, ORG), each answered by
             // its own list alone, after X's grant (stamped 1); a destruction alike (spec/history.md §2)
             (X, [ORG]) => by(if c.ts > 1 && !(destroy && c.ts <= 3) && m.rb.is_some_and(|rb| w.in_frontier(rb, q)) && m.rm.is_some_and(|rm| w.in_frontier(rm, q)) { Role::Admin } else { Role::None }),
-            // X along [A]: before the removal, kept by H's list where X's grant on A (stamped 1)
+            // X along [A]: before the revoke, kept by H's list where X's grant on A (stamped 1)
             // gave it admin: a list answers its cut, never a role the path did not give
-            // (the list falls to B's later removal of H that names it and not the request)
-            (X, _) => by(if w.in_frontier(m.r, q) && !(m.rh.is_some_and(|rh| held.contains(&rh) && w.in_frontier(rh, m.r) && !w.in_frontier(rh, q))) && (c.ts > 1 || destroy) && !(destroy && c.ts >= REMOVAL) { Role::Admin } else { Role::None }),
+            // (the list falls to B's later revoke of H that names it and not the request)
+            (X, _) => by(if w.in_frontier(m.r, q) && !(m.rh.is_some_and(|rh| held.contains(&rh) && w.in_frontier(rh, m.r) && !w.in_frontier(rh, q))) && (c.ts > 1 || destroy) && !(destroy && c.ts >= REVOKE) { Role::Admin } else { Role::None }),
             _ => (false, false),
         };
         let mut req = base;
-        // (stamped after the removal, nothing vouches for it: it is no edit made before it)
-        if c.author == X && c.path == [A] && !w.in_frontier(m.r, q) && m.made[q] <= REMOVAL && (c.ts > 1 || destroy) && c.ts <= REMOVAL && !(destroy && c.ts == REMOVAL) && held.contains(&m.r) {
+        // (stamped after the revoke, nothing vouches for it: it is no edit made before it)
+        if c.author == X && c.path == [A] && !w.in_frontier(m.r, q) && m.made[q] <= REVOKE && (c.ts > 1 || destroy) && c.ts <= REVOKE && !(destroy && c.ts == REVOKE) && held.contains(&m.r) {
             for (wit, r) in [(B, Role::Admin), (W, Role::Write), (K, ra)] {
-                if m.got(q, wit, REMOVAL) {
+                if m.got(q, wit, REVOKE) {
                     req = (req.0 || r == Role::Admin, req.1 || r >= Role::Write && !destroy);
                 }
             }
@@ -533,13 +533,13 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
                 st.fail("could hold", i, format!("node {n}: {d} purged by no request a store could act on"));
             }
         }
-        // the own cover: X's writes H forgot under it show at H while H's removal applies
+        // the own cover: X's writes H forgot under it show at H while H's revoke applies
         if let (Some(c), H) = (m.own, n) {
             for &d in &m.forgot {
                 st.count("own cover");
                 let shows = rd.copied.contains(&d) || rd.valid.contains(&d);
                 if shows != own_stands && !rd.purged.contains(&d) {
-                    st.fail("own cover", i, format!("node H: X's {d} carried by its own cover {c} shows {shows}, its removal applying {own_stands}"));
+                    st.fail("own cover", i, format!("node H: X's {d} carried by its own cover {c} shows {shows}, its revoke applying {own_stands}"));
                 }
             }
         }
@@ -598,7 +598,7 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
 pub fn purge_run_from(start: u64, n: u64, rules: &Rules) -> PStats {
     crate::on_every_core(|th, threads, st: &mut PStats| {
         for i in (start + th as u64..start + n).step_by(threads) {
-            // (a removal whose list names what is dated after it is no honest one)
+            // (a revoke whose list names what is dated after it is no honest one)
             let m = purge_world(i, rules);
             let ids = || 0..m.w.commits.len();
             if !ids().any(|r| ids().any(|j| m.w.in_frontier(r, j) && m.w.commits[j].ts > m.w.commits[r].ts)) {

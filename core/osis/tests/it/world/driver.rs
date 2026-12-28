@@ -11,8 +11,8 @@ pub enum Step {
     Contact(usize, usize),
     Mint(usize),
     Share(usize, usize, usize, Role),
-    Remove(usize, usize, usize),
-    /// Admin `.1` of thing `.0` and node `.2`, made an admin, cut off, remove each other
+    Revoke(usize, usize, usize),
+    /// Admin `.1` of thing `.0` and node `.2`, made an admin, cut off, revoke each other
     /// (`World::fork`). Every other node holds `.0` first (a reader unless it keeps it in a blind
     /// store) by the first party's locator; `.3` draws for each, 5 bits a node in node order:
     /// which party it hears alone first, so it takes that side (bit 0); whether it lacks the
@@ -48,8 +48,8 @@ pub enum Step {
 /// The kinds a `Hold` stops at: entries and their asks, statements, opens and reports.
 pub const HELD: [u64; 9] = [43, 42, 20, 48, 19, 52, 39, 41, 44];
 
-/// Whether a history ends with `World::removed_never_held`. Interim
-/// (issues/revoked-holds-what-never-held-lacks.md): off, a removed node still holds
+/// Whether a history ends with `World::revoked_never_held`. Interim
+/// (issues/revoked-holds-what-never-held-lacks.md): off, a revoked node still holds
 /// some of its thing's role commits.
 pub const NEVER_HELD: bool = false;
 
@@ -61,7 +61,7 @@ pub const FORKS: bool = true;
 pub const SWITCHES: bool = false;
 
 /// Draws the next step for `w` (thing indices into `w.log.things`). Writes go mostly to a node the
-/// log makes a writer, a fifth to any node (one removed meanwhile among them).
+/// log makes a writer, a fifth to any node (one revoked meanwhile among them).
 pub fn draw(w: &World, pick: &mut impl FnMut(usize) -> usize) -> Step {
     let n = w.nodes.len();
     let things = w.log.things.len();
@@ -85,7 +85,7 @@ pub fn draw(w: &World, pick: &mut impl FnMut(usize) -> usize) -> Step {
         4..6 if forkable => Step::Fork(ti, admin, (admin + 1 + pick(n - 1)) % n, pick(1 << 17) as u32),
         4..18 => Step::Share(admin, ti, pick(n), [Role::Sync, Role::Read, Role::Write, Role::Write, Role::Admin, Role::Admin][pick(6)].min(if FORKS { Role::Admin } else { Role::Write })),
         18..23 if !readers.is_empty() => Step::Lower(admin, ti, readers[pick(readers.len())]),
-        18..28 if !held.is_empty() => Step::Remove(admin, ti, held[pick(held.len())]),
+        18..28 if !held.is_empty() => Step::Revoke(admin, ti, held[pick(held.len())]),
         18..28 => Step::Share(admin, ti, pick(n), Role::Write),
         28..58 => Step::Write(writer, ti, k),
         58..64 => Step::Clear(writer, ti, k),
@@ -128,7 +128,7 @@ pub fn play(w: &mut World, s: &Step) {
                 side_share(w, i, t, j, role);
             }
         }
-        Step::Remove(i, t, j) => {
+        Step::Revoke(i, t, j) => {
             if let Some(t) = roles(w, t)
                 && i != j
                 && w.log.roles.get(&t).and_then(|r| r.get(&i)) == Some(&Role::Admin)
@@ -168,7 +168,7 @@ pub fn play(w: &mut World, s: &Step) {
                     share(w, a, t, b, Role::Admin);
                 }
                 // the parties hear each other before the step's own grants, which they may not:
-                // a second party yet to hear its own admin grant removes with no authority, so
+                // a second party yet to hear its own admin grant revokes with no authority, so
                 // makes no fork
                 for i in 0..n {
                     w.online(i, i == a || i == b);
@@ -205,7 +205,7 @@ pub fn play(w: &mut World, s: &Step) {
                         // a node holding the fork pending later takes the side it heard first
                         w.log.answers.extend(others.iter().enumerate().map(|(k, &c)| ((t, c), drawn(k).0)));
                         // each reader up hears its first party alone, the second party's with the
-                        // blind stores (first, so they carry that party's removal alone)
+                        // blind stores (first, so they carry that party's revoke alone)
                         let stores: Vec<usize> = others.iter().copied().filter(|c| role(w, *c).is_some_and(|r| r < Role::Read)).collect();
                         let mut runs: Vec<(usize, usize)> = others.iter().enumerate().filter(|(k, c)| !drawn(*k).2 && !stores.contains(c)).map(|(k, c)| (drawn(k).0, *c)).collect();
                         runs.sort_by_key(|(p, _)| *p != b);
@@ -301,36 +301,36 @@ fn share(w: &mut World, i: usize, t: osis::Tid, j: usize, role: Role) {
 }
 
 /// Fork party `p` of `t` grants node `j` read or write (`role`, clamped) on its own side: `j` on
-/// `p`'s side, or removed there (`j` is then on `p`'s side), or removed on the other party's
+/// `p`'s side, or revoked there (`j` is then on `p`'s side), or revoked on the other party's
 /// side. That last stays there: a node's side is the trust it recorded, which no grant on the
 /// other side moves (notes/forks.md, Trust and choosing), so it reads nothing and the log gives
 /// it nothing.
 fn side_share(w: &mut World, p: usize, t: osis::Tid, j: usize, role: Role) {
     let role = role.clamp(Role::Read, Role::Write);
     let (a, b) = w.log.forks[&t];
-    let removed = w.log.side_removed.get(&(t, j)).copied().filter(|_| !w.log.sides[&t].contains_key(&j));
+    let revoked = w.log.side_revoked.get(&(t, j)).copied().filter(|_| !w.log.sides[&t].contains_key(&j));
     if ![a, b].contains(&p) || [a, b].contains(&j) || !w.nodes[p].online || !w.nodes[j].online {
         return;
     }
-    if removed.is_some_and(|q| q != p) {
+    if revoked.is_some_and(|q| q != p) {
         if w.granting(p, t, j, role, osis::GrantOpts::default()).is_ok() {
             w.log.fork_changed.insert((t, j));
         }
-    } else if (removed == Some(p) || w.log.sides[&t].get(&j) == Some(&p) && !w.log.side_removed.contains_key(&(t, j)))
+    } else if (revoked == Some(p) || w.log.sides[&t].get(&j) == Some(&p) && !w.log.side_revoked.contains_key(&(t, j)))
         && w.grant(p, t, j, role, osis::GrantOpts::default()).is_ok()
     {
         w.log.fork_changed.insert((t, j));
         w.log.sides.get_mut(&t).unwrap().insert(j, p);
         // one with no role there shares nothing with the party and does not look for it: it is told where to
         let dropped = w.log.dropped.entry((t, p)).or_default().remove(&j);
-        if removed.is_some() || dropped {
+        if revoked.is_some() || dropped {
             let r = w.hand(p, t, j);
             assert!(r.is_ok(), "node {j} granted {role:?} on {t} by fork party {p} fails to redeem its locator: {r:?}");
         }
     }
 }
 
-/// Fork party `p` of `t` removes node `j`, a reader on its side, or lowers it to sync (`to`):
+/// Fork party `p` of `t` revokes node `j`, a reader on its side, or lowers it to sync (`to`):
 /// on `p`'s side alone.
 fn side_lower(w: &mut World, p: usize, t: osis::Tid, j: usize, to: Option<Role>) {
     let (a, b) = w.log.forks[&t];
@@ -341,7 +341,7 @@ fn side_lower(w: &mut World, p: usize, t: osis::Tid, j: usize, to: Option<Role>)
         && w.lower(p, t, j, to).is_ok()
     {
         w.log.fork_changed.insert((t, j));
-        w.log.side_removed.insert((t, j), p);
+        w.log.side_revoked.insert((t, j), p);
         w.log.sides.get_mut(&t).unwrap().remove(&j);
     }
 }
@@ -421,7 +421,7 @@ pub fn parse(script: &str) -> Vec<Step> {
             "Contact" => Step::Contact(u(0), u(1)),
             "Mint" => Step::Mint(u(0)),
             "Share" => Step::Share(u(0), u(1), u(2), role(3)),
-            "Remove" => Step::Remove(u(0), u(1), u(2)),
+            "Revoke" => Step::Revoke(u(0), u(1), u(2)),
             "Fork" => Step::Fork(u(0), u(1), u(2), n(3) as u32),
             "Switch" => Step::Switch(u(0), u(1)),
             "Lower" => Step::Lower(u(0), u(1), u(2)),
@@ -450,7 +450,7 @@ pub fn parse(script: &str) -> Vec<Step> {
 }
 
 /// One history of `steps` steps on `nodes` nodes from `seed`, ending quiet and checked: whether it
-/// wrote over a value and after a removal. A failure prints the steps played; under `OSIS_WORLD_SHRINK=1` it shrinks them
+/// wrote over a value and after a revoke. A failure prints the steps played; under `OSIS_WORLD_SHRINK=1` it shrinks them
 /// first, candidates side by side (`testenv::shrink_wide`), and prints the shrunk script.
 pub fn history(seed: u64, nodes: usize, steps: usize) -> bool {
     use osis::internals::base::testenv;
@@ -467,9 +467,9 @@ pub fn history(seed: u64, nodes: usize, steps: usize) -> bool {
         w.quiet();
         w.check();
         if NEVER_HELD {
-            w.removed_never_held();
+            w.revoked_never_held();
         }
-        let r = !w.log.after_removal.is_empty() && !w.log.superseded.is_empty();
+        let r = !w.log.after_revoke.is_empty() && !w.log.superseded.is_empty();
         // the nodes' end checks (index, verdicts, rows) run as they close: a failure there is
         // the history's too, printed and shrunk
         drop(w);

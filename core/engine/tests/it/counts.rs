@@ -208,7 +208,7 @@ fn inside_a_huge_value() {
     });
 }
 
-// No operation costs the history of what it acts on, but what judges it all: a writer's removal, an open.
+// No operation costs the history of what it acts on, but what judges it all: a writer's revoke, an open.
 #[test]
 fn beside_a_long_history() {
     compare("a long history", 40, |n| {
@@ -245,7 +245,7 @@ fn beside_a_long_history() {
             m.purge_commit(made[n / 2], t, TAGS.name());
             p.commit(m).unwrap();
         });
-        go("a writer removed", Linear, &mut |p| drop(p.engine.lower(&t, &Lowering { actor: Actor::Thing(who[0]), new: None, retain: None }).unwrap()));
+        go("a writer revoked", Linear, &mut |p| drop(p.engine.lower(&t, &Lowering { actor: Actor::Thing(who[0]), new: None, retain: None }).unwrap()));
         go("an open", Linear, &mut |p| p.restart(1).unwrap());
         out
     });
@@ -306,9 +306,9 @@ fn beside_a_long_role_history() {
         let pk = lacks(a, b).pop().unwrap();
         let (_, arrives) = measured(b, |p| _ = p.receive(&pk).unwrap());
         let (_, write) = measured(a, |p| _ = add(p, t, "new"));
-        let (_, removal) = measured(a, |p| drop(p.engine.lower(&t, &Lowering { actor: Actor::Thing(who), new: None, retain: None }).unwrap()));
+        let (_, revoke) = measured(a, |p| drop(p.engine.lower(&t, &Lowering { actor: Actor::Thing(who), new: None, retain: None }).unwrap()));
         let (_, open) = measured(a, |p| p.restart(1).unwrap());
-        vec![("all of them heard", Linear, heard), ("one more", Flat, next), ("its arrival", Flat, arrives), ("a write", Flat, write), ("a removal", Rereads, removal), ("an open", Linear, open)]
+        vec![("all of them heard", Linear, heard), ("one more", Flat, next), ("its arrival", Flat, arrives), ("a write", Flat, write), ("a revoke", Rereads, revoke), ("an open", Linear, open)]
     });
 }
 
@@ -328,10 +328,10 @@ fn many_actors_on_one_thing() {
         let (_, granted) = measured(p, |p| drop(p.engine.grant(&t, a, &grant(Role::Read)).unwrap()));
         add(p, t, "first");
         let (_, write) = measured(p, |p| _ = add(p, t, "new"));
-        let (_, removal) = measured(p, |p| drop(p.engine.lower(&t, &Lowering { actor: Actor::Thing(who), new: None, retain: None }).unwrap()));
+        let (_, revoke) = measured(p, |p| drop(p.engine.lower(&t, &Lowering { actor: Actor::Thing(who), new: None, retain: None }).unwrap()));
         let (_, after) = measured(p, |p| _ = add(p, t, "after"));
         let (_, again) = measured(p, |p| _ = add(p, t, "again"));
-        vec![("a grant", Rereads, granted), ("a write", Flat, write), ("a removal", Linear, removal), ("the write after it, which rotates", Linear, after), ("the next", Flat, again)]
+        vec![("a grant", Rereads, granted), ("a write", Flat, write), ("a revoke", Linear, revoke), ("the write after it, which rotates", Linear, after), ("the next", Flat, again)]
     });
 }
 
@@ -360,7 +360,7 @@ fn an_account_of_many_things() {
             let left = p.engine.left_closure();
             p.engine.released(&left).unwrap();
         });
-        go("the device removed", Rereads, &mut |p| drop(p.engine.lower(&a, &Lowering { actor: Actor::Thing(who), new: None, retain: None }).unwrap()));
+        go("the device revoked", Rereads, &mut |p| drop(p.engine.lower(&a, &Lowering { actor: Actor::Thing(who), new: None, retain: None }).unwrap()));
         go("an open", Linear, &mut |p| p.restart(1).unwrap());
         out
     });

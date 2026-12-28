@@ -16,7 +16,7 @@ fn ends(made: Step, name: &str, taken_out: Step) -> Vec<[Vec<Step>; 2]> {
         [vec![made.clone().expiring(HOUR)], vec![wait(2 * HOUR)]],
         [vec![made.clone()], vec![A.purges(name)]],
         [vec![made.clone()], vec![apart(C), taken_out, C.sets("meanwhile"), meet()]],
-        [vec![apart(A), A.removes(B), made], vec![meet()]],
+        [vec![apart(A), A.revokes(B), made], vec![meet()]],
     ]
 }
 

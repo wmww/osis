@@ -68,12 +68,12 @@ pub(super) enum Need {
     Role(Role),
     /// That it let grant one.
     Lets(Role),
-    /// That it give or let grant more than this (a self-removal's, of the grant it lowers).
+    /// That it give or let grant more than this (a self-revoke's, of the grant it lowers).
     Above(Lvl, Lvl),
 }
 
 impl Need {
-    /// A self-removal's need of the grant it lowers to `v`.
+    /// A self-revoke's need of the grant it lowers to `v`.
     pub(super) fn left(v: Option<&Grant>) -> Need {
         let (role, lets) = levels(v);
         Need::Above(role, lets)
@@ -110,7 +110,7 @@ pub(super) struct Item {
     pub hops: Vec<E>,
     /// Its members name no thing twice, its marks are valid and its commit sets no grant twice.
     pub well: bool,
-    /// A self-removal.
+    /// A self-revoke.
     pub leave: bool,
     pub close: bool,
     /// A making: no act, held here for what could have applied and for when its thing is an actor from.
@@ -165,7 +165,7 @@ impl Item {
     fn rests(&self) -> impl Iterator<Item = E> + '_ {
         self.hops.iter().copied().chain(self.own()).chain(self.under.iter().copied())
     }
-    /// The grant a self-removal lowers, where no hop.
+    /// The grant a self-revoke lowers, where no hop.
     fn own(&self) -> Option<E> {
         (self.leave && !self.hops.contains(&self.e)).then_some(self.e)
     }

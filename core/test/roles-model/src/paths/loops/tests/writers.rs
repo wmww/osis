@@ -1,7 +1,7 @@
-//! What an honest removal's list leaves out (spec/validity.md §1.8): no removal fells an end its own basis may reach
+//! What an honest revoke's list leaves out (spec/validity.md §1.8): no revoke fells an end its own basis may reach
 //! (spec/commits.md §2 Basis), or the key it makes counts for nothing.
 
-use super::worlds::{any_act, any_world, mostly_removals};
+use super::worlds::{any_act, any_world, mostly_revokes};
 use super::*;
 use crate::{Findings, Rng};
 
@@ -9,9 +9,9 @@ use crate::{Findings, Rng};
 enum Lists {
     /// As the spec says.
     Rule,
-    /// Control: every taking from a grant of the removal's path is left out, one a later grant stands over too.
+    /// Control: every taking from a grant of the revoke's path is left out, one a later grant stands over too.
     AnyTaking,
-    /// Control: every commit whose acts all fell is, a self-removal that stands as an end too.
+    /// Control: every commit whose acts all fell is, a self-revoke that stands as an end too.
     IdleLeaves,
 }
 
@@ -39,7 +39,7 @@ fn ends(w: &World, v: &View, on: Thing) -> Set {
     of.into_iter().filter(|&c| w.part_ids(c).filter(|&i| end(i)).all(|i| end_stands(w, &LOOPS, v, i))).collect()
 }
 
-/// A grant, lowering, removal or leave among three people on one thing.
+/// A grant, lowering, revoke or leave among three people on one thing.
 fn an_admins(w: &mut World, rng: &mut Rng) {
     let (by, to) = (1 + rng.below(3) as Thing, 1 + rng.below(3) as Thing);
     let role = [Admin, Admin, Role::Write, Out, Out][rng.below(5)];
@@ -51,7 +51,7 @@ fn honest(from: u64, n: u64, how: Lists) -> Findings<String> {
     crate::family_on_every_core(n as usize, 1, |i, f: &mut Findings<String>| {
         let seed = from + i as u64;
         let mut rng = Rng::thread(0x40e5, seed as usize);
-        let mut w = if seed % 2 == 0 { any_world(&mut rng, 0) } else { mostly_removals(&mut rng, 0) };
+        let mut w = if seed % 2 == 0 { any_world(&mut rng, 0) } else { mostly_revokes(&mut rng, 0) };
         w.commits.truncate(w.commits.iter().take_while(|c| c.ts == 1).count());
         w.unlisted.clear();
         let start: Set = (0..w.commits.len()).collect();
@@ -116,19 +116,19 @@ fn honest(from: u64, n: u64, how: Lists) -> Findings<String> {
             let on = verdicts(&x, &LOOPS, &then);
             if !new.iter().all(|i| on.get(i).is_some_and(|a| a[0].0 || a[1].0) && (!is_end(&x, *i) || end_stands(&x, &LOOPS, &then, *i))) {
                 if has && !lowers.is_empty() {
-                    f.count("removals that fall", 1);
+                    f.count("revokes that fall", 1);
 
                 }
                 continue;
             }
             if !lowers.is_empty() {
-                f.count(if has { "removals" } else { "answers" }, 1);
+                f.count(if has { "revokes" } else { "answers" }, 1);
                 let (had, has_now) = (ends(&x, &v, x.commits[was].on), ends(&x, &then, x.commits[was].on));
                 let fell: Vec<Id> = had.difference(&has_now).copied().collect();
                 if !fell.is_empty() {
                     f.count(if has { "fells an end" } else { "an answer fells an end" }, 1);
                     if has {
-                        f.failed(vec!["ends: a removal fells an end its basis may reach".into()], &format!("seed {seed} removal {was} fells {fell:?} trust {:?}\n{}", v.trust, crate::paths::tiny_trace(&x)));
+                        f.failed(vec!["ends: a revoke fells an end its basis may reach".into()], &format!("seed {seed} revoke {was} fells {fell:?} trust {:?}\n{}", v.trust, crate::paths::tiny_trace(&x)));
                         return;
                     }
                 }
@@ -140,9 +140,9 @@ fn honest(from: u64, n: u64, how: Lists) -> Findings<String> {
 }
 
 #[test]
-fn an_honest_removal_fells_no_end_its_basis_reaches_plain() {
+fn an_honest_revoke_fells_no_end_its_basis_reaches_plain() {
     let f = honest(0, 3_000, Lists::Rule);
-    assert!(f.failures == 0 && f.get("removals") > 3_000, "{:?} {:?}", f.kinds, f.fail);
+    assert!(f.failures == 0 && f.get("revokes") > 3_000, "{:?} {:?}", f.kinds, f.fail);
     for how in [Lists::AnyTaking, Lists::IdleLeaves] {
         let f = honest(0, 3_000, how);
         assert!(f.kinds.contains_key("ends"), "{how:?} {:?}", f.kinds);
@@ -154,7 +154,7 @@ fn an_honest_removal_fells_no_end_its_basis_reaches_plain() {
 /// mends that: the next rotation does (spec/keys.md §4 Due).
 #[test]
 #[ignore = "by hand"]
-fn an_honest_removal_fells_no_end_its_basis_reaches() {
+fn an_honest_revoke_fells_no_end_its_basis_reaches() {
     let e = |k: &str, d: u64| crate::env_u64(k).unwrap_or(d);
     let how = match std::env::var("LISTS").as_deref() { Ok("any") => Lists::AnyTaking, Ok("idle") => Lists::IdleLeaves, _ => Lists::Rule };
     let f = honest(e("FROM", 0), e("WORLDS", 100_000), how);

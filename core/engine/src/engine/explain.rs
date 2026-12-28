@@ -57,7 +57,7 @@ fn root(core: &Core, x: &Tid, r: &Root) -> String {
         Root::Held if core.ix.closure.holds(x) => format!("in the node closure: {}", path(core, x)),
         Root::Held => "leaving the node closure, not released yet".into(),
         Root::Copy => "a retained copy".into(),
-        Root::SelfRemoval(c) => format!("an own self-removal from it (c:{}) waits to be sealed", short(c)),
+        Root::SelfRevoke(c) => format!("an own self-revoke from it (c:{}) waits to be sealed", short(c)),
         Root::Redeemed => "followed for a link being redeemed".into(),
         Root::Awaited => "a pending part awaits its record or its entry into the node closure".into(),
     }

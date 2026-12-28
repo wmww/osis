@@ -1,6 +1,6 @@
 //! Histories played through the product's engine flows at one node each, which sync then carries: minting,
-//! strongs added and removed, grants to accounts and to things (so chains occur), lowering, removing, pairing,
-//! removing a node. At quiet (`check`) nodes that hold a thing alike read it alike, both ends of a connection
+//! strongs added and removed, grants to accounts and to things (so chains occur), lowering, revoking, pairing,
+//! revoking a node. At quiet (`check`) nodes that hold a thing alike read it alike, both ends of a connection
 //! hold one shared set, and nothing of a thing a node does not hold stays in its store.
 
 use super::{Step, World, grant};
@@ -83,7 +83,7 @@ pub(crate) fn strong_in(m: &mut Mutation, from: Tid, to: Tid, on: bool) -> osis_
 /// The node a history write is made by.
 fn writer(s: &Step) -> Option<usize> {
     match s {
-        Step::New(i) | Step::NewIn(i, _) | Step::Write(i, _) | Step::Grant(i, ..) | Step::Give(i, ..) | Step::Lower(i, ..) | Step::Remove(i, ..) | Step::Rotate(i, _) | Step::Strong(i, ..) | Step::Unstrong(i, ..) | Step::Pair(i) | Step::Unpair(i, _) => Some(*i),
+        Step::New(i) | Step::NewIn(i, _) | Step::Write(i, _) | Step::Grant(i, ..) | Step::Give(i, ..) | Step::Lower(i, ..) | Step::Revoke(i, ..) | Step::Rotate(i, _) | Step::Strong(i, ..) | Step::Unstrong(i, ..) | Step::Pair(i) | Step::Unpair(i, _) => Some(*i),
         _ => None,
     }
 }
@@ -117,7 +117,7 @@ pub fn step(w: &mut World, s: &Step) -> String {
         }
         Step::Give(_, k, h, g) => give(w, i, *k, *h, *g),
         Step::Lower(_, k, h, g) => lower(w, i, *k, *h, Some(*g)),
-        Step::Remove(_, k, h) => lower(w, i, *k, *h, None),
+        Step::Revoke(_, k, h) => lower(w, i, *k, *h, None),
         Step::Rotate(_, k) => match thing(w, *k) {
             Some(t) => w.write(i, |e| e.set_actor(&t, true)).map(|_| String::new()).map_err(|e| e.to_string()),
             None => Ok("skipped: no such thing".into()),
@@ -143,7 +143,7 @@ fn write(w: &mut World, i: usize, k: usize) -> Result<String, String> {
     Ok(v)
 }
 
-/// Node `i` removes node `j` from its account, as the library's `remove_node` does: its grant goes. Node `j`
+/// Node `i` revokes node `j` from its account, as the library's `revoke_node` does: its grant goes. Node `j`
 /// acts for no account from then on.
 fn unpair(w: &mut World, i: usize, j: usize) -> Result<String, String> {
     let a = w.node(i).account.ok_or("no account")?;
@@ -203,7 +203,7 @@ fn give(w: &mut World, i: usize, k: usize, h: Holder, g: Gives) -> Result<String
     w.grants(i, t, holder, &grant(g.role())).map(|_| String::new()).map_err(|e| e.to_string())
 }
 
-/// Node `i` lowers holder `h` on thing `k` to `g`, or removes it (`None`).
+/// Node `i` lowers holder `h` on thing `k` to `g`, or revokes it (`None`).
 fn lower(w: &mut World, i: usize, k: usize, h: Holder, g: Option<Gives>) -> Result<String, String> {
     let (Some(t), Some(holder)) = (thing(w, k), holder_tid(w, h)) else { return Ok("skipped: no such thing or holder".into()) };
     // the lowered holder's nodes, and those reading through it, lose read on t (through a thing,

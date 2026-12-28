@@ -66,7 +66,7 @@ fn tiny_commit(w: &mut World, rng: &mut Rng, n: usize, t1: bool, part: impl Fn(T
         let h = parties[rng.below(5)];
         let list: Vec<Id> = (0..w.commits.len()).filter(|_| rng.below(2) == 0).collect();
         let kind = part(h, rng);
-        // the author's own grant on A is a self-removal (applying only where it lowers)
+        // the author's own grant on A is a self-revoke (applying only where it lowers)
         if !holders.contains(&h) {
             holders.push(h);
             parts.push(kind.listing(list.iter().collect()));
@@ -105,18 +105,18 @@ pub fn tiny_flags(i: u64, n: usize) -> World {
 
 /// A small world of a thing detached from its folder (spec/permissions.md §1.4 Path,
 /// Direct mark): T1 minted with admin A, A with admin H, so H is T1's mint ancestor two record grants up. `n` commits by
-/// a random party at a random `ts`, one in five on A (granting or removing a party's admin there,
+/// a random party at a random `ts`, one in five on A (granting or revoking a party's admin there,
 /// so it reaches T1 through [A]), else on T1: content, or setting a random holder's grant (A's is
-/// T1's record grant, a third of the time: removing it detaches T1) to admin or none (half the time),
+/// T1's record grant, a third of the time: revoking it detaches T1) to admin or none (half the time),
 /// listing each earlier write with probability one half. Each commit on T1 states, for H: the
 /// descent [], the descent through [A], [] with its hop marked direct (H's direct grant), or one in
 /// eight each [A] with a one-step hop marked or [] with a mark past its hops; for another party: []
 /// (its direct grant), [A], or one in eight each [] marked (a mark on no descent), [A] with its
 /// one-step hop A to T1 marked, [] with a mark past its hops (each mark off a descent of two steps
 /// or more: the part applies nowhere). Half the worlds open with H
-/// granting itself admin on T1 by [A] (its direct grant) at 1. A removed key of the far
-/// ancestor, a removed far ancestor backdating by its direct grant, a mark where no direct grant
-/// stands, and a party holding both routes using the one a removal did not cut are each some
+/// granting itself admin on T1 by [A] (its direct grant) at 1. A revoked key of the far
+/// ancestor, a revoked far ancestor backdating by its direct grant, a mark where no direct grant
+/// stands, and a party holding both routes using the one a revoke did not cut are each some
 /// world's commits.
 pub fn tiny_detached(i: u64, n: usize) -> World {
     let mut rng = Rng::thread(0xde7a, i as usize);
@@ -173,8 +173,8 @@ pub fn tiny_detached(i: u64, n: usize) -> World {
 /// distinct holders: a key's grant (one in three: admin, write or read, with or
 /// without the flag, or none; a key lowering its own among them), A's (one in six off A), else a
 /// party's (admin, write, read or none), listing each earlier
-/// write with probability one half. Pairing is a grant to a node thing, removal the ordinary
-/// removal, a node's key rotation a key grant on its node thing and the lowering of the old one.
+/// write with probability one half. Pairing is a grant to a node thing, revoke the ordinary
+/// revoke, a node's key rotation a key grant on its node thing and the lowering of the old one.
 pub fn tiny_keys(i: u64, n: usize) -> World {
     let mut rng = Rng::thread(0x0e75, i as usize);
     let mut w = account();
@@ -264,8 +264,8 @@ pub enum TinyKind {
 }
 
 /// Small world `i` (3 to 12 commits) and its view: every commit held; trusting nothing, or (every third
-/// world) one held removal. `honest`: a commit is dated after everything its writer had received, half of what
-/// others made before it, and a removal's list names what of that rests on its grant.
+/// world) one held revoke. `honest`: a commit is dated after everything its writer had received, half of what
+/// others made before it, and a revoke's list names what of that rests on its grant.
 pub fn tiny_world(i: u64, kind: TinyKind, honest: bool) -> (World, View) {
     let n = 3 + (i % 10) as usize;
     let mut w = match kind {
@@ -274,7 +274,7 @@ pub fn tiny_world(i: u64, kind: TinyKind, honest: bool) -> (World, View) {
         TinyKind::Detached => tiny_detached(i, n),
         TinyKind::Keys => tiny_keys(i, n),
     };
-    let removal = |w: &World, r: Id| w.lowers(r).is_some() && !w.leave(r);
+    let revoke = |w: &World, r: Id| w.lowers(r).is_some() && !w.leave(r);
     if honest {
         let mut rng = Rng::thread(0x4e57, i as usize);
         // what each writer received so far
@@ -287,7 +287,7 @@ pub fn tiny_world(i: u64, kind: TinyKind, honest: bool) -> (World, View) {
             let ts = had.iter().map(|&j| w.commits[j].ts + 1).max().unwrap_or(0).max(w.commits[cid].ts);
             for r in parts {
                 w.commits[r].ts = ts;
-                if removal(&w, r) {
+                if revoke(&w, r) {
                     let list = w.through(w.sets(r).unwrap(), |j| had.contains(&j));
                     w.edit(r, |k| k.listing(self::list(&list)));
                 }
@@ -295,7 +295,7 @@ pub fn tiny_world(i: u64, kind: TinyKind, honest: bool) -> (World, View) {
         }
     }
     let mut v = View::all(&w);
-    let lows: Vec<Id> = (0..w.commits.len()).filter(|&k| removal(&w, k)).collect();
+    let lows: Vec<Id> = (0..w.commits.len()).filter(|&k| revoke(&w, k)).collect();
     if i % 3 == 0 && !lows.is_empty() {
         v.trust.insert(lows[(i / 3) as usize % lows.len()]);
     }

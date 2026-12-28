@@ -1786,17 +1786,17 @@ pub enum Step {
     /// (`New`) or with thing k as admin (`NewIn`), a value written, held by a strong from where it
     /// was made; writes thing k; gives a holder a role on thing k (`Give`: nothing more);
     /// `Grant`, a rule test's shorthand: gives node j's account the role and node j holds the
-    /// thing from its account; lowers a holder to a role; removes a holder (`Remove`); rotates thing k's secrets; adds or removes a strong from its
+    /// thing from its account; lowers a holder to a role; revokes a holder (`Revoke`); rotates thing k's secrets; adds or removes a strong from its
     /// account (`None`) or from a thing to thing k; pairs a new node to its account (the next
-    /// index); removes node j from its account (`Unpair`: erasing, notes/accounts.md
-    /// Removing; node j acts for no account from then on).
+    /// index); revokes node j from its account (`Unpair`: erasing, notes/accounts.md
+    /// Revoking; node j acts for no account from then on).
     New(usize),
     NewIn(usize, usize),
     Write(usize, usize),
     Give(usize, usize, history::Holder, history::Gives),
     Grant(usize, usize, usize, history::Gives),
     Lower(usize, usize, history::Holder, history::Gives),
-    Remove(usize, usize, history::Holder),
+    Revoke(usize, usize, history::Holder),
     Rotate(usize, usize),
     Strong(usize, Option<usize>, usize),
     Unstrong(usize, Option<usize>, usize),
@@ -1824,7 +1824,7 @@ pub fn step(w: &mut World, s: &Step) -> String {
         Step::Partition(a, b) => w.partition(*a, *b),
         Step::Heal => w.heal(),
         Step::Cut(a, b) => w.cut(*a, *b),
-        Step::New(..) | Step::NewIn(..) | Step::Write(..) | Step::Give(..) | Step::Grant(..) | Step::Lower(..) | Step::Remove(..) | Step::Rotate(..) | Step::Strong(..) | Step::Unstrong(..) | Step::Pair(..) | Step::Unpair(..) => return history::step(w, s),
+        Step::New(..) | Step::NewIn(..) | Step::Write(..) | Step::Give(..) | Step::Grant(..) | Step::Lower(..) | Step::Revoke(..) | Step::Rotate(..) | Step::Strong(..) | Step::Unstrong(..) | Step::Pair(..) | Step::Unpair(..) => return history::step(w, s),
     }
     String::new()
 }

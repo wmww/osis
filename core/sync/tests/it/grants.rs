@@ -137,8 +137,8 @@ fn a_refused_role_entry_at_a_blind_store_leaves_the_node_open() {
     assert!(w.engine(1).holds_commit(&c), "taken once nothing refuses it");
 }
 
-/// Node 0 removes node 1's account from `t`.
-fn remove_bob(w: &mut World, t: Tid) {
+/// Node 0 revokes node 1's account from `t`.
+fn revoke_bob(w: &mut World, t: Tid) {
     let bob = w.node(1).account.unwrap();
     w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { actor: bob.into(), new: None, retain: None })).unwrap();
 }
@@ -163,11 +163,11 @@ fn bobs_holding(w: &mut World, t: Tid) -> Option<Holding> {
     [Unit::kept(t), Unit::thing(t)].iter().find_map(|u| w.store(1).holding(u))
 }
 
-// spec/permissions.md §2.1: Bob, granted sync on T, removed, granted read, removed and granted sync again,
+// spec/permissions.md §2.1: Bob, granted sync on T, revoked, granted read, revoked and granted sync again,
 // holding T by a strong and told, keeps T in a blind store. Every transaction of Bob's equals a fresh load of
 // his store (`Engine::check_every_tx`), not only an input's end.
 #[test]
-fn one_granted_and_removed_in_turn_ends_as_the_last_grant_says() {
+fn one_granted_and_revoked_in_turn_ends_as_the_last_grant_says() {
     let mut w = contacts();
     w.expect_lost(1);
     w.engine(1).check_every_tx(true);
@@ -175,7 +175,7 @@ fn one_granted_and_removed_in_turn_ends_as_the_last_grant_says() {
     for role in [Some(Role::Sync), None, Some(Role::Read), None, Some(Role::Sync)] {
         match role {
             Some(r) => give_bob(&mut w, t, r),
-            None => remove_bob(&mut w, t),
+            None => revoke_bob(&mut w, t),
         }
     }
     root_strong(&mut w, 1, t, true);
@@ -228,23 +228,23 @@ fn keys(w: &mut World, i: usize, t: &Tid) -> std::collections::BTreeSet<osis_bas
     w.engine(i).unit_keys(t)
 }
 
-// spec/keys.md §5 (When: a removal and its rotation are one role commit),
-// spec/sync-judgement.md §2 Permissions units: Bob's node 1 removes node 3 from Bob's account. The removal
+// spec/keys.md §5 (When: a revoke and its rotation are one role commit),
+// spec/sync-judgement.md §2 Permissions units: Bob's node 1 revokes node 3 from Bob's account. The revoke
 // makes Bob's new key, which reaches T's holders in its permissions unit; Alice, meeting only Carol's store, takes it
-// with the removal, rotates T before she writes and seals to Bob's new key: Bob reads
+// with the revoke, rotates T before she writes and seals to Bob's new key: Bob reads
 // what she writes, node 3 holds none of T's keys since, and Bob is never stranded.
 #[test]
-fn a_removal_from_a_reader_reaches_the_writer_with_its_new_keyset() {
+fn a_revoke_from_a_reader_reaches_the_writer_with_its_new_keyset() {
     let (mut w, (t, bob, n3)) = reader_account();
     w.expect_lost(3);
     let before = keys(&mut w, 0, &t);
     let node3 = w.engine(n3).tid();
-    let removal = *w.write(1, |e| e.lower(&bob, &osis_engine::flows::Lowering { actor: node3.into(), new: None, retain: None })).unwrap().commits.first().unwrap();
+    let revoke = *w.write(1, |e| e.lower(&bob, &osis_engine::flows::Lowering { actor: node3.into(), new: None, retain: None })).unwrap().commits.first().unwrap();
     for i in [0, 1, 2] {
         w.partition(i, n3);
     }
     w.run();
-    assert!(w.engine(0).header(&removal).is_some(), "Alice holds the removal, Bob's new keyset");
+    assert!(w.engine(0).header(&revoke).is_some(), "Alice holds the revoke, Bob's new keyset");
     set(&mut w, 0, t, "after");
     w.run();
     assert_eq!(w.engine(1).get(&t, &ak()).unwrap(), Some(Value::Str("after".into())), "Bob reads what came after");
@@ -254,12 +254,12 @@ fn a_removal_from_a_reader_reaches_the_writer_with_its_new_keyset() {
     assert!(w.engine(1).stranded(&t).is_none(), "Bob is not stranded");
 }
 
-// spec/keys.md §5 (When: a self-removal carries no rotation, so the next node that may rotate makes
+// spec/keys.md §5 (When: a self-revoke carries no rotation, so the next node that may rotate makes
 // it), spec/sync-judgement.md §2 Permissions units: node 3 leaves Bob's account itself, meeting only node 1.
 // Node 1 rotates Bob's account, and its permissions unit brings the new key; Alice takes it and rotates T: Bob
 // reads what she writes, under a key node 3 never held, and is never stranded.
 #[test]
-fn a_self_removal_from_a_reader_reaches_the_writer_as_its_new_keyset() {
+fn a_self_revoke_from_a_reader_reaches_the_writer_as_its_new_keyset() {
     let (mut w, (t, bob, n3)) = reader_account();
     w.expect_lost(3);
     let before = keys(&mut w, 0, &t);

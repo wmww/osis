@@ -310,8 +310,8 @@ enum Part {
     /// Of one who hears late, the last first.
     Hearing,
     /// Removals, and what they rotate.
-    Removing,
-    /// Of the one removed, and of who follows the log of an actor it was removed from.
+    Revoking,
+    /// Of the one revoked, and of who follows the log of an actor it was revoked from.
     Told,
     /// What goes by itself.
     Leaving,
@@ -401,31 +401,31 @@ fn sweep(how: How, part: Part) -> BTreeSet<Step> {
     if part == Part::Hearing {
         return w.kinds;
     }
-    w.how = of(Part::Removing);
-    // a write of one removed since, which node 1 has: it owes a vouch
+    w.how = of(Part::Revoking);
+    // a write of one revoked since, which node 1 has: it owes a vouch
     set(&mut w.nodes[2], t, &REG, "unseen").unwrap();
     for pk in &w.note() {
         w.take("a write", 1, pk);
     }
     let lower = |on: Tid, a: Tid| move |p: &mut Peer| p.engine.lower(&on, &Lowering { actor: Actor::Thing(a), new: None, retain: None }).map(drop);
-    w.op("a removal from a thing", 0, false, lower(t, who[2]));
+    w.op("a revoke from a thing", 0, false, lower(t, who[2]));
     for pk in &w.note() {
-        w.take("the removal at a witness", 1, pk);
+        w.take("the revoke at a witness", 1, pk);
     }
     // by one who may not write `y`: whoever may rotates it, once it has heard
-    w.op("a removal from an actor", 1, false, lower(m, who[2]));
+    w.op("a revoke from an actor", 1, false, lower(m, who[2]));
     w.op("a write under a new key", 1, false, |p| set(p, t, &KEPT, "after").map(drop));
     let new = w.note();
     assert!(new.len() >= 3, "{}", new.len());
     for (i, pk) in new.iter().enumerate() {
-        w.take(&format!("the removal's commit {i} at another admin"), 0, pk);
+        w.take(&format!("the revoke's commit {i} at another admin"), 0, pk);
     }
-    if part == Part::Removing {
+    if part == Part::Revoking {
         return w.kinds;
     }
     w.how = of(Part::Told);
     for (i, pk) in new.iter().enumerate() {
-        w.take(&format!("the removal's commit {i} at the one removed"), 2, pk);
+        w.take(&format!("the revoke's commit {i} at the one revoked"), 2, pk);
     }
     w.op("keys lost", 2, true, |p| {
         p.engine.passes_in_flight(&BTreeSet::new())?;
@@ -461,7 +461,7 @@ fn sweep(how: How, part: Part) -> BTreeSet<Step> {
     });
     w.advance(2 * 86_400_000);
     w.op("what the clock turned", 0, true, Peer::tick);
-    w.op("a removal from an actor, rotating what it reads", 0, false, lower(m, who[1]));
+    w.op("a revoke from an actor, rotating what it reads", 0, false, lower(m, who[1]));
     w.op("a destruction", 0, false, |p| {
         let mut b = Mutation::new();
         b.purge(osis_commit::PurgeItem::Aspect { tid: x, ak: ct::CREATED.name() });
@@ -505,7 +505,7 @@ macro_rules! sweeps {
 sweeps! {
     writing: Writing [Step::Part, Step::Cover, Step::Resnapshot],
     hearing: Hearing [Step::Part, Step::Commit],
-    removing: Removing [Step::Part, Step::Keys, Step::Vouches, Step::Drop],
+    revoking: Revoking [Step::Part, Step::Keys, Step::Vouches, Step::Drop],
     told: Told [Step::Part, Step::Keys, Step::Drop],
     leaving: Leaving [Step::Part, Step::Keys, Step::Drop],
 }

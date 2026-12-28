@@ -21,7 +21,7 @@ fn a_leave_takes_effect_once_it_is_out() {
             if opened {
                 w.nodes[1].restart(1).unwrap();
             }
-            assert_eq!(*w.nodes[1].engine.waiting_removals(), [c].into());
+            assert_eq!(*w.nodes[1].engine.waiting_revokes(), [c].into());
             assert_eq!(w.reads(1, "t").as_deref(), Some("before"), "{new:?}, opened {opened}");
         }
         let pack = w.nodes[1].engine.package(&c).unwrap().unwrap();
@@ -29,9 +29,9 @@ fn a_leave_takes_effect_once_it_is_out() {
         [0, 2].into_iter().for_each(|i| _ = w.nodes[i].receive(&pack).unwrap());
         let held = w.nodes[1].engine.keys_stand(&t).1;
         assert!(held > 0);
-        w.nodes[1].engine.removal_done(&c).unwrap();
+        w.nodes[1].engine.revoke_done(&c).unwrap();
         w.nodes[1].engine.role_duties().unwrap();
-        assert!(w.nodes[1].engine.waiting_removals().is_empty());
+        assert!(w.nodes[1].engine.waiting_revokes().is_empty());
         assert_eq!((w.nodes[1].engine.keys_stand(&t).1, w.reads(1, "t")), (0, None), "{new:?}");
         w.tell();
         let after = w.writes(2, "t", "after").unwrap();
@@ -39,13 +39,13 @@ fn a_leave_takes_effect_once_it_is_out() {
         assert!(!w.hears(1, &after), "through {through}, {new:?}");
         assert_eq!(w.reads(0, "t").as_deref(), Some("after"));
     }
-    // another's removal of it waits for nothing of its own
+    // another's revoke of it waits for nothing of its own
     let mut w = World::new(3);
     w.make(&["t"]);
     w.given(&[("t", "#1", Read), ("t", "#2", Write)]);
-    w.removes(0, "t", "#1");
+    w.revokes(0, "t", "#1");
     w.tell();
-    assert!(w.nodes[1].engine.waiting_removals().is_empty());
+    assert!(w.nodes[1].engine.waiting_revokes().is_empty());
 }
 
 // §12 Lost, spec/commits.md §2 Basis: one lowered to sync keeps every role commit another names, a rotation too whose
@@ -78,8 +78,8 @@ fn one_lowered_to_sync_holds_the_vouches() {
     w.given(&[("t", "#1", Read), ("t", "#2", Write), ("t", "#3", Write)]);
     let seen = w.made_by(3, |w| _ = w.writes(3, "t", "witnessed").unwrap());
     w.hears_of(2, &seen);
-    let removal = w.made_by(0, |w| w.removes(0, "t", "#3"));
-    let said = w.made_by(2, |w| w.hears_of(2, &removal));
+    let revoke = w.made_by(0, |w| w.revokes(0, "t", "#3"));
+    let said = w.made_by(2, |w| w.hears_of(2, &revoke));
     let vouch = CommitBlob::decode(&said.last().unwrap().bytes).unwrap().id();
     w.tell();
     let (t, who) = (w.things["t"], w.actor("#1"));

@@ -3,6 +3,6 @@
 > Priority: normal
 > Tags: security, engine, sync
 
-`close_pass`, `note_complete_pass`, `shredding`, `released`, `removal_done` and `tick` are `local` calls: an error fails the step (notes/sync-driver.md, Failures). The drop table already takes a refusal as the item's own (`drops::act_steps`); the other acts at the end (`end_flows`, `end_drops`, `end_settle`) do not. Direction: the end sets the faulting key aside and tells, as `take_units` does.
+`close_pass`, `note_complete_pass`, `shredding`, `released`, `revoke_done` and `tick` are `local` calls: an error fails the step (notes/sync-driver.md, Failures). The drop table already takes a refusal as the item's own (`drops::act_steps`); the other acts at the end (`end_flows`, `end_drops`, `end_settle`) do not. Direction: the end sets the faulting key aside and tells, as `take_units` does.
 
 Not checked since cae6de62db.

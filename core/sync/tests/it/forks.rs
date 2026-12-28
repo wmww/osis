@@ -13,14 +13,14 @@ use osis_engine::flows::Lowering;
 
 // spec/validity.md §5.2 Choosing (what the new reading makes valid and the node lacks
 // is fetched like anything newly valid), spec/validity.md §4 Role commits: admins a (node 0) and b
-// (node 1) of T remove each other apart; reader c (node 2) holds b's removal first, so it stands
+// (node 1) of T revoke each other apart; reader c (node 2) holds b's revoke first, so it stands
 // on b's side. a then writes a value and floods T with role commits. By b's side a has no role, so b and c share
 // nothing of T with it (spec/sync-opens.md §3, §4) and hold what a shows them of its role (§6 Show) alone: as many each,
-// whatever orders the two removals. c takes a's side: over real connections, with nothing written since, it reads the
+// whatever orders the two revokes. c takes a's side: over real connections, with nothing written since, it reads the
 // value and holds the rest.
 #[test]
 fn switching_sides_fetches_what_the_new_side_makes_valid() {
-    // the seed draws the parties' IDs, and so what orders their removals
+    // the seed draws the parties' IDs, and so what orders their revokes
     let held = [0, 1].map(switches);
     assert!(held.iter().all(|h| h[0] == h[1]), "{held:?} of a's grants at b and c");
 }
@@ -71,8 +71,8 @@ fn switches(seed: u64) -> [usize; 2] {
     held
 }
 
-// spec/keys.md §10, spec/sync-judgement.md §4 Own store: admins a (node 0) and b (node 1) of T remove each other
-// apart; writer c (node 2), holding a's removal alone, logs its own write x, made before the fork, afresh (its entry
+// spec/keys.md §10, spec/sync-judgement.md §4 Own store: admins a (node 0) and b (node 1) of T revoke each other
+// apart; writer c (node 2), holding a's revoke alone, logs its own write x, made before the fork, afresh (its entry
 // lost) under a's new key. It takes b's side: that key counts for nothing there, so x stands at c under one that
 // does, logged by c again or by another, and its entry under a's leaves. Fails with an entry's wrap not judged.
 #[test]
@@ -89,10 +89,10 @@ fn a_side_taken_logs_again_what_was_wrapped_under_the_other_sides_epoch() {
     crate::harness::play(&mut w, &[Run, Partition(0, 1), Partition(1, 2), Run]);
     w.write(1, |e| e.lower(&t, &Lowering { actor: a.into(), new: None, retain: None })).unwrap();
     w.write(0, |e| e.lower(&t, &Lowering { actor: b.into(), new: None, retain: None })).unwrap();
-    // the removal alone rotates nothing: the next write does
+    // the revoke alone rotates nothing: the next write does
     write_own(&mut w, 0, t, 1);
     w.run();
-    assert!(!w.engine(2).roster(&t).contains_key(&osis_base::Actor::Thing(b)), "c holds a's removal of b");
+    assert!(!w.engine(2).roster(&t).contains_key(&osis_base::Actor::Thing(b)), "c holds a's revoke of b");
     let entries = |w: &mut World| -> Vec<osis_sync::types::Entry> { w.store(2).entries(&s).unwrap().into_iter().filter(|e| e.own && w.engine(2).blob_commit(&e.blob) == Some(x)).collect() };
     // c's log of x lost: logged afresh under a's key
     let mut st = w.store(2).clone();
@@ -133,9 +133,9 @@ fn write_own(w: &mut World, i: usize, t: Tid, n: usize) -> osis_base::CommitId {
 }
 
 // spec/sync-store.md §3 (every side's readings), §4 (a delete holds on every side its entry's stamp does): admins a
-// (node 0) and b (node 1) of T remove each other apart; node 3 is a's account's second node, node 4 b's. Each
+// (node 0) and b (node 1) of T revoke each other apart; node 3 is a's account's second node, node 4 b's. Each
 // side's members then reach one another only through node 2, which keeps T in a blind store and comes to hold both
-// removals in an order drawn per seed. Drawn too: whether a side removes the store's holder once the store holds the
+// revokes in an order drawn per seed. Drawn too: whether a side revokes the store's holder once the store holds the
 // fork, and which side's reader is cut off while its side rotates three times. Each side writes and rotates at
 // random throughout. Each reader of a side keeping the store's holder holds every write its side made after the
 // fork and none of the other's; a delete b signs of every entry takes none of a's side's where that side keeps the
@@ -149,15 +149,15 @@ fn a_store_serves_every_side_of_a_fork_plain() {
     seeds.run("a_store_serves_every_side_of_a_fork_plain", |s| format!("OSIS_SYNC_START={s} OSIS_SYNC_SEEDS=1"), fork_store);
 }
 
-/// Admin node `i` rotates T (thing 0) once: it gives a fresh actor read and removes it.
+/// Admin node `i` rotates T (thing 0) once: it gives a fresh actor read and revokes it.
 fn rotate_once(w: &mut World, i: usize) {
     let k = w.history.things.len();
-    crate::harness::play(w, &[New(i), Rotate(i, k), Give(i, 0, Holder::Thing(k), Gives::Reads), Remove(i, 0, Holder::Thing(k)), Run]);
+    crate::harness::play(w, &[New(i), Rotate(i, k), Give(i, 0, Holder::Thing(k), Gives::Reads), Revoke(i, 0, Holder::Thing(k)), Run]);
 }
 
 /// The fork every history of `a_store_serves_every_side_of_a_fork_plain` starts from, built once
 /// per process: admins a (node 0) and b (node 1) of T (thing 0), store node 2 holding T to sync,
-/// nodes 3 and 4 a second node of a's account and of b's; every pair apart, a and b remove each
+/// nodes 3 and 4 a second node of a's account and of b's; every pair apart, a and b revoke each
 /// other. T, a and b.
 fn fork() -> (World, (Tid, Tid, Tid)) {
     let mut w = world_of(0, 3, 5);
@@ -191,7 +191,7 @@ fn fork_store(seed: u64) {
     let (mut w, (t, a, b)) = crate::harness::fixture_with("forks::fork", fork);
     let s = osis_blob::Unit::kept(t);
     let first = draw(3);
-    // the store's own side: the removal it holds first (both at once: the walk's, taken as a's)
+    // the store's own side: the revoke it holds first (both at once: the walk's, taken as a's)
     let own = if first == 2 { 0 } else { first as usize };
     let cut = match draw(3) {
         0 => None,
@@ -223,7 +223,7 @@ fn fork_store(seed: u64) {
     }
     w.run();
     act(&mut w, &mut made, &mut draw);
-    // the store holds the fork: one side removes the store's holder
+    // the store holds the fork: one side revokes the store's holder
     if let Some(c) = cut {
         for m in [0, 1, 3, 4] {
             w.rejoin(m, 2);
@@ -263,14 +263,14 @@ fn fork_store(seed: u64) {
             assert!(!w.engine(other).holds_commit(c), "seed {seed}: node {other} holds none of the other side's writes");
         }
     }
-    // b's side not served there where it removed the store's holder
+    // b's side not served there where it revoked the store's holder
     let Some(by) = w.engine(1).signs_as(&t) else { panic!("seed {seed}: b writes T on its side") };
     let entries = w.store(2).entries(&s).unwrap();
     let items: Vec<osis_blob::DeleteItem> = entries.iter().map(|e| osis_blob::DeleteItem::sign(&by.key, (*by.by).clone(), &s.name(), &[0; 32], e.blob, None)).collect();
     let mut st = w.store(2).clone();
     let e = w.engine(2);
     st.take_delete(&s, &items, &mut |d, stamp| e.deletes(&t, &d.by, stamp.map(|x| &*x.by))).unwrap();
-    // a's side removed the store's holder: not served there, its entries protected by no side
+    // a's side revoked the store's holder: not served there, its entries protected by no side
     if cut == Some(0) {
         return;
     }
@@ -282,7 +282,7 @@ fn fork_store(seed: u64) {
 }
 
 // spec/sync-judgement.md §2 Permissions units: the fork inside an actor that never acted, over streams. N, whose admins 1
-// and 2 removed each other, reads M; 0 and 3 write M and each heard one of them. 4 writes T by itself and syncs M's and
+// and 2 revoked each other, reads M; 0 and 3 write M and each heard one of them. 4 writes T by itself and syncs M's and
 // N's units: it comes to hold the fork of N, no keys of M but its side's, and all come to rest.
 #[test]
 fn a_fork_inside_an_unused_actor_reaches_who_holds_neither() {

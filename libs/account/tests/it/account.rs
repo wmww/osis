@@ -50,12 +50,12 @@ fn minting_an_account() {
     assert_eq!(Account::of(&bare).unwrap(), None);
 }
 
-// notes/accounts.md Pairing and Removing: a paired node, configured to dial nothing, reaches
+// notes/accounts.md Pairing and Revoking: a paired node, configured to dial nothing, reaches
 // the pairer by the offer's dial hints; it acts for the account, both are its admin nodes, what one
-// makes for the account reaches the other both ways; a removed node is its node no more, its dial
+// makes for the account reaches the other both ways; a revoked node is its node no more, its dial
 // entries gone. A request to another offer pairs nothing.
 #[test]
-fn pairing_and_removing_a_node() {
+fn pairing_and_revoking_a_node() {
     let (net, c, first, b) = paired();
     let (db, a, _) = &first;
     assert_eq!(Account::of(&b).unwrap(), Some(*a));
@@ -88,11 +88,11 @@ fn pairing_and_removing_a_node() {
     assert_eq!(db.links().unwrap().len(), 1, "the open offer's");
     drop(first);
     assert_eq!(db.links().unwrap(), [], "ended with its offering");
-    // removing
-    assert_eq!(a.remove_node(db, b.node(), SetRoleOpts::default()).unwrap(), []);
+    // revoking
+    assert_eq!(a.revoke_node(db, b.node(), SetRoleOpts::default()).unwrap(), []);
     assert_eq!(a.nodes(db).unwrap(), [AccountNode { node: db.node(), role: Role::Admin }]);
-    assert_eq!(dials(db, a.thing()).len(), 1, "the removed node's entry gone");
-    assert_eq!(a.remove_node(db, b.node(), SetRoleOpts::default()).unwrap(), [], "no node of the account: nothing to do");
+    assert_eq!(dials(db, a.thing()).len(), 1, "the revoked node's entry gone");
+    assert_eq!(a.revoke_node(db, b.node(), SetRoleOpts::default()).unwrap(), [], "no node of the account: nothing to do");
 }
 
 // notes/accounts.md Pairing: the offering node grants the new node only once it has come; an
@@ -217,7 +217,7 @@ fn links_are_the_accounts() {
 }
 
 // notes/tags.md: an account is a realm, and a realm minted with it as mint admin is marked and named, held from
-// the account, administered through it, and keeps a removed member's copy by default.
+// the account, administered through it, and keeps a revoked member's copy by default.
 #[test]
 fn a_realm_made_in_the_account() {
     let c = clock();
@@ -232,26 +232,26 @@ fn a_realm_made_in_the_account() {
     assert!(db.at(r, osis::core::RETENTION).get().unwrap().unwrap().retain_copies);
 }
 
-// notes/accounts.md Revoking: a node removing itself drops its own dial entries while it may
+// notes/accounts.md Revoking: a node revoking itself drops its own dial entries while it may
 // still write the account, then its role (retaining a copy, read here).
 #[test]
-fn a_node_removing_itself_drops_its_entries() {
+fn a_node_revoking_itself_drops_its_entries() {
     let (net, _, first, b) = paired();
     let (db, a, _) = &first;
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();
     assert_eq!(dials(&b, a.thing()).len(), 2, "each node's entry");
-    a.remove_node(&b, b.node(), SetRoleOpts { retain_copy: Some(true), ..SetRoleOpts::default() }).unwrap();
+    a.revoke_node(&b, b.node(), SetRoleOpts { retain_copy: Some(true), ..SetRoleOpts::default() }).unwrap();
     assert!(!b.grants(a.thing()).unwrap().contains_key(&b.node().into()), "its role gone");
     assert_eq!(dials(&b, a.thing()), [Weak(db.node())], "its entry gone");
 }
 
 // notes/accounts.md Revoking, notes/client-port.md §3: a client's thing is the account's
-// (`add_client` with the account as admin), so a removed node no longer acts for the account
-// through its client: what it writes as the client after the removal holds at no other node.
+// (`add_client` with the account as admin), so a revoked node no longer acts for the account
+// through its client: what it writes as the client after the revoke holds at no other node.
 // Minting the thing writes its keys and steps, so naming the account takes administering it: a
 // node lowered to writing the account is told so up front (`Permission` on the account).
 #[test]
-fn a_removed_node_no_longer_acts_through_its_client() {
+fn a_revoked_node_no_longer_acts_through_its_client() {
     let (net, _, first, b) = paired();
     let (db, a, _) = &first;
     let t = make(&b, a, "before");
@@ -271,22 +271,22 @@ fn a_removed_node_no_longer_acts_through_its_client() {
     assert_eq!(b.clients().unwrap().len(), 1, "no new entry");
     let bn = b.node();
     net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_)));
-    a.remove_node(db, b.node(), SetRoleOpts { retain_copy: Some(true), ..SetRoleOpts::default() }).unwrap();
+    a.revoke_node(db, b.node(), SetRoleOpts { retain_copy: Some(true), ..SetRoleOpts::default() }).unwrap();
     let mut w = b.write();
-    w.act_as(client).at(t, osis::core::NAME).set(&"after removal".to_string()).unwrap();
+    w.act_as(client).at(t, osis::core::NAME).set(&"after revoke".to_string()).unwrap();
     let _ = w.commit();
     // one run takes the write to db where the node administers the thing
     for _ in 0..2 {
         net.run();
     }
-    assert_eq!(db.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("by the client"), "the removed node's write as the client holds nowhere else");
+    assert_eq!(db.at(t, osis::core::NAME).get().unwrap().as_deref(), Some("by the client"), "the revoked node's write as the client holds nowhere else");
 }
 
 // notes/accounts.md Revoking: a node acts for the account its node thing holds a grant on;
-// removed (erasing), it acts for none, at a client of it alike, live and after a restart, and it
+// revoked (erasing), it acts for none, at a client of it alike, live and after a restart, and it
 // makes an account of its own.
 #[test]
-fn a_removed_node_acts_for_no_account() {
+fn a_revoked_node_acts_for_no_account() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let first = person(&net, 1, &c);
@@ -295,7 +295,7 @@ fn a_removed_node_acts_for_no_account() {
     let store = o.store.clone();
     let b = crate::join(&net, db, a, o);
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();
-    // a client of b's (its thing b's node thing's, so it outlives the removal) reads as b
+    // a client of b's (its thing b's node thing's, so it outlives the revoke) reads as b
     let (_, secret) = b.add_client(b.node(), None).unwrap();
     let client = |net: &ManualNet, b: &Osis| {
         let addr = b.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
@@ -309,10 +309,10 @@ fn a_removed_node_acts_for_no_account() {
     assert_eq!(Account::of(&cl).unwrap(), Some(*a), "at its client");
     let bn = b.node();
     net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_)));
-    a.remove_node(db, b.node(), SetRoleOpts::default()).unwrap();
-    // b learns its removal from db (neither waits on A synced: it is b's no more)
+    a.revoke_node(db, b.node(), SetRoleOpts::default()).unwrap();
+    // b learns its revoke from db (neither waits on A synced: it is b's no more)
     net.run();
-    assert_eq!(Account::of(&b).unwrap(), None, "removed");
+    assert_eq!(Account::of(&b).unwrap(), None, "revoked");
     assert_eq!(Account::of(&cl).unwrap(), None, "at its client");
     assert!(matches!(cl.close().unwrap(), osis::Close::Closed));
     assert!(matches!(b.close().unwrap(), osis::Close::Closed), "closed for the restart");

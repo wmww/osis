@@ -153,7 +153,7 @@ fn other_kinds_of_header() {
         ("purging", &|h| h.purge = vec![PurgeItem::Aspect { tid: t(3), ak: ak("app:title.0") }], Err(DESTROYS)),
         ("another purge-by than the fixed one", &|h| h.aspects[0].purge_by = PurgeBy::Writer, Err(FIXED)),
         ("purged on replace", &|h| h.aspects[0].purge_on_replace = true, Err(REPLACE)),
-        ("removals saying retain, each kind of actor", &|h| says(h).retains = vec![Actor::Key(KeyActorId([9; 32])), Actor::PUBLIC, t(7).into()], Ok(())),
+        ("revokes saying retain, each kind of actor", &|h| says(h).retains = vec![Actor::Key(KeyActorId([9; 32])), Actor::PUBLIC, t(7).into()], Ok(())),
         ("one twice", &|h| says(h).retains = vec![t(7).into(); 2], Err(UNSORTED)),
         ("out of order", &|h| says(h).retains = vec![t(7).into(), Actor::Key(KeyActorId([9; 32]))], Err(UNSORTED)),
         ("a lowering's frontier", &|h| h.frontier = Some([].into()), Ok(())),
@@ -180,7 +180,7 @@ fn other_kinds_of_header() {
     ]);
     table(&role("keys.0"), &received, &[
         ("superseding", &|h| says(h).supersedes = vec![KeyId([1; 32]), KeyId([2; 32])], Ok(())),
-        ("saying retain with no roles.0", &|h| says(h).retains = vec![t(7).into()], Err(Invalid("a removal said to retain without a grant write"))),
+        ("saying retain with no roles.0", &|h| says(h).retains = vec![t(7).into()], Err(Invalid("a revoke said to retain without a grant write"))),
         ("a key superseded twice", &|h| says(h).supersedes = vec![KeyId([1; 32]); 2], Err(UNSORTED)),
         ("ephemeral", &|h| h.ephemeral = Some(EphClass::Plain), Err(Invalid("ephemeral commit neither a content commit nor a snapshot"))),
     ]);

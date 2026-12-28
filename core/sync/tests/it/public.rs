@@ -46,27 +46,27 @@ fn reaching_public() -> (World, Tid, Tid) {
     (w, t, p)
 }
 
-// spec/permissions.md §1.1: the public's removal is carried while a strong reaches the
-// thing, and the public's departure rotates read as any. Node 0 removes the public from P and
-// writes again while cut off from node 2, whose one source is node 1's store of T. P's removal is
+// spec/permissions.md §1.1: the public's revoke is carried while a strong reaches the
+// thing, and the public's departure rotates read as any. Node 0 revokes the public from P and
+// writes again while cut off from node 2, whose one source is node 1's store of T. P's revoke is
 // P's own role entry, under P's unit, which node 1 does not keep: until it reaches node 2,
 // node 2's view still carries P in T's unit (spec/sync-judgement.md §1 Retag: each
-// node by its own view), and it reads nothing written since. Once node 0 is back the removal
+// node by its own view), and it reads nothing written since. Once node 0 is back the revoke
 // reaches node 2 and P leaves T's unit there as at node 0 (model control `WhileRead`: without the
-// removal it would keep P in the unit).
+// revoke it would keep P in the unit).
 #[test]
-fn removing_the_public_ends_what_a_reader_of_the_referrer_reads() {
+fn revoking_the_public_ends_what_a_reader_of_the_referrer_reads() {
     let (mut w, t, p) = reaching_public();
     w.expect_lost(2);
     w.write(0, |e| e.lower(&p, &osis_engine::flows::Lowering { actor: (Tid::PUBLIC).into(), new: None, retain: None })).unwrap();
     w.set_value(0, p, "p2");
     w.run();
     assert!(!w.engine(0).carrying(&p).unwrap().contains(&osis_engine::sync::Unit::thing(t)), "P left T's unit at its logger");
-    assert_ne!(reads(&mut w, 2, &p), Some(Value::Str("p2".into())), "nothing written since the removal");
+    assert_ne!(reads(&mut w, 2, &p), Some(Value::Str("p2".into())), "nothing written since the revoke");
     w.heal();
     w.run();
-    assert!(!w.engine(2).carrying(&p).unwrap().contains(&osis_engine::sync::Unit::thing(t)), "and at the reader, once the removal reaches it");
-    assert_ne!(reads(&mut w, 2, &p), Some(Value::Str("p2".into())), "nothing written since the removal");
+    assert!(!w.engine(2).carrying(&p).unwrap().contains(&osis_engine::sync::Unit::thing(t)), "and at the reader, once the revoke reaches it");
+    assert_ne!(reads(&mut w, 2, &p), Some(Value::Str("p2".into())), "nothing written since the revoke");
 }
 
 // spec/links.md §2 (First contact): node 1
@@ -104,8 +104,8 @@ fn give(w: &mut World, t: Tid, role: Role) {
     w.told(0, t, b, &grant(role)).unwrap();
 }
 
-/// Node 0 removes `holder` from `t`.
-fn remove(w: &mut World, t: Tid, holder: Tid) {
+/// Node 0 revokes `holder` from `t`.
+fn revoke(w: &mut World, t: Tid, holder: Tid) {
     w.write(0, |e| e.lower(&t, &osis_engine::flows::Lowering { actor: holder.into(), new: None, retain: None })).unwrap();
 }
 
@@ -120,11 +120,11 @@ fn hold(w: &mut World, t: Tid) {
 }
 
 // spec/keys.md §12 (Lost: a node keeps what its roles give), spec/permissions.md §1.1: node
-// 1 redeems a locator of P and holds Q, public too, by its account's read. The public is removed
-// from both, P's removal written while node 1's redemption of it is in flight: node 1 reads P no
+// 1 redeems a locator of P and holds Q, public too, by its account's read. The public is revoked
+// from both, P's revoke written while node 1's redemption of it is in flight: node 1 reads P no
 // more, Q still.
 #[test]
-fn the_publics_removal_ends_what_it_alone_gave() {
+fn the_publics_revoke_ends_what_it_alone_gave() {
     let mut w = crate::harness::contacts();
     let a = w.node(0).account.unwrap();
     let [p, q] = ["p", "q"].map(|v| make(&mut w, 0, a, v));
@@ -137,10 +137,10 @@ fn the_publics_removal_ends_what_it_alone_gave() {
     let link = w.locator(0, p).expect("P is public");
     w.redeem_any(1, &link);
     for t in [p, q] {
-        remove(&mut w, t, Tid::PUBLIC);
+        revoke(&mut w, t, Tid::PUBLIC);
     }
     w.run();
-    assert_eq!(reads(&mut w, 1, &p), None, "P read after the public's removal");
+    assert_eq!(reads(&mut w, 1, &p), None, "P read after the public's revoke");
     assert_eq!(reads(&mut w, 1, &q), Some(Value::Str("q".into())), "Q read by the account's grant");
 }
 

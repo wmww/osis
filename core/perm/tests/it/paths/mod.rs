@@ -130,7 +130,7 @@ fn delta(w: &World, i: Id) -> Delta {
             (if destroy { "created.0" } else { "doc.0" }, DeltaClass::Purge { destroy })
         }
         Kind::Cover { carries } => ("doc.0", DeltaClass::Snapshot { carries: ids(carries), own: k.own }),
-        Kind::Vouch { removal, list } => ("vouches.0", DeltaClass::Vouch { of: model_cid(w, *removal), list: ids(list) }),
+        Kind::Vouch { revoke, list } => ("vouches.0", DeltaClass::Vouch { of: model_cid(w, *revoke), list: ids(list) }),
         _ => unreachable!("content-class kinds only"),
     };
     Delta { aspect: Ak::new(aspect).unwrap(), needs: Role::Write, purge_author: w.chain(i).iter().position(|&t| t == w.purge_author(i)).unwrap() as u32, class }
@@ -252,7 +252,7 @@ pub fn compare(w: &World, v: &View, inp: &Input, p: &Paths) -> Option<String> {
             }
             continue;
         }
-        // a self-removal and a write that leaves nothing give nothing, and the latter takes only with a list (the model
+        // a self-revoke and a write that leaves nothing give nothing, and the latter takes only with a list (the model
         // keeps an idle act for each)
         let bare = match w.commits[i].kind {
             Kind::Grant { role, .. } => w.leave(i) || role == roles_model::Role::None,
@@ -472,7 +472,7 @@ fn paths_close_agree_large() {
 }
 
 // spec/history.md §2: requests by honest parties and by a hostile one, destructions, copies read by a node holding only what
-// was made after them, and own covers whose writer is removed later, each at every node's view.
+// was made after them, and own covers whose writer is revoked later, each at every node's view.
 #[test]
 #[ignore = "property"]
 fn paths_purge_agree_large() {

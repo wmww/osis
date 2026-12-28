@@ -16,7 +16,7 @@ A bug by notes/principles.md, kept for now: it comes from the rule that honest r
 ## What Bob gets, and until when
 New content and grants change of what he could already read through that actor, at read, and what was written meanwhile stays readable to him. He must keep his old key, run a modified node, and reach a node that has not yet got the new key or the ciphertext some other way: one that knows of the revoke, at any depth, serves him nothing.
 
-1 to 3 end once a writer of each actor on the way has synced, one step at a time up the chain, and a writer of the document then writes (osis-keys `a_removal_settles_and_shuts_the_party_out`). 4 ends when someone with a role on Org takes the document up. An admin of the document can close it at once by revoking or lowering the actor in question.
+1 to 3 end once a writer of each actor on the way has synced, one step at a time up the chain, and a writer of the document then writes (osis-keys `a_revoke_settles_and_shuts_the_party_out`). 4 ends when someone with a role on Org takes the document up. An admin of the document can close it at once by revoking or lowering the actor in question.
 
 ## Directions, none studied
 - A writer that knows of a revoke further down leaves that actor out until it has a new key. Closes 1, and locks the actor's honest readers out meanwhile (spec/keys.md, Nobody is locked out).

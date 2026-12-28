@@ -17,7 +17,7 @@ struct Ids {
 }
 
 /// `t`, read by `M`, that by `G`, is written by `H`, the hostile node 2, which may grant, and by node 3, an admin of
-/// the other actors; node 5 reads by `G`, node 4 keeps `t` in a blind store. Node 1 was removed from `G`, and reads `u`. Nobody
+/// the other actors; node 5 reads by `G`, node 4 keeps `t` in a blind store. Node 1 was revoked from `G`, and reads `u`. Nobody
 /// but node 0 has `v`. So node 5 holds less than any name may be of, and node 0 all of it.
 fn story(hostile: Role) -> World {
     let mut w = World::new(6);
@@ -33,7 +33,7 @@ fn story(hostile: Role) -> World {
         w.writes(0, on, "its own").unwrap();
     }
     w.tell();
-    w.removes(0, "G", "#1");
+    w.revokes(0, "G", "#1");
     w.tell();
     w
 }
@@ -108,7 +108,7 @@ fn names_every_id(hostile: Role, act: impl Fn(&mut World)) {
     assert!(taken > 20, "{taken} taken");
     w.tell();
     let all = w.makes_of(0, &t);
-    // of those it did not remove
+    // of those it did not revoke
     for n in [(3, "#3"), (5, "M")].into_iter().filter(|x| w.role(0, "t", x.1) >= Some(Read)).map(|x| x.0).collect::<Vec<_>>() {
         let its = w.makes_of(n, &t);
         let (a, b): (Vec<_>, Vec<_>) = (all.iter().filter(|x| !its.contains(x)).collect(), its.iter().filter(|x| !all.contains(x)).collect());
@@ -118,7 +118,7 @@ fn names_every_id(hostile: Role, act: impl Fn(&mut World)) {
     if hostile == Admin {
         return;
     }
-    w.removes(0, "t", "H");
+    w.revokes(0, "t", "H");
     w.tell();
     for (by, on) in [(3, "t"), (3, "u"), (0, "v")] {
         w.writes(by, on, "three").unwrap();
@@ -153,8 +153,8 @@ fn in_a_grant() {
 }
 
 #[test]
-fn in_a_removal() {
-    names_every_id(Admin, |w| w.removes(2, "t", "#4"));
+fn in_a_revoke() {
+    names_every_id(Admin, |w| w.revokes(2, "t", "#4"));
 }
 
 #[test]
@@ -219,7 +219,7 @@ fn in_an_edit_of_a_signal() {
     });
 }
 
-// spec/validity.md §1.7: what it says it had received before a removal.
+// spec/validity.md §1.7: what it says it had received before a revoke.
 #[test]
 fn in_a_vouch() {
     names_every_id_in(|w, t, m| {

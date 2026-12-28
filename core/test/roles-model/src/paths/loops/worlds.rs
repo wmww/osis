@@ -30,8 +30,8 @@ pub fn any_world(rng: &mut Rng, acts: usize) -> World {
     w
 }
 
-/// Admins of one thing or two that mostly remove each other, with content, vouches and returns between.
-pub fn mostly_removals(rng: &mut Rng, acts: usize) -> World {
+/// Admins of one thing or two that mostly revoke each other, with content, vouches and returns between.
+pub fn mostly_revokes(rng: &mut Rng, acts: usize) -> World {
     let (deep, cast) = (pick(rng, 3) == 0, 2 + pick(rng, 3));
     let acts = acts + 3;
     let mut w = World::new(if deep { &[(ALICE, M), (M, DOC)] } else { &[(ALICE, A)] });
@@ -86,7 +86,7 @@ pub fn any_act(w: &mut World, rng: &mut Rng, ts: u32) {
             let rs: Vec<Id> = (0..w.commits.len()).filter(|&i| w.lowers(i).is_some()).collect();
             let l: Set = (0..w.commits.len()).filter(|_| rng.below(2) == 0).collect();
             match rs.get(rng.below(rs.len().max(1))) {
-                Some(&r) => w.push_signed(key, who, w.commits[r].ts + 5 * rng.below(5) as u32, &path, on, Kind::Vouch { removal: r, list: l }),
+                Some(&r) => w.push_signed(key, who, w.commits[r].ts + 5 * rng.below(5) as u32, &path, on, Kind::Vouch { revoke: r, list: l }),
                 None => w.push_signed(key, who, ts, &path, on, Kind::Content),
             };
         }

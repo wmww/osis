@@ -68,7 +68,7 @@ impl From<&osis_schema::core_types::RetentionEntry> for RetentionEntry {
     }
 }
 
-/// What a thing keeps of replaced content and what a removal from it leaves behind: the value of
+/// What a thing keeps of replaced content and what a revoke from it leaves behind: the value of
 /// `core::RETENTION`, written whole and read like any aspect by an admin of the thing. What
 /// is in history when it changes stays for as long as the new one says; what has left history, or
 /// was never in it, does not come back.
@@ -78,7 +78,7 @@ pub struct RetentionSetting {
     pub rules: std::collections::BTreeMap<Ak, RetentionEntry>,
     /// The entry for every aspect not in `rules`; none: nothing is kept there.
     pub default: Option<RetentionEntry>,
-    /// A holder removed from the thing retains a read-only copy, unless its remover says otherwise
+    /// A holder revoked from the thing retains a read-only copy, unless its revoker says otherwise
     /// (`SetRoleOpts::retain_copy`).
     pub retain_copies: bool,
     /// A strong reference in a version or fire this thing still holds in its history keeps its

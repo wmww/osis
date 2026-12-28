@@ -305,7 +305,7 @@
 //! # Sharing
 //! A role says who may; sync says where the data goes. `grant` gives a thing a role on another and
 //! needs the other known here, as one that took up a role on something this node reads is. `set_role`
-//! changes or removes a role. A link needs nobody known: those who redeem one and its sharer know
+//! changes or revokes a role. A link needs nobody known: those who redeem one and its sharer know
 //! each other from then on. A grant to `Actor::PUBLIC` lets everyone read the thing.
 //! `locator` hands out where to find a thing: nothing tells a grantee of its grant.
 //! ```
@@ -318,7 +318,7 @@
 //! # w.hold(db.node(), team)?;
 //! w.at(g, osis::core::NAME).set(&"Trip".to_string())?;
 //! w.commit()?;
-//! // grant, and later change or remove with `set_role`
+//! // grant, and later change or revoke with `set_role`
 //! db.grant(g, team, Role::Read, GrantOpts::default())?;
 //! assert_eq!(db.grants(g)?[&team.into()].role, Role::Read);
 //! // who holds a role on `g`, and through what
@@ -326,14 +326,14 @@
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
-//! Two admins who remove each other without having seen the other's removal start a fork that
-//! every node settles for itself. Its own removal counts for it, else what it read before the fork came. Where that
+//! Two admins who revoke each other without having seen the other's revoke start a fork that
+//! every node settles for itself. Its own revoke counts for it, else what it read before the fork came. Where that
 //! says nothing, as at a node that got both at once, reads and writes of the thing, and of what it holds a role on, fail
 //! `Pending`, and a `fork` notification (`core::NOTIFICATION`) tells of it. `forks` lists what makes each fork and who
 //! would hold a role by it, `choose_side` picks one, there or anywhere else. One of the two who picks
 //! the other's ends it for everybody.
 //!
-//! Lowering or removing a role writes at once. It keeps what this node and every other writer had
+//! Lowering or revoking a role writes at once. It keeps what this node and every other writer had
 //! received of the actor's work by then: their nodes vouch for it by themselves. What reached none is undone, and a new grant
 //! brings none of it back. To keep more, sync first, for at most so long:
 //! ```no_run

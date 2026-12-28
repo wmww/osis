@@ -147,7 +147,7 @@ pub struct RoleHead {
     /// The role commits its writer held applied that its basis may not reach (spec/commits.md §2
     /// Held beside), none of them in the basis.
     pub beside: Vec<CommitId>,
-    /// The actors whose removal in it says retain (spec/keys.md §13 Retain).
+    /// The actors whose revoke in it says retain (spec/keys.md §13 Retain).
     pub retains: Vec<Actor>,
 }
 
@@ -380,7 +380,7 @@ pub struct Header {
     pub links: Links,
     /// Set on an ephemeral commit (kept in memory by every node, never stored).
     pub ephemeral: Option<EphClass>,
-    /// A content snapshot that is its writer's own cover at a removal (spec/validity.md §1.7,
+    /// A content snapshot that is its writer's own cover at a revoke (spec/validity.md §1.7,
     /// Own cover; spec/wire.md §4 field 12): only its writer drops a body under it.
     pub own_cover: bool,
 }

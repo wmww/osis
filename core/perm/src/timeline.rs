@@ -491,7 +491,7 @@ impl<S: Store> Timeline<S> {
         self.paths.gave_along(hops, Role::Read, at, side)
     }
 
-    /// Whether the header of commit `c`'s removal of `actor` on `target` says retain (spec/keys.md §13 Retain).
+    /// Whether the header of commit `c`'s revoke of `actor` on `target` says retain (spec/keys.md §13 Retain).
     fn retains(&self, c: &CommitId, actor: &Actor, target: &Tid) -> bool {
         self.role_commit(c).is_some_and(|r| r.ops.iter().any(|o| o.actor == *actor && o.target == *target && o.retain))
     }
@@ -519,7 +519,7 @@ impl<S: Store> Timeline<S> {
         self.records().things().copied().chain(self.on.keys().copied()).collect()
     }
 
-    /// Whether (`actor`, `target`) gives less by a self-removal, with no lowering since: no list has
+    /// Whether (`actor`, `target`) gives less by a self-revoke, with no lowering since: no list has
     /// answered for what its actor did.
     pub fn unanswered(&self, actor: &Actor, target: &Tid) -> bool {
         self.paths.unanswered(actor, target)
@@ -652,7 +652,7 @@ impl<S: Store> Timeline<S> {
         s.well.then_some(s.hops)
     }
 
-    /// The actors whose grant on `thing` gave a role: whether its last write is a removal saying
+    /// The actors whose grant on `thing` gave a role: whether its last write is a revoke saying
     /// retain (spec/keys.md §13 Retain), the point of its last write
     /// (`None`: its record grant, never written) and the role the grant last gave.
     pub fn once_granted(&self, thing: &Tid) -> BTreeMap<Actor, (bool, Option<Point>, Role)> {

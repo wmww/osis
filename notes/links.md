@@ -27,4 +27,4 @@ Everyone with the link signs as L, so nobody's list bounds the times L claims: a
 - **A lost race may flip**: two redeem a single-use link at once, and the sharer's list may drop the one that looked like the winner.
 
 ## A revoked node keeps the seeds
-It read them as a node of the account, so it opens each K until that link is ended. Revoking a node does not end the links, since a shared link dying because a phone was replaced would surprise people. `remove_node` returns the links that still work, and the caller decides. A link made on the revoked node and never synced is unknown here.
+It read them as a node of the account, so it opens each K until that link is ended. Revoking a node does not end the links, since a shared link dying because a phone was replaced would surprise people. `revoke_node` returns the links that still work, and the caller decides. A link made on the revoked node and never synced is unknown here.

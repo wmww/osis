@@ -14,10 +14,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 // ---- Safety and liveness ----
 
-// spec/validity.md §2.1: a cut write the removal or a writer's vouch names stands, a later
+// spec/validity.md §2.1: a cut write the revoke or a writer's vouch names stands, a later
 // one does not.
 #[test]
-fn a_write_the_remover_or_a_writer_received_shows_a_later_one_does_not() {
+fn a_write_the_revoker_or_a_writer_received_shows_a_later_one_does_not() {
     let (mut w, ..) = paired();
     let listed = w.content(X, 3, &[A], T1);
     let witnessed = w.content(X, 4, &[A], T1);
@@ -51,10 +51,10 @@ fn a_write_on_a_cut_path_never_shows_by_another_path_its_author_holds() {
     agree_all(&w, &[r, r2]);
 }
 
-// spec/validity.md §1: the hostile party's grant to a made-up key holds nothing where the removal is
+// spec/validity.md §1: the hostile party's grant to a made-up key holds nothing where the revoke is
 // trusted, its content included.
 #[test]
-fn a_made_up_key_holds_nothing_where_the_removal_is_trusted() {
+fn a_made_up_key_holds_nothing_where_the_revoke_is_trusted() {
     let (mut w, gx, _) = paired();
     w.grant(X, 2, &[], A, Z, Admin, &[]);
     w.grant(Z, 3, &[], A, H, Gone, &[gx]);
@@ -65,9 +65,9 @@ fn a_made_up_key_holds_nothing_where_the_removal_is_trusted() {
     agree_all(&w, &[r]);
 }
 
-// spec/validity.md §1.8: a removal reaches a unit only through a node holding both.
+// spec/validity.md §1.8: a revoke reaches a unit only through a node holding both.
 #[test]
-fn a_removal_logged_only_where_the_node_wrote_leaves_a_window() {
+fn a_revoke_logged_only_where_the_node_wrote_leaves_a_window() {
     let (mut w, gx, _) = paired();
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     let first = w.content(X, 8, &[A, ORG], T2);
@@ -77,9 +77,9 @@ fn a_removal_logged_only_where_the_node_wrote_leaves_a_window() {
     agree(&w, &View { held: evidence(&w, &Set::from([first, r]), &source), ..v });
 }
 
-// ---- Role writes a removal does not list (notes/vouches.md) ----
+// ---- Role writes a revoke does not list (notes/vouches.md) ----
 
-/// X shares T1 with A2; K writes; H, who does not sync T1, removes X.
+/// X shares T1 with A2; K writes; H, who does not sync T1, revokes X.
 fn shared_by_x() -> (World, Id, Id, Id, Id) {
     let (mut w, ..) = paired();
     let gs = w.grant(X, 2, &[A], T1, A2, Write, &[]);
@@ -90,10 +90,10 @@ fn shared_by_x() -> (World, Id, Id, Id, Id) {
 }
 
 // spec/validity.md §1.7 (Words; nothing but the frontier decides what X's writes before T
-// survive): X's grant H's removal does not list falls, with K's writes resting on it, whoever else
+// survive): X's grant H's revoke does not list falls, with K's writes resting on it, whoever else
 // received it; listed, it stands.
 #[test]
-fn a_grant_the_removal_does_not_list_falls_and_a_listed_one_stands() {
+fn a_grant_the_revoke_does_not_list_falls_and_a_listed_one_stands() {
     let (mut w, gs, kc, r, later) = shared_by_x();
     agree_all(&w, &[r]);
     let (inp, p) = walk(&w, &all(&w, &[r]));
@@ -106,10 +106,10 @@ fn a_grant_the_removal_does_not_list_falls_and_a_listed_one_stands() {
     assert_eq!(p.applies(&inp.ids[&gs]), Some(true));
 }
 
-// spec/validity.md §1.4: the same for a removal X made: unlisted, it is undone and A2 holds T1
+// spec/validity.md §1.4: the same for a revoke X made: unlisted, it is undone and A2 holds T1
 // again; listed, it stands.
 #[test]
-fn a_removal_the_removed_party_made_stands_only_where_listed() {
+fn a_revoke_the_revoked_party_made_stands_only_where_listed() {
     let (mut w, ..) = paired();
     w.grant(B, 2, &[A], T1, A2, Write, &[]);
     let out = w.grant(X, 3, &[A], T1, A2, Gone, &[]);
@@ -127,7 +127,7 @@ fn a_removal_the_removed_party_made_stands_only_where_listed() {
 
 // ---- Granted again ----
 
-// spec/validity.md §2.1: Z is removed and granted write again. What the removal did not name, and what Z wrote while out, stay
+// spec/validity.md §2.1: Z is revoked and granted write again. What the revoke did not name, and what Z wrote while out, stay
 // fallen; what it named or B had in time and vouched for stands, and what Z writes since counts. In any order.
 #[test]
 fn a_new_grant_brings_back_no_write() {
@@ -145,7 +145,7 @@ fn a_new_grant_brings_back_no_write() {
     super::every_order(&w);
     let of = |w: &World| [named, vouched, unseen, out, after].map(|c| verdict(w, &all(w, &[]), c) == Some(Content::Valid));
     assert_eq!(of(&w), [true, true, false, false, true]);
-    // a second removal's list answers for that removal alone
+    // a second revoke's list answers for that revoke alone
     w.grant(H, 9, &[], A, Z, Gone, &[named, vouched, unseen, out, after]);
     agree_all(&w, &[]);
     assert_eq!(of(&w), [true, true, false, false, true]);
@@ -153,10 +153,10 @@ fn a_new_grant_brings_back_no_write() {
 
 // ---- Vouches ----
 
-// spec/validity.md §1.7: a vouch speaks only against a removal ordered before it: B's
-// vouch stamped before H's removal keeps nothing; the one after keeps X's write.
+// spec/validity.md §1.7: a vouch speaks only against a revoke ordered before it: B's
+// vouch stamped before H's revoke keeps nothing; the one after keeps X's write.
 #[test]
-fn a_vouch_speaks_only_after_its_removal() {
+fn a_vouch_speaks_only_after_its_revoke() {
     let (mut w, ..) = paired();
     let xc = w.content(X, 3, &[A], T1);
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
@@ -171,7 +171,7 @@ fn a_vouch_speaks_only_after_its_removal() {
 // spec/validity.md §1.7 Words: a vouch keyed by a commit answers the cut its second part
 // makes.
 #[test]
-fn a_vouch_answers_every_cut_its_removals_commit_makes() {
+fn a_vouch_answers_every_cut_its_revokes_commit_makes() {
     let (mut w, ..) = paired();
     w.grant(K, 1, &[], A2, Z, Write, &[]);
     w.grant(H, 1, &[A], T1, A2, Write, &[]);
@@ -184,7 +184,7 @@ fn a_vouch_answers_every_cut_its_removals_commit_makes() {
     assert_eq!(verdict(&w, &all(&w, &[]), zc), Some(Content::Valid));
 }
 
-// spec/validity.md §1.7: X, let write by another path, vouches for a write of its own dated before its removal: as good as
+// spec/validity.md §1.7: X, let write by another path, vouches for a write of its own dated before its revoke: as good as
 // writing it again by that path.
 #[test]
 fn a_vouch_by_who_may_write_still_speaks_for_its_own() {
@@ -228,10 +228,10 @@ fn a_purge_holds_the_right_only_through_its_own_chain() {
     agree_all(&w, &[]);
 }
 
-// spec/history.md §2: a removed author's backdated purge through the cut grant takes nothing;
-// listed by the removal it stands.
+// spec/history.md §2: a revoked author's backdated purge through the cut grant takes nothing;
+// listed by the revoke it stands.
 #[test]
-fn a_removed_authors_backdated_purge_takes_nothing() {
+fn a_revoked_authors_backdated_purge_takes_nothing() {
     let mut w = may_grant_world();
     w.grant(H, 1, &[], A, X, Admin, &[]);
     w.content_as(H, 2, &[A], T1, 1);
@@ -247,10 +247,10 @@ fn a_removed_authors_backdated_purge_takes_nothing() {
 
 // ---- Covers ----
 
-// spec/validity.md §2.4: a cover by a writer not yet holding the removal carries the late write
+// spec/validity.md §2.4: a cover by a writer not yet holding the revoke carries the late write
 // for good (the accepted window).
 #[test]
-fn a_cover_by_a_writer_not_yet_holding_the_removal_carries_the_late_write() {
+fn a_cover_by_a_writer_not_yet_holding_the_revoke_carries_the_late_write() {
     let (mut w, ..) = paired();
     w.push(H, 1, &[A], T1, Kind::set(A2, Write));
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
@@ -264,10 +264,10 @@ fn a_cover_by_a_writer_not_yet_holding_the_removal_carries_the_late_write() {
     }
 }
 
-// spec/validity.md §2.4: an own cover named by the removal: the valid covers' copies show the
+// spec/validity.md §2.4: an own cover named by the revoke: the valid covers' copies show the
 // forgotten write, named or not.
 #[test]
-fn a_removal_naming_its_own_cover_keeps_what_the_cover_carries() {
+fn a_revoke_naming_its_own_cover_keeps_what_the_cover_carries() {
     let (mut w, ..) = paired();
     let x = w.content(X, 3, &[A], T1);
     w.push(B, 4, &[A], T1, Kind::Cover { carries: Set::from([x]) });
@@ -382,7 +382,7 @@ fn signed(id: u64, ts: u64, key: KeyActorId, author: u32, parts: Vec<Part>) -> C
 // its key hop alone, as any admin of it: KX's
 // record key grants KB admin on KX and a second key write; the second key signs content as KX
 // (write) but grants nothing (explicit, needs admin); the record key lowering its own grant, acting
-// as KX, is its self-removal (no hop), after which it signs nothing as KX.
+// as KX, is its self-revoke (no hop), after which it signs nothing as KX.
 #[test]
 fn a_key_hops_grant_is_a_grant_like_any() {
     let k2 = KeyActorId([7; 32]);
@@ -464,8 +464,8 @@ fn plain(on: u32) -> Part {
     doc(on, &[KA], "doc.0", DeltaClass::Plain)
 }
 
-fn vouch(on: u32, removal: u64, list: &[u64]) -> Part {
-    doc(on, &[KA], "vouches.0", DeltaClass::Vouch { of: cid(removal), list: ids(list) })
+fn vouch(on: u32, revoke: u64, list: &[u64]) -> Part {
+    doc(on, &[KA], "vouches.0", DeltaClass::Vouch { of: cid(revoke), list: ids(list) })
 }
 
 fn snapshot(on: u32, aspect: &str, carries: &[u64]) -> Part {
@@ -482,10 +482,10 @@ fn verdicts(commits: &[Commit]) -> Paths {
 }
 
 // spec/validity.md §1.7 Words: a vouch speaks only for a delta ordered before its
-// removal: X's write stamped after H's removal stays invalid whatever B's vouch lists (else a
-// colluding writer keeps the removed party's later writes).
+// revoke: X's write stamped after H's revoke stays invalid whatever B's vouch lists (else a
+// colluding writer keeps the revoked party's later writes).
 #[test]
-fn a_vouch_speaks_for_nothing_stamped_after_its_removal() {
+fn a_vouch_speaks_for_nothing_stamped_after_its_revoke() {
     let mut w = admins(&[KX, KB]);
     w.push(commit(7, ms(6), KH, vec![grant(KA, &[], KX, None, Some(&[]))]));
     w.push(commit(8, ms(8), KX, vec![plain(KT)]));
@@ -505,7 +505,7 @@ fn a_vouch_speaks_only_on_its_own_thing() {
 
 // spec/validity.md §2.4 Copies: a list naming a snapshot names what it carries for that
 // snapshot's thing and aspect, and only a valid snapshot of the delta's thing and aspect shows its
-// copy: H's removal names B's snapshots of T's `other.0` and of S's `doc.0`, both carrying X's
+// copy: H's revoke names B's snapshots of T's `other.0` and of S's `doc.0`, both carrying X's
 // write on T's `doc.0`, which stays cut and is no copy; a snapshot of T's `doc.0` names it.
 #[test]
 fn a_snapshot_names_and_copies_only_its_own_thing_and_aspect() {
@@ -527,8 +527,8 @@ fn a_vouch_speaks_for_no_snapshot() {
 }
 
 // spec/validity.md §1.7 Words (no vouch speaks for a vouch): a witness's vouch falls
-// with the witness. X's write is cut by H's removal at 5; Y's vouch at 6 vouches for it until
-// H removes Y at 7 without listing it; B's vouch at 8 listing Y's keeps neither.
+// with the witness. X's write is cut by H's revoke at 5; Y's vouch at 6 vouches for it until
+// H revokes Y at 7 without listing it; B's vouch at 8 listing Y's keeps neither.
 #[test]
 fn a_witness_vouch_falls_with_the_witness() {
     let base = [
@@ -543,14 +543,14 @@ fn a_witness_vouch_falls_with_the_witness() {
     let ids = [10, 12].map(|i| WriteId(cid(i), 0));
     let p = verdicts(&base);
     assert_eq!(ids.map(|id| p.content(&id)), [Some(Content::Valid), Some(Content::Valid)]);
-    let removed = [base, vec![commit(13, ms(7), KH, vec![grant(KA, &[], KY, None, Some(&[]))]), commit(14, ms(8), KB, vec![vouch(KT, 13, &[12])])]].concat();
-    let p = verdicts(&removed);
+    let revoked = [base, vec![commit(13, ms(7), KH, vec![grant(KA, &[], KY, None, Some(&[]))]), commit(14, ms(8), KB, vec![vouch(KT, 13, &[12])])]].concat();
+    let p = verdicts(&revoked);
     assert!(ids.iter().all(|id| p.content(id) == Some(Content::Invalid)), "{:?}", ids.map(|id| p.content(&id)));
     assert_eq!(p.content(&WriteId(cid(14), 0)), Some(Content::Valid));
 }
 
 // spec/validity.md §2.4 Copies: no snapshot carries a role commit, so no list names one through
-// a snapshot and no snapshot shows one as a copy: H's removal names B's `keys.0` snapshot claiming
+// a snapshot and no snapshot shows one as a copy: H's revoke names B's `keys.0` snapshot claiming
 // X's key rotation, which stays cut.
 #[test]
 fn no_snapshot_carries_a_role_commit() {
@@ -563,7 +563,7 @@ fn no_snapshot_carries_a_role_commit() {
 }
 
 // spec/validity.md §2.4 Copies: only a list reads what a snapshot carries for validity. As B's snapshot of X's cut write
-// comes and goes, the write turns valid and back where H's removal lists the snapshot, and is told of (`Changed::named`);
+// comes and goes, the write turns valid and back where H's revoke lists the snapshot, and is told of (`Changed::named`);
 // where nothing does it turns a copy and back.
 #[test]
 fn a_snapshot_names_what_it_carries_only_where_a_list_names_it() {
@@ -583,7 +583,7 @@ fn a_snapshot_names_what_it_carries_only_where_a_list_names_it() {
 
 // spec/validity.md §2.4 Copies: a snapshot's reading lists the commits it carries among those
 // held when it is read, and a carried commit arriving later brings its own pair (`Paths::sync`):
-// X's write arriving after B's snapshot of it, which H's removal lists, reads as where the
+// X's write arriving after B's snapshot of it, which H's revoke lists, reads as where the
 // snapshot listed it from the start, with the snapshot not given again; going, it takes the pair.
 #[test]
 fn a_commit_arriving_after_its_snapshot_is_carried_by_it() {
@@ -605,10 +605,10 @@ fn a_commit_arriving_after_its_snapshot_is_carried_by_it() {
 }
 
 // spec/validity.md §2.1 Position: a commit with no grant-class part is ordered at the start of
-// its `ts`, so X's key rotation stamped in the millisecond of H's removal is ordered before it and
+// its `ts`, so X's key rotation stamped in the millisecond of H's revoke is ordered before it and
 // cut by it, whatever the authors' tids; listed, it stands.
 #[test]
-fn a_role_class_delta_in_its_removals_millisecond_is_ordered_before_it() {
+fn a_role_class_delta_in_its_revokes_millisecond_is_ordered_before_it() {
     let w = [admins(&[KX, KB]), vec![commit(4, ms(6), KX, vec![role_class(KT, &[KA])]), commit(7, ms(6), KH, vec![grant(KA, &[], KX, None, Some(&[]))])]].concat();
     assert_eq!(verdicts(&w).content(&WriteId(cid(4), 0)), Some(Content::Invalid));
     let w = [admins(&[KX, KB]), vec![commit(4, ms(6), KX, vec![role_class(KT, &[KA])]), commit(7, ms(6), KH, vec![grant(KA, &[], KX, None, Some(&[4]))])]].concat();
@@ -628,7 +628,7 @@ fn cut_twice() -> World {
 }
 
 // spec/validity.md §2.1 (content): M's cut of (A, CT) refuses Z's later write through [A];
-// H's later removal of Z listing it answers H's cut alone. Mutation: one answered cut answering
+// H's later revoke of Z listing it answers H's cut alone. Mutation: one answered cut answering
 // every cut fails it.
 #[test]
 fn a_cuts_list_keeps_a_write_from_that_cut_alone() {
@@ -645,7 +645,7 @@ fn a_cuts_list_keeps_a_write_from_that_cut_alone() {
     assert_eq!(verdict(&w, &all(&w, &[]), c), Some(Content::Invalid));
 }
 
-// spec/validity.md §2.1: Z's write, stamped after both removals that list it (an honest remover's clock passes what it
+// spec/validity.md §2.1: Z's write, stamped after both revokes that list it (an honest revoker's clock passes what it
 // received): a list answers for nothing after it, so it falls.
 #[test]
 fn a_list_answers_for_nothing_after_it() {
@@ -715,10 +715,10 @@ fn a_lowered_writers_backdated_leave_undoes_no_kept_write() {
     }
 }
 
-// spec/validity.md §1.7 (words): B's vouch against H's removal of Z keeps Z's write while
-// the vouch stands against H's later removal of B: where H's list names it.
+// spec/validity.md §1.7 (words): B's vouch against H's revoke of Z keeps Z's write while
+// the vouch stands against H's later revoke of B: where H's list names it.
 #[test]
-fn a_vouch_keeps_a_write_while_it_stands_against_its_witness_removal() {
+fn a_vouch_keeps_a_write_while_it_stands_against_its_witness_revoke() {
     for listed in [true, false] {
         let mut w = World::new(&[(H, A)]);
         w.grant(H, 1, &[], A, Z, Write, &[]);
@@ -732,8 +732,8 @@ fn a_vouch_keeps_a_write_while_it_stands_against_its_witness_removal() {
     }
 }
 
-// spec/validity.md §1.7 (words): M cuts (A, CT) and H removes Z after Z's write through [A],
-// neither listing it; W's vouch against H's removal answers H's cut alone: the write stands once
+// spec/validity.md §1.7 (words): M cuts (A, CT) and H revokes Z after Z's write through [A],
+// neither listing it; W's vouch against H's revoke answers H's cut alone: the write stands once
 // W answers M's cut too. Mutation: a vouch answering every cut of the path fails it.
 #[test]
 fn a_vouch_answers_the_cut_it_is_against_alone() {
@@ -751,7 +751,7 @@ fn a_vouch_answers_the_cut_it_is_against_alone() {
 }
 
 // spec/validity.md §2.1 (content): Z's one commit on CT through [A] and on A; M cuts (A, CT),
-// then H removes Z listing the commit: the part on A stands, the part on CT falls.
+// then H revokes Z listing the commit: the part on A stands, the part on CT falls.
 #[test]
 fn a_commits_parts_answer_the_cuts_of_their_own_paths() {
     let mut w = cut_twice();

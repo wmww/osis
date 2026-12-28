@@ -221,7 +221,7 @@ impl State {
 
 impl Core {
     /// The path by which `author` holds admin on `target` once a lowering of `grants` it makes at `ts` is chosen, where its
-    /// reading gives it none (it answers its own removal): read without what the lowering takes out, the takings that
+    /// reading gives it none (it answers its own revoke): read without what the lowering takes out, the takings that
     /// rest on `grants`.
     pub(crate) fn trusting_path(&self, author: Tid, target: Tid, grants: &[(Actor, Tid)], ts: osis_base::Ts) -> Option<crate::engine::write::Found> {
         struct Without<'a>(&'a Core, BTreeSet<CommitId>);
@@ -299,7 +299,7 @@ impl crate::engine::Engine {
         m.unchecked();
         m.dated(ts);
         self.leaving_adminless(|e| e.run(|tx| {
-            crate::flows::grants::removal(tx, &mut m, target, actor)?;
+            crate::flows::grants::revoke(tx, &mut m, target, actor)?;
             crate::engine::Engine::commit_tx(tx, m).map(drop)
         }))
     }

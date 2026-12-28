@@ -136,7 +136,7 @@ fn a_forged_entry_of_a_split_path_harms_its_own_thing() {
     }
 }
 
-// spec/sync-store.md §3: a role commit no part of which could have applied is as never received. #2 knows of #1's removal
+// spec/sync-store.md §3: a role commit no part of which could have applied is as never received. #2 knows of #1's revoke
 // from X and not that it was granted again, nor of X's grant on M, along both of which #1 signs: it takes that once both
 // came.
 #[test]
@@ -146,7 +146,7 @@ fn a_role_commit_is_taken_once_its_path_could_have_given() {
     let (m, t) = (w.things["M"], w.things["t"]);
     w.nodes[2].engine.unhold(Strong(m)).unwrap();
     w.given(&[("X", "#1", Admin), ("X", "#2", Read), ("t", "M", Admin), ("t", "#2", Read)]);
-    w.removes(0, "X", "#1");
+    w.revokes(0, "X", "#1");
     w.tell();
     w.gone.insert(2);
     let before = w.made.len();

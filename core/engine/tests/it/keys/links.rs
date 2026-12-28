@@ -145,7 +145,7 @@ fn a_link_naming_another_target() {
     assert_eq!(w.reads(2, "u"), None);
 }
 
-// §4: a link of one use: the first join ends it; of two that raced, the sharer's removal keeps the one it had, and
+// §4: a link of one use: the first join ends it; of two that raced, the sharer's revoke keeps the one it had, and
 // the other reads nothing written after.
 #[test]
 fn a_link_of_one_use_joined_twice() {
@@ -203,7 +203,7 @@ fn a_link_that_ended() {
     assert_eq!(w.reads(2, "t").as_deref(), Some("two"));
 }
 
-// §3: K's grant on the target gone, who joined by the link leaves K; §4: a joiner removed with the link cannot come
+// §3: K's grant on the target gone, who joined by the link leaves K; §4: a joiner revoked with the link cannot come
 // back by its seed.
 #[test]
 fn a_joiner_goes() {
@@ -213,7 +213,7 @@ fn a_joiner_goes() {
     w.tell();
     assert!(!w.nodes[2].engine.joined_link_ended(&link.k));
     let mut x = w.copy();
-    x.removes(0, "t", "K");
+    x.revokes(0, "t", "K");
     x.tell();
     assert!(x.nodes[2].engine.joined_link_ended(&link.k));
     x.nodes[2].engine.leave_link(&link.k).unwrap();
@@ -222,9 +222,9 @@ fn a_joiner_goes() {
     let c = x.writes(0, "t", "two").unwrap();
     x.tell();
     assert!(!x.hears(2, &c));
-    // removed by name, with the link's key
+    // revoked by name, with the link's key
     let two = w.node(2);
-    w.nodes[0].engine.remove_joiner(&link.k, two, None).unwrap();
+    w.nodes[0].engine.revoke_joiner(&link.k, two, None).unwrap();
     w.after(1_000);
     w.tell();
     assert!(!w.on_link(1, 2) && w.nodes[1].engine.held_links().unwrap().is_empty());
@@ -315,7 +315,7 @@ fn a_link_ended_without_its_seed() {
 }
 
 // spec/validity.md §1.5: two nodes of the sharer end a link past its end date, one having received a join the other had
-// not: neither removed the other, so neither is to wait on a side of a fork.
+// not: neither revoked the other, so neither is to wait on a side of a fork.
 #[test]
 fn a_link_ended_by_two_is_no_fork() {
     let until = Time(T0.0 + 5 * HOUR);

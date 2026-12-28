@@ -1,6 +1,6 @@
 //! Grant writes (spec/permissions.md §2, spec/keys.md §5-§8, spec/validity.md §1.7 Words): grants with the
-//! grantee's seals, changes, removals and lowerings with the target's rotation, may-grant grants
-//! and self-removals, and the list a lowering carries.
+//! grantee's seals, changes, revokes and lowerings with the target's rotation, may-grant grants
+//! and self-revokes, and the list a lowering carries.
 
 use super::{Done, now_ts, put_grant};
 use crate::apply::validity::{entry_key, perm_grant};
@@ -14,12 +14,12 @@ use osis_perm::{At, Grant as PermGrant};
 use osis_schema::core_types::{self as ct, Grant};
 use std::collections::BTreeSet;
 
-/// A role-lowering grant write: `actor`'s new grant on the target (`None` removes it).
+/// A role-lowering grant write: `actor`'s new grant on the target (`None` revokes it).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Lowering {
     pub actor: Actor,
     pub new: Option<Grant>,
-    /// A removal's word (`new` `None`): retain or erase; `None`: the thing's default in force
+    /// A revoke's word (`new` `None`): retain or erase; `None`: the thing's default in force
     /// (spec/keys.md §13 Retain).
     pub retain: Option<bool>,
 }
@@ -34,16 +34,16 @@ fn naming(core: &State, a: &Actor, mut g: Grant) -> Result<Grant> {
     Ok(g)
 }
 
-/// What `d` writes on the actor's grant on `target`, standing at `old`: `d.new`, and whether a removal
+/// What `d` writes on the actor's grant on `target`, standing at `old`: `d.new`, and whether a revoke
 /// says retain (spec/permissions.md §2.2).
 fn written(core: &crate::engine::Core, target: &Tid, old: Option<&PermGrant>, d: &Lowering) -> Result<(Option<Grant>, bool)> {
     if d.new.is_some() {
         return match d.retain.is_some() {
-            true => Err(Error::Misuse("only a removal says retain or erase, by `retain`")),
+            true => Err(Error::Misuse("only a revoke says retain or erase, by `retain`")),
             false => Ok((d.new.clone(), false)),
         };
     }
-    // only a grant at read or above retains a copy: a removal of a lower one erases whatever it says
+    // only a grant at read or above retains a copy: a revoke of a lower one erases whatever it says
     let retain = old.is_some_and(|o| o.role >= Role::Read) && d.retain.unwrap_or_else(|| crate::apply::validity::retain_default(core, target));
     Ok((None, retain))
 }
@@ -175,7 +175,7 @@ fn author_floor(core: &State, who: &Actor, target: &Tid) -> u64 {
 
 /// `actor`'s current entry on `target`: the one the grant write in force there in this node's
 /// walk created (spec/permissions.md §2.1), whatever the `roles.0` state says of it (a void
-/// removal resets it in the state while the grant stands). At most one: a role commit creates
+/// revoke resets it in the state while the grant stands). At most one: a role commit creates
 /// one entry per actor.
 fn current_entry(tx: &mut Tx<'_>, target: &Tid, actor: &Actor) -> Result<Option<(osis_crdt::Dot, osis_base::Value)>> {
     let Some(c) = tx.core.timelines().get(target).and_then(|tl| tl.in_force(actor, target)) else { return Ok(None) };
@@ -183,7 +183,7 @@ fn current_entry(tx: &mut Tx<'_>, target: &Tid, actor: &Actor) -> Result<Option<
 }
 
 /// Resets `actor`'s current entry on `target` in `m`, if it has one (spec/permissions.md §2.1):
-/// every grant write does, so a actor's k-th write carries one reset, not k.
+/// every grant write does, so an actor's k-th write carries one reset, not k.
 pub(crate) fn reset_current(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, actor: impl Into<Actor>) -> Result<bool> {
     let actor = actor.into();
     let Some(e) = current_entry(tx, &target, &actor)? else { return Ok(false) };
@@ -191,11 +191,11 @@ pub(crate) fn reset_current(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, acto
     Ok(true)
 }
 
-/// The removal of `actor`'s grant on `target` in `m`: a reset of its current entry. A actor
-/// with none (a mint admin's record grant, stored nowhere, or a grant already removed) gets an
-/// entry of this delta reset in it: a removal naming the actor whose creation every reader
+/// The revoke of `actor`'s grant on `target` in `m`: a reset of its current entry. An actor
+/// with none (a mint admin's record grant, stored nowhere, or a grant already revoked) gets an
+/// entry of this delta reset in it: a revoke naming the actor whose creation every reader
 /// holds (spec/permissions.md §2.1), so it applies in any arrival order.
-pub(crate) fn removal(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, actor: impl Into<Actor>) -> Result<()> {
+pub(crate) fn revoke(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, actor: impl Into<Actor>) -> Result<()> {
     let actor = actor.into();
     if !reset_current(tx, m, target, actor)? {
         m.fresh_resets.entry((target, super::ak("roles.0")?)).or_default().push(entry_key(&actor));
@@ -203,9 +203,9 @@ pub(crate) fn removal(tx: &mut Tx<'_>, m: &mut Mutation, target: Tid, actor: imp
     Ok(())
 }
 
-/// A removal or lowering (or a self-removal) of `d.actor` on `target`, signed as `author`. An explicit
+/// A revoke or lowering (or a self-revoke) of `d.actor` on `target`, signed as `author`. An explicit
 /// one carries the list and, where it takes an actor below read and the node may, the target's rotation
-/// (spec/keys.md §5); a self-removal neither. With `others`, an explicit removal of those grants too,
+/// (spec/keys.md §5); a self-revoke neither. With `others`, an explicit revoke of those grants too,
 /// under the same list and one rotation. With `trusting`, one by an admin this node's reading has
 /// lowered (`Engine::trusting`).
 pub(crate) fn lower_in(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Actor], frontier: Option<osis_perm::Frontier>, trusting: Option<Trusting>) -> Result<Done> {
@@ -261,7 +261,7 @@ struct Lowered {
     selfr: bool,
     /// Its author holds admin on the target in this node's reading now.
     admin: bool,
-    /// The actors it takes below read; none for a self-removal.
+    /// The actors it takes below read; none for a self-revoke.
     gone: BTreeSet<Actor>,
 }
 
@@ -279,16 +279,16 @@ fn lowering(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, oth
     if old.is_none() && d.new.is_some() {
         return Err(Error::Misuse("no grant to lower"));
     }
-    // the others removed in the same commit: distinct grants not removed explicitly yet, not the author's
+    // the others revoked in the same commit: distinct grants not revoked explicitly yet, not the author's
     let mut all = vec![d.actor];
     for o in others {
         if d.new.is_some() || *o == who || all.contains(o) || grant_of(o).is_none() && !tl.unanswered(o, &target) {
-            return Err(Error::Misuse("a removal of several actors removes distinct grants of others"));
+            return Err(Error::Misuse("a revoke of several actors revokes distinct grants of others"));
         }
         all.push(*o);
     }
     let was_reading: BTreeSet<Actor> = all.iter().filter(|a| reads(grant_of(a).as_ref())).copied().collect();
-    let selfr = old.is_some() && crate::apply::validity::self_removal(tx.core, &who, &target, &d.actor, ts);
+    let selfr = old.is_some() && crate::apply::validity::self_revoke(tx.core, &who, &target, &d.actor, ts);
     let admin = tx.core.usable(&target, tx.core.role_now(who, &target)) == Some(Role::Admin);
     if selfr && !others.is_empty() {
         return Err(Error::Permission { tid: target, needs: Role::Admin });
@@ -298,7 +298,7 @@ fn lowering(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, oth
         m.sign_as(s);
     }
     for a in &all {
-        removal(tx, &mut m, target, *a)?;
+        revoke(tx, &mut m, target, *a)?;
     }
     if retain {
         m.retains.push(d.actor);
@@ -316,16 +316,16 @@ fn lowering(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, oth
 
 impl Engine {
     /// A lowering by an author that holds admin on `target` only with the lowering chosen
-    /// (spec/validity.md §5.2 Its own: it answers its own removal): the
+    /// (spec/validity.md §5.2 Its own: it answers its own revoke): the
     /// path it states, the basis it names and the rotation it carries, read in a trial holding it
-    /// trusted, undone after. `None` where its reading gives it admin, or for a self-removal;
+    /// trusted, undone after. `None` where its reading gives it admin, or for a self-revoke;
     /// `Permission` where trusting it gives none.
     fn trusting(&mut self, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Actor], frontier: &Option<osis_perm::Frontier>) -> Result<Option<Trusting>> {
         let who = self.core.key_actor_of(author)?;
         let admin = |st: &State| st.usable(&target, st.role_now(who, &target)) == Some(Role::Admin);
         let ts = self.core.peek_ts();
         let old = self.core.timelines().get(&target).and_then(|tl| tl.edges_at(None).get(&d.actor, &target).copied());
-        if admin(&self.core) || old.is_some() && crate::apply::validity::self_removal(&self.core, &who, &target, &d.actor, ts) {
+        if admin(&self.core) || old.is_some() && crate::apply::validity::self_revoke(&self.core, &who, &target, &d.actor, ts) {
             return Ok(None);
         }
         let refused = || Error::Permission { tid: target, needs: Role::Admin };
@@ -407,8 +407,8 @@ impl Engine {
         Ok(done)
     }
 
-    /// Whether an explicit write of `grant` (`None`: a removal) on `actor`'s grant on `target`, stamped
-    /// now, carries its author's list (spec/validity.md §1.7): a removal always, another write below admin when it
+    /// Whether an explicit write of `grant` (`None`: a revoke) on `actor`'s grant on `target`, stamped
+    /// now, carries its author's list (spec/validity.md §1.7): a revoke always, another write below admin when it
     /// takes anything.
     pub fn needs_frontier(&self, target: &Tid, actor: impl Into<Actor>, grant: Option<&Grant>) -> bool {
         crate::apply::validity::lists(&self.core, &actor.into(), target, grant.map(perm_grant))
@@ -437,14 +437,14 @@ impl Engine {
         Ok((Some(osis_perm::Frontier::new(list)), named.into_iter().collect()))
     }
 
-    /// Lowers or removes `d.actor`'s grant on `target` (spec/permissions.md §2, spec/validity.md §1): an
+    /// Lowers or revokes `d.actor`'s grant on `target` (spec/permissions.md §2, spec/validity.md §1): an
     /// explicit lowering by an admin, with the list of what this node had received, or a
-    /// self-removal.
+    /// self-revoke.
     pub fn lower(&mut self, target: &Tid, d: &Lowering) -> Result<Done> {
-        self.remove_signed_then(None, target, d, &[], |_| Ok(()))
+        self.revoke_signed_then(None, target, d, &[], |_| Ok(()))
     }
 
-    /// Whether writing `new` (`None`: a removal) on `actor`'s grant on `target` would leave `target`
+    /// Whether writing `new` (`None`: a revoke) on `actor`'s grant on `target` would leave `target`
     /// with no admin here, so that it is refused unless meant (`leaving_adminless`).
     pub fn leaves_no_admin(&self, target: &Tid, actor: impl Into<Actor>, new: Option<&Grant>) -> bool {
         crate::apply::validity::leaves_no_admin(&self.core, target, &[(actor.into(), new.map(perm_grant))])
@@ -459,9 +459,9 @@ impl Engine {
         r
     }
 
-    /// `lower` signed as `author` that also removes `others` in the same commit under one rotation
+    /// `lower` signed as `author` that also revokes `others` in the same commit under one rotation
     /// (spec/commits.md §2; `d.new` must then be `None`), then `then` in the same transaction.
-    pub(crate) fn remove_signed_then(&mut self, author: Option<Tid>, target: &Tid, d: &Lowering, others: &[Actor], then: impl FnOnce(&mut Tx<'_>) -> Result<()>) -> Result<Done> {
+    pub(crate) fn revoke_signed_then(&mut self, author: Option<Tid>, target: &Tid, d: &Lowering, others: &[Actor], then: impl FnOnce(&mut Tx<'_>) -> Result<()>) -> Result<Done> {
         let t = *target;
         let old = self.core.timelines().get(&t).and_then(|tl| tl.edges_at(None).get(&d.actor, &t).copied());
         let (new, retain) = written(&self.core, &t, old.as_ref(), d)?;
@@ -478,23 +478,23 @@ impl Engine {
         Ok(done)
     }
 
-    /// How this node may remove `actor`'s grant on `target` now, if at all: a self-removal (admin on the
+    /// How this node may revoke `actor`'s grant on `target` now, if at all: a self-revoke (admin on the
     /// actor its only authority for it, spec/permissions.md §2.3), or an explicit lowering (admin on
     /// the target).
-    pub fn may_remove(&self, target: &Tid, actor: impl Into<Actor>) -> Result<Option<Removal>> {
+    pub fn may_revoke(&self, target: &Tid, actor: impl Into<Actor>) -> Result<Option<Revoke>> {
         let (actor, who) = (actor.into(), self.core.key_actor_of(None)?);
-        if crate::apply::validity::self_removal(&self.core, &who, target, &actor, now_ts(&self.core)) {
-            return Ok(Some(Removal::SelfRemoval));
+        if crate::apply::validity::self_revoke(&self.core, &who, target, &actor, now_ts(&self.core)) {
+            return Ok(Some(Revoke::SelfRevoke));
         }
-        Ok((self.core.usable(target, self.core.role_now(who, target)) == Some(Role::Admin)).then_some(Removal::Explicit))
+        Ok((self.core.usable(target, self.core.role_now(who, target)) == Some(Role::Admin)).then_some(Revoke::Explicit))
     }
 }
 
-/// How this node may remove an actor's grant (`Engine::may_remove`).
+/// How this node may revoke an actor's grant (`Engine::may_revoke`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Removal {
-    /// A self-removal through admin on the actor: no list, no rotation, no pre-sync.
-    SelfRemoval,
+pub enum Revoke {
+    /// A self-revoke through admin on the actor: no list, no rotation, no pre-sync.
+    SelfRevoke,
     /// An explicit lowering by an admin of the target, with this node's list.
     Explicit,
 }

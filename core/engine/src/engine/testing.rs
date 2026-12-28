@@ -270,15 +270,15 @@ impl Engine {
         self.grant_signed_then(Some(author), target, actor, grant, crate::flows::grants::History::All, |_| Ok(()))
     }
 
-    /// Removes the grants of `actors` on `t`, all in one commit.
+    /// Revokes the grants of `actors` on `t`, all in one commit.
     #[doc(hidden)]
-    pub fn remove_all(&mut self, t: &Tid, actors: &[osis_base::Actor]) -> Result<crate::flows::Done> {
+    pub fn revoke_all(&mut self, t: &Tid, actors: &[osis_base::Actor]) -> Result<crate::flows::Done> {
         let (first, others) = actors.split_first().ok_or(Error::Misuse("nobody"))?;
-        self.remove_signed_then(None, t, &crate::flows::grants::Lowering { actor: *first, new: None, retain: None }, others, |_| Ok(()))
+        self.revoke_signed_then(None, t, &crate::flows::grants::Lowering { actor: *first, new: None, retain: None }, others, |_| Ok(()))
     }
 
     /// Signs a role commit on `t` as a hostile node would, with the list `list` where it has one: its `roles.0` writes `grants`,
-    /// a removal ending an entry no commit made, and its header says `retains` retain.
+    /// a revoke ending an entry no commit made, and its header says `retains` retain.
     #[doc(hidden)]
     pub fn sign_role(&mut self, t: &Tid, list: Option<&[CommitId]>, grants: &[(osis_base::Actor, Option<osis_schema::core_types::Grant>)], retains: &[osis_base::Actor]) -> Result<Option<CommitId>> {
         let mut m = crate::Mutation::new();

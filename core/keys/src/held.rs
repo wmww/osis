@@ -141,8 +141,8 @@ impl ThingKeys {
     }
 
     /// Whether `actor` has its seal at tip `k` (spec/keys.md §9). Invariant: at one that is not current any seal counts,
-    /// also one that is not there: what it is sealed to may be held back with a removal, and a second seal would hand the
-    /// key to whom it removed.
+    /// also one that is not there: what it is sealed to may be held back with a revoke, and a second seal would hand the
+    /// key to whom it revoked.
     pub fn sealed(&self, k: &KeyId, actor: &Actor) -> bool {
         let has = |of: &BTreeMap<KeyId, BTreeSet<SealedTo>>| of.get(k).is_some_and(|b| b.iter().any(|(a, _)| a == actor));
         has(&self.seals) || !self.current().contains(k) && has(&self.unsound)

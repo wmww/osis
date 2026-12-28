@@ -3,13 +3,13 @@
 //! they read alike, or a fork is shown.
 
 use super::*;
-use loops::worlds::{any_act, any_world, mostly_removals};
+use loops::worlds::{any_act, any_world, mostly_revokes};
 use small::{control, differ, show};
 
-/// A vouch on some removal, by anyone, along any path, at any date after it.
+/// A vouch on some revoke, by anyone, along any path, at any date after it.
 fn a_word(f: &mut Facts, rng: &mut Rng) {
     let w = &f.w;
-    let rs: Vec<Id> = (0..w.commits.len()).filter(|&i| removal(w, i)).collect();
+    let rs: Vec<Id> = (0..w.commits.len()).filter(|&i| revoke(w, i)).collect();
     if rs.is_empty() {
         return;
     }
@@ -48,7 +48,7 @@ fn later(from: u64, n: u64, how: Judging, choices: bool) -> Findings<String> {
         let (acts, kind, people) = (3 + rng.below(7), seed % 4, 3 + rng.below(3));
         let mut f = match kind {
             0 => Facts { w: any_world(&mut rng, acts) },
-            1 => Facts { w: mostly_removals(&mut rng, acts) },
+            1 => Facts { w: mostly_revokes(&mut rng, acts) },
             _ => team(&(1..=people as Thing).collect::<Vec<_>>()).0,
         };
         // (vouches of the generators' own are left as vouches)
@@ -86,7 +86,7 @@ fn later(from: u64, n: u64, how: Judging, choices: bool) -> Findings<String> {
                 held[1] = more;
                 made.extend(new.iter().copied());
                 t.count("made up", 1);
-                t.count("made up words", new.iter().filter(|&&i| on_removal(&f.w, i).is_some()).count() as u64);
+                t.count("made up words", new.iter().filter(|&&i| on_revoke(&f.w, i).is_some()).count() as u64);
                 let now = read(&f, how, &held[1], &trust[1]);
                 if !differ(&on, &now, &made, false).is_empty() {
                     t.failed(vec!["at once: ".into()], &format!("seed {seed} new {new:?} moved {:?} trust {:?} held {:?}\n{on:?}\n{now:?}\n{}", differ(&on, &now, &made, false), trust[1], held[1], show(&f)));

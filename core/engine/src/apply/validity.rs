@@ -150,7 +150,7 @@ pub(crate) fn entry_made(tx: &mut Tx<'_>, c: &CommitId, actor: &Actor) -> Result
 }
 
 /// The grant writes of a role commit on `target`, one per actor, as the entries `es` of its `roles.0` delta say: a
-/// grant put, or else a removal, which `retains` where the header says so (spec/permissions.md §2.2).
+/// grant put, or else a revoke, which `retains` where the header says so (spec/permissions.md §2.2).
 fn grant_ops(target: &Tid, retains: &[Actor], es: &[Entry], own: Option<&Owned>) -> Vec<GrantOp> {
     let mut per: BTreeMap<Actor, Option<Grant>> = BTreeMap::new();
     for (d, k, v) in es {
@@ -190,7 +190,7 @@ pub(crate) fn check_holders_parts(h: &Header, id: &CommitId, parts: &[(usize, De
         let of = |put: bool| -> BTreeSet<Actor> { es.iter().filter(|e| e.2.is_some() == put).filter_map(|e| holder_of(e.1.as_ref()?)).collect() };
         let (put, reset) = (of(true), of(false));
         if head.retains.iter().any(|a| put.contains(a) || !reset.contains(a)) {
-            return Err(Error::BadInput("a removal said to retain that the grant writes do not make"));
+            return Err(Error::BadInput("a revoke said to retain that the grant writes do not make"));
         }
     }
     Ok(())
@@ -429,7 +429,7 @@ pub(crate) fn parts_valid(core: &State, h: &Header, view: &crate::engine::View, 
     (0..h.aspects.len()).map(|ai| judge.part(h, view, id, ai)).collect()
 }
 
-/// Whether a removal from `tid` retains by default: the `retain` of its current setting
+/// Whether a revoke from `tid` retains by default: the `retain` of its current setting
 /// (spec/keys.md §13 Retain; none: it erases).
 pub(crate) fn retain_default(core: &Core, tid: &Tid) -> bool {
     setting_now(core, tid).is_some_and(|s| s.retain)
@@ -826,10 +826,10 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
     Ok(flipped.into_iter().collect())
 }
 
-/// Whether key actor `who` lowering `actor`'s grant on `target` at `ts` is a self-removal
+/// Whether key actor `who` lowering `actor`'s grant on `target` at `ts` is a self-revoke
 /// (spec/permissions.md §2.3): its own grant, or one whose actor alone gives it what it holds on the
 /// target (admin on the actor, and no admin on the target without the actor's grant).
-pub(crate) fn self_removal(core: &crate::engine::State, who: &Actor, target: &Tid, actor: &Actor, ts: osis_base::Ts) -> bool {
+pub(crate) fn self_revoke(core: &crate::engine::State, who: &Actor, target: &Tid, actor: &Actor, ts: osis_base::Ts) -> bool {
     if who == actor {
         return true;
     }
@@ -840,14 +840,14 @@ pub(crate) fn self_removal(core: &crate::engine::State, who: &Actor, target: &Ti
     tl.role_without(who, target, ts, &(*actor, *target)) != Some(Role::Admin)
 }
 
-/// Whether a write of `new` on (`actor`, `target`), no self-removal, carries its writer's list (spec/validity.md
-/// §1.7 List): a removal, or one giving below admin that takes anything of the grant.
+/// Whether a write of `new` on (`actor`, `target`), no self-revoke, carries its writer's list (spec/validity.md
+/// §1.7 List): a revoke, or one giving below admin that takes anything of the grant.
 pub(crate) fn lists(core: &State, actor: &Actor, target: &Tid, new: Option<Grant>) -> bool {
     new.is_none_or(|g| g.role < Role::Admin && core.timelines().get(target).is_some_and(|tl| tl.takes_from(actor, target, new)))
 }
 
 /// The grant writes of a role commit's parts `(thing, ak, fragment)`, each `(target, holder, new
-/// grant)` once (`None`: removed): a change is a reset and a put of one entry, the put the
+/// grant)` once (`None`: revoked): a change is a reset and a put of one entry, the put the
 /// holder's new grant.
 pub(crate) fn grant_writes<'f>(parts: impl IntoIterator<Item = (Tid, &'f Ak, &'f Fragment)>) -> Vec<(Tid, Actor, Option<Grant>)> {
     let mut changed: Vec<(Tid, Actor, Option<Grant>)> = Vec::new();
@@ -905,15 +905,15 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
     let changed = grant_writes(parts.iter().filter_map(|(ai, d)| h.aspects.get(*ai).map(|a| (a.tid, &a.ak, d.fragment()))));
     // the key actor signing it (`apply::commit_key`)
     let me = Actor::Key(h.key.or_else(|| core.created(&h.author).and_then(|r| r.key_actor()).map(osis_base::ActorKeys::id)).unwrap_or(core.id.actor().id()));
-    let selfr = |target: &Tid, m: &Actor| self_removal(core, &me, target, m, h.ts);
+    let selfr = |target: &Tid, m: &Actor| self_revoke(core, &me, target, m, h.ts);
     // the last admin (notes/api.md, The last admin): `Engine::leaving_adminless` says it is meant. A list by one who is no
-    // admin here answers its own removal, and makes it one again
+    // admin here answers its own revoke, and makes it one again
     let answers = |t: &Tid| h.frontier.is_some() && core.timelines().role(&me, t, At::now(h.ts)) != Some(Role::Admin);
     if !core.flows.leaves_adminless() && let Some(t) = left_adminless(core, &changed).filter(|t| !answers(t)) {
         return Err(Error::LeavesNoAdmin(t));
     }
     // a frontier rides on an explicit write that audits (spec/validity.md §1.7): one
-    // below the grant as restored, a removal (of an absent grant too, spec/permissions.md §2.1) included
+    // below the grant as restored, a revoke (of an absent grant too, spec/permissions.md §2.1) included
     if h.frontier.is_some() && !changed.iter().any(|(target, m, new)| lists(core, m, target, *new)) && !changed.is_empty() {
         return Err(Error::BadInput("a list on a commit that takes nothing"));
     }

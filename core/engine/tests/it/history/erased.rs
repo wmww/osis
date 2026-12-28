@@ -64,7 +64,7 @@ fn a_snapshot_purged_of_one_copy_after_another() {
     check(&play(&[&held[..], &[A.purges("one"), wait(HOUR), A.purges("two")]].concat()), |n| {
         assert_eq!(n.value(THING, ITEMS), Some(Value::Map([(s("c"), item("three", 1))].into())));
     });
-    let fell = [A.grants(C, Role::Admin), apart(C), C.purges("one"), A.removes(C), meet(), A.purges("two")];
+    let fell = [A.grants(C, Role::Admin), apart(C), C.purges("one"), A.revokes(C), meet(), A.purges("two")];
     check(&play(&[&held[..], &fell].concat()), |n| {
         let v = Value::Map([(s("a"), item("one", 1)), (s("c"), item("three", 1))].into());
         assert_eq!(n.value(THING, ITEMS), Some(v));

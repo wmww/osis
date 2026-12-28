@@ -25,7 +25,7 @@ impl Fact for Retained {
 pub enum Loss {
     /// Dropped once every pass of its units under way, or begun since, has ended.
     Ended,
-    /// By its own self-removal, not yet out: what it holds and shares stays until it is.
+    /// By its own self-revoke, not yet out: what it holds and shares stays until it is.
     Leaving,
 }
 
@@ -58,7 +58,7 @@ impl State {
     }
 
     /// Whether this node lost `a` by its own act alone: every grant that gave it a role there, of itself or
-    /// of an actor it administers, last changed by a self-removal. One another ended makes the loss
+    /// of an actor it administers, last changed by a self-revoke. One another ended makes the loss
     /// another's, though the node left by another way itself first.
     fn left_itself(&self, a: &Tid) -> bool {
         let administers = |x: &Actor| self.acts_as(x) || x.thing().is_some_and(|t| self.own_role(&t) == Some(Role::Admin));
@@ -70,7 +70,7 @@ impl State {
                 if !administers(h) {
                     go.extend(h.thing().filter(|t| !t.is_public() && seen.insert(*t)));
                 } else if let Some((w, _)) = tl.paths().last(h, &x, None) {
-                    if !crate::waits::held::self_removes(self, &w.0, |m, on| m == h && *on == x) {
+                    if !crate::waits::held::self_revokes(self, &w.0, |m, on| m == h && *on == x) {
                         return false;
                     }
                     left = true;

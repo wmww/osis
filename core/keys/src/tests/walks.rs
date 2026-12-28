@@ -26,7 +26,7 @@ fn record(n: u64, by: u8) -> Record {
     Record { n, floor: 0, derived: false, kem: KemKey::X25519MlKem768(Vec::new()), commits: [commit(by)].into() }
 }
 
-// ---- a removal through actors and rings ----
+// ---- a revoke through actors and rings ----
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Rule {
@@ -47,7 +47,7 @@ struct Node {
     on: Vec<u8>,
 }
 
-/// `reads`: (actor, thing), over things 1..; `on`: the thing P reads until it is removed.
+/// `reads`: (actor, thing), over things 1..; `on`: the thing P reads until it is revoked.
 struct Case {
     things: u8,
     reads: Vec<(u8, u8)>,
@@ -68,15 +68,15 @@ struct Case {
 
 const P: Actor = Actor::Key(osis_base::KeyActorId([99; 32]));
 
-/// A role commit: a key of `x` and what it supersedes, or seals added there; the removal of P.
+/// A role commit: a key of `x` and what it supersedes, or seals added there; the revoke of P.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 struct Commit {
     x: u8,
     by: usize,
     made: Option<(u64, BTreeSet<KeyId>)>,
     seals: Vec<Seal>,
-    removes: bool,
-    /// Made by a writer that held the removal, or over an actor's key so made.
+    revokes: bool,
+    /// Made by a writer that held the revoke, or over an actor's key so made.
     safe: bool,
 }
 
@@ -139,7 +139,7 @@ impl Case {
         }
     }
     fn gone(s: &State, knows: u32) -> bool {
-        s.known(knows).any(|(_, c)| c.removes)
+        s.known(knows).any(|(_, c)| c.revokes)
     }
 
     /// Whom rotating `x` would seal to, under the case's rule: each choice it leaves.
@@ -164,16 +164,16 @@ impl Case {
         }
         out
     }
-    fn rotate(&self, s: &State, node: usize, x: u8, removes: bool) -> Vec<State> {
+    fn rotate(&self, s: &State, node: usize, x: u8, revokes: bool) -> Vec<State> {
         let w = self.world(s, s.knows[node]);
-        let gone = removes || Self::gone(s, s.knows[node]);
+        let gone = revokes || Self::gone(s, s.knows[node]);
         let p = plan(&w, &tid(x), &self.readers(x, gone), false);
         let made_safe = |k: &KeyId| s.commits[usize::from(k.0[0])].safe;
         let safe = x == self.on && gone || self.reads.iter().filter(|e| e.1 == x).any(|e| w[&tid(e.0)].current().iter().any(made_safe));
         let id = key(s.commits.len() as u8);
         self.planned(&w, x, gone).into_iter().map(|seals| {
             let seals = seals.into_iter().map(|(actor, to)| Seal { key: id, actor, to }).collect();
-            s.with(Commit { x, by: node, made: Some((p.n, p.supersedes.clone())), seals, removes, safe })
+            s.with(Commit { x, by: node, made: Some((p.n, p.supersedes.clone())), seals, revokes, safe })
         }).collect()
     }
     /// Whether a rotation of `x` is due at `node`, and the seals it owes there.
@@ -194,7 +194,7 @@ impl Case {
         if !rotations.is_empty() {
             return rotations;
         }
-        duties.into_iter().filter(|d| !d.1.1.is_empty()).map(|(x, (_, seals))| s.with(Commit { x, by: node, made: None, seals, removes: false, safe: false })).collect()
+        duties.into_iter().filter(|d| !d.1.1.is_empty()).map(|(x, (_, seals))| s.with(Commit { x, by: node, made: None, seals, revokes: false, safe: false })).collect()
     }
     /// `s` after a node's commit, and after all it owes then (`stops`).
     fn after(&self, s: State, node: usize) -> Vec<State> {
@@ -218,7 +218,7 @@ impl Case {
         let mut first = State { commits: Vec::new(), knows: vec![(1 << self.things) - 1; self.nodes.len()], spurious: 0, stopped: 0 };
         for x in 1..=self.things {
             let seals = self.readers(x, false).into_keys().map(|actor| Seal { key: key(x - 1), actor, to: actor.thing().map(|t| key(t.as_bytes()[0] - 1)).into_iter().collect() }).collect();
-            first.commits.push(Commit { x, by: usize::MAX, made: Some((1, BTreeSet::new())), seals, removes: false, safe: false });
+            first.commits.push(Commit { x, by: usize::MAX, made: Some((1, BTreeSet::new())), seals, revokes: false, safe: false });
         }
         walk(first, |s| self.step(s))
     }
@@ -231,19 +231,19 @@ impl Case {
         if (1..=self.things).any(|x| s.commits.iter().filter(|c| c.x == x && c.made.is_some()).count() >= self.most) {
             return Err("Bounded");
         }
-        let removed = Self::gone(s, all);
+        let revoked = Self::gone(s, all);
         let mut next = Vec::new();
         for (n, node) in self.nodes.iter().enumerate() {
             next.extend(self.owed(s, n));
             if s.spurious < self.spurious {
                 next.extend(node.writes.iter().flat_map(|x| self.rotate(s, n, *x, false)).map(|t| State { spurious: s.spurious + 1, ..t }));
             }
-            if !removed && node.writes.contains(&self.on) {
-                next.extend(if self.by_itself { vec![s.with(Commit { x: self.on, by: n, made: None, seals: Vec::new(), removes: true, safe: false })] } else { self.rotate(s, n, self.on, true) });
+            if !revoked && node.writes.contains(&self.on) {
+                next.extend(if self.by_itself { vec![s.with(Commit { x: self.on, by: n, made: None, seals: Vec::new(), revokes: true, safe: false })] } else { self.rotate(s, n, self.on, true) });
             }
             next = next.into_iter().flat_map(|t| if t.commits.last().is_some_and(|c| c.by == n) { self.after(t, n) } else { vec![t] }).collect();
         }
-        if removed && s.knows.iter().all(|k| *k == all) && (0..self.nodes.len()).all(|n| self.owed(s, n).is_empty()) {
+        if revoked && s.knows.iter().all(|k| *k == all) && (0..self.nodes.len()).all(|n| self.owed(s, n).is_empty()) {
             let w = self.world(s, all);
             for x in 1..=self.things {
                 let keys = &w[&tid(x)];
@@ -293,10 +293,10 @@ fn ring_written_through() -> Case {
     Case { nodes: vec![node(), node()], stops: Some(1), spurious: 1, most: 12, unheard: true, ..ring() }
 }
 
-// spec/keys.md, Properties: at rest the removed party opens no current key, every reading actor has a seal
+// spec/keys.md, Properties: at rest the revoked party opens no current key, every reading actor has a seal
 // at each, and no thing rotates without end
 #[test]
-fn a_removal_settles_and_shuts_the_party_out() {
+fn a_revoke_settles_and_shuts_the_party_out() {
     for (name, case) in [
         ("chain", chain()),
         ("chain, by itself", Case { by_itself: true, ..chain() }),
@@ -336,7 +336,7 @@ enum ForkRule {
     CarryCounting,
 }
 
-/// The ends: A removes B, B removes A, and B leaves on its own side, which voids its removal.
+/// The ends: A revokes B, B revokes A, and B leaves on its own side, which voids its revoke.
 const ENDS: [u8; 3] = [101, 102, 103];
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -422,7 +422,7 @@ impl Fork {
         let open = self.opens(n);
         let roster = Roster { thing: &tid(1), readers: &readers, author_reads: &|_| true };
         due(&world, &roster, Some(&|k| open.contains(&k.0[0]))).is_some()
-            // the model's: a removal applied here that a current key was not made knowing
+            // the model's: a revoke applied here that a current key was not made knowing
             || rule == ForkRule::AllCount && world[&tid(1)].records.iter().filter(|(k, _)| world[&tid(1)].current().contains(k)).any(|(_, r)| reading.iter().any(|e| !r.commits.iter().flat_map(|c| self.log(n).ends(c).unwrap()).collect::<BTreeSet<_>>().contains(&commit(*e))))
     }
     /// What an entry made by `n` at a key resting on `at` may hold of its earlier keys.
@@ -510,7 +510,7 @@ fn fork(rule: ForkRule) -> Result<usize, &'static str> {
 }
 
 // spec/keys.md §1; Counts, §7 (FK_rule, FKC_any, FKC_carryall, FKC_carrycounts): through a fork and its
-// end nobody opens a write made where it is removed, the sides do not rotate against each other, and
+// end nobody opens a write made where it is revoked, the sides do not rotate against each other, and
 // what the third party wrote on the losing side is read after
 #[test]
 fn a_fork_keeps_its_sides_keys_apart() {
@@ -530,7 +530,7 @@ type Made = (u8, BTreeSet<KeyId>, Vec<(Actor, BTreeSet<KeyId>)>);
 #[derive(Clone, PartialEq, Eq, Hash, Default)]
 struct Hostile {
     keys: Vec<Made>,
-    removed: bool,
+    revoked: bool,
     signed: usize,
     rotated: [usize; 3],
 }
@@ -541,7 +541,7 @@ impl Hostile {
     fn readers(&self, x: u8) -> Readers {
         let mut r = Readers::from([(person(x), 0)]);
         r.extend((x > 1).then(|| (thing(x - 1), 0)));
-        r.extend((x == 1 && !self.removed).then_some((W, 0)));
+        r.extend((x == 1 && !self.revoked).then_some((W, 0)));
         r
     }
     fn world(&self) -> World {
@@ -590,7 +590,7 @@ impl Hostile {
                 if !keys.current().iter().all(|k| open.contains(k) && asked(k)) {
                     return Err("Live");
                 }
-                if self.removed && keys.current().iter().any(|k| self.opens(&W).contains(k)) {
+                if self.revoked && keys.current().iter().any(|k| self.opens(&W).contains(k)) {
                     return Err("Heal");
                 }
             }
@@ -599,8 +599,8 @@ impl Hostile {
             return Err("Work");
         }
         let mut next: Vec<Hostile> = due.into_iter().map(|x| self.made(x)).collect();
-        if !self.removed {
-            next.push(Hostile { removed: true, ..self.clone() }.made(1));
+        if !self.revoked {
+            next.push(Hostile { revoked: true, ..self.clone() }.made(1));
             for seals in [vec![(W, BTreeSet::new())], vec![(W, BTreeSet::new()), (person(1), BTreeSet::new())]].into_iter().filter(|_| self.signed < most) {
                 for supersedes in [BTreeSet::new(), w[&tid(1)].current()] {
                     let mut s = self.clone();
@@ -624,7 +624,7 @@ fn hostile(last: bool) -> Result<usize, &'static str> {
 }
 
 // spec/keys.md §4 Due (HR_rule, HRC_all): a hostile writer's records lock nobody out for longer than the
-// next honest rotation, cost one each, and its removal heals; not so where a writer rotates only once it
+// next honest rotation, cost one each, and its revoke heals; not so where a writer rotates only once it
 // opens no current key at all
 #[test]
 fn a_hostile_writers_keys_heal() {
@@ -713,8 +713,8 @@ impl Over {
         }
         for p in &both {
             let Some((_, _, by, _)) = &p.made else { continue };
-            let removed = BTreeSet::from([key(K0), key(if *by == 0 { KB } else { KA })]);
-            if p.seals.iter().any(|(_, a, to)| *by < 2 && *a == thing(M) && to.is_subset(&removed)) {
+            let revoked = BTreeSet::from([key(K0), key(if *by == 0 { KB } else { KA })]);
+            if p.seals.iter().any(|(_, a, to)| *by < 2 && *a == thing(M) && to.is_subset(&revoked)) {
                 return Err("NoOpen");
             }
         }
@@ -762,7 +762,7 @@ impl Over {
 }
 
 // spec/keys.md §1 Counts: things above a forked actor, at any height and in a ring, come to rest with a key
-// of their own on each side, which the party that side removed does not open; also where a node
+// of their own on each side, which the party that side revoked does not open; also where a node
 // never holds the other side's record, and where a writer valid on both sides adds seals to
 // either
 #[test]

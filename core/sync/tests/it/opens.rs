@@ -519,9 +519,9 @@ fn through_an_actor(held: bool) -> Nodes {
 
 // promise: own-proof-opens
 // §3: a member of an actor is served what the actor reads by the grant the server holds, and no more once it holds
-// its removal, at whatever moment, with no key made
+// its revoke, at whatever moment, with no key made
 #[test]
-fn a_member_is_served_until_its_removal_is_held() {
+fn a_member_is_served_until_its_revoke_is_held() {
     let mut w = through_an_actor(true);
     w.connect(1, 0);
     assert_eq!(w.both(0, 1), [Unit::thing(t(1)), Unit::permissions(t(9))]);
@@ -544,7 +544,7 @@ fn a_reconnect_serves_by_its_own_proofs() {
     w.connect(1, 0);
     assert!(w.shares(0, 1).contains_key(&Unit::thing(t(1))));
     assert!(matches!(w.nodes[0].moved[..], [Moved::Taken(..)]), "taken as it stood: {:?}", w.nodes[0].moved);
-    // it was removed from the actor while away
+    // it was revoked from the actor while away
     w.cut(0, 1);
     w.inside(&[0], t(9), t(1), 4, (a(1), None));
     w.nodes[0].moved.clear();
@@ -1144,7 +1144,7 @@ fn a_store_whose_role_ended_is_told_once_the_kept_unit_went() {
 }
 
 // §6 Show: a party refused by a peer behind its newer grant shows it, whoever holds what: they meet again. One
-// truly removed has nothing to show.
+// truly revoked has nothing to show.
 #[test]
 fn a_newer_grant_is_shown_to_who_refuses() {
     for lister in [0, 1] {
@@ -1179,7 +1179,7 @@ fn an_end_of_its_own_role_is_passed_on_before_it_forgets() {
     }
     let (c1, _) = w.connect(1, 2);
     w.connect(1, 0);
-    // node 1 learns it was removed, the others have not
+    // node 1 learns it was revoked, the others have not
     w.writes(&[1], t(1), 4, (a(1), None));
     assert!(!w.nodes[1].opens.passed_on(&t(1), commit(4)), "not before opens saw it");
     w.nodes[1].settle();
@@ -1209,7 +1209,7 @@ fn a_peer_is_waited_for_while_the_roster_gives_it_a_role() {
     assert!(waited(&w), "away, over a restart");
     w.writes(&[0], t(1), 3, (a(1), None));
     w.nodes[0].settle();
-    assert!(!waited(&w), "removed");
+    assert!(!waited(&w), "revoked");
 }
 
 // ---- §1 One connection per pair, §5 Records ----

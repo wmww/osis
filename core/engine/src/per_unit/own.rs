@@ -24,11 +24,11 @@ pub(crate) struct Scope {
 /// Cursors over the (unit, own commit) pairs that come (`Feed`) and go (`Removals`).
 pub type OwnFeed = (Feed<(Unit, CommitId)>, Removals<(Unit, CommitId)>);
 
-/// The commits held and the self-removals waiting, each from now on.
+/// The commits held and the self-revokes waiting, each from now on.
 type Feeds = (Feed<CommitId>, Feed<CommitId>);
 
 /// The own commits of each unit asked (`own_commits`). Bounded by the candidates: an own
-/// commit on a thing of a followed unit's sync unit, or a self-removal waiting; a unit read
+/// commit on a thing of a followed unit's sync unit, or a self-revoke waiting; a unit read
 /// here no more takes its rows with it.
 #[derive(Clone)]
 pub(crate) struct OwnCommits {
@@ -38,7 +38,7 @@ pub(crate) struct OwnCommits {
     pairs: Effects<(Unit, CommitId), bool>,
     /// The candidates of each followed unit, and the scope they were found in.
     candidates: BTreeMap<Unit, (Option<Scope>, BTreeSet<CommitId>)>,
-    /// Commits held and self-removals waiting from now on; `None` until the first follow.
+    /// Commits held and self-revokes waiting from now on; `None` until the first follow.
     feeds: Option<Feeds>,
     /// The rows: each followed unit with each of its own commits.
     rows: StampedSet<(Unit, CommitId)>,
@@ -100,7 +100,7 @@ impl Engine {
     }
 
     /// Whether `c` is an own commit with an entry under `s` (spec/sync-status.md §2): written here, or a
-    /// self-removal sync waits on, a sibling node's among them.
+    /// self-revoke sync waits on, a sibling node's among them.
     fn own_under(&mut self, s: &Unit, c: &CommitId) -> Result<bool> {
         let own = self.core.ix.held_wait.contains(c) || self.core.ix.commits.get(c).is_some_and(|m| m.origin == crate::events::Origin::Local);
         Ok(own && !self.unit_bodies(s, c)?.is_empty())
@@ -145,7 +145,7 @@ impl Engine {
                 o.want(s, c);
             }
         }
-        // commits held and removals waiting since: candidates of each unit whose sync unit
+        // commits held and revokes waiting since: candidates of each unit whose sync unit
         // holds one of their things
         let (held, waits) = o.feeds.as_mut().map(|(h, w)| (h.added(), w.added())).unwrap_or_default();
         if !held.is_empty() || !waits.is_empty() {
@@ -183,7 +183,7 @@ impl Engine {
         Ok(())
     }
 
-    /// This node's commits and the own self-removals sync waits on with a body under `s`
+    /// This node's commits and the own self-revokes sync waits on with a body under `s`
     /// (spec/sync-status.md §2, `own_under`): its pairs, followed from its first ask, moved by
     /// `follow_own` (here and at `Engine::follow`).
     pub fn own_commits(&mut self, s: &Unit) -> Result<Arc<BTreeSet<CommitId>>> {

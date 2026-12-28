@@ -58,7 +58,7 @@ fn a_link_text_never_moves_another_things_unit() {
 }
 
 // spec/links.md §2 (Redeem: the link has ended, and the redeemer stops there, when a held
-// role history shows L's grant removed): a link ended before it is redeemed answers `Never`
+// role history shows L's grant revoked): a link ended before it is redeemed answers `Never`
 // and keeps nothing.
 #[test]
 fn an_ended_link_is_not_redeemed() {
@@ -71,7 +71,7 @@ fn an_ended_link_is_not_redeemed() {
 }
 
 // spec/links.md §3 (joiner's leave): a node of the joining account writes its leave of K
-// once it holds K's grant on the link's target removed: node 0 takes K off its profile; node 1's
+// once it holds K's grant on the link's target revoked: node 0 takes K off its profile; node 1's
 // account leaves K, at node 1 and at node 0.
 #[test]
 fn a_joiner_leaves_k_once_k_left_the_target() {
@@ -90,7 +90,7 @@ fn a_joiner_leaves_k_once_k_left_the_target() {
 // spec/links.md §3 (Joiner's leave): the held role history read as it shows K's grant on the
 // target now: node 0, cut off from node 1, takes K off its profile and grants it again; once
 // healed node 1 holds K's grant alive and its account stays in K (a hostile ordering of the
-// removal and the re-grant removes no live join).
+// revoke and the re-grant revokes no live join).
 #[test]
 fn a_joiner_stays_when_k_was_granted_again_before_it_heard() {
     let (mut w, link) = redeemed();
@@ -447,7 +447,7 @@ fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread() {
 
 // spec/links.md §4 (Sharer's revoke: once the link's end date has come, after a complete pass of K's units), §2 (The
 // link has ended): with nothing else moving, node 0 ends its link at its end date (the memo clock's wake), and node 1,
-// the joiner, stays and holds the removal. Node 2, redeeming it cut off from both, stops at that date by its own clock.
+// the joiner, stays and holds the revoke. Node 2, redeeming it cut off from both, stops at that date by its own clock.
 #[test]
 fn a_link_ends_at_its_end_date() {
     let mut w = three_nodes();
@@ -476,14 +476,14 @@ fn a_link_ends_at_its_end_date() {
     for i in [0, 1] {
         assert!(w.engine(i).roster(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "node {i}: the joiner stays");
         let tl = w.engine(i).core.timelines().get(&link.k).cloned().unwrap();
-        assert!(tl.edges_at(None).get(&osis_base::Actor::Key(l), &link.k).is_none(), "node {i}: L removed");
+        assert!(tl.edges_at(None).get(&osis_base::Actor::Key(l), &link.k).is_none(), "node {i}: L revoked");
     }
 }
 
-/// The race flipped by the sharer's removal (spec/links.md §1 Single use, §4 Sharer's removal;
+/// The race flipped by the sharer's revoke (spec/links.md §1 Single use, §4 Sharer's revoke;
 /// spec/validity.md §1): node 0 has a sibling node 3, which holds the link and goes off. Node 2 redeems node 0's
 /// single-use link first, cut off from node 0; node 1 later, its join reaching node 0. Node 0
-/// owes the removal but waits for a complete pass of K's unit, which waits for node 3 (a peer
+/// owes the revoke but waits for a complete pass of K's unit, which waits for node 3 (a peer
 /// whose record holds it) up to `PASS_WAIT_MS`. Meanwhile node 1, cut off from node 0, hears node
 /// 2's join and loses by its view. At the wait's end node 0, holding node 1's join alone,
 /// ends the link by its duty (sync's `Life`): its frontier drops node 2's. Then every node but node 3
@@ -499,7 +499,7 @@ fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
     let mut w = three_nodes();
     w.ears.log.raced = true;
     // node 2 may be told stranded on K and the target (spec/sync-status.md §4) while node 0 is cut off; node 1
-    // loses both by its own view until the removal, and node 2 by it
+    // loses both by its own view until the revoke, and node 2 by it
     w.expect_lost(1);
     w.expect_lost(2);
     w.expect_stranded(2);
@@ -544,7 +544,7 @@ fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
 
 // spec/links.md §1 (Single use), §2 (First contact), spec/validity.md §1, spec/keys.md §12 (Lost): the
 // flipped race's winner, which dropped K's keys and units, its grant void, kept the
-// link's peers, so the removal reaches it; it holds its grant, fetches what it dropped and
+// link's peers, so the revoke reaches it; it holds its grant, fetches what it dropped and
 // reads K again (`race_flipped`).
 #[test]
 fn a_single_use_race_flipped_by_the_sharer_reads_again() {
@@ -565,7 +565,7 @@ fn a_single_use_race_flipped_by_the_sharer_reads_again() {
 }
 
 // spec/links.md §1 (Single use), spec/sync-opens.md §6: the flipped race's loser is told the
-// removal that drops its join (`race_flipped`), and acts through K no more.
+// revoke that drops its join (`race_flipped`), and acts through K no more.
 #[test]
 fn a_single_use_race_flipped_by_the_sharer_reaches_its_loser() {
     let (mut w, link, a1, a2) = race_flipped();

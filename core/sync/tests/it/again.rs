@@ -130,9 +130,9 @@ fn a_body_expiring_within_max_drift_is_not_logged_again() {
 
 // spec/sync-judgement.md §5 (a restart is no change of ground; Once the head moves): node 0 logged its write again once
 // past node 1's delete, node 1 deleted that too, and node 0 restarted: the restart allows nothing,
-// and a reader removed afterwards (a role commit on the thing) allows one more per change of ground.
+// and a reader revoked afterwards (a role commit on the thing) allows one more per change of ground.
 #[test]
-fn a_removal_after_a_restart_logs_again_once_more() {
+fn a_revoke_after_a_restart_logs_again_once_more() {
     let (mut w, t, s, c) = setup();
     let x = grant_reader(&mut w, t);
     w.run();

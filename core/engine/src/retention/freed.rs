@@ -314,7 +314,7 @@ fn walk(tx: &mut Tx<'_>, mut f: Freed) -> Result<()> {
 }
 
 /// The forgotten parts of things this node lost read access to (`retention::forget`): their
-/// freed sets go (a party removed cannot delete), and of the pieces `roots` reach through held
+/// freed sets go (a party revoked cannot delete), and of the pieces `roots` reach through held
 /// node blobs, those no remaining source of their thing reaches and that are pieces of it by their
 /// link (`piece_of`) are this node's to drop. The blobs to release.
 /// `aspects`, `parts`: those forgotten, sources no more though still indexed meanwhile.

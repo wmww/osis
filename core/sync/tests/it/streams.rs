@@ -3107,10 +3107,10 @@ fn a_stamp_refused_is_taken_once_the_roster_gives_write() {
 }
 
 // Roles first: what a source shows of the roster is here before a stamp is judged, so one of a writer whose
-// removal the source holds is never taken, whichever the source logged first, listed or pushed, by one page or
+// revoke the source holds is never taken, whichever the source logged first, listed or pushed, by one page or
 // many. Taken once, a stamp stays good.
 #[test]
-fn a_removed_writers_stamp_is_taken_by_no_store_shown_the_removal() {
+fn a_revoked_writers_stamp_is_taken_by_no_store_shown_the_revoke() {
     for case in 0..32 {
         let [role_first, pushed, pages, inline, role_inline] = [1, 2, 4, 8, 16].map(|b| case & b != 0);
         let (mut p, k) = Pair::kept();

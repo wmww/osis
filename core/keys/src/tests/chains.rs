@@ -74,7 +74,7 @@ fn written_at(k: &Keys, s: &Secrets) -> BTreeSet<KeyId> {
     k.records.keys().chain(s.seals.keys().map(|b| &b.key)).chain(s.history.keys()).copied().collect()
 }
 
-// spec/keys.md §9; Growth: after any run of rotations, grants with and without history, and removals,
+// spec/keys.md §9; Growth: after any run of rotations, grants with and without history, and revokes,
 // every reader opens, from the kept keys alone, exactly the keys made under a floor of its own or above,
 // and nothing kept but the tips carries anything
 proptest! {
@@ -82,7 +82,7 @@ proptest! {
     fn the_kept_keys_give_all_a_reader_may_read(steps in proptest::collection::vec((0u8..4, 1u8..8), 1..14)) {
         let mut s = Scene::new();
         let mut readers = Readers::from([(Actor::Key(person(0).id()), 0)]);
-        // granted once each: one removed and granted again opens what it did before
+        // granted once each: one revoked and granted again opens what it did before
         let mut granted_once = readers.keys().copied().collect::<BTreeSet<_>>();
         // per key made: its floor
         let mut made = vec![(s.rotate(X, &readers, false), 0)];

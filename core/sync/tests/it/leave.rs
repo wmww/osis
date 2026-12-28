@@ -32,8 +32,8 @@ struct Fake {
     stored: BTreeSet<Unit>,
     /// Units with no source now.
     unsourced: StampedSet<Unit>,
-    /// Units an own self-removal waiting for sync has a body under.
-    removals: StampedSet<Unit>,
+    /// Units an own self-revoke waiting for sync has a body under.
+    revokes: StampedSet<Unit>,
     /// What left the node closure, with the units that held it.
     left: Stamped<Tid, BTreeSet<Unit>>,
     /// The passes begun so far, and per unit the place of its last pass over its sources.
@@ -77,8 +77,8 @@ impl Ground for Fake {
     fn place(&mut self) -> u64 {
         self.clock
     }
-    fn removal_waits(&mut self, s: &Unit) -> bool {
-        self.removals.contains(s)
+    fn revoke_waits(&mut self, s: &Unit) -> bool {
+        self.revokes.contains(s)
     }
     fn passed_on(&mut self, t: &Tid) -> bool {
         !self.untold.contains(t)
@@ -178,17 +178,17 @@ fn a_left_thing_goes_after_a_pass_begun_since() {
 }
 
 // spec/sync-set.md §3 (Release), spec/keys.md §12: a thing that left is not released while an own
-// self-removal waits under a unit that carried it, nor while a peer sharing it was not told what ended
+// self-revoke waits under a unit that carried it, nor while a peer sharing it was not told what ended
 // this node's role, with no source there either.
 #[test]
 fn a_left_thing_waits_until_its_end_is_out() {
     let (mut g, mut l) = settled();
     g.unsourced.insert(read(1));
-    g.removals.insert(read(1));
+    g.revokes.insert(read(1));
     g.untold.insert(tid(1));
     g.left.insert(tid(1), [read(1)].into());
     settle(&mut l, &mut g);
-    g.removals.remove(&read(1));
+    g.revokes.remove(&read(1));
     settle(&mut l, &mut g);
     assert!(g.released.is_empty() && g.shredded.is_empty(), "a peer was not told");
     g.untold.remove(&tid(1));
@@ -266,7 +266,7 @@ fn a_wanted_unit_goes_at_once() {
 }
 
 // spec/keys.md §12: what read lost leaves goes only after a pass begun since, and once every peer
-// sharing the thing was told the end of this node's role; one ended by an own self-removal not out is
+// sharing the thing was told the end of this node's role; one ended by an own self-revoke not out is
 // not acted on at all.
 #[test]
 fn a_loss_is_acted_on_after_a_pass_and_once_passed_on() {
@@ -285,7 +285,7 @@ fn a_loss_is_acted_on_after_a_pass_and_once_passed_on() {
     assert_eq!(g.dropped, vec![tid(1)]);
     g.lost.insert(tid(2), Lost::Ended);
     settle(&mut l, &mut g);
-    assert_eq!(g.dropped, vec![tid(1), tid(2)], "the self-removal out, none to hear it from");
+    assert_eq!(g.dropped, vec![tid(1), tid(2)], "the self-revoke out, none to hear it from");
 }
 
 // spec/sync-set.md §3 (Stopping): at a start, a unit whose rows the store holds outside the sync set

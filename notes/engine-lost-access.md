@@ -14,4 +14,4 @@ Rules: spec/keys.md §12, §13. Code: `keys/lost.rs`, `retention/forget.rs`; whe
 Which ways keep a copy is the least set over ended grants that say retain, so copies cannot keep each other alive. A copy keeps its content and loses its keys: no sync, no write, no later part. Who reads it through the API: notes/client-port.md §3.
 
 ## Self-revokes
-`Engine::removal_done` says one is out (notes/sync-status.md), and the thing drops if nothing else keeps it. There is no time limit: a peer that never takes the revoke keeps it waiting. Rejected: a refusal, or a new key without the leaver, as the sign (a hostile peer gives either for free); dropping in the revoke's own transaction (it still has to be given to somebody).
+`Engine::revoke_done` says one is out (notes/sync-status.md), and the thing drops if nothing else keeps it. There is no time limit: a peer that never takes the revoke keeps it waiting. Rejected: a refusal, or a new key without the leaver, as the sign (a hostile peer gives either for free); dropping in the revoke's own transaction (it still has to be given to somebody).

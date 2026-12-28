@@ -96,7 +96,7 @@ impl State {
     /// Whether part `ai` on aspect `ak` of `t` of commit `c` may be encrypted afresh under a key of
     /// floor `floor` (spec/keys.md §10 Passing on).
     /// Invariant: an actor granted without history opens no commit from before its grant, and one a
-    /// side of a fork removed is handed nothing written under that side's keys.
+    /// side of a fork revoked is handed nothing written under that side's keys.
     pub(crate) fn passes_on(&self, c: &CommitId, ai: usize, t: &Tid, ak: &str, floor: u64) -> bool {
         !is_content(ak) || (floor == 0 || self.part_floor(c, ai, t) >= floor) && !self.waits_for_side(c, ai, t)
     }

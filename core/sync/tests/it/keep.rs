@@ -1,12 +1,12 @@
-//! Keeping S in a blind store end to end, in a world of product nodes: what a removed holder is served and drops,
+//! Keeping S in a blind store end to end, in a world of product nodes: what a revoked holder is served and drops,
 //! what a blind store serves a reader, and what waits for a clock.
 
 use crate::harness::World;
 use osis_engine::sync::Holding;
 
-// spec/sync-opens.md §6 Telling: as above, node 2 never having met node 1 before the removal.
+// spec/sync-opens.md §6 Telling: as above, node 2 never having met node 1 before the revoke.
 #[test]
-fn a_reader_moves_a_removed_store_it_never_showed_its_step() {
+fn a_reader_moves_a_revoked_store_it_never_showed_its_step() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, world_of};
     let mut w = world_of(0, 3, 3);
@@ -19,13 +19,13 @@ fn a_reader_moves_a_removed_store_it_never_showed_its_step() {
     assert_eq!(w.store(1).holding(&s), Some(Holding::Kept));
     assert!(!w.store(1).entries(&s).unwrap().is_empty(), "node 1 keeps S");
     w.partition(0, 1);
-    crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run]);
+    crate::harness::play(&mut w, &[Revoke(0, 0, Holder::Node(1)), Run]);
     w.rejoin(1, 2);
     crate::harness::play(&mut w, &[Run]);
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
 }
 
-// spec/sync-opens.md §6 Telling: node 0 lowers node 1 from write to sync and removes it at once, while node 1 is
+// spec/sync-opens.md §6 Telling: node 0 lowers node 1 from write to sync and revokes it at once, while node 1 is
 // still a reader source there: node 1 drops its copy.
 #[test]
 fn a_reader_moves_a_store_departed_before_it_kept_s_in_a_blind_store() {
@@ -36,7 +36,7 @@ fn a_reader_moves_a_store_departed_before_it_kept_s_in_a_blind_store() {
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Run]);
     let t = w.history.things[0].0;
     let s = osis_blob::Unit::kept(t);
-    crate::harness::play(&mut w, &[Lower(0, 0, Holder::Node(1), Gives::Syncs), Remove(0, 0, Holder::Node(1)), Run]);
+    crate::harness::play(&mut w, &[Lower(0, 0, Holder::Node(1), Gives::Syncs), Revoke(0, 0, Holder::Node(1)), Run]);
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "node 1 stopped: {} entries kept", w.store(1).entries(&s).unwrap().len());
 }
 
@@ -118,11 +118,11 @@ fn a_reader_served_by_a_blind_store_alone_judges_a_closure_things_other_writers(
     assert_eq!(crate::harness::history::reads(w.engine(2), &d).value, want, "node 2 reads node 4's write by T's kept unit");
 }
 
-// spec/sync-opens.md §3 Roles: nodes 1 and 2 keep t in a blind store. Node 2, cut off, is removed; node 0 writes
+// spec/sync-opens.md §3 Roles: nodes 1 and 2 keep t in a blind store. Node 2, cut off, is revoked; node 0 writes
 // t, then rotates it again. Node 2 comes back and meets node 1 alone: it is never served the write, learns its
-// removal and drops its copy.
+// revoke and drops its copy.
 #[test]
-fn a_blind_store_serves_a_removed_holder_its_removal_alone() {
+fn a_blind_store_serves_a_revoked_holder_its_revoke_alone() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, world_of};
     let mut w = world_of(0, 3, 3);
@@ -136,7 +136,7 @@ fn a_blind_store_serves_a_removed_holder_its_removal_alone() {
     }
     w.partition(0, 2);
     w.partition(1, 2);
-    crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(2)), Run]);
+    crate::harness::play(&mut w, &[Revoke(0, 0, Holder::Node(2)), Run]);
     let c = w.set_value(0, t, "after").unwrap();
     w.run();
     let after: Vec<_> = w.engine(0).commit_blobs(&c).unwrap().iter().copied().filter(|b| w.store(1).entry(&s, b).unwrap().is_some()).collect();
@@ -147,10 +147,10 @@ fn a_blind_store_serves_a_removed_holder_its_removal_alone() {
     let until = w.now().0 + 60_000;
     while w.now().0 < until && w.step_or_wake() {
         let held: Vec<_> = w.store(2).entries(&s).unwrap_or_default().into_iter().map(|e| e.blob).filter(|b| after.contains(b)).collect();
-        assert!(held.is_empty(), "node 2 was served what was written after its removal: {held:?}");
+        assert!(held.is_empty(), "node 2 was served what was written after its revoke: {held:?}");
     }
     let account = w.node(2).account.unwrap();
-    assert!(!w.engine(2).roster(&t).contains_key(&osis_base::Actor::Thing(account)), "node 2 knows its removal");
+    assert!(!w.engine(2).roster(&t).contains_key(&osis_base::Actor::Thing(account)), "node 2 knows its revoke");
     assert!(w.store(2).entries(&s).unwrap_or_default().is_empty(), "node 2 dropped its copy");
 }
 

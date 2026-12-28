@@ -27,10 +27,10 @@ fn a_bad_part_goes_alone() {
 // expires as any other.
 #[test]
 fn a_value_of_several_blobs_is_as_any_other() {
-    let unseen = play(&[A.fills("first"), apart(B), B.writes_page(3, "unseen"), B.fills("rogue"), A.removes(B), meet(), C.writes_page(5, "last")]);
+    let unseen = play(&[A.fills("first"), apart(B), B.writes_page(3, "unseen"), B.fills("rogue"), A.revokes(B), meet(), C.writes_page(5, "last")]);
     assert!(unseen.paged());
     check(&unseen, |n| assert_eq!((n.page(3), n.page(5)), (Some("first".into()), Some("last".into()))));
-    let nested = play(&[apart(A), A.removes(B), B.fills("rogue"), C.writes_page(5, "inside"), C.snapshots(), B.fills("late"), meet()]);
+    let nested = play(&[apart(A), A.revokes(B), B.fills("rogue"), C.writes_page(5, "inside"), C.snapshots(), B.fills("late"), meet()]);
     check(&nested, |n| assert_eq!((n.page(3), n.page(5)), (Some("rogue".into()), Some("inside".into()))));
     let copied = play(&[A.fills("first"), B.writes_page(3, "true"), C.snapshots(), C.misquotes("true", B.writes_page(3, "forgery"))]);
     check(&copied, |n| assert_eq!((n.page(3), n.page(5)), (Some("forgery".into()), Some("first".into()))));

@@ -60,17 +60,17 @@ fn a_close_is_final() {
 
 // spec: spec/validity.md §1.1 (Rests on)
 #[test]
-fn a_close_falls_with_its_authors_removal_unless_listed() {
+fn a_close_falls_with_its_authors_revoke_unless_listed() {
     let mut w = World::new(&records());
     w.grant(P1, 1, &[], G1, P2, Role::Admin, &[]);
     w.grant(P1, 1, &[], G1, P3, Role::Write, &[]);
     w.grant(P3, 1, &[], A1, G1, Role::Write, &[]);
     let close = w.push(P2, 5, &[], G1, Kind::Close);
-    let removal = w.grant(P1, 6, &[], G1, P2, Role::None, &[]);
+    let revoke = w.grant(P1, 6, &[], G1, P2, Role::None, &[]);
     let c = w.content(P3, 7, &[G1], A1);
     let rd = read(&w, &Rules::spec());
     assert!(!rd.applied.contains(&close) && rd.valid.contains(&c));
-    w.edit(removal, |k| k.listing(Set::from([close])));
+    w.edit(revoke, |k| k.listing(Set::from([close])));
     let rd = read(&w, &Rules::spec());
     assert!(rd.applied.contains(&close) && !rd.valid.contains(&c));
 }
@@ -82,10 +82,10 @@ fn a_backdated_write_through_a_closed_holder_stands_until_the_targets_admin_cuts
     w.push(P1, 5, &[], G1, Kind::Close);
     let backdated = w.content(P2, 4, &[G1], A1);
     assert!(read(&w, &Rules::spec()).valid.contains(&backdated));
-    let removal = w.grant(P3, 8, &[], A1, G1, Role::None, &[]);
+    let revoke = w.grant(P3, 8, &[], A1, G1, Role::None, &[]);
     let rd = read(&w, &Rules::spec());
     assert!(!rd.valid.contains(&backdated));
-    w.edit(removal, |k| k.listing(Set::from([backdated])));
+    w.edit(revoke, |k| k.listing(Set::from([backdated])));
     assert!(read(&w, &Rules::spec()).valid.contains(&backdated));
 }
 
@@ -129,7 +129,7 @@ fn close_worlds_hold_plain() {
     let st = close_run_from(0, 3_000, &Rules::spec());
     st.print("paths-close");
     assert_eq!(st.failures, 0, "{:?}", st.fail.first());
-    assert!(st.get("closes fallen") > 0 && st.get("as self-removals") > 0 && st.get("re-grants after close") > 0);
+    assert!(st.get("closes fallen") > 0 && st.get("as self-revokes") > 0 && st.get("re-grants after close") > 0);
 }
 
 // spec: spec/permissions.md §1.5 Close (the search, the gate's size)
