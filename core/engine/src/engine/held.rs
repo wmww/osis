@@ -534,14 +534,18 @@ impl Perms {
         keys.iter().for_each(|f| self.stamps.keys.wrote(f, true));
         // what was refused for its author's keys is wanted again (`apply::lacking`)
         keys.iter().for_each(|f| self.stamps.could.wrote_added(&(*f, *f), true, true));
-        // (content alone moves nothing that pends)
-        self.sides_moved(acts || !on.is_empty() || !keys.is_empty() || !c.could.is_empty() || !c.named.is_empty());
+        // Invariant: content alone moves no side of a fork, or each delivery would judge everything again for as long as one stands
+        let roles = acts || !on.is_empty() || !keys.is_empty() || !c.could.is_empty() || !c.named.is_empty();
+        if roles {
+            self.sides_moved(true);
+        }
     }
 
-    /// What may be on some side moved: what is pending is worked out again where role commits (`roles`) did.
-    fn sides_moved(&mut self, roles: bool) {
-        let (pending, hides) = if roles { (Arc::new(self.of.pending()), !self.of.hidden().is_empty()) } else { (self.pending.clone(), self.hides) };
-        if *pending != *self.pending || self.of.unsettled() || hides || self.hides {
+    /// Works out what is pending again, and whether a role commit is hidden; `moved`: what may be on some side may read otherwise
+    /// besides.
+    fn sides_moved(&mut self, moved: bool) {
+        let (pending, hides) = (Arc::new(self.of.pending()), !self.of.hidden().is_empty());
+        if *pending != *self.pending || hides != self.hides || moved && (self.of.unsettled() || hides) {
             self.stamps.sides.wrote(&(), true);
         }
         (self.pending, self.hides) = (pending, hides);
@@ -562,10 +566,11 @@ impl Perms {
     pub(crate) fn change(&mut self, f: impl FnOnce(&mut Perm) -> Changed) -> Changed {
         self.changes += 1;
         let c = f(&mut self.of);
-        if c != Changed::default() {
+        let moved = c != Changed::default();
+        if moved {
             self.stamps.all().into_iter().for_each(Stamps::wrote_all);
         }
-        self.sides_moved(true);
+        self.sides_moved(moved);
         c
     }
 
