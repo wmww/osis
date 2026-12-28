@@ -3,15 +3,15 @@
 
 mod actors;
 mod common;
-// (not on actors yet) mod compaction;
-// (not on actors yet) mod counts;
-// (not on actors yet) mod covered;
-// (not on actors yet) mod faults;
-// (not on actors yet) mod history;
+mod compaction;
+mod counts;
+mod covered;
+mod faults;
+mod history;
 // (not on actors yet) mod keys;
-// (not on actors yet) mod pages;
-// (not on actors yet) mod refusals;
-// (not on actors yet) mod values;
+mod pages;
+mod refusals;
+mod values;
 // (not on actors yet) mod waits;
 
 /// Test binaries only (notes/architecture.md §5, `mimalloc`).

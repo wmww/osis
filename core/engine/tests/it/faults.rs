@@ -38,6 +38,8 @@ struct Sweep {
     x: Tid,
     m: Tid,
     y: Tid,
+    /// The actors of `m` and `y`.
+    actors: [Tid; 2],
     /// What each commit of 0, 1 and 2 was when made, oldest first.
     made: Vec<Package>,
     how: How,
@@ -104,10 +106,15 @@ impl Sweep {
         let e = &mut nodes[0].engine;
         let [m, t, x, y] = [true, false, false, true].map(|actor| {
             let mut b = Mutation::new();
-            let t = if actor { e.new_actor_in(&mut b, who[0]) } else { e.new_thing(&mut b, who[0]) };
+            let t = e.new_thing(&mut b, who[0]);
             e.commit(b).unwrap();
+            if actor {
+                e.make_actor(&t).unwrap();
+            }
             t
         });
+        let of = |a: &Tid| *e.actors_of(a).first().unwrap();
+        let actors = [of(&m), of(&y)];
         for p in &mut nodes[1..] {
             for s in [t, x] {
                 p.engine.hold(Strong(s)).unwrap();
@@ -117,13 +124,13 @@ impl Sweep {
             nodes[i].engine.hold(Strong(m)).unwrap();
         }
         nodes[3].engine.hold(Strong(y)).unwrap();
-        let mut w = Sweep { nodes, t, x, m, y, made: Vec::new(), how: How::Nothing, kinds: BTreeSet::new() };
+        let mut w = Sweep { nodes, t, x, m, y, actors, made: Vec::new(), how: How::Nothing, kinds: BTreeSet::new() };
         for (on, to, role) in [(m, 1, Role::Admin), (m, 2, Role::Read), (t, 1, Role::Admin), (t, 2, Role::Write), (t, 3, Role::Write), (x, 1, Role::Admin), (y, 3, Role::Write)] {
             w.nodes[0].engine.grant(&on, who[to], &grant(role)).unwrap();
             w.advance(1_000);
         }
         for on in [t, x, y] {
-            w.nodes[0].engine.grant(&on, m, &grant(Role::Read)).unwrap();
+            w.nodes[0].engine.grant(&on, actors[0], &grant(Role::Read)).unwrap();
             w.advance(1_000);
         }
         let mut b = Mutation::new();
@@ -140,7 +147,8 @@ impl Sweep {
 
     /// Notes what the nodes wrote on the things.
     fn note(&mut self) -> Vec<Package> {
-        let things = [self.t, self.x, self.m, self.y];
+        let [f, g] = self.actors;
+        let things = [self.t, self.x, self.m, self.y, f, g];
         let mut new = Vec::new();
         for p in &mut self.nodes {
             let ids: Vec<CommitId> = p.engine.commit_ids().into_iter().filter(|c| !self.made.iter().chain(&new).any(|x: &Package| x.id == *c)).collect();

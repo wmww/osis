@@ -100,10 +100,19 @@ fn sharing(writers: usize, actor: bool, keep: bool) -> (Vec<Peer>, Tid) {
     (nodes, t)
 }
 
+/// The actor of `a`.
+fn actor_of(p: &Peer, a: Tid) -> Tid {
+    *p.engine.actors_of(&a).first().unwrap()
+}
+
+/// A thing minted with `admin`, given an actor where `actor`.
 fn minted(p: &mut Peer, admin: Tid, actor: bool) -> Tid {
     let mut m = Mutation::new();
-    let t = if actor { p.engine.new_actor_in(&mut m, admin) } else { p.engine.new_thing(&mut m, admin) };
+    let t = p.engine.new_thing(&mut m, admin);
     p.commit(m).unwrap();
+    if actor {
+        p.engine.make_actor(&t).unwrap();
+    }
     t
 }
 
@@ -322,9 +331,11 @@ fn many_actors_on_one_thing() {
         let p = &mut nodes[0];
         for _ in 0..n {
             let a = minted(p, me, true);
+            let a = actor_of(p, a);
             p.engine.grant(&t, a, &grant(Role::Read)).unwrap();
         }
         let a = minted(p, me, true);
+        let a = actor_of(p, a);
         // a role change reads the thing's role commits
         let (_, granted) = measured(p, |p| drop(p.engine.grant(&t, a, &grant(Role::Read)).unwrap()));
         add(p, t, "first");
@@ -344,14 +355,15 @@ fn an_account_of_many_things() {
         let (mut nodes, a) = sharing(1, true, false);
         let (who, rec) = (nodes[2].engine.tid(), shown(&mut nodes[2]));
         let p = &mut nodes[0];
+        let f = actor_of(p, a);
         for i in 0..n {
-            let t = minted(p, a, false);
+            let t = minted(p, f, false);
             op(p, t, &REG, vec![], Op::Set(s(&long(i))));
         }
         let mut out = Vec::new();
         let mut go = |what, grows, f: &mut dyn FnMut(&mut Peer)| out.push((what, grows, measured(p, f).1));
         let mut t = None;
-        go("a thing more", Flat, &mut |p| t = Some(minted(p, a, false)));
+        go("a thing more", Flat, &mut |p| t = Some(minted(p, f, false)));
         let t = t.unwrap();
         go("a write in it", Flat, &mut |p| _ = op(p, t, &REG, vec![], Op::Set(s("new"))));
         // how each thing is held is judged again (issues/plain-class-per-thing.md), nothing written
