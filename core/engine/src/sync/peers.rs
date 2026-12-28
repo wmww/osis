@@ -180,10 +180,11 @@ impl State {
         let gave = self.ix.held.grants_on(t).flat_map(|c| c.ops.iter().filter(|(_, o)| o.actor == *a && o.value.is_some()).map(|(i, _)| osis_perm::WriteId(c.id, *i)));
         let ts = |c: &CommitId| self.ix.commits.get(c).map(|m| m.header.ts);
         let from = gave.filter(|w| perm.applies(w) == Some(true) || perm.cut_by(w).is_some()).filter_map(|w| ts(&w.0)).min();
+        // a thing's record gives its first admin a role by no write
+        let minted = self.created(t).is_some_and(|r| r.origin == osis_base::Origin::MintedWith(*a)).then_some(Ts::ZERO);
         match self.read_role(t, a) {
-            // (a thing's record gives its first admin a role by no write)
-            Some(_) => Some((from.unwrap_or(Ts::ZERO), Ts::MAX)),
-            None => Some((from?, self.ends_of(t, a).iter().filter_map(ts).max()?)),
+            Some(_) => Some((minted.or(from).unwrap_or(Ts::ZERO), Ts::MAX)),
+            None => Some((minted.or(from)?, self.ends_of(t, a).iter().filter_map(ts).max()?)),
         }
     }
 

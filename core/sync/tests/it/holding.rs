@@ -312,10 +312,21 @@ fn a_thing_made_beside_its_strong_opens_once_held() {
 #[test]
 fn a_thing_left_by_one_view_is_logged_again_by_one_still_holding_it() {
     let (mut w, t, s) = crate::harness::history::three(crate::harness::history::Gives::Writes, 2);
+    w.cap = crate::harness::WIDE_CAP;
     // node 1 keeps T in a blind store: its kept unit carries T's readable closure
     let s = Unit::kept(s);
-    actor_of(&mut w, 0, t);
-    let x = make_in(&mut w, 0, t, "x");
+    let actor = actor_of(&mut w, 0, t);
+    // in one commit with its strong, so that what is left of the commit is judged on
+    let me = w.node(0).account.unwrap().actor;
+    let x = w.write(0, |e| {
+        let mut m = Mutation::new();
+        let x = m.create(e.thing_record(me, None));
+        m.set(x, &ak(), &Value::Str("x".into())).unwrap();
+        m.op(t, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(x)) }).unwrap();
+        e.commit(m).unwrap();
+        x
+    });
+    w.write(0, |e| e.grant(&x, actor, &grant(Role::Read))).unwrap();
     let y = make_in(&mut w, 0, t, "y");
     w.run();
     assert_eq!(value(&mut w, 2, &x), Some(Value::Str("x".into())), "node 2 reads X");

@@ -532,7 +532,7 @@ fn max_peers_counts_sharing_connections() {
     assert_eq!(first.len(), 1);
     assert!(d.dial(T0, 1).is_empty(), "a dial in flight takes the slot");
     let c = first[0].0;
-    d.up(c);
+    d.up(c, T0);
     d.sharing(c, true);
     assert!(d.dial(T0, 1).is_empty(), "a sharing connection takes the slot");
     d.sharing(c, false);
@@ -562,7 +562,7 @@ fn a_quiet_candidate_waits_for_a_change() {
     d.hint(&[named(&addr(1)), named(&addr(2))], T0);
     let cs: Vec<ConnId> = d.dial(T0, MAX_PEERS).into_iter().map(|(c, _)| c).collect();
     d.ended(cs[0], false, at(10));
-    d.up(cs[1]);
+    d.up(cs[1], T0);
     d.ended(cs[1], true, at(10));
     d.tick(at(REDIAL_MS));
     let due: Vec<[u8; 32]> = d.dial(at(REDIAL_MS), MAX_PEERS).into_iter().map(|(_, a)| a.key).collect();
@@ -573,7 +573,7 @@ fn a_quiet_candidate_waits_for_a_change() {
     d.changed(at(10 * REDIAL_MS), false);
     let (c, a) = d.dial(at(10 * REDIAL_MS), MAX_PEERS).remove(0);
     assert_eq!(a.key, addr(2).key);
-    d.up(c);
+    d.up(c, at(10 * REDIAL_MS));
     d.ended(c, true, at(10 * REDIAL_MS + 5));
     // a change on every step: no sooner than `REDIAL_MS` after the last dial
     for ms in (10 * REDIAL_MS + 6..11 * REDIAL_MS).step_by(1000) {
@@ -613,7 +613,7 @@ fn a_name_met_is_dialed_by_none_of_its_keys() {
     let (a, b) = (named(&addr(1)), DialHint { name: named(&addr(1)).name, ..named(&addr(2)) });
     d.hint(&[a.clone(), b], T0);
     let (first, _) = d.dial(T0, 1).remove(0);
-    d.up(first);
+    d.up(first, T0);
     d.found(first, a.name, Some(Tid::from_bytes([9; 24])), T0);
     d.cover(a.name, [].into(), T0);
     for n in 1..4 {
@@ -636,6 +636,7 @@ fn an_address_with_no_name_serves_the_names_known() {
     assert_eq!(d.dial(T0, MAX_PEERS), [], "nobody to look for");
     d.hint(&[named(&other)], T0);
     let dials = d.dial(T0, MAX_PEERS);
+    dials.iter().for_each(|x| d.up(x.0, T0));
     let seeks: BTreeMap<[u8; 32], Vec<_>> = dials.iter().map(|(c, a)| (a.key, d.seeks(*c))).collect();
     assert_eq!(seeks, [(bare.key, vec![named(&other).name]), (other.key, vec![named(&other).name])].into());
     for (c, _) in dials {
@@ -645,6 +646,7 @@ fn an_address_with_no_name_serves_the_names_known() {
     let listed = Address { url: "peer://10.0.0.9:9".into(), ..bare.clone() };
     d.hint(&[named(&listed)], T0);
     let (c, to) = d.dial(T0, MAX_PEERS).remove(0);
+    d.up(c, T0);
     assert_eq!((to, d.seeks(c)), (listed.clone(), vec![named(&bare).name]));
     d.ended(c, false, T0);
     assert_eq!(d.dial(T0, MAX_PEERS), [], "that one failed just now");
@@ -653,6 +655,7 @@ fn an_address_with_no_name_serves_the_names_known() {
         d.dial(Mono(T0.0 + REDIAL_MS), MAX_PEERS)
     };
     assert_eq!(next.iter().map(|x| &x.1).collect::<Vec<_>>(), [&listed]);
+    d.up(next[0].0, Mono(T0.0 + REDIAL_MS));
     assert_eq!(d.seeks(next[0].0), [named(&bare).name]);
 }
 
@@ -665,17 +668,44 @@ fn every_name_of_a_key_is_looked_for_at_each_of_its_addresses() {
     let quic = Address { url: "quic://10.0.0.2:4040".into(), key: addr(1).key };
     d.configure(&[(Some(n), quic.clone())], T0);
     let (c, _) = d.dial(T0, MAX_PEERS).remove(0);
-    d.up(c);
+    d.up(c, T0);
     d.found(c, n, None, T0);
     d.ended(c, true, T0);
     let unreachable = Address { url: "peer://".into(), ..quic.clone() };
     d.hint(&[DialHint { name: f, dialable: quic.key, urls: vec![unreachable.url] }], T0);
     let (c, to) = d.dial(T0, MAX_PEERS).remove(0);
+    d.up(c, T0);
     assert!(to == quic && d.seeks(c).contains(&f), "at once, where the key came up: {to:?}");
-    d.up(c);
     d.found(c, f, Some(Tid::from_bytes([9; 24])), T0);
     d.cover(f, [].into(), T0);
-    assert!(d.dial(T0, MAX_PEERS).iter().all(|(c, _)| d.seeks(*c) == [n]), "and nobody for F again");
+    assert_eq!(d.dial(T0, MAX_PEERS), [], "nobody is looked for again");
+}
+
+// spec/sync-opens.md §1 (where to dial): a name that comes while its key is dialed is looked for on that connection, and
+// one that comes after at once as it ends.
+#[test]
+fn a_name_that_comes_while_its_key_is_dialed_waits_for_no_pause() {
+    let quic = Address { url: "quic://10.0.0.2:4040".into(), key: addr(1).key };
+    let of = |name| DialHint { name, dialable: quic.key, urls: vec!["peer://".into()] };
+    for late in [false, true] {
+        let mut d = Dials::default();
+        d.configure(&[(Some([1; 32]), quic.clone())], T0);
+        let (c, _) = d.dial(T0, MAX_PEERS).remove(0);
+        let mut redeem = |d: &mut Dials| d.hint(&[of([2; 32])], T0);
+        if !late {
+            redeem(&mut d);
+        }
+        d.up(c, T0);
+        if late {
+            redeem(&mut d);
+        }
+        assert_eq!(d.seeks(c).contains(&[2; 32]), !late);
+        d.found(c, [1; 32], None, T0);
+        d.ended(c, true, T0);
+        let (c, to) = d.dial(T0, MAX_PEERS).remove(0);
+        d.up(c, T0);
+        assert_eq!((to, d.seeks(c)), (quic.clone(), vec![[2; 32]]));
+    }
 }
 
 // spec/sync-opens.md §1 (Redial): each actor is shown at a name once a pause: another that comes to be shown there, as one
@@ -688,7 +718,7 @@ fn another_to_show_is_dialed_for_at_once() {
     d.hint(std::slice::from_ref(&at), T0);
     let show = |d: &mut Dials, own: Tid| {
         let (c, _) = d.dial(T0, MAX_PEERS).pop().expect("due");
-        d.up(c);
+        d.up(c, T0);
         d.found(c, at.name, Some(own), T0);
         d.cover(at.name, [].into(), T0);
         d.ended(c, true, T0);
@@ -716,7 +746,6 @@ fn a_dead_address_is_dialed_once_a_pause_for_all_its_names() {
         let now = Mono(T0.0 + n * REDIAL_MS);
         d.tick(now);
         let (c, _) = d.dial(now, MAX_PEERS).remove(0);
-        assert_eq!(d.seeks(c).len(), 5);
         d.ended(c, false, now);
         assert_eq!(d.dial(now, MAX_PEERS), []);
     }
@@ -991,7 +1020,7 @@ fn a_failed_address_gives_way_to_the_next() {
     d.ended(first[0].0, false, T0);
     let second = urls(d.dial(T0, MAX_PEERS));
     assert_eq!(second.iter().map(|(_, u)| u.as_str()).collect::<Vec<_>>(), [configured.url.as_str()], "at once");
-    d.up(second[0].0);
+    d.up(second[0].0, T0);
     d.ended(second[0].0, false, T0);
     assert!(d.dial(T0, MAX_PEERS).is_empty(), "a connection that ended waits a pause");
     let later = Mono(T0.0 + REDIAL_MS);

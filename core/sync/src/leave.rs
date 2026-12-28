@@ -486,6 +486,14 @@ impl Ground for Live<'_, '_> {
         Ok(d.entries + m.entries)
     }
     fn shred(&mut self, s: &Unit) -> Result<()> {
+        // Invariant: one lowered to sync keeps in its blind store what it held, which may be held nowhere else
+        // (spec/sync-judgement.md §6 Lowered to sync)
+        let kept = Unit::kept(s.tid);
+        if s.kind == osis_blob::UnitKind::Thing && self.cx.store.holding(&kept) == Some(Holding::Kept) {
+            for e in self.cx.store.entries(s)?.into_iter().filter(|e| !e.role()) {
+                self.cx.store.log(&kept, crate::types::Entry { stamp: None, own: false, ..e }, None)?;
+            }
+        }
         let alone = self.cx.store.alone_under(s)?;
         self.cx.engine.shredding(&alone).local()?;
         self.cx.store.shred(s)

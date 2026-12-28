@@ -125,6 +125,31 @@ fn covered(members: &BTreeMap<Unit, crate::opens::Member>, p: &Pulling, asked: &
     members.keys().filter(|s| p.joins.get(s).is_none_or(|j| asked.contains(&(**s, j.generation)))).copied().collect()
 }
 
+/// A role commit a message gave that is refused as these grants lack a write (`Opening::Refused`).
+struct Given {
+    of: (Unit, BlobId),
+    wrap: Wrap,
+    stamp: Option<Stamp>,
+    bytes: Vec<u8>,
+    lacks: BTreeSet<(osis_base::Tid, osis_base::Tid)>,
+}
+
+/// Those of one message, and the grants written since the first.
+#[derive(Default)]
+struct Refused {
+    items: Vec<Given>,
+    since: Option<osis_base::memo::Feed<(osis_base::Tid, osis_base::Tid)>>,
+}
+
+impl Refused {
+    fn add(&mut self, ctx: &mut Ctx, x: Given) {
+        if self.since.is_none() {
+            ctx.ground.grants_written(&mut self.since);
+        }
+        self.items.push(x);
+    }
+}
+
 /// The delivery whose step asked a Fetch or Want (`Streams::delivery`), and when: it holds the
 /// delivery for `ASKED_MS` at most.
 type AskedFor = Option<(u64, Mono)>;
@@ -846,6 +871,7 @@ impl Streams {
                 self.wants.role(*s, b, true);
             }
         }
+        let mut left = Refused::default();
         for (s, e) in &batch.events {
             let Event::Added { blob_id: b, blob, wrap, stamp } = e else { continue };
             if !members.contains(s) {
@@ -861,13 +887,14 @@ impl Streams {
             if tomb && holding.is_some_and(|h| !opens(h)) {
                 self.tell(conn, *s, Event::Refused(*b, Code::TOMBSTONED));
             } else if let Some(bytes) = blob {
-                self.take_body(ctx, conn, *s, *b, *wrap, stamp.clone(), bytes);
+                self.take_of(ctx, conn, (*s, *b), (*wrap, stamp.clone()), bytes, &mut left);
             // or held, and opened again where it may give something now: an ephemeral one whose commit went as
             // superseded, shown as what superseded it fell (`ephemeral_again`), or one under a wrap that opens
             } else if !tomb && entry.as_ref().is_none_or(|e| holding == Some(Holding::Read) && e.class == Class::Ephemeral || e.wrap != *wrap && holding == Some(Holding::Read) && !ctx.ground.holds(b) && ctx.ground.rank(s, b, &e.wrap) == Rank::Unopened && ctx.ground.rank(s, b, wrap) != Rank::Unopened) && holding.is_some() && ctx.or_fail(ctx.store.blob_len(b)).flatten().is_some() && let r = ctx.ground.bytes(ctx.store, b) && let Some(bytes) = ctx.or_fail(r).flatten() {
-                self.take_body(ctx, conn, *s, *b, *wrap, stamp.clone(), &bytes);
+                self.take_of(ctx, conn, (*s, *b), (*wrap, stamp.clone()), &bytes, &mut left);
             }
         }
+        self.refuse(ctx, conn, left);
         self.apply(ctx, conn, batch);
     }
 
@@ -946,6 +973,7 @@ impl Streams {
         if n > 0 && n < asked.len() {
             self.ask_wants(ctx, conn, asked.get(n..).unwrap_or_default().to_vec());
         }
+        let mut left = Refused::default();
         for (w, (s, c)) in items.into_iter().zip(asked) {
             if w.commit != c.commit {
                 continue;
@@ -953,10 +981,11 @@ impl Streams {
             if let Some((bytes, wrap, stamp)) = w.entry {
                 let b = osis_blob::blob_id(&bytes);
                 if ctx.or_fail(ctx.store.blob_len(&b)).flatten().is_none() {
-                    self.take_body(ctx, conn, s, b, wrap, stamp, &bytes);
+                    self.take_of(ctx, conn, (s, b), (wrap, stamp), &bytes, &mut left);
                 }
             }
         }
+        self.refuse(ctx, conn, left);
     }
 
     fn tell(&mut self, conn: ConnId, s: Unit, e: Event) {
@@ -992,6 +1021,37 @@ impl Streams {
     /// (read), and queued nowhere any more. Wrong bytes count as this source lacking it.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn take_body(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, b: BlobId, wrap: Wrap, stamp: Option<Stamp>, bytes: &[u8]) {
+        let mut one = Refused::default();
+        self.take_of(ctx, conn, (s, b), (wrap, stamp), bytes, &mut one);
+        self.refuse(ctx, conn, one);
+    }
+
+    /// The role commits of one message that were refused, now that the rest of it is in.
+    ///
+    /// Invariant: the order within a message decides nothing (spec/validity.md §5.1): each is judged again as a grant it
+    /// lacked is written, and refused only once none more is. As many judgements as there are such writes.
+    fn refuse(&mut self, ctx: &mut Ctx, conn: ConnId, mut left: Refused) {
+        loop {
+            let moved: BTreeSet<_> = if left.items.is_empty() { return } else { ctx.ground.grants_written(&mut left.since).into_iter().collect() };
+            let (again, not): (Vec<_>, Vec<_>) = std::mem::take(&mut left.items).into_iter().partition(|x| !x.lacks.is_disjoint(&moved));
+            left.items = not;
+            if again.is_empty() {
+                break;
+            }
+            for x in again {
+                self.take_of(ctx, conn, x.of, (x.wrap, x.stamp), &x.bytes, &mut left);
+            }
+        }
+        for Given { of: (s, b), lacks, .. } in left.items {
+            self.wants.refuse(s, b, lacks);
+            if ctx.store.holding(&s) != Some(Holding::Read) {
+                self.refused(conn, s, b, Code::NO_STAMP);
+            }
+        }
+    }
+
+    /// Entry `b` of S as `conn` gave it, in a message of which `left` was refused so far.
+    fn take_of(&mut self, ctx: &mut Ctx, conn: ConnId, (s, b): (Unit, BlobId), (wrap, stamp): (Wrap, Option<Stamp>), bytes: &[u8], left: &mut Refused) {
         if osis_blob::blob_id(bytes) != b {
             return self.gave_bad(conn, s, b);
         }
@@ -1007,10 +1067,7 @@ impl Streams {
             // Invariant: whoever may bring an entry with no stamp, no node keeps or passes on what it did not judge
             Some(Holding::Kept | Holding::Wanted | Holding::Open) if e.role() => match ctx.ground.open(&s, &e, bytes) {
                 Ok(Opening::Bad | Opening::NotOpen) => return self.gave_bad(conn, s, b),
-                Ok(Opening::Refused(lacks)) => {
-                    self.wants.refuse(s, b, lacks);
-                    self.refused(conn, s, b, Code::NO_STAMP);
-                }
+                Ok(Opening::Refused(lacks)) => left.add(ctx, Given { of: (s, b), wrap: e.wrap, stamp: e.stamp, bytes: bytes.to_vec(), lacks }),
                 Ok(o) => {
                     let kept = match o {
                         Opening::Held | Opening::Pends => ctx.store.take(&s, &e, bytes.to_vec()).map(|c| c == Code::OK),
@@ -1043,7 +1100,7 @@ impl Streams {
             },
             Some(Holding::Read) => match ctx.ground.open(&s, &e, bytes) {
                 Ok(Opening::Bad) => return self.gave_bad(conn, s, b),
-                Ok(Opening::Refused(lacks)) => self.wants.refuse(s, b, lacks),
+                Ok(Opening::Refused(lacks)) => left.add(ctx, Given { of: (s, b), wrap: e.wrap, stamp: e.stamp, bytes: bytes.to_vec(), lacks }),
                 // kept to open as keys arrive, or as the carrier of its pending commit
                 // (store::Follow; spec/sync-streams.md §4 Fill order; spec/commits.md §4 Pending
                 // storage). A commit held: its entry is kept as it came, read judges it as any
@@ -1305,6 +1362,8 @@ impl Streams {
                 self.asked.remove(b);
             }
         }
+        let mut left = Refused::default();
+        let mut others = Vec::new();
         for f in items {
             let Some(s) = of.get(&f.blob_id).copied() else { continue };
             match f.entry {
@@ -1312,13 +1371,19 @@ impl Streams {
                     let b = f.blob_id;
                     let said = self.pull.get(&conn).and_then(|p| self.known.announced(p.src, &s, &b));
                     let other = said.is_some_and(|x| x != (wrap, stamp.clone()));
-                    self.take_body(ctx, conn, s, b, wrap, stamp, &bytes);
-                    // refused as given, though shown as one that may be taken
-                    if other && ctx.store.holding(&s) == Some(Holding::Kept) && !held_here(ctx, &s, &b) {
-                        self.gave_bad(conn, s, b);
+                    self.take_of(ctx, conn, (s, b), (wrap, stamp), &bytes, &mut left);
+                    if other {
+                        others.push((s, b));
                     }
                 }
                 None => self.gave_bad(conn, s, f.blob_id),
+            }
+        }
+        self.refuse(ctx, conn, left);
+        // refused as given, though shown as one that may be taken
+        for (s, b) in others {
+            if ctx.store.holding(&s) == Some(Holding::Kept) && !held_here(ctx, &s, &b) {
+                self.gave_bad(conn, s, b);
             }
         }
     }

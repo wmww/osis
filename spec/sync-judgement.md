@@ -112,4 +112,4 @@ A node keeping T in a blind store holds T's kept unit S, judges S's role entries
 - It takes entries and deletes, and drops entries, by spec/sync-store.md §4 to §6 alone, and serves and pulls S as any unit.
 - **Stops** when its role on T ends in every reading, or its node closure holds T no more: it drops S whole (spec/keys.md §12, spec/sync-set.md §3).
 - **Raised to read**: it keeps its store, opens what is there, files it under the thing units of what it now reads, and pulls each of those from the start.
-- **Lowered to sync**: it keeps what it held under S, within its caps, forgets the content it read, and pulls S from the start.
+- **Lowered to sync**: it keeps what it held under S and under T's thing unit, now under S, within its caps, forgets the content it read, and pulls S from the start.

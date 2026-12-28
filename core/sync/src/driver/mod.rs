@@ -291,12 +291,13 @@ impl Node {
         }
         if !self.engine.closed() {
             self.owe();
-            self.dial(&mut out);
             self.keep_or_close(&mut out);
             for c in self.driver.sessions.closing() {
                 out.push(Out::Close(c));
                 self.closed(c, "closed here", &mut out);
             }
+            // last: what a close leaves due is dialed in this step, as nothing else may wake the node for it
+            self.dial(&mut out);
         }
         // a failed step lands nothing (`Engine::land`)
         let landed = self.engine.land().local();
@@ -530,7 +531,7 @@ impl Node {
                 let detail = format!("{} up: {how}", conn_name(conn));
                 log_conn(&detail);
                 if dialed {
-                    self.driver.dials.up(conn);
+                    self.driver.dials.up(conn, self.mono);
                 }
                 let mut s = Session::new(conn, peer, dialed, rank, listener, &mut cx!(self, out));
                 if self.driver.clients.contains(&conn) {

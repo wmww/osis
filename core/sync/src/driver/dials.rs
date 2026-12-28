@@ -174,7 +174,7 @@ impl Cand {
 struct Dialed {
     key: Key,
     to: Address,
-    /// What it looks for.
+    /// What it looks for, once up.
     seeks: Vec<Option<Name>>,
     found: Option<Name>,
 }
@@ -571,10 +571,6 @@ impl Dials {
         let mut out = Vec::new();
         while self.room(max_peers) > 0 {
             let Some((_, key)) = self.due.pop_first() else { break };
-            let mut seeks: Vec<(Mono, Option<Name>)> = self.looked_for(&key).filter(|x| x.1 <= now).map(|(n, at)| (at, n)).collect();
-            // the listener answers to the first it knows: whom it was asked for the longest ago
-            seeks.sort();
-            seeks.truncate(MAX_SEEK_TAGS);
             let Some(c) = self.cands.get_mut(&key) else { continue };
             c.wait = None;
             if c.bare() && self.names.is_empty() {
@@ -587,12 +583,7 @@ impl Dials {
             let conn = ConnId(self.next_conn);
             c.state = State::Dialing(conn);
             c.last = Some(now);
-            for (_, n) in &seeks {
-                if let Some(t) = c.targets.get_mut(n) {
-                    t.tried = Some(now);
-                }
-            }
-            self.conns.insert(conn, Dialed { key, to: to.clone(), seeks: seeks.into_iter().map(|x| x.1).collect(), found: None });
+            self.conns.insert(conn, Dialed { key, to: to.clone(), seeks: Vec::new(), found: None });
             self.in_flight.insert(conn);
             self.work.touched += 1;
             self.work.dials += 1;
@@ -611,11 +602,23 @@ impl Dials {
         max_peers.saturating_sub(keys.len() + self.in_flight.len())
     }
 
-    /// A connection this node dialed is up.
-    pub fn up(&mut self, conn: ConnId) {
+    /// A connection this node dialed is up: it looks for each name of its key that is due by now, those that came
+    /// meanwhile too.
+    pub fn up(&mut self, conn: ConnId, now: Mono) {
         self.in_flight.remove(&conn);
-        let Some(d) = self.conns.get(&conn) else { return };
+        let Some(key) = self.conns.get(&conn).map(|d| d.key) else { return };
+        let mut seeks: Vec<(Mono, Option<Name>)> = self.looked_for(&key).filter(|x| x.1 <= now).map(|(n, at)| (at, n)).collect();
+        // the listener answers to the first it knows: whom it was asked for the longest ago
+        seeks.sort();
+        seeks.truncate(MAX_SEEK_TAGS);
+        let Some(d) = self.conns.get_mut(&conn) else { return };
+        d.seeks = seeks.into_iter().map(|x| x.1).collect();
         if let Some(c) = self.cands.get_mut(&d.key) {
+            for n in &d.seeks {
+                if let Some(t) = c.targets.get_mut(n) {
+                    t.tried = c.last;
+                }
+            }
             (c.state, c.again) = (State::Up(conn), false);
             if let Some(a) = c.addrs.get_mut(&d.to) {
                 a.failed = None;
@@ -637,11 +640,6 @@ impl Dials {
             c.good.take_if(|g| *g == d.to);
             if let Some(a) = c.addrs.get_mut(&d.to).filter(|_| !again) {
                 a.failed = c.last;
-            }
-            for n in &d.seeks {
-                if let Some(t) = c.targets.get_mut(n) {
-                    t.tried = None;
-                }
             }
         }
         if matches!(c.state, State::Dialing(x) | State::Up(x) if x == conn) {
