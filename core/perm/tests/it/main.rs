@@ -6,4 +6,5 @@ mod counts;
 mod hand;
 mod honest;
 mod live;
+mod names;
 mod net;

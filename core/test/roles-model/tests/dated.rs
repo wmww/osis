@@ -81,16 +81,21 @@ impl Sim {
         let k = if write { self.key[&author].1 } else { self.key[&author].0 };
         Commit { author, keys: [k].into(), ts, kind: Kind::On { on: T, parts, names: Set::new(), against: Set::new() } }
     }
+    /// The sets of `author` with key `of`, as a whole succession replaces them, or a lower one.
+    fn sets(&self, author: Tid, of: KeyId, lower: bool) -> Set {
+        let given = self.w.commits.iter().enumerate().filter(|x| x.1.author == author).filter_map(|(i, c)| if let Kind::Next(Some(k), _) = &c.kind { Some((i, *k)) } else { None });
+        std::iter::once((roles_model::model::FIRST, self.w.actors[&author])).chain(given).filter(|(_, k)| if lower { k.1 == of } else { k.0 == Some(of) }).map(|x| x.0).collect()
+    }
     fn next(&mut self, author: Tid, ts: u64, of: KeyId) -> (Commit, KeyId) {
         self.fresh += 2;
         let k = self.fresh;
-        (Commit { author, keys: [of].into(), ts, kind: Kind::Next(Some(Keys(Some(k), k + 1, k + 1)), Set::new()) }, k)
+        (Commit { author, keys: [of].into(), ts, kind: Kind::Next(Some(Keys(Some(k), k + 1, k + 1)), self.sets(author, of, false)) }, k)
     }
     /// A lower one, by write key `of`: it gives that key alone.
     fn lower(&mut self, author: Tid, ts: u64, of: KeyId) -> (Commit, KeyId) {
         self.fresh += 2;
         let k = self.fresh;
-        (Commit { author, keys: [of].into(), ts, kind: Kind::Next(Some(Keys(None, k, k)), Set::new()) }, k)
+        (Commit { author, keys: [of].into(), ts, kind: Kind::Next(Some(Keys(None, k, k)), self.sets(author, of, true)) }, k)
     }
     /// What an honest lowering of `h` by node `a` lists.
     fn list(&self, a: Tid, h: Tid) -> Set {

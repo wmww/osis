@@ -41,10 +41,21 @@ fn word(c: Commit, names: &[usize], against: &[usize]) -> Commit {
 fn next(id: usize, signed: &[u32], gives: u32, ts: u64, at: u64) -> Succession {
     Succession { id: cid(id), actor: tid(F), ts: ms(ts), received: at, signed: signed.iter().map(|&k| key(k)).collect(), gives: Gives::Keys(Keys::one(key(gives))), names: vec![], inner_author: None }
 }
-/// One batch.
+/// One batch. A succession that names no set replaces each that has a key it is signed with.
 fn give(p: &mut Perm, commits: &[Commit], successions: &[Succession]) {
+    let held: Vec<Succession> = (0..100).filter_map(|i| p.actors().succession(&cid(i))).chain(successions).cloned().collect();
+    let successions: Vec<Succession> = successions.iter().map(|s| replacing(s, &held)).collect();
+    let successions = &successions[..];
     p.sync(&Moves { commits, successions, ..Moves::default() }, &BTreeMap::new());
     p.end_batch();
+}
+fn replacing(s: &Succession, held: &[Succession]) -> Succession {
+    let lower = |s: &Succession| matches!(s.gives, Gives::Keys(k) if k.admin.is_none());
+    let has = |k: &Keys| if lower(s) { Some(k.write) } else { k.admin }.is_some_and(|k| s.signed.contains(&k));
+    let sets = held.iter().filter_map(|x| if let Gives::Keys(k) = x.gives { Some((x.id, k)) } else { None }).chain([ANN, F, ZED, BEN].iter().filter(|a| tid(**a) == s.actor).map(|a| (CommitId::first_set(&s.actor), Keys::one(key(10 * a)))));
+    let of: Vec<CommitId> = sets.filter(|x| has(&x.1)).map(|x| x.0).collect();
+    let named = s.names.iter().any(|n| *n == CommitId::first_set(&s.actor) || held.iter().any(|x| x.id == *n && (lower(s) || !lower(x))));
+    Succession { names: if named { s.names.clone() } else { s.names.iter().copied().chain(of).collect() }, ..s.clone() }
 }
 fn reads(p: &Perm, id: usize) -> Option<Content> {
     p.content(&WriteId(cid(id), 0))
@@ -159,7 +170,7 @@ fn the_keys_of_a_lower_succession_not_named_stay_known() {
         give(&mut p, &[], &[Succession { gives: pair(21, 31), ..next(10, &[20], 21, 4, 4) }]);
         give(&mut p, &[], &[low(11, 31, 40, 6, 6)]);
         give(&mut p, &[text(by(12, F, 40, 8, 8))], &[]);
-        assert_eq!(p.actors().takes_in(&tid(F), &[key(21)]), BTreeSet::from([cid(11)]));
+        assert!(p.actors().names(&tid(F), Role::Admin, &[key(21)]).contains(&cid(11)));
         // (by the key the lower one took, before the whole one came)
         give(&mut p, &[text(by(13, F, 31, 7, 9))], &[]);
         give(&mut p, &[], &[named(Succession { gives: pair(22, 32), ..next(14, &[21], 22, 20, 20) }, l)]);
@@ -287,7 +298,7 @@ fn a_hidden_grant_matters_until_an_admin_has_spoken() {
     let mut new = node();
     // (all of it in the batch that brings T's record would do; here T is read for the first time with the hidden grant there)
     new.sync(&Moves { records: &[(tid(T), None)], ..Moves::default() }, &BTreeMap::new());
-    new.sync(&Moves { records: &[(tid(T), Some(tid(ANN)))], commits: &[&start[..], std::slice::from_ref(&late)].concat(), successions: &[next(10, &[20], 21, 10, 10)], ..Moves::default() }, &BTreeMap::new());
+    new.sync(&Moves { records: &[(tid(T), Some(tid(ANN)))], commits: &[&start[..], std::slice::from_ref(&late)].concat(), successions: &[replacing(&next(10, &[20], 21, 10, 10), &[])], ..Moves::default() }, &BTreeMap::new());
     new.end_batch();
     assert_eq!(new.pending(), BTreeSet::from([tid(T)]));
     give(&mut new, &[word(by(12, ANN, 10, 12, 12), &[8], &[10])], &[]);
@@ -395,8 +406,7 @@ fn a_date_takes_a_word_as_what_it_speaks_for() {
 // successions of its own that come late. None of that takes an honest succession down. Each: what F did, what then comes, and who
 // is out by what F did last
 #[test]
-#[ignore = "issues/copied-keys-void-successions.md"]
-fn repro_keys_given_again_void_no_succession() {
+fn keys_given_again_void_no_succession() {
     let x = Succession { gives: Gives::Keys(Keys { read: key(23), ..Keys::one(key(60)) }), ..next(20, &[20], 0, 20, 20) };
     let line = || vec![next(10, &[20], 21, 10, 10), next(11, &[21], 22, 11, 11), next(12, &[22], 23, 12, 12)];
     let lower = Succession { gives: Gives::Keys(Keys { admin: None, write: key(60), read: key(22) }), ..next(20, &[20], 0, 20, 20) };

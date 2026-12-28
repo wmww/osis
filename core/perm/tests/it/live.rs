@@ -199,6 +199,7 @@ fn kept_as_the_model_reads_it_large() {
     let sum = |f: fn(&Ran) -> u64| r.iter().map(f).sum::<u64>();
     println!("{n} worlds: {} moves, {} open forks, {} of keys, {} choices, {} with something hidden", sum(|r| r.moves), sum(|r| r.forks), sum(|r| r.key_forks), sum(|r| r.choices), sum(|r| r.hidden));
     let fails: Vec<&String> = r.iter().flat_map(|r| &r.fails).collect();
+    fails.iter().filter_map(|x| x.lines().next()).for_each(|x| println!("{x}"));
     assert!(fails.is_empty(), "{} failing threads; the shortest:\n{}", r.iter().filter(|r| !r.fails.is_empty()).count(), fails.iter().min_by_key(|x| x.len()).unwrap());
 }
 

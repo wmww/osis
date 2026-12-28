@@ -186,7 +186,7 @@ impl State {
                 Stand::Replaced => Stands::Replaced,
                 Stand::Astray => Stands::Astray,
             };
-            let sets: Vec<SetStands> = self.perm().keys(f).actors().stands(f).into_iter().map(|(k, s)| SetStands { keys: [k.admin, Some(k.write), Some(k.read)], stands: s.map(stand) }).collect();
+            let sets: Vec<SetStands> = self.perm().keys(f).actors().stands(f).into_iter().map(|(_, k, s)| SetStands { keys: [k.admin, Some(k.write), Some(k.read)], stands: s.map(stand) }).collect();
             Arc::new(ActorView::of(self.ix.held.keys_of(f), &sets))
         }))
     }
@@ -362,15 +362,20 @@ impl State {
 
     pub(crate) fn read_seeds_due(&self, a: &Tid, actor: &Tid) -> BTreeMap<Role, SeedDue> {
         let held: BTreeSet<ActorKeyId> = self.secrets_of(actor).iter().map(ActorSecret::id).collect();
-        // (a key of the first set was made with the actor)
-        let made: Vec<(CommitId, Role, BTreeSet<ActorKeyId>)> = self.ix.held.successions(actor).map(|s| {
-            let level = if matches!(s.gives, ct::Gives::Lower { .. }) { Role::Write } else { Role::Admin };
-            (s.it.id, level, s.keys().map(|k| k.id()).collect())
-        }).collect();
-        let by = |k: &ActorKeyId| made.iter().find(|x| x.2.contains(k));
+        // per key, who gave the sets that have it and end a line (one of the first set was made with the actor)
+        let mut made: BTreeMap<ActorKeyId, BTreeSet<(CommitId, Role)>> = BTreeMap::new();
+        for l in osis_keys::LEVELS {
+            for (c, k) in self.perm().keys(actor).actors().ends(actor, l) {
+                let k = match l { Role::Admin => k.admin, Role::Write => Some(k.write), _ => Some(k.read) };
+                let level = if self.perm().keys(actor).actors().is_lower(&c) { Role::Write } else { Role::Admin };
+                k.into_iter().for_each(|k| _ = made.entry(k).or_default().insert((c, level)));
+            }
+        }
+        let first = CommitId::first_set(actor);
         let known = |c: &CommitId| self.ix.inner_authors.get(c).is_some() || self.ix.commits.get(c).is_some_and(|m| m.header.inner_author.is_none());
-        let out = |k: &ActorKeyId| by(k).is_some_and(|(c, l, _)| !self.inner_author_in(c, *l));
-        let out_known = |k: &ActorKeyId| by(k).is_some_and(|(c, l, _)| known(c) && !self.inner_author_in(c, *l));
+        // (due where nobody who is in made one of them)
+        let out = |k: &ActorKeyId| made.get(k).is_some_and(|by| by.iter().all(|(c, l)| *c != first && !self.inner_author_in(c, *l)));
+        let out_known = |k: &ActorKeyId| out(k) && made.get(k).is_some_and(|by| by.iter().all(|x| known(&x.0)));
         self.as_behind(a, actor, |b| {
             let now = b.dues(out_known, |k| held.contains(k), |x, to| self.opens_to(x, to));
             let all = b.dues(out, |k| held.contains(k), |x, to| self.opens_to(x, to));

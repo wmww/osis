@@ -310,13 +310,7 @@ fn a_rival_set_with_the_honest_admin_key_gives_nothing() {
     w.away = [1].into();
     w.tell();
     let f = w.is("F");
-    let honest = {
-        let e = &mut w.nodes[2].engine;
-        let c = e.commit_ids().into_iter().find(|c| e.header(c).unwrap().aspects.iter().any(|a| a.ak.as_str() == "succession.0")).unwrap();
-        let p = e.package(&c).unwrap().unwrap();
-        let b = osis_commit::CommitBlob::decode(&p.bytes).unwrap();
-        match ct::Succession::from_value(&read_paged(&b, 0, &Pages(p.blobs.into_iter().collect())).unwrap()).unwrap().gives() { Some(ct::Gives::Whole(k)) => k, _ => panic!() }
-    };
+    let honest = honest_sets(&mut w, 2, f).remove(0);
     let mut m = Forger::of(&w, 1);
     let by = m.first(f, Admin).unwrap();
     let own = m.fresh();
@@ -340,6 +334,74 @@ fn a_rival_set_with_the_honest_admin_key_gives_nothing() {
             assert_eq!((w.reads(j, "T").as_deref(), forks(&w, j)), (Some(v), 0), "node {j}");
         }
     }
+}
+
+// spec/actors.md §2: a set is named by the succession that gives it, so the public keys of honest ones, given again, take nothing from
+// these. Mallory, revoked, and #3 after it: Mallory gives the honest keys again for read, on ways of its own and below what #3's end
+// replaced. It is not back at a node that went by the honest ones; one that hears all at once shows a fork
+#[test]
+fn honest_keys_given_again_let_nobody_back_in() {
+    let mut w = account(Admin, Admin);
+    w.writes(0, "T", "before").unwrap();
+    w.tell();
+    let mut m = Forger::of(&w, 1);
+    let f = w.is("F");
+    let first = m.first(f, Admin).unwrap();
+    let lets_in = |w: &World, m: &mut Forger, by: &ActingKeys, who: &str| m.role(by, now(w), &[(w.is("T"), "roles.0", ct::Grants::from([(osis_base::Weak(w.is(who)), grant(Read))]).to_value())], |_| ());
+    let g = lets_in(&w, &mut m, &first, "#3");
+    w.nodes[2].receive(&g).unwrap();
+    assert_eq!(roles(&w, 2, "T", &["#3"]), [Some(Read)], "control");
+    w.revokes(0, "A", "#1").unwrap();
+    w.away = [1].into();
+    w.tell();
+    w.revokes(0, "A", "#3").unwrap();
+    w.away = [1, 3].into();
+    w.tell();
+    let keys = |w: &World, i: usize, l: Role| -> std::collections::BTreeSet<osis_base::ActorKeyId> { w.nodes[i].engine.core.perm().keys(&f).actors().current(&f, l, false).iter().filter_map(|k| if l == Admin { k.admin } else { Some(k.write) }).collect() };
+    let was = [Admin, Write].map(|l| keys(&w, 2, l));
+    let line = honest_sets(&mut w, 2, f);
+    assert_eq!(line.len(), 2, "control");
+    let at = now(&w);
+    let own = m.fresh().key().clone();
+    let mine = ActingKeys::new(f, m.secrets.iter().filter(|s| s.id() == own.id()).cloned()).unwrap();
+    let set = |admin: &osis_base::ActorKey, write: &osis_base::ActorKey| ct::Gives::Whole(osis_base::LevelKeys { admin: admin.clone(), write: Some(write.clone()), read: None });
+    let made = [
+        m.succession(&first, at, ct::Gives::Lower { write: own.clone(), read: Some(line[0].admin.clone()) }),
+        m.succession(&first, at, ct::Gives::Whole(osis_base::LevelKeys { admin: own.clone(), write: None, read: Some(line[1].admin.clone()) })),
+        m.succession(&mine, at, set(&line[0].admin, line[0].at(Write))),
+        m.succession(&mine, at, set(&line[1].admin, line[1].at(Write))),
+    ];
+    for p in &made {
+        w.nodes[2].receive(p).unwrap();
+        assert_eq!([Admin, Write].map(|l| keys(&w, 2, l)), was);
+    }
+    w.tell();
+    w.writes(4, "T", "after").unwrap();
+    w.tell();
+    for by in [&first, &mine] {
+        let g = lets_in(&w, &mut m, by, "#1");
+        _ = w.nodes[2].receive(&g);
+    }
+    assert_eq!((w.reads(2, "T").as_deref(), roles(&w, 2, "T", &["#1"]), [Admin, Write].map(|l| keys(&w, 2, l))), (Some("after"), vec![None], was));
+    assert_eq!(forks(&w, 2), 1, "it is shown");
+    w.grants(2, "T", "#5", Read);
+    let t = w.is("T");
+    w.nodes[5].engine.hold(osis_base::Strong(t)).unwrap();
+    w.tell();
+    assert!(forks(&w, 5) > 0);
+}
+
+/// The whole sets of actor `f` that node `i` holds successions for, each after those it names.
+fn honest_sets(w: &mut World, i: usize, f: osis_base::Tid) -> Vec<osis_base::LevelKeys> {
+    let e = &mut w.nodes[i].engine;
+    let mut ids: Vec<_> = e.commit_ids().into_iter().filter(|c| e.header(c).unwrap().aspects.iter().any(|a| a.tid == f && a.ak.as_str() == "succession.0")).collect();
+    ids.sort_by_key(|c| e.header(c).unwrap().ts);
+    let one = |c: &CommitId| {
+        let p = e.package(c).unwrap().unwrap();
+        let b = osis_commit::CommitBlob::decode(&p.bytes).unwrap();
+        match ct::Succession::from_value(&read_paged(&b, 0, &Pages(p.blobs.into_iter().collect())).unwrap()).unwrap().gives() { Some(ct::Gives::Whole(k)) => k, _ => panic!() }
+    };
+    ids.iter().map(one).collect()
 }
 
 /// What node 0 does for `n` successions of F by one with its first key: rivals; a line; rivals that all give one key, and as many

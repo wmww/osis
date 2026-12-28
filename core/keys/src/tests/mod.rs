@@ -53,7 +53,7 @@ pub struct Succeeded {
 }
 /// An actor of first keys `first` as osis-perm has it, `goes_by` telling which rivals the node goes by.
 pub fn actor_view(first: &LevelKeys, successions: &[Succeeded], goes_by: impl Fn(&CommitId) -> bool) -> ActorView {
-    let f = tid(0);
+    let f = tid(0xfe);
     let mut public: BTreeMap<ActorKeyId, ActorKey> = first.keys().map(|(_, k)| (k.id(), k.clone())).collect();
     let mut all = vec![];
     for (n, s) in successions.iter().enumerate() {
@@ -65,6 +65,12 @@ pub fn actor_view(first: &LevelKeys, successions: &[Succeeded], goes_by: impl Fn
         public.extend(keys.into_iter().map(|k| (k.id(), k)));
         all.push(osis_perm::Succession { id: s.id, actor: f, ts: Ts::ZERO, received: n as u64, signed: s.by.clone(), gives, names: vec![], inner_author: None });
     }
+    // (each replaces the sets that have a key it is signed with)
+    let sets: Vec<(CommitId, osis_perm::Keys)> = std::iter::once((CommitId::first_set(&f), osis_perm::Keys::of(first))).chain(all.iter().filter_map(|s| if let osis_perm::Gives::Keys(k) = s.gives { Some((s.id, k)) } else { None })).collect();
+    for s in &mut all {
+        let lower = matches!(s.gives, osis_perm::Gives::Keys(k) if k.admin.is_none());
+        s.names = sets.iter().filter(|(_, k)| if lower { Some(k.write) } else { k.admin }.is_some_and(|k| s.signed.contains(&k))).map(|x| x.0).collect();
+    }
     let mut actors = osis_perm::Actors::default();
     actors.set_out(successions.iter().map(|s| s.id).filter(|c| !goes_by(c)).collect());
     actors.sync(&[(f, Some(osis_perm::Keys::of(first)))], &[], &all);
@@ -73,7 +79,7 @@ pub fn actor_view(first: &LevelKeys, successions: &[Succeeded], goes_by: impl Fn
         osis_perm::Stand::Replaced => Stands::Replaced,
         osis_perm::Stand::Astray => Stands::Astray,
     };
-    let sets: Vec<SetStands> = actors.stands(&f).into_iter().map(|(k, s)| SetStands { keys: [k.admin, Some(k.write), Some(k.read)], stands: s.map(stand) }).collect();
+    let sets: Vec<SetStands> = actors.stands(&f).into_iter().map(|(_, k, s)| SetStands { keys: [k.admin, Some(k.write), Some(k.read)], stands: s.map(stand) }).collect();
     // (one signed with a key of none of them is not known to be its)
     let known: BTreeSet<ActorKeyId> = sets.iter().flat_map(|s| s.keys).flatten().collect();
     public.retain(|k, _| known.contains(k));

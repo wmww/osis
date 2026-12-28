@@ -416,12 +416,14 @@ impl Net {
         if n.seals.values().filter(|s| s.key == k).any(amiss) {
             return true;
         }
-        let by = n.held.keys().find(|&&i| matches!(&self.all[i].body, Body::Next(s) if matches!(s.gives, Gives::Keys(g) if [g.admin, Some(g.write), Some(g.read)].contains(&Some(k)))));
-        if let Some(&i) = by.filter(|_| self.rules.inner_author) {
-            let level = if self.all[i].level == Role::Admin { Role::Admin } else { Role::Write };
-            if !self.seen(p, &self.all[i].inner_author).is_some_and(|m| n.perm.is_in(&m, level)) {
-                return true;
-            }
+        let mut by = n.perm.actors().ends(f, l).into_iter().filter(|(_, g)| at(g, l) == Some(k));
+        let is_in = |s: CommitId| s == CommitId::first_set(f) || {
+            let r = self.all.iter().zip(0..).find(|x| cid(x.1) == s).unwrap().0;
+            let level = if r.level == Role::Admin { Role::Admin } else { Role::Write };
+            self.seen(p, &r.inner_author).is_some_and(|m| n.perm.is_in(&m, level))
+        };
+        if self.rules.inner_author && !by.any(|s| is_in(s.0)) {
+            return true;
         }
         // one that should have it cannot, from p's own hands
         !n.opened.contains(&k) && lev.get(x) >= Some(&l) && !self.left(p, x, f, l)
@@ -474,7 +476,8 @@ impl Net {
         }
         let seals = self.seals(p, &x, &keys, &old);
         let causes = self.nodes[p].held.keys().copied().filter(|&i| self.all[i].on == x && matches!(self.all[i].body, Body::On(_))).collect();
-        let names = if whole && self.rules.names { self.nodes[p].perm.actors().takes_in(&f, &signed).into_iter().collect() } else { vec![] };
+        let lower = |s: &CommitId| self.nodes[p].perm.actors().succession(s).is_some_and(|s| matches!(s.gives, Gives::Keys(k) if k.admin.is_none()));
+        let names = self.nodes[p].perm.actors().names(&f, l, &signed).into_iter().filter(|s| !whole || self.rules.names || !lower(s)).collect();
         let s = Succession { id: cid(self.all.len()), actor: f, ts: ms(self.now), received: self.now, signed, gives: Gives::Keys(keys), names, inner_author: None };
         let inner_author = Some(InnerAuthor { thing: x, actor: way.0, signed: way.1, inner: way.2.map(Box::new) });
         self.push(p, Rec { gives_way: false, body: Body::Next(s), on: x, who: p, inner_author, level: l, seals, causes, text: None });
@@ -548,7 +551,7 @@ impl Net {
             let (f, x) = (s.actor, r.on);
             let gives = Gives::Keys(if l == Role::Admin { *to } else { Keys { admin: None, ..*to } });
             self.now += 1;
-            let s = Succession { id: cid(self.all.len()), actor: f, ts: ms(self.now), received: self.now, signed: vec![own], gives, names: vec![], inner_author: None };
+            let s = Succession { id: cid(self.all.len()), actor: f, ts: ms(self.now), received: self.now, signed: vec![own], gives, names: vec![cid(i)], inner_author: None };
             let inner_author = Some(InnerAuthor { thing: x, actor: person(p), signed: vec![key(1000 * (1 + p as u32))], inner: None });
             self.push(p, Rec { gives_way: true, body: Body::Next(s), on: x, who: p, inner_author, level: l, seals: vec![], causes: vec![], text: None });
             return true;
@@ -691,11 +694,11 @@ impl Net {
     /// `p` makes up something with keys it holds of `f`, dated `ts`, and shows it to `to` alone.
     pub fn make_up(&mut self, p: usize, to: usize, rng: &mut Rng) -> usize {
         self.now += 1;
-        let of: Vec<(usize, Keys)> = (0..self.plan.things.len()).filter(|&n| self.plan.things[n].0).flat_map(|n| self.sets(n).into_iter().map(move |k| (n, k))).filter(|(_, k)| k.admin.is_some_and(|a| self.nodes[p].opened.contains(&a)) || self.nodes[p].opened.contains(&k.write)).collect();
+        let of: Vec<(usize, (CommitId, Keys))> = (0..self.plan.things.len()).filter(|&n| self.plan.things[n].0).flat_map(|n| self.sets(n).into_iter().map(move |k| (n, k))).filter(|(_, (_, k))| k.admin.is_some_and(|a| self.nodes[p].opened.contains(&a)) || self.nodes[p].opened.contains(&k.write)).collect();
         let ts = ms(if rng.below(2) == 0 { 2 + rng.below(self.now as usize) as u64 } else { self.now });
         let id = cid(self.all.len());
         // as itself, or as an actor it once was behind
-        let (f, k, on) = if of.is_empty() || rng.below(3) == 0 { (person(p), Keys::one(key(1000 * (1 + p as u32))), None) } else { let (n, k) = of[rng.below(of.len())]; (actor(n), k, Some(n)) };
+        let (f, (set, k), on) = if of.is_empty() || rng.below(3) == 0 { (person(p), (CommitId::first_set(&person(p)), Keys::one(key(1000 * (1 + p as u32)))), None) } else { let (n, k) = of[rng.below(of.len())]; (actor(n), k, Some(n)) };
         let top = k.admin.filter(|a| self.nodes[p].opened.contains(a));
         let inner_author = on.map(|n| InnerAuthor { thing: thing(n), actor: person(p), signed: vec![key(1000 * (1 + p as u32))], inner: None });
         // (a person has nothing behind it: its keys are not replaced, spec/actors.md §2)
@@ -703,7 +706,7 @@ impl Net {
             let mut new = || { self.keys += 1; key(1_000_000 + self.keys) };
             let keys = Keys { admin: top.map(|_| new()), write: new(), read: new() };
             self.nodes[p].opened.extend(keys.admin.into_iter().chain([keys.write, keys.read]));
-            let s = Succession { id, actor: f, ts, received: self.now, signed: vec![top.unwrap_or(k.write)], gives: Gives::Keys(keys), names: vec![], inner_author: None };
+            let s = Succession { id, actor: f, ts, received: self.now, signed: vec![top.unwrap_or(k.write)], gives: Gives::Keys(keys), names: vec![set], inner_author: None };
             self.all.push(Rec { gives_way: false, body: Body::Next(s), on: thing(n), who: p, inner_author, level: top.map_or(Role::Write, |_| Role::Admin), seals: vec![], causes: vec![], text: None });
         } else {
             let n = rng.below(self.plan.things.len());
@@ -729,12 +732,12 @@ impl Net {
         i
     }
 
-    /// Every set of keys that the actor of thing `n` was ever given.
-    fn sets(&self, n: usize) -> Vec<Keys> {
+    /// Every set of keys that the actor of thing `n` was ever given, by name.
+    fn sets(&self, n: usize) -> Vec<(CommitId, Keys)> {
         let (f, k) = (actor(n), 1000 * (100 + n as u32));
         let first = Keys { admin: Some(key(k)), write: key(k + 1), read: key(k + 2) };
-        let next = self.all.iter().filter_map(|r| if let Body::Next(s) = &r.body { Some(s) } else { None }).filter(|s| s.actor == f).filter_map(|s| if let Gives::Keys(k) = s.gives { Some(k) } else { None });
-        std::iter::once(first).chain(next).collect()
+        let next = self.all.iter().filter_map(|r| if let Body::Next(s) = &r.body { Some(s) } else { None }).filter(|s| s.actor == f).filter_map(|s| if let Gives::Keys(k) = s.gives { Some((s.id, k)) } else { None });
+        std::iter::once((CommitId::first_set(&f), first)).chain(next).collect()
     }
 
     // ---- what is wanted ----

@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub type Id = usize;
 pub type Set = BTreeSet<Id>;
+/// The name of an actor's first set.
+pub const FIRST: Id = Id::MAX;
 /// An actor or a thing.
 pub type Tid = u32;
 pub type KeyId = u32;
@@ -36,7 +38,8 @@ pub enum Piece {
 pub enum Kind {
     /// Of one thing.
     On { on: Tid, parts: Vec<Piece>, names: Set, against: Set },
-    /// A succession of its author: the keys it gives (none: closing), and the lower ones it names.
+    /// A succession of its author: the keys it gives (none: closing), and what it names: the sets it replaces, by the successions that
+    /// gave them or `FIRST`, and the lower ones it takes in.
     Next(Option<Keys>, Set),
 }
 
@@ -110,45 +113,27 @@ struct Unit {
 }
 
 impl Unit {
-    /// All that `x` comes of.
-    fn above(&self, x: usize) -> BTreeSet<usize> {
-        let mut out = BTreeSet::new();
-        let mut todo: Vec<usize> = self.sets[x].of.iter().copied().collect();
-        while let Some(y) = todo.pop() {
-            if out.insert(y) {
-                todo.extend(&self.sets[y].of);
-            }
-        }
-        out
-    }
-    /// The whole sets that lower set `x` came of, but those another of them comes of; a whole one itself.
+    /// The whole sets that lower set `x` came of; a whole one itself.
     fn whole_of(&self, x: usize) -> BTreeSet<usize> {
         if !self.sets[x].lower {
             return BTreeSet::from([x]);
         }
-        let all: BTreeSet<usize> = self.sets[x].of.iter().flat_map(|&y| self.whole_of(y)).collect();
-        all.iter().copied().filter(|&x| !all.iter().any(|&y| self.above(y).contains(&x))).collect()
+        self.sets[x].of.iter().flat_map(|&y| self.whole_of(y)).collect()
     }
-    /// Those that no other of them came of.
-    fn last(&self, of: BTreeSet<usize>) -> BTreeSet<usize> {
-        // (a lower set that came of rivals is over once each of these is replaced, by one: on the line of another it stands)
-        let over = |y: usize, x: usize| {
-            let mut all = self.above(y);
-            if all.contains(&x) {
-                return true;
-            }
-            all.insert(y);
-            self.sets[x].lower && all.iter().any(|&w| !self.sets[w].lower && self.whole_of(x).is_subset(&self.above(w)))
-        };
-        of.iter().copied().filter(|&x| !of.iter().any(|&y| y != x && over(y, x))).collect()
+    /// All that `x` came of by what each succession replaced.
+    fn above(&self, x: usize) -> BTreeSet<usize> {
+        self.sets[x].of.iter().flat_map(|&y| self.above(y).into_iter().chain([y])).collect()
     }
-    /// The sets given by the whole, or lower, successions that replace `x`: a whole one takes the lower sets with it.
+    /// The sets given by the whole, or lower, successions that replace `x`: a whole one takes the lower sets with it, but those that
+    /// came of it.
     fn after(&self, x: usize, lower: bool) -> Vec<usize> {
         let of = if lower { BTreeSet::from([x]) } else { self.whole_of(x) };
-        (0..self.sets.len()).filter(|&y| self.sets[y].by.is_some() && self.sets[y].lower == lower && self.sets[y].of.intersection(&of).next().is_some()).collect()
+        let past = if lower || !self.sets[x].lower { BTreeSet::new() } else { self.above(x) };
+        (0..self.sets.len()).filter(|y| self.sets[*y].by.is_some() && self.sets[*y].lower == lower && self.sets[*y].of.intersection(&of).next().is_some() && !past.contains(y)).collect()
     }
-    fn came(&self, y: usize, x: usize) -> bool {
-        self.came_at(y, x, Role::Write)
+    /// Whether `x`, one of those `on` holds, is replaced by no whole succession of these: a lower one once each that it replaced is.
+    fn stands(&self, x: usize, on: &dyn Fn(&usize) -> bool) -> bool {
+        on(&x) && if self.sets[x].lower { self.sets[x].of.iter().any(|&y| self.stands(y, on)) } else { !self.after(x, false).iter().any(on) }
     }
     /// Whether `y` is `x` or came of it, the lower sets that a whole succession took with it counted; for admin, by whole
     /// successions alone.
@@ -170,7 +155,7 @@ impl Unit {
     }
     /// The sets at the ends of the lines from `x`.
     fn ends(&self, x: usize) -> BTreeSet<usize> {
-        let mut next = self.after(x, false);
+        let mut next = if self.stands(x, &|_| true) { vec![] } else { self.after(x, false) };
         if self.sets[x].lower {
             next.extend(self.after(x, true));
         }
@@ -309,40 +294,18 @@ impl<'a> Model<'a> {
 
     fn unit(&self, f: Tid, first: Keys) -> Unit {
         let mut u = Unit { sets: vec![KeyedSet { by: None, names: Set::new(), keys: Some(first), lower: false, of: BTreeSet::new() }], on: BTreeSet::new() };
-        let mut left: Vec<Id> = self.v.held.keys().copied().filter(|&c| self.w.commits[c].author == f && matches!(self.w.commits[c].kind, Kind::Next(..))).collect();
-        loop {
-            // those signed with keys known by now, all at once
-            let known = |k: KeyId| u.sets.iter().any(|s| s.keys.is_some_and(|b| b.level(k) > Role::None));
-            let (now, later): (Vec<Id>, Vec<Id>) = left.iter().partition(|&&c| self.w.commits[c].keys.iter().all(|&k| known(k)));
-            if now.is_empty() {
-                break;
-            }
-            left = later;
-            let mut new = vec![];
-            for c in now {
-                let Kind::Next(keys, names) = &self.w.commits[c].kind else { continue };
-                let lower = keys.is_some_and(|k| k.0.is_none());
-                let of_key = |k: KeyId| (0..u.sets.len()).filter(|&x| u.sets[x].keys.is_some_and(|b| if lower { b.1 == k } else { b.0 == Some(k) })).collect::<BTreeSet<_>>();
-                let ofs: Vec<BTreeSet<usize>> = self.w.commits[c].keys.iter().map(|&k| of_key(k)).collect();
-                let of: BTreeSet<usize> = ofs.iter().flatten().copied().collect();
-                let above: BTreeSet<usize> = of.iter().flat_map(|&x| u.above(x)).chain(of.iter().copied()).collect();
-                let had = |k: KeyId| above.iter().any(|&x| u.sets[x].keys.is_some_and(|b| b.level(k) > Role::None));
-                if ofs.iter().any(|x| x.is_empty()) || keys.is_some_and(|k| k.0.into_iter().chain([k.1, k.2]).any(had)) {
-                    continue;
-                }
-                new.push(KeyedSet { by: Some(c), names: if lower { Set::new() } else { names.clone() }, keys: *keys, lower, of: u.last(of) });
-            }
-            u.sets.extend(new);
-        }
-        // a key given twice stands in several sets: what it signs replaces each, but one that came of what it gives, or that
-        // another of them came of
-        for y in 1..u.sets.len() {
-            let (c, lower) = (u.sets[y].by.unwrap(), u.sets[y].lower);
-            for x in 0..u.sets.len() {
-                let signed = u.sets[x].keys.is_some_and(|b| self.w.commits[c].keys.iter().any(|&k| if lower { b.1 == k } else { b.0 == Some(k) }));
-                if signed && x != y && !u.came(y, x) && !u.came(x, y) {
-                    u.sets[y].of.insert(x);
-                }
+        // (a name is of an earlier one)
+        for &c in self.v.held.keys().filter(|&&c| self.w.commits[c].author == f) {
+            let Kind::Next(keys, names) = &self.w.commits[c].kind else { continue };
+            let lower = keys.is_some_and(|k| k.0.is_none());
+            // the sets it names, where each is there
+            let named: Option<Vec<usize>> = names.iter().map(|&n| u.sets.iter().position(|s| s.by == Some(n).filter(|&n| n != FIRST))).collect();
+            let Some(named) = named else { continue };
+            let (takes, of): (Vec<usize>, Vec<usize>) = named.into_iter().partition(|&x| !lower && u.sets[x].lower);
+            let signed = |&x: &usize| u.sets[x].keys.and_then(|k| if lower { Some(k.1) } else { k.0 }).is_some_and(|k| self.w.commits[c].keys.contains(&k));
+            if !of.is_empty() && of.iter().all(signed) {
+                let names = takes.into_iter().filter_map(|x| u.sets[x].by).collect();
+                u.sets.push(KeyedSet { by: Some(c), names, keys: *keys, lower, of: of.into_iter().collect() });
             }
         }
         let mut todo = vec![0];
@@ -468,11 +431,13 @@ impl Model<'_> {
             return None;
         }
         let goes = |y: &usize| how != OWN || u.on.contains(y);
-        let mut next: Vec<(bool, usize)> = u.after(x, false).into_iter().filter(goes).map(|y| (false, y)).collect();
+        // (what a lower set still stands beside does not replace it)
+        let whole = if u.sets[x].lower && u.stands(x, &goes) { vec![] } else { u.after(x, false) };
+        let mut next: Vec<(bool, usize)> = whole.into_iter().filter(goes).map(|y| (false, y)).collect();
         if l < Role::Admin && u.sets[x].keys.is_none_or(|k| k.best(&com.keys) < Role::Admin) {
             // under whole successions of all it came of, only the lower ones these name are asked about
             let over: Vec<Vec<usize>> = u.whole_of(x).into_iter().filter(|f| goes(f)).map(|f| u.after(f, false).into_iter().filter(goes).collect()).collect();
-            let asked = |y: &usize| over.iter().any(|w| w.is_empty()) || over.iter().flatten().any(|&w| u.sets[w].names.contains(&u.sets[*y].by.unwrap()));
+            let asked = |y: &usize| u.stands(x, &goes) || over.iter().flatten().any(|&w| u.sets[w].names.contains(&u.sets[*y].by.unwrap()));
             next.extend(u.after(x, true).into_iter().filter(goes).filter(asked).map(|y| (true, y)));
         }
         if next.is_empty() {
@@ -480,7 +445,7 @@ impl Model<'_> {
         }
         Some(next.into_iter().map(|(lower, y)| {
             let s = u.sets[y].by.unwrap();
-            let own = of(x) || !lower && mine.iter().any(|&z| u.sets[z].lower && u.whole_of(z).intersection(&u.whole_of(x)).next().is_some());
+            let own = of(x) || !lower && mine.iter().any(|&z| u.sets[z].lower && u.whole_of(z).intersection(&u.whole_of(x)).next().is_some() && !u.above(z).contains(&y));
             let got = self.v.held[&c];
             let mut ways = vec![];
             if own && got <= self.w.commits[s].ts && got < self.v.held[&s] {

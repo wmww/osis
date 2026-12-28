@@ -278,9 +278,7 @@ fn succeed(tx: &mut Tx<'_>, a: Tid, f: Tid, level: Role, by: ActingKeys, gives: 
     let sealed = osis_crypto::seal_told(&f, key.secret(), &plain, &mut *tx.rng)?;
     let mut m = Mutation::new();
     m.set(f, &ct::SUCCESSION, &ct::Succession::new(gives, Some(sealed)))?;
-    if level == Role::Admin {
-        m.head = Some(osis_commit::RoleHead { basis: tx.core.perm().keys(&f).actors().takes_in(&f, by.by().keys()).into_iter().collect(), ..Default::default() });
-    }
+    m.head = Some(osis_commit::RoleHead { basis: tx.core.perm().keys(&f).actors().names(&f, level, by.by().keys()).into_iter().collect(), ..Default::default() });
     m.author(f);
     m.signed(by, level);
     done.add(Engine::commit_tx(tx, m)?);

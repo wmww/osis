@@ -24,6 +24,8 @@ pub(super) struct Asked {
     pub of: Arc<Gave>,
     pub any: bool,
     pub timed: bool,
+    /// The places of those for which it is not, though it is for the others.
+    pub untimed: Vec<usize>,
     pub next: Vec<(usize, usize)>,
 }
 
@@ -41,7 +43,7 @@ impl Asked {
     fn each(&self) -> impl Iterator<Item = (CommitId, u64, u64, Option<usize>)> + '_ {
         let mut next = self.next.iter().peekable();
         self.of.all.iter().enumerate().map(move |(i, &(by, until, late))| {
-            let (until, late) = if self.timed { (until, late) } else { (0, 0) };
+            let (until, late) = if self.timed && self.untimed.binary_search(&i).is_err() { (until, late) } else { (0, 0) };
             (by, until, late, next.next_if(|n| n.0 == i).map(|n| n.1))
         })
     }
@@ -74,7 +76,7 @@ impl Auth {
         let mut out = vec![false; self.0.len()];
         for (n, t) in self.0.iter().enumerate().rev() {
             let mut past = |a: &Asked| {
-                if a.timed && received <= a.of.first {
+                if a.timed && a.untimed.is_empty() && received <= a.of.first {
                     return true;
                 }
                 let mut one = |(by, until, late, next): (CommitId, u64, u64, Option<usize>)| {

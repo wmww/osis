@@ -70,6 +70,8 @@ pub fn key() -> VecFile {
             Some(of) => case.with("of", hex(of)),
             None => case,
         };
+        // (what names its first set of keys: spec/actors.md §2)
+        let case = case.with("first-set", hex(&osis_base::CommitId::first_set(&tid).0));
         cases.push(case.with("record", hex(&bytes)).with("tid", hex(tid.as_bytes())).with("text", tid.to_string()).with("uri", tid.to_uri()));
     }
     VecFile { header: generated_header("tid", SPEC), cases }

@@ -926,7 +926,9 @@ pub(crate) fn key_wait(core: &crate::engine::State, h: &Header, author: &Creatio
 pub(crate) fn basis_wait(core: &crate::engine::State, h: &Header) -> Option<Reason> {
     let t = h.aspects.first()?.tid;
     let on = |c: &CommitId| core.ix.commits.get(c).is_some_and(|m| m.header.role.is_some() && m.view.aspects.first().is_some_and(|a| a.tid == t));
-    let names = *h.role.as_ref()?.names().find(|c| !on(c))?;
+    // (a succession may name the first set, which no commit gave)
+    let first = (h.author() == t).then(|| CommitId::first_set(&t));
+    let names = *h.role.as_ref()?.names().find(|c| !on(c) && Some(**c) != first)?;
     Some(Reason::Basis { names, on: t })
 }
 

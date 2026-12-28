@@ -22,21 +22,20 @@
 - **Key unit**: the creation record of an actor and its successions, where it has any, in the clear. It is no secret to who knows the tid, though a node may refuse to give it (spec/sync-opens.md §4). It names no thing and no other actor.
 
 ## 2. Successions
-A **succession** is a role commit on an actor F that is of a thing (§1), signed with keys of F, that gives new keys in place of some.
-- **Whole**: signed with the admin key of one or more sets. It **replaces** each of these sets, with all the write and read keys that came of it, and gives a new set.
-- **Lower**: signed with the write key of one or more sets. It replaces the write and read keys of each, and gives new ones for both. The admin keys stay.
-- **Takes in**: a whole one names the lower successions of the sets it replaces that its author goes by, whether or not who made them is in. A name of anything but a succession of F is bad input.
+A **succession** is a role commit on an actor F with something behind it that gives new keys in place of some. A set is named by the commit ID of the succession that gives it, the first by F's tid and 8 zero bytes. The basis of a succession (spec/commits.md §2) names the sets it **replaces**.
+- **Whole**: it replaces whole sets, at least one, each with all the write and read keys that came of it, and gives a new set. It is signed with the admin key of each.
+- **Lower**: it replaces the write and read keys of sets, at least one, and gives new ones for both. It is signed with the write key of each. The admin keys stay.
+- **Takes in**: a whole one names also the lower successions of the sets it replaces that its author goes by, whether or not who made them is in.
 - **Closing** (§9): a whole one that gives no keys.
-- A set that another it is signed for comes of is not counted among those it replaces. A lower set that came of several counts as such only once one that the other is or comes of replaced each of them: on the line of any other it still stands.
-- One of an actor with nothing behind it is bad input.
-- It counts for nothing where one of the keys it is signed with is no key of F of that level, or where it gives a key that F had before it on the way to it. While such a key is only not known yet, the succession waits.
-- It is judged by nothing else: not by its date, a word, or a grant.
+- A succession counts for nothing where it replaces no set, or names a set that lacks the key asked, whose key asked is not among those it is signed with, or whose succession counts for nothing. While what it names is not held it waits. A name of anything but a succession of F, or its first set, is bad input.
+- It is judged by nothing else: not by its date, a word, a grant, or another succession. So what one gives adds a set, and takes none away.
+- Several sets may have one key. It is a key of each.
 
-Below, a set also stands for the pair of write and read keys that a lower succession gives. It **comes of** each set its succession replaces, a whole one also of the lower sets that came of those, and of what all these come of. The first set comes of none.
+Below, a set also stands for the pair of write and read keys that a lower succession gives. It **comes of** each set its succession replaces, and of what these come of. A whole one replaces with these also the lower sets that came of them, but those that came of itself, and comes of these too. The first set comes of none.
 
 ## 3. The keys a node goes by
 ### 3.1 Current
-From the first set on, a node **goes by** each succession it picks (§3.3) among those that replace a set it has come to, and comes to the set that one gives. What it comes to and no succession it goes by replaces is **current** there.
+From the first set on, a node **goes by** each succession it picks (§3.3) among those that replace a set it has come to, and comes to the set that one gives. What it comes to and no succession it goes by replaces is **current** there. A lower set is replaced by whole successions once each set is that it replaced itself, of those come to.
 
 ### 3.2 Rivals
 Successions of one kind, whole or lower, that replace the same set are **rivals**. Rivals may come together again: one succession may replace what each gave, or one line end by giving the keys of another (§8 Giving way).
@@ -63,11 +62,11 @@ A node signs with the key of the lowest level that will do, of **each** current 
 A commit is **authored at level l**, for a thing T it writes, where it **passes** the first set of F at l. It passes a set X where it is signed with a key of level l or above of X or of a set that came of X, and
 - where the node goes by no succession replacing X, it is signed with such a key of X itself;
 - else, for each succession S that the node goes by and that replaces X, one of these holds:
-  - **in time**: it is signed with such a key of X itself or, where S is whole, of a lower set that came of X; the node received it at an earlier millisecond than S, and by the `ts` of S, both by its wall clock, or S does not take it by its date (below);
+  - **in time**: it is signed with such a key of X itself or, where S is whole, of a lower set that S replaces with X; the node received it at an earlier millisecond than S, and by the `ts` of S, both by its wall clock, or S does not take it by its date (below);
   - a **word** for it against S stands, at level l (§5), and its keys are of no set that came by S, where l is admin by whole successions alone;
   - it passes the set S gives.
 
-A lower succession is not asked about where l is admin; where the commit is signed with the admin key of X; or where the node goes by whole successions that replace every whole set that X is or came of, and none of them names it. The keys it gave stay keys of sets that came of X. Where the node goes by several rivals, a commit so needs a key of each.
+A lower succession is not asked about where l is admin; where the commit is signed with the admin key of X; or where whole successions that the node goes by replaced X (§3.1), and none that replaces a whole set that X is or came of names it. The keys it gave stay keys of sets that came of X. Where the node goes by several rivals, a commit so needs a key of each.
 
 - Each part of a commit is judged so on its own thing, as words are.
 - A part counts for no more than the highest level it is authored at (spec/validity.md §1.3). One authored at none that it needs is **unauthored**.
@@ -137,14 +136,14 @@ Commits that it has the same to say of go in one vouch, others in others.
 ## 8. Replacing keys
 - **Due**: a key of F that is current on some line is due, at a node behind F that may replace it, where
   - its seed is sealed, on A, by a seal that counts, to a key that is current on no line, or to an actor without the role of its level there;
-  - who made it is not in (§6), unless it is of the first set; or
+  - of the sets that have it and are current on some line, none is the first or was made by one who is in (§6); or
   - the node acts through an actor that is to have its seed (§7), and does not open it.
 
   Rivals alone make nothing due.
 - **Who**: a node that holds the admin key of a set in which a key is due, or of the one that came of, on the line it goes by, makes a whole succession. One that holds the write key alone, or that of a lower set on another line, makes a lower one.
-- **What**: it is signed with a key of each current set its writer holds, those of rivals it does not go by among them, and so replaces them all. New seeds are random, and sealed on A to the actors that have the role.
+- **What**: it names each set current on some line that its writer holds the key of, those of rivals it does not go by among them, and so replaces them all. New seeds are random, and sealed on A to the actors that have the role.
 - **When**: whoever revokes or lowers on A at once: F's keys, then those of each actor that these make due and that it may replace. Anyone else after a complete pass (spec/sync-status.md §1), where it is still due.
-- **Giving way**: whoever made a set that is current on a line, and is not in any more, replaces it, signed with its key alone, by the keys of the current set that it goes by, where that is another. It does so where it goes by one only. So those who had its line first come to the keys of those still in.
+- **Giving way**: whoever made a set that is current on a line, and is not in any more, replaces it alone, by the keys of the current set that it goes by, where these are others. The next succession of those still in replaces both. It does so where it goes by one only. So those who had its line first come to the keys of those still in.
 - Words come first (§5.4), then keys.
 - **Rest**: a node by itself comes to a point where it has nothing due that it may replace and no seal to add, whatever roles things have on each other.
 

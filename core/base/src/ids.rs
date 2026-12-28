@@ -65,6 +65,15 @@ impl std::str::FromStr for Tid {
     }
 }
 
+impl CommitId {
+    /// What names the first set of keys of actor `f`, which no succession gave (spec/actors.md §2): no commit has it.
+    pub fn first_set(f: &Tid) -> CommitId {
+        let mut id = [0; 32];
+        id.iter_mut().zip(f.as_bytes()).for_each(|(a, b)| *a = *b);
+        CommitId(id)
+    }
+}
+
 /// One key of an actor (spec/crypto.md §3): the public halves of what signs as it and what is sealed to it, from one
 /// seed.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]

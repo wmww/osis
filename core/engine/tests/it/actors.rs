@@ -513,11 +513,12 @@ fn a_writer_replaces_what_it_may_and_an_admin_the_rest() {
     w.away = [3].into();
     w.tell();
     assert_eq!(successions(&w, 2, "F"), 2, "the admin's");
-    // §2 Takes in: it names the writer's, and whoever is handed it alone waits for that
+    // §2 Takes in: it names the first set and the writer's, and whoever is handed it alone waits for that
     let f = w.is("F");
     let all: Vec<_> = on(&mut w.nodes[0], &f).into_iter().filter(|p| w.nodes[0].engine.header(&p.id).unwrap().aspects[0].ak.as_str() == "succession.0").collect();
     let names = |p: &osis_engine::peer::Package| w.nodes[0].engine.header(&p.id).unwrap().role.clone().unwrap().basis;
-    assert_eq!((names(&all[0]), names(&all[1])), (vec![], vec![all[0].id]));
+    let first = osis_base::CommitId::first_set(&f);
+    assert_eq!((names(&all[0]), names(&all[1]).into_iter().collect()), (vec![first], BTreeSet::from([first, all[0].id])));
     let mut p = was.copy().unwrap();
     p.receive(&all[1]).unwrap();
     assert!(p.engine.pends(&all[1].id));

@@ -174,8 +174,12 @@ impl<S: Store + Clone> Perm<S> {
                 self.unread.insert(*t);
             }
         }
-        let gone: Vec<CommitId> = m.gone.iter().chain(m.successions.iter().map(|s| &s.id)).filter(|c| self.parts.actors.holds(c)).copied().collect();
-        let moved = if m.actors.is_empty() && gone.is_empty() && m.successions.is_empty() { Moved::default() } else { self.parts.actors.sync(m.actors, &gone, m.successions) };
+        // (one given again as it is held is no news)
+        let (same, successions): (Vec<&Succession>, Vec<&Succession>) = m.successions.iter().partition(|s| self.parts.actors.succession(&s.id) == Some(*s));
+        let same: BTreeSet<CommitId> = same.iter().map(|s| s.id).collect();
+        let successions: Vec<Succession> = successions.into_iter().cloned().collect();
+        let gone: Vec<CommitId> = m.gone.iter().chain(successions.iter().map(|s| &s.id)).filter(|c| self.parts.actors.holds(c) && !same.contains(c)).copied().collect();
+        let moved = if m.actors.is_empty() && gone.is_empty() && successions.is_empty() { Moved::default() } else { self.parts.actors.sync(m.actors, &gone, &successions) };
         self.parts.sign_again(&moved.keys, &BTreeSet::new());
         let held: BTreeSet<CommitId> = given.iter().map(|c| c.id).chain(m.gone.iter().copied()).filter(|c| self.holds(c)).collect();
         let held: Vec<CommitId> = held.into_iter().collect();

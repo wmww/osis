@@ -23,18 +23,30 @@ pub struct Forger {
     rng: SeededRng,
     n: u8,
     pub records: BTreeMap<Tid, CreationRecord>,
+    /// The sets of keys it knows of actors, by name: a succession it makes replaces each that has a key it signs with.
+    pub sets: BTreeMap<Tid, Vec<(CommitId, osis_perm::Keys)>>,
 }
 
 impl Forger {
     /// All that node `i` comes to by its root alone.
     pub fn of(w: &World, i: usize) -> Forger {
-        let mut f = Forger { secrets: w.ear.secrets(w.nodes[i].engine.identity().key()), rng: SeededRng::from_u64(77), n: 0, records: BTreeMap::new() };
+        let mut f = Forger { secrets: w.ear.secrets(w.nodes[i].engine.identity().key()), rng: SeededRng::from_u64(77), n: 0, records: BTreeMap::new(), sets: BTreeMap::new() };
         for t in w.things.values().copied().chain(w.nodes.iter().map(|p| p.engine.tid())) {
             if let Some(r) = w.nodes.iter().find_map(|p| p.engine.core.created(&t).cloned()) {
                 f.records.insert(t, r);
             }
         }
+        f.hear(w, i);
         f
+    }
+
+    /// Learns the sets that node `i` holds.
+    pub fn hear(&mut self, w: &World, i: usize) {
+        for t in self.records.keys() {
+            let known = self.sets.entry(*t).or_default();
+            let of = w.nodes[i].engine.core.perm().keys(t).actors().stands(t).into_iter().map(|x| (x.0, x.1));
+            of.for_each(|x| if !known.contains(&x) { known.push(x) });
+        }
     }
 
     pub fn fresh(&mut self) -> ActorSecret {
@@ -78,8 +90,21 @@ impl Forger {
     }
 
     pub fn succession(&mut self, by: &ActingKeys, at: u64, gives: ct::Gives) -> Package {
+        let f = by.by().actor;
+        let id = |k: &Option<osis_base::ActorKey>| k.as_ref().map(osis_base::ActorKey::id);
+        let keys = match &gives {
+            ct::Gives::Whole(k) => Some(osis_perm::Keys::of(k)),
+            ct::Gives::Lower { write, read } => Some(osis_perm::Keys { admin: None, write: write.id(), read: id(read).unwrap_or(write.id()) }),
+            ct::Gives::Nothing => None,
+        };
+        let lower = keys.is_some_and(|k| k.admin.is_none());
+        let has = |k: &osis_perm::Keys| if lower { Some(k.write) } else { k.admin }.is_some_and(|k| by.by().keys().contains(&k));
+        let mut basis: Vec<CommitId> = self.sets.get(&f).into_iter().flatten().filter(|x| has(&x.1)).map(|x| x.0).collect();
+        basis.sort_unstable();
         let v = ct::Succession::new(gives, None).to_value();
-        self.role(by, at, &[(by.by().actor, "succession.0", v)], |_| ())
+        let p = self.role(by, at, &[(f, "succession.0", v)], |cb| cb.role = Some(osis_commit::RoleHead { basis, ..Default::default() }));
+        self.sets.entry(f).or_default().extend(keys.map(|k| (p.id, k)));
+        p
     }
 
     /// A lower one of `by`'s actor, to keys of its own.

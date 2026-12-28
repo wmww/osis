@@ -8,3 +8,5 @@ G has read on A, whose actor is F. Each time G replaces its keys, a node behind 
 **Cause**: spec/actors.md §2 Lower gives new write and read keys together, though §8 Due tells for each level by itself.
 
 **Direction**: a succession signed with a write key that gives a new read key alone. The write keys stay, and as no commit is signed at read, nothing is hidden and no word is owed. What F reads still gets new keys before its next write.
+
+**Beside it**: each rival succession that one revoked behind an actor makes costs a node with admin on a thing a vouch for what the actor did there (spec/actors.md §5.4): 200 rivals 3 s, 400 12 s, at a node outside the actor (engine `attack_more::a_flood_of_successions_costs`).

@@ -1,7 +1,7 @@
 //! Random worlds for the comparison of osis-perm with `model`: anybody's acts, words and successions, at any date, signed
 //! with any keys their author ever had.
 
-use crate::model::{Commit, Id, KeyId, Keys, Kind, Piece, Set, Tid, World};
+use crate::model::{FIRST, Commit, Id, KeyId, Keys, Kind, Piece, Set, Tid, World};
 use crate::{Rng, Role};
 use std::collections::BTreeSet;
 
@@ -105,7 +105,6 @@ fn commit(rng: &mut Rng, m: &Mix, w: &World, fresh: &mut KeyId) -> Commit {
     let role_of = |kind| Commit { author, keys: BTreeSet::new(), ts, kind };
     if k < m.successions {
         let lower = pick(rng, 3) == 0;
-        let signed = if lower { of(&|k| k.2) } else { of(&|k| k.1) };
         let mut new = || { *fresh += 1; *fresh };
         let (a, b, c) = (new(), new(), new());
         let give = match (lower, pick(rng, 8)) {
@@ -123,11 +122,28 @@ fn commit(rng: &mut Rng, m: &Mix, w: &World, fresh: &mut KeyId) -> Commit {
             (false, 4) if pick(rng, 3) == 0 => Some(Keys(Some(a), all[pick(rng, all.len())].0, b)),
             (false, _) => Some(Keys(Some(a), b, b)),
         };
+        // the sets given so far, mostly one of the newest or two, signed with the key of each; now and then with others
+        let given = |c: Id| match w.commits.get(c).map(|c| &c.kind) { Some(Kind::Next(k, _)) => *k, _ => Some(w.actors[&author]).filter(|_| c == FIRST) };
+        let sets: Vec<Id> = std::iter::once(FIRST).chain(ids.iter().copied().filter(|&c| w.commits[c].author == author && matches!(w.commits[c].kind, Kind::Next(..)))).collect();
+        let key = |c: Id| given(c).and_then(|k| if lower { Some(k.1) } else { k.0 });
+        let may: Vec<Id> = sets.iter().copied().filter(|&c| key(c).is_some() || pick(rng, 20) == 0).collect();
+        let one = |rng: &mut Rng| if pick(rng, 3) > 0 { may[may.len() - 1 - pick(rng, may.len().min(2))] } else { may[pick(rng, may.len())] };
+        let mut names = Set::from([one(rng)]);
+        if pick(rng, 4) == 0 {
+            names.insert(one(rng));
+        }
+        let mut signed: BTreeSet<KeyId> = names.iter().filter_map(|&c| key(c)).collect();
+        if signed.is_empty() || pick(rng, 12) == 0 {
+            signed = some(rng, &of(&|k| if lower { k.2 } else { k.1 }));
+        }
+        if pick(rng, 3) == 0 {
+            // (or each set with one of these keys)
+            names.extend(may.iter().copied().filter(|&c| key(c).is_some_and(|k| signed.contains(&k))));
+        }
         // some, all or none of its author's lower ones so far
         let few = pick(rng, 5);
-        let lows = |c: &&Id| w.commits[**c].author == author && matches!(&w.commits[**c].kind, Kind::Next(Some(k), _) if k.0.is_none());
-        let names: Set = ids.iter().filter(|_| !lower).filter(lows).copied().filter(|_| pick(rng, 4) < few).collect();
-        return Commit { keys: some(rng, &signed), ..role_of(Kind::Next(give, names)) };
+        names.extend(sets.iter().copied().filter(|&c| !lower && given(c).is_some_and(|k| k.0.is_none())).filter(|_| pick(rng, 4) < few));
+        return Commit { keys: signed, ..role_of(Kind::Next(give, names)) };
     }
     k -= m.successions;
     let any = of(&|k| k.1);

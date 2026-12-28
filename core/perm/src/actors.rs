@@ -61,7 +61,7 @@ pub struct Succession {
     pub received: u64,
     pub signed: Vec<ActorKeyId>,
     pub gives: Gives,
-    /// Of a whole one, the lower successions it takes in (spec/actors.md §2).
+    /// The sets it replaces, and of a whole one the lower successions it takes in (spec/actors.md §2).
     pub names: Vec<CommitId>,
     /// Who made it, where this node is behind the actor and opened that (spec/actors.md §6).
     pub inner_author: Option<InnerAuthor>,
@@ -126,6 +126,14 @@ impl Actors {
     pub fn holds(&self, s: &CommitId) -> bool {
         self.held.contains_key(s)
     }
+    /// Whether held succession `s` counts (spec/actors.md §2).
+    pub fn counts(&self, s: &CommitId) -> bool {
+        self.held.get(s).and_then(|x| self.units.get(&x.actor)).is_some_and(|u| u.form.at(s).is_some())
+    }
+    /// Whether `s` is a held lower one.
+    pub fn is_lower(&self, s: &CommitId) -> bool {
+        self.held.get(s).is_some_and(|s| matches!(s.gives, Gives::Keys(k) if k.admin.is_none()))
+    }
     pub fn succession(&self, s: &CommitId) -> Option<&Succession> {
         self.held.get(s).map(|s| &**s)
     }
@@ -149,25 +157,31 @@ impl Actors {
                 of.insert(s.actor);
             }
         }
+        // the actors that had what they have but for successions new to them
+        let mut grown: BTreeMap<Tid, Vec<Arc<Succession>>> = BTreeMap::new();
+        for s in came.iter().filter(|s| !of.contains(&s.actor)) {
+            grown.entry(s.actor).or_default().push(Arc::new(s.clone()));
+        }
         for s in came {
             of.insert(s.actor);
             self.of.insert(s.actor, s.id);
             self.held.insert(s.id, Arc::new(s.clone()));
         }
-        self.renew(of, true)
+        self.renew(of, Some(grown))
     }
 
-    /// Works out the units of `of` again; `sets`: with what sets they have.
-    fn renew(&mut self, of: BTreeSet<Tid>, sets: bool) -> Moved {
+    /// Works out the units of `of` again; `came`: with what sets they have, those there with these successions beside what they had.
+    fn renew(&mut self, of: BTreeSet<Tid>, came: Option<BTreeMap<Tid, Vec<Arc<Succession>>>>) -> Moved {
         let mut out = Moved::default();
         for f in of {
             let was = self.units.get(&f).cloned();
-            let form = self.first.get(&f).map(|k| match &was {
-                Some(u) if !sets => u.form.clone(),
-                _ => Arc::new(Form::new(*k, &self.of.of(&f).iter().filter_map(|c| self.held.get(c)).cloned().collect::<Vec<_>>())),
+            let form = self.first.get(&f).map(|k| match (&was, &came) {
+                (Some(u), None) => u.form.clone(),
+                (Some(u), Some(came)) if let Some(form) = came.get(&f).and_then(|came| u.form.grown(came.clone())) => Arc::new(form),
+                _ => Arc::new(Form::new(&f, *k, self.of.of(&f).iter().filter_map(|c| self.held.get(c)).cloned().collect())),
             });
             let now = form.map(|form| Arc::new(Unit::new(form, |s| self.trust.contains(s), |s| self.out.contains(s))));
-            if !sets && was.as_ref().zip(now.as_ref()).is_some_and(|(a, b)| a.on().eq(b.on())) {
+            if came.is_none() && was.as_ref().zip(now.as_ref()).is_some_and(|(a, b)| a.on().eq(b.on())) {
                 continue;
             }
             self.moved.insert(f);
@@ -210,19 +224,24 @@ impl Actors {
 
     /// The sets of `f` current at level `l`: here, or on every line (`all`), what a node signs with and replaces.
     pub fn current(&self, f: &Tid, l: Role, all: bool) -> Vec<Keys> {
-        self.units.get(f).map(|u| u.current(l, all)).unwrap_or_default()
+        self.units.get(f).into_iter().flat_map(|u| u.current(l, all).into_iter().filter_map(|x| u.form.keys(x))).collect()
     }
 
-    /// Each set of keys that `f` was given by a succession that counts, or first, and how it stands at admin, write and read.
-    pub fn stands(&self, f: &Tid) -> Vec<(Keys, [Stand; 3])> {
-        self.units.get(f).map(|u| u.stands()).unwrap_or_default()
+    /// Each set of keys that `f` was given by a succession that counts, or first, by name, and how it stands at admin, write and read.
+    pub fn stands(&self, f: &Tid) -> Vec<(CommitId, Keys, [Stand; 3])> {
+        self.units.get(f).map(|u| u.stands(f)).unwrap_or_default()
     }
 
-    /// The lower successions that a whole one of `f` signed with `keys` is to name (spec/actors.md §2): those this node goes by, of
-    /// the sets that replaces, whoever made them.
-    pub fn takes_in(&self, f: &Tid, keys: &[ActorKeyId]) -> BTreeSet<CommitId> {
-        let Some(u) = self.units.get(f) else { return BTreeSet::new() };
-        u.form.taken_in(keys).into_iter().filter(|&y| u.has(y)).filter_map(|y| u.form.by(y)).collect()
+    /// The sets of `f` current at level `l` on some line, by name (spec/actors.md §2).
+    pub fn ends(&self, f: &Tid, l: Role) -> Vec<(CommitId, Keys)> {
+        self.units.get(f).map(|u| u.ends(f, l)).unwrap_or_default()
+    }
+
+    /// What a succession of `f` at level `l` signed with `keys` is to name (spec/actors.md §2, §8): the sets that end a line and have
+    /// one of these at that level, those of rivals this node does not go by among them, and for a whole one the lower successions it goes by
+    /// that came of these, whoever made them.
+    pub fn names(&self, f: &Tid, l: Role, keys: &[ActorKeyId]) -> BTreeSet<CommitId> {
+        self.units.get(f).map(|u| u.names(f, l, keys)).unwrap_or_default()
     }
 
     /// Per key of `f`, the ms after which and by which came what it signed that a succession may take by its date.
@@ -233,7 +252,7 @@ impl Actors {
     /// `late`, of what held succession `s` may take alone.
     pub fn late_by(&self, s: &CommitId) -> Vec<(ActorKeyId, u64, u64)> {
         let takes = self.held.get(s).and_then(|x| self.units.get(&x.actor)).and_then(|u| u.form.takes(u.form.at(s)?));
-        takes.map(|(keys, after, by)| keys.iter().map(|k| (*k, after, by)).collect()).unwrap_or_default()
+        takes.filter(|_| self.is_gone_by(s)).map(|(keys, after, by)| keys.into_iter().map(|k| (k, after, by)).collect()).unwrap_or_default()
     }
 
     /// The successions of `f` this node goes by.
@@ -302,35 +321,35 @@ impl Actors {
 
     /// Those trusted that have rivals: what a node keeps across restarts, as it goes by all others whatever it trusts.
     pub fn answers(&self) -> BTreeSet<CommitId> {
-        let of = |u: &Arc<Unit>| u.form.rivals(0..u.form.sets.len()).filter(|l| l.len() > 1).flatten().filter_map(|x| u.form.by(x)).filter(|s| self.trust.contains(s)).collect::<Vec<_>>();
+        let of = |u: &Arc<Unit>| u.form.rivals(0..u.form.sets.len()).filter(|l| l.len() > 1).flatten().filter_map(|&x| u.form.by(x)).filter(|s| self.trust.contains(s)).collect::<Vec<_>>();
         self.units.values().filter(|u| u.form.sets.len() > 2).flat_map(of).collect()
     }
 
     pub fn set_trust(&mut self, trust: BTreeSet<CommitId>) -> Moved {
         self.said = trust.iter().copied().chain(self.trust.iter().copied()).collect();
         self.trust = trust.into_iter().collect();
-        self.renew(self.units.keys().copied().collect(), false)
+        self.renew(self.units.keys().copied().collect(), None)
     }
 
     /// Goes by `s` in place of its rivals.
     pub fn choose(&mut self, s: &CommitId) -> Moved {
         let Some(f) = self.held.get(s).map(|s| s.actor) else { return Moved::default() };
         if let Some(u) = self.units.get(&f) {
-            let of = |l: Vec<Ix>| l.into_iter().filter_map(|x| u.form.by(x)).collect::<Vec<_>>();
+            let of = |l: &Vec<Ix>| l.iter().copied().filter_map(|x| u.form.by(x)).collect::<Vec<_>>();
             for r in u.form.rivals(0..u.form.sets.len()).map(of).filter(|l| l.contains(s)).flatten().collect::<Vec<_>>() {
                 self.trust.remove(&r);
             }
         }
         self.trust.insert(*s);
         self.said.insert(*s);
-        self.renew([f].into(), false)
+        self.renew([f].into(), None)
     }
 
     /// The rivals made by those behind whom this node is, each with the inner authors of the last of its lines (none: not known).
     pub fn inner_authors(&self) -> Vec<(CommitId, Vec<(Role, InnerAuthor)>)> {
         let mut out = vec![];
         for f in self.units.values().filter(|u| u.form.sets.len() > 2).map(|u| &u.form) {
-            let rivals: Vec<Vec<Ix>> = f.rivals(0..f.sets.len()).filter(|l| l.len() > 1).collect();
+            let rivals: Vec<&Vec<Ix>> = f.rivals(0..f.sets.len()).filter(|l| l.len() > 1).collect();
             if rivals.is_empty() {
                 continue;
             }
@@ -368,6 +387,6 @@ impl Actors {
     pub fn set_out(&mut self, out: Set<CommitId>) -> Moved {
         let of = [&self.out, &out].into_iter().flatten().filter_map(|s| self.held.get(s)).map(|s| s.actor).collect();
         self.out = out;
-        self.renew(of, false)
+        self.renew(of, None)
     }
 }

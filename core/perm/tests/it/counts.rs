@@ -1,7 +1,7 @@
 //! What one more commit costs beside n held: parts read, at n and 10n (notes/perm.md, What it costs).
 
 use crate::common::{cid, delta, key, list, ms, tid};
-use osis_base::{Role, Tid};
+use osis_base::{CommitId, Role, Tid};
 use osis_perm::{Commit, DeltaClass, Gives, Grant, GrantWrite, Keys, Moves, Part, PartKind, Perm, Succession};
 use std::collections::BTreeMap;
 
@@ -50,7 +50,7 @@ fn cost(f: impl Fn(&mut Perm)) -> [u64; 2] {
 fn one_more_costs_what_it_reads() {
     let (id, at) = (90_000, 90_000);
     let give = |cs: Vec<Commit>| move |p: &mut Perm| drop(p.sync(&Moves { commits: &cs, ..Moves::default() }, &BTreeMap::new()));
-    let new = |a: u32| Succession { id: cid(id as usize), actor: tid(100 + a), ts: ms(at), received: at, signed: vec![key(a)], gives: Gives::Keys(Keys::one(key(5_000_000))), names: vec![], inner_author: None };
+    let new = |a: u32| Succession { id: cid(id as usize), actor: tid(100 + a), ts: ms(at), received: at, signed: vec![key(a)], gives: Gives::Keys(Keys::one(key(5_000_000))), names: vec![CommitId::first_set(&tid(100 + a))], inner_author: None };
     let next = |a: u32| move |p: &mut Perm| drop(p.sync(&Moves { successions: &[new(a)], ..Moves::default() }, &BTreeMap::new()));
     for (what, [a, b]) in [
         ("a grant", cost(give(vec![put(id, 1, at, 9, Some(Role::Write), None)]))),
@@ -77,8 +77,15 @@ fn successions(shape: &str, n: u32) -> Vec<Succession> {
             _ if i % 2 == 0 => (1, 999_999),
             _ => (999_999, own(i)),
         };
+        // (each with the key it signs with that there was)
+        let first = CommitId::first_set(&tid(101));
+        let names: Vec<CommitId> = match shape {
+            "a line" if i > 0 => vec![cid(i as usize - 1)],
+            _ if by == 999_999 => vec![cid(i as usize - 1)],
+            _ => vec![first],
+        };
         let at = 10 + u64::from(i);
-        Succession { id: cid(i as usize), actor: tid(101), ts: ms(at), received: at, signed: vec![key(by)], gives: Gives::Keys(Keys::one(key(gives))), names: vec![], inner_author: None }
+        Succession { id: cid(i as usize), actor: tid(101), ts: ms(at), received: at, signed: vec![key(by)], gives: Gives::Keys(Keys::one(key(gives))), names, inner_author: None }
     }).collect()
 }
 
