@@ -351,8 +351,12 @@ impl Net {
                         self.rules.by_author && (r.who == p || self.seen(p, &r.maker).is_some_and(|m| self.nodes[p].perm.is_in(&m, r.level)))
                     };
                     let say = self.nodes[p].perm.owed(&by, &x, &of, &is_in);
-                    if let Some(word) = say.into_iter().next() {
-                        self.write_by(p, x, l, w, |c| Commit { word: Some(word), ..c });
+                    // (all of them: one may stand only by another)
+                    let any = !say.is_empty();
+                    for word in say {
+                        self.write_by(p, x, l, w.clone(), |c| Commit { word: Some(word), ..c });
+                    }
+                    if any {
                         return true;
                     }
                 }

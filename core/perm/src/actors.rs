@@ -427,7 +427,8 @@ impl Unit {
         while let Some(x) = todo.pop() {
             if seen.insert(x) {
                 under.insert(x);
-                todo.extend(self.before(x));
+                // (an admin key comes of whole sets alone: a lower one that rivals gave together leads from none to another)
+                if l == Role::Admin { todo.extend(get(&self.sets, x).into_iter().flat_map(|s| s.of.iter().copied())) } else { todo.extend(self.before(x)) };
             }
         }
         let next = |x: Ix| -> Vec<Ix> {

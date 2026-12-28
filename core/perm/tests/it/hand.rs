@@ -95,6 +95,23 @@ fn a_writer_speaks_for_no_purge() {
     }
 }
 
+// spec/actors.md §4.2: 10 and 11 are rivals, and a lower succession takes the write keys of both. An admin's act by the key 11 gave did not
+// come by 10 for that. So a word against 10 speaks for it. (It was asked for one, and none could be given.)
+#[test]
+fn an_admin_key_does_not_come_by_a_rival_through_a_lower_set() {
+    let set = |a: u32, w: u32| Gives::Keys(Keys { admin: Some(key(a)), write: key(w), read: key(w) });
+    let mut p = with(Role::Admin, Role::Admin);
+    give(&mut p, &[], &[Succession { gives: set(21, 31), ..next(10, &[20], 21, 10, 10) }]);
+    let low = Succession { gives: Gives::Keys(Keys { admin: None, write: key(40), read: key(40) }), ..next(12, &[31, 32], 40, 12, 12) };
+    give(&mut p, &[], &[Succession { gives: set(22, 32), ..next(11, &[20], 22, 11, 11) }, low]);
+    // the key 11 gave, replaced in turn: that takes the lower set with it
+    give(&mut p, &[grant(by(14, F, 23, 14, 14), T, BEN, Some(Role::Admin), None)], &[Succession { gives: set(23, 33), ..next(13, &[22], 23, 13, 13) }]);
+    let act = WriteId(cid(14), 0);
+    assert_eq!(p.applies(&act), Some(false));
+    give(&mut p, &[word(by(15, ZED, 30, 15, 15), &[14], &[10])], &[]);
+    assert_eq!(p.applies(&act), Some(true));
+}
+
 /// What a vouch by `a` signed with `k` at `at` has to say: per what it is against, the commits.
 fn owed(p: &Perm, a: u32, k: u32, at: u64, of: &[usize], is_in: bool) -> BTreeMap<CommitId, BTreeSet<CommitId>> {
     let mut out: BTreeMap<CommitId, BTreeSet<CommitId>> = BTreeMap::new();

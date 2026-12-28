@@ -145,8 +145,12 @@ impl Unit {
         let of = if lower { BTreeSet::from([x]) } else { self.whole_of(x) };
         (0..self.sets.len()).filter(|&y| self.sets[y].by.is_some() && self.sets[y].lower == lower && self.sets[y].of.intersection(&of).next().is_some()).collect()
     }
-    /// Whether `y` is `x` or came of it, the lower sets that a whole succession took with it counted.
     fn came(&self, y: usize, x: usize) -> bool {
+        self.came_at(y, x, Role::Write)
+    }
+    /// Whether `y` is `x` or came of it, the lower sets that a whole succession took with it counted; for admin, by whole
+    /// successions alone.
+    fn came_at(&self, y: usize, x: usize, l: Role) -> bool {
         let mut seen = BTreeSet::new();
         let mut todo = vec![x];
         while let Some(x) = todo.pop() {
@@ -154,7 +158,9 @@ impl Unit {
                 return true;
             }
             if seen.insert(x) {
-                todo.extend(self.after(x, true));
+                if l < Role::Admin {
+                    todo.extend(self.after(x, true));
+                }
                 todo.extend(self.after(x, false));
             }
         }
@@ -443,7 +449,7 @@ impl Model<'_> {
         let u = self.units.get(&com.author)?;
         let of = |x: usize| u.sets[x].keys.is_some_and(|k| k.best(&com.keys) >= l);
         let mine: Vec<usize> = (0..u.sets.len()).filter(|&y| of(y)).collect();
-        if !mine.iter().any(|&y| u.came(y, x)) {
+        if !mine.iter().any(|&y| u.came_at(y, x, l)) {
             return None;
         }
         let goes = |y: &usize| how != OWN || u.on.contains(y);
@@ -462,7 +468,7 @@ impl Model<'_> {
             if own && got <= self.w.commits[s].ts && got < self.v.held[&s] {
                 ways.push(Asked::InTime);
             }
-            if mine.iter().any(|&z| u.came(z, y)) {
+            if mine.iter().any(|&z| u.came_at(z, y, l)) {
                 ways.push(Asked::Next);
             } else {
                 for v in self.speakers(s, c) {

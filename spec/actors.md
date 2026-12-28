@@ -59,7 +59,7 @@ A commit is **authored at level l**, for a thing T it writes, where it **passes*
 - where the node goes by no succession replacing X, it is signed with such a key of X itself;
 - else, for each succession S that the node goes by and that replaces X, one of these holds:
   - **in time**: it is signed with such a key of X itself or, where S is whole, of a lower set that came of X, and the node received it by the `ts` of S and at an earlier millisecond than S, both by its wall clock;
-  - a **word** for it against S stands, at level l (§5), and its keys are of no set that came by S;
+  - a **word** for it against S stands, at level l (§5), and its keys are of no set that came by S, where l is admin by whole successions alone;
   - it passes the set S gives.
 
 A lower succession is not asked about where l is admin, or where the commit is signed with the admin key of X. Where the node goes by several rivals, a commit so needs a key of each.
