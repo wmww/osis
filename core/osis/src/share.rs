@@ -219,38 +219,51 @@ impl std::fmt::Display for Url {
     }
 }
 
-/// How to reach a node: a transport URL and the node's key (`<url>#<base64url key>`).
+/// How to reach a node: a transport URL, the node's key and the name it goes by there (`<url>#<key>.<name>`, both
+/// base64url). A node answers only who knows a name of it, and shows by it its node root and no other actor. One without a name
+/// (`<url>#<key>`) is a node whose name this one learns otherwise, from a thing both read or a link.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Address(pub(crate) osis_blob::Address);
+pub struct Address {
+    pub(crate) at: osis_blob::Address,
+    pub(crate) name: Option<[u8; 32]>,
+}
 
 impl std::str::FromStr for Address {
     type Err = Error;
     /// A `quic://` URL without a port gets `:4040` spelled out, so one node has one address.
     fn from_str(s: &str) -> Result<Address> {
-        let mut a = osis_blob::address_from_text(s.trim()).map_err(bad("address"))?;
+        let s = s.trim();
+        // (a URL holds no `#`, and a key no `.`)
+        let (at, name) = match s.rsplit_once('#').and_then(|(_, k)| k.split_once('.')) {
+            Some((_, n)) => (s.get(..s.len() - n.len() - 1).unwrap_or_default(), Some(n)),
+            None => (s, None),
+        };
+        let name = name.map(|n| osis_base::base64url::decode(n).and_then(|b| b.try_into().ok()).ok_or_else(|| Error::Invalid("address: malformed name".into()))).transpose()?;
+        let mut a = osis_blob::address_from_text(at).map_err(bad("address"))?;
         a.url = osis_transport::quic::explicit_port(&a.url);
         if a.url.len() > osis_base::format::MAX_URL_BYTES {
             return Err(Error::Invalid(format!("address: URL over {} bytes", osis_base::format::MAX_URL_BYTES)));
         }
-        Ok(Address(a))
+        Ok(Address { at: a, name })
     }
 }
 
 impl std::fmt::Display for Address {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&osis_blob::address_to_text(&self.0))
+        f.write_str(&osis_blob::address_to_text(&self.at))?;
+        self.name.map_or(Ok(()), |n| write!(f, ".{}", osis_base::base64url::encode(&n)))
     }
 }
 
 impl Address {
     /// Where to dial.
     pub fn url(&self) -> Url {
-        Url(self.0.url.clone())
+        Url(self.at.url.clone())
     }
 
     /// The node's key, which it proves when dialed.
     pub fn key(&self) -> [u8; 32] {
-        self.0.key
+        self.at.key
     }
 }
 

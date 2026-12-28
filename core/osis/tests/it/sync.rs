@@ -32,6 +32,13 @@ fn listening_needs_a_network() {
     let addrs = a.listen(std::slice::from_ref(&url)).unwrap();
     assert_eq!(addrs.len(), 1);
     assert_eq!(addrs[0].url(), url);
+    // it says the node's key and a name of it, and reads back from its text; one without a name too
+    let text = addrs[0].to_string();
+    assert_eq!(text.parse::<osis::Address>().unwrap(), addrs[0]);
+    let (bare, name) = text.rsplit_once('.').unwrap();
+    let unnamed: osis::Address = bare.parse().unwrap();
+    assert_eq!((unnamed.key(), unnamed == addrs[0]), (addrs[0].key(), false));
+    assert!(format!("{bare}.{}", &name[1..]).parse::<osis::Address>().is_err());
     // a new key: a new address, the old one dialed no more
     a.rotate_peer_address().unwrap();
     let again = a.listen(&[url]).unwrap();

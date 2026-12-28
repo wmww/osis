@@ -283,7 +283,7 @@ impl Internals for Osis {
         self.act_as(thing)
     }
     fn listening(&self) -> Vec<crate::Address> {
-        self.inner.net.listening().into_iter().map(crate::Address).collect()
+        self.named(self.inner.net.listening())
     }
 }
 

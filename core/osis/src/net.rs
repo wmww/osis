@@ -253,7 +253,14 @@ impl crate::Osis {
         if let Net::Manual { .. } = &self.inner.net {
             self.publish_dial(key, &a, &[]);
         }
-        Ok(a.into_iter().map(crate::Address).collect())
+        Ok(self.named(a))
+    }
+
+    /// `at`, addresses of this node, as it gives them out: with its name for its node root.
+    pub(crate) fn named(&self, at: Vec<osis_blob::Address>) -> Vec<crate::Address> {
+        let node = self.inner.node;
+        let name = self.engine(|e| e.name_on(&node));
+        at.into_iter().map(|at| crate::Address { at, name }).collect()
     }
 
     /// Gives this node a new key, so a new address for direct sync and for `listen`: every

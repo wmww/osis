@@ -167,7 +167,7 @@ impl Cx<'_> {
         if !matches!(r.state, State::Down(Error::Network(_))) {
             return;
         }
-        let (c, out) = self.node.connect(r.addr.0.clone());
+        let (c, out) = self.node.connect(r.addr.at.clone());
         self.out.extend(out);
         r.conn = Some(c);
         r.state = State::Dialing;

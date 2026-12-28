@@ -27,12 +27,12 @@ impl NodeLogin {
     /// Where to dial and the secret to show (none on a socket).
     fn parts(&self) -> Result<(Address, Option<crate::ClientSecret>)> {
         match self {
-            NodeLogin::Client { addr, .. } if is_socket(&addr.0.url) => Err(Error::Invalid(format!("{addr}: a socket takes no secret (NodeLogin::Socket)"))),
+            NodeLogin::Client { addr, .. } if is_socket(&addr.at.url) => Err(Error::Invalid(format!("{addr}: a socket takes no secret (NodeLogin::Socket)"))),
             NodeLogin::Client { addr, secret } => Ok((addr.clone(), Some(secret.clone()))),
             NodeLogin::Socket(url) if !is_socket(&url.0) => Err(Error::Invalid(format!("{url}: not a unix:// URL"))),
             NodeLogin::Socket(url) => {
                 let uid = osis_transport::unix::own_uid().map_err(|e| Error::Network(e.to_string()))?;
-                Ok((Address(osis_blob::Address { url: url.0.clone(), key: osis_transport::unix::uid_key(uid) }), None))
+                Ok((Address { at: osis_blob::Address { url: url.0.clone(), key: osis_transport::unix::uid_key(uid) }, name: None }, None))
             }
         }
     }

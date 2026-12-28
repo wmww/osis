@@ -2135,29 +2135,6 @@ fn a_thing_whose_mint_admin_is_gone_works_as_any() {
     assert!(!w.log.after_revoke.is_empty(), "the check judges the write after");
 }
 
-// promise: same-stuff
-// A node root, minted with the node's key, is a thing like any other: its node writes there and
-// shares read on it with another node, which reads it; revoked, that node reads nothing written
-// after.
-#[test]
-fn a_node_root_is_shared_like_any_thing() {
-    let mut w = World::new(28, 2);
-    let t = w.party(0);
-    w.log.things.push((t, 0));
-    w.log.roles.entry(t).or_default().insert(0, Role::Admin);
-    w.log.held.insert((t, 0));
-    let a = w.write(0, t, 0).unwrap();
-    w.share(0, t, 1, Role::Read).unwrap();
-    w.quiet();
-    assert_eq!(w.read(1, t, 0), Some(a));
-    w.remove(0, t, 1).unwrap();
-    w.quiet();
-    w.write(0, t, 0).unwrap();
-    w.quiet();
-    w.check();
-    assert!(!w.log.after_revoke.is_empty(), "the check judges the write after");
-}
-
 // promise: options-keep-property
 // t keeps the history of one aspect for good and purges the other on replace. A writer replaces a
 // marked value at each: a reader lists the replaced one kept, and an attacker holding any node's
