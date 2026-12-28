@@ -11,7 +11,7 @@ Reorder as things land and findings come in. Where a failure sits in code that a
 Main has the keys design and permissions units: one read key a thing, actors whose grants are open to whoever knows their tid, and grants judged by what they say. Known bugs, critical ones too, do not hold a landing (Tess): they are filed and worked on.
 
 1. **The corners vouches leave** (notes/vouches.md, Known corners), and for Tess what a thing is whose making fell (issues/revoke-undoes-grants-on-things-not-synced.md).
-2. **Less of everything**: code, tests, spec and notes, area by area, by reading whole and asking what each part is for. In hand: core/crdt's weight, core/sync. Then core/engine; then spec/commits.md, keys.md, permissions.md and validity.md, as was done for the rest of spec/.
+2. **Less of everything**: code, tests, spec and notes, area by area, by reading whole and asking what each part is for. In hand: core/crdt's weight, core/sync, the smaller crates of core. Then core/engine and core/perm; spec/permissions.md and validity.md; core/osis, the libraries and the CLI.
 3. **Vision's words** in the code, with nothing else in flight (issues/deprecated-terms.md).
 4. **Check the whole again** after that: two running apps and the dogfood script by hand; a stranger reads the engine and sync as an attacker would; notes/promises.md line by line.
 
