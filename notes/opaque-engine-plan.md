@@ -66,6 +66,7 @@ Left:
 To check:
 - `Held::succession`'s maker is read as perm is given the succession: opened later it touches the commit (`seeds::open_maker`).
 - `Perms::moved` stamps an actor whose succession went only if perm names it in `Changed::signed`.
+- While a fork stands or a role commit is hidden, each role commit on whatever thing moves the one stamp of all sides (`Perms::sides_moved`), so every part and key read by sides is judged again. Content moves it no more. A stamp per thing would do.
 - `State::behind` walks every thing with an actor each time a grant on one moves, and `counts` has no case of many (*many actors on one thing* mints them, and passes).
 - `make_actor` and `act::ready` take no look at whether the pass has ended.
 
