@@ -246,7 +246,8 @@ mod tests {
         refused("nothing", &|b| b.fill(0));
         refused("ones", &|b| b.fill(0xff));
         assert_eq!(pk.verify(Domain::Commit, &digest, &good), Ok(()));
-        // any bytes of the length are a key, one nothing verifies under
+        // any bytes of the length are a key. Some anyone can sign under (all zeros after the seed: t1 = 0), as if
+        // their owner had given the private key away
         for b in [0, 0xff] {
             assert_eq!(VerifyingKey::from_slice(&[b; SIGN_KEY_LEN]).unwrap().verify(Domain::Commit, &digest, &good), Err(Error::BadSignature));
         }

@@ -1,5 +1,5 @@
 # Nothing bounds what a party can make a node hold
-> Summary: No bound on storage or memory that others force on a node. What authors sign has a design waiting on Tess (notes/resource-limits-design.md). What peers bring has none, and where a fixed cap exists strangers win it.
+> Summary: No bound on storage, memory or signing that others force on a node. What authors sign has a design waiting on Tess (notes/resource-limits-design.md). What peers bring has none, and where a fixed cap exists strangers win it.
 > Priority: normal
 > Tags: security, sync, engine, tess-call
 
@@ -9,6 +9,10 @@ Single inputs are bounded (notes/decode-bounds.md), totals are not. Tess's quest
 - **Stranger records evict honest ones.** Past `RECORD_BUDGET` the least recently used record with no connection goes, whoever it belongs to. A few dozen strangers with the largest filters fill the default, and honest peers become first contacts. Fix: charge a record to who pays for it, so that one sharing nothing competes only with other strangers.
 - Entries that never open, or that carry commits pending for good; a row for every ID a source lists or a peer asks for, made up or not; records nobody needs, in memory (`waits::Loose`).
 - A share of a relay's rate per connection: opening more takes more of it.
+
+## What a stranger can make a node sign
+- **A proof for each link it redeemed, per connection** (seen: an empty Prove is answered with all). A listener answers a dialer's first Prove with a proof by every key actor it has, whatever the dialer proved (osis-sync `session.rs`, `proved_to`): 0.36 ms and 5.3 KB each, up to `MAX_PROOFS`, so 90 ms and 1.4 MB at most. A node with few links pays little beside the handshake.
+- **A handshake from a forged address** (measured, 0.15 ms): the listener signs its answer to a dialer's first two datagrams, before the address is proved. QUIC's Retry (RFC 9000 §8.1.2) asks for that proof first at the cost of a round trip, so only while many handshakes are open; quinn has it, and nothing here uses it.
 
 ## What a party can sign
 - **Keys that never counted** but that a held write names, carried in honest history entries, or each sealed to every reader granted later (spec/keys.md §9): a writer making k of them costs honest writers k seals per new reader, for good. It can make no more once revoked.
