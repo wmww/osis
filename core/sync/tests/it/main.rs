@@ -36,7 +36,7 @@ mod streams;
 // (not on actors yet) mod bare;
 // (not on actors yet) mod bent;
 // (not on actors yet) mod destruction;
-// (not on actors yet) mod driver;
+mod driver;
 // (not on actors yet) mod ears;
 // (not on actors yet) mod ephemeral;
 // (not on actors yet) mod reach;

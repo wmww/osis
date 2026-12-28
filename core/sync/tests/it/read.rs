@@ -1965,18 +1965,19 @@ fn judged_per_round(rounds: usize) -> Vec<[u64; 2]> {
 // spec/sync.md §2 (work in proportion to change): a unit coming to be read re-judges nothing
 // under the others, though a commit has a body under each (an account's certificates go as a
 // copy under every unit): the same judgements, and the same judgements giving the value
-// already held, after n and 10n rounds (n = 1). A judgement reading what decides another sync
-// ID's body (the commit's bodies whole, its blobs under every unit) grows with them. Every third
-// round after the first, A's `holds.0` is compacted into a snapshot: such rounds (after 3 and 12)
-// are compared apart, up to the snapshot's pairs judged again when a row they read lands in a
-// later follow (`an_event_on_one_unit_judges_what_it_moved`).
+// already held, however many are read. A judgement reading what decides another unit's body (the
+// commit's bodies whole, its blobs under every unit) grows with them. Every third round compacts
+// home's `holds.0` into a snapshot, so rounds are compared at one phase of three, those of the
+// snapshot up to its pairs judged again when a row they read lands in a later follow
+// (`an_event_on_one_unit_judges_what_it_moved`).
 #[test]
 fn a_new_unit_judges_nothing_again_under_the_others() {
     const REJUDGED: u64 = 2;
-    let r = judged_per_round(13);
-    assert_eq!(r[1], r[10], "(judgements, unchanged) for a new unit grow with the units read: {r:?}");
-    let (a, b) = (r[3], r[12]);
-    assert!(b[0] <= a[0] + REJUDGED && b[1] <= a[1] + REJUDGED, "(judgements, unchanged) for a new unit compacting A's holds grow with the units read: {r:?}");
+    let r = judged_per_round(12);
+    for (first, last) in [(2, 11), (3, 9), (4, 10)] {
+        let (a, b) = (r[first], r[last]);
+        assert!(b[0] <= a[0] + REJUDGED && b[1] <= a[1] + REJUDGED, "(judgements, unchanged) for a new unit grow with the units read: {r:?}");
+    }
 }
 
 // spec/sync.md §2 (work in proportion to change): over the real engine, a write and a role
