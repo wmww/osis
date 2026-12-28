@@ -59,7 +59,7 @@ A commit is of one kind, content or role.
 - It carries any number of grant writes, each judged alone (spec/validity.md §1.4), and at most one list: that of every lowering it makes, or a vouch's.
 - A **vouch** is one whose one delta is a `vouches.0`, which says nothing but its time. It has a list, and names what it is against (spec/actors.md §5).
 - **Held whole**: a role commit is held only with the `roles.0`, `actor.0`, `succession.0` and `vouches.0` parts its header lists. A blob of one that lacks such a part, or whose such part is bad input, is bad input: the commit counts as not received. So a node reads each grant write a held commit makes, and who withholds a part withholds the commit. While such a part waits (§4 Apply), the commit pends.
-- A role commit names in its header the role commits of its thing its writer held, in two lists. A succession names no commit, by either or by a list: it is judged by its keys alone (spec/actors.md §2), and whoever holds the key unit alone waits for nothing.
+- A role commit names in its header the role commits of its thing its writer held, in two lists. A succession names none but, in its basis, the lower successions a whole one takes in (spec/actors.md §2), and has no list: so whoever holds the key unit alone waits for nothing it does not carry.
   - **Basis**: those that are valid in the writer's reading and rest only on ends that stand there, less any that the basis of another of them reaches.
     - A commit **rests on** the ends among itself and the commits its basis reaches. An **end** is a commit that holds a lowering (spec/validity.md §1.1), a self-revoke or a destruction. It **stands** in a reading in which each of these does. A self-revoke that falls only for finding nothing to lower counts as standing here: two ends of one grant both stand.
   - **Held beside**: of the others, those with a grant-class part that applies in the writer's reading, as one resting on an end that fell may. Any that one named reaches, by either list, is left out. A commit rests on nothing through this list.
@@ -101,7 +101,7 @@ What is **bad input** is dropped, and nothing marks it: it is judged again if it
   - a purge item on `created.0` in any commit but a destruction, or any other in a role commit;
   - a list outside a role commit;
   - a `vouches.0` aspect beside another, with no list or against nothing;
-  - a `succession.0` aspect beside another, on another thing than its author, or in a commit that names another, supersedes a key or says a revoke retains;
+  - a `succession.0` aspect beside another, on another thing than its author, or in a commit that names another than spec/actors.md §2 has it, supersedes a key or says a revoke retains;
   - any aspect but `created.0`, `succession.0` or a destruction's `purge.0` in a role commit on its author.
 - **No part of the commit**: bytes that do not match the header's delta hash, a part index naming no aspect, and a part whose markers its commit does not take (§2 Markers and kinds) are dropped as if they never came. Any copy matching the hash is taken.
 - **A delta** that matches is bad input when:
