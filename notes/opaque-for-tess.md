@@ -1,39 +1,58 @@
 # Opaque actors: for Tess
-> Summary: What to know before choosing between main and this branch: which premises hold and which cannot, what users would notice, what works on the branch. Kept current while it is built; deleted once read.
+> Summary: What to know before choosing between main and the branch plumb-opaque-actors: what the design is, which premises hold, which cannot, what is open, what users would notice, what still shows.
 
-## Premises
-**Holds**, in running code, by tests over whole nodes and by hand:
-- Nobody outside sees who is behind an actor: all that an outsider, a contact and a blind store hold or are sent was searched.
-- A revoked node acts no more and opens nothing new, with only the revoker up, two actors deep, and with two who pool their keys.
-- Honest work stays through changes of keys, by blind stores and for nodes long away. Revokes made apart settle with no user.
-- Main's rules of what stands, lists, vouches and forks carry over, among actors on one thing.
+**In short**: nobody outside sees who may act as an actor, on all of osis, by tests and by hand. It costs a part of the rules that main does not have, about whose commit it is once keys have changed, and that part is where nearly every hole of the build was. The design: notes/actors.md; the rules: spec/actors.md.
 
-**Open and critical**: one who was admin and has left can revoke others by a date before that, and take a thing from everybody they had let in (issues/who-left-revokes-dated-before-its-leave.md). Main has this too.
+## The design
+- **A thing has grants, an actor has keys.** Your account is a thing; its actor is another, that shows nothing but its public keys. Others grant to the actor. The account keeps the secrets of its keys for the nodes with a role on it.
+- **Two questions, judged apart**: is this commit really that actor's, by keys; and might the actor do it, by the grants on that thing, by main's rules of lists, vouches and forks.
+- Revoking a node from an account changes the actor's keys, and those of each actor below that they open.
 
-**Cannot be had, by the nature of the design**
-- A revoke at once where the actor has not the role below that it takes, or where the revoker does not know of what lies below.
-- The same commits always reading alike: a commit signed with a replaced key counts where it came in time, and elsewhere once somebody speaks for it.
+It is your outline (keys give the ability to act as an actor, role holders keep the tree below, nobody syncs upward), but for two things: an actor's keys are not written on every thing it has a role on, and each commit is also signed by who made it, seen only one step in.
+
+## Premises that hold
+- Nobody outside sees who is behind an actor. Two attackers searched all that an outsider, a contact and a blind store hold or are sent.
+- One revoked acts no more and opens nothing new, with only the revoker up, also through actors below, also with a friend still in at read or write.
+- Honest work stays through changes of keys, through blind stores and for nodes long away.
+- Revokes made apart settle without a user.
+- A party's own date takes from others no more than the party could undo in the open: with that one principle the worst holes closed.
+
+## Premises that cannot hold, by the nature of it
+1. **A revoke everywhere at once.** Where an actor has not the role below that it takes, or nobody knows of what lies below, somebody who has must act there first.
+2. **The same commits always reading alike.** After a change of keys an old commit counts where it had come in time, and elsewhere once somebody vouches for it.
+3. **Ending a fork of an actor's keys for everybody.** Outside, keys are all there is to see. Who was once admin can always make a rival set. Readers stay on the side they had and are told; one new to the thing is asked.
+4. **A blind store telling the sides of such a fork apart**: it serves both, for as long as it stands.
+
+## Open, worst first
+1. **Dates of leaves** (critical, main's rules say the same; read there, not run). Who left a thing as admin, or holds a link's text, can sign a leave or revoke with an old date and so throw out those they had let in: issues/who-left-revokes-dated-before-its-leave.md, issues/what-a-links-text-still-takes.md.
+2. **A store's room** during a fork of keys can be filled by the hostile side: issues/a-rival-of-keys-lives-on-at-a-store.md, with four choices.
+3. **Who joins after a founder was revoked** can be led by that founder's word: issues/a-revoked-founder-speaks-to-who-comes-after.md.
+4. **One node alone counting** what nobody else does, with no fork shown, in about 2 of 1,000 random honest runs: issues/kept-where-had-in-time-alone.md.
+5. **Actors with roles on each other in a ring** may take long to come to rest, or in rare runs do not.
+6. **A reader's new keys** make everybody vouch again; the cure is known: issues/readers-keys-cost-words.md.
+7. One test of sync ran a quarter of an hour once in the night and never again. The cause is not known.
 
 ## What users would notice
-1. A write across things of two identities is refused: one commit has one author. Main has one write as one commit, by Tess's rule.
+1. A write across things of two identities is refused: one commit has one author. Main has one write as one commit, by your rule.
 2. Outsiders see a team as one. Any writer in a team may purge another's writes made as the team.
 3. Nobody is granted anything by tid or pasted key alone: they must be met first, on a thing, a profile or a link.
 4. Who joined by which link is not listed, and ending all joiners takes a revoke each.
 5. An account is three things: the account, its actor, and a home for what the person makes.
 6. Whoever reads a profile still sees its other readers, as actors.
 7. An address a node gives out is longer, as it carries the node's name. One written down before does not work alone.
-8. A server takes part as its node root, which its address names (`osis link redeem --in node`), with one grant of sync for each thing it is to keep. Given a role by its account, it is not found by its address. Never give it the account, or it sees the nodes.
+8. A server takes part as its node root, which its address names (`osis link redeem --in node`), with one grant of sync for each thing it is to keep. Never give it the account, or it sees the nodes.
 9. Whoever was in a chat before a server was added cannot use that server until another member, up at the same time, has told them of the grant.
-10. What was granted to a team has to be redeemed for a thing of the team's (`--in`): redeemed as oneself, nobody answers. Making a thing for a team takes that too.
-11. `osis-chat relay` is gone: adding a server is one grant (`osis-chat add NODE --role sync`), as a link needs none of its own.
-12. A link that has ended reads as "nobody answered" (issues/ended-link-reads-as-nobody-answered.md).
-
-## Walked by hand
-With real processes on one machine, over QUIC: pairing, a thing shared between accounts, a chat of three by a link, a server that reads nothing between two never up together, a node revoked with the others down, a member revoked, two admins and two nodes revoking each other apart, a team writing as one. All work, but that one who gives way in a fork tells nobody else yet, and `osis sync` without a thing does not end on a node that joined something.
+10. What was granted to a team has to be redeemed for a thing of the team's (`--in`): redeemed as oneself, nobody answers.
+11. `osis-chat relay` is gone: adding a server is one grant (`osis-chat add NODE --role sync`).
+12. A link that has ended reads as "nobody answered".
 
 ## What still shows
 - When an actor's keys change, and that two actors' keys changed together.
-- About how many actors deep a writer stands, by the size of a commit.
+- That an actor is a link or a bare node, and not an account.
+- About how many actors deep a writer stands, by the size of a commit; about how many are behind an actor, coarsely, by the size of a change of its keys.
 - To a reader of one thing, the tids of the others its commits wrote, as on main: so a person's home, never their account or nodes.
-- About how many are behind an actor, coarsely, by the size of a change of its keys.
 - How many nodes come as an actor; the network address, which can tie two identities of one node together.
+- To whoever serves a public thing, the actor that reads it.
+
+## Vision
+What of vision/ would change: issues/vision-and-opaque-actors.md.
