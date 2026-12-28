@@ -8,22 +8,19 @@
 Reorder as things land and findings come in. Where a failure sits in code that a job here rewrites, do that job rather than patch the old code.
 
 ## Now
-Main has the keys design and permissions units: one read key a thing, actors whose grants are open to whoever knows their tid, and grants judged by what they say. Known bugs, critical ones too, do not hold a landing (Tess): they are filed and worked on.
-
-1. **The corners vouches leave** (notes/vouches.md, Known corners), and for Tess what a thing is whose making fell (issues/revoke-undoes-grants-on-things-not-synced.md).
-2. **Less of everything**: code, tests, spec and notes, area by area, by reading whole and asking what each part is for. In hand: core/crdt's weight, core/sync, the smaller crates of core. Then core/engine and core/perm; spec/permissions.md and validity.md; core/osis, the libraries and the CLI.
-3. **Vision's words** in the code, with nothing else in flight (issues/deprecated-terms.md).
-4. **Check the whole again** after that: two running apps and the dogfood script by hand; a stranger reads the engine and sync as an attacker would; notes/promises.md line by line.
+Main has open grants for actors (permissions units), one read key a thing, revokes judged by what stands, and vouches. In this order, then a handover to Plumb:
+1. **What is in hand lands**: sync's knowledge of peers, core/engine and core/perm read whole, the failures left on main traced. Nothing new is begun.
+2. **Vision's words** in the code, with nothing else in flight (issues/deprecated-terms.md).
+3. **The crypto of vision/crypto.md, whole**: ML-DSA-65 signatures, post-quantum TLS 1.3 over QUIC, 192-bit tids, and the crates for them (issues/post-quantum-crypto.md). Sealing has X25519 with ML-KEM-768 already. It changes every format and size; what small commits then cost is counted.
 
 **Bring it to Tess** when a rule needs something vision/ does not say or contradicts, when a promise would have to be weakened, or when a fix adds a mechanism.
 
 ## Then, in this order
-1. **Cleanup** of what the keys design rewrote (notes/agents/standing-jobs.md), and its rules read once more to cut them: spec/keys.md, spec/commits.md §2, spec/sync-judgement.md §2 (issues/keys-rules-audit.md).
-2. **Post-quantum crypto and 192-bit tids** (issues/post-quantum-crypto.md): early, as it changes every format and size. Crates, then signatures and tids, then the transport.
-3. **The rest of who may do what**, one line of work: deputize (issues/deputize.md), then the public as a normal actor (issues/public-as-normal-actor.md), then a list naming a snapshot not held (issues/list-naming-a-snapshot-not-held.md).
-4. **Purge and history to vision** (issues/purge-history-expiry.md).
-5. **Snapshots that say too much**: one that keeps a revoked writer's late write (issues/snapshot-keeps-late-revoked-write.md), one that alters another's words (issues/false-copies-loop-covers.md).
-6. **Structure**: issues/structural-guards.md, issues/core-structure.md.
+1. **The corners vouches leave** (notes/vouches.md, Known corners).
+2. **The rest of who may do what**, one line of work: deputize (issues/deputize.md), then the public as a normal actor (issues/public-as-normal-actor.md), then a list naming a snapshot not held (issues/list-naming-a-snapshot-not-held.md).
+3. **Purge and history to vision** (issues/purge-history-expiry.md).
+4. **Snapshots that say too much**: one that keeps a revoked writer's late write (issues/snapshot-keeps-late-revoked-write.md), one that alters another's words (issues/false-copies-loop-covers.md).
+5. **Structure**: issues/structural-guards.md, issues/core-structure.md.
 
 ## Toward alpha
 There may still be design work to do with Tess before an alpha, and what comes of it can reorder everything here.
