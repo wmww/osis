@@ -5,11 +5,11 @@
 
 use super::peers::{By, Roles};
 use crate::engine::State;
-use osis_base::{Tid, KeyActorId, Role};
+use osis_base::{Tid, ActorKeyId, Role};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The key actors a peer proved on a connection, its signatures checked.
-pub type Proved = BTreeSet<KeyActorId>;
+pub type Proved = BTreeSet<ActorKeyId>;
 
 /// What a peer that proved `p` is before any grant: its key actors, and the public.
 pub(super) fn proved(p: &Proved) -> impl Iterator<Item = Tid> + '_ {

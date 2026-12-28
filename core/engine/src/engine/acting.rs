@@ -1,10 +1,9 @@
-//! A node acting as a thing it administers, confined to that thing's roles (notes/client-port.md
-//! §3): receivers judge a commit by its author node's roles (spec/permissions.md §1.2; of the
-//! thing its path acts on only that the node acts for it, spec/validity.md §2), and this node's are usually wider than
-//! the thing's, so only this node can hold it to them. `Mutation::confine` asks for that check before a write;
+//! A client of this node, an actor whose keys the node holds, confined to whom that actor may act as (`State::behind`;
+//! notes/client-port.md §3): receivers judge a commit by its author, and this node could write as others, so only this node
+//! can hold a client to its own. `Mutation::confine` asks for that check before a write;
 //! `readable_by`, `acting_role` and `revert_as` are the same rule for reads and reverts.
 
-use super::write::{check_authority, check_role, Mutation, Records, Resolved};
+use super::write::{Mutation, Resolved};
 use super::{Engine, Tx};
 use crate::error::{Error, Result};
 use crate::undo::Reverted;
@@ -13,6 +12,16 @@ use osis_base::{Tid, Ak, CommitId, Role, Ts};
 use std::collections::BTreeSet;
 
 impl crate::engine::State {
+    /// The role client `thing` has on `t`, by whom it may act as.
+    fn client_role(&self, thing: &Tid, t: &Tid) -> Option<Role> {
+        crate::keys::seeds::role_as(self, &self.behind([(*thing, Role::Admin)]), t, osis_perm::Side::Own)
+    }
+
+    fn client_may(&self, thing: &Tid, t: &Tid, ak: &str) -> Result<()> {
+        let needs = super::write::required_role(ak);
+        if self.client_role(thing, t) >= Some(needs) { Ok(()) } else { Err(Error::Permission { tid: *t, needs }) }
+    }
+
     /// Whether a client of this node, `thing`, reads `t` here by its roles: its keys open `t`, or a kept
     /// copy it reads (`copy_readable_by`).
     pub(crate) fn readable_by(&self, thing: &Tid, t: &Tid) -> bool {
@@ -21,14 +30,9 @@ impl crate::engine::State {
 }
 
 impl Engine {
-    fn acting_ts(&self) -> Ts {
-        Ts::make(self.core.now(), 0).unwrap_or_default()
-    }
-
-    /// The role `thing` holds on `t` now as this node acts by it: its effective role
-    /// (spec/permissions.md §1.7 Effective role) over the held grant writes.
+    /// The role a client `thing` has on `t` now, by whom it may act as.
     pub fn acting_role(&self, thing: &Tid, t: &Tid) -> Option<Role> {
-        self.judged(|st| st.role_now(thing, t))
+        self.judged(|st| st.client_role(thing, t))
     }
 
     /// Whether a client of this node, `thing`, reads `t` here now (`State::readable_by`).
@@ -40,18 +44,16 @@ impl Engine {
     /// every creation (write on the mint admin). A purge needs write: what it drops receivers
     /// judge by this node's and the thing's roles together (spec/history.md §2).
     pub(crate) fn check_confined(&self, m: &Mutation, thing: &Tid) -> Result<()> {
-        let ts = self.acting_ts();
-        let creates = &m.creates;
-        let records: Records<'_> = &|t| creates.get(t);
-        let created = "created.0";
-        for (t, ak) in m.aspects.keys() {
-            check_authority(&self.core, *thing, records, t, ak.as_str(), ts)?;
-        }
-        for t in m.creates.keys() {
-            check_authority(&self.core, *thing, records, t, created, ts)?;
-        }
-        for p in &m.purge {
-            check_role(&self.core, *thing, records, p.tid(), Role::Write, ts)?;
+        let role = |t: &Tid| {
+            let own = m.creates.get(t).and_then(|r| r.mint_admin()).filter(|a| m.creates.contains_key(a) || self.core.behind([(*thing, Role::Admin)]).get(a) == Some(&Role::Admin));
+            own.map(|_| Role::Admin).or_else(|| self.core.client_role(thing, t))
+        };
+        let writes = m.aspects.keys().map(|(t, ak)| (*t, super::write::required_role(ak.as_str())));
+        let all = writes.chain(m.creates.keys().map(|t| (*t, Role::Write))).chain(m.purge.iter().map(|p| (*p.tid(), Role::Write)));
+        for (tid, needs) in all {
+            if role(&tid) < Some(needs) {
+                return Err(Error::Permission { tid, needs });
+            }
         }
         Ok(())
     }
@@ -61,7 +63,7 @@ impl Engine {
     /// read), and on every write the revert really makes (`undo_in`, `revert_inner`). An error
     /// names only what it reads.
     pub fn revert_as(&mut self, id: CommitId, thing: Tid) -> Result<Reverted> {
-        self.as_thing(id, thing, |e| e.revert_inner(id, thing, true))
+        self.as_thing(id, thing, |e| e.revert_inner(id, thing, Some(thing)))
     }
 
     /// What `revert_as` fails with before writing anything (`Permission`, then `NotKept`),
@@ -75,8 +77,7 @@ impl Engine {
     fn as_thing<T>(&mut self, id: CommitId, thing: Tid, f: impl FnOnce(&mut Engine) -> Result<T>) -> Result<T> {
         let touched: BTreeSet<(Tid, Ak)> = self.header(&id).map(|h| h.aspects.iter().map(|a| (a.tid, a.ak.clone())).collect()).unwrap_or_default();
         let shown = touched.iter().map(|(t, _)| *t).find(|t| self.readable_by(&thing, t));
-        let ts = self.acting_ts();
-        let check = touched.iter().try_for_each(|(t, ak)| check_authority(&self.core, thing, &|_| None, t, ak.as_str(), ts));
+        let check = touched.iter().try_for_each(|(t, ak)| self.core.client_may(&thing, t, ak.as_str()));
         let r = check.and_then(|()| f(self));
         r.map_err(|e| match (e, shown) {
             (Error::Permission { tid, needs }, Some(s)) if !self.readable_by(&thing, &tid) => Error::Permission { tid: s, needs },
@@ -100,11 +101,7 @@ impl Engine {
 
 }
 
-/// A confined revert's durable writes, as `undo_in` is about to make them: `thing`'s roles on
-/// each.
-pub(crate) fn check_undo(tx: &mut Tx<'_>, thing: Tid, deltas: &[Resolved], ts: Ts) -> Result<()> {
-    for d in deltas {
-        check_authority(tx.core, thing, &|_| None, &d.tid, d.ak.as_str(), ts)?;
-    }
-    Ok(())
+/// A confined revert's durable writes, as `undo_in` is about to make them: `thing`'s roles on each.
+pub(crate) fn check_undo(tx: &mut Tx<'_>, thing: Tid, deltas: &[Resolved]) -> Result<()> {
+    deltas.iter().try_for_each(|d| tx.core.client_may(&thing, &d.tid, d.ak.as_str()))
 }

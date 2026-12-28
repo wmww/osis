@@ -29,10 +29,10 @@ pub struct State {
     /// transaction, node-sync's step), the one time every rule reads (`Core::now`); a memo reads
     /// it whole or up to the next time that moves its answer (`until`).
     pub time: memo::Clock,
-    /// The key actors of links whose seeds this node holds for now (spec/links.md §2): they sign commits
-    /// (`Mutation::sign_as`) and open what is sealed to them. Derived: each is held exactly while
+    /// The keys of links' actors whose seeds this node holds for now (spec/links.md §2): they sign commits
+    /// (`Mutation::author`) and open what is sealed to them. Derived: each is held exactly while
     /// `Engine::hold_link` or a followed link names it. In memory only.
-    pub link_actors: memo::Stamped<osis_base::KeyActorId, Arc<osis_crypto::KeyActor>>,
+    pub link_actors: memo::Stamped<Tid, Arc<osis_crypto::ActorSecret>>,
     /// What is derived of the forks held.
     pub(crate) fork_views: crate::sides::Views,
     /// What is derived of things' keys.

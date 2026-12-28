@@ -1,5 +1,5 @@
 # Opaque actors: the engine's plan
-> Summary: How core/engine is brought to notes/opaque-actors.md: the readings it goes by, what each module loses, changes and gains and in what order, what it needs of the other crates, which tests go. Deleted once built.
+> Summary: How core/engine is brought to notes/opaque-actors.md: the readings it goes by, what is written and what is left by module, which tests go and come. Deleted once built.
 
 F is an actor, A the thing behind it, T a thing F has a role on, N the node root.
 
@@ -13,7 +13,7 @@ F is an actor, A the thing behind it, T a thing F has a role on, N the node root
 - A thing counts only if held: from A nothing leads to F but A's own data, and from F nothing leads to A. So the *wanted for its seals* rule goes (`on_way`, `way`, `ways`).
 - Per actor a cutoff row, so a change on A moves a thing's class only where F's level moved.
 
-**2. Which actor writes.** The one the caller names, else the one that signs with the best role on all the commit writes, ties to the least tid. None for all: refused. A self-revoke is a write by the grant's own actor and nothing else. A session's nonce is derived from the open's secret, the author and the first thing written, so it ties together no two things that no commit did.
+**2. Which actor writes.** The one the caller names, else of those that may make the whole write the one with the best role, then the nearest to the node, then the least tid (`State::writer`). None: refused. A self-revoke is a write by the grant's own actor and nothing else. Any author but the node root writes in commit form: a session of its own per node would tell outsiders how many nodes write as it. What that costs snapshots is not measured.
 
 **3. Key units** replace permissions units: kind `Keys` under the actor's address, open to whoever names it. It holds the record and each succession whose signature holds, with all its parts, and no other commit. A node syncs that of
 - each actor that a thing it holds or wants names in its record or by a grant write that could have applied;
@@ -42,72 +42,31 @@ What an input's own acts leave due is made at once by the revoker; by others aft
 
 **9. Purging**: `writer` and `admin` as they are; *author* is the commit's actor. The purge author goes from headers, views and facts.
 
-## Order, by module
-Deleting (begun; the crate does not compile until step 3):
-- `apply/paths.rs`, `Tables::paths`, `View::{paths, purge_author, key}`; `validity::{path_judged, hops_to, chains, gives, chain, stated}`; in `write.rs` `path_with` to `clear_tells_nothing`, `acts_for`; `Trusting::path`.
-- `closure/units.rs`: reach at any depth, `on_way`, `way`, `permissions_parts`; `apply::waits` `pend_gives`; `Reason::Basis::gives`; `held.rs` `reach`, `upstream`, `ever_*` past one thing, `keys_of`.
-- `keys/read.rs`: `key_world`, `names_below`, `rests` past the thing itself, `closed_as`, the author walk of `reads_standing`.
-- `flows/links.rs`: all of K. `keys::act::make_actor`, `set_actor`, closes of things as actors.
+## Where it stands
+**The crate does not compile yet and nothing of it has run.** So read what is written as a draft: the compiler has not got past unresolved names, and hides the type errors behind them. perm and keys are in with their new types.
 
-Then, as types land:
-1. `identity`, `engine/roles.rs`: N as an actor, `behind`, `signs`, `role_here` on them. `engine/acting.rs`: confining is `behind` from the client's actors.
-2. `apply` (`commit_key`, `signature`, `examine`, `pend`, `validity`): keys named by the header, hidden, received. New `apply/behind.rs`.
-3. `engine/held.rs`: per actor its successions, per key the commits by it; `Timelines` without paths, ways and effective roles.
-4. `closure/units.rs`, `per_unit`, `sync/{peers,presented}`: key units; a stamp or delete is by an actor's current key.
-5. `keys`: seals to actors' read keys, derived keys from F's; new `keys/seeds.rs` (opening, due, replacing, sealing).
-6. `flows`: grants, words (`vouches.rs`, over successions too), actors (making one, closing), links.
-7. `retention/{purge,needed,snapshot}`, `keys/lost.rs`: ways are actors. `sides.rs`: forks of an actor's keys in the same list.
-8. spec/sync-set.md, sync-judgement.md, links.md; the engine notes; this file goes.
+Written:
+- `identity`; `engine/held.rs` (`Held`, `Perms`: perm over it, stamped by thing, actor, verdict and side; no walk and no time in a role); `engine/roles.rs`; `engine/acting.rs`; `sides.rs`, forks of keys and hidden role commits in it; `closure/units.rs`.
+- `apply/validity.rs`: a commit as perm reads it (aspects, requests, then grant writes), successions (`succession_of`), `taken`.
+- `keys/seeds.rs`: facts (`Hidden`, `HeldSeeds`, `Makers`), `behind`, `signs`, `signer`, `way_in`, `seeds_due`, and opening (`open`, `take_seeds`, `told`, `maker`). **Nothing calls the opening functions yet.** `Ring::{open_seeds, open_hidden}` of core/keys may replace most of `open` and `take_seeds`.
+- `engine/write.rs`: the author chosen, signed at the least level, who made it sealed (`build`).
 
-## Needed of opaque-formats
-```rust
-// base
-enum Mint { Admin(Tid), Keys(KeySet) }            // a record's; Actor goes: a grant names a Tid
-struct KeySet { admin: PublicKeys, write: Option<PublicKeys>, read: Option<PublicKeys> }
-struct ActorKeyId([u8; 32]);  impl PublicKeys { fn id(&self) -> ActorKeyId }
-// commit
-Header { author: Tid, keys: Vec<ActorKeyId>, behind: Option<[u8; 32]>, .. }  // no path, key, purge author
-fn seal_behind(under: (&KeyId, &ReadKey), digest: &[u8; 32], by: Signed<'_>, inner: Option<&[u8]>, rng) -> Vec<u8>;
-fn open_behind(bytes: &[u8], key: &dyn Fn(&KeyId) -> Option<ReadKey>) -> Option<Behind>;  // by, keys, sigs, inner
-// schema: actor.0 set<weak>; seeds.0; succession.0 { replaces, set, seeds }; vouches.0 naming lowerings and successions
-// keys
-struct ActorView { current: BTreeMap<Role, BTreeSet<ActorKeyId>>, public: BTreeMap<ActorKeyId, PublicKeys> }
-type Actors = BTreeMap<Tid, Arc<ActorView>>;
-fn actor_view(rec: &KeySet, successions: &[(CommitId, Succession)], goes_by: &dyn Fn(&CommitId) -> bool) -> ActorView;
-fn due(keys: &ThingKeys, g: &Grants, a: &Actors, opens: Option<&dyn Fn(&KeyId) -> bool>) -> Option<Why>;  // missing, granted, plan alike
-fn seeds_due(f: &Tid, seeds: &Seeds, on: &BTreeMap<Tid, Role>, a: &Actors, maker_out: bool, opens: &dyn Fn(&ActorKeyId) -> bool) -> Option<Role>;
-fn seeds_missing(f: &Tid, seeds: &Seeds, on: &BTreeMap<Tid, Role>, a: &Actors) -> Vec<SeedSeal>;
-fn replace(f: &Tid, level: Role, on: &BTreeMap<Tid, Role>, a: &Actors, ring: &Ring, rng) -> (Succession, Seeds, Vec<Seed>);
-impl Ring { fn act_as(&mut self, f: &Tid, level: Role, seed: Seed); }
-```
+Left, in order:
+1. `apply/mod.rs`: `commit_key` and `signature` by the header's keys (`Held::keys_of`; one not known pends for the key unit), a maker's bytes against `Header::maker`; on holding a commit file its succession (`Held::add_succession`), its maker, and what `told` gives, its commits received as if they came on the thing. `pend`: `Reason::Unauthored`, first arrival kept. `receipt.rs`: `writers_list`, `scope_of` by grants alone. `atomic`, `walks`, `rec.rs`.
+2. `keys/read.rs` on `ThingKeys::of`, `Actors`, `due`, `missing`; no `World`, `Ground` or closed readers. `Why::Unknown` and `SeedWhy::Absent` are due only after a complete pass. `keys/open.rs`: calls `seeds::open` where a key of the thing is opened. `keys/act.rs`: `KeyWriter`'s new form; `finish` in the order of 6 above, with `Behind::{replace, missing, earlier}`; making an actor, closing.
+3. `flows`: `grants` (no `Path`, `At`, `GrantOp`, `self_revoke`: a self-revoke is where the author is the grant's actor), `vouches` on `Perm::owed`, `links`, `node`.
+4. `per_unit` and `sync/{peers,presented}`: key units, stamps and deletes by a current key, peers by `State::behind`. The functions notes/opaque-outer-plan.md needs, after the engine's own stories pass.
+5. `retention/{purge,needed,snapshot}`, `keys/lost.rs`, `undo`, `ephemeral`, `events`, `engine/{testing,checks}`: ways are actors.
+6. Tests, below. Then spec/sync-set.md, sync-judgement.md, links.md and the engine notes; this file goes.
 
-## Needed of opaque-rules
-```rust
-trait HeldSet {
-    fn admin(&self, thing: &Tid) -> Option<Tid>;
-    fn commit(&self, id: &CommitId) -> Option<Held>;             // + keys, level, received
-    fn successions(&self, actor: &Tid) -> Vec<SuccessionAt>;     // id, ts, received, replaces, new, ignored
-    fn signed_by(&self, key: &ActorKeyId) -> Vec<CommitId>;
-}
-impl Timeline {
-    fn authored(&self, c: &CommitId) -> Authored;                // Yes, or Hidden and against which successions
-    fn goes_by(&self, actor: &Tid) -> BTreeSet<CommitId>;        // by receipts and the trust set
-    fn judge(&self, c: &Commit, ix: u32, side: Side) -> Option<Content>;  // + Content::Hidden
-    fn takes(&self, c: &Held) -> Result<(), Lacks>;              // grants, or a word against a succession
-    fn grants(&self, thing: &Tid, at: At) -> BTreeMap<Tid, Grant>;        // direct: no walk
-    fn owed(&self, on: &Tid, by: &Tid, level: Role, had: &dyn Fn(&CommitId, &CommitId) -> bool, still_in: &dyn Fn(&CommitId) -> bool) -> Words;
-    fn forks(&self) -> Forks;                                    // successions among the takings
-}
-struct Changed { grants, reached, authored: BTreeSet<CommitId>, actors: BTreeSet<Tid> }
-```
+To check once it runs:
+- `Held::succession`'s maker is read as perm is given the succession: one opened later has to touch the commit (`Held::touch_commit`).
+- `Perms::moved` stamps an actor whose succession went only if perm names it in `Changed::signed`.
+- `State::things_of` and `Perms::sides_moved` cost all that is held, on every call.
 
 ## Where the design is silent, or will not do
-spec/actors.md answers how an ignored rival comes to rest (§3.3) and how seeds reach those behind (§7). Left:
-1. **Things with roles on each other never rest at one node.** By spec/actors.md §8 a key is due where its seed is sealed to a key that is not current. F, of A, has a role on T, and G, of T, on A. F is replaced, its seeds sealed to G's keys; G's seeds are sealed to F's old ones, so G is due; that makes F due again, and so on in one input. Proposed: *Rest*, under Own writes.
-2. **Whoever hands a commit on can strip its second signature**, and then an honest writer or rotator reads as nobody who is in (spec/actors.md §6), so its keys are due again. The header has to hold a hash of it.
-3. **How deep a writer stands** shows in the length of the nested second signature, 3.4 KB a step, unless padded.
-4. **A dial entry is keyed by its node root**, so one on a thing others read shows the node. A node keeps one only where N itself has a role.
-5. **Granting to an actor known by its tid** needs its key unit from somebody who holds it: sync asks for it as for a wanted thing.
+1. **A dial entry is keyed by its node root**, so one on a thing others read shows the node. A node keeps one only where N itself has a role.
+2. **Granting to an actor known by its tid** needs its key unit from somebody who holds it: sync asks for it as for a wanted thing.
 
 ## Tests (core/engine/tests/it)
 Go, as their subject goes:

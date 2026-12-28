@@ -70,15 +70,18 @@ impl State {
         Some(role.min(writes.unwrap_or(Role::Read)))
     }
 
-    /// The actor this node writes as, needing `level` on each of `things`: the one that signs with the best role on all of them, ties to
-    /// the least tid; of `among` alone where given.
+    /// The actor this node writes as, needing `level` on each of `things`: of those that may make the whole write the one with
+    /// the best role on all of them, then the nearest to the node, then the least tid; of `among` alone where given.
     pub(crate) fn writer(&self, things: &[Tid], level: Role, among: Option<&BTreeMap<Tid, Role>>) -> Option<Tid> {
         let roles = |f: &Tid, l: Role| things.iter().map(|t| self.role_now(f, t).map(|r| r.min(l))).min().flatten();
         let own = self.node_actors();
         let links = |f: &Tid| self.link_actors.contains_key(f);
         let of = own.iter().filter(|(f, _)| !links(f) && among.is_none_or(|m| m.contains_key(*f)));
-        let able = of.filter_map(|(f, l)| Some((roles(f, *l)?.min(self.signs(f)?), std::cmp::Reverse(*f)))).filter(|x| x.0 >= level);
-        able.max().map(|x| x.1.0)
+        let able = of.filter_map(|(f, l)| {
+            let role = roles(f, *l)?.min(self.signs(f)?);
+            Some((role, std::cmp::Reverse((self.way_in(f, level)?.len(), *f))))
+        }).filter(|x| x.0 >= level);
+        able.max().map(|x| x.1.0.1)
     }
 
     /// Whether the grants the node holds of `a` count for its role: a strong of the node closure names

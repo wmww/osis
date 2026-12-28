@@ -192,7 +192,8 @@ impl Rec for Time {
 }
 use osis_crdt::Fact;
 rec!(Fact { by, on_replace, purge_author });
-use osis_perm::{Grant, Point};
+use crate::engine::Point;
+use osis_perm::Grant;
 rec!(Point { ts, node, commit });
 rec!(Grant { role, may_grant, floor });
 
@@ -206,7 +207,7 @@ impl Rec for osis_base::Tid {
     }
     fn from(v: &Value) -> Option<Self> {
         match v {
-            Value::Bytes(b) if b.len() == 32 => Some(Actor::Key(osis_base::KeyActorId(b.as_slice().try_into().ok()?))),
+            Value::Bytes(b) if b.len() == 32 => Some(Actor::Key(osis_base::ActorKeyId(b.as_slice().try_into().ok()?))),
             v => Some(Rec::from(v)?),
         }
     }

@@ -9,10 +9,10 @@ use crate::engine::{Engine, Tx};
 use crate::error::{Error, Result};
 use crate::flows::grants::{History, Lowering, grant_history, lower_in};
 use crate::keys::act::{self, KeyWrite};
-use osis_base::{Tid, KeyActorId, Role, Time, Value};
+use osis_base::{Tid, ActorKeyId, Role, Time, Value};
 use osis_blob::ShareLink;
 use osis_crdt::{Op, PathOp};
-use osis_crypto::{KeyActor, Secret32};
+use osis_crypto::{ActorSecret, Secret32};
 use osis_schema::core_types::{self as ct, Grant};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -24,7 +24,7 @@ pub const LINK_SEED: &str = "link:seed.0";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct HeldLink {
     pub k: Tid,
-    pub l: KeyActorId,
+    pub l: ActorKeyId,
     /// K's mint admin S (a thing the sharing node administers). Only a seed thing minted with S as
     /// admin counts: its readers are S's.
     pub mint_admin: Tid,
@@ -70,7 +70,7 @@ impl Engine {
     /// K with the link's role; `single_use` also revokes L's own grant, in the same transaction. Leaves
     /// the seed held as it was: a redeemer proves L until its join is at a source (spec/links.md §2).
     pub fn redeem(&mut self, link: &ShareLink, joiner: Tid, single_use: bool) -> Result<Done> {
-        let l = KeyActor::from_seed(&link.seed).id();
+        let l = ActorSecret::from_seed(&link.seed).id();
         let held = self.core.link_actors.contains_key(&l);
         if !held {
             self.hold_link(&link.seed)?;
@@ -86,7 +86,7 @@ impl Engine {
     /// The role L gives on K now, where K's grant on the target is held too (spec/links.md §2 step 2) and the link's
     /// end date has not come.
     fn link_role(&self, link: &ShareLink) -> Option<Role> {
-        let l = Actor::Key(KeyActor::from_seed(&link.seed).id());
+        let l = Actor::Key(ActorSecret::from_seed(&link.seed).id());
         self.judged(|st| {
             st.grant_now(&link.target, &link.k).filter(|_| !link.until.is_some_and(|t| st.time.reached(t.0)))?;
             st.grant_now(&link.k, &l).map(|g| g.role)
@@ -99,7 +99,7 @@ impl Engine {
         self.link_role(link).is_some() && self.judged(|st| st.write_key(&link.k).is_some())
     }
 
-    fn redeem_in(&mut self, l: KeyActorId, link: &ShareLink, joiner: Tid, single_use: bool) -> Result<Done> {
+    fn redeem_in(&mut self, l: ActorKeyId, link: &ShareLink, joiner: Tid, single_use: bool) -> Result<Done> {
         let (k, target) = (link.k, link.target);
         let role = self.link_role(link).ok_or(Error::Misuse("the link has ended, or its grants are not held here"))?;
         let grant = Grant { role, may_grant: false, floor: None, keys: None };
@@ -173,7 +173,7 @@ impl Engine {
     /// Whether a link being redeemed has ended here (spec/links.md §2 Redeem): its end date has come, or the held
     /// role history shows L's grant on K, or K's on the target the link names, gone.
     pub fn link_ended(&self, link: &ShareLink) -> bool {
-        let l = KeyActor::from_seed(&link.seed).id();
+        let l = ActorSecret::from_seed(&link.seed).id();
         link.until.is_some_and(|t| self.reached(t)) || self.grant_gone(&link.k, l) || self.grant_gone(&link.target, link.k)
     }
 
@@ -231,7 +231,7 @@ impl Engine {
             {
                 let ids: Vec<osis_base::CommitId> = self.core.on_thing(&t).collect();
                 let here = ids.iter().any(|c| self.core.ix.commits.get(c).is_some_and(|m| m.origin == crate::events::Origin::Local && m.view.aspect(&t, LINK_SEED).is_some()));
-                out.push(HeldLink { k: *k, l: KeyActor::from_seed(&Secret32::from_bytes(seed)).id(), mint_admin, target: *target, until, single_use: *single_use, keep: t, here });
+                out.push(HeldLink { k: *k, l: ActorSecret::from_seed(&Secret32::from_bytes(seed)).id(), mint_admin, target: *target, until, single_use: *single_use, keep: t, here });
             }
         }
         out.sort();
@@ -292,7 +292,7 @@ fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, seed: &Secret32
     }
     let mut done = Done::default();
     let rec = crate::identity::link_record(sharer, spec.target, &mut *tx.rng);
-    let (k, l) = (rec.tid(), KeyActor::from_seed(seed));
+    let (k, l) = (rec.tid(), ActorSecret::from_seed(seed));
     let retains = crate::apply::validity::retain_default(tx.core, &spec.target);
     // K, an actor granting L, in one commit with its first key (spec/links.md §1)
     let mut m = Mutation::new();

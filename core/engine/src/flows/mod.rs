@@ -17,9 +17,9 @@ use crate::Mutation;
 use crate::engine::{Core, Engine, Tx};
 use crate::error::{Error, Result};
 use osis_base::memo::{Cutoff, Memo};
-use osis_base::{Tid, Ak, CommitId, KeyActorId, Role, Time};
+use osis_base::{Tid, Ak, CommitId, ActorKeyId, Role, Time};
 use osis_crdt::{Op, PathOp, PathSeg};
-use osis_crypto::{KeyActor, Secret32};
+use osis_crypto::{ActorSecret, Secret32};
 use osis_schema::Codec;
 use osis_schema::core_types as ct;
 use std::collections::BTreeMap;
@@ -32,7 +32,7 @@ pub(crate) struct Kept {
     links: Memo<(), Arc<Vec<HeldLink>>> = "held links",
     /// Link key actors held by `Engine::hold_link` until `drop_link` (making a link, a redeem, bearer
     /// use).
-    held: BTreeMap<KeyActorId, Arc<KeyActor>>,
+    held: BTreeMap<ActorKeyId, Arc<ActorSecret>>,
     /// This node's own role on a thing now, a row while what is owed there reads it
     /// (`flows::vouches::Owed`): a role change on the thing that leaves it as it was moves no
     /// reader.
@@ -115,8 +115,8 @@ pub(crate) fn pull_anew(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
 impl Engine {
     /// Holds the key actor of a link's seed until `drop_link`: the node acts by it (`Mutation::sign_as`)
     /// and opens what is sealed to it.
-    pub fn hold_link(&mut self, seed: &Secret32) -> Result<KeyActorId> {
-        let a = Arc::new(KeyActor::from_seed(seed));
+    pub fn hold_link(&mut self, seed: &Secret32) -> Result<ActorKeyId> {
+        let a = Arc::new(ActorSecret::from_seed(seed));
         let l = a.id();
         self.core.flows.held.insert(l, a);
         self.settle_actor(&l)?;
@@ -124,15 +124,15 @@ impl Engine {
     }
 
     /// Lets go of a link's key actor held by `hold_link`; a followed link naming it still holds it.
-    pub fn drop_link(&mut self, l: &KeyActorId) -> Result<()> {
+    pub fn drop_link(&mut self, l: &ActorKeyId) -> Result<()> {
         self.core.flows.held.remove(l);
         self.settle_actor(l)
     }
 
     /// Follows a link being redeemed (spec/sync-set.md §4, spec/links.md §2): holds its key actor, and K
     /// and the target as strongs of the node root would, until `unfollow_link`.
-    pub fn follow_link(&mut self, link: &osis_blob::ShareLink) -> Result<KeyActorId> {
-        let a = Arc::new(KeyActor::from_seed(&link.seed));
+    pub fn follow_link(&mut self, link: &osis_blob::ShareLink) -> Result<ActorKeyId> {
+        let a = Arc::new(ActorSecret::from_seed(&link.seed));
         let l = a.id();
         let was = self.core.followed.link(link.k, a, link.target);
         if let Some((o, _)) = &was {
@@ -176,7 +176,7 @@ impl Engine {
 
     /// Holds key actor `l` exactly while `hold_link` or a followed link names it; what is sealed to it
     /// opens at the transaction's end.
-    fn settle_actor(&mut self, l: &KeyActorId) -> Result<()> {
+    fn settle_actor(&mut self, l: &ActorKeyId) -> Result<()> {
         let want = self.core.flows.held.get(l).or_else(|| self.core.followed.key_actor(l)).cloned();
         match want {
             Some(a) if !self.core.link_actors.contains_key(l) => drop(self.core.link_actors.replace(*l, a)),

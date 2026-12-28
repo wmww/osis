@@ -3,8 +3,8 @@
 //! a start.
 
 use osis_base::memo::{Feed, Stamped};
-use osis_base::{KeyActorId, Tid};
-use osis_crypto::KeyActor;
+use osis_base::{ActorKeyId, Tid};
+use osis_crypto::ActorSecret;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -13,7 +13,7 @@ pub(crate) struct Followed {
     /// Per thing followed, the links (by K) and locators (by target) it is followed for.
     by: Stamped<Tid, BTreeSet<Tid>>,
     /// Per link, by K: its key actor and its target.
-    links: BTreeMap<Tid, (Arc<KeyActor>, Tid)>,
+    links: BTreeMap<Tid, (Arc<ActorSecret>, Tid)>,
     locators: BTreeSet<Tid>,
 }
 
@@ -51,12 +51,12 @@ impl Followed {
         self.by.feed()
     }
     /// Key actor `l`, while a followed link is its.
-    pub(crate) fn key_actor(&self, l: &KeyActorId) -> Option<&Arc<KeyActor>> {
+    pub(crate) fn key_actor(&self, l: &ActorKeyId) -> Option<&Arc<ActorSecret>> {
         self.links.values().map(|x| &x.0).find(|a| a.id() == *l)
     }
 
     /// Follows link `k` of key actor `l` to `target`. Gives the link it was before, if another.
-    pub(crate) fn link(&mut self, k: Tid, l: Arc<KeyActor>, target: Tid) -> Option<(Arc<KeyActor>, Tid)> {
+    pub(crate) fn link(&mut self, k: Tid, l: Arc<ActorSecret>, target: Tid) -> Option<(Arc<ActorSecret>, Tid)> {
         let was = self.unlink(&k);
         self.links.insert(k, (l, target));
         self.add(k, k);
@@ -64,7 +64,7 @@ impl Followed {
         was
     }
     /// Lets link `k` go.
-    pub(crate) fn unlink(&mut self, k: &Tid) -> Option<(Arc<KeyActor>, Tid)> {
+    pub(crate) fn unlink(&mut self, k: &Tid) -> Option<(Arc<ActorSecret>, Tid)> {
         let was = self.links.remove(k)?;
         if !self.locators.contains(k) {
             self.take(k, k);

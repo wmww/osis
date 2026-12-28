@@ -1,10 +1,8 @@
-//! The sync set (spec/sync-set.md §2): each thing held under its own unit, the kept units a reader
-//! holds for its stores, and the permissions unit of each actor a held or wanted thing reaches
-//! (spec/sync-judgement.md §2 Permissions units).
+//! The sync set (spec/sync-set.md §2): each thing held under its own unit, the kept units a reader holds for its stores, and
+//! the key unit of each actor a held or wanted thing names (spec/actors.md §1).
 //!
-//! Reach: a thing reaches its mint admin, the actor of each grant a write on it that could have applied puts, one of a
-//! commit that pends for what it names among them, and what those reach. It is read from the role commits held, the same of a thing held and of one held by its
-//! permissions unit alone.
+//! Names: a thing names its mint admin, the actor of each grant a write on it that could have applied puts, one of a commit
+//! that pends among them, and, to its readers, its own actors. One step: an actor's unit names nobody.
 
 use crate::engine::{Engine, State};
 use crate::error::Result;
@@ -30,31 +28,25 @@ impl State {
             Some(super::Class::Kept) => out.push((Unit::kept(*t), Holding::Kept)),
             None => {}
         }
-        if self.syncs_permissions(t) {
-            out.push((Unit::permissions(*t), Holding::Open));
+        if self.syncs_keys(t) {
+            out.push((Unit::keys(*t), Holding::Open));
         }
         out
     }
 
-    /// Whether `m` is or was an actor: a role commit of its own holds a valid part writing its `actor.0` true. Any
-    /// other thing has no permissions unit, whatever grants name it.
-    pub(crate) fn was_actor(&self, m: &Tid) -> bool {
-        self.ix.said.by().get(m).into_iter().flatten().any(|c| self.ix.said.get(c).is_some_and(|p| p.actor == Some(true)) && self.part_counts(c, m, "actor.0"))
-    }
-
-    /// The things `t` reaches in one step.
+    /// The actors `t` names.
     pub(crate) fn reaches(&self, t: &Tid) -> BTreeSet<Tid> {
-        let granted = self.perm().on(t).map(|on| on.ever_granted()).unwrap_or_default();
-        granted.iter().copied().chain(self.mint_admin(t)).chain(self.pending_gives(t).filter(|x| x.0 == *t).map(|x| x.1)).filter(|m| m != t && self.may_have_unit(m)).collect()
+        let granted = self.perm().on(t).ever_granted(t);
+        granted.into_iter().chain(self.mint_admin(t)).chain(self.pending_gives(t).filter(|x| x.0 == *t).map(|x| x.1)).chain(self.actors_of(t)).filter(|m| m != t && !m.is_public()).collect()
     }
 
-    /// Whether a thing this node holds or wants reaches `m`, so its permissions unit is in the sync set: a wanted
-    /// thing's grants are judged by those it reaches before it gives this node a role.
-    pub(crate) fn syncs_permissions(&self, m: &Tid) -> bool {
-        self.may_have_unit(m) && (self.brings_units(m) || self.reached_by(m, &mut |x| self.brings_units(x)))
+    /// Whether the sync set has the key unit of `m`: this node acts as it, holds or wants a thing that names it, or means to
+    /// grant to it.
+    pub(crate) fn syncs_keys(&self, m: &Tid) -> bool {
+        self.brings_units(m) && self.is_actor(m) || self.reached_by(m, &mut |x| self.brings_units(x))
     }
 
-    /// Whether the permissions units `t` reaches are synced for it.
+    /// Whether the key units of the actors `t` names are synced for it.
     pub(crate) fn brings_units(&self, t: &Tid) -> bool {
         self.ix.closure.reaches(t) || self.followed.contains(t)
     }
@@ -141,13 +133,12 @@ impl SyncRows {
     }
 }
 
-/// What a kept unit read here covers: each thing of its scope (true), whose commits it carries whole, and
-/// each the scope reaches that its thing does not (false), whose permissions unit it carries sealed
-/// (spec/sync-judgement.md §2 Inside a kept unit).
+/// What a kept unit read here covers: each thing of its scope (true), whose commits it carries whole, and each actor they name
+/// (false), whose key unit it carries sealed (spec/sync-judgement.md §2 Inside a kept unit).
 pub(crate) type Covers = Arc<BTreeMap<Tid, bool>>;
 
-/// `Covers` of every kept unit read here, and the other way, followed per unit: one whose scope or reach
-/// moves costs its own covers.
+/// `Covers` of every kept unit read here, and the other way, followed per unit: one whose scope or names
+/// move costs its own covers.
 #[derive(Clone)]
 pub(crate) struct Over {
     units: Effects<Tid, Covers>,
@@ -214,10 +205,9 @@ impl Engine {
     pub(crate) fn covers(&mut self, u: &Unit) -> Result<Covers> {
         let scope = self.scope(u)?;
         let st = &self.core.st;
-        let own = st.reached_from([u.tid]);
         let mut out: BTreeMap<Tid, bool> = scope.iter().map(|x| (*x, true)).collect();
-        for x in st.reached_from(scope.iter().copied()).difference(&own) {
-            out.entry(*x).or_insert(false);
+        for x in scope.iter().flat_map(|x| st.reaches(x)) {
+            out.entry(x).or_insert(false);
         }
         Ok(Arc::new(out))
     }
@@ -270,14 +260,14 @@ impl Engine {
         Ok(self.core.closure.sync_rows.on.get(m).cloned().unwrap_or_default())
     }
 
-    /// The permissions units of the actors `t` reaches.
-    pub fn permissions_of(&self, t: &Tid) -> Vec<Unit> {
-        self.judged(|st| st.reached_from([*t]).into_iter().map(Unit::permissions).collect())
+    /// The key units of the actors `t` names.
+    pub fn keys_of(&self, t: &Tid) -> Vec<Unit> {
+        self.judged(|st| st.reaches(t).into_iter().map(Unit::keys).collect())
     }
 
-    /// Whether this node syncs the permissions unit of `m`.
-    pub fn syncs_permissions(&self, m: &Tid) -> bool {
-        self.judged(|st| st.syncs_permissions(m))
+    /// Whether this node syncs the key unit of `m`.
+    pub fn syncs_keys(&self, m: &Tid) -> bool {
+        self.judged(|st| st.syncs_keys(m))
     }
 
     /// Sets whether this node, reading `t`, holds its kept unit for a store that names it

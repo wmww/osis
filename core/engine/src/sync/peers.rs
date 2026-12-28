@@ -12,9 +12,9 @@ use crate::engine::State;
 use crate::error::Result;
 use crate::sync::presented::proved;
 use crate::sync::{Holding, Proved, Unit, UnitKind};
-use osis_base::{Tid, CommitId, CreationRecord, KeyActorId, Role};
+use osis_base::{Tid, CommitId, CreationRecord, ActorKeyId, Role};
 use osis_blob::{Along, Certificates, Stamp};
-use osis_crypto::{KeyActor, SigningSecret, VerifyingKey};
+use osis_crypto::{ActorSecret, SigningSecret, VerifyingKey};
 use osis_perm::Need;
 use osis_perm::Side;
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,7 +23,7 @@ use std::sync::Arc;
 /// A key actor this node proves (spec/sync-opens.md §2 Proof), with its node root's record for its node's own.
 #[derive(Clone)]
 pub struct Prover {
-    pub key: KeyActor,
+    pub key: ActorSecret,
     pub record: Option<CreationRecord>,
 }
 
@@ -163,7 +163,7 @@ impl State {
         }
     }
 
-    fn along_key(&self, by: &Along) -> Option<KeyActorId> {
+    fn along_key(&self, by: &Along) -> Option<ActorKeyId> {
         by.key.or_else(|| self.created(&by.author)?.key_actor().map(|k| k.id()))
     }
 
@@ -175,7 +175,7 @@ impl Engine {
     /// The key actors this node proves, its node's first, then that of each link it redeems by ID.
     pub fn provers(&self) -> Vec<Prover> {
         let st = &self.core.st;
-        let links: BTreeMap<KeyActorId, &KeyActor> = st.link_actors.values().map(|a| (a.id(), &**a)).collect();
+        let links: BTreeMap<ActorKeyId, &ActorSecret> = st.link_actors.values().map(|a| (a.id(), &**a)).collect();
         std::iter::once(Prover { key: st.id.actor().clone(), record: Some(st.id.record().clone()) }).chain(links.into_values().map(|a| Prover { key: a.clone(), record: None })).collect()
     }
 

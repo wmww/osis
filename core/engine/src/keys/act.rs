@@ -8,7 +8,7 @@ use crate::engine::{Engine, Mutation, State, Tx};
 use crate::error::{Error, Result};
 use crate::flows::Done;
 use osis_base::memo::{Effects, Verdicts};
-use osis_base::{Tid, ActorKeys, CommitId, CreationRecord, KeyActorId, KeyId, Role};
+use osis_base::{Tid, ActorKeys, CommitId, CreationRecord, ActorKeyId, KeyId, Role};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_keys::{Counts, Earlier, Found, Ground, KeyWriter, Made, Readers, Ring, Rotation, Said, ThingKeys, World};
 use osis_schema::Codec;
@@ -112,7 +112,7 @@ impl State {
     }
 
     /// The public keys of the key actors among `readers`.
-    fn public_keys(&self, readers: &Readers) -> BTreeMap<KeyActorId, ActorKeys> {
+    fn public_keys(&self, readers: &Readers) -> BTreeMap<ActorKeyId, ActorKeys> {
         let ids = readers.keys().filter_map(|a| if let Actor::Key(k) = a { Some(*k) } else { None });
         ids.filter_map(|k| Some((k, self.keys_of(&k)?.clone()))).collect()
     }
@@ -125,7 +125,7 @@ pub(crate) struct KeyWrite {
     closed: BTreeSet<Tid>,
     world: World,
     ring: Ring,
-    key_actors: BTreeMap<KeyActorId, ActorKeys>,
+    key_actors: BTreeMap<ActorKeyId, ActorKeys>,
     earlier: BTreeSet<KeyId>,
     /// Which of `earlier` a key of these ends may carry.
     allowed: BTreeSet<KeyId>,

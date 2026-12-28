@@ -10,7 +10,7 @@ use crate::keys::act::{self, KeyWrite};
 use crate::Mutation;
 use osis_base::{Tid, CommitId, Role};
 use osis_keys::Readers;
-use osis_perm::{At, Grant as PermGrant};
+use osis_perm::{Grant as PermGrant};
 use osis_schema::core_types::{self as ct, Grant};
 use std::collections::BTreeSet;
 

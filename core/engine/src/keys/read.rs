@@ -19,6 +19,12 @@ crate::engine::declare::derived! {
 shared
 /// What is kept of each thing's keys as read.
 pub(crate) struct Views {
+    /// `State::actor_view`.
+    pub(crate) actor: Memo<Tid, Arc<osis_keys::ActorView>> = "keys: an actor's",
+    /// `State::node_actors`.
+    pub(crate) behind: Memo<(), Arc<BTreeMap<Tid, Role>>> = "keys: whom the node is",
+    /// `State::seed_seals`.
+    pub(crate) seeds: Memo<(), Arc<osis_keys::SeedSeals>> = "keys: seals of seeds",
     /// `State::role_reading`.
     readings: Memo<Tid, Arc<Reading>> = "keys: role commits",
     /// `State::thing_keys`: a row, as the things above an actor read its.

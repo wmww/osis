@@ -8,7 +8,7 @@ use crate::engine::maps::JMap;
 use crate::engine::{Engine, State, Tx};
 use crate::error::Result;
 use osis_base::{Tid, KeyId, Role};
-use osis_perm::{At, Point};
+use crate::engine::Point;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The read-only copies, each with the actors it hangs on.
