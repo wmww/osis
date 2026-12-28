@@ -429,12 +429,12 @@ impl World {
         // give no role there yet, the grantee not known for an actor before its permissions unit comes: its revoke
         // lists that one, and its side keeps it
         let writes = |w: &World, p: usize, j: usize| -> BTreeSet<_> {
-            let who = osis::Actor::Thing(w.party(j));
-            osis::internals::with_engine(w.db(p), |e| e.core.ix.held.writes_on(who, &t, None).map(|x| format!("{x:?}")).collect())
+            let who = w.party(j);
+            osis::internals::with_engine(w.db(p), |e| e.core.ix.held.grants_on(&t).flat_map(|g| g.ops.iter().filter(|(_, o)| o.actor == who).map(|(i, o)| format!("{:?} {i} {:?}", g.id, o.value)).collect::<Vec<_>>()).collect())
         };
         let mut drops = Vec::new();
         for (p, q) in [(a, b), (b, a)] {
-            let actors: BTreeSet<Tid> = self.db(p).actors(t)?.into_iter().filter(|h| h.role >= Role::Read).filter_map(|h| h.actor.thing()).collect();
+            let actors: BTreeSet<Tid> = self.db(p).grants(t)?.into_iter().filter(|(_, g)| g.role >= Role::Read).map(|(a, _)| a).collect();
             let unheard: BTreeSet<usize> = self.log.revoked.get(&t).into_iter().flatten().copied().filter(|j| actors.contains(&self.party(*j))).collect();
             let unseen: BTreeSet<usize> = self.readers(&t).into_iter().filter(|j| ![a, b].contains(j) && !actors.contains(&self.party(*j)) && self.log.granter.get(&(t, *j)).is_some_and(|g| g.0 == q) && !writes(self, q, *j).is_subset(&writes(self, p, *j))).collect();
             // read off the party's own grants: one the log has it receiving cannot be void or unseen
@@ -495,7 +495,7 @@ impl World {
     fn side_of(&self, j: usize, t: Tid, a: usize, b: usize) -> Option<usize> {
         let (pa, pb) = (self.party(a), self.party(b));
         let (forks, _) = self.db(j).forks().ok()?;
-        let of = |x: Tid, y: Tid| forks.iter().flatten().any(|f| f.thing == t && f.author == x && f.actor == Some(y.into()) && f.stands);
+        let of = |x: Tid, y: Tid| forks.iter().flatten().any(|f| f.thing == t && f.author == x && f.took == osis::Took::Role(y) && f.stands);
         [(a, of(pa, pb)), (b, of(pb, pa))].into_iter().find(|x| x.1).map(|x| x.0)
     }
 
@@ -504,8 +504,8 @@ impl World {
         let (a, b) = self.log.forks[&t];
         let (forks, _) = self.db(j).forks().unwrap();
         let other = self.party(if side == a { b } else { a });
-        let f = forks.into_iter().flatten().find(|f| f.thing == t && f.author == self.party(side) && f.actor == Some(other.into())).expect("a revoke of the fork");
-        self.db(j).choose_side(f.commit, f.actor).unwrap();
+        let f = forks.into_iter().flatten().find(|f| f.thing == t && f.author == self.party(side) && f.took == osis::Took::Role(other)).expect("a revoke of the fork");
+        self.db(j).choose_side(f.commit, f.took).unwrap();
         assert_eq!(self.side_of(j, t, a, b), Some(side));
         self.log.sides.get_mut(&t).unwrap().insert(j, side);
         // who reaches nobody on the side it takes has no key of it, and is told so
@@ -706,15 +706,12 @@ impl World {
     }
 
     /// Admin node `i` grants node `j` `role` on `t` by a share link `j` redeems (spec/links.md §2):
-    /// `j`'s node root joins the link's thing, which holds `role` on `t`.
+    /// `j`'s node root is granted `role` on `t` by it.
     pub fn link(&mut self, i: usize, t: Tid, j: usize, role: Role) -> osis::Result<()> {
-        let ks = |w: &Self| w.db(i).links().map(|v| v.into_iter().map(|l| l.id.thing()).collect::<BTreeSet<_>>());
-        let before = ks(self)?;
         let link = self.db(i).make_link(t, role, self.party(i), osis::LinkOpts::default())?;
-        let k = *ks(self)?.difference(&before).next().expect("the link's thing");
         self.redeem(&link, t, i, j)?;
-        // spec/links.md §2 Redeem: returned once joined, not once L reads t
-        assert!(osis::internals::with_engine(self.db(j), |e| e.joined_link(&k)), "node {j} redeemed node {i}'s link to {t} unjoined");
+        // spec/links.md §2 Redeem: returned once joined
+        assert!(osis::internals::with_engine(self.db(j), |e| e.grants(&t).contains_key(&self.party(j))), "node {j} redeemed node {i}'s link to {t} unjoined");
         self.given(i, t, j, role);
         self.log.revoked.entry(t).or_default().remove(&j);
         Ok(())

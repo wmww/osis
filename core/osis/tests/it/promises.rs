@@ -611,7 +611,7 @@ fn refer(w: &World, i: usize, t: Tid, to: Option<Value>) {
 }
 
 // promise: strong-ref, weak-ref, closure-synced, closure-collected
-// Thing t holds read on u, so t's readers may read u; node 1 reads t. A weak to u at t brings node
+// Thing t's actor has read on u, so t's readers may read u; node 1 reads t. A weak to u at t brings node
 // 1 nothing of u; a strong in its place brings u, which it then syncs; a weak in the strong's place
 // again, u leaves node 1's node closure and is collected. (u is outside the log: it has no model
 // of roles through things.)
@@ -619,9 +619,9 @@ fn refer(w: &World, i: usize, t: Tid, to: Option<Value>) {
 fn a_strong_holds_its_target_and_a_weak_nothing() {
     let mut w = World::new(28, 2);
     let me = w.party(0);
-    // t holds a role, so an actor: minted as `mint` does, logged by hand
+    // minted as `mint` does, logged by hand
     let (t, u) = crate::common::TestWrites::commit_with(w.db(0), |x| {
-        let (t, u) = (x.create_actor(me)?, x.create(me, None)?);
+        let (t, u) = (x.create(me, None)?, x.create(me, None)?);
         x.hold(me, t)?;
         x.hold(me, u)?;
         Ok((t, u))
@@ -629,7 +629,8 @@ fn a_strong_holds_its_target_and_a_weak_nothing() {
     .unwrap();
     w.log.things.push((t, 0));
     w.log.roles.entry(t).or_default().insert(0, Role::Admin);
-    w.db(0).grant(u, t, Role::Read, GrantOpts::default()).unwrap();
+    let as_t = w.db(0).make_actor(t).unwrap();
+    w.db(0).grant(u, as_t, Role::Read, GrantOpts::default()).unwrap();
     w.share(0, t, 1, Role::Read).unwrap();
     let k = crate::world::key(0);
     let write = |w: &World, v: i64| crate::common::TestWrites::commit_with(w.db(0), |x| x.at(u, k.clone()).set(&Value::Int(v))).unwrap();
@@ -1265,11 +1266,11 @@ fn a_writer_and_the_admin_read_alike_across_a_readers_lowering() {
 
 
 /// Node `i` mints a thing it holds and administers, outside the log (the log has no model of
-/// roles through things or the public): `actor` mints one that may hold roles.
-fn mint_unlogged(w: &World, i: usize, actor: bool) -> Tid {
+/// roles through actors or the public).
+fn mint_unlogged(w: &World, i: usize) -> Tid {
     let me = w.party(i);
     crate::common::TestWrites::commit_with(w.db(i), |x| {
-        let t = if actor { x.create_actor(me)? } else { x.create(me, None)? };
+        let t = x.create(me, None)?;
         x.hold(me, t)?;
         Ok(t)
     })
@@ -1277,23 +1278,24 @@ fn mint_unlogged(w: &World, i: usize, actor: bool) -> Tid {
 }
 
 // promise: least-role, any-actors, who-holds-roles
-// Node 1 holds write on g, which holds read on t, and read on h, which holds write on t: each
-// chain gives read, so node 1 reads t and may not write it. With g's grant gone it reads through h alone; with h's gone too, nothing written
+// Node 1 has write on g, whose actor has read on t, and read on h, whose actor has write on t: each
+// way gives read, so node 1 reads t and may not write it. With g's grant gone it reads through h alone; with h's gone too, nothing written
 // after. Then t is made public: node 1 reads on as the public does, and so does node 2, which
 // holds nothing but the public's read.
 #[test]
 fn a_role_through_things_is_the_least_of_each_chain() {
     let mut w = World::new(28, 3);
-    let t = mint_unlogged(&w, 0, false);
-    let (g, h) = (mint_unlogged(&w, 0, true), mint_unlogged(&w, 0, true));
+    let t = mint_unlogged(&w, 0);
+    let (g, h) = (mint_unlogged(&w, 0), mint_unlogged(&w, 0));
     w.log.things.extend([(g, 0), (h, 0)]);
     w.log.held.extend([(g, 0), (h, 0)]);
     for (x, r) in [(g, Role::Write), (h, Role::Read)] {
         w.log.roles.entry(x).or_default().insert(0, Role::Admin);
         w.share(0, x, 1, r).unwrap();
     }
-    w.db(0).grant(t, g, Role::Read, GrantOpts::default()).unwrap();
-    w.db(0).grant(t, h, Role::Write, GrantOpts::default()).unwrap();
+    let [as_g, as_h] = [g, h].map(|x| w.db(0).make_actor(x).unwrap());
+    w.db(0).grant(t, as_g, Role::Read, GrantOpts::default()).unwrap();
+    w.db(0).grant(t, as_h, Role::Write, GrantOpts::default()).unwrap();
     w.hand(0, t, 1).unwrap();
     let k = crate::world::key(0);
     let set = |w: &World, i: usize, v: i64| crate::common::TestWrites::commit_with(w.db(i), |x| x.at(t, k.clone()).set(&Value::Int(v)));
@@ -1303,11 +1305,11 @@ fn a_role_through_things_is_the_least_of_each_chain() {
     assert_eq!(read(&w, 1), Some(Value::Int(1)));
     assert_eq!(w.db(1).role_on(t).unwrap(), Some(Role::Read));
     assert!(matches!(set(&w, 1, 2), Err(osis::Error::Permission { .. })), "no chain gives write");
-    w.db(0).set_role(t, g, None, osis::SetRoleOpts::default()).unwrap();
+    w.db(0).set_role(t, as_g, None, osis::SetRoleOpts::default()).unwrap();
     set(&w, 0, 3).unwrap();
     w.quiet();
     assert_eq!(read(&w, 1), Some(Value::Int(3)), "through h alone");
-    w.db(0).set_role(t, h, None, osis::SetRoleOpts::default()).unwrap();
+    w.db(0).set_role(t, as_h, None, osis::SetRoleOpts::default()).unwrap();
     w.revoked_from(1, t);
     set(&w, 0, 4).unwrap();
     w.quiet();
@@ -1340,7 +1342,7 @@ fn a_blind_store_learns_neither_grants_nor_content() {
     let (vt, vu) = (w.write(0, t, 0).unwrap(), w.write(0, u, 0).unwrap());
     w.quiet();
     w.check();
-    let grants = |i: usize, x: Tid| w.db(i).actors(x).map(|hs| hs.iter().map(|h| (h.actor, h.role)).collect::<BTreeSet<_>>());
+    let grants = |i: usize, x: Tid| w.db(i).grants(x).map(|hs| hs.iter().map(|(a, g)| (*a, g.role)).collect::<BTreeSet<_>>());
     let want: BTreeSet<_> = [(w.party(0).into(), Role::Admin), (w.party(1).into(), Role::Sync), (w.party(2).into(), Role::Read)].into();
     assert_eq!(grants(2, t).unwrap(), want, "a reader sees the grants");
     assert_eq!((w.read(2, t, 0), w.read(1, u, 0)), (Some(vt), Some(vu)));
@@ -1536,13 +1538,13 @@ fn a_second_answer_withdraws_no_first() {
     assert!(w.pending(3, t));
     let of = |w: &World, whom: usize| -> osis::Taking {
         let (forks, _) = w.db(3).forks().unwrap();
-        forks.into_iter().flatten().find(|f| f.author == w.party(0) && f.actor == Some(w.party(whom).into())).unwrap()
+        forks.into_iter().flatten().find(|f| f.author == w.party(0) && f.took == osis::Took::Role(w.party(whom))).unwrap()
     };
     let first = of(&w, 1);
-    w.db(3).choose_side(first.commit, first.actor).unwrap();
+    w.db(3).choose_side(first.commit, first.took).unwrap();
     assert!(w.pending(3, t) && of(&w, 1).stands, "node 2's revoke is asked about still");
     let second = of(&w, 2);
-    w.db(3).choose_side(second.commit, second.actor).unwrap();
+    w.db(3).choose_side(second.commit, second.took).unwrap();
     assert!(!w.pending(3, t) && of(&w, 1).stands && of(&w, 2).stands);
     let who: Vec<bool> = (0..3).map(|i| w.db(3).grants(t).unwrap().contains_key(&w.party(i).into())).collect();
     assert_eq!((who, w.read(3, t, 0)), (vec![true, false, false], Some(v)));
@@ -1556,11 +1558,11 @@ fn a_second_answer_withdraws_no_first() {
 fn what_a_pending_actor_holds_a_role_on_is_pending() {
     let mut w = World::new(28, 3);
     let a = w.mint(0).unwrap();
-    w.db(0).set_actor(a, true).unwrap();
+    let as_a = w.db(0).make_actor(a).unwrap();
     w.share(0, a, 1, Role::Admin).unwrap();
     w.share(0, a, 2, Role::Read).unwrap();
     let y = w.mint(0).unwrap();
-    w.db(0).grant(y, a, Role::Read, osis::GrantOpts::default()).unwrap();
+    w.db(0).grant(y, as_a, Role::Read, osis::GrantOpts::default()).unwrap();
     w.share(0, y, 2, Role::Read).unwrap();
     let v = w.write(0, y, 0).unwrap();
     w.quiet();
@@ -1616,11 +1618,11 @@ fn a_leave_and_a_grant_again_leave_readers_reading() {
 fn what_a_pending_actor_was_revoked_from_is_not_pending() {
     let mut w = World::new(28, 3);
     let a = w.mint(0).unwrap();
-    w.db(0).set_actor(a, true).unwrap();
+    let as_a = w.db(0).make_actor(a).unwrap();
     w.share(0, a, 1, Role::Admin).unwrap();
     let y = w.mint(0).unwrap();
-    w.db(0).grant(y, a, Role::Read, osis::GrantOpts::default()).unwrap();
-    w.db(0).set_role(y, a, None, osis::SetRoleOpts::default()).unwrap();
+    w.db(0).grant(y, as_a, Role::Read, osis::GrantOpts::default()).unwrap();
+    w.db(0).set_role(y, as_a, None, osis::SetRoleOpts::default()).unwrap();
     w.share(0, a, 2, Role::Read).unwrap();
     w.share(0, y, 2, Role::Read).unwrap();
     let v = w.write(0, y, 0).unwrap();
@@ -1766,7 +1768,7 @@ fn a_reader_that_left_holds_what_a_node_never_granted_does() {
 fn an_actor_of_a_thing_revoked_holds_what_one_never_granted_does() {
     let mut w = World::new(28, 3);
     let x = w.mint(0).unwrap();
-    let (p, q) = (mint_unlogged(&w, 0, true), mint_unlogged(&w, 0, true));
+    let (p, q) = (mint_unlogged(&w, 0), mint_unlogged(&w, 0));
     w.log.things.extend([(p, 0), (q, 0)]);
     w.log.held.extend([(p, 0), (q, 0)]);
     w.log.roles.entry(p).or_default().insert(0, Role::Admin);
@@ -1804,7 +1806,7 @@ fn an_actor_of_a_thing_revoked_holds_what_one_never_granted_does() {
 fn a_reader_of_an_actor_revoked_holds_of_its_thing_what_one_never_granted_does() {
     let mut w = World::new(28, 3);
     let x = w.mint(0).unwrap();
-    let p = mint_unlogged(&w, 0, true);
+    let p = mint_unlogged(&w, 0);
     w.log.things.push((p, 0));
     w.log.held.insert((p, 0));
     w.log.roles.entry(p).or_default().insert(0, Role::Admin);
@@ -1842,8 +1844,8 @@ fn a_leave_then_a_revoke_on_another_path_tells_lost_access() {
     let mut w = World::new(28, 2);
     let (t, g, h) = (w.mint(0).unwrap(), w.mint(0).unwrap(), w.mint(0).unwrap());
     for x in [g, h] {
-        w.db(0).set_actor(x, true).unwrap();
-        w.db(0).grant(t, x, Role::Read, GrantOpts::default()).unwrap();
+        let as_x = w.db(0).make_actor(x).unwrap();
+        w.db(0).grant(t, as_x, Role::Read, GrantOpts::default()).unwrap();
         w.share(0, x, 1, Role::Read).unwrap();
     }
     let v = w.write(0, t, 0).unwrap();
@@ -2108,16 +2110,16 @@ fn a_thing_handed_to_another_admin_works_as_one_it_minted() {
 fn a_thing_whose_mint_admin_is_gone_works_as_any() {
     let mut w = World::new(28, 2);
     let g = w.mint(0).unwrap();
-    w.db(0).set_actor(g, true).unwrap();
+    let as_g = w.db(0).make_actor(g).unwrap();
     let me = w.party(0);
     let u = crate::common::TestWrites::commit_with(w.db(0), |x| {
-        let u = x.create(g, None)?;
+        let u = x.create(as_g, None)?;
         x.hold(me, u)?;
         Ok(u)
     })
     .unwrap();
     w.db(0).grant(u, me, Role::Admin, GrantOpts::default()).unwrap();
-    w.db(0).set_role(u, g, None, osis::SetRoleOpts::default()).unwrap();
+    w.db(0).set_role(u, as_g, None, osis::SetRoleOpts::default()).unwrap();
     w.log.things.push((u, 0));
     w.log.roles.entry(u).or_default().insert(0, Role::Admin);
     w.log.held.insert((u, 0));
@@ -2223,7 +2225,7 @@ fn whom_a_revoked_admin_let_in_waits_for_another_admin() {
     use crate::common::{TestWrites as _, s, untyped};
     let mut w = World::strangers(28, 4);
     let org = w.mint(0).unwrap();
-    w.db(0).set_actor(org, true).unwrap();
+    let as_org = w.db(0).make_actor(org).unwrap();
     for j in [1, 2] {
         w.share(0, org, j, Role::Admin).unwrap();
     }
@@ -2231,7 +2233,7 @@ fn whom_a_revoked_admin_let_in_waits_for_another_admin() {
     w.contact(2, 3).unwrap();
     w.run();
     let one = w.party(1);
-    let t = w.db(1).commit_with(|x| { let t = x.create(org, None)?; x.hold(one, t)?; Ok(t) }).unwrap();
+    let t = w.db(1).commit_with(|x| { let t = x.create(as_org, None)?; x.hold(one, t)?; Ok(t) }).unwrap();
     w.hand(1, t, 2).unwrap();
     w.share(1, t, 3, Role::Write).unwrap();
     w.run();

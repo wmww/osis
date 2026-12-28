@@ -28,7 +28,7 @@ fn thing(db: &Osis) -> Tid {
 /// `n` such things (`thing`), made in one commit.
 fn things(db: &Osis, n: usize) -> Vec<Tid> {
     let mut w = db.write();
-    let ts = (0..n).map(|_| w.create_held_with_admin(crate::common::home(db)).unwrap()).collect();
+    let ts = (0..n).map(|_| w.create_held().unwrap()).collect();
     w.commit().unwrap();
     db.settle();
     ts
@@ -215,21 +215,24 @@ fn an_actor_expiring_tells_tracked_role_reads() {
     let alice = osis::internals::create(cfg(1, MemStore::new(), &c)).unwrap();
     deliver(&bob, &alice);
     let g = thing(&alice);
-    let brief = crate::common::expiring_actor(&alice, 60_000);
+    let (brief, actor) = crate::common::expiring_actor(&alice, 60_000);
     alice.grant(brief, bob.author(), osis::Role::Read, osis::GrantOpts::default()).unwrap();
-    alice.grant(g, brief, osis::Role::Read, osis::GrantOpts::default()).unwrap();
+    alice.grant(g, actor, osis::Role::Read, osis::GrantOpts::default()).unwrap();
     { let mut w = bob.write(); w.hold(bob.node(), g).unwrap(); w.commit().unwrap(); }
     deliver(&alice, &bob);
     crate::common::told(&alice, &bob, g);
+    { let mut w = bob.write(); w.hold(bob.node(), brief).unwrap(); w.commit().unwrap(); }
+    crate::common::told(&alice, &bob, brief);
+    deliver(&alice, &bob);
     let ((_s1, roles, h1), (_s2, actors, h2)) = (tracked(&bob), tracked(&bob));
     assert_eq!(h1.role_on(g).unwrap(), Some(osis::Role::Read));
-    assert!(h2.actors(g).unwrap().iter().any(|x| x.actor == bob.author()));
+    assert!(h2.actors(brief).unwrap().contains(&actor));
     net.advance(30_000);
     assert_eq!((fired(&bob, &roles), fired(&bob, &actors)), (0, 0), "nothing ended yet");
     net.advance(60_000);
     assert_eq!((fired(&bob, &roles), fired(&bob, &actors)), (1, 1), "it expired");
     assert_eq!(h1.role_on(g).unwrap(), None);
-    assert!(!h2.actors(g).unwrap().iter().any(|x| x.actor == bob.author()));
+    assert!(h2.actors(brief).unwrap().is_empty());
 }
 
 // notes/api.md Backlinks: a tracked backlinks page hears a reference to its thing appear, and
@@ -336,7 +339,7 @@ fn tracked_role_reads_follow_their_thing_at_n_and_10n() {
         let (_set, fired_n, h) = tracked(&a);
         for t in &ts {
             assert_eq!(h.role_on(*t).unwrap(), Some(osis::Role::Admin));
-            assert!(!h.actors(*t).unwrap().is_empty());
+            assert!(h.actors(*t).unwrap().is_empty());
         }
         a.settle();
         costs::take();

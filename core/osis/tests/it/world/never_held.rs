@@ -4,7 +4,7 @@
 use super::World;
 use osis::internals::base::{BlobId, KeyId};
 use osis::internals::engine::sync::Unit;
-use osis::{Actor, Role, Tid};
+use osis::{Role, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What a node holds of a thing, as the check compares it: every part a node that never had a
@@ -21,8 +21,8 @@ pub struct Held {
     pub secrets: (BTreeSet<KeyId>, BTreeSet<KeyId>),
     /// The commits its engine holds with a part on the thing.
     pub commits: BTreeSet<osis::internals::RawCommitId>,
-    /// Who holds a role on it, as the node lists them (`Osis::actors`).
-    pub actors: Vec<(Actor, Role, Vec<Tid>)>,
+    /// Who has a role on it, as the node lists them (`Osis::grants`).
+    pub actors: Vec<(Tid, Role)>,
 }
 
 impl World {
@@ -37,8 +37,7 @@ impl World {
         let opened = wraps.iter().filter(|(b, w)| osis::internals::blob::unwrap_any(&secrets.opens, b, w).is_some()).map(|(b, _)| *b).collect();
         let commits = osis::internals::with_engine(db, |e| e.core.st.on_thing(&t).collect());
         let name = |x: Tid| rename.iter().find(|(from, _)| *from == x).map_or(x, |(_, to)| *to);
-        let who = |a: Actor| a.thing().map_or(a, |x| name(x).into());
-        let mut actors: Vec<(Actor, Role, Vec<Tid>)> = db.actors(t).unwrap_or_default().into_iter().map(|h| (who(h.actor), h.role, h.through.into_iter().map(name).collect())).collect();
+        let mut actors: Vec<(Tid, Role)> = db.grants(t).unwrap_or_default().into_iter().map(|(a, g)| (name(a), g.role)).collect();
         actors.sort();
         Held { entries, opened, secrets: (secrets.keys, secrets.roles), commits, actors }
     }

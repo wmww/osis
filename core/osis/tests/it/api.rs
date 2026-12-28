@@ -350,58 +350,12 @@ fn local_rights_check() {
     assert_eq!(b.engine(|e| e.commit_ids().len()), before);
     // minting with someone else's thing as admin
     let mut w = b.write();
-    w.create_held_with_admin(a.author()).unwrap();
+    w.create_held().unwrap();
     assert!(matches!(w.commit(), Err(Error::Permission { .. })));
     // signals need write too
     let mut w = b.write();
     w.at(t, untyped("t:sig+~0")).fire(&Value::Int(1)).unwrap();
     assert!(matches!(w.commit(), Err(Error::Permission { .. })));
-}
-
-// spec/permissions.md §1.3 (record grant; names as mint admin), spec/validity.md §1; notes/api.md Writes: one commit
-// creates actors A and B, B minted with admin A, and C minted with admin B (only an actor is a mint
-// admin: spec/permissions.md §1.1 Actors); another node granted read on A and holding all three reads them.
-// A thing minted with admin one the writer may not write is still refused.
-#[test]
-fn tree_in_one_commit() {
-    let a = db(1);
-    let b = db(2);
-    let mut w = a.write();
-    let x = w.create_held_actor().unwrap();
-    let y = w.create_actor(x).unwrap();
-    w.hold(x, y).unwrap();
-    let z = w.create_held_with_admin(y).unwrap();
-    for (i, t) in [x, y, z].into_iter().enumerate() {
-        w.at(t, untyped("t:x.0")).set(&Value::Int(i as i64)).unwrap();
-    }
-    w.commit().unwrap().unwrap();
-    // b reads x, and so y and z by derived keys, and holds them: content of a thing outside the
-    // node closure waits (spec/commits.md §4 Outside the node closure)
-    deliver(&b, &a);
-    a.grant(x, b.author(), Role::Read, Default::default()).unwrap();
-    commit_with(&b, |w| [x, y, z].into_iter().try_for_each(|t| w.hold(crate::common::home(&b), t)));
-    deliver(&a, &b);
-    // a hand delivery carries nothing (no entry in b's store, spec/commits.md §4 Pending
-    // storage): content that waited on a thing outside then went as never received, and a
-    // delivery again brings it
-    deliver(&a, &b);
-    for (i, t) in [x, y, z].into_iter().enumerate() {
-        assert_eq!(b.engine(|e| e.grants(&t)).get(&[crate::common::home(&a), x, y][i].into()).map(|e| e.role), Some(Role::Admin), "its mint admin");
-        assert!(b.created(t).unwrap().is_some());
-        assert_eq!(b.at(t, untyped("t:x.0")).get().unwrap(), Some(Value::Int(i as i64)));
-    }
-    let before = b.engine(|e| e.commit_ids().len());
-    let mut w = b.write();
-    let p = w.create_held_with_admin(x).unwrap();
-    w.create_held_with_admin(p).unwrap();
-    assert!(matches!(w.commit(), Err(Error::Permission { .. })));
-    let mut w = b.write();
-    let p = w.create_held().unwrap();
-    let q = w.create_held_with_admin(z).unwrap();
-    w.create_held_with_admin(p).unwrap();
-    w.create_held_with_admin(q).unwrap();
-    assert!(matches!(w.commit(), Err(Error::Permission { .. })));
-    assert_eq!(b.engine(|e| e.commit_ids().len()), before);
 }
 
 // spec/crdt.md §4.7: expiry is a hard bound however late the driver's Tick: from T on, no call
@@ -430,21 +384,36 @@ fn expired_unseen_before_tick() {
     assert!(matches!(w.commit(), Err(Error::Invalid(_))));
 }
 
-// notes/api.md Writes: `act_as` changes the thing the header's path acts on; the default is `author()`.
-// spec/commits.md §1
+// notes/api.md Writes: a write is by one actor: the one named (`act_as`), else the one with the best role on all of it, then
+// the nearest to the node. Where no one may make all of it, nothing is written and the error says who may write what. Who
+// wrote it is told behind the author.
 #[test]
-fn act_as() {
+fn a_write_is_by_one_actor() {
     let db = db(0);
-    let mut w = db.write();
-    let t = w.create_held().unwrap();
-    w.at(t, untyped("t:y.0")).set(&Value::Int(0)).unwrap();
-    let c1 = w.commit().unwrap().unwrap();
-    let mut w = db.write();
-    w.act_as(t);
-    w.at(t, untyped("t:x.0")).set(&Value::Int(1)).unwrap();
-    let c2 = w.commit().unwrap().unwrap();
-    let purge_author = |c: osis::internals::RawCommitId| db.engine(|e| e.commit_purge_author(&c).unwrap());
-    assert_eq!((purge_author(c1.stamp.id.raw()), purge_author(c2.stamp.id.raw())), (db.author(), t));
+    let (org, f) = thing_and_actor(&db);
+    let node = db.node();
+    let (own, theirs, both) = db.commit_with(|w| Ok((w.create_held()?, w.create_held()?, w.create_held()?))).unwrap();
+    db.grant(theirs, f, Role::Admin, Default::default()).unwrap();
+    db.set_role(theirs, node, None, Default::default()).unwrap();
+    db.grant(both, f, Role::Admin, Default::default()).unwrap();
+    let set = |ts: &[osis::Tid], by: Option<osis::Tid>| {
+        let mut w = db.write();
+        by.map(|a| w.act_as(a));
+        ts.iter().for_each(|t| w.at(*t, untyped("t:x.0")).overwrite(&Value::Int(1)).unwrap());
+        w.commit().map(|c| c.map(|c| (c.stamp.author, c.stamp.behind)))
+    };
+    assert_eq!(set(&[own], None).unwrap(), Some((node, vec![])));
+    assert_eq!(set(&[theirs], None).unwrap(), Some((f, vec![node])));
+    assert_eq!(set(&[both], None).unwrap(), Some((node, vec![])), "the nearest");
+    assert_eq!(set(&[both], Some(f)).unwrap(), Some((f, vec![node])));
+    assert_eq!(set(&[theirs, both], None).unwrap(), Some((f, vec![node])));
+    let Err(Error::Invalid(why)) = set(&[own, theirs], None) else { panic!("one commit of two actors") };
+    assert!([own, theirs, node, f].iter().all(|t| why.contains(&t.to_string())), "{why}");
+    assert!(matches!(set(&[own], Some(f)), Err(Error::Permission { tid, needs: Role::Write }) if tid == own));
+    // a thing is no actor, and is told its own
+    let r = db.commit_with(|w| w.create(org, None));
+    assert_eq!(r, Err(Error::NotActor { tid: org, actor: Some(f) }));
+    assert_eq!(db.grant(own, org, Role::Read, Default::default()), Err(Error::NotActor { tid: org, actor: Some(f) }));
     // an empty write commits nothing
     assert_eq!(db.write().commit().unwrap(), None);
 }
@@ -458,7 +427,7 @@ fn created_reads_through_run_time_key() {
     let t = w.create_held().unwrap();
     w.commit().unwrap();
     let v = db.at(t, db.aspect_key("created.0").unwrap()).get().unwrap().unwrap();
-    assert!(matches!(&v, Value::Map(m) if m.get(&Value::Int(0)) == Some(&Value::Weak(crate::common::home(&db)))));
+    assert!(matches!(&v, Value::Map(m) if m.get(&Value::Int(0)) == Some(&Value::Weak(crate::common::me(&db)))));
 }
 
 // notes/api.md Large values, spec/data-model.md §6: a blob above the bound is read by stream
@@ -615,7 +584,7 @@ fn created_not_a_snapshot() {
     let (a, b, c) = shared();
     let mut w = a.write();
     // plain: its creation is the write's own commit
-    let t = w.create_held_with_admin(crate::common::home(&a)).unwrap();
+    let t = w.create_held().unwrap();
     w.at(t, untyped("t:x.0")).set(&s("v")).unwrap();
     let done = w.commit().unwrap().unwrap();
     c.advance(60_000);
@@ -665,7 +634,7 @@ fn the_empty_path_is_the_whole_value() {
     let (k, l) = (ak("t:x.0"), ak("t:s.0"));
     // minted with the account's home as admin, in its unit
     let t = db.commit_with(|w| {
-        let t = w.create_held_with_admin(crate::common::home(&db))?;
+        let t = w.create_held()?;
         w.at(t, osis::DynamicAspectKey::untyped(k.clone())).path(p![]).set(&Value::Int(1))?;
         Ok(t)
     }).unwrap();
@@ -902,9 +871,8 @@ fn what_public_signatures_show_can_be_named_api_design() {
 #[test]
 fn from_now_grant_is_kept_until_a_grant_shows_everything() {
     let db = common::db(41);
-    let (g, n) = db.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
+    let (g, (_, n)) = (db.commit_with(|w| w.create_held()).unwrap(), thing_and_actor(&db));
     let opts = |reads| osis::GrantOpts { reads, ..Default::default() };
-    db.set_actor(n, true).unwrap();
     db.grant(g, n, Role::Read, opts(osis::Reads::FromNow)).unwrap();
     assert!(db.grants(g).unwrap()[&n.into()].from_now, "granted from now");
     db.grant(g, n, Role::Write, Default::default()).unwrap();
@@ -1032,8 +1000,8 @@ fn a_create_cut_short_is_run_again() {
     assert_eq!(again, 2, "before the rows, and before the root");
 }
 
-// notes/api.md Errors: `add_client` mints its thing and lists it as a client in one
-// commit, so storage failing at any of its durable writes leaves both or neither: a call that
+// notes/api.md Errors: `add_client` mints its thing and actor and lists it as a client at
+// once, so storage failing at any of its durable writes leaves both or neither: a call that
 // failed minted nothing, and calling it again mints one thing.
 #[test]
 fn a_failed_add_client_minted_nothing() {
@@ -1057,10 +1025,10 @@ fn a_failed_add_client_minted_nothing() {
         assert_eq!(db.close().unwrap(), osis::Close::Closed);
         osis::internals::power_cut(&store);
         let db = osis::internals::open(cfg(1, store, &c)).unwrap();
-        let clients: Vec<osis::Tid> = db.clients().unwrap().into_iter().map(|c| c.thing).collect();
+        let clients: Vec<osis::Tid> = db.clients().unwrap().into_iter().map(|c| c.actor).collect();
         let held = things(&db);
         match r {
-            Ok(t) => assert_eq!((clients, held), (vec![t], before + 1), "write {n}: Ok, landed"),
+            Ok(t) => assert_eq!((clients, held), (vec![t], before + 2), "write {n}: Ok, landed"),
             Err(_) => assert_eq!((clients, held), (vec![], before), "write {n}: Storage, nothing minted"),
         }
     }

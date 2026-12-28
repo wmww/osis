@@ -57,12 +57,12 @@ struct Cost {
     reader_ops: BTreeMap<&'static str, u64>,
 }
 
-fn make(a: &Node, b: &Node, home: Tid, by_account: bool, label: &str, show: bool) -> Cost {
+fn make(a: &Node, b: &Node, home: Tid, label: &str, show: bool) -> Cost {
     let (c0, r0, p0, q0) = (a.census(), b.census(), a.sync_bytes(), b.sync_bytes());
     let before: std::collections::BTreeSet<_> = a.db.engine(|e| e.commit_ids()).into_iter().collect();
     costs::take();
     let mut w = a.db.write();
-    let t = if by_account { w.create(a.db.author(), None).unwrap() } else { w.create(home, None).unwrap() };
+    let t = w.create(crate::common::me(&a.db), None).unwrap();
     keep_all(&mut w, t);
     w.hold(home, t).unwrap();
     w.commit().unwrap();
@@ -113,20 +113,14 @@ fn what_a_thing_costs_as_the_app_mints_it() {
     let (sa, sb) = (MemStore::new(), MemStore::new());
     let (a, b, _) = crate::common::shared_in(sa.clone(), sb.clone());
     let (a, b) = (Node { db: a, store: sa }, Node { db: b, store: sb });
-    let root = crate::common::home(&a.db);
-    let mut w = a.db.write();
-    let home = w.create_actor(root).unwrap();
-    w.hold(root, home).unwrap();
-    w.commit().unwrap();
-    deliver(&a.db, &b.db);
+    let home = crate::common::home(&a.db);
     let show = std::env::var_os("THING_COST").is_some();
-    make(&a, &b, home, false, "home warm-up", false);
-    make(&a, &b, home, true, "account warm-up", false);
+    make(&a, &b, home, "warm-up", false);
     // compactions of home's `holds.0` come every few makes:
     // averaged over `n`
     let n = 10;
-    let per = |by_account: bool, label: &str| {
-        let all: Vec<Cost> = (0..n).map(|i| make(&a, &b, home, by_account, label, show && i == 0)).collect();
+    let per = |label: &str| {
+        let all: Vec<Cost> = (0..n).map(|i| make(&a, &b, home, label, show && i == 0)).collect();
         let avg = |f: &dyn Fn(&Cost) -> i64| all.iter().map(f).sum::<i64>() / n as i64;
         let ops = |f: &dyn Fn(&Cost) -> &BTreeMap<&'static str, u64>| {
             let mut m = BTreeMap::<&'static str, u64>::new();
@@ -151,7 +145,7 @@ fn what_a_thing_costs_as_the_app_mints_it() {
         all
     };
     let sum = |all: &[Cost], f: &dyn Fn(&Cost) -> i64| all.iter().map(f).sum::<i64>();
-    for (all, label) in [(per(false, "minted with home"), "home"), (per(true, "minted with the account, held by home"), "account")] {
+    for (all, label) in [(per("minted with the account's actor"), "the account's actor")] {
         assert!(all.iter().all(|c| c.commits >= 1), "minted with {label}: a commit");
         // a thing nobody shared publishes no KEM key and is sealed to by nobody: no claim is
         // tried with its derived keys

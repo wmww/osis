@@ -54,21 +54,28 @@ struct World {
     t: Tid,
     client: Tid,
     secret: ClientSecret,
+    /// T's actor, and a thing minted with it, which holds what else is.
+    actor: Tid,
+    home: Tid,
 }
 
 fn world(role: Option<Role>) -> World {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let (a, addr) = node(&net, 1, &c);
+    let (t, actor) = crate::common::thing_and_actor(&a);
     let mut w = a.write();
-    let t = w.create_held_actor().unwrap();
+    let home = w.create_held_with_admin(actor).unwrap();
+    w.at(home, v()).set(&Value::Int(0)).unwrap();
+    w.commit().unwrap();
+    let mut w = a.write();
     w.at(t, v()).set(&Value::Int(5)).unwrap();
     w.commit().unwrap();
     let (client, secret) = a.add_client(a.node(), None).unwrap();
     if let Some(r) = role {
         a.grant(t, client, r, osis::GrantOpts::default()).unwrap();
     }
-    World { net, c, a, addr, t, client, secret }
+    World { net, c, a, addr, t, client, secret, actor, home }
 }
 
 fn changes(db: &Osis, t: Tid) -> (osis::Subscription, Receiver<osis::Change<Value>>) {
@@ -107,8 +114,8 @@ fn a_reader_writes_nothing() {
     assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
 }
 
-// notes/client-port.md §3: a client's thing goes with the client, so what it makes names a
-// mint admin that stays; one under its own thing is `Invalid`.
+// notes/client-port.md §3: a client's actor goes with the client, so what it makes names a
+// mint admin that stays; one minted with its own is `Invalid`.
 #[test]
 fn a_thin_client_creates_under_a_thing_it_writes_notes_client_port() {
     let w = world(Some(Role::Admin));
@@ -117,7 +124,8 @@ fn a_thin_client_creates_under_a_thing_it_writes_notes_client_port() {
     x.create(cl.author(), None).unwrap();
     assert!(matches!(x.commit(), Err(Error::Invalid(_))));
     let mut x = cl.write();
-    let n = x.create_held_with_admin(w.t).unwrap();
+    let n = x.create(w.actor, None).unwrap();
+    x.hold(w.home, n).unwrap();
     x.at(n, v()).set(&Value::Int(1)).unwrap();
     x.commit().unwrap();
     assert_eq!(w.a.at(n, v()).get().unwrap(), Some(Value::Int(1)));
@@ -175,13 +183,13 @@ fn a_watch_through_a_thin_client() {
     cl.settle();
     let ch = rx.try_recv().unwrap();
     assert_eq!(ch.value, Ok(Some(Value::Int(6))));
-    assert!(matches!(ch.origin, Origin::Local(s) if s.author == w.a.author()), "{:?}", ch.origin);
+    assert!(matches!(ch.origin, Origin::Local(ref s) if s.author == w.a.author()), "{:?}", ch.origin);
     let mut x = cl.write();
     x.at(w.t, v()).set(&Value::Int(7)).unwrap();
     x.commit().unwrap();
     cl.settle();
     let ch = rx.try_recv().unwrap();
-    assert!(matches!(ch.origin, Origin::Local(s) if s.author == w.client), "{:?}", ch.origin);
+    assert!(matches!(ch.origin, Origin::Local(ref s) if s.author == w.client), "{:?}", ch.origin);
     assert!(rx.try_recv().is_err(), "an unchanged value is not told again");
     assert_eq!(w.a.watches(), before + 1);
     drop(sub);
@@ -514,11 +522,10 @@ fn a_socket_client_over_a_real_socket() {
     drop(cl);
 }
 
-/// One write of every kind of op on `t` (and a thing minted with admin `t`), through `db`.
-fn every_op(db: &Osis, t: Tid) -> Tid {
+/// One write of every kind of op on `t` and on `n`, through `db`.
+fn every_op(db: &Osis, t: Tid, n: Tid) {
     let k = |a: &str| db.aspect_key(a).unwrap();
     let mut x = db.write();
-    let n = x.create_held_with_admin(t).unwrap();
     x.at(n, k("x:v.0")).set(&Value::Int(1)).unwrap();
     x.at(t, k("x:m.0")).path(osis::p!["b"]).set(&Value::Int(2)).unwrap();
     x.at(t, k("x:o.0")).overwrite(&Value::Str("o".into())).unwrap();
@@ -533,7 +540,6 @@ fn every_op(db: &Osis, t: Tid) -> Tid {
     x.at(t, k("x:gone.0")).remove().unwrap();
     x.at(t, k("x:o.0")).purge_by(osis::PurgeBy::Admin).set(&Value::Str("p".into())).unwrap();
     x.commit().unwrap();
-    n
 }
 
 // notes/client-port.md, Wire: a write's ops cross the port as they were recorded, the node
@@ -543,16 +549,14 @@ fn every_op(db: &Osis, t: Tid) -> Tid {
 fn every_op_reads_alike_through_a_thin_client_notes_client_port() {
     let w = world(Some(Role::Admin));
     w.a.register_schema("t.osis", "revision 1;\naspect x:l.0: list<int>;\n").unwrap();
-    let here = w.a.commit_with(|x| {
-        let h = x.create_actor(w.t)?;
-        x.hold(w.t, h)?;
-        Ok(h)
+    let (here, n_here, n_there) = w.a.commit_with(|x| {
+        Ok((x.create_held()?, x.create_held()?, x.create_held()?))
     })
     .unwrap();
-    w.a.grant(here, w.client, Role::Admin, osis::GrantOpts::default()).unwrap();
+    w.a.grant(n_there, w.client, Role::Admin, osis::GrantOpts::default()).unwrap();
     let cl = connect(&w.net, &w.c, &w.addr, &w.secret).unwrap();
-    let n_here = every_op(&w.a, here);
-    let n_there = every_op(&cl, w.t);
+    every_op(&w.a, here, n_here);
+    every_op(&cl, w.t, n_there);
     for a in ["x:m.0", "x:o.0", "x:l.0", "x:s.0", "x:gone.0"] {
         let k = DynamicAspectKey::untyped(ak(a));
         let local = w.a.at(here, k.clone()).get().unwrap();
@@ -668,7 +672,7 @@ fn a_hidden_thing_notifies_nothing() {
         assert_eq!(read.try_recv().unwrap().value, Ok(Some(Value::Int(n))));
         let c = thing_read.try_recv().unwrap();
         assert_eq!((c.ak, c.value), (ak("x:v.0"), Ok(Some(Value::Int(n)))));
-        assert!(matches!(c.origin, Origin::Local(s) if s.author == w.a.author()), "{:?}", c.origin);
+        assert!(matches!(c.origin, Origin::Local(ref s) if s.author == w.a.author()), "{:?}", c.origin);
     }
     assert!(hidden.try_recv().is_err() && unknown.try_recv().is_err());
     assert!(thing_hidden.try_recv().is_err() && thing_unknown.try_recv().is_err());

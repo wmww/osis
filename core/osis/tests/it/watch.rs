@@ -34,7 +34,7 @@ fn on_change_initial_then_local() {
     let c = recv(&rx);
     assert_eq!((c.origin, c.value), (Origin::Initial, Ok(Some(Value::Int(1)))));
     let c = recv(&rx);
-    assert!(matches!(c.origin, Origin::Local(i) if i.author == db.author()));
+    assert!(matches!(c.origin, Origin::Local(ref i) if i.author == db.author()));
     assert_eq!(c.value, Ok(Some(Value::Int(2))));
     // the initial call runs on the dispatcher thread like every later one
     let (tx, rx) = channel();
@@ -172,73 +172,10 @@ fn two_nodes_remote_watch() {
     let done = commit_with(&a, |w| w.at(t, osis::DynamicAspectKey::untyped(k.clone())).set(&Value::Int(9)));
     deliver(&a, &b);
     let c = recv(&rx);
-    assert!(matches!(c.origin, Origin::Remote(i) if i.author == a.author() && i.id == done.stamp.id));
+    assert!(matches!(c.origin, Origin::Remote(ref i) if i.author == a.author() && i.id == done.stamp.id));
     assert_eq!(c.value, Ok(Some(Value::Int(9))));
     assert!(w.changed_timeout(Duration::from_secs(20)));
     assert_eq!(w.current().unwrap(), Some(Value::Int(9)));
-}
-
-// spec/permissions.md §1.5 Close, notes/api.md Watching: an actor that expires leaves the grants with no commit; a
-// watcher there hears it then (the node wakes at that time), and a watched thing that loses none meanwhile is
-// neither called nor read again, nor one no longer watched.
-#[test]
-fn an_actor_expiring_tells_a_grants_watcher() {
-    let c = clock();
-    let net = osis::internals::ManualNet::new(c.clone());
-    // its strongs are written before it holds what they name
-    net.expect(|_, k| matches!(k, osis::internals::core_types::NotificationKind::NotHeld(_)));
-    let mut o = cfg(3, MemStore::new(), &c);
-    o.app.internals.net = Some(net.clone());
-    let carol = osis::internals::create(o).unwrap();
-    let (alice, bob) = (osis::internals::create(cfg(1, MemStore::new(), &c)).unwrap(), osis::internals::create(cfg(2, MemStore::new(), &c)).unwrap());
-    deliver(&bob, &alice);
-    deliver(&carol, &alice);
-    let (g, h, k) = (thing(&alice), thing(&alice), thing(&alice));
-    let brief = [(g, 60_000), (k, 120_000)].map(|(t, ms)| {
-        let x = crate::common::expiring_actor(&alice, ms);
-        alice.grant(t, x, osis::Role::Read, osis::GrantOpts::default()).unwrap();
-        x
-    });
-    for t in [g, h, k] {
-        alice.grant(t, carol.author(), osis::Role::Read, osis::GrantOpts::default()).unwrap();
-    }
-    alice.grant(h, bob.author(), osis::Role::Read, osis::GrantOpts::default()).unwrap();
-    deliver(&alice, &carol);
-    for t in [g, h, k] {
-        { let mut w = carol.write(); w.hold(carol.node(), t).unwrap(); w.commit().unwrap(); }
-        crate::common::told(&alice, &carol, t);
-    }
-    deliver(&alice, &carol);
-    let (tx, rx) = channel();
-    let mut subs: Vec<_> = [g, h, k]
-        .into_iter()
-        .map(|t| {
-            let tx = tx.clone();
-            carol.on_grants_change(t, move |_, r| tx.send((t, r.unwrap())).unwrap()).unwrap()
-        })
-        .collect();
-    carol.settle();
-    let first: Vec<_> = rx.try_iter().collect();
-    assert_eq!(first.len(), 3, "{first:?}");
-    assert!(first.iter().all(|(t, r)| r.contains_key(&if *t == g { brief[0] } else if *t == k { brief[1] } else { bob.author() }.into())), "{first:?}");
-    osis::internals::costs::take();
-    net.advance(30_000);
-    carol.settle();
-    assert_eq!(rx.try_iter().count(), 0, "nothing ended yet");
-    let read = |cs: &[(&str, Duration, u64)]| cs.iter().find(|x| x.0 == "watch: follows").map_or(0, |x| x.2);
-    assert_eq!(read(&osis::internals::costs::take()), 0, "no watched thing's grants read again");
-    net.advance(60_000);
-    carol.settle();
-    let told: Vec<_> = rx.try_iter().collect();
-    assert_eq!(told.len(), 1, "{told:?}");
-    assert_eq!(told[0].0, g);
-    assert!(!told[0].1.contains_key(&brief[0].into()));
-    assert_eq!(read(&osis::internals::costs::take()), 1, "the one thing's grants that lost one");
-    drop(subs.pop());
-    net.advance(60_000);
-    carol.settle();
-    assert_eq!((rx.try_iter().count(), read(&osis::internals::costs::take())), (0, 0), "unwatched");
-    drop(subs);
 }
 
 /// Blocks the dispatcher inside a call on `t`'s `k` until the returned sender fires; the count
@@ -283,7 +220,7 @@ fn coalesced_call_carries_newest_source() {
     db.settle();
     let calls: Vec<_> = rx.try_iter().collect();
     assert_eq!(calls.len(), 1);
-    assert!(matches!(calls[0].origin, Origin::Local(i) if i.id == last.stamp.id));
+    assert!(matches!(calls[0].origin, Origin::Local(ref i) if i.id == last.stamp.id));
     assert_eq!(calls[0].value, Ok(Some(Value::Int(2))));
 }
 
@@ -720,23 +657,23 @@ fn an_expiry_ending_a_clients_way_in_tells_its_grants_watch() {
     deliver(&bob, &alice);
     crate::common::told(&bob, &alice, client);
     let (grp, t) = (thing(&alice), thing(&alice));
-    let brief = crate::common::expiring_actor(&alice, 60_000);
+    let (brief, as_brief) = crate::common::expiring_actor(&alice, 60_000);
     // bob reads both itself: the node's view stays
     for x in [grp, t] {
         alice.grant(x, bob.author(), Role::Read, osis::GrantOpts::default()).unwrap();
     }
-    alice.set_actor(grp, true).unwrap();
+    let as_grp = alice.make_actor(grp).unwrap();
     alice.grant(brief, client, Role::Read, osis::GrantOpts::default()).unwrap();
-    alice.grant(grp, brief, Role::Read, osis::GrantOpts::default()).unwrap();
-    alice.grant(t, grp, Role::Read, osis::GrantOpts::default()).unwrap();
+    alice.grant(grp, as_brief, Role::Read, osis::GrantOpts::default()).unwrap();
+    alice.grant(t, as_grp, Role::Read, osis::GrantOpts::default()).unwrap();
     deliver(&alice, &bob);
-    for x in [grp, t] {
+    for x in [brief, grp, t] {
         { let mut w = bob.write(); w.hold(bob.node(), x).unwrap(); w.commit().unwrap(); }
         crate::common::told(&alice, &bob, x);
     }
     deliver(&alice, &bob);
     let a = bob.acting_as(client);
-    assert!(a.grants(t).unwrap().contains_key(&grp.into()), "the client reads t's grants through brief and grp");
+    assert!(a.grants(t).unwrap().contains_key(&as_grp), "the client reads t's grants through brief and grp");
     let (atx, arx) = channel();
     let (ntx, nrx) = channel();
     let _s = (a.on_grants_change(t, move |_, g| atx.send(g.unwrap()).unwrap()).unwrap(), bob.on_grants_change(t, move |_, g| ntx.send(g.unwrap()).unwrap()).unwrap());

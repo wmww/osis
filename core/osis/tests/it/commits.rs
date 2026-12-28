@@ -256,14 +256,14 @@ fn commit_work(n: usize) -> std::collections::BTreeMap<String, u64> {
     let key = untyped("t:x.0");
     let big: Vec<u8> = (0..osis_base::format::MAX_BLOB + 1).map(|i| (i % 251) as u8).collect();
     // the large value's thing, made before the counts: its minting is the same at every n
-    let large = a.commit_with(|w| w.create_held_with_admin(crate::common::home(&a))).unwrap();
+    let large = a.commit_with(|w| w.create_held()).unwrap();
     costs::take();
     let mut things = Vec::new();
     while things.len() < n {
         let mut w = a.write();
         let k = (n - things.len()).min(n / 4);
         // plain: minted with the account as admin, whose keys they take
-        things.extend((0..k).map(|_| w.create_held_with_admin(crate::common::home(&a)).unwrap()));
+        things.extend((0..k).map(|_| w.create_held().unwrap()));
         w.commit().unwrap();
     }
     deliver(&a, &b);

@@ -40,7 +40,7 @@ fn field(id: u64) -> osis::Path {
 fn write_and_watch_without_commit() {
     let (db, _c) = setup(0);
     let state = db.aspect_key("win:state+.0").unwrap();
-    let made = commit_with(&db, |w| w.create_held_with_admin(crate::common::home(&db)).map(drop));
+    let made = commit_with(&db, |w| w.create_held().map(drop));
     let win = db.engine(|e| e.header(&made.stamp.id.raw())).unwrap().aspects.iter().find(|a| a.ak.as_str() == "created.0").unwrap().tid;
     let c = db.created(win).unwrap().unwrap();
     // a record alone acts for its author (spec/commits.md §2)
@@ -126,8 +126,8 @@ fn restart_forgets_ephemeral() {
 fn rights_through_mint_admin() {
     let (a, _c) = setup(3);
     let (b, _c2) = setup(4);
+    let (t, actor) = thing_and_actor(&a);
     let mut w = a.write();
-    let t = w.create_held_actor().unwrap();
     w.at(t, untyped("app:kept.0")).set(&Value::Int(1)).unwrap();
     w.commit().unwrap();
     // b keeps t, so its record stays (spec/history.md §12 What a held thing needs)
@@ -135,9 +135,9 @@ fn rights_through_mint_admin() {
     deliver(&a, &b);
     assert_eq!(b.role_on(t).unwrap(), None);
     let before = durable_marks(&b);
-    // a thing minted with another's thing as admin
+    // a thing minted with another's actor as admin
     let mut w = b.write();
-    w.create_held_with_admin(t).unwrap();
+    w.create_held_with_admin(actor).unwrap();
     assert!(matches!(w.commit(), Err(Error::Permission { .. })));
     // ephemeral data on another's durable thing
     let mut w = b.write();
@@ -145,17 +145,9 @@ fn rights_through_mint_admin() {
     assert_eq!(w.commit(), Err(Error::Permission { tid: t, needs: Role::Write }));
     assert_eq!(b.at(t, untyped("app:cursor+.0")).get().unwrap(), None);
     assert_eq!(durable_marks(&b), before);
-    // a's own chain under t: admin through t
-    let (x, y) = a
-        .commit_with(|w| {
-            let x = w.create_actor(t)?;
-            w.hold(t, x)?;
-            let y = w.create_held_with_admin(x)?;
-            Ok((x, y))
-        })
-        .unwrap();
+    // one minted with t's actor: admin through t
+    let y = a.commit_with(|w| w.create_held_with_admin(actor)).unwrap();
     assert_eq!(a.role_on(y).unwrap(), a.role_on(t).unwrap());
-    assert_eq!(a.role_on(x).unwrap(), Some(Role::Admin));
     assert!(!b.has_content(y).unwrap());
 }
 

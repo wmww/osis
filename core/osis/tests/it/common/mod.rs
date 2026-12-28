@@ -248,28 +248,40 @@ pub fn recv<T>(rx: &Receiver<T>) -> T {
     rx.recv_timeout(Duration::from_secs(20)).expect("callback did not run")
 }
 
-/// Where `db`'s tests make things (`Held::create_held`): the home `shared` gave it, else its node
-/// thing.
+/// What `db`'s tests make is held from here (`Held::create_held`): the home `shared` gave it, else its node root.
 pub fn home(db: &Osis) -> Tid {
-    db.settings_thing().unwrap().unwrap_or(db.node())
+    let of = |a: Tid| match db.at(a, untyped("t:home.0")).get().unwrap() {
+        Some(osis::Value::Weak(h)) => h,
+        x => panic!("no home on {a}: {x:?}"),
+    };
+    db.settings_thing().unwrap().map_or(db.node(), of)
 }
 
-/// An actor of `db`'s home that expires `ms` after the clocks' start, and with it every role it holds.
-pub fn expiring_actor(db: &Osis, ms: u64) -> Tid {
-    let root = home(db);
+/// The actor `db`'s tests mint with and hold roles as: that of the account `shared` made, else its node root.
+pub fn me(db: &Osis) -> Tid {
+    db.settings_thing().unwrap().map_or(db.node(), |a| *db.actors(a).unwrap().first().unwrap())
+}
+
+/// A thing of `db`'s, held, and its actor.
+pub fn thing_and_actor(db: &Osis) -> (Tid, Tid) {
+    let t = db.commit_with(|w| w.create_held()).unwrap();
+    (t, db.make_actor(t).unwrap())
+}
+
+/// A thing of `db`'s that expires `ms` after the clocks' start, and its actor, which acts no more then.
+pub fn expiring_actor(db: &Osis, ms: u64) -> (Tid, Tid) {
     let mut w = db.write();
-    let t = w.create(root, Some(osis::Expiry::At(osis::Time(T0 + ms)))).unwrap();
-    w.hold(root, t).unwrap();
+    let t = w.create(me(db), Some(osis::Expiry::At(osis::Time(T0 + ms)))).unwrap();
+    w.hold(home(db), t).unwrap();
     w.commit().unwrap();
-    db.set_actor(t, true).unwrap();
-    t
+    (t, db.make_actor(t).unwrap())
 }
 
 /// `from` hands `to` a locator of `t`, which `to` redeems (spec/permissions.md §2.4): a
 /// grant tells nobody, and its commits handed over are no entry.
 pub fn told(from: &Osis, to: &Osis, t: Tid) {
     let link = from.engine(|e| e.locator(&t, Vec::new())).expect("a unit");
-    to.engine(|e| e.follow_locator(&link)).unwrap();
+    to.engine(|e| e.follow_locator(&link, to.node())).unwrap();
 }
 
 /// `db` keeps thing `who` (a peer it grants): a strong in its home's `holds.0`, so `who`'s chain
@@ -294,10 +306,9 @@ pub fn deliver(from: &Osis, to: &Osis) {
     }
 }
 
-/// Two nodes sharing one home on one clock, commits travelling by `deliver`: `a` makes the home
-/// (minted with its node root, held from it) and grants `b` admin on it; each holds it and keeps
-/// its settings on it, which makes it their `home`. The arrangement an account library makes, with
-/// no account.
+/// Two nodes of one account on one clock, commits travelling by `deliver`: `a` makes the account with its actor and a home
+/// minted with that, and grants `b` admin on the account; each keeps its settings on it. The arrangement an account library
+/// makes, without one.
 pub fn shared() -> (Osis, Osis, Arc<ManualClock>) {
     shared_in(MemStore::new(), MemStore::new())
 }
@@ -308,28 +319,26 @@ pub fn shared_in(sa: MemStore, sb: MemStore) -> (Osis, Osis, Arc<ManualClock>) {
     let a = osis::internals::create(cfg(1, sa, &c)).unwrap();
     let b = osis::internals::create(cfg(2, sb, &c)).unwrap();
     deliver(&b, &a);
-    // an actor, as an account is
-    let g = a.commit_with(|w| {
-        let g = w.create_actor(a.node())?;
-        w.hold(a.node(), g)?;
-        Ok(g)
+    let (g, f) = thing_and_actor(&a);
+    let mut w = a.write();
+    let h = w.create(f, None).unwrap();
+    // held from the node root until the account holds it
+    w.hold(a.node(), h).unwrap();
+    w.commit().unwrap();
+    a.commit_with(|w| {
+        w.hold(g, h)?;
+        w.at(g, untyped("t:home.0")).set(&osis::Value::Weak(h))
     })
     .unwrap();
+    a.commit_with(|w| w.unhold(a.node(), h)).unwrap();
     a.grant(g, b.node(), osis::Role::Admin, Default::default()).unwrap();
-    let settle_on = |d: &Osis| {
-        let root = d.engine(|e| e.tid());
-        d.engine(|e| {
-            let mut m = osis::internals::engine::Mutation::new();
-            m.set(root, &osis::internals::core_types::SETTINGS, &osis::Weak(g)).unwrap();
-            e.commit(m).unwrap();
-        });
-    };
+    let settle_on = |d: &Osis| d.commit_with(|w| w.at(d.node(), osis::core::SETTINGS).set(&osis::Weak(g))).unwrap();
     settle_on(&a);
+    b.commit_with(|w| w.hold(b.node(), g)).unwrap();
+    // A hands B G's locator (a grant handed over tells nobody)
+    told(&a, &b, g);
     deliver(&a, &b);
-    // A hands B G's locator, which B redeems (a grant handed over tells nobody)
-    let link = a.engine(|e| e.locator(&g, Vec::new())).unwrap();
-    b.engine(|e| e.follow_locator(&link)).unwrap();
-    { let mut w = b.write(); w.hold(b.node(), g).unwrap(); w.commit().unwrap(); }
+    deliver(&a, &b);
     settle_on(&b);
     (a, b, c)
 }
@@ -377,29 +386,21 @@ pub fn commit_with(db: &Osis, f: impl FnOnce(&mut osis::Write<'_>) -> osis::Resu
 
 /// A thing minted and held in one write (spec/sync-set.md §2 Minting a thing).
 pub trait Held {
-    /// A thing minted with the home (`home`) as admin, held by a strong in its `holds.0`.
+    /// A thing minted as whom the tests act (`me`), held by a strong in the home's `holds.0` (`home`).
     fn create_held(&mut self) -> Result<Tid>;
-    /// A thing minted with admin `admin`, held where it lives: by `admin`'s `holds.0`.
+    /// A thing minted with admin `admin`, held as `create_held`'s.
     fn create_held_with_admin(&mut self, admin: Tid) -> Result<Tid>;
-    /// `create_held`, minted an actor: things may be minted with it as admin.
-    fn create_held_actor(&mut self) -> Result<Tid>;
 }
 
 impl Held for Write<'_> {
     fn create_held(&mut self) -> Result<Tid> {
-        let home = home(self.db());
-        self.create_held_with_admin(home)
+        let me = me(self.db());
+        self.create_held_with_admin(me)
     }
 
     fn create_held_with_admin(&mut self, admin: Tid) -> Result<Tid> {
-        let t = self.create(admin, None)?;
-        self.hold(admin, t)?;
-        Ok(t)
-    }
-
-    fn create_held_actor(&mut self) -> Result<Tid> {
         let home = home(self.db());
-        let t = self.create_actor(home)?;
+        let t = self.create(admin, None)?;
         self.hold(home, t)?;
         Ok(t)
     }
