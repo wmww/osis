@@ -671,11 +671,11 @@ impl crate::engine::State {
         self.created(t).is_some() && !self.destroyed(t)
     }
 
-    /// The walk over the held set (`held::Perms`), the one way to read it. Every change of
+    /// Perm over the held set (`held::Perms`), the one way to read it. Every change of
     /// the held set is given to it before the change returns (`update_perm`; a batch
     /// operation gives its changes at its end and reads no walk before): no read sees it behind.
-    pub fn timelines(&self) -> &held::Perms {
-        debug_assert!(!self.ix.held.is_touched(), "the walk read behind the held set");
+    pub fn perm(&self) -> &held::Perms {
+        debug_assert!(!self.ix.held.is_touched(), "perm read behind the held set");
         &self.perm
     }
 
@@ -946,7 +946,6 @@ impl Core {
                 link_actors: Default::default(),
                 retained: Default::default(),
                 keys: Default::default(),
-                fork_views: Default::default(),
                 kept_on: memo::Cutoff::new("history holds targets"),
                 id,
                 perm: held::Perms::default(),

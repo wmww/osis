@@ -69,6 +69,7 @@ pub trait Owner {
 }
 impl Owner for Tid {}
 impl Owner for osis_base::KeyId {}
+impl Owner for osis_base::ActorKeyId {}
 impl Owner for BlobId {}
 impl Owner for Ts {}
 impl Owner for crate::sync::Unit {}

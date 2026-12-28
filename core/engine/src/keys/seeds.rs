@@ -58,15 +58,6 @@ impl Fact for Hidden {
 /// The seeds opened, by actor and key: shredded as they go. The node's own and its links' are not here.
 pub struct HeldSeeds(());
 
-impl Rec for Secret32 {
-    fn to(&self) -> Value {
-        Value::bytes(self.expose())
-    }
-    fn from(v: &Value) -> Option<Secret32> {
-        Some(Secret32::from_bytes(v.as_array()?))
-    }
-}
-
 impl Fact for HeldSeeds {
     const PREFIX: &'static [u8] = b"kd/";
     const SHRED: bool = true;

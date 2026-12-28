@@ -42,7 +42,7 @@ fn overlaps(core: &Core, id: &CommitId, h: &Header) -> BTreeSet<CommitId> {
     if !h.form.counted() || !h.kind.has_own_writes() {
         return out;
     }
-    let src = h.form.own_source(h.author, *id);
+    let src = h.form.own_source(h.author(), *id);
     for a in &h.aspects {
         if let Some(m) = core.ix.ranges.get(&(a.tid, a.ak.clone(), src.clone())) {
             for ((lo, c), hi) in m.range(..(a.hi, CommitId([0; 32]))) {
@@ -523,7 +523,7 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
             tx.core.ix.held.touch_commit(*c);
         }
         tx.core.update_perm();
-        tx.core.events.notify(crate::Note::refused(osis_schema::core_types::Refusal::DoubleSigned, Some(h.author), Vec::new(), Some(id), ""), tx.core.mono);
+        tx.core.events.notify(crate::Note::refused(osis_schema::core_types::Refusal::DoubleSigned, Some(h.author()), Vec::new(), Some(id), ""), tx.core.mono);
     }
     filing::index_commit(tx.core, &id, &view);
     validity::note_role_parts(tx.core, &h, &id, &parts.whole);
@@ -561,9 +561,9 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     // commit's
     crate::retention::compact::Trigger::applied(tx, &id, &h, blob)?;
     if h.ephemeral.is_some() {
-        tx.core.events.queue(Event::Ephemeral { id, origin, author: h.author, ts: h.ts, received, changed: changed.into_iter().collect() });
+        tx.core.events.queue(Event::Ephemeral { id, origin, author: h.author(), ts: h.ts, received, changed: changed.into_iter().collect() });
     } else {
-        tx.core.events.queue(Event::Applied { id, origin, author: h.author, ts: h.ts, received, changed: changed.into_iter().collect() });
+        tx.core.events.queue(Event::Applied { id, origin, author: h.author(), ts: h.ts, received, changed: changed.into_iter().collect() });
     }
     if !flipped.is_empty() {
         tx.core.events.queue(Event::Changed { cause: Cause::Validity, changed: flipped });
@@ -685,7 +685,7 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     if meta.origin == Origin::Remote && h.kind.is_role() {
         crate::waits::held::note_arrival(tx, &h);
     }
-    tx.core.events.queue(Event::Joined { id: *id, origin: meta.origin, author: h.author, ts: h.ts, received: meta.received });
+    tx.core.events.queue(Event::Joined { id: *id, origin: meta.origin, author: h.author(), ts: h.ts, received: meta.received });
     let changed = j.changed;
     if !changed.is_empty() {
         tx.core.events.queue(Event::Changed { cause: Cause::LateDelta, changed: changed.into_iter().collect() });

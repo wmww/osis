@@ -33,8 +33,6 @@ pub struct State {
     /// (`Mutation::author`) and open what is sealed to them. Derived: each is held exactly while
     /// `Engine::hold_link` or a followed link names it. In memory only.
     pub link_actors: memo::Stamped<Tid, Arc<osis_crypto::ActorSecret>>,
-    /// What is derived of the forks held.
-    pub(crate) fork_views: crate::sides::Views,
     /// What is derived of things' keys.
     pub(crate) keys: crate::keys::read::Views,
     /// What retention derives from the held set.
@@ -62,7 +60,7 @@ impl State {
     /// they stand (persistent maps: a pointer copy a field), the memos, cutoffs and clock shared
     /// with this state's, so a read at the view takes and keeps derived values by the view rule.
     pub(crate) fn view_copy(&self) -> State {
-        let State { ix, id, key_salt, perm, schemas, time, keys, link_actors, retained, kept_on, fork_views, followed, reach, kept_at_readers, flights, loose } = self;
+        let State { ix, id, key_salt, perm, schemas, time, keys, link_actors, retained, kept_on, followed, reach, kept_at_readers, flights, loose } = self;
         State {
             ix: ix.clone(),
             id: id.clone(),
@@ -74,7 +72,6 @@ impl State {
             link_actors: link_actors.clone(),
             retained: retained.share(),
             kept_on: kept_on.share(),
-            fork_views: fork_views.share(),
             followed: followed.clone(),
             reach: reach.clone(),
             kept_at_readers: kept_at_readers.clone(),

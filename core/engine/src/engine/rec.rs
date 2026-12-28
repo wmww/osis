@@ -51,6 +51,7 @@ macro_rules! bytes {
 }
 bytes! {
     CommitId: |c| c.0.to_vec(), |b| Some(CommitId(b.try_into().ok()?));
+    osis_base::ActorKeyId: |k| k.0.to_vec(), |b| Some(osis_base::ActorKeyId(b.try_into().ok()?));
     osis_base::KeyId: |k| k.0.to_vec(), |b| Some(osis_base::KeyId(b.try_into().ok()?));
     BlobId: |c| c.0.to_vec(), |b| Some(BlobId(b.try_into().ok()?));
     Tid: |t| t.as_bytes().to_vec(), |b| Some(Tid::from_bytes(b.try_into().ok()?));
@@ -139,14 +140,6 @@ impl Rec for osis_commit::SectionSeal {
 use crate::sync::BlobSeal;
 rec!(BlobSeal { len, key, sections });
 
-impl Rec for osis_base::ActorKeys {
-    fn to(&self) -> Value {
-        self.to_value()
-    }
-    fn from(v: &Value) -> Option<Self> {
-        osis_base::ActorKeys::from_value(v)
-    }
-}
 impl Rec for bool {
     fn to(&self) -> Value {
         Value::Bool(*self)
@@ -197,21 +190,6 @@ use osis_perm::Grant;
 rec!(Point { ts, node, commit });
 rec!(Grant { role, may_grant, floor });
 
-/// A thing by its 24 tid bytes, a key by its 32.
-impl Rec for osis_base::Tid {
-    fn to(&self) -> Value {
-        match self {
-            t => t.to(),
-            Actor::Key(k) => Value::Bytes(k.0.to_vec()),
-        }
-    }
-    fn from(v: &Value) -> Option<Self> {
-        match v {
-            Value::Bytes(b) if b.len() == 32 => Some(Actor::Key(osis_base::ActorKeyId(b.as_slice().try_into().ok()?))),
-            v => Some(Rec::from(v)?),
-        }
-    }
-}
 impl Rec for Ts {
     fn to(&self) -> Value {
         Value::uint(self.to_u64())
@@ -403,16 +381,11 @@ impl Rec for crate::apply::validity::PermParts {
                 Value::List(vec![Value::uint(*ai as u64), Value::List(es)])
             })
             .collect();
-        Value::List(vec![Value::List(grants), Value::List(self.keys.values().map(osis_base::ActorKeys::to_value).collect())])
+        Value::List(grants)
     }
     fn from(v: &Value) -> Option<Self> {
-        let Value::List(v) = v else { return None };
-        let [Value::List(grants), Value::List(keys)] = v.as_slice() else { return None };
+        let Value::List(grants) = v else { return None };
         let mut out = crate::apply::validity::PermParts::default();
-        for k in keys {
-            let k = osis_base::ActorKeys::from_value(k)?;
-            out.keys.insert(k.id(), k);
-        }
         for p in grants {
             let Value::List(p) = p else { return None };
             let [ai, Value::List(items)] = p.as_slice() else { return None };

@@ -499,13 +499,13 @@ fn misjudged_one(core: &Core, id: &CommitId, m: &Meta) -> Option<String> {
     if m.view.purges {
         let now = crate::retention::purge::grades(core, h, id);
         if now != m.grades() {
-            return Some(format!("purge grades of {id:?} by {}: {:?} acted on, {now:?} now", h.author, m.grades()));
+            return Some(format!("purge grades of {id:?} by {}: {:?} acted on, {now:?} now", h.author(), m.grades()));
         }
     }
     let now = parts_valid(core, h, &m.view, id);
     (now != m.valid()).then(|| {
         let parts: Vec<_> = h.aspects.iter().zip(m.valid().iter().zip(&now)).filter(|(_, (a, b))| a != b).map(|(x, (a, _))| (x.tid, x.ak.as_str(), *a)).collect();
-        format!("validity of {id:?} ({:?} by {}): {parts:?}", h.kind, h.author)
+        format!("validity of {id:?} ({:?} by {}): {parts:?}", h.kind, h.author())
     })
 }
 

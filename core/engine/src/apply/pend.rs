@@ -87,7 +87,7 @@ pub(crate) fn judge(j: &mut Judge<'_, '_>, id: &CommitId) -> Stands {
 type Names = (Vec<Tid>, BTreeSet<Tid>);
 
 fn names(h: &osis_commit::Header) -> Names {
-    (h.aspects.iter().map(|a| a.tid).collect(), BTreeSet::from([h.author]))
+    (h.aspects.iter().map(|a| a.tid).collect(), BTreeSet::from([h.author()]))
 }
 
 /// `judge`, with what the copy's header names.
@@ -108,8 +108,8 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
     let meta = j.commit(id).cloned();
     let mut h = meta.as_ref().map(|m| (*m.header).clone()).unwrap_or_else(|| copy.header.clone());
     if !j.resolve(&mut h) {
-        let r = match j.created(&h.author) {
-            None => Reason::UnknownCreated(h.author),
+        let r = match j.created(&h.author()) {
+            None => Reason::UnknownCreated(h.author()),
             Some(_) => Reason::WaitBlobs,
         };
         return (Stands::Waits { expired: false, head: vec![r], parts: Vec::new() }, names(&h));
@@ -120,7 +120,7 @@ fn judged_copy(j: &mut Judge<'_, '_>, id: &CommitId, mut copy: osis_commit::Comm
     }
     copy.header = h.clone();
     let carried = super::carried_records(&h, &copy, id);
-    let held: BTreeMap<Tid, CreationRecord> = h.aspects.iter().map(|a| a.tid).chain([h.author]).filter_map(|t| j.created(&t).map(|r| (t, r))).collect();
+    let held: BTreeMap<Tid, CreationRecord> = h.aspects.iter().map(|a| a.tid).chain([h.author()]).filter_map(|t| j.created(&t).map(|r| (t, r))).collect();
     let record = |t: &Tid| held.get(t).cloned().or_else(|| carried.get(t).cloned());
     let carried_rec = |t: &Tid| carried.get(t).cloned();
     let mut head = Vec::new();
