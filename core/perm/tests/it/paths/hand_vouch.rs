@@ -198,6 +198,19 @@ fn repro_what_a_revoke_leaves_out_on_purpose_falls() {
     assert_eq!(stand(&w, &[], &[mallory]).0, [false]);
 }
 
+// spec/validity.md §1.5, 1: Carol lowers the founder, naming whom he had let in. Dave, unaware, revokes her, and Bob vouches for her
+// lowering and not for his own grant, which her list names. Where that lowering is chosen, his grant would stand just where it
+// falls, and there is nothing left to choose. It falls, and nothing is pending.
+#[test]
+fn a_loop_with_no_taking_falls() {
+    let (mut w, g) = team(&[BOB, CAROL, DAVE]);
+    let lowers = w.grant(CAROL, 3, &[], ORG, FOUNDER, Write, &g);
+    let r = w.grant(DAVE, 12, &[], ORG, CAROL, Out, &[]);
+    w.vouch(BOB, 13, &[], ORG, r, &[g[1], g[2], lowers]);
+    assert_eq!(stand(&w, &[r, lowers], &[r, lowers, g[0], g[1], g[2]]), (vec![true, true, false, true, true], 0));
+    every_order(&w);
+}
+
 fn put(id: u64, at: u64, by: u32, kind: PartKind) -> Commit {
     commit(id, ms(at), by, vec![Part { on: t(10), path: vec![], direct: 0, kind }])
 }

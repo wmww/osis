@@ -41,6 +41,9 @@ Ranks are what makes stopping early right: two acts that each hold the other up 
 - **Acts can hold each other up**, as a vouch is later than the act it is for. So `Reading::standing` is a least fixpoint, and what only holds itself up falls (`unfounded`).
 - A giving, taking or vouch is read by all that the lists and vouches resting on its grant name (`Parts::spoken`).
 
+## A loop with no taking
+As a list's word is struck only where the list's own lowering is kept, an act can stand just where it falls: whoever vouches for a lowering and not for what its list names of their own ground makes one, once that lowering is chosen. There is no taking to choose, so all of it falls (spec/validity.md §1.5, 1), or the thing would stay pending for ever. An honest node writes no such vouch (`Paths::vouching`).
+
 ## Falls read either way
 A taking that no side can hold falls (spec/validity.md §1.5, 3), but trust is asked first. The open reading trusts nothing, so the node's own opens again each loop settled so in which it trusts a taking (`Reading::doubted`), and what hangs on it. So what stands in the open reading need not stand in the node's own. Such a loop is listed as a fork only where the two read it apart.
 

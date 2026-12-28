@@ -94,6 +94,9 @@ fn one(i: u64, out: &mut Ran) -> Result<(), String> {
             return Err(format!("held {held:?}: open forks {:?}, afresh {:?}\n{}", p.open_forks(), afresh.open_forks(), m::tiny_trace(&w)));
         }
         out.forks += u64::from(!f.open.is_empty());
+        if let Some(l) = f.open.iter().chain(&f.settled).find(|l| l.is_empty()) {
+            return Err(format!("held {held:?} under {trust:?}: a fork of no takings {l:?}: {:?}\n{}", loops::verdicts(&w, &rules(), &v), m::tiny_trace(&w)));
+        }
         let (which, often) = if f.open.is_empty() { (&f.settled, 3) } else { (&f.open, 2) };
         if !which.is_empty() && rng.below(often) == 0 {
             out.choices += 1;

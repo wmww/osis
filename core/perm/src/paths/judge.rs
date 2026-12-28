@@ -978,6 +978,10 @@ impl Reading {
                 let strikes = || l.iter().copied().filter(|&a| strikes(p, a));
                 let mut by = Rule::Own;
                 let mut set: Vec<Act> = strikes().filter(|&r| self.takes_own(p, r)).collect();
+                if strikes().next().is_none() {
+                    // nobody could choose in it: each stands just where it falls
+                    set = l.clone();
+                }
                 if set.is_empty() {
                     by = Rule::Trust;
                     set = self.trusted(p, l, trust);

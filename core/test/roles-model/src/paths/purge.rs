@@ -477,7 +477,7 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
         };
         let mut req = base;
         // (stamped after the removal, nothing vouches for it: it is no edit made before it)
-        if c.author == X && c.path == [A] && !w.in_frontier(m.r, q) && m.made[q] <= REMOVAL && (c.ts > 1 || destroy) && c.ts <= REMOVAL && held.contains(&m.r) {
+        if c.author == X && c.path == [A] && !w.in_frontier(m.r, q) && m.made[q] <= REMOVAL && (c.ts > 1 || destroy) && c.ts <= REMOVAL && !(destroy && c.ts == REMOVAL) && held.contains(&m.r) {
             for (wit, r) in [(B, Role::Admin), (W, Role::Write), (K, ra)] {
                 if m.got(q, wit, REMOVAL) {
                     req = (req.0 || r == Role::Admin, req.1 || r >= Role::Write && !destroy);

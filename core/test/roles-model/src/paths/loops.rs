@@ -222,6 +222,12 @@ impl Case {
             let mut moved = false;
             for l in &loops {
                 let strikes: Vec<usize> = l.iter().copied().filter(|&r| self.strikes[r]).collect();
+                if strikes.is_empty() && how.spec() {
+                    // nobody could choose in it: each stands just where it falls
+                    l.iter().filter(|x| !self.words.contains(x)).for_each(|&x| fixed[x] = Some(false));
+                    moved = true;
+                    continue;
+                }
                 // taken by its own strike alone
                 let mut taken: Vec<usize> = strikes.iter().copied().filter(|&r| how != Judging::SelfForks && !self.stands(&|x| low[x] || x == r, &fixed)[r]).collect();
                 let of: Vec<usize> = strikes.iter().copied().filter(|&r| trusted(r)).collect();
@@ -293,8 +299,8 @@ impl Case {
         let live = |w: &&Way| w.by.is_none_or(|g| s.stands[g] || s.open[g]) && !w.cuts.iter().any(|c| shuts(c) && s.stands[c.by]);
         let strikes = |x: usize, y: usize| self.needs[y].iter().any(|n| n.iter().filter(live).all(|w| w.cuts.iter().any(|c| c.by == x && shuts(c))));
         let may = |x: usize| s.stands[x] || s.open[x];
-        // one that strikes what it comes from, but where a word surely answers, may fall for that alone
-        let counts = |c: &&Cut| !c.but.iter().any(|&x| s.stands[x]) && (c.with.is_empty() || c.with.iter().any(|&x| may(x)));
+        // one that may strike what it comes from, but where a word surely answers, may fall for that alone
+        let counts = |c: &&Cut| may(c.by) && !c.but.iter().any(|&x| s.stands[x]) && (c.with.is_empty() || c.with.iter().any(|&x| may(x)));
         let own = |t: usize| {
             let (mut from, mut k) = (vec![t], 0);
             while let Some(&a) = from.get(k) {
