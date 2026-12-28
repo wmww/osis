@@ -40,7 +40,7 @@ Keys: 20 planted at random in `keys/` and `engine/roles.rs`, 7 caught. The rest 
 Reached by no test: a fault at a step's own end, outside any unit's work; damaged caches rebuilt at an open; a purge whose authors are misnamed; an own invalid write shown to its author, and `final`; a thing with several key actors, signing as it; absolute bytes of a thing and of a small commit; memory held by ephemeral lists; a lying store, end to end; the cost of what keys do at n and 10n. What sync asks the engine of an entry (`per_unit/facts.rs`, `per_unit/own.rs`, `waits/missing.rs`) is reached by osis-sync's tests alone.
 
 ## osis-sync
-- `streams/pull.rs` `p.pending.len() >= REPORT_WINDOW` at a Stream: what a source that ignores the window can leave in hand. A flood of plain entries does not reach it.
+- `opens/share.rs` `gives`: a node wanting a thing serves its unit to whom the thing's grants give a role. `opens/show.rs`: `passed_on`, a thing kept until the end of the node's own role went to every connected peer; `shows`, nothing shown to a peer that shares the thing already.
 - `streams/pull.rs` `r.whole` with no cursor, `pl.stopped`, and the row of an entry held here; `streams/serve.rs` an event larger than a page, and an ephemeral delete listed; `read/mod.rs` an idle role body; `read/owed.rs` the count of full units.
 - `read/live.rs`: a blob without bytes counts as none. `store/follow.rs`: a carrier whose blob's row goes before its entry.
 
