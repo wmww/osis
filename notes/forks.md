@@ -42,7 +42,7 @@ What follows:
   - It is that wide on purpose. Counting only what the node reads through the forked thing lets a node with its own grant on Y act on Y by one side, and seal keys to the forked actor there.
   - Rejected: showing what every side agrees on. It needed three rules of its own.
   - The price: a revoked admin can blank a thing and what it holds roles on, at new and long-offline nodes, until their users choose. It never takes it. For a fork on an account that is everything the account reaches. A node with nobody to ask stays pending.
-- **An end for everyone**: a list names nothing that fell at its writer (spec/validity.md §1.8), so an admin of one side who revokes a party of the other ends the fork at every node, until somebody revoked dates back a revoke of that admin (issues/fork-ends-when-a-party-is-revoked-everywhere.md).
+- **An end for everyone**: a list names nothing that fell at its writer (spec/validity.md §1.8), so an admin of one side who revokes a party of the other ends the fork at every node, until somebody revoked dates back a revoke of that admin (issues/fork-ends-when-a-party-is-revoked-everywhere.md). One of two parties can end it for good (notes/vouches.md, Giving way).
 
 ## Keys and content on a side
 - **Keys follow the reading**: a key resting on a revoke this side does not apply counts for nothing here (spec/keys.md §14), for the forked thing and for all that reads through it. Each side makes its own, sealed to its own actors, so no write made on a side is read by the party that side revoked. Where a key counted wherever its writer does, the sides would rotate against each other without end (osis-keys `a_fork_keeps_its_sides_keys_apart`).

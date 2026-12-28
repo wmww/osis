@@ -585,11 +585,6 @@ impl<S: Store> Paths<S> {
         self.look().cut_by(self.parts.part(id)?.1)
     }
 
-    /// Whether giving `id` stands as an admin's word, not a may-grant's (spec/validity.md §1.3).
-    pub fn by_admin(&self, id: &WriteId) -> bool {
-        self.parts.part(id).is_some_and(|(s, it)| !it.by_flag() || self.reading().verdict(taking(s)) == Verdict::Stands)
-    }
-
     /// The grant-class parts of held commit `c`.
     fn acts_of(&self, c: &CommitId) -> impl Iterator<Item = (parts::Slot, &Item)> {
         self.parts.commits.get(c).into_iter().flat_map(|v| v.iter()).map(|&s| (s, self.parts.it(s))).filter(|(_, it)| !it.idle())
@@ -716,11 +711,6 @@ impl<S: Store> Paths<S> {
     /// The held role commits with a part resting on (actor, target).
     pub fn acts_resting(&self, actor: &Actor, target: &Tid) -> BTreeSet<CommitId> {
         self.parts.resting(actor, target)
-    }
-
-    /// The held commits with a delta along (actor, target).
-    pub fn along(&self, actor: &Actor, target: &Tid) -> BTreeSet<CommitId> {
-        self.facts.along(&(*actor, *target)).collect()
     }
 
     /// The held commits with a part on or resting on (actor, target), or a delta along it.

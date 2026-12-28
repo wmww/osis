@@ -91,7 +91,7 @@ impl Engine {
         let aspects = self.scope_aspects(scope);
         self.run(|tx| {
             let mut f = Frontier::default();
-            // (received, commit) of the plain-content commits: 
+            // (received, commit) of the plain-content commits
             let mut content: Vec<(std::cmp::Reverse<u64>, CommitId)> = Vec::new();
             for (node, t, ak) in aspects.iter().cloned() {
                 let plain = !admin_class(&ak);
@@ -153,7 +153,8 @@ impl Engine {
 
 /// Leaves out of frontier `f` as many of `out` (in order) as it takes to fit `max` encoded bytes
 /// (spec/validity.md §1.7 Words): first the plain-content commits received last, which the
-/// lowerer's own vouches name instead (`flows::vouches`), then the purge requests received last, so that requests never make a role holder impossible to lower (a
+/// lowerer's own vouches name instead (`flows::vouches`), then the purge requests received last, so
+/// that requests never make a role holder impossible to lower (a
 /// hostile holder's flood is what it received last). What is over `max` without them stays over:
 /// `build` refuses it.
 pub(crate) fn fit(f: &mut Frontier, out: &[CommitId], max: usize) {

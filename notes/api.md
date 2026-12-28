@@ -78,7 +78,7 @@ Each call is one role commit made locally.
 A call that would leave a thing with no admin is refused (`LeavesNoAdmin`) unless it says that is meant. It is an option, not a second call. No reader judges it, so two admins leaving at once can still leave a thing with none (spec/permissions.md §1.6).
 
 ### Forks
-Settled per node, never as a data write. `forks()` lists the open ones, `choose_side` takes one for this node, or ends the fork for everybody where one of its parties takes the removal of itself, and a notification tells of each. With no side taken the thing is pending: every read or write of it, and of what it holds roles on, fails `Pending`, its own error so an app can offer the choice. Whether the list should be data: issues/fork-state-on-the-node-root.md.
+Settled per node, never as a data write. `forks()` lists the open ones, `choose_side` takes one for this node, or ends the fork for everybody where one of two parties takes the removal of itself, and a notification tells of each. With no side taken the thing is pending: every read or write of it, and of what it holds roles on, fails `Pending`, its own error so an app can offer the choice. Whether the list should be data: issues/fork-state-on-the-node-root.md.
 
 ## Sync configuration and status
 - An `Address` is a URL and a node's key. A node has one key wherever it listens, and `rotate_peer_address` changes it.

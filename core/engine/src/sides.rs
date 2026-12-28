@@ -8,7 +8,7 @@ use crate::error::{Error, Result};
 use crate::events::Origin;
 use osis_base::memo::Memo;
 use osis_base::{Actor, CommitId, Role, Tid, Value, Weak};
-use osis_perm::paths::Side;
+use osis_perm::paths::{Commit, GrantWrite, Part, PartKind, Side};
 use osis_perm::{At, WriteId};
 use osis_schema::core_types::ForkFound;
 use std::collections::{BTreeMap, BTreeSet};
@@ -268,37 +268,37 @@ impl crate::engine::Engine {
         self.run(|tx| choose_in(tx, &picks))
     }
 
-    /// Where taking `picks`, of a fork held, takes a grant this node acts by, and the fork holds takings of its own, ends the
-    /// fork for every node in its favour: a leave of that grant dated just before those, so that no side can hold them
-    /// (spec/validity.md §1.5, 3, §1.8 Giving way).
+    /// Where taking `picks`, of a fork held, takes the grant that this node's own takings there rest on, makes those fall at
+    /// every node: by a leave of that grant dated just before them, so that no side can hold them (spec/validity.md §1.5, 3,
+    /// §1.8 Giving way). Nothing is written where one of them would not fall with nothing trusted: such a leave ends no fork,
+    /// and would leave whoever stood on this node's side with none.
     fn give_way(&mut self, picks: &BTreeSet<WriteId>) -> Result<()> {
-        let (me, who) = (self.core.tid(), self.core.key_actor_of(None)?);
+        let me = self.core.tid();
         let tl = self.core.timelines();
         let forks = tl.forks();
         let Some(fork) = forks.open.iter().chain(&forks.settled).find(|f| !f.is_disjoint(picks)) else { return Ok(()) };
         let Some((_, Some(actor), target)) = picks.iter().find_map(|w| tl.taking(w)) else { return Ok(()) };
-        let mine = fork.iter().filter(|w| !picks.contains(*w)).filter_map(|w| self.core.ix.commits.get(&w.0)).filter(|m| m.view.author == me).map(|m| m.view.ts).min();
-        let Some(ts) = mine.and_then(|t| osis_base::Ts::from_u64(t.to_u64().checked_sub(1)?)) else { return Ok(()) };
+        let mine: Vec<(WriteId, osis_base::Ts)> = fork.iter().filter(|w| !picks.contains(*w)).filter_map(|w| Some((*w, self.core.ix.commits.get(&w.0).filter(|m| m.view.author == me)?.view.ts))).collect();
+        let Some(ts) = mine.iter().map(|m| m.1).min().and_then(|t| osis_base::Ts::from_u64(t.to_u64().checked_sub(1)?)) else { return Ok(()) };
         // along the way to the actor, as any leave
-        let path = match actor {
-            Actor::Thing(a) => crate::engine::write::path_with(&self.core, me, &|_| None, &a, osis_perm::Need::Role(Role::Admin), self.core.peek_ts()).map(|(mut things, direct, _)| {
-                things.extend((a != me).then_some(a));
-                osis_commit::Path { purge: 0, things, direct }
-            }),
-            _ => (actor == who).then(osis_commit::Path::default),
-        };
-        let Some(path) = path else { return Ok(()) };
+        let (Actor::Thing(a), Actor::Key(key)) = (actor, self.core.key_actor_of(None)?) else { return Ok(()) };
+        let Some((mut things, direct, _)) = crate::engine::write::path_with(&self.core, me, &|_| None, &a, osis_perm::Need::Role(Role::Admin), self.core.peek_ts()) else { return Ok(()) };
+        things.extend((a != me).then_some(a));
+        let kind = PartKind::Grant(GrantWrite { actor, value: None, frontier: None });
+        // (first of its `ts`: that one ends the least)
+        let leave = Commit { id: CommitId([0; 32]), ts, author: me, key, parts: vec![Part { on: target, path: things.clone(), direct, kind }] };
+        let mut then = tl.paths().clone();
+        then.add(&[leave]);
+        if mine.iter().any(|m| then.applies_as(&m.0, Side::May)) {
+            return Ok(());
+        }
         let mut m = crate::Mutation::new();
-        m.path = Some(path);
+        m.path = Some(osis_commit::Path { purge: 0, things, direct });
         m.unchecked();
         m.dated(ts);
         self.leaving_adminless(|e| e.run(|tx| {
             crate::flows::grants::removal(tx, &mut m, target, actor)?;
-            crate::engine::Engine::commit_tx(tx, m).map(drop).map_err(|e| match e {
-                // no date fits between the grant and what it made by it at once
-                Error::Permission { .. } => Error::Misuse("a removal made the moment its writer was let in"),
-                e => e,
-            })
+            crate::engine::Engine::commit_tx(tx, m).map(drop)
         }))
     }
 

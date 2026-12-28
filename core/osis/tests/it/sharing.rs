@@ -682,3 +682,75 @@ fn one_who_gives_way_ends_the_fork_for_everybody() {
     deliver(&d, &c);
     assert_eq!(note(&c, g), Some(s("d's")));
 }
+
+/// `office`, where Bob has made Frank an admin of Doc, all hearing it, and then removes him `after` ms.
+fn office_with_frank(after: u64) -> (Office, osis::Osis) {
+    let o = office();
+    let frank = osis::internals::create(crate::common::cfg(5, osis::MemStore::new(), &o.clock)).unwrap();
+    mesh(&[&o.bob, &frank]);
+    o.clock.advance(1_000);
+    o.bob.grant(o.doc, frank.author(), Role::Admin, Default::default()).unwrap();
+    takes_up(&o.bob, &frank, o.doc);
+    [&frank, &o.carol, &o.dave].iter().for_each(|x| deliver(&o.bob, x));
+    o.clock.advance(after);
+    o.bob.set_role(o.doc, frank.author(), None, SetRoleOpts::default()).unwrap();
+    (o, frank)
+}
+
+/// The removal of `actor` in a fork `db` lists.
+fn removal_of(db: &osis::Osis, actor: osis::Tid) -> osis::Taking {
+    db.forks().unwrap().0.into_iter().flatten().find(|t| t.actor == Some(actor.into())).unwrap()
+}
+
+// spec/validity.md §1.8 Giving way, by a role through Org: Bob removes Frank by it, and Frank Org. Bob gives way, and Org is out for
+// all. Where he removed Frank in the instant he had let him in, no leave fits between: his choice is his node's alone, and
+// Dave's node, on his side, is not asked.
+#[test]
+fn one_gives_way_for_the_organization_they_act_by() {
+    for (after, over) in [(1_000, true), (0, false)] {
+        let (Office { bob, carol, dave, org, doc, .. }, frank) = office_with_frank(after);
+        frank.set_role(doc, org, None, SetRoleOpts::default()).unwrap();
+        for (from, to) in [(&bob, &carol), (&bob, &dave), (&frank, &carol), (&frank, &dave), (&frank, &bob)] {
+            deliver(from, to);
+        }
+        let t = removal_of(&bob, org);
+        bob.choose_side(t.commit, t.actor).unwrap();
+        assert!(!bob.grants(doc).unwrap().contains_key(&org.into()));
+        [&carol, &dave].iter().for_each(|x| deliver(&bob, x));
+        assert_eq!(carol.role_on(doc).unwrap(), (!over).then_some(Role::Admin));
+        let on = dave.grants(doc).unwrap();
+        assert_eq!([org, frank.author()].map(|a| on.contains_key(&a.into())), [!over, over], "{after}");
+        assert_eq!(dave.forks().unwrap().0.is_empty(), over);
+    }
+}
+
+// spec/validity.md §1.8 Giving way: Bob removes Frank by a role of his own, Carol by Org's, and Frank both Bob and Org. Bob takes
+// the removal of Org, which he administers and did not act by: that is his node's choice alone, and Org keeps its role.
+#[test]
+fn a_choice_against_ones_organization_takes_it_out_for_nobody_else() {
+    let Office { bob, carol, dave, org, clock, .. } = office();
+    let frank = osis::internals::create(crate::common::cfg(5, osis::MemStore::new(), &clock)).unwrap();
+    mesh(&[&bob, &frank]);
+    let page = bob.commit_with(|w| w.create_held()).unwrap();
+    for (a, role) in [(org, Role::Admin), (frank.author(), Role::Admin), (dave.author(), Role::Read)] {
+        bob.grant(page, a, role, Default::default()).unwrap();
+    }
+    for x in [&frank, &carol, &dave] {
+        takes_up(&bob, x, page);
+        deliver(&bob, x);
+    }
+    clock.advance(1_000);
+    for x in [&bob, &carol] {
+        x.set_role(page, frank.author(), None, SetRoleOpts::default()).unwrap();
+    }
+    for a in [org, bob.author()] {
+        frank.set_role(page, a, None, SetRoleOpts::default()).unwrap();
+    }
+    for (from, to) in [(&bob, &dave), (&carol, &dave), (&frank, &dave), (&carol, &bob), (&frank, &bob)] {
+        deliver(from, to);
+    }
+    let t = removal_of(&bob, org);
+    bob.choose_side(t.commit, t.actor).unwrap();
+    deliver(&bob, &dave);
+    assert!(dave.grants(page).unwrap().contains_key(&org.into()));
+}
