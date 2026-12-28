@@ -431,12 +431,13 @@ impl Opens {
         self.record_on(conn)?.members.get(s)
     }
 
-    /// Unit S as the record at `src` shares it, whatever connection holds it.
+    /// Unit S as the record at `src` shares it, whatever connection holds it. A connection holding a kept record is no
+    /// source of its own.
     pub fn member_at(&self, src: Source, s: &Unit) -> Option<&Member> {
         self.stamps.record_members.read(&(src, *s));
         let id = match src {
             Source::Record(id) => id,
-            Source::Conn(c) => self.conns.get(&c)?.rec?,
+            Source::Conn(c) => self.conns.get(&c)?.rec.filter(|id| self.records.get(id).is_some_and(|r| !r.kept))?,
         };
         self.records.get(&id)?.members.get(s)
     }

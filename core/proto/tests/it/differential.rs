@@ -281,7 +281,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
             // a Stream with no cursor has seq 0, and nothing to report
             ok(c.is_some() || (seq == 0 && a[2] == Value::Bool(false)), "cursorless stream")
         }),
-        44 => n(3).and_then(|_| cursor(&a[0])).and_then(|_| boolean(&a[1])).and_then(|_| opt_of(&a[2], cursor)),
+        44 => n(2).and_then(|_| cursor(&a[0])).and_then(|_| opt_of(&a[1], cursor)),
         // Units: a size carries `n`, a round from 1 and no units; a list a round; only a name a gone
         // class; a store's is a kept unit, a wanted one a thing unit, an open one a permissions unit; only a list `more`; a size no
         // record position
