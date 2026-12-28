@@ -22,6 +22,7 @@ A grant write has at most two acts: what it gives and what it takes. A commit's 
 ## Keys
 - `Unit::new` works out an actor's sets from nothing at each succession that comes or goes, in rounds: a succession counts once all its keys are known. So nothing depends on the order they came in.
 - A key given by two successions stands in two sets, and what it signs replaces both. Giving way (spec/actors.md §8) rests on that.
+- A lower set may come of rivals. It is over on the line of each that is replaced, and stands on the others'.
 - **`Auth`** is a list of tests over words, the same for all signed alike. It knows no time of receipt: it holds the last ms at which each succession was still ahead. So `Changed::signed` says per key after which ms commits read otherwise, and content had in time is not looked at again.
 - **In time is only for keys on the line the node goes by.** Else a rival made by one long revoked turns good once an honest succession takes it along.
 - Where the line has no choice before a set, a commit by it is asked from that set on, not from the first.

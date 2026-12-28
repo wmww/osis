@@ -74,7 +74,7 @@ impl CommitList {
     }
 }
 
-/// A part's identity: part `.1` of commit `.0`, in its actor's numbering (`paths::Commit`).
+/// A part's identity: part `.1` of commit `.0`, by its place in `Commit::parts`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct WriteId(pub CommitId, pub u32);
 

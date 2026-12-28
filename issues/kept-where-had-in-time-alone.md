@@ -1,9 +1,11 @@
-# One below admin goes on reading by a grant or revoke that nobody else counts
-> Summary: Who had an act in time against a succession counts it for good, also where it may not speak for it any more and nobody else had it. Its reading of the roles then differs from everybody's, with no fork shown, and where it adds seals by its reading others replace keys for them without end.
+# A node goes on counting what it alone had in time
+> Summary: Who had an act or a text in time against the succession it goes by counts it for good, also where it may say nothing for it and nobody else had it. Its reading then differs from everybody's, with no fork shown, and where it adds seals by its reading others replace keys for them without end.
 > Priority: normal
 > Tags: perm
 
 Smallest story (osis-perm `tests/it/honest.rs`): Ann and Ben are admins behind F, which has admin on T. Ben, as F, revokes Zed from T. Ann, who has not heard of it, lowers Ben to read and replaces F's keys. Ben's revoke reaches her late: it is hidden to her and to all others, rightly. Ben had it in time, so at his node Zed is out for good. Before, the lowering's list told him it fell.
+
+A second, rarer (1 or 2 of 20,000 runs), of a text and an admin: Ann revokes Zed, and Ben, who has not heard, replaces F's keys for another revoke. Zed, who has not heard either, writes as F. Ben has the text in time against his own succession, not against Ann's, which is dated earlier. He goes by his own, and once the two come together goes on counting it. Whoever had Ann's first does not, and nobody may say they had it in time against hers.
 
 35 of 19,758 random runs of honest people end so. In 3 of them nodes never rest: he seals a read key to an actor that has a role by his reading alone, that makes the key due for the others, they replace it, he seals the next.
 
