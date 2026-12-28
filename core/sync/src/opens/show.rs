@@ -279,7 +279,6 @@ impl Opens {
             }
             self.pass.moved.wrote(t, true);
         }
-        if !due.lost.is_empty() && std::env::var_os("OSIS_PROBE_X").is_some() { eprintln!("PROBE lost {:?} conns {:?} recs {}", due.lost, self.conns.keys().collect::<Vec<_>>(), self.records.len()); }
         // whoever is away, and by the thing's grants to hear of it, may share nothing with this node any more
         if due.lost.iter().any(|x| x.1.owed) {
             self.load_all(ctx);
