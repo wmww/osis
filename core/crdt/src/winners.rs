@@ -112,13 +112,18 @@ pub(crate) fn supersedes(depth: usize, kind: Kind, s: &Stamp, w: &Won) -> bool {
     if same && kind == Kind::Delete && (w.kind == Kind::Created || w.kind == Kind::Undelete) {
         return *s >= w.stamp;
     }
+    *s > w.stamp && can_supersede(kind, w.kind, same)
+}
+
+/// Whether a write of kind `s`, `same`: at the position of a write of kind `w` (else above it),
+/// stamped after it, supersedes it (`supersedes`).
+pub(crate) fn can_supersede(s: Kind, w: Kind, same: bool) -> bool {
     let flag = |k: Kind| matches!(k, Kind::Delete | Kind::Undelete);
-    *s > w.stamp
-        && match kind {
-            Kind::Reset | Kind::Value => true,
-            Kind::ElemReset => !same || w.kind == Kind::ElemReset,
-            k => same && (k == w.kind || flag(k) && flag(w.kind) || k == Kind::Created && (w.kind == Kind::Pos || flag(w.kind))),
-        }
+    match s {
+        Kind::Reset | Kind::Value => true,
+        Kind::ElemReset => !same || w == Kind::ElemReset,
+        k => same && (k == w || flag(k) && flag(w) || k == Kind::Created && (w == Kind::Pos || flag(w))),
+    }
 }
 
 /// Puts a write as §4.8 identifies it: an embedded char's creation (stamped `(s.ts,

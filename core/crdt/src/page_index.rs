@@ -1,16 +1,14 @@
 //! Which leaf pages of a streamed part hold a fragment's positions (`PageIndex`), so a read of
 //! the part at those positions (`Fragment::positions_at`) fetches only them (`stream_checked_some`).
 //!
-//! A paged collection's leaves ascend by element (spec/crdt.md §8): a dot for a sequence, set,
-//! bag or map (a map's records by dot, a dot's records possibly straddling pages), a field ID for
-//! a struct (the check's seams, `stream::Out`). Each leaf's first element bounds what it holds
-//! from below; a sequence's runs bound it from above too, by the furthest dot any run up to the
-//! leaf reaches (a run may cover dots another source's record sorts between, so a leaf's next
-//! does not bound it). So the elements found once, one or two per leaf, name the leaves holding
-//! any position. Where `positions_at` takes a collection whole (below a map entry, an enum, a kind
-//! the two do not share) every leaf is named.
+//! A paged collection's leaves ascend by element (spec/crdt.md §3.3 Order): a dot for a sequence,
+//! set, bag or map (a map's records by dot, a dot's records possibly straddling pages), a field
+//! ID for a struct. So the leaves' first elements, found once, name the leaves holding any
+//! position. Where leaves do not ascend by dot (a commit-form delta's own source goes first on the
+//! wire, wherever its commit ID sorts), or `positions_at` takes a collection whole (below a map
+//! entry, an enum, a kind the two do not share), every leaf is named.
 
-use crate::fragment::{Encoding, Fragment};
+use crate::fragment::{Bag, Encoding, Enum, Fragment, Set, Struct};
 use crate::paging::Step;
 use crate::seq_span::nth;
 use crate::stamp::Dot;
@@ -29,17 +27,17 @@ enum First {
 struct Leaf {
     at: PageAt,
     first: First,
-    /// A sequence: the greatest dot the runs of this leaf and those before it cover.
-    reach: Option<Dot>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Leaves {
     enc: Option<Encoding>,
-    /// A leaf with no first element was seen: every leaf is named.
-    empty: bool,
+    /// The leaves do not ascend, or one has no element: every leaf is named.
+    all: bool,
     /// In wire order.
     leaves: Vec<Leaf>,
+    /// The greatest element of the last leaf, while leaves are added.
+    last: Option<First>,
 }
 
 /// The leaves of a streamed part's paged positions, by path, each with its first element:
@@ -81,16 +79,14 @@ impl PageIndex {
         let inner = path.iter().try_fold(fragment, |f, s| f.step(s));
         let l = self.paths.entry(path.clone()).or_default();
         l.enc = l.enc.or(inner.map(Fragment::encoding));
-        let Some(first) = inner.and_then(first) else {
-            l.empty = true;
-            return;
-        };
-        let end = match inner {
-            Some(Fragment::Seq(s)) => s.elems().iter().map(|(k, r)| nth(k, r.span.saturating_sub(1))).max(),
-            _ => None,
-        };
-        let reach = l.leaves.last().and_then(|x| x.reach.clone()).into_iter().chain(end).max();
-        l.leaves.push(Leaf { at: at.clone(), first, reach });
+        match inner.and_then(ends) {
+            Some((first, last)) => {
+                l.all |= l.last.as_ref().is_some_and(|x| first < *x);
+                l.last = Some(last);
+                l.leaves.push(Leaf { at: at.clone(), first });
+            }
+            None => l.all = true,
+        }
     }
 
     /// Whether the part has no paged collection: it streams as its skeleton alone.
@@ -150,7 +146,7 @@ impl PageIndex {
                 }
             }
             out.push(l.enc.map_or(0xff, Encoding::id));
-            out.push(u8::from(l.empty));
+            out.push(u8::from(l.all));
             put_u64(&mut out, l.leaves.len() as u64);
             for x in &l.leaves {
                 put_u64(&mut out, x.at.len() as u64);
@@ -163,13 +159,6 @@ impl PageIndex {
                     First::Field(n) => {
                         out.push(1);
                         put_u64(&mut out, *n);
-                    }
-                }
-                match &x.reach {
-                    None => out.push(0),
-                    Some(d) => {
-                        out.push(1);
-                        put_dot(&mut out, d);
                     }
                 }
             }
@@ -204,7 +193,7 @@ impl PageIndex {
                 0xff => None,
                 id => Some(Encoding::from_id(u64::from(id)).ok_or(bad)?),
             };
-            let empty = r.u8()? != 0;
+            let all = r.u8()? != 0;
             let mut leaves = Vec::new();
             for _ in 0..r.u64()? {
                 let mut at = Vec::new();
@@ -215,13 +204,9 @@ impl PageIndex {
                     0 => First::Dot(r.dot()?),
                     _ => First::Field(r.u64()?),
                 };
-                let reach = match r.u8()? {
-                    0 => None,
-                    _ => Some(r.dot()?),
-                };
-                leaves.push(Leaf { at, first, reach });
+                leaves.push(Leaf { at, first });
             }
-            paths.insert(path, Leaves { enc, empty, leaves });
+            paths.insert(path, Leaves { enc, all, leaves, last: None });
         }
         r.end()?;
         Ok(PageIndex { paths })
@@ -231,34 +216,25 @@ impl PageIndex {
 impl Leaves {
     /// The leaves holding the records `positions_at(b)` takes here; `None`: every leaf.
     fn holding(&self, b: &Fragment) -> Option<BTreeSet<PageAt>> {
-        if self.empty {
+        if self.all {
             return None;
         }
-        // leaves whose first element is at most / below `k`
-        let le = |k: &First| self.leaves.partition_point(|x| x.first <= *k);
-        let lt = |k: &First| self.leaves.partition_point(|x| x.first < *k);
+        // the leaves holding an element of `lo..=hi`: the last starting at or before `lo` (below it
+        // where its element may straddle leaves) through the last starting at or before `hi`
         let mut out = BTreeSet::new();
-        // the leaves from the `lo`th through the one before the `hi`th
-        let mut take = |lo: usize, hi: usize| out.extend(self.leaves.get(lo..hi).into_iter().flatten().map(|x| x.at.clone()));
+        let mut take = |lo: First, hi: First, straddles: bool| {
+            let from = self.leaves.partition_point(|x| if straddles { x.first < lo } else { x.first <= lo }).saturating_sub(1);
+            let to = self.leaves.partition_point(|x| x.first <= hi);
+            out.extend(self.leaves.get(from..to).into_iter().flatten().map(|x| x.at.clone()));
+        };
         let dot = |d: &Dot| First::Dot(d.clone());
         match (self.enc?, b) {
-            // the records holding a dot of the body's span: from the first leaf whose runs reach
-            // its first dot through the last starting at most its last
-            (e, Fragment::Seq(d)) if d.encoding() == e => {
-                for (k, r) in d.elems() {
-                    let lo = self.leaves.partition_point(|x| x.reach.as_ref().is_none_or(|x| x < k));
-                    take(lo, le(&dot(&nth(k, r.span.saturating_sub(1)))));
-                }
-            }
+            (e, Fragment::Seq(d)) if d.encoding() == e => d.elems().iter().for_each(|(k, r)| take(dot(k), dot(&nth(k, r.span.saturating_sub(1))), false)),
             // every record of a dot the body holds
-            (Encoding::Map, Fragment::Map(d)) => {
-                for k in d.entries.keys().map(|x| &x.dot).collect::<BTreeSet<_>>() {
-                    take(lt(&dot(k)).saturating_sub(1), le(&dot(k)));
-                }
-            }
-            (Encoding::Set, Fragment::Set(crate::fragment::Set { elems, .. })) => elems.keys().for_each(|k| take(le(&dot(k)).saturating_sub(1), le(&dot(k)))),
-            (e, Fragment::Bag(x)) if x.kind.encoding() == e => x.elems.keys().for_each(|k| take(le(&dot(k)).saturating_sub(1), le(&dot(k)))),
-            (Encoding::Struct, Fragment::Struct(x)) => x.fields.keys().for_each(|k| take(le(&First::Field(*k)).saturating_sub(1), le(&First::Field(*k)))),
+            (Encoding::Map, Fragment::Map(d)) => d.entries.keys().for_each(|k| take(dot(&k.dot), dot(&k.dot), true)),
+            (Encoding::Set, Fragment::Set(Set { elems, .. })) => elems.keys().for_each(|k| take(dot(k), dot(k), false)),
+            (e, Fragment::Bag(x)) if x.kind.encoding() == e => x.elems.keys().for_each(|k| take(dot(k), dot(k), false)),
+            (Encoding::Struct, Fragment::Struct(x)) => x.fields.keys().for_each(|k| take(First::Field(*k), First::Field(*k), false)),
             _ => return None,
         }
         Some(out)
@@ -282,13 +258,14 @@ fn reach<'f>(body: &'f Fragment, path: &[Step]) -> Reach<'f> {
     Reach::At(f)
 }
 
-/// A leaf's first element.
-fn first(f: &Fragment) -> Option<First> {
+/// A leaf's first and last elements.
+fn ends(f: &Fragment) -> Option<(First, First)> {
+    let dots = |a: Option<&Dot>, b: Option<Dot>| Some((First::Dot(a?.clone()), First::Dot(b?)));
     match f {
-        Fragment::Seq(s) => s.elems().keys().next().cloned().map(First::Dot),
-        Fragment::Set(crate::fragment::Set { elems, .. }) | Fragment::Bag(crate::fragment::Bag { elems, .. }) => elems.keys().next().cloned().map(First::Dot),
-        Fragment::Map(m) => m.entries.keys().next().map(|e| First::Dot(e.dot.clone())),
-        Fragment::Struct(crate::fragment::Struct { fields, .. }) | Fragment::Enum(crate::fragment::Enum { payloads: fields, .. }) => fields.keys().next().copied().map(First::Field),
+        Fragment::Seq(s) => dots(s.elems().keys().next(), s.elems().iter().next_back().map(|(k, r)| nth(k, r.span.saturating_sub(1)))),
+        Fragment::Set(Set { elems, .. }) | Fragment::Bag(Bag { elems, .. }) => dots(elems.keys().next(), elems.keys().next_back().cloned()),
+        Fragment::Map(m) => dots(m.entries.keys().next().map(|e| &e.dot), m.entries.keys().next_back().map(|e| e.dot.clone())),
+        Fragment::Struct(Struct { fields, .. }) | Fragment::Enum(Enum { payloads: fields, .. }) => Some((First::Field(*fields.keys().next()?), First::Field(*fields.keys().next_back()?))),
         Fragment::Register(_) | Fragment::Slots(_) => None,
     }
 }
@@ -296,24 +273,46 @@ fn first(f: &Fragment) -> Option<First> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::seq::{Seq, SeqContent, SeqElem};
-    use crate::stamp::{Session, Source};
+    use crate::stamp::Source;
 
-    // A text page whose first record is another source's, sorting inside an earlier page's run
-    // (a `Derived` dot right after the dot it derives from, spec/crdt.md §2.2), does not hide that
-    // run: a read at a dot the run covers names its page (and the later one, harmless).
+    // spec/crdt.md §3.3 Order: a commit-form delta's own source sorts first on the wire, wherever
+    // its commit ID sorts, so its pages do not ascend by dot: every element is still read from a
+    // page the index names.
     #[test]
-    fn a_run_reaching_past_the_next_pages_first_names_its_page() {
-        let s = Source::session(Session { node: osis_base::Tid::from_bytes([1; 15]), nonce: [0; crate::stamp::SESSION_NONCE_LEN] });
-        let derived = Source::derived(Dot::new(s.clone(), 5)).unwrap();
-        let rec = |span| SeqElem { created: None, content: SeqContent::None, pos: Vec::new(), deleted: None, undel: None, span, each: None };
-        let seq = |d: Dot, span| Fragment::Seq(Seq::new(true, Default::default(), [(d, rec(span))].into()));
-        let mut ix = PageIndex::default();
-        ix.add(&Piece::Page { path: Vec::new(), at: vec![0], fragment: seq(Dot::new(s.clone(), 1), 10) });
-        ix.add(&Piece::Page { path: Vec::new(), at: vec![1], fragment: seq(Dot::new(derived, 1), 1) });
-        let w = ix.wanted(&seq(Dot::new(s.clone(), 7), 1));
-        assert!(w.wants(&[], &[0]), "the page whose run covers (s, 7): {w:?}");
-        let w = ix.wanted(&seq(Dot::new(s, 11), 1));
-        assert!(!w.wants(&[], &[0]) && !w.wants(&[], &[1]), "a dot no record holds: no page: {w:?}");
+    fn a_commit_form_deltas_pages_are_found() {
+        use crate::fragment::Elem;
+        use crate::stamp::{CounterRange, Interner, Stamp};
+        use osis_base::{ChunkParams, CommitId};
+        let source = |n: u8| Source::commit(CommitId([n; 32]));
+        let at = crate::testutil::ts(5 << 16);
+        let params = crate::PageParams { target: 400, cut: ChunkParams { min: 64, max: 256, mask_bits: 5 }, fanout: 8, ..crate::PageParams::FORMAT };
+        for own in [0u8, 9] {
+            let (own, other) = (source(own), source(5));
+            let stamp = Stamp::new(at, own.clone(), 1);
+            let made = |c| Elem::of_frag(crate::ops::create(&mut crate::Writer::new(at, own.clone(), 1), &crate::AnyView, &osis_base::Value::Int(c)).unwrap());
+            let elems: BTreeMap<Dot, Elem> = (1..60).map(|c| (Dot::new(own.clone(), c), made(c as i64))).chain((1..60).map(|c| (Dot::new(other.clone(), c), Elem::tomb(&stamp)))).collect();
+            let cx = crate::DeltaCtx { ts: at, own, range: CounterRange { lo: 1, hi: 60 }, kind: crate::DeltaKind::Writer };
+            let mut pages = crate::MemoryPages::with_params(params);
+            let d = crate::Delta { nonce: [0; 16], fragment: Fragment::Set(Set::new(Default::default(), elems.clone())) };
+            let bytes = crate::encode_delta(&d, &cx, Some(&mut pages)).unwrap();
+            let mut ix = PageIndex::default();
+            crate::stream_delta(&bytes, &cx, &mut Interner::new(), Some(&mut pages), &mut |p| {
+                ix.add(&p);
+                Ok(())
+            })
+            .unwrap();
+            for (k, e) in &elems {
+                let want = ix.wanted(&Fragment::Set(Set::new(Default::default(), [(k.clone(), e.clone())].into())));
+                let mut found = false;
+                crate::stream_checked_some(crate::Checked::verified(&bytes), &cx, &mut Interner::new(), Some(&mut pages), &|p, a| want.wants(p, a), &mut |p| {
+                    if let Piece::Page { fragment: Fragment::Set(s), .. } = p {
+                        found |= s.elems.contains_key(k);
+                    }
+                    Ok(())
+                })
+                .unwrap();
+                assert!(found, "{k:?}");
+            }
+        }
     }
 }

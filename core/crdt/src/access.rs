@@ -13,12 +13,6 @@ impl Map {
         self.entries.iter().map(|(id, e)| (&id.dot, e.reset.as_ref(), id.key(), e.frag.as_deref()))
     }
 
-    /// Entry records as `entries`, each with its creation stamp where held: (dot, creation,
-    /// key, fragment if carried).
-    pub fn entries_created(&self) -> impl Iterator<Item = (&Dot, Option<&Stamp>, Option<&Value>, Option<&Fragment>)> {
-        self.entries.iter().map(|(id, e)| (&id.dot, e.created.as_ref(), id.key(), e.frag.as_deref()))
-    }
-
     /// The live records of key `k` (O(log n + their number)), with their own fragments.
     pub fn live(&self, k: &Value) -> Vec<(&Eid, &Fragment)> {
         self.live_ids(k).into_iter().filter_map(|id| Some((id, self.entries.get(id)?.frag.as_deref()?))).collect()
@@ -46,13 +40,6 @@ impl crate::fragment::Struct {
 use std::collections::BTreeMap;
 
 impl Fragment {
-    /// The keys of the keyed records of this struct's map field `field` (none for anything else).
-    pub fn field_keys(&self, field: u64) -> Vec<&Value> {
-        let Fragment::Struct(s) = self else { return Vec::new() };
-        let Some(Fragment::Map(m)) = s.fields.get(&field) else { return Vec::new() };
-        m.entries.keys().filter_map(Eid::key).collect()
-    }
-
     /// Calls `f` on every value the fragment holds: register values, map keys, at any depth,
     /// in records live or not (a write into another's entry carries no creation and reads as
     /// nothing alone, spec/crdt.md §5.6 Live; its values are still its).

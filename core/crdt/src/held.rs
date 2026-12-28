@@ -40,7 +40,7 @@
 
 use crate::fragment::Fragment;
 use crate::stamp::{Dot, Session, Source, SourceKind, Stamp};
-use crate::winners::{Kind, Place, Winners, Won, supersedes};
+use crate::winners::{Kind, Place, Winners, Won, can_supersede, supersedes};
 use osis_base::{CommitId, Ts, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Bound;
@@ -862,17 +862,6 @@ fn min_ts(a: Option<Ts>, b: Option<Ts>) -> Option<Ts> {
     match (a, b) {
         (None, x) | (x, None) => x,
         (Some(a), Some(b)) => Some(a.min(b)),
-    }
-}
-
-/// Whether a write of kind `s`, `same`: at the position of a write of kind `w` (else above it),
-/// can supersede it (`supersedes` without the stamps).
-fn can_supersede(s: Kind, w: Kind, same: bool) -> bool {
-    let flag = |k: Kind| matches!(k, Kind::Delete | Kind::Undelete);
-    match s {
-        Kind::Reset | Kind::Value => true,
-        Kind::ElemReset => !same || w == Kind::ElemReset,
-        k => same && (k == w || flag(k) && flag(w) || k == Kind::Created && (w == Kind::Pos || flag(w))),
     }
 }
 
