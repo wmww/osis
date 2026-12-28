@@ -19,6 +19,9 @@ fn roles(w: &World, i: usize, on: &str, who: &[&str]) -> Vec<Option<Role>> {
     who.iter().map(|a| w.nodes[i].engine.core.role_now(&w.is(a), &t)).collect()
 }
 
+/// The roles a node reads, and the text.
+type Seen = (Vec<Option<Role>>, Option<String>);
+
 /// Node `by` has a thing M of its own, whose actor is Mallory: one with keys that change.
 fn mallory(w: &mut World, by: usize) {
     w.make(by, "M", &format!("#{by}"), &[]);
@@ -31,7 +34,7 @@ fn forks(w: &World, i: usize) -> usize {
 
 /// Nodes 2 and 3 joined t by a link at `role`, and node 3 wrote where it may. Whoever kept the link's text, no more, gives L new keys, dated
 /// before both joins or now, after an admin ended the link or not. What nodes 0 to 3 have of t before and after.
-fn kept_text(role: Role, back: bool, ended: bool) -> [Vec<(Vec<Option<Role>>, Option<String>)>; 2] {
+fn kept_text(role: Role, back: bool, ended: bool) -> [Vec<Seen>; 2] {
     let (mut w, link) = shared_by(|s| s.role = role);
     let start = now(&w);
     w.tick();
@@ -110,7 +113,7 @@ fn an_ended_links_text_or_an_honest_date_takes_no_joiner_out() {
 /// Mallory, node 1, minted T, let node 0 in as admin and node 3 to write, both wrote; Mallory gave its own actor new keys, honestly,
 /// and its node says what it has to say. Node 4 came after that. Node 0 lowers Mallory to `to`. Then Mallory gives its actor new keys
 /// again, dated just after the first time. What nodes 0, 3 and 4 have of T, before that and after, and how many forks they show.
-fn lowered(to: Option<Role>) -> [Vec<(Vec<Option<Role>>, Option<String>, usize)>; 2] {
+fn lowered(to: Option<Role>) -> [Vec<(Seen, usize)>; 2] {
     let mut w = World::new(5);
     mallory(&mut w, 1);
     w.make(1, "T", "Mallory", &[0, 3]);
@@ -153,7 +156,7 @@ fn lowered(to: Option<Role>) -> [Vec<(Vec<Option<Role>>, Option<String>, usize)>
         None => w.revokes(0, "T", "Mallory").unwrap(),
     }
     w.tell();
-    let state = |w: &mut World| [0, 3, 4].map(|i| (roles(w, i, "T", &["#0", "Mallory", "#3", "#4"]), w.reads(i, "T"), forks(w, i))).to_vec();
+    let state = |w: &mut World| [0, 3, 4].map(|i| ((roles(w, i, "T", &["#0", "Mallory", "#3", "#4"]), w.reads(i, "T")), forks(w, i))).to_vec();
     let was = state(&mut w);
     let (p, _) = m.whole(&second, at + 1);
     show(&mut w, &[0, 3, 4], &p);
@@ -168,7 +171,7 @@ fn one_lowered_takes_nobody_along() {
     for to in [None, Some(Read), Some(Write)] {
         let [was, is] = lowered(to);
         println!("lowered to {to:?}: {is:?}");
-        assert!(is.iter().zip(&was).all(|(a, b)| (&a.0, &a.1) == (&b.0, &b.1)), "lowered to {to:?}: {was:?}, then {is:?}");
+        assert!(is.iter().zip(&was).all(|(a, b)| a.0 == b.0), "lowered to {to:?}: {was:?}, then {is:?}");
     }
 }
 
@@ -388,7 +391,7 @@ fn swamp(n: usize, how: usize) -> (std::time::Duration, std::time::Duration) {
                 by = next;
                 all.push(p);
             }
-            _ if i % 2 == 0 => all.push(m.succession(&first, at - i, ct::Gives::Whole(osis_base::LevelKeys { admin: one.key().clone(), write: None, read: None }))),
+            _ if i.is_multiple_of(2) => all.push(m.succession(&first, at - i, ct::Gives::Whole(osis_base::LevelKeys { admin: one.key().clone(), write: None, read: None }))),
             _ => {
                 let k = ActingKeys::new(f, [one.clone()]).unwrap();
                 all.push(m.whole(&k, at - i).0);
@@ -493,7 +496,7 @@ fn a_readers_successions_cost_what_they_weigh() {
 /// the two (`other`: G) says the word for all the first had done. Then node 4 joins. Node 0 lowers both to `to`, and with `again` grants
 /// both that. Then each gives itself new keys, dated just after the first time or before everything. The roles and text at 0, 3 and 4
 /// before the last keys and after, and the forks after.
-fn table(to: Option<Role>, again: Option<Role>, two: bool, other: bool, first_day: bool) -> [Vec<(Vec<Option<Role>>, Option<String>)>; 2] {
+fn table(to: Option<Role>, again: Option<Role>, two: bool, other: bool, first_day: bool) -> [Vec<Seen>; 2] {
     let mut w = World::new(6);
     let start = now(&w);
     w.tick();
@@ -577,8 +580,8 @@ fn a_date_takes_no_more_than_the_role_left_would() {
                 match r {
                     Err(_) => wrong.push(format!("{what}: panicked")),
                     Ok([was, is]) => {
-                        let roles = |x: &[(Vec<Option<Role>>, Option<String>)]| x.iter().map(|y| y.0.clone()).collect::<Vec<_>>();
-                        let texts = |x: &[(Vec<Option<Role>>, Option<String>)]| x.iter().map(|y| y.1.clone()).collect::<Vec<_>>();
+                        let roles = |x: &[Seen]| x.iter().map(|y| y.0.clone()).collect::<Vec<_>>();
+                        let texts = |x: &[Seen]| x.iter().map(|y| y.1.clone()).collect::<Vec<_>>();
                         if roles(&was) != roles(&is) || (to < Some(Write) && texts(&was) != texts(&is)) {
                             wrong.push(format!("{what}: {was:?}, then {is:?}"));
                         }
