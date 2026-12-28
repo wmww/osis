@@ -642,21 +642,19 @@ fn an_address_with_no_name_serves_the_names_known() {
     for (c, _) in dials {
         d.ended(c, false, T0);
     }
-    // a name known with its key takes its place, dialed at the address listed first and at the bare one next
+    // a name known with its key takes its place, looked for where the key came up, and at the listed address next
     let listed = Address { url: "peer://10.0.0.9:9".into(), ..bare.clone() };
     d.hint(&[named(&listed)], T0);
     let (c, to) = d.dial(T0, MAX_PEERS).remove(0);
     d.up(c, T0);
-    assert_eq!((to, d.seeks(c)), (listed.clone(), vec![named(&bare).name]));
+    assert_eq!((to, d.seeks(c)), (bare, vec![named(&listed).name]));
     d.ended(c, false, T0);
-    assert_eq!(d.dial(T0, MAX_PEERS), [], "that one failed just now");
-    let next = {
-        d.tick(Mono(T0.0 + REDIAL_MS));
-        d.dial(Mono(T0.0 + REDIAL_MS), MAX_PEERS)
-    };
-    assert_eq!(next.iter().map(|x| &x.1).collect::<Vec<_>>(), [&listed]);
-    d.up(next[0].0, Mono(T0.0 + REDIAL_MS));
-    assert_eq!(d.seeks(next[0].0), [named(&bare).name]);
+    assert_eq!(d.dial(T0, MAX_PEERS), [], "looked for just now");
+    let later = Mono(T0.0 + REDIAL_MS);
+    d.tick(later);
+    let (c, _) = d.dial(later, MAX_PEERS).remove(0);
+    d.ended(c, false, later);
+    assert_eq!(d.dial(later, MAX_PEERS).into_iter().map(|x| x.1).collect::<Vec<_>>(), [listed]);
 }
 
 // spec/sync-opens.md §1 (where to dial): an address says where a key is, whoever gives it: each name of the key is looked

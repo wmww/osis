@@ -330,19 +330,10 @@ impl Dials {
         if !c.why.insert((why, to.clone(), name)) {
             return;
         }
-        let at = c.addrs.entry(to).or_default();
-        at.given += 1;
-        let place = at.given == 1;
+        c.addrs.entry(to).or_default().given += 1;
         let t = c.targets.entry(name).or_default();
         t.given += 1;
         let new = t.given == 1;
-        if place {
-            // whoever was not to be had at the addresses before may be at this one
-            c.targets.values_mut().for_each(|t| (t.tried, t.quiet) = (None, false));
-            for n in c.targets.keys() {
-                self.quiet.remove(&(key, *n));
-            }
-        }
         if new && let Some(n) = name {
             if self.names.entry(n).or_default().is_empty() {
                 self.renamed.insert(n);
