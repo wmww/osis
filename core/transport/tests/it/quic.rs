@@ -71,6 +71,49 @@ fn quic_handshake_cost() {
     });
 }
 
+/// Passes datagrams between whoever sends to it and `to`, each `delay` late.
+async fn slow_link(to: std::net::SocketAddr, delay: std::time::Duration) -> std::net::SocketAddr {
+    let near = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let far = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let at = near.local_addr().unwrap();
+    let dialer = Arc::new(Mutex::new(None));
+    for (from, out, back) in [(near.clone(), far.clone(), false), (far, near, true)] {
+        let dialer = dialer.clone();
+        tokio::spawn(async move {
+            let mut b = [0u8; 2048];
+            while let Ok((n, who)) = from.recv_from(&mut b).await {
+                if !back {
+                    *dialer.lock().unwrap() = Some(who);
+                }
+                let (out, d) = (out.clone(), b[..n].to_vec());
+                let to = if back { dialer.lock().unwrap().unwrap() } else { to };
+                tokio::spawn(async move {
+                    tokio::time::sleep(delay).await;
+                    let _ = out.send_to(&d, to).await;
+                });
+            }
+        });
+    }
+    at
+}
+
+// notes/networking.md, Handshake: the listener's whole answer fits what QUIC lets it send an address not yet proved
+// (RFC 9000 §8.1), so a dial takes one round trip.
+#[test]
+#[ignore = "by hand: real sockets"]
+fn quic_dial_takes_one_round_trip() {
+    rt().block_on(async {
+        let (mut addr, _) = echo_listener(2).await;
+        let way = std::time::Duration::from_millis(100);
+        let at = slow_link(addr.url.strip_prefix("quic://").unwrap().parse().unwrap(), way).await;
+        addr.url = format!("quic://{at}");
+        let t = std::time::Instant::now();
+        Quic::new().dial(&addr).await.unwrap();
+        let took = t.elapsed();
+        assert!(took >= 2 * way && took < 3 * way, "{took:?}");
+    });
+}
+
 // spec/sync-transport.md §1: pinned listener key, ephemeral dialer key per connection, ordered byte stream.
 #[test]
 #[ignore = "by hand: real sockets"]
