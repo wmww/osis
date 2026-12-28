@@ -19,6 +19,9 @@ A node's state is a function of the commits it holds, and the engine builds that
 
 **4. Message kinds in one table.** A new wire message kind takes four edits found only by failing tests (proto `msg.rs` `kind` and `REQUESTS` or `PUSHES`; `KINDS` in `msg/tests.rs`; `tests/it/differential.rs`; osis-sync `Incoming::to`), and an unrouted push closes the connection in a reconnect storm.
 
+**5. The engine files the last simplification has not read**: `apply/atomic.rs`, `engine/held.rs`, `retention/dating.rs`, `events/mod.rs`, `ephemeral/signal.rs`, the rest of `sync/`, and `write.rs` up to `build`.
+Seen and left: `refs/kept.rs` keeps history's references in rows of their own beside the same rows of `refs.rs`; one table with a side would do. The engine's tests were read in `values.rs`, `counts.rs` and `pages.rs`' heads alone.
+
 ## Judgements kept by hand
 The faults of "a judgement not made again" were each closed by moving a value into the memo system. What is outside it, to convert as the code is next touched:
 | site | now | after |

@@ -15,7 +15,6 @@ use crate::error::Result;
 use osis_base::{Ak, CommitId, Tid, Ts, Value, Time};
 use osis_commit::{Header, Kind};
 use crate::events::{CommitChange, Event};
-use imbl::OrdSet;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::ops::Bound::{Excluded, Unbounded};
@@ -48,9 +47,6 @@ impl CommitFrom {
         matches!(self, CommitFrom::Oldest | CommitFrom::After(_))
     }
 }
-
-/// The places held on an aspect a walk reads (`Engine::places_in`).
-type PlacesOf<'a> = dyn Fn(&(Tid, Ak)) -> Option<super::Places<'a>> + 'a;
 
 /// What is here of a part's body.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -181,7 +177,7 @@ pub(crate) fn listed(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<
     // The floor is its writer's claim, judged where the node can: an original held here opened
     // at or above its floor is no past fire, whatever the edit says
     if let Some((o, f)) = edits {
-        let floor = own_floor(tx.core, &tid);
+        let floor = tx.core.own_floor(&tid);
         if f < floor && !opened_at(tx, &o, &tid, &ak, floor) {
             return Ok(None);
         }
@@ -195,11 +191,6 @@ pub(crate) fn listed(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<
         _ => crate::retention::bounds::in_history(tx, c, ai, now)?,
     };
     Ok(kept.then_some((valid, here)))
-}
-
-/// This node's floor on `tid` (spec/keys.md §8 Floors): 0 on one never granted without history.
-fn own_floor(core: &Core, tid: &Tid) -> u64 {
-    core.own_floor(tid)
 }
 
 /// Whether held commit `o`'s part on `(tid, ak)` came under a key of floor at least `floor`.
@@ -298,13 +289,6 @@ pub(crate) struct Listeners {
 /// Whether a commit listener is on a thing (`Engine::listen_commits`).
 pub type CommitListeners = Arc<dyn Fn(&Tid) -> bool + Send + Sync>;
 
-/// What the running transaction may have told commit listeners of, judged at its end.
-#[derive(Clone, Default, PartialEq)]
-pub(crate) struct Listed {
-    /// Parts reading otherwise by a change no meta shows (`Core::commits_named`).
-    told: OrdSet<(Tid, Ak, CommitId)>,
-}
-
 impl Core {
     /// Queues `changes` as a commit event, if anyone may listen.
     pub(crate) fn commits_touched(&mut self, changes: Vec<(Tid, Ak, CommitId)>) {
@@ -326,7 +310,7 @@ impl Core {
     /// part gone already, now purged): told at the end of the transaction, with `tell_changed`.
     pub(crate) fn commits_named(&mut self, tid: Tid, ak: Ak, c: CommitId) {
         if self.listeners.on {
-            self.work.listed.told.insert((tid, ak, c));
+            self.work.named.insert((tid, ak, c));
         }
     }
 }
@@ -340,7 +324,7 @@ pub(crate) fn tell_changed(tx: &mut Tx<'_>) -> Result<()> {
         return Ok(());
     }
     let state = |m: &super::Meta, ai: usize| (m.valid_at(ai), m.is_dropped(ai), m.stripped(ai), m.missing(ai));
-    let mut out: BTreeSet<_> = std::mem::take(&mut tx.core.work.listed.told).into_iter().collect();
+    let mut out: BTreeSet<_> = std::mem::take(&mut tx.core.work.named).into_iter().collect();
     // each changed commit's view (its last if gone) and whether it was held when the
     // transaction began
     let mut views: BTreeMap<CommitId, (Arc<super::View>, bool)> = BTreeMap::new();
@@ -505,13 +489,10 @@ impl Engine {
     /// Up to `n` places a listing walks on `aspects` past `from` in its direction, each once, in
     /// order: on a durable signal the honored versions' are not among them (`Indexes::originals`).
     pub fn places(&self, aspects: &[(Tid, Ak)], from: CommitFrom, n: usize) -> Vec<CommitPos> {
-        self.places_in(aspects, from, n, &|k| if super::edits::durable_signal(&k.1) { self.core.ix.originals.get(k) } else { self.core.ix.by_aspect.get(k) })
-    }
-
-    fn places_in<'a>(&'a self, aspects: &[(Tid, Ak)], from: CommitFrom, n: usize, of: &PlacesOf<'a>) -> Vec<CommitPos> {
+        let ix = &self.core.ix;
         let mut all: BTreeSet<(Ts, CommitId)> = BTreeSet::new();
         for k in aspects {
-            let Some(set) = of(k) else { continue };
+            let Some(set) = (if super::edits::durable_signal(&k.1) { ix.originals.get(k) } else { ix.by_aspect.get(k) }) else { continue };
             let it: Box<dyn Iterator<Item = &(Ts, CommitId)>> = match from {
                 CommitFrom::Newest => Box::new(set.iter().rev()),
                 CommitFrom::Oldest => Box::new(set.iter()),

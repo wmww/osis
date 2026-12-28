@@ -1,6 +1,6 @@
 //! What the running transaction has yet to settle (`Work`).
 
-use super::{Batched, listing::Listed};
+use super::Batched;
 use crate::retention::dating::Dating;
 use imbl::{OrdSet, Vector};
 use osis_base::{Ak, CommitId, Tid};
@@ -19,8 +19,9 @@ pub(crate) struct Work {
     /// The things whose blobs were counted (`State::reach`): a failure drops their counts, as
     /// they may have read blobs it held (`Core::forget_reach_since`).
     pub(crate) counted: Vector<Tid>,
-    /// What commit listeners are told of.
-    pub(crate) listed: Listed,
+    /// Parts reading otherwise by a change no meta shows (`Core::commits_named`): commit listeners
+    /// are told of them.
+    pub(crate) named: OrdSet<(Tid, Ak, CommitId)>,
     /// The bodies whose replaced-at may have moved.
     pub(crate) dating: Dating,
     /// Gone lists to write (`retention::persist_gone`).
@@ -51,9 +52,9 @@ impl Work {
     /// Whether anything but a count was noted since `m` (a read counts).
     #[cfg(debug_assertions)]
     pub(super) fn moved_since(&self, m: &Work) -> bool {
-        let Work { written, dirty, counted: _, listed, dating, gone, batched, own_wait, own_made, wrote_on, refold, fell } = self;
+        let Work { written, dirty, counted: _, named, dating, gone, batched, own_wait, own_made, wrote_on, refold, fell } = self;
         dating.moved_since(&m.dating)
-            || (written, dirty, listed, gone, batched) != (&m.written, &m.dirty, &m.listed, &m.gone, &m.batched)
+            || (written, dirty, named, gone, batched) != (&m.written, &m.dirty, &m.named, &m.gone, &m.batched)
             || (own_wait, own_made, wrote_on, refold, fell) != (&m.own_wait, &m.own_made, &m.wrote_on, &m.refold, &m.fell)
     }
 }
