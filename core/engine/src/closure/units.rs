@@ -37,7 +37,7 @@ impl State {
     /// The actors `t` names.
     pub(crate) fn names(&self, t: &Tid) -> BTreeSet<Tid> {
         let mut out = self.names_openly(t);
-        out.extend(self.actors_of(t));
+        out.extend(self.actors_claimed(t).filter(|f| f != t && !f.is_public()));
         out
     }
 
@@ -59,7 +59,7 @@ impl State {
     pub(crate) fn named_by(&self, m: &Tid) -> impl Iterator<Item = Tid> {
         let on = self.ix.held.named_on(*m).copied();
         let pending = self.ix.pend_by.get(m).into_iter().flatten().filter_map(|c| self.ix.pend_found.get(c)).flat_map(|f| f.on.iter().copied());
-        let all: BTreeSet<Tid> = on.chain(pending).chain(self.things_of(m)).filter(|t| self.brings_units(t)).collect();
+        let all: BTreeSet<Tid> = on.chain(pending).chain(self.claimed_by(m)).filter(|t| self.brings_units(t)).collect();
         all.into_iter().filter(|t| self.names(t).contains(m))
     }
 

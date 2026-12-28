@@ -183,7 +183,7 @@ pub(crate) fn make_actor(tx: &mut Tx<'_>, a: Tid, done: &mut Done) -> Result<Tid
     let fresh: Vec<(Role, ActorSecret)> = osis_keys::LEVELS.into_iter().map(|l| (l, ActorSecret::from_seed(&Secret32::random(&mut *tx.rng)))).collect();
     let [(_, admin), (_, write), (_, read)] = fresh.as_slice() else { return Err(Error::Misuse("levels")) };
     let set = KeySet { admin: admin.key().clone(), write: Some(write.key().clone()), read: Some(read.key().clone()) };
-    let record = crate::identity::actor_record(set, &mut *tx.rng);
+    let (record, opener) = crate::identity::actor_record(set, &a, &mut *tx.rng);
     let f = record.tid();
     crate::apply::atomic::learn_record(tx, record.clone())?;
     let mut ring = Ring::default();
@@ -199,7 +199,7 @@ pub(crate) fn make_actor(tx: &mut Tx<'_>, a: Tid, done: &mut Done) -> Result<Tid
     })?;
     super::seeds::keep_seeds(tx, &f, fresh.iter().map(|x| &x.1));
     let mut m = Mutation::new();
-    hide_in(tx, &mut m, &a, &ct::ACTOR, &BTreeSet::from([Weak(f)]))?;
+    hide_in(tx, &mut m, &a, &ct::ACTOR, &ct::ActorNames::from([(Weak(f), opener)]))?;
     hide_in(tx, &mut m, &a, &ct::SEEDS, &seeds)?;
     done.add(Engine::commit_tx(tx, m)?);
     super::seeds::open(tx, &a)?;

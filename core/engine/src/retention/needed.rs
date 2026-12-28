@@ -469,7 +469,7 @@ pub(crate) fn needs(j: &mut Judge<'_, '_>, t: &Tid) -> Result<Vec<(Tid, Need)>> 
     // closure holds those parts are on (spec/history.md §12: one the node fetches again): what
     // arrives there may reference it, and the commit stays whole for it
     let waiting = core.on_thing(t).flat_map(|c| core.ix.commits.get(&c).into_iter().flat_map(move |m| m.missing_parts().filter_map(move |ai| m.view.aspects.get(ai).map(|a| (a.tid, Need::Missing(c)))))).filter(|(x, _)| core.ix.closure.holds(x));
-    let named = core.ix.held.named_on(*t).copied().chain(core.things_of(t)).filter(|x| core.names(x).contains(t)).map(|x| (x, Need::Named));
+    let named = core.ix.held.named_on(*t).copied().chain(core.claimed_by(t)).filter(|x| core.names(x).contains(t)).map(|x| (x, Need::Named));
     let mut out: Vec<(Tid, Need)> = named.chain(pending).chain(waiting).collect();
     // a strong from a thing the node closure holds (a weak only points; one kept only
     // as a certificate needs nothing by what its state names)

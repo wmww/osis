@@ -28,7 +28,8 @@ use std::sync::Arc;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Part {
     pub thing: Tid,
-    pub actors: BTreeSet<Tid>,
+    /// The actors it names, each with what is to open its record's commitment to the thing.
+    pub actors: ct::ActorNames,
     /// Each seal of a seed, with the keys it is sealed to.
     pub seals: BTreeMap<SeedId, BTreeSet<ActorKeyId>>,
     /// The keys whose seeds it hands on as they are.
@@ -39,13 +40,12 @@ pub struct Part {
 
 impl Rec for Part {
     fn to(&self) -> Value {
-        Value::List(vec![self.thing.to(), self.actors.iter().map(|a| Weak(*a)).collect::<BTreeSet<_>>().to_value(), self.seals.to_value(), self.earlier.to(), self.causes.to()])
+        Value::List(vec![self.thing.to(), self.actors.to_value(), self.seals.to_value(), self.earlier.to(), self.causes.to()])
     }
     fn from(v: &Value) -> Option<Part> {
         let Value::List(x) = v else { return None };
         let [thing, actors, seals, earlier, causes] = x.as_slice() else { return None };
-        let actors: BTreeSet<Weak> = Codec::from_value(actors).ok()?;
-        Some(Part { thing: Rec::from(thing)?, actors: actors.into_iter().map(|a| a.0).collect(), seals: Codec::from_value(seals).ok()?, earlier: Rec::from(earlier)?, causes: Rec::from(causes)? })
+        Some(Part { thing: Rec::from(thing)?, actors: Codec::from_value(actors).ok()?, seals: Codec::from_value(seals).ok()?, earlier: Rec::from(earlier)?, causes: Rec::from(causes)? })
     }
 }
 
@@ -109,7 +109,21 @@ impl State {
     /// The actors of `a`, as its parts that count say (spec/actors.md §7): none where this node does not read it.
     pub(crate) fn actors_of(&self, a: &Tid) -> BTreeSet<Tid> {
         let by = self.ix.hidden.by().get(a).into_iter().flatten();
-        by.filter(|c| self.part_counts(c, a, "actor.0")).filter_map(|c| self.ix.hidden.get(c)).flat_map(|p| p.actors.iter().copied()).collect()
+        let named = by.filter(|c| self.part_counts(c, a, "actor.0")).filter_map(|c| self.ix.hidden.get(c));
+        let committed = |f: &Tid| match &self.created(f)?.origin {
+            osis_base::Origin::Actor { of, .. } => Some(of),
+            osis_base::Origin::MintedWith(_) => None,
+        };
+        named.flat_map(|p| osis_keys::actors_named(a, &p.actors, committed)).collect()
+    }
+
+    /// The actors that `a`'s hidden parts name, whether or not their records open to it: whose key units it waits for.
+    pub(crate) fn actors_claimed(&self, a: &Tid) -> impl Iterator<Item = Tid> {
+        self.ix.hidden.by().get(a).into_iter().flatten().filter_map(|c| self.ix.hidden.get(c)).flat_map(|p| p.actors.keys().map(|f| f.0))
+    }
+    /// The things whose hidden parts name `f`, whether or not its record opens to them.
+    pub(crate) fn claimed_by(&self, f: &Tid) -> impl Iterator<Item = Tid> {
+        self.ix.hidden.iter().filter(|(_, p)| p.actors.contains_key(&Weak(*f))).map(|(_, p)| p.thing)
     }
 
     /// The keys of actor `f` as this node goes by them; `None`: its record is not held.
@@ -180,7 +194,7 @@ impl State {
 
     /// The things behind `f` this node reads, with its actors.
     pub(crate) fn things_of(&self, f: &Tid) -> BTreeSet<Tid> {
-        let things: BTreeSet<Tid> = self.ix.hidden.iter().filter(|(_, p)| p.actors.contains(f)).map(|(_, p)| p.thing).collect();
+        let things: BTreeSet<Tid> = self.ix.hidden.iter().filter(|(_, p)| p.actors.contains_key(&Weak(*f))).map(|(_, p)| p.thing).collect();
         things.into_iter().filter(|a| self.actors_of(a).contains(f)).collect()
     }
 
@@ -341,8 +355,8 @@ pub(crate) fn open(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
                     if let Ok(s) = Seeds::from_value(&v) {
                         any |= take_seeds(tx, &c, a, &s);
                     }
-                } else if let Ok(actors) = <BTreeSet<Weak> as Codec>::from_value(&v) {
-                    any |= file(tx, &c, a, |p| p.actors.extend(actors.iter().map(|x| x.0)));
+                } else if let Ok(actors) = ct::ActorNames::from_value(&v) {
+                    any |= file(tx, &c, a, |p| p.actors.extend(actors));
                 }
             }
         }
@@ -351,7 +365,7 @@ pub(crate) fn open(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
 }
 
 fn file(tx: &mut Tx<'_>, c: &CommitId, a: &Tid, f: impl FnOnce(&mut Part)) -> bool {
-    let mut p = tx.core.ix.hidden.get(c).cloned().unwrap_or_else(|| Part { thing: *a, actors: BTreeSet::new(), seals: BTreeMap::new(), earlier: BTreeSet::new(), causes: BTreeSet::new() });
+    let mut p = tx.core.ix.hidden.get(c).cloned().unwrap_or_else(|| Part { thing: *a, actors: BTreeMap::new(), seals: BTreeMap::new(), earlier: BTreeSet::new(), causes: BTreeSet::new() });
     f(&mut p);
     tx.core.ix.hidden.put(Hidden(()), *c, p)
 }

@@ -16,7 +16,9 @@ impl Identity {
     /// The node of seed `seed`, its node root of creation nonce `nonce`.
     pub fn node(seed: Secret32, nonce: [u8; 32]) -> Identity {
         let key = ActorSecret::from_seed(&seed);
-        let record = CreationRecord::actor(KeySet::one(key.key().clone()), nonce);
+        // it is of no thing: bytes that open to none
+        let of = osis_base::hash::derive_key("osis node root of", seed.expose());
+        let record = CreationRecord::actor(KeySet::one(key.key().clone()), of, nonce);
         Identity { tid: record.tid(), key, record }
     }
 
@@ -54,7 +56,8 @@ pub fn thing_record(admin: Tid, expires: Option<u64>, rng: &mut dyn CryptoRng) -
     CreationRecord { expires, ..CreationRecord::with_admin(admin, nonce(rng)) }
 }
 
-/// A fresh actor's record, with its first keys.
-pub fn actor_record(keys: KeySet, rng: &mut dyn CryptoRng) -> CreationRecord {
-    CreationRecord::actor(keys, nonce(rng))
+/// The record of a fresh actor of `thing`, with its first keys, and what opens its commitment to it.
+pub fn actor_record(keys: KeySet, thing: &Tid, rng: &mut dyn CryptoRng) -> (CreationRecord, [u8; 32]) {
+    let opener = nonce(rng);
+    (CreationRecord::actor(keys, osis_crypto::actor_of(thing, &opener), nonce(rng)), opener)
 }
