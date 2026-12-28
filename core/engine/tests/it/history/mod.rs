@@ -81,7 +81,7 @@ pub enum Who {
     C,
 }
 
-/// Whom a role is given or taken from: a writer, or the thing so named, an actor.
+/// Whom a role is given or taken from: a writer, or the actor of the thing so named.
 #[derive(Clone, Debug)]
 pub enum Grantee {
     Writer(Who),
@@ -124,7 +124,7 @@ enum What {
     Write(Vec<Part>),
     /// The thing named holds a new one, so named, by a strong.
     Mint(Mint),
-    /// The thing becomes no actor, for good.
+    /// The thing's actor is closed.
     Unmake,
     /// Writes a strong to the thing so named, or removes it; when that write ends, ms after it.
     Strong(String, bool, Option<u64>),
@@ -161,7 +161,7 @@ enum What {
 #[derive(Clone, Debug)]
 struct Mint {
     name: String,
-    /// The thing named its mint admin; `None`: the node root of the node minting it.
+    /// The thing whose actor is its mint admin; `None`: the node root of the node minting it.
     admin: Option<String>,
     actor: bool,
 }
@@ -422,7 +422,7 @@ impl Who {
         self.step(What::Mint(Mint { name: t.into(), admin: Some(THING.into()), actor: false }))
     }
 
-    /// Ends thing `t`'s being an actor.
+    /// Closes the actor of thing `t`.
     pub fn unmakes(self, t: &str) -> Step {
         self.step(What::Unmake).on(t)
     }
@@ -720,6 +720,8 @@ impl Named {
 pub struct Played {
     made: Vec<Made>,
     things: BTreeMap<String, Tid>,
+    /// The actor of each thing that has one.
+    actors: BTreeMap<String, Tid>,
     people: BTreeMap<Who, Tid>,
     values: BTreeMap<String, Named>,
     /// The commits undoing another: what one writes back is a write of its own.
@@ -741,7 +743,7 @@ impl Played {
     fn grantee(&self, h: &Grantee) -> Tid {
         match h {
             Grantee::Writer(w) => self.people[w],
-            Grantee::Thing(t) => self.things[t],
+            Grantee::Thing(t) => self.actors[t],
         }
     }
 
@@ -759,11 +761,12 @@ impl Played {
 
 struct Stage {
     lp: Nodes,
-    thing: Tid,
+    /// The thing and its actor.
+    thing: [Tid; 2],
 }
 
 thread_local! {
-    static STAGE: std::cell::RefCell<std::mem::ManuallyDrop<Option<(Nodes, Tid)>>> = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
+    static STAGE: std::cell::RefCell<std::mem::ManuallyDrop<Option<(Nodes, [Tid; 2])>>> = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// The three writers and the reader before any history: built once per test thread.
@@ -776,21 +779,23 @@ fn stage() -> (Stage, Peer) {
     (Stage { lp, thing }, reader)
 }
 
-fn staged() -> (Nodes, Tid) {
+fn staged() -> (Nodes, [Tid; 2]) {
     let mut lp = Nodes::with(4, 1, small_leaves());
     let people: Vec<Tid> = lp.peers.iter().map(|p| p.engine.tid()).collect();
     let a = &mut lp.peers[0].engine;
     let mut m = Mutation::new();
-    let t = a.new_actor_in(&mut m, people[0]);
+    let t = a.new_thing(&mut m, people[0]);
     a.commit(m).unwrap();
     for (w, role) in [(1, Role::Write), (2, Role::Write), (3, Role::Read)] {
         a.grant(&t, people[w], &grant(role)).unwrap();
     }
+    let (f, _) = a.make_actor(&t).unwrap();
     let link = a.locator(&t, Vec::new()).unwrap();
-    let before = on(&mut lp.peers[0], &t);
+    let before: Vec<Package> = [f, t].iter().flat_map(|t| on(&mut lp.peers[0], t)).collect();
     for p in &mut lp.peers[1..] {
         p.engine.hold(Strong(t)).unwrap();
-        p.engine.follow_locator(&link).unwrap();
+        let n = p.engine.tid();
+        p.engine.follow_locator(&link, n).unwrap();
         for pack in &before {
             p.receive(pack).unwrap();
         }
@@ -801,7 +806,7 @@ fn staged() -> (Nodes, Tid) {
         p.engine.passes_in_flight(&BTreeSet::new()).unwrap();
     }
     lp.advance(1_000);
-    (lp, t)
+    (lp, [t, f])
 }
 
 /// Plays a history; a step refused or writing nothing fails the test.
@@ -825,7 +830,7 @@ pub fn play_allowing(steps: &[Step]) -> Played {
         apart: BTreeSet::new(),
         forged: BTreeMap::new(),
         lp,
-        p: Played { made: Vec::new(), things: [(THING.to_string(), thing)].into(), people, values: BTreeMap::new(), undos: BTreeSet::new(), revoke: None, now: T0, garbled: BTreeSet::new(), reader: reader.into(), writer: None.into(), refused: Vec::new() },
+        p: Played { made: Vec::new(), things: [(THING.to_string(), thing[0])].into(), actors: [(THING.to_string(), thing[1])].into(), people, values: BTreeMap::new(), undos: BTreeSet::new(), revoke: None, now: T0, garbled: BTreeSet::new(), reader: reader.into(), writer: None.into(), refused: Vec::new() },
     };
     for (i, x) in steps.iter().enumerate() {
         // a step on a write that was refused is refused with it
@@ -875,12 +880,20 @@ impl Run {
         let now = e.wall();
         Ok(match &x.what {
             What::Mint(Mint { name, admin, actor }) => {
-                let rec = e.thing_record(admin.as_ref().map_or(e.tid(), |a| self.p.things[a]), None);
+                let rec = e.thing_record(admin.as_ref().map_or(e.tid(), |a| self.p.actors[a]), None);
+                let made = rec.tid();
+                // held first: whoever may write there need not be whom it is made as
                 let mut m = Mutation::new();
-                let made = if *actor { m.create_actor(rec) } else { m.create(rec) };
                 m.op(t, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(made)) })?;
                 self.p.things.insert(name.clone(), made);
-                e.commit(m)?.is_some()
+                e.commit(m)?;
+                let mut m = Mutation::new();
+                m.create(rec);
+                let wrote = e.commit(m)?.is_some();
+                if *actor {
+                    self.p.actors.insert(name.clone(), e.make_actor(&made)?.0);
+                }
+                wrote
             }
             What::Strong(to, on, ends) => {
                 let to = Value::Strong(self.p.things[to]);
@@ -895,9 +908,9 @@ impl Run {
                 // no build here writes it: built by hand, in a session of its own, apart from the engine's
                 let ts = self.stamp(i);
                 let form = osis_commit::Form::Session([self.p.made.len() as u8; 16]);
-                let mut cb = osis_commit::CommitBuilder::new(osis_commit::Kind::Content, ts, self.p.people[&x.by], osis_commit::Path::default(), form);
+                let mut cb = osis_commit::CommitBuilder::new(osis_commit::Kind::Content, ts, form);
                 for p in parts {
-                    let mut w = self.hand_write(&cb, t, p, form.own_source(cb.author, CommitId([0; 32])), 1);
+                    let mut w = self.hand_write(&cb, x.by, t, p, form.own_source(self.p.people[&x.by], CommitId([0; 32])), 1);
                     w.expires = p.expires.flatten().map(|ms| now.0 + ms);
                     w.purge_by = p.purge_by.unwrap_or(PurgeBy::Writer);
                     let mark = s(p.name.as_deref().unwrap_or_default());
@@ -976,7 +989,7 @@ impl Run {
                 !done.is_empty()
             }
             What::Lower(who, role) => !e.lower(&t, &Lowering { actor: self.p.grantee(who).into(), new: Some(grant(*role)), retain: None })?.commits.is_empty(),
-            What::Unmake => !e.set_actor(&t, false)?.commits.is_empty(),
+            What::Unmake => !e.close_actor(&self.p.actors[&x.on])?.commits.is_empty(),
             What::Keep(entry) => {
                 let mut m = Mutation::new();
                 m.set(t, &ct::RETENTION, &RetentionSetting { default: Some(*entry), history_holds_targets: x.holds_targets, ..Default::default() })?;
@@ -1059,18 +1072,15 @@ impl Run {
             What::Repeat(v, part) => {
                 let (src, _, lo) = self.write_of(v, &ak(part.aspect));
                 let h = self.lp.peers[i].engine.header(&self.p.values[v].commit).unwrap();
-                let mut cb = osis_commit::CommitBuilder::new(osis_commit::Kind::Content, self.stamp(i), self.p.people[&x.by], osis_commit::Path::default(), h.form);
-                let w = self.hand_write(&cb, t, part, src, lo);
+                let mut cb = osis_commit::CommitBuilder::new(osis_commit::Kind::Content, self.stamp(i), h.form);
+                let w = self.hand_write(&cb, x.by, t, part, src, lo);
                 cb.aspects.push(w);
                 let bytes = sign(&mut self.lp.peers[i], cb).encode();
                 self.send(i, bytes)?
             }
             What::Vouch(v, of) => {
                 let against = of.as_ref().map_or_else(|| self.p.revoke.expect("a revoke"), |v| self.p.values[v].commit);
-                let mut m = Mutation::new();
-                m.op(t, &ct::VOUCHES, PathOp { path: vec![], op: Op::Add(Value::bytes(&against.0)) })?;
-                m.list(osis_engine::CommitList::new([self.p.values[v].commit]));
-                let made = e.commit_hostile(m)?;
+                let made = e.sign_words(&t, &[self.p.values[v].commit], &[against])?;
                 self.forged.extend(made.and_then(|c| Some((c, e.take_forged(&c)?))));
                 made.is_some()
             }
@@ -1103,10 +1113,10 @@ impl Run {
         })
     }
 
-    /// `part` on `t` as a delta of hand-built commit `cb`, under dots of `src` from counter `lo`.
-    fn hand_write(&self, cb: &osis_commit::CommitBuilder, t: Tid, part: &Part, src: osis_crdt::Source, lo: u64) -> osis_commit::AspectWrite {
+    /// `part` on `t` as a delta of `by`'s hand-built commit `cb`, under dots of `src` from counter `lo`.
+    fn hand_write(&self, cb: &osis_commit::CommitBuilder, by: Who, t: Tid, part: &Part, src: osis_crdt::Source, lo: u64) -> osis_commit::AspectWrite {
         let (fragment, hi) = copy_of(part, src, cb.ts, lo);
-        let delta = osis_crdt::encode_delta(&osis_crdt::Delta { nonce: [7; 16], fragment }, &osis_commit::writer_ctx(cb.form, cb.kind, cb.ts, cb.author, lo, hi), None).unwrap();
+        let delta = osis_crdt::encode_delta(&osis_crdt::Delta { nonce: [7; 16], fragment }, &osis_commit::writer_ctx(cb.form, cb.kind, cb.ts, self.p.people[&by], lo, hi), None).unwrap();
         let mut w = osis_commit::AspectWrite::new(t, ak(part.aspect), lo, hi, delta);
         w.purge_by = PurgeBy::Writer;
         w
@@ -1117,7 +1127,7 @@ impl Run {
         let n = &self.p.values[v];
         let h = self.lp.peers.iter().find_map(|p| p.engine.header(&n.commit)).unwrap();
         let x = h.aspects.iter().find(|x| x.ak == *a).expect("a false copy is on the aspect of the write");
-        (h.form.own_source(h.author, n.commit), h.ts, x.lo)
+        (h.form.own_source(h.author(), n.commit), h.ts, x.lo)
     }
 
     /// The stamp of a commit writer `i` hand-builds now.

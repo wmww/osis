@@ -278,9 +278,10 @@ impl Engine {
         Ok(self.core.closure.sync_rows.on.get(m).cloned().unwrap_or_default())
     }
 
-    /// The key units of the actors `t` names.
+    /// The key units of the actors `t` names to whoever holds its role entries. Those of its own actors (`actors_of`) are named to
+    /// who reads it alone: that they are its is no one else's to know.
     pub fn keys_of(&self, t: &Tid) -> Vec<Unit> {
-        self.judged(|st| st.names(t).into_iter().map(Unit::keys).collect())
+        self.judged(|st| st.names_openly(t).into_iter().map(Unit::keys).collect())
     }
 
     /// Whether this node syncs the key unit of `m`.

@@ -113,7 +113,7 @@ fn list(l: &[Link]) -> Vec<u8> {
 
 impl Forged {
     fn by(&self, p: &mut Peer, t: Tid) -> Package {
-        use osis_commit::{AspectWrite, CommitBuilder, Form, Kind, Path, writer_ctx};
+        use osis_commit::{AspectWrite, CommitBuilder, Form, Kind, writer_ctx};
         let (ts, author) = (Ts::make(p.engine.wall(), 0).unwrap(), p.engine.tid());
         let nonce = *p.engine.get_typed(&t, &ct::CREATED).unwrap().unwrap().nonce();
         let memory = ak(self.aspect).ephemeral();
@@ -131,7 +131,7 @@ impl Forged {
         delta.splice(at..at + list(&old).len(), list(&new));
         let mut w = AspectWrite::new(t, ak(self.aspect), 0, 0, delta);
         w.purge_by = osis_commit::retention::SNAPSHOT_PURGE_BY;
-        let mut cb = CommitBuilder::new(Kind::Snapshot, ts, author, Path::default(), Form::Commit);
+        let mut cb = CommitBuilder::new(Kind::Snapshot, ts, Form::Commit);
         cb.aspects.push(w);
         cb.ephemeral = memory.then_some(osis_commit::EphClass::Plain);
         let c = sign(p, cb);
@@ -375,7 +375,7 @@ fn an_ephemeral_commit_waits_for_its_pages_once_signed() {
     let pk = Forged { aspect: "t:emap+.0", ..HONEST }.by(&mut nodes[0], t);
     let e = &mut nodes[1].engine;
     let mut forged = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
-    forged.sigs = osis_commit::Sigs::signed(&pk.id, &osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([5; 32])), &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
+    forged.sigs = osis_commit::Sigs::signed(&pk.id, &osis_crypto::Signer::new(forged.header.author(), [osis_crypto::ActorSecret::from_seed(&osis_crypto::Secret32::from_bytes([5; 32]))]).unwrap(), forged.sigs.maker.clone(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
     assert_eq!(e.ingest_memory(&forged.encode()).unwrap_err().class(), ErrorClass::BadInput);
     assert!(!e.pends(&pk.id));
     assert_eq!(e.ingest_memory(&pk.bytes).unwrap(), osis_engine::Ingested::Pending(pk.id, Reason::WaitBlobs));

@@ -205,7 +205,7 @@ impl Played {
     }
 
     fn actor(&self, a: &osis_base::Tid) -> String {
-        a.thing().map_or_else(|| format!("{a:?}"), |t| self.name(&t))
+        self.actors.iter().find(|x| x.1 == a).map_or_else(|| self.name(a), |x| x.0.clone())
     }
 
     pub fn name(&self, t: &Tid) -> String {
@@ -348,7 +348,7 @@ impl<'a> Node<'a> {
                 n.peer.engine.grants(&h.things[THING]).get(&h.people[&A].into())?;
                 // what it reads by itself alone is no reader's to compare
                 let reads = |t: &Tid, who: Tid| n.peer.engine.grants(t).get(&who.into()).is_some_and(|g| g.role >= Role::Read);
-                if h.things.values().any(|t| *t != h.things[THING] && reads(t, h.people[&A]) && !reads(t, h.things[THING])) {
+                if h.things.values().any(|t| *t != h.things[THING] && reads(t, h.people[&A]) && !reads(t, h.actors[THING])) {
                     return None;
                 }
                 n.settle();
@@ -651,12 +651,12 @@ impl<'a> Node<'a> {
         // worked out anew
         e.sync_held_added(&mut None).unwrap();
         for t in self.of.things.values() {
-            for u in [osis_engine::sync::Unit::thing(*t), osis_engine::sync::Unit::kept(*t), osis_engine::sync::Unit::permissions(*t)] {
+            for u in [osis_engine::sync::Unit::thing(*t), osis_engine::sync::Unit::kept(*t), osis_engine::sync::Unit::keys(*t)] {
                 e.sync_held(&u).unwrap();
                 e.scope(&u).unwrap();
             }
             e.sync_unit(t).unwrap();
-            e.syncs_permissions(t);
+            e.syncs_keys(t);
         }
         e.wanted();
         e.check_closure();

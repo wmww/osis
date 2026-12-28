@@ -57,7 +57,7 @@ const ROWS: &[Row] = &[
     ("a lowering that says retain", 0, |p, who, t| lower(p, t, who[1], Some(grant(Role::Read)), Some(true)), |e| matches!(e, Error::Misuse(_))),
     ("the last admin goes", 0, |p, who, t| lower(p, t, who[0], None, None), |e| matches!(e, Error::LeavesNoAdmin(_))),
     ("the public is given write", 0, |p, _, t| p.engine.grant(&t, Tid::from_bytes([0; 24]), &grant(Role::Write)).map(drop), |e| matches!(e, Error::Misuse(_))),
-    ("a key actor without its keys", 0, |p, _, t| p.engine.grant(&t, Actor::Key(osis_base::KeyActorId([7; 32])), &grant(Role::Read)).map(drop), |e| matches!(e, Error::Misuse(_))),
+    ("an actor nothing is known of", 0, |p, _, t| p.engine.grant(&t, Tid::from_bytes([7; 24]), &grant(Role::Read)).map(drop), |e| matches!(e, Error::Misuse(_))),
     ("a grant without history to one who reads", 0, |p, who, t| p.engine.grant_with(&t, who[2], &grant(Role::Write), osis_engine::flows::grants::History::None).map(drop), |e| matches!(e, Error::Misuse(_))),
     ("a setting written in part", 0, |p, _, t| { let mut m = Mutation::new(); m.op(t, &ct::RETENTION, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(1)], op: osis_crdt::Op::Set(Value::Bool(true)) })?; p.commit(m).map(drop) }, |e| matches!(e, Error::Misuse(_))),
     ("a history of no time", 0, |p, _, t| retain(p, t, RetentionEntry { history: Some(History::AfterReplaced(0)), ..Default::default() }), |e| matches!(e, Error::Misuse(_))),

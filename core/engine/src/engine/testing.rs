@@ -312,6 +312,16 @@ impl Engine {
         self.commit_hostile(m)
     }
 
+    /// Signs a vouch on `t` naming `names` against `against`, as a hostile writer.
+    #[doc(hidden)]
+    pub fn sign_words(&mut self, t: &Tid, names: &[CommitId], against: &[CommitId]) -> Result<Option<CommitId>> {
+        let mut m = crate::Mutation::new();
+        m.set(*t, &osis_schema::core_types::VOUCHES, &self.wall())?;
+        m.list(osis_perm::CommitList::new(names.iter().copied()));
+        m.against = against.to_vec();
+        self.commit_hostile(m)
+    }
+
     /// The keys of `t` that can not be judged here yet (spec/keys.md §1 Frozen).
     #[doc(hidden)]
     pub fn frozen(&self, t: &Tid) -> BTreeSet<osis_base::KeyId> {

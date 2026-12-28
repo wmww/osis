@@ -145,6 +145,11 @@ impl State {
         self.node_actors().contains_key(own).then(|| self.signer(own, Role::Read)).flatten()
     }
 
+    /// `Engine::wanted_for`.
+    fn wanted_for(&self, t: &Tid) -> BTreeSet<Tid> {
+        self.ix.closure.named_by(t).flat_map(|x| self.grants_now(x).into_keys()).chain(self.followed.redeemed_as(t)).collect()
+    }
+
     /// Whom this node shows `peer`.
     fn meets_as_now(&self, peer: &Tid) -> BTreeSet<Tid> {
         let own = self.node_actors();
@@ -152,7 +157,13 @@ impl State {
             return BTreeSet::new();
         }
         let on = self.ix.held.named_on(*peer).filter(|t| self.read_role(t, peer).is_some());
-        let may: BTreeSet<Tid> = on.flat_map(|t| own.keys().filter(|a| *a != peer && self.read_role(t, a).is_some()).copied().collect::<Vec<_>>()).collect();
+        // as one on it, or, where the public's grant alone gives it to this node, as whom it wants it
+        let of = |t: &Tid| {
+            let named: Vec<Tid> = own.keys().filter(|a| self.read_role(t, a).is_some()).copied().collect();
+            let public = named.is_empty() && self.read_role(t, &Tid::PUBLIC).is_some();
+            named.into_iter().chain(public.then(|| self.wanted_for(t)).into_iter().flatten().filter(|a| own.contains_key(a)))
+        };
+        let may: BTreeSet<Tid> = on.flat_map(|t| of(t).collect::<Vec<_>>()).collect();
         let joins: BTreeMap<Tid, BTreeSet<Tid>> = may.iter().filter(|a| self.shows_now(a).is_some()).map(|a| (*a, self.sides(a, peer).into_iter().next().into_iter().flat_map(|s| s.into_keys()).collect())).collect();
         // of several that join each other's side, the least
         let within = |a: &Tid| joins.iter().any(|(b, s)| b != a && s.contains(a) && !(a < b && joins.get(a).is_some_and(|s| s.contains(b))));
@@ -198,7 +209,7 @@ impl Engine {
     }
 
     /// Whom this node shows a peer that showed `peer` (spec/sync-opens.md §2 Whom to show): each of its actors with a role on
-    /// a thing `peer` has one on, but those that join the side of another.
+    /// a thing `peer` has one on, or that wants one the public's grant alone gives this node, but those that join the side of another.
     pub fn meets_as(&self, peer: &Tid) -> BTreeSet<Tid> {
         self.judged(|st| st.meets_as_now(peer))
     }
@@ -215,7 +226,7 @@ impl Engine {
     /// Whom this node wants `t` as (spec/sync-opens.md §4 Of a side): the actors with a role on a thing it reads that names
     /// `t` by a strong, and whom it redeems `t` as.
     pub fn wanted_for(&self, t: &Tid) -> BTreeSet<Tid> {
-        self.judged(|st| st.ix.closure.named_by(t).flat_map(|x| st.grants_now(x).into_keys()).chain(st.followed.redeemed_as(t)).collect())
+        self.judged(|st| st.wanted_for(t))
     }
 
     // ---- a peer ----
@@ -229,12 +240,9 @@ impl Engine {
     }
 
     /// Whether what `by` signs now stands at `level` (spec/sync-opens.md §2 Proof): its keys pass every current set of its
-    /// actor here; for `on`, kept in a blind store, one on whatever line.
-    pub fn current(&self, by: &SignedBy, level: Role, on: Option<&Tid>) -> bool {
-        self.judged(|st| match on.is_some_and(|t| st.read_as(t) == Side::May) {
-            true => st.signs_any(by, level, by.keys()),
-            false => st.signs_every(by, level, false),
-        })
+    /// actor that this node goes by; where `any`, as for a thing kept in a blind store, one on whatever line.
+    pub fn current(&self, by: &SignedBy, level: Role, any: bool) -> bool {
+        self.judged(|st| if any { st.signs_any(by, level, by.keys()) } else { st.signs_every(by, level, false) })
     }
 
     /// The actors `t` is served to, each with its role: read against a side of `common`.
