@@ -87,7 +87,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
             if !commits.is_empty() {
                 any |= open(tx, &t, &commits)?;
             } else {
-                any |= open_behind(tx, &t)?;
+                any |= open_behind(tx, &t, false)?;
             }
         }
     }
@@ -104,23 +104,27 @@ fn parts(tx: &mut Tx<'_>, id: &CommitId, t: &Tid) -> Result<Option<(Keys, Secret
 }
 
 /// Opens what `t` hides of its actors, and what that lets be opened: what their successions tell and who made what they wrote; of an
-/// actor `t` the latter alone.
-fn open_behind(tx: &mut Tx<'_>, t: &Tid) -> Result<bool> {
+/// actor `t`, of the things behind it too. `new`: a key of `t` came.
+fn open_behind(tx: &mut Tx<'_>, t: &Tid, new: bool) -> Result<bool> {
     if tx.core.is_actor(t) {
-        return super::seeds::open_told_of(tx, t);
+        let mut any = super::seeds::open_told_of(tx, t)?;
+        for a in tx.core.things_of(t) {
+            any |= open_behind(tx, &a, any)?;
+        }
+        return Ok(any);
     }
-    let any = super::seeds::open(tx, t)?;
+    let any = super::seeds::open(tx, t)? || new;
     let mut more = false;
     for f in tx.core.actors_of(t) {
         more |= super::seeds::open_told_of(tx, &f)?;
-        more |= super::seeds::open_makers(tx, &f)?;
         if any {
+            more |= super::seeds::open_makers(tx, &f)?;
             // what is sealed to it may open now
             let on: Vec<Tid> = tx.core.ix.held.named_on(f).copied().collect();
-            on.into_iter().for_each(|x| tx.core.duties.opens.want(x));
+            on.into_iter().for_each(|x| tx.core.duties.open(x));
         }
     }
-    Ok(any || more)
+    Ok(any && !new || more)
 }
 
 fn open(tx: &mut Tx<'_>, t: &Tid, commits: &[CommitId]) -> Result<bool> {
@@ -137,7 +141,7 @@ fn open(tx: &mut Tx<'_>, t: &Tid, commits: &[CommitId]) -> Result<bool> {
         tx.core.ix.found.put(Founds(()), c, f);
     }
     let new = hold(tx, t, &ring);
-    Ok(new | open_behind(tx, t)?)
+    Ok(new | open_behind(tx, t, new)?)
 }
 
 /// Keeps what `ring` holds of `t` that this node does not: whether there was any.

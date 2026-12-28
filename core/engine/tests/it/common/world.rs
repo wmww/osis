@@ -34,6 +34,15 @@ impl World {
         }
     }
 
+    /// What each node says of A and F (for debugging).
+    pub fn dbg(&mut self) {
+        for i in 0..self.nodes.len() {
+            let (a, f) = (self.is("A"), self.is("F"));
+            let e = &mut self.nodes[i].engine;
+            eprintln!("DBG {i} {:?} {:?} {}\n{}\n{}", e.grantable(&f), e.actors_of(&a), e.why_role(&a), e.why_kept(&a), e.why_kept(&f));
+        }
+    }
+
     pub fn tick(&self) {
         self.nodes.iter().for_each(|p| p.clock.advance(1_000));
     }
@@ -62,8 +71,11 @@ impl World {
 
     pub fn grants(&mut self, by: usize, on: &str, to: &str, role: Role) {
         let (t, a) = (self.is(on), self.is(to));
+        // what is shown is kept while a pass is under way
+        let pass = self.nodes[by].engine.open_pass();
         self.show(by, a);
         self.nodes[by].engine.grant(&t, a, &grant(role)).unwrap();
+        self.nodes[by].engine.close_pass(pass).unwrap();
         self.tick();
     }
 
@@ -71,6 +83,9 @@ impl World {
     pub fn show(&mut self, to: usize, a: Tid) {
         for from in (0..self.nodes.len()).filter(|n| *n != to) {
             if !self.nodes[to].engine.grantable(&a) && self.nodes[from].engine.grantable(&a) {
+                // a record nothing names yet is learned by who asked for it
+                let record = self.nodes[from].engine.core.created(&a).unwrap().clone();
+                self.nodes[to].engine.learn_records(vec![record]).unwrap();
                 self.serve(from, to, &Unit::keys(a));
             }
         }
@@ -88,6 +103,10 @@ impl World {
         let mut m = Mutation::new();
         m.set(self.is(on), &REG, &s(v)).unwrap();
         let r = self.nodes[by].engine.commit(m).map(Option::unwrap);
+        if r.is_err() {
+            let t = self.is(on);
+            eprintln!("DBG {r:?} {}", self.nodes[by].engine.why_role(&t));
+        }
         self.tick();
         r
     }
@@ -112,7 +131,7 @@ impl World {
         // in one connection a side is one actor: here `to` tries each it has
         let sides: Vec<_> = b.names().iter().flat_map(|(peer, _)| a.names().into_iter().map(|(own, _)| a.common(&own, peer)).collect::<Vec<_>>()).collect();
         let mut out: Vec<Unit> = all.iter().filter(|t| a.syncs_keys(t) && b.syncs_keys(t)).map(|t| Unit::keys(*t)).collect();
-        for t in all.iter().filter(|t| a.closure_holds(t) && b.closure_holds(t)) {
+        for t in all.iter().filter(|t| a.closure_holds(t)) {
             let served = a.served(t);
             match sides.iter().filter_map(|x| role_in(&x.1, &served)).max() {
                 Some(Role::Sync) => out.push(Unit::kept(*t)),

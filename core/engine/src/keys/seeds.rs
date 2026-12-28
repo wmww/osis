@@ -419,14 +419,25 @@ pub(crate) fn open_makers(tx: &mut Tx<'_>, f: &Tid) -> Result<bool> {
     let new: Vec<CommitId> = tx.core.ix.commits.iter().filter(|(c, m)| m.view.by.actor == *f && m.header.maker.is_some() && tx.core.ix.makers.get(c).is_none()).map(|(c, _)| *c).collect();
     let mut any = false;
     for c in new {
-        let Some(b) = tx.get_commit(&c)? else { continue };
-        let Some(h) = tx.core.ix.commits.get(&c).map(|m| m.header.clone()) else { continue };
+        any |= open_maker(tx, &c)?;
+    }
+    Ok(any)
+}
+
+/// Opens who made held commit `c`, where this node is behind its author.
+pub(crate) fn open_maker(tx: &mut Tx<'_>, c: &CommitId) -> Result<bool> {
+    let c = *c;
+    let says = tx.core.ix.commits.get(&c).is_some_and(|m| m.header.maker.is_some() && !tx.core.things_of(&m.view.by.actor).is_empty());
+    let mut any = false;
+    if says {
+        let Some(b) = tx.get_commit(&c)? else { return Ok(false) };
+        let Some(h) = tx.core.ix.commits.get(&c).map(|m| m.header.clone()) else { return Ok(false) };
         if let Some(m) = maker(&tx.core.st, &h, &b.sigs) {
             any |= tx.core.ix.makers.put(Makers(()), c, m);
             tx.core.ix.held.touch_commit(c);
+            tx.core.update_perm();
         }
     }
-    tx.core.update_perm();
     Ok(any)
 }
 

@@ -250,8 +250,8 @@ pub(crate) fn taken(core: &State, h: &Header, id: &CommitId, parts: &[(usize, De
     }
     core.perm().on(&t);
     let judged = core.perm().keys(&h.by.actor).takes(&c);
-    // a succession is judged by its keys alone
-    if h.aspects.iter().any(|a| a.ak.as_str() == "succession.0") { Ok(()) } else { judged }
+    // a succession is judged by its keys alone, a record by its hash
+    if h.aspects.iter().any(|a| a.ak.as_str() == "succession.0") || h.purge.is_empty() && h.aspects.iter().all(|a| a.ak.as_str() == "created.0") { Ok(()) } else { judged }
 }
 
 /// Notes what the parts of role commit `id` read whole say of keys and of being an actor (`keys::note`), the commit held or
@@ -266,7 +266,7 @@ pub(crate) fn note_said(core: &mut Core, h: &Header, id: &CommitId, parts: &[(us
 /// `note_said` of a commit held: its reading moves with it, the caller giving it to the walk.
 pub(crate) fn note_role_parts(core: &mut Core, h: &Header, id: &CommitId, parts: &[(usize, Decoded)]) {
     if let Some(t) = note_said(core, h, id, parts) {
-        core.duties.opens.want(t);
+        core.duties.open(t);
         core.ix.held.touch_commit(*id);
     }
 }

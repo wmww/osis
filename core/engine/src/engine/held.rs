@@ -574,6 +574,8 @@ impl Perms {
     /// without a touch.
     #[cfg(debug_assertions)]
     pub(crate) fn behind(&self, commits: impl Iterator<Item = (osis_perm::Commit, Vec<WriteId>)>) -> Option<CommitId> {
-        commits.filter(|(c, by)| !self.of.reads(c, by)).map(|x| x.0.id).next()
+        // (one with a grant write or a word perm never says it reads so)
+        let told = |c: &osis_perm::Commit| c.word.is_none() && !c.parts.iter().any(|p| matches!(p.kind, osis_perm::PartKind::Grant(_)));
+        commits.filter(|(c, by)| told(c) && !self.of.reads(c, by)).map(|x| x.0.id).next()
     }
 }

@@ -55,6 +55,11 @@ impl Duties {
     pub(crate) fn opens() -> Effects<Tid, Vec<CommitId>> {
         Effects::new("keys: may open")
     }
+    /// What `t` hides may open: asked anew, though it was followed already.
+    pub(crate) fn open(&mut self, t: Tid) {
+        self.opens.unwant(&t);
+        self.opens.want(t);
+    }
     /// What is owed of each thing's keys, as last judged (tests).
     pub(crate) fn standing(&self) -> Vec<(String, String)> {
         self.owed.as_ref().map(Verdicts::standing).unwrap_or_default()

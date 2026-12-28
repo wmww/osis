@@ -818,8 +818,8 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     }
     // a node writes only what it holds (spec/sync-set.md §2 Writing, Minting a thing): every thing
     // the commit makes, and every thing it writes not held as it writes, must be held at the
-    // transaction's end
-    let unheld: Vec<Tid> = m.creates.iter().filter(|(_, r)| r.keys().is_none()).map(|x| *x.0).chain(m.aspects.keys().map(|k| k.0).filter(|t| !tx.core.ix.closure.holds(t))).collect();
+    // transaction's end; but an actor, whose key unit is had by who names it
+    let unheld: Vec<Tid> = m.creates.iter().filter(|(_, r)| r.keys().is_none()).map(|x| *x.0).chain(m.aspects.keys().map(|k| k.0).filter(|t| !tx.core.ix.closure.holds(t) && !tx.core.is_actor(t))).collect();
     tx.core.work.wrote_on.extend(unheld);
     for (&t, rec) in &m.creates {
         let e = m.aspects.entry((t, Ak::new(CREATED.ak()).map_err(|_| Error::Misuse("ak"))?)).or_default();
