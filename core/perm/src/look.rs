@@ -67,7 +67,7 @@ impl<'a> Look<'a> {
 
     /// What `grant` gives, and lets grant, in the end.
     pub fn last_role(&self, grant: &(Tid, Tid)) -> (Lvl, Lvl) {
-        let most = |need: fn(Role) -> Need| [Role::Admin, Role::Write, Role::Read].into_iter().find(|&r| self.e(grant).is_some_and(|e| self.r.has(self.p, self, e, need(r), END)));
+        let most = |need: fn(Role) -> Need| [Role::Admin, Role::Write, Role::Read, Role::Sync].into_iter().find(|&r| self.e(grant).is_some_and(|e| self.r.has(self.p, self, e, need(r), END)));
         (most(Need::Role), most(Need::Lets))
     }
 

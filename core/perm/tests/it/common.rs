@@ -1,0 +1,170 @@
+//! A model's world as osis-perm takes it, and what the two say of it.
+
+use osis_base::{ActorKeyId, CommitId, Role, Tid, Ts};
+use osis_perm::{Commit, CommitList, Content, Delta, DeltaClass, Gives, Grant, GrantWrite, Keys, Moves, Part, PartKind, Perm, Side, Succession, Verdict, Word, WriteId};
+use roles_model::model::{self as m, Id, Kind, Model, Piece, View, World};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub fn tid(a: m::Tid) -> Tid {
+    let mut b = [0; 24];
+    b[..4].copy_from_slice(&a.to_be_bytes());
+    Tid::from_bytes(b)
+}
+
+pub fn cid(c: Id) -> CommitId {
+    let mut b = [0; 32];
+    b[..8].copy_from_slice(&(c as u64 + 1).to_be_bytes());
+    CommitId(b)
+}
+
+pub fn uncid(c: &CommitId) -> Id {
+    u64::from_be_bytes(c.0[..8].try_into().unwrap()) as usize - 1
+}
+
+pub fn key(k: m::KeyId) -> ActorKeyId {
+    let mut b = [0; 32];
+    b[..4].copy_from_slice(&k.to_be_bytes());
+    ActorKeyId(b)
+}
+
+pub fn keys(k: &m::Keys) -> Keys {
+    Keys { admin: k.0.map(key), write: key(k.1), read: key(k.2) }
+}
+
+pub fn ms(t: u64) -> Ts {
+    Ts::make(osis_base::Time(t), 0).unwrap()
+}
+
+pub fn role(r: roles_model::Role) -> Option<Role> {
+    match r {
+        roles_model::Role::None => None,
+        roles_model::Role::Sync => Some(Role::Sync),
+        roles_model::Role::Read => Some(Role::Read),
+        roles_model::Role::Write => Some(Role::Write),
+        roles_model::Role::Admin => Some(Role::Admin),
+    }
+}
+
+pub fn list<'a>(s: impl IntoIterator<Item = &'a Id>) -> CommitList {
+    CommitList::new(s.into_iter().map(|&c| cid(c)))
+}
+
+/// Commit `c` of `w`, received at `at`.
+pub fn commit(w: &World, c: Id, at: u64) -> Result<Commit, Succession> {
+    let x = &w.commits[c];
+    let signed: Vec<ActorKeyId> = x.keys.iter().map(|&k| key(k)).collect();
+    match &x.kind {
+        Kind::Next(k) => Err(Succession { id: cid(c), actor: tid(x.author), ts: ms(x.ts), received: at, signed, gives: k.as_ref().map_or(Gives::Nothing, |k| Gives::Keys(keys(k))), maker: None }),
+        Kind::On { on, parts, names, against } => {
+            let of = |p: &Piece| {
+                let kind = match p {
+                    Piece::Grant { actor, role: r, flag, list: l } => PartKind::Grant(GrantWrite { actor: tid(*actor), value: role(*r).map(|role| Grant { role, may_grant: *flag, floor: None }), list: l.as_ref().map(list) }),
+                    Piece::Content { needs } => PartKind::Delta(delta(role(*needs).unwrap(), DeltaClass::Plain)),
+                    Piece::Purge => PartKind::Delta(delta(Role::Write, DeltaClass::Purge { destroy: false })),
+                };
+                Part { on: tid(*on), kind }
+            };
+            let word = (!against.is_empty()).then(|| Word { on: tid(*on), names: list(names), against: against.iter().map(|&a| cid(a)).collect() });
+            Ok(Commit { id: cid(c), ts: ms(x.ts), received: at, author: tid(x.author), signed, word, parts: parts.iter().map(of).collect() })
+        }
+    }
+}
+
+pub fn delta(needs: Role, class: DeltaClass) -> Delta {
+    Delta { aspect: osis_base::Ak::new("doc.0").unwrap(), needs, class }
+}
+
+/// A node that holds the records of `w`.
+pub fn start(w: &World) -> Perm {
+    let mut p = Perm::default();
+    let actors: Vec<(Tid, Option<Keys>)> = w.actors.iter().map(|(a, k)| (tid(*a), Some(keys(k)))).collect();
+    let records: Vec<(Tid, Option<Tid>)> = w.things.iter().map(|(t, a)| (tid(*t), Some(tid(*a)))).chain(w.actors.keys().map(|a| (tid(*a), Some(tid(*a))))).collect();
+    p.sync(&Moves { records: &records, actors: &actors, ..Moves::default() }, &BTreeMap::new());
+    p
+}
+
+/// `came` of `w`, each with when it came, and `gone`.
+pub fn give(p: &mut Perm, w: &World, came: &[(Id, u64)], gone: &[Id]) -> osis_perm::Changed {
+    let (mut commits, mut successions) = (vec![], vec![]);
+    for &(c, at) in came {
+        match commit(w, c, at) {
+            Ok(c) => commits.push(c),
+            Err(s) => successions.push(s),
+        }
+    }
+    let gone: Vec<CommitId> = gone.iter().map(|&c| cid(c)).collect();
+    p.sync(&Moves { gone: &gone, commits: &commits, successions: &successions, ..Moves::default() }, &BTreeMap::new())
+}
+
+pub fn part(x: &WriteId) -> (Id, usize) {
+    (uncid(&x.0), x.1 as usize)
+}
+
+fn verdicts(p: &Perm, open: bool) -> m::Verdicts {
+    let of = |v: Option<Verdict>| v.map(|v| (v == Verdict::Stands, v == Verdict::Open));
+    p.verdicts(open).iter().map(|(id, v)| (part(id), v.map(of))).collect()
+}
+
+pub fn trust(p: &Perm) -> BTreeSet<(Id, usize)> {
+    p.trust().iter().map(part).collect()
+}
+
+/// Where `p` reads otherwise than the model does `v`.
+pub fn compare(w: &World, v: &View, p: &Perm) -> Option<String> {
+    let model = Model::new(w, v);
+    for open in [true, false] {
+        // (an act that only says whether an admin's word would stand is the model's own)
+        let mut a = model.verdicts(open);
+        a.iter_mut().for_each(|(x, v)| if !w.takes(*x) { v[1] = None });
+        let b = verdicts(p, open);
+        if a != b {
+            let d: Vec<_> = a.keys().chain(b.keys()).collect::<BTreeSet<_>>().into_iter().filter(|k| a.get(k) != b.get(k)).map(|k| (k, a.get(k), b.get(k))).collect();
+            return Some(format!("open {open}: (part, the model, perm) {d:?}"));
+        }
+    }
+    for ((c, k), (roles, mine)) in model.contents() {
+        let id = WriteId(cid(c), k as u32);
+        let has = |r| roles.contains(&r);
+        let ok = match &w.parts(c)[k] {
+            Piece::Purge => p.request_roles(&id).map(|r| (r.admin, r.write)) == Some((has(roles_model::Role::Admin), has(roles_model::Role::Write))),
+            Piece::Content { needs } => p.content(&id) == Some(if has(*needs) { Content::Valid } else if !mine { Content::Hidden } else { Content::Invalid }),
+            Piece::Grant { .. } => true,
+        };
+        if !ok {
+            return Some(format!("content ({c}, {k}): the model {roles:?}, its author's {mine}; perm {:?} {:?}", p.content(&id), p.request_roles(&id)));
+        }
+    }
+    let forks: BTreeSet<BTreeSet<(Id, usize)>> = p.open_forks().iter().map(|f| f.iter().map(part).collect()).collect();
+    if forks != model.forks() {
+        return Some(format!("forks: the model {:?}, perm {forks:?}", model.forks()));
+    }
+    let keys: BTreeSet<m::Set> = p.forks().keys.iter().map(|f| f.rivals.iter().map(uncid).collect()).collect();
+    if keys != model.key_forks() {
+        return Some(format!("forks of keys: the model {:?}, perm {keys:?}", model.key_forks()));
+    }
+    let hidden: m::Set = p.hidden().iter().map(uncid).collect();
+    if hidden != model.hidden() {
+        return Some(format!("hidden: the model {:?}, perm {hidden:?}", model.hidden()));
+    }
+    let matters: BTreeSet<Tid> = p.matters().into_keys().collect();
+    let theirs: BTreeSet<Tid> = model.matters().into_iter().map(tid).collect();
+    if matters != theirs {
+        return Some(format!("matters: the model {theirs:?}, perm {matters:?}"));
+    }
+    let gs: Vec<m::Grant> = w.things.keys().flat_map(|&t| w.actors.keys().map(move |&a| (a, t))).collect();
+    let mut sides = model.sides(&gs);
+    if let Some(v) = model.shown() {
+        for (g, x) in Model::new(w, &v).sides(&gs) {
+            let at = sides.get_mut(&g).unwrap();
+            *at = (at.0 && x.0, at.1 || x.1);
+        }
+    }
+    for ((g, r), x) in sides {
+        let of = |side| p.gives(&tid(g.0), &tid(g.1), role(r).unwrap(), None, side);
+        let y = (of(Side::Surely), of(Side::May));
+        if x != y {
+            return Some(format!("{g:?} gives {r:?} on every side, on some: the model {x:?}, perm {y:?}"));
+        }
+    }
+    None
+}

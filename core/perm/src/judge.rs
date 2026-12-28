@@ -622,7 +622,7 @@ impl Reading {
         let (k, s, against) = (it.key.first(), Read(s, may), Read(s, !may));
         let (e, need) = p.need(a);
         self.mine(p, &s, slot(a), it.level(a)) && self.has(p, &s, e, need, k) && !self.struck(p, &s, it, e, need)
-            && (a != giving(slot(a)) || !it.by_flag() || s.helps(taking(slot(a))) || !self.has(p, &against, it.e, Need::Role(Role::Read), k))
+            && (a != giving(slot(a)) || !it.by_flag() || s.helps(taking(slot(a))) || !self.has(p, &against, it.e, Need::Role(Role::Sync), k))
     }
 
     /// `a`'s verdict by its reasons, each act of rank `below` or more read as open.
@@ -669,7 +669,7 @@ impl Reading {
         let it = p.it(slot(a));
         let word = self.verdict(taking(slot(a)));
         if a == giving(slot(a)) && it.by_flag() && word != Verdict::Stands {
-            let (read, k) = (Need::Role(Role::Read), it.key.first());
+            let (read, k) = (Need::Role(Role::Sync), it.key.first());
             if self.has(p, &s.may(), it.e, read, k) {
                 out.insert(taking(slot(a)));
                 if !self.has(p, &s.sure(), it.e, read, k) {
@@ -785,7 +785,7 @@ impl Reading {
             let settled = |x: Act| self.settled(x);
             let leaves = |x: Act| self.settled(x).unwrap_or_else(|| self.standing(p, x, &left, &Where { fixed: &settled, strikes: &mine, gives: None, heeds: None, other: Some(&sure) }));
             let beside = By { helps: &leaves, strikes: &mine, heeds: None, other: Some(&sure), told: Told::default() };
-            let gives = |a: Act| self.has(p, &beside, p.it(slot(a)).e, Need::Role(Role::Read), p.it(slot(a)).key.first());
+            let gives = |a: Act| self.has(p, &beside, p.it(slot(a)).e, Need::Role(Role::Sync), p.it(slot(a)).key.first());
             let fixed = |x: Act| self.settled(x).or_else(|| (!ground(x)).then_some(false));
             let keep: Vec<Act> = set.iter().copied().filter(|&a| self.standing(p, a, &held, &Where { fixed: &fixed, strikes: &leaves, gives: Some(&gives), heeds: Some(&heeds), other: Some(&beside) })).collect();
             if keep.len() == set.len() {
@@ -1009,7 +1009,7 @@ impl Reading {
         let (up, may) = (self.up(), self.may());
         let s = Two::new(&up, &may, false, &[]);
         let sure = s.sure();
-        let gives = |a: Act| self.has(p, &sure, p.it(slot(a)).e, Need::Role(Role::Read), p.it(slot(a)).key.first());
+        let gives = |a: Act| self.has(p, &sure, p.it(slot(a)).e, Need::Role(Role::Sync), p.it(slot(a)).key.first());
         let known = Known::default();
         for &a in of.iter().filter(|a| self.open.contains(*a)) {
             self.standing(p, a, &known, &Where { fixed: &|a| self.settled(a), strikes: &up, gives: Some(&gives), heeds: None, other: Some(&sure) });

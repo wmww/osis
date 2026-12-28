@@ -1,0 +1,5 @@
+//! osis-perm against the reference model (roles-model) and by hand.
+#![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+
+mod common;
+mod live;
