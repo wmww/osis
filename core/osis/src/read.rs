@@ -65,15 +65,26 @@ impl Stamp {
     }
 }
 
-fn stamp(e: &Engine, c: osis_engine::Creation) -> Stamp {
-    Stamp::new(CommitId(c.commit), c.node, behind(e, &c.commit), c.ts, c.received)
+fn stamp(e: &Engine, c: osis_engine::Creation, acting: Option<Tid>) -> Stamp {
+    Stamp::new(CommitId(c.commit), c.node, behind(e, &c.commit, acting), c.ts, c.received)
 }
 
-/// Who wrote commit `c` as its author, a step in at a time, as far as this node opened it (`Stamp::behind`).
-pub(crate) fn behind(e: &Engine, c: &osis_base::CommitId) -> Vec<Tid> {
+/// Who wrote commit `c` as its author, a step in at a time, as far as this node opened it (`Stamp::behind`), and where
+/// `acting`, as that one may see: a step is seen by who reads the thing it is a role on.
+pub(crate) fn behind(e: &Engine, c: &osis_base::CommitId, acting: Option<Tid>) -> Vec<Tid> {
     let first = e.core.ix.makers.get(c);
     // (the public stands for one whose signature is false)
-    std::iter::successors(first, |m| m.inner.as_deref()).map(|m| m.actor).take_while(|a| !a.is_public()).collect()
+    let steps = std::iter::successors(first, |m| m.inner.as_deref()).take_while(|m| !m.actor.is_public());
+    steps.take_while(|m| acting.is_none_or(|a| e.readable_by(&a, &m.thing))).map(|m| m.actor).collect()
+}
+
+/// Whether `who`, this node or a client of it, made commit `c` of `author`, as whichever actor. What a client made is not
+/// the node's.
+pub(crate) fn made_by(e: &Engine, c: &osis_base::CommitId, author: Tid, who: Tid) -> bool {
+    let mut all = behind(e, c, None);
+    all.insert(0, author);
+    let clients = || e.get_typed(&e.tid(), &osis_schema::core_types::CLIENTS).ok().flatten().unwrap_or_default();
+    all.contains(&who) && (who != e.tid() || all.len() < 2 || !clients().keys().any(|k| all.contains(&k.0)))
 }
 
 /// The grants on a thing, by actor.
@@ -412,7 +423,7 @@ impl Reader<'_> {
         if self.hidden(tid) || self.e.destroyed(&tid) {
             return Ok(None);
         }
-        Ok(self.e.creation(&tid).map(|c| stamp(self.e, c)))
+        Ok(self.e.creation(&tid).map(|c| stamp(self.e, c, self.acting)))
     }
 
     /// `ReadOnly::changed`: of the held commits writing its aspects (not `created.0`, role or ephemeral
@@ -422,7 +433,7 @@ impl Reader<'_> {
         if self.hidden(tid) || self.e.destroyed(&tid) {
             return Ok(None);
         }
-        Ok(self.e.changed(&tid).map(|c| stamp(self.e, c)))
+        Ok(self.e.changed(&tid).map(|c| stamp(self.e, c, self.acting)))
     }
 }
 

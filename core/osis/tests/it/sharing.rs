@@ -209,7 +209,7 @@ fn minting_under_a_thing_rotates_it_not() {
     alice.grant(g, bob.author(), Role::Read, Default::default()).unwrap();
     let roles = |db: &osis::Osis| db.engine(|e| e.commit_ids()).into_iter().filter(|id| db.engine(|e| e.header(id)).is_some_and(|h| h.kind.is_role())).count();
     let before = roles(&alice);
-    let mint = |n: usize| (0..n).map(|_| alice.commit_with(|w| w.create_held_with_admin(as_g)).unwrap()).collect::<Vec<_>>();
+    let mint = |n: usize| (0..n).map(|_| alice.commit_with(|w| { let t = w.create_held_with_admin(as_g)?; w.at(t, untyped("t:x.0")).set(&s("v"))?; Ok(t) }).unwrap()).collect::<Vec<_>>();
     let keyless = |ts: &[osis::Tid]| ts.iter().all(|t| alice.engine(|e| e.get_typed(t, &ct::KEYS).unwrap().is_none() && e.get_typed(t, &ct::SECRETS).unwrap().is_none()));
     let n = mint(3);
     assert_eq!(roles(&alice), before, "no role commit for a mint");
@@ -546,4 +546,26 @@ fn a_choice_against_ones_organization_takes_it_out_for_nobody_else() {
     bob.choose_side(t.commit, t.took).unwrap();
     deliver(&bob, &dave);
     assert!(dave.grants(page).unwrap().contains_key(&org.into()));
+}
+
+#[test]
+fn zz_probe() {
+    let (a, b, _) = shared();
+    let t = a.commit_with(|w| { let t = w.create_held()?; w.at(t, osis::core::RETENTION).set(&day_default())?; Ok(t) }).unwrap();
+    let why = |d: &osis::Osis| d.engine(|e| { let c = e.commit_ids().into_iter().filter(|c| e.header(c).unwrap().aspects.iter().any(|x| x.tid == t)).collect::<Vec<_>>(); (e.why_role(&t), c.iter().map(|c| e.describe_commit(c)).collect::<Vec<_>>()) });
+    eprintln!("a {:#?}", why(&a));
+    eprintln!("{:?}", a.commit_with(|w| w.at(t, untyped("t:x.0")).set(&s("x"))));
+    deliver(&a, &b);
+    eprintln!("b {:#?}", why(&b));
+}
+#[test]
+fn zz_leave() {
+    let a = db(1);
+    let t = a.commit_with(|w| w.create_held()).unwrap();
+    let (k, _) = a.add_client(a.node(), None).unwrap();
+    a.grant(t, k, Role::Read, Default::default()).unwrap();
+    eprintln!("{:?}", a.engine(|e| (e.why_role(&t), e.may_revoke(&t, k))));
+    eprintln!("{:?}", a.set_role(t, k, None, Default::default()));
+    a.grant(t, k, Role::Read, Default::default()).unwrap();
+    eprintln!("{:?}", a.engine(|e| e.lower(&t, &osis::internals::engine::flows::Lowering { actor: k, new: None, retain: None })));
 }

@@ -610,7 +610,9 @@ impl Osis {
             return self.forward(crate::port::method::END_LINK, (id,));
         }
         match self.engine(|e| e.end_link(&id.0)) {
-            Err(osis_engine::Error::UnknownThing(_)) => Err(Error::Invalid(format!("no link {} here", id.0))),
+            // over already, by this node or another: its actor has a role nowhere
+            Err(osis_engine::Error::Misuse(_)) if self.engine(|e| e.is_actor(&id.0) && e.grants_of(id.0).is_empty()) => Ok(()),
+            Err(osis_engine::Error::Misuse(_)) => Err(Error::Invalid(format!("no link {} here", id.0))),
             r => Ok(r.map(drop)?),
         }
     }

@@ -143,7 +143,10 @@ fn not_writable(ak: &str) -> Option<String> {
 
 /// `err` of a write of `things`, as `named` where given, as its caller is told: which actor to name in place of a thing that
 /// is none, and where the node may write each thing but no one actor may write all, as whom it writes which.
-fn told(e: &osis_engine::Engine, err: osis_engine::Error, named: Option<Tid>, things: &[Tid]) -> Error {
+fn told(e: &osis_engine::Engine, err: osis_engine::Error, named: Option<Tid>, things: &[Tid], admins: &[Tid]) -> Error {
+    if let Some(t) = admins.iter().find(|a| !e.is_actor(a) && e.knows(a)) {
+        return crate::share::no_actor(e, osis_engine::Error::NotActor(*t));
+    }
     if !matches!(err, osis_engine::Error::Permission { .. }) || named.is_some() {
         return crate::share::no_actor(e, err);
     }
@@ -396,6 +399,7 @@ impl<'d> Write<'d> {
                 }
             }
             let (named, things) = (self.acts_as, self.things());
+            let admins: Vec<Tid> = self.ops.iter().filter_map(|o| if let WriteOp::Create(r) = o { r.mint_admin() } else { None }).collect();
             let strongs = self.strongs_written();
             let mut m = self.build(&mut ra.on(e))?;
             // whatever thing the write names, an acting handle's write is the acting thing's alone
@@ -403,7 +407,7 @@ impl<'d> Write<'d> {
                 m.confine(a);
             }
             let who = named.unwrap_or(db.author());
-            let written = e.write(m).map_err(|err| told(e, err, named, &things))?;
+            let written = e.write(m).map_err(|err| told(e, err, named, &things, &admins))?;
             let r = match written {
                 Some(w) => Some(crate::commits::written_in(&mut ra.on(e), w, who)?.reporting(db)),
                 None => None,
@@ -426,10 +430,6 @@ impl<'d> Write<'d> {
         let Write { ops, keys, acts_as, .. } = self;
         let mut m = Mutation::new();
         if let Some(a) = acts_as {
-            // a client writes as itself, or lets the node pick among those it may write as
-            if acting.is_some_and(|c| c != a) {
-                return Err(Error::Permission { tid: a, needs: osis_base::Role::Write });
-            }
             m.author(a);
         }
         let now = r.e.wall();
@@ -470,7 +470,7 @@ impl<'d> Write<'d> {
                         }
                         // only its author replaces a fire, so the write is by that one; and a client only what it fired
                         let by = r.e.header(&o).map(|h| h.author());
-                        let own = by.filter(|a| acts_as.is_none_or(|x| x == *a) && acting.is_none_or(|c| crate::read::behind(r.e, &o).pop().unwrap_or(*a) == c));
+                        let own = by.filter(|a| acts_as.is_none_or(|x| x == *a) && acting.is_none_or(|c| crate::read::made_by(r.e, &o, *a, c)));
                         let own = match own {
                             Some(a) if r.e.replaceable(&tid, &k.ak, &o, &a)? => a,
                             _ => return Err(Error::Invalid(format!("{} on {tid} is not a fire of whoever this write is by listed here, valid, that replaces none itself", CommitId(o)))),

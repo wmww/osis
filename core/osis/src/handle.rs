@@ -798,7 +798,7 @@ impl ReadOnly {
             l.seq += 1;
             let m = match &e {
                 Event::Applied { id, .. } | Event::Ephemeral { id, .. } => {
-                    let by = crate::read::behind(l.engine(), id);
+                    let by = crate::read::behind(l.engine(), id, None);
                     Msg::Written(e, by)
                 }
                 _ => Msg::Event(e),

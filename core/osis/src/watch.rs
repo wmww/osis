@@ -755,6 +755,10 @@ impl Pump {
             let d = match pre {
                 Pre::Ready(d) => d,
                 Pre::Aspect { tid, ak, mut origin } => {
+                    // a client is told who is behind an author as far as it may see
+                    if let (Some(a), Origin::Local(st) | Origin::Remote(st)) = (s.acting, &mut origin) {
+                        st.behind = db.engine(|e| crate::read::behind(e, &st.id.0, Some(a)));
+                    }
                     let key = (s.id, tid, ak.clone());
                     if self.covered.contains_key(&key) {
                         continue;

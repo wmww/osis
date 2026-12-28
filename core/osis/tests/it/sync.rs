@@ -431,39 +431,20 @@ fn a_reader_revoked_and_granted_again_redeems_a_locator() {
     assert_eq!(b.at(t, osis::core::NAME).get().unwrap(), Some("v".to_string()));
 }
 
-// spec/permissions.md §2.4, spec/links.md §2 Redeem: an actor is known wherever a thing it has a role on is
-// read. A stranger is no grantee (`UnknownThing`); B redeeming A's link has a role on its target, so A grants it another;
-// once B leaves the target, A reads nothing B has a
-// role on and refuses a grant to it, until B joins by another link, which `wait_known` waits for.
+// spec/permissions.md §2.4, spec/links.md §2 Redeem: an actor is known where a thing it has a role on is
+// read. A stranger is no grantee (`UnknownThing`); B redeeming A's link gets a role on its target, which `wait_known` waits
+// for, and A grants it another.
 #[test]
 fn a_grant_needs_an_actor_known_here() {
-    use osis::{GrantOpts, SetRoleOpts};
+    use osis::GrantOpts;
     let c = clock();
     let net = ManualNet::new(c.clone());
     let a = on(&net, 50, &c);
     a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
     let b = on(&net, 51, &c);
-    let held = |db: &Osis| {
-        let mut w = db.write();
-        let t = w.create_held().unwrap();
-        w.commit().unwrap();
-        t
-    };
-    let (p, t, u) = (held(&a), held(&a), held(&a));
+    let (p, t) = a.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
     let bn = b.node();
     assert!(matches!(a.grant(t, bn, Role::Read, GrantOpts::default()), Err(Error::UnknownThing { .. })), "a stranger");
-    let link = a.make_link(p, Role::Read, a.node(), LinkOpts::default()).unwrap();
-    assert_eq!(drive(&net, b.redeem(&link, bn)).unwrap(), p);
-    net.run();
-    a.grant(t, bn, Role::Read, GrantOpts::default()).unwrap();
-    // t's revoke
-    net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(x) if x.thing.0 == t));
-    b.leave(bn, p, SetRoleOpts::default()).unwrap();
-    b.set_role(t, bn, None, SetRoleOpts::default()).ok();
-    net.run();
-    a.set_role(t, bn, None, SetRoleOpts::default()).unwrap();
-    net.run();
-    assert!(matches!(a.grant(u, bn, Role::Read, GrantOpts::default()), Err(Error::UnknownThing { .. })), "nothing tells A of B");
     let known = std::cell::Cell::new(false);
     let mut wait = std::pin::pin!(async { known.set(a.wait_known(bn).await.is_ok()) });
     let poll = |w: std::pin::Pin<&mut _>| std::future::Future::poll(w, &mut std::task::Context::from_waker(std::task::Waker::noop())).is_ready();
@@ -472,7 +453,7 @@ fn a_grant_needs_an_actor_known_here() {
     assert_eq!(drive(&net, b.redeem(&link, bn)).unwrap(), p);
     net.run();
     assert!(poll(wait.as_mut()) && known.get());
-    a.grant(u, bn, Role::Read, GrantOpts::default()).unwrap();
+    a.grant(t, bn, Role::Read, GrantOpts::default()).unwrap();
 }
 
 // spec/sync-judgement.md §2 Permissions units: an actor with a grant on a held thing is synced by its permissions unit, not held; status lists

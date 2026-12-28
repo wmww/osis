@@ -252,7 +252,7 @@ fn auth_as(secret: Option<&ClientSecret>, session: u8) -> Msg {
 /// A WRITE of nonce `nonce` overwriting `t`'s `x:v.0` with `n` (an overwrite always writes).
 fn write_call(nonce: u64, thing: Tid, t: Tid, n: i64) -> Msg {
     let op = Value::List(vec![Value::uint(2), Value::bytes(t.as_bytes()), Value::uint(0), Value::List(vec![Value::List(vec![]), Value::List(vec![Value::uint(1), Value::Int(n)])])]);
-    let args = vec![Value::uint(nonce), Value::bytes(thing.as_bytes()), Value::List(vec![Value::Str("x:v.0".into())]), Value::List(vec![op])];
+    let args = vec![Value::uint(nonce), Value::List(vec![Value::bytes(thing.as_bytes())]), Value::List(vec![Value::Str("x:v.0".into())]), Value::List(vec![op])];
     Msg::Call { id: 3, max_reply: 1 << 20, method: osis::internals::port_method::WRITE, args }
 }
 
