@@ -1,7 +1,7 @@
 # Forks
 > Summary: Why a fork between equal admins is settled by each node for itself, and how: the ground rules, where the code may ask about sides, trust and choosing, the pending state, keys and content on a side, blind stores, an end for everyone, the alternatives weighed.
 
-The rules: spec/validity.md §1.5, §5. Why a loop is the fork: notes/studies/what-stands.md. Code: osis-perm (notes/perm-paths.md), engine `sides.rs`.
+The rules: spec/validity.md §1.5, §5. Why a loop is the fork: notes/studies/what-stands.md. Code: osis-perm (notes/perm.md), engine `sides.rs`.
 
 **Principle: a side is an ordinary view.** A node runs the ordinary rules over what it holds plus its **trust set**, the takings it believes. Its state follows from both. Forks are permanent, and no rule waits for one to settle.
 

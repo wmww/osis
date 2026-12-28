@@ -25,7 +25,7 @@ An admin H revokes writer W. W had made edit X offline, which H had not received
 - **Per delta, not per commit**: a node syncing one thing of a commit cannot judge the author on another, and would diverge from one that can. A commit is whole in how it is applied, not in how it is judged.
 - **Content is judged at the start of its `ts`** (spec/validity.md §2.1, Position). A clock stamps a commit above all its node had received, so content and a grant write of one `ts` were concurrent; ordering them by tid would let the lower tid win. A forger's write at the revoke's `ts` then needs a vouch (`history::hostile::a_write_at_the_moment_of_a_revoke_or_a_grant_comes_before_it`).
 - **Grant writes of one `ts` go by author, then commit ID**: two people with one link's text sign as one actor.
-- **Roles are judged over all things at once** (notes/perm-paths.md), as authority on one depends on others, and actors may have roles on each other.
+- **Roles are judged over all things at once** (notes/perm.md), as authority on one depends on others, and actors may have roles on each other.
 - `created.0` stays valid whoever writes it, else every thing's record would have to be listed for ever.
 - **A role write asks for a word as content does**, and for an admin's (notes/vouches.md). A list's word for one falls to a later revoke of its writer that does not name it, or a friend could keep a grant nobody else ever saw.
 - **A session's overlapping ranges void both commits** (spec/commits.md §4), so a revoked writer can erase its own earlier content by reusing counters; its node writes it again. Role commits use the commit form, so earlier grants and rotations are safe from that.

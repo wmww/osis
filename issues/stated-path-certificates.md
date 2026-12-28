@@ -8,4 +8,4 @@
 - **Key hops.** No test gives the derivation a grant write on a key actor's grant, or a commit signed by a key actor other than the record's.
 - **Parts no longer held** still bring their path's grants, read from the header, where the spec derives evidence from what is held. Decide which.
 
-Others: notes/perm-paths.md, Read short of the spec.
+Others: notes/perm.md, Read short of the spec.

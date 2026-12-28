@@ -828,7 +828,7 @@ impl Reading {
             'rest: {
                 let Some((e, need)) = self.rests(p, n) else { break 'rest };
                 let mut given = list || p.ed(e).record && need.met((ADMIN, ADMIN));
-                for (_, y) in p.ed(e).on.range((FIRST, 0)..(k, 0)).filter(|_| !list) {
+                for (_, y) in p.ed(e).on.range((FIRST, 0)..(k, 0)).filter(|x| !list && p.it(x.1).could) {
                     let met = need.met(p.it(*y).after());
                     if met && p.it(*y).gives().is_some() {
                         given = true;

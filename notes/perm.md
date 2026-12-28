@@ -1,0 +1,71 @@
+# osis-perm: whose a commit is, and what it may do
+> Summary: How `osis_perm::Perm` judges what a node holds: actors' key sets and which rivals a node goes by, acts and what they need, words for both, the two readings and how each is kept as commits come and go, hidden role commits, content as point queries, what it costs, and how it is checked against roles-model.
+
+The rules: spec/actors.md §2 to §5, spec/validity.md §1, §2, §5. Why: notes/opaque-actors.md, notes/studies/what-stands.md, notes/forks.md.
+
+**Principle: an act stands if it is its author's, its author's grant was given by a standing act, and no standing act since strikes it.** The first is answered by keys, or by words. A word stands by its writer's role, so both settle together. No step on the way to a reading leaves a mark on it. Whether a delta counts is asked when needed, so a revoke costs nothing per delta it cuts, and a replaced key costs only what came too late for it.
+
+## The parts
+| file | holds |
+|---|---|
+| `actors.rs` | an actor's sets of keys, rivals, which this node goes by, and what a commit's keys take to be its actor's (`Auth`) |
+| `parts.rs` | the held grant writes and words, their acts, what each needs, and who reads an act |
+| `could.rs` | what could have applied; a part that could not has no act |
+| `judge.rs` | a `Reading`: verdicts, settling, loops, words, and keeping it |
+| `look.rs` | a reading asked: what a grant gives when, and the clauses content shares |
+| `content.rs` | deltas, snapshots, who may purge |
+| `vouch.rs` | what a node has to say: `owed` |
+| `perm.rs` | `Perm`: the two readings, the trust set, forks, what is hidden, batches, `Changed` |
+
+A grant write has at most two acts: what it gives and what it takes. A commit's own words are an item with no act.
+
+## Keys
+- `Unit::new` works out an actor's sets from nothing at each succession that comes or goes, in rounds: a succession counts once all its keys are known. So nothing depends on the order they came in.
+- A key given by two successions stands in two sets, and what it signs replaces both. Giving way (spec/actors.md §8) rests on that.
+- **`Auth`** is a list of tests over words, the same for all signed alike. It knows no time of receipt: it holds the last ms at which each succession was still ahead. So `Changed::signed` says per key after which ms commits read otherwise, and content had in time is not looked at again.
+- **In time is only for keys on the line the node goes by.** Else a rival made by one long revoked turns good once an honest succession takes it along.
+- Where the line has no choice before a set, a commit by it is asked from that set on, not from the first.
+
+## Two readings
+- **The open reading** trusts no taking (spec/validity.md §5.3). Stores and spent keys ask it, as `Side::May` or `Side::Surely`: each undecided act is read as helps the question, or as hinders it. `May` is asked besides of the **parts** (`Perm::parts`): per contested grant, once as if a taking on it stood and once as if none did.
+- **The node's own** settles what that leaves undecided, by the trust set. While nothing is undecided there they are one, and only one is kept.
+- The open one alone is kept as commits come and go; the node's own is worked out from it anew (`Reading::under`), as whether trust stands in a loop reads the trust set and grounds outside the loop.
+- Whose a commit is reads alike in both. **Hidden role commits**: a copy of the reading with them read as authored says on which things they matter. It is made only while some may.
+
+## Keeping a reading
+Each settled act has a **rank**; what settled it has a lower one. When something comes or goes:
+1. Every act that reads it is judged again on its reasons of lower rank alone. One that they settle alike stays. Any other is opened, with the whole of a loop it was settled in, and on from it.
+2. What is open is settled by reasons, then loop by loop.
+
+Ranks are what makes stopping early right: two acts that each hold the other up would else both stay when the reason they had is gone.
+
+**New acts that move nothing are taken in as they are** (`Reading::takes_in`): those no held act reads, and those that all fall by a reading whose every standing taking is trusted (proved in the study). Without that a revoked admin has everything under whom they strike read again by each act anybody makes.
+
+**Batches**: `Perm::end_batch` leaves out rivals made by who is out, then trusts what stands and what it goes by. What it leaves out reads other things' grants, so it goes round until nothing moves, a rival left out twice staying out.
+
+## Words
+- A **word** (a list's or a commit's own, for one act) is no act but a question asked of a reading (`Reading::keeps`, `mine`, `own_word`). Names go by hash, so no commit speaks for itself. Each is answered once per question (`Told`), or many revokes naming one act would make it exponential.
+- **What strikes a list's own lowering asks after no word of that list**, read as a strike is. Without it a word a revoked admin made up moves a node's side.
+- **Acts can hold each other up**, as a word is later than the act it is for, and by a word an act may be its author's whose grant is what lets the word stand. So `Reading::standing` is a least fixpoint, and what only holds itself up falls (`unfounded`).
+- **A vouch says nothing against what takes its own keys**, or it needs a word itself, and one node goes on without end.
+
+## A loop with no taking
+As a list's word is struck only where the list's own lowering is kept, an act can stand just where it falls: whoever vouches for a lowering and not for what its list names of their own ground makes one, once that lowering is chosen. There is no taking to choose, so all of it falls (spec/validity.md §1.5, 1), or the thing would stay pending for ever. An honest node writes no such vouch (`Perm::owed`).
+
+## Falls read either way
+A taking that no side can hold falls (spec/validity.md §1.5, 3), but trust is asked first. The open reading trusts nothing, so the node's own opens again each loop settled so in which it trusts a taking (`Reading::doubted`), and what hangs on it. So what stands in the open reading need not stand in the node's own. Such a loop is listed as a fork only where the two read it apart.
+
+## What it costs
+- One more act costs what it reads. k revokes of one actor that name nothing cost what hangs on that actor, each.
+- Beside an open fork, or one trust settled, an act that a held one reads costs what is undecided in the open reading (issues/side-judgement-work.md).
+- A succession costs its actor's successions so far, and the role commits by that actor.
+- A delta costs the lowerings after it on its author's grant, and what names its commit, junk included: a hostile party can make one judgement long.
+
+## Content
+- `Changed` tells the engine what to judge again: per grant the earliest key it changed from and the latest lowering concerned, per key of an actor from when on, never a list of deltas. No verdict is stored here.
+- A snapshot carries the held commits whose counters meet a write its held body holds, never what its list claims. A list that names a snapshot names what it carries, for that thing and aspect; one not held names nothing.
+- Delta facts are read through a trait (`Store`), so they could come from the engine's store instead of memory (issues/memory-per-commit.md). Today `MemStore` is the only one.
+
+## Checking
+- `tests/it/live.rs`: random worlds of anybody's grants, words, successions and content at any date (`roles_model::worlds`), coming and going in batches, with choices of every kind. After every update all is as roles-model reads it, and what moved is told; at the end, opened again from what is kept.
+- `tests/it/honest.rs`: people with a node each, through up to three actors, who act by the writers' rules (`net.rs`): that they settle with no user, what is lost, and that what a revoked one makes up beside them moves nothing. `controls` turns the writers' rules off one by one.

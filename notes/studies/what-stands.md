@@ -1,7 +1,7 @@
 # How to judge which grants and revokes stand
 > Summary: The reasons behind spec/validity.md §1 and §5: judge each act by its reasons, not by its place in a walk; what cannot be settled so is a loop of revokes, and that is the fork. What was wanted, why it holds, what each kind of role write needs, what users lose, what was rejected.
 
-An **act** is one grant-class part of a commit. **Proved** = argued below. **Modelled** = run in roles-model `paths/loops.rs`. Built as notes/perm-paths.md.
+An **act** is one grant-class part of a commit. **Proved** = argued below. **Modelled** = run in roles-model `paths/loops.rs`. Built as notes/perm.md.
 
 ## The outcome wanted
 1. **What the revoker had received stands. What nobody had falls**, whatever its date.

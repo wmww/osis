@@ -5,7 +5,7 @@
 
 A face of issues/work-grows-past-change.md. Measured with `tools/memprof` over osis-sync `memory::memory_per_commit_probe`; linear in commits held.
 - **Followers, a third, unbounded**: about eight followed values per commit and node, in sync's read (`bodies`, `judged`, `local`, blob lists) and the engine (`per_unit/rows.rs`), each keeping its reads for as long as the commit is held, settled or not. Memory should follow what is live or changing: settled commits followed by coarser keys. A design question, modelled first.
-- **The engine's structures per commit, a fifth**: perm's facts per content write (`MemStore`), which the store could give (notes/perm-paths.md, The delta-facts seam); evidence; decoded headers.
+- **The engine's structures per commit, a fifth**: perm's facts per content write (`MemStore`), which the store could give (notes/perm.md, The delta-facts seam); evidence; decoded headers.
 - **Caches, a third, bounded** at 16 MB each, about 100 MB per node when full: a budget question for phones, not a leak.
 
 Not checked since 9a635dabdb.

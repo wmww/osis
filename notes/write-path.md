@@ -3,7 +3,7 @@
 
 **Principle: a write states how it holds its role, and is judged by that statement alone; what a reader needs to check the statement reaches it as a function of what it holds.** Core knows things, actors, roles, a write's stated path and its named purge author; it has no concept of an account, a profile or a home.
 
-The rules: spec/permissions.md §1-§2, spec/validity.md §1-§3, spec/history.md §2 (who may purge), spec/wire.md §4 (notes/path-form.md). Built in osis-perm `paths` (notes/perm-paths.md) and engine `sides.rs`. This note gives the reasons; code cites its labels. What the models found: notes/reference-models.md.
+The rules: spec/permissions.md §1-§2, spec/validity.md §1-§3, spec/history.md §2 (who may purge), spec/wire.md §4 (notes/path-form.md). Built in osis-perm `paths` (notes/perm.md) and engine `sides.rs`. This note gives the reasons; code cites its labels. What the models found: notes/reference-models.md.
 
 ## Keys
 **Rule: a key actor signs as one thing, by a grant on it that is a grant like any.**
