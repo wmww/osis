@@ -174,10 +174,9 @@ impl Opens {
     fn passes(&mut self, conn: ConnId, t: &Tid) {
         let Some(c) = self.conns.get(&conn).filter(|c| c.took()) else { return };
         let named = |n: &super::Naming| n.of_side(&c.sides.own) && c.sides.peer.keys().any(|a| !a.actor().is_public() && n.names.contains(a.actor()));
-        if c.rec.is_some_and(|r| self.shares(r, t)) || [Unit::thing(*t), Unit::kept(*t)].iter().filter_map(|s| self.set.naming(s)).any(named) {
-            if let Some(c) = self.conns.get_mut(&conn) {
-                c.show.ended(*t);
-            }
+        let to = c.rec.is_some_and(|r| self.shares(r, t)) || [Unit::thing(*t), Unit::kept(*t)].iter().filter_map(|s| self.set.naming(s)).any(named);
+        if to && let Some(c) = self.conns.get_mut(&conn) {
+            c.show.ended(*t);
         }
     }
 

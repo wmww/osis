@@ -62,7 +62,7 @@ pub enum Moved {
     /// Kept record R is `conn`'s: what it shares is, each standing where the record holds it. `true`: the
     /// modules have not followed it since this start.
     Taken(ConnId, RecordId, bool),
-    /// `conn` let kept record R go.
+    /// `conn` let record R go.
     Released(ConnId, RecordId),
     /// This side, the dialer, showed an actor on `conn`, whose peer goes by this name.
     Showed(ConnId, Name, Tid),
@@ -189,8 +189,8 @@ struct Record {
 /// Where a connection stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Phase {
-    /// The dialer's Resume is out: its nonce, and the records it listed.
-    Resuming { nonce: [u8; 32], listed: Vec<(RecordId, [u8; 32])> },
+    /// The dialer's Resume is out: its nonce, and the records it listed; `ran`: the connection ran without one until then.
+    Resuming { nonce: [u8; 32], listed: Vec<(RecordId, [u8; 32])>, ran: bool },
     /// No record agreed yet.
     Waiting,
     /// The record agreed, not taken yet.
@@ -221,9 +221,8 @@ struct Conn {
     show: show::Shows,
     /// The connection of the same pair that stays in place of this one.
     lost_to: Option<ConnId>,
-    /// This side dialed it before the peer knew its actor's keys, so no record is kept, and the two share something by a role
-    /// of each: the peer knows them now, and is dialed again for one.
-    unkept: bool,
+    /// The keys by which this side, the dialer, last asked for a record on a connection that ran without one.
+    asked: Option<SignedBy>,
     /// The peer's proof stood until its keys were replaced: how many answers it owed once it was told that. Until it proves
     /// the new ones, or gave those answers and did not, the connection does not run (`Opens::lapses`).
     lapsed: Option<usize>,
@@ -418,7 +417,7 @@ impl Opens {
             Incoming::Request(id, Msg::Seek { tags, .. }) => self.sought(ctx, conn, id, &tags, moved),
             Incoming::Reply(_, _, Msg::Found { found, .. }) => self.found(ctx, conn, found, moved),
             Incoming::Request(id, Msg::Prove { name, proof, .. }) => self.proved(ctx, conn, id, name, proof, moved),
-            Incoming::Request(id, Msg::Resume { nonce, tags, .. }) => self.resume(ctx, conn, id, nonce, &tags),
+            Incoming::Request(id, Msg::Resume { nonce, tags, .. }) => self.resume(ctx, conn, id, nonce, &tags, moved),
             Incoming::Request(id, Msg::NoRecord { .. }) => match self.conns.get(&conn).is_some_and(|c| c.phase == Phase::Waiting && !c.bind.dialer) {
                 true => {
                     ctx.wire.answer(conn, id, Msg::Ok { id });
@@ -427,11 +426,15 @@ impl Opens {
                 false => ctx.wire.answer(conn, id, Msg::Error { id, code: Code::MALFORMED }),
             },
             Incoming::Request(id, _) => ctx.wire.answer(conn, id, Msg::Error { id, code: Code::UNSUPPORTED }),
-            Incoming::Reply(_, _, Msg::Resumed { nonce, tag, at, .. }) => self.resumed(ctx, conn, nonce, tag, at),
+            Incoming::Reply(_, _, Msg::Resumed { nonce, tag, at, .. }) => self.resumed(ctx, conn, nonce, tag, at, moved),
             Incoming::Reply(_, _, Msg::Error { .. }) => match self.conns.get(&conn).map(|c| &c.phase) {
                 None => ctx.wire.close(conn, "the exchange refused"),
                 // to the Resume: no record
-                Some(Phase::Resuming { .. }) => self.no_record(ctx, conn),
+                Some(Phase::Resuming { ran: false, .. }) => self.no_record(ctx, conn),
+                // and it goes on as it ran
+                Some(Phase::Resuming { ran: true, .. }) => if let Some(c) = self.conns.get_mut(&conn) {
+                    c.phase = Phase::Running;
+                },
                 _ => {}
             },
             Incoming::Reply(..) => {}
@@ -484,6 +487,7 @@ impl Opens {
             if let Phase::Agreed(id) = c.phase {
                 self.take(ctx, conn, id, moved);
             }
+            self.asks_record(ctx, conn);
             self.state_due(ctx, conn, moved);
             self.show_due(ctx, conn);
         }
@@ -583,12 +587,11 @@ impl Opens {
         self.conns.get(&conn).map(|c| &c.sides.own)
     }
 
-    /// Whom this node showed on the connections up to whoever goes by `name`, where it is the one found there before; but
-    /// for those of which a record is to be had.
+    /// Whom this node showed on the connections up to whoever goes by `name`, where it is the one found there before.
     fn shown_at(&self, name: &Name) -> BTreeSet<Tid> {
         self.stamps.connected.read(&("at", *name));
         let met = self.met.get(name);
-        self.conns.values().filter(|c| c.lost_to.is_none() && !c.unkept && c.peer.is_some_and(|(p, n)| n == *name && met.is_none_or(|m| *m == p) && (c.bind.dialer || c.stands))).filter_map(|c| c.own).collect()
+        self.conns.values().filter(|c| c.lost_to.is_none() && c.peer.is_some_and(|(p, n)| n == *name && met.is_none_or(|m| *m == p) && (c.bind.dialer || c.stands))).filter_map(|c| c.own).collect()
     }
 
     /// Which actors of this node's are to be shown at `name` and are not (spec/sync-opens.md §1 Whom to dial): those of
@@ -822,7 +825,7 @@ impl Opens {
             share: share::Sharing::default(),
             show: show::Shows::default(),
             lost_to: None,
-            unkept: false,
+            asked: None,
             lapsed: None,
             stated: false,
         };
@@ -988,7 +991,8 @@ impl Opens {
         let tags = listed.iter().map(|(id, r)| (resume_tag(r, &bind.binding.listener_key, d, l), self.rec_pos(ctx, *id).peer)).collect();
         let nonce = random(ctx.holds.rng());
         if let Some(c) = self.conns.get_mut(&conn) {
-            c.phase = Phase::Resuming { nonce, listed };
+            let ran = c.phase == Phase::Running;
+            c.phase = Phase::Resuming { nonce, listed, ran };
         }
         ctx.wire.request(conn, Msg::Resume { id: 0, nonce, tags });
     }
@@ -1025,8 +1029,9 @@ impl Opens {
     }
 
     /// Listener: a Resume.
-    fn resume(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, theirs: [u8; 32], tags: &[([u8; 32], Option<RecordAt>)]) {
-        let Some(c) = self.conns.get(&conn).filter(|c| c.phase == Phase::Waiting && !c.bind.dialer) else {
+    fn resume(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, theirs: [u8; 32], tags: &[([u8; 32], Option<RecordAt>)], moved: &mut Vec<Moved>) {
+        let bare = |c: &Conn| c.rec.and_then(|r| self.records.get(&r)).is_some_and(|r| !r.kept());
+        let Some(c) = self.conns.get(&conn).filter(|c| !c.bind.dialer && (c.phase == Phase::Waiting || c.phase == Phase::Running && bare(c))) else {
             return ctx.wire.answer(conn, id, Msg::Error { id, code: Code::MALFORMED });
         };
         let (bind, of) = (c.bind, c.of());
@@ -1045,15 +1050,23 @@ impl Opens {
             Some((rid, r)) => (rid, Some(resumed_tag(&r, &bind.binding.listener_key, d, l)), self.rec_pos(ctx, rid).peer),
             None => (self.new_record(ctx, *pair_key(&theirs, &ours).expose(), Some(of)), None, None),
         };
+        self.release(conn, moved);
         ctx.wire.answer(conn, id, Msg::Resumed { id, nonce: ours, tag, at });
         self.agree(conn, rid);
     }
 
     /// Dialer: the answer to its Resume.
-    fn resumed(&mut self, ctx: &mut Ctx, conn: ConnId, theirs: [u8; 32], tag: Option<[u8; 32]>, at: Option<RecordAt>) {
+    fn resumed(&mut self, ctx: &mut Ctx, conn: ConnId, theirs: [u8; 32], tag: Option<[u8; 32]>, at: Option<RecordAt>, moved: &mut Vec<Moved>) {
         let Some(c) = self.conns.get(&conn) else { return };
-        let Phase::Resuming { nonce, listed } = &c.phase else { return };
-        let (bind, nonce, of) = (c.bind, *nonce, c.of());
+        let Phase::Resuming { nonce, listed, .. } = &c.phase else { return };
+        let (bind, nonce, of, listed) = (c.bind, *nonce, c.of(), listed.clone());
+        // what the peer sent before it answered is of what the two shared until then: it waits for no answer but to a request
+        self.release(conn, moved);
+        for m in self.conns.get_mut(&conn).map(|c| { c.held_bytes = 0; std::mem::take(&mut c.held) }).unwrap_or_default() {
+            if let Incoming::Request(id, _) = m {
+                ctx.wire.answer(conn, id, Msg::Error { id, code: Code::DECLINED });
+            }
+        }
         let (d, l) = bind.challenges();
         let found = tag.and_then(|t| listed.iter().find(|(_, r)| resumed_tag(r, &bind.binding.listener_key, d, l) == t).map(|(id, _)| *id));
         match found {
@@ -1223,7 +1236,10 @@ impl Opens {
                     self.set_member(rid, s, None, moved);
                 }
             }
-            Source::Conn(_) => self.forget_record(rid),
+            Source::Conn(_) => {
+                moved.push(Moved::Released(conn, rid));
+                self.forget_record(rid);
+            }
         }
     }
 

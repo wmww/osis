@@ -608,8 +608,6 @@ impl Opens {
         if c.share.idle() && !c.share.again {
             return;
         }
-        self.keeps_none(conn);
-        let Some(c) = self.conns.get_mut(&conn) else { return };
         let (mut units, mut open) = (std::mem::take(&mut c.share.units), BTreeSet::new());
         if std::mem::take(&mut c.share.again) {
             let (was, now) = (&c.share.stated_as, &c.sides);
@@ -707,17 +705,19 @@ impl Opens {
         }
     }
 
-    /// Whether `conn` stands for a pair that could keep a record (`Conn::unkept`), as what it shares moves.
-    fn keeps_none(&mut self, conn: ConnId) {
-        let Some(c) = self.conns.get(&conn).filter(|c| c.bind.dialer && !c.link && !c.unkept) else { return };
-        let Some((r, name)) = c.rec.and_then(|r| self.records.get(&r)).filter(|r| !r.kept()).zip(c.peer.map(|p| p.1)) else { return };
+    /// The dialer of a connection that runs without a record, as the listener lacked its actor's keys, asks for one once the
+    /// two share a thing by a role of each: the listener has them now. Once by the same keys, whatever it answers.
+    pub(super) fn asks_record(&mut self, ctx: &mut Ctx, conn: ConnId) {
+        let Some(c) = self.conns.get(&conn).filter(|c| c.bind.dialer && !c.link && c.runs() && c.asked != c.signed && c.of().is_some()) else { return };
+        let Some(r) = c.rec.and_then(|r| self.records.get(&r)).filter(|r| !r.kept()) else { return };
         let by_role = |s: &Unit| self.set.naming.get(s).is_some_and(|n| [&c.sides.own, &c.sides.peer].iter().all(|x| x.keys().any(|a| !a.actor().is_public() && n.to.contains_key(a))));
-        if r.members.keys().any(by_role) {
-            if let Some(c) = self.conns.get_mut(&conn) {
-                c.unkept = true;
-            }
-            self.stamps.connected.wrote(&("at", name), true);
+        if !r.members.keys().any(by_role) {
+            return;
         }
+        if let Some(c) = self.conns.get_mut(&conn) {
+            c.asked = c.signed.clone();
+        }
+        self.offer_records(ctx, conn);
     }
 
     fn told(&mut self, rid: RecordId, (at, sides): (u64, Arc<Sides>)) {

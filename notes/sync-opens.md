@@ -17,7 +17,7 @@ Spec: spec/sync-opens.md. State: the module docs of core/sync/src/opens/. It ask
 - **A key unit** goes beside a thing whose grants name its actor, one step. One named in answer alone counts for nothing: nobody waits for it (`Record::asides`).
 
 ## Records
-- **A first connection may keep none**: the listener lacks the keys of an actor it was just granted, so its proof cannot stand yet. The dialer dials again once the two share a thing by a role of each (`Conn::unkept`), and the later connection, with a record, stays. A pair with no record forgets on a disconnect all it shared, and with it whom an own self-revoke waits for.
+- **A first connection may keep none**: the listener lacks the keys of an actor it was just granted, so its proof cannot stand yet. Once the two share a thing by a role of each the dialer asks for a record on the same connection (`Opens::asks_record`), and the two find again under it. A pair with no record forgets on a disconnect all it shared, and with it whom an own self-revoke waits for.
 - **Held-set log**: how a node finds what changed since a peer was last told. It keeps, at positions of its own, one entry per unit it may name, at the latest change of how or to whom. A unit named no more leaves a mark until every record was told. A record whose position is below a dropped entry finds again.
 - What is stated and not answered is owed again on the next connection as it stands then. Where the unit is no longer shared here, the statement ends it first: the peer would else read on from its old place in a log that went on without it.
 - Both sides name the latest position of the other's they hold. A store restored from a copy names one too old, and the pair finds again from the start.

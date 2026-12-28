@@ -24,15 +24,13 @@ fn account(n: usize) -> (World, usize) {
     })
 }
 
-/// Revoking it: the frames sent between the others, the blobs they fetched and those of them they had, and the
-/// deliveries.
-fn revoke(n: usize) -> (Frames, usize, usize, u64) {
+/// Revoking it: the frames sent between the others, and the blobs they fetched that they had.
+fn revoke(n: usize) -> (Frames, usize) {
     let (mut w, gone) = account(n);
     let before = w.net.frames.clone();
     let held: BTreeMap<usize, Vec<osis_base::BlobId>> = [0, 1, 2].map(|i| (i, all(&w, i))).into();
     w.net.count_fetched = true;
     w.net.fetched.clear();
-    let d = w.deliveries;
     play(&mut w, &[Unpair(0, gone), Run]);
     let t = w.history.things[0].0;
     for i in [0, 1, 2] {
@@ -46,8 +44,7 @@ fn revoke(n: usize) -> (Frames, usize, usize, u64) {
     }
     frames.retain(|k, v| v.0 > 0 && k.0 != gone && k.1 != gone);
     let again = w.net.fetched.iter().filter(|((_, to), _)| *to != gone).flat_map(|((_, to), m)| m.keys().filter(|b| held[to].contains(b)).collect::<Vec<_>>()).count();
-    let fetched = w.net.fetched.iter().filter(|((_, to), _)| *to != gone).map(|(_, m)| m.len()).sum();
-    (frames, fetched, again, w.deliveries - d)
+    (frames, again)
 }
 
 fn all(w: &World, i: usize) -> Vec<osis_base::BlobId> {
@@ -55,15 +52,14 @@ fn all(w: &World, i: usize) -> Vec<osis_base::BlobId> {
 }
 
 // spec/sync-opens.md §2 Proof, §3: the account's other nodes, and whoever it shares with, count its nodes as
-// it by its grants, so its keys changing takes nothing back and asks nothing again: as many messages with 20
-// things as with 2, no unit named again, and nothing fetched that was held.
+// it by its grants, so its keys changing takes nothing back and asks nothing again: no unit is named again, and
+// nothing fetched that was held. (Each thing gets a new read key, as the revoked node had the old.)
 #[test]
 fn a_revoked_device_costs_the_others_the_same_at_n_and_10n() {
     let (small, large) = (revoke(2), revoke(20));
     // messages, and units named in them: a name is 33 bytes, the rest of a message a position whose width grows
     let units = |f: &Frames| f.iter().filter(|(k, _)| k.2 == "Units").map(|(_, v)| (v.0, v.1 / 33)).fold((0, 0), |a, v| (a.0 + v.0, a.1 + v.1));
-    assert_eq!((small.2, large.2), (0, 0), "blobs fetched that were held");
-    assert!(large.3 <= small.3 + small.3 / 10, "deliveries: {} at n, {} at 10n", small.3, large.3);
+    assert_eq!((small.1, large.1), (0, 0), "blobs fetched that were held");
     assert!(units(&large.0) <= units(&small.0), "units named: {:?} at n, {:?} at 10n", units(&small.0), units(&large.0));
 }
 

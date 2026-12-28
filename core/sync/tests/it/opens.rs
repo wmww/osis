@@ -514,7 +514,7 @@ fn blake(b: &[u8]) -> Box<[u8; 32]> {
 }
 
 use Role::{Read, Sync, Write as Writes};
-use SourceClass::{Open, Reader, Store as Blind, Wanted};
+use SourceClass::{Reader, Store as Blind, Wanted};
 
 // ---- §3-§4: whom a peer is served as, what two nodes share ----
 
@@ -610,6 +610,31 @@ fn an_actor_is_served_by_its_keys_now() {
     assert_eq!(w.both(0, 1), [Unit::thing(t(1))]);
     // no word tells the outsider of the account
     assert!(!w.sent.iter().any(|(i, m)| *i == 1 && matches!(m, Msg::Units { units, .. } if units.iter().any(|u| [Unit::thing(t(A)), Unit::keys(a(1))].map(|x| x.name()).contains(&u.unit)))));
+}
+
+// §5: a dialer whose keys the listener lacks begins without a record, and asks for one on that connection once the two share a
+// thing by a role of each: once by the same keys, though it is refused; the connection goes on either way
+#[test]
+fn a_connection_that_began_without_a_record_comes_to_one() {
+    let mut w = through_an_actor();
+    w.nodes[1].facts.succeeded.insert(t(F), 1);
+    let (c1, c0) = w.connect(1, 0);
+    let resumes = |w: &Nodes| w.sent.iter().filter(|(i, m)| *i == 1 && matches!(m, Msg::Resume { .. })).count();
+    let records = |w: &Nodes| (w.nodes[0].opens.record(c0), w.nodes[1].opens.record(c1));
+    assert_eq!((records(&w), w.both(0, 1), resumes(&w)), ((None, None), vec![], 1), "refused: the listener goes by the first keys");
+    w.nodes[0].facts.succeeded.insert(t(F), 1);
+    w.run();
+    let (at0, at1) = records(&w);
+    assert!(at0.is_some() && at1.is_some() && !w.nodes[0].ends.conns[&c0].closed);
+    assert_eq!((w.both(0, 1), resumes(&w)), (vec![Unit::thing(t(1))], 2));
+    // what comes next is stated under it, and a reconnect finds it
+    w.writes(&[0, 1], t(2), 1, (a(0), Some(Writes)));
+    w.writes(&[0, 1], t(2), 2, (t(F), Some(Read)));
+    w.run();
+    w.cut(0, 1);
+    let (_, c0) = w.connect(1, 0);
+    assert_eq!(w.both(0, 1), [1, 2].map(|n| Unit::thing(t(n))));
+    assert_eq!(w.nodes[0].opens.record(c0), at0);
 }
 
 // §2 Proof: one that proves its actor's new keys once it is told of them keeps all the two share, and what it said meanwhile
