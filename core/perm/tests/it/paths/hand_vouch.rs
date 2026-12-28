@@ -1,9 +1,9 @@
 //! Vouches and the end of a fork (spec/validity.md §1.5, §1.7), in people, each read as the model reads it, however it comes.
 
-use super::{agree_all, all, cid, commit, every_order, made, ms, t, walk};
-use osis_base::{Actor, Ak, Role as R};
-use osis_perm::paths::{Commit, Delta, DeltaClass, GrantWrite, Part, PartKind, Verdict};
-use osis_perm::{Frontier, Grant};
+use super::{agree_all, all, cid, commit, delta_on, every_order, ids, made, ms, t, walk};
+use osis_base::Role as R;
+use osis_perm::paths::{Commit, DeltaClass, Part, Verdict};
+use osis_perm::Grant;
 use roles_model::paths::{Id, Thing, World};
 use roles_model::Role::{Admin, None as Out, Write};
 use std::collections::BTreeSet;
@@ -211,23 +211,21 @@ fn a_loop_with_no_taking_falls() {
     every_order(&w);
 }
 
-fn put(id: u64, at: u64, by: u32, kind: PartKind) -> Commit {
-    commit(id, ms(at), by, vec![Part { on: t(10), path: vec![], direct: 0, kind }])
+fn put(id: u64, at: u64, by: u32, part: Part) -> Commit {
+    commit(id, ms(at), by, vec![part])
 }
 
 // k revokes and vouches that all name one act: whether it stands is asked of each word once (spec/validity.md §1.7).
 #[test]
 fn each_word_is_asked_once() {
-    let ids = |l: &[u64]| Frontier::new(l.iter().map(|&i| cid(i)));
-    let grant = |whom: u32, role: Option<R>, list: Option<&[u64]>| PartKind::Grant(GrantWrite { actor: Actor::Thing(t(whom)), value: role.map(Grant::new), frontier: list.map(ids) });
+    let grant = |whom: u32, role: Option<R>, list: Option<&[u64]>| super::grant(10, &[], t(whom), role.map(Grant::new), list);
     let cost = |k: u64| {
         let recs = super::hand_records([(t(10), t(1))]);
         let mut cs = vec![put(1, 1, 1, grant(2, Some(R::Admin), None)), put(2, 2, 2, grant(3, Some(R::Write), None))];
         for i in 0..k {
             cs.push(put(10 + 3 * i, 10 + 3 * i, 1, grant(2, None, Some(&[2]))));
             cs.push(put(11 + 3 * i, 11 + 3 * i, 1, grant(4, None, Some(&[2]))));
-            let of = Delta { aspect: Ak::new("vouches.0").unwrap(), needs: R::Write, purge_author: 0, class: DeltaClass::Vouch { of: cid(10), list: ids(&[2]) } };
-            cs.push(put(12 + 3 * i, 12 + 3 * i, 4, PartKind::Delta(of)));
+            cs.push(put(12 + 3 * i, 12 + 3 * i, 4, delta_on(10, &[], "vouches.0", R::Write, DeltaClass::Vouch { of: cid(10), list: ids(&[2]) })));
         }
         let p = made::evaluate(&recs, BTreeSet::new(), &cs);
         assert_eq!(p.verdicts(false)[&osis_perm::WriteId(cid(2), 0)][0], Some(Verdict::Stands));

@@ -3,7 +3,7 @@
 
 use super::{all, as_known, compare, input, made, model_cid, rules, Input};
 use crate::common::{seeded, sharded};
-use osis_perm::paths::{Commit, Content, Paths};
+use osis_perm::paths::{Commit, Content, Moves, Paths};
 use osis_base::CommitId;
 use osis_perm::WriteId;
 use roles_model::paths::loops::{self, worlds};
@@ -12,15 +12,16 @@ use roles_model::Rng;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// World `i`: every kind of role write; admins that mostly remove each other; content with vouches and covers; purges and own
-/// covers.
+/// covers; closes.
 fn world(i: u64) -> World {
     let mut rng = Rng::thread(0x11fe, i as usize);
     let acts = 3 + rng.below(9);
-    match i % 8 {
+    match i % 9 {
         0..=2 => worlds::any_world(&mut rng, acts),
         3..=5 => worlds::mostly_removals(&mut rng, acts),
         6 => super::content::world(i).0,
-        _ => m::purge_world(i, &rules()).w,
+        7 => m::purge_world(i, &rules()).w,
+        _ => m::close_world(i).w,
     }
 }
 
@@ -45,6 +46,12 @@ fn run(from: u64, n: u64) -> Ran {
     out
 }
 
+/// `p` with the `expires` of `w`'s records.
+fn expiring(w: &World, mut p: Paths) -> Paths {
+    p.sync(&Moves { expires: &super::expires(w), ..Moves::default() }, &BTreeMap::new());
+    p
+}
+
 fn one(i: u64, out: &mut Ran) -> Result<(), String> {
     let mut rng = Rng::thread(0x11ff, i as usize);
     let w = world(i);
@@ -52,7 +59,7 @@ fn one(i: u64, out: &mut Ran) -> Result<(), String> {
     let part: BTreeMap<WriteId, Id> = whole.ids.iter().map(|(a, b)| (*b, *a)).collect();
     let mut cids: Vec<Id> = (0..w.commits.len()).filter(|&j| w.cid(j) == j).collect();
     let base: Vec<Commit> = whole.commits.iter().filter(|c| !cids.iter().any(|&j| model_cid(&w, j) == c.id)).cloned().collect();
-    let mut p = Paths::evaluate(&whole.records, BTreeSet::new(), &base);
+    let mut p = expiring(&w, Paths::evaluate(&whole.records, BTreeSet::new(), &base));
     p.trust_what_stands();
     let mut held: Vec<Id> = vec![];
     let mut trust = Set::new();
@@ -78,7 +85,7 @@ fn one(i: u64, out: &mut Ran) -> Result<(), String> {
             let (came, gone) = (ids(&came), ids(&gone));
             let commits: Vec<Commit> = whole.commits.iter().filter(|c| came.contains(&c.id)).cloned().collect();
             let was: BTreeMap<WriteId, Content> = p.contents();
-            let ch = p.sync(&osis_perm::paths::Moves { gone: &gone, commits: &commits, ..Default::default() }, &BTreeMap::new());
+            let ch = p.sync(&Moves { gone: &gone, commits: &commits, ..Default::default() }, &BTreeMap::new());
             told(&p, &was, &ch).map_err(|e| format!("{e}\n{}", m::tiny_trace(&w)))?;
             out.moves += 1;
             let v = view(&held, &trust);
@@ -119,7 +126,7 @@ fn one(i: u64, out: &mut Ran) -> Result<(), String> {
         // opened again from what it keeps (`Paths::answers`), given what it held in two updates
         let ids: Vec<CommitId> = held.iter().map(|&j| model_cid(&w, j)).collect();
         let (first, then): (Vec<_>, Vec<_>) = whole.commits.iter().filter(|c| ids.contains(&c.id)).cloned().partition(|c| ids.iter().position(|x| *x == c.id).is_some_and(|n| n % 2 == 0));
-        let mut opened = Paths::new(&whole.records, BTreeSet::new());
+        let mut opened = expiring(&w, Paths::new(&whole.records, BTreeSet::new()));
         opened.resume(p.answers());
         [&base, &first, &then].into_iter().for_each(|l| drop(opened.add(l)));
         opened.trust_what_stands();
@@ -145,7 +152,7 @@ fn check(w: &World, v: &View, p: &Paths, whole: &Input, base: &[Commit]) -> Resu
     let inp = input(w, v);
     let mut commits = base.to_vec();
     commits.extend(whole.commits.iter().filter(|c| inp.commits.iter().any(|x| x.id == c.id) && !base.iter().any(|b| b.id == c.id)).cloned());
-    let anew = Paths::evaluate(&whole.records, inp.trust.clone(), &commits);
+    let anew = expiring(w, Paths::evaluate(&whole.records, inp.trust.clone(), &commits));
     for open in [true, false] {
         let (a, b) = (anew.verdicts(open), p.verdicts(open));
         if a != b {

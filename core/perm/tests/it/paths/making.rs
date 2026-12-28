@@ -1,10 +1,10 @@
 //! What a making gives (spec/permissions.md §1.5 Making and close): a grant a thing holds gives nothing before one, at
 //! whoever holds the thing as at who does not (notes/permissions-unit.md, Cases that shaped the rules).
 
-use super::{cid, commit, hand_records, made::making, ms, own, t};
+use super::{cid, commit, grant, hand_records, made::making, ms, own, t};
 use osis_base::{Actor, Role, Tid};
-use osis_perm::paths::{Commit, GrantWrite, Part, PartKind, Paths};
-use osis_perm::{Frontier, Grant, WriteId};
+use osis_perm::paths::{Commit, Paths};
+use osis_perm::{Grant, WriteId};
 use std::collections::{BTreeMap, BTreeSet};
 
 // E signs along P, which E was given admin on
@@ -16,8 +16,7 @@ const T: u32 = 10;
 const D: u32 = 11;
 
 fn puts(id: u64, at: u64, by: u32, path: &[u32], on: u32, who: u32, g: Option<Role>) -> Commit {
-    let kind = PartKind::Grant(GrantWrite { actor: Actor::Thing(t(who)), value: g.map(Grant::new), frontier: g.is_none().then(Frontier::default) });
-    commit(id, ms(at), by, vec![Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind }])
+    commit(id, ms(at), by, vec![grant(on, path, t(who), g.map(Grant::new), g.is_none().then_some(&[]))])
 }
 
 fn made(id: u64, at: u64, x: u32) -> Commit {

@@ -5,16 +5,15 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use super::made;
-use super::{cid, commit, ms, own, t};
+use super::{cid, commit, delta_on, ids, ms, own, t};
 use osis_base::{Ak, Actor, CommitId, Role, KeyActorId, Tid, Ts};
 use osis_perm::paths::{Changed, Commit, Content, Delta, DeltaClass, GrantWrite, Part, PartKind, Paths, Right, Verdict};
 use osis_perm::{Grant, Frontier, WriteId};
 use roles_model::Rng;
 use std::collections::{BTreeMap, BTreeSet};
 
-fn grant(on: u32, path: &[u32], actor: u32, value: Option<Grant>, frontier: Option<&[u64]>) -> Part {
-    let frontier = frontier.map(|f| Frontier::new(f.iter().map(|&c| cid(c))));
-    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { actor: Actor::Thing(t(actor)), value, frontier }) }
+fn grant(on: u32, path: &[u32], actor: u32, value: Option<Grant>, list: Option<&[u64]>) -> Part {
+    super::grant(on, path, t(actor), value, list)
 }
 
 /// All `p` reads.
@@ -209,12 +208,7 @@ fn random_part_soups_judge_alike_however_they_arrive() {
 }
 
 fn delta(on: u32, path: &[u32], needs: Role, class: DeltaClass) -> Part {
-    let aspect = Ak::new(if matches!(class, DeltaClass::Vouch { .. }) { "vouches.0" } else { "doc.0" }).unwrap();
-    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Delta(Delta { aspect, needs, purge_author: 0, class }) }
-}
-
-fn ids(l: &[u64]) -> Frontier {
-    Frontier::new(l.iter().map(|&c| cid(c)))
+    delta_on(on, path, if matches!(class, DeltaClass::Vouch { .. }) { "vouches.0" } else { "doc.0" }, needs, class)
 }
 
 // spec/validity.md §1, §2: hostile
@@ -286,11 +280,7 @@ fn thousands_of_vouches_naming_one_commit_cost_one_read_each() {
 }
 
 fn request(on: u32, path: &[u32], destroy: bool) -> Part {
-    let mut p = delta(on, path, Role::Write, DeltaClass::Purge { destroy });
-    if let PartKind::Delta(d) = &mut p.kind {
-        d.aspect = Ak::new(if destroy { "created.0" } else { "doc.0" }).unwrap();
-    }
-    p
+    delta_on(on, path, if destroy { "created.0" } else { "doc.0" }, Role::Write, DeltaClass::Purge { destroy })
 }
 
 // spec/history.md §2 Holding a role: hostile requests judge without panicking, read alike however

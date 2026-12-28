@@ -4,10 +4,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use super::made;
-use super::{agree, agree_all, all, cid, commit, may_grant_world, model_cid, ms, paired, t, verdict, walk};
-use osis_base::{Ak, Actor, Role as R, KeyActorId, Tid};
-use osis_perm::paths::{Commit, Content, Delta, DeltaClass, GrantWrite, Moves, Part, PartKind, Paths};
-use osis_perm::{Grant, Frontier, WriteId};
+use super::{agree, agree_all, all, cid, commit, delta_on, ids, may_grant_world, model_cid, ms, paired, t, verdict, walk};
+use osis_base::{Actor, Role as R, KeyActorId, Tid};
+use osis_perm::paths::{Commit, Content, DeltaClass, Moves, Part, Paths};
+use osis_perm::{Grant, WriteId};
 use roles_model::paths::*;
 use roles_model::Role::{Admin, None as Gone, Write};
 use std::collections::{BTreeMap, BTreeSet};
@@ -312,13 +312,11 @@ fn a_reader_holding_its_evidence_reads_as_a_member() {
 // ---- What a small world does not reach ----
 
 fn role_class(on: u32, path: &[u32]) -> Part {
-    let d = Delta { aspect: Ak::new("keys.0").unwrap(), needs: R::Admin, purge_author: 0, class: DeltaClass::RoleClass };
-    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Delta(d) }
+    delta_on(on, path, "keys.0", R::Admin, DeltaClass::RoleClass)
 }
 
-fn grant(on: u32, path: &[u32], actor: u32, value: Option<Grant>, listing: Option<&[u64]>) -> Part {
-    let frontier = listing.map(|l| Frontier::new(l.iter().map(|&i| cid(i))));
-    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { actor: Actor::Thing(t(actor)), value, frontier }) }
+fn grant(on: u32, path: &[u32], actor: u32, value: Option<Grant>, list: Option<&[u64]>) -> Part {
+    super::grant(on, path, t(actor), value, list)
 }
 
 const KH: u32 = 1;
@@ -367,7 +365,7 @@ fn a_late_record_reaches_every_part_resting_on_its_grant() {
 }
 
 fn key_grant(on: u32, key: KeyActorId, value: Option<Grant>) -> Part {
-    Part { on: t(on), path: vec![], direct: 0, kind: PartKind::Grant(GrantWrite { actor: Actor::Key(key), value, frontier: Some(Frontier::default()) }) }
+    super::grant(on, &[], key, value, Some(&[]))
 }
 
 /// A plain delta on `on` by `on` itself, nothing listed.
@@ -425,9 +423,7 @@ fn an_grant_write_whose_actor_is_its_target_is_not_applied() {
 }
 
 fn admin_only(on: u32, path: &[u32], class: DeltaClass) -> Part {
-    let aspect = Ak::new(if matches!(class, DeltaClass::Vouch { .. }) { "vouches.0" } else { "doc^.0" }).unwrap();
-    let d = Delta { aspect, needs: R::Admin, purge_author: 0, class };
-    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Delta(d) }
+    delta_on(on, path, if matches!(class, DeltaClass::Vouch { .. }) { "vouches.0" } else { "doc^.0" }, R::Admin, class)
 }
 
 // spec/validity.md §2.2: an admin-only delta is judged with admin in place of write: cut by a
@@ -443,10 +439,10 @@ fn a_vouch_speaks_for_admin_only_content_only_by_admin() {
         commit(3, ms(1), KH, vec![grant(KA, &[], KN, Some(Grant::new(R::Write)), Some(&[]))]),
         commit(4, ms(2), KX, vec![admin_only(KT, &[KA], DeltaClass::Plain)]),
         commit(5, ms(2), KX, vec![role_class(KT, &[KA])]),
-        commit(6, ms(2), KX, vec![Part { direct: 0, kind: PartKind::Delta(Delta { aspect: Ak::new("doc.0").unwrap(), needs: R::Write, purge_author: 0, class: DeltaClass::Plain }), ..role_class(KT, &[KA]) }]),
+        commit(6, ms(2), KX, vec![plain(KT)]),
         commit(7, ms(5), KH, vec![grant(KA, &[], KX, Some(Grant::new(R::Write)), Some(&[]))]),
     ];
-    let by = |author, id| commit(id, ms(6), author, vec![admin_only(KT, &[KA], DeltaClass::Vouch { of: cid(7), list: Frontier::new([cid(4), cid(5)]) })]);
+    let by = |author, id| commit(id, ms(6), author, vec![admin_only(KT, &[KA], DeltaClass::Vouch { of: cid(7), list: ids(&[4, 5]) })]);
     let p = made::evaluate(&recs(), BTreeSet::new(), &[base.clone(), vec![by(KN, 8)]].concat());
     assert_eq!(p.content(&WriteId(cid(4), 0)), Some(Content::Invalid));
     assert_eq!(p.content(&WriteId(cid(6), 0)), Some(Content::Valid));
@@ -461,8 +457,7 @@ const KZ: u32 = 4;
 const KY: u32 = 6;
 
 fn doc(on: u32, path: &[u32], aspect: &str, class: DeltaClass) -> Part {
-    let d = Delta { aspect: Ak::new(aspect).unwrap(), needs: R::Write, purge_author: 0, class };
-    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Delta(d) }
+    delta_on(on, path, aspect, R::Write, class)
 }
 
 fn plain(on: u32) -> Part {
@@ -470,11 +465,11 @@ fn plain(on: u32) -> Part {
 }
 
 fn vouch(on: u32, removal: u64, list: &[u64]) -> Part {
-    doc(on, &[KA], "vouches.0", DeltaClass::Vouch { of: cid(removal), list: Frontier::new(list.iter().map(|&i| cid(i))) })
+    doc(on, &[KA], "vouches.0", DeltaClass::Vouch { of: cid(removal), list: ids(list) })
 }
 
 fn snapshot(on: u32, aspect: &str, carries: &[u64]) -> Part {
-    doc(on, &[KA], aspect, DeltaClass::Snapshot { carries: Frontier::new(carries.iter().map(|&i| cid(i))), own: false })
+    doc(on, &[KA], aspect, DeltaClass::Snapshot { carries: ids(carries), own: false })
 }
 
 /// H grants each of `who` admin on A at 1 (commit IDs 100 on).
@@ -559,8 +554,7 @@ fn a_witness_vouch_falls_with_the_witness() {
 // X's key rotation, which stays cut.
 #[test]
 fn no_snapshot_carries_a_role_commit() {
-    let snap = doc(KT, &[KA], "keys.0", DeltaClass::Snapshot { carries: Frontier::new([cid(4)]), own: false });
-    let snap = Part { kind: PartKind::Delta(Delta { needs: R::Admin, ..match snap.kind { PartKind::Delta(d) => d, _ => unreachable!() } }), ..snap };
+    let snap = delta_on(KT, &[KA], "keys.0", R::Admin, DeltaClass::Snapshot { carries: ids(&[4]), own: false });
     let w = [admins(&[KX, KB]), vec![commit(4, ms(2), KX, vec![role_class(KT, &[KA])]), commit(5, ms(3), KB, vec![snap]), commit(7, ms(6), KH, vec![grant(KA, &[], KX, None, Some(&[5]))])]].concat();
     let p = verdicts(&w);
     assert_eq!(p.content(&WriteId(cid(5), 0)), Some(Content::Valid));
@@ -568,12 +562,11 @@ fn no_snapshot_carries_a_role_commit() {
     assert!(p.copies().is_empty());
 }
 
-// spec/validity.md §2.4 Copies: only a list reads what a snapshot carries for validity. B's
-// snapshot of X's cut write, coming and going, is reported in `carried` where no held list names
-// it (the write turns a copy and back, never valid) and in `named` where H's removal lists it (the
-// write turns valid and back): the two never hold the same commit.
+// spec/validity.md §2.4 Copies: only a list reads what a snapshot carries for validity. As B's snapshot of X's cut write
+// comes and goes, the write turns valid and back where H's removal lists the snapshot, and is told of (`Changed::named`);
+// where nothing does it turns a copy and back.
 #[test]
-fn a_snapshot_reports_what_it_carries_as_named_only_where_a_list_names_it() {
+fn a_snapshot_names_what_it_carries_only_where_a_list_names_it() {
     let write = WriteId(cid(4), 0);
     let snap = commit(5, ms(3), KB, vec![snapshot(KT, "doc.0", &[4])]);
     for (list, with) in [(&[][..], Content::Copied), (&[5][..], Content::Valid)] {
@@ -582,8 +575,7 @@ fn a_snapshot_reports_what_it_carries_as_named_only_where_a_list_names_it() {
         assert_eq!(p.content(&write), Some(Content::Invalid));
         for (add, now) in [(true, with), (false, Content::Invalid)] {
             let ch = if add { p.add(std::slice::from_ref(&snap)) } else { p.forget(&[cid(5)]) };
-            let (named, carried) = (ch.named.contains(&cid(4)), ch.carried.contains(&cid(4)));
-            assert_eq!((named, carried), (!list.is_empty(), list.is_empty()), "{list:?}: {ch:?}");
+            assert_eq!(ch.named.contains(&cid(4)), !list.is_empty(), "{list:?}: {ch:?}");
             assert_eq!(p.content(&write), Some(now), "{list:?}");
         }
     }

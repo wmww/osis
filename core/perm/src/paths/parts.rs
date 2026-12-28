@@ -537,8 +537,7 @@ impl Parts {
                 out.insert(giving(s));
             }
             if it.close {
-                let after = Key { part: u32::MAX, commit: CommitId([0xff; 32]), author: Tid::from_bytes([0xff; 15]), ts: it.ts() };
-                out.extend(self.held_by.of(&it.on).iter().flat_map(|&h| self.reading_grant(h, after)));
+                out.extend(self.held_by.of(&it.on).iter().flat_map(|&h| self.reading_grant(h, Key { ts: it.ts(), ..END })));
                 return out;
             }
             if !it.takes() {

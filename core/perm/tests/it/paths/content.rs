@@ -9,8 +9,6 @@
 //! earlier lowering, covers carrying earlier content and purges by author.
 //! spec/validity.md §1, §2, spec/history.md §2.
 
-use super::diff;
-use crate::common::{seeded, sharded};
 use roles_model::paths::{self as m, Id, Kind, Set, Thing, View, World};
 use roles_model::{Rng, Role};
 
@@ -112,35 +110,4 @@ pub fn world(i: u64) -> (World, View) {
         v.trust.insert(lows[(i / 3) as usize % lows.len()]);
     }
     (w, v)
-}
-
-/// Content worlds `start..start + n`; the failures, at most three.
-pub fn run(start: u64, n: u64) -> Vec<String> {
-    let mut fails = vec![];
-    for i in start..start + n {
-        let (w, v) = world(i);
-        if let Some(d) = diff(&w, &v) {
-            fails.push(format!("content world {i}: {d}\nheld {:?} trust {:?}\n{}", v.held, v.trust, m::tiny_trace(&w)));
-            if fails.len() >= 3 {
-                return fails;
-            }
-        }
-    }
-    fails
-}
-
-// spec/validity.md §2: small worlds of content, vouches, covers and purges read as the model reads them.
-#[test]
-#[ignore = "property"]
-fn paths_content_agree_plain() {
-    let f = run(0, 660);
-    assert!(f.is_empty(), "{}", f.join("\n"));
-}
-
-// spec/validity.md §2: as above, a sample (a property).
-#[test]
-#[ignore = "property"]
-fn paths_content_agree_large() {
-    let f: Vec<String> = sharded(200_000, 0x5eed_0a1c, |n, seed| run(seeded(seed) % (1 << 40), n)).concat();
-    assert!(f.is_empty(), "{}", f.join("\n"));
 }

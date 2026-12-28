@@ -67,4 +67,4 @@ Counted at n and 10n in `core/perm/tests/it/paths/counts.rs`, in parts read.
 - "Could ever purge" (spec/history.md §2) is read from roles of any validity at any time, not along the stated path.
 
 ## The comparison
-`core/perm/tests/it/paths/live.rs`: worlds of every kind of role write, of admins that mostly revoke each other, of content and of purges. Commits come and go in batches, with choices. After every update both readings are as from scratch; after every batch and choice all of it is as roles-model `Judging::Spec`, the trust set and the forks among it. `hand*.rs`: a hand world per rule. `shapes.rs`: hostile shapes no generator makes.
+`core/perm/tests/it/paths/live.rs`: worlds of every kind of role write, of admins that mostly revoke each other, of content, of purges and of closes. Commits come and go in batches, with choices. After every update both readings are as from scratch; after every batch and choice all of it is as roles-model `Judging::Spec`, the trust set and the forks among it. `hand*.rs`: a hand world per rule. `shapes.rs`: hostile shapes no generator makes.

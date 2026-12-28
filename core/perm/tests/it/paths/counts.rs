@@ -1,9 +1,9 @@
 //! What one more commit costs beside n held: counted, at n and 10n (notes/perm-paths.md, What it costs).
 
-use super::{cid, commit, made, ms, t};
+use super::{cid, commit, delta_on, grant, made, ms, t};
 use osis_base::{Actor, Role, Tid};
-use osis_perm::paths::{Commit, Delta, DeltaClass, GrantWrite, Part, PartKind, Paths, Side};
-use osis_perm::{Frontier, Grant, WriteId};
+use osis_perm::paths::{Commit, DeltaClass, Paths, Side};
+use osis_perm::{Grant, WriteId};
 use std::collections::{BTreeMap, BTreeSet};
 
 const ALICE: u32 = 1;
@@ -13,13 +13,11 @@ const DAVE: u32 = 4;
 const A: u32 = 10;
 
 fn put(id: u64, at: u64, by: u32, whom: u32, role: Option<Role>, list: Option<Vec<u64>>) -> Commit {
-    let kind = PartKind::Grant(GrantWrite { actor: Actor::Thing(t(whom)), value: role.map(Grant::new), frontier: list.map(|l| Frontier::new(l.into_iter().map(cid))) });
-    commit(id, ms(at), by, vec![Part { on: t(A), path: vec![], direct: 0, kind }])
+    commit(id, ms(at), by, vec![grant(A, &[], t(whom), role.map(Grant::new), list.as_deref())])
 }
 
 fn content(id: u64, at: u64, by: u32) -> Commit {
-    let kind = PartKind::Delta(Delta { aspect: osis_base::Ak::new("doc.0").unwrap(), needs: Role::Write, purge_author: 0, class: DeltaClass::Plain });
-    commit(id, ms(at), by, vec![Part { on: t(A), path: vec![], direct: 0, kind }])
+    commit(id, ms(at), by, vec![delta_on(A, &[], "doc.0", Role::Write, DeltaClass::Plain)])
 }
 
 /// Alice's A with Bob, Carol and Dave its admins, Bob removed by a list naming what he did, and n more people let in by

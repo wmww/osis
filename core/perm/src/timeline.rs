@@ -107,8 +107,6 @@ pub struct Changed {
     pub reached: BTreeSet<WriteId>,
     /// The grant writes (commit, op) that are new or whose status changed.
     pub ops: BTreeSet<WriteId>,
-    /// Of `ops`, those the walk applied before the update.
-    pub was_applied: BTreeSet<WriteId>,
     /// The commits given that were not held before.
     pub fresh: BTreeSet<CommitId>,
     /// The things whose held grant writes (`Timeline::held_on`) changed.
@@ -386,7 +384,6 @@ impl<S: Store> Timeline<S> {
         }
         out.reached = self.paths.reached(&out.walk);
         out.ops = out.walk.parts.iter().filter_map(|w| self.op_of(w)).collect();
-        out.was_applied = out.walk.was_applied.iter().filter_map(|w| self.op_of(w)).collect();
     }
 
     /// The walk's ID of grant write `w` (commit, op).

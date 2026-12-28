@@ -112,21 +112,15 @@ fn in_range(m: &SetMap<Pair, (Key, WriteId)>, e: &Pair, from: Bound<Key>, to: Bo
 impl MemStore {
     /// Every index entry `f` has: (commit, thing), its grants, an own cover's author (what a snapshot carries follows `carry`).
     fn index(&mut self, f: &Fact, add: bool) {
-        set(&mut self.by_commit_on, (f.commit(), f.on), f.id, add);
+        self.by_commit_on.mark((f.commit(), f.on), f.id, add);
         for e in &f.hops {
-            set(&mut self.through, *e, (f.pos, f.id), add);
+            self.through.mark(*e, (f.pos, f.id), add);
         }
         if let FactClass::Snapshot { own: true } = &f.class {
-            set(&mut self.own, f.author, f.id, add);
+            self.own.mark(f.author, f.id, add);
         }
     }
 }
-
-/// Adds `v` to `m[k]`, or takes it out.
-fn set<K: Ord + Clone, V: Ord + Clone>(m: &mut SetMap<K, V>, k: K, v: V, add: bool) {
-    m.mark(k, v, add);
-}
-
 impl Store for MemStore {
     fn put(&mut self, f: Fact, carries: &[CommitId]) {
         self.index(&f, true);
@@ -139,7 +133,7 @@ impl Store for MemStore {
         let f = self.facts.remove(id)?;
         self.index(&f, false);
         for c in self.carried.remove_key(id) {
-            set(&mut self.carrying, c, *id, false);
+            self.carrying.mark(c, *id, false);
         }
         Some(Arc::unwrap_or_clone(f))
     }
@@ -159,8 +153,8 @@ impl Store for MemStore {
         self.carried.get(s).into_iter().flatten().copied().collect()
     }
     fn carry(&mut self, s: &WriteId, c: CommitId, on: bool) {
-        set(&mut self.carrying, c, *s, on);
-        set(&mut self.carried, *s, c, on);
+        self.carrying.mark(c, *s, on);
+        self.carried.mark(*s, c, on);
     }
     fn own_covers(&self, author: &Tid) -> Vec<WriteId> {
         self.own.get(author).into_iter().flatten().copied().collect()
@@ -188,11 +182,6 @@ impl<S: Store> Facts<S> {
     /// The commits of the deltas along grant `e`.
     pub(super) fn along(&self, e: &Pair) -> impl Iterator<Item = CommitId> + use<S> {
         self.store.through(e, Bound::Unbounded, Bound::Unbounded).into_iter().map(|w| w.0)
-    }
-
-    /// Whether commit `c` is held here (as a role commit, or by its deltas).
-    pub(super) fn holds(&self, c: &CommitId) -> bool {
-        self.commits.contains(c) || !self.store.of_commit(c, None).is_empty()
     }
 
     /// The facts of delta `d`, part `p` of commit `c`, under ID `id`.

@@ -156,8 +156,9 @@ pub struct Forks {
 }
 
 /// What an update changed in the node's own reading. A delta's verdict can change only where: it is in `parts` (new), a
-/// grant of its path is in `grants` at a key before its position, or in `cuts` at a key at or after it, its commit is in `named`, or a vouch so reached names it; and between `Content::Copied` and
-/// `Content::Invalid` alone where its commit is in `carried`. A request's right changes only there too.
+/// grant of its path is in `grants` at a key before its position, or in `cuts` at a key at or after it, its commit is in
+/// `named`, or a vouch so reached names it. A request's right changes only there too. Whether a delta that is not valid is
+/// shown by a snapshot's copy (`Content::Copied`) may change besides.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Changed {
     /// The new parts, and the grant-class parts that came to apply or no more.
@@ -169,13 +170,6 @@ pub struct Changed {
     /// Commits the words for which moved: named by a list that came or went, or resting on a grant that moved, carried by a snapshot a held list names that came, went or changed what it
     /// carries; an own cover a lowering of its author lists that came to stand or no more.
     pub named: BTreeSet<CommitId>,
-    /// Commits, none in `named`, that a snapshot no held list names came or went carrying: a
-    /// list alone reads what a snapshot carries for validity (spec/validity.md §2.4 Copies),
-    /// so each can only have turned a copy or stopped being one. A reader holding a copy
-    /// invalid judges none of them again.
-    pub carried: BTreeSet<CommitId>,
-    /// Of `parts`, the grant-class parts that applied before the update.
-    pub was_applied: BTreeSet<WriteId>,
     /// Things whose making, or close by a closing part, moved (spec/permissions.md §1.5).
     pub closes: BTreeSet<Tid>,
     /// The grants a write of which came or went as one that could have applied (`Paths::could`).
@@ -352,19 +346,16 @@ impl<S: Store> Paths<S> {
         let ids: BTreeSet<WriteId> = acts.iter().flat_map(|&a| [parts.it(slot(a)).id, self.parts.it(slot(a)).id]).collect();
         let mut loose = vec![];
         for id in ids {
-            let part = |l: &Look<'_>| l.p.part(&id).map(|(s, it)| (it.clone(), [giving(s), taking(s)].map(|a| l.r.verdict(a) == Verdict::Stands), l.applies(&id)));
+            let part = |l: &Look<'_>| l.p.part(&id).map(|(s, it)| (it.clone(), [giving(s), taking(s)].map(|a| l.r.verdict(a) == Verdict::Stands)));
             let (o, n) = (part(&old), part(&new));
-            if let Some((it, [_, on], _)) = n.as_ref().filter(|x| x.0.takes()) {
+            if let Some((it, [_, on])) = n.as_ref().filter(|x| x.0.takes()) {
                 loose.push((id, *on != self.trust.contains(&it.id)));
             } else {
                 loose.push((id, self.trust.contains(&id)));
             }
-            let (Some((it, stood, applied)), moved) = (o.as_ref().or(n.as_ref()), o.as_ref().map(|x| x.1) != n.as_ref().map(|x| x.1)) else { continue };
+            let (Some((it, stood)), moved) = (o.as_ref().or(n.as_ref()), o.as_ref().map(|x| x.1) != n.as_ref().map(|x| x.1)) else { continue };
             if n.is_some() && (o.is_none() || moved) {
                 ch.parts.insert(id);
-                if o.is_some() && *applied {
-                    ch.was_applied.insert(id);
-                }
             }
             let stands = n.as_ref().is_some_and(|x| x.1.contains(&true));
             if !moved || !(stands || o.is_some() && stood.contains(&true)) {
@@ -413,14 +404,14 @@ impl<S: Store> Paths<S> {
         // or one that went with it)
         let through = self.facts.carried_by(&taken.listed);
         for (s, carried) in taken.snapshots {
-            let listed = taken.listed.contains(&s) || self.parts.named.contains_key(&s);
-            if listed { &mut ch.named } else { &mut ch.carried }.extend(carried);
+            if taken.listed.contains(&s) || self.parts.named.contains_key(&s) {
+                ch.named.extend(carried);
+            }
         }
         ch.named.extend(taken.listed);
         ch.named.extend(through);
         let own = self.facts.own_listed(&self.parts, &ch.parts);
         ch.named.extend(own);
-        ch.carried.retain(|c| !ch.named.contains(c));
         ch.parts.extend(taken.deltas);
         ch
     }
@@ -570,9 +561,9 @@ impl<S: Store> Paths<S> {
         &self.parts.records
     }
 
-    /// Whether commit `c` is held: by its grant-class parts, its role facts or its deltas.
+    /// Whether commit `c` is held.
     pub fn holds(&self, c: &CommitId) -> bool {
-        self.parts.commits.contains_key(c) || self.facts.holds(c)
+        self.parts.commits.contains_key(c)
     }
 
     /// Whether held grant-class part `id` applies: an act of it stands (spec/validity.md §1.6). None for one not held.

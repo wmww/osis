@@ -4,7 +4,6 @@
 //! the copies valid snapshots show, each purge request's right, and the forks, open and settled.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-mod close;
 mod content;
 mod counts;
 mod hand;
@@ -14,7 +13,6 @@ mod hand_vouch;
 mod live;
 mod made;
 mod making;
-mod purge;
 mod shapes;
 
 use crate::common::{seeded, sharded};
@@ -79,6 +77,26 @@ pub fn cid(n: u64) -> CommitId {
 /// The commit ID of model commit `i` of `w`.
 pub fn model_cid(w: &World, i: Id) -> CommitId {
     cid(w.cid(i) as u64)
+}
+
+/// A list naming `l`.
+pub fn ids(l: &[u64]) -> Frontier {
+    Frontier::new(l.iter().map(|&c| cid(c)))
+}
+
+/// A part on `on` along `path`.
+pub fn part(on: u32, path: &[u32], kind: PartKind) -> Part {
+    Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind }
+}
+
+/// A write of `actor`'s grant, with a list or none.
+pub fn grant(on: u32, path: &[u32], actor: impl Into<Actor>, value: Option<Grant>, list: Option<&[u64]>) -> Part {
+    part(on, path, PartKind::Grant(GrantWrite { actor: actor.into(), value, frontier: list.map(ids) }))
+}
+
+/// A delta of `aspect`, its purge author the author.
+pub fn delta_on(on: u32, path: &[u32], aspect: &str, needs: Role, class: DeltaClass) -> Part {
+    part(on, path, PartKind::Delta(Delta { aspect: Ak::new(aspect).unwrap(), needs, purge_author: 0, class }))
 }
 
 /// After the makings (made.rs), at 0 too.
@@ -175,13 +193,17 @@ pub fn input(w: &World, v: &View) -> Input {
     Input { records, commits, trust, ids }
 }
 
+/// The `expires` of `w`'s records.
+pub fn expires(w: &World) -> Vec<(Tid, Option<Time>)> {
+    w.expires.iter().map(|(&t, &x)| (tid(t), Some(Time(x as u64)))).collect()
+}
+
 /// Where `Paths` and the model read `v` of `w` otherwise, the first difference.
 pub fn diff(w: &World, v: &View) -> Option<String> {
     let w = &as_known(w, v);
     let inp = input(w, v);
     let mut p = Paths::evaluate(&inp.records, inp.trust.clone(), &inp.commits);
-    let ends: Vec<_> = w.expires.iter().map(|(&t, &x)| (tid(t), Some(Time(x as u64)))).collect();
-    p.sync(&osis_perm::paths::Moves { expires: &ends, ..Default::default() }, &BTreeMap::new());
+    p.sync(&osis_perm::paths::Moves { expires: &expires(w), ..Default::default() }, &BTreeMap::new());
     compare(w, v, &inp, &p)
 }
 
@@ -407,38 +429,55 @@ pub fn may_grant_world() -> World {
     w
 }
 
-const KINDS: [TinyKind; 4] = [TinyKind::Plain, TinyKind::Flags, TinyKind::Detached, TinyKind::Keys];
+/// The worlds a property reads, each at a node's view, by number.
+type Worlds = dyn Fn(u64) -> Vec<(World, View)> + Sync;
 
-/// Tiny worlds `start..start + n` of every kind; the failures, at most three.
-fn tiny_run(start: u64, n: u64) -> Vec<String> {
-    let mut fails = vec![];
-    for (kind, honest) in KINDS.into_iter().flat_map(|k| [(k, false), (k, true)]) {
-        for i in start..start + n {
-            let (w, v) = m::tiny_world(i, kind, honest);
-            if let Some(d) = diff(&w, &v) {
-                fails.push(format!("tiny {kind:?} (honest {honest}) world {i}: {d}\ntrust {:?}\n{}", v.trust, m::tiny_trace(&w)));
-                if fails.len() >= 3 {
-                    return fails;
-                }
-            }
-        }
-    }
-    fails
+/// `n` worlds from `seed` read as the model reads them: what differs, at most three a shard.
+fn sample(n: u64, seed: u64, worlds: &Worlds) {
+    let shard = |n: u64, seed: u64| {
+        let from = seeded(seed) % (1 << 40);
+        let each = (from..from + n).flat_map(|i| worlds(i).into_iter().map(move |x| (i, x)));
+        let differ = each.filter_map(|(i, (w, v))| diff(&w, &v).map(|d| format!("world {i}: {d}\nheld {:?} trust {:?}\n{}", v.held, v.trust, m::tiny_trace(&w))));
+        differ.take(3).collect::<Vec<_>>()
+    };
+    let fails = sharded(n, seed, shard).concat();
+    assert!(fails.is_empty(), "{}", fails.join("\n"));
 }
 
-// spec/validity.md §1: small worlds of admins, of may-grant grants and of a detached thing written by marked
-// direct hops read as the model reads them, at every honesty.
-#[test]
-#[ignore = "property"]
-fn paths_tiny_agree_plain() {
-    let f = tiny_run(0, 150);
-    assert!(f.is_empty(), "{}", f.join("\n"));
-}
-
-// spec/validity.md §1: as above, a sample of tiny worlds (a property).
+// spec/validity.md §1: small worlds of admins, of may-grant grants, of keys and of a detached thing written by marked direct
+// hops, of honest parties and of a hostile one, under any trust set.
 #[test]
 #[ignore = "property"]
 fn paths_tiny_agree_large() {
-    let f: Vec<String> = sharded(160_000, 0x5eed_0a1a, |n, seed| tiny_run(seeded(seed) % (1 << 40), n.div_ceil(2 * KINDS.len() as u64))).concat();
-    assert!(f.is_empty(), "{}", f.join("\n"));
+    const KINDS: [TinyKind; 4] = [TinyKind::Plain, TinyKind::Flags, TinyKind::Detached, TinyKind::Keys];
+    sample(20_000, 0x5eed_0a1a, &|i| KINDS.iter().flat_map(|&k| [false, true].map(|honest| m::tiny_world(i, k, honest))).collect());
+}
+
+// spec/validity.md §2: small worlds of content, vouches, covers and purges (content.rs).
+#[test]
+#[ignore = "property"]
+fn paths_content_agree_large() {
+    sample(200_000, 0x5eed_0a1c, &|i| vec![content::world(i)]);
+}
+
+// spec/permissions.md §1.5 Close: un-makings, destructions and expiries of things that hold roles.
+#[test]
+#[ignore = "property"]
+fn paths_close_agree_large() {
+    sample(30_000, 0xc105_e0a1, &|i| {
+        let w = m::close_world(i).w;
+        let v = View::all(&w);
+        vec![(w, v)]
+    });
+}
+
+// spec/history.md §2: requests by honest parties and by a hostile one, destructions, copies read by a node holding only what
+// was made after them, and own covers whose writer is removed later, each at every node's view.
+#[test]
+#[ignore = "property"]
+fn paths_purge_agree_large() {
+    sample(100_000, 0x5eed_0a1e, &|i| {
+        let pw = m::purge_world(i, &rules());
+        pw.nodes().into_iter().map(|n| (pw.w.clone(), pw.view_at(n, None))).collect()
+    });
 }

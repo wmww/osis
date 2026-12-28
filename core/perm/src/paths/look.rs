@@ -1,7 +1,7 @@
 //! What a reading gives: the role timeline (spec/validity.md §1.6), and the clauses content shares with the acts
 //! (§2.1, §2.5).
 
-use super::judge::{Asks, Reading, Sight, Two, Verdict};
+use super::judge::{Asks, Read, Reading, Sight, Two, Verdict};
 use super::parts::{giving, taking, Act, Item, Key, Lvl, Need, Parts, Slot, E, END, FIRST};
 use crate::types::{Grant, WriteId};
 use osis_base::{Actor, Role, Tid, Ts};
@@ -105,21 +105,20 @@ impl<'a> Look<'a> {
     }
 
     /// Asks `f` of this, words read as this side reads them: the node's own reading, as surely.
-    fn hears<T>(&self, f: impl FnOnce(&dyn Fn(Slot, &Asks<'_>) -> bool) -> T) -> T {
+    fn hears<T>(&self, f: impl FnOnce(&Read<'_>) -> T) -> T {
         let (up, may) = (|a| self.r.verdict(a) == Verdict::Stands, |a| self.r.verdict(a) != Verdict::Falls);
         let two = Two::new(&up, &may, false, self.one);
-        let s = if matches!(self.side, Side::May | Side::Of(..)) { two.may() } else { two.sure() };
-        f(&|r, x| self.r.said(self.p, &s, r, x))
+        f(&if matches!(self.side, Side::May | Side::Of(..)) { two.may() } else { two.sure() })
     }
 
     /// Whether a word stands by which lowering `r` does not strike self-removal `it`.
     pub fn said(&self, r: Slot, it: &Item) -> bool {
-        self.hears(|said| said(r, &it.asks()))
+        self.hears(|s| self.r.said(self.p, s, r, &it.asks()))
     }
 
     /// Whether a later lowering of grant `e` strikes self-removal `it`.
     pub fn struck(&self, e: E, it: &Item) -> bool {
-        self.hears(|said| self.r.on(e, it.key.last(), END).any(|s| self.p.it(s).lowering() && self.strikes(taking(s)) && !said(s, &it.asks())))
+        self.hears(|s| self.r.on(e, it.key.last(), END).any(|r| self.p.it(r).lowering() && self.strikes(taking(r)) && !self.r.said(self.p, s, r, &it.asks())))
     }
 
     /// The lowerings of grant `e` after `k` that stand and leave less than `need`, or whatever they leave (`any`).
@@ -129,8 +128,7 @@ impl<'a> Look<'a> {
 
     /// The parts whose words by which lowering `r` does not strike `x` stand.
     pub fn words(&self, r: Slot, x: &Asks<'_>) -> Vec<Slot> {
-        let (up, may) = (|a| self.r.verdict(a) == Verdict::Stands, |a| self.r.verdict(a) != Verdict::Falls);
-        self.r.speaking(self.p, r, x).filter(|&w| self.r.keeps(self.p, &Two::new(&up, &may, false, &[]).sure(), w, x)).collect()
+        self.hears(|s| self.r.speaking(self.p, r, x).filter(|&w| self.r.keeps(self.p, s, w, x)).collect())
     }
 
     /// The last lowering later than `it` that strikes it, for a grant it rests on.
@@ -206,11 +204,11 @@ impl<'a> Look<'a> {
     /// Whether a part at the start of `pos` along `hops` holds the role `x` needs (spec/validity.md §2.1), by the words for `x`.
     pub fn upheld(&self, hops: &[(Actor, Tid)], pos: Key, x: &Asks<'_>) -> bool {
         let need = Need::Role(x.role);
-        self.hears(|said| {
+        self.hears(|heard| {
             hops.iter().all(|h| {
                 let Some(e) = self.e(h) else { return false };
-                let cuts: Vec<(Slot, bool)> = self.r.on(e, pos, END).map(|s| (s, self.p.it(s))).filter(|(_, it)| it.lowering() && !need.met(it.after())).map(|(s, _)| (s, said(s, x))).collect();
-                let mut cuts: Vec<Act> = cuts.iter().filter(|x| !x.1).map(|x| taking(x.0)).collect();
+                let cuts = self.r.on(e, pos, END).filter(|&s| self.p.it(s).lowering() && !need.met(self.p.it(s).after()));
+                let mut cuts: Vec<Act> = cuts.filter(|&s| !self.r.said(self.p, heard, s, x)).map(taking).collect();
                 if !self.r.acting(self.p, self, e, pos) || cuts.iter().any(|&a| self.strikes(a)) {
                     return false;
                 }
