@@ -91,7 +91,8 @@ impl State {
         // nothing on partial evidence, but the seals (`State::seals_owed`). Read last, only where something is owed: a pass begins and ends with every
         // delivery, and would judge every thing again
         match owed == Owed::default() || self.keys_heard(t) {
-            true => owed,
+            // (one that hears of a cause alone would replace what is replaced already: spec/actors.md §8 When)
+            true => Owed { replace: owed.replace && self.complete_pass(t), ..owed },
             false => Owed { add: seals, seeds, ..Owed::default() },
         }
     }
@@ -443,6 +444,7 @@ pub(crate) fn ready(tx: &mut Tx<'_>, t: Tid, done: &mut Done) -> Result<()> {
     }
     match tx.core.may_encrypt(&t) {
         true => Ok(()),
+        false if tx.core.usable(&t, tx.core.node_role(&t)) < Some(Role::Write) => Err(Error::Permission { tid: t, needs: Role::Write }),
         false => Err(Error::Misuse("no key to write under until a rotation is made")),
     }
 }

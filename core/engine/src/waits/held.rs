@@ -53,7 +53,7 @@ impl Fact for EndFrom {
 }
 
 /// The role aspects whose commits from elsewhere a complete pass must follow.
-const ROLE_ASPECTS: [&str; 3] = ["roles.0", "secrets.0", "keys.0"];
+const ROLE_ASPECTS: [&str; 6] = ["roles.0", "secrets.0", "keys.0", "actor.0", "seeds.0", "succession.0"];
 
 /// The highest pass place stored: places go on from it (an open or reload).
 pub(crate) fn last_place(ix: &Indexes) -> u64 {
@@ -195,9 +195,10 @@ impl crate::engine::State {
         self.ix.role_arrivals.get(t).copied()
     }
 
-    /// The place the newest role commit that came from elsewhere on `t` or an actor of it arrived at (0: none).
+    /// The place the newest role commit that came from elsewhere arrived at on `t`, or as a succession of an actor whose keys
+    /// what is owed there reads (0: none).
     fn keys_arrival(&self, t: &Tid) -> u64 {
-        self.actors_of(t).iter().chain([t]).filter_map(|x| self.role_arrival(x)).max().unwrap_or(0)
+        self.names(t).iter().chain([t]).filter_map(|x| self.role_arrival(x)).max().unwrap_or(0)
     }
 
     /// The unit this node reads `t`'s role commits under.
@@ -218,7 +219,7 @@ impl crate::engine::State {
     }
 
     /// Whether a complete pass of `t`, and one of the key unit of each actor it names, ended since
-    /// the newest role commit on `t`, or succession of an actor of it, came from elsewhere.
+    /// the newest role commit on `t`, or succession of one of these, came from elsewhere.
     pub(crate) fn complete_pass(&self, t: &Tid) -> bool {
         let since = self.keys_arrival(t);
         self.thing_passed_after(t, since) && self.names(t).into_iter().all(|m| self.ix.passes.get(&Unit::keys(m)).is_some_and(|b| *b > since))

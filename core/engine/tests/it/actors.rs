@@ -328,8 +328,12 @@ fn a_writer_replaces_what_it_may_and_an_admin_the_rest() {
     w.make(2, "T", "#2", &[0, 1, 3]);
     w.grants(2, "T", "F", Write);
     w.tell();
-    w.away = [0].into();
-    w.revokes(3, "A", "#3").unwrap();
+    let (a, me) = (w.is("A"), w.is("#3"));
+    let left = w.nodes[3].engine.leave(&a, me, None).unwrap();
+    let told = w.nodes[3].engine.package(&left.commits[0]).unwrap().unwrap();
+    w.tick();
+    w.nodes[1].receive(&told).unwrap();
+    w.away = [0, 3].into();
     w.tell();
     assert_eq!(successions(&w, 2, "F"), 1, "the writer's");
     w.writes(1, "T", "by the writer").unwrap();
