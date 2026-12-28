@@ -70,6 +70,16 @@ impl<S: Store + Clone> Perm<S> {
         by.into_iter().chain(self.signed(c).map(|x| x.0)).collect()
     }
 
+    /// The level at which held commit `c` is to be its author's for all its parts on `on` to count, of what its keys were ever
+    /// of. (One key may be that of every level: what a writer may speak for goes by the part.)
+    fn level(&self, c: &CommitId, on: &Tid, author: &Tid, keys: &[ActorKeyId]) -> Option<Role> {
+        let top = self.parts.actors.level(author, keys)?;
+        let items = self.parts.commits.get(c).into_iter().flat_map(|v| v.iter()).map(|&s| self.parts.it(s)).filter(|it| it.on == *on);
+        let acts = items.map(|it| if it.idle() || it.takes() { top } else { it.gives().unwrap_or(top) });
+        let facts = self.facts.store.of_commit(c, Some(on)).into_iter().filter_map(|id| self.facts.store.get(&id)).map(|f| if matches!(f.class, FactClass::Purge(_)) { top } else { f.needs });
+        Some(acts.chain(facts).max().map_or(top, |l| l.min(top)))
+    }
+
     /// What a word that held commit `c` is its author's is asked for, on `on`.
     fn as_whole<'a>(&self, c: &'a CommitId, on: &Tid, l: Role) -> Option<Asks<'a>> {
         if let Some(it) = self.parts.commits.get(c).into_iter().flat_map(|v| v.iter()).map(|&s| self.parts.it(s)).find(|it| it.on == *on) {
@@ -81,7 +91,7 @@ impl<S: Store + Clone> Perm<S> {
 
     pub(super) fn is_authored(&self, c: &CommitId, on: &Tid) -> bool {
         let Some((author, keys, received)) = self.signed(c) else { return false };
-        let Some(l) = self.parts.actors.level(&author, &keys) else { return false };
+        let Some(l) = self.level(c, on, &author, &keys) else { return false };
         self.as_whole(c, on, l).is_some_and(|x| self.look().authored(&Asks { role: l, ..x }, &keys, received))
     }
 
@@ -89,7 +99,7 @@ impl<S: Store + Clone> Perm<S> {
     /// none standing whichever of rivals a node goes by: `is_in`, whether who wrote it is in, where this node is behind its author.
     pub fn unsaid(&self, c: &CommitId, on: &Tid, is_in: bool) -> BTreeSet<CommitId> {
         let Some((author, keys, received)) = self.signed(c) else { return BTreeSet::new() };
-        let Some(l) = self.parts.actors.level(&author, &keys) else { return BTreeSet::new() };
+        let Some(l) = self.level(c, on, &author, &keys) else { return BTreeSet::new() };
         let against = self.parts.actors.against(&author, &keys, l, received);
         if against.is_empty() {
             return BTreeSet::new();
@@ -167,7 +177,7 @@ impl<S: Store + Clone> Perm<S> {
     /// Whether a word for `c` on `on` against succession `s` stands (`firmly`: `spoken_firmly`).
     fn says(&self, c: &CommitId, on: &Tid, s: &CommitId, firmly: bool) -> bool {
         let Some((author, keys, _)) = self.signed(c) else { return false };
-        let Some(l) = self.parts.actors.level(&author, &keys) else { return false };
+        let Some(l) = self.level(c, on, &author, &keys) else { return false };
         self.as_whole(c, on, l).is_some_and(|x| if firmly { self.spoken_firmly(s, &x, l) } else { self.look().spoken(s, &x, l) })
     }
 

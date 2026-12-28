@@ -605,7 +605,7 @@ impl<S: Store + Clone> Perm<S> {
         self.set_trust(trust)
     }
 
-    /// Whether held commit `c` is known to be its author's on `on`, at the level its keys are of (spec/actors.md §4).
+    /// Whether held commit `c` is known to be its author's on `on`, at the level its parts there need (spec/actors.md §4).
     pub fn authored(&self, c: &CommitId, on: &Tid) -> bool {
         self.is_authored(c, on)
     }
