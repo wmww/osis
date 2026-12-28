@@ -24,11 +24,13 @@ pub struct Rules {
     /// Whose set was made by who is out is due.
     pub maker: bool,
     pub gives_way: bool,
+    /// A whole succession names the lower ones it takes in.
+    pub names: bool,
     /// Whether keys are replaced at all.
     pub at_once: bool,
 }
 
-pub const RULES: Rules = Rules { words: true, by_author: true, left_out: true, causes: true, maker: true, gives_way: true, at_once: true };
+pub const RULES: Rules = Rules { words: true, by_author: true, left_out: true, causes: true, maker: true, gives_way: true, names: true, at_once: true };
 
 #[derive(Clone, Debug)]
 struct Seal {
@@ -464,7 +466,8 @@ impl Net {
         }
         let seals = self.seals(p, &x, &keys, &old);
         let causes = self.nodes[p].held.keys().copied().filter(|&i| self.all[i].on == x && matches!(self.all[i].body, Body::On(_))).collect();
-        let s = Succession { id: cid(self.all.len()), actor: f, ts: ms(self.now), received: self.now, signed, gives: Gives::Keys(keys), maker: None };
+        let names = if whole && self.rules.names { self.nodes[p].perm.actors().takes_in(&f, &signed).into_iter().collect() } else { vec![] };
+        let s = Succession { id: cid(self.all.len()), actor: f, ts: ms(self.now), received: self.now, signed, gives: Gives::Keys(keys), names, maker: None };
         let maker = Some(Maker { thing: x, actor: way.0, signed: way.1, inner: way.2.map(Box::new) });
         self.push(p, Rec { gives_way: false, body: Body::Next(s), on: x, who: p, maker, level: l, seals, causes, text: None });
         let n = &mut self.nodes[p];
@@ -537,7 +540,7 @@ impl Net {
             let (f, x) = (s.actor, r.on);
             let gives = Gives::Keys(if l == Role::Admin { *to } else { Keys { admin: None, ..*to } });
             self.now += 1;
-            let s = Succession { id: cid(self.all.len()), actor: f, ts: ms(self.now), received: self.now, signed: vec![own], gives, maker: None };
+            let s = Succession { id: cid(self.all.len()), actor: f, ts: ms(self.now), received: self.now, signed: vec![own], gives, names: vec![], maker: None };
             let maker = Some(Maker { thing: x, actor: person(p), signed: vec![key(1000 * (1 + p as u32))], inner: None });
             self.push(p, Rec { gives_way: true, body: Body::Next(s), on: x, who: p, maker, level: l, seals: vec![], causes: vec![], text: None });
             return true;
@@ -678,7 +681,7 @@ impl Net {
             let mut new = || { self.keys += 1; key(1_000_000 + self.keys) };
             let keys = Keys { admin: top.map(|_| new()), write: new(), read: new() };
             self.nodes[p].opened.extend(keys.admin.into_iter().chain([keys.write, keys.read]));
-            let s = Succession { id, actor: f, ts, received: self.now, signed: vec![top.unwrap_or(k.write)], gives: Gives::Keys(keys), maker: None };
+            let s = Succession { id, actor: f, ts, received: self.now, signed: vec![top.unwrap_or(k.write)], gives: Gives::Keys(keys), names: vec![], maker: None };
             self.all.push(Rec { gives_way: false, body: Body::Next(s), on: thing(n), who: p, maker, level: top.map_or(Role::Write, |_| Role::Admin), seals: vec![], causes: vec![], text: None });
         } else {
             let n = rng.below(self.plan.things.len());

@@ -59,6 +59,8 @@ pub struct Succession {
     pub received: u64,
     pub signed: Vec<ActorKeyId>,
     pub gives: Gives,
+    /// Of a whole one, the lower successions it takes in (spec/actors.md §2).
+    pub names: Vec<CommitId>,
     /// Who made it, where this node is behind the actor and opened that (spec/actors.md §6).
     pub maker: Option<Maker>,
 }
@@ -91,6 +93,8 @@ struct KeyedSet {
     low: Vec<Ix>,
     /// Of a whole set, the lower ones of its family.
     lows: Vec<Ix>,
+    /// The lower successions that the one giving it names.
+    names: BTreeSet<CommitId>,
     ts: Ts,
     received: u64,
 }
@@ -208,7 +212,7 @@ impl Unit {
     /// The sets of `first` and `held`, in rounds: a succession counts once all it is signed with is known. So what comes of
     /// what is a function of what is held.
     fn new(first: Keys, held: &[Arc<Succession>]) -> Unit {
-        let none = |keys, lower, by, ts, received| KeyedSet { keys, lower, by, of: vec![], family: BTreeSet::new(), whole: vec![], low: vec![], lows: vec![], ts, received };
+        let none = |keys, lower, by, ts, received| KeyedSet { keys, lower, by, of: vec![], family: BTreeSet::new(), whole: vec![], low: vec![], lows: vec![], names: BTreeSet::new(), ts, received };
         let mut u = Unit::default();
         let mut root = none(Some(first), false, None, Ts::ZERO, 0);
         root.family.insert(0);
@@ -246,6 +250,7 @@ impl Unit {
                 let ix = u.sets.len();
                 let of = u.last_of(of);
                 let mut set = none(keys, lower, Some(s.id), s.ts, s.received);
+                set.names = s.names.iter().copied().filter(|_| !lower).collect();
                 set.family = if lower { u.last_of(of.iter().filter_map(|&x| get(&u.sets, x)).flat_map(|x| x.family.iter().copied()).collect()).into_iter().collect() } else { [ix].into() };
                 for f in set.family.iter().filter(|_| lower) {
                     if let Some(f) = u.sets.get_mut(*f) {
@@ -355,6 +360,16 @@ impl Unit {
         get(&self.sets, x).into_iter().flat_map(|s| &s.family).filter_map(|&f| get(&self.sets, f)).flat_map(|f| f.whole.iter().copied())
     }
 
+    /// Whether a commit of set `x` is asked against the lower succession that gave `y`: not where each whole set that `x` came of
+    /// is replaced, of those `goes` holds, and no succession doing so names it. So one dated back once its writer is out hides
+    /// nothing from who goes by a whole one since.
+    fn asked(&self, x: Ix, y: Ix, goes: &dyn Fn(&Ix) -> bool) -> bool {
+        let of: Vec<&KeyedSet> = get(&self.sets, x).into_iter().flat_map(|s| &s.family).filter(|f| goes(f)).filter_map(|&f| get(&self.sets, f)).collect();
+        let by = |f: &KeyedSet| f.whole.iter().copied().filter(|w| goes(w)).collect::<Vec<Ix>>();
+        let named = |w: Ix| get(&self.sets, w).zip(self.by(y)).is_some_and(|(w, y)| w.names.contains(&y));
+        of.iter().any(|f| by(f).is_empty()) || of.iter().flat_map(|f| by(f)).any(named)
+    }
+
     /// The last sets of each line that starts with `x`: those nothing of its kind, or above, replaces.
     fn ends(&self, x: Ix) -> BTreeSet<Ix> {
         let (mut out, mut seen, mut todo) = (BTreeSet::new(), BTreeSet::new(), vec![x]);
@@ -434,6 +449,7 @@ impl Unit {
         let next = |x: Ix| -> Vec<Ix> {
             // an admin key stays where a lower succession came
             let low = get(&self.sets, x).into_iter().flat_map(|s| s.low.iter().copied()).filter(|_| l < Role::Admin && self.level(x, keys) != Some(Role::Admin));
+            let low = low.filter(|&y| self.asked(x, y, &|z| rivals != Rivals::Own || self.on.contains(z)));
             let out: BTreeSet<Ix> = self.whole(x).chain(low).filter(|y| rivals != Rivals::Own || self.on.contains(y)).collect();
             out.into_iter().collect()
         };
@@ -606,6 +622,15 @@ impl Actors {
     /// The sets of `f` current at level `l`: here, or on every line (`all`), what a node signs with and replaces.
     pub fn current(&self, f: &Tid, l: Role, all: bool) -> Vec<Keys> {
         self.units.get(f).map(|u| u.current(l, all)).unwrap_or_default()
+    }
+
+    /// The lower successions that a whole one of `f` signed with `keys` is to name (spec/actors.md §2): those this node goes by, of
+    /// the sets that replaces, whoever made them.
+    pub fn takes_in(&self, f: &Tid, keys: &[ActorKeyId]) -> BTreeSet<CommitId> {
+        let Some(u) = self.units.get(f) else { return BTreeSet::new() };
+        let of: BTreeSet<Ix> = keys.iter().filter_map(|k| u.with.get(k)).flatten().copied().filter(|&x| u.level(x, keys) == Some(Role::Admin)).collect();
+        let lows = of.iter().filter_map(|&x| get(&u.sets, x)).flat_map(|s| s.lows.iter().copied());
+        lows.filter(|y| u.on.contains(y)).filter_map(|y| u.by(y)).collect()
     }
 
     /// The successions of `f` this node goes by.

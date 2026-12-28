@@ -39,7 +39,7 @@ fn word(c: Commit, names: &[usize], against: &[usize]) -> Commit {
     Commit { word: Some(Word { on: tid(T), names: list(names), against: against.iter().map(|&s| cid(s)).collect() }), ..c }
 }
 fn next(id: usize, signed: &[u32], gives: u32, ts: u64, at: u64) -> Succession {
-    Succession { id: cid(id), actor: tid(F), ts: ms(ts), received: at, signed: signed.iter().map(|&k| key(k)).collect(), gives: Gives::Keys(Keys::one(key(gives))), maker: None }
+    Succession { id: cid(id), actor: tid(F), ts: ms(ts), received: at, signed: signed.iter().map(|&k| key(k)).collect(), gives: Gives::Keys(Keys::one(key(gives))), names: vec![], maker: None }
 }
 /// One batch.
 fn give(p: &mut Perm, commits: &[Commit], successions: &[Succession]) {
@@ -110,6 +110,81 @@ fn an_admin_key_does_not_come_by_a_rival_through_a_lower_set() {
     assert_eq!(p.applies(&act), Some(false));
     give(&mut p, &[word(by(15, ZED, 30, 15, 15), &[14], &[10])], &[]);
     assert_eq!(p.applies(&act), Some(true));
+}
+
+/// F's sets with a key for admin and one for write, and one for write alone.
+fn pair(a: u32, w: u32) -> Gives {
+    Gives::Keys(Keys { admin: Some(key(a)), write: key(w), read: key(w) })
+}
+fn low(id: usize, signed: u32, gives: u32, ts: u64, at: u64) -> Succession {
+    Succession { gives: Gives::Keys(Keys { admin: None, write: key(gives), read: key(gives) }), ..next(id, &[signed], 0, ts, at) }
+}
+fn named(s: Succession, l: &[usize]) -> Succession {
+    Succession { names: l.iter().map(|&s| cid(s)).collect(), ..s }
+}
+
+// spec/actors.md §2: a writer behind F, revoked since, makes a lower succession of F's first set, dated before everything. Whoever goes by a
+// whole one is not asked against it: the text all had stays, with nobody to speak for it. Before any whole one came it does hide it.
+#[test]
+fn a_revoked_writer_hides_nothing_under_a_whole_succession() {
+    for whole in [true, false] {
+        let mut p = with(Role::Write, Role::Write);
+        give(&mut p, &[text(by(9, F, 20, 5, 5))], &[]);
+        if whole {
+            give(&mut p, &[], &[next(10, &[20], 21, 10, 10)]);
+        }
+        give(&mut p, &[], &[low(11, 20, 40, 3, 20)]);
+        // (20 is an admin key too, and those a lower one leaves alone: the text is by the write key below)
+        assert_eq!(reads(&p, 9), Some(Content::Valid));
+    }
+    for (whole, reading) in [(true, Content::Valid), (false, Content::Hidden)] {
+        let mut p = with(Role::Write, Role::Write);
+        give(&mut p, &[], &[Succession { gives: pair(21, 31), ..next(10, &[20], 21, 4, 4) }]);
+        give(&mut p, &[text(by(9, F, 31, 5, 5))], &[]);
+        if whole {
+            give(&mut p, &[], &[Succession { gives: pair(22, 32), ..next(12, &[21], 22, 10, 10) }]);
+        }
+        give(&mut p, &[], &[low(11, 31, 40, 3, 20)]);
+        assert_eq!(reads(&p, 9), Some(reading));
+        assert!(!p.actors().goes_by(&tid(F)).is_empty());
+    }
+}
+
+// spec/actors.md §2: Eve's honest lower succession, a year old when the whole one comes. What was written with its key was had in time, whether or
+// not the whole one names it. What a revoked writer dates between the two counts only where it is not named.
+#[test]
+fn the_keys_of_a_lower_succession_not_named_stay_known() {
+    for (l, late) in [(&[11][..], Content::Hidden), (&[][..], Content::Valid)] {
+        let mut p = with(Role::Write, Role::Write);
+        give(&mut p, &[], &[Succession { gives: pair(21, 31), ..next(10, &[20], 21, 4, 4) }]);
+        give(&mut p, &[], &[low(11, 31, 40, 6, 6)]);
+        give(&mut p, &[text(by(12, F, 40, 8, 8))], &[]);
+        assert_eq!(p.actors().takes_in(&tid(F), &[key(21)]), BTreeSet::from([cid(11)]));
+        // (by the key the lower one took, before the whole one came)
+        give(&mut p, &[text(by(13, F, 31, 7, 9))], &[]);
+        give(&mut p, &[], &[named(Succession { gives: pair(22, 32), ..next(14, &[21], 22, 20, 20) }, l)]);
+        assert_eq!((reads(&p, 12), reads(&p, 13)), (Some(Content::Valid), Some(late)));
+        // and after it came, not at all
+        give(&mut p, &[text(by(15, F, 40, 8, 21)), text(by(16, F, 31, 7, 21))], &[]);
+        assert_eq!((reads(&p, 15), reads(&p, 16)), (Some(Content::Hidden), Some(Content::Hidden)));
+    }
+}
+
+// spec/actors.md §2, §4.2: lower, whole, lower, whole, each naming what it takes in: what was had under each key stands.
+#[test]
+fn a_chain_of_both_kinds() {
+    let mut p = with(Role::Write, Role::Write);
+    give(&mut p, &[], &[Succession { gives: pair(21, 31), ..next(10, &[20], 21, 2, 2) }]);
+    give(&mut p, &[text(by(20, F, 31, 3, 3))], &[]);
+    give(&mut p, &[], &[low(11, 31, 41, 4, 4)]);
+    give(&mut p, &[text(by(21, F, 41, 5, 5))], &[]);
+    give(&mut p, &[], &[named(Succession { gives: pair(22, 32), ..next(12, &[21], 22, 6, 6) }, &[11])]);
+    give(&mut p, &[text(by(22, F, 32, 7, 7))], &[]);
+    give(&mut p, &[], &[low(13, 32, 42, 8, 8)]);
+    give(&mut p, &[text(by(23, F, 42, 9, 9))], &[]);
+    give(&mut p, &[], &[named(Succession { gives: pair(23, 33), ..next(14, &[22], 23, 10, 10) }, &[13])]);
+    give(&mut p, &[text(by(24, F, 33, 11, 11)), text(by(25, F, 41, 5, 11))], &[]);
+    assert_eq!([20, 21, 22, 23, 24, 25].map(|c| reads(&p, c)), [Content::Valid, Content::Valid, Content::Valid, Content::Valid, Content::Valid, Content::Hidden].map(Some));
 }
 
 /// What a vouch by `a` signed with `k` at `at` has to say: per what it is against, the commits.

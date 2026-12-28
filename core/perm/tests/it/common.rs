@@ -54,7 +54,7 @@ pub fn commit(w: &World, c: Id, at: u64) -> Result<Commit, Succession> {
     let x = &w.commits[c];
     let signed: Vec<ActorKeyId> = x.keys.iter().map(|&k| key(k)).collect();
     match &x.kind {
-        Kind::Next(k) => Err(Succession { id: cid(c), actor: tid(x.author), ts: ms(x.ts), received: at, signed, gives: k.as_ref().map_or(Gives::Nothing, |k| Gives::Keys(keys(k))), maker: None }),
+        Kind::Next(k, names) => Err(Succession { id: cid(c), actor: tid(x.author), ts: ms(x.ts), received: at, signed, gives: k.as_ref().map_or(Gives::Nothing, |k| Gives::Keys(keys(k))), names: names.iter().map(|&s| cid(s)).collect(), maker: None }),
         Kind::On { on, parts, names, against } => {
             let of = |p: &Piece| {
                 let kind = match p {

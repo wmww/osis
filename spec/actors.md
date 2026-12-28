@@ -22,6 +22,7 @@
 A **succession** is a role commit on an actor F, signed with keys of F, that gives new keys in place of some.
 - **Whole**: signed with the admin key of one or more sets. It **replaces** each of these sets, with all the write and read keys that came of it, and gives a new set.
 - **Lower**: signed with the write key of one or more sets. It replaces the write and read keys of each, and gives new ones for both. The admin keys stay.
+- **Takes in**: a whole one names the lower successions of the sets it replaces that its author goes by, whether or not who made them is in. A name of anything but a succession of F is bad input.
 - **Closing** (§9): a whole one that gives no keys.
 - A set that another it is signed for comes of is not counted among those it replaces. A lower set that came of several counts as such only once one that the other is or comes of replaced each of them: on the line of any other it still stands.
 - It counts for nothing where one of the keys it is signed with is no key of F of that level, or where it gives a key that F had before it on the way to it. While such a key is only not known yet, the succession waits.
@@ -62,7 +63,7 @@ A commit is **authored at level l**, for a thing T it writes, where it **passes*
   - a **word** for it against S stands, at level l (§5), and its keys are of no set that came by S, where l is admin by whole successions alone;
   - it passes the set S gives.
 
-A lower succession is not asked about where l is admin, or where the commit is signed with the admin key of X. Where the node goes by several rivals, a commit so needs a key of each.
+A lower succession is not asked about where l is admin; where the commit is signed with the admin key of X; or where the node goes by whole successions that replace every whole set that X is or came of, and none of them names it. The keys it gave stay keys of sets that came of X. Where the node goes by several rivals, a commit so needs a key of each.
 
 - Each part of a commit is judged so on its own thing, as words are.
 - A part counts for no more than the highest level it is authored at (spec/validity.md §1.3). One authored at none that it needs is **unauthored**.

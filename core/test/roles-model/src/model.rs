@@ -36,8 +36,8 @@ pub enum Piece {
 pub enum Kind {
     /// Of one thing.
     On { on: Tid, parts: Vec<Piece>, names: Set, against: Set },
-    /// A succession of its author: the keys it gives (none: closing).
-    Next(Option<Keys>),
+    /// A succession of its author: the keys it gives (none: closing), and the lower ones it names.
+    Next(Option<Keys>, Set),
 }
 
 #[derive(Clone, Debug)]
@@ -77,6 +77,8 @@ type Key = (u64, Tid, usize);
 #[derive(Clone, Debug)]
 struct KeyedSet {
     by: Option<Id>,
+    /// The lower successions the one that gave it names.
+    names: Set,
     keys: Option<Keys>,
     lower: bool,
     of: BTreeSet<usize>,
@@ -216,13 +218,13 @@ impl World {
     pub fn on(&self, c: Id) -> Option<Tid> {
         match self.commits[c].kind {
             Kind::On { on, .. } => Some(on),
-            Kind::Next(_) => None,
+            Kind::Next(..) => None,
         }
     }
     pub fn parts(&self, c: Id) -> &[Piece] {
         match &self.commits[c].kind {
             Kind::On { parts, .. } => parts,
-            Kind::Next(_) => &[],
+            Kind::Next(..) => &[],
         }
     }
     fn key(&self, c: Id) -> Key {
@@ -295,8 +297,8 @@ impl<'a> Model<'a> {
     // ---- spec/actors.md §2, §3 ----
 
     fn unit(&self, f: Tid, first: Keys) -> Unit {
-        let mut u = Unit { sets: vec![KeyedSet { by: None, keys: Some(first), lower: false, of: BTreeSet::new() }], on: BTreeSet::new() };
-        let mut left: Vec<Id> = self.v.held.keys().copied().filter(|&c| self.w.commits[c].author == f && matches!(self.w.commits[c].kind, Kind::Next(_))).collect();
+        let mut u = Unit { sets: vec![KeyedSet { by: None, names: Set::new(), keys: Some(first), lower: false, of: BTreeSet::new() }], on: BTreeSet::new() };
+        let mut left: Vec<Id> = self.v.held.keys().copied().filter(|&c| self.w.commits[c].author == f && matches!(self.w.commits[c].kind, Kind::Next(..))).collect();
         loop {
             // those signed with keys known by now, all at once
             let known = |k: KeyId| u.sets.iter().any(|s| s.keys.is_some_and(|b| b.level(k) > Role::None));
@@ -307,7 +309,7 @@ impl<'a> Model<'a> {
             left = later;
             let mut new = vec![];
             for c in now {
-                let Kind::Next(keys) = &self.w.commits[c].kind else { continue };
+                let Kind::Next(keys, names) = &self.w.commits[c].kind else { continue };
                 let lower = keys.is_some_and(|k| k.0.is_none());
                 let of_key = |k: KeyId| (0..u.sets.len()).filter(|&x| u.sets[x].keys.is_some_and(|b| if lower { b.1 == k } else { b.0 == Some(k) })).collect::<BTreeSet<_>>();
                 let ofs: Vec<BTreeSet<usize>> = self.w.commits[c].keys.iter().map(|&k| of_key(k)).collect();
@@ -317,7 +319,7 @@ impl<'a> Model<'a> {
                 if ofs.iter().any(|x| x.is_empty()) || keys.is_some_and(|k| k.0.into_iter().chain([k.1, k.2]).any(had)) {
                     continue;
                 }
-                new.push(KeyedSet { by: Some(c), keys: *keys, lower, of: u.last(of) });
+                new.push(KeyedSet { by: Some(c), names: if lower { Set::new() } else { names.clone() }, keys: *keys, lower, of: u.last(of) });
             }
             u.sets.extend(new);
         }
@@ -455,7 +457,10 @@ impl Model<'_> {
         let goes = |y: &usize| how != OWN || u.on.contains(y);
         let mut next: Vec<(bool, usize)> = u.after(x, false).into_iter().filter(goes).map(|y| (false, y)).collect();
         if l < Role::Admin && u.sets[x].keys.is_none_or(|k| k.best(&com.keys) < Role::Admin) {
-            next.extend(u.after(x, true).into_iter().filter(goes).map(|y| (true, y)));
+            // under whole successions of all it came of, only the lower ones these name are asked about
+            let over: Vec<Vec<usize>> = u.whole_of(x).into_iter().filter(|f| goes(f)).map(|f| u.after(f, false).into_iter().filter(goes).collect()).collect();
+            let asked = |y: &usize| over.iter().any(|w| w.is_empty()) || over.iter().flatten().any(|&w| u.sets[w].names.contains(&u.sets[*y].by.unwrap()));
+            next.extend(u.after(x, true).into_iter().filter(goes).filter(asked).map(|y| (true, y)));
         }
         if next.is_empty() {
             return of(x).then(Vec::new);

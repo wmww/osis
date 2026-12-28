@@ -70,7 +70,7 @@ pub fn world(rng: &mut Rng, m: &Mix, n: usize) -> World {
 
 /// The keys of `a`, first and given, each with whether it is one for admin, or write.
 fn keys(w: &World, a: Tid) -> Vec<(KeyId, bool, bool)> {
-    let given = w.commits.iter().filter(|c| c.author == a).filter_map(|c| if let Kind::Next(k) = c.kind { k } else { None });
+    let given = w.commits.iter().filter(|c| c.author == a).filter_map(|c| if let Kind::Next(k, _) = &c.kind { *k } else { None });
     let all = std::iter::once(w.actors[&a]).chain(given);
     let mut out = vec![];
     for k in all {
@@ -117,13 +117,17 @@ fn commit(rng: &mut Rng, m: &Mix, w: &World, fresh: &mut KeyId) -> Commit {
             // (now and then a key had before)
             // (or gives way to a set given before)
             (false, 5) if pick(rng, 2) == 0 => {
-                let l: Vec<Keys> = w.commits.iter().filter(|c| c.author == author).filter_map(|c| if let Kind::Next(Some(k)) = c.kind { Some(k) } else { None }).filter(|k| k.0.is_some()).collect();
+                let l: Vec<Keys> = w.commits.iter().filter(|c| c.author == author).filter_map(|c| if let Kind::Next(Some(k), _) = &c.kind { Some(*k) } else { None }).filter(|k| k.0.is_some()).collect();
                 l.get(pick(rng, l.len())).copied().or(Some(Keys(Some(a), b, b)))
             }
             (false, 4) if pick(rng, 3) == 0 => Some(Keys(Some(a), all[pick(rng, all.len())].0, b)),
             (false, _) => Some(Keys(Some(a), b, b)),
         };
-        return Commit { keys: some(rng, &signed), ..role_of(Kind::Next(give)) };
+        // some, all or none of its author's lower ones so far
+        let few = pick(rng, 5);
+        let lows = |c: &&Id| w.commits[**c].author == author && matches!(&w.commits[**c].kind, Kind::Next(Some(k), _) if k.0.is_none());
+        let names: Set = ids.iter().filter(|_| !lower).filter(lows).copied().filter(|_| pick(rng, 4) < few).collect();
+        return Commit { keys: some(rng, &signed), ..role_of(Kind::Next(give, names)) };
     }
     k -= m.successions;
     let any = of(&|k| k.1);
@@ -140,7 +144,7 @@ fn commit(rng: &mut Rng, m: &Mix, w: &World, fresh: &mut KeyId) -> Commit {
         return Commit { keys: some(rng, &any), ..role_of(Kind::On { on, parts: vec![piece], names: Set::new(), against: Set::new() }) };
     }
     k -= m.content;
-    let takes = |c: Id| matches!(w.commits[c].kind, Kind::Next(_)) || w.parts(c).iter().any(|p| matches!(p, Piece::Grant { list: Some(_), .. }));
+    let takes = |c: Id| matches!(w.commits[c].kind, Kind::Next(..)) || w.parts(c).iter().any(|p| matches!(p, Piece::Grant { list: Some(_), .. }));
     let words = |rng: &mut Rng, few: usize| -> (Set, Set) {
         let against: Vec<Id> = ids.iter().copied().filter(|&c| takes(c)).collect();
         let mut a: Set = against.iter().copied().filter(|_| pick(rng, 3) == 0).collect();
