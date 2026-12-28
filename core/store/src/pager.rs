@@ -315,7 +315,8 @@ enum DirtyUnit {
     Page { page: Arc<Page>, len: usize, shred: bool },
     /// A table page out for change (`txn_take_page`) until written back. Every table operation
     /// that takes a page writes it back or deletes it, so only one that failed part way leaves
-    /// one: reading it fails, and so does the commit.
+    /// one: reading it fails, and so does the commit. Copying the page at each change instead costs a
+    /// transaction of 40,000 rows half as many instructions again, one of ten 3%.
     Taken { shred: bool },
     /// Written early as row `u slot ver` under `key` (memory only until commit).
     Spilled { key: Secret32, shred: bool },
@@ -1855,8 +1856,11 @@ mod tests {
             let cfg = StoreConfig { arity: 2, ..StoreConfig::default() };
             let mut rng = SeededRng::from_u64(0);
             let [mut p] = created(Box::new(b.clone()), Box::new(r.clone()), cfg, &mut rng).unwrap();
+            let mut d = p.begin().unwrap();
+            p.txn_write(&mut d, 0, b"catalog".to_vec(), false, &mut rng).unwrap();
+            p.commit(d, &mut rng).unwrap();
             let mark = |n: u64| format!("MARK{n:08}").into_bytes();
-            let (mut marks, mut live) = (0u64, BTreeMap::from([(0u64, crate::btree::empty_page().encode())]));
+            let (mut marks, mut live) = (0u64, BTreeMap::from([(0u64, b"catalog".to_vec())]));
             // committed versions superseded without shredding, by slot; versions a shred erased
             let mut pending: BTreeMap<u64, Vec<Vec<u8>>> = BTreeMap::new();
             let mut erased: Vec<Vec<u8>> = Vec::new();
