@@ -118,6 +118,7 @@ An index: a few words for each term used outside the file that defines it, and w
 - **Rests on**: what a part depends on: each grant of its stated path (spec/validity.md §1.1).
 - **Role timeline**: what each grant gives at every point; what a thing's **grants** give now is its end (spec/validity.md §1.6).
 - **Stands**, **falls**, **strikes**: whether an act counts, and what takes it (spec/validity.md §1.4). A part **applies** where an act of it stands (§1.6 there); a delta that counts is **valid** (§2.1 there).
+- **Well formed**: said of a part whose path and marks are as they must be; any other counts for nothing (spec/permissions.md §1.4).
 - **Fork**, **side**, **trust set**: revokes that take each other's ground in a loop, what a node reads of one, and the takings it trusts (spec/validity.md §5).
 
 ### Keys
