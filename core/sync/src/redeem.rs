@@ -65,6 +65,14 @@ fn link_actor(l: &ShareLink) -> Tid {
     ShareLink::actor(&l.seed).1.tid()
 }
 
+fn unfollow(cx: &mut Cx, link: &Link, k: &Tid) -> Result<()> {
+    match link {
+        Link::Share(_) => cx.engine.unfollow_link(k),
+        Link::Locator(_) => cx.engine.unfollow_locator(k),
+    }
+    .local()
+}
+
 /// Whether nothing is left to write for `l`: whoever writes `holder` here has a role on its target, and no lower one than
 /// the link would give.
 fn joined(engine: &Engine, l: &ShareLink, holder: &Tid) -> bool {
@@ -203,11 +211,15 @@ impl Redemptions {
                 }
                 return Ok(Waiting::Done);
             }
-            _ if self.pending.contains_key(&k) => return Ok(Waiting::Pending),
+            _ if self.pending.get(&k).is_some_and(|p| p.holder == holder) => return Ok(Waiting::Pending),
             // joined (here or at a sibling), the link forgotten or never followed here: nothing to write
             Link::Share(l) if joined(cx.engine, l, &holder) => return Ok(Waiting::Done),
             Link::Share(l) if cx.engine.link_ended(l) => return Ok(Waiting::Never("the link has ended")),
             _ => {}
+        }
+        // held from another thing now, so perhaps joined as another actor: the last call's word
+        if self.pending.contains_key(&k) {
+            unfollow(cx, link, &k)?;
         }
         let p = Pending { link: link.clone(), since: cx.now, holder, joined: None };
         let row = p.encode()?;
@@ -320,11 +332,7 @@ impl Redemptions {
     /// `dial.0` entries naming where to reach it (a paired node, its account before the account's nodes' entries).
     fn forget(&mut self, cx: &mut Cx, k: &Tid) -> Result<()> {
         let Some(p) = self.pending.remove(k) else { return Ok(()) };
-        match &p.link {
-            Link::Share(_) => cx.engine.unfollow_link(k),
-            Link::Locator(_) => cx.engine.unfollow_locator(k),
-        }
-        .local()?;
+        unfollow(cx, &p.link, k)?;
         let target = p.link.target();
         let keep = !peers(&p.link).is_empty() && peers_kept(cx.engine, &target)?;
         cx.store.with_tx(|t| t.remove_local(&key(ROWS, k), Shred::Yes))?;

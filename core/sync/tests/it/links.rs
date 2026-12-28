@@ -52,22 +52,62 @@ fn a_link_text_never_moves_another_things_unit() {
     let named = ShareLink { target: w.node(1).account.unwrap().thing, ..real };
     let l = w.write(1, |e| e.follow_link(&named)).unwrap();
     w.write(1, |_| ());
-    assert_eq!(w.store(1).syncs(), set, "a held thing named as the target syncs as before");
+    let mut now = w.store(1).syncs();
+    assert!(now.remove(&Unit::keys(l)).is_some(), "the link's own key unit beside");
+    assert_eq!(now, set, "a held thing named as the target syncs as before");
     w.write(1, |e| e.unfollow_link(&l)).unwrap();
     assert_eq!(w.store(1).syncs(), set, "the sync set is as before");
 }
 
 // spec/links.md §2 (Redeem: the link has ended, and the redeemer stops there, when a held
 // role history shows L's grant revoked): a link ended before it is redeemed answers `Never`
-// and keeps nothing.
+// and keeps nothing. Node 1 holds T's grants, as it keeps T in a blind store.
 #[test]
 fn an_ended_link_is_not_redeemed() {
-    let mut w = two_nodes();
-    let p0 = w.node(0).account.unwrap().profile;
-    let link = w.make_link(0, p0, Role::Read);
+    let mut w = world_of(0, 2, 2);
+    crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Run]);
+    let link = w.make_link(0, w.history.things[0].0, Role::Read);
     w.write(0, |e| e.end_link(&actor(&link))).unwrap();
-    assert!(w.engine(0).link_ended(&link));
-    assert!(matches!(w.redeem(0, &link), Waiting::Never(_)));
+    w.run();
+    assert!(w.engine(1).link_ended(&link));
+    assert!(matches!(w.redeem(1, &link), Waiting::Never(_)));
+    assert!(!w.node(1).node.redeeming(&actor(&link)));
+}
+
+// spec/links.md §2, §5: a link redeemed again for another holder, before it joined, is redeemed for that one: it may be written
+// as another actor, and the first alone may have a role to come.
+#[test]
+fn the_last_holder_a_link_is_redeemed_for_is_the_one() {
+    let mut w = crate::harness::contacts();
+    let (home, me) = (w.node(1).account.unwrap().home, w.node(1).account.unwrap().actor);
+    // F, the actor of a thing of node 1's, has a role on T; node 1's own actor has none
+    let [m, theirs] = [0, 1].map(|_| w.write(1, |e| {
+        let mut x = osis_engine::Mutation::new();
+        let t = x.create(e.thing_record(me, None));
+        x.op(home, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(osis_base::Value::Strong(t)) }).unwrap();
+        e.commit(x).unwrap();
+        t
+    }));
+    let f = w.write(1, |e| e.make_actor(&m)).unwrap().0;
+    w.write(1, |e| e.grant(&theirs, f, &crate::harness::grant(Role::Admin))).unwrap();
+    w.write(1, |e| e.lower(&theirs, &osis_engine::flows::Lowering { actor: me, new: None, retain: None })).unwrap();
+    assert_eq!(w.engine(1).writes_as(&theirs), Some(f));
+    let (h0, a0) = (w.node(0).account.unwrap().home, w.node(0).account.unwrap().actor);
+    let t = w.write(0, |e| {
+        let mut x = osis_engine::Mutation::new();
+        let t = x.create(e.thing_record(a0, None));
+        x.op(h0, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(osis_base::Value::Strong(t)) }).unwrap();
+        e.commit(x).unwrap();
+        t
+    });
+    w.grants(0, t, f, &crate::harness::grant(Role::Read)).unwrap();
+    let link = w.locator(0, t).unwrap();
+    for holder in [home, theirs] {
+        assert_eq!(w.node_mut(1).node.redeem(&link, holder), Waiting::Pending);
+        w.write(1, |_| ());
+        w.advance(120_000);
+    }
+    assert!(w.engine(1).closure_holds(&t), "as F, whom T's grants name");
 }
 
 // spec/links.md §2 (First contact: a node may stop following a link after a time of its
@@ -403,6 +443,8 @@ fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
     w.expect_lost(1);
     w.expect_lost(2);
     w.expect_stranded(2);
+    // node 1's join counts for nothing by its own view meanwhile
+    w.expect(|i, k| i == 1 && matches!(k, osis_schema::core_types::NotificationKind::OwnWriteInvalid(_)));
     w.pair(0);
     w.run();
     let (p0, a0, a1, a2) = (w.node(0).account.unwrap().profile, w.node(0).account.unwrap().home, w.node(1).account.unwrap().actor, w.node(2).account.unwrap().actor);

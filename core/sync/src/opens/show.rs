@@ -59,6 +59,11 @@ impl Passing {
         gone.iter().for_each(|x| self.sent(x));
     }
 
+    /// The write that ended this node's role on `t`.
+    pub(super) fn ended(&self, t: &Tid) -> Option<CommitId> {
+        self.ended.get(t).copied()
+    }
+
     fn sent(&mut self, x: &(ConnId, Tid)) {
         self.due.remove(x);
         self.moved.wrote(&x.1, true);
@@ -104,7 +109,7 @@ pub(crate) fn address(t: &Tid) -> [u8; 32] {
 }
 
 impl Opens {
-    /// Tells `conn`'s peer each write that ended its role on a thing it named or was named.
+    /// Tells `conn`'s peer each write that ended its role on a thing it named or was named, or this node's own there.
     pub(super) fn show_ended(&mut self, ctx: &mut Ctx, conn: ConnId) {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         for t in std::mem::take(&mut c.show.ended) {
@@ -112,10 +117,17 @@ impl Opens {
             if ![Unit::thing(t), Unit::kept(t)].iter().any(|s| self.set.naming(s).is_some_and(|n| n.of_side(&c.sides.own))) {
                 continue;
             }
-            let new: BTreeSet<CommitId> = ctx.holds.ended(&t, &c.sides.peer).into_iter().filter(|w| c.show.told.insert(*w)).collect();
+            let ended = ctx.holds.ended(&t, &c.sides.peer);
+            let own = self.pass.ended(&t).filter(|w| !c.show.heard.contains(&t) && !ended.contains(w));
+            let new: BTreeSet<CommitId> = ended.into_iter().filter(|w| c.show.told.insert(*w)).collect();
             if !new.is_empty() {
                 for shown in pages(ctx.holds.shown(&new)) {
                     ctx.wire.push(conn, Msg::Ended { address: address(&t), shown });
+                }
+            }
+            if let Some(own) = own.filter(|w| c.show.told.insert(*w)) {
+                for shown in pages(ctx.holds.shown(&BTreeSet::from([own]))) {
+                    ctx.wire.push(conn, Msg::Show { address: address(&t), shown });
                 }
             }
         }
@@ -130,7 +142,7 @@ impl Opens {
         let passing: Vec<Tid> = self.pass.due.iter().filter(|(c, _)| *c == conn).map(|x| x.1).collect();
         for t in passing {
             self.pass.sent(&(conn, t));
-            if let Some(write) = self.pass.ended.get(&t) {
+            if let Some(write) = self.pass.ended.get(&t).filter(|w| self.conns.get_mut(&conn).is_some_and(|c| c.show.told.insert(**w))) {
                 for shown in pages(ctx.holds.shown(&BTreeSet::from([*write]))) {
                     ctx.wire.push(conn, Msg::Show { address: address(&t), shown });
                 }

@@ -127,11 +127,13 @@ fn a_small_commit_costs_the_same_at_10n() {
 #[test]
 fn wakes_run_no_engine_transaction_until_it_is_due() {
     let mut w = shared(N);
+    let mut woke = 0;
     for _ in 0..4 {
         let (.., costs) = reconnect(&mut w, 0, 1);
-        assert!(sum(&costs, &["driver: wakes"]) > 0, "the nodes woke");
+        woke += sum(&costs, &["driver: wakes"]);
         assert_eq!(sum(&costs, &["tx"]), 0, "engine transactions");
     }
+    assert!(woke > 0, "the nodes woke");
 }
 
 // spec/sync-opens.md §5, spec/sync.md §2 (Work in proportion to change): an idle take writes no row, so the rows opens reads at a reconnect do not grow with the

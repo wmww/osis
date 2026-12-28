@@ -221,6 +221,9 @@ struct Conn {
     show: show::Shows,
     /// The connection of the same pair that stays in place of this one.
     lost_to: Option<ConnId>,
+    /// This side dialed it before the peer knew its actor's keys, so no record is kept, and the two share something by a role
+    /// of each: the peer knows them now, and is dialed again for one.
+    unkept: bool,
     /// The peer answered a request of streams: what it states as it runs came before.
     stated: bool,
 }
@@ -560,11 +563,12 @@ impl Opens {
         self.conns.get(&conn).map(|c| &c.sides.own)
     }
 
-    /// Whom this node showed on the connections up to whoever goes by `name`, where it is the one found there before.
+    /// Whom this node showed on the connections up to whoever goes by `name`, where it is the one found there before; but
+    /// for those of which a record is to be had.
     fn shown_at(&self, name: &Name) -> BTreeSet<Tid> {
         self.stamps.connected.read(&("at", *name));
         let met = self.met.get(name);
-        self.conns.values().filter(|c| c.lost_to.is_none() && c.peer.is_some_and(|(p, n)| n == *name && met.is_none_or(|m| *m == p) && (c.bind.dialer || c.stands))).filter_map(|c| c.own).collect()
+        self.conns.values().filter(|c| c.lost_to.is_none() && !c.unkept && c.peer.is_some_and(|(p, n)| n == *name && met.is_none_or(|m| *m == p) && (c.bind.dialer || c.stands))).filter_map(|c| c.own).collect()
     }
 
     /// Which actors of this node's are to be shown at `name` and are not (spec/sync-opens.md §1 Whom to dial): those of
@@ -798,6 +802,7 @@ impl Opens {
             share: share::Sharing::default(),
             show: show::Shows::default(),
             lost_to: None,
+            unkept: false,
             stated: false,
         };
         self.conns.insert(conn, c);

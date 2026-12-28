@@ -4,6 +4,7 @@
 //! A key unit goes beside a thing whose grants name its actor, one step, and is no part of finding.
 
 use super::{Ctx, Due, Member, Moved, Naming, Opens, Sides};
+use crate::store::Source;
 use crate::types::{ConnId, RecordId, SourceClass, Unit, UnitName};
 use osis_base::memo::Stamped;
 use osis_base::{Role, Tid};
@@ -450,6 +451,9 @@ impl Opens {
             // what this side names no more is in no list: the end of a want above all
             let gone = |n: &&UnitName| self.set.thing_at(&split(n).1).is_none_or(|t| self.own(rid, &unit_of(split(n).0, t)).is_none());
             let gone: Vec<UnitName> = r.owing.iter().filter(gone).copied().collect();
+            for n in self.ends_between(ctx, conn) {
+                self.owe(rid, n);
+            }
             if let Some(c) = self.conns.get_mut(&conn) {
                 c.share.names.extend(gone);
             }
@@ -460,6 +464,15 @@ impl Opens {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         c.share = Sharing { units: units.into_iter().collect(), names, stated_as: told_as, again: true, own_found: true, ..Sharing::default() };
         self.all_open(conn);
+    }
+
+    /// The units of this side that are in no list as a role there of either side ended: with no record, neither end can tell
+    /// whether the other heard of it (spec/sync-opens.md §4 Finding).
+    fn ends_between(&self, ctx: &mut Ctx, conn: ConnId) -> Vec<UnitName> {
+        let Some(x) = self.conns.get(&conn).map(|c| c.sides.clone()) else { return Vec::new() };
+        let of = x.peer.keys().map(By::actor).filter(|a| !a.is_public()).filter_map(|a| self.set.by_side.get(a));
+        let all: BTreeSet<&Unit> = of.flatten().filter(|s| self.set.naming.get(s).is_some_and(|n| n.of_side(&x.own) && n.class != SourceClass::Wanted)).collect();
+        all.into_iter().filter(|s| named_to(self.set.naming.get(s), s, &x).is_none() || self.pass.ended(&s.tid).is_some()).filter(|s| self.pass.ended(&s.tid).is_some() || !ctx.holds.ended(&s.tid, &x.peer).is_empty()).map(|s| s.name()).collect()
     }
 
     /// Every key unit that may go on `conn` is judged.
@@ -992,11 +1005,24 @@ impl Opens {
             return;
         };
         self.stamps.members.wrote(&(conn, s), now.is_some());
+        if now.is_some() && matches!(src, Source::Conn(_)) {
+            self.keeps_none(conn, &s);
+        }
         if was.is_some() {
             moved.push(Moved::Left(conn, s, src));
         }
         if now.is_some() {
             moved.push(Moved::Joined(conn, s));
+        }
+    }
+
+    /// `conn`, of no record, came to share S.
+    fn keeps_none(&mut self, conn: ConnId, s: &Unit) {
+        let by_role = |c: &super::Conn| self.set.naming.get(s).is_some_and(|n| [&c.sides.own, &c.sides.peer].iter().all(|x| x.keys().any(|a| !a.actor().is_public() && n.to.contains_key(a))));
+        let Some(name) = self.conns.get(&conn).filter(|c| c.bind.dialer && !c.link && !c.unkept && by_role(c)).and_then(|c| c.peer).map(|p| p.1) else { return };
+        if let Some(c) = self.conns.get_mut(&conn) {
+            c.unkept = true;
+            self.stamps.connected.wrote(&("at", name), true);
         }
     }
 
