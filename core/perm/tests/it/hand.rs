@@ -406,7 +406,7 @@ fn repro_keys_given_again_void_no_succession() {
         ("a key for read", line(), vec![lower]),
         ("a key on a way on which the next was had", line(), vec![x, next(21, &[60], 22, 21, 21)]),
         ("one of two that a succession is signed with, on a way from the other", joined, vec![next(20, &[21], 60, 20, 20), next(21, &[60], 33, 21, 21), next(22, &[60], 61, 22, 22)]),
-        ("a way that comes round to what a key was given by", vec![next(10, &[20], 21, 10, 10), next(11, &[21], 22, 11, 11), next(12, &[22], 25, 12, 12), next(13, &[25], 23, 13, 13)], vec![next(20, &[20], 22, 20, 20), next(21, &[20], 60, 20, 20), next(22, &[25], 60, 20, 20), next(23, &[60], 21, 20, 20)]),
+        ("a way that comes round to what a key was given by", vec![next(10, &[20], 21, 10, 10), next(11, &[21], 22, 11, 11), next(12, &[22], 25, 12, 12), next(13, &[25], 23, 13, 13)], vec![next(20, &[20], 22, 20, 20), next(21, &[20], 60, 20, 20), next(22, &[25], 60, 20, 20), next(5, &[60], 21, 20, 20)]),
     ] {
         let mut p = node();
         honest.iter().for_each(|s| give(&mut p, &[], std::slice::from_ref(s)));

@@ -9,7 +9,7 @@ Replayed in osis-perm: `hand::repro_keys_given_again_void_no_succession`. roles-
 2. **A way on which the key was had.** With K0's admin key, K0 → {X, read K3}, then X → K2. K2 → K3 now "gives a key that F had before it on the way to it".
 3. **A set that comes of another it is signed for.** Rivals K1, and L1 → L2 → L3, joined by {K1, L3} → J. With K1: K1 → X, X → L3 and X → Y. The set with L3 comes of K1's, so J is not counted as replacing K1's; the made-up line alone does, and a node comes to Y beside J.
 
-4. **A circle.** Of a line K0 → J → K → L → Z, whoever holds K0 and L, both replaced, makes K0 → K, K0 → N, L → N and N → J. The set with K now comes of what L gave, so K → L is not counted as replacing it, and K is current again. In every order of the commit IDs.
+4. **A circle.** Of a line K0 → J → K → L → Z, whoever holds K0 and L, both replaced, makes K0 → K, K0 → N, L → N and N → J. The set with K now comes of what L gave, so K → L is not counted as replacing it, and K is current again. That needs the commit ID of N → J below that of K → L, which whoever makes it gets by trying a few.
 
 ## Direction
 The principle: what somebody gives adds sets and takes none away. A succession that counts goes on counting whatever other successions come. Not built; roles-model has to change with it. A small model (random stories of up to 6 honest successions and 6 made up) says what the rules need for it:
