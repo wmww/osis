@@ -365,7 +365,6 @@ fn one_granted_write_without_history_writes_purges_and_mints() {
     // a mint admin is an actor
     let f = w.write(0, |e| e.make_actor(&t)).unwrap().0;
     w.run();
-    eprintln!("PROBE f {f:?} t {t:?} acts {:?} actors {:?} writes_as {:?}", w.engine(2).names().iter().map(|x| x.0).collect::<Vec<_>>(), w.engine(2).actors(&t), w.engine(2).writes_as(&t));
     let under = w.write(2, |e| {
         // a commit is by one actor: the strong as itself, the thing as its admin
         let mut m = Mutation::new();

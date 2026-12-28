@@ -433,7 +433,6 @@ impl Read {
         }
         for (c, b) in repairs {
             acted = true;
-            eprintln!("PROBE repair {c:?} {b:?}");
             g.repair(&c, &b)?;
         }
         // the record blobs of each S, after the bodies that decide what they are for; their moves dated first, so a

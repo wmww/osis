@@ -565,7 +565,6 @@ pub(crate) fn piece(g: &mut impl Ground, s: &Unit, p: &PieceLink) -> Result<Piec
     if up.iter().any(|at| g.blob_shown(at, s, &b)) || !deleted.iter().any(|at| up.contains(at)) {
         return Ok(j);
     }
-    eprintln!("PROBE piece {s:?} {b:?} deleted {deleted:?} up {up:?} heard {:?}", g.heard_out(s)?);
     if g.heard_out(s)? {
         j.acts.insert(Act::Repair(b));
     }
