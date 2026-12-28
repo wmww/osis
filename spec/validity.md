@@ -201,5 +201,5 @@ What a node owes every side it reads from the rule worked out with nothing trust
 - It keeps a pending thing as one kept in a blind store (spec/sync-set.md §2), its role there the best it may have, and keeps its keys. It writes, rotates and re-seals nothing there, and every API read or write of it fails as pending, until no act that made it so is undecided.
 
 ### 5.5 Keys on a side
-- Every rule of spec/keys.md is read in the node's own reading. So each side has its own keys, of the forked thing and of all it reads (spec/keys.md §1, §4), and what came under another side's keys waits for that side (spec/keys.md §10 Another side's). A node that takes a side rotates as at any revoke it learns of.
+- Every rule of spec/keys.md is read in the node's own reading. So each side has its own keys, of the forked thing and of all it reads (spec/keys.md §4, §14), and what came under another side's keys waits for that side (spec/keys.md §10 Another side's). A node that takes a side rotates as at any revoke it learns of.
 - A node of one side holds and hands on the other side's role commits as its own (§4).

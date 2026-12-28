@@ -69,11 +69,10 @@ Each node judges this in its own reading, from the role commits it holds.
 
 ## 5. Rotation
 - A **rotation** of X is a role commit by a writer or admin of X. It writes a new key's record, that key's seals (§6) and its history entry (§7), and supersedes every current key of X its writer holds a record of. It needs none of the earlier secrets.
-- **After the pass**, here and below: at once where nothing is being synced, else once a complete pass (spec/sync-status.md §1) has ended of the thing's units and of the permissions unit of each actor the thing reaches, begun after the newest role commit on the thing that came from another node.
+- **After the pass**, here and below: at once where nothing is being synced, else once a complete pass (spec/sync-status.md §1) has ended of the thing's units and of the permissions units of its mint admin and of each actor ever granted a role on it, begun after the newest role commit on the thing that came from another node.
 - **When**, at a node that may rotate X:
   - A write that takes an actor below read (a revoke or a lowering) carries the rotation in its own commit, also where it ends its own author's read. A self-revoke carries none.
-  - A rotation due of an actor is made after the pass.
-  - A rotation due of any other thing is made before the node next encrypts under its key.
+  - Any other due is made before the node next encrypts under the thing's key or one derived from it; of an actor, after the pass at the latest.
   - A rotation may make another due, or a seal missing, on the things X reads and those that read X. The node goes on until it has made all it is to make now.
 - **Making a thing an actor** writes its `actor.0` true, with a rotation where the thing is derived.
 
@@ -91,14 +90,14 @@ A key's history hands on the keys before it.
 - A **history entry** in X's `secrets.0` is encrypted under one key of X, and names in the clear the earlier keys it hands on (spec/wire.md §7). It holds for each either:
   - its secret: the key **carries** that one;
   - or its **roles secret** (spec/crypto.md §3), which opens no content (spec/sync-store.md §2 Wraps).
-- **Rests on**: a key rests on every end its commit rests on (spec/commits.md §2 Basis) and every close its commit marks (§6), and on what the keys that its commit seals it to rest on. A derived key rests on what its base does. One whose record is gone (§9) rests, here, on what every key carrying it rests on.
+- **Rests on**: a key rests on every end its commit rests on (spec/commits.md §2 Basis) and every close its commit marks (§6), and on what the keys that its commit seals it to rest on. A derived key rests on what its base does. One whose record is gone (§9) rests, here, on all that any key carrying it rests on.
 - **May carry**: a key may carry an earlier one where all of these hold:
   - the earlier one's floor is at least its own (§8);
   - it rests on all that the earlier one rests on, ends that are **void for good** aside: those fallen on every side (spec/validity.md §5.3);
   - the earlier one counts, or it is not frozen and a held section names it (spec/wire.md §4).
 
   So a history never hands one side's keys to a party that side revoked, from the thing or from an actor that reads it.
-- A rotation's entry carries every other key of X its writer holds that it may carry. Of one that its floor alone keeps out, or of which its writer has only the roles secret, it holds the roles secret.
+- A rotation's entry carries every other key of X its writer holds that it may carry. Of one it may carry but for its floor, or but for its writer having only the roles secret, it holds the roles secret.
 - **Added later**: a writer that holds a key of X that is no tip (§9) and that no tip carries adds it in an entry at the newest current key that may carry it, after the pass (§5).
 
 ## 8. Floors
@@ -113,7 +112,7 @@ A floor keeps earlier keys from an actor granted without history.
 ## 9. Spent keys
 What a later key hands on need not be kept.
 - A **tip** of X is a current key, or a superseded one whose secret no tip of a greater `n` carries (ties to the greater ID). With no floors, the current keys are the only tips. A floor leaves a tip behind it, for those who may read from before.
-- A tip is sealed as a current key is (§6), with one exception: a tip that is not current is sealed to an actor no second time, where its own commit or a valid part names a seal to that actor, there or not.
+- A tip is sealed as a current key is (§6), with one exception: a tip that is not current is sealed to an actor no second time, where its own commit or a valid part names a seal to that actor, whatever that is sealed to.
 - A key is **unspent** while it is a tip, or frozen, or a seal at an unspent key, of X or of another thing, is sealed to it. So is one that does not count, while a held section names it and no tip carries it. A node that does not read X cannot see what sections name, and takes them to name every such key. Any other key is **spent**.
 - **For every side**: what is spent is judged for every side of a fork at once (spec/validity.md §5.3). A key that counts on some side, but not surely on all, is taken as frozen here.
 - **What goes**: once every key they write at is spent, a node drops a role commit's `keys.0` and `secrets.0` parts, keeps its header and its other parts, and hands it on so. But a commit that on some side does not make the key it records count keeps its `keys.0`, and where that is a derived key its `secrets.0` too.

@@ -58,7 +58,7 @@ A commit is of one kind, content or role.
 - **Markers and kinds**: every part's AK has the markers (spec/data-model.md §2) its commit takes: `+.` in an ephemeral commit, `+~` in a relay-only one, no `+` in any other (a **durable** commit), and no `~` in a durable snapshot. Only a durable signal's part, in a durable commit, has a `replaces`. A writer MUST NOT write any other part, and a receiver drops one alone.
 
 ### Role commits
-- **Role commit**: one with deltas on role aspects only, or on `created.0` alone, or a **destruction** (spec/history.md §11). None of its deltas has an `expires`; their retention is fixed (spec/history.md §2), and no purge request names them.
+- **Role commit**: one with deltas on role aspects only, `created.0` beside them or alone, or a **destruction** (spec/history.md §11). None of its deltas has an `expires`; their retention is fixed (spec/history.md §2), and no purge request names them.
 - It writes **one thing**. Role changes on several things, or beside content, are several commits, made in one transaction at the writer and arriving one by one; each stands without the others.
 - It carries any number of grant writes, each judged alone (spec/validity.md §1.4), and at most one list, that of every lowering it makes (spec/validity.md §1.7 List).
 - **Held whole**: a role commit is held only with the `roles.0` and `actor.0` parts its header lists. A blob of one that lacks such a part, or whose such part is bad input, is bad input: the commit counts as not received. So a node reads each grant write a held commit makes, and who withholds a part withholds the commit. While such a part waits (§4 Apply), the commit pends.
@@ -72,7 +72,7 @@ A commit is of one kind, content or role.
 ## 3. Dot forms
 A commit's writes take dots in one of two forms.
 - **Commit form**: dots `(commit ID, index)`, unlinkable across commits. Any content commit may use it. A commit signed by a key actor more than one party may hold (a link's) or as a thing with several key actors MUST use it, and every role commit and every snapshot MUST use it.
-- **Session form**: dots `(Session(author, nonce), counter)` (spec/crdt.md §2.1), counters per (aspect, session), contiguous from 1; the header carries the 16-byte nonce. A session is its author's whatever paths its commits state. Content commits not in commit form use it, durable and ephemeral alike; on any other kind it is bad input.
+- **Session form**: dots `(Session(author, nonce), counter)` (spec/crdt.md §2.1), counters per (aspect, session), contiguous from 1; the header carries the 16-byte nonce. A session is its author's whatever paths its commits state. Content commits not in commit form use it, durable and ephemeral alike; on a snapshot, a relay-only or a role commit it is bad input.
 
 ## 4. Verification and application
 
@@ -127,7 +127,7 @@ A commit or part is **unjudgeable** while its evidence (spec/validity.md §3 Evi
 - **Outside the node closure**: a part on a thing the node does not hold whole is unjudgeable too, but for the grants and evidence it holds of that thing (spec/history.md §12 What a held thing needs). A node holds a thing **whole** when it reads it in the node closure, or is leaving it (spec/sync-set.md §2-§3), or holds a retained copy (spec/keys.md §13 Retain); not one it keeps in a blind store.
   - The node closure is judged as the storage transaction leaves it: what comes to be held whole has its waiting parts judged in that transaction, until nothing more enters.
   - A node's own commit writing outside the node closure as the transaction leaves it refuses the transaction (spec/sync-set.md §2 Writing).
-- The node opens the keys a role commit seals to it whatever its verdict, for reading alone (spec/keys.md §14).
+- The node opens the keys a role commit seals to it once that commit pends no more, valid or not (spec/keys.md §14).
 
 ### Pending
 A commit is **pending**, not applied and counted as not received, while it cannot yet be judged as a whole.
