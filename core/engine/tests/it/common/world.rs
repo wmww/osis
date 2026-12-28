@@ -34,15 +34,6 @@ impl World {
         }
     }
 
-    /// What each node says of A and F (for debugging).
-    pub fn dbg(&mut self) {
-        for i in 0..self.nodes.len() {
-            let (a, f) = (self.is("A"), self.is("F"));
-            let e = &mut self.nodes[i].engine;
-            eprintln!("DBG {i} {:?} {:?} {}\n{}\n{}", e.grantable(&f), e.actors_of(&a), e.why_role(&a), e.why_kept(&a), e.why_kept(&f));
-        }
-    }
-
     pub fn tick(&self) {
         self.nodes.iter().for_each(|p| p.clock.advance(1_000));
     }
@@ -103,10 +94,6 @@ impl World {
         let mut m = Mutation::new();
         m.set(self.is(on), &REG, &s(v)).unwrap();
         let r = self.nodes[by].engine.commit(m).map(Option::unwrap);
-        if r.is_err() {
-            let t = self.is(on);
-            eprintln!("DBG {r:?} {}", self.nodes[by].engine.why_role(&t));
-        }
         self.tick();
         r
     }

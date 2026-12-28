@@ -321,7 +321,7 @@ fn check_rows(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, rows: &[(CommitId, Option<Ts>
 #[cfg(debug_assertions)]
 fn rows_exact_on(tx: &mut Tx<'_>, key: &(Tid, Ak), when: &str) -> Result<()> {
     let (tid, ak) = (&key.0, &key.1);
-    let dated = history::of(tx.core, tid, ak).dated();
+    let dated = super::bounded(tx.core, tid, ak);
     // dates from the held bodies joined from nothing, not from the rows kept
     let fresh = super::bounds::index_exact(tx, tid, ak, when)?;
     let fresh = dated.then_some(fresh);

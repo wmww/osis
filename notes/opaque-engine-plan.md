@@ -43,26 +43,27 @@ What an input's own acts leave due is made at once by the revoker; by others aft
 **9. Purging**: `writer` and `admin` as they are; *author* is the commit's actor. The purge author goes from headers, views and facts.
 
 ## Where it stands
-**The crate does not compile yet and nothing of it has run.** So read what is written as a draft: the compiler has not got past unresolved names, and hides the type errors behind them. perm and keys are in with their new types.
+The crate compiles and nodes run. Of `tests/it/actors.rs` one story passes with its checks at the end, *both behind an actor write as it*; *what was had in time stays* passes too where the revoke's succession stays pending, which proves little. Everything else is still a draft that has run little: suspect it.
 
-Written:
-- `identity`; `engine/held.rs` (`Held`, `Perms`: perm over it, stamped by thing, actor, verdict and side; no walk and no time in a role); `engine/roles.rs`; `engine/acting.rs`; `sides.rs`, forks of keys and hidden role commits in it; `closure/units.rs`.
-- `apply/validity.rs`: a commit as perm reads it (aspects, requests, then grant writes), successions (`succession_of`), `taken`.
-- `keys/seeds.rs`: facts (`Hidden`, `HeldSeeds`, `Makers`), `behind`, `signs`, `signer`, `way_in`, `seeds_due`, and opening (`open`, `take_seeds`, `told`, `maker`). **Nothing calls the opening functions yet.** `Ring::{open_seeds, open_hidden}` of core/keys may replace most of `open` and `take_seeds`.
-- `engine/write.rs`: the author chosen, signed at the least level, who made it sealed (`build`).
+Where things are:
+- `keys/seeds.rs`: what is known of actors (`Hidden`, `HeldSeeds`, `Makers`), whom the node is (`behind`), what it signs as, what is due (`seeds_due`, by level, some only after a pass), opening. `keys/open.rs`: `open_behind` runs it. What `t` hides is asked again by `Duties::open(t)`; `want` alone does nothing for a thing followed already.
+- `keys/act.rs`: `make_actor`, `replace`, `close_actor`, `add_seeds`, `replace_behind` (the revoker, at once), `finish` (everyone, at an input's end).
+- `apply`: a role commit by a key its author's unit does not show is refused, lacking (author, author) in `Perms::could_at`. Content by one pends as `Reason::MissingKey`, content by a replaced key as `Reason::Unauthored`.
+- `flows`: `State::granter`, `State::leaves` (what is a self-revoke), vouches on `Perm::owed`.
 
-Left, in order:
-1. `apply/mod.rs`: `commit_key` and `signature` by the header's keys (`Held::keys_of`; one not known pends for the key unit), a maker's bytes against `Header::maker`; on holding a commit file its succession (`Held::add_succession`), its maker, and what `told` gives, its commits received as if they came on the thing. `pend`: `Reason::Unauthored`, first arrival kept. `receipt.rs`: `writers_list`, `scope_of` by grants alone. `atomic`, `walks`, `rec.rs`.
-2. `keys/read.rs` on `ThingKeys::of`, `Actors`, `due`, `missing`; no `World`, `Ground` or closed readers. `Why::Unknown` and `SeedWhy::Absent` are due only after a complete pass. `keys/open.rs`: calls `seeds::open` where a key of the thing is opened. `keys/act.rs`: `KeyWriter`'s new form; `finish` in the order of 6 above, with `Behind::{replace, missing, earlier}`; making an actor, closing.
-3. `flows`: `grants` (no `Path`, `At`, `GrantOp`, `self_revoke`: a self-revoke is where the author is the grant's actor), `vouches` on `Perm::owed`, `links`, `node`.
-4. `per_unit` and `sync/{peers,presented}`: key units, stamps and deletes by a current key, peers by `State::behind`. The functions notes/opaque-outer-plan.md needs, after the engine's own stories pass.
-5. `retention/{purge,needed,snapshot}`, `keys/lost.rs`, `undo`, `ephemeral`, `events`, `engine/{testing,checks}`: ways are actors.
-6. Tests, below. Then spec/sync-set.md, sync-judgement.md, links.md and the engine notes; this file goes.
+Left:
+1. The other four stories stop on one thing. A succession's `told` is padded to 64 KiB, so its value is over the paging threshold and goes as a page of its own, a blob beside the commit (osis-crdt refuses it whole: *a paged array needs a page sink*). `common/world.rs` carries no such blobs, so at every node but its writer the succession pends as `Reason::WaitBlobs`: nobody else goes by it, T's new key is sealed to a key they do not know, and the revoked node still passes for F. Either the harness carries the pages (as `Package::blobs` does), or `told` is made to go whole. The second keeps a key unit to its commits alone: whoever holds one then holds the keys.
+   Not reached because of it: *a node revoked…*, whose check that no header of the late commit is held may ask too much, as a commit that pends has one.
+2. Rules from the spec's review, not in yet: a node opens what a cause told of seals to it while that commit pends for its basis (`open::may_open` skips what pends); beside a rival not gone by, words are owed only for what came before it held that rival (`vouches::fallen`). An actor's record names its thing (`actors_named`): being put in.
+3. Stories to add: a revoked admin names F on a thing of their own that an honest node reads, and gains nothing; rival successions; a word's three writers; hidden then worded; an actor lost, and closed; a second signature stripped or false; two things with roles on each other at rest; compacted text and grants the actor made after a revoke.
+4. The old tests: main.rs has their modules commented out. `common/ear.rs` and `keys/*` are on the old types; `common/world.rs` is the new harness and has no ears.
+5. Growth: `actor.0`, `seeds.0` and `succession.0` are only added to, and nothing drops what is spent. An issue is to be filed.
 
-To check once it runs:
-- `Held::succession`'s maker is read as perm is given the succession: one opened later has to touch the commit (`Held::touch_commit`).
+To check:
+- `Held::succession`'s maker is read as perm is given the succession: opened later it touches the commit (`seeds::open_maker`).
 - `Perms::moved` stamps an actor whose succession went only if perm names it in `Changed::signed`.
-- `State::things_of` and `Perms::sides_moved` cost all that is held, on every call.
+- `State::things_of`, `seeds::open_makers` and `Perms::sides_moved` cost all that is held, on every call.
+- `make_actor` and `act::ready` take no look at whether the pass has ended.
 
 ## Where the design is silent, or will not do
 1. **A dial entry is keyed by its node root**, so one on a thing others read shows the node. A node keeps one only where N itself has a role.
