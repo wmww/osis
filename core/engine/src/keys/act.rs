@@ -179,6 +179,13 @@ fn hide_in(tx: &mut Tx<'_>, m: &mut Mutation, a: &Tid, ak: &impl osis_schema::Ra
     Ok(())
 }
 
+/// Names `f` on `a` as an actor of it, `opener` opening what `f`'s record commits to.
+pub(crate) fn name_actor(tx: &mut Tx<'_>, a: &Tid, f: Tid, opener: [u8; 32]) -> Result<()> {
+    let mut m = Mutation::new();
+    hide_in(tx, &mut m, a, &ct::ACTOR, &ct::ActorNames::from([(Weak(f), opener)]))?;
+    Engine::commit_tx(tx, m).map(drop)
+}
+
 /// Makes `a` an actor (spec/actors.md §7), as an admin of it: mints the actor, names it on `a` and seals its seeds there.
 pub(crate) fn make_actor(tx: &mut Tx<'_>, a: Tid, done: &mut Done) -> Result<Tid> {
     if tx.core.usable(&a, tx.core.node_role(&a)) < Some(Role::Admin) {

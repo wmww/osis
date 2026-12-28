@@ -312,6 +312,21 @@ impl Engine {
         self.commit_hostile(m)
     }
 
+    /// Names `f`, an actor of `a`, on `x` as if it were one of that one, as a hostile admin of `x` would.
+    #[doc(hidden)]
+    pub fn claim_actor(&mut self, a: &Tid, x: &Tid, f: Tid) -> Result<()> {
+        self.run(|tx| {
+            let opener = tx.core.ix.hidden.iter().filter(|(_, p)| p.thing == *a).find_map(|(_, p)| p.actors.get(&osis_base::Weak(f)).copied()).ok_or(Error::NotActor(f))?;
+            crate::keys::act::name_actor(tx, x, f, opener)
+        })
+    }
+
+    /// The actors that `t`'s `actor.0` names, truly or not.
+    #[doc(hidden)]
+    pub fn claims(&self, t: &Tid) -> BTreeSet<Tid> {
+        self.core.actors_claimed(t).collect()
+    }
+
     /// Signs a vouch on `t` naming `names` against `against`, as a hostile writer.
     #[doc(hidden)]
     pub fn sign_words(&mut self, t: &Tid, names: &[CommitId], against: &[CommitId]) -> Result<Option<CommitId>> {

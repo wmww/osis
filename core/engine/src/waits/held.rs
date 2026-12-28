@@ -157,7 +157,7 @@ impl Engine {
             let own = (s.kind != UnitKind::Keys).then(|| [crate::waits::missing::wanted_since(st, &a), ends]).into_iter().flatten().flatten();
             // and of an actor's unit, after what came of each thing whose keys wait for it (`State::complete_pass`)
             let on = (s.kind == UnitKind::Keys).then(|| st.named_by(&a)).into_iter().flatten().filter(|t| st.ix.closure.reads_now(t));
-            let since = own.chain(st.role_arrival(&a)).chain(on.filter_map(|t| st.role_arrival(&t))).fold(0, u64::max);
+            let since = own.chain([st.keys_arrival(&a)]).chain(on.map(|t| st.keys_arrival(&t))).fold(0, u64::max);
             st.ix.passes.get(s).is_none_or(|b| *b <= since).then_some(since)
         })
     }
@@ -195,6 +195,11 @@ impl crate::engine::State {
         self.ix.role_arrivals.get(t).copied()
     }
 
+    /// The place the newest role commit that came from elsewhere on `t` or an actor of it arrived at (0: none).
+    fn keys_arrival(&self, t: &Tid) -> u64 {
+        self.actors_of(t).iter().chain([t]).filter_map(|x| self.role_arrival(x)).max().unwrap_or(0)
+    }
+
     /// The unit this node reads `t`'s role commits under.
     fn read_under(&self, t: &Tid) -> Option<Unit> {
         self.holdings(t).into_iter().find(|(u, _)| u.kind != UnitKind::Kept).map(|x| x.0)
@@ -213,9 +218,9 @@ impl crate::engine::State {
     }
 
     /// Whether a complete pass of `t`, and one of the key unit of each actor it names, ended since
-    /// the newest role commit on `t` came from elsewhere.
+    /// the newest role commit on `t`, or succession of an actor of it, came from elsewhere.
     pub(crate) fn complete_pass(&self, t: &Tid) -> bool {
-        let since = self.role_arrival(t).unwrap_or(0);
+        let since = self.keys_arrival(t);
         self.thing_passed_after(t, since) && self.names(t).into_iter().all(|m| self.ix.passes.get(&Unit::keys(m)).is_some_and(|b| *b > since))
     }
 }

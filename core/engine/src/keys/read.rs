@@ -516,10 +516,15 @@ impl State {
     /// Whether all that held role commit `c` adds to its thing's keys is for the actors its own grant writes give read or
     /// above, and those apply in `tl` read as `side` (spec/keys.md §1 Who adds).
     pub(crate) fn seals_its_grants(&self, perm: &osis_perm::Perm, side: Side, c: &CommitId) -> bool {
-        let Some(p) = self.ix.said.get(c).filter(|p| p.keyed()) else { return false };
+        let said = self.ix.said.get(c).filter(|p| p.keyed());
+        // Invariant: what went as spent had counted, or it would be kept (`keys_spent`), and reads on as it did
+        let spent = |m: &crate::engine::Meta| (0..m.parts()).any(|ai| m.dropped(ai).is_some_and(|d| d.why == crate::engine::DropFor::Spent));
+        if said.is_none() && !self.ix.commits.get(c).is_some_and(spent) {
+            return false;
+        }
         let gives: Vec<(WriteId, Tid)> = self.writes_of(c).into_iter().filter(|(_, o)| o.value.is_some_and(|g| g.role >= Role::Read)).map(|(w, o)| (w, o.actor)).collect();
         let granted: BTreeSet<Tid> = gives.iter().map(|x| x.1).collect();
-        !osis_keys::needs_write(&p.keys, &p.seals, &p.history, &granted, self.mint_admin(&p.thing)) && gives.iter().all(|(w, _)| perm.applies_as(w, side))
+        !gives.is_empty() && !said.is_some_and(|p| osis_keys::needs_write(&p.keys, &p.seals, &p.history, &granted, self.mint_admin(&p.thing))) && gives.iter().all(|(w, _)| perm.applies_as(w, side))
     }
 }
 

@@ -1,5 +1,5 @@
-//! Opening what the seals and history entries held give (spec/keys.md §3, §7, §12): of every held role
-//! commit, whatever its verdict, as a key that does not count still opens what was written under it.
+//! Opening what the seals and history entries held give (spec/keys.md §3, §7, §12): of every role commit held or
+//! pending, whatever its verdict, as a key that does not count still opens what was written under it.
 //! Followed per thing: one is looked at again as a commit on it arrives, an actor's key comes to be held
 //! or the node comes to read it.
 
@@ -13,7 +13,7 @@ use osis_schema::core_types::{Keys, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl State {
-    /// The held role commits on `t` with a seal or history entry not opened yet that the keys held here may
+    /// The role commits on `t`, held or pending, with a seal or history entry not opened yet that the keys held here may
     /// open: none where its role gives it no key.
     fn may_open(&self, t: &Tid) -> Vec<CommitId> {
         if self.role_here(t) < Some(Role::Read) {
@@ -28,8 +28,8 @@ impl State {
             });
             sealed || p.history.iter().any(|at| !found.is_some_and(|f| f.history.contains_key(at)) && self.read_key(t, at).is_some())
         };
-        // one that pends is as if it had not come
-        self.ix.said.by().get(t).into_iter().flatten().filter(|c| self.ix.commits.contains_key(c)).filter(opens).copied().collect()
+        // one that pends too: opening decides nothing (spec/actors.md §7)
+        self.ix.said.by().get(t).into_iter().flatten().filter(opens).copied().collect()
     }
 
     /// The keys this node holds that open what is on `t`: `t`'s own, and those its seals are sealed to.
@@ -96,6 +96,10 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
 /// The parts of role commit `id` on keys, each it has held.
 fn parts(tx: &mut Tx<'_>, id: &CommitId, t: &Tid) -> Result<Option<(Keys, Secrets)>> {
     let Some(keys) = tx.core.ix.said.get(id).map(|p| p.keys.clone()) else { return Ok(None) };
+    if !tx.core.ix.commits.contains_key(id) {
+        let secrets = crate::apply::pending_fragment(tx, id, "secrets.0")?.and_then(|f| super::secrets_body(&f));
+        return Ok(secrets.map(|s| (keys, s)));
+    }
     let whole = |m: &&crate::engine::Meta| m.view.aspect(t, "keys.0").is_none_or(|ai| m.holds(ai));
     let ai = tx.core.ix.commits.get(id).filter(whole).and_then(|m| m.view.aspect(t, "secrets.0").filter(|ai| m.holds(*ai)));
     let Some(ai) = ai else { return Ok(None) };

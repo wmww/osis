@@ -69,11 +69,23 @@ pub(crate) struct Owed {
     fx: osis_base::memo::Effects<Tid, Arc<Vec<Word>>>,
     on: BTreeMap<Tid, BTreeSet<CommitId>>,
     of: BTreeMap<CommitId, Arc<BTreeSet<Tid>>>,
+    /// This node's own commits that a succession hides, until its word gives them back or none is to come
+    /// (`own_hidden`). Of this run: one open at the stop is not told of later.
+    own: osis_base::memo::Effects<CommitId, Own>,
+}
+
+/// What became of an own commit that a succession hid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Own {
+    /// This node is behind its author still, by what it heard so far: it says so once the new keys come.
+    Waits,
+    Counts,
+    Lost,
 }
 
 impl Default for Owed {
     fn default() -> Self {
-        Owed { fx: osis_base::memo::Effects::new("vouches: owed"), on: BTreeMap::new(), of: BTreeMap::new() }
+        Owed { fx: osis_base::memo::Effects::new("vouches: owed"), on: BTreeMap::new(), of: BTreeMap::new(), own: osis_base::memo::Effects::new("vouches: own hidden") }
     }
 }
 
@@ -81,6 +93,11 @@ impl Owed {
     /// Whether something waits to be settled (`write_owed`).
     pub(crate) fn may_be_due(&self) -> bool {
         self.fx.may_be_due()
+    }
+
+    /// Own commit `c` is hidden as of now (spec/actors.md §4.3): its user is told once that is for good.
+    pub(crate) fn own_hidden(&mut self, c: CommitId) {
+        self.own.want(c);
     }
 
     /// `c` fell on `things` now.
@@ -149,8 +166,38 @@ pub(crate) fn write_owed(tx: &mut Tx<'_>) -> Result<()> {
         o.fx.unwant(&t);
         o.fx.want(t);
     }
+    if !tx.core.work.own_wait {
+        for c in o.own.due() {
+            match o.own.settle(&c, || own_now(&tx.core.st, &c)).map(|x| x.1) {
+                None | Some(Own::Waits) => {}
+                Some(now) => {
+                    o.own.unwant(&c);
+                    if now == Own::Lost {
+                        tx.core.events.notify(crate::Note::own_write_invalid(c, own_things(&tx.core.st, &c)), tx.core.mono);
+                    }
+                }
+            }
+        }
+    }
     tx.core.vouches = o;
     out
+}
+
+/// Whether a part of held commit `c` is hidden.
+pub(crate) fn hides(st: &State, c: &CommitId) -> bool {
+    !own_things(st, c).is_empty()
+}
+
+/// The things of held commit `c` on which a part of it is hidden.
+fn own_things(st: &State, c: &CommitId) -> Vec<Tid> {
+    let parts = st.ix.commits.get(c).into_iter().flat_map(|m| m.view.aspects.iter().enumerate());
+    parts.filter(|(ai, _)| crate::retention::hidden(st, c, *ai)).map(|(_, a)| a.tid).collect::<BTreeSet<_>>().into_iter().collect()
+}
+
+fn own_now(st: &State, c: &CommitId) -> Own {
+    let Some(author) = st.ix.commits.get(c).map(|m| m.view.by.actor).filter(|_| hides(st, c)) else { return Own::Counts };
+    let heard = st.things_of(&author).iter().all(|a| st.complete_pass(a));
+    if st.node_actors().contains_key(&author) && !heard { Own::Waits } else { Own::Lost }
 }
 
 /// Takes in what fell, or came to count again, as the table judges it.

@@ -122,9 +122,9 @@ impl crate::Engine {
         self.judged(|st| st.node_role(t))
     }
 
-    /// Whether `t` is an actor this node may grant to: the public, or one whose keys are held.
+    /// Whether `t` is an actor this node may grant to: the public, or one with current keys, held here.
     pub fn grantable(&self, t: &Tid) -> bool {
-        self.judged(|st| t.is_public() || st.is_actor(t))
+        self.judged(|st| crate::flows::grants::actor_keys_held(st, t))
     }
 
     /// `role` on `t` as this node can use it now (`State::usable`).

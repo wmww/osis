@@ -368,6 +368,18 @@ pub(crate) fn decode_pending(p: &osis_store::Pending) -> Option<CommitBlob> {
     decode(&p.bytes).ok()
 }
 
+/// The fragment of role commit `id`'s part `ak`, while it pends and its lists are at hand.
+pub(crate) fn pending_fragment(tx: &mut Tx<'_>, id: &CommitId, ak: &str) -> Result<Option<osis_crdt::Fragment>> {
+    let Some(mut b) = tx.txn.get_pending(id)?.as_ref().and_then(decode_pending) else { return Ok(None) };
+    if !resolve_held(&mut crate::engine::judge::Judge::of(tx), &mut b.header) {
+        return Ok(None);
+    }
+    let Some(p) = b.parts.iter().find(|p| b.header.aspects.get(p.ai).is_some_and(|a| a.ak.as_str() == ak)) else { return Ok(None) };
+    let mut interner = Interner::new();
+    let cx = delta_ctx(&b.header, id, p.ai, &mut interner)?;
+    Ok(osis_crdt::decode_delta(&p.delta, &cx, &mut interner, None).ok().map(|d| d.fragment))
+}
+
 /// The pend table's acts in this transaction (`pend`): each stored copy whose verdict differs
 /// from what its last examination found is judged again, each as one step, so what waits for
 /// a thing entering the node closure joins as it enters (spec/commits.md §4 Outside the node

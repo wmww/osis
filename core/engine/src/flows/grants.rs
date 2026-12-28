@@ -413,9 +413,9 @@ impl Engine {
     }
 
     /// Revokes the grant of `actor`, one of this node's, on `target` as that actor itself (spec/permissions.md §2.3), whoever else of
-    /// its own is an admin there.
-    pub fn leave(&mut self, target: &Tid, actor: Tid) -> Result<Done> {
-        self.revoke_signed_then(Some(actor), target, &Lowering { actor, new: None, retain: None }, &[], |_| Ok(()))
+    /// its own is an admin there. `retain` as a `Lowering`'s.
+    pub fn leave(&mut self, target: &Tid, actor: Tid, retain: Option<bool>) -> Result<Done> {
+        self.revoke_signed_then(Some(actor), target, &Lowering { actor, new: None, retain }, &[], |_| Ok(()))
     }
 
     /// Whether writing `new` (`None`: a revoke) on `actor`'s grant on `target` would leave `target`

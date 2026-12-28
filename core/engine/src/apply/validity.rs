@@ -620,6 +620,10 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
         tx.core.fresh_session();
     }
     for (id, tids) in own_fell {
+        if crate::flows::vouches::hides(&tx.core.st, &id) {
+            tx.core.vouches.own_hidden(id);
+            continue;
+        }
         tx.core.events.notify(crate::Note::own_write_invalid(id, tids), tx.core.mono);
     }
     // each aspect rebuilt once, after its flips and every purge request's verdict on it (a
