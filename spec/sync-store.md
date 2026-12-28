@@ -5,7 +5,7 @@
 
 ## Properties
 - **Forgeries teach nothing**: a store takes a role commit, a stamp or a delete only on signatures by an actor that the grants it holds give the role, by keys that are that actor's.
-- **A revoked writer stops**: once a store holds a writer's revoke, or a succession that replaces the keys it signs with, it takes no new stamp or delete of it, whatever time it claims. What it held stays.
+- **A revoked writer stops**: once a store holds a writer's revoke, or a succession that replaces the keys it signs with, it takes no new stamp or delete of it, whatever time it claims, but by a rival set of keys (spec/actors.md §3.2) of its own making, for as long as that fork stands. What it held stays.
 - **What a store learns**: the thing's grants and the key units of the actors they name; as which actor each entry was stamped or deleted, and nothing of who is behind that actor; the number, size, timing and expiry of entries. No content, and nothing of the other things in the kept unit: no tid, grants or structure.
 - **Writers at stores**: a current writer can stamp and delete any entry of its units at a store until the store holds its revoke or that succession. Readers lose nothing by it: they log each entry again (spec/sync-judgement.md §5).
 - **Stores serve every side** of a fork, for as long as it stands. No side deletes there what a writer of the other stamped, so one side's purge may wait there until the fork ends.

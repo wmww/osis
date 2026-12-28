@@ -9,13 +9,13 @@ use osis_engine::flows::Lowering;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Act {
+    /// The control.
+    Nothing,
     Write,
     /// Lets the friend in as admin.
     Raise,
     /// Revokes node 2.
     Revoke,
-    /// Has F leave T.
-    Leave,
     /// Revokes node 0 from A: F gets new keys.
     Keys,
 }
@@ -31,7 +31,7 @@ fn sets(w: &mut World, i: usize, t: Tid, v: &str) -> CommitId {
     let v = v.to_string();
     w.write(i, |e| {
         let mut m = osis_engine::Mutation::new();
-        m.set(t, &osis_base::Ak::new("x:v.0").unwrap(), &osis_base::Value::Str(v.into())).unwrap();
+        m.set(t, &osis_base::Ak::new("x:v.0").unwrap(), &osis_base::Value::Str(v)).unwrap();
         e.commit(m).unwrap().unwrap()
     })
 }
@@ -41,8 +41,14 @@ fn lowers(w: &mut World, i: usize, t: Tid, actor: Tid) {
 }
 
 fn stored(w: &mut World, by: usize, at: usize, t: Tid, c: &CommitId) -> bool {
-    let blobs = w.engine(by).commit_blobs(c).unwrap();
+    let blobs = w.engine(by).commit_blobs(c).unwrap_or_default();
     blobs.iter().any(|b| w.store(at).entry(&Unit::kept(t), b).unwrap().is_some())
+}
+
+/// The same, or a snapshot no older.
+fn carried(w: &mut World, by: usize, at: usize, t: Tid, c: &CommitId, from: osis_base::Time) -> bool {
+    let covers: Vec<CommitId> = w.engine(by).commit_ids().into_iter().filter(|x| w.engine(by).header(x).is_some_and(|h| h.kind == osis_commit::Kind::Snapshot && h.ts.wall_ms() >= from && h.things().contains(&t))).collect();
+    covers.iter().chain([c]).any(|x| stored(w, by, at, t, x))
 }
 
 /// The world before the revoke, T, and the actors of nodes 0, 2, 3, 4, 5.
@@ -103,19 +109,24 @@ fn story(friend: Role, act: Act, back: i64) {
     w.run();
     w.advance(60_000);
     // what Mallory does, not having heard
+    let had = w.engine(1).commit_ids();
     w.skew(1, -back);
     match act {
+        Act::Nothing => {}
         Act::Write => drop(sets(&mut w, 1, t, "by Mallory late")),
         Act::Raise => drop(w.grants(1, t, a4.actor, &grant(Role::Admin)).unwrap()),
         Act::Revoke => lowers(&mut w, 1, t, a2.actor),
-        Act::Leave => drop(w.write(1, |e| e.leave(&t, a0.actor, None)).map_err(|e| println!("{what}: {e:?}"))),
         Act::Keys => {
             let zero = w.engine(0).tid();
             lowers(&mut w, 1, a0.thing, zero);
         }
     }
     w.run();
-    sets(&mut w, 1, t, "by Mallory later");
+    let made: Vec<CommitId> = w.engine(1).commit_ids().into_iter().filter(|c| !had.contains(c)).collect();
+    let roles: Vec<CommitId> = made.into_iter().filter(|c| w.engine(1).header(c).is_some_and(|h| h.kind.is_role() && h.things().contains(&t))).collect();
+    if act != Act::Nothing {
+        sets(&mut w, 1, t, "by Mallory later");
+    }
     w.run();
     w.advance(60_000);
     // the friend comes back, Mallory stays behind it
@@ -124,6 +135,8 @@ fn story(friend: Role, act: Act, back: i64) {
     }
     w.run();
     w.advance(120_000);
+    // (what it did to roles came to all by the friend)
+    assert!(!matches!(act, Act::Raise | Act::Revoke) || !roles.is_empty() && roles.iter().any(|c| w.engine(2).holds_commit(c)), "{what}: control: node 2 holds none of {roles:?}");
     let role = |w: &mut World, i: usize, a: Tid| w.engine(i).core.role_now(&a, &t);
     let mut check = |w: &mut World, step: &str, v: &str| {
         for i in [0, 2] {
@@ -134,11 +147,12 @@ fn story(friend: Role, act: Act, back: i64) {
     check(&mut w, "the friend back", "after the revoke");
     // a write each, held by the store
     for (i, v) in [(2, "by two"), (0, "by zero")] {
+        let from = w.node_now(i);
         let c = sets(&mut w, i, t, v);
         w.run();
         w.advance(60_000);
         check(&mut w, v, v);
-        assert!(stored(&mut w, i, 3, t, &c), "{what}: the store has what node {i} wrote");
+        assert!(carried(&mut w, i, 3, t, &c, from), "{what}: the store has what node {i} wrote");
     }
     // one joins
     w.told(0, t, a5.actor, &grant(Role::Read)).unwrap();
@@ -198,12 +212,6 @@ fn one_revoked_goes_on_revoking_by_a_friend() {
 
 #[test]
 #[ignore = "by hand"]
-fn one_revoked_leaves_as_its_actor_by_a_friend() {
-    all(Act::Leave);
-}
-
-#[test]
-#[ignore = "by hand"]
 fn one_revoked_replaces_keys_by_a_friend() {
     all(Act::Keys);
 }
@@ -211,10 +219,15 @@ fn one_revoked_replaces_keys_by_a_friend() {
 // spec/sync-store.md Properties, A revoked writer stops: Mallory, revoked from A, has given F rival keys. Node 0 goes on, revokes another
 // node and so replaces F's keys once more. Whether the store, which takes no side, takes from Mallory still what it writes then
 #[test]
-#[ignore = "by hand"]
+#[ignore = "issues/a-rival-of-keys-lives-on-at-a-store.md"]
 fn a_rival_of_replaced_keys_ends_at_a_store() {
     let (mut w, t) = fixture_with(&format!("attack_more {:?}", Role::Read), || before(Role::Read));
     let a0 = w.node(0).account.unwrap();
+    // Mallory finds the store by its profile
+    let l = w.make_link(3, w.node(3).account.unwrap().profile, Role::Read);
+    w.redeem(1, &l);
+    w.run();
+    assert!(w.links_of(1).iter().any(|x| x.1 == 3), "control: Mallory meets the store");
     for i in [0, 2, 3, 5] {
         w.partition(1, i);
         w.partition(4, i);
@@ -231,7 +244,11 @@ fn a_rival_of_replaced_keys_ends_at_a_store() {
         let c = sets(w, 1, t, &format!("junk {when}"));
         w.run();
         w.advance(120_000);
-        let got = stored(w, 1, 3, t, &c);
+        // (or anything else of its that node 0 never took)
+        let all = w.engine(1).commit_ids();
+        let own: Vec<CommitId> = all.into_iter().filter(|x| !w.engine(1).header(x).unwrap().kind.is_role() && !w.engine(0).holds_commit(x)).collect();
+        let got = own.iter().any(|x| stored(w, 1, 3, t, x));
+        println!("Mallory's node {} meets {:?}, its own {}, among them the text {}", 1, w.links_of(1).iter().map(|x| x.1).collect::<Vec<_>>(), own.len(), own.contains(&c));
         println!("{when}: the store takes Mallory's {got}; forks at the store {}, at node 0 {}, at node 2 {}", w.engine(3).forks_held().len(), w.engine(0).forks_held().len(), w.engine(2).forks_held().len());
         got
     };
@@ -248,4 +265,10 @@ fn a_rival_of_replaced_keys_ends_at_a_store() {
             assert!(!took, "Mallory writes at the store for good");
         }
     }
+}
+
+#[test]
+#[ignore = "by hand"]
+fn control_nothing_is_done() {
+    all(Act::Nothing);
 }

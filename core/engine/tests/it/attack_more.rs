@@ -19,6 +19,12 @@ fn roles(w: &World, i: usize, on: &str, who: &[&str]) -> Vec<Option<Role>> {
     who.iter().map(|a| w.nodes[i].engine.core.role_now(&w.is(a), &t)).collect()
 }
 
+/// Node `by` has a thing M of its own, whose actor is Mallory: one with keys that change.
+fn mallory(w: &mut World, by: usize) {
+    w.make(by, "M", &format!("#{by}"), &[]);
+    w.actor(by, "Mallory", "M");
+}
+
 fn forks(w: &World, i: usize) -> usize {
     w.nodes[i].engine.forks_held().len()
 }
@@ -106,14 +112,15 @@ fn an_ended_links_text_or_an_honest_date_takes_no_joiner_out() {
 /// again, dated just after the first time. What nodes 0, 3 and 4 have of T, before that and after, and how many forks they show.
 fn lowered(to: Option<Role>) -> [Vec<(Vec<Option<Role>>, Option<String>, usize)>; 2] {
     let mut w = World::new(5);
-    w.make(1, "T", "#1", &[0, 3]);
+    mallory(&mut w, 1);
+    w.make(1, "T", "Mallory", &[0, 3]);
     w.grants(1, "T", "#0", Admin);
     w.grants(1, "T", "#3", Write);
     w.tell();
     w.writes(3, "T", "text").unwrap();
     w.tell();
     let mut m = Forger::of(&w, 1);
-    let first = m.first(w.is("#1"), Admin).unwrap();
+    let first = m.first(w.is("Mallory"), Admin).unwrap();
     let at = now(&w);
     let (p, second) = m.whole(&first, at);
     show(&mut w, &[0, 1, 3], &p);
@@ -121,7 +128,7 @@ fn lowered(to: Option<Role>) -> [Vec<(Vec<Option<Role>>, Option<String>, usize)>
     w.tell();
     // (its node has not the new secret: the word is said by hand, by the new keys)
     let t = w.is("T");
-    let me = w.is("#1");
+    let me = w.is("Mallory");
     let gave: Vec<CommitId> = {
         let e = &w.nodes[0].engine;
         e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.author() == me && h.things().contains(&t))).collect()
@@ -142,11 +149,11 @@ fn lowered(to: Option<Role>) -> [Vec<(Vec<Option<Role>>, Option<String>, usize)>
     w.grants(0, "T", "#4", Read);
     w.tell();
     match to {
-        Some(r) => w.lowers(0, "T", "#1", r).unwrap(),
-        None => w.revokes(0, "T", "#1").unwrap(),
+        Some(r) => w.lowers(0, "T", "Mallory", r).unwrap(),
+        None => w.revokes(0, "T", "Mallory").unwrap(),
     }
     w.tell();
-    let state = |w: &mut World| [0, 3, 4].map(|i| (roles(w, i, "T", &["#0", "#1", "#3", "#4"]), w.reads(i, "T"), forks(w, i))).to_vec();
+    let state = |w: &mut World| [0, 3, 4].map(|i| (roles(w, i, "T", &["#0", "Mallory", "#3", "#4"]), w.reads(i, "T"), forks(w, i))).to_vec();
     let was = state(&mut w);
     let (p, _) = m.whole(&second, at + 1);
     show(&mut w, &[0, 3, 4], &p);
@@ -170,10 +177,11 @@ fn one_lowered_takes_nobody_along() {
 /// with nothing; node 0 after that. Node 2's reading of the roles of 0 and 1, what it reads, its forks.
 fn back_after_all(succeeds: bool, olga: bool) -> (Vec<Option<Role>>, Option<String>, usize) {
     let mut w = World::new(4);
-    let (by, founder) = if olga { (3, "#3") } else { (1, "#1") };
+    mallory(&mut w, 1);
+    let (by, founder) = if olga { (3, "#3") } else { (1, "Mallory") };
     w.make(by, "T", founder, &[0, 1, 2, 3]);
     if olga {
-        w.grants(3, "T", "#1", Admin);
+        w.grants(3, "T", "Mallory", Admin);
         w.tell();
     }
     w.grants(1, "T", "#2", Write);
@@ -181,12 +189,12 @@ fn back_after_all(succeeds: bool, olga: bool) -> (Vec<Option<Role>>, Option<Stri
     w.away = [2, 3].into();
     w.grants(1, "T", "#0", Admin);
     w.tell();
-    w.revokes(0, "T", "#1").unwrap();
+    w.revokes(0, "T", "Mallory").unwrap();
     w.tell();
     w.writes(0, "T", "after the revoke").unwrap();
     w.tell();
     let mut m = Forger::of(&w, 1);
-    let me = m.first(w.is("#1"), Admin).unwrap();
+    let me = m.first(w.is("Mallory"), Admin).unwrap();
     let (p, _) = m.whole(&me, now(&w));
     if succeeds {
         show(&mut w, &[2, 0], &p);
@@ -195,7 +203,7 @@ fn back_after_all(succeeds: bool, olga: bool) -> (Vec<Option<Role>>, Option<Stri
     w.away = [1, 3].into();
     w.tell();
     w.tell();
-    let r = roles(&w, 2, "T", &["#0", "#1"]);
+    let r = roles(&w, 2, "T", &["#0", "Mallory"]);
     (r, w.reads(2, "T"), forks(&w, 2))
 }
 
@@ -489,7 +497,8 @@ fn table(to: Option<Role>, again: Option<Role>, two: bool, other: bool, first_da
     let mut w = World::new(6);
     let start = now(&w);
     w.tick();
-    w.make(1, "T", "#1", &[0, 3, 5]);
+    mallory(&mut w, 1);
+    w.make(1, "T", "Mallory", &[0, 3, 5]);
     if two {
         w.make(1, "B", "#1", &[]);
         w.actor(1, "G", "B");
@@ -503,9 +512,9 @@ fn table(to: Option<Role>, again: Option<Role>, two: bool, other: bool, first_da
     w.writes(1, "T", "by Mallory in time").unwrap();
     w.tell();
     let mut m = Forger::of(&w, 1);
-    let first = m.first(w.is("#1"), Admin).unwrap();
+    let first = m.first(w.is("Mallory"), Admin).unwrap();
     let at = now(&w);
-    let (t, me) = (w.is("T"), w.is("#1"));
+    let (t, me) = (w.is("T"), w.is("Mallory"));
     let did: Vec<CommitId> = {
         let e = &w.nodes[0].engine;
         let mut l: Vec<_> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.author() == me && h.things().contains(&t))).collect();
@@ -529,7 +538,7 @@ fn table(to: Option<Role>, again: Option<Role>, two: bool, other: bool, first_da
     w.nodes[4].engine.hold(osis_base::Strong(t)).unwrap();
     w.grants(0, "T", "#4", Read);
     w.tell();
-    let all: &[&str] = if two { &["#1", "G"] } else { &["#1"] };
+    let all: &[&str] = if two { &["Mallory", "G"] } else { &["Mallory"] };
     for a in all {
         match to {
             Some(r) => w.lowers(0, "T", a, r).unwrap(),
@@ -541,7 +550,7 @@ fn table(to: Option<Role>, again: Option<Role>, two: bool, other: bool, first_da
         again.into_iter().for_each(|r| w.grants(0, "T", a, r));
     }
     w.tell();
-    let state = |w: &mut World| [0, 3, 4].map(|i| (roles(w, i, "T", &["#0", "#1", "#3", "#4", "#5"]), w.reads(i, "T"))).to_vec();
+    let state = |w: &mut World| [0, 3, 4].map(|i| (roles(w, i, "T", &["#0", "Mallory", "#3", "#4", "#5"]), w.reads(i, "T"))).to_vec();
     let was = state(&mut w);
     let date = if first_day { start } else { at + 1 };
     let mut last = vec![m.whole(&second, date).0];
