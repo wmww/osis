@@ -154,7 +154,7 @@ fn told(e: &osis_engine::Engine, err: osis_engine::Error, named: Option<Tid>, th
     let mut by: BTreeMap<Tid, Vec<String>> = BTreeMap::new();
     for t in things.iter().filter(|t| **t != node) {
         // (a mint admin the write names)
-        let of = if e.is_actor(t) { Some(*t) } else { e.signs_on(t, None).map(|s| s.by().actor) };
+        let of = if e.is_actor(t) { Some(*t) } else { e.writes_as(t) };
         let Some(a) = of else { return err.into() };
         by.entry(a).or_default().push(t.to_string());
     }

@@ -59,7 +59,7 @@ pub(crate) fn writes_as(e: &osis_engine::Engine, t: Tid) -> Result<Tid> {
     if !e.knows(&t) {
         return Err(Error::UnknownThing { tid: t });
     }
-    e.signs_on(&t, None).map(|s| s.by().actor).ok_or(Error::Permission { tid: t, needs: Role::Write })
+    e.writes_as(&t).ok_or(Error::Permission { tid: t, needs: Role::Write })
 }
 
 /// Refuses where this node may not end `actor`'s grant on `t` for `Osis::leave`.
@@ -457,10 +457,7 @@ impl Osis {
         }
         let peers = self.link_peers(target)?;
         let spec = flows::LinkSpec { target, role, until: opts.until.map(|t| osis_base::Time(t.0)), peers, single_use: opts.single_use };
-        let link = self.engine(|e| {
-            let sharer = writes_as(e, keeper)?;
-            e.create_link(&sharer, &spec).map(|x| x.0).map_err(Error::from)
-        })?;
+        let link = self.engine(|e| e.create_link(&keeper, &spec))?.0;
         Ok(Link(link.to_text().map_err(bad("link"))?))
     }
 
@@ -565,7 +562,7 @@ impl Osis {
         // (spec/links.md §5)
         let locator = matches!(link, osis_blob::Link::Locator(_));
         Ok(self.waiting(move |db| {
-            if locator && let Some(e) = redeem_started(db, &link, joiner, &mut started) {
+            if locator && let Some(e) = redeem_started(db, &link, holder, &mut started) {
                 return Some(e);
             }
             let reached = db.engine(|e| {
@@ -578,7 +575,7 @@ impl Osis {
             if reached {
                 return Some(Ok(target));
             }
-            redeem_started(db, &link, joiner, &mut started).or_else(|| redeem_over(db, &link))
+            redeem_started(db, &link, holder, &mut started).or_else(|| redeem_over(db, &link))
         }))
     }
 
@@ -637,14 +634,14 @@ fn joined_by(e: &mut osis_engine::Engine, t: Tid, actor: Tid) -> Result<Option<T
     Ok(None)
 }
 
-/// Starts redeeming `link` for `joiner` on a redeem's first check: an error when the node can never
+/// Starts redeeming `link` for `holder` on a redeem's first check: an error when the node can never
 /// redeem it.
-fn redeem_started<R>(db: &Osis, link: &osis_blob::Link, joiner: Tid, started: &mut bool) -> Option<Result<R>> {
+fn redeem_started<R>(db: &Osis, link: &osis_blob::Link, holder: Tid, started: &mut bool) -> Option<Result<R>> {
     if std::mem::replace(started, true) {
         return None;
     }
     let w = db.locked(|l| {
-        let w = l.node.redeem(link, joiner);
+        let w = l.node.redeem(link, holder);
         l.handle(osis_sync::Input::Wrote);
         w
     });

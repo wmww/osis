@@ -245,7 +245,7 @@ fn a_reader_of_what_an_org_writes_sees_only_its_actor() {
     bob.grant(m, alice.author(), Role::Write, Default::default()).unwrap();
     takes_up(&bob, &alice, m);
     mesh(&all);
-    let g = alice.commit_with(|w| w.create_held()).unwrap();
+    let g = alice.commit_with(|w| { let g = w.create_held()?; keep_all(w, g); Ok(g) }).unwrap();
     alice.grant(g, as_m, Role::Write, Default::default()).unwrap();
     alice.grant(g, carol.author(), Role::Read, Default::default()).unwrap();
     takes_up(&alice, &carol, g);
@@ -385,32 +385,32 @@ fn note(db: &osis::Osis, t: osis::Tid) -> Option<osis::Value> {
     db.at(t, untyped("t:x.0")).get().unwrap()
 }
 
-// spec/validity.md §1.7, §1.8, through sync: Alice revokes Bob from Org and does not hold Doc, so her list says nothing of what
-// he did there. Dave is out as his node hears of it, and in again by Carol's, which had Bob's grant in time and says so unasked.
-// Erin, whom Bob let in unseen by Carol, stays out.
+// spec/actors.md §4.2, Had in time stays: Alice revokes Bob from Org and does not hold Doc, where he had let Dave in as Org.
+// Org's keys change and its role on Doc does not, so Dave stays in with what he wrote. Whom Bob lets in from then on with the
+// keys he had, Doc's others take from nobody.
 #[test]
-fn whom_a_revoked_admin_let_in_stays_on_anothers_word() {
+fn whom_a_revoked_admin_let_in_in_time_stays() {
     let Office { alice, bob, carol, dave, org, doc, clock, .. } = office();
     { let mut w = dave.write(); w.at(doc, untyped("t:x.0")).set(&s("dave's")).unwrap(); w.commit().unwrap(); }
     deliver(&dave, &carol);
     let erin = db(5);
     mesh(&[&bob, &erin]);
-    bob.grant(doc, erin.author(), Role::Read, Default::default()).unwrap();
     clock.advance(1_000);
     alice.set_role(org, bob.author(), None, SetRoleOpts::default()).unwrap();
     assert!(alice.grants(doc).unwrap().is_empty(), "alice does not hold it");
     deliver(&alice, &dave);
-    assert_eq!(dave.role_on(doc).unwrap(), None, "nobody else has spoken");
     deliver(&alice, &carol);
+    clock.advance(1_000);
+    // he has not heard
+    bob.grant(doc, erin.author(), Role::Read, Default::default()).unwrap();
     deliver(&bob, &carol);
-    let role = |x: &osis::Osis| carol.grants(doc).unwrap().get(&x.author().into()).map(|g| g.role);
-    assert_eq!((role(&dave), role(&erin)), (Some(Role::Write), None));
-    // (what he dropped as he was out is asked for once he is in)
-    deliver(&carol, &dave);
-    deliver(&carol, &dave);
-    assert_eq!(dave.role_on(doc).unwrap(), Some(Role::Write));
-    assert_eq!((note(&carol, doc), note(&dave, doc)), (Some(s("dave's")), Some(s("dave's"))));
-    assert!(!carol.grants(org).unwrap().contains_key(&bob.author().into()));
+    deliver(&bob, &dave);
+    for x in [&carol, &dave] {
+        let role = |a: osis::Tid| x.grants(doc).unwrap().get(&a).map(|g| g.role);
+        assert_eq!((role(dave.author()), role(erin.author())), (Some(Role::Write), None));
+        assert_eq!(note(x, doc), Some(s("dave's")));
+    }
+    assert!(!carol.grants(org).unwrap().contains_key(&bob.author()));
 }
 
 // spec/validity.md §1.7: Carol revoked Bob, naming whom he had let in, and Alice revokes Carol. Alice's list names that grant too,
@@ -546,20 +546,4 @@ fn a_choice_against_ones_organization_takes_it_out_for_nobody_else() {
     bob.choose_side(t.commit, t.took).unwrap();
     deliver(&bob, &dave);
     assert!(dave.grants(page).unwrap().contains_key(&org.into()));
-}
-
-#[test]
-fn zz_list() {
-    let a = db(1);
-    let (_, f) = thing_and_actor(&a);
-    for by in [a.node(), f] {
-        for keep in [false, true] {
-            let t = a.commit_with(|w| { let t = w.create_held()?; if keep { w.at(t, osis::core::RETENTION).set(&day_default())?; } Ok(t) }).unwrap();
-            a.grant(t, by, Role::Admin, Default::default()).unwrap();
-            let mut w = a.write();
-            w.act_as(by).at(t, untyped("t:x.0")).set(&s("x")).unwrap();
-            w.commit().unwrap();
-            eprintln!("{} {keep} {}", by == f, a.writes(&osis::Scope::Thing(t), &Default::default()).unwrap().commits.len());
-        }
-    }
 }
