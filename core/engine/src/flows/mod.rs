@@ -141,9 +141,9 @@ impl Engine {
         Ok(l)
     }
 
-    /// Follows a locator being redeemed as `by` (spec/links.md §5): wants its target until `unfollow_locator`.
-    pub fn follow_locator(&mut self, link: &osis_blob::Locator, by: Tid) -> Result<()> {
-        self.core.followed.locate(link.target, by);
+    /// Follows a locator being redeemed for `holder`, as whom this node writes that (spec/links.md §5): wants its target until `unfollow_locator`.
+    pub fn follow_locator(&mut self, link: &osis_blob::Locator, holder: Tid) -> Result<()> {
+        self.core.followed.locate(link.target, holder);
         self.refollow([link.target].into_iter())
     }
 

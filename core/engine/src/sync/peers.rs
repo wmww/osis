@@ -147,7 +147,10 @@ impl State {
 
     /// `Engine::wanted_for`.
     fn wanted_for(&self, t: &Tid) -> BTreeSet<Tid> {
-        self.ix.closure.named_by(t).flat_map(|x| self.grants_now(x).into_keys()).chain(self.followed.redeemed_as(t)).collect()
+        // (whom it writes a holder as may turn while a locator is redeemed)
+        let by = |x: Tid| if self.link_actors.contains_key(&x) { Some(x) } else { self.writer(&[(x, Role::Write)], None) };
+        let redeemed = self.followed.redeemed_for(t).into_iter().filter_map(by);
+        self.ix.closure.named_by(t).flat_map(|x| self.grants_now(x).into_keys()).chain(redeemed).collect()
     }
 
     /// Whom this node shows `peer`.
