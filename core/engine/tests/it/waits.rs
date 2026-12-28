@@ -11,16 +11,17 @@ use std::collections::BTreeSet;
 
 const HOUR: u64 = 3_600_000;
 
-/// Node 0 made `x`, which node 1 reads and holds.
+/// Node 0 made `x`, which node 1 reads and holds, and gave it an actor, which `minted` mints with.
 fn two() -> (Vec<Peer>, Tid) {
     let mut nodes = Nodes::new(2, 12).peers;
     let who = [0, 1].map(|i| nodes[i].engine.tid());
     let mut m = Mutation::new();
-    let x = nodes[0].engine.new_actor_in(&mut m, who[0]);
+    let x = nodes[0].engine.new_thing(&mut m, who[0]);
     nodes[0].commit(m).unwrap();
     nodes[0].engine.grant(&x, who[1], &grant(osis_base::Role::Read)).unwrap();
+    let f = nodes[0].engine.make_actor(&x).unwrap().0;
     nodes[1].engine.hold(Strong(x)).unwrap();
-    for p in on(&mut nodes[0], &x) {
+    for p in on(&mut nodes[0], &x).into_iter().chain(on(&mut nodes[0], &f)) {
         nodes[1].receive(&p).unwrap();
     }
     nodes[1].engine.passes_in_flight(&BTreeSet::new()).unwrap();
@@ -44,15 +45,16 @@ fn made(p: &mut Peer, f: impl FnOnce(&mut Mutation)) -> Package {
     p.engine.package(&c).unwrap().unwrap()
 }
 
-/// A thing minted with `x`, held by it: the commit making it.
-fn minted(p: &mut Peer, x: Tid) -> (Tid, Package) {
-    let rec = p.engine.thing_record(x, None);
-    let mut t = None;
-    let pk = made(p, |m| {
-        let made = *t.insert(m.create(rec));
-        m.op(x, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(made)) }).unwrap();
-    });
-    (t.unwrap(), pk)
+/// A thing node 0 minted with the actor of `x`, held by `x`: the commit making it. Node 1 has the strong to it, and not that.
+fn minted(nodes: &mut [Peer], x: Tid) -> (Tid, Package) {
+    let p = &mut nodes[0];
+    let f = *p.engine.actors_of(&x).first().unwrap();
+    let rec = p.engine.thing_record(f, None);
+    let t = rec.tid();
+    let strong = made(p, |m| _ = m.op(x, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap());
+    let mint = made(p, |m| _ = m.create(rec));
+    nodes[1].receive(&strong).unwrap();
+    (t, mint)
 }
 
 fn reads(p: &mut Peer, t: Tid) -> Option<Value> {
@@ -79,7 +81,7 @@ fn forged(pk: &Package, i: usize) -> Package {
 #[test]
 fn a_commit_waits_while_an_entry_carries_it() {
     let (mut nodes, x) = two();
-    let (w, mint) = minted(&mut nodes[0], x);
+    let (w, mint) = minted(&mut nodes, x);
     let write = made(&mut nodes[0], |m| _ = m.set(w, &REG, &s("text")).unwrap());
     for (let_go, again, opened) in [(false, false, false), (false, false, true), (true, false, false), (true, true, true)] {
         let p = &mut nodes[1].copy().unwrap();
@@ -109,7 +111,7 @@ fn a_commit_waits_while_an_entry_carries_it() {
 #[test]
 fn a_waiting_commit_handed_again() {
     let (mut nodes, x) = two();
-    let (w, mint) = minted(&mut nodes[0], x);
+    let (w, mint) = minted(&mut nodes, x);
     let both = made(&mut nodes[0], |m| {
         m.set(w, &REG, &s("text")).unwrap();
         m.op(w, &TAGS, PathOp { path: vec![], op: Op::Add(s("tag")) }).unwrap();
@@ -160,7 +162,7 @@ fn a_commit_whose_lists_go_by_link() {
     let pk = made(&mut nodes[0], |m| many(m, x));
     let mut false_one = CommitBlob::decode(&pk.bytes).unwrap();
     assert!(false_one.header.links.aspects.is_some());
-    false_one.sigs.signature = osis_crypto::Signature::from_slice(&[9; osis_crypto::SIGNATURE_LEN]).unwrap();
+    false_one.sigs.signatures = osis_crypto::Signatures::from_raw([&[9; osis_crypto::SIGNATURE_LEN][..]]).unwrap();
     for copy in [pk.clone(), forged(&pk, 0)] {
         let p = &mut nodes[1].copy().unwrap();
         assert_eq!(p.engine.ingest(&false_one.encode(), Vec::new()).unwrap_err().class(), ErrorClass::BadInput);
@@ -182,12 +184,15 @@ fn a_commit_whose_lists_go_by_link() {
 #[test]
 fn each_part_joins_as_its_own_thing_is_known() {
     let (mut nodes, x) = two();
-    let things = [0; 2].map(|_| minted(&mut nodes[0], x));
-    let c = made(&mut nodes[0], |m| [x, things[0].0, things[1].0].into_iter().for_each(|t| _ = m.set(t, &REG, &s("text")).unwrap()));
+    // (all of one author's)
+    let (known, mint) = minted(&mut nodes, x);
+    nodes[1].receive(&mint).unwrap();
+    let things = [0; 2].map(|_| minted(&mut nodes, x));
+    let c = made(&mut nodes[0], |m| [known, things[0].0, things[1].0].into_iter().for_each(|t| _ = m.set(t, &REG, &s("text")).unwrap()));
     for order in [[0, 1], [1, 0]] {
         let p = &mut nodes[1].copy().unwrap();
         assert_eq!(p.engine.ingest(&c.bytes, Vec::new()).unwrap(), Ingested::Applied(c.id));
-        assert_eq!(reads(p, x), Some(s("text")));
+        assert_eq!(reads(p, known), Some(s("text")));
         for (n, i) in order.into_iter().enumerate() {
             p.engine.ingest(&things[i].1.bytes, Vec::new()).unwrap();
             assert_eq!(reads(p, things[i].0), Some(s("text")));
@@ -221,7 +226,7 @@ fn a_commit_of_a_later_format_waits() {
 #[test]
 fn what_the_clock_wakes_a_node_for() {
     let (mut nodes, x) = two();
-    let (w, _) = minted(&mut nodes[0], x);
+    let (w, _) = minted(&mut nodes, x);
     let now = nodes[1].engine.wall().0;
     let wake = |p: &mut Peer| p.engine.clock_next().map(|t| t.0);
     // a write on a thing not known, ending in an hour, and one of two parts, the other never sent
@@ -268,14 +273,14 @@ fn an_undo_waits_for_what_it_may_restore() {
     let keep = ct::RetentionEntry { history: Some(osis_schema::History::Forever), ..Default::default() };
     let mut made_all = vec![made(&mut nodes[0], |m| _ = m.set(x, &ct::RETENTION, &ct::RetentionSetting { default: Some(keep), ..Default::default() }).unwrap())];
     nodes[0].engine.grant(&x, who, &grant(osis_base::Role::Write)).unwrap();
-    made_all.extend(on(&mut nodes[0], &x).pop());
+    made_all.extend(on(&mut nodes[0], &x));
     let text = |p: &mut Peer, v: &str| made(p, |m| _ = m.set(x, &REG, &s(v)).unwrap());
     let first = text(&mut nodes[0], "first");
     let old = text(&mut nodes[0], "old");
     let new = text(&mut nodes[0], "new");
     let p = &mut nodes[1];
     let bare = cut(&old, |_| false);
-    for pk in [&made_all[0], &made_all[1], &first, &bare, &new] {
+    for pk in made_all.iter().chain([&first, &bare, &new]) {
         p.receive(pk).unwrap();
     }
     p.engine.passes_in_flight(&BTreeSet::new()).unwrap();
@@ -295,7 +300,7 @@ fn an_undo_waits_for_what_it_may_restore() {
 fn a_purge_counts_on_a_thing_let_go_and_taken_again() {
     for value_first in [false, true] {
         let (mut nodes, x) = two();
-        let ((a, pa), (b, pb)) = (minted(&mut nodes[0], x), minted(&mut nodes[0], x));
+        let ((a, pa), (b, pb)) = (minted(&mut nodes, x), minted(&mut nodes, x));
         nodes[0].engine.hold(Strong(a)).unwrap();
         let secret = made(&mut nodes[0], |m| _ = m.set(a, &REG, &Value::Str("secret".into())).unwrap());
         let request = made(&mut nodes[0], |m| {

@@ -14,7 +14,7 @@ mod links;
 mod pages;
 mod refusals;
 mod values;
-// (not on actors yet) mod waits;
+mod waits;
 
 /// Test binaries only (notes/architecture.md §5, `mimalloc`).
 #[global_allocator]

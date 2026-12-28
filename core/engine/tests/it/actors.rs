@@ -498,6 +498,11 @@ fn one_revoked_who_goes_on_making_things_up_gets_nowhere() {
 // F leaves from before its own revoke, so F is out for everybody and node 3 stays
 #[test]
 fn a_node_gives_way_as_the_actor_it_wrote_by() {
+    [true, false].into_iter().for_each(gives_way);
+}
+
+/// `apart`: the two revokes are not of one millisecond.
+fn gives_way(apart: bool) {
     let mut w = World::new(4);
     w.make(0, "A", "#0", &[1]);
     w.grants(0, "A", "#1", Admin);
@@ -508,14 +513,20 @@ fn a_node_gives_way_as_the_actor_it_wrote_by() {
     w.grants(2, "T", "F", Admin);
     w.grants(2, "T", "#3", Admin);
     w.tell();
-    w.revokes(0, "T", "#3").unwrap();
-    w.revokes(3, "T", "F").unwrap();
+    let (t, f, frank) = (w.is("T"), w.is("F"), w.is("#3"));
+    let revoke = |actor| osis_engine::flows::Lowering { actor, new: None, retain: None };
+    w.nodes[0].engine.lower(&t, &revoke(frank)).unwrap();
+    if apart {
+        w.tick();
+    }
+    w.nodes[3].engine.lower(&t, &revoke(f)).unwrap();
+    w.tick();
     w.tell();
-    let (f, frank) = (w.is("F"), w.is("#3"));
     let fork = w.nodes[0].engine.forks_held().into_iter().next().unwrap();
     let other = fork.iter().find(|t| t.actor == Some(f)).unwrap();
     let held: BTreeSet<_> = w.nodes[0].engine.commit_ids().into_iter().collect();
     w.nodes[0].engine.choose(other.commit, other.actor).unwrap();
+    assert_eq!([&f, &frank].map(|a| w.nodes[0].engine.core.role_now(a, &t)), [None, Some(Admin)], "who chose");
     w.tick();
     // (who left a thing serves it no more: its leave is handed over, as sync does)
     let left: Vec<_> = w.nodes[0].engine.commit_ids().into_iter().filter(|c| !held.contains(c)).collect();
@@ -523,7 +534,6 @@ fn a_node_gives_way_as_the_actor_it_wrote_by() {
     let leave = w.nodes[0].engine.package(&left[0]).unwrap().unwrap();
     [2, 3].iter().for_each(|i| _ = w.nodes[*i].receive(&leave).unwrap());
     w.tell();
-    let t = w.is("T");
     for i in [2, 3] {
         let role = |a| w.nodes[i].engine.core.role_now(a, &t);
         assert_eq!((role(&f), role(&frank)), (None, Some(Admin)), "node {i}");
