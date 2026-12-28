@@ -11,15 +11,15 @@ use osis_account::{Account, Realm};
 use std::sync::{Arc, Mutex};
 
 /// A node on a net whose store keeps all it is given.
-struct Kept {
-    db: Osis,
+pub struct Kept {
+    pub db: Osis,
     store: MemStore,
 }
 
 /// Everything sent to and from each place on the net, as it went.
-type Frames = Arc<Mutex<Vec<(usize, usize, Vec<u8>)>>>;
+pub type Frames = Arc<Mutex<Vec<(usize, usize, Vec<u8>)>>>;
 
-fn listened(net: &ManualNet) -> Frames {
+pub fn listened(net: &ManualNet) -> Frames {
     let frames = Frames::default();
     let f = frames.clone();
     net.hold(move |m| {
@@ -29,7 +29,7 @@ fn listened(net: &ManualNet) -> Frames {
     frames
 }
 
-fn stranger(net: &ManualNet, seed: u64, c: &Arc<ManualClock>) -> Kept {
+pub fn stranger(net: &ManualNet, seed: u64, c: &Arc<ManualClock>) -> Kept {
     let o = opening(net, seed, c, Vec::new());
     let Store::Memory(store) = o.store.clone() else { unreachable!() };
     record_history(&store);
@@ -39,17 +39,17 @@ fn stranger(net: &ManualNet, seed: u64, c: &Arc<ManualClock>) -> Kept {
 }
 
 /// A node root as bytes: its tid, its key's id, and its public key.
-fn root(db: &Osis, name: &str) -> Vec<(String, Vec<u8>)> {
+pub fn root(db: &Osis, name: &str) -> Vec<(String, Vec<u8>)> {
     let id = osis::internals::with_engine(db, |e| e.identity().key().id().0.to_vec());
     vec![(format!("{name}'s root"), db.node().as_bytes().to_vec()), (format!("{name}'s key"), id)]
 }
 
-fn tid(name: &str, t: Tid) -> (String, Vec<u8>) {
+pub fn tid(name: &str, t: Tid) -> (String, Vec<u8>) {
     (name.into(), t.as_bytes().to_vec())
 }
 
 /// Which of `names` are found in what node `at` was sent, or in anything its store ever held.
-fn found(names: &[(String, Vec<u8>)], x: &Kept, at: usize, frames: &Frames) -> Vec<String> {
+pub fn found(names: &[(String, Vec<u8>)], x: &Kept, at: usize, frames: &Frames) -> Vec<String> {
     let sent = frames.lock().unwrap();
     let mut all: Vec<&[u8]> = sent.iter().filter(|f| f.1 == at).map(|f| &f.2[..]).collect();
     let stored = osis::internals::forensic(&x.db, &x.store).unwrap();
@@ -59,21 +59,21 @@ fn found(names: &[(String, Vec<u8>)], x: &Kept, at: usize, frames: &Frames) -> V
     names.iter().filter(|(_, n)| has(n)).map(|x| x.0.clone()).collect()
 }
 
-fn write(db: &Osis, t: Tid, v: &str) {
+pub fn write(db: &Osis, t: Tid, v: &str) {
     let mut w = db.write();
     w.at(t, NAME).set(&v.to_string()).unwrap();
     w.commit().unwrap();
 }
 
 /// `t` keeps every write, so what changed it last is told whatever was compacted.
-fn keep(db: &Osis, t: Tid) {
+pub fn keep(db: &Osis, t: Tid) {
     let entry = osis::core::RetentionEntry { history: Some(osis::History::Forever), ..Default::default() };
     let mut w = db.write();
     w.at(t, osis::core::RETENTION).set(&osis::core::RetentionSetting { default: Some(entry), ..Default::default() }).unwrap();
     w.commit().unwrap();
 }
 
-fn reads(db: &Osis, t: Tid) -> Option<String> {
+pub fn reads(db: &Osis, t: Tid) -> Option<String> {
     db.at(t, NAME).get().unwrap()
 }
 

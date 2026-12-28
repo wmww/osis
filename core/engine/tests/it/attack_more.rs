@@ -156,7 +156,6 @@ fn lowered(to: Option<Role>) -> [Vec<(Vec<Option<Role>>, Option<String>, usize)>
 
 // spec/actors.md Properties, One revoked takes nobody along: who is lowered neither
 #[test]
-#[ignore = "fault: a date takes a word of its actor's own whatever role is left (spec/actors.md §4.2)"]
 fn one_lowered_takes_nobody_along() {
     for to in [None, Some(Read), Some(Write)] {
         let [was, is] = lowered(to);
@@ -438,4 +437,146 @@ fn one_revoked_a_step_away_opens_what_one_succession_tells_and_no_later_one() {
     println!("told a step away {each:?}");
     assert!(each[0] > 0, "control");
     assert_eq!(each[2], each[0], "told a step away: {each:?}");
+}
+
+/// Node 3 has read on T, no more, and an actor of its own thing B; it gives that `n` successions, every other one the same key, the rest
+/// signed with that. Their bytes, and what each of these costs node 2, that shares T: taking them, one text, opening its store.
+fn swamp_by_a_reader(n: usize) -> (usize, [std::time::Duration; 3]) {
+    let mut w = World::new(4);
+    w.make(3, "B", "#3", &[]);
+    w.actor(3, "G", "B");
+    w.make(2, "T", "#2", &[0, 3]);
+    w.grants(2, "T", "G", Read);
+    w.tell();
+    let g = w.is("G");
+    let mut m = Forger::of(&w, 3);
+    let first = m.first(g, Admin).unwrap();
+    let one = m.fresh();
+    let by = ActingKeys::new(g, [one.clone()]).unwrap();
+    let at = now(&w);
+    let all: Vec<_> = (0..n as u64).map(|i| match i % 2 {
+        0 => m.succession(&first, at + i, ct::Gives::Whole(osis_base::LevelKeys { admin: one.key().clone(), write: None, read: None })),
+        _ => m.whole(&by, at + i).0,
+    }).collect();
+    let mut timed = |f: &mut dyn FnMut(&mut World)| {
+        let t = std::time::Instant::now();
+        f(&mut w);
+        t.elapsed()
+    };
+    let took = timed(&mut |w| all.iter().for_each(|p| _ = w.nodes[2].receive(p).unwrap()));
+    let text = timed(&mut |w| _ = w.writes(2, "T", "x").unwrap());
+    let open = timed(&mut |w| w.nodes[2].restart(5).unwrap());
+    (all.iter().map(|p| p.bytes.len()).sum(), [took, text, open])
+}
+
+// Work without end by little: whoever only reads one thing of a node's holds it up for hours with a megabyte or two
+#[test]
+#[ignore = "fault: what an actor's successions cost grows with the fourth power of their number (osis_perm Unit::new, by_key); prints times"]
+fn a_readers_successions_cost_what_they_weigh() {
+    let all = [20, 40, 80, 120].map(|n| (n, swamp_by_a_reader(n)));
+    all.iter().for_each(|x| println!("{x:?}"));
+    let took = |x: usize| all[x].1.1[0].as_secs_f64();
+    assert!(took(2) < took(1) * 6.0, "twice as many cost {} times as much", took(2) / took(1));
+}
+
+/// Mallory, node 1, minted T and lets in node 0 as admin, node 3 to write and node 5 to read; it writes, and lowers node 5 to sync. With
+/// `two` its second actor G, of its own thing B, is an admin too, let in by the first. The first gives itself new keys, honestly; one of
+/// the two (`other`: G) says the word for all the first had done. Then node 4 joins. Node 0 lowers both to `to`, and with `again` grants
+/// both that. Then each gives itself new keys, dated just after the first time or before everything. The roles and text at 0, 3 and 4
+/// before the last keys and after, and the forks after.
+fn table(to: Option<Role>, again: Option<Role>, two: bool, other: bool, first_day: bool) -> [Vec<(Vec<Option<Role>>, Option<String>)>; 2] {
+    let mut w = World::new(6);
+    let start = now(&w);
+    w.tick();
+    w.make(1, "T", "#1", &[0, 3, 5]);
+    if two {
+        w.make(1, "B", "#1", &[]);
+        w.actor(1, "G", "B");
+        w.grants(1, "T", "G", Admin);
+    }
+    for (n, r) in [("#0", Admin), ("#3", Write), ("#5", Read)] {
+        w.grants(1, "T", n, r);
+    }
+    w.tell();
+    w.lowers(1, "T", "#5", Sync).unwrap();
+    w.writes(1, "T", "by Mallory in time").unwrap();
+    w.tell();
+    let mut m = Forger::of(&w, 1);
+    let first = m.first(w.is("#1"), Admin).unwrap();
+    let at = now(&w);
+    let (t, me) = (w.is("T"), w.is("#1"));
+    let did: Vec<CommitId> = {
+        let e = &w.nodes[0].engine;
+        let mut l: Vec<_> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.author() == me && h.things().contains(&t))).collect();
+        l.sort();
+        l
+    };
+    let (p, second) = m.whole(&first, at);
+    show(&mut w, &[0, 1, 3, 5], &p);
+    w.tick();
+    let v = now(&w);
+    let g = two.then(|| m.first(w.is("G"), Admin).unwrap());
+    let says = if other { g.clone().unwrap() } else { second.clone() };
+    let word = m.role(&says, v, &[(t, "vouches.0", osis_base::Time(v).to_value())], |cb| {
+        cb.list = Some(did.into());
+        cb.role.as_mut().unwrap().against = vec![p.id];
+    });
+    show(&mut w, &[0, 1, 3, 5], &word);
+    w.tick();
+    w.tell();
+    w.away = [1].into();
+    w.nodes[4].engine.hold(osis_base::Strong(t)).unwrap();
+    w.grants(0, "T", "#4", Read);
+    w.tell();
+    let all: &[&str] = if two { &["#1", "G"] } else { &["#1"] };
+    for a in all {
+        match to {
+            Some(r) => w.lowers(0, "T", a, r).unwrap(),
+            None => w.revokes(0, "T", a).unwrap(),
+        }
+    }
+    w.tell();
+    for a in all {
+        again.into_iter().for_each(|r| w.grants(0, "T", a, r));
+    }
+    w.tell();
+    let state = |w: &mut World| [0, 3, 4].map(|i| (roles(w, i, "T", &["#0", "#1", "#3", "#4", "#5"]), w.reads(i, "T"))).to_vec();
+    let was = state(&mut w);
+    let date = if first_day { start } else { at + 1 };
+    let mut last = vec![m.whole(&second, date).0];
+    last.extend(g.map(|g| m.whole(&g, date).0));
+    for p in &last {
+        show(&mut w, &[0, 3, 4], p);
+    }
+    w.tell();
+    w.tell();
+    [was, state(&mut w)]
+}
+
+// spec/actors.md §4.2, What a date takes, down its table: a giving, a lowering, words for them by oneself and by a second actor of one's own,
+// by one left each role below admin and one given a role again. What a writer wrote itself it may take back
+#[test]
+#[ignore = "by hand: 72 worlds"]
+fn a_date_takes_no_more_than_the_role_left_would() {
+    let mut wrong = vec![];
+    for (to, again) in [(None, None), (Some(Sync), None), (Some(Read), None), (Some(Write), None), (None, Some(Read)), (None, Some(Write)), (Some(Read), Some(Write)), (Some(Sync), Some(Read)), (None, Some(Sync))] {
+        for (two, other) in [(false, false), (true, false), (true, true)] {
+            for first_day in [false, true] {
+                let r = std::panic::catch_unwind(|| table(to, again, two, other, first_day));
+                let what = format!("left {to:?}, again {again:?}, two actors {two}, the other speaks {other}, from the first day {first_day}");
+                match r {
+                    Err(_) => wrong.push(format!("{what}: panicked")),
+                    Ok([was, is]) => {
+                        let roles = |x: &[(Vec<Option<Role>>, Option<String>)]| x.iter().map(|y| y.0.clone()).collect::<Vec<_>>();
+                        let texts = |x: &[(Vec<Option<Role>>, Option<String>)]| x.iter().map(|y| y.1.clone()).collect::<Vec<_>>();
+                        if roles(&was) != roles(&is) || (to < Some(Write) && texts(&was) != texts(&is)) {
+                            wrong.push(format!("{what}: {was:?}, then {is:?}"));
+                        }
+                        println!("{what}: texts {:?}, then {:?}", texts(&was), texts(&is));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
