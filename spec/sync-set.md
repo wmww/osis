@@ -4,7 +4,7 @@
 **Principle:** a node holds exactly its node closure: what its node root reaches by strongs, each thing as the node's role there gives. Strongs decide what a node holds, roles only how. There is no other list, and nothing waits for a peer that is not connected.
 
 ## 1. Node root
-- **Node root** N: the thing a node signs as, holds roles as and starts its node closure from (§2). The node mints it with its key actor as mint admin and makes it an actor at its first start. It is an ordinary thing. Its aspects (spec/data-model.md §8, §9):
+- **Node root** N: an actor with nothing behind it (spec/actors.md §1), whose key never leaves the node and from which its node closure starts (§2). The node makes it at its first start. It holds aspects as a thing does (spec/data-model.md §8, §9):
   - `holds.0`: the node's strongs;
   - `clients^.0`: whom the node acts for;
   - `settings^.0`: the thing that holds the node's settings.
@@ -14,30 +14,29 @@
 - **Notifications**: what a node reports to its user (data refused, faults, forks, being stranded) are fires of `notification~0` on N, by the node alone, kept as N's `retention^.0` says, which the node writes at its first start (spec/history.md §7 Signals). A notification names things, actors and commits by weaks and IDs and MUST NOT copy another thing's values. Which reports a node makes is local policy.
 
 ## 2. The node closure and units
-- **The node's role** on a thing is the effective role of its key actors there, the public's counting (spec/permissions.md §1.7), by the grants of each thing it holds, or whose permissions unit it syncs, or whose link or locator it is redeeming. Grants it has only inside a kept unit count for nothing.
+- **Whom the node acts as**: N with every role, and each actor of a thing on which one of these has read or above, with the lesser of the two roles; and, at read, the actor of each link it redeems (spec/links.md §2). The least set these rules give, by the grants alone: a node that has not got an actor's new keys yet has lost nothing by that.
+- **The node's role** on a thing is the best that its grants give one of these, no more than that one's own role, or the public. The grants of a thing it holds or redeems count, those it has only inside a kept unit do not.
 - **Node closure**: N, and what the walk from it by strongs reaches. At a strong to X, whose grants the node holds:
   - role read or above: X is **read**, and the walk goes on from X's strongs;
   - role sync, or X pending on a fork (spec/validity.md §5.4): X is **kept in a blind store**, and the walk stops there;
   - no role: X is not held.
 
-  It is the least set these rules give, a role counting only by keys and grants of what is already in it, and follows every change of them. A grant alone makes no node hold a thing: the grantee adds the strong.
-- **Wanted**: a thing the node needs and has no grants or keys of, which it asks its peers for (spec/sync-opens.md §4 Wanted):
-  - the target of a strong in the node closure whose grants the node does not hold, or that give it no role;
-  - an actor M that the node reads and does not hold, while a thing it holds or wants is read by M and by no actor it holds; one such M per thing is enough. The node takes M's role commits whole, for the keys sealed to it, which no permissions unit holds, and none of M's content.
-- **Readable closure** of a thing T: T, and each thing T's keys open that strongs reach from T through such things only. **T's keys open** X when T's effective role on X is read or above, the public's counting. All readers holding the same data compute the same one.
+  It is the least set these rules give, a role counting only by grants and actors of what is already in it, and follows every change of them. A grant alone makes no node hold a thing: the grantee adds the strong.
+- **Wanted**: the target of a strong in the node closure whose grants the node does not hold, or that give it no role. The node asks its peers for it (spec/sync-opens.md §4 Wanted).
+- **Readable closure** of a thing T: T, and each thing T's keys open that strongs reach from T through such things only. **T's keys open** X where X's grants give read or above to the public, or to an actor that whoever reads T acts as by that alone: T's own, and on as above. All readers holding the same data compute the same one.
 - **Units**, each named by its thing's address and its kind (spec/wire.md §8). A unit's **scope** is the things whose commits it holds; a commit goes under every unit whose scope holds a thing it touches (spec/sync-judgement.md §1).
   - X's **thing unit**: scope X.
   - T's **kept unit**: scope T's readable closure.
-  - M's **permissions unit**: no scope and no content, only M's grants and public keys (spec/sync-judgement.md §2).
+  - F's **key unit**, F an actor: no scope, only its record and successions (spec/actors.md §1).
 - **Sync set**, the units a node syncs:
   - the thing unit of each thing it reads;
   - the kept unit of each thing it keeps in a blind store;
-  - the permissions unit of each actor that a thing it holds or wants reaches (spec/sync-judgement.md §2 Reach);
+  - the key unit of N, and of each actor that a thing it holds or wants names (spec/sync-judgement.md §2 Names);
   - the units of a link it is redeeming (§4).
 - **Kept units at readers**: a node reading T syncs T's kept unit too, exactly while some peer, connected or with a record, names that unit as a store, or wants T where T's grants give it sync and no more. It shares it with every peer that names it.
 - **Not held**: a strong whose target the node does not hold is no error. The write that adds it succeeds, and the node reports it (`not_held`, §1 Notifications).
 - **Writing** and **Minting a thing**: the commits of one storage transaction may mint a thing, or write one outside the node closure, only if that thing is in the node closure at the transaction's end. Else the node refuses them all (`Invalid`). A vouch the node owes (spec/validity.md §1.8) on a thing it does not hold waits until it does.
-- **Cost**: a change of the node closure costs work in proportion to what it adds or removes; a record or role change, to the units it changes. A change of an actor writes its permissions unit, whatever number of things it has roles on.
+- **Cost**: a change of the node closure costs work in proportion to what it adds or removes; a record or role change, to the units it changes. A change of an actor's keys writes its key unit, whatever number of things it has roles on.
 
 ## 3. Release
 - **A thing goes when its last reference goes**: every node holding it releases it, waiting for no absent peer.
@@ -49,4 +48,4 @@
 - **To be waited for** on S is a peer that shares S, whose record holds S as shared, or that is connected and not yet found (spec/sync-opens.md §4), as long as S's grants give it a role. A peer sharing S by Answering alone is not (spec/sync-opens.md §4).
 
 ## 4. Redeeming
-While a node redeems a link, the thing units of the link's thing K and of its target are in the sync set: each wanted until its grants are held, then held by the node's role as if in the node closure (spec/links.md §2 Redeem). A locator's target is wanted until the locator reaches it (spec/links.md §5) and the node closure holds it.
+While a node redeems a link, the thing unit of its target and the key unit of its actor L are in the sync set: the target wanted until its grants are held, then held by the node's role, L's counting, as if in the node closure (spec/links.md §2 Redeem). A locator's target is wanted until the locator reaches it (spec/links.md §5) and the node closure holds it.

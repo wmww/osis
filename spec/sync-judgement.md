@@ -1,5 +1,5 @@
 # Sync: the judgement per unit
-> Summary: What goes under a unit (bodies, certificates, records) and into an actor's permissions unit, the must-hold, may-hold and must-not-hold judgement of each body, acting on it in the own store and at blind stores, what a delete waits for, fetching again, logging again once, and what a node keeping a thing in a blind store does instead.
+> Summary: What goes under a unit (bodies, certificates, records) and into an actor's key unit, the must-hold, may-hold and must-not-hold judgement of each body, acting on it in the own store and at blind stores, what a delete waits for, fetching again, logging again once, and what a node keeping a thing in a blind store does instead.
 
 **Principle:** each reader decides by itself, from what it holds, which bodies a unit needs. It keeps and gives out those, and takes away the others only for a reason that every node holding them sees too. So nodes that hold the same come to the same store, and none deletes what another would log again.
 
@@ -9,8 +9,8 @@ S is a unit, and S's thing the thing whose address names it.
 - **Nothing needed is lost**: a body S needs leaves a node only by expiry, purge, a covering snapshot or with its thing. A bad delete at a store is healed by the next reader that holds the body.
 - **Every exchange ends**: every delete and every logging again rests on a change of what the node holds (§5).
 - **Sections a reader cannot open** go as they came. So a reader of S's thing can put junk in another thing's section of a genuine commit, and stores of S keep it within their caps, one such blob per commit. That thing's readers drop the junk and take the part from their own units.
-- **What judging costs**: a node holding T syncs every role commit of each actor that has or had a role on T, at any number of hops, and nothing done on T ends that. Its volume is bounded only as those actors' writers are (issues/resource-limits.md). A change of an actor writes its permissions unit once, whatever it has roles on.
-- **What a permissions unit shows**: spec/permissions.md, Who sees the grants. A node that answers for an actor shows that it holds the actor or something the actor has a role on.
+- **What judging costs**: a node holding T syncs the successions of each actor that has or had a role on T, one step and no further, and nothing done on T ends that. Their volume is bounded only as those who hold the actor's keys are (issues/resource-limits.md).
+- **A hidden commit is not lost**: one that is not known to be its author's (spec/actors.md §4.3) leaves a node only as a valid one would, and is given to nobody until it counts.
 
 ## 1. What goes under a unit
 - **Scope**: the things whose commits S holds (spec/sync-set.md §2 Units). S's thing may read a thing iff its keys open it (spec/sync-set.md §2 T's keys open). A commit goes under S iff it has a part that S's thing may read, on a thing of the scope.
@@ -27,27 +27,27 @@ S is a unit, and S's thing the thing whose address names it.
 ## 2. What a unit carries besides its bodies
 T is S's thing. All of this is a function of what a node holds now: an entry leaves with the last thing that needs it, whatever was judged of it.
 - **T's grants**: T's creation record and every role commit on T of which a part could have applied (spec/validity.md §1.9), each after what it names (spec/commits.md §2 Basis). They are T's **role entries**, open to every node holding S (spec/sync-store.md §2).
-- **Inside a kept unit**: a blind store knows nothing of the other things in the scope. So their role commits, whole, and what the permissions units they reach hold beyond those T reaches, go under S as certificates, each once. They are sealed under T's roles secret (spec/sync-store.md §2 Wraps). So a reader of T can judge and open everything in S from one blind store.
+- **Inside a kept unit**: a blind store knows nothing of the other things in the scope. So their role commits, whole, and the key units of the actors they name, those that T's role entries name aside, go under S as certificates, each once. They are sealed under T's roles secret (spec/sync-store.md §2 Wraps). So a reader of T can judge and open everything in S from one blind store.
 - **Certificate**: an entry with a role commit or record and no body of S. It is one of:
-  - a **copy**, identified by its commit ID: the commit's header and, in one section under the blob key, its `roles.0`, `actor.0` and `keys.0` parts, never `secrets.0`; whole where it is of a thing in S's scope;
+  - a **copy**, identified by its commit ID: a role commit of a thing in S's scope, or a succession of an actor, whole, in one section under the blob key;
   - a **record blob**: one thing's creation record (spec/wire.md §3).
 - **Linked blobs**: what a copy or role commit links (pages of its parts, pieces of its header's lists) goes with it.
-- **Records**: S carries the creation record of T and of each other thing whose role commits it holds, each an entry of its own: T's in the clear, the others sealed. Those up T's own record chain come by those things' permissions units alone. Every node makes the same blob of a record (spec/wire.md §3 Record blob). It is judged as a body is (§3, §4), and two blobs of one as duplicates are (spec/sync-compaction.md §1 Duplicates).
+- **Records**: S carries the creation record of T and of each other thing and actor whose role commits it holds, each an entry of its own: T's in the clear, the others sealed. Every node makes the same blob of a record (spec/wire.md §3 Record blob). It is judged as a body is (§3, §4), and two blobs of one as duplicates are (spec/sync-compaction.md §1 Duplicates).
 
-### Permissions units
-A thing M that is or was an actor (it has a valid making, spec/permissions.md §1.5) has a **permissions unit**: all it takes to judge by M, in the open, under M's address (spec/wire.md §8). No other thing has one.
-- **It holds** M's creation record and, as copies, each role commit of M of which a part could have applied, those from before its making included. A copy's `keys.0` part goes once spent (spec/keys.md §9). It holds no seal.
-- **Reach**: a thing T **reaches** itself, each thing on its record chain, the actor of each grant that a grant write on it puts or put, where that write could have applied, and what these reach in turn. The grant writes of a role commit that pends only for what it names count.
-- **Who syncs it**: a node syncs the permissions unit of each actor that a thing it holds or wants reaches (spec/sync-set.md §2), for as long. Whether an actor it does not hold has one, the unit tells: the node pulls it, and logs and serves what came once that holds a valid making.
-- **Who gets it**: every peer that names it, with no proof (spec/sync-opens.md §4).
-- Its entries are taken on their own signature by one rule for every node (spec/sync-store.md §3), and judged as M's own units would be. A node holding M logs them from M's role commits.
+- **Names**: a thing T **names** its mint admin; the actor of each grant that a grant write on it puts or put, where that write could have applied; the author of a commit on it that pends, and each actor whose keys that waits for; and, to its readers alone, what its own parts say is its actor (spec/actors.md §7).
+
+### Key units
+An actor F has a **key unit**, under F's address (spec/wire.md §8): F's creation record and each succession of F whose signatures verify, whole, in the clear. No other thing has one, and nothing in it says what F has a role on or who is behind it.
+- **Who syncs it**: a node syncs the key unit of each actor that a thing it holds or wants names (spec/sync-set.md §2), for as long. An actor names nobody.
+- **Who gets it**: spec/sync-opens.md §4.
+- Its entries are taken on their own signature by one rule for every node (spec/sync-store.md §3).
 
 ## 3. Required set and judgement
 S's **required set** is the bodies of its scope (§1) and what §2 says it carries. A node judges it from what it holds now, never from what it was.
 
 A body is, by the first of these that holds:
 1. **must-not-hold**: every delta of it is purged; it is expired; or it is outside the required set.
-2. **may-hold**: it is content judged invalid; the node dropped it; or it is not loggable.
+2. **may-hold**: it is content judged invalid; it is content with a hidden delta and no valid one (spec/actors.md §4.3); the node dropped it; or it is not loggable.
 3. **must-hold**:
    - what §2 says S carries;
    - a valid purge request;
@@ -108,7 +108,7 @@ Every judgement is made again when an event moves what it read, and only then: a
 - This is kept per (store, body) with the peer's record, across restarts; for a peer with no record, for the connection.
 
 ## 6. Kept in a blind store
-A node keeping T in a blind store holds T's kept unit S, judges S's role entries by the permissions units T reaches (spec/sync-store.md §3), and opens nothing else.
+A node keeping T in a blind store holds T's kept unit S, judges S's role entries by the key units of the actors T names (spec/sync-store.md §3), and opens nothing else.
 - It takes entries and deletes, and drops entries, by spec/sync-store.md §4 to §6 alone, and serves and pulls S as any unit.
 - **Stops** when its role on T ends in every reading, or its node closure holds T no more: it drops S whole (spec/keys.md §12, spec/sync-set.md §3).
 - **Raised to read**: it keeps its store, opens what is there, files it under the thing units of what it now reads, and pulls each of those from the start.

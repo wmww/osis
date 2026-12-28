@@ -19,12 +19,13 @@ Tess: every stored row is attributable to what the node holds, and releasing eve
 - A copy kept after a revoke belongs to the user, until erased.
 
 ## The structure
-- **The node root** is the walk's start. No thing holds a role on it, so its references reach no other node. Its writes go in commits of their own, so no reader of a shared thing sees them.
-- Each thing reached is read or kept in a blind store, by the node's role on its grants, whether or not its key has come. One whose grants are not held is **wanted**. Every thing also brings the permissions units of its mint admin and its actors (`closure/units.rs`).
+- **The node root** is the walk's start. Nobody else has a role on it, so its references reach no other node. Its writes go in commits of their own, so no reader of a shared thing sees them.
+- Each thing reached is read or kept in a blind store, by the node's role on its grants, whether or not its key has come. One whose grants are not held is **wanted**. Every thing also brings the key unit of each actor it names, one step and never further (`State::names`, closure/units.rs). An actor its hidden parts name is waited for whether or not its record opens to the thing (`actors_claimed`), as that is told by the record; everything else goes by `State::actors_of`, which holds true ones alone.
 - Two trees share this: the node closure, and the sync set, where what another node of the account syncs leads nowhere.
 
 ## The node's role
-- `Engine::role_on` is the role a write is checked by: the best that its key actors and the public hold, if the node syncs the thing. A link's key actor gives at most read.
+- Whom the node acts as (`State::node_actors`) is read from the grants alone; what it can sign as (`State::signs`) also from the seeds it holds. So a node whose new seeds have not come reads and keeps as before, and only writes less.
+- `Engine::role_on` is the role a write is checked by: the best of those it can sign as. A link's actor gives at most read.
 - `State::role_here` decides what the node reads and keeps. The closure reads the role and the role reads the closure, so they settle together.
 
 ## Learning a grant
