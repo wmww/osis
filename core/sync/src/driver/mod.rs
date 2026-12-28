@@ -24,7 +24,7 @@ use crate::redeem::Redemptions;
 use crate::opens::{Moved, Opens};
 use crate::read::Read;
 use crate::session::{Incoming, Owes, Session, Sessions, To};
-use crate::status::{NetView, Status, SyncStatus};
+use crate::status::{Status, SyncStatus};
 use crate::store::Store;
 use crate::streams::Streams;
 use crate::types::{ConnId, Cx, FromEngine, Input, OrFail, Out, Result, Scope, SourceClass, SyncConfig, Unit, Waiting};
@@ -391,12 +391,12 @@ impl Node {
     /// How every unit held or shared stands, as of the last step (spec/sync-status.md §3).
     /// O(units × their sources): `status_of` reads one.
     pub fn status(&self) -> BTreeMap<Unit, SyncStatus> {
-        self.status.all(&self.net())
+        self.status.all(&self.streams)
     }
 
     /// How S stands, as of the last step: O(its sources).
     pub fn status_of(&self, s: &Unit) -> Option<SyncStatus> {
-        self.status.of(s, &self.net())
+        self.status.of(s, &self.streams)
     }
 
     /// Connections up now, whichever side dialed.
@@ -517,7 +517,6 @@ impl Node {
 
     /// Where a wait on `scope` stands (spec/sync-status.md §3): status's for its units.
     pub fn wait(&mut self, scope: Scope) -> Waiting {
-        let net = NetView { streams: &self.streams };
         let engine = &mut self.engine;
         let carrying = match scope {
             Scope::Thing(t) => engine.carrying(&t).map(|x| x.into_iter().collect()).local(),
@@ -525,11 +524,7 @@ impl Node {
         };
         // by the rosters, not by who has S open: a unit just joined is open at no peer yet
         let store = &self.store;
-        self.status.wait(&net, scope, |_| carrying, |s| engine.others_may_hold(s).local().or_fail(engine, store).unwrap_or(true))
-    }
-
-    fn net(&self) -> NetView<'_> {
-        NetView { streams: &self.streams }
+        self.status.wait(&self.streams, scope, |_| carrying, |s| engine.others_may_hold(s).local().or_fail(engine, store).unwrap_or(true))
     }
 
     /// Tests only: the settle rounds the last step took (the harness caps them: a settle loop
@@ -721,7 +716,7 @@ impl Node {
                 if matches!(m, Incoming::Reply(..)) {
                     self.opens.answered_a_pull(conn);
                 }
-                self.streams.on_message(&mut cx, sessions, &self.opens, conn, m)
+                self.streams.live(&mut cx, sessions, &self.opens, |st, x| st.message(x, conn, m))
             }
             Some(To::Read) => self.read.on_message(&mut cx, sessions, &self.opens, conn, m)?,
             Some(To::Port) => match m {
@@ -776,7 +771,7 @@ impl Node {
                     self.driver.dials.paired(c, node, self.mono);
                 }
             }
-            self.streams.moved(&mut cx, &mut self.driver.sessions, &self.opens, m);
+            self.streams.live(&mut cx, &mut self.driver.sessions, &self.opens, |st, x| st.member_moved(x, m));
         }
         Ok(())
     }
@@ -850,7 +845,7 @@ impl Node {
             let mut cx = cx!(self, out);
             let sessions = &mut self.driver.sessions;
             for (conn, s, ask) in asks {
-                self.streams.ask(&mut cx, sessions, &self.opens, conn, s, ask);
+                self.streams.live(&mut cx, sessions, &self.opens, |st, x| st.ask(x, conn, s, ask));
             }
             if own {
                 acted |= acts.by(Act::Redeem, osis_base::costs::scoped("redeem", || self.redeem.settle(&mut cx, &self.status))?);
@@ -864,15 +859,15 @@ impl Node {
                         units.insert(s);
                     }
                 }
-                self.streams.ephemeral_again(&mut cx, sessions, &self.opens, &units);
+                self.streams.live(&mut cx, sessions, &self.opens, |st, x| st.ephemeral_again(x, &units));
                 acted = acts.by(Act::Streams, true);
             }
-            acted |= acts.by(Act::Streams, self.streams.settle(&mut cx, sessions, &self.opens)?);
+            acted |= acts.by(Act::Streams, self.streams.live(&mut cx, sessions, &self.opens, |st, x| st.tick(x))?);
                 let mut pulls = Vec::new();
             acted |= acts.by(Act::Status, osis_base::costs::scoped("status", || self.status.settle(&mut cx, &self.opens, &self.streams, &self.read, &self.leave, &mut pulls))?);
-            self.streams.forget_left(&mut cx, sessions, &self.opens);
+            self.streams.live(&mut cx, sessions, &self.opens, |st, x| st.forget_gone(x));
             for conn in pulls {
-                self.streams.pull_again(&mut cx, sessions, &self.opens, conn);
+                self.streams.live(&mut cx, sessions, &self.opens, |st, x| st.again(x, conn));
                 acted = acts.by(Act::Pull, true);
             }
                 // the duties of links the engine judges, on what this round settled

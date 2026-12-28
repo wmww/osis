@@ -585,30 +585,25 @@ impl Read {
         Ok(())
     }
 
-    /// Carries out what is owed `at` and not done on the connection its record is on now, once
-    /// its digests agreed; one owed only while full only where the source told so there.
+    /// Carries out what is owed `at` and not done on the connection its record is on now.
     fn deliver(&mut self, g: &mut impl Ground, at: Source) -> Result<bool> {
         if !self.owed.by.contains_key(&at) {
             return Ok(false);
         }
-        let mut on: owed::On = (None, Arc::default());
-        let (wanted, by) = (&self.owed.wanted_full, &self.owed.by);
+        let by = &self.owed.by;
         self.owed.on.try_settle(&at, || {
             // its acts read: an act coming to be owed makes `at` due
             by.get(&at);
-            let conn = g.connected(&at);
-            let full = conn.map(|c| wanted.get(&at).into_iter().flatten().copied().filter(|s| g.told_full(c, s)).collect()).unwrap_or_default();
-            on = (conn, Arc::new(full));
-            Ok::<_, crate::types::Error>(on.clone())
+            Ok::<_, crate::types::Error>(g.connected(&at))
         })?;
-        let (Some(conn), full) = on else { return Ok(false) };
+        let Some(conn) = self.owed.on.value(&at).flatten() else { return Ok(false) };
         let state = &self.owed.state;
-        let todo: Vec<owed::Key> = self.owed.by.get(&at).into_iter().flatten().filter(|k| state.get(*k).is_some_and(|st| *st != owed::State::Done && *st != owed::State::Sent(conn)) && (!k.2.needs_full() || full.contains(&k.0))).cloned().collect();
+        let todo: Vec<owed::Key> = self.owed.by.get(&at).into_iter().flatten().filter(|k| state.get(*k).is_some_and(|st| *st != owed::State::Done && *st != owed::State::Sent(conn))).cloned().collect();
         let mut acted = false;
         for k in todo {
             osis_base::costs::count("read: acts", 1);
             let st = self.carry(g, conn, at, &k)?;
-            self.owed.set(at, &k, st);
+            self.owed.set(&k, st);
             acted = true;
         }
         Ok(acted)
@@ -620,7 +615,7 @@ impl Read {
         // a Delete it cannot sign now goes nowhere: tried again on the next connection, as one refused
         let sent = |id: Option<crate::session::RequestId>, owed: &mut owed::Owed| {
             if let Some(id) = id {
-                owed.sent(conn, id, at, k.clone());
+                owed.sent(conn, id, k.clone());
             }
             owed::State::Sent(conn)
         };

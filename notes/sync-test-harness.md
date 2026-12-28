@@ -29,6 +29,6 @@ A hand world plays a `&[Step]` by `play` (`use crate::harness::script::*` names 
 `history::check` judges a hand world at quiet: two connected nodes name one shared set, and read alike each thing both read; a node reads no thing it does not hold, and keeps no store entry of a unit it does not sync. Both reading too little is caught only where a test asserts it.
 
 ## Trace
-`OSIS_SYNC_TRACE=<nodes>[:<only>]` prints, per delivery to a named node, each message decoded and the store entries and commits gained or lost. `<nodes>` is `all` or indices; `<only>` is text a line must hold (`t<k>` is thing k). Decisions with no message of their own are noted through `osis_base::trace`: verdicts, lost access, opens. `members_of` and `view` show who shares a thing and what each node holds of it.
+`OSIS_SYNC_TRACE=<nodes>[:<only>]` prints, per delivery to a named node, each message decoded and the store entries and commits gained or lost. `<nodes>` is `all` or indices; `<only>` is text a line must hold (`t<k>` is thing k). Decisions with no message of their own are noted through `osis_base::trace`: verdicts, lost access, opens. `view` shows what a node holds of a thing and who shares it with it.
 
 On a real node in a debug build, `OSIS_NODE_TRACE=all|<only>` on a CLI command or an osis `it` test prints the same lines to stderr. Each step scans held entries, so it is slow.

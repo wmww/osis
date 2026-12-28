@@ -14,24 +14,18 @@ use osis_engine::sync::BodyId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// What status reads when asked: streams' caught up, full and refusals.
-#[derive(Clone, Copy)]
-pub struct NetView<'a> {
-    pub streams: &'a Streams,
-}
-
-impl Net for NetView<'_> {
+impl Net for Streams {
     fn caught_since(&self, conn: ConnId, s: &Unit) -> Option<u64> {
-        self.streams.caught_since(conn, s)
+        Streams::caught_since(self, conn, s)
     }
     fn pull_seq(&self) -> u64 {
-        self.streams.pull_seq()
+        Streams::pull_seq(self)
     }
     fn full(&self, conn: ConnId, s: &Unit) -> bool {
-        self.streams.known().full(conn, s)
+        self.known().full(conn, s)
     }
     fn refusing(&self, at: Source, s: &Unit) -> bool {
-        self.streams.known().refusing(at, s)
+        self.known().refusing(at, s)
     }
 }
 
@@ -46,24 +40,18 @@ pub struct Live<'a, 'b> {
     pub leave: &'a crate::leave::Leave,
 }
 
-impl Live<'_, '_> {
-    fn net(&self) -> NetView<'_> {
-        NetView { streams: self.streams }
-    }
-}
-
 impl Net for Live<'_, '_> {
     fn caught_since(&self, conn: ConnId, s: &Unit) -> Option<u64> {
-        self.net().caught_since(conn, s)
+        Net::caught_since(self.streams, conn, s)
     }
     fn pull_seq(&self) -> u64 {
-        self.net().pull_seq()
+        Net::pull_seq(self.streams)
     }
     fn full(&self, conn: ConnId, s: &Unit) -> bool {
-        self.net().full(conn, s)
+        Net::full(self.streams, conn, s)
     }
     fn refusing(&self, at: Source, s: &Unit) -> bool {
-        self.net().refusing(at, s)
+        Net::refusing(self.streams, at, s)
     }
 }
 
@@ -102,7 +90,7 @@ impl Ground for Live<'_, '_> {
         }
     }
     fn synced(&mut self, s: &Unit) -> Option<osis_engine::sync::Holding> {
-        self.cx.store.synced(s)
+        self.cx.store.holding(s)
     }
     fn knows(&self, at: Source, conn: ConnId, s: &Unit, b: &BlobId) -> bool {
         self.streams.knows(at, Some(conn), s, b)

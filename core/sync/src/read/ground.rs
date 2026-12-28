@@ -184,17 +184,14 @@ pub trait Ground {
     fn sources(&mut self, s: &Unit) -> Arc<Vec<SrcView>>;
     /// One source of S (read per source, so a source's change moves its rows alone).
     fn source(&mut self, s: &Unit, at: &Source) -> Option<SrcView>;
-    /// The connection holding `at`'s record once its digests agreed: where what is owed there
+    /// The connection holding `at`'s record, once it runs: where what is owed there
     /// goes (`read/owed.rs`).
     fn connected(&mut self, at: &Source) -> Option<ConnId>;
-    /// The peer on `conn` told it is full for S (spec/sync-streams.md §4 Full).
-    fn told_full(&mut self, conn: ConnId, s: &Unit) -> bool;
+    /// Source `at` told on the connection it is on now that it is full for S (spec/sync-streams.md §4 Full).
+    fn told_full(&mut self, at: &Source, s: &Unit) -> bool;
     /// Commit `c` is held here (applied or judged): one that is not is not judged (spec/sync-judgement.md
     /// §1 Unjudged blobs).
     fn holds(&mut self, c: &CommitId) -> bool;
-    /// Whether source `at` keeps S in a blind store, as it last joined S, up now or away (kept with what its
-    /// stream showed). Moves only when that changes, never as it comes and goes.
-    fn kept_at(&mut self, s: &Unit, at: &Source) -> bool;
     /// The sources, up now or away, whose stream shows an entry of `c` under S present (one
     /// showing it deleted only is never idle there, so its verdict moving judges it again).
     fn shown_at(&mut self, s: &Unit, c: &BodyId) -> Result<BTreeSet<Source>>;

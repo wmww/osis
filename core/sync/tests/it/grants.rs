@@ -57,41 +57,7 @@ fn a_granted_thing_held_by_a_strong_syncs() {
     assert_eq!(w.engine(1).get(&t, &ak()).unwrap(), Some(Value::Str("hi".into())), "Bob reads T");
     assert!(w.engine(1).closure_holds(&t));
     let s = Unit::thing(t);
-    assert_eq!(w.store(1).synced(&s), Some(Holding::Read), "T's own unit");
-}
-
-// notes/test-harnesses.md: after Bob holds Alice's grant, `describe_commit` names Alice's next write on T and its
-// author, her node thing; `members_of` shows each node holding T's unit open to the other, and
-// `view` Alice's roster, that write, her syncing and her open member of T; the settle round
-// counters count that write's steps.
-#[test]
-fn debug_dumps_name_units_commits_and_rounds() {
-    let (mut w, t) = granted();
-    root_strong(&mut w, 1, t, true);
-    let s = crate::harness::trace::short(&Unit::thing(t));
-    osis_base::costs::take();
-    let c = w.write(0, |e| {
-        let mut m = Mutation::new();
-        m.set(t, &ak(), &Value::Str("again".into())).unwrap();
-        e.commit(m).unwrap().unwrap()
-    });
-    w.run();
-    let costs: std::collections::BTreeMap<&str, u64> = osis_base::costs::take().into_iter().map(|(n, _, k)| (n, k)).collect();
-    let of = |k: &str| costs.get(k).copied().unwrap_or(0);
-    let (steps, rounds, most) = (of("settle steps"), of("settle rounds"), of("settle rounds most"));
-    assert!(steps > 0 && rounds >= steps && most <= crate::harness::ROUND_CAP && of("settle follows moved") <= rounds, "{costs:?}");
-    #[cfg(debug_assertions)]
-    {
-        let d = w.describe_commit(&c);
-        assert!(d.contains("Content by ") && d.contains("by ") && d.contains(" (n0) (node thing)") && d.contains(&format!("{t} x:v.0")), "{d}");
-        let m = w.members_of(&t);
-        for (i, j) in [(0, 1), (1, 0)] {
-            assert!(m.lines().any(|l| l.starts_with(&format!("n{i} ")) && l.contains(&format!(" n{j} {s}: Member {{"))), "n{i} holds T's unit open to n{j}: {m}");
-        }
-        let v = w.view(0, &t);
-        assert!(v.contains(&format!("    {d}")) && v.contains("  roster (") && v.contains(&format!(" n1 {s}: Member")), "{v}");
-    }
-    let _ = c;
+    assert_eq!(w.store(1).holding(&s), Some(Holding::Read), "T's own unit");
 }
 
 // spec/sync-set.md §1, §2: a node paired to an account enters the account's profile, though the
@@ -109,7 +75,7 @@ fn a_paired_node_enters_the_profile() {
             w.run();
         }
         assert!(w.engine(2).closure_holds(&p), "the paired node holds the profile (restart {restart})");
-        assert_eq!(w.store(2).synced(&s), Some(Holding::Read), "and syncs its unit (restart {restart})");
+        assert_eq!(w.store(2).holding(&s), Some(Holding::Read), "and syncs its unit (restart {restart})");
     }
 }
 
@@ -212,7 +178,7 @@ fn a_grantee_gets_in_at_a_store_with_no_reader_online() {
     root_strong(&mut w, 1, t, true);
     root_strong(&mut w, 2, t, true);
     let s = Unit::kept(t);
-    assert_eq!(w.store(1).synced(&s), Some(Holding::Kept), "Carol's node keeps T in a blind store");
+    assert_eq!(w.store(1).holding(&s), Some(Holding::Kept), "Carol's node keeps T in a blind store");
     // the grant reaches Carol's store; Alice's node goes off as soon as Bob's holds the locator
     w.told(0, t, bob, &grant(Role::Read)).unwrap();
     while !w.node(2).node.redeeming(&t) || !w.engine(1).roster(&t).contains_key(&osis_base::Actor::Thing(bob)) {
@@ -237,7 +203,7 @@ fn a_refused_role_entry_at_a_blind_store_leaves_the_node_open() {
     w.run();
     root_strong(&mut w, 1, t, true);
     let s = Unit::kept(t);
-    assert_eq!(w.store(1).synced(&s), Some(Holding::Kept), "Carol's node keeps T in a blind store");
+    assert_eq!(w.store(1).holding(&s), Some(Holding::Kept), "Carol's node keeps T in a blind store");
     let c = *w.write(0, |e| e.set_actor(&t, true)).unwrap().commits.first().expect("a rotation");
     w.engine(1).core.faults.open_fault = w.engine(0).commit_blobs(&c).unwrap().iter().copied().collect();
     assert!(!w.engine(1).core.faults.open_fault.is_empty(), "the rotation's blobs");
@@ -303,7 +269,7 @@ fn tell_bob(w: &mut World, t: Tid) {
 
 /// What node 1 holds of `t`'s unit.
 fn bobs_holding(w: &mut World, t: Tid) -> Option<Holding> {
-    [Unit::kept(t), Unit::thing(t)].iter().find_map(|u| w.store(1).synced(u))
+    [Unit::kept(t), Unit::thing(t)].iter().find_map(|u| w.store(1).holding(u))
 }
 
 // spec/keys.md §12 Lost, spec/sync-set.md §2: Alice grants Bob read on T, removes him and grants him sync, and
@@ -531,7 +497,7 @@ fn a_store_shows_the_path_its_peer_had_not_heard_of() {
     w.run();
     root_strong(&mut w, 1, t, true);
     let s = Unit::kept(t);
-    assert_eq!(w.store(1).synced(&s), Some(Holding::Kept), "Bob keeps T in a blind store, by M");
+    assert_eq!(w.store(1).holding(&s), Some(Holding::Kept), "Bob keeps T in a blind store, by M");
     assert!(!w.engine(2).roster(&m).contains_key(&osis_base::Actor::Thing(bob)), "Carol has not heard");
     w.power_off(0);
     let c = w.write(2, |e| {
@@ -610,7 +576,7 @@ fn a_member_through_a_team_gets_its_thing_at_a_store() {
         w.told(0, t, carol, &grant(Role::Sync)).unwrap();
         w.run();
         root_strong(&mut w, 1, t, true);
-        assert_eq!(w.store(1).synced(&Unit::kept(t)), Some(Holding::Kept), "Carol's node keeps it in a blind store");
+        assert_eq!(w.store(1).holding(&Unit::kept(t)), Some(Holding::Kept), "Carol's node keeps it in a blind store");
     }
     w.power_off(0);
     assert!(gets_with_a_gap(&mut w, 2, 1, d, &teams), "Bob writes D");

@@ -288,7 +288,7 @@ pub(super) struct Pulling {
     /// (spec/sync-status.md §1).
     out_at: u64,
     pub(super) answered_at: u64,
-    /// A Pull is wanted though nothing else is due (a complete pass, `Streams::pull_again`).
+    /// A Pull is wanted though nothing else is due (a complete pass, `Streams::again`).
     pub(super) again: bool,
     /// Wants out (spec/sync-judgement.md §4 Asked by ID): what each asked, in order, and the
     /// delivery whose step asked it (`Streams::delivery`).
@@ -735,7 +735,8 @@ impl Streams {
         self.save(ctx, src, &[s], false, Vec::new());
     }
 
-    /// What the sources of units shared no more showed of them goes (spec/sync-judgement.md §4 `known`).
+    /// What the sources of units shared no more showed of them goes (spec/sync-judgement.md §4 `known`): called once a
+    /// step's status is settled, which counts what a source showed as it left.
     pub fn forget_gone(&mut self, ctx: &mut Ctx) {
         for (src, s) in std::mem::take(&mut self.gone) {
             self.save(ctx, src, &[], false, vec![(src, Op::Forget(s))]);

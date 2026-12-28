@@ -43,7 +43,7 @@ fn held() -> (World, Tid) {
     });
     w.run();
     let s = t;
-    assert_eq!(w.store(1).synced(&osis_blob::Unit::kept(s)), Some(Holding::Kept), "node 1 keeps T in a blind store");
+    assert_eq!(w.store(1).holding(&osis_blob::Unit::kept(s)), Some(Holding::Kept), "node 1 keeps T in a blind store");
     (w, s)
 }
 

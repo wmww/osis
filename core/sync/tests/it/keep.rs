@@ -16,7 +16,7 @@ fn a_reader_moves_a_removed_store_past_its_keys() {
     w.expect_lost(1);
     let s = osis_blob::Unit::kept(s);
     w.cap = crate::harness::WIDE_CAP;
-    assert_eq!(w.store(1).synced(&s), Some(Holding::Kept));
+    assert_eq!(w.store(1).holding(&s), Some(Holding::Kept));
     assert!(!w.store(1).entries(&s).unwrap().is_empty(), "node 1 keeps S");
     w.partition(0, 1);
     crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run]);
@@ -39,7 +39,7 @@ fn a_reader_moves_a_removed_store_it_never_showed_its_step() {
     crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run]);
     let t = w.history.things[0].0;
     let s = osis_blob::Unit::kept(t);
-    assert_eq!(w.store(1).synced(&s), Some(Holding::Kept));
+    assert_eq!(w.store(1).holding(&s), Some(Holding::Kept));
     assert!(!w.store(1).entries(&s).unwrap().is_empty(), "node 1 keeps S");
     w.partition(0, 1);
     crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run]);
@@ -72,7 +72,7 @@ fn a_removed_sync_holder_gets_nothing_past_its_removal() {
     let (mut w, t, s) = three(Gives::Reads, 2);
     w.expect_lost(1);
     let s = osis_blob::Unit::kept(s);
-    assert_eq!(w.store(1).synced(&s), Some(Holding::Kept));
+    assert_eq!(w.store(1).holding(&s), Some(Holding::Kept));
     crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run]);
     let c = w.set_value(0, t, "after").unwrap();
     w.run();
@@ -191,7 +191,7 @@ fn a_blind_store_serves_a_removed_holder_its_removal_alone() {
     let t = w.history.things[0].0;
     let s = osis_blob::Unit::kept(t);
     for i in [1, 2] {
-        assert_eq!(w.store(i).synced(&s), Some(Holding::Kept));
+        assert_eq!(w.store(i).holding(&s), Some(Holding::Kept));
     }
     w.partition(0, 2);
     w.partition(1, 2);

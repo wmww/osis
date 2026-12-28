@@ -231,13 +231,13 @@ pub(crate) struct Inner {
     policy: Policy,
     mem: Memory,
     total: Option<Total>,
-    /// The units kept in a blind store that are full (spec/sync-streams.md §4 Full): per cap that
-    /// refused, what it refused (rows `R/`, loaded at open).
-    room: BTreeMap<(Unit, Cap), Refused>,
-    /// Each key of `room` followed: whether the cap now has room for that least entry, every
-    /// entry it refused expired, or S is no longer kept in a blind store; due only once what that reads
+    /// The units kept in a blind store that are full (spec/sync-streams.md §4 Full), per part (`true`: memory):
+    /// what it refused for room (rows `R/`, loaded at open).
+    room: BTreeMap<(Unit, bool), Refused>,
+    /// Each key of `room` followed: whether that part's caps now have room for that least entry, every
+    /// entry refused expired, or S is no longer kept in a blind store; due only once what that reads
     /// moves (`room_fits`).
-    room_fx: Effects<(Unit, Cap), bool>,
+    room_fx: Effects<(Unit, bool), bool>,
     /// `now` as read by `room_fits` (an expiry it waits for is a wake, `next_wake`).
     clock: Clock,
     /// A step failed where its caller could not return the failure (`types::OrFail`): no write
@@ -245,9 +245,8 @@ pub(crate) struct Inner {
     failed: bool,
 }
 
-/// What a cap refused of a unit kept in a blind store (spec/sync-streams.md §4 Full, row `R/`): the
-/// bytes the least entry it refused needs under it, and the latest expiry of one (`u64::MAX`:
-/// one has none).
+/// What was refused for room of a unit kept in a blind store (spec/sync-streams.md §4 Full, row `R/`): the
+/// bytes the least entry needs, and the latest expiry of one (`u64::MAX`: one has none).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Refused {
     need: u64,
@@ -255,34 +254,33 @@ pub(crate) struct Refused {
 }
 
 impl Inner {
-    /// S kept in a blind store refused an entry needing `need` bytes under `cap` for room, expiring at
-    /// `expires`: S is full, durably, keeping the least need and the latest expiry that cap refused
+    /// S kept in a blind store refused an entry needing `need` bytes in `memory`'s part for room, expiring at
+    /// `expires`: S is full, durably, keeping the least need and the latest expiry refused
     /// (`Store::room_grew`).
-    fn wait_room(&mut self, s: &Unit, cap: Cap, need: u64, expires: Option<Time>) -> Result<()> {
+    fn wait_room(&mut self, s: &Unit, memory: bool, need: u64, expires: Option<Time>) -> Result<()> {
         let expires = expires.map_or(u64::MAX, |t| t.0);
-        let was = self.room.get(&(*s, cap)).copied();
+        let was = self.room.get(&(*s, memory)).copied();
         let r = was.map_or(Refused { need, expires }, |r| Refused { need: r.need.min(need), expires: r.expires.max(expires) });
         if was == Some(r) {
             return Ok(());
         }
-        self.write(|t, _| Ok(t.put_local(&room_key(s, cap), &[r.need.to_be_bytes(), r.expires.to_be_bytes()].concat(), Shred::No)?))?;
-        self.room.insert((*s, cap), r);
-        self.mem.stamps.wrote(&RoomNeed(s, cap), true);
-        self.room_fx.want((*s, cap));
+        self.write(|t, _| Ok(t.put_local(&room_key(s, memory), &[r.need.to_be_bytes(), r.expires.to_be_bytes()].concat(), Shred::No)?))?;
+        self.room.insert((*s, memory), r);
+        self.mem.stamps.wrote(&RoomNeed(s, memory), true);
+        self.room_fx.want((*s, memory));
         Ok(())
     }
 
     /// Whether S is full (rows `R/`).
     fn full(&self, s: &Unit) -> bool {
-        self.room.range((*s, Cap::Own)..=(*s, Cap::MemoryTotal)).next().is_some()
+        [false, true].iter().any(|m| self.room.contains_key(&(*s, *m)))
     }
 
-    /// S full under no cap, in memory (its `R/` rows go with `remove_room_rows`).
+    /// S full no longer, in memory (its `R/` rows go with `remove_room_rows`).
     fn forget_room(&mut self, s: &Unit) {
-        let keys: Vec<(Unit, Cap)> = self.room.range((*s, Cap::Own)..=(*s, Cap::MemoryTotal)).map(|(k, _)| *k).collect();
-        for k in &keys {
-            self.room.remove(k);
-            self.room_fx.unwant(k);
+        for k in [(*s, false), (*s, true)] {
+            self.room.remove(&k);
+            self.room_fx.unwant(&k);
         }
     }
 
@@ -546,7 +544,7 @@ impl Store {
         g.mem.stamps.wrote(&CAPS, true);
     }
 
-    /// How this node syncs S (stamped read).
+    /// How this node syncs S, if it does (stamped read).
     pub fn holding(&self, s: &Unit) -> Option<Holding> {
         self.lock().holding(s)
     }
@@ -555,13 +553,6 @@ impl Store {
     /// message naming a unit is read as; one not synced here is answered as for a unit not held.
     pub fn unit_named(&self, n: &crate::types::UnitName) -> Option<Unit> {
         self.lock().names.get(n).copied()
-    }
-
-    /// How this node syncs S, if it does (stamped read).
-    pub fn synced(&self, s: &Unit) -> Option<Holding> {
-        let g = self.lock();
-        g.mem.syncs.read(s);
-        g.holdings.get(s).copied()
     }
 
     /// The units this node syncs, whole (a stamped read of all of them).
@@ -608,8 +599,7 @@ impl Store {
         Ok(d.or(m))
     }
 
-    /// A reader's cursor over the entries added, removed (reading absent) or whose wrap, stamp
-    /// or deposited flag changed from now on (`(S, blob)`, in order).
+    /// A reader's cursor over the entries added, removed (reading absent) or whose wrap or stamp changed from now on (`(S, blob)`, in order).
     pub fn entry_feed(&self) -> osis_base::memo::Feed<(Unit, BlobId)> {
         self.lock().mem.fed.feed()
     }
@@ -655,7 +645,7 @@ impl Store {
     /// O(the rows showing it).
     pub fn shown(&self, b: &BlobId) -> Result<bool> {
         for m in [true, false] {
-            if self.with_read_in(m, |t| source::with_key(t, rows::tag::PRESENT, &b.0))?.into_iter().any(|(s, _)| self.synced(&s).is_some()) {
+            if self.with_read_in(m, |t| source::with_key(t, rows::tag::PRESENT, &b.0))?.into_iter().any(|(s, _)| self.holding(&s).is_some()) {
                 return Ok(true);
             }
         }
@@ -834,27 +824,25 @@ impl Store {
         };
         let size = bytes.len() as u64;
         let row = EntryRow { wrap: e.wrap, stamp: e.stamp.clone(), own: false, elsewhere: false, class, expires, size: 0 };
-        let short = g.write_in(class == Class::Ephemeral, |t, env| {
+        let memory = class == Class::Ephemeral;
+        let need = size + ENTRY_OVERHEAD;
+        let code = g.write_in(memory, |t, env| {
             if entries::tombstone(t, s, &b)?.is_some() {
-                return Ok(Ok(Code::TOMBSTONED));
+                return Ok(Code::TOMBSTONED);
             }
             if entries::get(t, s, &b)?.is_some() {
-                return Ok(Ok(Code::OK));
+                return Ok(Code::OK);
             }
-            let need = size + ENTRY_OVERHEAD;
-            if !row.role() && let Some(cap) = make_room(t, env, s, need)? {
-                return Ok(Err((cap, need)));
+            if !row.role() && !make_room(t, env, s, need)? {
+                return Ok(Code::STORAGE_CAP);
             }
             entries::insert(t, env, s, &b, row, Some(bytes))?;
-            Ok(Ok(Code::OK))
+            Ok(Code::OK)
         })?;
-        match short {
-            Ok(code) => Ok(code),
-            Err((cap, need)) => {
-                g.wait_room(s, cap, need, expires)?;
-                Ok(Code::STORAGE_CAP)
-            }
+        if code == Code::STORAGE_CAP {
+            g.wait_room(s, memory, need, expires)?;
         }
+        Ok(code)
     }
 
     /// Delete items for S (spec/sync-store.md §6 Delete), each judged alone and answered with the first that
@@ -1033,9 +1021,8 @@ impl Store {
         self.lock().full(s)
     }
 
-    /// The units full no longer: a refusing cap has room again for the least entry it refused, every entry it
-    /// refused expired, or S is no longer kept in a blind store (`room_fits`); each is fetched anew
-    /// (`end_full`). O(the full keys whose reads moved since the last call: S's usage, the totals a cap counts,
+    /// The units full no longer: there is room again for the least entry refused, every entry refused expired, or S is no longer kept in a blind store (`room_fits`); each is fetched anew
+    /// (`end_full`). O(the full keys whose reads moved since the last call: S's usage, the totals the caps count,
     /// the caps, S's holding, the clock past a latest expiry).
     pub fn room_grew(&mut self) -> Result<Vec<Unit>> {
         let mut g = self.lock();
@@ -1249,31 +1236,31 @@ fn drop_entries(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit) -> Result<
     Ok(())
 }
 
-/// Room for `add` bytes of a new entry of S kept in a blind store in `t`'s part (spec/sync-store.md §5 Caps):
+/// Room for `add` bytes of a new entry of S kept in a blind store in `t`'s part (spec/sync-store.md §5 Caps), whether there is:
 /// within S's own caps, else none; past the total, the unit using most gives way (its oldest
 /// entries, no tombstone) until it fits. A unit read takes nothing from the room. The caps
 /// differ by part: S's entries and bytes (per thing) and the total of bytes durably, S's bytes and
 /// the memory total in memory.
-fn make_room(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, add: u64) -> Result<Option<Cap>> {
+fn make_room(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, add: u64) -> Result<bool> {
     if env.holding(s) != Some(Holding::Kept) {
-        return Ok(None);
+        return Ok(true);
     }
-    let ((ce, cb), total_cap, (own, all)) = match t.is_memory() {
-        false => (env.caps_of(s), env.policy.total_bytes, (Cap::Own, Cap::Total)),
-        true => ((u64::MAX, env.policy.memory_bytes), env.policy.memory_total, (Cap::Memory, Cap::MemoryTotal)),
+    let ((ce, cb), total_cap) = match t.is_memory() {
+        false => (env.caps_of(s), env.policy.total_bytes),
+        true => ((u64::MAX, env.policy.memory_bytes), env.policy.memory_total),
     };
     let u = entries::usage(t, s)?;
     if u.entries.saturating_add(1) > ce || u.bytes.saturating_add(add) > cb {
-        return Ok(Some(own));
+        return Ok(false);
     }
     let total = part_total(t, env)?.saturating_add(add);
     if total > total_cap {
         give_way(t, env, total - total_cap)?;
         if part_total(t, env)?.saturating_add(add) > total_cap {
-            return Ok(Some(all));
+            return Ok(false);
         }
     }
-    Ok(None)
+    Ok(true)
 }
 
 /// The bytes every unit kept in a blind store uses in `t`'s part (`Env::total` durably, kept counted).
@@ -1329,22 +1316,6 @@ fn give_way(t: &mut Transaction<'_>, env: &mut Env<'_>, need: u64) -> Result<boo
     Ok(acted)
 }
 
-/// A cap that refused an entry of a unit kept in a blind store for room (spec/sync-streams.md §4 Full):
-/// S's own (entries and bytes), the store's durable total, S's memory part, the memory total.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum Cap {
-    Own = 0,
-    Total = 1,
-    Memory = 2,
-    MemoryTotal = 3,
-}
-
-impl Cap {
-    fn of(b: u8) -> Option<Cap> {
-        [Cap::Own, Cap::Total, Cap::Memory, Cap::MemoryTotal].into_iter().find(|c| *c as u8 == b)
-    }
-}
-
 /// The full keys judged (`Effects` name, `costs`).
 const ROOM_JUDGED: &str = "store: room judged";
 /// The stamp key of the caps and policy (`set_caps`).
@@ -1355,7 +1326,7 @@ pub(crate) const KEPT_FIXED: &str = "kept fixed";
 
 /// The stamp key of a full key's least need (`Inner::wait_room`).
 #[derive(Hash)]
-struct RoomNeed<'a>(&'a Unit, Cap);
+struct RoomNeed<'a>(&'a Unit, bool);
 
 /// S is full no longer (spec/sync-streams.md §4 Full): its `R/` rows go in one transaction with a `N/` mark
 /// while it is held, so it is pulled from the start at every source (`anew_feed`).
@@ -1376,7 +1347,7 @@ fn end_full(g: &mut Inner, s: &Unit) -> Result<()> {
 }
 
 /// Settles each due full key (`room_fits`); the units one of whose keys fits now.
-fn judge_rooms(g: &mut Inner, fx: &mut Effects<(Unit, Cap), bool>) -> Result<BTreeSet<Unit>> {
+fn judge_rooms(g: &mut Inner, fx: &mut Effects<(Unit, bool), bool>) -> Result<BTreeSet<Unit>> {
     let mut ended = BTreeSet::new();
     for k in fx.due() {
         let Some(r) = g.room.get(&k).copied() else {
@@ -1388,7 +1359,7 @@ fn judge_rooms(g: &mut Inner, fx: &mut Effects<(Unit, Cap), bool>) -> Result<BTr
             if r.expires != u64::MAX && g.clock.reached(r.expires) {
                 return Ok(true);
             }
-            g.read_in(matches!(k.1, Cap::Memory | Cap::MemoryTotal), |t, env| room_fits(t, env, &k.0, k.1, r.need))
+            g.read_in(k.1, |t, env| room_fits(t, env, &k.0, r.need))
         };
         if let Some((_, true)) = fx.try_settle(&k, fits)? {
             ended.insert(k.0);
@@ -1397,43 +1368,31 @@ fn judge_rooms(g: &mut Inner, fx: &mut Effects<(Unit, Cap), bool>) -> Result<BTr
     Ok(ended)
 }
 
-/// Whether S is full by `cap` no longer (spec/sync-streams.md §4 Full): the cap no longer counts
-/// S (caps count it while kept in a blind store: spec/sync-store.md §5 Caps), or the cap has room for one more entry of `need` bytes, the
-/// least it refused. Stamped reads only: S's holding, the need, the caps and what the cap counts.
-fn room_fits(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, cap: Cap, need: u64) -> Result<bool> {
+/// Whether S is full in `t`'s part no longer (spec/sync-streams.md §4 Full): the caps no longer count S (they do
+/// while it is kept in a blind store: spec/sync-store.md §5 Caps), or have room for one more entry of `need` bytes,
+/// the least refused, as the take judges it (`make_room`). A total's room counts what give-way frees: the durable
+/// total less the bytes no give-way frees (read by its stamp, the count kept, not read by key); the memory total
+/// whole (every byte in memory gives way). Stamped reads only.
+fn room_fits(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, need: u64) -> Result<bool> {
     env.mem.syncs.read(s);
-    env.mem.stamps.read(&RoomNeed(s, cap));
+    env.mem.stamps.read(&RoomNeed(s, t.is_memory()));
     env.mem.stamps.read(&CAPS);
     if env.holding(s) != Some(Holding::Kept) {
         return Ok(true);
     }
-    let (entries, bytes) = room_now(t, env, s, cap)?;
-    Ok(entries >= 1 && bytes >= need)
-}
-
-/// The room `cap` has for S now, as the take judges it (`make_room`, `room_fits`): entries and
-/// bytes left under it (`u64::MAX` entries for a cap of bytes alone). A total's room counts what
-/// give-way frees: the durable total less the bytes no give-way frees (read by its stamp, the
-/// count kept, not read by key); the memory total whole (every byte in memory gives way).
-fn room_now(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, cap: Cap) -> Result<(u64, u64)> {
-    Ok(match cap {
-        // `t` is the part the cap counts
-        Cap::Own => {
-            let u = entries::usage(t, s)?;
-            let (ce, cb) = env.caps_of(s);
-            (ce.saturating_sub(u.entries), cb.saturating_sub(u.bytes))
-        }
-        Cap::Total => {
+    let u = entries::usage(t, s)?;
+    let ((ce, cb), total) = match t.is_memory() {
+        true => ((u64::MAX, env.policy.memory_bytes), env.policy.memory_total),
+        false => {
             env.mem.stamps.read(&KEPT_FIXED);
-            (u64::MAX, env.policy.total_bytes.saturating_sub(env.totals(t)?.fixed))
+            (env.caps_of(s), env.policy.total_bytes.saturating_sub(env.totals(t)?.fixed))
         }
-        Cap::Memory => (u64::MAX, env.policy.memory_bytes.saturating_sub(entries::usage(t, s)?.bytes)),
-        Cap::MemoryTotal => (u64::MAX, env.policy.memory_total),
-    })
+    };
+    Ok(u.entries < ce && cb.saturating_sub(u.bytes) >= need && total >= need)
 }
 
-fn room_key(s: &Unit, cap: Cap) -> Vec<u8> {
-    [rows::ROOM, &s.to_bytes(), &[cap as u8]].concat()
+fn room_key(s: &Unit, memory: bool) -> Vec<u8> {
+    [rows::ROOM, &s.to_bytes(), &[u8::from(memory)]].concat()
 }
 
 /// S's `R/` rows go.
@@ -1445,17 +1404,17 @@ fn remove_room_rows(t: &mut Transaction<'_>, s: &Unit) -> Result<()> {
 }
 
 /// The full units' least needs (`R/`).
-fn room_rows(t: &mut Transaction<'_>) -> Result<BTreeMap<(Unit, Cap), Refused>> {
+fn room_rows(t: &mut Transaction<'_>) -> Result<BTreeMap<(Unit, bool), Refused>> {
     let bad = || crate::types::Error::Store(osis_store::Error::Corrupt("sync store full row"));
     let mut out = BTreeMap::new();
     for (k, v) in t.scan_local(rows::ROOM, b"", usize::MAX)? {
         let k = k.get(rows::ROOM.len()..).ok_or_else(bad)?;
-        let (id, cap) = k.split_first_chunk::<{ osis_blob::UNIT_LEN }>().ok_or_else(bad)?;
-        let cap = cap.first().and_then(|c| Cap::of(*c)).ok_or_else(bad)?;
+        let (id, part) = k.split_first_chunk::<{ osis_blob::UNIT_LEN }>().ok_or_else(bad)?;
+        let memory = part.first().ok_or_else(bad)? == &1;
         let mut r = R::new(&v);
         let (need, expires) = (r.u64()?, r.u64()?);
         r.end()?;
-        out.insert((Unit::from_bytes(id).ok_or_else(bad)?, cap), Refused { need, expires });
+        out.insert((Unit::from_bytes(id).ok_or_else(bad)?, memory), Refused { need, expires });
     }
     Ok(out)
 }

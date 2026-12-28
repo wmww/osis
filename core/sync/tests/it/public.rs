@@ -196,7 +196,7 @@ fn hold(w: &mut World, t: Tid) {
 
 /// How node 1 holds `t`'s unit (`None`: not in its sync set).
 fn holding(w: &mut World, t: &Tid) -> Option<osis_engine::sync::Holding> {
-    [osis_engine::sync::Unit::kept(*t), osis_engine::sync::Unit::thing(*t)].iter().find_map(|u| w.store(1).synced(u))
+    [osis_engine::sync::Unit::kept(*t), osis_engine::sync::Unit::thing(*t)].iter().find_map(|u| w.store(1).holding(u))
 }
 
 // spec/permissions.md §1.1: X is public, then acts for a role on Y, so its keys rotate.

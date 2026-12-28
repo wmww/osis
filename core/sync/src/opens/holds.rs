@@ -110,7 +110,7 @@ pub struct NodeHolds<'a, 'c> {
 
 fn naming(cx: &mut Cx, s: &Unit) -> Option<Naming> {
     let of = |class| Naming { class, to: BTreeMap::new(), on: BTreeSet::new(), acts: false };
-    match cx.store.synced(s).filter(|h| *h != Holding::Wanted) {
+    match cx.store.holding(s).filter(|h| *h != Holding::Wanted) {
         Some(_) if s.kind == UnitKind::Permissions => {
             let on = cx.engine.reached_through(&s.tid).local();
             let on = crate::types::OrFail::or_fail(on, cx.engine, cx.store).unwrap_or_default();
@@ -173,7 +173,7 @@ impl Holds for NodeHolds<'_, '_> {
             }
         }
         for t in fx.lost.due() {
-            let held = || [Unit::thing(t), Unit::kept(t)].iter().any(|s| cx.store.synced(s).is_some_and(|h| h != Holding::Wanted));
+            let held = || [Unit::thing(t), Unit::kept(t)].iter().any(|s| cx.store.holding(s).is_some_and(|h| h != Holding::Wanted));
             if let Some((was, now)) = fx.lost.settle(&t, || if held() { cx.engine.own_role_ended(&t) } else { None }) {
                 if was.flatten().is_some() || now.is_some() {
                     out.lost.push((t, now));

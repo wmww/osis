@@ -53,7 +53,7 @@ pub(crate) fn usage(t: &mut Transaction<'_>, s: &Unit) -> Result<Usage> {
     t.get_local(&rows::usage_key(s))?.map_or(Ok(Usage::default()), |v| Usage::decode(&v))
 }
 
-/// Writes S's usage, its by-use index row and the unread total with it.
+/// Writes S's usage, its by-use index row and with it the total of the units kept in a blind store.
 pub(crate) fn put_usage(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, old: Usage, new: Usage) -> Result<()> {
     if old == new {
         return Ok(());

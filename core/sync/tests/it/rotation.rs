@@ -37,7 +37,7 @@ fn removal(n: usize) -> (Frames, usize, usize, u64) {
     let t = w.history.things[0].0;
     for i in [0, 1, 2] {
         assert!(w.engine(i).opens_key(&t), "node {i} reads on");
-        assert!(w.store(i).synced(&Unit::thing(t)).is_some());
+        assert!(w.store(i).holding(&Unit::thing(t)).is_some());
     }
     let mut frames = w.net.frames.clone();
     for (k, v) in &before {

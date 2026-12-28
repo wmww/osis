@@ -1,9 +1,9 @@
 //! The units this node syncs: the engine's sync set (per unit, `Engine::sync_held`), and
 //! each unit that left it while it waits to stop (spec/sync-set.md §3: it stays a member of
 //! its shared sets as before). `leave` alone follows the engine's and writes them into the store
-//! (`Store::set_holdings`); every other module (store, opens, dials, read, unread, streams,
+//! (`Store::set_holdings`); every other module (store, opens, dials, read, streams,
 //! status) follows them there, each by its own `SyncsFollow` (the store's feed of moved units)
-//! or by stamped reads (`Store::synced`, `Store::holding`), never the engine's sync set. So a
+//! or by stamped reads (`Store::holding`, `Store::holding`), never the engine's sync set. So a
 //! leaving unit is synced everywhere until `leave` stops it.
 
 use crate::store::Store;
@@ -33,7 +33,7 @@ impl SyncsFollow {
         };
         let mut out = Vec::new();
         for s in ids {
-            let now = store.synced(&s);
+            let now = store.holding(&s);
             let was = match &now {
                 Some(h) => self.seen.insert(s, *h),
                 None => self.seen.remove(&s),

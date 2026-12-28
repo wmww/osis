@@ -26,7 +26,7 @@ fn forgot(w: &mut World, k: usize, i: usize) {
     let t = thing(w, k);
     assert_eq!(reads(w.engine(i), &t).value, None::<Value>, "node {i} reads thing {k}");
     for u in [Unit::thing(t), Unit::kept(t)] {
-        assert_eq!(w.store(i).synced(&u), None, "node {i} syncs {u:?}");
+        assert_eq!(w.store(i).holding(&u), None, "node {i} syncs {u:?}");
         assert!(w.store(i).entries(&u).unwrap().is_empty(), "node {i} keeps entries of {u:?}");
     }
     assert!(!w.engine(i).keyed_things().contains(&t), "node {i} holds keys of thing {k}");
@@ -97,7 +97,7 @@ fn a_blind_store_carries_between_readers_who_never_meet() {
     let mut w = world_of(0, 3, 3);
     play(&mut w, &[New(0), Grant(0, 0, 1, Syncs), Grant(0, 0, 2, Writes), Run, Partition(0, 2), Write(0, 0), Run]);
     let t = thing(&w, 0);
-    assert_eq!(w.store(1).synced(&Unit::kept(t)), Some(Holding::Kept));
+    assert_eq!(w.store(1).holding(&Unit::kept(t)), Some(Holding::Kept));
     assert_eq!(reads(w.engine(1), &t).value, None, "the store reads nothing");
     all_read(&mut w, 0, 0, &[2]);
     play(&mut w, &[Write(2, 0), Run]);
@@ -143,6 +143,6 @@ fn a_fork_with_a_blind_store_goes_on_at_each_side() {
     for (i, v) in [0, 2].into_iter().zip(&vals) {
         assert_eq!(reads(w.engine(i), &t).value.as_ref(), Some(v), "node {i} reads its own side");
     }
-    assert_eq!(w.store(1).synced(&Unit::kept(t)), Some(Holding::Kept), "the store keeps it for both");
+    assert_eq!(w.store(1).holding(&Unit::kept(t)), Some(Holding::Kept), "the store keeps it for both");
     let _ = Gives::Reads;
 }

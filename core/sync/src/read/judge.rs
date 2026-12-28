@@ -41,13 +41,11 @@ pub(crate) enum Act {
     /// The body counts missing: asked for by commit ID from a source reading S, whatever that
     /// source's stream shows (spec/sync-judgement.md §4 Asked by ID), by streams.
     Want { at: Source },
-    /// A Delete at a source keeping S in a blind store (spec/sync-judgement.md §4 Deletes); `full`: owed
-    /// only while the source is full for S (a carrier it lacks counted as held), so it goes only on a
-    /// connection the source told so.
-    Delete { at: Source, blob: BlobId, full: bool },
+    /// A Delete at a source keeping S in a blind store (spec/sync-judgement.md §4 Deletes).
+    Delete { at: Source, blob: BlobId },
     /// Logged again once past a delete at the source (spec/sync-judgement.md §5), a fresh encryption: `old` leaves the
-    /// own log; the stand records `ground`. `full`: as a Delete's.
-    Again { at: Source, ground: u64, old: Vec<BlobId>, full: bool },
+    /// own log; the stand records `ground`.
+    Again { at: Source, ground: u64, old: Vec<BlobId> },
     /// Thing `tid`'s creation record into the own store; `again`: as `Again`, past a delete at that source.
     LogRecord { tid: Tid, open: bool, again: Option<(Source, u64)> },
     /// A held piece of a must-hold body into the own store (spec/sync-judgement.md §1: the same blob).
@@ -71,19 +69,6 @@ impl Act {
             Act::LogRecord { again: Some((at, _)), .. } | Act::Fetch { at, .. } | Act::Want { at } | Act::Delete { at, .. } | Act::Again { at, .. } | Act::DeleteFreed { at, .. } => Some(*at),
             _ => None,
         }
-    }
-
-    /// Whether it goes only while the source is full for S.
-    pub fn needs_full(&self) -> bool {
-        matches!(self, Act::Delete { full: true, .. } | Act::Again { full: true, .. })
-    }
-
-    /// The same act owed only while the source is full.
-    fn when_full(mut self) -> Act {
-        if let Act::Delete { full, .. } | Act::Again { full, .. } = &mut self {
-            *full = true;
-        }
-        self
     }
 }
 
@@ -639,7 +624,7 @@ pub(crate) fn records(g: &mut impl Ground, s: &Unit, open: bool, since: u64) -> 
             };
             if !spare.is_empty() {
                 match passed && g.heard_out(s)? {
-                    true => acts.extend(spare.iter().map(|b| Act::Delete { at: *at, blob: *b, full: false })),
+                    true => acts.extend(spare.iter().map(|b| Act::Delete { at: *at, blob: *b })),
                     false => wait |= !passed,
                 }
             }
@@ -670,7 +655,7 @@ pub(crate) type Freed = (BTreeSet<(Unit, Act)>, bool);
 
 /// What freed link `b` of thing `t` calls for (spec/sync-compaction.md §1 Freed links): under each
 /// unit read here carrying `t`, its own entry leaves and it is deleted at each source keeping
-/// S unread whose stream shows it. `true` with the acts: an entry of it is still known here (own,
+/// S in a blind store whose stream shows it. `true` with the acts: an entry of it is still known here (own,
 /// or at such a source).
 pub(crate) fn freed(g: &mut impl Ground, b: &BlobId, t: &Tid) -> Result<Freed> {
     osis_base::costs::count("read: freed", 1);
@@ -706,12 +691,11 @@ pub(crate) fn freed(g: &mut impl Ground, b: &BlobId, t: &Tid) -> Result<Freed> {
 ///
 /// What it owes there is judged from what that source's stream shows (`known`, kept while it is
 /// away), whether it is up now or not: a delete owed stays owed until its stream no longer shows
-/// the entry. Only a body owing something reads whether the source is up (to carry it out on
-/// that connection), so a source coming back judges again what is owed there, nothing else.
+/// the entry.
 pub(crate) fn toward(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId, at: &Source) -> Result<Toward> {
     osis_base::costs::count("read: toward", 1);
     let mut t = Toward::default();
-    if !g.kept_at(s, at) || !g.reads(s) {
+    if !g.source(s, at).is_some_and(|x| x.store) || !g.reads(s) {
         t.idle = true;
         return Ok(t);
     }
@@ -730,36 +714,26 @@ pub(crate) fn toward(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId, at:
         true => Some(g.facts(s, c)?),
         false => None,
     };
-    let calls = |g: &mut _, t: &mut Toward, at: Source, full: bool| -> Result<()> {
+    let calls = |g: &mut _, full: bool| -> Result<Toward> {
+        let mut t = Toward::default();
         if f.is_some() {
-            at_source(g, mine, t, at, full, &seen, s, c, &verdict, role)?;
+            at_source(g, mine, &mut t, *at, full, &seen, s, c, &verdict, role)?;
         }
         if deletes_there {
-            deletes(g, mine, t, at, full, &seen, s, c, f.as_ref(), &verdict)?;
+            deletes(g, mine, &mut t, *at, full, &seen, s, c, f.as_ref(), &verdict)?;
         }
-        Ok(())
+        Ok(t)
     };
-    // owed there as if full (what full adds only lets more go): nothing owed reads nothing of
-    // the source's membership
-    let mut owed = Toward::default();
-    calls(g, &mut owed, *at, true)?;
+    // what full adds only lets more go; whether the source is full is read only where that decides, so a source coming
+    // back judges again those bodies alone
+    let owed = calls(g, true)?;
     t.wait = owed.wait;
     if owed.acts.is_empty() {
         return Ok(t);
     }
-    // a source of S, up or away (its record keeps it): what it is owed goes once it is connected
-    // (`read/owed.rs`); one no longer a source stays followed while its stream shows the body
-    let Some(src) = g.source(s, at) else { return Ok(t) };
-    if !src.store {
-        t.idle = true;
-        return Ok(t);
-    }
-    // what is owed only while the source is full goes only on a connection it told so
-    calls(g, &mut t, *at, false)?;
-    let mut full = Toward::default();
-    calls(g, &mut full, *at, true)?;
-    let more: Vec<Act> = full.acts.difference(&t.acts).cloned().collect();
-    t.acts.extend(more.into_iter().map(Act::when_full));
+    let strict = calls(g, false)?;
+    t.wait = t.wait.max(strict.wait);
+    t.acts = if strict.acts == owed.acts || !g.told_full(at, s) { strict.acts } else { owed.acts };
     t.idle &= t.acts.is_empty();
     Ok(t)
 }
@@ -888,7 +862,7 @@ fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, at: Source, full: b
     if blobs.is_empty() || g.shows_wanted(s, &at) || role_wait(g, mine, at, full, s, c)? {
         return Ok(());
     }
-    t.acts.extend(blobs.into_iter().map(|blob| Act::Delete { at, blob, full: false }));
+    t.acts.extend(blobs.into_iter().map(|blob| Act::Delete { at, blob }));
     Ok(())
 }
 
@@ -949,7 +923,7 @@ fn at_source(g: &mut impl Ground, mine: &Mine, t: &mut Toward, at: Source, full:
     if g.shows_wanted(s, &at) || role_wait(g, mine, at, full, s, c)? {
         return Ok(());
     }
-    t.acts.insert(Act::Again { at, ground, old: own.iter().map(|e| e.blob).collect(), full: false });
+    t.acts.insert(Act::Again { at, ground, old: own.iter().map(|e| e.blob).collect() });
     Ok(())
 }
 

@@ -38,7 +38,7 @@
 
 mod live;
 
-pub use live::{Live, NetView};
+pub use live::Live;
 
 use crate::opens::{Moved, Opens};
 use crate::read::{Read, Verdict};
@@ -174,7 +174,7 @@ pub trait Ground: Net {
     fn passes_begun(&mut self) -> Result<BTreeMap<Unit, Time>>;
     /// Writes S's pass start (`Some`, as it begins) or drops it (`None`, as it ends).
     fn set_pass_begun(&mut self, s: &Unit, at: Option<Time>) -> Result<()>;
-    /// The units this node syncs whose entry moved since `f`'s last read (`Store::synced`: the sync set, and
+    /// The units this node syncs whose entry moved since `f`'s last read (`Store::holding`: the sync set, and
     /// each leaving one while it waits); its first gives every one.
     fn synced_moved(&mut self, f: &mut Option<Feed<Unit>>) -> Vec<Unit>;
     fn synced(&mut self, s: &Unit) -> Option<Holding>;
@@ -362,8 +362,8 @@ pub struct Status {
     /// The passes under way at the stop are begun again (at the first settle).
     resumed: bool,
     /// Sources that left since the last settle: what their streams showed still counts for held
-    /// elsewhere at that settle (a source closing S in the step that showed an entry, as a peer
-    /// whose credential the self-removal it just applied ended does).
+    /// elsewhere at that settle (a source closing S in the step that showed an entry, as a peer applying this
+    /// node's self-removal does).
     leaving: BTreeMap<Unit, BTreeMap<ConnId, Src>>,
     work: Work,
 }
@@ -469,7 +469,7 @@ impl Status {
     }
 
     /// The product's settle: over the engine, the store, opens, streams and read.
-    /// `pulls`: the connections streams is to Pull again on for a pass (`Streams::pull_again`).
+    /// `pulls`: the connections streams is to Pull again on for a pass (`Streams::again`).
     #[allow(clippy::too_many_arguments)]
     pub fn settle(&mut self, cx: &mut Cx, opens: &Opens, streams: &Streams, read: &Read, leave: &crate::leave::Leave, pulls: &mut Vec<ConnId>) -> Result<bool> {
         self.settle_on(&mut Live { cx, opens, streams, read, leave }, pulls)

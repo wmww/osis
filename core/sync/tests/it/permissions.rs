@@ -33,7 +33,7 @@ fn held_three_ways() -> (World, Tid) {
     hold(&mut w, 2, m);
     w.run();
     assert!(!w.engine(1).closure_holds(&m) && w.engine(1).syncs_permissions(&m));
-    assert!(w.store(2).synced(&Unit::kept(m)).is_some());
+    assert!(w.store(2).holding(&Unit::kept(m)).is_some());
     (w, m)
 }
 

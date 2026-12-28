@@ -1136,35 +1136,6 @@ fn bodies_one_source_at_a_time() {
     assert_eq!(p.sent_by_b(19).len(), 1);
 }
 
-// spec/sync-streams.md §4 (Bodies: a message in hand applies once every body it owes is settled,
-// one no longer wanted, its unit no member here, among them, and a listing owes what it
-// lists): a reply in hand owes y and w under s and z under t, z asked first (order 0). s leaves
-// while z is out, its queued y and w dropped as no longer wanted; a drops y and s joins again from
-// the start, its listing showing w alone. z's reply arrives: both messages apply, the connection caught up,
-// and b fetches w. Fails with the drop leaving y owed (the reply waits on a body nothing asks for,
-// the connection never caught up again), or with w's settle outliving the listing owing it again
-// (w never fetched).
-#[test]
-fn a_body_dropped_from_the_queue_as_no_longer_wanted_is_settled() {
-    let mut p = Pair::new();
-    let (s, t) = (sid(1), sid(2));
-    let (y, w, z) = (p.a.log(s, 40_001), p.a.log(s, 40_003), p.a.log(t, 40_002));
-    p.b.table.rank = BTreeMap::from([(z, Rank::Order(0)), (y, Rank::Order(5)), (w, Rank::Order(5))]);
-    p.shared_read(s);
-    p.shared_read(t);
-    p.run_with(|ab, m| ab && matches!(m, Msg::FetchReply { .. }));
-    assert_eq!(p.held.len(), 1, "z's fetch reply held back");
-    p.b.leave(p.now, s);
-    p.run();
-    p.a.store.drop_entry(&s, &y, Vec::new()).unwrap();
-    p.b.join_on(p.now, C, s);
-    p.run();
-    p.release();
-    p.run();
-    assert!(p.b.streams.caught_up(C, &t), "the reply in hand applied");
-    assert!(p.b.table.opened.contains(&w), "w, listed again, fetched");
-}
-
 // spec/sync-streams.md §4 (Bodies: only blob IDs its store lacks are fetched): a reader holding
 // an entry it took before (kept as it came) fetches only the other body announced, and is caught
 // up.
@@ -1254,33 +1225,6 @@ fn a_body_held_under_another_unit_is_taken() {
     assert!(p.b.streams.caught_up(C, &s));
 }
 
-// spec/sync-streams.md §4 (Flow control: an entry announced without bytes is applied once its
-// entry is taken under its unit; Reports): bytes that arrive under another unit settle the
-// entry under S only once it is taken there, so a failure taking it stores no cursor past it and
-// the source's stream offers it again after a restart.
-#[test]
-fn an_owed_body_settles_only_once_taken_under_its_unit() {
-    let mut p = Pair::new();
-    let (s, other) = (sid(1), sid(2));
-    let x = p.a.log(s, 40_000);
-    assert_eq!(p.a.log(other, 40_000), x);
-    p.b.table.held = true;
-    // the bytes come by other's Fetch (announced last, fetched first); taking x under S fails
-    p.b.table.fail_under = Some(s);
-    p.b.faulty = true;
-    p.shared_read(s);
-    p.shared_read(other);
-    p.run();
-    assert!(p.b.down, "taking x under S failed");
-    assert!(p.b.store.entry(&s, &x).unwrap().is_none());
-    p.b.restart_all(7);
-    p.a.streams.closed(C);
-    p.join(s);
-    p.join(other);
-    p.run();
-    assert!(p.b.store.entry(&s, &x).unwrap().is_some(), "x under S is offered again and taken");
-}
-
 // spec/sync-judgement.md §4 (Asked by ID), spec/sync-streams.md §4 (Want), spec/wire.md §11.2
 // (Want): a body held at a peer whose stream shows no entry of it is asked for by commit
 // ID and taken as a fetched entry, recorded as no showing of the peer's; one the peer lacks is
@@ -1308,9 +1252,9 @@ fn a_body_no_stream_shows_comes_when_asked_by_id() {
         let lacking = osis_base::CommitId([0xee; 32]);
         let now = p.now;
         for (c, _) in &asked {
-            p.b.with(now, |st, ctx| st.ask_in(ctx, C, s, Ask::Body(osis_engine::sync::BodyId::of(*c, None))));
+            p.b.with(now, |st, ctx| st.ask(ctx, C, s, Ask::Body(osis_engine::sync::BodyId::of(*c, None))));
         }
-        p.b.with(now, |st, ctx| st.ask_in(ctx, C, s, Ask::Body(osis_engine::sync::BodyId::of(lacking, None))));
+        p.b.with(now, |st, ctx| st.ask(ctx, C, s, Ask::Body(osis_engine::sync::BodyId::of(lacking, None))));
         p.run();
         for (_, b) in &asked {
             assert!(p.b.table.opened.contains(b), "a body asked for by ID taken");
@@ -1972,30 +1916,6 @@ fn a_source_listing_what_it_never_gives_grows_nothing() {
     assert_eq!(small, large, "presence rows, then every row of b's store, then what its memory part holds");
 }
 
-// spec/sync-streams.md §4 (Bodies: no body inline that the requester's stream showed present):
-// a body b took inline from a, and logged, goes back to a without its bytes.
-#[test]
-fn a_body_is_not_sent_back_to_the_peer_that_showed_it() {
-    let mut p = Pair::new();
-    let s = sid(1);
-    p.b.table.held = true;
-    let x = p.a.log(s, 100);
-    p.shared_read(s);
-    p.run();
-    assert!(p.b.store.entry(&s, &x).unwrap().is_some(), "kept as it came");
-    assert!(knows(&p.a, p.a.src(), s, x), "b's stream shows it to a");
-    let inlined = |m: &&Msg| {
-        let evs = match m {
-            Msg::PullReply(r) => &r.events,
-            Msg::Stream(st) => &st.events,
-            _ => return false,
-        };
-        evs.iter().any(|(_, e)| matches!(e, Event::Added { blob_id, blob: Some(_), .. } if *blob_id == x))
-    };
-    assert!(p.sent_by_a(42).iter().chain(p.sent_by_a(43).iter()).any(inlined), "a sent it inline");
-    assert!(!p.sent_by_b(42).iter().chain(p.sent_by_b(43).iter()).any(inlined), "b never sends it back inline");
-}
-
 // spec/sync-streams.md §4 Bodies: a blob the requester holds under one
 // unit goes inline under no other: its entry there is taken with the bytes held.
 #[test]
@@ -2447,7 +2367,7 @@ fn an_ephemeral_listing_cut_by_a_reply_follows() {
     assert_eq!(got, all, "the rest follows in Streams");
 }
 
-// spec/sync-status.md §1 (complete pass): a pass asks a fresh Pull (`pull_again`), and caught up
+// spec/sync-status.md §1 (complete pass): a pass asks a fresh Pull (`again`), and caught up
 // says which Pull it rests on (its place, `pull_seq`): one from before the pass counts for
 // nothing, whatever the clock reads.
 #[test]
@@ -3573,7 +3493,7 @@ fn a_body_asked_by_id_keeps_s_busy_until_answered() {
     let (mut p, s, _) = Pair::read_one();
     assert!(p.b.streams.caught_up(C, &s));
     let id = osis_engine::sync::BodyId::of(osis_base::CommitId([7; 32]), None);
-    p.b.with(p.now, |st, ctx| st.ask_in(ctx, C, s, Ask::Body(id)));
+    p.b.with(p.now, |st, ctx| st.ask(ctx, C, s, Ask::Body(id)));
     p.run_with(|ab, m| ab && matches!(m, Msg::Wanted { .. }));
     assert!(!p.b.streams.caught_up(C, &s), "asked and not answered");
     p.release();

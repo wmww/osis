@@ -19,7 +19,7 @@ From one source at a time per blob, and once per blob whatever units carry it. A
 
 ## Refusals and full stores
 - A refusal stands only on its ground. For a bad stamp it ends when the grants that refused it move or the entry comes again. Role entries are fetched before all else, and a stamp waits for its own source's, so no stamp is judged by grants its source knows to be old.
-- **Full**: nothing is kept per refused entry, as that is unbounded. Per cap that refused, the node keeps the least room a refused entry needs and the latest expiry of one. Once that room is there, that expiry passed, or a source's stream deletes an entry this node does not hold (it may be one refused), the unit is read again from the start at every source.
+- **Full**: nothing is kept per refused entry, as that is unbounded. The node keeps the least room a refused entry needs and the latest expiry of one. Once that room is there, that expiry passed, or a source's stream deletes an entry this node does not hold (it may be one refused), the unit is read again from the start at every source.
 
 ## Pulled from the start
 A unit is read from the start at every source when this node keeps it again, comes to hold it differently, or is full for it no longer. At one source, when that source's log began anew, or when the unit is shared there again: what is shared no more leaves nothing behind.

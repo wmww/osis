@@ -4,19 +4,18 @@
 //! **Principle:** every node pulls each member of a connection's shared set from its peer by one
 //! stream over that peer's node log; a push only continues a pull, and a gap is repaired by
 //! reading again, never by trusting order. A position is stored only once what it covers is
-//! applied, so a lost or replayed message costs a re-read, never a wrong view (retired
-//! model: NetStream, notes/testing.md, Retired models).
+//! applied, so a lost or replayed message costs a re-read, never a wrong view.
 //!
 //! Both sides of a connection serve (`serve`: answering Pulls and Fetches, pushing under
 //! `follow`) and pull (`pull`: Pulls, joins, applying in order, fetching bodies one source at a
-//! time). What each source showed is `known`, a row per entry (stamped, so `read`, `unread` and
+//! time). What each source showed is `known`, a row per entry (stamped, so `read` and
 //! `status` follow it by key); what this node wants of an entry it lacks is `want`'s, judged again
 //! as its inputs move. Members come and go by `Moved` from opens, a kept record's all at once as it is taken
 //! or released (`Moved::Taken`, `Released`).
 //!
 //! The core runs over `Ctx` (the store, the engine's part as `Ground`, the connections as `Wire`,
-//! opens' shared set as `Shared`), so its rules run against scripted peers; the product's entry
-//! points build it from `Cx`, `Sessions` and `Opens`.
+//! opens' shared set as `Shared`), so its rules run against scripted peers; the product's is
+//! `Streams::live`'s.
 //!
 //! State: per connection, as server, the follow cursor and `seq`, the
 //! ephemeral listing, the messages asking a report not
@@ -351,7 +350,7 @@ pub struct Streams {
     /// A local fault this step met: `settle` fails the step with it.
     fault: Option<Error>,
     work: Work,
-    /// The units shared no more, by the source each was shared with, whose rows of it go at `forget_left`.
+    /// The units shared no more, by the source each was shared with, whose rows of it go at `forget_gone`.
     gone: BTreeSet<(Source, Unit)>,
     /// The delivery this step takes, by its pass place (`set_delivery`): the messages it holds
     /// and what this side asks while taking it are that delivery's (`deliveries`).
@@ -378,46 +377,18 @@ impl Streams {
         self.known.set_store(store);
     }
 
-    // ---- the product's entry points ----
-
-    /// A member joined (its join is due) or left (its stream stops where it stands) a
-    /// connection's shared set; the connection may be gone already.
-    pub fn moved(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, m: Moved) {
-        product(cx, sessions, opens, |ctx| self.member_moved(ctx, m));
-    }
-
-    /// Pull, PullReply, Stream, Applied, Fetch, FetchReply.
-    pub fn on_message(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, conn: ConnId, m: Incoming) {
-        product(cx, sessions, opens, |ctx| self.message(ctx, conn, m));
-    }
-
-    /// Whether anything acted.
-    pub fn settle(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens) -> Result<bool> {
-        let mut out = Ok(false);
-        product(cx, sessions, opens, |ctx| out = self.tick(ctx));
-        out
-    }
-
-    /// Once a step's status is settled, which counts what a source showed as it left: what it showed of the units it
-    /// shares no more goes.
-    pub fn forget_left(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens) {
-        product(cx, sessions, opens, |ctx| self.forget_gone(ctx));
-    }
-
-    /// A complete pass wants a fresh Pull on `conn` (`again`).
-    pub fn pull_again(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, conn: ConnId) {
-        product(cx, sessions, opens, |ctx| self.again(ctx, conn));
+    /// `f` over this node's engine, sessions, store and opens.
+    pub fn live<T>(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, f: impl FnOnce(&mut Streams, &mut Ctx) -> T) -> T {
+        let (now, mono) = (cx.now, cx.mono);
+        let mut ground = EngineGround { engine: cx.engine, store: cx.store.clone(), rng: &mut *cx.rng };
+        let mut ctx = Ctx { store: cx.store, ground: &mut ground, wire: sessions, shared: opens, now, mono };
+        osis_base::costs::scoped("streams", || f(self, &mut ctx))
     }
 
     /// Read's ask of the source on `conn` outside any message (spec/sync-judgement.md §4): an
     /// entry of S its stream showed present, fetched again while it counts missing (Dropped
     /// bodies), or a body asked for by its commit ID whatever the stream shows (Asked by ID).
-    pub fn ask(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, conn: ConnId, s: Unit, ask: Ask) {
-        product(cx, sessions, opens, |ctx| self.ask_in(ctx, conn, s, ask));
-    }
-
-    /// `ask` over `Ctx`.
-    pub fn ask_in(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, ask: Ask) {
+    pub fn ask(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, ask: Ask) {
         match ask {
             Ask::Entry(b) => self.refetch(ctx, conn, s, b),
             Ask::Body(c) => self.want_body(ctx, conn, s, c),
@@ -589,17 +560,15 @@ impl Streams {
     /// stream carrying one asks the peer's live ephemeral entries again (a Pull with
     /// `ephemeral`), so what the fallen part superseded comes back from any holder
     /// (spec/sync-compaction.md §2 Superseded parts, §1 A snapshot turning invalid).
-    pub fn ephemeral_again(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, units: &BTreeSet<Unit>) {
-        product(cx, sessions, opens, |ctx| {
-            let conns: Vec<ConnId> = self.pull.keys().copied().filter(|c| ctx.shared.members(*c).keys().any(|s| units.contains(s))).collect();
-            for conn in conns {
-                if let Some(p) = self.pull.get_mut(&conn) {
-                    p.ask_ephemeral();
-                }
-                self.run(ctx, conn);
-                self.track(ctx, conn);
+    pub fn ephemeral_again(&mut self, ctx: &mut Ctx, units: &BTreeSet<Unit>) {
+        let conns: Vec<ConnId> = self.pull.keys().copied().filter(|c| ctx.shared.members(*c).keys().any(|s| units.contains(s))).collect();
+        for conn in conns {
+            if let Some(p) = self.pull.get_mut(&conn) {
+                p.ask_ephemeral();
             }
-        });
+            self.run(ctx, conn);
+            self.track(ctx, conn);
+        }
     }
 
     /// The units some stream carries.
@@ -774,14 +743,6 @@ impl Streams {
 /// key.
 fn first_ends(pulling: &StampedSet<(ConnId, Unit)>, pull: &BTreeMap<ConnId, pull::Pulling>, places: &BTreeMap<Source, pull::Place>, conn: ConnId, s: &Unit) -> bool {
     !pulling.contains(&(conn, *s)) && pull.get(&conn).and_then(|p| places.get(&p.src)).is_some_and(|pl| pl.at_stream.contains(s) && !pl.joining.contains_key(s))
-}
-
-/// Runs `f` over the product's `Ctx`.
-fn product(cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, f: impl FnOnce(&mut Ctx)) {
-    let (now, mono) = (cx.now, cx.mono);
-    let mut ground = EngineGround { engine: cx.engine, store: cx.store.clone(), rng: &mut *cx.rng };
-    let mut ctx = Ctx { store: cx.store, ground: &mut ground, wire: sessions, shared: opens, now, mono };
-    osis_base::costs::scoped("streams", || f(&mut ctx));
 }
 
 /// What opening entry `e` of S with `bytes` does here (the product's `Ground::open`, over

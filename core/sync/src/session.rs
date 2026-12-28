@@ -686,7 +686,7 @@ impl Session {
         // answered here (Ping, Prove) or handed on
         match m {
             Msg::Ping { .. } => self.answer(id, Msg::Pong { id, wall_ms: self.now.0 }),
-            Msg::Prove { proofs, .. } => self.proved_to(id, proofs, cx, ins)?,
+            Msg::Prove { proofs, .. } => self.proved_to(id, proofs, cx, ins),
             m => ins.push(Incoming::Request(id, m)),
         }
         Ok(())
@@ -694,10 +694,9 @@ impl Session {
 
     /// The peer's Prove, its proofs judged. The dialer's first is answered with the listener's own
     /// (spec/sync-opens.md §2 Proof); a later one, of either side, with none.
-    fn proved_to(&mut self, id: RequestId, proofs: Vec<Proof>, cx: &mut Cx, ins: &mut Vec<Incoming>) -> Result<(), Close> {
+    fn proved_to(&mut self, id: RequestId, proofs: Vec<Proof>, cx: &mut Cx, ins: &mut Vec<Incoming>) {
         let Some(b) = self.binding.filter(|_| self.proofs == Proofs::Done || !self.dialer && self.proofs == Proofs::Proving) else {
-            self.answer(id, Msg::Error { id, code: Code::MALFORMED });
-            return Ok(());
+            return self.answer(id, Msg::Error { id, code: Code::MALFORMED });
         };
         let challenge = if self.dialer { b.dialer_challenge } else { b.listener_challenge };
         let proven = self.judge(verified(proofs, self.dialer, &challenge, &b.listener_key));
@@ -709,7 +708,6 @@ impl Session {
         self.proofs = Proofs::Done;
         self.answer(id, Msg::Proved { id, proofs });
         ins.push(Incoming::Proved);
-        Ok(())
     }
 
     /// A reply: dropped unless it answers a request out, by its kind. Whether it was the oldest.

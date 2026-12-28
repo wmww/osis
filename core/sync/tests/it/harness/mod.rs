@@ -1038,8 +1038,9 @@ impl World {
     /// Debug builds: node `i`'s view of thing `t`, for a sync failure that would otherwise need
     /// prints across engine and osis-sync: the roster it reads, each held commit writing `t`
     /// (`describe_commit`), how it syncs `t` and its open members of
-    /// `t`'s units (`members_of`'s lines). Node tids are marked `(n<j>)`, accounts `(account of n<j>)`.
+    /// `t`'s units. Node tids are marked `(n<j>)`, accounts `(account of n<j>)`.
     #[cfg(debug_assertions)]
+    #[allow(dead_code)] // for tracing a failure by hand
     pub fn view(&mut self, i: usize, t: &Tid) -> String {
         let mut names: Vec<(String, String)> = (0..self.nodes.len()).map(|j| (self.engine(j).tid().to_string(), format!("n{j}"))).collect();
         for j in 0..self.nodes.len() {
@@ -1067,32 +1068,14 @@ impl World {
         out.join("\n")
     }
 
-    /// Debug builds: per node, each open member of a unit its sync store syncs with `t` among its
-    /// things, one line each: the connection (as the trace prints it) and its peer, the unit,
-    /// and the member as `osis_sync::opens::Member` shows it (its class and own, what opened it,
-    /// `until`), so what each serving side holds open is seen at once beside
-    /// `why_role`; `n<i>: no open member` for a node with none.
-    #[cfg(debug_assertions)]
     /// Each connection up between two online nodes, once: (node, its conn, peer, the peer's conn).
     pub fn links_up(&self) -> Vec<(usize, ConnId, usize, ConnId)> {
         self.net.links.iter().filter(|((i, _), (j, _))| i < j && self.online(*i) && self.online(*j)).map(|((i, c), (j, d))| (*i, *c, *j, *d)).collect()
     }
 
-    pub fn members_of(&self, t: &Tid) -> String {
-        let mut out = Vec::new();
-        for i in 0..self.nodes.len() {
-            let ss: BTreeSet<Unit> = self.store(i).syncs().into_keys().filter(|x| x.tid == *t).collect();
-            let lines = self.open_members(i, &ss);
-            if lines.is_empty() {
-                out.push(format!("n{i}: no open member"));
-            }
-            out.extend(lines);
-        }
-        out.join("\n")
-    }
-
-    /// Node `i`'s open members of `ss`, a line each (`members_of`).
+    /// Node `i`'s open members of `ss`, a line each.
     #[cfg(debug_assertions)]
+    #[allow(dead_code)] // `view`'s
     fn open_members(&self, i: usize, ss: &BTreeSet<Unit>) -> Vec<String> {
         let mut out = Vec::new();
         for (&(_, conn), &(peer, _)) in self.net.links.range((i, ConnId(0))..).take_while(|((n, _), _)| *n == i) {

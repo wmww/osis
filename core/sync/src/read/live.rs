@@ -5,7 +5,7 @@
 use super::ground::{BlobInfo, Ground, PieceAt, RecordBlob, Seen, SrcView};
 use crate::opens::Opens;
 use crate::session::{RequestId, Sessions, To};
-use crate::status::{NetView, Status};
+use crate::status::Status;
 use crate::store::{Source, Stand};
 use crate::streams::Streams;
 use crate::types::{Ask, ConnId, Cx, Entry, FromEngine, OrFail, Result, SourceClass, Unit, Wrap, opens};
@@ -341,7 +341,7 @@ impl Ground for Live<'_, '_> {
         }
     }
     fn unit_settled(&mut self, s: &Unit) -> Result<bool> {
-        Ok(self.cx.store.synced(s).is_some() && self.cx.engine.unit_settled(s).local()?)
+        Ok(self.cx.store.holding(s).is_some() && self.cx.engine.unit_settled(s).local()?)
     }
     fn pullable(&mut self, s: &Unit) -> Result<bool> {
         // a source of S (stamped: moves only as S comes to have one or has none)
@@ -355,7 +355,7 @@ impl Ground for Live<'_, '_> {
             return Ok(true);
         }
         // S's thing minted here: nothing to sync first
-        Ok(self.cx.store.synced(s).is_some() && self.cx.engine.minted_here(&s.tid))
+        Ok(self.cx.store.holding(s).is_some() && self.cx.engine.minted_here(&s.tid))
     }
     fn may_log(&mut self, s: &Unit, c: &BodyId) -> Result<bool> {
         // S's own entries first, read by key: what may be logged only grows with the blobs
@@ -446,14 +446,11 @@ impl Ground for Live<'_, '_> {
     fn connected(&mut self, at: &Source) -> Option<ConnId> {
         self.opens.agreed_on(*at)
     }
-    fn told_full(&mut self, conn: ConnId, s: &Unit) -> bool {
-        self.streams.known().full(conn, s)
+    fn told_full(&mut self, at: &Source, s: &Unit) -> bool {
+        self.connected(at).is_some_and(|c| self.streams.known().full(c, s))
     }
     fn holds(&mut self, c: &CommitId) -> bool {
         self.cx.engine.holds_commit(c)
-    }
-    fn kept_at(&mut self, s: &Unit, at: &Source) -> bool {
-        self.source(s, at).is_some_and(|x| x.store)
     }
     fn shown_at(&mut self, s: &Unit, c: &BodyId) -> Result<BTreeSet<Source>> {
         let known = self.streams.known();
@@ -500,7 +497,7 @@ impl Ground for Live<'_, '_> {
         Ok(seen)
     }
     fn heard_out(&mut self, s: &Unit) -> Result<bool> {
-        Ok(self.status.heard_out_or_alone(self.opens, s, &NetView { streams: self.streams }))
+        Ok(self.status.heard_out_or_alone(self.opens, s, self.streams))
     }
     fn stand(&mut self, at: &Source, s: &Unit, c: &BodyId) -> Result<Option<Stand>> {
         self.cx.store.stand(*at, s, &stand_key(c))

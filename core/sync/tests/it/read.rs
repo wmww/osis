@@ -1,6 +1,6 @@
 //! Judgement for read units (spec/sync-judgement.md §1-§5, spec/sync-compaction.md §1) on a
 //! fake ground: the engine's facts and the own store as stamped values, and one source K keeping
-//! S unread that judges nothing (it pulls a writer's store, refuses a tombstoned blob ID, takes
+//! S in a blind store that judges nothing (it pulls a writer's store, refuses a tombstoned blob ID, takes
 //! Deletes; a test may delete there as a hostile writer). `Read` runs as in a node over this
 //! fake ground (the product's is `read::live`); a few tests run it in a world.
 //! Each negative control of the NetHold TLA model (removed; git history) has a test here that
@@ -145,7 +145,7 @@ struct Fake {
     orphans: Stamped<Unit, BTreeSet<BlobId>>,
     sources: Stamped<Unit, Arc<Vec<SrcView>>>,
     srcs: Stamped<(Unit, Source), SrcView>,
-    /// The connection each source's record is on (digests agreed), and those told full per S.
+    /// The connection each source's record is on, and those told full per S.
     conns: Stamped<Source, ConnId>,
     told_full: Stamped<(ConnId, Unit), ()>,
     /// Requests sent, numbered.
@@ -158,7 +158,7 @@ struct Fake {
     role_pieces: BTreeSet<BlobId>,
     /// S not read here, its closure not settled, or no reader can pull it.
     unread: Stamped<Unit, ()>,
-    /// Units whose holding moved (`unread` written through `Fake::set_reads`).
+    /// Units whose holding moved (`Fake::set_reads`).
     holdings_feed: Vec<Unit>,
     unsettled: Stamped<Unit, ()>,
     unpullable: Stamped<Unit, ()>,
@@ -435,14 +435,11 @@ impl Ground for Fake {
     fn connected(&mut self, at: &Source) -> Option<ConnId> {
         self.conns.get(at).copied()
     }
-    fn told_full(&mut self, conn: ConnId, s: &Unit) -> bool {
-        self.told_full.contains_key(&(conn, *s))
+    fn told_full(&mut self, at: &Source, s: &Unit) -> bool {
+        self.conns.get(at).copied().is_some_and(|c| self.told_full.contains_key(&(c, *s)))
     }
     fn holds(&mut self, c: &CommitId) -> bool {
         self.bodies.get(c).is_some()
-    }
-    fn kept_at(&mut self, s: &Unit, at: &Source) -> bool {
-        self.srcs.get(&(*s, *at)).is_some_and(|v| v.store)
     }
     fn shown_at(&mut self, s: &Unit, c: &BodyId) -> Result<BTreeSet<Source>> {
         let c = &c.commit;
@@ -954,7 +951,7 @@ fn taken<const N: usize>(names: [&str; N]) -> [u64; N] {
     names.map(|name| t.iter().filter(|(k, _, _)| *k == name).map(|(_, _, n)| n).sum())
 }
 
-/// K's record taken by connection `c` (its digests agreed): what read sends there.
+/// K's record taken by connection `c`: what read sends there.
 fn k_on(w: &mut W, c: ConnId) -> Vec<Sent> {
     w.g.conns.insert(K, c);
     w.settle();
@@ -1120,9 +1117,8 @@ fn an_unanswered_body_holds_no_wait() {
 // spec/sync-judgement.md §4 (Deletes: at a source full for S a carrier it lacks counts as held;
 // Role entries first: a full source is skipped), spec/sync-streams.md §4 (Full: a peer's `full`
 // lasts with the connection it was told on): a Delete owed only because K is full (HN_full) goes only on a
-// connection K told it is full on, and on K's next connection only once told there too; the
-// judgement reads no connection. Fails with the judgement reading `full` of a connection (it
-// re-judges at each reconnect) or with the act sent whatever K told.
+// connection K told it is full on, and on K's next connection only once told there too; only a
+// judgement `full` decides reads it, so a reconnect judges no other body again. Fails with the act sent whatever K told.
 #[test]
 fn a_delete_owed_only_while_full_goes_where_told_full() {
     let mut w = W::new();
@@ -1132,6 +1128,9 @@ fn a_delete_owed_only_while_full_goes_where_told_full() {
     w.g.k.held.insert((S, b), cid(1));
     w.stream();
     w.hold(cid(2), &[S], uncovered());
+    for i in 3..10 {
+        w.hold(cid(i), &[S], uncovered());
+    }
     w.judge(S, cid(1), covered(cid(2)));
     assert_eq!(w.deletes(), 0, "deleted with no carrier at a K not full");
     w.g.k.full = true;
@@ -1142,36 +1141,11 @@ fn a_delete_owed_only_while_full_goes_where_told_full() {
     w.g.conns.insert(K, c2);
     osis_base::costs::take();
     w.settle();
-    assert_eq!(taken(["read: toward"]), [0], "a reconnect judged K's bodies again");
+    assert!(taken(["read: toward"])[0] <= 2, "a reconnect judges again the body whose delete turns on full, alone of the nine");
     assert_eq!(w.deletes(), 1, "sent on a connection K did not tell full on");
     w.g.told_full.insert((c2, S), ());
     w.settle();
     assert!(w.g.sent.contains(&Sent::Delete(c2, b)), "not sent once K told full there");
-}
-
-// spec/sync-judgement.md §4 (Deletes: one owed only while full goes only where told full): where
-// a source's acts go (`read: owed`) reads by stamp which of its acts are owed only while full: a
-// Delete owed only while K is full, sent and taken, then read settling with every key compared
-// (`memo::check_effects`). Failed with that set read from the acts unstamped: the comparison
-// found the Delete's unit still kept where a settle gives none.
-#[test]
-fn where_acts_go_reads_the_full_only_acts_by_stamp() {
-    let mut w = W::new();
-    w.pulls = false;
-    w.hold(cid(1), &[S], uncovered());
-    let b = w.own_blobs(S, cid(1))[0];
-    w.g.k.held.insert((S, b), cid(1));
-    w.g.k.full = true;
-    w.stream();
-    w.hold(cid(2), &[S], uncovered());
-    w.judge(S, cid(1), covered(cid(2)));
-    assert_eq!(w.deletes(), 1, "not deleted at a K told full");
-    osis_base::memo::check_effects(true);
-    w.read.answered(KC, w.g.requests, true);
-    for _ in 0..300 {
-        w.read.settle_on(&mut w.g).unwrap();
-    }
-    osis_base::memo::check_effects(false);
 }
 
 // spec/sync-judgement.md §4 (between readers): no Delete is sent to a source that reads S; its

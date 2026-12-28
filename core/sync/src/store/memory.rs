@@ -27,7 +27,7 @@ pub(crate) struct Memory {
     /// Removal events by when they were made, for the sweep.
     aging: BTreeSet<(Time, Unit, BlobId)>,
     pub stamps: Stamps,
-    /// Every entry added, removed, or whose wrap, stamp or deposited flag changed, durable or in
+    /// Every entry added, removed, or whose wrap or stamp changed, durable or in
     /// memory: a `Feed<(Unit, BlobId)>` over it is a reader's cursor of entries to judge
     /// (the store's parked entries).
     pub fed: Stamps,

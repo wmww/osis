@@ -263,7 +263,7 @@ fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held() {
     assert!(!w.engine(0).roster(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "the join not at the sharer");
     w.advance(2 * FOLLOW_LINK_MS);
     assert!(w.node(1).node.redeeming(&link.k), "joined, the join not held: followed on");
-    assert!(w.store(1).synced(&osis_engine::sync::Unit::thing(link.k)).is_some(), "K's unit followed");
+    assert!(w.store(1).holding(&osis_engine::sync::Unit::thing(link.k)).is_some(), "K's unit followed");
     w.heal();
     w.run();
     assert!(w.engine(0).roster(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "the join held at the sharer");
@@ -317,7 +317,7 @@ fn a_held_join_forgets_the_link_and_k_stays_synced() {
     assert!(w.engine(0).roster(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "the join held at the sharer");
     assert!(!w.node(1).node.redeeming(&link.k), "forgotten once held");
     let s = osis_engine::sync::Unit::thing(link.k);
-    assert_eq!((s.tid, w.store(1).synced(&s)), (link.k, Some(osis_engine::sync::Holding::Read)), "K synced read");
+    assert_eq!((s.tid, w.store(1).holding(&s)), (link.k, Some(osis_engine::sync::Holding::Read)), "K synced read");
     let on_k = w.engine(1).core.on_thing(&link.k).count();
     assert_eq!(w.redeem(1, &link), Waiting::Done, "joined: done");
     w.run();

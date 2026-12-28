@@ -26,8 +26,8 @@
 //!   start (`Store::reset_anew`): the class S is synced as moved (`Store::set_holdings`), S is full no longer
 //!   (`Store::room_grew`), or a strong in its sync unit reaches a thing whose record the engine lacks
 //!   (`CipherStore::refetch`).
-//! - `R/ s cap` S kept in a blind store is full (spec/sync-streams.md §4 Full): a pulled entry was refused
-//!   for room by `cap` (`store::Cap`); value the bytes the least entry it refused needs under it
+//! - `R/ s part` S kept in a blind store is full (spec/sync-streams.md §4 Full): a pulled entry was refused
+//!   for room in that part (0 durable, 1 memory); value the bytes the least entry refused needs
 //!   and the latest expiry of one (`u64::MAX`: one has none), 8 bytes each (`Store::room_grew`).
 //! - `h/ s` how this node syncs S (`Store::set_holdings`; one byte, `holding_byte`): what a
 //!   restart finds it syncing, so a unit that left the sync set and has not stopped is judged

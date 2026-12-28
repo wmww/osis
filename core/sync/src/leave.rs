@@ -45,7 +45,7 @@ pub trait Ground {
     fn held_added(&mut self) -> Result<Vec<Unit>>;
     /// How S is to be held: the engine's sync set, else wanted where a peer named it for that.
     fn held(&mut self, s: &Unit) -> Result<Option<Holding>>;
-    /// S's entry in the units this node syncs (`Store::synced`).
+    /// S's entry in the units this node syncs (`Store::holding`).
     fn synced(&mut self, s: &Unit) -> Option<Holding>;
     fn set_synced(&mut self, s: &Unit, now: Option<Holding>) -> Result<()>;
     /// The units whose store holds rows (`Store::held_ids`) or that are listed synced.
@@ -319,7 +319,7 @@ impl Leave {
 
     /// A peer named S for a thing wanted here: held from now on, before anything joins it. `hold` follows it.
     pub fn named(&self, store: &mut crate::store::Store, s: &Unit) -> Result<()> {
-        match store.synced(s) {
+        match store.holding(s) {
             None => store.set_holdings(&[(*s, Some(Holding::Wanted))]),
             Some(_) => Ok(()),
         }
@@ -430,7 +430,7 @@ impl Ground for Live<'_, '_> {
         Ok(wanted.then_some(Holding::Wanted))
     }
     fn synced(&mut self, s: &Unit) -> Option<Holding> {
-        self.cx.store.synced(s)
+        self.cx.store.holding(s)
     }
     fn set_synced(&mut self, s: &Unit, now: Option<Holding>) -> Result<()> {
         self.cx.store.set_holdings(&[(*s, now)])
@@ -475,7 +475,7 @@ impl Ground for Live<'_, '_> {
     }
     fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Unit>> {
         let mut units = self.cx.engine.carrying(t).local()?;
-        units.retain(|u| self.cx.store.synced(u).is_some());
+        units.retain(|u| self.cx.store.holding(u).is_some());
         Ok(units)
     }
     fn release(&mut self, ts: &BTreeSet<Tid>) -> Result<()> {

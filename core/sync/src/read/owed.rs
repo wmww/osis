@@ -2,12 +2,11 @@
 //! judgements hold toward it (`Act::toward`), keyed by (S, commit, act) under the source's record,
 //! never by connection. A judgement reads the record's facts alone (what its stream showed, its
 //! class, its membership of S), so a reconnect moves none; an act goes on the record's
-//! connection once its digests agree (`Ground::connected`), and again on the next one while it
+//! connection once it runs (`Ground::connected`), and again on the next one while it
 //! is not done: a request once taken (a Delete answered 0; refused, it goes on the next
 //! connection), anything else once carried out (a logging
 //! again; a Fetch, whose answer is streams', goes on each connection while the body
-//! is still missing there). One owed only while the source is full (`Act::needs_full`) goes only
-//! on a connection the source told so. A restart judges every body again.
+//! is still missing there). A restart judges every body again.
 //!
 //! Bound: an act is owed exactly while some judgement's value holds it (added and removed with
 //! the value), so the acts per source are what its `known` rows and S's must-hold bodies give,
@@ -22,7 +21,6 @@ use crate::types::ConnId;
 use osis_base::memo::{Effects, Stamped};
 use osis_engine::sync::BodyId;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 /// One act owed: under S, for a body (`Some`) or a piece, freed link or certificate blob.
 pub(crate) type Key = (Unit, Option<BodyId>, Act);
@@ -36,10 +34,6 @@ pub(crate) enum State {
     Done,
 }
 
-/// The connection a source's acts go on, and the units of its acts owed only while full that
-/// the source told it is full for there.
-pub(crate) type On = (Option<ConnId>, Arc<BTreeSet<Unit>>);
-
 #[derive(Clone)]
 pub(crate) struct Owed {
     /// Per source, the acts owed: stamped, so `on` reads a source's acts and is due when one
@@ -47,19 +41,14 @@ pub(crate) struct Owed {
     pub by: Stamped<Source, BTreeSet<Key>>,
     pub state: BTreeMap<Key, State>,
     /// Per connection, the requests out and the act each answers.
-    out: BTreeMap<ConnId, BTreeMap<RequestId, (Source, Key)>>,
-    /// Per source owed something, where its acts go (`On`): a take, a release, an agreement, a
-    /// `full` moving or its acts owed only while full moving (`wanted_full`) makes it due.
-    pub on: Effects<Source, On>,
-    /// Per source, the units of its acts owed only while full and not done: stamped, so `on`
-    /// reads it. How many such acts each has: `full_count`.
-    pub wanted_full: Stamped<Source, BTreeSet<Unit>>,
-    full_count: BTreeMap<(Source, Unit), usize>,
+    out: BTreeMap<ConnId, BTreeMap<RequestId, Key>>,
+    /// Per source owed something, the connection its acts go on: a take, a release or an agreement makes it due.
+    pub on: Effects<Source, Option<ConnId>>,
 }
 
 impl Default for Owed {
     fn default() -> Self {
-        Owed { by: Stamped::new("read: acts owed"), state: BTreeMap::new(), out: BTreeMap::new(), on: Effects::new("read: owed"), wanted_full: Stamped::new("read: owed while full"), full_count: BTreeMap::new() }
+        Owed { by: Stamped::new("read: acts owed"), state: BTreeMap::new(), out: BTreeMap::new(), on: Effects::new("read: owed") }
     }
 }
 
@@ -68,7 +57,6 @@ impl Owed {
     pub fn add(&mut self, k: Key) {
         let Some(at) = k.2.toward() else { return };
         if !self.state.contains_key(&k) {
-            self.count_full(at, &k, true);
             self.state.insert(k.clone(), State::Waiting);
             self.by.update(at, |m| {
                 let mut m = m.unwrap_or_default();
@@ -82,7 +70,9 @@ impl Owed {
     /// No judgement holds act `k` any more.
     pub fn remove(&mut self, k: &Key) {
         let Some(at) = k.2.toward() else { return };
-        let Some(st) = self.state.remove(k) else { return };
+        if self.state.remove(k).is_none() {
+            return;
+        }
         let mut empty = false;
         self.by.update(at, |m| {
             let mut m = m.unwrap_or_default();
@@ -90,9 +80,6 @@ impl Owed {
             empty = m.is_empty();
             (!empty).then_some(m)
         });
-        if st != State::Done {
-            self.count_full(at, k, false);
-        }
         if empty {
             self.on.unwant(&at);
         }
@@ -111,53 +98,25 @@ impl Owed {
         self.on.due()
     }
 
-    /// One more (`up`) or one fewer act `k` toward `at` owed and not done: counted in
-    /// `wanted_full` where it is owed only while full.
-    fn count_full(&mut self, at: Source, k: &Key, up: bool) {
-        if !k.2.needs_full() {
-            return;
-        }
-        let n = self.full_count.entry((at, k.0)).or_default();
-        *n = if up { *n + 1 } else { n.saturating_sub(1) };
-        let n = *n;
-        if n == 0 {
-            self.full_count.remove(&(at, k.0));
-        }
-        // the set `on` reads moves only as a unit comes or goes
-        if (up && n == 1) || n == 0 {
-            self.wanted_full.update(at, |m| {
-                let mut m = m.unwrap_or_default();
-                if n == 0 {
-                    m.remove(&k.0);
-                } else {
-                    m.insert(k.0);
-                }
-                (!m.is_empty()).then_some(m)
-            });
+    /// Act `k` stands at `st` now.
+    pub fn set(&mut self, k: &Key, st: State) {
+        if let Some(x) = self.state.get_mut(k) {
+            *x = st;
         }
     }
 
-    /// Act `k` toward `at` stands at `st` now.
-    pub fn set(&mut self, at: Source, k: &Key, st: State) {
-        let Some(x) = self.state.get_mut(k) else { return };
-        let was = std::mem::replace(x, st);
-        if was != State::Done && st == State::Done {
-            self.count_full(at, k, false);
-        }
-    }
-
-    /// Request `id` on `conn` carrying act `k` toward `at` is out.
-    pub fn sent(&mut self, conn: ConnId, id: RequestId, at: Source, k: Key) {
-        self.out.entry(conn).or_default().insert(id, (at, k));
+    /// Request `id` on `conn` carrying act `k` is out.
+    pub fn sent(&mut self, conn: ConnId, id: RequestId, k: Key) {
+        self.out.entry(conn).or_default().insert(id, k);
     }
 
     /// The answer to request `id` on `conn` came: its act is done once `taken`; refused (for now
     /// or for good), it stays owed and goes again on the record's next connection, as before
     /// it was answered.
     pub fn answered(&mut self, conn: ConnId, id: RequestId, taken: bool) {
-        let Some((at, k)) = self.out.get_mut(&conn).and_then(|m| m.remove(&id)) else { return };
+        let Some(k) = self.out.get_mut(&conn).and_then(|m| m.remove(&id)) else { return };
         if taken {
-            self.set(at, &k, State::Done);
+            self.set(&k, State::Done);
         }
     }
 
