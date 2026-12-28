@@ -32,7 +32,7 @@ pub(crate) fn one_commit() -> (CommitBlob, SigningSecret) {
     let at = h.ts;
     let delta = register_delta(h.author, at, 1, "hello");
     h.aspects[0].hash = delta_hash(&sec(0xd0, &h.aspects[0].tid), &delta);
-    let sigs = crate::Sigs::signed(&h.id(), &key);
+    let sigs = crate::Sigs::signed(&h.id(), &key, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
     (CommitBlob { header: h, sigs, parts: vec![Part { ai: 0, delta }], keys: Default::default() }, key)
 }
 

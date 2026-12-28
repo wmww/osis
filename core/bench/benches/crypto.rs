@@ -1,5 +1,5 @@
 //! osis-crypto benches: sealed payload seal/open and KEM keygen (spec/crypto.md §1, §3), blob
-//! encryption (spec/crypto.md §4), Ed25519 sign/verify (spec/crypto.md §2).
+//! encryption (spec/crypto.md §4), ML-DSA-65 sign/verify (spec/crypto.md §2).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use osis_bench::bench;
@@ -22,8 +22,8 @@ fn main() {
 
     let sk = SigningSecret::from_seed(&Secret32::from_bytes([3; 32]));
     let pk = sk.verifying_key();
-    let sig = sk.sign(Domain::Commit, &[9; 32]);
-    bench("crypto/ed25519_sign", None, || sk.sign(Domain::Commit, &[9; 32]));
-    bench("crypto/ed25519_verify", None, || pk.verify(Domain::Commit, &[9; 32], &sig).unwrap());
+    let sig = sk.sign(Domain::Commit, &[9; 32], &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
+    bench("crypto/ml_dsa_sign", None, || sk.sign(Domain::Commit, &[9; 32], &mut osis_crypto::SeededRng::from_u64(0)).unwrap());
+    bench("crypto/ml_dsa_verify", None, || pk.verify(Domain::Commit, &[9; 32], &sig).unwrap());
 
 }

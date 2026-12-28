@@ -318,7 +318,7 @@ pub(crate) fn commit_key(st: &crate::engine::State, h: &Header, author: &Creatio
         (None, Some(r)) => Some(r.clone()),
         (None, None) => return Err(Error::BadInput("an author field's first form on a thing whose record holds no key")),
     };
-    keys.map(|k| Ok(VerifyingKey::from_slice(&k.sign)?)).transpose()
+    keys.map(|k| Ok(VerifyingKey::from_slice(k.sign())?)).transpose()
 }
 
 /// Whether `sigs` are commit `id`'s signatures under `key` (spec/crypto.md §2): their verdict, or

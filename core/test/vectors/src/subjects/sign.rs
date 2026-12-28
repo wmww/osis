@@ -1,12 +1,13 @@
-//! `sign/`: Ed25519 signatures over `domain || digest` for every signature domain, and connection
+//! `sign/`: ML-DSA-65 signatures of a digest in every signature domain, `rnd` their randomness, and connection
 //! proofs (spec/crypto.md §2, spec/wire.md §11.2). Generated.
 
-use super::{case, generated_header, s32};
+use super::{FixedRng, case, generated_header, s32};
 use crate::file::VecFile;
 use crate::hex;
 use osis_crypto::*;
 
 const SPEC: &str = "spec/crypto.md §2";
+const RND: [u8; 32] = [0x1a; 32];
 
 pub fn signatures() -> VecFile {
     let mut cases = Vec::new();
@@ -14,15 +15,16 @@ pub fn signatures() -> VecFile {
     let pk = sk.verifying_key();
     let digest = [0x17u8; 32];
     for d in Domain::ALL {
-        let sig = sk.sign(d, &digest);
+        let sig = sk.sign(d, &digest, &mut FixedRng::new(&[&RND])).unwrap();
         assert_eq!(pk.verify(d, &digest, &sig), Ok(()));
         cases.push(
             case(d.as_str(), SPEC)
                 .with("domain", d.as_str())
                 .with("seed", hex(s32(0x08).expose()))
-                .with("public", hex(&pk.to_bytes()))
+                .with("public", hex(pk.as_bytes()))
                 .with("digest", hex(&digest))
-                .with("signature", hex(&sig.0)),
+                .with("rnd", hex(&RND))
+                .with("signature", hex(sig.as_bytes())),
         );
     }
     let (c, s) = ([0x18u8; 32], [0x19u8; 32]);
@@ -35,7 +37,8 @@ pub fn signatures() -> VecFile {
                 .with("challenge", hex(&c))
                 .with("transport-key", hex(&s))
                 .with("digest", hex(&digest))
-                .with("signature", hex(&sk.sign(Domain::ConnectionProof, &digest).0)),
+                .with("rnd", hex(&RND))
+                .with("signature", hex(sk.sign(Domain::ConnectionProof, &digest, &mut FixedRng::new(&[&RND])).unwrap().as_bytes())),
         );
     }
     VecFile { header: generated_header("sign", SPEC), cases }

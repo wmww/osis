@@ -121,7 +121,7 @@ fn signed(v: &Value) -> R {
     let Value::Bytes(t) = author else { return Err("author") };
     let author = osis_base::Tid::from_bytes(t.as_slice().try_into().map_err(|_| "author")?);
     ok(osis_commit::Path::from_value(&a[1], &author).is_ok_and(|p| p.purge == 0), "path")?;
-    b(&a[2], 64)
+    b(&a[2], 3309)
 }
 
 /// `[blob_id, Opt(salt), delete]`.
@@ -255,7 +255,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
                 list(v, 0, 256, |p| {
                     let p = tuple(p, 3)?;
                     let key = osis_base::ActorKeys::from_value(&p[0]).ok_or("key actor")?;
-                    b(&p[1], 64)?;
+                    b(&p[1], 3309)?;
                     opt_of(&p[2], |r| ok(CreationRecord::from_value(r).is_some_and(|r| r.key_actor() == Some(&key)), "record"))
                 })?;
                 ok(arr(v)?.iter().filter(|p| matches!(arr(p).map(|p| &p[2]), Ok(Value::List(r)) if !r.is_empty())).count() <= 1, "node roots")

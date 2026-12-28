@@ -1,6 +1,6 @@
 //! `keys/`: key actors, read keys, key IDs and content hashes (spec/crypto.md §3, §5, spec/wire.md §6,
-//! §7). Generated. Ed25519 keys are RFC 8032 keys from the 32-byte seed shown
-//! or derived as stated.
+//! §7). Generated. ML-DSA-65 keys are FIPS 204 ones from the 32-byte seed derived
+//! as stated.
 
 use super::{case, generated_header, s32};
 use crate::file::VecFile;
@@ -15,7 +15,7 @@ pub fn seed() -> VecFile {
     cases.push(
         case("key actor from a seed", "spec/crypto.md §3, spec/wire.md §3")
             .with("seed", hex(seed.expose()))
-            .with("ed25519-public", hex(&a.keys().sign))
+            .with("ml-dsa-65-public", hex(a.keys().sign()))
             .with("kem-public", hex(a.keys().kem()))
             .with("actor-keys", hex(&encode(&a.keys().to_value())))
             .with("id", hex(&a.id().0)),

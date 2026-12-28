@@ -2,7 +2,7 @@
 //! is a key actor as its owner shows it to be granted a role.
 
 use crate::error::{Error, Result};
-use osis_base::{Actor, ActorKeys, KEM_KEY_LEN, Tid, base64url};
+use osis_base::{Actor, ActorKeys, KEM_KEY_LEN, SIGN_KEY_LEN, Tid, base64url};
 
 const SHOWN: &str = "osis://key-actor/";
 
@@ -20,7 +20,7 @@ impl KeyActor {
 
 impl std::fmt::Display for KeyActor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{SHOWN}{}", base64url::encode(&[&self.0.sign, self.0.kem()].concat()))
+        write!(f, "{SHOWN}{}", base64url::encode(&[self.0.sign(), self.0.kem()].concat()))
     }
 }
 
@@ -28,7 +28,7 @@ impl std::str::FromStr for KeyActor {
     type Err = Error;
     fn from_str(s: &str) -> Result<KeyActor> {
         let keys = s.trim().strip_prefix(SHOWN).and_then(base64url::decode).and_then(|b| {
-            let (sign, kem) = b.split_first_chunk::<32>()?;
+            let (sign, kem) = b.split_first_chunk::<SIGN_KEY_LEN>()?;
             Some(ActorKeys::new(*sign, <[u8; KEM_KEY_LEN]>::try_from(kem).ok()?))
         });
         keys.map(KeyActor).ok_or_else(|| Error::Invalid("malformed key actor".into()))

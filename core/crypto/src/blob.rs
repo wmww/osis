@@ -5,7 +5,7 @@ use crate::kdf::{self, kdf};
 use crate::{Error, SUITE_1, Secret32};
 use osis_base::format::MAX_BLOB;
 use osis_base::{BlobId, CommitId};
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use zeroize::Zeroizing;
 
 /// Padmé length for `l = len(P) + 1` (spec/wire.md §5).
@@ -51,7 +51,7 @@ pub fn blob_len(prefix: usize, plaintext: usize) -> usize {
 
 /// Encrypts `plaintext` under a fresh random key: `prefix || AEAD(key, nonce 0, AD prefix,
 /// pad(plaintext))`. Returns the blob key and the blob; `TooLarge` above `MAX_BLOB`.
-pub fn encrypt_blob(prefix: &[u8], plaintext: &[u8], rng: &mut dyn CryptoRngCore) -> Result<(Secret32, Vec<u8>), Error> {
+pub fn encrypt_blob(prefix: &[u8], plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<(Secret32, Vec<u8>), Error> {
     BlobKey::fresh(rng).encrypt(prefix, plaintext)
 }
 
@@ -60,7 +60,7 @@ pub fn encrypt_blob(prefix: &[u8], plaintext: &[u8], rng: &mut dyn CryptoRngCore
 pub struct BlobKey(Secret32);
 
 impl BlobKey {
-    pub fn fresh(rng: &mut dyn CryptoRngCore) -> BlobKey {
+    pub fn fresh(rng: &mut dyn CryptoRng) -> BlobKey {
         BlobKey(Secret32::from_bytes(aead::draw(rng)))
     }
 
@@ -182,7 +182,7 @@ pub fn section_key(secret: &Secret32, commit: &CommitId, nonce: &[u8; SECTION_NO
 /// Seals a section's parts under `secret`: a fresh random nonce, the key it derives
 /// (`section_key`, used for this one plaintext only), AEAD nonce zero, AD = the commit ID
 /// (spec/wire.md §4). Returns the nonce, the section key and the ciphertext.
-pub fn seal_section(secret: &Secret32, commit: &CommitId, plaintext: &[u8], rng: &mut dyn CryptoRngCore) -> Result<([u8; SECTION_NONCE_LEN], Secret32, Vec<u8>), Error> {
+pub fn seal_section(secret: &Secret32, commit: &CommitId, plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<([u8; SECTION_NONCE_LEN], Secret32, Vec<u8>), Error> {
     let nonce = aead::draw(rng);
     let key = section_key(secret, commit, &nonce);
     let ct = aead::seal(key.expose(), &ZERO_NONCE, &commit.0, plaintext, &nonce)?;
@@ -212,7 +212,7 @@ pub fn open_path_entry(key: &[u8; 32], ciphertext: &[u8]) -> Result<Vec<u8>, Err
 }
 
 /// Random bytes in a wrap's place: a chunk, tree or page blob.
-pub fn filler_wrap(rng: &mut dyn CryptoRngCore) -> [u8; WRAP_LEN] {
+pub fn filler_wrap(rng: &mut dyn CryptoRng) -> [u8; WRAP_LEN] {
     let mut w = [0u8; WRAP_LEN];
     rng.fill_bytes(&mut w);
     w

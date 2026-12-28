@@ -1,6 +1,6 @@
 //! Zeroizing 32-byte secret (notes/architecture.md §3: secrets never printed).
 
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use std::fmt;
 use zeroize::Zeroize;
 
@@ -12,7 +12,7 @@ impl Secret32 {
     pub const fn from_bytes(b: [u8; 32]) -> Secret32 {
         Secret32(b)
     }
-    pub fn random(rng: &mut dyn CryptoRngCore) -> Secret32 {
+    pub fn random(rng: &mut dyn CryptoRng) -> Secret32 {
         let mut b = [0u8; 32];
         rng.fill_bytes(&mut b);
         Secret32(b)

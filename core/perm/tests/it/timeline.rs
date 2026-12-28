@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 fn keys(n: u8) -> ActorKeys {
-    ActorKeys::new([n; 32], [n; KEM_KEY_LEN])
+    ActorKeys::new([n; osis_base::SIGN_KEY_LEN], [n; KEM_KEY_LEN])
 }
 
 /// A held set: records and role commits, each commit along the empty path.

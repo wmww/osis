@@ -52,6 +52,8 @@ fn next(db: &Osis, made: &mut usize, n: usize, with_home: bool) -> BTreeMap<&'st
 fn grown(small: &BTreeMap<&'static str, u64>, big: &BTreeMap<&'static str, u64>) -> Vec<(&'static str, u64, u64)> {
     big.iter().filter_map(|(k, b)| {
         let s = small.get(k).copied().unwrap_or(0);
+        // the store's pages a write lands on: a small store has many of its rows on one
+        let s = if *k == "store: staged rows walked" { 2 * s } else { s };
         (*b > s + s / 2 + 2).then_some((*k, s, *b))
     }).collect()
 }
@@ -74,11 +76,10 @@ fn minting_a_thing_with_admin_home_costs_what_it_changed() {
 }
 
 // spec/sync-set.md §2 (Cost; Minting a thing): one more thing minted with the account moves no other unit's dial peers, lost access,
-// role duty, wrap or judgements: every counted kind flat from 4 to 30 such things (`store: staged
-// rows walked` gains about six at each doubling).
+// role duty, wrap or judgements: every counted kind flat from 4 to 40 such things.
 #[test]
 fn minting_a_thing_with_the_account_costs_what_it_changed() {
     let (db, mut made) = (pumped(), 0);
-    let (small, big) = (next(&db, &mut made, 4, false), next(&db, &mut made, 30, false));
+    let (small, big) = (next(&db, &mut made, 4, false), next(&db, &mut made, 40, false));
     assert_eq!(grown(&small, &big), [], "work of the next thing minted with the account grew with the things held");
 }

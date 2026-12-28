@@ -17,7 +17,7 @@ fn big_ak() -> Ak {
 /// 256 KiB of seeded bytes: a value chunked into a tree of several chunks.
 fn big(seed: u64) -> Vec<u8> {
     let mut v = vec![0u8; 256 << 10];
-    osis_crypto::RngCore::fill_bytes(&mut osis_crypto::SeededRng::from_u64(seed), &mut v);
+    osis_crypto::Rng::fill_bytes(&mut osis_crypto::SeededRng::from_u64(seed), &mut v);
     v
 }
 
@@ -135,7 +135,7 @@ fn a_reused_chunk_a_purger_deleted_is_repaired() {
 fn edit_costs(kib: usize) -> (u64, u64, usize, usize) {
     let (mut w, t, _) = three(Gives::Reads);
     let mut v = vec![0u8; kib << 10];
-    osis_crypto::RngCore::fill_bytes(&mut osis_crypto::SeededRng::from_u64(5), &mut v);
+    osis_crypto::Rng::fill_bytes(&mut osis_crypto::SeededRng::from_u64(5), &mut v);
     write_big(&mut w, 0, t, v.clone());
     w.run();
     let before = live(&mut w, 0, &t);
@@ -243,7 +243,7 @@ fn a_blob_framed_under_another_prefix_is_dropped_once_its_lists_resolve() {
     let framed = osis_blob::blob_id(&bytes);
     let wrap = osis_sync::types::Wrap::Sealed(osis_crypto::wrap(&secret, &framed, &key, order).unwrap());
     let w0 = e.signs_as(&t).expect("a writer");
-    let stamp = osis_blob::Stamp::sign(&w0.key, w0.by, &s.name(), &framed, &wrap);
+    let stamp = osis_blob::Stamp::sign(&w0.key, w0.by, &s.name(), &framed, &wrap, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
     let entry = osis_sync::types::Entry { blob: framed, wrap, stamp: Some(stamp), own: false, class: osis_blob::Class::Durable, expires: None };
     w.flush();
     w.store(0).clone().log(&s, entry, Some(bytes)).unwrap();
@@ -257,7 +257,7 @@ fn a_blob_framed_under_another_prefix_is_dropped_once_its_lists_resolve() {
 /// `t` moves S's read secrets after node 0 wrote a large value of `kib` KiB, and its pieces.
 fn reopened_by_a_rotation(w: &mut World, t: Tid, kib: usize) -> (u64, usize) {
     let mut v = vec![0u8; kib << 10];
-    osis_crypto::RngCore::fill_bytes(&mut osis_crypto::SeededRng::from_u64(kib as u64), &mut v);
+    osis_crypto::Rng::fill_bytes(&mut osis_crypto::SeededRng::from_u64(kib as u64), &mut v);
     write_big(w, 0, t, v.clone());
     w.run();
     assert_eq!(read_big(w, 2, &t), Some(Value::Bytes(v)), "read whole at node 2");

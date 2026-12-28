@@ -44,7 +44,7 @@ Check a new arrangement against these.
 - A new node cannot stop short of old messages (issues/partial-history-fetch.md). Closed apps are not woken (issues/push-wake-ups.md).
 
 ## Costs
-- A message is about 0.5 KB sent and 1.2 KB stored at every node, for good.
+- A message is about 4 KB sent and stored at every node, for good, nearly all of it signature (notes/thing-cost.md).
 - **A kick** sends 2.9 KB per remaining participant, plus 34 B per message the revoked one ever sent (issues/revoke-list-cost.md).
 - Opening reads every commit (issues/long-aspect-cost.md).
 

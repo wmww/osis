@@ -8,7 +8,7 @@ use crate::lists::{BlobSink, write_list};
 use crate::Error;
 use osis_base::format::{CHUNK_THRESHOLD, MAX_BLOB, MAX_LIST_BYTES};
 use osis_base::{Ak, BlobId, CommitId, KeyActorId, Tid, Ts};
-use osis_crypto::{CryptoRngCore, Secret32, SigningSecret, delta_hash};
+use osis_crypto::{CryptoRng, Secret32, SigningSecret, delta_hash};
 use osis_schema::PurgeBy;
 use crate::path::{Path, Paths, Split};
 use std::collections::BTreeMap;
@@ -107,7 +107,7 @@ impl CommitBuilder {
     /// Builds the header (lists above `CHUNK_THRESHOLD` go by link through `sink`), signs it,
     /// and checks the result against every header rule and that the commit fits one blob.
     /// `dedup` gives each thing's dedup secret.
-    pub fn build(mut self, key: &SigningSecret, dedup: &dyn Fn(&Tid) -> Option<Secret32>, sink: &mut dyn BlobSink, rng: &mut dyn CryptoRngCore) -> Result<Built, Error> {
+    pub fn build(mut self, key: &SigningSecret, dedup: &dyn Fn(&Tid) -> Option<Secret32>, sink: &mut dyn BlobSink, rng: &mut dyn CryptoRng) -> Result<Built, Error> {
         let kind = self.kind;
         let blind = osis_crypto::aead::draw(rng);
 
@@ -223,7 +223,7 @@ impl CommitBuilder {
         }
 
         let id = header.id();
-        let sigs = Sigs::signed(&id, key);
+        let sigs = Sigs::signed(&id, key, rng)?;
         let parts = deltas.into_iter().enumerate().map(|(ai, delta)| Part { ai, delta }).collect();
         let commit = CommitBlob { header, sigs, parts, keys: path_keys };
         commit.check_paths().map_err(build_err)?;
@@ -233,9 +233,9 @@ impl CommitBuilder {
             return Err(Error::Build(COMMIT_PAST_BLOB));
         }
         // the writer checks its own signature once before anything leaves it (outside the counted
-        // costs): a signing bug or a fault in signing fails here, and a faulty Ed25519 signature
-        // is never published (it can leak the key)
-        let signed = osis_base::costs::paused(|| crate::verify_signature(&id, &commit.sigs, &key.verifying_key()).ok());
+        // costs): a signing bug or a fault in signing fails here, and a faulty signature is
+        // never published (it can leak the key)
+        let signed = osis_base::costs::paused(|| crate::verify_signature(&id, &commit.sigs, key.verifying_key()).ok());
         let Some(signed) = signed else { return Err(Error::Build("a commit signature that does not verify")) };
         Ok(Built { commit, list_blobs, signed })
     }

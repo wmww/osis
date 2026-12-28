@@ -27,7 +27,7 @@ use crate::Error;
 use imbl::{OrdMap, OrdSet};
 use osis_base::BlobId;
 use osis_crypto::aead::{self, NONCE_LEN, TAG_LEN};
-use osis_crypto::{CryptoRngCore, Secret32, Zeroizing, padme};
+use osis_crypto::{CryptoRng, Secret32, Zeroizing, padme};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -194,7 +194,7 @@ fn padded_len(row: &[u8], len: usize) -> usize {
 }
 
 /// `nonce || AEAD(key, AD row, plaintext || 0x80 || zeros)` up to `padded_len`.
-fn seal(key: &Secret32, row: &[u8], plaintext: &[u8], rng: &mut dyn CryptoRngCore) -> Result<Vec<u8>, Error> {
+fn seal(key: &Secret32, row: &[u8], plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
     let len = NONCE_LEN + padded_len(row, plaintext.len());
     // `nonce || padded plaintext`, sealed in place: once sealed it holds no plaintext, so unlike
     // a padded copy it needs no wipe (`Zeroizing` byte by byte was half of a seal's work)
@@ -771,7 +771,7 @@ impl Pager {
     /// record as of any landing that erases. So a file with a pointer row `r` had a root, and one
     /// with neither holds nobody's data: it is empty, or its making was cut short, and is made
     /// again. Refuses any other, writing nothing.
-    pub fn create<const N: usize>(mut backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, rng: &mut dyn CryptoRngCore) -> Result<[Pager; N], Error> {
+    pub fn create<const N: usize>(mut backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, rng: &mut dyn CryptoRng) -> Result<[Pager; N], Error> {
         cfg.validate()?;
         if root.load().map_err(Error::Root)?.is_some() {
             return Err(Error::Exists);
@@ -1010,7 +1010,7 @@ impl Pager {
     }
 
     /// Writes table page `page` as unit `slot` (`txn_write` of its bytes, encoded when needed).
-    pub fn txn_put_page(&mut self, d: &mut Dirty, slot: u64, page: Page, shred: bool, rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
+    pub fn txn_put_page(&mut self, d: &mut Dirty, slot: u64, page: Page, shred: bool, rng: &mut dyn CryptoRng) -> Result<(), Error> {
         self.check()?;
         let shred = shred || d.units.get(&slot).is_some_and(DirtyUnit::shred);
         d.set_unit(slot, DirtyUnit::Page { len: page.size(), page: Arc::new(page), shred });
@@ -1065,7 +1065,7 @@ impl Pager {
     }
 
     /// Writes unit `slot`. `shred`: the previous content must become unrecoverable at commit.
-    pub fn txn_write(&mut self, d: &mut Dirty, slot: u64, data: Vec<u8>, shred: bool, rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
+    pub fn txn_write(&mut self, d: &mut Dirty, slot: u64, data: Vec<u8>, shred: bool, rng: &mut dyn CryptoRng) -> Result<(), Error> {
         self.check()?;
         let shred = shred || d.units.get(&slot).is_some_and(DirtyUnit::shred);
         d.set_unit(slot, DirtyUnit::Plain { data: Arc::new(data), shred });
@@ -1078,7 +1078,7 @@ impl Pager {
         d.set_unit(slot, DirtyUnit::Deleted { shred });
     }
 
-    pub fn txn_put_blob(&mut self, d: &mut Dirty, id: BlobId, bytes: Vec<u8>, rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
+    pub fn txn_put_blob(&mut self, d: &mut Dirty, id: BlobId, bytes: Vec<u8>, rng: &mut dyn CryptoRng) -> Result<(), Error> {
         self.check()?;
         d.plain_bytes = d.plain_bytes.saturating_add(bytes.len());
         d.set_blob(id, Some(bytes));
@@ -1092,7 +1092,7 @@ impl Pager {
     /// Spills when the unspilled bytes passed `spill_bytes`, where a rollback could still take the
     /// spill back whole: no savepoint is open (one's release spills what waited), nor is anything
     /// staged under the transaction (its commit spills, `stage`).
-    pub fn spill_if_due(&mut self, d: &mut Dirty, rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
+    pub fn spill_if_due(&mut self, d: &mut Dirty, rng: &mut dyn CryptoRng) -> Result<(), Error> {
         if d.plain_bytes > self.cfg.spill_bytes && d.open == 0 && self.staged.is_none() {
             self.spill(d, rng)?;
         }
@@ -1118,7 +1118,7 @@ impl Pager {
     }
 
     /// Writes plain units and blobs early, under a journal record.
-    fn spill(&mut self, d: &mut Dirty, rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
+    fn spill(&mut self, d: &mut Dirty, rng: &mut dyn CryptoRng) -> Result<(), Error> {
         let file = self.file()?.clone();
         let ver = file.ver(d);
         let mut batch = WriteBatch::new();
@@ -1156,7 +1156,7 @@ impl Pager {
 
     /// Commits a transaction: staged (`stage`), and landed at once unless the file
     /// stages (`Store::stage`).
-    pub fn commit(&mut self, d: Dirty, rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
+    pub fn commit(&mut self, d: Dirty, rng: &mut dyn CryptoRng) -> Result<(), Error> {
         self.stage(d, rng)?;
         match self.file()?.staging() {
             true => Ok(()),
@@ -1166,7 +1166,7 @@ impl Pager {
 
     /// Takes a transaction's changes as the part's: the next transaction and every view starts
     /// from them.
-    fn stage(&mut self, mut d: Dirty, rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
+    fn stage(&mut self, mut d: Dirty, rng: &mut dyn CryptoRng) -> Result<(), Error> {
         self.check()?;
         let was = self.staged.as_ref().map_or((0, self.meta), |s| (s.changes, s.meta));
         if (d.changes, d.meta) == was {
@@ -1188,7 +1188,7 @@ impl Pager {
     /// its outcome as `open` would: `Ok` if it landed (a rotation whose root record was stored
     /// did), else its error. If a backend sync failed, or reading the outcome fails, the outcome
     /// is unknown: `Unknown`.
-    pub fn land(parts: &mut [&mut Pager], rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
+    pub fn land(parts: &mut [&mut Pager], rng: &mut dyn CryptoRng) -> Result<(), Error> {
         let Some(file) = parts.first().map(|p| p.file().cloned()).transpose()? else { return Ok(()) };
         file.check()?;
         let mut staged: Vec<(&mut Pager, Dirty)> = Vec::new();
@@ -1220,7 +1220,7 @@ impl Pager {
         }
     }
 
-    fn land_inner(file: &File, staged: Vec<(&mut Pager, Dirty)>, ver: u64, rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
+    fn land_inner(file: &File, staged: Vec<(&mut Pager, Dirty)>, ver: u64, rng: &mut dyn CryptoRng) -> Result<(), Error> {
         let mut batch = WriteBatch::new();
         let mut j = Journal::default();
         let mut sealed = Vec::new();
@@ -1298,7 +1298,7 @@ impl Pager {
 
     /// Seals what `d` changed, up its paths to the part's new top node: the rows and blobs to
     /// write go to `batch`, each noted in `j` beside those they supersede.
-    fn seal_changes(&mut self, d: Dirty, batch: &mut WriteBatch, j: &mut Journal, rng: &mut dyn CryptoRngCore) -> Result<Sealed, Error> {
+    fn seal_changes(&mut self, d: Dirty, batch: &mut WriteBatch, j: &mut Journal, rng: &mut dyn CryptoRng) -> Result<Sealed, Error> {
         let part = self.part;
         let ver = d.ver.ok_or(Error::Corrupt("landing with no version"))?;
         let arity = self.arity();

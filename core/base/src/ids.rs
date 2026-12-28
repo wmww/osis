@@ -70,18 +70,23 @@ impl std::str::FromStr for Tid {
 /// are sealed to it with. A value, no thing: no tid, aspects or grants.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ActorKeys {
-    /// Its Ed25519 key.
-    pub sign: [u8; 32],
+    /// Its ML-DSA-65 key, `SIGN_KEY_LEN` bytes.
+    sign: Arc<[u8]>,
     /// Its hybrid KEM key, `KEM_KEY_LEN` bytes.
     kem: Arc<[u8]>,
 }
 
+/// Bytes of a `signing_key`, ML-DSA-65 (spec/wire.md §3).
+pub const SIGN_KEY_LEN: usize = 1952;
 /// Bytes of a `kem_key`, X25519 then ML-KEM-768 (spec/wire.md §3).
 pub const KEM_KEY_LEN: usize = 1216;
 
 impl ActorKeys {
-    pub fn new(sign: [u8; 32], kem: [u8; KEM_KEY_LEN]) -> ActorKeys {
-        ActorKeys { sign, kem: Arc::new(kem) }
+    pub fn new(sign: [u8; SIGN_KEY_LEN], kem: [u8; KEM_KEY_LEN]) -> ActorKeys {
+        ActorKeys { sign: Arc::new(sign), kem: Arc::new(kem) }
+    }
+    pub fn sign(&self) -> &[u8] {
+        &self.sign
     }
     pub fn kem(&self) -> &[u8] {
         &self.kem
@@ -106,8 +111,8 @@ impl ActorKeys {
             _ => None,
         };
         let (sign, kem) = (case_1(0)?, case_1(1)?);
-        (m.len() == 2 && kem.len() == KEM_KEY_LEN).then_some(())?;
-        Some(ActorKeys { sign: sign.try_into().ok()?, kem: kem.into() })
+        (m.len() == 2 && sign.len() == SIGN_KEY_LEN && kem.len() == KEM_KEY_LEN).then_some(())?;
+        Some(ActorKeys { sign: sign.into(), kem: kem.into() })
     }
 }
 
@@ -734,7 +739,7 @@ mod tests {
             CreationRecord::from_value(&Value::Map(m))
         };
         assert!(with(&|m| { m.insert(Value::Int(REC_LINK), Value::Bool(true)); }).is_none());
-        let keys = ActorKeys::new([9; 32], [8; KEM_KEY_LEN]);
+        let keys = ActorKeys::new([9; SIGN_KEY_LEN], [8; KEM_KEY_LEN]);
         let k = CreationRecord::with_key(keys.clone(), [1; 32]);
         assert!(with(&|m| { m.remove(&Value::Int(REC_ADMIN)); m.insert(Value::Int(REC_KEY), keys.to_value()); }).is_none(), "link beside a key actor");
         // `expires`: field 5, a uint beside admin only, in the tid
@@ -753,7 +758,7 @@ mod tests {
         assert!(field(&r, Value::Int(-1)).is_none(), "negative expires");
         assert_eq!(field(&r, Value::Int(0)).and_then(|c| c.expires()), Some(0));
         assert!(field(&r, Value::Bool(true)).is_none(), "expires no uint");
-        let kb = hex(&format!("a2 01 a2 00 d90651 82 01 5820{} 01 d90651 82 01 5904c0{} 02 5820{}", "09".repeat(32), "08".repeat(KEM_KEY_LEN), "01".repeat(32)));
+        let kb = hex(&format!("a2 01 a2 00 d90651 82 01 5907a0{} 01 d90651 82 01 5904c0{} 02 5820{}", "09".repeat(SIGN_KEY_LEN), "08".repeat(KEM_KEY_LEN), "01".repeat(32)));
         for (rec, bytes) in [(r, rb), (k, kb)] {
             assert_eq!(encode(&rec.to_value()), bytes);
             assert_eq!(rec.tid().as_bytes()[..], blake3::hash(&bytes).as_bytes()[..24]);
@@ -772,7 +777,7 @@ mod tests {
         let Value::Map(m) = r.to_value() else { unreachable!() };
         let one = |alg, len| Value::Enum(alg, Some(Box::new(Value::Bytes(vec![9; len]))));
         let key = |a: (u64, usize), b: (u64, usize)| Value::Map([(Value::Int(0), one(a.0, a.1)), (Value::Int(1), one(b.0, b.1))].into_iter().collect());
-        let (sign, kem) = ((1, 32), (1, KEM_KEY_LEN));
+        let (sign, kem) = ((1, SIGN_KEY_LEN), (1, KEM_KEY_LEN));
         let with = |f: &dyn Fn(&mut crate::ValueMap)| {
             let mut m = m.clone();
             f(&mut m);
@@ -782,7 +787,7 @@ mod tests {
         assert_eq!(with(&|m| { m.remove(&Value::Int(0)); }), None); // neither
         assert_eq!(with(&|m| { m.insert(Value::Int(2), Value::Bytes(vec![1; 31])); }), None);
         assert_eq!(with(&|m| { m.insert(Value::Int(3), Value::Int(0)); }), None);
-        for (a, b) in [((1, 31), kem), ((1, 33), kem), ((2, 32), kem), (sign, (1, KEM_KEY_LEN - 1)), (sign, (2, KEM_KEY_LEN))] {
+        for (a, b) in [((1, SIGN_KEY_LEN - 1), kem), ((1, SIGN_KEY_LEN + 1), kem), ((2, SIGN_KEY_LEN), kem), (sign, (1, KEM_KEY_LEN - 1)), (sign, (2, KEM_KEY_LEN))] {
             assert_eq!(with(&|m| { m.remove(&Value::Int(0)); m.insert(Value::Int(1), key(a, b)); }), None, "{a:?} {b:?}");
         }
         assert!(with(&|m| { m.remove(&Value::Int(0)); m.insert(Value::Int(1), key(sign, kem)); }).is_some());

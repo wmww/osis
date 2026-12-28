@@ -76,7 +76,7 @@ fn a_store_takes_content_and_deletes_of_writers_alone() {
     let writer = signs_as(1).expect("a writer through A");
     let secret = |i: usize| w.nodes[i].engine.identity().actor().sign().clone();
     let (b, wrap) = (osis_base::BlobId([7; 32]), Wrap::Sealed([1; osis_crypto::WRAP_LEN]));
-    let takes = |by: &Along, key: &osis_crypto::SigningSecret| store.stamp_taken(&u, &b, &wrap, &Stamp::sign(key, std::sync::Arc::new(by.clone()), &u.name(), &b, &wrap));
+    let takes = |by: &Along, key: &osis_crypto::SigningSecret| store.stamp_taken(&u, &b, &wrap, &Stamp::sign(key, std::sync::Arc::new(by.clone()), &u.name(), &b, &wrap, &mut osis_crypto::SeededRng::from_u64(0)).unwrap());
     assert!(takes(&writer.by, &writer.key) && store.deletes(&t, &writer.by, Some(&writer.by)));
     for i in [2, 3, 4] {
         assert!(signs_as(i).is_none(), "node {i} signs nothing itself");
@@ -87,7 +87,7 @@ fn a_store_takes_content_and_deletes_of_writers_alone() {
         }
         assert!(!takes(&writer.by, &secret(i)), "node {i} signs in the writer's name");
     }
-    let good = Stamp::sign(&writer.key, writer.by.clone(), &u.name(), &b, &wrap);
+    let good = Stamp::sign(&writer.key, writer.by.clone(), &u.name(), &b, &wrap, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
     assert!(!store.stamp_taken(&u, &osis_base::BlobId([8; 32]), &wrap, &good), "another entry");
     assert!(!store.stamp_taken(&u, &b, &Wrap::Sealed([2; osis_crypto::WRAP_LEN]), &good), "another wrap");
     assert!(!store.stamp_taken(&osis_blob::Unit::thing(t), &b, &wrap, &good), "another unit");

@@ -83,8 +83,8 @@ fn one_path_reads_each_things_own() {
 fn author_and_path_are_signed() {
     for b in [content(1), split(2)] {
         let c = built(b);
-        let k = key().verifying_key();
-        verify_signature(&c.id(), &c.sigs, &k).unwrap();
+        let k = key();
+        verify_signature(&c.id(), &c.sigs, k.verifying_key()).unwrap();
         let flips: [&dyn Fn(&mut Header); 5] = [
             &|h| h.author = t(77),
             &|h| h.path = Paths::One(Path::default()),
@@ -96,7 +96,7 @@ fn author_and_path_are_signed() {
             let mut h = c.header.clone();
             flip(&mut h);
             assert_ne!(h.id(), c.id());
-            assert!(verify_signature(&h.id(), &c.sigs, &k).is_err());
+            assert!(verify_signature(&h.id(), &c.sigs, k.verifying_key()).is_err());
         }
     }
 }
@@ -174,7 +174,7 @@ fn an_entry_accepts_only_the_key_it_commits_to() {
     if let Paths::Split(s) = &mut f.header.path {
         s.entries[i] = [key_commitment(&k1).to_vec(), Split::seal(&k2, &c.header.blind, &[t(9), t(2)], 0).unwrap()[COMMITMENT_LEN..].to_vec()].concat();
     }
-    f.sigs = Sigs::signed(&f.id(), &key());
+    f.sigs = Sigs::signed(&f.id(), &key(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
     assert_eq!(f.header.open_path(i, &k2), None, "k2 is no key of the entry");
     assert_eq!(f.header.open_path(i, &k1), Some(ThingPath::Bad), "its committed key opens nothing");
     let id = f.id();

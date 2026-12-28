@@ -7,16 +7,16 @@
 //! each ciphertext (`opener`), for the forensic attack.
 
 use crate::Error;
-use chacha20poly1305::aead::{Aead, AeadInPlace, KeyInit, Payload};
+use chacha20poly1305::aead::{Aead, AeadInOut, KeyInit, Payload};
 use chacha20poly1305::XChaCha20Poly1305;
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 
 pub const TAG_LEN: usize = 16;
 pub const NONCE_LEN: usize = 24;
 pub(crate) const ZERO_NONCE: [u8; NONCE_LEN] = [0; NONCE_LEN];
 
 /// A random value that makes a key or nonce a fresh one.
-pub fn draw<const N: usize>(rng: &mut dyn CryptoRngCore) -> [u8; N] {
+pub fn draw<const N: usize>(rng: &mut dyn CryptoRng) -> [u8; N] {
     let mut b = [0; N];
     rng.fill_bytes(&mut b);
     ledger::drew(&b);
@@ -40,10 +40,10 @@ pub(crate) fn seal(key: &[u8; 32], nonce: &[u8; NONCE_LEN], ad: &[u8], plaintext
 /// Seals `buf` after its first `NONCE_LEN` bytes, which become a random nonce, and adds the tag:
 /// `nonce || ciphertext || tag`. A buffer built to hold a plaintext then holds none, so it needs no
 /// wipe; on an error it still does.
-pub fn seal_drawn(key: &[u8; 32], ad: &[u8], buf: &mut Vec<u8>, rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
+pub fn seal_drawn(key: &[u8; 32], ad: &[u8], buf: &mut Vec<u8>, rng: &mut dyn CryptoRng) -> Result<(), Error> {
     let (nonce, text) = buf.split_first_chunk_mut::<NONCE_LEN>().ok_or(Error::Malformed("no room for a nonce"))?;
     rng.fill_bytes(nonce);
-    let tag = XChaCha20Poly1305::new(key.into()).encrypt_in_place_detached((&*nonce).into(), ad, text).map_err(|_| Error::TooLarge)?;
+    let tag = XChaCha20Poly1305::new(key.into()).encrypt_inout_detached((&*nonce).into(), ad, text.into()).map_err(|_| Error::TooLarge)?;
     buf.extend_from_slice(&tag);
     ledger::opens(buf, Opener { key: *key, secret: None, wraps: None });
     Ok(())

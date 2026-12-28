@@ -31,6 +31,9 @@ impl Dev {
     }
 }
 
+/// What an entry's stamp adds to what it counts toward a cap.
+const SIG: u64 = osis_crypto::SIGNATURE_LEN as u64;
+
 fn caps(policy: &[(&str, u64)]) -> osis_engine::sync::Caps {
     osis_engine::sync::Caps { policy: policy.iter().map(|(k, v)| (k.to_string(), *v)).collect(), ..Default::default() }
 }
@@ -81,14 +84,14 @@ fn writer(n: u8) -> (Along, KeyActor) {
 fn entry(s: &Unit, b: BlobId, role: bool) -> Entry {
     let (by, key) = writer(1);
     let wrap = if role { Wrap::Open([1; OPEN_WRAP_LEN]) } else { wrap(1) };
-    let stamp = (!role).then(|| Stamp::sign(key.sign(), by.into(), &s.name(), &b, &wrap));
+    let stamp = (!role).then(|| Stamp::sign(key.sign(), by.into(), &s.name(), &b, &wrap, &mut osis_crypto::SeededRng::from_u64(0)).unwrap());
     Entry { blob: b, wrap, stamp, own: false, class: Class::Durable, expires: None }
 }
 
 /// Writer 1's delete of `b`.
 fn del(s: &Unit, b: BlobId, salt: Option<[u8; 16]>) -> DeleteItem {
     let (by, key) = writer(1);
-    DeleteItem::sign(key.sign(), by, &s.name(), &[0; 32], b, salt)
+    DeleteItem::sign(key.sign(), by, &s.name(), &[0; 32], b, salt, &mut osis_crypto::SeededRng::from_u64(0)).unwrap()
 }
 
 /// The store's answer to `items`, each taken by its caller's judgement.
@@ -204,7 +207,7 @@ fn a_total_refusal_ends_as_room_for_it_frees() {
     }
     let (b, x) = blob(300, Class::Durable, None);
     let used = st.usage(&s).unwrap().0.bytes;
-    st.set_caps(&caps(&[("total_bytes", used + x.len() as u64)]));
+    st.set_caps(&caps(&[("total_bytes", used + x.len() as u64 + SIG)]));
     assert_eq!(st.take(&s, &entry(&s, b, false), x.clone()).unwrap(), Code::STORAGE_CAP);
     assert!(st.waits_room(&s));
     let judged = || osis_base::costs::take().into_iter().filter(|(n, ..)| *n == "store: room judged").map(|(.., c)| c).sum::<u64>();
@@ -242,7 +245,7 @@ fn a_total_counts_give_way_as_room() {
     let (b, x) = blob(300, Class::Durable, None);
     let used = st.usage(&s).unwrap().0.bytes + st.usage(&o).unwrap().0.bytes;
     let caps = |total: u64, memory: u64| caps(&[("total_bytes", total), ("memory_total", memory)]);
-    st.set_caps(&caps(used + x.len() as u64, 1000));
+    st.set_caps(&caps(used + x.len() as u64 + SIG, 1000 + SIG));
     assert_eq!(st.take(&s, &entry(&s, b, false), x.clone()).unwrap(), Code::STORAGE_CAP);
     st.settle_at(Time(TOMBSTONE_LIFETIME_MS + 1)).unwrap();
     let (ob, ox) = blob(150, Class::Durable, None);
@@ -260,7 +263,7 @@ fn a_total_counts_give_way_as_room() {
     assert_eq!(st.take(&s, &big, bx.clone()).unwrap(), Code::STORAGE_CAP, "larger than the memory total");
     let (_, small, sx) = eph(&o, 400);
     assert_eq!(st.take(&o, &small, sx).unwrap(), Code::OK);
-    st.set_caps(&caps(u64::MAX, bx.len() as u64 + 300));
+    st.set_caps(&caps(u64::MAX, bx.len() as u64 + 300 + SIG));
     assert_eq!(st.room_grew().unwrap(), vec![s], "o's memory gives way: room for S's");
     assert_eq!(st.take(&s, &big, bx).unwrap(), Code::OK);
     assert!(st.entry(&o, &small.blob).unwrap().is_none(), "o gave way");
@@ -275,7 +278,7 @@ fn a_total_counts_give_way_as_room() {
     let o_fixed = st.usage(&o).unwrap().0.bytes;
     assert!(o_fixed >= 256, "o's tombstones");
     let su = st.usage(&s).unwrap().0;
-    st.set_caps(&caps(su.bytes - su.entry_bytes + o_fixed + x.len() as u64, u64::MAX));
+    st.set_caps(&caps(su.bytes - su.entry_bytes + o_fixed + x.len() as u64 + SIG, u64::MAX));
     assert_eq!(st.take(&s, &entry(&s, b, false), x.clone()).unwrap(), Code::STORAGE_CAP);
     assert!(st.room_grew().unwrap().is_empty());
     syncs(&mut st, &[(s, Holding::Kept), (o, Holding::Read)]);
@@ -561,7 +564,7 @@ fn caps_govern_kept_units_and_the_largest_gives_way() {
     syncs(&mut st, &[(s1, Holding::Kept), (s2, Holding::Kept), (r, Holding::Read)]);
     for _s in [&s1, &s2] {
     }
-    st.set_caps(&caps(&[("total_bytes", 12_000), ("memory_bytes", 1500)]));
+    st.set_caps(&caps(&[("total_bytes", 12_000 + 5 * SIG), ("memory_bytes", 1500 + SIG)]));
     let mut first = None;
     for i in 0..4 {
         let (b, x) = blob(2000 + i, Class::Durable, None);
@@ -574,7 +577,7 @@ fn caps_govern_kept_units_and_the_largest_gives_way() {
     assert!(st.entry(&s1, &first).unwrap().is_none(), "s1, using most, gave way: its oldest entry");
     assert!(st.tombstone(&s1, &first).unwrap().is_none(), "with no tombstone");
     // a read unit takes nothing from the room
-    let (rb, rx) = blob(9000, Class::Durable, None);
+    let (rb, rx) = blob(14_000, Class::Durable, None);
     let e = Entry { blob: rb, wrap: wrap(1), stamp: None, own: true, class: Class::Durable, expires: None };
     assert_eq!(st.log(&r, e, Some(rx)).unwrap(), Code::OK);
     assert_eq!(st.entries(&s1).unwrap().len(), 3);

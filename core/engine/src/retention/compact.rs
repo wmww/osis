@@ -26,11 +26,11 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const FACTOR: usize = 2;
 
 /// Bytes charged per held commit besides its parts (`part_weight`) when a node weighs the bodies
-/// it holds against their snapshot: about a peer's per-entry and log record overhead plus the
-/// commit header. Performance switch: 0 lets small writes pile up as entries whose overhead
+/// it holds against their snapshot: about a peer's per-entry and log record overhead, the
+/// commit header, and two signatures, its own and its stamp's. Performance switch: 0 lets small writes pile up as entries whose overhead
 /// dwarfs their bytes (a peer's cap fills with overhead the trigger never sees), infinity
 /// compacts at every write.
-pub const ENTRY_CHARGE: usize = 1024;
+pub const ENTRY_CHARGE: usize = 1024 + 2 * osis_crypto::SIGNATURE_LEN;
 
 /// The trigger's state per aspect, in memory. An aspect is weighed (its bodies read) only once
 /// what it may hold (`Est::held`: the cost found when last weighed plus every body counted

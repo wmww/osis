@@ -6,7 +6,7 @@ use crate::error::{Error, Result};
 use osis_base::{Ak, CommitId, Tid, Time};
 use osis_commit::CommitBlob;
 use osis_crdt::Fragment;
-use osis_crypto::CryptoRngCore;
+use osis_crypto::CryptoRng;
 use osis_store::{AspectUnit, Shred, Transaction};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -17,7 +17,7 @@ pub struct Tx<'a> {
     /// Blob ciphertexts, in the node's one store (`blobs::Cipher`).
     pub blobs: blobs::Cipher<'a>,
     pub core: &'a mut Core,
-    pub rng: &'a mut dyn CryptoRngCore,
+    pub rng: &'a mut dyn CryptoRng,
     /// What a bounded read may still hold of the states it loads (`Engine::get_within`,
     /// `pages::charge`); `None` otherwise.
     pub(crate) bound: pages::Bound,

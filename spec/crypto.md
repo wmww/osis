@@ -7,11 +7,14 @@
 - **Readers**: a reader learns only what it may read. Sharing one thing reveals no value of another; the things one commit writes show each other's readers that they were written together.
 - **Nothing guessable**: nothing on the wire derives from plaintext that could be guessed. Nothing a node retains once it has dropped purged content lets anyone, a reader included, confirm a guess of it, however low its entropy.
 - **Grants**: who holds roles on a thing, and its key records, are under no key. An actor's are anyone's who knows its tid. Any other thing's are readable by every node that holds them: honest nodes hand them only to parties the grants name (spec/sync-opens.md §3), and the transport hides them on the way.
-- **Secrets travel sealed**: no secret passes where a node without the keys meant to open it could read it. Secrets resist a future quantum attacker; signatures need not.
+- **Secrets travel sealed**: no secret passes where a node without the keys meant to open it could read it. Secrets and signatures resist a quantum attacker.
 - **Deleted stays deleted**: where the platform offers erasable key storage, a node that deleted honestly and is compromised later yields nothing of what it deleted; elsewhere, deleted data is unrecoverable through the platform's own storage. Purged content leaves another unit's stores once a writer of that unit's thing syncs with them (spec/history.md, Prompt).
 
 ## 1. Suite 1 primitives
-- **Signature**: Ed25519 (RFC 8032) with strict verification: reject non-canonical encodings and small-order points (as ed25519-dalek `verify_strict`), so a valid public key is the canonical encoding of a curve point not of small order. Batch and single verification MUST agree.
+- **Signature**: ML-DSA-65 (FIPS 204), pure (no pre-hash), with a context string (§2). A public key is 1952 bytes, any of which are a valid one, and a signature 3309.
+  - A private key is held as its 32-byte seed ξ (`ML-DSA.KeyGen_internal`).
+  - Signing is hedged: `rnd` is 32 fresh random bytes. So one digest may have several valid signatures, and nothing may rest on there being one.
+  - Verification is FIPS 204's whole, `sigDecode` included: a hint not in its one encoding or a response past its bound is refused.
 - **AEAD**: XChaCha20-Poly1305: 32-byte key, 24-byte nonce, 16-byte tag.
 - **Hash, KDF, MAC**: BLAKE3, for every hash osis computes itself. `kdf(purpose, secret, input) = keyed_hash(derive_key("osis v1 " + purpose, secret), input)`; BLAKE3 XOF output where more than 32 bytes are needed. A `kdf` written with two arguments has empty input.
 - **Sealing** to a public key: hybrid KEM X25519 + ML-KEM-768 (FIPS 203).
@@ -21,7 +24,7 @@
 - **Randomness**: OS CSPRNG.
 
 ## 2. Signatures
-Only key actors sign. Signed input is `domain || digest`: an ASCII domain string, then the 32-byte BLAKE3 digest of the signed canonical bytes. The domains, one per signed object:
+Only key actors sign. The message is a 32-byte digest, the BLAKE3 of the signed canonical bytes, and the FIPS 204 context is an ASCII domain string, one per signed object:
 
 | domain | digest |
 |---|---|
@@ -32,7 +35,7 @@ Only key actors sign. Signed input is `domain || digest`: an ASCII domain string
 
 ## 3. Derivations
 A tid as input is its 24 bytes.
-- **Key actor** (spec/permissions.md §1.1), from one random 32-byte seed: its Ed25519 key is the one with RFC 8032 seed `kdf("sign", seed)`, its KEM key pair comes from `kdf("kem", seed)`. Its **ID** is the hash of both public keys (spec/wire.md §3).
+- **Key actor** (spec/permissions.md §1.1), from one random 32-byte seed: its ML-DSA-65 key pair comes from ξ = `kdf("sign", seed)`, its KEM key pair comes from `kdf("kem", seed)`. Its **ID** is the hash of both public keys (spec/wire.md §3).
 - **Sealing key** of a read key k: the KEM key pair from `kdf("kem", kdf("actor kem", k))`.
 - **Derived key** (spec/keys.md §2) of thing D at base b, a key of its mint admin: `kdf("thing read", b, D's tid)`.
 - **Roles secret** of a read key k: `kdf("roles", k)`.

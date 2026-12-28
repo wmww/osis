@@ -5,7 +5,7 @@ use crate::aead::{self, ZERO_NONCE};
 use crate::kdf::{self, kdf};
 use crate::{Error, KemPublicKey, KemSecret, Secret32, open_sealed, seal};
 use osis_base::{Actor, KeyId, Limits, Tid, Value, decode, encode};
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use zeroize::Zeroizing;
 
 /// The case of a suite 1 `sealed` value (spec/wire.md §3).
@@ -44,7 +44,7 @@ impl SealSlot<'_> {
 
 /// Seals read key `secret` to every one of `to`, in the order of the slot's names: the last name's
 /// innermost, so that only all of them together open it (a joint seal). A `sealed` value.
-pub fn make_seal(slot: &SealSlot, to: &[&KemPublicKey], secret: &Secret32, rng: &mut dyn CryptoRngCore) -> Result<Value, Error> {
+pub fn make_seal(slot: &SealSlot, to: &[&KemPublicKey], secret: &Secret32, rng: &mut dyn CryptoRng) -> Result<Value, Error> {
     if slot.layers()? != to.len() {
         return Err(Error::Malformed("seal recipients"));
     }
@@ -117,7 +117,7 @@ fn history_ad(thing: &Tid, id: &KeyId) -> Vec<u8> {
 pub type Carried = ([u8; 32], Secret32);
 
 /// An entry at `key` (`id`) of `thing` holding `carried` in the order of the names beside it.
-pub fn seal_history(thing: &Tid, id: &KeyId, key: &Secret32, carried: &[Carried], rng: &mut dyn CryptoRngCore) -> Result<([u8; HISTORY_NONCE_LEN], Vec<u8>), Error> {
+pub fn seal_history(thing: &Tid, id: &KeyId, key: &Secret32, carried: &[Carried], rng: &mut dyn CryptoRng) -> Result<([u8; HISTORY_NONCE_LEN], Vec<u8>), Error> {
     let nonce = aead::draw(rng);
     let mut pt = Zeroizing::new(Vec::with_capacity(64 * carried.len()));
     for (rest, s) in carried {

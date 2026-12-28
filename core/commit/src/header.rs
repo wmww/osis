@@ -601,10 +601,10 @@ pub struct Signed([u8; 32]);
 
 impl Signed {
     pub(crate) fn of(id: &CommitId, sigs: &crate::Sigs, key: &VerifyingKey) -> Signed {
-        let mut b = Vec::with_capacity(32 + 32 + 64);
+        let mut b = Vec::with_capacity(key.as_bytes().len() + 32 + sigs.signature.as_bytes().len());
         b.extend_from_slice(key.as_bytes());
         b.extend_from_slice(&id.0);
-        b.extend_from_slice(&sigs.signature.0);
+        b.extend_from_slice(sigs.signature.as_bytes());
         Signed(osis_base::hash::hash(&b))
     }
 

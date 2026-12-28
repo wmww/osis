@@ -23,7 +23,7 @@ pub mod trace;
 
 use lies::{Lie, Liar};
 use osis_base::{Clock, ManualClock, Tid, Time};
-use osis_crypto::{RngCore, SeededRng};
+use osis_crypto::{Rng, SeededRng};
 use osis_engine::Engine;
 use osis_proto::FrameDecoder;
 use osis_blob::{Address, Unit};

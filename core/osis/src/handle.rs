@@ -497,7 +497,7 @@ fn node_secret(e: &mut Engine, cfg: &Config, salt: u64) -> Result<osis_transport
 }
 
 /// A new dialable secret from `rng`, in place of any old one (first use, `rotate_peer_address`).
-pub(crate) fn new_node_secret(e: &mut Engine, rng: &mut dyn osis_crypto::RngCore) -> Result<osis_transport::StaticSecret> {
+pub(crate) fn new_node_secret(e: &mut Engine, rng: &mut dyn osis_crypto::Rng) -> Result<osis_transport::StaticSecret> {
     let mut b = [0u8; 32];
     rng.fill_bytes(&mut b);
     e.set_app_record(NODE_KEY, &b)?;

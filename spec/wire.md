@@ -8,7 +8,7 @@
 - Inside structures (not values): a tid is a 24-byte byte string, a commit ID, blob ID or hash a 32-byte byte string, a unit a 33-byte byte string (its name, §8), a time (wall ms) or `ts` an unsigned integer. A **value** (spec/data-model.md §4) embedded in a structure keeps its value encoding (tags included).
 - A role in a structure is a uint: 0 read, 1 write, 2 admin, 3 sync (ordered sync < read < write < admin). A key ID or a key actor's ID is a 32-byte byte string. An **actor** is a tid (a thing's, or the zero tid for the public) or a key actor's ID. A purge-by: 1 `admin`, 2 `author_or_admin`, 3 `writer`.
 - Signed digests: a signature's digest (spec/crypto.md §2) is BLAKE3 of the canonical bytes of the array the layout names.
-- Ed25519 keys and signatures in structures are raw (32 and 64 bytes) where a layout says `pk` or `sig`; where it says `signing_key` it holds the agility enum value (§3).
+- A signature in a structure (`sig`) is raw, 3309 bytes (spec/crypto.md §1): the case of the key that made it fixes its form.
 
 ## 2. Constants
 ### Fixed by the format version
@@ -63,7 +63,7 @@ Not format constants. A value marked recommended is advice.
 | `max_clients` | local policy, recommended 64: client sessions a node serves at once, all clients together (spec/sync-transport.md §6 Auth) |
 
 ## 3. Creation records and agility enums
-- Agility enums (spec/crypto.md §6) are values: `signing_key = enum { ed25519 1 (blob) }` (32 bytes), `kem_key = enum { x25519_mlkem768 1 (blob) }` (`pk_x || pk_m`, 1216 bytes), `sealed = enum { x25519_mlkem768 1 (blob) }` (`ct_x || ct_m || AEAD`). Each encodes as `1617([1, h'...'])`.
+- Agility enums (spec/crypto.md §6) are values: `signing_key = enum { ml_dsa_65 1 (blob) }` (1952 bytes), `kem_key = enum { x25519_mlkem768 1 (blob) }` (`pk_x || pk_m`, 1216 bytes), `sealed = enum { x25519_mlkem768 1 (blob) }` (`ct_x || ct_m || AEAD`). Each encodes as `1617([1, h'...'])`.
 - **Key actor** (spec/permissions.md §1.1): `actor_keys = struct { sign 0: signing_key, kem 1: kem_key }`. Its **ID** is BLAKE3 of that value's canonical bytes. Its text form is `osis://key-actor/` followed by the unpadded base64url of its raw signing key, then its raw KEM key.
 - A **creation record** (spec/data-model.md §1) is the value `creation = struct { admin 0: weak, key 1: actor_keys, nonce 2: blob, link 3: weak, expires 5: timestamp }`, its nonce 32 random bytes, of one of these forms:
   - `{0: admin, 2: nonce}`: a thing minted with admin (spec/permissions.md §1.3 Mint admin). It may also have field 3, the target, in a link's thing K (spec/links.md §1), and field 5, the thing's expiry (wall ms, at most 2^63 - 1, spec/history.md §11);
@@ -127,7 +127,7 @@ By position. A header breaking a rule given here is bad input, as is one with a 
 12. `flags`: uint, present only when nonzero, always last. Bit 0, own cover: its writer's own cover at a lowering (spec/validity.md §1.7 Own cover), only with `kind` 2 and no `ephemeral`. Other bits are reserved and MUST be zero.
 
 - **Inline or link**: `aspects`, `purge` and `list` are each inline iff their canonical encoding is at most `CHUNK_THRESHOLD` bytes. Otherwise the position holds a LINK value (`Opt(LINK)` for `list`) to a chunk tree (§6) of that encoding, of at most `MAX_LIST_BYTES`. Its content hashes are keyed by the header's **list key** `kdf("header list", dedup secret of the header's author, skeleton)`, the skeleton being the header's canonical bytes with each position that goes by link holding `[]`. A decoder rejects an inline list above the threshold and a link to one at or below it.
-- **Commit ID** = BLAKE3(canonical bytes of `Header`). The signature `sig` is by the key actor `author` names, under `"osis v1 commit"` over the commit ID, raw in that key's case's form (§1; the key's agility case fixes it).
+- **Commit ID** = BLAKE3(canonical bytes of `Header`). The signature `sig` is by the key actor `author` names, under `"osis v1 commit"` over the commit ID.
 
 ### Commit blobs
 A commit blob's plaintext is `CommitBlobPlaintext`: the header, its signature and the commit's deltas that end at one time (spec/sync-judgement.md §1 Bodies). Its class and expiry: §5.

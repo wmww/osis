@@ -4,6 +4,7 @@
 use super::{FixedRng, case, generated_header, s32};
 use crate::file::{Record, VecFile};
 use crate::hex;
+use std::convert::Infallible;
 use osis_commit::*;
 use osis_base::{Ak, CommitId, Tid, Ts, Value, Time};
 use osis_crdt::{AnyView, Delta, Frontiers, Snapshot, Source, Writer, create, encode_delta, encode_snapshot};
@@ -21,6 +22,8 @@ const AUTHOR: Tid = Tid::from_bytes([0x21; 24]);
 const LISTED: Tid = Tid::from_bytes([0x22; 24]);
 const THING: Tid = Tid::from_bytes([0x23; 24]);
 const BLIND: [u8; 16] = [0x34; 16];
+/// The signature's randomness (spec/crypto.md §1).
+const RND: [u8; 32] = [0x33; 32];
 /// The author's session nonce (spec/crdt.md §2.1).
 const NONCE: [u8; osis_crdt::SESSION_NONCE_LEN] = [0x28; osis_crdt::SESSION_NONCE_LEN];
 const SESSION: Form = Form::Session(NONCE);
@@ -55,24 +58,30 @@ fn grant(m: u8, role: u64) -> Value {
     Value::Map([(Value::Weak(Tid::from_bytes([m; 24])), grant)].into_iter().collect())
 }
 
+/// What `built` draws.
+fn built_with() -> Vec<u8> {
+    [&BLIND[..], &RND].concat()
+}
+
 fn built(b: CommitBuilder) -> CommitBlob {
     let key = SigningSecret::from_seed(&s32(0x35));
-    let c = b.build(&key, &dedup, &mut MemoryBlobs::default(), &mut FixedRng::new(&[&BLIND])).unwrap().commit;
-    verify_blob(&c, &key.verifying_key(), &dedup, None).unwrap();
+    let c = b.build(&key, &dedup, &mut MemoryBlobs::default(), &mut FixedRng::new(&[&built_with()])).unwrap().commit;
+    verify_blob(&c, key.verifying_key(), &dedup, None).unwrap();
     c
 }
 
-fn record(name: &str, spec: &str, c: &CommitBlob) -> Record {
+/// `randomness`: every byte its build drew, the blind first and the signature's last.
+fn record(name: &str, spec: &str, c: &CommitBlob, randomness: &[u8]) -> Record {
     let mut r = case(name, spec)
         .with("signing-seed", hex(s32(0x35).expose()))
         .with("dedup", hex(s32(0x30).expose()))
-        .with("blind", hex(&BLIND));
+        .with("randomness", hex(randomness));
     for p in &c.parts {
         r = r.with(&format!("delta-{}", p.ai), hex(&p.delta));
     }
     r.with("header", hex(&c.header.encode()))
         .with("commit-id", hex(&c.id().0))
-        .with("signature", hex(&c.sigs.signature.0))
+        .with("signature", hex(c.sigs.signature.as_bytes()))
         .with("blob", hex(&c.encode()))
 }
 
@@ -145,13 +154,13 @@ fn session_commit() -> CommitBlob {
 pub fn headers() -> VecFile {
     let mut cases = Vec::new();
     let c = content();
-    cases.push(record("minimal content commit", "spec/wire.md §4; spec/commits.md §1", &c));
-    cases.push(record("role commit", "spec/wire.md §4; spec/commits.md §2", &role_commit()));
-    cases.push(record("content snapshot", "spec/wire.md §4; spec/commits.md §2, spec/history.md §5", &snapshot()));
+    cases.push(record("minimal content commit", "spec/wire.md §4; spec/commits.md §1", &c, &built_with()));
+    cases.push(record("role commit", "spec/wire.md §4; spec/commits.md §2", &role_commit(), &built_with()));
+    cases.push(record("content snapshot", "spec/wire.md §4; spec/commits.md §2, spec/history.md §5", &snapshot(), &built_with()));
     let e = ephemeral(osis_commit::EphClass::Plain);
-    cases.push(record("ephemeral commit", "spec/wire.md §4; spec/commits.md §2", &e));
-    cases.push(record("relay-only commit", "spec/wire.md §4; spec/commits.md §2", &ephemeral(osis_commit::EphClass::Relay)));
-    cases.push(record("session-form ephemeral content commit", "spec/wire.md §4; spec/commits.md §2, §3", &session_commit()));
+    cases.push(record("ephemeral commit", "spec/wire.md §4; spec/commits.md §2", &e, &built_with()));
+    cases.push(record("relay-only commit", "spec/wire.md §4; spec/commits.md §2", &ephemeral(osis_commit::EphClass::Relay), &built_with()));
+    cases.push(record("session-form ephemeral content commit", "spec/wire.md §4; spec/commits.md §2, §3", &session_commit(), &built_with()));
     let mut purged = c.clone();
     purged.parts.clear();
     cases.push(case("header-only purge rewrite", "spec/wire.md §4; spec/history.md §8").with("blob", hex(&purged.encode())).with("commit-id", hex(&c.id().0)));
@@ -174,24 +183,22 @@ fn build_recorded(b: CommitBuilder, key: &SigningSecret, seed: u8, sink: &mut Me
 /// Records every byte drawn from a seeded rng.
 struct Recording(osis_crypto::SeededRng, Vec<u8>);
 
-impl osis_crypto::RngCore for Recording {
-    fn next_u32(&mut self) -> u32 {
+impl osis_crypto::TryRng for Recording {
+    type Error = Infallible;
+    fn try_next_u32(&mut self) -> Result<u32, Infallible> {
         unimplemented!("vectors draw bytes only")
     }
-    fn next_u64(&mut self) -> u64 {
+    fn try_next_u64(&mut self) -> Result<u64, Infallible> {
         unimplemented!("vectors draw bytes only")
     }
-    fn fill_bytes(&mut self, dest: &mut [u8]) {
-        self.0.fill_bytes(dest);
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), Infallible> {
+        self.0.try_fill_bytes(dest)?;
         self.1.extend_from_slice(dest);
-    }
-    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), osis_crypto::RngError> {
-        self.fill_bytes(dest);
         Ok(())
     }
 }
 
-impl osis_crypto::CryptoRng for Recording {}
+impl osis_crypto::TryCryptoRng for Recording {}
 
 /// The `purge.0` delta that carries a request on the thing.
 fn purge_delta(at: Ts) -> AspectWrite {
@@ -212,7 +219,7 @@ fn more_accepted() -> Vec<Record> {
     b.aspects.push(AspectWrite::new(THING, Ak::new("app:body.0").unwrap(), 2, 3, delta(Form::Commit, Kind::Content, at, 2, Value::Str("kept".into()), 6)));
     b.undoes = Some(CommitId([0x2c; 32]));
     let c = built(b);
-    out.push(record("commit form, one delta of two expiring, undoes", "spec/wire.md §4; spec/commits.md §3, spec/history.md §9, §14", &c));
+    out.push(record("commit form, one delta of two expiring, undoes", "spec/wire.md §4; spec/commits.md §3, spec/history.md §9, §14", &c, &built_with()));
     // purge request, with a creation
     let at = ts(1_700_000_005_000);
     let mut b = CommitBuilder::new(Kind::Content, at, AUTHOR, osis_commit::Path::through(LISTED), SESSION);
@@ -224,7 +231,7 @@ fn more_accepted() -> Vec<Record> {
         PurgeItem::Aspect { tid: THING, ak: Ak::new("app:body.0").unwrap() },
         PurgeItem::Commit { tid: THING, ak: Ak::new("app:title.0").unwrap(), ts: osis_base::Ts::from_u64(0x1234_0000).unwrap(), src: osis_crdt::Source::commit(CommitId([0x2d; 32])) },
     ];
-    out.push(record("purge request beside a creation", "spec/wire.md §4; spec/history.md §8", &built(b)));
+    out.push(record("purge request beside a creation", "spec/wire.md §4; spec/history.md §8", &built(b), &built_with()));
     // a fire replacing an earlier one, expiring, with a purge request naming it
     let at = ts(1_700_000_005_500);
     let mut b = CommitBuilder::new(Kind::Content, at, AUTHOR, osis_commit::Path::through(LISTED), SESSION);
@@ -235,7 +242,7 @@ fn more_accepted() -> Vec<Record> {
     b.aspects.push(a);
     b.aspects.push(purge_delta(at));
     b.purge = vec![PurgeItem::Commit { tid: THING, ak: Ak::new("app:msg~0").unwrap(), ts: osis_base::Ts::from_u64(0x1234_0000).unwrap(), src: osis_crdt::Source::commit(CommitId([0x2f; 32])) }];
-    out.push(record("signal fire replacing another, expiring, purging it", "spec/wire.md §4; spec/history.md §7, §8", &built(b)));
+    out.push(record("signal fire replacing another, expiring, purging it", "spec/wire.md §4; spec/history.md §7, §8", &built(b), &built_with()));
     // a role commit with a basis and a list
     let at = ts(1_700_000_006_000);
     let mut b = CommitBuilder::new(Kind::Role, at, AUTHOR, osis_commit::Path::default(), Form::Commit);
@@ -244,7 +251,7 @@ fn more_accepted() -> Vec<Record> {
     b.aspects.push(a);
     b.role = Some(RoleHead { basis: vec![CommitId([0x53; 32]), CommitId([0x54; 32])], supersedes: vec![], beside: vec![CommitId([0x55; 32])], retains: vec![] });
     b.list = Some(std::sync::Arc::from([CommitId([0x51; 32]), CommitId([0x52; 32])]));
-    out.push(record("role lowering with its basis and list", "spec/wire.md §4; spec/commits.md §2; spec/validity.md §1.7", &built(b)));
+    out.push(record("role lowering with its basis and list", "spec/wire.md §4; spec/commits.md §2; spec/validity.md §1.7", &built(b), &built_with()));
     // a linked aspect list (above CHUNK_THRESHOLD)
     let at = ts(1_700_000_007_000);
     let mut b = CommitBuilder::new(Kind::Content, at, AUTHOR, osis_commit::Path::through(LISTED), SESSION);
@@ -271,7 +278,7 @@ fn more_accepted() -> Vec<Record> {
         let (p, plain) = &sink.blobs[id];
         r = r.with(&format!("list-blob-{i}"), format!("{} {} {}", hex(&id.0), hex(&p.salt), hex(plain)));
     }
-    out.push(r.with("header", hex(&c.header.encode())).with("commit-id", hex(&c.id().0)).with("signature", hex(&c.sigs.signature.0)).with("blob", hex(&c.encode())));
+    out.push(r.with("header", hex(&c.header.encode())).with("commit-id", hex(&c.id().0)).with("signature", hex(c.sigs.signature.as_bytes())).with("blob", hex(&c.encode())));
     out
 }
 
@@ -298,14 +305,14 @@ fn several_things() -> Vec<Record> {
         }
         let (bl, randomness) = build_recorded(b, &key, 0x38, &mut MemoryBlobs::default());
         let c = bl.commit;
-        verify_blob(&c, &key.verifying_key(), &dedup, None).unwrap();
+        verify_blob(&c, key.verifying_key(), &dedup, None).unwrap();
         if !split {
             assert_eq!(c.header.path, osis_commit::Paths::One(osis_commit::Path::through(LISTED)));
-            out.push(record("several things: one path", "spec/wire.md §4 field 2", &c).with("randomness", hex(&randomness)));
+            out.push(record("several things: one path", "spec/wire.md §4 field 2", &c, &randomness));
             continue;
         }
         assert!(c.header.is_split());
-        let mut r = record("several things: split paths", "spec/wire.md §4 field 2, spec/crypto.md §4 Path entry", &c).with("randomness", hex(&randomness));
+        let mut r = record("several things: split paths", "spec/wire.md §4 field 2, spec/crypto.md §4 Path entry", &c, &randomness);
         for (i, (t, s, ..)) in roles.iter().enumerate() {
             assert_eq!(c.keys.get(&i), Some(&osis_commit::path_key(s, &c.header.blind, t)));
             r = r.with(&format!("roles-{i}"), hex(s.expose())).with(&format!("path-key-{i}"), hex(&c.keys[&i]));
@@ -315,7 +322,7 @@ fn several_things() -> Vec<Record> {
     let mut b = b;
     b.path = osis_commit::Path { purge: 1, things: vec![LISTED], direct: 0b10 };
     let (bl, randomness) = build_recorded(b, &key, 0x39, &mut MemoryBlobs::default());
-    verify_blob(&bl.commit, &key.verifying_key(), &dedup, None).unwrap();
-    out.push(record("several things: one path marking a hop direct", "spec/wire.md §4 field 2, marks", &bl.commit).with("randomness", hex(&randomness)));
+    verify_blob(&bl.commit, key.verifying_key(), &dedup, None).unwrap();
+    out.push(record("several things: one path marking a hop direct", "spec/wire.md §4 field 2, marks", &bl.commit, &randomness));
     out
 }

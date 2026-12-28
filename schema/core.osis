@@ -6,9 +6,9 @@ revision 1;
 // ---- Identity ----
 // What every thing has from the start: how it was created.
 
-/// A public signing key. ed25519: 32 bytes.
+/// A public signing key. ml_dsa_65: 1952 bytes.
 type signing_key = enum {
-    ed25519 1 (blob),
+    ml_dsa_65 1 (blob),
 };
 
 /// A public encryption key. x25519_mlkem768: the X25519 then the ML-KEM-768 public key, 1216 bytes.

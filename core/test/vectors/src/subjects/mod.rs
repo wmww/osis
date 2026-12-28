@@ -19,6 +19,7 @@ pub mod schema;
 pub mod tid;
 pub mod wrap;
 
+use std::convert::Infallible;
 use crate::file::VecFile;
 use crate::root;
 
@@ -76,26 +77,24 @@ impl FixedRng {
     }
 }
 
-impl osis_crypto::RngCore for FixedRng {
-    fn next_u32(&mut self) -> u32 {
+impl osis_crypto::TryRng for FixedRng {
+    type Error = Infallible;
+    fn try_next_u32(&mut self) -> Result<u32, Infallible> {
         unimplemented!("vectors draw bytes only")
     }
-    fn next_u64(&mut self) -> u64 {
+    fn try_next_u64(&mut self) -> Result<u64, Infallible> {
         unimplemented!("vectors draw bytes only")
     }
-    fn fill_bytes(&mut self, dest: &mut [u8]) {
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), Infallible> {
         assert!(self.0.len() >= dest.len(), "FixedRng exhausted");
         let rest = self.0.split_off(dest.len());
         dest.copy_from_slice(&self.0);
         self.0 = rest;
-    }
-    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), osis_crypto::RngError> {
-        self.fill_bytes(dest);
         Ok(())
     }
 }
 
-impl osis_crypto::CryptoRng for FixedRng {}
+impl osis_crypto::TryCryptoRng for FixedRng {}
 
 impl Drop for FixedRng {
     fn drop(&mut self) {

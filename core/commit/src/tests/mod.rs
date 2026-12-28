@@ -76,11 +76,11 @@ pub(crate) fn header_value(h: &Header) -> Value {
 fn sign_verify() {
     let h = sample_header();
     let k = SigningSecret::from_seed(&Secret32::from_bytes([3; 32]));
-    let sigs = crate::Sigs::signed(&h.id(), &k);
-    verify_signature(&h.id(), &sigs, &k.verifying_key()).unwrap();
+    let sigs = crate::Sigs::signed(&h.id(), &k, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
+    verify_signature(&h.id(), &sigs, k.verifying_key()).unwrap();
     let mut h2 = h.clone();
     h2.ts = ts(1_000_001);
-    assert!(matches!(verify_signature(&h2.id(), &sigs, &k.verifying_key()), Err(Error::BadSignature)));
+    assert!(matches!(verify_signature(&h2.id(), &sigs, k.verifying_key()), Err(Error::BadSignature)));
 }
 
 // spec/wire.md §4 `Role`: its lists are in the commit ID, and round-trip

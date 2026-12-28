@@ -7,7 +7,7 @@ use crate::{Error, UnitName, Wrap};
 use osis_base::cbor::encode;
 use osis_base::{BlobId, KeyActorId, Tid, Value};
 use osis_commit::Path;
-use osis_crypto::{Domain, Signature, SigningSecret, VerifyingKey};
+use osis_crypto::{CryptoRng, Domain, Signature, SigningSecret, VerifyingKey};
 use std::sync::Arc;
 
 /// Whom something is signed as, by which key actor, along which path to the unit's thing: a header's
@@ -74,9 +74,9 @@ impl Stamp {
         by.digest(unit, [Value::bytes(&blob.0), Value::bytes(wrap.as_bytes())])
     }
 
-    pub fn sign(key: &SigningSecret, by: Arc<Along>, unit: &UnitName, blob: &BlobId, wrap: &Wrap) -> Stamp {
-        let sig = key.sign(Domain::Stamp, &Stamp::digest(&by, unit, blob, wrap));
-        Stamp { by, sig }
+    pub fn sign(key: &SigningSecret, by: Arc<Along>, unit: &UnitName, blob: &BlobId, wrap: &Wrap, rng: &mut dyn CryptoRng) -> Result<Stamp, Error> {
+        let sig = key.sign(Domain::Stamp, &Stamp::digest(&by, unit, blob, wrap), rng)?;
+        Ok(Stamp { by, sig })
     }
 
     /// Whether it is `key`'s, the signing key of the key actor it names, for this entry.
@@ -95,13 +95,18 @@ impl Stamp {
 
 fn signed_value(by: &Along, sig: &Signature) -> Value {
     let [a, p] = by.to_values();
-    Value::List(vec![a, p, Value::bytes(&sig.0)])
+    Value::List(vec![a, p, Value::bytes(sig.as_bytes())])
+}
+
+fn signature(v: &Value) -> Result<Signature, Error> {
+    let Value::Bytes(b) = v else { return Err(Error::Malformed("stamp or delete signature")) };
+    Signature::from_slice(b).map_err(|_| Error::Malformed("stamp or delete signature"))
 }
 
 fn signed_from(v: &Value) -> Result<(Along, Signature), Error> {
     let Value::List(x) = v else { return Err(Error::Malformed("stamp or delete")) };
     let [author, path, sig] = x.as_slice() else { return Err(Error::Malformed("stamp or delete")) };
-    Ok((Along::from_values(author, path)?, Signature(get_bytes(sig, "stamp or delete signature")?)))
+    Ok((Along::from_values(author, path)?, signature(sig)?))
 }
 
 /// A delete of one entry, an item `[blob_id, Opt(salt), delete]` of a Delete (spec/wire.md §11.2),
@@ -128,9 +133,9 @@ impl DeleteItem {
         by.digest(unit, [Value::bytes(to), Value::bytes(&blob.0), opt_salt(salt)])
     }
 
-    pub fn sign(key: &SigningSecret, by: Along, unit: &UnitName, to: &[u8; 32], blob: BlobId, salt: Option<[u8; 16]>) -> DeleteItem {
-        let sig = key.sign(Domain::Delete, &DeleteItem::digest(&by, unit, to, &blob, salt.as_ref()));
-        DeleteItem { blob, salt, by, sig }
+    pub fn sign(key: &SigningSecret, by: Along, unit: &UnitName, to: &[u8; 32], blob: BlobId, salt: Option<[u8; 16]>, rng: &mut dyn CryptoRng) -> Result<DeleteItem, Error> {
+        let sig = key.sign(Domain::Delete, &DeleteItem::digest(&by, unit, to, &blob, salt.as_ref()), rng)?;
+        Ok(DeleteItem { blob, salt, by, sig })
     }
 
     /// Whether it is `key`'s, the signing key of the key actor it names, under `unit`, said to `to`.
@@ -189,16 +194,16 @@ mod tests {
     #[test]
     fn a_stamp_binds_what_it_says() {
         let (u, b, w) = (Unit::kept(t(3)).name(), BlobId([1; 32]), Wrap::Sealed([2; 57]));
-        let vk = key(1).verifying_key();
-        let s = Stamp::sign(&key(1), Arc::new(along()), &u, &b, &w);
+        let vk = key(1).verifying_key().clone();
+        let s = Stamp::sign(&key(1), Arc::new(along()), &u, &b, &w, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
         s.verify(&vk, &u, &b, &w).unwrap();
-        assert!(s.verify(&key(2).verifying_key(), &u, &b, &w).is_err(), "another's key");
+        assert!(s.verify(key(2).verifying_key(), &u, &b, &w).is_err(), "another's key");
         assert!(s.verify(&vk, &Unit::thing(t(3)).name(), &b, &w).is_err(), "another unit");
         assert!(s.verify(&vk, &u, &BlobId([2; 32]), &w).is_err(), "another blob");
         assert!(s.verify(&vk, &u, &b, &Wrap::Sealed([3; 57])).is_err(), "another wrap");
         for by in others().map(Arc::new) {
             assert!(Stamp { by: by.clone(), ..s.clone() }.verify(&vk, &u, &b, &w).is_err(), "{by:?}");
-            let own = Stamp::sign(&key(1), by, &u, &b, &w);
+            let own = Stamp::sign(&key(1), by, &u, &b, &w, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
             assert_eq!(Stamp::from_value(&own.to_value()).unwrap(), own);
         }
         let purged = Stamp { by: Arc::new(Along { path: Path::through(t(2)), ..along() }), ..s };
@@ -210,16 +215,16 @@ mod tests {
     #[test]
     fn a_delete_binds_what_it_says() {
         let (u, b) = (Unit::kept(t(3)).name(), BlobId([1; 32]));
-        let vk = key(1).verifying_key();
+        let vk = key(1).verifying_key().clone();
         let to = osis_crypto::proof_digest(false, &[8; 32], &[9; 32]);
         for salt in [None, Some([5; 16])] {
-            let d = DeleteItem::sign(&key(1), along(), &u, &to, b, salt);
+            let d = DeleteItem::sign(&key(1), along(), &u, &to, b, salt, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
             d.verify(&vk, &u, &to).unwrap();
             for other in [(true, [8; 32], [9; 32]), (false, [7; 32], [9; 32]), (false, [8; 32], [7; 32])] {
                 assert!(d.verify(&vk, &u, &osis_crypto::proof_digest(other.0, &other.1, &other.2)).is_err(), "said to another");
             }
             assert_eq!(DeleteItem::from_value(&d.to_value()).unwrap(), d);
-            assert!(d.verify(&key(2).verifying_key(), &u, &to).is_err(), "another's key");
+            assert!(d.verify(key(2).verifying_key(), &u, &to).is_err(), "another's key");
             assert!(d.verify(&vk, &Unit::thing(t(3)).name(), &to).is_err(), "another unit");
             assert!(DeleteItem { blob: BlobId([2; 32]), ..d.clone() }.verify(&vk, &u, &to).is_err(), "another blob");
             assert!(DeleteItem { salt: Some([6; 16]), ..d.clone() }.verify(&vk, &u, &to).is_err(), "another salt");
@@ -227,7 +232,7 @@ mod tests {
                 assert!(DeleteItem { by, ..d.clone() }.verify(&vk, &u, &to).is_err());
             }
         }
-        let s = Stamp::sign(&key(1), Arc::new(along()), &u, &b, &Wrap::Open([0; 41]));
+        let s = Stamp::sign(&key(1), Arc::new(along()), &u, &b, &Wrap::Open([0; 41]), &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
         assert!(DeleteItem { blob: b, salt: None, by: along(), sig: s.sig }.verify(&vk, &u, &to).is_err(), "a stamp");
     }
 }

@@ -69,4 +69,4 @@ While `costs` records, `Effects::due` counts each key under `"<effects> <- <caus
 - Debug builds compare hits with fresh runs (`memo::Checks`).
 
 ## Signature verdicts
-A signature check depends only on immutable bytes, so it runs once, where the bytes enter (`apply::signature`), and its verdict (`osis_commit::Signed`) is kept beside them. The signing node verifies its own signature before anything leaves, since a faulty Ed25519 signature can leak the key.
+A signature check depends only on immutable bytes, so it runs once, where the bytes enter (`apply::signature`), and its verdict (`osis_commit::Signed`) is kept beside them. The signing node verifies its own signature before anything leaves, since a faulty signature can leak the key.

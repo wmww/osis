@@ -22,7 +22,7 @@ The re-snapshot duty and a forgotten commit's name go with the purge design (iss
 4. **Dating a body by the next commit on its aspect**, headers only. Undo and "the value before" need every write live just before, whichever commit wrote it.
 5. **Undo allowed by one test on the setting.** The replaced body may have been under purge on replace though the test passes.
 6. **Purge-by per aspect.** Vision bakes it per delta.
-7. **One dot form**: commit form alone deletes sessions, `Frontiers` and the overlap rule, at about 80 bytes per commit leaving a write in a snapshot, against 31 per session: too much for text.
+7. **One dot form**: commit form alone deletes sessions, `Frontiers` and the overlap rule, at about 80 bytes per commit leaving a write in a snapshot, against 40 per session: too much for text.
 
 ## Larger questions
 **May a write that a held valid snapshot carries be taken back?** This decides most of the rules. Today it may: they then try to get the bodies back and still lose writes (issues/covered-drop-final.md). While a revoke reaches back and validity is a function of what is held, nothing smaller was found. Either "a snapshot's copy stands once written by a party then holding the role", or today's answer with the author's own bodies and the own cover as what lowers the loss. issues/snapshot-keeps-late-revoked-write.md pulls the other way. A study of the ways out: notes/studies/revoke-reach.md.

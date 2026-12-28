@@ -184,6 +184,9 @@ osis_base::impl_error!(Error {
     Fault(m) => ("sync fault: {m}"),
 });
 
+/// `Error::Fault` where a signature could not be made.
+pub(crate) const UNSIGNED: &str = "signing failed";
+
 impl Error {
     /// Local storage failed (else a broken invariant: a bug).
     pub fn is_store(&self) -> bool {

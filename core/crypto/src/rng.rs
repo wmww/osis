@@ -1,14 +1,15 @@
 //! Deterministic CSPRNG for tests, vectors and the simulator: the BLAKE3 XOF keyed by a seed.
 //! Libraries never own randomness (notes/architecture.md §2); drivers pass `OsRng`.
 
-use rand_core::{CryptoRng, RngCore};
+use rand_core::{TryCryptoRng, TryRng, UnwrapErr};
+use std::convert::Infallible;
 
 /// BLAKE3 XOF stream keyed by a 32-byte seed. A secure stream, but its seed is the whole secret:
 /// production code uses the OS generator.
 pub struct SeededRng(blake3::OutputReader);
 
 /// A node's generator: a secure one, which a test's world copy can copy (`test_copy`).
-pub trait NodeRng: rand_core::CryptoRngCore + Send {
+pub trait NodeRng: rand_core::CryptoRng + Send {
     /// Tests only (world copies, notes/test-harnesses.md): a generator continuing as this one would,
     /// the same stream for a seeded one. Never in a product: two nodes drawing one stream draw
     /// the same nonces and keys.
@@ -22,11 +23,31 @@ impl NodeRng for SeededRng {
     }
 }
 
-impl NodeRng for rand_core::OsRng {
+impl NodeRng for OsRng {
     fn test_copy(&self) -> Box<dyn NodeRng> {
-        Box::new(rand_core::OsRng)
+        Box::new(OsRng)
     }
 }
+
+/// The operating system's generator. Panics when the system gives no randomness: nothing safe can be
+/// done without.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OsRng;
+
+impl TryRng for OsRng {
+    type Error = Infallible;
+    fn try_next_u32(&mut self) -> Result<u32, Infallible> {
+        UnwrapErr(getrandom::SysRng).try_next_u32()
+    }
+    fn try_next_u64(&mut self) -> Result<u64, Infallible> {
+        UnwrapErr(getrandom::SysRng).try_next_u64()
+    }
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), Infallible> {
+        UnwrapErr(getrandom::SysRng).try_fill_bytes(dest)
+    }
+}
+
+impl TryCryptoRng for OsRng {}
 
 impl SeededRng {
     /// Tests only: `NodeRng::test_copy` by value.
@@ -48,27 +69,25 @@ impl SeededRng {
     }
 }
 
-impl RngCore for SeededRng {
-    fn next_u32(&mut self) -> u32 {
+impl TryRng for SeededRng {
+    type Error = Infallible;
+    fn try_next_u32(&mut self) -> Result<u32, Infallible> {
         let mut b = [0u8; 4];
         self.0.fill(&mut b);
-        u32::from_le_bytes(b)
+        Ok(u32::from_le_bytes(b))
     }
-    fn next_u64(&mut self) -> u64 {
+    fn try_next_u64(&mut self) -> Result<u64, Infallible> {
         let mut b = [0u8; 8];
         self.0.fill(&mut b);
-        u64::from_le_bytes(b)
+        Ok(u64::from_le_bytes(b))
     }
-    fn fill_bytes(&mut self, dest: &mut [u8]) {
-        self.0.fill(dest);
-    }
-    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), rand_core::Error> {
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), Infallible> {
         self.0.fill(dest);
         Ok(())
     }
 }
 
-impl CryptoRng for SeededRng {}
+impl TryCryptoRng for SeededRng {}
 
 impl Drop for SeededRng {
     fn drop(&mut self) {
@@ -79,6 +98,7 @@ impl Drop for SeededRng {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rand_core::Rng;
 
     // notes/test-harnesses.md, Copied worlds: a copy goes on with the same stream,
     // the original unmoved

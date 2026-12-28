@@ -277,10 +277,10 @@ fn strangers_prove_to_each_other() {
 fn proofs_stop_at_the_first_bad() {
     let (_, mut l, mut ls, _) = listener_with_scripted_dialer();
     let b = *ls.binding().expect("binding");
-    let good = link_key(1).sign(false, &b.listener_challenge, &LISTEN.0);
-    let bad = link_key(2).sign(false, &[0; 32], &LISTEN.0);
-    let after = link_key(3).sign(false, &b.listener_challenge, &LISTEN.0);
-    let wrong_side = link_key(4).sign(true, &b.listener_challenge, &LISTEN.0);
+    let good = link_key(1).sign(false, &b.listener_challenge, &LISTEN.0, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
+    let bad = link_key(2).sign(false, &[0; 32], &LISTEN.0, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
+    let after = link_key(3).sign(false, &b.listener_challenge, &LISTEN.0, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
+    let wrong_side = link_key(4).sign(true, &b.listener_challenge, &LISTEN.0, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
     ls.receive(&frame(&Msg::Prove { id: 4, proofs: vec![good.clone(), bad, after] }), &mut l.cx()).expect("kept");
     assert_eq!(ls.proven().keys.iter().copied().collect::<Vec<_>>(), [good.key.id()]);
     let (_, mut l, mut ls, _) = listener_with_scripted_dialer();
@@ -297,7 +297,7 @@ fn either_side_proves_again() {
     let answered = |s: &mut Session| frames(&s.take_bytes(), false).1;
     let mut p = quiet_pair();
     let b = *p.ds.binding().expect("binding");
-    let by = |seed, by_listener, challenge: &[u8; 32]| link_key(seed).sign(by_listener, challenge, &LISTEN.0);
+    let by = |seed, by_listener, challenge: &[u8; 32]| link_key(seed).sign(by_listener, challenge, &LISTEN.0, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
     let (one, two) = (by(1, false, &b.listener_challenge), by(2, false, &b.listener_challenge));
     let (theirs, forged) = (by(3, true, &b.dialer_challenge), by(4, false, &b.dialer_challenge));
     let keys = |s: &Session| s.proven().keys.iter().copied().collect::<Vec<_>>();

@@ -19,7 +19,7 @@ impl KeyActor {
     pub fn from_seed(seed: &Secret32) -> KeyActor {
         let sign = SigningSecret::from_seed(&kdf(kdf::SIGN, seed.expose(), b""));
         let kem = KemSecret::derive(seed);
-        let keys = ActorKeys::new(sign.verifying_key().to_bytes(), *kem.public().as_bytes());
+        let keys = ActorKeys::new(*sign.verifying_key().as_bytes(), *kem.public().as_bytes());
         KeyActor { id: keys.id(), sign, kem: Arc::new(kem), keys }
     }
     pub fn sign(&self) -> &SigningSecret {
@@ -165,7 +165,7 @@ mod tests {
         assert_eq!(a.kem().public(), KemSecret::derive(&seed).public(), "from `kdf(\"kem\", seed)`");
         assert_ne!(a.kem().public(), k.sealing_key());
         assert_eq!(a.id(), a.keys().id());
-        let other_kem = ActorKeys::new(a.keys().sign, [0; osis_base::KEM_KEY_LEN]);
+        let other_kem = ActorKeys::new(*a.sign().verifying_key().as_bytes(), [0; osis_base::KEM_KEY_LEN]);
         assert_ne!(a.id(), other_kem.id());
         assert_eq!(format!("{k:?}"), "ReadKey(..)");
         assert!(!format!("{a:?}").contains("5, 5"));

@@ -10,9 +10,11 @@ pub enum Error {
     Decrypt,
     /// X25519 result all zero (low-order peer key).
     NonContributory,
-    /// Key bytes that are not a valid key (non-canonical, small order, ML-KEM modulus check).
+    /// Key bytes that are not a valid key (wrong length, small order, ML-KEM modulus check).
     BadKey,
     BadSignature,
+    /// Signing found no signature (`SigningSecret::sign`).
+    Signing,
     /// Padmé padding rule broken (spec/wire.md §5).
     BadPadding,
     /// Suite this build does not know.
@@ -27,6 +29,7 @@ osis_base::impl_error!(Error {
     NonContributory => ("non-contributory key exchange"),
     BadKey => ("invalid key"),
     BadSignature => ("invalid signature"),
+    Signing => ("signing failed"),
     BadPadding => ("invalid padding"),
     UnknownSuite(s) => ("unknown suite {s}"),
     TooLarge => ("input too large"),
@@ -36,7 +39,7 @@ impl Classified for Error {
     fn class(&self) -> ErrorClass {
         match self {
             Error::UnknownSuite(_) => ErrorClass::Parked,
-            Error::TooLarge => ErrorClass::Local,
+            Error::TooLarge | Error::Signing => ErrorClass::Local,
             _ => ErrorClass::BadInput,
         }
     }

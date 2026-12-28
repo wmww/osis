@@ -816,7 +816,7 @@ impl Ground for EngineGround<'_> {
         let mut out = Vec::new();
         for (_, made) in self.engine.take_relays(&mut *self.rng).local()? {
             for (s, m) in made {
-                let stamp = self.engine.signs_as(&s.tid).map(|w| Stamp::sign(&w.key, w.by, &s.name(), &m.id, &m.wrap));
+                let stamp = self.engine.signs_as(&s.tid).map(|w| Stamp::sign(&w.key, w.by, &s.name(), &m.id, &m.wrap, &mut *self.rng)).transpose().map_err(|_| Error::Fault(crate::types::UNSIGNED))?;
                 out.push((s, Relay { blob: m.id, bytes: m.bytes, wrap: m.wrap, stamp }));
             }
         }

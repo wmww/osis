@@ -30,7 +30,7 @@ pub fn thing() -> VecFile {
         })
         .collect();
     // Field numbers of spec/wire.md §3: 0 admin, 1 key, 2 nonce, 5 expires.
-    let key = osis_base::ActorKeys::new([3; 32], [4; osis_base::KEM_KEY_LEN]).to_value();
+    let key = osis_base::ActorKeys::new([3; osis_base::SIGN_KEY_LEN], [4; osis_base::KEM_KEY_LEN]).to_value();
     let keyed_expiry = BTreeMap::from([(Value::Int(1), key.clone()), (Value::Int(2), Value::Bytes(nonce.to_vec())), (Value::Int(5), Value::Int(1))]);
     let both = BTreeMap::from([
         (Value::Int(0), Value::Weak(admin)),

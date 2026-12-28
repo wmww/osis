@@ -13,7 +13,7 @@ use crate::root::RootStorage;
 use crate::{Error, KeyValue};
 use osis_base::memo::{StampKey, Stamps};
 use osis_base::{Ak, BlobId, CommitId, Tid};
-use osis_crypto::CryptoRngCore;
+use osis_crypto::CryptoRng;
 
 /// Whether an overwrite or removal must make the previous bytes unrecoverable once committed
 /// (spec/history.md §8 Dropping a body). `Yes` rotates the key path to a fresh root at commit.
@@ -398,7 +398,7 @@ impl Store {
     }
 
     /// Creates an empty store over an empty backend and an empty root storage.
-    pub fn create(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, rng: &mut dyn CryptoRngCore) -> Result<Store, Error> {
+    pub fn create(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, rng: &mut dyn CryptoRng) -> Result<Store, Error> {
         let [mut s] = Store::create_parts(backend, root, cfg, rng)?;
         Store::land(&mut [&mut s], rng)?;
         Ok(s)
@@ -414,7 +414,7 @@ impl Store {
     /// from here: the first landing makes it a store, with whatever its owner needs in it from the
     /// start. Until then a crash leaves nothing, and this can run again. A file that holds anybody's
     /// data is refused (`Exists`, `RootGone`) and left as it was.
-    pub fn create_parts<const N: usize>(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, rng: &mut dyn CryptoRngCore) -> Result<[Store; N], Error> {
+    pub fn create_parts<const N: usize>(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, rng: &mut dyn CryptoRng) -> Result<[Store; N], Error> {
         Ok(Pager::create(backend, root, cfg, rng)?.map(Store::over))
     }
 
@@ -424,7 +424,7 @@ impl Store {
     }
 
     /// Opens the store held by `root`, or creates one when `root` holds none.
-    pub fn open_or_create(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, rng: &mut dyn CryptoRngCore) -> Result<Store, Error> {
+    pub fn open_or_create(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, rng: &mut dyn CryptoRng) -> Result<Store, Error> {
         match root.load().map_err(Error::Root)? {
             Some(_) => Store::open(backend, root, cfg),
             None => Store::create(backend, root, cfg, rng),
@@ -446,7 +446,7 @@ impl Store {
 
     /// Makes every commit of `stores` (all of one file) since `stage` durable at once, all
     /// or none, and ends the staging. The outcome is as `Transaction::commit`'s.
-    pub fn land(stores: &mut [&mut Store], rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
+    pub fn land(stores: &mut [&mut Store], rng: &mut dyn CryptoRng) -> Result<(), Error> {
         if let Some(f) = stores.first().and_then(|s| s.pager.file().ok()) {
             f.stage(false);
         }
@@ -508,7 +508,7 @@ impl Store {
 
     /// Starts a transaction; reads see its own writes. Drop it to abort. `Error::Broken` once
     /// the store is closed (`closed`).
-    pub fn transaction<'a>(&'a mut self, rng: &'a mut dyn CryptoRngCore) -> Result<Transaction<'a>, Error> {
+    pub fn transaction<'a>(&'a mut self, rng: &'a mut dyn CryptoRng) -> Result<Transaction<'a>, Error> {
         // a suspended transaction not resumed is dropped: what it wrote is undone
         self.stamping.undo_to(0);
         let d = self.pager.begin()?;
@@ -517,7 +517,7 @@ impl Store {
 
     /// Continues a transaction set aside by `Transaction::suspend`. No other transaction may
     /// start in between: `transaction` rolls back the spills of every uncommitted one.
-    pub fn resume<'a>(&'a mut self, s: Suspended, rng: &'a mut dyn CryptoRngCore) -> Transaction<'a> {
+    pub fn resume<'a>(&'a mut self, s: Suspended, rng: &'a mut dyn CryptoRng) -> Transaction<'a> {
         let from = self.pager.at_commit().changes();
         Transaction { pager: &mut self.pager, d: s.d, from, rng, mem: MemTxn::new(&mut self.mem), memory: false, st: StampTxn { s: &mut self.stamping, done: false }, reads: Reads::start() }
     }
@@ -598,7 +598,7 @@ pub struct Transaction<'a> {
     d: Dirty,
     /// `Dirty::changes` where it began (`wrote`).
     from: u64,
-    rng: &'a mut dyn CryptoRngCore,
+    rng: &'a mut dyn CryptoRng,
     mem: MemTxn<'a>,
     memory: bool,
     st: StampTxn<'a>,
@@ -793,7 +793,7 @@ impl Transaction<'_> {
         self.memory || ak.ephemeral()
     }
 
-    pub(crate) fn rng(&mut self) -> &mut dyn CryptoRngCore {
+    pub(crate) fn rng(&mut self) -> &mut dyn CryptoRng {
         &mut *self.rng
     }
 

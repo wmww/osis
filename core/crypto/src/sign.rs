@@ -1,12 +1,16 @@
-//! Ed25519 with strict verification over `domain || digest` (spec/crypto.md §1, §2).
-//! No batch verification: single verification is the only one, so the two trivially agree.
+//! ML-DSA-65 (FIPS 204, ml-dsa) over a 32-byte digest, one context string per signed object
+//! (spec/crypto.md §1, §2). A signature is hedged: made with fresh randomness beside the key's own, so
+//! neither a fault nor a side channel sees one computation twice, and a bad generator costs no
+//! more than the deterministic form.
 
 use crate::{Error, Secret32};
-use ed25519_dalek::Sha512;
-use ed25519_dalek::hazmat::{ExpandedSecretKey, raw_sign};
+use ml_dsa::{EncodedSignature, EncodedVerifyingKey, ExpandedSigningKey, MlDsa65};
+use osis_base::SIGN_KEY_LEN;
+use rand_core::CryptoRng;
 use std::fmt;
+use std::sync::Arc;
 
-/// Signature domains, one per signed object (spec/crypto.md §2).
+/// Signature domains, one per signed object (spec/crypto.md §2): the FIPS 204 context strings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Domain {
     Commit,
@@ -35,213 +39,202 @@ impl Domain {
             Domain::ConnectionProof => "verify: connection proof",
         }
     }
-    fn message(self, digest: &[u8; 32]) -> Vec<u8> {
-        let mut m = Vec::with_capacity(self.as_str().len() + 32);
-        m.extend_from_slice(self.as_str().as_bytes());
-        m.extend_from_slice(digest);
-        m
-    }
 }
 
-/// Ed25519 private key: the RFC 8032 scalar and nonce prefix with its public key, from a 32-byte
-/// seed. Zeroized on drop; `Debug` redacted.
+/// ML-DSA-65 private key, expanded from its 32-byte seed; clones share it. Zeroized when the last
+/// goes; `Debug` redacted.
+#[derive(Clone)]
 pub struct SigningSecret {
-    esk: ExpandedSecretKey,
-    vk: ed25519_dalek::VerifyingKey,
-}
-
-impl Clone for SigningSecret {
-    fn clone(&self) -> SigningSecret {
-        SigningSecret { esk: ExpandedSecretKey { scalar: self.esk.scalar, hash_prefix: self.esk.hash_prefix }, vk: self.vk }
-    }
+    key: Arc<ExpandedSigningKey<MlDsa65>>,
+    public: VerifyingKey,
 }
 
 impl SigningSecret {
-    /// RFC 8032 key from its 32-byte seed (spec/crypto.md §3 Key actor).
+    /// `ML-DSA.KeyGen_internal` of a 32-byte seed (spec/crypto.md §3 Key actor).
     pub fn from_seed(seed: &Secret32) -> SigningSecret {
-        let esk = ExpandedSecretKey::from(seed.expose());
-        let vk = ed25519_dalek::VerifyingKey::from(&esk);
-        SigningSecret { esk, vk }
+        let mut xi = ml_dsa::Seed::from(*seed.expose());
+        let pair = ml_dsa::SigningKey::<MlDsa65>::from_seed(&xi);
+        zeroize::Zeroize::zeroize(&mut xi);
+        let public = VerifyingKey(Arc::new(AsRef::<ml_dsa::VerifyingKey<MlDsa65>>::as_ref(&pair).encode().into()));
+        SigningSecret { key: Arc::new(pair.expanded_key().clone()), public }
     }
 
-    pub fn verifying_key(&self) -> VerifyingKey {
-        VerifyingKey(self.vk)
+    pub fn verifying_key(&self) -> &VerifyingKey {
+        &self.public
     }
-    /// Signs `domain || digest`.
-    pub fn sign(&self, domain: Domain, digest: &[u8; 32]) -> Signature {
+
+    /// Signs `digest` in `domain`. Fails only if every attempt FIPS 204 allows is rejected, which
+    /// does not happen.
+    pub fn sign(&self, domain: Domain, digest: &[u8; 32], mut rng: &mut dyn CryptoRng) -> Result<Signature, Error> {
         osis_base::costs::count("sign", 1);
-        Signature(raw_sign::<Sha512>(&self.esk, &domain.message(digest), &self.vk).to_bytes())
+        self.sign_bytes(domain.as_str().as_bytes(), digest, &mut rng)
+    }
+
+    fn sign_bytes(&self, context: &[u8], message: &[u8], rng: &mut &mut dyn CryptoRng) -> Result<Signature, Error> {
+        let sig = self.key.sign_randomized(message, context, rng).map_err(|_| Error::Signing)?;
+        Ok(Signature(Arc::new(sig.encode().into())))
     }
 }
 
 impl fmt::Debug for SigningSecret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "SigningSecret({:?})", self.verifying_key())
+        write!(f, "SigningSecret({:?})", self.public)
     }
 }
 
-/// Ed25519 public key, canonically encoded and not of small order: its bytes and the
-/// decompressed point, so it is parsed once, where it is decoded. The agility enum `signing_key`
-/// case 1 (spec/wire.md §3).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct VerifyingKey(pub(crate) ed25519_dalek::VerifyingKey);
+/// ML-DSA-65 public key, 1952 bytes: the agility enum `signing_key` case 1 (spec/wire.md §3).
+/// Every byte string of the length encodes a key (FIPS 204 pkDecode), so the length is all there is
+/// to check. Kept encoded: expanded it takes about 40 KB.
+#[derive(Clone, PartialEq, Eq)]
+pub struct VerifyingKey(Arc<[u8; SIGN_KEY_LEN]>);
 
 impl VerifyingKey {
-    /// Rejects non-canonical encodings and small-order points (spec/crypto.md §1).
-    pub fn from_bytes(b: &[u8; 32]) -> Result<VerifyingKey, Error> {
-        if !canonical_y(b) {
-            return Err(Error::BadKey);
-        }
-        let k = ed25519_dalek::VerifyingKey::from_bytes(b).map_err(|_| Error::BadKey)?;
-        if k.is_weak() {
-            return Err(Error::BadKey);
-        }
-        Ok(VerifyingKey(k))
-    }
     pub fn from_slice(b: &[u8]) -> Result<VerifyingKey, Error> {
-        VerifyingKey::from_bytes(b.try_into().map_err(|_| Error::BadKey)?)
+        Ok(VerifyingKey(Arc::new(b.try_into().map_err(|_| Error::BadKey)?)))
     }
-    pub fn to_bytes(&self) -> [u8; 32] {
-        self.0.to_bytes()
+    pub fn as_bytes(&self) -> &[u8; SIGN_KEY_LEN] {
+        &self.0
     }
-    pub fn as_bytes(&self) -> &[u8; 32] {
-        self.0.as_bytes()
-    }
-    /// Strict verification of `sig` over `domain || digest`.
+    /// Verifies `sig` over `digest` in `domain`.
     pub fn verify(&self, domain: Domain, digest: &[u8; 32], sig: &Signature) -> Result<(), Error> {
         osis_base::costs::count(domain.verify_cost(), 1);
-        let s = ed25519_dalek::Signature::from_bytes(&sig.0);
-        self.0.verify_strict(&domain.message(digest), &s).map_err(|_| Error::BadSignature)
+        self.verify_bytes(domain.as_str().as_bytes(), digest, sig)
     }
-}
 
-/// Whether `b` encodes its y below p = 2^255 - 19 (the sign bit aside). That is all of
-/// canonical a decompressible point needs: the only points with x = 0, whose sign bit is free,
-/// are of small order.
-fn canonical_y(b: &[u8; 32]) -> bool {
-    let [lo, mid @ .., hi] = b;
-    *hi & 0x7f != 0x7f || mid.iter().any(|x| *x != 0xff) || *lo < 0xed
+    fn verify_bytes(&self, context: &[u8], message: &[u8], sig: &Signature) -> Result<(), Error> {
+        // sigDecode refuses a hint not in its one encoding and a response past its bound
+        let s = ml_dsa::Signature::<MlDsa65>::decode(&EncodedSignature::<MlDsa65>::from(*sig.0)).ok_or(Error::BadSignature)?;
+        let key = ml_dsa::VerifyingKey::<MlDsa65>::decode(&EncodedVerifyingKey::<MlDsa65>::from(*self.0));
+        if key.verify_with_context(message, context, &s) { Ok(()) } else { Err(Error::BadSignature) }
+    }
 }
 
 impl fmt::Debug for VerifyingKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "VerifyingKey(")?;
-        for b in self.0.as_bytes().iter().take(8) {
+        for b in self.0.iter().take(8) {
             write!(f, "{b:02x}")?;
         }
         write!(f, "..)")
     }
 }
 
-/// Raw 64-byte Ed25519 signature; the agility enum `signature` case 1 (spec/wire.md §3).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Signature(pub [u8; 64]);
+/// Bytes of an ML-DSA-65 signature.
+pub const SIGNATURE_LEN: usize = 3309;
+
+/// Raw ML-DSA-65 signature; its key's case fixes its form (spec/wire.md §4 `sig`).
+#[derive(Clone, PartialEq, Eq)]
+pub struct Signature(Arc<[u8; SIGNATURE_LEN]>);
 
 impl Signature {
     pub fn from_slice(b: &[u8]) -> Result<Signature, Error> {
-        Ok(Signature(b.try_into().map_err(|_| Error::Malformed("signature length"))?))
+        Ok(Signature(Arc::new(b.try_into().map_err(|_| Error::Malformed("signature length"))?)))
+    }
+    pub fn as_bytes(&self) -> &[u8; SIGNATURE_LEN] {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Signature {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Signature({}..)", osis_base::hex::encode(self.0.get(..8).unwrap_or_default()))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{SeededRng, nist};
 
-    fn hex<const N: usize>(s: &str) -> [u8; N] {
-        osis_base::hex::decode(s).unwrap().try_into().unwrap()
+    fn secret(n: u8) -> SigningSecret {
+        SigningSecret::from_seed(&Secret32::from_bytes([n; 32]))
     }
 
-    // spec/crypto.md §1: Ed25519 is RFC 8032 (its section 7.1, test 1: empty message).
+    // spec/crypto.md §1: ML-DSA-65 is FIPS 204. NIST's ACVP known answers (tests/data/acvp.txt): keys from
+    // seeds, hedged signatures from their randomness, and verdicts, the refused each for its reason.
     #[test]
-    fn rfc8032_known_answer() {
-        let seed: [u8; 32] = hex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
-        let sk = SigningSecret::from_seed(&Secret32::from_bytes(seed));
-        let pk: [u8; 32] = hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
-        assert_eq!(sk.verifying_key().to_bytes(), pk);
-        let sig: [u8; 64] = hex(concat!(
-            "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155",
-            "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
-        ));
-        assert_eq!(raw_sign::<Sha512>(&sk.esk, b"", &sk.vk).to_bytes(), sig);
+    fn fips204_acvp() {
+        let n = nist::cases("dsa-keygen", |[seed, pk, sk]| {
+            let k = SigningSecret::from_seed(&Secret32::from_bytes(seed.try_into().unwrap()));
+            assert_eq!(k.verifying_key().as_bytes()[..], pk);
+            #[allow(deprecated)]
+            let expanded = k.key.to_expanded();
+            assert_eq!(expanded[..], sk);
+        });
+        let signed = nist::cases("dsa-sign", |[sk, pk, context, message, rnd, sig]| {
+            #[allow(deprecated)]
+            let key = Arc::new(ExpandedSigningKey::from_expanded(&sk[..].try_into().unwrap()));
+            let k = SigningSecret { key, public: VerifyingKey::from_slice(&pk).unwrap() };
+            let mut rng = nist::Given(rnd);
+            assert_eq!(k.sign_bytes(&context, &message, &mut (&mut rng as &mut dyn CryptoRng)).unwrap().as_bytes()[..], sig);
+        });
+        let mut verdicts = [0, 0];
+        nist::cases("dsa-verify", |[pk, context, message, sig, valid]| {
+            let got = VerifyingKey::from_slice(&pk).unwrap().verify_bytes(&context, &message, &Signature::from_slice(&sig).unwrap());
+            assert_eq!(got.is_ok(), valid == [1]);
+            verdicts[usize::from(got.is_ok())] += 1;
+        });
+        assert!(n > 0 && signed > 0 && verdicts[0] >= 4 && verdicts[1] > 0, "{n} {signed} {verdicts:?}");
     }
 
-    // spec/crypto.md §2: a signature verifies under its own domain only.
+    // spec/crypto.md §2: a signature verifies in its own domain only, over its own digest, under
+    // its own key; two of one digest differ (hedged).
     #[test]
-    fn domain_separation() {
-        let sk = SigningSecret::from_seed(&Secret32::from_bytes([5; 32]));
+    fn a_signature_is_of_one_domain_digest_and_key() {
+        let mut rng = SeededRng::from_u64(0);
+        let (sk, digest) = (secret(5), [9u8; 32]);
         let pk = sk.verifying_key();
-        let digest = [9u8; 32];
         for d in Domain::ALL {
-            let sig = sk.sign(d, &digest);
+            let sig = sk.sign(d, &digest, &mut rng).unwrap();
             for e in Domain::ALL {
                 assert_eq!(pk.verify(e, &digest, &sig).is_ok(), d == e, "{d:?} {e:?}");
             }
             assert_eq!(pk.verify(d, &[8; 32], &sig), Err(Error::BadSignature));
+            assert_eq!(secret(6).verifying_key().verify(d, &digest, &sig), Err(Error::BadSignature));
+            assert_ne!(sk.sign(d, &digest, &mut rng).unwrap(), sig);
         }
     }
 
-    // spec/crypto.md §1: strict verification rejects small-order and non-canonical keys and a
-    // non-canonical s.
+    // spec/crypto.md §1: a key or signature of another length is refused, as is a signature with any part changed
+    // (commitment, response, hint), a response past its bound, and a hint in another encoding of itself.
     #[test]
-    fn strict_rejections() {
-        let identity: [u8; 32] = hex("0100000000000000000000000000000000000000000000000000000000000000");
-        assert_eq!(VerifyingKey::from_bytes(&identity), Err(Error::BadKey));
-        // y = p + k encodes y = k non-canonically; reject those dalek alone would accept.
-        let mut seen = 0;
-        for k in 2u8..=18 {
-            let mut b = [0xffu8; 32];
-            b[0] = 0xed + k;
-            b[31] = 0x7f;
-            if let Ok(d) = ed25519_dalek::VerifyingKey::from_bytes(&b)
-                && !d.is_weak()
-            {
-                seen += 1;
-                assert_eq!(VerifyingKey::from_bytes(&b), Err(Error::BadKey));
-            }
+    fn hostile_keys_and_signatures() {
+        let sk = secret(5);
+        let (pk, digest) = (sk.verifying_key(), [1u8; 32]);
+        let good = sk.sign(Domain::Commit, &digest, &mut SeededRng::from_u64(0)).unwrap();
+        for n in [0, 32, SIGN_KEY_LEN - 1, SIGN_KEY_LEN + 1] {
+            assert_eq!(VerifyingKey::from_slice(&vec![1; n]), Err(Error::BadKey));
         }
-        assert!(seen > 0);
-        // the check by bytes agrees with recompressing every point dalek decodes: on the 8-torsion
-        // (x = 0 at y = 1 and y = -1) and every y below 256, below 2^255 by 256 (p - 237 .. p + 18,
-        // y = 0 .. 18 non-canonically) and random, each with the sign bit clear and set
-        let by_point = |b: &[u8; 32]| ed25519_dalek::VerifyingKey::from_bytes(b).is_ok_and(|d| !d.is_weak() && d.to_edwards().compress().to_bytes() == *b);
-        let mut cases: Vec<[u8; 32]> = curve25519_dalek::constants::EIGHT_TORSION.iter().map(|t| t.compress().to_bytes()).collect();
-        for lo in 0u8..=255 {
-            let mut small = [0u8; 32];
-            small[0] = lo;
-            let mut top = [0xffu8; 32];
-            top[0] = lo;
-            top[31] = 0x7f;
-            // the last byte, or all but the last, of those near p
-            let (mut last, mut mid) = (small, top);
-            (last[31], mid[31]) = (0x7f, 0x7e);
-            cases.extend([small, top, last, mid]);
+        for n in [0, 64, SIGNATURE_LEN - 1, SIGNATURE_LEN + 1] {
+            assert_eq!(Signature::from_slice(&vec![1; n]), Err(Error::Malformed("signature length")));
         }
-        cases.extend((0u32..512).map(|i| *blake3::hash(&i.to_le_bytes()).as_bytes()));
-        for mut b in cases {
-            for sign in [0, 0x80] {
-                b[31] = b[31] & 0x7f | sign;
-                assert_eq!(VerifyingKey::from_bytes(&b).is_ok(), by_point(&b), "{b:?}");
-            }
+        let refused = |what: &str, change: &dyn Fn(&mut [u8; SIGNATURE_LEN])| {
+            let mut b = *good.as_bytes();
+            change(&mut b);
+            assert_ne!(b, *good.as_bytes(), "{what}");
+            assert_eq!(pk.verify(Domain::Commit, &digest, &Signature(Arc::new(b))), Err(Error::BadSignature), "{what}");
+        };
+        // c (48 bytes), z (5 polynomials of 640), the hint: 55 positions, then where each of 6 rows ends
+        const HINT: usize = 48 + 5 * 640;
+        refused("commitment", &|b| b[0] ^= 1);
+        refused("response", &|b| b[48] ^= 1);
+        refused("a response past its bound", &|b| b[48..HINT].fill(0));
+        refused("hint", &|b| b[HINT] ^= 1);
+        refused("hint positions out of order", &|b| b.swap(HINT, HINT + 1));
+        refused("a hint byte past the last row's", &|b| b[HINT + 54] = 7);
+        refused("a row ending past the hint", &|b| b[SIGNATURE_LEN - 1] = 56);
+        refused("nothing", &|b| b.fill(0));
+        refused("ones", &|b| b.fill(0xff));
+        assert_eq!(pk.verify(Domain::Commit, &digest, &good), Ok(()));
+        // any bytes of the length are a key, one nothing verifies under
+        for b in [0, 0xff] {
+            assert_eq!(VerifyingKey::from_slice(&[b; SIGN_KEY_LEN]).unwrap().verify(Domain::Commit, &digest, &good), Err(Error::BadSignature));
         }
-        let sk = SigningSecret::from_seed(&Secret32::from_bytes([5; 32]));
-        let pk = sk.verifying_key();
-        let digest = [1u8; 32];
-        let mut sig = sk.sign(Domain::Commit, &digest);
-        // s + l is a non-canonical scalar for the same signature.
-        let l: [u8; 32] = hex("edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010");
-        let mut carry = 0u16;
-        for (i, li) in l.iter().enumerate() {
-            let v = u16::from(sig.0[32 + i]) + u16::from(*li) + carry;
-            sig.0[32 + i] = v as u8;
-            carry = v >> 8;
-        }
-        assert_eq!(pk.verify(Domain::Commit, &digest, &sig), Err(Error::BadSignature));
     }
 
     // notes/architecture.md §3: Debug of a private key shows only the public half
     #[test]
     fn debug_redacted() {
-        let sk = SigningSecret::from_seed(&Secret32::from_bytes([0xab; 32]));
-        assert!(!format!("{sk:?}").contains("abab"));
+        assert!(format!("{:?}", secret(0xab)).starts_with("SigningSecret(VerifyingKey("));
     }
 }

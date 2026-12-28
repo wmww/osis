@@ -84,7 +84,7 @@ Each module's doc describes it. What they do not say:
 - **Paging**: collections have no size limit. One could not be enforced, since writers each under it can pass it together.
 - **Page items**: `MAX_PAGE_ITEMS` 2^21 bounds what decoding one page costs. `MAX_RUN` is 2^12 so that the worst honest page stays under it.
 - **Placement cache** (`seq_lin::Lin`): an ordinary edit never falls back to a whole pass, which would load a paged text whole.
-- **Commit floor**: a minimal content commit is about 340 bytes, plus a 57-byte wrap per unit.
+- **Commit floor**: a minimal content commit is about 220 bytes and its signature (3.3 KB), plus a 57-byte wrap per unit.
 - Chunk trees cap the visits a read makes, since a hostile tree may repeat links.
 
 ## Reference model

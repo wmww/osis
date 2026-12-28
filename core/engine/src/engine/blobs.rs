@@ -2,7 +2,7 @@
 //! osis-blob (pages, chunks) and osis-commit (header-list chunk trees).
 
 use osis_base::{Ak, BlobId, CommitId, Link, Tid, Time};
-use osis_crypto::{CryptoRngCore, Secret32};
+use osis_crypto::{CryptoRng, Secret32};
 use osis_base::memo::Stamps;
 use osis_store::{CipherTx, Ciphertext};
 use std::collections::BTreeMap;
@@ -261,7 +261,7 @@ impl osis_blob::BlobFetch for TxBlobs<'_, '_> {
 /// Header-list chunk trees (osis-commit's traits): frames under the given prefix inputs.
 pub struct ListBlobs<'t, 'a, 'r> {
     pub blobs: TxBlobs<'t, 'a>,
-    pub rng: &'r mut dyn CryptoRngCore,
+    pub rng: &'r mut dyn CryptoRng,
 }
 
 impl osis_commit::BlobSink for ListBlobs<'_, '_, '_> {

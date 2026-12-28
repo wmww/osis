@@ -18,7 +18,7 @@ use crate::path::{Paths, ThingPath};
 use crate::Error;
 use osis_base::cbor::{Item, MAJOR_ARRAY, MAJOR_UINT, head, put_array, put_bytes, put_uint};
 use osis_base::{CommitId, KeyId, Tid};
-use osis_crypto::{CryptoRngCore, Domain, SECTION_NONCE_LEN, Secret32, Signature, SigningSecret};
+use osis_crypto::{CryptoRng, Domain, SECTION_NONCE_LEN, Secret32, Signature, SigningSecret};
 use std::borrow::Borrow;
 use std::collections::BTreeMap;
 
@@ -54,8 +54,8 @@ pub struct Sigs {
 
 impl Sigs {
     /// The signature of commit `id` by `key`.
-    pub fn signed(id: &CommitId, key: &SigningSecret) -> Sigs {
-        Sigs { signature: key.sign(Domain::Commit, &id.0) }
+    pub fn signed(id: &CommitId, key: &SigningSecret, rng: &mut dyn CryptoRng) -> Result<Sigs, Error> {
+        Ok(Sigs { signature: key.sign(Domain::Commit, &id.0, rng)? })
     }
 
     /// Bytes of the signature in a blob.
@@ -66,7 +66,7 @@ impl Sigs {
     }
 
     fn encode_into(&self, out: &mut Vec<u8>) {
-        put_bytes(out, &self.signature.0);
+        put_bytes(out, self.signature.as_bytes());
     }
 
     // raw: the signing key's case fixes its form (spec/wire.md §4 `sig`)
@@ -383,12 +383,12 @@ impl Section {
 
     /// Seals `parts` (sorted), with the path keys `keys` where the commit states the split form,
     /// under `secret`: read key `under`, else the blob key.
-    pub fn seal(commit: &CommitId, parts: &[impl Borrow<Part>], keys: Option<&BTreeMap<usize, [u8; 32]>>, under: Option<KeyId>, secret: &Secret32, rng: &mut dyn CryptoRngCore) -> Result<Section, Error> {
+    pub fn seal(commit: &CommitId, parts: &[impl Borrow<Part>], keys: Option<&BTreeMap<usize, [u8; 32]>>, under: Option<KeyId>, secret: &Secret32, rng: &mut dyn CryptoRng) -> Result<Section, Error> {
         Ok(Section::seal_keyed(commit, parts, keys, under, secret, rng)?.0)
     }
 
     /// `seal`, with the section key (what a seal keeps, `SectionSeal`).
-    pub fn seal_keyed(commit: &CommitId, parts: &[impl Borrow<Part>], keys: Option<&BTreeMap<usize, [u8; 32]>>, under: Option<KeyId>, secret: &Secret32, rng: &mut dyn CryptoRngCore) -> Result<(Section, Secret32), Error> {
+    pub fn seal_keyed(commit: &CommitId, parts: &[impl Borrow<Part>], keys: Option<&BTreeMap<usize, [u8; 32]>>, under: Option<KeyId>, secret: &Secret32, rng: &mut dyn CryptoRng) -> Result<(Section, Secret32), Error> {
         let mut pt = Vec::new();
         encode_contents(parts, keys, &mut pt);
         let (nonce, key, ciphertext) = osis_crypto::seal_section(secret, commit, &pt, rng)?;
@@ -577,13 +577,13 @@ pub fn regenerate(c: &CommitBlob, resolved: &Header, seals: &[SectionSeal]) -> R
 /// the thing of each part). A section whose secret is not held (`None`) is left out, its parts
 /// travelling in other copies; `extra` sections are copied verbatim, except one listing an aspect
 /// a sealed part is on.
-pub fn seal_commit<K: Ord + Clone>(c: &CommitBlob, resolved: &Header, section_of: impl Fn(usize) -> K, secret_of: impl FnMut(&K, &[usize]) -> Option<(Secret32, Option<KeyId>)>, extra: &[Section], rng: &mut dyn CryptoRngCore) -> Result<Envelope, Error> {
+pub fn seal_commit<K: Ord + Clone>(c: &CommitBlob, resolved: &Header, section_of: impl Fn(usize) -> K, secret_of: impl FnMut(&K, &[usize]) -> Option<(Secret32, Option<KeyId>)>, extra: &[Section], rng: &mut dyn CryptoRng) -> Result<Envelope, Error> {
     Ok(seal_commit_keyed(c, resolved, section_of, secret_of, extra, rng)?.0)
 }
 
 /// `seal_commit`, with each section as a seal keeps it (`SectionSeal`, in the envelope's order):
 /// those it sealed keyed, the `extra` ones verbatim.
-pub fn seal_commit_keyed<K: Ord + Clone>(c: &CommitBlob, resolved: &Header, section_of: impl Fn(usize) -> K, mut secret_of: impl FnMut(&K, &[usize]) -> Option<(Secret32, Option<KeyId>)>, extra: &[Section], rng: &mut dyn CryptoRngCore) -> Result<(Envelope, Vec<SectionSeal>), Error> {
+pub fn seal_commit_keyed<K: Ord + Clone>(c: &CommitBlob, resolved: &Header, section_of: impl Fn(usize) -> K, mut secret_of: impl FnMut(&K, &[usize]) -> Option<(Secret32, Option<KeyId>)>, extra: &[Section], rng: &mut dyn CryptoRng) -> Result<(Envelope, Vec<SectionSeal>), Error> {
     let id = c.id();
     let things = if c.header.is_split() { resolved.things() } else { Vec::new() };
     let mut by: BTreeMap<K, Vec<&Part>> = BTreeMap::new();

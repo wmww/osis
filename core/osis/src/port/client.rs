@@ -507,7 +507,7 @@ impl ReadOnly {
     pub(crate) async fn log_in(&self, addr: Address, secret: Option<crate::ClientSecret>) -> Result<Thin> {
         let (tx, mut rx) = tokio::sync::oneshot::channel();
         let mut session = [0u8; 16];
-        osis_crypto::RngCore::fill_bytes(&mut osis_crypto::OsRng, &mut session);
+        osis_crypto::Rng::fill_bytes(&mut osis_crypto::OsRng, &mut session);
         let mut r = Remote::new(addr, secret, session);
         r.ready.push(tx);
         self.locked(|l| l.remote = Some(r));

@@ -20,7 +20,7 @@ pub trait Ciphertext: Send + Sync + Any {
 
     /// Lands what this store and `engine`, the engine's, committed since the file stages
     /// (`Store::land`).
-    fn land(&self, engine: &mut Store, rng: &mut dyn osis_crypto::CryptoRngCore) -> Result<(), Error>;
+    fn land(&self, engine: &mut Store, rng: &mut dyn osis_crypto::CryptoRng) -> Result<(), Error>;
 
     /// The blobs as the last commit left them (`BlobView`), for reads that take no lock the
     /// engine's transactions hold. Taken between engine transactions.
@@ -130,7 +130,7 @@ impl<T: CipherStore> Ciphertext for Mutex<T> {
         CipherTx { g: lock(m), done: false }
     }
 
-    fn land(&self, engine: &mut Store, rng: &mut dyn osis_crypto::CryptoRngCore) -> Result<(), Error> {
+    fn land(&self, engine: &mut Store, rng: &mut dyn osis_crypto::CryptoRng) -> Result<(), Error> {
         Store::land(&mut [engine, lock(self).store()], rng)
     }
 

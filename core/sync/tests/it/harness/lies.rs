@@ -481,7 +481,7 @@ impl Liar {
     fn claims(&self, c: ConnId, mut proofs: Vec<Proof>) -> Vec<Proof> {
         let (Some((key, own)), Some(f)) = (&self.key, self.conns.get(&c)) else { return proofs };
         // signed by this one's key, under theirs
-        let sig = Prover { key: key.clone(), record: None }.sign(f.listener.is_none(), &f.greeted, &f.listener.unwrap_or(*own)).sig;
+        let sig = Prover { key: key.clone(), record: None }.sign(f.listener.is_none(), &f.greeted, &f.listener.unwrap_or(*own), &mut osis_crypto::SeededRng::from_u64(0)).unwrap().sig;
         proofs.extend(self.proved.iter().find(|(p, _)| **p != f.peer).map(|(_, x)| Proof { sig, ..x.clone() }));
         proofs
     }
@@ -507,7 +507,7 @@ impl Liar {
                 }
                 (Lie::Vouches, Event::Added { blob_id, blob, wrap, .. }) if !wrap.is_open() => {
                     let (key, along) = (&self.key.as_ref()?.0, self.along.clone()?);
-                    let stamp = Stamp::sign(key.sign(), along, &s, &blob_id, &wrap);
+                    let stamp = Stamp::sign(key.sign(), along, &s, &blob_id, &wrap, &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
                     Some((s, Event::Added { blob_id, blob, wrap, stamp: Some(stamp) }))
                 }
                 (Lie::Bares, Event::Added { blob_id, blob, .. }) if self.knows.bare(&blob_id).is_some() => {

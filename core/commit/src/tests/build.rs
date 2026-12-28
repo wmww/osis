@@ -73,7 +73,7 @@ fn build_role_commit_and_refusals() {
     b.aspects.push(a);
     let mut sink = MemoryBlobs::default();
     let built = build(b.clone(), &mut sink).unwrap();
-    verify_blob(&built.commit, &key().verifying_key(), &dedup, None).unwrap();
+    verify_blob(&built.commit, key().verifying_key(), &dedup, None).unwrap();
     let mut bad = b.clone();
     bad.aspects[0].expires = Some(at.wall_ms().0 + 10);
     assert!(matches!(build(bad, &mut sink), Err(Error::Build(_))));
@@ -129,7 +129,7 @@ fn list_overflow_links() {
     back.header.resolve(&mut sink, &sec(0xd0, &t(1))).unwrap();
     assert_eq!(&back, &built.commit);
     assert_eq!(back.id(), built.commit.id());
-    verify_blob(&back, &key().verifying_key(), &dedup, None).unwrap();
+    verify_blob(&back, key().verifying_key(), &dedup, None).unwrap();
 }
 
 // A list no receiver would resolve (`MAX_LIST_BYTES`) fails at its author, so a lowering's list
@@ -225,7 +225,7 @@ fn sections_per_reader() {
     let o1 = env.open(|_| Some(secret(&1))).unwrap();
     assert_eq!(o1.commit.parts.iter().map(|p| p.ai).collect::<Vec<_>>(), vec![0, 3]);
     assert_eq!(o1.sealed.len(), 1);
-    verify_blob(&o1.commit, &key().verifying_key(), &dedup, None).unwrap();
+    verify_blob(&o1.commit, key().verifying_key(), &dedup, None).unwrap();
     assert_eq!(CommitBlob::decode(&o1.commit.encode()).unwrap(), o1.commit);
     let o0 = env.open(|s| s.ais.contains(&1).then(|| secret(&0))).unwrap();
     assert_eq!(o0.commit.parts.iter().map(|p| p.ai).collect::<Vec<_>>(), vec![1, 2, 4, 5]);
@@ -347,9 +347,9 @@ fn relay_only_delta_never_pages() {
     let mut pages = MemoryPages::with_params(small);
     let plain = commit(false, &mut pages);
     assert!(!pages.is_empty(), "paged");
-    verify_blob(&plain, &key().verifying_key(), &dedup, Some(&mut pages)).unwrap();
+    verify_blob(&plain, key().verifying_key(), &dedup, Some(&mut pages)).unwrap();
     let relay = commit(true, &mut pages);
-    let err = verify_blob(&relay, &key().verifying_key(), &dedup, Some(&mut pages)).unwrap_err();
+    let err = verify_blob(&relay, key().verifying_key(), &dedup, Some(&mut pages)).unwrap_err();
     assert_eq!(osis_base::Classified::class(&err), osis_base::ErrorClass::BadInput, "{err}");
 }
 
@@ -364,7 +364,7 @@ fn purge_rewrite() {
     let all = rewrite(&c, |_| true);
     assert!(all.parts.is_empty());
     let back = CommitBlob::decode(&all.encode()).unwrap();
-    verify_blob(&back, &key().verifying_key(), &dedup, None).unwrap();
+    verify_blob(&back, key().verifying_key(), &dedup, None).unwrap();
 }
 
 // spec/commits.md §1 (commit fits a blob): the

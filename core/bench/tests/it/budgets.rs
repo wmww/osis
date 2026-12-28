@@ -15,7 +15,7 @@ fn budget_creation_record() {
 }
 
 // spec/commits.md §1: a minimal content commit (header plus one register delta, untyped `author`
-// purge-by) is about 300 bytes before encryption (notes/crdt.md, Commit floor).
+// purge-by) is about 300 bytes and its signature before encryption (notes/crdt.md, Commit floor).
 #[test]
 fn budget_minimal_commit() {
     use osis_commit::{AspectWrite, CommitBuilder, Form, Kind, MemoryBlobs, writer_ctx};
@@ -30,7 +30,7 @@ fn budget_minimal_commit() {
     b.aspects.push(AspectWrite::new(Tid::from_bytes([3; 24]), Ak::new("app:title.0").unwrap(), 1, 2, d));
     let key = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([5; 32]));
     let c = b.build(&key, &|_: &Tid| Some(osis_crypto::Secret32::from_bytes([1; 32])), &mut MemoryBlobs::default(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap().commit;
-    assert_budget("minimal content commit plaintext", c.encode().len(), 350);
+    assert_budget("minimal content commit plaintext", c.encode().len(), 350 + osis_crypto::SIGNATURE_LEN);
 }
 
 // Budget from notes/crdt.md, Text size: a text's snapshot is at most 3.5x the plain text at 100 edits per

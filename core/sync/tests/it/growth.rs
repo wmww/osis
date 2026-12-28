@@ -1026,8 +1026,12 @@ fn an_actor(e: &mut osis_engine::Engine, a: Tid) {
 /// minting node (node 0) and the second node (node 1), engine local rows (`local_census`: no index
 /// rows or states) plus sync store rows (`scan_local`), with the families moving most, and blob
 /// bytes on each node's disk.
-fn today_row(name: &str, mut make: impl FnMut(&mut World) -> Box<dyn FnMut(&mut osis_engine::Engine, Tid)>) {
-    let mut w = World::paired();
+fn today_row(name: &str, make: impl FnMut(&mut World) -> Box<dyn FnMut(&mut osis_engine::Engine, Tid)>) {
+    row_in(World::paired(), name, make);
+}
+
+/// `today_row` in the world `w`.
+fn row_in(mut w: World, name: &str, mut make: impl FnMut(&mut World) -> Box<dyn FnMut(&mut osis_engine::Engine, Tid)>) {
     let mut m = make(&mut w);
     makes(&mut w, 3, &mut m);
     let before = [held(&mut w, 0), held(&mut w, 1)];
@@ -1064,7 +1068,7 @@ fn today_row(name: &str, mut make: impl FnMut(&mut World) -> Box<dyn FnMut(&mut 
 // What a derived make, a 1-byte change and a make with a sealed key cost per make over real sync
 // (`today_row`), so a slimming job and its base are each one run.
 #[test]
-#[ignore = "by hand: prints notes/thing-cost.md's Over real sync table (three worlds)"]
+#[ignore = "by hand: prints notes/thing-cost.md's Over real sync table"]
 fn today_table() {
     today_row("one thing, one small value, alone", |_| Box::new(a_thing));
     today_row("a 1-byte change on one thing", |w| {
@@ -1077,6 +1081,16 @@ fn today_table() {
             t
         });
         w.run();
+        let mut i = 0u8;
+        Box::new(move |e, _| {
+            i += 1;
+            let mut m = Mutation::new();
+            m.set(t, &value_ak(), &Value::Str(char::from(b'a' + i % 26).to_string())).unwrap();
+            e.commit(m).unwrap();
+        })
+    });
+    let (kept, t) = setup(Gives::Syncs);
+    row_in(kept, "a 1-byte change, the second node keeping it in a blind store", |_| {
         let mut i = 0u8;
         Box::new(move |e, _| {
             i += 1;

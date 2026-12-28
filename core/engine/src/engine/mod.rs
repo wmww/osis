@@ -65,7 +65,7 @@ use facts::Facts;
 use osis_commit::{CommitBlob, Form, Header};
 use osis_base::{Ak, BlobId, Clock, CommitId, Tid, Ts, Time};
 use osis_crdt::{Dot, Fragment, SourceKind};
-use osis_crypto::{CryptoRngCore, SeededRng};
+use osis_crypto::{CryptoRng, SeededRng};
 use maps::{Indexed, JMap, JNested, JSet, JSetMap, Sole};
 use osis_perm::Point;
 use osis_store::{Shred, Store};
@@ -1124,7 +1124,7 @@ type Nonce = [u8; osis_crdt::SESSION_NONCE_LEN];
 /// nonce, so no two opens of one store (a restored copy, two live copies) share a source, and
 /// the expiring writes' under `expiring_nonce` of it (drawing a second nonce would move every
 /// later draw).
-fn sessions(node: Tid, rng: &mut dyn CryptoRngCore) -> (osis_crdt::Session, osis_crdt::Session) {
+fn sessions(node: Tid, rng: &mut dyn CryptoRng) -> (osis_crdt::Session, osis_crdt::Session) {
     let mut nonce = [0u8; osis_crdt::SESSION_NONCE_LEN];
     rng.fill_bytes(&mut nonce);
     (osis_crdt::Session { node, nonce }, osis_crdt::Session { node, nonce: expiring_nonce(&nonce) })

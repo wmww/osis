@@ -69,6 +69,9 @@ fn flat(who: &str, small: &[(&'static str, u64)], large: &[(&'static str, u64)])
     assert!(grown.is_empty(), "{who}, {rounds} rounds more: (counter, at n, at 10n) {grown:?}");
 }
 
+/// Of `shared`: the writer with a reader, with a node keeping the things in a blind store, and those two.
+const PAIRS: [(usize, usize); 3] = [(0, 2), (0, 1), (1, 2)];
+
 // promise: work-proportional
 // spec/sync-streams.md §4 (Costs: bytes that do not grow with the number of units shared; Joining: no join for a member
 // at the stream's cursor), spec/sync.md §2 (Work in proportion to change): an idle reconnect of the writer and a reader,
@@ -76,8 +79,6 @@ fn flat(who: &str, small: &[(&'static str, u64)], large: &[(&'static str, u64)])
 // shared units (but for the widths of the integers it names) and counts nothing per unit, whichever side's dial stays.
 #[test]
 fn an_idle_reconnect_sends_reads_and_judges_the_same_at_10n() {
-    // with a reader, with a node keeping them in a blind store, of those two
-    const PAIRS: [(usize, usize); 3] = [(0, 2), (0, 1), (1, 2)];
     let at = |n| {
         let mut w = shared(n);
         PAIRS.map(|(a, b)| reconnects(&mut w, a, b))
@@ -101,6 +102,11 @@ fn an_idle_reconnect_sends_reads_and_judges_the_same_at_10n() {
 fn a_small_commit_costs_the_same_at_10n() {
     let at = |n| {
         let mut w = shared(n);
+        // the same side's dial stays at n and 10n: what a commit costs differs with it
+        for (a, b) in PAIRS {
+            let side = *reconnects(&mut w, a, b).keys().next().unwrap();
+            while reconnect(&mut w, a, b).1 != side {}
+        }
         [0, 3_600_000].map(|ms| {
             w.jump(ms);
             exact();

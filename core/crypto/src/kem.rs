@@ -4,7 +4,7 @@ use crate::aead::{self, TAG_LEN, ZERO_NONCE};
 use crate::kdf::{HYBRID_KEM, KEM, kdf_xof};
 use crate::{Error, Secret32};
 use libcrux_ml_kem::mlkem768;
-use rand_core::CryptoRngCore;
+use rand_core::CryptoRng;
 use std::fmt;
 use std::sync::Arc;
 use zeroize::{Zeroize, Zeroizing};
@@ -76,18 +76,20 @@ impl KemPublicKey {
     }
 }
 
+/// The u of the points of order 8.
+const ORDER_8: [[u8; 32]; 2] = [
+    [
+        0xe0, 0xeb, 0x7a, 0x7c, 0x3b, 0x41, 0xb8, 0xae, 0x16, 0x56, 0xe3, 0xfa, 0xf1, 0x9f, 0xc4, 0x6a, 0xda, 0x09, 0x8d, 0xeb, 0x9c, 0x32, 0xb1, 0xfd, 0x86, 0x62, 0x05, 0x16, 0x5f, 0x49, 0xb8, 0x00,
+    ],
+    [
+        0x5f, 0x9c, 0x95, 0xbc, 0xa3, 0x50, 0x8c, 0x24, 0xb1, 0xd0, 0xb1, 0x55, 0x9c, 0x83, 0xef, 0x5b, 0x04, 0x44, 0x5c, 0xc4, 0x58, 0x1c, 0x8e, 0x86, 0xd8, 0x22, 0x4e, 0xdd, 0xd0, 0x9f, 0x11, 0x57,
+    ],
+];
+
 /// Whether X25519 public key `u` is of low order (on the curve or its twist): every clamped
 /// scalar, a multiple of the cofactor, takes it to the all-zero shared secret. These are u = 0,
 /// 1, -1 and the two of order 8, and the non-canonical p and p + 1 (bit 255 is ignored).
 fn low_order(u: &[u8; 32]) -> bool {
-    const ORDER_8: [[u8; 32]; 2] = [
-        [
-            0xe0, 0xeb, 0x7a, 0x7c, 0x3b, 0x41, 0xb8, 0xae, 0x16, 0x56, 0xe3, 0xfa, 0xf1, 0x9f, 0xc4, 0x6a, 0xda, 0x09, 0x8d, 0xeb, 0x9c, 0x32, 0xb1, 0xfd, 0x86, 0x62, 0x05, 0x16, 0x5f, 0x49, 0xb8, 0x00,
-        ],
-        [
-            0x5f, 0x9c, 0x95, 0xbc, 0xa3, 0x50, 0x8c, 0x24, 0xb1, 0xd0, 0xb1, 0x55, 0x9c, 0x83, 0xef, 0x5b, 0x04, 0x44, 0x5c, 0xc4, 0x58, 0x1c, 0x8e, 0x86, 0xd8, 0x22, 0x4e, 0xdd, 0xd0, 0x9f, 0x11, 0x57,
-        ],
-    ];
     let mut m = *u;
     m[31] &= 0x7f;
     let [lo, rest @ ..] = m;
@@ -184,7 +186,7 @@ pub(crate) fn encapsulate(pk: &KemPublicKey, m: &[u8; 32]) -> ([u8; MLKEM_CT_LEN
 }
 
 /// Hybrid sealed payload `ct_x || ct_m || AEAD_K(nonce 0, ad, payload)` (spec/crypto.md §1).
-pub fn seal(pk: &KemPublicKey, ad: &[u8], payload: &[u8], rng: &mut dyn CryptoRngCore) -> Result<Vec<u8>, Error> {
+pub fn seal(pk: &KemPublicKey, ad: &[u8], payload: &[u8], rng: &mut dyn CryptoRng) -> Result<Vec<u8>, Error> {
     let eph = Secret32::from_bytes(aead::draw(rng));
     let mut m = Zeroizing::new([0u8; 32]);
     rng.fill_bytes(&mut m[..]);
@@ -226,6 +228,7 @@ fn combine(ss_x: &Secret32, ss_m: &Secret32, ct_x: &[u8; 32], ct_m: &[u8; MLKEM_
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::nist;
 
     fn hex<const N: usize>(s: &str) -> [u8; N] {
         osis_base::hex::decode(s).unwrap().try_into().unwrap()
@@ -252,49 +255,29 @@ mod tests {
         assert_eq!(a.dh(&one), Err(Error::NonContributory));
     }
 
-    // spec/crypto.md §3: deterministic ML-KEM keygen from d || z. Cross-checked against the
-    // RustCrypto ml-kem 0.3.2 crate (from_seed, encapsulate_deterministic) when the crate was chosen.
-    #[test]
-    fn mlkem_keygen_known_answer() {
-        let k = KemSecret::from_parts([0x42; 64], &Secret32::from_bytes([0x43; 32]));
-        let pk_m = &k.public().as_bytes()[32..];
-        assert_eq!(pk_m.len(), MLKEM_PK_LEN);
-        assert_eq!(blake3::hash(pk_m).to_hex().as_str(), MLKEM_PK_HASH);
-        let (ct, ss) = encapsulate(k.public(), &[0x44; 32]);
-        assert_eq!(blake3::hash(&ct).to_hex().as_str(), "ad1edbb53598d1667d505bf2f5b12ff058f932a60487ce4dd752ae29e7f79a62");
-        assert_eq!(blake3::hash(ss.expose()).to_hex().as_str(), "f60dbed41561aab49b81770d266860aefa52ac4dab9e9b4e7c0935705ae8b521");
-        assert_eq!(k.decapsulate(&ct), ss);
-        assert_eq!(KemPublicKey::from_slice(k.public().as_bytes()), Ok(k.public().clone()));
-    }
-    fn acvp(field: &str) -> Vec<u8> {
-        let text = include_str!("../tests/data/mlkem768_acvp.txt");
-        let line = text.lines().find_map(|l| l.strip_prefix(field).and_then(|r| r.strip_prefix(": "))).unwrap();
-        (0..line.len()).step_by(2).map(|i| u8::from_str_radix(&line[i..i + 2], 16).unwrap()).collect()
-    }
-
-    // spec/crypto.md §1: ML-KEM-768 is FIPS 203. NIST ACVP known answers (tests/data/mlkem768_acvp.txt):
-    // keygen from d || z, encapsulation from m, decapsulation including implicit rejection.
+    // spec/crypto.md §1: ML-KEM-768 is FIPS 203. NIST's ACVP known answers (tests/data/acvp.txt): keygen from
+    // d || z, encapsulation from m, decapsulation with implicit rejection, and which public keys are refused.
     #[test]
     fn mlkem_fips203_acvp() {
-        let seed: [u8; 64] = [acvp("keygen-d"), acvp("keygen-z")].concat().try_into().unwrap();
-        let k = KemSecret::from_parts(seed, &Secret32::from_bytes([0x43; 32]));
-        assert_eq!(k.public().as_bytes()[32..], acvp("keygen-ek")[..]);
-        assert_eq!(k.m.0.as_slice()[..], acvp("keygen-dk")[..]);
-        let with_dk = |dk: Vec<u8>, ek: &[u8]| {
-            let mut public = [0u8; KEM_PUBLIC_LEN];
-            public[..32].copy_from_slice(&k.public().x25519());
-            public[32..].copy_from_slice(ek);
+        let x = Secret32::from_bytes([0x43; 32]);
+        let public = |ek: &[u8]| [&X25519Secret::from_secret(&x).public()[..], ek].concat();
+        let mut n = [0; 4];
+        n[0] = nist::cases("kem-keygen", |[d, z, ek, dk]| {
+            let k = KemSecret::from_parts([d, z].concat().try_into().unwrap(), &x);
+            assert_eq!(k.public().as_bytes()[..], public(&ek));
+            assert_eq!(k.m.0.as_slice()[..], dk);
+        });
+        n[1] = nist::cases("kem-encap", |[ek, m, c, k]| {
+            let (ct, ss) = encapsulate(&KemPublicKey::from_slice(&public(&ek)).unwrap(), &m.try_into().unwrap());
+            assert_eq!((&ct[..], &ss.expose()[..]), (&c[..], &k[..]));
+        });
+        n[2] = nist::cases("kem-decap", |[dk, ek, c, k]| {
             let dk: [u8; 2400] = dk.try_into().unwrap();
-            KemSecret { x: k.x.clone(), m: MlKemSk(Box::new(dk.into())), public: KemPublicKey(Arc::new(public)) }
-        };
-        let e = with_dk(acvp("encap-dk"), &acvp("encap-ek"));
-        let (ct, ss) = encapsulate(e.public(), &acvp("encap-m").try_into().unwrap());
-        assert_eq!(ct[..], acvp("encap-c")[..]);
-        assert_eq!(ss.expose()[..], acvp("encap-k")[..]);
-        assert_eq!(e.decapsulate(&ct), ss);
-        let d = with_dk(acvp("decap-dk"), &acvp("encap-ek"));
-        let c: [u8; MLKEM_CT_LEN] = acvp("decap-c").try_into().unwrap();
-        assert_eq!(d.decapsulate(&c).expose()[..], acvp("decap-k")[..]);
+            let s = KemSecret { x: X25519Secret::from_secret(&x), m: MlKemSk(Box::new(dk.into())), public: KemPublicKey::from_slice(&public(&ek)).unwrap() };
+            assert_eq!(s.decapsulate(&c.try_into().unwrap()).expose()[..], k);
+        });
+        n[3] = nist::cases("kem-key", |[ek, valid]| assert_eq!(KemPublicKey::from_slice(&public(&ek)).is_ok(), valid == [1]));
+        assert!(n.iter().all(|n| *n > 0) && n[2] > 1 && n[3] > 1, "{n:?}");
     }
 
     // spec/crypto.md §1: K = derive_key("osis v1 hybrid kem", ss_x || ss_m || ct_x || ct_m ||
@@ -342,7 +325,6 @@ mod tests {
         assert!(!opens(&other, &ss_m), "the ML-KEM secret alone opens nothing");
     }
 
-    const MLKEM_PK_HASH: &str ="fa88246c20b3b266f6dd762098c644f8758af78f1214964c87e50ac969082eb3";
 
     // spec/crypto.md §1, §3: keys that fail validation are rejected at parse.
     #[test]
@@ -360,14 +342,14 @@ mod tests {
     }
 
     // spec/crypto.md §1: the low-order check by comparison is the non-contributory DH check: on
-    // the curve's 8-torsion (from Edwards), every u below 256, below 2^255 by 256 (p - 237 ..
+    // every u below 256, below 2^255 by 256 (p - 237 ..
     // p + 18: -1 and 0, 1 non-canonically), the order-8 values and their neighbours, and random
     // keys, each with bit 255 clear and set; the 7 listed values (14 with bit 255) are all it
     // rejects among them.
     #[test]
     fn low_order_is_non_contributory() {
         let by_dh = |u: &[u8; 32]| X25519Secret::from_secret(&Secret32::from_bytes([1; 32])).dh(u).is_err();
-        let mut cases: Vec<[u8; 32]> = curve25519_dalek::constants::EIGHT_TORSION.iter().map(|t| t.to_montgomery().to_bytes()).collect();
+        let mut cases = ORDER_8.to_vec();
         for lo in 0u8..=255 {
             let mut small = [0u8; 32];
             small[0] = lo;
@@ -379,8 +361,7 @@ mod tests {
             (last[31], mid[31]) = (0x7f, 0x7e);
             cases.extend([small, top, last, mid]);
         }
-        let order_8 = cases[..8].iter().filter(|u| u[0] != 0 && u[0] != 1).copied().collect::<Vec<_>>();
-        for u in order_8 {
+        for u in ORDER_8 {
             for d in 0u8..=4 {
                 let (mut up, mut down) = (u, u);
                 up[0] += d;

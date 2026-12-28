@@ -119,7 +119,7 @@ impl Ground for Table {
     }
     fn stamp_taken(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap, stamp: &Stamp) -> bool {
         let w = stamp.by.author.as_bytes()[0];
-        self.writers.contains(&w) && stamp.verify(&writer(w).1.sign().verifying_key(), &s.name(), b, wrap).is_ok()
+        self.writers.contains(&w) && stamp.verify(writer(w).1.sign().verifying_key(), &s.name(), b, wrap).is_ok()
     }
     fn unkept(&mut self, _store: &Store, b: &BlobId) -> Result<()> {
         self.unkept.push(*b);
@@ -597,7 +597,7 @@ fn sealed(n: u8) -> Wrap {
 /// `b` under `s` stamped by writer `w`, or (none) a role entry.
 fn entry(s: &Unit, b: BlobId, w: Option<u8>) -> Entry {
     let wrap = if w.is_some() { sealed(3) } else { Wrap::Open([3; osis_crypto::OPEN_WRAP_LEN]) };
-    let stamp = w.map(writer).map(|(by, key)| Stamp::sign(key.sign(), by.into(), &s.name(), &b, &wrap));
+    let stamp = w.map(writer).map(|(by, key)| Stamp::sign(key.sign(), by.into(), &s.name(), &b, &wrap, &mut osis_crypto::SeededRng::from_u64(0)).unwrap());
     Entry { blob: b, wrap, stamp, own: false, class: Class::Durable, expires: None }
 }
 
@@ -614,6 +614,9 @@ impl Side {
         b
     }
 }
+
+/// What an entry's stamp adds to what it counts toward a cap.
+const SIG: u64 = osis_crypto::SIGNATURE_LEN as u64;
 
 fn caps(policy: &[(&str, u64)]) -> osis_engine::sync::Caps {
     osis_engine::sync::Caps { policy: policy.iter().map(|(k, v)| (k.to_string(), *v)).collect(), ..Default::default() }
@@ -1279,7 +1282,7 @@ fn full_told_then_room_again() {
         let (mut p, k) = Pair::kept();
         let x = p.a.stamped(&k, 3000, true);
         let y = p.a.stamped(&k, 3001, true);
-        p.b.store.set_caps(&caps(&[("bytes", 4000)]));
+        p.b.store.set_caps(&caps(&[("bytes", 4000 + SIG)]));
         p.join(k);
         p.run();
         assert!(p.a.streams.known().full(C, &k), "b told it is full");
@@ -1289,7 +1292,7 @@ fn full_told_then_room_again() {
         assert_eq!(taken, 1);
         if restart {
             p.b.restart_all(7);
-            p.b.store.set_caps(&caps(&[("bytes", 4000)]));
+            p.b.store.set_caps(&caps(&[("bytes", 4000 + SIG)]));
             p.a.streams.closed(C);
             assert!(!p.a.streams.known().full(C, &k), "full lasts with its connection");
             p.join(k);
@@ -1318,7 +1321,7 @@ fn a_shredded_full_s_untells_full() {
     let (mut p, k) = Pair::kept();
     p.a.stamped(&k, 3000, true);
     p.a.stamped(&k, 3001, true);
-    p.b.store.set_caps(&caps(&[("bytes", 4000)]));
+    p.b.store.set_caps(&caps(&[("bytes", 4000 + SIG)]));
     p.join(k);
     p.run();
     assert!(p.a.streams.known().full(C, &k));
@@ -1338,7 +1341,7 @@ fn full_ends_only_with_room_for_what_it_refused() {
     let x = p.a.stamped(&k, 3000, true);
     let y = p.a.stamped(&k, 3001, true);
     let caps = |n: u64| caps(&[("bytes", n)]);
-    p.b.store.set_caps(&caps(4000));
+    p.b.store.set_caps(&caps(4000 + SIG));
     p.join(k);
     p.run();
     assert!(p.a.streams.known().full(C, &k));
@@ -1350,12 +1353,12 @@ fn full_ends_only_with_room_for_what_it_refused() {
         p.b.with(p.now, |s, c| s.tick(c)).unwrap();
     }
     assert_eq!(judged(), 0, "nothing moved: no room judged");
-    p.b.store.set_caps(&caps(4100));
+    p.b.store.set_caps(&caps(4100 + SIG));
     p.run();
     assert_eq!(judged(), 1, "the cap moved: judged once");
     assert!(p.a.streams.known().full(C, &k) && p.b.store.waits_room(&k), "too little room for what it refused");
     assert_eq!(anew(&p), pulls, "nothing pulled");
-    p.b.store.set_caps(&caps(10_000));
+    p.b.store.set_caps(&caps(10_000 + 2 * SIG));
     p.run();
     assert!(!p.a.streams.known().full(C, &k));
     assert_eq!(anew(&p), pulls + 1, "pulled anew once");
@@ -1372,8 +1375,8 @@ fn full_ends_once_what_it_refused_left_its_source() {
     for oversized in [false, true] {
         let (mut p, k) = Pair::kept();
         let x = p.a.stamped(&k, 3000, true);
-        let y = p.a.stamped(&k, if oversized { 5000 } else { 3001 }, true);
-        p.b.store.set_caps(&caps(&[("bytes", 4500)]));
+        let y = p.a.stamped(&k, if oversized { 9000 } else { 3001 }, true);
+        p.b.store.set_caps(&caps(&[("bytes", 4500 + 2 * SIG)]));
         p.join(k);
         p.run();
         assert!(p.a.streams.known().full(C, &k) && p.b.store.waits_room(&k));
@@ -1409,7 +1412,7 @@ fn a_listing_from_the_start_judges_again_what_a_message_in_hand_refused() {
     let (mut p, k) = Pair::kept();
     let x = p.a.stamped(&k, 3000, true);
     let y = p.a.stamped(&k, 3001, true);
-    p.b.store.set_caps(&caps(&[("bytes", 4000)]));
+    p.b.store.set_caps(&caps(&[("bytes", 4000 + SIG)]));
     // two sources: bodies are fetched, not inline
     let (rb, ra) = (p.b.new_record(0xd), p.a.new_record(0x1d));
     p.b.open.records.insert(D, rb);
@@ -1438,7 +1441,7 @@ fn a_listing_from_the_start_judges_again_what_a_message_in_hand_refused() {
     let st = osis_proto::Stream { events, cursor: cursor.borrow().clone(), report: false, seq: 0 };
     p.b.with(p.now, |t, c| t.message(c, C, Incoming::Push(Msg::Stream(Box::new(st)))));
     // room grows: S is pulled from the start at C (D silent), its listing names the refused entry
-    p.b.store.set_caps(&caps(&[("bytes", 8000)]));
+    p.b.store.set_caps(&caps(&[("bytes", 8000 + 2 * SIG)]));
     let hold = |ab: bool, conn: ConnId, m: &Msg| conn == D || (ab && matches!(m, Msg::FetchReply { items, .. } if !items.iter().any(|f| f.blob_id == refused && f.entry.is_some())));
     p.run_on(&[C, D], hold);
     assert!(p.b.store.entry(&k, &refused).unwrap().is_some(), "fetched by the listing, taken");
@@ -2727,7 +2730,7 @@ fn relay_stream(x: &Unit, n: usize, expiry: u64, stamp: Option<u8>) -> (BlobId, 
     let (_, bytes) = osis_blob::frame(&p, &vec![n as u8; n], &mut rng).unwrap();
     let b = osis_blob::blob_id(&bytes);
     let wrap = sealed(0);
-    let stamp = stamp.map(writer).map(|(by, key)| Stamp::sign(key.sign(), by.into(), &x.name(), &b, &wrap));
+    let stamp = stamp.map(writer).map(|(by, key)| Stamp::sign(key.sign(), by.into(), &x.name(), &b, &wrap, &mut osis_crypto::SeededRng::from_u64(0)).unwrap());
     let ev = Event::Added { blob_id: b, blob: Some(bytes), wrap, stamp };
     (b, Msg::Stream(Box::new(osis_proto::Stream { events: vec![(x.name(), ev)], cursor: None, report: false, seq: 0 })))
 }

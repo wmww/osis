@@ -1,6 +1,6 @@
 //! osis-crypto: suite 1 primitives and every derivation, seal and wrap of spec/crypto.md
 //! (layouts: spec/wire.md §3, §5, §7, §11.2). Pure functions; randomness is injected
-//! (`&mut dyn CryptoRngCore`), secrets are zeroized on drop and never printed.
+//! (`&mut dyn CryptoRng`), secrets are zeroized on drop and never printed.
 //! Layer 1 (notes/architecture.md). Notes: notes/crypto.md.
 #![forbid(unsafe_code)]
 
@@ -11,6 +11,8 @@ mod error;
 pub mod kdf;
 mod kem;
 mod keys;
+#[cfg(test)]
+mod nist;
 mod proofs;
 mod rng;
 mod secret;
@@ -24,12 +26,11 @@ pub use error::Error;
 pub use kem::{KEM_PUBLIC_LEN, KemPublicKey, KemSecret, MLKEM_CT_LEN, SEALED_OVERHEAD, open_sealed, seal};
 pub use keys::{KeyActor, ReadKey, dedup_secret, delta_hash, link_hash, link_tree_hash, piece_salt, roles_check};
 pub use proofs::proof_digest;
-pub use rng::{NodeRng, SeededRng};
+pub use rng::{NodeRng, OsRng, SeededRng};
 pub use secret::Secret32;
-pub use sign::{Domain, Signature, SigningSecret, VerifyingKey};
+pub use sign::{Domain, SIGNATURE_LEN, Signature, SigningSecret, VerifyingKey};
 
-pub use rand_core::OsRng;
-pub use rand_core::{CryptoRng, CryptoRngCore, Error as RngError, RngCore};
+pub use rand_core::{CryptoRng, Rng, TryCryptoRng, TryRng};
 pub use zeroize::Zeroizing;
 
 /// The only suite (spec/crypto.md §6): suite byte of wraps and links, suite of key records.

@@ -4,7 +4,7 @@
 use crate::common::*;
 use crate::covered::drop_all_covered;
 use osis_base::{BlobId, Role, Strong, Tid, Value};
-use osis_crypto::{RngCore, SeededRng};
+use osis_crypto::{Rng, SeededRng};
 use osis_engine::Mutation;
 use osis_engine::peer::Peer;
 use osis_schema::Aspect;

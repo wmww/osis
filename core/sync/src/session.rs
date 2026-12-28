@@ -638,7 +638,7 @@ impl Session {
         let provers = cx.engine.provers();
         self.acted_for = Some(claims(&provers));
         let listener = self.listener_key.0;
-        provers.into_iter().take(MAX_PROOFS).map(|x| Prover { key: x.key, record: x.record }.sign(by_listener, challenge, &listener)).collect()
+        provers.into_iter().take(MAX_PROOFS).filter_map(|x| Prover { key: x.key, record: x.record }.sign(by_listener, challenge, &listener, cx.rng).ok()).collect()
     }
 
     /// What verified proofs show.

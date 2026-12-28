@@ -170,7 +170,7 @@ impl Ears {
     pub fn acts_as(&mut self, p: usize, a: &KeyActor) {
         self.parties[p].actors.insert(Actor::Key(a.id()));
         self.log.parties = self.parties.iter().map(|p| p.actors.clone()).collect();
-        let id = self.secret(osis_base::hash::hash(&a.keys().sign), What::Actor(a.clone()));
+        let id = self.secret(osis_base::hash::hash(a.keys().sign()), What::Actor(a.clone()));
         self.parties[p].has.insert(id);
     }
 

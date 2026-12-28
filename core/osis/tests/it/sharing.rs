@@ -52,7 +52,7 @@ fn grant_never_lowers_and_set_role_writes_only_changes() {
 fn a_key_actor_is_granted_by_its_text() {
     let (alice, bob, _) = shared();
     let keys = osis_crypto::KeyActor::from_seed(&osis_crypto::Secret32::from_bytes([9; 32])).keys().clone();
-    let text = format!("osis://key-actor/{}", osis::internals::base::base64url::encode(&[&keys.sign, keys.kem()].concat()));
+    let text = format!("osis://key-actor/{}", osis::internals::base::base64url::encode(&[keys.sign(), keys.kem()].concat()));
     let key: osis::KeyActor = text.parse().unwrap();
     assert_eq!((key.to_string(), key.actor()), (text.clone(), osis::Actor::Key(keys.id())));
     assert!(text[..text.len() - 1].parse::<osis::KeyActor>().is_err());

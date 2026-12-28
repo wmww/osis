@@ -37,7 +37,7 @@ fn cidn(i: u8, tag: u8) -> CommitId {
 
 /// A stamp every store of the fake takes.
 fn stamp() -> Stamp {
-    Stamp { by: Arc::new(Along { author: S.tid, key: None, path: Default::default() }), sig: Signature([1; 64]) }
+    Stamp { by: Arc::new(Along { author: S.tid, key: None, path: Default::default() }), sig: Signature::from_slice(&[1; osis_crypto::SIGNATURE_LEN]).unwrap() }
 }
 
 /// A body as S carries it.

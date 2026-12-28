@@ -63,10 +63,10 @@ use osis_store::{R, W};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
-/// Bytes an entry counts toward the caps beside its blob, in memory as durably: its row, index
-/// rows and log record. Minor consequence: the caps are approximate by this much per entry (0:
+/// Bytes an entry counts toward the caps beside its blob, in memory as durably: its row with its
+/// stamp, index rows and log record. Minor consequence: the caps are approximate by this much per entry (0:
 /// rows count nothing; infinity: no entry fits).
-pub(crate) const ENTRY_OVERHEAD: u64 = 256;
+pub(crate) const ENTRY_OVERHEAD: u64 = 256 + osis_crypto::SIGNATURE_LEN as u64;
 /// Bytes a tombstone counts toward the caps (minor consequence, as `ENTRY_OVERHEAD`).
 pub(crate) const TOMB_OVERHEAD: u64 = 128;
 /// Rows a sweep or a give-way pass reads at a time (performance switch: each settle round does

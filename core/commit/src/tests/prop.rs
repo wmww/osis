@@ -208,7 +208,7 @@ proptest! {
         for r in 0..split {
             let o = env.open(|_| Some(secret(r))).unwrap();
             prop_assert_eq!(o.commit.id(), c.id());
-            verify_blob(&o.commit, &key().verifying_key(), &dedup, None).unwrap();
+            verify_blob(&o.commit, key().verifying_key(), &dedup, None).unwrap();
             for p in &o.commit.parts {
                 prop_assert_eq!(p.ai % split, r);
             }

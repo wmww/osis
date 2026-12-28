@@ -6,7 +6,7 @@ use crate::judge::{Plan, Seal, Sealing, plan, seal_at};
 use crate::parts::{Error, key_id, rest};
 use crate::{Readers, Ring};
 use osis_base::{Actor, ActorKeys, KeyActorId, KeyId, Tid};
-use osis_crypto::{SealSlot, CryptoRngCore, KemPublicKey, ReadKey, SUITE_1, Secret32, public_seal, make_seal, seal_history};
+use osis_crypto::{SealSlot, CryptoRng, KemPublicKey, ReadKey, SUITE_1, Secret32, public_seal, make_seal, seal_history};
 use osis_schema::core_types::{SealId, HistoryEntry, KemKey, KeyRecord, Keys, Secrets};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -48,7 +48,7 @@ pub struct KeyWriter<'a> {
     /// Public keys of the key actors the grants name.
     pub key_actors: &'a BTreeMap<KeyActorId, ActorKeys>,
     pub earlier: Earlier<'a>,
-    pub rng: &'a mut dyn CryptoRngCore,
+    pub rng: &'a mut dyn CryptoRng,
 }
 
 impl KeyWriter<'_> {

@@ -4,7 +4,7 @@
 use crate::Error;
 use osis_base::format::{BLOB_FRAMING_VERSION, MAX_BLOB, PREFIX_FIXED_LEN};
 use osis_base::{BlobId, Time};
-use osis_crypto::{CryptoRngCore, Secret32, decrypt_blob};
+use osis_crypto::{CryptoRng, Secret32, decrypt_blob};
 
 /// A blob's class (spec/wire.md §5, spec/sync-store.md §1): what a peer does with it. Durable
 /// blobs are stored; ephemeral ones are held in memory only; relay-only ones are pushed to the
@@ -51,7 +51,7 @@ impl Prefix {
     }
 
     /// A random salt.
-    pub fn random_salt(rng: &mut dyn CryptoRngCore) -> [u8; 16] {
+    pub fn random_salt(rng: &mut dyn CryptoRng) -> [u8; 16] {
         let mut s = [0u8; 16];
         rng.fill_bytes(&mut s);
         s
@@ -153,7 +153,7 @@ pub fn check_size(blob: &[u8]) -> Result<(), Error> {
 
 /// Encrypts `plaintext` behind `prefix` under a fresh key (spec/crypto.md §4). Returns the blob
 /// key and the blob; `TooLarge` above `MAX_BLOB`.
-pub fn frame(prefix: &Prefix, plaintext: &[u8], rng: &mut dyn CryptoRngCore) -> Result<(Secret32, Vec<u8>), Error> {
+pub fn frame(prefix: &Prefix, plaintext: &[u8], rng: &mut dyn CryptoRng) -> Result<(Secret32, Vec<u8>), Error> {
     frame_under(osis_crypto::BlobKey::fresh(rng), prefix, plaintext)
 }
 

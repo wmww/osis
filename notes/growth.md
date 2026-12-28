@@ -17,7 +17,7 @@ Each has an issue, or should be raised when touched.
 
 ## Grows with role history
 Inherent while the grants' history must be judged from scratch (spec/commits.md §2).
-- **Grant writes** in `roles.0` are never compacted: about 370 B each, plus the list of a lowering. A node that starts holding a thing fetches and judges all of them.
+- **Grant writes** in `roles.0` are never compacted: about 3.7 KB each, a signature of 3.3 KB in it, plus the list of a lowering. A node that starts holding a thing fetches and judges all of them.
 - **Rotations**: each stays as a header, about a hundred bytes in all, for good, and one that does not count (the losing side's of a fork, a revoked writer's) as its record too, 1.3 KB and the names of its seals. Another's records, seals and history go once a newer key carries what they did (spec/keys.md §9), so a thing holds its last keys' seals, over 1 KB per reading actor. A key stays while a seal elsewhere is sealed to it, or a held write under a key that never counted names it.
 - **Names in the header of a role commit that seals**: 32 B for each newest role commit of whoever reads the thing that nothing named reaches yet. So each is named about once per thing, never once per rotation.
 - **Secrets opened**: one row per key of a thing read.
@@ -27,7 +27,7 @@ Inherent while the grants' history must be judged from scratch (spec/commits.md 
 - Accessible history: every body, plus a row of about 80 B per replaced one. Signals are history from the moment they are written.
 - A revoke that says retain: the copy at the revoked node.
 - A replaced setting (`retention^.0`), one body per change by an admin, while the aspect has had history since.
-- Lasting headers (spec/history.md §8): about 300 B per permanent delta purged.
+- Lasting headers (spec/history.md §8): about 3.6 KB per permanent delta purged, a signature of 3.3 KB in it.
 - Purge requests: the header and its `purge.0`, never compacted (spec/history.md §8 Reaches every node), at every node and under every unit of the thing: an entry of about 450 B naming one commit, and 90 B more per further one, whatever is purged, for good, also once what they name has ended (issues/zero-growth.md).
 
 ## Grows with what is held, and leaves with it

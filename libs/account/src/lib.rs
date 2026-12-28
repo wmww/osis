@@ -260,7 +260,7 @@ impl Account {
     pub fn offer_pairing(&self, db: &Osis) -> Result<Offering> {
         let profile = self.realm().profile(db)?.ok_or_else(|| Error::Invalid("the account's profile is not here yet".into()))?;
         let mut secret = [0u8; 32];
-        crypto::RngCore::fill_bytes(&mut crypto::OsRng, &mut secret);
+        crypto::Rng::fill_bytes(&mut crypto::OsRng, &mut secret);
         // the account's locator: the new node reaches the account by it once granted
         let locator = db.locator(self.thing)?;
         // the link the new node joins, so its coming is data here: to a thing of this node's,

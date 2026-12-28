@@ -160,7 +160,7 @@ fn a_commit_whose_lists_go_by_link() {
     let pk = made(&mut nodes[0], |m| many(m, x));
     let mut false_one = CommitBlob::decode(&pk.bytes).unwrap();
     assert!(false_one.header.links.aspects.is_some());
-    false_one.sigs.signature = osis_crypto::Signature::from_slice(&[9; 64]).unwrap();
+    false_one.sigs.signature = osis_crypto::Signature::from_slice(&[9; osis_crypto::SIGNATURE_LEN]).unwrap();
     for copy in [pk.clone(), forged(&pk, 0)] {
         let p = &mut nodes[1].copy().unwrap();
         assert_eq!(p.engine.ingest(&false_one.encode(), Vec::new()).unwrap_err().class(), ErrorClass::BadInput);
@@ -342,7 +342,7 @@ fn a_role_commit_of_a_later_build_is_not_taken_from_a_permissions_unit() {
     part.delta = osis_base::encode(&Value::List(delta));
     let rec = nodes[0].engine.get_typed(&x, &ct::CREATED).unwrap().unwrap();
     h.aspects[ai].hash = osis_crypto::delta_hash(&osis_crypto::dedup_secret(rec.nonce()), &part.delta);
-    b.sigs = osis_commit::Sigs::signed(&h.id(), nodes[0].engine.identity().actor().sign());
+    b.sigs = osis_commit::Sigs::signed(&h.id(), nodes[0].engine.identity().actor().sign(), &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
     b.header = h.clone();
     // in the open, as an entry of either unit
     let mut rng = osis_crypto::SeededRng::from_u64(0);

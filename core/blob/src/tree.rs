@@ -10,7 +10,7 @@ use crate::blob::{Prefix, frame_under, open};
 use crate::Error;
 use osis_base::{BlobId, ChunkParams, Link, Time};
 use osis_crdt::{PageError, PageParams, PageSink, PageSource};
-use osis_crypto::{BlobKey, CryptoRngCore, SUITE_1, Secret32, link_hash};
+use osis_crypto::{BlobKey, CryptoRng, SUITE_1, Secret32, link_hash};
 use std::collections::HashMap;
 
 /// How the chunk, tree-node and page blobs of one delta (or one header list) are framed: the
@@ -79,20 +79,20 @@ impl BlobFetch for MemoryBlobs {
 pub struct BlobWriter<'a> {
     framing: &'a Framing,
     store: &'a mut dyn BlobStore,
-    rng: &'a mut dyn CryptoRngCore,
+    rng: &'a mut dyn CryptoRng,
     written: Vec<BlobId>,
     reuse: Option<&'a Reuse>,
     reused: usize,
 }
 
 impl<'a> BlobWriter<'a> {
-    pub fn new(framing: &'a Framing, store: &'a mut dyn BlobStore, rng: &'a mut dyn CryptoRngCore) -> BlobWriter<'a> {
+    pub fn new(framing: &'a Framing, store: &'a mut dyn BlobStore, rng: &'a mut dyn CryptoRng) -> BlobWriter<'a> {
         BlobWriter { framing, store, rng, written: Vec::new(), reuse: None, reused: 0 }
     }
 
     /// Dedup by reuse against an index of the current tree, framing with the index's framing
     /// (the re-encryption rule was evaluated against it).
-    pub fn reusing(reuse: &'a Reuse, store: &'a mut dyn BlobStore, rng: &'a mut dyn CryptoRngCore) -> BlobWriter<'a> {
+    pub fn reusing(reuse: &'a Reuse, store: &'a mut dyn BlobStore, rng: &'a mut dyn CryptoRng) -> BlobWriter<'a> {
         let mut w = BlobWriter::new(&reuse.framing, store, rng);
         w.reuse = Some(reuse);
         w

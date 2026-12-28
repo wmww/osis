@@ -56,13 +56,14 @@ Rules:
 ## 5. Dependency allowlist
 Each external crate has a line here; `tools/policy.py` checks it. No serde, no CBOR crate, no parser generator and no proc macros of our choosing in core. Features are in Cargo.toml.
 
-Crypto (to change: issues/post-quantum-crypto.md):
+Crypto:
 - `blake3`: the only hash.
-- `ed25519-dalek`: signatures (`verify_strict` and our own check that keys are canonical). `curve25519-dalek`: low-order points, in tests. `x25519-dalek`: key agreement.
-- `libcrux-ml-kem`: ML-KEM-768.
-- `chacha20poly1305`: encryption. `chacha20`: the bare stream, used only by the shredding tests.
+- `ml-dsa` (RustCrypto): ML-DSA-65 signatures. No unsafe code, no audit; held to NIST's vectors (notes/crypto.md, Crates).
+- `x25519-dalek`: key agreement. `ed25519-dalek`: transport keys.
+- `libcrux-ml-kem`: ML-KEM-768 (why this one: notes/crypto.md, Crates).
+- `chacha20poly1305`: encryption.
 - `zeroize`, `subtle`: wiping and constant-time comparison.
-- `rand_core` 0.6: the injected random generator, at the version the dalek crates use.
+- `rand_core` 0.10: the injected random generator's trait, at the version all of these use. `getrandom`: the system's randomness.
 
 Storage and state:
 - `redb`: the file backend. Pure Rust, where SQLite would bring C. It holds only ciphertext, so it never has to erase.

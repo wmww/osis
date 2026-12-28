@@ -3,7 +3,7 @@
 use crate::common::*;
 use osis_base::{RefKind, Tid, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
-use osis_crypto::{RngCore, SeededRng};
+use osis_crypto::{Rng, SeededRng};
 use osis_engine::Mutation;
 use osis_engine::engine::listing::{CommitFrom, CommitPos, PartBody};
 use osis_engine::peer::Peer;

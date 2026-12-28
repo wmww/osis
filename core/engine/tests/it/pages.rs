@@ -265,7 +265,8 @@ const FORGED: &[(&str, Forged, Ends)] = &[
 ];
 
 // spec/wire.md §6, spec/commits.md §4: what a forged tree of pages comes to is the same whole or page by page, in
-// any order, over an open; a refused one is fetched no further.
+// any order, over an open; a refused one is fetched no further (a tree is cut by content, its nonces included, so
+// two of one shape differ by a few pages).
 #[test]
 fn a_forged_tree_of_pages_is_judged_alike_however_it_comes() {
     let (_small, mut nodes, t) = two();
@@ -298,7 +299,7 @@ fn a_forged_tree_of_pages_is_judged_alike_however_it_comes() {
             if !asked(&mut p, &pk).is_empty() {
                 wrong.push(format!("{what}, {come:?}: it still asks"));
             }
-            if matches!(come, Come::Asked) && (rounds > 8 || pages > honest.blobs.len() + 2) {
+            if matches!(come, Come::Asked) && (rounds > 8 || pages > honest.blobs.len() + 10) {
                 wrong.push(format!("{what}: {rounds} rounds, {pages} pages of {}", pk.blobs.len()));
             }
         }
@@ -374,7 +375,7 @@ fn an_ephemeral_commit_waits_for_its_pages_once_signed() {
     let pk = Forged { aspect: "t:emap+.0", ..HONEST }.by(&mut nodes[0], t);
     let e = &mut nodes[1].engine;
     let mut forged = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
-    forged.sigs = osis_commit::Sigs::signed(&pk.id, &osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([5; 32])));
+    forged.sigs = osis_commit::Sigs::signed(&pk.id, &osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([5; 32])), &mut osis_crypto::SeededRng::from_u64(0)).unwrap();
     assert_eq!(e.ingest_memory(&forged.encode()).unwrap_err().class(), ErrorClass::BadInput);
     assert!(!e.pends(&pk.id));
     assert_eq!(e.ingest_memory(&pk.bytes).unwrap(), osis_engine::Ingested::Pending(pk.id, Reason::WaitBlobs));

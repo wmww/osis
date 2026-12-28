@@ -3,7 +3,7 @@
 //! things (spec/data-model.md §1).
 
 use osis_base::{CreationRecord, Tid};
-use osis_crypto::{CryptoRngCore, KeyActor, Secret32};
+use osis_crypto::{CryptoRng, KeyActor, Secret32};
 
 /// The node's key actor and its node root.
 #[derive(Clone)]
@@ -23,7 +23,7 @@ impl Identity {
     }
 
     /// A fresh node: a random seed and nonce.
-    pub fn generate(rng: &mut dyn CryptoRngCore) -> Identity {
+    pub fn generate(rng: &mut dyn CryptoRng) -> Identity {
         let seed = Secret32::random(rng);
         let mut nonce = [0u8; 32];
         rng.fill_bytes(&mut nonce);
@@ -48,13 +48,13 @@ impl Identity {
 }
 
 /// A fresh record for a link's thing K of `admin`, made for `target` (spec/links.md §1 Link).
-pub fn link_record(admin: Tid, target: Tid, rng: &mut dyn CryptoRngCore) -> CreationRecord {
+pub fn link_record(admin: Tid, target: Tid, rng: &mut dyn CryptoRng) -> CreationRecord {
     CreationRecord { link: Some(target), ..thing_record(admin, None, rng) }
 }
 
 /// A fresh record for a thing whose mint admin is `admin` (32 random nonce bytes), ending at
 /// `expires` (wall ms; `None`: never).
-pub fn thing_record(admin: Tid, expires: Option<u64>, rng: &mut dyn CryptoRngCore) -> CreationRecord {
+pub fn thing_record(admin: Tid, expires: Option<u64>, rng: &mut dyn CryptoRng) -> CreationRecord {
     let mut nonce = [0u8; 32];
     rng.fill_bytes(&mut nonce);
     CreationRecord { expires, ..CreationRecord::with_admin(admin, nonce) }

@@ -338,7 +338,7 @@ impl Engine {
 
     /// The key a stamp or delete signed along `by` must verify under: none where that key actor is not known here.
     pub fn along_key(&self, by: &Along) -> Option<VerifyingKey> {
-        self.judged(|st| VerifyingKey::from_slice(&st.keys_of(&st.along_key(by)?)?.sign).ok())
+        self.judged(|st| VerifyingKey::from_slice(st.keys_of(&st.along_key(by)?)?.sign()).ok())
     }
 
     /// Whether a store of `t` takes a stamp signed along `by` (spec/sync-store.md §4 Judged): its path may give write on
