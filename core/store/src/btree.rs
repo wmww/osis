@@ -37,7 +37,7 @@ type Bytes = Arc<[u8]>;
 #[derive(Clone)]
 pub(crate) enum Val {
     Inline(Bytes),
-    Overflow { slot: u64, len: u64 },
+    Overflow { slot: u64 },
 }
 
 #[derive(Clone)]
@@ -67,7 +67,7 @@ fn leaf_size(e: &LeafE) -> usize {
         + 1
         + match &e.val {
             Val::Inline(v) => 4 + v.len(),
-            Val::Overflow { .. } => 16,
+            Val::Overflow { .. } => 8,
         }
 }
 fn inner_size(e: &InnerE) -> usize {
@@ -116,7 +116,7 @@ impl Page {
                     w.bytes(&e.key);
                     match &e.val {
                         Val::Inline(v) => w.u8(0).bytes(v),
-                        Val::Overflow { slot, len } => w.u8(1).u64(*slot).u64(*len),
+                        Val::Overflow { slot } => w.u8(1).u64(*slot),
                     };
                 }
             }
@@ -141,7 +141,7 @@ impl Page {
                     let key = r.bytes()?.into();
                     let val = match r.u8()? {
                         0 => Val::Inline(r.bytes()?.into()),
-                        1 => Val::Overflow { slot: r.u64()?, len: r.u64()? },
+                        1 => Val::Overflow { slot: r.u64()? },
                         _ => return Err(Error::Corrupt("table page")),
                     };
                     es.push(LeafE { key, val });
@@ -165,12 +165,12 @@ impl Page {
 fn resolve(u: &mut dyn Units, v: &Val) -> Result<Vec<u8>, Error> {
     match v {
         Val::Inline(b) => Ok(b.to_vec()),
-        Val::Overflow { slot, .. } => u.read(*slot)?.ok_or(Error::Corrupt("overflow value missing")),
+        Val::Overflow { slot } => u.read(*slot)?.ok_or(Error::Corrupt("overflow value missing")),
     }
 }
 
 fn free_val(u: &mut dyn Units, v: &Val, shred: bool) {
-    if let Val::Overflow { slot, .. } = v {
+    if let Val::Overflow { slot } = v {
         u.delete(*slot, shred);
     }
 }
@@ -215,14 +215,14 @@ fn entry(p: &Page, slot: u64) -> InnerE {
 }
 
 /// An empty table's root page.
-pub(crate) fn empty_page() -> Vec<u8> {
-    Page::Leaf(Vec::new()).encode()
+pub(crate) fn empty_page() -> Page {
+    Page::Leaf(Vec::new())
 }
 
 /// Creates an empty table; returns its root slot.
 pub(crate) fn create(u: &mut dyn Units) -> Result<u64, Error> {
     let slot = u.alloc()?;
-    u.put_page(slot, Page::Leaf(Vec::new()), false)?;
+    u.put_page(slot, empty_page(), false)?;
     Ok(slot)
 }
 
@@ -256,12 +256,11 @@ pub(crate) fn put(u: &mut dyn Units, root: u64, key: &[u8], val: Vec<u8>, shred:
     check_key(u, key)?;
     let val = if val.len() > u.page_max() / 4 {
         let slot = match find(u, root, key)? {
-            Some(Val::Overflow { slot, .. }) => slot,
+            Some(Val::Overflow { slot }) => slot,
             _ => u.alloc()?,
         };
-        let len = val.len() as u64;
         u.write(slot, val, shred)?;
-        Val::Overflow { slot, len }
+        Val::Overflow { slot }
     } else {
         Val::Inline(val.into())
     };
@@ -315,7 +314,7 @@ fn insert(u: &mut dyn Units, slot: u64, key: &[u8], val: Val, shred: bool) -> Re
         Ok(i) => {
             if let Some(e) = es.get_mut(i) {
                 let old = std::mem::replace(&mut e.val, val);
-                if let (Val::Overflow { slot: a, .. }, Val::Overflow { slot: b, .. }) = (&old, &e.val) {
+                if let (Val::Overflow { slot: a }, Val::Overflow { slot: b }) = (&old, &e.val) {
                     if a != b {
                         free_val(u, &old, shred);
                     }
@@ -369,7 +368,7 @@ fn pieces(max: usize, page: Page) -> Vec<Page> {
 pub(crate) fn remove(u: &mut dyn Units, root: u64, key: &[u8], shred: bool) -> Result<bool, Error> {
     match del(u, root, key, shred)? {
         None => return Ok(false),
-        Some(p) if p.empty => u.put_page(root, Page::Leaf(Vec::new()), shred)?,
+        Some(p) if p.empty => u.put_page(root, empty_page(), shred)?,
         Some(p) => grow(u, root, p.entries, shred)?,
     }
     // Collapse a root with one child into the root's slot.

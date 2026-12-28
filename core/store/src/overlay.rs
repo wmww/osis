@@ -1,8 +1,8 @@
 //! The memory overlay (notes/local-store.md, Memory overlay): rows of the memory class (what
 //! ephemeral data derives, notes/ephemeral.md) kept in persistent maps beside the encrypted
 //! store, never written to the backend: a store view's copy is a pointer copy (`Store::view`). A
-//! store opens with an empty overlay. A transaction changes it in place and keeps an undo
-//! journal, replayed when the transaction is dropped uncommitted or rolls back to a savepoint.
+//! store opens with an empty overlay. A transaction changes it in place, and puts back a clone taken
+//! before when it is dropped uncommitted or rolls back to a savepoint.
 
 use osis_base::BlobId;
 use std::ops::Bound;
@@ -40,122 +40,80 @@ impl Overlay {
     }
 }
 
-pub(crate) enum Undo {
-    Cat(Vec<u8>, Option<Val>),
-    Row(u64, Vec<u8>, Option<Val>),
-    Table(u64, Option<Rows>),
-    Blob(BlobId, Option<Val>),
-    NextTable(u64),
-}
-
 /// A transaction's view of the overlay: changes applied in place, undone on drop unless `done`.
 pub(crate) struct MemTxn<'a> {
     pub o: &'a mut Overlay,
-    pub undo: Vec<Undo>,
+    /// As the transaction found it.
+    was: Overlay,
+    /// Changes made (`Transaction::wrote`).
+    pub changes: u64,
     pub done: bool,
 }
+
+/// A point to go back to (`MemTxn::rollback_to`).
+pub(crate) struct MemMark(Overlay, u64);
 
 impl Drop for MemTxn<'_> {
     fn drop(&mut self) {
         if !self.done {
-            self.rollback_to(0);
+            std::mem::swap(self.o, &mut self.was);
         }
     }
 }
 
-fn restore(m: &mut Rows, k: Vec<u8>, v: Option<Val>) {
-    match v {
-        Some(v) => m.insert(k, v),
-        None => m.remove(&k),
-    };
-}
-
-impl MemTxn<'_> {
-    /// Undoes the changes after the first `len` of the journal, newest first.
-    pub fn rollback_to(&mut self, len: usize) {
-        while self.undo.len() > len {
-            let Some(u) = self.undo.pop() else { break };
-            match u {
-                Undo::Cat(k, v) => restore(&mut self.o.cat, k, v),
-                Undo::Row(t, k, v) => restore(self.o.tables.entry(t).or_default(), k, v),
-                Undo::Table(t, rows) => {
-                    match rows {
-                        Some(r) => self.o.tables.insert(t, r),
-                        None => self.o.tables.remove(&t),
-                    };
-                }
-                Undo::Blob(id, v) => {
-                    match v {
-                        Some(b) => self.o.blobs.insert(id, b),
-                        None => self.o.blobs.remove(&id),
-                    };
-                }
-                Undo::NextTable(n) => self.o.next_table = n,
-            }
-        }
-        let empty: Vec<u64> = self.o.tables.iter().filter(|(_, r)| r.is_empty()).map(|(t, _)| *t).collect();
-        for t in empty {
-            self.o.tables.remove(&t);
-        }
+impl<'a> MemTxn<'a> {
+    pub fn new(o: &'a mut Overlay) -> MemTxn<'a> {
+        MemTxn { was: o.clone(), o, changes: 0, done: false }
+    }
+    pub fn mark(&self) -> MemMark {
+        MemMark(self.o.clone(), self.changes)
+    }
+    pub fn rollback_to(&mut self, m: MemMark) {
+        (*self.o, self.changes) = (m.0, m.1);
     }
 
     pub fn cat_put(&mut self, key: &[u8], val: Vec<u8>) {
-        let old = self.o.cat.insert(key.to_vec(), Arc::new(val));
-        self.undo.push(Undo::Cat(key.to_vec(), old));
+        self.changes += 1;
+        self.o.cat.insert(key.to_vec(), Arc::new(val));
     }
     pub fn cat_remove(&mut self, key: &[u8]) -> bool {
-        let old = self.o.cat.remove(key);
-        let was = old.is_some();
-        if was {
-            self.undo.push(Undo::Cat(key.to_vec(), old));
-        }
+        let was = self.o.cat.remove(key).is_some();
+        self.changes += u64::from(was);
         was
     }
     pub fn row_get(&self, t: u64, key: &[u8]) -> Option<&Vec<u8>> {
         self.o.tables.get(&t)?.get(key).map(|v| &**v)
     }
     pub fn row_put(&mut self, t: u64, key: &[u8], val: Vec<u8>) -> bool {
-        let old = self.o.tables.entry(t).or_default().insert(key.to_vec(), Arc::new(val));
-        let new = old.is_none();
-        self.undo.push(Undo::Row(t, key.to_vec(), old));
-        new
+        self.changes += 1;
+        self.o.tables.entry(t).or_default().insert(key.to_vec(), Arc::new(val)).is_none()
     }
     pub fn row_remove(&mut self, t: u64, key: &[u8]) -> bool {
         let Some(rows) = self.o.tables.get_mut(&t) else { return false };
-        let old = rows.remove(key);
-        let was = old.is_some();
+        let was = rows.remove(key).is_some();
         if rows.is_empty() {
             self.o.tables.remove(&t);
         }
-        if was {
-            self.undo.push(Undo::Row(t, key.to_vec(), old));
-        }
+        self.changes += u64::from(was);
         was
     }
     pub fn drop_rows(&mut self, t: u64) {
-        let old = self.o.tables.remove(&t);
-        if old.is_some() {
-            self.undo.push(Undo::Table(t, old));
-        }
+        self.changes += u64::from(self.o.tables.remove(&t).is_some());
     }
     pub fn new_table(&mut self) -> u64 {
-        self.undo.push(Undo::NextTable(self.o.next_table));
+        self.changes += 1;
         self.o.next_table += 1;
         MEM_TABLE | self.o.next_table
     }
     pub fn blob_put(&mut self, id: BlobId, b: Vec<u8>) {
-        let old = self.o.blobs.insert(id, Arc::new(b));
-        self.undo.push(Undo::Blob(id, old));
+        self.changes += 1;
+        self.o.blobs.insert(id, Arc::new(b));
     }
     /// Removes a memory blob; false when it was not one.
     pub fn blob_remove(&mut self, id: &BlobId) -> bool {
-        match self.o.blobs.remove(id) {
-            Some(old) => {
-                self.undo.push(Undo::Blob(*id, Some(old)));
-                true
-            }
-            None => false,
-        }
+        let was = self.o.blobs.remove(id).is_some();
+        self.changes += u64::from(was);
+        was
     }
 }
 

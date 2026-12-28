@@ -7,7 +7,7 @@
 use crate::backend::{Backend, BackendError};
 use crate::btree::{self, Units};
 use crate::codec::{R, W};
-use crate::overlay::{MEM_TABLE, MemTxn, Overlay};
+use crate::overlay::{MEM_TABLE, MemMark, MemTxn, Overlay};
 use crate::pager::{Committed, Dirty, DirtyMark, Pager, StoreConfig, ViewCache};
 use crate::root::RootStorage;
 use crate::{Error, KeyValue};
@@ -175,7 +175,7 @@ impl StoreView {
         let mut rng = osis_crypto::SeededRng::from_seed([0; 32]);
         let d = pager.at_commit();
         let from = d.changes();
-        let mut t = Transaction { pager: &mut pager, d, from, rng: &mut rng, mem: MemTxn { o: &mut mem, undo: Vec::new(), done: false }, memory: false, st: StampTxn { s: &mut stamping, done: false }, reads: Reads::start() };
+        let mut t = Transaction { pager: &mut pager, d, from, rng: &mut rng, mem: MemTxn::new(&mut mem), memory: false, st: StampTxn { s: &mut stamping, done: false }, reads: Reads::start() };
         f(&mut t)
     }
 }
@@ -415,7 +415,7 @@ impl Store {
     /// start. Until then a crash leaves nothing, and this can run again. A file that holds anybody's
     /// data is refused (`Exists`, `RootGone`) and left as it was.
     pub fn create_parts<const N: usize>(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, rng: &mut dyn CryptoRngCore) -> Result<[Store; N], Error> {
-        Ok(Pager::create(backend, root, cfg, btree::empty_page(), rng)?.map(Store::over))
+        Ok(Pager::create(backend, root, cfg, rng)?.map(Store::over))
     }
 
     /// Opens a file of `N` stores (`create_parts`), as `open` does.
@@ -519,7 +519,7 @@ impl Store {
     /// start in between: `transaction` rolls back the spills of every uncommitted one.
     pub fn resume<'a>(&'a mut self, s: Suspended, rng: &'a mut dyn CryptoRngCore) -> Transaction<'a> {
         let from = self.pager.at_commit().changes();
-        Transaction { pager: &mut self.pager, d: s.d, from, rng, mem: MemTxn { o: &mut self.mem, undo: Vec::new(), done: false }, memory: false, st: StampTxn { s: &mut self.stamping, done: false }, reads: Reads::start() }
+        Transaction { pager: &mut self.pager, d: s.d, from, rng, mem: MemTxn::new(&mut self.mem), memory: false, st: StampTxn { s: &mut self.stamping, done: false }, reads: Reads::start() }
     }
 
     /// Rotations so far (one per landing that shredded).
@@ -581,7 +581,7 @@ impl Suspended {
 #[must_use = "a savepoint is released or rolled back"]
 pub struct Savepoint {
     dirty: DirtyMark,
-    mem: usize,
+    mem: MemMark,
     stamped: usize,
     memory: bool,
 }
@@ -721,7 +721,7 @@ impl Transaction<'_> {
     /// Sets the transaction aside, uncommitted (`Store::resume`). In memory mode or holding
     /// memory-overlay rows it fails `Misuse` and aborts (a dropped `Suspended` could not undo them).
     pub fn suspend(self) -> Result<Suspended, Error> {
-        if self.memory || !self.mem.undo.is_empty() {
+        if self.memory || self.mem.changes > 0 {
             return Err(Error::Misuse("suspend with memory rows"));
         }
         if self.d.open_savepoints() > 0 {
@@ -737,7 +737,7 @@ impl Transaction<'_> {
     /// both layers, blobs, memory mode) and nothing before it. Nothing spills to the backend while
     /// one is open, so a rollback is a memory operation that cannot fail.
     pub fn savepoint(&mut self) -> Savepoint {
-        Savepoint { dirty: self.d.mark(), mem: self.mem.undo.len(), stamped: self.st.s.log.len(), memory: self.memory }
+        Savepoint { dirty: self.d.mark(), mem: self.mem.mark(), stamped: self.st.s.log.len(), memory: self.memory }
     }
 
     /// Closes `sp` keeping its changes (an outer savepoint can still undo them). The outermost
@@ -777,7 +777,7 @@ impl Transaction<'_> {
 
     /// Whether this transaction changed anything (rows in either layer, blobs).
     pub fn wrote(&self) -> bool {
-        self.d.changes() != self.from || !self.mem.undo.is_empty()
+        self.d.changes() != self.from || self.mem.changes > 0
     }
 
     /// Memory mode: new rows go to the memory overlay (a memory commit's application).

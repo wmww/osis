@@ -308,8 +308,8 @@ fn read_pointer(b: &[u8]) -> Result<(u64, u64), Error> {
 /// A unit's state inside a transaction.
 #[derive(Clone)]
 enum DirtyUnit {
-    /// Written as bytes; `page`: those bytes decoded, when read as a table page.
-    Plain { data: Arc<Vec<u8>>, shred: bool, page: Option<Arc<Page>> },
+    /// Written as bytes.
+    Plain { data: Arc<Vec<u8>>, shred: bool },
     /// A table page written, encoded (`len` bytes) only where its bytes are needed (a spill, the
     /// commit, a read of its bytes): a transaction changing one page many times encodes it once.
     Page { page: Arc<Page>, len: usize, shred: bool },
@@ -367,9 +367,6 @@ impl<K, V> Default for Staged<K, V> {
 impl<K: Ord + Clone, V: Clone> Staged<K, V> {
     fn get(&self, k: &K) -> Option<&V> {
         self.0.get(k)
-    }
-    fn get_mut(&mut self, k: &K) -> Option<&mut V> {
-        self.0.get_mut(k)
     }
     fn insert(&mut self, k: K, v: V) -> Option<V> {
         self.0.insert(k, v)
@@ -503,8 +500,64 @@ fn recover(backend: &mut dyn Backend, root: &mut dyn RootStorage, cfg: &mut Stor
     Ok((epoch, rec.key, ver, tops))
 }
 
-/// A unit's plain bytes and, where it was read or written as a table page, the page decoded.
-type CachedUnit = (Vec<u8>, Option<Arc<Page>>);
+/// A unit as it was read or written: its bytes, or the table page they are, and their length.
+#[derive(Clone)]
+enum Unit {
+    Bytes(Arc<Vec<u8>>),
+    Page(Arc<Page>, usize),
+}
+
+impl Unit {
+    fn into_bytes(self) -> Vec<u8> {
+        match self {
+            Unit::Bytes(b) => Arc::unwrap_or_clone(b),
+            Unit::Page(p, _) => p.encode(),
+        }
+    }
+
+    /// What it counts for in a cache: a page's entries, owned keys and values, take about twice its bytes.
+    fn cost(&self) -> usize {
+        match self {
+            Unit::Bytes(b) => b.len(),
+            Unit::Page(_, len) => len.saturating_mul(2),
+        }
+    }
+}
+
+/// Units kept, by `K`: at most `max` bytes (`Unit::cost`) and none above a quarter of that, emptied when full.
+#[derive(Clone)]
+struct UnitCache<K> {
+    units: HashMap<K, Unit>,
+    bytes: usize,
+}
+
+impl<K> Default for UnitCache<K> {
+    fn default() -> UnitCache<K> {
+        UnitCache { units: HashMap::new(), bytes: 0 }
+    }
+}
+
+impl<K: std::hash::Hash + Eq> UnitCache<K> {
+    /// The unit at `k`, where `page` one kept as a table page.
+    fn get(&self, k: &K, page: bool) -> Option<Unit> {
+        self.units.get(k).filter(|u| !page || matches!(u, Unit::Page(..))).cloned()
+    }
+    fn remove(&mut self, k: &K) {
+        self.bytes -= self.units.remove(k).map_or(0, |u| u.cost());
+    }
+    fn insert(&mut self, k: K, u: Unit, max: usize) {
+        self.remove(&k);
+        let n = u.cost();
+        if n > max / 4 {
+            return;
+        }
+        if self.bytes + n > max {
+            *self = UnitCache::default();
+        }
+        self.bytes += n;
+        self.units.insert(k, u);
+    }
+}
 
 /// A store file, shared by its parts' pagers.
 pub(crate) struct File {
@@ -639,10 +692,8 @@ pub(crate) struct Pager {
     staged: Option<Dirty>,
     /// Landed tree nodes below the top by (level, index); `None`: absent.
     nodes: HashMap<(u32, u64), Option<Arc<Node>>>,
-    /// Landed units read or written: their plain bytes and, for one read as a table page,
-    /// the page decoded (`page`). Bounded by `unit_cache_bytes` (`cached_bytes`).
-    units: HashMap<u64, CachedUnit>,
-    unit_bytes: usize,
+    /// Landed units read or written, by slot; none at a view, whose are in the views' cache.
+    units: UnitCache<u64>,
     /// Table pages decoded since the open (`Store::pages_decoded`).
     decoded: u64,
     /// `Store::committed`.
@@ -656,7 +707,7 @@ struct Sealed {
     /// It shreds: the root key goes.
     rotating: bool,
     nodes: Vec<((u32, u64), Option<Node>)>,
-    units: Vec<(u64, Option<CachedUnit>)>,
+    units: Vec<(u64, Option<Unit>)>,
 }
 
 /// What reads at views (`Store::view`) keep of what they decrypt, shared by every view of one
@@ -672,8 +723,7 @@ pub(crate) struct ViewCache(Mutex<ViewCached>);
 struct ViewCached {
     epoch: u64,
     nodes: HashMap<(u32, u64, u64), Arc<Node>>,
-    units: HashMap<(u64, u64), CachedUnit>,
-    unit_bytes: usize,
+    units: UnitCache<(u64, u64)>,
 }
 
 impl ViewCache {
@@ -715,12 +765,12 @@ impl Committed {
 }
 
 impl Pager {
-    /// A new store file of `N` parts, each with a catalog root (slot 0) holding `catalog`, staged
+    /// A new store file of `N` parts, each with an empty catalog at slot 0, staged
     /// (`File::stage`): the store comes to be with its first landing, whose commit point is the root
     /// record as of any landing that erases. So a file with a pointer row `r` had a root, and one
     /// with neither holds nobody's data: it is empty, or its making was cut short, and is made
     /// again. Refuses any other, writing nothing.
-    pub fn create<const N: usize>(mut backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, catalog: Vec<u8>, rng: &mut dyn CryptoRngCore) -> Result<[Pager; N], Error> {
+    pub fn create<const N: usize>(mut backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, rng: &mut dyn CryptoRngCore) -> Result<[Pager; N], Error> {
         cfg.validate()?;
         if root.load().map_err(Error::Root)?.is_some() {
             return Err(Error::Exists);
@@ -734,7 +784,7 @@ impl Pager {
         for p in &mut parts {
             let mut d = p.begin()?;
             let slot = p.alloc(&mut d)?;
-            p.txn_write(&mut d, slot, catalog.clone(), false, rng)?;
+            p.txn_put_page(&mut d, slot, crate::btree::empty_page(), false, rng)?;
             d.meta.catalog = slot;
             p.stage(d, rng)?;
         }
@@ -753,7 +803,7 @@ impl Pager {
     }
 
     fn new(rows: Rows, part: u8, cfg: StoreConfig, (meta, top): (Meta, Arc<Node>)) -> Pager {
-        Pager { rows, part, cfg, open_spills: BTreeSet::new(), meta, top, staged: None, nodes: HashMap::new(), units: HashMap::new(), unit_bytes: 0, decoded: 0, committed: 0 }
+        Pager { rows, part, cfg, open_spills: BTreeSet::new(), meta, top, staged: None, nodes: HashMap::new(), units: UnitCache::default(), decoded: 0, committed: 0 }
     }
 
     /// The part as it stands, for views (`Committed`), the views' cache `cache`.
@@ -885,96 +935,43 @@ impl Pager {
         self.child_entry(0, slot / self.arity(), (slot % self.arity()) as u32)
     }
 
-    /// Committed bytes of unit `slot`.
-    pub fn read(&mut self, slot: u64) -> Result<Option<Vec<u8>>, Error> {
+    /// Committed unit `slot`, as a table page where `page`: kept decoded while it stays cached.
+    fn unit(&mut self, slot: u64, page: bool) -> Result<Option<Unit>, Error> {
         self.check()?;
-        if self.is_view() {
-            return Ok(self.view_unit(slot, false)?.map(|u| u.0));
+        if let Some(u) = self.units.get(&slot, page) {
+            return Ok(Some(u));
         }
-        if let Some(u) = self.units.get(&slot) {
-            return Ok(Some(u.0.clone()));
-        }
-        let Some(e) = self.unit_entry(slot)? else { return Ok(None) };
-        let row = unit_row(self.part, slot, e.ver);
-        let v = self.rows.get(&row)?.ok_or(Error::Corrupt("unit missing"))?;
-        let plain = open(&e.key, &row, &v)?;
-        self.cache_unit(slot, plain.clone());
-        Ok(Some(plain))
-    }
-
-    /// A view's pager's read of committed unit `slot`, decoded as a table page where `page`,
-    /// through the views' cache (`ViewCache`).
-    fn view_unit(&mut self, slot: u64, page: bool) -> Result<Option<CachedUnit>, Error> {
         let Some(e) = self.unit_entry(slot)? else { return Ok(None) };
         let k = (slot, e.ver);
-        if let Some(u) = self.view_cache().and_then(|c| c.units.get(&k).cloned()).filter(|u| !page || u.1.is_some()) {
+        if let Some(u) = self.view_cache().and_then(|c| c.units.get(&k, page)) {
             return Ok(Some(u));
         }
         let row = unit_row(self.part, slot, e.ver);
         let v = self.rows.get(&row)?.ok_or(Error::Corrupt("unit missing"))?;
         let plain = open(&e.key, &row, &v)?;
-        let p = match page {
-            true => Some(Arc::new(self.decode(&plain)?)),
-            false => None,
+        let u = match page {
+            true => Unit::Page(Arc::new(self.decode(&plain)?), plain.len()),
+            false => Unit::Bytes(Arc::new(plain)),
         };
-        let u: CachedUnit = (plain, p);
         let max = self.cfg.unit_cache_bytes;
-        let n = Self::cached_bytes(&u);
-        if let Some(mut c) = self.view_cache()
-            && n <= max / 4
-        {
-            if c.unit_bytes.saturating_add(n) > max {
-                c.units.clear();
-                c.unit_bytes = 0;
-            }
-            c.unit_bytes = c.unit_bytes.saturating_add(n);
-            if let Some(old) = c.units.insert(k, u.clone()) {
-                c.unit_bytes = c.unit_bytes.saturating_sub(Self::cached_bytes(&old));
-            }
+        match self.is_view() {
+            true => self.view_cache().into_iter().for_each(|mut c| c.units.insert(k, u.clone(), max)),
+            false => self.units.insert(slot, u.clone(), max),
         }
         Ok(Some(u))
     }
 
-    fn cache_unit(&mut self, slot: u64, data: Vec<u8>) {
-        if data.len() > self.cfg.unit_cache_bytes / 4 {
-            self.units.remove(&slot);
-            return;
-        }
-        if self.unit_bytes.saturating_add(data.len()) > self.cfg.unit_cache_bytes {
-            self.units.clear();
-            self.unit_bytes = 0;
-        }
-        self.unit_bytes = self.unit_bytes.saturating_add(data.len());
-        if let Some(old) = self.units.insert(slot, (data, None)) {
-            self.unit_bytes = self.unit_bytes.saturating_sub(Self::cached_bytes(&old));
-        }
+    /// Committed bytes of unit `slot`.
+    pub fn read(&mut self, slot: u64) -> Result<Option<Vec<u8>>, Error> {
+        Ok(self.unit(slot, false)?.map(Unit::into_bytes))
     }
 
-    /// What a cached unit counts for: its bytes, and a decoded page as twice its bytes again
-    /// (entries as owned keys and values take about that).
-    fn cached_bytes(u: &CachedUnit) -> usize {
-        u.0.len().saturating_mul(if u.1.is_some() { 3 } else { 1 })
-    }
-
-    /// The table page committed unit `slot` holds, decoded once while the unit stays cached.
+    /// The table page committed unit `slot` holds.
     fn page(&mut self, slot: u64) -> Result<Arc<Page>, Error> {
-        self.check()?;
-        if self.is_view() {
-            return self.view_unit(slot, true)?.and_then(|u| u.1).ok_or(Error::Corrupt("table page missing"));
+        match self.unit(slot, true)? {
+            Some(Unit::Page(p, _)) => Ok(p),
+            _ => Err(Error::Corrupt("table page missing")),
         }
-        if let Some((_, Some(p))) = self.units.get(&slot) {
-            return Ok(p.clone());
-        }
-        let data = self.read(slot)?.ok_or(Error::Corrupt("table page missing"))?;
-        let page = Arc::new(self.decode(&data)?);
-        let more = data.len().saturating_mul(2);
-        if self.unit_bytes.saturating_add(more) <= self.cfg.unit_cache_bytes
-            && let Some(u) = self.units.get_mut(&slot)
-        {
-            self.unit_bytes = self.unit_bytes.saturating_add(more);
-            u.1 = Some(page.clone());
-        }
-        Ok(page)
     }
 
     fn decode(&mut self, data: &[u8]) -> Result<Page, Error> {
@@ -988,9 +985,7 @@ impl Pager {
 
     /// The table page of unit `slot` as the transaction sees it.
     pub fn txn_page(&mut self, d: &mut Dirty, slot: u64) -> Result<Arc<Page>, Error> {
-        match d.units.get_mut(&slot) {
-            Some(DirtyUnit::Plain { page: Some(p), .. }) => Ok(p.clone()),
-            Some(DirtyUnit::Plain { data, page, .. }) => Ok(page.insert(Arc::new(self.decode(data.as_slice())?)).clone()),
+        match d.units.get(&slot) {
             Some(DirtyUnit::Page { page, .. }) => Ok(page.clone()),
             Some(DirtyUnit::Taken { .. }) => Err(Error::Corrupt("table page left out for change")),
             Some(_) => {
@@ -1008,11 +1003,6 @@ impl Pager {
         if let Some(DirtyUnit::Page { page, shred, .. }) = d.units.get(&slot) {
             let (p, shred) = (page.clone(), *shred);
             d.set_unit(slot, DirtyUnit::Taken { shred });
-            return Ok(Arc::unwrap_or_clone(p));
-        }
-        if let Some(DirtyUnit::Plain { page, .. }) = d.units.get_mut(&slot)
-            && let Some(p) = page.take()
-        {
             return Ok(Arc::unwrap_or_clone(p));
         }
         Ok(Arc::unwrap_or_clone(self.txn_page(d, slot)?))
@@ -1077,7 +1067,7 @@ impl Pager {
     pub fn txn_write(&mut self, d: &mut Dirty, slot: u64, data: Vec<u8>, shred: bool, rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
         self.check()?;
         let shred = shred || d.units.get(&slot).is_some_and(DirtyUnit::shred);
-        d.set_unit(slot, DirtyUnit::Plain { data: Arc::new(data), shred, page: None });
+        d.set_unit(slot, DirtyUnit::Plain { data: Arc::new(data), shred });
         self.spill_if_due(d, rng)
     }
 
@@ -1297,18 +1287,8 @@ impl Pager {
             }
             for (slot, data) in s.units {
                 match data {
-                    Some((data, page)) => {
-                        let n = data.len();
-                        p.cache_unit(slot, data);
-                        // the page the transaction wrote stays decoded beside its bytes
-                        if let (Some(page), Some(u)) = (page, p.units.get_mut(&slot)) {
-                            p.unit_bytes = p.unit_bytes.saturating_add(n.saturating_mul(2));
-                            u.1 = Some(page);
-                        }
-                    }
-                    None => {
-                        p.units.remove(&slot);
-                    }
+                    Some(u) => p.units.insert(slot, u, p.cfg.unit_cache_bytes),
+                    None => p.units.remove(&slot),
                 }
             }
         }
@@ -1323,7 +1303,7 @@ impl Pager {
         let arity = self.arity();
         let mut changes: BTreeMap<u64, BTreeMap<u32, Option<Entry>>> = BTreeMap::new();
         let mut rotate: BTreeSet<u64> = BTreeSet::new();
-        let mut cached: Vec<(u64, Option<CachedUnit>)> = Vec::new();
+        let mut cached: Vec<(u64, Option<Unit>)> = Vec::new();
         for (slot, u) in d.units.take() {
             let old = self.unit_entry(slot)?;
             let row = unit_row(part, slot, ver);
@@ -1332,9 +1312,9 @@ impl Pager {
                 DirtyUnit::Page { page, len, .. } => {
                     let data = page.encode();
                     debug_assert_eq!(data.len(), len);
-                    Some((data, Some(page)))
+                    Some((Arc::new(data), Unit::Page(page, len)))
                 }
-                DirtyUnit::Plain { data, page, .. } => Some((Arc::unwrap_or_clone(data), page)),
+                DirtyUnit::Plain { data, .. } => Some((data.clone(), Unit::Bytes(data))),
                 DirtyUnit::Taken { .. } => return Err(Error::Corrupt("table page left out for change")),
                 DirtyUnit::Spilled { key, .. } => {
                     cached.push((slot, None));
@@ -1352,11 +1332,11 @@ impl Pager {
                     None
                 }
             };
-            if let Some((data, page)) = plain {
+            if let Some((data, unit)) = plain {
                 let key = Secret32::random(rng);
                 batch.put(row.clone(), seal(&key, &row, &data, rng)?);
                 j.new_rows.push(row);
-                cached.push((slot, Some((data, page))));
+                cached.push((slot, Some(unit)));
                 changes.entry(slot / arity).or_default().insert((slot % arity) as u32, Some(Entry { key, ver }));
             }
             if let Some(o) = &old {
@@ -1493,7 +1473,7 @@ mod tests {
     fn fresh(cfg: StoreConfig) -> (Pager, MemoryBackend, MemoryRoot, SeededRng) {
         let (b, r) = (MemoryBackend::new(), MemoryRoot::new());
         let mut rng = SeededRng::from_u64(0);
-        let [mut p] = created(Box::new(b.clone()), Box::new(r.clone()), cfg, Vec::new(), &mut rng).unwrap();
+        let [mut p] = created(Box::new(b.clone()), Box::new(r.clone()), cfg, &mut rng).unwrap();
         // Free the catalog slot: these tests use units only (slots from 1).
         let mut d = p.begin().unwrap();
         p.txn_delete(&mut d, 0, false);
@@ -1502,8 +1482,8 @@ mod tests {
     }
 
     /// `Pager::create`, landed.
-    fn created(b: Box<dyn Backend>, r: Box<dyn RootStorage>, cfg: StoreConfig, catalog: Vec<u8>, rng: &mut SeededRng) -> Result<[Pager; 1], Error> {
-        let mut parts = Pager::create::<1>(b, r, cfg, catalog, rng)?;
+    fn created(b: Box<dyn Backend>, r: Box<dyn RootStorage>, cfg: StoreConfig, rng: &mut SeededRng) -> Result<[Pager; 1], Error> {
+        let mut parts = Pager::create::<1>(b, r, cfg, rng)?;
         parts[0].file()?.stage(false);
         Pager::land(&mut parts.each_mut(), rng)?;
         Ok(parts)
@@ -1518,7 +1498,7 @@ mod tests {
     fn a_config_outside_its_shape_is_misuse() {
         let create = |arity, page_max| {
             let cfg = StoreConfig { arity, page_max, ..StoreConfig::default() };
-            created(Box::new(MemoryBackend::new()), Box::new(MemoryRoot::new()), cfg, Vec::new(), &mut SeededRng::from_u64(0)).err()
+            created(Box::new(MemoryBackend::new()), Box::new(MemoryRoot::new()), cfg, &mut SeededRng::from_u64(0)).err()
         };
         for (arity, page_max) in [(1, 64), (65537, 64), (2, 63)] {
             assert!(matches!(create(arity, page_max), Some(Error::Misuse(_))), "{arity} {page_max}");
@@ -1604,12 +1584,12 @@ mod tests {
         let [mut p] = Pager::open(Box::new(b), Box::new(r), cfg).unwrap();
         for &s in &slots {
             assert!(p.read(s).unwrap().is_some());
-            assert!(p.unit_bytes <= 1000 && p.units.values().map(Pager::cached_bytes).sum::<usize>() == p.unit_bytes, "{} bytes", p.unit_bytes);
+            assert!(p.units.bytes <= 1000 && p.units.units.values().map(Unit::cost).sum::<usize>() == p.units.bytes, "{} bytes", p.units.bytes);
         }
         p.read(1).unwrap();
-        assert!(!p.units.contains_key(&1), "a unit above a quarter of the cache");
+        assert!(p.units.get(&1, false).is_none(), "a unit above a quarter of the cache");
         p.read(2).unwrap();
-        assert!(p.units.contains_key(&2), "a unit of a quarter of the cache");
+        assert!(p.units.get(&2, false).is_some(), "a unit of a quarter of the cache");
     }
 
     // spec/history.md §8: dropping destroys every local copy; notes/local-store.md: a rollback to a
@@ -1651,7 +1631,7 @@ mod tests {
         let faults = crate::Faults::new();
         let (b, r) = (MemoryBackend::with_faults(faults.clone()), MemoryRoot::with_faults(faults.clone()));
         let mut rng = SeededRng::from_u64(0);
-        let [mut p] = created(Box::new(b), Box::new(r), small(), b"catalog".to_vec(), &mut rng).unwrap();
+        let [mut p] = created(Box::new(b), Box::new(r), small(), &mut rng).unwrap();
         let mut d = p.begin().unwrap();
         p.txn_write(&mut d, 0, b"again".to_vec(), false, &mut rng).unwrap();
         faults.at(0, crate::Fault::Unsynced);
@@ -1738,7 +1718,7 @@ mod tests {
         b.record_history();
         let cfg = StoreConfig { arity: 2, ..StoreConfig::default() };
         let mut rng = SeededRng::from_u64(0);
-        let [mut p] = created(Box::new(b.clone()), Box::new(r), cfg, b"catalog".to_vec(), &mut rng).unwrap();
+        let [mut p] = created(Box::new(b.clone()), Box::new(r), cfg, &mut rng).unwrap();
         let mut d = p.begin().unwrap();
         let s = p.alloc(&mut d).unwrap();
         p.txn_write(&mut d, s, b"MARK-secret".to_vec(), false, &mut rng).unwrap();
@@ -1874,9 +1854,9 @@ mod tests {
             b.record_history();
             let cfg = StoreConfig { arity: 2, ..StoreConfig::default() };
             let mut rng = SeededRng::from_u64(0);
-            let [mut p] = created(Box::new(b.clone()), Box::new(r.clone()), cfg, b"catalog".to_vec(), &mut rng).unwrap();
+            let [mut p] = created(Box::new(b.clone()), Box::new(r.clone()), cfg, &mut rng).unwrap();
             let mark = |n: u64| format!("MARK{n:08}").into_bytes();
-            let (mut marks, mut live) = (0u64, BTreeMap::from([(0u64, b"catalog".to_vec())]));
+            let (mut marks, mut live) = (0u64, BTreeMap::from([(0u64, crate::btree::empty_page().encode())]));
             // committed versions superseded without shredding, by slot; versions a shred erased
             let mut pending: BTreeMap<u64, Vec<Vec<u8>>> = BTreeMap::new();
             let mut erased: Vec<Vec<u8>> = Vec::new();
