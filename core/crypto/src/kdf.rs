@@ -2,6 +2,7 @@
 //! derive_key contexts and hash prefixes. Signature domains: `Domain`.
 
 use crate::Secret32;
+use osis_base::Tid;
 use zeroize::{Zeroize, Zeroizing};
 
 /// `kdf(purpose, secret, input) = keyed_hash(derive_key("osis v1 " + purpose, secret), input)`.
@@ -67,11 +68,13 @@ pub const PAIR_KEY: &str = "pair key";
 /// A thing's address (`address`).
 pub const ADDRESS: &str = "address";
 
+/// A node's name for one of its actors, from the node's seed (`node_name`).
+pub const NODE_NAME: &str = "node name";
 /// The nonce of a link's actor, from its seed (spec/wire.md §10).
 pub const LINK_NONCE: &str = "link nonce";
 
 /// Every kdf purpose, for distinctness checks and vectors.
-pub const PURPOSES: [&str; 20] = [SIGN, KEM, KEY_CHECK, THING_READ, ROLES, HISTORY, WRAP, SECTION, MAKER, TOLD, HIDDEN, DELTA, LINK, LINK_TREE, PIECE_SALT, RECORD, RECORD_SALT, PAIR_KEY, ADDRESS, LINK_NONCE];
+pub const PURPOSES: [&str; 21] = [SIGN, KEM, KEY_CHECK, THING_READ, ROLES, HISTORY, WRAP, SECTION, MAKER, TOLD, HIDDEN, DELTA, LINK, LINK_TREE, PIECE_SALT, RECORD, RECORD_SALT, PAIR_KEY, ADDRESS, NODE_NAME, LINK_NONCE];
 
 // Full derive_key contexts used directly (not through `kdf`).
 /// Dedup secret from the creation nonce (spec/crypto.md §3).
@@ -85,17 +88,29 @@ pub fn pair_key(a: &[u8; 32], b: &[u8; 32]) -> Secret32 {
     kdf(PAIR_KEY, a, b)
 }
 
+/// The name by which others find the node of seed `seed` as its actor `actor` (spec/sync-opens.md §2). Two names of one
+/// node tell nobody that they are.
+pub fn node_name(seed: &Secret32, actor: &Tid) -> [u8; 32] {
+    *kdf(NODE_NAME, seed.expose(), actor.as_bytes()).expose()
+}
+
+/// The tag by which a dialer looks for the node named `name` on this connection: only who knows the name tells what it
+/// asks for, and a tag sent to one listener is none at another.
+pub fn seek_tag(name: &[u8; 32], key: &[u8; 32], dialer: &[u8; 32], listener: &[u8; 32]) -> [u8; 32] {
+    connection_tag(name, b"seek", key, dialer, listener)
+}
+
 /// The tag a dialer sends for a record it holds with pair key `r` on this connection
 /// (`dialer` and `listener` its Hello challenges, `key` the transport key it dialed): only who holds
 /// of r computes it, and a tag sent to one listener is no tag at another.
 pub fn resume_tag(r: &[u8; 32], key: &[u8; 32], dialer: &[u8; 32], listener: &[u8; 32]) -> [u8; 32] {
-    resume_hash(r, b"resume", key, dialer, listener)
+    connection_tag(r, b"resume", key, dialer, listener)
 }
 
 /// The listener's answer to a tag it matched: shows it holds r, and differs from the tag it
 /// answers, so echoing the dialer's own value proves nothing.
 pub fn resumed_tag(r: &[u8; 32], key: &[u8; 32], dialer: &[u8; 32], listener: &[u8; 32]) -> [u8; 32] {
-    resume_hash(r, b"resumed", key, dialer, listener)
+    connection_tag(r, b"resumed", key, dialer, listener)
 }
 
 /// A connection's place among the connections of one record (spec/sync-opens.md §5, pair key): the
@@ -108,7 +123,7 @@ pub fn connection_order(r: &[u8; 32], dialer: &[u8; 32], listener: &[u8; 32]) ->
     *h.finalize().as_bytes()
 }
 
-fn resume_hash(r: &[u8; 32], word: &[u8], key: &[u8; 32], dialer: &[u8; 32], listener: &[u8; 32]) -> [u8; 32] {
+fn connection_tag(r: &[u8; 32], word: &[u8], key: &[u8; 32], dialer: &[u8; 32], listener: &[u8; 32]) -> [u8; 32] {
     let mut h = blake3::Hasher::new_keyed(r);
     h.update(word);
     h.update(key);

@@ -249,17 +249,15 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
                 _ => Err("payload"),
             }
         }),
-        32 | 33 => {
-            let proofs = |v: &Value| {
-                list(v, 0, 256, |p| {
-                    let p = tuple(p, 4)?;
-                    signed_by(&p[..3])?;
-                    opt_of(&p[3], |r| ok(CreationRecord::from_value(r).is_some_and(|r| r.keys().is_some() && Some(&r.tid().as_bytes()[..]) == p[0].as_bytes()), "record"))
-                })?;
-                ok(arr(v)?.iter().filter(|p| matches!(arr(p).map(|p| &p[3]), Ok(Value::List(r)) if !r.is_empty())).count() <= 1, "node roots")
-            };
-            n(1).and_then(|_| proofs(&a[0]))
-        }
+        32 => n(1).and_then(|_| list(&a[0], 0, (MAX_MESSAGE - 64) / 34, |t| b(t, 32))),
+        33 => n(1).and_then(|_| {
+            opt_of(&a[0], |x| {
+                let x = tuple(x, 2)?;
+                b(&x[0], 32)?;
+                signed(&x[1])
+            })
+        }),
+        36 => n(2).and_then(|_| b(&a[0], 32)).and_then(|_| signed(&a[1])),
         34 => n(2).and_then(|_| b(&a[0], 32)).and_then(|_| {
             list(&a[1], 0, (MAX_MESSAGE - 64) / 63, |t| {
                 let t = tuple(t, 2)?;

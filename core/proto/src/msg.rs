@@ -272,8 +272,12 @@ pub enum Msg {
     Sub { id: Id, max_reply: u64, filter: Value },
     Unsub { id: Id, sub_id: Id },
     Notify { sub_id: Id, payload: Payload },
-    Prove { id: Id, proofs: Vec<Proof> },
-    Proved { id: Id, proofs: Vec<Proof> },
+    /// The node names the dialer looks for here, each as its tag on this connection (`osis_crypto::kdf::seek_tag`).
+    Seek { id: Id, tags: Vec<[u8; 32]> },
+    /// The tag of a name the listener has, with its proof as that name's actor.
+    Found { id: Id, found: Option<([u8; 32], Proof)> },
+    /// The sender's proof as the one actor it shows on the connection, with its node name for that actor.
+    Prove { id: Id, name: [u8; 32], proof: Proof },
     /// Each listed record's tag, with the latest record position of the listener's it was given.
     Resume { id: Id, nonce: [u8; 32], tags: Vec<([u8; 32], Option<RecordAt>)> },
     /// The tag of a listed record held, with the latest record position of the dialer's it was
@@ -309,7 +313,7 @@ pub enum Flow {
 }
 
 /// Each request kind and the kind that answers it, beside Error (spec/wire.md §11.2).
-const REQUESTS: [(u64, u64); 12] = [(2, 3), (14, 11), (19, 20), (24, 26), (25, 26), (27, 26), (28, 1), (32, 33), (34, 35), (40, 1), (41, 42), (47, 48)];
+const REQUESTS: [(u64, u64); 13] = [(2, 3), (14, 11), (19, 20), (24, 26), (25, 26), (27, 26), (28, 1), (32, 33), (34, 35), (36, 1), (40, 1), (41, 42), (47, 48)];
 const PUSHES: [u64; 6] = [29, 43, 44, 52, 53, 54];
 
 /// The flow of a kind version 1 knows, `None` for any other.
@@ -408,10 +412,11 @@ impl Msg {
             Sub { .. } => 27,
             Unsub { .. } => 28,
             Notify { .. } => 29,
-            Prove { .. } => 32,
-            Proved { .. } => 33,
+            Seek { .. } => 32,
+            Found { .. } => 33,
             Resume { .. } => 34,
             Resumed { .. } => 35,
+            Prove { .. } => 36,
             NoRecord { .. } => 40,
             Pull(_) => 41,
             PullReply(_) => 42,
@@ -429,7 +434,7 @@ impl Msg {
     pub fn id(&self) -> Id {
         use Msg::*;
         match self {
-            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | NoRecord { id } => *id,
+            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Seek { id, .. } | Found { id, .. } | Prove { id, .. } | Resume { id, .. } | Resumed { id, .. } | NoRecord { id } => *id,
             Pull(p) => p.id,
             PullReply(r) => r.id,
             Notify { .. } | Stream(_) | Applied { .. } | Units { .. } | Ended { .. } | Show { .. } => 0,
@@ -444,7 +449,7 @@ impl Msg {
     pub fn set_id(&mut self, new: Id) {
         use Msg::*;
         match self {
-            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Prove { id, .. } | Proved { id, .. } | Resume { id, .. } | Resumed { id, .. } | NoRecord { id } => *id = new,
+            Error { id, .. } | Ok { id } | Ping { id, .. } | Pong { id, .. } | Status { id, .. } | Delete { id, .. } | Fetch { id, .. } | FetchReply { id, .. } | Want { id, .. } | Wanted { id, .. } | Auth { id, .. } | Call { id, .. } | Reply { id, .. } | Sub { id, .. } | Unsub { id, .. } | Seek { id, .. } | Found { id, .. } | Prove { id, .. } | Resume { id, .. } | Resumed { id, .. } | NoRecord { id } => *id = new,
             Pull(p) => p.id = new,
             PullReply(r) => r.id = new,
             Notify { .. } | Stream(_) | Applied { .. } | Units { .. } | Ended { .. } | Show { .. } => {}
@@ -472,7 +477,9 @@ impl Msg {
             M::Sub { max_reply, filter, .. } => vec![k, id, Value::uint(*max_reply), filter.clone()],
             M::Unsub { sub_id, .. } => vec![k, id, Value::uint(u64::from(*sub_id))],
             M::Notify { sub_id, payload } => vec![k, id, Value::uint(u64::from(*sub_id)), payload.to_value()],
-            M::Prove { proofs, .. } | M::Proved { proofs, .. } => vec![k, id, Value::List(proofs.iter().map(Proof::to_value).collect())],
+            M::Seek { tags, .. } => vec![k, id, Value::List(tags.iter().map(|t| Value::bytes(t)).collect())],
+            M::Found { found, .. } => vec![k, id, Value::opt(found.as_ref().map(|(t, p)| Value::List(vec![Value::bytes(t), p.to_value()])))],
+            M::Prove { name, proof, .. } => vec![k, id, Value::bytes(name), proof.to_value()],
             M::Resume { nonce, tags, .. } => vec![k, id, Value::bytes(nonce), Value::List(tags.iter().map(|(t, at)| Value::List(vec![Value::bytes(t), Value::opt(at.as_ref().map(RecordAt::value))])).collect())],
             M::Resumed { nonce, tag, at, .. } => vec![k, id, Value::bytes(nonce), Value::opt(tag.as_ref().map(|t| Value::bytes(t))), Value::opt(at.as_ref().map(RecordAt::value))],
             M::Pull(p) => vec![k, id, opt_cursor(&p.cursor), joins_value(&p.joins), Value::uint(p.inline_limit), Value::uint(p.max_reply), Value::Bool(p.follow), Value::Bool(p.ephemeral)],
@@ -572,8 +579,9 @@ fn message(kind: u64, id: Id, f: &mut Fields) -> Result<Msg, Error> {
         27 => Msg::Sub { id, max_reply: max_reply(f)?, filter: value(f.next()?)? },
         28 => Msg::Unsub { id, sub_id: sub_id(f)? },
         29 => Msg::Notify { sub_id: sub_id(f)?, payload: Payload::from_value(f.next()?)? },
-        32 => Msg::Prove { id, proofs: proofs(f)? },
-        33 => Msg::Proved { id, proofs: proofs(f)? },
+        32 => Msg::Seek { id, tags: f.list(0, MAX_SEEK_TAGS, "seek tags")?.into_iter().map(|v| dec::fixed(v, "tag")).collect::<Result<_, _>>()? },
+        33 => Msg::Found { id, found: f.opt()?.map(|v| dec::tuple(v, "found", |g| Ok((g.fixed()?, Proof::from_value(g.next()?)?)))).transpose()? },
+        36 => Msg::Prove { id, name: f.fixed()?, proof: Proof::from_value(f.next()?)? },
         34 => Msg::Resume {
             id,
             nonce: f.fixed()?,
@@ -664,15 +672,6 @@ fn shown(f: &mut Fields) -> Result<([u8; 32], Certificates), Error> {
         return Err(Error::Malformed("no commit shown"));
     }
     Ok((address, shown))
-}
-
-/// `[proof*]`: past `MAX_PROOFS`, or two with a record, refused whole.
-fn proofs(f: &mut Fields) -> Result<Vec<Proof>, Error> {
-    let proofs: Vec<Proof> = f.list(0, MAX_PROOFS, "proofs")?.into_iter().map(Proof::from_value).collect::<Result<_, _>>()?;
-    if proofs.iter().filter(|p| p.record.is_some()).count() > 1 {
-        return Err(Error::Malformed("proofs with two records"));
-    }
-    Ok(proofs)
 }
 
 /// A reply allowance: `SMALL_REPLY..=REPLY_BUDGET` (spec/wire.md §11.2).

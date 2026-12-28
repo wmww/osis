@@ -21,8 +21,8 @@ pub const WINDOW: usize = 16 * MIB;
 pub const MAX_SUBS: usize = 4096;
 /// Authenticated sessions of one client's thing (spec/wire.md §2).
 pub const MAX_CONNS_PER_CLIENT: usize = 8;
-/// Proofs in one Prove or Proved (spec/wire.md §2).
-pub const MAX_PROOFS: usize = 256;
+/// Tags in one Seek: ⌊(`MAX_MESSAGE` − 64) / 34⌋, an item's encoding 34 bytes (spec/wire.md §2).
+pub const MAX_SEEK_TAGS: usize = (MAX_MESSAGE - 64) / 34;
 /// Items in one Resume: ⌊(`MAX_MESSAGE` − 64) / 63⌋, an item's encoding at most 63 bytes
 /// (spec/wire.md §2).
 pub const MAX_RESUME_TAGS: usize = (MAX_MESSAGE - 64) / 63;

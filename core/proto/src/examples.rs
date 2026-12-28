@@ -5,8 +5,8 @@
 
 use crate::api::{Outcome, Payload};
 use crate::msg::*;
-use crate::{Proof, Prover};
-use osis_base::{BlobId, CreationRecord, KeySet, Tid, Value};
+use crate::Proof;
+use osis_base::{BlobId, CreationRecord, Tid, Value};
 use osis_blob::Prefix;
 use osis_crypto::{ActorSecret, SeededRng, Secret32, Signer};
 
@@ -70,11 +70,10 @@ fn cursor(b: u8) -> Cursor {
     Cursor::new(vec![b; 72]).expect("a short cursor")
 }
 
-/// A node's proof over the examples' challenge and transport key.
+/// An actor's proof over the examples' challenge and transport key.
 pub fn proof(b: u8) -> Proof {
     let key = ActorSecret::from_seed(&s32(b));
-    let record = CreationRecord::actor(KeySet::one(key.key().clone()), [b; 32]);
-    Prover { by: Signer::new(record.tid(), [key]).expect("one key"), record: Some(record) }.sign(false, &CHALLENGE, &TRANSPORT_KEY, &mut rng()).expect("signs")
+    Proof::sign(&Signer::new(Tid::from_bytes([b; 24]), [key]).expect("one key"), false, &CHALLENGE, &TRANSPORT_KEY, &mut rng()).expect("signs")
 }
 
 /// `(name, message)` for every kind, in kind order, plus variants of the sum types.
@@ -110,10 +109,12 @@ pub fn messages() -> Vec<(&'static str, Msg)> {
         ("notify", Msg::Notify { sub_id: 27, payload: Payload::Delivery { value: Value::uint(9) } }),
         ("notify lapsed", Msg::Notify { sub_id: 27, payload: Payload::Lapsed }),
         ("notify too large", Msg::Notify { sub_id: 27, payload: Payload::TooLarge { source: Value::Str("t:reg.0".into()) } }),
-        ("prove", Msg::Prove { id: 32, proofs: vec![proof(0x32), Proof { record: None, ..proof(0x33) }] }),
-        ("proved", Msg::Proved { id: 32, proofs: vec![] }),
+        ("seek", Msg::Seek { id: 32, tags: vec![[0x31; 32], [0x32; 32]] }),
+        ("found", Msg::Found { id: 32, found: Some(([0x31; 32], proof(0x33))) }),
+        ("found none", Msg::Found { id: 32, found: None }),
         ("resume", Msg::Resume { id: 34, nonce: [0x34; 32], tags: vec![([0x35; 32], Some(RecordAt { inc: [0x38; 16], count: i64::MAX as u64 })), ([0x36; 32], None)] }),
         ("resumed", Msg::Resumed { id: 34, nonce: [0x37; 32], tag: Some([0x35; 32]), at: Some(RecordAt { inc: [0x39; 16], count: 7 }) }),
+        ("prove", Msg::Prove { id: 36, name: [0x3b; 32], proof: proof(0x32) }),
         ("no record", Msg::NoRecord { id: crate::limits::NO_RECORD_ID }),
         ("pull", Msg::Pull(Box::new(Pull { id: top(41), cursor: Some(cursor(0x2c)), joins: vec![(u, None), (other, Some(cursor(0x2d)))], inline_limit: 0, max_reply: 65_536, follow: true, ephemeral: true }))),
         (

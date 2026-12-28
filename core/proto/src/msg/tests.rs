@@ -1,12 +1,12 @@
 //! spec/wire.md §11.1, §11.2, §12: message layouts, ids, caps, rejections.
 
 use super::*;
-use crate::examples::{messages, proof};
+use crate::examples::messages;
 use proptest::prelude::*;
 use std::collections::BTreeSet;
 
 /// Every kind version 1 names (spec/wire.md §11.2).
-const KINDS: [u64; 28] = [0, 1, 2, 3, 11, 14, 19, 20, 24, 25, 26, 27, 28, 29, 32, 33, 34, 35, 40, 41, 42, 43, 44, 47, 48, 52, 53, 54];
+const KINDS: [u64; 29] = [0, 1, 2, 3, 11, 14, 19, 20, 24, 25, 26, 27, 28, 29, 32, 33, 34, 35, 36, 40, 41, 42, 43, 44, 47, 48, 52, 53, 54];
 
 fn enc(v: Value) -> Vec<u8> {
     cbor::encode(&v)
@@ -67,16 +67,15 @@ fn rejections() {
     let deep = (0..70).fold(int(0), |v, _| list(&[v]));
     let (full, refused, at) = (list(&[int(2), yes.clone()]), |code| list(&[int(4), bytes(32), int(code)]), list(&[list(&[bytes(16), int(1)])]));
     let gone = list(&[list(&[unit.clone(), int(255)])]);
-    let nodes = |a: u8, b: u8| list(&[a, b].map(|n| proof(n).to_value()));
-    let one = proof(1).record.map(|r| r.to_value()).unwrap();
+    let one = osis_base::CreationRecord::with_admin(osis_base::Tid::from_bytes([1; 24]), [1; 32]).to_value();
     let records = list(&[one.clone(), one.clone()]);
     for (name, at, v, want) in [
         ("ok", &[1][..], int(0), ID),
         ("ping", &[1], int(0), ID),
         ("notify", &[1], int(27), ID),
         ("no record", &[1], int(top | 1), ID),
-        ("prove", &[2], nodes(1, 2), Error::Malformed("proofs with two records")),
-        ("prove", &[2, 1, 3], list(std::slice::from_ref(&one)), Error::Malformed("proof record")),
+        ("prove", &[3, 1], none.clone(), Error::Malformed("proof signer")),
+        ("prove", &[3, 2], none.clone(), Error::Malformed("proof signatures")),
         ("status", &[2], none.clone(), Error::Malformed("status codes")),
         ("delete", &[2], bytes(32), Error::Malformed("message")),
         ("delete", &[2], Value::Bytes(vec![3; 33]), Error::Malformed("unit kind")),
@@ -206,20 +205,19 @@ fn grown(m: &Msg, pos: usize, n: usize) -> Value {
     Value::List(items)
 }
 
-// spec/wire.md §11.2 (per-message caps): Units, Prove, Resume, Fetch, Want: every list cap takes its cap and refuses one more
+// spec/wire.md §11.2 (per-message caps): Units, Seek, Resume, Fetch, Want: every list cap takes its cap and refuses one more
 #[test]
 fn list_caps() {
     use crate::limits::*;
     let mut ms: std::collections::BTreeMap<_, _> = messages().into_iter().collect();
     // the least item, so a message has room for one past the cap
-    ms.insert("prove", Msg::Prove { id: 32, proofs: vec![crate::Proof { record: None, ..proof(0x32) }] });
     ms.insert("resume", Msg::Resume { id: 34, nonce: [0x34; 32], tags: vec![([0x36; 32], None)] });
     let cases = [
         ("delete", 3, MAX_DELETE_ITEMS),
         ("status", 2, MAX_DELETE_ITEMS),
         ("fetch reply", 2, MAX_FETCH_IDS),
         ("wanted", 2, MAX_FETCH_IDS),
-        ("prove", 2, MAX_PROOFS),
+        ("seek", 2, MAX_SEEK_TAGS),
         ("resume", 3, MAX_RESUME_TAGS),
         ("units list", 5, MAX_UNITS),
     ];
@@ -339,7 +337,7 @@ fn set_id() {
 // spec/wire.md §11.2: each request kind's answer kinds, an Error answering any
 #[test]
 fn each_request_kind_has_its_answers() {
-    let pairs = [(2, 3), (14, 11), (19, 20), (24, 26), (25, 26), (27, 26), (28, 1), (32, 33), (34, 35), (40, 1), (41, 42), (47, 48)];
+    let pairs = [(2, 3), (14, 11), (19, 20), (24, 26), (25, 26), (27, 26), (28, 1), (32, 33), (34, 35), (36, 1), (40, 1), (41, 42), (47, 48)];
     for req in KINDS.into_iter().filter(|k| flow(*k) == Some(Flow::Request)) {
         assert!(answers(req, 0), "{req}");
         for rep in KINDS.into_iter().filter(|k| *k != 0 && flow(*k) == Some(Flow::Reply)) {
