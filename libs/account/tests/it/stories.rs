@@ -1,0 +1,321 @@
+//! End to end: what others see and get of an account and of a team, and what a node revoked keeps (notes/accounts.md, What
+//! others see, Revoking; spec/actors.md, Properties). Each world is one story.
+
+use crate::account::make;
+use crate::{clock, drive, opening, person};
+use osis::core::NAME;
+use osis::internals::core_types::NotificationKind as N;
+use osis::internals::{ManualClock, ManualNet, record_history};
+use osis::{GrantOpts, MemStore, Osis, Role, SetRoleOpts, Store, Tid};
+use osis_account::{Account, Realm};
+use std::sync::{Arc, Mutex};
+
+/// A node on a net whose store keeps all it is given.
+struct Kept {
+    db: Osis,
+    store: MemStore,
+}
+
+/// Everything sent to and from each place on the net, as it went.
+type Frames = Arc<Mutex<Vec<(usize, usize, Vec<u8>)>>>;
+
+fn listened(net: &ManualNet) -> Frames {
+    let frames = Frames::default();
+    let f = frames.clone();
+    net.hold(move |m| {
+        f.lock().unwrap().push((m.from, m.to, m.msg.encode()));
+        false
+    });
+    frames
+}
+
+fn stranger(net: &ManualNet, seed: u64, c: &Arc<ManualClock>) -> Kept {
+    let o = opening(net, seed, c, Vec::new());
+    let Store::Memory(store) = o.store.clone() else { unreachable!() };
+    record_history(&store);
+    let db = osis::internals::create(o).unwrap();
+    db.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
+    Kept { db, store }
+}
+
+/// A node root as bytes: its tid, its key's id, and its public key.
+fn root(db: &Osis, name: &str) -> Vec<(String, Vec<u8>)> {
+    let id = osis::internals::with_engine(db, |e| e.identity().key().id().0.to_vec());
+    vec![(format!("{name}'s root"), db.node().as_bytes().to_vec()), (format!("{name}'s key"), id)]
+}
+
+fn tid(name: &str, t: Tid) -> (String, Vec<u8>) {
+    (name.into(), t.as_bytes().to_vec())
+}
+
+/// Which of `names` are found in what node `at` was sent, or in anything its store ever held.
+fn found(names: &[(String, Vec<u8>)], x: &Kept, at: usize, frames: &Frames) -> Vec<String> {
+    let sent = frames.lock().unwrap();
+    let mut all: Vec<&[u8]> = sent.iter().filter(|f| f.1 == at).map(|f| &f.2[..]).collect();
+    let stored = osis::internals::forensic(&x.db, &x.store).unwrap();
+    all.extend(stored.iter().map(|r| &r.plain[..]));
+    assert!(sent.iter().any(|f| f.1 == at) && !stored.is_empty());
+    let has = |n: &[u8]| all.iter().any(|b| b.windows(n.len()).any(|w| w == n));
+    names.iter().filter(|(_, n)| has(n)).map(|x| x.0.clone()).collect()
+}
+
+fn write(db: &Osis, t: Tid, v: &str) {
+    let mut w = db.write();
+    w.at(t, NAME).set(&v.to_string()).unwrap();
+    w.commit().unwrap();
+}
+
+fn reads(db: &Osis, t: Tid) -> Option<String> {
+    db.at(t, NAME).get().unwrap()
+}
+
+/// Node `seed` with an account, one paired into it (places 0 and 1), and a stranger (place 2) that joined a thing of the
+/// account's by a link, at write.
+struct World {
+    net: ManualNet,
+    frames: Frames,
+    one: Osis,
+    two: Osis,
+    account: Account,
+    out: Kept,
+    shared: Tid,
+}
+
+fn world() -> World {
+    let c = clock();
+    let net = ManualNet::new(c.clone());
+    let frames = listened(&net);
+    let (one, account, _) = person(&net, 1, &c);
+    let two = crate::join(&net, &one, &account, opening(&net, 2, &c, Vec::new()));
+    two.listen(&["peer://127.0.0.2:1".parse().unwrap()]).unwrap();
+    net.run();
+    let out = stranger(&net, 3, &c);
+    let shared = make(&one, &account, "first");
+    let link = one.make_link(shared, Role::Write, account.home(), Default::default()).unwrap();
+    assert_eq!(drive(&net, out.db.redeem(&link, out.db.node())).unwrap(), shared);
+    net.run();
+    World { net, frames, one, two, account, out, shared }
+}
+
+// The outsider sees one person: each node's writes by the account's actor, and nowhere, in what it was sent or stored, a
+// node root, its keys or the account.
+#[test]
+fn an_outsider_sees_a_person_and_no_node() {
+    let w = world();
+    for (db, v) in [(&w.one, "by one"), (&w.two, "by two")] {
+        write(db, w.shared, v);
+        w.net.run();
+        assert_eq!(reads(&w.out.db, w.shared).as_deref(), Some(v));
+        let s = w.out.db.changed(w.shared).unwrap().unwrap();
+        assert_eq!((s.author, s.behind), (w.account.actor(), vec![]));
+        for own in [&w.one, &w.two] {
+            assert_eq!(own.changed(w.shared).unwrap().unwrap().behind, [db.node()], "the person's own nodes know which");
+        }
+    }
+    write(&w.out.db, w.shared, "by the outsider");
+    w.net.run();
+    for db in [&w.one, &w.two] {
+        assert_eq!(reads(db, w.shared).as_deref(), Some("by the outsider"));
+    }
+    let on = w.out.db.grants(w.shared).unwrap();
+    assert!(on.contains_key(&w.account.actor()) && on.contains_key(&w.out.db.node()));
+    let names = [root(&w.one, "one"), root(&w.two, "two"), vec![tid("the account", w.account.thing())]].concat();
+    assert_eq!(found(&names, &w.out, 2, &w.frames), Vec::<String>::new());
+    // (the search finds what is there)
+    let there = [tid("the actor", w.account.actor())];
+    assert_eq!(found(&there, &w.out, 2, &w.frames), ["the actor"]);
+}
+
+// A node revoked with only the revoker up reads and writes nothing new anywhere, the outsider's thing included; the outsider,
+// who meets nobody but the revoker, reads and writes on.
+#[test]
+fn a_revoke_needs_only_the_revoker() {
+    let w = world();
+    let mine = make(&w.one, &w.account, "mine");
+    w.net.run();
+    assert_eq!(reads(&w.two, mine).as_deref(), Some("mine"));
+    w.net.set_online(1, false);
+    w.net.set_online(2, false);
+    w.account.revoke_node(&w.one, w.two.node(), SetRoleOpts { retain_copy: Some(true), ..Default::default() }).unwrap();
+    write(&w.one, w.shared, "after");
+    write(&w.one, mine, "mine after");
+    // it has not heard, and writes on
+    write(&w.two, w.shared, "by the revoked");
+    write(&w.two, mine, "mine by the revoked");
+    w.net.run();
+    w.net.set_online(2, true);
+    w.net.run();
+    assert_eq!(reads(&w.out.db, w.shared).as_deref(), Some("after"));
+    let gone = w.two.node();
+    w.net.expect(move |n, k| n == gone && matches!(k, N::LostAccess(_) | N::OwnWriteInvalid(_) | N::Refused(_)));
+    w.net.set_online(1, true);
+    w.net.run();
+    write(&w.one, w.shared, "later");
+    w.net.run();
+    for db in [&w.one, &w.out.db] {
+        assert_eq!(reads(db, w.shared).as_deref(), Some("later"));
+    }
+    assert_eq!(reads(&w.one, mine).as_deref(), Some("mine after"));
+    for (t, new) in [(w.shared, ["after", "later"]), (mine, ["mine after", ""])] {
+        let has = reads(&w.two, t);
+        assert!(!new.iter().any(|n| has.as_deref() == Some(n)), "{has:?}");
+        assert_eq!(w.two.role_on(t).unwrap(), None);
+    }
+    write(&w.out.db, w.shared, "the outsider goes on");
+    w.net.run();
+    assert_eq!(reads(&w.one, w.shared).as_deref(), Some("the outsider goes on"));
+}
+
+// A blind store carries a thing between two nodes of an account that never meet: a write, then a revoke of a third node, and
+// what that one had written before. It reads nothing and sees the account's actor alone.
+#[test]
+fn a_blind_store_carries_between_nodes_that_never_meet() {
+    let c = clock();
+    let net = ManualNet::new(c.clone());
+    let frames = listened(&net);
+    let (one, a, _) = person(&net, 1, &c);
+    let two = crate::join(&net, &one, &a, opening(&net, 2, &c, Vec::new()));
+    let three = crate::join(&net, &one, &a, opening(&net, 3, &c, Vec::new()));
+    let store = stranger(&net, 4, &c);
+    let sn = store.db.node();
+    let t = make(&one, &a, "first");
+    // it is met by a link to a thing of its own, then keeps the account's things
+    let door = make(&one, &a, "door");
+    let link = one.make_link(door, Role::Read, a.home(), Default::default()).unwrap();
+    drive(&net, store.db.redeem(&link, sn)).unwrap();
+    store.db.publish_dial_on(&[door]).unwrap();
+    net.run();
+    for x in [a.thing(), a.home(), t] {
+        one.grant(x, sn, Role::Sync, GrantOpts::default()).unwrap();
+        drive(&net, store.db.redeem(&one.locator(x).unwrap(), sn)).unwrap();
+    }
+    net.run();
+    let up = |on: &[usize]| {
+        (0..4).for_each(|i| net.set_online(i, on.contains(&i)));
+        net.run();
+    };
+    up(&[0, 3]);
+    write(&one, t, "carried");
+    up(&[0, 3]);
+    up(&[1, 3]);
+    assert_eq!(reads(&two, t).as_deref(), Some("carried"));
+    // a commit made in time by one then revoked, known to nobody but the store until it is worded
+    up(&[2, 3]);
+    write(&three, t, "by the third");
+    up(&[2, 3]);
+    up(&[0, 3]);
+    assert_eq!(reads(&one, t).as_deref(), Some("by the third"));
+    a.revoke_node(&one, three.node(), SetRoleOpts::default()).unwrap();
+    up(&[0, 3]);
+    up(&[1, 3]);
+    assert_eq!(reads(&two, t).as_deref(), Some("by the third"), "worded by the one who had it in time");
+    write(&two, t, "by the second");
+    up(&[1, 3]);
+    up(&[0, 3]);
+    assert_eq!(reads(&one, t).as_deref(), Some("by the second"));
+    assert_eq!(store.db.role_on(t).unwrap(), Some(Role::Sync));
+    assert_eq!(reads(&store.db, t), None);
+    let texts = ["carried", "by the third", "by the second"].map(|s| (s.to_string(), s.as_bytes().to_vec()));
+    assert_eq!(found(&texts, &store, 3, &frames), Vec::<String>::new(), "it was given nothing it reads");
+}
+
+// A team of two people and an outsider: the outsider sees the team alone; the team's people know who wrote; one put out
+// writes as the team no more.
+#[test]
+fn an_outsider_sees_a_team_as_one() {
+    let c = clock();
+    let net = ManualNet::new(c.clone());
+    let frames = listened(&net);
+    let (ann, aa, _) = person(&net, 1, &c);
+    let (ben, ab, _) = person(&net, 2, &c);
+    let ben_is = drive(&net, aa.realm().add_contact(&ann, &ab.realm().contact_link(&ben, None).unwrap())).unwrap();
+    assert_eq!(ben_is, ab.actor());
+    let team = Realm::make(&ann, aa.realm(), "Team").unwrap();
+    ann.grant(team.thing(), ben_is, Role::Write, GrantOpts::default()).unwrap();
+    drive(&net, ben.redeem(&ann.locator(team.thing()).unwrap(), ab.home())).unwrap();
+    net.run();
+    assert_eq!(Realm::of(&ben, team.thing()).unwrap(), Some(team));
+    let mut w = ann.write();
+    let doc = w.create(team.actor(), None).unwrap();
+    w.hold(team.home(), doc).unwrap();
+    w.at(doc, NAME).set(&"doc".to_string()).unwrap();
+    w.commit().unwrap();
+    let out = stranger(&net, 3, &c);
+    let link = ann.make_link(doc, Role::Read, team.home(), Default::default()).unwrap();
+    drive(&net, out.db.redeem(&link, out.db.node())).unwrap();
+    net.run();
+    for (db, acc, v) in [(&ann, &aa, "by Ann"), (&ben, &ab, "by Ben")] {
+        write(db, doc, v);
+        net.run();
+        assert_eq!(reads(&out.db, doc).as_deref(), Some(v));
+        let s = out.db.changed(doc).unwrap().unwrap();
+        assert_eq!((s.author, s.behind), (team.actor(), vec![]));
+        for x in [&ann, &ben] {
+            let s = x.changed(doc).unwrap().unwrap();
+            assert_eq!((s.author, s.behind.first()), (team.actor(), Some(&acc.actor())), "the team's people know who");
+        }
+    }
+    let names = [root(&ann, "Ann"), root(&ben, "Ben"), vec![tid("Ann's account", aa.thing()), tid("Ann", aa.actor()), tid("Ben's account", ab.thing()), tid("Ben", ab.actor()), tid("the team's thing", team.thing())]].concat();
+    assert_eq!(found(&names, &out, 2, &frames), Vec::<String>::new());
+    // Ann sees nobody behind Ben, nor he behind her
+    let ann_sees = ann.changed(doc).unwrap().unwrap().behind;
+    assert_eq!(ann_sees, [ab.actor()], "one step");
+    let bn = ben.node();
+    net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_) | N::OwnWriteInvalid(_) | N::Refused(_)));
+    net.set_online(1, false);
+    ann.set_role(team.thing(), ben_is, None, SetRoleOpts::default()).unwrap();
+    write(&ben, doc, "late");
+    write(&ann, doc, "after");
+    net.run();
+    net.set_online(1, true);
+    net.run();
+    assert_eq!((reads(&ann, doc).as_deref(), reads(&out.db, doc).as_deref()), (Some("after"), Some("after")));
+    assert_ne!(reads(&ben, doc).as_deref(), Some("after"));
+}
+
+// One node acts for two people. A peer that shares a thing with each meets each apart: no frame it is sent names both.
+#[test]
+fn two_accounts_on_one_node_are_met_apart() {
+    let c = clock();
+    let net = ManualNet::new(c.clone());
+    let frames = listened(&net);
+    let (db, first, _) = person(&net, 1, &c);
+    // the second is made elsewhere and this node paired into it, as a person's node acts for one by its settings alone
+    let (other, second, _) = person(&net, 2, &c);
+    let door = make(&other, &second, "door");
+    drive(&net, db.redeem(&other.make_link(door, Role::Read, second.home(), Default::default()).unwrap(), db.node())).unwrap();
+    other.grant(second.thing(), db.node(), Role::Admin, GrantOpts::default()).unwrap();
+    drive(&net, db.redeem(&other.locator(second.thing()).unwrap(), db.node())).unwrap();
+    net.run();
+    let second_here = Realm::of(&db, second.thing()).unwrap().unwrap();
+    assert_eq!(second_here, second.realm());
+    let peer = stranger(&net, 3, &c);
+    net.set_online(1, false);
+    let mut things = Vec::new();
+    for (r, name) in [(first.realm(), "of the first"), (second_here, "of the second")] {
+        let mut w = db.write();
+        let t = w.create(r.actor(), None).unwrap();
+        w.hold(r.home(), t).unwrap();
+        w.at(t, NAME).set(&name.to_string()).unwrap();
+        w.commit().unwrap();
+        let link = db.make_link(t, Role::Read, r.home(), Default::default()).unwrap();
+        drive(&net, peer.db.redeem(&link, peer.db.node())).unwrap();
+        net.run();
+        things.push(t);
+        assert_eq!(reads(&peer.db, t).as_deref(), Some(name));
+    }
+    for (t, v) in things.iter().zip(["one more", "two more"]) {
+        write(&db, *t, v);
+        net.run();
+        assert_eq!(reads(&peer.db, *t).as_deref(), Some(v));
+    }
+    let [a, b] = [first.actor(), second.actor()].map(|t| t.as_bytes().to_vec());
+    let has = |f: &[u8], n: &[u8]| f.windows(n.len()).any(|w| w == n);
+    let sent = frames.lock().unwrap();
+    let to: Vec<_> = sent.iter().filter(|f| f.1 == 2).collect();
+    assert!(to.iter().any(|f| has(&f.2, &a)) && to.iter().any(|f| has(&f.2, &b)));
+    assert!(!to.iter().any(|f| has(&f.2, &a) && has(&f.2, &b)), "a frame names both");
+    drop(sent);
+    let names = [root(&db, "the node"), vec![tid("the first account", first.thing()), tid("the second account", second.thing())]].concat();
+    assert_eq!(found(&names, &peer, 2, &frames), Vec::<String>::new());
+}

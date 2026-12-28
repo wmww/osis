@@ -1,17 +1,19 @@
 //! Realms and accounts over osis (schema/realm.osis): arrangements of ordinary things, read by no
-//! rule of core. A realm is a thing whose actors are its members (`Realm`); what is made in it is
-//! minted with it as admin and held from its `holds.0`. A person's account (notes/accounts.md)
-//! is a realm its nodes hold admin (pair, revoke) or write on, each writing as its own node root
-//! through it: the person's home. It holds its profile (what its contacts read about the person;
+//! rule of core. A realm (`Realm`) is a thing whose grants are its members, that thing's actor, whom others see and as whom
+//! its members act, and a home, a thing minted with the actor that holds what is made in it. A person's account
+//! (`Account`, notes/accounts.md)
+//! is a realm whose members are the person's nodes, at admin (pair, revoke) or write. "Me", for a person, is its actor
+//! (`Account::actor`); a node itself is its node root (`Osis::node`).
+//!
+//! An account has a profile (what its contacts read about the person;
 //! not public unless the app grants the public read on it). Contacts are made by links
 //! (`Realm::contact_link`, `Realm::add_contact`): one redemption makes each side known to the other,
-//! so each may grant the other roles. "Me", for a person, is the account
-//! (`Account::thing`); a node itself is its node root (`Osis::node`).
+//! so each may grant the other roles.
 //!
 //! Pairing a new node is transport-agnostic: the app carries two texts between the nodes (a QR
 //! code, the clipboard, a local socket), the pairing channel of notes/accounts.md: the offer
 //! (a single-use link to an empty thing made for the offer and the account's locator, each naming
-//! where to reach the offering node, the account's profile, and a one-time secret) and the new node's request (its node root,
+//! where to reach the offering node, and a one-time secret) and the new node's request (its node root,
 //! authenticated by the secret). The new node joins the offer's link; only
 //! once the offering node holds that join is it granted.
 
@@ -20,7 +22,7 @@
 use osis_base as base;
 use osis_crypto as crypto;
 use osis::core::{CAPS, DIAL, NAME, RETENTION, RetentionSetting, SETTINGS};
-use osis::{ActorKind, Error, GrantOpts, Link, LinkId, LinkInfo, LinkOpts, Osis, ReadOnly, Result, Role, SetRoleOpts, Store, Tid, Value, Weak};
+use osis::{Error, GrantOpts, Link, LinkId, LinkInfo, LinkOpts, Osis, ReadOnly, Result, Role, SetRoleOpts, Store, Tid, Value, Weak};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
@@ -31,69 +33,88 @@ pub mod schema {
     include!(concat!(env!("OUT_DIR"), "/realm.rs"));
 }
 
-use schema::{CONTACTS, OF, PROFILE, REALM};
+use schema::{CONTACTS, HOME, OF, PROFILE, REALM};
 
-/// A realm (schema/realm.osis): a thing whose actors are its members, at their roles. Members
-/// are added by `Osis::grant` or a link, changed and revoked by `Osis::set_role`; a thing is
-/// shared into it by a grant to it. Its admins are equals: its mint admin's grant is revoked like
-/// any. An account is one (`Account::realm`).
+/// A realm (schema/realm.osis). Members are added by `Osis::grant` on `thing` or a link to it, changed and revoked by
+/// `Osis::set_role`; a thing is shared into the realm by a grant to `actor`. Its admins are equals. An account is one
+/// (`Account::realm`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Realm {
     thing: Tid,
+    actor: Tid,
+    home: Tid,
 }
 
 impl Realm {
-    /// The realm `thing` is (marked `realm:realm^.0`, or an account).
-    pub fn at(thing: Tid) -> Realm {
-        Realm { thing }
+    /// The realm `thing` is; `None` where it is none, or not all of it is here yet.
+    pub fn of(db: &ReadOnly, thing: Tid) -> Result<Option<Realm>> {
+        let Some(Weak(home)) = db.at(thing, HOME).get()? else { return Ok(None) };
+        // its admins may each have made it an actor, apart: the one its home is minted with is the realm's
+        let on = db.grants(home)?;
+        let actor = db.actors(thing)?.into_iter().find(|a| on.get(a).is_some_and(|g| g.role == Role::Admin));
+        Ok(actor.map(|actor| Realm { thing, actor, home }))
     }
 
-    /// Makes a realm named `name` in `within` (a realm or the person's account): minted with
-    /// `within` as admin, so `within`'s members are its first, and held from its `holds.0`. A
+    /// Makes a realm named `name` in `within`: `within`'s actor is its first admin, so `within`'s members are its members
+    /// through it, and `within`'s home holds it. A
     /// member revoked keeps a read-only copy of what they could read unless their revoker says
     /// otherwise.
     pub fn make(db: &Osis, within: Realm, name: &str) -> Result<Realm> {
         let mut w = db.write();
-        let r = w.create_actor(within.thing)?;
-        w.hold(within.thing, r)?;
-        w.at(r, REALM).set(&schema::Realm { color: None })?;
-        w.at(r, NAME).set(&name.to_string())?;
-        w.at(r, RETENTION).set(&RetentionSetting { retain_copies: true, ..RetentionSetting::default() })?;
+        let thing = w.create(within.actor, None)?;
+        w.hold(within.home, thing)?;
+        w.at(thing, RETENTION).set(&RetentionSetting { retain_copies: true, ..RetentionSetting::default() })?;
         w.commit()?;
-        Ok(Realm { thing: r })
+        let actor = db.make_actor(thing)?;
+        let home = mint_home(db, actor, |_, _| Ok(()))?;
+        // marked last: one cut short is no realm
+        name_home(db, thing, home, |w| {
+            w.at(thing, NAME).set(&name.to_string())?;
+            w.at(thing, REALM).set(&schema::Realm { color: None })
+        })?;
+        Ok(Realm { thing, actor, home })
     }
 
-    /// The realm itself, as an actor: grant it a role on a thing to share the thing into
-    /// it; mint with it as admin to make a thing in it.
+    /// The thing whose grants are the realm's members. Only they see it.
     pub fn thing(&self) -> Tid {
         self.thing
     }
 
+    /// Whom others see: grant it a role on a thing to share the thing into the realm, mint with it to make a thing in it.
+    /// Everyone sees the same tid.
+    pub fn actor(&self) -> Tid {
+        self.actor
+    }
+
+    /// What holds what is made in the realm, and its members' common settings.
+    pub fn home(&self) -> Tid {
+        self.home
+    }
+
     /// The realm's profile: what its contacts read about it, so its admins write what they may
-    /// know of the realm there (`name.0`, `contact:*`). `None` where it has none, or on a node
-    /// paired a moment ago that holds none of the account yet.
+    /// know of the realm there (`name.0`, `contact:*`). `None` where it has none.
     pub fn profile(&self, db: &ReadOnly) -> Result<Option<Tid>> {
-        Ok(db.at(self.thing, PROFILE).get()?.map(|w| w.0))
+        Ok(db.at(self.home, PROFILE).get()?.map(|w| w.0))
     }
 
     /// A link making its redeemer a contact (`add_contact`): read on the realm's profile, single
-    /// use (the link's thing is then the two realms' alone: a reader of a thing sees who holds a role on it),
-    /// ending at `until` if given. Whoever redeems it reads the profile and holds a role on the
-    /// link's thing, so each side knows the other and may grant it roles. Until
+    /// use, ending at `until` if given. Whoever redeems it reads the profile, and has a grant there under
+    /// their own actor, so each side knows the other and may grant it roles. A contact sees who else reads the profile, as
+    /// actors. Until
     /// redeemed, whoever holds its text may read the profile: hand it over as a secret, and end
     /// it (`Osis::end_link`, among `Osis::links`) once it is not wanted.
     pub fn contact_link(&self, db: &Osis, until: Option<osis::Time>) -> Result<Link> {
-        let p = self.profile(db)?.ok_or_else(|| Error::Invalid("the realm's profile is not here yet".into()))?;
-        db.make_link(p, Role::Read, self.thing, LinkOpts { until, single_use: true })
+        let p = self.profile(db)?.ok_or_else(|| Error::Invalid("the realm has no profile here yet".into()))?;
+        db.make_link(p, Role::Read, self.home, LinkOpts { until, single_use: true })
     }
 
     /// Redeems a contact link (`contact_link`) for the realm: holds the profile it names, records
-    /// it, and returns the contact's realm once it is known here, usable in `grant`. The realm is
-    /// the profile's `realm:of.0`, taken only where it is a direct admin of the profile (a writer
+    /// it, and returns the contact's actor once it is known here, usable in `grant`. It is
+    /// the profile's `realm:of.0`, taken only where it is an admin of the profile (a writer
     /// of the profile cannot name another). Waits for the link's node meanwhile (wrap it in a
     /// timeout).
     pub async fn add_contact(&self, db: &Osis, link: &Link) -> Result<Tid> {
-        let p = db.redeem(link, self.thing).await?;
+        let p = db.redeem(link, self.home).await?;
         // the profile's content comes with its sync, once joined. Being synced alone says nothing: another node of
         // this account reads the profile too by then, and may be the one source connected, holding nothing of it
         let mut synced = std::pin::pin!(db.wait_synced(osis::SyncScope::Thing(p)));
@@ -113,46 +134,62 @@ impl Realm {
             },
         )
         .await?;
-        let admin = db.actors(p)?.into_iter().any(|h| h.actor == who && h.through.is_empty() && h.role == Role::Admin);
-        if !admin {
-            return Err(Error::Invalid("contact link: its profile names a realm that is no admin of it".into()));
+        if db.grants(p)?.get(&who).is_none_or(|g| g.role != Role::Admin) {
+            return Err(Error::Invalid("contact link: its profile names one that is no admin of it".into()));
         }
         db.wait_known(who).await?;
         let mut w = db.write();
-        w.at(self.thing, CONTACTS).path(osis::p![Weak(who)]).set(&Weak(p))?;
+        w.at(self.home, CONTACTS).path(osis::p![Weak(who)]).set(&Weak(p))?;
         w.commit()?;
         Ok(who)
     }
 
-    /// The profile of a realm this realm added as a contact, if any.
-    pub fn profile_of(&self, db: &ReadOnly, realm: Tid) -> Result<Option<Tid>> {
-        Ok(db.at(self.thing, CONTACTS).get()?.and_then(|m| m.get(&Weak(realm)).map(|w| w.0)))
+    /// The profile of `actor`, a contact of this realm, if it is one.
+    pub fn profile_of(&self, db: &ReadOnly, actor: Tid) -> Result<Option<Tid>> {
+        Ok(db.at(self.home, CONTACTS).get()?.and_then(|m| m.get(&Weak(actor)).map(|w| w.0)))
     }
 
-    /// Removes a contact (`add_contact`): the realm leaves the link's thing it joined by (or the
-    /// profile, where granted on it), it holds the profile no more, and the record goes. The
-    /// contact is known to this realm by it no more. Nothing when `realm` is no contact.
-    pub fn remove_contact(&self, db: &Osis, realm: Tid) -> Result<()> {
-        let Some(p) = self.profile_of(db, realm)? else { return Ok(()) };
-        let ways: std::collections::BTreeSet<Tid> = db.actors(p)?.into_iter().filter(|h| h.actor == self.thing).map(|h| h.through.first().copied().unwrap_or(p)).collect();
-        for t in &ways {
-            db.leave(self.thing, *t, SetRoleOpts::default())?;
-        }
+    /// Removes a contact (`add_contact`): the realm leaves the contact's profile, holds it no more, and the record goes.
+    /// What either granted the other elsewhere stays. Nothing when `actor` is no contact.
+    pub fn remove_contact(&self, db: &Osis, actor: Tid) -> Result<()> {
+        let Some(p) = self.profile_of(db, actor)? else { return Ok(()) };
+        db.leave(self.actor, p, SetRoleOpts::default())?;
         let mut w = db.write();
-        // a link's thing still held would keep the contact's account known here
-        for t in ways.into_iter().chain([p]) {
-            w.unhold(self.thing, t)?;
-        }
-        w.at(self.thing, CONTACTS).path(osis::p![Weak(realm)]).remove()?;
+        w.unhold(self.home, p)?;
+        w.at(self.home, CONTACTS).path(osis::p![Weak(actor)]).remove()?;
         w.commit()?;
         Ok(())
     }
 }
 
-/// A person's account (notes/accounts.md): a realm, the person's home.
+/// Mints a home with `actor`, `f` writing on it, held by the node root until its realm holds it (`name_home`): the two
+/// are written as different actors, so never in one commit.
+fn mint_home(db: &Osis, actor: Tid, f: impl FnOnce(&mut osis::Write<'_>, Tid) -> Result<()>) -> Result<Tid> {
+    let mut w = db.write();
+    let home = w.create(actor, None)?;
+    w.hold(db.node(), home)?;
+    f(&mut w, home)?;
+    w.commit()?;
+    Ok(home)
+}
+
+/// Has `thing` hold and name its home, with what `f` writes on it.
+fn name_home(db: &Osis, thing: Tid, home: Tid, f: impl FnOnce(&mut osis::Write<'_>) -> Result<()>) -> Result<()> {
+    let mut w = db.write();
+    w.hold(thing, home)?;
+    w.at(thing, HOME).set(&Weak(home))?;
+    f(&mut w)?;
+    w.commit()?;
+    let mut w = db.write();
+    w.unhold(db.node(), home)?;
+    w.commit()?;
+    Ok(())
+}
+
+/// A person's account (notes/accounts.md): the realm of the person's nodes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Account {
-    thing: Tid,
+    realm: Realm,
 }
 
 /// A node of an account and its role on the account (`Account::nodes`).
@@ -167,83 +204,105 @@ pub struct AccountNode {
 impl Account {
     /// Makes an account on `db`, a node acting for none yet, with its profile: the node becomes
     /// its first admin node, keeping its dial entry on both. `Invalid` on a node that acts for an
-    /// account already; `Unsupported` on a client with a thing of its own.
+    /// account already; `Unsupported` on a client with an actor of its own. One cut short is finished by calling again.
     pub fn make(db: &Osis) -> Result<Account> {
         if let Some(a) = Account::of(db)? {
-            return Err(Error::Invalid(format!("this node acts for {} already", a.thing)));
+            return Err(Error::Invalid(format!("this node acts for {} already", a.actor())));
         }
         let node = db.node();
-        // A and its profile, held: A by the node root, naming A its settings thing, the profile
-        // by A, in one transaction (notes/accounts.md Minting)
-        let mut w = db.write();
-        let a = w.create_actor(node)?;
-        let profile = w.create_actor(a)?;
-        w.hold(node, a)?;
-        w.at(node, SETTINGS).set(&Weak(a))?;
-        w.at(a, REALM).set(&schema::Realm { color: None })?;
-        w.hold(a, profile)?;
-        w.at(a, PROFILE).set(&Weak(profile))?;
-        w.at(profile, OF).set(&Weak(a))?;
-        w.commit()?;
-        db.publish_dial_on(&[a, profile])?;
-        Ok(Account { thing: a })
+        let thing = match db.settings_thing()? {
+            // made by this node, and cut short
+            Some(a) if db.created(a)?.is_some_and(|c| c.author == node) && db.at(a, HOME).get()?.is_none() => a,
+            Some(a) => return Err(Error::Invalid(format!("this node acts for {a}, and not all of it is here yet"))),
+            None => {
+                let mut w = db.write();
+                let a = w.create(node, None)?;
+                w.hold(node, a)?;
+                w.at(node, SETTINGS).set(&Weak(a))?;
+                w.at(a, REALM).set(&schema::Realm { color: None })?;
+                w.commit()?;
+                a
+            }
+        };
+        let actor = match db.actors(thing)?.first() {
+            Some(a) => *a,
+            None => db.make_actor(thing)?,
+        };
+        let home = mint_home(db, actor, |w, home| {
+            let profile = w.create(actor, None)?;
+            w.hold(home, profile)?;
+            w.at(home, PROFILE).set(&Weak(profile))?;
+            w.at(profile, OF).set(&Weak(actor))
+        })?;
+        name_home(db, thing, home, |_| Ok(()))?;
+        let realm = Realm { thing, actor, home };
+        realm.publish_dial(db)?;
+        Ok(Account { realm })
     }
 
     /// The account `db`'s node acts for, if any: the thing it keeps its settings on, which its
-    /// node root holds write or admin on (as `nodes` counts it). None once it learns its
+    /// node root has write or admin on (as `nodes` counts it). None once it learns its
     /// revoke (`revoke_node`) or a lowering below write; `make` then makes it another.
     pub fn of(db: &ReadOnly) -> Result<Option<Account>> {
-        Ok(db.settings_thing()?.map(|thing| Account { thing }))
+        let Some(thing) = db.settings_thing()? else { return Ok(None) };
+        Ok(Realm::of(db, thing)?.map(|realm| Account { realm }))
     }
 
-    /// The account itself: what a person is, as an actor ("me" for a person), and their
-    /// home. Grant it what the person may reach from every node; mint what the person makes with
-    /// it as admin and hold it from its `holds.0`.
+    /// The thing whose grants are the account's nodes. Nobody but them sees it: hand out `actor`.
     pub fn thing(&self) -> Tid {
-        self.thing
+        self.realm.thing
+    }
+
+    /// Who the person is to others ("me"): grant it what the person may reach from every node, and mint with it
+    /// what the person makes.
+    pub fn actor(&self) -> Tid {
+        self.realm.actor
+    }
+
+    /// What holds what the person makes and is shared.
+    pub fn home(&self) -> Tid {
+        self.realm.home
     }
 
     /// The account as a realm: its profile, contact links and contacts.
     pub fn realm(&self) -> Realm {
-        Realm { thing: self.thing }
+        self.realm
     }
 
-    /// The account's nodes: the node roots granted write or admin on it. The others on it (a
-    /// realm, a client's thing) are none, nor is one not known here to be a node (`ActorKind::Unknown`).
+    /// The account's nodes: the node roots granted write or admin on it.
     pub fn nodes(&self, db: &ReadOnly) -> Result<Vec<AccountNode>> {
-        let direct = db.actors(self.thing)?.into_iter().filter(|h| h.through.is_empty() && h.kind == ActorKind::Node && h.role >= Role::Write);
-        Ok(direct.filter_map(|h| Some(AccountNode { node: h.actor.thing()?, role: h.role })).collect())
+        Ok(db.grants(self.thing())?.into_iter().filter(|(_, g)| g.role >= Role::Write).map(|(node, g)| AccountNode { node, role: g.role }).collect())
     }
 
-    /// Revokes a node from the account (notes/accounts.md Revoking): its role revoked, erasing unless `o.retain_copy` says retain, and its dial and settings
-    /// entries on the account and its profile dropped. It returns what is easy to forget: the
+    /// Revokes a node from the account (notes/accounts.md Revoking): its role revoked, erasing unless `o.retain_copy` says
+    /// retain, and at once the account's keys replaced, so it acts as the person nowhere, with no other node online. Others
+    /// see that the account's keys changed. The dial entries on the account and its profile are cleared, as none says whose
+    /// it is: each node left puts its own back. It returns what is easy to forget: the
     /// account's links still working. The revoked node may have kept their text, so whoever holds it can
     /// read and join through each until `end_link`, and ending them is the caller's choice.
-    /// None when `node` was not one of the account's (its entries dropped where they stand). `Permission` unless this node is an admin
-    /// node of the account; `Unsupported` on a client with a thing of its own.
+    /// None when `node` was not one of the account's. `Permission` unless this node is an admin
+    /// node of the account; `Unsupported` on a client with an actor of its own.
     pub fn revoke_node(&self, db: &Osis, node: Tid, o: SetRoleOpts) -> Result<Vec<LinkInfo>> {
-        let a = self.thing;
-        // its entries go whenever they stand, so a revoke stopped halfway ends by calling again
+        let a = self.thing();
         let entries = || -> Result<()> {
+            // each a write of its own: the account is written as the node, its profile as the account
+            for t in std::iter::once(a).chain(self.realm.profile(db)?) {
+                let mut w = db.write();
+                w.at(t, DIAL).remove()?;
+                w.commit()?;
+            }
             let mut w = db.write();
-            for t in std::iter::once(a).chain(self.realm().profile(db)?) {
-                if db.at(t, DIAL).get()?.is_some_and(|d| d.contains_key(&Weak(node))) {
-                    w.at(t, DIAL).path(osis::p![Weak(node)]).remove()?;
-                }
-            }
-            if db.at(a, CAPS).get()?.is_some_and(|c| c.contains_key(&Weak(node))) {
-                w.at(a, CAPS).path(osis::p![Weak(node)]).remove()?;
-            }
+            w.at(a, CAPS).path(osis::p![Weak(node)]).remove()?;
             w.commit()?;
             Ok(())
         };
-        if !db.grants(a)?.contains_key(&node.into()) {
-            entries()?;
+        if !db.grants(a)?.contains_key(&node) {
             return Ok(Vec::new());
         }
         let role = || db.set_role(a, node, None, SetRoleOpts { retain_copy: Some(o.retain_copy.unwrap_or(false)), ..o });
-        // a node revoking itself drops its entries first, while it may still write A
         if node == db.node() {
+            // a node revoking itself drops its entries first, while it may still write them
+            db.publish_dial_on(&[])?;
             entries()?;
             role()?;
         } else {
@@ -258,11 +317,10 @@ impl Account {
     /// the offer can make their node a full admin node of the account until then: show it only
     /// to the new node, and drop the `Offering` once the pairing is given up.
     pub fn offer_pairing(&self, db: &Osis) -> Result<Offering> {
-        let profile = self.realm().profile(db)?.ok_or_else(|| Error::Invalid("the account's profile is not here yet".into()))?;
         let mut secret = [0u8; 32];
         crypto::Rng::fill_bytes(&mut crypto::OsRng, &mut secret);
         // the account's locator: the new node reaches the account by it once granted
-        let locator = db.locator(self.thing)?;
+        let locator = db.locator(self.thing())?;
         // the link the new node joins, so its coming is data here: to a thing of this node's,
         // empty and held only for the offer, so nothing of the account reaches the new node
         // before its grant, and nothing stays once the `Offering` goes
@@ -273,8 +331,15 @@ impl Account {
         w.commit()?;
         let link = db.make_link(spot, Role::Read, node, LinkOpts { until: None, single_use: true })?;
         let link_id = link.id()?;
-        let offer = PairOffer(pack(OFFER, &Value::List(vec![Value::Int(1), Value::Str(link.to_string()), Value::Str(locator.to_string()), Value::bytes(profile.as_bytes()), Value::Bytes(secret.to_vec())])));
+        let offer = PairOffer(pack(OFFER, &Value::List(vec![Value::Int(1), Value::Str(link.to_string()), Value::Str(locator.to_string()), Value::Bytes(secret.to_vec())])));
         Ok(Offering { db: db.clone(), account: *self, offer, secret, link: link_id, spot })
+    }
+}
+
+impl Realm {
+    /// Keeps this node's dial entry on the account and its profile: its other nodes and its contacts dial it by these.
+    fn publish_dial(&self, db: &Osis) -> Result<()> {
+        db.publish_dial_on(&std::iter::once(self.thing).chain(self.profile(db)?).collect::<Vec<_>>())
     }
 }
 
@@ -368,14 +433,14 @@ impl Drop for Offering {
         let _ = self.db.end_link(self.link);
         let node = self.db.node();
         let mut w = self.db.write();
-        let _ = w.unhold(node, self.spot).and_then(|_| w.unhold(node, self.link.thing()));
+        let _ = w.unhold(node, self.spot);
         let _ = w.commit();
     }
 }
 
 impl std::fmt::Debug for Offering {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Offering({})", self.account.thing)
+        write!(f, "Offering({})", self.account.thing())
     }
 }
 
@@ -405,7 +470,7 @@ impl Offering {
     /// link is here (it joins on `Joining::finish`), makes it an admin node of the account and
     /// returns its node root. Until then the account is not written: an offer whose node never
     /// comes adds no node. The offer is used up. `Invalid` for a request to another offer;
-    /// `Unsupported` on a client with a thing of its own.
+    /// `Unsupported` on a client with an actor of its own.
     pub async fn accept(self, req: &PairRequest) -> Result<Tid> {
         let db = &self.db;
         let items = unpack(&req.0, REQUEST)?;
@@ -415,7 +480,7 @@ impl Offering {
             return Err(Error::Invalid("pairing request matches no open offer".into()));
         }
         let node = node.as_array().map(Tid::from_bytes).ok_or_else(malformed)?;
-        let a = self.account.thing;
+        let a = self.account.thing();
         // only an admin node pairs: a grant by any other is invalid wherever it lands, and would
         // hand the new node an offer of nothing
         if db.role_on(a)? != Some(Role::Admin) {
@@ -423,8 +488,8 @@ impl Offering {
         }
         // the grant waits for the node's join of the link: only who has the offer writes
         // one, and the request, which only another who has it could forge, names the node
-        let k = self.link.thing();
-        until(|wake| db.on_grants_change(k, move |_, _| wake()), |_| Ok(db.grants(k)?.contains_key(&node.into()).then_some(()))).await?;
+        let k = self.spot;
+        until(|wake| db.on_grants_change(k, move |_, _| wake()), |_| Ok(db.grants(k)?.contains_key(&node).then_some(()))).await?;
         db.wait_known(node).await?;
         db.grant(a, node, Role::Admin, GrantOpts::default())?;
         Ok(node)
@@ -437,7 +502,6 @@ pub struct Joining {
     link: Link,
     locator: Link,
     account: Tid,
-    profile: Tid,
     request: PairRequest,
 }
 
@@ -452,13 +516,13 @@ impl std::fmt::Debug for Joining {
 pub fn pair(store: Store, offer: &PairOffer, cfg: osis::Config) -> Result<Joining> {
     let items = unpack(&offer.0, OFFER)?;
     let malformed = || Error::Invalid("malformed pairing offer".into());
-    let [_, Value::Str(link), Value::Str(locator), profile, Value::Bytes(secret)] = items.as_slice() else { return Err(malformed()) };
+    let [_, Value::Str(link), Value::Str(locator), Value::Bytes(secret)] = items.as_slice() else { return Err(malformed()) };
     let (link, locator): (Link, Link) = (link.parse()?, locator.parse()?);
-    let (account, profile) = (locator.target()?, profile.as_array().map(Tid::from_bytes).ok_or_else(malformed)?);
+    let account = locator.target()?;
     let secret: [u8; 32] = secret.as_slice().try_into().map_err(|_| malformed())?;
     let db = Osis::create(store, cfg)?;
     let request = PairRequest(seal(REQUEST, &secret, "osis pair request", vec![Value::bytes(db.node().as_bytes())]));
-    Ok(Joining { db, link, locator, account, profile, request })
+    Ok(Joining { db, link, locator, account, request })
 }
 
 impl Joining {
@@ -469,7 +533,7 @@ impl Joining {
 
     /// Joins the offer's link at the offering node, and returns the node, now a node of the
     /// account, with the account: once the offering node has accepted its request and it
-    /// reaches the account, at the offering node or any other of the account's.
+    /// reaches the account, at the offering node or any other of the account's, and may act as the person.
     pub async fn finish(self) -> Result<(Osis, Account)> {
         let node = self.db.node();
         // the strong to the account comes with reaching it (`redeem`): one written before would
@@ -483,9 +547,13 @@ impl Joining {
         // the offer's things served only the pairing: they go here, as at the offering node
         let mut w = self.db.write();
         w.unhold(node, spot)?;
-        w.unhold(node, self.link.id()?.thing())?;
         w.commit()?;
-        self.db.publish_dial_on(&[self.account, self.profile])?;
-        Ok((self.db, Account { thing: self.account }))
+        // the account's home names itself on it, and is read as its actor, whose keys come with the grant
+        let (db, a) = (&self.db, self.account);
+        let home = until(|wake| db.on_thing_change(a, move |_, _| wake()), |_| Ok(db.at(a, HOME).get()?.map(|w| w.0))).await?;
+        let realm = until(|wake| db.on_grants_change(home, move |_, _| wake()), |_| Realm::of(db, a)).await?;
+        until(|wake| db.on_thing_change(home, move |_, _| wake()), |_| realm.profile(db)).await?;
+        realm.publish_dial(db)?;
+        Ok((self.db, Account { realm }))
     }
 }

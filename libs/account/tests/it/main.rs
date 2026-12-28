@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod account;
+mod stories;
 
 use osis::internals::{ManualClock, ManualNet, Opening};
 use osis::{MemStore, Osis, Store, Time};
