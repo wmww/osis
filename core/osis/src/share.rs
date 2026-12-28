@@ -430,10 +430,7 @@ impl Osis {
             return Ok(());
         }
         self.engine(|e| leave_allowed(e, actor, target, own))?;
-        if o.retain_copy.is_some() {
-            return self.lower(target, actor, None, o);
-        }
-        self.engine(|e| marked(e, o.leave_adminless, |e| e.leave(&target, actor)))?;
+        self.engine(|e| marked(e, o.leave_adminless, |e| e.leave(&target, actor, o.retain_copy)))?;
         Ok(())
     }
 
