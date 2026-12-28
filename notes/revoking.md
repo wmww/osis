@@ -10,22 +10,24 @@ An admin H revokes writer W. W had made edit X offline, which H had not received
 - Rejected: a timestamp rule (forgeable); accepting all that is concurrent with the revoke (a hostile writer never "sees" it); going by what a node learned first (the revoked writer can race the revoke, and an honest offline sync looks like a hostile push); roles by claimed time alone (a revoked admin could backdate grants for ever); a sync inside `set_role` (slow, and it cannot close the gap).
 
 ## Lists
-- **A list saves what it names from its own cut**, writes stamped after the lowering too. A later cut of the path needs its own answer (spec/validity.md §2.1).
+- **A list saves what it names from its own cut**, writes stamped after the lowering too. A later cut needs its own answer (spec/validity.md §2.1): did one list answer for any cut, any later revoker would bring back what the revoked wrote since.
 - **One list for grants and content**: commit IDs, 32 B each, body held, dropped or compacted alike. Naming what one never received is lying as a witness, no worse than writing it.
 - **What the lowerer forgot it cannot name**, so its **own cover** carries that (spec/validity.md §1.7; `receipt::own_cover`). It falls only with its lowering, while another writer's snapshot can fall with that writer. So forgetting stays free. What is held is named instead, as a snapshot of a one-write aspect costs 534 B against 32.
   - A lowering that falls takes its own cover along; what only that carried is lost where no node kept the body (notes/engine-retention.md, Forgetting covered commits).
   - A write left out because another writer's snapshot covered it is lost if that writer is then revoked by a list not naming the snapshot (notes/engine-validity.md, Session-sources double revoke).
 - **A list may be megabytes, kept for good.** Past the bound the plain content received last goes to the lowerer's own vouches, then the purge requests; role parts alone over the bound are refused (issues/long-aspect-cost.md).
-- **Writes on the lowerer's own path count only through the list.** Exempting them lets X, after A revoked it, backdate a change to A's own grant that stands. Narrower exemptions fail too. The price: where A's role rested only on a write A had not received, the revoke falls with it.
+- **What a list leaves out is its writer's choice, and every node reads it as written** (spec/validity.md §1.8; `Engine::writers_list`). It leaves out what fell there, and what would strike the lowering itself, and no more: a lowering of the revoker that a later grant stands over is named, or it falls, and with it the ground of every key made since.
+  - Nothing is exempt. Exempting what the lowerer's own grant rests on lets X, after A revoked it, backdate a change to A's grant that stands. The price: where A's role rested only on a write A had not received, the revoke falls with it.
+  - Readers check none of it. A list keeping what unmakes its revoke makes a loop of it for every node; one leaving out an honest write takes it down, unless others vouch. Every reader-side rule was either uncheckable or unsafe: only the writer knows what it received.
 - **A snapshot's `Frontiers` and `Absorbed` are no receipts**: a writer could claim commits it signs later, and a lowering copying the claim would keep them for good.
 
 ## Validity
 - **Clock skew**: a self-revoke is judged by the actor's own timestamps, so writes stamped up to `MAX_DRIFT` past it still count. Nothing is ever final: a node long offline may return.
 - **A new grant brings back no write**: a revoked writer dates a write as it likes, so nothing tells what it wrote before from what it made up while out. What is wanted again is written again. So its own node does not vouch for it once it is let in again (spec/validity.md §1.8).
-- **Per delta, not per commit**: a node syncing one thing of a commit cannot judge the author on another, and would diverge from one that can. A commit is whole in how it is applied, not in how it is judged.
+- **Per delta, not per commit**: a node syncing one thing of a commit cannot judge its author on another, and would diverge from one that can. A commit is whole in how it is applied, not in how it is judged.
 - **Content is judged at the start of its `ts`** (spec/validity.md §2.1, Position). A clock stamps a commit above all its node had received, so content and a grant write of one `ts` were concurrent; ordering them by tid would let the lower tid win. A forger's write at the revoke's `ts` then needs a vouch (`history::hostile::a_write_at_the_moment_of_a_revoke_or_a_grant_comes_before_it`).
 - **Grant writes of one `ts` go by author, then commit ID**: two people with one link's text sign as one actor.
-- **Roles are judged over all things at once** (notes/perm.md), as authority on one depends on others, and actors may have roles on each other.
+- **One thing alone**: what a thing's grants give is judged on that thing, among the actors named there. A revoke behind an actor reaches it only as the actor's keys being replaced.
 - `created.0` stays valid whoever writes it, else every thing's record would have to be listed for ever.
 - **A role write asks for a word as content does**, and for an admin's (notes/vouches.md). A list's word for one falls to a later revoke of its writer that does not name it, or a friend could keep a grant nobody else ever saw.
 - **A session's overlapping ranges void both commits** (spec/commits.md §4), so a revoked writer can erase its own earlier content by reusing counters; its node writes it again. Role commits use the commit form, so earlier grants and rotations are safe from that.
@@ -34,8 +36,13 @@ An admin H revokes writer W. W had made edit X offline, which H had not received
 - **Invalid bodies go at once** (spec/history.md §10 Invalid), but role commits, which judging reads, and the node's own, which its user may write again. A late vouch makes them missing, fetched from whoever still holds one; with none, they are gone at every node alike (notes/engine-retention.md, Invalid bodies; notes/reference-models.md, evidence 33).
 - **What stays lost**: what nobody still in had received by the revoke's `ts`. `wait_synced` first (notes/api.md, Lowering and vouching) helps only on a thing the revoker syncs.
 
-## Far things
-How a revoke gets there: notes/write-path.md §2, How a revoke reaches a far thing. Its list is in it, whole, so whoever holds the revoke holds what it keeps. Until it arrives, a far thing shows the revoked party's writes, as a node missing data reads as if it never had it. Core revokes when told and never waits.
+## How a revoke gets there
+**Rule: what a reader needs to judge a held commit is a function of what it holds now; nothing is logged for its own sake, and nothing is kept for a write that left.** Placed once at logging, copies outlive what needed them, and a revoke that no write needed yet never arrives.
+- **A revoke's list is in it, whole**, so whoever holds the revoke holds what it keeps. Rejected: a part of the list per thing, as the revoke then arrives where its part does not.
+- **On the thing** it goes under the thing's own unit, to everyone with a role there.
+- **Behind an actor** it shows outside only as a succession, in the actor's key unit, once per node whatever number of things the actor has roles on. Whoever holds a thing with that actor on it syncs that unit, from any node that has it. Where none comes, a thing's readers go on counting what the revoked party writes with the replaced keys (issues/revoked-key-writes-show-far.md).
+- Until it arrives, a node reads as if there were none. No rule over the held set tells partial from complete evidence, so what acts on a verdict for good, as a delete at a store, waits for a complete pass (spec/sync-status.md §1).
+- Core revokes when told and never waits.
 
 ## List encoding
 A list names the lowered party's received commits but those the lowerer's compaction could drop now; where history is accessible, that is every write kept. Leaving out a covered commit there would make its replaced writes invalid for good, and any writer could write that cover just before a revoke.

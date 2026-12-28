@@ -41,10 +41,9 @@ A thing ends at its record's expiry or by an admin's destruction (spec/history.m
 - Nobody writes a thing after its destruction, except role commits, a destruction among them. Those are held whatever their stamp, as they decide whether the thing is destroyed: dropping them would make the answer depend on arrival order. Alice destroys M; Bob, not having heard, destroys it later. When Alice's request falls with a revoke, Bob's must still stand.
 - **What remains**: the record and its role commits, destructions among them, for as long as the thing is held or needed. Releasing it releases them. Keeping a tid for good was rejected: it grows with what was destroyed.
 
-### Things relying on a destroyed thing
-Authority that passed through it stands as its history says. Records are identity.
-- So its role history travels with whatever relies on it, and so do its record, with its expiry, and every destruction. The commit that made it does not: the first commit of a thing may name others it wrote, and role entries are open to blind stores. A destruction is a commit of its own for the same reason.
-- Keys through it end at the next rotation of what it held roles on, as after a revoke.
-- Cutting the authority as well was rejected: past writes need the same history anyway.
+### The actor of a destroyed thing
+It is closed (spec/actors.md §9): it acts no more, and what it wrote stands as its keys say.
+- Its grants on others' things stay on them and give nobody anything. Keys sealed to it end at the next rotation there, as after a revoke.
+- The thing's role commits go with it. Nobody else needs them: outsiders judge the actor by its key unit.
 
 There is no delete call. Undoing a creation removes the reference and leaves the thing live. `Osis::destroy` or an expiry destroys.

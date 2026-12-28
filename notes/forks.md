@@ -17,7 +17,7 @@ The rules: spec/validity.md §1.5, §5. Why a loop is the fork: notes/studies/wh
 No rule names the other side or asks whether a fork is open, except in three places:
 1. **osis-perm** takes the trust set, finds the loops and works out the two readings.
 2. **The trust set's moves and the API** (engine `sides.rs`): batches, choices, notifications, pending.
-3. **What is owed every side** asks the open reading (`Side::May`, `Side::Surely`): a store's roles, stamps and deletes, spent keys, whose side a key is of, how far a path is waited for. While nothing is undecided there, `Timelines::unsettled` is none and the node's own reading answers.
+3. **What is owed every side** asks the open reading (`Side::May`, `Side::Surely`): a store's roles, stamps and deletes, spent keys, whose side a key is of. While nothing is undecided there, `Perm::unsettled` is none and the node's own reading answers.
 
 No fork query belongs elsewhere. A new corner case changes this list or the design. It is never a check where the case appeared.
 
@@ -26,7 +26,7 @@ No fork query belongs elsewhere. A new corner case changes this list or the desi
 - **One batch is one moment** (`Engine::begin_batch`, else a writer step). Own unasked writes wait for its end, else one would be written on a reading the batch never stood on.
 - **Kept on disk** are only the trusted takings undecided in the open reading (`records::SIDES`). At an open all that stands there counts as trusted. Trust moves once what was held is given (`Core::resumed`) and before anything that waited is taken in: a revoke that fell due while the node was closed is a batch of its own, else it would find no side.
 - **A choice** is one transaction that judges everything again. In an open fork it withdraws no earlier answer, or two questions could take turns for ever. Nothing is fetched for it but what newly counts and is missing.
-- **Answering one's own revoke** needs a path to state, which the reading does not give: `Core::trusting_path` reads as without the takings the answer takes out.
+- **Answering one's own revoke** needs a role that the reading does not give: `Engine::trusting` reads as without the takings the answer takes out.
 - **Told**: once per taking come into an open fork on what the node reads. Forks that trust settled are listed, not told.
 - **The list** is limited in takings. Each author's first comes before anyone's second, so a flood hides nobody else's.
 - **What a node takes reads no side**: every role commit that could have applied is held and handed on (spec/validity.md §1.9). But readers of two sides share nothing, so most of the other side's comes only through a blind store, or once that side is taken (issues/readers-of-two-sides-share-nothing.md).
@@ -38,17 +38,22 @@ What follows:
 - A new or long-offline node gets both at once and has no side.
 
 ## Pending and ending
-- **Pending** covers the forked thing and all that it holds roles on, but starts at and goes through neither the node root nor the thing of a link being redeemed. It is kept as in a blind store: it syncs, its keys stay, it can be neither read nor written, and the node does no upkeep on it.
-  - It is that wide on purpose. Counting only what the node reads through the forked thing lets a node with its own grant on Y act on Y by one side, and seal keys to the forked actor there.
+- **Pending** covers the forked thing and each thing that the node has its role on only through that one's actor (spec/validity.md §5.4). It is kept as in a blind store: it syncs, its keys stay, it can be neither read nor written, and the node does no upkeep on it.
   - Rejected: showing what every side agrees on. It needed three rules of its own.
-  - The price: a revoked admin can blank a thing and what it holds roles on, at new and long-offline nodes, until their users choose. It never takes it. For a fork on an account that is everything the account reaches. A node with nobody to ask stays pending.
+  - The price: a revoked admin can blank a thing and what is reached through it alone, at new and long-offline nodes, until their users choose. It never takes it. For a fork on an account that is everything the account reaches. A node with nobody to ask stays pending.
 - **An end for everyone**: a list names nothing that fell at its writer (spec/validity.md §1.8), so an admin of one side who revokes a party of the other ends the fork at every node, until somebody revoked dates back a revoke of that admin (issues/fork-ends-when-a-party-is-revoked-everywhere.md). One of two parties can end it for good (notes/vouches.md, Giving way).
 
 ## Keys and content on a side
-- **Keys follow the reading**: a key resting on a revoke this side does not apply counts for nothing here (spec/keys.md §14), for the forked thing and for all that reads through it. Each side makes its own, sealed to its own actors, so no write made on a side is read by the party that side revoked. Where a key counted wherever its writer does, the sides would rotate against each other without end (osis-keys `a_fork_keeps_its_sides_keys_apart`).
-- **Content follows its author's path**, whatever side made its key. A writer both sides know reads and writes on both. A part a node could open only by the other side's keys waits (spec/keys.md §10 Another side's), so switching back and forth never hands one side's writes to the other.
+- **Keys follow the reading**: a key resting on a revoke this side does not apply counts for nothing here (spec/keys.md §14), for the forked thing and for all that its actor reads. Each side makes its own, sealed to its own actors, so no write made on a side is read by the party that side revoked. Where a key counted wherever its writer does, the sides would rotate against each other without end (osis-keys `a_fork_keeps_its_sides_keys_apart`).
+- **Content follows its author**, whatever side made its key. A writer both sides know reads and writes on both. A part a node could open only by the other side's keys waits (spec/keys.md §10 Another side's), so switching back and forth never hands one side's writes to the other.
 - **What was made before the fork** is shared. Once a fork is over, the winner's keys carry the loser's, and what was written there is read.
 - Nothing below the judging of roles feeds back into it. Letting a defeated lowering's keys decide which grants count has cases with no answer.
+
+## A fork of an actor's keys
+Two behind an actor who replace its keys apart leave two sets, and no revoked admin is needed for it. It is no fork of a thing: nobody's role is in question, and nothing goes pending.
+- **Those behind the actor** go by the set made by who is still in, and the next succession joins all of them. So honest ones settle with no user.
+- **Outside** a node goes by what it had first, by both where they came at once. It reports the fork, and its user may choose.
+- **Who holds replaced keys can leave such a fork**, no more, and who is out signs its set over to those still in (notes/vouches.md, Giving way).
 
 ## Blind stores
 A node keeping a thing in a blind store has no side: it reads nothing, and acts only for others, who each have theirs. So it asks what may be on some side, by two readings per contested grant, however many sides there are (spec/validity.md §5.3): a role, a stamp, and a delete that surely may or rests on the stamp's own grants.
