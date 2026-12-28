@@ -1,42 +1,43 @@
-//! The links and locators this node is redeeming (spec/links.md §2, §5), from which their things are in
+//! The links and locators this node is redeeming (spec/links.md §2, §5), from which their targets are in
 //! the sync set (spec/sync-set.md §4). In memory only: sync holds them durably and follows them again at
 //! a start.
 
+use osis_base::Tid;
 use osis_base::memo::{Feed, Stamped};
-use osis_base::{ActorKeyId, Tid};
 use osis_crypto::ActorSecret;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 #[derive(Clone, Default)]
 pub(crate) struct Followed {
-    /// Per thing followed, the links (by K) and locators (by target) it is followed for.
+    /// Per thing followed, whom it is redeemed as: the actor of each link to it, and that of each locator.
     by: Stamped<Tid, BTreeSet<Tid>>,
-    /// Per link, by K: its key actor and its target.
+    /// Per link, by its actor: its key and its target.
     links: BTreeMap<Tid, (Arc<ActorSecret>, Tid)>,
-    locators: BTreeSet<Tid>,
+    /// (Target, whom it is redeemed as).
+    locators: BTreeSet<(Tid, Tid)>,
 }
 
 impl Followed {
-    /// Whether `t` is followed: a link's K, its target or a locator's.
+    /// Whether `t` is followed: the target of a link or a locator.
     pub(crate) fn contains(&self, t: &Tid) -> bool {
         self.by.contains_key(t)
     }
-    /// The links `t` is followed for, by K.
-    pub(crate) fn links_of(&self, t: &Tid) -> impl Iterator<Item = &Tid> {
-        self.by.get(t).into_iter().flatten().filter(|k| self.links.contains_key(k))
+    /// Whom `t` is redeemed as.
+    pub(crate) fn redeemed_as(&self, t: &Tid) -> BTreeSet<Tid> {
+        self.by.get(t).cloned().unwrap_or_default()
+    }
+    /// Whether a link followed names `t`.
+    pub(crate) fn is_link_target(&self, t: &Tid) -> bool {
+        self.by.get(t).is_some_and(|s| s.iter().any(|l| self.links.get(l).is_some_and(|x| x.1 == *t)))
     }
     /// Whether a locator being redeemed names `t`.
     pub(crate) fn is_locator_target(&self, t: &Tid) -> bool {
-        self.contains(t) && self.locators.contains(t)
-    }
-    /// Every link followed, by K.
-    pub(crate) fn link_actors(&self) -> impl Iterator<Item = &Tid> {
-        self.by.keys().filter(|t| self.links.contains_key(t))
+        self.contains(t) && self.locators.iter().any(|x| x.0 == *t)
     }
     /// Every thing a link followed names.
-    pub(crate) fn link_things(&self) -> impl Iterator<Item = &Tid> {
-        self.by.keys().filter(|t| self.links_of(t).next().is_some())
+    pub(crate) fn link_targets(&self) -> impl Iterator<Item = &Tid> {
+        self.by.keys().filter(|t| self.is_link_target(t))
     }
     /// Everything followed.
     pub(crate) fn things(&self) -> impl Iterator<Item = &Tid> {
@@ -44,57 +45,47 @@ impl Followed {
     }
     /// Every locator's target.
     pub(crate) fn locator_targets(&self) -> impl Iterator<Item = &Tid> {
-        self.by.keys().filter(|t| self.locators.contains(t))
+        self.by.keys().filter(|t| self.is_locator_target(t))
     }
     /// The things followed from now on, each as it is.
     pub(crate) fn feed(&self) -> Feed<Tid> {
         self.by.feed()
     }
-    /// Key actor `l`, while a followed link is its.
-    pub(crate) fn key_actor(&self, l: &ActorKeyId) -> Option<&Arc<ActorSecret>> {
-        self.links.values().map(|x| &x.0).find(|a| a.id() == *l)
+    /// The key of link `l`, while it is followed.
+    pub(crate) fn key(&self, l: &Tid) -> Option<&Arc<ActorSecret>> {
+        self.links.get(l).map(|x| &x.0)
     }
 
-    /// Follows link `k` of key actor `l` to `target`. Gives the link it was before, if another.
-    pub(crate) fn link(&mut self, k: Tid, l: Arc<ActorSecret>, target: Tid) -> Option<(Arc<ActorSecret>, Tid)> {
-        let was = self.unlink(&k);
-        self.links.insert(k, (l, target));
-        self.add(k, k);
-        self.add(target, k);
+    /// Follows link `l` to `target`. Gives the target it had before, if another.
+    pub(crate) fn link(&mut self, l: Tid, key: Arc<ActorSecret>, target: Tid) -> Option<Tid> {
+        let was = self.unlink(&l).filter(|t| *t != target);
+        self.links.insert(l, (key, target));
+        self.settle(target);
         was
     }
-    /// Lets link `k` go.
-    pub(crate) fn unlink(&mut self, k: &Tid) -> Option<(Arc<ActorSecret>, Tid)> {
-        let was = self.links.remove(k)?;
-        if !self.locators.contains(k) {
-            self.take(k, k);
-        }
-        self.take(&was.1, k);
-        Some(was)
+    /// Lets link `l` go. Its target.
+    pub(crate) fn unlink(&mut self, l: &Tid) -> Option<Tid> {
+        let target = self.links.remove(l)?.1;
+        self.settle(target);
+        Some(target)
     }
-    pub(crate) fn locate(&mut self, target: Tid) {
-        self.locators.insert(target);
-        self.add(target, target);
+    pub(crate) fn locate(&mut self, target: Tid, by: Tid) {
+        self.locators.insert((target, by));
+        self.settle(target);
     }
+    /// Lets each locator of `target` go.
     pub(crate) fn unlocate(&mut self, target: &Tid) {
-        self.locators.remove(target);
-        if !self.links.contains_key(target) {
-            self.take(target, target);
-        }
+        self.locators.retain(|x| x.0 != *target);
+        self.settle(*target);
     }
 
-    fn add(&mut self, t: Tid, by: Tid) {
-        let mut s = self.by.get(&t).cloned().unwrap_or_default();
-        if s.insert(by) {
-            self.by.update_fed(t, |_| Some(s));
-        }
-    }
-    fn take(&mut self, t: &Tid, by: &Tid) {
-        let Some(mut s) = self.by.get(t).cloned() else { return };
-        s.remove(by);
-        match s.is_empty() {
-            true => drop(self.by.remove(t)),
-            false => drop(self.by.replace(*t, s)),
+    fn settle(&mut self, t: Tid) {
+        let links = self.links.iter().filter(|(_, x)| x.1 == t).map(|x| *x.0);
+        let by: BTreeSet<Tid> = links.chain(self.locators.iter().filter(|x| x.0 == t).map(|x| x.1)).collect();
+        if by.is_empty() {
+            self.by.remove(&t);
+        } else if self.by.get(&t) != Some(&by) {
+            self.by.update_fed(t, |_| Some(by));
         }
     }
 }

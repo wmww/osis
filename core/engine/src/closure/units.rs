@@ -35,15 +35,32 @@ impl State {
     }
 
     /// The actors `t` names.
-    pub(crate) fn reaches(&self, t: &Tid) -> BTreeSet<Tid> {
+    pub(crate) fn names(&self, t: &Tid) -> BTreeSet<Tid> {
+        let mut out = self.names_openly(t);
+        out.extend(self.actors_of(t));
+        out
+    }
+
+    /// Those named to whoever holds `t`'s role entries, one that does not read it too.
+    fn names_openly(&self, t: &Tid) -> BTreeSet<Tid> {
         let granted = self.perm().on(t).ever_granted(t);
-        granted.into_iter().chain(self.mint_admin(t)).chain(self.pending_gives(t).filter(|x| x.0 == *t).map(|x| x.1)).chain(self.actors_of(t)).filter(|m| m != t && !m.is_public()).collect()
+        let pending = self.ix.pend_on.get(t).into_iter().flatten().filter_map(|c| self.ix.pend_found.get(c));
+        let pending = pending.flat_map(|f| f.needs.iter().filter(|m| !f.on.contains(m))).copied();
+        granted.into_iter().chain(self.mint_admin(t)).chain(pending).filter(|m| m != t && !m.is_public()).collect()
     }
 
     /// Whether the sync set has the key unit of `m`: this node acts as it, holds or wants a thing that names it, or means to
     /// grant to it.
     pub(crate) fn syncs_keys(&self, m: &Tid) -> bool {
-        self.brings_units(m) && self.is_actor(m) || self.reached_by(m, &mut |x| self.brings_units(x))
+        *m == self.tid() || self.link_actors.contains_key(m) || self.named_by(m).next().is_some()
+    }
+
+    /// The things that name `m` and whose names are synced (`names` read from its other end).
+    fn named_by(&self, m: &Tid) -> impl Iterator<Item = Tid> {
+        let on = self.ix.held.named_on(*m).copied();
+        let pending = self.ix.pend_by.get(m).into_iter().flatten().filter_map(|c| self.ix.pend_found.get(c)).flat_map(|f| f.on.iter().copied());
+        let all: BTreeSet<Tid> = on.chain(pending).chain(self.things_of(m)).filter(|t| self.brings_units(t)).collect();
+        all.into_iter().filter(|t| self.names(t).contains(m))
     }
 
     /// Whether the key units of the actors `t` names are synced for it.
@@ -60,18 +77,18 @@ pub(crate) struct SyncRows {
     units: BTreeMap<Tid, Vec<(Unit, Holding)>>,
     pub(crate) held: Stamped<Unit, Holding>,
     ids: StampedSet<Unit>,
-    /// Per actor, the things judged here that reach it in one step.
+    /// Per actor, the things judged here that name it.
     on: Stamped<Tid, BTreeSet<Tid>>,
-    /// The things newly reached by strongs, held, redeemed, and kept for stores.
-    feeds: Option<[Feed<Tid>; 4]>,
+    /// The things newly reached by strongs, held, redeemed, kept for stores, and links' actors.
+    feeds: Option<[Feed<Tid>; 5]>,
 }
 
-/// A thing's units; while the units it reaches are synced, those it reaches.
+/// A thing's units; while the key units of the actors it names are synced, those it names.
 type Judged = (Vec<(Unit, Holding)>, Option<BTreeSet<Tid>>);
 
 impl Default for SyncRows {
     fn default() -> SyncRows {
-        SyncRows { things: Effects::new("sync: set rows"), units: BTreeMap::new(), held: Stamped::new("sync: held"), ids: StampedSet::default(), on: Stamped::new("sync: reached by"), feeds: None }
+        SyncRows { things: Effects::new("sync: set rows"), units: BTreeMap::new(), held: Stamped::new("sync: held"), ids: StampedSet::default(), on: Stamped::new("sync: named by"), feeds: None }
     }
 }
 
@@ -81,9 +98,9 @@ impl SyncRows {
         match &mut self.feeds {
             Some(fs) => fs.iter_mut().flat_map(|f| f.added()).for_each(|t| self.things.want(t)),
             None => {
-                self.feeds = Some([st.ix.closure.reached_feed(), st.ix.closure.things_feed(), st.followed.feed(), st.kept_at_readers.feed()]);
+                self.feeds = Some([st.ix.closure.reached_feed(), st.ix.closure.things_feed(), st.followed.feed(), st.kept_at_readers.feed(), st.link_actors.feed()]);
                 let wanted = st.ix.closure.wanted();
-                st.ix.closure.things().chain(st.ix.closure.left().keys()).chain(st.followed.things()).chain(&wanted).copied().for_each(|t| self.things.want(t));
+                st.ix.closure.things().chain(st.ix.closure.left().keys()).chain(st.followed.things()).chain(st.link_actors.keys()).chain(&wanted).copied().for_each(|t| self.things.want(t));
             }
         }
         loop {
@@ -95,7 +112,7 @@ impl SyncRows {
                 let judge = || {
                     let units = st.holdings(&t);
                     let brings = !units.is_empty() || st.brings_units(&t);
-                    (units, brings.then(|| st.reaches(&t)))
+                    (units, brings.then(|| st.names(&t)))
                 };
                 let Some((was, (units, on))) = self.things.settle(&t, judge) else { continue };
                 if on.is_none() {
@@ -134,7 +151,7 @@ impl SyncRows {
 }
 
 /// What a kept unit read here covers: each thing of its scope (true), whose commits it carries whole, and each actor they name
-/// (false), whose key unit it carries sealed (spec/sync-judgement.md §2 Inside a kept unit).
+/// (false), those its own thing names openly aside, whose key unit it carries sealed (spec/sync-judgement.md §2 Inside a kept unit).
 pub(crate) type Covers = Arc<BTreeMap<Tid, bool>>;
 
 /// `Covers` of every kept unit read here, and the other way, followed per unit: one whose scope or names
@@ -206,7 +223,8 @@ impl Engine {
         let scope = self.scope(u)?;
         let st = &self.core.st;
         let mut out: BTreeMap<Tid, bool> = scope.iter().map(|x| (*x, true)).collect();
-        for x in scope.iter().flat_map(|x| st.reaches(x)) {
+        let open = st.names_openly(&u.tid);
+        for x in scope.iter().flat_map(|x| st.names(x)).filter(|x| !open.contains(x)) {
             out.entry(x).or_insert(false);
         }
         Ok(Arc::new(out))
@@ -254,15 +272,15 @@ impl Engine {
         [self.core.ix.closure.reached_feed(), self.core.followed.feed()]
     }
 
-    /// The things held, wanted or synced here that reach actor `m` in one step.
-    pub fn reached_through(&mut self, m: &Tid) -> Result<BTreeSet<Tid>> {
+    /// The things held, wanted or synced here that name actor `m`.
+    pub fn naming(&mut self, m: &Tid) -> Result<BTreeSet<Tid>> {
         self.follow_units();
         Ok(self.core.closure.sync_rows.on.get(m).cloned().unwrap_or_default())
     }
 
     /// The key units of the actors `t` names.
     pub fn keys_of(&self, t: &Tid) -> Vec<Unit> {
-        self.judged(|st| st.reaches(t).into_iter().map(Unit::keys).collect())
+        self.judged(|st| st.names(t).into_iter().map(Unit::keys).collect())
     }
 
     /// Whether this node syncs the key unit of `m`.

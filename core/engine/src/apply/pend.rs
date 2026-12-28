@@ -13,7 +13,7 @@ use osis_base::{CommitId, CreationRecord, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// Asked for by every change of `Indexes::pend_found`, `Indexes::awaits` and `Indexes::pend_by` (`maps::Sole`).
+/// Asked for by every change of `Indexes::pend_found`, `Indexes::awaits`, `Indexes::pend_by` and `Indexes::pend_on` (`maps::Sole`).
 pub struct Finding(());
 
 /// The table's place in the fixed order (`memo::Verdicts`).
@@ -73,8 +73,8 @@ pub struct Found {
     pub awaits: Vec<Await>,
     /// The things it writes on.
     pub on: Vec<Tid>,
-    /// The things it needs held while it pends (`retention::needed`): its author and purge author, as a held
-    /// commit's, and the thing whose record or chain it awaits first.
+    /// The things it needs held while it pends (`retention::needed`): its author, as a held commit's, and the actor or thing whose
+    /// record or keys it awaits first.
     pub needs: BTreeSet<Tid>,
 }
 
@@ -248,6 +248,14 @@ pub(crate) fn found(tx: &mut Tx<'_>, id: &CommitId) {
     }
     for t in needs.difference(&needed) {
         tx.core.ix.pend_by.own(Finding(())).insert(*t, *id);
+    }
+    let on = |f: Option<&Found>| f.iter().flat_map(|f| f.on.iter().copied()).collect::<BTreeSet<Tid>>();
+    let (was_on, is_on) = (on(old.as_deref()), on(now.as_ref()));
+    for t in was_on.difference(&is_on) {
+        tx.core.ix.pend_on.own(Finding(())).remove(t, id);
+    }
+    for t in is_on.difference(&was_on) {
+        tx.core.ix.pend_on.own(Finding(())).insert(*t, *id);
     }
     for w in was.difference(&is) {
         tx.core.ix.awaits.own(Finding(())).remove(w, id);

@@ -31,7 +31,7 @@ impl PieceLink {
 
     /// Its blob's key in the clear, where it goes under `u` with a role entry (spec/sync-store.md §2 Wraps).
     pub fn open_wrap(&self, u: &Unit) -> Option<Wrap> {
-        let open = self.role.is_some_and(|t| u.kind == UnitKind::Permissions || t == u.tid);
+        let open = self.role.is_some_and(|t| u.kind == UnitKind::Keys || t == u.tid);
         open.then(|| Wrap::Open(osis_crypto::open_wrap(&Secret32::from_bytes(self.link.key), 0)))
     }
 

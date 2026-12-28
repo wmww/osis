@@ -5,7 +5,7 @@
 //! are (unit, commit) pairs with a feed of those that come and go (`Engine::own_feed`), so a
 //! reader follows one more own commit as one pair, never the unit's set handed over whole.
 
-use crate::sync::{Unit, UnitKind};
+use crate::sync::Unit;
 use crate::Engine;
 use crate::error::Result;
 use osis_base::memo::{Effects, Feed, Quiet, Removals, StampedSet, Unrecorded};
@@ -13,13 +13,8 @@ use osis_base::{CommitId, Tid};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// What decides a unit's candidates: the things whose commits it carries whole, and the authors this node
-/// writes as.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Scope {
-    members: BTreeSet<Tid>,
-    authors: BTreeSet<Tid>,
-}
+/// What decides a unit's candidates: the things whose commits it carries whole.
+type Scope = BTreeSet<Tid>;
 
 /// Cursors over the (unit, own commit) pairs that come (`Feed`) and go (`Removals`).
 pub type OwnFeed = (Feed<(Unit, CommitId)>, Removals<(Unit, CommitId)>);
@@ -87,16 +82,12 @@ impl OwnCommits {
 }
 
 impl Engine {
-
-    /// `s`'s scope, the authors this node itself and the links it redeems (spec/links.md §2 Redeem). None where
-    /// `s` is not held, or is a permissions unit: what a node made is held elsewhere by its thing's own units.
+    /// `s`'s scope. None where `s` is not held.
     fn own_scope(&mut self, s: &Unit) -> Result<Option<Scope>> {
-        if s.kind == UnitKind::Permissions || self.sync_held(s)?.is_none() {
+        if self.sync_held(s)?.is_none() {
             return Ok(None);
         }
-        let members = self.things_of(s)?.iter().filter(|x| *x.1).map(|x| *x.0).collect();
-        let authors = std::iter::once(self.core.tid()).chain(self.core.followed.link_actors().copied()).collect();
-        Ok(Some(Scope { members, authors }))
+        Ok(Some(self.things_of(s)?.iter().filter(|x| *x.1).map(|x| *x.0).collect()))
     }
 
     /// Whether `c` is an own commit with an entry under `s` (spec/sync-status.md §2): written here, or a
@@ -123,8 +114,7 @@ impl Engine {
     }
 
     fn follow_own_in(&mut self, o: &mut OwnCommits) -> Result<()> {
-        // scopes: a unit finds its candidates on the things new in its scope, written as other
-        // authors on them all
+        // scopes: a unit finds its candidates on the things new in its scope
         for s in o.scope.due() {
             let Some((_, now)) = o.scope.try_settle(&s, || self.own_scope(&s))? else { continue };
             let Some(now) = now else {
@@ -134,8 +124,8 @@ impl Engine {
             };
             let was = o.candidates.get(&s).and_then(|x| x.0.clone());
             let mut found: Vec<CommitId> = Vec::new();
-            for x in now.members.iter().filter(|x| !was.as_ref().is_some_and(|w| w.authors == now.authors && w.members.contains(*x))) {
-                found.extend(self.core.on_thing(x).filter(|c| self.core.ix.commits.get(c).is_some_and(|m| now.authors.contains(&m.view.author))));
+            for x in now.iter().filter(|x| !was.as_ref().is_some_and(|w| w.contains(*x))) {
+                found.extend(self.core.on_thing(x).filter(|c| self.core.ix.commits.get(c).is_some_and(|m| m.origin == crate::events::Origin::Local)));
             }
             if was.is_none() {
                 found.extend(self.core.ix.held_wait.iter().copied());

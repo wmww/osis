@@ -418,6 +418,8 @@ pub struct Indexes {
     /// purge author where it differs, from the header), as a held commit's, and the thing whose record
     /// or chain it awaits (`apply::pend::Found::needs`).
     pub pend_by: Sole<crate::apply::pend::Finding, JSetMap<Tid, CommitId>> = apart,
+    /// The pending commits by each thing they write on (`pend::Found::on`).
+    pub pend_on: Sole<crate::apply::pend::Finding, JSetMap<Tid, CommitId>> = apart,
     pub void: Facts<crate::apply::atomic::Void>,
     /// The links dropped bodies freed.
     pub freed: crate::retention::freed::FreedLinks,

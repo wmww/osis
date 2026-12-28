@@ -123,8 +123,8 @@ impl Engine {
         }
         // what judges others is required whatever covers its commit, and none of it drops but as spent
         if b.judges() || id.header {
-            // what a permissions unit left out of one of the thing's own
-            if u.kind != crate::sync::UnitKind::Permissions && h.kind.is_role() && b.form == Form::Role {
+            // what one shown it lacks (`Engine::shown`)
+            if h.kind.is_role() && b.form == Form::Role {
                 let all: Vec<usize> = (0..h.aspects.len()).collect();
                 f.missing = self.lacks(c, &all)?;
                 // a node met later may have it, and nothing waits for it: asked of each source, on every
@@ -464,10 +464,10 @@ impl Engine {
                 if !row.sealed.contains(&d) {
                     opened.insert(d);
                     if s.ais.iter().any(|ai| want.contains(ai)) {
-                        let of = self.core.ix.commits.get(c).and_then(|m| Some((m.view.aspects.get(*s.ais.first()?)?.tid, env.header.is_split())));
-                        let key = of.and_then(|(t, split)| Some((split, self.judged(|st| st.read_key(&t, &s.under?))?)));
-                        if let Some((split, k)) = key && let Ok(Some((got, _))) = s.open(c, split, k.secret()) {
-                            parts.extend(got.parts.into_iter().filter(|p| want.contains(&p.ai)).map(|p| (p.ai, p)));
+                        let of = self.core.ix.commits.get(c).and_then(|m| Some(m.view.aspects.get(*s.ais.first()?)?.tid));
+                        let key = of.and_then(|t| self.judged(|st| st.read_key(&t, &s.under?)));
+                        if let Some(k) = key && let Ok(Some((got, _))) = s.open(c, k.secret()) {
+                            parts.extend(got.into_iter().filter(|p| want.contains(&p.ai)).map(|p| (p.ai, p)));
                         }
                     }
                 }

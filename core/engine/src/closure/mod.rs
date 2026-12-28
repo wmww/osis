@@ -356,7 +356,7 @@ impl crate::engine::State {
     /// Whether `t`'s keys open `x` (spec/sync-set.md §2 Readable closure): `t`'s effective role on `x`
     /// is read or above, the public's counting.
     pub(crate) fn keys_open(&self, t: &Tid, x: &Tid) -> bool {
-        let reads = |a: Tid| self.role_now(a, x) >= Some(Role::Read);
+        let reads = |a: Tid| self.role_now(&a, x) >= Some(Role::Read);
         self.created(x).is_some() && (t == x || reads(*t) || reads(Tid::PUBLIC))
     }
 
@@ -391,7 +391,7 @@ fn strongs_of(tx: &mut Tx<'_>, x: &Tid) -> Result<BTreeSet<Tid>> {
     let mut out: BTreeSet<Tid> = crate::engine::refs::from(&mut tx.txn, x)?.into_iter().filter(|r| crate::engine::refs::holds_target(r.kind, &r.ak)).map(|r| r.target).collect();
     out.extend(crate::engine::refs::kept::from(tx, x)?.into_iter().filter(|r| r.1 == RefKind::Strong).map(|r| r.0));
     if tx.core.tid() == *x {
-        out.extend(tx.core.followed.link_things().copied());
+        out.extend(tx.core.followed.link_targets().copied());
     }
     out.remove(x);
     Ok(out)
@@ -404,7 +404,7 @@ fn writes_strong(tx: &mut Tx<'_>, x: &Tid, y: &Tid) -> Result<bool> {
 
 /// Whether the walk goes from `x` to `y`: by a strong, or the follow of a link being redeemed.
 fn strong_to(tx: &mut Tx<'_>, x: &Tid, y: &Tid) -> Result<bool> {
-    Ok(x != y && tx.core.tid() == *x && tx.core.followed.links_of(y).next().is_some() || writes_strong(tx, x, y)?)
+    Ok(x != y && tx.core.tid() == *x && tx.core.followed.is_link_target(y) || writes_strong(tx, x, y)?)
 }
 
 /// Brings the node closure up to date with what moved since the last settle (module doc): at each
@@ -670,8 +670,8 @@ impl Engine {
         match u.kind {
             crate::sync::UnitKind::Thing => Ok(Arc::new(BTreeSet::from([u.tid]))),
             crate::sync::UnitKind::Kept => self.sync_unit(&u.tid),
-            // a permissions unit holds no body
-            crate::sync::UnitKind::Permissions => Ok(Arc::default()),
+            // a key unit holds no body
+            crate::sync::UnitKind::Keys => Ok(Arc::default()),
         }
     }
 

@@ -2,8 +2,8 @@
 //! spec/sync-store.md §2 Wraps; spec/keys.md §10).
 //!
 //! - `State::carried`: the entries of a commit under a unit, a function of what is held: content bodies, one
-//!   per time their deltas end; a role commit whole under its own thing's units, and as a copy without its sealed
-//!   keys under its actor's permissions unit and a kept unit whose scope reaches that actor.
+//!   per time their deltas end; a role commit whole under its own thing's units and the kept units with it in
+//!   scope, a succession under its actor's key unit and the kept units with a thing in scope that names that actor.
 //! - `Engine::seal_entry`: such an entry as a fresh blob with its wrap. Content goes under each thing's newest
 //!   current key and only where this node may encrypt by it; a section that may not be made goes as it came
 //!   in a held blob, or not at all.
@@ -165,16 +165,16 @@ impl State {
             let Some(t) = m.view.aspects.first().map(|a| a.tid) else { return Vec::new() };
             let whole = || (0..m.parts()).filter(|ai| m.holds(*ai)).collect();
             let base: Option<(PartSet, Form)> = match (u.kind, things.get(&t)) {
-                (UnitKind::Permissions, _) => (t == u.tid).then(|| self.permissions_parts(&t, c)).flatten().map(|p| (p, Form::Role)),
+                (UnitKind::Keys, _) => (t == u.tid && self.ix.held.succession(c).is_some()).then(|| (whole(), Form::Role)),
                 _ if t == u.tid => Some((whole(), Form::Role)),
                 // a thing of the scope: whole, as its seals are how the unit's readers open it
                 (UnitKind::Kept, Some(true)) => Some((whole(), Form::Certificate)),
-                (UnitKind::Kept, Some(false)) => self.permissions_parts(&t, c).map(|p| (p, Form::Certificate)),
+                (UnitKind::Kept, Some(false)) => self.ix.held.succession(c).map(|_| (whole(), Form::Certificate)),
                 _ => None,
             };
             return base.map(|(parts, form)| entry(None, parts, form)).into_iter().collect();
         }
-        if u.kind == UnitKind::Permissions {
+        if u.kind == UnitKind::Keys {
             return Vec::new();
         }
         let mut out = Vec::new();
@@ -235,7 +235,7 @@ impl Engine {
     pub(crate) fn bodies_as(&mut self, u: &Unit, h: Holding, c: &CommitId) -> Result<Bodies> {
         let things = self.things_of(u)?;
         let mut out = self.judged(|st| st.carried(u, h, &things, c));
-        let m = self.core.ix.commits.get(c).filter(|m| h == Holding::Read && u.kind != UnitKind::Permissions && !m.view.kind.is_role());
+        let m = self.core.ix.commits.get(c).filter(|m| h == Holding::Read && u.kind != UnitKind::Keys && !m.view.kind.is_role());
         // a body all of whose parts dropped is an entry still, for what holds it to go by, and stays nowhere
         let stays = |m: &crate::engine::Meta, e: &Entry| e.form == Form::Header || e.ends.is_none() && e.parts.iter().any(|ai| !m.is_dropped(*ai));
         if m.is_some_and(|m| !out.iter().any(|e| stays(m, e)) && crate::retention::lasting(&self.core, m, &|t| things.get(t) == Some(&true))) {
@@ -248,19 +248,18 @@ impl Engine {
     pub(crate) fn things_of(&mut self, u: &Unit) -> Result<Arc<BTreeMap<Tid, bool>>> {
         match u.kind {
             UnitKind::Kept => self.covers(u),
-            UnitKind::Thing | UnitKind::Permissions => Ok(Arc::new(BTreeMap::from([(u.tid, true)]))),
+            UnitKind::Thing | UnitKind::Keys => Ok(Arc::new(BTreeMap::from([(u.tid, true)]))),
         }
     }
 
     /// The creation records `u` carries beside its commits: in the clear its own thing's, and, of a kept unit, sealed,
-    /// those of the other things its certificates are on. Those of the actors its paths go through come by their
-    /// permissions units.
+    /// those of the other things and actors its certificates are on.
     pub fn unit_records(&mut self, u: &Unit) -> Result<(Vec<CreationRecord>, Vec<CreationRecord>)> {
         let things = self.things_of(u)?;
         Ok(self.judged(|st| {
             let sealed = things.keys().filter(|t| **t != u.tid).filter_map(|t| st.created(t).cloned()).collect();
-            // a thing that never was an actor has no permissions unit
-            let own = st.created(&u.tid).filter(|_| u.kind != UnitKind::Permissions || st.was_actor(&u.tid));
+            // what is no actor has no key unit
+            let own = st.created(&u.tid).filter(|r| u.kind != UnitKind::Keys || r.keys().is_some());
             (own.cloned().into_iter().collect(), sealed)
         }))
     }
@@ -315,9 +314,9 @@ impl Engine {
         } else if shared {
             let thing = |ai: usize| h.aspects.get(ai).map(|a| a.tid);
             let st = &self.core.st;
-            osis_commit::seal_commit_keyed(&blob, &h, thing, |t, ais| st.sealing_key(&c, ais, t.as_ref()?), held, rng)?
+            osis_commit::seal_commit_keyed(&blob, thing, |t, ais| st.sealing_key(&c, ais, t.as_ref()?), held, rng)?
         } else {
-            osis_commit::seal_commit_keyed(&blob, &h, |_| (), |(), _| Some((key.secret().clone(), None)), &[], rng)?
+            osis_commit::seal_commit_keyed(&blob, |_| (), |(), _| Some((key.secret().clone(), None)), &[], rng)?
         };
         let ais: BTreeSet<usize> = env.ais().into_iter().collect();
         if !e.parts.is_subset(&ais) {
@@ -430,8 +429,8 @@ impl Engine {
         if h.ephemeral == Some(osis_commit::EphClass::Relay) {
             return Ok(Opened::Relayed(self.ingest_relay_blob(opened.commit)?));
         }
-        // one rule for every node holding a permissions unit, one that reads the actor and a blind store alike
-        if u.kind == UnitKind::Permissions && !crate::apply::validity::readable(&h, &env.id(), &opened.commit) {
+        // one rule for every node holding a key unit
+        if u.kind == UnitKind::Keys && !crate::apply::validity::readable(&h, &env.id(), &opened.commit) {
             return Ok(Opened::Commit(env.id(), Ingested::Refused(env.id(), BTreeSet::new())));
         }
         self.note_opened(&h, &under);
@@ -485,13 +484,13 @@ impl Engine {
     /// Whether entry `id` under `u` is one every node holding `u` opens (spec/sync-store.md §2 Wraps), whatever
     /// `u` carries now.
     pub fn role_entry(&self, u: &Unit, id: &BodyId) -> bool {
-        self.core.ix.commits.get(&id.commit).is_some_and(|m| m.view.kind.is_role() && (u.kind == UnitKind::Permissions || m.view.aspects.first().is_some_and(|a| a.tid == u.tid)))
+        self.core.ix.commits.get(&id.commit).is_some_and(|m| m.view.kind.is_role() && (u.kind == UnitKind::Keys || m.view.aspects.first().is_some_and(|a| a.tid == u.tid)))
     }
 
     /// The units held here whose scope has `t`.
     pub fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Unit>> {
         self.follow_kept()?;
-        let own = self.core.st.holdings(t).into_iter().map(|x| x.0).filter(|u| u.kind != UnitKind::Permissions);
+        let own = self.core.st.holdings(t).into_iter().map(|x| x.0).filter(|u| u.kind != UnitKind::Keys);
         let over = self.kept_over(t).into_iter().filter(|x| x.1).map(|x| x.0);
         Ok(own.chain(over).collect())
     }
@@ -521,7 +520,7 @@ impl Engine {
         // without them it would be refused once its lists come
         let held = match env.header.kind.is_role() {
             true => env.open(|s| s.under.is_none().then(|| key.clone()))?.commit,
-            false => CommitBlob { header: env.header, sigs: env.sigs, parts: Vec::new(), keys: BTreeMap::new() },
+            false => CommitBlob { header: env.header, sigs: env.sigs, parts: Vec::new() },
         };
         let took = self.take_opened(&held)?;
         // a blob of a commit refused is as never received
@@ -541,7 +540,7 @@ impl Engine {
             let things: BTreeSet<Tid> = h.things().into_iter().filter(|t| self.core.ix.closure.reads_now(t)).collect();
             let st = &self.core.st;
             let key = |t: &Tid| st.write_key(t).filter(|_| st.may_encrypt(t)).map(|(id, k)| (k.secret().clone(), Some(id)));
-            let env = osis_commit::seal_commit(&c.blob, h, |ai| h.aspects.get(ai).map(|a| a.tid), |t, _| key(t.as_ref()?), &[], rng)?;
+            let env = osis_commit::seal_commit(&c.blob, |ai| h.aspects.get(ai).map(|a| a.tid), |t, _| key(t.as_ref()?), &[], rng)?;
             let prefix = osis_blob::Prefix::new(osis_blob::Prefix::random_salt(rng), osis_commit::blob_end(h, &env.ais())?.map(Time))?.with_class(osis_blob::Class::of_marker(h.ephemeral));
             let (blob_key, bytes) = osis_blob::frame(&prefix, &env.encode(), rng)?;
             let (id, order) = (osis_blob::blob_id(&bytes), super::fetch_order(h));

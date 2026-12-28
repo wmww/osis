@@ -17,7 +17,7 @@ use crate::Mutation;
 use crate::engine::{Core, Engine, Tx};
 use crate::error::{Error, Result};
 use osis_base::memo::{Cutoff, Memo};
-use osis_base::{Tid, Ak, CommitId, ActorKeyId, Role, Time};
+use osis_base::{Tid, Ak, CommitId, Role, Time};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_crypto::{ActorSecret, Secret32};
 use osis_schema::Codec;
@@ -30,9 +30,9 @@ crate::engine::declare::derived! {
 pub(crate) struct Kept {
     /// `Engine::held_links`.
     links: Memo<(), Arc<Vec<HeldLink>>> = "held links",
-    /// Link key actors held by `Engine::hold_link` until `drop_link` (making a link, a redeem, bearer
+    /// The keys of links' actors held by `Engine::hold_link` until `drop_link` (making a link, a redeem, bearer
     /// use).
-    held: BTreeMap<ActorKeyId, Arc<ActorSecret>>,
+    held: BTreeMap<Tid, Arc<ActorSecret>>,
     /// This node's own role on a thing now, a row while what is owed there reads it
     /// (`flows::vouches::Owed`): a role change on the thing that leaves it as it was moves no
     /// reader.
@@ -44,7 +44,7 @@ pub(crate) struct Kept {
 }
 
 impl Kept {
-    /// What a reload keeps: the link key actors held.
+    /// What a reload keeps: the link actors' keys held.
     pub(crate) fn carry(&mut self, was: &mut Kept) {
         self.held = std::mem::take(&mut was.held);
     }
@@ -77,7 +77,6 @@ pub(crate) fn ak(s: &str) -> Result<Ak> {
 /// into a held entry. The reset of the actor's current entry is the caller's
 /// (`grants::reset_current`, spec/permissions.md §2.1).
 pub(crate) fn put_grant(m: &mut Mutation, target: Tid, actor: Tid, e: &ct::Grant) -> Result<()> {
-    let actor = actor.into();
     let path = vec![PathSeg::Key(crate::apply::validity::entry_key(&actor))];
     m.op(target, &ct::ROLES, PathOp { path, op: Op::Put(e.to_value()) })?;
     Ok(())
@@ -113,50 +112,49 @@ pub(crate) fn pull_anew(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
 }
 
 impl Engine {
-    /// Holds the key actor of a link's seed until `drop_link`: the node acts by it (`Mutation::sign_as`)
+    /// Holds the key of the actor of a link's seed until `drop_link`: the node acts as it (`Mutation::author`)
     /// and opens what is sealed to it.
-    pub fn hold_link(&mut self, seed: &Secret32) -> Result<ActorKeyId> {
-        let a = Arc::new(ActorSecret::from_seed(seed));
-        let l = a.id();
-        self.core.flows.held.insert(l, a);
+    pub fn hold_link(&mut self, seed: &Secret32) -> Result<Tid> {
+        let (a, record) = osis_blob::ShareLink::actor(seed);
+        let l = record.tid();
+        self.core.flows.held.insert(l, Arc::new(a));
         self.settle_actor(&l)?;
+        self.learn_records(vec![record])?;
         Ok(l)
     }
 
-    /// Lets go of a link's key actor held by `hold_link`; a followed link naming it still holds it.
-    pub fn drop_link(&mut self, l: &ActorKeyId) -> Result<()> {
+    /// Lets go of a link's actor held by `hold_link`; a followed link still holds it.
+    pub fn drop_link(&mut self, l: &Tid) -> Result<()> {
         self.core.flows.held.remove(l);
         self.settle_actor(l)
     }
 
-    /// Follows a link being redeemed (spec/sync-set.md §4, spec/links.md §2): holds its key actor, and K
-    /// and the target as strongs of the node root would, until `unfollow_link`.
-    pub fn follow_link(&mut self, link: &osis_blob::ShareLink) -> Result<ActorKeyId> {
-        let a = Arc::new(ActorSecret::from_seed(&link.seed));
-        let l = a.id();
-        let was = self.core.followed.link(link.k, a, link.target);
-        if let Some((o, _)) = &was {
-            self.settle_actor(&o.id())?;
-        }
+    /// Follows a link being redeemed (spec/sync-set.md §4, spec/links.md §2): holds its actor's key, and the target as a
+    /// strong of the node root would, until `unfollow_link`. The link's actor.
+    pub fn follow_link(&mut self, link: &osis_blob::ShareLink) -> Result<Tid> {
+        let (a, record) = osis_blob::ShareLink::actor(&link.seed);
+        let l = record.tid();
+        let was = self.core.followed.link(l, Arc::new(a), link.target);
         self.settle_actor(&l)?;
-        self.refollow([link.k, link.target].into_iter().chain(was.map(|w| w.1)))?;
+        self.learn_records(vec![record])?;
+        self.refollow([link.target].into_iter().chain(was))?;
         Ok(l)
     }
 
-    /// Follows a locator being redeemed (spec/links.md §5): wants its target until `unfollow_locator`.
-    pub fn follow_locator(&mut self, link: &osis_blob::Locator) -> Result<()> {
-        self.core.followed.locate(link.target);
+    /// Follows a locator being redeemed as `by` (spec/links.md §5): wants its target until `unfollow_locator`.
+    pub fn follow_locator(&mut self, link: &osis_blob::Locator, by: Tid) -> Result<()> {
+        self.core.followed.locate(link.target, by);
         self.refollow([link.target].into_iter())
     }
 
-    /// Stops following link K: its key actor goes with the last link of it.
-    pub fn unfollow_link(&mut self, k: &Tid) -> Result<()> {
-        let Some((a, target)) = self.core.followed.unlink(k) else { return Ok(()) };
-        self.settle_actor(&a.id())?;
-        self.refollow([*k, target].into_iter())
+    /// Stops following the link of actor `l`.
+    pub fn unfollow_link(&mut self, l: &Tid) -> Result<()> {
+        let Some(target) = self.core.followed.unlink(l) else { return Ok(()) };
+        self.settle_actor(l)?;
+        self.refollow([target].into_iter())
     }
 
-    /// Stops following the locator of `target`.
+    /// Stops following the locators of `target`.
     pub fn unfollow_locator(&mut self, target: &Tid) -> Result<()> {
         self.core.followed.unlocate(target);
         self.refollow([*target].into_iter())
@@ -174,12 +172,12 @@ impl Engine {
         })
     }
 
-    /// Holds key actor `l` exactly while `hold_link` or a followed link names it; what is sealed to it
+    /// Holds the key of link's actor `l` exactly while `hold_link` or a followed link names it; what is sealed to it
     /// opens at the transaction's end.
-    fn settle_actor(&mut self, l: &ActorKeyId) -> Result<()> {
-        let want = self.core.flows.held.get(l).or_else(|| self.core.followed.key_actor(l)).cloned();
+    fn settle_actor(&mut self, l: &Tid) -> Result<()> {
+        let want = self.core.flows.held.get(l).or_else(|| self.core.followed.key(l)).cloned();
         match want {
-            Some(a) if !self.core.link_actors.contains_key(l) => drop(self.core.link_actors.replace(*l, a)),
+            Some(a) if !self.core.link_actors.contains_key(l) => self.core.link_actors.update_fed(*l, |_| Some(a)),
             None if self.core.link_actors.contains_key(l) => drop(self.core.link_actors.remove(l)),
             _ => return Ok(()),
         }
