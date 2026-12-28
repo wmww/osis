@@ -41,6 +41,7 @@ A bound on hostile input. One commit's path costs every reader a point query per
 
 ## Rejected
 - **Reading a hop as direct or descent by the direct grants held** (no mark): any admin of T, by granting the ancestor a lesser direct role, would turn its earlier writes by descent into writes through that grant.
-- **Listing every thing on a path** (no descent): 16 B per nesting level on every commit. **Always sealing a commit of several things**: 117 B a thing on every one.
+- **Listing every thing on a path** (no descent): in a split commit an entry's size class would show readers of the other things how deep a thing sits (issues/spec-rewrite.md, 49).
+- **Always sealing a commit of several things**: 117 B a thing on every one.
 - **A salted hash per thing, each path in its sections**: in a section it is missing exactly where header readers need it.
 - **A purge author per thing**: names an actor on another thing's path.
