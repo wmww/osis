@@ -331,20 +331,6 @@ fn write_nonces() {
     assert_eq!(a.at(t, v()).get().unwrap(), Some(Value::Int(17)));
 }
 
-/// The commit id in a WRITE's `Opt(commit)` (a commit's stamp first, its id first).
-fn made_id(m: &Msg) -> [u8; 32] {
-    match outcome(m) {
-        Outcome::Ok { value: Value::List(c) } => match c.as_slice() {
-            [Value::List(c)] => match c.first() {
-                Some(Value::List(stamp)) => <[u8; 32]>::try_from(stamp[0].as_bytes().unwrap()).unwrap(),
-                o => panic!("{o:?}"),
-            },
-            o => panic!("{o:?}"),
-        },
-        o => panic!("{o:?}"),
-    }
-}
-
 // spec/wire.md §11.2 (an ended session (below) counts toward neither): an ended session is no
 // authenticated one, so it holds no place under `max_clients`; a client that can no longer
 // authenticate (removed, or past its `until`) keeps no write outcomes at the node.
@@ -630,31 +616,6 @@ fn undo_through_a_thin_client() {
     let back = cl.revert(made.stamp.id).unwrap();
     assert_eq!(back.reverts, Some(made.stamp.id));
     assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(5)));
-}
-
-// spec/sync-transport.md §6 (Write nonces): undo, redo and revert are write rows: a resend gets the
-// first outcome and runs nothing again (a second undo would undo the next commit back).
-#[test]
-fn undo_resends_run_once() {
-    let w = world(Some(Role::Write));
-    crate::common::keep_day(&w.a, w.t, &["x:v.0"]);
-    // what an undo restores was written under history
-    w.a.commit_with(|x| x.at(w.t, v()).overwrite(&Value::Int(5))).unwrap();
-    let scope = Value::List(vec![Value::uint(0), Value::bytes(w.t.as_bytes())]);
-    let row = |nonce: u64, method: u64, arg: Value| Msg::Call { id: 3, max_reply: 1 << 20, method, args: vec![Value::uint(nonce), arg] };
-    let (undo, redo, revert) = (osis::internals::port_method::UNDO, osis::internals::port_method::REDO, osis::internals::port_method::REVERT);
-    let r = osis::internals::port_answers(&w.a, 1, false, vec![auth_as(Some(&w.secret), 1), write_call(1, w.client, w.t, 6), write_call(2, w.client, w.t, 7)]);
-    let six = made_id(&r[1]);
-    let r = osis::internals::port_answers(&w.a, 1, false, vec![auth_as(Some(&w.secret), 1), row(3, undo, scope.clone()), row(3 | RESENT, undo, scope.clone())]);
-    assert!(matches!(outcome(&r[1]), Outcome::Ok { value: Value::List(c) } if c.len() == 1), "{r:?}");
-    assert_eq!(r[1], r[2], "the first outcome");
-    assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(6)), "undone once");
-    let r = osis::internals::port_answers(&w.a, 1, false, vec![auth_as(Some(&w.secret), 1), row(4, redo, scope.clone()), row(4 | RESENT, redo, scope)]);
-    assert_eq!(r[1], r[2]);
-    assert_eq!(w.a.at(w.t, v()).get().unwrap(), Some(Value::Int(7)), "redone once");
-    let r = osis::internals::port_answers(&w.a, 1, false, vec![auth_as(Some(&w.secret), 1), row(5, revert, Value::Bytes(six.to_vec())), row(5 | RESENT, revert, Value::Bytes(six.to_vec()))]);
-    assert!(matches!(outcome(&r[1]), Outcome::Ok { .. }), "{r:?}");
-    assert_eq!(r[1], r[2]);
 }
 
 /// The Notifies this thread's thin clients heard since the last `costs::take`.

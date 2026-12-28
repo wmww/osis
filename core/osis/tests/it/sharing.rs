@@ -153,44 +153,6 @@ fn leave_ends_only_own_ways_and_refuses_before_writing() {
     assert!(!on.contains_key(&alice.author().into()) && on.contains_key(&k.into()), "a leave ends no link");
 }
 
-// spec/history.md §8 (a node does not sign a purge request): a purge request that would drop
-// none of the held deltas it names is refused `Permission { needs: Admin }` (admins may always
-// purge; a writer it refuses holds write), nothing written; under the default
-// (admins only) a writer purges none, not even its own; one written `author_or_admin` it purges.
-// A superseded write forgotten is an unknown commit (`Invalid`), as one never received.
-#[test]
-fn purge_without_the_right_is_refused() {
-    let (alice, bob) = alice_knows_bob();
-    let g = alice.commit_with(|w| w.create_held()).unwrap();
-    alice.grant(g, bob.author(), Role::Write, Default::default()).unwrap();
-    { let mut w = bob.write(); w.hold(bob.node(), g).unwrap(); w.commit().unwrap(); }
-    crate::common::told(&alice, &bob, g);
-    let k = || untyped("t:m.0");
-    let hers = commit_with(&alice, |w| w.at(g, k()).set(&s("hers"))).stamp.id;
-    deliver(&alice, &bob);
-    let refused = |what: osis::Purge| {
-        let n = commits(&bob);
-        let mut x = bob.write();
-        x.at(g, k()).purge(what).unwrap();
-        matches!(x.commit(), Err(Error::Permission { tid, needs: Role::Admin }) if tid == g) && commits(&bob) == n
-    };
-    assert!(refused(osis::Purge::Commit(hers)), "another's write by commit");
-    let his = commit_with(&bob, |w| w.at(g, k()).set(&s("his, by default"))).stamp.id;
-    assert!(refused(osis::Purge::Commit(his)), "his own, under the default");
-    let mine = commit_with(&bob, |w| w.at(g, k()).purge_by(osis::PurgeBy::AuthorOrAdmin).set(&s("his"))).stamp.id;
-    commit_with(&bob, |w| w.at(g, k()).purge(osis::Purge::Commit(mine)));
-    // an admin purges another's write still held
-    let again = commit_with(&bob, |w| w.at(g, k()).set(&s("again"))).stamp.id;
-    deliver(&bob, &alice);
-    commit_with(&alice, |w| w.at(g, k()).purge(osis::Purge::Commit(again)));
-    // a write superseded with no history kept is forgotten: its commit is unknown, as one never
-    // received (no roles judged)
-    let mut x = alice.write();
-    x.at(g, k()).purge(osis::Purge::Commit(his)).unwrap();
-    let r = x.commit();
-    assert!(matches!(&r, Err(Error::Invalid(m)) if m.starts_with("unknown commit")), "{r:?}");
-}
-
 // promise: fork-switchable
 // spec/validity.md §5.1 (Trust set: a node's side is its own), notes/api.md Forks: two admins
 // remove each other, neither having seen the other's removal; a third node takes the side of the

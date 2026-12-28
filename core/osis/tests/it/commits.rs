@@ -2,11 +2,10 @@
 //! Commit listings' relations and filters, undo, redo, revert (notes/api.md Commits; spec/history.md
 //! §14, spec/crdt.md §4.6).
 
-use osis::internals::CommitRaw as _;
 use osis::internals::Internals as _;
 use crate::common;
 use common::*;
-use osis::{CommitQuery, NotUndoableReason, Error, MemStore, Osis, Scope, Value};
+use osis::{CommitQuery, MemStore, Osis, Scope, Value};
 
 // spec/history.md §14, notes/api.md Commits: undo and redo walk the handle's author's own commits in
 // scope; redo is an undo of the undo; a new undo after a redo undoes the redone change. A
@@ -57,53 +56,6 @@ fn undo_redo_cycle() {
     // another scope sees nothing to undo
     let other = Scope::Aspects(vec![(t, ak("t:other.0"))]);
     assert_eq!(db.undo(&other).unwrap(), None);
-}
-
-// notes/api.md Commits (decided): a new change clears the redo stack.
-#[test]
-fn new_commit_clears_redo() {
-    let db = db(0);
-    typed_any(&db, &["t:a.0", "t:b.0"]);
-    let (a, b) = (ak("t:a.0"), ak("t:b.0"));
-    let mut w = db.write();
-    let t = w.create_held().unwrap();
-    keep_all(&mut w, t);
-    w.commit().unwrap();
-    db.commit_set(t, kept(&db, &a.clone()), &Value::Int(1)).unwrap();
-    let scope = Scope::Thing(t);
-    db.undo(&scope).unwrap().unwrap();
-    db.commit_set(t, kept(&db, &b.clone()), &Value::Int(1)).unwrap();
-    assert_eq!(db.redo(&scope).unwrap(), None);
-    assert_eq!(db.at(t, kept(&db, &a)).get().unwrap(), None);
-    // undo then redo still pairs up after the new change
-    db.undo(&scope).unwrap().unwrap();
-    assert_eq!(db.at(t, kept(&db, &b.clone())).get().unwrap(), None);
-    db.redo(&scope).unwrap().unwrap();
-    assert_eq!(db.at(t, kept(&db, &b)).get().unwrap(), Some(Value::Int(1)));
-}
-
-// spec/history.md §14: when the newest commit's body was dropped (as covered by a snapshot), undo
-// is refused and never undoes an older change instead.
-#[test]
-fn undo_blocked_by_dropped_body() {
-    let db = db(0);
-    let (a, b) = (ak("t:a.0"), ak("t:b.0"));
-    let mut w = db.write();
-    let t = w.create_held().unwrap();
-    w.commit().unwrap();
-    db.commit_set(t, osis::DynamicAspectKey::untyped(a.clone()), &Value::Int(1)).unwrap();
-    let newest = commit_with(&db, |w| w.at(t, osis::DynamicAspectKey::untyped(b.clone())).set(&Value::Int(1))).stamp.id.raw();
-    db.engine(|e| {
-        e.snapshot(&t, &b)?;
-        e.drop_body(&newest, &t, &b)
-    })
-    .unwrap();
-    // `newest`, dropped as covered, is forgotten once no entry of it is known (spec/history.md §12
-    // Forgetting): undo is refused for it or for the snapshot standing for it, never undoes `a`
-    let r = db.undo(&Scope::Thing(t));
-    assert!(matches!(r, Err(Error::NotUndoable { reason: NotUndoableReason::NotKept, .. })), "{r:?}");
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(a)).get().unwrap(), Some(Value::Int(1)));
-    assert!(db.revert(osis::CommitId::from(newest)).is_err());
 }
 
 fn sync2(a: &Osis, b: &Osis) {

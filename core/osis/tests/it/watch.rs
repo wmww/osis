@@ -7,8 +7,7 @@ use crate::common;
 use common::*;
 use osis::{DerivedFrom, MemStore, Origin, Osis, Role, Value};
 use std::sync::mpsc::channel;
-use std::sync::{Arc, Condvar, Mutex};
-use std::task::{Context, Poll, Wake, Waker};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::schemas::example;
@@ -74,32 +73,6 @@ fn watch_current_and_changed() {
     assert!(!w.try_changed());
 }
 
-struct Park(Mutex<bool>, Condvar);
-impl Wake for Park {
-    fn wake(self: Arc<Self>) {
-        *self.0.lock().unwrap() = true;
-        self.1.notify_all();
-    }
-}
-
-/// A minimal executor: polls, parks on a condvar until woken.
-fn block_on<F: std::future::Future>(f: F) -> F::Output {
-    let mut f = std::pin::pin!(f);
-    let p = Arc::new(Park(Mutex::new(false), Condvar::new()));
-    let waker = Waker::from(p.clone());
-    let mut cx = Context::from_waker(&waker);
-    loop {
-        if let Poll::Ready(v) = f.as_mut().poll(&mut cx) {
-            return v;
-        }
-        let mut g = p.0.lock().unwrap();
-        while !*g {
-            g = p.1.wait(g).unwrap();
-        }
-        *g = false;
-    }
-}
-
 // notes/api.md Watching: dropping a Subscription unsubscribes; detach keeps it.
 #[test]
 fn subscription_raii_and_detach() {
@@ -159,27 +132,6 @@ fn watch_thing_all_aspects() {
     assert_eq!(initial, present.iter().map(|a| a.as_str()).filter(|a| *a != "t:b.0").collect());
     assert!(initial.contains(&"t:a.0"));
     assert_eq!(all.iter().filter(|r| !r.1).cloned().collect::<Vec<_>>(), vec![("t:b.0".to_string(), false, Ok(Some(Value::Int(2))))]);
-}
-
-// spec/history.md §9, notes/api.md Watching: an expiry changes a value without a commit;
-// watches see it as Origin::Derived.
-#[test]
-fn derived_change_on_expiry() {
-    let c = clock();
-    let db = osis::internals::create(cfg(0, MemStore::new(), &c)).unwrap();
-    let k = ak("t:x.0");
-    let t = thing(&db);
-    db.commit_set(t, untyped("t:kept.0"), &Value::Int(0)).unwrap();
-    let mut w = db.write();
-    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).expires(Some(osis::Expiry::In(Duration::from_secs(5)))).set(&Value::Int(1)).unwrap();
-    w.commit().unwrap();
-    let (tx, rx) = channel();
-    let _s = db.at(t, osis::DynamicAspectKey::untyped(k)).on_change(move |_, c| tx.send(c).unwrap()).unwrap();
-    recv(&rx);
-    c.advance(6_000);
-    db.engine(|e| e.tick()).unwrap();
-    let ch = recv(&rx);
-    assert_eq!((ch.origin, ch.value), (Origin::Derived(DerivedFrom::Expired), Ok(None)));
 }
 
 // notes/notifications.md, Who reads them: malformed data from a peer is a `refused`

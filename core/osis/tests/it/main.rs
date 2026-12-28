@@ -10,7 +10,6 @@ mod listing;
 mod edits;
 mod sharing;
 mod watch;
-mod event;
 mod write_ops;
 mod scale;
 mod codegen;

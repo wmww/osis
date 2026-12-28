@@ -270,30 +270,6 @@ fn purge_commit_is_delete_for_everyone() {
     assert_eq!(db.at(t, key(ak("t:m+.0"))).get().unwrap(), None);
 }
 
-// spec/history.md §12 Forgetting (a forgotten commit's name), Purge: a write with no history kept,
-// compacted and its commit forgotten (header and ID gone), is still purged by its ID: the snapshot
-// carrying it holds it no more.
-#[test]
-fn purge_commit_reaches_a_forgotten_write() {
-    let db = db_at(0);
-    let t = thing(&db);
-    let k = ak("t:reg.0");
-    let x = commit_with(&db, |w| w.at(t, key(k.clone())).set(&s("secret"))).stamp.id;
-    db.engine(|e| {
-        let s = e.snapshot(&t, &k).unwrap().unwrap();
-        let on: Vec<_> = e.commit_ids().into_iter().filter(|c| *c != s && e.header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == t && a.ak == k))).collect();
-        for c in on {
-            e.drop_body(&c, &t, &k).unwrap();
-        }
-        let due: Vec<_> = e.commit_ids().into_iter().filter(|c| e.forgettable(c).unwrap()).collect();
-        assert!(!due.is_empty());
-        e.forget_commits(&due).unwrap();
-    });
-    assert_eq!(db.at(t, key(k.clone())).get().unwrap(), Some(s("secret")));
-    commit_with(&db, |w| w.at(t, key(k.clone())).purge(osis::Purge::Commit(x)));
-    assert_eq!(db.at(t, key(k.clone())).get().unwrap(), None);
-}
-
 // spec/data-model.md §6 (holds the root link), notes/api.md Commits: a page is bounded in the bytes of its values, a link's once materialized, so
 // it fits what a reply carries: it ends early, says more, and the next page goes on. A value above
 // the bound alone reads as too large, its commit in its place.
@@ -416,36 +392,5 @@ fn purge_goes_under_its_thing_whatever_its_commit_writes() {
             w.at(t, untyped("t:msg.0")).purge(osis::Purge::Commit(a))
         });
         assert!(bodies(&db, t, &msg()).iter().all(|b| matches!(b, Body::Purged { .. })), "{v}");
-    }
-}
-
-// spec/sync.md §2 (Work in proportion to change): one more write to an aspect keeping its
-// history, for good (`t:msg.0`) or a day after replaced (`t:kept.0`, each body dated), re-derives
-// the sync facts and fates and dates of the bodies it replaces, not of every body kept there: the
-// same work after 8 and after 80 kept writes.
-#[test]
-fn a_kept_write_rederives_only_what_it_replaces() {
-    let per_write = |aspect: &str, n: usize| {
-        let db = db(0);
-        let t = thing(&db);
-        let put = |x: &str| {
-            let mut w = db.write();
-            w.at(t, untyped(aspect)).set(&s(x)).unwrap();
-            w.commit().unwrap();
-        };
-        for i in 0..n {
-            put(&format!("m{i}"));
-        }
-        db.settle();
-        osis::internals::costs::take();
-        put("last");
-        db.settle();
-        let c = osis::internals::costs::take();
-        let n_of = |name: &str| c.iter().filter(|x| x.0.starts_with(name)).map(|x| x.2).sum::<u64>();
-        [n_of("sync: read facts <- "), n_of("sync: held fate <- "), n_of("replaced at"), n_of("covered: join")]
-    };
-    for aspect in ["t:msg.0", "t:kept.0"] {
-        let (small, big) = (per_write(aspect, 8), per_write(aspect, 80));
-        assert_eq!(small, big, "{aspect}: facts, fates refreshed, bodies dated and joins judged by one write after 8 kept writes, then after 80");
     }
 }

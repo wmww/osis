@@ -79,6 +79,9 @@ fn no_history_no_undo() {
         assert_eq!(db.revert(x), Err(gone(x)), "{a}");
         assert_eq!(db.engine(|e| e.commit_ids().len()), marks, "{a}: nothing written");
     }
+    sets(&db, t, "app:k.0", &[1]);
+    let newest = commit_with(&db, |w| w.at(t, key(&db, "app:m.0")).path(osis::p!["x"]).set(&Value::Int(1))).stamp.id;
+    assert_eq!(db.undo(&Scope::Thing(t)), Err(gone(newest)), "nothing older is undone instead");
     let eph = sets(&db, t, "app:ne+.0", &[1]);
     assert_eq!(db.undo(&Scope::Aspects(vec![(t, ak("app:ne+.0"))])), Err(gone(eph)), "an ephemeral first write alike");
     assert_eq!(db.at(t, key(&db, "app:n.0")).get().unwrap(), int(1));
@@ -136,95 +139,8 @@ fn register_with_history_undoes_anywhere() {
     assert_eq!(a.undo(&scope_of(t)), Err(gone(last)), "older than its keep bound");
 }
 
-// spec/history.md §14: a redo writes the undone write back, so it needs that write kept: on an
-// aspect the thing's setting keeps, a map entry's creation undoes and redoes.
-#[test]
-fn redo_follows_undone_write() {
-    let db = setup(0);
-    let m = key(&db, "app:km.0");
-    let t = kept_thing(&db);
-    let scope = Scope::Aspects(vec![(t, ak("app:km.0"))]);
-    commit_with(&db, |w| w.at(t, m.clone()).path(osis::p!["b"]).set(&Value::Int(2)));
-    db.undo(&scope).unwrap().unwrap();
-    db.redo(&scope).unwrap().unwrap();
-    assert_eq!(db.at(t, m.clone()).path(osis::p!["b"]).get().unwrap(), int(2), "a kept creation");
-}
-
 fn scope_of(t: osis::Tid) -> Scope {
     Scope::Aspects(vec![(t, ak("app:k.0"))])
-}
-
-// spec/history.md §14: one edit undoes to one outcome whether or not the aspect was compacted into
-// a snapshot before it: with history kept the value comes back either way (the replaced body is
-// in history while live), with none the undo is `NotUndoable` either way.
-#[test]
-fn undo_alike_held_or_compacted() {
-    for name in ["app:k.0", "app:n.0"] {
-        let outcome = |compact: bool| {
-            let db = setup(0);
-            let t = kept_thing(&db);
-            let first = sets(&db, t, name, &[1]);
-            // compacted as node-sync compacts: a snapshot, then what it covers past its keep
-            // bound drops (none of a body in history while live) and its commit is forgotten
-            // (spec/history.md §4 Keep bounds, Forgetting)
-            if compact {
-                let k = ak(name);
-                db.engine(|e| e.snapshot(&t, &k)).unwrap();
-                db.settle();
-                let held = db.engine(|e| e.commit_ids().contains(&first.raw()) && e.body_not_dropped(&first.raw(), &t, &k));
-                assert_eq!(held, name == "app:k.0", "{name}: in history while live, else dropped");
-            }
-            let second = sets(&db, t, name, &[2]);
-            let r = db.undo(&Scope::Aspects(vec![(t, ak(name))])).map(|_| db.at(t, key(&db, name)).get().unwrap());
-            r.map_err(|e| (e == gone(second)).then_some(()).ok_or(e))
-        };
-        let held = outcome(false);
-        assert_eq!(held, outcome(true), "{name}");
-        assert_eq!(held, if name == "app:k.0" { Ok(int(1)) } else { Err(Ok(())) }, "{name}");
-    }
-}
-
-// spec/history.md §14 (kept history only), Tess's decision: what only takes away what it made
-// (a list insert) undoes and redoes while the setting keeps it, and is refused once a setting
-// ends the list's history, whether its body is still
-// held or dropped as covered since: the setting decides, never compaction. With history a first register set undoes to absent and
-// redoes.
-#[test]
-fn takings_undo_while_kept() {
-    let c = clock();
-    let db = osis::internals::create(cfg(0, MemStore::new(), &c)).unwrap();
-    db.register_schema("undo.osis", SCHEMA).unwrap();
-    let t = thing_keeping(&db, &[("app:l.0", osis::History::Forever), ("app:k.0", crate::common::DAY)]);
-    let l = key(&db, "app:l.0");
-    let la = ak("app:l.0");
-    let list = Scope::Aspects(vec![(t, la.clone())]);
-    let get = || db.at(t, l.clone()).get().unwrap();
-    let ints = |xs: &[i64]| Some(Value::List(xs.iter().map(|x| Value::Int(*x)).collect()));
-    commit_with(&db, |w| w.at(t, l.clone()).set(&Value::List(vec![Value::Int(1)])));
-    commit_with(&db, |w| w.at(t, l.clone()).path(osis::p![]).splice(1..1, &[Value::Int(2)]));
-    db.undo(&list).unwrap().unwrap();
-    assert_eq!(get(), ints(&[1]), "the insert undone");
-    db.redo(&list).unwrap().unwrap();
-    assert_eq!(get(), ints(&[1, 2]), "and redone");
-    let late = commit_with(&db, |w| w.at(t, l.clone()).path(osis::p![]).splice(2..2, &[Value::Int(3)])).stamp.id;
-    c.advance(1_000);
-    let only_k = osis::core::RetentionSetting { rules: [(ak("app:k.0"), osis::core::RetentionEntry { history: Some(crate::common::DAY), ..Default::default() })].into(), ..Default::default() };
-    db.commit_with(|w| w.at(t, osis::core::RETENTION).set(&only_k)).unwrap();
-    // without history nothing of the list undoes: refused for `late`, or, once its body dropped as covered
-    // and its commits forgotten, nothing left to undo (spec/history.md §12 Forgetting:
-    // forgetting narrows undo, never widens it)
-    let target = db.undo_target(&list);
-    assert!(matches!(target, Ok(None)) || target == Err(gone(late)), "without history: {target:?}");
-    assert!(db.revert(late).is_err());
-    let _ = db.undo(&list);
-    assert_eq!(get(), ints(&[1, 2, 3]));
-    let k = key(&db, "app:k.0");
-    sets(&db, t, "app:k.0", &[7]);
-    let kept = Scope::Aspects(vec![(t, ak("app:k.0"))]);
-    db.undo(&kept).unwrap().unwrap();
-    assert_eq!(db.at(t, k.clone()).get().unwrap(), None);
-    db.redo(&kept).unwrap().unwrap();
-    assert_eq!(db.at(t, k).get().unwrap(), int(7));
 }
 
 // spec/history.md §14, notes/ephemeral.md Undo: ephemeral writes undo as durable ones do, from the

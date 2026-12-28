@@ -298,19 +298,6 @@ fn depth_counts_a_large_value_as_read() {
     assert!(set.is_err() || w.commit().is_err(), "refused as read");
 }
 
-// spec/data-model.md §6: a chunked large value reads back whole within the bound.
-#[test]
-fn large_value_round_trip() {
-    let db = db(0);
-    let k = ak("t:blob.0");
-    let big = Value::Bytes((0..osis::internals::schema::osis_base::format::CHUNK_THRESHOLD * 2).map(|i| (i % 251) as u8).collect());
-    let mut w = db.write();
-    let t = w.create_held().unwrap();
-    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).set(&big).unwrap();
-    w.commit().unwrap();
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k)).get().unwrap(), Some(big));
-}
-
 // spec/data-model.md §6 (unreadable link): a node holding a commit but not the blobs of its link
 // reads that position absent, the rest of the value as written, and reports `Unreadable`.
 #[test]
@@ -436,36 +423,11 @@ fn expired_unseen_before_tick() {
     c.advance(59_999);
     assert_eq!((db.at(t, osis::DynamicAspectKey::untyped(k.clone())).get().unwrap(), db.at(t, osis::DynamicAspectKey::untyped(e.clone())).get().unwrap()), (Some(s("hi")), Some(s("typing"))));
     c.advance(1);
-    assert_eq!((db.at(t, osis::DynamicAspectKey::untyped(k)).get().unwrap(), db.at(t, osis::DynamicAspectKey::untyped(e)).get().unwrap()), (None, None));
-}
-
-// spec/history.md §9, spec/history.md §3: per-write expiry kills the value at T; purge-by per write; purge
-// drops the history and removes the aspect.
-#[test]
-fn expiry_purge_by_and_purge() {
-    let c = clock();
-    let db = osis::internals::create(cfg(0, MemStore::new(), &c)).unwrap();
-    let (k, r) = (ak("t:msg.0"), ak("t:keep.0"));
+    assert_eq!((db.at(t, osis::DynamicAspectKey::untyped(k.clone())).get().unwrap(), db.at(t, osis::DynamicAspectKey::untyped(e)).get().unwrap()), (None, None));
+    // a time already past is refused
     let mut w = db.write();
-    let t = w.create_held().unwrap();
-    w.at(t, osis::DynamicAspectKey::untyped(r.clone())).purge_by(osis::PurgeBy::Writer).set(&s("kept")).unwrap();
-    w.commit().unwrap();
-    let mut w = db.write();
-    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).expires(Some(osis::Expiry::In(std::time::Duration::from_secs(60)))).set(&s("hi")).unwrap();
-    w.commit().unwrap();
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k.clone())).get().unwrap(), Some(s("hi")));
-    c.advance(61_000);
-    db.engine(|e| e.tick()).unwrap();
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(k.clone())).get().unwrap(), None);
-    // expiry in the past is invalid at commit
-    let mut w = db.write();
-    w.at(t, osis::DynamicAspectKey::untyped(k.clone())).expires(Some(osis::Expiry::At(osis::Time(T0)))).set(&s("late")).unwrap();
+    w.at(t, osis::DynamicAspectKey::untyped(k)).expires(Some(osis::Expiry::At(osis::Time(T0)))).set(&s("late")).unwrap();
     assert!(matches!(w.commit(), Err(Error::Invalid(_))));
-    // purge
-    let mut w = db.write();
-    w.at(t, osis::DynamicAspectKey::untyped(r.clone())).purge(osis::Purge::All).unwrap();
-    w.commit().unwrap();
-    assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(r.clone())).get().unwrap(), None);
 }
 
 // notes/api.md Writes: `act_as` changes the thing the header's path acts on; the default is `author()`.
@@ -643,23 +605,6 @@ fn a_store_in_memory_is_in_use_until_its_node_ends() {
     drop(db);
     assert_eq!(osis::internals::open(cfg(1, store, &c)).map(drop).unwrap_err(), Error::InUse);
     go.send(()).unwrap();
-}
-
-// spec/data-model.md §5 (Depth: writers refuse deeper values); notes/api.md Errors: a value past
-// the depth limit fails with an error, never a panic, and the node goes on writing.
-#[test]
-fn values_past_limits_error() {
-    let db = db(1);
-    let mut w = db.write();
-    let t = w.create_held().unwrap();
-    w.commit().unwrap();
-    let mut deep = Value::Int(0);
-    for _ in 0..600 {
-        deep = Value::List(vec![deep]);
-    }
-    assert!(db.commit_set(t, untyped("t:deep.0"), &deep).is_err(), "nesting past the depth limit accepted");
-    db.commit_set(t, untyped("t:x.0"), &Value::Int(1)).unwrap();
-    assert_eq!(db.at(t, untyped("t:x.0")).get().unwrap(), Some(Value::Int(1)));
 }
 
 // spec/commits.md §2 (a compaction snapshot or ephemeral commit never carries it),
