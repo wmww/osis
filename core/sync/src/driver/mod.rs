@@ -872,7 +872,7 @@ impl Node {
             }
                 // the duties of links the engine judges, on what this round settled
             if own {
-                acted |= acts.by(Act::Life, self.life.settle(cx.engine, cx.store)?);
+                acted |= acts.by(Act::Life, self.life.settle(cx.engine)?);
             }
             // a delivery ends at a round that moved nothing, with no message it brought in hand
             // and nothing its step asked unanswered

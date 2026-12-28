@@ -33,7 +33,7 @@ pub enum Error {
     /// the call's `leave_adminless` option says it is meant.
     LeavesNoAdmin { tid: Tid },
     /// A grant, or a `Write::create`, names as actor or admin a thing that is no actor: only an
-    /// actor holds a role (`Write::create_actor`, `Osis::set_actor`).
+    /// actor holds a role (`Osis::make_actor`, `ReadOnly::actors`).
     NotActor { tid: Tid },
     /// This node has no side in a fork that `tid` depends on (its admins revoked each other, and
     /// nothing here says which revoke counts), so it reads and writes nothing of `tid` until a

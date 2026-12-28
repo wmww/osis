@@ -278,9 +278,10 @@ pub enum Cmd {
         #[arg(long)]
         count: Option<usize>,
     },
-    /// Everyone holding a role on T, directly or through another thing: actor, kind, role and
-    /// the things in between, one line per way it has
+    /// The actors of T: as whom those with a role on it act
     Actors { t: String },
+    /// Give T an actor, which can be granted roles: prints its tid
+    MakeActor { t: String },
     /// Grant ACTOR ROLE (sync, read, write, admin) on T, or change the grant's --may-grant (no
     /// ROLE: as it is). Never lowers. Waits until T's other nodes hold the grant (exit 6 past --timeout: done here, it goes on as this node syncs)
     Grant {
@@ -362,9 +363,6 @@ pub struct CreateArgs {
     /// until first shared directly it costs less than a thing of its own
     #[arg(long, value_name = "A")]
     pub admin: Option<String>,
-    /// Mint it an actor: it may hold roles, and things may be minted with it as admin
-    #[arg(long, conflicts_with_all = ["expires_in", "expires_at"])]
-    pub actor: bool,
     /// The thing whose holds.0 holds it by a strong (default: the --admin thing)
     #[arg(long = "in", value_name = "H")]
     pub in_: Option<String>,

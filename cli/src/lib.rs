@@ -23,7 +23,7 @@ use anyhow::anyhow;
 use args::{Cli, Global};
 use clap::Parser;
 use json::J;
-use osis::{Actor, AppConfig, Config, DynamicAspectKey, Error, Osis, Store, Tid};
+use osis::{AppConfig, Config, DynamicAspectKey, Error, Osis, Store, Tid};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{BufRead, Write};
@@ -406,11 +406,6 @@ impl Ctx<'_> {
     /// Resolves a tid argument: `osis://…`, bare, `me`, `node`, `$var`.
     pub fn tid(&self, s: &str) -> anyhow::Result<Tid> {
         self.alias(s).or_else(|| Tid::parse(s).ok()).ok_or_else(|| usage(format!("not a tid: {s}")))
-    }
-
-    /// An actor argument: a tid, or a key actor's URI as `grants` prints it.
-    pub fn actor(&self, s: &str) -> anyhow::Result<Actor> {
-        self.alias(s).map(Actor::Thing).or_else(|| s.parse().ok()).ok_or_else(|| usage(format!("not an actor: {s}")))
     }
 
     pub fn alias(&self, s: &str) -> Option<Tid> {

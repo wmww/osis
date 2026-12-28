@@ -8,7 +8,7 @@
 
 use clap::{Parser, Subcommand};
 use osis::core::RETENTION;
-use osis::{Body, Commit, CommitEvent, CommitFrom, CommitKind, CommitQuery, GrantOpts, ActorKind, LinkOpts, ReadOnly, Role, SetRoleOpts, Store, Tid};
+use osis::{Body, Commit, CommitEvent, CommitFrom, CommitKind, CommitQuery, GrantOpts, LinkOpts, ReadOnly, Role, SetRoleOpts, Store, Tid};
 use osis_chat::schema::{self, EditMode, MSG, SETTINGS};
 use osis_chat::{Cursor, Options};
 use osis_cli::args::{Global, PAGE};
@@ -66,9 +66,6 @@ pub enum Cmd {
     },
     /// Joins by link: prints the chat's tid
     Join { link: String },
-    /// Lets ACCOUNT's nodes carry the chat without reading it: sync on it and on the thing of each of
-    /// its links that works (joiners redeem a link at a node holding it). Prints what it granted. A link made later needs `relay` again. Waits as `osis grant` does
-    Relay { chat: String, account: String },
     /// Removes a participant
     Kick {
         chat: String,
@@ -284,12 +281,6 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
         }
         Cmd::Link { chat, role, single_use } => make_link(ctx, &chat, &role, LinkOpts { until: None, single_use }),
         Cmd::Join { link } => redeem(ctx, &link),
-        Cmd::Relay { chat, account } => {
-            let a = ctx.tid(&account)?;
-            let granted = osis_chat::relay(&db, ctx.tid(&chat)?, a)?;
-            ctx.list(&granted.iter().map(Tid::to_uri).collect::<Vec<_>>())?;
-            delivered(ctx, &granted)
-        }
         Cmd::Kick { chat, account, erase, retain_copy, purge } => {
             let (t, p) = (ctx.tid(&chat)?, ctx.tid(&account)?);
             // clap keeps --erase and --retain-copy apart: at most one is given
@@ -418,19 +409,15 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
         }
         Cmd::Participants { chat } => {
             let t = ctx.tid(&chat)?;
-            let ways = db.actors(t)?;
-            let (m, links) = people_and_links(&ways);
+            // a link of this account's shows as one; another's is an actor like any
+            let links: BTreeMap<Tid, Role> = db.links()?.into_iter().filter(|l| l.target == t).map(|l| (l.id.actor(), l.role)).collect();
+            let m: BTreeMap<Tid, Role> = db.grants(t)?.into_iter().filter(|(a, _)| !links.contains_key(a)).map(|(a, g)| (a, g.role)).collect();
             let name = db.at(t, SETTINGS).get()?.map(|s| s.name).unwrap_or_default();
-            // through a thing, or none: a joiner's `via` is its link's thing
-            let via = |p: Tid| ways.iter().find(|h| h.actor == p).and_then(|h| match h.through.as_slice() {
-                [k] => Some(*k),
-                _ => None,
-            });
-            let mut text: Vec<String> = m.iter().map(|(p, r)| format!("{} {r:?}{}", p.to_uri(), via(*p).map_or_else(String::new, |k| format!(" via {}", k.to_uri())))).collect();
+            let mut text: Vec<String> = m.iter().map(|(p, r)| format!("{} {r:?}", p.to_uri())).collect();
             text.extend(links.iter().map(|(k, r)| format!("link {} {r:?}", k.to_uri())));
             let j = J::obj([
                 ("name", J::str(name)),
-                ("participants", J::Arr(m.iter().map(|(p, r)| J::obj([("account", J::tid(*p)), ("role", J::str(format!("{r:?}"))), ("via", J::opt(via(*p).map(J::tid)))])).collect())),
+                ("participants", J::Arr(m.iter().map(|(p, r)| J::obj([("account", J::tid(*p)), ("role", J::str(format!("{r:?}")))])).collect())),
                 ("links", J::Arr(links.iter().map(|(k, r)| J::obj([("link", J::tid(*k)), ("role", J::str(format!("{r:?}")))])).collect())),
             ]);
             ctx.emit(&text, j)
@@ -447,25 +434,4 @@ fn command(ctx: &mut Ctx<'_>, c: Cmd) -> anyhow::Result<()> {
             Ok(())
         }
     }
-}
-
-/// A chat's share view from who holds a role on it: the things with one directly and those who joined by a
-/// link (each at its best role), and the links that work (the link itself is still an actor of its thing).
-fn people_and_links(ways: &[osis::ActorRole]) -> (BTreeMap<Tid, Role>, BTreeMap<Tid, Role>) {
-    let is_link = |k: &Tid| ways.iter().any(|h| h.actor == *k && h.kind == ActorKind::Link && h.through.is_empty());
-    let mut people = BTreeMap::new();
-    let mut links = BTreeMap::new();
-    for (h, t) in ways.iter().filter_map(|h| Some((h, h.actor.thing()?))) {
-        match (h.kind, h.through.as_slice()) {
-            (ActorKind::Link, []) if ways.iter().any(|x| x.kind == ActorKind::Key && x.through == [t]) => {
-                links.insert(t, h.role);
-            }
-            (ActorKind::Thing | ActorKind::Unknown, through) if through.is_empty() || matches!(through, [k] if is_link(k)) => {
-                let r = people.entry(t).or_insert(h.role);
-                *r = h.role.max(*r);
-            }
-            _ => {}
-        }
-    }
-    (people, links)
 }

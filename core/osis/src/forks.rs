@@ -4,10 +4,10 @@
 use crate::commit_id::CommitId;
 use crate::error::{Error, Result};
 use crate::handle::Osis;
-use osis_base::{Actor, Role, Tid};
+use osis_base::{Role, Tid};
 
-/// One revoke of a fork: in `commit`, `author` revoked or lowered `actor` on `thing`, or made `thing` no
-/// actor any more or destroyed it (`actor` is `None`). A fork is several, each taking away the ground another stands on.
+/// One revoke of a fork: in `commit`, `author` revoked or lowered `actor` on `thing`, or destroyed
+/// `thing` (`actor` is `None`). A fork is several, each taking away the ground another stands on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Taking {
     /// The commit that made it. With `actor`, it names the taking (`Osis::choose_side`).
@@ -17,11 +17,11 @@ pub struct Taking {
     /// Who made it.
     pub author: Tid,
     /// Whom it revoked or lowered.
-    pub actor: Option<Actor>,
+    pub actor: Option<Tid>,
     /// Whether it counts at this node. Where none of a fork's does, the thing is pending here.
     pub stands: bool,
     /// Who would have a grant on `thing` were it chosen, and its role.
-    pub roles: Vec<(Actor, Role)>,
+    pub roles: Vec<(Tid, Role)>,
 }
 
 /// Takings `forks` lists at most (a revoked admin can sign any number); the rest are counted. A resource bound: at 0
@@ -52,7 +52,7 @@ impl Osis {
     /// did by that role since falls too, and only a new grant lets you in again. Where that would not make it fall, as where each
     /// of three revoked both others, the choice is this node's alone, as any, and `forks` lists the fork still. `Invalid` when no fork held has that revoke; `Unsupported` on a
     /// client with a thing of its own.
-    pub fn choose_side(&self, commit: CommitId, actor: Option<Actor>) -> Result<()> {
+    pub fn choose_side(&self, commit: CommitId, actor: Option<Tid>) -> Result<()> {
         if !self.has_store() {
             return self.forward(crate::port::method::CHOOSE_SIDE, (commit, actor));
         }

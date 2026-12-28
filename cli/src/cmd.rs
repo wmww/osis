@@ -482,30 +482,25 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             watch_pages(ctx, count, grants_out, |mut f| db.on_grants_change(t, move |_, r| f(r)))
         }
         Cmd::Actors { t } => {
-            let hs = db.actors(ctx.tid(&t)?)?;
-            let lines: Vec<String> = hs.iter().map(|h| {
-                let via = if h.through.is_empty() { String::new() } else { format!(" via {}", h.through.iter().map(|t| t.to_uri()).collect::<Vec<_>>().join(",")) };
-                format!("{} {:?} {}{via}", h.actor, h.kind, h.role.name())
-            }).collect();
-            let j = J::Arr(hs.iter().map(|h| J::obj([("actor", J::str(h.actor.to_string())), ("kind", J::str(format!("{:?}", h.kind))), ("role", J::str(h.role.name())), ("through", J::tids(&h.through))])).collect());
-            ctx.emit(&lines, j)
+            let hs: Vec<Tid> = db.actors(ctx.tid(&t)?)?.into_iter().collect();
+            ctx.emit(&hs.iter().map(Tid::to_uri).collect::<Vec<_>>(), J::tids(&hs))
+        }
+        Cmd::MakeActor { t } => {
+            let a = db.make_actor(ctx.tid(&t)?)?;
+            ctx.one("actor", a.to_uri())
         }
         Cmd::Grant { t, actor, role, may_grant, reads } => {
-            let t = ctx.tid(&t)?;
-            let (m, who) = match actor.parse::<osis::KeyActor>() {
-                Ok(k) => (k.actor(), osis::Grantee::from(&k)),
-                Err(_) => ctx.actor(&actor).map(|a| (a, a.into()))?,
-            };
+            let (t, m) = (ctx.tid(&t)?, ctx.tid(&actor)?);
             let role = match role {
                 Some(r) => parse_role(&r)?,
                 None => db.grants(t)?.get(&m).map(|e| e.role).ok_or_else(|| exit(3, "no such grant"))?,
             };
-            db.grant(t, who, role, GrantOpts { may_grant, reads: parse_reads(reads.as_deref())? })?;
+            db.grant(t, m, role, GrantOpts { may_grant, reads: parse_reads(reads.as_deref())? })?;
             delivered(ctx, &[t])
         }
         Cmd::SetRole { t, actor, role, d, leave_adminless } => {
             let role = if role == "none" { None } else { Some(parse_role(&role)?) };
-            let (t, m, o) = (ctx.tid(&t)?, ctx.actor(&actor)?, SetRoleOpts { retain_copy: d.retain_copy, leave_adminless });
+            let (t, m, o) = (ctx.tid(&t)?, ctx.tid(&actor)?, SetRoleOpts { retain_copy: d.retain_copy, leave_adminless });
             db.set_role(t, m, role, o)?;
             // a role given is a grant; a revoke gives nobody anything and waits for nothing
             match role {

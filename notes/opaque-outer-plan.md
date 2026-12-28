@@ -79,8 +79,8 @@ One commit is by one actor, N acts on A and F on what the person makes. So holdi
 - **kit**: "who can see this" goes over `grants`, and into a realm only where this account reads it.
 
 ## 7. Order
-1. Delete: the walks and kinds of `core/osis` (`actor.rs`, `share.rs`, port rows), their users in kit, cli and chat, their tests.
-2. `core/proto`: Seek, Found, Prove; its §11.2 of spec/wire.md.
+1. Delete (done, read only by a parser, as the engine does not compile): the walks and kinds of `core/osis`, their users in cli and chat, the joiner's leave in `core/sync`, their tests. Kit and libs/account still use them.
+2. `core/proto` (done, tested): Seek, Found, Prove; its §11.2 of spec/wire.md; `node_name`, `seek_tag` in osis-crypto.
 3. spec/sync-opens.md, sync-store.md §3-§4, sync-status.md §2, sync-transport.md §5-§6.
 4. `core/sync`: `session` (one proof each way), `opens` (`mine` beside `actors`, no walk), `dials` (names), `redeem`, `life`, then `store` and `streams` (stamps, deletes).
 5. `core/osis`, then `libs/account`, `libs/chat`, kit, app, cli, bench; notes with each.
@@ -107,6 +107,8 @@ fn actors(&self, thing: &Tid) -> BTreeSet<Tid>;
 fn made_by(&self, c: &CommitId) -> Vec<Tid>;                  // author first, then one step in at a time
 fn made_here(&self, c: &CommitId) -> bool;                    // for undo
 fn forks(&self, max: usize) -> ..;                            // + successions and what they hide
+struct HeldLink { actor: Tid, target: Tid, until: Option<Time>, single_use: bool }  // end_link(&actor), link_end_due(&actor)
+// lower(thing, actor): ends the link the actor joined by, where that still works, in the same commit
 ```
 Of the formats: `DialHint` and a link's `peer` with a name, `dial.0` keyed by it.
 

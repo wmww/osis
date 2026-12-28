@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 
 use osis::core::{RETENTION, RetentionEntry, RetentionSetting};
-use osis::{Body, Commit, CommitFrom, CommitId, CommitKind, CommitPos, CommitQuery, Error, GrantOpts, History, Osis, Purge, PurgeBy, ReadOnly, Result, Role, Tid, Time};
+use osis::{Body, Commit, CommitFrom, CommitId, CommitKind, CommitPos, CommitQuery, Error, History, Osis, Purge, PurgeBy, ReadOnly, Result, Tid, Time};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -73,23 +73,6 @@ pub fn create(db: &Osis, o: &Options, by: Tid) -> Result<Tid> {
     w.hold(by, c)?;
     w.commit()?;
     Ok(c)
-}
-
-/// Makes `account`'s nodes able to relay chat `c` without reading it: sync on `c` and on the K of
-/// each of `c`'s links that works (a joiner redeems a link at a node sharing K, spec/links.md
-/// §2 Redeem), each skipped where `account` holds a role already. `account` keeps them in a blind store once it
-/// holds a strong to each; a link made later needs `relay` again.
-/// Returns the things granted.
-pub fn relay(db: &Osis, c: Tid, account: Tid) -> Result<Vec<Tid>> {
-    let ks = db.links()?.into_iter().filter(|l| l.target == c).map(|l| l.id.thing());
-    let mut granted = Vec::new();
-    for t in std::iter::once(c).chain(ks) {
-        if !db.grants(t)?.contains_key(&account.into()) {
-            db.grant(t, account, Role::Sync, GrantOpts::default())?;
-            granted.push(t);
-        }
-    }
-    Ok(granted)
 }
 
 /// The purge-by a message carries: who may delete it, as the chat's settings say.

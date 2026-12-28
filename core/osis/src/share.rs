@@ -3,13 +3,12 @@
 //! (spec/permissions.md §2); calls that wait for another node are `async` (runtime-agnostic
 //! futures).
 
-use crate::actor::Grantee;
 use crate::error::{Error, Result};
 use crate::handle::{Osis, ReadOnly};
-use osis_base::{Actor, Role, Tid, Time};
+use osis_base::{Role, Tid, Time};
 use osis_engine::flows;
 use osis_schema::core_types as ct;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 /// What a grant's actor may grant others, and what it reads of what was written before it (`Osis::grant`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -39,26 +38,6 @@ pub enum Reads {
     All,
 }
 
-/// What an actor is, on the thing it holds a role on. A thing actor's creation fixes this, so it never changes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ActorKind {
-    /// Any other thing: an account, an organization, a realm.
-    Thing,
-    /// A node's own thing (`Osis::node`).
-    Node,
-    /// The thing of a share link to this thing: those who joined by the link hold their role through it. On
-    /// any other thing it is a `Thing`.
-    Link,
-    /// A key actor: a key pair instead of a thing (`KeyActor`), as a share link itself is on that
-    /// link's thing until it ends.
-    Key,
-    /// The public (`Actor::PUBLIC`): everyone, a node or not; read at most.
-    Public,
-    /// A thing whose creation this node does not hold: any of `Thing`, `Node` and `Link`. It may come once
-    /// the actor acts.
-    Unknown,
-}
-
 /// `f` on the engine, its grant writes allowed to leave a thing with no admin when `adminless`.
 fn marked<R>(e: &mut osis_engine::Engine, adminless: bool, f: impl FnOnce(&mut osis_engine::Engine) -> R) -> R {
     match adminless {
@@ -74,21 +53,6 @@ fn leave_allowed(e: &mut osis_engine::Engine, actor: Tid, t: Tid, own: bool) -> 
         None if !own => Err(Error::Permission { tid: actor, needs: Role::Admin }),
         _ => Ok(()),
     }
-}
-
-/// One way an actor holds a role on a thing (`Osis::actors`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ActorRole {
-    /// Who holds the role.
-    pub actor: Actor,
-    /// What it is.
-    pub kind: ActorKind,
-    /// The role this way gives: the least along it.
-    pub role: Role,
-    /// The thing actors between the thing and this actor, nearest the thing first: empty for
-    /// a grant on it itself, the link's thing for someone who joined by a link, an organization for its
-    /// members.
-    pub through: Vec<Tid>,
 }
 
 /// How `Osis::set_role` takes a role away.
@@ -120,9 +84,8 @@ pub struct LinkOpts {
 pub struct LinkId(pub(crate) Tid);
 
 impl LinkId {
-    /// The thing those who joined by this link hold through: `ActorRole::through` names it, and
-    /// `Osis::actors` of it lists them.
-    pub fn thing(&self) -> Tid {
+    /// The link as `Osis::grants` of its target lists it.
+    pub fn actor(&self) -> Tid {
         self.0
     }
 }
@@ -153,6 +116,11 @@ pub struct LinkInfo {
     pub until: Option<Time>,
     /// The first redemption ends it.
     pub single_use: bool,
+}
+
+/// As whom a link's redeemers grant themselves: what its target's grants list.
+fn link_actor(l: &osis_blob::ShareLink) -> Tid {
+    osis_blob::ShareLink::actor(&l.seed).1.tid()
 }
 
 fn bad(what: &str) -> impl Fn(osis_blob::Error) -> Error + '_ {
@@ -194,11 +162,11 @@ impl Link {
         Ok(self.parse()?.target())
     }
 
-    /// The share link's id (`end_link`; its joiners hold through `LinkId::thing`). `Invalid` for
+    /// The share link's id (`end_link`). `Invalid` for
     /// a locator, which names no link of its own.
     pub fn id(&self) -> Result<LinkId> {
         match self.parse()? {
-            osis_blob::Link::Share(l) => Ok(LinkId(l.k)),
+            osis_blob::Link::Share(l) => Ok(LinkId(link_actor(&l))),
             osis_blob::Link::Locator(_) => Err(Error::Invalid("a locator has no link id".into())),
         }
     }
@@ -270,59 +238,22 @@ impl Address {
     }
 }
 
-/// Whether a grant to thing actor `t` can be written here: `NotActor` where `t` is known and is none,
-/// `UnknownThing` while too little of it is here (spec/permissions.md §2.4).
-fn known_actor(e: &osis_engine::Engine, t: Tid) -> Result<()> {
-    match t.is_public() || e.grantable(&t) {
+/// Whether a grant to `actor` can be written here: `NotActor` where it is known and is none, `UnknownThing` while its
+/// keys are not here (spec/permissions.md §2.4).
+fn known_actor(e: &osis_engine::Engine, actor: Tid) -> Result<()> {
+    match actor.is_public() || e.grantable(&actor) {
         true => Ok(()),
-        false if e.knows(&t) && e.no_actor(&t) => Err(Error::NotActor { tid: t }),
-        false => Err(Error::UnknownThing { tid: t }),
+        false if e.knows(&actor) => Err(Error::NotActor { tid: actor }),
+        false => Err(Error::UnknownThing { tid: actor }),
     }
-}
-
-/// `ReadOnly::actors`, read by `r` (as the thing it acts as: nothing behind a thing it may not read).
-pub(crate) fn actors_in(r: &crate::read::Reader<'_>, target: Tid) -> Result<Vec<ActorRole>> {
-    r.pending(target)?;
-    let mut out: Vec<ActorRole> = Vec::new();
-    // the best role of the ways looked behind so far, per actor: a way that gives more goes behind it too,
-    // else a member's role through a nested actor is that of the actor's first way
-    let mut seen: BTreeMap<Actor, Role> = BTreeMap::new();
-    let mut queue = std::collections::VecDeque::<(Tid, Option<Role>, Vec<Tid>)>::from([(target, None, Vec::new())]);
-    while let Some((at, role, through)) = queue.pop_front() {
-        for (actor, g) in r.grants_shown(at) {
-            // a node's own key actor is the node, listed as its thing
-            if actor == target || actor.thing().is_some_and(|t| through.contains(&t)) || at != target && r.key_of_node(at) == Some(actor) {
-                continue;
-            }
-            let way = ActorRole {
-                actor,
-                kind: r.actor_kind(actor, at),
-                role: role.map_or(g.role, |x| x.min(g.role)),
-                through: through.clone(),
-            };
-            if seen.get(&actor).is_none_or(|r| *r < way.role) {
-                seen.insert(actor, way.role);
-                if let Some(t) = actor.thing() {
-                    let mut on = way.through.clone();
-                    on.push(t);
-                    queue.push_back((t, Some(way.role), on));
-                }
-            }
-            out.push(way);
-        }
-    }
-    Ok(out)
 }
 
 impl ReadOnly {
-    /// Everyone who holds a role on `target`, directly or through a thing that holds one (an account
-    /// through an organization, a joiner through a link), nearest first. An actor is listed once per
-    /// way it holds by: the shortest to each grant, and a longer one that gives more, so its best
-    /// role is among its entries. Who holds through a thing: those with it in `through`. The grants
-    /// on `target` alone, with `may_grant`: `grants`. Behind a thing this node (on a client with a
-    /// thing of its own, that thing) does not read, nobody is listed.
-    pub fn actors(&self, target: Tid) -> Result<Vec<ActorRole>> {
-        self.thing_read(target, "actors", crate::port::method::ACTORS, crate::watch::Filter::Due(crate::watch::Watch::RoleGraph), move |r| actors_in(r, target))
+    /// The actors of `thing`: as whom those with a role on it act. Mostly none or one (`Osis::make_actor`), more where
+    /// admins each made one apart, and any of them will do. Whoever has write on `thing` writes as them, on what they are
+    /// granted. Empty where this handle may not read `thing`. A node root is its own.
+    pub fn actors(&self, thing: Tid) -> Result<BTreeSet<Tid>> {
+        self.thing_read(thing, "actors", crate::port::method::ACTORS, crate::watch::Filter::Due(crate::watch::Watch::RoleGraph), move |r| r.actors(thing))
     }
 }
 
@@ -337,35 +268,31 @@ impl Osis {
     /// Nothing tells the actor of its grant: hand it a `locator`, or reference `target` from a
     /// thing it syncs already.
     ///
-    /// `Actor::PUBLIC` makes `target` public: everyone may read it, at any node holding it, with
+    /// `Tid::PUBLIC` makes `target` public: everyone may read it, at any node holding it, with
     /// what it holds by a strong. Read at most, no `may_grant` (`Invalid`). `set_role(target,
-    /// Actor::PUBLIC, None, ..)` makes it private again, for what is written from then on.
+    /// Tid::PUBLIC, None, ..)` makes it private again, for what is written from then on.
     ///
     /// Needs admin on `target`, or for an actor with no grant yet `may_grant` with a role of at
-    /// least `role`; else `Permission`. The actor has to be known here, else `UnknownThing`: a thing
-    /// this node reads, or one that has taken up a role on a thing this node reads (joined by its
-    /// link, redeemed its locator). `wait_known` waits for one on its way. A key actor is named by
-    /// its `KeyActor` the first time. To share with many, grant one thing they all hold a role on.
+    /// least `role`; else `Permission`. `actor` is an actor's tid, as `grants` lists it: `NotActor` for any other
+    /// thing (`actors` names a thing's). It has to be known here, else `UnknownThing`: an actor with a role on something
+    /// this node reads, as one is that joined by a link. `wait_known` waits for one on its way. To share with many, grant one
+    /// actor and give them roles on its thing.
     /// `Unsupported` on a client with a thing of its own.
-    pub fn grant(&self, target: Tid, actor: impl Into<Grantee>, role: Role, opts: GrantOpts) -> Result<()> {
-        let who = actor.into();
+    pub fn grant(&self, target: Tid, actor: Tid, role: Role, opts: GrantOpts) -> Result<()> {
         if !self.has_store() {
-            return self.forward(crate::port::method::GRANT, (target, who, role, opts));
+            return self.forward(crate::port::method::GRANT, (target, actor, role, opts));
         }
-        let Grantee { actor, keys } = who;
         if !self.has_record(target) {
             return Err(Error::UnknownThing { tid: target });
         }
         self.locked(|l| {
             let e = l.engine();
-            if let Actor::Thing(t) = actor {
-                known_actor(e, t)?;
-            }
+            known_actor(e, actor)?;
             let cur = e.grants(&target).remove(&actor);
             if cur.is_some_and(|x| role < x.role) {
                 return Err(Error::Invalid("a lower role takes set_role".into()));
             }
-            let new = ct::Grant { role, may_grant: opts.may_grant, floor: None, keys };
+            let new = ct::Grant { role, may_grant: opts.may_grant, floor: None };
             match (opts.reads, cur.map(|x| x.floor)) {
                 (Reads::FromNow, None) => e.grant_with(&target, actor, &new, flows::grants::History::None).map_err(Error::from),
                 (Reads::FromNow, Some(None)) => Err(Error::Invalid(format!("{actor} already reads what was written on {target} before"))),
@@ -388,13 +315,9 @@ impl Osis {
     /// brings none of it back. To keep more, call `wait_synced(SyncScope::Thing(target))` first,
     /// under your runtime's timeout, and revoke anyway when it times out or fails.
     ///
-    /// A revoke goes on until no way the actor has in (`actors`) is left. Failed midway, the ways
-    /// already revoked stay so: call again. An actor who joined by a link this node may end
-    /// (`end_link`) is revoked and the link ended in one commit, as it may have kept the link's
-    /// text; the link's other joiners stay. A joiner's role can only be revoked (`Invalid`
-    /// otherwise; `grant` gives it one of its own). A role held through another actor (a realm, a
-    /// link this node does not administer) is `Invalid`, naming the actor to set the role on; where
-    /// that one's grants are not shown here (`actors`), the call cannot tell, and the role stays.
+    /// It changes `actor`'s own grant and no other: who acts as another actor with a role on `target` too keeps that one.
+    /// Revoking one who joined by a link that still works ends the link in the same commit, as it may have kept the link's
+    /// text; the link's other joiners stay.
     ///
     /// A writer that changed the keys so that only it can read locks the others out; revoking it,
     /// or lowering it below write, recovers. Without the keys made by a writer that stays, the role
@@ -406,8 +329,7 @@ impl Osis {
     /// destroy it, and its actors keep their roles. `SetRoleOpts::retain_copy` with a role is
     /// `Invalid`. `UnknownThing` while `target` is not known here, `Permission` where this node may
     /// not read it, `Unsupported` on a client with a thing of its own.
-    pub fn set_role(&self, target: Tid, actor: impl Into<Actor>, role: Option<Role>, o: SetRoleOpts) -> Result<()> {
-        let actor = actor.into();
+    pub fn set_role(&self, target: Tid, actor: Tid, role: Option<Role>, o: SetRoleOpts) -> Result<()> {
         if !self.has_store() {
             return self.forward(crate::port::method::SET_ROLE, (target, actor, role, o));
         }
@@ -421,55 +343,25 @@ impl Osis {
         if self.role_on(target)? < Some(Role::Read) {
             return Err(Error::Permission { tid: target, needs: Role::Admin });
         }
-        self.change_role(target, actor, role, o)
-    }
-
-    /// `set_role`'s writes.
-    fn change_role(&self, target: Tid, actor: Actor, role: Option<Role>, o: SetRoleOpts) -> Result<()> {
-        // each round revokes one way `actor` holds by; the bound only guards against grants that never settle
-        for _ in 0..16 {
-            let Some(way) = self.actors(target)?.into_iter().find(|h| h.actor == actor) else {
-                let Some(r) = role else {
-                    // revoked here, but another side of a fork gives it a role: this ends that everywhere
-                    let elsewhere = self.engine(|e| e.may_have(&target, &actor, Role::Sync));
-                    return if elsewhere { self.lower(target, actor, None, o) } else { Ok(()) };
-                };
-                return self.grant(target, actor, r, GrantOpts::default());
-            };
-            match way.through.as_slice() {
-                [] => {
-                    let cur = self.grants(target)?.get(&actor).copied().ok_or(Error::Invalid(format!("{actor} holds no role on {target}")))?;
-                    match role {
-                        Some(r) if r == cur.role => return Ok(()),
-                        Some(r) if r > cur.role => return self.grant(target, actor, r, GrantOpts { may_grant: cur.may_grant, reads: Reads::Kept }),
-                        _ => self.lower(target, actor, role, o)?,
-                    }
-                }
-                [k] if self.own_link(*k, target) => {
-                    if role.is_some() {
-                        return Err(Error::Invalid(format!("{actor} joined {target} by a link: it can only be revoked")));
-                    }
-                    // the link ends in the same commit, under one rotation (spec/links.md §4): a joiner may
-                    // keep the seed; the others stay actors of K
-                    self.engine(|e| marked(e, o.leave_adminless, |e| e.revoke_joiner(k, actor, o.retain_copy)))?;
-                }
-                [k, ..] => return Err(Error::Invalid(format!("{actor} reaches {target} through {k}: set its role there"))),
-            }
-            if role.is_some() {
-                return Ok(());
-            }
+        match (self.grants(target)?.get(&actor).copied(), role) {
+            (Some(cur), Some(r)) if r == cur.role => Ok(()),
+            (Some(cur), Some(r)) if r > cur.role => self.grant(target, actor, r, GrantOpts { may_grant: cur.may_grant, reads: Reads::Kept }),
+            (Some(_), _) => self.lower(target, actor, role, o),
+            (None, Some(r)) => self.grant(target, actor, r, GrantOpts::default()),
+            // revoked here, but another side of a fork gives it a role: this ends that everywhere
+            (None, None) if self.engine(|e| e.may_have(&target, &actor, Role::Sync)) => self.lower(target, actor, None, o),
+            (None, None) => Ok(()),
         }
-        Err(Error::Invalid(format!("{actor} still reaches {target}")))
     }
 
     /// Lowers or revokes the grant of `m` on `t`: the lowering with this node's list and the
     /// target's rotation, in one commit (spec/permissions.md §2, spec/keys.md §5 When, spec/validity.md §1.7 Words).
-    fn lower(&self, t: Tid, m: Actor, role: Option<Role>, o: SetRoleOpts) -> Result<()> {
+    fn lower(&self, t: Tid, m: Tid, role: Option<Role>, o: SetRoleOpts) -> Result<()> {
         self.engine(|e| {
             let new = match role {
                 Some(role) => {
                     let cur = e.grants(&t).remove(&m).ok_or(Error::Invalid(format!("{m} holds no role on {t}")))?;
-                    Some(ct::Grant { role, may_grant: cur.may_grant, floor: cur.floor, keys: None })
+                    Some(ct::Grant { role, may_grant: cur.may_grant, floor: cur.floor })
                 }
                 None => None,
             };
@@ -478,58 +370,33 @@ impl Osis {
         Ok(())
     }
 
-    /// Ends the ways `actor` holds a role on `target` by: its own grant on it, and its join of any link
-    /// to it. `actor` is `author()`, or an organization or other thing this node is an admin of (as when an organization's
-    /// admin drops a thing that was shared with it). The keys change when the target's next writer or
-    /// admin writes, or at once when this node is an admin of `target` by another way. With no such way it
-    /// writes nothing; `UnknownThing` while `target` is not known here. Failed midway, the ways already ended stay so (call again).
+    /// Ends `actor`'s grant on `target`, as itself: `author()`, or another actor this node is an admin behind (as when an
+    /// organization's admin drops a thing that was shared with it). The keys change when the target's next writer or
+    /// admin writes, or at once when this node is an admin of `target` by another actor. With no such grant it
+    /// writes nothing; `UnknownThing` while `target` is not known here.
     ///
-    /// An organization or other thing the actor reaches `target` through stays: `Invalid` when that is all it
-    /// has, naming that thing, as leaving it is what ends the role. `Invalid` for another
-    /// actor when this node is an admin of `target`: taking that role away is `set_role`'s.
-    /// `Permission` when this node is no admin of `actor`; on a client with a thing of its
-    /// own, for any `actor` but that thing. `LeavesNoAdmin` when `actor` is the last admin
+    /// `Invalid` for another actor when this node is an admin of `target`: taking that role away is `set_role`'s.
+    /// `Permission` when this node is no admin behind `actor`; on a client with a thing of its
+    /// own, for any `actor` but its own. `LeavesNoAdmin` when `actor` is the last admin
     /// of `target` (`SetRoleOpts::leave_adminless` means it).
     pub fn leave(&self, actor: Tid, target: Tid, o: SetRoleOpts) -> Result<()> {
         if !self.has_store() {
             return self.forward(crate::port::method::LEAVE, (actor, target, o));
         }
         let own = actor == self.author();
-        // the flow below runs with the node's authority: a client ends only its own thing's role
+        // the flow below runs with the node's authority: a client ends only its own role
         if self.acting.is_some() && !own {
             return Err(Error::Permission { tid: actor, needs: Role::Admin });
         }
         if !self.has_record(target) {
             return Err(Error::UnknownThing { tid: target });
         }
-        let actors = self.actors(target)?;
-        let links: BTreeSet<Tid> = actors.iter().filter(|h| h.kind == ActorKind::Link && h.through.is_empty()).filter_map(|h| h.actor.thing()).collect();
-        let ways: Vec<&ActorRole> = actors.iter().filter(|h| h.actor == actor).collect();
-        let mut on: BTreeSet<Tid> = ways.iter().filter_map(|h| match h.through.as_slice() {
-            [k] if links.contains(k) => Some(*k),
-            _ => None,
-        }).collect();
         // the grants as held: they are not shown to a node keeping the target in a blind store, which leaves too
-        if self.engine(|e| e.grants(&target).contains_key(&actor.into())) {
-            on.insert(target);
+        if !self.engine(|e| e.grants(&target).contains_key(&actor)) {
+            return Ok(());
         }
-        if on.is_empty() {
-            return match ways.first() {
-                Some(h) => Err(Error::Invalid(format!("{actor} holds {target} through {}: leave that", h.through.last().copied().unwrap_or(target)))),
-                None => Ok(()),
-            };
-        }
-        // every refusal before anything is written
-        for t in &on {
-            self.engine(|e| leave_allowed(e, actor, *t, own))?;
-            if !o.leave_adminless && self.engine(|e| e.leaves_no_admin(t, actor, None)) {
-                return Err(Error::LeavesNoAdmin { tid: *t });
-            }
-        }
-        for t in on {
-            self.engine(|e| marked(e, o.leave_adminless, |e| e.lower(&t, &flows::Lowering { actor: actor.into(), new: None, retain: o.retain_copy })))?;
-        }
-        Ok(())
+        self.engine(|e| leave_allowed(e, actor, target, own))?;
+        self.lower(target, actor, None, o)
     }
 
     /// The things this node retains a read-only copy of after being revoked from them (for a client
@@ -576,7 +443,7 @@ impl Osis {
 
     /// A locator of `target`: a link that holds no secret and grants nothing, naming `target` and
     /// the nodes `make_link`'s would. Whoever holds it can `redeem` it and reach `target` there if it may: everyone while
-    /// the public reads it (`grant` to `Actor::PUBLIC`), and an actor of a role on it (an account's
+    /// the public reads it (`grant` to `Tid::PUBLIC`), and an actor of a role on it (an account's
     /// new node, a grantee told of its grant) at any node reading it. `Invalid` while `target`'s
     /// record is not held here.
     pub fn locator(&self, target: Tid) -> Result<Link> {
@@ -595,17 +462,14 @@ impl Osis {
         self.locked(|l| osis_blob::link_peers(l.secret.public_key(), &[], &l.node.config().dial))
     }
 
-    /// Makes `t` an actor, or no longer one (`actor`): only an actor holds a role (a grant to
-    /// anything else, or a `Write::create` with it as admin, is refused with `NotActor`), and one
-    /// made no actor holds nothing by its roles from then on, its admin over what was minted with
-    /// it included. Needs admin on `t`. A node's own thing is minted one;
-    /// `Write::create_actor` mints a thing as one.
-    pub fn set_actor(&self, t: Tid, actor: bool) -> Result<()> {
+    /// Gives `thing` an actor and returns its tid: grant that a role on another thing, and everyone with a role on `thing`
+    /// has it there, up to their own role on `thing`. Others see the actor, and never who is behind it. Needs admin on
+    /// `thing`. One that has an actor already gets another: ask `actors` first.
+    pub fn make_actor(&self, thing: Tid) -> Result<Tid> {
         if !self.has_store() {
-            return self.forward(crate::port::method::SET_ACTOR, (t, actor));
+            return self.forward(crate::port::method::MAKE_ACTOR, (thing,));
         }
-        self.engine(|e| e.set_actor(&t, actor))?;
-        Ok(())
+        Ok(self.engine(|e| e.make_actor(&thing))?)
     }
 
     /// Waits until `actor` is known here, so that `grant` can give it a role (`grant` says what makes it
@@ -680,26 +544,12 @@ impl Osis {
         self.engine(|e| {
             let held = e.held_links()?.to_vec();
             Ok(held.into_iter().filter_map(|h| {
-                e.node_role(&h.k).filter(|_| !h.until.is_some_and(|t| e.reached(t)))?;
-                let g = e.grants(&h.k).remove(&Actor::Key(h.l))?;
-                // the least of what the link's thing holds on the target and what the link gives of it. With the
-                // target not here yet, what the link was made with
-                let on = e.grants(&h.target).get(&Actor::Thing(h.k)).map(|x| x.role);
-                if on.is_none() && e.grant_gone(&h.target, h.k) {
+                if h.until.is_some_and(|t| e.reached(t)) {
                     return None;
                 }
-                Some(LinkInfo { id: LinkId(h.k), target: h.target, role: on.map_or(g.role, |r| r.min(g.role)), until: h.until, single_use: h.single_use })
+                Some(LinkInfo { id: LinkId(h.actor), target: h.target, role: e.grants(&h.target).get(&h.actor)?.role, until: h.until, single_use: h.single_use })
             }).collect())
         })
-    }
-
-    /// Whether `k` is the thing of a link to `target` this node may end, working or ended: its record
-    /// names the target, and this node is an admin of it (by its mint admin, spec/links.md
-    /// §1 Link). Invariant (security): only an admin of K revokes L or a joiner from it
-    /// (engine `end_link`, `revoke_joiner`; any other node's revoke is judged invalid wherever it
-    /// lands): a reader of K's mint admin lists the link (`links`) and ends nothing.
-    fn own_link(&self, k: Tid, target: Tid) -> bool {
-        self.engine(|e| e.core.created(&k).and_then(|r| r.link_target()) == Some(target) && e.node_role(&k) == Some(Role::Admin))
     }
 
     /// Ends a link: nobody can use it from now on. Those who joined by it keep their role; to revoke
@@ -710,11 +560,9 @@ impl Osis {
         if !self.has_store() {
             return self.forward(crate::port::method::END_LINK, (id,));
         }
-        match self.engine(|e| e.link_adders(&id.0).filter(|_| e.link_target(&id.0).is_some())) {
-            // ended already
-            Some((_, adders)) if adders.is_empty() => Ok(()),
-            Some(_) => Ok(self.engine(|e| e.end_link(&id.0)).map(drop)?),
-            None => Err(Error::Invalid(format!("no link {} here", id.0))),
+        match self.engine(|e| e.end_link(&id.0)) {
+            Err(osis_engine::Error::UnknownThing(_)) => Err(Error::Invalid(format!("no link {} here", id.0))),
+            r => Ok(r.map(drop)?),
         }
     }
 }
@@ -741,7 +589,7 @@ fn redeem_started<R>(db: &Osis, link: &osis_blob::Link, joiner: Tid, started: &m
 /// follow time (`Network`, `osis_sync::types::FOLLOW_LINK_MS`). `None` while it is redeemed.
 fn redeem_over<R>(db: &Osis, link: &osis_blob::Link) -> Option<Result<R>> {
     let k = match link {
-        osis_blob::Link::Share(l) => l.k,
+        osis_blob::Link::Share(l) => link_actor(l),
         osis_blob::Link::Locator(l) => l.target,
     };
     if db.locked(|l| l.node.redeeming(&k)) {

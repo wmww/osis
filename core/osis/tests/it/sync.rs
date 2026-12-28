@@ -551,35 +551,6 @@ fn a_link_giving_more_than_the_joiner_has_is_joined() {
     }
 }
 
-// `ActorKind::Unknown`: an actor whose creation is not here is never taken for another kind, at any
-// message of B's first sync of T.
-#[test]
-fn an_actors_kind_is_not_guessed() {
-    let c = clock();
-    let net = ManualNet::new(c.clone());
-    let a = on(&net, 62, &c);
-    a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
-    let (b, other) = (on(&net, 63, &c), on(&net, 64, &c));
-    let t = a.commit_with(|w| w.create_held()).unwrap();
-    for x in [&b, &other] {
-        grant_stranger(&a, t, x, Role::Read);
-    }
-    let l = a.locator(t).unwrap();
-    let mut f = std::pin::pin!(b.redeem(&l, b.node()));
-    let mut kinds = Vec::new();
-    let mut done = false;
-    for _ in 0..500 {
-        done = done || f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())).is_ready();
-        kinds.extend(b.actors(t).unwrap().into_iter().filter(|x| x.actor == other.node()).map(|x| x.kind));
-        if !net.step() {
-            break;
-        }
-    }
-    kinds.dedup();
-    assert!(done && !kinds.is_empty());
-    assert!(kinds.iter().all(|k| matches!(k, osis::ActorKind::Unknown | osis::ActorKind::Node)), "{kinds:?}");
-}
-
 // spec/sync-opens.md §6 Show: a joiner of a single-use link holds K by its node root alone once L leaves, and the
 // sharer has none of that thing's log, so K is refused it. Its Show carries what makes its node root an actor and
 // its keys, so the sharer follows that log, takes its key proof and knows it: it may grant it.

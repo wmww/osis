@@ -70,42 +70,6 @@ fn an_ended_link_is_not_redeemed() {
     assert!(matches!(w.redeem(0, &link), Waiting::Never(_)));
 }
 
-// spec/links.md §3 (joiner's leave): a node of the joining account writes its leave of K
-// once it holds K's grant on the link's target revoked: node 0 takes K off its profile; node 1's
-// account leaves K, at node 1 and at node 0.
-#[test]
-fn a_joiner_leaves_k_once_k_left_the_target() {
-    let (mut w, link) = redeemed();
-    w.expect_lost(1);
-    let a1 = w.node(1).account.unwrap();
-    assert!(w.engine(1).grants(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "joined");
-    w.write(0, |e| e.lower(&link.target, &osis_engine::flows::Lowering { actor: link.k.into(), new: None, retain: None })).unwrap();
-    w.run();
-    assert!(!w.engine(1).grants(&link.target).contains_key(&osis_base::Actor::Thing(link.k)), "K off the target at node 1");
-    for i in 0..2 {
-        assert!(!w.engine(i).grants(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "node {i}: node 1's account still holds K");
-    }
-}
-
-// spec/links.md §3 (Joiner's leave): the held role history read as it shows K's grant on the
-// target now: node 0, cut off from node 1, takes K off its profile and grants it again; once
-// healed node 1 holds K's grant alive and its account stays in K (a hostile ordering of the
-// revoke and the re-grant revokes no live join).
-#[test]
-fn a_joiner_stays_when_k_was_granted_again_before_it_heard() {
-    let (mut w, link) = redeemed();
-    let a1 = w.node(1).account.unwrap();
-    w.partition(0, 1);
-    w.write(0, |e| e.lower(&link.target, &osis_engine::flows::Lowering { actor: link.k.into(), new: None, retain: None })).unwrap();
-    w.write(0, |e| e.grant(&link.target, link.k, &grant(Role::Read))).unwrap();
-    w.heal();
-    w.run();
-    assert!(w.engine(1).grants(&link.target).contains_key(&osis_base::Actor::Thing(link.k)), "K on the target at node 1");
-    for i in 0..2 {
-        assert!(w.engine(i).grants(&link.k).contains_key(&osis_base::Actor::Thing(a1)), "node {i}: node 1's account left K");
-    }
-}
-
 // spec/links.md §2 (First contact: a node may stop following a link after a time of its
 // choosing): node 1 redeems node 0's link while node 0 is unreachable; a restart halfway keeps
 // the redeem and its start; at the follow time the redeem is given up: not redeemed, K's unit

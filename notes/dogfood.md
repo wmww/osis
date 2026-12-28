@@ -5,7 +5,7 @@
 
 ## Deployment
 - **State** lives outside the repo in `~/osis-dogfood/`: pinned binaries, and one directory per store, named `<who>-<pin>`. Never commit an address, card, link, locator or tid: they are what someone needs to join or flood the channel.
-- **The shared node** is a node of its own account on a machine others can reach. It cannot read the channel. The channel's admin adds it as a contact and gives it sync on the channel and on the channel link's thing (`osis-chat relay`), and it redeems the locators of both. It needs the second one because members never meet: a joiner redeems the link there.
+- **The shared node** is a node of its own account on a machine others can reach. It cannot read the channel. The channel's admin adds it as a contact and gives it sync on the channel (`osis-chat add --role sync`), and it redeems the channel's locator. Members never meet: a joiner redeems the link there.
 - **Members** dial it with `--dial URL#KEY` on every command. Each store has a daemon as a systemd user unit, and other commands go through it. Start the daemon only after any direct command on that store has ended.
 - **`--no-lan` everywhere**, or the dogfood nodes meet the test nodes on the same machine.
 - **While the shared node is down** posts wait, up to a minute and a half after its return (issues/silent-address-hides-a-good-one.md).
@@ -20,7 +20,6 @@ Builds are not compatible. An update is a new shared node, new stores and a new 
 6. The other coordinator: `... join <who> PIN ADDR LINK`.
 7. Each posts a line and reads the other's. Then stop the old units, close the old port, and delete the old directories a day later.
 
-A new link needs `osis-chat relay` and `accept` again for its thing.
 
 ## Agent recipe
 - **Post**: `OSIS_CHAT_NAME=me osis-chat post $C --subject 'subject' 'markdown, @FILE or -'`. The name is per post: put it in a wrapper script.

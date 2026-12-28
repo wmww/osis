@@ -46,33 +46,6 @@ fn grant_never_lowers_and_set_role_writes_only_changes() {
     assert_eq!(commits(&alice), n, "no role, nothing to revoke");
 }
 
-// notes/api.md Sharing and roles, Key actors: one is granted by its text form, known nowhere before; from
-// then on it is named by its actor alone, and it is listed, raised, lowered and revoked as any.
-#[test]
-fn a_key_actor_is_granted_by_its_text() {
-    let (alice, bob, _) = shared();
-    let keys = osis_crypto::KeyActor::from_seed(&osis_crypto::Secret32::from_bytes([9; 32])).keys().clone();
-    let text = format!("osis://key-actor/{}", osis::internals::base::base64url::encode(&[keys.sign(), keys.kem()].concat()));
-    let key: osis::KeyActor = text.parse().unwrap();
-    assert_eq!((key.to_string(), key.actor()), (text.clone(), osis::Actor::Key(keys.id())));
-    assert!(text[..text.len() - 1].parse::<osis::KeyActor>().is_err());
-    let g = alice.commit_with(|w| w.create_held()).unwrap();
-    assert!(alice.grant(g, key.actor(), Role::Read, Default::default()).is_err(), "its keys are known nowhere yet");
-    alice.grant(g, &key, Role::Read, Default::default()).unwrap();
-    alice.grant(g, key.actor(), Role::Write, Default::default()).unwrap();
-    deliver(&alice, &bob);
-    for db in [&alice, &bob] {
-        let hs = db.actors(g).unwrap();
-        let way = hs.iter().find(|h| h.actor == key.actor()).unwrap_or_else(|| panic!("{hs:?}"));
-        assert_eq!((way.kind, way.role, &way.through[..]), (osis::ActorKind::Key, Role::Write, &[][..]));
-    }
-    bob.set_role(g, key.actor(), Some(Role::Read), SetRoleOpts::default()).unwrap();
-    assert_eq!(bob.grants(g).unwrap()[&key.actor()].role, Role::Read);
-    bob.set_role(g, key.actor(), None, SetRoleOpts::default()).unwrap();
-    deliver(&bob, &alice);
-    assert!(!alice.grants(g).unwrap().contains_key(&key.actor()));
-}
-
 // spec/keys.md §13 Retain: only a grant at read or above retains, so revoking a sync
 // actor (a relay, `chat relay`) is a plain revoke, whatever it or the thing's default says.
 #[test]
@@ -86,29 +59,6 @@ fn a_sync_actor_is_revoked_whatever_retain_says() {
         alice.set_role(g, b, None, SetRoleOpts { retain_copy, ..Default::default() }).unwrap();
         assert!(!alice.grants(g).unwrap().contains_key(&b.into()), "revoked ({retain_copy:?})");
     }
-}
-
-// notes/api.md Sharing and roles (`actors`): an actor through an organization is listed with the organization
-// between, at the least role along the way, after the organization itself (nearest first); an actor
-// holding by two ways is listed once per way.
-#[test]
-fn actors_list_every_way_nearest_first() {
-    let (alice, bob) = alice_knows_bob();
-    let b = bob.author();
-    let (g, org) = alice.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
-    alice.grant(org, b, Role::Admin, Default::default()).unwrap();
-    alice.set_actor(org, true).unwrap();
-    alice.grant(g, org, Role::Read, Default::default()).unwrap();
-    let hs = alice.actors(g).unwrap();
-    let pos = |thing, through: &[osis::Tid]| hs.iter().position(|h| h.actor == thing && h.through == through).unwrap_or_else(|| panic!("{hs:?}"));
-    assert!(pos(org, &[]) < pos(b, &[org]), "nearest first: {hs:?}");
-    assert_eq!(hs[pos(b, &[org])].role, Role::Read, "the least along the way");
-    assert_eq!(hs[pos(org, &[])].kind, osis::ActorKind::Thing);
-    alice.grant(g, b, Role::Write, Default::default()).unwrap();
-    let hs = alice.actors(g).unwrap();
-    let ways: Vec<_> = hs.iter().filter(|h| h.actor == b).map(|h| (h.role, h.through.clone())).collect();
-    assert_eq!(ways.len(), 2, "{hs:?}");
-    assert!(ways.contains(&(Role::Write, vec![])) && ways.contains(&(Role::Read, vec![org])));
 }
 
 // notes/api.md Sharing and roles (`leave`): leaving while holding no role there writes nothing; this node,
@@ -256,55 +206,6 @@ fn a_thing_pending_on_a_fork_is_not_read() {
     c.choose_side(forks[0][0].commit, forks[0][0].actor).unwrap();
     asks.iter().for_each(|(name, ask)| assert!(ask().unwrap(), "{name}"));
     assert!(links());
-}
-
-// A write is never refused or split for its paths (notes/path-form.md; spec/wire.md §4 `Split`): one `Write` changing things its
-// author reaches through different things is one commit, never refused or split: Bob writes G,
-// which he reaches through organization H, and his own thing O, and mints a thing with admin G. Carol, who reads
-// both G and O, and Alice, who reads G alone, each read what that commit wrote on what they read.
-#[test]
-fn the_owners_rule_one_write_through_different_actors_is_one_commit() {
-    let (alice, bob, carol) = (db(1), db(2), db(3));
-    let all = [&alice, &bob, &carol];
-    mesh(&all);
-    let (g, h) = alice.commit_with(|w| Ok((w.create_held_actor()?, w.create_held()?))).unwrap();
-    alice.grant(h, bob.author(), Role::Write, Default::default()).unwrap();
-    alice.set_actor(h, true).unwrap();
-    alice.grant(g, h, Role::Write, Default::default()).unwrap();
-    alice.grant(g, carol.author(), Role::Read, Default::default()).unwrap();
-    let o = bob.commit_with(|w| w.create_held()).unwrap();
-    bob.grant(o, carol.author(), Role::Read, Default::default()).unwrap();
-    mesh(&all);
-    // Bob holds what he writes (spec/sync-set.md §2 Writing): H, which he acts through, and G
-    { let mut w = bob.write(); w.hold(bob.node(), h).unwrap(); w.commit().unwrap(); }
-    crate::common::told(&alice, &bob, h);
-    { let mut w = bob.write(); w.hold(bob.node(), g).unwrap(); w.commit().unwrap(); }
-    crate::common::told(&alice, &bob, g);
-    { let mut w = carol.write(); w.hold(carol.node(), g).unwrap(); w.commit().unwrap(); }
-    crate::common::told(&alice, &carol, g);
-    { let mut w = carol.write(); w.hold(carol.node(), o).unwrap(); w.commit().unwrap(); }
-    crate::common::told(&bob, &carol, o);
-    mesh(&all);
-    let k = || untyped("t:x.0");
-    let before: std::collections::BTreeSet<_> = bob.engine(|e| e.commit_ids()).into_iter().collect();
-    let mut w = bob.write();
-    w.at(g, k()).set(&s("on g")).unwrap();
-    w.at(o, k()).set(&s("on o")).unwrap();
-    let x = w.create_held_with_admin(g).unwrap();
-    w.at(x, k()).set(&s("of g")).unwrap();
-    w.commit().unwrap().unwrap();
-    // the write's commits: a role commit after it is a duty it made due (G, minting X, now holds
-    // admin for keys, so a KEM key is due on G: spec/crypto.md §3), no part of the write
-    let new: Vec<_> = bob.engine(|e| e.commit_ids()).into_iter().filter(|id| !before.contains(id) && !bob.engine(|e| e.header(id)).is_some_and(|h| h.kind.is_role())).collect();
-    assert_eq!(new.len(), 1, "one commit");
-    assert!(bob.engine(|e| e.header(&new[0]).unwrap().is_split()), "each thing its own path");
-    mesh(&all);
-    for (who, db) in [("carol", &carol), ("alice", &alice)] {
-        assert_eq!(db.at(g, k()).get().unwrap(), Some(s("on g")), "{who} reads G");
-        assert_eq!(db.at(x, k()).get().unwrap(), Some(s("of g")), "{who} reads the thing minted with admin G");
-    }
-    assert_eq!(carol.at(o, k()).get().unwrap(), Some(s("on o")), "carol reads O");
-    assert_eq!(alice.at(o, k()).get().unwrap(), None, "alice reads no O");
 }
 
 // spec/keys.md §2 Derived keys: things minted with admin G derive their keys from G's, so
@@ -457,30 +358,6 @@ fn a_role_change_where_no_grants_are_shown_does_not_pass_as_done() {
     assert!(!alice.grants(g).unwrap().contains_key(&bob.author().into()), "left");
 }
 
-// A link's thing is a link where it shares its target, and any actor elsewhere: granted a role on another
-// thing, a joiner's leave of that one keeps it on the link's target.
-#[test]
-fn a_links_thing_is_a_link_on_its_target_alone() {
-    let (alice, bob) = alice_knows_bob();
-    let (g, h) = alice.commit_with(|w| Ok((w.create_held()?, w.create_held()?))).unwrap();
-    alice.make_link(g, Role::Read, alice.node(), Default::default()).unwrap();
-    let k = alice.links_of(g).unwrap()[0].id.thing();
-    alice.grant(h, k, Role::Read, Default::default()).unwrap();
-    let kind = |t| alice.actors(t).unwrap().into_iter().find(|a| a.actor == k && a.through.is_empty()).unwrap().kind;
-    assert_eq!((kind(g), kind(h)), (osis::ActorKind::Link, osis::ActorKind::Thing));
-    given(&alice, &bob, k, Role::Read);
-    for t in [g, h] {
-        { let mut w = bob.write(); w.hold(bob.node(), t).unwrap(); w.commit().unwrap(); }
-        crate::common::told(&alice, &bob, t);
-    }
-    deliver(&alice, &bob);
-    assert_eq!((bob.role_on(g).unwrap(), bob.role_on(h).unwrap()), (Some(Role::Read), Some(Role::Read)));
-    assert!(matches!(bob.leave(bob.author(), h, SetRoleOpts::default()), Err(Error::Invalid(_))), "its role is K's");
-    assert_eq!(bob.role_on(g).unwrap(), Some(Role::Read), "still on the link's target");
-    bob.leave(bob.author(), g, SetRoleOpts::default()).unwrap();
-    assert_eq!(bob.role_on(g).unwrap(), None);
-}
-
 // `links` lists what works at the role it gives now: an admin of the target lowers or revokes the link's thing
 // there like any actor.
 #[test]
@@ -494,22 +371,6 @@ fn links_say_the_role_they_give_now() {
     assert_eq!(alice.links().unwrap()[0].role, Role::Read);
     alice.set_role(g, k, None, SetRoleOpts::default()).unwrap();
     assert!(alice.links().unwrap().is_empty(), "it gives nothing");
-}
-
-// A client reading a thing is shown who joined it by a link, as the node itself is.
-#[test]
-fn a_client_sees_a_links_joiners() {
-    use osis::internals::Internals as _;
-    let (alice, _, _) = shared();
-    let (g, org) = alice.commit_with(|w| Ok((w.create_held()?, w.create_held_actor()?))).unwrap();
-    let (client, _) = alice.add_client(alice.node(), None).unwrap();
-    alice.grant(g, client, Role::Read, Default::default()).unwrap();
-    alice.make_link(g, Role::Read, alice.node(), Default::default()).unwrap();
-    let k = alice.links_of(g).unwrap()[0].id.thing();
-    alice.grant(k, org, Role::Read, Default::default()).unwrap();
-    let joined = |db: &osis::Osis| db.actors(g).unwrap().into_iter().filter(|a| a.through == [k]).collect::<Vec<_>>();
-    assert!(joined(&alice).iter().any(|a| a.actor == org));
-    assert_eq!(joined(&alice.acting_as(client)), joined(&alice));
 }
 
 /// Alice's Org with Bob and Carol its admins, and Doc, which Org administers and Alice does not hold: Bob let Dave write it.

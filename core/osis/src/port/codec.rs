@@ -3,19 +3,18 @@
 //! API error maps onto a Reply's outcome and back (spec/wire.md §11.2 Outcome error codes). One
 //! `Form` per type, used by both sides.
 
-use crate::actor::Grantee;
 use crate::commit_id::{CommitFrom, CommitId, CommitPos};
 use crate::commits::{Address, Body, Commit, CommitEvent, CommitKind, CommitPage, CommitQuery, NotUndoableReason, Part, Scope};
 use crate::error::{Error, Result};
 use crate::read::{Grant, Grants, Stamp};
-use crate::share::{ActorKind, ActorRole, GrantOpts, Link, LinkId, LinkInfo, Reads, SetRoleOpts};
+use crate::share::{GrantOpts, Link, LinkId, LinkInfo, Reads, SetRoleOpts};
 use crate::backlinks::{Backlink, BacklinkPage, BacklinkQuery};
 use crate::clients::{Client, ClientSecret};
 use crate::forks::Taking;
 use crate::syncing::{Status, SyncScope, SyncState, ThingSync};
 use crate::watch::{DerivedFrom, Origin};
 use crate::write::{Expiry, WriteOp};
-use osis_base::{Actor, ActorKeys, Ak, CommitId as RawCommitId, CreationRecord, RefKind, Role, Tid, Time, Ts, Value};
+use osis_base::{Ak, CommitId as RawCommitId, CreationRecord, RefKind, Role, Tid, Time, Ts, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_proto::api::{ApiCode, Outcome};
 use osis_schema::{Codec, Path, PurgeBy, Step};
@@ -155,28 +154,6 @@ impl Form for Tid {
     }
     fn from_wire(v: Value) -> Result<Tid> {
         v.as_array().map(Tid::from_bytes).ok_or_else(|| bad("tid"))
-    }
-}
-
-/// As `roles.0` names an actor.
-impl Form for Actor {
-    fn to_wire(&self) -> Value {
-        Codec::to_value(self)
-    }
-    fn from_wire(v: Value) -> Result<Actor> {
-        Codec::from_value(&v).map_err(|_| bad("actor"))
-    }
-}
-
-/// `[actor, Opt(public keys)]`
-impl Form for Grantee {
-    fn to_wire(&self) -> Value {
-        (self.actor, self.keys.as_ref().map(ActorKeys::to_value)).to_wire()
-    }
-    fn from_wire(v: Value) -> Result<Grantee> {
-        let (actor, keys): (_, Option<Value>) = Form::from_wire(v)?;
-        let keys = keys.map(|k| ActorKeys::from_value(&k).ok_or_else(|| bad("key actor"))).transpose()?;
-        Ok(Grantee { actor, keys })
     }
 }
 
@@ -357,7 +334,6 @@ macro_rules! form_place {
 }
 form_place!(DerivedFrom, "origin", [DerivedFrom::ValidityChanged, DerivedFrom::Expired, DerivedFrom::Purged, DerivedFrom::Arrived, DerivedFrom::LostAccess, DerivedFrom::Released]);
 form_place!(CommitKind, "commit kind", [CommitKind::Content, CommitKind::Revert, CommitKind::Role, CommitKind::Snapshot]);
-form_place!(ActorKind, "actor kind", [ActorKind::Thing, ActorKind::Node, ActorKind::Link, ActorKind::Key, ActorKind::Public, ActorKind::Unknown]);
 form_place!(SyncState, "sync state", [SyncState::Synced, SyncState::Syncing, SyncState::NotConnected, SyncState::Stranded]);
 form_place!(NotUndoableReason, "reason", [NotUndoableReason::NotKept, NotUndoableReason::Superseded]);
 
@@ -376,7 +352,7 @@ macro_rules! form_text {
 }
 form_text!(Link);
 
-/// A link's id: its thing.
+/// A link's id: its actor.
 impl Form for LinkId {
     fn to_wire(&self) -> Value {
         self.0.to_wire()
@@ -396,7 +372,6 @@ form_struct!(Client, "client", [thing, until]);
 form_struct!(Backlink, "backlink", [ak, tid, kind]);
 form_struct!(BacklinkQuery, "query", [aspect, after, limit]);
 form_struct!(BacklinkPage, "page", [backlinks, more]);
-form_struct!(ActorRole, "actor", [actor, kind, role, through]);
 form_struct!(CommitQuery, "query", [from, limit, authors, kinds, in_effect]);
 form_struct!(CommitPage, "page", [commits, more]);
 form_struct!(PathOp, "path op", [path, op]);
@@ -419,7 +394,6 @@ form_enum!(Op, "op", {
 } refused Op::InsertAfter { .. } | Op::DeleteDots { .. });
 form_enum!(WriteOp, "write op", {
     0 => Create(rec),
-    1 => CreateActor(rec),
     2 => Path { tid, key, op },
     3 => Fire { tid, key, v, replaces },
     4 => PurgeBy { tid, key, by },

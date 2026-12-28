@@ -6,7 +6,7 @@ use crate::handle::{Osis, ReadOnly};
 use std::borrow::Borrow;
 use crate::watch::{Callback, Change, Delivery, Filter, Msg, Origin, ReadAt, Subscription, Watch, digest};
 use crate::commit_id::{CommitId, CommitPos};
-use osis_base::{Actor, Ak, Role, Tid, Ts, Value, Time};
+use osis_base::{Ak, Role, Tid, Ts, Value, Time};
 use osis_engine::{Engine, Note};
 use osis_schema::{AspectKey, ValueKey};
 use crate::port::codec::Form;
@@ -68,7 +68,7 @@ fn stamp(c: osis_engine::Creation) -> Stamp {
 }
 
 /// The grants on a thing, by actor.
-pub type Grants = BTreeMap<Actor, Grant>;
+pub type Grants = BTreeMap<Tid, Grant>;
 
 pub(crate) fn ak_of<K: AspectKey>(key: &K) -> Result<Ak> {
     Ak::new(key.ak()).map_err(|_| Error::Invalid(format!("bad AK {:?}", key.ak())))
@@ -345,25 +345,10 @@ impl Reader<'_> {
         Ok(self.e.aspects_within(&tid, Some(self.limit))?)
     }
 
-    /// The key actor node root `t` was minted with; none for any other thing.
-    pub(crate) fn key_of_node(&self, t: Tid) -> Option<Actor> {
-        self.e.core.created(&t).and_then(|r| r.key_actor()).map(|k| Actor::Key(k.id()))
-    }
-
-    /// What kind of actor `a` is on `at`, a thing's from its creation record. A link's thing is one only on the
-    /// target its record names, whose readers are shown its grants (`shows_grants`): elsewhere nothing
-    /// may be shown behind it, and the record is its creator's word.
-    pub(crate) fn actor_kind(&self, a: Actor, at: Tid) -> crate::ActorKind {
-        let Actor::Thing(t) = a else { return crate::ActorKind::Key };
-        if t.is_public() {
-            return crate::ActorKind::Public;
-        }
-        match self.e.core.created(&t) {
-            Some(r) if r.link_target() == Some(at) => crate::ActorKind::Link,
-            Some(r) if r.key_actor().is_some() => crate::ActorKind::Node,
-            Some(_) => crate::ActorKind::Thing,
-            None => crate::ActorKind::Unknown,
-        }
+    /// `ReadOnly::actors`.
+    pub(crate) fn actors(&mut self, thing: Tid) -> Result<std::collections::BTreeSet<Tid>> {
+        self.pending(thing)?;
+        Ok(if self.hidden(thing) { Default::default() } else { self.e.actors(&thing) })
     }
 
     /// The grants on `thing`, shown only to a reader of it (`shows_grants`).
@@ -380,15 +365,12 @@ impl Reader<'_> {
         self.e.grants(&thing).into_iter().map(|(m, e)| (m, Grant { role: e.role, may_grant: e.may_grant, from_now: e.floor.is_some() })).collect()
     }
 
-    /// Whether `thing`'s grants are shown here: to a reader of it, or of the target of a link's thing
-    /// (its joiners are the target's). A node holds grant writes of things it does not
-    /// read (actors' permissions units, spec/sync-judgement.md §2 Permissions units), which are not its to show.
+    /// Whether `thing`'s grants are shown here: to a reader of it.
     pub(crate) fn shows_grants(&self, thing: Tid) -> bool {
-        let reads = |t: &Tid| match self.acting {
-            Some(a) => self.e.readable_by(&a, t),
-            None => self.e.node_role(t) >= Some(osis_base::Role::Read),
-        };
-        reads(&thing) || self.e.core.created(&thing).and_then(|r| r.link_target()).is_some_and(|t| reads(&t))
+        match self.acting {
+            Some(a) => self.e.readable_by(&a, &thing),
+            None => self.e.node_role(&thing) >= Some(osis_base::Role::Read),
+        }
     }
 
     /// `ReadOnly::role_on`: the acting thing's when there is one.
@@ -487,9 +469,8 @@ impl ReadOnly {
         Ok(project(s, ty, &from, field, tid, &ak, &v))
     }
 
-    /// The roles granted on `thing`, by actor; empty unless this node reads `thing` (or the
-    /// target of a link's thing): a node holds others' grants it is not entitled to show.
-    /// Whoever holds through those: `actors`.
+    /// The roles granted on `thing`, by actor; empty unless this node reads `thing`. Who is behind an actor is
+    /// seen on its thing, by those with a role there.
     pub fn grants(&self, thing: Tid) -> Result<Grants> {
         self.thing_read(thing, "grants", crate::port::method::GRANTS, Filter::Grants(thing), move |r| r.grants(thing))
     }

@@ -53,8 +53,6 @@ pub enum Purge {
 pub(crate) enum WriteOp {
     /// A new thing; its record fixes its tid.
     Create(CreationRecord),
-    /// A new thing minted an actor (`Write::create_actor`).
-    CreateActor(CreationRecord),
     /// An op at a path of a value aspect (whole-value ops at the root).
     Path { tid: Tid, key: u32, op: PathOp },
     /// A fire of a signal with `v`, replacing fire `replaces`.
@@ -188,7 +186,7 @@ impl<'d> Write<'d> {
             .ops
             .iter()
             .flat_map(|o| match o {
-                WriteOp::Create(r) | WriteOp::CreateActor(r) => std::iter::once(r.tid()).chain(r.mint_admin()).collect(),
+                WriteOp::Create(r) => std::iter::once(r.tid()).chain(r.mint_admin()).collect(),
                 WriteOp::Path { tid, .. } | WriteOp::Fire { tid, .. } | WriteOp::PurgeBy { tid, .. } | WriteOp::Expires { tid, .. } | WriteOp::PurgeOnReplace { tid, .. } | WriteOp::Purge { tid, .. } | WriteOp::PurgeCommit { tid, .. } => vec![*tid],
             })
             .filter(|t| !self.created.contains(t))
@@ -249,7 +247,7 @@ impl<'d> Write<'d> {
             w.keys.push(k);
         }
         for o in ops {
-            if let WriteOp::Create(r) | WriteOp::CreateActor(r) = &o {
+            if let WriteOp::Create(r) = &o {
                 w.created.push(r.tid());
             }
             w.ops.push(o);
@@ -300,21 +298,6 @@ impl<'d> Write<'d> {
         self.created.push(t);
         Ok(t)
     }
-
-    /// As `create` (with no expiry), the thing minted an actor: only an actor is granted a role.
-    /// Whoever learns of its role or of the roles granted it learns its public keys with them, before
-    /// it syncs the thing. Make so a thing that is to hold roles
-    /// (an account, a realm); `Osis::set_actor` makes an existing thing one. Its minting is a
-    /// commit of its own ahead of this write's, in the same transaction.
-    pub fn create_actor(&mut self, admin: Tid) -> Result<Tid> {
-        let admin = self.known(admin)?;
-        let rec = self.db.engine(|e| e.thing_record(admin, None));
-        let t = rec.tid();
-        self.ops.push(WriteOp::CreateActor(rec));
-        self.created.push(t);
-        Ok(t)
-    }
-
 
     /// `by` holds `t`: a strong to `t` in `by`'s `holds.0`, so `t` syncs with `by`
     /// wherever `by` is held and stays while some held thing holds it.
@@ -418,15 +401,12 @@ impl<'d> Write<'d> {
         let key = |i: u32| keys.get(i as usize).ok_or_else(|| Error::Invalid("op names no key of its write".into()));
         for op in ops {
             match op {
-                WriteOp::Create(rec) | WriteOp::CreateActor(rec) if acting.is_some() && rec.mint_admin() == acting => {
+                WriteOp::Create(rec) if acting.is_some() && rec.mint_admin() == acting => {
                     // the client's thing goes away with the client (notes/client-port.md §3)
                     return Err(Error::Invalid("a thin client's thing goes with it, so it creates nothing under it: name a thing that stays".into()));
                 }
                 WriteOp::Create(rec) => {
                     m.create(rec);
-                }
-                WriteOp::CreateActor(rec) => {
-                    m.create_actor(rec);
                 }
                 // a dynamic key's kind is known only now: a write of the other kind never
                 // silently does nothing

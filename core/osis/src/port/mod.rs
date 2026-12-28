@@ -50,7 +50,7 @@ pub mod method {
     /// `[] -> [connected, [[tid, state, not_taking, [stranded_by tid*]]*]]`: for a client's thing, the things
     /// it may read and the connections with one of them open.
     pub const STATUS: u64 = 21;
-    /// `[tid] -> [[actor, kind, role, [through*]]*]`
+    /// `[tid] -> [tid*]` (`actors`)
     pub const ACTORS: u64 = 22;
 
     /// `[address, query] -> page` (`writes`, `fired`, `versions`): at most what fits the Call's
@@ -70,14 +70,14 @@ pub mod method {
     pub const RETAINED_COPIES: u64 = 26;
     /// `[tid] -> []` (`drop_retained_copy`)
     pub const DROP_RETAINED_COPY: u64 = 28;
-    /// `[target, grantee, role, opts] -> []` (`grant`)
+    /// `[target, actor, role, opts] -> []` (`grant`)
     pub const GRANT: u64 = 30;
     /// `[target, actor, Opt(role), opts] -> []` (`set_role`)
     pub const SET_ROLE: u64 = 31;
     /// `[actor, target, opts] -> []` (`leave`)
     pub const LEAVE: u64 = 32;
-    /// `[tid, bool] -> []` (`set_actor`)
-    pub const SET_ACTOR: u64 = 35;
+    /// `[tid] -> tid` (`make_actor`)
+    pub const MAKE_ACTOR: u64 = 35;
     /// `[tid] -> []` (`destroy`)
     pub const DESTROY: u64 = 36;
     /// `[] -> [link info*]` (`links`)
