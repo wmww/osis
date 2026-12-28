@@ -510,7 +510,7 @@ fn fork(rule: ForkRule) -> Result<usize, &'static str> {
     walk(Fork { keys: vec![first], holds: [holds(), holds(), holds()], side: 0, writes: BTreeSet::new() }, |s| s.step(rule))
 }
 
-// spec/keys.md §12, §7 (FK_rule, FKC_any, FKC_carryall, FKC_carrycounts): through a fork and its
+// spec/keys.md §14, §7 (FK_rule, FKC_any, FKC_carryall, FKC_carrycounts): through a fork and its
 // end nobody opens a write made where it is revoked, the sides do not rotate against each other, and
 // what the third party wrote on the losing side is read after
 #[test]
@@ -712,7 +712,7 @@ impl Over {
     }
 }
 
-// spec/keys.md §12: what an actor of forked keys reads comes to rest with a key of its own on each side, sealed to nothing
+// spec/keys.md §14: what an actor of forked keys reads comes to rest with a key of its own on each side, sealed to nothing
 // that side replaced; also where a writer valid on both adds seals to either. Where every such key counts, the sides rotate
 // against each other without end
 #[test]

@@ -126,7 +126,7 @@ aspect actor.0: map<blob, blob>;
 /// What the thing keeps of its actors' seeds, by the read key it is hidden under: each a `seeds`.
 aspect seeds.0: map<blob, blob>;
 
-/// The seed of a key of an actor, sealed to another actor (spec/keys.md §9).
+/// The seed of a key of an actor, sealed to another actor (spec/actors.md §7).
 type seed_id = struct {
     of 0: weak,
     key 1: blob,

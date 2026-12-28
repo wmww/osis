@@ -88,7 +88,7 @@ fn written_at(k: &Keys, s: &Secrets) -> BTreeSet<KeyId> {
     k.records.keys().chain(s.seals.keys().map(|b| &b.key)).chain(s.history.keys()).copied().collect()
 }
 
-// spec/keys.md §10; Growth: after any run of rotations, grants with and without history, and revokes,
+// spec/keys.md §9; Growth: after any run of rotations, grants with and without history, and revokes,
 // every reader opens, from the kept keys alone, exactly the keys made under a floor of its own or above,
 // and nothing kept but the tips carries anything
 proptest! {
@@ -221,7 +221,7 @@ fn a_false_secret_is_not_taken() {
     }
 }
 
-// spec/keys.md §12 There: what is found false is not there, so it is missing and added again, and a key its entry
+// spec/keys.md §14 There: what is found false is not there, so it is missing and added again, and a key its entry
 // lacks is carried by nothing; a seal so read makes no key fail
 #[test]
 fn what_is_found_false_is_missing() {

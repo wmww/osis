@@ -1,10 +1,10 @@
 //! Seal and wrap openers (spec/wire.md §7, spec/keys.md §3, spec/crypto.md §4) on hostile bytes under fixed
-//! keys, plus the `secrets.0` and `keys.0` value decoders: never panic.
+//! keys, plus the decoders of what holds keys: never panic.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use osis_base::{Actor, BlobId, KeyActorId, KeyId, Limits, Tid, decode};
-use osis_crypto::{SealSlot, HISTORY_NONCE_LEN, KemSecret, Secret32, decrypt_blob, open_seal, open_history, open_public_seal, open_sealed, unpad, unwrap};
+use osis_base::{ActorKeyId, BlobId, KeyId, Limits, Tid, decode};
+use osis_crypto::{SealSlot, HISTORY_NONCE_LEN, KemSecret, Secret32, decrypt_blob, open_hidden, open_history, open_maker, open_public_seal, open_seal, open_sealed, unpad, unwrap};
 use osis_schema::core_types as ct;
 use osis_schema::RawKey;
 
@@ -17,15 +17,20 @@ fuzz_target!(|data: &[u8]| {
     if let Some((nonce, sealed)) = data.split_first_chunk::<HISTORY_NONCE_LEN>() {
         let _ = open_history(&thing, &key, &s, nonce, 1, sealed);
     }
+    let _ = open_hidden(&thing, "seeds.0", &key, &s, data);
+    let _ = open_maker(&[7; 32], &s, data);
     let _ = unwrap(&s, &BlobId([5; 32]), data);
     let prefix = data.first().map_or(0, |b| usize::from(*b));
     let _ = decrypt_blob(data, prefix, &s);
     let _ = unpad(data);
     if let Ok(v) = decode(data, &Limits::DEFAULT) {
         let _ = open_public_seal(&v);
-        let _ = open_seal(&SealSlot { thing: &thing, key: &key, actor: &Actor::Key(KeyActorId([4; 32])), to: &[] }, &[&kem], &v);
-        let joint = [KeyId([4; 32]), KeyId([5; 32])];
-        let _ = open_seal(&SealSlot { thing: &thing, key: &key, actor: &Actor::Thing(Tid::from_bytes([4; 24])), to: &joint }, &[&kem, &kem], &v);
+        let (actor, joint) = (Tid::from_bytes([4; 24]), [ActorKeyId([4; 32]), ActorKeyId([5; 32])]);
+        let slot = SealSlot { of: &thing, key: &key.0, actor: &actor, to: &joint };
+        let _ = open_seal(&SealSlot { to: &joint[..1], ..slot }, &[&kem], &v);
+        let _ = open_seal(&slot, &[&kem, &kem], &v);
+        let _ = ct::SUCCESSION.decode(&v).map(|s| s.gives());
+        let _ = <ct::Seeds as osis_schema::Codec>::from_value(&v);
         let _ = ct::SECRETS.decode(&v);
         let _ = ct::KEYS.decode(&v);
     }

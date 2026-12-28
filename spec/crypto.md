@@ -54,7 +54,7 @@ A tid as input is its 24 bytes.
 - **Section** (per thing, inside a commit blob): the commit's parts on the thing, sealed under `kdf("section", k, commit ID || nonce)`, k a read key of the thing and nonce 16 fresh random bytes, the key's ID and the nonce in the clear beside it. In a copy (spec/sync-judgement.md §2) and in a role commit, k is the blob key, so the blob's wraps alone gate it. Bytes: spec/wire.md §4.
 - **Maker** (per commit, beside its signatures): who wrote it, told to those behind its author (spec/wire.md §4 Maker). `nonce || AEAD` under `kdf("maker", k, nonce)`, k a current read key of the thing behind the author, nonce 16 fresh random bytes, the AEAD nonce 0, the AD the commit's maker digest. Its length is that of its padding, a power of two, and it names no key: a reader of that thing tries those it holds.
 - **Told** (in a succession of actor F, spec/wire.md §7): the same under `kdf("told", k, nonce)`, k a read key of the thing behind F, the AD F's tid.
-- **Hidden value** (in a role part of thing X, spec/wire.md §7): what X's grants do not show to a node with sync alone. `nonce || AEAD` under `kdf("hidden", k, nonce)`, k a read key of X, whose ID stands beside it, nonce 16 fresh random bytes, the AEAD nonce 0, the AD canonical `[tid, ak, key ID]`.
+- **Hidden value** (in a role part of thing X, spec/wire.md §7): what X's grants do not show to a node that keeps it in a blind store. `nonce || AEAD` under `kdf("hidden", k, nonce)`, k a read key of X, whose ID stands beside it, nonce 16 fresh random bytes, the AEAD nonce 0, the AD canonical `[tid, ak, key ID]`.
 
 ## 5. Hashes and links
 - Keyed content hashes, under the dedup secret:

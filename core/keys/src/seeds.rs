@@ -37,7 +37,7 @@ pub enum SeedWhy {
     NotAsked(Tid),
     /// Who made it is out.
     Maker,
-    /// An actor with the role has no seal of the seed, and the judging node cannot add it: this holds only after a
+    /// An actor with the role, and not left out, has no seal of the seed, and the judging node cannot add it: this holds only after a
     /// complete pass.
     Absent(Tid),
 }
@@ -92,8 +92,7 @@ impl Behind<'_> {
             if maker_out(k) {
                 return Some(SeedWhy::Maker);
             }
-            let open = |a: &Tid| self.actors.get(a).is_some_and(|v| !v.current(level).is_empty());
-            let absent = self.asked(level).find(|a| !opens(k) && open(a) && !self.sealed(k, level, a));
+            let absent = self.asked(level).find(|a| !opens(k) && !self.sealed(k, level, a) && self.sealing(level, a, self.behind(k)).is_some());
             absent.map(|a| SeedWhy::Absent(*a))
         };
         self.keys().iter().filter_map(|(k, l)| Some((*l, why(k, *l)?))).collect()
@@ -102,16 +101,21 @@ impl Behind<'_> {
     /// The seals that the grants ask for and that are absent, of each seed `opens` says the node holds, but for
     /// those of the levels `due`.
     pub fn missing(&self, due: &BTreeMap<Role, SeedWhy>, opens: impl Fn(&ActorKeyId) -> bool) -> Vec<SeedTo> {
-        let old = |k: &ActorKeyId| self.actors.get(self.actor).is_some_and(|v| v.old(k));
         let mut out = Vec::new();
         for (k, level) in self.keys().iter().filter(|(k, l)| !due.contains_key(l) && opens(k)) {
             let lacks = self.asked(*level).filter(|a| !self.sealed(k, *level, a));
-            out.extend(lacks.filter_map(|a| Some(SeedTo { key: *k, actor: *a, to: self.sealing(*level, a, old)? })));
+            out.extend(lacks.filter_map(|a| Some(SeedTo { key: *k, actor: *a, to: self.sealing(*level, a, self.behind(k))? })));
         }
         out
     }
 
-    /// The keys a seed of `level` is sealed to for `actor`, `old` the keys of F that are replaced once it is written: every current one
+    /// The keys of F that whoever is given the seed of its current key `k` must not lead back to: the replaced ones, and those that
+    /// came with it.
+    fn behind(&self, k: &ActorKeyId) -> impl Fn(&ActorKeyId) -> bool {
+        move |j| self.actors.get(self.actor).is_some_and(|v| v.old(j) || v.with(k, j))
+    }
+
+    /// The keys a seed of `level` is sealed to for `actor`, `old` those of F it must not lead back to: every current one
     /// of that level. None where it has none, or is **left out**: its keys lead back to one of `old`.
     ///
     /// Invariant: so of two things with roles on each other neither gives a new seed to keys that a party revoked from the
@@ -189,7 +193,7 @@ impl Behind<'_> {
     }
 
     /// The seeds `ring` holds of F's replaced keys for read alone, but for those `kept` on the thing already
-    /// (spec/keys.md §9): what whoever joins the thing reads the past of F by.
+    /// (spec/actors.md §7): what whoever joins the thing reads the past of F by.
     pub fn earlier(&self, ring: &Ring, kept: &BTreeSet<ActorKeyId>) -> BTreeMap<SeedName, [u8; 32]> {
         let Some(view) = self.actors.get(self.actor) else { return BTreeMap::new() };
         let old = ring.secrets(self.actor).filter(|s| !kept.contains(&s.id()) && view.old(&s.id()) && view.for_read(&s.id()));

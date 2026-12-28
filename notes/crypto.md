@@ -37,5 +37,5 @@ XChaCha20-Poly1305 does not bind a ciphertext to one key: whoever picks both key
 
 ## Rejected
 - A node's keys as the only sealing target: a granter would need the grantee's list of nodes, and each new node new grants from everyone.
-- A tid committing to the key used for sealing: 1.2 KB in every copy of its record, and a rotation would need a new tid.
+- A tid that is the hash of the keys in use: replacing them would need a new tid. It commits to the first keys only, at 3 KB a key in the record.
 - HPKE (SHA-256 inside, no hybrid), AEGIS (slow without hardware), ML-KEM-1024 (768 matches TLS practice).

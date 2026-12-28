@@ -35,6 +35,8 @@ pub struct ActorView {
     astray: [BTreeSet<ActorKeyId>; 3],
     /// Those that are or were for read alone.
     for_read: BTreeSet<ActorKeyId>,
+    /// The keys of each set and pair.
+    sets: Vec<BTreeSet<ActorKeyId>>,
 }
 
 /// What a node knows of the actors a judgement names.
@@ -122,7 +124,8 @@ impl ActorView {
         while let Some(i) = go.pop() {
             go.extend(after.get(i).into_iter().flatten().filter(|a| past.insert(**a)));
         }
-        let mut out = ActorView { public, ..ActorView::default() };
+        let sets_of = sets.iter().map(|s| s.keys.iter().flatten().copied().collect()).collect();
+        let mut out = ActorView { public, sets: sets_of, ..ActorView::default() };
         for (l, replaced) in replaced.iter().enumerate() {
             for (i, x) in sets.iter().enumerate() {
                 let Some(k) = x.keys.get(l).copied().flatten() else { continue };
@@ -164,6 +167,10 @@ impl ActorView {
     /// Whether it was replaced at every level it was of.
     pub fn old(&self, key: &ActorKeyId) -> bool {
         self.public.contains_key(key) && !self.current.iter().chain(&self.astray).any(|s| s.contains(key))
+    }
+    /// Whether `other`, another key, came with `key` in one set or pair.
+    pub fn with(&self, key: &ActorKeyId, other: &ActorKeyId) -> bool {
+        key != other && self.sets.iter().any(|s| s.contains(key) && s.contains(other))
     }
     /// Whether it is or was a key for read alone.
     pub fn for_read(&self, key: &ActorKeyId) -> bool {

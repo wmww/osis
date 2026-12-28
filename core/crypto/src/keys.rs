@@ -26,7 +26,7 @@ impl ActorSecret {
         let key = ActorKey::new(*sign.verifying_key().as_bytes(), *kem.public().as_bytes());
         ActorSecret(Arc::new(ActorSecretParts { seed: seed.clone(), sign, kem, id: key.id(), key }))
     }
-    /// What the thing behind its actor keeps, sealed (spec/keys.md §9).
+    /// What the thing behind its actor keeps, sealed (spec/actors.md §7).
     pub fn seed(&self) -> &Secret32 {
         &self.0.seed
     }

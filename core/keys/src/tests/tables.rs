@@ -145,7 +145,7 @@ fn what_a_writer_read_by_is_held_beside_its_basis() {
     assert_eq!((basis.clone(), log.beside(&basis, applied)), (names(&[5]), Vec::new()));
 }
 
-// spec/keys.md §12, spec/commits.md §2 Basis: what rests on an end the reading does not apply
+// spec/keys.md §14, spec/commits.md §2 Basis: what rests on an end the reading does not apply
 // counts for nothing, and a new commit's basis reaches none of it
 #[test]
 fn what_rests_on_a_fallen_end_does_not_count() {
@@ -164,7 +164,7 @@ fn what_rests_on_a_fallen_end_does_not_count() {
     assert!(may_carry(&none, &one, |_| false) && !may_carry(&one, &none, |_| false) && may_carry(&one, &none, |c| *c == commit(2)));
 }
 
-// spec/keys.md §12 Frozen: what a commit that pends rests on is not known, nor what one naming it does: its keys
+// spec/keys.md §14 Frozen: what a commit that pends rests on is not known, nor what one naming it does: its keys
 // neither count nor fail, whatever else is seen to fall, and a new commit rests on what is left
 #[test]
 fn what_rests_on_what_is_not_held_is_frozen() {
@@ -191,7 +191,7 @@ fn forked() -> Actors {
     Actors::from([(tid(2), view(20, &[whole(21, &[20]), whole(22, &[20])], &[22])), (tid(3), view(3, &[], &[]))])
 }
 
-// spec/keys.md §12: a key is as good as its best commit. Anyone can sign a record again: a copy in a commit that
+// spec/keys.md §14: a key is as good as its best commit. Anyone can sign a record again: a copy in a commit that
 // does not count, or that seals it to a rival's key, takes nothing from the commit that made it; a key
 // whose every commit fails so counts for nothing
 #[test]
@@ -206,7 +206,7 @@ fn a_copied_record_takes_nothing_from_its_key() {
     assert_eq!(t.failing.keys().copied().collect::<Vec<_>>(), [2, 3, 4, 5, 6, 7, 8].map(commit));
 }
 
-// spec/keys.md §12: a seal to a rival's key that the node does not go by makes a key count for nothing in the key's
+// spec/keys.md §14: a seal to a rival's key that the node does not go by makes a key count for nothing in the key's
 // own commit, and is not there in a later one, whoever added it: so it costs this side no rotation
 #[test]
 fn a_seal_to_a_rivals_key_is_not_there() {
@@ -234,7 +234,7 @@ fn a_reader_of_a_floor_above_every_key_gets_a_seal() {
     assert_eq!(seal_at(&t, &actors, &key(11), &Tid::PUBLIC, 0), Some(Sealing::To(BTreeSet::new())));
 }
 
-// spec/keys.md §12: a record's `n` is at most one above the number of role commits its basis reaches, each
+// spec/keys.md §14: a record's `n` is at most one above the number of role commits its basis reaches, each
 // counted once
 #[test]
 fn a_keys_number_is_bounded_by_its_basis() {
@@ -245,7 +245,7 @@ fn a_keys_number_is_bounded_by_its_basis() {
     assert_eq!([(1, 1), (1, 2), (4, 4), (4, 5)].map(|(c, n)| log.bounds(&commit(c), n)), [true, false, true, false]);
 }
 
-// spec/keys.md §10: what is kept is the tips
+// spec/keys.md §9: what is kept is the tips
 #[test]
 fn spent_keys() {
     let mut t = plain();
@@ -375,7 +375,7 @@ fn a_derived_key_beside_an_own_one() {
     assert_eq!((t.current(), t.tips()), (ids(&[11]), ids(&[10, 11])));
 }
 
-// spec/keys.md §10: a key that fell is no tip, so it is sealed to nobody; it is kept while something is written under it
+// spec/keys.md §9: a key that fell is no tip, so it is sealed to nobody; it is kept while something is written under it
 // and no tip carries it.
 #[test]
 fn a_fallen_key_is_kept_and_sealed_to_nobody() {
@@ -447,7 +447,7 @@ fn what_makes_an_actors_keys_due() {
     }
 }
 
-// spec/actors.md §8 Left out: an actor whose keys open by a replaced key of F gets no seed of F's, at any depth; once its keys
+// spec/actors.md §7 Left out: an actor whose keys open by a replaced key of F gets no seed of F's, at any depth; once its keys
 // open by the new one alone, it does
 #[test]
 fn an_actor_is_left_out_while_its_keys_lead_back() {
@@ -469,4 +469,8 @@ fn an_actor_is_left_out_while_its_keys_lead_back() {
     seeds.extend(seed(2, 21, &[(3, &[31])]));
     let to = aids(&[21]);
     assert_eq!(judge(&seeds, &actors), (true, vec![SeedTo { key: aid(11), actor: tid(2), to }], vec![]), "a seal of the key it leads to, and none of one that replaces it");
+    // nor one whose keys lead to another that came with the key
+    let set = KeySet { admin: public(1), write: Some(public(4)), read: None };
+    let actors = Actors::from([(tid(1), std::sync::Arc::new(ActorView::of(&set, &[], |_| true))), (tid(2), view(2, &[], &[]))]);
+    assert_eq!(judge(&seed(2, 2, &[(1, &[4])]), &actors).1.iter().map(|s| s.key).collect::<Vec<_>>(), [aid(4)]);
 }

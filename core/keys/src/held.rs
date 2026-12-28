@@ -1,4 +1,4 @@
-//! What a node holds of one thing's keys, read from the role commits it holds (spec/keys.md §4, §9, §12). All of it is in
+//! What a node holds of one thing's keys, read from the role commits it holds (spec/keys.md §4, §9, §14). All of it is in
 //! the clear, so blind stores judge it alike.
 
 use crate::actors::{Actors, Stands, stand};
@@ -71,7 +71,7 @@ impl Said {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ThingKeys {
     /// Every key a held commit's header supersedes: kept for good, so a key is known to be old by it
-    /// however few records are left. And each that counts again once its seals went as spent (spec/keys.md §10).
+    /// however few records are left. And each that counts again once its seals went as spent (spec/keys.md §9).
     pub superseded: BTreeSet<KeyId>,
     /// Of the keys that count.
     pub records: BTreeMap<KeyId, Record>,
@@ -79,7 +79,7 @@ pub struct ThingKeys {
     pub seals: BTreeMap<KeyId, BTreeSet<SealedTo>>,
     /// Per key, the earlier ones whose secrets its history entries that are there hold.
     pub carries: BTreeMap<KeyId, BTreeSet<KeyId>>,
-    /// The keys with a held record that neither count nor fail (spec/keys.md §12 Frozen).
+    /// The keys with a held record that neither count nor fail (spec/keys.md §14 Frozen).
     pub frozen: BTreeSet<KeyId>,
     /// Those with a held record that do not count, with it.
     pub failed: BTreeMap<KeyId, Record>,
@@ -175,7 +175,7 @@ impl ThingKeys {
         self.carries.get(k).is_some_and(|c| c.contains(earlier))
     }
 
-    /// The keys sealed to actors, for what was written under them to stay in reach (spec/keys.md §10): the current
+    /// The keys sealed to actors, for what was written under them to stay in reach (spec/keys.md §9): the current
     /// ones, and each superseded one no tip above it carries.
     pub fn tips(&self) -> BTreeSet<KeyId> {
         let mut tips = self.current();
@@ -190,13 +190,13 @@ impl ThingKeys {
         tips
     }
 
-    /// Whether `actor` has its seal at tip `k` (spec/keys.md §10). At one that is not current that is a seal to any keys of
+    /// Whether `actor` has its seal at tip `k` (spec/keys.md §9). At one that is not current that is a seal to any keys of
     /// it: whoever has its later ones has the seeds of its earlier.
     pub fn sealed(&self, k: &KeyId, actor: &Tid) -> bool {
         self.seals.get(k).is_some_and(|b| b.iter().any(|(a, _)| a == actor))
     }
 
-    /// What is kept (spec/keys.md §10): the tips, the frozen keys, and those that fell with something written under them
+    /// What is kept (spec/keys.md §9): the tips, the frozen keys, and those that fell with something written under them
     /// that no tip carries. All else a later key carries or nothing needs, so a thing's keys grow with its rotations alone.
     pub fn unspent(&self) -> BTreeSet<KeyId> {
         let mut out = self.tips();

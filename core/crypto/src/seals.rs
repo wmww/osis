@@ -1,4 +1,4 @@
-//! Seals of read keys and of actors' seeds (spec/keys.md §3, §9, spec/wire.md §7), and what is encrypted under a
+//! Seals of read keys and of actors' seeds (spec/keys.md §3, spec/actors.md §7, spec/wire.md §7), and what is encrypted under a
 //! read key of a thing beside its content: history entries, hidden values, padded parts. What a seal names and
 //! which keys an entry carries are osis-keys'; this module seals and opens the bytes.
 

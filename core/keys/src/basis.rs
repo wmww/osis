@@ -1,5 +1,5 @@
 //! Role commits of one thing by what their writers held (spec/commits.md §2 Basis), and which keys count
-//! in a reading (spec/keys.md §12): what keeps the sides of a fork apart.
+//! in a reading (spec/keys.md §14): what keeps the sides of a fork apart.
 
 use osis_base::CommitId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,7 +20,7 @@ pub struct RoleLog {
     commits: BTreeMap<CommitId, Said>,
 }
 
-/// Whether a key counts in a reading (spec/keys.md §12).
+/// Whether a key counts in a reading (spec/keys.md §14).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Counts {
     No,
@@ -64,7 +64,7 @@ impl RoleLog {
             Some(_) => Counts::No,
         }
     }
-    /// Whether a record numbered `n` in commit `id` may count (spec/keys.md §12): each role commit raises
+    /// Whether a record numbered `n` in commit `id` may count (spec/keys.md §14): each role commit raises
     /// `n` by one at most.
     /// Invariant: floors are compared by `n`, so no writer puts one out of reach of later keys.
     pub fn bounds(&self, id: &CommitId, n: u64) -> bool {
