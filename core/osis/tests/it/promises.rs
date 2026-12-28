@@ -2187,3 +2187,45 @@ fn a_join_does_not_wait_out_its_sharers_new_claim() {
     w.share(0, a, 1, Role::Write).unwrap();
     w.share(1, b, 2, Role::Read).unwrap();
 }
+
+// promise: convergence
+// Admin 0 of an organization that administers t, not holding t itself, removes admin 1, who had let node 3 write t; admin 2,
+// whose node had that grant, is away. Node 3 hears of the removal and is out. It is in again once node 2 is back and says so
+// unasked (spec/validity.md §1.8), and reads what node 2 had of its writes, with nobody writing anything; what it had sent to
+// nobody is gone (issues/unsent-writes-of-one-put-back.md).
+#[test]
+fn whom_a_removed_admin_let_in_waits_for_another_admin() {
+    use crate::common::{TestWrites as _, s, untyped};
+    let mut w = World::strangers(28, 4);
+    let org = w.mint(0).unwrap();
+    w.db(0).set_actor(org, true).unwrap();
+    for j in [1, 2] {
+        w.share(0, org, j, Role::Admin).unwrap();
+    }
+    w.contact(0, 3).unwrap();
+    w.contact(2, 3).unwrap();
+    w.run();
+    let one = w.party(1);
+    let t = w.db(1).commit_with(|x| { let t = x.create(org, None)?; x.hold(one, t)?; Ok(t) }).unwrap();
+    w.hand(1, t, 2).unwrap();
+    w.share(1, t, 3, Role::Write).unwrap();
+    w.run();
+    let write = |w: &World, k: &str| w.db(3).commit_with(|x| x.at(t, untyped(k)).set(&s(k))).unwrap();
+    let stands = |w: &World, i: usize| (w.db(i).role_on(t).unwrap(), ["t:a.0", "t:b.0"].map(|k| w.db(i).at(t, untyped(k)).get().unwrap().is_some()));
+    write(&w, "t:a.0");
+    w.run();
+    w.online(1, false);
+    w.online(2, false);
+    write(&w, "t:b.0");
+    w.removed_from(3, t);
+    w.db(0).set_role(org, one, None, Default::default()).unwrap();
+    w.run();
+    assert_eq!(stands(&w, 3), (None, [false; 2]));
+    w.online(2, true);
+    w.run();
+    assert_eq!(stands(&w, 2), (Some(Role::Admin), [true, false]));
+    assert_eq!(stands(&w, 3), (Some(Role::Write), [true, false]));
+    write(&w, "t:b.0");
+    w.run();
+    assert_eq!(stands(&w, 2).1, [true; 2]);
+}
