@@ -1,0 +1,129 @@
+# Actors
+> Summary: Who acts, and by which keys: actors and their key sets, successions, the keys a node goes by where several succeed one, when a commit is authored, words, hidden role commits, who wrote a commit for those behind its author, the actor of a thing and its seeds, when keys are due and who replaces them, closing.
+
+**Principle:** a thing has grants, an actor has keys. A grant names an actor, and whoever judges a commit sees the actor's keys and nothing behind them.
+
+## Properties
+- **Opaque**: who may act as an actor is seen by those with a role on the thing behind it, and by nobody else. Others see that its keys changed, at which level, and when.
+- **Two questions**: whose commit it is goes by the keys that signed it (§4); what its author may do goes by the grants on the thing written (spec/validity.md). A succession changes nothing in the second, a grant nothing in the first but who may speak a word (§5).
+- **Had in time stays**: replacing an actor's keys hides nothing at a node that had it in time, and nothing anywhere once somebody still in, or with the role for it on the thing written, who had it in time has spoken for it.
+- **Replaced keys give nothing**: at a node that goes by a succession, nothing made up by the keys it replaced is authored, now or after any later succession, but by the word of one who could have made the like. One who holds replaced keys can leave a fork of the actor's keys, no more (§3.4).
+- **Honest successions settle**: where those left behind an actor hold the keys that successions made apart gave, the next one ends it at every node, with no user.
+- **Determined**: which commits are authored at a node is a function of the commits it holds, when each came, and its trust set (§3.3).
+
+## 1. Actors and keys
+- **Actor**: a tid whose creation record holds its first **key set**, or **the public** (spec/permissions.md §1.1). It has admin on itself. Nobody else has a role on it, and a grant write on it counts for nothing.
+- **Key set**: one key for each **level**, admin, write and read. The one for write may be that for admin, and the one for read that for write. Each key signs, and is sealed to (spec/crypto.md).
+- A **key** is named by its **ID**, a hash of its public keys. Its **level in a set** is the highest it stands for there.
+- **Key unit**: the creation record and the successions of an actor, in the clear. Whoever knows the tid may sync it. It names no thing and no other actor.
+
+## 2. Successions
+A **succession** is a role commit on an actor F, signed with keys of F, that gives new keys in place of some.
+- **Whole**: signed with the admin key of one or more sets. It **replaces** each of these sets, with all the write and read keys that came of it, and gives a new set.
+- **Lower**: signed with the write key of one or more sets. It replaces the write and read keys of each, and gives new ones for both. The admin keys stay.
+- **Closing** (§9): a whole one that gives no keys.
+- It counts for nothing where one of the keys it is signed with is no key of F of that level, or where it gives a key that F had before it on the way to it. While such a key is only not known yet, the succession waits.
+- It is judged by nothing else: not by its date, a word, or a grant.
+
+Below, a set also stands for the pair of write and read keys that a lower succession gives. It **comes of** each set its succession replaces, and of what those come of. The first set comes of none.
+
+## 3. The keys a node goes by
+### 3.1 Current
+From the first set on, a node **goes by** each succession it picks (§3.3) among those that replace a set it has come to, and comes to the set that one gives. What it comes to and no succession it goes by replaces is **current** there.
+
+### 3.2 Rivals
+Successions that replace the same set, neither coming of the other, are **rivals**. Rivals may come together again: one succession may replace what each gave.
+
+### 3.3 Which it picks
+Of the rivals that replace a set, a node picks:
+1. **behind F** (§6), only those with a line whose last succession was made by one who is in, where there are any. A **line** goes from a rival through successions, each replacing what the one before gave, to one that nothing replaces;
+2. of these, the ones in its trust set, where there are any;
+3. else all.
+
+- The **trust set** (spec/validity.md §5.1) holds, beside takings, the successions a node goes by at the end of each batch, and no others. So of rivals a node goes by what it had first, and by both where they came in one batch.
+- Where things have roles on each other, 1 may turn on itself: a rival left out by it a second time within one batch stays out until the next.
+
+### 3.4 Forks of keys
+While rivals have not come together, they are a **fork** of F's keys. A node reports it, and its user may choose (spec/validity.md §5.2): the node then goes by the chosen succession in place of its rivals. A fork of the keys makes nothing pending by itself (§5.3).
+
+## 4. Authored
+A commit names one author, an actor F, and is signed with one or more keys of F.
+
+### 4.1 Signing
+A node signs with the key of the lowest level that will do, of **each** current set of F that it holds, those of rivals it does not go by among them.
+
+### 4.2 The rule
+A commit is **authored at level l**, for a thing T it writes, where it **passes** the first set of F at l. It passes a set X where it is signed with a key of level l or above of X or of a set that came of X, and
+- where the node goes by no succession replacing X, it is signed with such a key of X itself;
+- else, for each succession S that the node goes by and that replaces X, one of these holds:
+  - **in time**: it is signed with such a key of X itself, and the node received it by the `ts` of S and at an earlier millisecond than S, both by its wall clock;
+  - a **word** for it against S stands, at level l (§5);
+  - it passes the set S gives.
+
+So it is asked for a key of each rival where the node goes by several, and a lower succession is asked about only for a commit signed at write or read.
+
+- Each part of a commit is judged so on its own thing, as words are.
+- A part counts for no more than the highest level it is authored at (spec/validity.md §1.3). One authored at none that it needs is **unauthored**.
+- When each commit came is kept with it, for as long as it is held.
+
+### 4.3 What an unauthored one is
+- It is **hidden**: it counts for nothing, as if not held. It is not dropped for that. It counts from when it becomes authored.
+- A node that goes by a succession takes no content commit signed with replaced keys alone, unless with a word that stands for it. A role commit it takes as spec/validity.md §1.9 says, whatever became of the keys.
+
+## 5. Words
+### 5.1 Form
+A **word** is what a role commit W on T says for a commit c on T, against a lowering on T or a succession: that this one does not take c.
+- W **names** commits, and states what it is **against**: commit IDs of lowerings and of successions. It speaks for each commit it names against each of these. The list of a lowering speaks also against that lowering itself.
+- The basis of a role commit (spec/commits.md §2) names commits in the same way.
+- A **vouch** is a role commit that holds words and nothing else.
+- Against what the node does not hold, a word says nothing yet.
+
+### 5.2 When it stands
+- **Against a lowering**: spec/validity.md §1.7.
+- **Against a succession of F**, for a commit c of F, at level l, where W is itself authored at l, and
+  - W is by F too; or
+  - W's author had the role l on T just before W, by a grant that stands, and no lowering since struck that, but one against which a word for c stands. For a grant write or a vouch the role is admin, whatever l is. For a self-revoke, and for a purge that W's author could not make, this is not enough.
+- **No word holds itself up**: what stands by words is the least set for which these rules hold.
+
+### 5.3 Hidden role commits
+A hidden role commit of T that could have applied (spec/validity.md §1.9) **matters** where other acts on T would stand were all such read as authored.
+- A node that has not read T holds T **pending** (spec/validity.md §5.4) while one matters. Its user may choose: to take one as authored, or to read T without them.
+- One that has read T, at the end of a batch before, keeps its reading.
+- A blind store reads T both ways: with every such commit, and with none. What may be asked of it (spec/validity.md §5.3) holds where it does in one, and what is sure, where it does in both.
+
+### 5.4 Words written unasked
+After each batch, and before it replaces any keys, a node writes one vouch on T with all the words it has to say there. It has one to say for a commit c of an actor F, against a succession S of F that it holds, whether or not it goes by S, where c does not pass S without it, the word would stand (§5.2) and none does, and
+- the node counts c, and received it in time (§4.2) against S; or
+- the node is behind F, and who wrote c is in (§6), whenever it came.
+
+## 6. Who wrote it
+- **Behind an actor F** are those with a role on the thing whose actor F is (§7).
+- **Second signature**: beside the one by F's keys a commit carries another, by the actor G through which its writer has its role on the thing A behind F, made as for a commit on A, and sealed under A's read key. Where G has a thing behind it, that one carries another in turn, and so on in to an actor with none. So whoever is behind an actor knows who wrote, one step in. A commit signed by an actor with nothing behind it has none.
+- Who wrote c **is in**, at a node behind F, where
+  - G has the role on A, by the grants there, that acting at the level of c takes; and
+  - the keys of G that signed are current there or, where the node is behind G, who wrote it there is in.
+- A second signature that does not verify, or is absent, is by nobody who is in.
+
+## 7. The actor of a thing
+- An admin of a thing A gives it an actor: it mints an actor F, and writes F's tid on A. Nothing in F's key unit names A. A grant meant for those with a role on A names F.
+- **Several**: admins may do so apart. A then has each of these actors, and all below holds for each.
+- **Seeds**: every key of F has a seed. It stands on A, sealed to each actor with the role of its level or above on A, to that one's current keys of the same level, all together.
+- Whoever opens a seed checks it against F's key unit. One that does not give a key of F is read as absent.
+- Whoever holds a seed adds the seals that A's grants ask for and lack, but none of a key that is due (§8).
+- The seeds of F's earlier read keys stand under A's read key and go with its history (spec/keys.md §7).
+
+## 8. Replacing keys
+- **Due**: a current key of F is due, at a node behind F, where
+  - its seed is sealed, on A, to a key that is not current, or to an actor without the role of its level there;
+  - who made it is not in (§6);
+  - an actor with the role of its level on A cannot have its seed from A;
+  - or one of a higher level is due.
+
+  Rivals alone make nothing due.
+- **Who**: who holds an admin key of each current set of F makes a whole succession, where a key of admin is due or it may anyway. Else a writer makes a lower one.
+- **What**: it is signed with a key of each current set its writer holds, those of rivals it does not go by among them, and so replaces them all. New seeds are random, and sealed on A to the actors that have the role.
+- **When**: whoever revokes or lowers on A at once: F's keys, then those of each actor that these make due and that it may replace. Anyone else after a complete pass (spec/sync-status.md §1), where it is still due.
+- Words come first (§5.4), then keys.
+
+## 9. Closing
+A closing succession leaves F no current key. What was authored stays so by §4. Those behind A close its actors when A is destroyed or expires. Its rivals are a fork as any.
