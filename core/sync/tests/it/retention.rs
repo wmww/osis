@@ -122,9 +122,10 @@ fn a_peer_that_never_stops_sending_holds_no_judgement_back() {
         w.step_or_wake();
         w.step_or_wake();
     };
+    // node 1 holds the keys of its author, or it would wait for them
+    let me = w.node(0).account.unwrap().actor;
     let (t, pk) = w.write(0, |e| {
         let mut m = Mutation::new();
-        let me = e.tid();
         let t = e.new_thing(&mut m, me);
         let c = e.commit(m).unwrap().unwrap();
         (t, e.package(&c).unwrap().unwrap())
@@ -365,9 +366,13 @@ fn one_granted_write_without_history_writes_purges_and_mints() {
     let f = w.write(0, |e| e.make_actor(&t)).unwrap().0;
     w.run();
     let under = w.write(2, |e| {
+        // a commit is by one actor: the strong as itself, the thing as its admin
         let mut m = Mutation::new();
-        let x = m.create(e.thing_record(f, None));
-        m.op(t, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(x)) }).unwrap();
+        let record = e.thing_record(f, None);
+        m.op(t, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(record.tid())) }).unwrap();
+        e.commit(m).unwrap();
+        let mut m = Mutation::new();
+        let x = m.create(record);
         m.set(x, &value_ak(), &Value::Str("under it".into())).unwrap();
         e.commit(m).unwrap();
         x
