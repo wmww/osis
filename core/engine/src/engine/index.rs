@@ -83,38 +83,16 @@ fn put_setmap<K: Rec + Ord + Clone + std::hash::Hash + Send + Sync + 'static, T:
 
 /// Writes a role commit's `PERM_PARTS` row (with its record).
 pub(crate) fn put_perm(tx: &mut Tx<'_>, id: &CommitId, parts: &crate::apply::validity::PermParts, shred: Shred) -> Result<()> {
-    put_commit_row(tx, PERM_PARTS, id, parts, shred)
+    let t = tx.txn.index(PERM_PARTS)?;
+    tx.txn.table_put_in(t, &id.0, enc(parts), shred, false)?;
+    Ok(())
 }
 
 /// Removes a commit's `PERM_PARTS` row, shredded (with its record).
 pub(crate) fn remove_perm(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
-    remove_commit_row(tx, PERM_PARTS, id)
-}
-
-/// Writes commit `id`'s row of index `name`, a table keyed by commit: a role commit's.
-fn put_commit_row<T: Rec>(tx: &mut Tx<'_>, name: &[u8], id: &CommitId, row: &T, shred: Shred) -> Result<()> {
-    let t = tx.txn.index(name)?;
-    tx.txn.table_put_in(t, &id.0, enc(row), shred, false)?;
-    Ok(())
-}
-
-fn remove_commit_row(tx: &mut Tx<'_>, name: &[u8], id: &CommitId) -> Result<()> {
-    let t = tx.txn.index(name)?;
+    let t = tx.txn.index(PERM_PARTS)?;
     tx.txn.table_remove(t, &id.0, Shred::Yes)?;
     Ok(())
-}
-
-/// Every row of index `name`, a table keyed by commit; an error when one does not decode (the
-/// open then rebuilds).
-fn load_commit_rows<T: Rec>(tx: &mut Tx<'_>, name: &[u8]) -> Result<BTreeMap<CommitId, T>> {
-    let t = tx.txn.index(name)?;
-    let mut out = BTreeMap::new();
-    scan_table(&mut tx.txn, t, &[], None, |k, v| {
-        let id = CommitId(k.as_slice().try_into().map_err(|_| Error::Corrupt("commit row key"))?);
-        out.insert(id, dec(&v)?);
-        Ok(())
-    })?;
-    Ok(out)
 }
 
 /// Every role commit's `PERM_PARTS` row, from its record (after a rebuild).
@@ -131,7 +109,14 @@ fn write_perm_all(tx: &mut Tx<'_>) -> Result<()> {
 /// decode (the open then rebuilds).
 pub(crate) fn load_perm(tx: &mut Tx<'_>) -> Result<BTreeMap<CommitId, crate::apply::validity::PermParts>> {
     let _s = osis_base::costs::span("open: grants rows");
-    load_commit_rows(tx, PERM_PARTS)
+    let t = tx.txn.index(PERM_PARTS)?;
+    let mut out = BTreeMap::new();
+    scan_table(&mut tx.txn, t, &[], None, |k, v| {
+        let id = CommitId(k.as_slice().try_into().map_err(|_| Error::Corrupt("commit row key"))?);
+        out.insert(id, dec(&v)?);
+        Ok(())
+    })?;
+    Ok(out)
 }
 
 /// What of a commit its record holds ahead of its blob (version 1): received, origin, dropped

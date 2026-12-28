@@ -1009,12 +1009,6 @@ pub(crate) fn unjudgeable(core: &crate::engine::State, id: &CommitId, h: &Header
         || thing_wait(core, h, id, a, path.as_ref().map(|p| (p.0.as_slice(), p.1)), &held, &|t, core| core.created(t).cloned()).is_some()
 }
 
-/// Whether held commit `id`'s part `ai`, invalid here, is judged so (spec/commits.md §4): not while it is
-/// unjudgeable.
-pub(crate) fn judged_invalid(core: &crate::engine::State, id: &CommitId, h: &Header, view: &crate::engine::View, ai: usize) -> bool {
-    !unjudgeable(core, id, h, view, ai)
-}
-
 /// Applies or stores one decoded commit blob.
 /// A memory commit (session-form content or commit-form snapshot, spec/commits.md §2-§3) is applied as memory work: every row it
 /// derives stays in the store's memory overlay, pending ones included.

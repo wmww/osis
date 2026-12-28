@@ -144,16 +144,23 @@ pub(crate) fn write_owed(tx: &mut Tx<'_>) -> Result<()> {
 
 /// Takes in what fell, or came to count again, as the table judges it.
 fn fall(tx: &mut Tx<'_>, o: &mut Owed) {
-    let due = crate::engine::tables::judged(tx, |c| &mut c.tables.fallen, |tx, c| tx.core.ix.commits.contains_key(c), |tx, c| fallen(crate::engine::judge::Judge::of(tx).st(), c), |_, c, v| match o.of.get(c) {
+    // one no longer held is no subject: nothing of it is owed
+    let gone = std::cell::RefCell::new(Vec::new());
+    let present = |tx: &mut Tx<'_>, c: &CommitId| {
+        let held = tx.core.ix.commits.contains_key(c);
+        if !held {
+            gone.borrow_mut().push(*c);
+        }
+        held
+    };
+    let due = crate::engine::tables::judged(tx, |c| &mut c.tables.fallen, present, |tx, c| fallen(crate::engine::judge::Judge::of(tx).st(), c), |_, c, v| match o.of.get(c) {
         Some(was) => was == v,
         None => v.is_empty(),
     });
     for (c, v) in due {
         o.set(tx.core, c, v);
     }
-    // one no longer held
-    let gone: Vec<CommitId> = o.of.keys().filter(|c| !tx.core.ix.commits.contains_key(c)).copied().collect();
-    for c in gone {
+    for c in gone.into_inner() {
         o.set(tx.core, c, Arc::default());
     }
 }

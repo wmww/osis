@@ -301,7 +301,7 @@ pub(crate) fn coverers(core: &Core, c: &CommitId, ai: usize) -> Vec<CommitId> {
 
 /// Whether `s` is a held valid snapshot carrying its part on `(tid, ak)`: the end of a chain of
 /// covers (`drops::Chains`).
-pub(super) fn carries(core: &State, s: &CommitId, tid: &Tid, ak: &Ak) -> bool {
+pub(crate) fn carries(core: &State, s: &CommitId, tid: &Tid, ak: &Ak) -> bool {
     let Some(m) = core.ix.commits.get(s) else { return false };
     let Some(ai) = m.aspect(tid, ak) else { return false };
     m.view.kind.is_compaction() && m.valid_at(ai) && !m.is_dropped(ai) && !m.missing(ai)
@@ -318,13 +318,13 @@ fn goes_invalid(core: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize) 
 
 /// Whether part `ai` of `m` is judged invalid here and so is not held, nor missing: invalid,
 /// judgeable (a part judged on missing evidence is never judged invalid, spec/commits.md §4
-/// Unjudgeable: `apply::judged_invalid`), and neither a role commit's nor this node's own
+/// Unjudgeable: `apply::unjudgeable`), and neither a role commit's nor this node's own
 /// (`goes_invalid`); so a party removed here, on a
 /// side or not, has its writes dropped as a removed writer's, not held whole.
 pub(crate) fn drops_invalid(core: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
     // one of another side of a fork waits, held
     let waits = || m.view.aspects.get(ai).is_some_and(|a| core.waits_for_side(c, ai, &a.tid));
-    !m.valid_at(ai) && m.view.author != core.tid() && !m.view.kind.is_role() && !waits() && crate::apply::judged_invalid(core, c, &m.header, &m.view, ai)
+    !m.valid_at(ai) && m.view.author != core.tid() && !m.view.kind.is_role() && !waits() && !crate::apply::unjudgeable(core, c, &m.header, &m.view, ai)
 }
 
 /// Whether commit `m` holds no part and is known only for a part dropped while invalid (its

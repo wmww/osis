@@ -110,7 +110,7 @@ impl Engine {
             // invariant: a part that could not be judged is never counted invalid (spec/commits.md §4), nor one held that goes for
             // it, until it went (`retention::drops`): this node may vouch for it at the input's end, and an entry let go of
             // before that may not be made again (a rotation due waits for the next write)
-            let held = |ai: usize| m.holds(ai) && !m.valid_at(ai) && !crate::retention::drops_invalid(&self.core, c, m, ai) && crate::apply::judged_invalid(&self.core, c, &h, &m.view, ai);
+            let held = |ai: usize| m.holds(ai) && !m.valid_at(ai) && !crate::retention::drops_invalid(&self.core, c, m, ai) && !crate::apply::unjudgeable(&self.core, c, &h, &m.view, ai);
             let bad = |ai: usize| m.dropped_invalid(ai) || held(ai);
             let covered = |ai: usize| m.dropped(ai).is_some_and(|d| d.why == DropFor::Cover);
             let none = !role && parts.iter().any(|ai| bad(*ai)) && parts.iter().all(|ai| bad(*ai) || covered(*ai));
@@ -209,8 +209,7 @@ impl Engine {
             let Some(a) = h.aspects.get(*ai) else { continue };
             let dropped = self.core.ix.commits.get(c).is_some_and(|m| m.dropped(*ai).is_some_and(|d| d.as_cover()));
             let covering: BTreeSet<CommitId> = if dropped {
-                let carries = |x: &CommitId| self.core.ix.commits.get(x).is_some_and(|sm| sm.view.kind.is_compaction() && sm.aspect(&a.tid, &a.ak).is_some_and(|sai| sm.valid_at(sai) && !sm.is_dropped(sai) && !sm.missing(sai)));
-                crate::retention::coverers(&self.core, c, *ai).into_iter().filter(|x| carries(x)).collect()
+                crate::retention::coverers(&self.core, c, *ai).into_iter().filter(|x| crate::retention::carries(&self.core, x, &a.tid, &a.ak)).collect()
             } else {
                 let mut covering = BTreeSet::new();
                 for x in self.core.held_snapshots(&(a.tid, a.ak.clone())).map(|x| x.1).filter(|x| x != c).collect::<Vec<_>>() {

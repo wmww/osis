@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: engine, sync, store, base
 
-A node's state is a function of the commits it holds, and the engine builds that well in one respect: derived values record what they read, and verdict tables judge themselves again. What is shared: `Core` has some 41 fields and `Indexes` 66, and `impl Engine` is spread over 50 files, each engine directory naming nearly every other. No part of the engine can be held alone. Sync is in better shape: each module is a state machine over a trait of its neighbours.
+A node's state is a function of the commits it holds, and the engine builds that well in one respect: derived values record what they read, and verdict tables judge themselves again. What is shared: `Core` has some 40 fields and `Indexes` 57, and `impl Engine` is spread over 50 files, each engine directory naming nearly every other. No part of the engine can be held alone. Sync is in better shape: each module is a state machine over a trait of its neighbours.
 
 ## Proposals, by value for cost
 **1. Split `Core` by owner and lifetime**, after the purge build. The rule: notes/engine.md, Where state lives. Left: `Core::pend` and `Core::vouches` go to apply/ and flows/; the open's own state (sessions, clock, place, events) and the state cache (`states`, `pages`), which apply/, undo/ and retention/ reach into. What keeps parts entangled, worst first:
