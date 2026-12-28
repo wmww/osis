@@ -10,21 +10,11 @@ Reorder as things land and findings come in. Where a failure sits in code that a
 ## Now
 Main has the keys design and permissions units: one read key a thing, actors whose grants are open to whoever knows their tid, and grants judged by what they say. Known bugs, critical ones too, do not hold a landing (Tess): they are filed and worked on.
 
-1. **Check the whole**:
-   - by hand, two running apps create, share, revoke and join again by a link, and the dogfood script passes whole;
-   - a fresh reviewer reads serving, opens and stores as an attacker would: "would you let this sync your own data?";
-   - every promise in notes/promises.md is tested and passes, or is disabled on a named issue;
-   - planted faults, against issues/untested-rules.md's last count.
-2. **Faults of keys and grants**:
-   - in an open fork a store serves some who have a role on no side (issues/store-serves-by-no-side.md): waits on Tess, whether the plain weaker promise will do;
-   - a revoked party can be handed a new key by a writer that heard half (issues/left-out-actor-sealed-to-an-old-key.md): a role commit that seals names what its author held of the actors too (notes/studies/role-loops.md). Loops of roles stay: they are not the cause. issues/stranded-after-lost-nodes.md goes with it;
-3. **Admins vouch for a revoked admin's acts** (notes/studies/vouching.md, words for the spec in notes/studies/vouching-spec-text.md), as writers do for content. Attacked; to build next. As the attack left it:
-   - purges count as grants do, not as content;
-   - no act of taking a revoke back: a revoke that no side can hold falls, so that one party of a fork ends it for everyone by a leave dated before its own revoke (vision/forks.md, Network-wide resolution). An app asks for that by one call;
-   - a node vouches unasked for nothing that would open a fork: that is for people. To check, as an honest node reopened a settled one;
-   - waits on Tess: a thing whose making as an actor falls, with nobody to vouch for it.
-   It closes issues/one-of-a-pair-concedes.md and the issues the study names.
-4. **Vision's words**: one pass over every text and the code, for the old words that keep coming back and for the renames to vision's (notes/terms.md). The code with nothing else in flight (issues/deprecated-terms.md).
+1. **Vouches** in place of addenda (notes/studies/vouching.md; issues/vouches-not-built.md on the branch `vouch-build`): what a revoked admin or writer did falls, but for what the revoke's list or another's vouch names. One party of a fork ends it for everyone by a leave dated before its own revoke.
+2. **What a sealing commit rests on** (notes/studies/seal-basis.md): a role commit that seals names what its author held of the actors too. It closes the leak of a new key to a revoked party but where things read each other in a loop, which stays as it is, an open issue. The hour's wait for a missing seal goes with it.
+3. **Less of everything**: code, tests, spec and notes, area by area, by reading whole and asking what each part is for. In hand: core/crdt's weight, core/sync. Then core/engine, once 1 and 2 have landed; then spec/commits.md, keys.md, permissions.md and validity.md, as was done for the rest of spec/.
+4. **Vision's words** in the code, with nothing else in flight (issues/deprecated-terms.md).
+5. **Check the whole again** after that: two running apps and the dogfood script by hand; a stranger reads the engine and sync as an attacker would; notes/promises.md line by line.
 
 **Bring it to Tess** when a rule needs something vision/ does not say or contradicts, when a promise would have to be weakened, or when a fix adds a mechanism.
 
@@ -51,7 +41,7 @@ Not before alpha: recovery, waking phones, schema templates, slimmer things (not
 
 ## Waiting on Tess
 None blocks the work above. Most important first; each issue gives the choice and its cost.
-1. **Retained copies**: a revoke may let the revoked party keep a read-only copy (spec/keys.md §13). Vision does not ask for it. Keep it, or always erase?
+1. **Four simplifications**, each with what is advised: a store gives people the benefit of the doubt while a fork is open (issues/store-serves-by-no-side.md); a thing whose making as an actor falls has no role until one of its admins vouches for it (notes/studies/vouching.md); a revoke always erases, no copy retained (spec/keys.md §13); no fire replaces another in core, as vision has it (spec/history.md §7).
 2. **What may cost more with what is held** (issues/work-grows-past-change.md): revoking someone, changing keys. Allowed, or a goal to build to?
 3. **How much others can make a node store** (notes/resource-limits-design.md, Questions for Tess).
 4. **Deleted entries leave a trace for good** (issues/zero-growth.md): accept it, or pay for removing it?
@@ -69,4 +59,4 @@ Smaller ones carry the tag `tess-call`.
 - A "person" concept: accounts are not people.
 - A rank among admins, or any authority above them.
 - Forks: a store keeping one side; a peer or a rotation stating its side to a store; a node following another's choice of side; a grant waiting whole on the other side.
-- Dropping addenda, or "No gain by a fork".
+- Dropping "No gain by a fork".
