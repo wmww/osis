@@ -917,7 +917,7 @@ impl Engine {
     /// one with one goes only after its carrier (spec/history.md §1). Writes the state does not
     /// hold count dead: superseded, purged or expired ones, and those of deltas invalid here or
     /// undone (stripped from the state; live again once a validity flip or a redo puts them
-    /// back). Any write counts: resets (a tombstone's, for its remover) and gone writes
+    /// back). Any write counts: resets (a tombstone's, for who wrote it) and gone writes
     /// too. A memo (`Memos::live`), read as a read (`Engine::read`): no transaction's end runs
     /// under it.
     pub fn delta_live(&mut self, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<bool> {

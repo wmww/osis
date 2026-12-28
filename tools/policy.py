@@ -305,7 +305,7 @@ def old_words():
             pat = re.compile(e["find"], re.A)
             words.append((old, e["now"], pat, prefilter(pat), tuple(e.get("ok", ())), tuple(e.get("in", ()))))
     tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
-    skip = ("docs/", "notes/complaints/", "libs/kit/patches/", "issues/deprecated-terms.md", "tools/policy.py", OLD_WORDS) + HUMAN_OWNED
+    skip = ("docs/", "notes/complaints/", "libs/kit/patches/", "tools/policy.py", OLD_WORDS) + HUMAN_OWNED
     for rel in tracked:
         if not rel or rel.startswith(skip) or not os.path.exists(os.path.join(ROOT, rel)):
             continue

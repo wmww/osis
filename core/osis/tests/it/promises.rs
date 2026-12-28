@@ -2138,7 +2138,7 @@ fn a_thing_whose_mint_admin_is_gone_works_as_any() {
 // shares read on it with another node, which reads it; revoked, that node reads nothing written
 // after.
 #[test]
-fn a_node_thing_is_shared_like_any_thing() {
+fn a_node_root_is_shared_like_any_thing() {
     let mut w = World::new(28, 2);
     let t = w.party(0);
     w.log.things.push((t, 0));

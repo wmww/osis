@@ -137,7 +137,7 @@ pub(crate) fn check_fragment(ak: &str, f: &osis_crdt::Fragment) -> Result<(), Er
     }
     check_entry_keys(ak, f)?;
     check_types(ak, f)?;
-    // a role aspect's value stays inline (spec/data-model.md §6). Role kinds write only role-class
+    // a role aspect's value stays inline (spec/data-model.md §6). Role kinds write only role
     // aspects and `created.0`, a record far below the threshold; content kinds write no
     // role aspect (`Header::validate`).
     if !osis_schema::core_types::is_role_aspect(ak) && f.holds_unchunked() {

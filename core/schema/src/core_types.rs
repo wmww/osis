@@ -11,10 +11,10 @@ use osis_base::{Actor, ActorKeys, Ak, CommitId, CreationRecord, KeyId, Ref, Role
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Role aspects (spec/data-model.md §9): fixed retention, spec/commits.md §2.
-pub const ROLE_CLASS: [&str; 5] = ["roles.0", "secrets.0", "keys.0", "actor.0", "vouches.0"];
+pub const ROLE_ASPECTS: [&str; 5] = ["roles.0", "secrets.0", "keys.0", "actor.0", "vouches.0"];
 
 pub fn is_role_aspect(ak: &str) -> bool {
-    ROLE_CLASS.contains(&ak)
+    ROLE_ASPECTS.contains(&ak)
 }
 
 /// Whether `ak` is never snapshotted (spec/commits.md §2): what the engine writes, each delta

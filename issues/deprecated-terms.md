@@ -1,17 +1,10 @@
-# Old words still in the code
-> Summary: What the pass over the code has to rename to vision's words, with the new names, and the old concepts still built, whose words wait for their own change.
-> Priority: normal
+# Names the code still has to change
+> Summary: Names left by the pass that brought vision's words to the code: `Written`, `Kind`, and tests that cast Alice, Bob and Carol.
+> Priority: low
 > Tags: naming
 
-One job, with nothing else in flight, no behaviour changed. The words: notes/terms.md; what each old one became: tools/old-words.toml. An entry there with `in` is refused in the texts alone: once the code is clean, drop its `in`. Read each use: a search by phrases misses most.
+The words: notes/terms.md; the old ones, refused in code and texts alike: tools/old-words.toml. None of these is an old word: change each where its code is worked on anyway.
 
-## To rename
-| Old | New | Where |
-|---|---|---|
-| `Written` (engine), `Kind` (osis-commit) | what the API has: a write returns the fields of `Stamp`; `Kind`, the header's, a name that is not the API's `CommitKind` | about 200 uses |
-| Alice, Bob, Carol as a cast | role letters (H, W, R) | tests, mostly osis-sync `holding.rs`, `grants.rs`, `reach.rs`, osis `sharing.rs`, `watch.rs` |
-| **roster**, **holders**, **removed**, **removal** in promise names | **grants**, **actors**, **revoked**; `removal-final` is about elements and stays | the `[id]` lines of notes/promises.md with every `// promise:` |
-
-## Old concepts
-Still built, so their words stay until they change: never call one by a new name.
-- **May-grant**, one flag where vision has three levels: issues/deputize.md.
+- `Written` (osis-engine): what the API has, a write returns the fields of `Stamp`.
+- `Kind` (osis-commit), the header's: a name that is not the API's `CommitKind`.
+- Alice, Bob and Carol as a cast in tests, mostly osis-sync `holding.rs`, `grants.rs`, `reach.rs`, osis `sharing.rs`, `watch.rs`, and the roles-model: role letters (H, W, R).

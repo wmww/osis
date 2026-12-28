@@ -6,27 +6,28 @@
 # A pattern is ASCII, line by line; `(?i)` in front ignores case. A word with `in` is no word of the code's in
 # backticks, nor part of a file's name: those are not read for it.
 
-# ---- refused in the texts, still in the code (issues/deprecated-terms.md) ----
-"actor key" = { now = "sealing key", find = '(?i)(?<!thing )(?<!key )\bactor keys?\b', in = ["spec/", "notes/", "issues/"] }
-"box" = { now = "seal: one key sealed to one actor; boxed: sealed to, or a thing with a sealed key", find = '(?i)\bbox(es|ed|ing)?\b', in = ["spec/", "notes/", "issues/"], ok = ["notes/app.md", "notes/theming.md", "notes/outpost.md", "notes/explainer.md", "notes/build.md", "notes/promises.md", "issues/app-", "issues/untested-rules.md"] }
-"compaction snapshot" = { now = "snapshot", find = '(?i)\bcompaction snapshots?\b', in = ["spec/", "spec/", "notes/", "issues/"] }
-"epoch, keyset" = { now = "key", find = '(?i)(?<!unix )\bepochs?\b|\bkeysets?\b', in = ["spec/", "spec/", "notes/", "issues/"] }
-"examined again" = { now = "judged again", find = '(?i)\bexamined again\b', in = ["spec/", "spec/", "notes/", "issues/"] }
-"frontier of a lowering" = { now = "its list", find = '\bfrontiers?\b', in = ["spec/", "spec/", "notes/", "issues/"] }
-"group" = { now = "thing; of a commit: its part on a thing", find = '\b[Gg]roups?\b', in = ["spec/", "spec/", "notes/", "issues/"], ok = ["spec/wire.md", "spec/sync-transport.md"] }
-"holder" = { now = "an actor with a role on it, or: whoever holds it", find = '(?i)\bholders?\b(?!-)', in = ["spec/", "notes/", "issues/"], ok = ["notes/promises.md"] }
-"keep at least" = { now = "keep bound", find = '(?i)\bkeep[ -]at[ -]least\b', in = ["spec/", "spec/", "notes/", "issues/"] }
-"kept history" = { now = "accessible history", find = '(?i)\bkept history\b', in = ["spec/", "spec/", "notes/", "issues/"] }
-"node thing" = { now = "node root", find = '(?i)\bnode[ -]things?\b', in = ["spec/", "notes/", "issues/"] }
-"purge right" = { now = "who may purge", find = '(?i)\bpurge rights?\b|\bright holders?\b', in = ["spec/", "spec/", "notes/", "issues/"] }
-"removal of a grant" = { now = "revoke, revoker, revoked, self-revoke; removing is for elements, references and aspects", find = '(?i)\bself-remov\w+|\bremovers\b|\bremoved (admin|part(y|ies)|actor|writer|reader|node|member)s?\b|\bremovals? of an? (admin|actor|writer|reader|node)\b', in = ["spec/", "notes/", "issues/"] }
-"role-class" = { now = "role aspect, role part", find = '(?i)\brole[ -]class\b', in = ["spec/", "notes/", "issues/"] }
-"roster" = { now = "the thing's grants", find = '\brosters?\b', in = ["spec/", "notes/", "issues/"], ok = ["notes/promises.md", "notes/write-path.md"] }
-"inside an actor" = { now = "with a role on it" }
-"member of a thing or path" = { now = "actor with a role on it; thing of the path" }
+# ---- refused in the texts alone: no search tells its other uses in code ----
+"frontier" = { now = "a lowering's list; a snapshot has frontiers (spec/crdt.md §8)", find = '\bfrontiers?\b', in = ["spec/", "notes/", "issues/"], ok = ["spec/crdt.md"] }
 "team" = { now = "fine in an example or a test; never a concept of core" }
+"member of a thing or path" = { now = "actor with a role on it; thing of the path" }
 
 # ---- refused everywhere ----
+"actor key" = { now = "sealing key", find = '(?i)(?<!thing )(?<!key )\bactor keys?\b' }
+"box" = { now = "seal: one key sealed to one actor; boxed: sealed to, or a thing with a sealed key", find = '(?<![.\w])([Bb]oxe[sd]|[Bb]oxing|box)(?!\w)', ok = ["app/", "libs/", "tools/", "core/schema/src/codegen.rs", "notes/app.md", "notes/theming.md", "notes/outpost.md", "notes/explainer.md", "notes/build.md", "issues/app-"] }
+"compaction snapshot" = { now = "snapshot", find = '(?i)\bcompaction snapshots?\b' }
+"epoch, keyset" = { now = "key", find = '(?i)(?<!unix[ _])(?<![a-z])epochs?(?![a-z])|(?<![a-z])keysets?(?![a-z])', ok = ["tools/"] }
+"examined again" = { now = "judged again", find = '(?i)\bexamined again\b' }
+"frontier of a lowering" = { now = "its list", find = "(?i)(?<![a-z])(lowering|revoke|header|commit)('s)?[ _]frontier(?![a-z])" }
+"group" = { now = "thing; of a commit: its part on a thing", find = '(?i)(?<![a-z])groups?(?![a-z(])', ok = ["tools/", "app/mockup/"] }
+"holder" = { now = "an actor with a role on it, or: whoever holds it", find = '(?i)(?<![a-z])holders?(?![a-z-])', ok = ["tools/", "app/android/", "libs/kit/assets/", "LICENSE"] }
+"inside an actor" = { now = "on it, or through it", find = '(?i)(?<![a-z])inside[ _]an[ _]actor(?![a-z])' }
+"keep at least" = { now = "keep bound", find = '(?i)\bkeep[ -]at[ -]least\b' }
+"kept history" = { now = "accessible history", find = '(?i)(?<![a-z])kept[ _]history(?![a-z])' }
+"node thing" = { now = "node root", find = '(?i)(?<![a-z])node[ _-]things?(?![a-z])' }
+"purge right" = { now = "who may purge", find = '(?i)(?<![a-z])purge[ _]rights?(?![a-z])|(?<![a-z])right[ _]holders?(?![a-z])|holds_right' }
+"removal of a grant" = { now = "revoke, revoker, revoked, self-revoke; removing is for elements, references and aspects", find = '(?i)(?<![a-z])self[ _-]remov\w+|(?<![a-z])removers?(?![a-z])|(?<![a-z])removed[ _](admin|part(y|ies)|actor|writer|reader|node|member)s?(?![a-z])|\bremovals? of an? (admin|actor|writer|reader|node)\b', ok = ["core/crdt/", "notes/crdt.md"] }
+"role-class" = { now = "role aspect, role part", find = '(?i)(?<![a-z])role[ _-]class(?![a-z])' }
+"roster" = { now = "the thing's grants", find = '(?i)rosters?' }
 "accepted leak" = { now = "a violation of the strict model", find = '(?i)\baccepted (leak|limit)s?\b' }
 "accomplice" = { now = "hostile party", find = '(?i)\baccomplices?\b' }
 "account root" = { now = "account", find = '(?i)\baccount[ _-]?roots?\b' }
