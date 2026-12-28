@@ -7,7 +7,6 @@ The gate runs once per reviewed change. Each tool's header has its exact rules.
 `tools/merge-branch gate <name>` rebases the branch on origin/main, refreshes a stale lockfile and runs `tools/gate.sh` in the worktree holding the branch. `tools/merge-branch land <name>` lands it. Never call gate.sh by hand, pipe it, or run it under `tools/heavy`: it takes the lock itself. Run it in the background and wait with `claudewait`.
 - Fixes after a gate go as commits on top of the gated HEAD, never a rebase or squash of it: land refuses rewritten history.
 - Land needs a passing gate, or `--fixed` once the failure was fixed and its tests rerun by name. After a rebase that brings code under yours, land runs clippy and the tests of each crate both sides changed.
-- The branch is rebased in place: name commits by branch, not by a hash taken before the gate.
 - A big change already on main is gated from a fresh claim with `--base` naming the commit before it, or `--all`.
 - Exit 0 passed, 1 failed, 2 refused. `tools/gate.sh --plan` prints what would run.
 
@@ -39,7 +38,6 @@ Main is green. A failure is the change's to fix, unless it fails on main too: re
 - **Investigate** when one limit is hit 5 times within 3 hours or a run takes more than twice its limit (`tools/limits.py summary` names both), or when the cause is lasting. Is one test slow, are there too many, are they designed slowly, did the change make old ones irrelevant? The answer goes in the message of the commit that acts on it.
 - Raise a limit only when there is no good solution, saying what was tried. Tess reviews raises.
 - Wall over with CPU within is other agents' work on the machine.
-- What grew: `tools/pertest.py compare` (notes/test-harnesses.md, Measuring).
 
 ## Policy checks
 `python3 tools/policy.py` holds what no compiler or test would catch; each check says beside its code what it is for. A check goes when it only ever has its numbers adjusted. The ones everyday edits trip on:

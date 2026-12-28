@@ -1,24 +1,21 @@
 # Test harnesses
-> Summary: Running and replaying seeded tests, seed runners, copied worlds, debug checks, dumps, the engine's `Peer`, measuring instructions, forged writes, planted faults, and the traps of the harnesses.
+> Summary: Running and replaying seeded tests, seed runners, copied worlds, debug checks, dumps, measuring instructions, forged writes, planted faults, and the traps of the harnesses.
 
 ## Env vars and seeds
 - Harness variables (`OSIS_*_START`, `OSIS_*_SEEDS`, ...) are read through `osis_base::testenv`. It panics on any `OSIS_*` variable not listed in core/base/testenv-known.txt (add new ones at its end) and echoes each one set: check that line, not only `1 passed`.
 - `python3 tools/test_select.py --all` lists every property. A failing seed prints its own replay line: use it as printed.
 - The world driver: `OSIS_WORLD_SHRINK=1` shrinks a failure (a run on every core). Replaying its printed script is often quicker: `OSIS_WORLD_START=<seed> OSIS_WORLD_SCRIPT='<script>' cargo test -p osis --test it -- --ignored --exact promises::replay_a_world_script_by_hand`. `OSIS_WORLD_DUMP=1` prints each node after each step.
 - Other seeds: `OSIS_PERM_SEED` (the panic names the shard's seed), `OSIS_SYNC_SALT=<n>` (xors every sync world's seed). `OSIS_SHRINK_MATCH` and `OSIS_SHRINK_ANY` choose what counts as the same failure while shrinking.
-- For a difference in what a node holds, dump the history and probe the drop decision instead of shrinking further. A shrink drops words and grants that matter.
 
 **One test on origin/main**: commit your work, `tools/bin-at origin/main OUT -p <crate>`, and run OUT from the crate's directory. While it builds your tree is main's: edit nothing. Repeatedly: a second worktree.
 
 ## Seed runners
 - Multi-seed runs go through `testenv::run_seeds`, `Seeds::run` or `run_jobs`. In a hand-rolled worker a panic skips every case after it.
-- A seed per iteration is `testenv::seed_at(&[seed, round, i])`, never `seed * k + i` or `seed | 1`, which collide.
 - **Hung seeds**: `OSIS_SEED_TIMEOUT_SECS` (default 600) is CPU time per run. A hung thread prints its backtrace at its next `testenv::checkpoint()`. A `ManualNet` fails as a storm past a cap of deliveries while the clock stands.
 
 ## Copied worlds
 A setup many tests share is built once per process (`osis_base::copying::cached`, the engine's `Peer::copy`, osis's `World::copy`), and each test gets an exact in-memory copy that goes on as the original would: same next ids, rng draws, connections.
 - The copy hooks are test-only, since two live copies are one node twice.
-- Commit listeners and watchers are not copied. Reopening a store is not a copy.
 - A test that passes fresh and fails on a copy has found a copy unlike its original. Rerun it fresh before suspecting your edit. A product path such as a rollback may reach the same gap.
 
 ## The world harness
@@ -58,16 +55,13 @@ Do not sample the checks by transaction count: no small test then sees a fault t
 - The judge is a small replay of the role commits (`Log`), by stamps. Each way to a thing is judged alone. A commit whose author is marked `hostile` is its own to give away, and what it grants counts for a party only where that party holds its grants part (`Log::granted`): a header grants nobody.
 - What a node gives is judged at the millisecond it was sent, before whatever the sender made or applied after (`Engine::clock_last`): a grant and its revoke often share one. A stamp given on an entry reaches the things of its path, as a commit's path does. A permissions unit is anyone's: naming one is wrong only of what never was an actor.
 - Excuses are the windows of issues/revoked-party-reads-until-actors-rotate.md, computed from who was linked to whom at each quiet. A new one is written there first.
-- A world that acts as a party outside its node (a seed seen, a key slipped) says so: `acts_as`, `holds`.
-- After a change to the ear, plant the faults issues/structural-guards.md (1) names and see them found.
 
 ## A hostile node
 osis-sync's `harness/bent.rs`, played by `tests/it/bent.rs` (`one_bend_plain`, `two_bends_plain`). Eve is a real node in one of ten parts (a stranger, the admin of a trap, one revoked, a store, a link's joiner, a side of a fork), with a second node of her own. She does what her node does, bent in one or two ways: a `Lie` over what she says, or a `Sign`, commits no honest node makes. One story for all, judged at each quiet by the ears and at the end by `World::stands` and what it cost.
 - A new way to cheat is a `Lie` or a `Sign`, never a script: it is then tried in every part and with every other.
 - One whose role ended does not hear of it (`Lie::Unhearing`), as an unmodified node would stop.
 - What she forges counts in the log from when it was made, whatever time it says (`Ears::forged`).
-- One case by hand: the line a failure prints.
-- **Controls**: put back, it finds a role joined from two sides of a fork; an end told to who claims an actor; a link left open by a second key; a Show reaching past the end it tells of, or naming an actor the shower holds the thing without. It does not find, as none shows in what a node opens, holds or is served here, what ordinary tests do: a grant of read passing by signature (the engine's `keys/peers.rs`), a wanted thing's grants shown to any (osis-sync's `opens.rs`), a Delete good at another store (`writer_deletes.rs`), a stamp of no writer's (`keys/peers.rs`), a basis of another thing and a key looked up by its ID alone (`keys/swapped.rs`).
+- **Controls**: put back, it finds a role joined from two sides of a fork; an end told to who claims an actor; a link left open by a second key; a Show reaching past the end it tells of, or naming an actor the shower holds the thing without. What does not show in what a node opens, holds or is served is left to ordinary tests (the engine's `keys/peers.rs`, `keys/swapped.rs`; osis-sync's `opens.rs`, `writer_deletes.rs`).
 
 ## Opened again
 `common::reopened` holds a node to `Engine::standing`, what it derives and owes, over an open. A difference names the index or table, the key, and both values. An index no open gives is declared `= session` where its module declares it, with why in its doc. A new field of `Core` does not compile until `Core::standing` places it.
@@ -81,9 +75,6 @@ Debug builds (`engine/explain.rs`):
 - osis's `World::dump(i)`: commits held and pending with their reasons, sync status per unit, keys.
 - `Engine::pends_at_quiet`: commits pending against the pending rule (notes/pending.md).
 - `Engine::noted`: notifications not yet closed. Honest runs notify nothing: both worlds panic at a notification the test did not `expect`.
-
-## The engine's Peer
-`osis_engine::peer::Peer` is one node to which a test hands packages: a commit's bytes and its blobs. It imitates nothing of sync, and names what the node would fetch or wait for. Histories use it through the harness. Receive forged input on purpose and say why it is refused; never drop the result.
 
 ## Measuring
 Compare old and new code by instruction counts, never by wall time.
@@ -103,29 +94,19 @@ Compare old and new code by instruction counts, never by wall time.
 - `Engine::local_census` keys keep their trailing `/` (`"pc/"`). A bare prefix reads no rows, so an assert of zero passes on nothing: probe each row-count assert with its mechanism off.
 - `Peer::receive` wakes and re-examines after every ingest, hiding a skipped wake. Probe through `Engine::ingest`.
 - `Hlc::peek` jumps to every received `ts`. A rule judging by time reads `Core::now` (notes/engine.md, The time inside a judgement).
-- A test of what a store holds must keep history on the aspects it probes, or the store compacts.
-- A re-entry test proves nothing unless the thing comes back through a unit that never left.
 - `PageParams::set_test` shrinks wire and commit pages only, and a world built under it must not be cached.
-- A change that writes nothing makes no commit.
 
 **Worlds**
 - `run` jumps to every wake within an hour of world time, so a near expiry passes inside one run: lower `horizon_ms`, or set it past the horizon. A partitioned node dials all that time and can look like a storm.
-- `power_off` restarts the monotonic clock from 0; wall clocks run on.
 - A run to quiet measures no waiting time. `ManualNet::drive(f)` returns the simulated time `f` took.
-- `ManualNet::hold` keeps each connection in order: it reorders across connections, never within one.
-- World nodes listen at `203.0.113.x`, as a dial entry lists only global addresses.
 
 **Counting**
 - `costs::take` counts per thread. Taking a count inside a `measured` closure zeroes the outer one.
 - A count test that compares work per round turns `memo::check_effects` and `memo::prune_removals` off.
-- A memo read before its key exists computes again at the next look: look once before counting.
 - A count with a tolerance passes with a whole term dropped: make it exact where possible.
 
 **Oracles**
-- A differential counts and prints what it excludes over every world, never only over failing ones.
-- A `rejects` case asserting only the error class passes on any earlier rejection.
-- An issue about a failure class keeps its script, not only its seed.
-
-## Storms and oracle fixes
 - A storm: shrink it, trace the loop (`OSIS_NODE_TRACE=all`) and find the two rules undoing each other.
-- An oracle or harness fix gets a small world reaching the corner and asserting the oracle's answer. The gate's seeds need not reach it.
+- An oracle or harness fix gets a small world reaching the corner and asserting the oracle's answer.
+- A differential counts and prints what it excludes over every world, never only over failing ones.
+- An issue about a failure class keeps its script, not only its seed.

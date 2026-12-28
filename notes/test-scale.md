@@ -13,15 +13,11 @@ What every build must handle, whatever the arrangement of things, roles and refe
 - Nothing a node already holds is sent again. Data reachable from many places is stored and transferred once per node.
 - No unit must be synced whole: syncing one row, or one column, of a table is each efficient, without duplicating the table at rest or in transfer.
 - Every operation costs in proportion to what it changes, never to the size of what holds it, to total data, or to history.
-- Revoking an actor costs in proportion to the grants of what it could read and to those of its edits the other writers still hold.
-- A role change that arrives out of order (stamped before role changes a node already holds on that thing) may cost in proportion to the role history after it on that thing.
-- Connected nodes see each other's commits promptly, pushed, not polled.
 
 ## Scale checks
-Default tests run one operation at size n and at 10n and count its work, never its time. `flat` (at 10n at most 2x + 2 the count at n) means O(change); `linear` (at most 15x + 15) allows O(n) or O(n log n). Engine checks: core/engine/tests/it/scale.rs, named for their shape (`_is_flat`, `_is_linear`). osis-sync's are `work_*` and `*_at_n_and_10n` tests beside each module, plus `growth::`. Sync checks still owed: issues/sync-tests-owed.md.
+Default tests run one operation at size n and at 10n and count its work, never its time. `flat` (at 10n at most 2x + 2 the count at n) means O(change); `linear` (at most 15x + 15) allows O(n) or O(n log n). Sync checks still owed: issues/sync-tests-owed.md.
 - A map or sequence of two or more elements pages above 3 KB: keep n and 10n on one side of that.
 - Count rows before bytes: each write's 20 to 40 KB of fixed bytes hides a small term per commit.
-- Debug-only checks read the store but are not counted. They are most of a check's wall time: cut its n, never the factor of ten.
 
 ## Size budgets and benches
 - Budgets: `core/bench/tests/it/budgets.rs`, one `budget_<name>` each, set about 10% over the number in the source it cites.

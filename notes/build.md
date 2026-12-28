@@ -5,7 +5,7 @@ notes/agents/common.md (Building and testing) has the rules every agent follows;
 
 ## Worktrees
 - `W=$(tools/claim <name>)` from /home/ai/osis starts a job, never a bare `wt claim`, which takes a stale local branch as it is. `wt release` inside the worktree ends it.
-- Never share a `target/` between checkouts: cargo judges freshness by mtime, so one tree runs with the other's code inside. Hardlinked seeds and one shared build checkout were tried and fail for the same reason, or because tests read fixtures through a path fixed at compile time.
+- Never share a `target/` between checkouts: cargo judges freshness by mtime, so one tree runs with the other's code inside.
 - The fuzz crate is a workspace of its own with its own lockfile. After a dependency change run `tools/locks --fix`.
 
 ## Profile and command forms
@@ -30,7 +30,6 @@ Filters are substrings joined by OR, and go after `--`. Use `--exact <module>::<
 ## Footguns
 **Waiting**
 - `tools/logrun LOG CMD...` writes the output to LOG, prints the verdict lines, and fails when a filter matched no test. Do not pipe test runs through `head` or `tail`.
-- Keep edits out of a call that may run long: past two minutes it moves to the background and its later steps still run.
 
 **Runs that test nothing and say ok**
 - A misspelled filter, or `--ignored` on a test that is not: look for `1 passed` and the printed seed range.
@@ -60,7 +59,6 @@ Cargo gives a package the union of the features everything in the build asks for
 - Optional features exist only in the GUI. Third-party features go in `[workspace.dependencies]`, the same for every member. Dev-dependencies add none.
 - Where a crate higher up turns on a feature of a shared low dependency, the lowest crate holding it lists that dependency at the workspace's features, unused (osis-base; crdt-model as dev-dependencies; osis-kit for regex-syntax).
 - `[profile.dev.build-override]` keeps build-time units apart from run-time ones by a setting `[profile.dev.package."*"]` leaves unset. Without it a GUI build compiles every osis crate again.
-- Finding an offender: diff `cargo tree -e normal,build,dev --prefix none -f '{p}|{f}'` with `--workspace` and with `-p X`.
 
 ## Scheduler
 `system76-scheduler` must stay disabled and masked; an OS upgrade can bring it back. It gives cargo and its children idle priority, so builds crawl beside any other work (`ps -eo pid,cls,comm` shows `IDL`). The gate warns.
@@ -68,7 +66,6 @@ Cargo gives a package the union of the features everything in the build asks for
 ## Disk
 - `wt release` prunes each target by access time, which needs `relatime`. A warm target is 11 to 15 GB. Past 20 GB delete it: the next build is cold. Delete a `libs/kit/target`: it is dead.
 - A full disk reads as a compile error (`failed to write query cache`): check `df`.
-- At a task's end delete copied binaries, profiles and TLC state directories.
 
 ## What things should cost
 In a warm worktree; CPU-s, since wall time follows load. More than three times this means something is broken.
