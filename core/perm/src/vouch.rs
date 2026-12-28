@@ -1,7 +1,6 @@
 //! What a node has to say (spec/validity.md §1.8, spec/actors.md §5.4): what fell to a lowering, or may be another's by a
 //! succession, though it was had in time or its writer is in; and what of that would stand by its word.
 
-use crate::actors::Rivals;
 use crate::content::{FactClass, Store};
 use crate::judge::{Asks, Verdict};
 use crate::look::Look;
@@ -63,13 +62,6 @@ impl<S: Store + Clone> Perm<S> {
         Some((f.author, f.signed.to_vec(), f.received))
     }
 
-    /// The author of held commit `c`, and those of the words against successions that name it.
-    pub fn signers_for(&self, c: &CommitId) -> BTreeSet<Tid> {
-        let words = self.parts.actors.successions_of(&self.signed(c).map(|x| x.0).unwrap_or(Tid::PUBLIC)).into_iter().flat_map(|s| self.parts.vouched.of(&(s, *c)).iter().copied().collect::<Vec<_>>());
-        let by: BTreeSet<Tid> = words.map(|w| self.parts.it(w).author).collect();
-        by.into_iter().chain(self.signed(c).map(|x| x.0)).collect()
-    }
-
     /// The level at which held commit `c` is to be its author's for all its parts on `on` to count, of what its keys were ever
     /// of. (One key may be that of every level: what a writer may speak for goes by the part.)
     fn level(&self, c: &CommitId, on: &Tid, author: &Tid, keys: &[ActorKeyId]) -> Option<Role> {
@@ -96,7 +88,7 @@ impl<S: Store + Clone> Perm<S> {
     }
 
     /// The successions against which a word for held commit `c` on `on` is owed by whoever may give it (spec/actors.md §5.4),
-    /// none standing whichever of rivals a node goes by: `is_in`, whether who wrote it is in, where this node is behind its author.
+    /// none standing: `is_in`, whether who wrote it is in, where this node is behind its author.
     pub fn unsaid(&self, c: &CommitId, on: &Tid, is_in: bool) -> BTreeSet<CommitId> {
         let Some((author, keys, received)) = self.signed(c) else { return BTreeSet::new() };
         let Some(l) = self.level(c, on, &author, &keys) else { return BTreeSet::new() };
@@ -109,20 +101,7 @@ impl<S: Store + Clone> Perm<S> {
         // (of a rival on a line of its own only what came before it: whatever is written since fails it too, a vouch as well, so
         // there would be no end to it)
         let before = |s: &CommitId| !self.parts.actors.apart(&author, s) || self.parts.actors.succession(s).is_some_and(|s| received < s.received);
-        against.into_iter().filter(|(s, in_time)| (is_in && before(s) || counts && *in_time) && !self.spoken_firmly(s, &x, l)).map(|x| x.0).collect()
-    }
-
-    /// Whether a word for `x` against succession `s` stands at level `l` that also passes each succession held, gone by here or
-    /// not. Invariant: one that stands here alone, as this node goes by the rival its writer signed for, is not the last to be
-    /// said: a node that goes by another, or by both, does not read it.
-    fn spoken_firmly(&self, s: &CommitId, x: &Asks<'_>, l: Role) -> bool {
-        self.look().speakers(s, x, l).into_iter().any(|w| {
-            let it = self.parts.it(w);
-            let level = if it.author == x.author { l } else { x.other.map_or(l, |r| r.max(l)) };
-            let auth = self.parts.actors.auth(&it.author, &it.signed, level, Rivals::All);
-            let own = it.asks();
-            auth.holds(it.received, |c| self.look().spoken(c, &own, level))
-        })
+        against.into_iter().filter(|(s, in_time)| (is_in && before(s) || counts && *in_time) && !self.look().spoken(s, &x, l)).map(|x| x.0).collect()
     }
 
     /// The lowerings against which a word for held commit `c` on `on` is owed: those it fell to that no word answers, of the
@@ -144,15 +123,14 @@ impl<S: Store + Clone> Perm<S> {
         let level = self.parts.actors.level(&by.author, &by.signed).unwrap_or(Role::Sync);
         let own = self.parts.actors.against(&by.author, &by.signed, level, by.received);
         for c in of {
-            // (without the keys of each rival it says only what nobody has said here)
-            for s in self.unsaid(c, on, is_in(c)).into_iter().filter(|s| !own.contains_key(s) && (own.is_empty() || !self.says(c, on, s, false))) {
+            for s in self.unsaid(c, on, is_in(c)).into_iter().filter(|s| !own.contains_key(s)) {
                 out.entry(s).or_default().insert(*c);
             }
         }
         let mut with = self.clone();
         with.add(&vouches(by, on, &out));
         // (what would not stand is not said)
-        out = out.into_iter().map(|(s, l)| (s, l.into_iter().filter(|c| with.says(c, on, &s, own.is_empty())).collect::<BTreeSet<_>>())).filter(|x| !x.1.is_empty()).collect();
+        out = out.into_iter().map(|(s, l)| (s, l.into_iter().filter(|c| with.says(c, on, &s)).collect::<BTreeSet<_>>())).filter(|x| !x.1.is_empty()).collect();
         let mut low = Words::new();
         for c in of {
             for r in with.unanswered_by(c, on, &by.author) {
@@ -174,11 +152,11 @@ impl<S: Store + Clone> Perm<S> {
         words.into_iter().map(|(a, n)| Word { on: *on, names: CommitList::new(n), against: a.into_iter().collect() }).collect()
     }
 
-    /// Whether a word for `c` on `on` against succession `s` stands (`firmly`: `spoken_firmly`).
-    fn says(&self, c: &CommitId, on: &Tid, s: &CommitId, firmly: bool) -> bool {
+    /// Whether a word for `c` on `on` against succession `s` stands.
+    fn says(&self, c: &CommitId, on: &Tid, s: &CommitId) -> bool {
         let Some((author, keys, _)) = self.signed(c) else { return false };
         let Some(l) = self.level(c, on, &author, &keys) else { return false };
-        self.as_whole(c, on, l).is_some_and(|x| if firmly { self.spoken_firmly(s, &x, l) } else { self.look().spoken(s, &x, l) })
+        self.as_whole(c, on, l).is_some_and(|x| self.look().spoken(s, &x, l))
     }
 
     /// What of `words` against lowerings, had in time, `by` says: as far as it would then count, where it does not now.

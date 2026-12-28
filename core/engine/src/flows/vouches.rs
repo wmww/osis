@@ -53,12 +53,10 @@ fn wrote_in(st: &State, c: &CommitId) -> bool {
 fn fallen(st: &State, c: &CommitId) -> Arc<BTreeSet<Tid>> {
     osis_base::costs::count("vouches: judged", 1);
     // (a creation record rests on no grant, and the walk holds nothing of one alone)
-    if st.ix.commits.get(c).is_none_or(|m| m.view.aspects.iter().all(|a| a.ak.as_str() == "created.0")) {
-        return Arc::default();
-    }
-    let perm = st.perm().words_for(c);
+    let Some(m) = st.ix.commits.get(c).filter(|m| m.view.aspects.iter().any(|a| a.ak.as_str() != "created.0")) else { return Arc::default() };
+    let perm = st.perm().words_for(c, &m.view.by.actor);
     let fell = perm.fell_to(c).into_iter().filter(|(_, rs)| rs.iter().any(|r| window(st, c, r))).map(|x| x.0);
-    let things: BTreeSet<Tid> = st.ix.commits.get(c).into_iter().flat_map(|m| m.view.aspects.iter().map(|a| a.tid)).collect();
+    let things: BTreeSet<Tid> = m.view.aspects.iter().map(|a| a.tid).collect();
     let unsaid = things.into_iter().filter(|t| !perm.unsaid(c, t, wrote_in(st, c)).is_empty());
     Arc::new(fell.chain(unsaid).collect())
 }
@@ -241,7 +239,8 @@ fn owed(tx: &mut Tx<'_>, t: Tid, on: &BTreeSet<CommitId>) -> Result<Vec<Word>> {
     // (who was let in again does not undo their own revoke)
     let own = |r: &CommitId| st.ix.held.grants(r).is_some_and(|g| g.on == t && g.ops.iter().any(|(_, o)| o.actor == by.author));
     let of: BTreeSet<CommitId> = on.iter().filter(|c| {
-        let fell = st.perm().words_for(c).fell_to(c).remove(&t).unwrap_or_default();
+        let Some(m) = st.ix.commits.get(c) else { return false };
+        let fell = st.perm().words_for(c, &m.view.by.actor).fell_to(c).remove(&t).unwrap_or_default();
         fell.is_empty() || fell.iter().any(|r| window(st, c, r) && !own(r))
     }).copied().collect();
     let words = st.perm().on(&t).owed(&by, &t, &of, &|c| wrote_in(st, c));

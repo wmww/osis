@@ -465,11 +465,10 @@ impl Perms {
         }
         &self.of
     }
-    /// Perm for what is to be said for commit `id` (`Perm::fell_to`, `Perm::unsaid`): its verdicts, and the keys of its author and
-    /// of whoever spoke for it. Invariant: a word is owed against a rival this node does not go by too, which moves no verdict
-    /// here.
-    pub fn words_for(&self, id: &CommitId) -> &Perm {
-        self.of.signers_for(id).iter().for_each(|f| self.stamps.keys.read(f));
+    /// Perm for what is to be said for commit `id` of `author` (`Perm::fell_to`, `Perm::unsaid`): its verdicts, and its author's
+    /// keys. Invariant: a word is owed against a rival this node does not go by too, which moves no verdict here.
+    pub fn words_for(&self, id: &CommitId, author: &Tid) -> &Perm {
+        self.stamps.keys.read(author);
         self.verdicts(id)
     }
     /// Perm to ask what may be on some side (`osis_perm::Side`); none while its own reading says all.
