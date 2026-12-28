@@ -43,7 +43,7 @@ What an input's own acts leave due is made at once by the revoker; by others aft
 **9. Purging**: `writer` and `admin` as they are; *author* is the commit's actor. The purge author goes from headers, views and facts.
 
 ## Where it stands
-The crate compiles, and the six stories of `tests/it/actors.rs` pass over sealed units and their pages (`common/world.rs`). Little else has run: suspect it.
+The crate's tests pass but for `counts` (Left, 3). The stories of actors and links (`tests/it/actors.rs`, `links.rs`) run over sealed units and their pages (`common/world.rs`), `waits.rs` over plain commits.
 
 Where things are:
 - `keys/seeds.rs`: what is known of actors (`Hidden`, `HeldSeeds`, `Makers`), whom the node is (`behind`), what it signs as, what is due (`seeds_due`, by level, some only after a pass), opening. `keys/open.rs`: `open_behind` runs it. What `t` hides is asked again by `Duties::open(t)`; `want` alone does nothing for a thing followed already.
@@ -51,17 +51,20 @@ Where things are:
 - `apply`: a role commit by a key its author's unit does not show is refused, lacking (author, author) in `Perms::could_at`. Content by one pends as `Reason::MissingKey`, content by a replaced key as `Reason::Unauthored`.
 - `flows`: `State::granter`, `State::leaves` (what is a self-revoke), vouches on `Perm::owed`.
 
+Rules found while building, which the code states where they stand:
+- An own commit that a succession hides is told to its user only once no word is to come (`flows::vouches::own_now`): a complete pass of the things behind its author, begun after the succession came.
+- A succession, `seeds.0` and `actor.0` are arrivals that a complete pass must follow (`waits::held::keys_arrival`), and others than the revoker replace keys only after one (`Owed::replace`). Else two nodes replace the same keys.
+- Key parts gone as spent read on as they did (`State::seals_its_grants`): a join's need read alone while they seal its grant.
+- A due rotation is owed unasked where this node holds content of its own never sealed (`State::unsealed`).
+- A side is chosen by making a commit, not by perm being given it again (`Core::update_perm`).
+
 Left:
-1. `cargo test -p osis-sync --test it -- zz_probe_succession` fails, no more on a succession's basis: *node 0 wrote 2 own commits partway through an input* (core/sync/tests/it/harness/mod.rs). Not traced. Look at what writes with `Work::own_wait` set: a revoke replaces keys at once (`act::replace_behind`, called in `flows::grants::lower_in`), and `ready` before a write. An earlier run of it, on an older tree, ended in `check_index`: a snapshot of `holds.0` on a node's own root whose list of carried commits perm had otherwise than the index. That may still be there.
-2. Rules from the spec's review, not in yet: a node opens what a cause told of seals to it while that commit pends for its basis (`open::may_open` skips what pends); beside a rival not gone by, words are owed only for what came before it held that rival (`vouches::fallen`). An actor's record names its thing (`actors_named`): being put in.
-3. Stories to add: a revoked admin names F on a thing of their own that an honest node reads, and gains nothing; rival successions; a word's three writers; hidden then worded; an actor lost, and closed; a second signature stripped or false; two things with roles on each other at rest; compacted text and grants the actor made after a revoke.
-4. The old tests: `history`, `compaction`, `covered`, `pages`, `values`, `faults`, `refusals` and the new `facade` run on actors. `common/ear.rs`, `keys/*` and `waits` are on the old types. In a history, one commit cannot write THING as a writer and a thing minted with it as THING's actor (`mints_shared` grants each writer on both); and what somebody revoked wrote as the actor, unseen until then, reads differently by when it came, so no history has it.
+1. The old tests of keys: `tests/it/keys.rs` and `keys/*` are on the old types and off in main.rs. `common/ear.rs` is new and small: what each node opens from its root's key alone, of every ciphertext made, judged by the test's script; `World::shut` holds every node to it. It knows no floors (a grant without history), no links and no sides of a fork: a test of these needs it to learn them first. To bring over, by weight: `sides`, a grant without history and a spent key's floor (keys.rs), `retained`, `leaving`, `peers`, `swapped`, `withheld`. Their subject went: *stated*, permissions units, paths.
+2. Stories not written: a word's three writers one by one, hidden then worded at a node that had it after, a second signature stripped or false.
+3. `counts`, the only failures of the crate besides:
    `history::kept::covers_of_many_lifetimes_come_to_rest` has not been run.
    `counts` still finds: *a long role history*, where each of n grants heard has every commit asked again (`waits::missing` by *index: hidden*, `vouches: fallen` by *perm: on*: a commit's row reads the whole of its thing's grants) and every seal opened again; *an account*, where revoking a node writes some seven rows a thing at once; *a first sync*, a little over linear.
-5. `told` is padded to 64 KiB, so it goes as a page beside the succession, and who takes a key unit fetches that too before it goes by the new keys. Were it kept under the paging threshold, the commit alone would do.
-6. Growth: `actor.0`, `seeds.0` and `succession.0` are only added to, and nothing drops what is spent. An issue is to be filed.
-
-7. **A witness's word against a succession is not written** (`history::revokes::a_thing_minted_before_a_revoke_stays_with_a_witness`, second history, and `history::needed::a_write_on_a_thing_waits_for_the_strong_to_it`, second). B mints *note* as F and writes on it, and C has that in time; A, away, revokes B and replaces F's keys. C hears the revoke, and as no pass is under way replaces F's keys itself before it hears A's succession, so there are two rivals. It vouches for B's strong on THING against the revoke, but never for B's text on *note* against either succession, so everybody else holds the text pending for good. Both passed before 969ed266b1..30c502ed71 with the merges between; not traced (`Perm::unsaid`, or `flows::vouches::owed` asking for its role on *note*).
+4. `told` is padded to 64 KiB, so it goes as a page beside the succession, and who takes a key unit fetches that too before it goes by the new keys. Were it kept under the paging threshold, the commit alone would do.
 
 To check:
 - `Held::succession`'s maker is read as perm is given the succession: opened later it touches the commit (`seeds::open_maker`).

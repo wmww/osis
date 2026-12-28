@@ -23,7 +23,6 @@ use Role::*;
 mod seals;
 mod carried;
 mod leaving;
-mod links;
 mod open;
 mod peers;
 mod retained;

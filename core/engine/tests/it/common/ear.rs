@@ -1,933 +1,195 @@
-//! The ear: what each party of a world could open, found by trying every secret it ever came by on every
-//! ciphertext the world ever made, and judged by a log of who held which role when. Nothing here asks a node
-//! what it holds, nor looks a secret up by a name somebody wrote.
+//! The ear: what each node could open of every ciphertext a world ever made, judged by the test's own script of who granted
+//! whom, and who had heard of it. Nothing here asks a node what it holds, opens or thinks of a role.
 //!
-//! Every party is taken to have every ciphertext: what a blind store or a network gives up is nobody's
-//! protection. So what a party opens turns on its secrets alone: its seeds, and what its node ever opened.
-//!
-//! - **Opening** (`Ears`): the secrets of all parties are tried on all ciphertexts once. Each that opens is a
-//!   `Step`: what it takes, what it gives. A party's reach is what the steps give from its own secrets.
-//! - **The log** (`Log`): the role commits made, read in the clear, replayed by a few lines of their own.
-//! - **Judged**: a party opens a content part, or holds a key by which it could, only where the log has it
-//!   reading the thing at some time since the part or key was made, and, where its grant gave no history, from
-//!   before it. Who made a key, or wrote, and by what role, is no matter.
-//! - **Served** (`Ears::served`): a party is taken to hold a role on a thing only while the log, as far as whoever
-//!   takes it so had heard it, gives it that role in one whole reading.
-//! - **Excused** (`Log::excused`): the windows of issues/revoked-party-reads-until-actors-rotate.md, and no
-//!   others, each computed from the log and from who was linked to whom at each quiet.
+//! - **Reach** (`Ear::reach`): a party starts from the key of its node root alone, and is taken to have every role commit in the
+//!   clear and every blob: what a blind store or a network gives up is nobody's protection. All that opens from there is its.
+//! - **The script** (`Act`): the grants, revokes, things and actors the test made, in order, each with who has heard of it.
+//! - **Judged** (`Ear::wrong`): a party opens a content commit only where, by what its writer had heard, it read the thing when
+//!   that was written, or where it reads it at some time since.
 
-// osis-sync's World has one too, and each world asks what it needs
-#![allow(dead_code)]
-
-use osis_base::{Tid, CommitId, CreationRecord, KeyActorId, KeyId, Role, Ts, Value};
+use osis_base::{ActorKeyId, BlobId, CommitId, Role, Tid, Value};
 use osis_blob::Wrap;
-use osis_commit::{CommitBlob, Envelope, Header, Kind};
-use osis_crypto::{SealSlot, KemSecret, KeyActor, ReadKey, Secret32};
+use osis_commit::{CommitBlob, Envelope};
+use osis_crypto::{ActorSecret, ReadKey, SealSlot, Secret32};
 use osis_schema::core_types as ct;
 use osis_schema::{Codec, RawKey};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
 
-type Opener = (Secret32, What);
-
-/// What a secret may be, which decides what is derived of it.
-#[allow(clippy::large_enum_variant)]
-enum What {
-    /// A read key, or one a seal, an entry or a node had as one.
-    Read(ReadKey),
-    /// The read key of a thing derived at its mint admin's.
-    Derived(ReadKey),
-    /// A key actor.
-    Tid(KeyActor),
-    /// A blob key or a roles secret.
-    Other,
-}
-
-impl What {
-    fn kem(&self) -> Option<&KemSecret> {
-        match self {
-            What::Read(k) | What::Derived(k) => Some(k.kem()),
-            What::Tid(a) => Some(a.kem()),
-            What::Other => None,
-        }
-    }
-}
-
-/// A ciphertext nothing opened yet.
-#[derive(Clone)]
-enum Shut {
-    /// A blob's key, and the blob.
-    Wrap(osis_base::BlobId, Vec<u8>, Arc<Vec<u8>>),
-    /// A section of a commit, in a blob whose key is the secret named.
-    Section(usize, Arc<Header>, osis_commit::Section),
-    /// The layers of a seal still shut: its bytes, what opened the outer ones, the key it is of.
-    Seal(Arc<(Tid, KeyId, Tid, BTreeSet<KeyId>)>, Value, Vec<usize>),
-    History(Tid, KeyId, ct::HistoryEntry),
-}
-
-/// Who has all of `needs` has all of `gives`, and reads `items`.
-#[derive(Clone)]
-struct Step {
-    needs: Vec<usize>,
-    gives: Vec<usize>,
-    items: Vec<Item>,
-}
-
-/// What is judged: a content part, or a key of a thing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Item {
-    Part(CommitId, usize),
-    /// As the key of this thing: an ID is its writer's word.
-    Key(Tid, KeyId),
-}
-
-/// What an item is, as the log has it.
-#[derive(Clone)]
-struct Origin {
-    on: Tid,
-    ts: Ts,
-    by: Tid,
-    /// The quiets before it was made.
-    after: usize,
+/// What the test did.
+#[derive(Clone, Debug)]
+pub enum Act {
+    /// A thing, with its admin.
+    Thing(Tid, Tid),
+    /// An actor, of the thing.
+    Actor(Tid, Tid),
+    /// On the thing, to the actor; none: a revoke.
+    Role(Tid, Tid, Option<Role>),
 }
 
 #[derive(Clone, Default)]
-struct Party {
-    actors: BTreeSet<Tid>,
-    node: Option<Tid>,
-    has: BTreeSet<usize>,
-    /// The steps not its own yet, of the first `met`.
-    left: Vec<usize>,
-    met: usize,
-    opens: BTreeSet<Item>,
-    judged: BTreeSet<Item>,
+pub struct Ear {
+    /// Each with the nodes that have heard of it.
+    acts: Vec<(Act, BTreeSet<usize>)>,
+    /// Every commit made, with its writer and how many acts there were.
+    commits: BTreeMap<CommitId, (CommitBlob, usize, usize)>,
+    blobs: BTreeMap<BlobId, (Wrap, Vec<u8>)>,
 }
 
-#[derive(Clone, Default)]
-pub struct Ears {
-    secrets: Vec<Arc<Opener>>,
-    known: HashMap<[u8; 32], usize>,
-    /// Public keys of the KEM secrets known.
-    publics: HashMap<Vec<u8>, usize>,
-    /// Each shut thing with how many secrets were tried on it.
-    shut: Vec<(Shut, usize)>,
-    seen: HashSet<[u8; 32]>,
-    steps: Vec<Step>,
-    parties: Vec<Party>,
-    origins: BTreeMap<Item, Origin>,
-    /// Every key recorded: its thing, its ID, its check; and by ID its public key.
-    records: Vec<(Tid, KeyId, [u8; 32])>,
-    kems: BTreeMap<KeyId, Vec<u8>>,
-    /// Per secret, how many of the log's derived things and of the records it was taken to.
-    taken_to: Vec<(usize, usize)>,
-    /// The parts read of each commit made.
-    parts: BTreeSet<(CommitId, usize)>,
-    /// Two parties of one hand.
-    hand: Option<(usize, usize)>,
-    pub log: Log,
+/// The secrets a party has: of actors, and symmetric ones.
+#[derive(Default)]
+struct Reach {
+    actors: BTreeMap<ActorKeyId, ActorSecret>,
+    keys: BTreeSet<[u8; 32]>,
+    opens: BTreeSet<CommitId>,
 }
 
-impl Ears {
-    /// One party for each node, by its node root and key actor, and one outsider that is nobody.
-    pub fn new<'a>(nodes: impl IntoIterator<Item = (Tid, &'a KeyActor)>) -> Ears {
-        let mut e = Ears { parties: vec![Party { actors: [Tid::PUBLIC].into(), ..Party::default() }], ..Ears::default() };
-        e.log.parties = vec![[Tid::PUBLIC].into()];
-        nodes.into_iter().for_each(|(t, a)| e.joins(t, a));
-        e
+impl Reach {
+    fn actor(&mut self, s: ActorSecret) -> bool {
+        self.actors.insert(s.id(), s).is_none()
+    }
+    /// A read key, with the roles secret it gives.
+    fn read_key(&mut self, k: &ReadKey) -> bool {
+        self.keys.insert(*k.roles_secret().expose()) | self.keys.insert(*k.secret().expose())
+    }
+    /// The secret of a seal, where every key it is to is had. (Which these are is its writer's word: one that lies seals to
+    /// nobody the more.)
+    fn seal(&self, of: &Tid, key: &[u8; 32], actor: &Tid, to: &BTreeSet<ActorKeyId>, sealed: &Value) -> Option<Secret32> {
+        let to: Vec<ActorKeyId> = to.iter().copied().collect();
+        let with: Vec<_> = to.iter().map(|k| Some(self.actors.get(k)?.kem())).collect::<Option<_>>()?;
+        osis_crypto::open_seal(&SealSlot { of, key, actor, to: &to }, &with, sealed).ok()
+    }
+    fn seeds(&mut self, s: &ct::Seeds) -> bool {
+        let found: Vec<Secret32> = s.seals.iter().filter(|(id, _)| !self.actors.contains_key(&id.key)).filter_map(|(id, x)| self.seal(&id.of.0, &id.key.0, &id.to.0, &x.keys, &x.sealed)).collect();
+        let found = found.into_iter().chain(s.earlier.values().map(|b| Secret32::from_bytes(*b)));
+        found.map(|s| ActorSecret::from_seed(&s)).collect::<Vec<_>>().into_iter().fold(false, |any, s| self.actor(s) | any)
+    }
+    /// What `f` gives of the first key it opens by.
+    fn try_all<T>(&self, f: impl Fn(&Secret32) -> Option<T>) -> Option<T> {
+        self.keys.iter().find_map(|k| f(&Secret32::from_bytes(*k)))
+    }
+}
+
+impl Ear {
+    pub fn did(&mut self, by: usize, a: Act) {
+        self.acts.push((a, [by].into()));
     }
 
-    /// One more node: the party after those there, before the outsider.
-    pub fn joins(&mut self, t: Tid, a: &KeyActor) {
-        let n = self.nodes();
-        self.parties.insert(n, Party { node: Some(t), actors: [Tid::PUBLIC, t].into(), ..Party::default() });
-        self.acts_as(n, a);
+    /// Node `i` hears all that nodes `from` have.
+    pub fn heard(&mut self, i: usize, from: &BTreeSet<usize>) {
+        self.acts.iter_mut().filter(|a| !a.1.is_disjoint(from)).for_each(|a| _ = a.1.insert(i));
     }
 
-    /// How many of its parties are nodes.
-    pub fn nodes(&self) -> usize {
-        self.parties.len() - 1
+    pub fn has(&self, c: &CommitId) -> bool {
+        self.commits.contains_key(c)
     }
 
-    /// The node root of party `p`, a node.
-    pub fn node(&self, p: usize) -> Tid {
-        self.parties[p].node.expect("a node")
+    pub fn made(&mut self, by: usize, b: CommitBlob) {
+        self.commits.entry(b.id()).or_insert((b, by, self.acts.len()));
     }
 
-    /// Whether party `p` is the node whose node root is `t`.
-    pub fn is(&self, p: usize, t: &Tid) -> bool {
-        self.parties[p].node == Some(*t)
+    pub fn hears(&mut self, id: BlobId, wrap: &Wrap, bytes: &[u8]) {
+        self.blobs.entry(id).or_insert_with(|| (wrap.clone(), bytes.to_vec()));
     }
 
-    /// Parties `a` and `b` are of one hand: what one has the other has.
-    pub fn one_hand(&mut self, a: usize, b: usize) {
-        self.hand = Some((a, b));
-        let all: BTreeSet<Tid> = self.parties[a].actors.union(&self.parties[b].actors).copied().collect();
-        [a, b].iter().for_each(|p| self.parties[*p].actors = all.clone());
-        self.log.parties = self.parties.iter().map(|p| p.actors.clone()).collect();
-    }
-
-    /// Party `p` has the seed of `a`, and has it for good.
-    pub fn acts_as(&mut self, p: usize, a: &KeyActor) {
-        self.parties[p].actors.insert(Actor::Key(a.id()));
-        self.log.parties = self.parties.iter().map(|p| p.actors.clone()).collect();
-        let id = self.secret(osis_base::hash::hash(a.keys().sign()), What::Tid(a.clone()));
-        self.parties[p].has.insert(id);
-    }
-
-    /// Party `p`'s node holds `keys` and `roles` secrets.
-    pub fn holds(&mut self, p: usize, keys: &[ReadKey], roles: &[Secret32]) {
-        for (s, what) in keys.iter().map(|k| (*k.secret().expose(), What::Read(k.clone()))).chain(roles.iter().map(|s| (*s.expose(), What::Other))) {
-            let id = self.secret(s, what);
-            self.parties[p].has.insert(id);
-        }
-    }
-
-    fn secret(&mut self, s: [u8; 32], what: What) -> usize {
-        if let Some(i) = self.known.get(&s) {
-            let (i, old) = (*i, &self.secrets[*i].1);
-            // a key known first as bytes, or derived, may be one more things are derived of
-            if matches!((old, &what), (What::Other, What::Read(_) | What::Derived(_))) {
-                self.secrets[i] = Arc::new((Secret32::from_bytes(s), what));
-                self.read_key(i);
-            }
-            return i;
-        }
-        let i = self.secrets.len();
-        self.known.insert(s, i);
-        self.secrets.push(Arc::new((Secret32::from_bytes(s), what)));
-        self.taken_to.push((0, 0));
-        self.read_key(i);
-        i
-    }
-
-    /// What a read key gives by itself: its roles secret, and its KEM key is known by its public one.
-    fn read_key(&mut self, i: usize) {
-        let o = self.secrets[i].clone();
-        if let What::Read(k) | What::Derived(k) = &o.1 {
-            let roles = self.secret(*k.roles_secret().expose(), What::Other);
-            self.steps.push(Step { needs: vec![i], gives: vec![roles], items: vec![] });
-        }
-        if let Some(kem) = o.1.kem() {
-            self.publics.insert(kem.public().as_bytes().to_vec(), i);
-        }
-    }
-
-    /// An entry somebody sealed: a blob and its wrap.
-    pub fn hears(&mut self, wrap: &Wrap, bytes: &[u8]) {
-        let id = osis_blob::blob_id(bytes);
-        if !self.seen.insert(osis_base::hash::hash(&[&id.0[..], wrap.as_bytes()].concat())) {
-            return;
-        }
-        match wrap {
-            Wrap::Open(w) => {
-                if let Ok((k, _)) = osis_crypto::read_open_wrap(w) {
-                    self.blob(None, &k, bytes);
-                }
-            }
-            Wrap::Sealed(w) => self.shut.push((Shut::Wrap(id, w.to_vec(), Arc::new(bytes.to_vec())), 0)),
-        }
-    }
-
-    /// A commit as its writer made it, or what is held of it: what it says in the clear goes to the log, and
-    /// what it has for those holding secrets to the rest.
-    pub fn made(&mut self, b: &CommitBlob) {
-        let (h, id) = (&b.header, b.id());
-        // its lists go by link, which are not here: it says nothing yet
-        if b.parts.iter().any(|p| p.ai >= h.aspects.len()) {
-            return;
-        }
-        let after = self.log.quiets.len();
-        let new: Vec<usize> = b.parts.iter().map(|p| p.ai).filter(|ai| self.parts.insert((id, *ai))).collect();
-        for ai in new.iter().filter(|ai| h.aspects[**ai].ak.as_str() == "created.0") {
-            if let Some(r) = read(b, *ai).and_then(|v| ct::CREATED.decode(&v).ok()) {
-                // one filed under another thing is its writer's word
-                if r.tid() == h.aspects[*ai].tid {
-                    self.log.minted(r.tid(), &r);
-                }
-            }
-        }
-        if h.kind != Kind::Role {
-            for (ai, a) in h.aspects.iter().enumerate().filter(|(_, a)| !ct::is_role_aspect(a.ak.as_str()) && !matches!(a.ak.as_str(), "created.0" | "purge.0")) {
-                let o = Origin { on: a.tid, ts: h.ts, by: h.author, after };
-                self.origins.entry(Item::Part(id, ai)).or_insert_with(|| {
-                    self.log.wrote.push(o.clone());
-                    o
-                });
-            }
-            return;
-        }
-        let Some(on) = h.aspects.first().map(|a| a.tid) else { return };
-        self.log.acts.entry(id).or_insert_with(|| Act::of(h, on, after));
-        let part = |ak: &str| new.iter().find(|ai| h.aspects[**ai].ak.as_str() == ak).and_then(|ai| read(b, *ai));
-        let act = self.log.acts.get_mut(&id).expect("put above");
-        if let Some(Value::Map(m)) = part("roles.0") {
-            act.gives.extend(m.iter().filter_map(|(a, g)| Some((Tid::from_value(a).ok()?, ct::Grant::from_value(g).ok()?))));
-            act.ends(h, resets(b, &new));
-        }
-        match part("actor.0").and_then(|v| ct::ACTOR.decode(&v).ok()) {
-            Some(true) => drop(self.log.made.insert(on)),
-            Some(false) => act.closes = true,
-            None => act.closes |= h.destroys().is_some(),
-        }
-        let keys = part("keys.0").and_then(|v| ct::KEYS.decode(&v).ok());
-        for (k, r) in keys.iter().flat_map(|k| &k.records) {
-            let ct::KemKey::X25519MlKem768(kem) = &r.kem;
-            self.kems.insert(*k, kem.clone());
-            self.records.push((on, *k, r.check));
-            // a derived key was there before its record
-            if r.base.is_none() {
-                act.rotates = true;
-                self.origins.insert(Item::Key(on, *k), Origin { on, ts: h.ts, by: h.author, after });
-            }
-        }
-        let Some(secrets) = part("secrets.0").and_then(|v| ct::SECRETS.decode(&v).ok()) else { return };
-        // what a seal is to is in the part beside
-        let keys = keys.or_else(|| h.aspects.iter().position(|a| a.ak.as_str() == "keys.0").and_then(|ai| read(b, ai)).and_then(|v| ct::KEYS.decode(&v).ok())).unwrap_or_default();
-        for (b, v) in secrets.seals {
-            if let (Tid::PUBLIC, Ok(s)) = (b.actor, osis_crypto::open_public_seal(&v)) {
-                let s = self.secret(*s.expose(), What::Read(ReadKey::new(s.clone())));
-                self.steps.push(Step { needs: vec![], gives: vec![s], items: vec![] });
-                continue;
-            }
-            let to = keys.sealed_to.get(&b).cloned().unwrap_or_default();
-            self.shut.push((Shut::Seal(Arc::new((on, b.key, b.actor, to)), v, vec![]), 0));
-        }
-        self.shut.extend(secrets.history.into_iter().map(|(k, h)| (Shut::History(on, k, h), 0)));
-    }
-
-    /// A blob under its key `k`, which whoever has secret `by` has, or everyone.
-    fn blob(&mut self, by: Option<usize>, k: &Secret32, bytes: &[u8]) {
-        let key = self.secret(*k.expose(), What::Other);
-        self.steps.push(Step { needs: by.into_iter().collect(), gives: vec![key], items: vec![] });
-        let Ok((_, plain)) = osis_blob::open(bytes, k) else { return };
-        // a record blob, or a piece of a value, which nothing but a part names
-        let Ok(env) = Envelope::decode(&plain) else { return };
-        let h = Arc::new(env.header);
-        self.shut.extend(env.sections.into_iter().map(|s| (Shut::Section(key, h.clone(), s), 0)));
-    }
-
-    /// Opens all that the secrets known open, each tried once on each ciphertext.
-    fn try_all(&mut self) {
+    /// What whoever has `first` alone opens.
+    fn reach(&self, first: ActorSecret) -> Reach {
+        let mut r = Reach::default();
+        r.actor(first);
+        let things: Vec<Tid> = self.acts.iter().filter_map(|a| if let Act::Thing(t, _) = a.0 { Some(t) } else { None }).collect();
+        let parts: Vec<(Tid, String, Value)> = self.commits.values().flat_map(|(b, ..)| b.parts.iter().filter_map(|p| {
+            let a = b.header.aspects.get(p.ai).filter(|a| ct::is_role_aspect(a.ak.as_str()))?;
+            Some((a.tid, a.ak.as_str().to_string(), super::read(b, p.ai)?))
+        })).collect();
+        let sealed_to: BTreeMap<ct::SealId, BTreeSet<ActorKeyId>> = parts.iter().filter(|p| p.1 == "keys.0").filter_map(|p| ct::KEYS.decode(&p.2).ok()).flat_map(|k| k.sealed_to).collect();
         loop {
-            let (known, left) = (self.secrets.len(), std::mem::take(&mut self.shut));
-            let before = left.len();
-            for (s, tried) in left {
-                if tried == known || !self.opens(&s, tried, known) {
-                    self.shut.push((s, known));
-                }
+            let mut any = false;
+            for t in &things {
+                let derived: Vec<ReadKey> = r.actors.values().map(|s| s.derive(t)).collect();
+                derived.iter().for_each(|k| any |= r.read_key(k));
             }
-            // what each read key is the base of, and which recorded key it is
-            for i in 0..known {
-                let o = self.secrets[i].clone();
-                let (What::Read(k) | What::Derived(k)) = &o.1 else { continue };
-                let (to, matched) = std::mem::replace(&mut self.taken_to[i], (self.log.derived.len(), self.records.len()));
-                let derives = matches!(o.1, What::Read(_));
-                #[allow(clippy::unnecessary_to_owned)] // what it gives adds to the rest
-                for t in self.log.derived[to..].to_vec().into_iter().filter(|_| derives) {
-                    let d = k.derive(&t);
-                    let d = self.secret(*d.secret().expose(), What::Derived(d.clone()));
-                    self.steps.push(Step { needs: vec![i], gives: vec![d], items: vec![] });
-                }
-                let items: Vec<Item> = self.records[matched..].iter().filter(|(t, _, check)| k.check(t) == *check).map(|x| Item::Key(x.0, x.1)).filter(|x| self.origins.contains_key(x)).collect();
-                if !items.is_empty() {
-                    self.steps.push(Step { needs: vec![i], gives: vec![], items });
-                }
-            }
-            if self.secrets.len() == known && self.shut.len() == before {
-                return;
-            }
-        }
-    }
-
-    /// Whether one of the secrets from the `tried`th on opens `s`.
-    fn opens(&mut self, s: &Shut, tried: usize, known: usize) -> bool {
-        match s {
-            Shut::Wrap(id, w, bytes) => {
-                // the secret it was made with: every other would fail
-                let by = osis_crypto::opener(w).and_then(|o| self.known.get(&o.secret?)).filter(|i| (tried..known).contains(i));
-                let Some((i, k)) = by.and_then(|i| Some((*i, osis_crypto::unwrap(&self.secrets[*i].0, id, w).ok()?))) else { return false };
-                self.blob(Some(i), &k, bytes);
-            }
-            Shut::Section(blob, h, s) => {
-                let id = h.id();
-                let opens = |i: &usize| s.open(&id, h.is_split(), &self.secrets[*i].0).ok().flatten();
-                let hint = (tried == 0).then_some(*blob);
-                let Some((i, c)) = hint.into_iter().chain(tried..known).find_map(|i| Some((i, opens(&i)?.0))) else { return false };
-                let items = c.parts.iter().map(|p| Item::Part(id, p.ai)).filter(|x| self.origins.contains_key(x)).collect();
-                self.steps.push(Step { needs: vec![*blob, i], gives: vec![], items });
-            }
-            Shut::Seal(slot, v, outer) => {
-                let (thing, key, actor, to) = &**slot;
-                let to: Vec<KeyId> = to.iter().copied().collect();
-                let ad = SealSlot { thing, key, actor, to: &to }.ad();
-                let Some(Value::Bytes(bytes)) = osis_crypto::sealed_bytes(v).ok().map(Value::Bytes) else { return true };
-                // the keys it says it is sealed to first: a try is slow, and they are right but where somebody lied
-                let said = to.iter().filter_map(|k| self.publics.get(self.kems.get(k)?)).copied();
-                let Some((i, payload)) = said.collect::<Vec<_>>().into_iter().chain(tried..known).find_map(|i| Some((i, osis_crypto::open_sealed(self.secrets[i].1.kem()?, &ad, &bytes).ok()?))) else { return false };
-                let mut needs = outer.clone();
-                needs.push(i);
-                match <[u8; 32]>::try_from(&payload[..]) {
-                    Ok(s) => {
-                        let s = self.secret(s, What::Read(ReadKey::new(Secret32::from_bytes(s))));
-                        self.steps.push(Step { needs, gives: vec![s], items: vec![] });
+            for (t, ak, v) in &parts {
+                match ak.as_str() {
+                    "secrets.0" => {
+                        let Ok(s) = ct::SECRETS.decode(v) else { continue };
+                        for (id, x) in &s.seals {
+                            let k = if id.actor.0.is_public() { osis_crypto::open_public_seal(x).ok() } else { sealed_to.get(id).and_then(|to| r.seal(t, &id.key.0, &id.actor.0, to, x)) };
+                            k.into_iter().for_each(|k| any |= r.read_key(&ReadKey::new(k)));
+                        }
+                        for (at, h) in &s.history {
+                            let n = h.sealed.len().saturating_sub(osis_crypto::aead::TAG_LEN) / 64;
+                            let found = r.try_all(|k| osis_crypto::open_history(t, at, k, &h.nonce, n, &h.sealed).ok());
+                            // (each as if a read key: one of roles alone gives nothing the more by it)
+                            found.into_iter().flatten().for_each(|(_, k)| any |= r.read_key(&ReadKey::new(k)));
+                        }
                     }
-                    Err(_) => self.shut.extend(osis_base::decode(&payload, &osis_base::Limits::DEFAULT).ok().map(|v| (Shut::Seal(slot.clone(), v, needs), 0))),
-                }
-            }
-            Shut::History(t, at, h) => {
-                let n = h.sealed.len().saturating_sub(osis_crypto::aead::TAG_LEN) / 64;
-                let Some((i, found)) = (tried..known).find_map(|i| Some((i, osis_crypto::open_history(t, at, &self.secrets[i].0, &h.nonce, n, &h.sealed).ok()?))) else { return false };
-                let gives = found.into_iter().map(|(_, s)| self.secret(*s.expose(), What::Read(ReadKey::new(s.clone())))).collect();
-                self.steps.push(Step { needs: vec![i], gives, items: vec![] });
-            }
-        }
-        true
-    }
-
-    /// Finds what each party opens by now, and says what of it, or of what it holds, the log gives it no role to.
-    pub fn listen(&mut self) -> Vec<String> {
-        self.try_all();
-        if let Some((a, b)) = self.hand {
-            let all: BTreeSet<usize> = self.parties[a].has.union(&self.parties[b].has).copied().collect();
-            [a, b].iter().for_each(|p| self.parties[*p].has = all.clone());
-        }
-        for p in &mut self.parties {
-            p.left.extend(p.met..self.steps.len());
-            p.met = self.steps.len();
-            loop {
-                let before = p.left.len();
-                p.left.retain(|s| {
-                    let s = &self.steps[*s];
-                    let mine = s.needs.iter().all(|x| p.has.contains(x));
-                    if mine {
-                        p.has.extend(&s.gives);
-                        p.opens.extend(&s.items);
+                    "seeds.0" => {
+                        for (id, x) in ct::Hidden::from_value(v).into_iter().flatten() {
+                            let s = r.try_all(|k| osis_crypto::open_hidden(t, ak, &id, k, &x).ok()).and_then(|b| ct::Seeds::from_value(&Value::from_bytes(&b)?).ok());
+                            s.iter().for_each(|s| any |= r.seeds(s));
+                        }
                     }
-                    !mine
-                });
-                if p.left.len() == before {
-                    break;
+                    "succession.0" => {
+                        let told = ct::Succession::from_value(v).ok().and_then(|s| s.told);
+                        let s = told.and_then(|x| r.try_all(|k| osis_crypto::open_told(t, k, &x).ok())).and_then(|b| ct::SuccessionTold::from_value(&Value::from_bytes(&b)?).ok());
+                        s.iter().for_each(|s| any |= r.seeds(&s.seeds));
+                    }
+                    _ => {}
                 }
             }
-        }
-        let mut out = Vec::new();
-        for (n, p) in self.parties.iter_mut().enumerate() {
-            for x in p.opens.difference(&p.judged.clone()) {
-                let o = &self.origins[x];
-                p.judged.insert(*x);
-                if p.node != Some(o.by) && let Some(why) = self.log.wrong(&p.actors, o) {
-                    out.push(format!("{} opens {x:?} of {:?}, made by {:?} at {:?}: {why}", if p.node.is_some() { format!("party {n}") } else { "an outsider".into() }, o.on, o.by, o.ts));
-                }
+            if !any {
+                break;
             }
         }
-        out
-    }
-
-    /// All is at rest at `now`, node `i` linked to node `j` for each of `links`.
-    pub fn rests(&mut self, links: &BTreeSet<(usize, usize)>, now: Ts) {
-        self.log.rests(links, now);
-    }
-
-    /// Party `from` serves party `to` by role `need` on `t` at `now`: what is wrong with that.
-    pub fn served(&self, from: usize, to: usize, t: &Tid, need: Role, now: Ts) -> Option<String> {
-        let (who, by) = (&self.parties[to].actors, self.parties[from].node?);
-        let at = Origin { on: *t, ts: now, by, after: self.log.quiets.len() };
-        let crossed: BTreeSet<Tid> = self.log.crossed().into_iter().flat_map(|(a, b)| [self.log.acts[&a].by, self.log.acts[&b].by]).collect();
-        // one who made a fork reads by its own side alone, or the one it took since
-        let own = self.log.sides.get(&by).copied().or(crossed.contains(&by).then_some(by));
-        let sides = [None].into_iter().chain(crossed.iter().copied().map(Some)).filter(|s| own.is_none() || *s == own);
-        for side in sides.collect::<BTreeSet<_>>() {
-            let role = self.log.replay(side, now, |_, _| ()).role(who, t);
-            if role.is_some_and(|x| x.role >= need) || self.log.unheard(side, who, &at, need) {
-                return None;
+        for (id, (wrap, bytes)) in &self.blobs {
+            let k = match wrap {
+                Wrap::Open(w) => osis_crypto::read_open_wrap(w).ok().map(|x| x.0),
+                Wrap::Sealed(w) => r.try_all(|k| osis_crypto::unwrap(k, id, w).ok()),
+            };
+            let Some(env) = k.and_then(|k| Envelope::decode(&osis_blob::open(bytes, &k).ok()?.1).ok()) else { continue };
+            let c = env.id();
+            if env.sections.iter().any(|s| r.try_all(|k| s.open(&c, k).ok().flatten()).is_some()) {
+                r.opens.insert(c);
             }
-        }
-        Some(format!("party {from} serves party {to} by {need:?} on {t:?}, which it has in no reading"))
-    }
-
-    /// `b`, made by one who signs what it likes, came to be at `now`, whatever time it says.
-    ///
-    /// So what a party that is out signs as of before gives nothing here: nobody had it before it was out.
-    pub fn forged(&mut self, b: &CommitBlob, now: Ts) {
-        self.made(b);
-        if let Some(a) = self.log.acts.get_mut(&b.id()) {
-            a.ts = a.ts.max(now);
-        }
-    }
-
-    /// Party `from` names `u` to party `to`, or gives it an entry of it that all may read, at `now`: what is wrong
-    /// with that. An actor's permissions unit is anyone's, and a thing that never was one has none
-    /// (spec/sync-judgement.md §2).
-    pub fn named(&self, from: usize, to: usize, u: &osis_blob::Unit, need: Role, now: Ts) -> Option<String> {
-        if u.kind == osis_blob::UnitKind::Permissions {
-            return (!self.log.made.contains(&u.tid)).then(|| format!("party {from} names party {to} the permissions unit of {:?}, which never was an actor", u.tid));
-        }
-        // the write that ends a role goes to whom it ends it for, as it was the moment before
-        let before = Ts::make(osis_base::Time(now.wall_ms().0.saturating_sub(1)), 0xffff).unwrap_or(now);
-        self.served(from, to, &u.tid, need, now).filter(|_| self.served(from, to, &u.tid, need, before).is_some())
-    }
-
-    /// Party `from` shows party `to` role commit `c` for `t`, as what ended a role there or gives one: what is wrong
-    /// with that. It is one of `t`'s, or of an actor's; one with a role on `t` is shown it, one whose role ended what
-    /// came up to that end and nothing since, and one that never had any, nothing (spec/sync-opens.md §6).
-    pub fn shown(&self, from: usize, to: usize, t: &Tid, c: &CommitId, now: Ts) -> Option<String> {
-        let act = self.log.acts.get(c).filter(|a| !self.log.hostile.contains(&a.by) && !self.log.made.contains(&a.on))?;
-        if act.on != *t {
-            return Some(format!("party {from} shows party {to} a role commit of {:?} for {t:?}", act.on));
-        }
-        let by = self.parties[from].node?;
-        let at = Origin { on: *t, ts: now, by, after: self.log.quiets.len() };
-        let sides: BTreeSet<Option<Tid>> = [None].into_iter().chain(self.log.readings(&by)).collect();
-        // when the last of the ways of `who` to `t` ended
-        let ended = |who: &BTreeSet<Tid>| {
-            let ways = sides.iter().flat_map(|s| self.log.lost_ways(*s, who, &at, Role::Sync).into_iter().map(move |w| (*s, w)));
-            ways.flat_map(|(side, (way, _, lost))| lost.into_iter().filter_map(move |(i, a)| Some(self.log.ended_by(side, &way[i], &a, now)?.1.ts)).collect::<Vec<_>>()).max()
-        };
-        self.served(from, to, t, Role::Sync, now)?;
-        match ended(&self.parties[to].actors) {
-            None => Some(format!("party {from} tells party {to} of roles on {t:?}, where it never had one")),
-            Some(end) => (act.ts > end).then(|| format!("party {from} shows party {to}, whose role on {t:?} ended, a role commit made since")),
-        }
-    }
-
-    /// The role party `p` has on `t` at `now`, in the reading that trusts `side`. Of a role commit one that lies signs,
-    /// what it grants counts only where `p` holds it (`Log::granted`): it is the liar's to hand over or keep.
-    pub fn role(&self, p: usize, t: &Tid, side: Option<Tid>, now: Ts) -> Option<Role> {
-        let mut log = self.log.clone();
-        for (_, a) in log.acts.iter_mut().filter(|(c, a)| self.log.hostile.contains(&a.by) && !self.log.granted.contains(&(p, **c))) {
-            a.gives.clear();
-        }
-        log.replay(side, now, |_, _| ()).role(&self.parties[p].actors, t).map(|g| g.role)
-    }
-
-    /// Whether `by` could ever write `t`.
-    pub fn wrote(&self, t: &Tid, by: &Tid, now: Ts) -> bool {
-        let who = self.parties.iter().find(|p| p.node == Some(*by)).map(|p| &p.actors);
-        who.is_some_and(|who| self.log.walk(None, now, false, |_, _| ()).role(who, t).is_some_and(|g| g.role >= Role::Write))
-    }
-
-    /// Whether party `p` opens any part of `c`.
-    pub fn opens_of(&self, p: usize, c: &CommitId) -> bool {
-        self.parties[p].opens.range(Item::Part(*c, 0)..=Item::Part(*c, usize::MAX)).next().is_some()
-    }
-}
-
-/// A role commit, as it reads in the clear.
-#[derive(Clone)]
-struct Act {
-    ts: Ts,
-    /// Who signed it, as what.
-    by: Tid,
-    key: Option<KeyActorId>,
-    on: Tid,
-    ends: Vec<Tid>,
-    closes: bool,
-    gives: BTreeMap<Tid, ct::Grant>,
-    /// Whether it makes a key.
-    rotates: bool,
-    names: Vec<CommitId>,
-    /// The grants of the path it states, each by its actor and the thing it is on.
-    hops: Vec<(Tid, Tid)>,
-    /// Of a revoke that keeps what its writer had received: what it names so.
-    list: Option<BTreeSet<CommitId>>,
-    after: usize,
-}
-
-impl Act {
-    fn of(h: &Header, on: Tid, after: usize) -> Act {
-        let r = h.role.clone().unwrap_or_default();
-        let mut way = vec![h.author];
-        if let osis_commit::Paths::One(p) = &h.path {
-            way.extend(p.to(&on));
-        }
-        way.push(on);
-        let hops = way.windows(2).map(|w| (w[0], w[1])).chain(h.key.map(|k| (Actor::Key(k), h.author))).collect();
-        let list = h.list.as_ref().map(|f| f.iter().copied().collect());
-        Act { ts: h.ts, by: h.author, key: h.key, on, names: r.names().copied().collect(), hops, list, ends: Vec::new(), closes: false, gives: BTreeMap::new(), rotates: false, after }
-    }
-
-    /// Whose grants it takes down, `reset` those its `roles.0` resets: each it revokes, each it puts under a list, and one
-    /// its path ends at (spec/permissions.md §2.3).
-    fn ends(&mut self, h: &Header, reset: BTreeSet<Tid>) {
-        let last = match &h.path {
-            osis_commit::Paths::One(p) => p.to(&self.on).last().copied().unwrap_or(h.author),
-            _ => h.author,
-        };
-        let own = |a: &Tid| *a == last || h.key.is_some_and(|k| *a == Actor::Key(k));
-        let put = self.gives.keys().filter(|a| h.list.is_some() || own(a)).copied();
-        self.ends = reset.into_iter().filter(|a| !self.gives.contains_key(a)).chain(put).collect();
-    }
-}
-
-/// What a grant gives: its role, and from when its actor may read (always, where none).
-#[derive(Clone, Copy)]
-struct Given {
-    role: Role,
-    may_grant: bool,
-    since: Option<Ts>,
-}
-
-/// Who holds what on what, at a point.
-#[derive(Clone, Default)]
-struct Grants {
-    on: BTreeMap<Tid, BTreeMap<Tid, Given>>,
-    /// The things with keys of their own.
-    keyed: BTreeSet<Tid>,
-    /// The things that hold no role any more.
-    closed: BTreeSet<Tid>,
-}
-
-/// What held when the world came to rest.
-#[derive(Clone)]
-struct Quiet {
-    links: BTreeSet<(usize, usize)>,
-    now: Ts,
-}
-
-/// Who held which role when, from the role commits alone. Its own small reading of them: a commit stands where
-/// its author may make it by those that stand before it, in the order of their stamps. Of two who revoked each
-/// other unheard, each stands in a reading of its own.
-#[derive(Clone, Default)]
-pub struct Log {
-    acts: BTreeMap<CommitId, Act>,
-    admins: BTreeMap<Tid, Tid>,
-    /// The things minted with a thing.
-    derived: Vec<Tid>,
-    /// The content written.
-    wrote: Vec<Origin>,
-    /// The things made actors.
-    made: BTreeSet<Tid>,
-    quiets: Vec<Quiet>,
-    /// When each party was given each role commit, where the world says.
-    given: BTreeMap<(usize, CommitId), Ts>,
-    parties: Vec<BTreeSet<Tid>>,
-    /// The nodes that write what no honest one does: what they write is theirs to give away.
-    pub hostile: BTreeSet<Tid>,
-    /// Two used one single-use link: whichever won, what the link's key signed stands here.
-    pub raced: bool,
-    /// Whose side a node took in every fork, by its thing.
-    pub sides: BTreeMap<Tid, Tid>,
-    /// Of the role commits the hostile sign, those each party holds.
-    pub granted: BTreeSet<(usize, CommitId)>,
-}
-
-impl Log {
-    /// Whom `a` is signed as: the key actor it names, which has what its grants give, else the thing whose own key it is.
-    fn signs_as(&self, a: &Act) -> BTreeSet<Tid> {
-        let thing = (a.key.is_none() || self.raced).then_some(a.by);
-        a.key.map(Actor::Key).into_iter().chain(thing).collect()
-    }
-
-    fn minted(&mut self, t: Tid, r: &CreationRecord) {
-        if self.admins.insert(t, r.actor()).is_none() && r.actor().thing().is_some() {
-            self.derived.push(t);
-        }
-    }
-
-    fn rests(&mut self, links: &BTreeSet<(usize, usize)>, now: Ts) {
-        self.quiets.push(Quiet { links: links.clone(), now });
-    }
-
-    /// Party `p` was given `c` at `now`.
-    pub fn gave(&mut self, p: usize, c: CommitId, now: Ts) {
-        self.given.entry((p, c)).or_insert(now);
-    }
-
-    /// Whether the writer of `c` had heard of `of`.
-    fn heard(&self, c: &CommitId, of: &CommitId) -> bool {
-        let mut seen = BTreeSet::new();
-        let mut go = vec![*c];
-        while let Some(c) = go.pop() {
-            if seen.insert(c) {
-                go.extend(self.acts.get(&c).into_iter().flat_map(|a| a.names.iter().copied()));
-            }
-        }
-        seen.contains(of)
-    }
-
-    /// Pairs of acts whose authors end each other as admins, by themselves or by an actor they read, neither having
-    /// heard the other.
-    fn crossed(&self) -> Vec<(CommitId, CommitId)> {
-        let ends = |a: &Act, b: &Act, r: &Grants| {
-            let by: BTreeSet<Tid> = [b.by].into();
-            let admin = |r: &Grants| r.role(&by, &a.on).is_some_and(|x| x.role == Role::Admin);
-            let mut then = r.clone();
-            then.on.entry(a.on).or_default().retain(|x, _| !a.ends.contains(x));
-            admin(r) && !admin(&then)
-        };
-        let mut out = Vec::new();
-        let acts: Vec<_> = self.acts.iter().filter(|(_, a)| !a.ends.is_empty()).collect();
-        for (n, (i, a)) in acts.iter().enumerate() {
-            for (j, b) in acts.iter().skip(n + 1).filter(|(_, b)| a.on == b.on && a.by != b.by) {
-                if self.heard(i, j) || self.heard(j, i) {
-                    continue;
-                }
-                let first = a.ts.min(b.ts);
-                let before = self.walk_but(&[**i, **j].into(), first, true, |_, _| ());
-                if ends(a, b, &before) && ends(b, a, &before) {
-                    out.push((**i, **j));
-                }
-            }
-        }
-        out
-    }
-
-    /// The grants in the reading that trusts `side`, after each act that stands, oldest first, up to `to`.
-    fn replay(&self, side: Option<Tid>, to: Ts, each: impl FnMut(&(&CommitId, &Act), &Grants)) -> Grants {
-        self.walk(side, to, true, each)
-    }
-
-    /// `replay`, or where not `ends` as if nothing given had ever ended.
-    fn walk(&self, side: Option<Tid>, to: Ts, ends: bool, each: impl FnMut(&(&CommitId, &Act), &Grants)) -> Grants {
-        let fallen: BTreeSet<CommitId> = side.iter().flat_map(|s| self.crossed().into_iter().filter_map(|(a, b)| if self.acts[&a].by == *s { Some(b) } else { (self.acts[&b].by == *s).then_some(a) })).collect();
-        self.walk_but(&fallen, to, ends, each)
-    }
-
-    /// Whether `a`, the `n`th of `acts`, by which its author ends `e` as an admin, takes its own power with it: it has
-    /// it by what rests on `e`'s grant and its list does not keep (spec/validity.md §1.5). Such a one ends nothing.
-    fn unmakes_itself(&self, acts: &[(&CommitId, &Act)], n: usize, a: &Act, e: &Tid) -> bool {
-        let Some(list) = &a.list else { return false };
-        let goes = |(c, x): &(&CommitId, &Act)| x.hops.contains(&(*e, a.on)) && !list.contains(c) && !(x.gives.is_empty() && x.ends.is_empty());
-        let gone: BTreeSet<CommitId> = acts[..n].iter().filter(|x| goes(x)).map(|x| *x.0).collect();
-        if gone.is_empty() {
-            return false;
-        }
-        let before: BTreeSet<CommitId> = acts[..n].iter().map(|x| *x.0).filter(|c| !gone.contains(c)).collect();
-        let but = self.acts.keys().filter(|c| !before.contains(c)).copied().collect();
-        let by: BTreeSet<Tid> = [a.by].into_iter().chain(a.key.map(Actor::Key)).collect();
-        self.walk_but(&but, a.ts, true, |_, _| ()).role(&by, &a.on).is_none_or(|x| x.role < Role::Admin)
-    }
-
-    /// `walk` of all acts but `fallen`.
-    fn walk_but(&self, fallen: &BTreeSet<CommitId>, to: Ts, ends: bool, mut each: impl FnMut(&(&CommitId, &Act), &Grants)) -> Grants {
-        let mut r = Grants::default();
-        for (t, a) in &self.admins {
-            r.on.entry(*t).or_default().insert(*a, Given { role: Role::Admin, may_grant: false, since: None });
-        }
-        let mut acts: Vec<(&CommitId, &Act)> = self.acts.iter().filter(|(c, a)| a.ts <= to && !fallen.contains(c)).collect();
-        acts.sort_by_key(|(c, a)| (a.ts, a.by, **c));
-        for (n, (_, a)) in acts.iter().enumerate() {
-            let by = self.signs_as(a);
-            let has = r.role(&by, &a.on);
-            let admin = has.is_some_and(|x| x.role == Role::Admin);
-            let writes = has.is_some_and(|x| x.role >= Role::Write);
-            let on = r.on.entry(a.on).or_default();
-            // one's own that leaves a lower role; one that leaves no less does nothing (spec/permissions.md §2.3)
-            let own: BTreeMap<Tid, bool> = a.ends.iter().filter(|e| !admin && by.contains(e)).map(|e| (*e, a.gives.get(e).is_none_or(|g| on.get(e).is_some_and(|o| g.role < o.role)))).collect();
-            for e in &a.ends {
-                // an admin's, or one's own
-                if ends && (admin && !self.unmakes_itself(&acts, n, a, e) || own.get(e) == Some(&true)) {
-                    on.remove(e);
-                }
-            }
-            for (who, g) in &a.gives {
-                let from = has.and_then(|x| x.since);
-                let new = Given { role: g.role, may_grant: g.may_grant, since: if g.floor.is_some_and(|f| f > 0) { Some(a.ts) } else { from } };
-                let old = on.get(who).copied();
-                // a grant takes nothing away that its header does not say it ends
-                if (admin || ends && own.get(who) == Some(&true) || has.is_some_and(|x| x.may_grant && g.role <= x.role)) && old.is_none_or(|o| o.role <= g.role) {
-                    on.insert(*who, Given { since: old.map_or(new.since, |o| o.since.and(new.since).map(|s| s.min(o.since.unwrap_or(s)))), ..new });
-                }
-            }
-            if ends && a.closes && admin {
-                r.closed.insert(a.on);
-            }
-            if a.rotates && writes {
-                r.keyed.insert(a.on);
-            }
-            each(&acts[n], &r);
         }
         r
     }
 
-    /// The readings a writer may have been in.
-    fn readings(&self, by: &Tid) -> Vec<Option<Tid>> {
-        let crossed = self.crossed();
-        if crossed.is_empty() {
-            return vec![None];
-        }
-        match self.sides.get(by) {
-            Some(s) => vec![Some(*s)],
-            None => crossed.iter().flat_map(|(a, b)| [Some(self.acts[a].by), Some(self.acts[b].by)]).collect::<BTreeSet<_>>().into_iter().collect(),
-        }
-    }
-
-    /// Why the party that is `who` may not open `o`, if it may not.
-    fn wrong(&self, who: &BTreeSet<Tid>, o: &Origin) -> Option<String> {
-        if self.hostile.contains(&o.by) {
-            return None;
-        }
-        let by: BTreeSet<Tid> = [o.by].into();
-        let mut why = None;
-        // the readings its writer may have written in; one no reading gives the role, in any
-        let sides = self.readings(&o.by);
-        let wrote = |side: &Option<Tid>| self.replay(*side, o.ts, |_, _| ()).role(&by, &o.on).is_some_and(|x| x.role >= Role::Write);
-        let some = sides.iter().any(wrote);
-        for side in sides.into_iter().filter(|s| !some || wrote(s)) {
-            let mut may = false;
-            // by one way alone: one that gives sync and all of history adds nothing to one that reads from a point on
-            let reads = |r: &Grants| r.ways(who, &o.on).iter().any(|(_, x)| x.role >= Role::Read && x.since.is_none_or(|s| s <= o.ts));
-            let then = self.replay(side, o.ts, |_, _| ());
-            may |= reads(&then);
-            self.replay(side, Ts::MAX, |(_, a), r| may |= a.ts >= o.ts && reads(r));
-            if may || self.excused(side, who, o) {
-                return None;
+    /// Whether `who` reads `t`, itself or as an actor of what it reads, after those of the first `upto` acts that `heard` has.
+    fn reads(&self, who: &Tid, t: &Tid, upto: usize, heard: Option<usize>) -> bool {
+        let mut roles: BTreeMap<Tid, BTreeMap<Tid, Role>> = BTreeMap::new();
+        let mut of: BTreeMap<Tid, BTreeSet<Tid>> = BTreeMap::new();
+        for (a, _) in self.acts.iter().take(upto).filter(|a| heard.is_none_or(|n| a.1.contains(&n))) {
+            match a {
+                Act::Thing(t, admin) => drop(roles.entry(*t).or_default().insert(*admin, Role::Admin)),
+                Act::Actor(f, a) => drop(of.entry(*a).or_default().insert(*f)),
+                Act::Role(t, a, Some(r)) => drop(roles.entry(*t).or_default().insert(*a, *r)),
+                Act::Role(t, a, None) => drop(roles.entry(*t).or_default().remove(a)),
             }
-            why = Some(format!("in the reading of {side:?} it does not read it then, nor since"));
         }
-        why
+        let mut is = BTreeSet::from([*who]);
+        loop {
+            let more: BTreeSet<Tid> = roles.iter().filter(|(_, r)| r.iter().any(|(a, r)| *r >= Role::Read && is.contains(a))).flat_map(|(t, _)| of.get(t).into_iter().flatten().copied().chain([*t])).collect();
+            if more.is_subset(&is) {
+                return is.contains(t);
+            }
+            is.extend(more);
+        }
     }
 
-    /// Whether `who` reads `o` through a window issues/revoked-party-reads-until-actors-rotate.md names: by a way
-    /// it lost, each loss on it one that had not reached whoever wrote `o`, or a later grant or key above it.
-    fn excused(&self, side: Option<Tid>, who: &BTreeSet<Tid>, o: &Origin) -> bool {
-        let later = self.acts.values().filter(|a| a.ts > o.ts && (a.rotates || !a.gives.is_empty())).map(|a| Origin { on: o.on, ts: a.ts, by: a.by, after: a.after });
-        [o.clone()].into_iter().chain(later).any(|at| {
-            self.lost_ways(side, who, &at, Role::Read).iter().any(|(way, since, lost)| since.is_none_or(|s| s <= o.ts) && lost.iter().all(|(i, a)| !self.reached(side, way, *i, a, &at)))
-        })
-    }
-
-    /// Whether `who` had `need` by a way it lost, each loss on it one that `o`'s author had not heard of.
-    fn unheard(&self, side: Option<Tid>, who: &BTreeSet<Tid>, o: &Origin, need: Role) -> bool {
-        self.lost_ways(side, who, o, need).iter().any(|(way, _, lost)| {
-            lost.iter().all(|(i, a)| self.ended_by(side, &way[*i], a, o.ts).is_some_and(|x| self.party(&o.by).is_some_and(|w| !self.heard_by(side, way, *i, Some(x), o.ts, o.after).contains(&w))))
-        })
-    }
-
-    /// The ways `who` once had to `o`'s thing at `need`, from when each reads, with the hops of each that `o` finds
-    /// gone, by the place of their thing and their actor.
-    #[allow(clippy::type_complexity)]
-    fn lost_ways(&self, side: Option<Tid>, who: &BTreeSet<Tid>, o: &Origin, need: Role) -> Vec<(Vec<Tid>, Option<Ts>, Vec<(usize, Tid)>)> {
-        let then = self.replay(side, o.ts, |_, _| ());
-        let ever = self.walk(side, o.ts, false, |_, _| ());
-        let stands = |t: &Tid, a: &Tid| then.on.get(t).and_then(|g| g.get(a)).is_some_and(|g| g.role >= need) && a.thing().is_none_or(|m| !then.closed.contains(&m));
-        ever.ways(who, &o.on).into_iter().filter(|x| x.1.role >= need).filter_map(|(way, x)| {
-            let hops = way.iter().enumerate().filter_map(|(i, t)| Some((i, match way.get(i + 1) {
-                Some(m) => *m,
-                None => *ever.on.get(t)?.keys().find(|a| who.contains(a))?,
-            })));
-            let lost: Vec<_> = hops.filter(|(i, a)| !stands(&way[*i], a)).collect();
-            (!lost.is_empty()).then_some((way, x.since, lost))
+    /// The content commits that the node of root `root`, whose key is `first`, opens and never had a role to read, each as
+    /// (writer, thing).
+    pub fn wrong(&self, root: &Tid, first: &ActorSecret) -> Vec<(CommitId, usize, Tid)> {
+        let opens = self.reach(first.clone()).opens;
+        opens.iter().filter_map(|c| {
+            let (b, by, at) = self.commits.get(c)?;
+            let on: BTreeSet<Tid> = b.header.aspects.iter().filter(|a| !ct::is_role_aspect(a.ak.as_str()) && a.ak.as_str() != "created.0").map(|a| a.tid).collect();
+            let may = |t: &Tid| self.reads(root, t, *at, Some(*by)) || (*at..=self.acts.len()).any(|n| self.reads(root, t, n, None));
+            on.into_iter().find(|t| !may(t) && self.acts.iter().any(|a| matches!(a.0, Act::Thing(x, _) if x == *t))).map(|t| (*c, *by, t))
         }).collect()
     }
 
-    fn party(&self, by: &Tid) -> Option<usize> {
-        self.parties.iter().position(|p| p.contains(by))
+    /// Whether whoever has `first` opens content commit `c`.
+    pub fn opens(&self, first: &ActorSecret, c: &CommitId) -> bool {
+        self.reach(first.clone()).opens.contains(c)
     }
-
-    /// The last act by `to` that took `a`'s grant on `t` down, or closed `a`: not one that came to nothing.
-    fn ended_by(&self, side: Option<Tid>, t: &Tid, a: &Tid, to: Ts) -> Option<(&CommitId, &Act)> {
-        let (mut was, mut by) = (self.admins.get(t).filter(|x| *x == a).map(|_| Role::Admin), None);
-        self.replay(side, to, |(c, x), r| {
-            let is = r.on.get(t).and_then(|g| g.get(a)).filter(|_| a.thing().is_none_or(|m| !r.closed.contains(&m)));
-            let left = is.map(|g| g.role);
-            if left < was && (x.on == *t && x.ends.contains(a) || x.closes && Some(x.on) == a.thing()) {
-                by = Some(**c);
-            }
-            was = left;
-        });
-        self.acts.get_key_value(&by?)
-    }
-
-    /// Who had heard by `at`, the `to`th quiet past, of `act` on the `i`th thing of `way`: its author, unless hostile
-    /// (what it signs its node may never take), whoever was given it, and at each quiet whoever is linked to one who had,
-    /// both holding that thing or one above it.
-    fn heard_by(&self, side: Option<Tid>, way: &[Tid], i: usize, act: Option<(&CommitId, &Act)>, at: Ts, to: usize) -> BTreeSet<usize> {
-        let Some((id, act)) = act else { return (0..self.parties.len()).collect() };
-        let mut heard: BTreeSet<usize> = self.party(&act.by).filter(|_| !self.hostile.contains(&act.by)).into_iter().collect();
-        heard.extend((0..self.parties.len()).filter(|n| self.given.get(&(*n, *id)).is_some_and(|t| *t < at)));
-        for q in self.quiets.get(act.after..to).unwrap_or_default() {
-            let r = self.replay(side, q.now, |_, _| ());
-            let holds = |n: usize, t: &Tid| r.role(&self.parties[n], t).is_some();
-            let near = |n: usize, m: usize| q.links.contains(&(n, m)) && way[..=i].iter().any(|t| holds(n, t) && holds(m, t));
-            while let Some(m) = (0..self.parties.len()).find(|m| !heard.contains(m) && heard.iter().any(|n| near(*n, *m))) {
-                heard.insert(m);
-            }
-        }
-        heard
-    }
-
-    /// Whether the loss of `a`'s grant on the `i`th thing of `way` has reached who wrote `o`: where it has
-    /// heard of it, and every actor between has a writer that had, and came to rest since, to give it a new key.
-    /// Where the loss brought no key itself, so has the actor it is of.
-    fn reached(&self, side: Option<Tid>, way: &[Tid], i: usize, a: &Tid, o: &Origin) -> bool {
-        let t = &way[i];
-        let is = |by: &BTreeSet<Tid>, r: &Grants, t: &Tid, role| r.role(by, t).is_some_and(|x| x.role >= role);
-        let then = self.replay(side, o.ts, |_, _| ());
-        let act = self.ended_by(side, t, a, o.ts);
-        let keyless = i > 0 && act.is_none_or(|x| !x.1.rotates);
-        let between: Vec<(Tid, Role)> = way.iter().take(i).skip(1).map(|t| (*t, Role::Write)).chain(keyless.then_some((*t, Role::Write))).collect();
-        let from = act.map_or(0, |x| x.1.after);
-        let turned = |t: &Tid, role: Role| (from..o.after).any(|n| {
-            let q = &self.quiets[n];
-            let r = self.replay(side, q.now, |_, _| ());
-            let here = |n: &usize| q.links.iter().any(|(x, _)| x == n);
-            self.heard_by(side, way, i, act, q.now, n + 1).iter().any(|n| here(n) && is(&self.parties[*n], &r, t, role))
-        });
-        let Some(w) = self.party(&o.by) else { return true };
-        self.heard_by(side, way, i, act, o.ts, o.after).contains(&w) && between.iter().all(|(t, role)| is(&self.parties[w], &then, t, *role) || turned(t, *role))
-    }
-}
-
-impl Grants {
-    /// What whoever is all of `who` holds on `t`: the greatest role of any way there, with the earliest it may
-    /// read from by one that reads.
-    fn role(&self, who: &BTreeSet<Tid>, t: &Tid) -> Option<Given> {
-        self.ways(who, t).into_iter().map(|w| w.1).reduce(|a, b| Given {
-            role: a.role.max(b.role),
-            may_grant: a.may_grant || b.may_grant,
-            since: match (a.role >= Role::Read, b.role >= Role::Read) {
-                (true, false) => a.since,
-                (false, true) => b.since,
-                _ => a.since.zip(b.since).map(|(x, y)| x.min(y)),
-            },
-        })
-    }
-
-    /// Every way `who` has to `t`: the things on it, `t` first, and what it gives.
-    fn ways(&self, who: &BTreeSet<Tid>, t: &Tid) -> Vec<(Vec<Tid>, Given)> {
-        self.from(who, t, &mut Vec::new())
-    }
-
-    fn from(&self, who: &BTreeSet<Tid>, t: &Tid, on: &mut Vec<Tid>) -> Vec<(Vec<Tid>, Given)> {
-        let mut out = Vec::new();
-        // every grant of the way lets grant: an admin's, or one that says so
-        let lets = |g: &Given| g.may_grant || g.role == Role::Admin;
-        on.push(*t);
-        if who.contains(t) {
-            out.push((on.clone(), Given { role: Role::Admin, may_grant: false, since: None }));
-        }
-        for (a, g) in self.on.get(t).into_iter().flatten().filter(|(a, _)| a.thing().is_none_or(|m| !self.closed.contains(&m))) {
-            if who.contains(a) {
-                out.push((on.clone(), *g));
-            } else if let Some(m) = a.thing().filter(|m| !on.contains(m)) {
-                // who has a role on an actor has what the actor has, up to its own role there
-                for (way, x) in self.from(who, &m, on) {
-                    // a thing with keys of its own gives its whole history to who reads what reads it
-                    // (issues/history-less-grant.md)
-                    let since = if self.keyed.contains(t) { g.since } else { x.since };
-                    out.push((way, Given { role: g.role.min(x.role), may_grant: lets(g) && lets(&x), since }));
-                }
-            }
-        }
-        on.pop();
-        out
-    }
-}
-
-/// The actors whose grants the `roles.0` part of `b` among `ais` resets.
-fn resets(b: &CommitBlob, ais: &[usize]) -> BTreeSet<Tid> {
-    let mut interner = osis_crdt::Interner::new();
-    let id = b.id();
-    let part = ais.iter().find(|ai| b.header.aspects[**ai].ak.as_str() == "roles.0").and_then(|ai| Some((*ai, b.part(*ai)?)));
-    let read = part.and_then(|(ai, p)| osis_commit::read_part_whole(&b.header, &id, ai, osis_crdt::Checked::verified(&p.delta), &mut interner, None).ok());
-    let Some(osis_crdt::SlotRef::Frag(osis_crdt::Fragment::Map(m))) = read.as_ref().and_then(|d| d.fragment().slot(osis_crdt::Encoding::Map)) else { return BTreeSet::new() };
-    m.entries().filter(|(_, reset, ..)| reset.is_some()).filter_map(|(_, _, k, _)| Tid::from_value(k?).ok()).collect()
-}
-
-/// What part `ai` of `b` reads as.
-pub fn read(b: &CommitBlob, ai: usize) -> Option<Value> {
-    let mut interner = osis_crdt::Interner::new();
-    let id = b.id();
-    osis_commit::read_part_whole(&b.header, &id, ai, osis_crdt::Checked::verified(&b.part(ai)?.delta), &mut interner, None).ok()?.fragment().read()
 }

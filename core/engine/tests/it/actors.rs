@@ -37,6 +37,26 @@ fn behind(w: &World) -> Vec<(&'static str, Vec<u8>)> {
     vec![("A", tid(w.is("A"))), ("#0", tid(w.is("#0"))), ("#1", tid(w.is("#1"))), ("key of #0", key(0)), ("key of #1", key(1))]
 }
 
+// the ear's control: a node revoked opens what was written before, and nothing after. Given the seeds of the new keys, it is told of
+#[test]
+fn the_ear_hears() {
+    let mut w = account();
+    let before = w.writes(0, "T", "before").unwrap();
+    w.tell();
+    w.revokes(0, "A", "#1").unwrap();
+    w.away = [1].into();
+    w.tell();
+    let after = w.writes(0, "T", "after").unwrap();
+    w.tell();
+    let key = |w: &World, i: usize| w.nodes[i].engine.identity().key().clone();
+    for (i, opens) in [(0, [true, true]), (1, [true, false]), (2, [true, true])] {
+        assert_eq!([&before, &after].map(|c| w.ear.opens(&key(&w, i), c)), opens, "node {i}");
+    }
+    w.shut();
+    // what node 0 opens by its key is none of node 1's to open
+    assert!(!w.ear.wrong(&w.is("#1"), &key(&w, 0)).is_empty());
+}
+
 #[test]
 fn both_behind_an_actor_write_as_it() {
     let mut w = account();
@@ -73,6 +93,7 @@ fn an_outsider_sees_an_actor_and_nobody_behind_it() {
     w.nodes[0].engine.commit(m).unwrap();
     w.tell();
     assert_eq!(w.found(2, &names).into_iter().collect::<Vec<_>>(), ["#0"]);
+    w.shut();
 }
 
 #[test]
@@ -96,6 +117,7 @@ fn a_node_revoked_from_an_account_acts_as_it_no_more() {
     assert_eq!(w.role(1, "T"), None);
     assert_ne!(w.reads(1, "T"), Some("after".into()), "it opens nothing written after");
     assert!(w.writes(1, "T", "again").is_err());
+    w.shut();
 }
 
 #[test]
@@ -133,6 +155,7 @@ fn two_revokes_made_apart_settle() {
         assert_eq!((w.reads(0, "T"), w.reads(1, "T"), w.reads(2, "T")), (Some(v.into()), Some(v.into()), Some(v.into())));
     }
     assert!(w.nodes.iter().take(3).all(|p| p.engine.forks_held().is_empty()));
+    w.shut();
 }
 
 // §7: what each succession tells opens the next: who is behind F and was away gets the new keys from an outsider alone, though the
@@ -176,6 +199,7 @@ fn back_after_several(outsider_alone: bool) {
     w.writes(1, "T", "and on").unwrap();
     w.tell();
     assert_eq!(w.reads(2, "T"), Some("and on".into()));
+    w.shut();
 }
 
 // spec/actors.md §4.3: what pends for a word is taken as the word comes, though nothing else does
@@ -233,6 +257,7 @@ fn what_a_revoked_node_compacted_and_granted_stays() {
         assert_eq!(w.nodes[i].engine.get(&t, &BIG.name()).unwrap(), all, "node {i}");
         assert_eq!(w.nodes[i].engine.core.role_now(&w.is("#3"), &t), Some(Write), "node {i}");
     }
+    w.shut();
 }
 
 // spec/actors.md §7: an entry of `actor.0` names an actor only where the actor's record is minted for that thing. Node 1, once an
@@ -389,6 +414,7 @@ fn a_writer_replaces_what_it_may_and_an_admin_the_rest() {
         w.tell();
         assert_eq!(w.reads(2, "T"), Some(format!("by {i}")));
     }
+    w.shut();
 }
 
 // §8 Rest, issue of things with roles on each other: A's actor F is an admin of B, B's actor G one of A. A revoke on either replaces
@@ -432,6 +458,7 @@ fn things_with_roles_on_each_other_come_to_rest() {
     w.tell();
     assert!(w.nodes[2].engine.header(&late).is_none());
     assert_eq!(w.role(1, "T"), None);
+    w.shut();
 }
 
 // §Properties, Replaced keys give nothing: node 1, revoked and holding F's old keys, makes up something after each honest step: a write,
@@ -492,6 +519,7 @@ fn one_revoked_who_goes_on_making_things_up_gets_nowhere() {
         }
         assert_ne!(w.reads(1, "T"), Some(v));
     }
+    w.shut();
 }
 
 // spec/validity.md §1.8 Giving way, as an actor: node 0 revokes node 3 from T as F, and node 3 revokes F. Node 0's user takes node 3's:

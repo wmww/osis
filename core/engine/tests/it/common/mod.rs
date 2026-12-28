@@ -10,6 +10,7 @@ use osis_engine::peer::{Package, Peer};
 use osis_schema::core_types as ct;
 use osis_schema::{Aspect, StaticSchema};
 
+pub mod ear;
 #[allow(dead_code)]
 pub mod forge;
 pub mod world;
@@ -153,6 +154,12 @@ pub fn on(p: &mut Peer, t: &Tid) -> Vec<Package> {
     let mut ids: Vec<_> = p.engine.commit_ids().into_iter().filter_map(|c| p.engine.header(&c).map(|h| (h.ts, c, h))).filter(|(_, _, h)| h.kind == Kind::Role && h.aspects.iter().any(|a| a.tid == *t)).map(|x| (x.0, x.1)).collect();
     ids.sort();
     ids.iter().map(|(_, c)| p.engine.package(c).unwrap().unwrap()).collect()
+}
+
+/// What part `ai` of `b` reads as.
+pub fn read(b: &osis_commit::CommitBlob, ai: usize) -> Option<Value> {
+    let mut interner = osis_crdt::Interner::new();
+    osis_commit::read_part_whole(&b.header, &b.id(), ai, osis_crdt::Checked::verified(&b.part(ai)?.delta), &mut interner, None).ok()?.fragment().read()
 }
 
 /// What the content snapshot `pack` holds in its one part.
