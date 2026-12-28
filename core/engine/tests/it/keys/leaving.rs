@@ -69,3 +69,24 @@ fn one_lowered_to_sync_holds_what_its_lowering_names() {
     assert_eq!(e.keys_stand(&t).1, 0, "read is lost");
     assert!(e.commit_ids().contains(&rotation) && e.pending().is_empty());
 }
+
+// spec/commits.md §2 Held whole: the same of a vouch, which says of what a lowering struck that it stands.
+#[test]
+fn one_lowered_to_sync_holds_the_vouches() {
+    let mut w = World::new(4);
+    w.make(&["t"]);
+    w.given(&[("t", "#1", Read), ("t", "#2", Write), ("t", "#3", Write)]);
+    let seen = w.made_by(3, |w| _ = w.writes(3, "t", "witnessed").unwrap());
+    w.hears_of(2, &seen);
+    let removal = w.made_by(0, |w| w.removes(0, "t", "#3"));
+    let said = w.made_by(2, |w| w.hears_of(2, &removal));
+    let vouch = CommitBlob::decode(&said.last().unwrap().bytes).unwrap().id();
+    w.tell();
+    let (t, who) = (w.things["t"], w.actor("#1"));
+    w.nodes[0].engine.lower(&t, &Lowering { actor: who, new: Some(grant(Sync)), retain: None }).unwrap();
+    w.tell();
+    let e = &mut w.nodes[1].engine;
+    e.role_duties().unwrap();
+    assert_eq!(e.keys_stand(&t).1, 0, "read is lost");
+    assert!(e.core.ix.commits.get(&vouch).unwrap().holds(0));
+}
