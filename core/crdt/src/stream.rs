@@ -7,7 +7,10 @@
 //! pruning drops. Memory: the skeleton, one decoded page, and the root's tables.
 //!
 //! Bytes this node checked once are read again decode-only (`Checked`, `stream_checked`): the
-//! same read without the prune check.
+//! same read without the prune check, a fifth to a third of it: about 6 of 18 ms for a snapshot
+//! of 10 kB of text typed over 1,000 commits (release build), growing with the text. A long text
+//! is read whole several times a save (its state, its snapshot written and received), so that is
+//! felt.
 
 use crate::codec::{LIMITS, Order, PageAt, check_items, decode_fragment, decode_page, derived_ok, links, nonce, prune_stable, root_tables, snapshot_tail, walk_tree};
 use crate::error::Error;
@@ -31,8 +34,8 @@ pub(crate) struct Deferred {
     pub(crate) order: usize,
 }
 
-/// Delta bytes that passed the full check on this node (`stream_delta`, `stream_snapshot`,
-/// `decode_delta`, `decode_snapshot`) against the same context and pages, or that this node's
+/// Delta bytes that passed the full check on this node (`stream_delta`, `decode_delta`,
+/// `decode_snapshot`) against the same context and pages, or that this node's
 /// own `encode_delta`/`encode_snapshot` wrote: the only input of the
 /// decode-only readers (`stream_checked`, `decode_checked`). Never bytes from a peer not yet
 /// checked.
@@ -47,7 +50,7 @@ impl<'a> Checked<'a> {
     }
 }
 
-/// What `stream_delta` and `stream_snapshot` hand over, in wire order. Joining every piece into
+/// What `stream_delta` hands over, in wire order. Joining every piece into
 /// a state equals joining the whole fragment (§8: elements are independent per dot, fields per
 /// field).
 #[derive(Debug, PartialEq)]
@@ -60,7 +63,7 @@ pub enum Piece {
     Page { path: Vec<Step>, at: PageAt, fragment: Fragment },
 }
 
-/// Which pages a decode-only read fetches (`stream_checked_some`): asked of each link of a
+/// Which pages a decode-only read fetches (`stream_checked`): asked of each link of a
 /// collection's link tree with its place (`PageAt`) before it is fetched; a link page's place is
 /// a prefix of its leaves'.
 pub type Want<'w> = &'w dyn Fn(&[Step], &[usize]) -> bool;
@@ -92,28 +95,20 @@ impl Raw<'_> {
     }
 }
 
-/// Checks a delta (§3.2) and hands `each` its pieces, one page at a time. Pieces already handed over stay valid only if the whole call succeeds: check
-/// first with a callback that keeps nothing, then stream again to use them.
-pub fn stream_delta<'a>(bytes: &[u8], cx: &DeltaCtx, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>, each: &mut dyn FnMut(Piece) -> Result<(), Error>) -> Result<[u8; NONCE_LEN], Error> {
-    stream(bytes, cx, interner, pages, false, true, None, &mut |r| each(r.wrapped())).map(|h| h.nonce)
+/// Checks a delta or snapshot (`cx.kind`; §3.2, §8) and hands `each` its pieces, one page at a
+/// time; a snapshot's tables, a delta's nonce alone. Pieces already handed over stay valid only if
+/// the whole call succeeds: check first with a callback that keeps nothing, then stream again to
+/// use them.
+pub fn stream_delta<'a>(bytes: &[u8], cx: &DeltaCtx, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>, each: &mut dyn FnMut(Piece) -> Result<(), Error>) -> Result<Head, Error> {
+    stream(bytes, cx, interner, pages, cx.kind == DeltaKind::Snapshot, true, None, &mut |r| each(r.wrapped()))
 }
 
-/// `stream_delta` for a snapshot delta (§8).
-pub fn stream_snapshot<'a>(bytes: &[u8], cx: &DeltaCtx, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>, each: &mut dyn FnMut(Piece) -> Result<(), Error>) -> Result<Head, Error> {
-    stream(bytes, cx, interner, pages, true, true, None, &mut |r| each(r.wrapped()))
-}
-
-/// `stream_delta` or `stream_snapshot` (by `cx.kind`) of checked bytes, decode-only: the same
-/// pieces in the same order (`tests_stream`). A snapshot's tables; a delta's nonce alone.
-pub fn stream_checked<'a>(bytes: Checked<'_>, cx: &DeltaCtx, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>, each: &mut dyn FnMut(Piece) -> Result<(), Error>) -> Result<Head, Error> {
-    stream(bytes.0, cx, interner, pages, cx.kind == DeltaKind::Snapshot, false, None, &mut |r| each(r.wrapped()))
-}
-
-/// `stream_checked` handing over only the pages `want` names (the skeleton always), the others
+/// `stream_delta` of checked bytes, decode-only: the same pieces in the same order
+/// (`tests_stream`), the pages `want` names alone (`None`: all; the skeleton always), the others
 /// not fetched: what reads a part at some positions fetches only the pages holding them
 /// (`PageIndex`).
-pub fn stream_checked_some<'a>(bytes: Checked<'_>, cx: &DeltaCtx, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>, want: Want<'_>, each: &mut dyn FnMut(Piece) -> Result<(), Error>) -> Result<Head, Error> {
-    stream(bytes.0, cx, interner, pages, cx.kind == DeltaKind::Snapshot, false, Some(want), &mut |r| each(r.wrapped()))
+pub fn stream_checked<'a>(bytes: Checked<'_>, cx: &DeltaCtx, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>, want: Option<Want<'_>>, each: &mut dyn FnMut(Piece) -> Result<(), Error>) -> Result<Head, Error> {
+    stream(bytes.0, cx, interner, pages, cx.kind == DeltaKind::Snapshot, false, want, &mut |r| each(r.wrapped()))
 }
 
 /// `decode_delta` or `decode_snapshot` (by `cx.kind`) of checked bytes, decode-only: the whole
@@ -230,7 +225,7 @@ impl Opened {
         &self.head
     }
 
-    /// Hands `each` the pages `want` names (`stream_checked_some`'s, the skeleton not again).
+    /// Hands `each` the pages `want` names (`stream_checked`'s, the skeleton not again).
     pub fn pages<'a>(&mut self, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>, want: Want<'_>, each: &mut dyn FnMut(Piece) -> Result<(), Error>) -> Result<(), Error> {
         let mut dec = Dec::new(&self.cx, interner, pages);
         dec.checking = false;

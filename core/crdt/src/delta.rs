@@ -4,8 +4,8 @@
 
 use crate::error::Error;
 use crate::fragment::{Bag, Eid, Elem, Encoding, Entry, Enum, Fragment, Map, Meta, Set, Struct};
-use crate::ops::{PathOp, PathSeg, Writer, joined, key_state, leaf, seq_text};
-use crate::seq::{self, Layered, SeqRead};
+use crate::ops::{PathOp, PathSeg, Writer, joined, key_state, leaf};
+use crate::seq;
 use crate::stamp::{CounterRange, Dot, Stamp, max_opt};
 use crate::view::View;
 use osis_base::Value;
@@ -75,40 +75,27 @@ pub struct DeltaBuilder<'s> {
     w: Writer,
     acc: Option<Fragment>,
     /// The delta's view of the sequence position the last op met, if the delta had writes there.
-    seen: Option<Seen<'s>>,
+    seen: Option<Seen>,
 }
 
 /// State joined with the delta's writes at one sequence position, reached through fields and
 /// cases (`at`; `index`: the list an index segment steps into, else the position an op ends at),
-/// under the delta's reset `e` from above: what `resolve` would copy there. Kept across ops at
-/// that position while joining each op's delta into it equals the net effect (§4.5), dropped by
-/// any other op.
-struct Seen<'s> {
+/// under the delta's reset from above: what `resolve` would copy there. Kept across ops at that
+/// position while each writes only elements the delta has not written yet (then joining it here
+/// equals the net effect, §4.5), so a commit of many ops copies the state's sequence once, not
+/// once an op (a paged sequence's: the pages loaded).
+struct Seen {
     at: Vec<PathSeg>,
     index: bool,
-    frag: Over<'s>,
-}
-
-/// A view of a sequence position: the state's sequence under the delta's records, or (where a
-/// reset of the delta lies above, or the placement cannot follow) a copy of both joined.
-enum Over<'s> {
-    Layer(Layered<'s>),
-    Copy(Fragment),
+    frag: Fragment,
 }
 
 /// Where `resolve` meets the probed sequence position (`rest` path segments left): it uses
-/// `over` instead of copying state and delta writes there, and hands back what it used in `out`.
-struct Probe<'s> {
+/// `kept` instead of copying state and delta writes there, and hands back what it used in `out`.
+struct Probe {
     rest: usize,
-    over: Option<Over<'s>>,
-    out: Option<Over<'s>>,
-}
-
-/// What an op at a position resolves against: the fragment there (borrowed from the state where
-/// the delta has no writes) or a layered sequence.
-enum Cur<'a> {
-    Frag(Option<Cow<'a, Fragment>>),
-    Layer(Layered<'a>),
+    kept: Option<Fragment>,
+    out: Option<Fragment>,
 }
 
 /// The sequence position `path` and `op` meet through fields and cases: prefix length and
@@ -165,7 +152,7 @@ impl<'s> DeltaBuilder<'s> {
         }
         let point = seq_point(&op.path, &op.op).map(|(n, index)| (op.path.get(..n).unwrap_or_default().to_vec(), index));
         let seen = self.seen.take().filter(|x| point.as_ref().is_some_and(|(at, index)| *at == x.at && *index == x.index));
-        let mut probe = point.as_ref().map(|(at, _)| Probe { rest: op.path.len() - at.len(), over: seen.map(|x| x.frag), out: None });
+        let mut probe = point.as_ref().map(|(at, _)| Probe { rest: op.path.len() - at.len(), kept: seen.map(|x| x.frag), out: None });
         let d = resolve(&mut self.w, Some(self.state), self.acc.as_ref(), None, &op.path, op, view, true, probe.as_mut())?;
         let kept = probe.and_then(|p| p.out);
         let Some(d) = d else {
@@ -176,69 +163,29 @@ impl<'s> DeltaBuilder<'s> {
             self.acc = Some(d);
             return Ok(());
         };
-        // the kept view goes on only if state ⊔ acc ⊔ d = state ⊔ next there (associativity):
-        // checked at `d`'s elements only (`seq::Foot`), else on copies
-        let mut follow = None;
-        if let (Some((at, index)), Some(frag)) = (point, kept) {
+        if let (Some((at, index)), Some(mut frag)) = (point, kept) {
             let (a_at, e) = at_point(Some(&a), &at, index, true);
-            let (d_at, _) = at_point(Some(&d), &at, index, false);
-            let foot = match (&frag, a_at, d_at) {
-                (_, Some(Fragment::Seq(x)), Some(Fragment::Seq(y))) => seq::Foot::new(x, y, &self.w, e.as_ref()),
-                _ => None,
+            let (d_at, reset) = at_point(Some(&d), &at, index, true);
+            let apart = match (a_at, d_at) {
+                (_, None) => true,
+                (None, Some(Fragment::Seq(_))) => true,
+                (Some(Fragment::Seq(x)), Some(Fragment::Seq(y))) => x.text == y.text && y.elems().iter().all(|(k, el)| !crate::seq_span::overlaps(x.elems(), k, el.span)),
+                _ => false,
             };
-            let a_at = if foot.is_some() { None } else { a_at.cloned() };
-            follow = Some((at, index, frag, e, foot, a_at, d_at.cloned()));
-        }
-        let next = overlay(a, d, &self.w);
-        if let Some((at, index, frag, e, foot, a_at, d_at)) = follow {
-            let (n_at, ne) = at_point(Some(&next), &at, index, true);
-            let same = ne == e
-                && match (&foot, n_at) {
-                    (Some(f), Some(Fragment::Seq(n))) => f.matches(n),
-                    (Some(_), _) => false,
-                    (None, _) => {
-                        let mut ch = crate::changes::Changes::new();
-                        let mut j = a_at.unwrap_or_default();
-                        j.prune(e.as_ref(), &mut ch);
-                        if let Some(d_at) = &d_at {
-                            j.join_into(d_at.clone(), e.as_ref(), &mut ch);
-                        }
-                        let mut n = n_at.cloned().unwrap_or_default();
-                        n.prune(e.as_ref(), &mut ch);
-                        j == n
-                    }
-                };
-            let mut ch = crate::changes::Changes::new();
-            let frag = match (frag, d_at) {
-                _ if !same => None,
-                (f, None) => Some(f),
-                (Over::Copy(mut f), Some(d_at)) => {
-                    f.join_into(d_at, e.as_ref(), &mut ch);
-                    Some(Over::Copy(f))
-                }
-                (Over::Layer(mut l), Some(Fragment::Seq(d_at))) if e.is_none() => l.join(d_at).then_some(Over::Layer(l)),
-                _ => None,
-            };
-            if let Some(frag) = frag {
-                #[cfg(debug_assertions)]
-                {
-                    // what `resolve` would copy at this position for the next op
-                    let (s_at, _) = at_point(Some(self.state), &at, index, false);
-                    let mut whole = joined(s_at, n_at, e.as_ref()).unwrap_or_default();
-                    let view = match &frag {
-                        Over::Copy(f) => Cow::Borrowed(f),
-                        Over::Layer(l) => {
-                            // a layer over a `Slots` slot: that slot of the joined position
-                            if let Fragment::Slots(x) = &mut whole {
-                                whole = x.slots.remove(&l.to_seq().encoding()).unwrap_or_default();
-                            }
-                            Cow::Owned(Fragment::Seq(l.to_seq()))
-                        }
-                    };
-                    debug_assert!(whole == *view, "delta view differs from state + net effect");
+            if apart && reset.is_none() && d_at.is_none_or(|f| f.reset().is_none()) {
+                if let Some(f) = d_at {
+                    frag.join_into(f.clone(), e.as_ref(), &mut crate::changes::Changes::new());
                 }
                 self.seen = Some(Seen { at, index, frag });
             }
+        }
+        let next = overlay(a, d, &self.w);
+        // what `resolve` would copy at this position for the next op
+        #[cfg(debug_assertions)]
+        if let Some(Seen { at, index, frag }) = &self.seen {
+            let (s_at, _) = at_point(Some(self.state), at, *index, false);
+            let (n_at, e) = at_point(Some(&next), at, *index, true);
+            debug_assert!(joined(s_at, n_at, e.as_ref()).unwrap_or_default() == *frag, "delta view differs from state + net effect");
         }
         self.acc = Some(next);
         Ok(())
@@ -248,12 +195,6 @@ impl<'s> DeltaBuilder<'s> {
     #[cfg(test)]
     pub(crate) fn keeps_view(&self) -> bool {
         self.seen.is_some()
-    }
-
-    /// Whether that view is the state's sequence layered under the delta's records (no copy).
-    #[cfg(test)]
-    pub(crate) fn keeps_layer(&self) -> bool {
-        matches!(self.seen, Some(Seen { frag: Over::Layer(_), .. }))
     }
 
     /// The state as the delta sees it: the local state joined with the delta's writes.
@@ -293,61 +234,27 @@ fn current<'a>(s: Option<&'a Fragment>, a: Option<&Fragment>, e: Option<&Stamp>)
     joined(s, a, e).map(Cow::Owned)
 }
 
-/// `current`, or where the probe meets the path (`left` segments left) its kept view, else the
-/// state's sequence layered under the delta's writes there.
-fn point<'a>(probe: &mut Option<&mut Probe<'a>>, left: usize, s: Option<&'a Fragment>, a: Option<&Fragment>, e: Option<&Stamp>) -> Cur<'a> {
-    if let Some(p) = probe.as_deref_mut().filter(|p| p.rest == left) {
-        match p.over.take() {
-            Some(Over::Copy(f)) => return Cur::Frag(Some(Cow::Owned(f))),
-            Some(Over::Layer(l)) => return Cur::Layer(l),
-            None => {}
-        }
-        if e.is_none()
-            && let (Some(Fragment::Seq(b)), Some(Fragment::Seq(x))) = (seq_slot(s, a), a)
-            && let Some(l) = Layered::new(b, x.clone())
-        {
-            return Cur::Layer(l);
-        }
-    }
-    Cur::Frag(current(s, a, e))
-}
-
-/// The state's sequence a delta's sequence writes `a` join as they would at the position `s`: at a
-/// `Slots` position (§7) its slot of `a`'s encoding when that carries the position's reset
-/// (the join then leaves the other slots as they are), else `s`.
-fn seq_slot<'a>(s: Option<&'a Fragment>, a: Option<&Fragment>) -> Option<&'a Fragment> {
-    match (s, a) {
-        (Some(f @ Fragment::Slots(x)), Some(Fragment::Seq(d))) => x.slots.get(&d.encoding()).filter(|m| m.reset() == f.reset()),
-        _ => s,
-    }
+/// `current`, or where the probe meets the path (`left` segments left) its kept view.
+fn point<'a>(probe: &mut Option<&mut Probe>, left: usize, s: Option<&'a Fragment>, a: Option<&Fragment>, e: Option<&Stamp>) -> Option<Cow<'a, Fragment>> {
+    let kept = probe.as_deref_mut().filter(|p| p.rest == left).and_then(|p| p.kept.take());
+    kept.map(Cow::Owned).or_else(|| current(s, a, e))
 }
 
 /// Hands a view `point` made (or the kept one) back to the probe.
-fn keep<'a>(probe: &mut Option<&mut Probe<'a>>, left: usize, cur: Cur<'a>) {
-    if let Some(p) = probe.as_deref_mut().filter(|p| p.rest == left) {
-        p.out = match cur {
-            Cur::Frag(Some(Cow::Owned(f))) => Some(Over::Copy(f)),
-            Cur::Layer(l) => Some(Over::Layer(l)),
-            Cur::Frag(_) => None,
-        };
+fn keep(probe: &mut Option<&mut Probe>, left: usize, cur: Option<Cow<'_, Fragment>>) {
+    if let (Some(p), Some(Cow::Owned(f))) = (probe.as_deref_mut().filter(|p| p.rest == left), cur) {
+        p.out = Some(f);
     }
 }
 
 /// Resolves `op` at `path` below the position whose state is `s` and delta writes `a`; `e` is
 /// the delta's effective reset from above. Returns the root-relative delta.
 #[allow(clippy::too_many_arguments)]
-fn resolve<'s, V: View>(w: &mut Writer, s: Option<&'s Fragment>, a: Option<&Fragment>, e: Option<Stamp>, path: &[PathSeg], op: &PathOp, view: &V, root: bool, mut probe: Option<&mut Probe<'s>>) -> Result<Option<Fragment>, Error> {
+fn resolve<V: View>(w: &mut Writer, s: Option<&Fragment>, a: Option<&Fragment>, e: Option<Stamp>, path: &[PathSeg], op: &PathOp, view: &V, root: bool, mut probe: Option<&mut Probe>) -> Result<Option<Fragment>, Error> {
     let Some((seg, rest)) = path.split_first() else {
         // nothing of the delta at this position: resolve against the state itself, no clone
         let cur = point(&mut probe, 0, s, a, e.as_ref());
-        let r = match &cur {
-            Cur::Frag(c) => leaf(w, c.as_deref(), view, &op.op, root),
-            // a sequence op (the probe stops only there); what `leaf` does with the joined copy
-            Cur::Layer(l) => seq_text(view, &op.op).and_then(|text| {
-                let s = (l.text() == text && l.present()).then_some(l as &dyn SeqRead);
-                Ok(seq::op(w, text, s, view, &op.op)?.map(Fragment::Seq))
-            }),
-        };
+        let r = leaf(w, cur.as_deref(), view, &op.op, root);
         keep(&mut probe, 0, cur);
         return r;
     };
@@ -419,13 +326,8 @@ fn resolve<'s, V: View>(w: &mut Writer, s: Option<&'s Fragment>, a: Option<&Frag
         PathSeg::Index(i) => {
             let eview = view.element().ok_or(Error::Mismatch("list without element type"))?;
             let cur = point(&mut probe, path.len(), s, a, e.as_ref());
-            let found = match &cur {
-                Cur::Frag(c) => match c.as_deref() {
-                    Some(Fragment::Seq(sq)) => seq::element_at(sq, *i),
-                    _ => return Err(Error::Mismatch("index out of range")),
-                },
-                Cur::Layer(l) => seq::element_at(l, *i),
-            };
+            let Some(Fragment::Seq(sq)) = cur.as_deref() else { return Err(Error::Mismatch("index out of range")) };
+            let found = seq::element_at(sq, *i);
             let (d, content) = found.ok_or(Error::Mismatch("index out of range"))?;
             keep(&mut probe, path.len(), cur);
             let c = resolve(w, content.as_ref(), None, None, rest, op, &eview, false, None)?;

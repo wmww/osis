@@ -154,10 +154,10 @@ fn apply_text(model: &mut Vec<char>, o: &Op) {
 }
 
 proptest! {
-    /// §4.5, §7 (write into the slot of their schema's encoding), `DeltaBuilder` layered view: a commit of several text ops on a state from a
+    /// §4.5, §7 (write into the slot of their schema's encoding), `DeltaBuilder` kept view: a commit of several text ops on a state from a
     /// concurrent history (sometimes upgraded from a string, a `Slots` position, and sometimes
     /// bootstrapped from a snapshot, so with range records) reads like the same ops on a plain
-    /// string; the layered view of the state under the delta is checked against state + net
+    /// string; the kept view of the state under the delta is checked against state + net
     /// effect after every op (debug assertion in `DeltaBuilder`).
     #[test]
     fn text_batch_over_history(seed in any::<u64>()) {
@@ -387,8 +387,8 @@ fn reset_drops_old_records() {
 /// One commit on `a` of `fixed` ops, then random inserts, deletes, typos deleted again and moves
 /// until each was drawn `each` times and `least` ops were drawn (then `after`), checked against the ops on a plain string; after every op, how
 /// `DeltaBuilder` holds its view: per op kind (insert 0, typo deleted again 1, delete 2, move 3,
-/// fixed 4) drawn, kept a view, kept a layer (no copy); and whether each fixed op kept a view.
-fn text_batch(a: &mut Replica, r: &mut Rng, fixed: Vec<Op>, each: usize, least: usize, after: Vec<Op>) -> ([(usize, usize, usize); 5], Vec<bool>) {
+/// fixed 4) drawn, kept a view.
+fn text_batch(a: &mut Replica, r: &mut Rng, fixed: Vec<Op>, each: usize, least: usize, after: Vec<Op>) -> [(usize, usize); 5] {
     let base = a.state.clone();
     let mut model: Vec<char> = read_str(&base).chars().collect();
     let (mut ops, mut kinds) = (Vec::new(), Vec::new());
@@ -433,15 +433,11 @@ fn text_batch(a: &mut Replica, r: &mut Rng, fixed: Vec<Op>, each: usize, least: 
         push(&mut model, 4, o);
     }
     let mut b = DeltaBuilder::new(&a.state, Writer::new(ts(50 << 16), a.src.clone(), a.lo));
-    let mut tally = [(0, 0, 0); 5];
-    let mut fixed_kept = Vec::new();
+    let mut tally = [(0, 0); 5];
     for (o, k) in ops.iter().zip(&kinds) {
         b.apply(o, &text_view()).unwrap();
         let t = &mut tally[*k];
-        *t = (t.0 + 1, t.1 + b.keeps_view() as usize, t.2 + b.keeps_layer() as usize);
-        if *k == 4 {
-            fixed_kept.push(b.keeps_view());
-        }
+        *t = (t.0 + 1, t.1 + b.keeps_view() as usize);
     }
     // the commit as `Replica::commit` makes it, from this builder
     let (d, range) = b.finish().unwrap();
@@ -450,18 +446,18 @@ fn text_batch(a: &mut Replica, r: &mut Rng, fixed: Vec<Op>, each: usize, least: 
     a.state.join(back);
     crate::testutil::check_lin(&a.state);
     assert_eq!(read_str(&a.state), model.iter().collect::<String>());
-    (tally, fixed_kept)
+    tally
 }
 
 // spec/crdt.md §4.5, §5.7: a commit of a hundred moves, inserts and deletes on a text of a
 // thousand chars (many placement blocks) reads like the same ops on a plain string, and
 // `DeltaBuilder` keeps a view of the text through most ops, checked against state + net effect
-// after every op (debug assertion in `DeltaBuilder`): on typed text often a layer over the
-// state; with range records (a delete splitting one first) a copy. Constructed: a char moved after a fresh
+// after every op (debug assertion in `DeltaBuilder`), on typed text and with range records (a
+// delete splitting one first). Constructed: a char moved after a fresh
 // char that is then deleted, and moved twice more, so its kept writes no longer name the fresh
-// char and the net effect omits it (`seq::Foot` refuses to follow there); a reset of the text
-// and edits after it. Tallied: every random op kind is drawn, and all but a typo deleted again
-// (its element omitted: the view goes) keep the view.
+// char and the net effect omits it (the view goes, as an op writes an element again); a reset of
+// the text and edits after it. Tallied: every random op kind is drawn, and inserts and deletes
+// of chars the commit has not written keep the view.
 #[test]
 fn large_text_batch_is_net_effect() {
     let mut r = crate::testutil::rng(0);
@@ -470,24 +466,19 @@ fn large_text_batch_is_net_effect() {
         let n = read_str(&a.state).chars().count();
         a.commit(k + 1, &[op(Op::Insert { at: r.below(n + 1), items: vec![s(&"abcdefghij".repeat(10))] })], &text_view());
     }
-    // each random kind drawn 4 times, 80 random ops at least; all but a typo keep the view at
-    // least half the times
+    // each random kind drawn 4 times, 80 random ops at least
     let (each, least) = (4, 80);
-    let check = |tally: &[(usize, usize, usize); 5], layers: bool| {
-        let (n, kept, layered) = tally.iter().fold((0, 0, 0), |x, t| (x.0 + t.0, x.1 + t.1, x.2 + t.2));
-        assert!(kept * 10 >= n * 8, "kept the view through {kept} of {n} ops");
-        // (a layer goes on until an op it cannot follow; a copy then holds the view)
-        assert!(!layers || layered > 0, "layered {layered} of {kept} views");
-        for (k, (drawn, kept, _)) in tally.iter().enumerate().take(4) {
-            assert!(k == 1 || *kept * 2 >= *drawn, "kind {k}: kept the view {kept} of {drawn} times");
+    let check = |tally: &[(usize, usize); 5]| {
+        for (k, least) in [(0, 9), (2, 4)] {
+            let (drawn, kept) = tally[k];
+            assert!(kept * 10 >= drawn * least, "kind {k}: kept the view {kept} of {drawn} times");
         }
     };
     // the batches end resetting the text and editing the new one
     let after = || vec![Op::Set(s("fresh text")), Op::Insert { at: 5, items: vec![s("ly")] }, Op::Move { at: 0, len: 5, to: 7 }];
-    // typed text: the view is a layer
     let mut typed = a.fork(1);
     typed.lo = a.lo;
-    check(&text_batch(&mut typed, &mut r, vec![], each, least, after()).0, true);
+    check(&text_batch(&mut typed, &mut r, vec![], each, least, after()));
     // a concurrent insert anchored inside a stretch deleted here: after the snapshot the
     // stretch is one range record with "Q" placed inside it
     let mut c = a.fork(2);
@@ -507,9 +498,8 @@ fn large_text_batch_is_net_effect() {
         Op::Move { at: 300, len: 1, to: 600 },
         Op::Move { at: 600, len: 1, to: 50 },
     ];
-    let (tally, fixed_kept) = text_batch(&mut a, &mut r, fixed, each, least, after());
-    assert!(fixed_kept[1] && fixed_kept[4], "a view after the splitting delete, and before the move omitting \"W\"");
-    check(&tally, false);
+    let tally = text_batch(&mut a, &mut r, fixed, each, least, after());
+    check(&tally);
     assert!(!read_str(&a.state).contains('W'));
 }
 
@@ -1243,7 +1233,7 @@ fn index_ops_on_partial_placement_match_whole() {
         }
     }
     assert!(runs > 200 && moves > 50 && multi > 50 && edits > 50 && sets > 50, "{runs} runs, {moves} moves, {multi} two-op commits, {edits} edits, {sets} sets");
-    // ops whose layered follow or placement fails other than by a miss: rare
+    // ops whose follow or placement fails other than by a miss: rare
     assert!(wholes * 40 <= runs, "{wholes} of {runs} runs by a whole pass");
     assert!(loaded * 4 < total * 3, "{loaded} of {total} blocks loaded");
 }

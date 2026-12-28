@@ -75,8 +75,8 @@ pub(crate) fn find<'a>(m: &'a Elems, d: &Dot) -> Option<(&'a Dot, &'a SeqElem)> 
     holds(k, e.span, d).then_some((k, e))
 }
 
-/// Element records looked up by dot: a sequence's own, or a state's under a delta's
-/// (`seq::Layered`).
+/// Element records looked up by dot: a sequence's own, or those of one held in part
+/// (`seq::Covered`).
 pub(crate) trait Recs {
     /// The record holding `d`.
     fn find(&self, d: &Dot) -> Option<(&Dot, &SeqElem)>;

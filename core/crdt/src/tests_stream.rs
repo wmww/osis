@@ -8,7 +8,7 @@ use crate::stream::Piece;
 use crate::testutil::{frag, hex, history_bulk, mapply, node, snapshot};
 use crate::testutil::{snap_cx, writer_cx};
 use crate::wire::{Delta, DeltaCtx, Frontiers, Snapshot};
-use crate::{Fragment, decode_delta, decode_snapshot, stream_delta, stream_snapshot};
+use crate::{Fragment, decode_delta, decode_snapshot, stream_delta};
 use crdt_model::ops::Ty;
 use crdt_model::r#gen::kitchen_sink;
 use crdt_model::stamp::Source as MSource;
@@ -252,8 +252,7 @@ fn stream_memory_child(arg: &str) {
     let ok = match (phase, snapshot) {
         ("whole", false) => decode_delta(&root, &cx, &mut interner, src).is_ok(),
         ("whole", true) => decode_snapshot(&root, &cx, &mut interner, src).is_ok(),
-        (_, false) => stream_delta(&root, &cx, &mut interner, src, &mut each).is_ok(),
-        (_, true) => stream_snapshot(&root, &cx, &mut interner, src, &mut each).is_ok(),
+        _ => stream_delta(&root, &cx, &mut interner, src, &mut each).is_ok(),
     };
     assert!(ok, "{phase} {name}");
     println!("MEM {phase} {name}: peak {} KiB above start; largest piece's approx_bytes {} KB", peak_kib().saturating_sub(start), piece_max / 1000);

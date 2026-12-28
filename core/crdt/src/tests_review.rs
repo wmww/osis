@@ -241,7 +241,7 @@ fn a_refused_page_past_a_missing_one_refuses_the_tree() {
     let only_missing = snapshot_with(Value::List(vec![Value::link(missing), Value::link(b)]));
     let e = decode_snapshot(&only_missing, &scx(), &mut Interner::new(), Some(&mut pages)).unwrap_err();
     assert!(matches!(e, crate::Error::Page(crate::PageError::Missing)), "{e}");
-    let e = crate::stream_checked(crate::Checked::verified(&root), &scx(), &mut Interner::new(), Some(&mut pages), &mut |_| Ok(())).unwrap_err();
+    let e = crate::stream_checked(crate::Checked::verified(&root), &scx(), &mut Interner::new(), Some(&mut pages), None, &mut |_| Ok(())).unwrap_err();
     assert!(matches!(e, crate::Error::Page(crate::PageError::Missing)), "decode-only: {e}");
 }
 
@@ -723,11 +723,11 @@ fn root_tables_page_and_the_root_stays_bounded() {
     assert_eq!((&back.frontiers, &back.absorbed, &back.facts), (&s.frontiers, &s.absorbed, &s.facts));
     assert_eq!(back.fragment, s.fragment);
     let head = |h: crate::Head| (h.frontiers, h.absorbed, h.facts);
-    let streamed = crate::stream_snapshot(&root, &scx(), &mut Interner::new(), Some(&mut pages), &mut |_| Ok(())).unwrap();
+    let streamed = crate::stream_delta(&root, &scx(), &mut Interner::new(), Some(&mut pages), &mut |_| Ok(())).unwrap();
     assert_eq!(head(streamed), (s.frontiers.clone(), s.absorbed.clone(), s.facts.clone()), "streamed");
     let (h, f) = crate::decode_checked(crate::Checked::verified(&root), &scx(), &mut Interner::new(), Some(&mut pages)).unwrap();
     assert_eq!((head(h), f), ((s.frontiers.clone(), s.absorbed.clone(), s.facts.clone()), s.fragment.clone()), "decode-only");
-    let none = crate::stream_checked_some(crate::Checked::verified(&root), &scx(), &mut Interner::new(), Some(&mut pages), &|_, _| false, &mut |_| Ok(())).unwrap();
+    let none = crate::stream_checked(crate::Checked::verified(&root), &scx(), &mut Interner::new(), Some(&mut pages), Some(&|_, _| false), &mut |_| Ok(())).unwrap();
     assert_eq!(head(none), (s.frontiers.clone(), s.absorbed.clone(), s.facts.clone()), "read at no position");
 }
 
@@ -743,7 +743,7 @@ fn absorbed_names_a_commit_once() {
     let twice = osis_base::encode(&Value::List(x));
     let e = decode_snapshot(&twice, &scx(), &mut Interner::new(), None).unwrap_err();
     assert!(e.to_string().contains("absorbed commit repeated"), "{e}");
-    let e = crate::stream_snapshot(&twice, &scx(), &mut Interner::new(), None, &mut |_| Ok(())).unwrap_err();
+    let e = crate::stream_delta(&twice, &scx(), &mut Interner::new(), None, &mut |_| Ok(())).unwrap_err();
     assert!(e.to_string().contains("absorbed commit repeated"), "streamed: {e}");
 }
 

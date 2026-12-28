@@ -630,7 +630,7 @@ pub(crate) fn leaf<V: View>(w: &mut Writer, cur: Option<&Fragment>, view: &V, op
             let text = seq_text(view, op)?;
             let slot = present_slot(cur, if text { Encoding::Text } else { Encoding::List });
             let s = match slot.as_deref() {
-                Some(Fragment::Seq(s)) => Some(s as &dyn crate::seq::SeqRead),
+                Some(Fragment::Seq(s)) => Some(s),
                 _ => None,
             };
             Ok(seq::op(w, text, s, view, op)?.map(Fragment::Seq))

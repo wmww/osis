@@ -5,7 +5,7 @@ use crate::delta::DeltaBuilder;
 use crate::error::Error;
 use crate::fragment::Fragment;
 use crate::ops::{Op, PathOp, PathSeg, Writer};
-use crate::seq::{Anchor, Seq, SeqContent, SeqElem, SeqRead, visible};
+use crate::seq::{Anchor, Seq, SeqContent, SeqElem, visible};
 use crate::stamp::Dot;
 use crate::view::View;
 use osis_base::Value;
@@ -196,13 +196,13 @@ fn items(v: &Value) -> Result<&[Value], Error> {
 }
 
 /// Visible text elements and their chars.
-fn text_view(s: &dyn SeqRead) -> (Vec<Dot>, Vec<char>) {
+fn text_view(s: &Seq) -> (Vec<Dot>, Vec<char>) {
     let vis = visible(s);
     vis.chars(s).map(|(d, c)| (d.clone(), c)).unzip()
 }
 
 /// Visible list elements: dot, content and projected read (`None`: opaque, §9).
-fn list_view<V: View>(s: &dyn SeqRead, ev: &V) -> Vec<(Dot, Option<Fragment>, Option<Value>)> {
+fn list_view<V: View>(s: &Seq, ev: &V) -> Vec<(Dot, Option<Fragment>, Option<Value>)> {
     visible(s)
         .iter()
         .map(|d| {
@@ -402,7 +402,7 @@ enum Window {
 /// record), and that stretch of base occurs nowhere else in base: else a concurrent shift (a
 /// delete before it, an insert after it) could put other elements of the same content there,
 /// and matching whole aligns differently (periodic text, runs of one char).
-fn window<T: PartialEq>(s: &dyn SeqRead, vis: &crate::seq::Vis, base: &[T], mid: &Range<usize>, eq: impl Fn(&T, &SeqElem) -> bool) -> Window {
+fn window<T: PartialEq>(s: &Seq, vis: &crate::seq::Vis, base: &[T], mid: &Range<usize>, eq: impl Fn(&T, &SeqElem) -> bool) -> Window {
     if vis.len() != base.len() {
         return Window::Differs;
     }
@@ -445,7 +445,7 @@ fn window<T: PartialEq>(s: &dyn SeqRead, vis: &crate::seq::Vis, base: &[T], mid:
 /// of every record). Deletes and insert anchors use exact matches only, so a base element changed
 /// or removed concurrently is never deleted and anchors nothing; a list element changed on both
 /// sides is edited in place when it is the one unmatched element of its gap on each side.
-pub(crate) fn edit<V: View>(w: &mut Writer, s: &dyn SeqRead, view: &V, base: &Value, new: &Value) -> Result<Option<Seq>, Error> {
+pub(crate) fn edit<V: View>(w: &mut Writer, s: &Seq, view: &V, base: &Value, new: &Value) -> Result<Option<Seq>, Error> {
     let vis = visible(s);
     let part = vis.0.partial().cloned();
     // the read did not match base near the change: void on a sequence held in part (a miss, or
@@ -461,7 +461,7 @@ pub(crate) fn edit<V: View>(w: &mut Writer, s: &dyn SeqRead, view: &V, base: &Va
             (_, None) => Err(()),
         }
     };
-    if s.text() {
+    if s.text {
         let (b, n) = (chars(base)?, chars(new)?);
         let (steps, mid) = mid_script(&b, &n, |x, y| x == y, false);
         let rb = match settle(window(s, &vis, &b, &mid, |c, e| e.char() == Some(*c))) {

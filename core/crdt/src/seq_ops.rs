@@ -6,7 +6,7 @@ use crate::error::Error;
 use crate::fragment::{Fragment, Meta};
 use crate::seq_lin::{Lin, Placement, Row};
 use crate::ops::{Op, Writer};
-use crate::seq::{Anchor, Seq, SeqContent, SeqElem, SeqRead, Vis, is_visible, sib_key, top2, visible};
+use crate::seq::{Anchor, Seq, SeqContent, SeqElem, Vis, is_visible, sib_key, top2, visible};
 use crate::seq_span::{Elems, Recs, expand, nth, split_at};
 use crate::stamp::{Dot, Stamp};
 use crate::undo::Undone;
@@ -143,9 +143,9 @@ fn move_writes(w: &mut Writer, p: &Placement, range: Range<usize>, pred: Anchor,
 }
 
 /// Sequence op against present state `s` (§5.7 Ops); `None` if a no-op.
-pub(crate) fn op<V: View>(w: &mut Writer, text: bool, s: Option<&dyn SeqRead>, view: &V, op: &Op) -> Result<Option<Seq>, Error> {
+pub(crate) fn op<V: View>(w: &mut Writer, text: bool, s: Option<&Seq>, view: &V, op: &Op) -> Result<Option<Seq>, Error> {
     let empty = Seq::empty(text);
-    let s: &dyn SeqRead = s.unwrap_or(&empty);
+    let s: &Seq = s.unwrap_or(&empty);
     let mut out = Seq::empty(text);
     match op {
         Op::Insert { at, items } => {
@@ -216,7 +216,7 @@ pub(crate) fn op<V: View>(w: &mut Writer, text: bool, s: Option<&dyn SeqRead>, v
 }
 
 /// The visible element at index `i`: its dot and, for a list, its content fragment.
-pub(crate) fn element_at(s: &dyn SeqRead, i: usize) -> Option<(Dot, Option<Fragment>)> {
+pub(crate) fn element_at(s: &Seq, i: usize) -> Option<(Dot, Option<Fragment>)> {
     let d = visible(s).get(i)?.clone();
     let content = match s.rec(&d).map(|e| &e.content) {
         Some(SeqContent::Frag(f)) => Some((**f).clone()),

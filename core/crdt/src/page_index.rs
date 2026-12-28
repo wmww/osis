@@ -1,5 +1,5 @@
 //! Which leaf pages of a streamed part hold a fragment's positions (`PageIndex`), so a read of
-//! the part at those positions (`Fragment::positions_at`) fetches only them (`stream_checked_some`).
+//! the part at those positions (`Fragment::positions_at`) fetches only them (`stream_checked`).
 //!
 //! A paged collection's leaves ascend by element (spec/crdt.md §3.3 Order): a dot for a sequence,
 //! set, bag or map (a map's records by dot, a dot's records possibly straddling pages), a field
@@ -304,7 +304,7 @@ mod tests {
             for (k, e) in &elems {
                 let want = ix.wanted(&Fragment::Set(Set::new(Default::default(), [(k.clone(), e.clone())].into())));
                 let mut found = false;
-                crate::stream_checked_some(crate::Checked::verified(&bytes), &cx, &mut Interner::new(), Some(&mut pages), &|p, a| want.wants(p, a), &mut |p| {
+                crate::stream_checked(crate::Checked::verified(&bytes), &cx, &mut Interner::new(), Some(&mut pages), Some(&|p, a| want.wants(p, a)), &mut |p| {
                     if let Piece::Page { fragment: Fragment::Set(s), .. } = p {
                         found |= s.elems.contains_key(k);
                     }

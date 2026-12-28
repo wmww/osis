@@ -79,7 +79,7 @@ pub struct PlaceMisses {
     /// Every record (presence of a sequence whose loaded records show no write, an edit whose
     /// read differs from its base near the change, a whole pass).
     pub all: bool,
-    /// `all` from a whole pass over the records held (`Partial::whole_pass`: a layered follow or
+    /// `all` from a whole pass over the records held (`Partial::whole_pass`: a follow or
     /// a placement failing for a reason other than a miss), not a look at every record.
     pub whole: bool,
     pub work: usize,

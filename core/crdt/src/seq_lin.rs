@@ -2,6 +2,14 @@
 //! (`linearize::place_idx`), then followed through joins that add elements, move them or change
 //! flags and content; any other change drops it and the next use rebuilds it.
 //!
+//! **Why it is followed**: every visible char or list element is a record, and a whole pass reads
+//! them all, so a node would load all of a paged sequence for each edit and each merge. For a
+//! text with its editing history the load and the pass take (release build) about 2 + 0.5 ms at
+//! 1 kB, 17 + 7 ms at 10 kB, 200 + 90 ms at 100 kB; one edit followed takes 0.05 ms at 1 kB as at
+//! 28 kB. So a pass is felt (10 ms) from some 5,000 chars or list elements on: a long note, not
+//! only a book. Splitting a text into parts would bound it for texts alone, and only for an app
+//! that splits.
+//!
 //! Rows sit in blocks of a few hundred with their visible counts, so finding a row by dot (a map
 //! to its block in dot order), by position or by visible index, and splicing a run in, cost
 //! O(√n) instead of a scan and a shift of the whole order.

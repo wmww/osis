@@ -31,10 +31,10 @@
 //! rows only where a kind there was written after it: a join reads a few rows per write, whatever
 //! its depth and the writes held.
 //!
-//! **Why an index**: dating every body again by one pass over all of them costs, for the bodies
-//! of a register / a map / a text typed 20 edits a commit (release build): at 100 bodies
-//! 2 / 3 / 22 ms, at 1,000 24 / 34 / 225 ms, at 10,000 250 / 430 / 2,300 ms, for each write to an
-//! aspect that keeps history. A join into the kept rows costs 0.2 / 0.2 / 0.7 ms at every size.
+//! **Why an index**: dating every body again by one pass over all of them costs, for a register /
+//! a map / a text typed 20 edits a commit (release build), about 15 / 18 / 130 ms at 1,000 bodies
+//! and ten times that at 10,000, for each write to an aspect that keeps history: felt from some
+//! 100 commits of a text on. A join into the kept rows costs 0.1 to 0.4 ms at every size.
 //!
 //! Lifetimes (§4.8: only a superseder lasting at least as long counts). A write lasts as long as
 //! the longest body holding it (`End`: its expiry, `None` lasting); each holder dates it at the

@@ -4,7 +4,7 @@ use crate::blob::{CommitBlob, Part};
 use crate::header::{EphClass, Form, Header};
 use crate::Error;
 use osis_base::{CommitId, Tid};
-use osis_crdt::{Checked, CounterRange, Delta, DeltaCtx, DeltaKind, Interner, PageSource, Piece, Snapshot, decode_checked, decode_delta, decode_snapshot, stream_checked, stream_delta, stream_snapshot};
+use osis_crdt::{Checked, CounterRange, Delta, DeltaCtx, DeltaKind, Interner, PageSource, Piece, Snapshot, decode_checked, decode_delta, decode_snapshot, stream_checked, stream_delta};
 use osis_crypto::{Secret32, VerifyingKey, delta_hash};
 
 /// A verified, decoded delta.
@@ -103,24 +103,18 @@ pub fn stream_part<'a>(h: &Header, id: &CommitId, part: &Part, dedup: &Secret32,
         }
         if keyed.is_ok() { each(f) } else { Ok(()) }
     };
-    let out = match cx.kind {
-        DeltaKind::Snapshot => stream_snapshot(&part.delta, &cx, &mut *interner, pages, &mut each).map(Some)?,
-        DeltaKind::Writer => stream_delta(&part.delta, &cx, &mut *interner, pages, &mut each).map(|_| None)?,
-    };
+    let head = stream_delta(&part.delta, &cx, &mut *interner, pages, &mut each)?;
     keyed?;
-    Ok(out)
+    Ok((cx.kind == DeltaKind::Snapshot).then_some(head))
 }
 
 /// `stream_part` of a part this node checked in full (`Checked`: the part of
 /// aspect `ai`, its `delta`), decode-only: no hash, prune or `check_fragment` check again.
-/// `want`: only the pages it names (`stream_checked_some`).
+/// `want`: only the pages it names (`stream_checked`).
 #[allow(clippy::too_many_arguments)]
 pub fn read_part<'a>(h: &Header, id: &CommitId, ai: usize, delta: Checked<'_>, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>, want: Option<osis_crdt::Want<'_>>, each: &mut dyn FnMut(Piece) -> Result<(), osis_crdt::Error>) -> Result<Option<osis_crdt::Head>, Error> {
     let cx = delta_ctx(h, id, ai, interner)?;
-    let head = match want {
-        Some(w) => osis_crdt::stream_checked_some(delta, &cx, interner, pages, w, each)?,
-        None => stream_checked(delta, &cx, interner, pages, each)?,
-    };
+    let head = stream_checked(delta, &cx, interner, pages, want, each)?;
     Ok((cx.kind == DeltaKind::Snapshot).then_some(head))
 }
 

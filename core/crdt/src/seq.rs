@@ -507,49 +507,10 @@ impl Recs for Covered<'_> {
     }
 }
 
-/// Records `top` over a state's: a dry run's (`dry_follow`), whose `top` holds every record the
-/// delta's records touch, so records are listed from it (`lists`), or a `Layered`'s.
-struct Over<'a> {
-    top: &'a Elems,
-    base: Covered<'a>,
-    lists: bool,
-}
-
-impl Recs for Over<'_> {
-    fn find(&self, d: &Dot) -> Option<(&Dot, &SeqElem)> {
-        self.top.find(d).or_else(|| self.base.find(d))
-    }
-    fn starting(&self, a: &Dot, b: &Dot) -> Option<Vec<(&Dot, &SeqElem)>> {
-        if self.lists { self.top.starting(a, b) } else { None }
-    }
-}
-
 /// Joins `d`'s element records into `s` and prunes what lands against `e`. A record is cut
 /// where the state's records start (ranges of the state are first split at its bounds), so each
 /// piece meets one state record of its own span, or none.
 pub(crate) fn join_elems(s: &mut Seq, d: Seq, e: Option<&Stamp>, ch: &mut Changes) {
-    join_elems_in(s, d, e, ch, None)
-}
-
-/// Follows a copy of `lin` through joining `d` into `s`, which stays as it is (the records `d`
-/// touches are copied): whether it followed. A placement held in part notes its misses and its
-/// work, the plan of each of `d`'s records included.
-pub(crate) fn dry_follow(s: &Seq, d: &Seq, lin: Arc<Lin>) -> bool {
-    if d.text != s.text || d.meta.reset.is_some() {
-        return false;
-    }
-    if let Some(p) = lin.partial() {
-        p.with(|m| m.work += d.elems.len().max(1));
-    }
-    let mut t = Seq::new(s.text, s.meta.clone(), s.footprint(d).elems);
-    t.set_lin(Some(lin));
-    join_elems_in(&mut t, d.clone(), s.meta.reset.as_ref(), &mut Changes::new(), Some(&s.elems));
-    t.lin.get().is_some()
-}
-
-/// `join_elems`; with `base`, `s` is a dry run's copy of the records the delta touches over the
-/// state's `base` (`dry_follow`).
-fn join_elems_in(s: &mut Seq, d: Seq, e: Option<&Stamp>, ch: &mut Changes, base: Option<&Elems>) {
     let part = s.part();
     let part = part.as_deref();
     // how the cached placement follows each record, decided before that record joins
@@ -560,10 +521,7 @@ fn join_elems_in(s: &mut Seq, d: Seq, e: Option<&Stamp>, ch: &mut Changes, base:
     for (dot, de) in d.elems {
         let n = plans.as_ref().map_or(0, Vec::len);
         if let (Some(ps), Some(l)) = (plans.as_mut(), s.lin.get()) {
-            let ok = match base {
-                Some(b) => l.plan(&Over { top: &s.elems, base: Covered { elems: b, part }, lists: true }, &dot, &de, ps),
-                None => l.plan(&Covered { elems: &s.elems, part }, &dot, &de, ps),
-            };
+            let ok = l.plan(&Covered { elems: &s.elems, part }, &dot, &de, ps);
             if !ok && l.partial().is_some() {
                 failed = true;
             } else if !ok {
@@ -588,15 +546,28 @@ fn join_elems_in(s: &mut Seq, d: Seq, e: Option<&Stamp>, ch: &mut Changes, base:
         plans = None;
     }
     let ok = match (plans, s.lin.get_mut()) {
-        (Some(ps), Some(l)) => match base {
-            Some(b) => Arc::make_mut(l).follow(&Over { top: &s.elems, base: Covered { elems: b, part }, lists: true }, s.text, ps),
-            None => Arc::make_mut(l).follow(&Covered { elems: &s.elems, part }, s.text, ps),
-        },
+        (Some(ps), Some(l)) => Arc::make_mut(l).follow(&Covered { elems: &s.elems, part }, s.text, ps),
         _ => false,
     };
     if !ok {
         s.lin.take();
     }
+}
+
+/// Follows a copy of `lin` through joining `d` into a copy of the records of `s`: whether it
+/// followed. A placement held in part notes its misses and its work, the plan of each of `d`'s
+/// records included.
+pub(crate) fn dry_follow(s: &Seq, d: &Seq, lin: Arc<Lin>) -> bool {
+    if d.text != s.text || d.meta.reset.is_some() {
+        return false;
+    }
+    if let Some(p) = lin.partial() {
+        p.with(|m| m.work += d.elems.len().max(1));
+    }
+    let mut t = s.clone();
+    t.set_lin(Some(lin));
+    join_elems(&mut t, d.clone(), s.meta.reset.as_ref(), &mut Changes::new());
+    t.lin.get().is_some()
 }
 
 /// Joins one record of a delta (`join_elems`).
@@ -796,203 +767,25 @@ pub(crate) fn has_records(s: &Seq) -> bool {
 
 /// Visible elements in order: not deleted, with content that reads (§5.7 Read). Never inside a
 /// range record (ranges have no content).
-pub(crate) fn visible<S: SeqRead + ?Sized>(s: &S) -> Vis {
-    Vis(s.placed())
+pub(crate) fn visible(s: &Seq) -> Vis {
+    Vis(s.lin())
 }
 
-/// What sequence ops read: a `Seq`, or a state's under a delta's records (`Layered`).
-pub(crate) trait SeqRead {
-    fn text(&self) -> bool;
-    /// The placement (§6).
-    fn placed(&self) -> Arc<Lin>;
+/// What sequence ops read of the records.
+impl Seq {
     /// The record starting at `d` (a visible element's is its own).
-    fn rec(&self, d: &Dot) -> Option<&SeqElem>;
-    /// Whether a record holds element `d`.
-    fn holds(&self, d: &Dot) -> bool;
-    /// The record holding element `d`.
-    fn holding(&self, d: &Dot) -> Option<&SeqElem>;
-}
-
-impl SeqRead for Seq {
-    fn text(&self) -> bool {
-        self.text
-    }
-    fn placed(&self) -> Arc<Lin> {
-        self.lin()
-    }
-    fn rec(&self, d: &Dot) -> Option<&SeqElem> {
+    pub(crate) fn rec(&self, d: &Dot) -> Option<&SeqElem> {
         if self.uncovered(d) {
             return None;
         }
         self.elems.get(d)
     }
-    fn holds(&self, d: &Dot) -> bool {
-        self.holding(d).is_some()
-    }
-    fn holding(&self, d: &Dot) -> Option<&SeqElem> {
+    /// The record holding element `d`.
+    pub(crate) fn holding(&self, d: &Dot) -> Option<&SeqElem> {
         if self.uncovered(d) {
             return None;
         }
         crate::seq_span::find(&self.elems, d).map(|x| x.1)
-    }
-}
-
-/// A state's sequence with a delta's writes joined over it, without copying the state: what the
-/// delta's next op there resolves against (§4.5). `top` holds the delta's new records and every
-/// state record its writes meet, copied whole, then split where the writes land and joined with
-/// them, so it shadows the state's records it overlaps; `lin` is the state's placement followed
-/// through them.
-pub(crate) struct Layered<'s> {
-    base: &'s Seq,
-    top: Elems,
-    w: Option<Stamp>,
-    lin: Arc<Lin>,
-    /// `has_written(base)`, once looked at.
-    base_written: OnceLock<bool>,
-}
-
-impl<'s> Layered<'s> {
-    /// `base` ⊔ `d` (a delta's writes, no reset); `None` where the placement cannot follow (the
-    /// caller copies instead).
-    pub(crate) fn new(base: &'s Seq, d: Seq) -> Option<Layered<'s>> {
-        let mut l = Layered { base, top: Elems::new(), w: base.meta.w.clone(), lin: base.lin(), base_written: OnceLock::new() };
-        l.join(d).then_some(l)
-    }
-
-    /// Joins `d` (more of the delta's writes); `false`: the layer is unusable, drop it. A
-    /// placement held in part notes its misses and its work, the plan of each of `d`'s records
-    /// included (as `dry_follow`).
-    pub(crate) fn join(&mut self, d: Seq) -> bool {
-        if d.text != self.base.text || d.meta.reset.is_some() {
-            return false;
-        }
-        if let Some(p) = self.lin.partial() {
-            p.with(|m| m.work += d.elems.len().max(1));
-        }
-        self.w = max_opt(self.w.take(), d.meta.w);
-        let mut plans = Vec::with_capacity(d.elems.len());
-        let mut ch = Changes::new();
-        for (dot, de) in d.elems {
-            // the state's records this one meets go to `top` whole (the join below splits them
-            // there), so `top` shadows every element of a record it holds part of
-            let last = nth(&dot, de.span.max(1) - 1);
-            let base = self.base.covered();
-            let Some(mut meets) = base.starting(&dot, &last) else { return false };
-            meets.extend(base.find(&dot));
-            for (k, r) in meets {
-                if crate::seq_span::find(&self.top, k).is_none() {
-                    self.top.insert(k.clone(), r.clone());
-                }
-            }
-            if crate::seq_span::find(&self.top, &dot).is_none() && de.span != 1 {
-                return false;
-            }
-            let n = plans.len();
-            if !self.lin.plan(&Over { top: &self.top, base: self.base.covered(), lists: false }, &dot, &de, &mut plans) {
-                return false;
-            }
-            let mut t = Seq::new(self.base.text, Meta::default(), std::mem::take(&mut self.top));
-            let was = ch.take_changed();
-            join_one(&mut t, dot.clone(), de, None, &mut ch);
-            self.top = t.elems;
-            // a record that changed nothing moves nothing; only the records it split need their
-            // rows cut (`join_elems_in`)
-            if !ch.is_changed() {
-                let tail = plans.split_off(n);
-                plans.extend(tail.into_iter().filter(|p| matches!(p.1, Plan::Cut)));
-            }
-            if was {
-                ch.touch();
-            }
-            if !self.top.contains_key(&dot) {
-                return false;
-            }
-        }
-        Arc::make_mut(&mut self.lin).follow(&Over { top: &self.top, base: self.base.covered(), lists: false }, self.base.text, plans)
-    }
-
-    /// Present (§4.3) as the joined state would be.
-    pub(crate) fn present(&self) -> bool {
-        self.w.is_some() || any_written(&self.top, self.base.text) || *self.base_written.get_or_init(|| has_written(self.base))
-    }
-
-    /// The joined state, copied (checks).
-    #[cfg(debug_assertions)]
-    pub(crate) fn to_seq(&self) -> Seq {
-        let mut elems = self.base.elems.clone();
-        elems.extend(self.top.iter().map(|(k, v)| (k.clone(), v.clone())));
-        let s = Seq::new(self.base.text, Meta { reset: self.base.meta.reset.clone(), w: self.w.clone() }, elems);
-        // (a placement held in part is over records held in part)
-        #[cfg(any(test, fuzzing))]
-        assert!(self.lin.partial().is_some() || *self.lin == Lin::build(&s.elems, s.text), "layered placement differs from a whole pass");
-        s
-    }
-}
-
-impl SeqRead for Layered<'_> {
-    fn text(&self) -> bool {
-        self.base.text
-    }
-    fn placed(&self) -> Arc<Lin> {
-        self.lin.clone()
-    }
-    fn rec(&self, d: &Dot) -> Option<&SeqElem> {
-        self.top.get(d).or_else(|| self.base.rec(d))
-    }
-    fn holds(&self, d: &Dot) -> bool {
-        self.holding(d).is_some()
-    }
-    fn holding(&self, d: &Dot) -> Option<&SeqElem> {
-        crate::seq_span::find(&self.top, d).map(|x| x.1).or_else(|| self.base.holding(d))
-    }
-}
-
-/// What a delta's kept view of a sequence checks after each op (`DeltaBuilder::apply`), at the op's
-/// elements only: the delta's records `a` there, pruned under the reset `e` from above and
-/// joined with the op's `d`, equal the net effect's records there; elsewhere the net effect
-/// leaves `a`'s records as they were, unless it omits an element the commit made (§4.5), which
-/// only a removal in `d` (seen here) or a position write of `d` no longer naming such an
-/// element (refused) can start.
-pub(crate) struct Foot {
-    dots: Vec<Dot>,
-    j: Fragment,
-    e: Option<Stamp>,
-}
-
-impl Foot {
-    /// `None`: check on copies instead.
-    pub(crate) fn new(a: &Seq, d: &Seq, w: &crate::ops::Writer, e: Option<&Stamp>) -> Option<Foot> {
-        if d.meta.reset.is_some() || a.text != d.text {
-            return None;
-        }
-        let dots: Vec<Dot> = d.elems.iter().flat_map(|(k, e)| (0..e.span).map(move |i| nth(k, i))).collect();
-        let mut sa = Elems::new();
-        for x in &dots {
-            let de = d.elems.elem(x)?;
-            let prev = a.elems.elem(x);
-            if let Some(p) = &prev {
-                let mut pos = p.pos.clone();
-                pos.extend(de.pos.iter().cloned());
-                top2(&mut pos);
-                if p.pos.iter().any(|q| matches!(&q.1, Anchor::Dot(y) if w.made(y)) && !pos.iter().any(|r| r.1 == q.1)) {
-                    return None;
-                }
-                sa.insert(x.clone(), p.clone().into_owned());
-            }
-        }
-        let mut ch = Changes::new();
-        let mut j = Fragment::Seq(Seq::new(a.text, a.meta.clone(), sa));
-        j.prune(e, &mut ch);
-        j.join_into(Fragment::Seq(d.clone()), e, &mut ch);
-        Some(Foot { dots, j, e: e.cloned() })
-    }
-
-    /// Whether the net effect `n` holds the joined records at the op's elements.
-    pub(crate) fn matches(&self, n: &Seq) -> bool {
-        let sn = self.dots.iter().filter_map(|x| n.elems.elem(x).map(|e| (x.clone(), e.into_owned()))).collect();
-        let mut sn = Fragment::Seq(Seq::new(n.text, n.meta.clone(), sn));
-        sn.prune(self.e.as_ref(), &mut Changes::new());
-        sn == self.j
     }
 }
 
@@ -1013,7 +806,7 @@ impl Vis {
     /// Visible text elements of `s` (whose placement this is) with their chars: a row's own,
     /// else (a placement held in part keeps none in its stored rows) its record's, a miss noted
     /// outside the pages loaded; an element whose char is missed is left out.
-    pub(crate) fn chars<'a, S: SeqRead + ?Sized>(&'a self, s: &'a S) -> impl Iterator<Item = (&'a Dot, char)> + 'a {
+    pub(crate) fn chars<'a>(&'a self, s: &'a Seq) -> impl Iterator<Item = (&'a Dot, char)> + 'a {
         let part = self.0.partial().is_some();
         self.0.p.vis().filter_map(move |r| {
             let c = r.ch.or_else(|| part.then(|| s.rec(&r.dot)).flatten().and_then(SeqElem::char));

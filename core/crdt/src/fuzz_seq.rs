@@ -13,7 +13,7 @@
 //! of which has a model form equals the model's state (read only after a snapshot); and at the
 //! end every replica, given every commit, reads the same (never rebooted: holds the same state).
 //! The debug comparisons inside the crate
-//! (`DeltaBuilder`'s layered view against state + net effect, the layered placement against a whole
+//! (`DeltaBuilder`'s kept view against state + net effect, its placement against a whole
 //! pass, incremental slots join against a whole one) run throughout.
 
 use crate::delta::DeltaBuilder;

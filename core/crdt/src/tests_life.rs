@@ -256,7 +256,7 @@ fn paging() {
 /// seven. (The encoder's memory per level: codec `tests_levels`.)
 #[test]
 fn page_levels_scale() {
-    use crate::stream::{Checked, stream_checked, stream_checked_some};
+    use crate::stream::{Checked, stream_checked};
     let params = PageParams { target: 1500, cut: ChunkParams { min: 16, max: 512, mask_bits: 6 }, fanout: 8, ..PageParams::FORMAT };
     let mut seen = Vec::new();
     for (n, levels) in [(100usize, 2usize), (1000, 3)] {
@@ -272,7 +272,7 @@ fn page_levels_scale() {
         assert_eq!(cas.fetched, pages, "n = {n}: decode fetches each page once");
         // a read of one element: one page per level
         let mut index = crate::PageIndex::default();
-        stream_checked(Checked::verified(&bytes), &snap_cx(), &mut Interner::new(), Some(&mut cas), &mut |p| {
+        stream_checked(Checked::verified(&bytes), &snap_cx(), &mut Interner::new(), Some(&mut cas), None, &mut |p| {
             index.add(&p);
             Ok(())
         })
@@ -284,7 +284,7 @@ fn page_levels_scale() {
         let wanted = index.wanted(&Fragment::Set(one));
         cas.fetched = 0;
         let mut got = None;
-        stream_checked_some(Checked::verified(&bytes), &snap_cx(), &mut Interner::new(), Some(&mut cas), &|p, at| wanted.wants(p, at), &mut |p| {
+        stream_checked(Checked::verified(&bytes), &snap_cx(), &mut Interner::new(), Some(&mut cas), Some(&|p, at| wanted.wants(p, at)), &mut |p| {
             if let crate::Piece::Page { fragment: Fragment::Set(s), .. } = p
                 && got.is_none()
             {
@@ -323,7 +323,7 @@ fn page_levels_scale() {
 /// holding none of them, and every element asked for is read.
 #[test]
 fn partial_reads_fetch_the_paths_to_their_leaves() {
-    use crate::stream::{Checked, stream_checked, stream_checked_some};
+    use crate::stream::{Checked, stream_checked};
     let three = PageParams { target: 1500, cut: ChunkParams { min: 16, max: 512, mask_bits: 6 }, fanout: 8, ..PageParams::FORMAT };
     let four = PageParams { target: 400, cut: ChunkParams { min: 16, max: 256, mask_bits: 5 }, fanout: 3, ..PageParams::FORMAT };
     for (params, n, levels) in [(three, 1000, 3), (four, 600, 4)] {
@@ -332,7 +332,7 @@ fn partial_reads_fetch_the_paths_to_their_leaves() {
         let bytes = encode_snapshot(&snapshot(&st), &snap_cx(), Some(&mut cas)).unwrap();
         assert!(depth(&bytes, &mut cas) >= levels, "n = {n}: {levels} levels");
         let mut index = crate::PageIndex::default();
-        stream_checked(Checked::verified(&bytes), &snap_cx(), &mut Interner::new(), Some(&mut cas), &mut |p| {
+        stream_checked(Checked::verified(&bytes), &snap_cx(), &mut Interner::new(), Some(&mut cas), None, &mut |p| {
             index.add(&p);
             Ok(())
         })
@@ -346,7 +346,7 @@ fn partial_reads_fetch_the_paths_to_their_leaves() {
             let wanted = index.wanted(&Fragment::Set(want.clone()));
             cas.fetched = 0;
             let (mut got, mut ats) = (BTreeSet::new(), Vec::new());
-            stream_checked_some(Checked::verified(&bytes), &snap_cx(), &mut Interner::new(), Some(&mut cas), &|p, at| wanted.wants(p, at), &mut |p| {
+            stream_checked(Checked::verified(&bytes), &snap_cx(), &mut Interner::new(), Some(&mut cas), Some(&|p, at| wanted.wants(p, at)), &mut |p| {
                 if let crate::Piece::Page { fragment: Fragment::Set(s), at, .. } = p {
                     assert!(s.elems.keys().any(|d| want.elems.contains_key(d)), "n = {n}, k = {k}: a leaf holding none asked for");
                     got.extend(s.elems.keys().cloned());
@@ -414,7 +414,7 @@ fn with_root(bytes: &[u8], top: &[osis_base::Link]) -> Vec<u8> {
 /// leaves at two depths. Either way each page is fetched at most once.
 #[test]
 fn a_link_tree_groups_as_its_writer_likes() {
-    use crate::stream::stream_snapshot;
+    use crate::stream::stream_delta;
     let params = PageParams { target: 1500, cut: ChunkParams { min: 16, max: 512, mask_bits: 6 }, fanout: 8, ..PageParams::FORMAT };
     let st = big_set(1000, 1);
     let mut cas = Cas { params: Some(params), ..Cas::default() };
@@ -430,7 +430,7 @@ fn a_link_tree_groups_as_its_writer_likes() {
         assert!(cas.fetched <= most, "{what}: {} fetched of {most}", cas.fetched);
         assert_eq!(whole.as_ref().ok(), reads.then_some(&st), "{what}: {:?}", whole.as_ref().err());
         cas.fetched = 0;
-        let streamed = stream_snapshot(&b, &snap_cx(), &mut Interner::new(), Some(&mut *cas), &mut |_| Ok(()));
+        let streamed = stream_delta(&b, &snap_cx(), &mut Interner::new(), Some(&mut *cas), &mut |_| Ok(()));
         assert!(streamed.is_ok() == reads && cas.fetched <= most, "{what}: streamed {:?}, {} fetched of {most}", streamed.map(|_| ()), cas.fetched);
     };
     let twos = grouped(&mut cas, leaves.clone(), params, 2);

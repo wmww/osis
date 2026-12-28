@@ -91,7 +91,7 @@ pub use touch::{present_at, touches};
 pub use access::value_at;
 pub use ops::{Op, PathOp, PathSeg, Writer, create, diff, diff_values, remove, replace, reset_entries};
 pub use undo::{Undone, restores, tells_before, undo};
-pub use stream::{Checked, Head, Opened, Piece, Want, decode_checked, open_checked, stream_checked, stream_checked_some, stream_delta, stream_snapshot};
+pub use stream::{Checked, Head, Opened, Piece, Want, decode_checked, open_checked, stream_checked, stream_delta};
 pub use lifecycle::sweep_paged;
 pub use page_view::each_piece;
 pub use page_join::Joined;

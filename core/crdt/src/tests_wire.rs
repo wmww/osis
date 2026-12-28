@@ -535,7 +535,7 @@ fn a_keyless_record_holds_its_removal_alone() {
     let mcx = || Ctx::new(1 << 40, MSource::session(250, 0), 1);
     let decodes = |bytes: &[u8]| {
         let checked = decode_snapshot(bytes, &snap_cx(), &mut Interner::new(), None).map(|_| ()).map_err(|e| e.class());
-        let streamed = crate::stream_snapshot(bytes, &snap_cx(), &mut Interner::new(), None, &mut |_| Ok(())).map(|_| ()).map_err(|e| e.class());
+        let streamed = crate::stream_delta(bytes, &snap_cx(), &mut Interner::new(), None, &mut |_| Ok(())).map(|_| ()).map_err(|e| e.class());
         (checked, streamed, crdt_model::wire::decode_snapshot(bytes, &mut mcx()).is_ok())
     };
     let removal = MEntry { reset: Some(at(2)), frag: None, created: None };
@@ -586,7 +586,7 @@ fn a_position_write_stamped_with_its_elements_dot_is_bad_input() {
     }
     let decodes = |bytes: &[u8]| {
         let checked = decode_snapshot(bytes, &snap_cx(), &mut Interner::new(), None).map(|_| ()).map_err(|e| e.class());
-        let streamed = crate::stream_snapshot(bytes, &snap_cx(), &mut Interner::new(), None, &mut |_| Ok(())).map(|_| ()).map_err(|e| e.class());
+        let streamed = crate::stream_delta(bytes, &snap_cx(), &mut Interner::new(), None, &mut |_| Ok(())).map(|_| ()).map_err(|e| e.class());
         (checked, streamed)
     };
     for e in [beside, alone] {
