@@ -1,6 +1,7 @@
 //! What a party whose role ended is told, and a party that refuses one whose role stands (spec/sync-opens.md
 //! §6). All of it is role commits, taken as any are: nothing here decides a role.
 
+use super::holds::OwnEnd;
 use super::{Conn, Ctx, Due, Opens};
 use crate::types::{ConnId, RecordId, SourceClass, Unit};
 use osis_base::memo::Stamps;
@@ -13,15 +14,14 @@ use std::collections::{BTreeMap, BTreeSet};
 /// One connection's.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Shows {
-    /// The things the peer may have had a role on until a write ended it, to look at; and the writes told.
+    /// The things a role of the peer's, or this node's own, may have ended on, to look at; and the writes the peer has, as
+    /// either told the other.
     ended: BTreeSet<Tid>,
     told: BTreeSet<CommitId>,
     /// The things the peer does not name back.
     refused: BTreeSet<Tid>,
     /// Per thing shown on this connection, the digest of the grants shown.
     sent: BTreeMap<Tid, [u8; 32]>,
-    /// The things the peer told this node its role ended on.
-    heard: BTreeSet<Tid>,
 }
 
 /// The mark of a thing to show whose Show the peer is not known to have.
@@ -40,33 +40,33 @@ impl Shows {
 /// The ends of this node's own roles, passed on before it lets the thing go.
 #[derive(Clone, Debug)]
 pub(super) struct Passing {
-    ended: BTreeMap<Tid, CommitId>,
-    /// The peers sharing the thing that were not sent it yet.
-    due: BTreeSet<(ConnId, Tid)>,
-    /// Per thing as either moves.
+    ended: BTreeMap<Tid, OwnEnd>,
+    /// The things of `ended` of which one with a role there has the writes.
+    out: BTreeSet<Tid>,
+    /// Per thing as `ended`, `out` or whom it is to go to moves.
     moved: Stamps,
 }
 
 impl Default for Passing {
     fn default() -> Passing {
-        Passing { ended: BTreeMap::new(), due: BTreeSet::new(), moved: Stamps::named("opens: ends passed on") }
+        Passing { ended: BTreeMap::new(), out: BTreeSet::new(), moved: Stamps::named("opens: ends passed on") }
     }
 }
 
 impl Passing {
-    pub(super) fn closed(&mut self, conn: ConnId) {
-        let gone: Vec<(ConnId, Tid)> = self.due.iter().filter(|x| x.0 == conn).copied().collect();
-        gone.iter().for_each(|x| self.sent(x));
+    /// The connection ended.
+    pub(super) fn closed(&mut self, c: &Conn) {
+        c.show.ended.iter().for_each(|t| self.moved.wrote(t, true));
     }
 
-    /// The write that ended this node's role on `t`.
-    pub(super) fn ended(&self, t: &Tid) -> Option<CommitId> {
-        self.ended.get(t).copied()
+    /// Whether this node's role on `t` ended.
+    pub(super) fn ended(&self, t: &Tid) -> bool {
+        self.ended.contains_key(t)
     }
 
-    fn sent(&mut self, x: &(ConnId, Tid)) {
-        self.due.remove(x);
-        self.moved.wrote(&x.1, true);
+    /// The things of which an own self-revoke is still to reach somebody.
+    fn owed(&self) -> impl Iterator<Item = &Tid> {
+        self.ended.iter().filter(|(t, e)| e.owed && !self.out.contains(*t)).map(|x| x.0)
     }
 }
 
@@ -112,23 +112,71 @@ impl Opens {
     /// Tells `conn`'s peer each write that ended its role on a thing it named or was named, or this node's own there.
     pub(super) fn show_ended(&mut self, ctx: &mut Ctx, conn: ConnId) {
         let Some(c) = self.conns.get_mut(&conn) else { return };
+        let mut passed = Vec::new();
         for t in std::mem::take(&mut c.show.ended) {
+            self.pass.moved.wrote(&t, true);
             // nothing of a thing that is not of this side is told of
             if ![Unit::thing(t), Unit::kept(t)].iter().any(|s| self.set.naming(s).is_some_and(|n| n.of_side(&c.sides.own))) {
                 continue;
             }
             let ended = ctx.holds.ended(&t, &c.sides.peer);
-            let own = self.pass.ended(&t).filter(|w| !c.show.heard.contains(&t) && !ended.contains(w));
+            let own = self.pass.ended.get(&t).map(|e| e.writes.clone()).unwrap_or_default();
             let new: BTreeSet<CommitId> = ended.into_iter().filter(|w| c.show.told.insert(*w)).collect();
             if !new.is_empty() {
                 for shown in pages(ctx.holds.shown(&new)) {
                     ctx.wire.push(conn, Msg::Ended { address: address(&t), shown });
                 }
             }
-            if let Some(own) = own.filter(|w| c.show.told.insert(*w)) {
-                for shown in pages(ctx.holds.shown(&BTreeSet::from([own]))) {
-                    ctx.wire.push(conn, Msg::Show { address: address(&t), shown });
+            if !own.is_empty() {
+                let new: BTreeSet<CommitId> = own.into_iter().filter(|w| c.show.told.insert(*w)).collect();
+                if !new.is_empty() {
+                    for shown in pages(ctx.holds.shown(&new)) {
+                        ctx.wire.push(conn, Msg::Show { address: address(&t), shown });
+                    }
                 }
+                passed.push(t);
+            }
+        }
+        // told before, or by the peer, or now: it has them all once it answers what goes after
+        passed.retain(|t| self.pass.owed().any(|x| x == t));
+        if !passed.is_empty() {
+            self.send_receipt(ctx, conn, Vec::new(), passed);
+        }
+    }
+
+    /// The peer has the ends of this node's roles on `ts`.
+    pub(super) fn heard_ends(&mut self, rid: RecordId, ts: Vec<Tid>) {
+        for t in ts {
+            if self.has_role(rid, &t) && self.pass.out.insert(t) {
+                self.pass.moved.wrote(&t, true);
+            }
+        }
+    }
+
+    /// Whether T's grants give `rid`'s peer a role by more than the public.
+    fn has_role(&self, rid: RecordId, t: &Tid) -> bool {
+        let Some(x) = self.sides_of(rid) else { return false };
+        [Unit::thing(*t), Unit::kept(*t)].iter().filter_map(|s| self.set.naming(s)).any(|n| n.of_side(&x.own) && x.peer.keys().any(|a| !a.actor().is_public() && n.to.contains_key(a)))
+    }
+
+    /// Whether record `rid`, sharing nothing, stays in memory: an own self-revoke is to go to its peer.
+    pub(super) fn owes_end(&self, rid: RecordId) -> bool {
+        self.pass.owed().any(|t| self.has_role(rid, t))
+    }
+
+    /// `conn` runs: the own self-revokes that are to reach somebody go to its peer.
+    pub(super) fn pass_on(&mut self, conn: ConnId) {
+        let ts: Vec<Tid> = self.pass.owed().copied().collect();
+        ts.iter().for_each(|t| self.passes(conn, t));
+    }
+
+    /// `conn`'s peer is told how this node's role on T ended, where the two share T or its grants name the peer.
+    fn passes(&mut self, conn: ConnId, t: &Tid) {
+        let Some(c) = self.conns.get(&conn).filter(|c| c.runs()) else { return };
+        let named = |n: &super::Naming| n.of_side(&c.sides.own) && c.sides.peer.keys().any(|a| !a.actor().is_public() && n.names.contains(a.actor()));
+        if c.rec.is_some_and(|r| self.shares(r, t)) || [Unit::thing(*t), Unit::kept(*t)].iter().filter_map(|s| self.set.naming(s)).any(named) {
+            if let Some(c) = self.conns.get_mut(&conn) {
+                c.show.ended(*t);
             }
         }
     }
@@ -139,15 +187,6 @@ impl Opens {
             return;
         }
         self.show_ended(ctx, conn);
-        let passing: Vec<Tid> = self.pass.due.iter().filter(|(c, _)| *c == conn).map(|x| x.1).collect();
-        for t in passing {
-            self.pass.sent(&(conn, t));
-            if let Some(write) = self.pass.ended.get(&t).filter(|w| self.conns.get_mut(&conn).is_some_and(|c| c.show.told.insert(**w))) {
-                for shown in pages(ctx.holds.shown(&BTreeSet::from([*write]))) {
-                    ctx.wire.push(conn, Msg::Show { address: address(&t), shown });
-                }
-            }
-        }
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let (refused, rid) = (std::mem::take(&mut c.show.refused), c.rec);
         let Some(rid) = rid else { return };
@@ -181,7 +220,7 @@ impl Opens {
         // Invariant: what is shown counts as shown once the peer answered what went after it: a Show lost with its
         // connection goes again on the next
         if !went.is_empty() {
-            self.send_receipt(ctx, conn, went);
+            self.send_receipt(ctx, conn, went, Vec::new());
         }
     }
 
@@ -209,10 +248,10 @@ impl Opens {
     pub(super) fn told_ended(&mut self, ctx: &mut Ctx, conn: ConnId, address: &[u8; 32], shown: &Certificates) {
         let Some(t) = self.set.thing_at(address) else { return };
         let r = ctx.holds.take(shown);
-        self.ok(r);
+        let took = self.ok(r).unwrap_or_default();
         if let Some(c) = self.conns.get_mut(&conn) {
             c.show.refused(t);
-            c.show.heard.insert(t);
+            c.show.told.extend(took);
         }
     }
 
@@ -220,34 +259,54 @@ impl Opens {
     pub(super) fn told_shown(&mut self, ctx: &mut Ctx, conn: ConnId, address: &[u8; 32], shown: &Certificates) {
         let Some(t) = self.set.thing_at(address) else { return };
         let r = ctx.holds.take(shown);
-        self.ok(r);
+        let took = self.ok(r).unwrap_or_default();
         if let Some(c) = self.conns.get_mut(&conn) {
             c.show.ended(t);
+            c.show.told.extend(took);
         }
     }
 
     /// This node's own role ended, or came back.
-    pub(super) fn pass_due(&mut self, due: &Due) {
-        for (t, write) in &due.lost {
-            self.pass.due.retain(|(_, x)| x != t);
-            match write {
-                Some(w) => {
-                    self.pass.ended.insert(*t, *w);
-                    let on = |(_, c): &(&ConnId, &Conn)| !c.show.heard.contains(t) && c.rec.is_some_and(|r| self.shares(r, t));
-                    let conns: Vec<ConnId> = self.conns.iter().filter(on).map(|x| *x.0).collect();
-                    self.pass.due.extend(conns.into_iter().map(|c| (c, *t)));
-                }
-                None => drop(self.pass.ended.remove(t)),
+    pub(super) fn pass_due(&mut self, ctx: &mut Ctx, due: &Due) {
+        for (t, end) in &due.lost {
+            let was = self.pass.ended.remove(t);
+            if was.is_none_or(|w| w.writes != end.writes) {
+                self.pass.out.remove(t);
+            }
+            if !end.writes.is_empty() {
+                self.pass.ended.insert(*t, end.clone());
+                self.conns.keys().copied().collect::<Vec<_>>().iter().for_each(|c| self.passes(*c, t));
             }
             self.pass.moved.wrote(t, true);
         }
+        if !due.lost.is_empty() && std::env::var_os("OSIS_PROBE_X").is_some() { eprintln!("PROBE lost {:?} conns {:?} recs {}", due.lost, self.conns.keys().collect::<Vec<_>>(), self.records.len()); }
+        // whoever is away, and by the thing's grants to hear of it, may share nothing with this node any more
+        if due.lost.iter().any(|x| x.1.owed) {
+            self.load_all(ctx);
+        }
     }
 
-    /// Whether the write that ended this node's role on T went to every connected peer sharing T: before, T is
-    /// not let go (spec/sync-opens.md §6 Passing it on).
-    pub fn passed_on(&self, t: &Tid, write: osis_base::CommitId) -> bool {
+    /// Whether the writes that ended this node's role on T went to every connected peer they are to go to: before, T is not
+    /// let go (spec/sync-opens.md §6 Passing it on).
+    pub fn passed_on(&self, t: &Tid, writes: &BTreeSet<CommitId>) -> bool {
         self.pass.moved.read(t);
-        self.pass.ended.get(t) == Some(&write) && !self.pass.due.iter().any(|(_, x)| x == t)
+        self.pass.ended.get(t).is_some_and(|e| e.writes == *writes) && !self.conns.values().any(|c| c.runs() && c.show.ended.contains(t))
+    }
+
+    /// Whether the writes that ended this node's role on T, an own self-revoke among them, reached somebody with a role
+    /// there; none where nobody with one, connected or with a record, is to have them.
+    pub fn end_out(&self, t: &Tid, writes: &BTreeSet<CommitId>) -> Option<bool> {
+        self.pass.moved.read(t);
+        if self.pass.ended.get(t).is_none_or(|e| e.writes != *writes) {
+            return Some(false);
+        }
+        if self.pass.out.contains(t) {
+            return Some(true);
+        }
+        self.stamps.peers.read("conns");
+        self.set.read(&Unit::thing(*t));
+        self.set.read(&Unit::kept(*t));
+        self.records.keys().any(|r| self.has_role(*r, t)).then_some(false)
     }
 }
 

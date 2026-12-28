@@ -180,8 +180,9 @@ struct Sent {
     names: Vec<Named>,
     /// Read answered, the peer was told up to this position, with these sides.
     ack: Option<(u64, Arc<Sides>)>,
-    /// Read answered, the peer has these things' Shows, sent before it.
+    /// Read answered, the peer has these things' Shows, sent before it: what gives this side its role, what ended it.
     shows: Vec<(Tid, [u8; 32])>,
+    ends: Vec<Tid>,
 }
 
 /// One connection's statements.
@@ -439,6 +440,7 @@ impl Opens {
 
     /// `conn` took its record: states what moved since it was last told, or finds what the two share.
     pub(super) fn begin(&mut self, ctx: &mut Ctx, conn: ConnId) {
+        self.pass_on(conn);
         let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
         let Some(r) = self.record_on(conn) else { return };
         let unheard: Vec<Tid> = r.shown.iter().filter(|x| *x.1 == super::show::UNHEARD).map(|x| *x.0).collect();
@@ -471,7 +473,7 @@ impl Opens {
         let Some(x) = self.conns.get(&conn).map(|c| c.sides.clone()) else { return Vec::new() };
         let of = x.peer.keys().map(By::actor).filter(|a| !a.is_public()).filter_map(|a| self.set.by_side.get(a));
         let all: BTreeSet<&Unit> = of.flatten().filter(|s| self.set.naming.get(s).is_some_and(|n| n.of_side(&x.own) && n.class != SourceClass::Wanted)).collect();
-        all.into_iter().filter(|s| named_to(self.set.naming.get(s), s, &x).is_none() || self.pass.ended(&s.tid).is_some()).filter(|s| self.pass.ended(&s.tid).is_some() || !ctx.holds.ended(&s.tid, &x.peer).is_empty()).map(|s| s.name()).collect()
+        all.into_iter().filter(|s| named_to(self.set.naming.get(s), s, &x).is_none() || self.pass.ended(&s.tid)).filter(|s| self.pass.ended(&s.tid) || !ctx.holds.ended(&s.tid, &x.peer).is_empty()).map(|s| s.name()).collect()
     }
 
     /// Every key unit that may go on `conn` is judged.
@@ -576,18 +578,18 @@ impl Opens {
             let at = self.record_write(ctx, rid);
             ctx.wire.push(conn, Msg::Units { kind, n: 0, round, units: names.clone(), more, at });
             if let Some(c) = self.conns.get_mut(&conn) {
-                c.share.pages.push_back(Sent { list: list.map(|r| (r, i == last)), names, ack: None, shows: Vec::new() });
+                c.share.pages.push_back(Sent { list: list.map(|r| (r, i == last)), names, ack: None, shows: Vec::new(), ends: Vec::new() });
             }
         }
     }
 
-    /// A page naming nothing, whose answer says the peer has `shows`.
-    pub(super) fn send_receipt(&mut self, ctx: &mut Ctx, conn: ConnId, shows: Vec<(Tid, [u8; 32])>) {
+    /// A page naming nothing, whose answer says the peer has `shows` and `ends`.
+    pub(super) fn send_receipt(&mut self, ctx: &mut Ctx, conn: ConnId, shows: Vec<(Tid, [u8; 32])>, ends: Vec<Tid>) {
         let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
         let at = self.record_write(ctx, rid);
         ctx.wire.push(conn, Msg::Units { kind: UnitsKind::Name, n: 0, round: 0, units: Vec::new(), more: false, at });
         if let Some(c) = self.conns.get_mut(&conn) {
-            c.share.pages.push_back(Sent { list: None, names: Vec::new(), ack: None, shows });
+            c.share.pages.push_back(Sent { list: None, names: Vec::new(), ack: None, shows, ends });
         }
     }
 
@@ -865,7 +867,7 @@ impl Opens {
     fn page_answered(&mut self, conn: ConnId, answer: Vec<Named>, moved: &mut Vec<Moved>) {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let (Some(mut page), Some(rid)) = (c.share.pages.pop_front(), c.rec) else { return };
-        c.share.answers += u64::from(page.shows.is_empty());
+        c.share.answers += u64::from(page.shows.is_empty() && page.ends.is_empty());
         let round = c.share.round;
         let later: BTreeSet<UnitName> = c.share.pages.iter().flat_map(|p| p.names.iter().map(|n| n.unit)).collect();
         let mut said: BTreeMap<[u8; 32], Vec<Named>> = BTreeMap::new();
@@ -928,6 +930,7 @@ impl Opens {
             self.told(rid, ack);
         }
         self.heard_shows(rid, std::mem::take(&mut page.shows));
+        self.heard_ends(rid, std::mem::take(&mut page.ends));
         if page.list == Some((round, true)) {
             self.round_found(conn, false, moved);
         }

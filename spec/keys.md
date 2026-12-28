@@ -136,7 +136,7 @@ An actor granted without history opens no body from before its grant, so writers
 ## 12. Taking and losing keys
 - A node holds the keys of X it can open by X's seals, history entries or base, while its role on X is read or above (spec/sync-set.md §2 The node's role).
 - **Lost**: a node whose role on X falls below read judges the loss again once every pass of X's units under way or begun since has ended, at once where it shares none of them. If the loss stands, it drops X's keys and content in one transaction, its own writes included, as a released thing's (spec/history.md §12), except what it retains (§13). Left with sync, it keeps X in a blind store.
-- **By its own self-revoke**: a node takes a self-revoke by which it loses X as not applied, for what it holds and shares, until the write is **out**: held elsewhere (spec/sync-status.md §2), and held by every connected peer that keeps X only by the leaving actor; or no peer is to be waited for.
+- **By its own self-revoke**: a node takes a self-revoke by which it loses X as not applied, for what it holds and shares, until the write is **out**: held elsewhere (spec/sync-status.md §2), and held by every connected peer that keeps X only by the leaving actor; or no peer is to be waited for. One by which it gives way in a fork waits alike, though it applies nowhere on the side taken.
 
 ## 13. Retain
 A node that lost read on X keeps a read-only copy of it where one of its ways to X says retain.

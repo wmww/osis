@@ -79,7 +79,8 @@ pub(crate) fn forget_thing(tx: &mut Tx<'_>, a: &Tid) {
 }
 
 /// Role commit `c` was applied in this transaction: it waits to be out where it is a self-revoke of an
-/// actor this node acts as, at every node of an account alike.
+/// actor this node acts as, at every node of an account alike. One by which that actor gives way in a fork applies at no
+/// node that takes the other side, and waits as any.
 pub(crate) fn wait_if_own(tx: &mut Tx<'_>, c: &CommitId) {
     if !tx.core.ix.held_wait.contains(c) && own_self_revoke(&tx.core.st, c) {
         tx.core.ix.held_wait.put(Waiting(()), *c, ());
@@ -87,7 +88,7 @@ pub(crate) fn wait_if_own(tx: &mut Tx<'_>, c: &CommitId) {
 }
 
 fn own_self_revoke(st: &crate::engine::State, c: &CommitId) -> bool {
-    self_revokes(st, c, |a, _| st.has(a))
+    self_revokes(st, c, |a, _| st.has(a)) || st.ix.held.grants(c).is_some_and(|rc| st.has(&rc.author) && st.left(&rc.on, &rc.author).any(|x| x == *c))
 }
 
 /// Whether commit `c` holds an applied self-revoke below read of an actor and thing `of` is true of.
@@ -101,6 +102,11 @@ impl Engine {
     /// The self-revokes sync waits on (spec/sync-status.md §2).
     pub fn waiting_revokes(&self) -> Arc<BTreeSet<CommitId>> {
         Arc::new(self.core.ix.held_wait.iter().copied().collect())
+    }
+
+    /// The thing self-revoke `c`, which this node waits on, is on.
+    pub fn self_revoke_on(&self, c: &CommitId) -> Option<Tid> {
+        self.judged(|st| st.ix.held_wait.contains(c).then(|| st.ix.held.grants(c)).flatten().map(|rc| rc.on))
     }
 
     /// Whether a self-revoke this node waits on has a body under `s` (spec/sync-set.md §3 Stopping).
@@ -190,6 +196,14 @@ impl Engine {
 }
 
 impl crate::engine::State {
+    /// The self-revokes held of `a` on `t` below read since it was last given a role there, whether or not they apply.
+    pub(crate) fn left<'a>(&'a self, t: &'a Tid, a: &'a Tid) -> impl Iterator<Item = CommitId> + 'a {
+        let perm = self.perm().on(t);
+        let since = perm.last_giving(a, t, None).and_then(|x| perm.key(&x.0));
+        let below = |v: Option<osis_perm::Grant>| v.is_none_or(|g| g.role < Role::Read);
+        self.ix.held.grants_on(t).filter(move |c| c.author == *a && c.ops.iter().any(|(i, o)| o.actor == *a && below(o.value) && perm.key(&osis_perm::WriteId(c.id, *i)) > since)).map(|c| c.id)
+    }
+
     /// The place the newest role commit on `t` applied here from elsewhere arrived at.
     pub(crate) fn role_arrival(&self, t: &Tid) -> Option<u64> {
         self.ix.role_arrivals.get(t).copied()

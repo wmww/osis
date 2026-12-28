@@ -156,6 +156,11 @@ impl Ground for Live<'_, '_> {
         let least = if self.cx.engine.role_commit(c) { Role::Sync } else { Role::Read };
         s.is_kept() || self.cx.engine.others_may(&s.tid, least)
     }
+    fn shown(&mut self, c: &CommitId) -> Option<bool> {
+        let on = self.cx.engine.self_revoke_on(c)?;
+        let ends = self.cx.engine.own_role_ended(&on);
+        if ends.is_empty() { None } else { self.opens.end_out(&on, &ends) }
+    }
     fn revoke_done(&mut self, c: &CommitId) -> Result<()> {
         self.cx.engine.revoke_done(c).local()
     }

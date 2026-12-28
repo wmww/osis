@@ -9,7 +9,7 @@ use osis_proto::msg::Flow;
 use osis_proto::{Id, Msg, Proof, SourceClass, UnitsKind};
 use osis_store::{MemoryBackend, MemoryRoot};
 use osis_sync::Store;
-use osis_sync::opens::holds::{Seen, Shown};
+use osis_sync::opens::holds::{OwnEnd, Seen, Shown};
 use osis_sync::opens::{Bind, Ctx, Due, Holds, Moved, Name, Naming, Opens, Party, Sides, Wire};
 use osis_sync::session::{Binding, Incoming, To};
 use osis_sync::types::ConnId;
@@ -56,6 +56,8 @@ struct Facts {
     writes: Held,
     /// A peer's word founded the kept unit of a thing it reads.
     kept: BTreeSet<Tid>,
+    /// Where its own end is a self-revoke that is not out.
+    owed: BTreeSet<Tid>,
     /// The own actor of each thing that has one, and how often the keys of each were replaced, as held here.
     own: BTreeMap<Tid, Tid>,
     succeeded: BTreeMap<Tid, u8>,
@@ -76,7 +78,7 @@ struct Was {
 
 impl Facts {
     fn new(me: usize) -> Facts {
-        Facts { me, rng: SeededRng::from_u64(me as u64), strongs: BTreeSet::new(), writes: BTreeMap::new(), kept: BTreeSet::new(), own: BTreeMap::new(), succeeded: BTreeMap::new(), asks: None, seeks: BTreeMap::new(), shown: BTreeMap::new(), was: Was::default() }
+        Facts { me, rng: SeededRng::from_u64(me as u64), strongs: BTreeSet::new(), writes: BTreeMap::new(), kept: BTreeSet::new(), owed: BTreeSet::new(), own: BTreeMap::new(), succeeded: BTreeMap::new(), asks: None, seeks: BTreeMap::new(), shown: BTreeMap::new(), was: Was::default() }
     }
 
     fn grants(&self, x: &Tid) -> BTreeMap<Tid, (u8, Option<Role>)> {
@@ -176,7 +178,7 @@ impl Holds for Facts {
             units: moved(&was.units, &now.units),
             conns: moved(&was.seen, &now.seen).into_iter().filter_map(|x| x.0).collect(),
             records: moved(&was.seen, &now.seen).into_iter().filter_map(|x| x.1).collect(),
-            lost: moved(&was.lost, &now.lost).into_iter().map(|x| (x, now.lost.get(&x).map(|n| commit(*n)))).collect(),
+            lost: moved(&was.lost, &now.lost).into_iter().map(|x| (x, OwnEnd { writes: now.lost.get(&x).map(|n| commit(*n)).into_iter().collect(), owed: self.owed.contains(&x) })).collect(),
         }
     }
 
@@ -244,15 +246,17 @@ impl Holds for Facts {
         Certificates { commits: all.filter(|w| seeds.contains(&commit(w.1))).map(value).collect(), ..Certificates::default() }
     }
 
-    fn take(&mut self, shown: &Certificates) -> osis_sync::Result<()> {
+    fn take(&mut self, shown: &Certificates) -> osis_sync::Result<BTreeSet<CommitId>> {
+        let mut out = BTreeSet::new();
         for v in &shown.commits {
             let Value::List(v) = v else { panic!("no write") };
             let bytes = |i: usize| v[i].as_bytes().unwrap().to_vec();
             let actor = Tid::from_bytes(bytes(2).try_into().unwrap());
             let role = [None, Some(Role::Sync), Some(Role::Read), Some(Role::Write), Some(Role::Admin)][v[3].as_uint().unwrap() as usize];
             self.writes.entry(Tid::from_bytes(bytes(0).try_into().unwrap())).or_default().insert(v[1].as_uint().unwrap() as u8, (actor, role));
+            out.insert(commit(v[1].as_uint().unwrap() as u8));
         }
-        Ok(())
+        Ok(out)
     }
 }
 
@@ -1190,9 +1194,9 @@ fn an_end_of_its_own_role_is_passed_on_before_it_forgets() {
     w.connect(1, 0);
     // node 1 learns it was revoked, the others have not
     w.writes(&[1], t(1), 4, (a(1), None));
-    assert!(!w.nodes[1].opens.passed_on(&t(1), commit(4)), "not before opens saw it");
+    assert!(!w.nodes[1].opens.passed_on(&t(1), &[commit(4)].into()), "not before opens saw it");
     w.nodes[1].settle();
-    assert!(w.nodes[1].opens.passed_on(&t(1), commit(4)));
+    assert!(w.nodes[1].opens.passed_on(&t(1), &[commit(4)].into()));
     assert!(w.nodes[1].ends.conns[&c1].out.iter().any(|m| matches!(m, Msg::Show { .. })));
     w.nodes[1].facts.strongs.remove(&t(1));
     w.run();

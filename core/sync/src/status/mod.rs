@@ -206,6 +206,11 @@ pub trait Ground: Net {
     /// The connections whose peer shares S by a role that ended, as a sibling's by the self-revoke of what
     /// both hold it through (`Opens::leavers`). Stamped.
     fn leavers(&mut self, s: &Unit) -> Vec<ConnId>;
+    /// Whether self-revoke `c` reached one with a role on its thing by a Show, or else whether one is to have it so
+    /// (`Opens::end_out`). Stamped.
+    fn shown(&mut self, _c: &CommitId) -> Option<bool> {
+        None
+    }
     /// Tells the engine sync is done waiting for a self-revoke (what it lost is lost now).
     fn revoke_done(&mut self, c: &CommitId) -> Result<()>;
     /// Whether the engine wants a complete pass of S, and the pass place the pass must begin
@@ -1088,19 +1093,23 @@ fn body_held_at(g: &mut impl Ground, s: &Unit, id: &BodyId, sources: &mut Option
 }
 
 /// Whether self-revoke `c` is out (spec/keys.md §12 By its own self-revoke): under each S it has a body under
-/// (`ids`), held elsewhere or no peer to be waited for (`Opens::waited`). With no such S, done at once: no peer
-/// could take it.
+/// (`ids`), held elsewhere or no peer to be waited for (`Opens::waited`); or shown to one with a role on its thing. One
+/// that is still to be shown waits.
 ///
 /// Invariant (convergence): a peer leaving by `c` learns of it only from a node still sharing S with it, as those
 /// staying share S with it no more once they hold `c`: so this node keeps S until each such peer connected was
 /// told, however `c` is held elsewhere.
 fn revoke_done<'a>(g: &mut impl Ground, c: &CommitId, ids: impl Iterator<Item = &'a Unit>, held_pairs: &StampedSet<(Unit, CommitId)>) -> Result<bool> {
+    let shown = g.shown(c);
+    let mut held = false;
     for s in ids {
-        if !held_pairs.contains(&(*s, *c)) && g.waited(s) || !g.leavers(s).is_empty() {
+        let has = held_pairs.contains(&(*s, *c));
+        held |= has;
+        if !has && shown != Some(true) && g.waited(s) || !g.leavers(s).is_empty() {
             return Ok(false);
         }
     }
-    Ok(true)
+    Ok(held || shown != Some(false))
 }
 
 /// A pass of S as its sources stand: every source waited on caught up from a Pull sent since it

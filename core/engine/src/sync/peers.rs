@@ -107,11 +107,13 @@ impl State {
         self.ix.held.grants_on(t).flat_map(move |c| c.ops.iter().filter(|(_, o)| o.actor == *a && o.value.is_some()).map(|(i, _)| osis_perm::WriteId(c.id, *i)))
     }
 
-    /// The writes on `t` by which the grant of `a` ended: the revoke that applies, or what struck a write that gave it.
+    /// The writes on `t` by which the grant of `a` ended: the revoke that applies, what struck a write that gave it, and
+    /// each self-revoke since it was last given: by one, a party of a fork gives way, whatever else took its grant.
     fn ends_of(&self, t: &Tid, a: &Tid) -> BTreeSet<CommitId> {
         let perm = self.perm().on(t);
         let last = perm.last(a, t, None).filter(|(_, g)| g.is_none_or(|g| g.role < Role::Read)).map(|x| x.0.0);
-        last.into_iter().chain(self.gave(t, a).filter(|w| perm.applies(w) == Some(false)).filter_map(|w| perm.cut_by(&w))).collect()
+        let struck = self.gave(t, a).filter(|w| perm.applies(w) == Some(false)).filter_map(|w| perm.cut_by(&w));
+        last.into_iter().chain(struck).chain(self.left(t, a)).collect()
     }
 
     /// The writes on `t` by which writes held here against the grant of `a` do not apply. One who holds only the write
@@ -289,16 +291,12 @@ impl Engine {
         })
     }
 
-    /// The write by which this node's own role on `t` ended or fell below read, where none of read stands
+    /// The writes by which this node's own role on `t` ended or fell below read, where none of read stands
     /// (spec/sync-opens.md §6 Passing it on).
-    pub fn own_role_ended(&self, t: &Tid) -> Option<CommitId> {
-        self.judged(|st| {
-            if st.role_here(t) >= Some(Role::Read) {
-                return None;
-            }
-            let own = st.node_actors();
-            let ends = own.keys().chain([&Tid::PUBLIC]).flat_map(|a| st.ends_of(t, a));
-            ends.max_by_key(|c| st.ix.commits.get(c).map(|m| (m.header.ts, *c)))
+    pub fn own_role_ended(&self, t: &Tid) -> BTreeSet<CommitId> {
+        self.judged(|st| match st.role_here(t) >= Some(Role::Read) {
+            true => BTreeSet::new(),
+            false => st.node_actors().keys().chain([&Tid::PUBLIC]).flat_map(|a| st.ends_of(t, a)).collect(),
         })
     }
 
@@ -361,8 +359,8 @@ impl Engine {
     }
 
     /// Takes the role commits and records a peer showed, each as it would be from any unit: what is bad or cannot
-    /// be judged gives nothing.
-    pub fn take_shown(&mut self, shown: &Certificates) -> Result<()> {
+    /// be judged gives nothing. Which commits these are.
+    pub fn take_shown(&mut self, shown: &Certificates) -> Result<BTreeSet<CommitId>> {
         // each grant comes ahead of what rests on it: judged once all are in
         let pass = self.open_pass();
         let r = self.take_shown_in(shown);
@@ -370,7 +368,8 @@ impl Engine {
         r
     }
 
-    fn take_shown_in(&mut self, shown: &Certificates) -> Result<()> {
+    fn take_shown_in(&mut self, shown: &Certificates) -> Result<BTreeSet<CommitId>> {
+        let mut out = BTreeSet::new();
         let take = |r: Result<()>| match r {
             Err(e) if e.is_store() => Err(e),
             _ => Ok(()),
@@ -382,6 +381,7 @@ impl Engine {
         for (n, v) in shown.commits.iter().enumerate() {
             let bytes = osis_base::cbor::encode(v);
             let Ok(b) = osis_commit::CommitBlob::decode(&bytes) else { continue };
+            out.insert(b.id());
             // only what grants are made of is taken in the clear
             if b.header.kind.is_role() && !self.core.ix.commits.contains_key(&b.id()) {
                 take(self.ingest(&bytes, Vec::new()).map(drop))?;
@@ -394,7 +394,7 @@ impl Engine {
                 }
             }
         }
-        Ok(())
+        Ok(out)
     }
 
     // ---- stamps and deletes ----

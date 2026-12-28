@@ -454,7 +454,7 @@ impl Opens {
         for id in &due.records {
             self.look_at_record(ctx, *id, moved);
         }
-        self.pass_due(&due);
+        self.pass_due(ctx, &due);
         !due.is_empty()
     }
 
@@ -474,10 +474,12 @@ impl Opens {
     /// A connection ended: its record keeps what it shared.
     pub fn closed(&mut self, conn: ConnId, moved: &mut Vec<Moved>) {
         self.release(conn, moved);
-        if let Some((_, name)) = self.conns.remove(&conn).and_then(|c| c.peer) {
-            self.stamps.connected.wrote(&("at", name), true);
+        if let Some(c) = self.conns.remove(&conn) {
+            if let Some((_, name)) = c.peer {
+                self.stamps.connected.wrote(&("at", name), true);
+            }
+            self.pass.closed(&c);
         }
-        self.pass.closed(conn);
         self.ended.push(conn);
         self.stamps.peers.wrote("conns", true);
         self.found_again();
@@ -1062,6 +1064,14 @@ impl Opens {
         Ok(())
     }
 
+    /// Every kept record is in memory.
+    fn load_all(&mut self, ctx: &mut Ctx) {
+        let all = ctx.store.with_read(|t| t.records_all());
+        for r in self.ok(all).unwrap_or_default() {
+            self.load(ctx, r.id);
+        }
+    }
+
     /// The connection takes record `id`: what it shared is this connection's, but for what the sides no longer give.
     fn take(&mut self, ctx: &mut Ctx, conn: ConnId, id: RecordId, moved: &mut Vec<Moved>) {
         let Some(read) = self.load(ctx, id) else { return };
@@ -1262,7 +1272,7 @@ impl Opens {
             Ok(())
         })?;
         self.dropped.retain(|id| !gone.contains(id));
-        let idle: Vec<RecordId> = self.records.iter().filter(|(id, r)| r.kept() && !in_use.contains(*id) && r.members.is_empty()).map(|x| *x.0).collect();
+        let idle: Vec<RecordId> = self.records.iter().filter(|(id, r)| r.kept() && !in_use.contains(*id) && r.members.is_empty() && !self.owes_end(**id)).map(|x| *x.0).collect();
         for id in evicted.iter().chain(&idle) {
             self.forget_record(*id);
         }

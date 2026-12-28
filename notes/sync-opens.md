@@ -11,7 +11,7 @@ Spec: spec/sync-opens.md. State: the module docs of core/sync/src/opens/. It ask
 - **A party must hear that it lost a role**, or it reads on what it has.
   - So whoever had a role on a thing while the other did is met still (`Engine::meets_as`), though they share nothing. One granted later is not shown: the party never saw it.
   - With a record, the end is told as the thing is taken back. With none, neither can tell whether the other heard, so each tells as they find what they share (`ends_between`).
-  - One's own end is told too, to whoever the thing's grants name.
+  - One's own end is told too, to whoever the thing's grants name, shared or not: two who revoked each other share nothing, and what ends their fork is one's self-revoke. `Passing` holds these, all kept records are loaded where one is owed (a record that shares nothing leaves memory else), and an answered page is the proof that it went.
 - **Show** is the other way round: whoever is refused by a peer that lacks its newer grant shows it. A peer that shows what gave it a role that ended is told what ended it.
 - **A key unit** goes beside a thing whose grants name its actor, one step. One named in answer alone counts for nothing: nobody waits for it (`Record::asides`).
 

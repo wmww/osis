@@ -142,6 +142,15 @@ fn seen(engine: &Engine, x: &Shown) -> Seen {
     Seen { sides: Arc::new(sides), stands, forged: judged.first() == Some(&Some(false)), signs }
 }
 
+/// How this node's own role on a thing ended.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OwnEnd {
+    /// By what writes; none: it stands.
+    pub writes: BTreeSet<CommitId>,
+    /// A self-revoke is among them that is not out (spec/keys.md §12).
+    pub owed: bool,
+}
+
 /// What may have moved since the last look; the first names everything.
 #[derive(Default)]
 pub struct Due {
@@ -150,8 +159,8 @@ pub struct Due {
     /// Connections and records for which `Holds::seen` moved.
     pub conns: BTreeSet<ConnId>,
     pub records: BTreeSet<RecordId>,
-    /// Things on which this node's own role ended, by what write, or stands again.
-    pub lost: Vec<(Tid, Option<CommitId>)>,
+    /// Things on which this node's own role ended, by what, or stands again.
+    pub lost: Vec<(Tid, OwnEnd)>,
 }
 
 impl Due {
@@ -184,8 +193,8 @@ pub trait Holds {
     fn given(&mut self, t: &Tid, side: &Roles) -> BTreeSet<CommitId>;
     /// Held role commits as another is shown them, each after those it names.
     fn shown(&mut self, seeds: &BTreeSet<CommitId>) -> Certificates;
-    /// Takes role commits a peer showed.
-    fn take(&mut self, shown: &Certificates) -> Result<()>;
+    /// Takes role commits a peer showed: which these are.
+    fn take(&mut self, shown: &Certificates) -> Result<BTreeSet<CommitId>>;
 }
 
 /// Whom a `Seen` is of.
@@ -204,7 +213,7 @@ pub struct Fx {
     units: Effects<Unit, Option<Naming>>,
     shown: std::collections::BTreeMap<Party, Shown>,
     seen: Effects<Party, Seen>,
-    lost: Effects<Tid, Option<CommitId>>,
+    lost: Effects<Tid, OwnEnd>,
 }
 
 impl Default for Fx {
@@ -314,8 +323,9 @@ impl Holds for NodeHolds<'_, '_> {
         }
         for t in fx.lost.due() {
             let held = || [Unit::thing(t), Unit::kept(t)].iter().any(|s| cx.store.holding(s).is_some_and(|h| h != Holding::Wanted));
-            if let Some((was, now)) = fx.lost.settle(&t, || if held() { cx.engine.own_role_ended(&t) } else { None }) {
-                if was.flatten().is_some() || now.is_some() {
+            let end = || OwnEnd { writes: cx.engine.own_role_ended(&t), owed: cx.engine.revoke_waits_under(&Unit::thing(t)) };
+            if let Some((was, now)) = fx.lost.settle(&t, || if held() { end() } else { OwnEnd::default() }) {
+                if was.is_some_and(|w| !w.writes.is_empty()) || !now.writes.is_empty() {
                     out.lost.push((t, now));
                 }
                 if !held() {
@@ -380,7 +390,7 @@ impl Holds for NodeHolds<'_, '_> {
         crate::types::OrFail::or_fail(r, self.cx.engine, self.cx.store).unwrap_or_default()
     }
 
-    fn take(&mut self, shown: &Certificates) -> Result<()> {
+    fn take(&mut self, shown: &Certificates) -> Result<BTreeSet<CommitId>> {
         self.cx.engine.take_shown(shown).local()
     }
 }

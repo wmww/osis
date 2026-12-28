@@ -453,7 +453,8 @@ impl Ground for Live<'_, '_> {
         self.cx.engine.revoke_waits_under(s)
     }
     fn passed_on(&mut self, t: &Tid) -> bool {
-        self.cx.engine.own_role_ended(t).is_none_or(|w| self.opens.passed_on(t, w))
+        let ends = self.cx.engine.own_role_ended(t);
+        ends.is_empty() || self.opens.passed_on(t, &ends)
     }
     fn keyed(&mut self) -> BTreeSet<Tid> {
         self.cx.engine.keyed_things()
